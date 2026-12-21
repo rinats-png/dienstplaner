@@ -25,17 +25,17 @@ die sich mit dem Backlog ändern.
 <!-- AUTO:BEGIN kennzahlen -->
 Erzeugt aus `docs/acc45/work-packages.json` (Schema 2) mit `node werkzeug/acc45-backlog.mjs status-schreiben` — nicht von Hand ändern.
 
-**Pakete gesamt:** 336 · BLOCKED 98 · READY 35 · IN_PROGRESS 33 · REVIEW 23 · INTEGRATED 139 · DONE 8
+**Pakete gesamt:** 336 · BLOCKED 97 · READY 35 · IN_PROGRESS 33 · REVIEW 24 · INTEGRATED 139 · DONE 8
 
 | Strang | Pakete | BLOCKED | READY | IN_PROGRESS | REVIEW | INTEGRATED | DONE | offener Aufwand PT |
 |---|---|---|---|---|---|---|---|---|
-| ACC45 | 184 | 44 | 13 | 11 | 11 | 100 | 5 | 100,62–183,65 |
+| ACC45 | 184 | 43 | 13 | 11 | 12 | 100 | 5 | 100,03–183,05 |
 | WP-19-Module | 15 | 6 | 0 | 8 | 0 | 1 | 0 | 62,5–97,5 |
 | Intelligence | 40 | 16 | 1 | 9 | 0 | 14 | 0 | 166–292 |
 | Folgepakete | 62 | 14 | 7 | 5 | 12 | 24 | 0 | 34,8–61,2 |
 | Extern/Entscheidungen | 35 | 18 | 14 | 0 | 0 | 0 | 3 | 19,6–44,6 |
 
-Offener Entwicklungsaufwand (ohne extern, ohne bedingtes WP-I35): **363,93–634,35 PT**. Integrierte Pakete zählen nicht mehr mit (bis 2026-11-03 zählten sie bis DONE weiter); was ihnen fehlt, steht als Statusstufe und in den externen Paketen.
+Offener Entwicklungsaufwand (ohne extern, ohne bedingtes WP-I35): **363,33–633,75 PT**. Integrierte Pakete zählen nicht mehr mit (bis 2026-11-03 zählten sie bis DONE weiter); was ihnen fehlt, steht als Statusstufe und in den externen Paketen.
 
 **Kritische Pfade** (offener Aufwand, Mitte der Spanne maßgeblich):
 
@@ -191,9 +191,9 @@ Abhängigkeiten oder Konfliktzonen die Agenten nicht auslasten.
 
 | Szenario | Rest-PT (Entwicklung) | Untergrenze Arbeit ÷ Kapazität | Simulierte Dauer | fertig am |
 |---|---|---|---|---|
-| optimistisch | 131,4 | 3,3 AT | **9 AT** | **2026-11-16** |
-| realistisch | 184,9 | 10,3 AT | **23 AT** | **2026-12-04** |
-| bei Problemen | 297,9 | 28,4 AT | **50 AT** | **2027-01-18** |
+| optimistisch | 130,8 | 3,3 AT | **9 AT** | **2026-11-16** |
+| realistisch | 184,3 | 10,2 AT | **23 AT** | **2026-12-04** |
+| bei Problemen | 297,2 | 28,3 AT | **50 AT** | **2027-01-18** |
 
 Treiberkette A (realistisch): OPT-4 (wartet auf Zone daten.mjs) → WR-9 (wartet auf Zone daten.mjs)
 
@@ -201,9 +201,9 @@ Treiberkette A (realistisch): OPT-4 (wartet auf Zone daten.mjs) → WR-9 (wartet
 
 | Szenario | Rest-PT (Entwicklung) | Untergrenze Arbeit ÷ Kapazität | Simulierte Dauer | fertig am |
 |---|---|---|---|---|
-| optimistisch | 360,9 | 9 AT | **15 AT** | **2026-11-24** |
-| realistisch | 495,4 | 27,5 AT | **48 AT** | **2027-01-14** |
-| bei Problemen | 787,3 | 75 AT | **119 AT** | **2027-04-27** |
+| optimistisch | 360,3 | 9 AT | **15 AT** | **2026-11-24** |
+| realistisch | 494,8 | 27,5 AT | **48 AT** | **2027-01-14** |
+| bei Problemen | 786,6 | 74,9 AT | **119 AT** | **2027-04-27** |
 
 Treiberkette B (realistisch): WP-I30 (wartet auf Zone App.jsx) → WP-I37
 
@@ -211,9 +211,9 @@ Treiberkette B (realistisch): WP-I30 (wartet auf Zone App.jsx) → WP-I37
 
 | Szenario | Rest-PT (Entwicklung) | Untergrenze Arbeit ÷ Kapazität | Simulierte Dauer | fertig am |
 |---|---|---|---|---|
-| optimistisch | 363,9 | 9,1 AT | **53 AT** | **2027-01-21** |
-| realistisch | 499,1 | 27,7 AT | **92 AT** | **2027-03-17** |
-| bei Problemen | 792,9 | 75,5 AT | **135 AT** | **2027-05-21** |
+| optimistisch | 363,3 | 9,1 AT | **53 AT** | **2027-01-21** |
+| realistisch | 498,5 | 27,7 AT | **92 AT** | **2027-03-17** |
+| bei Problemen | 792,2 | 75,4 AT | **135 AT** | **2027-05-21** |
 
 | Szenario | Produktiv-Deploy (E-23) | C1: ACC45 + WP-19 produktionsreif (Pilot E-24 bestanden) | C2: Intelligence produktionsreif (WP-I37) |
 |---|---|---|---|

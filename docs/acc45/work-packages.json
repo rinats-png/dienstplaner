@@ -3,10 +3,10 @@
   "hinweis": "Einzige maßgebliche Quelle für Pakete, Status, Statusstufen, Aufwand und Abhängigkeiten. Ändern nur hier, danach node werkzeug/acc45-backlog.mjs status-schreiben. Kopfzahlen (anzahl … kritischerPfad) werden erzeugt.",
   "anzahl": 336,
   "statusZaehlung": {
-    "BLOCKED": 98,
+    "BLOCKED": 97,
     "READY": 35,
     "IN_PROGRESS": 33,
-    "REVIEW": 23,
+    "REVIEW": 24,
     "INTEGRATED": 139,
     "DONE": 8
   },
@@ -15,8 +15,8 @@
       "pakete": 184,
       "offen": 79,
       "restPT": {
-        "min": 100.62499999999999,
-        "max": 183.64999999999998
+        "min": 100.02499999999999,
+        "max": 183.04999999999998
       }
     },
     "wp19": {
@@ -53,8 +53,8 @@
     }
   },
   "offenerAufwandPT": {
-    "min": 363.9250000000001,
-    "max": 634.3500000000001
+    "min": 363.3250000000001,
+    "max": 633.7500000000001
   },
   "kritischerPfad": {
     "summe": 54,
@@ -5377,8 +5377,8 @@
       "abhaengigkeiten": ["WR-1","WR-2","WR-3"],
       "status": "READY",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
-        "lokalGetestet": {"wert":false,"beleg":null},
+        "implementiert": {"wert":"teilweise","beleg":"T13, T15–T17 in kontowiederherstellung-missbrauch.test.js; T19 und WR7-1 (503 bei grund: buch) in kontowiederherstellung-http.test.js; Originaltestplan KONTO-WIEDERHERSTELLUNG.md fehlt (E-WR5-T19)"},
+        "lokalGetestet": {"wert":"teilweise","beleg":"Ungefiltert 5/5 Dateien / 75/75 Tests auf cf8cd798f (App #42, 36,00 s) inkl. WR-5 T19 und WR7-1; missbrauch.test.js 17/17 auf 8352487b0 (siehe docs/acc45/KONTO-WIEDERHERSTELLUNG-NACHWEIS.md)"},
         "reviewt": {"wert":false,"beleg":null},
         "integriert": {"wert":false,"beleg":null},
         "stagingGeprueft": {"wert":false,"beleg":null},
@@ -5394,7 +5394,7 @@
       "akzeptanz": "Testplan T1 bis T20 aus KONTO-WIEDERHERSTELLUNG.md; rot vor grün; Protokoll ohne Geheimnisse",
       "tests": "siehe KONTO-WIEDERHERSTELLUNG.md, Testplan",
       "dateien": "pruefungen/konto-wiederherstellung*.test.js",
-      "notiz": "Entscheidung 12 (serverseitige Rate-Limits und Missbrauchstests) 2026-11-09. Abgleich 2026-11-12 (6c195b66, docs/acc45/BEREITSCHAFTSANALYSE-2026-11-12.md): T14–T18 und T20 sind durch die WR-3-Prüfungen abgedeckt (WIEDERAUFNAHME.md); es fehlt nur T19, abhängig von Betreiberentscheidung I.5. Status 2026-12-10: Betreiberentscheidung liegt vor, Abhängigkeiten erledigt; startbereit. Stand 12.12.2026: HTTP-Missbrauchstests zur Kontowiederherstellung (T2 bis T7, T9) ergänzt; T19 seit 11.12. abgedeckt; kein Fehler im Servercode gefunden. Stand 2026-12-12 (Zweig fertig/register-1212b): Status bleibt, weil docs/acc45/KONTO-WIEDERHERSTELLUNG.md (Testplan) im Basisstand fehlt und T13, T15 bis T17 ohne Treffer in den Konto-Tests sind; konto-wiederherstellung-kern.test.js und kontowiederherstellung-missbrauch.test.js sind im Basisstand grün."
+      "notiz": "Entscheidung 12 (serverseitige Rate-Limits und Missbrauchstests) 2026-11-09. Abgleich 2026-11-12 (6c195b66, docs/acc45/BEREITSCHAFTSANALYSE-2026-11-12.md): T14–T18 und T20 sind durch die WR-3-Prüfungen abgedeckt (WIEDERAUFNAHME.md); es fehlt nur T19, abhängig von Betreiberentscheidung I.5. Status 2026-12-10: Betreiberentscheidung liegt vor, Abhängigkeiten erledigt; startbereit. Stand 12.12.2026: HTTP-Missbrauchstests zur Kontowiederherstellung (T2 bis T7, T9) ergänzt; T19 seit 11.12. abgedeckt; kein Fehler im Servercode gefunden. Stand 2026-12-12 (Zweig fertig/register-1212b): Status bleibt, weil docs/acc45/KONTO-WIEDERHERSTELLUNG.md (Testplan) im Basisstand fehlt und T13, T15 bis T17 ohne Treffer in den Konto-Tests sind; konto-wiederherstellung-kern.test.js und kontowiederherstellung-missbrauch.test.js sind im Basisstand grün. Nachtrag 2026-12-21 (docs/acc45/WR-5-7-8-PRUEFBELEG-2026-12-21.md, docs/acc45/KONTO-WIEDERHERSTELLUNG-NACHWEIS.md): Die frühere Aussage „T13, T15 bis T17 ohne Treffer“ ist überholt (real abgedeckt in kontowiederherstellung-missbrauch.test.js:503-638; T19 in kontowiederherstellung-http.test.js:671-748; WR7-1 HTTP-503 in Z. 544-574; 5/5 Dateien / 75/75 Tests ungefiltert grün auf cf8cd798f / App #42). Status bleibt ehrlich offen (intern_offen): E-WR5-T19 (docs/acc45/KONTO-WIEDERHERSTELLUNG.md fehlt im Repo und in der Git-Historie; Soll-Definitionen T8/T11/T12/T14/T18 und eigenständiges Rot-vor-Grün-Protokoll offen) und E-Z10-STAND (3-Wege-Drift CENTRIC-STAND.md vs. WR-5-7-8-PRUEFBELEG vs. funktionen.json)."
     },
     {
       "id": "WR-6",
@@ -5431,12 +5431,12 @@
       "prio": "P1",
       "aufwandPT": {"min":0.75,"max":0.75},
       "abhaengigkeiten": ["WR-5"],
-      "status": "BLOCKED",
+      "status": "REVIEW",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
-        "lokalGetestet": {"wert":false,"beleg":null},
-        "reviewt": {"wert":false,"beleg":null},
-        "integriert": {"wert":false,"beleg":null},
+        "implementiert": {"wert":true,"beleg":"docs/acc45/WR-5-7-8-PRUEFBELEG-2026-12-21.md (Basis 8352487b0); Fix WR7-1 in 9bcdc1950 (live in App #42 cf8cd798f)"},
+        "lokalGetestet": {"wert":true,"beleg":"Ungefiltert 5/5 Dateien / 75/75 Tests auf cf8cd798f (App #42, 36,00 s) inkl. WR7-1 HTTP-503-Test (kontowiederherstellung-http.test.js:544-574)"},
+        "reviewt": {"wert":true,"beleg":"Unabhängiges Delta-Review W14-WR7-DELTA-REVIEW: REVIEW_GO für 9bcdc1950 (0 kritisch/hoch/mittel/offene niedrig; WR7-2..WR7-4 info)"},
+        "integriert": {"wert":"teilweise","beleg":"Fix 9bcdc1950 in cf8cd798f (App #42) enthalten; Doku-Spiegelung (KONTO-WIEDERHERSTELLUNG-NACHWEIS.md, PRUEFBELEG) auf ag/w14-design-wr8-doc; WR-5/E-WR5-T19, E-Z10-STAND und externer Pentest E-17 offen"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
@@ -5446,11 +5446,11 @@
       "modell": "opus",
       "konfliktzonen": ["daten.mjs"],
       "pr": [],
-      "nachweis": "docs/acc45/KONTO-WIEDERHERSTELLUNG.md",
+      "nachweis": "docs/acc45/KONTO-WIEDERHERSTELLUNG-NACHWEIS.md",
       "akzeptanz": "Keine kritischen, hohen oder mittleren Befunde ungeklärt",
-      "tests": "siehe KONTO-WIEDERHERSTELLUNG.md, Testplan",
+      "tests": "siehe KONTO-WIEDERHERSTELLUNG-NACHWEIS.md (5/5 Dateien, 75/75 Tests auf cf8cd798f)",
       "dateien": "docs/acc45/",
-      "notiz": "Pflicht vor Integration."
+      "notiz": "Pflicht vor Integration. Stand 2026-12-21: Internes Review abgeschlossen (WR-5-7-8-PRUEFBELEG-2026-12-21.md auf 8352487b0 fand 1 niedrigen Befund WR7-1). WR7-1 behoben in 9bcdc1950 (W12-WR7-1, live in App #42 cf8cd798f) und durch W14-WR7-DELTA-REVIEW unabhängig delta-geprüft (REVIEW_GO; 0 kritisch/hoch/mittel/offene niedrig; WR7-2..WR7-4 informatorisch). Technisch abgeschlossen; Status ehrlich REVIEW bis Merge der Doku-Spiegelung und Klärung der vorgelagerten/getrennten Punkte WR-5 / E-WR5-T19, E-Z10-STAND und externer Pentest E-17."
     },
     {
       "id": "WR-8",
@@ -5461,8 +5461,8 @@
       "abhaengigkeiten": ["WR-7"],
       "status": "BLOCKED",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
-        "lokalGetestet": {"wert":false,"beleg":null},
+        "implementiert": {"wert":"teilweise","beleg":"docs/acc45/KONTO-WIEDERHERSTELLUNG-NACHWEIS.md und Vorlage in docs/acc45/WR-5-7-8-PRUEFBELEG-2026-12-21.md (offen: E-WR5-T19, E-Z10-STAND)"},
+        "lokalGetestet": {"wert":true,"beleg":"Ungefiltert 5/5 Dateien / 75/75 Tests auf cf8cd798f (App #42, 36,00 s) inkl. WR-5 T19 und WR7-1"},
         "reviewt": {"wert":false,"beleg":null},
         "integriert": {"wert":false,"beleg":null},
         "stagingGeprueft": {"wert":false,"beleg":null},
@@ -5474,11 +5474,11 @@
       "modell": "sonnet",
       "konfliktzonen": ["daten.mjs"],
       "pr": [],
-      "nachweis": "docs/acc45/KONTO-WIEDERHERSTELLUNG.md",
+      "nachweis": "docs/acc45/KONTO-WIEDERHERSTELLUNG-NACHWEIS.md",
       "akzeptanz": "Nachweis mit Testzahlen rot/grün und Restrisiken",
-      "tests": "siehe KONTO-WIEDERHERSTELLUNG.md, Testplan",
+      "tests": "siehe KONTO-WIEDERHERSTELLUNG-NACHWEIS.md (5/5 Dateien, 75/75 Tests auf cf8cd798f)",
       "dateien": "docs/acc45/KONTO-WIEDERHERSTELLUNG-NACHWEIS.md",
-      "notiz": "Routine."
+      "notiz": "Routine. Stand 2026-12-21: Nachweisdatei docs/acc45/KONTO-WIEDERHERSTELLUNG-NACHWEIS.md erstellt (ungefiltert 5/5 Dateien / 75/75 Tests auf cf8cd798f / App #42, REVIEW_GO für 9bcdc1950). Bleibt ehrlich BLOCKED bis WR-7 integriert ist und die offenen Punkte E-WR5-T19 (fehlendes Originaldokument docs/acc45/KONTO-WIEDERHERSTELLUNG.md, historisches Rot-vor-Grün-Protokoll) sowie E-Z10-STAND (3-Wege-Drift CENTRIC-STAND.md vs. WR-5-7-8-PRUEFBELEG vs. funktionen.json) geklärt sind."
     },
     {
       "id": "WR-9",
