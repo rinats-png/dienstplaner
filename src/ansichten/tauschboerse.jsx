@@ -5,7 +5,7 @@ import { abwArt, darfEntscheiden, hindernisse, personTag } from "../lib/fachlogi
 import { einheitAm, imDienst } from "../../server/lib/fachpruefung.mjs";
 import { addDays } from "../regelwerk.js";
 import { neuesVorgabenBudget } from "../../server/lib/vorgabenwirkung.mjs";
-import { heute, fLang, fKurz } from "../lib/datum.js";
+import { heute, fLang, fKurz, fDatum, zeitpunktText } from "../lib/datum.js";
 import { H1, Btn, Card, CardHead, Pill, Leer, Lab, Field, Sel, Inp } from "../ui/bausteine.jsx";
 import { darf } from "../lib/berechtigung.js";
 import { Leitraster } from "../gestalt/ansichten.jsx";
@@ -16,6 +16,13 @@ import { Icon } from "../gestalt/icons.jsx";
 import { NUM } from "../ui/thema.js";
 import { offeneGesuche, abwesendHinweis, anfragenAnMich, gegenseiteStand } from "../lib/tauschgesuche.js";
 import { tauschVorwarnung } from "../lib/tausch-konflikte.js";
+
+const formatErstellt = (w) => {
+  const s = String(w ?? "");
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return fDatum(s);
+  if (/^\d{4}-\d{2}-\d{2}T/.test(s)) return zeitpunktText(s);
+  return s;
+};
 
 /* ==========================================================================
    TAUSCHANFRAGEN AN DICH — die gewählte Gegenseite eines Tauschs sagt zu oder ab
@@ -39,26 +46,26 @@ export function TauschAnfragenAnDich({ sitz, akt, mobil = false }) {
         const konflikt = da ? hindernisse(m, ich, a.von, da, { vorgabenBudget }) : [];
         const wer = p ? `${p.vorname} ${p.nachname}` : "Eine Kollegin oder ein Kollege";
         return (
-          <div key={a.id} role="listitem" className="karte kachel-karte">
-            <div className="kachel-karte-kopf">
+          <div key={a.id} role="listitem" className="karte kachel-karte" style={{ minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere" }}>
+            <div className="kachel-karte-kopf" style={{ flexWrap: "wrap" }}>
               <Zelle da={da} size={40} />
-              <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ flex: "1 1 180px", minWidth: 0, overflowWrap: "anywhere" }}>
                 <div style={{ fontSize: 15, fontWeight: 640 }}>{fLang(a.von)}</div>
                 <div style={{ fontSize: 12.5, color: C.dim, marginTop: 2 }}>{wer} bittet dich um einen Tausch</div>
               </div>
               <Pill size="sm" tone="warn">Antwort offen</Pill>
             </div>
-            <div style={{ fontSize: 13.5 }}>
+            <div style={{ fontSize: 13.5, minWidth: 0, overflowWrap: "anywhere" }}>
               Du übernimmst {da ? `${da.name} (${zeitText(da)})` : "einen freien Tag"}
               {" "}und gibst {meinDa ? `${meinDa.name} (${zeitText(meinDa)})` : "deinen freien Tag"} ab.
               {a.text && <div style={{ marginTop: 4 }}>„{a.text}"</div>}
             </div>
             {konflikt.length > 0 && (
               <div className="hinweisfeld warn"><Icon n="warnung" size={16} />
-                <span>Der Dienst würde bei dir Vorgaben verletzen: {konflikt[0]}</span></div>)}
+                <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>Der Dienst würde bei dir Vorgaben verletzen: {konflikt[0]}</span></div>)}
             {mein.abwesenheit && (
               <div className="hinweisfeld warn"><Icon n="warnung" size={16} />
-                <span>{abwesendHinweis(abwArt(mein.abwesenheit.art).label)}</span></div>)}
+                <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{abwesendHinweis(abwArt(mein.abwesenheit.art).label)}</span></div>)}
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <Btn size={mobil ? undefined : "sm"} kind="primary" style={knopf} onClick={() => akt.tauschAntworten(a.id, true)}>Zustimmen</Btn>
               <Btn size={mobil ? undefined : "sm"} kind="quiet" style={knopf} onClick={() => akt.tauschAntworten(a.id, false)}>Ablehnen</Btn>
@@ -177,7 +184,7 @@ export function Tauschboerse({ sitz, akt }) {
     .filter((d) => personTag(m, ich, d).dienstId);
 
   return (
-    <div>
+    <div style={{ minWidth: 0, maxWidth: "100%" }}>
       <H1 sub="Wer keinen festen Tauschpartner hat, stellt ein offenes Gesuch ein. Alle im Betrieb sehen es und können sich melden. Erst danach entscheidet die Planung."
         right={darf(sitz, "req.create") && ich.imSchichtdienst !== false &&
           <Btn kind="primary" className="mit-plus" onClick={() => setNeu(true)}>Gesuch einstellen</Btn>}>Tauschbörse</H1>
@@ -199,10 +206,10 @@ export function Tauschboerse({ sitz, akt }) {
             /* Derselbe Dienst: es gäbe nichts zu tauschen (lib/veraltet.js) — dann keine Meldung anbieten. */
             const gleich = !!da && eigenerDienst.dienstId === da.id;
             return (
-              <div key={a.id} role="listitem" className="karte kachel-karte">
-                <div className="kachel-karte-kopf">
+              <div key={a.id} role="listitem" className="karte kachel-karte" style={{ minWidth: 0, maxWidth: "100%", overflowWrap: "anywhere" }}>
+                <div className="kachel-karte-kopf" style={{ flexWrap: "wrap" }}>
                   {da ? <Zelle da={da} size={40} /> : <span className="tausch-platzhalter gross" aria-hidden="true"><Icon n="tausch" size={18} /></span>}
-                  <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ flex: "1 1 180px", minWidth: 0, overflowWrap: "anywhere" }}>
                     <div style={{ fontSize: 15, fontWeight: 640 }}>
                       {fLang(a.von)}{da ? ` · ${da.name}` : ""}</div>
                     <div style={{ fontSize: 12.5, color: C.dim, marginTop: 2 }}>
@@ -213,9 +220,9 @@ export function Tauschboerse({ sitz, akt }) {
                   <Pill size="sm" tone={(a.interessenten || []).length ? "accent" : "neutral"}>
                     {(a.interessenten || []).length ? `${a.interessenten.length} Meldung${a.interessenten.length > 1 ? "en" : ""}` : "neu"}</Pill>
                 </div>
-                <div style={{ minWidth: 0 }}>
+                <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
                   {a.text && <div style={{ fontSize: 13.5 }}>„{a.text}"</div>}
-                  <div style={{ fontSize: 11.5, color: C.dimmer, marginTop: 4 }}>eingestellt {a.erstellt}</div>
+                  <div style={{ fontSize: 11.5, color: C.dimmer, marginTop: 4 }}>eingestellt {formatErstellt(a.erstellt)}</div>
                   {(a.interessenten || []).length > 0 && p && darfEntscheiden(sitz, einheitAm(p, a.von)) && (
                     <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginTop: 9 }}>
                       {a.interessenten.map((iid) => {
@@ -240,13 +247,13 @@ export function Tauschboerse({ sitz, akt }) {
                 {!eigen && eigenerDienst.dienstId && (
                   <div className="hinweisfeld warn">
                     <Icon n="warnung" size={16} />
-                    <span>Du hast an diesem Tag bereits {(map[eigenerDienst.dienstId] || {}).name} — {gleich
+                    <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>Du hast an diesem Tag bereits {(map[eigenerDienst.dienstId] || {}).name} — {gleich
                       ? "denselben Dienst, es gibt nichts zu tauschen." : "bei einer Meldung würden die Dienste getauscht."}</span>
                   </div>)}
                 {!eigen && ich.imSchichtdienst !== false && eigenerDienst.abwesenheit && (
                   <div className="hinweisfeld warn">
                     <Icon n="warnung" size={16} />
-                    <span>{abwesendHinweis(abwArt(eigenerDienst.abwesenheit.art).label)}</span>
+                    <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{abwesendHinweis(abwArt(eigenerDienst.abwesenheit.art).label)}</span>
                   </div>)}
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {eigen
@@ -263,7 +270,7 @@ export function Tauschboerse({ sitz, akt }) {
         </>}
         seite={<>
       {meine.length > 0 && (
-        <Card>
+        <Card style={{ minWidth: 0, maxWidth: "100%", overflowX: "auto" }}>
           <CardHead right={fremde ? <Lab>Stand der Entscheidung</Lab> : undefined}>
             {fremde ? "Tauschvorgänge" : "Meine Tauschvorgänge"}</CardHead>
           <div className="zeilenkacheln">
@@ -273,7 +280,7 @@ export function Tauschboerse({ sitz, akt }) {
             const stand = gegenseiteStand(a, partner ? partner.nachname : "der Partner", String(a.partnerId) === String(ich.id));
             return (
               <div key={a.id} className="zeilenkachel">
-                <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ flex: "1 1 160px", minWidth: 0, overflowWrap: "anywhere" }}>
                   <div style={{ fontSize: 13.5, fontWeight: 620, ...NUM }}>
                     {fKurz(a.von)}{a.partnerId ? ` · mit ${String(a.partnerId) === String(ich.id) ? "dir" : (partner || {}).nachname}` : " · offenes Gesuch"}</div>
                   {wer && <div style={{ fontSize: 12.5, color: C.dim }}>{wer.vorname} {wer.nachname}</div>}

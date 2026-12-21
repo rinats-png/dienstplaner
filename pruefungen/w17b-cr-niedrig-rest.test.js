@@ -134,7 +134,7 @@ describe("W17B-CR-NIEDRIG-REST: CSS-only Patches ohne Farbliterale", () => {
     expect(FARB_RE.test(tmb)).toBe(false);
 
     const rab = ohneKommentar(lies("src/crystal15/rabatte.css"));
-    expect(rab).toMatch(/\.c15-rab-form-reihe\s*\{[^}]*minmax\(min\(100%, 200px\), 1fr\)/);
+    expect(rab).toMatch(/\.c15-rab-form-reihe\s*\{[^}]*minmax\(min\(100%, 260px\), 1fr\)/);
     expect(rab).toMatch(/\.c15-rab-form-reihe\s*\{[^}]*align-items:\s*start;/);
     expect(rab).toMatch(/\.c15-rab-form-reihe\s*\{[^}]*min-width:\s*0;/);
     expect(rab).toMatch(/\.c15-rab-form-reihe \.c15-rab-meta\s*\{[^}]*min-height:\s*38px;[^}]*display:\s*flex;[^}]*align-items:\s*center;/);
@@ -145,7 +145,7 @@ describe("W17B-CR-NIEDRIG-REST: CSS-only Patches ohne Farbliterale", () => {
     expect(FARB_RE.test(zahl)).toBe(false);
 
     const cf = ohneKommentar(lies("src/crystal15/crystal-formen.css"));
-    expect(cf).toMatch(/\.c15f-leer-mulde \.st-mittel\s*\{[^}]*font-size:\s*clamp\(22px, 4vw, 30px\);[^}]*line-height:\s*1\.15;[^}]*text-wrap:\s*balance;/);
+    expect(cf).toMatch(/\.c15f-leer-mulde \.st-mittel\s*\{[^}]*font-size:\s*clamp\(18px, 2vw, 24px\);[^}]*line-height:\s*1\.2;[^}]*max-width:\s*100%;[^}]*text-wrap:\s*balance;/);
     expect(cf).toMatch(/:root\[data-v4-app\] \.c15f-hinweis-details\s*\{[^}]*border-bottom:\s*0;/);
     expect(cf).toMatch(/:root\[data-v4-app\] \.c15f-hinweis-details\[open\] > summary\s*\{[^}]*border-bottom:\s*0;/);
     expect(FARB_RE.test(cf)).toBe(false);

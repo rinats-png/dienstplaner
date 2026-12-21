@@ -222,8 +222,9 @@
   display: block;
 }
 .c15f-leer-mulde .st-mittel {
-  font-size: clamp(22px, 4vw, 30px);
-  line-height: 1.15;
+  font-size: clamp(18px, 2vw, 24px);
+  line-height: 1.2;
+  max-width: 100%;
   text-wrap: balance;
 }
 .c15f-einlass.c15f-achtung-zeile {

@@ -61,6 +61,30 @@
   align-items: center;
 }
 
+@media screen and (forced-colors: none) {
+  :root[data-v4-app] .c15-zahl-aktionen .btn-primary:not(:disabled) {
+    background-color: var(--v4-accent);
+    background-image: none;
+    color: var(--v4-auf-akzent);
+    border-color: var(--v4-accent);
+    box-shadow: none;
+  }
+
+  :root[data-v4-app] .c15-zahl-aktionen .btn-primary:hover:not(:disabled) {
+    background-color: var(--v4-accent-hi);
+    background-image: none;
+    color: var(--v4-auf-akzent);
+    border-color: var(--v4-accent-hi);
+    filter: none;
+  }
+
+  :root[data-v4-app] .c15-zahl-aktionen .btn-primary:focus-visible:not(:disabled) {
+    outline: var(--v4-fokus-breite) solid var(--v4-focus);
+    outline-offset: var(--v4-fokus-abstand);
+    box-shadow: 0 0 0 var(--v4-fokus-abstand) var(--v4-focus-innen);
+  }
+}
+
 .c15-zahl-liste {
   display: grid;
 }
