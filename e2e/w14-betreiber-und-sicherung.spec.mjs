@@ -415,12 +415,38 @@ test("5. bt-rechnungen: Rechnungslauf starten, Rechnungsangaben ändern, nach Re
   });
 
   // Rechnungslauf starten -> Rechnungen entstehen für aktive Mandanten.
+  const rechnungPutP = page.waitForResponse(
+    (r) => r.url().includes("/api/bestand") && ["PUT", "PATCH"].includes(r.request().method()),
+    { timeout: 20_000 },
+  );
   await warteSpeichern(page, async () => {
     await page.getByRole("button", { name: "Rechnungslauf starten" }).click();
   });
+  const rechnungPut = await rechnungPutP;
+  expect(rechnungPut.status()).toBe(200);
   const zeilen = page.locator("table tbody tr");
   expect(await zeilen.count()).toBeGreaterThanOrEqual(2);
   await expect(page.locator("table tbody")).toContainText("W14 Pflegebetrieb Alpha");
+  await expect(page.locator("table tbody")).toContainText("W14 Statusbetrieb Gamma");
+
+  // Rabatt → Rechnung (10 % Nachlass auf Gamma aus Test 1) und USt./Brutto-Parität im gespeicherten Bestand prüfen.
+  const kdToken = await page.evaluate(() => sessionStorage.getItem("centric:token") || localStorage.getItem("centric:token") || "");
+  expect(kdToken, "Betreiber-Token für Bestandsprüfung").toBeTruthy();
+  const bestandRes = await httpReq(META.basis, "/api/bestand", { headers: { authorization: `Bearer ${kdToken}` } });
+  expect(bestandRes.status).toBe(200);
+  const bestandObj = bestandRes.json?.bestand || bestandRes.json;
+  const rgGamma = (bestandObj?.rechnungen || []).find((r) => r.mandantId === "m-c");
+  expect(rgGamma, "Rechnung für W14 Statusbetrieb Gamma (m-c)").toBeTruthy();
+  expect(rgGamma.rabattBetrag).toBeGreaterThan(0);
+  expect(rgGamma.steuersatz).toBe(19);
+  const gammaSteuer = Math.round(rgGamma.netto * 19) / 100;
+  expect(rgGamma.steuer).toBe(gammaSteuer);
+  expect(rgGamma.brutto).toBe(Math.round((rgGamma.netto + gammaSteuer) * 100) / 100);
+  const gammaZeile = page.locator("table tbody tr").filter({ hasText: "W14 Statusbetrieb Gamma" }).first();
+  const docDlP = page.waitForEvent("download", { timeout: 20_000 });
+  await gammaZeile.getByRole("button", { name: "Word" }).click();
+  const docText = await streamText(await (await docDlP).createReadStream());
+  expect(docText).toContain("Rabatt");
 
   // PDF-Ausgabe als echte Download-Datei prüfen.
   const dlP = page.waitForEvent("download", { timeout: 20_000 });
