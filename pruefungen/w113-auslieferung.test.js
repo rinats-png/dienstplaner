@@ -29,7 +29,7 @@ const NACH_E8 = Object.freeze(["CENTRIC_ALARM_ANMELDEBREMSE", "CENTRIC_ALTPLAN_V
 /* W247: Konfigurationsnamen (keine Schalter), die nach dem E-8-Bündel dazukamen. */
 const NACH_E8_KONFIGURATION = Object.freeze(["CENTRIC_LAUSCHADRESSE", "CENTRIC_ZEITMODELL_SEIT",
   "CENTRIC_PLANER_AUTO_DEBOUNCE_MS", "CENTRIC_PLANER_AUTO_TAKT_MS", "CENTRIC_PLANER_AUTO_SWEEP_MS",
-  "CENTRIC_AUSFALLKETTE_TAKT_MS"]);
+  "CENTRIC_AUSFALLKETTE_TAKT_MS", "CENTRIC_INDIVIDUAL_STAFFELN_DATEI"]);
 /* WP-I16 (Betreiberfreigabe 13.12.2026): KI-Notschalter, nur Sperre (frei bei leer/false), Klasse sicher-aktiv. */
 const NACH_E8_SPERRE = Object.freeze(["CENTRIC_KI_NOTSCHALTER"]);
 /* PUSH-1 (11.12.2026): Notschalter mit Vorgabe „nicht gesperrt“, nur von Hand in der .env (Klasse standard-an, in Vorlagen nur false). */
