@@ -10,6 +10,9 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFile } from "node:fs/promises";
+import { C_HELL } from "../src/farben.js";
+import { V4_FARBEN } from "../src/v4/tokens.js";
+import { kontrastVon } from "../src/gestalt/lesbar.js";
 
 let V;
 beforeAll(async () => { V = await import("../src/ansichten/einladungen.jsx"); }, 60000);
@@ -220,5 +223,19 @@ describe("Zugang: der Rat zum Sperren nur, wo die Einladung verbraucht sein kann
     const html = renderToStaticMarkup(h(V.EinladungWaehrendAnmeldung, {}));
     expect(html).toContain("Zum Einlösen zuerst abmelden");
     expect(html).toContain('role="status"');
+  });
+  it("EinladungWaehrendAnmeldung bleibt bei statischer Light-Palette (main.jsx vor App-Themawechsel) über CSS-Tokens themenreaktiv", () => {
+    const html = renderToStaticMarkup(h(V.EinladungWaehrendAnmeldung, { F: C_HELL }));
+    expect(html).toContain('class="sheet-back"');
+    expect(html).toContain(`border-left:3px solid var(--v4-warn, ${C_HELL.warn})`);
+    expect(html).toContain(`color:var(--v4-text, ${C_HELL.text})`);
+    expect(html).not.toContain(`border-left:3px solid ${C_HELL.warn}`);
+    expect(html).not.toContain(`color:${C_HELL.text}`);
+    for (const thema of ["hell", "dunkel"]) {
+      const f = V4_FARBEN[thema];
+      expect(kontrastVon(f.text, f.flaeche), `${thema} text/flaeche`).toBeGreaterThanOrEqual(4.5);
+      expect(kontrastVon(f.text, f.flaecheStill), `${thema} button text/flaecheStill`).toBeGreaterThanOrEqual(4.5);
+      expect(kontrastVon(f.warn, f.flaeche), `${thema} warn/flaeche`).toBeGreaterThanOrEqual(3);
+    }
   });
 });

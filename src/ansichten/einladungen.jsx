@@ -588,8 +588,8 @@ export function EinladungWaehrendAnmeldung({ F = C }) {
   return (
     <div className="sheet-back" onClick={(ev) => { if (ev.target === ev.currentTarget) setOffen(false); }}
       style={{ position: "fixed", inset: 0, zIndex: 2000, display: "flex", justifyContent: "center", padding: 24, overflowY: "auto" }}>
-      <Card style={{ width: "100%", maxWidth: 480, margin: "auto", padding: "18px 20px", borderLeft: `3px solid ${F.warn}` }}>
-        <div ref={rahmenRef} role="status" data-einladung-angemeldet="" style={{ color: F.text, fontSize: 13.5, lineHeight: 1.55 }}>
+      <Card style={{ width: "100%", maxWidth: 480, margin: "auto", padding: "18px 20px", borderLeft: `3px solid var(--v4-warn, ${F.warn})` }}>
+        <div ref={rahmenRef} role="status" data-einladung-angemeldet="" style={{ color: `var(--v4-text, ${F.text})`, fontSize: 13.5, lineHeight: 1.55 }}>
           <div style={{ marginBottom: 12 }}>Du hast einen Einladungslink geöffnet, auf diesem Gerät ist aber schon jemand
             angemeldet. Zum Einlösen zuerst abmelden und den Link danach noch einmal öffnen.</div>
           <Btn size="sm" onClick={() => setOffen(false)}>Verstanden</Btn>
