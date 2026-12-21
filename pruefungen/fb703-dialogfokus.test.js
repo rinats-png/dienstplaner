@@ -298,7 +298,8 @@ describe("FB7-03: Zentraler Fokus-Helfer & 3 modale Dialoge", () => {
       onUebernehmen() {},
       melde() {},
     });
-    baum.props.children.ref.current = u.dialog;
+    const dialogKnoten = Array.isArray(baum.props.children) ? baum.props.children[0] : baum.props.children;
+    dialogKnoten.ref.current = u.dialog;
 
     const raeumer = haken.effekte.map((f) => f());
     expect(haken.captureAufrufe).toContainEqual({ art: "keydown", capture: true });
