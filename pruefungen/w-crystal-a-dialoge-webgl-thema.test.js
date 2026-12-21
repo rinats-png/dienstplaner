@@ -195,18 +195,18 @@ describe("W-CRYSTAL-A: CR12-073 & FB7-06 (glas-renderer.js)", () => {
     const env = erstelleUmwelt();
     const h = glasRendererErstellen({ canvas: env.canvas, umwelt: env.umwelt });
     h.flaecheRegistrieren("hero", { x: 100, y: 100, halfWidth: 80, halfHeight: 40 });
-    env.flushRaf(); // Frame 1 (prüft Fehler)
+    env.flushRaf(); // Frame 1 (Setup-Prüfung genau 1x durch W5-FB7-06)
     expect(env.gl.getError).toHaveBeenCalledTimes(1);
 
     h.interaktionSetzen({ pointer: { x: 120, y: 100 } });
-    env.flushRaf(); // Frame 2 (prüft Fehler)
-    expect(env.gl.getError).toHaveBeenCalledTimes(2);
+    env.flushRaf(); // Frame 2 (kein weiterer gl.getError()-Stall)
+    expect(env.gl.getError).toHaveBeenCalledTimes(1);
 
     h.interaktionSetzen({ pointer: { x: 140, y: 100 } });
     env.flushRaf(); // Frame 3 (stationär: kein gl.getError()-Stall)
     h.interaktionSetzen({ pointer: { x: 160, y: 100 } });
     env.flushRaf(); // Frame 4 (stationär)
-    expect(env.gl.getError).toHaveBeenCalledTimes(2);
+    expect(env.gl.getError).toHaveBeenCalledTimes(1);
     expect(env.gl.isContextLost).toHaveBeenCalledTimes(4);
   });
 
