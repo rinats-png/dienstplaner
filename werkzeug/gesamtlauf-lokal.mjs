@@ -293,7 +293,7 @@ function zielJobsAusWorkflow(zeilen) {
       inNeeds = false;
       continue;
     }
-    if (inJobs && /^\S/.test(l)) {
+    if (inJobs && /^(?!#)\S/.test(l)) {
       inJobs = false;
       job = null;
       inNeeds = false;
@@ -308,7 +308,7 @@ function zielJobsAusWorkflow(zeilen) {
     }
     if (!job) continue;
     if (inNeeds) {
-      const b = /^ {4,}-\s*(.+)$/.exec(l);
+      const b = /^ {4,}-\s+(.+)$/.exec(l);
       if (b) {
         hinzufuegen(job, [b[1]]);
         continue;
@@ -358,7 +358,7 @@ export function npmSchritte(packageJson, workflowText) {
       job = null;
       continue;
     }
-    if (inJobs && /^\S/.test(l)) {
+    if (inJobs && /^(?!#)\S/.test(l)) {
       inJobs = false;
       job = null;
       continue;

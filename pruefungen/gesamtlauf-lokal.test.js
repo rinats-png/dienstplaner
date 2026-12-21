@@ -303,6 +303,33 @@ jobs:
     expect(n.schritte.map((s) => s.name)).not.toContain("pruefung:nur-in-anderem-job");
   });
 
+  it("Spalte-0-Kommentare innerhalb von jobs: beenden den Abschnitt nicht vorzeitig", () => {
+    const mitKommentar = `name: Prüfung
+jobs:
+  gruppe-a-fastfail:
+    steps:
+      - run: npm run pruefung:typen
+# Kommentar in Spalte 0 zwischen zwei Jobs
+  pruefen-c-container:
+    steps:
+      - run: npm run pruefung:rechte
+  pruefen-a:
+    needs:
+      - gruppe-a-fastfail
+    steps:
+      - run: echo aggregator
+# Weiterer Kommentar in Spalte 0 vor pruefen-c
+  pruefen-c:
+    needs:
+      - pruefen-c-container
+    steps:
+      - run: echo aggregator
+`;
+    const n = npmSchritte(JSON.stringify(PAKET), mitKommentar);
+    expect(n.namenGesamt).toBe(2);
+    expect(n.schritte.map((s) => s.name)).toEqual(["pruefung:typen", "pruefung:rechte"]);
+  });
+
   it("das echte Repository: jeder Schritt ist npm oder Serverlauf, keiner ist ein reiner Vitest-Lauf", () => {
     const n = npmSchritte(readFileSync(join(wurzel, "package.json"), "utf8"), readFileSync(join(wurzel, ".github/workflows/pruefung.yml"), "utf8"));
     const skripte = JSON.parse(readFileSync(join(wurzel, "package.json"), "utf8")).scripts;
