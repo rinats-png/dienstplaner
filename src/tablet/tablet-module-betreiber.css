@@ -381,7 +381,7 @@
 
   html[data-v4-app] .c15-einr-anfrage-grid {
     padding: clamp(14px, 2vw, 20px);
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   }
 
   /* Sicherung außer Haus & Sicherungen verwalten */

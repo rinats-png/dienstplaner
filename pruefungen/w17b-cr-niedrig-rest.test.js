@@ -129,6 +129,11 @@ describe("W17B-CR-NIEDRIG-REST: CSS-only Patches ohne Farbliterale", () => {
     expect(bm).toMatch(/\.c15-einr-anfrage-grid\s*\{[^}]*minmax\(min\(100%, 300px\), 1fr\)/);
     expect(FARB_RE.test(bm)).toBe(false);
 
+    const tmb = ohneKommentar(lies("src/tablet/tablet-module-betreiber.css"));
+    expect(tmb).toMatch(/html\[data-v4-app\] \.c15-einr-anfrage-grid\s*\{[^}]*minmax\(min\(100%, 300px\), 1fr\)/);
+    expect(tmb).not.toMatch(/\.c15-einr-anfrage-grid\s*\{[^}]*220px/);
+    expect(FARB_RE.test(tmb)).toBe(false);
+
     const rab = ohneKommentar(lies("src/crystal15/rabatte.css"));
     expect(rab).toMatch(/\.c15-rab-form-reihe\s*\{[^}]*minmax\(min\(100%, 200px\), 1fr\)/);
     expect(rab).toMatch(/\.c15-rab-form-reihe\s*\{[^}]*align-items:\s*start;/);
@@ -151,6 +156,8 @@ describe("W17B-CR-NIEDRIG-REST: CSS-only Patches ohne Farbliterale", () => {
     const css = ohneKommentar(rahmenStil());
     expect(css).toContain(".seiten-abdunkelung{-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);}");
     expect(css).toContain(".feldmodus .seiten-abdunkelung{-webkit-backdrop-filter:none;backdrop-filter:none;}");
+    expect(css).toMatch(/@media \(prefers-reduced-transparency: reduce\), \(prefers-contrast: more\)\{[\s\S]*?\.seiten-abdunkelung\{-webkit-backdrop-filter:none;backdrop-filter:none;\}/);
+    expect(css).toMatch(/@media \(forced-colors: active\)\{[\s\S]*?\.seiten-abdunkelung\{-webkit-backdrop-filter:none;backdrop-filter:none;\}/);
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
   });
 
