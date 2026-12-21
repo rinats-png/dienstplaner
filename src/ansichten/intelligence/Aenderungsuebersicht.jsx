@@ -110,8 +110,8 @@ function Vergleichshinweis({ u }) {
   );
 }
 
-/** @param {{ rolle: string, uebersicht?: any, initialFilter?: { art?: string, entwurf?: string, suche?: string } }} props */
-export function Aenderungsuebersicht({ rolle, uebersicht, initialFilter }) {
+/** @param {{ rolle: string, uebersicht?: any, initialFilter?: { art?: string, entwurf?: string, suche?: string }, fuss?: any }} props */
+export function Aenderungsuebersicht({ rolle, uebersicht, initialFilter, fuss = null }) {
   const [artFilter, setArtFilter] = useState(initialFilter && ARTEN.includes(initialFilter.art) ? initialFilter.art : "alle");
   const [entwurfFilter, setEntwurfFilter] = useState(
     initialFilter && (initialFilter.entwurf === "entwurf" || initialFilter.entwurf === "veroeffentlicht") ? initialFilter.entwurf : "alle",
@@ -212,6 +212,7 @@ export function Aenderungsuebersicht({ rolle, uebersicht, initialFilter }) {
       <Vergleichshinweis u={u} />
       {u && u.zusammenfassung && u.zusammenfassung.verfuegbar === false && typeof u.zusammenfassung.text === "string"
         ? <p className="c15a-meta">{u.zusammenfassung.text}</p> : null}
+      {fuss}
     </section>
   );
 }
@@ -227,8 +228,8 @@ export const MEINE_AENDERUNG_TEXTE = Object.freeze({
   fehler: "Die Änderungen konnten nicht angezeigt werden.",
 });
 
-/** @param {{ rolle: string, uebersicht?: any, initialFilter?: { art?: string } }} props */
-export function MeineAenderungen({ rolle, uebersicht, initialFilter }) {
+/** @param {{ rolle: string, uebersicht?: any, initialFilter?: { art?: string }, fuss?: any }} props */
+export function MeineAenderungen({ rolle, uebersicht, initialFilter, fuss = null }) {
   const [artFilter, setArtFilter] = useState(initialFilter && ARTEN.includes(initialFilter.art) ? initialFilter.art : "alle");
   const gueltig = !!uebersicht && typeof uebersicht === "object" && Array.isArray(uebersicht.ereignisse) && (uebersicht.status === "ok" || uebersicht.status === "kein_vergleich");
   const ereignisse = useMemo(() => (gueltig ? uebersicht.ereignisse : []), [gueltig, uebersicht]);
@@ -285,6 +286,7 @@ export function MeineAenderungen({ rolle, uebersicht, initialFilter }) {
       </div>
       {rumpf}
       <Vergleichshinweis u={u} />
+      {fuss}
     </section>
   );
 }
@@ -349,11 +351,15 @@ export function AenderungenKarte({ rolle, status = aenderungenStatus, laden = ae
     const text = await gesehenAusfuehren(u, zeitraum(), merken, lesen);
     if (aktiv.current) { setMeldung(text); setBusy(false); }
   };
+  const fuss = (
+    <div className="c15a-fuss">
+      <Btn kind="primary" size="sm" onClick={gesehen} disabled={busy}>{AENDERUNGEN_KNOPF}</Btn>
+      <p role="status" aria-live="polite">{meldung}</p>
+    </div>
+  );
   return (
     <div className="abschnitt">
-      {art === "planung" ? <Aenderungsuebersicht rolle={rolle} uebersicht={u} /> : <MeineAenderungen rolle={rolle} uebersicht={u} />}
-      <div className="abschnitt-sub"><Btn onClick={gesehen} disabled={busy}>{AENDERUNGEN_KNOPF}</Btn></div>
-      <p role="status" aria-live="polite">{meldung}</p>
+      {art === "planung" ? <Aenderungsuebersicht rolle={rolle} uebersicht={u} fuss={fuss} /> : <MeineAenderungen rolle={rolle} uebersicht={u} fuss={fuss} />}
     </div>
   );
 }

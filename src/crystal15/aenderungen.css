@@ -162,6 +162,34 @@
   overflow-wrap: anywhere;
 }
 
+.c15a-fuss {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--v4-line-soft);
+}
+
+.c15a-fuss > p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--v4-dim);
+  overflow-wrap: anywhere;
+}
+
+.c15a-fuss > p:empty {
+  display: none;
+}
+
+@media screen and (forced-colors: none) {
+  html[data-v4-app] .sw-root:not(.feldmodus) .c15f-karte.c15a-karte {
+    border-color: var(--c15-licht) !important;
+    border-radius: var(--c15-radius, var(--v4-r-kachel)) !important;
+    padding: 18px 20px !important;
+  }
+}
+
 @media (forced-colors: active) {
   .c15a-pille,
   .c15a-zeile,
