@@ -148,7 +148,7 @@
       if (istPlan && medium("(forced-colors: active)")) { platte.style.clipPath = ""; platte.innerHTML = ""; return; }
       var R = w < 400 ? 22 : 30, r = R * 0.34, d = "M " + R + " 1 ";
       if (istPlan) {
-        var tief = 63, a = w - 153;
+        var tief = 63, a = w < 480 ? w - 157 : w - 153;
         d += "H" + a + " C" + (a + 41) + " 1 " + (a + 21) + " " + tief + " " + (a + 66) + " " + tief +
           " H" + (w - R) + " Q" + (w - 1) + " " + tief + " " + (w - 1) + " " + (tief + R) + " V" + (h - R);
       } else {

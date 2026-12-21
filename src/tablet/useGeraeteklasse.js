@@ -79,7 +79,7 @@ function leseSafeArea() {
 
 /**
  * Reine Klassifizierungsfunktion (auch ohne DOM/React testbar).
- * @param {{ breite: number, hoehe: number, containerBreite?: number, screenBreite?: number, coarse?: boolean, fine?: boolean, anyCoarse?: boolean, anyFine?: boolean, hover?: boolean, anyHover?: boolean }} eingabe
+ * @param {{ breite: number, hoehe: number, containerBreite?: number, basisHoehe?: number, screenBreite?: number, coarse?: boolean, fine?: boolean, anyCoarse?: boolean, anyFine?: boolean, hover?: boolean, anyHover?: boolean }} eingabe
  */
 export function bestimmeGeraeteklasse(eingabe) {
   const breite = Number.isFinite(eingabe.breite) ? Math.max(0, Math.round(eingabe.breite)) : 1024;
@@ -87,7 +87,10 @@ export function bestimmeGeraeteklasse(eingabe) {
   const containerBreite = Number.isFinite(eingabe.containerBreite) && eingabe.containerBreite > 0
     ? Math.round(eingabe.containerBreite)
     : breite;
-  const orientierung = containerBreite > hoehe ? "querformat" : "hochformat";
+  const orientierungsHoehe = Number.isFinite(eingabe.basisHoehe) && eingabe.basisHoehe > 0
+    ? Math.round(eingabe.basisHoehe)
+    : hoehe;
+  const orientierung = containerBreite > orientierungsHoehe ? "querformat" : "hochformat";
 
   const istQuerTelefon = orientierung === "querformat"
     && hoehe <= TABLET_GRENZEN.querTelefonHoeheMax
@@ -147,12 +150,19 @@ export function bestimmeGeraeteklasse(eingabe) {
   };
 }
 
+const NICHT_TASTATUR_INPUT_TYPEN = new Set([
+  "button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit",
+]);
+
 function istEingabeFokussiert() {
   if (typeof document === "undefined") return false;
   const el = document.activeElement;
   if (!el) return false;
   const tag = el.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable === true;
+  if (tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable === true) return true;
+  if (tag !== "INPUT") return false;
+  const typ = String(el.getAttribute?.("type") ?? el.type ?? "text").toLowerCase();
+  return !NICHT_TASTATUR_INPUT_TYPEN.has(typ);
 }
 
 function messeZustand(containerEl, basisHoeheRef) {
@@ -171,10 +181,36 @@ function messeZustand(containerEl, basisHoeheRef) {
   const hover = match("(hover: hover)");
   const anyHover = match("(any-hover: hover)");
 
+  // Virtuelle Tastatur über visualViewport erkennen (auch bei interactive-widget=resizes-content),
+  // konsistent nach containerBreite gruppiert; ohne Eingabefokus senkt eine Verkleinerung maxHoehe wieder ab.
+  const vv = window.visualViewport;
+  const eingabeFokussiert = istEingabeFokussiert();
+  let tastaturOffen = false;
+  /** @type {number | undefined} */
+  let basisHoehe = undefined;
+
+  if (vv && typeof vv.height === "number" && Number.isFinite(vv.height)) {
+    const breitenSchluessel = Math.round(containerBreite / 50);
+    const aktuellHoehe = Math.max(hoehe, vv.height);
+    if (!basisHoeheRef.current || basisHoeheRef.current.schluessel !== breitenSchluessel) {
+      basisHoeheRef.current = { schluessel: breitenSchluessel, maxHoehe: aktuellHoehe };
+    } else if (aktuellHoehe > basisHoeheRef.current.maxHoehe || !eingabeFokussiert) {
+      basisHoeheRef.current.maxHoehe = aktuellHoehe;
+    }
+    const delta = basisHoeheRef.current.maxHoehe - vv.height;
+    tastaturOffen = delta >= TABLET_GRENZEN.tastaturDeltaPx && eingabeFokussiert;
+    if (tastaturOffen && basisHoeheRef.current.maxHoehe > hoehe) {
+      basisHoehe = basisHoeheRef.current.maxHoehe;
+    }
+  } else {
+    basisHoeheRef.current = null;
+  }
+
   const basis = bestimmeGeraeteklasse({
     breite,
     hoehe,
     containerBreite,
+    basisHoehe,
     screenBreite,
     coarse,
     fine,
@@ -183,21 +219,6 @@ function messeZustand(containerEl, basisHoeheRef) {
     hover,
     anyHover,
   });
-
-  // Virtuelle Tastatur über visualViewport erkennen, ohne bei bloßer Rotation fehlzureagieren.
-  const vv = window.visualViewport;
-  if (vv && typeof vv.height === "number") {
-    const orientSchluessel = `${basis.orientierung}:${Math.round(breite / 50)}`;
-    if (!basisHoeheRef.current || basisHoeheRef.current.schluessel !== orientSchluessel) {
-      basisHoeheRef.current = { schluessel: orientSchluessel, maxHoehe: Math.max(hoehe, vv.height) };
-    } else if (vv.height > basisHoeheRef.current.maxHoehe) {
-      basisHoeheRef.current.maxHoehe = vv.height;
-    }
-  }
-  const delta = vv && basisHoeheRef.current
-    ? basisHoeheRef.current.maxHoehe - vv.height
-    : 0;
-  const tastaturOffen = delta >= TABLET_GRENZEN.tastaturDeltaPx && istEingabeFokussiert();
 
   return {
     ...basis,

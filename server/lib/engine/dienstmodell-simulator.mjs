@@ -620,7 +620,26 @@ export function simuliereDienstmodell(m, modell, optionen = {}) {
     { seed, stufen: AUSFALL_STUFEN, modi: optionen.ausfallModi, subSeeds: optionen.subSeeds, mitAbwesenheiten: mitAbw, kleingruppe, verdeckteQual, pruefTage, phasenStart },
   );
   const kosten = kostenIndikation(m, modell, abbildung.zeiten, tage, versatz0, phasenStart);
+  // Posten werden in P0-B bewusst nicht simuliert: Posten-Dienstarten (postenBesatzung)
+  // hängen an realer Einheit, m.anker, m.abweichungen und dem Ist-Plan (posten.quelle);
+  // objektbezogene Posten (m.objekte[].posten[]) benötigen eine Objekt-/Postenzuordnung
+  // für umverteilte Kandidatengruppen, die im Simulator-Eingang fehlt.
   const postenNichtSimuliert = liste(m.dienstarten).filter((d) => d && d.posten === true).length;
+  const objektPostenNichtSimuliert = liste(m.objekte).reduce(
+    (sum, o) => sum + (o && Array.isArray(o.posten) ? o.posten.filter((p) => p && typeof p === "object" && !Array.isArray(p)).length : 0),
+    0,
+  );
+  /** @type {string[]} */
+  const postenAusschlussTeile = [];
+  if (postenNichtSimuliert > 0) {
+    postenAusschlussTeile.push(`${postenNichtSimuliert} Posten-Dienstart(en) (Einheiten-/Abweichungsbindung)`);
+  }
+  if (objektPostenNichtSimuliert > 0) {
+    postenAusschlussTeile.push(`${objektPostenNichtSimuliert} objektbezogene(r) Posten (fehlende Objekt-/Postenzuordnung im Simulator-Eingang)`);
+  }
+  const postenNichtSimuliertGrund = postenAusschlussTeile.length
+    ? `Nicht simuliert: ${postenAusschlussTeile.join(" und ")}. Keine Projektion des Ist-Postenplans auf umverteilte Kandidatengruppen.`
+    : null;
   const sollRoh = Number((m.einstellungen || {}).sollWochenstunden);
   const sollWoche = Number.isFinite(sollRoh) && sollRoh > 0 ? sollRoh : null;
   const differenzSoll = sollWoche !== null ? runden(wochenstunden - sollWoche) : null;
@@ -666,6 +685,8 @@ export function simuliereDienstmodell(m, modell, optionen = {}) {
       grund: deckung.bedarfVorhanden ? null : "Im Betrieb ist keine Mindestbesetzung für die Dienstarten dieses Modells hinterlegt.",
       einheitsBedarfGenutzt: deckung.einheitsBedarfGenutzt,
       postenNichtSimuliert,
+      objektPostenNichtSimuliert,
+      postenNichtSimuliertGrund,
       deckungsgradPct: deckung.deckungsgradPct,
       slotsGesamt: deckung.slotsGesamt,
       unterdeckteSchichten: deckung.unterdeckteSchichten,
