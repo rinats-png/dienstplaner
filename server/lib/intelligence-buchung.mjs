@@ -50,8 +50,9 @@ const zeitraeume = (b) => [b, ...(Array.isArray(b.frueher) ? b.frueher : [])];
 /**
  * Was ein Betrieb im Monat gebucht hat, nach der Preisversion des Vertrags; null, wenn nichts Gültiges gebucht ist.
  * @param {string} versionId Preisversion des Vertrags im Monat @param {any} m Betrieb @param {string} monat JJJJ-MM
- * @returns {null | { tarif: string, name: string, preis: number, credits: number, apiBudget: number,
- *   zusatzpakete: number, zusatzCredits: number, creditsGesamt: number, budgetMikroEuro: number }}
+ * @returns {null | { tarif: string, name: string, preis: number, credits: number|null, apiBudget: number|null,
+ *   zusatzpakete: number, zusatzCredits: number, nachbuchungen: Array<{ id: string, menge: number }>,
+ *   nachbuchungEinheiten: number, kostenfreieEinheiten: number, creditsGesamt: number|null, budgetMikroEuro: number|null }}
  */
 export function intelligenceImMonat(versionId, m, monat) {
   const b = intelligenceBuchung(m);
@@ -66,24 +67,67 @@ export function intelligenceImMonat(versionId, m, monat) {
 
   const zp = v.creditZusatzpaket;
   const zusatzMoeglich = !!zp && Number.isFinite(zp.apiBudgetErhoehung) && zp.apiBudgetErhoehung > 0;
+  const nachbuchungKatalog = Array.isArray(v.creditNachbuchungen) ? v.creditNachbuchungen : [];
   let n = 0;
   if (zusatzMoeglich)
     for (const e of Array.isArray(b.zusatzpakete) ? b.zusatzpakete : [])
       if (istObjekt(e) && e.monat === monat && Number.isInteger(e.anzahl) && e.anzahl >= 1 && e.anzahl <= ZUSATZPAKETE_JE_EINTRAG_MAX
         && zustimmungGueltig(e.zustimmung, monat)) n += e.anzahl;
+
+  let nachbuchungEinheiten = 0;
+  /** @type {Array<{ id: string, menge: number }>} */
+  const nachbuchungen = [];
+  if (nachbuchungKatalog.length && Array.isArray(b.nachbuchungen)) {
+    for (const e of b.nachbuchungen) {
+      if (!istObjekt(e) || e.monat !== monat || !Number.isInteger(e.anzahl) || e.anzahl < 1 || e.anzahl > ZUSATZPAKETE_JE_EINTRAG_MAX) continue;
+      if (!zustimmungGueltig(e.zustimmung, monat)) continue;
+      const kat = nachbuchungKatalog.find((k) => k.id === e.paketId);
+      if (!kat) continue;
+      nachbuchungEinheiten += e.anzahl * kat.einheiten;
+      nachbuchungen.push({ id: kat.id, menge: e.anzahl });
+    }
+  }
+
+  const individuelleEinheiten = Number.isInteger(b.individuelleEinheiten) && b.individuelleEinheiten >= 0
+    ? b.individuelleEinheiten
+    : null;
+  const kostenfreieEinheiten = Number.isInteger(b.kostenfreieEinheiten) && b.kostenfreieEinheiten >= 0
+    ? b.kostenfreieEinheiten
+    : 0;
+  const basisEinheiten = individuelleEinheiten !== null ? individuelleEinheiten : (typeof t.credits === "number" ? t.credits : null);
   const zusatzCredits = zusatzMoeglich ? n * zp.credits : 0;
-  return { tarif: t.id, name: t.name, preis: t.preis, credits: t.credits, apiBudget: t.apiBudget, zusatzpakete: n, zusatzCredits,
-    creditsGesamt: t.credits + zusatzCredits,
-    budgetMikroEuro: Math.round((t.apiBudget + (zusatzMoeglich ? n * zp.apiBudgetErhoehung : 0)) * MIKRO_JE_EURO) };
+  const creditsGesamt = basisEinheiten === null ? null : basisEinheiten + zusatzCredits + nachbuchungEinheiten + kostenfreieEinheiten;
+  const budgetMikroEuro = typeof t.apiBudget === "number" && Number.isFinite(t.apiBudget) && t.apiBudget > 0
+    ? Math.round((t.apiBudget + (zusatzMoeglich ? n * zp.apiBudgetErhoehung : 0)) * MIKRO_JE_EURO)
+    : null;
+  return {
+    tarif: t.id,
+    name: t.name,
+    preis: t.preis,
+    credits: basisEinheiten,
+    apiBudget: t.apiBudget,
+    zusatzpakete: n,
+    zusatzCredits,
+    nachbuchungen,
+    nachbuchungEinheiten,
+    kostenfreieEinheiten,
+    creditsGesamt,
+    budgetMikroEuro,
+  };
 }
 
 /**
  * Eingaben für preisRechnen: Intelligence-Tarif und Zahl der Zusatzpakete im Monat; leer, wenn nichts gebucht ist.
- * @returns {{ intelligence?: string, creditPakete?: number }}
+ * @returns {{ intelligence?: string, creditPakete?: number, creditNachbuchungen?: Array<{ id: string, menge: number }> }}
  */
 export function intelligenceRechnungsEingaben(versionId, m, monat) {
   const g = intelligenceImMonat(versionId, m, monat);
-  return g ? { intelligence: g.tarif, ...(g.zusatzpakete ? { creditPakete: g.zusatzpakete } : {}) } : {};
+  if (!g) return {};
+  return {
+    intelligence: g.tarif,
+    ...(g.zusatzpakete ? { creditPakete: g.zusatzpakete } : {}),
+    ...(g.nachbuchungen && g.nachbuchungen.length ? { creditNachbuchungen: g.nachbuchungen } : {}),
+  };
 }
 
 /**
@@ -93,7 +137,8 @@ export function intelligenceRechnungsEingaben(versionId, m, monat) {
  */
 export function intelligenceGrenzen(versionId, m, monat) {
   const g = intelligenceImMonat(versionId, m, monat);
-  return g ? { credits: g.creditsGesamt, budgetMikroEuro: g.budgetMikroEuro } : null;
+  if (!g || g.creditsGesamt === null || g.budgetMikroEuro === null) return null;
+  return { credits: g.creditsGesamt, budgetMikroEuro: g.budgetMikroEuro };
 }
 
 /**
@@ -123,6 +168,19 @@ export function intelligenceBuchungFehler(b, versionId) {
     }
     if (b.zusatzpakete.length && !(v.creditZusatzpaket && v.creditZusatzpaket.apiBudgetErhoehung > 0))
       return `Die Preisversion ${v.id} kennt kein Zusatzpaket.`;
+  }
+  if (b.nachbuchungen !== undefined) {
+    if (!Array.isArray(b.nachbuchungen)) return "Die Nachbuchungen sind keine Liste.";
+    const katalog = Array.isArray(v.creditNachbuchungen) ? v.creditNachbuchungen : [];
+    for (const e of b.nachbuchungen) {
+      if (!istObjekt(e) || typeof e.monat !== "string" || !MONAT.test(e.monat)) return "Eine Nachbuchung braucht den Monat.";
+      if (!katalog.some((k) => k.id === e.paketId)) return "Unbekanntes Nachbuchungspaket.";
+      if (!Number.isInteger(e.anzahl) || e.anzahl < 1 || e.anzahl > ZUSATZPAKETE_JE_EINTRAG_MAX) return "Ungültige Zahl von Nachbuchungen.";
+      if (!zustimmungGueltig(e.zustimmung, e.monat)) return "Ohne ausdrückliche Zustimmung gibt es keine Nachbuchung.";
+      if (!zeitraeume(b).some((p) => e.monat >= p.ab && (p.bis === undefined || e.monat <= p.bis))) return "Eine Nachbuchung gilt nur in einem Monat des Intelligence-Tarifs.";
+    }
+    if (b.nachbuchungen.length && !katalog.length)
+      return `Die Preisversion ${v.id} kennt keine Nachbuchungspakete.`;
   }
   return null;
 }

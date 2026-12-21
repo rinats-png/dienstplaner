@@ -56,7 +56,13 @@ export const VORGABEN_WIRKUNG_GRENZE = Object.freeze({ aktive: 50, fensterTage: 
  *  W192 = F8 (Betreiberentscheidung 2026-12-05 11:00, Option a+c): Enterprise nicht mehr „unbegrenzt“, sondern die Wirkgrenze im Plan
  *  (VORGABEN_WIRKUNG_GRENZE.aktive = 50) — mehr wirkt je Prüfung nicht. Keine Erhöhung auf 200 (erst bei Kundenbedarf und nach Lastmessung).
  *  Gespeicherte Vorgaben über der Grenze bleiben (vorgabenZusammen: unverändert und Verringerung erlaubt, keine weitere aktive). */
-export const VORGABEN_STUFENGRENZE = Object.freeze({ basis: 5, pro: 25, enterprise: VORGABEN_WIRKUNG_GRENZE.aktive });
+export const VORGABEN_STUFENGRENZE = Object.freeze({
+  basis: 5,
+  pro: 25,
+  enterprise: VORGABEN_WIRKUNG_GRENZE.aktive,
+  corporate: VORGABEN_WIRKUNG_GRENZE.aktive,
+  individual: VORGABEN_WIRKUNG_GRENZE.aktive,
+});
 /** W192 = F8: der verbindliche Text der Grenze (Verwaltung, E-21, Doku). */
 export const VORGABEN_GRENZE_TEXT = `Bis zu ${VORGABEN_WIRKUNG_GRENZE.aktive} gleichzeitig wirksame interne Vorgaben; erweiterter Umfang auf Anfrage.`;
 /** W85/W89: der Tarif des laufenden Monats (Betriebstag Europe/Berlin) aus dem Tarifverlauf; ohne Verlauf der vereinbarte.
@@ -68,7 +74,7 @@ export function vorgabenGrenze(tarifId) {
 }
 /** W192 (Nachbesserung): Stufen, deren Grenze die Wirkgrenze ist, zählen gleichzeitig wirksame Vorgaben (wie VORGABEN_GRENZE_TEXT);
  *  Basis und Business zählen weiter alle aktiven (E-21, unverändert). Unbekannte Stufe: wie Basis. */
-export const VORGABEN_ZAEHLT_WIRKSAM = Object.freeze(["enterprise"]);
+export const VORGABEN_ZAEHLT_WIRKSAM = Object.freeze(["enterprise", "corporate", "individual"]);
 export const vorgabenZaehltWirksam = (/** @type {any} */ tarifId) => typeof tarifId === "string" && VORGABEN_ZAEHLT_WIRKSAM.includes(tarifId);
 
 /** Betriebsrat (Betreiberentscheidung 2026-12-19 07:26 CET, § 6.4 br-rechte=JA): Lesesicht ohne Personenbezug (Ziel B) ist

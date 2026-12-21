@@ -51,12 +51,13 @@ export function ankerMontag(jetzt) {
  * @param {string} [o.land]    Bundesland-Kürzel für die Feiertage
  * @param {string} [o.raum]    Raumname, wird zur Betriebskennung
  * @param {string} [o.laeuftAb] Ende des Testzeitraums
+ * @param {string} [o.tarif]    Optionale Tarifkennung (Standard: "pro")
  * @param {boolean} [o.selbstAngelegt] nur der Selbstanlegeweg (/starten,
  *   Registrierung: provisionierung.mjs testbetriebAnlegen) setzt true. Betreiber-
  *   Vorlagen „leer“/„test“ nicht — sonst gälte ein vom Betreiber eingerichteter Kundenbetrieb als Testraum
  *   und bekäme keine Mail (SI-P3, lib/testraum.mjs).
  */
-export function baueLeerenBetrieb({ name, branche, email, land, raum, laeuftAb, selbstAngelegt = false }) {
+export function baueLeerenBetrieb({ name, branche, email, land, raum, laeuftAb, selbstAngelegt = false, tarif = "pro" }) {
   const jetzt = new Date();
   const profil = brancheVon(branche);
   const br = profil.id;
@@ -78,7 +79,7 @@ export function baueLeerenBetrieb({ name, branche, email, land, raum, laeuftAb, 
     branche: br,
     einheitLabel: label,
     bundesland: land || "HE",
-    tarif: "pro",
+    tarif,
     /* Preisversion (W14 M-2): neuer Vertrag, aktuelle Version, keine Wechsel. */
     preisversion: AKTUELLE_PREISVERSION,
     preisversionZustimmungen: [],

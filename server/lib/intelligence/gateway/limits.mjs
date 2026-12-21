@@ -105,6 +105,7 @@ export class Limits {
    *   gleicheAnfrageJe10Min?: number,
    *   haltenMaxMs?: number,
    *   betriebJeStundeCredits?: number,
+   *   warnstufen?: readonly number[],
    *   senke?: (e: { t: number, b: string, tag: string, monat: string, cr: number, k: number, n?: number }) => Promise<void>|void,
    * }} k
    */
@@ -131,6 +132,7 @@ export class Limits {
       gleicheAnfrageJe10Min: k.gleicheAnfrageJe10Min ?? 5,
       haltenMaxMs: k.haltenMaxMs ?? 300_000,
       betriebJeStundeCredits: k.betriebJeStundeCredits,
+      warnstufen: Array.isArray(k.warnstufen) && k.warnstufen.length ? k.warnstufen : WARNSTUFEN,
       senke: typeof k.senke === "function" ? k.senke : null,
     };
     this.person = new Map();
@@ -445,7 +447,7 @@ export class Limits {
     return {
       credits: { verbraucht: l.creditsMonat, gesamt, rest: Math.max(0, gesamt - l.creditsMonat), anteil: anteilCredits },
       budget: { verbrauchtMikroEuro: l.kostenMonat, gesamtMikroEuro: budget, restMikroEuro: Math.max(0, budget - l.kostenMonat), anteil: anteilBudget },
-      warnstufe: warnstufe(Math.max(anteilCredits, anteilBudget)),
+      warnstufe: warnstufe(Math.max(anteilCredits, anteilBudget), this.k.warnstufen),
       creditsTag: l.creditsTag,
       /** Rest des Tagesanteils je Betrieb (B4: creditsTag + credits ≤ Tarif-Credits × tageslimitAnteil). */
       tagesRest: Math.max(0, Math.floor(gesamt * this.k.tageslimitAnteil) - l.creditsTag),
@@ -483,7 +485,7 @@ export class Limits {
     if (!l.s) return [];
     const st = this.stand(betrieb);
     if (l.s.gewarntMonat !== l.monat) { l.s.gewarntMonat = l.monat; l.s.gewarnt = 0; }
-    const neu = WARNSTUFEN.filter((w) => w > l.s.gewarnt && w <= st.warnstufe);
+    const neu = this.k.warnstufen.filter((w) => w > l.s.gewarnt && w <= st.warnstufe);
     if (neu.length) l.s.gewarnt = neu[neu.length - 1];
     return neu;
   }

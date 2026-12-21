@@ -27,8 +27,39 @@ export const CREDITS_JE_ART = tief({ lokal: 0, einfach: 1, erweitert: 8, tiefena
 export const ART_JE_STUFE = tief({ 1: "einfach", 2: "erweitert", 3: "tiefenanalyse" });
 /** I-3 „größere Analysen“: ab hier zeigt die Oberfläche den Verbrauch vorab und das Gateway verlangt die Freigabe. */
 export const BESTAETIGUNG_AB_CREDITS = CREDITS_JE_ART.erweitert;
-/** I-3: Warnstufen in Prozent des Monatskontingents bzw. -budgets. */
+/** I-3: Warnstufen in Prozent des Monatskontingents bzw. -budgets (Altverträge <= 2026-12-19). */
 export const WARNSTUFEN = tief([70, 90, 100]);
+/** PREISARCHITEKTUR 2027 (§ 15/§ 16): Intelligence-Tarife ohne erfundenes apiBudget (fail-closed null). */
+export const TARIFE_2027 = tief({
+  assist: { preisNettoEuro: 19, einheiten: 500, credits: 500, budgetMikroEuro: null },
+  smart: { preisNettoEuro: 49, einheiten: 2000, credits: 2000, budgetMikroEuro: null },
+  intel_pro: { preisNettoEuro: 99, einheiten: 5000, credits: 5000, budgetMikroEuro: null },
+  advanced: { preisNettoEuro: 199, einheiten: 12000, credits: 12000, budgetMikroEuro: null },
+  intel_enterprise: { preisNettoEuro: 399, abPreis: true, einheiten: null, credits: null, budgetMikroEuro: null, aufAnfrage: true },
+});
+/** PREISARCHITEKTUR 2027 (§ 16): KI-Nachbuchungspakete (keine Auto-Nachbuchung, keine Rabattfähigkeit). */
+export const NACHBUCHUNGEN_2027 = tief([
+  { id: "nach_500", einheiten: 500, preisNettoEuro: 15 },
+  { id: "nach_1000", einheiten: 1000, preisNettoEuro: 25 },
+  { id: "nach_2500", einheiten: 2500, preisNettoEuro: 49 },
+  { id: "nach_5000", einheiten: 5000, preisNettoEuro: 89 },
+  { id: "nach_10000", einheiten: 10000, preisNettoEuro: 159 },
+]);
+/** PREISARCHITEKTUR 2027 (§ 16): Warnstufen in Prozent. */
+export const WARNSTUFEN_2027 = tief([75, 90, 100]);
+/** PREISARCHITEKTUR 2027 (§ 16): Kalkulationswerte für den Verbrauch je Aktion (regelbasierte = 0). */
+export const VERBRAUCH_KALKULATION_2027 = tief({
+  regelbasierte_berechnung: 0,
+  einfache_frage: 1,
+  fehlermeldung_erklaeren: 1,
+  nachricht_formulieren: 2,
+  diensttausch_analysieren: 3,
+  ersatzvorschlag_erlaeutern: 5,
+  monatsplan_analysieren: 15,
+  dienstplan_optimieren: 25,
+  ki_dienstplanentwurf: { min: 50, max: 150 },
+  unternehmensweite_simulation: { min: 100 },
+});
 /** C5: Zusatzpaket — vorbereitet, nicht buchbar. */
 export const ZUSATZPAKET = tief({ credits: 500, preisNettoEuro: 15, budgetErhoehungMikroEuro: 4 * MIKRO_JE_EURO,
   status: "vorbereitet", buchbar: false, budgetErhoehungBestaetigt: true });
@@ -44,11 +75,31 @@ export function creditsFuerStufe(stufe) {
 export const tarifGueltig = (t) => (typeof t === "string" && Object.prototype.hasOwnProperty.call(TARIFE, t) ? t : null);
 
 /** Höchste erreichte Warnstufe zu einem Anteil (0…1+). Unlesbar zählt als 100 (fail closed). */
-export function warnstufe(anteil) {
+export function warnstufe(anteil, stufen = WARNSTUFEN) {
   if (typeof anteil !== "number" || !Number.isFinite(anteil) || anteil < 0) return 100;
+  const liste = Array.isArray(stufen) && stufen.length ? stufen : WARNSTUFEN;
   let w = 0;
-  for (const s of WARNSTUFEN) if (anteil * 100 >= s - 1e-9) w = s;
+  for (const s of liste) if (anteil * 100 >= s - 1e-9) w = s;
   return w;
+}
+
+/**
+ * Offline-Kosten-/Margenkalkulation (§ 16) — erfindet NIEMALS fehlende Provider-Modellkosten.
+ * @param {{ einheiten?: number|null, modellKostenJe1000Cent?: number|null, preisNettoEuro?: number|null, auslastung?: number }} a
+ */
+export function intelligenceMargeKalkulieren({ einheiten = null, modellKostenJe1000Cent = null, preisNettoEuro = null, auslastung = 1 } = {}) {
+  if (typeof modellKostenJe1000Cent !== "number" || !Number.isFinite(modellKostenJe1000Cent) || modellKostenJe1000Cent < 0) {
+    return { ok: false, grund: "kostendaten_fehlen", margeProzent: null, modellKostenEuro: null };
+  }
+  if (typeof einheiten !== "number" || !Number.isFinite(einheiten) || einheiten <= 0
+    || typeof preisNettoEuro !== "number" || !Number.isFinite(preisNettoEuro) || preisNettoEuro <= 0) {
+    return { ok: false, grund: "tarifdaten_fehlen", margeProzent: null, modellKostenEuro: null };
+  }
+  const u = typeof auslastung === "number" && Number.isFinite(auslastung) && auslastung >= 0 && auslastung <= 1 ? auslastung : 1;
+  const modellKostenEuro = Math.round(((u * einheiten) / 1000) * modellKostenJe1000Cent) / 100;
+  const deckungsbeitragEuro = Math.round((preisNettoEuro - modellKostenEuro) * 100) / 100;
+  const margeProzent = Math.round(((preisNettoEuro - modellKostenEuro) / preisNettoEuro) * 10000) / 100;
+  return { ok: true, einheiten, preisNettoEuro, auslastung: u, modellKostenEuro, deckungsbeitragEuro, margeProzent };
 }
 
 /**

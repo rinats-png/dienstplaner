@@ -36,11 +36,13 @@ import { qaBetreiberRaum, qaRaumMandanten } from "../lib/qa-raum.mjs";
 import { personAktivAm } from "../lib/planer-zaehlung.mjs";
 import {
   PREISVERSION_1219,
-  TARIF_RANG,
+  PREISVERSION_2027,
+  TARIF_RANG_VOLL,
   TARIFWECHSEL_CODE,
   datumGueltig,
   preisversion,
   preisversionImMonat,
+  tarifVon,
   tarifWechselVorschau,
   automatischeHochstufungZumFolgemonat,
   rueckgangUnterGrenze,
@@ -504,8 +506,9 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
             { versionId },
           )
           : null;
-        const aktuellerRang = TARIF_RANG.indexOf(eintrag.tarif);
-        const zielRang = aktuell && !aktuell.istGrosskunde ? TARIF_RANG.indexOf(aktuell.zielTarif) : -1;
+        const rangListe = TARIF_RANG_VOLL.filter((id) => id !== "individual" && !!tarifVon(preisversion(versionId), id));
+        const aktuellerRang = rangListe.indexOf(eintrag.tarif);
+        const zielRang = aktuell && !aktuell.istGrosskunde ? rangListe.indexOf(aktuell.zielTarif) : -1;
         const nochBegruendet = !!aktuell
           && aktuell.hochstufung
           && (aktuell.istGrosskunde || (aktuellerRang >= 0 && zielRang > aktuellerRang));
@@ -539,7 +542,7 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
           return;
         }
 
-        if (aktuell.istGrosskunde || !aktuell.automatischWirksam) {
+        if (versionId === PREISVERSION_2027 || aktuell.istGrosskunde || !aktuell.automatischWirksam) {
           if (!eintrag.klaerungOffen) {
             eintrag.klaerungOffen = true;
             auditEintragen(z, {

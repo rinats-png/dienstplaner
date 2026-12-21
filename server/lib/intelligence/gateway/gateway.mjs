@@ -125,6 +125,7 @@ const fingerprint = (a) => createHash("sha256").update(kanonisch([a.funktion, a.
  *   faktenquelle?: Function,
  *   gegenrechnung?: (a: { ausgabe: any, paket: any }) => { ok: boolean },   // WP-I12: Rechenkern prüft die Zahlen nach (P-10)
  *   hoechsteStufe?: 1|2|3,
+ *   rueckbuchungBeiTechnischemFehler?: boolean,
  *   namenspolitik?: unknown,                 // G18: ohne gültige Politik keine Freitext-Funktion
  *   zeiten?: Partial<typeof ZEITEN_VORGABE>,
  *   jetzt?: () => number,
@@ -161,6 +162,7 @@ export function erzeugeGateway(o) {
   /* G19/G20: Registry ist Pflicht, nur aus erzeugeRegistry und nur mit dem Ort des Adapters. */
   const registry = registryPruefen(o.registry);
   if (registry.modellOrt !== anbieter.modellOrt) throw new KiFehler("KI_INTERN", "Model Registry passt nicht zum Adapter.");
+  const rueckbuchungBeiFehler = o.rueckbuchungBeiTechnischemFehler === true;
   const hoechsteGewuenscht = o.hoechsteStufe ?? 3;
   const hoechste = Number.isInteger(hoechsteGewuenscht) ? Math.min(hoechsteGewuenscht, registry.hoechsteStufe) : hoechsteGewuenscht;
   const zeiten = { ...ZEITEN_VORGABE, ...(o.zeiten || {}) };
@@ -436,7 +438,12 @@ export function erzeugeGateway(o) {
             /* Vor JEDEM Versuch neu prüfen; ab dem ersten tatsächlichen Versuch gilt die Aktion als verbraucht (B2/B7). */
             vorVersuch: async () => { await weiterDarf(); await nachbuchen(); stufeErreicht = stufe; verbraucht = true; versucheStufe++; } });
         } catch (e) {
-          if (versucheStufe > 0) kostenUnbekannt = true;
+          if (versucheStufe > 0) {
+            kostenUnbekannt = true;
+            if (rueckbuchungBeiFehler && !(e instanceof AnhebungAbgelehnt) && !(e instanceof GatewayFehler)) {
+              verbraucht = false;
+            }
+          }
           if (e instanceof AnhebungAbgelehnt) {
             letzterCode = e.code;
             audit.melden({ art: "ki.stufe", funktion: anfrage.funktion, auftrag: auftragId, stufe, ergebnis: letzterCode, dauerMs: 0 });

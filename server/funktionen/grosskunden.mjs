@@ -12,6 +12,7 @@ import { heuteBerlin } from "../lib/zeiterfassung.mjs";
 import {
   AKTUELLE_PREISVERSION,
   PREISVERSIONEN,
+  PREISVERSION_2027,
   datumGueltig,
   preisRechnen,
   preisversion,
@@ -224,10 +225,46 @@ function aktivePlanerAnzahl(mandant, heute) {
  * > GROSSKUNDE_MA_SCHWELLE (500) aktive MA ODER > GROSSKUNDE_STANDORT_SCHWELLE (4) Standorte
  * ODER > GROSSKUNDE_PLANER_SCHWELLE (15) gezählte Planer.
  */
-export function mandantGrenzpruefung(mandant, heute) {
+export function mandantGrenzpruefung(mandant, heute, opts = {}) {
   const aktiveMa = aktivePersonenAnzahl(mandant, heute);
   const standorte = standorteAnzahl(mandant);
   const planer = aktivePlanerAnzahl(mandant, heute);
+  const monat = typeof heute === "string" && heute.length >= 7 ? heute.slice(0, 7) : "";
+  let versionId = opts && typeof opts.versionId === "string" ? opts.versionId : null;
+  if (!versionId) {
+    try {
+      versionId = mandant && mandant.preisversion && monat
+        ? preisversionImMonat(mandant, monat)
+        : AKTUELLE_PREISVERSION;
+    } catch {
+      versionId = AKTUELLE_PREISVERSION;
+    }
+  }
+  const ist2027 = versionId === PREISVERSION_2027;
+  if (ist2027) {
+    const v = preisversion(versionId);
+    const maSchwelle = typeof v.individuellAb.aktiveMitarbeiter === "number"
+      ? v.individuellAb.aktiveMitarbeiter - 1
+      : GROSSKUNDE_MA_SCHWELLE;
+    const bestandsschutzAktiv = opts.istNeukunde !== true
+      && opts.wachstumsschutzAbgelaufen !== true
+      && mandant && mandant.tarif === "corporate"
+      && aktiveMa <= 550;
+    const maUeberschritten = aktiveMa > maSchwelle && !bestandsschutzAktiv;
+    const gruende = maUeberschritten
+      ? [`Mehr als ${maSchwelle} aktive Mitarbeitende (${aktiveMa})`]
+      : [];
+    return {
+      aktiveMa,
+      standorte,
+      planer,
+      maUeberschritten,
+      standorteUeberschritten: false,
+      planerUeberschritten: false,
+      schwellenUeberschritten: maUeberschritten,
+      gruende,
+    };
+  }
   const maUeberschritten = aktiveMa > GROSSKUNDE_MA_SCHWELLE;
   const standorteUeberschritten = standorte > GROSSKUNDE_STANDORT_SCHWELLE;
   const planerUeberschritten = planer > GROSSKUNDE_PLANER_SCHWELLE;

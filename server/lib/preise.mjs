@@ -13,7 +13,7 @@
    ========================================================================== */
 
 import { tarifLeistungen, leistungFuerWebsite } from "./leistungen.mjs";
-import { paketZustand, paketTag } from "./paketstand.mjs";
+import { paketZustand, paketTag, paketGekuendigtZum } from "./paketstand.mjs";
 import { TESTTAGE } from "./testbetrieb.mjs";
 
 const tief = (o) => {
@@ -37,7 +37,9 @@ export const PREISVERSION_1203 = "2026-12-03";
 export const PREISVERSION_1211 = "2026-12-11";
 /** Verbindliche Preisversion vom 19.12.2026 (V3 § 11): Basis 79 €/100 MA/2 Planer/1 Standort, Business 199 €/200 MA (bei 2 Standorten max. 100 MA je Standort)/3 Planer/2 Standorte, Enterprise 379 €/500 MA/6 Planer/4 Standorte/2 Inklusivpakete. */
 export const PREISVERSION_1219 = "2026-12-19";
-/** Die aktuell gültige Preisversion für neue Verträge und neue Angebote (Betreiberbeschluss 2026-12-19, V3 § 11). */
+/** Neue Preisversion 2026-12-21 (PREISARCHITEKTUR 2027, P27-1): AKTUELLE_PREISVERSION bleibt in P27-1 auf 2026-12-19. */
+export const PREISVERSION_2027 = "2026-12-21";
+/** Die aktuell gültige Preisversion für neue Verträge und neue Angebote (bleibt in P27-1 auf 2026-12-19). */
 export const AKTUELLE_PREISVERSION = "2026-12-19";
 
 /**
@@ -56,8 +58,35 @@ export const TODO_BETREIBERAUFTRAG_2026_12_19 = tief({
 /** Verbindlicher Business/Pro-Monatspreis netto aus Preisversion 2026-12-19. */
 export const PRO_NEUPREIS_AUS_AUFTRAG = TODO_BETREIBERAUFTRAG_2026_12_19.proNeupreisNetto;
 
-/** Reihenfolge der Grundtarife (aufsteigend); `pro` ist Business. */
+/** Reihenfolge der Grundtarife (aufsteigend, Altversionen <= 2026-12-19); `pro` ist Business. */
 export const TARIF_RANG = Object.freeze(["basis", "pro", "enterprise"]);
+/** Vollständige Tarifreihenfolge inkl. Corporate und Individual (ab 2026-12-21; stets gegen tarifVon(v, id) filtern). */
+export const TARIF_RANG_VOLL = Object.freeze(["basis", "pro", "enterprise", "corporate", "individual"]);
+/** Modulbezogene Pflichtfunktionen je Branchenpaket (§ 13): schalten NIE pauschal Business/Pro frei. */
+export const PAKET_BENOETIGTE_FUNKTIONEN = tief({
+  pflege: ["qualifikationsmanagement", "qualifikation_ablauf", "fachkraftquote"],
+  pflegeeinrichtungen: ["qualifikationsmanagement", "qualifikation_ablauf", "fachkraftquote"],
+  ambulante_pflege: ["qualifikationsmanagement", "qualifikation_ablauf", "fachkraftquote"],
+  klinik: ["qualifikationsmanagement", "qualifikation_ablauf", "fachkraftquote"],
+  krankenhaus: ["qualifikationsmanagement", "qualifikation_ablauf", "fachkraftquote"],
+});
+/** Tarifunabhängige gesetzliche Sicherheits- und Besetzungsprüfungen (§ 13). */
+const GESETZLICHE_PFLICHTFUNKTIONEN = new Set([
+  "sperreGesetz", "arbzg", "ruhezeit", "pause", "besetzungspruefung",
+]);
+/** Zusätzliche 2027-Funktionszuordnung (Basis/Business-Trennung gem. § 5–§ 8, ohne bestehende funktionenDerVersion-Ausgaben zu ändern). */
+const FUNKTIONEN_2027_MINDESTTARIF = tief({
+  qualifikationsmanagement: "pro",
+  qualifikation_ablauf: "pro",
+  fachkraftquote: "pro",
+  betriebsmittel: "pro",
+  belastungsanalyse: "pro",
+  lohnvorbereitung: "pro",
+  monatsabschluss_erweitert: "pro",
+  T6: "pro",
+  R7: "basis",
+  R8: "basis",
+});
 /** Zuordnung der Funktionen T6, R7, R8 (Nummern aus docs/kennzahlen/funktionen.json) in Versionen ohne eigenes Feld
  *  `funktionen`: die Koordinatorauslegung vom 03.12.2026 (Mindesttarif Business). */
 const FUNKTIONEN_BIS_1203 = Object.freeze({ T6: "pro", R7: "pro", R8: "pro" });
@@ -197,6 +226,189 @@ export const PREISVERSIONEN = tief({
     },
     einrichtung: { selbst: 0, persoenlichAb: 199, migration: "nach Angebot" },
     testbetrieb: { tage: TESTTAGE, zahlungsdaten: false, automatischeVerlaengerung: false, kosten: 0 },
+    funktionen: { T6: "pro", R7: "basis", R8: "basis" },
+  },
+  /* PREISARCHITEKTUR 2027 (Verbindlicher Betreiberauftrag 2026-12-21): Basis 89/50, Business 249/150,
+     Enterprise 599/300 (2 Inklusivpakete), Corporate 999/500 (3 Inklusivpakete), Individual ab 1.299 (auf Anfrage,
+     OHNE interne Staffeln — diese werden strikt zur Laufzeit über server/lib/individual-staffeln.mjs geladen). */
+  [PREISVERSION_2027]: {
+    id: PREISVERSION_2027,
+    gueltigAb: "2026-12-21",
+    quelle: "Verbindlicher Betreiberauftrag 2026-12-21 (PREISARCHITEKTUR 2027)",
+    waehrung: "EUR",
+    netto: true,
+    tarife: [
+      {
+        id: "basis", name: "Basis", grund: 89, grundCent: 8900,
+        maxMitarbeiter: 50, wachstumsschutzToleranzProzent: 10, wachstumsschutzMaxMitarbeiter: 55,
+        planerInklusive: 2, standorteInklusive: 1, kostenloseBetriebsleiter: 1,
+        paketeInklusive: 0, standortuebergreifend: true,
+        testTage: 30, wachstumsschutzTage: 69, selbsteinrichtungKostenlos: true,
+        oeffentlich: true, buchbarInStandard: true,
+      },
+      {
+        id: "pro", name: "Business", grund: 249, grundCent: 24900,
+        maxMitarbeiter: 150, wachstumsschutzToleranzProzent: 10, wachstumsschutzMaxMitarbeiter: 165,
+        planerInklusive: 3, standorteInklusive: 2, kostenloseBetriebsleiter: 1,
+        paketeInklusive: 0, standortuebergreifend: true,
+        testTage: 30, wachstumsschutzTage: 69, selbsteinrichtungKostenlos: true,
+        oeffentlich: true, buchbarInStandard: true,
+      },
+      {
+        id: "enterprise", name: "Enterprise", grund: 599, grundCent: 59900,
+        maxMitarbeiter: 300, wachstumsschutzToleranzProzent: 10, wachstumsschutzMaxMitarbeiter: 330,
+        planerInklusive: 6, standorteInklusive: 4, kostenloseBetriebsleiter: 1,
+        paketeInklusive: 2, standortuebergreifend: true,
+        testTage: 30, wachstumsschutzTage: 69, selbsteinrichtungKostenlos: true,
+        oeffentlich: true, buchbarInStandard: true,
+      },
+      {
+        id: "corporate", name: "Corporate", grund: 999, grundCent: 99900,
+        maxMitarbeiter: 500, wachstumsschutzToleranzProzent: 10, wachstumsschutzMaxMitarbeiter: 550,
+        planerInklusive: 10, standorteInklusive: 6, kostenloseBetriebsleiter: 1,
+        paketeInklusive: 3, standortuebergreifend: true,
+        testTage: 30, wachstumsschutzTage: 69, selbsteinrichtungKostenlos: true,
+        oeffentlich: true, buchbarInStandard: true,
+      },
+      {
+        id: "individual", name: "Individual", grund: 1299, grundCent: 129900, abPreis: true,
+        maxMitarbeiter: null, wachstumsschutzToleranzProzent: null, wachstumsschutzMaxMitarbeiter: null,
+        planerInklusive: null, standorteInklusive: null, kostenloseBetriebsleiter: 1,
+        paketeInklusive: null, standortuebergreifend: true,
+        testTage: 30, wachstumsschutzTage: 69, selbsteinrichtungKostenlos: true,
+        oeffentlich: true, buchbarInStandard: false, aufAnfrage: true,
+      },
+    ],
+    pakete: {
+      gastronomie: 49, hotellerie: 49, einzelhandel: 49, reinigung: 49,
+      veranstaltung: 49, freizeit_sport: 49, pflegeeinrichtungen: 49, ambulante_pflege: 49,
+      pflege: 49,
+      sicherheit: 99, industrie: 99, logistik: 99, transport_verkehr: 99,
+      werk_objektschutz: 99, komplexe_wechselschicht: 99,
+      krankenhaus: 149, klinik: 149, feuerwehr: 149, krankentransport: 149,
+      leitstellen: 199, rettungsdienst: 199,
+      luftrettung: 249, komplexe_bos: 249,
+    },
+    paketKategorien: {
+      standard: {
+        preis: 49,
+        ids: ["gastronomie", "hotellerie", "einzelhandel", "reinigung", "veranstaltung", "freizeit_sport", "pflegeeinrichtungen", "ambulante_pflege"],
+      },
+      professional: {
+        preis: 99,
+        ids: ["sicherheit", "industrie", "logistik", "transport_verkehr", "werk_objektschutz", "komplexe_wechselschicht"],
+      },
+      specialized: {
+        anrechnung: 99,
+        preise: {
+          krankenhaus: 149, feuerwehr: 149, krankentransport: 149,
+          leitstellen: 199, rettungsdienst: 199,
+          luftrettung: 249, komplexe_bos: 249,
+        },
+      },
+    },
+    paketAliase: { pflege: "pflegeeinrichtungen", klinik: "krankenhaus" },
+    paketEnthaelt: {
+      krankenhaus: ["pflegeeinrichtungen", "pflege"],
+      klinik: ["pflegeeinrichtungen", "pflege"],
+    },
+    inklusivAnrechnung: 99,
+    zusatzPlaner: 29,
+    zusatzStandort: 49,
+    zusatzBetriebsleiter: 39,
+    standortStaffel: [],
+    addons: {
+      branding: { id: "branding", name: "Individuelles Unternehmensbranding", preis: 49, intervall: "monatlich" },
+      spezialberichte: { id: "spezialberichte", name: "Zusätzliche Spezialberichte", preis: 49, intervall: "monatlich" },
+      sso: { id: "sso", name: "Single Sign-On (SSO)", preis: 99, abPreis: true, intervall: "monatlich" },
+      dediziert: { id: "dediziert", name: "Dedizierte Serverumgebung", preis: null, nachAngebot: true, intervall: "monatlich" },
+    },
+    individuellAb: {
+      aktiveMitarbeiter: 501,
+      planer: null,
+      standorte: null,
+      zuschlagspflichtigeStandorte: null,
+    },
+    wachstumsschutz: {
+      tage: 69,
+      toleranzProzent: 10,
+      rollierendeMonate: 12,
+      jeTarif: true,
+      hinweisTage: [1, 30, 55, 62, 68, 69, 70],
+    },
+    intelligence: [
+      { id: "assist", name: "Intelligence Assist", kurz: "Verstehen", preis: 19, einheiten: 500, credits: 500, apiBudget: null },
+      { id: "smart", name: "Intelligence Smart", kurz: "Analysieren", preis: 49, einheiten: 2000, credits: 2000, apiBudget: null },
+      { id: "intel_pro", name: "Intelligence Pro", kurz: "Optimieren", preis: 99, einheiten: 5000, credits: 5000, apiBudget: null },
+      { id: "advanced", name: "Intelligence Advanced", kurz: "Prognostizieren", preis: 199, einheiten: 12000, credits: 12000, apiBudget: null },
+      { id: "intel_enterprise", name: "Intelligence Enterprise", kurz: "Individuell", preis: 399, abPreis: true, einheiten: null, credits: null, apiBudget: null, aufAnfrage: true },
+    ],
+    creditZusatzpaket: { einheiten: 500, credits: 500, preis: 15, apiBudgetErhoehung: null },
+    creditNachbuchungen: [
+      { id: "nach_500", einheiten: 500, credits: 500, preis: 15 },
+      { id: "nach_1000", einheiten: 1000, credits: 1000, preis: 25 },
+      { id: "nach_2500", einheiten: 2500, credits: 2500, preis: 49 },
+      { id: "nach_5000", einheiten: 5000, credits: 5000, preis: 89 },
+      { id: "nach_10000", einheiten: 10000, credits: 10000, preis: 159 },
+    ],
+    intelligenceWarnstufen: [75, 90, 100],
+    intelligenceVerbrauchKalkulation: {
+      regelbasierte_berechnung: 0,
+      einfache_frage: 1,
+      fehlermeldung_erklaeren: 1,
+      nachricht_formulieren: 2,
+      diensttausch_analysieren: 3,
+      ersatzvorschlag_erlaeutern: 5,
+      monatsplan_analysieren: 15,
+      dienstplan_optimieren: 25,
+      ki_dienstplanentwurf: { min: 50, max: 150 },
+      unternehmensweite_simulation: { min: 100 },
+    },
+    support: [
+      { id: "standard", name: "Standard", preis: 0, reaktionsziel: "2 Werktage", aktiv: true },
+      { id: "premium", name: "Premium", preis: 149, reaktionsziel: "1 Werktag", aktiv: true },
+      { id: "priority", name: "Priority", preis: 349, reaktionsziel: "4 Geschäftsstunden", aktiv: false, vorbehalt: "leistungsfaehigkeit_offen" },
+    ],
+    einrichtung: {
+      selbst: 0,
+      basis: 199,
+      business: 499,
+      enterpriseAb: 1499,
+      corporateAb: 2499,
+      individualAb: 3999,
+      konzern: "nach Angebot",
+      persoenlichAb: 199,
+      migration: "nach Angebot",
+    },
+    services: [
+      { id: "csv_selbstimport", name: "CSV-Selbstimport", preis: 0, abPreis: false, einheit: "pauschal" },
+      { id: "begleiteter_import", name: "Begleiteter Datenimport", preis: 299, abPreis: true, einheit: "pauschal" },
+      { id: "fremdsystem_migration", name: "Datenmigration aus Fremdsystem", preis: 799, abPreis: true, einheit: "pauschal" },
+      { id: "historische_plaene", name: "Migration historischer Dienstpläne", preis: 999, abPreis: true, einheit: "pauschal" },
+      { id: "komplexe_migration", name: "Komplexe Datenmigration", preis: 1999, abPreis: true, einheit: "pauschal" },
+      { id: "anpassung_stunde", name: "Individuelle Softwareanpassungen", preis: 149, abPreis: false, einheit: "Stunde" },
+      { id: "beratung_stunde", name: "Beratung und Konfiguration", preis: 119, abPreis: false, einheit: "Stunde" },
+      { id: "schulung_2h", name: "Online-Schulung bis 2 Stunden", preis: 249, abPreis: false, einheit: "Termin" },
+      { id: "schulung_halbtag", name: "Halbtagsschulung", preis: 599, abPreis: false, einheit: "Termin" },
+      { id: "schulung_ganztag", name: "Ganztagsschulung", preis: 1099, abPreis: false, einheit: "Termin" },
+      { id: "schulung_vorort", name: "Vor-Ort-Schulung", preis: null, zusatz: "zzgl. Reisekosten", nachAngebot: true },
+    ],
+    rabatte: {
+      jahresvorauszahlungProzent: 10,
+      jahresMonate: 12,
+      pilot: { prozent: 20, monate: 12, hoechstKunden: 10, kostenloseTage: 30, monatsgenau: true },
+      kumulierbar: false,
+      gilt: ["grund", "planer", "standort", "paket", "addon", "support"],
+      nichtRabattfaehig: ["intelligence", "creditZusatzpaket", "creditNachbuchung", "einrichtung", "migration", "services"],
+    },
+    entfernteOeffentlicheAngebote: [
+      "erweiterter_api_zugang",
+      "individuelle_schnittstellenentwicklung",
+      "individuelle_schnittstellenbetreuung",
+      "kostenpflichtige_mitarbeiterpakete",
+      "kostenpflichtige_ki_nutzer",
+    ],
+    testbetrieb: { tage: 30, zahlungsdaten: false, automatischeVerlaengerung: false, kosten: 0 },
     funktionen: { T6: "pro", R7: "basis", R8: "basis" },
   },
 });
@@ -484,7 +696,14 @@ export const pilotrabattZulaessig = (nummer, v = preisversion(AKTUELLE_PREISVERS
 /** Regeln des Testbetriebs (P-6): 30 Tage, ohne Zahlungsdaten, ohne automatische Verlängerung, ohne Kosten. */
 export const testbetriebRegeln = (v = preisversion(AKTUELLE_PREISVERSION)) => ({ ...v.testbetrieb });
 
-const runde = (x) => Math.round(x * 100) / 100;
+const runde = (x) => {
+  const n = Number(x) || 0;
+  return (n < 0 ? -Math.round((-n + Number.EPSILON) * 100) : Math.round((n + Number.EPSILON) * 100)) / 100;
+};
+const zuCent = (euro) => {
+  const n = Number(euro) || 0;
+  return n < 0 ? -Math.round((-n + Number.EPSILON) * 100) : Math.round((n + Number.EPSILON) * 100);
+};
 const monatePlus = (tag, n) => {
   const [j, mo] = tag.split("-").map(Number);
   const z = j * 12 + (mo - 1) + n;
@@ -569,9 +788,14 @@ export function paketPosten(v, gebucht, { inklusive = 0, inklPakete, berechenbar
   const posten = [];
   const eindeutig = [...new Set(gebucht || [])].filter((id) => typeof id === "string" && Object.hasOwn(v.pakete, id));
   const anzahlInklusive = Math.max(0, Number(inklPakete ?? inklusive) || 0);
+  const maxAnrechnung = typeof v.inklusivAnrechnung === "number" ? v.inklusivAnrechnung : Infinity;
   /* W14 L-1: enthalten nur in einem Paket, das selbst berechnet wird. */
   const enthaltenIn = (id) => (berechenbar(id) ? eindeutig.find((g) => g !== id && berechenbar(g) && (v.paketEnthaelt[g] || []).includes(id)) || null : null);
-  const zaehlend = eindeutig.filter((id) => !enthaltenIn(id) && berechenbar(id)).sort((a, b) => v.pakete[b] - v.pakete[a] || a.localeCompare(b));
+  const zaehlend = eindeutig
+    .filter((id) => !enthaltenIn(id) && berechenbar(id))
+    .sort((a, b) => Math.min(v.pakete[b], maxAnrechnung) - Math.min(v.pakete[a], maxAnrechnung)
+      || v.pakete[b] - v.pakete[a]
+      || a.localeCompare(b));
   /** @type {string[]} */
   const wunschListe = [];
   if (Array.isArray(inklusivPakete)) {
@@ -583,9 +807,34 @@ export function paketPosten(v, gebucht, { inklusive = 0, inklPakete, berechenbar
   }
   const reihe = wunschListe.length ? [...wunschListe, ...zaehlend.filter((x) => !wunschListe.includes(x))] : zaehlend;
   const frei = new Set(reihe.slice(0, anzahlInklusive));
-  for (const id of zaehlend) posten.push({ art: "paket", id, preis: v.pakete[id], status: frei.has(id) ? "inklusive" : "berechnet", betrag: frei.has(id) ? 0 : v.pakete[id] });
-  for (const id of eindeutig.filter((x) => enthaltenIn(x))) posten.push({ art: "paket", id, preis: v.pakete[id], status: `in ${enthaltenIn(id) === "klinik" ? "Klinik" : enthaltenIn(id)} enthalten`, betrag: 0 });
-  for (const id of eindeutig.filter((x) => !enthaltenIn(x) && !berechenbar(x))) posten.push({ art: "paket", id, preis: v.pakete[id], status: "nicht berechnet", betrag: 0 });
+  for (const id of zaehlend) {
+    const listenPreis = v.pakete[id];
+    if (frei.has(id)) {
+      const anrechnung = Math.min(listenPreis, maxAnrechnung);
+      const rest = Math.max(0, runde(listenPreis - anrechnung));
+      if (rest === 0) {
+        posten.push({
+          art: "paket", id, preis: listenPreis, status: "inklusive", betrag: 0,
+          ...(Number.isFinite(maxAnrechnung) ? { anrechnung } : {}),
+        });
+      } else {
+        posten.push({
+          art: "paket", id, preis: listenPreis, status: "angerechnet", anrechnung, betrag: rest,
+          text: `Branchenpaket ${id} (${listenPreis} € − ${anrechnung} € Inklusanrechnung)`,
+        });
+      }
+    } else {
+      posten.push({ art: "paket", id, preis: listenPreis, status: "berechnet", betrag: listenPreis });
+    }
+  }
+  for (const id of eindeutig.filter((x) => enthaltenIn(x))) {
+    const quelle = enthaltenIn(id);
+    const label = quelle === "klinik" ? "Klinik" : (quelle === "krankenhaus" ? "Krankenhaus" : quelle);
+    posten.push({ art: "paket", id, preis: v.pakete[id], status: `in ${label} enthalten`, betrag: 0 });
+  }
+  for (const id of eindeutig.filter((x) => !enthaltenIn(x) && !berechenbar(x))) {
+    posten.push({ art: "paket", id, preis: v.pakete[id], status: "nicht berechnet", betrag: 0 });
+  }
   return posten;
 }
 
@@ -600,7 +849,7 @@ export function inklusivPaketeAuswaehlen(v, gebucht, { inklPakete = 0, berechenb
   const eindeutig = [...new Set(gebucht || [])];
   const maxFrei = Math.max(0, Number(inklPakete) || 0);
   const posten = paketPosten(v, eindeutig, { inklusive: maxFrei, berechenbar, inklusivPaket, inklusivPakete });
-  const inklusive = posten.filter((p) => p.status === "inklusive").map((p) => p.id);
+  const inklusive = posten.filter((p) => p.status === "inklusive" || p.status === "angerechnet").map((p) => p.id);
   const quelleWunsch = Array.isArray(inklusivPakete)
     ? [...new Set(inklusivPakete.filter((id) => typeof id === "string" && id !== ""))]
     : (typeof inklusivPaket === "string" && inklusivPaket !== "" ? [inklusivPaket] : []);
@@ -631,7 +880,7 @@ export function enthaltendePaketeImMonat(v, gebucht, { inklusive = 0, berechenba
   const eindeutig = [...new Set(gebucht || [])];
   const maxFrei = Math.max(0, inklusive);
   const posten = paketPosten(v, eindeutig, { inklusive: maxFrei, berechenbar, inklusivPaket, inklusivPakete });
-  const zaehlend = posten.filter((p) => p.status === "inklusive" || p.status === "berechnet").map((p) => p.id);
+  const zaehlend = posten.filter((p) => p.status === "inklusive" || p.status === "angerechnet" || p.status === "berechnet").map((p) => p.id);
   const ergebnis = [...zaehlend];
   if (maxFrei <= 0) return ergebnis;
   const enthaelt = v && v.paketEnthaelt && typeof v.paketEnthaelt === "object" ? v.paketEnthaelt : {};
@@ -675,6 +924,10 @@ function rabattKandidaten(v, e) {
   }
   const ind = Number(e.individuellerRabattProzent);
   if (Number.isFinite(ind) && ind > 0) k.push({ art: "individuell", prozent: Math.min(100, runde(ind)) });
+  const ovR = e.override && typeof e.override === "object" && !Array.isArray(e.override)
+    ? Number(e.override.rabattProzent ?? e.override.sonderrabattProzent)
+    : NaN;
+  if (Number.isFinite(ovR) && ovR > 0) k.push({ art: "individuell", prozent: Math.min(100, runde(ovR)) });
   return k;
 }
 
@@ -683,9 +936,13 @@ function rabattKandidaten(v, e) {
  * (src/lib/fachlogik.js preis) und Website-Ableitung rufen diese Funktion; es gibt keine zweite Arithmetik.
  *
  * @param {string} versionId Preisversion (des Vertrags; für ein Angebot die aktuelle)
- * @param {{ tarif: string, planer: number, betriebsleiter?: number, standortPersonen: number[], aktiveMitarbeiter?: number|null, pakete?: string[], inklusivPaket?: string, inklusivPakete?: string[],
- *   intelligence?: string|null, creditPakete?: number, zahlweise?: "monat"|"jahr", pilotrabatt?: { seit: string, nummer: number }|null,
- *   individuellerRabattProzent?: number, stichtag?: string, berechenbar?: (paketId: string) => boolean, testbetrieb?: boolean }} e
+ * @param {{ tarif: string, planer: number, betriebsleiter?: number, standortPersonen?: number[], standorte?: number, aktiveMitarbeiter?: number|null, pakete?: string[], inklusivPaket?: string, inklusivPakete?: string[],
+ *   addons?: string[], support?: string|null, intelligence?: string|null, creditPakete?: number,
+ *   creditNachbuchungen?: Array<{ id: string, menge: number }>, individuelleEinheiten?: number|null,
+ *   einmalig?: Array<{ art?: string, id?: string, text?: string, betrag: number }>,
+ *   zahlweise?: "monat"|"jahr", pilotrabatt?: { seit: string, nummer: number }|null,
+ *   individuellerRabattProzent?: number, stichtag?: string, berechenbar?: (paketId: string) => boolean,
+ *   testbetrieb?: boolean, bestandsschutz?: boolean, override?: Record<string, any>|null }} e
  *   berechenbar: ob für ein gebuchtes Paket ein Abrechnungsgrund vorliegt (Zustand 5, ausdrückliche Zustimmung, kein
  *   Pilot). Vorgabe für ein Angebot ohne Betrieb: ja. testbetrieb: alles 0 (P-6).
  *   creditPakete: Zahl der in diesem Monat ausdrücklich gebuchten Zusatzpakete (500 Credits); nur mit Intelligence-Tarif,
@@ -696,60 +953,208 @@ export function preisRechnen(versionId, e) {
   const v = preisversion(versionId);
   const t = tarifVon(v, e && e.tarif);
   if (!t) throw new Error(`Unbekannter Tarif: ${e && e.tarif}`);
+  const ov = e && e.override && typeof e.override === "object" && !Array.isArray(e.override) ? e.override : null;
+  const zahlOder = (x, fallback) => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : fallback);
   const gebucht = [...new Set(e.pakete || [])];
   for (const id of gebucht) if (!Object.hasOwn(v.pakete, id)) throw new Error(`Unbekanntes Paket: ${id}`);
   const intel = e.intelligence ? v.intelligence.find((x) => x.id === e.intelligence) : null;
   if (e.intelligence && !intel) throw new Error(`Unbekannter Intelligence-Tarif: ${e.intelligence}`);
   const creditPakete = Math.max(0, Math.round(Number(e.creditPakete) || 0));
-  if (creditPakete && !intel) throw new Error("Zusatzcredits gibt es nur mit einem Intelligence-Tarif.");
+  const nachbuchungenEingabe = Array.isArray(e.creditNachbuchungen) ? e.creditNachbuchungen : [];
+  if ((creditPakete || nachbuchungenEingabe.length) && !intel) throw new Error("Zusatzcredits gibt es nur mit einem Intelligence-Tarif.");
   if (creditPakete && !v.creditZusatzpaket) throw new Error(`Die Preisversion ${v.id} kennt kein Zusatzpaket für Credits.`);
   const berechenbar = typeof e.berechenbar === "function" ? e.berechenbar : () => true;
 
+  const effGrund = ov ? zahlOder(ov.grundpreis, t.grund) : t.grund;
+  const effPlanerInkl = ov && ov.planerInklusive !== undefined ? zahlOder(ov.planerInklusive, t.planerInklusive ?? 0) : (t.planerInklusive ?? 0);
+  const effStandorteInkl = ov && ov.standorteInklusive !== undefined ? zahlOder(ov.standorteInklusive, t.standorteInklusive) : t.standorteInklusive;
+  const effPaketeInkl = ov && ov.paketeInklusive !== undefined ? zahlOder(ov.paketeInklusive, t.paketeInklusive ?? 0) : (t.paketeInklusive ?? 0);
+  const effZusatzPlaner = ov ? zahlOder(ov.zusatzPlaner, v.zusatzPlaner) : v.zusatzPlaner;
+  const effZusatzStandort = ov && ov.zusatzStandort !== undefined
+    ? zahlOder(ov.zusatzStandort, v.zusatzStandort)
+    : (typeof v.zusatzStandort === "number" ? v.zusatzStandort : undefined);
+  const effZusatzBL = ov && ov.zusatzBetriebsleiter !== undefined
+    ? zahlOder(ov.zusatzBetriebsleiter, v.zusatzBetriebsleiter)
+    : (typeof v.zusatzBetriebsleiter === "number" ? v.zusatzBetriebsleiter : undefined);
+  const kostenloseBL = ov && ov.betriebsleiterInklusive !== undefined
+    ? zahlOder(ov.betriebsleiterInklusive, t.kostenloseBetriebsleiter || 0)
+    : (t.kostenloseBetriebsleiter || 0);
+
   /** @type {any[]} */
-  const posten = [{ art: "grund", id: t.id, text: `Grundtarif ${t.name}`, betrag: t.grund }];
+  const posten = [{ art: "grund", id: t.id, text: `Grundtarif ${(ov && typeof ov.tarifName === "string" && ov.tarifName) || t.name}`, betrag: effGrund }];
   const planer = Math.max(0, Math.round(Number(e.planer) || 0));
   const betriebsleiter = Math.max(0, Math.round(Number(e.betriebsleiter) || 0));
-  const kostenloseBL = t.kostenloseBetriebsleiter || 0;
-  const gezaehltePlaner = planer + Math.max(0, betriebsleiter - kostenloseBL);
-  const zusatz = Math.max(0, gezaehltePlaner - t.planerInklusive);
-  if (zusatz) posten.push({ art: "planer", text: "Zusätzliche Planer", menge: zusatz, einzel: v.zusatzPlaner, betrag: zusatz * v.zusatzPlaner });
+  const zusatzBL = Math.max(0, betriebsleiter - kostenloseBL);
+  let gezaehltePlaner;
+  if (typeof effZusatzBL === "number") {
+    gezaehltePlaner = planer + zusatzBL;
+    const zusatzPlanerAnzahl = Math.max(0, planer - effPlanerInkl);
+    if (zusatzPlanerAnzahl) posten.push({ art: "planer", text: "Zusätzliche Planer", menge: zusatzPlanerAnzahl, einzel: effZusatzPlaner, betrag: runde(zusatzPlanerAnzahl * effZusatzPlaner) });
+    if (zusatzBL) posten.push({ art: "betriebsleiter", text: "Zusätzliche Betriebsleiter", menge: zusatzBL, einzel: effZusatzBL, betrag: runde(zusatzBL * effZusatzBL) });
+  } else {
+    gezaehltePlaner = planer + zusatzBL;
+    const zusatz = Math.max(0, gezaehltePlaner - effPlanerInkl);
+    if (zusatz) posten.push({ art: "planer", text: "Zusätzliche Planer", menge: zusatz, einzel: effZusatzPlaner, betrag: runde(zusatz * effZusatzPlaner) });
+  }
 
   const sortiert = [...(e.standortPersonen || [])].map((n) => Math.max(0, Math.round(Number(n) || 0))).sort((a, b) => b - a);
+  const anzahlStandorte = sortiert.length > 0
+    ? sortiert.length
+    : (typeof e.standorte === "number" && Number.isFinite(e.standorte) ? Math.max(0, Math.round(e.standorte)) : 0);
   const hatStandortStaffel = Array.isArray(v.standortStaffel) && v.standortStaffel.length > 0;
-  const zusatzStandorte = hatStandortStaffel ? sortiert.slice(t.standorteInklusive) : [];
-  for (const n of zusatzStandorte) posten.push({ art: "standort", text: `Zusätzlicher Standort (${n} Personen)`, personen: n, betrag: standortZuschlagFuer(v, n) });
+  if (typeof effZusatzStandort === "number" && !hatStandortStaffel) {
+    if (typeof effStandorteInkl === "number" && anzahlStandorte > effStandorteInkl) {
+      const zusatzStandorteAnzahl = anzahlStandorte - effStandorteInkl;
+      posten.push({
+        art: "standort",
+        text: "Zusätzliche Standorte",
+        menge: zusatzStandorteAnzahl,
+        einzel: effZusatzStandort,
+        betrag: runde(zusatzStandorteAnzahl * effZusatzStandort),
+      });
+    }
+  } else {
+    const zusatzStandorte = hatStandortStaffel ? sortiert.slice(effStandorteInkl ?? 0) : [];
+    for (const n of zusatzStandorte) posten.push({ art: "standort", text: `Zusätzlicher Standort (${n} Personen)`, personen: n, betrag: standortZuschlagFuer(v, n) });
+  }
 
-  posten.push(...paketPosten(v, gebucht, {
-    inklusive: t.paketeInklusive,
+  let versionFuerPakete = v;
+  if (ov && ov.paketPreise && typeof ov.paketPreise === "object" && !Array.isArray(ov.paketPreise)) {
+    const ueberschrieben = { ...v.pakete };
+    for (const [pid, preis] of Object.entries(ov.paketPreise)) {
+      if (!PROTOTYP_SCHLUESSEL.has(pid) && Object.hasOwn(ueberschrieben, pid) && typeof preis === "number" && Number.isFinite(preis) && preis >= 0) {
+        ueberschrieben[pid] = preis;
+      }
+    }
+    versionFuerPakete = { ...v, pakete: ueberschrieben };
+  }
+  const effInklusivAuswahl = ov && Array.isArray(ov.inklusivAuswahl) ? ov.inklusivAuswahl : e.inklusivPakete;
+  posten.push(...paketPosten(versionFuerPakete, gebucht, {
+    inklusive: effPaketeInkl,
     berechenbar,
     inklusivPaket: e.inklusivPaket,
-    inklusivPakete: e.inklusivPakete,
+    inklusivPakete: effInklusivAuswahl,
   }));
 
-  if (intel) posten.push({ art: "intelligence", id: intel.id, text: intel.name, credits: intel.credits, betrag: intel.preis });
+  if (Array.isArray(e.addons) && v.addons && typeof v.addons === "object") {
+    for (const aid of [...new Set(e.addons)]) {
+      if (typeof aid !== "string" || PROTOTYP_SCHLUESSEL.has(aid) || !Object.hasOwn(v.addons, aid)) continue;
+      const addon = v.addons[aid];
+      if (addon && typeof addon.preis === "number") {
+        posten.push({ art: "addon", id: addon.id, text: addon.name, betrag: addon.preis });
+      }
+    }
+  }
+  if (e.support && Array.isArray(v.support)) {
+    const sup = v.support.find((s) => s.id === e.support);
+    if (sup && typeof sup.preis === "number" && sup.preis > 0) {
+      posten.push({ art: "support", id: sup.id, text: `Support ${sup.name}`, betrag: sup.preis });
+    }
+  }
+
+  if (intel) {
+    const intelPreis = ov && typeof ov.intelligenceGrundpreis === "number" && Number.isFinite(ov.intelligenceGrundpreis) && ov.intelligenceGrundpreis >= 0
+      ? ov.intelligenceGrundpreis
+      : intel.preis;
+    const intelCredits = ov && typeof ov.kiKontingent === "number" && Number.isInteger(ov.kiKontingent) && ov.kiKontingent >= 0
+      ? ov.kiKontingent
+      : (typeof e.individuelleEinheiten === "number" && Number.isInteger(e.individuelleEinheiten) && e.individuelleEinheiten >= 0
+        ? e.individuelleEinheiten
+        : intel.credits);
+    posten.push({ art: "intelligence", id: intel.id, text: intel.name, credits: intelCredits, betrag: intelPreis });
+  }
+  if (ov && typeof ov.kostenfreieKiEinheiten === "number" && ov.kostenfreieKiEinheiten > 0) {
+    posten.push({ art: "creditZusatzpaket", id: "kostenfreie_ki_einheiten", text: "Kostenfreie KI-Einheiten", credits: ov.kostenfreieKiEinheiten, betrag: 0, kostenlosDurchOverride: true });
+  }
   if (creditPakete) posten.push({ art: "creditZusatzpaket", text: "Zusatzcredits", menge: creditPakete, einzel: v.creditZusatzpaket.preis,
-    credits: creditPakete * v.creditZusatzpaket.credits, betrag: creditPakete * v.creditZusatzpaket.preis });
+    credits: creditPakete * v.creditZusatzpaket.credits, betrag: runde(creditPakete * v.creditZusatzpaket.preis) });
+  if (nachbuchungenEingabe.length) {
+    const katalog = Array.isArray(v.creditNachbuchungen) ? v.creditNachbuchungen : [];
+    for (const nb of nachbuchungenEingabe) {
+      if (!nb || typeof nb !== "object") continue;
+      const eintrag = katalog.find((x) => x.id === nb.id);
+      if (!eintrag) throw new Error(`Unbekannte KI-Nachbuchung: ${String(nb.id)}`);
+      const menge = Math.max(0, Math.round(Number(nb.menge) || 0));
+      if (!menge) continue;
+      posten.push({
+        art: "creditNachbuchung",
+        id: eintrag.id,
+        text: `KI-Nachbuchung ${eintrag.einheiten} Einheiten`,
+        menge,
+        einzel: eintrag.preis,
+        credits: menge * eintrag.credits,
+        betrag: runde(menge * eintrag.preis),
+      });
+    }
+  }
+  if (Array.isArray(e.einmalig)) {
+    for (const ein of e.einmalig) {
+      if (!ein || typeof ein !== "object" || typeof ein.betrag !== "number" || !Number.isFinite(ein.betrag) || ein.betrag < 0) continue;
+      const art = ["einrichtung", "migration", "services"].includes(ein.art) ? ein.art : "services";
+      posten.push({ art, id: ein.id || art, text: ein.text || art, betrag: runde(ein.betrag), einmalig: true });
+    }
+  }
 
-  const zwischensumme = runde(posten.reduce((a, p) => a + p.betrag, 0));
+  /* Kostenlose Einzelleistungen über serverseitiges Override (§ 25 / Fall #42). */
+  if (ov && Array.isArray(ov.kostenloseLeistungen) && ov.kostenloseLeistungen.length) {
+    const freiMenge = new Set(ov.kostenloseLeistungen.filter((x) => typeof x === "string"));
+    for (const p of posten) {
+      if (freiMenge.has(p.art) || (p.id && freiMenge.has(p.id))) {
+        p.listenBetrag = p.betrag;
+        p.betrag = 0;
+        p.kostenlosDurchOverride = true;
+      }
+    }
+  }
 
-  /* Rabatte (P-6, Beschluss 11.12.2026 Nr. 58/59): nicht kumulierbar — es gilt der höchste; er wirkt nur auf rabattfähige Posten. */
+  const zwischensummeCent = posten.reduce((a, p) => a + zuCent(p.betrag), 0);
+  const zwischensumme = zwischensummeCent / 100;
+
+  /* Rabatte (P-6, Beschluss 11.12.2026 Nr. 58/59, PREISARCHITEKTUR 2027 § 23): nicht kumulierbar — es gilt der höchste; er wirkt nur auf rabattfähige Posten. */
   const kandidaten = rabattKandidaten(v, e).sort((a, b) => b.prozent - a.prozent);
-  const basis = runde(posten.filter((p) => rabattfaehig(v, p.art)).reduce((a, p) => a + p.betrag, 0));
-  const rabatt = kandidaten.length ? { ...kandidaten[0], basis, betrag: runde(basis * kandidaten[0].prozent / 100) } : null;
+  const basisCent = posten.filter((p) => rabattfaehig(v, p.art)).reduce((a, p) => a + zuCent(p.betrag), 0);
+  const basis = basisCent / 100;
+  const rabattCent = kandidaten.length ? Math.round(basisCent * kandidaten[0].prozent / 100) : 0;
+  const rabatt = kandidaten.length ? { ...kandidaten[0], basis, betrag: rabattCent / 100 } : null;
 
   const zuschlagspflichtig = posten.filter((p) => p.art === "standort" && p.betrag > 0).length;
   const gesamtMA = e.aktiveMitarbeiter !== undefined && e.aktiveMitarbeiter !== null
     ? Math.max(0, Math.round(Number(e.aktiveMitarbeiter) || 0))
     : sortiert.reduce((a, n) => a + n, 0);
-  const ueberStandorte = v.individuellAb.standorte !== undefined
-    ? sortiert.length >= v.individuellAb.standorte
-    : zuschlagspflichtig >= v.individuellAb.zuschlagspflichtigeStandorte;
-  const ueberMA = v.individuellAb.aktiveMitarbeiter !== undefined && gesamtMA >= v.individuellAb.aktiveMitarbeiter;
-  const individuellesAngebot = gezaehltePlaner >= v.individuellAb.planer || ueberStandorte || ueberMA;
-  const gesamt = e.testbetrieb ? 0 : runde(zwischensumme - (rabatt ? rabatt.betrag : 0));
-  /* Nicht rabattfähige Posten (Intelligence, Zusatzcredits): bleiben auch neben einem Sonderpreis bestehen (Beschluss Nr. 56/60). */
-  const festbetrag = runde(posten.filter((p) => !rabattfaehig(v, p.art)).reduce((a, p) => a + p.betrag, 0));
-  return { version: v.id, tarif: t.id, posten, zwischensumme, rabatt, festbetrag, gesamt, individuellesAngebot, testbetrieb: !!e.testbetrieb };
+  const ueberPlaner = typeof v.individuellAb.planer === "number" && gezaehltePlaner >= v.individuellAb.planer;
+  const ueberStandorte = typeof v.individuellAb.standorte === "number"
+    ? anzahlStandorte >= v.individuellAb.standorte
+    : (typeof v.individuellAb.zuschlagspflichtigeStandorte === "number" && zuschlagspflichtig >= v.individuellAb.zuschlagspflichtigeStandorte);
+  const ueberMA = typeof v.individuellAb.aktiveMitarbeiter === "number" && gesamtMA >= v.individuellAb.aktiveMitarbeiter;
+  const bestandsschutzAktiv = e.bestandsschutz === true
+    && typeof t.wachstumsschutzMaxMitarbeiter === "number"
+    && gesamtMA <= t.wachstumsschutzMaxMitarbeiter;
+  const individuellesAngebot = t.id === "individual" || (!bestandsschutzAktiv && (ueberPlaner || ueberStandorte || ueberMA));
+
+  const festpreisGesetzt = ov && typeof ov.festpreis === "number" && Number.isFinite(ov.festpreis) && ov.festpreis >= 0;
+  const kostenlosesKonto = Boolean(ov && ov.kostenlosesKonto === true);
+  let gesamtCent = Math.max(0, zwischensummeCent - rabattCent);
+  if (e.testbetrieb || kostenlosesKonto) gesamtCent = 0;
+  else if (festpreisGesetzt) gesamtCent = zuCent(ov.festpreis);
+  const gesamt = gesamtCent / 100;
+
+  /* Nicht rabattfähige Posten (Intelligence, Zusatzcredits, Nachbuchungen, Einmaliges): bleiben auch neben einem Sonderpreis bestehen (Beschluss Nr. 56/60). */
+  const festbetragCent = posten.filter((p) => !rabattfaehig(v, p.art)).reduce((a, p) => a + zuCent(p.betrag), 0);
+  const festbetrag = festbetragCent / 100;
+  return {
+    version: v.id,
+    tarif: t.id,
+    posten,
+    zwischensumme,
+    rabatt,
+    festbetrag,
+    gesamt,
+    individuellesAngebot,
+    testbetrieb: !!e.testbetrieb,
+    ...(festpreisGesetzt ? { festpreisAngewendet: true } : {}),
+    ...(kostenlosesKonto ? { kostenlosesKonto: true } : {}),
+    ...(ov && typeof ov.maxMitarbeiter === "number" ? { effektiveMaxMitarbeiter: ov.maxMitarbeiter } : {}),
+  };
 }
 
 /**
@@ -793,11 +1198,50 @@ export function pilotVertragsbeginn(versionId, pilotBeginn) {
 /** @param {string} versionId @param {string} tarifId @param {string} nr Funktionsnummer aus docs/kennzahlen/funktionen.json */
 export function tarifHatFunktion(versionId, tarifId, nr) {
   const v = preisversion(versionId);
+  if (!tarifVon(v, tarifId)) return false;
   const zuordnung = v.funktionen || FUNKTIONEN_BIS_1203;
   if (!Object.hasOwn(zuordnung, nr)) return false;
-  const ist = TARIF_RANG.indexOf(tarifId);
-  const soll = TARIF_RANG.indexOf(zuordnung[nr]);
+  const ist = TARIF_RANG_VOLL.indexOf(tarifId);
+  const soll = TARIF_RANG_VOLL.indexOf(zuordnung[nr]);
   return ist >= 0 && soll >= 0 && ist >= soll;
+}
+
+/**
+ * Modulbezogene Funktionsberechtigung (§ 13):
+ * Erlaubt eine Funktion, wenn:
+ *   (a) gesetzlich zwingende Sicherheits-/Besetzungsprüfung (tarifunabhängig),
+ *   (b) der Tarif der Version sie umfasst, ODER
+ *   (c) ein gebuchtes, wirksames Branchenpaket sie in PAKET_BENOETIGTE_FUNKTIONEN benötigt.
+ * Schaltet NIEMALS pauschal Business/Pro-Funktionen frei!
+ * @param {string} versionId
+ * @param {{ tarif?: string, pakete?: string[], preisgestaltung?: any }} betrieb
+ * @param {string} funktionsNr
+ * @param {{ stichtag?: string }} [opts]
+ * @returns {boolean}
+ */
+export function funktionErlaubtFuerBetrieb(versionId, betrieb, funktionsNr, opts = {}) {
+  if (typeof funktionsNr !== "string" || !funktionsNr) return false;
+  if (GESETZLICHE_PFLICHTFUNKTIONEN.has(funktionsNr)) return true;
+  const v = preisversion(versionId);
+  if (!betrieb || typeof betrieb !== "object" || typeof betrieb.tarif !== "string") return false;
+  if (!tarifVon(v, betrieb.tarif)) return false;
+  if (tarifHatFunktion(versionId, betrieb.tarif, funktionsNr)) return true;
+
+  if (versionId === PREISVERSION_2027 && Object.hasOwn(FUNKTIONEN_2027_MINDESTTARIF, funktionsNr)) {
+    const ist = TARIF_RANG_VOLL.indexOf(betrieb.tarif);
+    const soll = TARIF_RANG_VOLL.indexOf(FUNKTIONEN_2027_MINDESTTARIF[funktionsNr]);
+    if (ist >= 0 && soll >= 0 && ist >= soll) return true;
+  }
+
+  const pakete = Array.isArray(betrieb.pakete) ? betrieb.pakete : [];
+  for (const pid of pakete) {
+    if (typeof pid !== "string" || PROTOTYP_SCHLUESSEL.has(pid)) continue;
+    if (opts.stichtag && paketGekuendigtZum(betrieb, pid, opts.stichtag)) continue;
+    if (Object.hasOwn(PAKET_BENOETIGTE_FUNKTIONEN, pid) && PAKET_BENOETIGTE_FUNKTIONEN[pid].includes(funktionsNr)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Die Funktionen mit Mindesttarif einer Version (Kopie). */
@@ -847,13 +1291,112 @@ export const FREIGABE_STAND = Object.freeze({ grundtarife: "technisch verfügbar
  * Interne Größen gehen nicht hinaus: API-Budget, Rabattauslegung (gilt), Zahl der Pilotplätze.
  * Leistungen je Tarif (Koordinator 03.12.): `{ text, inVorbereitung }` — beworben wird nur, was nach
  * docs/kennzahlen/funktionen.json nachgewiesen ist (server/lib/leistungen.mjs); die Paketzeile folgt dem Paketzustand.
- * @param {{ grundtarife?: string, intelligence?: string, creditZusatzpaket?: string }} [freigabe] Vorgabe: FREIGABE_STAND
- * @param {(paketId: string) => number} [zustand] Vorgabe: paketZustand (heutiger Paketstand)
+ * @param {string | { grundtarife?: string, intelligence?: string, creditZusatzpaket?: string }} [freigabeOrVersion] Preisversion-ID oder FREIGABE_STAND
+ * @param {((paketId: string) => number) | { grundtarife?: string, intelligence?: string, creditZusatzpaket?: string }} [maybeFreigabeOrZustand]
+ * @param {(paketId: string) => number} [maybeZustand] Vorgabe: paketZustand (heutiger Paketstand)
  */
-export function websitePreise(freigabe = FREIGABE_STAND, zustand = (id) => paketZustand(id)) {
-  const v = preisversion(AKTUELLE_PREISVERSION);
+export function websitePreise(freigabeOrVersion = FREIGABE_STAND, maybeFreigabeOrZustand = undefined, maybeZustand = undefined) {
+  const istVersionString = typeof freigabeOrVersion === "string";
+  const versionId = istVersionString ? /** @type {string} */ (freigabeOrVersion) : /** @type {string} */ (AKTUELLE_PREISVERSION);
+  const freigabe = istVersionString
+    ? (maybeFreigabeOrZustand && typeof maybeFreigabeOrZustand === "object" ? maybeFreigabeOrZustand : FREIGABE_STAND)
+    : (freigabeOrVersion && typeof freigabeOrVersion === "object" ? freigabeOrVersion : FREIGABE_STAND);
+  const zustand = istVersionString
+    ? (typeof maybeZustand === "function" ? maybeZustand : (id) => paketZustand(id))
+    : (typeof maybeFreigabeOrZustand === "function" ? maybeFreigabeOrZustand : (id) => paketZustand(id));
+  const v = preisversion(versionId);
   const stufe = stufeOder(freigabe.grundtarife);
   const block = (inhalt) => mitStufe(stufe, inhalt);
+
+  if (versionId === PREISVERSION_2027) {
+    const standardTarife = v.tarife
+      .filter((t) => t.id !== "individual")
+      .map((t) => ({
+        id: t.id,
+        name: t.name,
+        grund: t.grund,
+        grundCent: t.grundCent,
+        maxMitarbeiter: t.maxMitarbeiter,
+        wachstumsschutzToleranzProzent: t.wachstumsschutzToleranzProzent,
+        wachstumsschutzMaxMitarbeiter: t.wachstumsschutzMaxMitarbeiter,
+        planerInklusive: t.planerInklusive,
+        standorteInklusive: t.standorteInklusive,
+        kostenloseBetriebsleiter: t.kostenloseBetriebsleiter,
+        paketeInklusive: t.paketeInklusive,
+        standortuebergreifend: t.standortuebergreifend,
+        testTage: t.testTage,
+        wachstumsschutzTage: t.wachstumsschutzTage,
+        selbsteinrichtungKostenlos: t.selbsteinrichtungKostenlos,
+      }));
+    const katMap = new Map();
+    for (const pid of v.paketKategorien.standard.ids) katMap.set(pid, "standard");
+    for (const pid of v.paketKategorien.professional.ids) katMap.set(pid, "professional");
+    for (const pid of Object.keys(v.paketKategorien.specialized.preise)) katMap.set(pid, "specialized");
+    return JSON.parse(JSON.stringify({
+      version: v.id,
+      gueltigAb: v.gueltigAb,
+      tarife: block({ liste: standardTarife }),
+      individual: {
+        id: "individual",
+        name: "Individual",
+        grund: 1299,
+        abPreis: true,
+        aufAnfrage: true,
+        text: "ab 1.299 €/Mon., Preis auf Anfrage",
+      },
+      leistungen: Object.fromEntries(standardTarife.map((t) => [
+        t.id,
+        tarifLeistungen(t.id, t.paketeInklusive, Object.keys(v.pakete).some((id) => zustand(id) >= 5), undefined, v.funktionen).map((z) => leistungFuerWebsite(z)),
+      ])),
+      pakete: {
+        liste: Object.entries(v.pakete).map(([id, preis]) => {
+          const kat = katMap.get(id) || (v.paketAliase && katMap.get(v.paketAliase[id])) || "standard";
+          const istAlias = Boolean(v.paketAliase && Object.hasOwn(v.paketAliase, id));
+          const effektivZustand = istAlias ? 1 : zustand(id);
+          return mitStufe(preisstufe(effektivZustand), {
+            id,
+            preis,
+            kategorie: kat,
+            anrechnung: kat === "specialized" ? v.inklusivAnrechnung : null,
+            enthaelt: v.paketEnthaelt[id] || [],
+          });
+        }),
+      },
+      zusatzPlaner: block({ preis: v.zusatzPlaner }),
+      zusatzStandort: block({ preis: v.zusatzStandort }),
+      zusatzBetriebsleiter: block({ preis: v.zusatzBetriebsleiter }),
+      standortStaffel: block({ liste: v.standortStaffel }),
+      addons: block({ ...v.addons }),
+      support: block({ liste: v.support.map((s) => ({ id: s.id, name: s.name, preis: s.preis, reaktionsziel: s.reaktionsziel, aktiv: s.aktiv })) }),
+      individuellAb: block({ ...v.individuellAb }),
+      wachstumsschutz: block({ ...v.wachstumsschutz }),
+      intelligence: mitStufe(stufeOder(freigabe.intelligence), {
+        liste: v.intelligence.map((t) => ({
+          id: t.id, name: t.name, kurz: t.kurz, preis: t.preis, einheiten: t.einheiten, credits: t.credits,
+          ...(t.abPreis ? { abPreis: true } : {}),
+          ...(t.aufAnfrage ? { aufAnfrage: true } : {}),
+        })),
+      }),
+      creditZusatzpaket: mitStufe(stufeOder(freigabe.creditZusatzpaket), {
+        einheiten: v.creditZusatzpaket.einheiten,
+        credits: v.creditZusatzpaket.credits,
+        preis: v.creditZusatzpaket.preis,
+      }),
+      creditNachbuchungen: mitStufe(stufeOder(freigabe.creditZusatzpaket), {
+        liste: v.creditNachbuchungen.map((n) => ({ id: n.id, einheiten: n.einheiten, credits: n.credits, preis: n.preis })),
+      }),
+      intelligenceWarnstufen: [...v.intelligenceWarnstufen],
+      rabatte: block({
+        jahresvorauszahlungProzent: v.rabatte.jahresvorauszahlungProzent,
+        pilot: v.rabatte.pilot ? { prozent: v.rabatte.pilot.prozent, monate: v.rabatte.pilot.monate } : null,
+        kumulierbar: v.rabatte.kumulierbar,
+      }),
+      einrichtung: block({ ...v.einrichtung }),
+      services: block({ liste: v.services.map((s) => ({ ...s })) }),
+      testbetrieb: block({ ...v.testbetrieb }),
+    }));
+  }
+
   return JSON.parse(JSON.stringify({
     version: v.id, gueltigAb: v.gueltigAb,
     tarife: block({ liste: v.tarife }),
@@ -916,7 +1459,7 @@ const zahlNichtNegativGanz = (wert) => {
  * Ermittelt den kleinsten passenden Tarif einer Preisversion anhand von Planern (zzgl. gezählter Betriebsleiter),
  * Standorten und aktiven Beschäftigten (inkl. standortbezogener Grenze `maxMitarbeiterProStandort` ab 2 Standorten).
  * @param {string} [versionId]
- * @param {{ planer?: number, betriebsleiter?: number, standorte?: number, standortPersonen?: number[], aktiveMitarbeiter?: number }} [eingabe]
+ * @param {{ planer?: number, betriebsleiter?: number, standorte?: number, standortPersonen?: number[], aktiveMitarbeiter?: number, bestandsschutz?: boolean }} [eingabe]
  */
 export function passenderTarif(versionId = AKTUELLE_PREISVERSION, eingabe = {}) {
   const v = preisversion(versionId);
@@ -946,23 +1489,26 @@ export function passenderTarif(versionId = AKTUELLE_PREISVERSION, eingabe = {}) 
   }
 
   const refPlaner = zaehlPlanerFuer(v.tarife[v.tarife.length - 1]);
-  const ueberPlaner = v.individuellAb.planer !== undefined && refPlaner >= v.individuellAb.planer;
-  const ueberStandorte = v.individuellAb.standorte !== undefined && anzahlStandorte >= v.individuellAb.standorte;
-  const ueberMA = v.individuellAb.aktiveMitarbeiter !== undefined && gesamtMA >= v.individuellAb.aktiveMitarbeiter;
-  if (ueberPlaner || ueberStandorte || ueberMA) {
-    return { tarif: "individuell", individuellesAngebot: true, gezaehltePlaner: refPlaner, anzahlStandorte, aktiveMitarbeiter: gesamtMA };
+  const ueberPlaner = typeof v.individuellAb.planer === "number" && refPlaner >= v.individuellAb.planer;
+  const ueberStandorte = typeof v.individuellAb.standorte === "number" && anzahlStandorte >= v.individuellAb.standorte;
+  const ueberMA = typeof v.individuellAb.aktiveMitarbeiter === "number" && gesamtMA >= v.individuellAb.aktiveMitarbeiter;
+  const ist2027 = versionId === PREISVERSION_2027;
+  const bestandsschutzAktiv = eingabe.bestandsschutz === true && gesamtMA <= 550;
+  if (!bestandsschutzAktiv && (ueberPlaner || ueberStandorte || ueberMA)) {
+    return { tarif: ist2027 ? "individual" : "individuell", individuellesAngebot: true, gezaehltePlaner: refPlaner, anzahlStandorte, aktiveMitarbeiter: gesamtMA };
   }
 
   for (const t of v.tarife) {
+    if (t.id === "individual") continue;
     const maOk = t.maxMitarbeiter === null || t.maxMitarbeiter === undefined || gesamtMA <= t.maxMitarbeiter;
-    const standorteOk = anzahlStandorte <= t.standorteInklusive;
+    const standorteOk = typeof v.zusatzStandort === "number" || anzahlStandorte <= t.standorteInklusive;
     const jeStandortOk = !(anzahlStandorte >= 2 && typeof t.maxMitarbeiterProStandort === "number")
       || maxEinzelStandort <= t.maxMitarbeiterProStandort;
     if (maOk && standorteOk && jeStandortOk) {
       return { tarif: t.id, individuellesAngebot: false, gezaehltePlaner: zaehlPlanerFuer(t), anzahlStandorte, aktiveMitarbeiter: gesamtMA };
     }
   }
-  return { tarif: "individuell", individuellesAngebot: true, gezaehltePlaner: refPlaner, anzahlStandorte, aktiveMitarbeiter: gesamtMA };
+  return { tarif: ist2027 ? "individual" : "individuell", individuellesAngebot: true, gezaehltePlaner: refPlaner, anzahlStandorte, aktiveMitarbeiter: gesamtMA };
 }
 
 export function tarifWechselVorschau(mandant, kennzahlen, options = {}) {
@@ -1010,21 +1556,24 @@ export function tarifWechselVorschau(mandant, kennzahlen, options = {}) {
       hinweis: null,
     };
   }
+  const rangListe = TARIF_RANG_VOLL.filter((id) => id !== "individual" && !!tarifVon(v, id));
+  const zusatzStandortAktiv = typeof v.zusatzStandort === "number";
   const passtIn = (t) => {
     const maxMA = maxMAVon(t);
     const maOk = maxMA === null || maxMA === undefined || aktiveMitarbeiter <= maxMA;
-    const standorteOk = standorte <= t.standorteInklusive;
+    const standorteOk = zusatzStandortAktiv || standorte <= t.standorteInklusive;
     const jeStandortOk = !(standorte >= 2 && typeof t.maxMitarbeiterProStandort === "number" && maxEinzelStandort !== null)
       || maxEinzelStandort <= t.maxMitarbeiterProStandort;
     return maOk && standorteOk && jeStandortOk;
   };
   const passtSicher = (t) => (t.id === "pro" && (proMaxMA === null || proMaxMA === undefined) ? false : passtIn(t));
 
-  const entMaxMA = enterprise ? maxMAVon(enterprise) : null;
-  const entMaxStandorte = enterprise ? enterprise.standorteInklusive : Infinity;
-  const maUeberEnterprise = entMaxMA !== null && entMaxMA !== undefined && aktiveMitarbeiter > entMaxMA;
-  const standorteUeberEnterprise = standorte > entMaxStandorte;
-  const istGrosskunde = maUeberEnterprise || standorteUeberEnterprise;
+  const hoechsterTarif = rangListe.length ? tarifVon(v, rangListe[rangListe.length - 1]) : enterprise;
+  const maxGrenzeTarif = hoechsterTarif ? maxMAVon(hoechsterTarif) : null;
+  const maxStandorteTarif = !zusatzStandortAktiv && hoechsterTarif ? hoechsterTarif.standorteInklusive : Infinity;
+  const maUeberMax = maxGrenzeTarif !== null && maxGrenzeTarif !== undefined && aktiveMitarbeiter > maxGrenzeTarif;
+  const standorteUeberMax = standorte > maxStandorteTarif;
+  const istGrosskunde = maUeberMax || standorteUeberMax;
 
   const basisAntwort = {
     version: v.id,
@@ -1036,8 +1585,8 @@ export function tarifWechselVorschau(mandant, kennzahlen, options = {}) {
 
   if (istGrosskunde) {
     const gruende = [];
-    if (maUeberEnterprise) gruende.push(`${aktiveMitarbeiter} aktive Mitarbeitende (Grenze ${entMaxMA})`);
-    if (standorteUeberEnterprise) gruende.push(`${standorte} Standorte (Grenze ${entMaxStandorte})`);
+    if (maUeberMax) gruende.push(`${aktiveMitarbeiter} aktive Mitarbeitende (Grenze ${maxGrenzeTarif})`);
+    if (standorteUeberMax) gruende.push(`${standorte} Standorte (Grenze ${maxStandorteTarif})`);
     return {
       ...basisAntwort,
       zielTarif: "grosskunde",
@@ -1048,18 +1597,18 @@ export function tarifWechselVorschau(mandant, kennzahlen, options = {}) {
     };
   }
 
-  const aktuellerRang = TARIF_RANG.indexOf(aktuell.id);
-  if (!passtIn(aktuell)) {
+  const aktuellerRang = rangListe.indexOf(aktuell.id);
+  if (aktuellerRang >= 0 && !passtIn(aktuell)) {
     const maxMA = maxMAVon(aktuell);
     const maUeber = maxMA !== null && maxMA !== undefined && aktiveMitarbeiter > maxMA;
-    const standorteUeber = standorte > aktuell.standorteInklusive;
+    const standorteUeber = !zusatzStandortAktiv && standorte > aktuell.standorteInklusive;
     const jeStandortUeber = standorte >= 2 && typeof aktuell.maxMitarbeiterProStandort === "number"
       && maxEinzelStandort !== null && maxEinzelStandort > aktuell.maxMitarbeiterProStandort;
     const grund = standorteUeber && !maUeber && !jeStandortUeber ? "standort_grenze" : "ma_grenze";
-    const ziel = TARIF_RANG
+    const ziel = rangListe
       .slice(aktuellerRang + 1)
       .map((id) => tarifVon(v, id))
-      .find((t) => t && passtIn(t)) || enterprise;
+      .find((t) => t && passtIn(t)) || hoechsterTarif;
     const diff = runde(ziel.grund - aktuell.grund);
     const ursache = grund === "standort_grenze"
       ? `${standorte} Standorte überschreiten die Grenze von ${aktuell.standorteInklusive}`
@@ -1076,8 +1625,8 @@ export function tarifWechselVorschau(mandant, kennzahlen, options = {}) {
     };
   }
 
-  const niedriger = TARIF_RANG
-    .slice(0, aktuellerRang)
+  const niedriger = rangListe
+    .slice(0, Math.max(0, aktuellerRang))
     .map((id) => tarifVon(v, id))
     .find((t) => t && passtSicher(t));
   if (niedriger) {
@@ -1129,11 +1678,12 @@ export function automatischeHochstufungZumFolgemonat(mandant, kennzahlen, sticht
       klaerungErforderlich: false,
     };
   }
+  const ist2027 = vorschau.version === PREISVERSION_2027;
   return {
     ...vorschau,
     hochstufung: true,
-    automatischWirksam: istUpgrade,
-    klaerungErforderlich: istGrosskundengrenze,
+    automatischWirksam: ist2027 ? false : istUpgrade,
+    klaerungErforderlich: ist2027 ? true : istGrosskundengrenze,
   };
 }
 
@@ -1181,18 +1731,19 @@ export function jahresVorauszahlungBerechnen(
     throw new Error(`Ungültiger Rabattsatz (0–100 erwartet): ${String(rabattProzent)}`);
   }
   const monate = 12;
-  const jahresNettoOhneRabatt = runde(monats * monate);
-  const rabattBetrag = runde(jahresNettoOhneRabatt * rabatt / 100);
-  const jahresNetto = runde(jahresNettoOhneRabatt - rabattBetrag);
-  const effektiverMonatsNetto = runde(jahresNetto / monate);
+  const monatsCent = zuCent(monats);
+  const jahresOhneCent = monatsCent * monate;
+  const rabattCent = Math.round(jahresOhneCent * rabatt / 100);
+  const jahresCent = jahresOhneCent - rabattCent;
+  const effektivCent = Math.round(jahresCent / monate);
   return {
-    monatsNetto: runde(monats),
+    monatsNetto: monatsCent / 100,
     monate,
     rabattProzent: runde(rabatt),
-    jahresNettoOhneRabatt,
-    rabattBetrag,
-    jahresNetto,
-    effektiverMonatsNetto,
+    jahresNettoOhneRabatt: jahresOhneCent / 100,
+    rabattBetrag: rabattCent / 100,
+    jahresNetto: jahresCent / 100,
+    effektiverMonatsNetto: effektivCent / 100,
   };
 }
 
