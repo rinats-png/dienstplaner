@@ -54,10 +54,14 @@
 
 .c15-rab-form-reihe {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
   gap: 12px;
   align-items: start;
   min-width: 0;
+}
+
+.c15-rab-form-reihe:has(select[aria-label="Mandant"]) {
+  grid-template-columns: 1fr;
 }
 
 .c15-rab-form-reihe .c15-rab-meta {

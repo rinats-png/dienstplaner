@@ -270,7 +270,7 @@ export function Tauschboerse({ sitz, akt }) {
         </>}
         seite={<>
       {meine.length > 0 && (
-        <Card style={{ minWidth: 0, maxWidth: "100%", overflowX: "auto" }}>
+        <Card style={{ minWidth: 0, maxWidth: "100%" }}>
           <CardHead right={fremde ? <Lab>Stand der Entscheidung</Lab> : undefined}>
             {fremde ? "Tauschvorgänge" : "Meine Tauschvorgänge"}</CardHead>
           <div className="zeilenkacheln">

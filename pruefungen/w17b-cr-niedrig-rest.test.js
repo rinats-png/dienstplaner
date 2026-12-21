@@ -134,7 +134,7 @@ describe("W17B-CR-NIEDRIG-REST: CSS-only Patches ohne Farbliterale", () => {
     expect(FARB_RE.test(tmb)).toBe(false);
 
     const rab = ohneKommentar(lies("src/crystal15/rabatte.css"));
-    expect(rab).toMatch(/\.c15-rab-form-reihe\s*\{[^}]*minmax\(min\(100%, 260px\), 1fr\)/);
+    expect(rab).toMatch(/\.c15-rab-form-reihe\s*\{[^}]*minmax\(min\(100%, 200px\), 1fr\)/);
     expect(rab).toMatch(/\.c15-rab-form-reihe\s*\{[^}]*align-items:\s*start;/);
     expect(rab).toMatch(/\.c15-rab-form-reihe\s*\{[^}]*min-width:\s*0;/);
     expect(rab).toMatch(/\.c15-rab-form-reihe \.c15-rab-meta\s*\{[^}]*min-height:\s*38px;[^}]*display:\s*flex;[^}]*align-items:\s*center;/);

@@ -20,10 +20,10 @@ const ohneKommentar = (s) => s.replace(/\/\*[\s\S]*?\*\//g, " ");
 const FARB_RE = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color-mix)\s*\(/i;
 
 describe("W17D-CR-FINAL-POLISH: CSS-Feinschliff ohne Farbliterale", () => {
-  it("rabatte.css setzt .c15-rab-form-reihe auf minmax(min(100%, 260px), 1fr)", () => {
+  it("rabatte.css behält 2-spaltiges Formular bei 1440 px und stellt nur die Mandant-Reihe 1-spaltig", () => {
     const rab = ohneKommentar(lies("src/crystal15/rabatte.css"));
-    expect(rab).toMatch(/\.c15-rab-form-reihe\s*\{[^}]*minmax\(min\(100%, 260px\), 1fr\)/);
-    expect(rab).not.toMatch(/\.c15-rab-form-reihe\s*\{[^}]*minmax\(min\(100%, 200px\), 1fr\)/);
+    expect(rab).toMatch(/\.c15-rab-form-reihe\s*\{[^}]*minmax\(min\(100%, 200px\), 1fr\)/);
+    expect(rab).toMatch(/\.c15-rab-form-reihe:has\(select\[aria-label="Mandant"\]\)\s*\{[^}]*grid-template-columns:\s*1fr;/);
     expect(FARB_RE.test(rab)).toBe(false);
   });
 
@@ -48,8 +48,8 @@ describe("W17D-CR-FINAL-POLISH: Komponenten & Formate", () => {
       modus: "betreiber",
       mandanten: [{ id: "m-1", name: "Nordwacht Sicherheitsdienste GmbH", tarif: "pro", preisversion: "2026-12-19" }],
     }));
-    expect(html).toContain("Klinik (129 €, inkl. Pflege)");
-    expect(html).not.toContain("enthält Pflege ohne Doppelberechnung");
+    expect(html).toMatch(/<option[^>]*value="klinik"[^>]*>Klinik \(129 €, inkl\. Pflege\)<\/option>/);
+    expect(html).toContain("Klinik enthält Pflege ohne Doppelberechnung.");
   });
 
   it("Tauschboerse formatiert ISO-Daten deutsch, erhält fertige Texte und sichert Umbruch gegen Überlauf", () => {
@@ -95,5 +95,7 @@ describe("W17D-CR-FINAL-POLISH: Komponenten & Formate", () => {
     expect(html).toContain("flex-wrap:wrap");
     expect(html).toContain("overflow-wrap:anywhere");
     expect(html).toContain("min-width:0");
+    expect(html).toContain("SehrLangesWortOhneUmbruch");
+    expect(lies("src/ansichten/tauschboerse.jsx")).not.toContain('overflowX: "auto"');
   });
 });

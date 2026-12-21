@@ -381,7 +381,7 @@ export function ZahlungsstatusKarte({
                 ))}
               </Sel>
             </Field>
-            <Field label="Branchenpaket">
+            <Field label="Branchenpaket" hint="Klinik enthält Pflege ohne Doppelberechnung.">
               <Sel aria-label="Branchenpaket" value={neuForm.paketId}
                 onChange={(e) => setNeuForm({ ...neuForm, paketId: e.target.value })}>
                 <option value="klinik">Klinik ({preisQuelle.version.pakete.klinik} €, inkl. Pflege)</option>
