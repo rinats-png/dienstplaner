@@ -141,12 +141,38 @@ export function feiertagsregelVon(m) {
 const dienstTag = (t) => !!t && t !== "-";
 const ggT = (a, b) => { while (b) { [a, b] = [b, a % b]; } return a; };
 const mod = (a, n) => ((a % n) + n) % n;
+const EINHEIT_MAP_CACHE = new WeakMap();
 const findeEinheit = (m, eid) => {
   const list = m && m.einheiten;
   if (!Array.isArray(list)) return null;
-  for (let i = 0; i < list.length; i++) {
-    const x = list[i];
-    if (x && x.id === eid) return x;
+  const len = list.length;
+  if (len === 0) return null;
+  if (len < 6) {
+    for (let i = 0; i < len; i++) {
+      const x = list[i];
+      if (x && x.id === eid) return x;
+    }
+    return null;
+  }
+  const first = list[0], last = list[len - 1];
+  let cached = EINHEIT_MAP_CACHE.get(list);
+  if (!cached || cached.len !== len || cached.first !== first || cached.last !== last) {
+    const map = new Map();
+    for (let i = 0; i < len; i++) {
+      const x = list[i];
+      if (x && typeof x === "object" && !map.has(x.id)) map.set(x.id, x);
+    }
+    cached = { len, first, last, map };
+    EINHEIT_MAP_CACHE.set(list, cached);
+  }
+  const hit = cached.map.get(eid);
+  if (hit && hit.id === eid) return hit;
+  if (hit !== undefined) {
+    EINHEIT_MAP_CACHE.delete(list);
+    for (let i = 0; i < len; i++) {
+      const x = list[i];
+      if (x && x.id === eid) return x;
+    }
   }
   return null;
 };
@@ -226,11 +252,13 @@ function arbeitstageJeWoche(mu, wt) {
   const L = (len * 7) / ggT(len, 7);
   /* Nur die Lage zueinander zählt: Zyklustag des Montags derselben Woche. */
   const start = mod(mu.index - wt, len);
-  const k = `${start}|${[...mu.wochentage].sort().join(",")}`;
+  let wtMask = 0;
+  for (let d = 0; d < 7; d++) if (mu.wochentage.includes(d)) wtMask |= 1 << d;
+  const k = `${start}|${wtMask}`;
   let n = merk.get(k);
   if (n === undefined) {
     n = 0;
-    for (let i = 0; i < L; i++) if (dienstTag(mu.tage[(start + i) % len]) && mu.wochentage.includes(i % 7)) n++;
+    for (let i = 0; i < L; i++) if (dienstTag(mu.tage[(start + i) % len]) && (wtMask & (1 << (i % 7)))) n++;
     merk.set(k, n);
   }
   return (n * 7) / L;

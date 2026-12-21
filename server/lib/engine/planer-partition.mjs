@@ -398,7 +398,15 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
   const gesamtGrenze = n * grenze;
   const daIndex = new Map(m.dienstarten.map((da, idx) => [da.id, idx]));
 
-  const ergebnisse = [];
+  /* W18B-B3: Teilergebnisse sofort streamend aggregieren, damit keine n großen r-Objekte (inkl. r.abweichungen) im Heap verbleiben. */
+  const gesetzt = [];
+  const abweichungen = { ...(m.abweichungen || {}) };
+  const offenMap = new Map();
+  const nb = new Set();
+  const nipMap = new Map();
+  const nachherEinheiten = part.alleEinheitenBedarf ? [] : null;
+  let eiFehlt = 0, eiQuote = 0, eiNetto = 0;
+
   let verbrauchtGes = 0;
   let ausgeschoepftIrg = false;
   let pbGrenzeGes = 0;
@@ -409,6 +417,18 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
   let tauschAbbruch = false;
   let angeheftetGes = 0;
   let ursachenUnvollstGes = 0;
+
+  let ungueltigRang = false;
+  let gesetzSum = 0, mussSum = 0, sollSum = 0, sollNull = false;
+  let quoteSum = 0, quoteVorhanden = false;
+  let wunschSum = 0, wunschAlle = true, wunschVorhanden = false;
+  let vertAlle = true, vertVorhanden = false, vertSum = 0;
+
+  let kapAlle = true, kapFehltVorher = 0, kapBisSoll = 0, kapHoechstens = 0;
+  let mehrAlle = true, mehrErste = null, mehrKontoGekuerzt = 0, mehrKontoUeberWarnung = 0;
+  let gewichte = undefined;
+  let twVorhanden = false, twBewertet = true, twVollstaendig = true, twSumme = 0;
+  const twGesamt = { erfuellt: 0, nichtErfuellt: 0, nichtBewertbar: 0 };
 
   for (let i = 0; i < n; i++) {
     const mTeil = teilBetriebBauen(m, part, i);
@@ -441,7 +461,6 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
         partition: { art: "einheiten", teile: n, personen: m.personen.length, abgebrochenBei: i },
       };
     }
-    ergebnisse.push(r);
     if (r.aufwand) {
       verbrauchtGes += Number(r.aufwand.verbraucht) || 0;
       if (r.aufwand.ausgeschoepft) ausgeschoepftIrg = true;
@@ -456,24 +475,13 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
     if (r.tauschAbbruch) tauschAbbruch = true;
     angeheftetGes += Number(r.angeheftet) || 0;
     ursachenUnvollstGes += Number(r.ursachenUnvollstaendig) || 0;
-  }
 
-  /* Einteilungen und Abweichungen vereinigen (personendisjunkt → keine Kollisionen). */
-  const gesetzt = [];
-  const abweichungen = { ...(m.abweichungen || {}) };
-  for (const r of ergebnisse) {
     for (const g of r.gesetzt || []) {
       gesetzt.push(g);
       abweichungen[`${g.personId}|${g.datum}`] = g.dienstId;
     }
-  }
-  gesetzt.sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0)
-    || ((daIndex.get(a.dienstId) ?? 0) - (daIndex.get(b.dienstId) ?? 0))
-    || (String(a.personId) < String(b.personId) ? -1 : String(a.personId) > String(b.personId) ? 1 : 0));
 
-  /* Offene Stellen deterministisch je (Tag, Dienstart) zusammenführen. */
-  const offenMap = new Map();
-  for (const r of ergebnisse) {
+    let eFehlt = 0, eQuote = 0;
     for (const o of r.offen || []) {
       const k = `${o.datum}|${o.dienstId}`;
       let e = offenMap.get(k);
@@ -491,15 +499,101 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
         };
         offenMap.set(k, e);
       }
-      e.fehlt += Number(o.fehlt) || 0;
+      const oFehlt = Number(o.fehlt) || 0;
+      e.fehlt += oFehlt;
       if (o.qualFehlt) e.qualFehlt = true;
       if (o.quoteFehlt) e.quoteFehlt = true;
       if (o.grund && (!e.grund || o.grund === "aufwand")) e.grund = o.grund;
       if (o.ursache && !e.ursache) e.ursache = o.ursache;
       if (Array.isArray(o.regeln)) for (const rg of o.regeln) e.regeln.add(rg);
       if (o.vorgabenUnvollstaendig) e.vorgabenUnvollstaendig = true;
+      if (nachherEinheiten) {
+        eFehlt += oFehlt;
+        if (o.quoteFehlt) eQuote++;
+      }
     }
+    if (nachherEinheiten) {
+      nachherEinheiten.push({ einheitId: part.teile[i].einheit.id, fehlt: eFehlt, ueber: 0, quoteFehlt: eQuote });
+      eiFehlt += eFehlt;
+      eiQuote += eQuote;
+      eiNetto += eFehlt;
+    }
+
+    const rg = r.rang;
+    if (!istObjekt(rg) || typeof rg.gesetz !== "number" || !Number.isFinite(rg.gesetz) || typeof rg.muss !== "number" || !Number.isFinite(rg.muss)) {
+      ungueltigRang = true;
+    } else if (!ungueltigRang) {
+      gesetzSum += rg.gesetz;
+      mussSum += rg.muss;
+      if (rg.soll === null || rg.soll === undefined || typeof rg.soll !== "number" || !Number.isFinite(rg.soll)) sollNull = true; else sollSum += rg.soll;
+      if (typeof rg.quote === "number" && Number.isFinite(rg.quote)) { quoteVorhanden = true; quoteSum += rg.quote; }
+      if (typeof rg.wunsch === "number" && Number.isFinite(rg.wunsch)) { wunschVorhanden = true; wunschSum += rg.wunsch; } else wunschAlle = false;
+      if (typeof rg.verteilung === "number" && Number.isFinite(rg.verteilung)) { vertVorhanden = true; vertSum += rg.verteilung; } else vertAlle = false;
+    }
+
+    for (const x of r.nichtBewertet || []) nb.add(x);
+
+    if (r.kapazitaet) {
+      kapFehltVorher += Number(r.kapazitaet.fehltVorher) || 0;
+      kapBisSoll += Number(r.kapazitaet.bisSoll) || 0;
+      kapHoechstens += Number(r.kapazitaet.hoechstens) || 0;
+    } else kapAlle = false;
+
+    if (r.mehrarbeit) {
+      if (i === 0) mehrErste = r.mehrarbeit;
+      mehrKontoGekuerzt += Number(r.mehrarbeit.kontoGekuerzt) || 0;
+      if (mehrErste && mehrErste.kontoArt) mehrKontoUeberWarnung += Number(r.mehrarbeit.kontoUeberWarnung) || 0;
+    } else mehrAlle = false;
+
+    if (i === 0) gewichte = r.gewichte;
+
+    if (r.tageswunsch) {
+      twVorhanden = true;
+      const tw = r.tageswunsch;
+      if (!tw.bewertet) twBewertet = false;
+      if (!tw.vollstaendig) twVollstaendig = false;
+      twSumme += Number(tw.summe) || 0;
+      if (tw.gesamt) {
+        twGesamt.erfuellt += Number(tw.gesamt.erfuellt) || 0;
+        twGesamt.nichtErfuellt += Number(tw.gesamt.nichtErfuellt) || 0;
+        twGesamt.nichtBewertbar += Number(tw.gesamt.nichtBewertbar) || 0;
+      }
+    }
+
+    for (const x of r.vorgabenNichtImPlan || []) if (!nipMap.has(x.vorgabeId)) nipMap.set(x.vorgabeId, x);
   }
+
+  /* Rangvektor-Fail-Closed erst nach dem vollständigen Lauf, damit spätere status !== "ok"-Abbrüche Vorrang behalten. */
+  if (ungueltigRang) {
+    return {
+      status: "ungueltig",
+      grund: "Rangvektor einer Teilplanung ungültig",
+      ym,
+      startwert,
+      gesetzt: [],
+      offen: [],
+      abweichungen: m.abweichungen || {},
+      rang: null,
+      nichtBewertet: ["verteilung", "wunsch"],
+      verteilung: null,
+      partition: { art: "einheiten", teile: n, personen: m.personen.length },
+      aufwand: {
+        grenze: gesamtGrenze,
+        jeEinheit: grenze,
+        verbraucht: verbrauchtGes,
+        ausgeschoepft: ausgeschoepftIrg || pbAusgeschoepftIrg,
+        planbefund: { grenze: pbGrenzeGes, verbraucht: pbVerbrauchtGes, ausgeschoepft: pbAusgeschoepftIrg },
+      },
+      verbessert: 0,
+    };
+  }
+
+  /* Einteilungen deterministisch sortieren. */
+  gesetzt.sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0)
+    || ((daIndex.get(a.dienstId) ?? 0) - (daIndex.get(b.dienstId) ?? 0))
+    || (String(a.personId) < String(b.personId) ? -1 : String(a.personId) > String(b.personId) ? 1 : 0));
+
+  /* Offene Stellen deterministisch sortieren. */
   const offen = [...offenMap.values()]
     .sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0)
       || ((daIndex.get(a.dienstId) ?? 0) - (daIndex.get(b.dienstId) ?? 0)))
@@ -514,43 +608,6 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
       ...(e.vorgabenUnvollstaendig ? { vorgabenUnvollstaendig: true } : {}),
     }));
 
-  /* Rangvektor aggregieren (Gesetz, Besetzung, Quote, Muss, Soll, Verteilung, Wunsch, Stabilität). Fail-closed bei NaN/Infinity. */
-  let gesetzSum = 0, mussSum = 0, sollSum = 0, sollNull = false;
-  let quoteSum = 0, quoteVorhanden = false;
-  let wunschSum = 0, wunschAlle = true, wunschVorhanden = false;
-  let vertAlle = true, vertVorhanden = false, vertSum = 0;
-  for (const r of ergebnisse) {
-    const rg = r.rang;
-    if (!istObjekt(rg) || typeof rg.gesetz !== "number" || !Number.isFinite(rg.gesetz) || typeof rg.muss !== "number" || !Number.isFinite(rg.muss)) {
-      return {
-        status: "ungueltig",
-        grund: "Rangvektor einer Teilplanung ungültig",
-        ym,
-        startwert,
-        gesetzt: [],
-        offen: [],
-        abweichungen: m.abweichungen || {},
-        rang: null,
-        nichtBewertet: ["verteilung", "wunsch"],
-        verteilung: null,
-        partition: { art: "einheiten", teile: n, personen: m.personen.length },
-        aufwand: {
-          grenze: gesamtGrenze,
-          jeEinheit: grenze,
-          verbraucht: verbrauchtGes,
-          ausgeschoepft: ausgeschoepftIrg || pbAusgeschoepftIrg,
-          planbefund: { grenze: pbGrenzeGes, verbraucht: pbVerbrauchtGes, ausgeschoepft: pbAusgeschoepftIrg },
-        },
-        verbessert: 0,
-      };
-    }
-    gesetzSum += rg.gesetz;
-    mussSum += rg.muss;
-    if (rg.soll === null || rg.soll === undefined || typeof rg.soll !== "number" || !Number.isFinite(rg.soll)) sollNull = true; else sollSum += rg.soll;
-    if (typeof rg.quote === "number" && Number.isFinite(rg.quote)) { quoteVorhanden = true; quoteSum += rg.quote; }
-    if (typeof rg.wunsch === "number" && Number.isFinite(rg.wunsch)) { wunschVorhanden = true; wunschSum += rg.wunsch; } else wunschAlle = false;
-    if (typeof rg.verteilung === "number" && Number.isFinite(rg.verteilung)) { vertVorhanden = true; vertSum += rg.verteilung; } else vertAlle = false;
-  }
   const besetzungLuecke = offen.reduce((s, o) => s + o.fehlt + (o.qualFehlt ? 1 : 0), 0);
   const rang = {
     gesetz: gesetzSum,
@@ -564,84 +621,40 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
   };
 
   /* nichtBewertet: Stufe gilt nur dann als bewertet, wenn sie in jeder Teilplanung bewertet war. */
-  const nb = new Set();
-  for (const r of ergebnisse) for (const x of r.nichtBewertet || []) nb.add(x);
   if (rang.verteilung === null) nb.add("verteilung");
   if (rang.wunsch === null) nb.add("wunsch");
 
   /* Kapazität aggregieren (nur wenn in jeder Teilplanung berechnet). */
-  let kapazitaet = null;
-  if (ergebnisse.every((r) => r.kapazitaet)) {
-    kapazitaet = {
-      fehltVorher: ergebnisse.reduce((s, r) => s + (Number(r.kapazitaet.fehltVorher) || 0), 0),
-      bisSoll: ergebnisse.reduce((s, r) => s + (Number(r.kapazitaet.bisSoll) || 0), 0),
-      hoechstens: ergebnisse.reduce((s, r) => s + (Number(r.kapazitaet.hoechstens) || 0), 0),
-    };
-  }
+  const kapazitaet = kapAlle && n > 0
+    ? { fehltVorher: kapFehltVorher, bisSoll: kapBisSoll, hoechstens: kapHoechstens }
+    : (n === 0 ? { fehltVorher: 0, bisSoll: 0, hoechstens: 0 } : null);
 
   /* Mehrarbeit aggregieren (Summen, ohne Personenbezug). */
-  let mehrarbeit = null;
-  if (ergebnisse.every((r) => r.mehrarbeit)) {
-    const m0 = ergebnisse[0].mehrarbeit;
-    mehrarbeit = {
-      dienste: m0.dienste,
-      quelle: m0.quelle,
-      kontoGrenze: m0.kontoGrenze,
-      kontoGekuerzt: ergebnisse.reduce((s, r) => s + (Number(r.mehrarbeit.kontoGekuerzt) || 0), 0),
-      ...(m0.kontoArt ? {
-        kontoArt: m0.kontoArt,
-        kontoWarnschwelle: m0.kontoWarnschwelle,
-        kontoUeberWarnung: ergebnisse.reduce((s, r) => s + (Number(r.mehrarbeit.kontoUeberWarnung) || 0), 0),
-      } : {}),
-    };
-  }
+  const mehrarbeit = mehrAlle && mehrErste
+    ? {
+        dienste: mehrErste.dienste,
+        quelle: mehrErste.quelle,
+        kontoGrenze: mehrErste.kontoGrenze,
+        kontoGekuerzt: mehrKontoGekuerzt,
+        ...(mehrErste.kontoArt ? {
+          kontoArt: mehrErste.kontoArt,
+          kontoWarnschwelle: mehrErste.kontoWarnschwelle,
+          kontoUeberWarnung: mehrKontoUeberWarnung,
+        } : {}),
+      }
+    : null;
 
   /* Einheitenkonto (falls die Elternplanung mit Einheitenbedarf lief). */
-  let einheiten = null;
-  if (part.alleEinheitenBedarf) {
-    const nachherEinheiten = [];
-    let fehlt = 0, ueber = 0, quoteFehlt = 0, netto = 0;
-    for (let i = 0; i < n; i++) {
-      const r = ergebnisse[i];
-      const eid = part.teile[i].einheit.id;
-      let eFehlt = 0, eQuote = 0;
-      for (const o of r.offen || []) {
-        eFehlt += Number(o.fehlt) || 0;
-        if (o.quoteFehlt) eQuote++;
-      }
-      nachherEinheiten.push({ einheitId: eid, fehlt: eFehlt, ueber: 0, quoteFehlt: eQuote });
-      fehlt += eFehlt;
-      quoteFehlt += eQuote;
-      netto += eFehlt;
-    }
-    einheiten = { nachher: { fehlt, ueber, quoteFehlt, springerOhneZuordnung: 0, netto, einheiten: nachherEinheiten } };
-  }
-
-  const gewichte = ergebnisse[0]?.gewichte;
+  const einheiten = nachherEinheiten
+    ? { nachher: { fehlt: eiFehlt, ueber: 0, quoteFehlt: eiQuote, springerOhneZuordnung: 0, netto: eiNetto, einheiten: nachherEinheiten } }
+    : null;
 
   /* Tageswünsche aggregieren, falls in mindestens einer Teilplanung vorhanden. */
-  let tageswunsch = null;
-  if (ergebnisse.some((r) => r.tageswunsch)) {
-    let bewertet = true, vollstaendig = true, summe = 0;
-    const gesamt = { erfuellt: 0, nichtErfuellt: 0, nichtBewertbar: 0 };
-    for (const r of ergebnisse) {
-      const tw = r.tageswunsch;
-      if (!tw) continue;
-      if (!tw.bewertet) bewertet = false;
-      if (!tw.vollstaendig) vollstaendig = false;
-      summe += Number(tw.summe) || 0;
-      if (tw.gesamt) {
-        gesamt.erfuellt += Number(tw.gesamt.erfuellt) || 0;
-        gesamt.nichtErfuellt += Number(tw.gesamt.nichtErfuellt) || 0;
-        gesamt.nichtBewertbar += Number(tw.gesamt.nichtBewertbar) || 0;
-      }
-    }
-    tageswunsch = { bewertet, vollstaendig, summe, gesamt };
-  }
+  const tageswunsch = twVorhanden
+    ? { bewertet: twBewertet, vollstaendig: twVollstaendig, summe: twSumme, gesamt: twGesamt }
+    : null;
 
   /* `vorgabenNichtImPlan` (eindeutig nach vorgabeId). */
-  const nipMap = new Map();
-  for (const r of ergebnisse) for (const x of r.vorgabenNichtImPlan || []) if (!nipMap.has(x.vorgabeId)) nipMap.set(x.vorgabeId, x);
   const vorgabenNichtImPlan = [...nipMap.values()].sort((a, b) => (a.vorgabeId < b.vorgabeId ? -1 : a.vorgabeId > b.vorgabeId ? 1 : 0));
 
   /* Suppress unused lint for `angeboten` / `hat` if needed cleanly. */

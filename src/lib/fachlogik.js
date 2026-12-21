@@ -3007,8 +3007,40 @@ export const stempelStand = (m, p, datum) => (m.einstempeln || {})[`${p.id}|${da
  * Auslastung in Prozent: geleistete gegen vertragliche Stunden im Monat.
  * Eine Zahl, an der sofort ablesbar ist, wer noch Luft hat.
  */
+function baueMonatKeyIndex(obj, ym, n) {
+  if (!obj || typeof obj !== "object") return null;
+  const proto = Object.getPrototypeOf(obj);
+  if (proto !== Object.prototype && proto !== null) return null;
+  if (typeof ym !== "string" || ym.length !== 7 || ym.charCodeAt(4) !== 45) return null;
+  const keys = Object.keys(obj);
+  if (keys.length === 0) return new Map();
+  const y0 = ym.charCodeAt(0), y1 = ym.charCodeAt(1), y2 = ym.charCodeAt(2), y3 = ym.charCodeAt(3);
+  const m0 = ym.charCodeAt(5), m1 = ym.charCodeAt(6);
+  const map = new Map();
+  for (let i = 0; i < keys.length; i += 1) {
+    const k = keys[i];
+    const sep = k.lastIndexOf("|");
+    if (sep < 0 || sep + 11 !== k.length) continue;
+    if (k.charCodeAt(sep + 1) !== y0 || k.charCodeAt(sep + 2) !== y1
+      || k.charCodeAt(sep + 3) !== y2 || k.charCodeAt(sep + 4) !== y3
+      || k.charCodeAt(sep + 5) !== 45
+      || k.charCodeAt(sep + 6) !== m0 || k.charCodeAt(sep + 7) !== m1
+      || k.charCodeAt(sep + 8) !== 45) continue;
+    const d0 = k.charCodeAt(sep + 9) - 48, d1 = k.charCodeAt(sep + 10) - 48;
+    if (d0 < 0 || d0 > 9 || d1 < 0 || d1 > 9) continue;
+    const day = d0 * 10 + d1;
+    if (day < 1 || day > n) continue;
+    const val = obj[k];
+    if (val === undefined) continue;
+    const pid = k.slice(0, sep);
+    let arr = map.get(pid);
+    if (arr === undefined) { arr = new Array(n); map.set(pid, arr); }
+    arr[day - 1] = val;
+  }
+  return map;
+}
 export function auslastung(m, p, ym) {
-  if (!istVerfuegbar(m, p, zeitraumMonat(ym)))
+  if (m && m.sichtIstDaten && !istVerfuegbar(m, p, zeitraumMonat(ym)))
     return { ist: null, soll: sollStunden(m, p, ym), pct: null, stand: "nicht_verfuegbar", nichtVerfuegbar: true };
   return memo(m, `ausl|${p.id}|${ym}`, () => {
     const ist = istStunden(m, p, ym).gesamt;
@@ -3029,14 +3061,46 @@ export function teamAuslastung(m, ym, bezugstag, standortId) {
      Monat einer seiner Einheiten angehören. `bezugstag` bleibt für die Aufrufer; maßgeblich ist der ganze Monat. */
   void bezugstag;
   const [y, mo] = ym.split("-").map(Number);
-  const von = `${ym}-01`, bis = `${ym}-${pad(dim_(y, mo - 1))}`;
+  const tageImMonat = dim_(y, mo - 1);
+  const von = `${ym}-01`, bis = `${ym}-${pad(tageImMonat)}`;
+  const zm = { von, bis };
   const ids = !standortId || standortId === ALLE_STANDORTE ? null : new Set(einheitenAmStandort(m, standortId).map((e) => e.id));
-  const leute = aktiveImZeitraum(m, von, bis).filter((p) => p.imSchichtdienst !== false
-    && (!ids || einheitenImZeitraum(p, von, bis).some((id) => ids.has(id))));
+  const akt = aktiveImZeitraum(m, von, bis);
+  const leute = [];
+  for (let i = 0; i < akt.length; i += 1) {
+    const p = akt[i];
+    if (p.imSchichtdienst !== false && (!ids || einheitenImZeitraum(p, von, bis).some((id) => ids.has(id)))) leute.push(p);
+  }
+  const hatSicht = !!(m && m.sichtIstDaten);
+  let istOpt = null;
   let ist = 0, soll = 0, ueber = 0, unter = 0, ohneIst = 0;
-  for (const p of leute) {
-    const au = auslastung(m, p, ym);
-    if (au.nichtVerfuegbar) { ohneIst++; soll += au.soll; continue; }
+  for (let i = 0; i < leute.length; i += 1) {
+    const p = leute[i];
+    if (hatSicht && !istVerfuegbar(m, p, zm)) {
+      ohneIst++;
+      soll += sollStunden(m, p, ym);
+      continue;
+    }
+    const au = memo(m, `ausl|${p.id}|${ym}`, () => {
+      if (istOpt === null) {
+        istOpt = leute.length >= 4
+          ? {
+              _m: m,
+              _ym: ym,
+              _abwRef: m.abweichungen,
+              _erfRef: m.erfassung,
+              zm,
+              abwMonatByPerson: baueMonatKeyIndex(m.abweichungen, ym, tageImMonat),
+              erfMonatByPerson: baueMonatKeyIndex(m.erfassung, ym, tageImMonat),
+            }
+          : { _m: m, _ym: ym, _abwRef: m.abweichungen, _erfRef: m.erfassung, zm };
+      }
+      const pIst = istStunden(m, p, ym, istOpt).gesamt;
+      const pSoll = sollStunden(m, p, ym);
+      const pct = pSoll > 0 ? Math.round((pIst / pSoll) * 100) : 0;
+      return { ist: pIst, soll: pSoll, pct,
+        stand: pct > 115 ? "hoch" : pct > 105 ? "erhoeht" : pct < 85 ? "niedrig" : "normal" };
+    });
     ist += au.ist; soll += au.soll;
     if (au.stand === "hoch" || au.stand === "erhoeht") ueber++;
     else if (au.stand === "niedrig") unter++;
