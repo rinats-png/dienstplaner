@@ -115,7 +115,7 @@ describe("FB2-19: Planer-Schwelle in betreibergrosskunden.jsx", () => {
     expect(html).toContain("16+ gezählten Planern (&gt; 15)");
     expect(html).toContain("1. Betriebsleiter kostenlos");
     expect(html).toContain("Sub-Planer mit Planungsrecht");
-    expect(html).toContain("server/lib/planer-zaehlung.mjs");
+    expect(html).not.toContain("server/lib/planer-zaehlung.mjs");
     expect(html).toContain("15 gezählte Planer (16+)");
 
     const seite = renderToStaticMarkup(h(BetreiberGrosskunden));

@@ -67,7 +67,7 @@ describe("W17A pin-freie UI-Minimalfixes", () => {
     expect(gkOhneImports).not.toContain("server/lib/preise.mjs");
     expect(gk).toContain("Basispreise stammen weiterhin aus der aktuellen Preisliste");
     expect(gk).toContain("<Lab>Basis (Standardpreisliste · Version {AKTUELLE_PREISVERSION})</Lab>");
-    expect(gk).toContain("server/lib/planer-zaehlung.mjs");
+    expect(gkOhneImports).not.toContain("server/lib/planer-zaehlung.mjs");
   });
 
   it("W16-B-TEXT-KLEIN-FEHLER, korrekturen.jsx und import-vorlage.jsx", () => {
