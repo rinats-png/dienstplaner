@@ -94,7 +94,7 @@ body{font-family:${CRYSTAL_DRUCK_FONT};background:#ffffff;color:#302721;font-siz
 .deckel .stand{font-size:9.5pt;color:#625950;margin-top:4px}
 .rub{font-size:8pt;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#8f412b}
 .inhalt{break-after:page}
-.inhalt ol{padding-left:18px}
+.inhalt ol{padding-left:32px}
 .inhalt li{padding:5px 0;font-size:11pt}
 .inhalt .d{color:#625950;font-size:9pt}
 h2{font-size:19pt;font-weight:600;letter-spacing:-.5px;margin:6px 0 8px}

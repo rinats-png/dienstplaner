@@ -470,6 +470,16 @@ html[data-v4-aktiv] body {
     border-color: CanvasText !important;
     box-shadow: none !important;
   }
+  :root[data-thema="dunkel"] .sw-root :is(.btn, .btn-primary, .btn-ok, .btn.m-tinte) {
+    background: Canvas !important;
+    background-image: none !important;
+    color: CanvasText !important;
+    border-color: CanvasText !important;
+    box-shadow: none !important;
+  }
+  :root[data-thema="dunkel"] .sw-root .btn-quiet {
+    border-color: transparent !important;
+  }
   :root[data-thema="dunkel"] .sw-root table :is(th, td) {
     background: Canvas !important;
     background-image: none !important;

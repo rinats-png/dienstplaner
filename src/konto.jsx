@@ -292,7 +292,7 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
     <div data-konto-angemeldet="">
       <Hinweis F={F}>Angemeldet als <strong>{stand.email}</strong>.</Hinweis>
       <FaktorEinrichten F={F} api={api} email={stand.email} code={faktor.code} bis={faktor.bis}
-        onFertig={() => faktorFertig()} onAbbrechen={faktor.code ? undefined : () => setFaktor(null)} />
+        titelZeigen={!onTitel} onFertig={() => faktorFertig()} onAbbrechen={faktor.code ? undefined : () => setFaktor(null)} />
     </div>);
   if (stand.art === "angemeldet") return (
     <div data-konto-angemeldet="">
@@ -385,7 +385,7 @@ function antwortOffen(x) {
   if (x && x.status === 0) x.message = `${x.message} ${ANTWORT_OFFEN}`;
   throw x;
 }
-export function FaktorEinrichten({ F = C, api = K, email, code = "", bis = null, onFertig, onAbbrechen }) {
+export function FaktorEinrichten({ F = C, api = K, email, code = "", bis = null, onFertig, onAbbrechen, titelZeigen = true }) {
   const [schritt, setSchritt] = useState("ausweis");   // ausweis | app | codes | fertig
   const [ecode, setEcode] = useState(code || "");
   const [passwort, setPasswort] = useState("");
@@ -413,7 +413,7 @@ export function FaktorEinrichten({ F = C, api = K, email, code = "", bis = null,
 
   return (
     <div data-konto-faktor="" style={{ marginTop: 12, fontSize: 13.5, color: F.text, lineHeight: 1.6 }}>
-      <div style={{ fontWeight: 600, fontSize: 14.5 }}>Zweiten Faktor einrichten</div>
+      {titelZeigen && <div style={{ fontWeight: 600, fontSize: 14.5 }}>Zweiten Faktor einrichten</div>}
       <FaktorSchrittleiste F={F} schritt={schritt === "ausweis" ? "vorbereiten" : schritt} />
       {schritt === "ausweis" && (<form onSubmit={beginnen} noValidate>
         <FaktorEinfuehrung F={F} />
