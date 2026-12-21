@@ -220,16 +220,36 @@ describe("B4 Grammatik: Singular/Plural in Besetzungs- und Anfragetexten", () =>
 });
 
 describe("B4 Notwege & Geteilter Dienst + B3-F02..B3-F08 + Scroll-Header", () => {
-  it("Betreiber-Notwege haben Token-CSS ohne Inline-Stile und kompaktes 2FA-Codefeld", () => {
+  it("Betreiber-Notwege haben Token-CSS ohne Inline-Stile und kompaktes 2FA-Codefeld mit direkter Label-Verknüpfung", async () => {
     const jsx = lies("src/komponenten/betreiber-notwege.jsx");
     expect(jsx).not.toMatch(/style=/);
     expect(jsx).toContain("notweg-details");
     expect(jsx).toContain("notweg-body");
     expect(jsx).toContain("notweg-form");
     expect(jsx).toContain("notweg-code");
+    expect(jsx).not.toMatch(/<div[^>]*notweg-code/);
     const rs = rahmenStil();
     expect(rs).toContain(".notweg-body{padding:16px var(--pad-x) 20px; display:grid; gap:18px;}");
-    expect(rs).toContain(".notweg-code .inp{width:100%; max-width:220px;}");
+    expect(rs).toContain(".inp.notweg-code{width:100%; max-width:220px;}");
+    expect(rs).not.toContain(".notweg-code .inp");
+
+    const { VertretungBetreiberKarte, DatenrettungNotwegKarte } = await import("../src/komponenten/betreiber-notwege.jsx");
+    const vHtml = renderToStaticMarkup(h(VertretungBetreiberKarte, { offenVorgabe: true }));
+    const dHtml = renderToStaticMarkup(h(DatenrettungNotwegKarte, { offenVorgabe: true }));
+    const erwarteteFelder = [
+      [vHtml, "Code aus der Authenticator-App (Rückrufweg hinterlegen)"],
+      [vHtml, "Code aus der Authenticator-App (Rückruf vermerken)"],
+      [dHtml, "Code aus der Authenticator-App (Notweg Datenrettung)"],
+    ];
+    for (const [html, beschriftung] of erwarteteFelder) {
+      const mLabel = html.match(new RegExp(`<label for="([^"]+)"[^>]*>${beschriftung.replace(/[()]/g, "\\$&")}</label>`));
+      expect(mLabel, `label for: ${beschriftung}`).toBeTruthy();
+      const id = mLabel[1].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const mInput = html.match(new RegExp(`<input[^>]*\\bid="${id}"[^>]*>`));
+      expect(mInput, `input id=${mLabel[1]}: ${beschriftung}`).toBeTruthy();
+      expect(mInput[0]).toContain("notweg-code");
+      expect(mInput[0]).toMatch(/\baria-describedby="[^"]+"/);
+    }
   });
 
   it("Geteilter Dienst begrenzt Kennzahlenbreite und trennt Pflegezeilen", () => {

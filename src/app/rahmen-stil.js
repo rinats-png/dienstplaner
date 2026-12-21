@@ -495,6 +495,5 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
 .notweg-form{display:grid; gap:14px; justify-items:start;}
 .notweg-form > *{width:100%; max-width:640px; min-width:0;}
 .notweg-form > .btn{width:auto;}
-.notweg-code{width:100%; max-width:220px;}
-.notweg-code .inp{width:100%; max-width:220px;}
+.inp.notweg-code{width:100%; max-width:220px;}
 `;
