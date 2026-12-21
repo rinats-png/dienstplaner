@@ -48,8 +48,8 @@ import { SPEICHERLAGE } from "../src/ansichten/speicherlage.jsx";
 import { krankmeldungMelden, krankmeldungSchritt, diagnoseHinweis, krankmeldungMitteilungen, KRANK_STATUS, KRANK_ART } from "../server/lib/krankmeldung.mjs";
 import { klaerungsMarker, ersatzVorbereiten, KLAERUNG_HINWEIS, VORSCHLAG_HINWEIS } from "../server/lib/klaerung.mjs";
 import { jahrBisMonat, abschlussAuswahl, abschlussTeile } from "../server/lib/abschluss-segmentweise.mjs";
-import { abschlussSegmentweiseAn, abschlussOhneSperreAn, importAn, planmusterAn,
-  schichtmodellWirkungAb, schichtmodellWirkungWirksam } from "../server/lib/schalter.mjs";
+import { abschlussSegmentweiseAn, abschlussOhneSperreAn, importAn, planmusterAn, schichtmodellPflegeAn,
+  schichtmodellWirkungAb, schichtmodellWirkungWirksam, optInBereitschaft } from "../server/lib/schalter.mjs";
 import { wirkungsbeginnServer, wirkungsbeginnFestschreiben, wirkungsbeginnHeuteSetzen } from "../server/lib/schichtmodell-sperre.mjs";
 import { planhistorieAnalysieren } from "../server/lib/import/planmuster.mjs";
 import { verlustwegAn, vertretungswegAn } from "../server/lib/kontowiederherstellung-zugang.mjs";
@@ -59,7 +59,7 @@ import { sendeMail, mailFehler, pruefLinkErlaubt } from "../server/lib/post.mjs"
 import { smtpKonfig, smtpStatus } from "../server/lib/post-smtp.mjs";
 import { sendePush, pushKlasse } from "../server/lib/webpush.mjs";
 import { pushBetrieb, pushBetriebZuruecksetzenFuerPruefungen } from "../server/lib/push-betrieb.mjs";
-import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
+import { hotp, base32Dekodieren, schrittZu, abloesebuchQuelle, ABLOESEBUCH_VORGABE } from "../server/lib/zweifaktor.mjs";
 import { abloesebuchWirksam } from "./hilfen/abloesebuch-wirksam.mjs";
 import { branchenbestand } from "./hilfen/branchenbetrieb.mjs";
 
@@ -248,8 +248,8 @@ afterAll(async () => {
   groesseLeeren();
   vi.useRealTimers();
   if (wurzel) {
-    await rm(wurzel, { recursive: true, force: true });
-    await rm(`${wurzel}-zustand`, { recursive: true, force: true });
+    await rm(wurzel, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    await rm(`${wurzel}-zustand`, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -293,12 +293,33 @@ describe("Kategorie (a): aktiv/nutzbar ohne Schalter", () => {
     expect(neu.status).toBe(200);
     expect(typeof neu.json.id).toBe("string");
 
-    const stand = await http(lageHandler, "/lage", {
+    // Unzulässiger Übergang ("behoben" existiert in VORFALL_FOLGE nicht) -> 409.
+    const ungueltig = await http(lageHandler, "/lage", {
       method: "POST",
       token: btTok,
       body: { aktion: "vorfall-stand", id: neu.json.id, status: "behoben" },
     });
-    expect([200, 409]).toContain(stand.status);
+    expect(ungueltig.status).toBe(409);
+
+    // Gültige Folge laut VORFALL_FOLGE: erfasst -> bewertet -> nicht-meldepflichtig -> abgeschlossen.
+    const bewertet = await http(lageHandler, "/lage", {
+      method: "POST",
+      token: btTok,
+      body: { aktion: "vorfall-stand", id: neu.json.id, status: "bewertet" },
+    });
+    expect(bewertet.status).toBe(200);
+    const nichtMelde = await http(lageHandler, "/lage", {
+      method: "POST",
+      token: btTok,
+      body: { aktion: "vorfall-stand", id: neu.json.id, status: "nicht-meldepflichtig" },
+    });
+    expect(nichtMelde.status).toBe(200);
+    const abgeschlossen = await http(lageHandler, "/lage", {
+      method: "POST",
+      token: btTok,
+      body: { aktion: "vorfall-stand", id: neu.json.id, status: "abgeschlossen" },
+    });
+    expect(abgeschlossen.status).toBe(200);
   });
 
   it("FN:B10 Speicherlage/Bestandsgröße: Schwellen, Rollenabgrenzung, Raumanzahl ohne Klarnamen und SSR-Hinweis", () => {
@@ -447,6 +468,8 @@ describe("Kategorie (b): hinter Schalter/Opt-in (Standard AUS)", () => {
     expect(PAKET_FREIGABEN.sicherheit.stufe).toBe("buchbar");
     expect(SELBSTSTART_BUCHT_PAKET).toBe(false);
     expect(SELBSTBUCHUNG_FREIGEGEBEN).toBe(false);
+    expect(optInBereitschaft().externBlockiert).toContain("buchungAktiv");
+    expect(optInBereitschaft().externBlockiert).toContain("SELBSTBUCHUNG_FREIGEGEBEN");
     expect(pruefeModulStatus(BRANCHENMODULE.filter((x) => x.pakete.includes("sicherheit")))).toEqual([]);
 
     const aus = branchenbestand({ pakete: [], branchenmodule: {} }).mandanten[0];
@@ -671,21 +694,33 @@ describe("Kategorie (b): hinter Schalter/Opt-in (Standard AUS)", () => {
     const voll = await http(datenHandler, "/api/monatsabschluss", {
       method: "POST", token: ltTok, body: { aktion: "abschliessen", monat: "2026-10", bestaetigt: true },
     });
-    expect([200, 409]).toContain(voll.status);
-    // Isoliert AN (Stufe a + b) darf keine Abweichung erzeugen.
+    expect(voll.status, voll.text).toBe(200);
+    const nachVoll = (await B.bestandLesen(store, raum)).bestand.mandanten[0];
+    const abschlussVoll = nachVoll.monatsabschluss["2026-10"];
+    expect(abschlussVoll?.abgeschlossen).toBe(true);
+    const istVoll = Object.fromEntries(Object.entries(nachVoll.istEingefroren || {}).filter(([k]) => k.endsWith("|2026-10")));
+
+    // Isoliert AN (Stufe a + b): wiederöffnen und erneut abschließen, Endzustand exakt gleich zum Vollweg.
     await mitEnv({ CENTRIC_ABSCHLUSS_SEGMENTWEISE: "true", CENTRIC_ABSCHLUSS_OHNE_SPERRE: "true" }, async () => {
       expect(abschlussSegmentweiseAn()).toBe(true);
       expect(abschlussOhneSperreAn()).toBe(true);
-      if (voll.status === 200) {
-        const wieder = await http(datenHandler, "/api/monatsabschluss", {
-          method: "POST", token: ltTok, body: { aktion: "wiederoeffnen", monat: "2026-10", grund: "Prüflauf S5 Abschluss-Parität" },
-        });
-        expect(wieder.status).toBe(200);
-        const zu = await http(datenHandler, "/api/monatsabschluss", {
-          method: "POST", token: ltTok, body: { aktion: "abschliessen", monat: "2026-10", bestaetigt: true },
-        });
-        expect(zu.status).toBe(200);
-      }
+      const wieder = await http(datenHandler, "/api/monatsabschluss", {
+        method: "POST", token: ltTok, body: { aktion: "wiederoeffnen", monat: "2026-10", grund: "Prüflauf S5 Abschluss-Parität" },
+      });
+      expect(wieder.status, wieder.text).toBe(200);
+      const offen = (await B.bestandLesen(store, raum)).bestand.mandanten[0].monatsabschluss["2026-10"];
+      expect(offen?.abgeschlossen).toBe(false);
+      const zu = await http(datenHandler, "/api/monatsabschluss", {
+        method: "POST", token: ltTok, body: { aktion: "abschliessen", monat: "2026-10", bestaetigt: true },
+      });
+      expect(zu.status, zu.text).toBe(200);
+      const nachSeg = (await B.bestandLesen(store, raum)).bestand.mandanten[0];
+      const abschlussSeg = nachSeg.monatsabschluss["2026-10"];
+      expect(abschlussSeg?.abgeschlossen).toBe(true);
+      expect(abschlussSeg?.abdruck).toBe(abschlussVoll?.abdruck);
+      expect(abschlussSeg?.wer).toEqual(abschlussVoll?.wer);
+      const istSeg = Object.fromEntries(Object.entries(nachSeg.istEingefroren || {}).filter(([k]) => k.endsWith("|2026-10")));
+      expect(istSeg).toEqual(istVoll);
     });
   });
 
@@ -724,10 +759,21 @@ describe("Kategorie (b): hinter Schalter/Opt-in (Standard AUS)", () => {
     expect(rOhneBuch.status).toBe(403);
     expect(rOhneBuch.json.zweifaktor).toBe("gesperrt");
 
-    // 3. Beide Schalter an, aber ohne Sicherungsnachweis -> 503 fail-closed.
-    const rOhneNachweis = await mitEnv({ CENTRIC_KONTOWIEDERHERSTELLUNG: "1", CENTRIC_ABLOESEBUCH: "true" },
+    // 3a. Beide Schalter an, aber Ablösebuch unter NODE_ENV=test nicht gebunden -> eindeutig 403 gesperrt.
+    const rUngebunden = await mitEnv({ CENTRIC_KONTOWIEDERHERSTELLUNG: "1", CENTRIC_ABLOESEBUCH: "true", CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: undefined },
       () => http(datenHandler, "/api/anmelden", { method: "POST", body: { zugangscode: cL1, zweifaktorAktion: "verlust-melden" } }));
-    expect([403, 503]).toContain(rOhneNachweis.status);
+    expect(rUngebunden.status, rUngebunden.text).toBe(403);
+    expect(rUngebunden.json.zweifaktor).toBe("gesperrt");
+
+    // 3b. Beide Schalter an und Ablösebuch gebunden, aber ohne Sicherungsstatusdateien -> eindeutig 503 fail-closed.
+    abloesebuchQuelle(ABLOESEBUCH_VORGABE);
+    try {
+      const rOhneNachweis = await mitEnv({ CENTRIC_KONTOWIEDERHERSTELLUNG: "1", CENTRIC_ABLOESEBUCH: "true", CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: undefined },
+        () => http(datenHandler, "/api/anmelden", { method: "POST", body: { zugangscode: cL1, zweifaktorAktion: "verlust-melden" } }));
+      expect(rOhneNachweis.status, rOhneNachweis.text).toBe(503);
+    } finally {
+      abloesebuchQuelle(undefined);
+    }
 
     // 4. Isoliert AN mit wirksamem Ablösebuch & Sicherungsnachweis: Betreiber gesperrt, voller Vier-Augen-Zyklus ok.
     const buch = await abloesebuchWirksam({ laden: () => store, wurzel });
@@ -791,12 +837,15 @@ describe("Kategorie (b): hinter Schalter/Opt-in (Standard AUS)", () => {
     const gesamt = { version: 1, stand: 1, mandanten: [mitPflege] };
     const sitz = { rolle: "leitung", person: "l1", betrieb: 0 };
     const s1 = JSON.parse(JSON.stringify(bestandFuerRolle(gesamt, sitz)));
-    s1.mandanten[0].uebergaben = [{ id: "u1", datum: "2026-12-20", dienstId: "F", einheitId: "e1", lage: "Ruhig", offen: "", vorkommnis: "", material: "", von: "Gefälscht", an: "Gefälscht", ergaenzungen: [] }];
+    s1.mandanten[0].uebergaben = [{ id: "u1", datum: "2026-12-20", dienstId: "F", einheitId: "e1", lage: "Ruhig", offen: "", vorkommnis: "", material: "", von: "Gefälscht", an: "Gefälscht", zeit: "1999", ergaenzungen: [] }];
     const nachErstellen = zusammenfuehren(gesamt, s1, sitz);
     expect(nachErstellen.verweigert).toBeUndefined();
     const u = nachErstellen.mandanten[0].uebergaben[0];
     expect(u.von).toBe("Lea Leitung");
     expect(u.an).toBe("Spät");
+    expect(typeof u.zeit).toBe("string");
+    expect(u.zeit.length).toBeGreaterThan(0);
+    expect(u.zeit).not.toBe("1999");
 
     const sManip = JSON.parse(JSON.stringify(bestandFuerRolle(nachErstellen, sitz)));
     sManip.mandanten[0].uebergaben[0].lage = "Geändert";
@@ -808,12 +857,20 @@ describe("Kategorie (b): hinter Schalter/Opt-in (Standard AUS)", () => {
     sErg.mandanten[0].uebergaben[0].ergaenzungen.push({ text: "Nachtrag geprüft", von: "Fremd", zeit: "1999" });
     const nachErg = zusammenfuehren(nachErstellen, sErg, sitz);
     expect(nachErg.verweigert).toBeUndefined();
-    expect(nachErg.mandanten[0].uebergaben[0].ergaenzungen[0].von).toBe("Lea Leitung");
+    const erg = nachErg.mandanten[0].uebergaben[0].ergaenzungen[0];
+    expect(erg.von).toBe("Lea Leitung");
+    expect(typeof erg.zeit).toBe("string");
+    expect(erg.zeit.length).toBeGreaterThan(0);
+    expect(erg.zeit).not.toBe("1999");
   });
 
   it("FN:T11 Schichtzyklus-Import: AUS=404 fail-closed; isoliert AN erkennt Zyklus rein lesend und erzwingt Stichtag/Freigabeliste", async () => {
     expect(importAn()).toBe(false);
     expect(planmusterAn()).toBe(false);
+    expect(schichtmodellPflegeAn()).toBe(false);
+    await mitEnv({ CENTRIC_SCHICHTMODELL_PFLEGE: "true" }, () => {
+      expect(schichtmodellPflegeAn()).toBe(true);
+    });
 
     const raum = "fn-t11-raum";
     const m = basisMandant("m1");
@@ -857,7 +914,10 @@ describe("Kategorie (b): hinter Schalter/Opt-in (Standard AUS)", () => {
     }
     const res = planhistorieAnalysieren({ zeilen, mandant: m, heute: "2026-12-20" });
     expect(res.ok).toBe(true);
-    expect(res.ergebnis?.kandidaten?.length || res.ergebnis?.personen?.length).toBeGreaterThan(0);
+    expect(res.ergebnis.zaehler.mitMuster).toBe(1);
+    expect(res.ergebnis.gruppen).toHaveLength(1);
+    expect(res.ergebnis.gruppen[0].laenge).toBe(6);
+    expect(res.ergebnis.gruppen[0].kuerzel).toEqual(["F", "F", "S", "S", "-", "-"]);
     expect(m.zyklus.tage).toEqual(["F", "F", "F", "F", "F", "-", "-"]);
   });
 });
