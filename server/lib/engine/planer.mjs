@@ -198,7 +198,7 @@ import { vertragsstundenMonat } from "../monatssoll.mjs";
 import { kontoGrenzen, diensteBisHart } from "../kontogrenzen.mjs";
 import { einheitenRechner, EINHEIT_PASST, springerZuordnen } from "./planer-einheit.mjs";
 import { einheitenPartitionPruefen, planeVorschlagPartitioniert } from "./planer-partition.mjs";
-import { heute } from "./zeit.mjs";
+import { heute, istIsoTagGueltig } from "./zeit.mjs";
 
 /** Schalter des eigenen Planers: AN seit dem Betreiberauftrag 29./30.11.2026 (erster IONOS-Testrelease, synthetische Testbetriebe), eine
     bewusste Codeänderung dieser Konstante. Er öffnet nur die globale Sperre; je Betrieb gelten weiter Rolle (plan.edit.all), Pause,
@@ -370,7 +370,7 @@ export function nachpruefen(m, stand, eigene, vorgabenBudget, o = {}) {
   const hat = Object.prototype.hasOwnProperty;
   const branchenVorab = o.branchenVorab || neuesBranchenVorab();
   const aktivNach = branchenVorab.aktivByM.get(stand) || modulAktivSatz(m);
-  const heuteTag = typeof o.heuteTag === "string" && /^\d{4}-\d{2}-\d{2}$/.test(o.heuteTag) ? o.heuteTag : heute();
+  const heuteTag = istIsoTagGueltig(o.heuteTag) ? o.heuteTag : heute();
   const daById = daByIdFuer(m);
   const opt = { vorgabenBudget, vorgabenAutomatisch: true, branchenVorab, heuteTag, daById };
   /* Anheften: keine eigene Einteilung an einem angehefteten Tag (unlesbare Karte: keine besteht). */
@@ -378,14 +378,15 @@ export function nachpruefen(m, stand, eigene, vorgabenBudget, o = {}) {
   let gesetz = 0, muss = 0, soll = 0, offenV = 0, durch = true, verdraengte = 0;
   /* `verdraengungGeprueft` (nur Verbessern): der Aufrufer prüft die Bestandspersonen selbst gegen den Stand VOR dem Entfernen — gegen einen
      Zwischenstand ohne die alte Einteilung füllte der Pool einen Posten auf und gälte danach als verdrängt.
-     Ohne Postendienst und ohne sichtEntwuerfe hängt personTag einer Person nie von anderen ab (identisch zu verdrKosten & einsatz.mjs:229). */
+     `standNurAusEigenen` (nur intern aus planeVorschlag): ohne Postendienst und ohne sichtEntwuerfe hängt personTag einer Person nie von
+     anderen ab (identisch zu verdrKosten & einsatz.mjs:237). Standalone-Aufrufer ohne dieses Flag bleiben fail-closed. */
   const hatPosten = (Array.isArray(m && m.dienstarten) && m.dienstarten.some((x) => x && x.posten))
     || (!!stand && Array.isArray(stand.dienstarten) && stand.dienstarten.some((x) => x && x.posten));
   const hatSichtEntwuerfe = !!((m && m.sichtEntwuerfe) || (stand && stand.sichtEntwuerfe));
   if (!o.verdraengungGeprueft) {
     if (!stand) {
       verdraengte += new Set(eigene.map((e) => e.datum)).size;
-    } else if (hatPosten || hatSichtEntwuerfe) {
+    } else if (o.standNurAusEigenen !== true || hatPosten || hatSichtEntwuerfe) {
       /* Bestandspersonen an jedem Tag mit eigener Einteilung unverändert (gegen den Bestand, nicht gegen „ohne diese eine“: auch das
          Zusammenwirken mehrerer Einteilungen am selben Tag, mehrere Posten, Hineinziehen und Verdrängen). */
       const bestand = { ...m, abweichungen: { ...basis } };
@@ -454,9 +455,9 @@ export function nachpruefen(m, stand, eigene, vorgabenBudget, o = {}) {
     const amTag = !ptOhne.abwesenheit && !!dxOhne && dxOhne.form !== "ruf";
     const arbeit = x.arbeit;
     const arbeitNr = x.arbeitNr;
-    const dNr = tagNr(d);
+    const dNr = typeof d === "string" && d.length === 10 ? tagNr(d) : NaN;
     const arbeitVorher = (t) => (t === d ? amTag : arbeit(t));
-    if (Number.isInteger(dNr)) arbeitVorher.nr = (n) => (n === dNr ? amTag : arbeitNr(n));
+    if (Number.isInteger(dNr) && tagAus(dNr) === d) arbeitVorher.nr = (n) => (n === dNr ? amTag : arbeitNr(n));
     return { arbeitVorher, neu: x.neu };
   };
   const ptagLaufNach = stand ? ptagLaufCacheLesen(stand) : null;
@@ -539,7 +540,7 @@ export function planeVorschlag(m, ym, opt = {}) {
      Stelle (sonst scheiterte der Vorschlag erst bei der Übernahme an der Schutzdurchsetzung, 409 DIENSTART_ARCHIVIERT).
      Nachschlagen (bestehende Einteilungen) bleibt über m.dienstarten. */
   const angeboten = m.dienstarten.filter((x) => !(x && x.archiviert === true));
-  const heuteTag = typeof o.heuteTag === "string" && /^\d{4}-\d{2}-\d{2}$/.test(o.heuteTag) ? o.heuteTag : heute();
+  const heuteTag = istIsoTagGueltig(o.heuteTag) ? o.heuteTag : heute();
   /* P0-A (500–5.000 MA): Deterministische, personendisjunkte Einheiten-Teilplanung (planer-partition.mjs).
      Löst das feste 1M-Budget bei großen, entkoppelten Mehr-Einheiten-Betrieben ohne Abschwächung irgendeiner Regel. */
   const part = einheitenPartitionPruefen(m, ym, tage, o, angeboten, PLANER_STANDARD.aufwand);
@@ -1413,7 +1414,7 @@ export function planeVorschlag(m, ym, opt = {}) {
   const bewerten = (r) => {
     A.rest -= reserve(r.eigene.size);
     PB.rest -= pbReserve(r.eigene.size);
-    const { durch, gesetz, muss, soll, offenV } = nachpruefen(m, r.stand, [...r.eigene.values()], nachBudget, { branchenVorab: branchenVorabPlan, heuteTag });
+    const { durch, gesetz, muss, soll, offenV } = nachpruefen(m, r.stand, [...r.eigene.values()], nachBudget, { branchenVorab: branchenVorabPlan, heuteTag, standNurAusEigenen: true });
     const offen = [];
     let luecke = 0, quoteLuecke = 0;
     for (const d of tage) {
@@ -2346,7 +2347,7 @@ export function planerEinstieg(m, ym, opt = {}) {
   let reife = null;
   try { reife = planungsreife(m, { ...zeitraum, heute: typeof o.heute === "string" ? o.heute : undefined }); } catch { reife = null; }
   const e = vorschlagErlaubt(reife, modus, o.knopf === true);
-  const { knopf: _k, heute: _h, teilplan: mitTeilplan, alternativen: mitAlternativen, ...rest } = o; // eslint-disable-line no-unused-vars
+  const { knopf: _k, heute: _h, heuteTag: _ht, teilplan: mitTeilplan, alternativen: mitAlternativen, ...rest } = o; // eslint-disable-line no-unused-vars
   if (!e.erlaubt) {
     if (e.grund === "wartet_auf_knopfdruck") return { ...leer(m, ym, "wartet", "Vorschlag nur auf Knopfdruck", startwert), modus };
     if (e.grund === "aus") return { ...leer(m, ym, "aus", "Planer im Betrieb aus", startwert), modus };

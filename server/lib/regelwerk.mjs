@@ -1138,12 +1138,13 @@ export function freieSonntage(hatDienst, jahr, bisDatum = null) {
   if (Number.isInteger(nStart) && Number.isInteger(nEnd) && tagAus(nStart) === startStr && tagAus(nEnd) === endStr) {
     const w = (((nStart + 3) % 7) + 7) % 7;
     const ersterSo = nStart + (6 - w);
-    const nBis = bisDatum ? tagNr(bisDatum) : null;
-    const bisOk = typeof bisDatum === "string" && bisDatum.length === 10 && Number.isInteger(nBis) && tagAus(nBis) === bisDatum;
+    const bisStrOk = typeof bisDatum === "string" && bisDatum.length === 10;
+    const nBis = bisStrOk ? tagNr(bisDatum) : null;
+    const bisOk = bisStrOk && Number.isInteger(nBis) && tagAus(nBis) === bisDatum;
     const hatNr = typeof hatDienst.nr === "function" ? hatDienst.nr : null;
     if (!bisDatum || bisOk) {
       for (let n = ersterSo; n <= nEnd; n += 7) {
-        if (nBis !== null && n > nBis) { offen++; continue; }
+        if (bisOk && nBis !== null && n > nBis) { offen++; continue; }
         if (hatNr ? hatNr(n) : hatDienst(tagAus(n))) gearbeitet++; else frei++;
       }
     } else {

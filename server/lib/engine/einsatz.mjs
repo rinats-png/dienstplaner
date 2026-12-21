@@ -25,7 +25,7 @@ import { istVerfuegbar, zeitraumJahr } from "../istdaten.mjs";
 import { vorgabenBefunde, neuesVorgabenBudget, vorgabenUeberGrenze } from "../vorgabenwirkung.mjs";
 import { sperrtBefund as sperrtArt } from "../bestaetigungen.mjs";
 import { memo, besetzung, personTag, abwesenheitAm, abwArt, kontoPrognose, kontoUndNacht, istStunden, daByIdFuer, ptagLaufCacheLesen, ptagLaufCacheSetzen } from "./plan.mjs";
-import { heute } from "./zeit.mjs";
+import { heute, istIsoTagGueltig } from "./zeit.mjs";
 import { modulQualScore } from "../modul-qualscore.mjs";
 import { bereitschaftIndex } from "../modul-bereitschaftsdienst.mjs";
 import { n1, DOW } from "./textformat.mjs";
@@ -136,7 +136,7 @@ export function hindernisBefunde(m, p, d, da, opt) {
      Alleindienst und die Tagesgrenze. Den Plan liefert hier personTag
      (Posten, Springer, Teilzeit), die Besetzung besetzung(). Den Grund einer
      neutralen Einsatzregel oder Einschränkung nennt kein Befund. */
-  const heuteTag = opt && typeof opt.heuteTag === "string" ? opt.heuteTag : heute();
+  const heuteTag = opt && istIsoTagGueltig(opt.heuteTag) ? opt.heuteTag : heute();
   const daById = (opt && opt.daById) || daByIdFuer(m);
   const vorab = opt && opt.branchenVorab;
   const bAktiv = vorab && vorab.aktivByM && !(opt && typeof opt.nachtraege === "function") ? vorab.aktivByM.get(m) : null;
@@ -301,9 +301,10 @@ export function folgeVorwaerts(vorher, p, d, da, leisten, stand, heuteTag) {
     branchenVorab.aktivByM.set(neu, branchenVorab.aktivByM.get(vorher));
   }
   const daByIdV = daByIdFuer(vorher);
+  const heuteTagOk = istIsoTagGueltig(heuteTag);
   const hOpt = branchenVorab
-    ? { vorgabenBudget: neuesVorgabenBudget(/** @type {any} */ (0)), vorgabenAutomatisch: false, branchenVorab, daById: daByIdV, ...(typeof heuteTag === "string" ? { heuteTag } : {}) }
-    : { vorgabenBudget: neuesVorgabenBudget(/** @type {any} */ (0)), vorgabenAutomatisch: false, daById: daByIdV, ...(typeof heuteTag === "string" ? { heuteTag } : {}) };
+    ? { vorgabenBudget: neuesVorgabenBudget(/** @type {any} */ (0)), vorgabenAutomatisch: false, branchenVorab, daById: daByIdV, ...(heuteTagOk ? { heuteTag } : {}) }
+    : { vorgabenBudget: neuesVorgabenBudget(/** @type {any} */ (0)), vorgabenAutomatisch: false, daById: daByIdV, ...(heuteTagOk ? { heuteTag } : {}) };
   const harte = (st, t, dx) => new Set(hindernisBefunde(st, p, t, dx, hOpt)
     .filter((b) => stufeRang(b.stufe) >= 2 && !String(b.regel).startsWith("vorgabe")).map((b) => `${b.regel}|${b.text}`));
   for (const { t, id } of tage) {
@@ -647,7 +648,7 @@ export function ersatzZaehlen(m, d, dienstId, opt) {
     return !(b ? b.personen : []).some((y) => y.id !== x.id && !einschr(y).keinAlleindienst);
   };
   const eingefroren = hatFreeze ? (x, t) => eingefrorenerTag(m, x, t) !== undefined : () => false;
-  const heuteTag = opt && typeof opt.heuteTag === "string" ? opt.heuteTag : heute();
+  const heuteTag = opt && istIsoTagGueltig(opt.heuteTag) ? opt.heuteTag : heute();
   const wt = dow(d);
   let anzahl = 0;
   for (let i = 0; i < personenListe.length; i += 1) {
@@ -846,7 +847,7 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
   /* Anheften (WP-I7 Teil 6): an einem angehefteten Tag (auch „frei“) schlägt die Suche die Person nicht vor — die Automatik (planeMonat,
      Planer) setzt dort nichts; unlesbare Karte: niemand (fail closed, anheften.mjs). Eine manuelle Änderung hebt die Anheftung auf (Server). */
   const anh = (opt && opt.anh) || (ctx && ctx.anh) || anheftungenLesen(m);
-  const heuteTag = (opt && typeof opt.heuteTag === "string" ? opt.heuteTag : null) || (ctx && typeof ctx.heuteTag === "string" ? ctx.heuteTag : null) || heute();
+  const heuteTag = (opt && istIsoTagGueltig(opt.heuteTag) ? opt.heuteTag : null) || (ctx && istIsoTagGueltig(ctx.heuteTag) ? ctx.heuteTag : null) || heute();
   const out = [];
   const branchenVorab = (opt && opt.branchenVorab) || (ctx && ctx.branchenVorab) || {
     bdIndexByM: bdIndex ? new Map([[m, bdIndex]]) : new Map(),

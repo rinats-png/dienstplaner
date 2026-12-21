@@ -13,6 +13,7 @@
    Aufrufe das Datum teilen könnten.
    ========================================================================== */
 import { betriebstag } from "../betriebszeit.mjs";
+import { tagNr, tagAus } from "../schutzpruefung.mjs";
 
 let fest = null;
 const ISO_TAG = /^\d{4}-\d{2}-\d{2}$/;
@@ -27,6 +28,13 @@ function uhrTag() {
   const ms = Date.now(), n = Math.floor(ms / 60000);
   if (n !== minute) { tagDerMinute = betriebstag(new Date(ms)); minute = n; }
   return tagDerMinute;
+}
+
+/** Prüft, ob s ein kanonisches, gültiges gregorianisches Datum JJJJ-MM-TT ist (ruft tagNr nie auf Nicht-Strings auf). */
+export function istIsoTagGueltig(s) {
+  if (typeof s !== "string" || s.length !== 10) return false;
+  const n = tagNr(s);
+  return Number.isInteger(n) && tagAus(n) === s;
 }
 
 /**

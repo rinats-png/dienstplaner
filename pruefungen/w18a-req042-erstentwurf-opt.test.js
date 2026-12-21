@@ -22,7 +22,8 @@ import { addDays, dow, freieSonntage, FREIE_SONNTAGE_MIN } from "../server/lib/r
 import { sonntagsfreiBefund, sonntagsArbeit } from "../server/lib/engine/befunde.mjs";
 import { planeVorschlag, planerEinstieg, nachpruefen } from "../server/lib/engine/planer.mjs";
 import { daByIdFuer } from "../server/lib/engine/plan.mjs";
-import { hindernisBefunde, ersatzVorschlaege } from "../server/lib/engine/einsatz.mjs";
+import { hindernisBefunde, ersatzVorschlaege, ersatzZaehlen } from "../server/lib/engine/einsatz.mjs";
+import { modulAktivSatz } from "../server/lib/branchenbefunde.mjs";
 import { einheitDienst, einteilungsBefunde } from "../server/lib/fachpruefung.mjs";
 import { neuesVorgabenBudget } from "../server/lib/vorgabenwirkung.mjs";
 import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
@@ -214,10 +215,12 @@ describe("W18A L2 — 52-Sonntage-Sprung in dayNr (freieSonntage & sonntagsfreiB
         }
       }
     }
-    // Nicht-kanonisches bisDatum nutzt sauber den Fallback ohne Drift
-    expect(freieSonntage((d) => d.endsWith("-05"), 2026, "2026-06")).toEqual(
-      freieSonntageReferenz((d) => d.endsWith("-05"), 2026, "2026-06"),
-    );
+    // Nicht-kanonisches bisDatum & Nicht-Strings (123, true, {}) nutzen sauber den Fallback ohne TypeError/NaN
+    for (const badBis of ["2026-06", 123, true, {}]) {
+      const got = freieSonntage((d) => d.endsWith("-05"), 2026, badBis);
+      expect(got, `bisDatum=${String(badBis)}`).toEqual(freieSonntageReferenz((d) => d.endsWith("-05"), 2026, badBis));
+      expect(Number.isNaN(got.frei) || Number.isNaN(got.gearbeitet) || Number.isNaN(got.offen)).toBe(false);
+    }
   });
 
   it("prüft Jahresgrenzen sowie eintritt/austritt mitten im Jahr und direkt an Sonntagen exakt identisch zur Referenzschleife", () => {
@@ -281,17 +284,37 @@ describe("W18A L3 — nachpruefen: verdraengt()-Skip nur ohne Postendienst und o
     expect(np.durch).toBe(false);
   });
 
-  it("überspringt verdraengt bei !hatPosten && !sichtEntwuerfe, bleibt bei !stand aber fail-closed", () => {
+  it("bleibt ohne standNurAusEigenen fail-closed und überspringt verdraengt nur mit standNurAusEigenen: true bei !hatPosten && !sichtEntwuerfe", () => {
     const d = "2027-02-03";
     const m = basisMini({ mitPosten: false, sichtEntwuerfe: null });
     const standTampered = { ...m, abweichungen: { [`p1|${d}`]: "F", [`p2|${d}`]: "S" } };
-    const npSkip = mitTagesdatum(HEUTE, () => nachpruefen(m, standTampered, [{ personId: "p1", datum: d, dienstId: "F" }], neuesVorgabenBudget()));
+
+    // Standalone ohne internes Flag: 100 % fail-closed -> erkennt fremde Manipulation
+    const npFailClosed = mitTagesdatum(HEUTE, () => nachpruefen(m, standTampered, [{ personId: "p1", datum: d, dienstId: "F" }], neuesVorgabenBudget()));
+    expect(npFailClosed.verdraengte).toBe(1);
+    expect(npFailClosed.durch).toBe(false);
+
+    // Interner Aufruf mit standNurAusEigenen: true: Skip greift bei !hatPosten && !sichtEntwuerfe
+    const npSkip = mitTagesdatum(HEUTE, () => nachpruefen(m, standTampered, [{ personId: "p1", datum: d, dienstId: "F" }], neuesVorgabenBudget(), { standNurAusEigenen: true }));
     expect(npSkip.verdraengte).toBe(0);
     expect(npSkip.durch).toBe(true);
 
-    const npNullStand = mitTagesdatum(HEUTE, () => nachpruefen(m, null, [{ personId: "p1", datum: d, dienstId: "F" }], neuesVorgabenBudget()));
+    // Auch mit standNurAusEigenen: true bleibt !stand sowie hatPosten/sichtEntwuerfe fail-closed
+    const npNullStand = mitTagesdatum(HEUTE, () => nachpruefen(m, null, [{ personId: "p1", datum: d, dienstId: "F" }], neuesVorgabenBudget(), { standNurAusEigenen: true }));
     expect(npNullStand.verdraengte).toBe(1);
     expect(npNullStand.durch).toBe(false);
+
+    const mPosten = basisMini({ mitPosten: true });
+    const standPosten = { ...mPosten, abweichungen: { [`p1|${d}`]: "F", [`p2|${d}`]: "S" } };
+    const npPosten = mitTagesdatum(HEUTE, () => nachpruefen(mPosten, standPosten, [{ personId: "p1", datum: d, dienstId: "F" }], neuesVorgabenBudget(), { standNurAusEigenen: true }));
+    expect(npPosten.verdraengte).toBe(1);
+    expect(npPosten.durch).toBe(false);
+
+    const mEntwurf = basisMini({ sichtEntwuerfe: { heute: HEUTE } });
+    const standEntwurf = { ...mEntwurf, abweichungen: { [`p1|${d}`]: "F", [`p2|${d}`]: "S" } };
+    const npEntwurf = mitTagesdatum(HEUTE, () => nachpruefen(mEntwurf, standEntwurf, [{ personId: "p1", datum: d, dienstId: "F" }], neuesVorgabenBudget(), { standNurAusEigenen: true }));
+    expect(npEntwurf.verdraengte).toBe(1);
+    expect(npEntwurf.durch).toBe(false);
   });
 });
 
@@ -337,6 +360,31 @@ describe("W18A L4 — heuteTag einmal je Lauf durchreichen (mit/ohne opt.heuteTa
     const npMit = mitTagesdatum(HEUTE, () => nachpruefen(m, standMini, [{ personId: "p1", datum: d, dienstId: "F" }], neuesVorgabenBudget(), { heuteTag: "2027-02-01" }));
     expect(npMit).toEqual(npOhne);
     expect(npMit.gesetz).toBeGreaterThan(0);
+
+    // Ungültiges opt.heuteTag fällt sauber auf heute() zurück (fail-closed bei abgelaufener Qualifikation)
+    for (const badTag of ["", "bogus", "2026-02-30", "2026-99-99", 123]) {
+      const hb = mitTagesdatum("2027-02-01", () => hindernisBefunde(m, p1, d, da, { heuteTag: badTag }));
+      expect(hb.some((b) => b.regel === "qualifikationGesetzlich"), `hindernisBefunde badTag=${String(badTag)}`).toBe(true);
+
+      const ez = mitTagesdatum("2027-02-01", () => ersatzZaehlen(m, d, "F", { heuteTag: badTag }));
+      expect(ez, `ersatzZaehlen badTag=${String(badTag)}`).toBe(0);
+
+      const ev = mitTagesdatum("2027-02-01", () => ersatzVorschlaege(m, d, "F", undefined, { heuteTag: badTag }));
+      expect(ev.find((x) => x.person.id === "p1")?.moeglich, `ersatzVorschlaege badTag=${String(badTag)}`).toBe(false);
+
+      const np = mitTagesdatum("2027-02-01", () => nachpruefen(m, standMini, [{ personId: "p1", datum: d, dienstId: "F" }], neuesVorgabenBudget(), { heuteTag: badTag }));
+      expect(np.gesetz, `nachpruefen badTag=${String(badTag)}`).toBe(1);
+      expect(np.durch, `nachpruefen durch badTag=${String(badTag)}`).toBe(false);
+    }
+
+    // planerEinstieg verwirft opt.heuteTag (kein Split-Brain zu planungsreife)
+    const mReif = synthetischerBetrieb(60);
+    const mReifAblauf = { ...mReif, qualifikationen: [{ id: "fk", name: "Fachkraft", gueltigMonate: 12, harteSperre: true, ebene: "bund" }],
+      personen: mReif.personen.map((p) => ({ ...p, qualNachweise: [{ qualId: "fk", ablauf: "2027-01-10" }] })) };
+    const peRef = mitTagesdatum(HEUTE, () => planerEinstieg(mReifAblauf, YM, { knopf: false, heute: HEUTE, sollOrientiert: true, zuege: 0 }));
+    const peDrop = mitTagesdatum(HEUTE, () => planerEinstieg(mReifAblauf, YM, { knopf: false, heute: HEUTE, heuteTag: "2027-02-01", sollOrientiert: true, zuege: 0 }));
+    expect(peDrop).toEqual(peRef);
+    expect(peDrop.gesetzt.length).toBeGreaterThan(0);
   });
 });
 
@@ -393,6 +441,25 @@ describe("W18A L5 — zyklusHatDienst-Kurzschluss & daById (erster Treffer wie f
     const np = mitTagesdatum(HEUTE, () => nachpruefen(mDup, stand, [{ personId: "p1", datum: d, dienstId: "X" }], neuesVorgabenBudget()));
     expect(np.gesetz).toBeGreaterThan(0);
     expect(np.durch).toBe(false);
+  });
+
+  it("nutzt branchenLeer-Fast-Path nur bei nachweislich inaktiven Modulen und ohne zweiten Abschnitt", () => {
+    const d = "2027-02-03";
+    const mInaktiv = basisMini();
+    const daNorm = mInaktiv.dienstarten[0];
+    const vorabInaktiv = { aktivByM: new Map([[mInaktiv, modulAktivSatz(mInaktiv)]]) };
+    const hMitVorab = mitTagesdatum(HEUTE, () => hindernisBefunde(mInaktiv, mInaktiv.personen[0], d, daNorm, { branchenVorab: vorabInaktiv }));
+    const hOhneVorab = mitTagesdatum(HEUTE, () => hindernisBefunde(mInaktiv, mInaktiv.personen[0], d, daNorm));
+    expect(hMitVorab).toEqual(hOhneVorab);
+
+    // Aktives Modul (geteilterdienst) oder zweiterAbschnitt darf nicht übersprungen werden
+    const daGeteilt = { id: "G", name: "Geteilt", start: "07:00", ende: "11:00", pause: 0, zweiterAbschnitt: { start: "12:00", ende: "16:00" } };
+    const mGeteilt = basisMini({ dienstarten: [daGeteilt] });
+    const vorabGeteilt = { aktivByM: new Map([[mGeteilt, { ...modulAktivSatz(mGeteilt), geteiltAn: true }]]) };
+    const hgMitVorab = mitTagesdatum(HEUTE, () => hindernisBefunde(mGeteilt, mGeteilt.personen[0], d, daGeteilt, { branchenVorab: vorabGeteilt }));
+    const hgOhneVorab = mitTagesdatum(HEUTE, () => hindernisBefunde(mGeteilt, mGeteilt.personen[0], d, daGeteilt));
+    expect(hgMitVorab).toEqual(hgOhneVorab);
+    expect(hgMitVorab.some((b) => b.regel === "branche")).toBe(true);
   });
 
   it("liefert goldene SHA-256-Äquivalenz für p0a (5.000 MA & 500 MA) und hält Schutzgrenzen unverändert", () => {
