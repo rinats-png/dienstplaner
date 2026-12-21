@@ -52,14 +52,14 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
           background: `${s.da.farbe}1C`, borderLeft: `3px solid ${s.da.farbe}`,
           borderRadius: "var(--v4-r-klein)", padding: "5px 7px", overflow: "hidden", cursor: "pointer",
           outline: s.status === "danger" ? `2px solid ${C.danger}` : s.status === "warn" ? `2px solid ${C.warn}` : "none" }}>
-        <div style={{ fontSize: 11.5, fontWeight: 700, color: lesbar(s.da.farbe), lineHeight: 1.2,
+        <div style={{ fontSize: 11.5, fontWeight: 700, color: "var(--v4-text)", lineHeight: 1.2,
           whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{s.da.kurz}</div>
         {hoehe > 40 && (
           <div style={{ fontSize: 10.5, marginTop: 2, lineHeight: 1.25,
-            color: s.status === "ok" || s.status === "offen" ? C.dim : s.status === "warn" ? C.warn : C.danger, ...NUM }}>
+            color: s.status === "ok" || s.status === "offen" ? "var(--v4-dim)" : s.status === "warn" ? "var(--v4-warn)" : "var(--v4-danger)", ...NUM }}>
             {s.anzahl}/{sollAnzeige(s)}</div>)}
         {hoehe > 62 && namen && (
-          <div style={{ fontSize: 10, color: C.dimmer, marginTop: 2, lineHeight: 1.25,
+          <div style={{ fontSize: 10, color: "var(--v4-dim)", marginTop: 2, lineHeight: 1.25,
             overflow: "hidden" }}>{namen}</div>)}
       </div>);
   };
@@ -162,9 +162,9 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
                             top: 6, bottom: 6, borderRadius: "var(--v4-r-klein)", cursor: "pointer",
                             background: `${z.da.farbe}14`, borderLeft: `3px solid ${z.da.farbe}`,
                             display: "flex", alignItems: "center", padding: "0 10px", overflow: "hidden" }}>
-                          <span style={{ fontSize: 11.5, fontWeight: 650, color: lesbar(z.da.farbe),
+                          <span style={{ fontSize: 11.5, fontWeight: 650, color: "var(--v4-text)",
                             whiteSpace: "nowrap" }}>{z.da.kurz}</span>
-                          <span style={{ fontSize: 11, color: C.dim, marginLeft: 8,
+                          <span style={{ fontSize: 11, color: "var(--v4-dim)", marginLeft: 8,
                             whiteSpace: "nowrap", ...NUM }}>{z.da.start}–{z.da.ende}{zweiterZeiten(z.da)}</span>
                         </div>
                       ) : (

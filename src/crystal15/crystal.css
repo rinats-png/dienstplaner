@@ -212,9 +212,27 @@ html[data-v4-aktiv] body {
   border-color: var(--c15-licht);
   filter: brightness(1.06);
 }
+/* W11-VIS-B6-FIX (B6-F01): Im Dunkelmodus (Midnight Amber) überstimmt app-stil.js:247 den H1-Hauptknopf
+   sonst mit var(--v4-text) (grellweiße Pille). Hier gilt konsistent das Midnight-Amber-Dunkelglas;
+   im Hellmodus bleibt die dunkle Espresso-Pille aus app-stil.js unverändert. */
+:root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):not(:disabled) {
+  background-color: var(--v4-accent);
+  background-image: var(--c15-akzent-flaeche);
+  color: var(--c15-knopf);
+  border-color: var(--c15-licht);
+  box-shadow: var(--c15-kante), var(--c15-tiefe);
+}
+:root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):hover:not(:disabled) {
+  background-color: var(--v4-accent);
+  background-image: var(--c15-akzent-flaeche);
+  color: var(--c15-knopf);
+  border-color: var(--c15-licht);
+  filter: brightness(1.06);
+}
 :root[data-v4-app] .btn-primary:disabled,
 :root[data-v4-app] .btn-ok:disabled,
-:root .v4-knopf-primaer:disabled {
+:root .v4-knopf-primaer:disabled,
+:root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):disabled {
   background-color: var(--v4-flaeche-still);
   background-image: none;
   color: var(--v4-dim);
@@ -233,7 +251,8 @@ html[data-v4-aktiv] body {
 }
 :root[data-v4-app] .btn-primary:focus-visible,
 :root[data-v4-app] .btn-ok:focus-visible,
-:root .v4-knopf-primaer:focus-visible {
+:root .v4-knopf-primaer:focus-visible,
+:root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):focus-visible:not(:disabled) {
   outline: var(--v4-fokus-breite) solid var(--v4-focus);
   outline-offset: var(--v4-fokus-abstand);
   box-shadow: 0 0 0 var(--v4-fokus-abstand) var(--v4-focus-innen);
@@ -329,7 +348,9 @@ html[data-v4-aktiv] body {
   .c15-knopf,
   :root[data-v4-app] .btn-primary,
   :root[data-v4-app] .btn-ok,
-  :root .v4-knopf-primaer { background-color: var(--v4-accent); background-image: none; color: var(--v4-auf-akzent); }
+  :root .v4-knopf-primaer,
+  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):not(:disabled),
+  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):hover:not(:disabled) { background-color: var(--v4-accent); background-image: none; color: var(--v4-auf-akzent); filter: none; }
 }
 
 /* Erhöhter Kontrast (System): opak, ohne Weichzeichner und ohne Schatten. */
@@ -350,7 +371,9 @@ html[data-v4-aktiv] body {
   .c15-knopf,
   :root[data-v4-app] .btn-primary,
   :root[data-v4-app] .btn-ok,
-  :root .v4-knopf-primaer { background-color: var(--v4-accent); background-image: none; color: var(--v4-auf-akzent); border-color: var(--v4-line-stark); box-shadow: none; }
+  :root .v4-knopf-primaer,
+  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):not(:disabled),
+  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):hover:not(:disabled) { background-color: var(--v4-accent); background-image: none; color: var(--v4-auf-akzent); border-color: var(--v4-line-stark); box-shadow: none; filter: none; }
   .c15-hintergrund, html[data-v4-aktiv] body { background-image: none; }
 }
 
@@ -381,7 +404,9 @@ html[data-v4-aktiv] body {
   .c15-knopf,
   :root[data-v4-app] .btn-primary,
   :root[data-v4-app] .btn-ok,
-  :root .v4-knopf-primaer { background: ButtonFace; color: ButtonText; border-color: ButtonText; box-shadow: none; }
+  :root .v4-knopf-primaer,
+  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):not(:disabled),
+  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):hover:not(:disabled) { background: ButtonFace; color: ButtonText; border-color: ButtonText; box-shadow: none; filter: none; }
   .c15-hintergrund, html[data-v4-aktiv] body { background-image: none; }
 }
 
@@ -410,7 +435,8 @@ html[data-v4-aktiv] body {
   .c15-glas::before { display: none; }
   :root[data-v4-app] .btn-primary,
   :root[data-v4-app] .btn-ok,
-  :root .v4-knopf-primaer { background-image: none; color: var(--v4-auf-akzent); box-shadow: none; }
+  :root .v4-knopf-primaer,
+  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):not(:disabled) { background-image: none; color: var(--v4-auf-akzent); box-shadow: none; }
   .c15-hintergrund, html[data-v4-aktiv] body { background: none; }
   .tourleiste { display: none !important; }
   :root, html, body, .c15-hintergrund, html[data-v4-aktiv] body,
@@ -543,4 +569,45 @@ html[data-v4-aktiv] body {
 @media (max-width: 480px) {
   table.raster-stapel.lohn-editor-tabelle td { flex-wrap: wrap; }
   table.raster-stapel.lohn-editor-tabelle td .inp { width: 100% !important; min-width: 0 !important; max-width: 100% !important; }
+}
+
+/* W11-VIS-B6-FIX (B6-F03, B6-F05): einheitlicher Innenabstand für Kartenkörper ohne eigenes Wrapper-Padding. */
+.c15-kartenkoerper {
+  padding: var(--pad-y, 18px) var(--pad-x, 24px);
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-wrap: break-word;
+}
+.c15-kartenkoerper > p,
+.c15-kartenkoerper > ul,
+.c15-kartenkoerper > section > p,
+.c15-kartenkoerper > section > ul {
+  margin: 0;
+}
+.c15-kartenkoerper > ul,
+.c15-kartenkoerper > section > ul {
+  padding-left: 20px;
+}
+.c15-kartenkoerper > section {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.c15-kartenkoerper > small {
+  display: block;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--v4-dim, var(--c-dim));
+}
+.c15-kartenkoerper > .btn {
+  justify-self: start;
+}
+.c15-kartenkoerper > [role="status"]:empty {
+  display: none;
+}
+.c15-kartenkoerper .inp {
+  max-width: 100%;
+  box-sizing: border-box;
 }
