@@ -373,7 +373,7 @@ export function sollMonat(m, p, ym) {
         const len = zTage.length;
         const baseDiff = between(m.anker, tag1) + versatzTageVon(e);
         const startIdx = mod(baseDiff, len);
-        const landOk = land === null || land === undefined || typeof land === "string";
+        const landOk = land === null || land === undefined || (typeof land === "string" && land.length <= 16);
         const ymOk = typeof ym === "string" && ym.length === 7 && ym.charCodeAt(4) === 45;
         if (len <= 512 && Number.isInteger(startIdx) && landOk && ymOk) {
           let zSig = "";
