@@ -98,7 +98,6 @@ html:has(.m-kopf){scroll-padding-top:76px;}
    schweren 0,85-Deckbalkens. Der Kopf bleibt am Seitenanfang durchsichtig und trägt das Glas beim Scrollen (gestalt/stil.js, W110).
    B2-F01 / B4: überschreibt die Kurzschreibweise in gestalt/stil.js, damit background-image (--c15-kopf-flaeche) beim Scrollen erhalten bleibt. */
 @keyframes kopfblock-glas{
-  from{background-color:transparent; background-image:none;}
   to{background-color:var(--c-kopf-grund); background-image:var(--c15-kopf-flaeche, none);}
 }
 .kopfblock, .m-tabs, .tabbar, .m-kopf{--c-kopf-grund:var(--c15-kopf);}

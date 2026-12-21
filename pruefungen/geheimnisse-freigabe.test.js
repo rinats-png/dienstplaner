@@ -73,6 +73,10 @@ describe("Geheimnis-Werkzeug: Freigabe für Commit b8e67edd ist eng", () => {
       // W68-CI-FIX (19.12.2026): synthetische PEM-Kopfzeile im Negativtest w63-qa-doks.test.js (1×31).
       "a1355cc8e7106430e39346d39f7395d4edca0243|pruefungen/w63-qa-doks.test.js|privater Schlüssel (PEM)",
       "094ee4d5ebe4d8d8d0d6628dc71602c8258b4ebb|pruefungen/s24-18-hilfe-nachrichten-sicherheit.test.js|Zuweisung Geheimnis-Variable",
+      // PR #768 (21.12.2026): drei historische synthetische Testfunde (bereinigt in 680f15fcb), je Commit-gebunden mit Trefferzahl- und Längen-Pin.
+      "d06c3e2ac4b1674099d39b0ab8ec0eb7553ce865|pruefungen/tablet-auth-header.test.js|Zuweisung Geheimnis-Variable",
+      "68aa0698405d5f32ffd13fa5a051b967231b8eb5|pruefungen/abn-a2-folge.test.js|Zuweisung Geheimnis-Variable",
+      "49e5c1a1cc1d7e966c89babe3383fd698a805b9c|pruefungen/k4-p6-migration-bericht.test.js|privater Schlüssel (PEM)",
     ]);
     const e = FREIGABEN.filter((g) => g.commit === SHA);
     expect(e).toHaveLength(1);
@@ -236,6 +240,9 @@ describe("Geheimnis-Werkzeug: CI-SCAN-2 – Ausnahme für a969f45a ist auf genau
       "03255dd8|pruefungen/w32-selbst-freigabe-reife.test.js|1|39",
       "a1355cc8|pruefungen/w63-qa-doks.test.js|1|31",
       "094ee4d5|pruefungen/s24-18-hilfe-nachrichten-sicherheit.test.js|1|58",
+      "d06c3e2a|pruefungen/tablet-auth-header.test.js|1|36",
+      "68aa0698|pruefungen/abn-a2-folge.test.js|1|37",
+      "49e5c1a1|pruefungen/k4-p6-migration-bericht.test.js|1|27",
     ]);
   });
   it("der gemeldete Fall (ein Treffer, Länge 34) ist frei, nicht offen", async () => {

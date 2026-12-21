@@ -259,6 +259,29 @@ describe("Workflows des Tors: Form", () => {
     expect(run).not.toContain("quelle/tor/lib/baum-hash.sh");
     expect(run).toContain("auf-main.sh steuerung \"$COMMIT\" refs/remotes/origin/main");
   });
+
+  it("REL-2: ausliefern.yml hat Concurrency, Gate vor ausliefern und Außen-Smoke ohne automatischen Rückweg", () => {
+    const w = laden("ausliefern.yml");
+    expect(w.concurrency).toEqual({ group: "tor-ausliefern", "cancel-in-progress": false });
+    expect(w.jobs.ausliefern.needs).toBe("pruefen");
+    const smoke = w.jobs.smoke;
+    expect(smoke).toBeDefined();
+    expect(smoke.needs).toBe("ausliefern");
+    expect(smoke.if).toBe("github.ref == 'refs/heads/main'");
+    expect(smoke.permissions).toEqual({ contents: "read" });
+    expect(smoke["timeout-minutes"]).toBeGreaterThan(0);
+    const schrittSmoke = smoke.steps.find((s) => s.name?.includes("Außen-Smoke"));
+    expect(schrittSmoke.env.CENTRIC_SMOKE_BASIS).toContain("VITE_ANWENDUNG_URL");
+    expect(schrittSmoke.run).toContain("node deploy/deploy-smoke.mjs");
+    expect(schrittSmoke.run).toContain("kein automatischer Rückweg");
+    expect(schrittSmoke.run).toContain("GITHUB_STEP_SUMMARY");
+    expect(schrittSmoke.run).toContain("::stop-commands::");
+    expect(schrittSmoke.run).toContain("##\\[");
+    expect(schrittSmoke.run).toContain("tr -d '\\r'");
+    expect(schrittSmoke.run).toContain("head -c 65536");
+    expect(schrittSmoke.run).toContain("sed 's/^/    /'");
+    expect(schrittSmoke.run).not.toMatch(/ruecksprung|rollback|tor /i);
+  });
 });
 
 describe("H3: die Anleitung nennt die Umgebungsregeln, auf die sich die Workflows verlassen", () => {
@@ -266,6 +289,10 @@ describe("H3: die Anleitung nennt die Umgebungsregeln, auf die sich die Workflow
     const d = lies(path.join(REPO, "docs/acc45/E-DEPLOY-1a-STAND-2026-12-08.md"));
     for (const w of ["Selected branches and tags", "vom Typ **branch**", "Nicht „Protected branches“", "bypass configured protection rules", "Prevent self-review an",
       "**Secrets** (keine Variablen)"]) expect(d, w).toContain(w);
+  });
+  it("grenzt die live installierte Betrieb-V2-Härtung (v2-20261218T211515Z) sauber vom serverseitigen Tor ab", () => {
+    const d = lies(path.join(REPO, "docs/acc45/E-DEPLOY-1a-STAND-2026-12-08.md"));
+    for (const w of ["v2-20261218T211515Z", "/usr/local/libexec/centric-betrieb/aktuell", "schließt U2 nicht", "MANIFEST.sha256"]) expect(d, w).toContain(w);
   });
 });
 
@@ -528,5 +555,16 @@ describe("Docker-Erprobung des Tors", () => {
     for (const z of ["git clone -q \"$1\"", "tor k1 kandidat", "tor k2 ausliefern", "oeffentlich()"]) expect(s.indexOf(z), z).toBeGreaterThan(hosts);
     expect(s).toMatch(/printf '127\.0\.0\.1 github\.com %s\\n' "\$APP"/);
     expect(s).toContain("APP=app.centric-dienstplanung.de");
+  });
+  it("Fall M3 vergleicht .vor-*.verbraucht und Protokollzeilen gegen den Stand vor dem Lauf (nicht vakuös -ge 1)", () => {
+    const s = lies(path.join(REPO, "tor/ci/erprobung.sh"));
+    const m3 = s.slice(s.indexOf("echo \"== Fall ed7-ohne-erklaerung"), s.indexOf("fall_ende ed7-ohne-erklaerung"));
+    expect(m3).toContain("VERBRAUCHT_VORHER=");
+    expect(m3).toContain("PROTOKOLL_VORHER=");
+    expect(m3).toContain('-gt "$VERBRAUCHT_VORHER"');
+    expect(m3).toContain('-gt "$PROTOKOLL_VORHER"');
+    expect(m3).toContain("protokoll_neu_hat");
+    expect(m3).not.toContain("-ge 1");
+    expect(m3).not.toMatch(/\bprotokoll_hat\b/);
   });
 });

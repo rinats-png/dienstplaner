@@ -1,5 +1,7 @@
 # E-DEPLOY-1, erste Umsetzungsscheibe: Kern des Freigabetors (07.12.2026, ungeprüft, nicht installiert)
 
+> **Hinweis (Stand 20.12.2026):** Historische Dokumentation zu den Scheiben 1–3 (geparkte Variante B mit `sudo` und Dateieingaben). Der aktuelle Stand des Ausführer-Modus (`E-DEPLOY-1a`), das R0-Verhalten nach dem Start (`vps-deploy.sh`), die Nachhärtungen und die Abgrenzung zur live auf dem Entwicklungsrechner installierten Betrieb-V2-Härtung (`v2-20261218T211515Z`) stehen in [E-DEPLOY-1a-STAND-2026-12-08.md](E-DEPLOY-1a-STAND-2026-12-08.md).
+
 Zweig `edeploy1/freigabetor` (von `w226/autonomes-deploy`). Nur lokal, mit Attrappen geprüft. Kein VPS, kein sudo, keine Schlüssel außerhalb der Tests.
 
 ## Umfang

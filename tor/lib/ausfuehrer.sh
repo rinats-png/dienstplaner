@@ -226,7 +226,7 @@ zugang_pruefen() {
   # M-2b: Mit Bindung (SSHD_STAND) liest das Tor die Schlüssel von root nicht. Es verlangt stattdessen, dass die Orte
   # der sshd-Konfiguration seit der Prüfung durch root (PermitRootLogin no) unverändert sind (lib/sshd-stand.sh).
   if [[ -n "${KONF[SSHD_STAND]+x}" ]]; then
-    v="$(/usr/bin/env -i /bin/bash -p "$WURZEL/lib/sshd-stand.sh" 2>>"$LAUFLOG")" && [[ "$v" == "${KONF[SSHD_STAND]}" ]] || return 1
+    v="$(/usr/bin/env -i /bin/bash -p "$WURZEL/lib/sshd-stand.sh" 2>>"$LAUFLOG")" && [[ "$v" =~ ^[0-9a-f]{64}$ && "$v" == "${KONF[SSHD_STAND]}" ]] || return 1
   fi
   IFS=: read -r -a dateien <<<"${KONF[ZUGANG_DATEIEN]}"
   # M-2a: Neben jeder Datei liest OpenSSH in der Vorgabe auch „…2“ (authorized_keys2): Sie wird mitgeprüft.
@@ -249,14 +249,14 @@ zugang_pruefen() {
         rest="${z#"$praefix"}"
         [[ "$rest" =~ ^(k[0123])\",restrict\ $SCHLUESSELTYP\ ([A-Za-z0-9+/]+={0,2})(\ .*)?$ ]] || return 1
         rolle="${BASH_REMATCH[1]}"
-        fp="$(zugang_fp "${BASH_REMATCH[2]}" "${BASH_REMATCH[4]}")"
+        fp="$(zugang_fp "${BASH_REMATCH[2]}" "${BASH_REMATCH[4]}")" || return 1
         # Nur genau dieser Schlüssel in genau dieser Rolle, und nur einmal über alle Dateien.
         [[ -n "$fp" && "${TOR_ROLLE[$fp]-}" == "$rolle" && -z "${gesehen[$fp]+x}" ]] || return 1
         gesehen[$fp]=1
         continue
       fi
       [[ "$z" =~ ^$SCHLUESSELTYP\ ([A-Za-z0-9+/]+={0,2})(\ .*)?$ ]] || return 1
-      fp="$(zugang_fp "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}")"
+      fp="$(zugang_fp "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}")" || return 1
       [[ -n "$fp" && -n "${betreiber[$fp]+x}" ]] || return 1
     done <"$f"
   done

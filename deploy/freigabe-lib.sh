@@ -18,6 +18,8 @@ CENTRIC_FREIGABEN="${CENTRIC_FREIGABEN:-$CENTRIC_VERZ/FREIGEGEBENE-IMAGES.md}"
 CENTRIC_BILD_REPO="${CENTRIC_BILD_REPO:-ghcr.io/rinats-png/dienstplaner}"
 CENTRIC_DIENST="${CENTRIC_DIENST:-centric-dp-web}"
 CENTRIC_PROTOKOLL="${CENTRIC_PROTOKOLL:-$CENTRIC_VERZ/betrieb-protokoll.log}"
+# Kein Doppelpunkt: ein bewusst leer gesetzter Wert bleibt leer (fail-closed).
+CENTRIC_ENDPRUEFUNG_DIGEST="${CENTRIC_ENDPRUEFUNG_DIGEST-$CENTRIC_VERZ/endpruefung.digest}"
 
 # Wird von den einbindenden Skripten benutzt.
 # shellcheck disable=SC2034
@@ -40,12 +42,97 @@ jetzt_utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 # Eine Zeile ans Protokoll anhängen (Zeit, Skript, Text).
 protokoll() {
   local zeile
+  if [[ -L "$CENTRIC_PROTOKOLL" ]]; then
+    warnung "Protokoll $CENTRIC_PROTOKOLL ist ein Verweis"
+    return 0
+  fi
   zeile="$(jetzt_utc) $(basename "$0") $*"
   printf '%s\n' "$zeile" >>"$CENTRIC_PROTOKOLL" || warnung "Protokoll $CENTRIC_PROTOKOLL nicht beschreibbar"
 }
 
 digest_format_ok() {
   [[ "$1" =~ ^sha256:[0-9a-f]{64}$ ]]
+}
+
+# Gemeinsame Auslieferungssperre ($CENTRIC_VERZ/.deploy.lock) für deploy.sh,
+# ruecksprung.sh, abschalten.sh und vps-deploy.sh (REL-2). $1 = Rückgabecode (Standard 4).
+# $2 = "ja" nur für Hilfsskripte, die aus einem Sperrhalter mit geerbtem, aktiv
+# gesperrtem fd 9 auf exakt dieser Sperrdatei aufgerufen werden (kein Env-Bypass).
+deploy_sperre_nehmen() {
+  local code="${1:-4}" erlaubt_uebernommen="${2:-nein}" sperre="$CENTRIC_VERZ/.deploy.lock"
+  if [[ -L "$sperre" ]]; then
+    fehler "Sperrdatei $sperre ist ein Verweis — abgebrochen, nichts verändert."
+    return "$code"
+  fi
+  if command -v flock >/dev/null 2>&1; then
+    if [[ "$erlaubt_uebernommen" == "ja" && -e /proc/self/fd/9 && /proc/self/fd/9 -ef "$sperre" ]]; then
+      if flock -n 9; then
+        return 0
+      fi
+      fehler "Eine andere Auslieferung läuft bereits ($sperre) — abgebrochen, nichts verändert."
+      return "$code"
+    fi
+    if [[ "$erlaubt_uebernommen" == "ja" && "${CENTRIC_DEPLOY_SPERRE_GEHALTEN:-}" == "1" ]]; then
+      fehler "CENTRIC_DEPLOY_SPERRE_GEHALTEN=1 ohne aktive Sperre auf $sperre — abgebrochen."
+      return "$code"
+    fi
+    if ! exec 9>>"$sperre"; then
+      fehler "Sperrdatei $sperre nicht anlegbar — abgebrochen, nichts verändert."
+      return "$code"
+    fi
+    if ! flock -n 9; then
+      fehler "Eine andere Auslieferung läuft bereits ($sperre) — abgebrochen, nichts verändert."
+      return "$code"
+    fi
+  elif [[ "${CENTRIC_OHNE_FLOCK:-}" != "1" ]]; then
+    fehler "flock fehlt — ohne Sperre gegen eine zweite gleichzeitige Auslieferung wird nicht ausgeliefert."
+    return "$code"
+  fi
+}
+
+# Digest-Bindung gegen den Digest der Endprüfung (GATE-DEPLOY-DIGEST, fail-closed):
+# Reguläre Datei (kein Verweis), genau sha256:<64 Kleinbuchstaben-Hex> (optional
+# ein abschließendes LF), exakte Gleichheit mit $1. Rückgabe: 0 gleich · 3 Abweichung
+# · 4 fehlend, Verweis, unlesbar oder ungültiges Format.
+endpruefung_digest_pruefen() {
+  local soll="$1" datei="$CENTRIC_ENDPRUEFUNG_DIGEST" groesse zeile lf_zaehl
+  if (($# >= 2)); then datei="$2"; fi
+  if ! digest_format_ok "$soll"; then
+    fehler "Digest hat ungültiges Format: '$soll'"
+    return 4
+  fi
+  if [[ -z "$datei" || -L "$datei" || ! -f "$datei" || ! -r "$datei" ]]; then
+    fehler "Endprüfungs-Digest fehlt, ist nicht lesbar oder ist ein Verweis: ${datei:-<leer>}"
+    return 4
+  fi
+  groesse="$(LC_ALL=C wc -c <"$datei" 2>/dev/null || echo 0)"
+  groesse="${groesse//[[:space:]]/}"
+  if [[ ! "$groesse" =~ ^(71|72)$ ]]; then
+    fehler "Endprüfungs-Digest in $datei hat ungültige Länge ($groesse Bytes; erwartet genau sha256:<64 hex>)"
+    return 4
+  fi
+  zeile=""
+  if ! IFS= read -r zeile <"$datei" && [[ -z "$zeile" ]]; then
+    fehler "Endprüfungs-Digest in $datei ist nicht lesbar"
+    return 4
+  fi
+  if ! digest_format_ok "$zeile"; then
+    fehler "Endprüfungs-Digest in $datei ist ungültig (erwartet sha256:<64 Kleinbuchstaben-Hex>)"
+    return 4
+  fi
+  if [[ "$groesse" -eq 72 ]]; then
+    lf_zaehl="$(LC_ALL=C tail -c 1 "$datei" | wc -l)"
+    lf_zaehl="${lf_zaehl//[[:space:]]/}"
+    if [[ "$lf_zaehl" != "1" ]]; then
+      fehler "Endprüfungs-Digest in $datei enthält unerwartete Zeichen nach dem Digest"
+      return 4
+    fi
+  fi
+  if [[ "$zeile" != "$soll" ]]; then
+    fehler "Digest $soll weicht vom Endprüfungs-Digest in $datei ($zeile) ab"
+    return 3
+  fi
+  return 0
 }
 
 # Liefert 0, wenn der Docker-Dienst antwortet.
@@ -60,8 +147,8 @@ docker_erreichbar() {
 # erscheint als Digest "UNGUELTIG" — freigaben_pruefen lehnt dann die ganze
 # Liste ab (fail-closed).
 freigaben_lesen() {
-  if [[ ! -r "$CENTRIC_FREIGABEN" ]]; then
-    fehler "Freigabeliste nicht lesbar: $CENTRIC_FREIGABEN"
+  if [[ ! -f "$CENTRIC_FREIGABEN" || -L "$CENTRIC_FREIGABEN" || ! -r "$CENTRIC_FREIGABEN" ]]; then
+    fehler "Freigabeliste nicht lesbar oder ein Verweis: $CENTRIC_FREIGABEN"
     return 1
   fi
   awk -F'|' '
@@ -131,8 +218,8 @@ commit_gesperrt_grund() {
 # gesperrt, kein aktiv/vorherig mit gesperrtem Digest oder Commit.
 freigaben_pruefen() {
   local digest commit status grund aktiv=0 vorherig=0 ok=0 sperre
-  if [[ ! -r "$CENTRIC_FREIGABEN" ]]; then
-    fehler "Freigabeliste nicht lesbar: $CENTRIC_FREIGABEN"
+  if [[ ! -f "$CENTRIC_FREIGABEN" || -L "$CENTRIC_FREIGABEN" || ! -r "$CENTRIC_FREIGABEN" ]]; then
+    fehler "Freigabeliste nicht lesbar oder ein Verweis: $CENTRIC_FREIGABEN"
     return 1
   fi
   while IFS=$'\t' read -r digest commit _ _ status grund; do
@@ -195,7 +282,7 @@ digests_mit_status() {
 # auszuführen. Anführungszeichen außen werden entfernt.
 env_wert() {
   local datei="$1" name="$2"
-  [[ -r "$datei" ]] || return 0
+  [[ -f "$datei" && ! -L "$datei" && -r "$datei" ]] || return 0
   awk -v n="$name" '
     /^[[:space:]]*#/ { next }
     {
@@ -222,12 +309,19 @@ bild_id() {
 # Vorher fehlte die Override-Datei: ein dort gesetzter Bildverweis oder Mount blieb unsichtbar.
 compose_dateien() {
   # E-DEPLOY-1: Das Tor übergibt seine eigene Compose-Datei (U6); ohne Angabe wie bisher.
-  printf '%s\n' "${CENTRIC_COMPOSE:-$CENTRIC_VERZ/compose.yml}"
-  if [[ -f "$CENTRIC_VERZ/compose.override.yml" ]]; then printf '%s\n' "$CENTRIC_VERZ/compose.override.yml"; fi
+  local haupt="${CENTRIC_COMPOSE:-$CENTRIC_VERZ/compose.yml}" ov="$CENTRIC_VERZ/compose.override.yml"
+  [[ ! -L "$haupt" ]] || { fehler "Compose-Datei ist ein Verweis: $haupt"; return 1; }
+  printf '%s\n' "$haupt"
+  if [[ -L "$ov" ]]; then
+    fehler "Compose-Override ist ein Verweis: $ov"
+    return 1
+  fi
+  if [[ -f "$ov" ]]; then printf '%s\n' "$ov"; fi
 }
 
 compose() {
-  local datei args=()
-  while IFS= read -r datei; do args+=(-f "$datei"); done < <(compose_dateien)
+  local dateien datei args=()
+  dateien="$(compose_dateien)" || return 1
+  while IFS= read -r datei; do [[ -n "$datei" ]] && args+=(-f "$datei"); done <<<"$dateien"
   docker compose --project-directory "$CENTRIC_VERZ" "${args[@]}" "$@"
 }

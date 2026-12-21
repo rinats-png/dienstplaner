@@ -198,16 +198,16 @@ describe("B4 Grammatik: Singular/Plural in Besetzungs- und Anfragetexten", () =>
 
     const bt = text(h(BereichsUebersicht, { m, einheitId: "e1", datum: HEUTE, dienstId: "F", personenImDienst: [] }));
     expect(bt).toContain("0 von 2 besetzt — es fehlen 2 Personen");
-    expect(bt).toContain("0 von 1 besetzt — es fehlt 1 Person");
+    expect(bt).toContain("0 von 1 besetzt — es fehlt eine Person");
     expect(bt).not.toContain("es fehlt 2 Personen");
 
     const ft = text(h(FunktionsUebersicht, { m, datum: HEUTE, dienstId: "F", personenImDienst: [] }));
     expect(ft).toContain("0 von 2 besetzt — es fehlen 2 Personen");
-    expect(ft).toContain("0 von 1 besetzt — es fehlt 1 Person");
+    expect(ft).toContain("0 von 1 besetzt — es fehlt eine Person");
 
     const pt = text(h(PostenUebersicht, { m, datum: HEUTE, dienstId: "F", personenImDienst: [] }));
     expect(pt).toContain("0 von 2 besetzt — es fehlen 2 Personen");
-    expect(pt).toContain("0 von 1 besetzt — es fehlt 1 Person");
+    expect(pt).toContain("0 von 1 besetzt — es fehlt eine Person");
 
     const ot = text(h(ObjektberichtVorschau, { m, von: HEUTE, bis: HEUTE, zugriff: "voll", dienstzeit: () => [] }));
     expect(ot).toContain("0 von 2 besetzt, es fehlen 2 Personen");

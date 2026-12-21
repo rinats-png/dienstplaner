@@ -215,15 +215,25 @@ function befundeEW3(/** @type {string} */ text) {
   return b;
 }
 
+/** Dependabot-PR #400 (Node-24-Actions-Pins): diese 3 Pins weichen bewusst von den historischen Patch-Vollfassungen unter docs/acc45/workflow-patches/ ab. */
+const ACTIONS_PINS_PR400 = [
+  ["actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0", "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"],
+  ["actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0", "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0"],
+  ["actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2", "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2"],
+];
+const mitPinsPR400 = (/** @type {string} */ s) =>
+  ACTIONS_PINS_PR400.reduce((t, [alt, neu]) => t.replaceAll(alt, neu), s);
+
 const patchText = lesen(PATCH_REL);
 const vollText = lesen(VOLL_REL);
 const wfIst = lesen(WF_REL);
 /** Nach der Übernahme durch den Betreiber ist die Workflow-Datei die Vollfassung; dann wird sie selbst geprüft. */
 const ende = (/** @type {string} */ s) => s.replace(/\s+$/, "") + "\n"; // der Web-Editor setzt den letzten Zeilenumbruch selbst
-const ew3Uebernommen = ende(wfIst) === ende(vollText);
+const ew3Uebernommen = ende(wfIst) === ende(mitPinsPR400(vollText));
 /** Nach dem zweiten Patch (RST-5, setzt auf die EW3-Vollfassung auf) ist die Workflow-Datei die RST-5-Vollfassung (nur Zusätze); sie gilt ebenfalls als übernommen und wird selbst geprüft. */
 const rst5Text = existsSync(path.join(WURZEL, RST5_VOLL_REL)) ? lesen(RST5_VOLL_REL) : null;
-const rst5Uebernommen = rst5Text !== null && ende(wfIst) === ende(rst5Text);
+const rst5Erwartet = rst5Text !== null ? mitPinsPR400(rst5Text) : null;
+const rst5Uebernommen = rst5Erwartet !== null && ende(wfIst) === ende(rst5Erwartet);
 const uebernommen = ew3Uebernommen || rst5Uebernommen;
 const angewandt = uebernommen ? { ok: true, text: wfIst } : patchAnwenden(patchText, wfIst);
 const gepatcht = angewandt.ok ? angewandt.text : "";
@@ -244,7 +254,7 @@ describe("GATE-EW3 (a)/(b): Patch passt zur Workflow-Datei der Integration", () 
 
   it("Ergebnis ist gültiges YAML und gleich der Vollfassung für den Web-Editor", () => {
     expect(() => yaml.load(gepatcht)).not.toThrow();
-    expect(gepatcht).toBe(rst5Uebernommen ? rst5Text : vollText);
+    expect(gepatcht).toBe(rst5Uebernommen ? rst5Erwartet : vollText);
   });
 });
 
@@ -312,7 +322,7 @@ describe("GATE-EW3 Mutationsproben: jede Verletzung macht die Prüfung rot", () 
     return befundeEW3(gepatcht.replace(von, nach));
   };
   it("M-USES: uses: ohne SHA (Tag)", () => {
-    expect(mutiert("actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0", "actions/checkout@v4 # v4.4.0").join("\n"))
+    expect(mutiert("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", "actions/checkout@v7 # v7.0.1").join("\n"))
       .toMatch(/uses ohne 40-Zeichen-SHA/);
   });
   it("M-RECHTE: permissions: write-all", () => {

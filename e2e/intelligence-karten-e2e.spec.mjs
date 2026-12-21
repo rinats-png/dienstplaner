@@ -105,7 +105,7 @@ function baueIsolierteServerEnv(overrides) {
 async function blockiereFremdRequests(context, erlaubeBasis) {
   const erlaubtOrigin = new URL(erlaubeBasis).origin;
   const blockiert = [];
-  await context.route("**/*", (route) => {
+  await context.route(() => true, (route) => {
     const urlStr = route.request().url();
     if (/^(?:data|blob|about):/i.test(urlStr)) {
       return route.continue();

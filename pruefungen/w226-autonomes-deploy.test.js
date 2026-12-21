@@ -350,6 +350,27 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Abbruch vor dem Wechsel", () => {
     expect(aufrufe()).toBe("");
   });
 
+  it("Symlink als .deploy.lock wird in vps-deploy.sh abgelehnt (Exit 4)", () => {
+    const ziel = path.join(t, "echt.lock");
+    schreibe(ziel, "");
+    symlinkSync(ziel, path.join(verz, ".deploy.lock"));
+    const r = lauf();
+    expect(r.code, r.aus).toBe(4);
+    expect(r.aus).toContain("Verweis");
+    expect(aufrufe()).toBe("");
+  });
+
+  it("r0_anhalten führt abschalten.sh unter der gehaltenen fd-9-Sperre von vps-deploy.sh wirklich aus", () => {
+    fehlerfall("unhealthy_neu");
+    const r = lauf();
+    expect(r.code, r.aus).toBe(7);
+    const logs = readdirSync(path.join(heim, "deploy-logs")).filter((f) => f.startsWith("deploy-"));
+    expect(logs).toHaveLength(1);
+    const logInhalt = lies(path.join(heim, "deploy-logs", logs[0]));
+    expect(logInhalt).toContain("R0 erreicht: centric-dp-web ist angehalten und bleibt es.");
+    expect(logInhalt).not.toMatch(/ohne aktive Sperre|läuft bereits/);
+  });
+
   it.each([["compose stop scheitert", "stop_fehler"], ["Härtung der neuen Konfiguration", "haertung_config_neu"]])(
     "nach dem Anhalten (%s): alter Stand läuft wieder, kein up", (_n, fall) => {
       fehlerfall(fall);
@@ -444,7 +465,7 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Vorprüfung und Bau, je Sperre einzeln",
     }, "bereits eingetragen"],
     ["laufendes Bild passt nicht zur Override-Datei", () => schreibe(path.join(stub, "web/image"), "sha256:" + "b1".repeat(32)), "passt nicht zu compose.override.yml"],
     ["Härtung der laufenden Konfiguration", () => fehlerfall("haertung_config_alt"), "Härtung der aktuellen Konfiguration"],
-    ["zu wenig Platz", () => {}, "zu wenig Platz", { CENTRIC_MINDEST_FREI: "999999999999999999" }],
+    ["zu wenig Platz", () => schreibe(path.join(t, "bin/df"), "#!/usr/bin/env bash\necho 'Filesystem 1-blocks Used Available Capacity Mounted'\necho 'x 1000 900 100 90% /'\n", 0o755), "zu wenig Platz", { CENTRIC_MINDEST_FREI: "999999999999" }],
     ["neues Bild gleicht dem alten", () => {
       schreibe(path.join(stub, "bilder", ID_ALT.slice(7), "id"), ID_ALT); schreibe(path.join(stub, "bilder", ID_ALT.slice(7), "label"), COMMIT);
     }, "gleicht dem alten", { CENTRIC_BILD_ID: ID_ALT }],
@@ -751,6 +772,29 @@ describe("deploy.yml liefert nicht aus (E-DEPLOY-1a, H2)", () => {
   it("die Regel fällt bei Rückkehr des Wegs auf", () => {
     expect(befunde(text().replace(" && github.ref == 'refs/heads/main'", ""))).toHaveLength(1);
     expect(befunde(text() + "  vps:\n    environment: produktion\n    steps:\n      - run: ssh x y\n")).toHaveLength(2);
+  });
+
+  it("REL-2: Concurrency, kein latest-Tag, provenance mode=max, SBOM, Digest-Zusammenfassung und persist-credentials: false", () => {
+    const wf = yaml.load(text());
+    expect(wf.concurrency).toEqual({
+      group: "auslieferung-${{ github.ref }}",
+      "cancel-in-progress": false,
+    });
+    expect(Object.keys(wf.on)).toEqual(["workflow_dispatch"]);
+    const checkout = wf.jobs.bild.steps.find((s) => String(s.uses).startsWith("actions/checkout@"));
+    expect(checkout.with?.["persist-credentials"]).toBe(false);
+    const meta = wf.jobs.bild.steps.find((s) => String(s.uses).startsWith("docker/metadata-action@"));
+    expect(meta.with.tags).toContain("type=sha,format=long,prefix=");
+    expect(meta.with.tags).not.toContain("latest");
+    const push = wf.jobs.bild.steps.find((s) => s.id === "push");
+    expect(push.with.push).toBe(true);
+    expect(push.with.provenance).toBe("mode=max");
+    expect(push.with.sbom).toBe(true);
+    const zusammen = wf.jobs.bild.steps.find((s) => s.name === "Bild-Digest in Zusammenfassung");
+    expect(zusammen.env.DIGEST).toBe("${{ steps.push.outputs.digest }}");
+    expect(zusammen.run).toContain("^sha256:[0-9a-f]{64}$");
+    expect(zusammen.run).toContain("GITHUB_STEP_SUMMARY");
+    expect(text()).toContain("OCI-Index-Digest");
   });
 });
 
@@ -1376,5 +1420,46 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Rückweg nur mit ausgewiesener Datenvert
     expect(quelle.match(/RW_AUTO=ja/g)).toHaveLength(1);
     expect(quelle).toMatch(/tar -xOf "\$ARCHIV" -- "\$DATENSTAND_PFAD"/);
     expect(quelle).not.toMatch(/CENTRIC_RUECKWEG_AUTO|RW_AUTO="\$\{/);
+  });
+});
+
+describe.skipIf(!LINUX)("vps-deploy.sh: strikte Parameter- und Symlink-Prüfung (E-DEPLOY-1)", () => {
+  it.each([
+    ["CENTRIC_MINDEST_FREI mit Ausdruck", { CENTRIC_MINDEST_FREI: "a[$(true)]" }, "CENTRIC_MINDEST_FREI ungültig"],
+    ["CENTRIC_MINDEST_FREI negativ", { CENTRIC_MINDEST_FREI: "-1" }, "CENTRIC_MINDEST_FREI ungültig"],
+    ["CENTRIC_MINDEST_FREI zu lang (13 Stellen)", { CENTRIC_MINDEST_FREI: "1234567890123" }, "CENTRIC_MINDEST_FREI ungültig"],
+    ["CENTRIC_MINDEST_FREI zu lang mit Nullen", { CENTRIC_MINDEST_FREI: "0000000000001" }, "CENTRIC_MINDEST_FREI ungültig"],
+    ["CENTRIC_PROBE_RUHE nicht numerisch", { CENTRIC_PROBE_RUHE: "1;id" }, "CENTRIC_PROBE_RUHE ungültig"],
+    ["CENTRIC_TAKT nicht numerisch", { CENTRIC_TAKT: "1s" }, "CENTRIC_TAKT ungültig"],
+    ["CENTRIC_OEFFENTLICH mit Flag/Leerzeichen", { CENTRIC_OEFFENTLICH: "https://example.test -o /tmp/x" }, "CENTRIC_OEFFENTLICH ungültig"],
+    ["CENTRIC_SPIEGEL mit ..", { CENTRIC_SPIEGEL: "/tmp/../etc" }, "CENTRIC_SPIEGEL ungültig"],
+    ["CENTRIC_RW_ERGEBNIS mit ..", { CENTRIC_RW_ERGEBNIS: "/tmp/../etc/x" }, "CENTRIC_RW_ERGEBNIS ungültig"],
+  ])("lehnt %s mit Exit 2 ab", (_name, extra, meldung) => {
+    const r = lauf("--trocken", extra);
+    expect(r.code, r.aus).toBe(2);
+    expect(r.aus).toContain(meldung);
+  });
+
+  it("CENTRIC_MINDEST_FREI mit führenden Nullen (z. B. 08 / 12 Stellen) wird dezimal mit 10# gerechnet", () => {
+    const r8 = lauf("--trocken", { CENTRIC_MINDEST_FREI: "08" });
+    expect(r8.code, r8.aus).toBe(0);
+    expect(r8.aus).not.toMatch(/base|octal|Oktal/i);
+    const r12 = lauf("--trocken", { CENTRIC_MINDEST_FREI: "000000000008" });
+    expect(r12.code, r12.aus).toBe(0);
+    expect(lies(VPS)).toContain("10#${CENTRIC_MINDEST_FREI:-$n}");
+  });
+
+  it("lehnt ein verlinktes Quellarchiv ab (Exit 4)", () => {
+    const link = path.join(t, "archiv-link.tar");
+    symlinkSync(archiv, link);
+    const r = lauf("--trocken", { CENTRIC_QUELLARCHIV: link });
+    expect(r.code, r.aus).toBe(4);
+    expect(r.aus).toContain("Verweis");
+  });
+
+  it("ruecksprung_gate weist unbekannte Prüfarten ab", () => {
+    const fn = /^ruecksprung_gate\(\) \{[\s\S]*?^\}$/m.exec(lies(VPS))[0];
+    const r = spawnSync("bash", ["-c", `LAUFLOG=/dev/null; RUECKSPRUNG=/bin/false; ${fn}\nruecksprung_gate "--help" "sha256:${"a".repeat(64)}" test`], { encoding: "utf8" });
+    expect(r.status).toBe(2);
   });
 });

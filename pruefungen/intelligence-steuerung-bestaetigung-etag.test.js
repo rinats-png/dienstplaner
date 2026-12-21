@@ -103,4 +103,45 @@ describe("liesZumVergleich", () => {
     globalThis.fetch = () => Promise.reject(new Error("offline"));
     try { await expect(SP.liesZumVergleich()).rejects.toThrow(); } finally { globalThis.fetch = vorher; }
   });
+
+  it("Sofortauftrag verliert onGespeichert und sofort nicht, wenn ein Auto-Speichern offen danach ersetzt", async () => {
+    SP.konfliktLoesen("server");
+    const r = await SP.lies();
+    const b1 = JSON.parse(JSON.stringify(r.bestand));
+    const b2 = JSON.parse(JSON.stringify(r.bestand));
+    const b3 = JSON.parse(JSON.stringify(r.bestand));
+    b1.mandanten[0].name = "Lauf1";
+    b2.mandanten[0].name = "Sofort2";
+    b3.mandanten[0].name = "Auto3";
+
+    const vorherFetch = globalThis.fetch;
+    let gibFrei = null;
+    let putNr = 0;
+    globalThis.fetch = (url, opt = {}) => {
+      if (opt.method === "PUT" && ++putNr === 1) {
+        return new Promise((ok) => { gibFrei = () => ok(anfrage(String(url), { method: opt.method, headers: opt.headers || {}, body: opt.body })); });
+      }
+      return vorherFetch(url, opt);
+    };
+
+    try {
+      let sofortGespeichert = 0;
+      let sofortFehler = 0;
+      const p1 = SP.schreib(b1, { durch: "Leitung", sofort: true });
+      while (!gibFrei) await new Promise((ok) => setTimeout(ok, 5));
+      const p2 = SP.schreib(b2, { durch: "Leitung", sofort: true,
+        onGespeichert: () => { sofortGespeichert += 1; },
+        onFehler: () => { sofortFehler += 1; } });
+      /* Verzögertes Auto-Speichern ohne onGespeichert überschreibt `offen` direkt danach. */
+      const p3 = SP.schreib(b3, { durch: "Auto" });
+      gibFrei();
+      await Promise.all([p1, p2, p3]);
+      expect(putNr).toBe(2);
+      expect(sofortGespeichert).toBe(1);
+      expect(sofortFehler).toBe(0);
+      expect((await gespeichert()).name).toBe("Auto3");
+    } finally {
+      globalThis.fetch = vorherFetch;
+    }
+  });
 });

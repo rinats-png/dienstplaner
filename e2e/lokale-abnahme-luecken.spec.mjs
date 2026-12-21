@@ -30,6 +30,7 @@
    Nur ein Projekt (1024x768, Telefonschritte auf 390x844 umgestellt): Die Abläufe schreiben Daten.
    zeit-ok: kein eigener Uhrbezug — Tage relativ zum festen Abnahmetag (abnahmeHeute), Laufkennung nur als eindeutiger Raumname. */
 import { test, expect, geheZu, schreibvorgaengeVerfolgen } from "./hilfen.mjs";
+import { dialogBestaetigen } from "./dialog-helfer.mjs";
 import { abnahmeBasis, BETREIBER_ABNAHME_VAR } from "./umgebung.mjs";
 import { abnahmeHeute, tagPlus } from "./zeitbasis.mjs";
 
@@ -230,10 +231,14 @@ test.describe.serial("Lokale E2E-Abnahme 2026-11-19: Urlaub, Konflikt, Sitzung, 
     expect(putAnfragen, "nach 409 darf vor der Entscheidung kein PUT hinausgehen").toBe(nachKonflikt);
     /* Die fremde Änderung ist auf dem Server unversehrt */
     expect((await mandant(C.lLT)).personen.some((p) => p.nachname === FREMD)).toBe(true);
-    /* Entscheidung „Neu laden“ (Rückfrage nimmt das Fixture an) → Stand des Servers mit der fremden Änderung */
+    /* Entscheidung „Neu laden“ → Crystal-1.5-Rückfrage bestätigen (W-CRYSTAL-A) → Stand des Servers mit der fremden Änderung */
     await page.getByRole("alert").getByRole("button", { name: "Konflikt entscheiden" }).click();
     await expect(fenster).toBeVisible();
     await fenster.getByRole("button", { name: "Neu laden" }).click();
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 30000 }),
+      dialogBestaetigen(page, { titel: "Änderungen verwerfen?", knopf: "Verwerfen und neu laden" }),
+    ]);
     await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
     await geheZu(page, "Personal");
     await expect(page.getByText(FREMD).first()).toBeVisible({ timeout: 15000 });
@@ -377,6 +382,7 @@ test.describe.serial("Lokale E2E-Abnahme 2026-11-19: Urlaub, Konflikt, Sitzung, 
     const anfragenVorher = putAnfragen.length;
     await leiste.getByLabel("Zugangscode").fill(C.a1);
     await leiste.getByRole("button", { name: "Anmelden und senden" }).click();
+    await dialogBestaetigen(page, { titel: "Zugang wechseln?", knopf: "Wechseln und verwerfen" });
     await expect.poll(() => page.evaluate(() => window.__l4OhneNeuladen === true).catch(() => true), { timeout: 20000 })
       .toBe(false);
     await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });

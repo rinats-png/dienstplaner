@@ -154,3 +154,29 @@ ab: nichts freigeben, keine Secrets eintragen.
 ## Bei H4 und H6
 - Die Inventur läuft im Installer mit (nur lesend; Ausgabe nicht ins Repository). Unvollständig heißt Abbruch.
 - `tor-baum` mit dem aus dem freigegebenen Commit berechneten Wert vergleichen.
+
+## Abgrenzung zur live installierten Betrieb-V2-Härtung (`v2-20261218T211515Z`)
+Auf dem Entwicklungsrechner ist seit 18.12.2026 die **Betrieb-V2-Härtung** unter `/usr/local/libexec/centric-betrieb/aktuell` (Release `v2-20261218T211515Z`) live installiert. Sie wird von diesem Paket ausdrücklich **nicht** verändert und ist strikt von `E-DEPLOY-1` / `E-DEPLOY-1a` (`tor/`) abzugrenzen:
+
+| Aspekt | Betrieb-V2 (`v2-20261218T211515Z`, lokal live) | `E-DEPLOY-1` / `E-DEPLOY-1a` (`tor/`, Repo, nicht installiert) |
+|---|---|---|
+| Ort und Schutzziel | Root-gesicherte **Aufruf-Hülle auf dem Entwicklungsrechner** (`/usr/local/libexec/centric-betrieb/releases/v2-20261218T211515Z`, Modus `550`/`440`) | **Serverseitiges Freigabetor auf dem VPS** (`/opt/centric-tor`, `root:root`, Ausführer-Modus als eigenes Betriebskonto) |
+| Integritätsprüfung | Vor jedem Aufruf Elternpfad-, Symlink-, Eigentümer-, Gruppen-, Modus- und `MANIFEST.sha256`-Prüfung (`sha256sum --strict -c`) | Rekursive Baum-/Eigentümer-/Rechteprüfung (`tor.sh`), `tor-baum`-Gegenprobe (M-1), `SSHD_STAND`-Bindung (M-2b) |
+| SSH-Verbindung / Identität | Gepinnte `ssh_config`, `known_hosts`, `StrictHostKeyChecking=yes`, `BatchMode=yes`, aber weiterhin über den lokalen Agent-Socket als VPS-Konto `admin` (Gruppe `docker`) | SSH-Zwangsbefehl `tor-ssh <k0\|k1\|k2\|k3>` mit `command=…,restrict`, getrennten Rollen-Keys in GitHub-Umgebungen (`kandidat`/`produktion`/`website`) |
+| Parameter / Aktionen | Feste Einstiegsskripte (`centric-app-ausliefern.sh`, `centric-website-ausliefern.sh`, `centric-vorpruefung.sh`, `centric-nachkontrolle.sh`, `centric-produktionsstatus.sh`, `centric-sicherung-pruefen.sh`) und `vorlagen/` ohne freie Fernbefehle | Strenge Grammatik (≤ 160 Byte, `env -i`, keine freien Shell-Parameter), eigenes `tor/Dockerfile`, eigenes `tor/compose.yml`, Laufzeitabnahme `abbild.mjs` |
+| Wirkung auf Bedrohungsmodell | Schützt gegen veränderte lokale Skripte, falsche Host-Keys und versehentliche Fehlaufrufe; **schließt U2 nicht** (weiterhin direkter `admin`/`docker`-Zugang möglich) | Schließt U2 (und mit H6/Maschinenkonto/Umgebungsregeln U1/U4) technisch auf dem Server |
+
+Fazit: Betrieb-V2 ist eine sinnvolle lokale Zwischenhärtung für den aktuellen Direktbetrieb, ersetzt aber weder die serverseitige Installation von `tor/` noch den Entzug der alten `admin`-Zugänge (H6).
+
+## Nachhärtung und offene Restpunkte (Stand 20.12.2026)
+Im Repository geschlossene Lücken in `tor/`, `deploy/autonom/` und `deploy/freigabe-lib.sh`:
+- **Keine unvalidierten Shell-/Arithmetik-Parameter in `deploy/autonom/vps-deploy.sh`:** `CENTRIC_MINDEST_FREI` (nur Ziffern vor `((…))`), `CENTRIC_PROBE_RUHE`, `CENTRIC_TAKT` (nicht-negative Dezimalzahlen), `CENTRIC_OEFFENTLICH` (strenges URL-Muster, `curl -q`), `..`-Abweisung für `CENTRIC_SPIEGEL`, `CENTRIC_RW_ERGEBNIS` und `nachweis`, feste Prüfart in `ruecksprung_gate` (`ausliefern|neustart`), Symlink-Abweisung und `--` bei `ARCHIV`/`sha256sum`.
+- **Symlink- und Fail-Closed-Härtung in `deploy/freigabe-lib.sh`:** `protokoll()` schreibt nicht über Symlinks; `freigaben_lesen()`/`freigaben_pruefen()`/`env_wert()` lehnen Symlinks und Nicht-Dateien ab; `compose_dateien()` weist verlinkte Compose-/Override-Dateien fail-closed ab, und `compose()` wertet den Exit-Code aus.
+- **Tor- und Website-Härtung (`tor/`):** `..`-Abweisung in `ANWENDUNG_URL`/`KONTAKT_MAIL` (`tor.sh`) und `<ref>` (`auf-main.sh`); explizite Exit-Code-Prüfung von `zugang_fp` und 64-Hex-Formatprüfung von `SSHD_STAND` (`ausfuehrer.sh`); in `lib/website.sh` atomares Staging per `mktemp -d`, kein destruktives `rm -rf` vor `mv -T` (vorhandene, nicht aktive Fassung gleichen Namens wird beiseitegelegt und bei Fehler zurückgerollt), Eigentümerprüfung für das Ziel von `aktuell`, eindeutige Temp-Linknamen, `find`-Sortierung statt `ls -1t` in `web_aufraeumen`; `O_NOFOLLOW`/Zielprüfung in `lib/website-tar.py`, sauberes Schließen der Dateideskriptoren in `lib/einlesen.py` und `lib/lockfile.py` (inkl. `st_nlink == 1`).
+- **Abgleich der Docker-Erprobungsskripte auf R0:** `deploy/autonom/ci/erprobung.sh` (zusätzlich `find` statt `ls -t` für `shellcheck`) und `tor/ci/erprobung.sh` spiegeln das seit `7b8717f16` geltende R0-Verhalten von `vps-deploy.sh` nach Start eines neuen Bildes (Exit 7 → Tor Exit 8 `dienst-gestoert`, Dienst gestoppt, `.vor-*` als `.verbraucht`, kein automatischer Rückweg).
+- **Aufbewahrung / Löschung:** App-Rückwegsätze (`.vor-*` in `vps-deploy.sh`) und Tor-Zustand (`installieren.sh`) werden nie mit `rm -rf` gelöscht. In `tor/lib/website.sh` bleiben alte Website-Inhaltsfassungen auf `WEB_FASSUNGEN=5` begrenzt (nur verifizierte `64-hex`-Verzeichnisse, keine Symlinks, weder laufende noch vorige Fassung), damit das Webverzeichnis nicht unbegrenzt vollläuft.
+
+Weiterhin **offen** (nicht im Repo abschließbar, `E-DEPLOY-1` bleibt `IN_PROGRESS`):
+- Installation auf dem VPS (H0–H7), Entzug der alten `admin`-Zugänge (H6) und unabhängiges Review vor der ersten Ausführung.
+- Echte Docker-Erprobung auf einem Wegwerf-Runner (`tor-docker-erprobung.yml`, `w226-docker-erprobung.yml`) mit dem angepassten R0-Ablauf.
+- Bekannte Restrisiken aus dem Bedrohungsmodell (`U5`, `U7`, `U8`, `U9`) sowie softwarebasiertes Signierverfahren (`E-DEPLOY-3`, statt Hardware-Sicherheitsschlüssel).
