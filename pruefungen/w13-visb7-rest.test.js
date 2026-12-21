@@ -30,7 +30,7 @@ describe("VISB7-F05: Betreiber-.unterleiste bleibt einzeilig und scrollbar", () 
     expect(css).toMatch(new RegExp(`${NAV_SEL}\\s*\\{[^}]*flex-wrap:\\s*nowrap`));
     expect(css).toMatch(new RegExp(`${NAV_SEL}\\s*\\{[^}]*overflow-x:\\s*auto`));
     expect(css).toMatch(new RegExp(`${NAV_SEL}\\s*\\{[^}]*padding-right:\\s*48px`));
-    expect(css).toMatch(new RegExp(`${NAV_SEL}\\s*\\{[^}]*scroll-padding-inline:\\s*24px 48px`));
+    expect(css).toMatch(new RegExp(`${NAV_SEL}\\s*\\{[^}]*scroll-padding-inline:\\s*32px 48px`));
     expect(css).toMatch(new RegExp(`${NAV_SEL}\\s*\\{[^}]*scrollbar-width:\\s*thin`));
     expect(css).toMatch(/\.unterleiste nav\[aria-label="Ansichten in Betreiberkonsole"\]\s*\.utab\s*\{[^}]*white-space:\s*nowrap/);
     expect(css).toMatch(/\.unterleiste nav\[aria-label="Ansichten in Betreiberkonsole"\]\s*\.utab\s*\{[^}]*flex-shrink:\s*0/);

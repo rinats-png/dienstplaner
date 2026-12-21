@@ -28,15 +28,16 @@ describe("W16-CR-PRINT-VERTRAGSDATEN: Betreiber-.unterleiste Scroll-Blende", () 
     expect(blockMatch).not.toBeNull();
     const block = blockMatch[1];
 
-    expect(block).toMatch(/padding-left:\s*24px/);
+    expect(block).toMatch(/padding-left:\s*32px/);
     expect(block).toMatch(/padding-right:\s*48px/);
-    expect(block).toMatch(/scroll-padding-inline:\s*24px 48px/);
+    expect(block).toMatch(/scroll-padding-inline:\s*32px 48px/);
     expect(block).toMatch(/-webkit-mask-image:\s*linear-gradient\(90deg,\s*transparent 0,\s*var\(--v4-text\) 24px,\s*var\(--v4-text\) calc\(100% - 36px\),\s*transparent 100%\)/);
     expect(block).toMatch(/(?<!-webkit-)mask-image:\s*linear-gradient\(90deg,\s*transparent 0,\s*var\(--v4-text\) 24px,\s*var\(--v4-text\) calc\(100% - 36px\),\s*transparent 100%\)/);
 
     expect(css).toMatch(/@supports \(animation-timeline:\s*scroll\(self inline\)\)/);
     expect(css).toMatch(/@keyframes c15-ul-scroll-fade/);
-    expect(css).toMatch(/--c15-ul-fade-l:\s*48px/);
+    expect(css).toMatch(/--c15-ul-fade-l:\s*24px/);
+    expect(css).not.toMatch(/--c15-ul-fade-l:\s*(?:[3-9]\d|\d{3,})px/);
     expect(FARB_RE.test(css)).toBe(false);
     expect(css).not.toMatch(/url\s*\(/i);
 
@@ -69,8 +70,8 @@ describe("W16-CR-PRINT-VERTRAGSDATEN: Handbuch-Druck (Inhaltsverzeichnis & Dark-
     expect(printAb).toBeGreaterThan(0);
     const block = css.slice(printAb, css.indexOf(".c15-stack-18"));
 
-    expect(block).toMatch(/:root\[data-thema="dunkel"\] \.sw-root :is\(\.btn,\s*\.btn-primary,\s*\.btn-ok,\s*\.btn\.m-tinte\)\s*\{[^}]*background:\s*Canvas !important;[^}]*background-image:\s*none !important;[^}]*color:\s*CanvasText !important;[^}]*border-color:\s*CanvasText !important;[^}]*box-shadow:\s*none !important;/);
-    expect(block).toMatch(/:root\[data-thema="dunkel"\] \.sw-root \.btn-quiet\s*\{[^}]*border-color:\s*transparent !important;/);
+    expect(block).toMatch(/:root\[data-thema="dunkel"\] \.sw-root :is\(\.btn,\s*\.btn-primary,\s*\.btn-ok\),\s*:root\[data-thema="dunkel"\] \.sw-root \.btn\.m-tinte\s*\{[^}]*background:\s*Canvas !important;[^}]*background-image:\s*none !important;[^}]*color:\s*CanvasText !important;[^}]*border-color:\s*CanvasText !important;[^}]*box-shadow:\s*none !important;/);
+    expect(block).toMatch(/:root\[data-thema="dunkel"\] \.sw-root \.btn\.btn-quiet\s*\{[^}]*border-color:\s*transparent !important;/);
     expect(FARB_RE.test(block)).toBe(false);
   });
 });
