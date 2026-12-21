@@ -38,6 +38,7 @@ import { ohneFb312Nachtrag, FB312_KERN_ZEILEN, FB312_KERN_INLINE } from "./fb312
 import { ohneW205 } from "./w205-nachtrag.mjs";
 import { ohneModul1213 } from "./modul1213-nachtrag.mjs";
 import { ohneVisFix2 } from "./w-vis-fix-2-nachtrag.mjs";
+import { ohneW12VisB7B9 } from "./w12-vis-b7-b9-nachtrag.mjs";
 import { ROLLEN, PRUEF_LISTE, betriebMitDaten, sitzungFuerOberflaeche, darfRolle } from "./hilfen/modulabnahme.mjs";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, fixtureBefunde, sha256, SCHNITTE }
   from "./v4-radiusstufen.mjs";
@@ -48,7 +49,7 @@ const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 /* W205 (P2-34 HI-1, w205-nachtrag.mjs): eindeutiger Key in pflegequal.jsx, vor dem Vergleich zurückgerechnet. */
 /* W7-B (6d9c7a2aa) und W17-A (w7b-w17a-nachtrag.mjs): Art.-16-Nachtrag-Hinweis und dienstId/einheitId-Rückfall in kern.jsx. */
 /* FB3-12 (fb312-kern-nachtrag.mjs): stale Formularstand und Entfernen der letzten Grenze in kern.jsx, vor dem Vergleich zurückgerechnet. */
-const lies = (d) => ohneW2E3Nachtrag(d, ohneW20aNachtrag(d, ohneW205(d, ohneModul1213(d, ohneVisFix2(d, ohneW7bW17aNachtrag(d, ohneFb312Nachtrag(d, readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n"))))))));
+const lies = (d) => ohneW2E3Nachtrag(d, ohneW20aNachtrag(d, ohneW205(d, ohneModul1213(d, ohneVisFix2(d, ohneW12VisB7B9(d, ohneW7bW17aNachtrag(d, ohneFb312Nachtrag(d, readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n")))))))));
 /** Inline-Stile der E-3-Maske (für den Zähler des Inventars, das die Dateien selbst liest). */
 const E3_INLINE = W2_E3_KERN_STUECKE.reduce((n, [neu, alt]) => n + (neu.match(/style=\{\{/g) || []).length - (alt.match(/style=\{\{/g) || []).length, 0);
 

@@ -101,6 +101,8 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
         funktionAn: modulAktiv(m, "funktionsdienst", module),
         pflegeAn: modulAktiv(m, "pflegequal", module),
         bdAn: modulAktiv(m, "bereitschaftsdienst", module),
+        geteiltAn: modulAktiv(m, "geteilterdienst", module),
+        rotationAn: modulAktiv(m, "rotation", module),
       };
       vorab.aktivByM.set(m, aktiv);
     }
@@ -113,9 +115,15 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
       funktionAn: modulAktiv(m, "funktionsdienst", module),
       pflegeAn: modulAktiv(m, "pflegequal", module),
       bdAn: modulAktiv(m, "bereitschaftsdienst", module),
+      geteiltAn: modulAktiv(m, "geteilterdienst", module),
+      rotationAn: modulAktiv(m, "rotation", module),
     };
   }
-  const { anlagenAn, maschinenAn, bereichsAn, postenAn, funktionAn, pflegeAn, bdAn } = aktiv;
+  const { anlagenAn, maschinenAn, bereichsAn, postenAn, funktionAn, pflegeAn, bdAn, geteiltAn, rotationAn } = aktiv;
+  if (!anlagenAn && !maschinenAn && !bereichsAn && !postenAn && !funktionAn && !pflegeAn && !bdAn
+    && geteiltAn === false && rotationAn === false && !da.zweiterAbschnitt) {
+    return [];
+  }
   let anlagenIdx = null;
   let anlagenNoetig = false;
   if (anlagenAn) {
@@ -203,7 +211,7 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
     if (!pflegeIdx) { pflegeIdx = pflegequalIndex(m); vorab.pflegeIdxByM.set(m, pflegeIdx); }
   }
   let rotationList = null;
-  if (person && person.id !== undefined && typeof d === "string" && d) {
+  if (rotationAn !== false && person && person.id !== undefined && typeof d === "string" && d) {
     if (vorab && vorab.rotationByM && module === BRANCHENMODULE) {
       let byKey = vorab.rotationByM.get(m);
       if (!byKey) { byKey = new Map(); vorab.rotationByM.set(m, byKey); }
@@ -222,7 +230,7 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
   const basisBefunde = [
     ...(anlagenNoetig ? anlagenBefunde(m, d, da.id, personen.map((p) => ({ id: p.id, merkmale: [] })), { auswerten, module, index: anlagenIdx }) : []),
     ...(maschinenNoetig ? maschinenqualBefunde(m, d, da.id, personen, { auswerten, stand: kompetenzStand, module, index: maschinenIdx }) : []),
-    ...geteilterdienstBefunde(m, da, d, { person, dienstAm, auswerten, module }),
+    ...(geteiltAn !== false || da.zweiterAbschnitt ? geteilterdienstBefunde(m, da, d, { person, dienstAm, auswerten, module }) : []),
     ...(typeof einheitAm === "function" && bereichsAn ? bereichsplanBefunde(m, da, d, person, personen, { auswerten, einheitAm, module }) : []),
     ...(typeof qualGueltig === "function" && postenAn ? postenBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: tag, module }) : []),
     /* WP-19.8 (F2 a): Besetzung und Qualifikation im Funktionsbereich der Person — Hinweis, sperrt nie; ohne Einteilung der Person nichts. */

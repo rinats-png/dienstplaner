@@ -344,6 +344,17 @@ html[data-v4-app] .p0-zeile-aktion .btn,
   min-height: 44px;
 }
 
+.p0-aktionen .btn-plain {
+  border: 1px solid var(--v4-steuer);
+  background: var(--v4-flaeche-still);
+  color: var(--v4-text);
+}
+
+.p0-aktionen .btn-plain:hover:not(:disabled) {
+  border-color: var(--v4-accent);
+  background: var(--v4-accent-light);
+}
+
 .p0-details {
   border-top: 1px solid var(--v4-line-soft);
   padding-top: 8px;

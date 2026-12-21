@@ -18,6 +18,7 @@ import { jugendfreizeitAn, JUGEND_FREIZEIT_STUNDEN } from "../jarbschg13.mjs";
 import { fKurz } from "./textformat.mjs";
 import { imDienst, landFuerEinheit, einheitAm, nachtAnteil, nachtschwelle, sperreWirkt, qualGueltig as qualGueltigAm, schichtmodellWirkungAm, hatServerFolge } from "../fachpruefung.mjs";
 import { eingefrorenerTag, feiertagFuer, freezeStatus } from "../isteinfrieren.mjs";
+import { feiertage } from "../feiertage.mjs";
 import { pruefZeitFuer, ISTDATEN_TEXT } from "../istdaten.mjs";
 import { sperrtBefund as sperrtArt } from "../bestaetigungen.mjs";
 import { s34aAktiv, s34aFehlt } from "../s34a.mjs";
@@ -747,9 +748,39 @@ export function sonntagsArbeit(m, p, tagVon = (d) => personTag(m, p, d)) {
  */
 export function ersatzruheBefunde(m, p, von, bis, arbeitet = sonntagsArbeit(m, p)) {
   const out = [];
-  const istFei = (d) => !!feiertagFuer(m, d, p);
   const RAND = 56;                       // die längere Frist, § 11 Abs. 3 Satz 2
   const weitVon = addDays(von, -RAND), weitBis = addDays(bis, RAND);
+  const einLand = memo(m, "erEinLand", () => {
+    const l0 = m && m.bundesland;
+    if (!Array.isArray(m && m.standorte) || m.standorte.length === 0) return l0;
+    for (const s of m.standorte) if (s && s.bundesland && s.bundesland !== l0) return null;
+    return l0;
+  });
+  let istFei;
+  if (einLand) {
+    const y1 = (weitVon.charCodeAt(0) - 48) * 1000 + (weitVon.charCodeAt(1) - 48) * 100 + (weitVon.charCodeAt(2) - 48) * 10 + (weitVon.charCodeAt(3) - 48);
+    const y2 = (weitBis.charCodeAt(0) - 48) * 1000 + (weitBis.charCodeAt(1) - 48) * 100 + (weitBis.charCodeAt(2) - 48) * 10 + (weitBis.charCodeAt(3) - 48);
+    const ft1 = feiertage(y1, einLand);
+    if (y1 === y2) {
+      istFei = (d) => !!ft1[d];
+    } else if (y2 === y1 + 1) {
+      const ft2 = feiertage(y2, einLand);
+      const y1Str = String(y1);
+      istFei = (d) => (d.startsWith(y1Str) ? !!ft1[d] : !!ft2[d]);
+    } else if (Number.isInteger(y1) && Number.isInteger(y2) && y2 >= y1 && y2 - y1 <= 200) {
+      const ftByJahr = new Map();
+      for (let y = y1; y <= y2; y++) ftByJahr.set(y, feiertage(y, einLand));
+      istFei = (d) => {
+        const y = (d.charCodeAt(0) - 48) * 1000 + (d.charCodeAt(1) - 48) * 100 + (d.charCodeAt(2) - 48) * 10 + (d.charCodeAt(3) - 48);
+        const ft = ftByJahr.get(y);
+        return ft ? !!ft[d] : !!feiertagFuer(m, d, p);
+      };
+    } else {
+      istFei = (d) => !!feiertagFuer(m, d, p);
+    }
+  } else {
+    istFei = (d) => !!feiertagFuer(m, d, p);
+  }
   const er = ersatzruhetage(arbeitet, istFei, weitVon, weitBis);
   for (const o of er.offen) {
     if (o.datum < von || o.datum > bis) continue;

@@ -355,6 +355,80 @@
   outline-offset: var(--v4-fokus-abstand);
 }
 
+/* VISB7-F03: Auf Mobil-/Tablet-Breiten über der schwebenden Tableiste (.tabbar/.m-tabs) halten. */
+@media (max-width: 1024px) {
+  :root[data-v4-app]:has(.tabbar) .toast,
+  :root[data-v4-app]:has(.m-tabs) .toast {
+    bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  :root[data-v4-app]:has(.tabbar) .toast,
+  :root[data-v4-app]:has(.m-tabs) .toast {
+    bottom: calc(68px + env(safe-area-inset-bottom));
+  }
+}
+
+/* VISB7-F06: Abstand zwischen Karten/Blöcken und gerahmte Crystal-Aktionsknöpfe in Importblättern. */
+:root[data-v4-app] .blatt[aria-label="Personal aus Datei importieren"] > div:last-child,
+:root[data-v4-app] .blatt[aria-label="Schichtmodelle aus Datei importieren"] > div:last-child,
+:root[data-v4-app] .blatt[aria-label="Alte Dienstpläne auswerten"] > div:last-child {
+  display: grid;
+  gap: 14px;
+}
+
+:root[data-v4-app] .blatt[aria-label="Personal aus Datei importieren"] > div:last-child > p,
+:root[data-v4-app] .blatt[aria-label="Schichtmodelle aus Datei importieren"] > div:last-child > p,
+:root[data-v4-app] .blatt[aria-label="Alte Dienstpläne auswerten"] > div:last-child > p {
+  margin: 0;
+}
+
+:root[data-v4-app] .blatt[aria-label="Schichtmodelle aus Datei importieren"] section,
+:root[data-v4-app] .blatt[aria-label="Alte Dienstpläne auswerten"] section {
+  display: grid;
+  gap: 12px;
+}
+
+:root[data-v4-app] .blatt[aria-label="Schichtmodelle aus Datei importieren"] section > p,
+:root[data-v4-app] .blatt[aria-label="Alte Dienstpläne auswerten"] section > p {
+  margin: 0;
+}
+
+:root[data-v4-app] .blatt[aria-label="Schichtmodelle aus Datei importieren"] .karte,
+:root[data-v4-app] .blatt[aria-label="Alte Dienstpläne auswerten"] .karte {
+  display: grid;
+  gap: 10px;
+  padding-bottom: 14px;
+}
+
+:root[data-v4-app] .blatt[aria-label="Schichtmodelle aus Datei importieren"] .karte > :not(:first-child),
+:root[data-v4-app] .blatt[aria-label="Alte Dienstpläne auswerten"] .karte > :not(:first-child) {
+  margin: 0;
+  padding-inline: 20px;
+}
+
+:root[data-v4-app] .blatt[aria-label="Schichtmodelle aus Datei importieren"] .karte > ul,
+:root[data-v4-app] .blatt[aria-label="Alte Dienstpläne auswerten"] .karte > ul {
+  padding-left: 38px;
+}
+
+:root[data-v4-app] .blatt[aria-label="Personal aus Datei importieren"] > div:last-child .btn-quiet,
+:root[data-v4-app] .blatt[aria-label="Schichtmodelle aus Datei importieren"] > div:last-child .btn-quiet,
+:root[data-v4-app] .blatt[aria-label="Alte Dienstpläne auswerten"] > div:last-child .btn-quiet {
+  background: var(--v4-flaeche-still);
+  border-color: var(--v4-steuer);
+  color: var(--v4-text);
+}
+
+:root[data-v4-app] .blatt[aria-label="Personal aus Datei importieren"] > div:last-child .btn-quiet:hover:not(:disabled),
+:root[data-v4-app] .blatt[aria-label="Schichtmodelle aus Datei importieren"] > div:last-child .btn-quiet:hover:not(:disabled),
+:root[data-v4-app] .blatt[aria-label="Alte Dienstpläne auswerten"] > div:last-child .btn-quiet:hover:not(:disabled) {
+  background: var(--v4-accent-light);
+  border-color: var(--v4-accent);
+  color: var(--v4-text);
+}
+
 /* --- 15. Akkordeons (details / summary, Runde 1c) --- */
 :root[data-v4-app] details {
   border-bottom: 1px solid var(--v4-line-soft);
