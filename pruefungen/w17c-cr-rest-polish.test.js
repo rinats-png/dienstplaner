@@ -95,7 +95,7 @@ describe("W17C CSS-Block in src/crystal15/crystal.css", () => {
     expect(segMedia[1]).toContain("white-space: nowrap;");
     expect(segMedia[1]).toContain("flex-shrink: 0;");
     expect(segMedia[1]).toContain(":root[data-v4-app] .uv-einst-zeile .seg > button {");
-    expect(block).toContain(":root[data-v4-app] .seg > button.on {\n  border-color: var(--v4-line-stark);\n  box-shadow: none;\n}");
+    expect(block).toContain(":root[data-v4-app] .seg > button.on {\n  border-color: var(--v4-steuer);\n  box-shadow: none;\n}");
     expect(block).not.toContain("@media (max-width: 640px)");
   });
 });

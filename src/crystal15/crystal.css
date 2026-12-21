@@ -826,6 +826,6 @@ html[data-v4-aktiv] body {
   }
 }
 :root[data-v4-app] .seg > button.on {
-  border-color: var(--v4-line-stark);
+  border-color: var(--v4-steuer);
   box-shadow: none;
 }
