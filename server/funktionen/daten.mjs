@@ -65,7 +65,8 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
 import { demoAn, teilwegAn, teilputInkrementellAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, bestandFensterAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
-  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, einladungStapelAn, zeitmodellZwei, zeitPlausibilitaetAn, einsatzAuswertungAn, vorgabenProbelaufAn, leitstandHinweiseAn, altplanVorschauAn, importAn, planmusterAn } from "../lib/schalter.mjs";
+  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, einladungStapelAn, zeitmodellZwei, zeitPlausibilitaetAn, einsatzAuswertungAn, vorgabenProbelaufAn, leitstandHinweiseAn, altplanVorschauAn, kiNotschalterGreift, importAn, planmusterAn } from "../lib/schalter.mjs";
+import { importRolleErlaubt } from "../lib/import-recht.mjs";
 import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht, KARENZ_TAGE, LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
 import { vertragAnlegen, statusWechseln, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
@@ -2546,6 +2547,7 @@ async function behandeln(req, context, ctx) {
       /* Direkt gebaut wird nach der Größe der letzten Antwort dieser Rolle (höchstens die des Raums); gemerkt wird die Größe dieser. */
       const rolleBytesG = lesenMonat ? undefined : antwortBytesVon(String(s.bestand), s.rolle);
       const merkenG = lesenMonat || fensterAktiv ? undefined : (/** @type {number} */ n) => antwortBytesMerken(String(s.bestand), s.rolle, n);
+      const eigenerBestandG = eigenerMandant(angeglichenG, s);
       return await (strom ? antwortStrom : gross ? antwortGepuffert(String(s.bestand), kontoG, rolleBytesG === undefined ? groesseG : Math.min(groesseG, rolleBytesG), merkenG) : antwort)({ bestand: fensterAktiv ? sichtImFenster(sichtG, fensterAktiv) : sichtG,
         etag: fensterAktiv ? `${mit.stand}${FENSTER_ETAG_ENDUNG}` : mit.stand, ...(teileG ? { teile: teileG } : {}),
         /* Oberfläche (src/app/lesefenster.js): `monate` = alle Monate der vollen Sicht, damit sie genau den Rest nachlädt
@@ -2577,7 +2579,11 @@ async function behandeln(req, context, ctx) {
         ...(s.rolle !== "betreiber" && s.rolle !== "betriebsrat" && s.demo !== true && s.person !== null && s.person !== undefined && einsatzAuswertungAn()
           ? { einsatzNachweis: true } : {}),
         ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && altplanVorschauAn()
+          && !!eigenerBestandG && !kiNotschalterGreift(s.bestand, eigenerBestandG.id)
           ? { altplanVorschau: true } : {}),
+        /* IMP-4/FB1-11: Serverstatus des Dateiimports (/api/import/*); die Rechte prüft /api/import selbst. */
+        ...(s.nurSicherung !== true && importRolleErlaubt(s.rolle) && importAn()
+          ? { importAktiv: true } : {}),
         /* IMP-7: Angebot der Musteranalyse im Importdialog; die Rechte prüft /api/import selbst. */
         ...((s.rolle === "leitung" || s.rolle === "planer") && s.demo !== true && s.person !== null && s.person !== undefined && importAn() && planmusterAn()
           ? { planmusterImport: true } : {}),
@@ -2604,7 +2610,7 @@ async function behandeln(req, context, ctx) {
         ...(qaTestausgangG ? { qaTestausgang: true } : {}),
         /* W9-Lohn: eingeschaltete Lohnschalter (Vorgabe aus); fehlt die Angabe, bleibt die Oberfläche wie bisher. */
         /* W52: der Standard gilt je Betrieb — die Angabe sieht nur den eigenen Betrieb der Sitzung. */
-        ...(lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) ? { lohn: lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) } : {}),
+        ...(lohnSchalterFuer(s.rolle, eigenerBestandG) ? { lohn: lohnSchalterFuer(s.rolle, eigenerBestandG) } : {}),
         /* IMP-6 Planwirkung (Vorgabe aus): Die Oberfläche rechnet nur mit den Modellen, wenn sie ALLE Zuordnungen sieht —
            Rollen, die sie pflegen und vollständig lesen (Vollschreibrecht, org.edit oder pattern.edit, staff.edit; wie
            rechte.mjs). Teilsichten (Beschäftigte, Schichtverantwortung, Betriebsrat) rechneten sonst für andere still das

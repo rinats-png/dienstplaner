@@ -10,9 +10,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { erzeugeImportSchnittstelle, IMPORT_DATEI_AKTIV, IMPORT_PFADE } from "../src/lib/import-schnittstelle.js";
-import { ImportPlanhistorieAnsicht, PlanhistorieArchiv } from "../src/ansichten/import-schicht.jsx";
-import { auswertungSchalterSetzen } from "../src/lib/auswertung-schalter.js";
+import { erzeugeImportSchnittstelle, IMPORT_DATEI_AKTIV, IMPORT_AUS_TEXT, IMPORT_PFADE } from "../src/lib/import-schnittstelle.js";
+import { ImportDatei } from "../src/ansichten/import-datei.jsx";
+import { ImportSchicht, ImportPlanhistorieAnsicht, PlanhistorieArchiv } from "../src/ansichten/import-schicht.jsx";
+import { auswertungAn, auswertungSchalterSetzen } from "../src/lib/auswertung-schalter.js";
+import { erzeugeAttrappe } from "./hilfen/import-schnittstelle-attrappe.mjs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { randomBytes } from "node:crypto";
 import { importAn, planmusterAn } from "../server/lib/schalter.mjs";
 import { FREIGEGEBENER_STAND } from "../server/lib/einwilligung.mjs";
 import { SELBSTBUCHUNG_FREIGEGEBEN } from "../server/lib/selbstbuchung.mjs";
@@ -195,5 +200,130 @@ describe("Registerabgleich gegen CENTRIC-STAND.md (FB1-11, FB1-19, FB2-13, FB4-1
     const gk = lies("server/funktionen/grosskunden.mjs");
     expect(gk).toContain("buchungAktiv: false");
     expect(gk).not.toContain("buchungAktiv: true");
+  });
+});
+
+describe("W8 FB1-11 & FB1-19: Fail-closed UI-Dialoge und GET /api/bestand Flag-Propagation", () => {
+  it("importAktiv ist fail-closed in auswertung-schalter.js", () => {
+    expect(auswertungAn("importAktiv")).toBe(false);
+    for (const wert of ["true", 1, null, undefined, {}]) {
+      auswertungSchalterSetzen({ importAktiv: wert });
+      expect(auswertungAn("importAktiv"), JSON.stringify(wert)).toBe(false);
+    }
+    auswertungSchalterSetzen({ importAktiv: true });
+    expect(auswertungAn("importAktiv")).toBe(true);
+  });
+
+  it("ImportDatei und ImportSchicht zeigen bei importAktiv=false IMPORT_AUS_TEXT ohne aktives Datei-Input", () => {
+    const schnittstelle = erzeugeAttrappe();
+    auswertungSchalterSetzen({ importAktiv: false });
+    const dateiAus = renderToStaticMarkup(h(ImportDatei, { schnittstelle, onClose() {} }));
+    expect(dateiAus).toContain('role="status"');
+    expect(dateiAus).toContain(IMPORT_AUS_TEXT);
+    expect(dateiAus).not.toContain('type="file"');
+
+    const schichtAus = renderToStaticMarkup(h(ImportSchicht, { schnittstelle, onClose() {}, personen: [] }));
+    expect(schichtAus).toContain('role="status"');
+    expect(schichtAus).toContain(IMPORT_AUS_TEXT);
+    expect(schichtAus).not.toContain('type="file"');
+
+    auswertungSchalterSetzen({ importAktiv: true });
+    const dateiAn = renderToStaticMarkup(h(ImportDatei, { schnittstelle, onClose() {} }));
+    expect(dateiAn).toContain('type="file"');
+    expect(dateiAn).not.toContain(IMPORT_AUS_TEXT);
+
+    const schichtAn = renderToStaticMarkup(h(ImportSchicht, { schnittstelle, onClose() {}, personen: [] }));
+    expect(schichtAn).toContain('type="file"');
+    expect(schichtAn).not.toContain(IMPORT_AUS_TEXT);
+  });
+
+  it("GET /api/bestand meldet importAktiv nur bei CENTRIC_IMPORT_AKTIV=true und importRolleErlaubt, und altplanVorschau nur ohne KI-Notschalter", async () => {
+    const tmp = await mkdtemp(path.join(tmpdir(), "w8-fb1-"));
+    const prevEnv = {
+      CENTRIC_DATEN: process.env.CENTRIC_DATEN,
+      CENTRIC_ABLAGE: process.env.CENTRIC_ABLAGE,
+      CENTRIC_PFEFFER: process.env.CENTRIC_PFEFFER,
+      CENTRIC_IMPORT_AKTIV: process.env.CENTRIC_IMPORT_AKTIV,
+      CENTRIC_ALTPLAN_VORSCHAU: process.env.CENTRIC_ALTPLAN_VORSCHAU,
+      CENTRIC_KI_NOTSCHALTER: process.env.CENTRIC_KI_NOTSCHALTER,
+    };
+    try {
+      process.env.CENTRIC_DATEN = tmp;
+      process.env.CENTRIC_ABLAGE = "dateien";
+      process.env.CENTRIC_PFEFFER = randomBytes(24).toString("hex");
+      delete process.env.CENTRIC_IMPORT_AKTIV;
+      delete process.env.CENTRIC_ALTPLAN_VORSCHAU;
+      delete process.env.CENTRIC_KI_NOTSCHALTER;
+
+      const { getStore } = await import("../server/lib/ablage.mjs");
+      const B = await import("../server/lib/bestand.mjs");
+      const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+      const daten = (await import("../server/funktionen/daten.mjs")).default;
+      const raum = "w8fb1";
+      const person = (id, rolle) => ({
+        id, vorname: `V${id}`, nachname: `N${id}`, rolle, bereich: "ALLE", status: "aktiv",
+        email: "", funktion: "Fachkraft", eintritt: "2020-01-01", wochenstunden: 38.5, urlaubsanspruch: 30,
+        qualifikationen: [], zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }],
+      });
+      await B.bestandSchreiben(getStore({ name: "centric", consistency: "strong" }), raum, {
+        version: 9,
+        mandanten: [{
+          id: "m1", name: "Haus W8", status: "aktiv", einheiten: [{ id: "e1", name: "Bereich 1", versatz: 0 }],
+          standorte: [], zyklus: { wochen: 1, tage: ["-", "-", "-", "-", "-", "-", "-"] },
+          dienstarten: [{ id: "F", kurz: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 }],
+          qualifikationen: [], einstellungen: { ruhezeit: 11, maxFolge: 6 },
+          personen: [person("l1", "leitung"), person("p1", "planer"), person("a1", "mitarbeiter")],
+          abweichungen: {}, abwesenheiten: [], erfassung: {}, einstempeln: {}, anfragen: [], nachrichten: [], bestaetigungen: [],
+        }],
+      }, { durch: "Prüfung" });
+
+      let nr = 0;
+      const getBestand = async (token) => {
+        nr += 1;
+        const r = await daten(new Request("http://127.0.0.1:3000/api/bestand", {
+          headers: {
+            host: "127.0.0.1:3000",
+            origin: "http://127.0.0.1:3000",
+            "x-forwarded-for": `10.88.1.${nr}`,
+            authorization: `Bearer ${token}`,
+          },
+        }), {});
+        expect(r.status).toBe(200);
+        return r.json();
+      };
+      const tok = async (rolle, pid) => (await sitzungAnlegen({
+        bestand: raum, name: `Test ${rolle}`, rolle, person: pid, betrieb: 0, mandantId: "m1", einheit: null,
+      }, 2 * 3600 * 1000)).token;
+
+      const tLT = await tok("leitung", "l1");
+      const tPL = await tok("planer", "p1");
+      const tMA = await tok("mitarbeiter", "a1");
+
+      // Default: beide aus
+      expect((await getBestand(tLT)).importAktiv).toBeUndefined();
+      expect((await getBestand(tLT)).altplanVorschau).toBeUndefined();
+
+      // CENTRIC_IMPORT_AKTIV=true: nur leitung und planer
+      process.env.CENTRIC_IMPORT_AKTIV = "true";
+      expect((await getBestand(tLT)).importAktiv).toBe(true);
+      expect((await getBestand(tPL)).importAktiv).toBe(true);
+      expect((await getBestand(tMA)).importAktiv).toBeUndefined();
+
+      // CENTRIC_ALTPLAN_VORSCHAU=true + CENTRIC_KI_NOTSCHALTER-Kopplung
+      process.env.CENTRIC_ALTPLAN_VORSCHAU = "true";
+      expect((await getBestand(tLT)).altplanVorschau).toBe(true);
+      process.env.CENTRIC_KI_NOTSCHALTER = `${raum}/m1`;
+      expect((await getBestand(tLT)).altplanVorschau).toBeUndefined();
+      process.env.CENTRIC_KI_NOTSCHALTER = `${raum}/anderer`;
+      expect((await getBestand(tLT)).altplanVorschau).toBe(true);
+      process.env.CENTRIC_KI_NOTSCHALTER = "true";
+      expect((await getBestand(tLT)).altplanVorschau).toBeUndefined();
+    } finally {
+      for (const [k, v] of Object.entries(prevEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      await rm(tmp, { recursive: true, force: true });
+    }
   });
 });

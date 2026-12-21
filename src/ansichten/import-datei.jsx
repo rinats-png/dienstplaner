@@ -9,6 +9,8 @@ import { Sheet } from "../ui/leisten.jsx";
 import { IMPORT_ENDUNGEN_ANGEBOT } from "../../server/lib/import/formate.mjs";
 import { erzeugeAblauf, aktionenFuer, AKTION_TEXT, dublettenText, istNamensVorschlag, unbestaetigteAktualisierungen, qualifikationenText } from "../lib/import-ablauf.js";
 import { dateiHinweiseText } from "../lib/import-ablauf.js";
+import { IMPORT_AUS_TEXT } from "../lib/import-schnittstelle.js";
+import { auswertungAn } from "../lib/auswertung-schalter.js";
 import { ImportVorlage } from "../komponenten/import-vorlage.jsx";
 
 /** Dateidialog: genau die Formate, die der Parser liest (server/lib/import/formate.mjs). */
@@ -251,6 +253,11 @@ export function ImportDatei({ schnittstelle, onClose, nachUebernahme }) {
   const [z, setZ] = useState(a.zustand());
   useEffect(() => a.abonnieren(setZ), [a]);
   const schliessen = () => { const r = a.beenden(); if (!r.zu) return; onClose(); if (r.neuLaden && nachUebernahme) nachUebernahme(); };
+  if (!auswertungAn("importAktiv"))
+    return <Sheet open onClose={onClose} titel="Personal aus Datei importieren" width={900}>
+      <p role="status">{IMPORT_AUS_TEXT}</p>
+      <p><Btn kind="quiet" onClick={onClose}>Schließen</Btn></p>
+    </Sheet>;
   return (
     <Sheet open onClose={schliessen} titel="Personal aus Datei importieren" width={900} erledigt={z.schritt === "fertig"}>
       <ImportDateiAnsicht z={z} a={a} onClose={onClose} nachUebernahme={nachUebernahme} />
