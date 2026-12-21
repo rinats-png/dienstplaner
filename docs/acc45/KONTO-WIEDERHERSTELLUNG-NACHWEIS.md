@@ -16,7 +16,7 @@ Enthaltener Fix-Commit: `9bcdc1950` (`W12-WR7-1`).
   - **Keine Informationslecks / kein neues Fehler-Oracle:** statischer Antworttext ohne Pfad, `errno` oder Interna; `verlustVermerken` erst nach `timingSafeEqual`.
   - **Keine Nebenwirkungen auf andere `r.grund`-Werte:** strikter Vergleich `=== "buch"`.
   - [`pruefungen/kontowiederherstellung-http.test.js:544-574`](../../pruefungen/kontowiederherstellung-http.test.js#L544-L574): echter HTTP-Test (`mkdir(datei)` → `EISDIR`, prüft HTTP `503` ohne `verlust`/`geheimnis`, danach erneute Einlösung `200` mit demselben Token).
-- **Befundlage gesamt:** `0` kritisch, `0` hoch, `0` mittel, **`0` offene niedrige Befunde** (`WR7-1` behoben und delta-geprüft; `WR7-2` bis `WR7-4` informatorisch, siehe [`WR-5-7-8-PRUEFBELEG-2026-12-21.md`](WR-5-7-8-PRUEFBELEG-2026-12-21.md#L54-L56)).
+- **Befundlage gesamt:** `0` kritisch, `0` hoch, `0` mittel, **`0` offene niedrige Befunde** (`WR7-1` behoben und delta-geprüft; `WR7-2` bis `WR7-4` informatorisch, siehe [`WR-5-7-8-PRUEFBELEG-2026-12-21.md`](WR-5-7-8-PRUEFBELEG-2026-12-21.md#L55-L57)).
 - **Einordnung `WP:WR-7`:** **`technisch_abgeschlossen`** (`REVIEW_GO`). Externer Penetrationstest (`E-17`) bleibt getrennt offen.
 
 ---
@@ -31,7 +31,7 @@ Enthaltener Fix-Commit: `9bcdc1950` (`W12-WR7-1`).
 - **Ergebnis:** **Exit `0` — `5/5` Testdateien, `75/75` Tests ungefiltert bestanden** (`36.00 s`), inkl.:
   - `WR-5 T19` (`4043 ms`, [`pruefungen/kontowiederherstellung-http.test.js:671-748`](../../pruefungen/kontowiederherstellung-http.test.js#L671-L748))
   - `WR7-1` HTTP-503-Test ([`pruefungen/kontowiederherstellung-http.test.js:544-574`](../../pruefungen/kontowiederherstellung-http.test.js#L544-L574))
-- **Ergänzende Belege aus dem vorherigen Lauf (`8352487b0`, siehe [`WR-5-7-8-PRUEFBELEG-2026-12-21.md`](WR-5-7-8-PRUEFBELEG-2026-12-21.md#L124-L128)):** `kontowiederherstellung-missbrauch.test.js` (`17/17`, inkl. `T13, T15–T17, T20`), `kontowiederherstellung-kern.test.js` (`33/33`), `kontowiederherstellung-angriffe.test.js` (`3/3`).
+- **Ergänzende Belege aus dem vorherigen Lauf (`8352487b0`, siehe [`WR-5-7-8-PRUEFBELEG-2026-12-21.md`](WR-5-7-8-PRUEFBELEG-2026-12-21.md#L131-L132)):** `kontowiederherstellung-missbrauch.test.js` (`17/17`, inkl. `T13, T15–T17, T20`), `kontowiederherstellung-kern.test.js` (`33/33`), `kontowiederherstellung-angriffe.test.js` (`3/3`).
 
 ---
 
@@ -41,6 +41,6 @@ Enthaltener Fix-Commit: `9bcdc1950` (`W12-WR7-1`).
 2. **`E-Z10-STAND` (offen — 3-Wege-Dokumentationsdrift):**
    - [`docs/CENTRIC-STAND.md`](../CENTRIC-STAND.md#L10-L15) meldet seit `18.12.2026` `CENTRIC_KONTOWIEDERHERSTELLUNG=1`, `CENTRIC_ABLOESEBUCH=true` und `CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG=true` als produktiv gesetzt.
    - [`WR-5-7-8-PRUEFBELEG-2026-12-21.md`](WR-5-7-8-PRUEFBELEG-2026-12-21.md#L5) beschreibt eine interne Prüfung ohne Produktionsausführung oder Schalteraktivierung.
-   - [`docs/kennzahlen/funktionen.json`](../kennzahlen/funktionen.json) führt `Z10` weiterhin mit `live: "nein"`, `geprueft: "nein"` (VPS-Nachweis `WR-3-NACHWEIS §12` / `B6` Widerrufbuch-Sicherung offen; siehe auch [`fn-abnahme-w13-s3-s5-z10-t11.md`](fn-abnahme-w13-s3-s5-z10-t11.md#L14)).
+   - [`docs/kennzahlen/funktionen.json`](../kennzahlen/funktionen.json) führt `Z10` weiterhin mit `live: "nein"`, `geprueft: "nein"` (VPS-Nachweis `WR-3-NACHWEIS §12` / `B6` Widerrufbuch-Sicherung offen; siehe auch [`fn-abnahme-w13-s3-s5-z10-t11.md`](fn-abnahme-w13-s3-s5-z10-t11.md#L14)). Der dort genannte `w52-e7w-notwege-mobil`-A11y-Befund (`b83a6a48a`) wurde in `bd01b1a1e` (`5584d4417`, `W13-Z10-FIX`) behoben.
 3. **Externer Penetrationstest (`E-17`, offen):** ausdrücklich getrennt vom internen Sicherheits-Codereview `WP:WR-7`.
 4. **Technische Restgrenzen:** Einzelprozess-Sperre (`H1`: genau ein Prozess je Ablage); kein Betreiberweg übers Netz (`D8` hart `403 gesperrt`); Betriebe mit weniger als zwei Leitungen ohne aktiviertes `E7-W` laufen nach `24 h` ab (`T19`).
