@@ -333,7 +333,8 @@
     "pruefung:tablet-gesamt": "vitest run pruefungen/tablet-a11y-regression.test.js pruefungen/tablet-kernansichten.test.js pruefungen/tablet-monatsplan.test.js pruefungen/e2e-tc-kopf-selektor.test.js pruefungen/w13-visb7-rest.test.js",
     "pruefung:p0-abrechnung-paritaet": "vitest run pruefungen/p0-abrechnung-paritaet.test.js pruefungen/hl05-zeit-abrechnung-edge.test.js pruefungen/hl06-tarife-rabatte-entscheid.test.js pruefungen/fc-p2-fb211-planer-zaehlung.test.js",
     "pruefung:fn-abnahme-belege": "vitest run pruefungen/fn-abnahme-belege.test.js --testTimeout=120000",
-    "pruefung:w17a-cr-niedrig-doku": "vitest run pruefungen/w17a-cr-niedrig-doku.test.js"
+    "pruefung:w17a-cr-niedrig-doku": "vitest run pruefungen/w17a-cr-niedrig-doku.test.js",
+    "pruefung:w20-defensive-integrity": "vitest run pruefungen/w20-defensive-integrity.test.js"
   },
   "dependencies": {
     "react": "^19.3.1",

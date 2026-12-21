@@ -105,6 +105,7 @@ export const startStil = () => `
   margin-left:-6px; background:var(--st-hero-an); color:var(--st-hero-ink); box-shadow:0 0 0 2px var(--st-hero);}
 .st-anz{padding:3px 9px; border-radius:var(--v4-r-pille); background:var(--st-hero-an); font-size:12px; font-weight:600;
   font-variant-numeric:tabular-nums; flex:none;}
+.st-anz.leise{color:var(--v4-text, var(--c-text));}
 .st-anz.fehlt{background:var(--v4-danger-light, var(--c-danger-light)); color:var(--v4-danger, var(--c-danger));}
 .st-werte{display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px;}
 .st-wert{padding:14px 16px; border-radius:var(--v4-r-gross); background:var(--st-hero-fl);}
@@ -113,7 +114,7 @@ export const startStil = () => `
 /* Telefon, lange Namen. Lagebild gestapelt auf volle Breite: mit flex-start wüchsen die Namen auf ihre Textlänge und schöben
    die Seite breiter. Umbrechende Reiterleisten (.seg-umbruch): lange Einheitsnamen brechen im Knopf um. */
 @media (max-width: 560px){ div.dienstliste .zeile{align-items:stretch;} }
-@media (max-width: 640px){ .seg-umbruch{min-width:0; max-width:100%;} .seg-umbruch .seg button{white-space:normal; flex-shrink:1; max-width:100%;} }
+.seg-umbruch{min-width:0; max-width:100%; overflow-x:auto;} .seg-umbruch .seg{max-width:100%; flex-wrap:wrap;} .seg-umbruch .seg button{white-space:normal; overflow-wrap:anywhere; flex-shrink:1; max-width:100%;}
 /* Telefon: drei Kacheln sind schmaler als „Eingestempelt“ – zwei nebeneinander, die letzte über die volle Breite. */
 @media (max-width: 420px){ .st-werte{grid-template-columns:repeat(2, minmax(0, 1fr));} .st-wert:last-child{grid-column:1 / -1;} }
 .st-knoepfe{display:flex; gap:10px; flex-wrap:wrap;}

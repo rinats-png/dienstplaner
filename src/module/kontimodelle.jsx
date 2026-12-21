@@ -18,10 +18,10 @@ const zahl = (x) => Number(x).toLocaleString("de-DE", { maximumFractionDigits: 2
 
 /**
  * @param {{ dienstarten: Record<string, { start: string, ende: string }>, sollWochenstunden?: number,
- *   stundenJeFreischicht?: number, start?: { tage: string[], gruppen: number, versatzTage: number, vollkonti?: boolean },
+ *   stundenJeFreischicht?: number, stichtag?: string, start?: { tage: string[], gruppen: number, versatzTage: number, vollkonti?: boolean },
  *   onUebernehmen?: (m: { tage: string[], gruppen: number, versatzTage: number }) => void }} props
  */
-export function KontiAssistent({ dienstarten, sollWochenstunden = 40, stundenJeFreischicht = 8, start, onUebernehmen }) {
+export function KontiAssistent({ dienstarten, sollWochenstunden = 40, stundenJeFreischicht = 8, stichtag, start, onUebernehmen }) {
   const [folge, setFolge] = useState((start && start.tage ? start.tage : ["F", "S", "N", "-"]).join(" "));
   const [gruppen, setGruppen] = useState(start ? start.gruppen : 4);
   const [versatz, setVersatz] = useState(start ? start.versatzTage : 1);
@@ -32,7 +32,8 @@ export function KontiAssistent({ dienstarten, sollWochenstunden = 40, stundenJeF
   const fehler = pruefeKontiModell(modell);
   const k = useMemo(() => (fehler ? null : kontiKennzahlen(modell, dienstarten)), [fehler, modell, dienstarten]);
   const vorschlag = useMemo(() => (fehler ? null : versatzVorschlag(modell.tage, modell.gruppen)), [fehler, modell]);
-  const jahr = k ? jahresabgleich(k, sollWochenstunden, stundenJeFreischicht) : null;
+  const jahr = k ? jahresabgleich(k, sollWochenstunden, stundenJeFreischicht,
+    stichtag ? { stichtag, monate: 12, modell, dienstzeiten: dienstarten } : undefined) : null;
   const hinweise = k ? kontiHinweise(k, modell) : [];
 
   return (

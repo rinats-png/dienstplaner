@@ -72,6 +72,7 @@ import { testansprueche } from "./provisionierung.mjs";
 import { bestaetigungEntfernen } from "./mailbestaetigung.mjs";
 import { standEntfernen } from "./aenderungsstand.mjs";
 import { loeschwegKontrolliertAn } from "./schalter.mjs";
+import { raumFreigabe } from "./loeschbuch.mjs";
 
 export const VERMERK = "datenschutzlauf:letzter";
 const TAG_MS = 86400000;
@@ -202,6 +203,14 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
   for (const raum of kerne) {
     vermerk.raeume += 1;
     try {
+      /* W20: Vor schreibender/löschender Verarbeitung je Raum die Löschbuch-Raumsperre prüfen (fail-closed überspringen). */
+      const freigabe = await raumFreigabe(store, raum, { ms: jetzt.getTime() });
+      if (freigabe.frei === false) {
+        const grund = `Löschbuch-Raumsperre (${freigabe.grund}) — übersprungen`;
+        vermerk.fehler.push({ raum, grund });
+        await protokoll("loeschlauf", "system", "fehler", `${raum}: ${grund}`);
+        continue;
+      }
       await unterRaumsperre(raum, async () => {
         /* 1. Aufbewahrung je Betrieb */
         const g = await bestandLesenStreng(store, raum);

@@ -18,6 +18,7 @@
 import { nachweisStand } from "./fachlogik.js";
 import { baueMitteilung } from "./zustellung.js";
 import { fDatum } from "./datum.js";
+import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 
 export const ERINNERUNG_SPERRE_TAGE = 7;
 
@@ -37,7 +38,7 @@ export function nachweisErinnerung(m, personId, qualId, o = {}) {
   const letzte = (m.nachrichten || []).filter((n) => n && n.art === "nachweisLaeuftAb" && n.bezug === bezug)
     .map((n) => Date.parse(n.erstellt || "")).filter((t) => t > 0).sort((a, b) => b - a)[0];
   if (letzte && jetzt - letzte < ERINNERUNG_SPERRE_TAGE * 86400000)
-    return { ok: false, grund: `Die letzte Erinnerung ging am ${fDatum(new Date(letzte).toISOString().slice(0, 10))} an die Person. Eine neue ist erst nach ${ERINNERUNG_SPERRE_TAGE} Tagen möglich.` };
+    return { ok: false, grund: `Die letzte Erinnerung ging am ${fDatum(betriebstag(new Date(letzte)))} an die Person. Eine neue ist erst nach ${ERINNERUNG_SPERRE_TAGE} Tagen möglich.` };
   const text = st.stand === "abgelaufen" ? `Dein Nachweis „${q.name}“ ist seit ${fDatum(st.ablauf)} abgelaufen. Bitte reiche einen neuen bei der Planung ein; bis dahin zählt die Qualifikation nicht für die Besetzung.`
     : st.stand === "laeuft_ab" ? `Dein Nachweis „${q.name}“ läuft am ${fDatum(st.ablauf)} ab (noch ${st.tage} Tage). Bitte reiche rechtzeitig einen neuen bei der Planung ein.`
     : st.nurStatus ? `Für „${q.name}“ ist noch nicht bestätigt, dass der Nachweis vorliegt. Bitte melde dich bei der Planung.`

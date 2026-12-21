@@ -47,6 +47,7 @@ import { V4_RADIEN, v4AlsAltePalette } from "../src/v4/tokens.js";
 import { regelStufe, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, fixtureBefunde, sha256, SCHNITTE, ansichtVon }
   from "./v4-radiusstufen.mjs";
 import { fruehereOhneW107 } from "./w107-nachtrag.mjs";   // W107: Verschiebung von schichtmodelle.jsx in der Fixture, genau zurückgenommen
+import { ohneW20Nachtrag } from "./w20-nachtrag.mjs";   // W20: DST-Kalendertagsdifferenz über tagNr() in testablauf.jsx
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -201,7 +202,7 @@ const ohneErststart = (datei, text) => {
 function rueckgerechnet(datei, tabelle = SELBSTTEST_ZUORDNUNG, text = lies(datei)) {
   const stellen = tabelle[datei] || [];
   let i = 0, ersetzt = 0;
-  const aus = ohneErststart(datei, text).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  const aus = ohneW20Nachtrag(datei, ohneErststart(datei, text)).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     if (!stellen.length) return m;
     const st = stellen[i++];
     if (!(st && st.stufe === stufe)) return m;   // Fehler fällt über die Prüfsumme auf

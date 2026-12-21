@@ -78,6 +78,7 @@ import { tokenAufraeumen } from "./token.mjs";
 import { unbestaetigteSelbstregistrierungenLoeschen } from "./accounts.mjs";
 import { registrierungVortag } from "./registrierung-lage.mjs";
 import { standBereinigen } from "./aenderungsstand.mjs";
+import { raumFreigabe } from "./loeschbuch.mjs";
 
 /* Laufzeit des Testbetriebs: eine Quelle für Server, Preisquelle und Oberfläche (server/lib/testbetrieb.mjs). */
 import { TESTTAGE } from "./testbetrieb.mjs";
@@ -209,7 +210,7 @@ async function kontenLesen(store, fehler) {
 export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Date(), aufbewahrungTage = AUFBEWAHRUNG_TAGE } = {}) {
   const t = jetzt instanceof Date ? jetzt.getTime() : Number(jetzt);
   /** @type {{zeit: string, geprueft: number, geloescht: string[], fehler: any[],
-   *   uebersprungen: boolean, sitzungen?: any, token?: number, unbestaetigt?: number, registrierung?: any, aenderungsstand?: any}} */
+   *   uebersprungen: boolean, sitzungen?: any, token?: number, unbestaetigt?: number, registrierung?: any, aenderungsstand?: any, einrichtungszugriff?: any}} */
   const vermerk = { zeit: new Date(t).toISOString(), geprueft: 0, geloescht: [], fehler: [],
     uebersprungen: false };
 
@@ -256,6 +257,14 @@ export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Dat
       kontenUnvollstaendig: unvollstaendig })) {
       let ergebnis;
       try {
+        /* W20: Vor jeder löschenden Verarbeitung die Löschbuch-Raumsperre prüfen (fail-closed überspringen). */
+        const freigabe = await raumFreigabe(store, raum, { ms: t });
+        if (freigabe.frei === false) {
+          const grund = `Löschbuch-Raumsperre (${freigabe.grund}) — übersprungen`;
+          vermerk.fehler.push({ raum, grund });
+          await protokoll("loeschlauf", "system", "fehler", `${raum}: ${grund}`);
+          continue;
+        }
         /* Erst die Marke, dann löschen — sonst wäre ein Teilabbruch nach
            den Konten beim nächsten Lauf nicht mehr als Löschung erkennbar. */
         await store.setJSON(LOESCHMARKE(raum), { begonnen: new Date(t).toISOString() });
@@ -326,6 +335,22 @@ export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Dat
       if (b.fehler) vermerk.fehler.push({ raum: null, grund: `Änderungsstände: ${b.fehler} nicht geprüft/gelöscht` });
     } catch (e) {
       vermerk.fehler.push({ raum: null, grund: `Änderungsstände: ${String(e && e.message || e).slice(0, 120)}` });
+    }
+    /* W20: 30-Tage-Aufbewahrungsprüfung für beendete Einrichtungsvorgänge (Vorschaumodus solange LOESCHWIRKUNG_FREIGEGEBEN=false). */
+    try {
+      const { einrichtungsAufbewahrungPruefen } = await import("../funktionen/einrichtungszugriff.mjs");
+      const ez = await einrichtungsAufbewahrungPruefen(store, { ms: t });
+      vermerk.einrichtungszugriff = {
+        modus: ez.modus,
+        loeschwirkungFreigegeben: ez.loeschwirkungFreigegeben,
+        geprueft: ez.geprueft,
+        kandidaten: ez.kandidaten.length,
+        geloescht: ez.geloescht,
+      };
+      if (ez.geloescht > 0) await protokoll("loeschlauf", "system", "erfolg", `Einrichtungszugriffe: ${ez.geloescht} bereinigt`);
+      else if (ez.kandidaten.length > 0) await protokoll("loeschlauf", "system", "vorschau", `Einrichtungszugriffe: ${ez.kandidaten.length} Kandidaten zur Bereinigung (${ez.modus})`);
+    } catch (e) {
+      vermerk.fehler.push({ raum: null, grund: `Einrichtungszugriffe: ${String(e && e.message || e).slice(0, 120)}` });
     }
     await vermerkSchreiben(store, vermerk);
     await store.delete(SPERRE).catch(() => {});

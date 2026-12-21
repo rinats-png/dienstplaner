@@ -100,7 +100,7 @@ import { randomBytes } from "node:crypto";
 import { mailNormieren, mailBrauchbar } from "./adressen.mjs";
 import { passwortPruefen, passwortAblegen } from "./passwoerter.mjs";
 import {
-  accountLesenPerMail, accountLesenPerId, anmeldungVermerken, accountAendern,
+  accountLesenPerMailStreng, accountLesenPerId, anmeldungVermerken, accountAendern,
 } from "./accounts.mjs";
 import { zweifaktorEinrichtungVerwerfen } from "./zweifaktor.mjs";
 import { rollenPflicht } from "./betreiber-zweifaktor.mjs";
@@ -226,7 +226,9 @@ async function zugangPruefen(store, { email, passwort }) {
      und das ist ein Angriff auf den Server. */
   if (!mailBrauchbar(emailNorm)) return absage("adresse");
 
-  const konto = await accountLesenPerMail(store, emailNorm).catch(() => null);
+  let konto;
+  try { konto = await accountLesenPerMailStreng(store, emailNorm); }
+  catch { return { ok: false, grund: "lesen", hinweis: HINWEIS_FAKTOR_NICHT_PRUEFBAR }; }
 
   /* Immer rechnen, dann urteilen. */
   const gegen = hatPruefwert(konto) ? konto.passwort : await blind();

@@ -58,6 +58,7 @@ import {
 } from "../lib/preise.mjs";
 import { PAKET_FREIGABEN, abrechnungsGrund, paketBuchbar, paketGekuendigtZum, pilotImZeitraum } from "../lib/paketstand.mjs";
 import { BRANCHENMODULE } from "../lib/branchenmodule.mjs";
+import { betriebstag } from "../lib/betriebszeit.mjs";
 import { abrechnungsStichtag, personAktivAm, planerEingabenFuerTarif } from "../lib/planer-zaehlung.mjs";
 
 /** Harte Maximaldauer eines kundengenehmigten Einrichtungszugriffs: exakt 4 Stunden. */
@@ -1451,6 +1452,7 @@ export default async function handler(req) {
   if (pfad === "/api/einrichtungszugriff/detail") {
     if (req.method !== "GET") return fehlerAntwort(405, "METHODE", "Nur GET erlaubt.");
     const id = url.searchParams.get("id") || "";
+    if (!ID_MUSTER.test(id)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
     return unterRaumsperre(LOCK_KEY(id), async () => {
       let v = await vorgangLesen(store, id);
       if (!v || !darfVorgangSehen(auth, v)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
@@ -1469,6 +1471,7 @@ export default async function handler(req) {
   if (pfad === "/api/einrichtungszugriff/preise") {
     if (req.method !== "GET") return fehlerAntwort(405, "METHODE", "Nur GET erlaubt.");
     const id = url.searchParams.get("id") || "";
+    if (!ID_MUSTER.test(id)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
     return unterRaumsperre(LOCK_KEY(id), async () => {
       let v = await vorgangLesen(store, id);
       if (!v || !darfVorgangSehen(auth, v)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
@@ -1515,6 +1518,7 @@ export default async function handler(req) {
     if (typeof parsed.daten.zustimmen !== "boolean") {
       return fehlerAntwort(422, "ANGABEN_FEHLEN", "Bitte ausdrücklich zustimmen oder ablehnen.");
     }
+    if (!ID_MUSTER.test(id)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
     return unterRaumsperre(LOCK_KEY(id), async () => {
       const v = await vorgangLesen(store, id);
       if (!v || !darfVorgangSehen(auth, v)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
@@ -1572,6 +1576,7 @@ export default async function handler(req) {
     const parsed = await jsonLesen(req, MAX_UPLOAD_BYTES + 64 * 1024);
     if (parsed.fehler) return parsed.fehler;
     const id = textBereinigen(parsed.daten.id, 40);
+    if (!ID_MUSTER.test(id)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
     return unterRaumsperre(LOCK_KEY(id), async () => {
       let v = await vorgangLesen(store, id);
       if (!v) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
@@ -1627,6 +1632,7 @@ export default async function handler(req) {
     const parsed = await jsonLesen(req, MAX_UPLOAD_BYTES + 64 * 1024);
     if (parsed.fehler) return parsed.fehler;
     const id = textBereinigen(parsed.daten.id, 40);
+    if (!ID_MUSTER.test(id)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
     return unterRaumsperre(LOCK_KEY(id), async () => {
       let v = await vorgangLesen(store, id);
       if (!v) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
@@ -1676,6 +1682,7 @@ export default async function handler(req) {
     const id = textBereinigen(parsed.daten.id, 40);
     const rollenEingabe = sauberesObjekt(parsed.daten.rollen);
     if (!rollenEingabe) return fehlerAntwort(422, "ANGABEN_FEHLEN", "Rollenzuordnung als Objekt erwartet.");
+    if (!ID_MUSTER.test(id)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
     return unterRaumsperre(LOCK_KEY(id), async () => {
       let v = await vorgangLesen(store, id);
       if (!v) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
@@ -1719,6 +1726,7 @@ export default async function handler(req) {
     const parsed = await jsonLesen(req, 64 * 1024);
     if (parsed.fehler) return parsed.fehler;
     const id = textBereinigen(parsed.daten.id, 40);
+    if (!ID_MUSTER.test(id)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
     return unterRaumsperre(LOCK_KEY(id), async () => {
       let v = await vorgangLesen(store, id);
       if (!v) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
@@ -1757,6 +1765,7 @@ export default async function handler(req) {
     const parsed = await jsonLesen(req, 512 * 1024);
     if (parsed.fehler) return parsed.fehler;
     const id = textBereinigen(parsed.daten.id, 40);
+    if (!ID_MUSTER.test(id)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
     return unterRaumsperre(LOCK_KEY(id), async () => {
       const v = await vorgangLesen(store, id);
       if (!v || !darfVorgangSehen(auth, v)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
@@ -1838,6 +1847,7 @@ export default async function handler(req) {
     const parsed = await jsonLesen(req, 64 * 1024);
     if (parsed.fehler) return parsed.fehler;
     const id = textBereinigen(parsed.daten.id, 40);
+    if (!ID_MUSTER.test(id)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
 
     return unterRaumsperre(LOCK_KEY(id), async () => {
       const v = await vorgangLesen(store, id);
@@ -1945,7 +1955,7 @@ export default async function handler(req) {
         };
 
         const ms = msPruef;
-        const heuteTag = jetztIso(ms).slice(0, 10);
+        const heuteTag = betriebstag(new Date(ms));
         const personIdNachPnr = new Map();
         const personIdNachMail = new Map();
         const personIdNachName = new Map();
@@ -2017,8 +2027,11 @@ export default async function handler(req) {
         });
 
         const schreibErg = await bestandSchreiben(store, v.raum, kopieBestand, { durch: `Einrichtungsübernahme (${auth.wer.name})`, erwarteterStand: g.stand });
-        if (schreibErg && schreibErg.konflikt) {
-          return fehlerAntwort(409, "BESTAND_KONFLIKT", "Der Mandantenbestand wurde zwischenzeitlich geändert. Bitte erneut bestätigen.");
+        if (!schreibErg || schreibErg.ok !== true) {
+          if (schreibErg && schreibErg.grund === "konflikt") {
+            return fehlerAntwort(409, "BESTAND_KONFLIKT", "Der Mandantenbestand wurde zwischenzeitlich geändert. Bitte erneut bestätigen.");
+          }
+          return fehlerAntwort(503, "SPEICHER_FEHLER", "Der Mandantenbestand konnte gerade nicht gespeichert werden. Bitte erneut versuchen.");
         }
 
         v.preisVorschau = aktuelleVorschau;
@@ -2048,6 +2061,7 @@ export default async function handler(req) {
     if (parsed.fehler) return parsed.fehler;
     const id = textBereinigen(parsed.daten.id, 40);
     const grund = textBereinigen(parsed.daten.grund || "Widerruf durch Kunden", 300);
+    if (!ID_MUSTER.test(id)) return fehlerAntwort(404, "NICHT_GEFUNDEN", "Einrichtungsvorgang nicht gefunden.");
 
     return unterRaumsperre(LOCK_KEY(id), async () => {
       const v = await vorgangLesen(store, id);

@@ -1685,4 +1685,76 @@ describe("FB5-01 & FB5-03 — Sonderflags, 2FA, Upload-Limit, Expiry-Race & PII-
     expect(uebern.status).toBe(409);
     expect(uebern.code).toBe("ENTWURF_BEREINIGT");
   });
+
+  it("W20: liefert 409 bei bestandSchreiben { ok: false, grund: 'konflikt' } und 503 bei sonstigem Fehler ohne Schein-Erfolg", async () => {
+    const raum = "raum-w62-konflikt";
+    await B.bestandSchreiben(store, raum, {
+      mandanten: [mandantBasis("m-k", "Konflikt GmbH", {
+        personen: [person("kl-1", "8001", "Kai", "Leitung", "kai@konflikt.example", "leitung")],
+      })],
+    }, { durch: "Test-Setup" });
+    const tBetreiber = await tokenFuer({ rolle: "betreiber", name: "BT Konflikt" });
+    const tKunde = await tokenFuer({ raum, mandantId: "m-k", personId: "kl-1", rolle: "leitung", name: "Kai Leitung" });
+
+    const anf = await anfrage("/api/einrichtungszugriff/anfragen", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: { raum, mandantId: "m-k", grund: "Konflikt-Test" },
+    });
+    const id = anf.vorgang.id;
+    await anfrage("/api/einrichtungszugriff/entscheiden", { methode: "POST", token: tKunde, rumpf: { id, zustimmen: true } });
+    await anfrage("/api/einrichtungszugriff/personal", {
+      methode: "POST",
+      token: tBetreiber,
+      rumpf: { id, format: "csv", inhalt: "personalnummer;vorname;nachname;email;einheit;standort\n8101;Nina;Neu;nina@konflikt.example;Wachdienst;Hauptsitz" },
+    });
+    await anfrage("/api/einrichtungszugriff/uebergeben", { methode: "POST", token: tBetreiber, rumpf: { id } });
+    const det = await anfrage(`/api/einrichtungszugriff/detail?id=${id}`, { token: tKunde });
+
+    let simErgebnis = { ok: false, grund: "konflikt", streit: ["kern"] };
+    vi.resetModules();
+    vi.doMock("../server/lib/bestand.mjs", async () => {
+      const echt = await vi.importActual("../server/lib/bestand.mjs");
+      return {
+        ...echt,
+        bestandSchreiben: vi.fn(async () => simErgebnis),
+      };
+    });
+    try {
+      const ezMock = await import("../server/funktionen/einrichtungszugriff.mjs");
+      ezMock._uhrSetzen(() => uhrMs);
+      const aufrufMock = async (rumpf) => {
+        const res = await ezMock.default(new Request(`http://${WIRT}/api/einrichtungszugriff/uebernehmen`, {
+          method: "POST",
+          headers: { host: WIRT, origin: `http://${WIRT}`, "content-type": "application/json", authorization: `Bearer ${tKunde}` },
+          body: JSON.stringify(rumpf),
+        }));
+        return { status: res.status, ...(await res.json()) };
+      };
+
+      const k = await aufrufMock({ id, entwurfsHash: det.vorgang.entwurfsHash, vorschauHash: det.vorgang.vorschauHash });
+      expect(k.status).toBe(409);
+      expect(k.code).toBe("BESTAND_KONFLIKT");
+
+      const nachKonflikt = await store.get(`einrichtungszugriff:${id}`, { type: "json" });
+      expect(nachKonflikt.status).toBe("uebergeben");
+      expect(nachKonflikt.uebernommenAm).toBeFalsy();
+      const auditKonflikt = await store.get(`einrichtungszugriff:audit:${id}`, { type: "json" });
+      expect(auditKonflikt.some((e) => e.aktion === "entwurf_uebernommen")).toBe(false);
+
+      simErgebnis = { ok: false, grund: "schreibfehler" };
+      const f = await aufrufMock({ id, entwurfsHash: det.vorgang.entwurfsHash, vorschauHash: det.vorgang.vorschauHash });
+      expect(f.status).toBe(503);
+      expect(f.code).toBe("SPEICHER_FEHLER");
+
+      const nachFehler = await store.get(`einrichtungszugriff:${id}`, { type: "json" });
+      expect(nachFehler.status).toBe("uebergeben");
+      const auditFehler = await store.get(`einrichtungszugriff:audit:${id}`, { type: "json" });
+      expect(auditFehler.some((e) => e.aktion === "entwurf_uebernommen")).toBe(false);
+    } finally {
+      vi.doUnmock("../server/lib/bestand.mjs");
+      vi.resetModules();
+      EZ._uhrSetzen(() => uhrMs);
+    }
+  });
 });

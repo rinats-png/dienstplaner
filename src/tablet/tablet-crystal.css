@@ -31,7 +31,7 @@
   --tc-bg: var(--v4-bg, #f0ece5);
   --tc-surface: var(--v4-flaeche, #fffbf5);
   --tc-surface-still: var(--v4-flaeche-still, #f5f1e9);
-  --tc-accent: #97462f;
+  --tc-accent: var(--v4-accent, #8f412b);
   --tc-accent-soft: #f7dece;
   --tc-on-accent: #fffaf6;
   --tc-text: var(--v4-text, #302721);
@@ -56,7 +56,7 @@
   --tc-glas-rand: rgba(151, 70, 47, 0.16);
   --tc-glas-kante: inset 0 1px 0 rgba(255, 255, 255, 0.86), inset 1px 0 0 rgba(255, 255, 255, 0.52);
   --tc-glas-schatten: 0 2px 6px rgba(48, 39, 33, 0.06), 0 14px 34px -10px rgba(48, 39, 33, 0.16);
-  --tc-nav-aktiv-bg: linear-gradient(148deg, #a84d33, #97462f 58%, #773321);
+  --tc-nav-aktiv-bg: linear-gradient(148deg, #a14930, var(--v4-accent, #8f412b) 58%, #773321);
   --tc-nav-aktiv-text: #fffaf6;
   --tc-nav-hover-bg: rgba(151, 70, 47, 0.1);
 }

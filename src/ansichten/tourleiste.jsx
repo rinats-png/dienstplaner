@@ -93,7 +93,7 @@ export function TourLeiste({ sitz, akt, gehZu }) {
   /* Auf dem Telefon beginnt die Tour eingeklappt: aufgeklappt deckt sie bis zu 85 % der Fläche
      (Browserprobe 320 px). Wer sie ausdrücklich aufklappt, behält sie aufgeklappt. */
   const schmalerSchirm = typeof window !== "undefined" && typeof window.matchMedia === "function"
-    && window.matchMedia("(max-width: 560px)").matches;
+    && window.matchMedia("(max-width: 768px), (max-height: 540px)").matches;
   const eingeklappt = (p.tour || {}).eingeklappt === undefined ? schmalerSchirm : !!(p.tour || {}).eingeklappt;
 
   /* Gemeinsamer Rahmen beider Größen: eine schwebende Karte über dem
@@ -102,7 +102,7 @@ export function TourLeiste({ sitz, akt, gehZu }) {
     position: "fixed", left: 16, right: 16, bottom: 16, zIndex: 900,
     maxWidth: eingeklappt ? 560 : 940, margin: "0 auto",
     background: C.flaeche, border: `1px solid ${C.lineStark}`, borderRadius: "var(--r-gross)",
-    overflow: "hidden", boxShadow: "var(--schatten-blatt)",
+    overflowX: "hidden", overflowY: "auto", maxHeight: "calc(100dvh - 150px)", boxShadow: "var(--schatten-blatt)",
     /* Nur ausgeblendet, nicht abgebaut: Schritt und Zustand bleiben, die Tour
        erscheint nach dem Schließen des Dialogs an derselben Stelle. */
     display: dialogOffen ? "none" : undefined,

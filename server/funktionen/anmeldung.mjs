@@ -461,7 +461,7 @@ function faktorAbsage(e) {
     z.headers.set("set-cookie", keksWeg());
     return z;
   }
-  if (g.startsWith("faktor-"))
+  if (g === "lesen" || g.startsWith("faktor-"))
     return antwort({ ok: false, fehler: "nicht-moeglich", zweifaktor: "nicht-pruefbar", hinweis: e.hinweis }, 503, weg);
   return null;
 }

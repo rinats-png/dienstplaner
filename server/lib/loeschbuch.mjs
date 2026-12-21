@@ -72,6 +72,7 @@ import path from "node:path";
 import { ENTWICKLUNGSUMGEBUNGEN } from "./umgebung.mjs";
 import { loeschwegKontrolliertAn } from "./schalter.mjs";
 import { anwendungVermerken, angewandtSeit, leseFolgeVon } from "./anwendungsfolge.mjs";
+import { betriebstag } from "./betriebszeit.mjs";
 
 export const LOESCHBUCH_DATEI = "loeschungen.json";
 export const AUSNAHME_DATEI = "loeschbuch-ausnahmen.json";
@@ -194,7 +195,7 @@ export function loeschbuchPruefen(o, pfeffer) {
  * Einen Eintrag anhängen (nur hinzufügen). Steht dasselbe Ziel derselben Art schon im Buch: nichts (idempotent).
  * @returns {boolean} neu?
  */
-export function eintragAnhaengen(b, e, am = new Date().toISOString().slice(0, 10), pfeffer = undefined) {
+export function eintragAnhaengen(b, e, am = betriebstag(), pfeffer = undefined) {
   if (!ARTEN.includes(e.art)) throw new LoeschbuchFehler("Unbekannte Art eines Löscheintrags.");
   if (e.art === "loeschlauf" && !TAG.test(String(e.tag))) throw new LoeschbuchFehler("Löschlauf ohne gültigen Tag.");
   const k = kennungen(b, e, pfeffer);
@@ -581,7 +582,7 @@ export async function loeschungenVermerken(store, liste) {
         if (!vorher.has(raum)) vorher.set(raum, eintraegeDesRaums(b, raum).length);
       }
       let zahl = 0;
-      const heute = new Date().toISOString().slice(0, 10);
+      const heute = betriebstag();
       for (const e of alle) if (eintragAnhaengen(b, e, heute)) zahl++;
       if (zahl) await loeschbuchSchreiben(verz, b);
       /* Der Stand je Raum wächst mit — die Ablage, die diese Löschung schon trägt, kennt den Eintrag. Nur, wenn sie
@@ -650,11 +651,11 @@ export async function ausnahmeFreigeben({ store, raum, betreiberCode, zweifaktor
   if (typeof grund !== "string" || grund.trim().length < 10) return { ok: false, grund: "begruendung" };
   if (!/^\d{6}$/.test(String(zweifaktor || ""))) return { ok: false, grund: "zweifaktor" };
   const { ablageSchluessel } = await import("./codes.mjs");
-  const { kontoLesen } = await import("./konten.mjs");
+  const { kontoLesenStreng } = await import("./konten.mjs");
   const { betreiberZweifaktorId } = await import("./betreiber-zweifaktor.mjs");
   const { zweifaktorPruefen } = await import("./zweifaktor.mjs");
   const s = ablageSchluessel(String(betreiberCode || "").trim());
-  const konto = await kontoLesen(store, s).catch(() => null);
+  const konto = await kontoLesenStreng(store, s).catch(() => null);
   if (!konto || konto.gesperrt || konto.rolle !== "betreiber") return { ok: false, grund: "betreibercode" };
   const p = await zweifaktorPruefen(store, betreiberZweifaktorId(s), { code: String(zweifaktor), nachweisErlaubt: false, ms });
   if (!p.ok || p.art !== "totp") return { ok: false, grund: "zweifaktor" };
@@ -884,7 +885,7 @@ async function anwenden(store, b, raum) {
        Stand nachziehen (auch ohne Änderung am Bestand). */
     const { nachweiseNachfuehren } = await import("./einsatz-nachweis-ablage.mjs");
     const { planhistorieNachfuehren, planhistorieAendern } = await import("./planhistorie.mjs");
-    const heute = new Date().toISOString().slice(0, 10);
+    const heute = betriebstag();
     const { rueckmeldungenNachfuehren, rueckmeldungenAendern } = await import("./rueckmeldung.mjs");
     let historie = 0, meldungen = 0;
     for (const m of Array.isArray(r.bestand.mandanten) ? r.bestand.mandanten : []) {

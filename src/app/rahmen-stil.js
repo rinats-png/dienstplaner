@@ -177,6 +177,11 @@ html:has(.m-kopf){scroll-padding-top:76px;}
   .sw-root.fokus .seitenleiste{transform:translateX(calc(-100% - 2 * var(--leiste-rand))); visibility:hidden;
     transition:transform .24s cubic-bezier(.4,0,.2,1), visibility 0s linear .24s;}
   .sw-root.fokus .leiste-knopf{display:none;}
+  /* W20 (D2-03): Tourleiste auf Desktop am Inhaltsbereich ausrichten, nie über der Seitenleiste. */
+  .sw-root .tourleiste{left:calc(var(--leiste-b) + 2 * var(--leiste-rand) + 16px) !important;}
+  .sw-root.fokus .tourleiste{left:16px !important;}
+  .sw-root .tc-shell[data-layout="rail"] .tourleiste{left:calc(var(--tc-rail-schmal, 72px) + 30px) !important;}
+  .sw-root .tc-shell[data-layout="rail"]:has(.tc-nav-rail[data-offen="ja"]) .tourleiste{left:calc(var(--tc-rail-breit, 252px) + 30px) !important;}
   .seitenleiste .snav{padding:14px 12px 20px;}
   .seitenleiste .bereiche{display:flex; flex-direction:column; align-items:stretch; gap:4px; padding:0; border:0; background:transparent;
     box-shadow:none; overflow:visible;}

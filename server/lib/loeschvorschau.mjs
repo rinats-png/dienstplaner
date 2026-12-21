@@ -27,9 +27,10 @@ export const GEZAEHLT = Object.freeze({
   rueckmeldungen: ["rueckmeldung"],
   weitere: ["stand", "journal-beiseite", "beiseite", "push", "zustellung", "unzustellbar", "mailbest", "importerledigt",
     "feedperson", "erstleitung-marke", "erstleitung-regime",
-    "fruehere-kennungen", "einladungsstapel"],
+    "fruehere-kennungen", "einladungsstapel", "ausfallkette"],
 });
-export const FLUECHTIG = Object.freeze(["zustellclaim", "zustellwarte", "zustellquote", "mailbestcode", "teilanfrage", "brist", "bragg", "aenderungsstand", "datenrettung"]);
+export const FLUECHTIG = Object.freeze(["zustellclaim", "zustellwarte", "zustellquote", "mailbestcode", "teilanfrage", "brist", "bragg", "aenderungsstand", "datenrettung",
+  "ausfallwarte", "ausfallclaim", "ausfallmeta"]);
 /* Schlüssel ohne Raum im Namen: am Feld des Eintrags erkannt, wie in raumloeschung.mjs. */
 const NACH_FELD = [["feed:", "bestand"], ["identitaetsklaerung:", "raum"], ["personenverknuepfung:", "raum"], ["personentrennung:", "raum"],
   ["einladung:", "raum"], ["rueckrufweg:", "raum"], ["vertretung:", "raum"]];

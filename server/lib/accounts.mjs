@@ -526,6 +526,19 @@ export async function accountLesenPerMail(store, email) {
   return a || null;
 }
 
+/** Wie accountLesenPerMail, reicht aber Ablagefehler weiter (damit Anmeldung 503 statt 401 liefert). */
+export async function accountLesenPerMailStreng(store, email) {
+  const m = mailNormieren(email);
+  if (!mailBrauchbar(m)) return null;
+  const neu = neuHash(m);
+  if (neu) {
+    const a = await store.get(ACCOUNT + neu, { type: "json" });
+    if (a) return a;
+  }
+  const a = await store.get(ACCOUNT + altHash(m), { type: "json" });
+  return a || null;
+}
+
 /**
  * Account zu einer Kennung — über den Zeiger, nicht über eine Suche:
  * `list()` über alle Accounts wäre bei jedem Zugriff ein Verzeichnislauf.

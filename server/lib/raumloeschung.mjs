@@ -342,6 +342,40 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
   /* Stapeleinladung (einladung-stapel.mjs): Zustand der Warteschlange der Leitung gehört zum Raum. */
   await praefixWeg(`einladungsstapel:${encodeURIComponent(raum)}:`);
 
+  /* W20 (Art. 17): Ausfallkette, Warteschlange, Claims und Rotations-Metadaten des Raums. */
+  await praefixWeg(`ausfallkette:${raum}:`);
+  await praefixWeg(`ausfallwarte:${raum}:`);
+  await praefixWeg(`ausfallclaim:${raum}:`);
+  await praefixWeg(`ausfallmeta:${raum}:`);
+
+  /* W20 (Art. 17): Einrichtungsvorgänge samt Audit und Indexeintrag des Raums. */
+  try {
+    const ezIndexKey = "einrichtungszugriff:index";
+    const ezAuditPraefix = "einrichtungszugriff:audit:";
+    const ezIds = new Set();
+    const { blobs } = await store.list({ prefix: "einrichtungszugriff:" });
+    for (const b of blobs) {
+      if (b.key === ezIndexKey || b.key.startsWith(ezAuditPraefix)) continue;
+      let v = null;
+      try { v = await store.get(b.key, { type: "json" }); }
+      catch (e) { fehler.push({ schluessel: b.key, grund: grundVon(e) }); continue; }
+      if (v && v.raum === raum) ezIds.add(typeof v.id === "string" && v.id ? v.id : b.key.slice("einrichtungszugriff:".length));
+    }
+    if (ezIds.size) {
+      for (const id of ezIds) {
+        await weg(`${ezAuditPraefix}${id}`);
+        await weg(`einrichtungszugriff:${id}`);
+      }
+      await unterRaumsperre(ezIndexKey, async () => {
+        const idx = await store.get(ezIndexKey, { type: "json" });
+        if (Array.isArray(idx) && idx.some((id) => ezIds.has(id))) {
+          await store.setJSON(ezIndexKey, idx.filter((id) => !ezIds.has(id)));
+          geloescht++;
+        }
+      });
+    }
+  } catch (e) { fehler.push({ schluessel: "einrichtungszugriff:*", grund: grundVon(e) }); }
+
   /* 4b. V21: Einladungen des Raums. Ein offenes Token ist ein Zugang in Wartestellung: Blieb es liegen, ließ es sich nach
      einer Neuanlage unter demselben Namen (gleiche Betriebs- und Personenkennung, Frist sieben Tage) noch einlösen.
      Zuerst die Token (am Inhalt erkannt, auch ohne Listeneintrag), dann je Eintrag Vermerke und Laufnummer, der Eintrag
@@ -386,6 +420,33 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
       }
     } catch (e) { fehler.push({ schluessel: praefix + "*", grund: grundVon(e) }); }
   }
+
+  /* W20 (Art. 17): Kontowiederherstellungs-Verlustfälle und Träger-Verweise des Raums.
+     Zuerst die Verweise löschen, solange die Verlustfälle den Raumbezug noch tragen (sicher bei Wiederholung). */
+  try {
+    const fallKeys = [];
+    const fallIds = new Set();
+    const traegerIds = new Set();
+    const { blobs } = await store.list({ prefix: "verlustfall:" });
+    for (const b of blobs) {
+      let f = null;
+      try { f = await store.get(b.key, { type: "json" }); }
+      catch (e) { fehler.push({ schluessel: b.key, grund: grundVon(e) }); continue; }
+      if (f && f.traeger && f.traeger.raum === raum) {
+        fallKeys.push(b.key);
+        if (typeof f.fall === "string" && f.fall) fallIds.add(f.fall);
+        if (typeof f.traeger.id === "string" && f.traeger.id) traegerIds.add(f.traeger.id);
+      }
+    }
+    for (const tid of traegerIds) {
+      const tk = `verlustfall-traeger:${tid}`;
+      let z = null;
+      try { z = await store.get(tk, { type: "json" }); }
+      catch (e) { fehler.push({ schluessel: tk, grund: grundVon(e) }); continue; }
+      if (z && typeof z.fall === "string" && fallIds.has(z.fall)) await weg(tk);
+    }
+    for (const fk of fallKeys) await weg(fk);
+  } catch (e) { fehler.push({ schluessel: "verlustfall:*", grund: grundVon(e) }); }
 
   /* 5. Der Vermerk in der Nachfassliste */
   try {

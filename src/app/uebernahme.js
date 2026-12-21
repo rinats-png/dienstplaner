@@ -15,6 +15,7 @@
 
 import { personalnummerNorm, fruehereNummern } from "../../server/lib/personalnummer.mjs";
 import { bestaetigtText } from "../../server/lib/pruefstand.mjs";
+import { heute as heuteBerlin } from "../lib/datum.js";
 
 const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const gleich = (a, b) => {
@@ -61,7 +62,7 @@ export function meinStandAngleichen(meiner, server, zugang, o = {}) {
   const voll = !!zugang && VOLL.includes(String(zugang.rolle));
   const ich = voll && zugang.person !== null && zugang.person !== undefined && String(zugang.person) !== ""
     ? String(zugang.person) : null;
-  const heute = o.heute || new Date().toISOString().slice(0, 10);
+  const heute = o.heute || heuteBerlin();
   const mandanten = meiner.mandanten.map((m) => {
     const s = m && server.mandanten.find((x) => x && x.id === m.id);
     if (!s) return m;

@@ -109,6 +109,7 @@ import { ohneDemo34 } from "./demo34-nachtrag.mjs";   // App.jsx „Demo-Bestand
 import { ohneEinrichtung1213 } from "./einrichtung1213-nachtrag.mjs";
 import { ohneAnwT031 } from "./anw-t03-1-nachtrag.mjs";   // ANW-T03-1: Absage im Blatt (App.jsx, ui/leisten.jsx), Kommentar dort
 import { ohneW197Nachtrag } from "./w197-nachtrag.mjs";   // W197 B4: tourleiste.jsx ohne Selbststart ohne Personenbezug, +2 Zeilen, Kommentar dort   // W196 (F31 b): App.jsx Grundfeld für den Plan-Nachtrag, +29 Zeilen, Kommentar dort
+import { ohneW20Nachtrag } from "./w20-nachtrag.mjs";   // W20: tourleiste.jsx (D2-02) + gestalt/bausteine.jsx (D2-04)
 import { ohneVisFix1 } from "./w-vis-fix-1-nachtrag.mjs";   // W-VIS-FIX-1: tourleiste.jsx noprint-Klasse für @media print
 import { ohneW4VisPolish } from "./w4-vis-polish-nachtrag.mjs";   // W4-VIS-POLISH (B3-F04/B3-F10)
 import { ohneWCrystalA } from "./w-crystal-a-nachtrag.mjs";   // W-CRYSTAL-A: Kopierdialog, RueckfrageHost, sys-theme-sync-webgl
@@ -341,7 +342,7 @@ const ohneTabFix3 = (datei, text) => (datei !== "src/App.jsx" ? text : TAB_FIX_3
   if (t.split(neu).length !== 2) throw new Error("TAB-FIX-3-Stelle in src/App.jsx nicht genau einmal");
   return t.replace(neu, () => alt);
 }, text));
-function rueckgerechnet(datei, tabelle = QUERSCHNITT2_ZUORDNUNG, text = ohneCr04Vis(datei, ohneCrystalSchale(datei, ohneP0BausteineDisabled(datei, ohneP0aReifeNachtrag(datei, ohneCrystal15R8R1(datei, ohneCrystal15Marke(datei, ohneTablet(datei, ohneTabFix3(datei, ohneCr12LegacyCss(datei, ohneFcColormixRest(datei, ohneFb71011(datei, ohneFb704Inert(datei, ohneWCrystalB(datei, ohneWCrystalA(datei, ohneVisFix1(datei, ohneW4VisPolish(datei, lies(datei)))))))))))))))))) {
+function rueckgerechnet(datei, tabelle = QUERSCHNITT2_ZUORDNUNG, text = ohneW20Nachtrag(datei, ohneCr04Vis(datei, ohneCrystalSchale(datei, ohneP0BausteineDisabled(datei, ohneP0aReifeNachtrag(datei, ohneCrystal15R8R1(datei, ohneCrystal15Marke(datei, ohneTablet(datei, ohneTabFix3(datei, ohneCr12LegacyCss(datei, ohneFcColormixRest(datei, ohneFb71011(datei, ohneFb704Inert(datei, ohneWCrystalB(datei, ohneWCrystalA(datei, ohneVisFix1(datei, ohneW4VisPolish(datei, lies(datei))))))))))))))))))) {
   text = ohneW42SheetA11y(datei, ohneFb703Dialogfokus(datei, text));
   text = ohneTextabstand1213(datei, ohneLuecken1212(datei, ohneMeldung1213(datei, ohneKleinkram1213(datei, ohneTelefon1213(datei, ohneStempelhinweis(datei, ohneMeldungen1213(datei, ohneRueckmeldungen(datei, ohneIstZeiten1214(datei, ohneUngeprueftKennzeichnung(datei, text))))))))));
   const stellen = tabelle[datei] || [];

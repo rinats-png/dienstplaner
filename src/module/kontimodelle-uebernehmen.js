@@ -174,6 +174,7 @@ export function KontiErgaenzung({ k, dienstarten, pflegeAn = schichtmodellPflege
     && !!k.akt && typeof k.akt.setzeSchichtmodelle === "function";
   const vorbehalt = vorlaeufigeVorgaben(k.m, p);
   const rechner = h(KontiAssistent, { dienstarten, sollWochenstunden: p.sollWochenstunden, stundenJeFreischicht: p.stundenJeFreischicht,
+    stichtag: k && k.heute,
     onUebernehmen: kann ? (x) => { setVorlage(x); setName(kontiName(x)); setMeldung(null); } : undefined });
   const ausgleichHinweis = vorlage ? kontiAusgleichsHinweis(vorlage, dienstarten, p, k && k.heute) : null;
   const assistent = vorbehalt ? h("div", { style: { display: "grid", gap: 8 } },

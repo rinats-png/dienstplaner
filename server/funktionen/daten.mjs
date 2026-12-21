@@ -873,8 +873,18 @@ async function behandeln(req, context, ctx) {
         }
       }
       const alphabet = "ACDEFGHJKLMNPQRTUVWXY34679";
-      const block = () => Array.from(randomBytes(4))
-        .map((b) => alphabet[b % alphabet.length]).join("");
+      const grenze = Math.floor(256 / alphabet.length) * alphabet.length; // 234 = 9 × 26, ohne Modulo-Verzerrung
+      const block = () => {
+        let out = "";
+        while (out.length < 4) {
+          for (const b of randomBytes(8)) {
+            if (b >= grenze) continue;
+            out += alphabet[b % alphabet.length];
+            if (out.length === 4) break;
+          }
+        }
+        return out;
+      };
       const erzeugt = [];
       /* A-3 (lib/erstleitung.mjs): Ein Leitungscode ohne Person für einen Betrieb OHNE Personen, im Fenster der
          Ersteinrichtung, ist ein Erstanmeldecode — nur er legt bei der ersten Anmeldung die Leitungsperson an. */
