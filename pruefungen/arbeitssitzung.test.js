@@ -664,10 +664,11 @@ describe("Jeder produktive Zugriffspfad prüft mit", () => {
     /* W62-W68 (19.12.2026): einrichtungszugriff.mjs, grosskunden.mjs, qa-testausgang.mjs, rabatte.mjs, tarifwechsel.mjs, zahlungsstatus.mjs
        lesen alle über arbeitssitzungLesen (kein sitzungLesen, kein t:-Schlüssel). */
     /* P0-B (19./20.12.2026): dienstmodell.mjs liest die Sitzung über arbeitssitzungLesen. */
+    /* P27-2 (21.12.2026): preisverwaltung.mjs liest die Sitzung über arbeitssitzungLesen. */
     expect(leser.sort()).toEqual(["altplan.mjs", "ausfallvorschlag.mjs", "daten.mjs", "dienstmodell.mjs", "einladung-stapel.mjs", "einladung.mjs",
       "einrichtungszugriff.mjs", "einsatzauswertung.mjs", "erklaerer.mjs", "fragendaten.mjs", "governance.mjs", "grosskunden.mjs",
       "gutachten.mjs", "hilfe.mjs", "import.mjs", "kalender.mjs", "lage.mjs", "nachrichtenwerkstatt.mjs", "planaenderungen.mjs",
-      "planhistorie.mjs", "qa-testausgang.mjs", "rabatte.mjs", "rueckmeldung.mjs", "tarifwechsel.mjs", "vertretung.mjs",
+      "planhistorie.mjs", "preisverwaltung.mjs", "qa-testausgang.mjs", "rabatte.mjs", "rueckmeldung.mjs", "tarifwechsel.mjs", "vertretung.mjs",
       "zahlungsstatus.mjs", "zustellung.mjs"]);
     expect(roh, "Dateien, die eine Sitzung auf dem alten Weg lesen").toEqual([]);
     /* Und die Primitive gibt es genau einmal. */
