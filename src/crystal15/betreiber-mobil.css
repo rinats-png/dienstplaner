@@ -398,14 +398,43 @@ html[data-v4-app] .unterleiste nav[aria-label="Ansichten in Betreiberkonsole"]::
   }
 }
 
-/* VISB7-F04: Aufgeklapptes TarifwechselFormular als eigene Zeile unter der Mandanten-Kopfzeile umbrechen. */
+/* VISB7-F04 / W15-CR-REST-2: Aufgeklapptes TarifwechselFormular als eigene Zeile über die volle Breite unter der Aktionszeile ausrichten. */
 .c15-bm-seite .karte > div:first-child > div:last-child:has(> section[aria-label^="Tarifwechsel "]) {
-  flex-basis: 100%;
+  flex: 1 0 100%;
+  width: 100%;
+  min-width: 0;
 }
 
 .c15-bm-seite .karte > div:first-child > div:last-child > section[aria-label^="Tarifwechsel "] {
+  flex: 1 0 100%;
   width: 100%;
-  max-width: 460px;
+  max-width: 100% !important;
+  min-width: 0;
   margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--v4-line-soft);
   order: 10;
+  box-sizing: border-box;
+}
+
+.c15-bm-seite .karte > div:first-child > div:last-child > section[aria-label^="Tarifwechsel "] > * {
+  min-width: 0;
+}
+
+.c15-bm-seite .karte > div:first-child > div:last-child > section[aria-label^="Tarifwechsel "] :is(.inp, .sel) {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+@media (min-width: 768px) {
+  .c15-bm-seite .karte > div:first-child > div:last-child > section[aria-label^="Tarifwechsel "] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .c15-bm-seite .karte > div:first-child > div:last-child > section[aria-label^="Tarifwechsel "] > [role="alert"],
+  .c15-bm-seite .karte > div:first-child > div:last-child > section[aria-label^="Tarifwechsel "] > div:last-child {
+    grid-column: 1 / -1;
+  }
 }

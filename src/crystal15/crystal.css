@@ -624,3 +624,24 @@ html[data-v4-aktiv] body {
   max-width: 100%;
   box-sizing: border-box;
 }
+
+/* W15-CR-REST-2 (VISB7-F10-REST): Einstiegs-Fußlinks („Ich habe einen Zugangscode“,
+   „Ich habe eine Einladung“, „Betreiberkonsole“) auf derselben Mittelachse wie KontoEinstieg
+   ausrichten; aufgeklapptes Einladungsformular bleibt innen linksbündig. */
+.c15-hintergrund > main > div > button {
+  display: block;
+  width: fit-content;
+  margin: 0 auto;
+  text-align: center;
+}
+.c15-hintergrund > main > div > div:has(> button[aria-expanded]) {
+  margin-left: auto;
+  margin-right: auto;
+  text-align: center;
+}
+.c15-hintergrund > main > div > div:has(> button[aria-expanded]) > div {
+  text-align: left;
+}
+.c15-hintergrund > main > div > div:not(.v4-karte):not([data-konto-einstieg]):not([data-verifizieren]):not([data-zuruecksetzen]):has(> button:only-child):has(+ nav[aria-label="Rechtliche Hinweise"]) {
+  text-align: center;
+}
