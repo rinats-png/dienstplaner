@@ -34,10 +34,10 @@ export const NACHTRAG_W_CRYSTAL_A = Object.freeze({
       '',
     ],
   ]),
-  /* W3-CLEAN-HYG (FB4-15): reiner Kommentarhinweis im Dateikopf (0 Code-Änderungen). */
+  /* W3-CLEAN-HYG (FB4-15) / W9-FB4-15: reiner Kommentarhinweis im Dateikopf (0 Code-Änderungen, Zeilenzahl unverändert). */
   "src/ansichten/intelligence/KiAntwort.jsx": Object.freeze([
     [
-      '   INTELLIGENCE-OBERFLÄCHE — „KiAntwort“ (WP-I17) — UNVERDRAHTETES LEGACY-GERÜST (FB4-15)\n\n   Zeigt eine Gateway-Antwort direkt an: der Zustand wird aus der Antwort\n   abgeleitet (anzeige.js), nicht vom Aufrufer gewählt. Rollensicht, Kennzeichnung,\n   Rückfall-Hinweis und Textmaskierung kommen aus KiEntwurf. 0 Aufrufer im\n   Produktcode; bleibt nur für WP-I17-/Browser-Abnahmetests und\n   werkzeug/v4-inventar.mjs erhalten. Keine Konsolenausgabe, kein Netz.',
+      '   INTELLIGENCE-OBERFLÄCHE — „KiAntwort“ (WP-I17) — UNVERDRAHTETES LEGACY-GERÜST (FB4-15)\n\n   Zeigt eine Gateway-Antwort direkt an: der Zustand wird aus der Antwort\n   abgeleitet (anzeige.js), nicht vom Aufrufer gewählt. Rollensicht, Kennzeichnung,\n   Rückfall-Hinweis und Textmaskierung kommen aus KiEntwurf. 0 Aufrufer im Produktcode;\n   inaktiv (nur WP-I17-/Browser-Tests, v4-inventar.mjs); keine Konsolenausgabe, kein Netz.\n   Aktive Wege: /api/erklaerer, /api/ausfallvorschlag, /api/planaenderungen, /api/fragendaten, /api/gutachten, /api/governance, /api/nachrichtenwerkstatt, /api/hilfe/frage.',
       '   INTELLIGENCE-OBERFLÄCHE — „KiAntwort“ (WP-I17)\n\n   Zeigt eine Gateway-Antwort direkt an: der Zustand wird aus der Antwort\n   abgeleitet (anzeige.js), nicht vom Aufrufer gewählt. Rollensicht, Kennzeichnung,\n   Rückfall-Hinweis und Textmaskierung kommen aus KiEntwurf. Nicht eingehängt.\n   Keine Konsolenausgabe, kein Netz.',
     ],
   ]),

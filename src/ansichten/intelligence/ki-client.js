@@ -8,6 +8,9 @@
    hat 0 Aufrufer im Produktcode und bleibt allein für WP-I17-/V4-Tests erhalten
    (abgesichert in pruefungen/intelligence-oberflaeche.test.js).
    Die Pfade sind ein historischer Entwurf (wpI-offene-fragen.md).
+   Aktive Wege: /api/erklaerer, /api/ausfallvorschlag, /api/planaenderungen,
+   /api/fragendaten, /api/gutachten, /api/governance, /api/nachrichtenwerkstatt,
+   /api/hilfe/status, /api/hilfe/frage (siehe server/funktionen/).
 
    INVARIANTEN
    C1  Jede Anfrage geht an einen Pfad unter /ki — nie an eine absolute Adresse.

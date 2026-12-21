@@ -285,6 +285,27 @@ describe("Quelltext der Oberfläche (statisch)", () => {
     laufen(srcWurzel);
     expect(treffer).toEqual([]);
   });
+  it("W9-FB4-15: keine toten /ki/*-Literale oder Legacy-Importe in aktiven Modulen (src/, server/)", () => {
+    const legacy = new Set(["ki-client.js", "KiEntwurf.jsx", "KiAntwort.jsx", "anzeige.js", "texte.js", "useKiVorgang.js"]);
+    const wurzeln = [path.resolve(ORDNER, "..", ".."), path.join(WURZEL, "server")];
+    const treffer = [];
+    const laufen = (dir) => {
+      for (const eintrag of readdirSync(dir, { withFileTypes: true })) {
+        const voll = path.join(dir, eintrag.name);
+        if (eintrag.isDirectory()) laufen(voll);
+        else if (/\.(js|jsx|mjs)$/.test(eintrag.name)) {
+          if (dir === ORDNER && legacy.has(eintrag.name)) continue;
+          const q = ohneKommentare(readFileSync(voll, "utf8"));
+          const importMuster = dir === ORDNER
+            ? /(?:from\s+|import\s*\(|import\s+)["'][^"']*(?:ki-client|KiEntwurf|KiAntwort|\.\/anzeige)(?:\.(?:js|jsx|mjs))?["']/
+            : /(?:from\s+|import\s*\(|import\s+)["'][^"']*(?:ki-client|KiEntwurf|KiAntwort|intelligence\/anzeige)(?:\.(?:js|jsx|mjs))?["']/;
+          if (importMuster.test(q) || /["'`]\/ki(?:\/|["'`])/.test(q)) treffer.push(path.relative(WURZEL, voll));
+        }
+      }
+    };
+    for (const w of wurzeln) laufen(w);
+    expect(treffer).toEqual([]);
+  });
   it("keine Texte mit Preis, Token oder Modellbezug", () => {
     const alles = JSON.stringify([KI_TEXTE, KI_FEHLERTEXTE]);
     expect(alles).not.toMatch(/token|euro|€|\$|preis|modell|anbieter/i);
