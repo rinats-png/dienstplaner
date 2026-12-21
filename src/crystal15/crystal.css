@@ -626,20 +626,23 @@ html[data-v4-aktiv] body {
 }
 
 /* W15-CR-REST-2 (VISB7-F10-REST): Einstiegs-Fußlinks („Ich habe einen Zugangscode“,
-   „Ich habe eine Einladung“, „Betreiberkonsole“) auf derselben Mittelachse wie KontoEinstieg
-   ausrichten; aufgeklapptes Einladungsformular bleibt innen linksbündig. */
-.c15-hintergrund > main > div > button {
+   „Ich habe eine Einladung“, „Betreiberkonsole“) exakt über ihre Geschwisteranker in
+   src/main.jsx auf derselben Mittelachse wie KontoEinstieg ausrichten; fremde direkte
+   Buttons/Aufklapp-Container bleiben unberührt, das geöffnete Einladungsformular linksbündig. */
+.c15-hintergrund > main > div > label:has(> input[type="checkbox"]) + button:not([class]):has(+ p + div > button:not([class])[aria-expanded]):has(~ nav[aria-label="Rechtliche Hinweise"]) {
   display: block;
   width: fit-content;
   margin: 0 auto;
   text-align: center;
 }
-.c15-hintergrund > main > div > div:has(> button[aria-expanded]) {
+.c15-hintergrund > main > div > div:not(.v4-karte):not([data-konto-einstieg]):not([data-verifizieren]):not([data-zuruecksetzen]):has(> button:not([class])[aria-expanded]):has(+ [data-konto-einstieg] + div > button:not([class]):only-child):has(+ [data-konto-einstieg] + div + nav[aria-label="Rechtliche Hinweise"]),
+.c15-hintergrund > main > div > [data-konto-einstieg] + div:not(.v4-karte):not([data-verifizieren]):not([data-zuruecksetzen]):has(> button:not([class])[aria-expanded]):has(+ div > button:not([class]):only-child):has(+ div + nav[aria-label="Rechtliche Hinweise"]) {
   margin-left: auto;
   margin-right: auto;
   text-align: center;
 }
-.c15-hintergrund > main > div > div:has(> button[aria-expanded]) > div {
+.c15-hintergrund > main > div > div:not(.v4-karte):not([data-konto-einstieg]):not([data-verifizieren]):not([data-zuruecksetzen]):has(> button:not([class])[aria-expanded]):has(+ [data-konto-einstieg] + div > button:not([class]):only-child):has(+ [data-konto-einstieg] + div + nav[aria-label="Rechtliche Hinweise"]) > div,
+.c15-hintergrund > main > div > [data-konto-einstieg] + div:not(.v4-karte):not([data-verifizieren]):not([data-zuruecksetzen]):has(> button:not([class])[aria-expanded]):has(+ div > button:not([class]):only-child):has(+ div + nav[aria-label="Rechtliche Hinweise"]) > div {
   text-align: left;
 }
 .c15-hintergrund > main > div > div:not(.v4-karte):not([data-konto-einstieg]):not([data-verifizieren]):not([data-zuruecksetzen]):has(> button:only-child):has(+ nav[aria-label="Rechtliche Hinweise"]) {
