@@ -753,7 +753,9 @@ describe("TEST M (REQ-055) — Alle 12 Branchenmodule als echte Constraints in P
       mSim.dienstarten.push({ id: "PO1", name: "Posten", kurz: "PT", start: "06:00", ende: "14:00", posten: true });
       const sim = simuliereDienstmodell(mSim, bestandAlsModell(mSim), { stichtag: MORGEN, horizont: "monat", seed: SEED, subSeeds: 2 });
       expect(sim.besetzung.postenNichtSimuliert).toBe(1);
-      eintrag("posten", "constraint_bei_regelwert", "nicht_simuliert_ausgewiesen", "constraint_und_score", "P0-B weist postenNichtSimuliert=1 explizit aus");
+      expect(sim.besetzung.objektPostenNichtSimuliert).toBe(1);
+      expect(sim.besetzung.postenNichtSimuliertGrund).toMatch(/1 Posten-Dienstart\(en\) .* 1 objektbezogene\(r\) Posten/);
+      eintrag("posten", "constraint_bei_regelwert", "nicht_simuliert_ausgewiesen", "constraint_und_score", "P0-B weist postenNichtSimuliert=1, objektPostenNichtSimuliert=1 und Ausschlussgrund explizit aus");
     }
 
     // 2. wachbuch (Sicherheit — Dokumentationsmodul)

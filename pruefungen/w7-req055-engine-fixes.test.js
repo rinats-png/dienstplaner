@@ -11,6 +11,7 @@ import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { pruefeRegel } from "../server/lib/regelbaukasten.mjs";
 import { ersatzKandidaten, KANDIDATEN_MAX } from "../server/lib/engine/ersatzfakten.mjs";
 import { berechneKandidatenRangliste } from "../server/lib/ausfallkette.mjs";
+import { simuliereDienstmodell } from "../server/lib/engine/dienstmodell-simulator.mjs";
 
 const EIN = "2026-10-01T08:00:00.000Z";
 const TAG = "2026-12-07";
@@ -236,5 +237,81 @@ describe("DRIFT-REQ042-KANDIDATEN-MAX — FIFO-Fairness vor Abschneiden auf KAND
       geblocktePersonen: geblockt,
     });
     expect(rang.map((x) => x.personId)).toEqual(["k13", "k14", "k15", "k16", "k17", "k18", "k19", "k20", "k21", "k22"]);
+  });
+});
+
+describe("REQ-055 / P0-B — Expliziter Posten-Ausschlussvertrag in simuliereDienstmodell", () => {
+  const basisBetrieb = (extra = {}) => ({
+    id: "m-posten-sim",
+    name: "Objektschutz Test",
+    bundesland: "HE",
+    anker: "2026-12-07",
+    zyklus: { wochen: 1, tage: ["F", "F", "F", "F", "F", "-", "-"] },
+    einheiten: [{ id: "e1", name: "Team A", versatzTage: 0 }],
+    dienstarten: [{ id: "F", name: "Früh", kurz: "F", start: "06:00", ende: "14:00", pause: 30, mindest: { mo_do: 1, fr: 1, sa: 0, so: 0 } }],
+    personen: Array.from({ length: 6 }, (_, i) => ({
+      id: `p${i + 1}`,
+      vorname: `V${i + 1}`,
+      nachname: `N${i + 1}`,
+      rolle: "mitarbeiter",
+      einheit: "e1",
+      imSchichtdienst: true,
+      eintritt: "2025-01-01",
+      wochenstunden: 40,
+      qualifikationen: [],
+    })),
+    abwesenheiten: [],
+    abweichungen: {},
+    einstellungen: { ruhezeit: 11, maxFolge: 6 },
+    ...extra,
+  });
+
+  const modell = { id: "t-posten", name: "Posten-Test", gruppen: 1, versatzTage: 0, dienste: ["F"], tage: ["F", "-"] };
+
+  it("meldet ohne Posten-Dienstarten und ohne Objektposten keinen Ausschlussgrund", () => {
+    const sim = simuliereDienstmodell(basisBetrieb(), modell, { stichtag: "2026-12-07", horizont: "vollzyklus", seed: 42, subSeeds: 2 });
+    expect(sim.besetzung.postenNichtSimuliert).toBe(0);
+    expect(sim.besetzung.objektPostenNichtSimuliert).toBe(0);
+    expect(sim.besetzung.postenNichtSimuliertGrund).toBeNull();
+  });
+
+  it("weist Legacy-Posten-Dienstarten, WP-19-Objektposten und Kombination ehrlich mit Grund aus und zählt keine Schein-Slots", () => {
+    const mNurLegacy = basisBetrieb({
+      dienstarten: [
+        { id: "F", name: "Früh", kurz: "F", start: "06:00", ende: "14:00", pause: 30, mindest: { mo_do: 1, fr: 1, sa: 0, so: 0 } },
+        { id: "PO1", name: "Pforte", kurz: "PT", start: "06:00", ende: "14:00", pause: 30, posten: true, quelle: "F", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } },
+      ],
+    });
+    const simLegacy = simuliereDienstmodell(mNurLegacy, { ...modell, dienste: ["F", "PO1"], tage: ["PO1", "-"] }, { stichtag: "2026-12-07", horizont: "vollzyklus", seed: 42, subSeeds: 2 });
+    expect(simLegacy.besetzung.postenNichtSimuliert).toBe(1);
+    expect(simLegacy.besetzung.objektPostenNichtSimuliert).toBe(0);
+    expect(simLegacy.besetzung.postenNichtSimuliertGrund).toMatch(/1 Posten-Dienstart\(en\)/);
+    expect(simLegacy.besetzung.postenNichtSimuliertGrund).not.toMatch(/objektbezogene/);
+    // PO1 darf keine Schein-Besetzungsslots erzeugen
+    expect(simLegacy.besetzung.slotsGesamt).toBe(10);
+
+    const mNurObjekt = basisBetrieb({
+      objekte: [
+        { id: "ob1", name: "Nord", posten: [{ id: "po1", name: "Tor", soll: { F: 2 } }, null, /** @type {any} */ ([]), { id: "po2", name: "Streife", soll: { F: 1 } }] },
+        null,
+      ],
+    });
+    const simObjekt = simuliereDienstmodell(mNurObjekt, modell, { stichtag: "2026-12-07", horizont: "vollzyklus", seed: 42, subSeeds: 2 });
+    expect(simObjekt.besetzung.postenNichtSimuliert).toBe(0);
+    expect(simObjekt.besetzung.objektPostenNichtSimuliert).toBe(2);
+    expect(simObjekt.besetzung.postenNichtSimuliertGrund).toMatch(/2 objektbezogene\(r\) Posten/);
+    expect(simObjekt.besetzung.postenNichtSimuliertGrund).not.toMatch(/Posten-Dienstart/);
+
+    const mBeide = basisBetrieb({
+      dienstarten: [
+        { id: "F", name: "Früh", kurz: "F", start: "06:00", ende: "14:00", pause: 30, mindest: { mo_do: 1, fr: 1, sa: 0, so: 0 } },
+        { id: "PO1", name: "Pforte", kurz: "PT", start: "06:00", ende: "14:00", pause: 30, posten: true, quelle: "F" },
+      ],
+      objekte: [{ id: "ob1", name: "Nord", posten: [{ id: "po1", name: "Tor", soll: { F: 2 } }] }],
+    });
+    const simBeide = simuliereDienstmodell(mBeide, modell, { stichtag: "2026-12-07", horizont: "vollzyklus", seed: 42, subSeeds: 2 });
+    expect(simBeide.besetzung.postenNichtSimuliert).toBe(1);
+    expect(simBeide.besetzung.objektPostenNichtSimuliert).toBe(1);
+    expect(simBeide.besetzung.postenNichtSimuliertGrund).toMatch(/1 Posten-Dienstart\(en\) .* 1 objektbezogene\(r\) Posten/);
   });
 });
