@@ -353,7 +353,7 @@ export function AenderungenKarte({ rolle, status = aenderungenStatus, laden = ae
   };
   const fuss = (
     <div className="c15a-fuss">
-      <Btn kind="primary" size="sm" onClick={gesehen} disabled={busy}>{AENDERUNGEN_KNOPF}</Btn>
+      <Btn kind="primary" onClick={gesehen} disabled={busy}>{AENDERUNGEN_KNOPF}</Btn>
       <p role="status" aria-live="polite">{meldung}</p>
     </div>
   );

@@ -171,6 +171,10 @@
   border-top: 1px solid var(--v4-line-soft);
 }
 
+.c15a-fuss .btn {
+  min-height: 36px;
+}
+
 .c15a-fuss > p {
   margin: 0;
   font-size: 13px;

@@ -251,7 +251,8 @@ html[data-v4-aktiv] body {
 }
 :root[data-v4-app] .btn-primary:focus-visible,
 :root[data-v4-app] .btn-ok:focus-visible,
-:root .v4-knopf-primaer:focus-visible {
+:root .v4-knopf-primaer:focus-visible,
+:root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):focus-visible:not(:disabled) {
   outline: var(--v4-fokus-breite) solid var(--v4-focus);
   outline-offset: var(--v4-fokus-abstand);
   box-shadow: 0 0 0 var(--v4-fokus-abstand) var(--v4-focus-innen);
@@ -348,7 +349,8 @@ html[data-v4-aktiv] body {
   :root[data-v4-app] .btn-primary,
   :root[data-v4-app] .btn-ok,
   :root .v4-knopf-primaer,
-  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):not(:disabled) { background-color: var(--v4-accent); background-image: none; color: var(--v4-auf-akzent); }
+  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):not(:disabled),
+  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):hover:not(:disabled) { background-color: var(--v4-accent); background-image: none; color: var(--v4-auf-akzent); filter: none; }
 }
 
 /* Erhöhter Kontrast (System): opak, ohne Weichzeichner und ohne Schatten. */
@@ -370,7 +372,8 @@ html[data-v4-aktiv] body {
   :root[data-v4-app] .btn-primary,
   :root[data-v4-app] .btn-ok,
   :root .v4-knopf-primaer,
-  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):not(:disabled) { background-color: var(--v4-accent); background-image: none; color: var(--v4-auf-akzent); border-color: var(--v4-line-stark); box-shadow: none; }
+  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):not(:disabled),
+  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):hover:not(:disabled) { background-color: var(--v4-accent); background-image: none; color: var(--v4-auf-akzent); border-color: var(--v4-line-stark); box-shadow: none; filter: none; }
   .c15-hintergrund, html[data-v4-aktiv] body { background-image: none; }
 }
 
@@ -402,7 +405,8 @@ html[data-v4-aktiv] body {
   :root[data-v4-app] .btn-primary,
   :root[data-v4-app] .btn-ok,
   :root .v4-knopf-primaer,
-  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):not(:disabled) { background: ButtonFace; color: ButtonText; border-color: ButtonText; box-shadow: none; }
+  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):not(:disabled),
+  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):hover:not(:disabled) { background: ButtonFace; color: ButtonText; border-color: ButtonText; box-shadow: none; filter: none; }
   .c15-hintergrund, html[data-v4-aktiv] body { background-image: none; }
 }
 
@@ -432,7 +436,7 @@ html[data-v4-aktiv] body {
   :root[data-v4-app] .btn-primary,
   :root[data-v4-app] .btn-ok,
   :root .v4-knopf-primaer,
-  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent) { background-image: none; color: var(--v4-auf-akzent); box-shadow: none; }
+  :root[data-v4-app][data-thema="dunkel"] div:has(> h1.titel) + div .btn-primary:not(.kopf-akzent):not(:disabled) { background-image: none; color: var(--v4-auf-akzent); box-shadow: none; }
   .c15-hintergrund, html[data-v4-aktiv] body { background: none; }
   .tourleiste { display: none !important; }
   :root, html, body, .c15-hintergrund, html[data-v4-aktiv] body,
@@ -573,6 +577,9 @@ html[data-v4-aktiv] body {
 }
 .c15-kartenkoerper > .btn {
   justify-self: start;
+}
+.c15-kartenkoerper > [role="status"]:empty {
+  display: none;
 }
 .c15-kartenkoerper .inp {
   max-width: 100%;
