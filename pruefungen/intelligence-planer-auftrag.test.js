@@ -483,10 +483,11 @@ describe("8b. Bytegrenzen im Hauptprozess (C1)", { timeout: 300000 }, () => {
 describe("9. Ereignisschleife bleibt frei (relativ, ohne feste Wanduhrgrenze)", { timeout: 300000 }, () => {
   it("größte Verzögerung während der Berechnung im Faden < 1/4 der Dauer derselben Berechnung im Hauptfaden", async () => {
     const { rechnen } = await import("../server/lib/planer-rechenworker.mjs");
-    const r = await raum({ n: 40 });
+    /* W16C-PL-01 beschleunigt n=40/80 unter 200 ms; n=220 hält die Referenzlast sicher > 200 ms (ohne die Prüfung abzuschwächen). */
+    const r = await raum({ n: 220 });
     frei(true);
     const t0 = performance.now();
-    rechnen({ art: "vorschlag", bestand: S.AUF.projektionFuerFaden(betrieb(40)), ym: YM, heute: "2026-11-30", optionen: { freigabe: true } });
+    rechnen({ art: "vorschlag", bestand: S.AUF.projektionFuerFaden(betrieb(220)), ym: YM, heute: "2026-11-30", optionen: { freigabe: true } });
     const imHauptfaden = performance.now() - t0;
     let groesste = 0, letzte = performance.now();
     const uhr = setInterval(() => { const j = performance.now(); groesste = Math.max(groesste, j - letzte - 10); letzte = j; }, 10);
