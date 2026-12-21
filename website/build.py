@@ -4620,7 +4620,10 @@ def _kuerze_js_einrueckung(text):
         'if (r.kontakt) { elZeilen.innerHTML = ""; elZeilen.hidden = true;',
     )
     if teile[1]:
-        return vor + "\n" + teile[1].rstrip("\n") + "\n" + nach + "\n"
+        kern = teile[1]
+        if kern.endswith(ende_anker):
+            kern = re.sub(r"\n[ \t]+", "\n", kern[:-len(ende_anker)]) + ende_anker
+        return vor + "\n" + kern.rstrip("\n") + "\n" + nach + "\n"
     return vor + "\n"
 
 

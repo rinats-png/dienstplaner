@@ -57,7 +57,7 @@ beforeAll(async () => {
   delete process.env.REDIS_REST_TOKEN;
   ({ getStore } = await import("../server/lib/ablage.mjs"));
   const schutz = await import("../server/lib/schutz.mjs");
-  for (const art of ["anmelden-konto", "zweifaktor", "konto-sitzung", "einladung", "einladung-nachweis", "schreiben", "lesen"])
+  for (const art of ["anmelden-konto", "zweifaktor", "konto-sitzung", "einladung", "einladung-nachweis", "einladung-nachweis-person", "einladung-ausstellen", "einladung-betrieb", "schreiben", "lesen"])
     if (schutz.GRENZEN[art]) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 100000 };
   schutz.WEITERE["anmelden-konto"] = { ziel: { versuche: 100000, fenster: 300 }, gesamt: { versuche: 100000, fenster: 300 } };
   schutz.NOTGRENZEN["anmelden-konto"] = { versuche: 100000, fenster: 300, gesamt: 100000 };

@@ -69,7 +69,7 @@ describe("website-leistung: Gewicht und Kopfangaben im Bau", () => {
         expect(d[1].length, `${f}: Beschreibung`).toBeLessThanOrEqual(300);
         expect([...html.matchAll(/<h1[\s>]/g)].length, `${f}: h1`).toBe(1);
         expect(html, `${f}: Sprache`).toMatch(/<html lang="de"/);
-        expect(html, `${f}: Viewport`).toContain('<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">');
+        expect(html, `${f}: Viewport`).toContain('<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">');
       }
       const css = readFileSync(join(wurzel, "assets", "style.css"), "utf8");
       const faces = css.match(/@font-face\s*\{[^}]*\}/g) || [];

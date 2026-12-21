@@ -21,6 +21,7 @@
      werkzeug/isoliert.sh --zeit 1200 --env E2E_PORT -- node e2e/schalterfunktionen-lauf.mjs e2e/mehrbenutzer-fachablauf.spec.mjs --project=1024x768 --workers=1 --trace off
    Erfundene Personen; Zugangscodes werden nie ausgegeben. zeit-ok: Raumname und Wartezeiten nutzen die Wanduhr. */
 import { test, expect, geheZu } from "./hilfen.mjs";
+import { dialogBestaetigen } from "./dialog-helfer.mjs";
 import { BETREIBER_VAR } from "./umgebung.mjs";
 import { produktivAn } from "./produktiv-schalter.mjs";
 import { versatzMs } from "./zeitbasis.mjs";
@@ -414,6 +415,7 @@ test.describe.serial("Mehrbenutzer", () => {
       /* Fremde Identität: der Zugangscode einer ANDEREN Person (Leitung) schickt die Arbeit der Planung nicht ab; der entzogene Code der Planung auch nicht. */
       await leiste.first().getByLabel(/Zugangscode|Code/).first().fill(r.codes[LEITUNG]);
       await leiste.first().getByRole("button", { name: "Anmelden und senden" }).click();
+      await dialogBestaetigen(p.s, { titel: "Zugang wechseln?", knopf: "Wechseln und verwerfen" });
       await p.s.waitForTimeout(8000);
       /* Die Anmeldung mit dem Code einer ANDEREN Person macht den Reiter zu deren Sitzung; die offene Eingabe der Planung wird weder unter dieser
          Identität gesendet noch gespeichert (Befund: sie wird dabei ohne Hinweis verworfen). */

@@ -96,11 +96,11 @@ function BrGeltung({ br, api, nachher, alleErlaubt = true }) {
           setZielWahl(null);
           if (auswahl && auswahl.isConnected) auswahl.focus();
         }}>
-          <div style={{ padding: "14px 24px 24px", display: "grid", gap: 14 }}>
-            <p className="leise" style={{ margin: 0 }}>
+          <div className="c15-dialog-koerper">
+            <p className="leise c15-dialog-absatz">
               {`Geltungsbereich des Betriebsratszugangs …${zielWahl.c.kennung} festlegen? Wer ihn gerade nutzt, wird abgemeldet.`}
             </p>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
+            <div className="c15-dialog-fuss">
               <Btn kind="quiet" onClick={() => {
                 const auswahl = zielWahl.auswahl;
                 setZielWahl(null);
@@ -335,11 +335,11 @@ export function VertretungBenennungen({ api = SP, vorgabe = null }) {
       </Rand>
       {widerspruchZiel && (
         <Fenster titel="Benennung widersprechen?" breit={460} onClose={() => setWiderspruchZiel(null)}>
-          <div style={{ padding: "14px 24px 24px", display: "grid", gap: 14 }}>
-            <p className="leise" style={{ margin: 0 }}>
+          <div className="c15-dialog-koerper">
+            <p className="leise c15-dialog-absatz">
               {`Der Benennung ${widerspruchZiel} widersprechen? Sie zählt danach nie mehr, ihr Zugangscode wird gesperrt.`}
             </p>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
+            <div className="c15-dialog-fuss">
               <Btn kind="quiet" onClick={() => setWiderspruchZiel(null)}>Abbrechen</Btn>
               <Btn kind="danger" onClick={() => {
                 const id = widerspruchZiel;
@@ -464,11 +464,11 @@ export function ZugangsUebergang({ sitz, api = SP, oeffnePerson, vorgabe = null 
       </div>
       {sperrZiel && (
         <Fenster titel="Gemeinsamen Code sperren?" breit={460} onClose={() => setSperrZiel(null)}>
-          <div style={{ padding: "14px 24px 24px", display: "grid", gap: 14 }}>
-            <p className="leise" style={{ margin: 0 }}>
+          <div className="c15-dialog-koerper">
+            <p className="leise c15-dialog-absatz">
               {`Gemeinsamen Code (${ROLLENBEZEICHNUNG[sperrZiel.c.rolle] || sperrZiel.c.rolle}, Kennung …${sperrZiel.c.kennung}) jetzt sperren? Wer ihn noch nutzt, ist danach abgemeldet.`}
             </p>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
+            <div className="c15-dialog-fuss">
               <Btn kind="quiet" onClick={() => setSperrZiel(null)}>Abbrechen</Btn>
               <Btn kind="danger" onClick={() => {
                 const { c, knopf } = sperrZiel;

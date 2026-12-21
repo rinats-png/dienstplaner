@@ -513,3 +513,8 @@ html[data-v4-aktiv] body {
   overflow-wrap: anywhere;
   text-align: right;
 }
+
+.c15-dialog-koerper { padding: 14px 24px 24px; display: grid; gap: 14px; }
+.c15-dialog-absatz { margin: 0; }
+.c15-dialog-absatz-dim { margin: 0; font-size: 13.5px; color: var(--v4-dim, var(--c-dim)); line-height: 1.6; }
+.c15-dialog-fuss { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }

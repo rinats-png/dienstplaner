@@ -632,11 +632,11 @@ export function Konfliktfenster({ lage, onSchliessen, onUebernehmen, melde }) {
       </div>
       {uebernehmenFrage && (
         <Fenster titel="Fremde Änderungen überschreiben?" breit={480} onClose={() => setUebernehmenFrage(false)}>
-          <div style={{ padding: "14px 24px 24px", display: "grid", gap: 14 }}>
-            <p style={{ margin: 0, fontSize: 13.5, color: C.dim, lineHeight: 1.6 }}>
+          <div className="c15-dialog-koerper">
+            <p className="c15-dialog-absatz-dim">
               {`Die Änderungen von ${wer}${monate.length ? ` in ${monate.join(", ")}` : ""} werden überschrieben. ${WEITERES_ERSETZT} Das lässt sich nicht rückgängig machen.`}
             </p>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
+            <div className="c15-dialog-fuss">
               <Btn kind="quiet" onClick={() => setUebernehmenFrage(false)}>Abbrechen</Btn>
               <Btn kind="danger" onClick={() => {
                 setUebernehmenFrage(false);
