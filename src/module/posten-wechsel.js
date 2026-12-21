@@ -62,7 +62,7 @@ export function PostenWechsel({ m, datum, dienstId, personenImDienst, schreibe }
       schreibe("postenPlan", r.plan);
     }
   };
-  return h("section", { "aria-label": `Postenwechsel am ${fDatum(datum)}`, style: { ...RAHMEN, display: "grid", gap: 8 } },
+  return h("section", { "aria-label": `Postenwechsel am ${datum}`, style: { ...RAHMEN, display: "grid", gap: 8 } },
     h("h3", { style: { margin: 0, fontSize: 15 } }, `Postenwechsel am ${fDatum(datum)}`),
     (schreibe ? eingeteilt : mitWechsel).map((p) => {
       const wert = plan[`${p.id}|${datum}`];

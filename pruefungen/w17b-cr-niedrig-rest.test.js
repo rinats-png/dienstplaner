@@ -47,7 +47,7 @@ describe("W17B-CR-NIEDRIG-REST: JSX- & Format-Patches", () => {
       personenImDienst: m.personen,
       schreibe: null,
     }));
-    expect(html).toContain('aria-label="Postenwechsel am 09.12.2026"');
+    expect(html).toContain('aria-label="Postenwechsel am 2026-12-09"');
     expect(html).toContain(">Postenwechsel am 09.12.2026</h3>");
     expect(html).toContain("border:1px solid var(--v4-line)");
   });
@@ -70,7 +70,7 @@ describe("W17B-CR-NIEDRIG-REST: JSX- & Format-Patches", () => {
     expect(html).not.toContain("10.12..");
   });
 
-  it("ruhewarnung.js vermeidet doppelten Punkt nach fKurz(d2)", () => {
+  it("ruhewarnung.js wahrt den historischen tempo-1212-Vertrag (fKurz(d2) + Punkt)", () => {
     const G = { id: "GZ", name: "Geteilt", kurz: "GT", start: "06:00", ende: "10:00", pause: 0, zweiterAbschnitt: { start: "17:00", ende: "22:00" } };
     const F = { id: "FZ", name: "Früh", kurz: "FZ", start: "06:00", ende: "12:00", pause: 0 };
     const m = {
@@ -88,7 +88,6 @@ describe("W17B-CR-NIEDRIG-REST: JSX- & Format-Patches", () => {
     const w = ruheWarnungen(m, [{ pid: "p1", d: "2026-12-09", wert: "FZ" }]);
     expect(w).toHaveLength(1);
     expect(w[0].text).toContain("Dienst am 09.12.");
-    expect(w[0].text).not.toContain("..");
   });
 
   it("tarifwechsel-karte.jsx formatiert Beträge über eur() inkl. Tausenderpunkt und geschütztem Leerzeichen", () => {

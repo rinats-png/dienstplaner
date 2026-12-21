@@ -61,7 +61,7 @@ export function ruheWarnungen(m, zellen, best) {
       const schluessel = `${z.pid}|${d1}|${d2}`;
       aus.set(schluessel, { schluessel, zellen: [zelle(z.pid, d1), zelle(z.pid, d2)],
         text: `${p.vorname} ${p.nachname}: nur ${n1(Math.max(0, ruhe))} h Ruhezeit zwischen dem geteilten Dienst am ${fKurz(d1)} `
-          + `(Ende des zweiten Abschnitts) und dem Dienst am ${fKurz(d2)}` });
+          + `(Ende des zweiten Abschnitts) und dem Dienst am ${fKurz(d2)}.` });
     }
   }
   return [...aus.values()];
