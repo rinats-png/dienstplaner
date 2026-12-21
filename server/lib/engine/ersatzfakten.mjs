@@ -82,6 +82,13 @@ export function ruheIst(m, p, d, da, { zeitumstellung = true } = {}) {
 
 /**
  * Kandidaten für einen Dienst, getrennt in direkte Treffer und Near-Miss.
+ * Direkte Treffer werden vor dem Abschneiden auf `KANDIDATEN_MAX` (bzw. `opt.direktMax`)
+ * nach Punkten absteigend, optionalem FIFO-Tie-Break (`opt.letzteAnfrageJePerson`)
+ * und Personenkennung aufsteigend sortiert.
+ * @param {any} m
+ * @param {string} d
+ * @param {string} dienstId
+ * @param {{ vorgabenBudget?: any, nachtraege?: any, letzteAnfrageJePerson?: Map<any, any>, direktMax?: number }} [opt]
  * @returns {{ datum: string, dienst: string, direkt: { personId: string, punkte: number }[],
  *   nahe: { personId: string, hinderung: string, spielraumMin: number, ruheVorMin: number|null, punkte: number }[],
  *   andere: number }}
@@ -94,6 +101,10 @@ export function ersatzKandidaten(m, d, dienstId, opt) {
   /* WP-I5: EIN Budget für Suche und Nachprüfung; der äußere Einstieg (mehrere Dienste) übergibt seines in opt.vorgabenBudget. */
   const vorgabenBudget = (opt && opt.vorgabenBudget) || neuesVorgabenBudget();
   const nachtraege = (opt && opt.nachtraege) || undefined;   // W94: Nachträge nach Art. 16 als Wert vom Rand
+  const letzteAnfrage = opt && opt.letzteAnfrageJePerson instanceof Map ? opt.letzteAnfrageJePerson : null;
+  const direktMax = opt && opt.direktMax === Infinity
+    ? Infinity
+    : (opt && Number.isInteger(opt.direktMax) && opt.direktMax >= 0 ? opt.direktMax : KANDIDATEN_MAX);
   for (const k of ersatzVorschlaege(m, d, dienstId, undefined, { vorgabenBudget, nachtraege })) {
     /* Die Einsatzprüfung sieht bei geteilten Nachbardiensten nur den ersten Abschnitt: Wer dadurch nur scheinbar genug Ruhe hat,
        ist hier kein direkter Vorschlag, sondern Near-Miss (nur Vorschlag — nichts sperrt, nichts ändert sich). */
@@ -111,7 +122,16 @@ export function ersatzKandidaten(m, d, dienstId, opt) {
     const hinderung = ernst.some((b) => b.regel === "ruhezeitGesetz") ? "ruhezeitGesetz" : "ruhezeitBetrieb";
     aus.nahe.push({ personId: String(k.person.id), hinderung, spielraumMin: spielraum, ruheVorMin: ruheIst(m, k.person, d, da), punkte: k.punkte });
   }
-  aus.direkt = aus.direkt.slice(0, KANDIDATEN_MAX);
+  aus.direkt.sort((a, b) => {
+    if (b.punkte !== a.punkte) return b.punkte - a.punkte;
+    if (letzteAnfrage) {
+      const la = letzteAnfrage.has(a.personId) ? String(letzteAnfrage.get(a.personId) || "") : "";
+      const lb = letzteAnfrage.has(b.personId) ? String(letzteAnfrage.get(b.personId) || "") : "";
+      if (la !== lb) return la < lb ? -1 : 1;
+    }
+    return a.personId < b.personId ? -1 : a.personId > b.personId ? 1 : 0;
+  });
+  if (direktMax !== Infinity) aus.direkt = aus.direkt.slice(0, direktMax);
   aus.nahe.sort((a, b) => a.spielraumMin - b.spielraumMin || b.punkte - a.punkte || (a.personId < b.personId ? -1 : a.personId > b.personId ? 1 : 0));
   aus.nahe = aus.nahe.slice(0, KANDIDATEN_MAX);
   return aus;

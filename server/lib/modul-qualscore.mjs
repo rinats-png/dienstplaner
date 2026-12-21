@@ -6,8 +6,10 @@
    ========================================================================== */
 import { BRANCHENMODULE, modulAktiv } from "./branchenmodule.mjs";
 import { kompetenzGilt } from "./regelwerk.mjs";
+import { istAnlage } from "./modul-anlagen.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const idSchluessel = (id) => (typeof id === "string" ? (id ? id : null) : typeof id === "number" && Number.isFinite(id) ? String(id) : null);
 
 /**
  * Additives Qualifikations-Ranking für die Nachbesetzung (`ersatzVorschlaege`, P0-C):
@@ -35,11 +37,23 @@ export function modulQualScore(m, p, d, da, { qualGueltig, heute, module = BRANC
   }
 
   // Industrie: Maschinenqualifikation (m.kompetenzen + p.kompetenzNachweise)
+  // Kanonisches Schema (modul-maschinenqual.mjs): art === "geraet", betriebsmittelId → Anlage, befaehigtePerson !== true.
+  // Fallback für Altbestand: k.anlageId (ohne art === "befaehigt" / befaehigtePerson === true).
   if (modulAktiv(m, "maschinenqual", module) && Array.isArray(m.kompetenzen) && Array.isArray(p.kompetenzNachweise)) {
-    const bedienKomps = m.kompetenzen.filter((k) => istObjekt(k) && k.anlageId && k.art !== "befaehigt");
+    const anlagenFilter = Array.isArray(m.betriebsmittel) && m.betriebsmittel.length > 0
+      ? new Set(m.betriebsmittel.filter((b) => istAnlage(b) && idSchluessel(b.id) !== null).map((b) => idSchluessel(b.id)))
+      : null;
+    const bedienKomps = m.kompetenzen.filter((k) => {
+      if (!istObjekt(k) || k.befaehigtePerson === true || k.art === "befaehigt") return false;
+      const bmKey = idSchluessel(k.betriebsmittelId);
+      if (k.art === "geraet" && bmKey !== null) return anlagenFilter === null || anlagenFilter.has(bmKey);
+      return idSchluessel(k.anlageId) !== null;
+    });
     if (bedienKomps.length) {
-      const hatKomp = bedienKomps.some((k) =>
-        p.kompetenzNachweise.some((n) => istObjekt(n) && n.kompetenzId === k.id && kompetenzGilt(k, n, tag)));
+      const hatKomp = bedienKomps.some((k) => {
+        const kKey = idSchluessel(k.id);
+        return kKey !== null && p.kompetenzNachweise.some((n) => istObjekt(n) && idSchluessel(n.kompetenzId) === kKey && kompetenzGilt(k, n, tag));
+      });
       if (hatKomp) { punkte += 16; gruende.push("Maschinenqualifikation vorhanden"); }
       else { punkte -= 16; gruende.push("Maschinenqualifikation fehlt"); }
     }

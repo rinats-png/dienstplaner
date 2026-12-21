@@ -331,11 +331,18 @@ export function berechneKandidatenRangliste(m, datum, dienstId, {
   if (ausfallPersonId !== null && ausfallPersonId !== undefined) geblockt.add(String(ausfallPersonId));
 
   const budget = vorgabenBudget || neuesVorgabenBudget();
-  const ek = ersatzKandidaten(m, datum, String(dienstId), { vorgabenBudget: budget, nachtraege: nachtraegeAmRand() });
+  // DRIFT-REQ042-KANDIDATEN-MAX: Alle direkten Kandidaten mit FIFO-Tie-Break VOR dem Abschneiden sortieren,
+  // damit in Großbetrieben nicht nur die ersten 10 Personen rotieren; teure Folgeprüfung stoppt nach KANDIDATEN_MAX Treffern.
+  const ek = ersatzKandidaten(m, datum, String(dienstId), {
+    vorgabenBudget: budget,
+    nachtraege: nachtraegeAmRand(),
+    letzteAnfrageJePerson,
+    direktMax: Infinity,
+  });
   const personenMap = new Map((Array.isArray(m.personen) ? m.personen : []).filter(istObj).map((p) => [String(p.id), p]));
 
   const geeignet = [];
-  for (const k of ek.direkt.slice(0, KANDIDATEN_MAX)) {
+  for (const k of ek.direkt) {
     const pid = String(k.personId);
     if (offene.has(pid) || geblockt.has(pid)) continue;
     const p = personenMap.get(pid);
@@ -353,19 +360,10 @@ export function berechneKandidatenRangliste(m, datum, dienstId, {
       punkte: k.punkte,
       letzteAnfrageAm: letzte || null,
     });
+    if (geeignet.length >= KANDIDATEN_MAX) break;
   }
 
-  // Faire, deterministische Sortierung ohne Array-Order-Bias und ohne Krankheits-/Ablehnungs-Abwertung:
-  // 1. Punkte absteigend (Qualifikation, Stundenkonto, bisherige Einsprünge, Springerpool, Dienstphase)
-  // 2. Längste Zeit ohne Anfrage zuerst (null = noch nie angefragt -> bevorzugt)
-  // 3. Stabile Personenkennung aufsteigend
-  geeignet.sort((a, b) => {
-    if (b.punkte !== a.punkte) return b.punkte - a.punkte;
-    const la = a.letzteAnfrageAm || "";
-    const lb = b.letzteAnfrageAm || "";
-    if (la !== lb) return la < lb ? -1 : 1;
-    return a.personId < b.personId ? -1 : a.personId > b.personId ? 1 : 0;
-  });
+  // Reihenfolge entspricht bereits ersatzKandidaten (Punkte absteigend, FIFO aufsteigend, personId aufsteigend).
   return geeignet;
 }
 
