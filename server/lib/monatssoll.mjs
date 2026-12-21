@@ -318,6 +318,8 @@ function summe(m, p, tage) {
 }
 
 const WERKTAGE_CACHE = new Map();
+const ZYKLUS_SOLL_MAX = 4096;
+const ZYKLUS_SOLL_CACHE = new Map();
 function werktageImMonat(y, ym, tage, ftMap, land) {
   const k = `${land || ""}|${ym}`;
   let w = WERKTAGE_CACHE.get(k);
@@ -371,6 +373,64 @@ export function sollMonat(m, p, ym) {
         const len = zTage.length;
         const baseDiff = between(m.anker, tag1) + versatzTageVon(e);
         const startIdx = mod(baseDiff, len);
+        const landOk = land === null || land === undefined || typeof land === "string";
+        const ymOk = typeof ym === "string" && ym.length === 7 && ym.charCodeAt(4) === 45;
+        if (len <= 512 && Number.isInteger(startIdx) && landOk && ymOk) {
+          let zSig = "";
+          for (let i = 0; i < len; i++) zSig += zTage[i] && zTage[i] !== "-" ? "1" : "0";
+          let wtKey = "*";
+          let wtMask = 0;
+          if (wochentage) {
+            for (let d = 0; d < 7; d++) if (wochentage.includes(d)) wtMask |= 1 << d;
+            wtKey = String(wtMask);
+          }
+          const landKey = land === null ? "N" : land === undefined ? "U" : `S${land.length}:${land}`;
+          const regel = feiertagsregelVon(m);
+          const entfaellt = regel.diensttag !== "soll-bleibt";
+          const minderung = regel.freierTag === "minderung";
+          const regelKey = (entfaellt ? 1 : 0) | (minderung ? 2 : 0);
+          const cacheKey = `${landKey}|${ym}|${startIdx}|${wtKey}|${regelKey}|${w}|${zSig}`;
+          const cached = ZYKLUS_SOLL_CACHE.get(cacheKey);
+          if (cached !== undefined) return cached;
+          let at;
+          if (!wochentage) {
+            let dienstTage = 0;
+            for (let i = 0; i < len; i++) if (zSig.charCodeAt(i) === 49) dienstTage++;
+            at = (dienstTage * 7) / len;
+          } else {
+            const L = (len * 7) / ggT(len, 7);
+            const start = mod(startIdx - baseWt, len);
+            let dienstTage = 0;
+            for (let i = 0; i < L; i++) {
+              if (zSig.charCodeAt((start + i) % len) === 49 && (wtMask & (1 << (i % 7)))) dienstTage++;
+            }
+            at = (dienstTage * 7) / L;
+          }
+          if (at > 0) {
+            const tagSoll = w / at;
+            let sonst = 0;
+            for (let i = 0; i < n; i++) {
+              const wt = (baseWt + i) % 7;
+              const frei = !!ftMap[tage[i]];
+              const arbeitstag = zSig.charCodeAt((startIdx + i) % len) === 49 && (!wochentage || !!(wtMask & (1 << wt)));
+              if (frei && !arbeitstag && minderung && wt < 6) sonst += -tagSoll;
+              else if (arbeitstag && !(frei && entfaellt)) sonst += tagSoll;
+            }
+            const ergebnis = Math.round(sonst * 100) / 100;
+            if (ZYKLUS_SOLL_CACHE.size >= ZYKLUS_SOLL_MAX) {
+              const aeltester = ZYKLUS_SOLL_CACHE.keys().next().value;
+              if (aeltester !== undefined) ZYKLUS_SOLL_CACHE.delete(aeltester);
+            }
+            ZYKLUS_SOLL_CACHE.set(cacheKey, ergebnis);
+            return ergebnis;
+          }
+          /* at === 0: alle Tage fallen auf Grundlage „werktage“. */
+          let werktage = 0;
+          for (let i = 0; i < n; i++) {
+            if ((baseWt + i) % 7 < 5 && !ftMap[tage[i]]) werktage++;
+          }
+          return Math.round((p.wochenstunden / 5 * werktage) * 100) / 100;
+        }
         const at = arbeitstageJeWoche({ tage: zTage, index: startIdx, wochentage, quote: 1 }, baseWt);
         if (at > 0) {
           const tagSoll = w / at;

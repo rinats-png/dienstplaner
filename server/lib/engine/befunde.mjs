@@ -747,7 +747,10 @@ export function sonntagsArbeit(m, p, tagVon = (d) => personTag(m, p, d)) {
  * § 11 Abs. 3 ArbZG: Sonn- und Feiertagsdienste in `von` … `bis` ohne zugeordneten Ersatzruhetag. Zugeordnet wird über den Zeitraum
  * hinaus (je Seite 56 Tage, die längere Frist); gemeldet nur, was mit dem ganzen Fenster beurteilt ist.
  */
-export function ersatzruheBefunde(m, p, von, bis, arbeitet = sonntagsArbeit(m, p)) {
+export function ersatzruheBefunde(m, p, von, bis, arbeitet = undefined) {
+  const eigenerArbeitet = arbeitet === undefined;
+  const cPlan = eigenerArbeitet ? cache(m) : null;
+  const hattePtag = eigenerArbeitet && p && typeof p === "object" ? cPlan.ptag.has(p) : true;
   const out = [];
   const RAND = 56;                       // die längere Frist, § 11 Abs. 3 Satz 2
   const weitVon = addDays(von, -RAND), weitBis = addDays(bis, RAND);
@@ -757,58 +760,81 @@ export function ersatzruheBefunde(m, p, von, bis, arbeitet = sonntagsArbeit(m, p
     for (const s of m.standorte) if (s && s.bundesland && s.bundesland !== l0) return null;
     return l0;
   });
-  let istFei;
-  let istFeiNr;
-  if (einLand) {
-    const y1 = (weitVon.charCodeAt(0) - 48) * 1000 + (weitVon.charCodeAt(1) - 48) * 100 + (weitVon.charCodeAt(2) - 48) * 10 + (weitVon.charCodeAt(3) - 48);
-    const y2 = (weitBis.charCodeAt(0) - 48) * 1000 + (weitBis.charCodeAt(1) - 48) * 100 + (weitBis.charCodeAt(2) - 48) * 10 + (weitBis.charCodeAt(3) - 48);
-    const ft1 = feiertage(y1, einLand);
-    const feiNrSet = (y, ft) => memo(m, `erFeiNr|${einLand}|${y}`, () => {
-      const s = new Set();
-      for (const k of Object.keys(ft)) s.add(tagNr(k));
-      return s;
-    });
-    if (y1 === y2) {
-      const s1 = feiNrSet(y1, ft1);
-      istFei = (d) => !!ft1[d];
-      istFeiNr = (nr) => s1.has(nr);
-    } else if (y2 === y1 + 1) {
-      const ft2 = feiertage(y2, einLand);
-      const y1Str = String(y1);
-      const s1 = feiNrSet(y1, ft1);
-      const s2 = feiNrSet(y2, ft2);
-      istFei = (d) => (d.startsWith(y1Str) ? !!ft1[d] : !!ft2[d]);
-      istFeiNr = (nr) => s1.has(nr) || s2.has(nr);
-    } else if (Number.isInteger(y1) && Number.isInteger(y2) && y2 >= y1 && y2 - y1 <= 200) {
-      const ftByJahr = new Map();
-      for (let y = y1; y <= y2; y++) ftByJahr.set(y, feiertage(y, einLand));
-      istFei = (d) => {
-        const y = (d.charCodeAt(0) - 48) * 1000 + (d.charCodeAt(1) - 48) * 100 + (d.charCodeAt(2) - 48) * 10 + (d.charCodeAt(3) - 48);
-        const ft = ftByJahr.get(y);
-        return ft ? !!ft[d] : !!feiertagFuer(m, d, p);
-      };
+  const hatPosten = eigenerArbeitet
+    ? memo(m, "erHatPosten", () => Array.isArray(m && m.dienstarten) && m.dienstarten.some((x) => x && x.posten && x.quelle))
+    : false;
+  try {
+    let istFei;
+    let istFeiNr;
+    if (einLand) {
+      const y1 = (weitVon.charCodeAt(0) - 48) * 1000 + (weitVon.charCodeAt(1) - 48) * 100 + (weitVon.charCodeAt(2) - 48) * 10 + (weitVon.charCodeAt(3) - 48);
+      const y2 = (weitBis.charCodeAt(0) - 48) * 1000 + (weitBis.charCodeAt(1) - 48) * 100 + (weitBis.charCodeAt(2) - 48) * 10 + (weitBis.charCodeAt(3) - 48);
+      const ft1 = feiertage(y1, einLand);
+      const feiNrSet = (y, ft) => memo(m, `erFeiNr|${einLand}|${y}`, () => {
+        const s = new Set();
+        for (const k of Object.keys(ft)) s.add(tagNr(k));
+        return s;
+      });
+      if (y1 === y2) {
+        const s1 = feiNrSet(y1, ft1);
+        istFei = (d) => !!ft1[d];
+        istFeiNr = (nr) => s1.has(nr);
+      } else if (y2 === y1 + 1) {
+        const ft2 = feiertage(y2, einLand);
+        const y1Str = String(y1);
+        const s1 = feiNrSet(y1, ft1);
+        const s2 = feiNrSet(y2, ft2);
+        istFei = (d) => (d.startsWith(y1Str) ? !!ft1[d] : !!ft2[d]);
+        istFeiNr = (nr) => s1.has(nr) || s2.has(nr);
+      } else if (Number.isInteger(y1) && Number.isInteger(y2) && y2 >= y1 && y2 - y1 <= 200) {
+        const ftByJahr = new Map();
+        for (let y = y1; y <= y2; y++) ftByJahr.set(y, feiertage(y, einLand));
+        istFei = (d) => {
+          const y = (d.charCodeAt(0) - 48) * 1000 + (d.charCodeAt(1) - 48) * 100 + (d.charCodeAt(2) - 48) * 10 + (d.charCodeAt(3) - 48);
+          const ft = ftByJahr.get(y);
+          return ft ? !!ft[d] : !!feiertagFuer(m, d, p);
+        };
+      } else {
+        istFei = (d) => !!feiertagFuer(m, d, p);
+      }
     } else {
       istFei = (d) => !!feiertagFuer(m, d, p);
     }
-  } else {
-    istFei = (d) => !!feiertagFuer(m, d, p);
+    let arbeitFn = arbeitet;
+    if (eigenerArbeitet) {
+      const nWeitVon = tagNr(weitVon);
+      const nWeitBis = tagNr(weitBis);
+      const nutztScratch = Number.isInteger(nWeitVon) && Number.isInteger(nWeitBis) && nWeitBis >= nWeitVon && nWeitBis - nWeitVon + 1 <= 4000;
+      if (nutztScratch) {
+        const daById = daByIdFuer(m);
+        arbeitFn = (d) => {
+          const t = personTag(m, p, d);
+          const da = t.dienstId ? daById.get(t.dienstId) : null;
+          return !t.abwesenheit && !!da && da.form !== "ruf";
+        };
+      } else {
+        arbeitFn = sonntagsArbeit(m, p);
+      }
+    }
+    const hatDienstNr = typeof /** @type {any} */ (arbeitFn).nr === "function" ? /** @type {any} */ (arbeitFn).nr : undefined;
+    const er = hatDienstNr || istFeiNr
+      ? ersatzruhetage(arbeitFn, istFei, weitVon, weitBis, { hatDienstNr, istFeiertagNr: istFeiNr })
+      : ersatzruhetage(arbeitFn, istFei, weitVon, weitBis);
+    for (const o of er.offen) {
+      if (o.datum < von || o.datum > bis) continue;
+      /* Nur melden, wenn das ganze Fenster betrachtet wurde. */
+      if (addDays(o.datum, -(o.frist - 1)) < weitVon) continue;
+      if (addDays(o.datum, o.frist - 1) > weitBis) continue;
+      out.push({ art: "ersatzruhe", schwere: "warn", datum: o.datum, ref: `${p.id}|er`, personId: p.id,
+        titel: `Ersatzruhetag fehlt — ${p.nachname}`,
+        text: o.art === "sonntag"
+          ? `Dienst am Sonntag, ${fKurz(o.datum)}. Innerhalb von zwei Wochen steht kein freier Werktag zur Verfügung.`
+          : `Dienst am Feiertag, ${fKurz(o.datum)}. Innerhalb von acht Wochen steht kein freier Werktag zur Verfügung.` });
+    }
+    return out;
+  } finally {
+    if (eigenerArbeitet && !hattePtag && !hatPosten) cPlan.ptag.delete(p);
   }
-  const hatDienstNr = typeof /** @type {any} */ (arbeitet).nr === "function" ? /** @type {any} */ (arbeitet).nr : undefined;
-  const er = hatDienstNr || istFeiNr
-    ? ersatzruhetage(arbeitet, istFei, weitVon, weitBis, { hatDienstNr, istFeiertagNr: istFeiNr })
-    : ersatzruhetage(arbeitet, istFei, weitVon, weitBis);
-  for (const o of er.offen) {
-    if (o.datum < von || o.datum > bis) continue;
-    /* Nur melden, wenn das ganze Fenster betrachtet wurde. */
-    if (addDays(o.datum, -(o.frist - 1)) < weitVon) continue;
-    if (addDays(o.datum, o.frist - 1) > weitBis) continue;
-    out.push({ art: "ersatzruhe", schwere: "warn", datum: o.datum, ref: `${p.id}|er`, personId: p.id,
-      titel: `Ersatzruhetag fehlt — ${p.nachname}`,
-      text: o.art === "sonntag"
-        ? `Dienst am Sonntag, ${fKurz(o.datum)}. Innerhalb von zwei Wochen steht kein freier Werktag zur Verfügung.`
-        : `Dienst am Feiertag, ${fKurz(o.datum)}. Innerhalb von acht Wochen steht kein freier Werktag zur Verfügung.` });
-  }
-  return out;
 }
 
 /**

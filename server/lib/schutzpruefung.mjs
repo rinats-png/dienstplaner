@@ -53,6 +53,8 @@ export function tagNr(s) {
       if (NR_SPEICHER.size > 20000) NR_SPEICHER.clear();
       NR_SPEICHER.set(s, v);
       if (AUS_SPEICHER.size <= 20000 && !AUS_SPEICHER.has(v)) AUS_SPEICHER.set(v, s);
+      lastTagNrS = s;
+      lastTagNrV = v;
       return v;
     }
   }

@@ -289,16 +289,27 @@ export function personTag(m, p, d) {
   let jeTag = c.ptag.get(p);
   if (jeTag) {
     const hit = jeTag.get(d);
-    if (hit !== undefined && hit.aktiv === aktiv && hit.entwurf === entwurf && hit.sm === sm && hit.ab === ab && hit.abw === abw) return hit.res;
+    if (hit !== undefined) {
+      if (hit === EXTERN_RES) {
+        if (!aktiv) return EXTERN_RES;
+      } else if (hit.res === undefined) {
+        if (aktiv && !entwurf && !sm && ab === undefined && !abw) return hit;
+      } else if (hit.aktiv === aktiv && hit.entwurf === entwurf && hit.sm === sm && hit.ab === ab && hit.abw === abw) {
+        return hit.res;
+      }
+    }
   } else {
     jeTag = new Map();
     c.ptag.set(p, jeTag);
   }
   let res;
+  let eintrag;
   if (!aktiv) {
     res = EXTERN_RES;
+    eintrag = EXTERN_RES;
   } else if (entwurf) {
     res = { dienstId: null, plan: null, abweichung: null, abwesenheit: abw, quelle: "entwurf" };
+    eintrag = { aktiv, entwurf, sm, ab, abw, res };
   } else {
     const eid = einheitAm(p, d);
     // Geschäftszimmer: Planung und Leitung fahren keine Rotation mit.
@@ -310,16 +321,18 @@ export function personTag(m, p, d) {
       const po = postenQuelleFuer(m).get(plan);
       if (po && postenBesatzung(m, eid, d, po.id).has(p.id)) basis = po.id;
     }
-    res = ab === undefined && !abw && basis === plan
+    const reinerPlan = ab === undefined && !abw && basis === plan;
+    res = reinerPlan
       ? planFlyweight(plan)
       : { dienstId: abw ? null : basis, plan, abweichung: ab !== undefined ? ab : null, abwesenheit: abw,
         quelle: ab !== undefined ? "abweichung" : "plan" };
+    eintrag = reinerPlan && !sm ? res : { aktiv, entwurf, sm, ab, abw, res };
   }
   if (!jeTag.has(d) && jeTag.size >= 512) {
     const aeltester = jeTag.keys().next().value;
     if (aeltester !== undefined) jeTag.delete(aeltester);
   }
-  jeTag.set(d, { aktiv, entwurf, sm, ab, abw, res });
+  jeTag.set(d, eintrag);
   return res;
 }
 export function besetzung(m, d) {

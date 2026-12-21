@@ -421,6 +421,7 @@ export function nachpruefen(m, stand, eigene, vorgabenBudget, o = {}) {
       const arr = new Int8Array(NACH_WIN_LEN);
       arr.fill(-1);
       let extra = null;
+      const overlay = { d: /** @type {string | null} */ (null), dNr: NaN, amTag: false };
       const arbeitNr = (n) => {
         const idx = n - nachWinStart;
         if (idx >= 0 && idx < NACH_WIN_LEN) {
@@ -460,18 +461,23 @@ export function nachpruefen(m, stand, eigene, vorgabenBudget, o = {}) {
         }
         return v;
       };
-      x = { arbeit, arbeitNr, neu: { ersatz: new Map(), sonntag: new Map() } };
+      const arbeitVorher = (t) => (t === overlay.d ? overlay.amTag : arbeit(t));
+      const arbeitVorherNr = (n) => (n === overlay.dNr ? overlay.amTag : arbeitNr(n));
+      arbeitVorher.nr = undefined;
+      const merk = { arbeitVorher, neu: { ersatz: new Map(), sonntag: new Map() } };
+      x = { overlay, arbeitVorher, arbeitVorherNr, merk };
       jePerson.set(p.id, x);
     }
     const ptOhne = personTag(ohne, p, d);
     const dxOhne = ptOhne.dienstId ? daById.get(ptOhne.dienstId) : null;
     const amTag = !ptOhne.abwesenheit && !!dxOhne && dxOhne.form !== "ruf";
-    const arbeit = x.arbeit;
-    const arbeitNr = x.arbeitNr;
     const dNr = typeof d === "string" && d.length === 10 ? tagNr(d) : NaN;
-    const arbeitVorher = (t) => (t === d ? amTag : arbeit(t));
-    if (Number.isInteger(dNr) && tagAus(dNr) === d) arbeitVorher.nr = (n) => (n === dNr ? amTag : arbeitNr(n));
-    return { arbeitVorher, neu: x.neu };
+    const hatNr = Number.isInteger(dNr) && tagAus(dNr) === d;
+    x.overlay.d = d;
+    x.overlay.dNr = hatNr ? dNr : NaN;
+    x.overlay.amTag = amTag;
+    x.arbeitVorher.nr = hatNr ? x.arbeitVorherNr : undefined;
+    return x;
   };
   const ptagLaufNach = stand ? ptagLaufCacheLesen(stand) : null;
   const ohneAb = stand && stand.abweichungen ? { ...stand.abweichungen } : {};
@@ -489,6 +495,7 @@ export function nachpruefen(m, stand, eigene, vorgabenBudget, o = {}) {
        am Stück (Befund der Messung messung-uebernahme-profil.mjs). Alle Prüfungen lesen die Tabelle noch in dieser Runde, behalten sie nicht. */
     const ov = hat.call(basis, k) ? basis[k] : undefined;
     if (hat.call(basis, k)) ohneAb[k] = basis[k]; else delete ohneAb[k];
+    let merkAkt = null;
     try {
       const ohne = { ...stand, abweichungen: ohneAb };
       branchenVorab.aktivByM.set(ohne, aktivNach);
@@ -503,8 +510,17 @@ export function nachpruefen(m, stand, eigene, vorgabenBudget, o = {}) {
       }
       /* Vorwärts und Planbefunde: kein neuer Befund ab Achtung an späteren Tagen der Person, kein neuer Planbefund (Nachtdienste in Folge,
          § 11 ArbZG) durch diese Einteilung (Aufwand reserviert der Aufrufer). */
-      if (vorwaerts(ohne, p, e.datum, da, () => true, stand, undefined, merkFuer(p, e.datum, ohne), branchenVorab, heuteTag) !== null) durch = false;
-    } finally { ohneAb[k] = e.dienstId; }
+      merkAkt = merkFuer(p, e.datum, ohne);
+      if (vorwaerts(ohne, p, e.datum, da, () => true, stand, undefined, merkAkt.merk, branchenVorab, heuteTag) !== null) durch = false;
+    } finally {
+      if (merkAkt) {
+        merkAkt.overlay.d = null;
+        merkAkt.overlay.dNr = NaN;
+        merkAkt.overlay.amTag = false;
+        merkAkt.arbeitVorher.nr = undefined;
+      }
+      ohneAb[k] = e.dienstId;
+    }
   }
   return { durch, gesetz, muss, soll, offenV, verdraengte };
 }
@@ -954,9 +970,10 @@ export function planeVorschlag(m, ym, opt = {}) {
       if (!entry) {
         const arr = new Int8Array(ARBEIT_WIN_LEN);
         arr.fill(-1);
-        entry = { arr, extra: null };
+        entry = { arr, extra: null, stand: null, fn: null };
         tm.set(p.id, entry);
       }
+      if (entry.fn && entry.stand === stand) return entry.fn;
       const arr = entry.arr;
       const fn = (t) => {
         if (t.length === 10) {
@@ -997,6 +1014,8 @@ export function planeVorschlag(m, ym, opt = {}) {
         }
         return fn(tagAus(n));
       };
+      entry.stand = stand;
+      entry.fn = fn;
       return fn;
     }
     const tm = tagMerkVon(stand);
@@ -1047,7 +1066,7 @@ export function planeVorschlag(m, ym, opt = {}) {
           const n = new Map(t);
           const oldEntry = n.get(pid);
           if (oldEntry) {
-            const cp = { arr: oldEntry.arr.slice(), extra: oldEntry.extra ? new Map(oldEntry.extra) : null };
+            const cp = { arr: oldEntry.arr.slice(), extra: oldEntry.extra ? new Map(oldEntry.extra) : null, stand: null, fn: null };
             if (dIdx >= 0 && dIdx < ARBEIT_WIN_LEN) cp.arr[dIdx] = -1;
             else if (cp.extra) cp.extra.delete(d);
             n.set(pid, cp);

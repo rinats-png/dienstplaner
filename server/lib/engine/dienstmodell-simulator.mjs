@@ -108,12 +108,25 @@ function einheitsBedarfFuer(m, dienstartId, d) {
 /** Liefert alle Stichtage im Horizont, an denen sich Ein-/Austritt oder Nachweisablauf ändern können (B-11/B-12). */
 function bestandWechselTage(personen, von, bis) {
   const tage = new Set([von, bis]);
+  const datumGueltig = new Map();
+  const istGueltig = (s) => {
+    let ok = datumGueltig.get(s);
+    if (ok === undefined) {
+      ok = gueltigesDatum(s);
+      if (datumGueltig.size < 4096) datumGueltig.set(s, ok);
+    }
+    return ok;
+  };
   for (const p of personen) {
     if (!p) continue;
-    if (gueltigesDatum(p.eintritt) && p.eintritt > von && p.eintritt <= bis) tage.add(p.eintritt);
-    if (gueltigesDatum(p.austritt) && p.austritt >= von && p.austritt < bis) tage.add(addDays(p.austritt, 1));
-    for (const n of liste(p.qualNachweise)) {
-      if (n && gueltigesDatum(n.ablauf) && n.ablauf >= von && n.ablauf < bis) tage.add(addDays(n.ablauf, 1));
+    if (typeof p.eintritt === "string" && p.eintritt > von && p.eintritt <= bis && istGueltig(p.eintritt)) tage.add(p.eintritt);
+    if (typeof p.austritt === "string" && p.austritt >= von && p.austritt < bis && istGueltig(p.austritt)) tage.add(addDays(p.austritt, 1));
+    const nachweise = p.qualNachweise;
+    if (Array.isArray(nachweise)) {
+      for (let i = 0; i < nachweise.length; i++) {
+        const n = nachweise[i];
+        if (n && typeof n.ablauf === "string" && n.ablauf >= von && n.ablauf < bis && istGueltig(n.ablauf)) tage.add(addDays(n.ablauf, 1));
+      }
     }
   }
   return [...tage].sort();
