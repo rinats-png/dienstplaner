@@ -240,10 +240,11 @@ function makeRandomBetrieb(seed, { personenAnzahl = 24, erfassungMode = "none", 
         const d1 = `2027-${pad(mNr)}-${pad(1 + (i % 10))}`;
         const d2 = `2027-${pad(mNr)}-${pad(15 + (i % 10))}`;
         const r = rnd();
-        if (r < 0.3) erfassung[`${p.id}|${d1}`] = { start: "06:15", ende: "14:30", pause: 30, bestaetigt: true };
-        else if (r < 0.5) erfassung[`${p.id}|${d1}`] = { ungeplant: true, start: "09:00", ende: "13:00", pause: 0, bestaetigt: true };
-        else if (r < 0.65) erfassung[`${p.id}|${d1}`] = { ungeplant: true, start: "09:00", ende: "13:00", pause: 0, bestaetigt: false };
-        else if (r < 0.8) erfassung[`${p.id}|${d1}`] = { start: "06:00", ende: "19:00", pause: 30, bestaetigt: false, grund: "LANGER_DIENST" };
+        if (r < 0.25) erfassung[`${p.id}|${d1}`] = { start: "06:15", ende: "14:30", pause: 30, bestaetigt: true };
+        else if (r < 0.42) erfassung[`${p.id}|${d1}`] = { ungeplant: true, start: "09:00", ende: "13:00", pause: 0, bestaetigt: true };
+        else if (r < 0.56) erfassung[`${p.id}|${d1}`] = { ungeplant: true, start: "09:00", ende: "13:00", pause: 0, bestaetigt: false };
+        else if (r < 0.72) erfassung[`${p.id}|${d1}`] = { start: "06:00", ende: "19:00", pause: 30, bestaetigt: false, grund: "LANGER_DIENST" };
+        else if (r < 0.86) erfassung[`${p.id}|${d1}`] = { start: "06:00", ende: "10:00", pause: 0, zweiterAbschnitt: { start: "14:00", ende: "18:00", pause: 0 }, bestaetigt: true };
         else erfassung[`${p.id}|${d1}`] = { start: "06:00", ende: "14:00", pause: 600, bestaetigt: true };
         if (rnd() < 0.5) erfassung[`${p.id}|${d2}`] = { start: "07:00", ende: "15:00", pause: 30, bestaetigt: false };
       }
@@ -288,6 +289,7 @@ describe("W14-REQ042-ERSATZ-PERF — Exakte Äquivalenz", () => {
       { erfassungMode: "dense", idMode: "num" },
       { erfassungMode: "dense", idMode: "pipe" },
       { erfassungMode: "sparse", idMode: "str", mitGeteilt: true, mitMultiLand: true },
+      { erfassungMode: "dense", idMode: "str", mitGeteilt: true, mitMultiLand: true },
       { erfassungMode: "empty", idMode: "num", mitGeteilt: true },
     ];
     mitTagesdatum(HEUTE, () => {
@@ -334,18 +336,28 @@ describe("W14-REQ042-ERSATZ-PERF — Exakte Äquivalenz", () => {
     mb.abwesenheiten = [];
     mb.abweichungen = {};
     for (const p of mb.personen) { delete p.teilzeit; p.eintritt = "2024-01-01"; delete p.austritt; p.einheitId = "e1"; p.zugehoerigkeit = [{ ab: "2024-01-01", einheitId: "e1" }]; }
-    mb.einstellungen.bereitschaft = { aktiv: true, kontoModus: "arbeitszeit" };
+    mb.pakete = ["klinik"];
+    mb.bereitschaftStufen = [{ id: "s1", name: "BD I", art: "bereitschaft", faktor: 0.7 }];
+    mb.einstellungen.branchenmodule = {
+      bereitschaftsdienst: {
+        an: true,
+        parameter: { kontoModus: "arbeitszeit" },
+        grundlagen: { kontoModus: { art: "tarifvertrag", bezeichnung: "TV Test", fundstelle: "§ 1", gueltigVon: "2026-01-01" } },
+      },
+    };
     mb.bereitschaft = {
-      eintraege: [{ id: "b1", personId: mb.personen[0].id, tag: "2027-02-04", start: "14:00", ende: "18:00", minuten: 240, stufe: "a" }],
+      [`${mb.personen[0].id}|2027-02-04`]: { stufe: "s1", beginn: "14:00", ende: "18:00" },
     };
     const r0 = mitTagesdatum(HEUTE, () => istStunden(mb, mb.personen[0], "2027-02"));
     const r1 = mitTagesdatum(HEUTE, () => istStunden(mb, mb.personen[1], "2027-02"));
     const r2 = mitTagesdatum(HEUTE, () => istStunden(mb, mb.personen[2], "2027-02"));
     expect(r0).toEqual(mitTagesdatum(HEUTE, () => istStundenReferenz(structuredClone(mb), mb.personen[0], "2027-02")));
     expect(r1).toEqual(mitTagesdatum(HEUTE, () => istStundenReferenz(structuredClone(mb), mb.personen[1], "2027-02")));
+    expect(Object.isFrozen(r0)).toBe(false);
     expect(Object.isFrozen(r1)).toBe(true);
+    expect(r0).not.toBe(r1);
     expect(r1).toBe(r2);
-    expect(r0.geleistet).toBeGreaterThanOrEqual(r1.geleistet);
+    expect(r0.geleistet).toBeGreaterThan(r1.geleistet);
   });
 
   it("ersatzVorschlaege, ersatzKandidaten und berechneKandidatenRangliste sind 100 % identisch (erfassung fehlt vs. {} vs. dünn/dicht, FIFO, Near-Misses, geteilt)", () => {

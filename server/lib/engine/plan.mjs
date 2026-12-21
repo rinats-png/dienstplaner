@@ -469,7 +469,7 @@ export function istStunden(m, p, ym, opt) {
           if ((!tzAktiv || tzModus === "wochentage") && skipAbw && skipErf && !hatAbwImMonat && zTage && vollMonat) {
             const baseKey = !tzAktiv
               ? `istbase|${ym}|${startIdx}`
-              : `istbase_wt|${ym}|${startIdx}|${wtList.join(",")}`;
+              : `istbase_wt|${ym}|${startIdx}|${JSON.stringify(wtList)}`;
             let base = cMap.get(baseKey);
             if (base === undefined) {
               let bg = 0, bnacht = 0, bdienste = 0, bnaechte = 0, bung = 0;
@@ -835,8 +835,7 @@ export function nachtTageImJahr(m, p, jahr, genug = Infinity, abwVonPerson = und
  */
 export function istZeitraum(m, p, von, bis) {
   const ym = von.slice(0, 7);
-  if (m && m.sichtIstDaten && (!istVerfuegbar(m, p, zeitraumMonat(ym)) || abschlussLuecke(m, p, ym))) return null;
-  if (!(m && m.sichtIstDaten) && abschlussLuecke(m, p, ym)) return null;
+  if ((m && m.sichtIstDaten && !istVerfuegbar(m, p, zeitraumMonat(ym))) || abschlussLuecke(m, p, ym)) return null;
   return memo(m, `istz|${p.id}|${von}|${bis}`, () => {
     let g = 0;
     for (let d = von; d <= bis; d = addDays(d, 1)) {
