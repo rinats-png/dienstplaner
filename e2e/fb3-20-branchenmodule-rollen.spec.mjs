@@ -9,6 +9,7 @@
    - Fehlt die gebaute Oberfläche (dist/index.html bzw. E2E_DIST), überspringt
      die Spec sauber, damit bestehende Suites ohne Sonderumgebung grün bleiben.
    ========================================================================== */
+// zeit-ok: Echter Kindprozess server.mjs ohne Lade-Haken nutzt die Systemuhr für TOTP-Schritte, Wachbuch-Tagesregel (heute/gestern), Serverbereitschafts-Timeout und Zeitstempel; Seed und Prüfungen leiten relative Werte direkt daraus ab.
 import { test, expect } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -74,6 +75,7 @@ async function starteEigenserver(profilId) {
   const pfeffer = `fb320-pfeffer-${zufall()}-${zufall()}`;
   const admin = `fb320-admin-${zufall()}`;
   const raum = `e2e-fb320-${profilId}`;
+  // zeit-ok: Seed-Zeitstempel und Betriebstag relativ zur echten Serveruhr von server.mjs
   const alt = new Date(Date.now() - 60 * 86400000).toISOString();
   const heuteTag = heuteBerlin();
   const vormonat = vormonatVon(heuteTag);
@@ -261,6 +263,7 @@ async function starteEigenserver(profilId) {
           art: "hilfe",
           personId: "ma-fb",
           notiz: "Tor Süd klemmt",
+          // zeit-ok: Notruf-Zeitstempel relativ zur laufenden Serveruhr (offener Rückblick)
           zeit: new Date(Date.now() - 5 * 60000).toISOString(),
           datum: heuteTag,
           dienst: "Früh",
@@ -273,6 +276,7 @@ async function starteEigenserver(profilId) {
           art: "technik",
           personId: "ma-fb",
           notiz: "Schranke Störung",
+          // zeit-ok: Notruf-Zeitstempel relativ zur laufenden Serveruhr (offener Rückblick)
           zeit: new Date(Date.now() - 15 * 60000).toISOString(),
           datum: heuteTag,
           dienst: "Früh",
@@ -314,6 +318,7 @@ async function starteEigenserver(profilId) {
       const ein2 = await ZF.zweifaktorBeginnen(store, id, { name });
       if (!ein2 || !ein2.geheimnis) throw new Error(`2FA beginnen fehlgeschlagen für ${name}`);
       const g = ZF.base32Dekodieren(ein2.geheimnis);
+      // zeit-ok: TOTP-Schritt gegen die echte Uhr des gestarteten server.mjs
       const startSchritt = ZF.schrittZu(Date.now()) - 1;
       const best = await ZF.zweifaktorBestaetigen(store, id, ZF.hotp(g, startSchritt), Date.now());
       if (!best || !best.ok) throw new Error(`2FA bestätigen fehlgeschlagen für ${name}`);
@@ -342,6 +347,7 @@ async function starteEigenserver(profilId) {
     srv.stderr.on("data", (d) => logs.push(d.toString()));
 
     let bereit = false;
+    // zeit-ok: reales 25-s-Timeout beim Warten auf /gesund
     const start = Date.now();
     while (Date.now() - start < 25_000) {
       const res = await fetch(`${basis}/gesund`).then((r) => r, () => null);
@@ -458,6 +464,7 @@ for (const profil of PROFILE) {
     const frischerCode = async (key) => {
       const z = env.zugaenge[key];
       const g = ZF.base32Dekodieren(z.geheimnis);
+      // zeit-ok: frischer TOTP-Schritt für die reale 2FA-Prüfung in server.mjs
       let s = ZF.schrittZu(Date.now());
       if (s <= z.letzterSchritt) {
         const warteMs = (z.letzterSchritt + 1) * 30_000 - Date.now() + 250;
@@ -862,6 +869,7 @@ for (const profil of PROFILE) {
         m.betriebsmittel = [];
         m.kompetenzen = [];
         m.funktionsbereiche = [];
+        // zeit-ok: Dummy-Zeitstempel im verweigerten PUT-Testrumpf (Server muss ablehnen/ignorieren)
         m.notrufe = (m.notrufe || []).map((n) => (n.id === "nr-fb320-2" ? { ...n, bestaetigt: new Date().toISOString(), durch: "MA" } : n));
       });
       const mNachMa = (await api("/api/bestand", { token: tL })).daten.bestand.mandanten.find((x) => x.id === "m-fb320");
@@ -904,6 +912,7 @@ for (const profil of PROFILE) {
       expect(brWb.status).toBe(403);
       const brPut = await versucheUnerlaubtPut(tBr, (m) => {
         m.einstellungen = { ...(m.einstellungen || {}), branchenmodule: { posten: { an: false } } };
+        // zeit-ok: Dummy-Zeitstempel im verweigerten PUT-Testrumpf (Server muss ablehnen/ignorieren)
         m.notrufe = [{ id: "nr-fb320-2", art: "technik", personId: "ma-fb", zeit: new Date().toISOString(), datum: env.heuteTag, bestaetigt: new Date().toISOString(), durch: "BR" }];
       });
       const mNachBr = (await api("/api/bestand", { token: tL })).daten.bestand.mandanten.find((x) => x.id === "m-fb320");
