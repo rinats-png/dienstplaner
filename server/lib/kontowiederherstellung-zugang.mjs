@@ -571,7 +571,7 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
         return zweifaktorNachVerlustNeu(store, id, name || "Zugang", { erwartet: stand.faktorKennung, fall });
       } }));
     if (!r.ok) {
-      if (r.grund === "epoche") return nichtPruefbar();
+      if (r.grund === "epoche" || r.grund === "buch") return nichtPruefbar();
       if (r.grund === "wirkung") {
         const ungewiss = !!(r.ergebnis && r.ergebnis.ungewiss);
         await protokoll("zweifaktor", k, "fehler", `Verlust · Einlösen · Wirkung ${ungewiss ? "ungewiss" : "gescheitert"} · ${pseud}`);

@@ -32,7 +32,7 @@
    ========================================================================== */
 
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
@@ -539,6 +539,38 @@ describe("WR-3: Schlüsselepoche und Bremse", () => {
     expect(e.status).toBe(401);
     geht = false;
     expect((await melden("T9")).status).toBe(503);
+  }, LIMIT);
+
+  it("Verlustbuch beim Einlösen nicht schreibbar (grund: buch) → 503 statt 401, Token bleibt unverbraucht", async () => {
+    const { zustandsVerzeichnis } = await import("../server/lib/schluesselepoche.mjs");
+    const { VERLUSTBUCH_DATEI } = await import("../server/lib/verlustbuch.mjs");
+    ZF.wiederherstellungEpocheQuelle(async () => "wr3-buch-epoche-1");
+    const m = await melden("T9");
+    expect(m.status, m.roh).toBe(200);
+    expect((await freigeben("L1", m.fall)).status).toBe(200);
+    const b = await freigeben("L2", m.fall);
+    expect(b.stand).toBe("freigegeben");
+    const datei = path.join(zustandsVerzeichnis(), VERLUSTBUCH_DATEI);
+    const sicherung = `${datei}.bak`;
+    let gesichert = false;
+    try {
+      await mkdir(path.dirname(datei), { recursive: true, mode: 0o700 });
+      try { await rename(datei, sicherung); gesichert = true; } catch (err) {
+        if (err && err.code !== "ENOENT") throw err;
+      }
+      await mkdir(datei);
+      const e = await einloesen("T9", b.freigabe);
+      expect(e.status, e.roh).toBe(503);
+      expect(e.verlust).toBeUndefined();
+      expect(e.geheimnis).toBeUndefined();
+      expect(e.fehler).toContain("lässt sich gerade nicht prüfen");
+    } finally {
+      await rm(datei, { recursive: true, force: true });
+      if (gesichert) await rename(sicherung, datei);
+    }
+    const ok = await einloesen("T9", b.freigabe);
+    expect(ok.status, ok.roh).toBe(200);
+    expect(ok.geheimnis).toMatch(/^[A-Z2-7]+$/);
   }, LIMIT);
 
   it("Bremse je Zugang (GRENZEN.verlust), fail-closed", async () => {
