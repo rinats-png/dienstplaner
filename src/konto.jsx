@@ -184,7 +184,7 @@ export function PasswortVergessen({ F = C, api = K, emailVorgabe = "", onZurueck
   };
   if (fertig) return (<div data-passwort-vergessen="gesendet">
     <Hinweis F={F}><span data-konto-hinweis="">{fertig}</span> Der Link ist 30 Minuten gültig und nur einmal.</Hinweis>
-    <button type="button" style={verweisStil(F)} onClick={onZurueck}>Zur Anmeldung</button>
+    {onZurueck && <button type="button" style={verweisStil(F)} onClick={onZurueck}>Zur Anmeldung</button>}
   </div>);
   return (
     <form onSubmit={senden} noValidate data-passwort-vergessen="">
@@ -195,7 +195,7 @@ export function PasswortVergessen({ F = C, api = K, emailVorgabe = "", onZurueck
       <Fehler text={fehler} F={F} />
       <button type="submit" disabled={!email.trim() || laeuft} style={knopfStil(F, email.trim() && !laeuft)}>
         {laeuft ? "Wird gesendet …" : "Link anfordern"}</button>
-      <button type="button" style={verweisStil(F)} onClick={onZurueck}>Zurück zur Anmeldung</button>
+      {onZurueck && <button type="button" style={verweisStil(F)} onClick={onZurueck}>Zurück zur Anmeldung</button>}
     </form>);
 }
 
@@ -661,7 +661,7 @@ export function KontoEinstieg({ F = C, api = K, start = null, hinweis = null, on
             {(modus === "registrieren" || mitRegistrierung) && (
               <button type="button" style={verweisStil(F)} onClick={() => setModus(modus === "anmelden" ? "registrieren" : "anmelden")}>
                 {modus === "anmelden" ? "Noch kein Konto? Registrieren" : "Schon registriert? Anmelden"}</button>)}
-            <button type="button" style={{ ...verweisStil(F), color: F.dim }} onClick={() => setModus(null)}>Schließen</button>
+            {anmeldeTitel !== "Passwort vergessen" && <button type="button" style={{ ...verweisStil(F), color: F.dim }} onClick={() => setModus(null)}>Schließen</button>}
           </div>
         </div>)}
       {onCode && <button type="button" style={verweisZentriertStil(F)} onClick={onCode}>Stattdessen mit Zugangscode anmelden</button>}

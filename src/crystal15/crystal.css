@@ -1006,3 +1006,12 @@ html[data-v4-aktiv] body {
     bottom: calc(176px + env(safe-area-inset-bottom)) !important;
   }
 }
+
+/* === W20B-CRYSTAL-D1 === */
+/* W20B (pers-rollen-matrix): Dark-Mode Rollen-Haken >= 3:1 gegen --v4-flaeche (#101b2c); volle Opazität, damit auch feste OL-Zellen den --v4-steuer-Rahmen nicht auf < 3:1 abdunkeln. */
+:root[data-v4-app][data-thema="dunkel"] .scrollbereich > table[style*="min-width: 780px"] button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--v4-steuer);
+}
+:root[data-v4-app][data-thema="dunkel"] .scrollbereich > table[style*="min-width: 780px"] button[aria-pressed="true"][style*="opacity: 0.55"] {
+  opacity: 1 !important;
+}

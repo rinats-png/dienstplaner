@@ -263,7 +263,7 @@ describe("B4 Notwege & Geteilter Dienst + B3-F02..B3-F08 + Scroll-Header", () =>
       register: [],
     }));
     expect(erg).toContain("border-top:");
-    expect(erg).toContain("padding:12px 0 8px");
+    expect(erg).toContain("padding:14px 0 12px");
   });
 
   it("B3-F02..B3-F08 Layoutkorrekturen", () => {

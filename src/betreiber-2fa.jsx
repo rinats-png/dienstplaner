@@ -247,9 +247,13 @@ function ZInp(p) {
 function ZBtn({ kind, children, type = "button", ...p }) {
   const F = useContext(FarbenKontext);
   const primaer = kind === "primary";
+  const aus = !!p.disabled;
   return <button type={type} {...p} style={{ padding: "9px 16px", minHeight: 44, fontSize: 14, fontWeight: 600, borderRadius: "var(--v4-r-pille)", fontFamily: "inherit",
-    cursor: p.disabled ? "default" : "pointer", border: primaer ? "none" : `1px solid var(--v4-steuer, ${F.line})`,
-    background: primaer ? `var(--v4-accent, ${F.accent})` : `var(--v4-flaeche-still, transparent)`, color: primaer ? `var(--v4-auf-akzent, ${F.aufAkzent})` : `var(--v4-text, ${F.text})`, opacity: p.disabled ? 0.55 : 1 }}>{children}</button>;
+    cursor: aus ? "default" : "pointer",
+    border: aus ? `1px solid var(--v4-line, ${F.line})` : primaer ? "none" : `1px solid var(--v4-steuer, ${F.line})`,
+    background: aus ? `var(--v4-flaeche-still, ${F.flaecheStill || F.bg})` : primaer ? `var(--v4-accent, ${F.accent})` : `var(--v4-flaeche-still, transparent)`,
+    color: aus ? `var(--v4-dim, ${F.dim})` : primaer ? `var(--v4-auf-akzent, ${F.aufAkzent})` : `var(--v4-text, ${F.text})`,
+    opacity: 1 }}>{children}</button>;
 }
 const ZUI = { Card: ZCard, CardHead: ZCardHead, Field: ZField, Inp: ZInp, Btn: ZBtn };
 

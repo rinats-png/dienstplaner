@@ -5,7 +5,7 @@ import { C } from "../farben.js";
 import { Btn, Inp, Pill } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { hilfeVerweis } from "../kontakt.js";
-import { blattStapel, BLATT_ZU, Sheet } from "../ui/leisten.jsx";
+import { blattStapel, BLATT_ZU, Sheet, BlattHinweis } from "../ui/leisten.jsx";
 import { useDialogFokus } from "../ui/dialogfokus.js";
 import { Fenster } from "./fenster.jsx";
 import { bestaetigeDialog, mitBestaetigung } from "../ui/rueckfrage.jsx";
@@ -510,6 +510,7 @@ function UebernahmeRest({ rest, onSchliessen, melde }) {
       "application/json;charset=utf-8")) melde("Als Datei gesichert.");
   };
   return (
+    <BlattHinweis.Provider value={null}>
     <Sheet open nurKnopf onClose={onSchliessen} titel="Nicht übernommen" width={560}>
       <p>Dein Zugang ist für die Zeit von Leitung und Planung noch zu neu. Bei diesen Ist-Zeiten
         ({rest.liste.length}) bleibt der gespeicherte Stand:
@@ -517,7 +518,8 @@ function UebernahmeRest({ rest, onSchliessen, melde }) {
           {" "}{abweichungText(a)}</span>)}
       </p>
       <Btn size="sm" onClick={sichern}>Als Datei sichern</Btn>
-    </Sheet>);
+    </Sheet>
+    </BlattHinweis.Provider>);
 }
 
 /* P2-20 (Hinweis, Verhalten unverändert): „Meinen Stand übernehmen" schickt den ganzen eigenen Stand mit dem ETag
