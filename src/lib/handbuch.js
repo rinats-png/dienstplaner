@@ -82,8 +82,9 @@ export function handbuchDruck(m, alle) {
 <meta http-equiv="Content-Security-Policy" content="${CRYSTAL_DRUCK_CSP}">
 <title>CENTRIC — Handbuch · ${esc(m.name)}</title><style>
 @page{size:A4;margin:20mm 18mm}
+:root{color-scheme:light;background:#ffffff;color:#302721}
 *{box-sizing:border-box}
-body{font-family:${CRYSTAL_DRUCK_FONT};color:#302721;font-size:10.5pt;
+body{font-family:${CRYSTAL_DRUCK_FONT};background:#ffffff;color:#302721;font-size:10.5pt;
   line-height:1.6;margin:0}
 .deckel{break-after:page;padding-top:66mm}
 .deckel .marke{margin-bottom:20mm}
@@ -109,5 +110,6 @@ ol.s li{padding:3px 0}
   margin:0 0 10px;font-size:9.5pt}
 .ok b{color:#2a644a;font-size:8pt;letter-spacing:.1em;text-transform:uppercase}
 .merke{border-left:3px solid #8f412b;padding:6px 0 6px 12px;color:#625950;font-size:10pt}
+@media print{:root,body{color-scheme:light;background:#ffffff;color:#302721}}
 </style></head><body>${teile.join("")}</body></html>`;
 }

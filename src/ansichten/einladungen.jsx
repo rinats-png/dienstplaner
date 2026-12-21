@@ -577,14 +577,15 @@ export function EinladungWaehrendAnmeldung({ F = C }) {
   const [offen, setOffen] = useState(true);
   if (!offen) return null;
   return (
-    <Card style={{ position: "fixed", top: 12, left: 12, right: 12, zIndex: 2000, maxWidth: 520, margin: "0 auto",
-      padding: "14px 16px", borderLeft: `3px solid ${F.warn}` }}>
-      <div role="status" data-einladung-angemeldet="" style={{ color: F.text, fontSize: 13.5, lineHeight: 1.55 }}>
-        <div style={{ marginBottom: 8 }}>Du hast einen Einladungslink geöffnet, auf diesem Gerät ist aber schon jemand
-          angemeldet. Zum Einlösen zuerst abmelden und den Link danach noch einmal öffnen.</div>
-        <Btn size="sm" onClick={() => setOffen(false)}>Verstanden</Btn>
-      </div>
-    </Card>);
+    <div className="sheet-back" style={{ zIndex: 2000 }}>
+      <Card style={{ width: "100%", maxWidth: 480, margin: "auto", padding: "18px 20px", borderLeft: `3px solid ${F.warn}` }}>
+        <div role="status" data-einladung-angemeldet="" style={{ color: F.text, fontSize: 13.5, lineHeight: 1.55 }}>
+          <div style={{ marginBottom: 12 }}>Du hast einen Einladungslink geöffnet, auf diesem Gerät ist aber schon jemand
+            angemeldet. Zum Einlösen zuerst abmelden und den Link danach noch einmal öffnen.</div>
+          <Btn size="sm" onClick={() => setOffen(false)}>Verstanden</Btn>
+        </div>
+      </Card>
+    </div>);
 }
 
 /** Nach dem Einlösen: den Code kopieren oder gleich in das Feld der Anmeldung übernehmen. Meldet nie den Inhalt. */
