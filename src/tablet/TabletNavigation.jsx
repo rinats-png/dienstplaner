@@ -3,7 +3,7 @@
  * kompakte / einblendbare Schublade im Hochformat und Split-Screen).
  *
  * Eigenschaften:
- * - Tastatursteuerung: ArrowUp / ArrowDown / Home / End (roving focus), Escape schließt Schublade
+ * - Tastatursteuerung: ArrowUp / ArrowDown / Home / End (roving focus); modale Schublade mit role="dialog", aria-modal="true", Tab-/Shift+Tab-Fokusfalle, Escape und inert-Hintergrund über useDialogFokus
  * - ARIA: <nav aria-label>, aria-current="page" eindeutig auf genau einem aktiven Punkt,
  *   aria-expanded / aria-controls auf allen Klapp- und Menüschaltern
  * - Touch-Ziele ≥ 44 px (optional 48 px Komfortmodus)
@@ -11,6 +11,8 @@
  * - Kein Versionslabel in der Kundenoberfläche
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useDialogFokus } from "../ui/dialogfokus.js";
+import { SEITENLEISTE_ID } from "../ui/geraete.js";
 import { GLAS_INTENSITAETEN, useGeraeteklasse } from "./useGeraeteklasse.js";
 
 function StandardIcon({ name }) {
@@ -122,14 +124,16 @@ export function TabletNavigation({
 }) {
   const shellRef = useRef(null);
   const triggerRef = useRef(null);
+  const schubladeRef = useRef(null);
   const navListeRef = useRef(null);
-  const schubladeId = useId();
+  const schubladeWarOffenRef = useRef(false);
+  const schubladeId = SEITENLEISTE_ID;
   const railId = useId();
 
   const geraet = useGeraeteklasse({
     containerRef: shellRef,
     zustandSchluessel,
-    initialShellZustand: { beschriftungenOffen: false, schubladeOffen: false },
+    initialShellZustand: { beschriftungenOffen: false },
   });
 
   const [schubladeLokal, setSchubladeLokal] = useState(false);
@@ -159,11 +163,8 @@ export function TabletNavigation({
     return out;
   }, [eintraege]);
 
-  const schliesseSchublade = useCallback((fokusZurueck = true) => {
+  const schliesseSchublade = useCallback(() => {
     setSchubladeLokal(false);
-    if (fokusZurueck && triggerRef.current && typeof triggerRef.current.focus === "function") {
-      triggerRef.current.focus();
-    }
   }, []);
 
   const schalteBeschriftungen = useCallback(() => {
@@ -175,26 +176,29 @@ export function TabletNavigation({
 
   const waehle = useCallback((id) => {
     if (typeof onAuswahl === "function") onAuswahl(id);
-    if (geraet.layoutModus === "kompakt") schliesseSchublade(true);
+    if (geraet.layoutModus === "kompakt") schliesseSchublade();
   }, [onAuswahl, geraet.layoutModus, schliesseSchublade]);
 
-  // Escape schließt die Schublade im Hochformat; Fokus springt zurück zum Menüschalter.
-  useEffect(() => {
-    if (!schubladeOffen || typeof window === "undefined") return undefined;
-    const onKey = (ev) => {
-      if (ev.key === "Escape") {
-        ev.preventDefault();
-        schliesseSchublade(true);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [schubladeOffen, schliesseSchublade]);
+  // Modaler Dialog-Vertrag (Fokusfalle, Escape, Hintergrund-inert, Fokusrückgabe nach inert-Freigabe).
+  useDialogFokus(schubladeRef, schubladeOffen, schliesseSchublade, true);
 
-  // Fokus beim Öffnen der Schublade auf den aktiven oder ersten Eintrag setzen.
+  // Falls beim Öffnen kein Auslöser fokussiert war (z. B. body), Fokus nach Schließen auf den Menüschalter setzen.
+  useEffect(() => {
+    const warOffen = schubladeWarOffenRef.current;
+    schubladeWarOffenRef.current = schubladeOffen;
+    if (!warOffen || schubladeOffen || typeof document === "undefined") return;
+    const aktiv = document.activeElement;
+    const verloren = !aktiv || aktiv === document.body || aktiv === document.documentElement;
+    if (verloren && triggerRef.current && typeof triggerRef.current.focus === "function") {
+      triggerRef.current.focus();
+    }
+  }, [schubladeOffen]);
+
+  // Fokus beim Öffnen der Schublade auf den aktiven Eintrag (#seitenleiste .slink[aria-current="page"]) bzw. Fallback setzen.
   useEffect(() => {
     if (!schubladeOffen || !navListeRef.current) return;
-    const ziel = navListeRef.current.querySelector('.tc-nav-eintrag[aria-current="page"]:not(:disabled)')
+    const ziel = navListeRef.current.querySelector('.slink[aria-current="page"]:not(:disabled)')
+      || navListeRef.current.querySelector('.tc-nav-eintrag[aria-current="page"]:not(:disabled)')
       || navListeRef.current.querySelector(".tc-nav-eintrag:not(:disabled)");
     if (ziel && typeof ziel.focus === "function") ziel.focus();
   }, [schubladeOffen]);
@@ -367,13 +371,17 @@ export function TabletNavigation({
       </div>
 
       {schubladeOffen ? (
-        <>
-          <button
-            type="button"
-            className="tc-nav-overlay"
-            aria-label="Navigation schließen"
-            onClick={() => schliesseSchublade(true)}
-          />
+        <div
+          ref={schubladeRef}
+          className="tc-nav-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={ariaLabel}
+          tabIndex={-1}
+          onClick={(ev) => {
+            if (ev.target === ev.currentTarget) schliesseSchublade();
+          }}
+        >
           <nav
             id={schubladeId}
             className="tc-nav-schublade tc-glas seitenleiste offen"
@@ -385,7 +393,7 @@ export function TabletNavigation({
                 type="button"
                 className="tc-nav-umschalter"
                 aria-label="Navigation schließen"
-                onClick={() => schliesseSchublade(true)}
+                onClick={schliesseSchublade}
               >
                 <StandardIcon name="close" />
               </button>
@@ -398,7 +406,7 @@ export function TabletNavigation({
               </div>
             ) : null}
           </nav>
-        </>
+        </div>
       ) : null}
     </div>
   );
