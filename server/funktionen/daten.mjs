@@ -44,7 +44,7 @@ import { schutzKonfliktMitteilungen, schutzEntferntAnzahl } from "../lib/bestaet
 import { fachpruefungUebermittlungAsync, sperreAntwort, strukturAenderung, strukturBremse, letzteLaufzeit,
   wiederherstellungsPruefung, wiederherstellungsBerichtZeile, WIEDERHERSTELLEN_GRENZEN } from "../lib/schutzdurchsetzung.mjs";
 import { pruefeGestalt, schrumpfung, SICHERUNGSSCHWELLE, mandantenKennungenGeprueft, uebergabenAngleichen,
-  personenAngleichen, personenFehler, dienstartenFehler, dienstartenAngleichen, kalendertagFehlerSchritte, erfassungPauseFehlerSchritte, erfassungZweiterAbschnittFehler,
+  personenAngleichen, personenFehler, dienstartenFehler, dienstartenAngleichen, kalendertagFehlerSchritte, erfassungPauseFehlerSchritte, erfassungZweiterAbschnittFehlerSchritte,
   pruefeGestaltSchritte } from "../lib/gestalt.mjs";
 import { einheitenBedarfAngleichen, einheitenBedarfFehler } from "../lib/einheitsbedarf.mjs";
 import { einsatzbereicheAngleichen } from "../lib/einsatzbereiche.mjs";
@@ -96,7 +96,7 @@ import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, sollFuerEigenePerson, a
 import { brGeltungTagFuer } from "../lib/sicht.mjs";
 import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, abschlussTeile } from "../lib/abschluss-segmentweise.mjs";
 import { stempelMonate, stempelAuswahl, stempelTeile, stempelBetrieb } from "../lib/stempel-segmentweise.mjs";
-import { stempelBuendeln, mitStempelEintraegen, EINZELN } from "../lib/stempel-buendel.mjs";
+import { stempelBuendeln, mitStempelEintraegenSchritte, EINZELN } from "../lib/stempel-buendel.mjs";
 import { gemeinsamLesen } from "../lib/gemeinsam-lesen.mjs";
 import { kernSchluessel } from "../lib/scherben.mjs";
 import { wiedereintrittFehler, wiedereintrittPerson } from "../lib/beschaeftigung.mjs";
@@ -212,7 +212,7 @@ import { sitzungsSpeicher as sitzungen,
   sitzungAnlegen, sitzungBeenden, sitzungenBeendenWenn, merkmalAus, dauerFuer }
   from "../lib/sitzungen.mjs";
 import { standardEinfuehren, standardWiederherstellen, quittungAusstellen } from "../lib/lohn-standard.mjs";
-import { selbeIdentitaet, gleicheIdentitaet, einzelrechtAendern, betreiberFreigabeEntscheiden, betreiberFreigabeRumpf, KENNUNG_FORM } from "../lib/lohnfreigabe-vergabe.mjs";
+import { selbeIdentitaet, gleicheIdentitaet, eigenIdentitaeten, einzelrechtAendern, betreiberFreigabeEntscheiden, betreiberFreigabeRumpf, KENNUNG_FORM } from "../lib/lohnfreigabe-vergabe.mjs";
 import { klaerungenDesBetriebs, klaerungBestaetigen, klaerungZuruecknehmen, betreiberKuerzel, NACHWEIS_ARTEN,
   trennungBestaetigen, trennungZuruecknehmen } from "../lib/identitaetsklaerung.mjs";
 import { verknuepfteImBetrieb } from "../lib/personenverknuepfung.mjs";
@@ -3014,8 +3014,16 @@ async function behandeln(req, context, ctx) {
             const altSE = altNachId.get(id) || null;
             const ichSE = s.person !== null && s.person !== undefined && String(s.person) !== "" ? s.person : null;
             const personenSE = new Map(((altSE && Array.isArray(altSE.personen)) ? altSE.personen : []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
-            const eigenSE = (pid) => (ichSE !== null ? gleicheIdentitaet(altSE || gesendet, ichSE, pid)
-              : entscheidetKorrekturen(personenSE.get(String(pid)), stempelO.heute));
+            const eigenIds = ichSE !== null ? eigenIdentitaeten(altSE || gesendet, ichSE) : null;
+            let entscheidetIds = null;
+            const entscheidetSE = (pid) => {
+              if (!entscheidetIds) {
+                entscheidetIds = new Set();
+                for (const [k, p] of personenSE) if (entscheidetKorrekturen(p, stempelO.heute)) entscheidetIds.add(k);
+              }
+              return entscheidetIds.has(String(pid));
+            };
+            const eigenSE = (pid) => (eigenIds ? eigenIds.has(String(pid)) : entscheidetSE(pid));
             const ws = await inHaeppchen(selbstErfassungWiderspruchSchritte(altSE, gesendet, eigenSE, { heute: stempelO.heute, unveraendert: stempelO.unveraendert }));
             if (ws) {
               const tagSE = typeof ws.schluessel === "string" ? (ws.schluessel.split("|")[1] || "") : "";
@@ -3028,7 +3036,7 @@ async function behandeln(req, context, ctx) {
             /* W78 F4 Nacharbeit (Opus 1): die Ist-Zeit von Leitung/Planung ändert über das Speichern nur, wer selbst alt genug ist. */
             if (ichSE !== null) {
               const wn = await inHaeppchen(selbstErfassungWiderspruchSchritte(altSE, gesendet,
-                (pid) => entscheidetKorrekturen(personenSE.get(String(pid)), stempelO.heute), { heute: stempelO.heute, unveraendert: stempelO.unveraendert }));
+                entscheidetSE, { heute: stempelO.heute, unveraendert: stempelO.unveraendert }));
               if (wn && !(await sitzungEntscheidetAlt(store, altSE || gesendet, s, s0))) {
                 const tagN = typeof wn.schluessel === "string" ? (wn.schluessel.split("|")[1] || "") : "";
                 if (veraltet(tagN)) return konfliktAntwort(tagN.slice(0, 7));
@@ -3320,7 +3328,7 @@ async function behandeln(req, context, ctx) {
             text: `${paS.grund} Es wurde nichts geändert.`, feld: paS.feld }, 422);
         }
         /* GD2: Lage eines neuen oder geänderten zweiten Abschnitts wie beim Antrag — bisher prüfte sie nur die Oberfläche. */
-        const zaS = erfassungZweiterAbschnittFehler(zuSchreiben, jetzt ? jetzt.bestand : null);
+        const zaS = await inHaeppchen(erfassungZweiterAbschnittFehlerSchritte(zuSchreiben, jetzt ? jetzt.bestand : null));
         if (zaS) {
           await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${zaS.code}`, wer);
           return antwort({ fehler: "Der zweite Abschnitt einer Ist-Zeit ist ungültig.", code: zaS.code,
@@ -3672,7 +3680,7 @@ async function behandeln(req, context, ctx) {
         if (c) await cFreigeben(c);
         const erg = cTeile ? await teileSchreiben(store, s.bestand, cTeile, { erwarteterStand: etag, erwarteteEpoche: teilEpoche,
           durch: durch || s.name || "unbekannt", nachweisDurch: `${s.name || "unbekannt"} (${s.rolle || "unbekannt"})`,
-          planProtokoll: { kennung: ks, wer }, paritaet: true })
+          planProtokoll: { kennung: ks, wer }, paritaet: true, gelesen: jetzt })
           .catch((e) => { if (e && (e.code === BESTAND_UNLESBAR || e.code === ZUGANG_NICHT_BEENDET)) throw e; return { ok: false, grund: "unbestimmt" }; })
           : await bestandSchreiben(store, s.bestand, zuSchreiben, {
           erwarteterStand: etag ?? null,
@@ -4442,7 +4450,7 @@ async function behandeln(req, context, ctx) {
           const bestand = mit.bestand;
           /* Schreiben: segmentweise (Kern + berührte Scherben) oder der volle Weg wie bisher. */
           const schreiben = async (m, mBasis, eintraege) => {
-            const mNeu = eintraege ? mitStempelEintraegen(mBasis, eintraege) : mBasis;
+            const mNeu = eintraege ? await inHaeppchen(mitStempelEintraegenSchritte(mBasis, eintraege)) : mBasis;
             if (teilSt) {
               const teile = stempelTeile(bestand, m, mNeu, segMonate);
               const e = teile ? await teileSchreiben(store, s.bestand, teile,
@@ -4506,7 +4514,7 @@ async function behandeln(req, context, ctx) {
             /* Vor dem Ergänzen verglichen: eigene Tafeln werden an Ort und Stelle fortgeschrieben. */
             const mitwirkt = mitwirkungImLauf(m, eintraege);
             if (!mitwirkt) throw NUR_ALLEIN;
-            let mNeu = eintraege ? mitStempelEintraegen(mBasis, eintraege, eigene) : mBasis;
+            let mNeu = eintraege ? await inHaeppchen(mitStempelEintraegenSchritte(mBasis, eintraege, eigene)) : mBasis;
             if (mitwirkt.length) mNeu = korrekturMitwirkendeEintragen(mNeu, person_, mitwirkt);
             gemerkt.durch = wer_;
             gemerkt.bestand = { ...gemerkt.bestand, mandanten: gemerkt.bestand.mandanten.map((x) => (x === m ? mNeu : x)) };

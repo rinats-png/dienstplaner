@@ -18,6 +18,9 @@
    ========================================================================== */
 
 import { SPERRE_ZEITGRENZE, SPERRE_ZEITGRENZE_MS } from "./raumsperre.mjs";
+import { eigenSetzen, TAKT } from "./nachgeben.mjs";
+
+const MASKE = TAKT - 1;
 
 /** Höchstzahl der Stempel in einem Schreibvorgang. */
 export const BUENDEL_MAX = 100;
@@ -40,6 +43,56 @@ export function mitStempelEintraegen(betrieb, eintraege, eigene = null) {
     const tafel = betrieb[feld];
     if (eigene && tafel && eigene.has(tafel)) { Object.assign(tafel, neu); continue; }
     const kopie = { ...(tafel || {}), ...neu };
+    if (eigene) eigene.add(kopie);
+    if (aus === betrieb) aus = { ...betrieb };
+    aus[feld] = kopie;
+  }
+  return aus;
+}
+
+/**
+ * Dieselbe Ergänzung in Schritten (W16B-3): für inHaeppchen (lib/nachgeben.mjs), damit große Tafeln die
+ * Ereignisschleife nicht blockieren. Schreibt „__proto__" als eigenes Datenfeld (eigenSetzen).
+ * @param {any} betrieb
+ * @param {Record<string, Record<string, any>>} eintraege
+ * @param {WeakSet<object> | null} [eigene]
+ * @returns {Generator<void, any, void>}
+ */
+export function* mitStempelEintraegenSchritte(betrieb, eintraege, eigene = null) {
+  let aus = betrieb;
+  const felder = Object.keys(eintraege);
+  for (let f = 0; f < felder.length; f++) {
+    const feld = felder[f];
+    const neu = eintraege[feld];
+    const tafel = betrieb[feld];
+    if (eigene && tafel && eigene.has(tafel)) {
+      if (neu && typeof neu === "object") {
+        const neuKs = Object.keys(neu);
+        for (let i = 0; i < neuKs.length; i++) {
+          if ((i & MASKE) === MASKE) yield;
+          const k = neuKs[i];
+          eigenSetzen(tafel, k, neu[k]);
+        }
+      }
+      continue;
+    }
+    const kopie = {};
+    if (tafel && typeof tafel === "object") {
+      const altKs = Object.keys(tafel);
+      for (let i = 0; i < altKs.length; i++) {
+        if ((i & MASKE) === MASKE) yield;
+        const k = altKs[i];
+        eigenSetzen(kopie, k, tafel[k]);
+      }
+    }
+    if (neu && typeof neu === "object") {
+      const neuKs = Object.keys(neu);
+      for (let i = 0; i < neuKs.length; i++) {
+        if ((i & MASKE) === MASKE) yield;
+        const k = neuKs[i];
+        eigenSetzen(kopie, k, neu[k]);
+      }
+    }
     if (eigene) eigene.add(kopie);
     if (aus === betrieb) aus = { ...betrieb };
     aus[feld] = kopie;

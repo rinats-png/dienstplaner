@@ -354,6 +354,14 @@ export function* teileVersionenSchritte(sicht, mandantId) {
 /** Monat → { abweichungen: {…}, erfassung: {…} } aus der Sicht (nur die Zellfelder). In Schritten (W131). */
 function* monatsInhalte(m, nur = null) {
   const je = new Map();
+  if (nur && nur.size === 0) return je;
+  /* W16B-3: Einzelmonat (JJJJ-MM) direkt per Zeichencode vergleichen — vermeidet monatVon-Slice-Allokation je Schlüssel. */
+  const einzel = nur && nur.size === 1 ? nur.values().next().value : null;
+  const direkt = typeof einzel === "string" && /^\d{4}-\d{2}$/.test(einzel) ? einzel : null;
+  const c0 = direkt ? direkt.charCodeAt(0) : 0, c1 = direkt ? direkt.charCodeAt(1) : 0;
+  const c2 = direkt ? direkt.charCodeAt(2) : 0, c3 = direkt ? direkt.charCodeAt(3) : 0;
+  const c4 = direkt ? direkt.charCodeAt(4) : 0, c5 = direkt ? direkt.charCodeAt(5) : 0;
+  const c6 = direkt ? direkt.charCodeAt(6) : 0;
   let z = 0;
   for (const feld of ZELLFELDER) {
     const w = m[feld];
@@ -361,11 +369,21 @@ function* monatsInhalte(m, nur = null) {
     const ks = Object.keys(w);
     for (let i = 0; i < ks.length; i++) {
       if ((++z & MASKE) === 0) yield;
-      const k = ks[i], v = w[k];
-      const monat = monatVon(k) || "ohne";
-      if (nur && !nur.has(monat)) continue;
+      const k = ks[i];
+      let monat;
+      if (direkt) {
+        const p = k.indexOf("|");
+        if (p < 0 || k.length < p + 8) continue;
+        if (k.charCodeAt(p + 1) !== c0 || k.charCodeAt(p + 2) !== c1 || k.charCodeAt(p + 3) !== c2
+          || k.charCodeAt(p + 4) !== c3 || k.charCodeAt(p + 5) !== c4 || k.charCodeAt(p + 6) !== c5
+          || k.charCodeAt(p + 7) !== c6) continue;
+        monat = direkt;
+      } else {
+        monat = monatVon(k) || "ohne";
+        if (nur && !nur.has(monat)) continue;
+      }
       if (!je.has(monat)) je.set(monat, Object.fromEntries(ZELLFELDER.map((f) => [f, {}])));
-      je.get(monat)[feld][k] = v;
+      je.get(monat)[feld][k] = w[k];
     }
   }
   return je;
@@ -383,6 +401,7 @@ export function* beruehrteVersionenSchritte(sicht, mandantId, beruehrt) {
   const aus = {};
   for (const feld of beruehrt.kern) aus[`kern:${feld}`] = version(m[feld]);
   const monate = new Set(beruehrt.monate);
+  if (!monate.size) return aus;
   const inhalte = yield* monatsInhalte(m, monate);
   for (const monat of monate) aus[`${mandantId}::${monat}`] = version(inhalte.get(monat) || Object.fromEntries(ZELLFELDER.map((f) => [f, {}])));
   return aus;

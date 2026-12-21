@@ -361,11 +361,15 @@ export function* kalendertagFehlerSchritte(bestand, vorher = null) {
       const w = m[f];
       if (!w || typeof w !== "object" || Array.isArray(w)) continue;
       const a = alt && alt[f] && typeof alt[f] === "object" && !Array.isArray(alt[f]) ? alt[f] : null;
+      if (a === w) continue;
       const ks = Object.keys(w);
       for (let z = 0; z < ks.length; z++) {
         if ((z & MASKE) === MASKE) yield;
         const k = ks[z];
-        const tag = String(k).split("|")[1] || "";
+        if (a && Object.hasOwn(a, k) && a[k] === w[k]) continue;   // Alteintrag, identische Referenz
+        const pipe = k.indexOf("|");
+        const p2 = pipe < 0 ? -1 : k.indexOf("|", pipe + 1);
+        const tag = pipe < 0 ? "" : (p2 < 0 ? k.slice(pipe + 1) : k.slice(pipe + 1, p2));
         if (!unechterTag(tag)) continue;
         if (a && Object.hasOwn(a, k) && stabil(a[k]) === stabil(w[k])) continue;   // Alteintrag, unverändert
         return fehler(`mandanten[${i}].${f}`, tag);
@@ -434,6 +438,7 @@ export function* erfassungPauseFehlerSchritte(bestand, vorher = null) {
     const alt = altNachId.get(m.id) || null;
     const a = alt && alt.erfassung && typeof alt.erfassung === "object" && !Array.isArray(alt.erfassung) ? alt.erfassung : null;
     const mE = m.erfassung;
+    if (a === mE) continue;
     const ks = Object.keys(mE);
     for (let z = 0; z < ks.length; z++) {
       if ((z & MASKE) === MASKE) yield;
@@ -475,19 +480,34 @@ export const ZWEITER_ABSCHNITT_UNGUELTIG = "ZWEITER_ABSCHNITT_UNGUELTIG";
  * @param {any} [vorher] der gespeicherte Stand (null: alles ist neu)
  */
 export function erfassungZweiterAbschnittFehler(bestand, vorher = null) {
+  return synchron(erfassungZweiterAbschnittFehlerSchritte(bestand, vorher));
+}
+
+/** Dieselbe Prüfung als Schritte (W16B-1): Object.keys, ===-Fastpath und inHaeppchen. */
+export function* erfassungZweiterAbschnittFehlerSchritte(bestand, vorher = null) {
   const mandanten = bestand && Array.isArray(bestand.mandanten) ? bestand.mandanten : [];
   const altNachId = new Map((vorher && Array.isArray(vorher.mandanten) ? vorher.mandanten : [])
     .filter((x) => x && typeof x === "object").map((x) => [x.id, x]));
   for (let i = 0; i < mandanten.length; i++) {
     const m = mandanten[i];
     if (!m || typeof m !== "object" || !m.erfassung || typeof m.erfassung !== "object" || Array.isArray(m.erfassung)) continue;
-    const a = altNachId.get(m.id)?.erfassung;
-    for (const [k, e] of Object.entries(m.erfassung)) {
+    const aRoh = altNachId.get(m.id)?.erfassung;
+    const a = aRoh && typeof aRoh === "object" ? aRoh : null;
+    const mE = m.erfassung;
+    if (a === mE) continue;
+    const ks = Object.keys(mE);
+    for (let z = 0; z < ks.length; z++) {
+      if ((z & MASKE) === MASKE) yield;
+      const k = ks[z], e = mE[k];
       if (!e || typeof e !== "object" || e.zweiterAbschnitt === undefined || e.zweiterAbschnitt === null) continue;
-      const alt = a && typeof a === "object" && Object.hasOwn(a, k) ? a[k] : null;
+      const alt = a && Object.hasOwn(a, k) ? a[k] : null;
+      if (alt === e) continue;                                                                   // unverändert
       const zeiten = (/** @type {any} */ x) => stabil([x.start ?? null, x.ende ?? null, x.zweiterAbschnitt ?? null]);
-      if (alt && typeof alt === "object" && zeiten(alt) === zeiten(e)) continue;               // unverändert
-      const [personId, tag = ""] = String(k).split("|");
+      if (alt && typeof alt === "object" && zeiten(alt) === zeiten(e)) continue;                 // unverändert
+      const pipe = k.indexOf("|");
+      const personId = pipe < 0 ? k : k.slice(0, pipe);
+      const p2 = pipe < 0 ? -1 : k.indexOf("|", pipe + 1);
+      const tag = pipe < 0 ? "" : (p2 < 0 ? k.slice(pipe + 1) : k.slice(pipe + 1, p2));
       const grund = istZweiterAbschnittFehler(m, personId, tag, e);
       if (grund) return { code: ZWEITER_ABSCHNITT_UNGUELTIG, feld: `mandanten[${i}].erfassung`, grund: `${grund} (Ist-Zeit ${tag})` };
     }
@@ -649,29 +669,115 @@ function mengeGeprueft(m) {
 /* W131: Dieselbe Suche ohne Rekursion, in Schritten — Tiefensuche in derselben Reihenfolge (Kinder in umgekehrter
    Folge auf den Stapel), derselbe Pfadtext, derselbe erste Befund. Statt Object.entries je Objekt Object.keys und der
    Wert beim Besuch (gleiche eigene Schlüssel, gleiche Reihenfolge; niemand ändert den Bestand während der Prüfung). */
+/* W16B-3: Tief eingefrorene, bereits fehlerfrei geprüfte Objekte mit der kleinsten Tiefe, ab der sie
+   vollständig geprüft wurden (nur Datenwerte aus JSON/GETEILT; ein tieferer Aufruf hat bereits alle Ebenen
+   bis tiefe 12 abgedeckt). WeakMap gibt Speicher automatisch frei, sobald ein Objekt verdrängt wird. */
+const GEPRUEFT_TIEFE = new WeakMap();
+
+/** Pfadtext nur bei einem tatsächlichen Befund aus der Elternkette bauen (keine Allokation auf Blättern). */
+function pfadVon(node, schluessel, istArray) {
+  const segs = [];
+  if (schluessel !== null) segs.push([schluessel, istArray]);
+  let cur = node;
+  while (cur && cur.parent !== undefined) {
+    segs.push([cur.key, cur.isArr]);
+    cur = cur.parent;
+  }
+  let p = "";
+  for (let i = segs.length - 1; i >= 0; i--) {
+    const [k, arr] = segs[i];
+    p = arr ? `${p}[${k}]` : (p ? `${p}.${k}` : k);
+  }
+  return p;
+}
+
 function* laengeGeprueftSchritte(wurzel) {
-  /** @type {Array<[any, number, string]>} */
-  const stapel = [[wurzel, 0, ""]];
+  if (typeof wurzel === "string") {
+    if (wurzel.length > TEXT_MAX)
+      return { ok: false, feld: "text",
+        grund: `Ein Feld trägt ${wurzel.length} Zeichen — höchstens ${TEXT_MAX} sind vorgesehen.` };
+    return null;
+  }
+  if (!wurzel || typeof wurzel !== "object") return null;
+  /** @type {Array<{wert?: any, tiefe?: number, node?: any, key?: any, isArr?: boolean, abschliessen?: any}>} */
+  const stapel = [{ wert: wurzel, tiefe: 0, node: null, key: null, isArr: false }];
   let z = 0;
   while (stapel.length) {
     if ((++z & MASKE) === 0) yield;
-    const [wert, tiefe, pfad] = /** @type {[any, number, string]} */ (stapel.pop());
+    const eintrag = /** @type {any} */ (stapel.pop());
+    if (eintrag.abschliessen) {
+      const done = eintrag.abschliessen;
+      if (done.fest) {
+        const prev = GEPRUEFT_TIEFE.get(done.obj);
+        if (prev === undefined || done.tiefe < prev) GEPRUEFT_TIEFE.set(done.obj, done.tiefe);
+      }
+      continue;
+    }
+    const { wert, tiefe, node, key, isArr } = eintrag;
     if (tiefe > 12) continue;
     if (typeof wert === "string") {
-      if (wert.length > TEXT_MAX)
+      if (wert.length > TEXT_MAX) {
+        const pfad = pfadVon(node, key, isArr);
         return { ok: false, feld: pfad || "text",
           grund: `Ein Feld trägt ${wert.length} Zeichen — höchstens ${TEXT_MAX} sind vorgesehen.` };
+      }
       continue;
     }
-    if (Array.isArray(wert)) {
-      for (let i = Math.min(wert.length, 1000) - 1; i >= 0; i--) stapel.push([wert[i], tiefe + 1, `${pfad}[${i}]`]);
-      continue;
+    if (!wert || typeof wert !== "object" || tiefe === 12) continue;
+    const schon = GEPRUEFT_TIEFE.get(wert);
+    if (schon !== undefined && schon <= tiefe) continue;
+    const wertFest = Object.isFrozen(wert);
+    const kindNode = { obj: wert, tiefe, key, isArr, parent: node || { parent: undefined, fest: true }, fest: wertFest };
+    if (!wertFest) {
+      let cur = kindNode.parent;
+      while (cur && cur.fest) { cur.fest = false; cur = cur.parent; }
     }
-    if (wert && typeof wert === "object") {
+    const naechsteTiefe = tiefe + 1;
+    const istListe = Array.isArray(wert);
+    const startLen = stapel.length;
+    if (wertFest) stapel.push({ abschliessen: kindNode });
+    const kinderStart = stapel.length;
+    if (istListe) {
+      for (let i = Math.min(wert.length, 1000) - 1; i >= 0; i--) {
+        if ((++z & MASKE) === 0) yield;
+        const v = wert[i];
+        if (typeof v === "string") {
+          if (v.length > TEXT_MAX) stapel.push({ wert: v, tiefe: naechsteTiefe, node: kindNode, key: i, isArr: true });
+        } else if (v && typeof v === "object") {
+          if (naechsteTiefe < 12) {
+            const s = GEPRUEFT_TIEFE.get(v);
+            if (s === undefined || s > naechsteTiefe) stapel.push({ wert: v, tiefe: naechsteTiefe, node: kindNode, key: i, isArr: true });
+          } else if (kindNode.fest && !Object.isFrozen(v)) {
+            let cur = kindNode;
+            while (cur && cur.fest) { cur.fest = false; cur = cur.parent; }
+          }
+        }
+      }
+    } else {
       const ks = Object.keys(wert);
       for (let i = ks.length - 1; i >= 0; i--) {
+        if ((++z & MASKE) === 0) yield;
         const k = ks[i];
-        stapel.push([wert[k], tiefe + 1, pfad ? `${pfad}.${k}` : k]);
+        const v = wert[k];
+        if (typeof v === "string") {
+          if (v.length > TEXT_MAX) stapel.push({ wert: v, tiefe: naechsteTiefe, node: kindNode, key: k, isArr: false });
+        } else if (v && typeof v === "object") {
+          if (naechsteTiefe < 12) {
+            const s = GEPRUEFT_TIEFE.get(v);
+            if (s === undefined || s > naechsteTiefe) stapel.push({ wert: v, tiefe: naechsteTiefe, node: kindNode, key: k, isArr: false });
+          } else if (kindNode.fest && !Object.isFrozen(v)) {
+            let cur = kindNode;
+            while (cur && cur.fest) { cur.fest = false; cur = cur.parent; }
+          }
+        }
+      }
+    }
+    /* Blatt-Objekt ohne ungelöste Kinder sofort abschließen (spart Marker-Pop). */
+    if (wertFest && stapel.length === kinderStart) {
+      stapel.length = startLen;
+      if (kindNode.fest) {
+        const prev = GEPRUEFT_TIEFE.get(wert);
+        if (prev === undefined || tiefe < prev) GEPRUEFT_TIEFE.set(wert, tiefe);
       }
     }
   }

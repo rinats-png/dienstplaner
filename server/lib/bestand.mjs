@@ -34,7 +34,7 @@
 
 import { erfassungAn, loeschungenAusSchreiben, loeschungenVermerken } from "./loeschbuch.mjs";
 import { loeschwegKontrolliertAn } from "./schalter.mjs";
-import { zerlegen, abdruck, kernAbdruck, abdruckNormal, monatVon, MONATSFELDER,
+import { zerlegen, kernAbdruck, abdruckNormal, monatVon, MONATSFELDER,
   kernSchluessel, scherbenSchluessel, gleicheEintraege,
   zerlegenSchritte, zusammensetzenSchritte, abdruckSchritte, scherbenKennungenSchritte } from "./scherben.mjs";
 import { inHaeppchen, haeppchenUhr, tiefKopieSchritte } from "./nachgeben.mjs";
@@ -178,6 +178,54 @@ async function lesemarke(store, raum) {
 
 /** Ergebnis eines strengen Lesens → Map(„betriebId::JJJJ-MM" → { s: gelesene Scherbe, h: ihr Abdruck }). */
 const GELESEN = new WeakMap();
+/** W16B-3: Ergebnis eines strengen Lesens ohne Journal-Überlagerung → { bestand, ids } für unveraenderteScherben. */
+const SCHERBEN_IDS = new WeakMap();
+/** Tief eingefrorene Scherbe → Set der darin vorkommenden „betriebId::JJJJ-MM"-Kennungen (WeakMap gibt bei Verdrängung frei). */
+const SCHERBE_KENNUNGEN = new WeakMap();
+
+function scherbeKennungenVon(s) {
+  if (!s || typeof s !== "object" || !s.felder || typeof s.felder !== "object") return null;
+  const gemerkt = SCHERBE_KENNUNGEN.get(s);
+  if (gemerkt) return gemerkt;
+  const ids = new Set();
+  for (const feld of MONATSFELDER) {
+    const inhalt = s.felder[feld];
+    if (!inhalt || typeof inhalt !== "object") continue;
+    const ks = Object.keys(inhalt);
+    for (let i = 0; i < ks.length; i++) {
+      const mon = monatVon(ks[i]);
+      if (mon) ids.add(`${s.mandantId}::${mon}`);
+    }
+  }
+  if (Object.isFrozen(s)) SCHERBE_KENNUNGEN.set(s, ids);
+  return ids;
+}
+
+function kernHatMonatsdaten(kern) {
+  if (!kern || !Array.isArray(kern.mandanten)) return true;
+  for (const m of kern.mandanten) {
+    if (!m || typeof m !== "object") continue;
+    for (const feld of MONATSFELDER) {
+      const inhalt = m[feld];
+      if (inhalt && typeof inhalt === "object" && Object.keys(inhalt).length > 0) return true;
+    }
+  }
+  return false;
+}
+
+function scherbenIdsMerken(erg, kern, liste) {
+  if (!erg || !kern || kernHatMonatsdaten(kern)) return;
+  const mIds = new Set((Array.isArray(kern.mandanten) ? kern.mandanten : [])
+    .filter((m) => m && typeof m === "object").map((m) => m.id));
+  const ids = new Set();
+  for (const s of liste) {
+    if (!s || !mIds.has(s.mandantId)) continue;
+    const eigen = scherbeKennungenVon(s);
+    if (!eigen) return;
+    for (const id of eigen) ids.add(id);
+  }
+  SCHERBEN_IDS.set(erg, { bestand: erg.bestand, ids });
+}
 /** ETag (Inhalt) → Abdruck. Begrenzt (der Server läuft auf einem kleinen VPS): höchstens ABDRUCK_SPEICHER_MAX
     Einträge, beim Überlauf fällt der zuerst eingetragene heraus (FIFO, kein LRU: ein Treffer frischt nicht auf). Nur ein Zwischenspeicher — ein fehlender Eintrag heißt rechnen. */
 const ABDRUCK_JE_ETAG = new Map();
@@ -486,7 +534,7 @@ async function lesen(store, raum, streng, opt = {}) {
   const einmal = async () => {
     const j = await journal();
     const roh = await rohLesen(store, raum, versuch, kritisch, segmente, nurKern);
-    return await zusammenbauen(ohneScherben(j ? ueberlagern(roh, raum, j) : roh), raum, streng, segmente);
+    return await zusammenbauen(ohneScherben(j ? ueberlagern(roh, raum, j) : roh), raum, streng, segmente, !j);
   };
   if (sperreGehalten(raum)) return streng && merken ? mitLesecache(store, raum, einmal) : einmal();
 
@@ -730,7 +778,7 @@ export function voruebergehend(e) {
   return !!e && [BESTAND_UNLESBAR, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, LESEN_BELEGT, KORREKTUR_SPEICHER].includes(/** @type {any} */ (e).code);
 }
 
-async function zusammenbauen({ kern, alt, scherben, etags }, raum, streng, segmente = false) {
+async function zusammenbauen({ kern, alt, scherben, etags }, raum, streng, segmente = false, ohneJournal = false) {
   if (!kern) {
     /* Noch nicht zerlegt? Dann liegt der Betrieb als ein Blob vor. Er wird
        hier gelesen, aber nicht angefasst — das Zerlegen geschieht beim
@@ -773,7 +821,10 @@ async function zusammenbauen({ kern, alt, scherben, etags }, raum, streng, segme
     /* WP-48.2: null bei einem Bestand, den zuletzt ein Server ohne Epoche schrieb. */
     epoche: epocheGueltig(kern.metadata?.epoche) ? kern.metadata.epoche : null,
   };
-  if (info) GELESEN.set(erg, info);
+  if (info) {
+    GELESEN.set(erg, info);
+    if (ohneJournal && info.size === liste.length) scherbenIdsMerken(erg, kern.data, liste);
+  }
   return erg;
 }
 
@@ -1571,7 +1622,7 @@ function teileGeprueft(teile, kernAlt) {
  * @param {{ kern?: object, scherben?: Array<{mandantId: string, monat: string, felder: object}> }} teile
  *   kern: der ganze Kern in zerlegter Form (ohne Monatsdaten); fehlt er, bleibt der gespeicherte.
  *   scherben: je Monat der ganze neue Inhalt der Scherbe; alle Felder leer = Scherbe entfernen.
- * @param {{ erwarteterStand: string|number, erwarteteEpoche: string, durch?: string, paritaet?: boolean, planProtokoll?: object }} opt
+ * @param {{ erwarteterStand: string|number, erwarteteEpoche: string, durch?: string, paritaet?: boolean, planProtokoll?: object, gelesen?: object }} opt
  *   erwarteterStand und erwarteteEpoche sind Pflicht (ohne sie: Fehler, nichts geschrieben).
  *   paritaet (Variante C, C5): Plan-Invarianten und Nebenspuren wie bestandSchreiben; Ergebnis dann auch mit planVerworfen.
  *   Dazu wie dort (C2): `nachweisDurch` nennt im Nachweis des Wirkungsbeginns die Sitzung statt `durch`, und
@@ -1642,7 +1693,7 @@ export function wirkungsbeginnBeobachten(store, raum) {
   });
 }
 
-async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erwarteteEpoche, durch = "unbekannt", nachweisDurch = undefined },
+async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erwarteteEpoche, durch = "unbekannt", nachweisDurch = undefined, gelesen = undefined },
   merk = /** @type {{alt: any, planVerworfen?: number} | null} */ (null)) {
   const streng = async (was, arbeit) => {
     try { return await arbeit(); } catch (e) { throw unlesbar(raum, was, e); }
@@ -1692,7 +1743,11 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
   /** @type {Array<{art: "setzen"|"loeschen", schluessel: string, wert?: any, metadata?: object}>} */
   const schritte = [{ art: "setzen", schluessel: kernSchluessel(raum), wert: kernNeu,
     metadata: { zeit, durch, stand: neuerStand, epoche } }];
+  const info = ketteAn() && gelesen && String(gelesen.stand) === String(stand) && gelesen.epoche === epoche
+    ? GELESEN.get(gelesen) || null : null;
+  const weiter = haeppchenUhr();
   for (const [id, s] of scherben) {
+    await weiter();
     const leer = MONATSFELDER.every((f) => Object.keys(s.felder[f]).length === 0);
     const schluessel = scherbenSchluessel(raum, s.mandantId, s.monat);
     if (leer) {
@@ -1704,7 +1759,8 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
       if (!merk) geschrieben++;
       continue;
     }
-    const a = abdruck(s);
+    const g = info ? info.get(id) : null;
+    const a = g && gleicheEintraege(s, g.s) ? g.h : await abdruckH(s);
     if (abd[id] === a) continue;
     abdNeu[id] = a;
     schritte.push({ art: "setzen", schluessel, wert: s });
@@ -1770,15 +1826,45 @@ async function auswahlLesen(store, raum, waehle) {
   if (!Array.isArray(gewaehlt)) return null;
   const wahl = new Set(gewaehlt);
   /* In der Reihenfolge des Verzeichnisses — wie bestandLesenStreng, damit der zusammengesetzte Betrieb dieselbe
-     Schlüsselfolge trägt wie im vollen Weg. W150: gleichzeitig, begrenzt; Ergebnis und erster Fehler wie nacheinander. */
-  const liste = await begrenztGleichzeitig(blobs.filter((b) => wahl.has(scherbenKennung(raum, b.key))), async (b) => {
+     Schlüsselfolge trägt wie im vollen Weg. W150: gleichzeitig, begrenzt; Ergebnis und erster Fehler wie nacheinander.
+     W16B-2: mit getWithMetadata(GETEILT_LESEN) geteilt und tief eingefroren (bestehende GETEILT- und ABDRUCK_JE_ETAG-Grenzen
+     bleiben unverändert), Abdrücke in GELESEN für teileSchreiben({ gelesen }). */
+  const mitEtag = !!(ketteAn() && store && typeof store.getWithMetadata === "function");
+  const rohListe = await begrenztGleichzeitig(blobs.filter((b) => wahl.has(scherbenKennung(raum, b.key))), async (b) => {
+    if (mitEtag) {
+      const r = await streng(`Scherbe ${b.key}`, () => store.getWithMetadata(b.key, GETEILT_LESEN));
+      const s = r ? r.data : null;
+      if (s === undefined || s === null) throw unlesbar(raum, `Scherbe ${b.key}`, "verschwunden oder leer");
+      return { s, etag: typeof r.etag === "string" && r.etag ? r.etag : null };
+    }
     const s = await streng(`Scherbe ${b.key}`, () => store.get(b.key, { type: "json" }));
     if (s === undefined || s === null) throw unlesbar(raum, `Scherbe ${b.key}`, "verschwunden oder leer");
-    return s;
+    return { s, etag: null };
   });
+  const liste = [];
+  let info = null;
+  if (mitEtag) {
+    info = new Map();
+    const weiter = haeppchenUhr();
+    for (const { s, etag } of rohListe) {
+      await weiter();
+      liste.push(s);
+      if (!etag || !s || typeof s !== "object" || typeof s.monat !== "string") continue;
+      const h = await abdruckZumEtag(etag, s);
+      tiefEinfrieren(s);
+      info.set(`${s.mandantId}::${s.monat}`, { s, h });
+    }
+  } else {
+    for (const { s } of rohListe) liste.push(s);
+  }
   /* W139: in Häppchen (dasselbe Ergebnis wie zusammensetzen). */
-  return { bestand: await inHaeppchen(zusammensetzenSchritte(kernRoh.data, liste)), stand: String(stand), epoche,
+  const erg = { bestand: await inHaeppchen(zusammensetzenSchritte(kernRoh.data, liste)), stand: String(stand), epoche,
     zeit: kernRoh.metadata?.zeit || null, durch: kernRoh.metadata?.durch || null };
+  if (info) {
+    GELESEN.set(erg, info);
+    if (info.size === liste.length) scherbenIdsMerken(erg, kernRoh.data, liste);
+  }
+  return erg;
 }
 
 /**
@@ -1796,7 +1882,11 @@ export async function unveraenderteScherben(store, raum, erwarteterStand, aktuel
   /* WP-48.6: Mit aktuellem Stand (oder ohne) zählen nur die Kennungen — dieselben, die zerlegen bildet;
      kein Abdruck nötig. Sonst die Abdrücke, unveränderte aus dem Lesen (segmente: true). */
   if (ketteAn() && (erwarteterStand === null || erwarteterStand === undefined
-      || String(erwarteterStand) === String(aktuell.stand))) return inHaeppchen(scherbenKennungenSchritte(ohneSitzung(aktuell.bestand)));
+      || String(erwarteterStand) === String(aktuell.stand))) {
+    const gemerkt = SCHERBEN_IDS.get(aktuell);
+    if (gemerkt && gemerkt.bestand === aktuell.bestand) return new Set(gemerkt.ids);
+    return inHaeppchen(scherbenKennungenSchritte(ohneSitzung(aktuell.bestand)));
+  }
   const abd = await abdrueckeVon(await zerlegenH(ohneSitzung(aktuell.bestand)), GELESEN.get(aktuell) || null);
   const ids = Object.keys(abd).filter((id) => id !== "kern");
   if (erwarteterStand === null || erwarteterStand === undefined

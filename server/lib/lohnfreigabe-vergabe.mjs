@@ -51,6 +51,48 @@ export function gleicheIdentitaet(m, handelnd, betroffen) {
 }
 
 /**
+ * W16B-1: Alle Personenkennungen in `m`, die zu `handelnd` dieselbe Identität tragen (O(P) statt O(P×K) bei
+ * wiederholter Prüfung in selbstErfassungWiderspruch). Exakt gleichwertig zu `{ pid | gleicheIdentitaet(m, handelnd, pid) }`
+ * — einschließlich String-/Zahlenkennungen, fehlender Person, normalisierter sowie früherer Personalnummern und
+ * Ersttreffer-Regel (wie `personVon`).
+ * @param {any} m @param {any} handelnd @returns {Set<string>}
+ */
+export function eigenIdentitaeten(m, handelnd) {
+  const aus = new Set();
+  if (handelnd === null || handelnd === undefined || String(handelnd) === "") return aus;
+  const ichStr = String(handelnd);
+  aus.add(ichStr);
+  const liste = m && Array.isArray(m.personen) ? m.personen : [];
+  if (!liste.length) return aus;
+  const gesehen = new Set();
+  const erste = [];
+  let ichP = null;
+  for (let i = 0; i < liste.length; i++) {
+    const p = liste[i];
+    if (!istObjekt(p)) continue;
+    const pid = String(p.id);
+    if (gesehen.has(pid)) continue;
+    gesehen.add(pid);
+    erste.push([pid, p]);
+    if (pid === ichStr) ichP = p;
+  }
+  const ichNummern = new Set(ichP ? fruehereNummern(ichP) : []);
+  const ichNorm = ichP ? personalnummerNorm(ichP.personalnummer) : "";
+  if (ichNorm) ichNummern.add(ichNorm);
+  if (!ichNummern.size) return aus;
+  for (let i = 0; i < erste.length; i++) {
+    const [pid, p] = erste[i];
+    const pNorm = personalnummerNorm(p.personalnummer);
+    if (pNorm && ichNummern.has(pNorm)) { aus.add(pid); continue; }
+    const fr = fruehereNummern(p);
+    for (let j = 0; j < fr.length; j++) {
+      if (ichNummern.has(fr[j])) { aus.add(pid); break; }
+    }
+  }
+  return aus;
+}
+
+/**
  * POST /api/lohnfreigabe-recht { personId, erteilen }: das Einzelrecht erteilen (true) oder entziehen (false). Rein.
  * @param {any} m @param {any} r Rumpf @param {{ personId: any }} wer handelnde Leitung @param {Date} jetzt @param {string} heute
  * @returns {{ status: number, code?: string, grund: string } | { mandant: any, ereignis: any, widerruf: string|null }}

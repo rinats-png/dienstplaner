@@ -286,9 +286,18 @@ export function abdruckNormal(wert) {
     „~" + JSON-Text; so lässt sich der Text eindeutig zurücklesen (WP-48 Review M4: vorher konnten zwei
     verschiedene Inhalte denselben Text ergeben, z. B. der Schlüssel „a=1,b" und die zwei Schlüssel „a", „b"). */
 function schluesselText(k) {
-  const sicher = !/[,="\r\n]/.test(k) && !k.startsWith("~") && k.split("|").length <= 2;
-  return sicher ? k : `~${JSON.stringify(k)}`;
+  /* W16B-1: ohne Regex und ohne k.split("|") — exakt gleichwertig zu !/[,="\r\n]/.test(k) && !k.startsWith("~") && k.split("|").length <= 2. */
+  if (k.length > 0 && k.charCodeAt(0) === 126) return `~${JSON.stringify(k)}`;
+  let striche = 0;
+  for (let i = 0; i < k.length; i++) {
+    const c = k.charCodeAt(i);
+    if (c === 44 || c === 61 || c === 34 || c === 13 || c === 10) return `~${JSON.stringify(k)}`;
+    if (c === 124 && ++striche > 1) return `~${JSON.stringify(k)}`;
+  }
+  return k;
 }
+/** Nur für die Prüfung (Differenzialtest W16B-1). */
+export const schluesselTextFuerPruefung = schluesselText;
 
 /** Der stabil sortierte Text einer Scherbe — die Grundlage des Abdrucks (und der Abdruck vor WP-48.2).
     Ein spätes Feld (SPAETE_FELDER) ohne Einträge fehlt im Text: Eine Scherbe ohne dieses Feld und eine mit

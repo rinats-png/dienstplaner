@@ -87,7 +87,7 @@ const KETTE = Object.freeze({
   bestandRufmerkerFehler: "K", bestandRuhezeitFehler: "K", bestandStandorteFehler: "K", bestandTarifbindungFehler: "K",
   betriebslisteAendernPruefen: "K", betriebsratKontenZeilen: "K", dienstartenAngleichen: "K", dienstartenFehler: "K",
   eigenerMandant: "K", einheitenBedarfAngleichen: "K", einheitenBedarfFehler: "K", einsatzbereicheAngleichen: "K", einsatzortAmAngleichen: "K",
-  einwilligungsAenderungen: "K", freigabeRuecknahmen: "K", gleicheIdentitaet: "K", jugendschutzProtokollZeilen: "K",
+  einwilligungsAenderungen: "K", freigabeRuecknahmen: "K", gleicheIdentitaet: "K", eigenIdentitaeten: "K", jugendschutzProtokollZeilen: "K",
   kiSteuerungProtokollZeilen: "K", kontobeginnProtokollZeilen: "K", kontobuchungProtokollZeilen: "K", krankBenachrichtigungZeilen: "K",
   krankProtokollZeilen: "K", modellKuerzungFehlerBestand: "K", modelleMitDienstartBetrieb: "K", modulProtokollZeilen: "K",
   neueBetriebsKennungen: "K", personalnummerFristNeu: "K", personalnummerKonflikt: "K", personalnummerVerlaufVoll: "K", paketKuendigungenFehler: "K",
@@ -95,7 +95,7 @@ const KETTE = Object.freeze({
   uebertragProtokollZeilen: "K", vertretungArtProtokollZeilen: "K",
   /* M */
   abschlussWiderspruch: "M", abweichungenTeilrollen: "M", aenderungAusserhalbFenster: "M", anonymeKennungen: "M",
-  beruehrteVersionenSchritte: "M", direkteAenderungGesperrt: "M", erfassungPauseFehlerSchritte: "M", erfassungZweiterAbschnittFehler: "M",
+  beruehrteVersionenSchritte: "M", direkteAenderungGesperrt: "M", erfassungPauseFehlerSchritte: "M", erfassungZweiterAbschnittFehlerSchritte: "M",
   kalendertagFehlerSchritte: "M", nachtraegeKuerzen: "M", nachtragFormFehler: "M", nachtragVermerken: "M",
   nachtragsfeldSetzen: "M", planNachtragPruefen: "M", selbstErfassungWiderspruchSchritte: "M", sichtBetrieb: "M",
   antragTagFehltSchritte: "M", veraltet: "M", veraltetIn: "M", stempelSichernSchritte: "M", stempelWiderspruchSchritte: "M", teileAnwenden: "M", teileVersionenSchritte: "M",
@@ -109,7 +109,7 @@ const KETTE = Object.freeze({
   /* L */
   loeschlaufVorbereiten: "L", nachweiseFaellig: "L", ohneWirkung: "L", standortLoeschen: "L", stichtage: "L",
   /* Helfer aus daten.mjs selbst (oberste Ebene und Hüllen im Handler); Inhalt transitiv NICHT verfolgt */
-  altZu: "K", antwort: "R", entscheidetKorrekturen: "L", entscheidetL: "L", finde: "L", gestaltVorab: "K",
+  altZu: "K", antwort: "R", entscheidetKorrekturen: "L", entscheidetL: "L", entscheidetSE: "L", finde: "L", gestaltVorab: "K",
   groesseMerken: "R", sicherungenAusduennen: "A", sichtbarIn: "M", sitzungEntscheidetAlt: "L",
 });
 

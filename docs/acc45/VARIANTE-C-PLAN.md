@@ -378,7 +378,7 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
   `bestandKleingruppeFehler`, `bestandRufmerkerFehler`, `bestandRuhezeitFehler`, `bestandStandorteFehler`,
   `bestandTarifbindungFehler`, `betriebslisteAendernPruefen`, `betriebsratKontenZeilen`, `dienstartenAngleichen`,
   `dienstartenFehler`, `eigenerMandant`, `einheitenBedarfAngleichen`, `einheitenBedarfFehler`,
-  `einsatzbereicheAngleichen`, `einsatzortAmAngleichen` (ISSUE:12: bereinigt/gleicht `einsatzortAm` gegen Personen/Dienstarten/Einsatzorte an), `einwilligungsAenderungen`, `freigabeRuecknahmen`, `gleicheIdentitaet`,
+  `einsatzbereicheAngleichen`, `einsatzortAmAngleichen` (ISSUE:12: bereinigt/gleicht `einsatzortAm` gegen Personen/Dienstarten/Einsatzorte an), `einwilligungsAenderungen`, `freigabeRuecknahmen`, `gleicheIdentitaet`, `eigenIdentitaeten`,
   `jugendschutzProtokollZeilen`, `kiSteuerungProtokollZeilen`, `kontobeginnProtokollZeilen`,
   `krankBenachrichtigungZeilen`, `krankProtokollZeilen`, `modellKuerzungFehlerBestand`, `modelleMitDienstartBetrieb`,
   `modulProtokollZeilen`, `neueBetriebsKennungen`, `personalnummerFristNeu`, `personalnummerKonflikt`,
@@ -387,7 +387,7 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
   `uebertragProtokollZeilen`, `vertretungArtProtokollZeilen`, `kontobuchungProtokollZeilen`.
 - **M, Monatsdaten der Änderung** (Auswahl, I4): `abschlussWiderspruch`, `abweichungenTeilrollen`,
   `aenderungAusserhalbFenster`, `anonymeKennungen`, `beruehrteVersionenSchritte`, `direkteAenderungGesperrt`,
-  `erfassungPauseFehlerSchritte`, `erfassungZweiterAbschnittFehler`, `kalendertagFehlerSchritte`, `nachtraegeKuerzen`, `nachtragFormFehler`,
+  `erfassungPauseFehlerSchritte`, `erfassungZweiterAbschnittFehlerSchritte`, `kalendertagFehlerSchritte`, `nachtraegeKuerzen`, `nachtragFormFehler`,
   `nachtragVermerken`, `nachtragsfeldSetzen`, `planNachtragPruefen`, `selbstErfassungWiderspruchSchritte`,
   `sichtBetrieb`, `antragTagFehltSchritte`, `veraltet`, `veraltetIn`, `stempelSichernSchritte`, `stempelWiderspruchSchritte`, `teileAnwenden`, `teileVersionenSchritte`,
   `bestandZuordnungenBereinigen` (nimmt die Tageszuordnung `einsatzbereiche` einer Person mit, deren Dienst im selben Schreiben entfällt; vergleicht nur die
@@ -404,4 +404,4 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
 - **Helfer aus `daten.mjs`** (direkt aufgerufen, Inhalt nicht verfolgt): `antwort` und `groesseMerken` (R; zählt Personen
   des Kerns), `sicherungenAusduennen` (A, nur Stufe 1), `gestaltVorab` (K; Betriebskennungen und Personenform des Rumpfs)
   und `altZu` (K), `sichtbarIn` (M; Sicht der Rolle für die Stempel-Integrität, in C aus Kern und Auswahl),
-  `entscheidetKorrekturen`, `entscheidetL`, `finde` und `sitzungEntscheidetAlt` (L).
+  `entscheidetKorrekturen`, `entscheidetL`, `entscheidetSE`, `finde` und `sitzungEntscheidetAlt` (L).

@@ -173,16 +173,21 @@ export function selbstErfassungWiderspruch(altM, neuM, eigen, o = {}) {
 export function* selbstErfassungWiderspruchSchritte(altM, neuM, eigen, o = {}) {
   if (!objekt(neuM) || !("erfassung" in neuM) || !objekt(neuM.erfassung) || typeof eigen !== "function") return null;
   const altE = altM && objekt(altM.erfassung) ? altM.erfassung : {};
-  const stich = o.heute && altM ? loeschStichtag(altM, o.heute) : null;
   const nE = neuM.erfassung;
+  /* W16B-1: Identische Referenz der gesamten Sammlung kann weder geänderte noch weggelassene Einträge enthalten. */
+  if (nE === altE) return null;
+  const stich = o.heute && altM ? loeschStichtag(altM, o.heute) : null;
   const ksE = Object.keys(nE);
   for (let i = 0; i < ksE.length; i++) {
     if ((i & MASKE) === MASKE) yield;
     const k = ksE[i], e = nE[k];
-    const pid = String(k).split("|")[0];
-    if (!eigen(pid)) continue;
     const a = altE[k];
-    if (e === a || gleich(e, a)) continue;
+    /* W16B-1: e === a überspringt ohnehin vor eigen(pid) (vermeidet Personensuche auf unveränderten Zellen). */
+    if (e === a) continue;
+    const pipe = k.indexOf("|");
+    const pid = pipe < 0 ? k : k.slice(0, pipe);
+    if (!eigen(pid)) continue;
+    if (gleich(e, a)) continue;
     if (!objekt(e)) {
       if (a === undefined && (e === null || e === undefined)) continue;
       if (stich && tagVon(k) && tagVon(k) < stich) continue;
@@ -200,7 +205,8 @@ export function* selbstErfassungWiderspruchSchritte(altM, neuM, eigen, o = {}) {
       if (k in nE || altE[k] === null || altE[k] === undefined) continue;
       const tag = tagVon(k);
       if (!tag || (stich && tag < stich) || !o.unveraendert.has(`${altM.id}::${tag.slice(0, 7)}`)) continue;
-      if (!eigen(String(k).split("|")[0])) continue;
+      const pipe = k.indexOf("|");
+      if (!eigen(pipe < 0 ? k : k.slice(0, pipe))) continue;
       return { grund: SELBSTKORREKTUR_TEXT, schluessel: k };
     }
   }
@@ -462,8 +468,9 @@ export function* stempelSichernSchritte(altM, gesendetM, zielM, o = {}) {
   const ge = gesendetM && objekt(gesendetM.erfassung) ? gesendetM.erfassung : null;
   const weg = (sammlung, k) => {
     if (!stich || !sammlung) return false;
+    if (k in sammlung && objekt(sammlung[k])) return false;
     const t = tagVon(k);                                         // WP-48.6: einmal je Schlüssel statt zweimal
-    return !!t && t < stich && (!(k in sammlung) || !objekt(sammlung[k]));
+    return !!t && t < stich;
   };
   /* Monate, die seit dem Stand der Übermittlung unverändert sind (oder ohne
      Abgleich geschrieben werden): Dort gilt der gespeicherte Stempel. In
@@ -483,27 +490,60 @@ export function* stempelSichernSchritte(altM, gesendetM, zielM, o = {}) {
     if (r === undefined) { r = o.unveraendert.has(`${altM.id}::${mon}`); sicherJeMonat.set(mon, r); }
     return r;
   };
+  const altSObj = !!(altM && objekt(altM.einstempeln));
   const zielS = objekt(zielM.einstempeln) ? zielM.einstempeln : {};
-  const einstempeln = {};
-  let geloescht = 0;
   const ksS = Object.keys(altS);
-  for (let i = 0; i < ksS.length; i++) {
-    if ((i & MASKE) === MASKE) yield;
-    const k = ksS[i], v = altS[k];
-    if (weg(gs, k)) { geloescht++; continue; }
-    if (sicher(k)) einstempeln[k] = v;
-    else if (k in zielS) einstempeln[k] = zielS[k];
+  /* W16B-3: Solange alle Schlüssel aus altS unverändert bleiben (kein gelöschter oder fremder Stempel), wird weder
+     einstempeln neu kopiert noch der sStich-Durchlauf benötigt (identische Referenzen bringen keine gelöschten
+     Standort-Felder zurück). Bei eigenem „__proto__"-Schlüssel bleibt der bisherige Kopierweg aktiv. */
+  const altSHatProto = altSObj && Object.prototype.hasOwnProperty.call(altS, "__proto__");
+  let einstempeln = altSObj && !altSHatProto ? altS : {};
+  let einstempelnKopiert = !altSObj || altSHatProto;
+  let hatFremdenStempel = false;
+  let geloescht = 0;
+  const einstempelnKopieren = function* (bis) {
+    if (einstempelnKopiert) return;
+    const neu = {};
+    for (let j = 0; j < bis; j++) {
+      if ((j & MASKE) === MASKE) yield;
+      const kj = ksS[j];
+      neu[kj] = altS[kj];
+    }
+    einstempeln = neu;
+    einstempelnKopiert = true;
+  };
+  if (altSObj && (altS !== zielS || (stich && gs) || altSHatProto)) {
+    const identS = altS === zielS;
+    for (let i = 0; i < ksS.length; i++) {
+      if ((i & MASKE) === MASKE) yield;
+      const k = ksS[i], v = altS[k];
+      if (stich && gs && (gs !== altS || !objekt(v)) && weg(gs, k)) {
+        if (!einstempelnKopiert) yield* einstempelnKopieren(i);
+        geloescht++;
+        continue;
+      }
+      if (identS || (Object.prototype.hasOwnProperty.call(zielS, k) && zielS[k] === v)) {
+        if (einstempelnKopiert) einstempeln[k] = v;
+      } else if (sicher(k)) {
+        if (einstempelnKopiert) einstempeln[k] = v;
+      } else {
+        if (!einstempelnKopiert) yield* einstempelnKopieren(i);
+        if (k in zielS) { einstempeln[k] = zielS[k]; hatFremdenStempel = true; }
+      }
+    }
   }
   /* Gelöschte Standort-Ergebnisse alter Tage bleiben gelöscht (A1, Datenschutz): Auch eine Kopie aus einem
      veränderten Monat bringt sie nicht zurück. Was gespeichert noch da ist, bleibt bis zum nächsten Lauf. */
-  const sStich = o.heute ? standortStichtag(altM, o.heute) : null;
+  const sStich = hatFremdenStempel && o.heute ? standortStichtag(altM, o.heute) : null;
   if (sStich) {
     const ksN = Object.keys(einstempeln);
     for (let i = 0; i < ksN.length; i++) {
       if ((i & MASKE) === MASKE) yield;
       const k = ksN[i], v = einstempeln[k];
-      if (!objekt(v) || !tagVon(k) || tagVon(k) >= sStich) continue;
       const a = altS[k];
+      if (v === a || !objekt(v)) continue;
+      const t = tagVon(k);
+      if (!t || t >= sStich) continue;
       const a2 = objekt(v.abschnitt2) ? v.abschnitt2 : null, aa2 = objekt(a) && objekt(a.abschnitt2) ? a.abschnitt2 : null;
       const zuviel2 = !!a2 && STANDORT_FELDER.some((f) => f in a2 && !(aa2 && f in aa2));
       if (!zuviel2 && !STANDORT_FELDER.some((f) => f in v && !(objekt(a) && f in a))) continue;
@@ -514,7 +554,18 @@ export function* stempelSichernSchritte(altM, gesendetM, zielM, o = {}) {
       einstempeln[k] = rest;
     }
   }
-  const erfassung = objekt(zielM.erfassung) ? yield* kopieSchritte(zielM.erfassung) : {};
+  /* W16B-3: erfassung nur kopieren, wenn tatsächlich ein Schlüssel entfernt oder zurückgesetzt wird. */
+  const zielEObj = objekt(zielM.erfassung);
+  const zielE = zielEObj ? zielM.erfassung : {};
+  const altEHasProto = Object.prototype.hasOwnProperty.call(altE, "__proto__");
+  let erfassung = zielE;
+  let kopiertE = !zielEObj;
+  const stellenE = function* () {
+    if (!kopiertE) {
+      erfassung = yield* kopieSchritte(zielM.erfassung);
+      kopiertE = true;
+    }
+  };
   /* Was der Datenschutzlauf gelöscht hat (jenseits der Frist, gespeichert nicht
      mehr vorhanden), schreibt eine ältere Kopie nicht zurück (B1) — weder den
      Stempel (oben: es werden nur gespeicherte übernommen) noch seine Ist-Zeit. */
@@ -525,25 +576,52 @@ export function* stempelSichernSchritte(altM, gesendetM, zielM, o = {}) {
        gespeichert nicht (mehr) da — gelöscht vom Lauf (Modus „an“) oder von der
        Leitung (Löschlauf in der Oberfläche) —, und die Kopie ist älter. Die
        Antwort sagt es der Leitung (hinweis in PUT /api/bestand). */
-    const ksE = Object.keys(erfassung);
-    for (let i = 0; i < ksE.length; i++) {
-      if ((i & MASKE) === MASKE) yield;
-      const k = ksE[i];
-      if (tagVon(k) && tagVon(k) < frist && !(k in altE) && !(k in altS)) { delete erfassung[k]; verworfen++; }
+    if (zielE !== altE) {
+      const ksE = Object.keys(erfassung);
+      for (let i = 0; i < ksE.length; i++) {
+        if ((i & MASKE) === MASKE) yield;
+        const k = ksE[i];
+        if (k in altE || k in altS) continue;
+        const t = tagVon(k);
+        if (t && t < frist) {
+          yield* stellenE();
+          delete erfassung[k];
+          verworfen++;
+        }
+      }
     }
-    const ksG = Object.keys(gs || {});
-    for (let i = 0; i < ksG.length; i++) {
-      if ((i & MASKE) === MASKE) yield;
-      const k = ksG[i];
-      if (tagVon(k) && tagVon(k) < frist && !(k in altS)) verworfen++;
+    if (gs && gs !== altS) {
+      const ksG = Object.keys(gs);
+      for (let i = 0; i < ksG.length; i++) {
+        if ((i & MASKE) === MASKE) yield;
+        const k = ksG[i];
+        if (k in altS) continue;
+        const t = tagVon(k);
+        if (t && t < frist) verworfen++;
+      }
     }
   }
-  for (let i = 0; i < ksS.length; i++) {
-    if ((i & MASKE) === MASKE) yield;
-    const k = ksS[i];
-    if (weg(ge, k)) { delete erfassung[k]; continue; }
-    if (!sicher(k)) continue;
-    if (k in altE) erfassung[k] = altE[k]; else delete erfassung[k];
+  if (altSObj && ((stich && ge) || zielE !== altE || altEHasProto)) {
+    const identE = zielE === altE && !altEHasProto;
+    for (let i = 0; i < ksS.length; i++) {
+      if ((i & MASKE) === MASKE) yield;
+      const k = ksS[i];
+      if (stich && ge && (ge !== altE || !objekt(altE[k])) && weg(ge, k)) {
+        if (k in erfassung) {
+          yield* stellenE();
+          delete erfassung[k];
+        }
+        continue;
+      }
+      if (identE) continue;
+      if (k in altE) {
+        if (k !== "__proto__" && Object.prototype.hasOwnProperty.call(erfassung, k) && erfassung[k] === altE[k]) continue;
+        if (sicher(k)) { yield* stellenE(); erfassung[k] = altE[k]; }
+      } else {
+        if (!(k in erfassung)) continue;
+        if (sicher(k)) { yield* stellenE(); delete erfassung[k]; }
+      }
+    }
   }
   return { mandant: { ...zielM, einstempeln, erfassung }, geloescht, verworfen };
 }
