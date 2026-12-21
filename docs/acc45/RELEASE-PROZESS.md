@@ -1,4 +1,4 @@
-# Release-Prozess (REL-1, Stand 2026-11-29)
+# Release-Prozess (REL-1, Stand 2026-12-21)
 
 Diese Richtlinie legt fest, wie ein Stand von `integration/release-v4` in die Produktion kommt. Sie wiederholt
 vorhandene Dokumente nicht, sie verweist darauf. Lückenanalyse: [RELEASE-LUECKENANALYSE-2026-11-20.md](RELEASE-LUECKENANALYSE-2026-11-20.md).
@@ -16,6 +16,11 @@ Beschreibung. Das Titeldatum ist auf 2026-11-27 aktualisiert (der Struktur-Test 
 
 **Ergänzung 2026-11-29 (Testrelease, nur Text, keine Gate-Regel geändert).** Neuer §11 und eine Zeile der Kadenz-Tabelle in §2 für den
 synthetischen Live-Testbetrieb (Betreiberentscheidung 2026-11-29); Titeldatum 2026-11-29.
+
+**Ergänzung 2026-12-21 (RST-1 Ist-Abgleich Betrieb V2 / `liefer/folge`, nur Text, keine Gate-Regel geändert).** Neuer §12 grenzt den
+unveränderten formalen `REL-1`-/`integration/release-v4`-Prozess (§§1–11) ehrlich gegen die aktuelle Auslieferungspraxis über `liefer/folge`,
+Betrieb-V2 (`v2-20261218T211515Z`) und `.github/workflows/ausliefern.yml` ab (Stand Basis `8352487b0`, App `#38` `8aa36380f`, Website `#24`
+`0ac22bc6`, ohne Vorgriff auf App `#39`); Titeldatum 2026-12-21.
 
 ## 1. Begriffe
 
@@ -444,6 +449,19 @@ zusammen (`docs/acc45/work-packages.json`, Feld und Dokument je Zeile genannt); 
 | K4-P1 | ohne Schwärzungs-Wrapper `werkzeug/k4-bericht.mjs` darf kein K4-Bericht den lokalen Rechner verlassen (Datenschutz); Wrapper nicht umgesetzt, Paket zurückgestellt | K4 Pfad 0: kontrollierter Neustart mit sauberem Bestand, kein Altbestandsbericht für `v4-r1`; Echtdaten nur in gesondert abgesicherter lokaler Umgebung, nie an KI-Dienste, öffentliche Runner, Cloud-Dienste oder öffentliche Repo-Bereiche | Annahme ja/nein, einzeln begründet | `work-packages.json` K4-P1 (Notiz, Nachtrag 2026-11-25); `ENTSCHEIDUNGSLISTE.md` Nachtrag 2026-11-25 (b) |
 | WP-07b | Restpunkt N-07b-1: echter 500 nach dem Schreiben unter Last ist auf Staging/VPS nicht geprüft; sechs Szenarien der Akzeptanz sind einzeln belegt, Status bleibt REVIEW (kein PR-Beleg für den Direkt-Merge) | Last-500-Prüfung auf Staging/VPS (Stufe `stagingGeprueft`, offen); alternativ Annahme in `akzeptierteBefunde` | Annahme ja/nein, einzeln begründet | `work-packages.json` WP-07b (Notiz); `wp07b-nachweis.md` |
 | WP-14c | Restrisiken: Alteintrag mit leerer Pause zählt still mit 0; gespeicherte negative Pause zählt als Mehrarbeit; eigene Ansichten ohne Kennzeichnung; der Prüffall sperrt weder Abschluss noch Lohnexport (DATEV-CSV ohne Marke); 24-h-Einsatz (F6/H4) offen | Kennzeichnung „zur Prüfung“ an vier Stellen, ungültige Pausen beim Speichern abgewiesen (422 `PAUSE_UNGUELTIG`) (PR #368); Entscheidungen 2026-11-29: F6a keine Sonderfunktion in V4.0, F6b und F2 Option A; Textvorschlag für die Annahme in `ENTSCHEIDUNGSLISTE.md` Abschnitt E (keine Betreiberentscheidung) | Annahme ja/nein, einzeln begründet | `work-packages.json` WP-14c (Notiz); `wp14c-nachweis.md` |
+
+## 12. Ist-Abgleich Betrieb V2, `liefer/folge` und `ausliefern.yml` (2026-12-21, nur Text, keine Gate-Regel geändert)
+
+Dieser Abschnitt dokumentiert ausschließlich den tatsächlichen Betriebsstand am 21.12.2026 (Basis `8352487b0`, ohne Vorgriff auf App `#39`).
+Er ändert keine Gate-Regel (G1–G10), keinen Workflow und erteilt keine Freigabe; §§1–11 bleiben als Referenz der formalen `REL-1`-Prozessregeln unverändert bestehen.
+
+- **Aktueller Entwicklungs- und Produktionsstrang:** Produktive Folgeänderungen laufen über `liefer/folge` (Prüfstand `8352487b0`); letzter verifizierter Produktionsstand laut `PRODUKTION.json` ist **App `#38`** (`centric-dp:8aa36380`, Revision `8aa36380fb36b5242b4fbbbfbc7506967c617d71`, Restore-Probe `2667/2667`) und **Website `#24`** (Release `20261221T054504134301993Z-1486479`, `dist_sha256: 0ac22bc6…`, Preisversion `2026-12-19`, `buchung_aktiv: false`). Die 6 Rechts-/Kommerzsperren bleiben unverändert geschlossen.
+- **Drei Auslieferungswege sauber abgegrenzt:**
+  1. **Betrieb-V2 (`v2-20261218T211515Z`, lokale Aufruf-Hülle):** Auf dem Entwicklungsrechner installierte Härtung unter `/usr/local/libexec/centric-betrieb/aktuell` (`centric-vorpruefung.sh`, `centric-app-ausliefern.sh`, `centric-website-ausliefern.sh`, `centric-nachkontrolle.sh`, `centric-sicherung-pruefen.sh`). Ersetzt laut [E-DEPLOY-1a-STAND-2026-12-08.md](E-DEPLOY-1a-STAND-2026-12-08.md) weder das serverseitige Tor (`tor/`) noch den Entzug alter `admin`-Zugänge (H6).
+  2. **GitHub-Workflows (`freigabe.yml`, `ausliefern.yml`, `website.yml`):** Im Repository für `E-DEPLOY-1a` angelegt (`ausliefern.yml`: Umgebung `produktion`, `TOR_K2`, Vorgabe `rueckweg=gesperrt`; `freigabe.yml`: Abnahme des Kandidaten auf `main`; `website.yml`: eigenes Release-Produkt mit eigenem Zyklus, §2).
+  3. **Historischer `REL-1`-Erstwechselweg (`deploy.yml` / `integration/release-v4` / `v4-r1`):** §§1–11 bleiben als verbindliche Beschreibung der formalen Gate-Prüfung (`werkzeug/release-pruefung.mjs`) erhalten.
+- **Kadenz (Ziel vs. Ist-Praxis):** Die Zielkadenz aus §2 (Staging 12 bis 24 h — `STAGING_GATE_AKTIV` weiterhin nicht gesetzt —, Produktion 3 bis 7 Tage, Sicherheitskorrektur beschleunigt, Testrelease gebündelt ohne 72-h-Abstand) bleibt unverändert. Die enge Release-Folge bis App `#38` / Website `#24` betrifft den synthetischen Live-Testbetrieb (§11, kein Marktrelease); die Fristen für Sicherung, Restore-Probe und Widerrufbuch-Probe bleiben unberührt.
+- **SSOT-Status `RST-1`:** `PR #603` (`e4b55ac5`) ist in `HEAD` (`8352487b0`) enthalten (`git merge-base --is-ancestor`). Der Eintrag `RST-1` in `docs/acc45/work-packages.json` bleibt bewusst auf `REVIEW`, bis das unabhängige Gegenlesen abgeschlossen und die SSOT formell nachgeführt ist.
 
 ## Anhang A — Vorschlag Workflow-Härtung (REL-2, nur Text)
 
