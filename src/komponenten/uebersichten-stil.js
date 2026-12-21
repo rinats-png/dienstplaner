@@ -259,6 +259,7 @@ button.uv-zelle{cursor:pointer;}
 }
 .uv-za-band.rot{background:var(--uv-rot-h); color:var(--uv-rot) !important; box-shadow:inset 0 0 0 1.5px var(--uv-rot);}
 .uv-za-band.warn{box-shadow:inset 0 0 0 1.5px var(--uv-warn);}
+.uv-za-band{color:var(--st-text);}
 .uv-za-jetzt{position:absolute; top:-4px; bottom:-4px; width:2px; margin-left:-1px; background:var(--uv-rot); pointer-events:none;}
 .uv-spalten3{display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:16px; align-items:start;}
 .uv-spalten3 > div{display:flex; flex-direction:column; gap:16px; min-width:0;}

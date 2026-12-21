@@ -50,8 +50,10 @@ export function LoeschProtokoll({ m, max = 10 }) {
   return (
     <Card role="region" aria-label="Löschprotokoll">
       <CardHead>Löschprotokoll</CardHead>
-      <ul>{eintraege.map((e) => <li key={e.id}><strong>{e.zeit}</strong>: {e.text}</li>)}</ul>
-      <small>Jede Löschung steht hier und im Löschbuch des Servers; nach einer Wiederherstellung aus einer Sicherung wird sie dort erneut angewandt.</small>
+      <div className="c15-kartenkoerper">
+        <ul>{eintraege.map((e) => <li key={e.id}><strong>{e.zeit}</strong>: {e.text}</li>)}</ul>
+        <small>Jede Löschung steht hier und im Löschbuch des Servers; nach einer Wiederherstellung aus einer Sicherung wird sie dort erneut angewandt.</small>
+      </div>
     </Card>);
 }
 
@@ -111,6 +113,7 @@ export function PlanhistorieVerwaltung({ m, akt, dienst = planhistorie, ausgeben
   return (
     <Card role="region" aria-label="Gespeicherte historische Pläne">
       <CardHead>Historische Dienstpläne</CardHead>
+      <div className="c15-kartenkoerper">
       <p>Nur zur Ansicht und als Auswertungsgrundlage; sie ändern keine Soll- oder Ist-Zeiten, Konten, Urlaubsstände oder Abschlüsse.
         Die Prüffrist beträgt {monate} Monate nach dem letzten Plantag (vorläufige Annahme, rechtlich nicht bestätigt). Sie kennzeichnet nur;
         gelöscht wird nichts automatisch, sondern erst auf Ihre Bestätigung.</p>
@@ -135,5 +138,6 @@ export function PlanhistorieVerwaltung({ m, akt, dienst = planhistorie, ausgeben
         </p>)}
       {eintraege && <PlanhistorieListe eintraege={liste} personen={m.personen} laeuft={laeuft}
         onLoeschen={(was) => senden({ aktion: "loeschen", ...was }, (d) => `Gelöscht: ${d.entfernt} Tage.`)} />}
+      </div>
     </Card>);
 }

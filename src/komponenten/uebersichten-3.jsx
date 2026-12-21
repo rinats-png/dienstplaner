@@ -121,15 +121,14 @@ export function ZeitachseWoche({ zeilen, heuteD, jetztMin, oeffneTag, aus }) {
                 {z.teile.map((t) => (
                   <button key={t.key} type="button"
                     className={`uv-za-band${t.ton ? ` ${t.ton}` : ""}${t.fortsetzung ? " weiter" : ""}`}
-                    style={{ left: pct(t.von), width: pct(t.bis - t.von), top: t.lage * LAGE_H, "--f": t.da.farbe,
-                      color: lesbar(t.da.farbe, 6) }}
+                    style={{ left: pct(t.von), width: pct(t.bis - t.von), top: t.lage * LAGE_H, "--f": t.da.farbe }}
                     aria-label={`${t.text ? `${t.text} · ` : ""}${t.da.name} ${t.da.start}–${t.da.ende}${zweiterZeiten(t.da)}${t.fortsetzung ? " (vom Vortag)" : ""} · ${fKurz(z.datum)} öffnen`}
                     title={`${t.da.name} ${t.da.start}–${t.da.ende}${zweiterZeiten(t.da)}`}
                     onClick={() => oeffneTag(z.datum)}>{t.text || (t.fortsetzung ? (t.da.kurz ? `${t.da.kurz} (Forts.)` : "Forts.") : "")}</button>))}
                 {z.ohne && <div className="uv-za-ohne">
                   {z.ohne.map((t) => (
                     <button key={t.key} type="button" className={`uv-za-band${t.ton ? ` ${t.ton}` : ""}`}
-                      style={{ "--f": t.da.farbe, color: lesbar(t.da.farbe, 6) }}
+                      style={{ "--f": t.da.farbe }}
                       aria-label={`${t.da.name} · ${zeitText(t.da)} · ${t.text} · ${fKurz(z.datum)} öffnen`}
                       onClick={() => oeffneTag(z.datum)}>{t.da.name} · {zeitText(t.da)} · {t.text}</button>))}
                 </div>}
