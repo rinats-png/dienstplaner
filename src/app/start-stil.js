@@ -386,7 +386,7 @@ button.th-k{cursor:pointer;}
   .mp-kompakt .mp-werkzeugleiste > *{flex-shrink:0;}
   .mp-kompakt .mp-werkzeugleiste .btn{padding:0 8px; font-size:12px; white-space:nowrap;}
   .mp-kompakt .mp-werkzeugleiste .btn-primary{padding:0 11px;}
-  .mp-kompakt .mp-werkzeugleiste .sel{width:auto !important; max-width:150px; padding:0 24px 0 8px; font-size:12px;}
+  .mp-kompakt .mp-werkzeugleiste .sel{width:auto !important; min-width:0 !important; max-width:150px; padding:0 24px 0 8px; font-size:12px;}
   .mp-kompakt .mp-werkzeugleiste .seg button{padding:0 8px; font-size:12px; white-space:nowrap;}
   .mp-kompakt .mp-werkzeugleiste .zeitwahl button{padding:0 8px; font-size:12px; white-space:nowrap;}
 }
@@ -399,6 +399,12 @@ button.th-k{cursor:pointer;}
 }
 @media (min-width: 1200px) and (max-width: 1439px){
   .mp-kompakt .mp-werkzeugleiste .sel{max-width:136px;}
+}
+@media (min-width: 1200px) and (max-width: 1519px){
+  .mp-kompakt .mp-werkzeugleiste{gap:4px !important;}
+  .mp-kompakt .mp-werkzeugleiste .btn{padding:0 7px;}
+  .mp-kompakt .mp-werkzeugleiste .seg button{padding:0 7px;}
+  .mp-kompakt .mp-werkzeugleiste .zeitwahl button{padding:0 7px;}
 }
 
 /* Monatsplan: sekundäre Kennzahlen, Freigabe-Details und Standortleiste platzsparend aufklappbar. */
@@ -421,7 +427,9 @@ button.th-k{cursor:pointer;}
 /* Monatsplan: kompaktes Raster, klebende 31 Tagesköpfe, >= 9 Schichtzeilen Ziel bei 1440×900. */
 .mp-kompakt .c15-plan{margin:0 0 10px;}
 .mp-kompakt .c15-stufe-inhalt .filterleiste{gap:6px 10px;}
-.mp-kompakt .c15-stufe-inhalt .filterleiste .suchfeld .inp,
+.mp-kompakt .c15-stufe-inhalt .filterleiste .suchfeld{flex:1 1 260px; max-width:340px; min-width:0;}
+.mp-kompakt .c15-stufe-inhalt .filterleiste .suchfeld .lupe{left:11px;}
+.mp-kompakt .c15-stufe-inhalt .filterleiste .suchfeld .inp{padding-left:34px; padding-right:10px; font-size:12px;}
 .mp-kompakt .c15-stufe-inhalt .filterleiste .sel{min-height:32px; height:auto; font-size:12.5px;}
 .mp-kompakt table[role="grid"]{font-variant-numeric:tabular-nums;}
 .mp-kompakt table[role="grid"] thead{position:sticky; top:0; z-index:3; background:var(--c15-plan-kopf, var(--c15-plan-fix, var(--v4-flaeche)));}
@@ -443,6 +451,17 @@ button.th-k{cursor:pointer;}
   .mp-kompakt table[role="grid"] tbody td:first-child{min-width:124px !important; padding-left:10px !important; padding-right:8px !important;}
   .mp-kompakt table[role="grid"] thead th:not(:first-child),
   .mp-kompakt table[role="grid"] tbody td:not(:first-child){min-width:25px !important; padding-left:0 !important; padding-right:0 !important;}
+  .mp-kompakt table[role="grid"] tbody tr.mk-person th{min-width:124px !important; padding-left:16px !important; padding-right:8px !important;}
+  .mp-kompakt table[role="grid"] thead tr:last-child th:not([data-zelle]):not(:first-child),
+  .mp-kompakt table[role="grid"] tbody tr.mk-person td:not([data-zelle]){min-width:56px !important; padding-left:8px !important; padding-right:10px !important; white-space:nowrap;}
+  html[data-v4-app] main.bereich:has(.ep-kompakt){padding-left:14px; padding-right:14px;}
+  .ep-kompakt .einsatz-stapel{min-width:0 !important;}
+  .ep-kompakt .einsatz-stapel thead th:first-child,
+  .ep-kompakt .einsatz-stapel tbody td.einsatz-name{min-width:152px !important; padding-left:12px !important; padding-right:10px !important;}
+  .ep-kompakt .einsatz-stapel thead th:not(:first-child):not(:last-child),
+  .ep-kompakt .einsatz-stapel tbody td.einsatz-tag{min-width:25px !important; padding-left:0 !important; padding-right:0 !important;}
+  .ep-kompakt .einsatz-stapel thead th:last-child,
+  .ep-kompakt .einsatz-stapel tbody td.einsatz-summe{padding-left:10px !important; padding-right:12px !important;}
 }
 /* 720–768 px Höhe (1280×720, 1366×768): Scrollbereich innerhalb des Viewports, kompaktere Zeilen. */
 @media (min-width: 1025px) and (max-height: 780px){

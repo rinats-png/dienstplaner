@@ -65,7 +65,7 @@ export const SPEICHERLAGE = {
   stempelStand: {
     titel: "Der Bestand ist veraltet — bitte neu laden",
     text: "Seit du die Daten geladen hast, hat sich ein Stempel geändert, und gestempelte Werte bleiben unverändert. "
-      + "Die Änderung ist nicht gespeichert. Lade den Bestand neu und trage sie dann noch einmal ein.",
+      + "Die Änderung ist nicht gespeichert. Lade den Bestand neu und trage sie dann noch einmal\u00a0ein.",
     neuladen: true,
   },
   /* WP-48.5 (Review #348 H1): nach „Gleichzeitig bearbeitet" in einer Sitzung mit Teilspeicherung. */
@@ -447,6 +447,7 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null, p
 
   return (
     <div role="alert" style={{ padding: "16px 20px", borderRadius: "var(--v4-r-mittel)", marginBottom: 20,
+      scrollMarginTop: "calc(var(--kopf-hoehe) + 108px)",
       background: C.dangerLight, border: `1px solid ${C.danger}44` }} ref={kasten} tabIndex={-1}>
       <div style={{ fontSize: 15, fontWeight: 650, marginBottom: 6 }}>{l.titel}</div>
       <p style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6, margin: "0 0 14px", maxWidth: "72ch" }}>
@@ -490,7 +491,7 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null, p
         {/* Folgepunkt (1): verwerfen (gescheitert und wartend), dann neu laden — nur nach Rückfrage. */}
         {l.verwerfen && <Btn size="sm" kind="danger" onClick={() => { verwerfenMitRueckfrage(); }}>
           Änderungen verwerfen und neu laden</Btn>}
-        {l.hilfe && <a href={hilfeVerweis({ betreff: "CENTRIC — Speichern schlägt fehl",
+        {l.hilfe && <a className="btn btn-sm btn-quiet" href={hilfeVerweis({ betreff: "CENTRIC — Speichern schlägt fehl",
           zusatz: `Lage: ${lage.art}\nMeldung: ${lage.text}\nZeit: ${lage.zeit}` })}
           style={{ fontSize: 13, color: C.accent }}>Uns schreiben</a>}
         {/* Review #354: bei „kalendertag" steht der Text schon oben mit dem Bereich — nicht doppelt. */}

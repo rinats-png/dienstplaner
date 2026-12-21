@@ -659,3 +659,24 @@ html[data-v4-aktiv] body {
 .c15-hintergrund > main > div > div:not(.v4-karte):not([data-konto-einstieg]):not([data-verifizieren]):not([data-zuruecksetzen]):has(> button:only-child):has(+ nav[aria-label="Rechtliche Hinweise"]) {
   text-align: center;
 }
+
+/* W16-B-SPEICHERLAGE-STICKY: Aktionen in Speicherlage-/Alertleisten klar als Pill abgrenzen. */
+:root[data-v4-app] [role="alert"] .btn-quiet {
+  background-color: var(--v4-flaeche);
+  border-color: var(--v4-line);
+  color: var(--v4-text);
+  text-decoration: none;
+}
+:root[data-v4-app] [role="alert"] .btn-quiet:hover:not(:disabled) {
+  background-color: var(--v4-flaeche-still);
+  border-color: var(--v4-steuer);
+}
+:root[data-v4-app] [role="alert"] .btn-danger {
+  background-color: var(--v4-flaeche);
+  border-color: var(--v4-danger);
+  color: var(--v4-danger);
+}
+:root[data-v4-app] [role="alert"] .btn-danger:hover:not(:disabled) {
+  background-color: var(--v4-danger-light);
+  border-color: var(--v4-danger);
+}

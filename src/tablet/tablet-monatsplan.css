@@ -617,6 +617,41 @@ table.tmp-raster {
   gap: 8px 10px;
 }
 
+@media (max-width: 1120px) {
+  .tmp-werkzeug-dock {
+    gap: 5px;
+    padding: 6px 10px;
+  }
+
+  .tmp-knopf {
+    padding: 0 9px;
+    font-size: 12.5px;
+  }
+
+  .tmp-monat-label {
+    min-width: 98px;
+    font-size: 12.5px;
+  }
+
+  .tmp-zoom-wert {
+    min-width: 42px;
+    font-size: 12px;
+  }
+
+  .tmp-segment .tmp-knopf {
+    padding: 0 7px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 960px) {
+  .tmp-werkzeug-dock {
+    flex-wrap: wrap;
+    justify-content: center;
+    border-radius: var(--v4-r-gross, 18px);
+  }
+}
+
 .tmp-eingabe,
 .tmp-auswahl {
   min-height: var(--tmp-ziel);

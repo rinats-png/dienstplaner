@@ -49,7 +49,7 @@ export function FreigabeKnopf({ sitz, ym, akt }) {
   const offen = offeneImMonat(m, ym);
   const offenRecht = offen.filter((b) => b.stufe === "recht").length;
   return (
-    <Btn kind={f ? "plain" : "primary"} onClick={(ev) => {
+    <Btn kind={f ? "plain" : "primary"} style={{ whiteSpace: "nowrap", flexShrink: 0 }} onClick={(ev) => {
       /* Der zweite Klick eines Doppelklicks trifft „Erneut freigeben“: sonst Stand 2 und jede Mitteilung doppelt. */
       if (ev && ev.detail > 1) return;
       const frage = freigabeRueckfrage(offen.length, offenRecht, ruheImMonat(m, ym), ohneBesetzung(m, ym));

@@ -44,7 +44,8 @@ export function kuerze(s, max) {
 export function grundUndHinweis(d) {
   const f = zeichen(d && d.fehler), t = zeichen(d && d.text);
   if (f && t && !f.includes(t) && !t.includes(f)) {
-    if (f.length + 1 + t.length <= GRENZE) return `${f} ${t}`;
+    const trenner = /[.!?:;—–]$/.test(f) ? " " : " — ";
+    if (f.length + trenner.length + t.length <= GRENZE) return `${f}${trenner}${t}`;
     const hinweis = kuerze(t, 300);
     const platz = GRENZE - hinweis.length - 1;
     return platz >= 40 ? `${kuerze(f, platz)} ${hinweis}` : hinweis;
