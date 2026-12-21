@@ -15,8 +15,8 @@ import { NUM } from "../ui/thema.js";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { werName } from "../lib/wer-name.js";
 
-const FELDER = [["nr", "Nummer", 90], ["text", "Bezeichnung", 190], ["quelle", "Quelle", 220], ["gueltigAb", "gültig ab", 140],
-  ["gueltigBis", "gültig bis", 140]];
+const FELDER = [["nr", "Nummer", 88], ["text", "Bezeichnung", 230], ["quelle", "Quelle", 176], ["gueltigAb", "gültig ab", 156],
+  ["gueltigBis", "gültig bis", 156]];
 const zuwachsWaehlbar = () => lohnSchalter("mehrarbeitWahl");
 const entwurfVon = (m) => Object.fromEntries(Object.entries(lohnartenWirksam(m)).map(([k, e]) =>
   [k, { ...Object.fromEntries(FELDER.map(([f]) => [f, typeof e[f] === "string" ? e[f] : ""])),
@@ -48,7 +48,7 @@ export function LohnartenEditor({ m, akt, darf }) {
         eine Angabe für die Lohnausgabe — sie rechnet nichts um. Ein abgeschlossener Monat behält seine Lohnarten.
       </div>
       <Scrollbereich label="Lohnarten des Betriebs, Tabelle">
-      <table className="raster raster-stapel" aria-label="Lohnarten des Betriebs">
+      <table className="raster raster-stapel lohn-editor-tabelle" aria-label="Lohnarten des Betriebs">
         <thead><tr>{["Lohnart", ...FELDER.map(([, t]) => t), "Verlauf"].map((t) => <th key={t} scope="col" style={{ textAlign: "left" }}>{t}</th>)}</tr></thead>
         <tbody>
           {LOHNART_SCHLUESSEL.map((k) => {
@@ -58,7 +58,7 @@ export function LohnartenEditor({ m, akt, darf }) {
               <tr key={k}>
                 <td style={NUM}>{k}{e.startwert && <div style={{ fontSize: 11.5, color: C.warn }}>{STARTWERT_TEXT.split(" — ")[0]}</div>}</td>
                 {FELDER.map(([f, t, breite]) => (
-                  <td key={f} data-label={t}><Inp value={entwurf[k][f]} type={f.startsWith("gueltig") ? "date" : "text"} style={{ width: breite, maxWidth: "64%" }}
+                  <td key={f} data-label={t}><Inp value={entwurf[k][f]} type={f.startsWith("gueltig") ? "date" : "text"} style={{ width: breite, minWidth: breite, maxWidth: "100%" }}
                     aria-label={`${k}: ${t}`} onChange={(ev) => setze(k, f, ev.target.value)} /></td>))}
                 <td data-label="Verlauf">
                   {verlauf.length === 0 ? <span style={{ color: C.dim }}>—</span>
@@ -186,26 +186,45 @@ export function ZuschlagsregelnEditor({ m, akt, darf }) {
         Je Regel die Quelle (woher Anlass und Prozentsatz stammen, etwa Tarifvertrag mit Paragraf). Neue und geänderte Regeln
         brauchen sie. „gültig ab“ ist eine Angabe — sie rechnet nichts um. Jede Änderung hält der Server mit Zeitpunkt und Person fest.
       </div>
-      <Scrollbereich label="Zuschlagsregeln mit Quelle, Tabelle">
-      <table className="raster raster-stapel">
-        <thead><tr>{["aktiv", "Bezeichnung", "Anlass", "Prozent", "Quelle", "gültig ab", ""].map((t, i) => <th key={i} scope="col" style={{ textAlign: "left" }}>{t}</th>)}</tr></thead>
-        <tbody>
-          {entwurf.map((z, i) => (
-            <tr key={z.id}>
-              <td data-label="aktiv"><input type="checkbox" checked={z.aktiv} aria-label={`Zuschlag ${z.name} berücksichtigen`} onChange={(ev) => setze(i, "aktiv", ev.target.checked)} /></td>
-              <td data-label="Bezeichnung"><Inp value={z.name} style={{ width: 160 }} aria-label={`Bezeichnung des Zuschlags (${z.name})`} onChange={(ev) => setze(i, "name", ev.target.value)} /></td>
-              <td data-label="Anlass"><Sel value={z.art} aria-label={`Anlass des Zuschlags ${z.name}`} onChange={(ev) => setze(i, "art", ev.target.value)}>
-                {Object.entries(ZR_ANLASS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Sel></td>
-              <td data-label="Prozent"><Inp type="number" value={z.prozent} style={{ width: 80 }} aria-label={`Zuschlag ${z.name} in Prozent`}
-                onChange={(ev) => setze(i, "prozent", Number(ev.target.value))} /></td>
-              <td data-label="Quelle"><Inp value={z.quelle} style={{ width: 220 }} aria-label={`Zuschlag ${z.name}: Quelle`} onChange={(ev) => setze(i, "quelle", ev.target.value)} /></td>
-              <td data-label="gültig ab"><Inp type="date" value={z.gueltigAb} style={{ width: 140 }} aria-label={`Zuschlag ${z.name}: gültig ab`} onChange={(ev) => setze(i, "gueltigAb", ev.target.value)} /></td>
-              <td data-label="Entfernen"><Btn size="sm" kind="danger" aria-label={`Regel ${z.name} entfernen`} title="Entfernen"
-                onClick={() => setEntwurf((e) => e.filter((_, j) => j !== i))}>Entfernen</Btn></td>
-            </tr>))}
-        </tbody>
-      </table>
-      </Scrollbereich>
+      <div style={{ padding: "10px 20px 0" }}>
+        {entwurf.map((z, i) => (
+          <div key={z.id} style={{ padding: "12px 0", borderBottom: `1px solid ${C.lineSoft}`, display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ display: "flex", gap: 10, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, color: C.dim, flexShrink: 0 }}>
+                <input type="checkbox" checked={z.aktiv} aria-label={`Zuschlag ${z.name} berücksichtigen`} onChange={(ev) => setze(i, "aktiv", ev.target.checked)} />
+                aktiv
+              </label>
+              <Btn size="sm" kind="danger" aria-label={`Regel ${z.name} entfernen`} title="Entfernen"
+                onClick={() => setEntwurf((e) => e.filter((_, j) => j !== i))}>Entfernen</Btn>
+            </div>
+            <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
+              <div style={{ flex: "1 1 160px", minWidth: 140 }}>
+                <div style={{ fontSize: 11.5, fontWeight: 600, color: C.dim, marginBottom: 4 }}>Bezeichnung</div>
+                <Inp value={z.name} style={{ width: "100%", minWidth: 140 }} aria-label={`Bezeichnung des Zuschlags (${z.name})`} onChange={(ev) => setze(i, "name", ev.target.value)} />
+              </div>
+              <div style={{ flex: "1 1 140px", minWidth: 136 }}>
+                <div style={{ fontSize: 11.5, fontWeight: 600, color: C.dim, marginBottom: 4 }}>Anlass</div>
+                <Sel value={z.art} style={{ width: "100%", minWidth: 136 }} aria-label={`Anlass des Zuschlags ${z.name}`} onChange={(ev) => setze(i, "art", ev.target.value)}>
+                  {Object.entries(ZR_ANLASS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Sel>
+              </div>
+              <div style={{ flex: "0 0 84px", minWidth: 76 }}>
+                <div style={{ fontSize: 11.5, fontWeight: 600, color: C.dim, marginBottom: 4 }}>Prozent</div>
+                <Inp type="number" value={z.prozent} style={{ width: "100%" }} aria-label={`Zuschlag ${z.name} in Prozent`}
+                  onChange={(ev) => setze(i, "prozent", Number(ev.target.value))} />
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
+              <div style={{ flex: "1 1 180px", minWidth: 160 }}>
+                <div style={{ fontSize: 11.5, fontWeight: 600, color: C.dim, marginBottom: 4 }}>Quelle</div>
+                <Inp value={z.quelle} style={{ width: "100%", minWidth: 160 }} aria-label={`Zuschlag ${z.name}: Quelle`} onChange={(ev) => setze(i, "quelle", ev.target.value)} />
+              </div>
+              <div style={{ flex: "0 1 158px", minWidth: 156 }}>
+                <div style={{ fontSize: 11.5, fontWeight: 600, color: C.dim, marginBottom: 4 }}>gültig ab</div>
+                <Inp type="date" value={z.gueltigAb} style={{ width: "100%", minWidth: 156 }} aria-label={`Zuschlag ${z.name}: gültig ab`} onChange={(ev) => setze(i, "gueltigAb", ev.target.value)} />
+              </div>
+            </div>
+          </div>))}
+      </div>
       <div style={{ padding: "10px 20px 14px", fontSize: 12.5, color: C.dim }}>
         {verlauf.length === 0 ? "Noch keine Änderung über diesen Weg."
           : <Btn size="sm" kind="quiet" aria-expanded={verlaufOffen} onClick={() => setVerlaufOffen(!verlaufOffen)}>

@@ -431,6 +431,26 @@ html[data-v4-aktiv] body {
     border-color: CanvasText !important;
     box-shadow: none !important;
   }
+  :root[data-thema="dunkel"] .sw-root table :is(th, td) {
+    background: Canvas !important;
+    background-image: none !important;
+    border-color: var(--v4-line) !important;
+    box-shadow: none !important;
+  }
+  :root[data-thema="dunkel"] .sw-root .c15-plan table thead th {
+    background: var(--v4-flaeche-still) !important;
+  }
+  :root[data-thema="dunkel"] .sw-root :is(.planzelle, .avatar, .pille, .mk-person th span[aria-hidden="true"], [role="img"][style*="background"], .c15-plan [aria-hidden="true"][style*="background"]) {
+    background: var(--v4-flaeche-still) !important;
+    background-image: none !important;
+    box-shadow: none !important;
+  }
+  :root[data-thema="dunkel"] .sw-root :is(.planzelle, [role="img"][style*="background"], .c15-plan [aria-hidden="true"][style*="background"]) {
+    border: 1px solid var(--v4-line) !important;
+  }
+  :root[data-thema="dunkel"] .sw-root .planzelle[style*="outline"] {
+    outline-color: var(--v4-accent) !important;
+  }
 }
 
 .c15-stack-18 { display: grid; gap: 18px; }
@@ -518,3 +538,9 @@ html[data-v4-aktiv] body {
 .c15-dialog-absatz { margin: 0; }
 .c15-dialog-absatz-dim { margin: 0; font-size: 13.5px; color: var(--v4-dim, var(--c-dim)); line-height: 1.6; }
 .c15-dialog-fuss { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+
+/* W11-VIS-B5-FIX: Lohnarten-Tabelle auf schmalen Bildschirmen umbrechbar ohne abgeschnittene Eingabefelder. */
+@media (max-width: 480px) {
+  table.raster-stapel.lohn-editor-tabelle td { flex-wrap: wrap; }
+  table.raster-stapel.lohn-editor-tabelle td .inp { width: 100% !important; min-width: 0 !important; max-width: 100% !important; }
+}
