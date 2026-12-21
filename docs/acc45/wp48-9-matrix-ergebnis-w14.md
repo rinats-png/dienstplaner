@@ -4,7 +4,7 @@
 
 > **Status `WP48-9-MATRIX`:** **9/9 Zellen einmalig gemessen (`3×` Referenz W13 + `6×` neu in W14), Gesamtabnahme aber weiter offen.**
 > Diese Dokumentation führt alle 9 realen Messpunkte aus dem außerhalb des Repositorys gespeicherten Messprotokoll `wp48-9-matrix-w14.json` (Schema `centric-wp48-9-matrix-w14/1`, Auftrag `W14-WP48-9-MATRIX`, Basis `bd01b1a1e`) zusammen.
-> Es handelt sich um einen **`9×1`-Einzelmesslauf** auf einem nicht ruhigen Entwicklungsrechner (`loadavg 1.42–3.48` in W14, `2.23–5.14` in W13), **nicht** um den `9×3`-Matrixlauf oder einen Langzeitlauf. `docs/acc45/work-packages.json` und `docs/kennzahlen/design.json` bleiben daher unverändert (zugleich konfliktfrei zum laufenden PR `#777`).
+> Es handelt sich um einen **`9×1`-Einzelmesslauf** auf einem nicht ruhigen Entwicklungsrechner (`loadavg 1.42–3.48` in W14, `2.23–5.14` in W13), **nicht** um den `9×3`-Matrixlauf oder einen Langzeitlauf. Der Status von `WP-48` bleibt daher unverändert `IN_PROGRESS` (vgl. §5).
 
 ## 1. Rahmen, Parameter & Grenzen der Aussagekraft
 
@@ -14,9 +14,9 @@
   - Einzelzellen-Schema: `centric-wp48-last/1`
   - `seed = 2654435769` (`0x9e3779b9`)
   - `laufender_monat = 2026-11`
-  - `durchlaeufe = 1`, `wiederholungen = 20`, `b_takt_ms = 1000`, `timeout_je_zelle_s = 480`
+  - `durchlaeufe = 1`, `wiederholungen = 20`, `b_takt_ms = 1000`, `timeout_je_zelle_s = 480` *(W14; W13 lief ohne dieses Limit)*
 - Zeitfenster W14: `2026-12-21T11:58:10+01:00` bis `2026-12-21T12:14:58+01:00` (`abgeschlossen_w13 = 3`, `abgeschlossen_w14_ok = 6`, `abgeschlossen_gesamt = 9/9`, `offene_zellen = []`).
-- Laufreihenfolge W14: `60×24 → 150×12 → 60×36 → 400×12 → 150×36 → 400×24`; alle 6 Läufe endeten mit `exit_code = 0` (`status = ok`).
+- Laufreihenfolge W14: `60×24 → 150×12 → 60×36 → 400×12 → 150×36 → 400×24`; alle 6 Läufe endeten mit `exit_code = 0` (`status = ok`, `0` Timeouts).
 - Referenzwerte W13 (`60×12`, `150×24`, `400×36`): übernommen aus [wp48-9-matrix-ergebnis-w13.md](wp48-9-matrix-ergebnis-w13.md).
 - Ehrliche Einschränkungen:
   - **Lastbedingungen:** Lokale WSL2-Messung bei **`loadavg 1.42–3.48`** (1-min-Last Start/Ende in W14; W13: `2.23–5.14`), kein ruhiger Rechner und keine VPS-Referenz.
@@ -97,7 +97,7 @@ Alle Werte sind exakt aus `referenz_w13` (W13) und `gemessen_w14` (W14) des Prot
   - **Nr. 5 `/gesund` unter Last:** ausschließlich `warnung` (Frühwarnschwelle), nie `kritisch`; Route max `32–80 ms`, Frisch max `80–530 ms`.
   - **Nr. 6 Gleichwertigkeit (Orakel Voll-Weg):** `true` in 9/9 Zellen (`10` Schritte, `3× 403` übersprungen).
   - **Nr. 7 Vermerk max (< 10 KB):** `0,9–2,3 KB`.
-  - **Nebenbetrieb B:** `0 / 0` Fehler in allen 9 Zellen (`fehler_anzahl_gesamt = 0`).
+  - **Nebenbetrieb B:** `0 / 0` Fehler in allen 9 Zellen (`fehler_anzahl_gesamt = 0` in den 6 W14-JSON-Einträgen; W13 `b_fehler_oberfl_dauer = [0, 0]`, `0` Timeouts).
 - **Verfehlte Kriterien:**
   - **Nr. 3 Teil-PUT p95 (< 1 s):** verfehlt in **5/9** Zellen — in **allen** Zellen ab `150 × 24` / `≥ 26 MB` (bekannter O(Bestand)-Engpass vor Variante C):
     - `150 × 24` (`26,37 MB`): `2923 ms` Oberfl. / `1631 ms` Dauer
@@ -110,8 +110,6 @@ Alle Werte sind exakt aus `referenz_w13` (W13) und `gemessen_w14` (W14) des Prot
     - **Stempel-Schleife** (`schleife_stempel_max_ms`, separat gemessen und **nicht** in `nicht_erfuellte_kriterien` enthalten): **`> 200 ms` ab `150 × 36`**, betroffen sind **3/9** Zellen (`150 × 36`: `221 ms`, `400 × 24`: `250 ms`, `400 × 36`: `369 ms`).
 - **Speicherbedarf (W14 Peak-RSS):** Anstieg von `778,3 MB` (`60 × 24`) auf `2813,2 MB` (`400 × 24`); für `400 × 36` liegt aus W13 kein RSS-Wert vor.
 
-## 5. Bewusst nicht geänderte Dateien
+## 5. Einordnung in Gesamtstatus (`work-packages.json`, `STATUS.md` & `design.json`)
 
-- `docs/acc45/work-packages.json` und `docs/kennzahlen/design.json` bleiben unverändert:
-  1. Kein vollständiger `9×3`-Matrixlauf oder Langzeitlauf bei ruhigem Rechner liegt vor; die Leistungsziele ab `≥ 26 MB` (Nr. 3) bzw. `≥ 150 × 36` (Stempel-Schleife) und `400 × 36` (Teil-PUT-Schleife) sind weiterhin verfehlt.
-  2. Vermeidung von Merge-Konflikten mit laufendem PR `#777`.
+- In Wave 15 wird in `docs/acc45/work-packages.json` (sowie generiert in `docs/acc45/STATUS.md`) ausschließlich eine sachliche Notiz zum `9×1`-Einzelmesslauf ergänzt; der Status von `WP-48` bleibt unverändert `IN_PROGRESS`, da weiterhin kein `9×3`-Matrixlauf, kein Langzeitlauf bei ruhigem Rechner und keine VPS-Messung vorliegen und die Leistungsziele ab `≥ 26 MB` (Nr. 3) bzw. `≥ 150 × 36` (Stempel-Schleife) und `400 × 36` (Teil-PUT-Schleife) verfehlt sind. `docs/kennzahlen/design.json` wird in Wave 15 ausschließlich für die CR425-Designkennzahlen aktualisiert (nicht für `WP-48`).
