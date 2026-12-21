@@ -12,6 +12,24 @@ const NACHTRAG = Object.freeze({
       "                ? <>{x.ist.length} von {x.soll} besetzt{x.fehlt > 0 ? ` — es fehlt ${x.fehlt === 1 ? \"eine Person\" : `${x.fehlt} Personen`}` : \"\"}",
     ],
   ],
+  "src/module/funktionsdienst.jsx": [
+    [
+      "                  : `${x.ist.length} von ${x.soll} besetzt${x.fehlt > 0 ? ` — ${x.fehlt === 1 ? \"es fehlt eine Person\" : `es fehlen ${x.fehlt} Personen`}` : \"\"}`}",
+      "                  : `${x.ist.length} von ${x.soll} besetzt${x.fehlt > 0 ? ` — es fehlt ${x.fehlt === 1 ? \"eine Person\" : `${x.fehlt} Personen`}` : \"\"}`}",
+    ],
+  ],
+  "src/module/objektbericht.jsx": [
+    [
+      "                    {z.datum} · {z.name}: {z.status === \"ungeklärt\" ? \"Dienstzeit ungeklärt\" : `${z.ist} von ${z.soll} besetzt${z.fehlt > 0 ? `, ${z.fehlt === 1 ? \"es fehlt 1 Person\" : `es fehlen ${z.fehlt} Personen`}` : \"\"}`}",
+      "                    {z.datum} · {z.name}: {z.status === \"ungeklärt\" ? \"Dienstzeit ungeklärt\" : `${z.ist} von ${z.soll} besetzt${z.fehlt > 0 ? `, es fehlt ${z.fehlt}` : \"\"}`}",
+    ],
+  ],
+  "src/module/posten.jsx": [
+    [
+      "                    ? <>{x.ist.length} von {x.soll} besetzt{x.fehlt > 0 ? ` — ${x.fehlt === 1 ? \"es fehlt eine Person\" : `es fehlen ${x.fehlt} Personen`}` : \"\"}",
+      "                    ? <>{x.ist.length} von {x.soll} besetzt{x.fehlt > 0 ? ` — es fehlt ${x.fehlt === 1 ? \"eine Person\" : `${x.fehlt} Personen`}` : \"\"}",
+    ],
+  ],
   "src/module/geteilterdienst.jsx": [
     [
       "    <dl aria-label={`Abschnitte von ${da.name}`} style={{ display: \"grid\", gridTemplateColumns: \"minmax(0,1fr) auto\", gap: \"5px 16px\", margin: 0, width: \"100%\", maxWidth: 420, fontVariantNumeric: \"tabular-nums\" }}>\n"

@@ -94,6 +94,7 @@ test.describe("WP-19.7: Abnahme Geteilter Dienst, Stempelpfade (Testserver, Räu
   test("Leitung: Modul einschalten, zweiten Abschnitt der Dienstart anlegen (ungültig abgewiesen, gültig gespeichert)", async ({ page }, testInfo) => {
     await zumBetrieb(page, testInfo);
     await einschalten(page, "Geteilte Dienste");
+    await serverStand(page, (x) => !!(x.einstellungen && x.einstellungen.branchenmodule && x.einstellungen.branchenmodule.geteilterdienst && x.einstellungen.branchenmodule.geteilterdienst.an), "Server: Geteilte Dienste eingeschaltet");
     const ober = oberflaeche(page, "Abschnitte des geteilten Dienstes");
     await expect(ober.getByRole("group", { name: "Abschnitte von Geteilter Dienst" }).or(ober.locator('dl[aria-label="Abschnitte von Geteilter Dienst"]')),
       "der gespeicherte geteilte Dienst wird mit beiden Abschnitten gezeigt").toContainText("15:00–19:00");

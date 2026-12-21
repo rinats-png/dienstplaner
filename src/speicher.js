@@ -1308,15 +1308,32 @@ export function schreib(bestand, { durch, onKonflikt, onFehler, onGespeichert, o
     pflichtAufnehmen({ bestand, durch, onKonflikt, onFehler, onGespeichert, onFachbefunde, onServerstand, onTeilLage, onTeilLokal, onNachtrag });
     return Promise.resolve({ ok: false, gesperrt: true });
   }
-  /* Review #350 M2: die Vorgabe „voll“ hängt am Auftrag; ein neuerer Auftrag, der einen wartenden ersetzt, übernimmt sie. */
-  const vorgaben = vorgabenAus(offen, gescheitert && gescheitert.auftrag,
+  /* Review #350 M2: die Vorgabe „voll“ hängt am Auftrag; ein neuerer Auftrag, der einen wartenden ersetzt, übernimmt sie.
+     Wartende Sofortaufträge (z. B. Steuerung/Planer-Bestätigung) verlieren weder ihre Rückrufe noch ihren Sofortstatus,
+     wenn ein verzögertes Auto-Speichern `offen` unmittelbar danach ersetzt. */
+  const vorOffen = offen;
+  const kette = (a, b) => (a && b && a !== b ? (...x) => { try { a(...x); } catch { /* egal */ } return b(...x); } : (b || a));
+  const erhalteSofort = !!(vorOffen && vorOffen.sofort);
+  const sofortJetzt = !!(sofort || erhalteSofort);
+  const vorgaben = vorgabenAus(vorOffen, gescheitert && gescheitert.auftrag,
     { vollGewuenscht: vollEinmal, loeschlaufSpeichern: loeschlaufEinmal });
   vollEinmal = false; loeschlaufEinmal = false;
-  offen = { bestand, durch, onKonflikt, onFehler, onGespeichert, onFachbefunde, onServerstand, onTeilLage, onTeilLokal, onNachtrag,
-    ...vorgaben };
+  offen = {
+    bestand, durch,
+    onKonflikt: erhalteSofort ? kette(vorOffen.onKonflikt, onKonflikt) : (onKonflikt || (vorOffen && vorOffen.onKonflikt)),
+    onFehler: erhalteSofort ? kette(vorOffen.onFehler, onFehler) : (onFehler || (vorOffen && vorOffen.onFehler)),
+    onGespeichert: kette(vorOffen && vorOffen.onGespeichert, onGespeichert),
+    onFachbefunde: onFachbefunde || (vorOffen && vorOffen.onFachbefunde),
+    onServerstand: onServerstand || (vorOffen && vorOffen.onServerstand),
+    onTeilLage: erhalteSofort ? kette(vorOffen.onTeilLage, onTeilLage) : (onTeilLage || (vorOffen && vorOffen.onTeilLage)),
+    onTeilLokal: onTeilLokal || (vorOffen && vorOffen.onTeilLokal),
+    onNachtrag: onNachtrag || (vorOffen && vorOffen.onNachtrag),
+    sofort: sofortJetzt,
+    ...vorgaben,
+  };
   letzterBestand = bestand;
   if (uhr) clearTimeout(uhr);
-  if (sofort) return jetztSchreiben();
+  if (sofortJetzt) return jetztSchreiben();
   uhr = setTimeout(jetztSchreiben, WARTE);
   return Promise.resolve();
 }
