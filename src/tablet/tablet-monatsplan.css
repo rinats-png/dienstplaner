@@ -650,6 +650,10 @@ table.tmp-raster {
     justify-content: center;
     border-radius: var(--v4-r-gross, 18px);
   }
+
+  .tmp-trenner {
+    display: none;
+  }
 }
 
 .tmp-eingabe,
@@ -1038,4 +1042,28 @@ html:has(.tmp-werkzeugleiste) {
 
 .tmp-wurzel:has(.tmp-werkzeugleiste) .tmp-werkzeugleiste :is(a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])) {
   scroll-margin-bottom: 0;
+}
+
+/* Zweizeilig umbrochenes Dock (<= 960 px) braucht höheren Bodenabstand (WCAG 2.4.11). */
+@media screen and (max-width: 960px) {
+  html:has(.tmp-werkzeugleiste) {
+    scroll-padding-bottom: calc(180px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .tmp-wurzel:has(.tmp-werkzeugleiste),
+  .tmp-raster-scroll {
+    padding-bottom: calc(180px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .tmp-raster-scroll {
+    scroll-padding-bottom: calc(180px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .tmp-wurzel:has(.tmp-werkzeugleiste) :is(a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])) {
+    scroll-margin-bottom: calc(180px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .tmp-wurzel:has(.tmp-werkzeugleiste) .tmp-werkzeugleiste :is(a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])) {
+    scroll-margin-bottom: 0;
+  }
 }

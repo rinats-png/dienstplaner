@@ -76,11 +76,12 @@ describe("W16-B-MONATSPLAN-BREITE", () => {
     expect(css).toContain(".ep-kompakt .einsatz-stapel tbody td.einsatz-summe{padding-left:10px !important; padding-right:12px !important;}");
   });
 
-  it("tablet-monatsplan.css verdichtet das Dock ab <= 1120 px (1024×768) und erlaubt Umbruch ab <= 960 px", () => {
+  it("tablet-monatsplan.css verdichtet das Dock ab <= 1120 px (1024×768) und erhöht den Bodenabstand bei Umbruch <= 960 px", () => {
     const css = ohneKommentare(lies("src/tablet/tablet-monatsplan.css"));
     expect(css).toMatch(/@media \(max-width: 1120px\)\s*\{[\s\S]*\.tmp-werkzeug-dock\s*\{[\s\S]*gap:\s*5px;[\s\S]*padding:\s*6px 10px;/);
     expect(css).toMatch(/@media \(max-width: 1120px\)\s*\{[\s\S]*\.tmp-knopf\s*\{[\s\S]*padding:\s*0 9px;/);
     expect(css).toMatch(/@media \(max-width: 960px\)\s*\{[\s\S]*\.tmp-werkzeug-dock\s*\{[\s\S]*flex-wrap:\s*wrap;/);
+    expect(css).toMatch(/@media screen and \(max-width: 960px\)\s*\{[\s\S]*scroll-padding-bottom:\s*calc\(180px \+ env\(safe-area-inset-bottom, 0px\)\);[\s\S]*scroll-margin-bottom:\s*calc\(180px \+ env\(safe-area-inset-bottom, 0px\)\);/);
   });
 });
 
