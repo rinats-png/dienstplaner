@@ -181,6 +181,11 @@ describe("B4: der Server liefert /einladung mit Referrer-Policy no-referrer und 
     expect(csp).toContain("connect-src 'self'");
     expect(csp).not.toMatch(/https?:/);
   });
+  it("/einladung/: identisch no-referrer", async () => {
+    const r = await fetch(`${basis}/einladung/`);
+    expect(r.status).toBe(200);
+    expect(r.headers.get("referrer-policy")).toBe("no-referrer");
+  });
   it("die übrige Anwendung behält ihre Vorgabe", async () => {
     const r = await fetch(`${basis}/`);
     expect(r.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");

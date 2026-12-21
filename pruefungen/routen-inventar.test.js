@@ -66,6 +66,7 @@ export const INVENTAR = {
   "/api/vertretung/rueckruf-vermerken": ["e7w-nr1-rueckruf.test.js"],       // Nr. 1: Betreiber vermerkt den Rückruf
   "/api/vertretung/gegenzeichnen": ["e7w-nr1-rueckruf.test.js"],            // Nr. 1: andere Leitung zeichnet gegen
   "/einladung": ["einladungen-oberflaeche.test.js"],    // WP-18 (B4): Einlöseseite, Referrer-Policy no-referrer
+  "/einladung/": ["einladungen-oberflaeche.test.js"],   // W20 (B4): trailing-slash Variante, identisches no-referrer
   "/api/bestand-anlegen": ["rechte.mjs"],
   "/api/demos": ["demozugang.mjs"],
   "/api/demo": ["demozugang.mjs", "rollen-eintritt.test.js"],
