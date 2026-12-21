@@ -64,8 +64,19 @@ const MODELL_FELDER_ERLAUBT = Object.freeze([
   ...SERVERFELDER,
 ]);
 const VORSCHAU_HASH_MUSTER = /^[0-9a-f]{16,64}$/;
-const ISO_ZEITSTEMPEL = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+const ISO_ZEITSTEMPEL = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?Z$/;
 const MODELL_GRUPPEN_MAX = 100;
+
+function gueltigerZeitstempel(s) {
+  if (typeof s !== "string" || !ISO_ZEITSTEMPEL.test(s)) return false;
+  if (!gueltigesDatum(s.slice(0, 10))) return false;
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return false;
+  const erwartet = s.includes(".")
+    ? `${s.slice(0, 19)}.${s.slice(20, -1).padEnd(3, "0")}Z`
+    : `${s.slice(0, 19)}.000Z`;
+  return d.toISOString() === erwartet;
+}
 
 const KENNUNG = /^[A-Za-z0-9_-]{1,40}$/;
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -176,7 +187,7 @@ export function pruefeModelle(liste, dienstarten) {
       return f("KENNUNG", `Schichtmodell ${x.id}: „vorlageId“ ist keine gültige Kennung.`);
     if (hat(x, "vorschauHash") && x.vorschauHash !== null && (typeof x.vorschauHash !== "string" || !VORSCHAU_HASH_MUSTER.test(x.vorschauHash)))
       return f("FORM", `Schichtmodell ${x.id}: „vorschauHash“ ist ungültig.`);
-    if (hat(x, "uebernommenAm") && x.uebernommenAm !== null && (typeof x.uebernommenAm !== "string" || !ISO_ZEITSTEMPEL.test(x.uebernommenAm) || !gueltigesDatum(x.uebernommenAm.slice(0, 10))))
+    if (hat(x, "uebernommenAm") && x.uebernommenAm !== null && !gueltigerZeitstempel(x.uebernommenAm))
       return f("DATUM", `Schichtmodell ${x.id}: „uebernommenAm“ ist kein gültiger Zeitstempel.`);
     if (hat(x, "uebernommenVon") && x.uebernommenVon !== null && (typeof x.uebernommenVon !== "string" || !x.uebernommenVon.trim() || x.uebernommenVon.length > G.nameLaenge))
       return f("FORM", `Schichtmodell ${x.id}: „uebernommenVon“ ist ungültig.`);

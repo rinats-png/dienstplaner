@@ -454,6 +454,10 @@ describe("W7-REQ048-PERSIST: Echte Datei-Persistenz, Zuordnungen & Rollback", ()
       [{ ...basis, vorschauHash: "kurz" }, "FORM"],
       [{ ...basis, vorschauHash: "ZZZZZZZZZZZZZZZZ" }, "FORM"],
       [{ ...basis, uebernommenAm: "2027-02-30T00:00:00.000Z" }, "DATUM"],
+      [{ ...basis, uebernommenAm: "2026-12-20T99:99:99Z" }, "DATUM"],
+      [{ ...basis, uebernommenAm: "2026-12-20T24:00:00Z" }, "DATUM"],
+      [{ ...basis, uebernommenAm: "2026-12-20T23:59:60Z" }, "DATUM"],
+      [{ ...basis, uebernommenAm: "2026-12-20T10:00:00+01:00" }, "DATUM"],
       [{ ...basis, uebernommenAm: "2027-01-10" }, "DATUM"],
       [{ ...basis, uebernommenVon: "   " }, "FORM"],
       [{ ...basis, uebernommenVon: "x".repeat(81) }, "FORM"],
@@ -461,10 +465,134 @@ describe("W7-REQ048-PERSIST: Echte Datei-Persistenz, Zuordnungen & Rollback", ()
     for (const [obj, code] of ungueltige) {
       expect(pruefeModelle([obj], m.dienstarten), JSON.stringify(obj)).toMatchObject({ code });
     }
+    // Gültige UTC-Zeitstempel ohne/mit Millisekunden bleiben zulässig
+    expect(pruefeModelle([{ ...basis, uebernommenAm: "2026-12-20T10:00:00Z" }], m.dienstarten)).toBeNull();
+    expect(pruefeModelle([{ ...basis, uebernommenAm: "2026-12-20T10:00:00.5Z" }], m.dienstarten)).toBeNull();
 
-    // Rollback fail-closed bei ungültigen Eingaben / Prototype-Schlüsseln
-    const protoRw = JSON.parse('{"modellId":"dm-x","__proto__":{"polluted":true}}');
+    // Rollback fail-closed bei ungültigen Eingaben / Prototype-Schlüsseln / manipulierten Rückwegen
+    const protoRw = JSON.parse('{"modellId":"dm-x","beendenAb":"2027-01-10","__proto__":{"polluted":true}}');
     expect(dienstmodellRueckwegAnwenden(m, protoRw)).toMatchObject({ ok: false, code: "RUECKWEG_UNGUELTIG" });
-    expect(dienstmodellRueckwegAnwenden(m, { modellId: "gibts-nicht" })).toMatchObject({ ok: false, code: "RUECKWEG_NICHT_GEFUNDEN" });
+    expect(dienstmodellRueckwegAnwenden(m, { modellId: "gibts-nicht", beendenAb: "2027-01-10" })).toMatchObject({ ok: false, code: "RUECKWEG_NICHT_GEFUNDEN" });
+    expect(dienstmodellRueckwegAnwenden({ ...m, schichtmodelle: [{ ...voll, id: "dm-1" }] }, { modellId: "dm-1" }))
+      .toMatchObject({ ok: false, code: "RUECKWEG_UNGUELTIG" });
+  });
+
+  it("bindet vorschauHash exakt an verteilungsModus, manuelleZuordnung, dienstMapping, name und seed", async () => {
+    const raum = `${RAUM}-hash-bind`;
+    const mStart = baueMandant();
+    await bestandSchreiben(store, raum, { version: 9, mandanten: [mStart] }, { durch: "Pruefung" });
+    const leitungS = await sitzungAnlegen({
+      bestand: raum, name: "Leitung", rolle: "leitung", person: "l-001", betrieb: 0, mandantId: mStart.id, faktor: true,
+    }, 3600 * 1000);
+
+    const basisBody = {
+      modellId: "vier-x-vier",
+      abDatum: "2027-01-10",
+      horizont: "monat",
+      seed: 20261220,
+      name: "Modell A",
+      verteilungsModus: "manuell",
+      manuelleZuordnung: { g1: ["p-01", "p-02"], g2: ["p-03"] },
+      dienstMapping: { F: "F", S: "S", N: "N" },
+    };
+    const pRes = await dienstmodellBehandeln(mkAuthReq("/api/dienstmodell/uebernehmen-vorschau", leitungS.token, basisBody), {
+      store, heute: HEUTE,
+    });
+    expect(pRes.status).toBe(200);
+    const { vorschauHash } = (await pRes.json()).vorschau;
+
+    const abweichungen = [
+      ["verteilungsModus", { ...basisBody, verteilungsModus: "balanciert" }],
+      ["manuelleZuordnung", { ...basisBody, manuelleZuordnung: { g1: ["p-01", "p-03"], g2: ["p-02"] } }],
+      ["dienstMapping", { ...basisBody, dienstMapping: { F: "S", S: "S", N: "N" } }],
+      ["name", { ...basisBody, name: "Modell B" }],
+      ["seed", { ...basisBody, seed: 20261221 }],
+    ];
+    for (const [label, geaendert] of abweichungen) {
+      const r = await dienstmodellBehandeln(mkAuthReq("/api/dienstmodell/uebernehmen", leitungS.token, {
+        ...geaendert, checklisteBestaetigt: true, vorschauHash,
+      }), { store, heute: HEUTE });
+      expect(r.status, label).toBe(422);
+      expect((await r.json()).code, label).toBe("VORSCHAU_VERALTET");
+    }
+
+    // Identische Daten mit anderer Schlüsselreihenfolge in manuelleZuordnung/dienstMapping -> 200 (kanonisch)
+    const rOk = await dienstmodellBehandeln(mkAuthReq("/api/dienstmodell/uebernehmen", leitungS.token, {
+      ...basisBody,
+      manuelleZuordnung: { g2: ["p-03"], g1: ["p-01", "p-02"] },
+      dienstMapping: { N: "N", F: "F", S: "S" },
+      checklisteBestaetigt: true,
+      vorschauHash,
+    }), { store, heute: HEUTE });
+    expect(rOk.status).toBe(200);
+    const mNach = (await bestandLesen(store, raum)).bestand.mandanten[0];
+    expect(mNach.schichtmodelle[0].name).toBe("Modell A");
+  });
+
+  it("dienstmodellRueckwegAnwenden weist alle Konflikt- und Manipulationsfälle fail-closed ab", async () => {
+    const raum = `${RAUM}-rw-guards`;
+    const mStart = baueMandant();
+    await bestandSchreiben(store, raum, { version: 9, mandanten: [mStart] }, { durch: "Pruefung" });
+    const leitungS = await sitzungAnlegen({
+      bestand: raum, name: "Leitung", rolle: "leitung", person: "l-001", betrieb: 0, mandantId: mStart.id, faktor: true,
+    }, 3600 * 1000);
+
+    const { uJson: u1 } = await vorschauUndUebernehmen(leitungS.token, { modellId: "vier-x-vier", abDatum: "2027-01-10" });
+    const m1 = (await bestandLesen(store, raum)).bestand.mandanten[0];
+
+    // 1. Leere vorherigeZuordnungen, obwohl anderes Modell ab beendenAb existiert -> RUECKWEG_KONFLIKT
+    const mMitSpaeterem = structuredClone(m1);
+    mMitSpaeterem.schichtmodelle.push({ id: "dm-spaeter", name: "Später", tage: ["F"], gueltigAb: "2027-01-15", gueltigBis: null, aktiv: true });
+    expect(dienstmodellRueckwegAnwenden(mMitSpaeterem, {
+      modellId: u1.uebernommen.id, beendenAb: "2027-01-10", vorherigeModelle: [], vorherigeZuordnungen: [],
+    })).toMatchObject({ ok: false, code: "RUECKWEG_KONFLIKT" });
+
+    // 2. Leere vorherigeZuordnungen, aber Zuordnung verweist noch auf modellId -> RUECKWEG_KONFLIKT
+    expect(dienstmodellRueckwegAnwenden(m1, {
+      modellId: u1.uebernommen.id, beendenAb: "2027-01-10", vorherigeModelle: [], vorherigeZuordnungen: [],
+    })).toMatchObject({ ok: false, code: "RUECKWEG_KONFLIKT" });
+
+    // 3. Leere vorherigeZuordnungen, aber andere Zuordnung ab beendenAb vorhanden -> RUECKWEG_KONFLIKT
+    const mNurFremdZuord = structuredClone(m1);
+    for (const p of mNurFremdZuord.personen) delete p.schichtmodellZuordnungen;
+    mNurFremdZuord.personen[0].schichtmodellZuordnungen = [
+      { id: "z-fremd", modellId: "betrieb", gueltigAb: "2027-01-12", gueltigBis: null },
+    ];
+    expect(dienstmodellRueckwegAnwenden(mNurFremdZuord, {
+      modellId: u1.uebernommen.id, beendenAb: "2027-01-10", vorherigeModelle: [], vorherigeZuordnungen: [],
+    })).toMatchObject({ ok: false, code: "RUECKWEG_KONFLIKT" });
+
+    // 4. Fehlende Person in vorherigeZuordnungen -> RUECKWEG_KONFLIKT
+    const mOhneP01 = structuredClone(m1);
+    mOhneP01.personen = mOhneP01.personen.filter((p) => p.id !== "p-01");
+    expect(dienstmodellRueckwegAnwenden(mOhneP01, u1.rueckweg))
+      .toMatchObject({ ok: false, code: "RUECKWEG_KONFLIKT" });
+
+    // 5. Zweite Übernahme, dann Vorgängermodell gelöscht -> RUECKWEG_KONFLIKT
+    const { uJson: u2 } = await vorschauUndUebernehmen(leitungS.token, { modellId: "panama", abDatum: "2027-01-15" });
+    const m2 = (await bestandLesen(store, raum)).bestand.mandanten[0];
+    const mOhneAltModell = structuredClone(m2);
+    mOhneAltModell.schichtmodelle = mOhneAltModell.schichtmodelle.filter((x) => x.id !== u1.uebernommen.id);
+    expect(dienstmodellRueckwegAnwenden(mOhneAltModell, u2.rueckweg))
+      .toMatchObject({ ok: false, code: "RUECKWEG_KONFLIKT" });
+
+    // 6. Manipulierter Modell-Snapshot (falsche ID / ungültiges Schema) -> RUECKWEG_UNGUELTIG
+    const rwFalscheId = structuredClone(u2.rueckweg);
+    rwFalscheId.vorherigeModelle[0].vorher.id = "andere-id";
+    expect(dienstmodellRueckwegAnwenden(m2, rwFalscheId))
+      .toMatchObject({ ok: false, code: "RUECKWEG_UNGUELTIG" });
+
+    const rwUngueltigModell = structuredClone(u2.rueckweg);
+    rwUngueltigModell.vorherigeModelle[0].vorher.aktiv = "ja";
+    expect(dienstmodellRueckwegAnwenden(m2, rwUngueltigModell))
+      .toMatchObject({ ok: false, code: "RUECKWEG_UNGUELTIG" });
+
+    // 7. Manipulierter Zuordnungs-Snapshot (unbekanntes Modell / Überlappung) -> RUECKWEG_UNGUELTIG
+    const rwUngueltigZuord = structuredClone(u2.rueckweg);
+    rwUngueltigZuord.vorherigeZuordnungen[0].zuordnungenAlt.push({
+      id: "z-kaputt", modellId: "gibts-nicht", gueltigAb: "2027-01-10", gueltigBis: null,
+    });
+    expect(dienstmodellRueckwegAnwenden(m2, rwUngueltigZuord))
+      .toMatchObject({ ok: false, code: "RUECKWEG_UNGUELTIG" });
   });
 });

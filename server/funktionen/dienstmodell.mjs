@@ -100,6 +100,17 @@ function sha256Kurz(obj) {
   return createHash("sha256").update(JSON.stringify(obj)).digest("hex").slice(0, 16);
 }
 
+function kanonisch(wert) {
+  if (wert === null || wert === undefined) return null;
+  if (Array.isArray(wert)) return wert.map(kanonisch);
+  if (typeof wert === "object") {
+    const out = {};
+    for (const k of Object.keys(wert).sort()) out[k] = kanonisch(wert[k]);
+    return out;
+  }
+  return wert;
+}
+
 function aufloesenModell(m, modellId) {
   if (modellId === "bestand") return bestandAlsModell(m);
   return modellById(modellId);
@@ -158,19 +169,28 @@ function baueVorschau(m, body, heute) {
 
   const horizont = typeof body.horizont === "string" ? body.horizont : "monat";
   const seed = parseSeed(body.seed, STANDARD_SEED);
+  const rohName = typeof body.name === "string" && body.name.trim() ? body.name.trim() : modell.name;
+  const modellNamePersist = String(rohName).slice(0, SCHICHTMODELL_GRENZEN.nameLaenge);
+  const dienstMappingNorm = body.dienstMapping && typeof body.dienstMapping === "object" && !Array.isArray(body.dienstMapping)
+    ? kanonisch(body.dienstMapping)
+    : null;
   const vorher = simuliereDienstmodell(m, bestandAlsModell(m), { stichtag: abDatum, horizont, seed });
-  const verteilungsModus = body.verteilungsModus || "balanciert";
-  const manuelleZuordnung = body.manuelleZuordnung || null;
+  const verteilungsModus = typeof body.verteilungsModus === "string" && body.verteilungsModus
+    ? body.verteilungsModus
+    : "balanciert";
+  const manuelleZuordnungNorm = body.manuelleZuordnung && typeof body.manuelleZuordnung === "object" && !Array.isArray(body.manuelleZuordnung)
+    ? kanonisch(body.manuelleZuordnung)
+    : null;
   const gruppenAnzahl = Math.max(1, Number(modell.gruppen) || 1);
   const nachher = simuliereDienstmodell(m, modell, {
     stichtag: abDatum,
     horizont,
     seed,
-    dienstMapping: body.dienstMapping || null,
+    dienstMapping: dienstMappingNorm,
     verteilungsModus,
-    manuelleZuordnung,
+    manuelleZuordnung: manuelleZuordnungNorm,
   });
-  const verteilung = personenVerteilen(m, gruppenAnzahl, nachher.von, nachher.bis, verteilungsModus, manuelleZuordnung);
+  const verteilung = personenVerteilen(m, gruppenAnzahl, nachher.von, nachher.bis, verteilungsModus, manuelleZuordnungNorm);
   for (const p of verteilung.regulaer) {
     for (const z of Array.isArray(p && p.schichtmodellZuordnungen) ? p.schichtmodellZuordnungen : []) {
       if (z && typeof z === "object" && (!z.gueltigBis || z.gueltigBis >= abDatum)) {
@@ -206,8 +226,13 @@ function baueVorschau(m, body, heute) {
     mandantId: m.id,
     modellId: modell.id,
     modellName: modell.name,
+    name: modellNamePersist,
     abDatum,
     horizont,
+    seed,
+    verteilungsModus,
+    manuelleZuordnung: manuelleZuordnungNorm,
+    dienstMapping: dienstMappingNorm,
     zeitraum: { von: nachher.von, bis: nachher.bis, tage: nachher.tage },
     betroffenePersonen: nachher.zuordnung.regulaerAnzahl,
     reservePoolUnveraendert: nachher.zuordnung.reserveAnzahl,
@@ -395,10 +420,9 @@ export async function dienstmodellBehandeln(req, deps = {}) {
         suffix += 1;
       }
 
-      const abbildung = modellAufBetriebAbbilden(modell, zm.dienstarten, body.dienstMapping || null);
+      const abbildung = modellAufBetriebAbbilden(modell, zm.dienstarten, vorschau.dienstMapping || null);
       const abgebildeteTage = modell.tage.map((t) => (!t || t === "-" ? "-" : abbildung.mapping[t] || t));
-      const rohName = typeof body.name === "string" && body.name.trim() ? body.name.trim() : modell.name;
-      const modellName = String(rohName).slice(0, SCHICHTMODELL_GRENZEN.nameLaenge);
+      const modellName = vorschau.name;
       const jetztIso = new Date().toISOString();
       const wer = kennungPerson(s);
 
@@ -468,8 +492,8 @@ export async function dienstmodellBehandeln(req, deps = {}) {
         gruppenAnzahl,
         vorschau.zeitraum.von,
         vorschau.zeitraum.bis,
-        body.verteilungsModus || "balanciert",
-        body.manuelleZuordnung || null,
+        vorschau.verteilungsModus,
+        vorschau.manuelleZuordnung,
       );
       const gruppenVersatz = berechneGruppenVersatz(modell, gruppenAnzahl);
       const zyklusLen = abgebildeteTage.length;
@@ -629,8 +653,16 @@ export function dienstmodellRueckwegAnwenden(mandant, rueckweg) {
   if (!mandant || typeof mandant !== "object" || Array.isArray(mandant) || hatVerbotenenSchluessel(rueckweg)) {
     return { ok: false, code: "RUECKWEG_UNGUELTIG", fehler: "Ungültige Eingabedaten für den Rückweg." };
   }
-  if (!rueckweg || typeof rueckweg !== "object" || Array.isArray(rueckweg) || typeof rueckweg.modellId !== "string" || !rueckweg.modellId) {
+  if (!rueckweg || typeof rueckweg !== "object" || Array.isArray(rueckweg)
+    || typeof rueckweg.modellId !== "string" || !rueckweg.modellId
+    || typeof rueckweg.beendenAb !== "string" || !gueltigesDatum(rueckweg.beendenAb)) {
     return { ok: false, code: "RUECKWEG_UNGUELTIG", fehler: "Ungültige Rückweg-Daten." };
+  }
+  if (rueckweg.vorherigeModelle !== undefined && !Array.isArray(rueckweg.vorherigeModelle)) {
+    return { ok: false, code: "RUECKWEG_UNGUELTIG", fehler: "Ungültige Vorgängermodell-Liste im Rückweg." };
+  }
+  if (rueckweg.vorherigeZuordnungen !== undefined && !Array.isArray(rueckweg.vorherigeZuordnungen)) {
+    return { ok: false, code: "RUECKWEG_UNGUELTIG", fehler: "Ungültige Zuordnungs-Liste im Rückweg." };
   }
   const ziel = structuredClone(mandant);
   if (!Array.isArray(ziel.schichtmodelle)) {
@@ -641,29 +673,96 @@ export function dienstmodellRueckwegAnwenden(mandant, rueckweg) {
     return { ok: false, code: "RUECKWEG_NICHT_GEFUNDEN", fehler: `Schichtmodell ${rueckweg.modellId} ist nicht vorhanden.` };
   }
 
-  const vorherigeZuordnungen = Array.isArray(rueckweg.vorherigeZuordnungen) ? rueckweg.vorherigeZuordnungen : [];
-  if (vorherigeZuordnungen.length && Array.isArray(ziel.personen)) {
-    const personenMap = new Map(ziel.personen.filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
-    for (const eintrag of vorherigeZuordnungen) {
-      if (!eintrag || typeof eintrag !== "object" || typeof eintrag.personId !== "string") {
-        return { ok: false, code: "RUECKWEG_UNGUELTIG", fehler: "Ungültiger Zuordnungs-Rückweg." };
-      }
-      const p = personenMap.get(eintrag.personId);
-      if (!p) continue;
-      const aktuell = Array.isArray(p.schichtmodellZuordnungen) ? p.schichtmodellZuordnungen : [];
-      if (!aktuell.some((z) => z && z.modellId === rueckweg.modellId)) {
+  const vorherigeModelle = rueckweg.vorherigeModelle || [];
+  const vorherigeModellIds = new Set();
+  for (const altInfo of vorherigeModelle) {
+    if (!altInfo || typeof altInfo !== "object" || Array.isArray(altInfo)
+      || typeof altInfo.id !== "string" || !altInfo.id
+      || altInfo.id === rueckweg.modellId || vorherigeModellIds.has(altInfo.id)) {
+      return { ok: false, code: "RUECKWEG_UNGUELTIG", fehler: "Ungültiger Vorgängermodell-Eintrag im Rückweg." };
+    }
+    if (altInfo.vorher !== undefined && (!altInfo.vorher || typeof altInfo.vorher !== "object"
+      || Array.isArray(altInfo.vorher) || altInfo.vorher.id !== altInfo.id)) {
+      return { ok: false, code: "RUECKWEG_UNGUELTIG", fehler: "Ungültiger Modell-Snapshot im Rückweg." };
+    }
+    if (ziel.schichtmodelle.findIndex((x) => x && x.id === altInfo.id) === -1) {
+      return {
+        ok: false,
+        code: "RUECKWEG_KONFLIKT",
+        fehler: `Vorgängermodell ${altInfo.id} ist nicht mehr vorhanden.`,
+      };
+    }
+    vorherigeModellIds.add(altInfo.id);
+  }
+
+  // Kein anderes Modell ab beendenAb (Ausnahme: durch taggleichen Wechsel deaktiviertes Vorgängermodell).
+  for (const x of ziel.schichtmodelle) {
+    if (!x || typeof x !== "object" || x.id === rueckweg.modellId) continue;
+    if (typeof x.gueltigAb === "string" && x.gueltigAb >= rueckweg.beendenAb) {
+      const taggleichErsetzt = vorherigeModellIds.has(x.id)
+        && x.aktiv === false && x.gueltigAb === rueckweg.beendenAb;
+      if (!taggleichErsetzt) {
         return {
           ok: false,
           code: "RUECKWEG_KONFLIKT",
-          fehler: `Die Zuordnung von Person ${eintrag.personId} verweist nicht mehr auf ${rueckweg.modellId}.`,
+          fehler: `Es existiert bereits ein anderes Schichtmodell (${x.id || "unbekannt"}) ab ${x.gueltigAb}.`,
         };
       }
-      if (typeof rueckweg.beendenAb === "string" && aktuell.some((z) => z && z.modellId !== rueckweg.modellId
-        && typeof z.gueltigAb === "string" && z.gueltigAb >= rueckweg.beendenAb)) {
+    }
+  }
+
+  const vorherigeZuordnungen = rueckweg.vorherigeZuordnungen || [];
+  const personenAlle = Array.isArray(ziel.personen) ? ziel.personen : null;
+  if (vorherigeZuordnungen.length && !personenAlle) {
+    return { ok: false, code: "RUECKWEG_KONFLIKT", fehler: "Personenbestand fehlt für den Zuordnungs-Rückweg." };
+  }
+  const personenMap = new Map((personenAlle || []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
+  const geplantePersonIds = new Set();
+  for (const eintrag of vorherigeZuordnungen) {
+    if (!eintrag || typeof eintrag !== "object" || Array.isArray(eintrag)
+      || typeof eintrag.personId !== "string" || !eintrag.personId
+      || typeof eintrag.hatteFeld !== "boolean" || geplantePersonIds.has(eintrag.personId)) {
+      return { ok: false, code: "RUECKWEG_UNGUELTIG", fehler: "Ungültiger Zuordnungs-Rückweg." };
+    }
+    if (eintrag.hatteFeld && !Array.isArray(eintrag.zuordnungenAlt)) {
+      return { ok: false, code: "RUECKWEG_UNGUELTIG", fehler: "Ungültiger Zuordnungs-Snapshot im Rückweg." };
+    }
+    const p = personenMap.get(eintrag.personId);
+    if (!p) {
+      return {
+        ok: false,
+        code: "RUECKWEG_KONFLIKT",
+        fehler: `Person ${eintrag.personId} ist für den Rückweg nicht mehr vorhanden.`,
+      };
+    }
+    const aktuell = Array.isArray(p.schichtmodellZuordnungen) ? p.schichtmodellZuordnungen : [];
+    if (!aktuell.some((z) => z && z.modellId === rueckweg.modellId)) {
+      return {
+        ok: false,
+        code: "RUECKWEG_KONFLIKT",
+        fehler: `Die Zuordnung von Person ${eintrag.personId} verweist nicht mehr auf ${rueckweg.modellId}.`,
+      };
+    }
+    geplantePersonIds.add(eintrag.personId);
+  }
+
+  // Auch bei leerer vorherigeZuordnungen-Liste: keine fremde Referenz auf modellId, keine Zuordnung ab beendenAb.
+  for (const p of personenAlle || []) {
+    if (!p || typeof p !== "object" || !Array.isArray(p.schichtmodellZuordnungen)) continue;
+    for (const z of p.schichtmodellZuordnungen) {
+      if (!z || typeof z !== "object") continue;
+      if (z.modellId === rueckweg.modellId && !geplantePersonIds.has(String(p.id))) {
         return {
           ok: false,
           code: "RUECKWEG_KONFLIKT",
-          fehler: `Für Person ${eintrag.personId} existiert bereits eine konkurrierende Schichtmodell-Zuordnung.`,
+          fehler: `Person ${p.id} verweist außerhalb des Rückwegs auf ${rueckweg.modellId}.`,
+        };
+      }
+      if (z.modellId !== rueckweg.modellId && typeof z.gueltigAb === "string" && z.gueltigAb >= rueckweg.beendenAb) {
+        return {
+          ok: false,
+          code: "RUECKWEG_KONFLIKT",
+          fehler: `Für Person ${p.id} existiert bereits eine konkurrierende Schichtmodell-Zuordnung ab ${z.gueltigAb}.`,
         };
       }
     }
@@ -672,35 +771,50 @@ export function dienstmodellRueckwegAnwenden(mandant, rueckweg) {
   ziel.schichtmodelle.splice(modellIdx, 1);
 
   let wiederhergestellteModelle = 0;
-  for (const altInfo of Array.isArray(rueckweg.vorherigeModelle) ? rueckweg.vorherigeModelle : []) {
-    if (!altInfo || typeof altInfo !== "object" || typeof altInfo.id !== "string") continue;
+  const gepruefteModelle = [];
+  for (const altInfo of vorherigeModelle) {
     const altIdx = ziel.schichtmodelle.findIndex((x) => x && x.id === altInfo.id);
-    if (altIdx === -1) continue;
-    if (altInfo.vorher && typeof altInfo.vorher === "object" && !Array.isArray(altInfo.vorher)) {
+    if (altInfo.vorher) {
       ziel.schichtmodelle[altIdx] = structuredClone(altInfo.vorher);
     } else {
       const mAlt = ziel.schichtmodelle[altIdx];
       mAlt.gueltigBis = altInfo.gueltigBisAlt ?? null;
       if (typeof altInfo.aktivAlt === "boolean") mAlt.aktiv = altInfo.aktivAlt;
     }
+    gepruefteModelle.push(ziel.schichtmodelle[altIdx]);
     wiederhergestellteModelle += 1;
   }
 
-  let wiederhergestelltePersonen = 0;
-  if (vorherigeZuordnungen.length && Array.isArray(ziel.personen)) {
-    const personenMap = new Map(ziel.personen.filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
-    for (const eintrag of vorherigeZuordnungen) {
-      const p = personenMap.get(eintrag.personId);
-      if (!p) continue;
-      if (eintrag.hatteFeld) {
-        p.schichtmodellZuordnungen = Array.isArray(eintrag.zuordnungenAlt)
-          ? structuredClone(eintrag.zuordnungenAlt)
-          : [];
-      } else {
-        delete p.schichtmodellZuordnungen;
-      }
-      wiederhergestelltePersonen += 1;
+  // Eindeutige Modell-IDs sicherstellen und wiederhergestellte Modelle streng validieren.
+  const modellIds = new Set();
+  for (const x of ziel.schichtmodelle) {
+    if (!x || typeof x !== "object" || typeof x.id !== "string") continue;
+    if (modellIds.has(x.id)) {
+      return { ok: false, code: "RUECKWEG_UNGUELTIG", fehler: `Doppelte Modellkennung ${x.id} nach Rückweg.` };
     }
+    modellIds.add(x.id);
+  }
+  if (gepruefteModelle.length) {
+    const mFehler = pruefeModelle(gepruefteModelle, ziel.dienstarten);
+    if (mFehler) {
+      return { ok: false, code: "RUECKWEG_UNGUELTIG", fehler: mFehler.text };
+    }
+  }
+
+  let wiederhergestelltePersonen = 0;
+  const verzNach = modellVerzeichnis(ziel);
+  for (const eintrag of vorherigeZuordnungen) {
+    const p = personenMap.get(eintrag.personId);
+    if (eintrag.hatteFeld) {
+      p.schichtmodellZuordnungen = structuredClone(eintrag.zuordnungenAlt);
+      const zFehler = pruefeZuordnungen(p.schichtmodellZuordnungen, verzNach);
+      if (zFehler) {
+        return { ok: false, code: "RUECKWEG_UNGUELTIG", fehler: zFehler.text };
+      }
+    } else {
+      delete p.schichtmodellZuordnungen;
+    }
+    wiederhergestelltePersonen += 1;
   }
 
   return {
