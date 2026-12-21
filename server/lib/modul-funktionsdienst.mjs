@@ -462,82 +462,83 @@ export function funktionsBefunde(m, da, d, person, personen, { auswerten, qualGu
   }
 
   const soll = b.soll && Number.isInteger(b.soll[da.id]) ? b.soll[da.id] : 0;
-  if (soll <= 0) return aus;
-
-  const pidStr = String(person.id);
-  if (index && Array.isArray(personen)) {
-    let tagMap = index.schichtCache.get(personen);
-    if (!tagMap) {
-      tagMap = new Map();
-      index.schichtCache.set(personen, tagMap);
-    }
-    let gruppen = tagMap.get(d);
-    if (!gruppen) {
-      gruppen = new Map();
-      for (let i = 0; i < personen.length; i += 1) {
-        const x = personen[i];
-        if (!istObjekt(x) || x.id === undefined || x.id === null) continue;
-        const xb = plan ? plan[`${x.id}|${d}`] : undefined;
-        if (!xb) continue;
-        let g = gruppen.get(xb);
-        if (!g) {
-          g = { ids: [], set: new Set() };
-          gruppen.set(xb, g);
-        }
-        const xid = String(x.id);
-        if (!g.set.has(xid)) {
-          g.set.add(xid);
-          g.ids.push({ id: x.id });
-        }
+  /* Besetzungsprüfung nur bei positivem Soll; Qualifikationsprüfung (FUNKTION-QUAL-01) gilt auch bei soll <= 0. */
+  if (soll > 0) {
+    const pidStr = String(person.id);
+    if (index && Array.isArray(personen)) {
+      let tagMap = index.schichtCache.get(personen);
+      if (!tagMap) {
+        tagMap = new Map();
+        index.schichtCache.set(personen, tagMap);
       }
-      tagMap.set(d, gruppen);
-    }
-    const g = gruppen.get(bid);
-    const istIds = g ? (g.set.has(pidStr) ? g.ids : [...g.ids, { id: person.id }]) : [{ id: person.id }];
-    const hatPerson = !!g && g.set.has(pidStr);
-    if (hatPerson) {
-      let bTag = index.besetzungBefundCache.get(personen);
-      if (!bTag) { bTag = new Map(); index.besetzungBefundCache.set(personen, bTag); }
-      const bKey = `${d}|${da.id}|${bid}`;
-      const hit = bTag.get(bKey);
-      if (hit && hit.auswerten === auswerten) {
-        if (hit.befund) aus.push(hit.befund);
+      let gruppen = tagMap.get(d);
+      if (!gruppen) {
+        gruppen = new Map();
+        for (let i = 0; i < personen.length; i += 1) {
+          const x = personen[i];
+          if (!istObjekt(x) || x.id === undefined || x.id === null) continue;
+          const xb = plan ? plan[`${x.id}|${d}`] : undefined;
+          if (!xb) continue;
+          let g = gruppen.get(xb);
+          if (!g) {
+            g = { ids: [], set: new Set() };
+            gruppen.set(xb, g);
+          }
+          const xid = String(x.id);
+          if (!g.set.has(xid)) {
+            g.set.add(xid);
+            g.ids.push({ id: x.id });
+          }
+        }
+        tagMap.set(d, gruppen);
+      }
+      const g = gruppen.get(bid);
+      const istIds = g ? (g.set.has(pidStr) ? g.ids : [...g.ids, { id: person.id }]) : [{ id: person.id }];
+      const hatPerson = !!g && g.set.has(pidStr);
+      if (hatPerson) {
+        let bTag = index.besetzungBefundCache.get(personen);
+        if (!bTag) { bTag = new Map(); index.besetzungBefundCache.set(personen, bTag); }
+        const bKey = `${d}|${da.id}|${bid}`;
+        const hit = bTag.get(bKey);
+        if (hit && hit.auswerten === auswerten) {
+          if (hit.befund) aus.push(hit.befund);
+        } else {
+          const rb = { ...rbBasis, parameter: { anforderungen: [{ art: "anzahl", min: soll }] } };
+          const eb = auswerten(rb, { personen: istIds, datum: d });
+          let f = null;
+          if (eb.status === "verletzt") {
+            f = alsEinteilungsBefund(rb, { ...eb, text: `${wo}: ${istIds.length} von ${soll} besetzt` });
+            if (f) aus.push(f);
+          }
+          bTag.set(bKey, { auswerten, befund: f });
+        }
       } else {
         const rb = { ...rbBasis, parameter: { anforderungen: [{ art: "anzahl", min: soll }] } };
         const eb = auswerten(rb, { personen: istIds, datum: d });
-        let f = null;
         if (eb.status === "verletzt") {
-          f = alsEinteilungsBefund(rb, { ...eb, text: `${wo}: ${istIds.length} von ${soll} besetzt` });
+          const f = alsEinteilungsBefund(rb, { ...eb, text: `${wo}: ${istIds.length} von ${soll} besetzt` });
           if (f) aus.push(f);
         }
-        bTag.set(bKey, { auswerten, befund: f });
       }
     } else {
+      const gesehen = new Set();
+      const istIds = [];
+      const rawP = Array.isArray(personen) ? personen : [];
+      for (let i = 0; i < rawP.length; i += 1) {
+        const x = rawP[i];
+        if (!istObjekt(x) || x.id === undefined || x.id === null) continue;
+        const id = String(x.id);
+        if (gesehen.has(id) || (plan ? plan[`${x.id}|${d}`] : undefined) !== bid) continue;
+        gesehen.add(id);
+        istIds.push({ id: x.id });
+      }
+      if (!gesehen.has(pidStr)) istIds.push({ id: person.id });
       const rb = { ...rbBasis, parameter: { anforderungen: [{ art: "anzahl", min: soll }] } };
       const eb = auswerten(rb, { personen: istIds, datum: d });
       if (eb.status === "verletzt") {
         const f = alsEinteilungsBefund(rb, { ...eb, text: `${wo}: ${istIds.length} von ${soll} besetzt` });
         if (f) aus.push(f);
       }
-    }
-  } else {
-    const gesehen = new Set();
-    const istIds = [];
-    const rawP = Array.isArray(personen) ? personen : [];
-    for (let i = 0; i < rawP.length; i += 1) {
-      const x = rawP[i];
-      if (!istObjekt(x) || x.id === undefined || x.id === null) continue;
-      const id = String(x.id);
-      if (gesehen.has(id) || (plan ? plan[`${x.id}|${d}`] : undefined) !== bid) continue;
-      gesehen.add(id);
-      istIds.push({ id: x.id });
-    }
-    if (!gesehen.has(pidStr)) istIds.push({ id: person.id });
-    const rb = { ...rbBasis, parameter: { anforderungen: [{ art: "anzahl", min: soll }] } };
-    const eb = auswerten(rb, { personen: istIds, datum: d });
-    if (eb.status === "verletzt") {
-      const f = alsEinteilungsBefund(rb, { ...eb, text: `${wo}: ${istIds.length} von ${soll} besetzt` });
-      if (f) aus.push(f);
     }
   }
 
