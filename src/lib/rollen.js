@@ -40,7 +40,9 @@ export function mehrzahl(wort) {
   if (/(ich|eich|bereich)$/.test(w)) return `${w}e`;  // Wohnbereich → Wohnbereiche
   if (/(ion|tion)$/.test(w)) return `${w}en`;         // Station → Stationen
   if (/(er|el|en)$/.test(w)) return w;     // Revier → Revier (unverändert häufig)
-  return `${w}e`;                          // Trupp → Truppe, Team → Teame … zumindest lesbar
+  if (/team$/i.test(w)) return `${w}s`;      // Team → Teams
+  if (/einheit$/i.test(w)) return `${w}en`;  // Einheit → Einheiten
+  return `${w}e`;                          // Trupp → Truppe … zumindest lesbar
 }
 
 /* Für den Namen der ersten Person eines frisch angelegten Betriebs. Kein

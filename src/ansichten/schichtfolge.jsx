@@ -61,9 +61,9 @@ export function Schichtfolge({ sitz, akt, istTablet = false }) {
       {(sim.luecken.length > 0 || sim.konflikte.length > 0) && (
         <Hinweisband ton="danger">
           {sim.luecken.map((l) => <div key={l.da.id} style={{ color: C.danger, marginBottom: 6 }}>
-            <b>{l.da.name}</b> ist an {l.tage} von {sim.len} Zyklustagen ohne {m.einheitLabel} besetzt.</div>)}
+            <b>{l.da.name}</b> ist an {l.tage} von {sim.len} Zyklustagen ohne {m.einheitLabel || "Einheit"} besetzt.</div>)}
           {sim.konflikte.slice(0, 5).map((k, i) => <div key={i} style={{ color: C.danger, marginBottom: 6 }}>
-            Tag {k.tag + 1}: {k.von} → {k.nach} lässt nur {n1(k.ruhe)} h Ruhezeit. Das betrifft alle {mehrzahl(m.einheitLabel)}.</div>)}
+            Tag {k.tag + 1}: {k.von} → {k.nach} lässt nur {n1(k.ruhe)} h Ruhezeit. Das betrifft alle {mehrzahl(m.einheitLabel || "Einheit")}.</div>)}
         </Hinweisband>)}
 
       <Hinweisband ton={live.gruppen.some((g) => g.schwere === "danger") ? "danger" : live.gruppen.length ? "warn" : "ok"}

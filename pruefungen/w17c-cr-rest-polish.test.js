@@ -13,6 +13,7 @@ import { uebersichtStil } from "../src/komponenten/uebersichten-stil.js";
 import { startStil } from "../src/app/start-stil.js";
 import { V4_FARBEN } from "../src/v4/tokens.js";
 import { kontrastVon } from "../src/gestalt/lesbar.js";
+import { mehrzahl } from "../src/lib/rollen.js";
 import { Schnellbesetzung } from "../src/ansichten/schnellbesetzung.jsx";
 import { KorrekturKarte, StempelBefunde } from "../src/ansichten/korrekturen.jsx";
 import { Schichtfolge } from "../src/ansichten/schichtfolge.jsx";
@@ -65,28 +66,37 @@ describe("W17C CSS-Block in src/crystal15/crystal.css", () => {
     expect(block).toContain(':root[data-v4-app] button[aria-expanded="true"] + div:has(> [role="group"][aria-label="Farbe wählen"])');
     expect(block).toContain("width: 185px;");
     expect(block).toContain(":root[data-v4-app] .c15-schnellbesetzung-liste");
+    expect(block).toContain("padding-bottom: 28px;");
     expect(block).toContain("mask-image: linear-gradient(to bottom, currentColor 0, currentColor calc(100% - 28px), transparent 100%);");
     expect(block).toContain(':root[data-v4-app] [data-vermerk="klaerung"] > div:has(> div > label) > .sel');
     expect(block).toContain(':root[data-v4-app] [data-vermerk="ausnahme-gesetzlich"] .skopf:has(> .btn-primary)');
     expect(block).toContain(":root[data-v4-app] [data-einsatz-auswertung] .zeilenkachel");
     expect(block).toContain(':root[data-v4-app] [aria-labelledby="teilkonflikt-titel"] fieldset.karte > legend');
+    expect(block).toContain("margin-bottom: 6px;");
+    expect(block).not.toContain("padding: 0 0 6px;");
     expect(block).toContain(':root[data-v4-app] form:has(+ [role="region"][aria-label="Antwort der Hilfe"])');
     expect(block).toContain(":root[data-v4-app] .c15-feld-zeile > .btn");
+    expect(block).toContain("margin-top: calc(12.5px * 1.2 + 6px);");
     expect(block).toContain(':root[data-v4-app] div:has(> .vf-raster)[style*="opacity"]');
     expect(block).toContain("opacity: 0.42;");
   });
 
-  it("sichert Light-Mode-.btn-danger Kontrast >= 4,5:1 und .seg-Einzeiligkeit inkl. Umbruch-Ausnahmen", () => {
-    expect(block).toContain(':root[data-v4-app][data-thema="hell"] .btn-danger:not(:disabled)');
-    expect(block).toContain(':root[data-v4-app][data-thema="hell"] .btn-danger:hover:not(:disabled)');
+  it("sichert Light-Mode-.btn-danger Kontrast >= 4,5:1 (ohne Alert-Pille) und .seg ab 821 px ohne Doppelrahmen", () => {
+    expect(block).toContain(':root[data-v4-app][data-thema="hell"] .btn-danger:not(:disabled):not([role="alert"] .btn-danger)');
+    expect(block).toContain(':root[data-v4-app][data-thema="hell"] .btn-danger:hover:not(:disabled):not([role="alert"] .btn-danger)');
     expect(kontrastVon(V4_FARBEN.hell.danger, V4_FARBEN.hell.dangerLight)).toBeGreaterThanOrEqual(4.5);
     expect(kontrastVon(V4_FARBEN.hell.flaeche, V4_FARBEN.hell.danger)).toBeGreaterThanOrEqual(4.5);
 
-    expect(block).toContain(":root[data-v4-app] .seg > button");
-    expect(block).toContain("white-space: nowrap;");
-    expect(block).toContain("border-color: var(--v4-line-stark);");
-    expect(block).toContain(":root[data-v4-app] .uv-einst-zeile .seg > button");
-    expect(block).toContain(":root[data-v4-app] .seg-umbruch .seg > button");
+    const segMedia = block.match(/@media \(min-width: 821px\)\s*\{([\s\S]*?)\n\}/);
+    expect(segMedia, "@media (min-width: 821px) für .seg").toBeTruthy();
+    expect(segMedia[1]).toContain(":root[data-v4-app] .seg {");
+    expect(segMedia[1]).toContain("overflow-x: auto;");
+    expect(segMedia[1]).toContain(":root[data-v4-app] .seg > button {");
+    expect(segMedia[1]).toContain("white-space: nowrap;");
+    expect(segMedia[1]).toContain("flex-shrink: 0;");
+    expect(segMedia[1]).toContain(":root[data-v4-app] .uv-einst-zeile .seg > button {");
+    expect(block).toContain(":root[data-v4-app] .seg > button.on {\n  border-color: var(--v4-line-stark);\n  box-shadow: none;\n}");
+    expect(block).not.toContain("@media (max-width: 640px)");
   });
 });
 
@@ -164,7 +174,12 @@ describe("W17C Komponenten-, Stil- und Textkorrekturen", () => {
     expect(html).toContain("bestätigt");
   });
 
-  it("Schichtfolge: geschlechtsneutrale Formulierungen für beliebige einheitLabel", () => {
+  it("Schichtfolge: geschlechtsneutrale Formulierungen für beliebige einheitLabel und mehrzahl()-Grenzfälle", () => {
+    expect(mehrzahl("Team")).toBe("Teams");
+    expect(mehrzahl("Einheit")).toBe("Einheiten");
+    expect(mehrzahl("Bereich")).toBe("Bereiche");
+    expect(mehrzahl("Station")).toBe("Stationen");
+    expect(mehrzahl("Schichtgruppe")).toBe("Schichtgruppen");
     const m = testMandant({
       einheitLabel: "Bereich",
       zyklus: { wochen: 1, tage: ["-", "-", "-", "-", "-", "-", "-"] },
@@ -175,7 +190,8 @@ describe("W17C Komponenten-, Stil- und Textkorrekturen", () => {
     })));
     expect(t).toContain("ohne Bereich besetzt.");
     expect(t).not.toContain("von keiner Bereich");
-    expect(lies("src/ansichten/schichtfolge.jsx")).toContain("Das betrifft alle {mehrzahl(m.einheitLabel)}.");
+    expect(lies("src/ansichten/schichtfolge.jsx")).toContain('m.einheitLabel || "Einheit"');
+    expect(lies("src/ansichten/schichtfolge.jsx")).toContain('Das betrifft alle {mehrzahl(m.einheitLabel || "Einheit")}.');
     expect(lies("src/ansichten/schichtfolge.jsx")).not.toContain("Das trifft jede");
   });
 

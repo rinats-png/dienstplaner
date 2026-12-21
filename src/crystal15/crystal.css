@@ -718,9 +718,10 @@ html[data-v4-aktiv] body {
   box-sizing: border-box;
 }
 
-/* 2. Schnellbesetzung: dezenter Scroll-Auslauf bei mehr als drei Vorschlägen. */
+/* 2. Schnellbesetzung: dezenter Scroll-Auslauf bei mehr als drei Vorschlägen.
+   Hinweis: .c15-schnellbesetzung-liste darf keine halbtransparente Textfarbe tragen (Alpha-Maske). */
 :root[data-v4-app] .c15-schnellbesetzung-liste {
-  padding-bottom: 18px;
+  padding-bottom: 28px;
   -webkit-mask-image: linear-gradient(to bottom, currentColor 0, currentColor calc(100% - 28px), transparent 100%);
   mask-image: linear-gradient(to bottom, currentColor 0, currentColor calc(100% - 28px), transparent 100%);
 }
@@ -760,12 +761,12 @@ html[data-v4-aktiv] body {
   flex-wrap: wrap;
 }
 
-/* 6. Teilkonfliktfenster: Legend innerhalb der Karte statt auf der Rahmenlinie. */
+/* 6. Teilkonfliktfenster: Legend innerhalb der Karte statt auf der Rahmenlinie (margin-bottom statt inline überschriebenem padding). */
 :root[data-v4-app] [aria-labelledby="teilkonflikt-titel"] fieldset.karte > legend {
   float: left;
   width: 100%;
   box-sizing: border-box;
-  padding: 0 0 6px;
+  margin-bottom: 6px;
 }
 :root[data-v4-app] [aria-labelledby="teilkonflikt-titel"] fieldset.karte > legend + * {
   clear: both;
@@ -776,10 +777,10 @@ html[data-v4-aktiv] body {
   padding-top: 14px !important;
 }
 
-/* 9. Sicherung außer Haus: Knopf auf Eingabefeldhöhe statt neben dem Hinweistext. */
+/* 9. Sicherung außer Haus: Knopf auf Eingabefeldhöhe (Label ohne explizite line-height: Browser-Vorgabe ~1.2). */
 @media (min-width: 561px) {
   :root[data-v4-app] .c15-feld-zeile > .btn {
-    margin-top: calc(12.5px * 1.55 + 6px);
+    margin-top: calc(12.5px * 1.2 + 6px);
   }
 }
 
@@ -792,47 +793,39 @@ html[data-v4-aktiv] body {
   opacity: 0.42;
 }
 
-/* 14. Gefahrknopf im Hellmodus: klarer Token-Kontrast (>= 6,2:1 Ruhe, >= 6,9:1 Hover). */
-:root[data-v4-app][data-thema="hell"] .btn-danger:not(:disabled) {
+/* 14. Gefahrknopf im Hellmodus: klarer Token-Kontrast (>= 6,2:1 Ruhe, >= 6,9:1 Hover), ohne W16-Alert-Pille zu überschreiben. */
+:root[data-v4-app][data-thema="hell"] .btn-danger:not(:disabled):not([role="alert"] .btn-danger) {
   background-color: var(--v4-danger-light);
   color: var(--v4-danger);
   border-color: var(--v4-danger);
 }
-:root[data-v4-app][data-thema="hell"] .btn-danger:hover:not(:disabled) {
+:root[data-v4-app][data-thema="hell"] .btn-danger:hover:not(:disabled):not([role="alert"] .btn-danger) {
   background-color: var(--v4-danger);
   color: var(--v4-flaeche);
   border-color: var(--v4-danger);
 }
 
-/* 15. Segment-Umschalter (.seg): einzeilig mit Querscrollschutz und sichtbarem Aktivrahmen. */
-:root[data-v4-app] .seg {
-  max-width: 100%;
-  overflow-x: auto;
-}
-:root[data-v4-app] .seg > button {
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-:root[data-v4-app] .seg > button.on {
-  border-color: var(--v4-line-stark);
-}
-:root[data-v4-app] .uv-einst-zeile .seg {
-  flex-wrap: wrap;
-  overflow-x: visible;
-}
-:root[data-v4-app] .uv-einst-zeile .seg > button {
-  white-space: normal;
-  flex-shrink: 1;
-  max-width: 100%;
-}
-@media (max-width: 640px) {
-  :root[data-v4-app] .seg-umbruch .seg {
+/* 15. Segment-Umschalter (.seg): ab 821 px einzeilig mit Querscrollschutz (<= 820 px Umbruch nach WCAG 1.4.10 bleibt unberührt); ein einfacher Aktivrahmen ohne Doppelring. */
+@media (min-width: 821px) {
+  :root[data-v4-app] .seg {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  :root[data-v4-app] .seg > button {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  :root[data-v4-app] .uv-einst-zeile .seg {
     flex-wrap: wrap;
     overflow-x: visible;
   }
-  :root[data-v4-app] .seg-umbruch .seg > button {
+  :root[data-v4-app] .uv-einst-zeile .seg > button {
     white-space: normal;
     flex-shrink: 1;
     max-width: 100%;
   }
+}
+:root[data-v4-app] .seg > button.on {
+  border-color: var(--v4-line-stark);
+  box-shadow: none;
 }
