@@ -13,8 +13,9 @@
 //   2  Genau die Testdateien, die werkzeug/tor-pruefungen.sh nennt (heute sieben edeploy1*-Dateien), ausschließlich über
 //      werkzeug/tor-pruefungen.sh (ohne Namensraum, Netz per seccomp gesperrt, geleerte Umgebung, Wegwerf-HOME). Das Tor
 //      verlangt eine root-eigene Wurzel, die ein Benutzernamensraum nicht abbildet; deshalb nicht in isoliert.sh.
-//   3  Die übrigen npm-Schritte der CI-Liste (.github/workflows/pruefung.yml, Jobs pruefen-a/b/c), soweit sie nicht reine
-//      Vitest-Läufe sind (die deckt Schritt 1 ab); wie bisher in isoliert.sh. Entfällt mit --nur-vitest-und-tor.
+//   3  Die übrigen npm-Schritte der CI-Liste (.github/workflows/pruefung.yml, Jobs pruefen-a/b/c sowie transitiv über
+//      `needs:` eingebundene Jobs), soweit sie nicht reine Vitest-Läufe sind (die deckt Schritt 1 ab); wie bisher in
+//      isoliert.sh. Entfällt mit --nur-vitest-und-tor.
 //
 // Das Werkzeug ersetzt oder umgeht keine der beiden Abschottungen: Jeder Teilbefehl beginnt mit werkzeug/isoliert.sh oder
 // werkzeug/tor-pruefungen.sh (Befehlszeilen: befehlSchritt1/2/Npm; geprüft in pruefungen/gesamtlauf-lokal.test.js).
@@ -264,23 +265,111 @@ export function schritt2Auswerten({ stdout, exit, erwartet, mindest = MINDEST_TE
 // ---------------------------------------------------------------------------------------------------------------------
 // Übrige npm-Schritte (aus der CI-Liste)
 
+const WURZEL_JOBS = ["pruefen-a", "pruefen-b", "pruefen-c"];
+
 /**
- * Die Schritte der CI-Liste (Jobs pruefen-a/b/c in pruefung.yml), die nicht reine Vitest-Läufe sind (diese deckt Schritt 1).
+ * Ermittelt die Ziel-Jobs ausgehend von WURZEL_JOBS (pruefen-a/b/c) inklusive aller transitiv über `needs:` eingebundenen
+ * Jobs. Dadurch funktionieren sowohl direkte Jobs (Altlayout) als auch reine Aggregatoren (CI-V3: gruppe-a-fastfail,
+ * vitest-1..8, pruefen-c-container). Unterstützt Inline-, Flow-Array- und Blocklisten-Syntax für `needs:`.
+ */
+function zielJobsAusWorkflow(zeilen) {
+  const abhaengigkeiten = new Map();
+  let inJobs = false;
+  let job = null;
+  let inNeeds = false;
+  const eintrag = (roh) => roh.replace(/#.*$/, "").trim().replace(/^["']|["']$/g, "");
+  const hinzufuegen = (name, liste) => {
+    const ziel = abhaengigkeiten.get(name) || [];
+    for (const r of liste) {
+      const id = eintrag(r);
+      if (/^[a-z0-9-]+$/.test(id)) ziel.push(id);
+    }
+    abhaengigkeiten.set(name, ziel);
+  };
+  for (const l of zeilen) {
+    if (/^jobs:\s*(?:#.*)?$/.test(l)) {
+      inJobs = true;
+      job = null;
+      inNeeds = false;
+      continue;
+    }
+    if (inJobs && /^\S/.test(l)) {
+      inJobs = false;
+      job = null;
+      inNeeds = false;
+      continue;
+    }
+    if (!inJobs) continue;
+    const m = /^ {2}([a-z0-9-]+):\s*(?:#.*)?$/.exec(l);
+    if (m) {
+      job = m[1];
+      inNeeds = false;
+      continue;
+    }
+    if (!job) continue;
+    if (inNeeds) {
+      const b = /^ {4,}-\s*(.+)$/.exec(l);
+      if (b) {
+        hinzufuegen(job, [b[1]]);
+        continue;
+      }
+      if (/^\s*(?:#.*)?$/.test(l)) continue;
+      inNeeds = false;
+    }
+    const n = /^ {4}needs:\s*(.*)$/.exec(l);
+    if (n) {
+      const wert = n[1].replace(/#.*$/, "").trim();
+      if (wert === "") inNeeds = true;
+      else if (wert.startsWith("[") && wert.endsWith("]")) hinzufuegen(job, wert.slice(1, -1).split(","));
+      else hinzufuegen(job, [wert]);
+    }
+  }
+  const ziel = new Set(WURZEL_JOBS);
+  const warteschlange = [...WURZEL_JOBS];
+  while (warteschlange.length) {
+    const aktuell = warteschlange.pop();
+    for (const abh of abhaengigkeiten.get(aktuell) || []) {
+      if (!ziel.has(abh)) {
+        ziel.add(abh);
+        warteschlange.push(abh);
+      }
+    }
+  }
+  return ziel;
+}
+
+/**
+ * Die Schritte der CI-Liste (Jobs pruefen-a/b/c in pruefung.yml sowie transitiv über `needs:` eingebundene Jobs),
+ * die nicht reine Vitest-Läufe sind (diese deckt Schritt 1).
  * Serverbasierte Skripte (`node --import …betreiber-faktor-vorlauf.mjs pruefungen/<x>.mjs`) laufen wie bisher über
  * pruefungen/serverlauf.mjs mit frischem Server auf Loopback (die Bremse der Einrichtung zählt sonst über Prüfungen hinweg).
  * Liefert [{ name, befehl }] und die Zahl aller Namen der CI-Liste.
  */
 export function npmSchritte(packageJson, workflowText) {
   const skripte = JSON.parse(packageJson).scripts || {};
+  const zeilen = workflowText.replace(/\r\n/g, "\n").split("\n");
+  const zielJobs = zielJobsAusWorkflow(zeilen);
   const namen = [];
+  let inJobs = false;
   let job = null;
-  for (const l of workflowText.replace(/\r\n/g, "\n").split("\n")) {
-    const m = /^ {2}([a-z0-9-]+):\s*$/.exec(l);
+  for (const l of zeilen) {
+    if (/^jobs:\s*(?:#.*)?$/.test(l)) {
+      inJobs = true;
+      job = null;
+      continue;
+    }
+    if (inJobs && /^\S/.test(l)) {
+      inJobs = false;
+      job = null;
+      continue;
+    }
+    if (!inJobs) continue;
+    const m = /^ {2}([a-z0-9-]+):\s*(?:#.*)?$/.exec(l);
     if (m) {
       job = m[1];
       continue;
     }
-    if (!["pruefen-a", "pruefen-b", "pruefen-c"].includes(job)) continue;
+    if (!zielJobs.has(job)) continue;
     if (/^\s+(?:- )?run:/.test(l) || (!l.includes("container-neu") && /^\s+npm run/.test(l)))
       for (const x of l.matchAll(/npm run (pruefung:[a-z0-9-]+)/g)) namen.push(x[1]);
   }
