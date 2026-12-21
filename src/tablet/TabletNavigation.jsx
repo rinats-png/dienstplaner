@@ -3,7 +3,7 @@
  * kompakte / einblendbare Schublade im Hochformat und Split-Screen).
  *
  * Eigenschaften:
- * - Tastatursteuerung: ArrowUp / ArrowDown / Home / End (roving focus), Escape schließt Schublade
+ * - Tastatursteuerung: ArrowUp / ArrowDown / Home / End (roving focus); modale Schublade mit role="dialog", aria-modal="true", Tab-/Shift+Tab-Fokusfalle, Escape und inert-Hintergrund über useDialogFokus
  * - ARIA: <nav aria-label>, aria-current="page" eindeutig auf genau einem aktiven Punkt,
  *   aria-expanded / aria-controls auf allen Klapp- und Menüschaltern
  * - Touch-Ziele ≥ 44 px (optional 48 px Komfortmodus)
@@ -11,9 +11,92 @@
  * - Kein Versionslabel in der Kundenoberfläche
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Icon } from "../gestalt/icons.jsx";
+import { useDialogFokus } from "../ui/dialogfokus.js";
+import { SEITENLEISTE_ID } from "../ui/geraete.js";
 import { GLAS_INTENSITAETEN, useGeraeteklasse } from "./useGeraeteklasse.js";
 
+/** Semantische Icon-Zuordnung (aus src/gestalt/icons.jsx) für alle Kunden- und Betreiber-Ansichten (VISB7-F09). */
+export const TABLET_NAV_ICONS = Object.freeze({
+  // Heute (9/9 eindeutig)
+  start: "haus",
+  ablauf: "pfeil-rechts",
+  handbuch: "buch",
+  hilfe: "rettungsring",
+  uebergabe: "brief",
+  meine: "person",
+  lage: "saeulen",
+  zeitachse: "uhr",
+  module: "raster",
+  // Planen (8/8 eindeutig)
+  plan: "heute",
+  einsatz: "nadel",
+  jahr: "kalender",
+  bereitschaft: "glocke",
+  selbstplan: "stift",
+  sonder: "stern",
+  folge: "laden",
+  modulplan: "raster",
+  // Entscheiden (7/7 eindeutig)
+  notrufe: "notruf",
+  offene: "plus",
+  antraege: "pruefliste",
+  boerse: "tausch",
+  wuensche: "kreis-haken",
+  aushang: "info",
+  buch: "buch",
+  // Team (7/7 eindeutig)
+  personal: "personen",
+  quals: "schild",
+  nachweise: "haken",
+  kompetenzen: "schluessel",
+  einarbeitung: "pfeil-rechts",
+  verteilung: "filter",
+  mittel: "fahrzeug",
+  // Prüfung (10/10 eindeutig)
+  pruef: "suche",
+  brauswertung: "saeulen",
+  brmodule: "raster",
+  untergrenzen: "warnung",
+  lenkzeiten: "uhr",
+  belastung: "krank",
+  belastbarkeit: "rettungsring",
+  planstand: "kreis-haken",
+  nachweis: "stift",
+  abrechnung: "euro",
+  // Verwaltung (7/7 eindeutig)
+  betrieb: "zahnrad",
+  dienste: "kalender",
+  einstellungen: "regler",
+  einrichtung: "schluessel",
+  mitnahme: "export",
+  datenschutz: "schloss",
+  rechtliches: "info",
+  // Betreiberkonsole (19/19 eindeutig)
+  mandanten: "personen",
+  selbststarts: "pfeil-rechts",
+  demos: "stern",
+  neu: "plus",
+  einrichtungszugriff: "schluessel",
+  adressen: "nadel",
+  rechnungen: "euro",
+  rabatte: "tarif",
+  tarife: "saeulen",
+  rechner: "rechner",
+  grosskunden: "haus",
+  pakete: "raster",
+  meldungen: "warnung",
+  sicherungen: "export",
+  datenschutzbetreiber: "schloss",
+  loeschbuch: "buch",
+  rueckmeldungen: "brief",
+  dienstmodelle: "kalender",
+  zweifaktor: "schild",
+});
+
 function StandardIcon({ name }) {
+  const iconName = Object.hasOwn(TABLET_NAV_ICONS, name) ? TABLET_NAV_ICONS[name] : null;
+  if (iconName) return <Icon n={iconName} size={20} strokeWidth={1.9} />;
   const props = {
     width: 20,
     height: 20,
@@ -35,40 +118,6 @@ function StandardIcon({ name }) {
       return <svg {...props}><path d="M9 6l6 6-6 6" /></svg>;
     case "collapse":
       return <svg {...props}><path d="M15 6l-6 6 6 6" /></svg>;
-    case "start":
-      return <svg {...props}><path d="M4 11l8-6 8 6v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z" /></svg>;
-    case "ablauf":
-    case "folge":
-      return <svg {...props}><circle cx="6" cy="7" r="2" /><circle cx="18" cy="7" r="2" /><circle cx="12" cy="17" r="2" /><path d="M8 7h8M7 9l4 6M17 9l-4 6" /></svg>;
-    case "handbuch":
-    case "buch":
-      return <svg {...props}><path d="M5 5h6a3 3 0 0 1 3 3v11a2 2 0 0 0-2-2H5z" /><path d="M19 5h-3a3 3 0 0 0-2 1v13a2 2 0 0 1 2-2h3z" /></svg>;
-    case "hilfe":
-      return <svg {...props}><circle cx="12" cy="12" r="8" /><path d="M9.8 9.5a2.4 2.4 0 0 1 4.6.8c0 1.4-2.4 1.8-2.4 3.2" /><circle cx="12" cy="16.5" r=".6" fill="currentColor" stroke="none" /></svg>;
-    case "plan":
-    case "jahr":
-    case "meine":
-      return <svg {...props}><rect x="4" y="6" width="16" height="14" rx="2" /><path d="M8 4v4M16 4v4M4 10h16" /></svg>;
-    case "lage":
-    case "zeitachse":
-      return <svg {...props}><circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" /></svg>;
-    case "einsatz":
-    case "personal":
-    case "einarbeitung":
-      return <svg {...props}><circle cx="9.5" cy="9" r="3" /><path d="M4.5 18a5 5 0 0 1 10 0" /><circle cx="17" cy="10" r="2" /><path d="M15.5 18a4 4 0 0 1 4-3.5" /></svg>;
-    case "antraege":
-    case "nachweise":
-    case "abrechnung":
-    case "pruef":
-      return <svg {...props}><path d="M6 4h9l3 3v13H6z" /><path d="M9 12h6M9 16h4" /></svg>;
-    case "offene":
-    case "boerse":
-    case "wuensche":
-      return <svg {...props}><path d="M7 8h11l-3-3M17 16H6l3 3" /></svg>;
-    case "einstellungen":
-    case "betrieb":
-    case "module":
-      return <svg {...props}><circle cx="12" cy="12" r="3" /><path d="M12 4v2M12 18v2M4 12h2M18 12h2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M17.7 6.3l-1.4 1.4M7.7 16.3l-1.4 1.4" /></svg>;
     default:
       return <svg {...props}><rect x="4" y="4" width="16" height="16" rx="4" /><circle cx="12" cy="12" r="2.2" /></svg>;
   }
@@ -122,14 +171,16 @@ export function TabletNavigation({
 }) {
   const shellRef = useRef(null);
   const triggerRef = useRef(null);
+  const schubladeRef = useRef(null);
   const navListeRef = useRef(null);
-  const schubladeId = useId();
+  const schubladeWarOffenRef = useRef(false);
+  const schubladeId = SEITENLEISTE_ID;
   const railId = useId();
 
   const geraet = useGeraeteklasse({
     containerRef: shellRef,
     zustandSchluessel,
-    initialShellZustand: { beschriftungenOffen: false, schubladeOffen: false },
+    initialShellZustand: { beschriftungenOffen: false },
   });
 
   const [schubladeLokal, setSchubladeLokal] = useState(false);
@@ -159,11 +210,8 @@ export function TabletNavigation({
     return out;
   }, [eintraege]);
 
-  const schliesseSchublade = useCallback((fokusZurueck = true) => {
+  const schliesseSchublade = useCallback(() => {
     setSchubladeLokal(false);
-    if (fokusZurueck && triggerRef.current && typeof triggerRef.current.focus === "function") {
-      triggerRef.current.focus();
-    }
   }, []);
 
   const schalteBeschriftungen = useCallback(() => {
@@ -175,26 +223,29 @@ export function TabletNavigation({
 
   const waehle = useCallback((id) => {
     if (typeof onAuswahl === "function") onAuswahl(id);
-    if (geraet.layoutModus === "kompakt") schliesseSchublade(true);
+    if (geraet.layoutModus === "kompakt") schliesseSchublade();
   }, [onAuswahl, geraet.layoutModus, schliesseSchublade]);
 
-  // Escape schließt die Schublade im Hochformat; Fokus springt zurück zum Menüschalter.
-  useEffect(() => {
-    if (!schubladeOffen || typeof window === "undefined") return undefined;
-    const onKey = (ev) => {
-      if (ev.key === "Escape") {
-        ev.preventDefault();
-        schliesseSchublade(true);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [schubladeOffen, schliesseSchublade]);
+  // Modaler Dialog-Vertrag (Fokusfalle, Escape, Hintergrund-inert, Fokusrückgabe nach inert-Freigabe).
+  useDialogFokus(schubladeRef, schubladeOffen, schliesseSchublade, true);
 
-  // Fokus beim Öffnen der Schublade auf den aktiven oder ersten Eintrag setzen.
+  // Falls beim Öffnen kein Auslöser fokussiert war (z. B. body), Fokus nach Schließen auf den Menüschalter setzen.
+  useEffect(() => {
+    const warOffen = schubladeWarOffenRef.current;
+    schubladeWarOffenRef.current = schubladeOffen;
+    if (!warOffen || schubladeOffen || typeof document === "undefined") return;
+    const aktiv = document.activeElement;
+    const verloren = !aktiv || aktiv === document.body || aktiv === document.documentElement;
+    if (verloren && triggerRef.current && typeof triggerRef.current.focus === "function") {
+      triggerRef.current.focus();
+    }
+  }, [schubladeOffen]);
+
+  // Fokus beim Öffnen der Schublade auf den aktiven Eintrag (#seitenleiste .slink[aria-current="page"]) bzw. Fallback setzen.
   useEffect(() => {
     if (!schubladeOffen || !navListeRef.current) return;
-    const ziel = navListeRef.current.querySelector('.tc-nav-eintrag[aria-current="page"]:not(:disabled)')
+    const ziel = navListeRef.current.querySelector('.slink[aria-current="page"]:not(:disabled)')
+      || navListeRef.current.querySelector('.tc-nav-eintrag[aria-current="page"]:not(:disabled)')
       || navListeRef.current.querySelector(".tc-nav-eintrag:not(:disabled)");
     if (ziel && typeof ziel.focus === "function") ziel.focus();
   }, [schubladeOffen]);
@@ -367,13 +418,17 @@ export function TabletNavigation({
       </div>
 
       {schubladeOffen ? (
-        <>
-          <button
-            type="button"
-            className="tc-nav-overlay"
-            aria-label="Navigation schließen"
-            onClick={() => schliesseSchublade(true)}
-          />
+        <div
+          ref={schubladeRef}
+          className="tc-nav-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={ariaLabel}
+          tabIndex={-1}
+          onClick={(ev) => {
+            if (ev.target === ev.currentTarget) schliesseSchublade();
+          }}
+        >
           <nav
             id={schubladeId}
             className="tc-nav-schublade tc-glas seitenleiste offen"
@@ -385,7 +440,7 @@ export function TabletNavigation({
                 type="button"
                 className="tc-nav-umschalter"
                 aria-label="Navigation schließen"
-                onClick={() => schliesseSchublade(true)}
+                onClick={schliesseSchublade}
               >
                 <StandardIcon name="close" />
               </button>
@@ -398,7 +453,7 @@ export function TabletNavigation({
               </div>
             ) : null}
           </nav>
-        </>
+        </div>
       ) : null}
     </div>
   );

@@ -575,16 +575,27 @@ export function vielleichtVerbraucht(fehler) {
 /** Einladungslink auf einem schon angemeldeten Gerät: eingelöst wird nur auf der Anmeldeseite — sagen statt schweigen. */
 export function EinladungWaehrendAnmeldung({ F = C }) {
   const [offen, setOffen] = useState(true);
+  const rahmenRef = useRef(null);
+  useEffect(() => {
+    if (!offen) return undefined;
+    const knopf = rahmenRef.current && rahmenRef.current.querySelector("button");
+    if (knopf && typeof knopf.focus === "function") knopf.focus();
+    const taste = (e) => { if (e.key === "Escape") setOffen(false); };
+    window.addEventListener("keydown", taste);
+    return () => window.removeEventListener("keydown", taste);
+  }, [offen]);
   if (!offen) return null;
   return (
-    <Card style={{ position: "fixed", top: 12, left: 12, right: 12, zIndex: 2000, maxWidth: 520, margin: "0 auto",
-      padding: "14px 16px", borderLeft: `3px solid ${F.warn}` }}>
-      <div role="status" data-einladung-angemeldet="" style={{ color: F.text, fontSize: 13.5, lineHeight: 1.55 }}>
-        <div style={{ marginBottom: 8 }}>Du hast einen Einladungslink geöffnet, auf diesem Gerät ist aber schon jemand
-          angemeldet. Zum Einlösen zuerst abmelden und den Link danach noch einmal öffnen.</div>
-        <Btn size="sm" onClick={() => setOffen(false)}>Verstanden</Btn>
-      </div>
-    </Card>);
+    <div className="sheet-back" onClick={(ev) => { if (ev.target === ev.currentTarget) setOffen(false); }}
+      style={{ position: "fixed", inset: 0, zIndex: 2000, display: "flex", justifyContent: "center", padding: 24, overflowY: "auto" }}>
+      <Card style={{ width: "100%", maxWidth: 480, margin: "auto", padding: "18px 20px", borderLeft: `3px solid ${F.warn}` }}>
+        <div ref={rahmenRef} role="status" data-einladung-angemeldet="" style={{ color: F.text, fontSize: 13.5, lineHeight: 1.55 }}>
+          <div style={{ marginBottom: 12 }}>Du hast einen Einladungslink geöffnet, auf diesem Gerät ist aber schon jemand
+            angemeldet. Zum Einlösen zuerst abmelden und den Link danach noch einmal öffnen.</div>
+          <Btn size="sm" onClick={() => setOffen(false)}>Verstanden</Btn>
+        </div>
+      </Card>
+    </div>);
 }
 
 /** Nach dem Einlösen: den Code kopieren oder gleich in das Feld der Anmeldung übernehmen. Meldet nie den Inhalt. */

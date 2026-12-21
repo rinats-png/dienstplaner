@@ -137,9 +137,7 @@ export function VertretungBetreiberKarte({ api = SP, offenVorgabe = false, ausVo
                 <Inp value={person} maxLength={64} onChange={(e) => setPerson(e.target.value)} autoComplete="off" />
               </Field>
               <Field label="Code aus der Authenticator-App (Rückrufweg hinterlegen)" hint="Frischer 6-stelliger Code aus der App; wird nach dem Absenden geleert.">
-                <div className="notweg-code">
-                  <Inp {...CODEFELD} value={wegCode} maxLength={16} onChange={(e) => setWegCode(e.target.value)} placeholder="6-stelliger Code" />
-                </div>
+                <Inp {...CODEFELD} className="notweg-code" value={wegCode} maxLength={16} onChange={(e) => setWegCode(e.target.value)} placeholder="6-stelliger Code" />
               </Field>
               <Btn kind="primary" type="submit" disabled={!wegBereit}>Rückrufweg hinterlegen</Btn>
             </form>
@@ -162,9 +160,7 @@ export function VertretungBetreiberKarte({ api = SP, offenVorgabe = false, ausVo
                 <Inp value={rueckrufwegId} maxLength={40} onChange={(e) => setRueckrufwegId(e.target.value)} autoComplete="off" />
               </Field>
               <Field label="Code aus der Authenticator-App (Rückruf vermerken)" hint="Frischer 6-stelliger Code aus der App; wird nach dem Absenden geleert.">
-                <div className="notweg-code">
-                  <Inp {...CODEFELD} value={rueckrufCode} maxLength={16} onChange={(e) => setRueckrufCode(e.target.value)} placeholder="6-stelliger Code" />
-                </div>
+                <Inp {...CODEFELD} className="notweg-code" value={rueckrufCode} maxLength={16} onChange={(e) => setRueckrufCode(e.target.value)} placeholder="6-stelliger Code" />
               </Field>
               <Btn kind="primary" type="submit" disabled={!vermerkBereit}>Rückruf vermerken</Btn>
             </form>
@@ -268,9 +264,7 @@ export function DatenrettungNotwegKarte({ api = SP, offenVorgabe = false, ausVor
               <Inp value={grund} maxLength={300} onChange={(e) => setGrund(e.target.value)} autoComplete="off" />
             </Field>
             <Field label="Code aus der Authenticator-App (Notweg Datenrettung)" hint="Frischer 6-stelliger Code aus der App; wird nach dem Absenden geleert.">
-              <div className="notweg-code">
-                <Inp {...CODEFELD} value={code} maxLength={16} onChange={(e) => setCode(e.target.value)} placeholder="6-stelliger Code" />
-              </div>
+              <Inp {...CODEFELD} className="notweg-code" value={code} maxLength={16} onChange={(e) => setCode(e.target.value)} placeholder="6-stelliger Code" />
             </Field>
             <Btn kind="primary" type="submit" disabled={!bereit}>Notweg Datenrettung vermerken</Btn>
           </form>

@@ -228,7 +228,7 @@ export function EinladungenStapel({ api = SP, aktiv: aktivVorgabe }) {
   return (
     <Card data-einladung-stapel="">
       <CardHead>Viele Personen einladen</CardHead>
-      <div>
+      <div className="c15-kartenkoerper">
         <p className="leise">
           Statt jede Person einzeln einzuladen, wählst du mehrere oder alle Personen ohne Zugang und bestätigst einmal. Der
           Server verschickt die Einladungslinks per E-Mail an die in der Personalliste hinterlegten Adressen — im Takt

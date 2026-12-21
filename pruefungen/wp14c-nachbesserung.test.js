@@ -29,13 +29,14 @@ import { betriebErzeugen, istEinfrierenSchema1 } from "../werkzeug/wp16-messung.
 const OKT = "2026-10";
 const HEUTE = "2026-11-19";
 const WER = { personId: "p1", name: "L", rolle: "leitung" };
-let FL, Monatsabschluss, Abrechnungsdaten;
+let FL, Monatsabschluss, Abrechnungsdaten, MeineSchichten;
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(`${HEUTE}T09:00:00Z`));
   FL = await import("../src/lib/fachlogik.js");
   ({ Monatsabschluss } = await import("../src/ansichten/monatsabschluss.jsx"));
   ({ Abrechnungsdaten } = await import("../src/ansichten/abrechnungsdaten.jsx"));
+  ({ MeineSchichten } = await import("../src/ansichten/meineschichten.jsx"));
 }, 120000);
 afterAll(() => { vi.useRealTimers(); });
 
@@ -154,6 +155,27 @@ describe("K: bestätigte Ist-Zeit mit Pause ≥ Anwesenheit wird sichtbar gekenn
     expect(offen).toContain("N2");
     const abg = text(h(Monatsabschluss, { sitz: sitz(zu({ ...m, erfassung: { [tag]: PAUSE_LAENGER } })), ym: OKT, akt }));
     expect(abg).toMatch(/Pause so lang wie die Anwesenheit.*berichtigen nur über Wiederöffnen/);
+  });
+  it("WP-14c A3: MeineSchichten zeigt eigene bestätigte Pause ≥ Anwesenheit, nie fremde; ohne Fall nichts", () => {
+    const { m, tag, datum } = grund();
+    const basis = { qualifikationen: [], ...m };
+    const fr = istEinfrieren(basis, OKT);
+    const fremdTag = Object.keys(fr).find((k) => k.startsWith("p3|") && fr[k].d !== undefined && k.split("|")[1] !== datum);
+    const fremdDatum = fremdTag.split("|")[1];
+    const akt = new Proxy({}, { get: () => () => {} });
+    const msSitz = (x) => ({ rolle: "kunde", zugangRolle: "mitarbeiter", mandant: x,
+      person: { ...x.personen.find((q) => q.id === "p2"), rolle: "mitarbeiter", bereich: "ALLE" } });
+    const datumKurz = `${datum.slice(8, 10)}.${datum.slice(5, 7)}.`;
+    const fremdKurz = `${fremdDatum.slice(8, 10)}.${fremdDatum.slice(5, 7)}.`;
+    const leer = text(h(MeineSchichten, { sitz: msSitz({ ...basis, erfassung: { [tag]: NORMAL } }), ym: OKT, akt }));
+    expect(leer).not.toContain(PAUSE_ANWESENHEIT_TEXT);
+    const fremd = text(h(MeineSchichten, { sitz: msSitz({ ...basis, erfassung: { [fremdTag]: PAUSE_LAENGER } }), ym: OKT, akt }));
+    expect(fremd).not.toContain(PAUSE_ANWESENHEIT_TEXT);
+    expect(fremd).not.toContain(fremdKurz);
+    const eigen = text(h(MeineSchichten, { sitz: msSitz({ ...basis, erfassung: { [tag]: PAUSE_LAENGER, [fremdTag]: PAUSE_LAENGER } }), ym: OKT, akt }));
+    expect(eigen).toContain(PAUSE_ANWESENHEIT_TEXT);
+    expect(eigen).toContain(datumKurz);
+    expect(eigen).not.toContain(fremdKurz);
   });
 });
 

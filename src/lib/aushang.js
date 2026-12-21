@@ -47,7 +47,8 @@ export function aushangHtml({ m, e, ym2, einheitId, fg }) {
 <meta http-equiv="Content-Security-Policy" content="${DRUCK_CSP}">
 <title>Dienstplan ${MON[mo - 1]} ${y}</title><style>
 @page{size:A4 landscape;margin:12mm}
-body{font-family:${CRYSTAL_DRUCK_FONT};color:#302721;margin:0}
+:root{color-scheme:light;background:#ffffff;color:#302721}
+body{font-family:${CRYSTAL_DRUCK_FONT};background:#ffffff;color:#302721;margin:0}
 h1{font-size:22pt;font-weight:300;letter-spacing:-.03em;margin:0}
 h1 b{font-weight:700}
 .kopf{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:2.5px solid #8f412b;padding-bottom:9px;margin-bottom:14px}
@@ -55,12 +56,13 @@ h1 b{font-weight:700}
 .rub{font-size:8pt;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#8f412b}
 table{width:100%;border-collapse:collapse;table-layout:fixed}
 th{font-size:8.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.09em;color:#625950;padding:6px 4px;border-bottom:1.5px solid #321c16}
-td{border:1px solid #d7cdc0;height:74px;vertical-align:top;padding:5px 6px;overflow-wrap:anywhere}
+td{border:1px solid #d7cdc0;background:#ffffff;height:74px;vertical-align:top;padding:5px 6px;overflow-wrap:anywhere}
 .tag{font-size:8.5pt;color:#625950;font-weight:600}
 .we{background:#f5f1e9}.fei{background:#ffeaec}
 .d{margin-top:5px;font-size:13pt;font-weight:700;letter-spacing:-.02em}
 .z{font-size:7.5pt;color:#625950;margin-top:1px}
 .fuss{margin-top:12px;font-size:8pt;color:#625950;display:flex;justify-content:space-between;border-top:1px solid #d7cdc0;padding-top:7px}
+@media print{:root,body{color-scheme:light;background:#ffffff;color:#302721}}
 </style></head><body>
 <div class="kopf"><div><div class="marke-zeile">${crystalLogoImg(22)}<div class="rub">${h(m.name)}</div></div>
 <h1>${e ? h(e.name) : ""} — <b>${MON[mo - 1]} ${y}</b></h1></div>
