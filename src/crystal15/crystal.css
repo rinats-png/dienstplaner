@@ -924,6 +924,21 @@ html[data-v4-aktiv] body {
   outline: var(--v4-fokus-breite) solid var(--v4-focus);
   outline-offset: var(--v4-fokus-abstand);
 }
+/* W19-PIN-FIXES (mod-ausnahmeweg): Löschbestätigung als Danger-Pille (Crystal-Tokens, Hell >= 6,2:1, Dunkel >= 8,1:1). */
+:root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] button.btn-danger {
+  background-color: var(--v4-danger-light);
+  color: var(--v4-danger);
+  border-color: var(--v4-danger);
+}
+:root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] button.btn-danger:hover:not(:disabled) {
+  background-color: var(--v4-danger);
+  color: var(--v4-flaeche);
+  border-color: var(--v4-danger);
+}
+:root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] button.btn-danger:focus-visible {
+  outline: var(--v4-fokus-breite) solid var(--v4-focus);
+  outline-offset: var(--v4-fokus-abstand);
+}
 
 /* 5. mod-grenze-zahl: Zweispaltiges Formularraster ab 720 px und Crystal-Felder für betriebliche Arbeitszeitgrenzen. */
 :root[data-v4-app] section:has(> div > label > input[id^="grenze-"]) {

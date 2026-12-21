@@ -495,7 +495,7 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null, p
           zusatz: `Lage: ${lage.art}\nMeldung: ${lage.text}\nZeit: ${lage.zeit}` })}
           style={{ fontSize: 13, color: C.accent }}>Uns schreiben</a>}
         {/* Review #354: bei „kalendertag" steht der Text schon oben mit dem Bereich — nicht doppelt. */}
-        {!l.verwerfen && <span style={{ fontSize: 11.5, color: C.dimmer, marginLeft: "auto", ...NUM }}>
+        {!l.verwerfen && lage.text && lage.text !== lage.grund && <span style={{ fontSize: 11.5, color: C.dimmer, marginLeft: "auto", ...NUM }}>
           {lage.text}</span>}
       </div>
     </div>);

@@ -163,7 +163,7 @@ export function AusnahmewegKarte({ m, mod, onAusfuehren, anfang }) {
             {angabe.ausnahme.aktenzeichen ? ` · Aktenzeichen ${angabe.ausnahme.aktenzeichen}` : ""}.
             {f.art === "loeschung" ? " Das lässt sich nicht rückgängig machen, auch nicht über eine Sicherung." : ""}</p>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button type="button" onClick={() => ausnahmeAusfuehren(m, angabe, onAusfuehren, setErledigt)}>
+            <button type="button" className={f.art === "loeschung" ? "btn btn-danger" : undefined} onClick={() => ausnahmeAusfuehren(m, angabe, onAusfuehren, setErledigt)}>
               {f.art === "loeschung" ? "Löschen bestätigen" : "Berichtigung bestätigen"}</button>
             <button type="button" onClick={() => setSchritt("formular")}>Zurück</button>
           </div>

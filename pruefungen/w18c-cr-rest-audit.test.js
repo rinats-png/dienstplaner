@@ -1,7 +1,7 @@
 /* ==========================================================================
    W18C-CR-REST-POLISH — Regressionstests für die 11 sicheren, pin-freien
    Crystal-Fixes und die Synchronisation von docs/kennzahlen/design.json
-   (Stand 367/43/15/0, Basis 96dc13d61).
+   (Stand 376/34/15/0, Basis 12e8805a9).
    Rein deterministisch: kein Browser, kein Netz, keine Uhr im Prüfwert.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
@@ -73,7 +73,7 @@ describe("W18C ungepinnte JSX-Fixes", () => {
 });
 
 describe("W18C docs/kennzahlen/design.json Synchronisation", () => {
-  it("ist einzeilig, ohne Privatpfade und summenkonsistent (367/43/15/0)", () => {
+  it("ist einzeilig, ohne Privatpfade und summenkonsistent (376/34/15/0)", () => {
     const raw = lies("docs/kennzahlen/design.json");
     const zeilen = raw.split("\n");
     expect(zeilen[1].startsWith('"stand": {')).toBe(true);
@@ -81,18 +81,20 @@ describe("W18C docs/kennzahlen/design.json Synchronisation", () => {
     const dj = JSON.parse(raw);
     const ue = dj.stand.crystal15Uebergang;
     const cr = ue.cr425Zusammenfassung;
-    expect(ue.basis).toBe("96dc13d61 (App #52 / Wave 17D; inkl. W17A/W17B/W17A-MOD/W17C/W17D-CR-RECAP)");
+    expect(ue.basis).toBe("12e8805a9 (App #54 / Wave 18C; inkl. W17A/W17B/W17A-MOD/W17C/W17D/W18C-PRECHECK/W18C-CR-RECAP-5)");
     expect(cr.shardCommits["W17D-CR-RECAP"]).toBe("96dc13d61");
-    expect(cr.befundStatus).toEqual({ abgenommen: 367, offen: 43, nicht_erreichbar: 15, behoben_lokal: 0 });
-    expect(cr.offenSchweregradVerteilung).toEqual({ hoch: 0, mittel: 6, niedrig: 35, info: 2, ok: 0 });
+    expect(cr.shardCommits["W18C-PRECHECK"]).toBe("f35e58569");
+    expect(cr.shardCommits["W18C-CR-RECAP-5"]).toBe("9c1f79b0d");
+    expect(cr.befundStatus).toEqual({ abgenommen: 376, offen: 34, nicht_erreichbar: 15, behoben_lokal: 0 });
+    expect(cr.offenSchweregradVerteilung).toEqual({ hoch: 0, mittel: 6, niedrig: 26, info: 2, ok: 0 });
     const statusSumme = cr.befundStatus.abgenommen + cr.befundStatus.offen + cr.befundStatus.nicht_erreichbar + cr.befundStatus.behoben_lokal;
     const offenSumme = cr.offenSchweregradVerteilung.hoch + cr.offenSchweregradVerteilung.mittel
       + cr.offenSchweregradVerteilung.niedrig + cr.offenSchweregradVerteilung.info + cr.offenSchweregradVerteilung.ok;
     expect(statusSumme).toBe(425);
     expect(offenSumme).toBe(cr.befundStatus.offen);
-    expect(dj.stand.crystal15Hinweis).toContain("367 abgenommen, 43 offen [0 hoch, 6 mittel (alle 6 bewusste WCAG-1.4.11-Fokusring-Tokens), 35 niedrig, 2 info, 0 ok], 0 behoben_lokal, 15 nicht_erreichbar");
-    expect(dj.stand.crystal15Hinweis).toContain("W17D-CR-RECAP auf 96dc13d61");
-    expect(ue.hinweis).toContain("App #52 @ 96dc13d61");
-    expect(ue.hinweis).toContain("367 abgenommen, 43 offen (0 hoch, 6 mittel [alle 6 bewusste WCAG-Tokens], 35 niedrig, 2 info, 0 ok)");
+    expect(dj.stand.crystal15Hinweis).toContain("376 abgenommen, 34 offen [0 hoch, 6 mittel (alle 6 bewusste WCAG-1.4.11-Fokusring-Tokens), 26 niedrig, 2 info, 0 ok], 0 behoben_lokal, 15 nicht_erreichbar");
+    expect(dj.stand.crystal15Hinweis).toContain("W18C-CR-RECAP-5 auf 12e8805a9");
+    expect(ue.hinweis).toContain("App #54 @ 12e8805a9");
+    expect(ue.hinweis).toContain("376 abgenommen, 34 offen [0 hoch, 6 mittel (alle 6 bewusste WCAG-1.4.11-Fokusring-Tokens), 26 niedrig, 2 info, 0 ok], 0 behoben_lokal, 15 nicht_erreichbar");
   });
 });

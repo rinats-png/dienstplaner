@@ -1098,7 +1098,7 @@ function Einstieg() {
             Datenräume anlegen kann, darf nicht mit einem Antippen erreichbar
             sein. Der Verweis hier führt nur zum Codefeld — ohne gültigen Code
             geht nichts. */}
-        {!begruessung && !verifizieren && (
+        {!begruessung && !verifizieren && !betreiber && (
           <div style={{ marginTop: 26 }}>
             <button onClick={() => { setKontoZuerst(false); setMitCode(true); setBetreiber(true); setFehler(null); }}
               style={{ border: "none", background: "transparent", color: C.dim,
