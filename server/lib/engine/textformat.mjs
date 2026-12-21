@@ -17,10 +17,13 @@ export const zahlOder = (v, f) => {
 };
 /* Ein Formatierer für alle Aufrufe: toLocaleString baut ihn je Zahl neu (bei großem Betrieb ein Viertel der Planprüfung). */
 const EINE_STELLE = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const NULL_TEXT = EINE_STELLE.format(0);
+const MINUS_NULL_TEXT = EINE_STELLE.format(-0);
 const N1_CACHE = new Map();
 export const n1 = (v) => {
   const x = typeof v === "number" ? v : (v === null || v === undefined || v === "" ? NaN : Number(v));
   if (!Number.isFinite(x)) return "–";
+  if (x === 0) return Object.is(x, -0) ? MINUS_NULL_TEXT : NULL_TEXT;
   let s = N1_CACHE.get(x);
   if (s === undefined) {
     s = EINE_STELLE.format(x);

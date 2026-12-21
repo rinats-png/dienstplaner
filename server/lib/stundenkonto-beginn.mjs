@@ -77,11 +77,14 @@ export function kontobasis(m, monat) {
 /** Letzter Tag eines Monats JJJJ-MM. */
 const MONATSENDE_CACHE = new Map();
 const MONATSTAGE = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const ziff = (c) => c >= 48 && c <= 57;
 export function monatsende(ym) {
   const s = typeof ym === "string" ? ym : String(ym);
   let hit = MONATSENDE_CACHE.get(s);
   if (hit !== undefined) return hit;
-  if (s.length === 7 && s.charCodeAt(4) === 45) {
+  if (s.length === 7 && s.charCodeAt(4) === 45
+    && ziff(s.charCodeAt(0)) && ziff(s.charCodeAt(1)) && ziff(s.charCodeAt(2)) && ziff(s.charCodeAt(3))
+    && ziff(s.charCodeAt(5)) && ziff(s.charCodeAt(6))) {
     const j = (s.charCodeAt(0) - 48) * 1000 + (s.charCodeAt(1) - 48) * 100 + (s.charCodeAt(2) - 48) * 10 + (s.charCodeAt(3) - 48);
     const mo = (s.charCodeAt(5) - 48) * 10 + (s.charCodeAt(6) - 48);
     if (j >= 1000 && j <= 9999 && mo >= 1 && mo <= 12) {

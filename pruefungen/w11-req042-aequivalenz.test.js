@@ -4,17 +4,18 @@
    Prüft bit-/ergebnisidentisches Verhalten gegenüber den Referenzrechnungen:
    1. ersatzruhetage (Ganzzahl-Scratch-Pfad vs. Referenz mit addDays/dow/Set)
       über 200 deterministisch gewürfelte Pläne inkl. Jahreswechsel & Feiertagen
-   2. monatsende, feiertag, between (2020..2030 inkl. Schaltjahre & Ungültig-Eingaben)
-   3. ersatzVorschlaege & berechneKandidatenRangliste mit abwMonate-Durchreichung
-      (kaltes Ergebnis === Ergebnis mit historischem Abweichungsbestand)
-   4. planeVorschlag mit _ptagLauf, persistentem/in-place Aufbau und branchenVorab
-      (Schichtfolge, Abwesenheiten, Teilzeit wochentage/quote, Multi-Standort NW/BY,
-      Postendienst, numerische Personen-IDs, Nachprüfung bestanden)
+   2. ersatzruheBefunde über volles Kalenderjahr (3-Jahres-Rand 2025..2027 inkl. Feiertag 2026-05-01)
+   3. monatsende (inkl. Negativfälle "2026-0:" / "202/-01"), feiertag, between (2020..2030) und n1 (-0 vs. +0)
+   4. ersatzVorschlaege, berechneKandidatenRangliste und planeVorschlag deterministisch & nachprüfbar
+      (Schichtfolge, historische Abweichungen, Abwesenheiten, Teilzeit wochentage/quote,
+      Multi-Standort NW/BY, Postendienst, numerische Personen-IDs)
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { addDays, between, dow, ersatzruhetage, ERSATZ_TAGE_FEIERTAG, ERSATZ_TAGE_SONNTAG } from "../server/lib/regelwerk.mjs";
 import { feiertag } from "../server/lib/feiertage.mjs";
 import { monatsende } from "../server/lib/stundenkonto-beginn.mjs";
+import { n1 } from "../server/lib/engine/textformat.mjs";
+import { ersatzruheBefunde } from "../server/lib/engine/befunde.mjs";
 import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
 import { ersatzVorschlaege } from "../server/lib/engine/einsatz.mjs";
 import { berechneKandidatenRangliste } from "../server/lib/ausfallkette.mjs";
@@ -128,7 +129,16 @@ describe("W11-REQ042-PERF — Äquivalenz-Regression", () => {
     }
   });
 
-  it("hält monatsende, feiertag und between über 2020..2030 inkl. Schaltjahre & Ungültig-Fälle exakt", () => {
+  it("erkennt Feiertage in ersatzruheBefunde über ein volles Kalenderjahr (3-Jahres-Rand 2025..2027)", () => {
+    const m = makeEdgeBetrieb();
+    const p = m.personen[0];
+    // Alle Tage arbeiten -> 2026-05-01 (Tag der Arbeit, Freitag) hat keinen freien Werktag in ±55 Tagen.
+    const bef = ersatzruheBefunde(m, p, "2026-01-01", "2026-12-31", () => true);
+    expect(bef.some((b) => b.datum === "2026-05-01")).toBe(true);
+    expect(bef.some((b) => b.datum === "2026-10-03")).toBe(true);
+  });
+
+  it("hält monatsende, feiertag, between und n1 (-0/+0) inkl. Negativfälle exakt", () => {
     for (let y = 2020; y <= 2030; y++) {
       for (let mo = 1; mo <= 12; mo++) {
         const ym = `${y}-${String(mo).padStart(2, "0")}`;
@@ -139,6 +149,13 @@ describe("W11-REQ042-PERF — Äquivalenz-Regression", () => {
         Math.round((Date.UTC(y + 1, 2, 15) - Date.UTC(y, 0, 1)) / 86400000),
       );
     }
+    expect(monatsende("2026-0:")).toBe("2026-0:-NaN");
+    expect(monatsende("202/-01")).toBe("202/-01-NaN");
+    expect(monatsende("2026-0:")).toBe("2026-0:-NaN");
+    expect(n1(0)).toBe("0,0");
+    expect(n1(-0)).toBe("-0,0");
+    expect(n1(0)).toBe("0,0");
+    expect(n1(-0)).toBe("-0,0");
     expect(feiertag("2027-01-01", "NW")).toBe("Neujahr");
     expect(feiertag("2027-01-06", "BY")).toBe("Heilige Drei Könige");
     expect(feiertag("2027-01-06", "NW")).toBeNull();
@@ -146,7 +163,7 @@ describe("W11-REQ042-PERF — Äquivalenz-Regression", () => {
     expect(feiertag(null, "NW")).toBeNull();
   });
 
-  it("plant Zyklus, Teilzeit, Multi-Standort, Posten und numerische IDs deterministisch & nachprüfbar", () => {
+  it("liefert für Zyklus, historische Abweichungen, Teilzeit, Multi-Standort, Posten und numerische IDs deterministische & nachprüfbare Ergebnisse", () => {
     const szenarien = [
       makeEdgeBetrieb(),
       makeEdgeBetrieb({ numericIds: true }),

@@ -330,7 +330,12 @@ const leer = (m, ym, status, grund, startwert) => ({ status, grund, ym, startwer
 const vorwaerts = (vorher, p, d, da, leisten, stand, leistenPlan = leisten, merk = undefined, branchenVorab = undefined) => {
   if (!leistenPlan(0)) return "aufwand";
   if (branchenVorab) branchenVorabSetzen(vorher, branchenVorab);
-  const f = folgeVorwaerts(vorher, p, d, da, leisten, stand);
+  let f;
+  try {
+    f = folgeVorwaerts(vorher, p, d, da, leisten, stand);
+  } finally {
+    if (branchenVorab) branchenVorabSetzen(vorher, null);
+  }
   if (f !== null) return f === "aufwand" ? f : "folgeVorwaerts";
   const z = planbefundeNeu(vorher, p, d, da, leistenPlan, stand, merk);
   return z === null || z === "aufwand" ? z : z.regel;

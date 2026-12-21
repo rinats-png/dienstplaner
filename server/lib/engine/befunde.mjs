@@ -763,10 +763,20 @@ export function ersatzruheBefunde(m, p, von, bis, arbeitet = sonntagsArbeit(m, p
     const ft1 = feiertage(y1, einLand);
     if (y1 === y2) {
       istFei = (d) => !!ft1[d];
-    } else {
+    } else if (y2 === y1 + 1) {
       const ft2 = feiertage(y2, einLand);
       const y1Str = String(y1);
       istFei = (d) => (d.startsWith(y1Str) ? !!ft1[d] : !!ft2[d]);
+    } else if (Number.isInteger(y1) && Number.isInteger(y2) && y2 >= y1 && y2 - y1 <= 200) {
+      const ftByJahr = new Map();
+      for (let y = y1; y <= y2; y++) ftByJahr.set(y, feiertage(y, einLand));
+      istFei = (d) => {
+        const y = (d.charCodeAt(0) - 48) * 1000 + (d.charCodeAt(1) - 48) * 100 + (d.charCodeAt(2) - 48) * 10 + (d.charCodeAt(3) - 48);
+        const ft = ftByJahr.get(y);
+        return ft ? !!ft[d] : !!feiertagFuer(m, d, p);
+      };
+    } else {
+      istFei = (d) => !!feiertagFuer(m, d, p);
     }
   } else {
     istFei = (d) => !!feiertagFuer(m, d, p);

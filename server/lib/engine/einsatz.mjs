@@ -318,7 +318,8 @@ const monateUm = (d) => {
   let l = MONATE_UM_CACHE.get(d);
   if (!l) {
     l = [];
-    for (let f = monatVon(addDays(d, -ERSATZ_REICHWEITE)); f <= addDays(d, ERSATZ_REICHWEITE); f = addDays(monatBis(f), 1)) l.push([f, monatBis(f)]);
+    for (let f = monatVon(addDays(d, -ERSATZ_REICHWEITE)); f <= addDays(d, ERSATZ_REICHWEITE); f = addDays(monatBis(f), 1)) l.push(Object.freeze([f, monatBis(f)]));
+    Object.freeze(l);
     if (MONATE_UM_CACHE.size > 4096) MONATE_UM_CACHE.clear();
     MONATE_UM_CACHE.set(d, l);
   }
