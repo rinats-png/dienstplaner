@@ -92,7 +92,11 @@ describe("Blatt nur über die Schaltfläche (nurKnopf)", () => {
       const ab = haken.effekte.map((f) => f());
       dokument.sende(taste("Escape"));
       expect(onSchliessen).toHaveBeenCalledTimes(mal);
-      if (!mal) expect(baum.type(baum.props).props.nurKnopf).toBe(true);
+      if (!mal) {
+        const gerendert = baum.type(baum.props);
+        const blatt = gerendert && gerendert.props && gerendert.props.nurKnopf === undefined ? gerendert.props.children : gerendert;
+        expect(blatt.props.nurKnopf).toBe(true);
+      }
       ab.forEach((f) => f && f());
     }
   });

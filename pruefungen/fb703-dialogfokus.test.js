@@ -341,7 +341,9 @@ describe("FB7-03: Zentraler Fokus-Helfer & 3 modale Dialoge", () => {
     const raeumer = haken.effekte.map((f) => f());
     expect(u.bereich.inert).toBe(false);
     expect(haken.captureAufrufe).toEqual([]);
-    expect(baum.type(baum.props).props.nurKnopf).toBe(true);
+    const gerendert = baum.type(baum.props);
+    const blatt = gerendert && gerendert.props && gerendert.props.nurKnopf === undefined ? gerendert.props.children : gerendert;
+    expect(blatt.props.nurKnopf).toBe(true);
     u.dokument.sende("keydown", taste("Escape"));
     expect(onSchliessen).not.toHaveBeenCalled();
     raeumer.forEach((f) => f && f());
