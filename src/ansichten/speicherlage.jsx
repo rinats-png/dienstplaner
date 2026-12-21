@@ -7,6 +7,8 @@ import { NUM } from "../ui/thema.js";
 import { hilfeVerweis } from "../kontakt.js";
 import { blattStapel, BLATT_ZU, Sheet } from "../ui/leisten.jsx";
 import { useDialogFokus } from "../ui/dialogfokus.js";
+import { Fenster } from "./fenster.jsx";
+import { bestaetigeDialog, mitBestaetigung } from "../ui/rueckfrage.jsx";
 import { CODEFELD } from "../lib/eingabefelder.js";
 import * as KONTO from "../lib/konto-api.js";
 import { meinStandAngleichen, abweichungText, uebernahmeSenden } from "../app/uebernahme.js"; import { lade } from "../lib/download.js"; import { standHinweis } from "../lib/entwurfsansicht.js"; import { monatText } from "../../server/lib/monatsabschluss.mjs";
@@ -232,11 +234,18 @@ export function absageAnzeige(text, ziel, personen) {
     kein Neuladen). Bestätigen: gescheiterter und wartender Auftrag verworfen, dann neu laden.
     @returns {boolean} verworfen */
 export function verwerfenMitRueckfrage() {
-  if (!window.confirm("Alle nicht gespeicherten Änderungen dieser Seite werden verworfen, und die Seite lädt neu. "
-    + "Wer sie behalten will, sichert sie vorher als Datei. Jetzt verwerfen?")) return false;
-  SP.allesAusstehendeVerwerfen();
-  window.location.reload();
-  return true;
+  const frage = "Alle nicht gespeicherten Änderungen dieser Seite werden verworfen, und die Seite lädt neu. "
+    + "Wer sie behalten will, sichert sie vorher als Datei. Jetzt verwerfen?";
+  return mitBestaetigung(
+    frage,
+    { titel: "Änderungen verwerfen?", jaText: "Verwerfen und neu laden", neinText: "Abbrechen", gefahr: true },
+    () => {
+      SP.allesAusstehendeVerwerfen();
+      window.location.reload();
+      return true;
+    },
+    false,
+  );
 }
 
 /* Befund B-L4c: Nach dem Sitzungsende hat sich eine andere Sitzung angemeldet (anderer Inhaber: Person, Betrieb oder
@@ -406,9 +415,10 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null, p
     setLaeuft(true);
     try {
       const ergAn = await SP.codeSitzungUebernehmen(c, SP.wirdGemerkt(), zf && zf.trim() ? zf.trim() : undefined,
-        () => window.confirm("Dieser Zugangscode gehört zu einer anderen Person oder einem anderen Betrieb. "
+        () => bestaetigeDialog("Dieser Zugangscode gehört zu einer anderen Person oder einem anderen Betrieb. "
           + "Wenn du wechselst, werden die nicht gespeicherten Änderungen der vorherigen Sitzung verworfen und die Seite lädt neu. "
-          + "Sichere sie vorher bei Bedarf über „Als Datei sichern“. Trotzdem wechseln und verwerfen?"));
+          + "Sichere sie vorher bei Bedarf über „Als Datei sichern“. Trotzdem wechseln und verwerfen?",
+        { titel: "Zugang wechseln?", jaText: "Wechseln und verwerfen", neinText: "Abbrechen", gefahr: true }));
       if (ergAn === "abgebrochen") { melde("Wechsel abgebrochen — deine nicht gespeicherten Änderungen bleiben hier erhalten."); return; }
       if (ergAn === "unklar") { melde("Die Anmeldung ließ sich nicht prüfen. Es wurde nichts gesendet — deine Änderungen liegen weiter hier."); return; }
       if (ergAn === "fremd") { fremdVerworfen(melde); return; }
@@ -518,6 +528,7 @@ const WEITERES_ERSETZT = "Auch weitere Änderungen anderer seit deinem letzten L
 
 export function Konfliktfenster({ lage, onSchliessen, onUebernehmen, melde }) {
   const rahmen = useRef(null);
+  const [uebernehmenFrage, setUebernehmenFrage] = useState(false);
   const nurKnopf = !!(lage && lage.nachUebernahme);   // die Liste schließt nur über ihre Schaltfläche, nicht per Escape
   useDialogFokus(rahmen, !nurKnopf, onSchliessen, true);
 
@@ -602,15 +613,7 @@ export function Konfliktfenster({ lage, onSchliessen, onUebernehmen, melde }) {
                 {fest.slice(0, 20).map((a) => <span key={`${a.name}|${a.datum}`}><br />{a.name}, {a.datum.split("-").reverse().join(".")}:
                   {" "}{abweichungText(a)}</span>)}
                 {fest.length > 20 && <><br />… und {fest.length - 20} weitere. Vollständig in der gesicherten Datei.</>}</>}</div>
-            <Btn size="sm" kind="danger" onClick={() => {
-              if (window.confirm(`Die Änderungen von ${wer}`
-                + `${monate.length ? ` in ${monate.join(", ")}` : ""} werden überschrieben. `
-                + `${WEITERES_ERSETZT} `
-                + "Das lässt sich nicht rückgängig machen.")) {
-                const gelesen = SP.gelesenerStand();   // vor konfliktLoesen: danach gilt der Stand der Absage als gelesen
-                onUebernehmen((o) => uebernahmeSenden({ ...o, angleichen: (stand, x) => angleichen(stand, { gelesen, ...x }) }));
-              }
-            }}>Meinen Stand übernehmen</Btn>
+            <Btn size="sm" kind="danger" onClick={() => setUebernehmenFrage(true)}>Meinen Stand übernehmen</Btn>
           </div>}
 
           <div className="karte" style={{ padding: "13px 15px" }}>
@@ -627,6 +630,22 @@ export function Konfliktfenster({ lage, onSchliessen, onUebernehmen, melde }) {
           <Btn kind="quiet" onClick={onSchliessen}>Später entscheiden</Btn>
         </div>
       </div>
+      {uebernehmenFrage && (
+        <Fenster titel="Fremde Änderungen überschreiben?" breit={480} onClose={() => setUebernehmenFrage(false)}>
+          <div className="c15-dialog-koerper">
+            <p className="c15-dialog-absatz-dim">
+              {`Die Änderungen von ${wer}${monate.length ? ` in ${monate.join(", ")}` : ""} werden überschrieben. ${WEITERES_ERSETZT} Das lässt sich nicht rückgängig machen.`}
+            </p>
+            <div className="c15-dialog-fuss">
+              <Btn kind="quiet" onClick={() => setUebernehmenFrage(false)}>Abbrechen</Btn>
+              <Btn kind="danger" onClick={() => {
+                setUebernehmenFrage(false);
+                const gelesen = SP.gelesenerStand();   // vor konfliktLoesen: danach gilt der Stand der Absage als gelesen
+                onUebernehmen((o) => uebernahmeSenden({ ...o, angleichen: (stand, x) => angleichen(stand, { gelesen, ...x }) }));
+              }}>Trotzdem übernehmen</Btn>
+            </div>
+          </div>
+        </Fenster>)}
     </div>);
 }
 
@@ -653,7 +672,7 @@ export function Offlineleiste({ lage, m, ym }) {
   return (
     <div role="status" style={{ padding: "12px 18px", borderRadius: "var(--v4-r-mittel)", marginBottom: 20,
       background: C.warnLight, border: `1px solid ${C.warn}33`,
-      display: "flex", gap: 14, alignItems: "baseline", flexWrap: "wrap" }}>
+      display: "flex", gap: 14, alignItems: "baseline", flexWrap: "wrap" }} className="noprint">
       <span style={{ fontSize: 14, fontWeight: 640 }}>Keine Verbindung</span>
       {/* min(): auch in der Telefonschale bei 320 px kein waagrechtes Scrollen (B-P2). */}
       <span style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.55, flex: 1, minWidth: "min(260px, 100%)" }}>

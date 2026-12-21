@@ -147,7 +147,7 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs",
       "produktionsStand": "aktiv-env",
-      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (FB1-11, FB1-19); Code-Default/Vorlagen-Guard bleibt schalter-aus (gepinnt in import-schalter.test.js und abnahme-c-schalter.test.js). UI (IMPORT_DATEI_AKTIV=true) degradiert auf allen 5 /api/import/*-Wegen bei 404 ohne Code auf IMPORT_AUS."
+      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (FB1-11, FB1-19); Code-Default/Vorlagen-Guard bleibt schalter-aus (gepinnt in import-schalter.test.js und abnahme-c-schalter.test.js). GET /api/bestand meldet importAktiv: true nur bei aktivem CENTRIC_IMPORT_AKTIV=true; ImportDatei/ImportSchicht prüfen das Flag fail-closed und zeigen sonst IMPORT_AUS_TEXT ohne HTTP-404-Upload. Auf Transportebene degradiert die UI zusätzlich auf allen 5 /api/import/*-Wegen bei 404 ohne Code auf IMPORT_AUS."
     },
     "CENTRIC_IMPORT_PLANMUSTER": {
       "klasse": "schalter-aus",
@@ -265,7 +265,7 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (WP-I19 Teil 3: Vorschau einer Altplan-Tabelle, POST /api/altplan-vorschau; nur lesen, nur Leitung, keine Übernahme, kein Modell; nur genau true)",
       "produktionsStand": "aktiv-env",
-      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (FB1-19, FB4-16); Code-Default/Vorlagen-Guard bleibt schalter-aus."
+      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (FB1-19, FB4-16); Code-Default/Vorlagen-Guard bleibt schalter-aus. GET /api/bestand prüft zusätzlich CENTRIC_KI_NOTSCHALTER (deckungsgleich mit server/funktionen/altplan.mjs:63)."
     },
     "CENTRIC_BERICHT_WUNSCH": {
       "klasse": "schalter-aus",
@@ -674,13 +674,13 @@
       "klasse": "konfiguration",
       "quelle": "server/lib/planer-auto.mjs (P0-A: Raum-Sweep-Takt des Planer-Auto-Schedulers in ms, 200..3600000, Vorgabe 60000)"
     },
-    "AUSFALLKETTE_AN": {
+    "CENTRIC_AUSFALLKETTE_AN": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/ausfallkette.mjs (P0-C, FB1-03: Master-Schalter der automatischen Ausfall- und Nachbesetzungskette; Vorgabe false, nur genau true schaltet ein; zusätzlich Betriebs-Opt-in mit freigabeRef; Migrationsvorschlag ohne stille Umbenennung: CENTRIC_AUSFALLKETTE_AN)"
+      "quelle": "server/lib/ausfallkette.mjs (P0-C: Master-Schalter der automatischen Ausfall- und Nachbesetzungskette; nur genau true; Vorgabe false/aus; Alt-Fallback AUSFALLKETTE_AN nur bei ungesetztem CENTRIC_AUSFALLKETTE_AN; zusätzlich Betriebs-Opt-in mit freigabeRef)"
     },
-    "AUSFALLKETTE_TAKT_MS": {
+    "CENTRIC_AUSFALLKETTE_TAKT_MS": {
       "klasse": "konfiguration",
-      "quelle": "server.mjs (P0-C, FB1-03: Prüftakt des Ausfallkette-Workers in ms, Vorgabe 30000; nur im QA-Modus CENTRIC_QA_MODUS=1 wirksam und auf 200..30000 ms geklemmt, QA-Vorgabe 500; Migrationsvorschlag ohne stille Umbenennung: CENTRIC_AUSFALLKETTE_TAKT_MS)"
+      "quelle": "server/lib/ausfallkette.mjs, server.mjs (P0-C: Prüftakt des Ausfallkette-Workers in ms; wirkt nur im QA-Modus CENTRIC_QA_MODUS=1, geklemmt auf 200..30000 ms, Vorgabe 500 ms, sonst fest 30000 ms; Alt-Fallback AUSFALLKETTE_TAKT_MS nur bei ungesetztem CENTRIC_AUSFALLKETTE_TAKT_MS)"
     }
   }
 }

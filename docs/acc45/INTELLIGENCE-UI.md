@@ -8,7 +8,7 @@ Stand 2026-11-12, Basis integration/release-v4. Alle Schalter bleiben aus; es gi
 
 ## Einhängepunkte: bewusst nichts eingehängt
 
-KiAntwort und Änderungsübersicht haben heute keinen Verbraucher, der ohne Route oder Produktentscheidung auskommt.
+KiAntwort, KiEntwurf, ki-client.js und anzeige.js sind ein **unverdrahtetes WP-I17-Legacy-Gerüst** (FB4-15): Es gibt **0 Aufrufer im Produktcode** (geprüft in `pruefungen/intelligence-oberflaeche.test.js`) und keine `/ki`-Serverroute. Die Dateien bleiben ausschließlich wegen bestehender WP-I17-, Browser-Abnahme-, `v4-3b-plan`- und Inventar-Pins (`werkzeug/v4-inventar.mjs`, `pruefungen/fixtures/v4-radiusstufen-basis.json`) erhalten.
 
 | Komponente | Fehlt | Entscheidung |
 |---|---|---|

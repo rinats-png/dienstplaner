@@ -32,10 +32,10 @@ import { addDays } from "../lib/regelwerk.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
 import { monatAbgeschlossen } from "../lib/monatsabschluss-stand.mjs";
 import { DIENSTMODELL_BIBLIOTHEK, bestandAlsModell, modellAufBetriebAbbilden, modellById } from "../lib/engine/dienstmodell-bibliothek.mjs";
-import { STANDARD_SEED, parseSeed, simuliereDienstmodell } from "../lib/engine/dienstmodell-simulator.mjs";
+import { STANDARD_SEED, parseSeed, berechneGruppenVersatz, personenVerteilen, simuliereDienstmodell } from "../lib/engine/dienstmodell-simulator.mjs";
 import { vergleicheKandidaten } from "../lib/engine/dienstmodell-bewertung.mjs";
-import { gueltigesDatum } from "../lib/schichtmodell-kern.mjs";
-import { SCHICHTMODELL_GRENZEN, pruefeModelle } from "../lib/schichtzuordnung.mjs";
+import { gueltigesDatum, modellVerzeichnis } from "../lib/schichtmodell-kern.mjs";
+import { SCHICHTMODELL_GRENZEN, pruefeModelle, pruefeZuordnungen } from "../lib/schichtzuordnung.mjs";
 
 const RUMPF_MAX = 65536;
 const PFADE = new Set([
@@ -100,6 +100,17 @@ function sha256Kurz(obj) {
   return createHash("sha256").update(JSON.stringify(obj)).digest("hex").slice(0, 16);
 }
 
+function kanonisch(wert) {
+  if (wert === null || wert === undefined) return null;
+  if (Array.isArray(wert)) return wert.map(kanonisch);
+  if (typeof wert === "object") {
+    const out = {};
+    for (const k of Object.keys(wert).sort()) out[k] = kanonisch(wert[k]);
+    return out;
+  }
+  return wert;
+}
+
 function aufloesenModell(m, modellId) {
   if (modellId === "bestand") return bestandAlsModell(m);
   return modellById(modellId);
@@ -146,9 +157,9 @@ function baueVorschau(m, body, heute) {
   }
   for (const alt of Array.isArray(m.schichtmodelle) ? m.schichtmodelle : []) {
     if (alt && alt.aktiv !== false && (!alt.gueltigBis || alt.gueltigBis >= abDatum)) {
-      if (typeof alt.gueltigAb === "string" && alt.gueltigAb > vortag) {
+      if (typeof alt.gueltigAb === "string" && alt.gueltigAb > abDatum) {
         return {
-          fehler: `Bestehendes Modell ${alt.id || ""} beginnt erst am ${alt.gueltigAb} (nach dem Vortag ${vortag}).`,
+          fehler: `Bestehendes Modell ${alt.id || ""} beginnt erst am ${alt.gueltigAb} (nach dem Startdatum ${abDatum}).`,
           code: "INTERVALL_INVERTIERT",
           status: 422,
         };
@@ -158,15 +169,41 @@ function baueVorschau(m, body, heute) {
 
   const horizont = typeof body.horizont === "string" ? body.horizont : "monat";
   const seed = parseSeed(body.seed, STANDARD_SEED);
+  const rohName = typeof body.name === "string" && body.name.trim() ? body.name.trim() : modell.name;
+  const modellNamePersist = String(rohName).slice(0, SCHICHTMODELL_GRENZEN.nameLaenge);
+  const dienstMappingNorm = body.dienstMapping && typeof body.dienstMapping === "object" && !Array.isArray(body.dienstMapping)
+    ? kanonisch(body.dienstMapping)
+    : null;
   const vorher = simuliereDienstmodell(m, bestandAlsModell(m), { stichtag: abDatum, horizont, seed });
+  const verteilungsModus = typeof body.verteilungsModus === "string" && body.verteilungsModus
+    ? body.verteilungsModus
+    : "balanciert";
+  const manuelleZuordnungNorm = body.manuelleZuordnung && typeof body.manuelleZuordnung === "object" && !Array.isArray(body.manuelleZuordnung)
+    ? kanonisch(body.manuelleZuordnung)
+    : null;
+  const gruppenAnzahl = Math.max(1, Number(modell.gruppen) || 1);
   const nachher = simuliereDienstmodell(m, modell, {
     stichtag: abDatum,
     horizont,
     seed,
-    dienstMapping: body.dienstMapping || null,
-    verteilungsModus: body.verteilungsModus || "balanciert",
-    manuelleZuordnung: body.manuelleZuordnung || null,
+    dienstMapping: dienstMappingNorm,
+    verteilungsModus,
+    manuelleZuordnung: manuelleZuordnungNorm,
   });
+  const verteilung = personenVerteilen(m, gruppenAnzahl, nachher.von, nachher.bis, verteilungsModus, manuelleZuordnungNorm);
+  for (const p of verteilung.regulaer) {
+    for (const z of Array.isArray(p && p.schichtmodellZuordnungen) ? p.schichtmodellZuordnungen : []) {
+      if (z && typeof z === "object" && (!z.gueltigBis || z.gueltigBis >= abDatum)) {
+        if (typeof z.gueltigAb === "string" && z.gueltigAb > abDatum) {
+          return {
+            fehler: `Bestehende Zuordnung ${z.id || ""} beginnt erst am ${z.gueltigAb} (nach dem Startdatum ${abDatum}).`,
+            code: "INTERVALL_INVERTIERT",
+            status: 422,
+          };
+        }
+      }
+    }
+  }
   for (const ym of monateImZeitraum(nachher.von, nachher.bis)) {
     if (monatAbgeschlossen(m, ym)) {
       return {
@@ -189,8 +226,13 @@ function baueVorschau(m, body, heute) {
     mandantId: m.id,
     modellId: modell.id,
     modellName: modell.name,
+    name: modellNamePersist,
     abDatum,
     horizont,
+    seed,
+    verteilungsModus,
+    manuelleZuordnung: manuelleZuordnungNorm,
+    dienstMapping: dienstMappingNorm,
     zeitraum: { von: nachher.von, bis: nachher.bis, tage: nachher.tage },
     betroffenePersonen: nachher.zuordnung.regulaerAnzahl,
     reservePoolUnveraendert: nachher.zuordnung.reserveAnzahl,
@@ -378,18 +420,28 @@ export async function dienstmodellBehandeln(req, deps = {}) {
         suffix += 1;
       }
 
-      const abbildung = modellAufBetriebAbbilden(modell, zm.dienstarten, body.dienstMapping || null);
+      const abbildung = modellAufBetriebAbbilden(modell, zm.dienstarten, vorschau.dienstMapping || null);
       const abgebildeteTage = modell.tage.map((t) => (!t || t === "-" ? "-" : abbildung.mapping[t] || t));
-      const rohName = typeof body.name === "string" && body.name.trim() ? body.name.trim() : modell.name;
-      const modellName = String(rohName).slice(0, SCHICHTMODELL_GRENZEN.nameLaenge);
+      const modellName = vorschau.name;
       const jetztIso = new Date().toISOString();
       const wer = kennungPerson(s);
 
-      // Schema-sauberer Eintrag gemäß MODELL_FELDER_ERLAUBT in schichtzuordnung.mjs
+      // Vollständiger, schema-validierter Eintrag gemäß MODELL_FELDER_ERLAUBT in schichtzuordnung.mjs
+      const gruppenAnzahl = Math.max(1, Number(modell.gruppen) || 1);
+      const versatzTage = Number.isInteger(modell.versatzTage) && modell.versatzTage >= 0 ? modell.versatzTage : 0;
       const speicherEintrag = {
         id: neuId,
         name: modellName,
         tage: abgebildeteTage,
+        vorlageId: modell.id,
+        gruppen: gruppenAnzahl,
+        versatzTage,
+        gueltigAb: vorschau.abDatum,
+        gueltigBis: null,
+        aktiv: true,
+        vorschauHash: vorschau.vorschauHash,
+        uebernommenAm: jetztIso,
+        uebernommenVon: wer,
         geaendertAm: jetztIso,
         geaendertVon: wer,
         version: 1,
@@ -414,34 +466,157 @@ export async function dienstmodellBehandeln(req, deps = {}) {
       for (const alt of zm.schichtmodelle) {
         const hatIntervall = alt && ("gueltigAb" in alt || "gueltigBis" in alt || "aktiv" in alt);
         if (hatIntervall && alt.aktiv !== false && (!alt.gueltigBis || alt.gueltigBis >= vorschau.abDatum)) {
-          vorherigeIds.push({ id: alt.id, gueltigBisAlt: alt.gueltigBis || null });
-          alt.gueltigBis = vortag;
+          vorherigeIds.push({
+            id: alt.id,
+            gueltigBisAlt: alt.gueltigBis ?? null,
+            aktivAlt: typeof alt.aktiv === "boolean" ? alt.aktiv : null,
+            vorher: structuredClone(alt),
+          });
+          if (typeof alt.gueltigAb === "string" && alt.gueltigAb === vorschau.abDatum) {
+            // Noch nicht gestartetes Modell am selben künftigen Tag ohne invertiertes Intervall ablösen.
+            alt.aktiv = false;
+          } else {
+            alt.gueltigBis = vortag;
+          }
+          alt.geaendertAm = jetztIso;
+          alt.geaendertVon = wer;
+          alt.version = Number.isInteger(alt.version) && alt.version >= 1 ? alt.version + 1 : 1;
         }
       }
 
       zm.schichtmodelle.push(speicherEintrag);
+
+      // Personen-Zuordnungen konsistent zur Simulation anlegen/befristen (Reserve/Nicht-Schicht unberührt).
+      const verteilung = personenVerteilen(
+        zm,
+        gruppenAnzahl,
+        vorschau.zeitraum.von,
+        vorschau.zeitraum.bis,
+        vorschau.verteilungsModus,
+        vorschau.manuelleZuordnung,
+      );
+      const gruppenVersatz = berechneGruppenVersatz(modell, gruppenAnzahl);
+      const zyklusLen = abgebildeteTage.length;
+      const gruppenIndexJePerson = new Map();
+      for (let gi = 0; gi < verteilung.gruppen.length; gi++) {
+        for (const p of verteilung.gruppen[gi]) {
+          gruppenIndexJePerson.set(String(p.id), gi);
+        }
+      }
+      const modelleNeu = modellVerzeichnis(zm);
+      const personenById = new Map((Array.isArray(zm.personen) ? zm.personen : [])
+        .filter((p) => p && typeof p === "object")
+        .map((p) => [String(p.id), p]));
+      const vorhandeneZuordnungsIds = new Set();
+      for (const p of personenById.values()) {
+        if (!Array.isArray(p.schichtmodellZuordnungen)) continue;
+        for (const z of p.schichtmodellZuordnungen) {
+          if (z && typeof z.id === "string") vorhandeneZuordnungsIds.add(z.id);
+        }
+      }
+      const eindeutigeZuordnungsId = (seedObj) => {
+        const basis = `dmz-${sha256Kurz(seedObj).slice(0, 12)}`;
+        let kandidat = basis;
+        let idx = 2;
+        while (vorhandeneZuordnungsIds.has(kandidat)) {
+          kandidat = `${basis}-${idx}`.slice(0, SCHICHTMODELL_GRENZEN.kennungLaenge);
+          idx += 1;
+        }
+        vorhandeneZuordnungsIds.add(kandidat);
+        return kandidat;
+      };
+
+      const vorherigeZuordnungen = [];
+      for (const [personId, gi] of gruppenIndexJePerson.entries()) {
+        const p = personenById.get(personId);
+        if (!p) continue;
+        const hatteFeld = Object.prototype.hasOwnProperty.call(p, "schichtmodellZuordnungen");
+        if (hatteFeld && !Array.isArray(p.schichtmodellZuordnungen)) {
+          return antwort({
+            fehler: `Schichtmodell-Zuordnungen von Person ${personId} sind keine gültige Liste.`,
+            code: "ZUORDNUNG_FORM",
+          }, 422);
+        }
+        const altListe = Array.isArray(p.schichtmodellZuordnungen) ? p.schichtmodellZuordnungen : [];
+        const rawVersatz = gruppenVersatz[gi] || 0;
+        const personVersatz = zyklusLen > 0 ? ((zyklusLen - (rawVersatz % zyklusLen)) % zyklusLen) : 0;
+        const neueListe = [];
+        if (altListe.length === 0) {
+          // Implizites Betriebsmodell bis zum Vortag sichern, damit keine stille Rückwirkung entsteht.
+          neueListe.push({
+            id: eindeutigeZuordnungsId({ neuId, personId, k: "alt" }),
+            modellId: "betrieb",
+            gueltigAb: null,
+            gueltigBis: vortag,
+            geaendertAm: jetztIso,
+            geaendertVon: wer,
+            version: 1,
+          });
+        } else {
+          for (const z of altListe) {
+            if (!z || typeof z !== "object" || Array.isArray(z)) {
+              neueListe.push(z);
+              continue;
+            }
+            if (z.gueltigBis !== null && z.gueltigBis !== undefined && z.gueltigBis < vorschau.abDatum) {
+              neueListe.push(z);
+              continue;
+            }
+            if (typeof z.gueltigAb === "string" && z.gueltigAb === vorschau.abDatum) {
+              continue;
+            }
+            if (typeof z.gueltigAb === "string" && z.gueltigAb > vorschau.abDatum) {
+              return antwort({
+                fehler: `Bestehende Zuordnung ${z.id || ""} beginnt erst am ${z.gueltigAb} (nach dem Startdatum ${vorschau.abDatum}).`,
+                code: "INTERVALL_INVERTIERT",
+              }, 422);
+            }
+            neueListe.push({
+              ...z,
+              gueltigBis: vortag,
+              geaendertAm: jetztIso,
+              geaendertVon: wer,
+              version: Number.isInteger(z.version) && z.version >= 1 ? z.version + 1 : 1,
+            });
+          }
+        }
+        neueListe.push({
+          id: eindeutigeZuordnungsId({ neuId, personId, k: "neu" }),
+          modellId: neuId,
+          gueltigAb: vorschau.abDatum,
+          gueltigBis: null,
+          versatz: personVersatz,
+          geaendertAm: jetztIso,
+          geaendertVon: wer,
+          version: 1,
+        });
+        const zuordFehler = pruefeZuordnungen(neueListe, modelleNeu);
+        if (zuordFehler) {
+          return antwort({
+            fehler: zuordFehler.text,
+            code: `ZUORDNUNG_${zuordFehler.code}`,
+          }, 422);
+        }
+        vorherigeZuordnungen.push({
+          personId,
+          hatteFeld,
+          zuordnungenAlt: hatteFeld ? structuredClone(altListe) : null,
+        });
+        p.schichtmodellZuordnungen = neueListe;
+      }
+
       const schreibOpt = sG !== undefined && sG !== null && sG !== "" ? { erwarteterStand: sG } : {};
       const schreibErg = await schreibenFn(store, raum, neueBestand, schreibOpt);
       if (schreibErg && schreibErg.ok === false) {
         return antwort({ fehler: "Gleichzeitige Änderung erkannt. Bitte neu laden.", code: schreibErg.grund || "konflikt" }, 409);
       }
 
-      const uebernommenAntwort = {
-        ...speicherEintrag,
-        vorlageId: modell.id,
-        gruppen: modell.gruppen,
-        versatzTage: modell.versatzTage || 0,
-        gueltigAb: vorschau.abDatum,
-        gueltigBis: null,
-        aktiv: true,
-        vorschauHash: vorschau.vorschauHash,
-        uebernommenAm: jetztIso,
-        uebernommenVon: wer,
-      };
+      const uebernommenAntwort = { ...speicherEintrag };
       const rueckweg = {
         modellId: neuId,
         beendenAb: vorschau.abDatum,
         vorherigeModelle: vorherigeIds,
+        vorherigeZuordnungen,
       };
       await auditFn(
         "schreiben",
@@ -464,6 +639,191 @@ export async function dienstmodellBehandeln(req, deps = {}) {
     }
     return antwort({ fehler: "Serverfehler bei der Dienstmodellanalyse." }, 500);
   }
+}
+
+/**
+ * Wendet den von POST /api/dienstmodell/uebernehmen gelieferten `rueckweg`
+ * rein und fail-closed auf einen Mandanten an (entfernt das übernommene
+ * Schichtmodell, stellt vorherige Modelle sowie `person.schichtmodellZuordnungen`
+ * vollständig wieder her).
+ * @param {any} mandant
+ * @param {any} rueckweg
+ */
+export function dienstmodellRueckwegAnwenden(mandant, rueckweg) {
+  if (!mandant || typeof mandant !== "object" || Array.isArray(mandant) || hatVerbotenenSchluessel(rueckweg)) {
+    return { ok: false, code: "RUECKWEG_UNGUELTIG", fehler: "Ungültige Eingabedaten für den Rückweg." };
+  }
+  if (!rueckweg || typeof rueckweg !== "object" || Array.isArray(rueckweg)
+    || typeof rueckweg.modellId !== "string" || !rueckweg.modellId
+    || typeof rueckweg.beendenAb !== "string" || !gueltigesDatum(rueckweg.beendenAb)) {
+    return { ok: false, code: "RUECKWEG_UNGUELTIG", fehler: "Ungültige Rückweg-Daten." };
+  }
+  if (rueckweg.vorherigeModelle !== undefined && !Array.isArray(rueckweg.vorherigeModelle)) {
+    return { ok: false, code: "RUECKWEG_UNGUELTIG", fehler: "Ungültige Vorgängermodell-Liste im Rückweg." };
+  }
+  if (rueckweg.vorherigeZuordnungen !== undefined && !Array.isArray(rueckweg.vorherigeZuordnungen)) {
+    return { ok: false, code: "RUECKWEG_UNGUELTIG", fehler: "Ungültige Zuordnungs-Liste im Rückweg." };
+  }
+  const ziel = structuredClone(mandant);
+  if (!Array.isArray(ziel.schichtmodelle)) {
+    return { ok: false, code: "RUECKWEG_NICHT_GEFUNDEN", fehler: "Übernommenes Schichtmodell nicht gefunden." };
+  }
+  const modellIdx = ziel.schichtmodelle.findIndex((x) => x && x.id === rueckweg.modellId);
+  if (modellIdx === -1) {
+    return { ok: false, code: "RUECKWEG_NICHT_GEFUNDEN", fehler: `Schichtmodell ${rueckweg.modellId} ist nicht vorhanden.` };
+  }
+
+  const vorherigeModelle = rueckweg.vorherigeModelle || [];
+  const vorherigeModellIds = new Set();
+  for (const altInfo of vorherigeModelle) {
+    if (!altInfo || typeof altInfo !== "object" || Array.isArray(altInfo)
+      || typeof altInfo.id !== "string" || !altInfo.id
+      || altInfo.id === rueckweg.modellId || vorherigeModellIds.has(altInfo.id)) {
+      return { ok: false, code: "RUECKWEG_UNGUELTIG", fehler: "Ungültiger Vorgängermodell-Eintrag im Rückweg." };
+    }
+    if (altInfo.vorher !== undefined && (!altInfo.vorher || typeof altInfo.vorher !== "object"
+      || Array.isArray(altInfo.vorher) || altInfo.vorher.id !== altInfo.id)) {
+      return { ok: false, code: "RUECKWEG_UNGUELTIG", fehler: "Ungültiger Modell-Snapshot im Rückweg." };
+    }
+    if (ziel.schichtmodelle.findIndex((x) => x && x.id === altInfo.id) === -1) {
+      return {
+        ok: false,
+        code: "RUECKWEG_KONFLIKT",
+        fehler: `Vorgängermodell ${altInfo.id} ist nicht mehr vorhanden.`,
+      };
+    }
+    vorherigeModellIds.add(altInfo.id);
+  }
+
+  // Kein anderes Modell ab beendenAb (Ausnahme: durch taggleichen Wechsel deaktiviertes Vorgängermodell).
+  for (const x of ziel.schichtmodelle) {
+    if (!x || typeof x !== "object" || x.id === rueckweg.modellId) continue;
+    if (typeof x.gueltigAb === "string" && x.gueltigAb >= rueckweg.beendenAb) {
+      const taggleichErsetzt = vorherigeModellIds.has(x.id)
+        && x.aktiv === false && x.gueltigAb === rueckweg.beendenAb;
+      if (!taggleichErsetzt) {
+        return {
+          ok: false,
+          code: "RUECKWEG_KONFLIKT",
+          fehler: `Es existiert bereits ein anderes Schichtmodell (${x.id || "unbekannt"}) ab ${x.gueltigAb}.`,
+        };
+      }
+    }
+  }
+
+  const vorherigeZuordnungen = rueckweg.vorherigeZuordnungen || [];
+  const personenAlle = Array.isArray(ziel.personen) ? ziel.personen : null;
+  if (vorherigeZuordnungen.length && !personenAlle) {
+    return { ok: false, code: "RUECKWEG_KONFLIKT", fehler: "Personenbestand fehlt für den Zuordnungs-Rückweg." };
+  }
+  const personenMap = new Map((personenAlle || []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
+  const geplantePersonIds = new Set();
+  for (const eintrag of vorherigeZuordnungen) {
+    if (!eintrag || typeof eintrag !== "object" || Array.isArray(eintrag)
+      || typeof eintrag.personId !== "string" || !eintrag.personId
+      || typeof eintrag.hatteFeld !== "boolean" || geplantePersonIds.has(eintrag.personId)) {
+      return { ok: false, code: "RUECKWEG_UNGUELTIG", fehler: "Ungültiger Zuordnungs-Rückweg." };
+    }
+    if (eintrag.hatteFeld && !Array.isArray(eintrag.zuordnungenAlt)) {
+      return { ok: false, code: "RUECKWEG_UNGUELTIG", fehler: "Ungültiger Zuordnungs-Snapshot im Rückweg." };
+    }
+    const p = personenMap.get(eintrag.personId);
+    if (!p) {
+      return {
+        ok: false,
+        code: "RUECKWEG_KONFLIKT",
+        fehler: `Person ${eintrag.personId} ist für den Rückweg nicht mehr vorhanden.`,
+      };
+    }
+    const aktuell = Array.isArray(p.schichtmodellZuordnungen) ? p.schichtmodellZuordnungen : [];
+    if (!aktuell.some((z) => z && z.modellId === rueckweg.modellId)) {
+      return {
+        ok: false,
+        code: "RUECKWEG_KONFLIKT",
+        fehler: `Die Zuordnung von Person ${eintrag.personId} verweist nicht mehr auf ${rueckweg.modellId}.`,
+      };
+    }
+    geplantePersonIds.add(eintrag.personId);
+  }
+
+  // Auch bei leerer vorherigeZuordnungen-Liste: keine fremde Referenz auf modellId, keine Zuordnung ab beendenAb.
+  for (const p of personenAlle || []) {
+    if (!p || typeof p !== "object" || !Array.isArray(p.schichtmodellZuordnungen)) continue;
+    for (const z of p.schichtmodellZuordnungen) {
+      if (!z || typeof z !== "object") continue;
+      if (z.modellId === rueckweg.modellId && !geplantePersonIds.has(String(p.id))) {
+        return {
+          ok: false,
+          code: "RUECKWEG_KONFLIKT",
+          fehler: `Person ${p.id} verweist außerhalb des Rückwegs auf ${rueckweg.modellId}.`,
+        };
+      }
+      if (z.modellId !== rueckweg.modellId && typeof z.gueltigAb === "string" && z.gueltigAb >= rueckweg.beendenAb) {
+        return {
+          ok: false,
+          code: "RUECKWEG_KONFLIKT",
+          fehler: `Für Person ${p.id} existiert bereits eine konkurrierende Schichtmodell-Zuordnung ab ${z.gueltigAb}.`,
+        };
+      }
+    }
+  }
+
+  ziel.schichtmodelle.splice(modellIdx, 1);
+
+  let wiederhergestellteModelle = 0;
+  const gepruefteModelle = [];
+  for (const altInfo of vorherigeModelle) {
+    const altIdx = ziel.schichtmodelle.findIndex((x) => x && x.id === altInfo.id);
+    if (altInfo.vorher) {
+      ziel.schichtmodelle[altIdx] = structuredClone(altInfo.vorher);
+    } else {
+      const mAlt = ziel.schichtmodelle[altIdx];
+      mAlt.gueltigBis = altInfo.gueltigBisAlt ?? null;
+      if (typeof altInfo.aktivAlt === "boolean") mAlt.aktiv = altInfo.aktivAlt;
+    }
+    gepruefteModelle.push(ziel.schichtmodelle[altIdx]);
+    wiederhergestellteModelle += 1;
+  }
+
+  // Eindeutige Modell-IDs sicherstellen und wiederhergestellte Modelle streng validieren.
+  const modellIds = new Set();
+  for (const x of ziel.schichtmodelle) {
+    if (!x || typeof x !== "object" || typeof x.id !== "string") continue;
+    if (modellIds.has(x.id)) {
+      return { ok: false, code: "RUECKWEG_UNGUELTIG", fehler: `Doppelte Modellkennung ${x.id} nach Rückweg.` };
+    }
+    modellIds.add(x.id);
+  }
+  if (gepruefteModelle.length) {
+    const mFehler = pruefeModelle(gepruefteModelle, ziel.dienstarten);
+    if (mFehler) {
+      return { ok: false, code: "RUECKWEG_UNGUELTIG", fehler: mFehler.text };
+    }
+  }
+
+  let wiederhergestelltePersonen = 0;
+  const verzNach = modellVerzeichnis(ziel);
+  for (const eintrag of vorherigeZuordnungen) {
+    const p = personenMap.get(eintrag.personId);
+    if (eintrag.hatteFeld) {
+      p.schichtmodellZuordnungen = structuredClone(eintrag.zuordnungenAlt);
+      const zFehler = pruefeZuordnungen(p.schichtmodellZuordnungen, verzNach);
+      if (zFehler) {
+        return { ok: false, code: "RUECKWEG_UNGUELTIG", fehler: zFehler.text };
+      }
+    } else {
+      delete p.schichtmodellZuordnungen;
+    }
+    wiederhergestelltePersonen += 1;
+  }
+
+  return {
+    ok: true,
+    mandant: ziel,
+    entferntesModellId: rueckweg.modellId,
+    wiederhergestellteModelle,
+    wiederhergestelltePersonen,
+  };
 }
 
 export default (req) => dienstmodellBehandeln(req);

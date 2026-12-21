@@ -29,9 +29,10 @@ import { TabletNavigation } from "./tablet/TabletNavigation.jsx";
    im Testbetrieb der schlechteste denkbare Zustand.
    ========================================================================== */
 class Fehlerauffang extends Component {
-  constructor(p) { super(p); this.state = { fehler: null, stelle: null }; }
+  constructor(p) { super(p); this.state = { fehler: null, stelle: null, kopierText: null }; }
   static getDerivedStateFromError(fehler) { return { fehler }; }
   componentDidCatch(fehler, info) { this.setState({ stelle: info && info.componentStack }); }
+  zeigeKopierDialog(text) { this.setState({ kopierText: text }); }
   render() {
     if (!this.state.fehler) return this.props.children;
     const meldung = String(this.state.fehler && this.state.fehler.message || this.state.fehler);
@@ -55,18 +56,32 @@ class Fehlerauffang extends Component {
             overflowX: "auto", margin: "0 0 20px", whiteSpace: "pre-wrap" }}>{meldung}</pre>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             <button onClick={() => window.location.reload()} className="btn btn-primary">Neu laden</button>
-            <button onClick={() => this.setState({ fehler: null, stelle: null })} className="btn btn-plain">
+            <button onClick={() => this.setState({ fehler: null, stelle: null, kopierText: null })} className="btn btn-plain">
               Zurück versuchen</button>
             <button className="btn btn-quiet" onClick={() => {
               const t = `CENTRIC Fehlerbericht\n${new Date().toLocaleString("de-DE")}\n\n${meldung}\n\n${this.state.stelle || ""}`;
               try {
                 const p = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(t) : null;
-                if (p && typeof p.catch === "function") p.catch(() => window.prompt("Text kopieren:", t));
-                else if (!p) window.prompt("Text kopieren:", t);
-              } catch (e) { window.prompt("Text kopieren:", t); }
+                if (p && typeof p.catch === "function") p.catch(() => this.zeigeKopierDialog(t));
+                else if (!p) this.zeigeKopierDialog(t);
+              } catch (e) { this.zeigeKopierDialog(t); }
             }}>Bericht kopieren</button>
           </div>
         </div>
+        {this.state.kopierText !== null && (
+          <Fenster titel="Text kopieren" breit={560} onClose={() => this.setState({ kopierText: null })}>
+            <div style={{ padding: "14px 24px 24px", display: "grid", gap: 14 }}>
+              <p style={{ margin: 0, fontSize: 13.5, color: C.dim, lineHeight: 1.55 }}>
+                Die Zwischenablage ist nicht verfügbar. Markiere den Bericht und kopiere ihn manuell.</p>
+              <textarea className="inp" readOnly rows={8} value={this.state.kopierText} autoFocus
+                aria-label="Fehlerbericht zum Kopieren"
+                onFocus={(e) => e.currentTarget.select()}
+                style={{ width: "100%", fontFamily: "ui-monospace, monospace", fontSize: 12 }} />
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+                <Btn kind="primary" onClick={() => this.setState({ kopierText: null })}>Schließen</Btn>
+              </div>
+            </div>
+          </Fenster>)}
       </div>);
   }
 }
@@ -276,6 +291,7 @@ import { StempelHinweis } from "./ansichten/stempelpuffer.jsx";
 import { BrGeltungHinweis } from "./komponenten/br-geltung-hinweis.jsx";
 import { Konfliktfenster, NichtGespeichert, Offlineleiste, verwerfenMitRueckfrage } from "./ansichten/speicherlage.jsx";
 import { Fenster } from "./ansichten/fenster.jsx";
+import { RueckfrageHost } from "./ui/rueckfrage.jsx";
 import { NACHTRAG_GRUND_MAX } from "./lib/plan-nachtrag.js";
 import { Teilkonfliktfenster, TeilwegLeiste, teilSichern } from "./ansichten/teilkonflikt.jsx";
 import { sitzungAusZugang } from "./app/zugangssitzung.js";
@@ -330,14 +346,15 @@ function themaSetzen(dunkel) {
   Object.assign(C, dunkel ? C_DUNKEL : C_HELL);
   if (typeof document !== "undefined") {
     const wurzel = document.documentElement;
+    const zielThema = dunkel ? "dunkel" : "hell";
     wurzel.style.colorScheme = dunkel ? "dark" : "light";
-    wurzel.setAttribute("data-thema", dunkel ? "dunkel" : "hell");
+    if (wurzel.getAttribute("data-thema") !== zielThema) wurzel.setAttribute("data-thema", zielThema);
     wurzel.setAttribute("data-v4-app", "");
     document.querySelectorAll('meta[name="theme-color"]')
       .forEach((meta) => meta.setAttribute("content", dunkel ? C_DUNKEL.bg : C_HELL.bg));
     /* Der Einstieg setzt den Körper inline (v4/thema.js); nach der Anmeldung muss er dem
        gewählten Erscheinungsbild folgen, sonst bleibt hinter der Anwendung die Farbe des Einstiegs. */
-    document.body.style.background = dunkel ? C_DUNKEL.bg : C_HELL.bg;
+    if (document.body) document.body.style.background = dunkel ? C_DUNKEL.bg : C_HELL.bg;
   }
 }
 
@@ -798,39 +815,41 @@ function Betrieb({ sitz, akt }) {
       <Abschnitt sub={`Woraus der Betrieb besteht und welche Grenzen für die Planung gelten. Das Regelwerk ist die Grundlage jeder Prüfung — was hier steht, meldet die Prüfung später als Verstoß.`}>
         Struktur und Regelwerk</Abschnitt>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,320px),1fr))", gap: 16 }}>
-        <Card>
-          <CardHead right={<Btn size="sm" onClick={akt.neueEinheit}>Hinzufügen</Btn>}>{mehrzahl(m.einheitLabel)}</CardHead>
-          <div style={{ padding: 22 }}>
-            {m.einheiten.map((e) => (
-              <div key={e.id} style={{ display: "flex", gap: 11, alignItems: "center", marginBottom: 11 }}>
-                <Farbpunkt wert={e.farbe} onChange={(c) => akt.setzeEinheit(e.id, "farbe", c)}
-                  titel={`Farbe von ${e.name}`} />
-                <Inp value={e.name} aria-label="Name der Einheit" onChange={(ev) => akt.setzeEinheit(e.id, "name", ev.target.value)} style={{ flex: 1 }} />
-                <span style={{ fontSize: 12.5, color: C.dimmer, width: 64, ...NUM }}>
-                  {aktive(m, heute()).filter((x) => einheitAm(x, heute()) === e.id).length} Pers.</span>
-                <Btn size="sm" kind="danger" onClick={() => akt.loescheEinheit(e.id)} aria-label="Entfernen" title="Entfernen"><Icon n="x" size={14} strokeWidth={2.2} /></Btn>
-              </div>))}
-          </div>
-        </Card>
+      <div className="c15-betrieb-raster">
+        <div className="c15-betrieb-links">
+          <Card>
+            <CardHead right={<Btn size="sm" onClick={akt.neueEinheit}>Hinzufügen</Btn>}>{mehrzahl(m.einheitLabel)}</CardHead>
+            <div style={{ padding: 22 }}>
+              {m.einheiten.map((e) => (
+                <div key={e.id} style={{ display: "flex", gap: 11, alignItems: "center", marginBottom: 11 }}>
+                  <Farbpunkt wert={e.farbe} onChange={(c) => akt.setzeEinheit(e.id, "farbe", c)}
+                    titel={`Farbe von ${e.name}`} />
+                  <Inp value={e.name} aria-label="Name der Einheit" onChange={(ev) => akt.setzeEinheit(e.id, "name", ev.target.value)} style={{ flex: 1 }} />
+                  <span style={{ fontSize: 12.5, color: C.dimmer, width: 64, ...NUM }}>
+                    {aktive(m, heute()).filter((x) => einheitAm(x, heute()) === e.id).length} Pers.</span>
+                  <Btn size="sm" kind="danger" onClick={() => akt.loescheEinheit(e.id)} aria-label="Entfernen" title="Entfernen"><Icon n="x" size={14} strokeWidth={2.2} /></Btn>
+                </div>))}
+            </div>
+          </Card>
 
-        <Card id="betrieb-qualifikationen" className="p0-anker">
-          <CardHead right={<Btn size="sm" onClick={akt.neueQual}>Hinzufügen</Btn>}>Qualifikationen</CardHead>
-          <div style={{ padding: 22 }}>
-            {m.qualifikationen.map((q) => (
-              <div key={q.id} style={{ display: "flex", gap: 11, alignItems: "center", marginBottom: 11 }}>
-                <Farbpunkt wert={q.farbe} onChange={(c) => akt.setzeQual(q.id, "farbe", c)}
-                  titel={`Farbe von ${q.name}`} />
-                <Inp value={q.name} aria-label="Name der Qualifikation" onChange={(e) => akt.setzeQual(q.id, "name", e.target.value)} style={{ flex: 1 }} />
-                <Inp value={q.kurz} maxLength={4} aria-label="Kürzel der Qualifikation" onChange={(e) => akt.setzeQual(q.id, "kurz", e.target.value.toUpperCase())} style={{ width: 76 }} />
-                <Btn size="sm" kind="danger" onClick={() => akt.loescheQual(q.id)} aria-label="Entfernen" title="Entfernen"><Icon n="x" size={14} strokeWidth={2.2} /></Btn>
-              </div>))}
-            <Erklaerkasten style={{ marginTop: 12 }}>
-              Qualifikationen werden in den Dienstarten als Anforderung hinterlegt und in der Prüfung ausgewertet.
-              Eine Kopfzahl ohne Funktionsnachweis ist keine besetzte Schicht.
-            </Erklaerkasten>
-          </div>
-        </Card>
+          <Card id="betrieb-qualifikationen" className="p0-anker">
+            <CardHead right={<Btn size="sm" onClick={akt.neueQual}>Hinzufügen</Btn>}>Qualifikationen</CardHead>
+            <div style={{ padding: 22 }}>
+              {m.qualifikationen.map((q) => (
+                <div key={q.id} style={{ display: "flex", gap: 11, alignItems: "center", marginBottom: 11 }}>
+                  <Farbpunkt wert={q.farbe} onChange={(c) => akt.setzeQual(q.id, "farbe", c)}
+                    titel={`Farbe von ${q.name}`} />
+                  <Inp value={q.name} title={q.name} aria-label="Name der Qualifikation" onChange={(e) => akt.setzeQual(q.id, "name", e.target.value)} style={{ flex: 1 }} />
+                  <Inp value={q.kurz} maxLength={4} aria-label="Kürzel der Qualifikation" onChange={(e) => akt.setzeQual(q.id, "kurz", e.target.value.toUpperCase())} style={{ width: 76 }} />
+                  <Btn size="sm" kind="danger" onClick={() => akt.loescheQual(q.id)} aria-label="Entfernen" title="Entfernen"><Icon n="x" size={14} strokeWidth={2.2} /></Btn>
+                </div>))}
+              <Erklaerkasten style={{ marginTop: 12 }}>
+                Qualifikationen werden in den Dienstarten als Anforderung hinterlegt und in der Prüfung ausgewertet.
+                Eine Kopfzahl ohne Funktionsnachweis ist keine besetzte Schicht.
+              </Erklaerkasten>
+            </div>
+          </Card>
+        </div>
 
         <Regelwerk m={m} akt={akt} />
 
@@ -952,14 +971,14 @@ function Betrieb({ sitz, akt }) {
               erwartet: "", ist: String(e.message) }]); }
             finally { setLaeuftTest(false); } }}>
           {laeuftTest ? "Lädt …" : "Starten"}</Btn>}>Selbsttest</CardHead>
-        <div style={{ padding: 22 }}>
+        <div className="c15-selbsttest-liste" style={{ padding: 22 }}>
           {!tests && <div style={{ fontSize: 13.5, color: C.dimmer, lineHeight: 1.5 }}>
             Prüft Rechenkern, Zugriffstiefe, Kostenfortschreibung, Datenschutz der Betreibersicht und Rechnungserzeugung gegen feste Erwartungswerte. Die Prüfungen werden erst beim Starten geladen — sie gehören nicht ins Gepäck eines Kunden.</div>}
           {tests && (<>
             <div style={{ marginBottom: 16 }}><Pill tone={tests.every((t) => t.ok) ? "ok" : "danger"}>
               {tests.filter((t) => t.ok).length} von {tests.length} bestanden</Pill></div>
             {tests.map((t, i) => (
-              <div key={i} style={{ display: "flex", gap: 13, alignItems: "center", padding: "10px 0", borderBottom: `1px solid ${C.lineSoft}` }}>
+              <div key={i} className="c15-selbsttest-zeile" style={{ display: "flex", gap: 13, alignItems: "center", padding: "10px 0", borderBottom: `1px solid ${C.lineSoft}` }}>
                 <span style={{ width: 23, height: 23, borderRadius: "var(--v4-r-pille)", flexShrink: 0, display: "flex", alignItems: "center",
                   justifyContent: "center", background: t.ok ? C.okLight : C.dangerLight,
                   color: t.ok ? C.ok : C.danger }}>
@@ -1550,6 +1569,25 @@ function AppInnen() {
     setThemaZaehler((n) => n + 1);
     return v4SystemthemaBeobachten((e) => { themaSetzen(e.matches); setThemaZaehler((n) => n + 1); });
   }, [sitz && sitz.person && sitz.person.thema, sitz && !sitz.person ? betreiberThema : null]);
+
+  /* sys-theme-sync-webgl: Wird data-thema direkt am Wurzelelement geändert (etwa per Skript),
+     gleicht der Beobachter das mutable JS-Objekt C, istDunkel() und body.style.background sofort an. */
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof MutationObserver === "undefined") return undefined;
+    const wurzel = document.documentElement;
+    const angleichen = () => {
+      const attr = wurzel.getAttribute("data-thema");
+      if (attr !== "dunkel" && attr !== "hell") return;
+      const sollDunkel = attr === "dunkel";
+      const zielBg = sollDunkel ? C_DUNKEL.bg : C_HELL.bg;
+      if (istDunkel() === sollDunkel && C.bg === zielBg) return;
+      themaSetzen(sollDunkel);
+      setThemaZaehler((n) => n + 1);
+    };
+    const observer = new MutationObserver(angleichen);
+    observer.observe(wurzel, { attributes: true, attributeFilter: ["data-thema"] });
+    return () => observer.disconnect();
+  }, []);
 
 
   const akt = useMemo(() => {
@@ -2409,6 +2447,8 @@ function AppInnen() {
           </div>
         </Fenster>)}
       {/* W196 Ende */}
+
+      <RueckfrageHost />
 
       {/* Die Live-Region steht immer im Dokument (wie in der Telefonschale): eine erst mit dem Text entstehende wird oft überhört. */}
       <div role="status" aria-live="polite">{hinweis && (

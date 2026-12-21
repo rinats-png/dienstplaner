@@ -1,7 +1,7 @@
 # CENTRIC Intelligence – Weg und Stand
 
 **Stand:** 11.10.2026 · **Maßgebliche Fachspezifikation:** [`CENTRIC-Intelligence-Spezifikation-1-0.docx`](CENTRIC-Intelligence-Spezifikation-1-0.docx) (Stand 01.10.2026). Dieses Dokument hält fest, was seitdem entschieden wurde, und hat bei Widerspruch Vorrang.
-**Status:** Planung. Es gibt keinen Intelligence-Code. Umsetzung erst ab dem Zeitpunkt in Abschnitt 6.
+**Status:** Historische Planungsgrundlage (Stand 11.10.2026). **Ist-Stand im Code (12/2026):** Lokale, deterministische Intelligence-Module sind umgesetzt und teilweise per Code-Konstante aktiviert (`ERKLAERER_AN`, `FRAGENDATEN_AN`, `GOVERNANCE_AN`, `GUTACHTEN_AN`, `NACHRICHTENWERKSTATT_AN`, `PLANER_AN` = `true`; `CENTRIC_HILFE_ASSISTENT` Vorgabe `suche`). Kein externer KI-Modellanbieter ist genehmigt oder angebunden (AVV/Anlage 2 und externe Prüfung nach EU-KI-Verordnung E-17 offen).
 **Gesamtdokument:** [`CENTRIC-INTELLIGENCE.md`](CENTRIC-INTELLIGENCE.md) (Fassung 7, 16.10.2026 — erweitert Fassung 6 um Entscheidungen E-19 bis E-21: interne Vorgaben, Planvorschlag F13, Regel-Übersetzer F16, Regel-Konflikte F17, Plan-Gutachten F18) fasst alles zusammen und hat Vorrang. Dort u. a.: Stufenkette Haiku 5.5 → Sonnet 5.5 → Opus 5.5 (E-6), Kostenschutz in fünf Ebenen mit getrennten Business- und Security-Limits (E-7, E-14), Leitregel „Qualität vor Tokenersparnis“ (E-8), Decision Fingerprint, degradierter Modus und Architecture Freeze (E-11 bis E-18). Die EU-KI-Verordnung ist intern vorgeprüft; die externe Bestätigung steht vor dem Produktivbetrieb aus (E-17).
 
 ---

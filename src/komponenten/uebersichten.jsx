@@ -412,7 +412,11 @@ export function LenkzeitDiagramm({ lage, tage }) {
 const RESERVE_TON = { robust: "", knapp: "warn", "ohne Reserve": "rot" };
 export function ReserveDiagramm({ bl }) {
   const r = reserveJeWoche(bl);
-  const oben = Math.max(3, ...r.map((x) => Math.min(x.min || 0, 6)));
+  const oben = Math.max(3, ...r.map((x) => Math.max(0, x.min || 0)));
+  const eng = oben > 6;
+  const luecke = eng ? 3 : 6;
+  const blockHoehe = eng ? Math.max(10, Math.floor((228 - (oben - 1) * luecke) / oben)) : 32;
+  const flaecheHoehe = eng ? oben * blockHoehe + (oben - 1) * luecke : oben * 38;
   return (<>
     <UebersichtStil />
     <section className="uv-k" aria-label="Ausfälle, die jede Woche verkraftet">
@@ -422,10 +426,10 @@ export function ReserveDiagramm({ bl }) {
         {r.map((x) => (
           <div key={x.von} className="uv-saeule" title={x.dienst ? `${x.dienst.name}: ${x.min} gleichzeitige Ausfälle (${x.stufe})` : "keine Mindestbesetzung"}>
             <span className={`w${x.min === null ? " leise" : ""}`} style={{ fontSize: 18 }}>{x.min === null ? "–" : x.min}</span>
-            <div className="flaeche" style={{ height: oben * 38 }}>
-              <div className="uv-bloecke">
-                {Array.from({ length: Math.min(x.min || 0, 6) }, (_, i) => (
-                  <span key={i} className={`uv-block ${RESERVE_TON[x.stufe] || ""}`} />))}
+            <div className="flaeche" style={{ height: flaecheHoehe }}>
+              <div className="uv-bloecke" style={eng ? { gap: luecke } : undefined}>
+                {Array.from({ length: Math.max(0, x.min || 0) }, (_, i) => (
+                  <span key={i} className={`uv-block ${RESERVE_TON[x.stufe] || ""}`} style={eng ? { height: blockHoehe } : undefined} />))}
               </div>
             </div>
             <span className="l">{`KW ${x.kw}`}</span>

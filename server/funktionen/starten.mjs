@@ -1,5 +1,5 @@
 import { getStore } from "../lib/ablage.mjs";
-import { randomBytes } from "node:crypto";
+import { randomInt } from "node:crypto";
 import { bremse, kennung, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { ablageSchluessel, erstanmeldefrist } from "../lib/codes.mjs";
 import { kontoSchreiben } from "../lib/konten.mjs";
@@ -219,8 +219,7 @@ export default async (req) => {
 
     /* Zugänge erzeugen */
     const alphabet = "ACDEFGHJKLMNPQRTUVWXY34679";
-    const block = () => Array.from(randomBytes(4))
-      .map((x) => alphabet[x % alphabet.length]).join("");
+    const block = () => Array.from({ length: 4 }, () => alphabet[randomInt(alphabet.length)]).join("");
     const zugaenge = [];
     for (const [i, rolle] of alle.entries()) {
       const code = `${block()}-${block()}-${block()}`;

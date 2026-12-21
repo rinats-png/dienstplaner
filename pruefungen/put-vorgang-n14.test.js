@@ -128,4 +128,30 @@ describe("N14-REST: Antwort verloren", () => {
     x.bestand.mandanten[0].einstellungen.ruhezeit = 13;
     expect((await put(await r.als("l2", "leitung"), x, SEITE, 2)).status).toBe(409);
   }, LIMIT);
+  it("anderer Betrieb (Kunde ohne Person) mit derselben Seitenkennung: 409", async () => {
+    const r = await frisch();
+    const k1 = await r.als(null, "kunde", { betrieb: 0, mandantId: "m1" });
+    const k2 = await r.als(null, "kunde", { betrieb: 1, mandantId: "m2" });
+    const x = await vollRumpf(k1, (m) => { m.einstellungen.ruhezeit = 12; });
+    expect((await put(k1, x, SEITE, 1)).status).toBe(200);
+    const x2 = await vollRumpf(k2, (m) => { m.einstellungen.ruhezeit = 13; });
+    x2.etag = x.etag;
+    expect((await put(k2, x2, SEITE, 2)).status).toBe(409);
+  }, LIMIT);
+  it("andere Einheit (Schichtverantwortung) mit derselben Seitenkennung: 409", async () => {
+    const r = await frisch();
+    const voll = await B.bestandLesen(laden(), r.raum);
+    const m = voll.bestand.mandanten[0];
+    m.einheiten.push({ id: "e2", name: "WB 2", versatzTage: 0 });
+    m.personen.push(person("a3", "mitarbeiter", { bereich: "e2", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e2" }] }));
+    m.abweichungen["a3|2026-11-20"] = "F";
+    await B.bestandSchreiben(laden(), r.raum, voll.bestand, { durch: "Pruefung" });
+    const sv1 = await r.als("l1", "subplaner", { einheit: "e1" });
+    const sv2 = await r.als("l1", "subplaner", { einheit: "e2" });
+    const x1 = await vollRumpf(sv1, (b) => { b.abweichungen["a1|2026-11-20"] = "N"; });
+    const x2 = await vollRumpf(sv2, (b) => { b.abweichungen["a3|2026-11-20"] = "N"; });
+    expect((await put(sv1, x1, SEITE, 1)).status).toBe(200);
+    const erg = await put(sv2, x2, SEITE, 2);
+    expect([erg.status, erg.d.fehler]).toEqual([409, "konflikt"]);
+  }, LIMIT);
 });

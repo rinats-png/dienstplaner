@@ -20,6 +20,7 @@
    Nur Tischformat 1024x768: Planung, Leitung und Betreiber arbeiten dort; die Telefonansicht dieser Funktionen deckt die jeweilige Einzelspec ab.
    Specs unter e2e/ laufen nur von Hand und isoliert (docs/acc45/CI-ABDECKUNG.md). Ohne die Schalter der Produktivfunktionen übersprungen. */
 import { test, expect, geheZu } from "./hilfen.mjs";
+import { dialogBestaetigen } from "./dialog-helfer.mjs";
 import { produktivAn } from "./produktiv-schalter.mjs";
 import { abnahmeHeute, versatzMs, jetzt, uhrVersetzen } from "./zeitbasis.mjs";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
@@ -161,6 +162,11 @@ test.describe.serial("Nutzerabläufe 2: weitere produktive Funktionen je Rolle",
       await l.s.getByLabel("Kategorie der Begründung").selectOption({ index: 1 });
       await l.s.getByLabel("Begründung für den Lohnexport trotz Vormonat").fill("Vormonate ohne Zeitdaten vor dem Start des Betriebs");
       await l.s.getByRole("button", { name: "Trotz Vormonat bestätigen" }).click();
+      await dialogBestaetigen(l.s, {
+        titel: "Lohnexport bestätigen",
+        knopf: "Lohnexport bestätigen",
+        text: ["Lohnexport für", "Korrekturprozess"],
+      });
       await expect(l.s.getByText(/Lohnexport bestätigt am/)).toBeVisible();
       /* Korrektur beginnen. */
       await l.s.getByRole("button", { name: "Korrektur beginnen" }).click();

@@ -178,7 +178,7 @@ export function anfrageText(m, datum, dienstId, fehlt) {
     `${fLang(datum)}`,
     `${da ? `${da.name}, ${da.start} bis ${da.ende}${zweiterZeiten(da, " bis ")} Uhr` : dienstId}`,
     da && da.ort ? `Ort: ${da.ort}` : ``,
-    fehlt > 0 ? `Es fehlen ${fehlt} Personen.` : `Verstärkung gesucht.`,
+    fehlt === 1 ? "Es fehlt 1 Person." : fehlt > 1 ? `Es fehlen ${fehlt} Personen.` : `Verstärkung gesucht.`,
     ``,
     `Wer übernehmen kann, bitte kurz zurückmelden.`,
   ].filter(Boolean).join("\n");

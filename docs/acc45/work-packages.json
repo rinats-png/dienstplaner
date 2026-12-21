@@ -3,10 +3,10 @@
   "hinweis": "Einzige maßgebliche Quelle für Pakete, Status, Statusstufen, Aufwand und Abhängigkeiten. Ändern nur hier, danach node werkzeug/acc45-backlog.mjs status-schreiben. Kopfzahlen (anzahl … kritischerPfad) werden erzeugt.",
   "anzahl": 336,
   "statusZaehlung": {
-    "BLOCKED": 104,
-    "READY": 37,
+    "BLOCKED": 98,
+    "READY": 35,
     "IN_PROGRESS": 33,
-    "REVIEW": 15,
+    "REVIEW": 23,
     "INTEGRATED": 139,
     "DONE": 8
   },
@@ -15,8 +15,8 @@
       "pakete": 184,
       "offen": 79,
       "restPT": {
-        "min": 103.62499999999999,
-        "max": 189.44999999999996
+        "min": 100.62499999999999,
+        "max": 183.64999999999998
       }
     },
     "wp19": {
@@ -39,8 +39,8 @@
       "pakete": 62,
       "offen": 38,
       "restPT": {
-        "min": 37.6,
-        "max": 65.60000000000001
+        "min": 34.8,
+        "max": 61.20000000000001
       }
     },
     "extern": {
@@ -53,8 +53,8 @@
     }
   },
   "offenerAufwandPT": {
-    "min": 369.72500000000014,
-    "max": 644.5500000000002
+    "min": 363.9250000000001,
+    "max": 634.3500000000001
   },
   "kritischerPfad": {
     "summe": 54,
@@ -7030,10 +7030,10 @@
       "prio": "P1",
       "aufwandPT": {"min":1,"max":2},
       "abhaengigkeiten": ["REL-1"],
-      "status": "READY",
+      "status": "REVIEW",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
-        "lokalGetestet": {"wert":false,"beleg":null},
+        "implementiert": {"wert":true,"beleg":"Commits 4c151760d, fc124b00e, bebb64106 auf Basis 8352487b0 (Workflow-Härtung, .deploy.lock, fd-9-Sperrübernahme, provenance/sbom)"},
+        "lokalGetestet": {"wert":true,"beleg":"8352487b0 (vitest): deploy-automatik 108/108, deploy-skripte 79/79, edeploy1a-workflows 62/62"},
         "reviewt": {"wert":false,"beleg":null},
         "integriert": {"wert":false,"beleg":null},
         "stagingGeprueft": {"wert":false,"beleg":null},
@@ -7049,7 +7049,7 @@
       "akzeptanz": "eigener PR mit Sicherheitsreview; Workflow-Concurrency; Job release-gate vor vps (Exit ≠ 0 bricht ab); Sperre .deploy.lock auch in ruecksprung.sh/abschalten.sh; Smoke über die Domain als Job-Schritt; Bild nur aus main mit provenance mode=max und SBOM; kein schedule/push",
       "tests": "Unit (Workflow-Strukturtest), shellcheck, betrieb-deploy",
       "dateien": ".github/workflows/deploy.yml, deploy/ruecksprung.sh, deploy/abschalten.sh, pruefungen/",
-      "notiz": "WORKFLOW-PATCHES C+ (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): H-36 und die Workflow-Härtung darf der Koordinator mit unabhängigem Sicherheitsreview selbst vornehmen (eigener PR); Schreibrecht für Workflow-Dateien vorab klären. Abhängigkeit REL-1 erfüllt (REL-1 INTEGRATED, Delta-Review REVIEW-NACHWEIS-2026-11-29). Status bleibt BLOCKED und ist hier nicht geändert: nicht gestartet, Betreiberanteil Workflow-Härtung H-36 (BETREIBERAUFGABEN.md) offen. Workflow-Änderung = eigener PR, Sicherheitsreview Pflicht (Produktionsweg). Aufwand SCHÄTZUNG."
+      "notiz": "WORKFLOW-PATCHES C+ (Betreiberauftrag 11.12.2026 (UMFANG-2, lokal vertraulich abgelegt)): H-36 und die Workflow-Härtung darf der Koordinator mit unabhängigem Sicherheitsreview selbst vornehmen (eigener PR); Schreibrecht für Workflow-Dateien vorab klären. Abhängigkeit REL-1 erfüllt (REL-1 INTEGRATED, Delta-Review REVIEW-NACHWEIS-2026-11-29). Status bleibt BLOCKED und ist hier nicht geändert: nicht gestartet, Betreiberanteil Workflow-Härtung H-36 (BETREIBERAUFGABEN.md) offen. Workflow-Änderung = eigener PR, Sicherheitsreview Pflicht (Produktionsweg). Aufwand SCHÄTZUNG.\nAbgleich 2026-12-21 (W9-FB4-19, Basis 8352487b0): auf REVIEW nachgeführt; Sicherheitsreview, H-36-Betreiberanteil und PR-Integration offen."
     },
     {
       "id": "REL-3",
@@ -7227,10 +7227,10 @@
       "prio": "P3",
       "aufwandPT": {"min":1,"max":1},
       "abhaengigkeiten": ["RST-2"],
-      "status": "BLOCKED",
+      "status": "REVIEW",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
-        "lokalGetestet": {"wert":false,"beleg":null},
+        "implementiert": {"wert":true,"beleg":"Commit 797847c17 auf Basis 8352487b0 (werkzeug/release-notes.mjs, pruefungen/release-notes.test.js)"},
+        "lokalGetestet": {"wert":true,"beleg":"8352487b0 (vitest): release-notes 9/9"},
         "reviewt": {"wert":false,"beleg":null},
         "integriert": {"wert":false,"beleg":null},
         "stagingGeprueft": {"wert":false,"beleg":null},
@@ -7246,7 +7246,7 @@
       "akzeptanz": "Notes (Gruppen, Schalter, Migrationen, bekannte Grenzen) für v4-r1 vollständig für alle PRs des Pakets; Pfadklassen getestet",
       "tests": "Unit (Pfadklassen, Vollständigkeit)",
       "dateien": "werkzeug/release-notes.mjs, pruefungen/",
-      "notiz": "Umfangsklasse: OPTIONAL-WERKZEUG. Prioritätsbegründung: P3: reine Komfortfunktion; Notes lassen sich von Hand erstellen. Status BLOCKED, weil Abhängigkeit RST-2 noch offen ist (gemeinsame Listenlogik). Reviewbedarf: Sonnet. Abweichung von der Analyse-Arbeitspriorität: Die Release-Stillstand-Analyse empfahl „SSOT-Prio P2 wegen G9“; das wäre eine G9-Umgehung und ist laut Betreiber verboten. Die Priorität hier ist fachlich begründet. Quelle: Release-Stillstand-Analyse 2026-11-24 (Abschnitt 7) und Koordinator-Vorgabe 2026-11-24. Aufwand SCHÄTZUNG, nicht gemessen. Konfliktzone (Dateien, nicht im SSOT-Zonenvokabular): werkzeug/."
+      "notiz": "Umfangsklasse: OPTIONAL-WERKZEUG. Prioritätsbegründung: P3: reine Komfortfunktion; Notes lassen sich von Hand erstellen. Status BLOCKED, weil Abhängigkeit RST-2 noch offen ist (gemeinsame Listenlogik). Reviewbedarf: Sonnet. Abweichung von der Analyse-Arbeitspriorität: Die Release-Stillstand-Analyse empfahl „SSOT-Prio P2 wegen G9“; das wäre eine G9-Umgehung und ist laut Betreiber verboten. Die Priorität hier ist fachlich begründet. Quelle: Release-Stillstand-Analyse 2026-11-24 (Abschnitt 7) und Koordinator-Vorgabe 2026-11-24. Aufwand SCHÄTZUNG, nicht gemessen. Konfliktzone (Dateien, nicht im SSOT-Zonenvokabular): werkzeug/.\nAbgleich 2026-12-21 (W9-FB4-19, Basis 8352487b0): auf REVIEW nachgeführt; Review und PR-Integration offen (RST-2 selbst auf REVIEW)."
     },
     {
       "id": "RST-5",
@@ -7368,10 +7368,10 @@
       "aufwandPT": {"min":1,"max":1.5},
       "steuerung": {"stand":"2026-12-07","rang":null,"blockade":null,"schreibbereich":[],"pruefung":"keine","historisch":"Nicht empfohlen: auf den früheren Releaseweg zugeschnitten"},
       "abhaengigkeiten": [],
-      "status": "READY",
+      "status": "REVIEW",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
-        "lokalGetestet": {"wert":false,"beleg":null},
+        "implementiert": {"wert":true,"beleg":"Commit 797847c17 auf Basis 8352487b0 (werkzeug/release-stand.mjs, pruefungen/release-stand.test.js)"},
+        "lokalGetestet": {"wert":true,"beleg":"8352487b0 (vitest): release-stand 7/7"},
         "reviewt": {"wert":false,"beleg":null},
         "integriert": {"wert":false,"beleg":null},
         "stagingGeprueft": {"wert":false,"beleg":null},
@@ -7387,7 +7387,7 @@
       "akzeptanz": "Felder: Integrations-Commit, Kandidat, Staging-Stand, Produktionsstand, seit letztem Release integrierte Änderungen, nächstes freigabefähiges Inkrement, Release-Blockaden, Betreiberhandlungen, Prognose nächster Release, Ergebnis letztes Deployment; Stufen entwickelt/integriert/Staging/produktiv/fachlich freigegeben getrennt; schreibt nie",
       "tests": "Unit (Fixture), Stichprobe Opus",
       "dateien": "werkzeug/release-stand.mjs, pruefungen/",
-      "notiz": "Umfangsklasse: OPTIONAL-WERKZEUG. Prioritätsbegründung: P3: Der Koordinator erstellt den Bericht manuell; das Werkzeug spart nur Zeit. Reviewbedarf: Sonnet + Stichprobe Opus. Abweichung von der Analyse-Arbeitspriorität: Die Release-Stillstand-Analyse empfahl „SSOT-Prio P2 wegen G9“; das wäre eine G9-Umgehung und ist laut Betreiber verboten. Die Priorität hier ist fachlich begründet. Quelle: Release-Stillstand-Analyse 2026-11-24 (Abschnitt 7) und Koordinator-Vorgabe 2026-11-24. Aufwand SCHÄTZUNG, nicht gemessen. Konfliktzone (Dateien, nicht im SSOT-Zonenvokabular): werkzeug/, docs/acc45/AGENTS.md."
+      "notiz": "Umfangsklasse: OPTIONAL-WERKZEUG. Prioritätsbegründung: P3: Der Koordinator erstellt den Bericht manuell; das Werkzeug spart nur Zeit. Reviewbedarf: Sonnet + Stichprobe Opus. Abweichung von der Analyse-Arbeitspriorität: Die Release-Stillstand-Analyse empfahl „SSOT-Prio P2 wegen G9“; das wäre eine G9-Umgehung und ist laut Betreiber verboten. Die Priorität hier ist fachlich begründet. Quelle: Release-Stillstand-Analyse 2026-11-24 (Abschnitt 7) und Koordinator-Vorgabe 2026-11-24. Aufwand SCHÄTZUNG, nicht gemessen. Konfliktzone (Dateien, nicht im SSOT-Zonenvokabular): werkzeug/, docs/acc45/AGENTS.md.\nAbgleich 2026-12-21 (W9-FB4-19, Basis 8352487b0): auf REVIEW nachgeführt; Review (Stichprobe Opus) und PR-Integration offen."
     },
     {
       "id": "FREIGABE-S2",
@@ -7734,10 +7734,10 @@
       "prio": "P2",
       "aufwandPT": {"min":2,"max":4},
       "abhaengigkeiten": ["ABN-A2"],
-      "status": "BLOCKED",
+      "status": "REVIEW",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
-        "lokalGetestet": {"wert":false,"beleg":null},
+        "implementiert": {"wert":"teilweise","beleg":"Commit 68aa06984 (Merge b6ff32423) auf Basis 8352487b0: GLEICHZEITIG_DICHT, Kontingente und Nachweis-Rateschutz; ABNAHME-V4-A2-GLOBALE-GRENZE.md und Betreiberentscheidung R-A2-1R/Grenzwerte offen"},
+        "lokalGetestet": {"wert":true,"beleg":"8352487b0 (vitest): abn-a2-folge 8/8, bremse-lokal 28/28"},
         "reviewt": {"wert":false,"beleg":null},
         "integriert": {"wert":false,"beleg":null},
         "stagingGeprueft": {"wert":false,"beleg":null},
@@ -7753,7 +7753,7 @@
       "akzeptanz": "Je Punkt Entscheidung oder Umsetzung: (5/6) Rateschutz je Person (10 je Person, 25 je Raum, 40 gesamt), (7) Kontingente einladung-ausstellen 30 je Person und einladung-betrieb 40 je Betrieb, (11) GLEICHZEITIG_DICHT, (12) Gleichzeitigkeitstests in pruefungen/bremse-lokal.test.js, (13) Tests einladungsbremse.test.js und einladung-global-grenze.test.js, (14) ABNAHME-V4-A2-GLOBALE-GRENZE.md, (15) G1, G3, G5, X1; R-A2-1R: Betreiber entscheidet Annahme, X1 oder Gewichtung je Betrieb; Review (Opus) und Negativtests",
       "tests": "Unit (Negativtests, Gleichzeitigkeit), Mutationen",
       "dateien": "server/lib/schutz.mjs, server/funktionen/einladung.mjs, server/funktionen/daten.mjs, pruefungen/",
-      "notiz": "Umfangsklasse: SICHERHEIT-QUALITAET.\nPrioritätsbegründung: P2: Der Kernfehler und R-A2-1 sind behoben. Rest R-A2-1R hat die Schwere Niedrig (nur Ausstellen mit Nachweis, höchstens 600 s, nur bei Fehlversuchen aus mindestens 4 Räumen; Zurückziehen, Betreiberwege, Anmelden und Einlösen sind frei). R-A2-2 ist ein Bedienrisiko (Umweg über den Betreiber). Die Grenzwerte sind Betreiberentscheidung.\nDie Grenzwerte 10 je Person, 25 je Raum, 40 gesamt sowie die Kontingente 30 und 40 sind Vorschläge aus PR #277 und eine Betreiberentscheidung; sie sind hier nicht entschieden. R-A2-1R: Der Betreiber entscheidet, ob er den Rest annimmt oder X1 (Gesamtgrenze für Nachweise streichen) bzw. Gewichtung je Betrieb beauftragt; Empfehlung der Bewertung: annehmen bis zu diesem Paket. BLOCKED auf diese Entscheidung. PR #277 nicht in heutiger Form mergen (Konflikt mit #534 in einladung.mjs und package.json); neu aufsetzen auf dem Stand der Integration. Der Umfang 2 bis 4 PT ist grob. ABNAHME-V4-A2-GLOBALE-GRENZE.md liegt nur auf dem Branch von PR #277 und ist ein Lieferobjekt dieses Pakets, nicht in der Integration. Quelle: Auftrag SSOT-Pakete 2 vom 2026-11-25 (Koordinator). Aufwand SCHÄTZUNG, nicht gemessen."
+      "notiz": "Umfangsklasse: SICHERHEIT-QUALITAET.\nPrioritätsbegründung: P2: Der Kernfehler und R-A2-1 sind behoben. Rest R-A2-1R hat die Schwere Niedrig (nur Ausstellen mit Nachweis, höchstens 600 s, nur bei Fehlversuchen aus mindestens 4 Räumen; Zurückziehen, Betreiberwege, Anmelden und Einlösen sind frei). R-A2-2 ist ein Bedienrisiko (Umweg über den Betreiber). Die Grenzwerte sind Betreiberentscheidung.\nDie Grenzwerte 10 je Person, 25 je Raum, 40 gesamt sowie die Kontingente 30 und 40 sind Vorschläge aus PR #277 und eine Betreiberentscheidung; sie sind hier nicht entschieden. R-A2-1R: Der Betreiber entscheidet, ob er den Rest annimmt oder X1 (Gesamtgrenze für Nachweise streichen) bzw. Gewichtung je Betrieb beauftragt; Empfehlung der Bewertung: annehmen bis zu diesem Paket. BLOCKED auf diese Entscheidung. PR #277 nicht in heutiger Form mergen (Konflikt mit #534 in einladung.mjs und package.json); neu aufsetzen auf dem Stand der Integration. Der Umfang 2 bis 4 PT ist grob. ABNAHME-V4-A2-GLOBALE-GRENZE.md liegt nur auf dem Branch von PR #277 und ist ein Lieferobjekt dieses Pakets, nicht in der Integration. Quelle: Auftrag SSOT-Pakete 2 vom 2026-11-25 (Koordinator). Aufwand SCHÄTZUNG, nicht gemessen.\nAbgleich 2026-12-21 (W9-FB4-19, Basis 8352487b0): auf REVIEW nachgeführt; ABNAHME-V4-A2-GLOBALE-GRENZE.md, Opus-Review, Betreiberentscheidung R-A2-1R/Grenzwerte und PR-Integration offen."
     },
     {
       "id": "ABN-S2-b",
@@ -7903,10 +7903,10 @@
       "prio": "P2",
       "aufwandPT": {"min":0.5,"max":1},
       "abhaengigkeiten": ["GATE-EW1"],
-      "status": "BLOCKED",
+      "status": "REVIEW",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
-        "lokalGetestet": {"wert":false,"beleg":null},
+        "implementiert": {"wert":true,"beleg":"Commit 4c151760d auf Basis 8352487b0 (deploy/deploy.sh, deploy/freigabe-lib.sh: endpruefung.digest fail-closed)"},
+        "lokalGetestet": {"wert":true,"beleg":"8352487b0 (vitest): deploy-automatik 108/108 inkl. GATE-DEPLOY-DIGEST"},
         "reviewt": {"wert":false,"beleg":null},
         "integriert": {"wert":false,"beleg":null},
         "stagingGeprueft": {"wert":false,"beleg":null},
@@ -7922,7 +7922,7 @@
       "akzeptanz": "deploy.sh prüft den Digest zusätzlich gegen den Digest der Endprüfung (endpruefung.digest) und weicht nie davon ab; fail-closed; Test mit Attrappe; Änderung unter deploy/ nur mit Sicherheitsreview und Betreiberfreigabe (Forced-Command-Zugang)",
       "tests": "Unit (Attrappe), shellcheck",
       "dateien": "deploy/deploy.sh, deploy/freigabe-lib.sh, pruefungen/",
-      "notiz": "Umfangsklasse: SICHERHEIT-QUALITAET.\nPrioritätsbegründung: P2 für v4-r1: Der erste Wechsel läuft von Hand mit Vier-Augen-Schritt im Runbook, eine Abweichung wird nachträglich erkannt (A-BILD). UNSICHER: Wird P1, bevor ein Wechsel ohne Handschritt (Automatisierung P2-47 Stufe 1 und 2) wirksam wird; dann ist ein falscher Digest der VPS-Liste ohne Handprüfung auslieferbar.\ndeploy/ ist eine Betreiberzone. Kennung L-1 gilt hier für PR #535 und ist nicht die Website-Lücke L-1 aus dem Modul-inert-Audit. Quelle: Auftrag SSOT-Pakete 2 vom 2026-11-25 (Koordinator). Aufwand SCHÄTZUNG, nicht gemessen."
+      "notiz": "Umfangsklasse: SICHERHEIT-QUALITAET.\nPrioritätsbegründung: P2 für v4-r1: Der erste Wechsel läuft von Hand mit Vier-Augen-Schritt im Runbook, eine Abweichung wird nachträglich erkannt (A-BILD). UNSICHER: Wird P1, bevor ein Wechsel ohne Handschritt (Automatisierung P2-47 Stufe 1 und 2) wirksam wird; dann ist ein falscher Digest der VPS-Liste ohne Handprüfung auslieferbar.\ndeploy/ ist eine Betreiberzone. Kennung L-1 gilt hier für PR #535 und ist nicht die Website-Lücke L-1 aus dem Modul-inert-Audit. Quelle: Auftrag SSOT-Pakete 2 vom 2026-11-25 (Koordinator). Aufwand SCHÄTZUNG, nicht gemessen.\nAbgleich 2026-12-21 (W9-FB4-19, Basis 8352487b0): auf REVIEW nachgeführt; Sicherheitsreview, Betreiberfreigabe (deploy/) und PR-Integration offen."
     },
     {
       "id": "GATE-RUECKHALT-AU6",
@@ -8183,10 +8183,10 @@
       "prio": "P2",
       "aufwandPT": {"min":1,"max":1},
       "abhaengigkeiten": ["K4-P1"],
-      "status": "BLOCKED",
+      "status": "REVIEW",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
-        "lokalGetestet": {"wert":false,"beleg":null},
+        "implementiert": {"wert":true,"beleg":"Commit 49e5c1a1c auf Basis 8352487b0 (werkzeug/k4-ablauf.sh, pruefungen/k4-p5-ablauf.test.js)"},
+        "lokalGetestet": {"wert":true,"beleg":"8352487b0 (vitest): k4-p5-ablauf 10/10"},
         "reviewt": {"wert":false,"beleg":null},
         "integriert": {"wert":false,"beleg":null},
         "stagingGeprueft": {"wert":false,"beleg":null},
@@ -8202,7 +8202,7 @@
       "akzeptanz": "Schalter-Vorgaben, feste Reihenfolge, Stopp bei jedem Exit ≠ erwartet, Ausgabe direkt durch den Wrapper aus K4-P1; Docker-Desktop-tauglich; läuft nur lokal beim Betreiber",
       "tests": "Unit (Attrappe), shellcheck",
       "dateien": "werkzeug/, deploy/ nur lesen",
-      "notiz": "Umfangsklasse: SICHERHEIT-QUALITAET.\nPrioritätsbegründung: P2: Der Ablauf ist mit der Ablaufkarte (B.6) auch von Hand möglich; das Skript senkt das Fehlerrisiko.\nK4-Grundregel: Der Betreiber beantwortet die Fragen F-1 bis F-6 selbst; es gelten keine Annahmen. Echtdaten nur in einer gesondert abgesicherten lokalen Umgebung, nie an KI-Dienste, öffentliche Runner, Cloud-Dienste oder öffentliche Repo-Bereiche; öffentliche Runner nur mit synthetischen Daten. Reihenfolge laut Entwurf: P-1, P-3, P-2, P-6, P-4, P-5, P-7/P-8. Quelle: Auftrag SSOT-Pakete 2 vom 2026-11-25 (Koordinator). Aufwand SCHÄTZUNG, nicht gemessen.\nNachtrag 2026-11-25 (Betreiber): Für spätere Kundenmigrationen zurückgestellt (K4 Pfad 0). Nicht gelöscht, nicht herabgestuft."
+      "notiz": "Umfangsklasse: SICHERHEIT-QUALITAET.\nPrioritätsbegründung: P2: Der Ablauf ist mit der Ablaufkarte (B.6) auch von Hand möglich; das Skript senkt das Fehlerrisiko.\nK4-Grundregel: Der Betreiber beantwortet die Fragen F-1 bis F-6 selbst; es gelten keine Annahmen. Echtdaten nur in einer gesondert abgesicherten lokalen Umgebung, nie an KI-Dienste, öffentliche Runner, Cloud-Dienste oder öffentliche Repo-Bereiche; öffentliche Runner nur mit synthetischen Daten. Reihenfolge laut Entwurf: P-1, P-3, P-2, P-6, P-4, P-5, P-7/P-8. Quelle: Auftrag SSOT-Pakete 2 vom 2026-11-25 (Koordinator). Aufwand SCHÄTZUNG, nicht gemessen.\nNachtrag 2026-11-25 (Betreiber): Für spätere Kundenmigrationen zurückgestellt (K4 Pfad 0). Nicht gelöscht, nicht herabgestuft.\nAbgleich 2026-12-21 (W9-FB4-19, Basis 8352487b0): auf REVIEW nachgeführt; Review und PR-Integration offen."
     },
     {
       "id": "K4-P6",
@@ -8211,10 +8211,10 @@
       "prio": "P2",
       "aufwandPT": {"min":0.25,"max":0.25},
       "abhaengigkeiten": ["K4-P1"],
-      "status": "BLOCKED",
+      "status": "REVIEW",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
-        "lokalGetestet": {"wert":false,"beleg":null},
+        "implementiert": {"wert":true,"beleg":"Commit 49e5c1a1c auf Basis 8352487b0 (docs/acc45/vorlagen/migration-bericht.md, migration-bericht.schema.json, werkzeug/migration-bericht-pruefen.mjs)"},
+        "lokalGetestet": {"wert":true,"beleg":"8352487b0 (vitest): k4-p6-migration-bericht 9/9"},
         "reviewt": {"wert":false,"beleg":null},
         "integriert": {"wert":false,"beleg":null},
         "stagingGeprueft": {"wert":false,"beleg":null},
@@ -8230,7 +8230,7 @@
       "akzeptanz": "Vorlage nach Ablaufkarte B.6 plus JSON-Schema; Prüfer lehnt Klarnamen-Muster ab; Test",
       "tests": "Unit",
       "dateien": "docs/acc45/vorlagen/, pruefungen/",
-      "notiz": "Umfangsklasse: TECHN-ABHAENGIGKEIT.\nPrioritätsbegründung: P2: Vorlage; sie blockiert nichts außer der Form des Berichts.\nK4-Grundregel: Der Betreiber beantwortet die Fragen F-1 bis F-6 selbst; es gelten keine Annahmen. Echtdaten nur in einer gesondert abgesicherten lokalen Umgebung, nie an KI-Dienste, öffentliche Runner, Cloud-Dienste oder öffentliche Repo-Bereiche; öffentliche Runner nur mit synthetischen Daten. Reihenfolge laut Entwurf: P-1, P-3, P-2, P-6, P-4, P-5, P-7/P-8. Quelle: Auftrag SSOT-Pakete 2 vom 2026-11-25 (Koordinator). Aufwand SCHÄTZUNG, nicht gemessen.\nNachtrag 2026-11-25 (Betreiber): Umfang auf den tatsächlich erforderlichen Teil für v4-r1 begrenzt (K4 Pfad 0: Neustart-Nachweis statt Altbestandsbericht); Rest für spätere Kundenmigrationen."
+      "notiz": "Umfangsklasse: TECHN-ABHAENGIGKEIT.\nPrioritätsbegründung: P2: Vorlage; sie blockiert nichts außer der Form des Berichts.\nK4-Grundregel: Der Betreiber beantwortet die Fragen F-1 bis F-6 selbst; es gelten keine Annahmen. Echtdaten nur in einer gesondert abgesicherten lokalen Umgebung, nie an KI-Dienste, öffentliche Runner, Cloud-Dienste oder öffentliche Repo-Bereiche; öffentliche Runner nur mit synthetischen Daten. Reihenfolge laut Entwurf: P-1, P-3, P-2, P-6, P-4, P-5, P-7/P-8. Quelle: Auftrag SSOT-Pakete 2 vom 2026-11-25 (Koordinator). Aufwand SCHÄTZUNG, nicht gemessen.\nNachtrag 2026-11-25 (Betreiber): Umfang auf den tatsächlich erforderlichen Teil für v4-r1 begrenzt (K4 Pfad 0: Neustart-Nachweis statt Altbestandsbericht); Rest für spätere Kundenmigrationen.\nAbgleich 2026-12-21 (W9-FB4-19, Basis 8352487b0): auf REVIEW nachgeführt; Review und PR-Integration offen."
     },
     {
       "id": "K4-P7",
@@ -8611,7 +8611,7 @@
       "abhaengigkeiten": [],
       "status": "IN_PROGRESS",
       "stufen": {
-        "implementiert": {"wert":true,"beleg":"Scheibe 1 a29b4322; Review: nicht produktiv einsetzbar"},
+        "implementiert": {"wert":true,"beleg":"Scheiben 1-3 (a29b43225, 29c53ccfd, 225b5d227, 30bdcc64d, c8f289c5e, 4479990e0) sowie E-DEPLOY-1a (63b4fb943) auf Basis 8352487b0"},
         "lokalGetestet": {"wert":false,"beleg":null},
         "reviewt": {"wert":false,"beleg":null},
         "integriert": {"wert":false,"beleg":null},
@@ -8628,7 +8628,7 @@
       "akzeptanz": "Architektur und Bedrohungsmodell der Berechtigungstrennung prüfen und fertigstellen",
       "tests": "",
       "dateien": "docs/acc45/E-DEPLOY-1-ENTWURF-2026-12-07.md",
-      "notiz": "Scheibe 2 läuft. Pflichtpunkte vor jeder Installation im Kurzstand; tor/ wie geschützt behandeln."
+      "notiz": "Scheibe 2 läuft. Pflichtpunkte vor jeder Installation im Kurzstand; tor/ wie geschützt behandeln.\nAbgleich 2026-12-21 (W9-FB4-19, Basis 8352487b0): Scheibe 2/3, Restbefunde und E-DEPLOY-1a im Code; edeploy1a-workflows 62/62 grün. Bleibt IN_PROGRESS: edeploy1-freigabetor in Sandbox wegen /tmp-uid 65534 nicht grün, Erprobung AP7, Review AP8 und Installation offen."
     },
     {
       "id": "E-DEPLOY-3",
@@ -9073,10 +9073,10 @@
       "aufwandPT": {"min":0.5,"max":2},
       "steuerung": {"stand":"2026-12-07","rang":null,"blockade":null,"schreibbereich":["pruefungen/w218-orakel-schreibwege.test.js","pruefungen/basis/","docs/acc45/N14-ORAKEL.md"],"pruefung":"sonnet"},
       "abhaengigkeiten": ["W228"],
-      "status": "BLOCKED",
+      "status": "REVIEW",
       "stufen": {
-        "implementiert": {"wert":false,"beleg":null},
-        "lokalGetestet": {"wert":false,"beleg":null},
+        "implementiert": {"wert":true,"beleg":"Commits f9a0fe5f1, 7f7be42a6, 2b7aad0e2, 5581f143a, 4c189038f und W3B-N14-REST auf Basis 8352487b0 (docs/acc45/N14-ORAKEL.md Abschnitt 7)"},
+        "lokalGetestet": {"wert":true,"beleg":"8352487b0 (vitest): w218-orakel-rest 46/46, speicherfaelle-n14 16/16, put-vorgang-n14 9/9"},
         "reviewt": {"wert":false,"beleg":null},
         "integriert": {"wert":false,"beleg":null},
         "stagingGeprueft": {"wert":false,"beleg":null},
@@ -9092,7 +9092,7 @@
       "akzeptanz": "N-14 Rest: 409-Wege, Größengrenzen, Abbrüche, weitere Rollen (Backlog a6)",
       "tests": "",
       "dateien": "pruefungen/w218-orakel-schreibwege.test.js, pruefungen/basis/, docs/acc45/N14-ORAKEL.md",
-      "notiz": ""
+      "notiz": "Abgleich 2026-12-21 (W9-FB4-19, Basis 8352487b0): auf REVIEW nachgeführt; Review, PR-Integration und weitere Schalterkombinationen (Abschnitt 4 Nr. 6) offen."
     },
     {
       "id": "WP40-TEXTABSTAND",

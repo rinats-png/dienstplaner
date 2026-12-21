@@ -1,5 +1,5 @@
 import { getStore } from "../lib/ablage.mjs";
-import { bremse, vermerkeZuruecknehmen, eigeneVermerkeZuruecknehmen, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { bremse, vermerkeZuruecknehmen, eigeneVermerkeZuruecknehmen, kennung, kennungPerson, kennungNachweisPerson, kennungBetrieb, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { einladungNachweisOhneGesamt, zugangZweiteLeitungAn } from "../lib/schalter.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { raumTor, raumGesperrtAntwort, RaumNichtFreiFehler } from "../lib/loeschbuch.mjs";
@@ -180,6 +180,14 @@ export default async (req) => {
             await protokoll("einladung", k, "gebremst", bn.grund);
             return zuVielAntwort(bn.wartet);
           }
+          /* ABN-A2-Folge: zusätzlicher fail-closed Rateschutz je Person bzw. Konto (raumübergreifend bei Kontositzung),
+             ohne den Raumzähler `einladung-nachweis` aufzuweichen. */
+          const bnp = await bremse("einladung-nachweis-person", kennungNachweisPerson(s));
+          if (!bnp.frei) {
+            await vermerkeZuruecknehmen(bn);
+            await protokoll("einladung", k, "gebremst", bnp.grund);
+            return zuVielAntwort(bnp.wartet);
+          }
         }
         const bz = await bremse("einladung", k);
         if (!bz.frei) {
@@ -197,6 +205,20 @@ export default async (req) => {
           await protokoll("einladung", k, "abgewiesen", f.grund, wer);
           return antwort({ fehler: f.fehler, ...("bestaetigung" in f ? { bestaetigung: f.bestaetigung } : {}) },
             f.status);
+        }
+        /* ABN-A2-Folge: zusätzliche fail-closed Ausstellkontingente je Person und je Betrieb (429 + Retry-After),
+           ohne die Raumgrenze `einladung` (10/600 s) aufzuweichen. */
+        const ba = await bremse("einladung-ausstellen", kennungPerson(s));
+        if (!ba.frei) {
+          if (mitZweit) await vermerkeZuruecknehmen(bn);
+          await protokoll("einladung", k, "gebremst", ba.grund);
+          return zuVielAntwort(ba.wartet);
+        }
+        const bb = await bremse("einladung-betrieb", kennungBetrieb(s));
+        if (!bb.frei) {
+          if (mitZweit) await vermerkeZuruecknehmen(bn);
+          await protokoll("einladung", k, "gebremst", bb.grund);
+          return zuVielAntwort(bb.wartet);
         }
         if (pfad === "/api/einladung/faktorcode") {
           /* E-16: Ersteinrichtungscode für ein Konto. Der Klartext nur in der Antwort (no-store), nie im Protokoll. */

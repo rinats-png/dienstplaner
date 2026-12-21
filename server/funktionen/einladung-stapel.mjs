@@ -1,5 +1,5 @@
 import { getStore } from "../lib/ablage.mjs";
-import { bremse, vermerkeZuruecknehmen, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { bremse, vermerkeZuruecknehmen, kennungNachweisPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { einladungNachweisOhneGesamt, einladungStapelAn } from "../lib/schalter.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { einladungRechtePruefen, frischeBestaetigung } from "../lib/einladungen.mjs";
@@ -33,8 +33,10 @@ const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
 async function rumpfLesen(req) {
   if (Number(req.headers.get("content-length") || 0) > RUMPF_MAX) return { antwort: antwort({ fehler: "Anfrage zu groß." }, 413) };
   let text;
-  try { text = await req.text(); } catch { text = ""; }
-  if (text.length > RUMPF_MAX) return { antwort: antwort({ fehler: "Anfrage zu groß." }, 413) };
+  try { text = await req.text(); } catch {
+    return { antwort: antwort({ fehler: "Die Anfrage konnte nicht vollständig gelesen werden." }, 400) };
+  }
+  if (Buffer.byteLength(text, "utf8") > RUMPF_MAX) return { antwort: antwort({ fehler: "Anfrage zu groß." }, 413) };
   try {
     const daten = JSON.parse(text || "{}");
     if (!daten || typeof daten !== "object" || Array.isArray(daten)) return { antwort: antwort({ fehler: "Der Rumpf muss ein JSON-Objekt sein." }, 400) };
@@ -96,6 +98,12 @@ export default async (req) => {
         await vermerkeZuruecknehmen({ zurueck: bn.vermerke });
         await protokoll("einladung", k, "gebremst", bn.grund);
         return zuVielAntwort(bn.wartet);
+      }
+      const bnp = await bremse("einladung-nachweis-person", kennungNachweisPerson(s));
+      if (!bnp.frei) {
+        await vermerkeZuruecknehmen(bn);
+        await protokoll("einladung", k, "gebremst", bnp.grund);
+        return zuVielAntwort(bnp.wartet);
       }
     }
     const bz = await bremse("einladung", k);

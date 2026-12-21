@@ -3,7 +3,7 @@ import { schichtmodellWirkungAn, schichtmodellWirkungAb, schichtmodellWirkungAbR
   schichtmodellWirkungBetriebStichtag } from "../lib/schalter.mjs";
 import { smtpStatus } from "../lib/post-smtp.mjs";
 import { getStore } from "../lib/ablage.mjs";
-import { randomBytes } from "node:crypto";
+import { randomInt } from "node:crypto";
 import { istProduktion } from "../lib/umgebung.mjs";
 import { mailbestaetigungWarnung } from "../lib/mailbestaetigung.mjs";
 import { rollenPflicht, rollenPflichtUnerwartet } from "../lib/betreiber-zweifaktor.mjs";
@@ -762,9 +762,9 @@ export default async (req) => {
     }
   }
 
-  // Zugangscode in gut vorlesbarer Form: vier Blöcke, keine verwechselbaren Zeichen
+  // Zugangscode in gut vorlesbarer Form: drei Blöcke à vier Zeichen, keine verwechselbaren Zeichen
   const alphabet = "ACDEFGHJKLMNPQRTUVWXY34679";
-  const block = () => Array.from(randomBytes(4)).map((b) => alphabet[b % alphabet.length]).join("");
+  const block = () => Array.from({ length: 4 }, () => alphabet[randomInt(alphabet.length)]).join("");
   const code = `${block()}-${block()}-${block()}`;
 
   const s = s0;

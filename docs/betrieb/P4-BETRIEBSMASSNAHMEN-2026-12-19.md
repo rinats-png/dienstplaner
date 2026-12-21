@@ -77,6 +77,7 @@ node werkzeug/datenschutzlauf-zaehlvorschau.mjs <SICHERUNG_ODER_KOPIE> --stichta
    ```
 3. **Ausgangscodes:** `0` = synchron/geschrieben, `1` = Prüffehler (beschädigter Datensatz/Hashkette, nichts überschrieben), `2` = Konfigurationsfehler (fehlende Umgebungsvariable oder Überlappung), `3` = Abweichung zu bestehendem Anker (nie still überschreiben).
 4. **Anschluss:** Löschbuch (`loeschungen.json`) und Widerrufbücher werden über das eigene restic-Verfahren (`deploy/sicherung/widerrufbuch-sicherung.sh`) getrennt von der Anwendungsablage gesichert; Wiederherstellungen nach Löschungen fail-closed gegen das Buch prüfen.
+5. **Bestandsinstallationen (FB4-04, Pflichtverankerung):** Seit der verpflichtenden Ankerprüfung bei gesetztem `CENTRIC_ZUSTAND` liefern bestehende Installationen mit nicht-leerem `regelregister:stand` ohne `regelregister-anker.json` fail-closed `503 REGISTER_UNGUELTIG` auf `/api/regelregister*` (auch lesend), bis `werkzeug/anker-initialisieren.mjs --schreiben` vor oder unmittelbar mit dem Rollout ausgeführt wurde. Erstschreibungen auf leeren Registern legen den Anker automatisch atomar (`0600`) an.
 
 ## 5. Überwachung Sicherungsschlüssel-Ablauf
 

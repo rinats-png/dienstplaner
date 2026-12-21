@@ -465,7 +465,6 @@ for (const profil of PROFILE) {
       "/api/registrierung/angebot",
       "/api/einladung/stapel",
       "/api/klaerungsbericht",
-      "/kalender/umstellung",
       "/api/vertragsunterlagen",
       "/api/selbstbuchung",
       "/api/lohnfreigabe-wartend",

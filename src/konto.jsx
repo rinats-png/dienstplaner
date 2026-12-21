@@ -19,8 +19,10 @@ const feldStil = (F, fehler) => ({ width: "100%", padding: "11px 13px", fontSize
   boxSizing: "border-box", border: `1px solid ${fehler ? F.danger : F.line}`, fontFamily: "inherit", background: F.bg, color: F.text });
 const labelStil = (F) => ({ display: "block", fontSize: 12.5, fontWeight: 600, color: F.dim, margin: "12px 0 6px" });
 const knopfStil = (F, aktiv) => ({ marginTop: 16, width: "100%", padding: "12px 16px", fontSize: 14.5, fontWeight: 600,
-  borderRadius: "var(--v4-r-pille)", border: "none", fontFamily: "inherit", cursor: aktiv ? "pointer" : "default",
-  background: aktiv ? F.accent : F.lineStark, color: F.aufAkzent });
+  borderRadius: "var(--v4-r-pille)", border: aktiv ? "1px solid transparent" : `1px solid var(--v4-line, ${F.line})`,
+  fontFamily: "inherit", cursor: aktiv ? "pointer" : "not-allowed",
+  background: aktiv ? `var(--v4-accent, ${F.accent})` : `var(--v4-flaeche-still, ${F.flaecheStill || F.bg})`,
+  color: aktiv ? `var(--v4-auf-akzent, ${F.aufAkzent})` : `var(--v4-dim, ${F.dim})` });
 const verweisStil = (F) => ({ border: "none", background: "transparent", color: F.accent, fontFamily: "inherit",
   fontSize: 13.5, fontWeight: 600, cursor: "pointer", padding: "12px 0 0", display: "block", textAlign: "left" });
 
@@ -197,7 +199,7 @@ export function PasswortVergessen({ F = C, api = K, emailVorgabe = "", onZurueck
 }
 
 /* ------------------------- Anmeldung und Arbeitsbereich ------------------------- */
-export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.location.replace("/") }) {
+export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.location.replace("/"), onTitel = null }) {
   const [stand, setStand] = useState({ art: "pruefen" });   // pruefen | maske | vergessen | angemeldet
   const [email, setEmail] = useState("");
   const [passwort, setPasswort] = useState("");
@@ -272,6 +274,15 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
     catch (x) { setFehler(x.message); }
     finally { setLaeuft(false); }
   };
+
+  const anmeldeTitel = stand.art === "vergessen" ? "Passwort vergessen"
+    : stand.art === "angemeldet" && faktor ? "Zweiten Faktor einrichten"
+      : stand.art === "angemeldet" && stand.liste.length === 0 ? "Konto"
+        : stand.art === "angemeldet" ? "Arbeitsbereich wählen"
+          : "Mit E-Mail anmelden";
+  useEffect(() => {
+    if (onTitel) onTitel(anmeldeTitel);
+  }, [onTitel, anmeldeTitel]);
 
   if (stand.art === "vergessen")
     return <PasswortVergessen F={F} api={api} emailVorgabe={email.trim()} onZurueck={() => setStand({ art: "maske" })} />;
@@ -615,6 +626,10 @@ export function WiederherstellungNeu({ F = C, api = K, email }) {
 /** Aufklappbarer Bereich unter der Code-Anmeldung: Anmelden mit E-Mail oder Registrieren. */
 export function KontoEinstieg({ F = C, api = K, start = null, hinweis = null, onCode = null }) {
   const [modus, setModus] = useState(start === "registrieren" ? null : start);   // null | "anmelden" | "registrieren"
+  const [anmeldeTitel, setAnmeldeTitel] = useState("Mit E-Mail anmelden");
+  useEffect(() => {
+    if (modus !== "anmelden") setAnmeldeTitel("Mit E-Mail anmelden");
+  }, [modus]);
   /* SELBSTSTART-1: Die Registrierung wird nur angeboten, wenn der Server sie anbietet (Schalter an UND Rechtstextstand
      freigegeben). Bis zur Antwort und bei jeder anderen Antwort gibt es weder Verweis noch Formular. */
   const [angebot, setAngebot] = useState(null);
@@ -637,9 +652,9 @@ export function KontoEinstieg({ F = C, api = K, start = null, hinweis = null, on
         </div>
       ) : (
         <div style={{ border: `1px solid ${F.line}`, borderRadius: "var(--v4-r-gross)", padding: "18px 20px" }}>
-          <div style={{ fontSize: 16, fontWeight: 640 }}>{modus === "anmelden" ? "Mit E-Mail anmelden" : angebot && angebot.demo === true ? "Demo-Konto registrieren" : "Konto registrieren"}</div>
+          <div style={{ fontSize: 16, fontWeight: 640 }}>{modus === "anmelden" ? anmeldeTitel : angebot && angebot.demo === true ? "Demo-Konto registrieren" : "Konto registrieren"}</div>
           {hinweis && <Hinweis F={F}><span role="status" data-sitzungsende="">{hinweis}</span></Hinweis>}
-          {modus === "anmelden" ? <KontoAnmelden F={F} api={api} />
+          {modus === "anmelden" ? <KontoAnmelden F={F} api={api} onTitel={setAnmeldeTitel} />
             : angebot && angebot.demo === true ? <DemoRegistrieren F={F} api={api} angebot={angebot} onAnmelden={() => setModus("anmelden")} /> : <Registrieren F={F} api={api} angebot={angebot} onAnmelden={() => setModus("anmelden")} />}
           <div style={{ display: "flex", gap: 18, flexWrap: "wrap" }}>
             {(modus === "registrieren" || mitRegistrierung) && (
@@ -694,7 +709,7 @@ export function VerifizierenSeite({ F = C, api = K, onFertig }) {
   };
 
   return (
-    <div style={{ background: F.flaeche || F.bg, border: `1px solid ${F.line}`, borderRadius: "var(--v4-r-gross)", padding: 32, maxWidth: 430 }}
+    <div style={{ background: F.flaeche || F.bg, border: `1px solid ${F.line}`, borderRadius: "var(--v4-r-gross)", padding: 32, maxWidth: 430, margin: "0 auto", boxSizing: "border-box" }}
       data-verifizieren={schritt}>
       <h1 style={{ fontSize: 26, fontWeight: 300, letterSpacing: "-.04em", margin: "0 0 10px" }}>
         {schritt === "passwort" ? "Passwort festlegen" : schritt === "fertig" || schritt === "bestaetigt" ? "Fertig" : "E-Mail-Adresse bestätigen"}</h1>
@@ -761,7 +776,7 @@ export function ZuruecksetzenSeite({ F = C, api = K, onFertig }) {
   };
 
   return (
-    <div style={{ background: F.flaeche || F.bg, border: `1px solid ${F.line}`, borderRadius: "var(--v4-r-gross)", padding: 32, maxWidth: 430 }}
+    <div style={{ background: F.flaeche || F.bg, border: `1px solid ${F.line}`, borderRadius: "var(--v4-r-gross)", padding: 32, maxWidth: 430, margin: "0 auto", boxSizing: "border-box" }}
       data-zuruecksetzen={schritt}>
       <h1 style={{ fontSize: 26, fontWeight: 300, letterSpacing: "-.04em", margin: "0 0 10px" }}>
         {schritt === "fertig" ? "Fertig" : "Neues Passwort festlegen"}</h1>

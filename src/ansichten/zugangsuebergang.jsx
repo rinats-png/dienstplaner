@@ -13,6 +13,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as SP from "../speicher.js";
 import { Btn, Card, CardHead, Inp, Lab, Pill, Sel } from "../ui/bausteine.jsx";
+import { Fenster } from "./fenster.jsx";
 import { BESTAETIGUNG } from "./einladungen.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
@@ -44,13 +45,18 @@ function BrGeltung({ br, api, nachher, alleErlaubt = true }) {
   const [laeuft, setLaeuft] = useState(false);
   const laeuftRef = useRef(false);
   const [fehler, setFehler] = useState(null);
+  const [zielWahl, setZielWahl] = useState(null);
   const ziel = useFokusZurueck(laeuft);
-  const setzen = async (c, wert, auswahl) => {
+  const setzen = (c, wert, auswahl) => {
     if (laeuftRef.current || !wert || !c.kennung) return;
-    if (typeof window !== "undefined" && window.confirm
-      && !window.confirm(`Geltungsbereich des Betriebsratszugangs …${c.kennung} festlegen? Wer ihn gerade nutzt, wird abgemeldet.`)) return;
+    setZielWahl({ c, wert, auswahl });
+  };
+  const ausfuehren = async () => {
+    if (laeuftRef.current || !zielWahl) return;
+    const { c, wert, auswahl } = zielWahl;
+    setZielWahl(null);
     /* Die Auswahl ist während des Laufs deaktiviert: danach geht der Fokus an sie zurück. */
-    ziel.current = () => (auswahl.isConnected ? auswahl : null);
+    ziel.current = () => (auswahl && auswahl.isConnected ? auswahl : null);
     laeuftRef.current = true;
     setLaeuft(true); setFehler(null);
     try { await api.brEinheitSetzen({ kennung: c.kennung, einheit: wert }); if (nachher) await nachher(); }
@@ -84,6 +90,26 @@ function BrGeltung({ br, api, nachher, alleErlaubt = true }) {
         </tbody>
       </table>
       {fehler && <Rand><p role="alert" className="leise">{fehler}</p></Rand>}
+      {zielWahl && (
+        <Fenster titel="Geltungsbereich festlegen?" breit={460} onClose={() => {
+          const auswahl = zielWahl.auswahl;
+          setZielWahl(null);
+          if (auswahl && auswahl.isConnected) auswahl.focus();
+        }}>
+          <div className="c15-dialog-koerper">
+            <p className="leise c15-dialog-absatz">
+              {`Geltungsbereich des Betriebsratszugangs …${zielWahl.c.kennung} festlegen? Wer ihn gerade nutzt, wird abgemeldet.`}
+            </p>
+            <div className="c15-dialog-fuss">
+              <Btn kind="quiet" onClick={() => {
+                const auswahl = zielWahl.auswahl;
+                setZielWahl(null);
+                if (auswahl && auswahl.isConnected) auswahl.focus();
+              }}>Abbrechen</Btn>
+              <Btn kind="primary" onClick={ausfuehren}>Festlegen</Btn>
+            </div>
+          </div>
+        </Fenster>)}
     </Card>);
 }
 
@@ -205,6 +231,7 @@ export function VertretungBenennungen({ api = SP, vorgabe = null }) {
   const [neu, setNeu] = useState(null);           // die eben angelegte Benennung samt Zugangscode (einmal gezeigt)
   const [nachholen, setNachholen] = useState(null);
   const [wegId, setWegId] = useState("");         // Kennung des Rückrufwegs, die der Betreiber der Leitung nennt
+  const [widerspruchZiel, setWiderspruchZiel] = useState(null);
   const statusRef = useRef(null);
   const ziel = useFokusZurueck(laeuft);
   const laden = async () => {
@@ -217,10 +244,9 @@ export function VertretungBenennungen({ api = SP, vorgabe = null }) {
   };
   useEffect(() => { if (!vorgabe) laden(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const ausfuehren = async (aktion, id = null) => {
+  const ausfuehren = async (aktion, id = null, bestaetigt = false) => {
     if (laeuftRef.current) return;
-    if (aktion === "widersprechen" && typeof window !== "undefined" && window.confirm
-      && !window.confirm(`Der Benennung ${id} widersprechen? Sie zählt danach nie mehr, ihr Zugangscode wird gesperrt.`)) return;
+    if (aktion === "widersprechen" && !bestaetigt) { setWiderspruchZiel(id); return; }
     const best = frage && frage.aktion === aktion && frage.id === id && antwort.trim() ? { [frage.art]: antwort.trim() } : undefined;
     ziel.current = () => statusRef.current;
     laeuftRef.current = true;
@@ -307,6 +333,22 @@ export function VertretungBenennungen({ api = SP, vorgabe = null }) {
         <p role="status" className="leise" tabIndex={-1} ref={statusRef}>{meldung}</p>
         {fehler && <p role="alert" className="leise">{fehler}</p>}
       </Rand>
+      {widerspruchZiel && (
+        <Fenster titel="Benennung widersprechen?" breit={460} onClose={() => setWiderspruchZiel(null)}>
+          <div className="c15-dialog-koerper">
+            <p className="leise c15-dialog-absatz">
+              {`Der Benennung ${widerspruchZiel} widersprechen? Sie zählt danach nie mehr, ihr Zugangscode wird gesperrt.`}
+            </p>
+            <div className="c15-dialog-fuss">
+              <Btn kind="quiet" onClick={() => setWiderspruchZiel(null)}>Abbrechen</Btn>
+              <Btn kind="danger" onClick={() => {
+                const id = widerspruchZiel;
+                setWiderspruchZiel(null);
+                ausfuehren("widersprechen", id, true);
+              }}>Widersprechen</Btn>
+            </div>
+          </div>
+        </Fenster>)}
     </Card>);
 }
 
@@ -332,6 +374,7 @@ export function ZugangsUebergang({ sitz, api = SP, oeffnePerson, vorgabe = null 
   const [laeuft, setLaeuft] = useState(false);
   const laeuftRef = useRef(false);
   const [meldung, setMeldung] = useState("");
+  const [sperrZiel, setSperrZiel] = useState(null);
   const ziel = useFokusZurueck(laeuft);
   const statusRef = useRef(null);
 
@@ -367,10 +410,7 @@ export function ZugangsUebergang({ sitz, api = SP, oeffnePerson, vorgabe = null 
   const sperren = async (c, knopf) => {
     if (laeuftRef.current) return;
     /* Mit der Zeile verschwindet der Knopf: dann die Meldung (nicht der nächste „Sperren“-Knopf). */
-    ziel.current = () => (knopf.isConnected ? knopf : statusRef.current);
-    const rolle = ROLLENBEZEICHNUNG[c.rolle] || c.rolle;
-    if (typeof window !== "undefined" && window.confirm
-      && !window.confirm(`Gemeinsamen Code (${rolle}, Kennung …${c.kennung}) jetzt sperren? Wer ihn noch nutzt, ist danach abgemeldet.`)) return;
+    ziel.current = () => (knopf && knopf.isConnected ? knopf : statusRef.current);
     laeuftRef.current = true;
     setLaeuft(true); setFehler(null); setMeldung("");
     try { await api.zugangSperren({ kennung: c.kennung }); await laden(); setMeldung(`Gemeinsamer Code …${c.kennung} gesperrt.`); }
@@ -407,7 +447,7 @@ export function ZugangsUebergang({ sitz, api = SP, oeffnePerson, vorgabe = null 
                 <td style={NUM}>{c.kennung ? `…${c.kennung}` : "älterer Code"}</td>
                 <td style={{ textAlign: "right" }}>
                   {c.person && oeffnePerson && personVon(c.person) && <Btn size="sm" onClick={() => oeffnePerson(personVon(c.person).id)}>Person öffnen</Btn>}{" "}
-                  {c.kennung ? <Btn size="sm" disabled={laeuft} onClick={(e) => sperren(c, e.currentTarget)}>Sperren</Btn> : null}</td>
+                  {c.kennung ? <Btn size="sm" disabled={laeuft} onClick={(e) => { if (!laeuftRef.current) setSperrZiel({ c, knopf: e.currentTarget }); }}>Sperren</Btn> : null}</td>
               </tr>))}
           </tbody>
         </table>
@@ -422,6 +462,22 @@ export function ZugangsUebergang({ sitz, api = SP, oeffnePerson, vorgabe = null 
             </li>))}
         </ol>
       </div>
+      {sperrZiel && (
+        <Fenster titel="Gemeinsamen Code sperren?" breit={460} onClose={() => setSperrZiel(null)}>
+          <div className="c15-dialog-koerper">
+            <p className="leise c15-dialog-absatz">
+              {`Gemeinsamen Code (${ROLLENBEZEICHNUNG[sperrZiel.c.rolle] || sperrZiel.c.rolle}, Kennung …${sperrZiel.c.kennung}) jetzt sperren? Wer ihn noch nutzt, ist danach abgemeldet.`}
+            </p>
+            <div className="c15-dialog-fuss">
+              <Btn kind="quiet" onClick={() => setSperrZiel(null)}>Abbrechen</Btn>
+              <Btn kind="danger" onClick={() => {
+                const { c, knopf } = sperrZiel;
+                setSperrZiel(null);
+                sperren(c, knopf);
+              }}>Code sperren</Btn>
+            </div>
+          </div>
+        </Fenster>)}
     </Card>
     {brKarten}</>);
 }

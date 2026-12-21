@@ -211,7 +211,6 @@ const SCHALTER_AUS_404 = new Set([
   "/api/registrierung/angebot",
   "/api/einladung/stapel",
   "/api/klaerungsbericht",
-  "/kalender/umstellung",
   "/api/vertragsunterlagen",
   "/api/selbstbuchung",
 ]);
@@ -246,14 +245,14 @@ function morgenVon(heuteTag) {
       + Preisrechner 2026-12-11 (Desktop 1280x800 & Mobil 390x844)
    ========================================================================== */
 test("1. Industrie (Desktop + Mobil): anlagen, maschinenqual, kontimodelle, KontiGruppenZuordnung & Preisrechner 2026-12-11", async ({ browser }) => {
-  // Preisrechner 2026-12-11 (server/lib/preise.mjs)
-  expect(AKTUELLE_PREISVERSION).toBe("2026-12-11");
+  // Aktuelle Preisversion 2026-12-19 (server/lib/preise.mjs) + historischer Vertragstest 2026-12-11
+  expect(AKTUELLE_PREISVERSION).toBe("2026-12-19");
   const pv = preisversion(AKTUELLE_PREISVERSION);
-  expect(pv.tarife.find((t) => t.id === "basis")?.grund).toBe(69);
-  expect(pv.tarife.find((t) => t.id === "pro")?.grund).toBe(159);
+  expect(pv.tarife.find((t) => t.id === "basis")?.grund).toBe(79);
+  expect(pv.tarife.find((t) => t.id === "pro")?.grund).toBe(199);
   const ent = pv.tarife.find((t) => t.id === "enterprise");
-  expect(ent?.grund).toBe(299);
-  expect(ent?.paketeInklusive).toBe(1);
+  expect(ent?.grund).toBe(379);
+  expect(ent?.paketeInklusive).toBe(2);
   expect(pv.pakete).toEqual({ sicherheit: 79, pflege: 39, klinik: 129, industrie: 59 });
   expect(pv.paketEnthaelt).toEqual({ klinik: ["pflege"] });
   const rEnt = preisRechnen("2026-12-11", { tarif: "enterprise", planer: 8, standortPersonen: [20], pakete: ["klinik", "pflege"] });
@@ -348,11 +347,11 @@ test("1. Industrie (Desktop + Mobil): anlagen, maschinenqual, kontimodelle, Kont
   const btFehler = fehlerSammler(btPage);
   await anmelden(btPage, "bt");
   await geheZu(btPage, "Tarife");
-  await expect(btPage.locator("main")).toContainText("Preisversion 2026-12-11");
-  await expect(btPage.locator("main")).toContainText("69");
-  await expect(btPage.locator("main")).toContainText("159");
-  await expect(btPage.locator("main")).toContainText("299");
-  await expect(btPage.locator("main")).toContainText("1 Branchenpaket inklusive");
+  await expect(btPage.locator("main")).toContainText("Preisversion 2026-12-19");
+  await expect(btPage.locator("main")).toContainText("79");
+  await expect(btPage.locator("main")).toContainText("199");
+  await expect(btPage.locator("main")).toContainText("379");
+  await expect(btPage.locator("main")).toContainText("2 Branchenpakete nach Wahl inklusive");
   await keinUeberlauf(btPage, "Betreiber Tarife Desktop");
   await btPage.setViewportSize(MOBIL);
   await btPage.waitForTimeout(250);

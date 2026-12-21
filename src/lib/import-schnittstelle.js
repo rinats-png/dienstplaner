@@ -4,7 +4,9 @@
    Stand: Der Endpunkt /api/import (IMP-3) liegt hinter dem Serverschalter CENTRIC_IMPORT_AKTIV (Vorgabe aus:
    dann 404, siehe server/lib/schalter.mjs); den setzt der Betreiber in der Produktions-.env. Die Oberfläche
    bietet den Dateiweg seit dem Betreiberauftrag vom 2026-11-29 (Vollaktivierung) an (Konstante unten).
-   Ist der Serverschalter aus, meldet der Dialog das verständlich und übernimmt nichts.
+   Ist der Serverschalter aus, meldet GET /api/bestand kein `importAktiv` (fail-closed), und die Dialoge
+   (`ImportDatei`, `ImportSchicht`) zeigen `IMPORT_AUS_TEXT` ohne aktiven Upload-Weg; auf Transportebene wird
+   eine bare 404-Antwort zusätzlich auf `IMPORT_AUS` abgebildet.
    Die Prüfungen laufen gegen ein Testdouble (pruefungen/hilfen/import-schnittstelle-attrappe.mjs).
 
    Diese Datei ist die EINZIGE Stelle der Oberfläche, die /api/import kennt.
@@ -31,7 +33,8 @@ export const IMPORT_PFADE = Object.freeze({
 export const IMPORT_DATEI_MAX = 10 * 1024 * 1024;
 const ZU_GROSS = { ok: false, status: 413, code: "DATEI_ZU_GROSS", fehler: "Die Datei ist zu groß (höchstens 10 MB)." };
 
-const IMPORT_AUS = { ok: false, status: 404, code: "IMPORT_AUS", fehler: "Der Dateiimport ist für diese Installation noch nicht freigeschaltet. Es wurde nichts übernommen. Die Tabelle lässt sich weiter als Text einfügen." };
+export const IMPORT_AUS_TEXT = "Der Dateiimport ist für diese Installation noch nicht freigeschaltet. Es wurde nichts übernommen. Die Tabelle lässt sich weiter als Text einfügen.";
+const IMPORT_AUS = { ok: false, status: 404, code: "IMPORT_AUS", fehler: IMPORT_AUS_TEXT };
 const NETZFEHLER = { ok: false, status: 0, code: "NETZ", fehler: "Keine Verbindung zum Server. Es wurde nichts übernommen." };
 
 const OHNE_INHALT = { code: "OHNE_INHALT", fehler: "Unvollständige Antwort des Servers. Bitte noch einmal versuchen." };

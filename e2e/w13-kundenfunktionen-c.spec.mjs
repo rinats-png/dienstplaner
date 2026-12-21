@@ -1,6 +1,7 @@
 /* W13-A: Echte Chromium-Playwright Browser-E2E für die 11 aktiven C-Kundenfunktionen.
    Aufruf: node e2e/w13-lauf.mjs (startet den Wegwerf-Server mit allen W13-Schaltern auf 127.0.0.1:3247). */
 import { test, expect } from "@playwright/test";
+import { dialogBestaetigen } from "./dialog-helfer.mjs";
 import { readFileSync } from "node:fs";
 import http from "node:http";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
@@ -31,10 +32,14 @@ async function neueHerkunft(page) {
   await page.context().setExtraHTTPHeaders({ "x-forwarded-for": `10.130.1.${ipNr}` });
 }
 
-async function tourWeg(page) {
-  const tour = page.getByRole("dialog", { name: "Geführte Tour" });
+async function tourWeg(page, wartenMs = 0) {
+  const tour = page.getByRole("dialog", { name: /^Geführte Tour/ });
+  if (wartenMs > 0 && !(await tour.count())) {
+    await tour.first().waitFor({ state: "visible", timeout: wartenMs }).catch(() => {});
+  }
   if (await tour.count()) {
-    await tour.getByRole("button", { name: "Später fortsetzen" }).click().catch(() => {});
+    const knopf = tour.first().getByRole("button", { name: /^(Später fortsetzen|Für heute genug|Tour schließen)$/ }).first();
+    await knopf.click().catch(() => {});
     await expect(tour).toBeHidden({ timeout: 5_000 }).catch(() => {});
     await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
   }
@@ -66,7 +71,7 @@ async function anmeldenMitCode(page, code, schluesselFuer2FA = null) {
   }
   await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
   await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
-  await tourWeg(page);
+  await tourWeg(page, 2_000);
 }
 
 async function anmelden(page, schluessel) {
@@ -330,7 +335,6 @@ test("5. einsatz-auswertung & einsatz-nachweis: Auswerten + Erfassen (l1) + Best
 test("6. br-geltung-server & vertretung-aggregiert: Einheit festlegen, Hinweis & sichtStandard", async ({ browser }) => {
   const cxL = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const pgL = await cxL.newPage();
-  pgL.on("dialog", (d) => d.accept().catch(() => {}));
   await anmelden(pgL, "l6");
   await geheZu(pgL, "Team", "Personal");
   const karte = pgL.locator("[data-br-geltung]");
@@ -339,6 +343,11 @@ test("6. br-geltung-server & vertretung-aggregiert: Einheit festlegen, Hinweis &
   await expect(sel).toBeVisible();
   const respP = pgL.waitForResponse((r) => r.url().includes("/api/zugang-br-einheit") && r.status() === 200, { timeout: 15_000 });
   await sel.selectOption({ label: "Station Nord" });
+  await dialogBestaetigen(pgL, {
+    titel: "Geltungsbereich festlegen?",
+    knopf: "Festlegen",
+    text: ["Geltungsbereich des Betriebsratszugangs", "wird abgemeldet"],
+  });
   await respP;
   await expect(karte).toContainText("Station Nord", { timeout: 15_000 });
   await cxL.close();
@@ -512,7 +521,6 @@ test("10. zeitmodell-2, bestand-strom (>1 MB chunked) & hilfe (Handbuch/Ablauf)"
 test("11. loeschweg: kontrollierter Teillöschlauf (nur plan) & Löschprotokoll aktualisiert", async ({ browser }) => {
   const cx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await cx.newPage();
-  page.on("dialog", (d) => d.accept().catch(() => {}));
   await anmelden(page, "l10");
   await geheZu(page, "Verwaltung", "Datenschutz");
   const feldset = page.getByRole("group", { name: "Kategorien des Löschlaufs" });
@@ -523,6 +531,10 @@ test("11. loeschweg: kontrollierter Teillöschlauf (nur plan) & Löschprotokoll 
   const llAntworten = [];
   page.on("response", (r) => { if (r.url().includes("/api/loeschlauf") && r.request().method() === "POST") llAntworten.push(r.status()); });
   await page.getByRole("button", { name: "Löschlauf ausführen" }).click();
+  // Seit e271c0118 nutzt datenschutz.jsx ein Crystal-<Fenster> statt window.confirm().
+  const dlg = page.getByRole("dialog", { name: "Löschlauf bestätigen" });
+  await expect(dlg).toBeVisible({ timeout: 15_000 });
+  await dlg.getByRole("button", { name: "Löschlauf ausführen" }).click();
   await expect.poll(() => llAntworten.length, { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
   expect(llAntworten[0]).toBe(200);
   expect(llAntworten[1]).toBe(200);

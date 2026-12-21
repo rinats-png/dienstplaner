@@ -95,6 +95,51 @@ describe("Absagen zum Inhalt", () => {
     await SP.schreib(stand(1), { sofort: true });
     expect(SP.lageNachSpeichern(lagen[0])).toBeNull();
   });
+  it("409 STARTSALDO_ABGEWIESEN und 429 zeigen den Grund bzw. die Wartezeit des Servers; beforeunload fragt", async () => {
+    const lagen = [];
+    antworten.push(antwort(409, { fehler: "Der Startsaldo wurde nicht gespeichert.", code: "STARTSALDO_ABGEWIESEN", text: "Startsaldo nur im ersten Kontojahr." }));
+    await SP.schreib(stand(), { sofort: true, onFehler: (l) => lagen.push(l) });
+    expect(lagen[0]).toMatchObject({ art: "abgewiesen", text: "Startsaldo nur im ersten Kontojahr." });
+    expect(schliessen()).toBe(true);
+    antworten.push(antwort(429, { fehler: "zu viele Anfragen", text: "Bitte in 30 Sekunden erneut versuchen.", wartet: 30 }));
+    await SP.schreib(stand(1), { sofort: true, onFehler: (l) => lagen.push(l) });
+    expect(lagen[1]).toMatchObject({ art: "zuViel", text: "Bitte in 30 Sekunden erneut versuchen." });
+    expect(schliessen()).toBe(true);
+  });
+  it("Zeitüberschreitung (AbortError) wird als Netzlage gehalten; Abmelden fragt bei offenem Konflikt", async () => {
+    const lagen = [];
+    const abbruch = Object.assign(new Error("abgebrochen"), { name: "AbortError" });
+    globalThis.fetch.mockImplementationOnce(async () => { throw abbruch; });
+    await SP.schreib(stand(), { sofort: true, onFehler: (l) => lagen.push(l) });
+    expect(lagen[0]).toMatchObject({ art: "netz" });
+    expect(schliessen()).toBe(true);
+    antworten.push(antwort(409, { fehler: "konflikt", etag: "9", bestand: stand() }));
+    await SP.schreib(stand(1), { sofort: true, onFehler: () => {} });
+    bestaetigt = false;
+    abmelden.abmeldenMitHinweis();
+    await vi.waitFor(() => expect(window.confirm).toHaveBeenCalledTimes(1));
+    expect(neuGeladen).toBe(0);
+  });
+  it("Teilweg 409 STARTSALDO_ABGEWIESEN und 429 TEILANFRAGEN_VOLL tragen den Text des Servers", async () => {
+    const lagen = [], basis = stand();
+    globalThis.fetch.mockImplementation(async (url, opt = {}) => {
+      aufrufe.push({ url, opt });
+      if (url === "/api/anmelden") return antwort(200, { token: "t-teil", rolle: "leitung", person: "p1" });
+      if (url === "/api/bestand" && !opt.method)
+        return antwort(200, { etag: "1", bestand: basis, teile: { format: 1, epoche: "abcdef01", versionen: { "kern:notiz": "a".repeat(32) } } });
+      if (url === "/api/bestand/teile") return antworten.shift();
+      return antwort(200, { etag: "2" });
+    });
+    await SP.anmelden("CODE", false);
+    SP.teilwegUebernehmen((await SP.lies()).teilAntwort);
+    antworten.push(antwort(409, { fehler: "Der Startsaldo wurde nicht gespeichert.", code: "STARTSALDO_ABGEWIESEN", text: "Startsaldo gesperrt." }));
+    await SP.schreib(stand(1), { sofort: true, onFehler: (l) => lagen.push(l) });
+    expect(lagen[0]).toMatchObject({ art: "abgewiesen", text: "Startsaldo gesperrt." });
+    expect(lagen[0].fehler.message).toBe("Startsaldo gesperrt.");
+    antworten.push(antwort(429, { fehler: "Gerade wird sehr viel gespeichert.", code: "TEILANFRAGEN_VOLL", text: "Es wurde nichts gespeichert. Bitte später noch einmal versuchen." }));
+    await SP.schreib(stand(2), { sofort: true, onFehler: (l) => lagen.push(l) });
+    expect(lagen[1]).toMatchObject({ art: "zuViel", text: "Es wurde nichts gespeichert. Bitte später noch einmal versuchen." });
+  });
 });
 
 describe("Konto-Anmeldung nach dem Sitzungsende", () => {
@@ -126,6 +171,14 @@ describe("Konto-Anmeldung nach dem Sitzungsende", () => {
   it("anderer Inhaber: neue Sitzung beendet, nichts gesendet, Eingaben bleiben", async () => {
     await sitzungen("i-2");
     expect(await SP.kontoSitzungUebernehmen("neu")).toBe("fremd");
+    expect(aufrufe.some((a) => a.url === "/api/abmelden")).toBe(true);
+    expect(puts()).toHaveLength(0);
+    expect(SP.ausstehend().art).toBe("abgemeldet");
+    expect(SP.angemeldet()).toBe(false);
+  });
+  it("fehlender Inhaber in der Antwort: unklar statt fremd, neue Sitzung beendet, nichts gesendet", async () => {
+    await sitzungen(undefined);
+    expect(await SP.kontoSitzungUebernehmen("neu")).toBe("unklar");
     expect(aufrufe.some((a) => a.url === "/api/abmelden")).toBe(true);
     expect(puts()).toHaveLength(0);
     expect(SP.ausstehend().art).toBe("abgemeldet");

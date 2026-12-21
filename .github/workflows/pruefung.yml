@@ -602,6 +602,8 @@ jobs:
         run: npm run pruefung:w66-perf-499ma
       - name: W68 QA-Testausgang-Karte
         run: npm run pruefung:w68-qa-testausgang-karte
+      - name: W6 Funktionale Abnahmenachweise (16 Master-Restlisten-IDs)
+        run: npm run pruefung:fn-abnahme-belege
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail

@@ -35,6 +35,8 @@ import * as K from "../server/lib/konten.mjs";
 import * as CODES from "../server/lib/codes.mjs";
 import * as ZF from "../server/lib/zweifaktor.mjs";
 import * as BZ from "../server/lib/betreiber-zweifaktor.mjs";
+import { rueckmeldungenAendern } from "../server/lib/rueckmeldung.mjs";
+import { eingangSpeichern } from "../server/lib/kontakt-eingang.mjs";
 import { heuteBerlin } from "../server/lib/zeiterfassung.mjs";
 import { freierPort, istPortGesperrt } from "./freie-ports.mjs";
 
@@ -64,6 +66,12 @@ function vormonatVon(tag) {
   const m = Number(tag.slice(5, 7));
   const z = j * 12 + (m - 1) - 1;
   return `${Math.floor(z / 12)}-${String((z % 12) + 1).padStart(2, "0")}`;
+}
+
+async function streamText(stream) {
+  const teile = [];
+  for await (const c of stream) teile.push(c);
+  return Buffer.concat(teile).toString("utf8");
 }
 
 function neuerCode(prefix = "W69") {
@@ -97,7 +105,7 @@ function bauePerson({ id, vorname, nachname, rolle, pnr, einheitId, imSchichtdie
   };
 }
 
-async function starteProduktionsServer({ profilId, qaModus, kennung = "haupt" }) {
+async function starteProduktionsServer({ profilId, qaModus, kennung = "haupt", extraEnv = {}, zeitSeed = false }) {
   if (!existsSync(path.join(DIST, "index.html"))) {
     throw new Error(`dist fehlt unter ${DIST} — zuerst npm run build ausführen.`);
   }
@@ -136,6 +144,7 @@ async function starteProduktionsServer({ profilId, qaModus, kennung = "haupt" })
     CENTRIC_DATENSCHUTZLAUF: "vorschau",
     CENTRIC_HILFE_ASSISTENT: "suche",
     CENTRIC_KI_BR_PAUSE: "false",
+    ...extraEnv,
   };
   if (qaModus) serverEnv.CENTRIC_QA_MODUS = "1";
   else delete serverEnv.CENTRIC_QA_MODUS;
@@ -146,6 +155,9 @@ async function starteProduktionsServer({ profilId, qaModus, kennung = "haupt" })
   delete serverEnv.CENTRIC_TARIFWECHSEL_ZUSTIMMUNG;
   delete serverEnv.CENTRIC_DEMO;
   delete serverEnv.CENTRIC_DEMO_REGISTRIERUNG;
+  for (const k of ["CENTRIC_ZEITMODELL", "CENTRIC_ZEIT_PLAUSIBILITAET", "CENTRIC_LOHN_FREIGABE_STANDARD_AB"]) {
+    if (!(k in extraEnv)) delete serverEnv[k];
+  }
 
   const prevEnv = {
     CENTRIC_DATEN: process.env.CENTRIC_DATEN,
@@ -263,46 +275,182 @@ async function starteProduktionsServer({ profilId, qaModus, kennung = "haupt" })
     mKunde.abweichungen = {};
     mKunde.protokoll = [];
 
-    const gesamt = G.personenAngleichen({
-      version: 9,
-      mandanten: [mGross, mKunde],
-      rechnungen: [],
-      betreiber: {
-        firma: "W69 Betreiber GmbH",
-        ustId: "DE000000069",
-        iban: "DE00000000000000000069",
-        steuersatz: 19,
-        zahlungsziel: 14,
-        anschrift: "Testallee 69\n60311 Frankfurt",
-      },
-    });
-    await B.bestandSchreiben(store, raum, gesamt, { durch: "W69-Seed (synthetisch)" });
+    const zugaenge = {};
+    let fremdRaum = null;
+    let kontaktId = null;
 
-    // Betreiber-Konto mit 2FA
-    const btCode = neuerCode("BT6");
-    const btSchluessel = CODES.ablageSchluessel(btCode);
-    await K.kontoSchreiben(store, btSchluessel, {
-      name: "W69 Betreiber", bestand: raum, rolle: "betreiber", person: null, betrieb: null, mandantId: null, demo: false, angelegt: alt,
-    });
-    const zfId = BZ.betreiberZweifaktorId(btSchluessel);
-    const ein2 = await ZF.zweifaktorBeginnen(store, zfId, { name: "W69 Betreiber" });
-    if (!ein2 || !ein2.geheimnis) throw new Error("2FA beginnen fehlgeschlagen für W69 Betreiber");
-    const g = ZF.base32Dekodieren(ein2.geheimnis);
-    const startSchritt = ZF.schrittZu(Date.now()) - 1;
-    const best = await ZF.zweifaktorBestaetigen(store, zfId, ZF.hotp(g, startSchritt), Date.now());
-    if (!best || !best.ok) throw new Error("2FA bestätigen fehlgeschlagen für W69 Betreiber");
+    if (zeitSeed) {
+      const gZeit = baueLeerenBetrieb({
+        name: "W69 Zeitmodell2 GmbH",
+        branche: "sicherheit",
+        email: "w69-zeit@example.invalid",
+        land: "HE",
+        raum,
+      });
+      const mZeit = gZeit.mandanten[0];
+      mZeit.id = "m-zeit";
+      mZeit.status = "aktiv";
+      mZeit.seit = `${vormonat}-01`;
+      mZeit.name = "W69 Zeitmodell2 GmbH";
+      mZeit.tarif = "pro";
+      mZeit.preisversion = AKTUELLE_PREISVERSION;
+      mZeit.pakete = [];
+      mZeit.standorte = [{ id: "sz1", name: "Zeitstandort", bundesland: "HE", personen: 2 }];
+      mZeit.einheiten = [{ id: "ez1", name: "Schicht A", standortId: "sz1", farbe: "#0F62FE", versatzTage: 0 }];
+      mZeit.personen = [
+        bauePerson({ id: "pz-l", vorname: "Lutz", nachname: "Leitung", rolle: "leitung", pnr: "Z-001", einheitId: "ez1", imSchichtdienst: false }),
+        bauePerson({ id: "pz-a", vorname: "Ayla", nachname: "Arbeit", rolle: "mitarbeiter", pnr: "Z-002", einheitId: "ez1", imSchichtdienst: true }),
+      ];
+      mZeit.abweichungen = {};
+      mZeit.protokoll = [];
+      await B.bestandSchreiben(store, raum, G.personenAngleichen({ version: 9, mandanten: [mZeit], rechnungen: [] }), { durch: "W69-Zeit-Seed (synthetisch)" });
 
-    // Kunden-Leitung-Konto (m-kunde)
-    const kdCode = neuerCode("KD6");
-    const kdSchluessel = CODES.ablageSchluessel(kdCode);
-    await K.kontoSchreiben(store, kdSchluessel, {
-      name: "Lena Leitung", bestand: raum, rolle: "leitung", person: "pk-leitung", betrieb: "m-kunde", mandantId: "m-kunde", demo: false, angelegt: alt,
-    });
+      const zlCode = neuerCode("ZL6");
+      await K.kontoSchreiben(store, CODES.ablageSchluessel(zlCode), {
+        name: "Lutz Leitung", bestand: raum, rolle: "leitung", person: "pz-l", betrieb: "m-zeit", mandantId: "m-zeit", demo: false, angelegt: alt,
+      });
+      const zmCode = neuerCode("ZM6");
+      await K.kontoSchreiben(store, CODES.ablageSchluessel(zmCode), {
+        name: "Ayla Arbeit", bestand: raum, rolle: "mitarbeiter", person: "pz-a", betrieb: "m-zeit", mandantId: "m-zeit", demo: false, angelegt: alt,
+      });
+      zugaenge.zl = { code: zlCode, geheimnis: null, letzterSchritt: null };
+      zugaenge.zm = { code: zmCode, geheimnis: null, letzterSchritt: null };
+    } else {
+      const mandanten = [mGross, mKunde];
 
-    const zugaenge = {
-      bt: { code: btCode, geheimnis: ein2.geheimnis, letzterSchritt: startSchritt },
-      kunde: { code: kdCode, geheimnis: null, letzterSchritt: null },
-    };
+      if (qaModus) {
+        // Freimonat-Mandant für 0-€-Schutz (§ 147 Abs. 3 AO) beim Rechnungslauf
+        const gFrei = baueLeerenBetrieb({
+          name: "W69 Freimonat GmbH",
+          branche: "sicherheit",
+          email: "w69-frei@example.invalid",
+          land: "BE",
+          raum,
+        });
+        const mFrei = gFrei.mandanten[0];
+        mFrei.id = "m-frei";
+        mFrei.status = "aktiv";
+        mFrei.seit = `${vormonat}-01`;
+        mFrei.name = "W69 Freimonat GmbH";
+        mFrei.tarif = "basis";
+        mFrei.preisversion = AKTUELLE_PREISVERSION;
+        mFrei.pakete = [];
+        mFrei.standorte = [{ id: "sf1", name: "Berlin", bundesland: "BE", personen: 1 }];
+        mFrei.einheiten = [{ id: "ef1", name: "Team F", standortId: "sf1", farbe: "#0F62FE", versatzTage: 0 }];
+        mFrei.personen = [
+          bauePerson({ id: "pf-1", vorname: "Mia", nachname: "Frei", rolle: "mitarbeiter", pnr: "F-001", einheitId: "ef1", imSchichtdienst: true }),
+        ];
+        mFrei.abweichungen = {};
+        mFrei.protokoll = [];
+        mandanten.push(mFrei);
+
+        // Pilot-Mandant (status=test, nicht abrechenbar) für QA-Isolation rückmeldungen
+        const gQaPilot = baueLeerenBetrieb({
+          name: "W69 QA Pilotbetrieb",
+          branche: "sicherheit",
+          email: "w69-qapilot@example.invalid",
+          land: "HE",
+          raum,
+        });
+        const mQaPilot = gQaPilot.mandanten[0];
+        mQaPilot.id = "m-qa-pilot";
+        mQaPilot.status = "test";
+        mQaPilot.seit = heuteTag;
+        mQaPilot.name = "W69 QA Pilotbetrieb";
+        mQaPilot.tarif = "basis";
+        mQaPilot.preisversion = AKTUELLE_PREISVERSION;
+        mQaPilot.pakete = [];
+        mQaPilot.preisgestaltung = { pilot: { seit: heuteTag, von: "BT", grund: "QA-Isolation" } };
+        mQaPilot.standorte = [{ id: "sq1", name: "QA Ort", bundesland: "HE", personen: 1 }];
+        mQaPilot.einheiten = [{ id: "eq1", name: "QA Team", standortId: "sq1", farbe: "#0F62FE", versatzTage: 0 }];
+        mQaPilot.personen = [
+          bauePerson({ id: "pq-l", vorname: "Quinn", nachname: "QA", rolle: "leitung", pnr: "Q-001", einheitId: "eq1", imSchichtdienst: false }),
+        ];
+        mQaPilot.abweichungen = {};
+        mQaPilot.protokoll = [];
+        mandanten.push(mQaPilot);
+
+        // Fremdraum + Website-Kontakt für negative QA-Isolationsprüfung
+        fremdRaum = `e2e-w69-fremd-${profilId}-${kennung}`;
+        const gFremd = baueLeerenBetrieb({
+          name: "W69 Fremdraum Pilot",
+          branche: "sicherheit",
+          email: "w69-fremd@example.invalid",
+          land: "BY",
+          raum: fremdRaum,
+        });
+        const mFremd = gFremd.mandanten[0];
+        mFremd.id = "m-fremd";
+        mFremd.status = "test";
+        mFremd.seit = heuteTag;
+        mFremd.name = "W69 Fremdraum Pilot";
+        mFremd.tarif = "basis";
+        mFremd.preisversion = AKTUELLE_PREISVERSION;
+        mFremd.pakete = [];
+        mFremd.preisgestaltung = { pilot: { seit: heuteTag, von: "BT", grund: "Fremd-Pilot" } };
+        mFremd.standorte = [{ id: "sx1", name: "Fremd Ort", bundesland: "BY", personen: 1 }];
+        mFremd.einheiten = [{ id: "ex1", name: "Fremd Team", standortId: "sx1", farbe: "#0F62FE", versatzTage: 0 }];
+        mFremd.personen = [
+          bauePerson({ id: "px-l", vorname: "Fiona", nachname: "Fremd", rolle: "leitung", pnr: "X-001", einheitId: "ex1", imSchichtdienst: false }),
+        ];
+        mFremd.abweichungen = {};
+        mFremd.protokoll = [];
+        await B.bestandSchreiben(store, fremdRaum, G.personenAngleichen({ version: 9, mandanten: [mFremd], rechnungen: [] }), { durch: "W69-Fremd-Seed (synthetisch)" });
+        await rueckmeldungenAendern(store, raum, "m-qa-pilot", () => [{
+          id: "rm-qa-w69", am: new Date().toISOString(), personId: "pq-l", rolle: "leitung", status: "offen", art: "fehler", text: "QA-Eigene-Meldung-W69",
+        }]);
+        await rueckmeldungenAendern(store, fremdRaum, "m-fremd", () => [{
+          id: "rm-fremd-w69", am: new Date().toISOString(), personId: "px-l", rolle: "leitung", status: "offen", art: "fehler", text: "Fremd-Geheim-Meldung-W69",
+        }]);
+        const kontaktRes = await eingangSpeichern(store, {
+          anliegen: "frage",
+          name: "Website-Kontakt-Geheim-W69",
+          mail: "gast-w69@example.invalid",
+          nachricht: "Vertrauliche Website-Anfrage W69",
+        });
+        if (!kontaktRes.ok) throw new Error("Kontakt-Seed fehlgeschlagen für W69");
+        kontaktId = kontaktRes.id;
+      }
+
+      const gesamt = G.personenAngleichen({
+        version: 9,
+        mandanten,
+        rechnungen: [],
+        betreiber: {
+          firma: "W69 Betreiber GmbH",
+          ustId: "DE000000069",
+          iban: "DE00000000000000000069",
+          steuersatz: 19,
+          zahlungsziel: 14,
+          anschrift: "Testallee 69\n60311 Frankfurt",
+        },
+      });
+      await B.bestandSchreiben(store, raum, gesamt, { durch: "W69-Seed (synthetisch)" });
+
+      // Betreiber-Konto mit 2FA
+      const btCode = neuerCode("BT6");
+      const btSchluessel = CODES.ablageSchluessel(btCode);
+      await K.kontoSchreiben(store, btSchluessel, {
+        name: "W69 Betreiber", bestand: raum, rolle: "betreiber", person: null, betrieb: null, mandantId: null, demo: false, angelegt: alt,
+      });
+      const zfId = BZ.betreiberZweifaktorId(btSchluessel);
+      const ein2 = await ZF.zweifaktorBeginnen(store, zfId, { name: "W69 Betreiber" });
+      if (!ein2 || !ein2.geheimnis) throw new Error("2FA beginnen fehlgeschlagen für W69 Betreiber");
+      const g = ZF.base32Dekodieren(ein2.geheimnis);
+      const startSchritt = ZF.schrittZu(Date.now()) - 1;
+      const best = await ZF.zweifaktorBestaetigen(store, zfId, ZF.hotp(g, startSchritt), Date.now());
+      if (!best || !best.ok) throw new Error("2FA bestätigen fehlgeschlagen für W69 Betreiber");
+
+      // Kunden-Leitung-Konto (m-kunde)
+      const kdCode = neuerCode("KD6");
+      const kdSchluessel = CODES.ablageSchluessel(kdCode);
+      await K.kontoSchreiben(store, kdSchluessel, {
+        name: "Lena Leitung", bestand: raum, rolle: "leitung", person: "pk-leitung", betrieb: "m-kunde", mandantId: "m-kunde", demo: false, angelegt: alt,
+      });
+
+      zugaenge.bt = { code: btCode, geheimnis: ein2.geheimnis, letzterSchritt: startSchritt };
+      zugaenge.kunde = { code: kdCode, geheimnis: null, letzterSchritt: null };
+    }
     restoreEnv();
 
     const maxVersuche = festerPort !== null ? 1 : 5;
@@ -344,7 +492,7 @@ async function starteProduktionsServer({ profilId, qaModus, kennung = "haupt" })
       }
     }
 
-    return { port, basis, daten, raum, heuteTag, zugaenge, stoppen };
+    return { port, basis, daten, raum, fremdRaum, kontaktId, heuteTag, heuteMonat: heuteTag.slice(0, 7), zugaenge, stoppen };
   } catch (err) {
     restoreEnv();
     await stoppen();
@@ -354,12 +502,11 @@ async function starteProduktionsServer({ profilId, qaModus, kennung = "haupt" })
 
 /* Nur bewusst abgeschaltete Vorab-Abfragen (wie in w40-betreiber-wcag.spec.mjs) sowie die
    erwartete 401-Herausforderung im ersten Schritt der Betreiber-2FA-Anmeldung.
-   /api/qa/testausgang ist NICHT enthalten — ohne CENTRIC_QA_MODUS ruft der Browser den Weg nicht auf (FB6-15). */
+   /api/qa/testausgang und /api/tarifwechsel sind NICHT enthalten — unerwartete 404 schlagen hart fehl (FB6-15/FB6-18). */
 const ERLAUBTE_VORAB_404 = new Set([
   "/api/registrierung/angebot",
   "/api/einladung/stapel",
   "/api/klaerungsbericht",
-  "/kalender/umstellung",
   "/api/vertragsunterlagen",
   "/api/selbstbuchung",
   "/api/lohnfreigabe-wartend",
@@ -368,7 +515,6 @@ const ERLAUBTE_VORAB_404 = new Set([
   "/api/zuschlagsbasis",
   "/api/zuschlagsregeln",
   "/api/lohnarten-verlauf",
-  "/api/tarifwechsel",
 ]);
 
 function fehlerUeberwachen(page, label, { erwartete404Pfade = [] } = {}) {
@@ -511,6 +657,8 @@ for (const profil of PROFILE) {
     let qaEnv = null;
     /** @type {Awaited<ReturnType<typeof starteProduktionsServer>> | null} */
     let ohneQaEnv = null;
+    /** @type {Awaited<ReturnType<typeof starteProduktionsServer>> | null} */
+    let zeitEnv = null;
     const letzteSchritte = new Map();
     let ipNr = profil.id === "desktop" ? 10 : 120;
 
@@ -522,6 +670,7 @@ for (const profil of PROFILE) {
     test.afterAll(async () => {
       if (qaEnv) { await qaEnv.stoppen(); qaEnv = null; }
       if (ohneQaEnv) { await ohneQaEnv.stoppen(); ohneQaEnv = null; }
+      if (zeitEnv) { await zeitEnv.stoppen(); zeitEnv = null; }
     });
 
     test.beforeEach(({}, testInfo) => {
@@ -677,6 +826,57 @@ for (const profil of PROFILE) {
         for (const thema of THEMEN) {
           await speichereAnsicht(btPage, profil.id, "04-betreiber-rabatte", thema);
         }
+
+        // FB6-18/FB2-20: Freimonat für m-frei (0-€-Schutz) + Rechnungslauf über /api/rabatte/vorschau
+        await btPage.getByLabel("Mandant", { exact: true }).selectOption("m-frei");
+        await btPage.getByLabel("Art der Kondition").selectOption("freimonate");
+        await btPage.getByLabel("Anzahl Freimonate").fill("1");
+        await btPage.getByLabel("Startmonat").fill(qaEnv.heuteMonat);
+        await btPage.getByLabel("Begründung").fill("W69 Freimonat 0-Euro-Schutz");
+        const rabFreiP = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/rabatte" && r.request().method() === "POST");
+        await btPage.getByRole("button", { name: "Kondition anlegen" }).click();
+        expect((await rabFreiP).status()).toBe(201);
+        await expect(btPage.getByText("W69 Freimonat 0-Euro-Schutz")).toBeVisible({ timeout: 15_000 });
+
+        await navigiereZu(btPage, "Rechnungen");
+        await expect(btPage.getByRole("heading", { name: "Rechnungen" })).toBeVisible({ timeout: 15_000 });
+        await btPage.getByLabel("Rechnungsmonat").fill(qaEnv.heuteMonat);
+        const putP = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/bestand" && r.request().method() === "PUT");
+        await btPage.getByRole("button", { name: "Rechnungslauf starten" }).click();
+        expect((await putP).status()).toBe(200);
+
+        const rgTabelle = btPage.locator("table.raster-stapel tbody");
+        await expect(rgTabelle).toContainText("W69 Alster Sicherheitsdienst GmbH", { timeout: 15_000 });
+        await expect(rgTabelle).not.toContainText("W69 Freimonat GmbH");
+
+        const btToken = await btPage.evaluate(() => sessionStorage.getItem("centric:token") || localStorage.getItem("centric:token") || "");
+        const bestandRes = await btPage.request.get(`${qaEnv.basis}/api/bestand`, { headers: { authorization: `Bearer ${btToken}` } });
+        expect(bestandRes.status()).toBe(200);
+        const bestandObj = (await bestandRes.json()).bestand || {};
+        const rgKunde = (bestandObj.rechnungen || []).find((r) => r.mandantId === "m-kunde" && r.monat === qaEnv.heuteMonat);
+        expect(rgKunde, "Rabattierte Rechnung für m-kunde").toBeTruthy();
+        expect(rgKunde.rabattBetrag).toBeGreaterThan(0);
+        expect(rgKunde.rabattText).toContain("15 %");
+        expect(rgKunde.steuersatz).toBe(19);
+        const erwSteuer = Math.round(rgKunde.netto * 19) / 100;
+        expect(rgKunde.steuer).toBe(erwSteuer);
+        expect(rgKunde.brutto).toBe(Math.round((rgKunde.netto + erwSteuer) * 100) / 100);
+        expect((bestandObj.rechnungen || []).some((r) => r.mandantId === "m-frei")).toBe(false);
+
+        const kundeZeile = rgTabelle.locator("tr").filter({ hasText: "W69 Alster Sicherheitsdienst GmbH" }).first();
+        const docDlP = btPage.waitForEvent("download");
+        await kundeZeile.getByRole("button", { name: "Word" }).click();
+        const docText = await streamText(await (await docDlP).createReadStream());
+        expect(docText).toContain("Rabatt");
+        expect(docText).toContain("15 %");
+        const pdfDlP = btPage.waitForEvent("download");
+        await kundeZeile.getByRole("button", { name: "PDF" }).click();
+        expect((await streamText(await (await pdfDlP).createReadStream())).startsWith("%PDF-")).toBe(true);
+
+        await btPage.reload({ waitUntil: "load" });
+        await navigiereZu(btPage, "Rechnungen");
+        await expect(btPage.locator("table.raster-stapel tbody")).toContainText("W69 Alster Sicherheitsdienst GmbH", { timeout: 15_000 });
+        await expect(btPage.locator("table.raster-stapel tbody")).not.toContainText("W69 Freimonat GmbH");
         assertBt();
 
         // Kundensicht: KundenKonditionenKarte in Einstellungen inkl. Ablauf-Hinweis
@@ -812,17 +1012,55 @@ for (const profil of PROFILE) {
         await anmelden(btPage, qaEnv, "bt");
         await navigiereZu(btPage, "Rechnungen");
 
-        // ZahlungsstatusKarte: Testrechnung erzeugen -> Offen -> Rücklastschrift
+        // ZahlungsstatusKarte: Testrechnung 1 -> Offen -> Rücklastschrift
         await expect(btPage.getByText("Zahlungsstatus, Rücklastschrift & Testrechnungen")).toBeVisible({ timeout: 15_000 });
         await btPage.getByLabel("Mandant für Testrechnung").selectOption("m-kunde");
+        const create1P = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/zahlungsstatus" && r.request().method() === "POST");
         await btPage.getByRole("button", { name: "Testrechnung erzeugen" }).click();
-        await expect(btPage.getByRole("button", { name: "→ Offen" }).first()).toBeVisible({ timeout: 15_000 });
-        await btPage.getByRole("button", { name: "→ Offen" }).first().click();
-        await expect(btPage.getByRole("button", { name: "Rücklastschrift" }).first()).toBeVisible({ timeout: 15_000 });
-        await btPage.getByRole("button", { name: "Rücklastschrift" }).first().click();
+        const create1Res = await create1P;
+        expect(create1Res.status()).toBe(201);
+        const rlNr = (await create1Res.json()).rechnung.rechnungsNummer;
+        const rlRow = btPage.locator(".c15-zahl-zeile").filter({ hasText: rlNr });
+        await expect(rlRow).toHaveCount(1, { timeout: 15_000 });
+        await rlRow.getByRole("button", { name: "→ Offen" }).click();
+        await expect(rlRow.getByRole("button", { name: "Rücklastschrift" })).toBeVisible({ timeout: 15_000 });
+        await rlRow.getByRole("button", { name: "Rücklastschrift" }).click();
         await btPage.getByLabel("Rücklastschrift Hinweis").fill("Bankrückläufer W69 Test");
         await btPage.getByRole("button", { name: "Rücklastschrift speichern" }).click();
-        await expect(btPage.getByText(/Bankrückläufer W69 Test/).first()).toBeVisible({ timeout: 15_000 });
+        await expect(rlRow.getByText(/Bankrückläufer W69 Test/).first()).toBeVisible({ timeout: 15_000 });
+
+        // FB6-18: Testrechnung 2 mit 0 % USt., Rabattbetrag 20 € -> HTML-Ledger-Parität -> Offen -> Bezahlt
+        await btPage.getByLabel("Grundtarif").selectOption("pro");
+        await btPage.getByLabel("Branchenpaket").selectOption("ohne");
+        await btPage.getByLabel("Rabattbetrag").fill("20");
+        await btPage.getByLabel("Umsatzsteuersatz", { exact: true }).fill("0");
+        const create2P = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/zahlungsstatus" && r.request().method() === "POST");
+        await btPage.getByRole("button", { name: "Testrechnung erzeugen" }).click();
+        const create2Res = await create2P;
+        expect(create2Res.status()).toBe(201);
+        const rg0 = (await create2Res.json()).rechnung;
+        expect(rg0.steuersatz).toBe(0);
+        expect(rg0.steuerEuro).toBe(0);
+        expect(rg0.bruttoEuro).toBe(rg0.nettoEuro);
+        expect(rg0.rabattBetragEuro).toBe(20);
+        const btToken = await btPage.evaluate(() => sessionStorage.getItem("centric:token") || localStorage.getItem("centric:token") || "");
+        const htmlRes = await btPage.request.get(`${qaEnv.basis}/api/zahlungsstatus/rechnung-html?id=${encodeURIComponent(rg0.id)}`, {
+          headers: { authorization: `Bearer ${btToken}` },
+        });
+        expect(htmlRes.status()).toBe(200);
+        const htmlText = await htmlRes.text();
+        expect(htmlText).toContain("0 %");
+        expect(htmlText).not.toContain("19 %");
+        expect(htmlText).toContain("W69 Alster Sicherheitsdienst GmbH");
+        const bezRow = btPage.locator(".c15-zahl-zeile").filter({ hasText: rg0.rechnungsNummer });
+        await expect(bezRow).toHaveCount(1, { timeout: 15_000 });
+        const offen2P = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/zahlungsstatus" && r.request().method() === "POST");
+        await bezRow.getByRole("button", { name: "→ Offen" }).click();
+        expect((await offen2P).status()).toBe(200);
+        const bezP = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/zahlungsstatus" && r.request().method() === "POST");
+        await bezRow.getByRole("button", { name: "→ Bezahlt" }).click();
+        expect((await bezP).status()).toBe(200);
+        await expect(bezRow).toContainText("Bezahlt");
 
         // QaTestausgangKarte: sichtbar & funktional mit CENTRIC_QA_MODUS=1
         await expect(btPage.getByText("QA-Testausgang", { exact: true })).toBeVisible({ timeout: 15_000 });
@@ -886,6 +1124,107 @@ for (const profil of PROFILE) {
         for (const thema of THEMEN) {
           await speichereAnsicht(page, profil.id, "10-rechnungen-ohne-qa-404", thema);
         }
+        assertFehler();
+      } finally {
+        await ctx.close();
+      }
+    });
+
+    test("6. FB6-18: QA-Isolation rückmeldungen (CENTRIC_QA_MODUS=1: fremder Raum & Kontakt 403)", async ({ browser }) => {
+      const ctx = await neuerKontext(browser, qaEnv);
+      const page = await ctx.newPage();
+      const assertFehler = fehlerUeberwachen(page, `qa-rueckmeldungen-${profil.id}`);
+      try {
+        await anmelden(page, qaEnv, "bt");
+        await navigiereZu(page, "Rückmeldungen");
+        await expect(page.getByRole("heading", { name: "Rückmeldungen" })).toBeVisible({ timeout: 15_000 });
+        await expect(page.getByText("QA-Eigene-Meldung-W69")).toBeVisible({ timeout: 15_000 });
+        await expect(page.getByText("Fremd-Geheim-Meldung-W69")).toHaveCount(0);
+        await expect(page.getByText("Website-Kontakt-Geheim-W69")).toHaveCount(0);
+
+        const btToken = await page.evaluate(() => sessionStorage.getItem("centric:token") || localStorage.getItem("centric:token") || "");
+        const origin = new URL(qaEnv.basis).origin;
+        const fremdPost = await fetch(`${qaEnv.basis}/api/rueckmeldungen`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin, "x-forwarded-for": naechsteIp(), authorization: `Bearer ${btToken}` },
+          body: JSON.stringify({ aktion: "bearbeiten", raum: qaEnv.fremdRaum, mandantId: "m-fremd", id: "rm-fremd-w69", status: "erledigt" }),
+        });
+        expect(fremdPost.status).toBe(403);
+        const kontaktPost = await fetch(`${qaEnv.basis}/api/rueckmeldungen`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin, "x-forwarded-for": naechsteIp(), authorization: `Bearer ${btToken}` },
+          body: JSON.stringify({ aktion: "kontakt", id: qaEnv.kontaktId, status: "erledigt" }),
+        });
+        expect(kontaktPost.status).toBe(403);
+
+        await pruefeKeinUeberlauf(page, `qa-rueckmeldungen-${profil.id}`);
+        assertFehler();
+      } finally {
+        await ctx.close();
+      }
+    });
+
+    test("7. FB2-20: Zeitmodell 2 & Stempelplausibilität (CENTRIC_ZEITMODELL=2, CENTRIC_ZEIT_PLAUSIBILITAET=true)", async ({ browser }) => {
+      zeitEnv = await starteProduktionsServer({
+        profilId: profil.id,
+        qaModus: false,
+        kennung: "zeit2",
+        zeitSeed: true,
+        extraEnv: { CENTRIC_ZEITMODELL: "2", CENTRIC_ZEIT_PLAUSIBILITAET: "true" },
+      });
+
+      const origin = new URL(zeitEnv.basis).origin;
+      const ip = naechsteIp();
+      const loginRes = await fetch(`${zeitEnv.basis}/api/anmelden`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin, "x-forwarded-for": ip },
+        body: JSON.stringify({ zugangscode: zeitEnv.zugaenge.zm.code }),
+      });
+      expect(loginRes.status).toBe(200);
+      const maToken = (await loginRes.json()).token;
+
+      const vor10Ms = Date.now() - 10 * 60_000;
+      const vor10 = new Date(vor10Ms).toISOString();
+      const erwarteterStartTag = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date(vor10Ms));
+      const stRes = await fetch(`${zeitEnv.basis}/api/stempeln`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin, "x-forwarded-for": ip, authorization: `Bearer ${maToken}` },
+        body: JSON.stringify({
+          art: "start",
+          clientEventId: `00000069-0000-4000-8000-${profil.id === "mobil" ? "000000000002" : "000000000001"}`,
+          erfasstAm: vor10,
+          gesendetAm: vor10,
+        }),
+      });
+      expect(stRes.status).toBe(200);
+      const stJson = await stRes.json();
+      expect(stJson.eintrag?.zeitmodell).toBe(2);
+      expect(stJson.eintrag?.zeitzone).toBeTruthy();
+      expect(stJson.eintrag?.startKalendertag).toBe(erwarteterStartTag);
+      expect(stJson.eintrag?.zeitStart?.plaus?.gruende).toContain("VERSATZ");
+      expect(Math.abs(stJson.eintrag?.zeitStart?.plaus?.deltaMs ?? 0)).toBeGreaterThanOrEqual(9 * 60_000);
+
+      const ctx = await neuerKontext(browser, zeitEnv);
+      const page = await ctx.newPage();
+      const assertFehler = fehlerUeberwachen(page, `zeitmodell2-${profil.id}`);
+      try {
+        if (profil.id === "mobil") {
+          await anmelden(page, zeitEnv, "zm");
+          const info = page.locator("details summary").filter({ hasText: "Uhrprüfung beim Stempeln" }).first();
+          await expect(info).toBeVisible({ timeout: 15_000 });
+          await info.click();
+          await expect(page.getByText(/Uhrzeit deines Geräts/)).toBeVisible({ timeout: 15_000 });
+        } else {
+          await anmelden(page, zeitEnv, "zl");
+          await navigiereZu(page, "Abrechnungsdaten");
+          await page.getByRole("radio", { name: "Stempelbefunde" }).or(page.getByRole("button", { name: "Stempelbefunde" })).or(page.getByRole("tab", { name: "Stempelbefunde" })).first().click();
+          await expect(page.getByText("Technische Plausibilität, kein Vorwurf.").first()).toBeVisible({ timeout: 15_000 });
+          const befundZeile = page.locator("table tbody tr").filter({ hasText: "Ayla Arbeit" }).first();
+          await expect(befundZeile).toBeVisible({ timeout: 15_000 });
+          await expect(befundZeile).toContainText("Uhr des Geräts wich beim Senden von der Serveruhr ab");
+          await expect(befundZeile).toContainText(/10\s*min/);
+        }
+        await pruefeKeinUeberlauf(page, `zeitmodell2-${profil.id}`);
         assertFehler();
       } finally {
         await ctx.close();

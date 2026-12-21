@@ -7,7 +7,8 @@
    in server/lib/ausfallkette-takt.mjs.
 
    Grundsätze:
-   - Strenges Opt-in für Bestandskunden: Master-Schalter AUSFALLKETTE_AN = false
+   - Strenges Opt-in für Bestandskunden: Master-Schalter CENTRIC_AUSFALLKETTE_AN = false
+     (Alt-Fallback AUSFALLKETTE_AN nur bei ungesetztem CENTRIC_AUSFALLKETTE_AN)
      UND Betriebsschalter m.einstellungen.ausfallkette.an === true mit gültiger
      freigabeRef. Ohne beide geschieht nichts (fail-closed).
    - Genau 13 Zustände mit expliziter Übergangstabelle (ERLAUBTE_UEBERGAENGE).
@@ -20,7 +21,10 @@
    ========================================================================== */
 
 import { besetzung, personTag } from "./engine/plan.mjs";
-import { ersatzKandidaten, KANDIDATEN_MAX } from "./engine/ersatzfakten.mjs";
+import { ersatzKandidaten, ERSATZ_DIREKT_POOL_INTERN, KANDIDATEN_MAX } from "./engine/ersatzfakten.mjs";
+
+/** Sicherheitsdeckel für aufwendige Nicht-Domino-Folgeprüfungen je Ranglisten-Berechnung (5.000-MA-Schutz). */
+const FOLGE_PRUEF_MAX = 100;
 import { folgeHinderung } from "./engine/einsatz.mjs";
 import { neuesVorgabenBudget } from "./vorgabenwirkung.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
@@ -32,8 +36,37 @@ import { addDays } from "./regelwerk.mjs";
 import { nachtraegeAmRand } from "./berichtigung-rand.mjs";
 import { betriebstag, wanduhr, zeitpunktAusWanduhr } from "./betriebszeit.mjs";
 
-/** Master-Schalter (dunkel bis zur Betreiberfreigabe; per Env `AUSFALLKETTE_AN=true` oder Prüfungs-Parameter `an` steuerbar). */
-export const AUSFALLKETTE_AN = process.env.AUSFALLKETTE_AN === "true";
+/**
+ * Liest den Master-Schalter der Ausfallkette fail-closed (Vorgabe: false).
+ * Primär gilt `CENTRIC_AUSFALLKETTE_AN` (nur genau `"true"` schaltet ein).
+ * Abwärtskompatibler Fallback auf `AUSFALLKETTE_AN` greift nur, wenn
+ * `CENTRIC_AUSFALLKETTE_AN` nicht gesetzt ist (`undefined`).
+ */
+export function ausfallketteMasterAn(env = process.env) {
+  const quelle = env && typeof env === "object" ? env : {};
+  if (quelle.CENTRIC_AUSFALLKETTE_AN !== undefined) {
+    return quelle.CENTRIC_AUSFALLKETTE_AN === "true";
+  }
+  return quelle.AUSFALLKETTE_AN === "true";
+}
+
+/**
+ * Liest den Prüftakt des Ausfallkette-Workers in Millisekunden.
+ * Wirkt nur im QA-Modus (`CENTRIC_QA_MODUS=1`, geklemmt auf 200..30000 ms, Vorgabe 500 ms),
+ * sonst fest 30000 ms. Primär `CENTRIC_AUSFALLKETTE_TAKT_MS`, Alt-Fallback `AUSFALLKETTE_TAKT_MS`
+ * nur bei ungesetztem `CENTRIC_AUSFALLKETTE_TAKT_MS` (`undefined`).
+ */
+export function ausfallketteTaktMs(env = process.env) {
+  const quelle = env && typeof env === "object" ? env : {};
+  if (quelle.CENTRIC_QA_MODUS !== "1") return 30_000;
+  const roh = quelle.CENTRIC_AUSFALLKETTE_TAKT_MS !== undefined
+    ? quelle.CENTRIC_AUSFALLKETTE_TAKT_MS
+    : quelle.AUSFALLKETTE_TAKT_MS;
+  return Math.max(200, Math.min(30_000, Number(roh) || 500));
+}
+
+/** Master-Schalter (dunkel bis zur Betreiberfreigabe; per Env `CENTRIC_AUSFALLKETTE_AN=true`, Alt-Fallback `AUSFALLKETTE_AN=true`, oder Prüfungs-Parameter `an` steuerbar). */
+export const AUSFALLKETTE_AN = ausfallketteMasterAn(process.env);
 
 /** Fester Dienstbezeichner des eng begrenzten System-Akteurs (§ 6.9). */
 export const SYSTEM_AKTEUR_DIENST = "ausfallkette";
@@ -301,11 +334,19 @@ export function berechneKandidatenRangliste(m, datum, dienstId, {
   if (ausfallPersonId !== null && ausfallPersonId !== undefined) geblockt.add(String(ausfallPersonId));
 
   const budget = vorgabenBudget || neuesVorgabenBudget();
-  const ek = ersatzKandidaten(m, datum, String(dienstId), { vorgabenBudget: budget, nachtraege: nachtraegeAmRand() });
+  // DRIFT-REQ042-KANDIDATEN-MAX: Alle direkten Kandidaten mit FIFO-Tie-Break VOR dem Abschneiden sortieren,
+  // damit in Großbetrieben nicht nur die ersten 10 Personen rotieren; teure Folgeprüfung stoppt nach KANDIDATEN_MAX Treffern.
+  const ek = ersatzKandidaten(m, datum, String(dienstId), {
+    vorgabenBudget: budget,
+    nachtraege: nachtraegeAmRand(),
+    letzteAnfrageJePerson,
+    internPool: ERSATZ_DIREKT_POOL_INTERN,
+  });
   const personenMap = new Map((Array.isArray(m.personen) ? m.personen : []).filter(istObj).map((p) => [String(p.id), p]));
 
   const geeignet = [];
-  for (const k of ek.direkt.slice(0, KANDIDATEN_MAX)) {
+  let folgeGeprueft = 0;
+  for (const k of ek.direkt) {
     const pid = String(k.personId);
     if (offene.has(pid) || geblockt.has(pid)) continue;
     const p = personenMap.get(pid);
@@ -314,6 +355,9 @@ export function berechneKandidatenRangliste(m, datum, dienstId, {
     let eigenerDienst = null;
     try { eigenerDienst = personTag(m, p, datum).dienstId || null; } catch { continue; }
     if (eigenerDienst) continue;
+    // Sicherheitsdeckel gegen pathologische Großbetriebs-Läufe (folgeVorwaerts klont abweichungen je Aufruf).
+    if (folgeGeprueft >= FOLGE_PRUEF_MAX) break;
+    folgeGeprueft += 1;
     // Harte Nicht-Domino-Folgeprüfung (Folgetage, Nachtfolge, freie Sonntage, Ersatzruhe § 11 ArbZG).
     if (folgeHinderung(m, p, datum, da)) continue;
 
@@ -323,19 +367,10 @@ export function berechneKandidatenRangliste(m, datum, dienstId, {
       punkte: k.punkte,
       letzteAnfrageAm: letzte || null,
     });
+    if (geeignet.length >= KANDIDATEN_MAX) break;
   }
 
-  // Faire, deterministische Sortierung ohne Array-Order-Bias und ohne Krankheits-/Ablehnungs-Abwertung:
-  // 1. Punkte absteigend (Qualifikation, Stundenkonto, bisherige Einsprünge, Springerpool, Dienstphase)
-  // 2. Längste Zeit ohne Anfrage zuerst (null = noch nie angefragt -> bevorzugt)
-  // 3. Stabile Personenkennung aufsteigend
-  geeignet.sort((a, b) => {
-    if (b.punkte !== a.punkte) return b.punkte - a.punkte;
-    const la = a.letzteAnfrageAm || "";
-    const lb = b.letzteAnfrageAm || "";
-    if (la !== lb) return la < lb ? -1 : 1;
-    return a.personId < b.personId ? -1 : a.personId > b.personId ? 1 : 0;
-  });
+  // Reihenfolge entspricht bereits ersatzKandidaten (Punkte absteigend, FIFO aufsteigend, personId aufsteigend).
   return geeignet;
 }
 

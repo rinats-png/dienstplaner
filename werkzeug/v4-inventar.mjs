@@ -52,6 +52,7 @@ export const FAMILIEN = {
  * Fehlt eine Datei hier, bekommt sie die Familie „offen“; der Test (pruefungen/v4-inventar.test.js) wird rot (seit W107), `--streng` endet mit Exit 1.
  */
 export const ZUORDNUNG = {
+  "src/ui/rueckfrage.jsx": ["querschnitt", "Bestätigungs- und Eingabedialoge (Crystal 1.5)"],
   "src/App.jsx": ["querschnitt", "Anwendungsschale: Navigation, Ansichtswahl, Dialogblock, Stil"],
   /* W107 (Regel des Koordinators, 04.12.2026): Jede bisher nicht zugeordnete Datei gehört zur Hauptansicht, über die sie in
      src/app/navigation.js bzw. im Routing erreichbar ist; bei mehreren Wegen gilt der erste Navigationsweg; reine Bausteine

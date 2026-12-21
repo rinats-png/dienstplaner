@@ -10,9 +10,9 @@
           „Kündigung zurücknehmen“ → Reload-Persistenz → erneut kündigen →
           Paket abschalten (setzePaket(..., false)) bereinigt paketKuendigungen (nach Reload bestätigt).
      b) Nicht-Pilot Z5-Tiefenablauf:
-        - PFLEGE (Basis 69 € + Pflege 39 € = 108,00 € netto): bereichsplan + pflegequal +
+        - PFLEGE (Basis 79 € + Pflege 39 € = 118,00 € netto): bereichsplan + pflegequal +
           mindestFachkraefte/mindestPflegekraefte speichern & nach Reload bestätigt.
-        - INDUSTRIE (Basis 69 € + Industrie 59 € = 128,00 € netto): anlagen + maschinenqual +
+        - INDUSTRIE (Basis 79 € + Industrie 59 € = 138,00 € netto): anlagen + maschinenqual +
           kontimodelle + sollWochenstunden/stundenJeFreischicht speichern & nach Reload bestätigt.
      c) Rechnungs-Download im Browser (BetreiberDetail & BetreiberRechnungen):
         - PDF (%PDF-1.4, %%EOF, valide Bytes) und HTML (<html, </html>) herunterladen und
@@ -24,6 +24,7 @@
      npm run e2e:eigenserver -- e2e/w34-pakete-kanten-pflege-industrie.spec.mjs
    (Port automatisch frei über e2e/freie-ports.mjs, optional E2E_W34_APP_PORT). */
 import { test, expect } from "@playwright/test";
+import { dialogBestaetigen } from "./dialog-helfer.mjs";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -254,7 +255,7 @@ async function starteProduktionsServer(profilId) {
     mKante.abweichungen = {};
     mKante.protokoll = [];
 
-    // 3. Mandant Pflege (OHNE Pilot, Basis 69 €, noch kein Paket gebucht)
+    // 3. Mandant Pflege (OHNE Pilot, Basis 79 €, noch kein Paket gebucht)
     const gPf = baueLeerenBetrieb({ name: "W34 Pflegeheim Sonnenhof GmbH", branche: "pflege", email: "w34-pflege@example.invalid", land: "HE", raum });
     const mPf = gPf.mandanten[0];
     mPf.id = "m-pflege";
@@ -282,7 +283,7 @@ async function starteProduktionsServer(profilId) {
     mPf.abweichungen = { [`l-pf|${heuteTag}`]: "da-pf-f", [`p-pf|${heuteTag}`]: "da-pf-f" };
     mPf.protokoll = [];
 
-    // 4. Referenzmandant Pflege (Zustimmung vor Stichtag -> 108,00 € netto in BetreiberDetail)
+    // 4. Referenzmandant Pflege (Zustimmung vor Stichtag -> 118,00 € netto in BetreiberDetail)
     const gPfB = baueLeerenBetrieb({ name: "W34 Pflege Bestand GmbH", branche: "pflege", email: "w34-pflege-bill@example.invalid", land: "HE", raum });
     const mPfB = gPfB.mandanten[0];
     mPfB.id = "m-pflege-bill";
@@ -307,7 +308,7 @@ async function starteProduktionsServer(profilId) {
     mPfB.abweichungen = {};
     mPfB.protokoll = [];
 
-    // 5. Mandant Industrie (OHNE Pilot, Basis 69 €, noch kein Paket gebucht)
+    // 5. Mandant Industrie (OHNE Pilot, Basis 79 €, noch kein Paket gebucht)
     const gInd = baueLeerenBetrieb({ name: "W34 Industriewerk Ost GmbH", branche: "produktion", email: "w34-ind@example.invalid", land: "HE", raum });
     const mInd = gInd.mandanten[0];
     mInd.id = "m-industrie";
@@ -335,7 +336,7 @@ async function starteProduktionsServer(profilId) {
     mInd.abweichungen = { [`l-ind|${heuteTag}`]: "da-i-f", [`p-ind|${heuteTag}`]: "da-i-f" };
     mInd.protokoll = [];
 
-    // 6. Referenzmandant Industrie (Zustimmung vor Stichtag -> 128,00 € netto in BetreiberDetail)
+    // 6. Referenzmandant Industrie (Zustimmung vor Stichtag -> 138,00 € netto in BetreiberDetail)
     const gIndB = baueLeerenBetrieb({ name: "W34 Industrie Bestand GmbH", branche: "produktion", email: "w34-ind-bill@example.invalid", land: "HE", raum });
     const mIndB = gIndB.mandanten[0];
     mIndB.id = "m-industrie-bill";
@@ -482,7 +483,6 @@ const ERLAUBTE_404 = new Set([
   "/api/registrierung/angebot",
   "/api/einladung/stapel",
   "/api/klaerungsbericht",
-  "/kalender/umstellung",
   "/api/vertragsunterlagen",
   "/api/selbstbuchung",
   "/api/lohnfreigabe-wartend",
@@ -708,13 +708,13 @@ for (const profil of PROFILE) {
       await expect(stand(page, name), `${name} nach Reload an`).toHaveText("an");
     };
 
-    test("pakete.jsx Kanten, Pflege (108 €) & Industrie (128 €) Z5-Tiefenablauf, Rechnungs-Download", async ({ browser }, testInfo) => {
+    test("pakete.jsx Kanten, Pflege (118 €) & Industrie (138 €) Z5-Tiefenablauf, Rechnungs-Download", async ({ browser }, testInfo) => {
       test.setTimeout(240_000);
       const schritt = (msg) => console.log(`[W34 ${profil.id}] ${msg}`);
       schritt(`Start auf Port ${env.port}`);
 
       // Produktions-Konstanten unverändert (Z5 ohne Pilot, reale Sperren).
-      expect(AKTUELLE_PREISVERSION).toBe("2026-12-11");
+      expect(AKTUELLE_PREISVERSION).toBe("2026-12-19");
       expect(SELBSTSTART_BUCHT_PAKET).toBe(false);
       expect(FREIGEGEBENER_STAND).toBeNull();
       expect(FREIGEGEBENE_UNTERLAGEN).toBeNull();
@@ -731,7 +731,6 @@ for (const profil of PROFILE) {
       schritt("1a. Betreiber: pakete.jsx Kanten");
       const btCtx = await neuerKontext(browser);
       const btPage = await btCtx.newPage();
-      btPage.on("dialog", (d) => d.accept().catch(() => {}));
       const btPruefeFehler = fehlerUeberwachen(btPage, `${profil.label} Betreiber`);
       await anmelden(btPage, "bt");
       await pruefeKeinUeberlauf(btPage, `${profil.label} Betreiber Start`);
@@ -765,7 +764,14 @@ for (const profil of PROFILE) {
       await expect(kKanteSich.getByRole("button", { name: "Zum Monatsende kündigen", exact: true })).toBeVisible();
 
       // Kündigen #1
-      await warteSpeichern(btPage, () => kKanteSich.getByRole("button", { name: "Zum Monatsende kündigen", exact: true }).click());
+      await warteSpeichern(btPage, async () => {
+        await kKanteSich.getByRole("button", { name: "Zum Monatsende kündigen", exact: true }).click();
+        await dialogBestaetigen(btPage, {
+          titel: "Paket zum Monatsende kündigen?",
+          knopf: "Kündigung vormerken",
+          text: ["Sicherheitsdienst", "Unwirksam ab:"],
+        });
+      });
       await expect(kKanteSich).toContainText(`gekündigt zum ${env.folgemonat} (aktiv bis ${env.laufenderMonat})`);
       await neuLaden(btPage);
       await geheZu(btPage, "Pakete");
@@ -788,7 +794,14 @@ for (const profil of PROFILE) {
       expect(mKante2.preisgestaltung?.paketKuendigungen?.sicherheit, "Kündigung nach Rücknahme entfernt").toBeUndefined();
 
       // Kündigen #2 -> dann Paket abschalten (setzePaket(..., false)) -> paketKuendigungen bereinigt nach Reload
-      await warteSpeichern(btPage, () => paketKarte("Sicherheitsdienst").getByRole("button", { name: "Zum Monatsende kündigen", exact: true }).click());
+      await warteSpeichern(btPage, async () => {
+        await paketKarte("Sicherheitsdienst").getByRole("button", { name: "Zum Monatsende kündigen", exact: true }).click();
+        await dialogBestaetigen(btPage, {
+          titel: "Paket zum Monatsende kündigen?",
+          knopf: "Kündigung vormerken",
+          text: ["Sicherheitsdienst", "Unwirksam ab:"],
+        });
+      });
       await expect(paketKarte("Sicherheitsdienst")).toContainText(`gekündigt zum ${env.folgemonat}`);
       await warteSpeichern(btPage, () => paketKarte("Sicherheitsdienst").getByRole("switch", { name: "Paket Sicherheitsdienst" }).click());
       await neuLaden(btPage);
@@ -806,14 +819,28 @@ for (const profil of PROFILE) {
       await expect(kPflege).toContainText("+39");
       await warteSpeichern(btPage, () => kPflege.getByRole("switch", { name: "Paket Pflege und Rettungsdienst" }).click());
       await expect(kPflege).toContainText("Zustimmung erforderlich – nicht berechnet.");
-      await warteSpeichern(btPage, () => kPflege.getByRole("button", { name: "Zustimmung festhalten" }).click());
+      await warteSpeichern(btPage, async () => {
+        await kPflege.getByRole("button", { name: "Zustimmung festhalten" }).click();
+        await dialogBestaetigen(btPage, {
+          titel: "Zustimmung festhalten",
+          knopf: "Zustimmung festhalten",
+          text: ["Pflege und Rettungsdienst", "39 €"],
+        });
+      });
 
       await btPage.getByRole("button", { name: /W34 Industriewerk Ost GmbH/ }).click();
       const kInd = paketKarte("Industrie, Technik und Anlagen");
       await expect(kInd).toContainText("+59");
       await warteSpeichern(btPage, () => kInd.getByRole("switch", { name: "Paket Industrie, Technik und Anlagen" }).click());
       await expect(kInd).toContainText("Zustimmung erforderlich – nicht berechnet.");
-      await warteSpeichern(btPage, () => kInd.getByRole("button", { name: "Zustimmung festhalten" }).click());
+      await warteSpeichern(btPage, async () => {
+        await kInd.getByRole("button", { name: "Zustimmung festhalten" }).click();
+        await dialogBestaetigen(btPage, {
+          titel: "Zustimmung festhalten",
+          knopf: "Zustimmung festhalten",
+          text: ["Industrie, Technik und Anlagen", "59 €"],
+        });
+      });
 
       await neuLaden(btPage);
       const mPfNach = await mandantLesen(btPage, "m-pflege");
@@ -822,27 +849,27 @@ for (const profil of PROFILE) {
       expect(pilotAktiv(mIndNach), "m-industrie OHNE Pilot").toBe(false);
       expect(mPfNach.pakete).toContain("pflege");
       expect(mIndNach.pakete).toContain("industrie");
-      expect(monatsRechnung(mPfNach, env.folgemonat, env.heuteTag).gesamt, "Pflege Folgemonat 108 €").toBe(108);
-      expect(monatsRechnung(mIndNach, env.folgemonat, env.heuteTag).gesamt, "Industrie Folgemonat 128 €").toBe(128);
+      expect(monatsRechnung(mPfNach, env.folgemonat, env.heuteTag).gesamt, "Pflege Folgemonat 118 €").toBe(118);
+      expect(monatsRechnung(mIndNach, env.folgemonat, env.heuteTag).gesamt, "Industrie Folgemonat 138 €").toBe(138);
       expect(preisRechnen(AKTUELLE_PREISVERSION, {
         tarif: "basis", planer: 1, standortPersonen: [2], pakete: ["pflege"], berechenbar: () => true,
-      }).gesamt).toBe(108);
+      }).gesamt).toBe(118);
       expect(preisRechnen(AKTUELLE_PREISVERSION, {
         tarif: "basis", planer: 1, standortPersonen: [2], pakete: ["industrie"], berechenbar: () => true,
-      }).gesamt).toBe(128);
+      }).gesamt).toBe(138);
 
-      // BetreiberDetail: Bestand-Referenzmandanten zeigen direkt 108,00 € (Pflege) & 128,00 € (Industrie)
+      // BetreiberDetail: Bestand-Referenzmandanten zeigen direkt 118,00 € (Pflege) & 138,00 € (Industrie)
       await geheZu(btPage, "Mandanten");
       await pruefeKeinUeberlauf(btPage, `${profil.label} BetreiberMandanten`);
       await btPage.locator(".karte").filter({ hasText: "W34 Pflege Bestand GmbH" }).first().getByRole("button", { name: "Details" }).click();
       await expect(btPage.getByRole("heading", { name: "W34 Pflege Bestand GmbH" })).toBeVisible({ timeout: 15_000 });
-      await expect(btPage.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first()).toContainText(euroFlex(108));
+      await expect(btPage.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first()).toContainText(euroFlex(118));
       await pruefeKeinUeberlauf(btPage, `${profil.label} BetreiberDetail Pflege Bestand`);
 
       await geheZu(btPage, "Mandanten");
       await btPage.locator(".karte").filter({ hasText: "W34 Industrie Bestand GmbH" }).first().getByRole("button", { name: "Details" }).click();
       await expect(btPage.getByRole("heading", { name: "W34 Industrie Bestand GmbH" })).toBeVisible({ timeout: 15_000 });
-      await expect(btPage.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first()).toContainText(euroFlex(128));
+      await expect(btPage.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first()).toContainText(euroFlex(138));
       await pruefeKeinUeberlauf(btPage, `${profil.label} BetreiberDetail Industrie Bestand`);
 
       // 1c. Rechnungs-Download in BetreiberDetail & BetreiberRechnungen (PDF + HTML/Word)
@@ -914,7 +941,7 @@ for (const profil of PROFILE) {
       await btCtx.close();
 
       // ═══════════════════════════════════════════════════════════════════
-      // 2. PFLEGE (108 €): bereichsplan + pflegequal + mindestFachkraefte/mindestPflegekraefte
+      // 2. PFLEGE (118 €): bereichsplan + pflegequal + mindestFachkraefte/mindestPflegekraefte
       // ═══════════════════════════════════════════════════════════════════
       schritt("2. Ablauf Pflege (bereichsplan, pflegequal, mindestFachkraefte/mindestPflegekraefte)");
       const pfCtx = await neuerKontext(browser);
@@ -969,7 +996,7 @@ for (const profil of PROFILE) {
       await pfCtx.close();
 
       // ═══════════════════════════════════════════════════════════════════
-      // 3. INDUSTRIE (128 €): anlagen + maschinenqual + kontimodelle + sollWochenstunden/stundenJeFreischicht
+      // 3. INDUSTRIE (138 €): anlagen + maschinenqual + kontimodelle + sollWochenstunden/stundenJeFreischicht
       // ═══════════════════════════════════════════════════════════════════
       schritt("3. Ablauf Industrie (anlagen, maschinenqual, kontimodelle, sollWochenstunden/stundenJeFreischicht)");
       const indCtx = await neuerKontext(browser);

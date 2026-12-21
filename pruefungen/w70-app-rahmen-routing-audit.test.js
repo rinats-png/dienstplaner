@@ -12,9 +12,13 @@ const lies = (rel) => readFileSync(path.join(WURZEL, rel), "utf8");
 describe("W70-APP-RAHMEN-ROUTING-AUDIT", () => {
   const app = lies("src/App.jsx");
 
-  it("Fehlerauffang fängt sowohl synchrone als auch asynchrone Clipboard-Fehler ab", () => {
+  it("Fehlerauffang fängt sowohl synchrone als auch asynchrone Clipboard-Fehler ab und öffnet Crystal-1.5-<Fenster>", () => {
     expect(app).toContain("navigator.clipboard && navigator.clipboard.writeText");
-    expect(app).toContain('p.catch(() => window.prompt("Text kopieren:", t))');
+    expect(app).toContain("p.catch(() => this.zeigeKopierDialog(t))");
+    expect(app).toContain("else if (!p) this.zeigeKopierDialog(t);");
+    expect(app).toContain("catch (e) { this.zeigeKopierDialog(t); }");
+    expect(app).toContain('<Fenster titel="Text kopieren"');
+    expect(app).not.toContain("window.prompt(");
   });
 
   it("Mobile Betreiber- und Kunden-Navigation setzen beide aria-current=\"page\"", () => {

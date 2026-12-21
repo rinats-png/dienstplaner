@@ -3,6 +3,7 @@
    und kundenseitige Einzeldatei-Datensicherung + Wiederherstellung.
    Aufruf: node e2e/w14-lauf.mjs (startet den Wegwerf-Server mit allen W14-Schaltern auf 127.0.0.1:3248). */
 import { test, expect } from "@playwright/test";
+import { dialogEingeben } from "./dialog-helfer.mjs";
 import { spawn, execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -117,10 +118,15 @@ async function geheZu(page, name) {
   await page.waitForTimeout(300);
 }
 
-async function warteSpeichern(page, aktion) {
+async function warteSpeichern(page, aktion, enthaelt = null) {
   const resP = page.waitForResponse(
-    (r) => (r.url().includes("/api/bestand/teile") && r.request().method() === "POST")
-      || (r.url().includes("/api/bestand") && ["PUT", "PATCH"].includes(r.request().method())),
+    (r) => {
+      const okWeg = (r.url().includes("/api/bestand/teile") && r.request().method() === "POST")
+        || (r.url().includes("/api/bestand") && ["PUT", "PATCH"].includes(r.request().method()));
+      if (!okWeg) return false;
+      if (enthaelt && !(r.request().postData() || "").includes(enthaelt)) return false;
+      return true;
+    },
     { timeout: 20_000 },
   );
   await aktion();
@@ -172,7 +178,6 @@ const DUNKEL_404_PFADE = new Set([
   "/api/lohnfreigabe-wartend",
   "/api/einladung/stapel",
   "/api/selbstbuchung",
-  "/kalender/umstellung",
   "/api/vertragsunterlagen",
 ]);
 
@@ -379,7 +384,7 @@ test("4. bt-adressen: Adressänderung im Kundenraum auslösen & in Betreiberkons
   await warteSpeichern(page, async () => {
     await mailFeld.fill("neu-w14@example.invalid");
     await page.getByRole("button", { name: "Übernehmen" }).click();
-  });
+  }, "neu-w14@example.invalid");
   await page.reload({ waitUntil: "load" });
   await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
   await geheZu(page, "Einstellungen");
@@ -409,12 +414,38 @@ test("5. bt-rechnungen: Rechnungslauf starten, Rechnungsangaben ändern, nach Re
   });
 
   // Rechnungslauf starten -> Rechnungen entstehen für aktive Mandanten.
+  const rechnungPutP = page.waitForResponse(
+    (r) => r.url().includes("/api/bestand") && ["PUT", "PATCH"].includes(r.request().method()),
+    { timeout: 20_000 },
+  );
   await warteSpeichern(page, async () => {
     await page.getByRole("button", { name: "Rechnungslauf starten" }).click();
   });
+  const rechnungPut = await rechnungPutP;
+  expect(rechnungPut.status()).toBe(200);
   const zeilen = page.locator("table tbody tr");
   expect(await zeilen.count()).toBeGreaterThanOrEqual(2);
   await expect(page.locator("table tbody")).toContainText("W14 Pflegebetrieb Alpha");
+  await expect(page.locator("table tbody")).toContainText("W14 Statusbetrieb Gamma");
+
+  // Rabatt → Rechnung (10 % Nachlass auf Gamma aus Test 1) und USt./Brutto-Parität im gespeicherten Bestand prüfen.
+  const kdToken = await page.evaluate(() => sessionStorage.getItem("centric:token") || localStorage.getItem("centric:token") || "");
+  expect(kdToken, "Betreiber-Token für Bestandsprüfung").toBeTruthy();
+  const bestandRes = await httpReq(META.basis, "/api/bestand", { headers: { authorization: `Bearer ${kdToken}` } });
+  expect(bestandRes.status).toBe(200);
+  const bestandObj = bestandRes.json?.bestand || bestandRes.json;
+  const rgGamma = (bestandObj?.rechnungen || []).find((r) => r.mandantId === "m-c");
+  expect(rgGamma, "Rechnung für W14 Statusbetrieb Gamma (m-c)").toBeTruthy();
+  expect(rgGamma.rabattBetrag).toBeGreaterThan(0);
+  expect(rgGamma.steuersatz).toBe(19);
+  const gammaSteuer = Math.round(rgGamma.netto * 19) / 100;
+  expect(rgGamma.steuer).toBe(gammaSteuer);
+  expect(rgGamma.brutto).toBe(Math.round((rgGamma.netto + gammaSteuer) * 100) / 100);
+  const gammaZeile = page.locator("table tbody tr").filter({ hasText: "W14 Statusbetrieb Gamma" }).first();
+  const docDlP = page.waitForEvent("download", { timeout: 20_000 });
+  await gammaZeile.getByRole("button", { name: "Word" }).click();
+  const docText = await streamText(await (await docDlP).createReadStream());
+  expect(docText).toContain("Rabatt");
 
   // PDF-Ausgabe als echte Download-Datei prüfen.
   const dlP = page.waitForEvent("download", { timeout: 20_000 });
@@ -439,11 +470,11 @@ test("6. bt-tarife: Tarife nur lesbar & Tarifwechsel mit 2FA + Kundenzustimmung 
   await anmelden(page, "btTarif");
   await geheZu(page, "Tarife");
   await expect(page.getByRole("heading", { name: "Tarife" })).toBeVisible();
-  await expect(page.getByText(/Preisversion 2026-12-11/)).toBeVisible();
+  await expect(page.getByText(/Preisversion 2026-12-19/)).toBeVisible();
   await expect(page.getByText("Basis", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Business", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Enterprise", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("Zusatz-Planer und Standortzuschlag")).toBeVisible();
+  await expect(page.getByText("Zusatz-Planer, Standorte & Konditionen")).toBeVisible();
 
   // Tarifwechsel mit Zustimmung & 2FA in Mandantenliste durchführen.
   await geheZu(page, "Mandanten");
@@ -480,21 +511,21 @@ test("7. bt-rechner: Mandantenrechner bedienen & Berechnungsergebnis prüfen", a
   await geheZu(page, "Rechner");
   await expect(page.getByRole("heading", { name: "Mandantenrechner" })).toBeVisible();
 
-  // Ausgangswert für Basis (69 €) prüfen, dann Stufe wechseln & Zusatzstandorte hinzufügen.
+  // Ausgangswert für Basis (79 €, Preisversion 2026-12-19) prüfen, dann Stufe wechseln & Zusatzstandorte hinzufügen.
   const basisKarte = page.locator(".karte").filter({ hasText: "Basis" }).filter({ hasText: "je Monat, netto" }).first();
-  await expect(basisKarte).toContainText("69");
+  await expect(basisKarte).toContainText("79");
 
   await page.getByRole("tab", { name: "Enterprise" }).click();
   await page.getByText("Standorte einzeln angeben").click();
   const addBtn = page.getByRole("button", { name: "Standort hinzufügen" });
   await addBtn.click();
   await addBtn.click();
-  // 3 Standorte: für Basis (1 inkl.) müssen 2 zuschlagspflichtige Standorte erscheinen; 2 x 15 Personen -> prüfe Veränderung.
+  // 3 Standorte: in Preisversion 2026-12-19 gibt es keine zusätzlichen Standortpauschalen innerhalb der Standardtarife (standortStaffel: []).
   await page.getByLabel("Personen an Standort 2").fill("30");
   await page.getByLabel("Personen an Standort 3").fill("60");
-  await expect(basisKarte).toContainText("2 zuschlagspflichtige Standorte");
+  await expect(basisKarte).toContainText("0 zuschlagspflichtige Standorte");
   const entKarte = page.locator(".karte").filter({ hasText: "Enterprise" }).filter({ hasText: "je Monat, netto" }).first();
-  await expect(entKarte).toContainText("299");
+  await expect(entKarte).toContainText("379");
   await expect(entKarte).toContainText("0 zuschlagspflichtige Standorte");
   pruefeFehler();
 });
@@ -508,18 +539,24 @@ test("8. bt-pakete: Pilotbetrieb + Sicherheitspaket zuweisen, nach Reload prüfe
   // Testmandant Pilot (m-b) auswählen.
   await page.getByRole("button", { name: "W14 Testmandant Pilot" }).click();
 
-  // Pilotbetrieb einschalten (Pflichtgrund im Prompt).
-  page.once("dialog", (d) => d.accept("Pilotnachweis W14 Sicherheit"));
+  // Pilotbetrieb einschalten (Pflichtgrund im Crystal-1.5-Eingabedialog).
   await warteSpeichern(page, async () => {
     await page.getByRole("switch", { name: "Pilotbetrieb" }).or(page.getByLabel("Pilotbetrieb")).first().click();
+    await dialogEingeben(page, {
+      titel: "Pilotbetrieb einschalten",
+      wert: "Pilotnachweis W14 Sicherheit",
+      knopf: "Pilotbetrieb setzen",
+      text: ["Grund für den Pilotbetrieb"],
+    });
   });
   await expect(page.getByText(/Aktiv seit/)).toBeVisible();
 
-  // Paket „Sicherheit“ im Pilotbetrieb aktivieren.
+  // Paket „Sicherheit“ im Pilotbetrieb aktivieren (Zustand 5: pakete.jsx zeigt „Pilot – freigeschaltet, nicht berechnet.“).
+  const sicherheitKarte = page.locator(".karte").filter({ hasText: "Sicherheitsdienst" }).filter({ hasText: /\/Monat/ }).first();
   await warteSpeichern(page, async () => {
     await page.getByRole("switch", { name: "Paket Sicherheit" }).or(page.getByLabel("Paket Sicherheit")).first().click();
   });
-  await expect(page.getByText(/Im Pilot gebucht/)).toBeVisible();
+  await expect(sicherheitKarte).toContainText("Pilot – freigeschaltet, nicht berechnet.");
 
   // Nach Reload in Betreiberkonsole verifizieren.
   await page.reload({ waitUntil: "load" });
@@ -527,7 +564,7 @@ test("8. bt-pakete: Pilotbetrieb + Sicherheitspaket zuweisen, nach Reload prüfe
   await geheZu(page, "Pakete");
   await page.getByRole("button", { name: "W14 Testmandant Pilot" }).click();
   await expect(page.getByText(/Aktiv seit/)).toBeVisible();
-  await expect(page.getByText(/Im Pilot gebucht/)).toBeVisible();
+  await expect(page.locator(".karte").filter({ hasText: "Sicherheitsdienst" }).filter({ hasText: /\/Monat/ }).first()).toContainText("Pilot – freigeschaltet, nicht berechnet.");
 
   // Im Kundenraum (lb1, m-b) prüfen, dass das zugewiesene Pilot-Modul erscheint.
   await page.evaluate(() => { window.localStorage.clear(); window.sessionStorage.clear(); });

@@ -95,7 +95,11 @@ html:has(.m-kopf){scroll-padding-top:76px;}
 @media print{ .sw-root.c15-hintergrund{background:none;} }
 
 /* Kopf- und Tableisten: Crystal-Fläche (--c15-kopf, gerichteter Verlauf --c15-kopf-flaeche) und -Weichzeichner statt eines
-   schweren 0,85-Deckbalkens. Der Kopf bleibt am Seitenanfang durchsichtig und trägt das Glas beim Scrollen (gestalt/stil.js, W110). */
+   schweren 0,85-Deckbalkens. Der Kopf bleibt am Seitenanfang durchsichtig und trägt das Glas beim Scrollen (gestalt/stil.js, W110).
+   B2-F01 / B4: überschreibt die Kurzschreibweise in gestalt/stil.js, damit background-image (--c15-kopf-flaeche) beim Scrollen erhalten bleibt. */
+@keyframes kopfblock-glas{
+  to{background-color:var(--c-kopf-grund); background-image:var(--c15-kopf-flaeche, none);}
+}
 .kopfblock, .m-tabs, .tabbar, .m-kopf{--c-kopf-grund:var(--c15-kopf);}
 .kopfblock.c15-kopf, .m-tabs, .tabbar, .m-kopf{-webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
 @media screen and (forced-colors: none){
@@ -117,14 +121,14 @@ html:has(.m-kopf){scroll-padding-top:76px;}
 }
 /* Opake Rückfälle: Erhöhter Kontrast (feldmodus), reduzierte Transparenz, mehr Kontrast, Windows-Kontrastfarben, kein backdrop-filter. */
 .feldmodus .kopfblock, .feldmodus .m-tabs, .feldmodus .tabbar, .feldmodus .m-kopf{--c-kopf-grund:var(--v4-bg);
-  background-image:none; -webkit-backdrop-filter:none; backdrop-filter:none;}
+  background-image:none; -webkit-backdrop-filter:none; backdrop-filter:none; animation:none;}
 .feldmodus .seitenleiste{background-image:none; -webkit-backdrop-filter:none; backdrop-filter:none;}
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more){
-  .kopfblock, .m-tabs, .tabbar, .m-kopf{--c-kopf-grund:var(--v4-glas-grund); background-image:none; -webkit-backdrop-filter:none; backdrop-filter:none;}
+  .kopfblock, .m-tabs, .tabbar, .m-kopf{--c-kopf-grund:var(--v4-glas-grund); background-image:none; -webkit-backdrop-filter:none; backdrop-filter:none; animation:none;}
   .seitenleiste{background-image:none; -webkit-backdrop-filter:none; backdrop-filter:none;}
 }
 @media (forced-colors: active){
-  .kopfblock, .m-tabs, .tabbar, .m-kopf{--c-kopf-grund:Canvas; background-image:none; -webkit-backdrop-filter:none; backdrop-filter:none;}
+  .kopfblock, .m-tabs, .tabbar, .m-kopf{--c-kopf-grund:Canvas; background-image:none; -webkit-backdrop-filter:none; backdrop-filter:none; animation:none;}
   .seitenleiste{background-image:none; -webkit-backdrop-filter:none; backdrop-filter:none;}
   .kopfblock{border-bottom:1px solid CanvasText;}
 }
@@ -242,6 +246,12 @@ ${startStil()}
 .m-schale{padding-bottom:calc(88px + env(safe-area-inset-bottom));}
 html:has(.m-tabs){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom));}
 
+/* Geführte Tour: Abstand am Seitenende, damit Bedienelemente ganz unten nicht unter der schwebenden Karte verschwinden. */
+html:has(.tourleiste:not([style*="display: none"])){scroll-padding-bottom:380px;}
+.sw-root:has(.tourleiste:not([style*="display: none"])) .bereich{padding-bottom:380px;}
+html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){scroll-padding-bottom:104px;}
+.sw-root:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])) .bereich{padding-bottom:104px;}
+
 @media (max-width: 1024px){
   .tabbar{left:10px; right:10px; bottom:calc(10px + env(safe-area-inset-bottom)); padding:5px; gap:3px;
     overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain;
@@ -252,6 +262,10 @@ html:has(.m-tabs){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))
   .tabbar button.on{background:var(--rahmen-an-grund); color:var(--rahmen-an-schrift); font-weight:650;}
   .sw-root .bereich{padding-bottom:calc(88px + env(safe-area-inset-bottom));}
   html:has(.tabbar){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom));}
+  html:has(.tabbar):has(.tourleiste:not([style*="display: none"])){scroll-padding-bottom:calc(380px + 84px + env(safe-area-inset-bottom));}
+  .sw-root:has(.tabbar):has(.tourleiste:not([style*="display: none"])) .bereich{padding-bottom:calc(380px + 84px + env(safe-area-inset-bottom));}
+  html:has(.tabbar):has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){scroll-padding-bottom:calc(176px + env(safe-area-inset-bottom));}
+  .sw-root:has(.tabbar):has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])) .bereich{padding-bottom:calc(176px + env(safe-area-inset-bottom));}
   .tourleiste{bottom:calc(84px + env(safe-area-inset-bottom)) !important;}
 }
 
@@ -470,4 +484,17 @@ html:has(.m-tabs){scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))
 @media (max-width: 420px){
   .tourleiste .tour-titel{display:none;}
 }
+
+/* Betreiber-Notwege: Innenabstand, Formularraster und kompaktes 2FA-Codefeld (B4, ohne Inline-Stile in betreiber-notwege.jsx) */
+.notweg-status{margin:0; padding:14px var(--pad-x) 18px;}
+.notweg-details > summary{cursor:pointer; padding:14px var(--pad-x); font-weight:550;}
+.notweg-body{padding:16px var(--pad-x) 20px; display:grid; gap:18px;}
+.notweg-body > p{margin:0; max-width:72ch; line-height:1.55;}
+.notweg-abschnitt{display:grid; gap:12px;}
+.notweg-abschnitt + .notweg-abschnitt{padding-top:18px; border-top:1px solid var(--v4-line-soft);}
+.notweg-form{display:grid; gap:14px; justify-items:start;}
+.notweg-form > *{width:100%; max-width:640px; min-width:0;}
+.notweg-form > .btn{width:auto;}
+.notweg-code{width:100%; max-width:220px;}
+.notweg-code .inp{width:100%; max-width:220px;}
 `;

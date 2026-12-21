@@ -18,6 +18,7 @@ import { LOESCHREGELN, gesperrteArten } from "../../../server/lib/loeschregeln.m
 import { dim_, pad } from "../../regelwerk.js";
 import { kontoVerlaufZeilen, zeitkontenZeilen, grenzeVon, kontoVerlaufCSV, zeitkontenCSV, verlaufDateiname, uebersichtDateiname } from "../../lib/zeitkonten.js";
 import { zeitnachweisZeilen, zeitnachweisSichtbar, zeitnachweisCSV, nachweisDateiname } from "../../lib/zeitnachweis.js";
+import { mitBestaetigung } from "../../ui/rueckfrage.jsx";
 
 /** Die Zuschlags-CSV ist eine Auswertung; die Zuschlagsbasis ist vorläufig (Betreiberanweisung 2026-11-29, WP16C-Q10 extern offen). */
 const ZUSCHLAG_HINWEIS = "Auswertung der Zuschläge – Zuschlagsbasis vorläufig: Prüfung durch das Lohnbüro steht aus";
@@ -42,21 +43,27 @@ function nichtAusfuehrbar(zeige, melde, bericht, warnung) {
   melde("Löschlauf nicht ausführbar — es wurde nichts gelöscht. Den Grund zeigt das Fenster.");
   return { ergebnis: "gesperrt" };
 }
-/** Rückfall für Aufrufer ohne eigenen Dialog (z. B. Tests ohne Oberfläche); die Oberfläche übergibt `bestaetigen` (Fenster-Modal). */
-const rueckfrageRueckfall = (t) => typeof window !== "undefined" && typeof window.confirm === "function" && window.confirm(t);
-/** Führt `ausfuehren` erst nach Bestätigung aus; unterstützt synchrone Rückgabe und Promise (Fenster-Modal). */
-function nachBestaetigung(frage, opt, ausfuehren, bestaetigen = rueckfrageRueckfall, danach = null) {
-  const antwort = bestaetigen(frage, opt);
-  if (antwort && typeof antwort.then === "function") {
-    return antwort.then((ja) => (ja ? ausfuehren() : undefined)).finally(() => { if (danach) danach(); });
+/** Führt `ausfuehren` erst nach Bestätigung aus; nutzt übergebenes `bestaetigen` (z. B. Datenschutz-Fenster) oder zentralen Crystal-1.5-Dialog. */
+function nachBestaetigung(frage, opt, ausfuehren, bestaetigen = null, danach = null) {
+  if (typeof bestaetigen === "function") {
+    const antwort = bestaetigen(frage, opt);
+    if (antwort && typeof antwort.then === "function") {
+      return antwort.then((ja) => (ja ? ausfuehren() : undefined)).finally(() => { if (danach) danach(); });
+    }
+    try { return antwort ? ausfuehren() : undefined; }
+    finally { if (danach) danach(); }
   }
-  try { return antwort ? ausfuehren() : undefined; }
-  finally { if (danach) danach(); }
+  const ergebnis = mitBestaetigung(frage, opt, ausfuehren);
+  if (ergebnis && typeof ergebnis.finally === "function") {
+    return ergebnis.finally(() => { if (danach) danach(); });
+  }
+  if (danach) danach();
+  return ergebnis;
 }
 const ANONYM_TEXT = "Name und Kontaktdaten werden ersetzt; das lässt sich nicht rückgängig machen. Frühere Personalnummern können noch bis zu einem Löschlauf gespeichert bleiben, alte Angaben auch in abgeschlossenen Monaten und Sicherungen. Planungsdaten bleiben als Statistik erhalten.";
 /** F23: Namen der wählbaren Kategorien (Rückfrage, Meldungen); die Codes kennt der Server (loeschlauf.mjs, WAHL_KATEGORIEN). */
 const KATEGORIE_TEXT = { plan: "Plan-, Zeit- und Stempeldaten", stamm: "Anonymisierung ausgeschiedener Personen", grund: "Abwesenheitsgründe und Standort-Ergebnisse" };
-async function loeschlaufSchritte({ melde, serverstandNachladen, zeige, bestaetigen = rueckfrageRueckfall, kategorien = null }) {
+async function loeschlaufSchritte({ melde, serverstandNachladen, zeige, bestaetigen = null, kategorien = null }) {
   const wahl = kategorien ? { kategorien } : {};
   const nurText = kategorien ? ` Nur gewählt: ${kategorien.map((k) => KATEGORIE_TEXT[k] || k).join("; ")}.` : "";
   /* Erst alles Ausstehende speichern: Der Server rechnet auf dem gespeicherten Stand. */
@@ -80,7 +87,11 @@ async function loeschlaufSchritte({ melde, serverstandNachladen, zeige, bestaeti
   const namen = faelligeText(v.daten.personen);
   const frage = `Noch ist nichts gelöscht. Nach der Bestätigung: ${v.daten.bericht}${nurText}\n\n${namen ? `${namen}\n\n` : ""}${v.daten.warnung ? `${v.daten.warnung}\n\n` : ""}Das lässt sich nicht rückgängig machen. `
     + "Bei Zweifel vorher eine Sicherung anlegen.";
-  if (!(await bestaetigen(frage, { titel: "Löschlauf bestätigen", jaText: "Löschlauf ausführen", neinText: "Abbrechen", gefahr: true }))) return { ergebnis: "abgebrochen" };
+  const dlgOpt = { titel: "Löschlauf bestätigen", jaText: "Löschlauf ausführen", neinText: "Abbrechen", gefahr: true };
+  const ja = typeof bestaetigen === "function"
+    ? await bestaetigen(frage, dlgOpt)
+    : await mitBestaetigung(frage, dlgOpt, () => true, false);
+  if (!ja) return { ergebnis: "abgebrochen" };
   /* Review #350: Ab hier ist die Bestätigung hinausgegangen. Hat der Server gelöscht — oder ist das unklar (Netz,
      Zeitgrenze, 5xx) —, geht aus dieser Seite nichts mehr hinaus, bis sie neu geladen ist (SP.neuLadenPflichtSetzen):
      Jeder ausstehende, gescheiterte oder spätere Stand könnte Gelöschtes zurückbringen (Art. 17). */
@@ -123,7 +134,7 @@ export function aktionenAusgaben(k) {
         return nachBestaetigung(ANONYM_TEXT,
           { titel: "Person anonymisieren?", jaText: "Jetzt anonymisieren", neinText: "Abbrechen", gefahr: true },
           durchfuehren,
-          opt && typeof opt.bestaetigen === "function" ? opt.bestaetigen : rueckfrageRueckfall);
+          opt && typeof opt.bestaetigen === "function" ? opt.bestaetigen : null);
       },
 
       /* Der Löschlauf über alle drei Fristen. Bis hierher standen die
@@ -184,7 +195,7 @@ export function aktionenAusgaben(k) {
         return nachBestaetigung(frage,
           { titel: "Löschlauf bestätigen", jaText: "Löschlauf ausführen", neinText: "Abbrechen", gefahr: true },
           ausfuehren,
-          dlgBestaetigen || rueckfrageRueckfall,
+          dlgBestaetigen || null,
           () => { loeschlaufLaeuft = false; });
       },
       /* W5 (Exportwege): Die Auskunft nach Art. 15 kommt vom Server (GET /api/auskunft?person=…, lib/auskunft.mjs) —
@@ -210,32 +221,39 @@ export function aktionenAusgaben(k) {
         const mk = betriebMitKonten(k.sitz, m);
         const roh = lohnWarnung(mk, ym2, exportWarnung(mk, ym2));
         const warnung = zuschlagRueckfrage(mk, ym2, roh, plan);
-        if (warnung && !window.confirm(warnung)) return;
-        const regeln = (m.zuschlaege || []).filter((z) => z.aktiv);
-        const kopf = ["Nachname", "Vorname", "Personalnummer", plan ? "Gearbeitet und geplant" : "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag",
-          ...regeln.map((z) => `${z.name} (${z.prozent}%)`), "Zuschlagswert gesamt"];
-        const z = [kopf.map(csvText).join(";")];   // Freitext gegen Formel-Injection (SI-02)
-        /* ANW-T03-10: Die Spalte trägt die Personalnummer des Betriebs, nie die interne Kennung; ohne Nummer bleibt sie
-           leer (die Rückmeldung nennt die Anzahl). */
-        let ohneNummer = 0;
-        const genannt = new Map();   // wer in der CSV steht, mit deren Angaben — nur diese nennt die Begleitdatei
-        for (const p of m.personen.filter((x) => imDienst(x, `${ym2}-28`) && kontoSichtbar(k.sitz, x))) {
-          if (!p.personalnummer) ohneNummer += 1;
-          const w = zuschlagWert(m, p, ym2);
-          z.push([csvText(p.nachname), csvText(p.vorname), csvText(p.personalnummer || ""), n1Ist(w.std.gesamt), n1Ist(w.std.nacht), n1Ist(w.std.sonntag),
-            n1Ist(w.std.feiertag), n1Ist(w.std.samstag), ...w.zeilen.map((l) => n1Ist(l.wert)), n1Ist(w.summe)].join(";"));
-          genannt.set(String(p.id), { personalnummer: p.personalnummer || "", nachname: p.nachname, vorname: p.vorname });
+        if (warnung) {
+          return mitBestaetigung(warnung,
+            { titel: "Zuschläge trotzdem exportieren?", jaText: "Trotzdem ausgeben", neinText: "Abbrechen" },
+            erstelle);
         }
-        const inhalt = csvDatei(z);
-        const fehlt = ohneNummer ? ` Ohne Personalnummer: ${ohneNummer} (Spalte bleibt leer).` : "";
-        const name = `zuschlaege_${plan ? "VORLAEUFIG_mit_Planzeit_" : ""}${ym2}.csv`;
-        /* Entscheidung 14.12.2026 Nr. 6: Begleitdatei zuerst, gezählt nur im Sichtumfang der Ausgabe. */
-        const b = ungeprueftBegleitdatei(mk, ym2, name, genannt);
-        const bFehlt = !!b && !lade(b.name, b.inhalt, "text/plain;charset=utf-8");
-        if (lade(name, inhalt, "text/csv;charset=utf-8")) {
-          melde(`${ZUSCHLAG_HINWEIS}. Datei erstellt.${fehlt}${plan ? ` ${plan}` : ""}${b && !bFehlt ? ` Begleitdatei: ${b.name}.` : ""}`);
-          if (bFehlt) setAusgabe({ titel: "Begleitdatei: nicht geprüfte Ist-Zeiten", inhalt: b.inhalt });
-        } else setAusgabe({ titel: `Zuschläge – ${ZUSCHLAG_HINWEIS}${fehlt}`, inhalt, begleit: b ? b.inhalt : undefined });
+        return erstelle();
+        function erstelle() {
+          const regeln = (m.zuschlaege || []).filter((z) => z.aktiv);
+          const kopf = ["Nachname", "Vorname", "Personalnummer", plan ? "Gearbeitet und geplant" : "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag",
+            ...regeln.map((z) => `${z.name} (${z.prozent}%)`), "Zuschlagswert gesamt"];
+          const z = [kopf.map(csvText).join(";")];   // Freitext gegen Formel-Injection (SI-02)
+          /* ANW-T03-10: Die Spalte trägt die Personalnummer des Betriebs, nie die interne Kennung; ohne Nummer bleibt sie
+             leer (die Rückmeldung nennt die Anzahl). */
+          let ohneNummer = 0;
+          const genannt = new Map();   // wer in der CSV steht, mit deren Angaben — nur diese nennt die Begleitdatei
+          for (const p of m.personen.filter((x) => imDienst(x, `${ym2}-28`) && kontoSichtbar(k.sitz, x))) {
+            if (!p.personalnummer) ohneNummer += 1;
+            const w = zuschlagWert(m, p, ym2);
+            z.push([csvText(p.nachname), csvText(p.vorname), csvText(p.personalnummer || ""), n1Ist(w.std.gesamt), n1Ist(w.std.nacht), n1Ist(w.std.sonntag),
+              n1Ist(w.std.feiertag), n1Ist(w.std.samstag), ...w.zeilen.map((l) => n1Ist(l.wert)), n1Ist(w.summe)].join(";"));
+            genannt.set(String(p.id), { personalnummer: p.personalnummer || "", nachname: p.nachname, vorname: p.vorname });
+          }
+          const inhalt = csvDatei(z);
+          const fehlt = ohneNummer ? ` Ohne Personalnummer: ${ohneNummer} (Spalte bleibt leer).` : "";
+          const name = `zuschlaege_${plan ? "VORLAEUFIG_mit_Planzeit_" : ""}${ym2}.csv`;
+          /* Entscheidung 14.12.2026 Nr. 6: Begleitdatei zuerst, gezählt nur im Sichtumfang der Ausgabe. */
+          const b = ungeprueftBegleitdatei(mk, ym2, name, genannt);
+          const bFehlt = !!b && !lade(b.name, b.inhalt, "text/plain;charset=utf-8");
+          if (lade(name, inhalt, "text/csv;charset=utf-8")) {
+            melde(`${ZUSCHLAG_HINWEIS}. Datei erstellt.${fehlt}${plan ? ` ${plan}` : ""}${b && !bFehlt ? ` Begleitdatei: ${b.name}.` : ""}`);
+            if (bFehlt) setAusgabe({ titel: "Begleitdatei: nicht geprüfte Ist-Zeiten", inhalt: b.inhalt });
+          } else setAusgabe({ titel: `Zuschläge – ${ZUSCHLAG_HINWEIS}${fehlt}`, inhalt, begleit: b ? b.inhalt : undefined });
+        }
       },
 
       /* --- Arbeitszeitkonten (Verlauf einer Person, Übersicht eines Monats) --- */

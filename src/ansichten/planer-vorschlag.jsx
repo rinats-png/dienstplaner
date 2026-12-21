@@ -2,7 +2,7 @@
    PLANVORSCHLAG ÜBERNEHMEN UND ZURÜCKNEHMEN (WP-I7 Stufe 3, Oberfläche für Leitung und Planung)
 
    Ablauf (jeder Schritt ein ausdrücklicher Klick, nie automatisch, auch nicht im Modus „Automatisch“):
-   1. „Vorschlag erstellen“ (Server: POST /api/planer-vorschlag). Ohne Freigabe des Planers (PLANER_AN bleibt AUS) ist der Knopf aus und
+   1. „Vorschlag erstellen“ (Server: POST /api/planer-vorschlag). Ist der Planer per Notschalter gesperrt (PLANER_AN = false; seit 30.11.2026 true), ist der Knopf aus und
       sagt warum; ein Vorschlag entsteht dann nicht.
    2. Die vorgeschlagenen Einteilungen stehen als Liste mit je einer Auswahl (Namen nur hier, aus dem eigenen Bestand; die Antwort des
       Servers trägt nur Kennungen). Ausgewählt ist anfangs nichts. Offene Lücken und die Gründe abgelehnter Einteilungen stehen dabei.

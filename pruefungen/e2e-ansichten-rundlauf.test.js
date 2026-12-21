@@ -86,8 +86,16 @@ describe("Ansichten-Rundlauf: Abdeckung", () => {
     const liste = /const AUS_ANTWORTEN = Object\.freeze\((\[[\s\S]*?\n\])\);/.exec(SPEC);
     expect(liste).not.toBeNull();
     const eintraege = [...liste[1].matchAll(/\["(GET [^"]+)", (\d{3})\],\s*\/\/ \S/g)];
-    expect(eintraege.length).toBeGreaterThanOrEqual(8);
+    expect(eintraege.length).toBe(4);
     for (const [, pfad, status] of eintraege) { expect(pfad).toMatch(/^GET \//); expect([403, 404]).toContain(Number(status)); }
+    for (const aktivPfad of [
+      "/api/nachrichtenwerkstatt/status",
+      "/api/fragendaten/status",
+      "/api/gutachten/status",
+      "/api/erklaerer/status",
+      "/api/governance",
+      "/kalender/umstellung",
+    ]) expect(liste[1], aktivPfad).not.toContain(aktivPfad);
     expect(SPEC).toContain("const KONSOLE_ERLAUBT = Object.freeze([]);");
     expect(SPEC).not.toContain("/api/planaenderungen/status\", 403");   // behoben: die Karte fragt nur Rollen mit Karte
   });

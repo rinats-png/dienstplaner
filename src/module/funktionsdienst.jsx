@@ -24,7 +24,7 @@ export function FunktionsUebersicht({ m, datum, dienstId, personenImDienst }) {
             <p style={{ margin: "6px 0 0" }}>
               {!x ? "kein Soll in diesem Dienst"
                 : x.status === "ungeklaert" ? `Soll ${x.soll} · Dienstzeit ungeklärt`
-                  : `${x.ist.length} von ${x.soll} besetzt${x.fehlt > 0 ? ` — es fehlt ${x.fehlt === 1 ? "eine Person" : `${x.fehlt} Personen`}` : ""}`}
+                  : `${x.ist.length} von ${x.soll} besetzt${x.fehlt > 0 ? ` — ${x.fehlt === 1 ? "es fehlt eine Person" : `es fehlen ${x.fehlt} Personen`}` : ""}`}
             </p>
           </article>);
       })}

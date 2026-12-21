@@ -1,7 +1,7 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { uid, zeitText } from "../../lib/format.js";
-import { darfSichBewerben } from "../../lib/offene-schichten.js";
+import { bewerbbarOhneHinweis, darfSichBewerben } from "../../lib/offene-schichten.js";
 import { anBereichErlaubt, schutzSperre, abwesenheitAm, abwesenheitTagAufheben, bestaetigungVermerken, vorlauf } from "../../lib/fachlogik.js";
 import { baueMitteilung } from "../../lib/zustellung.js";
 import { fKurz } from "../../lib/datum.js";
@@ -30,14 +30,14 @@ export function aktionenAusschreibung(k) {
            ist Lärm. */
         /* Die Schichtverantwortung unterrichtet nur ihren Bereich (Commit C1);
            die verantwortende Einheit setzt der Server. */
+        const mNeu = { ...m, ausschreibungen: [...(m.ausschreibungen || []), a] };
         const nachr = m.personen
-          .filter((p) => { const r = darfSichBewerben({ ...m, ausschreibungen: [...(m.ausschreibungen || []), a] },
-            p.id, a); return r.darf && !(r.hinweise || []).length && anBereichErlaubt(sitz, p); })
+          .filter((p) => bewerbbarOhneHinweis(mNeu, p.id, a) && anBereichErlaubt(sitz, p))
           .map((p) => baueMitteilung(m, p.id, "offeneSchicht",
             `Offene Schicht am ${fKurz(datum)}`,
             `${da ? da.name : dienstId}${da ? ` · ${zeitText(da)}` : ""}${hinweis ? ` · ${hinweis}` : ""}`,
             "offene")).filter(Boolean);
-        melde(`Ausgeschrieben · ${nachr.length} Personen unterrichtet.`);
+        melde(`Ausgeschrieben · ${nachr.length === 1 ? "1 Person" : `${nachr.length} Personen`} unterrichtet.`);
         return { ...m, ausschreibungen: [a, ...(m.ausschreibungen || [])].slice(0, 500),
           nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
       }, "Schicht ausgeschrieben"),

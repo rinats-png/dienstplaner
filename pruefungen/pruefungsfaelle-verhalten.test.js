@@ -77,7 +77,9 @@ describe("A1: Exporte fragen nach", () => {
     const z = app.slice(app.indexOf("exportZuschlaege: (ym2) => {"), app.indexOf("/* --- Ausgaben --- */"));
     expect(z.indexOf("exportWarnung(mk, ym2)")).toBeGreaterThan(-1);   // K3-30: über den Sichtumfang
     expect(z.indexOf("mk = betriebMitKonten(k.sitz, m)")).toBeGreaterThan(-1);
-    expect(z.indexOf("window.confirm(warnung)")).toBeLessThan(z.indexOf("lade("));
+    expect(z.indexOf("mitBestaetigung(warnung")).toBeGreaterThan(-1);
+    expect(z.indexOf("mitBestaetigung(warnung")).toBeLessThan(z.indexOf("lade("));
+    expect(z).not.toContain("window.confirm");
     const d = app.slice(app.indexOf("exportDATEV: (ym, wahl) => {"), app.indexOf("exportLohnBlatt: (ym) => {"));
     expect(d.indexOf("exportWarnung(m, ym)")).toBeGreaterThan(-1);   // K3-30: m = Sichtumfang
     expect(d.indexOf("m = betriebMitKonten(sitz, sitz.mandant)")).toBeGreaterThan(-1);

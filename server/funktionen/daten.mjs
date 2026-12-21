@@ -65,7 +65,8 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
 import { demoAn, teilwegAn, teilputInkrementellAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, bestandFensterAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
-  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, einladungStapelAn, zeitmodellZwei, zeitPlausibilitaetAn, einsatzAuswertungAn, vorgabenProbelaufAn, leitstandHinweiseAn, altplanVorschauAn, importAn, planmusterAn } from "../lib/schalter.mjs";
+  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, einladungStapelAn, zeitmodellZwei, zeitPlausibilitaetAn, einsatzAuswertungAn, vorgabenProbelaufAn, leitstandHinweiseAn, altplanVorschauAn, kiNotschalterGreift, importAn, planmusterAn } from "../lib/schalter.mjs";
+import { importRolleErlaubt } from "../lib/import-recht.mjs";
 import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht, KARENZ_TAGE, LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
 import { vertragAnlegen, statusWechseln, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
@@ -448,9 +449,14 @@ async function rumpfLesen(req, behalten = RUMPF_MAX) {
   if (laenge > RUMPF_MAX)
     return { ok: false, antwort: antwort({ fehler: "Anfrage zu groß.",
       text: "Der Bestand ist größer als sechs Megabyte. Bitte alte Monate auslagern." }, 413) };
+  if (laenge > behalten)
+    return { ok: false, antwort: antwort({ fehler: "Anfrage zu groß." }, 413) };
   let text;
-  try { text = await req.text(); } catch { text = ""; }
-  if (text.length > RUMPF_MAX)
+  try { text = await req.text(); } catch {
+    return { ok: false, antwort: antwort({ fehler: "Die Anfrage konnte nicht vollständig gelesen werden." }, 400) };
+  }
+  const bytes = Buffer.byteLength(text, "utf8");
+  if (bytes > RUMPF_MAX || bytes > behalten)
     return { ok: false, antwort: antwort({ fehler: "Anfrage zu groß." }, 413) };
   if (!text.trim()) return { ok: true, daten: {} };
   try {
@@ -459,7 +465,6 @@ async function rumpfLesen(req, behalten = RUMPF_MAX) {
       return { ok: false, antwort: antwort({ fehler: "Der Rumpf muss ein JSON-Objekt sein." }, 400) };
     /* WP-19.5 (Review #502 H1): Tiefendeckel vor jeder rekursiven Funktion (gleich, JSON.stringify, Schreibwege). */
     if (zuTief(daten)) return { ok: false, antwort: antwort(zuTiefRumpf(), 400) };
-    if (text.length > behalten) return { ok: false, antwort: antwort({ fehler: "Anfrage zu groß." }, 413) };
     return { ok: true, daten };
   } catch {
     return { ok: false, antwort: antwort({ fehler: "Der Rumpf ist kein gültiges JSON." }, 400) };
@@ -2546,6 +2551,7 @@ async function behandeln(req, context, ctx) {
       /* Direkt gebaut wird nach der Größe der letzten Antwort dieser Rolle (höchstens die des Raums); gemerkt wird die Größe dieser. */
       const rolleBytesG = lesenMonat ? undefined : antwortBytesVon(String(s.bestand), s.rolle);
       const merkenG = lesenMonat || fensterAktiv ? undefined : (/** @type {number} */ n) => antwortBytesMerken(String(s.bestand), s.rolle, n);
+      const eigenerBestandG = eigenerMandant(angeglichenG, s);
       return await (strom ? antwortStrom : gross ? antwortGepuffert(String(s.bestand), kontoG, rolleBytesG === undefined ? groesseG : Math.min(groesseG, rolleBytesG), merkenG) : antwort)({ bestand: fensterAktiv ? sichtImFenster(sichtG, fensterAktiv) : sichtG,
         etag: fensterAktiv ? `${mit.stand}${FENSTER_ETAG_ENDUNG}` : mit.stand, ...(teileG ? { teile: teileG } : {}),
         /* Oberfläche (src/app/lesefenster.js): `monate` = alle Monate der vollen Sicht, damit sie genau den Rest nachlädt
@@ -2577,7 +2583,11 @@ async function behandeln(req, context, ctx) {
         ...(s.rolle !== "betreiber" && s.rolle !== "betriebsrat" && s.demo !== true && s.person !== null && s.person !== undefined && einsatzAuswertungAn()
           ? { einsatzNachweis: true } : {}),
         ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && altplanVorschauAn()
+          && !!eigenerBestandG && !kiNotschalterGreift(s.bestand, eigenerBestandG.id)
           ? { altplanVorschau: true } : {}),
+        /* IMP-4/FB1-11: Serverstatus des Dateiimports (/api/import/*); die Rechte prüft /api/import selbst. */
+        ...(s.nurSicherung !== true && importRolleErlaubt(s.rolle) && importAn()
+          ? { importAktiv: true } : {}),
         /* IMP-7: Angebot der Musteranalyse im Importdialog; die Rechte prüft /api/import selbst. */
         ...((s.rolle === "leitung" || s.rolle === "planer") && s.demo !== true && s.person !== null && s.person !== undefined && importAn() && planmusterAn()
           ? { planmusterImport: true } : {}),
@@ -2604,7 +2614,7 @@ async function behandeln(req, context, ctx) {
         ...(qaTestausgangG ? { qaTestausgang: true } : {}),
         /* W9-Lohn: eingeschaltete Lohnschalter (Vorgabe aus); fehlt die Angabe, bleibt die Oberfläche wie bisher. */
         /* W52: der Standard gilt je Betrieb — die Angabe sieht nur den eigenen Betrieb der Sitzung. */
-        ...(lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) ? { lohn: lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) } : {}),
+        ...(lohnSchalterFuer(s.rolle, eigenerBestandG) ? { lohn: lohnSchalterFuer(s.rolle, eigenerBestandG) } : {}),
         /* IMP-6 Planwirkung (Vorgabe aus): Die Oberfläche rechnet nur mit den Modellen, wenn sie ALLE Zuordnungen sieht —
            Rollen, die sie pflegen und vollständig lesen (Vollschreibrecht, org.edit oder pattern.edit, staff.edit; wie
            rechte.mjs). Teilsichten (Beschäftigte, Schichtverantwortung, Betriebsrat) rechneten sonst für andere still das
@@ -2934,7 +2944,7 @@ async function behandeln(req, context, ctx) {
         /* N14-REST: ging die Antwort auf den eigenen letzten Voll-PUT verloren und hat seitdem niemand geschrieben, gilt
            die alte Basis als der heutige Stand (lib/put-vermerk.mjs). */
         const vorgang = teilweg || loeschweg ? null : vorgangAusKopf(req.headers.get("x-centric-vorgang"));
-        const vorgangWer = vorgang && JSON.stringify([s.bestand, s.person ?? null, s.rolle, vorgang.seite]);
+        const vorgangWer = vorgang && JSON.stringify([s.bestand, s.mandantId ?? null, s.person ?? null, s.rolle, s.einheit ?? null, vorgang.seite]);
         const basisGesendet = etag;
         if (vorgang && etagGueltig && jetzt && istNachfolger(vorgangWer, vorgang.folge, etag, jetzt)) etag = jetzt.stand;
 

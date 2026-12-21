@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 
 import { getStore } from "../server/lib/ablage.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
-import { AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, ALTE_PREISVERSION } from "../server/lib/preise.mjs";
 import * as B from "../server/lib/bestand.mjs";
 import * as G from "../server/lib/gestalt.mjs";
 import * as K from "../server/lib/konten.mjs";
@@ -48,6 +48,13 @@ function vormonatVon(tag) {
   const j = Number(tag.slice(0, 4));
   const m = Number(tag.slice(5, 7));
   const z = j * 12 + (m - 1) - 1;
+  return `${Math.floor(z / 12)}-${String((z % 12) + 1).padStart(2, "0")}`;
+}
+
+function monatPlus(ym, n) {
+  const j = Number(ym.slice(0, 4));
+  const m = Number(ym.slice(5, 7));
+  const z = j * 12 + (m - 1) + n;
   return `${Math.floor(z / 12)}-${String((z % 12) + 1).padStart(2, "0")}`;
 }
 
@@ -82,19 +89,22 @@ function bauePerson({ id, vorname, nachname, rolle, pnr, einheitId, imSchichtdie
   };
 }
 
-async function starteProduktionsServer(profilId) {
+async function starteProduktionsServer(profilId, { extraEnv = {}, kennung = "haupt", schalterSeed = false } = {}) {
   if (!existsSync(path.join(DIST, "index.html"))) {
     throw new Error(`dist fehlt unter ${DIST} — zuerst npm run build ausführen.`);
   }
 
-  const daten = await mkdtemp(path.join(tmpdir(), `centric-s24-21-${profilId}-daten-`));
-  const zustand = await mkdtemp(path.join(tmpdir(), `centric-s24-21-${profilId}-zustand-`));
+  const daten = await mkdtemp(path.join(tmpdir(), `centric-s24-21-${profilId}-${kennung}-daten-`));
+  const zustand = await mkdtemp(path.join(tmpdir(), `centric-s24-21-${profilId}-${kennung}-zustand-`));
   const pfeffer = `s24-21-pfeffer-${zufall()}-${zufall()}`;
   const admin = `s24-21-admin-${zufall()}`;
-  const raum = `e2e-s24-21-${profilId}`;
+  const raum = `e2e-s24-21-${profilId}-${kennung}`;
+  const raumEigen = `e2e-s24-21-eigen-${profilId}`;
   const alt = new Date(Date.now() - 60 * 86400000).toISOString();
   const heuteTag = heuteBerlin();
+  const heuteMonat = heuteTag.slice(0, 7);
   const vormonat = vormonatVon(heuteTag);
+  const lohnStart = monatPlus(heuteMonat, Number(heuteTag.slice(8, 10)) === 1 ? 1 : 2);
 
   const serverEnv = {
     ...process.env,
@@ -115,14 +125,17 @@ async function starteProduktionsServer(profilId) {
     CENTRIC_DATENSCHUTZLAUF: "vorschau",
     CENTRIC_HILFE_ASSISTENT: "suche",
     CENTRIC_KI_BR_PAUSE: "false",
+    ...extraEnv,
   };
   delete serverEnv.CENTRIC_QA_MODUS;
   delete serverEnv.CENTRIC_SELBSTSTART;
   delete serverEnv.CENTRIC_PUBLIC_REGISTRATION;
   delete serverEnv.CENTRIC_VERTRAGSDATEN;
-  delete serverEnv.CENTRIC_TARIFWECHSEL_ZUSTIMMUNG;
   delete serverEnv.CENTRIC_DEMO;
   delete serverEnv.CENTRIC_DEMO_REGISTRIERUNG;
+  for (const k of ["CENTRIC_TARIFWECHSEL_ZUSTIMMUNG", "CENTRIC_LOHN_FREIGABE_STANDARD_AB"]) {
+    if (!(k in extraEnv)) delete serverEnv[k];
+  }
 
   const prevEnv = {
     CENTRIC_DATEN: process.env.CENTRIC_DATEN,
@@ -240,24 +253,104 @@ async function starteProduktionsServer(profilId) {
     mKunde.abweichungen = {};
     mKunde.protokoll = [];
 
-    const gesamt = G.personenAngleichen({
-      version: 9,
-      mandanten: [mGross, mKunde],
-      rechnungen: [],
-      betreiber: {
-        firma: "S24 Betreiber GmbH",
-        ustId: "DE000000024",
-        iban: "DE00000000000000000024",
-        steuersatz: 19,
-        zahlungsziel: 14,
-        anschrift: "Testallee 24\n60311 Frankfurt",
-      },
+    // Mandant 3: Altversion für Preisversion-Wechsel / Lohn-Standard / Tarifwechsel
+    const gAlt = baueLeerenBetrieb({
+      name: "S24 Altversion GmbH",
+      branche: "sicherheit",
+      email: "s24-alt@example.invalid",
+      land: "NW",
+      raum,
     });
+    const mAlt = gAlt.mandanten[0];
+    mAlt.id = "m-alt";
+    mAlt.status = "aktiv";
+    mAlt.seit = `${vormonat}-01`;
+    mAlt.name = "S24 Altversion GmbH";
+    mAlt.tarif = "pro";
+    mAlt.preisversion = ALTE_PREISVERSION;
+    mAlt.pakete = [];
+    mAlt.anschrift = "Domstraße 10\n50667 Köln";
+    mAlt.standorte = [{ id: "sa1", name: "Köln", bundesland: "NW", personen: 1 }];
+    mAlt.einheiten = [{ id: "ea1", name: "Team A", standortId: "sa1", farbe: "#0F62FE", versatzTage: 0 }];
+    mAlt.personen = [
+      bauePerson({ id: "pa-l", vorname: "Tom", nachname: "Alt", rolle: "leitung", pnr: "A-001", einheitId: "ea1", imSchichtdienst: false }),
+    ];
+    mAlt.abweichungen = {};
+    mAlt.protokoll = [];
+
+    const gesamt = schalterSeed
+      ? G.personenAngleichen({
+        version: 9,
+        mandanten: [mAlt],
+        rechnungen: [],
+        betreiber: {
+          firma: "S24 Betreiber GmbH",
+          ustId: "DE000000024",
+          iban: "DE00000000000000000024",
+          steuersatz: 19,
+          zahlungsziel: 14,
+          anschrift: "Testallee 24\n60311 Frankfurt",
+        },
+      })
+      : G.personenAngleichen({
+        version: 9,
+        mandanten: [mGross, mKunde, mAlt],
+        rechnungen: [],
+        protokoll: [
+          {
+            id: "p-eigen-neu",
+            zeit: `${heuteTag} 09:00`,
+            text: "Datenraum angelegt",
+            datenraum: { id: "m-eigen", name: "S24 Nordwacht Eigenraum", branche: "sicherheit", raum: raumEigen, angelegt: alt, zugaenge: 2 },
+          },
+          {
+            id: "p-eigen-alt",
+            zeit: `${heuteTag} 08:00`,
+            text: "Alter Vermerk",
+            datenraum: { id: "m-eigen", name: "S24 Veralteter Raumname", branche: "sicherheit", raum: raumEigen, angelegt: alt, zugaenge: 1 },
+          },
+        ],
+        betreiber: {
+          firma: "S24 Betreiber GmbH",
+          ustId: "DE000000024",
+          iban: "DE00000000000000000024",
+          steuersatz: 19,
+          zahlungsziel: 14,
+          anschrift: "Testallee 24\n60311 Frankfurt",
+        },
+      });
     await B.bestandSchreiben(store, raum, gesamt, { durch: "S24-21-Seed (synthetisch)" });
+
+    if (!schalterSeed) {
+      const gEigen = baueLeerenBetrieb({
+        name: "S24 Nordwacht Eigenraum",
+        branche: "sicherheit",
+        email: "s24-eigen@example.invalid",
+        land: "HH",
+        raum: raumEigen,
+      });
+      const mEigen = gEigen.mandanten[0];
+      mEigen.id = "m-eigen";
+      mEigen.status = "aktiv";
+      mEigen.seit = `${vormonat}-01`;
+      mEigen.name = "S24 Nordwacht Eigenraum";
+      mEigen.tarif = "basis";
+      mEigen.preisversion = AKTUELLE_PREISVERSION;
+      mEigen.pakete = [];
+      mEigen.standorte = [{ id: "se1", name: "Eigenstandort", bundesland: "HH", personen: 1 }];
+      mEigen.einheiten = [{ id: "ee1", name: "Team E", standortId: "se1", farbe: "#0F62FE", versatzTage: 0 }];
+      mEigen.personen = [
+        bauePerson({ id: "pe-l", vorname: "Eva", nachname: "Eigen", rolle: "leitung", pnr: "E-001", einheitId: "ee1", imSchichtdienst: false }),
+      ];
+      mEigen.abweichungen = {};
+      mEigen.protokoll = [];
+      await B.bestandSchreiben(store, raumEigen, G.personenAngleichen({ version: 9, mandanten: [mEigen], rechnungen: [] }), { durch: "S24-Eigen-Seed (synthetisch)" });
+    }
 
     // Betreiber-Konten mit eigenem 2FA-Geheimnis je Prüfablauf (verhindert 30s-TOTP-Wartezeit zwischen Tests)
     const btKonten = {};
-    for (const key of ["btGk", "btAng", "btRab", "btEinr"]) {
+    const btKeys = schalterSeed ? ["btSchalter"] : ["btGk", "btAng", "btRab", "btEinr", "btEigen"];
+    for (const key of btKeys) {
       const code = neuerCode("BTS");
       const schluessel = CODES.ablageSchluessel(code);
       await K.kontoSchreiben(store, schluessel, {
@@ -273,23 +366,28 @@ async function starteProduktionsServer(profilId) {
       btKonten[key] = { code, geheimnis: ein2.geheimnis, letzterSchritt: startSchritt };
     }
 
-    // Kunden-Leitung-Konto (m-kunde)
-    const kdCode = neuerCode("KDS");
-    await K.kontoSchreiben(store, CODES.ablageSchluessel(kdCode), {
-      name: "Lena Leitung", bestand: raum, rolle: "leitung", person: "pk-leitung", betrieb: "m-kunde", mandantId: "m-kunde", demo: false, angelegt: alt,
-    });
+    const zugaenge = { ...btKonten };
+    if (schalterSeed) {
+      const altKdCode = neuerCode("KDA");
+      await K.kontoSchreiben(store, CODES.ablageSchluessel(altKdCode), {
+        name: "Tom Alt", bestand: raum, rolle: "leitung", person: "pa-l", betrieb: "m-alt", mandantId: "m-alt", demo: false, angelegt: alt,
+      });
+      zugaenge.altKunde = { code: altKdCode, geheimnis: null, letzterSchritt: null };
+    } else {
+      // Kunden-Leitung-Konto (m-kunde)
+      const kdCode = neuerCode("KDS");
+      await K.kontoSchreiben(store, CODES.ablageSchluessel(kdCode), {
+        name: "Lena Leitung", bestand: raum, rolle: "leitung", person: "pk-leitung", betrieb: "m-kunde", mandantId: "m-kunde", demo: false, angelegt: alt,
+      });
 
-    // Mitarbeiter-Konto (m-kunde)
-    const maCode = neuerCode("MAS");
-    await K.kontoSchreiben(store, CODES.ablageSchluessel(maCode), {
-      name: "Max Muster", bestand: raum, rolle: "mitarbeiter", person: "pk-ma", betrieb: "m-kunde", mandantId: "m-kunde", demo: false, angelegt: alt,
-    });
-
-    const zugaenge = {
-      ...btKonten,
-      kunde: { code: kdCode, geheimnis: null, letzterSchritt: null },
-      mitarbeiter: { code: maCode, geheimnis: null, letzterSchritt: null },
-    };
+      // Mitarbeiter-Konto (m-kunde)
+      const maCode = neuerCode("MAS");
+      await K.kontoSchreiben(store, CODES.ablageSchluessel(maCode), {
+        name: "Max Muster", bestand: raum, rolle: "mitarbeiter", person: "pk-ma", betrieb: "m-kunde", mandantId: "m-kunde", demo: false, angelegt: alt,
+      });
+      zugaenge.kunde = { code: kdCode, geheimnis: null, letzterSchritt: null };
+      zugaenge.mitarbeiter = { code: maCode, geheimnis: null, letzterSchritt: null };
+    }
     restoreEnv();
 
     const maxVersuche = 5;
@@ -331,7 +429,7 @@ async function starteProduktionsServer(profilId) {
       }
     }
 
-    return { port, basis, daten, raum, heuteTag, zugaenge, stoppen };
+    return { port, basis, daten, raum, raumEigen, heuteTag, heuteMonat, lohnStart, zugaenge, stoppen };
   } catch (err) {
     restoreEnv();
     await stoppen();
@@ -340,12 +438,12 @@ async function starteProduktionsServer(profilId) {
 }
 
 /* Nur bewusst abgeschaltete Vorab-Abfragen (analog w40/w69) sowie die erwartete
-   401-Herausforderung im ersten Schritt der Betreiber-2FA-Anmeldung. */
+   401-Herausforderung im ersten Schritt der Betreiber-2FA-Anmeldung.
+   /api/tarifwechsel ist bewusst NICHT enthalten (FB6-18). */
 const ERLAUBTE_VORAB_404 = new Set([
   "/api/registrierung/angebot",
   "/api/einladung/stapel",
   "/api/klaerungsbericht",
-  "/kalender/umstellung",
   "/api/vertragsunterlagen",
   "/api/selbstbuchung",
   "/api/lohnfreigabe-wartend",
@@ -354,7 +452,6 @@ const ERLAUBTE_VORAB_404 = new Set([
   "/api/zuschlagsbasis",
   "/api/zuschlagsregeln",
   "/api/lohnarten-verlauf",
-  "/api/tarifwechsel",
 ]);
 
 function fehlerUeberwachen(page, label) {
@@ -474,6 +571,8 @@ test.describe.configure({ mode: "serial" });
 test.describe("S24-21 Betreiberkonsole", () => {
   /** @type {Awaited<ReturnType<typeof starteProduktionsServer>> | null} */
   let env = null;
+  /** @type {Awaited<ReturnType<typeof starteProduktionsServer>> | null} */
+  let schalterEnv = null;
   let profil = { id: "desktop", label: "Desktop 1440×900", viewport: { width: 1440, height: 900 }, hasTouch: false };
   const letzteSchritte = new Map();
   let ipNr = 10;
@@ -488,6 +587,10 @@ test.describe("S24-21 Betreiberkonsole", () => {
   });
 
   test.afterAll(async () => {
+    if (schalterEnv) {
+      await schalterEnv.stoppen();
+      schalterEnv = null;
+    }
     if (env) {
       await env.stoppen();
       env = null;
@@ -499,9 +602,9 @@ test.describe("S24-21 Betreiberkonsole", () => {
       return `10.242.${profil.id === "desktop" ? 1 : 2}.${(ipNr % 240) + 1}`;
     };
 
-    const frischerCode = async (schluessel) => {
-      const z = env.zugaenge[schluessel];
-      const key = `${env.port}:${schluessel}`;
+    const frischerCode = async (schluessel, zielEnv = env) => {
+      const z = zielEnv.zugaenge[schluessel];
+      const key = `${zielEnv.port}:${schluessel}`;
       const b = ZF.base32Dekodieren(z.geheimnis);
       const alt = letzteSchritte.get(key) ?? z.letzterSchritt ?? (ZF.schrittZu(Date.now()) - 1);
       const s = Math.max(alt + 1, ZF.schrittZu(Date.now()));
@@ -510,8 +613,8 @@ test.describe("S24-21 Betreiberkonsole", () => {
       return ZF.hotp(b, s);
     };
 
-    const neuerKontext = async (browser) => browser.newContext({
-      baseURL: env.basis,
+    const neuerKontext = async (browser, zielEnv = env) => browser.newContext({
+      baseURL: zielEnv.basis,
       viewport: profil.viewport,
       hasTouch: profil.hasTouch,
       locale: "de-DE",
@@ -521,8 +624,8 @@ test.describe("S24-21 Betreiberkonsole", () => {
       extraHTTPHeaders: { "x-forwarded-for": naechsteIp() },
     });
 
-    const anmelden = async (page, schluessel) => {
-      const z = env.zugaenge[schluessel];
+    const anmelden = async (page, schluessel, zielEnv = env) => {
+      const z = zielEnv.zugaenge[schluessel];
       await page.goto("/", { waitUntil: "load" });
       await expect(page.locator("#code")).toBeVisible();
       await page.locator("#code").fill(z.code);
@@ -531,7 +634,7 @@ test.describe("S24-21 Betreiberkonsole", () => {
       const r1 = await r1P;
       if (z.geheimnis && r1.status() === 401) {
         await expect(page.locator("#zweifaktor")).toBeVisible();
-        await page.locator("#zweifaktor").fill(await frischerCode(schluessel));
+        await page.locator("#zweifaktor").fill(await frischerCode(schluessel, zielEnv));
         const r2P = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/anmelden");
         await page.getByRole("button", { name: /anmelden/i }).first().click();
         const r2 = await r2P;
@@ -565,20 +668,31 @@ test.describe("S24-21 Betreiberkonsole", () => {
       expect(await apiAufruf(env.basis, "/api/grosskunden", { ip })).toBe(401);
       expect(await apiAufruf(env.basis, "/api/rabatte", { ip })).toBe(401);
       expect(await apiAufruf(env.basis, "/api/einrichtungszugriff/liste", { ip })).toBe(401);
+      expect(await apiAufruf(env.basis, "/api/zahlungsstatus", { ip })).toBe(401);
+      expect(await apiAufruf(env.basis, "/api/preisversion", { methode: "POST", rumpf: { mandantId: "m-alt", von: "Anon" }, ip })).toBe(401);
+      expect(await apiAufruf(env.basis, "/api/tarifwechsel/status", { ip })).toBe(401);
 
-      // Leitung: 403 auf Betreiber-Endpunkten & fremdem Mandanten
+      // Leitung: 403 auf Betreiber-Endpunkten & fremdem Mandanten; GET /api/tarifwechsel/status regulär 200 für eigenen Mandanten
       const leitungToken = await holeToken("kunde");
       expect(await apiAufruf(env.basis, "/api/grosskunden", { token: leitungToken, ip })).toBe(403);
       expect(await apiAufruf(env.basis, "/api/grosskunden/rechner", { methode: "POST", token: leitungToken, rumpf: {}, ip })).toBe(403);
       expect(await apiAufruf(env.basis, "/api/rabatte", { methode: "POST", token: leitungToken, rumpf: { mandantId: "m-kunde", art: "prozentnachlass", prozent: 50 }, ip })).toBe(403);
       expect(await apiAufruf(env.basis, "/api/rabatte?mandantId=m-gross", { token: leitungToken, ip })).toBe(403);
       expect(await apiAufruf(env.basis, "/api/einrichtungszugriff/anfragen", { methode: "POST", token: leitungToken, rumpf: { raum: env.raum, mandantId: "m-kunde", grund: "unerlaubt" }, ip })).toBe(403);
+      expect(await apiAufruf(env.basis, "/api/preisversion", { methode: "POST", token: leitungToken, rumpf: { mandantId: "m-alt", von: "Angriff" }, ip })).toBe(403);
+      expect(await apiAufruf(env.basis, "/api/zahlungsstatus", { methode: "POST", token: leitungToken, rumpf: { mandantId: "m-kunde" }, ip })).toBe(403);
+      expect(await apiAufruf(env.basis, "/api/tarifwechsel/status?mandantId=m-kunde", { token: leitungToken, ip })).toBe(200);
+      // Standardserver ohne Schalter: fail-closed 404
+      expect(await apiAufruf(env.basis, "/api/lohnfreigabe-standard", { methode: "POST", token: leitungToken, rumpf: { mandantId: "m-alt", ab: env.lohnStart }, ip })).toBe(404);
+      expect(await apiAufruf(env.basis, "/api/tarifwechsel", { methode: "POST", token: leitungToken, rumpf: { mandantId: "m-alt", zu: "enterprise", zustimmung: "x", ab: monatPlus(env.heuteMonat, 1), zweifaktor: "000000" }, ip })).toBe(404);
 
       // Mitarbeitende: 403 auf Betreiber-Endpunkten
       const maToken = await holeToken("mitarbeiter");
       expect(await apiAufruf(env.basis, "/api/grosskunden", { token: maToken, ip })).toBe(403);
       expect(await apiAufruf(env.basis, "/api/rabatte", { token: maToken, ip })).toBe(403);
       expect(await apiAufruf(env.basis, "/api/einrichtungszugriff/liste", { token: maToken, ip })).toBe(403);
+      expect(await apiAufruf(env.basis, "/api/preisversion", { methode: "POST", token: maToken, rumpf: { mandantId: "m-alt", von: "Angriff" }, ip })).toBe(403);
+      expect(await apiAufruf(env.basis, "/api/tarifwechsel/status", { token: maToken, ip })).toBe(403);
 
       // UI-Gegenprobe: Leitung sieht keine Betreiber-Navigationspunkte
       const ctx = await neuerKontext(browser);
@@ -811,6 +925,183 @@ test.describe("S24-21 Betreiberkonsole", () => {
       } finally {
         await btCtx.close();
         await kdCtx.close();
+      }
+    });
+
+    test("6. FB6-18: EigeneDatenraeume (Deduplizierung, KPI-Isolation, Durchgriff), 0-%-USt./Ledger-Parität & Preisversion wechseln", async ({ browser }) => {
+      const ctx = await neuerKontext(browser);
+      const page = await ctx.newPage();
+      const assertFehler = fehlerUeberwachen(page, `eigene-datenraeume-pv-${profil.id}`);
+      try {
+        await anmelden(page, "btEigen");
+
+        // Mandanten: deduplizierter Eintrag, älterer Name fehlt
+        await navigiereZu(page, "Mandanten", profil.id === "tablet");
+        await expect(page.getByText("Betriebe in eigenen Datenräumen")).toBeVisible();
+        await expect(page.getByText("S24 Nordwacht Eigenraum")).toHaveCount(1);
+        await expect(page.getByText("S24 Veralteter Raumname")).toHaveCount(0);
+        await expect(page.getByText(env.raumEigen)).toBeVisible();
+        await pruefeKeinUeberlauf(page, `eigene-datenraeume-mandanten-${profil.id}`);
+
+        // Rechnungen: KPI bleibt auf 3 Bestandsmandanten isoliert, 0-%-USt. & HTML-Ledger-Parität
+        await navigiereZu(page, "Rechnungen", profil.id === "tablet");
+        await expect(page.locator("text=Abzurechnende Mandanten").locator("..")).toHaveText(/^\s*Abzurechnende Mandanten\s*3\s*Status aktiv oder gekündigt\s*$/);
+        const zahlSel = page.getByLabel("Mandant für Testrechnung");
+        await expect(zahlSel.locator('option[value="m-eigen"]')).toHaveText("S24 Nordwacht Eigenraum (eigener Datenraum)");
+
+        await zahlSel.selectOption("m-eigen");
+        await page.getByLabel("Grundtarif").selectOption("pro");
+        await page.getByLabel("Branchenpaket").selectOption("ohne");
+        await page.getByLabel("Rabattbetrag").fill("20");
+        await page.getByLabel("Umsatzsteuersatz", { exact: true }).fill("0");
+        const zahlPostP = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/zahlungsstatus" && r.request().method() === "POST");
+        await page.getByRole("button", { name: "Testrechnung erzeugen" }).click();
+        const zahlPost = await zahlPostP;
+        expect(zahlPost.status()).toBe(201);
+        const rg0 = (await zahlPost.json()).rechnung;
+        expect(rg0.steuersatz).toBe(0);
+        expect(rg0.steuerEuro).toBe(0);
+        expect(rg0.bruttoEuro).toBe(rg0.nettoEuro);
+        expect(rg0.rabattBetragEuro).toBe(20);
+
+        const btToken = await page.evaluate(() => sessionStorage.getItem("centric:token") || localStorage.getItem("centric:token") || "");
+        const htmlRes = await page.request.get(`${env.basis}/api/zahlungsstatus/rechnung-html?id=${encodeURIComponent(rg0.id)}`, {
+          headers: { authorization: `Bearer ${btToken}` },
+        });
+        expect(htmlRes.status()).toBe(200);
+        const htmlText = await htmlRes.text();
+        expect(htmlText).toContain("0 %");
+        expect(htmlText).not.toContain("19 %");
+        expect(htmlText).toContain("S24 Nordwacht Eigenraum");
+        await pruefeKeinUeberlauf(page, `eigene-datenraeume-rechnungen-${profil.id}`);
+
+        // Rabatte & Einrichtungszugriff: Durchgriff auf eigenen Datenraum
+        await navigiereZu(page, "Rabatte", profil.id === "tablet");
+        await expect(page.locator('select option[value="m-eigen"]')).toHaveCount(2);
+        await navigiereZu(page, "Einrichtungszugriff", profil.id === "tablet");
+        await expect(page.getByLabel("Mandant auswählen").locator(`option[value="${env.raumEigen}::m-eigen"]`)).toHaveCount(1);
+
+        // Preisversion wechseln (Standardserver ohne zusätzlichen Schalter) + Reload-Persistenz
+        await navigiereZu(page, "Mandanten", profil.id === "tablet");
+        await page.locator(".karte").filter({ hasText: "S24 Altversion GmbH" }).first().getByRole("button", { name: "Details" }).click();
+        await expect(page.getByText(`Preisversion ${ALTE_PREISVERSION}`)).toBeVisible();
+        await page.getByRole("button", { name: "Preisversion wechseln" }).click();
+        const pvSec = page.getByRole("region", { name: "Preisversion wechseln" });
+        await pvSec.getByLabel("Zustimmung durch (Pflicht)").fill("Leitung S24 AKZ-1");
+        await pvSec.locator('input[type="checkbox"]').check();
+        const pvP = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/preisversion" && r.request().method() === "POST");
+        await pvSec.getByRole("button", { name: "Wechsel bestätigen" }).click();
+        expect((await pvP).status()).toBe(200);
+        await expect(page.getByText(`vereinbart ${AKTUELLE_PREISVERSION}, gilt ab dem Folgemonat`)).toBeVisible();
+        await pruefeKeinUeberlauf(page, `preisversion-detail-${profil.id}`);
+
+        await page.reload({ waitUntil: "load" });
+        await navigiereZu(page, "Mandanten", profil.id === "tablet");
+        await page.locator(".karte").filter({ hasText: "S24 Altversion GmbH" }).first().getByRole("button", { name: "Details" }).click();
+        await expect(page.getByText(`vereinbart ${AKTUELLE_PREISVERSION}, gilt ab dem Folgemonat`)).toBeVisible();
+        await expect(page.getByRole("button", { name: "Preisversion wechseln" })).toHaveCount(0);
+
+        assertFehler();
+      } finally {
+        await ctx.close();
+      }
+    });
+
+    test("7. FB6-18/FB2-20: Lohn-Standard (einführen/zurücknehmen) & Tarifwechsel (2FA) mit aktivierten Schaltern", async ({ browser }) => {
+      const lohnStart = env.lohnStart;
+      const folgemonat = monatPlus(env.heuteMonat, 1);
+      schalterEnv = await starteProduktionsServer(profil.id, {
+        kennung: "schalter",
+        schalterSeed: true,
+        extraEnv: {
+          CENTRIC_TARIFWECHSEL_ZUSTIMMUNG: "true",
+          CENTRIC_LOHN_FREIGABE_STANDARD_AB: lohnStart,
+        },
+      });
+
+      const ip = naechsteIp();
+      const kdLogin = await fetch(`${schalterEnv.basis}/api/anmelden`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: new URL(schalterEnv.basis).origin, "x-forwarded-for": ip },
+        body: JSON.stringify({ zugangscode: schalterEnv.zugaenge.altKunde.code }),
+      });
+      expect(kdLogin.status).toBe(200);
+      const kdToken = (await kdLogin.json()).token;
+      expect(await apiAufruf(schalterEnv.basis, "/api/preisversion", { methode: "POST", token: kdToken, rumpf: { mandantId: "m-alt", von: "Angriff" }, ip })).toBe(403);
+      expect(await apiAufruf(schalterEnv.basis, "/api/lohnfreigabe-standard", { methode: "POST", token: kdToken, rumpf: { mandantId: "m-alt", ab: lohnStart }, ip })).toBe(403);
+      expect(await apiAufruf(schalterEnv.basis, "/api/tarifwechsel", { methode: "POST", token: kdToken, rumpf: { mandantId: "m-alt", zu: "enterprise", zustimmung: "x", ab: folgemonat, zweifaktor: "000000" }, ip })).toBe(403);
+
+      const ctx = await neuerKontext(browser, schalterEnv);
+      const page = await ctx.newPage();
+      const assertFehler = fehlerUeberwachen(page, `schalter-${profil.id}`);
+      try {
+        await anmelden(page, "btSchalter", schalterEnv);
+        await navigiereZu(page, "Mandanten", profil.id === "tablet");
+        await page.locator(".karte").filter({ hasText: "S24 Altversion GmbH" }).first().getByRole("button", { name: "Details" }).click();
+
+        // Voraussetzung für Tarifwechsel: aktuelle Preisversion
+        await page.getByRole("button", { name: "Preisversion wechseln" }).click();
+        const pvSec = page.getByRole("region", { name: "Preisversion wechseln" });
+        await pvSec.getByLabel("Zustimmung durch (Pflicht)").fill("Leitung S24 TW-1");
+        await pvSec.locator('input[type="checkbox"]').check();
+        const pvP = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/preisversion" && r.request().method() === "POST");
+        await pvSec.getByRole("button", { name: "Wechsel bestätigen" }).click();
+        expect((await pvP).status()).toBe(200);
+
+        // Lohn-Standard einführen
+        await page.getByRole("button", { name: "Lohn-Standard einführen" }).click();
+        const lsEinSec = page.getByRole("region", { name: "Lohn-Standard einführen" });
+        await lsEinSec.getByLabel("Wirkungsmonat (JJJJ-MM)").fill(lohnStart);
+        await lsEinSec.locator('input[type="checkbox"]').check();
+        const lsEinP = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/lohnfreigabe-standard" && r.request().method() === "POST");
+        await lsEinSec.getByRole("button", { name: "Einführung bestätigen" }).click();
+        expect((await lsEinP).status()).toBe(200);
+        await expect(page.getByText("angekündigt")).toBeVisible();
+        await expect(page.getByText(/Einführungsquittung/)).toBeVisible();
+        await pruefeKeinUeberlauf(page, `lohn-standard-detail-${profil.id}`);
+
+        // Reload → Tarifwechsel mit Zustimmung & frischem 2FA-Code
+        await page.reload({ waitUntil: "load" });
+        await navigiereZu(page, "Mandanten", profil.id === "tablet");
+        const altKarteTw = page.locator(".karte").filter({ hasText: "S24 Altversion GmbH" }).first();
+        await altKarteTw.getByRole("button", { name: "Tarif wechseln" }).click();
+        const twForm = altKarteTw.getByRole("region", { name: "Tarifwechsel S24 Altversion GmbH" });
+        await twForm.getByLabel("Neuer Tarif").selectOption("enterprise");
+        await twForm.getByLabel("Bezug auf die Zustimmung des Kunden").fill("AZ S24-TW-2026");
+        await twForm.getByLabel("Wirkt ab").selectOption(folgemonat);
+        await twForm.getByPlaceholder("6-stelliger Code").fill(await frischerCode("btSchalter", schalterEnv));
+        const twP = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/tarifwechsel" && r.request().method() === "POST");
+        await twForm.getByRole("button", { name: "Tarif wechseln" }).click();
+        const twRes = await twP;
+        expect(twRes.status()).toBe(200);
+        expect((await twRes.json()).ab).toBe(folgemonat);
+
+        // Reload-Persistenz Tarifwechsel + Lohn-Standard zurücknehmen
+        await page.reload({ waitUntil: "load" });
+        await navigiereZu(page, "Mandanten", profil.id === "tablet");
+        const altKarteNach = page.locator(".karte").filter({ hasText: "S24 Altversion GmbH" }).first();
+        await expect(altKarteNach).toContainText(`ab ${folgemonat}`);
+        await expect(altKarteNach.getByRole("button", { name: "Tarif wechseln" })).toBeDisabled();
+        await altKarteNach.getByRole("button", { name: "Details" }).click();
+        await expect(page.getByText("angekündigt")).toBeVisible();
+
+        await page.getByRole("button", { name: "Einführung zurücknehmen" }).click();
+        const lsZurSec = page.getByRole("region", { name: "Lohn-Standard zurücknehmen" });
+        await lsZurSec.locator('input[type="checkbox"]').check();
+        const lsZurP = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/lohnfreigabe-standard" && r.request().method() === "POST");
+        await lsZurSec.getByRole("button", { name: "Rücknahme bestätigen" }).click();
+        expect((await lsZurP).status()).toBe(200);
+        await expect(page.getByText("Nicht eingeführt")).toBeVisible();
+
+        await page.reload({ waitUntil: "load" });
+        await navigiereZu(page, "Mandanten", profil.id === "tablet");
+        await page.locator(".karte").filter({ hasText: "S24 Altversion GmbH" }).first().getByRole("button", { name: "Details" }).click();
+        await expect(page.getByText("Nicht eingeführt")).toBeVisible();
+        await pruefeKeinUeberlauf(page, `schalter-abschluss-${profil.id}`);
+
+        assertFehler();
+      } finally {
+        await ctx.close();
       }
     });
 });

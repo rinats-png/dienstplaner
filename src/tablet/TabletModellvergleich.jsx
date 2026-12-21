@@ -10,6 +10,7 @@ import { Btn, Pill, Sel, Inp } from "../ui/bausteine.jsx";
 import { darf } from "../lib/berechtigung.js";
 import { heute as heuteTag } from "../lib/datum.js";
 import { n1, n2 } from "../lib/format.js";
+import { sitzungsKopf, zugangsdaten } from "../speicher.js";
 import { bestandAlsModell, modellById } from "../../server/lib/engine/dienstmodell-bibliothek.mjs";
 import "./tablet-kernansichten.css";
 
@@ -126,7 +127,23 @@ export function modellKennzahlen(kandidat, ausfallPct = 0, stressModus = "gleich
 
 export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUebernommen }) {
   const m = sitz && sitz.mandant;
-  const editierbar = darf(sitz, "pattern.edit") || darf(sitz, "org.edit");
+  const mId = m && m.id;
+  const z = zugangsdaten();
+  const istDemo = !!(sitz && sitz.demo === true) || !!(z && z.demo === true);
+  const istSicherung = !!(sitz && sitz.nurSicherung === true) || !!(z && z.nurSicherung === true);
+  const istSonder = !!(sitz && (sitz.intelligence === true || sitz.platzhalter === true))
+    || !!(z && (z.intelligence === true || z.platzhalter === true));
+  const serverRolle = (sitz && sitz.zugangRolle) || (z && z.rolle)
+    || (sitz && sitz.rolle === "betreiber" ? "betreiber" : null)
+    || (sitz && sitz.person && sitz.person.rolle) || null;
+  /* Exakter Abgleich mit server/funktionen/dienstmodell.mjs (VERGLEICH_ROLLEN / UEBERNAHME_ROLLEN / wirksameRolle) und Modellvergleich.jsx. */
+  const personenRolle = sitz && sitz.person && sitz.person.rolle ? sitz.person.rolle : null;
+  const darfVergleichen = !!(sitz && !istDemo && !istSicherung && !istSonder
+    && ["leitung", "planer", "kunde", "betreiber"].includes(serverRolle)
+    && (serverRolle === "betreiber" || !personenRolle || ["leitung", "planer"].includes(personenRolle)));
+  const editierbar = !!(sitz && !istDemo && !istSicherung && !istSonder
+    && ["leitung", "kunde", "betreiber"].includes(serverRolle)
+    && (darf(sitz, "pattern.edit") || darf(sitz, "org.edit")));
 
   const [ausfallPct, setAusfallPct] = useState(0);
   const [horizont, setHorizont] = useState("vollzyklus");
@@ -148,7 +165,7 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
   const initialGeladenRef = useRef(Array.isArray(initialRangfolge) && initialRangfolge.length > 0);
 
   const ladeVergleich = useCallback(async (zielQuote, zielHorizont, zielModus) => {
-    if (!m || !m.id || typeof fetch !== "function") return;
+    if (!mId || !darfVergleichen || typeof fetch !== "function") return;
     if (abortRef.current) abortRef.current.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -158,10 +175,10 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
       const r = await fetch("/api/dienstmodell/vergleichen", {
         method: "POST",
         credentials: "same-origin",
-        headers: { "content-type": "application/json" },
+        headers: sitzungsKopf(),
         signal: ctrl.signal,
         body: JSON.stringify({
-          mandantId: m.id,
+          mandantId: mId,
           horizont: zielHorizont,
           ausfallquote: zielQuote / 100,
           ausfallModi: [zielModus],
@@ -181,11 +198,11 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
     } finally {
       if (abortRef.current === ctrl) setLadend(false);
     }
-  }, [m]);
+  }, [mId, darfVergleichen]);
 
   // Nicht-blockierender Live-Abruf beim ersten Öffnen und jeder Regler-/Filteränderung
   useEffect(() => {
-    if (!m || !m.id) return undefined;
+    if (!mId || !darfVergleichen) return undefined;
     if (initialGeladenRef.current) {
       initialGeladenRef.current = false;
       return undefined;
@@ -197,7 +214,7 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [m, ausfallPct, horizont, stressModus, ladeVergleich]);
+  }, [mId, darfVergleichen, ausfallPct, horizont, stressModus, ladeVergleich]);
 
   useEffect(() => () => {
     if (abortRef.current) abortRef.current.abort();
@@ -212,7 +229,7 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
   }, [rangfolge]);
 
   const vorschauOeffnen = async (modellId) => {
-    if (!m || modellId === "bestand") return;
+    if (!m || !editierbar || modellId === "bestand") return;
     setVorschauModellId(modellId);
     setVorschau(null);
     setChecklisteOk(false);
@@ -225,7 +242,7 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
       const r = await fetch("/api/dienstmodell/uebernehmen-vorschau", {
         method: "POST",
         credentials: "same-origin",
-        headers: { "content-type": "application/json" },
+        headers: sitzungsKopf(),
         body: JSON.stringify({ mandantId: m.id, modellId, abDatum, horizont }),
       });
       const d = await r.json().catch(() => ({}));
@@ -242,7 +259,7 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
   };
 
   const uebernehmen = async () => {
-    if (!m || !vorschauModellId) return;
+    if (!m || !editierbar || !vorschauModellId) return;
     if (!checklisteOk) {
       setFehler("Bitte zuerst die rechtliche Checkliste und das Startdatum bestätigen.");
       return;
@@ -254,24 +271,39 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
       setMeldung("Modell als Planungsgrundlage übernommen.");
       return;
     }
+    if (!vorschau || typeof vorschau.vorschauHash !== "string" || !vorschau.vorschauHash.trim()) {
+      setFehler("Bitte zuerst die aktuelle Auswirkungsvorschau vom Server laden.");
+      return;
+    }
     try {
       const r = await fetch("/api/dienstmodell/uebernehmen", {
         method: "POST",
         credentials: "same-origin",
-        headers: { "content-type": "application/json" },
+        headers: sitzungsKopf(),
         body: JSON.stringify({
           mandantId: m.id,
           modellId: vorschauModellId,
           abDatum,
           horizont,
           checklisteBestaetigt: true,
+          vorschauHash: vorschau && vorschau.vorschauHash,
         }),
       });
       const d = await r.json().catch(() => ({}));
       if (r.ok && d.ok === true) {
-        setMeldung(`${(d.uebernommen && d.uebernommen.name) || vorschauModellId} ab ${abDatum} übernommen.`);
+        let aktualisiert = null;
+        const kontext = akt && typeof akt.entwurfKontext === "function" ? akt.entwurfKontext() : null;
+        const nachladen = (kontext && typeof kontext.serverstandNachladen === "function")
+          ? () => kontext.serverstandNachladen(null)
+          : (akt && typeof akt.serverstandNachladen === "function" ? () => akt.serverstandNachladen(null) : null);
+        if (nachladen) aktualisiert = await nachladen().catch(() => false);
+        setMeldung(aktualisiert === false
+          ? `${(d.uebernommen && d.uebernommen.name) || vorschauModellId} ab ${abDatum} übernommen. Bestand konnte nicht automatisch aktualisiert werden — bitte neu laden.`
+          : `${(d.uebernommen && d.uebernommen.name) || vorschauModellId} ab ${abDatum} übernommen.`);
         setRueckweg(d.rueckweg || null);
-        if (typeof onUebernommen === "function") onUebernommen(d);
+        setVorschau(null);
+        setChecklisteOk(false);
+        if (typeof onUebernommen === "function") await onUebernommen(d);
       } else {
         setFehler(d.fehler || d.code || "Übernahme nicht möglich.");
       }
@@ -370,7 +402,9 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
           <p className="tk-leer" role="status">
             {ladend
               ? "Vergleichsdaten werden vom Server berechnet …"
-              : "Noch keine Simulationsergebnisse verfügbar."}
+              : !darfVergleichen
+                ? "Noch keine Simulationsergebnisse verfügbar. Der serverseitige Modellvergleich ist nur für Leitung, Planung und Betreiber außerhalb des Demo-Modus verfügbar."
+                : "Noch keine Simulationsergebnisse verfügbar."}
           </p>
         </CrystalKarte>
       ) : (
@@ -582,7 +616,7 @@ export function TabletModellvergleich({ sitz, akt, initialRangfolge = null, onUe
           </label>
 
           <div className="tk-aktionen">
-            <Btn kind="primary" disabled={!checklisteOk} onClick={uebernehmen}>
+            <Btn kind="primary" disabled={!checklisteOk || !vorschau || typeof vorschau.vorschauHash !== "string" || !vorschau.vorschauHash.trim()} onClick={uebernehmen}>
               Verbindlich übernehmen
             </Btn>
             <Btn kind="quiet" onClick={() => { setVorschauModellId(null); setVorschau(null); }}>

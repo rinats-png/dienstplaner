@@ -354,8 +354,10 @@ export const bestandFensterAn = () => process.env.CENTRIC_BESTAND_FENSTER !== "a
                  Schalter als erste Anweisung (kein Parser-Kindprozess, kein
                  Vorgang, kein Schreiben). Der Schalter der Oberfläche
                  (`IMPORT_DATEI_AKTIV` in src/lib/import-schnittstelle.js) ist
-                 nur Anzeige und schützt den Server nicht. Einschalten erst
-                 nach der Prüfung IMP-9 §13 und Betreiberfreigabe.
+                 nur Anzeige und schützt den Server nicht; GET /api/bestand meldet
+                 deshalb `importAktiv: true` bei aktivem Schalter (fail-closed:
+                 ImportDatei/ImportSchicht zeigen sonst IMPORT_AUS_TEXT ohne 404).
+                 Einschalten erst nach der Prüfung IMP-9 §13 und Betreiberfreigabe.
    Nur genau `true` schaltet ein; „TRUE", „1", „yes", „true " und alles andere bleiben aus.
    -------------------------------------------------------------------------- */
 export const importAn = () => process.env.CENTRIC_IMPORT_AKTIV === "true";

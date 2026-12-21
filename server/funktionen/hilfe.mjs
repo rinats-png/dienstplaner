@@ -18,8 +18,9 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
      POST /api/hilfe/frage    { frage } → Hilfetexte der Rolle, dazu optional eine
                               vom Gateway formulierte Antwort
 
-   Schalter CENTRIC_HILFE_ASSISTENT, Vorgabe aus: dann antwortet /frage mit 404 und
-   /status mit modus „aus“. Die Hilfetexte kommen aus einem geschlossenen Korpus im
+   Schalter CENTRIC_HILFE_ASSISTENT, Vorgabe „suche“ (bei nicht gesetzter Variable;
+   schalter.mjs). Nur bei ausdrücklich gesetztem „aus“ (oder jedem anderen Wert
+   außer „suche“/„an“) antwortet /frage mit 404 und /status mit modus „aus“. Die Hilfetexte kommen aus einem geschlossenen Korpus im
    Repository (lib/intelligence/hilfe/korpus.mjs), gefiltert nach der Rechtetabelle der WIRKSAMEN
    Rolle. Die Frage wird nicht protokolliert, nicht gespeichert und nicht in
    Fehlermeldungen wiederholt; auch das Protokoll nennt nur „Hilfe“, nie den Text.
