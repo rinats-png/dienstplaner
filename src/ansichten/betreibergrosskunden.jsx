@@ -484,7 +484,7 @@ function PreislisteTab({ preisliste, onAktualisiert, onInRechner, setFehler, set
               <Inp
                 value={form.name}
                 maxLength={160}
-                placeholder="z. B. Rahmenvertrag ab 10 Standorten"
+                placeholder="z. B. Rahmenvertrag"
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
               />
             </Field>

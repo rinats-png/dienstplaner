@@ -184,7 +184,7 @@ export function KorrekturKarte({ sitz, akt }) {
           <div key={datum} style={{ padding: "8px 0", borderTop: `1px solid ${C.lineSoft}` }}>
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
               <span style={{ minWidth: 90, ...NUM }}>{fKurz(datum)}</span>
-              <span style={{ ...NUM }}>Stempel {e.start || "–"}–{e.ende || "–"}</span>
+              <span style={{ ...NUM }}>Stempel {e.ende ? `${e.start || "–"}–${e.ende}` : `${e.start || "–"} bis offen`}</span>
               {ist && ist.bestaetigt && <span style={{ color: C.dim, ...NUM }}>gilt {ist.start}–{ist.ende}{zweiterZeiten(ist)}{ist.pause !== undefined ? ` · Pause ${ist.pause} min` : ""}{istAutomatisch(ist) ? ` · ${AUTOMATISCH_TEXT}` : ""}</span>}
               {marken.map((x) => <Pill key={x} size="sm" tone="warn">{MARKIERUNG_TEXT[x] || x}</Pill>)}
               {letzter && <Pill size="sm" tone={letzter.status === "genehmigt" ? "ok" : letzter.status === "abgelehnt" ? "danger" : "accent"}>
@@ -240,7 +240,7 @@ export function StempelBefunde({ sitz, ym, akt }) {
   };
   return (
     <Card>
-      <CardHead right={<Lab><span style={{ whiteSpace: "nowrap" }}><Icon n="haken" size={13} style={{ verticalAlign: "-2px" }} /> bestätigt</span> · ! abweichend · ? nicht bewertbar · ○ Prüfung aus</Lab>}>Stempelbefunde</CardHead>
+      <CardHead right={<Lab><span style={{ display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}><Icon n="haken" size={13} style={{ verticalAlign: "-2px" }} /> bestätigt</span> · ! abweichend · ? nicht bewertbar · ○ Prüfung aus</Lab>}>Stempelbefunde</CardHead>
       <div style={{ padding: "10px 18px", borderBottom: `1px solid ${C.lineSoft}`, fontSize: 12.5, color: C.dim, lineHeight: 1.45 }}>
         {GEO_SPOOFING_TEXT}</div>
       {pruef.length > 0 && (

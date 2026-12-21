@@ -157,7 +157,7 @@ button.uv-zelle{cursor:pointer;}
 .uv-ring.klein b{font-size:17px;} .uv-ring.klein small{font-size:11px;}
 .uv-jahr{gap:12px; padding:18px; cursor:pointer;}
 .uv-jahr .uv-kopf h2{font-size:14.5px;}
-.uv-jahr-h{font-size:14px; font-weight:600; font-variant-numeric:tabular-nums;}
+.uv-jahr-h{font-size:14px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; flex-shrink:0;}
 .uv-jahr .uv-saeulen{min-height:0; gap:3px;}
 .uv-jahr .uv-saeule .w{display:none;}
 .uv-jahr .uv-saeule .flaeche{flex:none;}

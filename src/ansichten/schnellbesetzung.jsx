@@ -45,7 +45,7 @@ export function Schnellbesetzung({ sitz, datum, dienstId, akt, onClose }) {
           <div style={{ fontSize: 24, fontWeight: 650, color: b.bedarfOffen ? C.dim : b.diff < 0 ? C.danger : C.ok, ...NUM }}>
             {b.anzahl}<span style={{ fontSize: 14, color: C.dimmer, fontWeight: 500 }}>/{sollAnzeige(b)}</span></div>
           <div style={{ fontSize: 11.5, color: C.dimmer }}>{b.bedarfOffen ? BEDARF_OFFEN_TEXT
-            : b.diff < 0 ? `${Math.abs(b.diff)} fehlen` : "gedeckt"}</div>
+            : b.diff < 0 ? `${Math.abs(b.diff) === 1 ? "1 fehlt" : `${Math.abs(b.diff)} fehlen`}` : "gedeckt"}</div>
         </div>
       </div>
 
@@ -56,7 +56,7 @@ export function Schnellbesetzung({ sitz, datum, dienstId, akt, onClose }) {
           Niemand einsetzbar, ohne Ruhezeit oder Einschränkungen zu verletzen. Nutze die Anfrage unten,
           die Eskalation im Tagesdetail oder wähle unten jemanden mit Abweichung.
         </div>)}
-      <div style={{ maxHeight: 220, overflowY: "auto", marginBottom: 18 }}>
+      <div className={moeglich.length > 3 ? "c15-schnellbesetzung-liste" : undefined} style={{ maxHeight: 220, overflowY: "auto", marginBottom: 18 }}>
         {moeglich.slice(0, mitAbweichung ? 30 : 8).map((x, i) => {
           const an = gewaehlt && gewaehlt.id === x.person.id;
           return (

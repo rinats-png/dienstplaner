@@ -227,7 +227,7 @@ export function SicherungAusserHaus({ sitz, melde }) {
             </div>
           </>)}
 
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end",
+          <div className="c15-feld-zeile" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-start",
             marginBottom: 16 }}>
             <Field label="Gültig für Tage" hint={`Standard ${Math.min(info.standardTage, hoechst)} Tage, höchstens ${hoechst}.`}>
               <Inp type="number" min={1} max={hoechst} value={tage} style={{ width: 110 }}

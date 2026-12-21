@@ -277,7 +277,7 @@ export function AntraegeGeteilt({ sitz, akt }) {
                       </div>
                       <span style={{ minWidth: 66, textAlign: "right", fontSize: 12, fontWeight: 600,
                         color: w.stand === "kippt" ? C.danger : w.stand === "eng" ? C.warn : C.dim, ...NUM }}>
-                        {w.neu > 0 ? `+${w.neu} neu` : w.dann > 0 ? `${w.dann} Befund` : "frei"}</span>
+                        {w.neu > 0 ? `+${w.neu} neu` : w.dann > 0 ? `${w.dann} ${w.dann === 1 ? "Befund" : "Befunde"}` : "frei"}</span>
                     </div>);
                 })}
               </div>

@@ -704,3 +704,135 @@ html[data-v4-aktiv] body {
     scroll-margin-top: calc(var(--kopf-hoehe, 60px) + 16px + env(safe-area-inset-top, 0px));
   }
 }
+
+/* === W17C-CR-REST-POLISH === */
+/* 1. Farbpunkt-Popover: 6×5-Kachelraster (6*25 + 5*7 = 185 px) statt 1×30-Spalte. */
+:root[data-v4-app] button[aria-expanded="true"] + div:has(> [role="group"][aria-label="Farbe wählen"]) {
+  width: max-content;
+  max-width: min(320px, calc(100vw - 24px));
+  box-sizing: border-box;
+}
+:root[data-v4-app] button[aria-expanded="true"] + div > [role="group"][aria-label="Farbe wählen"] {
+  width: 185px;
+  max-width: min(320px, calc(100vw - 48px));
+  box-sizing: border-box;
+}
+
+/* 2. Schnellbesetzung: dezenter Scroll-Auslauf bei mehr als drei Vorschlägen. */
+:root[data-v4-app] .c15-schnellbesetzung-liste {
+  padding-bottom: 18px;
+  -webkit-mask-image: linear-gradient(to bottom, currentColor 0, currentColor calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to bottom, currentColor 0, currentColor calc(100% - 28px), transparent 100%);
+}
+
+/* 3. Monatsklärung: Feld mit Hinweis vollbreit über der Aktionszeile, Auswahlfeld schrumpfbar. */
+:root[data-v4-app] [data-vermerk="klaerung"] > div:has(> div > label) {
+  align-items: center;
+  gap: 8px 10px;
+}
+:root[data-v4-app] [data-vermerk="klaerung"] > div:has(> div > label) > div:has(> label) {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+:root[data-v4-app] [data-vermerk="klaerung"] > div:has(> div > label) > .sel {
+  width: auto;
+  max-width: 100%;
+}
+@media (min-width: 561px) {
+  :root[data-v4-app] [data-vermerk="klaerung"] > div:has(> div > label) > .sel {
+    min-height: 34px;
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+}
+
+/* 4. Ausnahmeweg gesetzliche Berichtigung: Knöpfe linksbündig mit Abstand unter dem Feld. */
+:root[data-v4-app] [data-vermerk="ausnahme-gesetzlich"] .skopf:has(> .btn-primary) {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 0;
+}
+
+/* 5. Einsatzauswertung: Knopf auf Grundlinie des Monatsfeldes ausrichten. */
+:root[data-v4-app] [data-einsatz-auswertung] .zeilenkachel {
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+/* 6. Teilkonfliktfenster: Legend innerhalb der Karte statt auf der Rahmenlinie. */
+:root[data-v4-app] [aria-labelledby="teilkonflikt-titel"] fieldset.karte > legend {
+  float: left;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0 0 6px;
+}
+:root[data-v4-app] [aria-labelledby="teilkonflikt-titel"] fieldset.karte > legend + * {
+  clear: both;
+}
+
+/* 7. Hilfe-Frage: oberer Abstand unter der Trennlinie von CardHead. */
+:root[data-v4-app] form:has(+ [role="region"][aria-label="Antwort der Hilfe"]) {
+  padding-top: 14px !important;
+}
+
+/* 9. Sicherung außer Haus: Knopf auf Eingabefeldhöhe statt neben dem Hinweistext. */
+@media (min-width: 561px) {
+  :root[data-v4-app] .c15-feld-zeile > .btn {
+    margin-top: calc(12.5px * 1.55 + 6px);
+  }
+}
+
+/* 13. Verfügbarkeit (inaktiv): nur das Raster abdunkeln, Legende bleibt voll kontrastreich. */
+:root[data-v4-app] div:has(> .vf-raster)[style*="opacity"] {
+  opacity: 1 !important;
+}
+:root[data-v4-app] div:has(> .vf-raster)[style*="pointer-events: none"] > .vf-raster,
+:root[data-v4-app] div:has(> .vf-raster)[style*="pointer-events:none"] > .vf-raster {
+  opacity: 0.42;
+}
+
+/* 14. Gefahrknopf im Hellmodus: klarer Token-Kontrast (>= 6,2:1 Ruhe, >= 6,9:1 Hover). */
+:root[data-v4-app][data-thema="hell"] .btn-danger:not(:disabled) {
+  background-color: var(--v4-danger-light);
+  color: var(--v4-danger);
+  border-color: var(--v4-danger);
+}
+:root[data-v4-app][data-thema="hell"] .btn-danger:hover:not(:disabled) {
+  background-color: var(--v4-danger);
+  color: var(--v4-flaeche);
+  border-color: var(--v4-danger);
+}
+
+/* 15. Segment-Umschalter (.seg): einzeilig mit Querscrollschutz und sichtbarem Aktivrahmen. */
+:root[data-v4-app] .seg {
+  max-width: 100%;
+  overflow-x: auto;
+}
+:root[data-v4-app] .seg > button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+:root[data-v4-app] .seg > button.on {
+  border-color: var(--v4-line-stark);
+}
+:root[data-v4-app] .uv-einst-zeile .seg {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+:root[data-v4-app] .uv-einst-zeile .seg > button {
+  white-space: normal;
+  flex-shrink: 1;
+  max-width: 100%;
+}
+@media (max-width: 640px) {
+  :root[data-v4-app] .seg-umbruch .seg {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+  :root[data-v4-app] .seg-umbruch .seg > button {
+    white-space: normal;
+    flex-shrink: 1;
+    max-width: 100%;
+  }
+}

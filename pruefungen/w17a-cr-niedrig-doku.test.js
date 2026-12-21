@@ -106,7 +106,7 @@ describe("W17A pin-freie UI-Minimalfixes", () => {
     expect(ks).toContain('{w.dann === 1 ? "Befund" : "Befunde"}');
     expect(ks).toContain('`+${w.neu} durch ${w.antraege === 1 ? "Antrag" : "Anträge"}`');
 
-    expect(lies("src/ansichten/korrekturen.jsx")).toContain('<span style={{ whiteSpace: "nowrap" }}><Icon n="haken" size={13} style={{ verticalAlign: "-2px" }} /> bestätigt</span>');
+    expect(lies("src/ansichten/korrekturen.jsx")).toContain('<span style={{ display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}><Icon n="haken" size={13} style={{ verticalAlign: "-2px" }} /> bestätigt</span>');
     expect(renderToStaticMarkup(h(ImportVorlage, { speichern: () => true }))).toMatch(/class="btn btn-plain\b/);
   });
 });

@@ -457,6 +457,22 @@ button.th-k{cursor:pointer;}
   .mp-kompakt table[role="grid"] tbody tr.mk-person th > div > div > div{overflow:hidden; text-overflow:ellipsis;}
   .mp-kompakt table[role="grid"] thead tr:last-child th:not([data-zelle]):not(:first-child),
   .mp-kompakt table[role="grid"] tbody tr.mk-person td:not([data-zelle]){min-width:52px !important; padding-left:6px !important; padding-right:8px !important; white-space:nowrap;}
+  /* W17C-CR-REST-POLISH: Monatsplan-Personenzeilen mit Std.-Spalte ohne Querscroll bei 1280–1519 px. */
+  .mp-kompakt table[role="grid"] thead th:first-child,
+  .mp-kompakt table[role="grid"] tbody td:first-child,
+  .mp-kompakt table[role="grid"] tbody tr.mk-person th{width:152px; max-width:152px; min-width:120px !important; padding-left:8px !important; padding-right:6px !important; box-sizing:border-box;}
+  .mp-kompakt table[role="grid"] tbody tr.row td:first-child > div > div,
+  .mp-kompakt table[role="grid"] tbody tr:not(.row):not(.mk-person) td:first-child > div > div{min-width:0; overflow-wrap:anywhere;}
+  .mp-kompakt table[role="grid"] thead th[data-zelle],
+  .mp-kompakt table[role="grid"] tbody td[data-zelle]{min-width:22px !important; padding-left:0 !important; padding-right:0 !important;}
+  .mp-kompakt table[role="grid"] thead tr:last-child th[data-zelle] > div:first-child{font-size:9.5px !important;}
+  .mp-kompakt table[role="grid"] thead tr:last-child th[data-zelle] > div:last-child{font-size:11.5px !important;}
+  .mp-kompakt table[role="grid"] tbody tr.row td[data-zelle] .planzelle .oben{font-size:11.5px; line-height:1.15;}
+  .mp-kompakt table[role="grid"] tbody tr.row td[data-zelle] .planzelle .unten{font-size:9.5px; line-height:1.1; white-space:nowrap;}
+  .mp-kompakt table[role="grid"] tbody tr.mk-person td[data-zelle] > div > div{width:22px !important; height:22px !important; font-size:10px !important; box-sizing:border-box;}
+  .mp-kompakt table[role="grid"] tbody tr:not(.row):not(.mk-person) td[data-zelle] span{font-size:10px !important;}
+  .mp-kompakt table[role="grid"] thead tr:last-child th:not([data-zelle]):not(:first-child),
+  .mp-kompakt table[role="grid"] tbody tr.mk-person td:not([data-zelle]){min-width:46px !important; padding-left:4px !important; padding-right:6px !important; font-size:11.5px !important; white-space:nowrap;}
   html[data-v4-app] main.bereich:has(.ep-kompakt){padding-left:14px; padding-right:14px;}
   .ep-kompakt .einsatz-stapel{min-width:0 !important;}
   .ep-kompakt .einsatz-stapel thead th:first-child,
