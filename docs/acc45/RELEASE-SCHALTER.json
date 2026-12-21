@@ -107,15 +107,21 @@
     },
     "CENTRIC_VERTRETUNG_AGGREGIERT": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (N-09 a, W211: aggregierte Standardsicht für Auswertungen der Vertretung, Kennzeichen sichtStandard)"
+      "quelle": "server/lib/schalter.mjs (N-09 a, W211: aggregierte Standardsicht für Auswertungen der Vertretung, Kennzeichen sichtStandard)",
+      "produktionsStand": "aktiv-env",
+      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (FB4-16, Betreiberfreigabe 17.12.2026); Code-Default/Vorlagen-Guard bleibt schalter-aus."
     },
     "CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (N-04 b, W213: Vorbereitung der Zuständigkeiten der Vertretung vor der Begrenzung, server/lib/br-inventur.mjs)"
+      "quelle": "server/lib/schalter.mjs (N-04 b, W213: Vorbereitung der Zuständigkeiten der Vertretung vor der Begrenzung, server/lib/br-inventur.mjs)",
+      "produktionsStand": "aktiv-env",
+      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (FB4-16, Betreiberfreigabe 17.12.2026); Code-Default/Vorlagen-Guard bleibt schalter-aus."
     },
     "CENTRIC_VERTRETUNG_ART": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (N-09, W214: Art der Vertretung als Betriebseinstellung und danach benannte Texte, rechte.mjs vertretungArtZusammen)"
+      "quelle": "server/lib/schalter.mjs (N-09, W214: Art der Vertretung als Betriebseinstellung und danach benannte Texte, rechte.mjs vertretungArtZusammen)",
+      "produktionsStand": "aktiv-env",
+      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (FB4-16, Betreiberfreigabe 17.12.2026); Code-Default/Vorlagen-Guard bleibt schalter-aus."
     },
     "CENTRIC_PLAN_NACHTRAG": {
       "klasse": "schalter-aus",
@@ -311,7 +317,7 @@
     "CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE": {
       "klasse": "schalter-aus",
       "werteform": "Liste <raum>/<betrieb>=JJJJ-MM-TT (frühestens 2027-02-01), getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Stichtag",
-      "quelle": "server/lib/schalter.mjs (W80 F6: Stichtag der Altfeed-Sperre je Betrieb, frühestens 01.02.2027; wirkt nur mit CENTRIC_KALENDER_UMSTELLUNG=true)"
+      "quelle": "server/lib/schalter.mjs (W80 F6: Stichtag der Altfeed-Sperre je Betrieb, frühestens 01.02.2027; wirkt nur mit aktivem CENTRIC_KALENDER_UMSTELLUNG, Vorgabe an, nur aus schaltet ab)"
     },
     "CENTRIC_KI_BR_PAUSE": {
       "klasse": "standard-an",
