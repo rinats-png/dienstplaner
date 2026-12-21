@@ -321,7 +321,6 @@ const ERLAUBTE_404 = new Set([
   "/api/registrierung/angebot",
   "/api/einladung/stapel",
   "/api/klaerungsbericht",
-  "/kalender/umstellung",
   "/api/vertragsunterlagen",
   "/api/selbstbuchung",
   "/api/lohnfreigabe-wartend",
