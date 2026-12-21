@@ -329,7 +329,7 @@ export class Limits {
    * `gedeckt` (L-29): Credits und Höchstwert, die durch tatsächliche Aufrufe gedeckt sind; was darüber hinaus angehoben,
    * aber nie gerufen wurde, wird zurückgebucht (Gegenereignis). Fehlt die Angabe, bleibt alles gebucht (fail closed).
    */
-  abschliessen(beleg, { verbraucht, spaeter, kostenMikroEuro, gedeckt } = /** @type {any} */ ({})) {
+  abschliessen(beleg, { verbraucht, spaeter, kostenMikroEuro, gedeckt, nurCreditsZurueck = 0 } = /** @type {any} */ ({})) {
     if (!beleg || beleg.offen !== true) return;
     beleg.offen = false;
     const s = this.betrieb.get(beleg.bKey);
@@ -355,6 +355,20 @@ export class Limits {
       }
       this._ereignis(beleg, -beleg.credits, -beleg.kostenMax);
       return;
+    }
+    if (Number.isInteger(nurCreditsZurueck) && nurCreditsZurueck > 0) {
+      const crErstatt = Math.min(beleg.credits, nurCreditsZurueck);
+      if (crErstatt > 0) {
+        if (gleicherMonat) s.creditsMonat = Math.max(0, s.creditsMonat - crErstatt);
+        if (s.tag === beleg.tag) {
+          s.creditsTag = Math.max(0, s.creditsTag - crErstatt);
+          if (this.gesamt.tag === beleg.tag) this.gesamt.credits = Math.max(0, this.gesamt.credits - crErstatt);
+        }
+        beleg.credits -= crErstatt;
+        if (beleg.std) beleg.std.credits = beleg.credits;
+        /* Kostenreservierung (API-Spend) bleibt strikt unverändert! */
+        this._ereignis(beleg, -crErstatt, 0);
+      }
     }
     if (gedeckt && ganz(gedeckt.credits, MAX_CREDITS) && ganz(gedeckt.kostenMax, MAX_KOSTEN)) {
       const dc = Math.max(0, beleg.credits - gedeckt.credits);

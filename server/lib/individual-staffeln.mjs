@@ -16,7 +16,7 @@
    ========================================================================== */
 
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync } from "node:fs";
+import { constants, openSync, fstatSync, readFileSync, closeSync } from "node:fs";
 import { isAbsolute } from "node:path";
 
 export const INDIVIDUAL_STAFFELN_KEY = "preiswerk:individual_staffeln";
@@ -40,9 +40,12 @@ const sauberNotiz = (s) => typeof s === "string"
 
 function hatVerbotenenSchluessel(wert) {
   if (!wert || typeof wert !== "object") return false;
+  const besucht = new WeakSet();
   const stapel = [wert];
   while (stapel.length) {
     const x = stapel.pop();
+    if (!x || typeof x !== "object" || besucht.has(x)) continue;
+    besucht.add(x);
     if (Array.isArray(x)) {
       for (const el of x) if (el && typeof el === "object") stapel.push(el);
     } else {
@@ -134,24 +137,32 @@ function ausEnvDateiLaden(env) {
   if (!isAbsolute(pfad)) {
     return { vorhanden: true, ok: false, fehler: "env_pfad_nicht_absolut" };
   }
-  let stat;
+  let fd = null;
+  let roh;
   try {
-    stat = lstatSync(pfad);
-  } catch {
+    fd = openSync(pfad, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) {
+      return { vorhanden: true, ok: false, fehler: "env_datei_kein_regulaeres_file" };
+    }
+    if (env.NODE_ENV === "production" && (stat.mode & 0o077) !== 0) {
+      return { vorhanden: true, ok: false, fehler: "env_datei_rechte_zu_offen" };
+    }
+    if (stat.size > INDIVIDUAL_STAFFELN_MAX_BYTES) {
+      return { vorhanden: true, ok: false, fehler: "env_datei_zu_gross" };
+    }
+    roh = readFileSync(fd, "utf8");
+  } catch (e) {
+    const code = e && typeof e === "object" && "code" in e ? e.code : "";
+    if (code === "ELOOP") return { vorhanden: true, ok: false, fehler: "env_datei_kein_regulaeres_file" };
     return { vorhanden: true, ok: false, fehler: "env_datei_nicht_lesbar" };
-  }
-  if (stat.isSymbolicLink() || !stat.isFile()) {
-    return { vorhanden: true, ok: false, fehler: "env_datei_kein_regulaeres_file" };
-  }
-  if (env.NODE_ENV === "production" && (stat.mode & 0o077) !== 0) {
-    return { vorhanden: true, ok: false, fehler: "env_datei_rechte_zu_offen" };
-  }
-  if (stat.size > INDIVIDUAL_STAFFELN_MAX_BYTES) {
-    return { vorhanden: true, ok: false, fehler: "env_datei_zu_gross" };
+  } finally {
+    if (fd !== null) {
+      try { closeSync(fd); } catch { /* noop */ }
+    }
   }
   let parsed;
   try {
-    const roh = readFileSync(pfad, "utf8");
     if (Buffer.byteLength(roh, "utf8") > INDIVIDUAL_STAFFELN_MAX_BYTES) {
       return { vorhanden: true, ok: false, fehler: "env_datei_zu_gross" };
     }
@@ -293,6 +304,32 @@ export async function individualStaffelnSpeichern({
     };
   }
 
+  /* Append-only Hash-Audit ohne Klartext-Beträge — strikt fail-closed! */
+  let audit = [];
+  let rohAudit;
+  try {
+    rohAudit = await store.get(INDIVIDUAL_STAFFELN_AUDIT_KEY, { type: "json" });
+  } catch {
+    return { ok: false, status: 500, code: "AUDIT_FEHLER", fehler: "Audit-Kette nicht lesbar (fail-closed)." };
+  }
+  if (rohAudit !== null && rohAudit !== undefined) {
+    if (!Array.isArray(rohAudit)) {
+      return { ok: false, status: 500, code: "AUDIT_FEHLER", fehler: "Audit-Kette beschädigt (fail-closed)." };
+    }
+    let erwartetVorher = "0".repeat(64);
+    for (const eintrag of rohAudit) {
+      if (!istObjekt(eintrag) || typeof eintrag.hash !== "string" || eintrag.vorher !== erwartetVorher) {
+        return { ok: false, status: 500, code: "AUDIT_FEHLER", fehler: "Audit-Kette beschädigt (fail-closed)." };
+      }
+      const { hash: gespeichertHash, ...ohneHash } = eintrag;
+      const berechnet = createHash("sha256").update(JSON.stringify(ohneHash)).digest("hex");
+      if (berechnet !== gespeichertHash) {
+        return { ok: false, status: 500, code: "AUDIT_FEHLER", fehler: "Audit-Kette beschädigt (fail-closed)." };
+      }
+      erwartetVorher = gespeichertHash;
+    }
+    audit = [...rohAudit];
+  }
   const aktualisiertVon = typeof sitzung.konto === "string" && sitzung.konto
     ? `konto:${createHash("sha256").update(sitzung.konto).digest("hex").slice(0, 12)}`
     : "betreiber";
@@ -302,16 +339,6 @@ export async function individualStaffelnSpeichern({
     aktualisiertAm: String(jetzt),
     aktualisiertVon,
   };
-  await store.setJSON(INDIVIDUAL_STAFFELN_KEY, stand);
-
-  /* Append-only Hash-Audit ohne Klartext-Beträge. */
-  let audit = [];
-  try {
-    const rohAudit = await store.get(INDIVIDUAL_STAFFELN_AUDIT_KEY, { type: "json" });
-    if (Array.isArray(rohAudit)) audit = rohAudit;
-  } catch {
-    audit = [];
-  }
   const vorher = audit.length ? audit[audit.length - 1].hash : "0".repeat(64);
   const eintragOhneHash = {
     zeit: String(jetzt),
@@ -322,6 +349,7 @@ export async function individualStaffelnSpeichern({
   };
   const hash = createHash("sha256").update(JSON.stringify(eintragOhneHash)).digest("hex");
   audit.push({ ...eintragOhneHash, hash });
+  await store.setJSON(INDIVIDUAL_STAFFELN_KEY, stand);
   await store.setJSON(INDIVIDUAL_STAFFELN_AUDIT_KEY, audit);
 
   return { ok: true, anzahlBaender: val.staffeln.length, aktualisiertAm: stand.aktualisiertAm };

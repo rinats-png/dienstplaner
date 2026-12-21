@@ -184,7 +184,10 @@ export function wachstumsschutzBewerten(zustand, eingabe) {
     antiUmgehungFlags = [],
   } = eingabe;
   if (!datumGueltig(stichtag)) throw new Error(`Ungültiger Stichtag: ${String(stichtag)}`);
-  const ma = Math.max(0, Math.round(Number(aktiveMitarbeiter) || 0));
+  if (typeof aktiveMitarbeiter !== "number" || !Number.isFinite(aktiveMitarbeiter) || aktiveMitarbeiter < 0) {
+    throw new Error(`Ungültige Mitarbeiterzahl (fail-closed): ${String(aktiveMitarbeiter)}`);
+  }
+  const ma = Math.round(aktiveMitarbeiter);
   const effOverride = override !== null ? override : (zustand && zustand.override ? zustand.override : null);
   const ovPr = wachstumsschutzOverridePruefen(effOverride);
   if (!ovPr.ok) throw new Error(/** @type {{ ok: false, grund: string }} */ (ovPr).grund);
@@ -289,22 +292,25 @@ export function wachstumsschutzBewerten(zustand, eingabe) {
     };
   }
 
-  /* Oberhalb der 10-%-Toleranz: unmittelbare Tarifklärung, keine Auto-Umstellung, keine Strafe. */
+  /* Oberhalb der 10-%-Toleranz: Tag mitzählen, unmittelbare Tarifklärung, keine Auto-Umstellung, keine Strafe. */
   if (ma > grenzen.toleranzMax) {
+    const alleTage = bisherTage.includes(stichtag) ? bisherTage : [...bisherTage, stichtag].sort();
+    const tageImFenster = alleTage.filter((t) => t > fensterStart && t <= stichtag);
+    const verbrauchtTage = tageImFenster.length;
     const neuHinweise = bisherHinweise.some((h) => h.stichtag === stichtag && h.art === "toleranz_ueberschritten")
       ? bisherHinweise
-      : [...bisherHinweise, { tagNr: tageImFensterVorher.length + 1, stichtag, art: "toleranz_ueberschritten" }];
+      : [...bisherHinweise, { tagNr: verbrauchtTage, stichtag, art: "toleranz_ueberschritten" }];
     return {
       ...basis,
       status: "toleranz_ueberschritten",
-      verbrauchtTage: tageImFensterVorher.length,
-      restTage: Math.max(0, grenzen.schutzTage - tageImFensterVorher.length),
+      verbrauchtTage,
+      restTage: Math.max(0, grenzen.schutzTage - verbrauchtTage),
       sofortKlaerung: true,
       hinweisArt: "toleranz_ueberschritten",
       zustand: {
         tarif: tarifId,
         ...(ovPr.override ? { override: ovPr.override } : {}),
-        ueberschreitungsTage: bisherTage,
+        ueberschreitungsTage: alleTage,
         ausgeloesteHinweise: neuHinweise,
         letzterTarifWechselAm: (zustand && zustand.letzterTarifWechselAm) || null,
       },
@@ -348,7 +354,14 @@ export function wachstumsschutzBewerten(zustand, eingabe) {
  * @param {ReturnType<typeof wachstumsschutzBewerten>} bewertung
  */
 export function wachstumsschutzAnzeige(bewertung) {
-  const naechsterHinweisTag = WACHSTUMSSCHUTZ_STANDARD.hinweisTage.find((t) => t > bewertung.verbrauchtTage) ?? null;
+  const hinweisListe = bewertung.schutzTage === WACHSTUMSSCHUTZ_STANDARD.tage
+    ? WACHSTUMSSCHUTZ_STANDARD.hinweisTage
+    : [...new Set([
+        ...WACHSTUMSSCHUTZ_STANDARD.hinweisTage.filter((t) => t < bewertung.schutzTage),
+        bewertung.schutzTage,
+        bewertung.schutzTage + 1,
+      ])].sort((a, b) => a - b);
+  const naechsterHinweisTag = hinweisListe.find((t) => t > bewertung.verbrauchtTage) ?? null;
   let text = "Innerhalb der regulären Tarifgrenze.";
   if (bewertung.status === "kulanz_override") {
     text = bewertung.kulanzBis

@@ -32,9 +32,14 @@ import {
   websitePreise,
   paketPosten,
   tarifHatFunktion,
+  zuCent,
 } from "../server/lib/preise.mjs";
+import { paketkosten } from "../src/stufen.js";
+import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
+import { PAKET_FREIGABEN } from "../server/lib/paketstand.mjs";
 import {
   INDIVIDUAL_STAFFELN_KEY,
+  INDIVIDUAL_STAFFELN_AUDIT_KEY,
   INDIVIDUAL_STAFFELN_ENV,
   INDIVIDUAL_FALLBACK_ANZEIGE,
   individualStaffelnValidieren,
@@ -55,6 +60,7 @@ import {
   PREISVERWALTUNG_SNAPSHOT_FALLBACK_KEY,
   PREISVERWALTUNG_HISTORIE_KEY,
   overrideDarfSicherheitUmgehen,
+  preisverwaltungVertragKey,
   preisversionEntwurfErstellen,
   preisversionStatusSetzen,
   preisversionVeroeffentlichen,
@@ -544,6 +550,17 @@ describe("§ 33 Verbindliche 60 Abnahmefälle (01–60)", () => {
     expect(r.quelle).toBe("kunden_override");
     expect(r.gesamt).toBe(777);
     expect(r.zwischensumme).toBe(999);
+    const mitFest = rechne({
+      tarif: "corporate",
+      planer: 10,
+      standortPersonen: [400],
+      intelligence: "assist",
+      einmalig: [{ art: "einrichtung", betrag: 199 }],
+      override: { festpreis: 777 },
+    });
+    expect(mitFest.festpreisAngewendet).toBe(true);
+    expect(mitFest.festbetrag).toBe(19 + 199);
+    expect(mitFest.gesamt).toBe(777 + 19 + 199);
   });
 
   it("40. Spätere Listenpreisänderung verändert Altvertrag nicht", () => {
@@ -625,6 +642,13 @@ describe("§ 33 Verbindliche 60 Abnahmefälle (01–60)", () => {
     expect(pub.ok).toBe(true);
     expect(pub.status).toBe("geplant");
     expect((await oeffentlichenSnapshotLesen(store)).quelle).toBe("statisch_2027");
+    /* Vor Fälligkeit: 409 NOCH_NICHT_FAELLIG */
+    const zuFrueh = await preisversionVeroeffentlichen(store, { versionId: "2027-04-01", sitzung: BETREIBER, jetzt: "2027-03-31T23:59:00Z", faktorPruefFn: faktorOk });
+    expect(zuFrueh).toMatchObject({ ok: false, status: 409, code: "NOCH_NICHT_FAELLIG" });
+    /* Ab Gültigkeitsdatum: geplant -> aktiv */
+    const aktiv = await preisversionVeroeffentlichen(store, { versionId: "2027-04-01", sitzung: BETREIBER, jetzt: "2027-04-01T00:00:00Z", faktorPruefFn: faktorOk });
+    expect(aktiv).toMatchObject({ ok: true, status: "aktiv" });
+    expect((await oeffentlichenSnapshotLesen(store)).quelle).toBe("public");
   });
 
   it("48. Angebotsübernahme ohne Preisabweichung", () => {
@@ -684,6 +708,12 @@ describe("§ 33 Verbindliche 60 Abnahmefälle (01–60)", () => {
     expect((await preisversionStatusSetzen(store, { versionId: "x", zielStatus: "freigegeben", sitzung: LEITUNG_A })).status).toBe(403);
     expect((await preisversionVeroeffentlichen(store, { versionId: "x", sitzung: LEITUNG_A })).status).toBe(403);
     expect((await kundenOverrideSpeichern(store, { raum: "raum-a", mandantId: "m-a", override: { festpreis: 1 }, sitzung: LEITUNG_A })).status).toBe(403);
+    /* Auch ein Betreiber ohne frischen 2. Faktor wird auf kundenOverrideSpeichern abgewiesen! */
+    expect((await kundenOverrideSpeichern(store, { raum: "raum-a", mandantId: "m-a", override: { festpreis: 1 }, sitzung: BETREIBER, faktorPruefFn: faktorVerweigert })).ok).toBe(false);
+    /* Ohne faktorPruefFn/Code schlägt betreiberFaktorFrisch fail-closed (wenn Pflicht/Faktor fehlt) oder erzwingt Prüfung. */
+    expect(() => preisverwaltungVertragKey("a:b", "m-1")).toThrow();
+    expect(() => preisverwaltungVertragKey("a..b", "m-1")).toThrow();
+    expect(preisverwaltungVertragKey("a_b", "m-1")).toBe("preisverwaltung:vertraege:a_b:m-1");
   });
 
   it("54. Öffentliche Buchungssperren bleiben geschlossen", () => {
@@ -843,7 +873,8 @@ describe("P27-1 Intelligence 2027, Migration § 32 & Preisverwaltung-Integrität
     });
     expect(lAssist.reservieren({ betrieb: "b1", person: "p1", rolle: "planer", klasse: "B", tokens: 100, fingerprint: "d1", credits: 150 }).ok).toBe(true);
 
-    /* Opt-in rueckbuchungBeiTechnischemFehler: technischer Fehler -> 0 E! */
+    /* Opt-in rueckbuchungBeiTechnischemFehler: nur Credits der fehlgeschlagenen Stufe erstattet, API-Kosten bleiben gebucht! */
+    const auditEvents = [];
     const limitsRueck = testLimits({
       jetzt: () => Date.UTC(2027, 2, 10, 10, 0, 0),
       tarifFuer: () => "intelligence",
@@ -859,6 +890,39 @@ describe("P27-1 Intelligence 2027, Migration § 32 & Preisverwaltung-Integrität
       registry: registryTest(),
       versionen: VERSIONEN,
       limits: limitsRueck,
+      audit: erzeugeAudit({ senke: (e) => auditEvents.push(e), jetzt: () => Date.UTC(2027, 2, 10, 10, 0, 0) }),
+      schalter: { prozess: () => "an", laufzeit: () => "an" },
+      betriebAktiv: () => true,
+      funktionenFreigegeben: ["F2"],
+      faktenquelle: vollQuelle,
+      namenspolitik: NAMENSPOLITIK_TEST,
+      zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0 },
+      schlafen: () => Promise.resolve(),
+      kostenMaxJeStufe: () => 500_000,
+      rueckbuchungBeiTechnischemFehler: true,
+    });
+    const erg = await gw.ausfuehren(gwS.leitung, { funktion: "F2", eingabe: { zeitraum: ZR } });
+    expect(erg.status).toBe("rueckfall");
+    expect(limitsRueck.stand("raum-a|0").credits.verbraucht).toBe(0);
+    expect(limitsRueck.stand("raum-a|0").budget.verbrauchtMikroEuro).toBe(500_000);
+    expect(auditEvents.find((e) => e.art === "ki.ende")).toMatchObject({ credits: 0, creditsErstattet: 1 });
+
+    /* zu_gross nach Generierung wird NICHT erstattet! */
+    const limitsGross = testLimits({
+      jetzt: () => Date.UTC(2027, 2, 10, 10, 0, 0),
+      tarifFuer: () => "intelligence",
+      gesamtTagesCredits: 100000,
+      gesamtHartTagesCredits: 200000,
+      tageslimitAnteil: 1,
+    });
+    const gwGross = erzeugeGateway({
+      ...KOSTEN_TEST,
+      anbieter: erzeugeAttrappe({ modus: "skript", skript: () => { throw new AnbieterFehler("zu_gross", "oversize"); } }),
+      ladeBestand: () => gwBestand(),
+      schluesselbund: schluesselbundTest(),
+      registry: registryTest(),
+      versionen: VERSIONEN,
+      limits: limitsGross,
       audit: erzeugeAudit({ senke: () => {}, jetzt: () => Date.UTC(2027, 2, 10, 10, 0, 0) }),
       schalter: { prozess: () => "an", laufzeit: () => "an" },
       betriebAktiv: () => true,
@@ -869,9 +933,45 @@ describe("P27-1 Intelligence 2027, Migration § 32 & Preisverwaltung-Integrität
       schlafen: () => Promise.resolve(),
       rueckbuchungBeiTechnischemFehler: true,
     });
-    const erg = await gw.ausfuehren(gwS.leitung, { funktion: "F2", eingabe: { zeitraum: ZR } });
-    expect(erg.status).toBe("rueckfall");
-    expect(limitsRueck.stand("raum-a|0").credits.verbraucht).toBe(0);
+    await gwGross.ausfuehren(gwS.leitung, { funktion: "F2", eingabe: { zeitraum: ZR } });
+    expect(limitsGross.stand("raum-a|0").credits.verbraucht).toBe(1);
+
+    /* Mehrstufig: Stufe 1 abgeschlossen (1 Cr), Stufe 2 schlägt fehl (8 Cr) -> nur 7 Cr erstattet, 1 Cr bleibt! */
+    const limitsMulti = testLimits({
+      jetzt: () => Date.UTC(2027, 2, 10, 10, 0, 0),
+      tarifFuer: () => "intelligence",
+      gesamtTagesCredits: 100000,
+      gesamtHartTagesCredits: 200000,
+      tageslimitAnteil: 1,
+    });
+    const gwMulti = erzeugeGateway({
+      ...KOSTEN_TEST,
+      anbieter: erzeugeAttrappe({
+        modus: "skript",
+        skript: (nr) => {
+          if (nr === 1) return { ausgabe: { text: "Es fehlen 99 Personen." }, nutzung: { eingabeToken: 10, ausgabeToken: 10 } };
+          throw new AnbieterFehler("nicht_verfuegbar", "stage2-fail");
+        },
+      }),
+      ladeBestand: () => gwBestand(),
+      schluesselbund: schluesselbundTest(),
+      registry: registryTest(),
+      versionen: VERSIONEN,
+      limits: limitsMulti,
+      audit: erzeugeAudit({ senke: () => {}, jetzt: () => Date.UTC(2027, 2, 10, 10, 0, 0) }),
+      schalter: { prozess: () => "an", laufzeit: () => "an" },
+      betriebAktiv: () => true,
+      funktionenFreigegeben: ["F2"],
+      faktenquelle: vollQuelle,
+      namenspolitik: NAMENSPOLITIK_TEST,
+      zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0 },
+      schlafen: () => Promise.resolve(),
+      kostenMaxJeStufe: () => 500_000,
+      rueckbuchungBeiTechnischemFehler: true,
+    });
+    await gwMulti.ausfuehren(gwS.leitung, { funktion: "F2", eingabe: { zeitraum: ZR }, creditsFreigabe: 8 });
+    expect(limitsMulti.stand("raum-a|0").credits.verbraucht).toBe(1);
+    expect(limitsMulti.stand("raum-a|0").budget.verbrauchtMikroEuro).toBe(1_000_000);
   });
 
   it("Snapshot-Fallback & Hash-Kette; § 32 Trockenlauf schützt Basis mit 100 MA", async () => {
@@ -913,5 +1013,63 @@ describe("P27-1 Intelligence 2027, Migration § 32 & Preisverwaltung-Integrität
 
   it("PREISVERSION_ZUSTAENDE enthält alle 7 Zustände", () => {
     expect(PREISVERSION_ZUSTAENDE).toEqual(["entwurf", "in_pruefung", "freigegeben", "geplant", "aktiv", "abgeloest", "archiviert"]);
+  });
+
+  it("Review-Nachbesserung: exakte Halb-Cent-Rundung, Betriebsleiter rabattfähig, stufen.paketkosten angerechnet, corporate-Leistungen", () => {
+    expect(zuCent(1.005)).toBe(101);
+    expect(zuCent(35.855)).toBe(3586);
+    expect(zuCent(-35.855)).toBe(-3586);
+    expect(zuCent(2.675)).toBe(268);
+    expect(rabattfaehig(preisversion(V), "betriebsleiter")).toBe(true);
+    const rBL = rechne({ tarif: "basis", planer: 1, betriebsleiter: 2, standortPersonen: [10], zahlweise: "jahr" });
+    expect(rBL.rabatt.basis).toBe(89 + 39);
+    const pk = paketkosten(["klinik"], 2, BRANCHENMODULE, PAKET_FREIGABEN, false, () => true, V);
+    expect(pk.summe).toBe(50);
+    expect(pk.zahlend.map((p) => [p.id, p.restbetrag])).toEqual([["klinik", 50]]);
+    expect(websitePreise(V).leistungen.corporate.length).toBeGreaterThan(0);
+  });
+
+  it("Review-Nachbesserung: Audit-Kette fail-closed, kundenOverrideValidieren Schema, E-Mail-Konflikt, Wachstumsschutz NaN", async () => {
+    /* Korrupte Audit-Kette darf weder in preisverwaltung noch in individual-staffeln still resettet werden! */
+    const sCorrupt = memStore();
+    await sCorrupt.setJSON(PREISVERWALTUNG_HISTORIE_KEY, [{ nr: 1, hash: "kaputt", vorher: "falsch" }]);
+    await expect(preisversionEntwurfErstellen(sCorrupt, { id: "v-fail", daten: preisversion(V), gueltigAb: "2027-06-01", aenderungsgrund: "t", sitzung: BETREIBER })).rejects.toThrow(/Audit-Kette/);
+
+    const sStaffelCorrupt = memStore();
+    await sStaffelCorrupt.setJSON(INDIVIDUAL_STAFFELN_AUDIT_KEY, [{ hash: "kaputt", vorher: "falsch" }]);
+    const stRes = await individualStaffelnSpeichern({ store: sStaffelCorrupt, staffeln: [{ bisMitarbeiter: 600, monatsNettoEuro: 1234 }], sitzung: BETREIBER, faktorPruefFn: faktorOk });
+    expect(stRes).toMatchObject({ ok: false, status: 500, code: "AUDIT_FEHLER" });
+    expect(await sStaffelCorrupt.get(INDIVIDUAL_STAFFELN_KEY)).toBeNull();
+
+    /* kundenOverrideValidieren */
+    expect(kundenOverrideValidieren({ begruendung: "<script>x</script>" }).ok).toBe(false);
+    expect(kundenOverrideValidieren({ kostenloseLeistungen: ["ok", "bad\u0000"] }).ok).toBe(false);
+    expect(kundenOverrideValidieren({ stundensaetze: { beratung: -1 } }).ok).toBe(false);
+    expect(kundenOverrideValidieren({ einmaligeLeistungen: [{ text: "Setup", betrag: 100, fremd: true }] }).ok).toBe(false);
+    expect(kundenOverrideValidieren({ funktionsumfang: { sperreGesetz: false } }).ok).toBe(false);
+    expect(kundenOverrideValidieren({ funktionsumfang: { qualifikationsmanagement: true }, begruendung: "Vertrag 2027" }).ok).toBe(true);
+
+    /* Verschiedene explizite natuerlichePersonId mit geteilter E-Mail NICHT zusammenführen! */
+    const mz = mitarbeiterZaehlen({
+      personen: [
+        { id: "x1", natuerlichePersonId: "np-a", email: "shared@example.invalid", status: "aktiv", eintritt: "2025-01-01" },
+        { id: "x2", natuerlichePersonId: "np-b", email: "shared@example.invalid", status: "aktiv", eintritt: "2025-01-01" },
+      ],
+    }, "2027-02-01");
+    expect(mz.aktiveGesamt).toBe(2);
+
+    /* Wachstumsschutz: NaN fail-closed, >toleranzMax zählt Tag, Anzeige beachtet Override schutzTage */
+    expect(() => wachstumsschutzBewerten(null, { versionId: V, tarifId: "basis", aktiveMitarbeiter: Number.NaN, stichtag: "2027-02-01" })).toThrow(/Ungültige Mitarbeiterzahl/);
+    const over = wachstumsschutzBewerten(null, { versionId: V, tarifId: "basis", aktiveMitarbeiter: 56, stichtag: "2027-02-01" });
+    expect(over.verbrauchtTage).toBe(1);
+    expect(over.zustand.ueberschreitungsTage).toEqual(["2027-02-01"]);
+    const custom = wachstumsschutzBewerten(null, { versionId: V, tarifId: "basis", aktiveMitarbeiter: 52, stichtag: "2027-02-01", override: { verlaengerungTage: 31 } });
+    expect(wachstumsschutzAnzeige(custom).schutzTage).toBe(100);
+    /* auswirkungsUebersicht vergleicht default gegen AKTUELLE_PREISVERSION (2026-12-19) inkl. Pakete/Zusatz/Intelligence */
+    const sAusw = memStore();
+    const ausw = await auswirkungsUebersicht(sAusw, V, { mandanten: [] });
+    expect(ausw.vergleiche.some((v) => v.produkt === "tarif:basis" && v.alt === 79 && v.neu === 89)).toBe(true);
+    expect(ausw.vergleiche.some((v) => v.produkt === "zusatzPlaner" && v.alt === 25 && v.neu === 29)).toBe(true);
+    expect(ausw.vergleiche.some((v) => v.produkt === "paket:ambulante_pflege" && v.alt === null && v.neu === 49)).toBe(true);
   });
 });

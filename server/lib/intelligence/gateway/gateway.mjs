@@ -314,6 +314,8 @@ export function erzeugeGateway(o) {
     /* L-29/L-30a: Zahl der tatsächlichen Anbieterversuche und was sie decken (Credits je Stufe, Höchstwert je Versuch). */
     let aufrufeGesamt = 0;
     let gedeckt = null;
+    let erstattungsCredits = 0;
+    let abgeschlosseneStufenCredits = 0;
     let gemeldet = false;
     /** Adapteraufrufe, die nach Frist/Abbruch noch laufen können (G13). */
     const ausstehend = [];
@@ -431,6 +433,7 @@ export function erzeugeGateway(o) {
           fremdtext: kapsel ? { trenner: kapsel.trenner, text: kapsel.text } : null, modellKennung, maxAusgabeTokens: ausgabeTokenMax };
         let antwort;
         let versucheStufe = 0;
+        const creditsVorStufe = abgeschlosseneStufenCredits;
         try {
           antwort = await aufrufen({ anbieter, eingabe, zeitJeVersuchMs: zeiten.stufeMs,
             maxWiederholungen: zeiten.maxWiederholungen, deadline: Math.min(deadline, sStart + zeiten.stufeMs),
@@ -438,12 +441,7 @@ export function erzeugeGateway(o) {
             /* Vor JEDEM Versuch neu prüfen; ab dem ersten tatsächlichen Versuch gilt die Aktion als verbraucht (B2/B7). */
             vorVersuch: async () => { await weiterDarf(); await nachbuchen(); stufeErreicht = stufe; verbraucht = true; versucheStufe++; } });
         } catch (e) {
-          if (versucheStufe > 0) {
-            kostenUnbekannt = true;
-            if (rueckbuchungBeiFehler && !(e instanceof AnhebungAbgelehnt) && !(e instanceof GatewayFehler)) {
-              verbraucht = false;
-            }
-          }
+          if (versucheStufe > 0) kostenUnbekannt = true;
           if (e instanceof AnhebungAbgelehnt) {
             letzterCode = e.code;
             audit.melden({ art: "ki.stufe", funktion: anfrage.funktion, auftrag: auftragId, stufe, ergebnis: letzterCode, dauerMs: 0 });
@@ -451,6 +449,10 @@ export function erzeugeGateway(o) {
           }
           if (e instanceof GatewayFehler) throw e;
           const f = e instanceof AnbieterFehler ? e : alsAnbieterFehler(e);
+          if (rueckbuchungBeiFehler && versucheStufe > 0 && f.klasse !== "zu_gross") {
+            /* § 16: nur die Credits der fehlgeschlagenen Stufe erstatten; API-Kosten (kostenMonat) und abgeschlossene Vorstufen bleiben gebucht! */
+            erstattungsCredits = Math.max(0, beleg.credits - creditsVorStufe);
+          }
           /* I15 (#158): Ausgabe über der Grenze (zu_gross, auch aus der Nachprüfung im Adapter-Rahmen) → KI_GROESSE. */
           letzterCode = f.klasse === "zeit" ? "KI_ZEIT" : f.klasse === "nicht_freigegeben" ? "KI_NICHT_FREIGEGEBEN"
             : f.klasse === "zu_gross" ? "KI_GROESSE" : "KI_ANBIETER";
@@ -491,6 +493,7 @@ export function erzeugeGateway(o) {
         audit.melden({ art: "ki.stufe", funktion: anfrage.funktion, auftrag: auftragId, stufe, ergebnis: p.ok ? "ok" : "KI_PRUEFER",
           codes: p.ok ? undefined : p.codes, dauerMs: Math.max(0, jetzt() - sStart), versuche: antwort.versuche });
         if (p.ok) { ergebnis = p.ergebnis; neutralisiert = p.neutralisiert; break; }
+        abgeschlosseneStufenCredits = beleg.credits;
         letzterCode = "KI_PRUEFER";
       }
 
@@ -511,7 +514,9 @@ export function erzeugeGateway(o) {
       const kennzeichnung = (geprueft) => ({ kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft });
       const ende = (code) => audit.melden({ art: "ki.ende", funktion: anfrage.funktion, rolle: sitzung.rolle, auftrag: auftragId,
         betrieb: betriebId, ergebnis: code, stufe: stufeErreicht || undefined, versuche: versucheGesamt || undefined,
-        dauerMs: Math.max(0, jetzt() - t0), tokensAus: tokensAus ?? undefined, credits: verbraucht ? beleg.credits : 0,
+        dauerMs: Math.max(0, jetzt() - t0), tokensAus: tokensAus ?? undefined,
+        credits: verbraucht ? Math.max(0, beleg.credits - erstattungsCredits) : 0,
+        ...(erstattungsCredits > 0 ? { creditsErstattet: erstattungsCredits } : {}),
         verworfenAusgabe: neutralisiert ? 1 : undefined, treffer: treffer ? true : undefined });
       if (!ergebnis) {
         const code = RUECKFALL_TEXTE[letzterCode] ? letzterCode : "KI_ANBIETER";
@@ -545,8 +550,13 @@ export function erzeugeGateway(o) {
       if (takt) clearInterval(takt);
       /* G13: ein Adapter, der Frist/Abbruch überlebt, hält seinen Platz, bis er wirklich endet. */
       const offen = ausstehend.filter((x) => !x.fertig).map((x) => x.p);
-      limits.abschliessen(beleg, { verbraucht, spaeter: offen.length ? Promise.allSettled(offen) : undefined,
-        kostenMikroEuro: verbraucht && !kostenUnbekannt && !offen.length ? kostenIstSumme : undefined, gedeckt: verbraucht && gedeckt ? gedeckt : undefined });
+      limits.abschliessen(beleg, {
+        verbraucht,
+        spaeter: offen.length ? Promise.allSettled(offen) : undefined,
+        kostenMikroEuro: verbraucht && !kostenUnbekannt && !offen.length ? kostenIstSumme : undefined,
+        gedeckt: verbraucht && gedeckt ? gedeckt : undefined,
+        ...(verbraucht && erstattungsCredits > 0 ? { nurCreditsZurueck: erstattungsCredits } : {}),
+      });
       alarmieren(betriebKey);
     }
   }

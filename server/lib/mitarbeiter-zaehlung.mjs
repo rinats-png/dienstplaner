@@ -145,6 +145,9 @@ export function istTarifpflichtigeBeschaeftigung(p, stichtag, opts = {}) {
 /** Identitätsschlüssel (Union-Find) — NIEMALS Name/Vorname/Nachname! */
 function identitaetsSchluessel(p, index, mandantPrefix) {
   const keys = [];
+  const natId = typeof p.natuerlichePersonId === "string" && p.natuerlichePersonId.trim() !== ""
+    ? p.natuerlichePersonId.trim()
+    : (typeof p.natuerlichePersonId === "number" && Number.isFinite(p.natuerlichePersonId) ? String(p.natuerlichePersonId) : null);
   for (const feld of ["natuerlichePersonId", "personId", "id"]) {
     const wert = p[feld];
     if (typeof wert === "string" && wert.trim() !== "") keys.push(`id:${wert.trim()}`);
@@ -153,7 +156,7 @@ function identitaetsSchluessel(p, index, mandantPrefix) {
   const mail = emailNorm(p.email ?? p.mail);
   if (mail) keys.push(`email:${mail}`);
   if (!keys.length) keys.push(`idx:${mandantPrefix}:${index}`);
-  return [...new Set(keys)];
+  return { keys: [...new Set(keys)], natId };
 }
 
 function standorteFuerPerson(p, mandant) {
@@ -221,12 +224,16 @@ export function mitarbeiterZaehlen(mandant, stichtag, opts = {}) {
     sonstigAktiv: 0,
   };
 
-  /** @type {Array<{ kategorie: string, schluessel: string[], name: string|null, standorte: string[], hatPlanerRolle: boolean }>} */
+  /** @type {Array<{ kategorie: string, schluessel: string[], natId: string|null, name: string|null, standorte: string[], hatPlanerRolle: boolean }>} */
   const aktivEintraege = [];
   /** @type {number[]} */
   const eltern = [];
+  /** @type {Array<Set<string>>} */
+  const natIdsJeWurzel = [];
   /** @type {Map<string, number>} */
   const schluesselZuIdx = new Map();
+  /** @type {Map<string, number[]>} */
+  const emailZuIdxs = new Map();
   /** @type {Map<string, Set<number>>} */
   const standortMengen = new Map();
   /** @type {Set<string>} */
@@ -243,10 +250,21 @@ export function mitarbeiterZaehlen(mandant, stichtag, opts = {}) {
     }
     return w;
   };
-  const vereine = (a, b) => {
+  const natIdKonflikt = (wa, wb) => {
+    const a = natIdsJeWurzel[wa];
+    const b = natIdsJeWurzel[wb];
+    if (!a.size || !b.size) return false;
+    for (const id of a) if (!b.has(id)) return true;
+    for (const id of b) if (!a.has(id)) return true;
+    return false;
+  };
+  const vereine = (a, b, pruefeNatKonflikt = false) => {
     const wa = finde(a);
     const wb = finde(b);
-    if (wa !== wb) eltern[wb] = wa;
+    if (wa === wb) return wa;
+    if (pruefeNatKonflikt && natIdKonflikt(wa, wb)) return wa;
+    eltern[wb] = wa;
+    for (const id of natIdsJeWurzel[wb]) natIdsJeWurzel[wa].add(id);
     return wa;
   };
 
@@ -280,7 +298,7 @@ export function mitarbeiterZaehlen(mandant, stichtag, opts = {}) {
         continue;
       }
 
-      const keys = identitaetsSchluessel(p, i, mIdx);
+      const { keys, natId } = identitaetsSchluessel(p, i, mIdx);
       const rollen = personenRollenAm(p, tag);
       const hatPlanerRolle = rollen.some((r) => ["leitung", "planer", "subplaner"].includes(r));
       const standorte = standorteFuerPerson(p, m);
@@ -288,14 +306,22 @@ export function mitarbeiterZaehlen(mandant, stichtag, opts = {}) {
       aktivEintraege.push({
         kategorie: kl.kategorie || "sonstigAktiv",
         schluessel: keys,
+        natId,
         name: nameNorm(p),
         standorte,
         hatPlanerRolle,
       });
       eltern.push(idx);
+      natIdsJeWurzel.push(new Set(natId ? [natId] : []));
       for (const k of keys) {
+        if (k.startsWith("email:")) {
+          const liste = emailZuIdxs.get(k) || [];
+          liste.push(idx);
+          emailZuIdxs.set(k, liste);
+          continue;
+        }
         aktivePersonenIds.add(k);
-        if (schluesselZuIdx.has(k)) vereine(schluesselZuIdx.get(k), idx);
+        if (schluesselZuIdx.has(k)) vereine(schluesselZuIdx.get(k), idx, false);
         else schluesselZuIdx.set(k, idx);
       }
       if (p.archiviertAm && p.reaktiviertAm) {
@@ -311,13 +337,21 @@ export function mitarbeiterZaehlen(mandant, stichtag, opts = {}) {
     }
   }
 
+  /* E-Mail-Zusammenführung nur ohne widersprüchliche explizite natuerlichePersonId! */
+  for (const idxs of emailZuIdxs.values()) {
+    for (let j = 1; j < idxs.length; j++) {
+      vereine(idxs[0], idxs[j], true);
+    }
+  }
+
   if (Array.isArray(opts.archivVerlauf)) {
     for (const av of opts.archivVerlauf) {
       if (!istObjekt(av) || !av.archiviertAm || !av.reaktiviertAm) continue;
+      if (tag && (tagKurz(av.archiviertAm) > tag || tagKurz(av.reaktiviertAm) > tag)) continue;
       const rohId = av.natuerlichePersonId ?? av.personId ?? av.personenId;
       if (typeof rohId !== "string" && typeof rohId !== "number") continue;
       const k = `id:${String(rohId).trim()}`;
-      if (aktivePersonenIds.has(k) || !tag || tagKurz(av.reaktiviertAm) <= tag) {
+      if (aktivePersonenIds.has(k)) {
         flagPruefen(k, av.archiviertAm, av.reaktiviertAm);
       }
     }

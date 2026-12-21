@@ -44,6 +44,7 @@ const FELDER = {
   versuche: ganz(20),
   dauerMs: ganz(3_600_000),
   credits: ganz(1000),
+  creditsErstattet: ganz(1000),
   tokensEin: ganz(1e9),
   tokensAus: ganz(1e9),
   fakten: ganz(10000),

@@ -25,6 +25,7 @@ import {
   datumGueltig,
   preisRechnen,
   websitePreise,
+  zuCent,
 } from "./preise.mjs";
 
 export const PREISVERWALTUNG_VERSIONEN_KEY = "preisverwaltung:versionen";
@@ -33,10 +34,13 @@ export const PREISVERWALTUNG_SNAPSHOT_PUBLIC_KEY = "preisverwaltung:snapshot:pub
 export const PREISVERWALTUNG_SNAPSHOT_FALLBACK_KEY = "preisverwaltung:snapshot:fallback";
 export const PREISVERWALTUNG_HISTORIE_KEY = "preisverwaltung:historie";
 
+const SCHLUESSEL_TEIL = /^[A-Za-z0-9_.-]{1,120}$/;
 export const preisverwaltungVertragKey = (raum, mandantId) => {
-  const r = String(raum || "").replace(/[^A-Za-z0-9_.-]/g, "_");
-  const m = String(mandantId || "").replace(/[^A-Za-z0-9_.-]/g, "_");
-  if (!r || !m) throw new Error("Raum und mandantId sind Pflicht.");
+  const r = typeof raum === "string" ? raum : "";
+  const m = typeof mandantId === "string" ? mandantId : "";
+  if (!SCHLUESSEL_TEIL.test(r) || !SCHLUESSEL_TEIL.test(m) || r.includes("..") || m.includes("..") || r === "." || m === ".") {
+    throw new Error("Ungültiger Raum oder mandantId.");
+  }
   return `preisverwaltung:vertraege:${r}:${m}`;
 };
 
@@ -123,10 +127,15 @@ const VERBOTENE_SNAPSHOT_SCHLUESSEL = new Set([
 ]);
 const VERBOTENE_ANGEBOT_BEGRIFFE = [
   "erweiterter_api_zugang",
+  "erweiterterapizugang",
   "individuelle_schnittstellenentwicklung",
+  "individuelleschnittstellenentwicklung",
   "individuelle_schnittstellenbetreuung",
+  "individuelleschnittstellenbetreuung",
   "kostenpflichtige_mitarbeiterpakete",
+  "kostenpflichtigemitarbeiterpakete",
   "kostenpflichtige_ki_nutzer",
+  "kostenpflichtigekinutzer",
 ];
 const INDIVIDUAL_PUBLIC = Object.freeze({
   id: "individual",
@@ -138,10 +147,10 @@ const INDIVIDUAL_PUBLIC = Object.freeze({
 });
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
-const rundeCent = (x) => {
-  const n = Number(x) || 0;
-  return (n < 0 ? -Math.round((-n + Number.EPSILON) * 100) : Math.round((n + Number.EPSILON) * 100)) / 100;
-};
+const rundeCent = (x) => zuCent(x) / 100;
+const sauberText = (s, max = 160) => typeof s === "string"
+  && s.length <= max
+  && [...s].every((c) => c.charCodeAt(0) >= 32 && c.charCodeAt(0) !== 127 && c !== "<" && c !== ">");
 
 function hatVerbotenenSchluessel(wert) {
   if (!wert || typeof wert !== "object") return false;
@@ -170,11 +179,16 @@ function betreiberAkteurHash(sitzung) {
 
 async function historieAnhaengen(store, ereignis, daten, jetzt) {
   let liste = [];
-  try {
-    const roh = await store.get(PREISVERWALTUNG_HISTORIE_KEY, { type: "json" });
-    if (Array.isArray(roh)) liste = roh;
-  } catch {
-    liste = [];
+  const roh = await store.get(PREISVERWALTUNG_HISTORIE_KEY, { type: "json" });
+  if (roh !== null && roh !== undefined) {
+    if (!Array.isArray(roh)) {
+      throw new Error("Audit-Kette ist beschädigt (fail-closed).");
+    }
+    const check = preisverwaltungHistoriePruefen(roh);
+    if (!check.ok) {
+      throw new Error(`Audit-Kette ist beschädigt an Eintrag ${check.fehlerIndex} (fail-closed).`);
+    }
+    liste = [...roh];
   }
   const vorher = liste.length ? liste[liste.length - 1].hash : "0".repeat(64);
   const satz = {
@@ -283,6 +297,53 @@ export function kundenOverrideValidieren(override) {
       for (const [pid, preis] of Object.entries(v)) {
         if (typeof pid !== "string" || typeof preis !== "number" || !Number.isFinite(preis) || preis < 0) {
           return { ok: false, grund: "paketPreise enthält ungültigen Wert." };
+        }
+      }
+    }
+    if (["kostenloseLeistungen", "inklusivAuswahl"].includes(k) && v !== null) {
+      if (!Array.isArray(v) || v.length > 50 || v.some((x) => !sauberText(x, 64) || !x.trim())) {
+        return { ok: false, grund: `${k} muss eine Liste sicherer Kennungen (max. 50, je <= 64 Zeichen) sein.` };
+      }
+    }
+    if (["tarifName", "vertragsbezeichnung", "supportPaket", "abrechnungsintervall",
+      "vertragslaufzeit", "kuendigungsfrist", "intelligenceUmfang"].includes(k) && v !== null) {
+      if (!sauberText(v, 160)) return { ok: false, grund: `${k} ist ungültig (max. 160 Zeichen, keine Steuerzeichen oder < >).` };
+    }
+    if (k === "begruendung" && v !== null) {
+      if (!sauberText(v, 500)) return { ok: false, grund: "begruendung ist ungültig (max. 500 Zeichen, keine Steuerzeichen oder < >)." };
+    }
+    if (["stundensaetze", "kiNachbuchungPreise"].includes(k) && v !== null) {
+      if (!istObjekt(v) || hatVerbotenenSchluessel(v) || Object.keys(v).length > 20) {
+        return { ok: false, grund: `${k} ungültig (Objekt, max. 20 Einträge).` };
+      }
+      for (const [sk, sv] of Object.entries(v)) {
+        if (!sauberText(sk, 64) || !sk.trim() || typeof sv !== "number" || !Number.isFinite(sv) || sv < 0) {
+          return { ok: false, grund: `${k} enthält ungültigen Eintrag.` };
+        }
+      }
+    }
+    if (["einmaligeLeistungen", "wiederkehrendeLeistungen"].includes(k) && v !== null) {
+      if (!Array.isArray(v) || v.length > 50) return { ok: false, grund: `${k} muss eine Liste (max. 50) sein.` };
+      const erlaubtPos = new Set(["id", "text", "betrag", "einheit", "menge"]);
+      for (const pos of v) {
+        if (!istObjekt(pos) || hatVerbotenenSchluessel(pos)) return { ok: false, grund: `${k} enthält ungültige Position.` };
+        if (Object.keys(pos).some((pk) => !erlaubtPos.has(pk))) return { ok: false, grund: `${k} enthält unbekanntes Positionsfeld.` };
+        if (!sauberText(pos.text, 160) || !pos.text.trim()) return { ok: false, grund: `${k}: text ungültig.` };
+        if (typeof pos.betrag !== "number" || !Number.isFinite(pos.betrag) || pos.betrag < 0) return { ok: false, grund: `${k}: betrag ungültig.` };
+        if (pos.id !== undefined && (!sauberText(pos.id, 64) || !pos.id.trim())) return { ok: false, grund: `${k}: id ungültig.` };
+        if (pos.einheit !== undefined && !sauberText(pos.einheit, 40)) return { ok: false, grund: `${k}: einheit ungültig.` };
+        if (pos.menge !== undefined && (typeof pos.menge !== "number" || !Number.isFinite(pos.menge) || pos.menge <= 0)) {
+          return { ok: false, grund: `${k}: menge ungültig.` };
+        }
+      }
+    }
+    if (k === "funktionsumfang" && v !== null) {
+      if (!istObjekt(v) || hatVerbotenenSchluessel(v) || Object.keys(v).length > 50) {
+        return { ok: false, grund: "funktionsumfang ungültig (Objekt, max. 50 Einträge)." };
+      }
+      for (const [fk, fv] of Object.entries(v)) {
+        if (VERBOTENE_SICHERHEITS_FELDER.has(fk) || !sauberText(fk, 64) || !fk.trim() || typeof fv !== "boolean") {
+          return { ok: false, grund: "funktionsumfang enthält unzulässigen Eintrag." };
         }
       }
     }
@@ -411,17 +472,28 @@ export async function kundenOverrideSpeichern(store, {
   }
   const val = kundenOverrideValidieren(override);
   if (!val.ok) return { ok: false, status: 422, code: "OVERRIDE_UNGUELTIG", fehler: /** @type {{ ok: false, grund: string }} */ (val).grund };
-  if (typeof faktorPruefFn === "function" || zweifaktorCode !== undefined) {
-    const pruefer = typeof faktorPruefFn === "function"
-      ? faktorPruefFn
-      : (await import("./betreiber-zweifaktor.mjs")).betreiberFaktorFrisch;
-    const faktor = await pruefer({ store, k, sitzung, code: zweifaktorCode });
-    if (faktor && faktor.antwort) {
-      return { ok: false, status: faktor.antwort.status, code: "ZWEIFAKTOR_ERFORDERLICH", antwort: faktor.antwort };
-    }
+  const pruefer = typeof faktorPruefFn === "function"
+    ? faktorPruefFn
+    : (await import("./betreiber-zweifaktor.mjs")).betreiberFaktorFrisch;
+  const faktor = await pruefer({ store, k, sitzung, code: zweifaktorCode });
+  if (faktor && faktor.antwort) {
+    return { ok: false, status: faktor.antwort.status, code: "ZWEIFAKTOR_ERFORDERLICH", antwort: faktor.antwort };
   }
   const key = preisverwaltungVertragKey(raum, mandantId);
   const bisher = (await store.get(key, { type: "json" })) || { format: 1, raum, mandantId, aktuell: null, historie: [] };
+  if (Array.isArray(bisher.historie) && bisher.historie.length) {
+    let erwartetVorher = "0".repeat(64);
+    for (const h of bisher.historie) {
+      if (!istObjekt(h) || typeof h.hash !== "string" || h.vorher !== erwartetVorher) {
+        throw new Error("Vertrags-Historienkette ist beschädigt (fail-closed).");
+      }
+      const { hash: gespeichertHash, ...ohneHash } = h;
+      if (createHash("sha256").update(JSON.stringify(ohneHash)).digest("hex") !== gespeichertHash) {
+        throw new Error("Vertrags-Historienkette ist beschädigt (fail-closed).");
+      }
+      erwartetVorher = gespeichertHash;
+    }
+  }
   const vorher = Array.isArray(bisher.historie) && bisher.historie.length
     ? bisher.historie[bisher.historie.length - 1].hash
     : "0".repeat(64);
@@ -587,12 +659,29 @@ export function oeffentlichenSnapshotErstellen(versionDaten) {
           kumulierbar: false,
         }
       : null,
-    addons: v.addons && istObjekt(v.addons) ? JSON.parse(JSON.stringify(v.addons)) : {},
+    addons: v.addons && istObjekt(v.addons)
+      ? Object.fromEntries(Object.entries(v.addons).map(([aid, a]) => [aid, {
+          id: a.id, name: a.name, preis: a.preis ?? null,
+          ...(a.abPreis ? { abPreis: true } : {}),
+          ...(a.nachAngebot ? { nachAngebot: true } : {}),
+          ...(a.intervall ? { intervall: a.intervall } : {}),
+        }]))
+      : {},
     support: Array.isArray(v.support)
       ? v.support.map((s) => ({ id: s.id, name: s.name, preis: s.preis, reaktionsziel: s.reaktionsziel, aktiv: s.aktiv === true }))
       : [],
-    einrichtung: v.einrichtung ? { ...v.einrichtung } : null,
-    services: Array.isArray(v.services) ? JSON.parse(JSON.stringify(v.services)) : [],
+    einrichtung: v.einrichtung && istObjekt(v.einrichtung)
+      ? Object.fromEntries(Object.entries(v.einrichtung).filter(([, ev]) => ev === null || typeof ev === "number" || typeof ev === "string"))
+      : null,
+    services: Array.isArray(v.services)
+      ? v.services.map((sv) => ({
+          id: sv.id, name: sv.name, preis: sv.preis ?? null,
+          ...(sv.abPreis !== undefined ? { abPreis: sv.abPreis } : {}),
+          ...(sv.einheit ? { einheit: sv.einheit } : {}),
+          ...(sv.zusatz ? { zusatz: sv.zusatz } : {}),
+          ...(sv.nachAngebot ? { nachAngebot: true } : {}),
+        }))
+      : [],
     testbetrieb: v.testbetrieb ? { ...v.testbetrieb } : null,
     individuellAb: v.individuellAb ? { ...v.individuellAb } : null,
     buchungAktiv: false,
@@ -616,20 +705,42 @@ export async function auswirkungsUebersicht(store, versionId, { mandanten = [] }
   const aktivInfo = await store.get(PREISVERWALTUNG_AKTIV_KEY, { type: "json" });
   const alt = aktivInfo && aktivInfo.versionId && Object.hasOwn(versionen, aktivInfo.versionId)
     ? versionen[aktivInfo.versionId].daten
-    : PREISVERSIONEN[PREISVERSION_2027];
+    : PREISVERSIONEN[AKTUELLE_PREISVERSION];
 
   const vergleiche = [];
+  const diffEintrag = (produkt, a, n) => {
+    if (a === n) return;
+    const diffEuro = typeof a === "number" && typeof n === "number" ? rundeCent(n - a) : null;
+    const diffProzent = typeof a === "number" && a > 0 && typeof n === "number" ? rundeCent(((n - a) / a) * 100) : null;
+    vergleiche.push({ produkt, alt: a ?? null, neu: n ?? null, diffEuro, diffProzent });
+  };
   const altTarifMap = new Map((alt.tarife || []).map((t) => [t.id, t]));
   const neuTarifMap = new Map((ziel.tarife || []).map((t) => [t.id, t]));
-  const alleIds = [...new Set([...altTarifMap.keys(), ...neuTarifMap.keys()])];
-
-  for (const id of alleIds) {
-    const a = altTarifMap.get(id)?.grund ?? null;
-    const n = neuTarifMap.get(id)?.grund ?? null;
-    if (a === n) continue;
-    const diffEuro = a !== null && n !== null ? rundeCent(n - a) : null;
-    const diffProzent = a !== null && a > 0 && n !== null ? rundeCent(((n - a) / a) * 100) : null;
-    vergleiche.push({ produkt: `tarif:${id}`, alt: a, neu: n, diffEuro, diffProzent });
+  for (const id of new Set([...altTarifMap.keys(), ...neuTarifMap.keys()])) {
+    diffEintrag(`tarif:${id}`, altTarifMap.get(id)?.grund ?? null, neuTarifMap.get(id)?.grund ?? null);
+  }
+  const altPak = alt.pakete || {};
+  const neuPak = ziel.pakete || {};
+  for (const id of new Set([...Object.keys(altPak), ...Object.keys(neuPak)])) {
+    diffEintrag(`paket:${id}`, Object.hasOwn(altPak, id) ? altPak[id] : null, Object.hasOwn(neuPak, id) ? neuPak[id] : null);
+  }
+  for (const key of ["zusatzPlaner", "zusatzStandort", "zusatzBetriebsleiter"]) {
+    diffEintrag(key, typeof alt[key] === "number" ? alt[key] : null, typeof ziel[key] === "number" ? ziel[key] : null);
+  }
+  const altAdd = alt.addons || {};
+  const neuAdd = ziel.addons || {};
+  for (const id of new Set([...Object.keys(altAdd), ...Object.keys(neuAdd)])) {
+    diffEintrag(`addon:${id}`, altAdd[id]?.preis ?? null, neuAdd[id]?.preis ?? null);
+  }
+  const altSup = new Map((alt.support || []).map((s) => [s.id, s]));
+  const neuSup = new Map((ziel.support || []).map((s) => [s.id, s]));
+  for (const id of new Set([...altSup.keys(), ...neuSup.keys()])) {
+    diffEintrag(`support:${id}`, altSup.get(id)?.preis ?? null, neuSup.get(id)?.preis ?? null);
+  }
+  const altInt = new Map((alt.intelligence || []).map((s) => [s.id, s]));
+  const neuInt = new Map((ziel.intelligence || []).map((s) => [s.id, s]));
+  for (const id of new Set([...altInt.keys(), ...neuInt.keys()])) {
+    diffEintrag(`intelligence:${id}`, altInt.get(id)?.preis ?? null, neuInt.get(id)?.preis ?? null);
   }
 
   let unveraenderteSondervertraege = 0;
@@ -696,8 +807,9 @@ export async function preisversionVeroeffentlichen(store, {
     return { ok: false, status: 404, code: "VERSION_NICHT_GEFUNDEN", fehler: "Preisversion nicht gefunden." };
   }
   const v = versionen[versionId];
-  if (v.status !== "freigegeben") {
-    return { ok: false, status: 409, code: "NICHT_FREIGEGEBEN", fehler: `Nur freigegebene Versionen dürfen veröffentlicht werden (aktuell: ${v.status}).` };
+  const vonStatus = v.status;
+  if (vonStatus !== "freigegeben" && vonStatus !== "geplant") {
+    return { ok: false, status: 409, code: "NICHT_FREIGEGEBEN", fehler: `Nur freigegebene oder geplante Versionen dürfen veröffentlicht werden (aktuell: ${vonStatus}).` };
   }
   const effGueltigAb = gueltigAb || v.gueltigAb;
   if (!datumGueltig(effGueltigAb)) {
@@ -709,9 +821,12 @@ export async function preisversionVeroeffentlichen(store, {
 
   /* Zukünftiges Gültigkeitsdatum -> Zustand "geplant"; aktive Version & Snapshot bleiben unverändert! */
   if (effGueltigAb > heute) {
+    if (vonStatus === "geplant") {
+      return { ok: false, status: 409, code: "NOCH_NICHT_FAELLIG", fehler: `Version ist erst ab ${effGueltigAb} fällig (heute: ${heute}).` };
+    }
     v.status = "geplant";
     v.gueltigAb = effGueltigAb;
-    v.historie = [...(Array.isArray(v.historie) ? v.historie : []), { zeit: String(jetzt), von: "freigegeben", zu: "geplant", bearbeiter, gueltigAb: effGueltigAb }];
+    v.historie = [...(Array.isArray(v.historie) ? v.historie : []), { zeit: String(jetzt), von: vonStatus, zu: "geplant", bearbeiter, gueltigAb: effGueltigAb }];
     versionen[versionId] = v;
     await store.setJSON(PREISVERWALTUNG_VERSIONEN_KEY, versionen);
     const aktivStand = (await store.get(PREISVERWALTUNG_AKTIV_KEY, { type: "json" })) || { versionId: null, geplant: [] };
@@ -722,7 +837,7 @@ export async function preisversionVeroeffentlichen(store, {
     return { ok: true, status: "geplant", gueltigAb: effGueltigAb, version: v };
   }
 
-  /* Sofort aktivieren: Snapshot zuerst validieren, alten in Fallback sichern, dann atomar setzen. */
+  /* Sofort aktivieren (aus "freigegeben" oder fällig gewordenem "geplant"): Snapshot validieren, Fallback sichern, dann atomar setzen. */
   const neuerSnapshot = oeffentlichenSnapshotErstellen({ ...v.daten, id: versionId, gueltigAb: effGueltigAb });
   const alterSnapshot = await store.get(PREISVERWALTUNG_SNAPSHOT_PUBLIC_KEY, { type: "json" }).catch(() => null);
   if (alterSnapshot) {
@@ -738,7 +853,7 @@ export async function preisversionVeroeffentlichen(store, {
   }
   v.status = "aktiv";
   v.gueltigAb = effGueltigAb;
-  v.historie = [...(Array.isArray(v.historie) ? v.historie : []), { zeit: String(jetzt), von: "freigegeben", zu: "aktiv", bearbeiter, gueltigAb: effGueltigAb }];
+  v.historie = [...(Array.isArray(v.historie) ? v.historie : []), { zeit: String(jetzt), von: vonStatus, zu: "aktiv", bearbeiter, gueltigAb: effGueltigAb }];
   versionen[versionId] = v;
   await store.setJSON(PREISVERWALTUNG_VERSIONEN_KEY, versionen);
   const aktivStand = (await store.get(PREISVERWALTUNG_AKTIV_KEY, { type: "json" })) || { geplant: [] };

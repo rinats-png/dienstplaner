@@ -62,6 +62,8 @@ const ROH = {
   pro: () => ["Alles aus Basis", "Qualifikationen mit Ablauf", "Belastbarkeitsanalyse", "Lohnexport als CSV für die Lohnvorbereitung"],
   enterprise: (n, buchbar) => ["Alles aus Business", buchbar ? paketZeilen(n).enthalten : paketZeilen(n).bald,
     "Leistungsnachweis für Auftraggeber", "Supportleistungen nach Vereinbarung"],
+  corporate: (n, buchbar) => ["Alles aus Enterprise", buchbar ? paketZeilen(n).enthalten : paketZeilen(n).bald,
+    "Zentrale Mehrstandortverwaltung", "Konsolidierte Unternehmensauswertungen"],
 };
 
 /** Zeilen der Funktionen, deren Mindesttarif die Preisversion festlegt (preise.mjs `funktionen`), je Funktionsnummer. */

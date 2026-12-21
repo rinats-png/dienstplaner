@@ -398,7 +398,7 @@ export const PREISVERSIONEN = tief({
       jahresMonate: 12,
       pilot: { prozent: 20, monate: 12, hoechstKunden: 10, kostenloseTage: 30, monatsgenau: true },
       kumulierbar: false,
-      gilt: ["grund", "planer", "standort", "paket", "addon", "support"],
+      gilt: ["grund", "planer", "betriebsleiter", "standort", "paket", "addon", "support"],
       nichtRabattfaehig: ["intelligence", "creditZusatzpaket", "creditNachbuchung", "einrichtung", "migration", "services"],
     },
     entfernteOeffentlicheAngebote: [
@@ -696,14 +696,15 @@ export const pilotrabattZulaessig = (nummer, v = preisversion(AKTUELLE_PREISVERS
 /** Regeln des Testbetriebs (P-6): 30 Tage, ohne Zahlungsdaten, ohne automatische Verlängerung, ohne Kosten. */
 export const testbetriebRegeln = (v = preisversion(AKTUELLE_PREISVERSION)) => ({ ...v.testbetrieb });
 
-const runde = (x) => {
-  const n = Number(x) || 0;
-  return (n < 0 ? -Math.round((-n + Number.EPSILON) * 100) : Math.round((n + Number.EPSILON) * 100)) / 100;
-};
-const zuCent = (euro) => {
-  const n = Number(euro) || 0;
-  return n < 0 ? -Math.round((-n + Number.EPSILON) * 100) : Math.round((n + Number.EPSILON) * 100);
-};
+/** Exakte dezimale Rundung auf Ganzzahl-Cent (vermeidet EPSILON-Fehler bei |n| >= 4, z. B. 35.855 -> 3586). */
+export function zuCent(euro) {
+  const n = Number(euro);
+  if (!Number.isFinite(n) || n === 0) return 0;
+  const sign = n < 0 ? -1 : 1;
+  const abs = Number(Math.abs(n).toPrecision(15));
+  return sign * Math.floor(abs * 100 + 0.5 + 1e-12);
+}
+const runde = (x) => zuCent(x) / 100;
 const monatePlus = (tag, n) => {
   const [j, mo] = tag.split("-").map(Number);
   const z = j * 12 + (mo - 1) + n;
@@ -1131,16 +1132,15 @@ export function preisRechnen(versionId, e) {
     && gesamtMA <= t.wachstumsschutzMaxMitarbeiter;
   const individuellesAngebot = t.id === "individual" || (!bestandsschutzAktiv && (ueberPlaner || ueberStandorte || ueberMA));
 
+  /* Nicht rabattfähige Posten (Intelligence, Zusatzcredits, Nachbuchungen, Einmaliges): bleiben auch neben einem Sonderpreis bestehen (Beschluss Nr. 56/60). */
+  const festbetragCent = posten.filter((p) => !rabattfaehig(v, p.art)).reduce((a, p) => a + zuCent(p.betrag), 0);
+  const festbetrag = festbetragCent / 100;
   const festpreisGesetzt = ov && typeof ov.festpreis === "number" && Number.isFinite(ov.festpreis) && ov.festpreis >= 0;
   const kostenlosesKonto = Boolean(ov && ov.kostenlosesKonto === true);
   let gesamtCent = Math.max(0, zwischensummeCent - rabattCent);
   if (e.testbetrieb || kostenlosesKonto) gesamtCent = 0;
-  else if (festpreisGesetzt) gesamtCent = zuCent(ov.festpreis);
+  else if (festpreisGesetzt) gesamtCent = zuCent(ov.festpreis) + festbetragCent;
   const gesamt = gesamtCent / 100;
-
-  /* Nicht rabattfähige Posten (Intelligence, Zusatzcredits, Nachbuchungen, Einmaliges): bleiben auch neben einem Sonderpreis bestehen (Beschluss Nr. 56/60). */
-  const festbetragCent = posten.filter((p) => !rabattfaehig(v, p.art)).reduce((a, p) => a + zuCent(p.betrag), 0);
-  const festbetrag = festbetragCent / 100;
   return {
     version: v.id,
     tarif: t.id,
@@ -1234,9 +1234,11 @@ export function funktionErlaubtFuerBetrieb(versionId, betrieb, funktionsNr, opts
   }
 
   const pakete = Array.isArray(betrieb.pakete) ? betrieb.pakete : [];
+  const pruefTag = opts.stichtag || paketTag();
   for (const pid of pakete) {
     if (typeof pid !== "string" || PROTOTYP_SCHLUESSEL.has(pid)) continue;
-    if (opts.stichtag && paketGekuendigtZum(betrieb, pid, opts.stichtag)) continue;
+    if (!Object.hasOwn(v.pakete, pid)) continue;
+    if (paketGekuendigtZum(betrieb, pid, pruefTag)) continue;
     if (Object.hasOwn(PAKET_BENOETIGTE_FUNKTIONEN, pid) && PAKET_BENOETIGTE_FUNKTIONEN[pid].includes(funktionsNr)) {
       return true;
     }
@@ -1493,7 +1495,7 @@ export function passenderTarif(versionId = AKTUELLE_PREISVERSION, eingabe = {}) 
   const ueberStandorte = typeof v.individuellAb.standorte === "number" && anzahlStandorte >= v.individuellAb.standorte;
   const ueberMA = typeof v.individuellAb.aktiveMitarbeiter === "number" && gesamtMA >= v.individuellAb.aktiveMitarbeiter;
   const ist2027 = versionId === PREISVERSION_2027;
-  const bestandsschutzAktiv = eingabe.bestandsschutz === true && gesamtMA <= 550;
+  const bestandsschutzAktiv = ist2027 && eingabe.bestandsschutz === true && gesamtMA <= 550;
   if (!bestandsschutzAktiv && (ueberPlaner || ueberStandorte || ueberMA)) {
     return { tarif: ist2027 ? "individual" : "individuell", individuellesAngebot: true, gezaehltePlaner: refPlaner, anzahlStandorte, aktiveMitarbeiter: gesamtMA };
   }
@@ -1573,7 +1575,7 @@ export function tarifWechselVorschau(mandant, kennzahlen, options = {}) {
   const maxStandorteTarif = !zusatzStandortAktiv && hoechsterTarif ? hoechsterTarif.standorteInklusive : Infinity;
   const maUeberMax = maxGrenzeTarif !== null && maxGrenzeTarif !== undefined && aktiveMitarbeiter > maxGrenzeTarif;
   const standorteUeberMax = standorte > maxStandorteTarif;
-  const istGrosskunde = maUeberMax || standorteUeberMax;
+  const istGrosskunde = aktuell.id !== "individual" && (maUeberMax || standorteUeberMax);
 
   const basisAntwort = {
     version: v.id,
@@ -1775,8 +1777,8 @@ export function jahresUpgradeDifferenzBerechnen(
   if (!Number.isFinite(rabatt) || rabatt < 0 || rabatt > 100) {
     throw new Error(`Ungültiger Rabattsatz (0–100 erwartet): ${String(rabattProzent)}`);
   }
-  const altCent = Math.round(alt * 100);
-  const neuCent = Math.round(neu * 100);
+  const altCent = zuCent(alt);
+  const neuCent = zuCent(neu);
   const diffMonatOhneRabattCent = neuCent - altCent;
   const diffMonatCent = Math.round(diffMonatOhneRabattCent * (100 - rabatt) / 100);
   const differenzCent = diffMonatCent * monate;

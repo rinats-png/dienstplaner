@@ -10,6 +10,7 @@
 
 import { createHash } from "node:crypto";
 import { ALTE_PREISVERSION, PREISVERSION_2027, preisversion, tarifVon } from "./preise.mjs";
+import { mitarbeiterZaehlen } from "./mitarbeiter-zaehlung.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
@@ -55,7 +56,7 @@ export function migrationTrockenlauf(bestand, { zielVersion = PREISVERSION_2027,
       }
     })();
     const aktiveMa = Array.isArray(m.personen)
-      ? m.personen.filter((p) => istObjekt(p) && p.aktiv !== false && p.archiviert !== true && p.status !== "ausgeschieden").length
+      ? mitarbeiterZaehlen(m, heute || "2027-01-01").aktiveGesamt
       : (typeof m.aktiveMitarbeiter === "number" ? m.aktiveMitarbeiter : 0);
     const vereinbarteMax = typeof m.maxMitarbeiter === "number"
       ? m.maxMitarbeiter

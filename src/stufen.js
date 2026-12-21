@@ -230,14 +230,17 @@ export function paketkosten(ids, paketeFrei = 0, liste = BRANCHENMODULE, freigab
      Inklusivplatz (W14 L-1: das enthaltende Paket muss selbst zählen). */
   const inklOpt = Array.isArray(inklusivPaket) ? { inklusivPakete: inklusivPaket } : { inklusivPaket };
   const posten = paketPosten(v, alle.map((p) => p.id), { inklusive: Math.max(0, paketeFrei), berechenbar: zaehlt, ...inklOpt });
-  const wahl = (f) => posten.filter(f).map((x) => alle.find((p) => p.id === x.id));
-  const frei = wahl((x) => x.status === "inklusive");
-  const zahlend = wahl((x) => x.status === "berechnet");
-  const enthalten = wahl((x) => x.status.startsWith("in "));
-  const nichtBerechnet = wahl((x) => x.status === "nicht berechnet");
+  const anreichern = (f) => posten.filter(f).map((x) => ({
+    ...alle.find((p) => p.id === x.id),
+    ...(x.status === "angerechnet" ? { angerechnet: true, anrechnung: x.anrechnung, restbetrag: x.betrag } : {}),
+  }));
+  const frei = anreichern((x) => x.status === "inklusive");
+  const zahlend = anreichern((x) => x.status === "berechnet" || x.status === "angerechnet");
+  const enthalten = anreichern((x) => x.status.startsWith("in "));
+  const nichtBerechnet = anreichern((x) => x.status === "nicht berechnet");
   return {
     gewaehlt: [...frei, ...zahlend, ...enthalten, ...nichtBerechnet], frei, zahlend, enthalten, nichtBerechnet,
-    summe: zahlend.reduce((a, p) => a + (p.aufpreis || 0), 0), preisversion: v.id,
+    summe: zahlend.reduce((a, p) => a + (p.angerechnet ? p.restbetrag : (p.aufpreis || 0)), 0), preisversion: v.id,
   };
 }
 
