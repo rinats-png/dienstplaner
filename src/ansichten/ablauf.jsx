@@ -202,7 +202,7 @@ export function Ablaufdiagramm({ sitz, gehZu, kompakt }) {
 export const EINFUEHRUNG = {
   leitung: [
     { titel: "Willkommen bei CENTRIC", ziel: null,
-      text: "Du richtest den Betrieb ein. Dieser Rundgang zeigt in fünf Schritten, was dafür nötig ist — und wer danach übernimmt. Er lässt sich jederzeit abbrechen und später fortsetzen." },
+      text: "Du richtest den Betrieb ein. Dieser Rundgang zeigt in sechs Schritten, was dafür nötig ist — und wer danach übernimmt. Er lässt sich jederzeit abbrechen und später fortsetzen." },
     { titel: "Der Ablauf im Überblick", ziel: null, diagramm: true,
       text: "Sechs Stationen führen vom leeren Betrieb zum laufenden Plan. Die ersten drei sind deine, danach übernimmt die Planung. Jede Station lässt sich antippen und erklärt sich selbst." },
     { titel: "Betrieb einrichten", ziel: "betrieb",

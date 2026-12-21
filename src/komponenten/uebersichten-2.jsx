@@ -34,7 +34,7 @@ export function AblaufUebersicht({ stationen, m, rolleText, gehZu }) {
         {a.schritte.map((s) => (
           <div key={s.id} className={`uv-k uv-schritt ${s.zustand}${s.mein ? "" : " fremd"}`}>
             <div className="uv-zeile-k">
-              <span className="uv-leise">Schritt {s.nr}</span>
+              <span className="uv-leise" style={{ whiteSpace: "nowrap" }}>Schritt{"\u00a0"}{s.nr}</span>
               <span className={`uv-pill ${SCHRITT_PILL[s.zustand][0]}`}>{SCHRITT_PILL[s.zustand][1]}</span>
             </div>
             <b className="titel">{s.titel}</b>

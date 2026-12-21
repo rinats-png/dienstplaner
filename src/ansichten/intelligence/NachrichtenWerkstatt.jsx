@@ -37,7 +37,7 @@ export const WERKSTATT_TEXTE = Object.freeze({
   entwurfTag: "Dieser Zeitraum ist im Dienstplan noch nicht veröffentlicht. Eine Nachricht an Beschäftigte dazu ist erst nach der Veröffentlichung möglich.",
   vergangen: "Dieser Tag liegt in der Vergangenheit. Dazu wird keine Nachricht entworfen.",
 });
-const RAHMEN = { border: "1px solid currentColor", borderRadius: "var(--v4-r-klein)", padding: 12, maxWidth: "100%", overflowWrap: "anywhere" };
+const RAHMEN = { border: "1px solid var(--v4-line-soft)", background: "var(--v4-flaeche-still)", borderRadius: "var(--v4-r-klein)", padding: 12, maxWidth: "100%", overflowWrap: "anywhere" };
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
 const text = (w) => (typeof w === "string" ? w : "");

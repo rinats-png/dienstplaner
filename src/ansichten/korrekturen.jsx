@@ -240,7 +240,7 @@ export function StempelBefunde({ sitz, ym, akt }) {
   };
   return (
     <Card>
-      <CardHead right={<Lab><Icon n="haken" size={13} style={{ verticalAlign: "-2px" }} /> bestätigt · ! abweichend · ? nicht bewertbar · ○ Prüfung aus</Lab>}>Stempelbefunde</CardHead>
+      <CardHead right={<Lab><span style={{ whiteSpace: "nowrap" }}><Icon n="haken" size={13} style={{ verticalAlign: "-2px" }} /> bestätigt</span> · ! abweichend · ? nicht bewertbar · ○ Prüfung aus</Lab>}>Stempelbefunde</CardHead>
       <div style={{ padding: "10px 18px", borderBottom: `1px solid ${C.lineSoft}`, fontSize: 12.5, color: C.dim, lineHeight: 1.45 }}>
         {GEO_SPOOFING_TEXT}</div>
       {pruef.length > 0 && (

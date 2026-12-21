@@ -21,7 +21,7 @@ import { dow } from "../regelwerk.js";
 
 export const UMSETZEN_TEXTE = Object.freeze({
   titel: "Umsetzungen im bestehenden Plan",
-  hinweis: "Wo ein Dienst über Bedarf besetzt ist und am selben Tag in einem anderen Dienst Personen fehlen, schlägt der Planer vor, eine Person umzusetzen. Er ändert dabei nichts: Jede Umsetzung übernehmen Sie einzeln oder verwerfen sie.",
+  hinweis: "Wo ein Dienst über Bedarf besetzt ist und am selben Tag in einem anderen Dienst Personen fehlen, schlägt der Planer vor, eine Person umzusetzen. Er ändert dabei nichts: Jede Umsetzung können Sie einzeln übernehmen oder verwerfen.",
   suchen: "Umsetzungen suchen",
   neu: "Erneut suchen",
   liste: "Vorgeschlagene Umsetzungen",

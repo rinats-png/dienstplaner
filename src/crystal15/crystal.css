@@ -680,3 +680,27 @@ html[data-v4-aktiv] body {
   background-color: var(--v4-danger-light);
   border-color: var(--v4-danger);
 }
+
+/* W17A-CR-NIEDRIG-DOKU: Dezente Token-Rahmen, einzeiliger Bereichsumschalter >= 1025 px und mobiler Alert-Abstand. */
+:root[data-v4-app] .karte-still .btn-plain {
+  border-color: var(--v4-line);
+}
+:root[data-v4-app] .btn-danger {
+  border-color: var(--v4-danger);
+}
+@media (min-width: 1025px) {
+  :root[data-v4-app] .st-bereich {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  :root[data-v4-app] .st-bereich-knopf {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+}
+@media (max-width: 640px), (max-height: 500px) and (orientation: landscape) {
+  :root[data-v4-app] [role="alert"],
+  :root[data-v4-app] [role="status"] {
+    scroll-margin-top: calc(var(--kopf-hoehe, 60px) + 16px);
+  }
+}

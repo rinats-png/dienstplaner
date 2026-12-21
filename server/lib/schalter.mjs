@@ -467,7 +467,7 @@ export const schichtmodellWirkungAbRoh = () => {
   const t = new Date(Date.UTC(y, m - 1, d));
   return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? v : null;
 };
-/** Wirkt die Planwirkung am Server? Schalter genau `true` UND gültiger Stichtag. */
+/** Wirkt die Planwirkung am Server? Schalter nicht `"aus"` (`!== "aus"`, Vorgabe an) UND gültiger Stichtag. */
 export const schichtmodellWirkungWirksam = () => schichtmodellWirkungAn() && schichtmodellWirkungAb() !== null;
 
 /* --------------------------------------------------------------------------

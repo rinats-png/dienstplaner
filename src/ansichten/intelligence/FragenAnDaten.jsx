@@ -26,7 +26,7 @@ export const FRAGEN_TEXTE = Object.freeze({
   keineZeilen: "Keine Einträge.", gekuerzt: "Die Liste ist gekürzt.", nichtVerfuegbar: "nicht verfügbar", entwurf: "noch nicht veröffentlicht",
   laeuftAb: "läuft ab", abgelaufen: "abgelaufen",
 });
-const RAHMEN = { border: "1px solid currentColor", borderRadius: "var(--v4-r-klein)", padding: 12, maxWidth: "100%", overflowWrap: "anywhere" };
+const RAHMEN = { border: "1px solid var(--v4-line-soft)", background: "var(--v4-flaeche-still)", borderRadius: "var(--v4-r-klein)", padding: 12, maxWidth: "100%", overflowWrap: "anywhere" };
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const text = (w) => (typeof w === "string" ? w : "");
 const zahl = (w) => (Number.isFinite(w) ? w : null);

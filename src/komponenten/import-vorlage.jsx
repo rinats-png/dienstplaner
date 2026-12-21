@@ -10,7 +10,7 @@ export function ImportVorlage({ speichern = lade }) {
   const [fehlt, setFehlt] = useState(false);
   return (
     <div>
-      <Btn kind="quiet" onClick={() => setFehlt(!speichern(VORLAGE_DATEINAME, importVorlage(), VORLAGE_MIME))}>Vorlage herunterladen (CSV)</Btn>
+      <Btn kind="plain" onClick={() => setFehlt(!speichern(VORLAGE_DATEINAME, importVorlage(), VORLAGE_MIME))}>Vorlage herunterladen (CSV)</Btn>
       <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.55, marginTop: 6 }}>
         Nur die Überschriften, die der Import sicher erkennt. Pflicht sind Nachname, Vorname und Einheit; Eintritt als TT.MM.JJJJ,
         mehrere Qualifikationen mit Komma getrennt.</div>

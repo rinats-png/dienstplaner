@@ -37,7 +37,7 @@ export const AUSFALL_TEXTE = Object.freeze({
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
   fehler: "Die Kandidaten konnten nicht berechnet werden. Bitte noch einmal versuchen.",
 });
-const RAHMEN = { border: "1px solid currentColor", borderRadius: "var(--v4-r-klein)", padding: 12, maxWidth: "100%", overflowWrap: "anywhere" };
+const RAHMEN = { border: "1px solid var(--v4-line-soft)", background: "var(--v4-flaeche-still)", borderRadius: "var(--v4-r-klein)", padding: 12, maxWidth: "100%", overflowWrap: "anywhere" };
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const datumDe = (d) => (typeof d === "string" && TAG.test(d) ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : "");
 const text = (w) => (typeof w === "string" ? w : "");

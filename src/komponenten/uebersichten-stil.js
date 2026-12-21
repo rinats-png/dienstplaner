@@ -15,7 +15,7 @@ export const uebersichtStil = () => `
 .uv{display:grid; gap:16px; margin:0 0 16px; color:var(--st-text);}
 .uv-3{grid-template-columns:repeat(3, minmax(0, 1fr));}
 .uv-4{grid-template-columns:repeat(4, minmax(0, 1fr));}
-.uv-6{grid-template-columns:repeat(6, minmax(0, 1fr));}   /* 01 Ablauf: sechs Schritte in einer Reihe (W3-Abgleich) */
+.uv-6{grid-template-columns:repeat(auto-fit, minmax(min(100%, 210px), 1fr));}   /* 01 Ablauf: flexible Schrittkacheln ohne Quetschung (W17-A) */
 .uv-pruef{grid-template-columns:repeat(3, minmax(0, 1fr));}
 .uv-pruef .uv-befunde{grid-column:3; grid-row:1 / span 2;}
 .uv-sp{grid-template-columns:minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); align-items:stretch;}
@@ -41,7 +41,7 @@ html[data-v4-app] .uv-k.dunkel:focus-visible, html[data-v4-app] .uv-k.dunkel :fo
 .uv-zahl small{font-size:15px; font-weight:500; color:var(--st-dim); margin-left:3px; letter-spacing:0;}
 .uv-zahl.gross{font-size:54px; letter-spacing:-.045em;}
 .uv-zahl.ok{color:var(--st-text);} .uv-zahl.warn{color:var(--uv-warn);} .uv-zahl.rot{color:var(--uv-rot);}
-.uv-zeile-k{display:flex; align-items:flex-start; justify-content:space-between; gap:10px;}
+.uv-zeile-k{display:flex; align-items:flex-start; justify-content:space-between; gap:10px; flex-wrap:wrap;}
 .uv-kz{display:flex; flex-direction:column; gap:6px; padding:18px 20px;}
 .uv-kz .l{display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--st-dim);}
 .uv-kz .u{font-size:12.5px; color:var(--st-dim);}
@@ -146,7 +146,7 @@ button.uv-zelle{cursor:pointer;}
 .uv-k .titel{display:block; font-size:16px; font-weight:600; letter-spacing:-.01em;}
 .uv-k small.uv-leise{display:block; font-size:12.5px; margin-top:3px;}
 .uv-chip.violett{background:var(--v4-nacht-flaeche, var(--st-still)); color:var(--v4-nacht, var(--st-akzent));}
-.uv-schritt{gap:10px; padding:18px;}
+.uv-schritt{gap:10px; padding:18px; overflow-wrap:anywhere;}
 .uv-schritt.jetzt{outline:2px solid var(--st-akzent); outline-offset:-2px;}
 /* .uv-schritt.fremd: keine Abdunklung mehr (opacity .72 unterschritt 4,5:1, WCAG 1.4.3); die zuständige Rolle steht als Text im Schritt. */
 .uv-eintrag.dunkel{background:var(--st-hero-fl); color:var(--st-hero-ink);}

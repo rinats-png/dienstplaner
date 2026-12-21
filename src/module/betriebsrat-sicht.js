@@ -54,7 +54,7 @@ const ART = {
 const STUFE = { hinweis: "Hinweis", achtung: "Achtung" };
 const PRUEFSTATUS = { vorlaeufig: "ungeprüft", geprueft: "Quelle geprüft", zurueckgezogen: "zurückgezogen" };
 
-const RAHMEN = { border: "1px solid currentColor", borderRadius: "var(--v4-r-klein)", padding: 12, overflowWrap: "anywhere", maxWidth: "100%" };
+const RAHMEN = { border: "1px solid var(--v4-line-soft)", background: "var(--v4-flaeche-still)", borderRadius: "var(--v4-r-klein)", padding: 12, overflowWrap: "anywhere", maxWidth: "100%" };
 const ZEILE = { margin: "4px 0 0" };
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);

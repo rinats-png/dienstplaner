@@ -476,7 +476,7 @@ function PreislisteTab({ preisliste, onAktualisiert, onInRechner, setFehler, set
         </CardHead>
         <div style={{ padding: "18px var(--pad-x)", display: "grid", gap: 14 }}>
           <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.5 }}>
-            Basispreise stammen weiterhin aus <code>server/lib/preise.mjs</code> (Version {preisliste.preisversion}).
+            Basispreise stammen weiterhin aus der aktuellen Preisliste (Version {preisliste.preisversion}).
             Hier pflegen Sie ausschließlich eigene, vereinbarte Großkundenpositionen und Staffeln.
           </div>
           <div style={gridForm}>
@@ -975,7 +975,7 @@ function AngeboteTab({
           </div>
 
           <div style={{ borderTop: `1px solid ${C.lineSoft}`, paddingTop: 14, display: "grid", gap: 14 }}>
-            <Lab>Basis (server/lib/preise.mjs · Version {AKTUELLE_PREISVERSION})</Lab>
+            <Lab>Basis (Standardpreisliste · Version {AKTUELLE_PREISVERSION})</Lab>
             <div style={gridForm}>
               <Field label="Grundtarif">
                 <Sel value={konfig.tarif} onChange={(e) => setKonfig((k) => ({ ...k, tarif: e.target.value }))}>

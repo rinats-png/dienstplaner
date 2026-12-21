@@ -197,7 +197,7 @@ export const BRANCHENMODULE = Object.freeze([
     berichtigungsWerte: Object.freeze({ wachbuch: () => false }),
     parameter: {
       kontrollIntervallMinuten: { typ: "zahl", standard: 0, min: 0, max: 1440, ganzzahl: true, vorlaeufig: true,
-        text: "Längste erlaubte Zeit zwischen zwei Kontrollgängen; 0 = keine Meldung (Matrix W5 b, standardmäßig aus)." },
+        text: "Längste erlaubte Zeit zwischen zwei Kontrollgängen; 0 = keine Meldung (standardmäßig aus)." },
     } }),
   modul({ id: "objektbericht", merkmal: "objektbericht", name: "Objektbericht", pakete: ["sicherheit"], mitbestimmung: true,
     abhaengigVon: ["posten"], bewachvFrist: true,
