@@ -899,10 +899,10 @@ describe("TEST M (REQ-055) — Alle 12 Branchenmodule als echte Constraints in P
         personenImDienst: () => [pOhne], person: pOhne, heute: TAG,
       });
       expect(bef.find((b) => b.regelId === "MASCHQUAL-BESETZUNG-01")?.stufe).toBe("achtung");
-      // Produktfehler-Befund: modulQualScore liest k.anlageId statt k.betriebsmittelId -> Score bleibt 0 bei kanonischem Schema
+      // W7-REQ055-ENGINE behoben: modulQualScore liest kanonisches k.art === "geraet" + k.betriebsmittelId -> -16 bei fehlendem Nachweis
       const scoreKanonisch = modulQualScore(m, pOhne, TAG, m.dienstarten[0], { heute: TAG }).punkte;
-      expect(scoreKanonisch).toBe(0);
-      eintrag("maschinenqual", "constraint_bei_regelwert", "nur_zaehler_kompetenzen", "constraint_score_feld_drift", "MASCHQUAL-BESETZUNG-01 -> achtung; BUG: modulQualScore liest k.anlageId statt k.betriebsmittelId (Score=0)");
+      expect(scoreKanonisch).toBe(-16);
+      eintrag("maschinenqual", "constraint_bei_regelwert", "nur_zaehler_kompetenzen", "constraint_bei_regelwert", "MASCHQUAL-BESETZUNG-01 -> achtung; modulQualScore bewertet kanonisches k.betriebsmittelId (-16 ohne Nachweis)");
     }
 
     // 12. kontimodelle (Industrie — reines Modell-/Analysemodul)
