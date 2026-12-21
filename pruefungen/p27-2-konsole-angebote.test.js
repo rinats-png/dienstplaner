@@ -7,7 +7,7 @@
    Ausschließlich synthetische Test-Fixtures — KEINE realen internen
    Individual-Staffeln!
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { readFileSync, mkdtempSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -60,15 +60,17 @@ const reqJson = (pfad, { methode = "GET", rumpf, headers = {} } = {}) => new Req
   ...(rumpf !== undefined ? { body: JSON.stringify(rumpf) } : {}),
 });
 
+const FEST_JETZT = Date.parse("2026-12-21T12:00:00Z");
+
 const BETREIBER_FRISCH = {
   rolle: "betreiber",
   bestand: "haupt",
   konto: "p272-betreiber",
   name: "Betreiber P27-2",
   zweifaktor: true,
-  seit: Date.now(),
+  seit: FEST_JETZT,
 };
-const BETREIBER_ALT = { ...BETREIBER_FRISCH, seit: Date.now() - 30 * 60 * 1000 };
+const BETREIBER_ALT = { ...BETREIBER_FRISCH, seit: FEST_JETZT - 30 * 60 * 1000 };
 const BETREIBER_OHNE_2FA = { ...BETREIBER_FRISCH, zweifaktor: false };
 const LEITUNG_A = {
   rolle: "leitung",
@@ -77,7 +79,7 @@ const LEITUNG_A = {
   konto: "p272-leitung-a",
   name: "Leitung A",
   zweifaktor: true,
-  seit: Date.now(),
+  seit: FEST_JETZT,
 };
 const MITARBEITER_A = {
   rolle: "mitarbeiter",
@@ -85,7 +87,7 @@ const MITARBEITER_A = {
   mandantId: "m-a",
   konto: "p272-ma-a",
   name: "MA A",
-  seit: Date.now(),
+  seit: FEST_JETZT,
 };
 
 let datenDir;
@@ -94,6 +96,8 @@ let betreiberOhne2faToken;
 let leitungToken;
 
 beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(FEST_JETZT);
   datenDir = mkdtempSync(path.join(tmpdir(), "centric-p27-2-"));
   process.env.CENTRIC_DATEN = datenDir;
   process.env.CENTRIC_ABLAGE = "dateien";
@@ -147,6 +151,7 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
+  vi.useRealTimers();
   if (datenDir) rmSync(datenDir, { recursive: true, force: true });
 });
 
@@ -606,7 +611,7 @@ describe("P27-2 Angebotskonfigurator (§ 28), Crystal-PDF & Vertragsübernahme",
       betrieb: 0,
       konto: "p272-leitung-b0",
       zweifaktor: true,
-      seit: Date.now(),
+      seit: FEST_JETZT,
     };
     const tokB0 = { authorization: `Bearer ${leitungToken}` };
     const ovEigen = await preisverwaltungBehandeln(reqJson("/api/preisverwaltung/overrides"), {

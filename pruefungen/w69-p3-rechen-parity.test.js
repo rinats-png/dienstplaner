@@ -59,10 +59,14 @@ vi.mock("../server/lib/ablage.mjs", async (importOriginal) => {
 vi.mock("../server/lib/arbeitssitzung.mjs", () => ({
   arbeitssitzungLesen: async () => ({ sitzung: { ...mockSitzung } }),
 }));
-vi.mock("../server/lib/betreiber-zweifaktor.mjs", () => ({
-  rollenSitzungOhneFaktor: () => false,
-  betreiberPflicht: () => false,
-}));
+vi.mock("../server/lib/betreiber-zweifaktor.mjs", async (importOriginal) => {
+  const orig = await importOriginal();
+  return {
+    ...orig,
+    rollenSitzungOhneFaktor: () => false,
+    betreiberPflicht: () => false,
+  };
+});
 vi.mock("../server/lib/schutz.mjs", async (importOriginal) => {
   const orig = await importOriginal();
   return {
