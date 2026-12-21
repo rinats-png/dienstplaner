@@ -54,9 +54,16 @@
 
 .c15-rab-form-reihe {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
   gap: 12px;
+  align-items: start;
   min-width: 0;
+}
+
+.c15-rab-form-reihe .c15-rab-meta {
+  min-height: 38px;
+  display: flex;
+  align-items: center;
 }
 
 .c15-rab-aktionen {

@@ -361,6 +361,9 @@
   :root[data-v4-app]:has(.m-tabs) .toast {
     bottom: calc(96px + env(safe-area-inset-bottom));
   }
+  :root[data-v4-app] .toast-hinweis {
+    border-radius: var(--v4-r-mittel) !important;
+  }
 }
 
 @media (max-height: 500px) and (orientation: landscape) {
@@ -629,4 +632,63 @@
     background: transparent;
     box-shadow: none;
   }
+}
+
+/* --- 19. W17B-CR-NIEDRIG-REST: Innenabstände & Knopfzeilen (0 Farbliterale, 0 Radien) --- */
+:root[data-v4-app] [data-lohnfreigabe-recht-editor] > p.leise:first-of-type {
+  margin: 0;
+  padding: 12px var(--pad-x) 0;
+}
+
+:root[data-v4-app] [data-lohnfreigabe-recht-editor] > p.leise:not([role="alert"]):not(:first-of-type) {
+  margin: 8px 0 0;
+  padding: 0 var(--pad-x);
+}
+
+:root[data-v4-app] [data-lohnfreigabe-recht-editor] > p.leise:not([role="alert"]):last-child {
+  padding-bottom: 14px;
+}
+
+:root[data-v4-app] [data-lohnfreigabe-recht-editor] > [role="alert"] {
+  margin: 10px var(--pad-x) 0;
+}
+
+:root[data-v4-app] [data-lohnfreigabe-recht-editor] > .scrollbereich {
+  margin-top: 10px;
+}
+
+:root[data-v4-app] .c15-planer-liste {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+:root[data-v4-app] .c15-planer-modus-zeile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  line-height: 1.45;
+}
+
+:root[data-v4-app] .c15-planer-modus-zeile > .btn {
+  flex-shrink: 0;
+}
+
+:root[data-v4-app] .c15-planer-modus-zeile > span {
+  flex: 1 1 min(100%, 220px);
+  min-width: 0;
+  color: var(--v4-dim);
+  font-size: 13px;
+}
+
+:root[data-v4-app] .c15-planer-werte {
+  list-style: none;
+  margin: 10px 0 12px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }

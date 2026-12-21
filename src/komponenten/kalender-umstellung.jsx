@@ -83,5 +83,5 @@ export function KalenderUmstellung({ neuErzeugen, melde, titel }) {
       onNeu={neuErzeugen ? async () => { if (await neuErzeugen() !== false && melde) melde("Neuer Link erzeugt. Bitte im Kalender neu abonnieren."); setRunde((x) => x + 1); } : undefined} />);
   if (!titel) return hinweis;
   if (!hatUmstellungsHinweis(stand)) return null;
-  return <Card><CardHead>{titel}</CardHead>{hinweis}</Card>;
+  return <Card><CardHead>{titel}</CardHead><div style={{ padding: "2px var(--pad-x) 12px" }}>{hinweis}</div></Card>;
 }

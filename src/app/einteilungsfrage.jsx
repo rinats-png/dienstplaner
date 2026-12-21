@@ -35,7 +35,7 @@ export function Einteilungsfrage({ frage, m, akt, onSchliessen }) {
   return (
     <Sheet open onClose={onSchliessen} titel="Einteilungen im Zeitraum" width={620}>
       <p style={{ fontSize: 13.5, lineHeight: 1.6, margin: "0 0 14px" }}>
-        {p ? `${p.vorname} ${p.nachname}` : "Diese Person"}: {abwArt(frage.art).label} vom {fKurz(frage.von)} bis {fKurz(frage.bis)}.
+        {p ? `${p.vorname} ${p.nachname}` : "Diese Person"}: {abwArt(frage.art).label} vom {fKurz(frage.von)} bis {fKurz(frage.bis)}{" "}
         In diesem Zeitraum {frage.zellen.length === 1 ? "steht eine Einteilung" : `stehen ${frage.zellen.length} Einteilungen`}.</p>
       <ul style={{ margin: "0 0 14px", paddingLeft: 20, fontSize: 13.5, lineHeight: 1.7 }}>
         {frage.zellen.map((z) => (

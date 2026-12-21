@@ -50,11 +50,11 @@ export function PlanerSteuerungAnsicht({ z, mehr = null, steuern = false, demo =
         <p><strong>{T.modus}: {z.modusGespeichert ? MODUS_TEXT[z.modusGespeichert].name : T.modusNichtGewaehlt}{z.modusGespeichert && !wirksamer ? ` (${T.vorgemerkt})` : ""}</strong></p>
         {z.modusUnlesbar && <p role="alert">{T.modusUnlesbar}</p>}
         {steuern && (
-          <ul>
+          <ul className="c15-planer-liste">
             {KI_PLANER_MODI.map((id) => (
-              <li key={id}>
+              <li key={id} className="c15-planer-modus-zeile">
                 <Btn kind={z.modusGespeichert === id ? "primary" : undefined} aria-pressed={z.modusGespeichert === id} disabled={beschaeftigt}
-                  onClick={() => onModus(id)}>{MODUS_TEXT[id].name}</Btn>{" "}{MODUS_TEXT[id].hinweis}
+                  onClick={() => onModus(id)}>{MODUS_TEXT[id].name}</Btn>{" "}<span>{MODUS_TEXT[id].hinweis}</span>
               </li>))}
           </ul>)}
       </section>
@@ -66,7 +66,7 @@ export function PlanerSteuerungAnsicht({ z, mehr = null, steuern = false, demo =
         {mehr.unlesbar && <p role="alert">{TM.unlesbar}</p>}
         {mehr.gekuerzt && <p role="alert">{TM.gekuerzt}</p>}
         {steuern && (
-          <ul aria-label={TM.waehlen}>
+          <ul className="c15-planer-werte" aria-label={TM.waehlen}>
             {mehr.werte.map((n) => (
               <li key={n}>
                 <Btn kind={mehr.quelle === "einstellung" && mehr.dienste === n ? "primary" : undefined} aria-pressed={mehr.quelle === "einstellung" && mehr.dienste === n}

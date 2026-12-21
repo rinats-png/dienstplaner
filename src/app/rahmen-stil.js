@@ -268,6 +268,7 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
   html:has(.tabbar):has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){scroll-padding-bottom:calc(176px + env(safe-area-inset-bottom));}
   .sw-root:has(.tabbar):has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])) .bereich{padding-bottom:calc(176px + env(safe-area-inset-bottom));}
   .tourleiste{bottom:calc(84px + env(safe-area-inset-bottom)) !important;}
+  .seiten-abdunkelung{-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);}
 }
 
 @media screen and (forced-colors: none){
@@ -290,16 +291,19 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
 }
 .feldmodus .m-tabs, .feldmodus .tabbar{background-image:none; background-color:var(--v4-bg); border-color:var(--v4-line-stark);
   box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none;}
+.feldmodus .seiten-abdunkelung{-webkit-backdrop-filter:none;backdrop-filter:none;}
 .feldmodus .m-tabs button.on, .feldmodus .tabbar button.on{background-image:none; background-color:var(--rahmen-an-grund);
   color:var(--rahmen-an-schrift); border-color:transparent; box-shadow:none;}
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more){
   .m-tabs, .tabbar{background-image:none; background-color:var(--v4-glas-grund); border-color:var(--v4-line-stark);
     box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none;}
+  .seiten-abdunkelung{-webkit-backdrop-filter:none;backdrop-filter:none;}
   .m-tabs button.on, .tabbar button.on{background-image:none; background-color:var(--rahmen-an-grund);
     color:var(--rahmen-an-schrift); border-color:transparent; box-shadow:none;}
 }
 @media (forced-colors: active){
   .m-tabs, .tabbar{background:Canvas; border:1px solid CanvasText; box-shadow:none;}
+  .seiten-abdunkelung{-webkit-backdrop-filter:none;backdrop-filter:none;}
   .m-tabs button.on, .tabbar button.on{background:Highlight; color:HighlightText; border:1px solid CanvasText;}
 }
 

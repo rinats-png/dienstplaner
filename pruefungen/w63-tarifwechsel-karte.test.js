@@ -78,7 +78,7 @@ describe("W63 TarifwechselKarte: Basis 2026-12-19 (99 / 100 / 101 MA)", () => {
       });
       expect(html).toContain("Tarif &amp; Kapazität · Basis");
       expect(html).toContain("Preisversion 2026-12-19");
-      expect(html).toContain("79,00 €");
+      expect(html).toContain("79,00\u00a0€");
       expect(html).toContain(`${ma} / 100`);
       expect(html).toContain("Im Tarifrahmen");
       expect(html).toContain("kostenloser Betriebsleiter zusätzlich enthalten");
@@ -100,7 +100,7 @@ describe("W63 TarifwechselKarte: Basis 2026-12-19 (99 / 100 / 101 MA)", () => {
     expect(html).toContain("Business");
     expect(html).toContain("Mitarbeitergrenze");
     expect(html).toContain("01.01.2027");
-    expect(html).toContain("+120,00 € netto/Monat");
+    expect(html).toContain("+120,00\u00a0€ netto/Monat");
   });
 
   it("interaktive Simulation (+1 MA, +2 MA, +1 Standort, Zurücksetzen) schaltet 99→100→101→Standortgrenze", () => {
@@ -128,7 +128,7 @@ describe("W63 TarifwechselKarte: Basis 2026-12-19 (99 / 100 / 101 MA)", () => {
     html = renderToStaticMarkup(tree);
     expect(html).toContain("101 / 100");
     expect(html).toContain("Hochstufung zum Folgemonat");
-    expect(html).toContain("+120,00 € netto/Monat");
+    expect(html).toContain("+120,00\u00a0€ netto/Monat");
 
     /* Zurücksetzen */
     knopf(tree, "Zurücksetzen").props.onClick();
@@ -165,7 +165,7 @@ describe("W63 TarifwechselKarte: Enterprise 2026-12-19 (499 / 500 / 501 MA & 4 /
         stichtag: STICHTAG,
       });
       expect(html).toContain("Enterprise");
-      expect(html).toContain("379,00 €");
+      expect(html).toContain("379,00\u00a0€");
       expect(html).toContain(`${ma} / 500`);
       expect(html).toContain("4 / 4");
       expect(html).toContain("Im Tarifrahmen");
@@ -199,7 +199,7 @@ describe("W63 TarifwechselKarte: Enterprise 2026-12-19 (499 / 500 / 501 MA & 4 /
     expect(html).toContain("2 frei wählbare Inklusivpakete");
     expect(html).toContain("Klinik enthält Pflege ohne Doppelberechnung");
     expect(html).toContain("in Klinik enthalten");
-    expect(html).toContain("59,00 €");
+    expect(html).toContain("59,00\u00a0€");
   });
 
   it("Paket ohne Abrechnungsgrund verdrängt keinen Inklusivplatz", () => {
@@ -212,7 +212,7 @@ describe("W63 TarifwechselKarte: Enterprise 2026-12-19 (499 / 500 / 501 MA & 4 /
     });
     expect(html).toContain("nicht berechnet");
     expect(html).toContain("Paketsumme: <strong");
-    expect(html).toContain("0,00 €");
+    expect(html).toContain("0,00\u00a0€");
   });
 });
 
@@ -224,10 +224,10 @@ describe("W63 Jahresvorauszahlung, Rückgang unter Grenze & historisch 2026-12-1
       stichtag: STICHTAG,
     });
     expect(html).toContain("10 % Rabatt");
-    expect(html).toContain("948,00 €");
-    expect(html).toContain("94,80 €");
-    expect(html).toContain("853,20 €");
-    expect(html).toContain("71,10 €");
+    expect(html).toContain("948,00\u00a0€");
+    expect(html).toContain("94,80\u00a0€");
+    expect(html).toContain("853,20\u00a0€");
+    expect(html).toContain("71,10\u00a0€");
   });
 
   it("konfigurierter Rabatt (15 %) zeigt Ersparnis und effektiven Monatsbetrag", () => {
@@ -238,10 +238,10 @@ describe("W63 Jahresvorauszahlung, Rückgang unter Grenze & historisch 2026-12-1
       stichtag: STICHTAG,
     });
     expect(html).toContain("15 % Rabatt");
-    expect(html).toContain("4548,00 €");
-    expect(html).toContain("682,20 €");
-    expect(html).toContain("3865,80 €");
-    expect(html).toContain("322,15 €");
+    expect(html).toContain("4.548,00\u00a0€");
+    expect(html).toContain("682,20\u00a0€");
+    expect(html).toContain("3.865,80\u00a0€");
+    expect(html).toContain("322,15\u00a0€");
   });
 
   it("Rückgang unter Grenze: ehrlicher Hinweis ohne automatische Rückstufung", () => {
@@ -253,7 +253,7 @@ describe("W63 Jahresvorauszahlung, Rückgang unter Grenze & historisch 2026-12-1
     expect(html).toContain("Rückgang unter Grenze");
     expect(html).toContain("Keine automatische Rückstufung ohne Bestätigung");
     expect(html).toContain("Basis");
-    expect(html).toContain("−120,00 € netto/Monat");
+    expect(html).toContain("−120,00\u00a0€ netto/Monat");
   });
 
   it("historische Preisversion 2026-12-11 zeigt Bestandsschutz-Hinweis und 15 % Jahresrabatt", () => {
@@ -264,7 +264,7 @@ describe("W63 Jahresvorauszahlung, Rückgang unter Grenze & historisch 2026-12-1
     });
     expect(html).toContain("Preisversion 2026-12-11");
     expect(html).toContain("Bestandsschutz");
-    expect(html).toContain("299,00 €");
+    expect(html).toContain("299,00\u00a0€");
     expect(html).toContain("1 frei wählbares Inklusivpaket");
     expect(html).toContain("15 % Rabatt");
   });

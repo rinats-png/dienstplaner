@@ -33,6 +33,7 @@ import {
   jahresVorauszahlungBerechnen,
 } from "../preisgestaltung.js";
 import { preisversion } from "../../server/lib/preise.mjs";
+import { eur } from "../lib/format.js";
 import "../crystal15/betreiber-mobil.css";
 
 const PAKET_NAMEN = Object.freeze({
@@ -45,7 +46,7 @@ const PAKET_NAMEN = Object.freeze({
 const euro = (betrag) => {
   const n = Number(betrag);
   if (!Number.isFinite(n)) return "nach Angebot";
-  return `${n.toFixed(2).replace(".", ",")} €`;
+  return eur(n);
 };
 
 const euroDiff = (betrag) => {
@@ -53,7 +54,7 @@ const euroDiff = (betrag) => {
   const n = Number(betrag);
   if (!Number.isFinite(n)) return "individuelles Angebot";
   const vorzeichen = n > 0 ? "+" : n < 0 ? "−" : "";
-  return `${vorzeichen}${Math.abs(n).toFixed(2).replace(".", ",")} € netto/Monat`;
+  return `${vorzeichen}${eur(Math.abs(n))} netto/Monat`;
 };
 
 const datumKurz = (iso) => {

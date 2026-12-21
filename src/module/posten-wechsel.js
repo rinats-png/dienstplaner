@@ -17,8 +17,9 @@
 import { createElement as h, useState } from "react";
 import { postenAbschnitte, postenZeitraeume, dienstFenster, postenIndex, wechselSetzen, wechselEntfernen } from "../../server/lib/modul-posten.mjs";
 import { statusZeile, useSpeicherStatus, konfliktAktiv, konfliktZeile, KONFLIKT_OFFEN } from "./modul-pflege.js";
+import { fDatum } from "../lib/datum.js";
 
-const RAHMEN = { border: "1px solid currentColor", borderRadius: "var(--v4-r-klein)", padding: 12, overflowWrap: "anywhere" };
+const RAHMEN = { border: "1px solid var(--v4-line)", borderRadius: "var(--v4-r-klein)", padding: 12, overflowWrap: "anywhere" };
 const ZEILE = { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" };
 const EINGABE = { maxWidth: "100%", boxSizing: "border-box" };
 
@@ -61,8 +62,8 @@ export function PostenWechsel({ m, datum, dienstId, personenImDienst, schreibe }
       schreibe("postenPlan", r.plan);
     }
   };
-  return h("section", { "aria-label": `Postenwechsel am ${datum}`, style: { ...RAHMEN, display: "grid", gap: 8 } },
-    h("h3", { style: { margin: 0, fontSize: 15 } }, `Postenwechsel am ${datum}`),
+  return h("section", { "aria-label": `Postenwechsel am ${fDatum(datum)}`, style: { ...RAHMEN, display: "grid", gap: 8 } },
+    h("h3", { style: { margin: 0, fontSize: 15 } }, `Postenwechsel am ${fDatum(datum)}`),
     (schreibe ? eingeteilt : mitWechsel).map((p) => {
       const wert = plan[`${p.id}|${datum}`];
       const abschnitte = postenAbschnitte(wert);
