@@ -182,9 +182,15 @@ export function zyklusLaenge(m) {
 }
 /** Der Dienst der Schichtfolge einer Einheit an einem Tag (oder null). */
 export function einheitDienst(m, eid, d) {
-  const e = findeNachId(m.einheiten, eid); if (!e || e.pool) return null;
   const tage = (m.zyklus && m.zyklus.tage) || null;
   if (!tage || !tage.length || typeof m.anker !== "string") return null;
+  let hatDienst = false;
+  for (let i = 0; i < tage.length; i += 1) {
+    const tid = tage[i];
+    if (tid && tid !== "-") { hatDienst = true; break; }
+  }
+  if (!hatDienst) return null;
+  const e = findeNachId(m.einheiten, eid); if (!e || e.pool) return null;
   const len = tage.length;
   const i = (((between(m.anker, d) + versatzTageVon(e)) % len) + len) % len;
   const id = tage[i];
@@ -763,7 +769,7 @@ const stufeVon = (regel, sonst) => (BEFUND_KATALOG[regel] && BEFUND_KATALOG[rege
  * @param {string} d Tag JJJJ-MM-TT
  * @param {{ dienstAm: (p: any, d: string) => any, alleinOhnePartner: (p: any, d: string, daId: any) => boolean, heute: string,
  *   branchen?: { personenImDienst: (d: string, daId: any) => any[], personenImDienstBasis?: (d: string, daId: any) => any[], module?: readonly any[], verbindlich?: boolean, nachtraege?: (m: any) => any, vorab?: any },
- *   eingefroren?: (p: any, d: string) => boolean, vorgemerkt?: (p: any, d: string) => boolean,
+ *   eingefroren?: (p: any, d: string) => boolean, vorgemerkt?: (p: any, d: string) => boolean, daById?: Map<any, any>,
  *   vorher?: { dienstAm: (p: any, d: string) => any, art: (id: any) => any } }} k  vorher: Plan vor der Änderung (Server;
  *   ohne Angabe gilt dienstAm). eingefroren: Tag in einem abgeschlossenen Zeitraum (dort kein neuer Befund
  *   ruhezeitGeteilt; ohne Angabe: keiner abgeschlossen)
@@ -828,13 +834,15 @@ export function einteilungsBefunde(m, p, da, d, k) {
   /* Je Regel höchstens ein Befund; erst der gesetzliche Verstoß beendet die Suche — ein milderer Befund zu einem
      Nachbartag verdeckt sonst den sperrenden zum anderen. */
   let ruheGemeldet = null;
-  const dNrRuhe = rufbereitschaft(da) ? NaN : tagNr(d);
-  for (let oi = 0; oi < (rufbereitschaft(da) ? 0 : 4); oi++) {
+  const daLookup = k && k.daById ? (id) => k.daById.get(id) : (id) => findeNachId(m.dienstarten, id);
+  const daRuf = rufbereitschaft(da);
+  const dNrRuhe = daRuf ? NaN : tagNr(d);
+  for (let oi = 0; oi < (daRuf ? 0 : 4); oi++) {
     const off = RUHE_OFFSETS[oi];
     const dd = Number.isInteger(dNrRuhe) ? tagAus(dNrRuhe + off) : addDays(d, off);
     const id = k.dienstAm(p, dd);
     if (!id) continue;
-    const other = findeNachId(m.dienstarten, id);
+    const other = daLookup(id);
     if (!other || !other.start || !other.ende || rufbereitschaft(other)) continue;
     const [tagDavor, davor, danach] = off < 0 ? [dd, other, da] : [d, da, other];
     const ruhe = ruhezeitStunden(tagDavor, davor, danach, Math.abs(off));
@@ -850,7 +858,7 @@ export function einteilungsBefunde(m, p, da, d, k) {
          Stunde Verkürzung und erfülltem oder eingeplantem Ausgleich (mit dieser Einteilung gerechnet) hebt die Ausnahme
          die Sperre auf — es bleibt ein bestätigungspflichtiger Befund (ruhezeitAbs2). Sonst bleibt die Sperre. */
       if (rs === "recht" && istAbs2Verkuerzung(ruhe) && !ruheGemeldet.has(ABS2_REGEL) && !abs2PersonAusgeschlossen(p, off < 0 ? d : dd)) {
-        const a2 = abs2Lage(einst, (t) => (t === d ? da.id : k.dienstAm(p, t)), (id) => findeNachId(m.dienstarten, id),
+        const a2 = abs2Lage(einst, (t) => (t === d ? da.id : k.dienstAm(p, t)), (id) => daLookup(id),
           off < 0 ? d : dd, typeof k.heute === "string" ? k.heute : abs2Heute());
         if (a2 && a2.erfuellt) {
           ruheGemeldet.add(ABS2_REGEL);
@@ -888,8 +896,8 @@ export function einteilungsBefunde(m, p, da, d, k) {
   }
   /* § 5 Abs. 2 ArbZG: Nimmt diese Einteilung einer anderen Verkürzung ihren Ausgleich? Sonst würde sie still „offen“. */
   {
-    const art = (id) => (id === da.id ? da : finde(m.dienstarten, (x) => x.id === id));
-    const vorher = k.vorher || { dienstAm: k.dienstAm, art: (id) => finde(m.dienstarten, (x) => x.id === id) };
+    const art = (id) => (id === da.id ? da : daLookup(id));
+    const vorher = k.vorher || { dienstAm: k.dienstAm, art: daLookup };
     const heute = typeof k.heute === "string" ? k.heute : abs2Heute();
     const weg = abs2Entfaellt(einst, p, { dienstId: (t) => vorher.dienstAm(p, t), art: vorher.art },
       { dienstId: (t) => (t === d ? da.id : k.dienstAm(p, t)), art }, d, heute);
@@ -924,7 +932,16 @@ export function einteilungsBefunde(m, p, da, d, k) {
      Aufrufer die Besetzung des Dienstes kennt (die Oberfläche). Befundart
      „branche": Hinweis, sperrt nie. Die Nachrechnung des Servers reicht
      k.branchen nicht herein und bleibt dadurch so schnell wie vorher. */
-  if (k.branchen && typeof k.branchen.personenImDienst === "function") for (const b of branchenBefunde(m, da, d, { ...k.branchen, person: p, dienstAm: k.dienstAm, qualGueltig, einheitAm, heute: k.heute })) g.push(b);
+  if (k.branchen && typeof k.branchen.personenImDienst === "function") {
+    const bAktiv = k.branchen.vorab && k.branchen.vorab.aktivByM && k.branchen.module === undefined
+      && typeof k.branchen.nachtraege !== "function" ? k.branchen.vorab.aktivByM.get(m) : null;
+    const branchenLeer = !!bAktiv && !da.zweiterAbschnitt && !bAktiv.anlagenAn && !bAktiv.maschinenAn
+      && !bAktiv.bereichsAn && !bAktiv.postenAn && !bAktiv.funktionAn && !bAktiv.pflegeAn
+      && !bAktiv.bdAn && bAktiv.geteiltAn === false && bAktiv.rotationAn === false;
+    if (!branchenLeer) {
+      for (const b of branchenBefunde(m, da, d, { ...k.branchen, person: p, dienstAm: k.dienstAm, qualGueltig, einheitAm, heute: k.heute })) g.push(b);
+    }
+  }
   return g;
 }
 

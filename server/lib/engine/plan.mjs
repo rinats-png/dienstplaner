@@ -94,7 +94,7 @@ export const daByIdFuer = (m) => {
     const list = Array.isArray(m && m.dienstarten) ? m.dienstarten : [];
     for (let i = 0; i < list.length; i += 1) {
       const x = list[i];
-      if (x && !map.has(x.id)) map.set(x.id, x);
+      if (x && typeof x === "object" && !map.has(x.id)) map.set(x.id, x);
     }
     c.daById = map;
   }
@@ -107,7 +107,7 @@ const einheitByIdFuer = (m) => {
     const list = Array.isArray(m && m.einheiten) ? m.einheiten : [];
     for (let i = 0; i < list.length; i += 1) {
       const x = list[i];
-      if (x && !map.has(x.id)) map.set(x.id, x);
+      if (x && typeof x === "object" && !map.has(x.id)) map.set(x.id, x);
     }
     c.einheitById = map;
   }

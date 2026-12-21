@@ -19,7 +19,7 @@ import { fKurz } from "./textformat.mjs";
 import { imDienst, landFuerEinheit, einheitAm, nachtAnteil, nachtschwelle, sperreWirkt, qualGueltig as qualGueltigAm, schichtmodellWirkungAm, hatServerFolge } from "../fachpruefung.mjs";
 import { eingefrorenerTag, feiertagFuer, freezeStatus } from "../isteinfrieren.mjs";
 import { feiertage } from "../feiertage.mjs";
-import { tagNr } from "../schutzpruefung.mjs";
+import { tagNr, tagAus } from "../schutzpruefung.mjs";
 import { pruefZeitFuer, ISTDATEN_TEXT } from "../istdaten.mjs";
 import { sperrtBefund as sperrtArt } from "../bestaetigungen.mjs";
 import { s34aAktiv, s34aFehlt } from "../s34a.mjs";
@@ -838,7 +838,17 @@ export function sonntagsfreiBefund(m, p, von, bis, arbeitet = sonntagsArbeit(m, 
      irgendwo erscheint — und sie meldet erst dann einen Verstoß, wenn
      selbst alle noch offenen Sonntage die fünfzehn nicht mehr retten. */
   let letzterSo = null;
-  for (let d = von; d <= bis; d = addDays(d, 1)) if (dow(d) === 6) letzterSo = d;
+  const nVon = typeof von === "string" && von.length === 10 ? tagNr(von) : NaN;
+  const nBis = typeof bis === "string" && bis.length === 10 ? tagNr(bis) : NaN;
+  if (Number.isInteger(nVon) && Number.isInteger(nBis) && tagAus(nVon) === von && tagAus(nBis) === bis) {
+    if (nVon <= nBis) {
+      const wBis = (((nBis + 3) % 7) + 7) % 7;
+      const cand = nBis - ((wBis + 1) % 7);
+      if (cand >= nVon) letzterSo = tagAus(cand);
+    }
+  } else {
+    for (let d = von; d <= bis; d = addDays(d, 1)) if (dow(d) === 6) letzterSo = d;
+  }
   if (!letzterSo) return { letzterSo, befund: null };
   const jahr = Number(letzterSo.slice(0, 4));
   const fs = freieSonntage(arbeitet, jahr, letzterSo);

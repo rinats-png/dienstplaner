@@ -1131,10 +1131,34 @@ export function ersatzruhetage(hatDienst, istFeiertag, von, bis, opt = undefined
  */
 export function freieSonntage(hatDienst, jahr, bisDatum = null) {
   let frei = 0, gearbeitet = 0, offen = 0;
-  for (let d = `${jahr}-01-01`; d <= `${jahr}-12-31`; d = addDays(d, 1)) {
-    if (dow(d) !== 6) continue;
-    if (bisDatum && d > bisDatum) { offen++; continue; }
-    if (hatDienst(d)) gearbeitet++; else frei++;
+  const startStr = `${jahr}-01-01`;
+  const endStr = `${jahr}-12-31`;
+  const nStart = tagNr(startStr);
+  const nEnd = tagNr(endStr);
+  if (Number.isInteger(nStart) && Number.isInteger(nEnd) && tagAus(nStart) === startStr && tagAus(nEnd) === endStr) {
+    const w = (((nStart + 3) % 7) + 7) % 7;
+    const ersterSo = nStart + (6 - w);
+    const nBis = bisDatum ? tagNr(bisDatum) : null;
+    const bisOk = typeof bisDatum === "string" && bisDatum.length === 10 && Number.isInteger(nBis) && tagAus(nBis) === bisDatum;
+    const hatNr = typeof hatDienst.nr === "function" ? hatDienst.nr : null;
+    if (!bisDatum || bisOk) {
+      for (let n = ersterSo; n <= nEnd; n += 7) {
+        if (nBis !== null && n > nBis) { offen++; continue; }
+        if (hatNr ? hatNr(n) : hatDienst(tagAus(n))) gearbeitet++; else frei++;
+      }
+    } else {
+      for (let n = ersterSo; n <= nEnd; n += 7) {
+        const d = tagAus(n);
+        if (bisDatum && d > bisDatum) { offen++; continue; }
+        if (hatDienst(d)) gearbeitet++; else frei++;
+      }
+    }
+  } else {
+    for (let d = startStr; d <= endStr; d = addDays(d, 1)) {
+      if (dow(d) !== 6) continue;
+      if (bisDatum && d > bisDatum) { offen++; continue; }
+      if (hatDienst(d)) gearbeitet++; else frei++;
+    }
   }
   const moeglich = frei + offen;
   return {

@@ -198,6 +198,7 @@ import { vertragsstundenMonat } from "../monatssoll.mjs";
 import { kontoGrenzen, diensteBisHart } from "../kontogrenzen.mjs";
 import { einheitenRechner, EINHEIT_PASST, springerZuordnen } from "./planer-einheit.mjs";
 import { einheitenPartitionPruefen, planeVorschlagPartitioniert } from "./planer-partition.mjs";
+import { heute } from "./zeit.mjs";
 
 /** Schalter des eigenen Planers: AN seit dem Betreiberauftrag 29./30.11.2026 (erster IONOS-Testrelease, synthetische Testbetriebe), eine
     bewusste Codeänderung dieser Konstante. Er öffnet nur die globale Sperre; je Betrieb gelten weiter Rolle (plan.edit.all), Pause,
@@ -327,12 +328,12 @@ const leer = (m, ym, status, grund, startwert) => ({ status, grund, ym, startwer
     Vorab `leistenPlan(0)`: die Reserve der Nachprüfung im Budget der Planbefunde wird für JEDE neue Einteilung geprüft, auch wenn
     planbefundeNeu nichts anmeldet (z. B. Rufbereitschaft am Tag, Dienstwechsel ohne neuen Arbeitstag; Review #588): sonst läge der
     Verbrauch nach der Nachprüfung über der Grenze. Am Fachergebnis ändert das nichts (nur Budget leer ⇒ „aufwand“). */
-const vorwaerts = (vorher, p, d, da, leisten, stand, leistenPlan = leisten, merk = undefined, branchenVorab = undefined) => {
+const vorwaerts = (vorher, p, d, da, leisten, stand, leistenPlan = leisten, merk = undefined, branchenVorab = undefined, heuteTag = undefined) => {
   if (!leistenPlan(0)) return "aufwand";
   if (branchenVorab) branchenVorabSetzen(vorher, branchenVorab);
   let f;
   try {
-    f = folgeVorwaerts(vorher, p, d, da, leisten, stand);
+    f = folgeVorwaerts(vorher, p, d, da, leisten, stand, heuteTag);
   } finally {
     if (branchenVorab) branchenVorabSetzen(vorher, null);
   }
@@ -369,23 +370,34 @@ export function nachpruefen(m, stand, eigene, vorgabenBudget, o = {}) {
   const hat = Object.prototype.hasOwnProperty;
   const branchenVorab = o.branchenVorab || neuesBranchenVorab();
   const aktivNach = branchenVorab.aktivByM.get(stand) || modulAktivSatz(m);
-  const opt = { vorgabenBudget, vorgabenAutomatisch: true, branchenVorab };
+  const heuteTag = typeof o.heuteTag === "string" && /^\d{4}-\d{2}-\d{2}$/.test(o.heuteTag) ? o.heuteTag : heute();
+  const daById = daByIdFuer(m);
+  const opt = { vorgabenBudget, vorgabenAutomatisch: true, branchenVorab, heuteTag, daById };
   /* Anheften: keine eigene Einteilung an einem angehefteten Tag (unlesbare Karte: keine besteht). */
   const anh = anheftungenLesen(m);
   let gesetz = 0, muss = 0, soll = 0, offenV = 0, durch = true, verdraengte = 0;
-  /* Bestandspersonen an jedem Tag mit eigener Einteilung unverändert (gegen den Bestand, nicht gegen „ohne diese eine“: auch das
-     Zusammenwirken mehrerer Einteilungen am selben Tag, mehrere Posten, Hineinziehen und Verdrängen). */
-  const bestand = { ...m, abweichungen: { ...basis } };
-  const schl = new Set(eigene.map((e) => `${e.personId}|${e.datum}`));
   /* `verdraengungGeprueft` (nur Verbessern): der Aufrufer prüft die Bestandspersonen selbst gegen den Stand VOR dem Entfernen — gegen einen
-     Zwischenstand ohne die alte Einteilung füllte der Pool einen Posten auf und gälte danach als verdrängt. */
-  if (!o.verdraengungGeprueft) for (const d of new Set(eigene.map((e) => e.datum))) verdraengte += stand ? verdraengt(bestand, stand, d, schl) : 1;
+     Zwischenstand ohne die alte Einteilung füllte der Pool einen Posten auf und gälte danach als verdrängt.
+     Ohne Postendienst und ohne sichtEntwuerfe hängt personTag einer Person nie von anderen ab (identisch zu verdrKosten & einsatz.mjs:229). */
+  const hatPosten = (Array.isArray(m && m.dienstarten) && m.dienstarten.some((x) => x && x.posten))
+    || (!!stand && Array.isArray(stand.dienstarten) && stand.dienstarten.some((x) => x && x.posten));
+  const hatSichtEntwuerfe = !!((m && m.sichtEntwuerfe) || (stand && stand.sichtEntwuerfe));
+  if (!o.verdraengungGeprueft) {
+    if (!stand) {
+      verdraengte += new Set(eigene.map((e) => e.datum)).size;
+    } else if (hatPosten || hatSichtEntwuerfe) {
+      /* Bestandspersonen an jedem Tag mit eigener Einteilung unverändert (gegen den Bestand, nicht gegen „ohne diese eine“: auch das
+         Zusammenwirken mehrerer Einteilungen am selben Tag, mehrere Posten, Hineinziehen und Verdrängen). */
+      const bestand = { ...m, abweichungen: { ...basis } };
+      const schl = new Set(eigene.map((e) => `${e.personId}|${e.datum}`));
+      for (const d of new Set(eigene.map((e) => e.datum))) verdraengte += verdraengt(bestand, stand, d, schl);
+    }
+  }
   if (verdraengte) durch = false;
   /* Zwischenergebnisse der Planbefunde je Person (planbefundeNeu, `merk`): Der Stand MIT der Einteilung ist für jede Einteilung derselbe
      fertige Plan — seine Arbeitstage, die Jahresbilanz der Sonntage und die Ersatzruhe je Monatsansicht werden je Person einmal gerechnet.
      Der Stand OHNE die Einteilung unterscheidet sich für die Person nur an diesem einen Tag (ein Tag hängt nur von den Einteilungen
      desselben Tags ab): alle anderen Tage kommen aus dem fertigen Plan. Am Ergebnis ändert das nichts. */
-  const daById = new Map(m.dienstarten.map((x) => [x.id, x]));
   const jePerson = new Map();
   const NACH_WIN_LEN = 512;
   const nachWinStart = eigene.length ? tagNr(eigene[0].datum) - 200 : 0;
@@ -477,7 +489,7 @@ export function nachpruefen(m, stand, eigene, vorgabenBudget, o = {}) {
       }
       /* Vorwärts und Planbefunde: kein neuer Befund ab Achtung an späteren Tagen der Person, kein neuer Planbefund (Nachtdienste in Folge,
          § 11 ArbZG) durch diese Einteilung (Aufwand reserviert der Aufrufer). */
-      if (vorwaerts(ohne, p, e.datum, da, () => true, stand, undefined, merkFuer(p, e.datum, ohne), branchenVorab) !== null) durch = false;
+      if (vorwaerts(ohne, p, e.datum, da, () => true, stand, undefined, merkFuer(p, e.datum, ohne), branchenVorab, heuteTag) !== null) durch = false;
     } finally { ohneAb[k] = e.dienstId; }
   }
   return { durch, gesetz, muss, soll, offenV, verdraengte };
@@ -490,7 +502,7 @@ const tagesLuecke = (bes) => Object.values(bes).reduce((s, b) => s + Math.max(0,
  * Eigener Planer für einen Monat (erste Scheibe). Rein; wirft nur bei Programmfehlern der Prüfwege.
  * @param {any} m Betriebsstand
  * @param {string} ym Monat JJJJ-MM
- * @param {{ freigabe?: boolean, sollOrientiert?: boolean, mehrarbeit?: number, aggregate?: boolean, bloecke?: boolean, tauschen?: boolean, tauschRechnungen?: number, zuege?: number, startwert?: number, aufwand?: number, maxProPerson?: number, vorgabenAufwand?: number, planbefundAufwand?: number, gewichte?: any, fortschritt?: (s: { phase: string, erledigt: number, gesamt: number }) => void, diagnose?: (s: any) => void }} [opt]
+ * @param {{ freigabe?: boolean, sollOrientiert?: boolean, mehrarbeit?: number, aggregate?: boolean, bloecke?: boolean, tauschen?: boolean, tauschRechnungen?: number, zuege?: number, startwert?: number, aufwand?: number, maxProPerson?: number, vorgabenAufwand?: number, planbefundAufwand?: number, gewichte?: any, heuteTag?: string, fortschritt?: (s: { phase: string, erledigt: number, gesamt: number }) => void, diagnose?: (s: any) => void }} [opt]
  *   `fortschritt` (B-4, nur Anzeige): erhält Phase und Aufwandsverbrauch (höchstens etwa hundert Meldungen je Lauf); wirkt nie auf das Ergebnis.
  *   `diagnose` (nur Prüfungen und Messung, Soll-Modus): erhält am Ende einmal `{ takt: { aufbau, ergebnis, abgelehnt }, gezielt: { ketten, tausche, versuche, uebernommen } }`; wirkt nie auf das Ergebnis.
  */
@@ -527,12 +539,13 @@ export function planeVorschlag(m, ym, opt = {}) {
      Stelle (sonst scheiterte der Vorschlag erst bei der Übernahme an der Schutzdurchsetzung, 409 DIENSTART_ARCHIVIERT).
      Nachschlagen (bestehende Einteilungen) bleibt über m.dienstarten. */
   const angeboten = m.dienstarten.filter((x) => !(x && x.archiviert === true));
+  const heuteTag = typeof o.heuteTag === "string" && /^\d{4}-\d{2}-\d{2}$/.test(o.heuteTag) ? o.heuteTag : heute();
   /* P0-A (500–5.000 MA): Deterministische, personendisjunkte Einheiten-Teilplanung (planer-partition.mjs).
      Löst das feste 1M-Budget bei großen, entkoppelten Mehr-Einheiten-Betrieben ohne Abschwächung irgendeiner Regel. */
   const part = einheitenPartitionPruefen(m, ym, tage, o, angeboten, PLANER_STANDARD.aufwand);
   if (part) {
     const melderPart = typeof o.fortschritt === "function" ? o.fortschritt : null;
-    return planeVorschlagPartitioniert(m, ym, o, part, angeboten, startwert, grenze, melderPart, (mTeil, optTeil) => planeVorschlag(mTeil, ym, optTeil));
+    return planeVorschlagPartitioniert(m, ym, o, part, angeboten, startwert, grenze, melderPart, (mTeil, optTeil) => planeVorschlag(mTeil, ym, { ...optTeil, heuteTag }));
   }
   /* Fachkraftquote (Kopf): Dienstarten mit wirkender Quote; leer ⇒ alle Hilfen unten ändern nichts. */
   const qInfo = fachkraftQuoteDienste(m);
@@ -752,6 +765,7 @@ export function planeVorschlag(m, ym, opt = {}) {
     vorgabenBudget: neuesVorgabenBudget(vorgabenAufwand, { aggregate: o.aggregate === true }),
     vorgabenAutomatisch: true,
     branchenVorab: branchenVorabPlan,
+    heuteTag,
     personenSortiert,
     daById: daByIdCtx,
     qualById: qualByIdCtx,
@@ -765,7 +779,7 @@ export function planeVorschlag(m, ym, opt = {}) {
   ctx.mittelEinspruenge = m.personen.length ? (m.einspruenge || []).length / m.personen.length : 0;
   const nw = [...ctx.nachtAnzahl.values()].filter((k) => k !== null);
   ctx.nachtMittel = nw.length ? nw.reduce((a, b) => a + b, 0) / nw.length : 0;
-  const pruefOpt = { vorgabenBudget: ctx.vorgabenBudget, vorgabenAutomatisch: true, branchenVorab: branchenVorabPlan };
+  const pruefOpt = { vorgabenBudget: ctx.vorgabenBudget, vorgabenAutomatisch: true, branchenVorab: branchenVorabPlan, heuteTag, daById: daByIdCtx };
 
   /* Soll-orientierte Höchstzahl (Kopf). Je Person: `sollZahl` = so viele Dienste mittlerer Dauer, wie bis zum Monatssoll fehlen (höchstens
      anteilig nach den Tagen ohne Abwesenheit); `hoechstJe` = sollZahl + Mehrarbeit (maxProPerson, bei Teilzeit im Verhältnis des Solls,
@@ -1150,7 +1164,7 @@ export function planeVorschlag(m, ym, opt = {}) {
   const einsetzbar = (stand, p, d, da, jeP, lst, lstP) => (jeP[p.id] || 0) < hoechst(p.id) && !anheftungSperrt(anh, p.id, d) && !personTag(stand, p, d).dienstId
     && einheitFrei(stand, p, d, da)
     && !hindernisBefunde(stand, p, d, da, pruefOpt).some(hindertVorschlag)
-    && vorwaerts(stand, p, d, da, lst, undefined, lstP, merkAuf(stand, p, d, da), branchenVorabPlan) === null;
+    && vorwaerts(stand, p, d, da, lst, undefined, lstP, merkAuf(stand, p, d, da), branchenVorabPlan, heuteTag) === null;
 
   /* ---------- 2. Aufbauen ---------- */
   const aufbauen = (mitBloecken = bloecke, einDurchgang = false) => {
@@ -1315,7 +1329,7 @@ export function planeVorschlag(m, ym, opt = {}) {
         for (const x of kand) {
           /* Vorwärts und Planbefunde (wie planeMonat): scheitert der Kandidat, der nächste — zählt nicht als Versuch. */
           /** @type {any} */
-          const f = vorwaerts(stand, x.person, d, da, (k) => leisten(k, eigene.size + 1), undefined, pbLeisten(eigene.size + 1), merkAuf(stand, x.person, d, da), branchenVorabPlan);
+          const f = vorwaerts(stand, x.person, d, da, (k) => leisten(k, eigene.size + 1), undefined, pbLeisten(eigene.size + 1), merkAuf(stand, x.person, d, da), branchenVorabPlan, heuteTag);
           if (f === "aufwand") { gekappt.set(`${d}|${da.id}`, "aufwand"); return; }
           if (f) { grundV = f; continue; }
           if (versuche++ >= VERSUCHE) break;
@@ -1399,7 +1413,7 @@ export function planeVorschlag(m, ym, opt = {}) {
   const bewerten = (r) => {
     A.rest -= reserve(r.eigene.size);
     PB.rest -= pbReserve(r.eigene.size);
-    const { durch, gesetz, muss, soll, offenV } = nachpruefen(m, r.stand, [...r.eigene.values()], nachBudget, { branchenVorab: branchenVorabPlan });
+    const { durch, gesetz, muss, soll, offenV } = nachpruefen(m, r.stand, [...r.eigene.values()], nachBudget, { branchenVorab: branchenVorabPlan, heuteTag });
     const offen = [];
     let luecke = 0, quoteLuecke = 0;
     for (const d of tage) {
@@ -1478,7 +1492,7 @@ export function planeVorschlag(m, ym, opt = {}) {
         const kand = quoteAuswahl(bE, wunschReihung(E.datum, ersatzVorschlaege(s1, E.datum, daE.id, ctx).filter((x) => x.moeglich && x.person.id !== p.id && (jeP2[x.person.id] || 0) < hoechst(x.person.id)
           && einheitFrei(s1, x.person, E.datum, daE)
           && (!tageJe || taktHaelt(tageJe, x.person.id, E.datum, undefined)))));
-        const qx = kand.find((x) => vorwaerts(s1, x.person, E.datum, daE, lst, undefined, lstP, merkAuf(s1, x.person, E.datum, daE), branchenVorabPlan) === null);
+        const qx = kand.find((x) => vorwaerts(s1, x.person, E.datum, daE, lst, undefined, lstP, merkAuf(s1, x.person, E.datum, daE), branchenVorabPlan, heuteTag) === null);
         if (qx) { q = qx.person; s1 = setze(s1, q.id, E.datum, daE.id); schritte.push({ pid: q.id, d: E.datum }); jeP2[q.id] = (jeP2[q.id] || 0) + 1; }
       }
       /* Bestandspersonen an beiden Tagen unverändert (Posten: Zurücknehmen kann jemanden in die Postenbesetzung ziehen, Setzen verdrängen). */
