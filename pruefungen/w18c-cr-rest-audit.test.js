@@ -42,10 +42,11 @@ describe("W18C CSS-Block in src/crystal15/crystal.css", () => {
     expect(block).toMatch(/:root\[data-v4-app\] \.tourleiste div\[style\*="flex-direction: column"\] > button:not\(\.btn\)\s*\{[^}]*border:\s*1px solid var\(--v4-line\) !important;[^}]*border-radius:\s*var\(--v4-r-pille\);[^}]*padding:\s*6px 12px !important;[^}]*min-height:\s*36px;[^}]*text-align:\s*center !important;/);
     expect(block).toMatch(/:root\[data-v4-app\] \.altplan-formular input\[type="file"\]::file-selector-button\s*\{[^}]*border-radius:\s*var\(--v4-r-pille\);[^}]*background-color:\s*var\(--v4-flaeche\);[^}]*color:\s*var\(--v4-text\);/);
     expect(block).toMatch(/:root\[data-v4-app\] section\[aria-label\^="Datenschutz-Ausnahmeweg "\]\s*\{[^}]*border-color:\s*var\(--v4-line\) !important;/);
+    expect(block).toMatch(/:root\[data-v4-app\] section\[aria-label\^="Datenschutz-Ausnahmeweg "\] :is\(input:not\(\[type="checkbox"\]\), select\)\s*\{[^}]*border:\s*1px solid var\(--v4-steuer\);/);
     expect(block).toMatch(/:root\[data-v4-app\] section\[aria-label\^="Datenschutz-Ausnahmeweg "\] input\[type="checkbox"\]\s*\{[^}]*accent-color:\s*var\(--v4-accent\);/);
     expect(block).toMatch(/:root\[data-v4-app\] section\[aria-label\^="Datenschutz-Ausnahmeweg "\] button\s*\{[^}]*min-height:\s*36px;[^}]*border-radius:\s*var\(--v4-r-pille\);/);
     expect(block).toMatch(/@media \(min-width: 720px\)\s*\{[\s\S]*:root\[data-v4-app\] section:has\(> div > label > input\[id\^="grenze-"\]\) > div\s*\{[^}]*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\);[^}]*gap:\s*10px 16px !important;/);
-    expect(block).toMatch(/input\[id\^="grenze-"\]\s*\{[^}]*border-radius:\s*var\(--v4-r-klein\);[^}]*background-color:\s*var\(--v4-flaeche\);[^}]*color:\s*var\(--v4-text\);/);
+    expect(block).toMatch(/input\[id\^="grenze-"\]\s*\{[^}]*border:\s*1px solid var\(--v4-steuer\);[^}]*border-radius:\s*var\(--v4-r-klein\);[^}]*background-color:\s*var\(--v4-flaeche\);[^}]*color:\s*var\(--v4-text\);/);
     expect(block).toMatch(/:root\[data-v4-app\] div:has\(> div > \[role="slider"\]\)\s*\{\s*align-items:\s*start;\s*\}/);
     expect(block).toMatch(/:root\[data-v4-app\] \.th-zurueck\s*\{[^}]*border:\s*1px solid var\(--v4-line\);[^}]*border-radius:\s*var\(--v4-r-pille\);[^}]*padding:\s*0 12px;[^}]*background:\s*var\(--v4-flaeche-still\);/);
     expect(block).toMatch(/:root\[data-v4-app\]:has\(\.tourleiste:not\(\[style\*="display: none"\]\)\) div\[style\*="bottom: 26px"\]\[style\*="z-index: 998"\]\s*\{[^}]*bottom:\s*380px !important;/);

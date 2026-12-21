@@ -835,6 +835,10 @@ html[data-v4-aktiv] body {
 :root .v4-karte + div:has(> button[aria-expanded]) {
   margin-left: auto;
   margin-right: auto;
+  text-align: center;
+}
+:root .v4-karte + div:has(> button[aria-expanded]) > div {
+  text-align: left;
 }
 
 /* 2. zug-tourleiste: Textknopf („Später fortsetzen“ / „Für heute genug“) in der Tourleiste als dezente Pille abgrenzen (Inline-Stile überschreiben). */
@@ -877,7 +881,7 @@ html[data-v4-aktiv] body {
 :root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] :is(input:not([type="checkbox"]), select) {
   min-height: 38px;
   padding: 8px 10px;
-  border: 1px solid var(--v4-line);
+  border: 1px solid var(--v4-steuer);
   border-radius: var(--v4-r-klein);
   background-color: var(--v4-flaeche);
   color: var(--v4-text);
@@ -929,7 +933,7 @@ html[data-v4-aktiv] body {
 :root[data-v4-app] input[id^="grenze-"] {
   min-height: 38px;
   padding: 8px 10px;
-  border: 1px solid var(--v4-line);
+  border: 1px solid var(--v4-steuer);
   border-radius: var(--v4-r-klein);
   background-color: var(--v4-flaeche);
   color: var(--v4-text);
