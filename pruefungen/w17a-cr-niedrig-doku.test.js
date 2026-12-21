@@ -136,9 +136,9 @@ describe("W17A Priority-#5-Doku-Korrekturen", () => {
     expect(dj.stand.datum).toBe("2026-12-03");
     expect(dj.ansichten).toHaveLength(47);
     const cr = dj.stand.crystal15Uebergang.cr425Zusammenfassung;
-    expect(cr.befundStatus).toEqual({ abgenommen: 329, offen: 81, nicht_erreichbar: 15, behoben_lokal: 0 });
+    expect(cr.befundStatus).toEqual({ abgenommen: 365, offen: 45, nicht_erreichbar: 15, behoben_lokal: 0 });
     expect(cr.prueftiefe).toEqual({ vollstaendig_ansicht: 409, nicht_erreichbar: 15, teil_in_kompositscreenshot: 1 });
-    expect(cr.offenSchweregradVerteilung).toEqual({ hoch: 0, mittel: 8, niedrig: 70, info: 2, ok: 1 });
+    expect(cr.offenSchweregradVerteilung).toEqual({ hoch: 0, mittel: 6, niedrig: 37, info: 2, ok: 0 });
     expect(cr.imBrowserGeoeffnet).toBe(410);
     expect(cr.screenshotVorhanden).toBe(410);
     expect(cr.visuellGegenCrystalGeprueft).toBe(410);
@@ -149,5 +149,8 @@ describe("W17A Priority-#5-Doku-Korrekturen", () => {
     expect(cr.shardCommits["W16A-CR-RECAP"]).toBe("93b9d8e72");
     expect(cr.shardCommits["W16A-SPEICHER-BEHOBEN-RECAP"]).toBe("ec0be8224");
     expect(cr.shardCommits["W17A-CR-RECAP"]).toBe("7c05e6a36");
+    expect(cr.shardCommits["W17B-CR-RECAP"]).toBe("d853ad358");
+    expect(cr.shardCommits["W17A-MOD-RECAP"]).toBe("d853ad358");
+    expect(cr.shardCommits["W17C-CR-RECAP"]).toBe("22b6b6b4b");
   });
 });
