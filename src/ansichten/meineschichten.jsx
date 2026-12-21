@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState } from "react";
 import { heute, fKurz, fLang, DOW } from "../lib/datum.js";
-import { istStunden, sollStunden, urlaubskonto, stundenkonto, kontoZeitraum, offeneErfassung, freigabeStand, abwArt, kontoVerlauf, personTag, ABW } from "../lib/fachlogik.js";
+import { istStunden, sollStunden, urlaubskonto, stundenkonto, kontoZeitraum, offeneErfassung, freigabeStand, abwArt, kontoVerlauf, personTag, pauseAnwesenheitFaelle, ABW } from "../lib/fachlogik.js";
 import { kontoStandText } from "../lib/kontostand.js";
 import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
 import { addDays, dauer, dow } from "../regelwerk.js";
@@ -15,7 +15,7 @@ import { Kennzahlen, Fehlerband } from "../gestalt/ansichten.jsx";
 import { urlaubAntragFehler } from "../lib/antragpruefung.js";
 import { beschaeftigungHinweis } from "../lib/veraltet.js";
 import { n1Ist, n1, sgn, sgnIst, ohneUhrzeit, zeitText } from "../lib/format.js";
-import { ISTDATEN_TEXT, pruefHinweis, pruefFallText, vormonateMitPruefung } from "../istdaten.js";
+import { ISTDATEN_TEXT, pruefHinweis, pruefFallText, vormonateMitPruefung, PAUSE_ANWESENHEIT_TEXT } from "../istdaten.js";
 import { C } from "../farben.js";
 import { Zelle, Sheet } from "../ui/leisten.jsx";
 import { NUM } from "../ui/thema.js";
@@ -148,6 +148,10 @@ export function MeineSchichten({ sitz, akt, ym }) {
           {kto !== null && (() => { const v = vormonateMitPruefung(m, ym, ich.id); return v.length > 0 && (
             <div style={{ fontSize: 13, color: C.warn, marginBottom: 12, lineHeight: 1.5 }}>
               Vormonate mit offenen Prüffällen: {v.map((x) => `${x.monat} (${x.anzahl})`).join(", ")} — dort zählt vorläufig die Planzeit, soweit ein Dienst geplant ist.
+            </div>); })()}
+          {kto !== null && (() => { const pa = pauseAnwesenheitFaelle(m, ym); const eigene = pa ? pa.faelle.filter((f) => f.personId === ich.id) : []; return eigene.length > 0 && (
+            <div data-hinweis="pause-anwesenheit" style={{ fontSize: 13, color: C.warn, marginBottom: 12, lineHeight: 1.5 }}>
+              {eigene.map((f) => fKurz(f.datum)).join(", ")} ({PAUSE_ANWESENHEIT_TEXT}) — bitte mit der Leitung klären.
             </div>); })()}
           <UngeprueftHinweis m={m} ym={ym} personId={ich.id} style={{ marginBottom: 12 }} />
           {kto === null

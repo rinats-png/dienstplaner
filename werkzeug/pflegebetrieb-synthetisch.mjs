@@ -49,7 +49,7 @@ export function pflegebetriebBauen(opt = {}) {
   m.id = `${raum}-m`;
   m.status = "aktiv"; m.stichtag = null; m.laeuftAb = null; m.selbstAngelegt = false;
   const q = Object.fromEntries(m.qualifikationen.map((x) => [x.kurz, x.id]));
-  m.einheiten = [...STATIONEN.map((id, i) => ({ id, name: `Wohnbereich ${i + 1}`, farbe: "#017070", versatz: 0, pool: false, standortId: "st1",
+  m.einheiten = [...STATIONEN.map((id, i) => ({ id, name: `Wohnbereich ${i + 1}`, farbe: "#1D4ED8", versatz: 0, pool: false, standortId: "st1",
     bedarf: structuredClone(BEDARF) })),
   { id: "SP", name: "Springerpool", farbe: "#878C93", versatz: 0, pool: true, standortId: "st1" }];
   const da = (id, name, kurz, farbe, mind, extra = {}) => ({ id, name, kurz, start: ZEITEN[id][0], ende: ZEITEN[id][1], pause: ZEITEN[id][2], farbe, ort: "",
