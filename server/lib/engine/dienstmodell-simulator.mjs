@@ -176,7 +176,7 @@ function personAbwesend(abwJePerson, personId, d) {
 }
 
 /** Verteilt reguläre Schichtpersonen deterministisch auf die Modellgruppen; Springer bleiben getrennt als Reserve. */
-function personenVerteilen(m, gruppenAnzahl, von, bis, modus = "balanciert", manuell = null) {
+export function personenVerteilen(m, gruppenAnzahl, von, bis, modus = "balanciert", manuell = null) {
   const poolEinheiten = new Set(liste(m.einheiten).filter((e) => e && e.pool).map((e) => e.id));
   const aktiv = liste(m.personen)
     .filter((p) => p && p.imSchichtdienst !== false && imDienstZeitraum(p, von, bis))
@@ -517,6 +517,22 @@ function kostenIndikation(m, modell, zeiten, tage, versatz0 = 0, phasenStart = 0
   };
 }
 
+/** Berechnet die Gruppen-Versätze deterministisch (identisch in Simulation und Übernahme). */
+export function berechneGruppenVersatz(modell, gruppenAnzahl = Math.max(1, Number(modell && modell.gruppen) || 1)) {
+  const len = Math.max(1, liste(modell && modell.tage).length);
+  if (modell && modell.versatzTage > 0 && gruppenAnzahl > 1) {
+    return Array.from({ length: gruppenAnzahl }, (_, i) => (i * modell.versatzTage) % len);
+  }
+  if (gruppenAnzahl > 1) {
+    const vorschlag = versatzVorschlag(modell.tage, gruppenAnzahl);
+    const schritt = Number.isInteger(vorschlag && vorschlag.versatzTage) && vorschlag.versatzTage > 0
+      ? vorschlag.versatzTage
+      : Math.max(1, Math.floor(len / gruppenAnzahl));
+    return Array.from({ length: gruppenAnzahl }, (_, i) => (i * schritt) % len);
+  }
+  return [0];
+}
+
 /**
  * Vollzyklus-/Monats-/Quartals-/Jahressimulation eines Dienstmodellkandidaten
  * gegen den realen Betriebsbestand.
@@ -542,18 +558,7 @@ export function simuliereDienstmodell(m, modell, optionen = {}) {
   const verdeckteQual = ermittleVerdeckteQuals(m, verteilung.regulaer, kritischeQualIds(m), pruefTage, kSchwelle);
   const phasenStart = phasenStartFuer(m, modell, stichtag);
 
-  let versatz;
-  if (modell.versatzTage > 0 && gruppenAnzahl > 1) {
-    versatz = Array.from({ length: gruppenAnzahl }, (_, i) => (i * modell.versatzTage) % len);
-  } else if (gruppenAnzahl > 1) {
-    const vorschlag = versatzVorschlag(modell.tage, gruppenAnzahl);
-    const schritt = Number.isInteger(vorschlag && vorschlag.versatzTage) && vorschlag.versatzTage > 0
-      ? vorschlag.versatzTage
-      : Math.max(1, Math.floor(len / gruppenAnzahl));
-    versatz = Array.from({ length: gruppenAnzahl }, (_, i) => (i * schritt) % len);
-  } else {
-    versatz = [0];
-  }
+  const versatz = berechneGruppenVersatz(modell, gruppenAnzahl);
   const versatz0 = versatz[0] || 0;
   const codeAm = (ti) => modell.tage[((ti + phasenStart - versatz0) % len + len) % len];
 
