@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Card, CardHead, Btn, Sel, Inp, Field, Pill, Kpi, KpiRow } from "../ui/bausteine.jsx";
 import { Sheet } from "../ui/leisten.jsx";
 import { IMPORT_ACCEPT, ImportFuss } from "./import-datei.jsx";
+import { IMPORT_AUS_TEXT } from "../lib/import-schnittstelle.js";
 import { auswertungAn } from "../lib/auswertung-schalter.js";
 import { planhistorie } from "../speicher.js";
 import { erzeugePlanhistorieAblauf, modelltabelle, PLAN_FELD_TEXT } from "../lib/import-planhistorie-ablauf.js";
@@ -360,6 +361,11 @@ export function ImportSchicht({ schnittstelle, onClose, nachUebernahme, personen
   useEffect(() => a.abonnieren(setZ), [a]);
   /* IMP-7: Musteranalyse alter Pläne; erkannte Muster gehen als Modelltabelle in denselben geprüften Ablauf. */
   const [historie, setHistorie] = useState(false);
+  if (!auswertungAn("importAktiv"))
+    return <Sheet open onClose={onClose} titel="Schichtmodelle aus Datei importieren" width={900}>
+      <p role="status">{IMPORT_AUS_TEXT}</p>
+      <p><Btn kind="quiet" onClick={onClose}>Schließen</Btn></p>
+    </Sheet>;
   if (historie)
     return <ImportPlanhistorie schnittstelle={schnittstelle} personen={personen} onClose={() => setHistorie(false)}
       onModelle={(datei) => { setHistorie(false); a.hochladen(datei); }} />;

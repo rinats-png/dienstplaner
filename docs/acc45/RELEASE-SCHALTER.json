@@ -147,7 +147,7 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs",
       "produktionsStand": "aktiv-env",
-      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (FB1-11, FB1-19); Code-Default/Vorlagen-Guard bleibt schalter-aus (gepinnt in import-schalter.test.js und abnahme-c-schalter.test.js). UI (IMPORT_DATEI_AKTIV=true) degradiert auf allen 5 /api/import/*-Wegen bei 404 ohne Code auf IMPORT_AUS."
+      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (FB1-11, FB1-19); Code-Default/Vorlagen-Guard bleibt schalter-aus (gepinnt in import-schalter.test.js und abnahme-c-schalter.test.js). GET /api/bestand meldet importAktiv: true nur bei aktivem CENTRIC_IMPORT_AKTIV=true; ImportDatei/ImportSchicht prüfen das Flag fail-closed und zeigen sonst IMPORT_AUS_TEXT ohne HTTP-404-Upload. Auf Transportebene degradiert die UI zusätzlich auf allen 5 /api/import/*-Wegen bei 404 ohne Code auf IMPORT_AUS."
     },
     "CENTRIC_IMPORT_PLANMUSTER": {
       "klasse": "schalter-aus",
@@ -265,7 +265,7 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (WP-I19 Teil 3: Vorschau einer Altplan-Tabelle, POST /api/altplan-vorschau; nur lesen, nur Leitung, keine Übernahme, kein Modell; nur genau true)",
       "produktionsStand": "aktiv-env",
-      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (FB1-19, FB4-16); Code-Default/Vorlagen-Guard bleibt schalter-aus."
+      "produktionsHinweis": "Laut docs/CENTRIC-STAND.md in der Produktions-.env aktiv (FB1-19, FB4-16); Code-Default/Vorlagen-Guard bleibt schalter-aus. GET /api/bestand prüft zusätzlich CENTRIC_KI_NOTSCHALTER (deckungsgleich mit server/funktionen/altplan.mjs:63)."
     },
     "CENTRIC_BERICHT_WUNSCH": {
       "klasse": "schalter-aus",
