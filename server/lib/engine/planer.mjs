@@ -330,12 +330,25 @@ const leer = (m, ym, status, grund, startwert) => ({ status, grund, ym, startwer
     Verbrauch nach der Nachprüfung über der Grenze. Am Fachergebnis ändert das nichts (nur Budget leer ⇒ „aufwand“). */
 const vorwaerts = (vorher, p, d, da, leisten, stand, leistenPlan = leisten, merk = undefined, branchenVorab = undefined, heuteTag = undefined) => {
   if (!leistenPlan(0)) return "aufwand";
-  if (branchenVorab) branchenVorabSetzen(vorher, branchenVorab);
+  const bVorab = branchenVorab || (istIsoTagGueltig(heuteTag) ? neuesBranchenVorab() : null);
+  const heuteAendern = !!bVorab && istIsoTagGueltig(heuteTag) && bVorab.heuteTag !== heuteTag;
+  const hatHeute = heuteAendern && Object.prototype.hasOwnProperty.call(bVorab, "heuteTag");
+  const prevHeute = heuteAendern ? bVorab.heuteTag : undefined;
+  if (bVorab) {
+    if (heuteAendern) bVorab.heuteTag = heuteTag;
+    branchenVorabSetzen(vorher, bVorab);
+  }
   let f;
   try {
-    f = folgeVorwaerts(vorher, p, d, da, leisten, stand, heuteTag);
+    f = folgeVorwaerts(vorher, p, d, da, leisten, stand);
   } finally {
-    if (branchenVorab) branchenVorabSetzen(vorher, null);
+    if (bVorab) {
+      if (heuteAendern) {
+        if (hatHeute) bVorab.heuteTag = prevHeute;
+        else delete bVorab.heuteTag;
+      }
+      branchenVorabSetzen(vorher, null);
+    }
   }
   if (f !== null) return f === "aufwand" ? f : "folgeVorwaerts";
   const z = planbefundeNeu(vorher, p, d, da, leistenPlan, stand, merk);
@@ -682,6 +695,7 @@ export function planeVorschlag(m, ym, opt = {}) {
   const hatPostenPlan = m.dienstarten.some((x) => x && x.posten);
   const ptagBasis = !hatPostenPlan && !m.sichtEntwuerfe ? new Map() : null;
   const branchenVorabPlan = neuesBranchenVorab();
+  if (istIsoTagGueltig(heuteTag)) branchenVorabPlan.heuteTag = heuteTag;
   const aktivPlan = modulAktivSatz(m);
   const initAbByPerson = () => {
     const abMap = new Map();

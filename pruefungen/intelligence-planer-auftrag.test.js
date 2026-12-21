@@ -238,6 +238,7 @@ describe("3. Warteschlange: Mehrfachklick, Grenze je Person", { timeout: 300000 
   it("derselbe Klick zweimal ⇒ derselbe laufende Auftrag; drei Monate ⇒ der dritte 429 planer-ausgelastet (je Person 2)", async () => {
     const r = await raum({ n: 40 });
     frei(true);
+    globalThis.__fadenDatei = FADEN;   // deterministisch: verhindert, dass der schnelle Planer den ersten Lauf vor Anfrage 3 beendet
     const a = await starten("planer-vorschlag", r.t.l1);
     const b = await starten("planer-vorschlag", r.t.l1);
     expect(b.auftragId).toBe(a.auftragId);

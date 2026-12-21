@@ -270,10 +270,10 @@ export function branchenVorabSetzen(stand, vorab) {
  * lehnt ab. Kosten 2 je Tag, VOR der Arbeit über `leisten(k)` angemeldet (false = Budget leer). Ohne Dienst an d+1: keine Arbeit.
  * `stand` (wahlweise): der Stand mit der Einteilung; sonst der Stand davor mit der Abweichung p|d = da.
  * @param {any} vorher Stand ohne die Einteilung @param {any} p @param {string} d @param {any} da @param {(k: number) => boolean} leisten
- * @param {any} [stand] @param {string} [heuteTag]
+ * @param {any} [stand]
  * @returns {null | "aufwand" | { tag: string, regel: string, text: string }}
  */
-export function folgeVorwaerts(vorher, p, d, da, leisten, stand, heuteTag) {
+export function folgeVorwaerts(vorher, p, d, da, leisten, stand) {
   const mfLage = maxFolgeLage(vorher && vorher.einstellungen ? vorher.einstellungen.maxFolge : undefined);
   if (!mfLage.gueltig) return { tag: d, regel: "folge", text: mfLage.hinweis };   // fail-closed
   const max = /** @type {number} */ (mfLage.wert);
@@ -301,10 +301,10 @@ export function folgeVorwaerts(vorher, p, d, da, leisten, stand, heuteTag) {
     branchenVorab.aktivByM.set(neu, branchenVorab.aktivByM.get(vorher));
   }
   const daByIdV = daByIdFuer(vorher);
-  const heuteTagOk = istIsoTagGueltig(heuteTag);
+  const heuteTag = branchenVorab && istIsoTagGueltig(branchenVorab.heuteTag) ? branchenVorab.heuteTag : heute();
   const hOpt = branchenVorab
-    ? { vorgabenBudget: neuesVorgabenBudget(/** @type {any} */ (0)), vorgabenAutomatisch: false, branchenVorab, daById: daByIdV, ...(heuteTagOk ? { heuteTag } : {}) }
-    : { vorgabenBudget: neuesVorgabenBudget(/** @type {any} */ (0)), vorgabenAutomatisch: false, daById: daByIdV, ...(heuteTagOk ? { heuteTag } : {}) };
+    ? { vorgabenBudget: neuesVorgabenBudget(/** @type {any} */ (0)), vorgabenAutomatisch: false, branchenVorab, daById: daByIdV, heuteTag }
+    : { vorgabenBudget: neuesVorgabenBudget(/** @type {any} */ (0)), vorgabenAutomatisch: false, daById: daByIdV, heuteTag };
   const harte = (st, t, dx) => new Set(hindernisBefunde(st, p, t, dx, hOpt)
     .filter((b) => stufeRang(b.stufe) >= 2 && !String(b.regel).startsWith("vorgabe")).map((b) => `${b.regel}|${b.text}`));
   for (const { t, id } of tage) {
@@ -859,7 +859,9 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
     aktivByM: new Map(),
   };
   if (bdIndex && branchenVorab.bdIndexByM && !branchenVorab.bdIndexByM.has(m)) branchenVorab.bdIndexByM.set(m, bdIndex);
-  const befOpt = { vorgabenBudget, vorgabenAutomatisch, nachtraege, bdIndex, daById, branchenVorab, heuteTag };
+  /** @type {any} */
+  const befOpt = { vorgabenBudget, vorgabenAutomatisch, nachtraege, bdIndex, daById, branchenVorab };
+  if (heuteTag) befOpt.heuteTag = heuteTag;
   const aktivErsatz = branchenVorab.aktivByM ? (branchenVorab.aktivByM.get(m) || null) : null;
   const personenListe = ctx && Array.isArray(ctx.personenSortiert) && ctx.personenSortiert.length === m.personen.length
     ? ctx.personenSortiert
