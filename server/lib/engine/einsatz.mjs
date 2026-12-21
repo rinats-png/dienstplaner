@@ -19,6 +19,7 @@ import { einteilungsBefunde, RUHE_GETEILT as RUHE_GETEILT_F, RUHE_GETEILT_BETRIE
   schichtmodellLageAm, schichtfolgeAm, landFuerEinheit } from "../fachpruefung.mjs";
 import { feiertagFuer, eingefrorenerTag } from "../isteinfrieren.mjs";
 import { feiertage } from "../feiertage.mjs";
+import { tagNr, tagAus } from "../schutzpruefung.mjs";
 import { ersatzruheBefunde, sonntagsfreiBefund, sonntagsArbeit, istNachtdienst } from "./befunde.mjs";
 import { istVerfuegbar, zeitraumJahr } from "../istdaten.mjs";
 import { vorgabenBefunde, neuesVorgabenBudget, vorgabenUeberGrenze } from "../vorgabenwirkung.mjs";
@@ -58,12 +59,12 @@ export const SCHUTZ_QUELLE_EINSCHRAENKUNG = "Schutzvorschrift oder Einsatzeinsch
 
 export const einschr = (p) => p.einschraenkungen || {};
 
-export function nachtJahr(m, p, jahr) {
+export function nachtJahr(m, p, jahr, opt) {
   if (!istVerfuegbar(m, p, zeitraumJahr(jahr))) return { stunden: null, anzahl: null, nichtVerfuegbar: true };
   return memo(m, `nacht|${p.id}|${jahr}`, () => {
     let h = 0, n = 0;
     for (let x = 1; x <= 12; x++) {
-      const r = istStunden(m, p, `${jahr}-${pad(x)}`);
+      const r = istStunden(m, p, `${jahr}-${pad(x)}`, opt);
       if (r.abschlussLuecke) return { stunden: null, anzahl: null, nichtVerfuegbar: true, abschlussLuecke: true };
       h += r.nacht; n += r.naechte;
     }
@@ -236,6 +237,15 @@ export function verdraengt(bestand, stand, d, eigene, liste) {
   return n;
 }
 
+const _branchenVorab = new WeakMap();
+/** Optionales branchenVorab je Stand (nur von planer.mjs gesetzt; ändert keine Fachlogik, spart modulAktiv-Neuberechnung in folgeVorwaerts). */
+export function branchenVorabSetzen(stand, vorab) {
+  if (stand && typeof stand === "object") {
+    if (vorab) _branchenVorab.set(stand, vorab);
+    else _branchenVorab.delete(stand);
+  }
+}
+
 /**
  * Vorwärtsprüfung einer Einteilung (Betreiberentscheidung 26.11., WP-I5/I7): Eine Einteilung der Person p am Tag d darf an SPÄTEREN Tagen
  * derselben Person keinen Befund ab Achtung auslösen, den es auf dem Stand davor nicht gab. Einzige einseitige Regel in hindernisBefunde
@@ -264,7 +274,14 @@ export function folgeVorwaerts(vorher, p, d, da, leisten, stand) {
   if (!tage.length) return null;
   if (!leisten(2 * tage.length)) return "aufwand";
   const neu = stand || { ...vorher, abweichungen: { ...vorher.abweichungen, [`${p.id}|${d}`]: da.id } };
-  const harte = (st, t, dx) => new Set(hindernisBefunde(st, p, t, dx, { vorgabenBudget: neuesVorgabenBudget(/** @type {any} */ (0)), vorgabenAutomatisch: false })
+  const branchenVorab = _branchenVorab.get(vorher) || _branchenVorab.get(neu) || null;
+  if (branchenVorab && branchenVorab.aktivByM && branchenVorab.aktivByM.has(vorher) && !branchenVorab.aktivByM.has(neu)) {
+    branchenVorab.aktivByM.set(neu, branchenVorab.aktivByM.get(vorher));
+  }
+  const hOpt = branchenVorab
+    ? { vorgabenBudget: neuesVorgabenBudget(/** @type {any} */ (0)), vorgabenAutomatisch: false, branchenVorab }
+    : { vorgabenBudget: neuesVorgabenBudget(/** @type {any} */ (0)), vorgabenAutomatisch: false };
+  const harte = (st, t, dx) => new Set(hindernisBefunde(st, p, t, dx, hOpt)
     .filter((b) => stufeRang(b.stufe) >= 2 && !String(b.regel).startsWith("vorgabe")).map((b) => `${b.regel}|${b.text}`));
   for (const { t, id } of tage) {
     const dx = vorher.dienstarten.find((x) => x.id === id);
@@ -296,13 +313,33 @@ const feiertageIn = (m, a, b) => {
 const monatVon = (t) => `${t.slice(0, 7)}-01`;
 const monatBis = (t) => { const [y, m] = t.slice(0, 7).split("-").map(Number); return addDays(m === 12 ? `${y + 1}-01-01` : `${y}-${pad(m + 1)}-01`, -1); };
 /** Monatsansichten (Prüfansicht je Kalendermonat), deren Rechnung den Tag d lesen kann: d in [Monatsanfang − 111, Monatsende + 111]. */
-const monateUm = (d) => { const l = []; for (let f = monatVon(addDays(d, -ERSATZ_REICHWEITE)); f <= addDays(d, ERSATZ_REICHWEITE); f = addDays(monatBis(f), 1)) l.push([f, monatBis(f)]); return l; };
+const MONATE_UM_CACHE = new Map();
+const monateUm = (d) => {
+  let l = MONATE_UM_CACHE.get(d);
+  if (!l) {
+    l = [];
+    for (let f = monatVon(addDays(d, -ERSATZ_REICHWEITE)); f <= addDays(d, ERSATZ_REICHWEITE); f = addDays(monatBis(f), 1)) l.push(Object.freeze([f, monatBis(f)]));
+    Object.freeze(l);
+    if (MONATE_UM_CACHE.size > 4096) MONATE_UM_CACHE.clear();
+    MONATE_UM_CACHE.set(d, l);
+  }
+  return l;
+};
 const tageZwischen = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5) + 1;
+const ERSATZ_AUFWAND_CACHE = new Map();
 /** Obergrenze der Arbeit der Ersatzruhe-Prüfung einer Monatsansicht in Personentagen, je Stand: Tage des Zuordnungsfensters (Monat ± 56)
     plus die Suche je möglichem Anspruch (jeder Sonntag 26, jeder Feiertag eines Landes des Betriebs 110 Tage). */
 const ersatzAufwandAnsicht = (m, f, l) => {
-  const a = addDays(f, -ERSATZ_RAND), b = addDays(l, ERSATZ_RAND), n = tageZwischen(a, b);
-  return n + (Math.ceil(n / 7) + 1) * 2 * ERSATZ_WEITE_SONNTAG + feiertageIn(m, a, b) * 2 * ERSATZ_WEITE_FEIERTAG;
+  const laender = memo(m, "pfLaenderKey", () => laenderDes(m).slice().sort().join(","));
+  const ck = `${laender}|${f}|${l}`;
+  let v = ERSATZ_AUFWAND_CACHE.get(ck);
+  if (v === undefined) {
+    const a = addDays(f, -ERSATZ_RAND), b = addDays(l, ERSATZ_RAND), n = tageZwischen(a, b);
+    v = n + (Math.ceil(n / 7) + 1) * 2 * ERSATZ_WEITE_SONNTAG + feiertageIn(m, a, b) * 2 * ERSATZ_WEITE_FEIERTAG;
+    if (ERSATZ_AUFWAND_CACHE.size > 4096) ERSATZ_AUFWAND_CACHE.clear();
+    ERSATZ_AUFWAND_CACHE.set(ck, v);
+  }
+  return v;
 };
 
 /**
@@ -445,17 +482,61 @@ export function planbefundeNeu(vorher, p, d, da, leisten, stand, merk) {
     if (b) return { tag: d, regel: "sonntagsfrei", text: b.text };
   }
   if (!arbeitNeu) return null;
-  let ersatz = sonntag || !!feiertagFuer(vorher, d, p);
-  for (let i = -ERSATZ_WEITE_FEIERTAG; i <= ERSATZ_WEITE_FEIERTAG && !ersatz; i++) {
-    if (!i) continue;
-    const t = addDays(d, i);
-    if (((dow(t) === 6 && Math.abs(i) <= ERSATZ_WEITE_SONNTAG) || feiertagFuer(vorher, t, p)) && aV(t)) ersatz = true;
+  const einLand = memo(vorher, "pfEinLand", () => {
+    const l0 = vorher && vorher.bundesland;
+    if (!Array.isArray(vorher && vorher.standorte) || vorher.standorte.length === 0) return l0 || null;
+    for (const s of vorher.standorte) if (s && s.bundesland && s.bundesland !== l0) return null;
+    return l0 || null;
+  });
+  const dNr = einLand ? tagNr(d) : NaN;
+  let claimNrs = null;
+  if (einLand && Number.isInteger(dNr)) {
+    const minNr = dNr - ERSATZ_WEITE_FEIERTAG;
+    const maxNr = dNr + ERSATZ_WEITE_FEIERTAG;
+    const minStr = tagAus(minNr);
+    const maxStr = tagAus(maxNr);
+    const y1 = (minStr.charCodeAt(0) - 48) * 1000 + (minStr.charCodeAt(1) - 48) * 100 + (minStr.charCodeAt(2) - 48) * 10 + (minStr.charCodeAt(3) - 48);
+    const y2 = (maxStr.charCodeAt(0) - 48) * 1000 + (maxStr.charCodeAt(1) - 48) * 100 + (maxStr.charCodeAt(2) - 48) * 10 + (maxStr.charCodeAt(3) - 48);
+    const ft1 = feiertage(y1, einLand);
+    const ft2 = y2 !== y1 ? feiertage(y2, einLand) : null;
+    claimNrs = [];
+    if (sonntag || !!ft1[d] || (ft2 && !!ft2[d])) claimNrs.push(dNr);
+    const sStart = dNr - ERSATZ_WEITE_SONNTAG;
+    const sRem = (6 - ((((sStart + 3) % 7) + 7) % 7) + 7) % 7;
+    for (let c = sStart + sRem; c <= dNr + ERSATZ_WEITE_SONNTAG; c += 7) {
+      if (c !== dNr && aV(tagAus(c))) claimNrs.push(c);
+    }
+    const fKeys = ft2 ? [...Object.keys(ft1), ...Object.keys(ft2)] : Object.keys(ft1);
+    for (let fi = 0; fi < fKeys.length; fi++) {
+      const hStr = fKeys[fi];
+      const hNr = tagNr(hStr);
+      if (hNr !== dNr && hNr >= minNr && hNr <= maxNr && aV(hStr)) claimNrs.push(hNr);
+    }
+    if (claimNrs.length === 0) return null;
+  } else {
+    let ersatz = sonntag || !!feiertagFuer(vorher, d, p);
+    for (let i = -ERSATZ_WEITE_FEIERTAG; i <= ERSATZ_WEITE_FEIERTAG && !ersatz; i++) {
+      if (!i) continue;
+      const t = addDays(d, i);
+      if (((dow(t) === 6 && Math.abs(i) <= ERSATZ_WEITE_SONNTAG) || feiertagFuer(vorher, t, p)) && aV(t)) ersatz = true;
+    }
+    if (!ersatz) return null;
   }
-  if (!ersatz) return null;
   const ansichten = monateUm(d);
   const mAlt = merk && merk.alt ? merk.alt : null;
-  if (!leisten(ansichten.reduce((s, [f, l]) => s + ((mNeu && mNeu.ersatz.has(f) ? 0 : 1) + (mAlt && mAlt.has(f) ? 0 : 1)) * ersatzAufwandAnsicht(vorher, f, l), 0))) return "aufwand";
-  for (const [f, l] of ansichten) {
+  const zielAnsichten = claimNrs === null ? ansichten : ansichten.filter(([f, l]) => {
+    const wVon = tagNr(f) - ERSATZ_RAND;
+    const wBis = tagNr(l) + ERSATZ_RAND;
+    for (let ci = 0; ci < claimNrs.length; ci++) {
+      const c = claimNrs[ci];
+      if (c >= wVon && c <= wBis) return true;
+    }
+    if (merk && merk.neuAus && mAlt && mAlt.has(f)) merk.neuAus.set(f, mAlt.get(f));
+    return false;
+  });
+  if (!zielAnsichten.length) return null;
+  if (!leisten(zielAnsichten.reduce((s, [f, l]) => s + ((mNeu && mNeu.ersatz.has(f) ? 0 : 1) + (mAlt && mAlt.has(f) ? 0 : 1)) * ersatzAufwandAnsicht(vorher, f, l), 0))) return "aufwand";
+  for (const [f, l] of zielAnsichten) {
     let alt = mAlt ? mAlt.get(f) : undefined;
     if (!alt) { alt = new Set(ersatzruheBefunde(vorher, p, f, l, aV).map((b) => b.datum)); if (mAlt) mAlt.set(f, alt); }
     let liste = mNeu ? mNeu.ersatz.get(f) : undefined;
@@ -702,7 +783,7 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
       const k = kn.kto;
       kontenMap.set(x.id, k);
       if (k !== null) konten.push(k);
-      const nj = kn.nacht !== null ? kn.nacht : nachtJahr(m, x, jahr).anzahl;
+      const nj = kn.nacht !== null ? kn.nacht : nachtJahr(m, x, jahr, kontoOpt).anzahl;
       nachtMap.set(x.id, nj);
       if (nj !== null) { nachtSum += nj; nachtCount++; }
     }
@@ -717,7 +798,7 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
      Planer) setzt dort nichts; unlesbare Karte: niemand (fail closed, anheften.mjs). Eine manuelle Änderung hebt die Anheftung auf (Server). */
   const anh = anheftungenLesen(m);
   const out = [];
-  const branchenVorab = {
+  const branchenVorab = (opt && opt.branchenVorab) || (ctx && ctx.branchenVorab) || {
     bdIndexByM: bdIndex ? new Map([[m, bdIndex]]) : new Map(),
     rotationByM: new Map(),
     pflegeIdxByM: new Map(),
@@ -726,8 +807,12 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
     maschinenIdxByM: new Map(),
     aktivByM: new Map(),
   };
+  if (bdIndex && branchenVorab.bdIndexByM && !branchenVorab.bdIndexByM.has(m)) branchenVorab.bdIndexByM.set(m, bdIndex);
   const befOpt = { vorgabenBudget, vorgabenAutomatisch, nachtraege, bdIndex, daById, branchenVorab };
-  for (const p of [...m.personen].sort((a, b2) => (String(a.id) < String(b2.id) ? -1 : String(a.id) > String(b2.id) ? 1 : 0))) {
+  const personenListe = ctx && Array.isArray(ctx.personenSortiert) && ctx.personenSortiert.length === m.personen.length
+    ? ctx.personenSortiert
+    : [...m.personen].sort((a, b2) => (String(a.id) < String(b2.id) ? -1 : String(a.id) > String(b2.id) ? 1 : 0));
+  for (const p of personenListe) {
     const t = personTag(m, p, d);
     if (t.dienstId) continue;                      // hat bereits Dienst
     const bef = hindernisBefunde(m, p, d, da, befOpt);
@@ -754,7 +839,7 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
     if (passendeQuals.length) { punkte += 45 * passendeQuals.length;
       gruende.push(`bringt ${passendeQuals.map((q) => (qualById.get(q) || {}).kurz).join(", ")}`); }
     /* W11/P0-C: Additives Ranking aus Branchenmodul-Qualifikationen (Pflege, Maschine, Posten, Funktionsbereich). */
-    const modQual = modulQualScore(m, p, d, da, { qualGueltig, heute: heute() });
+    const modQual = modulQualScore(m, p, d, da, { qualGueltig, heute: heute(), aktiv: branchenVorab.aktivByM ? branchenVorab.aktivByM.get(m) || null : null });
     if (modQual.punkte) { punkte += modQual.punkte; for (const mg of modQual.gruende) gruende.push(mg); }
     /* Ohne Ist-Daten (Rollenschutz) gibt es kein Konto — dann keine Aussage dazu. */
     const relKto = typeof kto === "number" && Number.isFinite(kto) && Number.isFinite(median) ? kto - median : null;

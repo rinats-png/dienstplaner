@@ -317,6 +317,21 @@ function summe(m, p, tage) {
   return Math.round((p.wochenstunden / 5 * werktage + sonst) * 100) / 100;
 }
 
+const WERKTAGE_CACHE = new Map();
+function werktageImMonat(y, ym, tage, ftMap, land) {
+  const k = `${land || ""}|${ym}`;
+  let w = WERKTAGE_CACHE.get(k);
+  if (w !== undefined) return w;
+  const baseWt = dow(tage[0]);
+  w = 0;
+  for (let i = 0; i < tage.length; i++) {
+    if ((baseWt + i) % 7 < 5 && !ftMap[tage[i]]) w++;
+  }
+  if (WERKTAGE_CACHE.size > 4096) WERKTAGE_CACHE.clear();
+  WERKTAGE_CACHE.set(k, w);
+  return w;
+}
+
 /** Soll eines Monats nach dem Arbeitszeit- und Schichtmodell der Person (Kopf); ohne Modell Wochenstunden / 5 je Werktag ohne Feiertag. */
 export function sollMonat(m, p, ym) {
   const y = Number(ym.slice(0, 4));
@@ -337,8 +352,8 @@ export function sollMonat(m, p, ym) {
     if (ke.ok && (!p.eintritt || tag1 >= p.eintritt) && (!p.austritt || tagN <= p.austritt)
       && (!p.schichtdienstAb || tag1 >= p.schichtdienstAb || tagN < p.schichtdienstAb)) {
       const eid = ke.eid;
-      const ftMap = feiertage(y, landFuerEinheit(m, eid));
-      const baseWt = dow(tag1);
+      const land = landFuerEinheit(m, eid);
+      const ftMap = feiertage(y, land);
       const w = Number(p.wochenstunden);
       const e = eid ? findeEinheit(m, eid) : null;
       const zTage = m && m.zyklus && Array.isArray(m.zyklus.tage) && m.zyklus.tage.length ? m.zyklus.tage : null;
@@ -346,12 +361,10 @@ export function sollMonat(m, p, ym) {
         && p.imSchichtdienst !== false && (!p.schichtdienstAb || tag1 >= p.schichtdienstAb));
       if (!hatBetriebsFolge || !(Number.isFinite(w) && w > 0)) {
         /* Grundlage „werktage“ für den gesamten Monat. */
-        let werktage = 0;
-        for (let i = 0; i < n; i++) {
-          if ((baseWt + i) % 7 < 5 && !ftMap[tage[i]]) werktage++;
-        }
+        const werktage = werktageImMonat(y, ym, tage, ftMap, land);
         return Math.round((p.wochenstunden / 5 * werktage) * 100) / 100;
       }
+      const baseWt = dow(tag1);
       const tz = p.teilzeit && p.teilzeit.aktiv ? p.teilzeit : null;
       const wochentage = tz && tz.modus === "wochentage" ? (Array.isArray(tz.wochentage) ? tz.wochentage : []) : null;
       if (!tz || wochentage) {

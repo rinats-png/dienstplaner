@@ -14,7 +14,7 @@
    Betriebsvereinbarungen können strenger sein; deren Werte kommen aus den
    Einstellungen des Betriebs und überschreiben die Vorgaben.
    ========================================================================== */
-import { pad, iso, pISO, addDays, tagUTC, dow, toMin, dauer, zweiterAbschnittLage, ohneZeiten, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig } from "./schutzpruefung.mjs";
+import { pad, iso, pISO, addDays, tagUTC, tagNr, tagAus, dow, toMin, dauer, zweiterAbschnittLage, ohneZeiten, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig } from "./schutzpruefung.mjs";
 /* Die Schutzprüfung und ihre Zeit-Helfer stehen seit WP-11 in
    server/lib/schutzpruefung.mjs — eine Fassung für Oberfläche und Server. */
 export { pad, iso, pISO, addDays, dow, toMin, dauer, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig };
@@ -78,7 +78,11 @@ export const REGELSTAND = {
 /** Kurzform für Einträge, die den Stand mitführen. */
 export const regelstandKennung = () => REGELSTAND.version;
 
-export const between = (a, b) => Math.round((tagUTC(b) - tagUTC(a)) / 86400000);   // ohne Zeitzone (WP-22)
+export const between = (a, b) => {
+  const na = tagNr(a);
+  const nb = tagNr(b);
+  return Number.isInteger(na) && Number.isInteger(nb) ? nb - na : Math.round((tagUTC(b) - tagUTC(a)) / 86400000);
+};   // ohne Zeitzone (WP-22)
 export const dim_ = (y, m) => new Date(y, m + 1, 0).getDate();
 export const montag = (s) => addDays(s, -dow(s));
 
@@ -950,7 +954,76 @@ export const ERSATZ_TAGE_FEIERTAG = 56;     // § 11 Abs. 3 Satz 2
  * verbraucht ein Feiertag mit acht Wochen Spielraum den einen freien Tag,
  * den der Sonntag daneben zwingend gebraucht hätte.
  */
+const ER_SCRATCH_MAX = 4096 + 2 * ERSATZ_TAGE_FEIERTAG;
+const ER_ARBEIT_SCRATCH = new Int8Array(ER_SCRATCH_MAX);
+const ER_BELEGT_SCRATCH = new Uint8Array(ER_SCRATCH_MAX);
+let erScratchAktiv = false;
+
 export function ersatzruhetage(hatDienst, istFeiertag, von, bis) {
+  const nVon = tagNr(von);
+  const nBis = tagNr(bis);
+  const len = nBis - nVon + 1;
+  if (Number.isInteger(nVon) && Number.isInteger(nBis) && len > 0 && len <= 4000) {
+    const OFF = ERSATZ_TAGE_FEIERTAG - 1;
+    const gesamt = len + 2 * OFF;
+    const basisNr = nVon - OFF;
+    const basisDow = (((basisNr + 3) % 7) + 7) % 7;
+    const nutztScratch = !erScratchAktiv && gesamt <= ER_SCRATCH_MAX;
+    const arbeit = nutztScratch ? ER_ARBEIT_SCRATCH : new Int8Array(gesamt);
+    const belegtFlag = nutztScratch ? ER_BELEGT_SCRATCH : new Uint8Array(gesamt);
+    if (nutztScratch) {
+      erScratchAktiv = true;
+      arbeit.fill(-1, 0, gesamt);
+      belegtFlag.fill(0, 0, gesamt);
+    } else {
+      arbeit.fill(-1);
+    }
+    try {
+      const getArbeit = (idx) => {
+        let v = arbeit[idx];
+        if (v === -1) { v = hatDienst(tagAus(basisNr + idx)) ? 1 : 0; arbeit[idx] = v; }
+        return v === 1;
+      };
+      const anspruch = [];
+      const endeIdx = OFF + len;
+      for (let idx = OFF; idx < endeIdx; idx++) {
+        if (!getArbeit(idx)) continue;
+        const sonntag = (basisDow + idx) % 7 === 6;
+        const datum = tagAus(basisNr + idx);
+        const feiertag = istFeiertag(datum);
+        if (!sonntag && !feiertag) continue;
+        /* Ein Feiertag, der auf einen Sonntag fällt, ist ein Sonntag — die
+           kürzere Frist gilt. */
+        anspruch.push({ idx, datum, art: sonntag ? "sonntag" : "feiertag",
+          frist: sonntag ? ERSATZ_TAGE_SONNTAG : ERSATZ_TAGE_FEIERTAG });
+      }
+      if (!anspruch.length) return { offen: [], belegt: [] };
+      if (anspruch.length > 1) {
+        anspruch.sort((a, b) => (a.frist - b.frist) || (a.idx - b.idx));
+      }
+      const belegtIdxs = [];
+      const offen = [];
+      for (let ai = 0; ai < anspruch.length; ai++) {
+        const a = anspruch[ai];
+        const weite = a.frist - 1;
+        let gefunden = -1;
+        for (let abstand = 1; abstand <= weite; abstand++) {
+          let idx = a.idx + abstand;
+          if (!belegtFlag[idx] && (basisDow + idx) % 7 !== 6 && !getArbeit(idx)) { gefunden = idx; break; }
+          idx = a.idx - abstand;
+          if (!belegtFlag[idx] && (basisDow + idx) % 7 !== 6 && !getArbeit(idx)) { gefunden = idx; break; }
+        }
+        if (gefunden >= 0) { belegtFlag[gefunden] = 1; belegtIdxs.push(gefunden); }
+        else offen.push({ datum: a.datum, art: a.art, frist: a.frist });
+      }
+      if (belegtIdxs.length > 1) belegtIdxs.sort((x, y) => x - y);
+      const belegt = new Array(belegtIdxs.length);
+      for (let i = 0; i < belegtIdxs.length; i++) belegt[i] = tagAus(basisNr + belegtIdxs[i]);
+      return { offen, belegt };
+    } finally {
+      if (nutztScratch) erScratchAktiv = false;
+    }
+  }
   const anspruch = [];
   for (let d = von; d <= bis; d = addDays(d, 1)) {
     if (!hatDienst(d)) continue;

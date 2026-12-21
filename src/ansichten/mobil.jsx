@@ -1330,7 +1330,7 @@ export function MWuensche({ sitz, akt }) {
             <span style={{ fontSize: 12, color: vergangen ? C.aus : C.dim, ...NUM }}>{Number(d.slice(8))}</span>{" "}
             {w ? <span style={{ fontSize: 13, fontWeight: 700, display: "flex", alignItems: "center", color: w.art === "moechte" ? C.ok : C.warn }}>
               {w.art === "moechte" ? <><Icon n="haken" size={13} strokeWidth={2.4} /><span className="nurLeser">möchte arbeiten</span></> : <><Icon n="x" size={13} strokeWidth={2.4} /><span className="nurLeser">lieber nicht</span></>}</span>
-              : da && <span style={{ fontSize: 9.5, color: lesbar(da.farbe), fontWeight: 700 }}>{da.kurz}</span>}
+              : da && <span style={{ fontSize: 11, color: lesbar(da.farbe, 5.5), fontWeight: 700, ...NUM }}>{da.kurz}</span>}
           </div>);
       })}
     </div>

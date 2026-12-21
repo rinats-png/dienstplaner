@@ -24,8 +24,8 @@ export const heute = () => (fest !== null ? fest : uhrTag());
    einer vollen Minute, gleiche Minute heißt gleicher Tag. */
 let minute = null, tagDerMinute = "";
 function uhrTag() {
-  const jetzt = new Date(), n = Math.floor(jetzt.getTime() / 60000);
-  if (n !== minute) { tagDerMinute = betriebstag(jetzt); minute = n; }
+  const ms = Date.now(), n = Math.floor(ms / 60000);
+  if (n !== minute) { tagDerMinute = betriebstag(new Date(ms)); minute = n; }
   return tagDerMinute;
 }
 

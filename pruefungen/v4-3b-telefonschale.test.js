@@ -66,6 +66,7 @@ import { ohneCr12LegacyCss } from "./cr12-legacy-css-nachtrag.mjs";   // CR-12-A
 import { ohneFcColormixRest } from "./fc-colormix-rest-nachtrag.mjs";   // FC-P2-COLORMIX-REST: @supports-Wächter für color-mix() in gestalt/stil.js
 import { ohneCr04Vis } from "./cr04-vis-nachtrag.mjs";   // 20.12.: CR-04-VIS Tauschbörse-Platzhalter ohne Dienst, 1 Stelle, Kommentar dort
 import { ohneW4VisPolish } from "./w4-vis-polish-nachtrag.mjs";   // W4-VIS-POLISH (B4 mob-* + W3B-E2E-1)
+import { ohneW12VisB7B9 } from "./w12-vis-b7-b9-nachtrag.mjs";   // W12-VIS-B7-B9-FIX (B8 mob-blatt-wuensche)
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -489,7 +490,7 @@ const NACHTRAG_C15_WUENSCHE_KONTRAST = [
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
-  let rohAktuell = ohneW4VisPolish(MOBIL, lies(MOBIL));
+  let rohAktuell = ohneW4VisPolish(MOBIL, ohneW12VisB7B9(MOBIL, lies(MOBIL)));
   for (const [neu, alt] of NACHTRAG_C15_WUENSCHE_KONTRAST) {
     if (rohAktuell.split(neu).length !== 2) throw new Error("Nachtrag C15 Wuensche Kontrast nicht genau einmal: " + neu.slice(0, 60));
     rohAktuell = rohAktuell.replace(neu, () => alt);

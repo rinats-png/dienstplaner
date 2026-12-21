@@ -397,3 +397,15 @@ html[data-v4-app] .unterleiste nav[aria-label="Ansichten in Betreiberkonsole"]::
     padding-bottom: calc(92px + env(safe-area-inset-bottom));
   }
 }
+
+/* VISB7-F04: Aufgeklapptes TarifwechselFormular als eigene Zeile unter der Mandanten-Kopfzeile umbrechen. */
+.c15-bm-seite .karte > div:first-child > div:last-child:has(> section[aria-label^="Tarifwechsel "]) {
+  flex-basis: 100%;
+}
+
+.c15-bm-seite .karte > div:first-child > div:last-child > section[aria-label^="Tarifwechsel "] {
+  width: 100%;
+  max-width: 460px;
+  margin-top: 6px;
+  order: 10;
+}

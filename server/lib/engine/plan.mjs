@@ -48,6 +48,28 @@ export function istLaufCacheSetzen(stand, state) {
 export function istLaufCacheLesen(stand) {
   return _istLauf.get(stand) || null;
 }
+/** Optionaler Lauf-Cache für personTag (nur von planer.mjs bei !hatPosten && !sichtEntwuerfe gesetzt):
+    { basis: Map<person, Map<day, { aktiv: boolean, plan: any, abw: any, resNoAb: any }>>,
+      abByPerson: Map<any, Map<string, any>>,
+      hasOverride: boolean, overridePid: any, overrideDay: string, overrideVal: any } */
+const _ptagLauf = new WeakMap();
+const AB_FLYWEIGHT = new Map();
+const abFlyweight = (ab) => {
+  let r = AB_FLYWEIGHT.get(ab);
+  if (!r) {
+    r = Object.freeze({ dienstId: ab === "-" ? null : ab, plan: null, abweichung: ab, abwesenheit: null, quelle: "abweichung" });
+    if (AB_FLYWEIGHT.size > 512) AB_FLYWEIGHT.clear();
+    AB_FLYWEIGHT.set(ab, r);
+  }
+  return r;
+};
+export function ptagLaufCacheSetzen(stand, state) {
+  if (state) _ptagLauf.set(stand, state);
+  else _ptagLauf.delete(stand);
+}
+export function ptagLaufCacheLesen(stand) {
+  return _ptagLauf.get(stand) || null;
+}
 export function cache(m) { let c = _c.get(m); if (!c) { c = { map: new Map(), abs: null, posten: new Map(), ptag: new WeakMap(), postenQuelle: undefined, bdIndex: null, daById: null, nachtIds: null }; _c.set(m, c); } return c; }
 export const daByIdFuer = (m) => {
   const c = cache(m);
@@ -140,6 +162,65 @@ export function abwesenheitAm(m, pid, d) {
    derselben Planrechnung ein. Hier nur der Zwischenspeicher je Bestand. */
 export const postenBesatzung = (m, eid, d, pid) => postenBesatzungRechnen(m, eid, d, pid, cache(m).posten);
 export function personTag(m, p, d) {
+  const lauf = _ptagLauf.get(m);
+  if (lauf !== undefined) {
+    const laufBasis = lauf.basis;
+    let pMap = laufBasis.get(p);
+    let base;
+    if (pMap !== undefined) {
+      base = pMap.get(d);
+    } else {
+      pMap = new Map();
+      laufBasis.set(p, pMap);
+    }
+    if (base === undefined) {
+      const aktiv = imDienst(p, d);
+      if (!aktiv) {
+        base = { aktiv: false, plan: null, abw: null, resNoAb: EXTERN_RES };
+      } else {
+        let abw = null;
+        const abs = cache(m).abs || absIdx(m);
+        const l = abs.size ? abs.get(p.id) : undefined;
+        if (l) {
+          let abwRang = -1;
+          for (let i = 0; i < l.length; i += 1) {
+            const a = l[i];
+            if (a.von <= d && a.bis >= d) {
+              const r = abwArt(a.art).rang;
+              if (!abw || r > abwRang) { abw = a; abwRang = r; }
+            }
+          }
+        }
+        const plan = planDienst(m, p, d, einheitAm(p, d));
+        const resNoAb = !abw
+          ? planFlyweight(plan)
+          : { dienstId: null, plan, abweichung: null, abwesenheit: abw, quelle: "plan" };
+        base = { aktiv: true, plan, abw, resNoAb };
+      }
+      if (pMap.size >= 1024) {
+        const aeltester = pMap.keys().next().value;
+        if (aeltester !== undefined) pMap.delete(aeltester);
+      }
+      pMap.set(d, base);
+    }
+    if (!base.aktiv) return EXTERN_RES;
+    let ab;
+    if (lauf.hasOverride && d === lauf.overrideDay && p.id === lauf.overridePid) {
+      ab = lauf.overrideVal;
+    } else {
+      const pAb = lauf.abByPerson.get(p.id);
+      ab = pAb !== undefined ? pAb.get(d) : undefined;
+    }
+    if (ab === undefined) return base.resNoAb;
+    if (!base.abw && base.plan === null) return abFlyweight(ab);
+    return {
+      dienstId: base.abw ? null : (ab === "-" ? null : ab),
+      plan: base.plan,
+      abweichung: ab,
+      abwesenheit: base.abw,
+      quelle: "abweichung",
+    };
+  }
   const c = cache(m);
   const aktiv = imDienst(p, d);
   const sicht = m.sichtEntwuerfe || null;
@@ -150,7 +231,7 @@ export function personTag(m, p, d) {
   let abw = null;
   if (aktiv) {
     const abs = c.abs || absIdx(m);
-    const l = abs.get(p.id);
+    const l = abs.size ? abs.get(p.id) : undefined;
     if (l) {
       let abwRang = -1;
       for (let i = 0; i < l.length; i += 1) {
@@ -756,7 +837,7 @@ export function kontoZeitraum(m, p, ym, stichtag = heute()) {
  * Anfang des Kontos im Jahr `jahr` (E-KONTO-3 A, stundenkonto-uebertrag.mjs) — null, wenn der Vorjahressaldo nicht
  * rechenbar ist (Rollenschutz, fehlender Abschluss, nach dem Löschlauf fehlende Plandaten eines offenen Vorjahres).
  */
-export function kontoJahresAnfang(m, p, jahr) {
+export function kontoJahresAnfang(m, p, jahr, opt) {
   return memo(m, `kja|${p.id}|${jahr}`, () => jahresAnfang(m, p, jahr, (vj) => {
     const dez = `${vj}-12`;
     /* Ein offener Dezember rechnet live; liegt sein Jahr (teils) vor dem schon geräumten Zeitraum, fehlen Plandaten — dann nicht geschätzt. */
@@ -764,7 +845,7 @@ export function kontoJahresAnfang(m, p, jahr) {
       const g = geraeumtVor(m);
       if (g && kontoAbAus(kontobasis(m, dez), vj) < g) return null;
     }
-    return kontoRechnen(m, p, dez, null);
+    return kontoRechnen(m, p, dez, null, opt);
   }));
 }
 function kontoRechnen(m, p, ym, stichtag, opt) {
@@ -790,7 +871,7 @@ function kontoRechnen(m, p, ym, stichtag, opt) {
     const neustart = neustartIm(p, basisAb, bis);
     const ab = neustart || basisAb;
     if (ab > bis) return null;
-    const anfang = neustart ? { anfang: 0 } : kontoJahresAnfang(m, p, Number(ym.slice(0, 4)));
+    const anfang = neustart ? { anfang: 0 } : kontoJahresAnfang(m, p, Number(ym.slice(0, 4)), opt);
     if (!anfang) return null;
     let d = anfang.anfang;
     for (let k = ab.slice(0, 7); k <= bis.slice(0, 7); k = naechsterMonat(k)) {
@@ -947,7 +1028,11 @@ export function kontoUndNacht(m, p, ym, jahr, opt) {
   const kto = ktoNull ? null : Math.round((d + buchungenSumme(p, ab, ende)) * 10) / 10;
   return { kto, nacht: nachtNull ? null : nSum };
 }
-const naechsterMonat = (k) => { const [j, mo] = k.split("-").map(Number); return mo === 12 ? `${j + 1}-01` : `${j}-${pad(mo + 1)}`; };
+const naechsterMonat = (k) => {
+  const j = (k.charCodeAt(0) - 48) * 1000 + (k.charCodeAt(1) - 48) * 100 + (k.charCodeAt(2) - 48) * 10 + (k.charCodeAt(3) - 48);
+  const mo = (k.charCodeAt(5) - 48) * 10 + (k.charCodeAt(6) - 48);
+  return mo === 12 ? `${j + 1}-01` : `${j}-${mo + 1 < 10 ? `0${mo + 1}` : mo + 1}`;
+};
 /* ------------------------------ Ist-Erfassung ---------------------------- */
 /** Tatsächliche Dauer eines Dienstes: erfasste Zeit schlägt die geplante. */
 /* Diese Stelle ist der Engpass für alle geleisteten Stunden — Stundenkonto,
