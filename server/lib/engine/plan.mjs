@@ -70,7 +70,7 @@ export function ptagLaufCacheSetzen(stand, state) {
 export function ptagLaufCacheLesen(stand) {
   return _ptagLauf.get(stand) || null;
 }
-export function cache(m) { let c = _c.get(m); if (!c) { c = { map: new Map(), abs: null, posten: new Map(), ptag: new WeakMap(), postenQuelle: undefined, bdIndex: null, daById: null, nachtIds: null }; _c.set(m, c); } return c; }
+export function cache(m) { let c = _c.get(m); if (!c) { c = { map: new Map(), abs: null, posten: new Map(), ptag: new WeakMap(), postenQuelle: undefined, bdIndex: null, daById: null, einheitById: null, nachtIds: null, erfRef: undefined, erfZeuge: undefined, abwRef: undefined, abwZeuge: undefined }; _c.set(m, c); } return c; }
 export const daByIdFuer = (m) => {
   const c = cache(m);
   if (!c.daById) {
@@ -83,6 +83,19 @@ export const daByIdFuer = (m) => {
     c.daById = map;
   }
   return c.daById;
+};
+const einheitByIdFuer = (m) => {
+  const c = cache(m);
+  if (!c.einheitById) {
+    const map = new Map();
+    const list = Array.isArray(m && m.einheiten) ? m.einheiten : [];
+    for (let i = 0; i < list.length; i += 1) {
+      const x = list[i];
+      if (x && !map.has(x.id)) map.set(x.id, x);
+    }
+    c.einheitById = map;
+  }
+  return c.einheitById;
 };
 const postenQuelleFuer = (m) => {
   const c = cache(m);
@@ -358,8 +371,20 @@ function monatTagePlan(ym, y, mo) {
   }
   return tage;
 }
-const istObjLeer = (obj) => {
-  for (const k in obj) if (Object.prototype.hasOwnProperty.call(obj, k)) return false;
+const istObjLeerGecacht = (c, obj, refFeld, zeugeFeld) => {
+  if (!obj || typeof obj !== "object") return true;
+  if (c[refFeld] === obj && c[zeugeFeld] !== undefined && Object.prototype.hasOwnProperty.call(obj, c[zeugeFeld])) return false;
+  for (const k in obj) {
+    if (Object.prototype.hasOwnProperty.call(obj, k)) {
+      c[refFeld] = obj;
+      c[zeugeFeld] = k;
+      return false;
+    }
+  }
+  if (c[refFeld] === obj) {
+    c[refFeld] = undefined;
+    c[zeugeFeld] = undefined;
+  }
   return true;
 };
 export function istStunden(m, p, ym, opt) {
@@ -394,7 +419,7 @@ export function istStunden(m, p, ym, opt) {
     const tagN = tage[n - 1];
     const fm = eingefrorenerMonat(m, p, ym);
     const erfassung = m.erfassung && typeof m.erfassung === "object" ? m.erfassung : null;
-    const skipErf = !erfassung || (erfMonate ? !erfMonate.has(`${p.id}|${ym}`) : istObjLeer(erfassung));
+    const skipErf = !erfassung || (erfMonate ? !erfMonate.has(`${p.id}|${ym}`) : istObjLeerGecacht(c, erfassung, "erfRef", "erfZeuge"));
     const hatPosten = postenQuelleFuer(m).size > 0;
     const sicht = m.sichtEntwuerfe || null;
     const tz = p.teilzeit;
@@ -436,14 +461,7 @@ export function istStunden(m, p, ym, opt) {
         const eintritt = p.eintritt;
         const austritt = p.austritt;
         const gesperrt = eintritt === null || eintritt === "" || p.status === "gesperrt";
-        const einheitList = Array.isArray(m.einheiten) ? m.einheiten : null;
-        let einheit = null;
-        if (eid && einheitList) {
-          for (let i = 0; i < einheitList.length; i += 1) {
-            const x = einheitList[i];
-            if (x && x.id === eid) { einheit = x; break; }
-          }
-        }
+        const einheit = eid ? (einheitByIdFuer(m).get(eid) || null) : null;
         let zTage = einheit && !einheit.pool && m.zyklus && Array.isArray(m.zyklus.tage) && m.zyklus.tage.length
           && typeof m.anker === "string" && !p.springer && p.imSchichtdienst !== false
           && (!p.schichtdienstAb || tag1 >= p.schichtdienstAb) ? m.zyklus.tage : null;
@@ -463,7 +481,7 @@ export function istStunden(m, p, ym, opt) {
         if (!gesperrt) {
           const skipAbw = !abMap || typeof abMap !== "object"
             || !!(abwMonate && !abwMonate.has(`${p.id}|${ym}`))
-            || (lauf && lauf.abwLeerImMonat ? lauf.abwLeerImMonat(p.id, ym) : (!abwMonate && istObjLeer(abMap)));
+            || (lauf && lauf.abwLeerImMonat ? lauf.abwLeerImMonat(p.id, ym) : (!abwMonate && istObjLeerGecacht(c, abMap, "abwRef", "abwZeuge")));
           const vollMonat = (!eintritt || eintritt <= tag1) && (!austritt || austritt >= tagN);
           const wtList = tzModus === "wochentage" ? (tz.wochentage || []) : null;
           if ((!tzAktiv || tzModus === "wochentage") && skipAbw && skipErf && !hatAbwImMonat && zTage && vollMonat) {
@@ -998,9 +1016,8 @@ export function kontoUndNacht(m, p, ym, jahr, opt) {
   const tz = p.teilzeit;
   const tzAktiv = !!(tz && tz.aktiv);
   const tzWtList = tzAktiv && tz.modus === "wochentage" ? (tz.wochentage || []) : null;
-  const erfLeer = !m.erfassung || (typeof m.erfassung === "object" && istObjLeer(m.erfassung));
   const erfMonate = opt && opt.erfMonate ? opt.erfMonate : null;
-  const kannClean = (erfLeer || !!erfMonate) && !m.sichtEntwuerfe && postenQuelleFuer(m).size === 0
+  const kannClean = (!!erfMonate || !m.erfassung || (typeof m.erfassung === "object" && istObjLeerGecacht(cache(m), m.erfassung, "erfRef", "erfZeuge"))) && !m.sichtEntwuerfe && postenQuelleFuer(m).size === 0
     && !hatServerFolge(p) && (!tzAktiv || tzWtList !== null)
     && (!Array.isArray(p.unterbrechungen) || p.unterbrechungen.length === 0)
     && !p.springer && p.imSchichtdienst !== false && p.status !== "gesperrt"

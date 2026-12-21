@@ -468,4 +468,67 @@ describe("W14-REQ042-ERSATZ-PERF — Exakte Äquivalenz", () => {
       expect(jeTag ? jeTag.size : 0).toBeLessThan(20);
     }
   });
+
+  it("istObjLeerGecacht: 0 Stale-Reads bei Object.create(null), In-Place-Einfügen, Zeugen-Löschung und Referenztausch", () => {
+    mitTagesdatum(HEUTE, () => {
+      const m = makeRandomBetrieb(8801, { personenAnzahl: 6, erfassungMode: "empty" });
+      m.abwesenheiten = [];
+      m.abweichungen = {};
+      for (const p of m.personen) {
+        delete p.teilzeit;
+        p.eintritt = "2024-01-01";
+        delete p.austritt;
+        p.einheitId = "e1";
+        p.zugehoerigkeit = [{ ab: "2024-01-01", einheitId: "e1" }];
+      }
+      // 1) Initial leer -> Ergebnis p0 gecacht; In-Place-Einfügen in m.erfassung & m.abweichungen auf frischen Personen muss sofort wirken.
+      const baseP0 = istStunden(m, m.personen[0], "2027-02");
+      expect(baseP0).toEqual(istStundenReferenz(structuredClone(m), m.personen[0], "2027-02"));
+      const kErf = `${m.personen[1].id}|2027-02-02`;
+      m.erfassung[kErf] = { start: "06:00", ende: "16:00", pause: 30, bestaetigt: true };
+      const rP1 = istStunden(m, m.personen[1], "2027-02");
+      expect(rP1).toEqual(istStundenReferenz(structuredClone(m), m.personen[1], "2027-02"));
+      expect(rP1.erfasst).toBeGreaterThanOrEqual(1);
+      expect(cache(m).erfZeuge).toBe(kErf);
+
+      const kAbw = `${m.personen[2].id}|2027-02-03`;
+      m.abweichungen[kAbw] = "-";
+      const rP2 = istStunden(m, m.personen[2], "2027-02");
+      expect(rP2).toEqual(istStundenReferenz(structuredClone(m), m.personen[2], "2027-02"));
+      expect(cache(m).abwZeuge).toBe(kAbw);
+
+      // 2) Zeugen-Schlüssel in place löschen (bei weiterem Eintrag & bis leer) -> kein Stale-Read.
+      const kErf2 = `${m.personen[3].id}|2027-02-04`;
+      m.erfassung[kErf2] = { start: "06:00", ende: "17:00", pause: 30, bestaetigt: true };
+      delete m.erfassung[kErf];
+      const rP3 = istStunden(m, m.personen[3], "2027-02");
+      expect(rP3).toEqual(istStundenReferenz(structuredClone(m), m.personen[3], "2027-02"));
+      expect(cache(m).erfZeuge).toBe(kErf2);
+
+      delete m.erfassung[kErf2];
+      delete m.abweichungen[kAbw];
+      const rP4 = istStunden(m, m.personen[4], "2027-02");
+      expect(rP4).toEqual(istStundenReferenz(structuredClone(m), m.personen[4], "2027-02"));
+      expect(cache(m).erfZeuge).toBeUndefined();
+      expect(cache(m).abwZeuge).toBeUndefined();
+
+      // 3) Object.create(null) und Referenztausch auf leeres {}.
+      const erfNull = Object.create(null);
+      erfNull[`${m.personen[5].id}|2027-02-05`] = { ungeplant: true, start: "08:00", ende: "12:00", pause: 0, bestaetigt: true };
+      const abwNull = Object.create(null);
+      abwNull[`${m.personen[5].id}|2027-02-06`] = "S";
+      m.erfassung = erfNull;
+      m.abweichungen = abwNull;
+      const rP5 = istStunden(m, m.personen[5], "2027-02");
+      expect(rP5).toEqual(istStundenReferenz(structuredClone(m), m.personen[5], "2027-02"));
+
+      // Referenztausch auf {} bei neuer Person auf demselben Mandantenobjekt -> leer erkannt, exakt gleich zur Referenz.
+      const pNeu = { ...m.personen[0], id: "p-neu" };
+      m.personen.push(pNeu);
+      m.erfassung = {};
+      m.abweichungen = {};
+      const rNeu = istStunden(m, pNeu, "2027-02");
+      expect(rNeu).toEqual(istStundenReferenz(structuredClone(m), pNeu, "2027-02"));
+    });
+  });
 });
