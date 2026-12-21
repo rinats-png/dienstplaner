@@ -64,18 +64,12 @@ export function feiertage(y, land) {
   lastLand = land; lastYear = y; lastMap = h;
   return h;
 }
-/** Liest ein 4-stelliges Jahr direkt als Ganzzahl ohne slice/Number-Allokation. */
-function jahrAusIso(d) {
-  if (typeof d === "string" && d.length >= 4) {
-    const c0 = d.charCodeAt(0) - 48, c1 = d.charCodeAt(1) - 48, c2 = d.charCodeAt(2) - 48, c3 = d.charCodeAt(3) - 48;
-    if (c0 >= 0 && c0 <= 9 && c1 >= 0 && c1 <= 9 && c2 >= 0 && c2 <= 9 && c3 >= 0 && c3 <= 9) {
-      return c0 * 1000 + c1 * 100 + c2 * 10 + c3;
-    }
-  }
-  return Number(d.slice(0, 4));
-}
 /** Der Feiertag eines Tages in einem Land — oder null. */
+const ziff = (c) => c >= 48 && c <= 57;
 export const feiertag = (d, land) => {
-  if (typeof d !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
-  return feiertage(jahrAusIso(d), land)[d] || null;
+  if (typeof d !== "string" || d.length !== 10 || d.charCodeAt(4) !== 45 || d.charCodeAt(7) !== 45
+    || !ziff(d.charCodeAt(0)) || !ziff(d.charCodeAt(1)) || !ziff(d.charCodeAt(2)) || !ziff(d.charCodeAt(3))
+    || !ziff(d.charCodeAt(5)) || !ziff(d.charCodeAt(6)) || !ziff(d.charCodeAt(8)) || !ziff(d.charCodeAt(9))) return null;
+  const y = (d.charCodeAt(0) - 48) * 1000 + (d.charCodeAt(1) - 48) * 100 + (d.charCodeAt(2) - 48) * 10 + (d.charCodeAt(3) - 48);
+  return feiertage(y, land)[d] || null;
 };

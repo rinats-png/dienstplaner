@@ -184,10 +184,11 @@ import { anheftungenLesen, anheftungSperrt } from "./anheften.mjs";
 import { lueckenUrsache, budgetNeu } from "./luckenursache.mjs";
 import { neuesVorgabenBudget, vorgabenPlanFortschreiben } from "../vorgabenwirkung.mjs";
 import { VORGABEN_WIRKUNG_GRENZE } from "../vorgaben.mjs";
-import { besetzung, personTag, kontoPrognose, sollStunden, istStunden, abwesenheitAm, qualGueltig, cache as planSpeicher, istLaufCacheSetzen, istLaufCacheLesen } from "./plan.mjs";
+import { modulAktiv } from "../branchenmodule.mjs";
+import { besetzung, personTag, kontoPrognose, sollStunden, istStunden, abwesenheitAm, qualGueltig, daByIdFuer, cache as planSpeicher, istLaufCacheSetzen, istLaufCacheLesen, ptagLaufCacheSetzen, ptagLaufCacheLesen } from "./plan.mjs";
 import { sonntagsArbeit, fachkraftQuoteDienste, fachkraftQuoteLuecke, istFachkraftQuote } from "./befunde.mjs";
 import { dauer } from "../schutzpruefung.mjs";
-import { ersatzVorschlaege, hindernisBefunde, nachtJahr, stufeRang, verdraengt, folgeVorwaerts, planbefundeNeu, planbefundAufwandHoechst, planbefundAufwandMonat, PLANBEFUND_GRENZE, hindertVorschlag } from "./einsatz.mjs";
+import { ersatzVorschlaege, hindernisBefunde, nachtJahr, stufeRang, verdraengt, folgeVorwaerts, branchenVorabSetzen, planbefundeNeu, planbefundAufwandHoechst, planbefundAufwandMonat, PLANBEFUND_GRENZE, hindertVorschlag } from "./einsatz.mjs";
 import { verteilungAufwand, verteilungVorbereiten, verteilungBewerten, nachtZaehlen, nachtAm } from "./verteilung.mjs";
 import { wunschAufwand, wunschVorbereiten, wunschBewerten, wunschPerson, tageswunschAufwand, tageswunschVorbereiten, tageswunschBewerten, tageswunschPerson, tageswunschAn, tageswunschReihung } from "./wunsch.mjs";
 import { aktiveVorgaben } from "../vorgaben.mjs";
@@ -326,8 +327,9 @@ const leer = (m, ym, status, grund, startwert) => ({ status, grund, ym, startwer
     Vorab `leistenPlan(0)`: die Reserve der Nachprüfung im Budget der Planbefunde wird für JEDE neue Einteilung geprüft, auch wenn
     planbefundeNeu nichts anmeldet (z. B. Rufbereitschaft am Tag, Dienstwechsel ohne neuen Arbeitstag; Review #588): sonst läge der
     Verbrauch nach der Nachprüfung über der Grenze. Am Fachergebnis ändert das nichts (nur Budget leer ⇒ „aufwand“). */
-const vorwaerts = (vorher, p, d, da, leisten, stand, leistenPlan = leisten, merk = undefined) => {
+const vorwaerts = (vorher, p, d, da, leisten, stand, leistenPlan = leisten, merk = undefined, branchenVorab = undefined) => {
   if (!leistenPlan(0)) return "aufwand";
+  if (branchenVorab) branchenVorabSetzen(vorher, branchenVorab);
   const f = folgeVorwaerts(vorher, p, d, da, leisten, stand);
   if (f !== null) return f === "aufwand" ? f : "folgeVorwaerts";
   const z = planbefundeNeu(vorher, p, d, da, leistenPlan, stand, merk);
@@ -337,6 +339,31 @@ const vorwaerts = (vorher, p, d, da, leisten, stand, leistenPlan = leisten, merk
 /* verdraengt (Bestandspersonen eines Tags gegen den Bestand) liegt seit der Korrektur in planeMonat (WP-I5/I7, Review #577) in
    einsatz.mjs, damit planeMonat (Browser) und der Planer dieselbe Prüfung nutzen; hier unverändert weitergereicht. */
 export { verdraengt };
+
+function modulAktivSatz(m) {
+  return {
+    anlagenAn: modulAktiv(m, "anlagen"),
+    maschinenAn: modulAktiv(m, "maschinenqual"),
+    bereichsAn: modulAktiv(m, "bereichsplan"),
+    postenAn: modulAktiv(m, "posten"),
+    funktionAn: modulAktiv(m, "funktionsdienst"),
+    pflegeAn: modulAktiv(m, "pflegequal"),
+    bdAn: modulAktiv(m, "bereitschaftsdienst"),
+    geteiltAn: modulAktiv(m, "geteilterdienst"),
+    rotationAn: modulAktiv(m, "rotation"),
+  };
+}
+function neuesBranchenVorab() {
+  return {
+    bdIndexByM: new Map(),
+    rotationByM: new Map(),
+    pflegeIdxByM: new Map(),
+    anlagenIdxByM: new Map(),
+    anlagenBedarfByMD: new Map(),
+    maschinenIdxByM: new Map(),
+    aktivByM: new Map(),
+  };
+}
 
 /**
  * Nachprüfung (fail-closed): Jede eigene Einteilung auf dem fertigen Stand — ohne sie (Bestand dieses Tags wieder hergestellt) muss die
@@ -348,7 +375,9 @@ export { verdraengt };
 export function nachpruefen(m, stand, eigene, vorgabenBudget, o = {}) {
   const basis = (m && m.abweichungen) || {};
   const hat = Object.prototype.hasOwnProperty;
-  const opt = { vorgabenBudget, vorgabenAutomatisch: true };
+  const branchenVorab = o.branchenVorab || neuesBranchenVorab();
+  const aktivNach = branchenVorab.aktivByM.get(stand) || modulAktivSatz(m);
+  const opt = { vorgabenBudget, vorgabenAutomatisch: true, branchenVorab };
   /* Anheften: keine eigene Einteilung an einem angehefteten Tag (unlesbare Karte: keine besteht). */
   const anh = anheftungenLesen(m);
   let gesetz = 0, muss = 0, soll = 0, offenV = 0, durch = true, verdraengte = 0;
@@ -364,16 +393,34 @@ export function nachpruefen(m, stand, eigene, vorgabenBudget, o = {}) {
      fertige Plan — seine Arbeitstage, die Jahresbilanz der Sonntage und die Ersatzruhe je Monatsansicht werden je Person einmal gerechnet.
      Der Stand OHNE die Einteilung unterscheidet sich für die Person nur an diesem einen Tag (ein Tag hängt nur von den Einteilungen
      desselben Tags ab): alle anderen Tage kommen aus dem fertigen Plan. Am Ergebnis ändert das nichts. */
+  const daById = new Map(m.dienstarten.map((x) => [x.id, x]));
   const jePerson = new Map();
   const merkFuer = (p, d, ohne) => {
     let x = jePerson.get(p.id);
-    if (!x) { x = { arbeit: sonntagsArbeit(stand, p), neu: { ersatz: new Map(), sonntag: new Map() } }; jePerson.set(p.id, x); }
-    const amTag = sonntagsArbeit(ohne, p)(d), arbeit = x.arbeit;
+    if (!x) {
+      const cacheStand = new Map();
+      const arbeit = (t) => {
+        let v = cacheStand.get(t);
+        if (v === undefined) {
+          const pt = personTag(stand, p, t);
+          const dx = pt.dienstId ? daById.get(pt.dienstId) : null;
+          v = !pt.abwesenheit && !!dx && dx.form !== "ruf";
+          cacheStand.set(t, v);
+        }
+        return v;
+      };
+      x = { arbeit, neu: { ersatz: new Map(), sonntag: new Map() } };
+      jePerson.set(p.id, x);
+    }
+    const ptOhne = personTag(ohne, p, d);
+    const dxOhne = ptOhne.dienstId ? daById.get(ptOhne.dienstId) : null;
+    const amTag = !ptOhne.abwesenheit && !!dxOhne && dxOhne.form !== "ruf";
+    const arbeit = x.arbeit;
     return { arbeitVorher: (t) => (t === d ? amTag : arbeit(t)), neu: x.neu };
   };
+  const ptagLaufNach = stand ? ptagLaufCacheLesen(stand) : null;
   const ohneAb = stand && stand.abweichungen ? { ...stand.abweichungen } : {};
   const pById = new Map(m.personen.map((x) => [x.id, x]));
-  const daById = new Map(m.dienstarten.map((x) => [x.id, x]));
   for (const e of eigene) {
     const p = pById.get(e.personId);
     const da = daById.get(e.dienstId);
@@ -385,9 +432,12 @@ export function nachpruefen(m, stand, eigene, vorgabenBudget, o = {}) {
        nur der Schlüssel dieser Einteilung zurückgesetzt wird und danach wieder auf den Stand zurückgeht. Eine Kopie der ganzen Tabelle je
        Einteilung kostete bei 200 Personen und einem Jahr Verlauf (rund 12 000 Schlüssel) 3 bis 9 ms, bei 1 400 Einteilungen mehrere Sekunden
        am Stück (Befund der Messung messung-uebernahme-profil.mjs). Alle Prüfungen lesen die Tabelle noch in dieser Runde, behalten sie nicht. */
+    const ov = hat.call(basis, k) ? basis[k] : undefined;
     if (hat.call(basis, k)) ohneAb[k] = basis[k]; else delete ohneAb[k];
     try {
       const ohne = { ...stand, abweichungen: ohneAb };
+      branchenVorab.aktivByM.set(ohne, aktivNach);
+      if (ptagLaufNach) ptagLaufCacheSetzen(ohne, { basis: ptagLaufNach.basis, abByPerson: ptagLaufNach.abByPerson, hasOverride: true, overridePid: e.personId, overrideDay: e.datum, overrideVal: ov });
       if (personTag(ohne, p, e.datum).dienstId) { durch = false; continue; }
       for (const b of hindernisBefunde(ohne, p, e.datum, da, opt)) {
         if (stufeRang(b.stufe) >= 2) durch = false;
@@ -398,7 +448,7 @@ export function nachpruefen(m, stand, eigene, vorgabenBudget, o = {}) {
       }
       /* Vorwärts und Planbefunde: kein neuer Befund ab Achtung an späteren Tagen der Person, kein neuer Planbefund (Nachtdienste in Folge,
          § 11 ArbZG) durch diese Einteilung (Aufwand reserviert der Aufrufer). */
-      if (vorwaerts(ohne, p, e.datum, da, () => true, stand, undefined, merkFuer(p, e.datum, ohne)) !== null) durch = false;
+      if (vorwaerts(ohne, p, e.datum, da, () => true, stand, undefined, merkFuer(p, e.datum, ohne), branchenVorab) !== null) durch = false;
     } finally { ohneAb[k] = e.dienstId; }
   }
   return { durch, gesetz, muss, soll, offenV, verdraengte };
@@ -586,7 +636,30 @@ export function planeVorschlag(m, ym, opt = {}) {
      Nur `ym` trägt eine Personen-Revision im Int32Array; alle anderen 11 Monate bleiben rev=0 für den gesamten Lauf.
      `abwBasis`: exaktes Set der `(pid|ym)`-Paare in `m.abweichungen` (nur auf privatem `mBasis`-Klon gebunden —
      das Aufrufer-Objekt `m` bleibt unberührt, damit spätere In-Place-Mutationen außerhalb sicher sind). */
-  const istCacheAktiv = !m.dienstarten.some((x) => x && x.posten)
+  const hatPostenPlan = m.dienstarten.some((x) => x && x.posten);
+  const ptagBasis = !hatPostenPlan && !m.sichtEntwuerfe ? new Map() : null;
+  const branchenVorabPlan = neuesBranchenVorab();
+  const aktivPlan = modulAktivSatz(m);
+  const initAbByPerson = () => {
+    const abMap = new Map();
+    const b0 = m.abweichungen;
+    if (b0 && typeof b0 === "object") {
+      const idByStr = new Map(m.personen.map((p) => [String(p.id), p.id]));
+      for (const k of Object.keys(b0)) {
+        const sep = k.lastIndexOf("|");
+        if (sep <= 0) continue;
+        const pidStr = k.slice(0, sep);
+        const pid = idByStr.has(pidStr) ? idByStr.get(pidStr) : pidStr;
+        const tag = k.slice(sep + 1);
+        let pm = abMap.get(pid);
+        if (!pm) { pm = new Map(); abMap.set(pid, pm); }
+        pm.set(tag, b0[k]);
+      }
+    }
+    return abMap;
+  };
+  const ptagStart = ptagBasis ? { basis: ptagBasis, abByPerson: initAbByPerson(), hasOverride: false, overridePid: null, overrideDay: "", overrideVal: undefined } : null;
+  const istCacheAktiv = !hatPostenPlan
     && !m.erfassung && !m.sichtEntwuerfe
     && !m.personen.some((x) => !x || String(x.id).includes("|"));
   const istPIdx = istCacheAktiv ? new Map(m.personen.map((x, i) => [x.id, i])) : null;
@@ -622,13 +695,15 @@ export function planeVorschlag(m, ym, opt = {}) {
       istLaufCacheSetzen(stand, { ymPlan: ym, pIdx: istPIdx, revs, cache: istCache, abwLeerImMonat });
     }
   };
-  const mBasis = istCacheAktiv ? { ...m } : m;
+  const mBasis = istCacheAktiv || ptagBasis ? { ...m } : m;
+  if (ptagStart) ptagLaufCacheSetzen(mBasis, ptagStart);
   if (istCacheAktiv) {
     istLaufCacheSetzen(mBasis, { ymPlan: ym, pIdx: istPIdx, revs: new Int32Array(m.personen.length), cache: istCache, abwLeerImMonat: abwLeerBasis });
   }
 
   /* Ein Budget der Vorgaben für den ganzen Aufruf (wie planeMonat), Automatik. */
-  const ctx = { konten: new Map(), einspruenge: {}, nachtAnzahl: new Map(), vorgabenBudget: neuesVorgabenBudget(vorgabenAufwand, { aggregate: o.aggregate === true }), vorgabenAutomatisch: true };
+  const personenSortiert = [...m.personen].sort((a, b2) => (String(a.id) < String(b2.id) ? -1 : String(a.id) > String(b2.id) ? 1 : 0));
+  const ctx = { konten: new Map(), einspruenge: {}, nachtAnzahl: new Map(), vorgabenBudget: neuesVorgabenBudget(vorgabenAufwand, { aggregate: o.aggregate === true }), vorgabenAutomatisch: true, branchenVorab: branchenVorabPlan, personenSortiert };
   const jahr = y;
   for (const p of m.personen) { ctx.konten.set(p.id, kontoPrognose(mBasis, p, ym)); ctx.nachtAnzahl.set(p.id, nachtJahr(mBasis, p, jahr).anzahl); }
   for (const e of m.einspruenge || []) ctx.einspruenge[e.personId] = (ctx.einspruenge[e.personId] || 0) + 1;
@@ -637,7 +712,7 @@ export function planeVorschlag(m, ym, opt = {}) {
   ctx.mittelEinspruenge = m.personen.length ? (m.einspruenge || []).length / m.personen.length : 0;
   const nw = [...ctx.nachtAnzahl.values()].filter((k) => k !== null);
   ctx.nachtMittel = nw.length ? nw.reduce((a, b) => a + b, 0) / nw.length : 0;
-  const pruefOpt = { vorgabenBudget: ctx.vorgabenBudget, vorgabenAutomatisch: true };
+  const pruefOpt = { vorgabenBudget: ctx.vorgabenBudget, vorgabenAutomatisch: true, branchenVorab: branchenVorabPlan };
 
   /* Soll-orientierte Höchstzahl (Kopf). Je Person: `sollZahl` = so viele Dienste mittlerer Dauer, wie bis zum Monatssoll fehlen (höchstens
      anteilig nach den Tagen ohne Abwesenheit); `hoechstJe` = sollZahl + Mehrarbeit (maxProPerson, bei Teilzeit im Verhältnis des Solls,
@@ -787,7 +862,24 @@ export function planeVorschlag(m, ym, opt = {}) {
   const TAG_MERK = new WeakMap();
   const tagMerkVon = (stand) => { let t = TAG_MERK.get(stand); if (!t) { t = new Map(); TAG_MERK.set(stand, t); } return t; };
   /** „Arbeitet p am Tag t“ auf diesem Stand, mit den Zwischenergebnissen der Tage (für planbefundeNeu, `merk.arbeitVorher`). */
+  const besKeys = tage.map((x) => `bes|${x}`);
+  const daByIdPlan = !hatPostenPlan ? daByIdFuer(m) : null;
   const arbeitAuf = (stand, p) => {
+    if (!hatPostenPlan) {
+      const tm = tagMerkVon(stand);
+      let pm = tm.get(p.id);
+      if (!pm) { pm = new Map(); tm.set(p.id, pm); }
+      return (t) => {
+        let v = pm.get(t);
+        if (v === undefined) {
+          const pt = personTag(stand, p, t);
+          const da = pt.dienstId ? daByIdPlan.get(pt.dienstId) : null;
+          v = !pt.abwesenheit && !!da && da.form !== "ruf";
+          pm.set(t, v);
+        }
+        return v;
+      };
+    }
     const tm = tagMerkVon(stand);
     let roh = null;
     return (t) => {
@@ -819,7 +911,41 @@ export function planeVorschlag(m, ym, opt = {}) {
     zuletzt = { stand, pid: p.id, d, daId: da.id, neuAus: new Map() };
     return { arbeitVorher: arbeitAuf(stand, p), alt: altAuf(stand, p), neuAus: zuletzt.neuAus };
   };
-  const tagMerkErben = (alt, neu, d) => {
+  const tagMerkErben = (alt, neu, d, pid, inPlace = false) => {
+    if (!hatPostenPlan) {
+      const t = TAG_MERK.get(alt);
+      if (t) {
+        if (inPlace) {
+          const oldPm = t.get(pid);
+          if (oldPm) oldPm.delete(d);
+          TAG_MERK.set(neu, t);
+        } else {
+          const n = new Map(t);
+          const oldPm = n.get(pid);
+          if (oldPm) { const cp = new Map(oldPm); cp.delete(d); n.set(pid, cp); }
+          TAG_MERK.set(neu, n);
+        }
+      }
+      const von = planSpeicher(alt).map, nach = planSpeicher(neu).map;
+      for (let i = 0; i < tage.length; i++) {
+        if (tage[i] === d) continue;
+        const k = besKeys[i];
+        if (von.has(k)) nach.set(k, von.get(k));
+      }
+      if (eAn) ER.erben(alt, neu, d);
+      const a = ALT_MERK.get(alt);
+      if (a && a.size) {
+        if (inPlace) {
+          a.delete(pid);
+          if (a.size) ALT_MERK.set(neu, a);
+        } else {
+          const n = new Map(a);
+          n.delete(pid);
+          if (n.size) ALT_MERK.set(neu, n);
+        }
+      }
+      return;
+    }
     const a = ALT_MERK.get(alt);
     /* Vor dem Erben der Tageskarten: der Wert am geänderten Tag auf dem alten Stand (liegt meist vor). */
     const vorher = [];
@@ -832,7 +958,7 @@ export function planeVorschlag(m, ym, opt = {}) {
     const t = TAG_MERK.get(alt);
     if (t) { const n = new Map(t); n.delete(d); TAG_MERK.set(neu, n); }
     const von = planSpeicher(alt).map, nach = planSpeicher(neu).map;
-    for (const x of tage) { if (x === d) continue; const k = `bes|${x}`; if (von.has(k)) nach.set(k, von.get(k)); }
+    for (let i = 0; i < tage.length; i++) { if (tage[i] === d) continue; const k = besKeys[i]; if (von.has(k)) nach.set(k, von.get(k)); }
     if (eAn) ER.erben(alt, neu, d);
     if (vorher.length) {
       const n = new Map();
@@ -848,11 +974,37 @@ export function planeVorschlag(m, ym, opt = {}) {
       — die vielen Durchgänge des Aufbaus lesen jeden Tag immer wieder. Sonst (und ohne die Option, wie bisher) P Personen. */
   const besKosten = (stand, d) => (sollModus && planSpeicher(stand).map.has(`bes|${d}`) ? 0 : P);
   /** Stand mit geänderten Abweichungen; die Aggregate der Vorgaben wandern mit (nur dieser Tag wird nachgelesen). */
-  const setze = (stand, pid, d, wert) => {
-    const ab = { ...stand.abweichungen };
+  const kannAufbauInPlace = !hatPostenPlan && !m.sichtEntwuerfe && !(Array.isArray(m.vorgaben) && m.vorgaben.length > 0);
+  const setze = (stand, pid, d, wert, inPlace = false) => {
     const k = `${pid}|${d}`;
+    let ab;
+    if (inPlace && kannAufbauInPlace) {
+      ab = stand.abweichungen;
+    } else {
+      ab = { ...stand.abweichungen };
+    }
     if (wert === undefined) { if (hat.call(basis, k)) ab[k] = basis[k]; else delete ab[k]; } else ab[k] = wert;
     const neu = { ...stand, abweichungen: ab };
+    branchenVorabPlan.aktivByM.set(neu, aktivPlan);
+    if (ptagBasis) {
+      const altPtag = ptagLaufCacheLesen(stand);
+      if (altPtag) {
+        let abNext;
+        if (inPlace && kannAufbauInPlace) {
+          abNext = altPtag.abByPerson;
+          let pAb = abNext.get(pid);
+          if (!pAb) { pAb = new Map(); abNext.set(pid, pAb); }
+          if (wert === undefined) { if (hat.call(basis, k)) pAb.set(d, basis[k]); else pAb.delete(d); } else pAb.set(d, wert);
+        } else {
+          abNext = new Map(altPtag.abByPerson);
+          const oldPm = abNext.get(pid);
+          const pAb = oldPm ? new Map(oldPm) : new Map();
+          if (wert === undefined) { if (hat.call(basis, k)) pAb.set(d, basis[k]); else pAb.delete(d); } else pAb.set(d, wert);
+          abNext.set(pid, pAb);
+        }
+        ptagLaufCacheSetzen(neu, { basis: ptagBasis, abByPerson: abNext, hasOverride: false, overridePid: null, overrideDay: "", overrideVal: undefined });
+      }
+    }
     if (istCacheAktiv && d.slice(0, 7) === ym) {
       const altLauf = istLaufCacheLesen(stand);
       if (altLauf) {
@@ -863,7 +1015,7 @@ export function planeVorschlag(m, ym, opt = {}) {
       }
     }
     vorgabenPlanFortschreiben(ctx.vorgabenBudget, stand, neu, [{ personId: pid, tag: d }]);
-    tagMerkErben(stand, neu, d);
+    tagMerkErben(stand, neu, d, pid, inPlace && kannAufbauInPlace);
     if (zuletzt && zuletzt.stand === stand && zuletzt.pid === pid && zuletzt.d === d && zuletzt.daId === wert && zuletzt.neuAus.size && pVon.has(pid)) {
       const a = altAuf(neu, pVon.get(pid));
       for (const [f, tageMitBefund] of zuletzt.neuAus) a.set(f, tageMitBefund);
@@ -872,6 +1024,8 @@ export function planeVorschlag(m, ym, opt = {}) {
     return neu;
   };
   const bestand = { ...m, abweichungen: { ...basis } };
+  branchenVorabPlan.aktivByM.set(bestand, aktivPlan);
+  if (ptagStart) ptagLaufCacheSetzen(bestand, ptagStart);
   if (istCacheAktiv) istNeuAnbinden(bestand, new Int32Array(m.personen.length));
   /** Höchstzahl der Kandidaten, die je Stelle wegen Verdrängung nacheinander versucht werden (verdrängt einer, meist alle: Postenbesetzung). */
   const VERSUCHE = 3;
@@ -879,11 +1033,13 @@ export function planeVorschlag(m, ym, opt = {}) {
   const einsetzbar = (stand, p, d, da, jeP, lst, lstP) => (jeP[p.id] || 0) < hoechst(p.id) && !anheftungSperrt(anh, p.id, d) && !personTag(stand, p, d).dienstId
     && einheitFrei(stand, p, d, da)
     && !hindernisBefunde(stand, p, d, da, pruefOpt).some(hindertVorschlag)
-    && vorwaerts(stand, p, d, da, lst, undefined, lstP, merkAuf(stand, p, d, da)) === null;
+    && vorwaerts(stand, p, d, da, lst, undefined, lstP, merkAuf(stand, p, d, da), branchenVorabPlan) === null;
 
   /* ---------- 2. Aufbauen ---------- */
   const aufbauen = (mitBloecken = bloecke, einDurchgang = false) => {
     let stand = { ...m, abweichungen: { ...basis } };
+    branchenVorabPlan.aktivByM.set(stand, aktivPlan);
+    if (ptagBasis) ptagLaufCacheSetzen(stand, { basis: ptagBasis, abByPerson: initAbByPerson(), hasOverride: false, overridePid: null, overrideDay: "", overrideVal: undefined });
     if (istCacheAktiv) istNeuAnbinden(stand, new Int32Array(m.personen.length));
     /* Die Besetzung des Bestands ist für die Kapazität schon gerechnet (und angemeldet): derselbe Plan, dieselben Werte. */
     if (vorPlan) { const von = planSpeicher(vorPlan).map, nach = planSpeicher(stand).map; for (const d of tage) { const k = `bes|${d}`; if (von.has(k)) nach.set(k, von.get(k)); } }
@@ -913,7 +1069,7 @@ export function planeVorschlag(m, ym, opt = {}) {
     const merken = (pid, d, wert) => { if (!sollModus) return; let e = eigTag.get(pid); if (!e) { e = new Array(nTage).fill(0); eigTag.set(pid, e); } e[tagIdx.get(d)] = wert; };
     const gekappt = new Map();    // `${d}|${daId}` → Grund (aufwand / vorgabe), wenn die Stelle deshalb offen blieb
     const neuEintrag = (p, d, da, art) => {
-      stand = setze(stand, p.id, d, da.id);
+      stand = setze(stand, p.id, d, da.id, true);
       eigene.set(`${p.id}|${d}`, { personId: p.id, datum: d, dienstId: da.id, art });
       jeP[p.id] = (jeP[p.id] || 0) + 1;
       kontoMit(p.id, da.id, 1);
@@ -921,7 +1077,7 @@ export function planeVorschlag(m, ym, opt = {}) {
     };
     const zuruecknehmen = (p, d) => {
       const e = eigene.get(`${p.id}|${d}`);
-      stand = setze(stand, p.id, d, undefined);
+      stand = setze(stand, p.id, d, undefined, true);
       eigene.delete(`${p.id}|${d}`);
       jeP[p.id] -= 1;
       if (e) kontoMit(p.id, e.dienstId, -1);
@@ -997,7 +1153,7 @@ export function planeVorschlag(m, ym, opt = {}) {
         for (const x of kand) {
           /* Vorwärts und Planbefunde (wie planeMonat): scheitert der Kandidat, der nächste — zählt nicht als Versuch. */
           /** @type {any} */
-          const f = vorwaerts(stand, x.person, d, da, (k) => leisten(k, eigene.size + 1), undefined, pbLeisten(eigene.size + 1), merkAuf(stand, x.person, d, da));
+          const f = vorwaerts(stand, x.person, d, da, (k) => leisten(k, eigene.size + 1), undefined, pbLeisten(eigene.size + 1), merkAuf(stand, x.person, d, da), branchenVorabPlan);
           if (f === "aufwand") { gekappt.set(`${d}|${da.id}`, "aufwand"); return; }
           if (f) { grundV = f; continue; }
           if (versuche++ >= VERSUCHE) break;
@@ -1081,7 +1237,7 @@ export function planeVorschlag(m, ym, opt = {}) {
   const bewerten = (r) => {
     A.rest -= reserve(r.eigene.size);
     PB.rest -= pbReserve(r.eigene.size);
-    const { durch, gesetz, muss, soll, offenV } = nachpruefen(m, r.stand, [...r.eigene.values()], nachBudget);
+    const { durch, gesetz, muss, soll, offenV } = nachpruefen(m, r.stand, [...r.eigene.values()], nachBudget, { branchenVorab: branchenVorabPlan });
     const offen = [];
     let luecke = 0, quoteLuecke = 0;
     for (const d of tage) {
@@ -1160,7 +1316,7 @@ export function planeVorschlag(m, ym, opt = {}) {
         const kand = quoteAuswahl(bE, wunschReihung(E.datum, ersatzVorschlaege(s1, E.datum, daE.id, ctx).filter((x) => x.moeglich && x.person.id !== p.id && (jeP2[x.person.id] || 0) < hoechst(x.person.id)
           && einheitFrei(s1, x.person, E.datum, daE)
           && (!tageJe || taktHaelt(tageJe, x.person.id, E.datum, undefined)))));
-        const qx = kand.find((x) => vorwaerts(s1, x.person, E.datum, daE, lst, undefined, lstP, merkAuf(s1, x.person, E.datum, daE)) === null);
+        const qx = kand.find((x) => vorwaerts(s1, x.person, E.datum, daE, lst, undefined, lstP, merkAuf(s1, x.person, E.datum, daE), branchenVorabPlan) === null);
         if (qx) { q = qx.person; s1 = setze(s1, q.id, E.datum, daE.id); schritte.push({ pid: q.id, d: E.datum }); jeP2[q.id] = (jeP2[q.id] || 0) + 1; }
       }
       /* Bestandspersonen an beiden Tagen unverändert (Posten: Zurücknehmen kann jemanden in die Postenbesetzung ziehen, Setzen verdrängen). */

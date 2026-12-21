@@ -20,9 +20,9 @@ const idSchluessel = (id) => (typeof id === "string" ? (id ? id : null) : typeof
  * @param {any} p
  * @param {string} d
  * @param {any} da
- * @param {{ qualGueltig?: (m: any, p: any, qid: any, tag: string) => boolean, heute?: string, module?: readonly any[] }} [opt]
+ * @param {{ qualGueltig?: (m: any, p: any, qid: any, tag: string) => boolean, heute?: string, module?: readonly any[], aktiv?: any }} [opt]
  */
-export function modulQualScore(m, p, d, da, { qualGueltig, heute, module = BRANCHENMODULE } = {}) {
+export function modulQualScore(m, p, d, da, { qualGueltig, heute, module = BRANCHENMODULE, aktiv = null } = {}) {
   let punkte = 0;
   const gruende = [];
   if (!m || !p || !da) return { punkte, gruende };
@@ -30,7 +30,7 @@ export function modulQualScore(m, p, d, da, { qualGueltig, heute, module = BRANC
   const qualOk = (qid) => (typeof qualGueltig === "function" ? qualGueltig(m, p, qid, tag) : false);
 
   // Pflege: Qualifikationsniveau (pflegeNiveaus)
-  if (modulAktiv(m, "pflegequal", module) && Array.isArray(m.pflegeNiveaus)) {
+  if ((aktiv ? aktiv.pflegeAn : modulAktiv(m, "pflegequal", module)) && Array.isArray(m.pflegeNiveaus)) {
     const fachNiveaus = m.pflegeNiveaus.filter((n) => istObjekt(n) && (n.niveau === "fachkraft" || n.stufe === "fachkraft" || n.istFachkraft === true));
     const qualIds = fachNiveaus.flatMap((n) => (Array.isArray(n.qualifikationen) ? n.qualifikationen : (n.qualId ? [n.qualId] : [])));
     if (qualIds.some(qualOk)) { punkte += 18; gruende.push("Pflege-Fachkraftniveau erfüllt"); }
@@ -39,7 +39,7 @@ export function modulQualScore(m, p, d, da, { qualGueltig, heute, module = BRANC
   // Industrie: Maschinenqualifikation (m.kompetenzen + p.kompetenzNachweise)
   // Kanonisches Schema (modul-maschinenqual.mjs): art === "geraet", betriebsmittelId → Anlage, befaehigtePerson !== true.
   // Fallback für Altbestand: k.anlageId (ohne art === "befaehigt" / befaehigtePerson === true).
-  if (modulAktiv(m, "maschinenqual", module) && Array.isArray(m.kompetenzen) && Array.isArray(p.kompetenzNachweise)) {
+  if ((aktiv ? aktiv.maschinenAn : modulAktiv(m, "maschinenqual", module)) && Array.isArray(m.kompetenzen) && Array.isArray(p.kompetenzNachweise)) {
     const anlagenFilter = Array.isArray(m.betriebsmittel) && m.betriebsmittel.length > 0
       ? new Set(m.betriebsmittel.filter((b) => istObjekt(b) && istAnlage(b) && idSchluessel(b.id) !== null).map((b) => idSchluessel(b.id)))
       : null;
@@ -60,7 +60,7 @@ export function modulQualScore(m, p, d, da, { qualGueltig, heute, module = BRANC
   }
 
   // Sicherheit: Posten-Qualifikation
-  if (modulAktiv(m, "posten", module) && istObjekt(m.postenPlan) && Array.isArray(m.objekte)) {
+  if ((aktiv ? aktiv.postenAn : modulAktiv(m, "posten", module)) && istObjekt(m.postenPlan) && Array.isArray(m.objekte)) {
     const pidWert = m.postenPlan[`${p.id}|${d}`];
     const pids = typeof pidWert === "string" ? [pidWert] : (Array.isArray(pidWert) ? pidWert : []);
     if (pids.length) {
@@ -78,7 +78,7 @@ export function modulQualScore(m, p, d, da, { qualGueltig, heute, module = BRANC
   }
 
   // Klinik: Funktionsbereich-Qualifikation
-  if (modulAktiv(m, "funktionsdienst", module) && istObjekt(m.funktionsPlan) && Array.isArray(m.funktionsbereiche)) {
+  if ((aktiv ? aktiv.funktionAn : modulAktiv(m, "funktionsdienst", module)) && istObjekt(m.funktionsPlan) && Array.isArray(m.funktionsbereiche)) {
     const bid = m.funktionsPlan[`${p.id}|${d}`];
     if (bid) {
       const b = m.funktionsbereiche.find((x) => x && x.id === bid);

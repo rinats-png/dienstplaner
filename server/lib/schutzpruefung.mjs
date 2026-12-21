@@ -28,7 +28,7 @@ const zwei = (x) => (x < 10 ? `0${x}` : String(x));
 const MONATSTAGE = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const tageImMonat = (j, mo) => (mo === 2 && ((j % 4 === 0 && j % 100 !== 0) || j % 400 === 0) ? 29 : MONATSTAGE[mo]);
 /** Tagesnummer (Tage seit 1970-01-01 UTC) ohne Date-Objekt für echte gregorianische Tage JJJJ-MM-TT (ab Jahr 0100). */
-function tagNr(s) {
+export function tagNr(s) {
   let v = NR_SPEICHER.get(s);
   if (v !== undefined) return v;
   if (typeof s === "string" && s.length === 10 && s.charCodeAt(4) === 45 && s.charCodeAt(7) === 45
@@ -54,7 +54,7 @@ function tagNr(s) {
   return Math.floor(tagUTC(s) / TAG_MS);
 }
 /** ISO-Datum JJJJ-MM-TT aus einer Ganzzahl-Tagesnummer (reine Ganzzahlrechnung, ohne Date). */
-function tagAus(n) {
+export function tagAus(n) {
   let s = AUS_SPEICHER.get(n);
   if (s !== undefined) return s;
   const z = n + 719468;

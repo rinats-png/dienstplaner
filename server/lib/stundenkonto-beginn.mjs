@@ -75,9 +75,25 @@ export function kontobasis(m, monat) {
 }
 
 /** Letzter Tag eines Monats JJJJ-MM. */
+const MONATSENDE_CACHE = new Map();
+const MONATSTAGE = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 export function monatsende(ym) {
-  const [j, mo] = String(ym).split("-").map(Number);
-  return `${ym}-${String(new Date(Date.UTC(j, mo, 0)).getUTCDate()).padStart(2, "0")}`;
+  const s = typeof ym === "string" ? ym : String(ym);
+  let hit = MONATSENDE_CACHE.get(s);
+  if (hit !== undefined) return hit;
+  if (s.length === 7 && s.charCodeAt(4) === 45) {
+    const j = (s.charCodeAt(0) - 48) * 1000 + (s.charCodeAt(1) - 48) * 100 + (s.charCodeAt(2) - 48) * 10 + (s.charCodeAt(3) - 48);
+    const mo = (s.charCodeAt(5) - 48) * 10 + (s.charCodeAt(6) - 48);
+    if (j >= 1000 && j <= 9999 && mo >= 1 && mo <= 12) {
+      const dm = mo === 2 && ((j % 4 === 0 && j % 100 !== 0) || j % 400 === 0) ? 29 : MONATSTAGE[mo];
+      hit = `${s}-${dm < 10 ? `0${dm}` : dm}`;
+      if (MONATSENDE_CACHE.size > 4096) MONATSENDE_CACHE.clear();
+      MONATSENDE_CACHE.set(s, hit);
+      return hit;
+    }
+  }
+  const [j, mo] = s.split("-").map(Number);
+  return `${s}-${String(new Date(Date.UTC(j, mo, 0)).getUTCDate()).padStart(2, "0")}`;
 }
 
 /* Mit dem Kontobeginn auch die Regeln zum Jahreswechsel (E-KONTO-3 A, stundenkonto-uebertrag.mjs UEBERTRAG_FELD). */

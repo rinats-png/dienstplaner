@@ -17,7 +17,18 @@ export const zahlOder = (v, f) => {
 };
 /* Ein Formatierer für alle Aufrufe: toLocaleString baut ihn je Zahl neu (bei großem Betrieb ein Viertel der Planprüfung). */
 const EINE_STELLE = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-export const n1 = (v) => zahlOder(v, (x) => EINE_STELLE.format(x));
+const N1_CACHE = new Map();
+export const n1 = (v) => {
+  const x = typeof v === "number" ? v : (v === null || v === undefined || v === "" ? NaN : Number(v));
+  if (!Number.isFinite(x)) return "–";
+  let s = N1_CACHE.get(x);
+  if (s === undefined) {
+    s = EINE_STELLE.format(x);
+    if (N1_CACHE.size > 4096) N1_CACHE.clear();
+    N1_CACHE.set(x, s);
+  }
+  return s;
+};
 
 export const fKurz = (s) => (s ? `${pad(pISO(s).getDate())}.${pad(pISO(s).getMonth() + 1)}.` : "—");
 
