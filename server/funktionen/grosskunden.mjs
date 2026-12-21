@@ -2138,7 +2138,7 @@ export async function grosskundenBehandeln(req, deps = {}) {
       const ab = folgemonatErster(heute);
       const jetzt = zeitstempel();
 
-      return serialisiert(s, () => preisverwaltungSerialisiert(async () => {
+      return await serialisiert(s, () => preisverwaltungSerialisiert(async () => {
         const angeboteDaten = angeboteDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_ANGEBOTE, {}), jahr);
         const idx = angeboteDaten.items.findIndex((a) => a.id === id);
         if (idx === -1) return fehler(404, "NICHT_GEFUNDEN", "Angebot wurde nicht gefunden.");
@@ -2162,20 +2162,23 @@ export async function grosskundenBehandeln(req, deps = {}) {
           .trim()
           .slice(0, max);
 
-        const berechneterRabatt = ang.berechnung && ang.berechnung.rabatt ? ang.berechnung.rabatt : null;
-        const pilotProzent = k.rabattArt === "pilot" && vKat.rabatte && vKat.rabatte.pilot
+        const hatFestpreis = typeof k.manuellerFestpreis === "number";
+        const berechneterRabatt = !hatFestpreis && ang.berechnung && ang.berechnung.rabatt ? ang.berechnung.rabatt : null;
+        const pilotProzent = !hatFestpreis && k.rabattArt === "pilot" && vKat.rabatte && vKat.rabatte.pilot
           ? Math.max(Number(k.individuellerRabattProzent) || 0, vKat.rabatte.pilot.prozent)
           : null;
-        const jahresProzent = (k.rabattArt === "jahr" || k.zahlweise === "jahr") && vKat.rabatte
+        const jahresProzent = !hatFestpreis && (k.rabattArt === "jahr" || k.zahlweise === "jahr") && vKat.rabatte
           ? vKat.rabatte.jahresvorauszahlungProzent
           : null;
-        const effRabattProzent = pilotProzent !== null
-          ? pilotProzent
-          : (berechneterRabatt && typeof berechneterRabatt.prozent === "number" && berechneterRabatt.prozent > 0
-              ? berechneterRabatt.prozent
-              : (typeof k.individuellerRabattProzent === "number" && k.individuellerRabattProzent > 0
-                  ? k.individuellerRabattProzent
-                  : 0));
+        const effRabattProzent = hatFestpreis
+          ? 0
+          : (pilotProzent !== null
+              ? pilotProzent
+              : (berechneterRabatt && typeof berechneterRabatt.prozent === "number" && berechneterRabatt.prozent > 0
+                  ? berechneterRabatt.prozent
+                  : (typeof k.individuellerRabattProzent === "number" && k.individuellerRabattProzent > 0
+                      ? k.individuellerRabattProzent
+                      : 0)));
 
         const paketPreise = {};
         if (Array.isArray(k.pakete)) {
@@ -2254,11 +2257,15 @@ export async function grosskundenBehandeln(req, deps = {}) {
           ? vKat.einrichtung[k.einrichtung]
           : null;
 
+        if (wiederkehrendeLeistungen.length > 50 || einmaligeLeistungen.length > 50) {
+          return fehler(422, "ZU_VIELE_POSITIONEN", "Maximal 50 wiederkehrende bzw. 50 einmalige Leistungen je Vertragsübernahme.");
+        }
+
         const overrideDaten = {
           begruendung: ohneSpitz(`Vertragsübernahme Angebot ${ang.nummer} (ab ${ab})`, 500),
           gueltigAb: ab,
           abrechnungsintervall: k.zahlweise === "jahr" ? "jährlich" : "monatlich",
-          ...(typeof k.manuellerFestpreis === "number" ? { festpreis: k.manuellerFestpreis } : {}),
+          ...(hatFestpreis ? { festpreis: k.manuellerFestpreis } : {}),
           ...(typeof k.aktiveMitarbeiter === "number" ? { maxMitarbeiter: k.aktiveMitarbeiter } : {}),
           ...(typeof k.planer === "number" ? { planerInklusive: k.planer } : {}),
           ...(typeof k.betriebsleiter === "number" ? { betriebsleiterInklusive: k.betriebsleiter } : {}),
@@ -2277,8 +2284,8 @@ export async function grosskundenBehandeln(req, deps = {}) {
           ...(k.support ? { supportPaket: ohneSpitz(k.support, 160) } : {}),
           ...(supKat && typeof supKat.preis === "number" ? { supportPreis: supKat.preis } : {}),
           ...(einrPreis !== null ? { einrichtungsgebuehr: einrPreis } : {}),
-          ...(wiederkehrendeLeistungen.length ? { wiederkehrendeLeistungen: wiederkehrendeLeistungen.slice(0, 50) } : {}),
-          ...(einmaligeLeistungen.length ? { einmaligeLeistungen: einmaligeLeistungen.slice(0, 50) } : {}),
+          ...(wiederkehrendeLeistungen.length ? { wiederkehrendeLeistungen } : {}),
+          ...(einmaligeLeistungen.length ? { einmaligeLeistungen } : {}),
         };
 
         const ovVal = kundenOverrideValidieren(overrideDaten);
@@ -2344,7 +2351,7 @@ export async function grosskundenBehandeln(req, deps = {}) {
               );
               if (!erg || !erg.ok) {
                 bestandFehler = fehler(
-                  erg && erg.status === 409 ? 409 : 503,
+                  erg && (erg.status === 409 || erg.grund === "konflikt") ? 409 : 503,
                   (erg && erg.code) || "BESTAND_KONFLIKT",
                   (erg && erg.fehler) || "Mandantenbestand konnte nicht fortgeschrieben werden."
                 );
@@ -2355,24 +2362,31 @@ export async function grosskundenBehandeln(req, deps = {}) {
             }
           }
 
-          ovRes = await kundenOverrideSpeichern(s, {
-            raum: zielRaum,
-            mandantId: ang.mandantId,
-            override: overrideDaten,
-            sitzung,
-            jetzt,
-            zweifaktorCode: daten.zweifaktor,
-            k: kennungPerson(sitzung),
-            faktorPruefFn: async () => ({ aktiv: true }),
-          });
+          const rollbackBestand = async () => {
+            if (!vorherBestand) return;
+            await bestandSchreiben(s, zielRaum, vorherBestand.bestand, {
+              erwarteterStand: vorherBestand.stand,
+              durch: "Vertragsübernahme-Rollback",
+            }).catch(() => null);
+            bestandAktualisiert = false;
+          };
+          try {
+            ovRes = await kundenOverrideSpeichern(s, {
+              raum: zielRaum,
+              mandantId: ang.mandantId,
+              override: overrideDaten,
+              sitzung,
+              jetzt,
+              zweifaktorCode: daten.zweifaktor,
+              k: kennungPerson(sitzung),
+              faktorPruefFn: async () => ({ aktiv: true }),
+            });
+          } catch (err) {
+            await rollbackBestand();
+            throw err;
+          }
           if (!ovRes || !ovRes.ok) {
-            if (vorherBestand) {
-              await bestandSchreiben(s, zielRaum, vorherBestand.bestand, {
-                erwarteterStand: vorherBestand.stand,
-                durch: "Vertragsübernahme-Rollback",
-              }).catch(() => null);
-              bestandAktualisiert = false;
-            }
+            await rollbackBestand();
             bestandFehler = fehler(
               (ovRes && ovRes.status) || 422,
               (ovRes && ovRes.code) || "OVERRIDE_FEHLER",

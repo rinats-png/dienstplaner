@@ -622,7 +622,7 @@ export function TarifwechselKarte({
             {ist2027 && wsAnzeige ? (
               <>
                 {wsAnzeige.text}{" "}
-                <strong>Keine automatische Umstellung, keine rückwirkenden MA-Gebühren, keine Sperrung.</strong>
+                <strong>Keine automatische Umstellung, keine rückwirkenden Gebühren, keine Sperrung.</strong>
               </>
             ) : istGrosskunde ? (
               <>

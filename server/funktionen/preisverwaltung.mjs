@@ -203,7 +203,7 @@ async function mandantenZusammenfassungLesen(store, eigenRaum, qaRaum, qaMandant
         nichtPruefbar.push({ grund: `Weitere ${fremde.length - KLAERRAEUME_MAX} Räume nicht geprüft.` });
       }
     } catch {
-      nichtPruefbar.push({ grund: "Liste eigener Räume derzeit nicht lesbar." });
+      nichtPruefbar.push({ grund: "Liste fremder Räume derzeit nicht lesbar." });
     }
   }
   for (const r of raeume) {

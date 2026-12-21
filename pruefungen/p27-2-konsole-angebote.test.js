@@ -639,6 +639,78 @@ describe("P27-2 Angebotskonfigurator (§ 28), Crystal-PDF & Vertragsübernahme",
       rumpf: { raum: "haupt", mandantId: "m-a", override: { tage: 90 }, begruendung: "Test", zweifaktor: "778899" },
     }), { store: st, sitzungLesenFn: async () => ({ sitzung: BETREIBER_FRISCH }), betreiberFaktorFrischFn: async () => ({ aktiv: true }) });
     expect(wsKorrupt.status).toBe(500);
+
+    /* Review #2 [MITTEL]: geworfene Exception in kundenOverrideSpeichern rollt Bestand zurück & setzt kein uebernommenAm */
+    const rbStore = getStore({ name: "centric", consistency: "strong" });
+    const rbBasis = await rbStore.get("kern:haupt", { type: "json" });
+    await bestandSchreiben(rbStore, "haupt", {
+      ...rbBasis,
+      mandanten: [
+        ...rbBasis.mandanten.filter((x) => x.id !== "m-rb"),
+        { id: "m-rb", name: "Rollback GmbH", tarif: "basis", preisversion: AKTUELLE_PREISVERSION, personen: [] },
+      ],
+    }, { durch: "Rollback-Test" });
+    const rbCreate = await grosskundenHandler(reqJson("/api/grosskunden/angebote", {
+      methode: "POST",
+      headers: auth,
+      rumpf: {
+        mandantId: "m-rb",
+        mandantName: "Rollback GmbH",
+        titel: "Rollback-Angebot",
+        gueltigBis: "2027-01-31",
+        konfiguration: {
+          preisversion: PREISVERSION_2027,
+          tarif: "corporate",
+          aktiveMitarbeiter: 200,
+          planer: 5,
+          betriebsleiter: 1,
+          standortPersonen: [100, 100],
+          rabattArt: "pilot",
+          manuellerFestpreis: 799,
+        },
+      },
+    }), { store: rbStore });
+    expect(rbCreate.status).toBe(201);
+    const rbAng = (await rbCreate.json()).angebot;
+    expect((await grosskundenHandler(reqJson("/api/grosskunden/angebote", {
+      methode: "PUT", headers: auth, rumpf: { id: rbAng.id, aktion: "status", status: "gesendet" },
+    }), { store: rbStore })).status).toBe(200);
+    expect((await grosskundenHandler(reqJson("/api/grosskunden/angebote", {
+      methode: "PUT", headers: auth, rumpf: { id: rbAng.id, aktion: "status", status: "angenommen" },
+    }), { store: rbStore })).status).toBe(200);
+
+    const throwStore = {
+      async get(k, o) {
+        if (k === preisverwaltungVertragKey("haupt", "m-rb")) throw new Error("OVERRIDE_CHAIN_BOOM");
+        return rbStore.get(k, o);
+      },
+      async getMetadata(k) { return rbStore.getMetadata(k); },
+      async getWithMetadata(k, o) { return rbStore.getWithMetadata(k, o); },
+      async list(o) { return rbStore.list(o); },
+      async setJSON(k, v, o) { return rbStore.setJSON(k, v, o); },
+      async delete(k) { return rbStore.delete(k); },
+    };
+    const rbRes = await grosskundenHandler(reqJson("/api/grosskunden/angebote/uebernehmen", {
+      methode: "POST", headers: auth, rumpf: { id: rbAng.id, zweifaktor: "445566" },
+    }), { store: throwStore, betreiberFaktorFrischFn: async () => ({ aktiv: true }) });
+    expect(rbRes.status).toBe(500);
+    const rbKern = await rbStore.get("kern:haupt", { type: "json" });
+    const mRb = rbKern.mandanten.find((x) => x.id === "m-rb");
+    expect(mRb.vorgemerkterTarifwechsel).toBeUndefined();
+    expect(mRb.preisversionVorgemerkt).toBeUndefined();
+    const rbAngebote = await rbStore.get("grosskunden:angebote", { type: "json" });
+    expect(rbAngebote.items.find((x) => x.id === rbAng.id).uebernommenAm).toBeUndefined();
+
+    /* Review #2 [NIEDRIG]: manuellerFestpreis übernimmt keine Rabattfelder in overrideDaten */
+    const fpOk = await grosskundenHandler(reqJson("/api/grosskunden/angebote/uebernehmen", {
+      methode: "POST", headers: auth, rumpf: { id: rbAng.id, zweifaktor: "445566" },
+    }), { store: rbStore, betreiberFaktorFrischFn: async () => ({ aktiv: true }) });
+    expect(fpOk.status).toBe(200);
+    const fpJson = await fpOk.json();
+    expect(fpJson.vertrag.aktuell.festpreis).toBe(799);
+    expect(fpJson.vertrag.aktuell.sonderrabattProzent).toBeUndefined();
+    expect(fpJson.vertrag.aktuell.jahresrabattProzent).toBeUndefined();
+    expect(fpJson.vertrag.aktuell.rabattProzent).toBeUndefined();
   });
 });
 
@@ -690,7 +762,7 @@ describe("P27-2 UI-Rendering: Kaufmännisch, WP-I35 Mount, Wachstumsschutz-UI & 
     expect(html).toContain("Tag 68");
     expect(html).toContain("Tag 69");
     expect(html).toContain("Tag 70");
-    expect(html).toContain("Keine automatische Umstellung, keine rückwirkenden MA-Gebühren, keine Sperrung.");
+    expect(html).toContain("Keine automatische Umstellung, keine rückwirkenden Gebühren, keine Sperrung.");
   });
 
   it("D1-Fixes: betr-detail Dopplung entfernt, betr-grosskunden-uebersicht ohne Dateipfad, testablauf 90-Tage-Frist", () => {
