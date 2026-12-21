@@ -10,7 +10,7 @@
 - Werkzeuge geprüft: `werkzeug/wp48-messung.mjs`, `werkzeug/wp48-lastlauf.mjs`, `werkzeug/wp48-gleichwertig.mjs`, `werkzeug/wp48-lastdaten.mjs`.
 - Umgebung: Node `22.23.5`, `linux 6.18.58.1-microsoft-standard-WSL2`, `11th Gen Intel(R) Core(TM) i7-11850H @ 2.50GHz`, `14 Kerne`, `47 GB RAM`.
 - Parameter: Schema `centric-wp48-last/1`, `SEED = 2654435769` (`0x9e3779b9`), Stichtag-Monat `2026-11`, `--durchlaeufe 1`, `--wiederholungen 20`, `--b-takt 1000`.
-- Aufruf je Zelle: `/home/p15/.local/share/centric-vertraulich/antigravity/bin/centric-slot.sh vitest -- node werkzeug/wp48-lastlauf.mjs --aus <tmp> --personen <P> --monate <M> --durchlaeufe 1`.
+- Aufruf je Zelle: `centric-slot.sh vitest -- node werkzeug/wp48-lastlauf.mjs --aus <tmp> --personen <P> --monate <M> --durchlaeufe 1`.
 - Hinweis zu Nr. 1 (`teilPutRumpfKB`): `wp48-messung.mjs` rundet mit `Math.round(bytes / 1024)`; kleine Einzelzellen-Rümpfe (< 512 B) erscheinen deshalb als `0 KB` (`0 B` in `zelleAuswerten`).
 - Hinweis zu Nr. 5 (`/gesund`): alle drei Zellen meldeten ausschließlich `warnung` (Bestand > 4,5 MB Frühwarnschwelle, `wp48-fruehwarnung`), nie `kritisch`.
 - Hinweis zu Nebenbetrieb B: in Einzellauf-Prozessen summiert sich der Minuten-Zähler der `teile`-Schreibbremse nicht über Zellen hinweg (vgl. [LASTABNAHME-VORMERKUNG.md](LASTABNAHME-VORMERKUNG.md) §2), daher überall `0` Fehler.

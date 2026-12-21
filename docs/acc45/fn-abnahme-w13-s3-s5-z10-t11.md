@@ -18,7 +18,7 @@ Hinweis: Zusätzlich lief `pruefungen/fn-abnahme-belege.test.js` (16/16 grün) s
 
 ## 2. Ausgeführte Befehle, Zeitstempel und Ergebnisse
 
-Alle schweren Läufe erfolgten über `/home/p15/.local/share/centric-vertraulich/antigravity/bin/centric-slot.sh <vitest|playwright> -- <cmd...>`.
+Alle schweren Läufe erfolgten über den lokalen Slot-Wrapper `centric-slot.sh <vitest|playwright> -- <cmd...>`.
 
 ### 2.1 Verdrahtung & Kennzahlen-CLI
 - `node werkzeug/verdrahtung-pruefen.mjs` → Exit 0: `Verdrahtung ok: 1653 Prüfdateien geprüft.`
