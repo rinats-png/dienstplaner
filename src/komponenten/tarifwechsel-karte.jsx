@@ -32,9 +32,11 @@ import {
   rueckgangUnterGrenze,
   jahresVorauszahlungBerechnen,
 } from "../preisgestaltung.js";
-import { preisversion } from "../../server/lib/preise.mjs";
+import { PREISVERSION_2027, preisversion } from "../../server/lib/preise.mjs";
+import { WACHSTUMSSCHUTZ_STANDARD, wachstumsschutzBewerten, wachstumsschutzAnzeige } from "../../server/lib/wachstumsschutz.mjs";
 import { eur } from "../lib/format.js";
 import "../crystal15/betreiber-mobil.css";
+import "../crystal15/kaufmaennisch.css";
 
 const PAKET_NAMEN = Object.freeze({
   sicherheit: "Sicherheit",
@@ -179,6 +181,9 @@ export function TarifwechselKarte({
   serverBasis = "",
   fetchFn = undefined,
   authToken = undefined,
+  wachstumsschutz = null,
+  wachstumsschutzOverride = null,
+  istNeukunde = false,
 }) {
   const [deltaMA, setDeltaMA] = useState(0);
   const [deltaStandorte, setDeltaStandorte] = useState(0);
@@ -472,7 +477,29 @@ export function TarifwechselKarte({
         ? C.info
         : C.ok;
 
-  const istHistorisch = versionId !== PREISVERSION_1219;
+  const ist2027 = versionId === PREISVERSION_2027;
+  const istHistorisch = versionId !== PREISVERSION_1219 && !ist2027;
+  const wsBewertung = ist2027
+    ? wachstumsschutzBewerten(wachstumsschutz, {
+        versionId,
+        tarifId: aktuell.id,
+        aktiveMitarbeiter: simMA,
+        stichtag,
+        override: wachstumsschutzOverride,
+        istNeukunde,
+      })
+    : null;
+  const wsAnzeige = wsBewertung ? wachstumsschutzAnzeige(wsBewertung) : null;
+  const wsProzent = wsAnzeige && wsAnzeige.schutzTage > 0
+    ? Math.min(100, Math.round((wsAnzeige.verbrauchtTage / wsAnzeige.schutzTage) * 100))
+    : 0;
+  const wsKlasse = wsAnzeige
+    ? (wsAnzeige.status === "toleranz_ueberschritten" || wsAnzeige.status === "tarifklaerung_erforderlich" || wsAnzeige.status === "individual_erforderlich"
+        ? "c15-tw-ws-box c15-tw-ws-box--danger"
+        : wsAnzeige.status === "wachstumsschutz_aktiv"
+          ? "c15-tw-ws-box c15-tw-ws-box--warn"
+          : "c15-tw-ws-box")
+    : "c15-tw-ws-box";
   const serverEintrag = serverStand && Array.isArray(serverStand.eintraege) && serverStand.eintraege.length
     ? serverStand.eintraege[0]
     : null;
@@ -493,7 +520,7 @@ export function TarifwechselKarte({
               Preisversion {versionId}
             </Pill>
             <Pill ton="neutral" size="sm">
-              <span style={NUM}>{euro(aktuell.grund)}</span> netto/Monat
+              <span><span style={NUM}>{euro(aktuell.grund)}</span> netto/Monat</span>
             </Pill>
           </div>
         }
@@ -592,7 +619,12 @@ export function TarifwechselKarte({
           </div>
 
           <div role="status" aria-live="polite" style={{ fontSize: 13.5, color: C.text, lineHeight: 1.55, overflowWrap: "anywhere" }}>
-            {istGrosskunde ? (
+            {ist2027 && wsAnzeige ? (
+              <>
+                {wsAnzeige.text}{" "}
+                <strong>Keine automatische Umstellung, keine rückwirkenden MA-Gebühren, keine Sperrung.</strong>
+              </>
+            ) : istGrosskunde ? (
               <>
                 <strong>Großkundengrenze erreicht</strong> ({simMA} MA, {simStandorte} Standorte). Ab{" "}
                 <strong style={NUM}>{datumKurz(vorschau.wirksamAb)}</strong> ist ein individuelles Angebot erforderlich
@@ -616,6 +648,42 @@ export function TarifwechselKarte({
               </>
             )}
           </div>
+          {ist2027 && wsAnzeige && (
+            <div className={wsKlasse} data-testid="wachstumsschutz-kunde">
+              <div className="c15-km-zeile">
+                <strong>
+                  Wachstumsschutz ({wsAnzeige.schutzTage} Tage · {wsBewertung.toleranzProzent} % Toleranz: {wsAnzeige.regulaerMax ?? "—"} / {wsAnzeige.toleranzMax ?? "—"} MA)
+                </strong>
+                <Pill ton={wsAnzeige.status === "im_tarif" || wsAnzeige.status === "kulanz_override" ? "ok" : "warn"} size="sm">
+                  {wsAnzeige.restTage} Resttage
+                </Pill>
+              </div>
+              <div
+                className="c15-km-meter"
+                role="progressbar"
+                aria-label="Wachstumsschutz Resttage"
+                aria-valuemin={0}
+                aria-valuemax={wsAnzeige.schutzTage}
+                aria-valuenow={wsAnzeige.verbrauchtTage}
+              >
+                <span
+                  className={`c15-km-meter-fill${wsAnzeige.status === "wachstumsschutz_aktiv" ? " c15-km-meter-fill--warn" : wsAnzeige.status === "toleranz_ueberschritten" || wsAnzeige.status === "tarifklaerung_erforderlich" ? " c15-km-meter-fill--danger" : ""}`}
+                  style={{ width: `${wsProzent}%` }}
+                />
+              </div>
+              <div className="c15-km-meta">
+                Verbraucht: <strong>{wsAnzeige.verbrauchtTage}</strong> von <strong>{wsAnzeige.schutzTage}</strong> Tagen (rollierend 12 Monate)
+                {wsAnzeige.naechsterHinweisTag ? ` · Nächster Hinweispunkt: Tag ${wsAnzeige.naechsterHinweisTag}` : ""}
+              </div>
+              <div className="c15-tw-hinweise">
+                {WACHSTUMSSCHUTZ_STANDARD.hinweisTage.map((tag) => (
+                  <Pill key={tag} size="sm" ton={wsAnzeige.verbrauchtTage >= tag ? "warn" : "neutral"}>
+                    Tag {tag}
+                  </Pill>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             <Btn size="sm" kind="plain" onClick={() => setDeltaMA((x) => x + 1)} aria-label="+1 MA simulieren">

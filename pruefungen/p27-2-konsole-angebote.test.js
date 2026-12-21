@@ -1,0 +1,535 @@
+/* ==========================================================================
+   P27-2 — Betreiberkonsole „Kaufmännisch“ (13 Bereiche), 7-Zustände-Workflow,
+   Auswirkungsvorschau + 2FA, Angebotskonfigurator (§ 28), Crystal-PDF,
+   Vertragsübernahme, Wachstumsschutz-UI Kunde & Betreiber, WP-I35 Mount,
+   betr-detail / betr-grosskunden-uebersicht / testablauf Fixes.
+
+   Ausschließlich synthetische Test-Fixtures — KEINE realen internen
+   Individual-Staffeln!
+   ========================================================================== */
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { readFileSync, mkdtempSync, rmSync, writeFileSync, chmodSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import { AKTUELLE_PREISVERSION, PREISVERSION_2027, preisversion } from "../server/lib/preise.mjs";
+import { NAV_BETREIBER } from "../src/app/navigation.js";
+import { KAUFMAENNISCH_BEREICHE, KaufmaennischKonsole } from "../src/komponenten/kaufmaennisch-konsole.jsx";
+import { KaufmaennischAngebote } from "../src/komponenten/kaufmaennisch-angebote.jsx";
+import { TarifwechselKarte } from "../src/komponenten/tarifwechsel-karte.jsx";
+import { Testablauf } from "../src/ansichten/testablauf.jsx";
+import { angebotPDF, pdfText } from "../server/lib/angebot-pdf.mjs";
+import {
+  PREISVERWALTUNG_VERSIONEN_KEY,
+  kundenOverrideSpeichern,
+} from "../server/lib/preisverwaltung.mjs";
+import { individualStaffelnLaden } from "../server/lib/individual-staffeln.mjs";
+import { angebotRechnen, angebotHtmlRendern } from "../server/funktionen/grosskunden.mjs";
+import { preisverwaltungBehandeln } from "../server/funktionen/preisverwaltung.mjs";
+import grosskundenHandler from "../server/funktionen/grosskunden.mjs";
+
+const WURZEL = path.resolve(import.meta.dirname, "..");
+const WIRT = "127.0.0.1:3000";
+
+const memStore = () => {
+  const m = new Map();
+  return {
+    m,
+    async get(k) { return m.has(k) ? structuredClone(m.get(k)) : null; },
+    async setJSON(k, v) { m.set(k, structuredClone(v)); },
+    async delete(k) { m.delete(k); },
+  };
+};
+
+const reqJson = (pfad, { methode = "GET", rumpf, headers = {} } = {}) => new Request(`http://${WIRT}${pfad}`, {
+  method: methode,
+  headers: {
+    host: WIRT,
+    origin: `http://${WIRT}`,
+    ...(rumpf !== undefined ? { "content-type": "application/json" } : {}),
+    ...headers,
+  },
+  ...(rumpf !== undefined ? { body: JSON.stringify(rumpf) } : {}),
+});
+
+const BETREIBER_FRISCH = {
+  rolle: "betreiber",
+  bestand: "haupt",
+  konto: "p272-betreiber",
+  name: "Betreiber P27-2",
+  zweifaktor: true,
+  seit: Date.now(),
+};
+const BETREIBER_ALT = { ...BETREIBER_FRISCH, seit: Date.now() - 30 * 60 * 1000 };
+const BETREIBER_OHNE_2FA = { ...BETREIBER_FRISCH, zweifaktor: false };
+const LEITUNG_A = {
+  rolle: "leitung",
+  bestand: "haupt",
+  mandantId: "m-a",
+  konto: "p272-leitung-a",
+  name: "Leitung A",
+  zweifaktor: true,
+  seit: Date.now(),
+};
+const MITARBEITER_A = {
+  rolle: "mitarbeiter",
+  bestand: "haupt",
+  mandantId: "m-a",
+  konto: "p272-ma-a",
+  name: "MA A",
+  seit: Date.now(),
+};
+
+let datenDir;
+let betreiberToken;
+let betreiberOhne2faToken;
+let leitungToken;
+
+beforeAll(async () => {
+  datenDir = mkdtempSync(path.join(tmpdir(), "centric-p27-2-"));
+  process.env.CENTRIC_DATEN = datenDir;
+  process.env.CENTRIC_ABLAGE = "dateien";
+  process.env.CENTRIC_PFEFFER = "pfeffer-p27-2-test-01234567890123456789";
+
+  const schutz = await import("../server/lib/schutz.mjs");
+  for (const art of Object.keys(schutz.GRENZEN)) {
+    schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 100000 };
+  }
+  const { getStore } = await import("../server/lib/ablage.mjs");
+  const B = await import("../server/lib/bestand.mjs");
+  const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+  const { VERSION } = await import("../src/migration.js");
+
+  const s = getStore({ name: "centric", consistency: "strong" });
+  await B.bestandSchreiben(s, "haupt", {
+    version: VERSION,
+    mandanten: [
+      {
+        id: "m-a",
+        name: "Synthetik Pflege GmbH",
+        tarif: "basis",
+        preisversion: AKTUELLE_PREISVERSION,
+        standorte: [{ id: "st-1", name: "Standort Nord", personen: 45 }],
+        personen: Array.from({ length: 45 }, (_, i) => ({
+          id: `p-${i}`,
+          status: "aktiv",
+          eintritt: "2025-01-01",
+          rolle: i === 0 ? "leitung" : "mitarbeiter",
+        })),
+      },
+      {
+        id: "m-b",
+        name: "Synthetik Logistik AG",
+        tarif: "corporate",
+        preisversion: PREISVERSION_2027,
+        standorte: [{ id: "st-1", name: "Zentrale", personen: 520 }],
+        personen: Array.from({ length: 520 }, (_, i) => ({
+          id: `pb-${i}`,
+          status: "aktiv",
+          eintritt: "2025-01-01",
+          rolle: "mitarbeiter",
+        })),
+      },
+    ],
+  }, { durch: "P27-2 Test" });
+
+  betreiberToken = (await sitzungAnlegen({ ...BETREIBER_FRISCH }, 24 * 3600 * 1000)).token;
+  betreiberOhne2faToken = (await sitzungAnlegen({ ...BETREIBER_OHNE_2FA }, 24 * 3600 * 1000)).token;
+  leitungToken = (await sitzungAnlegen({ ...LEITUNG_A, person: "p-0", betrieb: 0 }, 24 * 3600 * 1000)).token;
+});
+
+afterAll(() => {
+  if (datenDir) rmSync(datenDir, { recursive: true, force: true });
+});
+
+describe("P27-2 Architektur- & Sicherheits-Invarianten", () => {
+  it("AKTUELLE_PREISVERSION bleibt 2026-12-19; NAV_BETREIBER bleibt exakt 19; alle 13 §-24-Bereiche vorhanden", () => {
+    expect(AKTUELLE_PREISVERSION).toBe("2026-12-19");
+    expect(PREISVERSION_2027).toBe("2026-12-21");
+    expect(NAV_BETREIBER).toHaveLength(19);
+    expect(KAUFMAENNISCH_BEREICHE).toHaveLength(13);
+    expect(KAUFMAENNISCH_BEREICHE.map((b) => b.id)).toEqual([
+      "tarife", "branchenpakete", "intelligence", "zusatzleistungen", "dienstleistungen",
+      "supportpakete", "rabatte", "vertraege", "wachstumsschutz", "preisversionen",
+      "angebote", "kalkulation", "historie",
+    ]);
+  });
+
+  it("0 Alt-Petrol & 0 Farbliterale in neuen CSS/JSX-Dateien; 0 reale interne Individual-Staffeln", () => {
+    const dateien = [
+      "src/crystal15/kaufmaennisch.css",
+      "src/komponenten/kaufmaennisch-konsole.jsx",
+      "src/komponenten/kaufmaennisch-angebote.jsx",
+      "server/funktionen/preisverwaltung.mjs",
+      "server/lib/angebot-pdf.mjs",
+    ];
+    for (const rel of dateien) {
+      const text = readFileSync(path.join(WURZEL, rel), "utf8");
+      expect(text, `${rel}: kein Alt-Petrol`).not.toMatch(/#017070|#0b6b6b|#0d9488/i);
+      if (rel.startsWith("src/")) {
+        expect(text, `${rel}: keine Hex-Farbliterale`).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+        expect(text, `${rel}: kein individual-staffeln Import`).not.toMatch(/individual-staffeln\.mjs/);
+      }
+      /* Vertrauliche Individual-Staffeln duerfen nie fest verdrahtet sein */
+      expect(text, `${rel}: keine fest verdrahtete Staffel-Konstante`).not.toMatch(/bisMitarbeiter\s*:\s*\d+/);
+    }
+  });
+
+  it("individual-staffeln.mjs: O_NONBLOCK aktiv & fail-closed default []", async () => {
+    const src = readFileSync(path.join(WURZEL, "server/lib/individual-staffeln.mjs"), "utf8");
+    expect(src).toContain("O_NONBLOCK");
+    const tmp = mkdtempSync(path.join(tmpdir(), "p272-fifo-"));
+    const pfad = path.join(tmp, "staffeln.json");
+    writeFileSync(pfad, JSON.stringify([{ bisMitarbeiter: 600, monatsNettoEuro: 1500 }]));
+    chmodSync(pfad, 0o600);
+    const r = await individualStaffelnLaden({ store: null, env: { CENTRIC_INDIVIDUAL_STAFFELN_DATEI: pfad }, sitzung: BETREIBER_FRISCH });
+    rmSync(tmp, { recursive: true, force: true });
+    expect(r.ok).toBe(true);
+    expect(r.staffeln).toHaveLength(1);
+    const leer = await individualStaffelnLaden({ store: null, env: {}, sitzung: BETREIBER_FRISCH });
+    expect(leer.quelle).toBe("fallback");
+    expect(leer.staffeln).toEqual([]);
+  });
+
+  it("preisverwaltung.mjs: korrupte nicht-Array historie wirft fail-closed", async () => {
+    const st = memStore();
+    await st.setJSON("preisverwaltung:vertraege:haupt:m-a", { format: 1, raum: "haupt", mandantId: "m-a", aktuell: null, historie: "kaputt" });
+    await expect(kundenOverrideSpeichern(st, {
+      raum: "haupt",
+      mandantId: "m-a",
+      override: { festpreis: 100, begruendung: "Test" },
+      sitzung: BETREIBER_FRISCH,
+      faktorPruefFn: async () => ({ aktiv: true }),
+    })).rejects.toThrow(/beschädigt/);
+  });
+});
+
+describe("P27-2 API: 7-Zustände-Workflow, Auswirkungsvorschau, Overrides, Wachstumsschutz & 2FA", () => {
+  it("erfordert Authentifizierung (401) und weist Nicht-Betreiber (403) fail-closed ab", async () => {
+    const st = memStore();
+    expect((await preisverwaltungBehandeln(reqJson("/api/preisverwaltung/uebersicht"), {
+      store: st, sitzungLesenFn: async () => ({ sitzung: null }),
+    })).status).toBe(401);
+    expect((await preisverwaltungBehandeln(reqJson("/api/preisverwaltung/uebersicht"), {
+      store: st, sitzungLesenFn: async () => ({ sitzung: LEITUNG_A }),
+    })).status).toBe(403);
+    expect((await preisverwaltungBehandeln(reqJson("/api/preisverwaltung/staffeln"), {
+      store: st, sitzungLesenFn: async () => ({ sitzung: LEITUNG_A }),
+    })).status).toBe(403);
+    expect((await preisverwaltungBehandeln(reqJson("/api/preisverwaltung/versionen", {
+      methode: "POST", rumpf: { id: "v-x", gueltigAb: "2027-03-01", aenderungsgrund: "Test" },
+    }), {
+      store: st, sitzungLesenFn: async () => ({ sitzung: BETREIBER_ALT }),
+    })).status).toBe(401);
+  });
+
+  it("durchläuft Entwurf -> In Prüfung -> Freigegeben -> Auswirkung -> Geplant/Aktiv (2FA) -> Abgelöst", async () => {
+    const st = memStore();
+    const call = (pfad, opts, sitzung = BETREIBER_FRISCH, faktorOk = true) =>
+      preisverwaltungBehandeln(reqJson(pfad, opts), {
+        store: st,
+        heute: "2026-12-21",
+        jetzt: "2026-12-21T10:00:00.000Z",
+        sitzungLesenFn: async () => ({ sitzung }),
+        betreiberFaktorFrischFn: async () => (faktorOk ? { aktiv: true } : { antwort: new Response(JSON.stringify({ fehler: "2FA fehlt" }), { status: 403 }) }),
+      });
+
+    const ov = await call("/api/preisverwaltung/uebersicht");
+    expect(ov.status).toBe(200);
+    const ovJson = await ov.json();
+    expect(ovJson.buchungAktiv).toBe(false);
+    expect(ovJson.zustaende).toHaveLength(7);
+    expect(ovJson.rechtssperren.prioritySupportAktiv).toBe(false);
+    expect(ovJson.rechtssperren.externeKiBudget).toBeNull();
+
+    const entw = await call("/api/preisverwaltung/versionen", {
+      methode: "POST",
+      rumpf: { id: "v-p27-2-test", gueltigAb: "2027-02-01", aenderungsgrund: "Jahresplanung 2027", basisVersion: PREISVERSION_2027 },
+    });
+    expect(entw.status).toBe(201);
+
+    /* Direkt auf aktiv über /status ist verboten */
+    const block = await call("/api/preisverwaltung/versionen/status", {
+      methode: "POST",
+      rumpf: { versionId: "v-p27-2-test", zielStatus: "aktiv" },
+    });
+    expect(block.status).toBe(422);
+
+    expect((await call("/api/preisverwaltung/versionen/status", {
+      methode: "POST", rumpf: { versionId: "v-p27-2-test", zielStatus: "in_pruefung" },
+    })).status).toBe(200);
+    expect((await call("/api/preisverwaltung/versionen/status", {
+      methode: "POST", rumpf: { versionId: "v-p27-2-test", zielStatus: "freigegeben" },
+    })).status).toBe(200);
+
+    const ausw = await call("/api/preisverwaltung/versionen/auswirkung", {
+      methode: "POST", rumpf: { versionId: "v-p27-2-test" },
+    });
+    expect(ausw.status).toBe(200);
+    expect((await ausw.json()).auswirkung.hinweis).toContain("Keine automatische Änderung");
+
+    /* Veröffentlichung ohne 2FA -> 403 */
+    const pubFail = await call("/api/preisverwaltung/versionen/veroeffentlichen", {
+      methode: "POST", rumpf: { versionId: "v-p27-2-test", zweifaktor: "000000" },
+    }, BETREIBER_FRISCH, false);
+    expect(pubFail.status).toBe(403);
+
+    /* Zukunft -> geplant */
+    const pubPlan = await call("/api/preisverwaltung/versionen/veroeffentlichen", {
+      methode: "POST", rumpf: { versionId: "v-p27-2-test", gueltigAb: "2027-02-01", zweifaktor: "123456" },
+    });
+    expect(pubPlan.status).toBe(200);
+    expect((await pubPlan.json()).status).toBe("geplant");
+
+    /* Am Gültigkeitstag -> aktiv + öffentlicher Snapshot ohne interne Staffeln */
+    const pubAktiv = await preisverwaltungBehandeln(reqJson("/api/preisverwaltung/versionen/veroeffentlichen", {
+      methode: "POST", rumpf: { versionId: "v-p27-2-test", zweifaktor: "654321" },
+    }), {
+      store: st,
+      heute: "2027-02-01",
+      jetzt: "2027-02-01T08:00:00.000Z",
+      sitzungLesenFn: async () => ({ sitzung: BETREIBER_FRISCH }),
+      betreiberFaktorFrischFn: async () => ({ aktiv: true }),
+    });
+    expect(pubAktiv.status).toBe(200);
+    const pubJson = await pubAktiv.json();
+    expect(pubJson.status).toBe("aktiv");
+    expect(pubJson.snapshot.buchungAktiv).toBe(false);
+    expect(pubJson.snapshot.individual.aufAnfrage).toBe(true);
+    expect(await st.get(PREISVERWALTUNG_VERSIONEN_KEY)).toBeTruthy();
+  });
+
+  it("Overrides (§ 25) & Wachstumsschutz-Overrides (§ 11) respektieren Mandantentrennung & 2FA", async () => {
+    const st = memStore();
+    const call = (pfad, opts, sitzung = BETREIBER_FRISCH) =>
+      preisverwaltungBehandeln(reqJson(pfad, opts), {
+        store: st,
+        heute: "2026-12-21",
+        sitzungLesenFn: async () => ({ sitzung }),
+        betreiberFaktorFrischFn: async () => ({ aktiv: true }),
+      });
+
+    /* Override speichern & Mandant A darf eigenen lesen, Mandant B / MA nicht */
+    const saved = await call("/api/preisverwaltung/overrides", {
+      methode: "POST",
+      rumpf: { raum: "haupt", mandantId: "m-a", override: { festpreis: 79, begruendung: "Synthetischer Sondervertrag" }, zweifaktor: "111222" },
+    });
+    expect(saved.status).toBe(200);
+
+    const eigen = await call("/api/preisverwaltung/overrides?raum=haupt&mandantId=m-a", {}, LEITUNG_A);
+    expect(eigen.status).toBe(200);
+    expect((await eigen.json()).vertrag.aktuell.festpreis).toBe(79);
+
+    const fremd = await call("/api/preisverwaltung/overrides?raum=haupt&mandantId=m-b", {}, LEITUNG_A);
+    expect(fremd.status).toBe(403);
+    const ma = await call("/api/preisverwaltung/overrides?raum=haupt&mandantId=m-a", {}, MITARBEITER_A);
+    expect(ma.status).toBe(403);
+
+    /* Wachstumsschutz-Override */
+    const wsOv = await call("/api/preisverwaltung/wachstumsschutz/override", {
+      methode: "POST",
+      rumpf: { raum: "haupt", mandantId: "m-a", override: { tage: 90, toleranzProzent: 15 }, begruendung: "Sonderkulanz", zweifaktor: "333444" },
+    });
+    expect(wsOv.status).toBe(200);
+    expect((await wsOv.json()).override.tage).toBe(90);
+  });
+});
+
+describe("P27-2 Angebotskonfigurator (§ 28), Crystal-PDF & Vertragsübernahme", () => {
+  it("angebotRechnen unterstützt §-28-Felder, erfindet keine Kosten, Priority-Gate geschlossen & interneNotiz nicht im PDF/HTML", () => {
+    const erg = angebotRechnen({
+      preisversion: PREISVERSION_2027,
+      tarif: "corporate",
+      ansprechpartner: "Erika Beispiel",
+      aktiveMitarbeiter: 420,
+      planer: 8,
+      betriebsleiter: 1,
+      standortPersonen: [210, 210],
+      pakete: ["rettungsdienst", "krankentransport"],
+      addons: ["branding"],
+      support: "priority",
+      einrichtung: "corporateAb",
+      services: [{ id: "beratung_stunde", menge: 2 }],
+      intelligence: "assist",
+      rabattArt: "jahr",
+      freimonate: 1,
+      vertragsdauerMonate: 24,
+      kuendigungsfrist: "3 Monate",
+    });
+    expect(erg.ok).toBe(true);
+    expect(erg.berechnung.buchungAktiv).toBe(false);
+    expect(erg.berechnung.prioritySupportVorbehalt).toContain("Gate geschlossen");
+    expect(erg.berechnung.deckungsbeitrag).toBeNull();
+    expect(erg.berechnung.einmaligNetto).toBe(2499 + 2 * 119);
+    expect(erg.berechnung.mrr).toBeGreaterThan(0);
+    expect(erg.berechnung.gesamtvertragswertNetto).toBeGreaterThan(erg.berechnung.erstesJahrUmsatzNetto);
+
+    const angebot = {
+      id: "ang-pdf-1",
+      nummer: "ANG-2026-0001",
+      version: 1,
+      mandantId: "m-a",
+      mandantName: "Synthetik Pflege GmbH",
+      titel: "Jahresangebot",
+      status: "entwurf",
+      gueltigBis: "2027-01-31",
+      notiz: "Öffentlicher Hinweis",
+      interneNotiz: "STRENG-VERTRAULICH-NUR-INTERN",
+      erstelltAm: "2026-12-21T10:00:00.000Z",
+      konfiguration: erg.konfiguration,
+      berechnung: erg.berechnung,
+    };
+
+    const html = angebotHtmlRendern(angebot);
+    expect(html).toContain("Öffentlicher Hinweis");
+    expect(html).not.toContain("STRENG-VERTRAULICH-NUR-INTERN");
+
+    const pdf = angebotPDF(angebot);
+    const pdfStr = Buffer.from(pdf).toString("latin1");
+    expect(pdfStr.startsWith("%PDF-1.4")).toBe(true);
+    expect(pdfStr).toContain("%%EOF");
+    expect(pdfStr).toContain("ANG-2026-0001");
+    expect(pdfStr).toContain("0.561 0.255 0.169 rg"); // Crystal #8f412b
+    expect(pdfStr).toContain("1.000 0.690 0.400 rg"); // Crystal #ffb066
+    expect(pdfStr).not.toContain("STRENG-VERTRAULICH-NUR-INTERN");
+    expect(pdfText("Test (A) \\ B → €")).toBe("Test \\(A\\) \\\\ B -> \x80");
+  });
+
+  it("GET /api/grosskunden/angebote/pdf & POST /api/grosskunden/angebote/uebernehmen (2FA, Idempotenz, Folgemonat)", async () => {
+    const auth = { authorization: `Bearer ${betreiberToken}` };
+    const authNo2fa = { authorization: `Bearer ${betreiberOhne2faToken}` };
+    const authLeitung = { authorization: `Bearer ${leitungToken}` };
+
+    const createRes = await grosskundenHandler(reqJson("/api/grosskunden/angebote", {
+      methode: "POST",
+      headers: auth,
+      rumpf: {
+        mandantId: "m-a",
+        mandantName: "Synthetik Pflege GmbH",
+        titel: "Übernahme-Test",
+        gueltigBis: "2027-01-31",
+        interneNotiz: "GEHEIM-INTERN-99",
+        konfiguration: {
+          preisversion: PREISVERSION_2027,
+          tarif: "corporate",
+          aktiveMitarbeiter: 200,
+          planer: 5,
+          betriebsleiter: 1,
+          standortPersonen: [100, 100],
+        },
+      },
+    }));
+    expect(createRes.status).toBe(201);
+    const { angebot } = await createRes.json();
+
+    /* PDF: ohne 2FA -> 403, Leitung -> 403, Betreiber+2FA -> 200 application/pdf */
+    expect((await grosskundenHandler(reqJson(`/api/grosskunden/angebote/pdf?id=${angebot.id}`, { headers: authNo2fa }))).status).toBe(403);
+    expect((await grosskundenHandler(reqJson(`/api/grosskunden/angebote/pdf?id=${angebot.id}`, { headers: authLeitung }))).status).toBe(403);
+    const pdfRes = await grosskundenHandler(reqJson(`/api/grosskunden/angebote/pdf?id=${angebot.id}`, { headers: auth }));
+    expect(pdfRes.status).toBe(200);
+    expect(pdfRes.headers.get("content-type")).toBe("application/pdf");
+    expect(pdfRes.headers.get("content-disposition")).toContain("attachment");
+    expect(pdfRes.headers.get("cache-control")).toBe("no-store");
+    expect(pdfRes.headers.get("x-content-type-options")).toBe("nosniff");
+    const bytes = new Uint8Array(await pdfRes.arrayBuffer());
+    expect(Buffer.from(bytes).toString("latin1")).not.toContain("GEHEIM-INTERN-99");
+
+    /* Übernahme vor Status angenommen -> 409 */
+    const zuFrueh = await grosskundenHandler(reqJson("/api/grosskunden/angebote/uebernehmen", {
+      methode: "POST", headers: auth, rumpf: { id: angebot.id, zweifaktor: "123456" },
+    }), { betreiberFaktorFrischFn: async () => ({ aktiv: true }) });
+    expect(zuFrueh.status).toBe(409);
+
+    /* Status: entwurf -> gesendet -> angenommen */
+    expect((await grosskundenHandler(reqJson("/api/grosskunden/angebote", {
+      methode: "PUT", headers: auth, rumpf: { id: angebot.id, aktion: "status", status: "gesendet" },
+    }))).status).toBe(200);
+    expect((await grosskundenHandler(reqJson("/api/grosskunden/angebote", {
+      methode: "PUT", headers: auth, rumpf: { id: angebot.id, aktion: "status", status: "angenommen" },
+    }))).status).toBe(200);
+
+    /* Übernahme ohne 2FA-Session -> 403 */
+    expect((await grosskundenHandler(reqJson("/api/grosskunden/angebote/uebernehmen", {
+      methode: "POST", headers: authNo2fa, rumpf: { id: angebot.id, zweifaktor: "123456" },
+    }))).status).toBe(403);
+
+    /* Übernahme mit 2FA -> 200, ab Folgemonat, idempotent beim 2. Aufruf */
+    const ueb1 = await grosskundenHandler(reqJson("/api/grosskunden/angebote/uebernehmen", {
+      methode: "POST", headers: auth, rumpf: { id: angebot.id, zweifaktor: "123456" },
+    }), { betreiberFaktorFrischFn: async () => ({ aktiv: true }) });
+    expect(ueb1.status).toBe(200);
+    const j1 = await ueb1.json();
+    expect(j1.idempotent).toBe(false);
+    expect(j1.ab).toMatch(/^\d{4}-\d{2}-01$/);
+    expect(j1.buchungAktiv).toBe(false);
+
+    const ueb2 = await grosskundenHandler(reqJson("/api/grosskunden/angebote/uebernehmen", {
+      methode: "POST", headers: auth, rumpf: { id: angebot.id, zweifaktor: "123456" },
+    }), { betreiberFaktorFrischFn: async () => ({ aktiv: true }) });
+    expect(ueb2.status).toBe(200);
+    expect((await ueb2.json()).idempotent).toBe(true);
+  });
+});
+
+describe("P27-2 UI-Rendering: Kaufmännisch, WP-I35 Mount, Wachstumsschutz-UI & D1/Audit-Fixes", () => {
+  it("rendert KaufmaennischKonsole mit allen 13 Bereichen & IntelligenceKontingentVorschau (WP-I35)", () => {
+    const htmlTarife = renderToStaticMarkup(h(KaufmaennischKonsole, { initialBereich: "tarife" }));
+    expect(htmlTarife).toContain("1. Tarife &amp; Preise");
+    expect(htmlTarife).toContain("13.</span><span>Änderungshistorie");
+    expect(htmlTarife).toContain("buchungAktiv: false");
+
+    const htmlIntel = renderToStaticMarkup(h(KaufmaennischKonsole, { initialBereich: "intelligence" }));
+    expect(htmlIntel).toContain("data-intelligence-kontingent");
+    expect(htmlIntel).toContain("apiBudget: null");
+
+    const htmlZusatz = renderToStaticMarkup(h(KaufmaennischKonsole, { initialBereich: "zusatzleistungen" }));
+    expect(htmlZusatz).toContain("Erweiterter API-Zugang (öffentlich entfernt");
+
+    const htmlAng = renderToStaticMarkup(h(KaufmaennischAngebote, {
+      heuteTag: "2026-12-21",
+      uebersicht: { alleMandanten: [] },
+      preisliste: { items: [] },
+      angebote: { items: [], uebergaenge: {} },
+      setFehler: () => {},
+      setMeldung: () => {},
+    }));
+    expect(htmlAng).toContain("Angebotskonfigurator (§ 28)");
+    expect(htmlAng).toContain("NICHT im PDF/HTML");
+  });
+
+  it("TarifwechselKarte zeigt 69-Tage-Wachstumsschutz für 2026-12-21 ohne Auto-Umstellung/Sperre", () => {
+    const html = renderToStaticMarkup(h(TarifwechselKarte, {
+      mandant: { id: "m-1", tarif: "basis", preisversion: PREISVERSION_2027 },
+      kennzahlen: { aktiveMitarbeiter: 52, standorte: 2, planer: 2 },
+      stichtag: "2027-02-01",
+    }));
+    expect(html).toContain("data-testid=\"wachstumsschutz-kunde\"");
+    expect(html).toContain("68 Resttage");
+    expect(html).toContain("Tag 1");
+    expect(html).toContain("Tag 30");
+    expect(html).toContain("Tag 55");
+    expect(html).toContain("Tag 62");
+    expect(html).toContain("Tag 68");
+    expect(html).toContain("Tag 69");
+    expect(html).toContain("Tag 70");
+    expect(html).toContain("Keine automatische Umstellung, keine rückwirkenden MA-Gebühren, keine Sperrung.");
+  });
+
+  it("D1-Fixes: betr-detail Dopplung entfernt, betr-grosskunden-uebersicht ohne Dateipfad, testablauf 90-Tage-Frist", () => {
+    const bdSrc = readFileSync(path.join(WURZEL, "src/ansichten/betreiberdetail.jsx"), "utf8");
+    expect(bdSrc).toContain('/nicht berechnet/i.test(anzeige) ? "" : " Nicht berechnet."');
+
+    const gkSrc = readFileSync(path.join(WURZEL, "src/ansichten/betreibergrosskunden.jsx"), "utf8");
+    expect(gkSrc).not.toContain("<code>server/lib/planer-zaehlung.mjs</code>");
+    expect(gkSrc).toContain("KaufmaennischKonsole");
+
+    const taHtml = renderToStaticMarkup(h(Testablauf, {
+      mandant: { status: "test", laeuftAb: "2026-12-01", name: "Demo" },
+      darfEinrichten: true,
+    }));
+    expect(taHtml).toContain("90 Tage");
+    expect(taHtml).not.toContain("es geht nichts verloren");
+  });
+});

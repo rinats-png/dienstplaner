@@ -331,9 +331,11 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
                 <div style={{ minWidth: 0, display: "grid", gap: 6 }}>
                   <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12 }}>
                     <span style={{ fontSize: 13.5, color: C.dim, flex: 1, minWidth: 0, lineHeight: 1.4, overflowWrap: "anywhere" }}>Paket {pk.name}
-                      {nichtBerechnet
-                        && <span style={{ color: C.dimmer }}> · {paketAnzeige(pk.id, { pilot: p.pilot,
-                          zustimmungFehlt: (p.paketeOhneGrund || []).some((x) => x.id === pk.id) })} Nicht berechnet. Keine Zahlungsaufforderung.</span>}
+                      {nichtBerechnet && (() => {
+                        const anzeige = paketAnzeige(pk.id, { pilot: p.pilot,
+                          zustimmungFehlt: (p.paketeOhneGrund || []).some((x) => x.id === pk.id) });
+                        return <span style={{ color: C.dimmer }}> · {anzeige}{/nicht berechnet/i.test(anzeige) ? "" : " Nicht berechnet."} Keine Zahlungsaufforderung.</span>;
+                      })()}
                       {frei && <span style={{ color: C.dimmer }}> · in der Stufe enthalten</span>}
                       {enthalten && <span style={{ color: C.dimmer }}> · {pk.id === "pflege" && p.pakete.some((x) => x.id === "klinik" && !(p.paketeNichtBerechnet || []).some((y) => y.id === "klinik"))
                         ? "in Klinik enthalten (kein 2. Inklusivplatz)"

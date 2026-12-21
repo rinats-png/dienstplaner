@@ -481,6 +481,9 @@ export async function kundenOverrideSpeichern(store, {
   }
   const key = preisverwaltungVertragKey(raum, mandantId);
   const bisher = (await store.get(key, { type: "json" })) || { format: 1, raum, mandantId, aktuell: null, historie: [] };
+  if (!istObjekt(bisher) || (bisher.historie !== undefined && !Array.isArray(bisher.historie))) {
+    throw new Error("Vertrags-Historienkette ist beschädigt (fail-closed).");
+  }
   if (Array.isArray(bisher.historie) && bisher.historie.length) {
     let erwartetVorher = "0".repeat(64);
     for (const h of bisher.historie) {

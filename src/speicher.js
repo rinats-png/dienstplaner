@@ -3487,6 +3487,29 @@ export const grosskundenAngebotAktualisieren = (rumpf) =>
   grosskundenRuf("/api/grosskunden/angebote", { method: "PUT", body: JSON.stringify(rumpf) });
 export const grosskundenAngebotStatus = (id, status, notiz = "") =>
   grosskundenRuf("/api/grosskunden/angebote", { method: "PUT", body: JSON.stringify({ id, aktion: "status", status, notiz }) });
+export const grosskundenAngebotDuplizieren = (id) =>
+  grosskundenRuf("/api/grosskunden/angebote", { method: "PUT", body: JSON.stringify({ id, aktion: "duplizieren" }) });
+export const grosskundenAngebotUebernehmen = (id, zweifaktor) =>
+  grosskundenRuf("/api/grosskunden/angebote/uebernehmen", { method: "POST", body: JSON.stringify({ id, zweifaktor }) });
+export async function grosskundenAngebotPdfBlob(id) {
+  const gesendet = token;
+  let a;
+  try {
+    a = await fetch(`/api/grosskunden/angebote/pdf?id=${encodeURIComponent(id)}`, { headers: kopf() });
+  } catch {
+    throw Object.assign(new Error(KEIN_NETZ), { status: 0 });
+  }
+  kontaktMerken(a);
+  if (a.status === 401) {
+    sitzungEndet(gesendet);
+    throw Object.assign(new Error("Nicht angemeldet."), { status: 401 });
+  }
+  if (!a.ok) {
+    const d = await a.json().catch(() => ({}));
+    throw Object.assign(new Error(d.fehler || "PDF konnte nicht erstellt werden."), { status: a.status });
+  }
+  return a.blob();
+}
 export async function grosskundenAngebotDruckHtml(id) {
   const gesendet = token;
   let a;
@@ -3513,6 +3536,36 @@ export const grosskundenWiedervorlageAktualisieren = (rumpf) =>
   grosskundenRuf("/api/grosskunden/wiedervorlagen", { method: "PUT", body: JSON.stringify(rumpf) });
 export const grosskundenWiedervorlageLoeschen = (id) =>
   grosskundenRuf(`/api/grosskunden/wiedervorlagen?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+
+/* P27-2: Zentrale Preisverwaltung, 7-Zustände-Workflow, Overrides, Individual-Staffeln (nur Betreiber) & Wachstumsschutz. */
+export const preisverwaltungUebersicht = () => grosskundenRuf("/api/preisverwaltung/uebersicht");
+export const preisverwaltungEntwurfErstellen = (rumpf) =>
+  grosskundenRuf("/api/preisverwaltung/versionen", { method: "POST", body: JSON.stringify(rumpf) });
+export const preisverwaltungStatusSetzen = (rumpf) =>
+  grosskundenRuf("/api/preisverwaltung/versionen/status", { method: "POST", body: JSON.stringify(rumpf) });
+export const preisverwaltungAuswirkung = (versionId) =>
+  grosskundenRuf("/api/preisverwaltung/versionen/auswirkung", { method: "POST", body: JSON.stringify({ versionId }) });
+export const preisverwaltungVeroeffentlichen = (rumpf) =>
+  grosskundenRuf("/api/preisverwaltung/versionen/veroeffentlichen", { method: "POST", body: JSON.stringify(rumpf) });
+export const preisverwaltungOverrideLesen = (raum, mandantId) =>
+  grosskundenRuf(`/api/preisverwaltung/overrides?raum=${encodeURIComponent(raum || "")}&mandantId=${encodeURIComponent(mandantId || "")}`);
+export const preisverwaltungOverrideSpeichern = (rumpf) =>
+  grosskundenRuf("/api/preisverwaltung/overrides", { method: "POST", body: JSON.stringify(rumpf) });
+export const preisverwaltungIndividualStaffelnLesen = (aktiveMitarbeiter = null) => {
+  const q = aktiveMitarbeiter !== null && aktiveMitarbeiter !== "" ? `?aktiveMitarbeiter=${encodeURIComponent(aktiveMitarbeiter)}` : "";
+  return grosskundenRuf(`/api/preisverwaltung/staffeln${q}`);
+};
+export const preisverwaltungIndividualStaffelnSpeichern = (rumpf) =>
+  grosskundenRuf("/api/preisverwaltung/staffeln", { method: "POST", body: JSON.stringify(rumpf) });
+export const preisverwaltungWachstumsschutzLesen = (raum = "", mandantId = "") => {
+  const params = new URLSearchParams();
+  if (raum) params.set("raum", raum);
+  if (mandantId) params.set("mandantId", mandantId);
+  const q = params.toString() ? `?${params.toString()}` : "";
+  return grosskundenRuf(`/api/preisverwaltung/wachstumsschutz${q}`);
+};
+export const preisverwaltungWachstumsschutzOverride = (rumpf) =>
+  grosskundenRuf("/api/preisverwaltung/wachstumsschutz/override", { method: "POST", body: JSON.stringify(rumpf) });
 
 /* W62-RABATTE-AKTIONEN: Individuelle Rabattverwaltung, Aktionen, KI-Guthaben & Ablaufbenachrichtigungen. */
 export async function rabatteLesen(mandantId) {

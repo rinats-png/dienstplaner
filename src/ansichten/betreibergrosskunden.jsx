@@ -22,6 +22,8 @@ import { fDatum, heute } from "../lib/datum.js";
 import { NUM } from "../ui/thema.js";
 import { useDialogFokus } from "../ui/dialogfokus.js";
 import { AKTUELLE_PREISVERSION, preisversion, inklusivPaketeVon } from "../../server/lib/preise.mjs";
+import { KaufmaennischKonsole } from "../komponenten/kaufmaennisch-konsole.jsx";
+import { KaufmaennischAngebote } from "../komponenten/kaufmaennisch-angebote.jsx";
 import "../crystal15/betreiber-mobil.css";
 
 /* ==========================================================================
@@ -270,7 +272,7 @@ export function UebersichtTab({ uebersicht, onStatusGespeichert, onAngebotStarte
           <strong style={{ color: C.text }}>&gt; {zahl(uebersicht.schwellen.ma)} aktiven Mitarbeitenden</strong>,{" "}
           <strong style={{ color: C.text }}>&gt; {zahl(uebersicht.schwellen.standorte)} Standorten</strong> oder{" "}
           <strong className="c15-gk-schwelle">{zahl(planerAb)}+ gezählten Planern (&gt; {zahl(planerSchwelle)})</strong>{" "}
-          (in aktuellen Tarifen: 1. Betriebsleiter kostenlos und nicht mitgezählt; weitere Betriebsleiter sowie Sub-Planer mit Planungsrecht zählen mit — siehe <code>server/lib/planer-zaehlung.mjs</code>).
+          (in aktuellen Tarifen: 1. Betriebsleiter kostenlos und nicht mitgezählt; weitere Betriebsleiter sowie Sub-Planer mit Planungsrecht zählen mit).
           Es werden ausschließlich aggregierte Kennzahlen gezeigt — keine Personennamen oder E-Mail-Adressen.
         </div>
       </Card>
@@ -1672,6 +1674,7 @@ export function BetreiberGrosskunden() {
   const [wiedervorlagen, setWiedervorlagen] = useState({ items: [], ueberfaelligAnzahl: 0, offenAnzahl: 0 });
   const [angebotVorlage, setAngebotVorlage] = useState(null);
   const [wvVorlage, setWvVorlage] = useState(null);
+  const [kmDruck, setKmDruck] = useState(null);
 
   const laden = useCallback(async () => {
     setFehler(null);
@@ -1793,6 +1796,7 @@ export function BetreiberGrosskunden() {
             { id: "preisliste", label: "Preisliste" },
             { id: "angebote", label: "Angebotsrechner & Angebote" },
             { id: "wiedervorlagen", label: "Wiedervorlagen" },
+            { id: "kaufmaennisch", label: "Kaufmännisch (13 Bereiche)" },
           ]}
         />
       </div>
@@ -1865,6 +1869,33 @@ export function BetreiberGrosskunden() {
               setMeldung={setMeldung}
             />
           )}
+          {tab === "kaufmaennisch" && (
+            <KaufmaennischKonsole
+              heuteTag={heuteTag}
+              uebersicht={uebersicht}
+              preisliste={preisliste}
+              angebote={angebote}
+              angeboteSlot={(
+                <KaufmaennischAngebote
+                  heuteTag={heuteTag}
+                  uebersicht={uebersicht}
+                  preisliste={preisliste}
+                  angebote={angebote}
+                  vorlage={angebotVorlage}
+                  onVorlageVerbraucht={() => setAngebotVorlage(null)}
+                  onAktualisiert={laden}
+                  onWiedervorlageStarten={(a) => {
+                    setWvVorlage({ angebot: a });
+                    setTab("wiedervorlagen");
+                  }}
+                  onHtmlVorschau={(d) => setKmDruck(d)}
+                  setFehler={setFehler}
+                  setMeldung={setMeldung}
+                />
+              )}
+            />
+          )}
+          {kmDruck && <DruckModal titel={kmDruck.titel} html={kmDruck.html} onSchliessen={() => setKmDruck(null)} />}
         </>
       )}
     </div>

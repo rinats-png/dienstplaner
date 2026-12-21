@@ -140,7 +140,7 @@ function ausEnvDateiLaden(env) {
   let fd = null;
   let roh;
   try {
-    fd = openSync(pfad, constants.O_RDONLY | constants.O_NOFOLLOW);
+    fd = openSync(pfad, constants.O_RDONLY | constants.O_NOFOLLOW | (constants.O_NONBLOCK || 0));
     const stat = fstatSync(fd);
     if (!stat.isFile()) {
       return { vorhanden: true, ok: false, fehler: "env_datei_kein_regulaeres_file" };

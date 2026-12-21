@@ -51,8 +51,8 @@ export function Testablauf({ mandant, darfEinrichten }) {
         <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6 }}>
           {abgelaufen
             ? "Die Zugänge werden abgewiesen, sobald die Sitzung endet. Der Betrieb "
-              + "bleibt vollständig erhalten und ist sofort wieder da, wenn der Zugang "
-              + "verlängert wird — es geht nichts verloren."
+              + "bleibt nach Ablauf 90 Tage gespeichert und kann in dieser Frist verlängert "
+              + "werden; danach wird er automatisch gelöscht."
             : `Bis zum ${fDatum(tag)} ist alles unverändert nutzbar. Danach werden die `
               + "Zugänge abgewiesen; der Betrieb bleibt gespeichert. "
               + (darfEinrichten

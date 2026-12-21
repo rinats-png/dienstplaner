@@ -192,10 +192,21 @@ const inlineStufen = (text) => [...ohneKommentare(text).matchAll(/borderRadius: 
    wörtlich zurückgenommen (genau einmal, sonst Fehler). */
 const ERSTSTART_ZEILEN = "  /* Bestandsbetriebe tragen aus der früheren Anlage noch die Zahl 1: kein Datum, also kein angekündigtes Ende. */\n"
   + "  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(tag)) return null;\n";
+const P272_TESTABLAUF_NEU = "              + \"bleibt nach Ablauf 90 Tage gespeichert und kann in dieser Frist verlängert \"\n"
+  + "              + \"werden; danach wird er automatisch gelöscht.\"\n";
+const P272_TESTABLAUF_ALT = "              + \"bleibt vollständig erhalten und ist sofort wieder da, wenn der Zugang \"\n"
+  + "              + \"verlängert wird — es geht nichts verloren.\"\n";
+const ohneP272Testablauf = (datei, text) => {
+  if (datei !== ABLAUF) return text;
+  if (text.split(P272_TESTABLAUF_NEU).length !== 2) throw new Error("P27-2 90-Tage-Hinweis in testablauf.jsx nicht genau einmal");
+  return text.replace(P272_TESTABLAUF_NEU, () => P272_TESTABLAUF_ALT);
+};
+
 const ohneErststart = (datei, text) => {
   if (datei !== ABLAUF) return text;
-  if (text.split(ERSTSTART_ZEILEN).length !== 2) throw new Error("Erststart-Nachtrag in testablauf.jsx nicht genau einmal");
-  return text.replace(ERSTSTART_ZEILEN, "");
+  const ohneP272 = ohneP272Testablauf(datei, text);
+  if (ohneP272.split(ERSTSTART_ZEILEN).length !== 2) throw new Error("Erststart-Nachtrag in testablauf.jsx nicht genau einmal");
+  return ohneP272.replace(ERSTSTART_ZEILEN, "");
 };
 
 /** Heutiger Quelltext einer Datei mit den alten Werten der Tabelle zurückgesetzt. */
