@@ -396,7 +396,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
             text={
               istBetreiber
                 ? "Erstellen Sie oben eine neue Anfrage für einen Kundenmandanten."
-                : "Derzeit liegt keine Anfrage des Betreibers für Ihren Betrieb vor."
+                : "Derzeit liegt keine Anfrage des Betreibers für Ihren Betrieb\u00a0vor."
             }
           />
         ) : (

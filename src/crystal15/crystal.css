@@ -829,3 +829,161 @@ html[data-v4-aktiv] body {
   border-color: var(--v4-steuer);
   box-shadow: none;
 }
+
+/* === W18C-CR-REST-POLISH === */
+/* 1. zug-einladung-einstieg: Einladungseinstieg direkt nach .v4-karte (Code-Login / Ladezustand) mittig ausrichten; Testzugänge bleiben über W15-CR-REST-2 zentriert. */
+:root .v4-karte + div:has(> button[aria-expanded]) {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* 2. zug-tourleiste: Textknopf („Später fortsetzen“ / „Für heute genug“) in der Tourleiste als dezente Pille abgrenzen (Inline-Stile überschreiben). */
+:root[data-v4-app] .tourleiste div[style*="flex-direction: column"] > button:not(.btn) {
+  border: 1px solid var(--v4-line) !important;
+  border-radius: var(--v4-r-pille);
+  padding: 6px 12px !important;
+  min-height: 36px;
+  text-align: center !important;
+}
+:root[data-v4-app] .tourleiste div[style*="flex-direction: column"] > button:not(.btn):hover {
+  background-color: var(--v4-flaeche-still) !important;
+  border-color: var(--v4-steuer) !important;
+  color: var(--v4-text) !important;
+}
+
+/* 3. plan-altplan-vorschau: Dateiwahlknopf im Altplan-Formular als lesbare Crystal-Pille (Hell & Dunkel). */
+:root[data-v4-app] .altplan-formular input[type="file"]::file-selector-button {
+  margin-right: 10px;
+  padding: 6px 14px;
+  min-height: 32px;
+  border: 1px solid var(--v4-line);
+  border-radius: var(--v4-r-pille);
+  background-color: var(--v4-flaeche);
+  color: var(--v4-text);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 560;
+  cursor: pointer;
+}
+:root[data-v4-app] .altplan-formular input[type="file"]::file-selector-button:hover {
+  background-color: var(--v4-flaeche-still);
+  border-color: var(--v4-steuer);
+}
+
+/* 4. mod-ausnahmeweg: Datenschutz-Ausnahmeweg mit Crystal-Token-Rahmen, Feldern, Checkbox-Akzent und neutralen Pill-Knöpfen. */
+:root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] {
+  border-color: var(--v4-line) !important;
+}
+:root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] :is(input:not([type="checkbox"]), select) {
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--v4-line);
+  border-radius: var(--v4-r-klein);
+  background-color: var(--v4-flaeche);
+  color: var(--v4-text);
+  font-family: inherit;
+  font-size: 13.5px;
+  box-sizing: border-box;
+}
+:root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] :is(input:not([type="checkbox"]), select):focus-visible {
+  outline: var(--v4-fokus-breite) solid var(--v4-focus);
+  outline-offset: var(--v4-fokus-abstand);
+  border-color: var(--v4-steuer);
+}
+:root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] input[type="checkbox"] {
+  accent-color: var(--v4-accent);
+}
+:root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] button {
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid var(--v4-line);
+  border-radius: var(--v4-r-pille);
+  background-color: var(--v4-flaeche);
+  color: var(--v4-text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 560;
+  cursor: pointer;
+}
+:root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] button:hover:not(:disabled) {
+  background-color: var(--v4-flaeche-still);
+  border-color: var(--v4-steuer);
+}
+:root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] button:disabled {
+  background-color: var(--v4-flaeche-still);
+  color: var(--v4-dim);
+  border-color: var(--v4-line);
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+:root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] button:focus-visible {
+  outline: var(--v4-fokus-breite) solid var(--v4-focus);
+  outline-offset: var(--v4-fokus-abstand);
+}
+
+/* 5. mod-grenze-zahl: Zweispaltiges Formularraster ab 720 px und Crystal-Felder für betriebliche Arbeitszeitgrenzen. */
+:root[data-v4-app] section:has(> div > label > input[id^="grenze-"]) {
+  border-color: var(--v4-line) !important;
+}
+:root[data-v4-app] section:has(> div > label > input[id^="grenze-"]) > div :is(input, select),
+:root[data-v4-app] input[id^="grenze-"] {
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--v4-line);
+  border-radius: var(--v4-r-klein);
+  background-color: var(--v4-flaeche);
+  color: var(--v4-text);
+  font-family: inherit;
+  font-size: 13.5px;
+  box-sizing: border-box;
+}
+:root[data-v4-app] section:has(> div > label > input[id^="grenze-"]) > div :is(input, select):focus-visible,
+:root[data-v4-app] input[id^="grenze-"]:focus-visible {
+  outline: var(--v4-fokus-breite) solid var(--v4-focus);
+  outline-offset: var(--v4-fokus-abstand);
+  border-color: var(--v4-steuer);
+}
+@media (min-width: 720px) {
+  :root[data-v4-app] section:has(> div > label > input[id^="grenze-"]) > div {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 16px !important;
+    align-items: end;
+  }
+  :root[data-v4-app] section:has(> div > label > input[id^="grenze-"]) > div > [role="alert"],
+  :root[data-v4-app] section:has(> div > label > input[id^="grenze-"]) > div > div {
+    grid-column: 1 / -1;
+  }
+}
+
+/* 6. betr-rechner: Ringregler-Raster oben ausrichten (role="slider" existiert nur in src/ringregler.jsx). */
+:root[data-v4-app] div:has(> div > [role="slider"]) {
+  align-items: start;
+}
+
+/* 7. mob-anliegen: „Zurücknehmen“ in der Antragszeile als dezente Crystal-Pille. */
+:root[data-v4-app] .th-zurueck {
+  border: 1px solid var(--v4-line);
+  border-radius: var(--v4-r-pille);
+  padding: 0 12px;
+  background: var(--v4-flaeche-still);
+}
+:root[data-v4-app] .th-zurueck:hover:not(:disabled) {
+  border-color: var(--v4-steuer);
+  color: var(--v4-text);
+}
+
+/* 8. hin-zieh-hinweis: Ziehleiste sauber über sichtbarer Tourleiste anordnen (ohne Tourleiste unverändert bei bottom: 26px). */
+:root[data-v4-app]:has(.tourleiste:not([style*="display: none"])) div[style*="bottom: 26px"][style*="z-index: 998"] {
+  bottom: 380px !important;
+}
+:root[data-v4-app]:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])) div[style*="bottom: 26px"][style*="z-index: 998"] {
+  bottom: 104px !important;
+}
+@media (max-width: 1024px) {
+  :root[data-v4-app]:has(.tabbar):has(.tourleiste:not([style*="display: none"])) div[style*="bottom: 26px"][style*="z-index: 998"] {
+    bottom: calc(380px + 84px + env(safe-area-inset-bottom)) !important;
+  }
+  :root[data-v4-app]:has(.tabbar):has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])) div[style*="bottom: 26px"][style*="z-index: 998"] {
+    bottom: calc(176px + env(safe-area-inset-bottom)) !important;
+  }
+}

@@ -162,15 +162,15 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
         <Pill tone="accent">{e ? e.name : "ohne Zuordnung"}</Pill>{p.funktion && <Pill>{p.funktion}</Pill>}
         {(p.eintritt === null || p.eintritt === "") && <Pill tone="warn">Eintritt fehlt</Pill>}
         {(m.standorte || []).length > 1 && <Pill>{((m.standorte || []).find((x) => x.id === (e || {}).standortId) || {}).name || "—"}</Pill>}
-        {p.springer && <Pill tone="violet">Springer</Pill>}
+        {p.springer && <Pill>Springer</Pill>}
         {p.teilzeit && p.teilzeit.aktiv && <Pill>Teilzeit {Math.round(teilzeitProfil(m, p).quote * 100)} %</Pill>}
-        <Pill tone="violet">{rollenName(m, p.rolle)}</Pill><Pill>{n1(p.wochenstunden)} h/Woche</Pill>
+        <Pill>{rollenName(m, p.rolle)}</Pill><Pill>{n1(p.wochenstunden)} h/Woche</Pill>
         {st !== d0 && <Pill tone="warn">Eintritt am {fDatum(st)}</Pill>}
         {p.austritt && <Pill tone="danger">{p.austritt < d0 ? "ausgetreten" : "Austritt zum"} {fDatum(p.austritt)}</Pill>}
       </div>
 
       {zeigt && (<>
-        <KpiRow min={170}>
+        <KpiRow min={190}>
           <Kpi label="Resturlaub" value={url.beiLeitung ? "–" : url.rest} unit="Tage" tone={url.beiLeitung ? undefined : url.rest < 5 ? "warn" : "ok"} sub={url.beiLeitung ? url.vermerk : `${url.genommen} von ${url.anspruch} genommen${url.verteilungOffen ? ` · ${url.verteilungOffen} davon vorläufig (Arbeitstage nicht hinterlegt)` : ""}${url.verteilungUngezaehlt ? ` · ${url.verteilungUngezaehlt} Urlaubstag(e) nicht bewertbar, Arbeitszeitverteilung fehlt` : ""}${url.pruefen ? ` · Zur Prüfung: ${url.pruefen.join("; ")}` : ""}`} />
           <Kpi label={`Stunden ${MON[Number(ym.slice(5)) - 1]}`} value={ist.nichtVerfuegbar ? "–" : sgn(ist.gesamt - soll)} unit="h"
             tone={ist.nichtVerfuegbar ? undefined : Math.abs(ist.gesamt - soll) < 7 ? "ok" : "warn"}
