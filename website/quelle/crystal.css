@@ -332,7 +332,8 @@ html:not(.js) .antrag{cursor:default}
 
 @media (max-width:30rem){
   .plan-tab th,.plan-tab td{padding:5px 0}
-  .plan-tab tbody th{white-space:normal; padding-right:4px; font-size:.8125rem; line-height:1.2; width:3.4rem}
+  .plan-tab tbody th{white-space:nowrap; padding-right:6px; font-size:.8125rem; line-height:1.2; width:auto}
+  .plan-tab tbody th .g{margin-right:6px; vertical-align:middle}
   .plan-tab .chip{min-width:26px; min-height:26px; height:auto; font-size:.8125rem}
 }
 
