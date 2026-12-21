@@ -905,6 +905,7 @@ function ausfallSzenarioIntern(m, modell, zeiten, mapping, gruppen, versatz, tag
             mischIdx[i] = mischIdx[j];
             mischIdx[j] = tmp;
           }
+          if (runId >= 0x7fffffff) { ausStamp.fill(0); runId = 0; }
           runId += 1;
           let ausCount = 0;
           for (let k = 0; k < betroffenAnzahl; k++) {
@@ -943,6 +944,7 @@ function ausfallSzenarioIntern(m, modell, zeiten, mapping, gruppen, versatz, tag
           hinweisKleingruppe: true,
         });
       } else {
+        if (runId >= 0x7fffffff) { ausStamp.fill(0); runId = 0; }
         runId += 1;
         let ausCount = 0;
         if (modus === "kritische_quals" && anteil > 0 && !kleingruppe && kritIdsSichtbar.length > 0) {

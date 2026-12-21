@@ -28,7 +28,9 @@ const zwei = (x) => (x < 10 ? `0${x}` : String(x));
 const MONATSTAGE = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const tageImMonat = (j, mo) => (mo === 2 && ((j % 4 === 0 && j % 100 !== 0) || j % 400 === 0) ? 29 : MONATSTAGE[mo]);
 /** Tagesnummer (Tage seit 1970-01-01 UTC) ohne Date-Objekt für echte gregorianische Tage JJJJ-MM-TT (ab Jahr 0100). */
-let lastTagNrS = "";
+const KEIN_TAG_CACHE = Symbol("keinTagCache");
+/** @type {any} */
+let lastTagNrS = KEIN_TAG_CACHE;
 let lastTagNrV = 0;
 export function tagNr(s) {
   if (s === lastTagNrS) return lastTagNrV;

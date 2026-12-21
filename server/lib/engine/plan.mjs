@@ -74,9 +74,13 @@ const basePlanFlyweight = (plan) => {
   }
   return r;
 };
+export const KEIN_AB_CACHE = Symbol("keinAbCache");
 export function ptagLaufCacheSetzen(stand, state) {
-  if (state) _ptagLauf.set(stand, state);
-  else _ptagLauf.delete(stand);
+  if (state) {
+    state.lastAbPid = KEIN_AB_CACHE;
+    state.lastAbMap = undefined;
+    _ptagLauf.set(stand, state);
+  } else _ptagLauf.delete(stand);
 }
 export function ptagLaufCacheLesen(stand) {
   return _ptagLauf.get(stand) || null;

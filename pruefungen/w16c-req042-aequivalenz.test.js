@@ -35,6 +35,7 @@ import {
 import { DIENSTMODELL_BIBLIOTHEK, bestandAlsModell, modellAufBetriebAbbilden } from "../server/lib/engine/dienstmodell-bibliothek.mjs";
 import { vergleicheKandidaten } from "../server/lib/engine/dienstmodell-bewertung.mjs";
 import { planerEinstieg } from "../server/lib/engine/planer.mjs";
+import { personTag, ptagLaufCacheSetzen } from "../server/lib/engine/plan.mjs";
 import { ersatzVorschlaege } from "../server/lib/engine/einsatz.mjs";
 import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
 import { fKurz } from "../server/lib/engine/textformat.mjs";
@@ -65,6 +66,13 @@ import { AUSFALL_GRENZEN } from "../server/lib/intelligence/funktionen/ausfallvo
 const HEUTE = "2026-12-20";
 const YM = "2027-02";
 const sha256 = (x) => createHash("sha256").update(JSON.stringify(x)).digest("hex");
+
+/** Goldene SHA-256-Referenzen aus unoptimiertem Commit 559590f15 für simuliereDienstmodell + vergleicheKandidaten. */
+const GOLDEN_DM = Object.freeze({
+  vollzyklus: "01982262da64d660b20e0ca6ef2997cfabdba95c52cf58aeeb4919228e9cc4c5",
+  monat: "2f207fc8433660cd14e85813b98988e75fd668b255c2c4135a7ffd9ced547cbc",
+  quartal: "10516fb58d99fb62948e03df748c964da959c0433a4222e04ac5556e34ffb378",
+});
 
 /** Goldene SHA-256-Referenzen aus unoptimiertem Commit 559590f15. */
 const GOLDEN_PLANER = Object.freeze({
@@ -262,10 +270,11 @@ function ausfallSzenarioReferenz(m, modell, zeiten, mapping, gruppen, versatz, t
   return erg;
 }
 
-function makeDmBetrieb({ nullProto = false, dupIds = false, vieleQuals = false, mitBedarfFallback = false, kleingruppe = false } = {}) {
+function makeDmBetrieb({ nullProto = false, dupIds = false, qualAnzahl = 0, mitBedarfFallback = false, kleingruppe = false } = {}) {
   const n = kleingruppe ? 4 : 30;
+  const vieleQuals = qualAnzahl > 0;
   const qualifikationen = vieleQuals
-    ? Array.from({ length: 34 }, (_, i) => ({ id: `q${i}`, name: `Q${i}`, ...(i % 2 === 0 ? { gueltigMonate: 12 } : { nurStatus: i % 3 === 0 }) }))
+    ? Array.from({ length: qualAnzahl }, (_, i) => ({ id: `q${i}`, name: `Q${i}`, ...(i % 2 === 0 ? { gueltigMonate: 12 } : { nurStatus: i % 3 === 0 }) }))
     : [
       { id: "fk", name: "FK", gueltigMonate: 24, nachweisPflicht: true },
       { id: "ns", name: "NS", nurStatus: true },
@@ -273,7 +282,7 @@ function makeDmBetrieb({ nullProto = false, dupIds = false, vieleQuals = false, 
     ];
   const mq = nullProto ? Object.create(null) : {};
   if (vieleQuals) {
-    for (let i = 0; i < 34; i++) mq[`q${i}`] = 1;
+    for (let i = 0; i < qualAnzahl; i++) mq[`q${i}`] = 1;
   } else {
     mq.fk = 1;
     mq.ns = 1;
@@ -420,14 +429,16 @@ function makePlanerEdge(kind) {
 }
 
 describe("W16C-REQ042-OPT — Harte SHA-256-Äquivalenz", () => {
-  it("W16C-DM-01: ausfallSzenarioSeeded stimmt über normale, Null-Proto-, Fallback-, Kleingruppen-, DupID- und >31-Qual-Betriebe bitgenau mit der Referenz überein", () => {
+  it("W16C-DM-01: ausfallSzenarioSeeded stimmt über normale, Null-Proto-, Fallback-, Kleingruppen-, DupID-, Q=31-, Q=32- und Q=34-Betriebe bitgenau mit der Referenz überein", () => {
     const szenarien = [
       {},
       { nullProto: true },
       { mitBedarfFallback: true },
       { kleingruppe: true },
       { dupIds: true },
-      { vieleQuals: true },
+      { qualAnzahl: 31 },
+      { qualAnzahl: 32 },
+      { qualAnzahl: 34 },
     ];
     for (const cfg of szenarien) {
       const m = makeDmBetrieb(cfg);
@@ -452,13 +463,12 @@ describe("W16C-REQ042-OPT — Harte SHA-256-Äquivalenz", () => {
     }
   });
 
-  it("W16C-DM-01: simuliereDienstmodell + vergleicheKandidaten sind deterministisch über Vollzyklus, Monat & Quartal inkl. DST", () => {
+  it("W16C-DM-01: simuliereDienstmodell + vergleicheKandidaten treffen exakt die goldenen SHA-256-Hashes aus Basiscommit 559590f15 über Vollzyklus, Monat & Quartal inkl. DST", () => {
     const m = makeDmBetrieb();
     const modelle = [bestandAlsModell(m), ...DIENSTMODELL_BIBLIOTHEK];
     for (const [horizont, stichtag] of [["vollzyklus", "2027-03-15"], ["monat", "2027-10-15"], ["quartal", "2027-01-01"]]) {
       const a = vergleicheKandidaten(modelle.map((mod) => simuliereDienstmodell(m, mod, { stichtag, horizont, seed: STANDARD_SEED, subSeeds: 3 })));
-      const b = vergleicheKandidaten(modelle.map((mod) => simuliereDienstmodell(m, mod, { stichtag, horizont, seed: STANDARD_SEED, subSeeds: 3 })));
-      expect(sha256(a)).toBe(sha256(b));
+      expect(sha256(a), `DM SHA-256 mismatch for ${horizont}`).toBe(GOLDEN_DM[horizont]);
       expect(a).toHaveLength(16);
     }
   });
@@ -537,12 +547,43 @@ describe("W16C-REQ042-OPT — Harte SHA-256-Äquivalenz", () => {
       }
     }
 
-    // 3. fKurz
-    for (const s of ["", null, "2027-02-05", "2027-12-31", "2027-03-01", "2026-01-09"]) {
+    // 3. fKurz inkl. ungültiger Kalenderdaten (müssen exakt auf pISO zurückfallen)
+    for (const s of ["", null, "2027-02-05", "2027-12-31", "2027-03-01", "2026-01-09", "2027-02-31", "2027-13-01", "abcd-ef-gh"]) {
       const ref = s ? `${pad(pISO(s).getDate())}.${pad(pISO(s).getMonth() + 1)}.` : "—";
-      expect(fKurz(s)).toBe(ref);
+      expect(fKurz(s), `fKurz(${String(s)})`).toBe(ref);
     }
     expect(tagAus(tagNr("2027-03-28"))).toBe("2027-03-28");
+  });
+
+  it("W16C-REVIEW: tagNr(\"\") liefert kalt und nach Cache-Treffer NaN; personTag lastAbPid behandelt p.id === undefined korrekt", async () => {
+    // 1. Frischer Modulimport -> kalter Sentinel darf "" nicht als 0 liefern
+    const frisch = await import("../server/lib/schutzpruefung.mjs?cold=w16c-review");
+    expect(Number.isNaN(frisch.tagNr(""))).toBe(true);
+    expect(frisch.tagNr("2027-03-28")).toBe(tagNr("2027-03-28"));
+    expect(Number.isNaN(frisch.tagNr(""))).toBe(true);
+    expect(Number.isNaN(tagNr(""))).toBe(true);
+
+    // 2. p.id === undefined darf keinen falschen lastAbPid-Treffer erzeugen
+    const m = {
+      id: "w16c-undef-pid",
+      bundesland: "NW",
+      einheiten: [{ id: "e1", name: "E1" }],
+      dienstarten: [{ id: "F", name: "Früh", kurz: "F", start: "06:00", ende: "14:00", pause: 30 }],
+      personen: [],
+      abwesenheiten: [],
+      abweichungen: {},
+      einstellungen: {},
+    };
+    const pUndef = { id: undefined, eintritt: "2024-01-01", einheit: "e1", zugehoerigkeit: [{ ab: "2024-01-01", einheitId: "e1" }] };
+    const pOther = { id: "p-other", eintritt: "2024-01-01", einheit: "e1", zugehoerigkeit: [{ ab: "2024-01-01", einheitId: "e1" }] };
+    const abByPerson = new Map([
+      [undefined, new Map([["2027-02-03", "F"]])],
+      ["p-other", new Map([["2027-02-03", "-"]])],
+    ]);
+    ptagLaufCacheSetzen(m, { basis: new Map(), abByPerson, minD: "2027-02-03", maxD: "2027-02-03", hasOverride: false, overridePid: null, overrideDay: "", overrideVal: undefined });
+    expect(personTag(m, pUndef, "2027-02-03").dienstId).toBe("F");
+    expect(personTag(m, pOther, "2027-02-03").dienstId).toBeNull();
+    expect(personTag(m, pUndef, "2027-02-03").dienstId).toBe("F");
   });
 
   it("Schutzgrenzen bleiben unverändert", () => {

@@ -185,7 +185,7 @@ import { lueckenUrsache, budgetNeu } from "./luckenursache.mjs";
 import { neuesVorgabenBudget, vorgabenPlanFortschreiben } from "../vorgabenwirkung.mjs";
 import { VORGABEN_WIRKUNG_GRENZE } from "../vorgaben.mjs";
 import { modulAktivSatz } from "../branchenbefunde.mjs";
-import { besetzung, personTag, kontoPrognose, sollStunden, istStunden, abwesenheitAm, qualGueltig, daByIdFuer, besMapFuer, istLaufCacheSetzen, istLaufCacheLesen, ptagLaufCacheSetzen, ptagLaufCacheLesen } from "./plan.mjs";
+import { besetzung, personTag, kontoPrognose, sollStunden, istStunden, abwesenheitAm, qualGueltig, daByIdFuer, besMapFuer, KEIN_AB_CACHE, istLaufCacheSetzen, istLaufCacheLesen, ptagLaufCacheSetzen, ptagLaufCacheLesen } from "./plan.mjs";
 import { sonntagsArbeit, fachkraftQuoteDienste, fachkraftQuoteLuecke, istFachkraftQuote } from "./befunde.mjs";
 import { dauer, tagNr, tagAus } from "../schutzpruefung.mjs";
 import { ersatzVorschlaege, hindernisBefunde, nachtJahr, stufeRang, verdraengt, folgeVorwaerts, branchenVorabSetzen, planbefundeNeu, planbefundAufwandHoechst, planbefundAufwandMonat, PLANBEFUND_GRENZE, hindertVorschlag } from "./einsatz.mjs";
@@ -906,7 +906,7 @@ export function planeVorschlag(m, ym, opt = {}) {
   /* Zwischenergebnisse je Tag über die Stände hinweg (inkrementelle Rechnung): Ein Stand unterscheidet sich vom vorigen nur an EINEM Tag,
      und der Dienst einer Person an einem Tag hängt nur von den Einteilungen desselben Tags ab (personTag: Schichtfolge, Abwesenheit, eigene
      Abweichung, Postenbesetzung des Tags). Deshalb gelten für alle anderen Tage weiter
-     - die Besetzung des Tags (Zwischenspeicher des Plans, Schlüssel `bes|Tag`) und
+     - die Besetzung des Tags (Zwischenspeicher des Plans, `cache(m).bes` via `besMapFuer`) und
      - „arbeitet die Person an dem Tag“ (Planbefunde: Sonntagsbilanz, Ersatzruhe; je Stand eine Karte Tag → Person → Wert, die Karten
        unveränderter Tage teilen sich die Stände).
      Ohne das läse jeder neue Stand jeden Tag jeder Person neu (der Zwischenspeicher des Plans hängt am Stand). Nur Rechenarbeit; kein
@@ -1096,7 +1096,7 @@ export function planeVorschlag(m, ym, opt = {}) {
         if (inPlace && kannAufbauInPlace) {
           abNext = altPtag.abByPerson;
           let pAb = abNext.get(pid);
-          if (!pAb) { pAb = new Map(); abNext.set(pid, pAb); altPtag.lastAbPid = undefined; altPtag.lastAbMap = undefined; }
+          if (!pAb) { pAb = new Map(); abNext.set(pid, pAb); altPtag.lastAbPid = KEIN_AB_CACHE; altPtag.lastAbMap = undefined; }
           if (wert === undefined) { if (hat.call(basis, k)) pAb.set(d, basis[k]); else pAb.delete(d); } else pAb.set(d, wert);
         } else {
           abNext = new Map(altPtag.abByPerson);
@@ -1177,7 +1177,7 @@ export function planeVorschlag(m, ym, opt = {}) {
       if (aufbauPtag) {
         const abNext = aufbauPtag.abByPerson;
         let pAb = abNext.get(pid);
-        if (!pAb) { pAb = new Map(); abNext.set(pid, pAb); aufbauPtag.lastAbPid = undefined; aufbauPtag.lastAbMap = undefined; }
+        if (!pAb) { pAb = new Map(); abNext.set(pid, pAb); aufbauPtag.lastAbPid = KEIN_AB_CACHE; aufbauPtag.lastAbMap = undefined; }
         if (wert === undefined) { if (hat.call(basis, k)) pAb.set(d, basis[k]); else pAb.delete(d); } else pAb.set(d, wert);
         if (wert !== undefined || hat.call(basis, k)) {
           if (d < aufbauPtag.minD) aufbauPtag.minD = d;

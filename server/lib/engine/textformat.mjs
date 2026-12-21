@@ -33,11 +33,21 @@ export const n1 = (v) => {
   return s;
 };
 
+const FKURZ_MONATSTAGE = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const fKurzZiff = (c) => c >= 48 && c <= 57;
+const fKurzTagOk = (s) => {
+  if (typeof s !== "string" || s.length !== 10 || s.charCodeAt(4) !== 45 || s.charCodeAt(7) !== 45) return false;
+  if (!fKurzZiff(s.charCodeAt(0)) || !fKurzZiff(s.charCodeAt(1)) || !fKurzZiff(s.charCodeAt(2)) || !fKurzZiff(s.charCodeAt(3))
+    || !fKurzZiff(s.charCodeAt(5)) || !fKurzZiff(s.charCodeAt(6)) || !fKurzZiff(s.charCodeAt(8)) || !fKurzZiff(s.charCodeAt(9))) return false;
+  const j = (s.charCodeAt(0) - 48) * 1000 + (s.charCodeAt(1) - 48) * 100 + (s.charCodeAt(2) - 48) * 10 + (s.charCodeAt(3) - 48);
+  const mo = (s.charCodeAt(5) - 48) * 10 + (s.charCodeAt(6) - 48);
+  const t = (s.charCodeAt(8) - 48) * 10 + (s.charCodeAt(9) - 48);
+  const maxT = mo === 2 && ((j % 4 === 0 && j % 100 !== 0) || j % 400 === 0) ? 29 : FKURZ_MONATSTAGE[mo];
+  return j >= 100 && mo >= 1 && mo <= 12 && t >= 1 && t <= maxT;
+};
 export const fKurz = (s) => {
   if (!s) return "—";
-  if (typeof s === "string" && s.length === 10 && s.charCodeAt(4) === 45 && s.charCodeAt(7) === 45) {
-    return `${s.slice(8, 10)}.${s.slice(5, 7)}.`;
-  }
+  if (fKurzTagOk(s)) return `${s.slice(8, 10)}.${s.slice(5, 7)}.`;
   return `${pad(pISO(s).getDate())}.${pad(pISO(s).getMonth() + 1)}.`;
 };
 
