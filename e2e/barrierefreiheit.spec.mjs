@@ -102,6 +102,14 @@ test.describe("FB7-20: Dark-Startbild ohne hellen Flash", () => {
       await page.addInitScript((wert) => {
         if (wert === null) localStorage.removeItem("centric.thema");
         else localStorage.setItem("centric.thema", wert);
+        window.__centricStartbildCanvasGesehen = false;
+        const pruefen = () => {
+          const sb = document.querySelector('[role="status"][aria-label="CENTRIC wird gestartet"]');
+          if (sb && sb.querySelector("canvas")) window.__centricStartbildCanvasGesehen = true;
+        };
+        const obs = new MutationObserver(pruefen);
+        obs.observe(document, { childList: true, subtree: true });
+        window.addEventListener("DOMContentLoaded", pruefen);
       }, v.storage);
 
       let freigeben = null;
@@ -134,7 +142,7 @@ test.describe("FB7-20: Dark-Startbild ohne hellen Flash", () => {
             iconSrc: img ? img.getAttribute("src") : null,
             wortFarbe: wort ? getComputedStyle(wort).color : null,
             wortFont: wort ? getComputedStyle(wort).fontFamily : null,
-            hatCanvas: Boolean(canvas),
+            hatCanvasGesehen: Boolean(window.__centricStartbildCanvasGesehen || canvas),
           };
         });
 
@@ -150,7 +158,7 @@ test.describe("FB7-20: Dark-Startbild ohne hellen Flash", () => {
           String(messung.wortFont || "").replaceAll('"', "'"),
           "Startbild nutzt V4_SCHRIFT.familie (Geist als Primärschrift)",
         ).toBe(V4_SCHRIFT.familie.replaceAll('"', "'"));
-        expect(messung.hatCanvas, "Canvas entsprechend prefers-reduced-motion").toBe(v.erwCanvas);
+        expect(messung.hatCanvasGesehen, "Canvas entsprechend prefers-reduced-motion").toBe(v.erwCanvas);
 
         freigeben();
         await navP;

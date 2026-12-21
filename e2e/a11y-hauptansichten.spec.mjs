@@ -326,6 +326,7 @@ test.describe("Barrierefreiheit Hauptansichten: Tastatur", () => {
   test("FB7-20 Konfliktfenster (echter HTTP-409): Tab/Shift+Tab, inert, Escape & Fokus nicht auf body", async ({ browser }, testInfo) => {
     test.skip(testInfo.project.name !== "1024x768", "Einmalig im Desktop/Tablet-Shard genügt");
     /* Eigener Kontext ohne den Standard-Konflikt-Wächter aus e2e/hilfen.mjs, da dieser Test gezielt 409 auslöst. */
+    const xff = herkunftFuerTest(`${testInfo.testId}-konflikt`, testInfo.retry);
     const ctx = await browser.newContext({
       baseURL: BASIS,
       viewport: testInfo.project.use.viewport,
@@ -333,7 +334,7 @@ test.describe("Barrierefreiheit Hauptansichten: Tastatur", () => {
       locale: "de-DE",
       reducedMotion: "reduce",
       serviceWorkers: "block",
-      extraHTTPHeaders: { "x-forwarded-for": herkunftFuerTest(`${testInfo.testId}-konflikt`, testInfo.retry) },
+      extraHTTPHeaders: { "x-forwarded-for": xff },
     });
     await ctx.addInitScript(uhrVersetzen, versatzMs());
     const page = await ctx.newPage();
@@ -341,6 +342,7 @@ test.describe("Barrierefreiheit Hauptansichten: Tastatur", () => {
     let urspHatteRuhezeit = false;
     let urspRuhezeit;
     let fremdGeschrieben = false;
+    let primFehler = null;
     try {
       await anmeldenMitCode(page, zugangscode("leitung"));
       await geheZu(page, "Betrieb");
@@ -348,7 +350,7 @@ test.describe("Barrierefreiheit Hauptansichten: Tastatur", () => {
       token = await page.evaluate(() => sessionStorage.getItem("centric:token") || localStorage.getItem("centric:token") || "");
       expect(token.length, "Sitzungstoken für echten 409-Konflikt vorhanden").toBeGreaterThan(0);
 
-      const getRes = await fetch(`${BASIS}/api/bestand`, { headers: { authorization: `Bearer ${token}` } });
+      const getRes = await fetch(`${BASIS}/api/bestand`, { headers: { authorization: `Bearer ${token}`, "x-forwarded-for": xff } });
       expect(getRes.status).toBe(200);
       const altStandRoh = await getRes.json();
       const altStand = altStandRoh.bestand || altStandRoh;
@@ -366,6 +368,7 @@ test.describe("Barrierefreiheit Hauptansichten: Tastatur", () => {
           "content-type": "application/json",
           origin: new URL(BASIS).origin,
           authorization: `Bearer ${token}`,
+          "x-forwarded-for": xff,
         },
         body: JSON.stringify({ bestand: mod, etag, durch: "FB7-20-Konfliktprobe" }),
       });
@@ -383,10 +386,13 @@ test.describe("Barrierefreiheit Hauptansichten: Tastatur", () => {
       await pruefeDialogFokusUndInert(page, dialog, `Konfliktfenster/${testInfo.project.name}`, {
         schritte: 10,
       });
+    } catch (e) {
+      primFehler = e;
+      throw e;
     } finally {
       await ctx.close();
       if (fremdGeschrieben && token) {
-        const resNeu = await fetch(`${BASIS}/api/bestand`, { headers: { authorization: `Bearer ${token}` } });
+        const resNeu = await fetch(`${BASIS}/api/bestand`, { headers: { authorization: `Bearer ${token}`, "x-forwarded-for": xff } });
         if (resNeu.ok) {
           const datenNeu = await resNeu.json();
           const standNeu = structuredClone(datenNeu.bestand || datenNeu);
@@ -402,10 +408,13 @@ test.describe("Barrierefreiheit Hauptansichten: Tastatur", () => {
               "content-type": "application/json",
               origin: new URL(BASIS).origin,
               authorization: `Bearer ${token}`,
+              "x-forwarded-for": xff,
             },
             body: JSON.stringify({ bestand: standNeu, etag: etagNeu, durch: "FB7-20-Konfliktprobe-Restore" }),
           });
-          expect(restoreRes.status, "Ausgangsruhezeit nach 409-Test wiederhergestellt").toBe(200);
+          if (!primFehler) {
+            expect(restoreRes.status, "Ausgangsruhezeit nach 409-Test wiederhergestellt").toBe(200);
+          }
         }
       }
     }

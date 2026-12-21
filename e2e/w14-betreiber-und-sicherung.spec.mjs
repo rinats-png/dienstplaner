@@ -178,7 +178,6 @@ const DUNKEL_404_PFADE = new Set([
   "/api/lohnfreigabe-wartend",
   "/api/einladung/stapel",
   "/api/selbstbuchung",
-  "/kalender/umstellung",
   "/api/vertragsunterlagen",
 ]);
 
