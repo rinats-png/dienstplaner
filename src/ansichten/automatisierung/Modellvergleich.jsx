@@ -306,14 +306,14 @@ export function Modellvergleich({ sitz, akt, initialRangfolge = null }) {
                     Bitte zuerst die fehlenden Dienstarten unter „Dienste“ anlegen.
                   </p>
                   <div>
-                    <Btn size="sm" kind="quiet" disabled>
+                    <Btn size="sm" kind="plain" disabled>
                       Auswirkung prüfen
                     </Btn>
                   </div>
                 </div>
               ) : (
                 <div className="p0-aktionen">
-                  <Btn size="sm" kind={idx === 0 ? "primary" : "quiet"} disabled={uebernimmt} onClick={() => vorschauPruefen(item.id)}>
+                  <Btn size="sm" kind={idx === 0 ? "primary" : "plain"} disabled={uebernimmt} onClick={() => vorschauPruefen(item.id)}>
                     Auswirkung prüfen
                   </Btn>
                 </div>

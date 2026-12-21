@@ -25,6 +25,7 @@ const knopfStil = (F, aktiv) => ({ marginTop: 16, width: "100%", padding: "12px 
   color: aktiv ? `var(--v4-auf-akzent, ${F.aufAkzent})` : `var(--v4-dim, ${F.dim})` });
 const verweisStil = (F) => ({ border: "none", background: "transparent", color: F.accent, fontFamily: "inherit",
   fontSize: 13.5, fontWeight: 600, cursor: "pointer", padding: "12px 0 0", display: "block", textAlign: "left" });
+const verweisZentriertStil = (F) => ({ ...verweisStil(F), margin: "0 auto", textAlign: "center" });
 
 function Feld({ id, label, F, fehler, ...rest }) {
   return (<>
@@ -641,9 +642,9 @@ export function KontoEinstieg({ F = C, api = K, start = null, hinweis = null, on
   }, [api]);
   const mitRegistrierung = !!angebot;
   return (
-    <div style={{ marginTop: 18, maxWidth: 430 }} data-konto-einstieg="">
+    <div style={{ marginTop: 18, maxWidth: 430, marginLeft: "auto", marginRight: "auto" }} data-konto-einstieg="">
       {modus === null ? (
-        <div style={{ display: "flex", gap: 18, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 18, flexWrap: "wrap", justifyContent: "center" }}>
           <button type="button" style={{ ...verweisStil(F), padding: 0 }} onClick={() => setModus("anmelden")}>
             Mit E-Mail und Passwort anmelden</button>
           {mitRegistrierung && (
@@ -663,7 +664,7 @@ export function KontoEinstieg({ F = C, api = K, start = null, hinweis = null, on
             <button type="button" style={{ ...verweisStil(F), color: F.dim }} onClick={() => setModus(null)}>Schließen</button>
           </div>
         </div>)}
-      {onCode && <button type="button" style={verweisStil(F)} onClick={onCode}>Stattdessen mit Zugangscode anmelden</button>}
+      {onCode && <button type="button" style={verweisZentriertStil(F)} onClick={onCode}>Stattdessen mit Zugangscode anmelden</button>}
     </div>);
 }
 

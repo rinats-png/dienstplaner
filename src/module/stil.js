@@ -39,8 +39,8 @@ ${B} th, ${B} td{border-bottom:1px solid var(--v4-line); box-shadow:none;}
 /* Rahmen der Modulzeilen und Oberflächen: weiche Linie ohne verschachtelte Doppelkanten oder Schatten */
 ${RAHMEN}{border-color:var(--v4-line) !important; background:var(--v4-flaeche-still); box-shadow:none;}
 ${RAHMEN} ${RAHMEN.slice(B.length + 1)}{background:var(--v4-flaeche); border-color:var(--v4-line-soft) !important; box-shadow:none;}
-/* Knöpfe: Pille, sekundär (Steuerrand), Mindestziel */
-${KNOPF}{display:inline-flex; align-items:center; justify-content:center; gap:var(--v4-abstand-2);
+/* Knöpfe: Pille, sekundär (Steuerrand), Mindestziel; in Grid-Containern nicht über die volle Breite strecken (VISB7-F07) */
+${KNOPF}{display:inline-flex; align-items:center; justify-content:center; justify-self:start; gap:var(--v4-abstand-2);
   min-height:var(--v4-ziel); padding:0 var(--v4-abstand-4); border-radius:var(--v4-r-pille);
   border:1px solid var(--v4-steuer); background:var(--v4-flaeche); color:var(--v4-text);
   font-family:inherit; font-size:var(--v4-schrift-text); font-weight:600; cursor:pointer; max-width:100%; white-space:normal; text-align:center;}
