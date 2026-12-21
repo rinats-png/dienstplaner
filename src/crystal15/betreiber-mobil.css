@@ -313,7 +313,7 @@
   min-width: 0;
 }
 
-/* Betreiber-Mandanten & kompakte 15-Punkt-Unterleiste (CR-05-VIS-FIX, 0 Farb-Literale) */
+/* Betreiber-Mandanten & einzeilige, scrollbar erreichbare 19-Punkt-Unterleiste (CR-05-VIS-FIX / VISB7-F05, 0 Farb-Literale) */
 .c15-bm-seite,
 .c15-bm-kpis {
   min-width: 0;
@@ -327,14 +327,65 @@
 }
 
 .unterleiste nav[aria-label="Ansichten in Betreiberkonsole"] {
-  gap: 2px 3px;
-  row-gap: 3px;
+  gap: 3px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 4px;
+  padding-right: 48px;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 24px 48px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--v4-line-stark) transparent;
+  -webkit-mask-image: linear-gradient(90deg, var(--v4-text) calc(100% - 36px), transparent);
+  mask-image: linear-gradient(90deg, var(--v4-text) calc(100% - 36px), transparent);
+}
+
+.unterleiste nav[aria-label="Ansichten in Betreiberkonsole"]::-webkit-scrollbar {
+  display: block;
+  height: 5px;
+}
+
+.unterleiste nav[aria-label="Ansichten in Betreiberkonsole"]::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.unterleiste nav[aria-label="Ansichten in Betreiberkonsole"]::-webkit-scrollbar-thumb {
+  background: var(--v4-line-stark);
+  border-radius: var(--v4-r-pille);
 }
 
 .unterleiste nav[aria-label="Ansichten in Betreiberkonsole"] .utab {
   height: 32px;
   padding: 0 10px;
   font-size: 12.5px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+  .unterleiste nav[aria-label="Ansichten in Betreiberkonsole"] {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .unterleiste nav[aria-label="Ansichten in Betreiberkonsole"] {
+    scrollbar-color: CanvasText Canvas;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+@media print {
+  .unterleiste nav[aria-label="Ansichten in Betreiberkonsole"] {
+    overflow: visible;
+    flex-wrap: wrap;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
 }
 
 .c15-gk-schwelle {
