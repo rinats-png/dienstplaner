@@ -24,7 +24,7 @@ import { ersatzruheBefunde, sonntagsfreiBefund, sonntagsArbeit, istNachtdienst }
 import { istVerfuegbar, zeitraumJahr } from "../istdaten.mjs";
 import { vorgabenBefunde, neuesVorgabenBudget, vorgabenUeberGrenze } from "../vorgabenwirkung.mjs";
 import { sperrtBefund as sperrtArt } from "../bestaetigungen.mjs";
-import { memo, besetzung, personTag, abwesenheitAm, abwArt, kontoPrognose, kontoUndNacht, istStunden, nachweisStand, qualGueltig } from "./plan.mjs";
+import { memo, besetzung, personTag, abwesenheitAm, abwArt, kontoPrognose, kontoUndNacht, istStunden, nachweisStand, qualGueltig, ptagLaufCacheLesen, ptagLaufCacheSetzen } from "./plan.mjs";
 import { heute } from "./zeit.mjs";
 import { modulQualScore } from "../modul-qualscore.mjs";
 import { bereitschaftIndex } from "../modul-bereitschaftsdienst.mjs";
@@ -40,6 +40,7 @@ export const stufeRang = (s) => (Object.prototype.hasOwnProperty.call(STUFEN_RAN
    ruhezeitGeteiltBetrieb) — eine Rechnung, Warnung mit Bestätigung, keine Sperre. Vorschläge schließen beide aus. */
 export { RUHE_GETEILT } from "../fachpruefung.mjs";
 const GETEILT = new Set([RUHE_GETEILT_F, RUHE_GETEILT_BETRIEB]);
+const EMPTY_DATUM_SET = new Set();
 /** Hindert der Befund einen VORSCHLAG (Ersatzsuche, Planer)? Nie für Speichern oder Übernahme verwenden. */
 export const hindertVorschlag = (b) => stufeRang(b.stufe) >= 2 || GETEILT.has(b.regel);
 /** Ist der Befund eine Ruhezeit, die nur wegen des zweiten Abschnitts eines geteilten Dienstes fehlt? */
@@ -198,8 +199,10 @@ export function hindernisBefunde(m, p, d, da, opt) {
     if (b.regel === "branche") push(b.stufe, b.text, b.quelle, b.art, b.regel, /** @type {any} */ (b).regelId || null);
   }
   /* Interne Vorgaben des Betriebs (WP-I5): Muss = Achtung mit Bestätigung, Soll = Hinweis, sperrt nie; Budget je Anfrage. */
-  for (const b of vorgabenBefunde(m, p, d, da, { dienstAm: (x, t) => personTag(m, x, t).dienstId || null, einheitAm, abwesendAm: (x, t) => { const ab = abwesenheitAm(m, x.id, t); return ab ? ab.art : null; }, budget: opt && opt.vorgabenBudget, automatisch: !!(opt && opt.vorgabenAutomatisch) }))
-    push(b.stufe, b.text, b.quelle, b.art, b.regel, b.regelId);
+  if (m.vorgaben !== undefined && (!Array.isArray(m.vorgaben) || m.vorgaben.length > 0)) {
+    for (const b of vorgabenBefunde(m, p, d, da, { dienstAm: (x, t) => personTag(m, x, t).dienstId || null, einheitAm, abwesendAm: (x, t) => { const ab = abwesenheitAm(m, x.id, t); return ab ? ab.art : null; }, budget: opt && opt.vorgabenBudget, automatisch: !!(opt && opt.vorgabenAutomatisch) }))
+      push(b.stufe, b.text, b.quelle, b.art, b.regel, b.regelId);
+  }
   // Dienste in Folge (Einstellung des Betriebs; fail-closed: ohne gültige Grenze nicht bewertbar)
   const mfLage = maxFolgeLage(m && m.einstellungen ? m.einstellungen.maxFolge : undefined);
   if (!mfLage.gueltig) {
@@ -207,8 +210,10 @@ export function hindernisBefunde(m, p, d, da, opt) {
   } else {
     const maxFolge = /** @type {number} */ (mfLage.wert);
     let lauf = 0;
+    const dNrF = tagNr(d);
     for (let i = 1; i <= maxFolge + 1; i++) {
-      if (personTag(m, p, addDays(d, -i)).dienstId) lauf++; else break;
+      const td = Number.isInteger(dNrF) ? tagAus(dNrF - i) : addDays(d, -i);
+      if (personTag(m, p, td).dienstId) lauf++; else break;
     }
     if (lauf >= maxFolge)
       push("achtung", `${lauf} Dienste in Folge davor`, `höchstens ${maxFolge} Dienste in Folge (Einstellung des Betriebs)`,
@@ -265,15 +270,24 @@ export function folgeVorwaerts(vorher, p, d, da, leisten, stand) {
   if (!mfLage.gueltig) return { tag: d, regel: "folge", text: mfLage.hinweis };   // fail-closed
   const max = /** @type {number} */ (mfLage.wert);
   const tage = [];
+  const dNrV = tagNr(d);
   for (let j = 1; j - 1 < max; j++) {
-    const t = addDays(d, j);
+    const t = Number.isInteger(dNrV) ? tagAus(dNrV + j) : addDays(d, j);
     const id = personTag(vorher, p, t).dienstId;
     if (!id) break;
     tage.push({ t, id });
   }
   if (!tage.length) return null;
   if (!leisten(2 * tage.length)) return "aufwand";
-  const neu = stand || { ...vorher, abweichungen: { ...vorher.abweichungen, [`${p.id}|${d}`]: da.id } };
+  const ptagV = !stand ? ptagLaufCacheLesen(vorher) : null;
+  const ohneAbwKopie = !stand && ptagV && !ptagV.hasOverride
+    && !memo(vorher, "pfHatPosten", () => Array.isArray(vorher.dienstarten) && vorher.dienstarten.some((y) => y && y.posten))
+    && !vorher.sichtEntwuerfe
+    && !(Array.isArray(vorher.vorgaben) && vorher.vorgaben.length > 0);
+  const neu = stand || (ohneAbwKopie ? { ...vorher } : { ...vorher, abweichungen: { ...vorher.abweichungen, [`${p.id}|${d}`]: da.id } });
+  if (ohneAbwKopie) {
+    ptagLaufCacheSetzen(neu, { basis: ptagV.basis, abByPerson: ptagV.abByPerson, hasOverride: true, overridePid: p.id, overrideDay: d, overrideVal: da.id });
+  }
   const branchenVorab = _branchenVorab.get(vorher) || _branchenVorab.get(neu) || null;
   if (branchenVorab && branchenVorab.aktivByM && branchenVorab.aktivByM.has(vorher) && !branchenVorab.aktivByM.has(neu)) {
     branchenVorab.aktivByM.set(neu, branchenVorab.aktivByM.get(vorher));
@@ -283,8 +297,9 @@ export function folgeVorwaerts(vorher, p, d, da, leisten, stand) {
     : { vorgabenBudget: neuesVorgabenBudget(/** @type {any} */ (0)), vorgabenAutomatisch: false };
   const harte = (st, t, dx) => new Set(hindernisBefunde(st, p, t, dx, hOpt)
     .filter((b) => stufeRang(b.stufe) >= 2 && !String(b.regel).startsWith("vorgabe")).map((b) => `${b.regel}|${b.text}`));
+  const daByIdV = memo(vorher, "pfDaById", () => new Map((Array.isArray(vorher.dienstarten) ? vorher.dienstarten : []).map((y) => [y.id, y])));
   for (const { t, id } of tage) {
-    const dx = vorher.dienstarten.find((x) => x.id === id);
+    const dx = daByIdV.get(id);
     if (!dx) return { tag: t, regel: "unbekannt", text: "Dienst unbekannt (nicht prüfbar)" };   // fail-closed
     const alt = harte(vorher, t, dx);
     for (const k of harte(neu, t, dx)) if (!alt.has(k)) return { tag: t, regel: k.slice(0, k.indexOf("|")), text: k.slice(k.indexOf("|") + 1) };
@@ -451,6 +466,11 @@ export function planbefundeNeu(vorher, p, d, da, leisten, stand, merk) {
     nachtNeu = istNachtdienst(neu, idNeu ? daById.get(idNeu) || null : null) && !nachtAmVorher(d);
   }
   const aN = (t) => (t === d ? aNd : aV(t));
+  const aVNr = typeof /** @type {any} */ (aV).nr === "function" ? /** @type {any} */ (aV).nr : null;
+  const dNrBase = aVNr ? tagNr(d) : NaN;
+  if (aVNr && Number.isInteger(dNrBase)) {
+    aN.nr = (n) => (n === dNrBase ? aNd : aVNr(n));
+  }
   const arbeitNeu = aNd && !aV(d);
   const sonntag = arbeitNeu && dow(d) === 6;
   /* Nicht bewertbar: nie bestanden (inkl. Obergrenze gegen DoS/Infinity). */
@@ -468,9 +488,10 @@ export function planbefundeNeu(vorher, p, d, da, leisten, stand, merk) {
   if (nachtNeu) {
     /* Lauf durch d: je Seite höchstens max + 1 Tage (dann steht „zu lang“ fest). */
     let lauf = 1, voll = false;
+    const dNrN = tagNr(d);
     for (const s of [-1, 1]) {
       let i = 1;
-      for (; i <= max + 1 && nachtAmVorher(addDays(d, s * i)); i++) lauf++;
+      for (; i <= max + 1 && nachtAmVorher(Number.isInteger(dNrN) ? tagAus(dNrN + s * i) : addDays(d, s * i)); i++) lauf++;
       if (i > max + 1) voll = true;
     }
     if (lauf > max)
@@ -504,13 +525,13 @@ export function planbefundeNeu(vorher, p, d, da, leisten, stand, merk) {
     const sStart = dNr - ERSATZ_WEITE_SONNTAG;
     const sRem = (6 - ((((sStart + 3) % 7) + 7) % 7) + 7) % 7;
     for (let c = sStart + sRem; c <= dNr + ERSATZ_WEITE_SONNTAG; c += 7) {
-      if (c !== dNr && aV(tagAus(c))) claimNrs.push(c);
+      if (c !== dNr && (aVNr ? aVNr(c) : aV(tagAus(c)))) claimNrs.push(c);
     }
     const fKeys = ft2 ? [...Object.keys(ft1), ...Object.keys(ft2)] : Object.keys(ft1);
     for (let fi = 0; fi < fKeys.length; fi++) {
       const hStr = fKeys[fi];
       const hNr = tagNr(hStr);
-      if (hNr !== dNr && hNr >= minNr && hNr <= maxNr && aV(hStr)) claimNrs.push(hNr);
+      if (hNr !== dNr && hNr >= minNr && hNr <= maxNr && (aVNr ? aVNr(hNr) : aV(hStr))) claimNrs.push(hNr);
     }
     if (claimNrs.length === 0) return null;
   } else {
@@ -538,10 +559,14 @@ export function planbefundeNeu(vorher, p, d, da, leisten, stand, merk) {
   if (!leisten(zielAnsichten.reduce((s, [f, l]) => s + ((mNeu && mNeu.ersatz.has(f) ? 0 : 1) + (mAlt && mAlt.has(f) ? 0 : 1)) * ersatzAufwandAnsicht(vorher, f, l), 0))) return "aufwand";
   for (const [f, l] of zielAnsichten) {
     let alt = mAlt ? mAlt.get(f) : undefined;
-    if (!alt) { alt = new Set(ersatzruheBefunde(vorher, p, f, l, aV).map((b) => b.datum)); if (mAlt) mAlt.set(f, alt); }
+    if (!alt) {
+      const altListe = ersatzruheBefunde(vorher, p, f, l, aV);
+      alt = altListe.length ? new Set(altListe.map((b) => b.datum)) : EMPTY_DATUM_SET;
+      if (mAlt) mAlt.set(f, alt);
+    }
     let liste = mNeu ? mNeu.ersatz.get(f) : undefined;
     if (!liste) { liste = ersatzruheBefunde(neu, p, f, l, aN); if (mNeu) mNeu.ersatz.set(f, liste); }
-    if (merk && merk.neuAus) merk.neuAus.set(f, new Set(liste.map((b) => b.datum)));
+    if (merk && merk.neuAus) merk.neuAus.set(f, liste.length ? new Set(liste.map((b) => b.datum)) : EMPTY_DATUM_SET);
     const n = liste.find((b) => !alt.has(b.datum));
     if (n) return { tag: n.datum, regel: "ersatzruhe", text: n.text };
   }
@@ -736,27 +761,36 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
   const vorgabenAutomatisch = !!((opt && opt.vorgabenAutomatisch) || (ctx && ctx.vorgabenAutomatisch));
   const nachtraege = (opt && opt.nachtraege) || (ctx && ctx.nachtraege) || undefined;   // W94: wie hindernisBefunde
   if (!m || !Array.isArray(m.dienstarten)) return [];
-  const da = m.dienstarten.find((x) => x.id === dienstId);
+  const daByIdOpt = (opt && opt.daById) || (ctx && ctx.daById) || null;
+  const da = daByIdOpt ? daByIdOpt.get(dienstId) : m.dienstarten.find((x) => x.id === dienstId);
   if (!da) return [];
   const ym = d.slice(0, 7);
   const b = besetzung(m, d)[dienstId];
   const fehlendeQuals = (b.qual || []).filter((q) => !q.ok).map((q) => q.qid);
   const jahr = Number(d.slice(0, 4));
-  const einspruengeJe = {};
-  for (const e of m.einspruenge || []) einspruengeJe[e.personId] = (einspruengeJe[e.personId] || 0) + 1;
-  const mittel = m.personen.length ? (m.einspruenge || []).length / m.personen.length : 0;
-  const qualById = new Map();
-  if (Array.isArray(m.qualifikationen)) {
-    for (let i = 0; i < m.qualifikationen.length; i += 1) {
-      const q = m.qualifikationen[i];
-      if (q && !qualById.has(q.id)) qualById.set(q.id, q);
+  let einspruengeJe = ctx && ctx.einspruenge ? ctx.einspruenge : null;
+  if (!einspruengeJe) {
+    einspruengeJe = {};
+    for (const e of m.einspruenge || []) einspruengeJe[e.personId] = (einspruengeJe[e.personId] || 0) + 1;
+  }
+  const mittel = ctx && typeof ctx.mittelEinspruenge === "number"
+    ? ctx.mittelEinspruenge
+    : (m.personen.length ? (m.einspruenge || []).length / m.personen.length : 0);
+  let qualById = (opt && opt.qualById) || (ctx && ctx.qualById) || null;
+  if (!qualById) {
+    qualById = new Map();
+    if (Array.isArray(m.qualifikationen)) {
+      for (let i = 0; i < m.qualifikationen.length; i += 1) {
+        const q = m.qualifikationen[i];
+        if (q && !qualById.has(q.id)) qualById.set(q.id, q);
+      }
     }
   }
   const istNachtDa = nachtAnteil(da, m.einstellungen) >= nachtschwelle(m.einstellungen);
   const wirkungAn = schichtmodellWirkungAm(d, m);
   // Einmalige O(E + D + A)-Vorab-Indizes für den gesamten Lauf (vermeidet O(P × E) / O(P × A)).
   const bdIndex = (opt && opt.bdIndex) || (m && m.bereitschaft && typeof m.bereitschaft === "object" ? bereitschaftIndex(m) : null);
-  const daById = (opt && opt.daById) || new Map((m.dienstarten || []).filter(Boolean).map((x) => [x.id, x]));
+  const daById = daByIdOpt || new Map((m.dienstarten || []).filter(Boolean).map((x) => [x.id, x]));
   // Bewertet wird der Abstand zum Median, nicht der absolute Kontostand.
   // Sonst wirkt ein systematischer Überhang auf alle gleich und die Reihung wird beliebig.
   let median, nachtMittel, kontenMap = null, nachtMap = null, kontoOpt = undefined;
@@ -805,7 +839,8 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
      Geprüft und bei Gleichstand gereiht in stabiler Reihenfolge der Personenkennung (kein Array-Order-Bias, § 6.3). */
   /* Anheften (WP-I7 Teil 6): an einem angehefteten Tag (auch „frei“) schlägt die Suche die Person nicht vor — die Automatik (planeMonat,
      Planer) setzt dort nichts; unlesbare Karte: niemand (fail closed, anheften.mjs). Eine manuelle Änderung hebt die Anheftung auf (Server). */
-  const anh = anheftungenLesen(m);
+  const anh = (opt && opt.anh) || (ctx && ctx.anh) || anheftungenLesen(m);
+  const heuteTag = heute();
   const out = [];
   const branchenVorab = (opt && opt.branchenVorab) || (ctx && ctx.branchenVorab) || {
     bdIndexByM: bdIndex ? new Map([[m, bdIndex]]) : new Map(),
@@ -848,7 +883,7 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
     if (passendeQuals.length) { punkte += 45 * passendeQuals.length;
       gruende.push(`bringt ${passendeQuals.map((q) => (qualById.get(q) || {}).kurz).join(", ")}`); }
     /* W11/P0-C: Additives Ranking aus Branchenmodul-Qualifikationen (Pflege, Maschine, Posten, Funktionsbereich). */
-    const modQual = modulQualScore(m, p, d, da, { qualGueltig, heute: heute(), aktiv: branchenVorab.aktivByM ? branchenVorab.aktivByM.get(m) || null : null });
+    const modQual = modulQualScore(m, p, d, da, { qualGueltig, heute: heuteTag, aktiv: branchenVorab.aktivByM ? branchenVorab.aktivByM.get(m) || null : null });
     if (modQual.punkte) { punkte += modQual.punkte; for (const mg of modQual.gruende) gruende.push(mg); }
     /* Ohne Ist-Daten (Rollenschutz) gibt es kein Konto — dann keine Aussage dazu. */
     const relKto = typeof kto === "number" && Number.isFinite(kto) && Number.isFinite(median) ? kto - median : null;

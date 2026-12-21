@@ -63,5 +63,6 @@ export function anheftungenLesen(m) {
  */
 export function anheftungSperrt(lesung, personId, d) {
   if (!lesung || lesung.ok !== true) return true;
+  if (lesung.aktiv.size === 0) return false;
   return lesung.aktiv.has(`${personId}|${d}`);
 }

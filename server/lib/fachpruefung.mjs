@@ -27,7 +27,7 @@
    Rein: keine Ablage, kein Datum von außen außer `heute`.
    ========================================================================== */
 import { inLuecke, lueckeUeber } from "./beschaeftigung.mjs";
-import { schutzEinsatz, nachtFenster, nachtschwelle, nachtAnteil } from "./schutzpruefung.mjs";
+import { schutzEinsatz, nachtFenster, nachtschwelle, nachtAnteil, tagNr, tagAus } from "./schutzpruefung.mjs";
 import { pad, pISO, addDays, dow, between, montag, verbindlichkeit, fehlendeKompetenzen,
   HOECHST_TAG, RUHEZEIT_GESETZ, ruhezeitLage, ruhezeitWirksam, ruhezeitAusgenommen, ruhezeitStunden, dauerAm } from "./regelwerk.mjs";
 import { BEFUND_KATALOG } from "./bestaetigungen.mjs";
@@ -76,7 +76,14 @@ function findeNachId(list, id) {
 }
 const N1_FMT = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const n1 = (v) => N1_FMT.format(Number(v));
-const fKurz = (s) => (s ? `${pad(pISO(s).getDate())}.${pad(pISO(s).getMonth() + 1)}.` : "—");
+const fKurz = (s) => {
+  if (!s) return "—";
+  if (typeof s === "string" && s.length === 10 && s.charCodeAt(4) === 45 && s.charCodeAt(7) === 45) {
+    return `${s.slice(8, 10)}.${s.slice(5, 7)}.`;
+  }
+  return `${pad(pISO(s).getDate())}.${pad(pISO(s).getMonth() + 1)}.`;
+};
+const RUHE_OFFSETS = [-2, -1, 1, 2];
 
 /* ------------------------------------------------------------------------
    RUHEZEIT (§ 5 ArbZG)
@@ -810,17 +817,20 @@ export function einteilungsBefunde(m, p, da, d, k) {
        (ruhezeit-freigabe.mjs). In abgeschlossenen Zeiträumen (k.eingefroren) entsteht dieser Befund nicht. */
   /* Je Regel höchstens ein Befund; erst der gesetzliche Verstoß beendet die Suche — ein milderer Befund zu einem
      Nachbartag verdeckt sonst den sperrenden zum anderen. */
-  const ruheGemeldet = new Set();
-  for (const off of rufbereitschaft(da) ? [] : [-2, -1, 1, 2]) {
-    const dd = addDays(d, off);
+  let ruheGemeldet = null;
+  const dNrRuhe = rufbereitschaft(da) ? NaN : tagNr(d);
+  for (let oi = 0; oi < (rufbereitschaft(da) ? 0 : 4); oi++) {
+    const off = RUHE_OFFSETS[oi];
+    const dd = Number.isInteger(dNrRuhe) ? tagAus(dNrRuhe + off) : addDays(d, off);
     const id = k.dienstAm(p, dd);
     if (!id) continue;
-    const other = finde(m.dienstarten, (x) => x.id === id);
+    const other = findeNachId(m.dienstarten, id);
     if (!other || !other.start || !other.ende || rufbereitschaft(other)) continue;
     const [tagDavor, davor, danach] = off < 0 ? [dd, other, da] : [d, da, other];
     const ruhe = ruhezeitStunden(tagDavor, davor, danach, Math.abs(off));
     const rs = ruhezeitStufe(ruhe, einst.ruhezeit);
     if (!rs) continue;
+    if (!ruheGemeldet) ruheGemeldet = new Set();
     const lage = ruhezeitLage(einst.ruhezeit);
     const zusatz = lage.hinweis ? ` — ${lage.hinweis}` : "";
     const erster = davor.zweiterAbschnitt ? ruhezeitStunden(tagDavor, { ...davor, zweiterAbschnitt: null }, danach, Math.abs(off)) : ruhe;
@@ -830,7 +840,7 @@ export function einteilungsBefunde(m, p, da, d, k) {
          Stunde Verkürzung und erfülltem oder eingeplantem Ausgleich (mit dieser Einteilung gerechnet) hebt die Ausnahme
          die Sperre auf — es bleibt ein bestätigungspflichtiger Befund (ruhezeitAbs2). Sonst bleibt die Sperre. */
       if (rs === "recht" && istAbs2Verkuerzung(ruhe) && !ruheGemeldet.has(ABS2_REGEL) && !abs2PersonAusgeschlossen(p, off < 0 ? d : dd)) {
-        const a2 = abs2Lage(einst, (t) => (t === d ? da.id : k.dienstAm(p, t)), (id) => finde(m.dienstarten, (x) => x.id === id),
+        const a2 = abs2Lage(einst, (t) => (t === d ? da.id : k.dienstAm(p, t)), (id) => findeNachId(m.dienstarten, id),
           off < 0 ? d : dd, typeof k.heute === "string" ? k.heute : abs2Heute());
         if (a2 && a2.erfuellt) {
           ruheGemeldet.add(ABS2_REGEL);

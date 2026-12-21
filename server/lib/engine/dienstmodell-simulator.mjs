@@ -229,11 +229,20 @@ export function personenVerteilen(m, gruppenAnzahl, von, bis, modus = "balancier
         if (n > 0) kritQuals.add(qid);
       }
     }
+    const kritQualsArr = [...kritQuals];
+    const qualAnzahl = new Map();
+    for (let i = 0; i < regulaer.length; i++) {
+      const p = regulaer[i];
+      const tag = imDienst(p, von) ? von : (gueltigesDatum(p.eintritt) && p.eintritt > von ? p.eintritt : von);
+      let cnt = 0;
+      for (let qi = 0; qi < kritQualsArr.length; qi++) {
+        if (qualGueltig(m, p, kritQualsArr[qi], tag)) cnt += 1;
+      }
+      qualAnzahl.set(p, cnt);
+    }
     const qualSortiert = [...regulaer].sort((a, b) => {
-      const tagA = imDienst(a, von) ? von : (gueltigesDatum(a.eintritt) && a.eintritt > von ? a.eintritt : von);
-      const tagB = imDienst(b, von) ? von : (gueltigesDatum(b.eintritt) && b.eintritt > von ? b.eintritt : von);
-      const qa = [...kritQuals].filter((q) => qualGueltig(m, a, q, tagA)).length;
-      const qb = [...kritQuals].filter((q) => qualGueltig(m, b, q, tagB)).length;
+      const qa = qualAnzahl.get(a);
+      const qb = qualAnzahl.get(b);
       if (qb !== qa) return qb - qa;
       return String(a.id).localeCompare(String(b.id));
     });
@@ -255,6 +264,394 @@ function kritischeQualIds(m) {
     if (q && q.nachweisPflicht === true) ids.add(q.id);
   }
   return [...ids].sort();
+}
+
+/** Berechnet Tages-, Bedarfs-, Fairness- und Personen-Basis-Zähler einmalig je (Modell, Gruppen, Horizont). */
+function vorberechneDeckung(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJePerson, mitAbw, kleingruppe, verdeckteQual = new Set(), phasenStart = 0) {
+  const len = modell.tage.length;
+  const T = tage.length;
+  const G = gruppen.length;
+  const land = m.bundesland || null;
+  let slotsGesamt = 0;
+  let sichtbareQualAnf = 0;
+  let verdeckteQualAnf = 0;
+  let bedarfVorhanden = false;
+  let einheitsBedarfGenutzt = false;
+  let dstTage = 0;
+  let feiertageImHorizont = 0;
+  const dienstStundenJeGruppe = new Array(G).fill(0);
+  const weNachtJeGruppe = new Array(G).fill(0);
+  const feiJeGruppe = new Array(G).fill(0);
+
+  const betriebsArten = new Map(liste(m.dienstarten).filter((d) => d && !d.posten).map((d) => [d.id, d]));
+  const serviceIdx = new Map();
+  const qualIdx = new Map();
+  const qids = [];
+  const slots = [];
+
+  for (let ti = 0; ti < T; ti++) {
+    const d = tage[ti];
+    if (uhrsprung(d) !== 0) dstTage += 1;
+    const istFei = !!feiertag(d, land);
+    if (istFei) feiertageImHorizont += 1;
+    const istWe = dow(d) >= 5;
+
+    for (let gi = 0; gi < G; gi++) {
+      const code = modell.tage[((ti + phasenStart - versatz[gi]) % len + len) % len];
+      if (istFrei(code)) continue;
+      const da = zeiten[code];
+      const zaehlbar = da && !ohneZeiten(da) && !ruhezeitAusgenommen(da);
+      const dSt = zaehlbar ? dauerAm(d, da) : 0;
+      dienstStundenJeGruppe[gi] += dSt;
+      if (zaehlbar) {
+        const { teile, nachtStunden } = dienstZeitAnteile(m, d, da);
+        if (nachtStunden > 0 && (istWe || teile.some((t) => dow(t.datum) >= 5))) weNachtJeGruppe[gi] += 1;
+        if (teile.some((t) => feiertag(t.datum, land))) feiJeGruppe[gi] += 1;
+      } else if (istFei) {
+        feiJeGruppe[gi] += 1;
+      }
+    }
+
+    for (const key of modell.dienste) {
+      const mappedId = mapping[key] || key;
+      const bda = betriebsArten.get(mappedId);
+      if (!bda) continue;
+      const sollDirekt = mindestFuer(m, bda, d) || 0;
+      const soll = sollDirekt > 0 ? sollDirekt : einheitsBedarfFuer(m, mappedId, d);
+      if (sollDirekt <= 0 && soll > 0) einheitsBedarfGenutzt = true;
+      const qualAnf = Object.entries(bda.mindestQual || {}).filter(([, n]) => n > 0);
+      if (!(soll > 0) && !qualAnf.length) continue;
+      bedarfVorhanden = true;
+      slotsGesamt += 1;
+      let sIdx = serviceIdx.get(mappedId);
+      if (sIdx === undefined) {
+        sIdx = serviceIdx.size;
+        serviceIdx.set(mappedId, sIdx);
+      }
+      let qualChecks = null;
+      if (!kleingruppe && qualAnf.length) {
+        for (const [qid, noetig] of qualAnf) {
+          if (verdeckteQual.has(qid)) { verdeckteQualAnf += 1; continue; }
+          sichtbareQualAnf += 1;
+          let qi = qualIdx.get(qid);
+          if (qi === undefined) {
+            qi = qids.length;
+            qualIdx.set(qid, qi);
+            qids.push(qid);
+          }
+          if (!qualChecks) qualChecks = [];
+          qualChecks.push(qi, noetig);
+        }
+      }
+      slots.push({ ti, sIdx, cell: 0, soll, qualChecks });
+    }
+  }
+
+  const S = serviceIdx.size;
+  const Q = qids.length;
+  for (let i = 0; i < slots.length; i++) slots[i].cell = slots[i].ti * S + slots[i].sIdx;
+
+  const spanne = (arr) => (arr.length > 1 ? runden(Math.max(...arr) - Math.min(...arr)) : 0);
+  const qualVerdecktKomplett = kleingruppe || (verdeckteQualAnf > 0 && sichtbareQualAnf === 0);
+  const basisMeta = {
+    bedarfVorhanden,
+    einheitsBedarfGenutzt,
+    slotsGesamt,
+    qualVerdecktKomplett,
+    qualifikationsVerdeckt: verdeckteQual.size > 0,
+    dstTage,
+    feiertageImHorizont,
+    fairness: {
+      stundenSpanne: spanne(dienstStundenJeGruppe),
+      weNachtSpanne: spanne(weNachtJeGruppe),
+      feiertagsSpanne: spanne(feiJeGruppe),
+    },
+  };
+
+  // Personen flach in Gruppenreihenfolge (identisch zu gruppen.flat())
+  let R = 0;
+  for (let gi = 0; gi < G; gi++) R += gruppen[gi].length;
+  const alleReg = new Array(R);
+  const personGroup = new Int32Array(R);
+  const idCheck = new Set();
+  let hasDupIds = false;
+  let rWrite = 0;
+  for (let gi = 0; gi < G; gi++) {
+    const grp = gruppen[gi];
+    for (let pi = 0; pi < grp.length; pi++) {
+      const p = grp[pi];
+      alleReg[rWrite] = p;
+      personGroup[rWrite] = gi;
+      if (idCheck.has(p.id)) hasDupIds = true;
+      else idCheck.add(p.id);
+      rWrite++;
+    }
+  }
+
+  if (hasDupIds || Q > 31 || S === 0 || !slots.length) {
+    return {
+      nutzbar: S === 0 || !slots.length,
+      basisMeta,
+      alleReg,
+      R,
+      S,
+      Q,
+      slots,
+      besetztBasis: new Int32Array(0),
+      qualBasis: new Int32Array(0),
+      pStart: new Int32Array(R + 1),
+      pEntryCell: new Int32Array(0),
+      pEntryQMask: new Uint32Array(0),
+      leerBasis: slots.filter((sl) => sl.soll > 0).length,
+      unterdecktBasis: slots.filter((sl) => sl.soll > 0).length,
+      qualLueckenBasis: slots.reduce((sum, sl) => sum + (sl.qualChecks ? sl.qualChecks.length / 2 : 0), 0),
+    };
+  }
+
+  const groupServiceAt = new Int32Array(T * G);
+  groupServiceAt.fill(-1);
+  const groupWorkDays = new Int32Array(G);
+  for (let ti = 0; ti < T; ti++) {
+    for (let gi = 0; gi < G; gi++) {
+      const code = modell.tage[((ti + phasenStart - versatz[gi]) % len + len) % len];
+      if (istFrei(code)) continue;
+      const mappedId = mapping[code] || code;
+      const sIdx = serviceIdx.get(mappedId);
+      if (sIdx !== undefined) {
+        groupServiceAt[ti * G + gi] = sIdx;
+        groupWorkDays[gi] += 1;
+      }
+    }
+  }
+
+  let maxEntries = 0;
+  for (let gi = 0; gi < G; gi++) maxEntries += gruppen[gi].length * groupWorkDays[gi];
+
+  // Qualifikations-Metadaten einmalig je sichtbarer Qualifikation vorberechnen
+  const qObjById = new Map();
+  if (Q > 0 && Array.isArray(m.qualifikationen)) {
+    for (let i = 0; i < m.qualifikationen.length; i++) {
+      const q = m.qualifikationen[i];
+      if (q && typeof q === "object" && !qObjById.has(q.id)) qObjById.set(q.id, q);
+    }
+  }
+  const qStatic = new Int8Array(Q);
+  for (let qi = 0; qi < Q; qi++) {
+    const qObj = qObjById.get(qids[qi]);
+    qStatic[qi] = !qObj || qObj.nurStatus || !qObj.gueltigMonate ? 1 : 0;
+  }
+
+  const numCells = T * S;
+  const besetztBasis = new Int32Array(numCells);
+  const qualBasis = Q > 0 ? new Int32Array(numCells * Q) : new Int32Array(0);
+  const pStart = new Int32Array(R + 1);
+  const pEntryCell = new Int32Array(maxEntries);
+  const pEntryQMask = Q > 0 ? new Uint32Array(maxEntries) : new Uint32Array(0);
+  const pCandQ = Q > 0 ? new Int32Array(Q) : null;
+  const pStaticMaskArr = Q > 0 ? new Uint32Array(1) : null;
+  const pAblaufIso = Q > 0 ? new Array(Q) : null;
+  const pAblaufGueltig = Q > 0 ? new Int8Array(Q) : null;
+  const von = T > 0 ? tage[0] : "";
+
+  let writePos = 0;
+  for (let r = 0; r < R; r++) {
+    pStart[r] = writePos;
+    const p = alleReg[r];
+    const gi = personGroup[r];
+    if (groupWorkDays[gi] === 0) continue;
+    const pAbw = mitAbw ? abwJePerson.get(p.id) : null;
+    const hatAbw = !!(pAbw && pAbw.length);
+
+    let pCandCount = 0;
+    let pStaticMask = 0;
+    if (Q > 0) {
+      const pQuals = Array.isArray(p.qualifikationen) ? p.qualifikationen : null;
+      if (pQuals && pQuals.length) {
+        const pNachw = Array.isArray(p.qualNachweise) ? p.qualNachweise : null;
+        for (let qi = 0; qi < Q; qi++) {
+          const qid = qids[qi];
+          if (!pQuals.includes(qid)) continue;
+          if (qStatic[qi] === 1) {
+            if (qualGueltig(m, p, qid, von)) pStaticMask |= (1 << qi);
+          } else {
+            let n = null;
+            if (pNachw) {
+              for (let ni = 0; ni < pNachw.length; ni++) {
+                const x = pNachw[ni];
+                if (x && typeof x === "object" && x.qualId === qid) { n = x; break; }
+              }
+            }
+            if (n && n.ablauf) {
+              pCandQ[pCandCount++] = qi;
+              pAblaufIso[qi] = n.ablauf;
+              pAblaufGueltig[qi] = gueltigesDatum(n.ablauf) ? 1 : 0;
+            }
+          }
+        }
+      }
+      pStaticMaskArr[0] = pStaticMask;
+    }
+
+    for (let ti = 0; ti < T; ti++) {
+      const sIdx = groupServiceAt[ti * G + gi];
+      if (sIdx < 0) continue;
+      const d = tage[ti];
+      if (!imDienst(p, d)) continue;
+      if (hatAbw) {
+        let abwesend = false;
+        for (let ai = 0; ai < pAbw.length; ai++) {
+          const a = pAbw[ai];
+          if (d >= a.von && d <= a.bis) { abwesend = true; break; }
+        }
+        if (abwesend) continue;
+      }
+      const cell = ti * S + sIdx;
+      besetztBasis[cell] += 1;
+      pEntryCell[writePos] = cell;
+      if (Q > 0) {
+        let qm = pStaticMaskArr[0];
+        for (let ci = 0; ci < pCandCount; ci++) {
+          const qi = pCandQ[ci];
+          const ok = pAblaufGueltig[qi] === 1 ? pAblaufIso[qi] >= d : qualGueltig(m, p, qids[qi], d);
+          if (ok) qm |= (1 << qi);
+        }
+        pEntryQMask[writePos] = qm;
+        if (qm !== 0) {
+          const qOff = cell * Q;
+          let rem = qm;
+          do {
+            const lsb = rem & -rem;
+            qualBasis[qOff + (31 - Math.clz32(lsb))] += 1;
+            rem ^= lsb;
+          } while (rem !== 0);
+        }
+      }
+      writePos++;
+    }
+  }
+  pStart[R] = writePos;
+
+  let leerBasis = 0;
+  let unterdecktBasis = 0;
+  let qualLueckenBasis = 0;
+  for (let i = 0; i < slots.length; i++) {
+    const sl = slots[i];
+    const ist = besetztBasis[sl.cell];
+    if (sl.soll > 0) {
+      if (ist === 0) leerBasis += 1;
+      if (ist < sl.soll) unterdecktBasis += 1;
+    }
+    const qcs = sl.qualChecks;
+    if (qcs) {
+      const qOff = sl.cell * Q;
+      for (let j = 0; j < qcs.length; j += 2) {
+        if (qualBasis[qOff + qcs[j]] < qcs[j + 1]) qualLueckenBasis += 1;
+      }
+    }
+  }
+
+  return {
+    nutzbar: true,
+    basisMeta,
+    alleReg,
+    R,
+    S,
+    Q,
+    slots,
+    besetztBasis,
+    qualBasis,
+    pStart,
+    pEntryCell,
+    pEntryQMask,
+    leerBasis,
+    unterdecktBasis,
+    qualLueckenBasis,
+  };
+}
+
+/** Baut das Ergebnisobjekt aus vorberechneten Metadaten und den Differenz-Zählern zusammen. */
+function deckungAusZaehlern(vorab, unterdeckt, leer, qualLuecken) {
+  const meta = vorab.basisMeta;
+  const deckungsgradPct = meta.bedarfVorhanden && meta.slotsGesamt > 0
+    ? runden(((meta.slotsGesamt - unterdeckt) / meta.slotsGesamt) * 100)
+    : null;
+  return {
+    bedarfVorhanden: meta.bedarfVorhanden,
+    einheitsBedarfGenutzt: meta.einheitsBedarfGenutzt,
+    slotsGesamt: meta.slotsGesamt,
+    unterdeckteSchichten: unterdeckt,
+    leereSchichten: leer,
+    qualifikationsLuecken: meta.qualVerdecktKomplett ? null : qualLuecken,
+    qualifikationsVerdeckt: meta.qualifikationsVerdeckt,
+    deckungsgradPct,
+    dstTage: meta.dstTage,
+    feiertageImHorizont: meta.feiertageImHorizont,
+    fairness: meta.fairness,
+  };
+}
+
+/** Subtrahiert genau die ausgefallenen Personen-Indizes von den Basis-Zählern (O(Betroffene × Arbeitstage)). */
+function bewerteMitVorab(vorab, ausIdx, ausCount, besetztCur, qualCur) {
+  if (ausCount === 0 || vorab.slots.length === 0 || vorab.S === 0) {
+    return {
+      unterdeckteSchichten: vorab.unterdecktBasis,
+      leereSchichten: vorab.leerBasis,
+      qualifikationsLuecken: vorab.basisMeta.qualVerdecktKomplett ? null : vorab.qualLueckenBasis,
+    };
+  }
+  const { besetztBasis, qualBasis, pStart, pEntryCell, pEntryQMask, Q, slots } = vorab;
+  besetztCur.set(besetztBasis);
+  if (Q === 0) {
+    for (let i = 0; i < ausCount; i++) {
+      const r = ausIdx[i];
+      const end = pStart[r + 1];
+      for (let e = pStart[r]; e < end; e++) {
+        besetztCur[pEntryCell[e]] -= 1;
+      }
+    }
+  } else {
+    qualCur.set(qualBasis);
+    for (let i = 0; i < ausCount; i++) {
+      const r = ausIdx[i];
+      const end = pStart[r + 1];
+      for (let e = pStart[r]; e < end; e++) {
+        const cell = pEntryCell[e];
+        besetztCur[cell] -= 1;
+        let qm = pEntryQMask[e];
+        if (qm !== 0) {
+          const qOff = cell * Q;
+          do {
+            const lsb = qm & -qm;
+            qualCur[qOff + (31 - Math.clz32(lsb))] -= 1;
+            qm ^= lsb;
+          } while (qm !== 0);
+        }
+      }
+    }
+  }
+  let leer = 0;
+  let unterdeckt = 0;
+  let qualLuecken = 0;
+  for (let i = 0; i < slots.length; i++) {
+    const sl = slots[i];
+    const ist = besetztCur[sl.cell];
+    if (sl.soll > 0) {
+      if (ist === 0) leer += 1;
+      if (ist < sl.soll) unterdeckt += 1;
+    }
+    const qcs = sl.qualChecks;
+    if (qcs) {
+      const qOff = sl.cell * Q;
+      for (let j = 0; j < qcs.length; j += 2) {
+        if (qualCur[qOff + qcs[j]] < qcs[j + 1]) qualLuecken += 1;
+      }
+    }
+  }
+  return {
+    unterdeckteSchichten: unterdeckt,
+    leereSchichten: leer,
+    qualifikationsLuecken: vorab.basisMeta.qualVerdecktKomplett ? null : qualLuecken,
+  };
 }
 
 /** Rechnet Bedarf/Deckung/Qualifikationslücken über alle Tage für eine gegebene Menge ausgefallener Personen-IDs. */
@@ -374,7 +771,7 @@ function perzentil(sortiert, q) {
  * `seeded_welle` mit p50/p95 über feste Sub-Seeds sowie `kritische_quals`).
  * Gibt niemals Namen oder IDs einzelner Personen zurück!
  */
-export function ausfallSzenarioSeeded(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJePerson, optionen = {}) {
+function ausfallSzenarioIntern(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJePerson, optionen, vorab) {
   const seed = parseSeed(optionen.seed, STANDARD_SEED);
   const stufen = liste(optionen.stufen).length ? optionen.stufen : AUSFALL_STUFEN;
   const modi = liste(optionen.modi).length ? optionen.modi : ["gleichmaessig", "seeded_welle", "kritische_quals"];
@@ -382,7 +779,8 @@ export function ausfallSzenarioSeeded(m, modell, zeiten, mapping, gruppen, versa
   const mitAbw = optionen.mitAbwesenheiten !== false;
   const kleingruppe = Boolean(optionen.kleingruppe);
   const phasenStart = Number.isInteger(optionen.phasenStart) ? optionen.phasenStart : 0;
-  const alleReg = gruppen.flat();
+  const alleReg = vorab.alleReg;
+  const R = vorab.R;
   const pruefTage = Array.isArray(optionen.pruefTage) && optionen.pruefTage.length ? optionen.pruefTage : [tage[0]];
   const kritIds = kritischeQualIds(m);
   const verdeckteQual = optionen.verdeckteQual instanceof Set
@@ -391,25 +789,129 @@ export function ausfallSzenarioSeeded(m, modell, zeiten, mapping, gruppen, versa
   const kritIdsSichtbar = kritIds.filter((q) => !verdeckteQual.has(q));
   const ergebnisse = [];
 
+  if (!vorab.nutzbar) {
+    let traegerFallback = null;
+    for (const modus of modi) {
+      for (const anteil of stufen) {
+        const betroffenAnzahl = anteil <= 0 ? 0 : Math.min(alleReg.length, Math.max(1, Math.round(alleReg.length * anteil)));
+        if (modus === "seeded_welle" && anteil > 0 && alleReg.length > 0) {
+          const werte = [];
+          let maxLeer = 0;
+          let maxQual = 0;
+          let qualAlleNull = true;
+          for (let s = 0; s < subSeeds; s++) {
+            const rng = mulberry32(seed + Math.round(anteil * 1000) + s * 31);
+            const misch = [...alleReg];
+            for (let i = misch.length - 1; i > 0; i--) {
+              const j = Math.floor(rng() * (i + 1));
+              const tmp = misch[i];
+              misch[i] = misch[j];
+              misch[j] = tmp;
+            }
+            const aus = new Set(misch.slice(0, betroffenAnzahl).map((p) => p.id));
+            const r = bewerteDeckung(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJePerson, aus, mitAbw, kleingruppe, verdeckteQual, phasenStart);
+            werte.push(r.unterdeckteSchichten);
+            maxLeer = Math.max(maxLeer, r.leereSchichten);
+            if (r.qualifikationsLuecken !== null) {
+              qualAlleNull = false;
+              maxQual = Math.max(maxQual, r.qualifikationsLuecken);
+            }
+          }
+          werte.sort((a, b) => a - b);
+          const p50 = perzentil(werte, 0.5);
+          const p95 = perzentil(werte, 0.95);
+          ergebnisse.push({
+            anteil, seed, modus, betroffenAnzahl,
+            unterdeckteSchichten: p50,
+            leereSchichten: maxLeer,
+            qualLuecken: kleingruppe || qualAlleNull ? null : maxQual,
+            p50Unterdeckung: p50,
+            p95Unterdeckung: p95,
+            haltbar: maxLeer === 0 && p95 === 0,
+            hinweisKleingruppe: kleingruppe || verdeckteQual.size > 0,
+          });
+        } else if (modus === "kritische_quals" && anteil > 0 && !kleingruppe && verdeckteQual.size > 0 && kritIdsSichtbar.length === 0) {
+          ergebnisse.push({
+            anteil, seed, modus, betroffenAnzahl: 0,
+            unterdeckteSchichten: null,
+            leereSchichten: null,
+            qualLuecken: null,
+            haltbar: null,
+            hinweisKleingruppe: true,
+          });
+        } else {
+          const aus = new Set();
+          if (modus === "kritische_quals" && anteil > 0 && !kleingruppe && kritIdsSichtbar.length > 0) {
+            if (!traegerFallback) {
+              traegerFallback = alleReg.filter((p) => kritIdsSichtbar.some((q) => pruefTage.some((d) => imDienst(p, d) && qualGueltig(m, p, q, d))));
+            }
+            const n = Math.min(traegerFallback.length, Math.max(1, Math.round(traegerFallback.length * anteil)));
+            traegerFallback.slice(0, n).forEach((p) => aus.add(p.id));
+          } else if (anteil > 0) {
+            let gewaehlt = 0;
+            let runde = 0;
+            while (gewaehlt < betroffenAnzahl && runde < alleReg.length) {
+              for (let gi = 0; gi < gruppen.length && gewaehlt < betroffenAnzahl; gi++) {
+                if (runde < gruppen[gi].length) {
+                  aus.add(gruppen[gi][runde].id);
+                  gewaehlt++;
+                }
+              }
+              runde++;
+            }
+          }
+          const r = bewerteDeckung(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJePerson, aus, mitAbw, kleingruppe, verdeckteQual, phasenStart);
+          ergebnisse.push({
+            anteil, seed, modus, betroffenAnzahl: aus.size,
+            unterdeckteSchichten: r.unterdeckteSchichten,
+            leereSchichten: r.leereSchichten,
+            qualLuecken: r.qualifikationsLuecken,
+            haltbar: r.leereSchichten === 0 && r.unterdeckteSchichten === 0,
+            hinweisKleingruppe: kleingruppe || (modus === "kritische_quals" && verdeckteQual.size > 0),
+          });
+        }
+      }
+    }
+    return ergebnisse;
+  }
+
+  const mischIdx = new Int32Array(R);
+  const ausStamp = new Int32Array(R);
+  const ausIdxBuf = new Int32Array(R);
+  const besetztCur = new Int32Array(vorab.besetztBasis.length);
+  const qualCur = vorab.Q > 0 ? new Int32Array(vorab.qualBasis.length) : new Int32Array(0);
+  const gruppenOffsets = new Int32Array(gruppen.length);
+  {
+    let off = 0;
+    for (let gi = 0; gi < gruppen.length; gi++) { gruppenOffsets[gi] = off; off += gruppen[gi].length; }
+  }
+  let runId = 0;
+  let traegerIdx = null;
+
   for (const modus of modi) {
     for (const anteil of stufen) {
-      const betroffenAnzahl = anteil <= 0 ? 0 : Math.min(alleReg.length, Math.max(1, Math.round(alleReg.length * anteil)));
-      if (modus === "seeded_welle" && anteil > 0 && alleReg.length > 0) {
+      const betroffenAnzahl = anteil <= 0 ? 0 : Math.min(R, Math.max(1, Math.round(R * anteil)));
+      if (modus === "seeded_welle" && anteil > 0 && R > 0) {
         const werte = [];
         let maxLeer = 0;
         let maxQual = 0;
         let qualAlleNull = true;
         for (let s = 0; s < subSeeds; s++) {
           const rng = mulberry32(seed + Math.round(anteil * 1000) + s * 31);
-          const misch = [...alleReg];
-          for (let i = misch.length - 1; i > 0; i--) {
+          for (let i = 0; i < R; i++) mischIdx[i] = i;
+          for (let i = R - 1; i > 0; i--) {
             const j = Math.floor(rng() * (i + 1));
-            const tmp = misch[i];
-            misch[i] = misch[j];
-            misch[j] = tmp;
+            const tmp = mischIdx[i];
+            mischIdx[i] = mischIdx[j];
+            mischIdx[j] = tmp;
           }
-          const aus = new Set(misch.slice(0, betroffenAnzahl).map((p) => p.id));
-          const r = bewerteDeckung(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJePerson, aus, mitAbw, kleingruppe, verdeckteQual, phasenStart);
+          runId += 1;
+          let ausCount = 0;
+          for (let k = 0; k < betroffenAnzahl; k++) {
+            const idx = mischIdx[k];
+            if (ausStamp[idx] !== runId) { ausStamp[idx] = runId; ausIdxBuf[ausCount++] = idx; }
+          }
+          const r = bewerteMitVorab(vorab, ausIdxBuf, ausCount, besetztCur, qualCur);
           werte.push(r.unterdeckteSchichten);
           maxLeer = Math.max(maxLeer, r.leereSchichten);
           if (r.qualifikationsLuecken !== null) {
@@ -441,28 +943,41 @@ export function ausfallSzenarioSeeded(m, modell, zeiten, mapping, gruppen, versa
           hinweisKleingruppe: true,
         });
       } else {
-        const aus = new Set();
+        runId += 1;
+        let ausCount = 0;
         if (modus === "kritische_quals" && anteil > 0 && !kleingruppe && kritIdsSichtbar.length > 0) {
-          const traeger = alleReg.filter((p) => kritIdsSichtbar.some((q) => pruefTage.some((d) => imDienst(p, d) && qualGueltig(m, p, q, d))));
-          const n = Math.min(traeger.length, Math.max(1, Math.round(traeger.length * anteil)));
-          traeger.slice(0, n).forEach((p) => aus.add(p.id));
+          if (!traegerIdx) {
+            traegerIdx = [];
+            for (let idx = 0; idx < R; idx++) {
+              const p = alleReg[idx];
+              if (kritIdsSichtbar.some((q) => pruefTage.some((d) => imDienst(p, d) && qualGueltig(m, p, q, d)))) {
+                traegerIdx.push(idx);
+              }
+            }
+          }
+          const n = Math.min(traegerIdx.length, Math.max(1, Math.round(traegerIdx.length * anteil)));
+          for (let k = 0; k < n; k++) {
+            const idx = traegerIdx[k];
+            if (ausStamp[idx] !== runId) { ausStamp[idx] = runId; ausIdxBuf[ausCount++] = idx; }
+          }
         } else if (anteil > 0) {
           // Gleichmäßig stratifiziert über Gruppen nach sortierter person.id
           let gewaehlt = 0;
           let runde = 0;
-          while (gewaehlt < betroffenAnzahl && runde < alleReg.length) {
+          while (gewaehlt < betroffenAnzahl && runde < R) {
             for (let gi = 0; gi < gruppen.length && gewaehlt < betroffenAnzahl; gi++) {
               if (runde < gruppen[gi].length) {
-                aus.add(gruppen[gi][runde].id);
+                const idx = gruppenOffsets[gi] + runde;
+                if (ausStamp[idx] !== runId) { ausStamp[idx] = runId; ausIdxBuf[ausCount++] = idx; }
                 gewaehlt++;
               }
             }
             runde++;
           }
         }
-        const r = bewerteDeckung(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJePerson, aus, mitAbw, kleingruppe, verdeckteQual, phasenStart);
+        const r = bewerteMitVorab(vorab, ausIdxBuf, ausCount, besetztCur, qualCur);
         ergebnisse.push({
-          anteil, seed, modus, betroffenAnzahl: aus.size,
+          anteil, seed, modus, betroffenAnzahl: ausCount,
           unterdeckteSchichten: r.unterdeckteSchichten,
           leereSchichten: r.leereSchichten,
           qualLuecken: r.qualifikationsLuecken,
@@ -473,6 +988,20 @@ export function ausfallSzenarioSeeded(m, modell, zeiten, mapping, gruppen, versa
     }
   }
   return ergebnisse;
+}
+
+export function ausfallSzenarioSeeded(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJePerson, optionen = {}) {
+  const mitAbw = optionen.mitAbwesenheiten !== false;
+  const kleingruppe = Boolean(optionen.kleingruppe);
+  const phasenStart = Number.isInteger(optionen.phasenStart) ? optionen.phasenStart : 0;
+  const pruefTage = Array.isArray(optionen.pruefTage) && optionen.pruefTage.length ? optionen.pruefTage : [tage[0]];
+  const alleReg = gruppen.flat();
+  const kritIds = kritischeQualIds(m);
+  const verdeckteQual = optionen.verdeckteQual instanceof Set
+    ? optionen.verdeckteQual
+    : (kleingruppe ? new Set(kritIds) : ermittleVerdeckteQuals(m, alleReg, kritIds, pruefTage, kleingruppeK(m)));
+  const vorab = vorberechneDeckung(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJePerson, mitAbw, kleingruppe, verdeckteQual, phasenStart);
+  return ausfallSzenarioIntern(m, modell, zeiten, mapping, gruppen, versatz, tage, abwJePerson, { ...optionen, verdeckteQual, pruefTage }, vorab);
 }
 
 /** Berechnet optionale Kostenindikation ausschließlich bei belegten Kostendaten (mit Mitternachts-, Feiertags-, DST- und 23–06-Uhr-Split, B-10). */
@@ -610,14 +1139,21 @@ export function simuliereDienstmodell(m, modell, optionen = {}) {
   }
   const freieWeProJahr = runden((freieWe / Math.max(1, tage.length)) * 365);
 
-  const deckung = bewerteDeckung(
+  const vorabDeckung = vorberechneDeckung(
     m, modell, abbildung.zeiten, abbildung.mapping,
-    verteilung.gruppen, versatz, tage, abwJePerson, new Set(), mitAbw, kleingruppe, verdeckteQual, phasenStart,
+    verteilung.gruppen, versatz, tage, abwJePerson, mitAbw, kleingruppe, verdeckteQual, phasenStart,
   );
-  const stresstest = ausfallSzenarioSeeded(
+  const deckung = vorabDeckung.nutzbar
+    ? deckungAusZaehlern(vorabDeckung, vorabDeckung.unterdecktBasis, vorabDeckung.leerBasis, vorabDeckung.qualLueckenBasis)
+    : bewerteDeckung(
+      m, modell, abbildung.zeiten, abbildung.mapping,
+      verteilung.gruppen, versatz, tage, abwJePerson, new Set(), mitAbw, kleingruppe, verdeckteQual, phasenStart,
+    );
+  const stresstest = ausfallSzenarioIntern(
     m, modell, abbildung.zeiten, abbildung.mapping,
     verteilung.gruppen, versatz, tage, abwJePerson,
     { seed, stufen: AUSFALL_STUFEN, modi: optionen.ausfallModi, subSeeds: optionen.subSeeds, mitAbwesenheiten: mitAbw, kleingruppe, verdeckteQual, pruefTage, phasenStart },
+    vorabDeckung,
   );
   const kosten = kostenIndikation(m, modell, abbildung.zeiten, tage, versatz0, phasenStart);
   // Posten werden in P0-B bewusst nicht simuliert: Posten-Dienstarten (postenBesatzung)

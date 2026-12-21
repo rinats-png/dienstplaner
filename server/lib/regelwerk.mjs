@@ -197,8 +197,27 @@ export function uhrversatz(von, bis) {
  * Sommerzeit. Für alle Tage außer zweien im Jahr dasselbe wie dauer().
  */
 const DAUER_AM_CACHE = new Map();
+const DST_SONNTAGE = new Map();
+function dstSonntage(jahr) {
+  let s = DST_SONNTAGE.get(jahr);
+  if (s === undefined) {
+    s = [tagNr(letzterSonntag(jahr, 3)), tagNr(letzterSonntag(jahr, 10))];
+    DST_SONNTAGE.set(jahr, s);
+  }
+  return s;
+}
 export function dauerAm(datum, d) {
   if (d && !d.zweiterAbschnitt && typeof d.start === "string" && typeof d.ende === "string") {
+    if (typeof datum === "string" && datum.length === 10 && datum.charCodeAt(4) === 45 && datum.charCodeAt(7) === 45) {
+      const jahr = (datum.charCodeAt(0) - 48) * 1000 + (datum.charCodeAt(1) - 48) * 100 + (datum.charCodeAt(2) - 48) * 10 + (datum.charCodeAt(3) - 48);
+      if (jahr >= 2000 && jahr <= 2999) {
+        const n = tagNr(datum);
+        if (Number.isInteger(n)) {
+          const ds = dstSonntage(jahr);
+          if (n !== ds[0] - 1 && n !== ds[0] && n !== ds[1] - 1 && n !== ds[1]) return dauer(d);
+        }
+      }
+    }
     const k = `${datum}|${d.start}|${d.ende}|${d.pause || 0}`;
     const hit = DAUER_AM_CACHE.get(k);
     if (hit !== undefined) return hit;
@@ -529,6 +548,24 @@ export function ruhezeitStunden(datumDavor, dienstDavor, dienstDanach, tageSpaet
     || !UHRZEIT_ZEIT.test(dienstDavor.start) || !UHRZEIT_ZEIT.test(dienstDavor.ende)
     || !UHRZEIT_ZEIT.test(dienstDanach.start) || (!danachEndeOffen && !UHRZEIT_ZEIT.test(dienstDanach.ende))) {
     return NaN; // ungültige Uhrzeit: nicht bewertbar (fail-closed über ruhezeitVerletzt / !(ruhe >= grenze))
+  }
+  if (!dienstDavor.zweiterAbschnitt && Number.isInteger(tageSpaeter) && tageSpaeter >= 0 && tageSpaeter <= 2
+    && typeof datumDavor === "string" && datumDavor.length === 10 && datumDavor.charCodeAt(4) === 45 && datumDavor.charCodeAt(7) === 45) {
+    const jahr = (datumDavor.charCodeAt(0) - 48) * 1000 + (datumDavor.charCodeAt(1) - 48) * 100 + (datumDavor.charCodeAt(2) - 48) * 10 + (datumDavor.charCodeAt(3) - 48);
+    if (jahr >= 2000 && jahr <= 2999) {
+      const n = tagNr(datumDavor);
+      if (Number.isInteger(n)) {
+        const ds = dstSonntage(jahr);
+        const hi = n + tageSpaeter;
+        if ((ds[0] < n || ds[0] > hi) && (ds[1] < n || ds[1] > hi)) {
+          const s1 = toMin(dienstDavor.start);
+          const e1 = toMin(dienstDavor.ende);
+          const endOff = e1 <= s1 ? e1 + 1440 : e1;
+          const startOff = tageSpaeter * 1440 + toMin(dienstDanach.start);
+          return (startOff - endOff) / 60;
+        }
+      }
+    }
   }
   const ende = arbeitsEnde(datumDavor, dienstDavor);
   const [start] = fenster(addDays(datumDavor, tageSpaeter), dienstDanach);
@@ -959,11 +996,13 @@ const ER_ARBEIT_SCRATCH = new Int8Array(ER_SCRATCH_MAX);
 const ER_BELEGT_SCRATCH = new Uint8Array(ER_SCRATCH_MAX);
 let erScratchAktiv = false;
 
-export function ersatzruhetage(hatDienst, istFeiertag, von, bis) {
+export function ersatzruhetage(hatDienst, istFeiertag, von, bis, opt = undefined) {
   const nVon = tagNr(von);
   const nBis = tagNr(bis);
   const len = nBis - nVon + 1;
   if (Number.isInteger(nVon) && Number.isInteger(nBis) && len > 0 && len <= 4000) {
+    const hatDienstNr = opt && typeof opt.hatDienstNr === "function" ? opt.hatDienstNr : null;
+    const istFeiertagNr = opt && typeof opt.istFeiertagNr === "function" ? opt.istFeiertagNr : null;
     const OFF = ERSATZ_TAGE_FEIERTAG - 1;
     const gesamt = len + 2 * OFF;
     const basisNr = nVon - OFF;
@@ -981,7 +1020,11 @@ export function ersatzruhetage(hatDienst, istFeiertag, von, bis) {
     try {
       const getArbeit = (idx) => {
         let v = arbeit[idx];
-        if (v === -1) { v = hatDienst(tagAus(basisNr + idx)) ? 1 : 0; arbeit[idx] = v; }
+        if (v === -1) {
+          const nr = basisNr + idx;
+          v = (hatDienstNr ? hatDienstNr(nr) : hatDienst(tagAus(nr))) ? 1 : 0;
+          arbeit[idx] = v;
+        }
         return v === 1;
       };
       const anspruch = [];
@@ -989,9 +1032,18 @@ export function ersatzruhetage(hatDienst, istFeiertag, von, bis) {
       for (let idx = OFF; idx < endeIdx; idx++) {
         if (!getArbeit(idx)) continue;
         const sonntag = (basisDow + idx) % 7 === 6;
-        const datum = tagAus(basisNr + idx);
-        const feiertag = istFeiertag(datum);
-        if (!sonntag && !feiertag) continue;
+        const nr = basisNr + idx;
+        let datum = "";
+        let feiertag;
+        if (istFeiertagNr) {
+          feiertag = istFeiertagNr(nr);
+          if (!sonntag && !feiertag) continue;
+          datum = tagAus(nr);
+        } else {
+          datum = tagAus(nr);
+          feiertag = istFeiertag(datum);
+          if (!sonntag && !feiertag) continue;
+        }
         /* Ein Feiertag, der auf einen Sonntag fällt, ist ein Sonntag — die
            kürzere Frist gilt. */
         anspruch.push({ idx, datum, art: sonntag ? "sonntag" : "feiertag",

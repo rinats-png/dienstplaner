@@ -19,6 +19,7 @@ import { fKurz } from "./textformat.mjs";
 import { imDienst, landFuerEinheit, einheitAm, nachtAnteil, nachtschwelle, sperreWirkt, qualGueltig as qualGueltigAm, schichtmodellWirkungAm, hatServerFolge } from "../fachpruefung.mjs";
 import { eingefrorenerTag, feiertagFuer, freezeStatus } from "../isteinfrieren.mjs";
 import { feiertage } from "../feiertage.mjs";
+import { tagNr } from "../schutzpruefung.mjs";
 import { pruefZeitFuer, ISTDATEN_TEXT } from "../istdaten.mjs";
 import { sperrtBefund as sperrtArt } from "../bestaetigungen.mjs";
 import { s34aAktiv, s34aFehlt } from "../s34a.mjs";
@@ -757,16 +758,27 @@ export function ersatzruheBefunde(m, p, von, bis, arbeitet = sonntagsArbeit(m, p
     return l0;
   });
   let istFei;
+  let istFeiNr;
   if (einLand) {
     const y1 = (weitVon.charCodeAt(0) - 48) * 1000 + (weitVon.charCodeAt(1) - 48) * 100 + (weitVon.charCodeAt(2) - 48) * 10 + (weitVon.charCodeAt(3) - 48);
     const y2 = (weitBis.charCodeAt(0) - 48) * 1000 + (weitBis.charCodeAt(1) - 48) * 100 + (weitBis.charCodeAt(2) - 48) * 10 + (weitBis.charCodeAt(3) - 48);
     const ft1 = feiertage(y1, einLand);
+    const feiNrSet = (y, ft) => memo(m, `erFeiNr|${einLand}|${y}`, () => {
+      const s = new Set();
+      for (const k of Object.keys(ft)) s.add(tagNr(k));
+      return s;
+    });
     if (y1 === y2) {
+      const s1 = feiNrSet(y1, ft1);
       istFei = (d) => !!ft1[d];
+      istFeiNr = (nr) => s1.has(nr);
     } else if (y2 === y1 + 1) {
       const ft2 = feiertage(y2, einLand);
       const y1Str = String(y1);
+      const s1 = feiNrSet(y1, ft1);
+      const s2 = feiNrSet(y2, ft2);
       istFei = (d) => (d.startsWith(y1Str) ? !!ft1[d] : !!ft2[d]);
+      istFeiNr = (nr) => s1.has(nr) || s2.has(nr);
     } else if (Number.isInteger(y1) && Number.isInteger(y2) && y2 >= y1 && y2 - y1 <= 200) {
       const ftByJahr = new Map();
       for (let y = y1; y <= y2; y++) ftByJahr.set(y, feiertage(y, einLand));
@@ -781,7 +793,10 @@ export function ersatzruheBefunde(m, p, von, bis, arbeitet = sonntagsArbeit(m, p
   } else {
     istFei = (d) => !!feiertagFuer(m, d, p);
   }
-  const er = ersatzruhetage(arbeitet, istFei, weitVon, weitBis);
+  const hatDienstNr = typeof /** @type {any} */ (arbeitet).nr === "function" ? /** @type {any} */ (arbeitet).nr : undefined;
+  const er = hatDienstNr || istFeiNr
+    ? ersatzruhetage(arbeitet, istFei, weitVon, weitBis, { hatDienstNr, istFeiertagNr: istFeiNr })
+    : ersatzruhetage(arbeitet, istFei, weitVon, weitBis);
   for (const o of er.offen) {
     if (o.datum < von || o.datum > bis) continue;
     /* Nur melden, wenn das ganze Fenster betrachtet wurde. */

@@ -33,6 +33,12 @@ export const n1 = (v) => {
   return s;
 };
 
-export const fKurz = (s) => (s ? `${pad(pISO(s).getDate())}.${pad(pISO(s).getMonth() + 1)}.` : "—");
+export const fKurz = (s) => {
+  if (!s) return "—";
+  if (typeof s === "string" && s.length === 10 && s.charCodeAt(4) === 45 && s.charCodeAt(7) === 45) {
+    return `${s.slice(8, 10)}.${s.slice(5, 7)}.`;
+  }
+  return `${pad(pISO(s).getDate())}.${pad(pISO(s).getMonth() + 1)}.`;
+};
 
 export const DOW = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];

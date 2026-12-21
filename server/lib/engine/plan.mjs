@@ -63,6 +63,17 @@ const abFlyweight = (ab) => {
   }
   return r;
 };
+const BASE_EXTERN = Object.freeze({ aktiv: false, plan: null, abw: null, resNoAb: Object.freeze({ dienstId: null, plan: null, abweichung: null, abwesenheit: null, quelle: "extern" }) });
+const BASE_PLAN_FLYWEIGHT = new Map();
+const basePlanFlyweight = (plan) => {
+  let r = BASE_PLAN_FLYWEIGHT.get(plan);
+  if (!r) {
+    r = Object.freeze({ aktiv: true, plan, abw: null, resNoAb: planFlyweight(plan) });
+    if (BASE_PLAN_FLYWEIGHT.size > 512) BASE_PLAN_FLYWEIGHT.clear();
+    BASE_PLAN_FLYWEIGHT.set(plan, r);
+  }
+  return r;
+};
 export function ptagLaufCacheSetzen(stand, state) {
   if (state) _ptagLauf.set(stand, state);
   else _ptagLauf.delete(stand);
@@ -70,7 +81,8 @@ export function ptagLaufCacheSetzen(stand, state) {
 export function ptagLaufCacheLesen(stand) {
   return _ptagLauf.get(stand) || null;
 }
-export function cache(m) { let c = _c.get(m); if (!c) { c = { map: new Map(), abs: null, posten: new Map(), ptag: new WeakMap(), postenQuelle: undefined, bdIndex: null, daById: null, einheitById: null, nachtIds: null, erfRef: undefined, erfZeuge: undefined, abwRef: undefined, abwZeuge: undefined }; _c.set(m, c); } return c; }
+export function cache(m) { let c = _c.get(m); if (!c) { c = { map: new Map(), bes: new Map(), abs: null, posten: new Map(), ptag: new WeakMap(), postenQuelle: undefined, bdIndex: null, daById: null, einheitById: null, nachtIds: null, erfRef: undefined, erfZeuge: undefined, abwRef: undefined, abwZeuge: undefined }; _c.set(m, c); } return c; }
+export function besMapFuer(m) { return cache(m).bes; }
 export const daByIdFuer = (m) => {
   const c = cache(m);
   if (!c.daById) {
@@ -177,22 +189,28 @@ export const postenBesatzung = (m, eid, d, pid) => postenBesatzungRechnen(m, eid
 export function personTag(m, p, d) {
   const lauf = _ptagLauf.get(m);
   if (lauf !== undefined) {
-    const laufBasis = lauf.basis;
-    let pMap = laufBasis.get(p);
-    let base;
-    if (pMap !== undefined) {
-      base = pMap.get(d);
+    let pMap;
+    if (lauf.lastP === p) {
+      pMap = lauf.lastPMap;
     } else {
-      pMap = new Map();
-      laufBasis.set(p, pMap);
+      const laufBasis = lauf.basis;
+      pMap = laufBasis.get(p);
+      if (pMap === undefined) {
+        pMap = new Map();
+        laufBasis.set(p, pMap);
+      }
+      lauf.lastP = p;
+      lauf.lastPMap = pMap;
     }
+    let base = pMap.get(d);
     if (base === undefined) {
       const aktiv = imDienst(p, d);
       if (!aktiv) {
-        base = { aktiv: false, plan: null, abw: null, resNoAb: EXTERN_RES };
+        base = BASE_EXTERN;
       } else {
         let abw = null;
-        const abs = cache(m).abs || absIdx(m);
+        let abs = lauf.abs;
+        if (abs === undefined) { abs = cache(m).abs || absIdx(m); lauf.abs = abs; }
         const l = abs.size ? abs.get(p.id) : undefined;
         if (l) {
           let abwRang = -1;
@@ -205,10 +223,9 @@ export function personTag(m, p, d) {
           }
         }
         const plan = planDienst(m, p, d, einheitAm(p, d));
-        const resNoAb = !abw
-          ? planFlyweight(plan)
-          : { dienstId: null, plan, abweichung: null, abwesenheit: abw, quelle: "plan" };
-        base = { aktiv: true, plan, abw, resNoAb };
+        base = !abw
+          ? basePlanFlyweight(plan)
+          : { aktiv: true, plan, abw, resNoAb: { dienstId: null, plan, abweichung: null, abwesenheit: abw, quelle: "plan" } };
       }
       if (pMap.size >= 1024) {
         const aeltester = pMap.keys().next().value;
@@ -220,9 +237,18 @@ export function personTag(m, p, d) {
     let ab;
     if (lauf.hasOverride && d === lauf.overrideDay && p.id === lauf.overridePid) {
       ab = lauf.overrideVal;
-    } else {
-      const pAb = lauf.abByPerson.get(p.id);
+    } else if (lauf.abByPerson.size > 0 && (lauf.minD === undefined || (d >= lauf.minD && d <= lauf.maxD))) {
+      let pAb;
+      if (lauf.lastAbPid === p.id) {
+        pAb = lauf.lastAbMap;
+      } else {
+        pAb = lauf.abByPerson.get(p.id);
+        lauf.lastAbPid = p.id;
+        lauf.lastAbMap = pAb;
+      }
       ab = pAb !== undefined ? pAb.get(d) : undefined;
+    } else {
+      ab = undefined;
     }
     if (ab === undefined) return base.resNoAb;
     if (!base.abw && base.plan === null) return abFlyweight(ab);
@@ -293,39 +319,41 @@ export function personTag(m, p, d) {
   return res;
 }
 export function besetzung(m, d) {
-  return memo(m, `bes|${d}`, () => {
-    const out = {};
-    for (const da of (Array.isArray(m && m.dienstarten) ? m.dienstarten : [])) out[da.id] = { da, personen: [], soll: mindestFuer(m, da, d) };
-    for (const p of aktive(m, d)) { const t = personTag(m, p, d); if (t.dienstId && out[t.dienstId]) out[t.dienstId].personen.push(p); }
-    for (const k of Object.keys(out)) {
-      const e = out[k];
-      e.anzahl = e.personen.length; e.diff = e.anzahl - e.soll;
-      const mq = e.da.mindestQual;
-      if (mq !== undefined && mq !== null && (typeof mq !== "object" || Array.isArray(mq))) {
-        e.qual = [{ qid: "mindestQual", noetig: 1, ist: 0, ok: false, offen: true }];
-      } else {
-        e.qual = Object.entries(mq || {}).flatMap(([qid, n]) => {
-          if (n === undefined || n === null || n === 0) return [];
-          if (typeof n !== "number" || !Number.isInteger(n) || n < 0) return /** @type {{ qid: string, noetig: any, ist: number, ok: boolean, offen?: boolean }[]} */ ([{ qid, noetig: n, ist: 0, ok: false, offen: true }]);
-          const ist = e.personen.filter((p) => qualGueltig(m, p, qid)).length;
-          return /** @type {{ qid: string, noetig: any, ist: number, ok: boolean, offen?: boolean }[]} */ ([{ qid, noetig: n, ist, ok: ist >= n }]);
-        });
-      }
-      e.qualFehlt = e.qual.some((q) => !q.ok);
-      e.status = e.diff < -1 ? "danger" : e.diff < 0 || e.qualFehlt ? "warn" : "ok";
-      /* A-4 (ABN-A4): Bedarf an diesem Tag nicht festgelegt — Altdienstart ohne mindest oder mit einem Tageswert,
-         den mindestFeldStatus nicht als gültig einstuft (null, leer, false, Liste, negativ …; am Feiertag auch der
-         So-Wert; mindestTagOffen). Posten brauchen keinen Bedarf (wie in der Planungsreife); bei ihnen zählt nur
-         ein Tageswert, der keine Zahl ergibt. Nur Kennzeichen für die Anzeige („Bedarf nicht festgelegt" statt
-         0/0 oder NaN); soll, diff und status bleiben wie bisher. Das Feld fehlt bei festgelegtem Bedarf ganz. */
-      if ((!e.da.posten && mindestTagOffen(m, e.da, d)) || !Number.isFinite(e.soll)) e.bedarfOffen = true;
-      /* W79 F7 (Entscheidung 04.12.2026 15:00, F7; P2-17): nicht festgelegter Bedarf erscheint nie als erfüllt — neutraler
-         Status „offen“ (grau, „Bedarf nicht festgelegt“), wie in der Bereichsrechnung (bereich.mjs). soll und diff bleiben,
-         damit keine Zahl erfunden wird; Zähler fragen bedarfOffen bzw. besetzungUrteil. */
-      if (e.bedarfOffen) e.status = "offen";
+  const bm = cache(m).bes;
+  const hit = bm.get(d);
+  if (hit !== undefined) return hit;
+  const out = {};
+  for (const da of (Array.isArray(m && m.dienstarten) ? m.dienstarten : [])) out[da.id] = { da, personen: [], soll: mindestFuer(m, da, d) };
+  for (const p of aktive(m, d)) { const t = personTag(m, p, d); if (t.dienstId && out[t.dienstId]) out[t.dienstId].personen.push(p); }
+  for (const k of Object.keys(out)) {
+    const e = out[k];
+    e.anzahl = e.personen.length; e.diff = e.anzahl - e.soll;
+    const mq = e.da.mindestQual;
+    if (mq !== undefined && mq !== null && (typeof mq !== "object" || Array.isArray(mq))) {
+      e.qual = [{ qid: "mindestQual", noetig: 1, ist: 0, ok: false, offen: true }];
+    } else {
+      e.qual = Object.entries(mq || {}).flatMap(([qid, n]) => {
+        if (n === undefined || n === null || n === 0) return [];
+        if (typeof n !== "number" || !Number.isInteger(n) || n < 0) return /** @type {{ qid: string, noetig: any, ist: number, ok: boolean, offen?: boolean }[]} */ ([{ qid, noetig: n, ist: 0, ok: false, offen: true }]);
+        const ist = e.personen.filter((p) => qualGueltig(m, p, qid)).length;
+        return /** @type {{ qid: string, noetig: any, ist: number, ok: boolean, offen?: boolean }[]} */ ([{ qid, noetig: n, ist, ok: ist >= n }]);
+      });
     }
-    return out;
-  });
+    e.qualFehlt = e.qual.some((q) => !q.ok);
+    e.status = e.diff < -1 ? "danger" : e.diff < 0 || e.qualFehlt ? "warn" : "ok";
+    /* A-4 (ABN-A4): Bedarf an diesem Tag nicht festgelegt — Altdienstart ohne mindest oder mit einem Tageswert,
+       den mindestFeldStatus nicht als gültig einstuft (null, leer, false, Liste, negativ …; am Feiertag auch der
+       So-Wert; mindestTagOffen). Posten brauchen keinen Bedarf (wie in der Planungsreife); bei ihnen zählt nur
+       ein Tageswert, der keine Zahl ergibt. Nur Kennzeichen für die Anzeige („Bedarf nicht festgelegt" statt
+       0/0 oder NaN); soll, diff und status bleiben wie bisher. Das Feld fehlt bei festgelegtem Bedarf ganz. */
+    if ((!e.da.posten && mindestTagOffen(m, e.da, d)) || !Number.isFinite(e.soll)) e.bedarfOffen = true;
+    /* W79 F7 (Entscheidung 04.12.2026 15:00, F7; P2-17): nicht festgelegter Bedarf erscheint nie als erfüllt — neutraler
+       Status „offen“ (grau, „Bedarf nicht festgelegt“), wie in der Bereichsrechnung (bereich.mjs). soll und diff bleiben,
+       damit keine Zahl erfunden wird; Zähler fragen bedarfOffen bzw. besetzungUrteil. */
+    if (e.bedarfOffen) e.status = "offen";
+  }
+  bm.set(d, out);
+  return out;
 }
 
 /** W79 F7: die drei Urteile der Besetzung (Ampel). */
