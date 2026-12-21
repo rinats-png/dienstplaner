@@ -184,7 +184,7 @@ import { anheftungenLesen, anheftungSperrt } from "./anheften.mjs";
 import { lueckenUrsache, budgetNeu } from "./luckenursache.mjs";
 import { neuesVorgabenBudget, vorgabenPlanFortschreiben } from "../vorgabenwirkung.mjs";
 import { VORGABEN_WIRKUNG_GRENZE } from "../vorgaben.mjs";
-import { modulAktiv } from "../branchenmodule.mjs";
+import { modulAktivSatz } from "../branchenbefunde.mjs";
 import { besetzung, personTag, kontoPrognose, sollStunden, istStunden, abwesenheitAm, qualGueltig, daByIdFuer, cache as planSpeicher, istLaufCacheSetzen, istLaufCacheLesen, ptagLaufCacheSetzen, ptagLaufCacheLesen } from "./plan.mjs";
 import { sonntagsArbeit, fachkraftQuoteDienste, fachkraftQuoteLuecke, istFachkraftQuote } from "./befunde.mjs";
 import { dauer } from "../schutzpruefung.mjs";
@@ -345,19 +345,6 @@ const vorwaerts = (vorher, p, d, da, leisten, stand, leistenPlan = leisten, merk
    einsatz.mjs, damit planeMonat (Browser) und der Planer dieselbe Prüfung nutzen; hier unverändert weitergereicht. */
 export { verdraengt };
 
-function modulAktivSatz(m) {
-  return {
-    anlagenAn: modulAktiv(m, "anlagen"),
-    maschinenAn: modulAktiv(m, "maschinenqual"),
-    bereichsAn: modulAktiv(m, "bereichsplan"),
-    postenAn: modulAktiv(m, "posten"),
-    funktionAn: modulAktiv(m, "funktionsdienst"),
-    pflegeAn: modulAktiv(m, "pflegequal"),
-    bdAn: modulAktiv(m, "bereitschaftsdienst"),
-    geteiltAn: modulAktiv(m, "geteilterdienst"),
-    rotationAn: modulAktiv(m, "rotation"),
-  };
-}
 function neuesBranchenVorab() {
   return {
     bdIndexByM: new Map(),
