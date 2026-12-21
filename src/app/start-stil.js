@@ -401,10 +401,10 @@ button.th-k{cursor:pointer;}
   .mp-kompakt .mp-werkzeugleiste .sel{max-width:136px;}
 }
 @media (min-width: 1200px) and (max-width: 1519px){
-  .mp-kompakt .mp-werkzeugleiste{gap:4px !important;}
-  .mp-kompakt .mp-werkzeugleiste .btn{padding:0 7px;}
-  .mp-kompakt .mp-werkzeugleiste .seg button{padding:0 7px;}
-  .mp-kompakt .mp-werkzeugleiste .zeitwahl button{padding:0 7px;}
+  .mp-kompakt .mp-werkzeugleiste{gap:3px !important;}
+  .mp-kompakt .mp-werkzeugleiste .btn{padding:0 6px;}
+  .mp-kompakt .mp-werkzeugleiste .seg button{padding:0 6px;}
+  .mp-kompakt .mp-werkzeugleiste .zeitwahl button{padding:0 6px;}
 }
 
 /* Monatsplan: sekundäre Kennzahlen, Freigabe-Details und Standortleiste platzsparend aufklappbar. */
@@ -448,12 +448,15 @@ button.th-k{cursor:pointer;}
   html[data-v4-app] main.bereich:has(.mp-kompakt){padding-left:14px; padding-right:14px;}
   .mp-kompakt table[role="grid"]{min-width:0 !important;}
   .mp-kompakt table[role="grid"] thead th:first-child,
-  .mp-kompakt table[role="grid"] tbody td:first-child{min-width:124px !important; padding-left:10px !important; padding-right:8px !important;}
+  .mp-kompakt table[role="grid"] tbody td:first-child{min-width:124px !important; max-width:168px; padding-left:10px !important; padding-right:8px !important;}
   .mp-kompakt table[role="grid"] thead th:not(:first-child),
-  .mp-kompakt table[role="grid"] tbody td:not(:first-child){min-width:25px !important; padding-left:0 !important; padding-right:0 !important;}
-  .mp-kompakt table[role="grid"] tbody tr.mk-person th{min-width:124px !important; padding-left:16px !important; padding-right:8px !important;}
+  .mp-kompakt table[role="grid"] tbody td:not(:first-child){min-width:24px !important; padding-left:0 !important; padding-right:0 !important;}
+  .mp-kompakt table[role="grid"] tbody tr.mk-person th{min-width:124px !important; max-width:168px; padding-left:10px !important; padding-right:8px !important;}
+  .mp-kompakt table[role="grid"] tbody tr.mk-person th > div{gap:6px !important; min-width:0;}
+  .mp-kompakt table[role="grid"] tbody tr.mk-person th > div > div{min-width:0; overflow:hidden;}
+  .mp-kompakt table[role="grid"] tbody tr.mk-person th > div > div > div{overflow:hidden; text-overflow:ellipsis;}
   .mp-kompakt table[role="grid"] thead tr:last-child th:not([data-zelle]):not(:first-child),
-  .mp-kompakt table[role="grid"] tbody tr.mk-person td:not([data-zelle]){min-width:56px !important; padding-left:8px !important; padding-right:10px !important; white-space:nowrap;}
+  .mp-kompakt table[role="grid"] tbody tr.mk-person td:not([data-zelle]){min-width:52px !important; padding-left:6px !important; padding-right:8px !important; white-space:nowrap;}
   html[data-v4-app] main.bereich:has(.ep-kompakt){padding-left:14px; padding-right:14px;}
   .ep-kompakt .einsatz-stapel{min-width:0 !important;}
   .ep-kompakt .einsatz-stapel thead th:first-child,

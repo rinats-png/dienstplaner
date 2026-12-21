@@ -65,12 +65,13 @@ describe("W16-B-MONATSPLAN-BREITE", () => {
   it("start-stil.js verbreitert Suchfeld, hebt min-width der Standortwahl auf und passt Personen-/Einsatzplan-Spalten an", () => {
     const css = ohneKommentare(startStil());
     expect(css).toContain(".mp-kompakt .mp-werkzeugleiste .sel{width:auto !important; min-width:0 !important; max-width:150px;");
-    expect(css).toContain(".mp-kompakt .mp-werkzeugleiste{gap:4px !important;}");
+    expect(css).toContain(".mp-kompakt .mp-werkzeugleiste{gap:3px !important;}");
     expect(css).toContain(".mp-kompakt .c15-stufe-inhalt .filterleiste .suchfeld{flex:1 1 260px; max-width:340px; min-width:0;}");
-    expect(css).toContain(".mp-kompakt table[role=\"grid\"] tbody tr.mk-person th{min-width:124px !important; padding-left:16px !important; padding-right:8px !important;}");
-    expect(css).toContain(".mp-kompakt table[role=\"grid\"] tbody tr.mk-person td:not([data-zelle]){min-width:56px !important; padding-left:8px !important; padding-right:10px !important; white-space:nowrap;}");
+    expect(css).toContain(".mp-kompakt table[role=\"grid\"] tbody tr.mk-person th{min-width:124px !important; max-width:168px; padding-left:10px !important; padding-right:8px !important;}");
+    expect(css).toContain(".mp-kompakt table[role=\"grid\"] tbody tr.mk-person td:not([data-zelle]){min-width:52px !important; padding-left:6px !important; padding-right:8px !important; white-space:nowrap;}");
     expect(css).toContain("html[data-v4-app] main.bereich:has(.ep-kompakt){padding-left:14px; padding-right:14px;}");
     expect(css).toContain(".ep-kompakt .einsatz-stapel{min-width:0 !important;}");
+    expect(css).toContain(".ep-kompakt .einsatz-stapel thead th:first-child,");
     expect(css).toContain(".ep-kompakt .einsatz-stapel tbody td.einsatz-name{min-width:152px !important; padding-left:12px !important; padding-right:10px !important;}");
     expect(css).toContain(".ep-kompakt .einsatz-stapel tbody td.einsatz-tag{min-width:25px !important; padding-left:0 !important; padding-right:0 !important;}");
     expect(css).toContain(".ep-kompakt .einsatz-stapel tbody td.einsatz-summe{padding-left:10px !important; padding-right:12px !important;}");

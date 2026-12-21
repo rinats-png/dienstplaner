@@ -701,6 +701,6 @@ html[data-v4-aktiv] body {
 @media (max-width: 640px), (max-height: 500px) and (orientation: landscape) {
   :root[data-v4-app] [role="alert"],
   :root[data-v4-app] [role="status"] {
-    scroll-margin-top: calc(var(--kopf-hoehe, 60px) + 16px);
+    scroll-margin-top: calc(var(--kopf-hoehe, 60px) + 16px + env(safe-area-inset-top, 0px));
   }
 }
