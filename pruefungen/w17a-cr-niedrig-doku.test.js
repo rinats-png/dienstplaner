@@ -48,7 +48,7 @@ describe("W17A pin-freie UI-Minimalfixes", () => {
 
   it("W16-B-ABLAUF-SCHRITT-WRAP: flexibles Raster, Umbruchschutz und geschütztes Leerzeichen bei Schrittnummer", () => {
     const css = ohneKommentar(uebersichtStil());
-    expect(css).toContain(".uv-6{grid-template-columns:repeat(auto-fit, minmax(min(100%, 210px), 1fr));}");
+    expect(css).toContain(".uv-6{grid-template-columns:repeat(6, minmax(0, 1fr));}");
     expect(css).toContain(".uv-zeile-k{display:flex; align-items:flex-start; justify-content:space-between; gap:10px; flex-wrap:wrap;}");
     expect(css).toContain(".uv-schritt{gap:10px; padding:18px; overflow-wrap:anywhere;}");
     expect(lies("src/komponenten/uebersichten-2.jsx")).toContain('<span className="uv-leise" style={{ whiteSpace: "nowrap" }}>Schritt{"\\u00a0"}{s.nr}</span>');

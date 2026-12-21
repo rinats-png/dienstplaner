@@ -15,7 +15,7 @@ export const uebersichtStil = () => `
 .uv{display:grid; gap:16px; margin:0 0 16px; color:var(--st-text);}
 .uv-3{grid-template-columns:repeat(3, minmax(0, 1fr));}
 .uv-4{grid-template-columns:repeat(4, minmax(0, 1fr));}
-.uv-6{grid-template-columns:repeat(auto-fit, minmax(min(100%, 210px), 1fr));}   /* 01 Ablauf: flexible Schrittkacheln ohne Quetschung (W17-A) */
+.uv-6{grid-template-columns:repeat(6, minmax(0, 1fr));}   /* 01 Ablauf: sechs Schritte in einer Reihe (Referenz) */
 .uv-pruef{grid-template-columns:repeat(3, minmax(0, 1fr));}
 .uv-pruef .uv-befunde{grid-column:3; grid-row:1 / span 2;}
 .uv-sp{grid-template-columns:minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); align-items:stretch;}
