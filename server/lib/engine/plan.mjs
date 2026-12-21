@@ -585,7 +585,7 @@ export function istStunden(m, p, ym, opt) {
      Ist-Stunden — auch nicht aus dem Plan. */
   const optGebunden = !!(opt && m && opt._m === m && opt._ym === ym && opt._abwRef === m.abweichungen && opt._erfRef === m.erfassung);
   const zm = optGebunden && opt.zm ? opt.zm : null;
-  if (m && m.sichtIstDaten && !istVerfuegbar(m, p, zm || zeitraumMonat(ym))) return IST_NICHT_VERFUEGBAR;
+  if (m && m.sichtIstDaten && !(zm ? istVerfuegbar(m, p, zm) : istVerfuegbar(m, p, zeitraumMonat(ym)))) return IST_NICHT_VERFUEGBAR;
   /* Abgeschlossener Monat ohne Freeze dieser Person (WP-16, Nachtrag N3): nicht 0 h, sondern Prüffall. */
   if (abschlussLuecke(m, p, ym)) return { ...IST_NICHT_VERFUEGBAR, abschlussLuecke: true };
   const abwMonate = opt && opt.abwMonate ? opt.abwMonate : null;
