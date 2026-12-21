@@ -41,7 +41,7 @@ export function modulQualScore(m, p, d, da, { qualGueltig, heute, module = BRANC
   // Fallback für Altbestand: k.anlageId (ohne art === "befaehigt" / befaehigtePerson === true).
   if (modulAktiv(m, "maschinenqual", module) && Array.isArray(m.kompetenzen) && Array.isArray(p.kompetenzNachweise)) {
     const anlagenFilter = Array.isArray(m.betriebsmittel) && m.betriebsmittel.length > 0
-      ? new Set(m.betriebsmittel.filter((b) => istAnlage(b) && idSchluessel(b.id) !== null).map((b) => idSchluessel(b.id)))
+      ? new Set(m.betriebsmittel.filter((b) => istObjekt(b) && istAnlage(b) && idSchluessel(b.id) !== null).map((b) => idSchluessel(b.id)))
       : null;
     const bedienKomps = m.kompetenzen.filter((k) => {
       if (!istObjekt(k) || k.befaehigtePerson === true || k.art === "befaehigt") return false;

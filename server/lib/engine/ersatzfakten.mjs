@@ -35,6 +35,10 @@ import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
 export const RUHE_REGELN = Object.freeze(["ruhezeitGesetz", "ruhezeitBetrieb"]);
 /** Höchstzahl je Liste (Faktenpaket hat eine Obergrenze). */
 export const KANDIDATEN_MAX = 10;
+/** Interner Sicherheitsdeckel für den vorsortierten Kandidatenpool (nur über ERSATZ_DIREKT_POOL_INTERN, nie Faktenpaket). */
+const DIREKT_POOL_MAX = 5000;
+/** Interner Token für `ausfallkette.mjs`, um den vorsortierten Pool vor der Folgeprüfung zu lesen. */
+export const ERSATZ_DIREKT_POOL_INTERN = Object.freeze({ zweck: "ausfallkette-pool" });
 
 const dienstart = (m, id) => (m.dienstarten || []).find((x) => x.id === id) || null;
 
@@ -82,13 +86,13 @@ export function ruheIst(m, p, d, da, { zeitumstellung = true } = {}) {
 
 /**
  * Kandidaten für einen Dienst, getrennt in direkte Treffer und Near-Miss.
- * Direkte Treffer werden vor dem Abschneiden auf `KANDIDATEN_MAX` (bzw. `opt.direktMax`)
- * nach Punkten absteigend, optionalem FIFO-Tie-Break (`opt.letzteAnfrageJePerson`)
- * und Personenkennung aufsteigend sortiert.
+ * Direkte Treffer werden vor dem Abschneiden auf `KANDIDATEN_MAX` nach Punkten absteigend,
+ * optionalem FIFO-Tie-Break (`opt.letzteAnfrageJePerson`) und Personenkennung aufsteigend sortiert.
+ * Ein größerer Pool (`DIREKT_POOL_MAX`) wird ausschließlich mit dem internen Token `ERSATZ_DIREKT_POOL_INTERN` geliefert.
  * @param {any} m
  * @param {string} d
  * @param {string} dienstId
- * @param {{ vorgabenBudget?: any, nachtraege?: any, letzteAnfrageJePerson?: Map<any, any>, direktMax?: number }} [opt]
+ * @param {{ vorgabenBudget?: any, nachtraege?: any, letzteAnfrageJePerson?: Map<any, any>, internPool?: typeof ERSATZ_DIREKT_POOL_INTERN }} [opt]
  * @returns {{ datum: string, dienst: string, direkt: { personId: string, punkte: number }[],
  *   nahe: { personId: string, hinderung: string, spielraumMin: number, ruheVorMin: number|null, punkte: number }[],
  *   andere: number }}
@@ -102,9 +106,7 @@ export function ersatzKandidaten(m, d, dienstId, opt) {
   const vorgabenBudget = (opt && opt.vorgabenBudget) || neuesVorgabenBudget();
   const nachtraege = (opt && opt.nachtraege) || undefined;   // W94: Nachträge nach Art. 16 als Wert vom Rand
   const letzteAnfrage = opt && opt.letzteAnfrageJePerson instanceof Map ? opt.letzteAnfrageJePerson : null;
-  const direktMax = opt && opt.direktMax === Infinity
-    ? Infinity
-    : (opt && Number.isInteger(opt.direktMax) && opt.direktMax >= 0 ? opt.direktMax : KANDIDATEN_MAX);
+  const direktMax = opt && opt.internPool === ERSATZ_DIREKT_POOL_INTERN ? DIREKT_POOL_MAX : KANDIDATEN_MAX;
   for (const k of ersatzVorschlaege(m, d, dienstId, undefined, { vorgabenBudget, nachtraege })) {
     /* Die Einsatzprüfung sieht bei geteilten Nachbardiensten nur den ersten Abschnitt: Wer dadurch nur scheinbar genug Ruhe hat,
        ist hier kein direkter Vorschlag, sondern Near-Miss (nur Vorschlag — nichts sperrt, nichts ändert sich). */
@@ -131,7 +133,7 @@ export function ersatzKandidaten(m, d, dienstId, opt) {
     }
     return a.personId < b.personId ? -1 : a.personId > b.personId ? 1 : 0;
   });
-  if (direktMax !== Infinity) aus.direkt = aus.direkt.slice(0, direktMax);
+  aus.direkt = aus.direkt.slice(0, direktMax);
   aus.nahe.sort((a, b) => a.spielraumMin - b.spielraumMin || b.punkte - a.punkte || (a.personId < b.personId ? -1 : a.personId > b.personId ? 1 : 0));
   aus.nahe = aus.nahe.slice(0, KANDIDATEN_MAX);
   return aus;

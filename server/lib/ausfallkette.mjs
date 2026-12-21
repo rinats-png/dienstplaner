@@ -21,7 +21,10 @@
    ========================================================================== */
 
 import { besetzung, personTag } from "./engine/plan.mjs";
-import { ersatzKandidaten, KANDIDATEN_MAX } from "./engine/ersatzfakten.mjs";
+import { ersatzKandidaten, ERSATZ_DIREKT_POOL_INTERN, KANDIDATEN_MAX } from "./engine/ersatzfakten.mjs";
+
+/** Sicherheitsdeckel für aufwendige Nicht-Domino-Folgeprüfungen je Ranglisten-Berechnung (5.000-MA-Schutz). */
+const FOLGE_PRUEF_MAX = 100;
 import { folgeHinderung } from "./engine/einsatz.mjs";
 import { neuesVorgabenBudget } from "./vorgabenwirkung.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
@@ -337,11 +340,12 @@ export function berechneKandidatenRangliste(m, datum, dienstId, {
     vorgabenBudget: budget,
     nachtraege: nachtraegeAmRand(),
     letzteAnfrageJePerson,
-    direktMax: Infinity,
+    internPool: ERSATZ_DIREKT_POOL_INTERN,
   });
   const personenMap = new Map((Array.isArray(m.personen) ? m.personen : []).filter(istObj).map((p) => [String(p.id), p]));
 
   const geeignet = [];
+  let folgeGeprueft = 0;
   for (const k of ek.direkt) {
     const pid = String(k.personId);
     if (offene.has(pid) || geblockt.has(pid)) continue;
@@ -351,6 +355,9 @@ export function berechneKandidatenRangliste(m, datum, dienstId, {
     let eigenerDienst = null;
     try { eigenerDienst = personTag(m, p, datum).dienstId || null; } catch { continue; }
     if (eigenerDienst) continue;
+    // Sicherheitsdeckel gegen pathologische Großbetriebs-Läufe (folgeVorwaerts klont abweichungen je Aufruf).
+    if (folgeGeprueft >= FOLGE_PRUEF_MAX) break;
+    folgeGeprueft += 1;
     // Harte Nicht-Domino-Folgeprüfung (Folgetage, Nachtfolge, freie Sonntage, Ersatzruhe § 11 ArbZG).
     if (folgeHinderung(m, p, datum, da)) continue;
 

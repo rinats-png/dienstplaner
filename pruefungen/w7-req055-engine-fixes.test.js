@@ -29,6 +29,9 @@ function industrieBetrieb({ betriebsmittel, kompetenzen }) {
 
 describe("BUG-REQ055-QUALSCORE-FELD — modulQualScore Maschinenqualifikation", () => {
   const bm = [
+    null,
+    undefined,
+    "kaputt",
     { id: "an1", art: "anlage", name: "Presse 1" },
     { id: "fz1", art: "fahrzeug", name: "Transporter 1" },
   ];
@@ -197,8 +200,8 @@ describe("DRIFT-REQ042-KANDIDATEN-MAX — FIFO-Fairness vor Abschneiden auf KAND
 
     const erwartet = ["k21", "k22", "k23", "k24", "k25", "k11", "k12", "k13", "k14", "k15"];
 
-    // Standardaufruf ohne FIFO bleibt bei KANDIDATEN_MAX = 10 gedeckelt
-    const std = ersatzKandidaten(m, DATUM, "F");
+    // Standardaufruf ohne internen Pool-Token bleibt (auch mit fremdem direktMax) bei KANDIDATEN_MAX = 10 gedeckelt
+    const std = ersatzKandidaten(m, DATUM, "F", /** @type {any} */ ({ direktMax: Infinity }));
     expect(std.direkt).toHaveLength(KANDIDATEN_MAX);
     expect(std.direkt.map((x) => x.personId)).toEqual(["k01", "k02", "k03", "k04", "k05", "k06", "k07", "k08", "k09", "k10"]);
 
