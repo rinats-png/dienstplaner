@@ -8,6 +8,6 @@
 set -uo pipefail
 export LC_ALL=C GIT_NO_REPLACE_OBJECTS=1
 (($# == 3)) || exit 2
-[[ "$2" =~ ^[0-9a-f]{40}$ && "$3" =~ ^refs/[A-Za-z0-9._/-]+$ ]] || exit 2
+[[ "$2" =~ ^[0-9a-f]{40}$ && "$3" =~ ^refs/[A-Za-z0-9._/-]+$ && "$3" != *..* ]] || exit 2
 linie="$(git -C "$1" rev-list --first-parent "$3" -- 2>/dev/null)" || exit 2
 grep -qx -- "$2" <<<"$linie" || exit 1

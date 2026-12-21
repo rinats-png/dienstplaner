@@ -12,7 +12,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { spawn, spawnSync, execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, chmodSync, cpSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, chmodSync, cpSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -227,6 +227,7 @@ beforeEach(() => {
   mkdirSync(path.join(verz, "zustand"), { recursive: true });
   writeFileSync(path.join(verz, ".env"), ENV_START);
   writeFileSync(path.join(verz, "FREIGEGEBENE-IMAGES.md"), liste([[A, COMMIT_A, "aktiv"], [B, COMMIT_B, "vorherig"]]));
+  writeFileSync(path.join(verz, "endpruefung.digest"), A + "\n");
   bild("bilder", A, ID_A, COMMIT_A);
   bild("bilder", B, ID_B, COMMIT_B);
   /* Der alte Stand läuft. */
@@ -432,6 +433,7 @@ describe.skipIf(!BASH)("deploy.sh gegen Docker-Stub", { timeout: 180000 }, () =>
       /* Folge der Betreiberfreigabe vom 15.12.2026 (deploy/deploy.sh): Der frühere Test hielt fest, dass deploy.sh hier Exit 0 liefert.
          Jetzt prüft deploy.sh die Spuren selbst, die Liste ist nur noch die zweite Schicht. */
       nachKandidat("vorherig");
+      writeFileSync(path.join(verz, "endpruefung.digest"), B + "\n");
       const vorher = env();
       for (const zusatz of [[], ["--trocken"], ["--bei-fehler=ruecksprung"]]) {
         const r = lauf([B, ...zusatz]);
@@ -445,6 +447,7 @@ describe.skipIf(!BASH)("deploy.sh gegen Docker-Stub", { timeout: 180000 }, () =>
 
     it("K3-R: dasselbe Vorgängerabbild MIT P0-Schutz (ein Abbild, das den Widerrufstand selbst prüft) wird nicht aufgehalten", () => {
       nachKandidat("vorherig");
+      writeFileSync(path.join(verz, "endpruefung.digest"), B + "\n");
       setze("geschuetzt_" + B.slice(7));
       const r = lauf([B, "--trocken"]);
       expect(r.code, r.alles).toBe(0);
@@ -1169,6 +1172,7 @@ exec /usr/bin/df "$@"
     /* Die eben geschriebene Sicherung und die geschützte auch künstlich alt machen: die des Laufs bleibt immer. */
     const geschuetzt = readFileSync(path.join(sich, ".letzte-erfolgreiche"), "utf8").trim();
     spawnSync("touch", ["-d", new Date(Date.now() - 40 * 86400000).toISOString(), path.join(sich, geschuetzt)]);
+    writeFileSync(path.join(verz, "endpruefung.digest"), B + "\n");
     const r1 = lauf([B], { CENTRIC_DEPLOY_HOECHSTALTER_TAGE: "14" });
     expect(r1.code, r1.alles).toBe(0);
     const n1 = readdirSync(sich).filter((n) => n.startsWith("centric-sicherung-")).sort();
@@ -1178,6 +1182,7 @@ exec /usr/bin/df "$@"
     expect(n1).toContain("centric-sicherung-20261101T000001Z");
     expect(n1).toHaveLength(2);                                    // dazu die Sicherung dieses Laufs
     expect(protokoll()).toMatch(/sicherung entfernt centric-sicherung-20261001T000001Z \(älter als 14 Tage\)/);
+    writeFileSync(path.join(verz, "endpruefung.digest"), A + "\n");
     for (const w of ["0", "x", "1000"]) {
       const r = lauf([A], { CENTRIC_DEPLOY_HOECHSTALTER_TAGE: w });
       expect(r.code, w).toBe(2);
@@ -1194,6 +1199,7 @@ exec /usr/bin/df "$@"
     for (const n of readdirSync(sich).filter((x) => x.startsWith("centric-sicherung-")))
       spawnSync("touch", ["-d", new Date(Date.now() - 400 * 86400000).toISOString(), path.join(sich, n)]);
     setze("smoke_fehler");
+    writeFileSync(path.join(verz, "endpruefung.digest"), B + "\n");
     const r = lauf([B], { CENTRIC_DEPLOY_HOECHSTALTER_TAGE: "14" });
     expect(r.code, r.alles).toBe(1);
     expect(existsSync(path.join(sich, geschuetzt, "FERTIG"))).toBe(true);             // Rückweg für das laufende Image
@@ -1542,5 +1548,102 @@ globalThis.fetch = async (url, init = {}) => {
       expect(a.t).not.toContain(wert);
       expect(a.t).toMatch(/CENTRIC_APP_ZUGANG/);
     }
+  });
+});
+
+describe.skipIf(!BASH)("GATE-DEPLOY-DIGEST: Digest-Bindung gegen endpruefung.digest", { timeout: 180000 }, () => {
+  const ed = () => path.join(verz, "endpruefung.digest");
+  const unveraendert = () => {
+    expect(aufrufe()).not.toMatch(/^(pull|compose|run|exec)/m);
+    expect(env()).toBe(ENV_START);
+    expect(containerStatus()).toBe("running");
+    expect(containerBild()).toBe(ID_B);
+  };
+
+  it("fehlendes endpruefung.digest: fail-closed (Exit 4), auch im Trockenlauf und über --ssh", () => {
+    rmSync(ed());
+    for (const [args, extra] of [[[A], {}], [[A, "--trocken"], {}], [["--ssh"], { SSH_ORIGINAL_COMMAND: `deploy ${A} --trocken` }]]) {
+      const r = lauf(args, extra);
+      expect(r.code, r.alles).toBe(4);
+      expect(r.alles).toContain("Endprüfungs-Digest fehlt");
+      unveraendert();
+    }
+  });
+
+  it("bewusst leeres CENTRIC_ENDPRUEFUNG_DIGEST fällt nicht auf die Standarddatei zurück (Exit 4)", () => {
+    const r = lauf([A], { CENTRIC_ENDPRUEFUNG_DIGEST: "" });
+    expect(r.code, r.alles).toBe(4);
+    expect(r.alles).toContain("Endprüfungs-Digest fehlt");
+    unveraendert();
+  });
+
+  it("Symlink als endpruefung.digest wird fail-closed abgelehnt (Exit 4)", () => {
+    const ziel = path.join(tmp, "echt-endpruefung.digest");
+    writeFileSync(ziel, A + "\n");
+    rmSync(ed());
+    symlinkSync(ziel, ed());
+    for (const extra of [[], ["--trocken"]]) {
+      const r = lauf([A, ...extra]);
+      expect(r.code, r.alles).toBe(4);
+      expect(r.alles).toContain("Verweis");
+      unveraendert();
+    }
+  });
+
+  it.each([
+    ["leer", ""],
+    ["zu kurz", A.slice(0, 70) + "\n"],
+    ["CRLF", A + "\r\n"],
+    ["doppeltes LF", A + "\n\n"],
+    ["nachgestelltes Leerzeichen", A + " "],
+    ["nachgestelltes CR ohne LF", A + "\r"],
+    ["Großbuchstaben", A.toUpperCase() + "\n"],
+    ["zweite Zeile", A + "\n" + B + "\n"],
+    ["Kommentar", "# " + A + "\n"],
+    ["führendes Leerzeichen", " " + A],
+  ])("ungültiger Inhalt (%s): fail-closed (Exit 4)", (_name, inhalt) => {
+    writeFileSync(ed(), inhalt);
+    const r = lauf([A, "--trocken"]);
+    expect(r.code, r.alles).toBe(4);
+    unveraendert();
+  });
+
+  it("Verzeichnis statt regulärer Datei wird abgelehnt (Exit 4)", () => {
+    rmSync(ed());
+    mkdirSync(ed());
+    const r = lauf([A, "--trocken"]);
+    expect(r.code, r.alles).toBe(4);
+    unveraendert();
+  });
+
+  it("abweichender Digest in endpruefung.digest: fail-closed (Exit 3) vor Pull und Wechsel", () => {
+    writeFileSync(ed(), B + "\n");
+    for (const [args, extra] of [[[A], {}], [[A, "--trocken"], {}], [["--ssh"], { SSH_ORIGINAL_COMMAND: `deploy ${A}` }]]) {
+      const r = lauf(args, extra);
+      expect(r.code, r.alles).toBe(3);
+      expect(r.alles).toContain("weicht vom Endprüfungs-Digest");
+      unveraendert();
+    }
+  });
+
+  it("exakter Digest ohne Zeilenende (71 Bytes) und mit genau einem LF (72 Bytes) werden akzeptiert", () => {
+    writeFileSync(ed(), A);
+    const r71 = lauf([A, "--trocken"]);
+    expect(r71.code, r71.alles).toBe(0);
+    const andere = path.join(tmp, "custom-endpruefung.digest");
+    writeFileSync(andere, A + "\n");
+    const r72 = lauf([A], { CENTRIC_ENDPRUEFUNG_DIGEST: andere });
+    expect(r72.code, r72.alles).toBe(0);
+    expect(containerBild()).toBe(ID_A);
+  });
+
+  it.skipIf(!FLOCK)("Symlink als .deploy.lock wird abgelehnt (Exit 4)", () => {
+    const ziel = path.join(tmp, "echt.lock");
+    writeFileSync(ziel, "");
+    symlinkSync(ziel, path.join(verz, ".deploy.lock"));
+    const r = lauf([A]);
+    expect(r.code, r.alles).toBe(4);
+    expect(r.alles).toContain("Verweis");
+    unveraendert();
   });
 });

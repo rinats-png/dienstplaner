@@ -135,8 +135,8 @@ while IFS= read -r _z || [[ -n "$_z" ]]; do
     DIENST_UID) [[ "$_w" =~ ^[1-9][0-9]{0,9}$ ]] || unsicher konfiguration ;;
     CURL | WEB_DIR | GIT | HEIM | DOCKER | SSH_KEYGEN | SCHALTER | EINGANG | ZUSTAND | VERZ | SICHERUNG_VERZ | SICHERUNG_KONFIG | FREIGABEN | KONTEN_PASSWD | KONTEN_GROUP)
       [[ "$_w" =~ $PFAD_RE && "$_w" != *..* ]] || unsicher konfiguration ;;
-    ANWENDUNG_URL) [[ "$_w" =~ ^https://[a-z0-9.-]+$ ]] || unsicher konfiguration ;;
-    KONTAKT_MAIL) [[ "$_w" =~ ^[a-z0-9._-]+@[a-z0-9.-]+$ ]] || unsicher konfiguration ;;
+    ANWENDUNG_URL) [[ "$_w" =~ ^https://[a-z0-9.-]+$ && "$_w" != *..* ]] || unsicher konfiguration ;;
+    KONTAKT_MAIL) [[ "$_w" =~ ^[a-z0-9._-]+@[a-z0-9.-]+$ && "$_w" != *..* ]] || unsicher konfiguration ;;
     PRUEFER) [[ "$_w" == ssh ]] || unsicher konfiguration ;;
     SCHLUESSELART) [[ "$_w" == sk-ssh-ed25519@openssh.com || "$_w" == ssh-ed25519 ]] || unsicher konfiguration ;;
     *) unsicher konfiguration ;;

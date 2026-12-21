@@ -343,14 +343,15 @@ pruefe "verwendet" grep -q "^TOR ausliefern ABGELEHNT verwendet " <<<"$AUS"
 pruefe "Startbild läuft weiter" laeuft "$ALTID"
 fall_ende ausliefern-nach-rueckweg
 
-# ---------------------------------------------------------------- ED-7 A: Rückweg nur mit ausgewiesener Datenverträglichkeit
+# ---------------------------------------------------------------- ED-7 A: Datenverträglichkeit und R0 nach dem Start
 # Zwei weitere Commits auf main: Das neue Bild verweigert den Start, sobald es ein Netz außerhalb von lo sieht. Abnahme
 # und Proben des Schalters laufen ohne Netz und bestehen; der Dienst im Netz „proxy“ scheitert erst nach dem Wechsel.
-#   M2 ändert den Server und erklärt das: Datenumstellung ja, Rückweg verträglich, gegenüber dem laufenden Stand A
-#      ⇒ automatischer Rückweg.
-#   M3 ändert den Server ebenso, erklärt aber „keine Datenumstellung“ ⇒ der Server vergleicht den Inhalt im Spiegel des
-#      Tors, findet die Abweichung und erlaubt keinen automatischen Rückweg: Dienst gestört, nichts zurückgesetzt,
-#      Betreiber entscheidet. (Die fehlende Erklärung deckt die Attrappenprüfung ab, derselbe Weg.)
+# Seit 7b8717f16 endet JEDER Fehlschlag nach dem Start des neuen Bildes in R0 (Dienst angehalten, Rückgabe 7 im Schalter,
+# Rückgabe 8 „dienst-gestoert“ im Tor, Rückwegsatz als .verbraucht markiert, Betreiber entscheidet). Die Erklärung steuert
+# nur noch rueckweg-automatik=ja|nein im Protokoll bzw. den Vermerk rueckweg=erlaubt|gesperrt im Tor.
+#   M2 ändert den Server und erklärt „datenumstellung=ja, vertraeglich=ja“ ⇒ rueckweg-automatik=ja, aber trotzdem R0.
+#   M3 ändert den Server ebenso, erklärt aber „keine Datenumstellung“ ⇒ der Schalter vergleicht im Spiegel, meldet
+#      rueckweg-automatik=nein (inhalt-abweichend) und endet ebenfalls in R0.
 echo "== Vorbereitung ED-7: M2 (Erklärung: Umstellung ja, verträglich) und M3 (Erklärung: keine Umstellung, aber Server geändert)"
 {
   g checkout -q main &&
@@ -380,21 +381,26 @@ pruefe "Abnahme besteht (ohne Netz)" test "$AUS" = "TOR abnahme OK abgenommen co
 pruefe "Dienst unberührt" laeuft "$ALTID"
 fall_ende ed7-kandidat-m2
 
-echo "== Fall ed7-mit-erklaerung (Fehlschlag nach dem Wechsel ⇒ automatischer Rückweg)"
+echo "== Fall ed7-mit-erklaerung (Fehlschlag nach dem Wechsel ⇒ R0, kein automatischer Rückweg)"
 tor k2 ausliefern "$M2" "$NEU2" rueckweg=erlaubt
-pruefe "Rückgabe 5" test "$RC" = 5
-pruefe "gescheitert, alter Stand" test "$AUS" = "TOR ausliefern GESCHEITERT schalter-1 bild=$NEU2"
-pruefe "Startbild läuft wieder" laeuft "$ALTID"
-pruefe "healthy" test "$(gesund)" = healthy
-pruefe "über $APP erreichbar" test "$(oeffentlich)" = '{"status":"ok"}'
-pruefe "override=alt" sudo grep -qx "    image: centric-dp:${A:0:8}" "$V/compose.override.yml"
-pruefe "Sicherungskonfig=alt" sudo grep -qx "CENTRIC_PROD_IMAGE=$ALTID" "$HEIM/.config/centric-sicherung/env"
+pruefe "Rückgabe 8" test "$RC" = 8
+pruefe "dienst-gestoert" test "$AUS" = "TOR ausliefern FEHLER dienst-gestoert bild=$NEU2"
+pruefe "Dienst angehalten (R0)" test "$(sudo docker inspect -f '{{.State.Running}}' centric-dp-web)" = false
+pruefe "override=neu" sudo grep -qx "    image: centric-dp:${M2:0:8}" "$V/compose.override.yml"
+pruefe "Sicherungskonfig=neu" sudo grep -qx "CENTRIC_PROD_IMAGE=$NEU2" "$HEIM/.config/centric-sicherung/env"
 pruefe "Protokoll: Automatik ja" protokoll_hat "rueckweg-automatik=ja (datenumstellung=ja)"
-pruefe "Protokoll: Rückweg erfolgreich" protokoll_hat "rueckweg erfolgreich"
+pruefe "Protokoll: R0 nach Start" protokoll_hat "R0 (kein rueckweg nach dem start des neuen bildes)"
 pruefe "Fachdaten wie im Rückwegsatz" satz_gleich ed7-mit-erklaerung
 pruefe "nicht als ausgeliefert vermerkt" bash -c '! sudo grep -q -- " $1 " "$2"' _ "$M2" "$ZUSTAND/verlauf"
-pruefe "Status aktiv=A, nichts unterbrochen" status_hat "aktiv=$A"
+pruefe "Status: unterbrochen=ja" status_hat "unterbrochen=ja"
 fall_ende ed7-mit-erklaerung
+
+# Für den nächsten synthetischen Fall (M3) den Ausgangszustand auf dem Wegwerf-Runner zurücksetzen; data/ und zustand/ bleiben.
+sudo bash -c 'rm -f -- "$1/laufend" "$2/.neu-gestartet" && printf "services:\n  centric-dp-web:\n    image: centric-dp:%s\n" "${3:0:8}" >"$2/compose.override.yml" &&
+  sed -i -E "s|^CENTRIC_PROD_IMAGE=.*|CENTRIC_PROD_IMAGE=$4|" "$5/.config/centric-sicherung/env" &&
+  docker compose --project-directory "$2" -f /opt/centric-tor/compose.yml -f "$2/compose.override.yml" up -d --pull never --force-recreate centric-dp-web >/dev/null' _ "$ZUSTAND" "$V" "$A" "$ALTID" "$HEIM" || vorbereitung "Reset nach ed7-mit-erklaerung"
+for _ in $(seq 1 90); do [[ "$(gesund)" == healthy ]] && break; sleep 2; done
+[[ "$(gesund)" == healthy ]] || vorbereitung "Reset nach ed7-mit-erklaerung nicht healthy"
 
 echo "== Fall ed7-kandidat-m3 (Server geändert, aber keine Datenumstellung erklärt)"
 tor k1 kandidat "$M3"
@@ -405,20 +411,25 @@ pruefe "Abnahme besteht (ohne Netz)" test "$AUS" = "TOR abnahme OK abgenommen co
 pruefe "Dienst unberührt" laeuft "$ALTID"
 fall_ende ed7-kandidat-m3
 
-echo "== Fall ed7-ohne-erklaerung (Inhalt weicht von der Erklärung ab; Fehlschlag nach dem Wechsel ⇒ KEIN automatischer Rückweg, Dienst gestört gemeldet)"
-SATZ_VORHER="$(sudo bash -c 'ls -1d "$1"/.vor-* 2>/dev/null | wc -l' _ "$V")"
+echo "== Fall ed7-ohne-erklaerung (Inhalt weicht von der Erklärung ab; Fehlschlag nach dem Wechsel ⇒ R0, Dienst angehalten, Betreiber entscheidet)"
+SATZ_VORHER="$(sudo bash -c 'shopt -s nullglob; a=("$1"/.vor-*); printf "%s\n" "${#a[@]}"' _ "$V")"
+VERBRAUCHT_VORHER="$(sudo bash -c 'shopt -s nullglob; a=("$1"/.vor-*.verbraucht); printf "%s\n" "${#a[@]}"' _ "$V")"
+PROTOKOLL_VORHER="$(sudo bash -c 'if [[ -f "$1" ]]; then wc -l <"$1"; else echo 0; fi' _ "$V/betrieb-protokoll.log")"
+protokoll_neu_hat() { sudo bash -c '[[ -f "$1" ]] && tail -n +"$(($2 + 1))" "$1" | grep -qF -- "$3"' _ "$V/betrieb-protokoll.log" "$PROTOKOLL_VORHER" "$1"; }
 tor k2 ausliefern "$M3" "$NEU3" rueckweg=erlaubt
 pruefe "Rückgabe 8" test "$RC" = 8
 pruefe "dienst-gestoert" test "$AUS" = "TOR ausliefern FEHLER dienst-gestoert bild=$NEU3"
-pruefe "neues Bild bleibt (nichts zurückgesetzt)" laeuft "$NEU3"
+pruefe "Dienst angehalten (R0)" test "$(sudo docker inspect -f '{{.State.Running}}' centric-dp-web)" = false
 pruefe "override=neu" sudo grep -qx "    image: centric-dp:${M3:0:8}" "$V/compose.override.yml"
-pruefe "Sicherungskonfig unverändert" sudo grep -qx "CENTRIC_PROD_IMAGE=$ALTID" "$HEIM/.config/centric-sicherung/env"
-pruefe "Protokoll: kein automatischer Rückweg" protokoll_hat "KEIN automatischer rueckweg (inhalt-abweichend)"
-pruefe "neuer Rückwegsatz liegt vollständig bereit" test "$(sudo bash -c 'ls -1d "$1"/.vor-* 2>/dev/null | wc -l' _ "$V")" -gt "$SATZ_VORHER"
+pruefe "Sicherungskonfig=neu" sudo grep -qx "CENTRIC_PROD_IMAGE=$NEU3" "$HEIM/.config/centric-sicherung/env"
+pruefe "Protokoll gewachsen" test "$(sudo bash -c 'if [[ -f "$1" ]]; then wc -l <"$1"; else echo 0; fi' _ "$V/betrieb-protokoll.log")" -gt "$PROTOKOLL_VORHER"
+pruefe "Protokoll: Automatik nein" protokoll_neu_hat "rueckweg-automatik=nein (inhalt-abweichend)"
+pruefe "Protokoll: R0 nach Start" protokoll_neu_hat "R0 (kein rueckweg nach dem start des neuen bildes)"
+pruefe "neuer Rückwegsatz verbraucht" test "$(sudo bash -c 'shopt -s nullglob; a=("$1"/.vor-*.verbraucht); printf "%s\n" "${#a[@]}"' _ "$V")" -gt "$VERBRAUCHT_VORHER"
+pruefe "neuer Rückwegsatz liegt vollständig bereit" test "$(sudo bash -c 'shopt -s nullglob; a=("$1"/.vor-*); printf "%s\n" "${#a[@]}"' _ "$V")" -gt "$SATZ_VORHER"
 pruefe "Fachdaten wie im Rückwegsatz (nichts zurückgespielt, nichts gelöscht)" satz_gleich ed7-ohne-erklaerung
 sleep 20
-pruefe "auch nach 20 s kein Rückweg" laeuft "$NEU3"
-pruefe "der Dienst ist tatsächlich gestört" test "$(gesund)" != healthy
+pruefe "auch nach 20 s kein Rückweg" test "$(sudo docker inspect -f '{{.State.Running}}' centric-dp-web)" = false
 pruefe "Status: unterbrochen=ja" status_hat "unterbrochen=ja"
 fall_ende ed7-ohne-erklaerung
 
@@ -427,7 +438,7 @@ tor k2 ausliefern "$M3" "$NEU3" rueckweg=erlaubt
 pruefe "abgewiesen" test "$RC" != 0
 tor k1 rueckweg
 pruefe "Rückweg abgewiesen" test "$RC" != 0
-pruefe "neues Bild bleibt" laeuft "$NEU3"
+pruefe "Dienst bleibt angehalten (R0)" test "$(sudo docker inspect -f '{{.State.Running}}' centric-dp-web)" = false
 pruefe "override=neu" sudo grep -qx "    image: centric-dp:${M3:0:8}" "$V/compose.override.yml"
 fall_ende ed7-nach-stoerung
 

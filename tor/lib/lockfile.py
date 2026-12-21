@@ -9,12 +9,16 @@ BEREICH = re.compile(r"^[0-9A-Za-z.^~<>=* |-]{1,100}$")
 
 def lies(verz, name):
     d = os.open(verz, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    f = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=d)
-    st = os.fstat(f)
-    if not stat.S_ISREG(st.st_mode) or st.st_size > 32 * 1024 * 1024:
-        raise ValueError
-    with os.fdopen(f, "rb") as h:
-        return json.loads(h.read().decode("utf-8"))
+    try:
+        f = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=d)
+        st = os.fstat(f)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_size > 32 * 1024 * 1024:
+            os.close(f)
+            raise ValueError
+        with os.fdopen(f, "rb") as h:
+            return json.loads(h.read().decode("utf-8"))
+    finally:
+        os.close(d)
 
 def resolved_ok(x):
     if isinstance(x, dict):
