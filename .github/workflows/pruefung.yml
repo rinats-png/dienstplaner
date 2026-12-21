@@ -606,6 +606,8 @@ jobs:
         run: npm run pruefung:fn-abnahme-belege
       - name: W17A CR425-Niedrig-Minimalfixes und Doku-Abgleich
         run: npm run pruefung:w17a-cr-niedrig-doku
+      - name: W20 Defensive Integrity (NIGHT-E2/D2)
+        run: npm run pruefung:w20-defensive-integrity
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail

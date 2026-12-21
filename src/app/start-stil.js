@@ -114,7 +114,9 @@ export const startStil = () => `
 /* Telefon, lange Namen. Lagebild gestapelt auf volle Breite: mit flex-start wüchsen die Namen auf ihre Textlänge und schöben
    die Seite breiter. Umbrechende Reiterleisten (.seg-umbruch): lange Einheitsnamen brechen im Knopf um. */
 @media (max-width: 560px){ div.dienstliste .zeile{align-items:stretch;} }
-.seg-umbruch{min-width:0; max-width:100%; overflow-x:auto;} .seg-umbruch .seg{max-width:100%; flex-wrap:wrap;} .seg-umbruch .seg button{white-space:normal; overflow-wrap:anywhere; flex-shrink:1; max-width:100%;}
+.seg-umbruch{min-width:0; max-width:100%; overflow-x:auto;}
+html[data-v4-app] .seg-umbruch .seg{max-width:100%; flex-wrap:wrap; border-radius:var(--v4-r-gross); gap:4px; padding:6px;}
+html[data-v4-app] .seg-umbruch .seg button{white-space:normal; overflow-wrap:anywhere; flex-shrink:1; max-width:100%; border-radius:var(--v4-r-mittel);}
 /* Telefon: drei Kacheln sind schmaler als „Eingestempelt“ – zwei nebeneinander, die letzte über die volle Breite. */
 @media (max-width: 420px){ .st-werte{grid-template-columns:repeat(2, minmax(0, 1fr));} .st-wert:last-child{grid-column:1 / -1;} }
 .st-knoepfe{display:flex; gap:10px; flex-wrap:wrap;}

@@ -153,7 +153,7 @@ const normWert = (s) =>
   String(s || "").normalize("NFC").replaceAll("\u00A0", " ").trim().toLowerCase().replace(/\s+/g, " ");
 
 /**
- * CSV-/Tabellen-Formelschutz: neutralisiert gefährliche Präfixe (=, +, -, @, Tab, CR, LF)
+ * CSV-/Tabellen-Formelschutz: neutralisiert gefährliche Präfixe (=, +, -, At-Zeichen, Tab, CR, LF)
  * auch nach führenden Leer-/Steuer-/NBSP-Zeichen, damit importierte oder exportierte Zellen
  * in Excel/LibreOffice niemals als Formel ausgeführt werden können.
  * Gibt { wert, neutralisiert } zurück.
@@ -220,11 +220,13 @@ export function csvParsen(rohText) {
     }
     return n;
   };
+  /** @type {[string, number][]} */
   const kandidaten = [
     [";", zaehle(";")],
     [",", zaehle(",")],
     ["\t", zaehle("\t")],
-  ].sort((a, b) => b[1] - a[1]);
+  ];
+  kandidaten.sort((a, b) => b[1] - a[1]);
   const trenner = kandidaten[0][1] > 0 ? kandidaten[0][0] : ";";
 
   // Ein-Pass-Parsing bewahrt zitierte Trennzeichen, Zeilenumbrüche und ""-Escapes verlustfrei.

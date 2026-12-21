@@ -160,6 +160,13 @@ html:has(.m-kopf){scroll-padding-top:76px;}
 }
 
 /* --------------------------- Seitenleiste fest --------------------------- */
+/* W20 (D2-03): Rail-Offset greift ab 769 px (z. B. 1024×768 quer), Fokusmodus behält Vorrang. */
+@media (min-width: 769px){
+  .sw-root .tc-shell[data-layout="rail"] .tourleiste{left:calc(var(--tc-rail-schmal, 72px) + 30px) !important;}
+  .sw-root .tc-shell[data-layout="rail"]:has(.tc-nav-rail[data-offen="ja"]) .tourleiste{left:calc(var(--tc-rail-breit, 252px) + 30px) !important;}
+  .sw-root.fokus .tc-shell[data-layout="rail"] .tourleiste,
+  .sw-root.fokus .tc-shell[data-layout="rail"]:has(.tc-nav-rail[data-offen="ja"]) .tourleiste{left:16px !important;}
+}
 /* Ab 1025 px steht die Seitenleiste fest links (Bereiche, einmal; die Ansichten stehen in der Unterleiste der Kopfzeile).
    Der Knopf der Kopfzeile klappt sie ein (72 px, nur Symbole) und aus (--sidebar-breite). Darunter bleibt sie die
    Schublade (App.jsx, ui/geraete.js). Der Zustand liegt nur auf diesem Gerät (app/leistenzustand.js). */
@@ -180,8 +187,6 @@ html:has(.m-kopf){scroll-padding-top:76px;}
   /* W20 (D2-03): Tourleiste auf Desktop am Inhaltsbereich ausrichten, nie über der Seitenleiste. */
   .sw-root .tourleiste{left:calc(var(--leiste-b) + 2 * var(--leiste-rand) + 16px) !important;}
   .sw-root.fokus .tourleiste{left:16px !important;}
-  .sw-root .tc-shell[data-layout="rail"] .tourleiste{left:calc(var(--tc-rail-schmal, 72px) + 30px) !important;}
-  .sw-root .tc-shell[data-layout="rail"]:has(.tc-nav-rail[data-offen="ja"]) .tourleiste{left:calc(var(--tc-rail-breit, 252px) + 30px) !important;}
   .seitenleiste .snav{padding:14px 12px 20px;}
   .seitenleiste .bereiche{display:flex; flex-direction:column; align-items:stretch; gap:4px; padding:0; border:0; background:transparent;
     box-shadow:none; overflow:visible;}

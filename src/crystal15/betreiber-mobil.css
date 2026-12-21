@@ -337,10 +337,16 @@ html[data-v4-app] .unterleiste nav[aria-label="Ansichten in Betreiberkonsole"] {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
   scroll-padding-inline: 32px 48px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--v4-steuer) transparent;
   -webkit-mask-image: linear-gradient(90deg, transparent 0, var(--v4-text) 24px, var(--v4-text) calc(100% - 36px), transparent 100%);
   mask-image: linear-gradient(90deg, transparent 0, var(--v4-text) 24px, var(--v4-text) calc(100% - 36px), transparent 100%);
+}
+
+/* W20 (D2-06): In Chromium 121+ unterdrückt scrollbar-width das sichtbare ::-webkit-scrollbar-Styling. */
+@supports not selector(::-webkit-scrollbar) {
+  html[data-v4-app] .unterleiste nav[aria-label="Ansichten in Betreiberkonsole"] {
+    scrollbar-width: thin;
+    scrollbar-color: var(--v4-steuer) transparent;
+  }
 }
 
 @property --c15-ul-fade-l {

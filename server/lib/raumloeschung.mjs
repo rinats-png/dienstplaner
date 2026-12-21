@@ -359,7 +359,11 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
       let v = null;
       try { v = await store.get(b.key, { type: "json" }); }
       catch (e) { fehler.push({ schluessel: b.key, grund: grundVon(e) }); continue; }
-      if (v && v.raum === raum) ezIds.add(typeof v.id === "string" && v.id ? v.id : b.key.slice("einrichtungszugriff:".length));
+      if (v && v.raum === raum) {
+        const keyId = b.key.slice("einrichtungszugriff:".length);
+        if (v.id === keyId) ezIds.add(keyId);
+        else fehler.push({ schluessel: b.key, grund: "Vorgangskennung weicht vom Schlüssel ab" });
+      }
     }
     if (ezIds.size) {
       for (const id of ezIds) {

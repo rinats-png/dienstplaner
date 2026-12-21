@@ -249,16 +249,26 @@ describe("W20 A.5 — Sicherheitshygiene", () => {
 
     const startStil = await lies("src/app/start-stil.js");
     expect(startStil).not.toMatch(/@media \(max-width: 640px\)\{\s*\.seg-umbruch/);
+    expect(startStil).toContain("html[data-v4-app] .seg-umbruch .seg{max-width:100%; flex-wrap:wrap; border-radius:var(--v4-r-gross);");
     expect(startStil).toContain(".st-anz.leise{color:var(--v4-text, var(--c-text));}");
 
     const rahmenStil = await lies("src/app/rahmen-stil.js");
     expect(rahmenStil).toContain(".sw-root .tourleiste{left:calc(var(--leiste-b) + 2 * var(--leiste-rand) + 16px) !important;}");
+    expect(rahmenStil).toMatch(/@media \(min-width: 769px\)[\s\S]*\.sw-root \.tc-shell\[data-layout="rail"\] \.tourleiste/);
+    expect(rahmenStil).toContain('.sw-root.fokus .tc-shell[data-layout="rail"] .tourleiste');
 
     const crystalFormen = await lies("src/crystal15/crystal-formen.css");
     expect(crystalFormen).toMatch(/@media \(max-width: 480px\)[\s\S]*\.c15f-hinweis-titel > strong[\s\S]*white-space: normal;/);
 
     const betreiberMobil = await lies("src/crystal15/betreiber-mobil.css");
+    expect(betreiberMobil).toContain("@supports not selector(::-webkit-scrollbar)");
     expect(betreiberMobil).toContain("scrollbar-color: var(--v4-steuer) transparent;");
+
+    const anmSrc = await lies("server/funktionen/anmeldung.mjs");
+    expect(anmSrc).toContain('if ((g === "lesen" || g.startsWith("faktor-")) && !(g in AKTION_STATUS))');
+
+    const rlSrc = await lies("server/lib/raumloeschung.mjs");
+    expect(rlSrc).toContain("if (v.id === keyId) ezIds.add(keyId);");
 
     const tabletCrystal = (await lies("src/tablet/tablet-crystal.css")).replace(/\/\*[\s\S]*?\*\//g, "");
     expect(tabletCrystal).not.toContain("#97462f");

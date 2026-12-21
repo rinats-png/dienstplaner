@@ -500,7 +500,7 @@ async function faktorAktion(k, b, tor, { email, passwort, zweifaktor, zweifaktor
       return antwort({ ok: false, fehler: "nicht-moeglich", zweifaktor: "nicht-pruefbar", hinweis: e.hinweis,
         ...(e.gewechselt === true ? { gewechselt: true } : {}) }, 503,
         { "set-cookie": keksWeg() });
-    if (g.startsWith("faktor-") && !(g in AKTION_STATUS))
+    if ((g === "lesen" || g.startsWith("faktor-")) && !(g in AKTION_STATUS))
       return antwort({ ok: false, fehler: "nicht-moeglich", zweifaktor: "nicht-pruefbar", hinweis: e.hinweis }, 503);
     /* WR-2 (Review-Befund 4): Ein schon verwendeter Code aus der App bei der Neugenerierung ist ein falscher Faktor,
        keine Absage von Adresse oder Passwort. Nach außen genau wie ein falscher Code (Status, Feld, Hinweis, Wartezeit)
