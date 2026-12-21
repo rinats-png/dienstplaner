@@ -27,7 +27,7 @@
 import { createHash } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
-import { bestandLesenStreng, bestandKernLesenStreng } from "../lib/bestand.mjs";
+import { bestandLesenStreng, bestandKernLesenStreng, unterRaumsperre } from "../lib/bestand.mjs";
 import { betreiberPflicht, betreiberFaktorFrisch, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { fremdeKlaerraeume, KLAERRAEUME_MAX } from "../lib/klaerraeume.mjs";
@@ -75,6 +75,7 @@ import {
   auswirkungsUebersicht,
   oeffentlichenSnapshotLesen,
   preisverwaltungVertragKey,
+  preisverwaltungSerialisiert,
 } from "../lib/preisverwaltung.mjs";
 
 const FRISCH_MS = 20 * 60 * 1000;
@@ -113,6 +114,14 @@ const antwort = (daten, status = 200) => new Response(JSON.stringify(daten), {
 });
 
 const fehler = (status, code, text) => antwort({ fehler: text, code }, status);
+const methodenFehler = (erlaubt) => new Response(null, {
+  status: 405,
+  headers: {
+    allow: erlaubt,
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+  },
+});
 const frisch = (s) => !!(s && s.seit && Date.now() - s.seit < FRISCH_MS);
 const neuAnmelden = () => antwort(
   { fehler: "Bitte neu anmelden.", code: "SITZUNG_NICHT_FRISCH", neuAnmelden: true },
@@ -180,8 +189,9 @@ async function rumpfLesen(req) {
   return { daten: r };
 }
 
-async function mandantenZusammenfassungLesen(store, eigenRaum, qaRaum) {
+async function mandantenZusammenfassungLesen(store, eigenRaum, qaRaum, qaMandanten) {
   const liste = [];
+  const nichtPruefbar = [];
   const raeume = [{ raum: eigenRaum, fremd: false }];
   if (!qaRaum) {
     try {
@@ -189,7 +199,12 @@ async function mandantenZusammenfassungLesen(store, eigenRaum, qaRaum) {
       for (const r of fremde.slice(0, KLAERRAEUME_MAX)) {
         raeume.push({ raum: r.raum, fremd: true });
       }
-    } catch { /* ignore unreadable foreign list */ }
+      if (fremde.length > KLAERRAEUME_MAX) {
+        nichtPruefbar.push({ grund: `Weitere ${fremde.length - KLAERRAEUME_MAX} Räume nicht geprüft.` });
+      }
+    } catch {
+      nichtPruefbar.push({ grund: "Liste eigener Räume derzeit nicht lesbar." });
+    }
   }
   for (const r of raeume) {
     try {
@@ -202,10 +217,13 @@ async function mandantenZusammenfassungLesen(store, eigenRaum, qaRaum) {
         : [];
       for (const m of mandanten) {
         if (!m || typeof m !== "object" || typeof m.id !== "string") continue;
+        if (qaMandanten && !qaMandanten.has(m.id)) continue;
         let overrideDoc = null;
         try {
           overrideDoc = await store.get(preisverwaltungVertragKey(r.raum, m.id), { type: "json" });
-        } catch { /* ignore */ }
+        } catch {
+          nichtPruefbar.push({ raum: r.raum, mandantId: m.id, grund: "Override-Datensatz derzeit nicht lesbar." });
+        }
         liste.push({
           raum: r.raum,
           id: m.id,
@@ -217,9 +235,14 @@ async function mandantenZusammenfassungLesen(store, eigenRaum, qaRaum) {
           mandant: m,
         });
       }
-    } catch { /* skip unreadable room */ }
+    } catch {
+      nichtPruefbar.push({
+        ...(r.fremd ? { raum: r.raum } : { eigen: true }),
+        grund: "Raum derzeit nicht lesbar.",
+      });
+    }
   }
-  return liste;
+  return { mandanten: liste, nichtPruefbar };
 }
 
 function faktorErzwingenCheck(s, s0, req, k) {
@@ -236,7 +259,7 @@ async function frischerFaktor({ store, k, sitzung, code, faktorPruefFn }) {
   const pruefer = typeof faktorPruefFn === "function" ? faktorPruefFn : betreiberFaktorFrisch;
   const faktor = await pruefer({ store, k, sitzung, code });
   if (faktor && faktor.antwort) return { antwort: faktor.antwort };
-  if (faktor && faktor.aktiv !== true) {
+  if (!faktor || faktor.aktiv !== true) {
     return {
       antwort: antwort({
         fehler: "Diese Aktion erfordert einen eingerichteten zweiten Faktor und einen frischen Code aus der App.",
@@ -261,7 +284,7 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
 
   if (!PFADE.has(pfad)) return fehler(404, "NICHT_GEFUNDEN", "Gibt es nicht.");
   if (methode !== "GET" && methode !== "POST") {
-    return new Response(null, { status: 405, headers: { allow: "GET, POST" } });
+    return methodenFehler("GET, POST");
   }
   if (methode !== "GET" && !herkunftErlaubt(req)) {
     return fehler(403, "HERKUNFT", "Diese Anfrage kommt nicht von der Anwendung.");
@@ -312,7 +335,12 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
         if (!sitzungsRolleBekannt(s.rolle)) return fehler(403, "KEINE_BERECHTIGUNG", "Keine Berechtigung.");
         const tor = await sitzungsRaumTor(store, s);
         if (tor) return tor;
-        const gelesen = await bestandLesenStreng(store, s.bestand).catch(() => null);
+        let gelesen;
+        try {
+          gelesen = await bestandLesenStreng(store, s.bestand);
+        } catch {
+          return fehler(503, "BESTAND_NICHT_LESBAR", "Mandantenbestand derzeit nicht lesbar.");
+        }
         const bestand = gelesen && gelesen.bestand;
         const rolle = wirksameRolle(s, bestand);
         if (rollenSitzungOhneFaktor(s, rolle)) {
@@ -334,14 +362,17 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
 
     /* ---------- 1. Übersicht (alle 13 Bereiche / 7 Zustände / Historie) ---------- */
     if (pfad === "/api/preisverwaltung/uebersicht") {
-      if (methode !== "GET") return new Response(null, { status: 405, headers: { allow: "GET" } });
+      if (methode !== "GET") return methodenFehler("GET");
       const versionenMap = (await store.get(PREISVERWALTUNG_VERSIONEN_KEY, { type: "json" })) || {};
       const aktivInfo = (await store.get(PREISVERWALTUNG_AKTIV_KEY, { type: "json" })) || { versionId: AKTUELLE_PREISVERSION, geplant: [] };
       const entwuerfeErg = await preisverwaltungEntwuerfeLesen(store, { sitzung: s });
+      if (!entwuerfeErg.ok) {
+        return fehler(entwuerfeErg.status || 503, entwuerfeErg.code || "ENTWUERFE_NICHT_LESBAR", entwuerfeErg.fehler || "Entwürfe konnten nicht geladen werden.");
+      }
       const snapshotErg = await oeffentlichenSnapshotLesen(store);
       const historieRoh = (await store.get(PREISVERWALTUNG_HISTORIE_KEY, { type: "json" })) || [];
       const historieCheck = preisverwaltungHistoriePruefen(historieRoh);
-      const mandanten = await mandantenZusammenfassungLesen(store, s.bestand, qaRaum);
+      const { mandanten, nichtPruefbar } = await mandantenZusammenfassungLesen(store, s.bestand, qaRaum, qaMandanten);
       const basisKataloge = {
         [AKTUELLE_PREISVERSION]: preisversion(AKTUELLE_PREISVERSION),
         [PREISVERSION_2027]: preisversion(PREISVERSION_2027),
@@ -359,12 +390,13 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
         overrideDarfSicherheitUmgehen,
         basisKataloge,
         versionen: Object.values(versionenMap),
-        entwuerfe: entwuerfeErg.ok ? entwuerfeErg.entwuerfe : [],
+        entwuerfe: entwuerfeErg.entwuerfe,
         snapshot: snapshotErg,
         historie: Array.isArray(historieRoh) ? historieRoh.slice(-100).reverse() : [],
         historieOk: historieCheck.ok,
         mandantenAnzahl: mandanten.length,
         mandanten: mandanten.map(({ mandant: _weg, ...rest }) => rest),
+        nichtPruefbar,
         wachstumsschutzStandard: WACHSTUMSSCHUTZ_STANDARD,
         wachstumsschutzVerbote: WACHSTUMSSCHUTZ_VERBOTE,
         buchungAktiv: false,
@@ -381,46 +413,66 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
 
     /* ---------- 2. Neue Preisversion als Entwurf anlegen ---------- */
     if (pfad === "/api/preisverwaltung/versionen") {
-      if (methode !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
+      if (methode !== "POST") return methodenFehler("POST");
       if (!frisch(s)) return neuAnmelden();
       const { daten, fehlerAntwort } = await rumpfLesen(req);
       if (fehlerAntwort) return fehlerAntwort;
 
+      const versionId = sauberTeil(daten.id, "");
+      if (!versionId) return fehler(422, "ID_UNGUELTIG", "Ungültige Versions-ID.");
+      const aenderungsgrund = sauberText(daten.aenderungsgrund, 500);
+      if (!aenderungsgrund) return fehler(422, "GRUND_FEHLT", "Änderungsgrund ist Pflicht (ohne Steuerzeichen oder spitze Klammern).");
       const basisId = typeof daten.basisVersion === "string" && Object.hasOwn(PREISVERSIONEN, daten.basisVersion)
         ? daten.basisVersion
         : PREISVERSION_2027;
-      const versionDaten = daten.daten && typeof daten.daten === "object" && !Array.isArray(daten.daten)
-        ? daten.daten
-        : JSON.parse(JSON.stringify(preisversion(basisId)));
-      const erg = await preisversionEntwurfErstellen(store, {
-        id: daten.id,
+      let versionDaten;
+      if (daten.daten !== undefined) {
+        if (!daten.daten || typeof daten.daten !== "object" || Array.isArray(daten.daten)
+          || !Array.isArray(daten.daten.tarife) || daten.daten.tarife.length === 0
+          || !daten.daten.pakete || typeof daten.daten.pakete !== "object" || Array.isArray(daten.daten.pakete)) {
+          return fehler(422, "DATEN_UNGUELTIG", "Preisdaten benötigen mindestens nicht-leere tarife[] und pakete{}.");
+        }
+        versionDaten = daten.daten;
+      } else {
+        versionDaten = JSON.parse(JSON.stringify(preisversion(basisId)));
+      }
+      const vorherigeVersion = typeof daten.vorherigeVersion === "string" ? sauberTeil(daten.vorherigeVersion, "") : AKTUELLE_PREISVERSION;
+      if (!vorherigeVersion) return fehler(422, "VERSION_UNGUELTIG", "Ungültige vorherigeVersion.");
+
+      const erg = await preisverwaltungSerialisiert(() => preisversionEntwurfErstellen(store, {
+        id: versionId,
         daten: versionDaten,
         gueltigAb: daten.gueltigAb,
         gueltigBis: daten.gueltigBis ?? null,
-        aenderungsgrund: daten.aenderungsgrund,
-        vorherigeVersion: typeof daten.vorherigeVersion === "string" ? daten.vorherigeVersion : AKTUELLE_PREISVERSION,
+        aenderungsgrund,
+        vorherigeVersion,
         sitzung: s,
         jetzt,
-      });
+      }));
       if (!erg.ok) return fehler(erg.status || 422, erg.code || "ENTWURF_FEHLER", erg.fehler);
-      await auditFn("schreiben", k, "ok", `preisversion-entwurf:${String(daten.id).slice(0, 40)}`, { rolle: "betreiber", weg: pfad });
+      await auditFn("schreiben", k, "ok", `preisversion-entwurf:${versionId.slice(0, 40)}`, { rolle: "betreiber", weg: pfad });
       return antwort({ ok: true, version: erg.version }, 201);
     }
 
     /* ---------- 3. Statuswechsel (nicht-veröffentlichend) ---------- */
     if (pfad === "/api/preisverwaltung/versionen/status") {
-      if (methode !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
+      if (methode !== "POST") return methodenFehler("POST");
       if (!frisch(s)) return neuAnmelden();
       const { daten, fehlerAntwort } = await rumpfLesen(req);
       if (fehlerAntwort) return fehlerAntwort;
 
-      const erg = await preisversionStatusSetzen(store, {
-        versionId: daten.versionId,
+      const versionId = sauberTeil(daten.versionId, "");
+      if (!versionId) return fehler(422, "VERSION_FEHLT", "Ungültige versionId.");
+      const grund = sauberText(daten.grund ?? "", 500);
+      if (grund === null) return fehler(422, "GRUND_UNGUELTIG", "Grund enthält unzulässige Zeichen.");
+
+      const erg = await preisverwaltungSerialisiert(() => preisversionStatusSetzen(store, {
+        versionId,
         zielStatus: daten.zielStatus,
         sitzung: s,
         jetzt,
-        grund: daten.grund || "",
-      });
+        grund,
+      }));
       if (!erg.ok) return fehler(erg.status || 422, erg.code || "STATUS_FEHLER", erg.fehler);
       await auditFn("schreiben", k, "ok", `preisversion-status:${String(daten.zielStatus).slice(0, 24)}`, { rolle: "betreiber", weg: pfad });
       return antwort({ ok: true, version: erg.version });
@@ -428,14 +480,14 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
 
     /* ---------- 4. Auswirkungsübersicht (vor Veröffentlichung Pflicht) ---------- */
     if (pfad === "/api/preisverwaltung/versionen/auswirkung") {
-      if (methode !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
+      if (methode !== "POST") return methodenFehler("POST");
       const { daten, fehlerAntwort } = await rumpfLesen(req);
       if (fehlerAntwort) return fehlerAntwort;
       const versionId = typeof daten.versionId === "string" && daten.versionId.trim() ? daten.versionId.trim() : PREISVERSION_2027;
-      const mandanten = await mandantenZusammenfassungLesen(store, s.bestand, qaRaum);
+      const { mandanten, nichtPruefbar } = await mandantenZusammenfassungLesen(store, s.bestand, qaRaum, qaMandanten);
       try {
         const uebersicht = await auswirkungsUebersicht(store, versionId, { mandanten });
-        return antwort({ ok: true, auswirkung: uebersicht });
+        return antwort({ ok: true, auswirkung: uebersicht, nichtPruefbar });
       } catch (e) {
         return fehler(404, "VERSION_NICHT_GEFUNDEN", e && e.message ? e.message : "Unbekannte Preisversion.");
       }
@@ -443,11 +495,12 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
 
     /* ---------- 5. Veröffentlichung (geplant / aktiv) — frisch(s) + 2FA ---------- */
     if (pfad === "/api/preisverwaltung/versionen/veroeffentlichen") {
-      if (methode !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
+      if (methode !== "POST") return methodenFehler("POST");
       if (!frisch(s)) return neuAnmelden();
       const { daten, fehlerAntwort } = await rumpfLesen(req);
       if (fehlerAntwort) return fehlerAntwort;
-      if (typeof daten.versionId !== "string" || !daten.versionId.trim()) {
+      const versionId = sauberTeil(daten.versionId, "");
+      if (!versionId) {
         return fehler(422, "VERSION_FEHLT", "versionId ist erforderlich.");
       }
       if (daten.gueltigAb !== undefined && !datumGueltig(daten.gueltigAb)) {
@@ -462,8 +515,8 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
       });
       if (fCheck.antwort) return fCheck.antwort;
 
-      const erg = await preisversionVeroeffentlichen(store, {
-        versionId: daten.versionId.trim(),
+      const erg = await preisverwaltungSerialisiert(() => preisversionVeroeffentlichen(store, {
+        versionId,
         sitzung: s,
         zweifaktorCode: daten.zweifaktor,
         k,
@@ -471,22 +524,31 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
         gueltigAb: daten.gueltigAb,
         /* Bereits oben genau einmal geprüft & verbraucht! */
         faktorPruefFn: async () => ({ aktiv: true }),
-      });
+      }));
       if (!erg.ok) return fehler(erg.status || 422, erg.code || "PUBLISH_FEHLER", erg.fehler || "Veröffentlichung fehlgeschlagen.");
-      await auditFn("schreiben", k, "ok", `preisversion-publish:${erg.status}:${daten.versionId.trim().slice(0, 40)}`, { rolle: "betreiber", weg: pfad });
+      await auditFn("schreiben", k, "ok", `preisversion-publish:${erg.status}:${versionId.slice(0, 40)}`, { rolle: "betreiber", weg: pfad });
       return antwort({ ok: true, status: erg.status, gueltigAb: erg.gueltigAb, version: erg.version, ...(erg.snapshot ? { snapshot: erg.snapshot } : {}) });
     }
 
     /* ---------- 6. Kundenspezifische Overrides (§ 25) ---------- */
     if (pfad === "/api/preisverwaltung/overrides") {
       if (methode === "GET") {
+        if (!istBetreiber && !s.__eigenMandant) {
+          return fehler(403, "KEIN_MANDANT", "Kein zugeordneter Mandant.");
+        }
         const raum = sauberTeil(url.searchParams.get("raum"), s.bestand);
-        const mandantId = sauberTeil(url.searchParams.get("mandantId"), istBetreiber ? "" : (s.__eigenMandant?.id || s.mandantId || ""));
+        const mandantId = sauberTeil(url.searchParams.get("mandantId"), istBetreiber ? "" : s.__eigenMandant.id);
         if (!raum || !mandantId) return fehler(422, "ANGABE_UNGUELTIG", "raum und mandantId sind erforderlich.");
         if (qaRaum && (raum !== qaRaum || (qaMandanten && !qaMandanten.has(mandantId)))) {
           return fehler(403, "RAUM_GESPERRT", "Kein Zugriff auf einen fremden Mandanten.");
         }
-        const erg = await kundenOverrideLesen(store, { raum, mandantId, sitzung: { ...s, rolle: istBetreiber ? "betreiber" : s.__rolleEff } });
+        const erg = await kundenOverrideLesen(store, {
+          raum,
+          mandantId,
+          sitzung: istBetreiber
+            ? { ...s, rolle: "betreiber" }
+            : { ...s, rolle: s.__rolleEff, mandantId: s.__eigenMandant.id },
+        });
         if (!erg.ok) return fehler(erg.status || 403, erg.code || "FORBIDDEN", erg.fehler);
         return antwort({ ok: true, raum, mandantId, vertrag: erg.vertrag, overrideDarfSicherheitUmgehen });
       }
@@ -515,7 +577,7 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
       });
       if (fCheck.antwort) return fCheck.antwort;
 
-      const erg = await kundenOverrideSpeichern(store, {
+      const erg = await preisverwaltungSerialisiert(() => unterRaumsperre(raum, () => kundenOverrideSpeichern(store, {
         raum,
         mandantId,
         override: { ...daten.override, begruendung: begr },
@@ -524,7 +586,7 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
         zweifaktorCode: daten.zweifaktor,
         k,
         faktorPruefFn: async () => ({ aktiv: true }),
-      });
+      })));
       if (!erg.ok) return fehler(erg.status || 422, erg.code || "OVERRIDE_FEHLER", erg.fehler || "Override fehlgeschlagen.");
       await auditFn("schreiben", k, "ok", "kunden-override", { rolle: "betreiber", weg: pfad, mandantId });
       return antwort({ ok: true, vertrag: erg.vertrag });
@@ -553,7 +615,7 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
         faktorPruefFn,
       });
       if (fCheck.antwort) return fCheck.antwort;
-      const erg = await individualStaffelnSpeichern({
+      const erg = await preisverwaltungSerialisiert(() => individualStaffelnSpeichern({
         store,
         staffeln: daten.staffeln,
         sitzung: s,
@@ -561,7 +623,7 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
         k,
         jetzt,
         faktorPruefFn: async () => ({ aktiv: true }),
-      });
+      }));
       if (!erg.ok) return fehler(erg.status || 422, erg.code || "STAFFELN_FEHLER", erg.fehler || "Speichern fehlgeschlagen.");
       await auditFn("schreiben", k, "ok", "individual-staffeln", { rolle: "betreiber", weg: pfad });
       return antwort({ ok: true, anzahlBaender: erg.anzahlBaender, aktualisiertAm: erg.aktualisiertAm });
@@ -569,7 +631,7 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
 
     /* ---------- 8. Wachstumsschutz (Kunde: nur eigener Mandant; Betreiber: alle + Override) ---------- */
     if (pfad === "/api/preisverwaltung/wachstumsschutz") {
-      if (methode !== "GET") return new Response(null, { status: 405, headers: { allow: "GET" } });
+      if (methode !== "GET") return methodenFehler("GET");
       if (!istBetreiber) {
         const eigen = s.__eigenMandant;
         if (!eigen) return fehler(403, "KEIN_MANDANT", "Kein zugeordneter Mandant.");
@@ -578,15 +640,20 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
         if ((qRaum && qRaum !== s.bestand) || (qMandant && qMandant !== eigen.id)) {
           return fehler(403, "FORBIDDEN", "Kein Zugriff auf fremde Wachstumsschutzdaten.");
         }
-        const zustandDoc = await store.get(wachstumsschutzKey(s.bestand, eigen.id), { type: "json" }).catch(() => null);
+        let zustandDoc;
+        try {
+          zustandDoc = await store.get(wachstumsschutzKey(s.bestand, eigen.id), { type: "json" });
+        } catch {
+          return fehler(503, "WACHSTUMSSCHUTZ_NICHT_LESBAR", "Wachstumsschutzdaten derzeit nicht lesbar.");
+        }
         const mz = Array.isArray(eigen.personen) ? mitarbeiterZaehlen(eigen, heute) : { aktiveGesamt: 0 };
         const effVer = typeof eigen.preisversion === "string" && Object.hasOwn(PREISVERSIONEN, eigen.preisversion)
           ? eigen.preisversion
           : AKTUELLE_PREISVERSION;
-        const evalVer = effVer === PREISVERSION_2027 ? PREISVERSION_2027 : effVer;
-        const bewertung = wachstumsschutzBewerten(zustandDoc, {
-          versionId: evalVer,
-          tarifId: eigen.tarif || "basis",
+        const evalTarif = PREISVERSIONEN[effVer].tarife.some((t) => t.id === eigen.tarif) ? eigen.tarif : "basis";
+        const bewertung = wachstumsschutzBewerten(zustandDoc || null, {
+          versionId: effVer,
+          tarifId: evalTarif,
           aktiveMitarbeiter: mz.aktiveGesamt,
           stichtag: heute,
           override: zustandDoc && zustandDoc.override ? zustandDoc.override : null,
@@ -601,7 +668,7 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
             mandantId: eigen.id,
             name: eigen.name || eigen.id,
             tarif: eigen.tarif || "basis",
-            preisversion: evalVer,
+            preisversion: effVer,
             bewertung,
             anzeige: wachstumsschutzAnzeige(bewertung),
             override: zustandDoc && zustandDoc.override ? zustandDoc.override : null,
@@ -609,14 +676,20 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
         });
       }
 
-      const mandanten = await mandantenZusammenfassungLesen(store, s.bestand, qaRaum);
+      const { mandanten, nichtPruefbar } = await mandantenZusammenfassungLesen(store, s.bestand, qaRaum, qaMandanten);
       const eintraege = [];
       for (const m of mandanten) {
-        const zustandDoc = await store.get(wachstumsschutzKey(m.raum, m.id), { type: "json" }).catch(() => null);
+        let zustandDoc;
+        try {
+          zustandDoc = await store.get(wachstumsschutzKey(m.raum, m.id), { type: "json" });
+        } catch {
+          nichtPruefbar.push({ raum: m.raum, mandantId: m.id, grund: "Wachstumsschutzdaten derzeit nicht lesbar." });
+          continue;
+        }
         const mz = Array.isArray(m.mandant.personen) ? mitarbeiterZaehlen(m.mandant, heute) : { aktiveGesamt: 0 };
         const effVer = Object.hasOwn(PREISVERSIONEN, m.preisversion) ? m.preisversion : AKTUELLE_PREISVERSION;
         const evalTarif = PREISVERSIONEN[effVer].tarife.some((t) => t.id === m.tarif) ? m.tarif : "basis";
-        const bewertung = wachstumsschutzBewerten(zustandDoc, {
+        const bewertung = wachstumsschutzBewerten(zustandDoc || null, {
           versionId: effVer,
           tarifId: evalTarif,
           aktiveMitarbeiter: mz.aktiveGesamt,
@@ -636,11 +709,11 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
           begruendung: zustandDoc && typeof zustandDoc.begruendung === "string" ? zustandDoc.begruendung : "",
         });
       }
-      return antwort({ ok: true, heute, standard: WACHSTUMSSCHUTZ_STANDARD, verbote: WACHSTUMSSCHUTZ_VERBOTE, eintraege });
+      return antwort({ ok: true, heute, standard: WACHSTUMSSCHUTZ_STANDARD, verbote: WACHSTUMSSCHUTZ_VERBOTE, eintraege, nichtPruefbar });
     }
 
     if (pfad === "/api/preisverwaltung/wachstumsschutz/override") {
-      if (methode !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
+      if (methode !== "POST") return methodenFehler("POST");
       if (!frisch(s)) return neuAnmelden();
       const { daten, fehlerAntwort } = await rumpfLesen(req);
       if (fehlerAntwort) return fehlerAntwort;
@@ -665,22 +738,31 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
       if (fCheck.antwort) return fCheck.antwort;
 
       const key = wachstumsschutzKey(raum, mandantId);
-      const bisher = (await store.get(key, { type: "json" })) || {};
       const akteur = betreiberAkteurHash(s);
-      const neu = {
-        ...bisher,
-        override: ovPr.override,
-        begruendung: begr,
-        aktualisiertAm: jetzt,
-        aktualisiertVon: akteur,
-        historie: [
-          ...(Array.isArray(bisher.historie) ? bisher.historie : []),
-          { zeit: jetzt, akteur, begruendung: begr, override: ovPr.override },
-        ].slice(-100),
-      };
-      await store.setJSON(key, neu);
-      await auditFn("schreiben", k, "ok", "wachstumsschutz-override", { rolle: "betreiber", weg: pfad, mandantId });
-      return antwort({ ok: true, raum, mandantId, override: neu.override, begruendung: begr, aktualisiertAm: jetzt });
+      return preisverwaltungSerialisiert(() => unterRaumsperre(raum, async () => {
+        const bisherRoh = await store.get(key, { type: "json" });
+        if (bisherRoh !== null && bisherRoh !== undefined
+          && (typeof bisherRoh !== "object" || Array.isArray(bisherRoh)
+            || (bisherRoh.historie !== undefined && !Array.isArray(bisherRoh.historie)))) {
+          return fehler(500, "HISTORIE_BESCHAEDIGT", "Wachstumsschutz-Historie ist beschädigt (fail-closed).");
+        }
+        const bisher = bisherRoh || {};
+        const bisherHistorie = Array.isArray(bisher.historie) ? bisher.historie : [];
+        const neu = {
+          ...bisher,
+          override: ovPr.override,
+          begruendung: begr,
+          aktualisiertAm: jetzt,
+          aktualisiertVon: akteur,
+          historie: [
+            ...bisherHistorie,
+            { zeit: jetzt, akteur, begruendung: begr, override: ovPr.override },
+          ].slice(-100),
+        };
+        await store.setJSON(key, neu);
+        await auditFn("schreiben", k, "ok", "wachstumsschutz-override", { rolle: "betreiber", weg: pfad, mandantId });
+        return antwort({ ok: true, raum, mandantId, override: neu.override, begruendung: begr, aktualisiertAm: jetzt });
+      }));
     }
 
     return fehler(404, "NICHT_GEFUNDEN", "Gibt es nicht.");

@@ -37,7 +37,7 @@ export function pdfText(s) {
       continue;
     }
     const code = ch.charCodeAt(0);
-    if (code < 32 || code === 127) continue;
+    if (code < 32 || (code >= 127 && code <= 159)) continue;
     const c = WINANSI[ch] !== undefined ? WINANSI[ch] : code;
     if (ch === "(" || ch === ")" || ch === "\\") out += "\\" + ch;
     else if (c < 256) out += String.fromCharCode(c);

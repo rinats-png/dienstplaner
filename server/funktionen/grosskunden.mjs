@@ -25,7 +25,7 @@ import {
 import { personAktivAm, planerEingabenFuerTarif } from "../lib/planer-zaehlung.mjs";
 import { CRYSTAL_DRUCK_CSP_STRENG, CRYSTAL_DRUCK_FONT, crystalLogoImg } from "../lib/crystal-druckmarke.mjs";
 import { angebotPDF } from "../lib/angebot-pdf.mjs";
-import { kundenOverrideSpeichern } from "../lib/preisverwaltung.mjs";
+import { kundenOverrideSpeichern, kundenOverrideValidieren, preisverwaltungSerialisiert } from "../lib/preisverwaltung.mjs";
 
 /* ==========================================================================
    GROSSKUNDENVERWALTUNG, PREISLISTE, ANGEBOTSRECHNER, ANGEBOTE & WIEDERVORLAGEN
@@ -769,7 +769,9 @@ function konfigurationPruefen(eingabe, preislisteItems = []) {
     if (einzelpreis === null) {
       return { ok: false, fehler: `Einzelpreis für "${bezeichnung}" ist ungültig (≥ 0).` };
     }
-    const einmalig = raw.einmalig === true || /einmalig|pauschal|termin|stunde/i.test(einheit);
+    const einmalig = raw.einmalig !== undefined
+      ? Boolean(raw.einmalig)
+      : /einmalig|pauschal|termin|stunde/i.test(einheit);
     positionen.push({ preislisteId, bezeichnung, einheit, menge, einzelpreis, rabattfaehig: rabattfaehigGlobal(raw), einmalig });
   }
 
@@ -993,7 +995,7 @@ export function angebotRechnen(konfiguration, preislisteItems = []) {
   const zwischensumme = zwischensummeCent / 100;
 
   let rabatt = null;
-  if (standard.rabatt && standard.rabatt.prozent > 0) {
+  if (typeof k.manuellerFestpreis !== "number" && standard.rabatt && standard.rabatt.prozent > 0) {
     const basisCent = zuCent(standard.rabatt.basis) + sonderRabattBasisCent;
     const betragCent = Math.round((basisCent * standard.rabatt.prozent) / 100);
     const art = k.rabattArt === "pilot" && v.rabatte.pilot && standard.rabatt.prozent === v.rabatte.pilot.prozent
@@ -1055,9 +1057,15 @@ export function angebotRechnen(konfiguration, preislisteItems = []) {
   const supportInfo = k.support && Array.isArray(v.support) ? v.support.find((sv) => sv.id === k.support) : null;
   const priorityVorbehalt = Boolean(supportInfo && supportInfo.aktiv === false);
 
+  const effKonfig = {
+    ...k,
+    zahlweise: effZahlweise,
+    individuellerRabattProzent: effRabattProzent,
+  };
+
   return {
     ok: true,
-    konfiguration: k,
+    konfiguration: effKonfig,
     berechnung: {
       preisversion: k.preisversion,
       tarif: k.tarif,
@@ -1387,13 +1395,20 @@ async function rumpfLesen(req) {
   return { daten: r };
 }
 
-export default async function grosskundenBehandeln(req, deps = {}) {
+export async function grosskundenBehandeln(req, deps = {}) {
   const url = new URL(req.url);
   const pfad = url.pathname.replace(/\/+$/, "");
   const methode = (req.method || "GET").toUpperCase();
 
   if (methode !== "GET" && methode !== "POST" && methode !== "PUT" && methode !== "DELETE") {
-    return new Response(null, { status: 405, headers: { allow: "GET, POST, PUT, DELETE" } });
+    return new Response(null, {
+      status: 405,
+      headers: {
+        allow: "GET, POST, PUT, DELETE",
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+      },
+    });
   }
   if (methode !== "GET" && !herkunftErlaubt(req)) {
     return fehler(403, "HERKUNFT", "Diese Anfrage kommt nicht von der Anwendung.");
@@ -2064,7 +2079,16 @@ export default async function grosskundenBehandeln(req, deps = {}) {
 
     /* ---------- 6c. Vertragsübernahme (§ 28: angenommen, frisch + 2FA, idempotent, ab Folgemonat) ---------- */
     if (pfad === "/api/grosskunden/angebote/uebernehmen") {
-      if (methode !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
+      if (methode !== "POST") {
+        return new Response(null, {
+          status: 405,
+          headers: {
+            allow: "POST",
+            "cache-control": "no-store",
+            "x-content-type-options": "nosniff",
+          },
+        });
+      }
       if (sitzung.zweifaktor !== true) {
         return antwort(
           { fehler: "Die Vertragsübernahme erfordert einen zweiten Faktor.", code: "ZWEITER_FAKTOR", zweifaktor: "neu-anmelden" },
@@ -2103,7 +2127,7 @@ export default async function grosskundenBehandeln(req, deps = {}) {
 
       const faktor = await faktorPruefFn({ store: s, k: kennungPerson(sitzung), sitzung, code: daten.zweifaktor });
       if (faktor && faktor.antwort) return faktor.antwort;
-      if (faktor && faktor.aktiv !== true) {
+      if (!faktor || faktor.aktiv !== true) {
         return antwort(
           { fehler: "Die Vertragsübernahme braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.", zweifaktor: "einrichten" },
           403
@@ -2114,7 +2138,7 @@ export default async function grosskundenBehandeln(req, deps = {}) {
       const ab = folgemonatErster(heute);
       const jetzt = zeitstempel();
 
-      return serialisiert(s, async () => {
+      return serialisiert(s, () => preisverwaltungSerialisiert(async () => {
         const angeboteDaten = angeboteDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_ANGEBOTE, {}), jahr);
         const idx = angeboteDaten.items.findIndex((a) => a.id === id);
         if (idx === -1) return fehler(404, "NICHT_GEFUNDEN", "Angebot wurde nicht gefunden.");
@@ -2127,84 +2151,237 @@ export default async function grosskundenBehandeln(req, deps = {}) {
         }
 
         const k = ang.konfiguration || {};
+        const vId = typeof k.preisversion === "string" && Object.hasOwn(PREISVERSIONEN, k.preisversion)
+          ? k.preisversion
+          : AKTUELLE_PREISVERSION;
+        const vKat = preisversion(vId);
         const ohneSpitz = (txt, max = 500) => [...String(txt || "")]
           .filter((c) => c !== "<" && c !== ">")
-          .map((c) => (c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 ? " " : c))
+          .map((c) => (c.charCodeAt(0) < 32 || (c.charCodeAt(0) >= 127 && c.charCodeAt(0) <= 159) ? " " : c))
           .join("")
           .trim()
           .slice(0, max);
+
+        const berechneterRabatt = ang.berechnung && ang.berechnung.rabatt ? ang.berechnung.rabatt : null;
+        const pilotProzent = k.rabattArt === "pilot" && vKat.rabatte && vKat.rabatte.pilot
+          ? Math.max(Number(k.individuellerRabattProzent) || 0, vKat.rabatte.pilot.prozent)
+          : null;
+        const jahresProzent = (k.rabattArt === "jahr" || k.zahlweise === "jahr") && vKat.rabatte
+          ? vKat.rabatte.jahresvorauszahlungProzent
+          : null;
+        const effRabattProzent = pilotProzent !== null
+          ? pilotProzent
+          : (berechneterRabatt && typeof berechneterRabatt.prozent === "number" && berechneterRabatt.prozent > 0
+              ? berechneterRabatt.prozent
+              : (typeof k.individuellerRabattProzent === "number" && k.individuellerRabattProzent > 0
+                  ? k.individuellerRabattProzent
+                  : 0));
+
+        const paketPreise = {};
+        if (Array.isArray(k.pakete)) {
+          for (const pid of k.pakete) {
+            if (typeof pid === "string" && vKat.pakete && Object.hasOwn(vKat.pakete, pid) && typeof vKat.pakete[pid] === "number") {
+              paketPreise[pid] = vKat.pakete[pid];
+            }
+          }
+        }
+        const inklAuswahl = Array.isArray(k.inklusivPakete) && k.inklusivPakete.length
+          ? k.inklusivPakete.map((x) => ohneSpitz(x, 64)).filter(Boolean).slice(0, 50)
+          : (typeof k.inklusivPaket === "string" && k.inklusivPaket.trim() ? [ohneSpitz(k.inklusivPaket, 64)] : []);
+
+        const wiederkehrendeLeistungen = [];
+        if (Array.isArray(k.addons) && vKat.addons) {
+          for (const aid of k.addons) {
+            if (Object.hasOwn(vKat.addons, aid)) {
+              const aObj = vKat.addons[aid];
+              if (aObj && typeof aObj.preis === "number") {
+                wiederkehrendeLeistungen.push({ id: ohneSpitz(aid, 64), text: ohneSpitz(aObj.name || aid, 160), betrag: aObj.preis, einheit: "Monat", menge: 1 });
+              }
+            }
+          }
+        }
+        const einmaligeLeistungen = [];
+        if (Array.isArray(k.services) && Array.isArray(vKat.services)) {
+          for (const sv of k.services) {
+            if (!sv || typeof sv !== "object") continue;
+            const kat = vKat.services.find((x) => x.id === sv.id);
+            if (kat && typeof kat.preis === "number") {
+              einmaligeLeistungen.push({
+                id: ohneSpitz(kat.id, 64),
+                text: ohneSpitz(kat.name || kat.id, 160),
+                betrag: kat.preis,
+                einheit: ohneSpitz(kat.einheit || "pauschal", 40),
+                menge: Number(sv.menge) > 0 ? Number(sv.menge) : 1,
+              });
+            }
+          }
+        }
+        if (Array.isArray(k.creditNachbuchungen) && Array.isArray(vKat.creditNachbuchungen)) {
+          for (const nb of k.creditNachbuchungen) {
+            if (!nb || typeof nb !== "object") continue;
+            const kat = vKat.creditNachbuchungen.find((x) => x.id === nb.id);
+            if (kat && typeof kat.preis === "number") {
+              einmaligeLeistungen.push({
+                id: ohneSpitz(kat.id, 64),
+                text: ohneSpitz(`KI-Nachbuchung ${kat.einheiten || kat.id}`, 160),
+                betrag: kat.preis,
+                einheit: "Paket",
+                menge: Number(nb.menge) > 0 ? Number(nb.menge) : 1,
+              });
+            }
+          }
+        }
+        if (Array.isArray(k.positionen)) {
+          for (const pos of k.positionen) {
+            if (!pos || typeof pos !== "object") continue;
+            const ziel = pos.einmalig === true ? einmaligeLeistungen : wiederkehrendeLeistungen;
+            ziel.push({
+              ...(pos.preislisteId ? { id: ohneSpitz(pos.preislisteId, 64) } : {}),
+              text: ohneSpitz(pos.bezeichnung || "Position", 160),
+              betrag: Number(pos.einzelpreis) || 0,
+              einheit: ohneSpitz(pos.einheit || "Monat", 40),
+              menge: Number(pos.menge) > 0 ? Number(pos.menge) : 1,
+            });
+          }
+        }
+        const intelKat = k.intelligence && Array.isArray(vKat.intelligence)
+          ? vKat.intelligence.find((i) => i.id === k.intelligence)
+          : null;
+        const supKat = k.support && Array.isArray(vKat.support)
+          ? vKat.support.find((sv) => sv.id === k.support)
+          : null;
+        const einrPreis = k.einrichtung && vKat.einrichtung && typeof vKat.einrichtung[k.einrichtung] === "number"
+          ? vKat.einrichtung[k.einrichtung]
+          : null;
+
         const overrideDaten = {
           begruendung: ohneSpitz(`Vertragsübernahme Angebot ${ang.nummer} (ab ${ab})`, 500),
           gueltigAb: ab,
+          abrechnungsintervall: k.zahlweise === "jahr" ? "jährlich" : "monatlich",
           ...(typeof k.manuellerFestpreis === "number" ? { festpreis: k.manuellerFestpreis } : {}),
           ...(typeof k.aktiveMitarbeiter === "number" ? { maxMitarbeiter: k.aktiveMitarbeiter } : {}),
+          ...(typeof k.planer === "number" ? { planerInklusive: k.planer } : {}),
+          ...(typeof k.betriebsleiter === "number" ? { betriebsleiterInklusive: k.betriebsleiter } : {}),
+          ...(Array.isArray(k.standortPersonen) ? { standorteInklusive: k.standortPersonen.length } : {}),
           ...(typeof k.wachstumsschutzTage === "number" ? { wachstumsschutzTage: k.wachstumsschutzTage } : {}),
           ...(typeof k.freimonate === "number" && k.freimonate > 0 ? { freimonate: k.freimonate } : {}),
-          ...(typeof k.individuellerRabattProzent === "number" && k.individuellerRabattProzent > 0 ? { rabattProzent: k.individuellerRabattProzent } : {}),
+          ...(pilotProzent !== null ? { sonderrabattProzent: pilotProzent } : {}),
+          ...(jahresProzent !== null ? { jahresrabattProzent: jahresProzent } : {}),
+          ...(effRabattProzent > 0 ? { rabattProzent: effRabattProzent } : {}),
           ...(k.kuendigungsfrist ? { kuendigungsfrist: ohneSpitz(k.kuendigungsfrist, 160) } : {}),
           ...(k.vertragsdauerMonate ? { vertragslaufzeit: `${k.vertragsdauerMonate} Monate` } : {}),
+          ...(Object.keys(paketPreise).length ? { paketPreise } : {}),
+          ...(inklAuswahl.length ? { inklusivAuswahl: inklAuswahl } : {}),
+          ...(k.intelligence ? { intelligenceUmfang: ohneSpitz(k.intelligence, 160) } : {}),
+          ...(intelKat && typeof intelKat.preis === "number" ? { intelligenceGrundpreis: intelKat.preis } : {}),
+          ...(k.support ? { supportPaket: ohneSpitz(k.support, 160) } : {}),
+          ...(supKat && typeof supKat.preis === "number" ? { supportPreis: supKat.preis } : {}),
+          ...(einrPreis !== null ? { einrichtungsgebuehr: einrPreis } : {}),
+          ...(wiederkehrendeLeistungen.length ? { wiederkehrendeLeistungen: wiederkehrendeLeistungen.slice(0, 50) } : {}),
+          ...(einmaligeLeistungen.length ? { einmaligeLeistungen: einmaligeLeistungen.slice(0, 50) } : {}),
         };
-        const ovRes = await kundenOverrideSpeichern(s, {
-          raum: zielRaum,
-          mandantId: ang.mandantId,
-          override: overrideDaten,
-          sitzung,
-          jetzt,
-          zweifaktorCode: daten.zweifaktor,
-          k: kennungPerson(sitzung),
-          faktorPruefFn: async () => ({ aktiv: true }),
-        });
-        if (!ovRes.ok) {
-          return fehler(ovRes.status || 422, ovRes.code || "OVERRIDE_FEHLER", ovRes.fehler || "Vertragskonditionen konnten nicht gespeichert werden.");
+
+        const ovVal = kundenOverrideValidieren(overrideDaten);
+        if (!ovVal.ok) {
+          return fehler(422, "OVERRIDE_UNGUELTIG", ovVal.grund || "Vertragskonditionen ungültig.");
         }
 
-        /* Optional auch Mandanten-Datensatz unter Raumsperre fortschreiben (nur ab Folgemonat, keine Rückwirkung). */
+        /* Atomare Koordination unter Raumsperre: erst Bestand prüfen/schreiben (fail-closed 409/503),
+           dann Override + globale Hashkette, zuletzt Angebots-Idempotenzmarke setzen. */
         let bestandAktualisiert = false;
+        let bestandFehler = null;
+        let vorherBestand = null;
+        let ovRes = null;
+
         await unterRaumsperre(zielRaum, async () => {
-          const mit = await bestandLesenStreng(s, zielRaum).catch(() => null);
-          if (!mit || !mit.bestand || !Array.isArray(mit.bestand.mandanten)) return;
-          const m = mit.bestand.mandanten.find((x) => x && typeof x === "object" && x.id === ang.mandantId);
-          if (!m) return;
-          const neuVerlauf = Array.isArray(m.tarifVerlauf) ? [...m.tarifVerlauf] : [];
-          if (k.tarif && m.tarif !== k.tarif) {
-            neuVerlauf.push({
-              ab: ab.slice(0, 7),
-              von_tarif: m.tarif || "basis",
-              zu_tarif: k.tarif,
-              datum: heute,
-              von: wer,
-              zustimmung: `Angebot ${ang.nummer}`,
-              preisversion: k.preisversion || AKTUELLE_PREISVERSION,
-              zweiterFaktor: true,
-            });
+          let mit;
+          try {
+            mit = await bestandLesenStreng(s, zielRaum);
+          } catch {
+            bestandFehler = fehler(503, "BESTAND_NICHT_LESBAR", "Mandantenbestand derzeit nicht lesbar.");
+            return;
           }
-          const neuMandant = {
-            ...m,
-            ...(k.tarif ? { tarif: k.tarif } : {}),
-            ...(k.tarif && m.tarif !== k.tarif ? { tarifVerlauf: neuVerlauf } : {}),
-            angebotId: ang.id,
-            uebernommenAm: jetzt,
-            vertragAb: ab,
-          };
-          if (k.preisversion && m.preisversion !== k.preisversion) {
-            const pvZust = Array.isArray(m.preisversionZustimmungen) ? [...m.preisversionZustimmungen] : [];
-            pvZust.push({
-              von: `Angebot ${ang.nummer}`,
-              datum: heute,
-              von_version: m.preisversion || "2026-11-24",
-              zu_version: k.preisversion,
-            });
-            neuMandant.preisversion = k.preisversion;
-            neuMandant.preisversionZustimmungen = pvZust;
+          if (mit && mit.bestand && Array.isArray(mit.bestand.mandanten)) {
+            const m = mit.bestand.mandanten.find((x) => x && typeof x === "object" && x.id === ang.mandantId);
+            if (m) {
+              /* Folgemonats-Schutz: laufende m.tarif & m.preisversion bleiben VOR `ab` unangetastet!
+                 Die Übernahme wird als Vormerkung ab `ab` hinterlegt (keine Rückwirkung, keine sofortige Umstellung). */
+              const vorgemerkterTarifwechsel = k.tarif ? {
+                ab: ab.slice(0, 7),
+                abDatum: ab,
+                von_tarif: m.tarif || "basis",
+                zu_tarif: k.tarif,
+                preisversion: vId,
+                angebotId: ang.id,
+                angebotNummer: ang.nummer,
+                datum: heute,
+                von: wer,
+                zweiterFaktor: true,
+              } : null;
+              const preisversionVorgemerkt = k.preisversion && m.preisversion !== k.preisversion ? {
+                ab: ab.slice(0, 7),
+                abDatum: ab,
+                von_version: m.preisversion || AKTUELLE_PREISVERSION,
+                zu_version: k.preisversion,
+                angebotId: ang.id,
+                angebotNummer: ang.nummer,
+                datum: heute,
+                von: wer,
+              } : null;
+              const neuMandant = {
+                ...m,
+                ...(vorgemerkterTarifwechsel ? { vorgemerkterTarifwechsel } : {}),
+                ...(preisversionVorgemerkt ? { preisversionVorgemerkt } : {}),
+                angebotId: ang.id,
+                uebernommenAm: jetzt,
+                vertragAb: ab,
+              };
+              const erg = await bestandSchreiben(
+                s,
+                zielRaum,
+                { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? neuMandant : x)) },
+                { erwarteterStand: mit.stand, durch: "Vertragsübernahme" }
+              );
+              if (!erg || !erg.ok) {
+                bestandFehler = fehler(
+                  erg && erg.status === 409 ? 409 : 503,
+                  (erg && erg.code) || "BESTAND_KONFLIKT",
+                  (erg && erg.fehler) || "Mandantenbestand konnte nicht fortgeschrieben werden."
+                );
+                return;
+              }
+              vorherBestand = { bestand: mit.bestand, stand: erg.stand };
+              bestandAktualisiert = true;
+            }
           }
-          const erg = await bestandSchreiben(
-            s,
-            zielRaum,
-            { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? neuMandant : x)) },
-            { erwarteterStand: mit.stand, durch: "Vertragsübernahme" }
-          );
-          if (erg && erg.ok) bestandAktualisiert = true;
+
+          ovRes = await kundenOverrideSpeichern(s, {
+            raum: zielRaum,
+            mandantId: ang.mandantId,
+            override: overrideDaten,
+            sitzung,
+            jetzt,
+            zweifaktorCode: daten.zweifaktor,
+            k: kennungPerson(sitzung),
+            faktorPruefFn: async () => ({ aktiv: true }),
+          });
+          if (!ovRes || !ovRes.ok) {
+            if (vorherBestand) {
+              await bestandSchreiben(s, zielRaum, vorherBestand.bestand, {
+                erwarteterStand: vorherBestand.stand,
+                durch: "Vertragsübernahme-Rollback",
+              }).catch(() => null);
+              bestandAktualisiert = false;
+            }
+            bestandFehler = fehler(
+              (ovRes && ovRes.status) || 422,
+              (ovRes && ovRes.code) || "OVERRIDE_FEHLER",
+              (ovRes && ovRes.fehler) || "Vertragskonditionen konnten nicht gespeichert werden."
+            );
+          }
         });
+
+        if (bestandFehler) return bestandFehler;
 
         const neueVersion = (ang.version || 1) + 1;
         const aktualisiert = {
@@ -2221,7 +2398,7 @@ export default async function grosskundenBehandeln(req, deps = {}) {
               status: ang.status,
               gesamtNetto: ang.berechnung.gesamtNetto,
               aenderer: wer,
-              notiz: `Vertrag ab ${ab} (keine Rückwirkung, keine automatische Aktivierung)`,
+              notiz: `Vertrag vorgemerkt ab ${ab} (keine Rückwirkung, keine sofortige Umstellung)`,
             },
             ...(Array.isArray(ang.verlauf) ? ang.verlauf : []),
           ].slice(0, 50),
@@ -2234,14 +2411,15 @@ export default async function grosskundenBehandeln(req, deps = {}) {
           ok: true,
           idempotent: false,
           ab,
+          vorgemerktAb: ab,
           angebot: aktualisiert,
           vertrag: ovRes.vertrag,
           bestandAktualisiert,
           buchungAktiv: false,
-          hinweis: `Vertragskonditionen aus ${ang.nummer} gelten ab ${ab} (keine Rückwirkung, kein automatischer Versand, keine Zahlungsauslösung).`,
+          hinweis: `Vertragskonditionen aus ${ang.nummer} sind ab ${ab} vorgemerkt (laufende Tarif-/Preisversion bis dahin unverändert, keine Rückwirkung, kein automatischer Versand, keine Zahlungsauslösung).`,
           items,
         });
-      });
+      }));
     }
 
     /* ---------- 7. Wiedervorlagen (CRUD + Überfällig-Erkennung) ---------- */
@@ -2396,3 +2574,5 @@ export default async function grosskundenBehandeln(req, deps = {}) {
     return fehler(500, "SERVERFEHLER", "Anfrage konnte nicht verarbeitet werden.");
   }
 }
+
+export default (req) => grosskundenBehandeln(req);

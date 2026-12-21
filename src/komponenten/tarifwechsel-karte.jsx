@@ -654,7 +654,16 @@ export function TarifwechselKarte({
                 <strong>
                   Wachstumsschutz ({wsAnzeige.schutzTage} Tage · {wsBewertung.toleranzProzent} % Toleranz: {wsAnzeige.regulaerMax ?? "—"} / {wsAnzeige.toleranzMax ?? "—"} MA)
                 </strong>
-                <Pill ton={wsAnzeige.status === "im_tarif" || wsAnzeige.status === "kulanz_override" ? "ok" : "warn"} size="sm">
+                <Pill
+                  ton={
+                    wsAnzeige.status === "im_tarif" || wsAnzeige.status === "kulanz_override"
+                      ? "ok"
+                      : (wsAnzeige.status === "toleranz_ueberschritten" || wsAnzeige.status === "tarifklaerung_erforderlich" || wsAnzeige.status === "individual_erforderlich"
+                          ? "danger"
+                          : "warn")
+                  }
+                  size="sm"
+                >
                   {wsAnzeige.restTage} Resttage
                 </Pill>
               </div>
@@ -667,7 +676,7 @@ export function TarifwechselKarte({
                 aria-valuenow={wsAnzeige.verbrauchtTage}
               >
                 <span
-                  className={`c15-km-meter-fill${wsAnzeige.status === "wachstumsschutz_aktiv" ? " c15-km-meter-fill--warn" : wsAnzeige.status === "toleranz_ueberschritten" || wsAnzeige.status === "tarifklaerung_erforderlich" ? " c15-km-meter-fill--danger" : ""}`}
+                  className={`c15-km-meter-fill${wsAnzeige.status === "wachstumsschutz_aktiv" ? " c15-km-meter-fill--warn" : (wsAnzeige.status === "toleranz_ueberschritten" || wsAnzeige.status === "tarifklaerung_erforderlich" || wsAnzeige.status === "individual_erforderlich" ? " c15-km-meter-fill--danger" : "")}`}
                   style={{ width: `${wsProzent}%` }}
                 />
               </div>

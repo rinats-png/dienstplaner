@@ -35,6 +35,19 @@ export const PREISVERWALTUNG_SNAPSHOT_FALLBACK_KEY = "preisverwaltung:snapshot:f
 export const PREISVERWALTUNG_HISTORIE_KEY = "preisverwaltung:historie";
 
 const SCHLUESSEL_TEIL = /^[A-Za-z0-9_.-]{1,120}$/;
+const preisverwaltungKetten = new Map();
+/** Serialisiert globale `preisverwaltung:*`-Schreibwege je Ablage-Wurzel (verhindert Hashketten-Bruch). */
+export function preisverwaltungSerialisiert(fn) {
+  const schluessel = `preisverwaltung::${process.env.CENTRIC_DATEN || "/data"}`;
+  let k = preisverwaltungKetten.get(schluessel);
+  if (!k) {
+    k = { p: Promise.resolve() };
+    preisverwaltungKetten.set(schluessel, k);
+  }
+  const lauf = k.p.then(fn);
+  k.p = lauf.then(() => {}, () => {});
+  return lauf;
+}
 export const preisverwaltungVertragKey = (raum, mandantId) => {
   const r = typeof raum === "string" ? raum : "";
   const m = typeof mandantId === "string" ? mandantId : "";
@@ -481,7 +494,7 @@ export async function kundenOverrideSpeichern(store, {
   }
   const key = preisverwaltungVertragKey(raum, mandantId);
   const bisher = (await store.get(key, { type: "json" })) || { format: 1, raum, mandantId, aktuell: null, historie: [] };
-  if (!istObjekt(bisher) || (bisher.historie !== undefined && !Array.isArray(bisher.historie))) {
+  if (!istObjekt(bisher) || !Array.isArray(bisher.historie)) {
     throw new Error("Vertrags-Historienkette ist beschädigt (fail-closed).");
   }
   if (Array.isArray(bisher.historie) && bisher.historie.length) {

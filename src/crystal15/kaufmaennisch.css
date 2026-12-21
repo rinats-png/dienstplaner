@@ -70,7 +70,8 @@
 
 .c15-km-tab-nr {
   font-variant-numeric: tabular-nums;
-  opacity: 0.78;
+  opacity: 1;
+  color: var(--v4-dim);
   font-size: 11px;
 }
 

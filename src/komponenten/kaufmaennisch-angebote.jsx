@@ -52,7 +52,7 @@ export const leereKonfiguration2027 = (versionId = PREISVERSION_2027) => ({
   vertragsdauerMonate: 12,
   vertragsbeginn: "",
   kuendigungsfrist: "monatlich",
-  wachstumsschutzTage: 69,
+  wachstumsschutzTage: preisversion(versionId).wachstumsschutz ? preisversion(versionId).wachstumsschutz.tage : null,
   umsatzsteuerProzent: 19,
   positionen: [],
   kostendaten: { betriebskosten: "", kiKosten: "", betreuungsaufwand: "" },
@@ -255,7 +255,7 @@ export function KaufmaennischAngebote({
       link.href = url;
       link.download = `Angebot-${String(a.nummer || "entwurf").replace(/[^A-Za-z0-9_-]+/g, "-")}.pdf`;
       link.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
       setMeldung(`Crystal-PDF für ${a.nummer} erstellt (ohne interne Notizen).`);
     } catch (e) {
       setFehler(e.message);
@@ -347,6 +347,7 @@ export function KaufmaennischAngebote({
                     services: [],
                     intelligence: "",
                     creditNachbuchungen: [],
+                    wachstumsschutzTage: nv.wachstumsschutz ? nv.wachstumsschutz.tage : null,
                   }));
                 }}
               >

@@ -23,12 +23,16 @@ import { Testablauf } from "../src/ansichten/testablauf.jsx";
 import { angebotPDF, pdfText } from "../server/lib/angebot-pdf.mjs";
 import {
   PREISVERWALTUNG_VERSIONEN_KEY,
+  PREISVERWALTUNG_HISTORIE_KEY,
   kundenOverrideSpeichern,
+  preisverwaltungHistoriePruefen,
+  preisverwaltungVertragKey,
 } from "../server/lib/preisverwaltung.mjs";
+import { getStore } from "../server/lib/ablage.mjs";
+import { bestandSchreiben } from "../server/lib/bestand.mjs";
 import { individualStaffelnLaden } from "../server/lib/individual-staffeln.mjs";
-import { angebotRechnen, angebotHtmlRendern } from "../server/funktionen/grosskunden.mjs";
+import { angebotRechnen, angebotHtmlRendern, grosskundenBehandeln as grosskundenHandler } from "../server/funktionen/grosskunden.mjs";
 import { preisverwaltungBehandeln } from "../server/funktionen/preisverwaltung.mjs";
-import grosskundenHandler from "../server/funktionen/grosskunden.mjs";
 
 const WURZEL = path.resolve(import.meta.dirname, "..");
 const WIRT = "127.0.0.1:3000";
@@ -38,6 +42,8 @@ const memStore = () => {
   return {
     m,
     async get(k) { return m.has(k) ? structuredClone(m.get(k)) : null; },
+    async getMetadata() { return null; },
+    async getWithMetadata(k) { return m.has(k) ? { data: structuredClone(m.get(k)), etag: "1", metadata: {} } : null; },
     async setJSON(k, v) { m.set(k, structuredClone(v)); },
     async delete(k) { m.delete(k); },
   };
@@ -302,7 +308,7 @@ describe("P27-2 API: 7-Zustände-Workflow, Auswirkungsvorschau, Overrides, Wachs
   });
 
   it("Overrides (§ 25) & Wachstumsschutz-Overrides (§ 11) respektieren Mandantentrennung & 2FA", async () => {
-    const st = memStore();
+    const st = getStore({ name: "centric", consistency: "strong" });
     const call = (pfad, opts, sitzung = BETREIBER_FRISCH) =>
       preisverwaltungBehandeln(reqJson(pfad, opts), {
         store: st,
@@ -318,13 +324,13 @@ describe("P27-2 API: 7-Zustände-Workflow, Auswirkungsvorschau, Overrides, Wachs
     });
     expect(saved.status).toBe(200);
 
-    const eigen = await call("/api/preisverwaltung/overrides?raum=haupt&mandantId=m-a", {}, LEITUNG_A);
+    const eigen = await call("/api/preisverwaltung/overrides?raum=haupt&mandantId=m-a", {}, { ...LEITUNG_A, person: "p-0", betrieb: 0 });
     expect(eigen.status).toBe(200);
     expect((await eigen.json()).vertrag.aktuell.festpreis).toBe(79);
 
-    const fremd = await call("/api/preisverwaltung/overrides?raum=haupt&mandantId=m-b", {}, LEITUNG_A);
+    const fremd = await call("/api/preisverwaltung/overrides?raum=haupt&mandantId=m-b", {}, { ...LEITUNG_A, person: "p-0", betrieb: 0 });
     expect(fremd.status).toBe(403);
-    const ma = await call("/api/preisverwaltung/overrides?raum=haupt&mandantId=m-a", {}, MITARBEITER_A);
+    const ma = await call("/api/preisverwaltung/overrides?raum=haupt&mandantId=m-a", {}, { ...MITARBEITER_A, person: "p-1", betrieb: 0 });
     expect(ma.status).toBe(403);
 
     /* Wachstumsschutz-Override */
@@ -395,6 +401,34 @@ describe("P27-2 Angebotskonfigurator (§ 28), Crystal-PDF & Vertragsübernahme",
     expect(pdfStr).toContain("1.000 0.690 0.400 rg"); // Crystal #ffb066
     expect(pdfStr).not.toContain("STRENG-VERTRAULICH-NUR-INTERN");
     expect(pdfText("Test (A) \\ B → €")).toBe("Test \\(A\\) \\\\ B -> \x80");
+    expect(pdfText("A\u0081\u0090\u009fB")).toBe("AB");
+
+    /* #7: effRabattProzent / effZahlweise spiegeln, manuellerFestpreis nullt rabatt, raw.einmalig=false gewinnt */
+    const pilotErg = angebotRechnen({
+      preisversion: PREISVERSION_2027,
+      tarif: "basis",
+      planer: 2,
+      betriebsleiter: 1,
+      standortPersonen: [30],
+      rabattArt: "pilot",
+      individuellerRabattProzent: 0,
+      positionen: [{ bezeichnung: "Pauschal-Abo", einheit: "pauschal", menge: 1, einzelpreis: 50, einmalig: false }],
+    });
+    expect(pilotErg.ok).toBe(true);
+    expect(pilotErg.konfiguration.individuellerRabattProzent).toBe(20);
+    expect(pilotErg.berechnung.sonderPosten[0].einmalig).toBe(false);
+
+    const festErg = angebotRechnen({
+      preisversion: PREISVERSION_2027,
+      tarif: "basis",
+      planer: 2,
+      betriebsleiter: 1,
+      standortPersonen: [30],
+      rabattArt: "pilot",
+      manuellerFestpreis: 79,
+    });
+    expect(festErg.ok).toBe(true);
+    expect(festErg.berechnung.rabatt).toBeNull();
   });
 
   it("GET /api/grosskunden/angebote/pdf & POST /api/grosskunden/angebote/uebernehmen (2FA, Idempotenz, Folgemonat)", async () => {
@@ -418,6 +452,13 @@ describe("P27-2 Angebotskonfigurator (§ 28), Crystal-PDF & Vertragsübernahme",
           planer: 5,
           betriebsleiter: 1,
           standortPersonen: [100, 100],
+          rabattArt: "pilot",
+          pakete: ["pflege"],
+          addons: ["branding"],
+          support: "standard",
+          einrichtung: "business",
+          services: [{ id: "begleiteter_import", menge: 1 }],
+          positionen: [{ bezeichnung: "Sonderleistung", einheit: "Monat", menge: 1, einzelpreis: 25, einmalig: false }],
         },
       },
     }));
@@ -450,26 +491,154 @@ describe("P27-2 Angebotskonfigurator (§ 28), Crystal-PDF & Vertragsübernahme",
       methode: "PUT", headers: auth, rumpf: { id: angebot.id, aktion: "status", status: "angenommen" },
     }))).status).toBe(200);
 
-    /* Übernahme ohne 2FA-Session -> 403 */
+    /* Übernahme ohne 2FA-Session -> 403; faktorPruefFn -> null -> fail-closed 403 */
     expect((await grosskundenHandler(reqJson("/api/grosskunden/angebote/uebernehmen", {
       methode: "POST", headers: authNo2fa, rumpf: { id: angebot.id, zweifaktor: "123456" },
     }))).status).toBe(403);
-
-    /* Übernahme mit 2FA -> 200, ab Folgemonat, idempotent beim 2. Aufruf */
-    const ueb1 = await grosskundenHandler(reqJson("/api/grosskunden/angebote/uebernehmen", {
+    expect((await grosskundenHandler(reqJson("/api/grosskunden/angebote/uebernehmen", {
       methode: "POST", headers: auth, rumpf: { id: angebot.id, zweifaktor: "123456" },
-    }), { betreiberFaktorFrischFn: async () => ({ aktiv: true }) });
+    }), { betreiberFaktorFrischFn: async () => null })).status).toBe(403);
+
+    /* #2: Store-Lesefehler / Schreibkonflikt -> 503 ohne uebernommenAm-Lockout */
+    const realStore = getStore({ name: "centric", consistency: "strong" });
+    const fehlerStore = {
+      async get(k, o) {
+        if (String(k).startsWith("kern:") || String(k).startsWith("bestand:")) throw new Error("STORE_DOWN");
+        return realStore.get(k, o);
+      },
+      async setJSON(k, v) { return realStore.setJSON(k, v); },
+      async delete(k) { return realStore.delete(k); },
+    };
+    const uebFail = await grosskundenHandler(reqJson("/api/grosskunden/angebote/uebernehmen", {
+      methode: "POST", headers: auth, rumpf: { id: angebot.id, zweifaktor: "123456" },
+    }), { store: fehlerStore, betreiberFaktorFrischFn: async () => ({ aktiv: true }) });
+    expect(uebFail.status).toBe(503);
+    const listNachFail = await (await grosskundenHandler(reqJson("/api/grosskunden/angebote", { headers: auth }))).json();
+    expect(listNachFail.items.find((x) => x.id === angebot.id).uebernommenAm).toBeUndefined();
+
+    /* #2 + #3: Echte Übernahme mit TOTP-Replay-Schutz, bestandAktualisiert === true,
+       Folgemonats-Schutz & vollständiger Rabatt-/Positionsübernahme */
+    const genutzteCodes = new Set();
+    const faktorReplay = async ({ code }) => {
+      if (genutzteCodes.has(code)) {
+        return { antwort: new Response(JSON.stringify({ fehler: "Code bereits verwendet." }), { status: 403, headers: { "content-type": "application/json" } }) };
+      }
+      genutzteCodes.add(code);
+      return { aktiv: true };
+    };
+    const ueb1 = await grosskundenHandler(reqJson("/api/grosskunden/angebote/uebernehmen", {
+      methode: "POST", headers: auth, rumpf: { id: angebot.id, zweifaktor: "654321" },
+    }), { betreiberFaktorFrischFn: faktorReplay });
     expect(ueb1.status).toBe(200);
     const j1 = await ueb1.json();
     expect(j1.idempotent).toBe(false);
+    expect(j1.bestandAktualisiert).toBe(true);
     expect(j1.ab).toMatch(/^\d{4}-\d{2}-01$/);
+    expect(j1.vorgemerktAb).toBe(j1.ab);
     expect(j1.buchungAktiv).toBe(false);
+    expect(j1.vertrag.aktuell.sonderrabattProzent).toBe(20);
+    expect(j1.vertrag.aktuell.rabattProzent).toBe(20);
+    expect(j1.vertrag.aktuell.planerInklusive).toBe(5);
+    expect(j1.vertrag.aktuell.standorteInklusive).toBe(2);
+    expect(j1.vertrag.aktuell.supportPaket).toBe("standard");
+    expect(j1.vertrag.aktuell.einrichtungsgebuehr).toBeGreaterThan(0);
+    expect(j1.vertrag.aktuell.wiederkehrendeLeistungen.some((x) => x.text === "Sonderleistung")).toBe(true);
+    expect(j1.vertrag.aktuell.einmaligeLeistungen.length).toBeGreaterThan(0);
 
+    const kernNach = await realStore.get("kern:haupt", { type: "json" });
+    const mA = kernNach.mandanten.find((x) => x.id === "m-a");
+    expect(mA.tarif).toBe("basis");
+    expect(mA.preisversion).toBe(AKTUELLE_PREISVERSION);
+    expect(mA.vorgemerkterTarifwechsel.zu_tarif).toBe("corporate");
+    expect(mA.vorgemerkterTarifwechsel.abDatum).toBe(j1.ab);
+    expect(mA.preisversionVorgemerkt.zu_version).toBe(PREISVERSION_2027);
+
+    /* Idempotenz beim 2. Aufruf */
     const ueb2 = await grosskundenHandler(reqJson("/api/grosskunden/angebote/uebernehmen", {
-      methode: "POST", headers: auth, rumpf: { id: angebot.id, zweifaktor: "123456" },
-    }), { betreiberFaktorFrischFn: async () => ({ aktiv: true }) });
+      methode: "POST", headers: auth, rumpf: { id: angebot.id, zweifaktor: "999888" },
+    }), { betreiberFaktorFrischFn: faktorReplay });
     expect(ueb2.status).toBe(200);
     expect((await ueb2.json()).idempotent).toBe(true);
+  });
+
+  it("Review-Hardening: Serialisierung, 405-Header, Replay-Schutz, betrieb:0 leitung & korrupte WS-Historie", async () => {
+    const auth = { authorization: `Bearer ${betreiberToken}` };
+
+    /* #19: 405 mit no-store & nosniff */
+    const m405 = await preisverwaltungBehandeln(reqJson("/api/preisverwaltung/uebersicht", { methode: "POST", headers: auth }));
+    expect(m405.status).toBe(405);
+    expect(m405.headers.get("cache-control")).toBe("no-store");
+    expect(m405.headers.get("x-content-type-options")).toBe("nosniff");
+
+    /* #1: Parallele Preisversions-Entwürfe halten gültige SHA-256-Hashkette */
+    const st = memStore();
+    const batch = await Promise.all([1, 2, 3, 4].map((i) => preisverwaltungBehandeln(reqJson("/api/preisverwaltung/versionen", {
+      methode: "POST",
+      rumpf: { id: `2027-0${i}-01-par`, gueltigAb: `2027-0${i}-01`, aenderungsgrund: `Parallel ${i}` },
+    }), { store: st, sitzungLesenFn: async () => ({ sitzung: BETREIBER_FRISCH }) })));
+    expect(batch.every((r) => r.status === 201)).toBe(true);
+    const hist = await st.get(PREISVERWALTUNG_HISTORIE_KEY);
+    expect(hist).toHaveLength(4);
+    expect(preisverwaltungHistoriePruefen(hist).ok).toBe(true);
+
+    /* #18: TOTP-Replay auf /versionen/veroeffentlichen */
+    await st.setJSON(preisverwaltungVertragKey("haupt", "m-a"), { format: 1, raum: "haupt", mandantId: "m-a", aktuell: { rabattProzent: 5 }, historie: [] });
+    const benutzt = new Set();
+    const replayFn = async ({ code }) => {
+      if (benutzt.has(code)) return { antwort: new Response(JSON.stringify({ fehler: "Replay" }), { status: 403 }) };
+      benutzt.add(code);
+      return { aktiv: true };
+    };
+    expect((await preisverwaltungBehandeln(reqJson("/api/preisverwaltung/overrides", {
+      methode: "POST",
+      rumpf: { raum: "haupt", mandantId: "m-a", override: { rabattProzent: 10, begruendung: "Erstaufruf" }, zweifaktor: "112233" },
+    }), { store: st, sitzungLesenFn: async () => ({ sitzung: BETREIBER_FRISCH }), betreiberFaktorFrischFn: replayFn })).status).toBe(200);
+    expect((await preisverwaltungBehandeln(reqJson("/api/preisverwaltung/overrides", {
+      methode: "POST",
+      rumpf: { raum: "haupt", mandantId: "m-a", override: { rabattProzent: 12, begruendung: "Replay" }, zweifaktor: "112233" },
+    }), { store: st, sitzungLesenFn: async () => ({ sitzung: BETREIBER_FRISCH }), betreiberFaktorFrischFn: replayFn })).status).toBe(403);
+
+    /* #5: leitung mit betrieb: 0 (ohne s.mandantId) darf eigenen Mandanten lesen, fremden nicht */
+    const leitungNurBetrieb = {
+      rolle: "leitung",
+      bestand: "haupt",
+      person: "p-0",
+      betrieb: 0,
+      konto: "p272-leitung-b0",
+      zweifaktor: true,
+      seit: Date.now(),
+    };
+    const tokB0 = { authorization: `Bearer ${leitungToken}` };
+    const ovEigen = await preisverwaltungBehandeln(reqJson("/api/preisverwaltung/overrides"), {
+      sitzungLesenFn: async () => ({ sitzung: leitungNurBetrieb }),
+    });
+    expect(ovEigen.status).toBe(200);
+    expect((await ovEigen.json()).mandantId).toBe("m-a");
+    const ovFremd = await preisverwaltungBehandeln(reqJson("/api/preisverwaltung/overrides?mandantId=m-b", { headers: tokB0 }), {
+      sitzungLesenFn: async () => ({ sitzung: leitungNurBetrieb }),
+    });
+    expect(ovFremd.status).toBe(403);
+
+    /* #4: unreadable bestand -> fail-closed 503 für leitung */
+    const defektBestandStore = {
+      async get(k, o) {
+        if (String(k).startsWith("kern:") || String(k).startsWith("bestand:")) throw new Error("KAPUTT");
+        return st.get(k, o);
+      },
+      async setJSON(k, v) { return st.setJSON(k, v); },
+    };
+    expect((await preisverwaltungBehandeln(reqJson("/api/preisverwaltung/overrides"), {
+      store: defektBestandStore,
+      sitzungLesenFn: async () => ({ sitzung: leitungNurBetrieb }),
+    })).status).toBe(503);
+
+    /* #8: korrupte Wachstumsschutz-Historie -> fail-closed 500 */
+    await st.setJSON("preisverwaltung:wachstumsschutz:haupt:m-a", { historie: "keine-liste" });
+    const wsKorrupt = await preisverwaltungBehandeln(reqJson("/api/preisverwaltung/wachstumsschutz/override", {
+      methode: "POST",
+      rumpf: { raum: "haupt", mandantId: "m-a", override: { tage: 90 }, begruendung: "Test", zweifaktor: "778899" },
+    }), { store: st, sitzungLesenFn: async () => ({ sitzung: BETREIBER_FRISCH }), betreiberFaktorFrischFn: async () => ({ aktiv: true }) });
+    expect(wsKorrupt.status).toBe(500);
   });
 });
 
@@ -486,6 +655,13 @@ describe("P27-2 UI-Rendering: Kaufmännisch, WP-I35 Mount, Wachstumsschutz-UI & 
 
     const htmlZusatz = renderToStaticMarkup(h(KaufmaennischKonsole, { initialBereich: "zusatzleistungen" }));
     expect(htmlZusatz).toContain("Erweiterter API-Zugang (öffentlich entfernt");
+
+    const htmlHist = renderToStaticMarkup(h(KaufmaennischKonsole, { initialBereich: "historie" }));
+    expect(htmlHist).toContain("Nicht geladen");
+    expect(htmlHist).not.toContain("Hashkette intakt");
+
+    const css = readFileSync(path.join(WURZEL, "src/crystal15/kaufmaennisch.css"), "utf8");
+    expect(css).toContain("opacity: 1;");
 
     const htmlAng = renderToStaticMarkup(h(KaufmaennischAngebote, {
       heuteTag: "2026-12-21",

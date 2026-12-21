@@ -45,6 +45,15 @@ const STATUS_LABELS = Object.freeze({
   archiviert: { label: "Archiviert", tone: "neutral" },
 });
 
+const WS_STATUS_LABELS = Object.freeze({
+  im_tarif: { label: "Im Tarif", tone: "ok" },
+  wachstumsschutz_aktiv: { label: "Wachstumsschutz aktiv", tone: "warn" },
+  toleranz_ueberschritten: { label: "Toleranz überschritten", tone: "danger" },
+  tarifklaerung_erforderlich: { label: "Tarifklärung erforderlich", tone: "danger" },
+  individual_erforderlich: { label: "Individual erforderlich", tone: "danger" },
+  kulanz_override: { label: "Kulanz-Override aktiv", tone: "ok" },
+});
+
 const ENTFERNTE_ANGEBOTE_TEXT = Object.freeze([
   "Erweiterter API-Zugang (öffentlich entfernt — § 18)",
   "Individuelle Schnittstellenentwicklung (öffentlich entfernt — § 18)",
@@ -81,7 +90,7 @@ export function KaufmaennischKonsole({
   const [neueVersionAb, setNeueVersionAb] = useState("2027-02-01");
   const [neueVersionGrund, setNeueVersionGrund] = useState("");
   const [auswirkung, setAuswirkung] = useState(null);
-  const [publishCode, setPublishCode] = useState("");
+  const [publishCodes, setPublishCodes] = useState({});
 
   /* Bereich 8: Individuelle Overrides */
   const [ovZielKey, setOvZielKey] = useState("");
@@ -108,16 +117,19 @@ export function KaufmaennischKonsole({
   const [kalkJahr, setKalkJahr] = useState(false);
 
   const laden = useCallback(async () => {
-    try {
-      const [pvRes, wsRes, stRes] = await Promise.all([
-        SP.preisverwaltungUebersicht().catch(() => null),
-        SP.preisverwaltungWachstumsschutzLesen().catch(() => null),
-        SP.preisverwaltungIndividualStaffelnLesen().catch(() => null),
-      ]);
-      if (pvRes) setPvDaten(pvRes);
-      if (wsRes) setWsDaten(wsRes);
-      if (stRes) setStaffelnDaten(stRes);
-    } catch { /* fallback bleibt statischer Katalog */ }
+    const [pvRes, wsRes, stRes] = await Promise.allSettled([
+      SP.preisverwaltungUebersicht(),
+      SP.preisverwaltungWachstumsschutzLesen(),
+      SP.preisverwaltungIndividualStaffelnLesen(),
+    ]);
+    const ladeFehler = [];
+    if (pvRes.status === "fulfilled" && pvRes.value) setPvDaten(pvRes.value);
+    else if (pvRes.status === "rejected") ladeFehler.push(`Preisverwaltung: ${pvRes.reason?.message || "Ladefehler"}`);
+    if (wsRes.status === "fulfilled" && wsRes.value) setWsDaten(wsRes.value);
+    else if (wsRes.status === "rejected") ladeFehler.push(`Wachstumsschutz: ${wsRes.reason?.message || "Ladefehler"}`);
+    if (stRes.status === "fulfilled" && stRes.value) setStaffelnDaten(stRes.value);
+    else if (stRes.status === "rejected") ladeFehler.push(`Individual-Staffeln: ${stRes.reason?.message || "Ladefehler"}`);
+    if (ladeFehler.length) setFehler(ladeFehler.join(" · "));
   }, []);
 
   useEffect(() => {
@@ -164,9 +176,10 @@ export function KaufmaennischKonsole({
   };
 
   const veroeffentlichen = async (versionId, gueltigAb) => {
+    const code = String(publishCodes[versionId] || "").trim();
     try {
-      const res = await SP.preisverwaltungVeroeffentlichen({ versionId, gueltigAb, zweifaktor: publishCode.trim() });
-      setPublishCode("");
+      const res = await SP.preisverwaltungVeroeffentlichen({ versionId, gueltigAb, zweifaktor: code });
+      setPublishCodes((prev) => ({ ...prev, [versionId]: "" }));
       meldungNeu(`Version ${versionId} ist jetzt „${res.status}“ (ab ${fDatum(res.gueltigAb)}). Bestehende Verträge bleiben unverändert.`);
       await laden();
     } catch (e) { fehlerNeu(e); }
@@ -526,7 +539,12 @@ export function KaufmaennischKonsole({
                         <td>{e.name}</td>
                         <td>{e.tarif}</td>
                         <td className="c15-km-num">{zahl(e.anzeige.verbrauchtTage)} / {zahl(e.anzeige.restTage)} T. (von {zahl(e.anzeige.schutzTage)})</td>
-                        <td><Pill size="sm" tone={e.anzeige.status === "im_tarif" ? "ok" : "warn"}>{e.anzeige.status}</Pill></td>
+                        <td>
+                          {(() => {
+                            const meta = WS_STATUS_LABELS[e.anzeige.status] || { label: e.anzeige.status, tone: "warn" };
+                            return <Pill size="sm" tone={meta.tone}>{meta.label}</Pill>;
+                          })()}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -603,8 +621,20 @@ export function KaufmaennischKonsole({
                         </div>
                         {(v.status === "freigegeben" || v.status === "geplant") && (
                           <div className="c15-km-zeile-rechts">
-                            <Inp type="text" inputMode="numeric" maxLength={8} placeholder="2FA-Code" aria-label="2FA-Code Veröffentlichung" className="c15-km-2fa" value={publishCode} onChange={(e) => setPublishCode(e.target.value)} />
-                            <Btn size="sm" kind="primary" disabled={!publishCode.trim()} onClick={() => veroeffentlichen(v.id, v.gueltigAb)}>Veröffentlichen (2FA)</Btn>
+                            <Inp
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={8}
+                              placeholder="2FA-Code"
+                              aria-label={`2FA-Code Veröffentlichung ${v.id}`}
+                              className="c15-km-2fa"
+                              value={publishCodes[v.id] || ""}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setPublishCodes((prev) => ({ ...prev, [v.id]: val }));
+                              }}
+                            />
+                            <Btn size="sm" kind="primary" disabled={!String(publishCodes[v.id] || "").trim()} onClick={() => veroeffentlichen(v.id, v.gueltigAb)}>Veröffentlichen (2FA)</Btn>
                           </div>
                         )}
                       </div>
@@ -686,7 +716,16 @@ export function KaufmaennischKonsole({
       {/* 13. Änderungshistorie */}
       {bereich === "historie" && (
         <Card>
-          <CardHead right={<Pill size="sm" tone={pvDaten?.historieOk === false ? "danger" : "ok"}>{pvDaten?.historieOk === false ? "Prüfsumme fehlerhaft" : "Hashkette intakt"}</Pill>}>
+          <CardHead
+            right={
+              <Pill
+                size="sm"
+                tone={pvDaten?.historieOk === true ? "ok" : (pvDaten?.historieOk === false ? "danger" : "neutral")}
+              >
+                {pvDaten?.historieOk === true ? "Hashkette intakt" : (pvDaten?.historieOk === false ? "Prüfsumme fehlerhaft" : "Nicht geladen")}
+              </Pill>
+            }
+          >
             13. Unveränderliche Änderungshistorie (Append-Only)
           </CardHead>
           <div className="c15-km-pad">
