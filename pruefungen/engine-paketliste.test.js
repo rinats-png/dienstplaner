@@ -40,8 +40,12 @@ describe("WP-I12b: Paketliste als gemeinsame Quelle", () => {
   });
   it("Paketinhalte unveraendert (Merkmale, Preise)", async () => {
     const S = await server();
+    const { preisversion } = await import("../server/lib/preise.mjs");
     expect(Object.fromEntries(S.PAKETE.filter((p) => !p.pflicht).map((p) => [p.id, p.aufpreis])))
-      .toEqual({ sicherheit: 79, pflege: 39, klinik: 129, industrie: 59 });   // Betreiberentscheidung 03.12.2026 P-4: Pflege 39 € (Preisquelle server/lib/preise.mjs, Version 2026-12-03); Version 2026-11-24 (Pflege 89 €) bleibt für Bestände
+      .toEqual({ sicherheit: 99, pflege: 49, klinik: 149, industrie: 99 });   // PREISARCHITEKTUR 2027 (2026-12-21)
+    expect(preisversion("2026-12-03").pakete)
+      .toMatchObject({ sicherheit: 79, pflege: 39, klinik: 129, industrie: 59 });   // Betreiberentscheidung 03.12.2026 P-4 unverändert archiviert
+    expect(preisversion("2026-11-24").pakete.pflege).toBe(89);
     expect(S.PAKETE.find((p) => p.id === "pflege").merkmale).toEqual(["fachkraftquote", "uebergabe", "bereichsplan", "pflegequal"]);
   });
   it("kannMerkmal des Clients ist die des Servers", async () => {

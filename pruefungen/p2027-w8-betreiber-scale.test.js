@@ -188,7 +188,7 @@ describe("P2027 W8: Betreiber- & Abrechnungs-Skalierung und Idempotenz", () => {
 
     const g = mandantGrenzpruefung(mandantBau(4), HEUTE);
     expect(typeof g.schwellenUeberschritten).toBe("boolean");
-    const a = angebotRechnen({ tarif: "enterprise", planer: 8, standortPersonen: [150, 200], pakete: ["klinik", "pflege"] });
+    const a = angebotRechnen({ preisversion: "2026-12-19", tarif: "enterprise", planer: 8, standortPersonen: [150, 200], pakete: ["klinik", "pflege"] });
     expect(a.ok, "angebotRechnen erfolgreich").toBe(true);
     expect(a.berechnung.gesamtNetto, "Enterprise 379 + 2 Zusatzplaner à 25 + klinik/pflege inkl.").toBe(429);
     expect(a.berechnung.gesamtBrutto).toBe(510.51);
