@@ -26,10 +26,29 @@ import {
   TAG_MS,
   LOESCH_HINWEIS,
   LOESCH_PRAEFIX_LOG,
+  LOESCH_LOG_KOPF_SCHLUESSEL,
   loeschScopeHash,
   pruefeProtokollKette,
   erzeugeKiLoeschkontrolle,
+  erzeugeKlarnamenGateAdapter,
+  vorgangGueltig,
+  sperreGueltig,
 } from "../server/lib/ki-loeschkontrolle.mjs";
+import { erzeugeGateway } from "../server/lib/intelligence/gateway/gateway.mjs";
+import { erzeugeAttrappe } from "../server/lib/intelligence/gateway/attrappe.mjs";
+import { erzeugeAudit, betriebKennung } from "../server/lib/intelligence/gateway/audit.mjs";
+import {
+  VERSIONEN,
+  ZR,
+  bestand as gwBestand,
+  S as gwS,
+  vollQuelle,
+  schluesselbundTest,
+  registryTest,
+  KOSTEN_TEST,
+  testLimits,
+  NAMENSPOLITIK_TEST,
+} from "./intelligence-gateway-fixture.mjs";
 import {
   KI_LOESCHKONTROLLE_BASIS,
   kiLoeschkontrolleBehandeln,
@@ -466,5 +485,179 @@ describe("GUTACHTEN_AN env-schaltbar (Default true, pausierbar über CENTRIC_GUT
     expect(gutachtenConfig.aktiv()).toBe(false);
     const r = await gutachtenBehandeln(new Request("http://127.0.0.1:3000/api/gutachten/status", { headers: { host: "127.0.0.1:3000" } }));
     expect(r.status).toBe(404);
+  });
+});
+
+describe("Review-Fixes d0f4da09 (Blocker #2, Medium #3-#7, Minors)", () => {
+  const KN_POLITIK = Object.freeze({
+    version: "np-kn-1",
+    modus: "klarnamen_mit_id",
+    identitaet: "interne_id_pflicht",
+    namensgleichheit: "nur_id_aufloesung",
+    mandantentrennung: "raum_und_betrieb",
+    gesundheit: "strikt_sperren",
+    training: "verboten",
+    loeschfristTageMax: 7,
+  });
+
+  it("Blocker #2: Integration gateway → klarnamenGate → erzeugeKlarnamenGateAdapter → loeschkontrolle.pruefeFreigabe (12-Hex betriebHash)", async () => {
+    const s = setup();
+    const raumRef = betriebKennung(gwS.leitung.bestand, "__raum__");
+    const betriebHash = betriebKennung(gwS.leitung.bestand, String(gwS.leitung.betrieb ?? ""));
+    expect(betriebHash).toMatch(/^[0-9a-f]{12}$/);
+    expect(loeschScopeHash(raumRef, betriebHash)).toMatch(/^[0-9a-f]{64}$/);
+    expect(() => loeschScopeHash(raumRef, "a".repeat(11))).toThrow();
+    expect(() => loeschScopeHash(raumRef, "a".repeat(65))).toThrow();
+
+    const makeGw = () => erzeugeGateway({
+      ...KOSTEN_TEST,
+      anbieter: erzeugeAttrappe({ modus: "ok" }),
+      ladeBestand: () => gwBestand(),
+      schluesselbund: schluesselbundTest(),
+      registry: registryTest(),
+      versionen: VERSIONEN,
+      limits: testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 }),
+      audit: erzeugeAudit({ senke: () => {} }),
+      schalter: { prozess: () => "an", laufzeit: () => "an" },
+      betriebAktiv: () => true,
+      funktionenFreigegeben: ["F2"],
+      faktenquelle: vollQuelle,
+      namenspolitik: NAMENSPOLITIK_TEST,
+      klarnamenPolitik: KN_POLITIK,
+      klarnamenGate: erzeugeKlarnamenGateAdapter(s.dienst),
+      zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0 },
+      schlafen: () => Promise.resolve(),
+    });
+
+    const okErg = await makeGw().ausfuehren(gwS.leitung, { funktion: "F2", eingabe: { zeitraum: ZR } });
+    expect(okErg.status).toBe("fertig");
+
+    await s.dienst.erfasseUebermittlung({
+      anbieter: "extern-a",
+      modell: "modell-1",
+      betriebHash,
+      raumRef,
+      vorgangsRef: "vg-int-0001",
+      enthaeltKlarnamen: true,
+      fristTage: 7,
+    });
+    s.advanceTage(7);
+    expect(await fehlerCode(makeGw().ausfuehren(gwS.leitung, { funktion: "F2", eingabe: { zeitraum: ZR } })))
+      .toBe("KI_PAUSIERT");
+  });
+
+  it("Medium #3: alle 5 auto-geladenen Routen liefern strikt 401/403 ohne 2FA-Betreiber, lehnen fremde Rolle und leeres ?format= ab", async () => {
+    const HOST = "127.0.0.1:3000";
+    const mkReq = (pfad, methode = "GET", body) => new Request(`http://${HOST}${pfad}`, {
+      method: methode,
+      headers: { host: HOST, origin: `http://${HOST}`, ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+    const s = setup();
+    const routen = [
+      [KI_LOESCHKONTROLLE_BASIS, "GET", undefined],
+      [`${KI_LOESCHKONTROLLE_BASIS}/anfrage-dokumentieren`, "POST", {}],
+      [`${KI_LOESCHKONTROLLE_BASIS}/nachweis-pruefen`, "POST", {}],
+      [`${KI_LOESCHKONTROLLE_BASIS}/wiederfreigabe`, "POST", {}],
+      [`${KI_LOESCHKONTROLLE_BASIS}/export?format=json`, "GET", undefined],
+    ];
+    for (const [pfad, methode, body] of routen) {
+      const basis = { store: s.store, dienst: s.dienst, bremsePruefen: false, sitzungBeendenFn: async () => {} };
+      expect((await kiLoeschkontrolleBehandeln(mkReq(pfad, methode, body), { ...basis, sitzungLesen: async () => ({ sitzung: null }) })).status, pfad).toBe(401);
+      expect((await kiLoeschkontrolleBehandeln(mkReq(pfad, methode, body), { ...basis, sitzungLesen: async () => ({ sitzung: { rolle: "betreiber", zweifaktor: false } }) })).status, pfad).toBe(401);
+      expect((await kiLoeschkontrolleBehandeln(mkReq(pfad, methode, body), { ...basis, sitzungLesen: async () => ({ sitzung: { rolle: "betreiber" } }) })).status, pfad).toBe(401);
+      expect((await kiLoeschkontrolleBehandeln(mkReq(pfad, methode, body), { ...basis, sitzungLesen: async () => ({ sitzung: { rolle: "leitung", zweifaktor: true } }) })).status, pfad).toBe(403);
+      expect((await kiLoeschkontrolleBehandeln(mkReq(pfad, methode, body), { ...basis, sitzungLesen: async () => ({ sitzung: { rolle: "betreiber", nurSicherung: true, zweifaktor: true } }) })).status, pfad).toBe(403);
+      expect((await kiLoeschkontrolleBehandeln(mkReq(pfad, methode, body), { ...basis, sitzungLesen: async () => ({ sitzung: { rolle: "betreiber", intelligence: true, zweifaktor: true } }) })).status, pfad).toBe(403);
+    }
+    const adminDeps = { store: s.store, dienst: s.dienst, bremsePruefen: false, sitzungLesen: async () => ({ sitzung: { rolle: "betreiber", zweifaktor: true } }) };
+    expect((await kiLoeschkontrolleBehandeln(mkReq(`${KI_LOESCHKONTROLLE_BASIS}/anfrage-dokumentieren`, "POST", { vorgangId: "lk-vorgang-0001", erwarteteNr: 1, rolle: "system" }), adminDeps)).status).toBe(400);
+    expect((await kiLoeschkontrolleBehandeln(mkReq(`${KI_LOESCHKONTROLLE_BASIS}/export?format=`, "GET"), adminDeps)).status).toBe(400);
+  });
+
+  it("Medium #4: beschädigte store.list()-Antwort führt fail-closed zu KI_LK_SPEICHER / Pause", async () => {
+    for (const kaputt of [undefined, null, { blobs: null }, { blobs: "kaputt" }]) {
+      const s = setup();
+      s.store.list = async () => kaputt;
+      const fg = await s.dienst.pruefeFreigabe({ raumRef: RAUM_REF, betriebHash: BETRIEB_HASH });
+      expect(fg, JSON.stringify(kaputt)).toMatchObject({ erlaubt: false, klarnamenPausiert: true, lesefehler: true });
+      expect(await fehlerCode(s.dienst.exportiereProtokoll({ format: "json" }))).toBe("KI_LK_SPEICHER");
+      const ov = await s.dienst.uebersicht();
+      expect(ov.zusammenfassung.lesefehler).toBe(true);
+      expect(ov.ampel).toBe("rot");
+    }
+  });
+
+  it("Medium #5: strikte Schlüssel-Weißliste beim Lesen in vorgangGueltig, sperreGueltig und Prüfprotokoll", async () => {
+    const s = setup();
+    const v = await s.dienst.erfasseUebermittlung(basisUebermittlung());
+    const vRoh = s.store.m.get(`ki:lk:v:${v.id}`);
+    expect(vorgangGueltig(vRoh)).toBe(true);
+    expect(vorgangGueltig({ ...vRoh, klarname: "Anna" })).toBe(false);
+    expect(vorgangGueltig({ ...vRoh, mail: "a@b.de" })).toBe(false);
+    expect(vorgangGueltig({ ...vRoh, notiz: "geheim" })).toBe(false);
+    expect(vorgangGueltig({ ...vRoh, manuelleNachverfolgung: { ...vRoh.manuelleNachverfolgung, extra: 1 } })).toBe(false);
+
+    s.advanceTage(7);
+    await s.dienst.pruefeFristen();
+    const spKey = `ki:lk:sperre:${v.scopeHash}`;
+    const spRoh = s.store.m.get(spKey);
+    expect(sperreGueltig(spRoh, v.scopeHash)).toBe(true);
+    expect(sperreGueltig({ ...spRoh, klarname: "Anna" }, v.scopeHash)).toBe(false);
+    expect(sperreGueltig({ ...spRoh, email: "x@y.de" }, v.scopeHash)).toBe(false);
+
+    const logKeys = [...s.store.m.keys()].filter((k) => k.startsWith(LOESCH_PRAEFIX_LOG)).sort();
+    s.store.m.set(logKeys[0], { ...s.store.m.get(logKeys[0]), schleichfeld: "x" });
+    expect(await fehlerCode(s.dienst.exportiereProtokoll({ format: "json" }))).toBe("KI_LK_SPEICHER");
+  });
+
+  it("Medium #6 & Minor seq-Sort: Tail-Truncation erkannt & rückwärtslaufender NTP-Sprung hält Hash-Kette gültig", async () => {
+    const s = setup();
+    const v = await s.dienst.erfasseUebermittlung(basisUebermittlung());
+    s.setNow(T0 - 5000); // simulierter Rückwärtssprung der Uhr
+    await s.dienst.anfrageDokumentieren({ vorgangId: v.id, erwarteteNr: v.nr });
+    const vor = await s.dienst.exportiereProtokoll({ format: "json" });
+    expect(vor.ketteOk).toBe(true);
+
+    /* Letzten Eintrag löschen (Tail-Truncation) → kopf stimmt nicht mehr → ketteOk: false */
+    const logKeys = [...s.store.m.keys()].filter((k) => k.startsWith(LOESCH_PRAEFIX_LOG));
+    const letzterKey = logKeys.find((k) => k.includes("-000002-"));
+    s.store.m.delete(letzterKey);
+    const nach = await s.dienst.exportiereProtokoll({ format: "json" });
+    expect(nach.ketteOk).toBe(false);
+
+    /* Alle Einträge bei vorhandenem Kopf löschen → ebenfalls ketteOk: false */
+    for (const k of logKeys) s.store.m.delete(k);
+    expect(s.store.m.has(LOESCH_LOG_KOPF_SCHLUESSEL)).toBe(true);
+    expect((await s.dienst.exportiereProtokoll({ format: "json" })).ketteOk).toBe(false);
+  });
+
+  it("Medium #7 & Minors: Tag-6 erhält dsb_eskaliert, erwarteteNr Pflicht, SafeInteger-Frist, pruefeFristen sammelt Einzelfehler", async () => {
+    const s = setup();
+    const v1 = await s.dienst.erfasseUebermittlung(basisUebermittlung({ vorgangsRef: "vg-dsb-1" }));
+    expect(await fehlerCode(s.dienst.anfrageDokumentieren({ vorgangId: v1.id }))).toBe("KI_LK_EINGABE");
+    expect(await fehlerCode(s.dienst.erfasseUebermittlung(basisUebermittlung({ uebermitteltAm: Number.MAX_SAFE_INTEGER - 10, fristTage: 7 })))).toBe("KI_LK_EINGABE");
+
+    await s.dienst.nachweisPruefen({ vorgangId: v1.id, erwarteteNr: v1.nr, ergebnis: "abgelehnt", dsbEskalieren: true });
+    s.advanceTage(6);
+    const lauf = await s.dienst.pruefeFristen();
+    expect(lauf.tag6Warnungen).toBe(1);
+    expect(s.alarme[0].eskalationStatus).toBe("dsb_eskaliert");
+    expect((await s.dienst.uebersicht()).vorgaenge[0].eskalationStatus).toBe("dsb_eskaliert");
+
+    /* pruefeFristen sammelt Einzelfehler statt bei erstem Schreibfehler abzubrechen */
+    const s2 = setup();
+    const a = await s2.dienst.erfasseUebermittlung(basisUebermittlung({ betriebHash: BETRIEB_HASH, vorgangsRef: "vg-e1" }));
+    const b = await s2.dienst.erfasseUebermittlung(basisUebermittlung({ betriebHash: BETRIEB_HASH_B, vorgangsRef: "vg-e2" }));
+    const origSet = s2.store.setJSON.bind(s2.store);
+    s2.store.setJSON = async (k, val) => {
+      if (k === `ki:lk:v:${a.id}`) throw new Error("Write fail");
+      return origSet(k, val);
+    };
+    s2.advanceTage(7);
+    const r = await s2.dienst.pruefeFristen();
+    expect(r.fehler.length).toBeGreaterThanOrEqual(1);
+    expect(r.pausierteScopes).toContain(b.scopeHash);
+    expect(r.pausierteScopes).toContain(a.scopeHash);
   });
 });

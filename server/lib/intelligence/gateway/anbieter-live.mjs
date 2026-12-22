@@ -174,13 +174,15 @@ export function erzeugeLiveAnbieter(o = {}) {
           transportEingabe.loeschfristTage = knGate.loeschfristTage;
         }
         r = await transport(transportEingabe);
-      } catch {
+      } catch (err) {
         if (signal && signal.aborted) throw new AnbieterFehler("zeit", "abgebrochen");
+        if (err instanceof SyntaxError) throw new AnbieterFehler("ungueltig", "Antwort nicht lesbar");
         throw new AnbieterFehler("nicht_verfuegbar", "Transportfehler");
       }
       if (signal && signal.aborted) throw new AnbieterFehler("zeit", "abgebrochen");
       const status = r && typeof r === "object" ? r.status : undefined;
       if (status === 429) throw new AnbieterFehler("begrenzt", "Ratenbegrenzung");
+      if (Number.isInteger(status) && status >= 400 && status < 500) throw new AnbieterFehler("ungueltig", "Status");
       if (!Number.isInteger(status) || status < 200 || status > 299) throw new AnbieterFehler("nicht_verfuegbar", "Status");
       const d = r.daten;
       if (!d || typeof d !== "object" || Array.isArray(d)) throw new AnbieterFehler("ungueltig", "leer");

@@ -95,7 +95,7 @@ const GESUNDHEIT_FELDER = new Set([
   "medikament",
 ]);
 
-const GESUNDHEIT_TEXT_MUSTER = /\b(?:diagnose|icd[-\s]?10|arbeitsunfaehig|arbeitsunfähig|krankheitsgrund|krankgeschrieben|attest|krankschreibung|schwanger|mutterschutz|schwerbehinder|chemotherap|depression|grippe|rueckenschmerz|rückenschmerz)\b/i;
+const GESUNDHEIT_TEXT_MUSTER = /\b(?:diagnose|icd[-\s]?10|arbeitsunfaehig|arbeitsunfähig|krankheitsgrund|krankgeschrieben|krankmeldung|krankheit|krank|fehlzeit(?:en)?|attest|krankschreibung|schwanger(?:schaft)?|mutterschutz|schwerbehinder|chemotherap|depression|grippe|rueckenschmerz|rückenschmerz)\b/i;
 
 function einfachesObjekt(x) {
   return !!x && typeof x === "object" && !Array.isArray(x) && Object.getPrototypeOf(x) === Object.prototype;
@@ -131,17 +131,30 @@ export function klarnamenUebermittlungPruefen(eingabe) {
     return Object.freeze({ ok: false, grund: "loeschfrist_ueberschritten" });
   }
   if (eingabe.gesundheitEnthalten === true) return Object.freeze({ ok: false, grund: "gesundheit_gesperrt" });
+  if (eingabe.gesundheitEnthalten !== undefined && eingabe.gesundheitEnthalten !== false) {
+    return Object.freeze({ ok: false, grund: "eingabe_ungueltig" });
+  }
   return Object.freeze({ ok: true, grund: null, politik });
 }
 
-function enthaeltGesundheit(obj) {
-  for (const k of Object.getOwnPropertyNames(obj)) {
+function enthaeltGesundheit(wert, gesehen = new WeakSet(), tiefe = 0) {
+  if (tiefe > 32) return true;
+  if (typeof wert === "string") return GESUNDHEIT_TEXT_MUSTER.test(wert);
+  if (!wert || typeof wert !== "object") return false;
+  if (gesehen.has(wert)) return false;
+  gesehen.add(wert);
+  if (Array.isArray(wert)) {
+    for (const item of wert) {
+      if (enthaeltGesundheit(item, gesehen, tiefe + 1)) return true;
+    }
+    return false;
+  }
+  for (const k of Object.getOwnPropertyNames(wert)) {
+    const v = wert[k];
     if (GESUNDHEIT_FELDER.has(k.toLowerCase())) {
-      const v = obj[k];
       if (v !== undefined && v !== null && v !== false && v !== "") return true;
     }
-    const v = obj[k];
-    if (typeof v === "string" && GESUNDHEIT_TEXT_MUSTER.test(v)) return true;
+    if (enthaeltGesundheit(v, gesehen, tiefe + 1)) return true;
   }
   return false;
 }

@@ -11,9 +11,17 @@
    „kritisch“ (Plan I15) — das ist die Aufgabe des Aufrufers.
    ========================================================================== */
 
-const STUFEN_BETRIEB = [[1.0, "100", "erreicht"], [0.9, "90", "dringlich"], [0.7, "70", "hinweis"]];
-/** Stufe einer Warnung (70/90/100) als Alarmstufe. */
-export const ALARMSTUFE = Object.freeze({ 70: "hinweis", 90: "dringlich", 100: "erreicht" });
+const STANDARD_WARNSTUFEN = Object.freeze([70, 90, 100]);
+const stufeFuerWert = (w) => (w >= 100 ? "erreicht" : w >= 90 ? "dringlich" : "hinweis");
+const betriebStufenAus = (warnstufen) => {
+  const roh = Array.isArray(warnstufen) && warnstufen.length
+    ? warnstufen.filter((x) => typeof x === "number" && Number.isFinite(x) && x > 0)
+    : STANDARD_WARNSTUFEN;
+  const liste = roh.length ? [...new Set(roh)].sort((a, b) => b - a) : [...STANDARD_WARNSTUFEN].sort((a, b) => b - a);
+  return liste.map((w) => [w / 100, String(w), stufeFuerWert(w)]);
+};
+/** Stufe einer Warnung (70/75/90/100) als Alarmstufe. */
+export const ALARMSTUFE = Object.freeze({ 70: "hinweis", 75: "hinweis", 90: "dringlich", 100: "erreicht" });
 
 const zahl = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
 
@@ -22,17 +30,19 @@ const zahl = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
  *   betrieb?: { anteilCredits?: number, anteilBudget?: number },
  *   gesamt?: { creditsTag: number, tagesCredits: number, hartTagesCredits?: number },
  *   tageswerte7?: number[],     // Verbrauch (Credits) der letzten sieben Tage der Plattform, ohne heute
+ *   warnstufen?: readonly number[],
  * }} d
  * @returns {{ ebene: "betrieb"|"gesamt", code: string, stufe: string }[]}
  */
 export function alarmeBerechnen(d) {
   const aus = [];
   if (!d || typeof d !== "object") return aus;
+  const stufenBetrieb = betriebStufenAus(d.warnstufen);
   const b = d.betrieb;
   if (b && typeof b === "object") {
     for (const [feld, vorsatz] of [["anteilCredits", "CREDITS_"], ["anteilBudget", "BUDGET_"]]) {
       if (!zahl(b[feld])) continue;
-      const treffer = STUFEN_BETRIEB.find(([schwelle]) => b[feld] >= schwelle);
+      const treffer = stufenBetrieb.find(([schwelle]) => b[feld] >= schwelle);
       if (treffer) aus.push({ ebene: "betrieb", code: vorsatz + treffer[1], stufe: treffer[2] });
     }
   }

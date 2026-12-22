@@ -220,7 +220,8 @@ describe("Anbieterausfall: Rückfall statt Ausnahme, Kernanwendung bleibt nutzba
     expect(t.anbieter.aufrufe.map((a) => a.stufe)).toEqual([1, 1, 1]);
     expect(JSON.stringify(r)).not.toMatch(/Weberknecht|Anna/);
     expect(JSON.stringify(t.ereignisse)).not.toMatch(/Weberknecht|Anna|simuliert/);
-    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(1);   // B7: ab dem ersten Anbieteraufruf verbraucht, keine Rückbuchung
+    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);   // § 4 B7-Fix: 0 Kundencredits bei fehlgeschlagenem Vorgang (Default-Erstattung)
+    expect(t.ereignisse.find((e) => e.art === "ki.ende")).toMatchObject({ credits: 0, creditsErstattet: 1, ausgeliefert: false });
     expect(t.limits.stand("raum-a|0").laufend).toBe(0);
   });
   it("429 wird wie Netzfehler behandelt", async () => {
@@ -464,6 +465,7 @@ describe("Protokoll ohne Personendaten, Pflichtereignis vor dem Aufruf", () => {
     expect(roh).not.toMatch(/Weberknecht|Anna|Lena|Brandt|raum-a|Sonnenhof|[PEOD]_[BCDFGHJKLMNPQRSTVWXZ]{8}|Betroffen|l1|pl1|5b0e9c/);
     expect(t.ereignisse.length).toBeGreaterThanOrEqual(4);
     const erlaubt = new Set(["zeit", "art", "funktion", "rolle", "ergebnis", "grund", "auftrag", "betrieb", "anbieter", "stufe", "versuche", "dauerMs", "credits",
+      "creditsErstattet", "kostenIstMikroEuro", "kostenMaxMikroEuro", "kostenUnbekannt", "ausgeliefert",
       "tokensEin", "tokensAus", "fakten", "verworfenAusgabe", "kategorien", "codes", "verworfen"]);
     for (const e of t.ereignisse) {
       for (const k of Object.keys(e)) expect(erlaubt.has(k), k).toBe(true);

@@ -75,6 +75,8 @@ export function intelligenceImMonat(versionId, m, monat) {
         && zustimmungGueltig(e.zustimmung, monat)) n += e.anzahl;
 
   let nachbuchungEinheiten = 0;
+  let nachbuchungBudget = 0;
+  let nachbuchungBudgetFehlt = false;
   /** @type {Array<{ id: string, menge: number }>} */
   const nachbuchungen = [];
   if (nachbuchungKatalog.length && Array.isArray(b.nachbuchungen)) {
@@ -85,6 +87,11 @@ export function intelligenceImMonat(versionId, m, monat) {
       if (!kat) continue;
       nachbuchungEinheiten += e.anzahl * kat.einheiten;
       nachbuchungen.push({ id: kat.id, menge: e.anzahl });
+      if (typeof kat.apiBudgetErhoehung === "number" && Number.isFinite(kat.apiBudgetErhoehung) && kat.apiBudgetErhoehung > 0) {
+        nachbuchungBudget += e.anzahl * kat.apiBudgetErhoehung;
+      } else {
+        nachbuchungBudgetFehlt = true;
+      }
     }
   }
 
@@ -97,8 +104,8 @@ export function intelligenceImMonat(versionId, m, monat) {
   const basisEinheiten = individuelleEinheiten !== null ? individuelleEinheiten : (typeof t.credits === "number" ? t.credits : null);
   const zusatzCredits = zusatzMoeglich ? n * zp.credits : 0;
   const creditsGesamt = basisEinheiten === null ? null : basisEinheiten + zusatzCredits + nachbuchungEinheiten + kostenfreieEinheiten;
-  const budgetMikroEuro = typeof t.apiBudget === "number" && Number.isFinite(t.apiBudget) && t.apiBudget > 0
-    ? Math.round((t.apiBudget + (zusatzMoeglich ? n * zp.apiBudgetErhoehung : 0)) * MIKRO_JE_EURO)
+  const budgetMikroEuro = !nachbuchungBudgetFehlt && typeof t.apiBudget === "number" && Number.isFinite(t.apiBudget) && t.apiBudget > 0
+    ? Math.round((t.apiBudget + (zusatzMoeglich ? n * zp.apiBudgetErhoehung : 0) + nachbuchungBudget) * MIKRO_JE_EURO)
     : null;
   return {
     tarif: t.id,

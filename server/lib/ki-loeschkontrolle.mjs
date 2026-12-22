@@ -119,7 +119,7 @@ const VERBOTEN_KLEIN = new Set(VERBOTENE_FELDER.map((k) => k.toLowerCase()));
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const ANBIETER_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/;
 const MODELL_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
-const BETRIEB_HASH_RE = /^[0-9a-f]{16,64}$/;
+const BETRIEB_HASH_RE = /^[0-9a-f]{12,64}$/;
 const RAUM_REF_RE = /^[A-Za-z0-9_.:-]{4,64}$/;
 const VORGANGS_REF_RE = /^[A-Za-z0-9_.:-]{4,64}$/;
 const NACHWEIS_REF_RE = /^[A-Za-z0-9_.:-]{4,96}$/;
@@ -146,6 +146,83 @@ const LOG_EXPORT_FELDER = Object.freeze([
   "hashVorher",
   "hash",
 ]);
+const LOG_ERLAUBTE_KEYS_MIT_HASH = new Set(LOG_EXPORT_FELDER);
+const LOG_ERLAUBTE_KEYS_OHNE_HASH = new Set(LOG_EXPORT_FELDER.filter((f) => f !== "hashVorher" && f !== "hash"));
+
+const VORGANG_ERLAUBTE_KEYS = new Set([
+  "version",
+  "id",
+  "scopeHash",
+  "anbieter",
+  "modell",
+  "betriebHash",
+  "raumRef",
+  "vorgangsRef",
+  "enthaeltKlarnamen",
+  "uebermitteltAm",
+  "fristTage",
+  "fristAblaufAm",
+  "loeschStatus",
+  "nachweisStatus",
+  "nachweisRef",
+  "erinnerungStatus",
+  "erinnerungAm",
+  "manuelleNachverfolgung",
+  "eskalationStatus",
+  "anfrageAm",
+  "nachweisGeprueftAm",
+  "aktualisiertAm",
+  "nr",
+]);
+const NACHVERFOLGUNG_ERLAUBTE_KEYS = new Set([
+  "erforderlich",
+  "notizCode",
+  "aktualisiertAm",
+]);
+const SPERRE_ERLAUBTE_KEYS = new Set([
+  "version",
+  "scopeHash",
+  "klarnamenPausiert",
+  "nr",
+  "grund",
+  "ausloeserVorgangId",
+  "aktualisiertAm",
+  "geprueftVonRolle",
+  "nachweisRef",
+]);
+const LOG_ID_SEQ_RE = /^\d+-(\d+)-[0-9a-f]+$/;
+
+function seqAusLogId(id) {
+  if (typeof id !== "string") return null;
+  const m = LOG_ID_SEQ_RE.exec(id);
+  return m ? BigInt(m[1]) : null;
+}
+
+function logKeySort(a, b) {
+  const seqA = seqAusLogId(a.slice(LOESCH_PRAEFIX_LOG.length));
+  const seqB = seqAusLogId(b.slice(LOESCH_PRAEFIX_LOG.length));
+  if (seqA !== null && seqB !== null) {
+    if (seqA < seqB) return -1;
+    if (seqA > seqB) return 1;
+  }
+  return a.localeCompare(b);
+}
+
+function nurErlaubteKeys(obj, erlaubtSet) {
+  if (Object.getOwnPropertySymbols(obj).length > 0) return false;
+  for (const k of Object.getOwnPropertyNames(obj)) {
+    if (VERBOTEN_KLEIN.has(k.toLowerCase())) return false;
+    if (!erlaubtSet.has(k)) return false;
+  }
+  return true;
+}
+
+function blobsAusListe(res, kontext) {
+  if (!res || typeof res !== "object" || !Array.isArray(res.blobs)) {
+    throw new LoeschkontrolleFehler("KI_LK_SPEICHER", `${kontext}: Ungültige Listenantwort.`);
+  }
+  return res.blobs;
+}
 
 export class LoeschkontrolleFehler extends Error {
   /**
@@ -273,9 +350,10 @@ export function istVorgangAbgeschlossen(v) {
   return false;
 }
 
-/** Formprüfung eines gespeicherten Vorgangs (fail closed bei Beschädigung). */
+/** Formprüfung eines gespeicherten Vorgangs (fail closed bei Beschädigung, strikte Schlüssel-Weißliste). */
 export function vorgangGueltig(v) {
   if (!einfachesObjekt(v)) return false;
+  if (!nurErlaubteKeys(v, VORGANG_ERLAUBTE_KEYS)) return false;
   if (v.version !== 1) return false;
   if (typeof v.id !== "string" || !ID_RE.test(v.id)) return false;
   if (typeof v.scopeHash !== "string" || !SCOPE_HASH_RE.test(v.scopeHash)) return false;
@@ -294,6 +372,7 @@ export function vorgangGueltig(v) {
   if (!ERINNERUNG_STATUS.includes(v.erinnerungStatus)) return false;
   if (v.erinnerungAm !== null && (!Number.isSafeInteger(v.erinnerungAm) || v.erinnerungAm < 0)) return false;
   if (!einfachesObjekt(v.manuelleNachverfolgung)) return false;
+  if (!nurErlaubteKeys(v.manuelleNachverfolgung, NACHVERFOLGUNG_ERLAUBTE_KEYS)) return false;
   if (typeof v.manuelleNachverfolgung.erforderlich !== "boolean") return false;
   if (!NOTIZ_CODES.includes(v.manuelleNachverfolgung.notizCode)) return false;
   if (v.manuelleNachverfolgung.aktualisiertAm !== null
@@ -303,15 +382,13 @@ export function vorgangGueltig(v) {
   if (v.nachweisGeprueftAm !== null && (!Number.isSafeInteger(v.nachweisGeprueftAm) || v.nachweisGeprueftAm < 0)) return false;
   if (!Number.isSafeInteger(v.aktualisiertAm) || v.aktualisiertAm < 0) return false;
   if (!Number.isInteger(v.nr) || v.nr < 1) return false;
-  for (const k of Object.getOwnPropertyNames(v)) {
-    if (VERBOTEN_KLEIN.has(k.toLowerCase())) return false;
-  }
   return true;
 }
 
-/** Formprüfung eines gespeicherten Sperrzustands (fail closed bei Beschädigung). */
+/** Formprüfung eines gespeicherten Sperrzustands (fail closed bei Beschädigung, strikte Schlüssel-Weißliste). */
 export function sperreGueltig(s, erwarteterScopeHash) {
   if (!einfachesObjekt(s)) return false;
+  if (!nurErlaubteKeys(s, SPERRE_ERLAUBTE_KEYS)) return false;
   if (s.version !== 1) return false;
   if (typeof s.scopeHash !== "string" || !SCOPE_HASH_RE.test(s.scopeHash)) return false;
   if (erwarteterScopeHash && s.scopeHash !== erwarteterScopeHash) return false;
@@ -488,9 +565,10 @@ export function erzeugeKiLoeschkontrolle(o) {
   }
 
   async function alleVorgaengeLesen(scopeHashFilter = null) {
-    const { blobs } = await store.list({ prefix: LOESCH_PRAEFIX_VORGANG });
+    const res = await store.list({ prefix: LOESCH_PRAEFIX_VORGANG });
+    const blobs = blobsAusListe(res, "alleVorgaengeLesen");
     const liste = [];
-    for (const b of Array.isArray(blobs) ? blobs : []) {
+    for (const b of blobs) {
       if (!b || typeof b.key !== "string" || !b.key.startsWith(LOESCH_PRAEFIX_VORGANG)) continue;
       const roh = await store.get(b.key, { type: "json" });
       if (roh === null || roh === undefined) continue;
@@ -663,6 +741,9 @@ export function erzeugeKiLoeschkontrolle(o) {
     }
 
     const fristAblaufAm = uebermitteltAm + fristTage * TAG_MS;
+    if (!Number.isSafeInteger(fristAblaufAm)) {
+      throw new LoeschkontrolleFehler("KI_LK_EINGABE", "fristAblaufAm überschreitet sicheren Zahlenbereich.");
+    }
     const vorgang = {
       version: 1,
       id,
@@ -749,78 +830,87 @@ export function erzeugeKiLoeschkontrolle(o) {
     for (const v of vorgaenge) {
       if (!v.enthaeltKlarnamen || istVorgangAbgeschlossen(v)) continue;
 
-      if (now >= v.fristAblaufAm) {
-        let geaendert = false;
-        const aktualisiert = { ...v, manuelleNachverfolgung: { ...v.manuelleNachverfolgung } };
-        if (v.eskalationStatus !== "pausiert" && v.eskalationStatus !== "dsb_eskaliert") {
-          aktualisiert.eskalationStatus = "pausiert";
-          aktualisiert.manuelleNachverfolgung = {
-            erforderlich: true,
-            notizCode: "frist_ueberschritten_pausiert",
+      try {
+        if (now >= v.fristAblaufAm) {
+          let geaendert = false;
+          const aktualisiert = { ...v, manuelleNachverfolgung: { ...v.manuelleNachverfolgung } };
+          if (v.eskalationStatus !== "pausiert" && v.eskalationStatus !== "dsb_eskaliert") {
+            aktualisiert.eskalationStatus = "pausiert";
+            aktualisiert.manuelleNachverfolgung = {
+              erforderlich: true,
+              notizCode: "frist_ueberschritten_pausiert",
+              aktualisiertAm: now,
+            };
+            aktualisiert.aktualisiertAm = now;
+            aktualisiert.nr = v.nr + 1;
+            try {
+              await store.setJSON(vorgangSchluessel(v.id), aktualisiert);
+              geaendert = true;
+            } catch {
+              fehler.push({ scopeHash: v.scopeHash, vorgangId: v.id, grund: "vorgang_speicherfehler" });
+            }
+          }
+          const sperrErg = await sperreAktivSetzen(v.scopeHash, v.id, "tag7_ueberfaellig", now);
+          pausierteScopes.add(v.scopeHash);
+          if (geaendert || sperrErg.geaendert) {
+            tag7Pausen++;
+            alarme.push({
+              stufe: "tag7_pause",
+              vorgangId: v.id,
+              scopeHash: v.scopeHash,
+              anbieter: v.anbieter,
+              modell: v.modell,
+              fristAblaufAm: v.fristAblaufAm,
+              loeschStatus: v.loeschStatus,
+              eskalationStatus: aktualisiert.eskalationStatus,
+            });
+          }
+        } else if (now >= v.fristAblaufAm - TAG_MS && v.erinnerungStatus !== "gesendet") {
+          const notizCode = v.manuelleNachverfolgung.notizCode === "keine"
+            ? "anbieter_bearbeitung_offen"
+            : v.manuelleNachverfolgung.notizCode;
+          const eskalationStatus = v.eskalationStatus === "dsb_eskaliert" ? "dsb_eskaliert" : "warnung_tag6";
+          const aktualisiert = {
+            ...v,
+            erinnerungStatus: "gesendet",
+            erinnerungAm: now,
+            eskalationStatus,
+            manuelleNachverfolgung: {
+              erforderlich: true,
+              notizCode,
+              aktualisiertAm: now,
+            },
             aktualisiertAm: now,
+            nr: v.nr + 1,
           };
-          aktualisiert.aktualisiertAm = now;
-          aktualisiert.nr = v.nr + 1;
           await store.setJSON(vorgangSchluessel(v.id), aktualisiert);
-          geaendert = true;
-        }
-        const sperrErg = await sperreAktivSetzen(v.scopeHash, v.id, "tag7_ueberfaellig", now);
-        pausierteScopes.add(v.scopeHash);
-        if (geaendert || sperrErg.geaendert) {
-          tag7Pausen++;
+          await protokollAnhaengen({
+            ereignis: "erinnerung_tag6",
+            scopeHash: v.scopeHash,
+            vorgangId: v.id,
+            anbieter: v.anbieter,
+            modell: v.modell,
+            loeschStatus: v.loeschStatus,
+            nachweisStatus: v.nachweisStatus,
+            eskalationStatus,
+            notizCode,
+            nachweisRef: v.nachweisRef,
+            rolle: "system",
+          });
+          tag6Warnungen++;
           alarme.push({
-            stufe: "tag7_pause",
+            stufe: "tag6_warnung",
             vorgangId: v.id,
             scopeHash: v.scopeHash,
             anbieter: v.anbieter,
             modell: v.modell,
             fristAblaufAm: v.fristAblaufAm,
             loeschStatus: v.loeschStatus,
-            eskalationStatus: aktualisiert.eskalationStatus,
+            eskalationStatus,
           });
         }
-      } else if (now >= v.fristAblaufAm - TAG_MS && v.erinnerungStatus !== "gesendet") {
-        const notizCode = v.manuelleNachverfolgung.notizCode === "keine"
-          ? "anbieter_bearbeitung_offen"
-          : v.manuelleNachverfolgung.notizCode;
-        const aktualisiert = {
-          ...v,
-          erinnerungStatus: "gesendet",
-          erinnerungAm: now,
-          eskalationStatus: "warnung_tag6",
-          manuelleNachverfolgung: {
-            erforderlich: true,
-            notizCode,
-            aktualisiertAm: now,
-          },
-          aktualisiertAm: now,
-          nr: v.nr + 1,
-        };
-        await store.setJSON(vorgangSchluessel(v.id), aktualisiert);
-        await protokollAnhaengen({
-          ereignis: "erinnerung_tag6",
-          scopeHash: v.scopeHash,
-          vorgangId: v.id,
-          anbieter: v.anbieter,
-          modell: v.modell,
-          loeschStatus: v.loeschStatus,
-          nachweisStatus: v.nachweisStatus,
-          eskalationStatus: "warnung_tag6",
-          notizCode,
-          nachweisRef: v.nachweisRef,
-          rolle: "system",
-        });
-        tag6Warnungen++;
-        alarme.push({
-          stufe: "tag6_warnung",
-          vorgangId: v.id,
-          scopeHash: v.scopeHash,
-          anbieter: v.anbieter,
-          modell: v.modell,
-          fristAblaufAm: v.fristAblaufAm,
-          loeschStatus: v.loeschStatus,
-          eskalationStatus: "warnung_tag6",
-        });
+      } catch {
+        fehler.push({ scopeHash: v.scopeHash, vorgangId: v.id, grund: "vorgang_verarbeitung_fehler" });
       }
     }
 
@@ -842,8 +932,8 @@ export function erzeugeKiLoeschkontrolle(o) {
   async function anfrageDokumentieren(eingabe) {
     weisslistePruefen(eingabe, ERLAUBT_ANFRAGE, "anfrageDokumentieren");
     const id = zeichenToken(eingabe.vorgangId, ID_RE, "vorgangId");
-    if (eingabe.erwarteteNr !== undefined && (!Number.isInteger(eingabe.erwarteteNr) || eingabe.erwarteteNr < 1)) {
-      throw new LoeschkontrolleFehler("KI_LK_EINGABE", "erwarteteNr ungültig.");
+    if (!Number.isInteger(eingabe.erwarteteNr) || eingabe.erwarteteNr < 1) {
+      throw new LoeschkontrolleFehler("KI_LK_EINGABE", "erwarteteNr (CAS) ist Pflicht.");
     }
     const notizCode = notizCodePruefen(eingabe.notizCode, "anfrage_gesendet");
     const rolle = rollePruefen(eingabe.rolle, "betreiber");
@@ -851,7 +941,7 @@ export function erzeugeKiLoeschkontrolle(o) {
     if (!alt || !vorgangGueltig(alt)) {
       throw new LoeschkontrolleFehler("KI_LK_NICHT_GEFUNDEN", "Vorgang nicht gefunden.");
     }
-    if (eingabe.erwarteteNr !== undefined && alt.nr !== eingabe.erwarteteNr) {
+    if (alt.nr !== eingabe.erwarteteNr) {
       throw new LoeschkontrolleFehler("KI_LK_KONFLIKT", "Vorgang wurde inzwischen geändert.");
     }
     if (istVorgangAbgeschlossen(alt)) {
@@ -1061,8 +1151,9 @@ export function erzeugeKiLoeschkontrolle(o) {
     }
 
     try {
-      const { blobs } = await store.list({ prefix: LOESCH_PRAEFIX_SPERRE });
-      for (const b of Array.isArray(blobs) ? blobs : []) {
+      const res = await store.list({ prefix: LOESCH_PRAEFIX_SPERRE });
+      const blobs = blobsAusListe(res, "uebersicht");
+      for (const b of blobs) {
         if (!b || typeof b.key !== "string" || !b.key.startsWith(LOESCH_PRAEFIX_SPERRE)) continue;
         const hash = b.key.slice(LOESCH_PRAEFIX_SPERRE.length);
         if (scopeFilter && hash !== scopeFilter) continue;
@@ -1149,27 +1240,44 @@ export function erzeugeKiLoeschkontrolle(o) {
       scopeFilter = loeschScopeHash(eingabe.raumRef, eingabe.betriebHash);
     }
 
-    const { blobs } = await store.list({ prefix: LOESCH_PRAEFIX_LOG });
-    const schluessel = (Array.isArray(blobs) ? blobs : [])
+    const res = await store.list({ prefix: LOESCH_PRAEFIX_LOG });
+    const blobs = blobsAusListe(res, "exportiereProtokoll");
+    const schluessel = blobs
       .map((b) => (b && typeof b.key === "string" ? b.key : ""))
       .filter((k) => k.startsWith(LOESCH_PRAEFIX_LOG))
-      .sort();
+      .sort(logKeySort);
 
+    const erlaubteLogKeys = hashKette ? LOG_ERLAUBTE_KEYS_MIT_HASH : LOG_ERLAUBTE_KEYS_OHNE_HASH;
     const alleEintraege = [];
     for (const k of schluessel) {
       const roh = await store.get(k, { type: "json" });
       if (!einfachesObjekt(roh)) {
         throw new LoeschkontrolleFehler("KI_LK_SPEICHER", "Prüfprotokolleintrag beschädigt.");
       }
-      for (const f of Object.getOwnPropertyNames(roh)) {
-        if (VERBOTEN_KLEIN.has(f.toLowerCase())) {
-          throw new LoeschkontrolleFehler("KI_LK_SPEICHER", "Verbotenes Feld im Prüfprotokoll.");
-        }
+      if (!nurErlaubteKeys(roh, erlaubteLogKeys)) {
+        throw new LoeschkontrolleFehler("KI_LK_SPEICHER", "Unzulässiges Feld im Prüfprotokoll.");
       }
       alleEintraege.push(roh);
     }
 
-    const kette = hashKette ? pruefeProtokollKette(alleEintraege) : { ok: true, fehlerIndex: null };
+    let kette = hashKette ? pruefeProtokollKette(alleEintraege) : { ok: true, fehlerIndex: null };
+    if (hashKette && kette.ok) {
+      const kopf = await store.get(LOESCH_LOG_KOPF_SCHLUESSEL, { type: "json" });
+      if (kopf === null || kopf === undefined) {
+        if (alleEintraege.length > 0) kette = { ok: false, fehlerIndex: alleEintraege.length - 1 };
+      } else if (!einfachesObjekt(kopf) || kopf.version !== 1 || typeof kopf.hash !== "string"
+        || !HASH_RE.test(kopf.hash) || !Number.isInteger(kopf.seq) || kopf.seq < 1) {
+        kette = { ok: false, fehlerIndex: alleEintraege.length };
+      } else if (alleEintraege.length === 0) {
+        kette = { ok: false, fehlerIndex: 0 };
+      } else {
+        const letzter = alleEintraege[alleEintraege.length - 1];
+        const letzterSeq = seqAusLogId(letzter.id);
+        if (letzter.hash !== kopf.hash || letzterSeq !== BigInt(kopf.seq)) {
+          kette = { ok: false, fehlerIndex: alleEintraege.length - 1 };
+        }
+      }
+    }
     const zeilen = alleEintraege
       .filter((e) => !scopeFilter || e.scopeHash === scopeFilter)
       .map(logExportZeile);
@@ -1206,4 +1314,27 @@ export function erzeugeKiLoeschkontrolle(o) {
     uebersicht,
     exportiereProtokoll,
   });
+}
+
+/**
+ * Vertrag/Adapter für das optionale Klarnamen-Pause-Gate:
+ * übersetzt `{ funktion, betriebHash, raumRef, enthaeltKlarnamen }` (sowie
+ * übergangsweise `betrieb`) auf `loeschkontrolle.pruefeFreigabe(...)`
+ * ohne unerlaubte Felder durchzureichen.
+ *
+ * @param {{ pruefeFreigabe: (e: { raumRef: string, betriebHash: string, enthaeltKlarnamen?: boolean }) => Promise<any> }} dienst
+ */
+export function erzeugeKlarnamenGateAdapter(dienst) {
+  if (!dienst || typeof dienst.pruefeFreigabe !== "function") {
+    throw new LoeschkontrolleFehler("KI_LK_KONFIG", "Löschkontroll-Adapter: pruefeFreigabe fehlt.");
+  }
+  return async function klarnamenGateAdapter(info) {
+    if (!einfachesObjekt(info)) return { erlaubt: false, grund: "eingabe_ungueltig" };
+    const betriebHash = info.betriebHash !== undefined ? info.betriebHash : info.betrieb;
+    return dienst.pruefeFreigabe({
+      raumRef: info.raumRef,
+      betriebHash,
+      enthaeltKlarnamen: info.enthaeltKlarnamen !== undefined ? info.enthaeltKlarnamen : true,
+    });
+  };
 }

@@ -179,6 +179,11 @@ describe("klarnamenZuordnungPruefen — Identitäts-, Mandanten- und Gesundheits
       { ...basis, mutterschutz: true },
       { ...basis, schwerbehindert: 50 },
       { ...basis, klarname: "Erika Muster Diagnose J10" },
+      { ...basis, meta: { diagnose: "J11" } },
+      { ...basis, notizen: ["krankgeschrieben"] },
+      { ...basis, meta: { hinweis: "Schwangerschaft gemeldet" } },
+      { ...basis, meta: { hinweis: "krank wegen Erkältung" } },
+      { ...basis, meta: { liste: [{ text: "Fehlzeiten im März" }] } },
     ]) {
       expect(klarnamenZuordnungPruefen([bad], []), JSON.stringify(bad))
         .toMatchObject({ ok: false, grund: "gesundheit_gesperrt" });
@@ -214,6 +219,11 @@ describe("Übermittlungsprüfung & Live-Anbieter klarnamenGate", () => {
     expect(klarnamenUebermittlungPruefen({ politik: KN_POLITIK, zeroTraining: true, loeschfristTage: -1 })).toMatchObject({ ok: false, grund: "loeschfrist_ueberschritten" });
     expect(klarnamenUebermittlungPruefen({ politik: KN_POLITIK, zeroTraining: false, loeschfristTage: 0 })).toMatchObject({ ok: false, grund: "training_nicht_verboten" });
     expect(klarnamenUebermittlungPruefen({ politik: KN_POLITIK, zeroTraining: true, loeschfristTage: 0, gesundheitEnthalten: true })).toMatchObject({ ok: false, grund: "gesundheit_gesperrt" });
+    expect(klarnamenUebermittlungPruefen({ politik: KN_POLITIK, zeroTraining: true, loeschfristTage: 0, gesundheitEnthalten: false })).toMatchObject({ ok: true });
+    for (const bad of ["ja", 1, null, {}, []]) {
+      expect(klarnamenUebermittlungPruefen({ politik: KN_POLITIK, zeroTraining: true, loeschfristTage: 0, gesundheitEnthalten: bad }), String(bad))
+        .toMatchObject({ ok: false, grund: "eingabe_ungueltig" });
+    }
   });
 
   it("erzeugeLiveAnbieter mit klarnamenGate: sperrt bei fehlendem zeroTraining, Frist > 7 oder pausierter Freigabe", async () => {

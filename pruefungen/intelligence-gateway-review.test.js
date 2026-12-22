@@ -37,7 +37,9 @@ function bauen(o = {}) {
   const anbieter = o.anbieter || erzeugeAttrappe({ modus: o.modus || "ok", skript: o.skript });
   const limits = o.limits || testLimits({ jetzt: () => uhr.t, tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, ...(o.limitKonfig || {}) });
   const audit = o.audit || erzeugeAudit({ senke: (e) => ereignisse.push(e), jetzt: () => uhr.t });
-  const gw = erzeugeGateway({ ...KOSTEN_TEST,
+  const gw = erzeugeGateway({
+    kostenMaxJeStufe: o.kostenMaxJeStufe || KOSTEN_TEST.kostenMaxJeStufe,
+    kostenIst: o.kostenIst || KOSTEN_TEST.kostenIst,
     anbieter, ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits, audit,
     schalter: o.schalter || AN, betriebAktiv: o.betriebAktiv || (() => true), funktionenFreigegeben: ["F2", "F3"], faktenquelle: vollQuelle,
     /* Vorgabefristen großzügig (wie intelligence-gateway-kern, 45ced93a): Der Gateway misst mit echter Uhr; 250 ms je Stufe
@@ -155,24 +157,33 @@ describe("Befunde 3–6: Prüfer", () => {
   });
 });
 
-describe("Befund 7: Kosten nach dem ersten tatsächlichen Anbieteraufruf", () => {
-  it("Zeitüberschreitung und Fehler buchen nicht zurück", async () => {
+describe("Befund 7: § 4 — 0 Kundencredits bei Fehler, interne Providerkosten & hartes Tages-Kostendach", () => {
+  it("Zeitüberschreitung und Fehler erstatten Kundencredits (0), interne Providerkosten bleiben gebucht", async () => {
     for (const modus of ["zeitueberschreitung", "fehler"]) {
-      const t = bauen({ modus, zeiten: { stufeMs: 30, deadlineMs: 1500 } });
+      const t = bauen({ modus, zeiten: { stufeMs: 30, deadlineMs: 1500 }, kostenMaxJeStufe: () => 500_000 });
       await t.gw.ausfuehren(S.leitung, anfrage());
-      expect(t.limits.stand("raum-a|0").credits.verbraucht, modus).toBe(1);
-      expect(t.limits.gesamtStand().creditsTag, modus).toBe(1);   // Nachtrag Stufe 1: Credits statt IE
+      expect(t.limits.stand("raum-a|0").credits.verbraucht, modus).toBe(0);
+      expect(t.limits.gesamtStand().creditsTag, modus).toBe(0);
+      expect(t.limits.stand("raum-a|0").budget.verbrauchtMikroEuro, modus).toBeGreaterThanOrEqual(500_000);
     }
   });
-  it("das absolute Tagesdach ist durch wiederholte Zeitüberschreitungen erreichbar (kein Zurückbuchen)", async () => {
-    const t = bauen({ modus: "zeitueberschreitung", zeiten: { stufeMs: 20, deadlineMs: 1000 }, limitKonfig: { gesamtTagesCredits: 2, gesamtHartTagesCredits: 2 } });
+  it("das interne Tages-Kostendach ist durch wiederholte Zeitüberschreitungen erreichbar (DoS-/Kostenschutz trotz 0 Kundencredits)", async () => {
+    const t = bauen({
+      modus: "zeitueberschreitung",
+      zeiten: { stufeMs: 20, deadlineMs: 1000 },
+      kostenMaxJeStufe: () => 500_000,
+      limitKonfig: { gesamtTagesCredits: 2, gesamtHartTagesCredits: 2, gesamtHartTagesKostenMikroEuro: 1_000_000 },
+    });
     for (let i = 1; i <= 2; i++) expect((await t.gw.ausfuehren(S.leitung, anfrage("F2", tag(i)))).status).toBe("rueckfall");
+    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
+    expect(t.limits.gesamtStand().kostenTagMikroEuro).toBe(1_000_000);
     expect(await code(t.gw.ausfuehren(S.leitung, anfrage("F2", tag(3))))).toBe("KI_KONTINGENT");
   });
-  it("kam es nie zu einem Aufruf (Abbruch vorher), gehen die Einheiten zurück", async () => {
-    const t = bauen({ betriebAktiv: (() => { let n = 0; return () => ++n < 2; })() });
+  it("kam es nie zu einem Aufruf (Abbruch vorher), gehen die Einheiten und Kosten zurück", async () => {
+    const t = bauen({ betriebAktiv: (() => { let n = 0; return () => ++n < 2; })(), kostenMaxJeStufe: () => 500_000 });
     expect(await code(t.gw.ausfuehren(S.leitung, anfrage()))).toBe("KI_PAUSIERT");
     expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
+    expect(t.limits.stand("raum-a|0").budget.verbrauchtMikroEuro).toBe(0);
   });
 });
 

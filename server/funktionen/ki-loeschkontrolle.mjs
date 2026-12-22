@@ -1,8 +1,10 @@
 /* ==========================================================================
-   BETREIBER-HANDLER: KI-LÖSCHKONTROLLE (ohne server.mjs-Einhängung)
+   BETREIBER-HANDLER: KI-LÖSCHKONTROLLE (auto-geladen über server.mjs)
 
-   Stellt die 5 Betreiber-Handler bereit (Einhängung in server.mjs erfolgt
-   gesondert im Integrations-PR):
+   `server.mjs` (`funktionenLaden()`) lädt jede Datei in `server/funktionen/*.mjs`
+   mit `export default` + `config.path` automatisch. Die 5 Nur-Betreiber-Routen
+   sind damit ab Serverstart aktiv und strikt durch unbedingte 2FA-Pflicht
+   (`s.zweifaktor === true`), Rollen- und Sonderzugangssperren geschützt:
      GET  /api/betreiber/ki-loeschkontrolle?filter=...
      POST /api/betreiber/ki-loeschkontrolle/anfrage-dokumentieren
      POST /api/betreiber/ki-loeschkontrolle/nachweis-pruefen
@@ -119,6 +121,14 @@ export async function uebersichtHandler(req, deps = {}) {
   }
 }
 
+function betreiberRumpfMitRolle(rumpf) {
+  if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf)) return { rolle: "betreiber" };
+  if (Object.hasOwn(rumpf, "rolle") && rumpf.rolle !== "betreiber") {
+    throw new LoeschkontrolleFehler("KI_LK_EINGABE", "Unzulässige Rolle im Anfragerumpf.");
+  }
+  return { ...rumpf, rolle: "betreiber" };
+}
+
 /** Handler 2: POST /api/betreiber/ki-loeschkontrolle/anfrage-dokumentieren */
 export async function anfrageDokumentierenHandler(req, deps = {}) {
   if (req.method !== "POST") return jsonAntwort({ fehler: "Methode nicht erlaubt." }, 405);
@@ -128,7 +138,7 @@ export async function anfrageDokumentierenHandler(req, deps = {}) {
   const body = await jsonRumpfPruefen(req);
   if (body.antwort) return body.antwort;
   try {
-    const r = await dienstAus(deps).anfrageDokumentieren({ ...(body.rumpf && typeof body.rumpf === "object" && !Array.isArray(body.rumpf) ? body.rumpf : {}), rolle: "betreiber" });
+    const r = await dienstAus(deps).anfrageDokumentieren(betreiberRumpfMitRolle(body.rumpf));
     return jsonAntwort(r, 200);
   } catch (e) {
     return fehlerAntwort(e);
@@ -144,7 +154,7 @@ export async function nachweisPruefenHandler(req, deps = {}) {
   const body = await jsonRumpfPruefen(req);
   if (body.antwort) return body.antwort;
   try {
-    const r = await dienstAus(deps).nachweisPruefen({ ...(body.rumpf && typeof body.rumpf === "object" && !Array.isArray(body.rumpf) ? body.rumpf : {}), rolle: "betreiber" });
+    const r = await dienstAus(deps).nachweisPruefen(betreiberRumpfMitRolle(body.rumpf));
     return jsonAntwort(r, 200);
   } catch (e) {
     return fehlerAntwort(e);
@@ -160,7 +170,7 @@ export async function wiederfreigabeHandler(req, deps = {}) {
   const body = await jsonRumpfPruefen(req);
   if (body.antwort) return body.antwort;
   try {
-    const r = await dienstAus(deps).wiederfreigabe({ ...(body.rumpf && typeof body.rumpf === "object" && !Array.isArray(body.rumpf) ? body.rumpf : {}), rolle: "betreiber" });
+    const r = await dienstAus(deps).wiederfreigabe(betreiberRumpfMitRolle(body.rumpf));
     return jsonAntwort(r, 200);
   } catch (e) {
     return fehlerAntwort(e);
@@ -174,7 +184,8 @@ export async function exportHandler(req, deps = {}) {
   if (auth.antwort) return auth.antwort;
   try {
     const url = new URL(req.url);
-    const eingabe = { format: url.searchParams.get("format") || "json" };
+    const formatParam = url.searchParams.get("format");
+    const eingabe = { format: formatParam === null ? "json" : formatParam };
     const raumRef = url.searchParams.get("raumRef");
     const betriebHash = url.searchParams.get("betriebHash");
     if (raumRef !== null) eingabe.raumRef = raumRef;

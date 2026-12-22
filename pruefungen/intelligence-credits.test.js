@@ -77,6 +77,9 @@ describe("Tarife und Credits (I-2, I-3)", () => {
       && ZUSATZPAKET.budgetErhoehungMikroEuro <= 4 * MIO).toBe(true);   // begrenzt: höchstens anteilig zum kleinsten Tarif
     expect(Object.isFrozen(ZUSATZPAKET)).toBe(true);
     const namen = [...Object.keys(CREDITS), ...Object.keys(LIMITS), ...Object.getOwnPropertyNames(Limits.prototype)];
+    expect(typeof CREDITS.NACHBUCHUNGEN_2027).not.toBe("function");
+    expect(Object.isFrozen(CREDITS.NACHBUCHUNGEN_2027)).toBe(true);
+    expect(CREDITS.NACHBUCHUNGEN_2027.every((p) => Object.isFrozen(p) && typeof p !== "function" && Object.values(p).every((v) => typeof v !== "function"))).toBe(true);
     expect(namen.filter((x) => /buch|kauf|zusatz.*(an|hinzu)|aufladen/i.test(x) && x !== "ZUSATZPAKET" && x !== "NACHBUCHUNGEN_2027")).toEqual([]);
   });
   it("Migration der Altzähler: 1 IE = 1 Credit; die IE-Größenklassen gibt es nicht mehr", () => {
@@ -349,12 +352,13 @@ describe("Gateway mit Credits (gegen die Attrappe)", () => {
     expect(a.status).toBe("fertig");
     expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(8);
   });
-  it("Eskalation nie über die Freigabe: ohne Freigabe bleibt F2 auf Stufe 1 (1 Credit, ein Aufruf)", async () => {
+  it("Eskalation nie über die Freigabe: ohne Freigabe bleibt F2 auf Stufe 1 (ein Aufruf, § 4: 0 Kundencredits bei Rückfall)", async () => {
     const t = bauen({ skript: () => ({ text: "Es fehlen 99 Personen." }) });   // Prüfer lehnt ab → Router möchte eskalieren
     const a = await t.gw.ausfuehren(S.leitung, anfrage("F2"));
     expect(a.status).toBe("rueckfall");
     expect(t.anbieter.aufrufe.map((x) => x.stufe)).toEqual([1]);
-    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(1);
+    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
+    expect(t.ereignisse.find((e) => e.art === "ki.ende")).toMatchObject({ credits: 0, creditsErstattet: 1, stufe: 1 });
   });
   it("mit Freigabe 40 eskaliert F2 bis Stufe 3; gebucht wird die höchste erreichte Stufe (40)", async () => {
     const t = bauen({ skript: (nr, e) => (nr < 3 ? { text: "Es fehlen 99 Personen." } : gut(nr, e)) });
@@ -363,11 +367,12 @@ describe("Gateway mit Credits (gegen die Attrappe)", () => {
     expect(t.anbieter.aufrufe.map((x) => x.stufe)).toEqual([1, 2, 3]);
     expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(40);
   });
-  it("mit Freigabe 8 eskaliert F2 höchstens bis Stufe 2", async () => {
+  it("mit Freigabe 8 eskaliert F2 höchstens bis Stufe 2 (§ 4: 0 Kundencredits bei Rückfall, beide Stufen erstattet)", async () => {
     const t = bauen({ skript: () => ({ text: "Es fehlen 99 Personen." }) });
     await t.gw.ausfuehren(S.leitung, anfrage("F2", { creditsFreigabe: 8 }));
     expect(t.anbieter.aufrufe.map((x) => x.stufe)).toEqual([1, 2]);
-    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(8);
+    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
+    expect(t.ereignisse.find((e) => e.art === "ki.ende")).toMatchObject({ credits: 0, creditsErstattet: 8, stufe: 2 });
   });
   it("ohne Tarif: Rückfall KI_KONTINGENT (degradiert), kein Aufruf", async () => {
     const t = bauen({ tarif: null });
@@ -387,21 +392,21 @@ describe("Gateway mit Credits (gegen die Attrappe)", () => {
      gebucht. Endet der Vorgang vorher (Pause, Frist, Notschalter), bleibt es bei der höchsten tatsächlich gerufenen Stufe. */
   describe("L-26: Anhebung erst beim tatsächlichen Aufruf der neuen Stufe", () => {
     const schlecht = { text: "Es fehlen 99 Personen." };
-    it("Pause nach Stufe 1: KI_PAUSIERT, gebucht bleibt Stufe 1 (1 Credit), kein Stufe-2-Aufruf", async () => {
+    it("Pause nach Stufe 1: KI_PAUSIERT, kein Stufe-2-Aufruf (§ 4: 0 Kundencredits)", async () => {
       let aktiv = true;
       const t = bauen({ skript: () => { aktiv = false; return schlecht; }, betriebAktiv: () => aktiv });
       expect(await code(t.gw.ausfuehren(S.leitung, anfrage("F2", { creditsFreigabe: 40 })))).toBe("KI_PAUSIERT");
       expect(t.anbieter.aufrufe.map((x) => x.stufe)).toEqual([1]);
-      expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(1);
+      expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
     });
-    it("Frist nach Stufe 1 abgelaufen: Rückfall KI_ZEIT, gebucht bleibt Stufe 1", async () => {
+    it("Frist nach Stufe 1 abgelaufen: Rückfall KI_ZEIT, nur Stufe 1 gerufen (§ 4: 0 Kundencredits)", async () => {
       /* Frist bewusst knapp (vorgetäuschte Uhr springt 5000 ms über die Frist von 2000 ms) — wie vor dem Anheben der Vorgaben. */
       const t = bauen({ mitUhr: true, zeiten: { stufeMs: 250, deadlineMs: 2000 }, skript: () => { t.uhr.t += 5000; return schlecht; } });
       const r = await t.gw.ausfuehren(S.leitung, anfrage("F2", { creditsFreigabe: 40 }));
       expect([r.status, r.rueckfall.code]).toEqual(["rueckfall", "KI_ZEIT"]);
       expect(t.anbieter.aufrufe.map((x) => x.stufe)).toEqual([1]);
-      expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(1);
-      expect(t.ereignisse.find((e) => e.art === "ki.ende")).toMatchObject({ credits: 1, stufe: 1 });
+      expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
+      expect(t.ereignisse.find((e) => e.art === "ki.ende")).toMatchObject({ credits: 0, creditsErstattet: 1, stufe: 1 });
     });
     it("Wiederholung innerhalb einer Stufe hebt nur einmal an (8, nicht 15)", async () => {
       const t = bauen({ zeiten: { maxWiederholungen: 1 }, skript: (nr, e) => {
@@ -519,7 +524,7 @@ describe("I-a/I-b: Kosten und Zählerstand sind Pflicht", () => {
     expect(r.rueckfall.code).toBe("KI_LIMIT");
     expect(anbieter.aufrufe.map((x) => x.stufe)).toEqual([1]);
     const st = limits.stand("raum-a|0");
-    expect(st.credits.verbraucht).toBe(1);
+    expect(st.credits.verbraucht).toBe(0);
     expect(st.budget.verbrauchtMikroEuro).toBe(MIO);
     await limits.dauerhaft({ dauer: [] });
     await new Promise((r2) => setTimeout(r2, 20));
@@ -545,6 +550,7 @@ describe("I-a/I-b: Kosten und Zählerstand sind Pflicht", () => {
     const r = await gw.ausfuehren(S.leitung, anf());
     expect(anbieter.aufrufe.length).toBe(2);                                 // 3 + 3 = 6 €; ein dritter Versuch bräuchte 9 €
     expect(r.rueckfall.code).toBe("KI_KONTINGENT");
+    expect(limits.stand("raum-a|0").credits.verbraucht).toBe(0);             // § 4: 0 Kundencredits bei fehlgeschlagenem Vorgang
     expect(limits.stand("raum-a|0").budget.verbrauchtMikroEuro).toBe(6 * MIO);
   });
   /* L-30b (Review W10 zu Stufe 2): die Eingabegröße ist eine echte Obergrenze (UTF-8-Bytes + fester Zuschlag für System,

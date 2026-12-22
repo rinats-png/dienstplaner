@@ -19,7 +19,7 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
      GET  /api/gutachten/status  { verfuegbar }
      POST /api/gutachten         { ym }  Gutachten zum eigenen Plan des Monats
 
-   Zwei Ebenen: die Konstante GUTACHTEN_AN (unten, seit 17.12.2026 an; aus = 404 vor jeder Prüfung, `config.aktiv`; Betreiberfreigabe
+   Zwei Ebenen: die Vorgabe GUTACHTEN_AN (seit 17.12.2026 an; pausierbar über CENTRIC_GUTACHTEN_AN=aus → 404 vor jeder Prüfung, `config.aktiv`; Betreiberfreigabe
    zur Aktivierung vom 17.12.2026, die externe Einordnung nach der KI-Verordnung, E-17, steht aus) und der Betrieb (Vorgabe AUS:
    Hauptschalter, Pause, Mitbestimmungsfrage, Schalter F18; nicht freigegeben = 404). Nur Leitung und Planung nach der WIRKSAMEN Rolle.
    Der Verbessern-Teil läuft als Planer-Auftrag im Faden (eigene Sperren wie /api/planer-verbessern). Rolle, Person, Raum und Betrieb

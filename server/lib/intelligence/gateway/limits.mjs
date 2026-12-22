@@ -97,6 +97,7 @@ export class Limits {
    *   grenzenFuer?: (betrieb: string, monat: string) => { credits: number, budgetMikroEuro: number }|null,
    *   gesamtTagesCredits: number,
    *   gesamtHartTagesCredits: number,
+   *   gesamtHartTagesKostenMikroEuro?: number,
    *   personJeStunde?: Record<string, number>,
    *   personJeTag?: Record<string, number>,
    *   klasseAJeStunde?: number,
@@ -117,12 +118,15 @@ export class Limits {
       throw new GatewayFehler("KI_KONTINGENT", "Limits ohne gültigen Kostendeckel.");
     if (k.betriebJeStundeCredits !== undefined && !pos(k.betriebJeStundeCredits))
       throw new GatewayFehler("KI_KONTINGENT", "Ungültige Stundenobergrenze je Betrieb.");
+    if (k.gesamtHartTagesKostenMikroEuro !== undefined && (!pos(k.gesamtHartTagesKostenMikroEuro) || !Number.isInteger(k.gesamtHartTagesKostenMikroEuro)))
+      throw new GatewayFehler("KI_KONTINGENT", "Ungültiges internes Tages-Kostendach.");
     this.k = {
       jetzt: k.jetzt || (() => Date.now()),
       tarifFuer: k.tarifFuer,
       grenzenFuer: typeof k.grenzenFuer === "function" ? k.grenzenFuer : null,
       gesamtTagesCredits: k.gesamtTagesCredits,
       gesamtHartTagesCredits: k.gesamtHartTagesCredits,
+      gesamtHartTagesKostenMikroEuro: k.gesamtHartTagesKostenMikroEuro,
       /* Startwerte Spez. 7.3. Nur Rollen mit Eintrag dürfen überhaupt. */
       personJeStunde: { leitung: 30, planer: 30, ...(k.personJeStunde || {}) },
       personJeTag: { leitung: 200, planer: 200, ...(k.personJeTag || {}) },
@@ -138,7 +142,7 @@ export class Limits {
     this.person = new Map();
     this.gleich = new Map();
     this.betrieb = new Map();
-    this.gesamt = { tag: "", credits: 0 };
+    this.gesamt = { tag: "", credits: 0, kostenTag: 0 };
     this.letzteZeit = 0;
     /** I-b: erst ladeStand mit einem lesbaren Stand setzt das. */
     this.geladen = false;
@@ -188,7 +192,7 @@ export class Limits {
     /* B11: neuer Monat → 0, kein Übertrag. */
     if (s.monat !== monat) { s.monat = monat; s.creditsMonat = 0; s.kostenMonat = 0; }
     if (s.tag !== tag) { s.tag = tag; s.creditsTag = 0; }
-    if (this.gesamt.tag !== tag) { this.gesamt.tag = tag; this.gesamt.credits = 0; }
+    if (this.gesamt.tag !== tag) { this.gesamt.tag = tag; this.gesamt.credits = 0; this.gesamt.kostenTag = 0; }
     return s;
   }
 
@@ -261,7 +265,7 @@ export class Limits {
   }
 
   _addieren(bs, credits, kosten) {
-    bs.creditsMonat += credits; bs.creditsTag += credits; bs.kostenMonat += kosten; this.gesamt.credits += credits;
+    bs.creditsMonat += credits; bs.creditsTag += credits; bs.kostenMonat += kosten; this.gesamt.credits += credits; this.gesamt.kostenTag += kosten;
   }
 
   /** Geschäftslimits für zusätzliche Credits und Kosten (B4, streng). 0/0 ist eine lokale Funktion und frei. */
@@ -271,6 +275,10 @@ export class Limits {
     if (!tarif) return nein("KI_KONTINGENT", "kein_tarif");
     const gesamtNach = this.gesamt.credits + credits;
     if (gesamtNach > this.k.gesamtHartTagesCredits) return nein("KI_KONTINGENT", "gesamt_hart");
+    if (this.k.gesamtHartTagesKostenMikroEuro !== undefined
+      && this.gesamt.kostenTag + kosten > this.k.gesamtHartTagesKostenMikroEuro) {
+      return nein("KI_KONTINGENT", "gesamt_hart_kosten");
+    }
     if (bs.creditsMonat + credits > tarif.credits) return nein("KI_KONTINGENT", "credits");
     if (bs.kostenMonat + kosten > tarif.budgetMikroEuro) return nein("KI_KONTINGENT", "budget");
     if (bs.creditsTag + credits > tarif.credits * this.k.tageslimitAnteil) return nein("KI_KONTINGENT", "betrieb_tag");
@@ -351,10 +359,32 @@ export class Limits {
       }
       if (s.tag === beleg.tag) {
         s.creditsTag = Math.max(0, s.creditsTag - beleg.credits);
-        if (this.gesamt.tag === beleg.tag) this.gesamt.credits = Math.max(0, this.gesamt.credits - beleg.credits);
+        if (this.gesamt.tag === beleg.tag) {
+          this.gesamt.credits = Math.max(0, this.gesamt.credits - beleg.credits);
+          this.gesamt.kostenTag = Math.max(0, this.gesamt.kostenTag - beleg.kostenMax);
+        }
       }
       this._ereignis(beleg, -beleg.credits, -beleg.kostenMax);
       return;
+    }
+    /* Reihenfolge §-4-Fix: ZUERST gedeckt-Abgleich (nicht aufgerufene Stufenanhebung zurückbuchen),
+       DANACH nurCreditsZurueck (nur Kundencredits erstatten; interne Kosten & Tages-Kostendach bleiben gebucht!). */
+    if (gedeckt && ganz(gedeckt.credits, MAX_CREDITS) && ganz(gedeckt.kostenMax, MAX_KOSTEN)) {
+      const dc = Math.max(0, beleg.credits - gedeckt.credits);
+      const dk = Math.max(0, beleg.kostenMax - gedeckt.kostenMax);
+      if (dc || dk) {
+        if (gleicherMonat) { s.creditsMonat = Math.max(0, s.creditsMonat - dc); s.kostenMonat = Math.max(0, s.kostenMonat - dk); }
+        if (s.tag === beleg.tag) {
+          s.creditsTag = Math.max(0, s.creditsTag - dc);
+          if (this.gesamt.tag === beleg.tag) {
+            this.gesamt.credits = Math.max(0, this.gesamt.credits - dc);
+            this.gesamt.kostenTag = Math.max(0, this.gesamt.kostenTag - dk);
+          }
+        }
+        beleg.credits -= dc; beleg.kostenMax -= dk;
+        if (beleg.std) beleg.std.credits = beleg.credits;
+        this._ereignis(beleg, -dc, -dk);
+      }
     }
     if (Number.isInteger(nurCreditsZurueck) && nurCreditsZurueck > 0) {
       const crErstatt = Math.min(beleg.credits, nurCreditsZurueck);
@@ -366,27 +396,16 @@ export class Limits {
         }
         beleg.credits -= crErstatt;
         if (beleg.std) beleg.std.credits = beleg.credits;
-        /* Kostenreservierung (API-Spend) bleibt strikt unverändert! */
+        /* Kostenreservierung (API-Spend & internes Tages-Kostendach) bleibt strikt unverändert! */
         this._ereignis(beleg, -crErstatt, 0);
-      }
-    }
-    if (gedeckt && ganz(gedeckt.credits, MAX_CREDITS) && ganz(gedeckt.kostenMax, MAX_KOSTEN)) {
-      const dc = Math.max(0, beleg.credits - gedeckt.credits);
-      const dk = Math.max(0, beleg.kostenMax - gedeckt.kostenMax);
-      if (dc || dk) {
-        if (gleicherMonat) { s.creditsMonat = Math.max(0, s.creditsMonat - dc); s.kostenMonat = Math.max(0, s.kostenMonat - dk); }
-        if (s.tag === beleg.tag) {
-          s.creditsTag = Math.max(0, s.creditsTag - dc);
-          if (this.gesamt.tag === beleg.tag) this.gesamt.credits = Math.max(0, this.gesamt.credits - dc);
-        }
-        beleg.credits -= dc; beleg.kostenMax -= dk;
-        if (beleg.std) beleg.std.credits = beleg.credits;
-        this._ereignis(beleg, -dc, -dk);
       }
     }
     if (kostenMikroEuro !== undefined && ganz(kostenMikroEuro, MAX_KOSTEN) && kostenMikroEuro !== beleg.kostenMax) {
       const delta = kostenMikroEuro - beleg.kostenMax;
       if (gleicherMonat) s.kostenMonat = Math.max(0, s.kostenMonat + delta);
+      if (s.tag === beleg.tag && this.gesamt.tag === beleg.tag) {
+        this.gesamt.kostenTag = Math.max(0, this.gesamt.kostenTag + delta);
+      }
       this._ereignis(beleg, 0, delta);
     }
   }
@@ -428,7 +447,7 @@ export class Limits {
       this.betrieb.set(key, s);
     }
     const g = stand && stand.gesamt;
-    if (g && typeof g.tag === "string" && ok(g.credits)) this.gesamt = { tag: g.tag, credits: g.credits };
+    if (g && typeof g.tag === "string" && ok(g.credits)) this.gesamt = { tag: g.tag, credits: g.credits, kostenTag: ok(g.kostenTag) ? g.kostenTag : 0 };
     this.geladen = true;
   }
 
@@ -436,7 +455,13 @@ export class Limits {
   bereit() { return this.k.senke !== null && this.geladen === true; }
 
   /** Für Alarme (alarme.mjs): Plattform-Tagesbudgets. */
-  konfig() { return { tagesCredits: this.k.gesamtTagesCredits, hartTagesCredits: this.k.gesamtHartTagesCredits }; }
+  konfig() {
+    return {
+      tagesCredits: this.k.gesamtTagesCredits,
+      hartTagesCredits: this.k.gesamtHartTagesCredits,
+      hartTagesKostenMikroEuro: this.k.gesamtHartTagesKostenMikroEuro ?? null,
+    };
+  }
 
   /** Stand des Betriebs für den aktuellen Monat (ohne Zähler zu verändern). */
   _lesen(betrieb) {
@@ -487,7 +512,7 @@ export class Limits {
     const l = this._lesen(betrieb);
     /* Dieselben Grenzen wie beim Reservieren: gelten gebuchte Grenzen, gibt es keinen Rückgriff auf den Klartarif. */
     const grenzen = this._tarif(betrieb, l.monat);
-    return vorabanzeige({ tarif: null, grenzen, verbrauchtCredits: l.creditsMonat, verbrauchtMikroEuro: l.kostenMonat, credits, kostenMaxMikroEuro });
+    return vorabanzeige({ tarif: null, grenzen, verbrauchtCredits: l.creditsMonat, verbrauchtMikroEuro: l.kostenMonat, credits, kostenMaxMikroEuro, warnstufen: this.k.warnstufen });
   }
 
   /**
@@ -504,5 +529,5 @@ export class Limits {
     return neu;
   }
 
-  gesamtStand() { return { creditsTag: this.gesamt.credits }; }
+  gesamtStand() { return { creditsTag: this.gesamt.credits, kostenTagMikroEuro: this.gesamt.kostenTag }; }
 }
