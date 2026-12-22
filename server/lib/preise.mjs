@@ -50,7 +50,7 @@ export const istHistorischePreisversion = (versionId) => HISTORISCHE_PREISVERSIO
 
 const PILOT_TESTPHASE_FREI_ARTEN = new Set(["grund", "planer", "betriebsleiter", "standort", "paket", "intelligence"]);
 const REGULAER_TESTPHASE_FREI_ARTEN = new Set(["grund"]);
-const TESTPHASE_SEPARAT_ARTEN = new Set(["creditNachbuchung", "creditZusatzpaket", "einrichtung", "migration", "services", "sonderposition"]);
+const TESTPHASE_SEPARAT_ARTEN = new Set(["creditNachbuchung", "creditZusatzpaket", "einrichtung", "migration", "services", "sonderposition", "addon", "support"]);
 
 /**
  * Kompatibilitätskonstante für die abgeschlossene Preisversion 2026-12-19 (V3 § 11 — alle Werte verbindlich festgelegt).
@@ -1152,7 +1152,7 @@ function rabattKandidaten(v, e, ovAktiv = null) {
  *   einmaligeOverrideEinbeziehen?: boolean, istFreimonat?: boolean, vertragsmonat?: number,
  *   zahlweise?: "monat"|"jahr", pilotrabatt?: { seit: string, nummer: number }|null,
  *   individuellerRabattProzent?: number, stichtag?: string, berechenbar?: (paketId: string) => boolean,
- *   testbetrieb?: boolean, istPilot?: boolean, testphaseTag?: number,
+ *   testbetrieb?: boolean, istPilot?: boolean, testphaseTag?: number, testphaseStartDatum?: string,
  *   testphase?: { istPilot?: boolean, modus?: "pilot"|"regulaer", tagNr?: number, startDatum?: string, stichtag?: string, ausdruecklicheUmwandlung?: boolean }|null,
  *   ausdruecklicheUmwandlung?: boolean, bestandsschutz?: boolean, override?: Record<string, any>|null }} e
  *   berechenbar: ob für ein gebuchtes Paket ein Abrechnungsgrund vorliegt (Zustand 5, ausdrückliche Zustimmung, kein
@@ -1403,7 +1403,14 @@ export function preisRechnen(versionId, e) {
   if (tpModus) {
     const tpEingabe = hatTestphaseEingabe
       ? { ...e.testphase, stichtag: e.testphase.stichtag ?? e.stichtag }
-      : { istPilot: e.istPilot === true, tagNr: Number.isInteger(e.testphaseTag) ? e.testphaseTag : 1 };
+      : (e.istPilot === true
+        ? {
+            istPilot: true,
+            ...(Number.isInteger(e.testphaseTag) ? { tagNr: e.testphaseTag } : {}),
+            ...(e.testphaseStartDatum !== undefined ? { startDatum: e.testphaseStartDatum } : {}),
+            ...(e.stichtag !== undefined ? { stichtag: e.stichtag } : {}),
+          }
+        : { istPilot: false, tagNr: Number.isInteger(e.testphaseTag) ? e.testphaseTag : 1 });
     tpErgebnis = testphaseZustand(tpEingabe);
     ausdruecklicheUmwandlung = Boolean(
       (hatTestphaseEingabe && e.testphase.ausdruecklicheUmwandlung === true)

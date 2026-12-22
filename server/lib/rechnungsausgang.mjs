@@ -221,8 +221,9 @@ function paketeImMonat(mandant, monat, o) {
   });
 }
 
-const GRUNDTARIF_TEXT_RE = /^(?:grundtarif\b|grundpreis\b|tarif\s)/i;
-const INTELLIGENCE_TEXT_RE = /^intelligence\b/i;
+const GRUNDTARIF_TEXT_RE = /^(?:(?:grundgebühr|grundgebuehr|grundtarif|grundpreis)(?:$|\s+(?:basis|business|pro|enterprise|corporate|individual)\b|\s*\()|tarif\s+(?:basis|business|pro|enterprise|corporate|individual)\b)/i;
+const INTELLIGENCE_TEXT_RE = /^intelligence(?:$|\s+(?:assist|smart|pro|intel_pro|advanced|enterprise|plus|max)\b|\s*\()/i;
+const PILOT_ZUSATZ_TEXT_RE = /^(?:(?:\d+\s+)?zusätzliche[rn]?\s+(?:planer(?:-zugang|-zugänge)?|betriebsleiter|standorte?)\b|standort\s+über\s+dem\s+kontingent\b)/i;
 
 /** Paket- und § 11 D-07-Positionsprüfung: nur buchbar, mit Abrechnungsgrund, ohne Pilot/Test-Grundtarif. */
 function paketFehler(r, feld, mandant, o) {
@@ -242,10 +243,10 @@ function paketFehler(r, feld, mandant, o) {
     const pf = `${feld}.positionen[${j}]`;
     if (p.paketId === undefined) {
       if (/branchenpaket/i.test(p.text)) return fehler(RECHNUNG_CODE.PAKET, "Eine Paketposition braucht die Paketkennung.", pf);
-      if ((pilotD07 || regulaerTestD07) && !ohneBetrag(p.betrag)) {
+      if ((pilotD07 || regulaerTestD07) && (!ohneBetrag(p.betrag) || !ohneBetrag(p.einzel))) {
         const bereinigt = String(p.text || "").trim();
-        if (pilotD07 && (GRUNDTARIF_TEXT_RE.test(bereinigt) || INTELLIGENCE_TEXT_RE.test(bereinigt))) {
-          return fehler(RECHNUNG_CODE.PAKET, "Im Pilotzeitraum wird kein Grundtarif und kein Intelligence-Paket berechnet.", pf);
+        if (pilotD07 && (GRUNDTARIF_TEXT_RE.test(bereinigt) || INTELLIGENCE_TEXT_RE.test(bereinigt) || PILOT_ZUSATZ_TEXT_RE.test(bereinigt))) {
+          return fehler(RECHNUNG_CODE.PAKET, "Im Pilotzeitraum werden Grundtarif, Intelligence-Paket, Zusatzplaner, Zusatzbetriebsleiter und Zusatzstandorte nicht berechnet.", pf);
         }
         if (regulaerTestD07 && GRUNDTARIF_TEXT_RE.test(bereinigt)) {
           return fehler(RECHNUNG_CODE.PAKET, "In der regulären Testphase wird kein Grundtarif berechnet.", pf);

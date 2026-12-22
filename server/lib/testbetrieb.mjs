@@ -17,6 +17,7 @@ function tagZuUtcMs(tag) {
   const j = Number(m[1]);
   const mo = Number(m[2]);
   const t = Number(m[3]);
+  if (j < 2000 || j > 2999 || mo < 1 || mo > 12 || t < 1) return null;
   const ms = Date.UTC(j, mo - 1, t);
   const d = new Date(ms);
   if (d.getUTCFullYear() !== j || d.getUTCMonth() !== mo - 1 || d.getUTCDate() !== t) return null;

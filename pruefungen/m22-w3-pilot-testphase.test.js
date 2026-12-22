@@ -152,6 +152,10 @@ describe("W3-Core § 11 D-07: testbetrieb.mjs (Konstanten & reine Hilfsfunktione
     expect(testphaseTagAusDatum("2027-01-10", "2027-01-09")).toBe(0);
     expect(testphaseTagAusDatum("2027-02-30", "2027-03-01")).toBeNull();
     expect(testphaseTagAusDatum("2027-01-01", "")).toBeNull();
+    expect(testphaseTagAusDatum("1999-12-31", "2000-01-01")).toBeNull();
+    expect(testphaseTagAusDatum("3000-01-01", "3000-01-02")).toBeNull();
+    expect(testphaseTagAusDatum("2000-01-01", "2000-01-01")).toBe(1);
+    expect(testphaseTagAusDatum("2999-12-30", "2999-12-31")).toBe(2);
 
     expect(testphaseZustand({ istPilot: true, tagNr: 1 })).toMatchObject({ aktiv: true, abgelaufen: false, restTage: 59, automatischeUmwandlung: false });
     expect(testphaseZustand({ istPilot: true, tagNr: 60 })).toMatchObject({ aktiv: true, abgelaufen: false, restTage: 0, automatischeUmwandlung: false });
@@ -277,6 +281,52 @@ describe("W3-Core § 11 D-07 A: Ausgewählte Pilotunternehmen (Tage 1, 60, 61)",
     /* Enterprise 599 + 2 Zusatzplaner (58) + 1 Zusatzstandort (49) + Krankenhaus Rest (50) + Industrie inkl. (0) + Sicherheit (99) + smart (49) = 904 */
     expect(umgewandelt.gesamt).toBe(904);
   });
+
+  it("Review-Regression: { testbetrieb: true, istPilot: true } ohne Tag/Startdatum ist strikt fail-closed; separatePostenBetrag umfasst Add-on & Support; sonderpreis umgeht D-07 nicht", () => {
+    const ohneDatum = preisRechnen(V27, { ...pilotBasis, testbetrieb: true, istPilot: true });
+    expect(ohneDatum.testbetrieb).toBe(false);
+    expect(ohneDatum.testphase).toMatchObject({ modus: "pilot", aktiv: false, abgelaufen: false, tagNr: null, restTage: null, status: "inaktiv" });
+    expect(ohneDatum.gesamt).toBe(904);
+
+    const mitDatum = preisRechnen(V27, {
+      ...pilotBasis,
+      testbetrieb: true,
+      istPilot: true,
+      testphaseStartDatum: "2027-01-01",
+      stichtag: "2027-03-01",
+    });
+    expect(mitDatum.testphase).toMatchObject({ modus: "pilot", aktiv: true, tagNr: 60, restTage: 0 });
+    expect(mitDatum.gesamt).toBe(0);
+
+    const mitAddonSupport = preisRechnen(V27, {
+      ...pilotBasis,
+      addons: ["branding"],
+      support: "premium",
+      creditNachbuchungen: [{ id: "nach_500", menge: 1 }],
+      einmalig: [
+        { art: "einrichtung", id: "enterpriseAb", text: "Einrichtung Enterprise", betrag: 1499 },
+        { art: "migration", id: "fremdsystem_migration", text: "Datenmigration", betrag: 799 },
+        { art: "sonderleistung", id: "sonder_1", text: "Sonderleistung", betrag: 249 },
+      ],
+      testphase: { istPilot: true, tagNr: 1 },
+    });
+    expect(mitAddonSupport.gesamt).toBe(49 + 149 + 15 + 1499 + 799 + 249);
+    expect(mitAddonSupport.testphase.separatePostenBetrag).toBe(mitAddonSupport.gesamt);
+    expect(postenAusPreisRechnung(mitAddonSupport).reduce((a, p) => a + p.betragEuro, 0)).toBe(mitAddonSupport.gesamt);
+
+    /* sonderpreis darf D-07-Filter weder für Grundtarif noch für Intelligence umgehen und verliert separate Posten nicht */
+    const sonderPilot = postenAusPreisRechnung(mitAddonSupport, {
+      anteil: 0.5,
+      sonderpreis: { bezeichnung: "Individuelle Vereinbarung", betrag: 777 },
+    });
+    expect(sonderPilot.some((p) => p.art === "grundtarif" || p.art === "intelligence")).toBe(false);
+    expect(sonderPilot.map((p) => [p.art, p.betragEuro])).toEqual([
+      ["creditNachbuchung", 15],
+      ["einrichtung", 1499],
+      ["migration", 799],
+      ["services", 249],
+    ]);
+  });
 });
 
 describe("W3-Core § 11 D-07 B: Reguläre Neukunden-Testphase (Tage 1, 30, 31)", () => {
@@ -400,6 +450,31 @@ describe("W3-Core § 11 D-07: rechnungsausgang.mjs (Pilot 2027, Regulär 2027, h
       { text: "Branchenpaket Pflege", menge: "1×", einzel: "49,00 €", betrag: "49,00 €", paketId: "pflege" },
     ], 49);
     expect(rechnungenPruefen([rgPaket], [], { mandanten: [mPilot], heute: HEUTE, jetzt: JETZT }).fehler?.code).toBe(RECHNUNG_CODE.PAKET);
+
+    /* Review-Regression: baueRechnung()-Wortlaut „Grundgebühr …“, Einzelbetrag != 0 trotz betrag 0, Zusatzplaner/-BL/-Standort */
+    for (const pos of [
+      { text: "Grundgebühr Enterprise", menge: "6 Planer, 4 Standorte inklusive", einzel: "599,00 €", betrag: "599,00 €" },
+      { text: "Grundgebühr Enterprise (Pilotfreiphase)", menge: "1×", einzel: "599,00 €", betrag: "0,00 €" },
+      { text: "Grundpreis Basis", menge: "1×", einzel: "89,00 €", betrag: "89,00 €" },
+      { text: "Tarif Enterprise", menge: "1×", einzel: "599,00 €", betrag: "599,00 €" },
+      { text: "2 zusätzliche Planer-Zugänge", menge: "", einzel: "29,00 €", betrag: "58,00 €" },
+      { text: "Zusätzliche Planer", menge: "1×", einzel: "29,00 €", betrag: "29,00 €" },
+      { text: "Zusätzliche Betriebsleiter", menge: "1×", einzel: "39,00 €", betrag: "39,00 €" },
+      { text: "Zusätzliche Standorte", menge: "1×", einzel: "49,00 €", betrag: "49,00 €" },
+      { text: "Standort über dem Kontingent", menge: "25 Personen", einzel: "49,00 €", betrag: "49,00 €" },
+    ]) {
+      const netto = pos.betrag === "0,00 €" ? 0 : Number(pos.betrag.replace(/[^0-9,]/g, "").replace(",", "."));
+      const res = rechnungenPruefen([rechnung(mPilot.id, [pos], netto)], [], { mandanten: [mPilot], heute: HEUTE, jetzt: JETZT });
+      expect(res.fehler?.code, pos.text).toBe(RECHNUNG_CODE.PAKET);
+    }
+
+    /* Review-Regression: keine False-Positives bei manuellen Sonderleistungen */
+    const rgSonder = rechnung(mPilot.id, [
+      { text: "Tarif Beratung", menge: "1×", einzel: "119,00 €", betrag: "119,00 €" },
+      { text: "Intelligence Einrichtung", menge: "1×", einzel: "299,00 €", betrag: "299,00 €" },
+      { text: "Grundtarif-Schulung", menge: "1×", einzel: "249,00 €", betrag: "249,00 €" },
+    ], 667);
+    expect("fehler" in rechnungenPruefen([rgSonder], [], { mandanten: [mPilot], heute: HEUTE, jetzt: JETZT })).toBe(false);
   });
 
   it("Regulär 2027: Grundtarif abgewiesen; gebuchtes Paket, Intelligence, Standort, Planer & Support erlaubt", () => {
@@ -422,6 +497,11 @@ describe("W3-Core § 11 D-07: rechnungsausgang.mjs (Pilot 2027, Regulär 2027, h
       { text: "Grundtarif Basis", menge: "1×", einzel: "89,00 €", betrag: "89,00 €" },
     ], 89);
     expect(rechnungenPruefen([rgGrund], [], { mandanten: [mTest], heute: HEUTE, jetzt: JETZT }).fehler?.code).toBe(RECHNUNG_CODE.PAKET);
+
+    const rgGrundgebuehr = rechnung(mTest.id, [
+      { text: "Grundgebühr Basis", menge: "2 Planer, 1 Standort inklusive", einzel: "89,00 €", betrag: "89,00 €" },
+    ], 89);
+    expect(rechnungenPruefen([rgGrundgebuehr], [], { mandanten: [mTest], heute: HEUTE, jetzt: JETZT }).fehler?.code).toBe(RECHNUNG_CODE.PAKET);
   });
 
   it("Historischer Pilot 2026-12-11 bleibt unverändert kompatibel (Grundtarif 299 € zulässig)", () => {

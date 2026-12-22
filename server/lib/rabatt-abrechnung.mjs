@@ -69,18 +69,42 @@ export function postenAusPreisRechnung(rechnung, { anteil = 1, sonderpreis = nul
   const aus = [];
 
   if (sonderpreis && typeof sonderpreis === "object" && Number.isFinite(Number(sonderpreis.betrag))) {
-    aus.push({
-      text: String(sonderpreis.bezeichnung || "Individuelle Vereinbarung"),
-      art: "grundtarif",
-      betragEuro: anteiligEuro(Math.max(0, Number(sonderpreis.betrag)), anteil),
-    });
-    for (const p of rohPosten) {
-      if (!p || (p.art !== "intelligence" && p.art !== "creditZusatzpaket")) continue;
+    const tpBlockiertGrund = Boolean(
+      tp && (
+        (tp.aktiv && tp.grundtarifKostenlos)
+        || (tp.abgelaufen && tp.status !== "umgewandelt")
+        || rohPosten.some((p) => p && p.art === "grund" && (p.kostenlosDurchTestphase || p.nichtAutomatischUmgewandelt))
+      ),
+    );
+    if (!tpBlockiertGrund) {
       aus.push({
-        text: p.art === "intelligence" ? String(p.text || "Intelligence") : `Zusatzcredits (${p.credits || 0} Credits)`,
-        art: p.art,
-        betragEuro: anteiligEuro(p.betrag, anteil),
+        text: String(sonderpreis.bezeichnung || "Individuelle Vereinbarung"),
+        art: "grundtarif",
+        betragEuro: anteiligEuro(Math.max(0, Number(sonderpreis.betrag)), anteil),
       });
+    }
+    for (const p of rohPosten) {
+      if (!p || typeof p !== "object") continue;
+      if (tp && (p.kostenlosDurchTestphase || p.nichtAutomatischUmgewandelt)) continue;
+      if (p.art === "intelligence" || p.art === "creditZusatzpaket") {
+        aus.push({
+          text: p.art === "intelligence" ? String(p.text || "Intelligence") : `Zusatzcredits (${p.credits || 0} Credits)`,
+          art: p.art,
+          betragEuro: anteiligEuro(p.betrag, anteil),
+        });
+      } else if (p.art === "creditNachbuchung") {
+        aus.push({
+          text: String(p.text || `KI-Nachbuchung (${p.credits || 0} Credits)`),
+          art: "creditNachbuchung",
+          betragEuro: anteiligEuro(p.betrag, 1),
+        });
+      } else if (p.art === "einrichtung" || p.art === "migration" || p.art === "services" || p.art === "sonderposition") {
+        aus.push({
+          text: String(p.text || p.art),
+          art: p.art,
+          betragEuro: anteiligEuro(p.betrag, p.einmalig === true ? 1 : anteil),
+        });
+      }
     }
     return aus;
   }
