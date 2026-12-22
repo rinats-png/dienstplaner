@@ -30,8 +30,14 @@ export function modulQualScore(m, p, d, da, { qualGueltig, heute, module = BRANC
   const qualOk = (qid) => (typeof qualGueltig === "function" ? qualGueltig(m, p, qid, tag) : false);
 
   // Pflege: Qualifikationsniveau (pflegeNiveaus)
+  // Kanonisches Schema (modul-pflegequal.mjs): n.gruppe === "fachkraft".
+  // Ist n.gruppe gesetzt, entscheidet ausschließlich dieses Feld; Fallback nur für Altbestand ohne n.gruppe.
   if ((aktiv ? aktiv.pflegeAn : modulAktiv(m, "pflegequal", module)) && Array.isArray(m.pflegeNiveaus)) {
-    const fachNiveaus = m.pflegeNiveaus.filter((n) => istObjekt(n) && (n.niveau === "fachkraft" || n.stufe === "fachkraft" || n.istFachkraft === true));
+    const fachNiveaus = m.pflegeNiveaus.filter((n) => istObjekt(n) && (
+      typeof n.gruppe === "string"
+        ? n.gruppe === "fachkraft"
+        : (n.niveau === "fachkraft" || n.stufe === "fachkraft" || n.istFachkraft === true)
+    ));
     const qualIds = fachNiveaus.flatMap((n) => (Array.isArray(n.qualifikationen) ? n.qualifikationen : (n.qualId ? [n.qualId] : [])));
     if (qualIds.some(qualOk)) { punkte += 18; gruende.push("Pflege-Fachkraftniveau erfüllt"); }
   }
