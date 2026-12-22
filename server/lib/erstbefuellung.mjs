@@ -57,7 +57,7 @@ export const VORLAGEN = ["leer", "test", "demo"];
 export function vorlageBestand(vorlage, { raum, name, branche, land } = {}) {
   if (vorlage === "test")
     return baueLeerenBetrieb({ name: name || "Testbetrieb", branche: branche || "sonstiges",
-      land: land || "HE", raum });
+      land: land || "HE", raum, tarif: "basis" });
   if (vorlage === "leer")
     return baueLeerenBetrieb({ name: name || "Neuer Betrieb", branche: branche || "sonstiges",
       land: land || "HE", raum });

@@ -155,6 +155,7 @@ export async function testbetriebAnlegen(store, { name, branche, email, land,
     name: /** @type {string} */ (name), branche,
     email: /** @type {string} */ (email), land,
     raum: kennung, laeuftAb: laeuftAb.toISOString(), selbstAngelegt: true,
+    tarif: "basis",
   });
   /* ANW-T01-1: Das Stundenkonto eines neuen Betriebs beginnt mit der Anlage — kein Soll für die Zeit davor
      (stundenkonto-beginn.mjs). Verschieben kann es die Leitung (rechte.mjs kontobeginnZusammen). Hier und nicht in

@@ -28,7 +28,7 @@ Dann gibt es zwei Wege:
 |---|---|---|
 | 1 | `server/lib/` accountanmeldung, arbeitssitzung, betreiber-zweifaktor, kontofaktor-benachrichtigung, kontowiederherstellung-zugang, passwortzuruecksetzen, verlustbenachrichtigung | kein Risiko |
 | 2 | `server/lib/` aufraeumen, provisionierung, registrierung-lage | kein Risiko |
-| 3 | `server/lib/` branchenkatalog, branchenmodule, modul-altwege, modul-posten | kein Risiko |
+| 3 | `server/lib/` branchenkatalog, branchenmodule, modul-altwege, modul-posten, paketstand (Stand 2026-12-22: `modulGebucht`/`modulAktiv` prüfen `!paketGekuendigtZum` direkt über `paketstand.mjs`) | kein Risiko |
 | 4 | `src/ansichten/` korrekturen.jsx, korrekturoffene.jsx | kein Risiko |
 
 Begründung für alle vier:
