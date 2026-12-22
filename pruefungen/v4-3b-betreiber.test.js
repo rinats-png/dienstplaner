@@ -200,7 +200,7 @@ const NACHTRAG_PREISQUELLE = {
 const NACHTRAG_RECHNER_1219 = {
   datei: "src/ansichten/mandantenrechner.jsx",
   basis: "350fd310a62aee0ed3bad1506ebb70fcff67444c70793dae93d91b958eaa8c83",
-  neu: "6f729c8527467551472a04c865307462f7f7e3ceb622939f93f655cebe336a49",
+  neu: "9ebb42ad76633f52e66758811b692d9df5413048a28708964f08b38c5576d634",
 };
 /* Nachtrag CRYSTAL-R8 R2a/W12 (20.12.2026): selbststarts.jsx A11y & 320px-Reflow (0 Farb-/Formliterale). */
 const NACHTRAG_SELBSTSTARTS_W12 = {

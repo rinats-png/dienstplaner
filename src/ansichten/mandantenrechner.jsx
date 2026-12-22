@@ -166,7 +166,7 @@ export function Mandantenrechner({ db }) {
               <div style={{ fontSize: 12, color: C.dimmer, marginTop: 12, lineHeight: 1.5 }}>
                 {a.stufe.id === "individual"
                   ? "Umfang, Planer-Zugänge, Standorte und Branchenpakete nach Vereinbarung"
-                  : leistungenAnzeige(a.stufe.leistungen, undefined, undefined, a.stufe.paketeFrei ?? 0).slice(0, 3).join(" · ")}
+                  : leistungenAnzeige(a.stufe.leistungen, undefined, undefined, a.stufe.paketeFrei).slice(0, 3).join(" · ")}
               </div>
             </Card>);
         })}
