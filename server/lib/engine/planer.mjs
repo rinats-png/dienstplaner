@@ -308,6 +308,8 @@ function eingabeFehler(m, ym, opt) {
   if (opt.zuege !== undefined && !ganz(opt.zuege, 0, PLANER_GRENZE.zuege)) return "Zahl der Züge ungültig";
   if (opt.startwert !== undefined && !ganz(opt.startwert, 0, 4294967295)) return "Startwert ungültig";
   if (opt.maxProPerson !== undefined && !ganz(opt.maxProPerson, 1, PLANER_GRENZE.maxProPerson)) return "Höchstzahl je Person ungültig";
+  if (opt.maxEinteilungen !== undefined && !ganz(opt.maxEinteilungen, 0, PLANER_EINTEILUNGEN_HOECHST)) return "Höchstzahl der Einteilungen ungültig";
+  if (opt._maxEinteilungen !== undefined && !ganz(opt._maxEinteilungen, 0, PLANER_EINTEILUNGEN_HOECHST)) return "Höchstzahl der Einteilungen ungültig";
   if (opt.vorgabenAufwand !== undefined && !ganz(opt.vorgabenAufwand, 0, VORGABEN_WIRKUNG_GRENZE.aufwand)) return "Budget der Vorgaben ungültig";
   if (opt.planbefundAufwand !== undefined && !ganz(opt.planbefundAufwand, 0, PLANER_GRENZE.planbefundAufwand)) return "Aufwand der Planbefunde ungültig";
   if (opt.tauschRechnungen !== undefined && !ganz(opt.tauschRechnungen, 0, TAUSCH_GRENZE.rechnungen)) return "Rechengrenze des Tauschens ungültig";
@@ -361,13 +363,13 @@ export { verdraengt };
 
 function neuesBranchenVorab() {
   return {
-    bdIndexByM: new Map(),
-    rotationByM: new Map(),
-    pflegeIdxByM: new Map(),
-    anlagenIdxByM: new Map(),
-    anlagenBedarfByMD: new Map(),
-    maschinenIdxByM: new Map(),
-    aktivByM: new Map(),
+    bdIndexByM: new WeakMap(),
+    rotationByM: new WeakMap(),
+    pflegeIdxByM: new WeakMap(),
+    anlagenIdxByM: new WeakMap(),
+    anlagenBedarfByMD: new WeakMap(),
+    maschinenIdxByM: new WeakMap(),
+    aktivByM: new WeakMap(),
   };
 }
 
@@ -532,7 +534,7 @@ const tagesLuecke = (bes) => Object.values(bes).reduce((s, b) => s + Math.max(0,
  * Eigener Planer für einen Monat (erste Scheibe). Rein; wirft nur bei Programmfehlern der Prüfwege.
  * @param {any} m Betriebsstand
  * @param {string} ym Monat JJJJ-MM
- * @param {{ freigabe?: boolean, sollOrientiert?: boolean, mehrarbeit?: number, aggregate?: boolean, bloecke?: boolean, tauschen?: boolean, tauschRechnungen?: number, zuege?: number, startwert?: number, aufwand?: number, maxProPerson?: number, vorgabenAufwand?: number, planbefundAufwand?: number, gewichte?: any, heuteTag?: string, fortschritt?: (s: { phase: string, erledigt: number, gesamt: number }) => void, diagnose?: (s: any) => void }} [opt]
+ * @param {{ freigabe?: boolean, sollOrientiert?: boolean, mehrarbeit?: number, aggregate?: boolean, bloecke?: boolean, tauschen?: boolean, tauschRechnungen?: number, zuege?: number, startwert?: number, aufwand?: number, maxProPerson?: number, maxEinteilungen?: number, _maxEinteilungen?: number, vorgabenAufwand?: number, planbefundAufwand?: number, gewichte?: any, heuteTag?: string, fortschritt?: (s: { phase: string, erledigt: number, gesamt: number }) => void, diagnose?: (s: any) => void }} [opt]
  *   `fortschritt` (B-4, nur Anzeige): erhält Phase und Aufwandsverbrauch (höchstens etwa hundert Meldungen je Lauf); wirkt nie auf das Ergebnis.
  *   `diagnose` (nur Prüfungen und Messung, Soll-Modus): erhält am Ende einmal `{ takt: { aufbau, ergebnis, abgelehnt }, gezielt: { ketten, tausche, versuche, uebernommen } }`; wirkt nie auf das Ergebnis.
  */
@@ -575,8 +577,10 @@ export function planeVorschlag(m, ym, opt = {}) {
   const part = einheitenPartitionPruefen(m, ym, tage, o, angeboten, PLANER_STANDARD.aufwand);
   if (part) {
     const melderPart = typeof o.fortschritt === "function" ? o.fortschritt : null;
-    return planeVorschlagPartitioniert(m, ym, o, part, angeboten, startwert, grenze, melderPart, (mTeil, optTeil) => planeVorschlag(mTeil, ym, { ...optTeil, heuteTag }));
+    const maxPart = o.maxEinteilungen !== undefined ? o.maxEinteilungen : null;
+    return planeVorschlagPartitioniert(m, ym, o, part, angeboten, startwert, grenze, melderPart, (mTeil, optTeil) => planeVorschlag(mTeil, ym, { ...optTeil, heuteTag }), maxPart);
   }
+  const teilHoechst = o._maxEinteilungen !== undefined ? o._maxEinteilungen : (o.maxEinteilungen !== undefined ? o.maxEinteilungen : PLANER_EINTEILUNGEN_HOECHST);
   /* Fachkraftquote (Kopf): Dienstarten mit wirkender Quote; leer ⇒ alle Hilfen unten ändern nichts. */
   const qInfo = fachkraftQuoteDienste(m);
   const quoteAn = qInfo.size > 0;
@@ -1336,7 +1340,7 @@ export function planeVorschlag(m, ym, opt = {}) {
         if (!leisten(aufbauInPlaceDirekt ? besKostenAufbau(d) : besKosten(stand, d), eigene.size)) { gekappt.set(`${d}|${da.id}`, "aufwand"); return; }
         const b = besetzung(stand, d)[da.id];
         if (!zuFuellenS(d, da, b, anteil)) return;
-        if (eigene.size >= PLANER_EINTEILUNGEN_HOECHST) { gekappt.set(`${d}|${da.id}`, "aufwand"); return; }   // mehr nimmt keine Übernahme an
+        if (eigene.size >= PLANER_EINTEILUNGEN_HOECHST || eigene.size >= teilHoechst) { gekappt.set(`${d}|${da.id}`, "aufwand"); return; }   // mehr nimmt keine Übernahme an
         if (!leisten(P, eigene.size + 1)) { gekappt.set(`${d}|${da.id}`, "aufwand"); return; }
         /* Soll-Modus: fehlt nur noch eine Qualifikation (Kopfzahl erreicht), hilft nur, wer eine der fehlenden mitbringt — sonst wüchse die
            Besetzung über den Bedarf, ohne die Lücke zu schließen, und verbrauchte das Soll anderer Tage. */
@@ -1373,7 +1377,7 @@ export function planeVorschlag(m, ym, opt = {}) {
         if (!p) { gekappt.set(`${d}|${da.id}`, versuche ? "verdraengung" : grundV); return; }
         /* Block: dieselbe Person an den folgenden Tagen, solange dort eine Lücke ist und sie einsetzbar ist (kein halber Schritt: Kosten vorab). */
         for (const t of block || []) {
-          if (eigene.size >= PLANER_EINTEILUNGEN_HOECHST || !leisten(3 * P + 1, eigene.size + 1)) break;
+          if (eigene.size >= PLANER_EINTEILUNGEN_HOECHST || eigene.size >= teilHoechst || !leisten(3 * P + 1, eigene.size + 1)) break;
           const bt = besetzung(stand, t)[da.id];
           /* Einheitenmodus: der Block läuft nur weiter, solange die Person am Folgetag für ihre Einheit (Springer: für die Einheiten) in Frage kommt. */
           const kt = eAn && ER.traegt(da.id, t) ? ER.passt(stand, p, t, da.id, anteil, poolAn, fkReserve) : EINHEIT_PASST.betrieb;
@@ -1522,7 +1526,7 @@ export function planeVorschlag(m, ym, opt = {}) {
       jeP2[p.id] += 1;
       let q = null;
       const bE = besetzung(s1, E.datum)[daE.id];
-      if (stelleOffen(s1, E.datum, daE, bE) && eigene.size < PLANER_EINTEILUNGEN_HOECHST) {
+      if (stelleOffen(s1, E.datum, daE, bE) && eigene.size < PLANER_EINTEILUNGEN_HOECHST && eigene.size < teilHoechst) {
         const kand = quoteAuswahl(bE, wunschReihung(E.datum, ersatzVorschlaege(s1, E.datum, daE.id, ctx).filter((x) => x.moeglich && x.person.id !== p.id && (jeP2[x.person.id] || 0) < hoechst(x.person.id)
           && einheitFrei(s1, x.person, E.datum, daE)
           && (!tageJe || taktHaelt(tageJe, x.person.id, E.datum, undefined)))));
@@ -1583,7 +1587,7 @@ export function planeVorschlag(m, ym, opt = {}) {
       for (const da of angeboten) {
         /* Je Stelle so oft, wie Personen fehlen (Terminierung über `schutz` und die Versuche). */
         for (let schutz = 0; schutz < P && !ende; schutz++) {
-          if (eigene.size >= PLANER_EINTEILUNGEN_HOECHST) { ende = true; break; }
+          if (eigene.size >= PLANER_EINTEILUNGEN_HOECHST || eigene.size >= teilHoechst) { ende = true; break; }
           if (!leisten(besKosten(stand, d) + P, eigene.size + 1)) { ende = true; break; }
           const b = besetzung(stand, d)[da.id];
           if (!stelleOffen(stand, d, da, b)) break;

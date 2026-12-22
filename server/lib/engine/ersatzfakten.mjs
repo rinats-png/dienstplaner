@@ -110,13 +110,13 @@ export function ersatzKandidaten(m, d, dienstId, opt) {
   const direktMax = opt && opt.internPool === ERSATZ_DIREKT_POOL_INTERN ? DIREKT_POOL_MAX : KANDIDATEN_MAX;
   const daById = daByIdFuer(m);
   const branchenVorab = {
-    bdIndexByM: new Map(),
-    rotationByM: new Map(),
-    pflegeIdxByM: new Map(),
-    anlagenIdxByM: new Map(),
-    anlagenBedarfByMD: new Map(),
-    maschinenIdxByM: new Map(),
-    aktivByM: new Map(),
+    bdIndexByM: new WeakMap(),
+    rotationByM: new WeakMap(),
+    pflegeIdxByM: new WeakMap(),
+    anlagenIdxByM: new WeakMap(),
+    anlagenBedarfByMD: new WeakMap(),
+    maschinenIdxByM: new WeakMap(),
+    aktivByM: new WeakMap(),
   };
   for (const k of ersatzVorschlaege(m, d, dienstId, undefined, { vorgabenBudget, nachtraege, daById, branchenVorab })) {
     /* Die Einsatzprüfung sieht bei geteilten Nachbardiensten nur den ersten Abschnitt: Wer dadurch nur scheinbar genug Ruhe hat,

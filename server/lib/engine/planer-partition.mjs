@@ -392,11 +392,15 @@ function teilBetriebBauen(m, part, idx) {
  * @param {number} grenze
  * @param {((s: { phase: string, erledigt: number, gesamt: number }) => void) | null} melder
  * @param {(mTeil: any, optTeil: any) => any} runTeil
+ * @param {number | null} [maxEinteilungen] optionale globale Obergrenze eigener Einteilungen über alle Partitionen
  */
-export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwert, grenze, melder, runTeil) {
+export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwert, grenze, melder, runTeil, maxEinteilungen = null) {
   const n = part.teile.length;
   const gesamtGrenze = n * grenze;
   const daIndex = new Map(m.dienstarten.map((da, idx) => [da.id, idx]));
+  const capAktiv = typeof maxEinteilungen === "number" && Number.isInteger(maxEinteilungen) && maxEinteilungen >= 0;
+  let teileAusgefuehrt = 0;
+  let gekapptGlobal = false;
 
   /* W18B-B3: Teilergebnisse sofort streamend aggregieren, damit keine n großen r-Objekte (inkl. r.abweichungen) im Heap verbleiben. */
   const gesetzt = [];
@@ -431,6 +435,13 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
   const twGesamt = { erfuellt: 0, nichtErfuellt: 0, nichtBewertbar: 0 };
 
   for (let i = 0; i < n; i++) {
+    const restHoechst = capAktiv ? Math.max(0, maxEinteilungen - gesetzt.length) : null;
+    if (capAktiv && restHoechst === 0) {
+      gekapptGlobal = true;
+      ausgeschoepftIrg = true;
+      break;
+    }
+    teileAusgefuehrt++;
     const mTeil = teilBetriebBauen(m, part, i);
     const basisErledigt = i * grenze;
     const teilMelder = melder
@@ -438,7 +449,9 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
           try { melder({ phase: s.phase, erledigt: basisErledigt + Math.min(grenze, Number(s.erledigt) || 0), gesamt: gesamtGrenze }); } catch { /* nur Anzeige */ }
         }
       : undefined;
-    const r = runTeil(mTeil, { ...opt, _ohnePartition: true, einheitenPartition: false, aufwand: grenze, ...(teilMelder ? { fortschritt: teilMelder } : {}) });
+    const optTeil = { ...opt, _ohnePartition: true, einheitenPartition: false, aufwand: grenze, ...(capAktiv ? { _maxEinteilungen: restHoechst } : {}), ...(teilMelder ? { fortschritt: teilMelder } : {}) };
+    delete optTeil.maxEinteilungen;
+    const r = runTeil(mTeil, optTeil);
     if (!r || r.status !== "ok") {
       const basisErgebnis = r && typeof r === "object"
         ? r
@@ -477,6 +490,11 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
     ursachenUnvollstGes += Number(r.ursachenUnvollstaendig) || 0;
 
     for (const g of r.gesetzt || []) {
+      if (capAktiv && gesetzt.length >= maxEinteilungen) {
+        gekapptGlobal = true;
+        ausgeschoepftIrg = true;
+        break;
+      }
       gesetzt.push(g);
       abweichungen[`${g.personId}|${g.datum}`] = g.dienstId;
     }
@@ -561,6 +579,13 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
     }
 
     for (const x of r.vorgabenNichtImPlan || []) if (!nipMap.has(x.vorgabeId)) nipMap.set(x.vorgabeId, x);
+    if (capAktiv && gesetzt.length >= maxEinteilungen) {
+      if (i < n - 1) {
+        gekapptGlobal = true;
+        ausgeschoepftIrg = true;
+      }
+      break;
+    }
   }
 
   /* Rangvektor-Fail-Closed erst nach dem vollständigen Lauf, damit spätere status !== "ok"-Abbrüche Vorrang behalten. */
@@ -576,7 +601,7 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
       rang: null,
       nichtBewertet: ["verteilung", "wunsch"],
       verteilung: null,
-      partition: { art: "einheiten", teile: n, personen: m.personen.length },
+      partition: { art: "einheiten", teile: n, personen: m.personen.length, ...(gekapptGlobal ? { gekappt: true } : {}) },
       aufwand: {
         grenze: gesamtGrenze,
         jeEinheit: grenze,
@@ -624,8 +649,8 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
   if (rang.verteilung === null) nb.add("verteilung");
   if (rang.wunsch === null) nb.add("wunsch");
 
-  /* Kapazität aggregieren (nur wenn in jeder Teilplanung berechnet). */
-  const kapazitaet = kapAlle && n > 0
+  /* Kapazität aggregieren (nur wenn in jeder ausgeführten Teilplanung berechnet). */
+  const kapazitaet = kapAlle && teileAusgefuehrt > 0
     ? { fehltVorher: kapFehltVorher, bisSoll: kapBisSoll, hoechstens: kapHoechstens }
     : (n === 0 ? { fehltVorher: 0, bisSoll: 0, hoechstens: 0 } : null);
 
@@ -681,7 +706,7 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
     ...(mehrarbeit ? { mehrarbeit } : {}),
     ...(einheiten ? { einheiten } : {}),
     ...(gewichte ? { gewichte } : {}),
-    partition: { art: "einheiten", teile: n, personen: m.personen.length },
+    partition: { art: "einheiten", teile: n, personen: m.personen.length, ...(gekapptGlobal ? { gekappt: true } : {}) },
     aufwand: {
       grenze: gesamtGrenze,
       jeEinheit: grenze,
