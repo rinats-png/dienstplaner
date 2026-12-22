@@ -45,6 +45,7 @@ import {
   istNullEuroRechnung,
 } from "../server/lib/rabatt-abrechnung.mjs";
 import { rechnungenPruefen, RECHNUNG_CODE } from "../server/lib/rechnungsausgang.mjs";
+import { baueRechnung, demobestand } from "../src/lib/fachlogik.js";
 import { SELBSTBUCHUNG_FREIGEGEBEN } from "../server/lib/selbstbuchung.mjs";
 import { oeffentlichenSnapshotErstellen } from "../server/lib/preisverwaltung.mjs";
 import { FREIGEGEBENER_STAND } from "../server/lib/einwilligung.mjs";
@@ -562,5 +563,43 @@ describe("W3-Core § 11 D-07 C: Bestandsschutz historischer Versionen & Schutzgr
     expect(preisversion(V27).support.find((s) => s.id === "priority")?.aktiv).toBe(false);
     expect(preisversion(V27).intelligence.every((t) => t.apiBudget === null)).toBe(true);
     expect(FREIGEGEBENER_STAND).toBeNull();
+  });
+
+  it("baueRechnung()-Parität (§ 11 D-07): reguläre Testphase ab 2026-12-21 berechnet keinen Grundtarif (inkl. Jahresvorauszahlung & Zusatzplaner)", () => {
+    const db = demobestand();
+    const basisTest = {
+      ...db.mandanten.find((m) => m.status === "test"),
+      preisversion: V27,
+      preisgestaltung: { jahresvorauszahlung: { ab: "2027-01-01" } },
+      personen: [],
+      pakete: [],
+    };
+    const rgNull = baueRechnung({ ...db, mandanten: [basisTest] }, basisTest, "2027-03");
+    expect(rgNull.netto).toBe(0);
+    expect(rgNull.rabattBetrag).toBe(0);
+    expect(rgNull.steuer).toBe(0);
+    expect(rgNull.brutto).toBe(0);
+    expect(rgNull.positionen[0]).toMatchObject({
+      text: "Grundgebühr Basis (Testphase kostenlos)",
+      einzel: "0,00\u00a0€",
+      betrag: "0,00\u00a0€",
+    });
+    expect(rgNull.positionen.some((p) => /Jahresvorauszahlung/.test(p.text))).toBe(false);
+    expect("fehler" in rechnungenPruefen([rgNull], [], { mandanten: [basisTest], heute: HEUTE, jetzt: JETZT })).toBe(false);
+
+    const mitZusatz = {
+      ...basisTest,
+      id: "m-reg-27-zusatz",
+      personen: [
+        { id: "p1", rolle: "planer", aktiv: true, zugang: true },
+        { id: "p2", rolle: "planer", aktiv: true, zugang: true },
+        { id: "p3", rolle: "planer", aktiv: true, zugang: true },
+      ],
+    };
+    const rgZusatz = baueRechnung({ ...db, mandanten: [mitZusatz] }, mitZusatz, "2027-03");
+    expect(rgZusatz.netto).toBe(26.1);
+    expect(rgZusatz.rabattBetrag).toBe(2.9);
+    expect(rgZusatz.positionen.some((p) => /Jahresvorauszahlung/.test(p.text))).toBe(true);
+    expect("fehler" in rechnungenPruefen([rgZusatz], [], { mandanten: [mitZusatz], heute: HEUTE, jetzt: JETZT })).toBe(false);
   });
 });
