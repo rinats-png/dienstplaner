@@ -1154,8 +1154,33 @@ describe("ABN-S2-a Stufe 2: bekannte Betreiberherkunft (BETREIBER_HERKUNFT, dunk
     expect((await sitzungenBeendenWenn((sit) => sit.konto === kC)).beendet).toBeGreaterThan(0);
     expect((await c.roh({}, ipC)).status, "nach Beenden der Sitzungen").toBe(429);
     expect((await a.roh({}, ipA)).status, "A unberührt").toBe(401);
-    /* Faktor von A offline zurückgesetzt (anderer Prozess: nur der Anker trägt den Widerruf) */
-    const r = await betreiberZweifaktorZuruecksetzen({ store: laden(), code: a.code });
+    /* Faktor von A offline zurückgesetzt (mit expliziter WR-4-Zweitfreigabe; anderer Prozess: nur der Anker trägt den Widerruf) */
+    const { betreiberZweifaktorId } = await import("../server/lib/betreiber-zweifaktor.mjs");
+    const { zweifaktorStand } = await import("../server/lib/zweifaktor.mjs");
+    const WR4 = await import("../server/lib/betreiber-wiederherstellung.mjs");
+    const wr4Zustand = `${wurzel}-zustand`;
+    const wr4Env = { ...process.env, CENTRIC_BETREIBER_WR4_FREIGABE: "1" };
+    const neuSA = ablageSchluessel(a.code);
+    const idA = betreiberZweifaktorId(neuSA);
+    const stA = await zweifaktorStand(laden(), idA);
+    const traegerA = { id: idA, personId: `betreiber:${neuSA}`, zugangKennung: neuSA, faktorKennung: (stA && stA.faktorKennung) || "keiner" };
+    const vpA = await WR4.wr4VertrauenspersonHinterlegen({
+      store: laden(), personId: "vp-s2a12", zugangKennung: "vp-s2a12-z", faktorId: "vp-s2a12-f",
+      verifikationsArt: "rueckruf", hinterlegtVon: "test-admin", traeger: traegerA, ms: Date.now() - 60_000, env: wr4Env, verz: wr4Zustand,
+    });
+    expect(vpA.ok, JSON.stringify(vpA)).toBe(true);
+    const fallA = await WR4.wr4FallEroeffnen({ store: laden(), traeger: traegerA, ms: Date.now() - 10_000, env: wr4Env, verz: wr4Zustand });
+    expect(fallA.ok, JSON.stringify(fallA)).toBe(true);
+    const freiA = await WR4.wr4FallFreigeben({
+      store: laden(), fallId: fallA.fallId, vpId: vpA.id,
+      bestaetigung: { zugangKennung: "vp-s2a12-z", faktorId: "vp-s2a12-f", verfahren: "rueckruf", aktenzeichen: "AZ-S2A12" },
+      ms: Date.now() - 5_000, env: wr4Env, verz: wr4Zustand,
+    });
+    expect(freiA.ok, JSON.stringify(freiA)).toBe(true);
+    const r = await betreiberZweifaktorZuruecksetzen({
+      store: laden(), code: a.code, wiederherstellungFallId: fallA.fallId, wiederherstellungToken: freiA.token,
+      jetztMs: Date.now(), env: wr4Env, verz: wr4Zustand,
+    });
     expect(r.ok, JSON.stringify(r)).toBe(true);
     expect((await a.roh({}, ipA)).status, "nach Faktorwechsel").toBe(429);
     /* Rückweg: nach dem Ende von Stufe 2 (Dienst-Deckel abgelaufen) den neuen Faktor bestätigen und anmelden */

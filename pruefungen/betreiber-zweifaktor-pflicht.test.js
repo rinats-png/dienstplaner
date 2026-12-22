@@ -21,7 +21,7 @@ const WURZEL_REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const WIRT = "127.0.0.1:3000";
 const T0 = Date.UTC(2026, 10, 6, 9, 0, 15);
 const PFEFFER = "pfeffer-pflicht-0123456789abcdef";
-let wurzel, laden, daten, schutz, Z, K, C, S;
+let wurzel, zustand, laden, daten, schutz, Z, K, C, S, WR4;
 let nr = 0;
 let jetzt = T0;
 const uhr = (ms) => { jetzt = ms; vi.setSystemTime(ms); };
@@ -73,7 +73,9 @@ beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   uhr(T0);
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-betreiber-pflicht-"));
+  zustand = await mkdtemp(path.join(tmpdir(), "centric-betreiber-pflicht-zustand-"));
   process.env.CENTRIC_DATEN = wurzel;
+  process.env.CENTRIC_ZUSTAND = zustand;
   process.env.CENTRIC_ABLAGE = "dateien";
   process.env.CENTRIC_PFEFFER = PFEFFER;
   const { getStore } = await import("../server/lib/ablage.mjs");
@@ -87,11 +89,13 @@ beforeAll(async () => {
   C = await import("../server/lib/codes.mjs");
   Z = await import("../server/lib/betreiber-zweifaktor.mjs");
   S = await import("../server/lib/sitzungen.mjs");
+  WR4 = await import("../server/lib/betreiber-wiederherstellung.mjs");
 });
 afterAll(async () => {
   vi.unstubAllEnvs();
   vi.useRealTimers();
   await rm(wurzel, { recursive: true, force: true });
+  await rm(zustand, { recursive: true, force: true });
 });
 
 describe("Schalter betreiberPflicht", () => {
@@ -225,15 +229,71 @@ describe("Auslieferung (NODE_ENV=production)", () => {
 });
 
 describe("Offline-Wiederherstellung", () => {
+  /* § 20 WR-4: Test-Helfer führt den echten Vier-Augen-Ablauf mit explizit
+     angelegter Test-Vertrauensperson aus (kein Bypass im Produktivcode!). */
+  async function wr4FreigabeFuer(betreiberCode, aktenzeichen = "AZ-TEST-WR4") {
+    const store = laden();
+    const env = { ...process.env, CENTRIC_BETREIBER_WR4_FREIGABE: "1" };
+    const neuS = C.ablageSchluessel(betreiberCode);
+    const id = Z.betreiberZweifaktorId(neuS);
+    const st = await (await import("../server/lib/zweifaktor.mjs")).zweifaktorStand(store, id);
+    const traeger = {
+      id,
+      personId: `betreiber:${neuS}`,
+      zugangKennung: neuS,
+      faktorKennung: (st && typeof st.faktorKennung === "string" && st.faktorKennung) ? st.faktorKennung : "keiner",
+    };
+    const vpZugang = `vp-zugang-${aktenzeichen}`;
+    const vpFaktor = `vp-faktor-${aktenzeichen}`;
+    const vp = await WR4.wr4VertrauenspersonHinterlegen({
+      store,
+      personId: `vp-person-${aktenzeichen}`,
+      zugangKennung: vpZugang,
+      faktorId: vpFaktor,
+      verifikationsArt: "rueckruf",
+      hinterlegtVon: "test-admin",
+      traeger,
+      ms: jetzt - 60_000,
+      env,
+      verz: zustand,
+    });
+    expect(vp.ok, JSON.stringify(vp)).toBe(true);
+    const fall = await WR4.wr4FallEroeffnen({ store, traeger, ms: jetzt - 10_000, env, verz: zustand });
+    expect(fall.ok, JSON.stringify(fall)).toBe(true);
+    const frei = await WR4.wr4FallFreigeben({
+      store,
+      fallId: fall.fallId,
+      vpId: vp.id,
+      bestaetigung: { zugangKennung: vpZugang, faktorId: vpFaktor, verfahren: "rueckruf", aktenzeichen },
+      ms: jetzt - 5_000,
+      env,
+      verz: zustand,
+    });
+    expect(frei.ok, JSON.stringify(frei)).toBe(true);
+    return { fallId: fall.fallId, token: frei.token, env };
+  }
+
   const R = "REC0-VERY-CODE";
-  it("Verlust von Authenticator und Wiederherstellungscodes: Zurücksetzen -> alte Faktoren und Sitzungen wertlos, neue Einrichtung offen", async () => {
+  it("Verlust von Authenticator und Wiederherstellungscodes: ohne WR-4 abgelehnt; mit WR-4 -> alte Faktoren und Sitzungen wertlos, neue Einrichtung offen", async () => {
     vi.stubEnv("NODE_ENV", "production");
     const alt = await einrichten(R);
     uhr(jetzt + 30_000);
     const sitz = await anmelden({ zugangscode: R, zweifaktor: code(alt.geheimnis) });
     expect(sitz.token).toBeTruthy();
 
-    const r = await Z.betreiberZweifaktorZuruecksetzen({ store: laden(), code: R });
+    /* Ohne WR-4-Zweitfreigabe: streng fail-closed abgelehnt. */
+    expect((await Z.betreiberZweifaktorZuruecksetzen({ store: laden(), code: R, verz: zustand })).ok).toBe(false);
+
+    const wr4 = await wr4FreigabeFuer(R, "AZ-REC0-1");
+    const r = await Z.betreiberZweifaktorZuruecksetzen({
+      store: laden(),
+      code: R,
+      wiederherstellungFallId: wr4.fallId,
+      wiederherstellungToken: wr4.token,
+      jetztMs: jetzt,
+      env: wr4.env,
+      verz: zustand,
+    });
     expect(r.ok, JSON.stringify(r)).toBe(true);
     expect(r.sitzungenBeendet).toBeGreaterThanOrEqual(1);
     expect(r.geheimnis).toMatch(/^[A-Z2-7]{32}$/);
@@ -273,58 +333,101 @@ describe("Offline-Wiederherstellung", () => {
   it("falscher Code, Nicht-Betreiber, gesperrter Code, fehlender Pfeffer: abgelehnt, Faktor bleibt", async () => {
     const G = "REC0-GOOD-CODE";
     const g = await einrichten(G);
-    expect((await Z.betreiberZweifaktorZuruecksetzen({ store: laden(), code: "FALS-CHER-CODE" })).ok).toBe(false);
-    expect((await Z.betreiberZweifaktorZuruecksetzen({ store: laden(), code: "" })).ok).toBe(false);
+    const wr4 = await wr4FreigabeFuer(G, "AZ-GOOD-1");
+    expect((await Z.betreiberZweifaktorZuruecksetzen({ store: laden(), code: "FALS-CHER-CODE", wiederherstellungFallId: wr4.fallId, wiederherstellungToken: wr4.token, jetztMs: jetzt, env: wr4.env, verz: zustand })).ok).toBe(false);
+    expect((await Z.betreiberZweifaktorZuruecksetzen({ store: laden(), code: "", wiederherstellungFallId: wr4.fallId, wiederherstellungToken: wr4.token, jetztMs: jetzt, env: wr4.env, verz: zustand })).ok).toBe(false);
     await konto("REC0-LEIT-UNG1", "leitung");
-    expect((await Z.betreiberZweifaktorZuruecksetzen({ store: laden(), code: "REC0-LEIT-UNG1" })).ok).toBe(false);
+    expect((await Z.betreiberZweifaktorZuruecksetzen({ store: laden(), code: "REC0-LEIT-UNG1", wiederherstellungFallId: wr4.fallId, wiederherstellungToken: wr4.token, jetztMs: jetzt, env: wr4.env, verz: zustand })).ok).toBe(false);
     await K.kontoSchreiben(laden(), C.ablageSchluessel("REC0-GESP-ERRT"), { name: "x", bestand: "betreiber-probe",
       rolle: "betreiber", gesperrt: true, angelegt: "2026-01-01T00:00:00.000Z" });
-    expect((await Z.betreiberZweifaktorZuruecksetzen({ store: laden(), code: "REC0-GESP-ERRT" })).ok).toBe(false);
+    expect((await Z.betreiberZweifaktorZuruecksetzen({ store: laden(), code: "REC0-GESP-ERRT", wiederherstellungFallId: wr4.fallId, wiederherstellungToken: wr4.token, jetztMs: jetzt, env: wr4.env, verz: zustand })).ok).toBe(false);
     delete process.env.CENTRIC_PFEFFER;
-    try { expect((await Z.betreiberZweifaktorZuruecksetzen({ store: laden(), code: G })).ok).toBe(false); }
+    try { expect((await Z.betreiberZweifaktorZuruecksetzen({ store: laden(), code: G, wiederherstellungFallId: wr4.fallId, wiederherstellungToken: wr4.token, jetztMs: jetzt, env: wr4.env, verz: zustand })).ok).toBe(false); }
     finally { process.env.CENTRIC_PFEFFER = PFEFFER; }
     uhr(jetzt + 30_000);
     const a = await anmelden({ zugangscode: G, zweifaktor: code(g.geheimnis) });
     expect(a.status, a.roh).toBe(200);
   });
 
-  it("kein Standardgeheimnis: zwei Zurücksetzungen -> zwei verschiedene Geheimnisse", async () => {
+  it("kein Standardgeheimnis: zwei Zurücksetzungen mit je eigenem WR-4-Fall -> zwei verschiedene Geheimnisse", async () => {
     const X = "REC0-ZWEI-MAL3";
     await einrichten(X);
-    const r1 = await Z.betreiberZweifaktorZuruecksetzen({ store: laden(), code: X });
-    const r2 = await Z.betreiberZweifaktorZuruecksetzen({ store: laden(), code: X });
+    const w1 = await wr4FreigabeFuer(X, "AZ-ZWEI-1");
+    const r1 = await Z.betreiberZweifaktorZuruecksetzen({ store: laden(), code: X, wiederherstellungFallId: w1.fallId, wiederherstellungToken: w1.token, jetztMs: jetzt, env: w1.env, verz: zustand });
+    expect(r1.ok, JSON.stringify(r1)).toBe(true);
+    /* Replay desselben Tokens wird abgewiesen. */
+    expect((await Z.betreiberZweifaktorZuruecksetzen({ store: laden(), code: X, wiederherstellungFallId: w1.fallId, wiederherstellungToken: w1.token, jetztMs: jetzt, env: w1.env, verz: zustand })).ok).toBe(false);
+    const w2 = await wr4FreigabeFuer(X, "AZ-ZWEI-2");
+    const r2 = await Z.betreiberZweifaktorZuruecksetzen({ store: laden(), code: X, wiederherstellungFallId: w2.fallId, wiederherstellungToken: w2.token, jetztMs: jetzt, env: w2.env, verz: zustand });
     expect(r1.ok && r2.ok).toBe(true);
     expect(r1.geheimnis).not.toBe(r2.geheimnis);
   });
 
-  it("Werkzeug: ohne --ja, ohne Pfeffer, ohne Code, mit falschem Code, mit belegter Ablage -> Ausgang 1; sonst 0 mit Geheimnis", async () => {
+  it("Werkzeug: ohne --ja, ohne Pfeffer, ohne Code, ohne --fall/Token, mit falschem Code, mit belegter Ablage -> Ausgang 1; mit WR-4 0 mit Geheimnis", async () => {
     const Y = "REC0-WERK-ZEUG";
     await einrichten(Y);
     const skript = path.join(WURZEL_REPO, "werkzeug", "betreiber-2fa-zuruecksetzen.mjs");
     const lauf = (args, eingabe, env = {}) => spawnSync(process.execPath, [skript, ...args], { input: eingabe,
-      encoding: "utf8", env: { PATH: process.env.PATH, CENTRIC_DATEN: wurzel, CENTRIC_ABLAGE: "dateien",
+      encoding: "utf8", env: { PATH: process.env.PATH, CENTRIC_DATEN: wurzel, CENTRIC_ZUSTAND: zustand, CENTRIC_ABLAGE: "dateien",
         CENTRIC_PFEFFER: PFEFFER, ...env } });
     expect(lauf([], `${Y}\n`).status).toBe(1);
     expect(lauf(["--ja"], `${Y}\n`, { CENTRIC_PFEFFER: "" }).status).toBe(1);
     expect(lauf(["--ja"], "").status).toBe(1);
+    expect(lauf(["--ja"], `${Y}\n`).status).toBe(1);
     expect(lauf(["--ja"], "FALS-CHER-CODE\n").status).toBe(1);
-    /* Belegte Ablage (laufender Server): Abbruch. */
-    const sperre = path.join(wurzel, ".prozess");
-    await writeFile(sperre, JSON.stringify({ pid: process.pid, start: "x", rechner: "anderer-rechner" }));
-    const belegt = lauf(["--ja"], `${Y}\n`);
-    await unlink(sperre);
-    expect(belegt.status, belegt.stdout).toBe(1);
-    expect(belegt.stdout).not.toMatch(/[A-Z2-7]{32}/);
 
-    const ok = lauf(["--ja"], `${Y}\n`);
-    expect(ok.status, ok.stderr).toBe(0);
-    const geh = /\n {2}([A-Z2-7]{32})\n/.exec(ok.stdout);
-    expect(geh, ok.stdout).toBeTruthy();
-    expect(ok.stdout).not.toContain(Y);
-    uhr(jetzt + 30_000);
-    const fest = await anmelden({ zugangscode: Y, zweifaktorAktion: "bestaetigen", zweifaktor: code(geh[1]) });
-    expect(fest.status, fest.roh).toBe(200);
-    expect((await readdir(wurzel)).includes(".prozess")).toBe(false);
+    /* Echte WR-4-Freigabe mit Systemzeit für den Subprozess erzeugen. */
+    const echtJetzt = Date.now();
+    vi.useRealTimers();
+    let wr4Real;
+    try {
+      const store = laden();
+      const env = { ...process.env, CENTRIC_BETREIBER_WR4_FREIGABE: "1" };
+      const neuS = C.ablageSchluessel(Y);
+      const id = Z.betreiberZweifaktorId(neuS);
+      const st = await (await import("../server/lib/zweifaktor.mjs")).zweifaktorStand(store, id);
+      const traeger = { id, personId: `betreiber:${neuS}`, zugangKennung: neuS, faktorKennung: st.faktorKennung || "keiner" };
+      const vp = await WR4.wr4VertrauenspersonHinterlegen({
+        store, personId: "vp-cli-1", zugangKennung: "vp-cli-zugang", faktorId: "vp-cli-faktor",
+        verifikationsArt: "persoenlich", hinterlegtVon: "test-admin", traeger, ms: Date.now() - 60_000, env, verz: zustand,
+      });
+      expect(vp.ok).toBe(true);
+      const fall = await WR4.wr4FallEroeffnen({ store, traeger, ms: Date.now() - 10_000, env, verz: zustand });
+      expect(fall.ok).toBe(true);
+      const frei = await WR4.wr4FallFreigeben({
+        store, fallId: fall.fallId, vpId: vp.id,
+        bestaetigung: { zugangKennung: "vp-cli-zugang", faktorId: "vp-cli-faktor", verfahren: "persoenlich", aktenzeichen: "AZ-CLI-1" },
+        ms: Date.now() - 5_000, env, verz: zustand,
+      });
+      expect(frei.ok).toBe(true);
+      wr4Real = { fallId: fall.fallId, token: frei.token };
+
+      /* Ohne Schalter -> Ausgang 1. */
+      expect(lauf(["--ja", "--fall", wr4Real.fallId], `${Y}\n${wr4Real.token}\n`).status).toBe(1);
+
+      /* Belegte Ablage (laufender Server): Abbruch. */
+      const sperre = path.join(wurzel, ".prozess");
+      await writeFile(sperre, JSON.stringify({ pid: process.pid, start: "x", rechner: "anderer-rechner" }));
+      const belegt = lauf(["--ja", "--fall", wr4Real.fallId], `${Y}\n${wr4Real.token}\n`, { CENTRIC_BETREIBER_WR4_FREIGABE: "1" });
+      await unlink(sperre);
+      expect(belegt.status, belegt.stdout).toBe(1);
+      expect(belegt.stdout).not.toMatch(/[A-Z2-7]{32}/);
+
+      const ok = lauf(["--ja", "--fall", wr4Real.fallId], `${Y}\n${wr4Real.token}\n`, { CENTRIC_BETREIBER_WR4_FREIGABE: "1" });
+      expect(ok.status, ok.stderr).toBe(0);
+      const geh = /\n {2}([A-Z2-7]{32})\n/.exec(ok.stdout);
+      expect(geh, ok.stdout).toBeTruthy();
+      expect(ok.stdout).not.toContain(Y);
+      expect(ok.stdout).not.toContain(wr4Real.token);
+      expect((await readdir(wurzel)).includes(".prozess")).toBe(false);
+      vi.useFakeTimers({ toFake: ["Date"] });
+      uhr(echtJetzt + 30_000);
+      const fest = await anmelden({ zugangscode: Y, zweifaktorAktion: "bestaetigen", zweifaktor: code(geh[1]) });
+      expect(fest.status, fest.roh).toBe(200);
+    } finally {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      uhr(echtJetzt + 30_000);
+    }
   });
 });
 

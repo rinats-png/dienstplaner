@@ -275,6 +275,10 @@ export const INVENTAR = {
   "/api/planer-auto-status": ["p0a-autonome-planung.test.js"],
   "/api/planer-auto-ausloesen": ["p0a-autonome-planung.test.js"],
   "/api/planer-auto-uebernehmen": ["p0a-autonome-planung.test.js"],
+  // W13 § 19 Zeitbegrenzter Support-Lesezugriff (3 Wege in server/funktionen/supportzugriff.mjs)
+  "/api/support-freigabe": ["w13-supportzugriff.test.js"],
+  "/api/support-freigabe/widerrufen": ["w13-supportzugriff.test.js"],
+  "/api/support-einsicht": ["w13-supportzugriff.test.js"],
 };
 
 /** Wege ohne eigene Zeile in RECHTEMATRIX.md — bewusst, mit Grund. */

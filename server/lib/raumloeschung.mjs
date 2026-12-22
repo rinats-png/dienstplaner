@@ -380,6 +380,13 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
     }
   } catch (e) { fehler.push({ schluessel: "einrichtungszugriff:*", grund: grundVon(e) }); }
 
+  /* § 19: Zeitbegrenzte Support-Lesezugriffe des gelöschten Raums entziehen und entfernen. */
+  try {
+    const { supportGrantsRaumEntziehen } = await import("./supportzugriff.mjs");
+    const erg = await supportGrantsRaumEntziehen(store, raum);
+    geloescht += erg.entfernt;
+  } catch (e) { fehler.push({ schluessel: "supportzugriff:*", grund: grundVon(e) }); }
+
   /* 4b. V21: Einladungen des Raums. Ein offenes Token ist ein Zugang in Wartestellung: Blieb es liegen, ließ es sich nach
      einer Neuanlage unter demselben Namen (gleiche Betriebs- und Personenkennung, Frist sieben Tage) noch einlösen.
      Zuerst die Token (am Inhalt erkannt, auch ohne Listeneintrag), dann je Eintrag Vermerke und Laufnummer, der Eintrag
