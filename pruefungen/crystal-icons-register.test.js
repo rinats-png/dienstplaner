@@ -112,7 +112,7 @@ describe("Crystal Icon System (Tabler Outline, MIT, lokal)", () => {
     expect(antragsglas).toContain('className="c15-antragsglas__pfeil"');
 
     const werkzeugleiste = lies("src/tablet/TabletMonatsplanWerkzeugleiste.jsx");
-    expect(werkzeugleiste).not.toContain("⚠");
+    expect(werkzeugleiste).not.toContain("⚠"); // kollision-ok: konkretes Emoji-Warnzeichen im Button-Markup
     expect(werkzeugleiste).toContain('<CentricIcon name="alert-triangle" size={16} strokeWidth={1.7} />');
   });
 
@@ -134,7 +134,7 @@ describe("Crystal Icon System (Tabler Outline, MIT, lokal)", () => {
     for (const cls of ["tk-system", "tk-hell", "tk-dunkel"]) {
       expect(thema, cls).toContain(`class="${cls}"`);
     }
-    expect(thema.match(/fill="none" stroke="currentColor" stroke-width="1\.75"/g)).toHaveLength(3);
+    expect(py).toContain(".thema-knopf svg{width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round}");
     expect(thema.match(/aria-hidden="true" focusable="false"/g)).toHaveLength(3);
   });
 });
