@@ -127,7 +127,7 @@ const betreiber = async (raum) => {
 const leitung = async (raum) => {
   nr += 1;
   return (await sitzungAnlegen({
-    bestand: raum, name: "Leitung", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1",
+    bestand: raum, name: "Leitung", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "egm-mandant-01",
     einheit: null, konto: `pruef-egm-leitung-${nr}`, zweifaktor: true,
   }, 3600_000)).token;
 };
@@ -135,7 +135,7 @@ const leitung = async (raum) => {
 const raumAnlegen = async (raum) => {
   const m = A.leererMandant("EGM Betrieb (synthetisch)", "pflege");
   Object.assign(m, {
-    id: "m1", status: "aktiv", tarif: "basis", preisversion: P.AKTUELLE_PREISVERSION, preisversionZustimmungen: [], pakete: [],
+    id: "egm-mandant-01", status: "aktiv", tarif: "basis", preisversion: P.AKTUELLE_PREISVERSION, preisversionZustimmungen: [], pakete: [],
     personen: [{ id: "l1", name: "Lena Leitung", rolle: "leitung", personalnummer: "L-1" }],
   });
   await B.bestandSchreiben(laden(), raum, { version: VERSION, mandanten: [m] }, { durch: "Pruefung" });
@@ -159,25 +159,25 @@ describe("EGM Ziel A — 1. Live-Hash-Anker auf allen Vertragsrouten (daten.mjs)
     // 1. Erstschreibung über POST /api/vertrag-aendern legt Anker sofort an
     const r1 = await anfrage("/api/vertrag-aendern", {
       token: b.t,
-      rumpf: { aktion: "anlegen", raum, mandantId: "m1", zweifaktor: b.code() },
+      rumpf: { aktion: "anlegen", raum, mandantId: "egm-mandant-01", zweifaktor: b.code() },
     });
     expect(r1.status, r1.roh).toBe(200);
     expect(await readdir(zustand)).toContain(VA.VERTRAG_ANKER_DATEI);
     const ankerRoh = await readFile(ankerPfad, "utf8");
     expect(ankerRoh).not.toContain(raum);
-    expect(ankerRoh).not.toContain("m1");
+    expect(ankerRoh).not.toContain("egm-mandant-01");
     if (process.platform !== "win32") {
       expect((await stat(ankerPfad)).mode & 0o777).toBe(0o600);
     }
-    const v1 = await laden().get(VA.vertragSchluessel(raum, "m1"), { type: "json" });
+    const v1 = await laden().get(VA.vertragSchluessel(raum, "egm-mandant-01"), { type: "json" });
     const a1 = await VA.vertragAnkerLesen({ zustandVerz: zustand, pfeffer: PFEFFER });
-    const k = VA.vertragAnkerKennung(raum, "m1", PFEFFER);
+    const k = VA.vertragAnkerKennung(raum, "egm-mandant-01", PFEFFER);
     expect(a1.vertraege[k].anzahl).toBe(1);
 
     // 2. Übergang auf aktiv schreibt Anker monoton fort
     const r2 = await anfrage("/api/vertrag-aendern", {
       token: b.t,
-      rumpf: { aktion: "wechseln", raum, mandantId: "m1", nach: "aktiv", am: "2026-12-06", vertragsbeginn: "2026-12-06", vermerk: VERMERK, zweifaktor: b.code() },
+      rumpf: { aktion: "wechseln", raum, mandantId: "egm-mandant-01", nach: "aktiv", am: "2026-12-06", vertragsbeginn: "2026-12-06", vermerk: VERMERK, zweifaktor: b.code() },
     });
     expect(r2.status, r2.roh).toBe(200);
     const a2 = await VA.vertragAnkerLesen({ zustandVerz: zustand, pfeffer: PFEFFER });
@@ -186,28 +186,28 @@ describe("EGM Ziel A — 1. Live-Hash-Anker auf allen Vertragsrouten (daten.mjs)
 
     // Reguläre Lesewege auf allen 4 Routen -> 200
     expect((await anfrage(`/api/vertraege`, { methode: "GET", token: b.t })).vertraege).toHaveLength(1);
-    expect((await anfrage(`/api/vertraege?raum=${raum}&mandantId=m1`, { methode: "GET", token: b.t })).status).toBe(200);
+    expect((await anfrage(`/api/vertraege?raum=${raum}&mandantId=egm-mandant-01`, { methode: "GET", token: b.t })).status).toBe(200);
     expect((await anfrage("/api/vertragsunterlagen", { methode: "GET", token: l })).status).toBe(200);
     expect((await anfrage("/api/selbstbuchung", { methode: "GET", token: l })).status).toBe(200);
 
     // 3. Rollback im Store (v1 statt v2) -> fail-closed 503 auf allen Routen, Liste zählt unlesbar: 1
-    await laden().setJSON(VA.vertragSchluessel(raum, "m1"), v1);
+    await laden().setJSON(VA.vertragSchluessel(raum, "egm-mandant-01"), v1);
     const rbListe = await anfrage("/api/vertraege", { methode: "GET", token: b.t });
     expect(rbListe.vertraege).toEqual([]);
     expect(rbListe.unlesbar).toBe(1);
-    expect((await anfrage(`/api/vertraege?raum=${raum}&mandantId=m1`, { methode: "GET", token: b.t })).status).toBe(503);
+    expect((await anfrage(`/api/vertraege?raum=${raum}&mandantId=egm-mandant-01`, { methode: "GET", token: b.t })).status).toBe(503);
     expect((await anfrage("/api/vertrag-aendern", {
       token: b.t,
-      rumpf: { aktion: "wechseln", raum, mandantId: "m1", nach: "aktiv", am: "2026-12-06", vertragsbeginn: "2026-12-06", vermerk: VERMERK, zweifaktor: b.code() },
+      rumpf: { aktion: "wechseln", raum, mandantId: "egm-mandant-01", nach: "aktiv", am: "2026-12-06", vertragsbeginn: "2026-12-06", vermerk: VERMERK, zweifaktor: b.code() },
     })).status).toBe(503);
     expect((await anfrage("/api/vertragsunterlagen", { methode: "GET", token: l })).status).toBe(503);
     expect((await anfrage("/api/vertragsunterlagen", { token: l, rumpf: { aktion: "kuendigen", vertretungsberechtigt: true } })).status).toBe(503);
     expect((await anfrage("/api/selbstbuchung", { methode: "GET", token: l })).status).toBe(503);
 
     // 4. Gelöschte Ankerdatei bei vorhandenem Vertrag -> fail-closed 503 (kein stilles Neuverankern)
-    await laden().setJSON(VA.vertragSchluessel(raum, "m1"), r2.vertrag);
+    await laden().setJSON(VA.vertragSchluessel(raum, "egm-mandant-01"), r2.vertrag);
     await rm(ankerPfad, { force: true });
-    expect((await anfrage(`/api/vertraege?raum=${raum}&mandantId=m1`, { methode: "GET", token: b.t })).status).toBe(503);
+    expect((await anfrage(`/api/vertraege?raum=${raum}&mandantId=egm-mandant-01`, { methode: "GET", token: b.t })).status).toBe(503);
     expect((await anfrage("/api/vertraege", { methode: "GET", token: b.t })).unlesbar).toBe(1);
     expect((await anfrage("/api/vertragsunterlagen", { methode: "GET", token: l })).status).toBe(503);
     expect((await anfrage("/api/selbstbuchung", { methode: "GET", token: l })).status).toBe(503);
@@ -215,18 +215,18 @@ describe("EGM Ziel A — 1. Live-Hash-Anker auf allen Vertragsrouten (daten.mjs)
 
     // 5. Gelöschter Vertrag bei vorhandenem Anker -> fail-closed 503
     await VA.vertragAnkerSchreiben(r2.vertrag, { zustandVerz: zustand, pfeffer: PFEFFER });
-    await laden().delete(VA.vertragSchluessel(raum, "m1"));
-    expect((await anfrage(`/api/vertraege?raum=${raum}&mandantId=m1`, { methode: "GET", token: b.t })).status).toBe(503);
+    await laden().delete(VA.vertragSchluessel(raum, "egm-mandant-01"));
+    expect((await anfrage(`/api/vertraege?raum=${raum}&mandantId=egm-mandant-01`, { methode: "GET", token: b.t })).status).toBe(503);
     expect((await anfrage("/api/vertragsunterlagen", { methode: "GET", token: l })).status).toBe(503);
     expect((await anfrage("/api/selbstbuchung", { methode: "GET", token: l })).status).toBe(503);
   });
 
   it("ohne CENTRIC_ZUSTAND strikt rückwärtskompatibel (keine Ankerdatei erzeugt, verankert: false)", async () => {
-    const v = VS.vertragAnlegen({ raum: "egm-ohne-z", mandantId: "m1", heute: "2026-12-06", durch: "betreiber-1" }).vertrag;
+    const v = VS.vertragAnlegen({ raum: "egm-ohne-z", mandantId: "egm-mandant-01", heute: "2026-12-06", durch: "betreiber-1" }).vertrag;
     delete process.env.CENTRIC_ZUSTAND;
     try {
       await VA.vertragSchreiben(laden(), v, { mitAnker: true });
-      const res = await VA.vertragLesen(laden(), "egm-ohne-z", "m1", { mitAnker: true });
+      const res = await VA.vertragLesen(laden(), "egm-ohne-z", "egm-mandant-01", { mitAnker: true });
       expect(res).toMatchObject({ ok: true, verankert: false });
       expect((await VA.vertraegeAuflisten(laden(), { mitAnker: true })).vertraege).toHaveLength(1);
       expect(await readdir(zustand)).not.toContain(VA.VERTRAG_ANKER_DATEI);
@@ -238,7 +238,7 @@ describe("EGM Ziel A — 1. Live-Hash-Anker auf allen Vertragsrouten (daten.mjs)
 
 describe("EGM Ziel A — 2. Fail-Closed bei fehlendem/leerem CENTRIC_PFEFFER mit CENTRIC_ZUSTAND", () => {
   it("verweigert Schreiben, Lesen und Auflisten ohne stillen Leer-Pfeffer-Fallback; explizites opt.pfeffer funktioniert weiterhin", async () => {
-    const v = VS.vertragAnlegen({ raum: "egm-pf-r", mandantId: "m1", heute: "2026-12-06", durch: "betreiber-1" }).vertrag;
+    const v = VS.vertragAnlegen({ raum: "egm-pf-r", mandantId: "egm-mandant-01", heute: "2026-12-06", durch: "betreiber-1" }).vertrag;
     await VA.vertragSchreiben(laden(), v, { mitAnker: true, pfeffer: PFEFFER });
 
     for (const leer of [undefined, "", "   "]) {
@@ -247,10 +247,10 @@ describe("EGM Ziel A — 2. Fail-Closed bei fehlendem/leerem CENTRIC_PFEFFER mit
       try {
         await expect(VA.vertragAnkerPfad({ mitAnker: true })).rejects.toThrow(VA.VertragAnkerFehler);
         await expect(VA.vertragSchreiben(laden(), v, { mitAnker: true })).rejects.toThrow(VA.VertragAnkerFehler);
-        const lesenVorhanden = await VA.vertragLesen(laden(), "egm-pf-r", "m1", { mitAnker: true });
+        const lesenVorhanden = await VA.vertragLesen(laden(), "egm-pf-r", "egm-mandant-01", { mitAnker: true });
         expect(lesenVorhanden.ok).toBe(false);
         expect(lesenVorhanden.grund).toMatch(/CENTRIC_PFEFFER/);
-        const lesenLeer = await VA.vertragLesen(laden(), "egm-pf-leer", "m1", { mitAnker: true });
+        const lesenLeer = await VA.vertragLesen(laden(), "egm-pf-leer", "egm-mandant-01", { mitAnker: true });
         expect(lesenLeer.ok).toBe(false);
         expect(lesenLeer.grund).toMatch(/CENTRIC_PFEFFER/);
         const liste = await VA.vertraegeAuflisten(laden(), { mitAnker: true });
@@ -263,7 +263,7 @@ describe("EGM Ziel A — 2. Fail-Closed bei fehlendem/leerem CENTRIC_PFEFFER mit
         expect(await laden().get(VA.vertragSchluessel("egm-pf-neu", "m2"), { type: "json" })).toBeNull();
 
         // Explizites Test-opt.pfeffer bleibt nutzbar
-        const mitOpt = await VA.vertragLesen(laden(), "egm-pf-r", "m1", { mitAnker: true, pfeffer: PFEFFER });
+        const mitOpt = await VA.vertragLesen(laden(), "egm-pf-r", "egm-mandant-01", { mitAnker: true, pfeffer: PFEFFER });
         expect(mitOpt).toMatchObject({ ok: true, verankert: true });
       } finally {
         process.env.CENTRIC_PFEFFER = PFEFFER;
@@ -274,7 +274,7 @@ describe("EGM Ziel A — 2. Fail-Closed bei fehlendem/leerem CENTRIC_PFEFFER mit
 
 describe("EGM Ziel A — 3. vertragsannahme.kuendigen prüft vertragPruefen(vertrag)", () => {
   it("lehnt beschädigte, manipulierte oder unvollständige Verträge fail-closed mit 503 VERTRAG_UNGUELTIG ab", () => {
-    let v = VS.vertragAnlegen({ raum: "egm-k-r", mandantId: "m1", heute: "2026-11-01", durch: "betreiber-1" }).vertrag;
+    let v = VS.vertragAnlegen({ raum: "egm-k-r", mandantId: "egm-mandant-01", heute: "2026-11-01", durch: "betreiber-1" }).vertrag;
     const basisOpt = { person: "l1", am: JETZT, heute: "2026-12-06", jahresAb: null, vertretungsberechtigt: true };
 
     // Gültiger testbetrieb -> KEIN_LAUFENDER_VERTRAG (409)
@@ -320,7 +320,7 @@ describe("EGM Ziel A — 4. preise.mjs: dynamische aktive Preisversion, status =
     expect(P.aktivePreisversionId()).toBe(dynId);
 
     // 1. versionWechseln
-    const altM = { id: "m1", tarif: "basis", preisversion: P.PREISVERSION_2027, preisversionZustimmungen: [] };
+    const altM = { id: "egm-mandant-01", tarif: "basis", preisversion: P.PREISVERSION_2027, preisversionZustimmungen: [] };
     const w = P.versionWechseln(altM, "Leitung", "2026-12-06");
     expect(w.ok).toBe(true);
     expect(w.felder.preisversion).toBe(dynId);
