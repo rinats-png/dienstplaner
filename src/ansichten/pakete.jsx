@@ -6,7 +6,7 @@ import { paketVon, PAKETE, paketZustand, pilotAktiv, merkmalNutzbar, paketAnzeig
 import { NUM } from "../ui/thema.js";
 import { eur0 } from "../lib/format.js";
 import { mandantPaketkosten, folgemonatsanfang, paketTag } from "../paketlogik.js";
-import { paketKuendigung, paketGekuendigtZum } from "../../server/lib/paketstand.mjs";
+import { kanonischesPaket, paketKuendigung, paketGekuendigtZum } from "../../server/lib/paketstand.mjs";
 import { preisversion, preisversionImMonat, tarifImMonat, tarifVon } from "../../server/lib/preise.mjs";
 
 
@@ -46,7 +46,7 @@ export function Pakete({ db, akt }) {
                 borderLeft: x.id === gewaehlt ? `3px solid ${C.accent}` : "3px solid transparent" }}>
               <div style={{ fontSize: 13.5, fontWeight: 550 }}>{x.name}</div>
               <div style={{ fontSize: 11.5, color: C.dim, marginTop: 3 }}>
-                {(x.pakete || []).length ? (x.pakete || []).map((p) => paketVon(p).name).join(", ") : "nur Kern"}
+                {(x.pakete || []).length ? [...new Set((x.pakete || []).map((p) => paketVon(p).name))].join(", ") : "nur Kern"}
               </div>
             </div>))}
         </Card>
@@ -55,15 +55,17 @@ export function Pakete({ db, akt }) {
         {m && (
           <div style={{ display: "grid", gap: 14 }}>
             {PAKETE.map((p) => {
-              const an = p.pflicht || (m.pakete || []).includes(p.id);
+              const anAliase = (m.pakete || []).filter((id) => kanonischesPaket(id) === p.id);
+              const an = p.pflicht || anAliase.length > 0;
               /* G9: nur Zustand 5 (buchbar und abrechenbar) wird empfohlen, gebucht
                  und berechnet. */
               const zustand = p.pflicht ? 5 : paketZustand(p.id);
               const nutzbar = zustand === 5;
               const pilot = pilotAktiv(m);
               const empfohlen = nutzbar && paketeFuerBranche(m.branche).includes(p.id);
-              const kuendigung = !p.pflicht && an ? paketKuendigung(m, p.id) : null;
-              const kuendigungRuecknehmbar = !!kuendigung && !paketGekuendigtZum(m, p.id, paketTag());
+              const kuendigungKey = anAliase.find((id) => paketKuendigung(m, id)) || p.id;
+              const kuendigung = !p.pflicht && an ? paketKuendigung(m, kuendigungKey) : null;
+              const kuendigungRuecknehmbar = !!kuendigung && !paketGekuendigtZum(m, kuendigungKey, paketTag());
               const aufpreis = p.pflicht ? 0 : (pv && Object.hasOwn(pv.pakete, p.id) ? pv.pakete[p.id] : p.aufpreis);
               return (
                 <Card key={p.id} style={{ padding: 20, borderColor: an ? C.accent : C.line }}>

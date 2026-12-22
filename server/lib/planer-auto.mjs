@@ -47,6 +47,7 @@ import { modulBerichtigungAn, berichtWunschAn } from "./schalter.mjs";
 import { personDerSitzung } from "./platzhalter.mjs";
 import { RUECKGAENGIG_FELD, RUECKGAENGIG_GRENZE, aufbewahrenBis, rueckgaengigFaellig, rueckgaengigListe } from "./planer-rueckgaengig.mjs";
 import { kontextAus, planerAktionErlaubt, planerSchreiben, planerProtokoll, planerAenderungen, planerSichtbarGrund } from "./planer-aktion.mjs";
+import { pruefeTarifZugriff, tarifDurchsetzungModus, tarifFehlerAntwort } from "./tarifzugriff.mjs";
 
 export const AUTO_STATE_KEY = "planer-auto/aufgaben.json";
 export const AUTO_ENTWURF_PRAEFIX = "planer-auto/entwurf-";
@@ -268,6 +269,15 @@ function standFuerAutoPruefen(roh, ym, heute) {
   if (kiPlanerEntscheidung(roh.einstellungen) !== "OK") return { ok: false, zustand: "pausiert", code: "planer-im-betrieb-aus" };
   const modus = planerModusWirksam(roh.einstellungen, true);
   if (modus !== "automatisch") return { ok: false, zustand: "pausiert", code: "nicht-automatisch", modus };
+  const tarifPruef = pruefeTarifZugriff({
+    betrieb: roh,
+    funktionsNr: "R12",
+    stichtag: heute,
+    durchsetzung: tarifDurchsetzungModus(),
+  });
+  if (tarifPruef.blockiert) {
+    return { ok: false, zustand: "pausiert", code: tarifPruef.code || "TARIF_FUNKTION_NICHT_ENTHALTEN" };
+  }
 
   const ziel = entwurfsziel(roh, ym);
   const ev = ziel ? entwurfGrundlage(roh, ym, heute) : null;
@@ -881,6 +891,16 @@ export async function planerAutoUebernehmen({ store, sitzung, rumpf, jetzt = new
     if (pause) return autoFehler("planer-pausiert");
     if (kiPlanerEntscheidung(m.einstellungen) !== "OK") return autoFehler("planer-im-betrieb-aus");
     if (planerModusWirksam(m.einstellungen, true) !== "automatisch") return autoFehler("nicht-automatisch");
+    const tarifPruef = pruefeTarifZugriff({
+      betrieb: m,
+      funktionsNr: "R12",
+      stichtag: heute,
+      durchsetzung: tarifDurchsetzungModus(),
+    });
+    if (tarifPruef.blockiert) {
+      const f = tarifFehlerAntwort(tarifPruef);
+      return { status: f.status, daten: f.koerper };
+    }
 
     const ziel = entwurfsziel(m, ym);
     const tage = auswahl.map((x) => x.datum);

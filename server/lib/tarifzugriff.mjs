@@ -33,6 +33,8 @@
    ========================================================================== */
 
 import {
+  FUNKTIONEN_2027_MINDESTTARIF,
+  GESETZLICHE_PFLICHTFUNKTIONEN,
   PREISVERSION_2027,
   PAKET_BENOETIGTE_FUNKTIONEN,
   TARIF_RANG_VOLL,
@@ -44,6 +46,7 @@ import {
   tarifImMonat,
   tarifVon,
 } from "./preise.mjs";
+export { FUNKTIONEN_2027_MINDESTTARIF, GESETZLICHE_PFLICHTFUNKTIONEN };
 import { kanonischesPaket, paketGekuendigtZum, paketTag, tagGueltig } from "./paketstand.mjs";
 import { intelligenceImMonat } from "./intelligence-buchung.mjs";
 import { overrideDarfSicherheitUmgehen } from "./preisverwaltung.mjs";
@@ -57,25 +60,6 @@ export const TARIF_FEHLERCODES = Object.freeze({
   PAKET_GEKUENDIGT: "PAKET_GEKUENDIGT",
   PAKET_NICHT_GEBUCHT: "PAKET_NICHT_GEBUCHT",
   INTELLIGENCE_NICHT_GEBUCHT: "INTELLIGENCE_NICHT_GEBUCHT",
-});
-
-/** Tarifunabhängige gesetzliche Sicherheits- und Besetzungsprüfungen (§ 13, paritätisch zu preise.mjs). */
-export const GESETZLICHE_PFLICHTFUNKTIONEN = Object.freeze(new Set([
-  "sperreGesetz", "arbzg", "ruhezeit", "pause", "besetzungspruefung",
-]));
-
-/** Zusätzliche 2027-Mindesttarifzuordnung (paritätisch zu FUNKTIONEN_2027_MINDESTTARIF in preise.mjs). */
-export const FUNKTIONEN_2027_MINDESTTARIF = Object.freeze({
-  qualifikationsmanagement: "pro",
-  qualifikation_ablauf: "pro",
-  fachkraftquote: "pro",
-  betriebsmittel: "pro",
-  belastungsanalyse: "pro",
-  lohnvorbereitung: "pro",
-  monatsabschluss_erweitert: "pro",
-  T6: "pro",
-  R7: "basis",
-  R8: "basis",
 });
 
 /** Sicherheits-, Identitäts- und Prototypschlüssel, die ein Override niemals beeinflussen darf. */
@@ -678,7 +662,10 @@ export function pruefeTarifZugriff({
     : [];
   const effBetrieb = { ...betrieb, tarif: tarifId, pakete: aktivePaketeFuerCheck };
   const pruefKandidaten = [...new Set([nr, ...(eintragInfo ? [eintragInfo.nr, ...eintragInfo.aliase] : [])])];
+  /* Explizite Einträge in vFunktionen (für irgendeinen Alias/Kandidaten) haben stets Vorrang — kein Alias-Aushebeln! */
+  const explizitInVersion = !!(vFunktionen && pruefKandidaten.some((k) => Object.hasOwn(vFunktionen, k)));
   for (const k of pruefKandidaten) {
+    if (explizitInVersion && !(vFunktionen && Object.hasOwn(vFunktionen, k))) continue;
     if (funktionErlaubtFuerBetrieb(versionId, effBetrieb, k, { stichtag })) {
       return ja({
         durchsetzung: effDurchsetzung,
@@ -703,9 +690,7 @@ export function pruefeTarifZugriff({
     });
   }
 
-  /* Dynamische Folgeversionen >= 2026-12-21 über FUNKTIONEN_2027_MINDESTTARIF & TARIF_FUNKTIONS_SCHLUESSEL.
-     Explizite Einträge in vFunktionen (für irgendeinen Alias/Kandidaten) haben stets Vorrang — kein Fallback! */
-  const explizitInVersion = !!(vFunktionen && pruefKandidaten.some((k) => Object.hasOwn(vFunktionen, k)));
+  /* Dynamische Folgeversionen >= 2026-12-21 über FUNKTIONEN_2027_MINDESTTARIF & TARIF_FUNKTIONS_SCHLUESSEL. */
   const istRang = TARIF_RANG_VOLL.indexOf(tarifId);
   if (ab2027 && istRang >= 0 && !explizitInVersion) {
     for (const k of pruefKandidaten) {

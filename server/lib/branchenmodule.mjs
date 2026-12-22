@@ -49,7 +49,7 @@ import { altmoduldatenVerwerfen } from "./modul-altwege.mjs";
 import { postenAbschnitte } from "./modul-posten.mjs";
 import { MODUL_WIRKT_NICHT_CODE } from "./regelwerk.mjs";
 /* Gegenseitiger Import mit paketstand.mjs: beide lesen einander nur in Funktionen, nie beim Laden. */
-import { paketGekuendigtZum, paketTag, tagGueltig } from "./paketstand.mjs";
+import { kanonischesPaket, paketGekuendigtZum, paketTag, tagGueltig } from "./paketstand.mjs";
 
 const stichtagGueltig = (s) => typeof s === "string"
   && (tagGueltig(s) || (/^\d{4}-(0[1-9]|1[0-2])$/.test(s) && tagGueltig(`${s}-01`)));
@@ -339,7 +339,25 @@ export function modulVon(id, liste = BRANCHENMODULE) {
 export function modulGebucht(m, id, liste = BRANCHENMODULE, stichtag = paketTag()) {
   const mod = modulVon(id, liste);
   if (!mod || !m || !Array.isArray(m.pakete) || !stichtagGueltig(stichtag)) return false;
-  return mod.pakete.some((p) => m.pakete.includes(p) && !paketGekuendigtZum(m, p, stichtag));
+  const gekuendigte = new Set();
+  const pk = m.preisgestaltung && istObjekt(m.preisgestaltung) && istObjekt(m.preisgestaltung.paketKuendigungen)
+    ? m.preisgestaltung.paketKuendigungen
+    : null;
+  if (pk) {
+    for (const k of Object.keys(pk)) {
+      if (paketGekuendigtZum(m, k, stichtag)) {
+        gekuendigte.add(k);
+        gekuendigte.add(kanonischesPaket(k));
+      }
+    }
+  }
+  return mod.pakete.some((mp) => {
+    const kMp = kanonischesPaket(mp);
+    return m.pakete.some((bp) => typeof bp === "string"
+      && kanonischesPaket(bp) === kMp
+      && !gekuendigte.has(bp)
+      && !gekuendigte.has(kMp));
+  });
 }
 
 /**

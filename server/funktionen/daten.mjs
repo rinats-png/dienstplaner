@@ -78,6 +78,7 @@ import { zahlungsTermine } from "../lib/zahlungsverzug.mjs";
 import { ANNAHME_HINWEIS, freigegebeneUnterlagen, annehmen, kuendigen, kuendigungZuruecknehmen, offeneKuendigung, annahmeLesen, annahmeSchreiben } from "../lib/vertragsannahme.mjs";
 import { selbstbuchungFreigegeben, buchungRechnen, buchungsAngebot, historieAnhaengen, historieLesen, historieSchreiben } from "../lib/selbstbuchung.mjs";
 import { kundenOverrideLesen, preisCacheAusStoreLaden } from "../lib/preisverwaltung.mjs";
+import { pruefeTarifZugriff, tarifDurchsetzungModus, tarifFehlerAntwort } from "../lib/tarifzugriff.mjs";
 import { LOESCHREGELN, gesperrteArten } from "../lib/loeschregeln.mjs";
 import { planNachtragPruefen, nachtragFormFehler, nachtragsfeldSetzen, NACHTRAG_FELD } from "../lib/plan-nachtrag.mjs";
 import { nachtraegeKuerzen, anonymeKennungen } from "../lib/plan-nachtrag-daten.mjs";
@@ -261,6 +262,92 @@ const jsonKopf = (kopf) => ({ "content-type": "application/json; charset=utf-8",
   "cache-control": "no-store", "x-content-type-options": "nosniff", ...kopf });
 const antwort = (daten, status = 200, kopf = {}) =>
   new Response(JSON.stringify(daten), { status, headers: jsonKopf(kopf) });
+function mitTarifHinweis(res, erg) {
+  if (res && erg && erg.waereBlockiert && !erg.blockiert) {
+    try {
+      const kopf = new Headers(res.headers);
+      kopf.set("x-centric-tarif-pruefung", "waere-blockiert");
+      return new Response(res.body, { status: res.status, statusText: res.statusText, headers: kopf });
+    } catch {
+      res.headers.set("x-centric-tarif-pruefung", "waere-blockiert");
+    }
+  }
+  return res;
+}
+function listeNurEntfernt(altListe, neuListe) {
+  if (neuListe === undefined || neuListe === null) return true;
+  const alt = Array.isArray(altListe) ? altListe : null;
+  const neu = Array.isArray(neuListe) ? neuListe : null;
+  if (!neu) return false;
+  if (neu.length === 0) return true;
+  if (!alt || neu.length >= alt.length) return false;
+  const genutzt = new Set();
+  return neu.every((eintrag) => {
+    const idx = alt.findIndex((a, i) => !genutzt.has(i) && isDeepStrictEqual(a, eintrag));
+    if (idx < 0) return false;
+    genutzt.add(idx);
+    return true;
+  });
+}
+function kiSteuerungNurEntfernt(altKi, neuKi) {
+  if (neuKi === undefined || neuKi === null) return true;
+  if (typeof neuKi !== "object" || Array.isArray(neuKi)) return false;
+  const alt = altKi && typeof altKi === "object" && !Array.isArray(altKi) ? altKi : {};
+  if (Object.keys(neuKi).length === 0) return true;
+  if (neuKi.aktiv === true && alt.aktiv !== true) return false;
+  const fnAlt = alt.funktionen && typeof alt.funktionen === "object" && !Array.isArray(alt.funktionen) ? alt.funktionen : {};
+  const fnNeu = neuKi.funktionen && typeof neuKi.funktionen === "object" && !Array.isArray(neuKi.funktionen) ? neuKi.funktionen : {};
+  for (const [k, v] of Object.entries(fnNeu)) {
+    if (v === true && fnAlt[k] !== true) return false;
+  }
+  const pmAlt = alt.planerModus && typeof alt.planerModus === "object" ? alt.planerModus.modus : undefined;
+  const pmNeu = neuKi.planerModus && typeof neuKi.planerModus === "object" ? neuKi.planerModus.modus : undefined;
+  if (pmNeu !== undefined && pmNeu !== "aus" && pmNeu !== pmAlt) return false;
+  const pauseAlt = !!(alt.pause && typeof alt.pause === "object" && alt.pause.aktiv === true);
+  const pauseNeu = !!(neuKi.pause && typeof neuKi.pause === "object" && neuKi.pause.aktiv === true);
+  if (!pauseNeu && pauseAlt) return false;
+  return true;
+}
+async function tarifZugriffListePruefen({ store, s, betrieb, pruefungen, stichtag = heuteBerlin() }) {
+  const durchsetzung = tarifDurchsetzungModus();
+  const rolle = s && s.rolle ? s.rolle : null;
+  if (durchsetzung === "aus") {
+    const erste = pruefungen[0] || { funktionsNr: "", modus: "nutzen" };
+    return pruefeTarifZugriff({ betrieb, funktionsNr: erste.funktionsNr, stichtag, modus: erste.modus, durchsetzung: "aus", rolle });
+  }
+  await preisCacheAusStoreLaden(store);
+  let kundenOverride = null;
+  if (betrieb && betrieb.id !== undefined && betrieb.id !== null && rolle !== "betriebsrat") {
+    try {
+      const ov = await kundenOverrideLesen(store, {
+        raum: s.bestand,
+        mandantId: String(betrieb.id),
+        sitzung: { ...s, mandantId: String(betrieb.id) },
+      });
+      if (ov && ov.ok && ov.vertrag && ov.vertrag.aktuell) kundenOverride = ov.vertrag.aktuell;
+    } catch { /* fail-closed: kein Override */ }
+  }
+  let hinweisErg = null;
+  let letztes = null;
+  for (const p of pruefungen) {
+    const erg = pruefeTarifZugriff({
+      betrieb,
+      funktionsNr: p.funktionsNr,
+      stichtag,
+      kundenOverride,
+      modus: p.modus || "nutzen",
+      durchsetzung,
+      rolle,
+    });
+    if (erg.blockiert) return erg;
+    if (erg.waereBlockiert && !hinweisErg) hinweisErg = erg;
+    letztes = erg;
+  }
+  return hinweisErg || letztes;
+}
+async function tarifZugriffPruefen({ store, s, betrieb, funktionsNr, stichtag = heuteBerlin(), modus = "nutzen" }) {
+  return tarifZugriffListePruefen({ store, s, betrieb, pruefungen: [{ funktionsNr, modus }], stichtag });
+}
 /* W144 (Schalter CENTRIC_BESTAND_STROM, lib/nachgeben.mjs jsonStrom): derselbe Text wie antwort(), aber in Häppchen
    serialisiert und als Strom. Dieselben Kopfzeilen: Auch antwort() setzt keine Content-Length (server.mjs leitet den
    Rumpf als Strom weiter, Node sendet ihn „chunked“); eine Länge vorab hieße, den Text vorher ganz zu bauen. Bricht das
@@ -2667,11 +2754,17 @@ async function behandeln(req, context, ctx) {
       const mit = await bestandJetzt();
       const eigener = mit ? eigenerMandant(mit.bestand, s) : null;
       if (!mit || !eigener) return antwort({ fehler: "Keine Daten." }, 404);
+      const tarifBR = await tarifZugriffPruefen({ store, s, betrieb: eigener, funktionsNr: "R6" });
+      if (tarifBR.blockiert) {
+        await protokoll("lesen", kennung(req, s), "abgewiesen", `Tarifzugriff R6 (${tarifBR.code})`, wer);
+        const fBR = tarifFehlerAntwort(tarifBR);
+        return antwort(fBR.koerper, fBR.status);
+      }
       const r = auswertungHolen({ raum: s.bestand, heute: heuteBerlin(), mandant: eigener, ablage: store });
       /* Ein Betrieb ohne Kennung lässt sich keinem Ergebnis zuordnen: klarer Fehler statt endlos 202 (WP-27b, B6). */
-      if (!r.fertig && r.ungueltig) return antwort({ fehler: "Betrieb ohne Kennung.", text: "Die Auswertung braucht die Kennung des Betriebs. Bitte die Einrichtung prüfen lassen." }, 409);
-      if (!r.fertig) return antwort({ status: "berechnet", retryNachMs: r.ausgelastet ? 5000 : 1500 }, 202);
-      return antwort({ status: "fertig", auswertung: r.wert, berechnetUm: r.berechnetUm });
+      if (!r.fertig && r.ungueltig) return mitTarifHinweis(antwort({ fehler: "Betrieb ohne Kennung.", text: "Die Auswertung braucht die Kennung des Betriebs. Bitte die Einrichtung prüfen lassen." }, 409), tarifBR);
+      if (!r.fertig) return mitTarifHinweis(antwort({ status: "berechnet", retryNachMs: r.ausgelastet ? 5000 : 1500 }, 202), tarifBR);
+      return mitTarifHinweis(antwort({ status: "fertig", auswertung: r.wert, berechnetUm: r.berechnetUm }), tarifBR);
     }
 
     /* ----------------------------- Schreiben ------------------------- */
@@ -2785,6 +2878,7 @@ async function behandeln(req, context, ctx) {
       const cAn = teilweg && teilputInkrementellAn();
       /** @param {null | { puffern: boolean, zeilen: any[][] }} c */
       const cFreigeben = async (c) => { c.puffern = false; for (const z of c.zeilen.splice(0)) await protokollDirekt(z[0], z[1], z[2], z[3], z[4]); };
+      let tarifHinweisPut = null;
       /** @param {null | { puffern: boolean, zeilen: any[][] }} c  Versuch auf der Auswahl (Variante C), sonst null */
       const kette = async (c) => {
         const protokoll = (art, k, ausgang, zusatz, w) => (c && c.puffern
@@ -3179,6 +3273,39 @@ async function behandeln(req, context, ctx) {
             text: zuSchreiben.verweigert, ...(typeof zuSchreiben.code === "string" ? { code: zuSchreiben.code } : {}),
             ...(Array.isArray(zuSchreiben.bezuege) ? { bezuege: zuSchreiben.bezuege } : {}),
             ...(zuSchreiben.archivierbar === true ? { archivierbar: true } : {}) }, 403);
+        }
+        /* Tarifdurchsetzung (§ 12 D-08, Default Shadow-Mode "protokoll"): Betriebsmittel (T6) & KI-Steuerung (R15).
+           `modus: "entfernen"` wird ausschließlich serverseitig aus dem Alt-/Neustand abgeleitet, NIE aus dem Client-Rumpf. */
+        tarifHinweisPut = null;
+        if (!loeschweg && s.rolle !== "betreiber" && Array.isArray(zuSchreiben.mandanten)) {
+          for (const x of zuSchreiben.mandanten) {
+            if (!x || typeof x !== "object") continue;
+            const altM = altNachId.get(x.id) || null;
+            const pruefungen = [];
+            if (!isDeepStrictEqual(altM && altM.betriebsmittel, x.betriebsmittel)) {
+              pruefungen.push({
+                funktionsNr: "T6",
+                modus: listeNurEntfernt(altM && altM.betriebsmittel, x.betriebsmittel) ? "entfernen" : "nutzen",
+              });
+            }
+            const altKi = altM && altM.einstellungen && typeof altM.einstellungen === "object" ? altM.einstellungen.kiSteuerung : undefined;
+            const neuKi = x.einstellungen && typeof x.einstellungen === "object" ? x.einstellungen.kiSteuerung : undefined;
+            if (s.rolle !== "betriebsrat" && !isDeepStrictEqual(altKi, neuKi)) {
+              pruefungen.push({
+                funktionsNr: "R15",
+                modus: kiSteuerungNurEntfernt(altKi, neuKi) ? "entfernen" : "nutzen",
+              });
+            }
+            if (pruefungen.length) {
+              const ergT = await tarifZugriffListePruefen({ store, s, betrieb: altM || x, pruefungen });
+              if (ergT.blockiert) {
+                await protokoll("schreiben", ks, "abgewiesen", `Tarifzugriff ${ergT.funktionsNr || "?"} (${ergT.code || "403"})`, wer);
+                const fT = tarifFehlerAntwort(ergT);
+                return antwort(fT.koerper, fT.status);
+              }
+              if (ergT.waereBlockiert && !tarifHinweisPut) tarifHinweisPut = ergT;
+            }
+          }
         }
         /* MODINERT-L4 (Audit Modul-inert 2026-11-24, G9): `rechnungen` übernimmt die Rechtezusammenführung für den
            Betreiber aus der Übermittlung. Hier prüft der Server: gespeicherte Rechnungen unveränderlich (nicht ändern,
@@ -3919,18 +4046,18 @@ async function behandeln(req, context, ctx) {
       } catch (e) {
         await protokoll("fehler", ks, "planer-auto", String(e && e.message || e).slice(0, 200)).catch(() => {});
       }
-      if (teilweg) return antwort(teilAntwort);
+      if (teilweg) return mitTarifHinweis(antwort(teilAntwort), tarifHinweisPut);
       if (loeschweg) ctx.loeschlaufAusgefuehrt = true;
       if (loeschweg) return antwort({ ok: true, ausgefuehrt: true, etag: erg.stand, bericht: loeschBericht,
         ...(loeschGesperrt ? { gesperrt: loeschGesperrt } : {}),
         ...(loeschGewaehlt ? { gewaehlt: loeschGewaehlt } : {}),
         ...(loeschStandortZurueck ? { standortZurueckgehalten: loeschStandortZurueck } : {}),
         ...(stempelVerworfen ? { fristVerworfen: stempelVerworfen, hinweis: `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist waren schon gelöscht.` } : {}) });
-      return antwort({ ok: true, etag: erg.stand,
+      return mitTarifHinweis(antwort({ ok: true, etag: erg.stand,
         /* Review N-A: der Betreiber bekommt den gespeicherten Vertragsstand der Pakete zurück. */
         vertragsstand: s.rolle === "betreiber" ? vertragsstandVon(zuSchreiben) : undefined,
         zusammengefuehrt: erg.zusammengefuehrt || null,
-        ...(stempelVerworfen ? { fristVerworfen: stempelVerworfen, hinweis: `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist waren schon gelöscht und wurden aus der älteren Kopie nicht übernommen. Bitte neu laden.` } : {}) });
+        ...(stempelVerworfen ? { fristVerworfen: stempelVerworfen, hinweis: `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist waren schon gelöscht und wurden aus der älteren Kopie nicht übernommen. Bitte neu laden.` } : {}) }), tarifHinweisPut);
     }
 
     /* ------------------------------ Stempeln ------------------------- */
@@ -5014,6 +5141,12 @@ async function behandeln(req, context, ctx) {
         if (!mitL) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mL = eigenerMandant(mitL.bestand, s);
         if (!mL) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const tarifL = await tarifZugriffPruefen({ store, s, betrieb: mL, funktionsNr: "S6" });
+        if (tarifL.blockiert) {
+          await protokoll("schreiben", kL, "abgewiesen", `Tarifzugriff S6 (${tarifL.code})`, wer);
+          const fL = tarifFehlerAntwort(tarifL);
+          return antwort(fL.koerper, fL.status);
+        }
         const r = lohnartenSetzen(mL, { lohnarten: rumpf && rumpf.lohnarten }, werL, new Date(), { mehrarbeitWahl: mehrarbeitWahlAn() });
         if ("status" in r) {
           await protokoll("schreiben", kL, "abgewiesen", `Lohnarten: ${spurGrund(r.grund)}`, wer);
@@ -5028,7 +5161,7 @@ async function behandeln(req, context, ctx) {
         }
         /* Spur: nur die Schlüssel, keine Nummern oder Quellen. */
         await protokoll("schreiben", kL, "erfolg", `Lohnarten geändert: ${r.geaendert.join(", ")}`, wer);
-        return antwort({ ok: true, lohnarten: r.mandant.lohnarten, geaendert: r.geaendert, etag: ergL.stand || null });
+        return mitTarifHinweis(antwort({ ok: true, lohnarten: r.mandant.lohnarten, geaendert: r.geaendert, etag: ergL.stand || null }), tarifL);
       });
     }
 
@@ -5050,6 +5183,12 @@ async function behandeln(req, context, ctx) {
         if (!mitZ) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mZ = eigenerMandant(mitZ.bestand, s);
         if (!mZ) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const tarifZ = await tarifZugriffPruefen({ store, s, betrieb: mZ, funktionsNr: "S6" });
+        if (tarifZ.blockiert) {
+          await protokoll("schreiben", kZ, "abgewiesen", `Tarifzugriff S6 (${tarifZ.code})`, wer);
+          const fZ = tarifFehlerAntwort(tarifZ);
+          return antwort(fZ.koerper, fZ.status);
+        }
         const r = zuschlagsbasisSetzen(mZ, { zuschlagsbasis: rumpf && rumpf.zuschlagsbasis }, werZ, new Date());
         if ("status" in r) {
           await protokoll("schreiben", kZ, "abgewiesen", `Zuschlagsbasis: ${spurGrund(r.grund)}`, wer);
@@ -5063,7 +5202,7 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Bitte noch einmal versuchen." }, 409);
         }
         await protokoll("schreiben", kZ, "erfolg", `Zuschlagsbasis geändert: ${r.geaendert.join(", ")}`, wer);
-        return antwort({ ok: true, zuschlagsbasis: r.mandant.zuschlagsbasis, geaendert: r.geaendert, etag: ergZ.stand || null });
+        return mitTarifHinweis(antwort({ ok: true, zuschlagsbasis: r.mandant.zuschlagsbasis, geaendert: r.geaendert, etag: ergZ.stand || null }), tarifZ);
       });
     }
 
@@ -5086,6 +5225,12 @@ async function behandeln(req, context, ctx) {
         if (!mitR) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mR = eigenerMandant(mitR.bestand, s);
         if (!mR) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const tarifR = await tarifZugriffPruefen({ store, s, betrieb: mR, funktionsNr: "S6" });
+        if (tarifR.blockiert) {
+          await protokoll("schreiben", kR, "abgewiesen", `Tarifzugriff S6 (${tarifR.code})`, wer);
+          const fR = tarifFehlerAntwort(tarifR);
+          return antwort(fR.koerper, fR.status);
+        }
         const r = zuschlagsregelnSetzen(mR, { zuschlaege: rumpf && rumpf.zuschlaege }, werR, new Date());
         if ("status" in r) {
           await protokoll("schreiben", kR, "abgewiesen", `Zuschlagsregeln: ${spurGrund(r.grund)}`, wer);
@@ -5102,8 +5247,8 @@ async function behandeln(req, context, ctx) {
         }
         /* Spur: nur die Kennungen der Regeln, keine Prozentsätze oder Quellen. */
         await protokoll("schreiben", kR, "erfolg", `Zuschlagsregeln geändert: ${r.geaendert.join(", ")}`, wer);
-        return antwort({ ok: true, zuschlaege: r.mandant.zuschlaege, zuschlaegeVerlauf: r.mandant.zuschlaegeVerlauf,
-          geaendert: r.geaendert, etag: ergR.stand || null });
+        return mitTarifHinweis(antwort({ ok: true, zuschlaege: r.mandant.zuschlaege, zuschlaegeVerlauf: r.mandant.zuschlaegeVerlauf,
+          geaendert: r.geaendert, etag: ergR.stand || null }), tarifR);
       });
     }
 
@@ -5385,6 +5530,14 @@ async function behandeln(req, context, ctx) {
          geändert: neuer Schnappschuss, höchstens ABSCHLUSS_VERSUCHE. Jeder andere Fall (kein stimmiger Schnappschuss,
          laufende Korrektur, Betrieb nicht da, Änderung außerhalb des Monats, „unbestimmt", Versuche aufgebraucht) nimmt
          den gesperrten Weg unten — derselbe wie ohne Stufe b. Geschrieben wird nie auf einem veralteten Schnappschuss. */
+      const monatsabschlussTarifPruefungen = [
+        ...(aktionM === "lohnexport" || aktionM === "lohnexport-freigeben" || aktionM.startsWith("korrektur-")
+          ? [{ funktionsNr: "S6", modus: aktionM === "korrektur-verwerfen" ? "entfernen" : "nutzen" }]
+          : [{ funktionsNr: "S4", modus: "nutzen" }]),
+        ...((abschlussSegmentweiseAn() || abschlussOhneSperreAn()) && ABSCHLUSS_SEGMENT_AKTIONEN.includes(aktionM)
+          ? [{ funktionsNr: "S5", modus: "nutzen" }]
+          : []),
+      ];
       if (abschlussOhneSperreAn() && ABSCHLUSS_SEGMENT_AKTIONEN.includes(aktionM) && monatM !== "ungültig") {
         const WIEDERHOLEN = Symbol("wiederholen"), RUECKFALL = Symbol("rückfall");
         for (let versuch = 0; versuch < ABSCHLUSS_VERSUCHE; versuch++) {
@@ -5392,15 +5545,26 @@ async function behandeln(req, context, ctx) {
           if (!schnapp || schnapp.bestand.mandanten.some(hatLaufendeKorrektur)) break;
           const mS = eigenerMandant(schnapp.bestand, s);
           if (!mS) break;
+          const tarifS = await tarifZugriffListePruefen({ store, s, betrieb: mS, pruefungen: monatsabschlussTarifPruefungen });
+          if (tarifS.blockiert) {
+            const abw = await unterRaumsperre(s.bestand, async () => {
+              if (!(await standUnveraendert(store, s.bestand, schnapp.stand, schnapp.epoche))) return WIEDERHOLEN;
+              await protokoll("schreiben", kM, "abgewiesen", `Tarifzugriff ${tarifS.funktionsNr || "?"} (${tarifS.code || "403"})`, wer);
+              const fS = tarifFehlerAntwort(tarifS);
+              return antwort(fS.koerper, fS.status);
+            });
+            if (abw !== WIEDERHOLEN) return abw;
+            continue;
+          }
           const rS = await rechnenM(mS);
           const teileS = "status" in rS ? null : abschlussTeile(schnapp.bestand, mS, rS.mandant, monatM);
           if (!("status" in rS) && !teileS) break;
           const aus = await unterRaumsperre(s.bestand, async () => {
             if ("status" in rS)
-              return (await standUnveraendert(store, s.bestand, schnapp.stand, schnapp.epoche)) ? absageM(rS) : WIEDERHOLEN;
+              return (await standUnveraendert(store, s.bestand, schnapp.stand, schnapp.epoche)) ? mitTarifHinweis(await absageM(rS), tarifS) : WIEDERHOLEN;
             const ergS = await teileSchreiben(store, s.bestand, teileS,
               { erwarteterStand: schnapp.stand, erwarteteEpoche: schnapp.epoche, durch: s.name || "Monatsabschluss" });
-            if (ergS.ok) return erfolgM(rS, ergS);
+            if (ergS.ok) return mitTarifHinweis(await erfolgM(rS, ergS), tarifS);
             return ergS.grund === "unbestimmt" ? RUECKFALL : WIEDERHOLEN;
           });
           if (aus === RUECKFALL) break;
@@ -5421,6 +5585,12 @@ async function behandeln(req, context, ctx) {
         if (!mitM) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         let mM = eigenerMandant(mitM.bestand, s);
         if (!mM) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const tarifM = await tarifZugriffListePruefen({ store, s, betrieb: mM, pruefungen: monatsabschlussTarifPruefungen });
+        if (tarifM.blockiert) {
+          await protokoll("schreiben", kM, "abgewiesen", `Tarifzugriff ${tarifM.funktionsNr || "?"} (${tarifM.code || "403"})`, wer);
+          const fM = tarifFehlerAntwort(tarifM);
+          return antwort(fM.koerper, fM.status);
+        }
         let r = await rechnenM(mM);
         let teileM = teilM && !("status" in r) ? abschlussTeile(mitM.bestand, mM, r.mandant, monatM) : null;
         if (teilM && !("status" in r) && !teileM) {
@@ -5434,7 +5604,7 @@ async function behandeln(req, context, ctx) {
           if (!mM) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
           r = await rechnenM(mM);
         }
-        if ("status" in r) return absageM(r);
+        if ("status" in r) return mitTarifHinweis(await absageM(r), tarifM);
         const neuM = r.mandant, altM = mM;
         const ergM = teilM && teileM
           ? await teileSchreiben(store, s.bestand, teileM, { erwarteterStand: mitM.stand, erwarteteEpoche: teilM.epoche, durch: s.name || "Monatsabschluss" })
@@ -5445,7 +5615,7 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", kM, "konflikt", `Monatsabschluss ${aktionM} ${monatM}`, wer);
           return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Bitte noch einmal versuchen." }, 409);
         }
-        return erfolgM(r, ergM);
+        return mitTarifHinweis(await erfolgM(r, ergM), tarifM);
       });
     }
 
@@ -6902,9 +7072,25 @@ async function behandeln(req, context, ctx) {
       }
       const bP = await bremse("schreiben", kP);
       if (!bP.frei) return zuVielAntwort(bP.wartet);
+      let tarifP = null;
+      if (tarifDurchsetzungModus() !== "aus") {
+        const gP = await bestandLesenStreng(store, s.bestand).catch(() => null);
+        const mP = gP && gP.bestand ? eigenerMandant(gP.bestand, s) : null;
+        if (mP) {
+          tarifP = await tarifZugriffPruefen({
+            store, s, betrieb: mP, funktionsNr: "R12",
+            modus: pfad === "planer-rueckgaengig" ? "entfernen" : "nutzen",
+          });
+          if (tarifP.blockiert) {
+            await protokoll("schreiben", kP, "abgewiesen", `Tarifzugriff R12 (${tarifP.code})`, wer);
+            const fP = tarifFehlerAntwort(tarifP);
+            return antwort(fP.koerper, fP.status);
+          }
+        }
+      }
       const eP = await planerAktion(pfad, { store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kP, eP.ausgang, eP.spur, wer);
-      return antwort(eP.daten, eP.status);
+      return mitTarifHinweis(antwort(eP.daten, eP.status), tarifP);
     }
 
     /* ------ Entwurf schreiben (WP-23 Option C, P18-7) ------
@@ -7167,10 +7353,29 @@ async function behandeln(req, context, ctx) {
       }
       const bV = await bremse(artV, kV);
       if (!bV.frei) return zuVielAntwort(bV.wartet);
+      let tarifV = null;
+      if (tarifDurchsetzungModus() !== "aus") {
+        const gV = await bestandLesenStreng(store, s.bestand).catch(() => null);
+        const mV = gV && gV.bestand ? eigenerMandant(gV.bestand, s) : null;
+        if (mV) {
+          const istRueckV = pfad === "planer-verbessern-rueckgaengig"
+            || pfad === "planer-verbessern-ablehnen"
+            || pfad === "planer-verbessern-rueckgaengig-liste";
+          tarifV = await tarifZugriffPruefen({
+            store, s, betrieb: mV, funktionsNr: "R13",
+            modus: istRueckV ? "entfernen" : "nutzen",
+          });
+          if (tarifV.blockiert) {
+            await protokoll(artV, kV, "abgewiesen", `Tarifzugriff R13 (${tarifV.code})`, wer);
+            const fV = tarifFehlerAntwort(tarifV);
+            return antwort(fV.koerper, fV.status);
+          }
+        }
+      }
       const eV = await verbessernAktion(pfad, { store, sitzung: s, rumpf, jetzt: new Date(),
         vermerken: (ausgang, spur) => protokoll("schreiben", kV, ausgang, spur, wer) });
       await protokoll(artV, kV, eV.ausgang, eV.spur, wer);
-      return antwort(eV.daten, eV.status);
+      return mitTarifHinweis(antwort(eV.daten, eV.status), tarifV);
     }
 
     /* ------ Planer-Aufträge (B-4 Schritt 2): Stand und Abbruch einer laufenden Berechnung ------
@@ -7219,9 +7424,22 @@ async function behandeln(req, context, ctx) {
       }
       const bAA = await bremse("schreiben", kAA);
       if (!bAA.frei) return zuVielAntwort(bAA.wartet);
+      let tarifAA = null;
+      if (tarifDurchsetzungModus() !== "aus") {
+        const gAA = await bestandLesenStreng(store, s.bestand).catch(() => null);
+        const mAA = gAA && gAA.bestand ? eigenerMandant(gAA.bestand, s) : null;
+        if (mAA) {
+          tarifAA = await tarifZugriffPruefen({ store, s, betrieb: mAA, funktionsNr: "R12" });
+          if (tarifAA.blockiert) {
+            await protokoll("schreiben", kAA, "abgewiesen", `Tarifzugriff R12 (${tarifAA.code})`, wer);
+            const fAA = tarifFehlerAntwort(tarifAA);
+            return antwort(fAA.koerper, fAA.status);
+          }
+        }
+      }
       const eAA = await planerAutoAusloesen({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kAA, eAA.status < 400 ? "erfolg" : "abgewiesen", `Autonome Planung: ${eAA.daten.code || eAA.daten.zustand}`, wer);
-      return antwort(eAA.daten, eAA.status);
+      return mitTarifHinweis(antwort(eAA.daten, eAA.status), tarifAA);
     }
 
     if (pfad === "planer-auto-uebernehmen" && req.method === "POST") {
@@ -7232,12 +7450,25 @@ async function behandeln(req, context, ctx) {
       }
       const bAU = await bremse("schreiben", kAU);
       if (!bAU.frei) return zuVielAntwort(bAU.wartet);
+      let tarifAU = null;
+      if (tarifDurchsetzungModus() !== "aus") {
+        const gAU = await bestandLesenStreng(store, s.bestand).catch(() => null);
+        const mAU = gAU && gAU.bestand ? eigenerMandant(gAU.bestand, s) : null;
+        if (mAU) {
+          tarifAU = await tarifZugriffPruefen({ store, s, betrieb: mAU, funktionsNr: "R12" });
+          if (tarifAU.blockiert) {
+            await protokoll("schreiben", kAU, "abgewiesen", `Tarifzugriff R12 (${tarifAU.code})`, wer);
+            const fAU = tarifFehlerAntwort(tarifAU);
+            return antwort(fAU.koerper, fAU.status);
+          }
+        }
+      }
       const eAU = await planerAutoUebernehmen({ store, sitzung: s, rumpf, jetzt: new Date() });
       const spurAU = eAU.status < 400
         ? (eAU.daten.geschrieben ? `Autonome Planung übernommen: ${eAU.daten.anzahl} Einteilungen` : `Autonome Planung geprüft: ${eAU.daten.anzahl} Einteilungen`)
         : `Autonome Planung Übernahme abgewiesen: ${eAU.daten.code || eAU.status}`;
       await protokoll("schreiben", kAU, eAU.status < 400 ? "erfolg" : "abgewiesen", spurAU, wer);
-      return antwort(eAU.daten, eAU.status);
+      return mitTarifHinweis(antwort(eAU.daten, eAU.status), tarifAU);
     }
 
     /* ------ Rückgängig-Liste der Planvorschlag-Übernahme (WP-I7 Stufe 3, nur lesen) ------
@@ -7263,9 +7494,22 @@ async function behandeln(req, context, ctx) {
       const kP = kennung(req, s);
       const bP = await bremse("lesen", kP);
       if (!bP.frei) return zuVielAntwort(bP.wartet);
+      let tarifVP = null;
+      if (tarifDurchsetzungModus() !== "aus") {
+        const gVP = await bestandLesenStreng(store, s.bestand).catch(() => null);
+        const mVP = gVP && gVP.bestand ? eigenerMandant(gVP.bestand, s) : null;
+        if (mVP) {
+          tarifVP = await tarifZugriffPruefen({ store, s, betrieb: mVP, funktionsNr: "R14" });
+          if (tarifVP.blockiert) {
+            await protokoll("lesen", kP, "abgewiesen", `Tarifzugriff R14 (${tarifVP.code})`, wer);
+            const fVP = tarifFehlerAntwort(tarifVP);
+            return antwort(fVP.koerper, fVP.status);
+          }
+        }
+      }
       const eP = await probelaufAusgeben({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("lesen", kP, eP.ausgang, `Vorgaben-Probelauf · Rolle ${s.rolle}`, wer);
-      return antwort(eP.daten, eP.status);
+      return mitTarifHinweis(antwort(eP.daten, eP.status), tarifVP);
     }
 
     /* ------ Leitstand-Hinweise ohne KI (WP-I29: Frühwarnungen, Abschluss-Prüfliste, Wochenbriefing; nur lesen) ------
@@ -7274,9 +7518,22 @@ async function behandeln(req, context, ctx) {
       const kH = kennung(req, s);
       const bH = await bremse("lesen", kH);
       if (!bH.frei) return zuVielAntwort(bH.wartet);
+      let tarifLH = null;
+      if (tarifDurchsetzungModus() !== "aus") {
+        const gLH = await bestandLesenStreng(store, s.bestand).catch(() => null);
+        const mLH = gLH && gLH.bestand ? eigenerMandant(gLH.bestand, s) : null;
+        if (mLH) {
+          tarifLH = await tarifZugriffPruefen({ store, s, betrieb: mLH, funktionsNr: "R4" });
+          if (tarifLH.blockiert) {
+            await protokoll("lesen", kH, "abgewiesen", `Tarifzugriff R4 (${tarifLH.code})`, wer);
+            const fLH = tarifFehlerAntwort(tarifLH);
+            return antwort(fLH.koerper, fLH.status);
+          }
+        }
+      }
       const eH = await hinweiseAusgeben({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("lesen", kH, eH.ausgang, `Leitstand-Hinweise · Rolle ${s.rolle}`, wer);
-      return antwort(eH.daten, eH.status);
+      return mitTarifHinweis(antwort(eH.daten, eH.status), tarifLH);
     }
 
     /* ------------------------------ Abmelden ------------------------- */
