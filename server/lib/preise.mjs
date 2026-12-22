@@ -406,7 +406,7 @@ export const PREISVERSIONEN = tief({
     rabatte: {
       jahresvorauszahlungProzent: 10,
       jahresMonate: 12,
-      pilot: { prozent: 20, monate: 12, hoechstKunden: 10, kostenloseTage: 30, monatsgenau: true },
+      pilot: { prozent: 20, monate: 12, hoechstKunden: 10, kostenloseTage: PILOT_FREITAGE, monatsgenau: true },
       kumulierbar: false,
       gilt: ["grund", "planer", "betriebsleiter", "standort", "paket", "addon", "support"],
       nichtRabattfaehig: ["intelligence", "creditZusatzpaket", "creditNachbuchung", "einrichtung", "migration", "services"],

@@ -214,7 +214,7 @@ Begründung:
 Begründung:
 - Zuschlagsgrundlage und Lohnart 1200 hängen vom Tarifvertrag und vom Lohnprogramm des einzelnen Kunden ab. Eine einzige Produktfestlegung (A) wäre beim zweiten Kunden wieder offen.
 - E-3 hat dasselbe Muster schon entschieden: einstellbar, mit Pflichtangabe der Grundlage, ohne Darstellung als gesetzlicher Wert.
-- D ist die einzige Prüfung, die „passt in das Lohnprogramm“ belegt. Bis dahin heißt es in Website und App „DATEV-kompatible Importdatei (vorläufig)“, nicht „DATEV-Format“.
+- D ist die einzige Prüfung, die „passt in das Lohnprogramm“ belegt. Bis dahin heißt es in Website und App „CSV im DATEV-nahen Format (kein amtliches/herstellerzertifiziertes Importformat)“, nicht „DATEV-Format“ oder „DATEV-kompatible Importdatei“.
 
 **Risiko Aufbewahrung:** Die Lohnzeilen werden heute mit den Plandaten nach 24 Monaten gelöscht. Paket 2 Frage 4 ist vor dem ersten echten Abschluss zu beantworten. Liegt die Mindestfrist darüber, braucht es eine eigene Frist für die Lohnzeilen (Bau klein, `loeschkonzept.md` O-18).
 

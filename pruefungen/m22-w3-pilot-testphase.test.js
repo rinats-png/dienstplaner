@@ -45,6 +45,7 @@ import {
   istNullEuroRechnung,
 } from "../server/lib/rabatt-abrechnung.mjs";
 import { rechnungenPruefen, RECHNUNG_CODE } from "../server/lib/rechnungsausgang.mjs";
+import { baueRechnung, demobestand } from "../src/lib/fachlogik.js";
 import { SELBSTBUCHUNG_FREIGEGEBEN } from "../server/lib/selbstbuchung.mjs";
 import { oeffentlichenSnapshotErstellen } from "../server/lib/preisverwaltung.mjs";
 import { FREIGEGEBENER_STAND } from "../server/lib/einwilligung.mjs";
@@ -532,6 +533,8 @@ describe("W3-Core § 11 D-07 C: Bestandsschutz historischer Versionen & Schutzgr
     expect(sha256(PREISVERSIONEN[PREISVERSION_1211])).toBe("ba7126784333e61b81837fab2f8371b5fb606c2f4ab98a5caf34ad0d1b1230d5");
     expect(preisversion(PREISVERSION_1219).tarife.map((t) => t.grund)).toEqual([79, 199, 379]);
     expect(preisversion(PREISVERSION_1219).rabatte.pilot.kostenloseTage).toBe(60);
+    expect(preisversion(V27).rabatte.pilot.kostenloseTage).toBe(60);
+    expect(preisversion(V27).testbetrieb.tage).toBe(30);
 
     const legacy = preisRechnen(PREISVERSION_1219, {
       tarif: "basis",
@@ -562,5 +565,43 @@ describe("W3-Core § 11 D-07 C: Bestandsschutz historischer Versionen & Schutzgr
     expect(preisversion(V27).support.find((s) => s.id === "priority")?.aktiv).toBe(false);
     expect(preisversion(V27).intelligence.every((t) => t.apiBudget === null)).toBe(true);
     expect(FREIGEGEBENER_STAND).toBeNull();
+  });
+
+  it("baueRechnung()-Parität (§ 11 D-07): reguläre Testphase ab 2026-12-21 berechnet keinen Grundtarif (inkl. Jahresvorauszahlung & Zusatzplaner)", () => {
+    const db = demobestand();
+    const basisTest = {
+      ...db.mandanten.find((m) => m.status === "test"),
+      preisversion: V27,
+      preisgestaltung: { jahresvorauszahlung: { ab: "2027-01-01" } },
+      personen: [],
+      pakete: [],
+    };
+    const rgNull = baueRechnung({ ...db, mandanten: [basisTest] }, basisTest, "2027-03");
+    expect(rgNull.netto).toBe(0);
+    expect(rgNull.rabattBetrag).toBe(0);
+    expect(rgNull.steuer).toBe(0);
+    expect(rgNull.brutto).toBe(0);
+    expect(rgNull.positionen[0]).toMatchObject({
+      text: "Grundgebühr Basis (Testphase kostenlos)",
+      einzel: "0,00\u00a0€",
+      betrag: "0,00\u00a0€",
+    });
+    expect(rgNull.positionen.some((p) => /Jahresvorauszahlung/.test(p.text))).toBe(false);
+    expect("fehler" in rechnungenPruefen([rgNull], [], { mandanten: [basisTest], heute: HEUTE, jetzt: JETZT })).toBe(false);
+
+    const mitZusatz = {
+      ...basisTest,
+      id: "m-reg-27-zusatz",
+      personen: [
+        { id: "p1", rolle: "planer", aktiv: true, zugang: true },
+        { id: "p2", rolle: "planer", aktiv: true, zugang: true },
+        { id: "p3", rolle: "planer", aktiv: true, zugang: true },
+      ],
+    };
+    const rgZusatz = baueRechnung({ ...db, mandanten: [mitZusatz] }, mitZusatz, "2027-03");
+    expect(rgZusatz.netto).toBe(26.1);
+    expect(rgZusatz.rabattBetrag).toBe(2.9);
+    expect(rgZusatz.positionen.some((p) => /Jahresvorauszahlung/.test(p.text))).toBe(true);
+    expect("fehler" in rechnungenPruefen([rgZusatz], [], { mandanten: [mitZusatz], heute: HEUTE, jetzt: JETZT })).toBe(false);
   });
 });

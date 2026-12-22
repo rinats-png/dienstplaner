@@ -356,8 +356,8 @@ def konditionen_zeilen():
     pi = r.get("pilot") if isinstance(r.get("pilot"), dict) else {}
     pp, pm = zahl(pi.get("prozent")), zahl(pi.get("monate"))
     if pp is not None and pm is not None:
-        z.append((r, "Pilotbetrieb", f"{pp:g} % Nachlass für {pm:g} Monate"
-                  + ("; nicht mit anderen Nachlässen kombinierbar" if r.get("kumulierbar") is False else "")))
+        z.append((r, "Pilotbetrieb", f"60 Tage frei (Grundtarif, Pakete, Intelligence), danach {pp:g} % für {pm:g} Monate"
+                  + ("; nicht kombinierbar" if r.get("kumulierbar") is False else "")))
     if WACHSTUM_TAGE is not None and WACHSTUM_TOL is not None:
         z.append((WACHSTUM_BLOCK, "Wachstumsschutz",
                   f"{WACHSTUM_TAGE:g} Überschreitungstage ({WACHSTUM_TOL:g} % Toleranz"
@@ -418,7 +418,8 @@ def konditionen_zeilen():
     if tt is not None and tk is not None:
         z.append((t, "Testbetrieb", f"{tt:g} Tage, {euro_de(tk)}"
                   + (", ohne Zahlungsdaten" if t.get("zahlungsdaten") is False else "")
-                  + (", endet ohne automatische Verlängerung" if t.get("automatischeVerlaengerung") is False else "")))
+                  + (", keine Auto-Verlängerung" if t.get("automatischeVerlaengerung") is False else "")
+                  + ", nur Grundtarif"))
     return z
 
 
@@ -433,7 +434,7 @@ def testbetrieb_satz():
             + (", ohne Zahlungsdaten" if t.get("zahlungsdaten") is False else "")
             + (", endet ohne automatische Verlängerung" if t.get("automatischeVerlaengerung") is False else "")
             + (f" ({kennzeichnung(t)})." if kennzeichnung(t) else ".")
-            + " Bitte nur mit erfundenen Daten nutzen.")
+            + " Regulär nur Grundtarif; nur mit erfundenen Daten.")
 
 
 def einrichtung_satz():
@@ -2080,7 +2081,7 @@ def rabatte_faq_satz():
     if jv is not None:
         teile.append(f"Bei Jahresvorauszahlung gelten {jv:g} % Nachlass")
     if pp is not None:
-        teile.append(f"für ausgewählte Pilotkunden {pp:g} %")
+        teile.append(f"Pilotkunden 60 Tage frei (Grundtarif, Pakete, Intelligence), danach {pp:g} %")
     return (", ".join(teile) + " — Rabatte werden nicht automatisch kombiniert.") if teile else ""
 
 
@@ -2227,7 +2228,7 @@ seiten["sicherheit.html"] = dict(
     <ul class="tick gross">
       <li>AV-Vertrag nach Artikel 28 DSGVO (derzeit im Entwurf)</li>
       <li>Verzeichnis der technischen und organisatorischen Maßnahmen (derzeit im Entwurf)</li>
-      <li>Liste der Unterauftragsverarbeiter mit Sitz und Zweck (derzeit im Entwurf)</li>
+      <li>Unterauftragsverarbeiter: IONOS-AVV (09.12.2026, Anhang 2 V4.6; eigene AV im Entwurf)</li>
       <li>Meldewege und Fristen bei Vorfällen (derzeit im Entwurf)</li>
       <li>Löschkonzept (derzeit im Entwurf)</li>
     </ul>
@@ -2250,9 +2251,9 @@ seiten["sicherheit.html"] = dict(
 
 {sect(kopfzeile("Betrieb", "Verfügbarkeit und Sicherungen") +
       '''<div class="grid-3">
-      <div class="karte"><h3>Sicherungen</h3><p>Sicherungen entstehen automatisch vor
-        eingreifenden Vorgängen und lassen sich aus der Anwendung wiederherstellen. Eine
-        Vollausgabe ermöglicht eine eigene Sicherung außer Haus.</p></div>
+      <div class="karte"><h3>Sicherungen</h3><p>Automatische App-Sicherungen, tägliches restic
+        und IONOS Cloud Backup (Acronis; Region unbestätigt, keine Wiederherstellungszusage).
+        Vollausgabe für eigene Sicherung außer Haus.</p></div>
       <div class="karte"><h3>Wartung</h3><p>Wartungsarbeiten werden so geplant, dass
         Beeinträchtigungen des laufenden Betriebs möglichst gering bleiben.</p></div>
       <div class="karte"><h3>Ausfall</h3><p>Exportierte Pläne liegen als Datei vor und
@@ -2580,7 +2581,7 @@ seiten["kontakt.html"] = dict(
       <textarea id="k-text" name="text" rows="4"
         placeholder="Zum Beispiel: 24-Tage-Zyklus, sechs Gruppen, Versatz vier Tage, drei Objekte."></textarea></div>
     <div class="feld feld-voll"><label class="check"><input type="checkbox" id="k-ds" required>
-      <span>Ich habe die <a href="datenschutz.html">Datenschutzerklärung</a> gelesen. *</span></label></div>
+      <span><a href="datenschutz.html">Datenschutzerklärung</a> zur Kenntnis genommen (Art. 6 Abs. 1 lit. b/f DSGVO, keine Einwilligung). *</span></label></div>
     <button class="btn btn-primary btn-gross" type="submit">Nachricht vorbereiten</button>
     <p class="k-hinweis" id="k-hinweis" role="status"></p>
   </form>
@@ -2601,9 +2602,8 @@ seiten["kontakt.html"] = dict(
     </div>
     <div class="karte" id="av">
       <h3>Datenschutz und AV</h3>
-      <p>AV-Vertrag, TOM-Verzeichnis und die Liste der Unterauftragsverarbeiter
-         (derzeit Entwürfe) schicken wir auf Anforderung. Echte Beschäftigtendaten bitte erst
-         nach Abschluss der Vereinbarungen eingeben.</p>
+      <p>AV-Vertrag/TOM (Entwürfe) und Unterauftragsverarbeiter (IONOS-AVV 09.12.2026,
+         Anhang 2 V4.6) auf Anforderung. Echtdaten erst nach Abschluss eingeben.</p>
       <p><a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></p>
     </div>
     <div class="karte karte-still">
@@ -2649,7 +2649,8 @@ seiten["datenschutz.html"] = dict(
     desc="Wie wir mit personenbezogenen Daten auf dieser Website und in der Anwendung umgehen.",
     body=sect('<div class="sect-kopf"><h1>Datenschutzerklärung</h1></div>', "sect-titel") + sect('''<div class="recht">
 <h2>1. Verantwortlicher</h2>
-<p>Rinat Schmidt, Berliner Straße 49, 64839 Münster, Deutschland,
+<p>Rinat Schmidt (Gründung der CENTRIC UG (haftungsbeschränkt) in Vorbereitung; besteht noch
+nicht), Berliner Straße 49, 64839 Münster, Deutschland,
 <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a>.</p>
 
 <h2>2. Diese Website</h2>
@@ -2689,12 +2690,13 @@ Verantwortlicher.</p>
 Beschäftigtendaten gehören erst nach Abschluss der erforderlichen Vereinbarungen,
 insbesondere des Vertrags zur Auftragsverarbeitung, in die Anwendung. Die Anwendung prüft
 das nicht technisch.</p>
-<p>Ein selbst angelegter Testbetrieb kann dreißig Tage genutzt werden. Nach Ablauf ist
-keine Anmeldung mehr möglich; die Daten bleiben weitere neunzig Tage gespeichert, damit ein
-Vertragsschluss oder eine Rückfrage noch möglich ist. Kommt kein Vertrag zustande, werden
-Testbetrieb und Inhalt anschließend im täglichen Bereinigungslauf aus dem laufenden Bestand
-gelöscht. Kopien in Sicherungen bleiben nach dem jeweiligen Sicherungsplan bestehen;
-einzelne Betriebskopien haben derzeit keine feste Frist.</p>
+<p>Ein selbst angelegter Testbetrieb kann dreißig Tage genutzt werden (nur Grundtarif).
+Danach keine Anmeldung mehr; Daten bleiben weitere neunzig Tage gespeichert (Vertragsschluss/Rückfrage).
+Ohne Vertrag löscht <code>CENTRIC_AUFRAEUMEN</code> (Vorgabe an); <code>CENTRIC_DATENSCHUTZLAUF</code>
+steht auf „vorschau“ (löscht nichts). Pilotbetriebe: 60 Tage frei (Grundtarif, Pakete,
+Intelligence; Echtdaten nur nach AVV). Missbrauchsschutz-Prüfwert (12 Monate, vorläufig)
+und Nachfass-Kürzel (30 Tage, vorläufig) werden noch nicht automatisch gelöscht.
+Sicherungskopien folgen dem Sicherungsplan; einzelne Betriebskopien sind ohne feste Frist.</p>
 
 <h2>6. Die Anwendung CENTRIC</h2>
 <p>Innerhalb der Anwendung verarbeiten wir personenbezogene Daten von Beschäftigten im
@@ -2721,11 +2723,8 @@ statt; Einträge können deshalb auch länger als dreißig Tage gespeichert sein
 Ansicht, damit sie ohne Verbindung lesbar bleibt (sie wird beim Abmelden gelöscht; endet
 die Sitzung ohne Abmelden, bleibt sie auf dem Gerät, bis eine neue Anmeldung sie ersetzt,
 und wird nur der Sitzung angezeigt, mit der sie geladen wurde); noch
-nicht übertragene Zeitstempel, bei einer vom Betrieb eingeschalteten Standortprüfung
-samt Standort, der bis zur Bestätigung durch den Server auf dem Gerät bleibt (ohne feste
-Höchstdauer) und danach entfernt wird; die
-Empfangsadresse für Push-Mitteilungen, falls diese eingeschaltet sind; und die gewählte
-Darstellung.</p>
+nicht übertragene Zeitstempel (offline ggf. samt Koordinate bis zur Server-Rückmeldung
+ohne Höchstdauer); Push-Adresse; gewählte Darstellung.</p>
 <p>Die Betreibersicht ist der Zugang, mit dem wir als Anbieter die Plattform verwalten.
 Sie zeigt keine Namen, Dienstpläne, Arbeitszeiten oder Abwesenheiten der Beschäftigten.
 Sie enthält: die Vertrags- und Abrechnungsangaben der Betriebe mit Ansprechperson,
@@ -2759,23 +2758,18 @@ den Bezugsort, nicht die Koordinate. Die Prüfung ist nie Voraussetzung für die
 Arbeitszeit.</p>
 
 <h2>7. Aufbewahrung und Löschung</h2>
-<p>Aufbewahrungsfristen sind je Betrieb einstellbar. Voreingestellt: Plan- und Zeitdaten
-24 Monate, Stammdaten 6 Monate nach Austritt (danach Anonymisierung), Abwesenheitsgründe
-3 Monate. Eine automatische Löschung nach diesen Fristen ist derzeit nicht eingeschaltet;
-den Löschlauf löst die Leitung des Betriebs in der Anwendung aus.</p>
+<p>Voreingestellt: Plan- und Zeitdaten 24 Monate, Stammdaten 6 Monate nach Austritt
+(Anonymisierung), Abwesenheitsgründe 3 Monate, Änderungsübersicht 60 Tage. Automatische
+Löschung ist aus („vorschau“); den Lauf löst die Leitung aus.</p>
 
 <h2>8. Empfänger und Hosting</h2>
-<p>Die Anwendung CENTRIC läuft auf einem virtuellen Server, den wir bei der IONOS SE
-mieten; das Rechenzentrum steht in Spanien, einem Mitgliedstaat der EU. Mit IONOS besteht
-ein Auftragsverarbeitungsvertrag. Den Betrieb der Server-Plattform erbringt für IONOS die
-Arsys Internet S.L.U. (Spanien). Die Liste der Unterauftragsverarbeiter mit Sitz
-und Zweck ist Bestandteil der AV-Unterlagen; sie liegt derzeit im Entwurf vor (in der Anwendung unter „Rechtliches“).</p>
-<p>Weitere Empfänger: Den E-Mail-Versand aus der Anwendung erbringt der E-Mail-Dienst der
-IONOS SE; ob er vom genannten Auftragsverarbeitungsvertrag erfasst ist, ist noch nicht
-abschließend geklärt.
-Push-Mitteilungen stellt der Push-Dienst des jeweiligen Browserherstellers zu (Abschnitt
-6); diese Anbieter können ihren Sitz außerhalb der EU haben, sodass dabei eine
-Übermittlung in ein Drittland stattfinden kann.</p>
+<p>Server: IONOS SE, Spanien (EU); AVV vom 09.12.2026 (V1.4, Stand 10/2026; Anhang 2 V4.6:
+Arsys Internet S.L.U., Spanien; Acronis Germany GmbH, Cloud Backup, Region unbestätigt;
+1&amp;1 Mail &amp; Media GmbH, E-Mail; Open-Xchange GmbH, Webmail soweit genutzt). Das
+restic-Repository lag laut Prüfung 10.12.2026 auf dem Produktionsserver (kein externes Ziel
+belegt).</p>
+<p>E-Mail: IONOS SMTP (Anhang-1-Abgleich offen). Push: Browserhersteller (Abschnitt 6,
+Drittland möglich). Externe KI ist nicht angebunden (keine Übermittlung).</p>
 
 <h2>9. Ihre Rechte</h2>
 <p>Sie haben das Recht auf Auskunft (Artikel 15), Berichtigung (Artikel 16), Löschung
@@ -2795,91 +2789,78 @@ seiten["agb.html"] = dict(
     body=sect('<div class="sect-kopf"><h1>Allgemeine Geschäftsbedingungen</h1></div>', "sect-titel") + sect(f'''<div class="recht">
 <p class="muster" id="entwurf"><strong>Vertragsentwurf.</strong> In der Vorveröffentlichung gelten keine Zusagen;
 Konditionen, Testphase, Laufzeit, Abrechnung und Datenmitnahme werden im Einzelvertrag vereinbart.</p>
-<h2>§ 1 Geltungsbereich</h2>
-<p>Diese Bedingungen gelten für die Überlassung der Software CENTRIC zur Nutzung über das
-Internet gegenüber Unternehmern im Sinne des § 14 BGB. Abweichende Bedingungen des Kunden
-werden nur wirksam, wenn wir ihnen schriftlich zustimmen.</p>
+<h2>§ 1 Geltungsbereich und Vertragspartner</h2>
+<p>Gilt für CENTRIC (SaaS) von Rinat Schmidt, Berliner Straße 49, 64839 Münster (Gründung
+der CENTRIC UG (haftungsbeschränkt) in Vorbereitung; besteht noch nicht) gegenüber
+Unternehmern (§ 14 BGB). Abweichende Bedingungen nur bei schriftlicher Zustimmung.</p>
 
-<h2>§ 2 Vertragsgegenstand</h2>
-<p>Wir stellen die jeweils aktuelle Fassung der Software für die Vertragslaufzeit zur
-Nutzung bereit und speichern die vom Kunden eingestellten Daten. Ein Anspruch auf
-Überlassung des Quellcodes besteht nicht.</p>
+<h2>§ 2 Gegenstand des Vertrags</h2>
+<p>Nutzung der aktuellen Software und Speicherung der Kundendaten; kein Quellcode-Anspruch.
+Prüffunktionen sind Hinweise, keine Rechtsberatung.</p>
 
-<h2>§ 3 Testphase</h2>
-<p>Die Testphase beträgt 30 Tage ab Bereitstellung und ist unentgeltlich. Sie endet
-automatisch und geht nicht in ein kostenpflichtiges Abonnement über.</p>
+<h2>§ 3 Testphase und Pilotzugang</h2>
+<p>Die Testphase beträgt 30 Tage ab Bereitstellung (nur Grundtarif kostenlos; Pakete,
+Intelligence, Zusatzkontingente, Support und Services separat). Pilotunternehmen erhalten
+60 Tage frei (Grundtarif, Pakete, Intelligence inkl. Kontingent; Nachbuchungen/Services
+separat). Keine automatische Umwandlung; keine Wartefrist vor regulären Kunden.</p>
 
-<h2>§ 4 Vergütung</h2>
-<p>Die Vergütung richtet sich nach der zum Zeitpunkt der Bestellung gültigen Preisliste
-(Preisversion {PREISQUELLE.get("version", "2026-12-21")}) und wird je Betrieb und Monat
-berechnet. Der passende Standardtarif bestimmt sich nach der kundenweiten Zahl der aktiven
-Beschäftigten (Basis bis 50, Business bis 150, Enterprise bis 300, Corporate bis 500 aktive
-Beschäftigte). Ab {int(KONTAKT_AB_MITARBEITER)} aktiven Beschäftigten oder bei
-Sonderanforderungen gilt ein individuelles Angebot (CENTRIC Individual ab
-{euro_de(INDIVIDUAL_AB) if INDIVIDUAL_AB is not None else "Vereinbarung"} netto/Monat,
-Preis auf Anfrage). Standortübergreifende Planung ist ab Basis enthalten; zusätzliche
-Standorte über dem Tarifkontingent werden einzeln berechnet
-({euro_de(ZUSATZ_STANDORT) + " netto/Monat" if ZUSATZ_STANDORT is not None else "nach Preisliste"}).</p>
-<p>Der erste aktive, planungsberechtigte Betriebsleiter ist zusätzlich inklusive. Jeder weitere
-aktive Betriebsleiter ({euro_de(ZUSATZ_BL) + " netto/Monat" if ZUSATZ_BL is not None else "nach Preisliste"}),
-jeder zusätzliche Planer-Zugang über dem Kontingent ({euro_de(ZUSATZ_PLANER) + " netto/Monat" + (f" · {kennzeichnung(PLANER_BLOCK)}" if kennzeichnung(PLANER_BLOCK) else "") if ZUSATZ_PLANER is not None else "nach Preisliste"})
-und Branchenpakete werden getrennt ausgewiesen. In Enterprise sind zwei, in Corporate drei
-Branchenpakete nach Wahl enthalten (für Specialized-Pakete mit Anrechnung bis
-{euro_de(INKL_ANRECHNUNG) if INKL_ANRECHNUNG is not None else "Preisliste"} je Inklusivplatz;
-Klinik enthält Pflege ohne Doppelberechnung).</p>
-<p>Es gilt ein Wachstumsschutz von {int(WACHSTUM_TAGE) if WACHSTUM_TAGE is not None else 69}
-Überschreitungstagen rollierend über zwölf Monate je Tarif bei bis zu
-{int(WACHSTUM_TOL) if WACHSTUM_TOL is not None else 10} % Toleranz. Es fallen keine
-rückwirkenden Mitarbeitergebühren an; eine automatische Tarifumstellung erfolgt nicht.
-Ein Tarifwechsel wirkt frühestens zum Ersten des Folgemonats mit erneuter Stichtagsprüfung.
-Alle Preise verstehen sich zuzüglich der gesetzlichen Umsatzsteuer. Die Abrechnung erfolgt
-monatlich im Voraus per Rechnung (Überweisung); ein SEPA-Lastschrifteinzug ist geplant, aber
-noch nicht aktiv. Kostenpflichtige Online-Buchung ist derzeit deaktiviert; bei vereinbarter
-Jahresvorauszahlung werden zwölf Monate im Voraus mit dem Nachlass laut Konditionentabelle
-auf rabattfähige Bestandteile abgerechnet.</p>
+<h2>§ 4 Preise und Zahlung</h2>
+<p>Die Vergütung richtet sich nach Preisversion {PREISQUELLE.get("version", "2026-12-21")}
+je Betrieb und Monat nach kundenweiter Zahl aktiver Beschäftigter (Basis bis 50, Business
+bis 150, Enterprise bis 300, Corporate bis 500). Ab {int(KONTAKT_AB_MITARBEITER)} aktiven
+Beschäftigten oder bei Sonderanforderungen: CENTRIC Individual (ab
+{euro_de(INDIVIDUAL_AB) if INDIVIDUAL_AB is not None else "Vereinbarung"} netto/Monat, auf
+Anfrage). Standortübergreifende Planung ab Basis; jeder weitere Standort
+{euro_de(ZUSATZ_STANDORT) + " netto/Monat" if ZUSATZ_STANDORT is not None else "nach Preisliste"}.</p>
+<p>Der erste aktive, planungsberechtigte Betriebsleiter ist zusätzlich inklusive. Weitere
+Betriebsleiter {euro_de(ZUSATZ_BL) if ZUSATZ_BL is not None else "nach Preisliste"},
+Zusatz-Planer {euro_de(ZUSATZ_PLANER) + (f" · {kennzeichnung(PLANER_BLOCK)}" if kennzeichnung(PLANER_BLOCK) else "") if ZUSATZ_PLANER is not None else "nach Preisliste"}
+und Pakete getrennt. Enterprise: 2, Corporate: 3 Pakete inklusive (Specialized: Anrechnung
+bis {euro_de(INKL_ANRECHNUNG) if INKL_ANRECHNUNG is not None else "Preisliste"} je Platz;
+Klinik enthält Pflege).</p>
+<p>Wachstumsschutz: {int(WACHSTUM_TAGE) if WACHSTUM_TAGE is not None else 69} Tage rollierend
+(12 Monate je Tarif, {int(WACHSTUM_TOL) if WACHSTUM_TOL is not None else 10} % Toleranz);
+keine rückwirkenden Gebühren, keine automatische Umstellung. Wechsel frühestens zum Ersten
+des Folgemonats. Preise zzgl. USt., Rechnung monatlich im Voraus (SEPA geplant, noch aus).
+Kostenpflichtige Online-Buchung ist derzeit deaktiviert; Jahresvorauszahlung und Pilot
+(60 Tage frei, dann 20 % für 12 Monate) nicht kombinierbar.</p>
 
 <h2>§ 5 Laufzeit und Kündigung</h2>
-<p>Sofern nichts anderes vereinbart ist, läuft der Vertrag auf unbestimmte Zeit und kann von
-beiden Seiten in Textform mit einer Frist von einem Monat zum Monatsende gekündigt werden.
-Nach Ablauf einer vereinbarten Jahresvorauszahlung von zwölf Monaten läuft der Vertrag ohne
-erneute Jahresbindung monatlich zum regulären Monatspreis weiter, sofern keine Kündigung oder
-neue Jahresvereinbarung erfolgt. Das Recht zur außerordentlichen Kündigung aus wichtigem Grund
-bleibt unberührt.</p>
+<p>Unbestimmte Zeit, Kündigung in Textform ein Monat zum Monatsende (nach Jahresvorauszahlung
+monatliche Fortsetzung). Außerordentliche Kündigung sowie zwingende Rechte nach dem EU Data
+Act (VO (EU) 2023/2854), soweit anwendbar, bleiben unberührt.</p>
 
-<h2>§ 6 Pflichten des Kunden</h2>
-<p>Der Kunde ist für die Richtigkeit der eingestellten Daten, die Vergabe von Zugängen und
-die Einhaltung arbeits-, tarif- und mitbestimmungsrechtlicher Vorgaben verantwortlich. Die
-Prüffunktionen der Software unterstützen ihn dabei, ersetzen aber weder rechtliche Beratung
-noch seine eigene Prüfung.</p>
+<h2>§ 6 Verfügbarkeit</h2>
+<p>Verfügbarkeit und Wartung werden im Einzelvertrag vereinbart. Ohne eine solche Vereinbarung wird keine bestimmte Verfügbarkeit geschuldet. Keine RPO-/RTO-Zusage.</p>
 
-<h2>§ 7 Verfügbarkeit</h2>
-<p>Verfügbarkeit, Wartungsfenster und deren Ankündigung werden im Einzelvertrag vereinbart.
-Ohne eine solche Vereinbarung wird keine bestimmte Verfügbarkeit geschuldet.</p>
+<h2>§ 7 Pflichten des Kunden</h2>
+<p>Verantwortung für Daten, Zugänge, Arbeits-, Tarif- und Mitbestimmungsrecht liegt beim
+Kunden. Ein genehmigter Einrichtungszugriff endet nach max. vier Stunden oder sofort bei
+Widerruf bzw. Übergabe.</p>
 
-<h2>§ 8 Datenschutz</h2>
-<p>Soweit wir personenbezogene Daten im Auftrag des Kunden verarbeiten, schließen die
-Parteien vor Beginn der Verarbeitung einen Vertrag nach Artikel 28 DSGVO.</p>
+<h2>§ 8 Haftung</h2>
+<p><strong>AGB-rechtlich zu prüfen; nicht vertragsreif.</strong> Unberührt bleiben Vorsatz,
+grobe Fahrlässigkeit, Leben/Körper/Gesundheit, ProdHaftG, Garantien und zwingendes Recht.
+Einfache Fahrlässigkeit wird bis zur Prüfung im Einzelvertrag geregelt.</p>
 
-<h2>§ 9 Datenmitnahme</h2>
-<p>Der Kunde kann seine Daten während der Vertragslaufzeit in offenen Formaten (CSV/JSON)
-exportieren. Nach Vertragsende löschen wir die Daten nach Weisung und Ablauf einer im
-Einzelvertrag vereinbarten Frist und bestätigen die Löschung; Sicherungskopien unterliegen
-dem Sicherungsplan (bis zu zwölf monatliche Stände). Gesetzliche Aufbewahrungspflichten für
-Vertrags- und Rechnungsunterlagen bleiben unberührt.</p>
+<h2>§ 9 Datenschutz</h2>
+<p>Auftragsverarbeitung nur nach vorherigem Vertrag gemäß Artikel 28 DSGVO.</p>
 
-<h2>§ 10 Haftung</h2>
-<p>Wir haften unbeschränkt bei Vorsatz und grober Fahrlässigkeit, bei Verletzung von Leben,
-Körper und Gesundheit sowie nach dem Produkthaftungsgesetz, bei übernommener Garantie und nach
-sonstigen zwingenden gesetzlichen Vorschriften (einschließlich des Datenschutzrechts). Bei
-leicht fahrlässiger Verletzung wesentlicher Vertragspflichten ist die Haftung auf den
-vertragstypischen, vorhersehbaren Schaden begrenzt; im Übrigen ist die Haftung ausgeschlossen.
-Die konkrete Ausgestaltung (einschließlich etwaiger Haftungsgrenzen) ist AGB-rechtlich vor
-Verwendung zu prüfen und wird bis dahin im Einzelvertrag vereinbart.</p>
+<h2>§ 10 Änderungen</h2>
+<p>Wesentliche Vertrags- oder Preisänderungen nur mit ausdrücklicher Zustimmung;
+Zustimmungsfiktion AGB-rechtlich zu prüfen.</p>
 
-<h2>§ 11 Schlussbestimmungen</h2>
-<p>Es gilt deutsches Recht unter Ausschluss des UN-Kaufrechts. Gerichtsstand ist der Sitz
-des Anbieters, soweit der Kunde Kaufmann ist. Sollten einzelne Bestimmungen unwirksam sein,
-bleibt der Vertrag im Übrigen wirksam.</p>
+<h2>§ 11 Export und Vertragsende</h2>
+<p>Export in CSV/JSON; Data-Act-Rechte bleiben unberührt. Löschung nach Weisung, soweit
+belegt (Bestätigung nur über erfolgte Löschungen mit Ausnahmen). Sicherungskopien bis
+zwölf monatliche Stände; keine 60-Tage-Zusage. Aufbewahrungspflichten unberührt.</p>
+
+<h2>§ 12 Nutzungsrechte</h2>
+<p>Nicht ausschließliches Nutzungsrecht für die Vertragslaufzeit; Daten bleiben beim Kunden.</p>
+
+<h2>§ 13 Schlussbestimmungen</h2>
+<p>Deutsches Recht ohne UN-Kaufrecht; Gerichtsstand Sitz des Anbieters (Kaufleute).
+Salvatorische Regelung.</p>
 <p class="klein muster">Hinweis: Diese Bedingungen sind eine Vorlage und vor der Verwendung
 anwaltlich zu prüfen.</p>
 </div>''', "sect-titel"))
@@ -4560,7 +4541,7 @@ KONTAKT_FORM_SERVER = f'''  <form class="k-form" id="kform" novalidate method="d
       <input id="k-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
     <div class="feld feld-voll"><label class="check"><input type="checkbox" id="k-ds" name="einwilligung" required
         aria-describedby="k-ds-fehler">
-      <span>Ich habe die <a href="datenschutz.html#kontakt">Datenschutzerklärung</a> gelesen. *</span></label>{_fehlerzeile("k-ds")}</div>
+      <span><a href="datenschutz.html#kontakt">Datenschutzerklärung</a> zur Kenntnis genommen (Art. 6 Abs. 1 lit. b/f DSGVO, keine Einwilligung). *</span></label>{_fehlerzeile("k-ds")}</div>
     <button class="btn btn-primary btn-gross" type="submit">Anfrage senden</button>
     <p class="k-hinweis" id="k-hinweis" role="status" tabindex="-1"></p>
   </form>

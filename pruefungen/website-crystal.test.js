@@ -64,18 +64,20 @@ const bauprobe = MODUS === "lauf" ? it
    CENTRIC_LOHN_FREIGABE_PERSON=true sowie sicherheit.html 3 Monate Abwesenheitsgründe / automatische Löschung aus (FC-WEB-04).
    Pin-Nachzug 2026-12-20 (PR #767): sicherheit.html Wortlaut „voreingestellt sind 6 Monate für Stammdaten nach Austritt,
    24 Monate für Plan- und Zeitdaten und 3 Monate für Abwesenheitsgründe“ (erfüllt website-fristen.test.js:70).
-   Pin-Nachzug 2026-12-22 (L-P2-07): preise.html ergänzt optionale Add-ons (Branding, Spezialberichte, SSO). */
+   Pin-Nachzug 2026-12-22 (L-P2-07): preise.html ergänzt optionale Add-ons (Branding, Spezialberichte, SSO).
+   Pin-Neubasierung 2026-12-22 (W3-Sync): datenschutz.html, agb.html (§§ 1–13, 30 T. Test vs. 60 T. Pilot),
+   kontakt.html (DSGVO-Hinweistext, IONOS-AVV), sicherheit.html (IONOS-AVV/restic/Acronis), preise.html & faq.html (Pilot 60 T.). */
 const Z5_TEXT_SHA = {
   "impressum.html": "17215ba765144131b44cddc900b50cbbfe4aa8171f59a2b97105c4b2066b5296",
-  "datenschutz.html": "e0ee13d8345e5dcd7911747f0603e3d380a1b3e910d7a77df32fbb98ed202176",
-  "agb.html": "e72ad432fbd1ccaafd2cf20d3bf88c331129397a71fbfe385a431e7b66a6823b",
+  "datenschutz.html": "23ded86e3e46bccc4b6cf84eb1d5cb75b2be45741b85ce1b6c35b96f38b5195e",
+  "agb.html": "558d086fe36770204650a5b1fadcce58d79af6870b75c95ec74cd60c0dd8091f",
   "barrierefreiheit.html": "bd59c584a6e2b64cddc550b5f3ac738c4abc537bbbdd106a542e036dde6a6c76",
-  "kontakt.html": "7c81e335956077ca3c90a62b524638eed841ce62f2d2fb27261bb8bc84864d8f",
-  "sicherheit.html": "615491c9264314bbf00e9d9e4ead893b4ebeb84d50a737c269716c8ce38ab1b7",
+  "kontakt.html": "f9bc57100aed5e633a9406d2bb6ccf56240ddd57b3e4383e9ef344652f28d157",
+  "sicherheit.html": "739e9ddd6d3a62146a5c44279191c373b8da01f7d820d4631e7e1f81cbc85a40",
   "wissen.html": "5780608a0abcc53d605af1a415ea234fbfde48bf982bf1728cbe34779da9ba15",
-  "preise.html": "0126cf0a2caec4e064ed49102fdcee963677b87c19755db2bcc9000b2f690087",
+  "preise.html": "10b761d97b21a24b31924ab88453bae19f346ad366208b2070505d5efcecb75f",
   "branchen.html": "c8d5ef062338f0cf41d44a97214cb6ddd993bb942651add99bcbb44f3cb87ddc",
-  "faq.html": "93095ac9fc2379baccc56103330e6563e1f6ec8c8befc05a7a43285ccb0f13f7",
+  "faq.html": "4dbc98f6504f6b070caef6e074dc7e027a0c4fee10ab72e790b8a1e8c0ad61b6",
   "404.html": "90429db0b49fbb0923a4eb0e3d64a0d0f097b0d2223186a6eee91dbc9e57759e",
 };
 const RECHNER = {
@@ -95,11 +97,12 @@ const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrier
 /* Q3 D-02: SHA-256 des reinen Rechtstextkörpers (Basis e70b56474) ohne das seitenweite <aside class="hinweis-band">.
    Pin-Neubasierung 2026-12-20 (EXT-W4-TEXTE-WIDERSPRUECHE): agb.html und barrierefreiheit.html.
    Pin-Neubasierung 2026-12-20 (W-PREWORK-B23): Footer „Vorführung buchen“ -> „Vorführung anfragen“ (FC-WEB-11) auf allen 4 Seiten
-   sowie datenschutz.html CENTRIC_LOHN_FREIGABE_PERSON=true (FC-WEB-04). */
+   sowie datenschutz.html CENTRIC_LOHN_FREIGABE_PERSON=true (FC-WEB-04).
+   Pin-Neubasierung 2026-12-22 (W3-Sync): datenschutz.html und agb.html. */
 const RECHTS_TEXT_SHA_OHNE_BANNER = {
   "impressum.html": "e651c3b045069cd5c7e56eefb716de8066c569e45f3dadfdeb73f1a2cf6c02b7",
-  "datenschutz.html": "abc277d8d6d33b7d068df98dfa23a80bd6a4c9d29ec17a13fd602a10edac50e2",
-  "agb.html": "c9039fe3fc782dda9fc0fa7f1449d1a37acd289f3a1af494f21e24e2bd30517d",
+  "datenschutz.html": "0185867addc1ba6361e7d3ce05e9e11ce5d9b375a5f72dc75c375bca6b5c98fc",
+  "agb.html": "76cd6a00ca87782faed09b2f21f00f8e677a6db51d9f2b72b5ee8686b4769e4c",
   "barrierefreiheit.html": "b06c7d01e6f36f937c976beec5374326e3528aed5056e6df1a36d14f3b21f318",
 };
 const ohneHinweisBand = (html) => html.replace(/<aside\b[^>]*class="hinweis-band"[^>]*>[\s\S]*?<\/aside>/gi, "");

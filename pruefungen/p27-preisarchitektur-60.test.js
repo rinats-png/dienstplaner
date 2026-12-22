@@ -139,7 +139,7 @@ describe("P27-3 Grundinvarianten & unveränderliche Altversionen", () => {
     expect(sha256(PREISVERSIONEN[PREISVERSION_1203])).toBe("293c3f93d5cd4838f73307746f2e1b68fab5a10cb14f46b0c8ee91b78fb00e45");
     expect(sha256(PREISVERSIONEN[PREISVERSION_1211])).toBe("ba7126784333e61b81837fab2f8371b5fb606c2f4ab98a5caf34ad0d1b1230d5");
     expect(preisversion(PREISVERSION_1219).rabatte.pilot.kostenloseTage).toBe(60);
-    expect(preisversion(PREISVERSION_2027).rabatte.pilot.kostenloseTage).toBe(30);
+    expect(preisversion(PREISVERSION_2027).rabatte.pilot.kostenloseTage).toBe(60);
     expect(TARIF_RANG).toEqual(["basis", "pro", "enterprise"]);
     expect(TARIF_RANG_VOLL).toEqual(["basis", "pro", "enterprise", "corporate", "individual"]);
     expect(VORGABEN_STUFENGRENZE.corporate).toBe(50);
@@ -511,7 +511,7 @@ describe("§ 33 Verbindliche 60 Abnahmefälle (01–60)", () => {
   });
 
   it("37. Pilotkundenrabatte centgenau korrekt", () => {
-    expect(pilotVertragsbeginn(V, "2027-01-01")).toBe("2027-01-31");
+    expect(pilotVertragsbeginn(V, "2027-01-01")).toBe("2027-03-02");
     const r = rechne({ tarif: "basis", planer: 1, standortPersonen: [10], pilotrabatt: { seit: "2027-02-01", nummer: 1 }, stichtag: "2027-02-01" });
     expect(r.rabatt).toMatchObject({ art: "pilot", prozent: 20, basis: 89, betrag: 17.8 });
     expect(r.gesamt).toBe(71.2);
