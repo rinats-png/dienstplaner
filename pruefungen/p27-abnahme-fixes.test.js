@@ -20,6 +20,7 @@ import {
   preisRechnen,
   tarifWechselVorschau,
 } from "../server/lib/preise.mjs";
+import { buchungRechnen, buchungsAngebot } from "../server/lib/selbstbuchung.mjs";
 import {
   paketBekannt,
   paketZustand,
@@ -526,7 +527,7 @@ describe("L-P2-03, L-P2-05, L-P2-06, L-P2-08, L-P3-02 & Crystal-C", () => {
   });
 
   it("L-P3-02: angebot-pdf.mjs normalisiert \\u202f zu WinAnsi ohne '?'", () => {
-    expect(pdfText("1\u202f299,00\u202f€")).not.toContain("?");
+    expect(pdfText("1\u202f299,00\u202f€")).not.toContain("?"); // kollision-ok: prueft WinAnsi-Fallback-Fragezeichen statt Zufalls-ID
     expect(pdfText("1\u202f299,00\u202f€")).toContain("\u00a0");
     const bytes = angebotPDF({
       nummer: "ANG-2027-0001",
@@ -595,5 +596,33 @@ describe("L-P2-01 + Subagent B UI-Fixes: Konsole, Angebote & IntelligenceKonting
     expect(html).toContain("ab 399,00");
     expect(html).toContain("individuelles Kontingent");
     expect(html).not.toContain("null Credits");
+  });
+
+  it("L-P2-05 Zusatz: buchungsAngebot schliesst Aliase aus und buchungRechnen kanonisiert auf klinik/pflege", () => {
+    const m = {
+      id: "m-alias",
+      name: "Alias Testbetrieb",
+      tarif: "basis",
+      preisversion: AKTUELLE_PREISVERSION,
+      pakete: [],
+      personen: [{ id: "p1", name: "A", rolle: "leitung", aktiv: true, stunden: 40 }],
+      standorte: [{ id: "s1", name: "S1" }],
+      einheiten: [],
+    };
+    const k = { heute: "2027-01-15", von: "Lena Leitung", tarifwechsel: true, zugaenge: { anzahl: 1 } };
+    const ang = buchungsAngebot(m, k);
+    const buchbare = ang.optionen
+      .filter((o) => o.bereich === "paket" && o.aktion === "buchen")
+      .map((o) => o.zu);
+    expect(buchbare).not.toContain("krankenhaus");
+    expect(buchbare).not.toContain("pflegeeinrichtungen");
+    expect(buchbare).toContain("klinik");
+    expect(buchbare).toContain("pflege");
+
+    const erg = buchungRechnen(m, { bereich: "paket", zu: "krankenhaus", aktion: "buchen" }, k);
+    expect(erg.ok).toBe(true);
+    expect(erg.zu).toBe("klinik");
+    expect(erg.felder.pakete).toContain("klinik");
+    expect(erg.felder.pakete).not.toContain("krankenhaus");
   });
 });

@@ -72,7 +72,8 @@ const PAKET_ALIASE = Object.freeze({
   pflegeeinrichtungen: "pflege",
   krankenhaus: "klinik",
 });
-const kanonischesPaket = (paketId) => (typeof paketId === "string" && Object.hasOwn(PAKET_ALIASE, paketId)
+export const istPaketAlias = (paketId) => typeof paketId === "string" && Object.hasOwn(PAKET_ALIASE, paketId);
+export const kanonischesPaket = (paketId) => (istPaketAlias(paketId)
   ? PAKET_ALIASE[paketId]
   : paketId);
 
