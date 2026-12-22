@@ -120,7 +120,7 @@ export function TarifempfehlungKarte({
                 {`${empfehlung.kennzahlen.standorte} ${empfehlung.kennzahlen.standorte === 1 ? "Standort" : "Standorte"}`}
               </Pill>
               <Pill ton="neutral" size="sm">{`${empfehlung.kennzahlen.gezaehltePlaner} gezählte Planer`}</Pill>
-              {empfehlung.kennzahlen.betriebsleitungen > 0 && (
+              {empfehlung.kennzahlen.betriebsleitungen > 0 && empfehlung.kennzahlen.kostenloseBetriebsleitungen > 0 && (
                 <Pill ton="ok" size="sm">1. Betriebsleitung kostenlos</Pill>
               )}
             </div>
@@ -198,7 +198,7 @@ export function TarifempfehlungKarte({
               </div>
             </div>
             <Pill ton={istPilot ? "ok" : "accent"} size="sm">
-              {istPilot ? "Pilot · 60 Tage frei" : "Regulär · 30 Tage Grundtarif"}
+              {istPilot ? `Pilot · ${empfehlung.testphaseTage} Tage frei` : `Regulär · ${empfehlung.testphaseTage} Tage Grundtarif`}
             </Pill>
           </div>
           <p className="c15-km-meta">{empfehlung.testphaseRegel}</p>

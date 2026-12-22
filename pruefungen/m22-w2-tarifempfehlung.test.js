@@ -315,6 +315,107 @@ describe("M22 W2-Core Tarifempfehlung — Engine", () => {
     expect(abgelaufen.empfehlung.monatNetto).toBe(89);
   });
 
+  it("Review-Regressionen: ungültiger Stichtag fail-closed, Pakettext non-empty, kontaktEmpfohlen konsistent, Override-Sonderfälle", () => {
+    /* 1. Explizit übergebener ungültiger Stichtag darf nicht auf v.gueltigAb zurückfallen */
+    const badDate = tarifEmpfehlen({
+      mitarbeiter: 30,
+      standorte: 1,
+      planer: 1,
+      stichtag: "2027-02-30",
+      pilotRabatt: true,
+      override: { grundpreis: 10 },
+    });
+    expect(badDate.empfehlung.overrideAktiv).toBe(false);
+    expect(badDate.empfehlung.overrideIgnoriert).toBe(true);
+    expect(badDate.empfehlung.rabattArt).toBeNull();
+    expect(badDate.empfehlung.monatNetto).toBe(89);
+    expect(badDate.empfehlung.hinweise.join(" ")).toMatch(/Ungültiger Stichtag/i);
+
+    /* 2. Branchenpaket in separatBestellteZusatzleistungen besitzt immer einen lesbaren Text (nie undefined) */
+    const regPaket = tarifEmpfehlen({
+      branche: "Pflegebetrieb",
+      mitarbeiter: 30,
+      standorte: 1,
+      planer: 1,
+      istPilot: false,
+    });
+    const paketSep = regPaket.empfehlung.testphaseDetails.separatBestellteZusatzleistungen.find((p) => p.art === "paket");
+    expect(paketSep).toBeDefined();
+    expect(paketSep.text).toBe("Branchenpaket Pflegeeinrichtungen");
+    expect(paketSep.text).not.toMatch(/undefined/);
+
+    /* 3. Äußeres kontaktEmpfohlen (priority / dediziert / intel_enterprise) hält Rabatt-/Jahresfelder konsistent */
+    for (const extra of [{ supportStufe: "priority" }, { addons: ["dediziert"] }, { kiStufe: "intel_enterprise" }]) {
+      const r = tarifEmpfehlen({ mitarbeiter: 30, standorte: 1, planer: 1, zahlweise: "jahr", ...extra });
+      expect(r.empfehlung.kontaktEmpfohlen).toBe(true);
+      expect(r.empfehlung.rabattArt).toBeNull();
+      expect(r.empfehlung.rabattProzent).toBe(0);
+      expect(r.empfehlung.rabattJahr).toBe(0);
+      expect(r.empfehlung.jahrNetto).toBeNull();
+      expect(r.empfehlung.jahresVergleich).toBeNull();
+      expect(r.empfehlung.monatNetto).toBe(r.empfehlung.monatNettoOhneRabatt);
+    }
+
+    /* 4. override.supportPaket === "priority" wird als Priority-Anfrage behandelt & nie bepreist */
+    const ovPrio = tarifEmpfehlen({
+      mitarbeiter: 30,
+      standorte: 1,
+      planer: 1,
+      override: { supportPaket: "priority", supportPreis: 349 },
+    });
+    expect(ovPrio.empfehlung.kontaktEmpfohlen).toBe(true);
+    expect(ovPrio.empfehlung.monatNetto).toBe(89);
+    expect(ovPrio.empfehlung.hinweise.join(" ")).toMatch(/Priority-Support/i);
+
+    /* 5. override.maxMitarbeiter beschneidet höhere Standardtarife nicht pauschal */
+    const ovMax = tarifEmpfehlen({
+      mitarbeiter: 120,
+      standorte: 2,
+      planer: 2,
+      override: { maxMitarbeiter: 80 },
+    });
+    expect(ovMax.empfehlung.grundtarif).toBe("pro");
+    expect(ovMax.empfehlung.monatNetto).toBe(249);
+
+    /* 6. Ungültige pilotRabatt.nummer (1.5, NaN, null, "1") fail-closed */
+    for (const badNr of [1.5, Number.NaN, null, "1"]) {
+      const rBad = tarifEmpfehlen({
+        mitarbeiter: 30,
+        standorte: 1,
+        planer: 1,
+        pilotRabatt: { nummer: badNr, seit: "2027-01-01" },
+      });
+      expect(rBad.empfehlung.rabattArt, String(badNr)).toBeNull();
+      expect(rBad.empfehlung.rabattProzent, String(badNr)).toBe(0);
+    }
+
+    /* 7. Low-Konsistenzpunkte: betriebsleiterInklusive=0, constructor-Einrichtung, unbekannte/Proto-Funktionen, festpreis jahresVergleich, Pilot-Zusatzstandort */
+    const bl0 = tarifEmpfehlen({ mitarbeiter: 30, standorte: 1, planer: 1, betriebsleitungen: 1, override: { betriebsleiterInklusive: 0 } });
+    expect(bl0.empfehlung.kennzahlen.kostenloseBetriebsleitungen).toBe(0);
+    expect(bl0.empfehlung.hinweise.join(" ")).not.toMatch(/1\. Betriebsleitung kostenlos/i);
+    expect(bl0.empfehlung.enthalteneLeistungen.join(" ")).not.toMatch(/1\. Betriebsleitung kostenlos/i);
+
+    const ctorEinr = tarifEmpfehlen({ mitarbeiter: 30, standorte: 1, planer: 1, einrichtung: "constructor" });
+    expect(ctorEinr.empfehlung.einmalKosten).toBe(0);
+    expect(ctorEinr.empfehlung.einmalPosten).toEqual([]);
+
+    const protoFn = tarifEmpfehlen({ mitarbeiter: 30, standorte: 1, planer: 1, gewuenschteFunktionen: ["__proto__", "toString", "belastungsanalyse"] });
+    expect(protoFn.empfehlung.grundtarif).toBe("pro");
+    expect(protoFn.empfehlung.begruendung).not.toMatch(/__proto__|toString/i);
+
+    const fest = tarifEmpfehlen({ mitarbeiter: 30, standorte: 1, planer: 1, override: { festpreis: 55 } });
+    expect(fest.empfehlung.monatNetto).toBe(55);
+    expect(fest.empfehlung.jahresVergleich).toBeNull();
+
+    const pilotExtra = tarifEmpfehlen({ branche: "Pflegebetrieb", mitarbeiter: 45, standorte: 2, planer: 2, kiStufe: "assist", istPilot: true });
+    expect(pilotExtra.empfehlung.testphaseTage).toBe(60);
+    expect(pilotExtra.empfehlung.preisWaehrendTestphase).toBe(49);
+    expect(pilotExtra.empfehlung.testphaseDetails.sofortKostenpflichtigMonatNetto).toBe(49);
+    expect(pilotExtra.empfehlung.testphaseDetails.separatBestellteZusatzleistungen).toEqual([
+      expect.objectContaining({ art: "standort", betrag: 49, einmalig: false }),
+    ]);
+  });
+
   it("Determinismus und Fail-Closed-Eingabeprüfung", () => {
     const e = { mitarbeiter: 45, standorte: 2, planer: 2, branche: "pflege", zahlweise: "jahr", istPilot: true };
     expect(JSON.stringify(tarifEmpfehlen(e))).toBe(JSON.stringify(tarifEmpfehlen(e)));

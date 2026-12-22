@@ -391,7 +391,9 @@ function einmalLeistungenAufloesen(v, tarifId, einrichtung, migration, services)
   if (einrichtung !== null && einrichtung !== undefined && einrichtung !== false && einrichtung !== "") {
     const key = schluesselNormalisieren(typeof einrichtung === "string" ? einrichtung : "persoenlich");
     const eCfg = v.einrichtung && typeof v.einrichtung === "object" ? v.einrichtung : {};
-    if (key === "selbst" || key === "selbsteinrichtung" || key === "keine" || key === "kostenlos") {
+    if (!key || PROTOTYP_SCHLUESSEL.has(key)) {
+      hinweise.push(`Ungültige Einrichtungsart „${String(einrichtung)}“ wurde ignoriert.`);
+    } else if (key === "selbst" || key === "selbsteinrichtung" || key === "keine" || key === "kostenlos") {
       posten.push({ art: "einrichtung", id: "einrichtung_selbst", text: "Selbsteinrichtung", betrag: 0, abPreis: false });
     } else if (key === "konzern") {
       hinweise.push("Einrichtung Konzern: Preis nach Angebot (nicht im Standardbetrag enthalten).");
@@ -411,7 +413,7 @@ function einmalLeistungenAufloesen(v, tarifId, einrichtung, migration, services)
         individual: { feld: "individualAb", text: "Persönliche Einrichtung Individual", abPreis: true },
         individualab: { feld: "individualAb", text: "Persönliche Einrichtung Individual", abPreis: true },
       };
-      const meta = zuordnung[zielKey];
+      const meta = Object.hasOwn(zuordnung, zielKey) ? zuordnung[zielKey] : null;
       if (meta && typeof eCfg[meta.feld] === "number") {
         posten.push({
           art: "einrichtung",
@@ -472,12 +474,19 @@ function einmalLeistungenAufloesen(v, tarifId, einrichtung, migration, services)
   return { posten, hinweise };
 }
 
-/** Ermittelt alle über den Basis-Umfang hinaus angeforderten Funktionen (inkl. Qualifikationsbedarf). */
-function benoetigteFunktionenErmitteln(qualifikationsbedarf, gewuenschteFunktionen, schichtmodelle) {
+const BEKANNTE_SONDERFUNKTIONEN = new Set([
+  "T6", "R7", "R8",
+  ...Object.keys(FUNKTION_MINDESTTARIF),
+]);
+
+/** Ermittelt alle über den Basis-Umfang hinaus angeforderten, bekannten Funktionen (inkl. Qualifikationsbedarf). */
+function benoetigteFunktionenErmitteln(qualifikationsbedarf, gewuenschteFunktionen, v) {
   const funktionen = new Set();
   for (const raw of textListe(gewuenschteFunktionen)) {
     const key = raw === "T6" || raw === "R7" || raw === "R8" ? raw : schluesselNormalisieren(raw);
-    if (key) funktionen.add(key);
+    if (!key || PROTOTYP_SCHLUESSEL.has(key) || PROTOTYP_SCHLUESSEL.has(raw)) continue;
+    const bekannt = BEKANNTE_SONDERFUNKTIONEN.has(key) || Boolean(v && v.funktionen && Object.hasOwn(v.funktionen, key));
+    if (bekannt) funktionen.add(key);
   }
   if (qualifikationsbedarf === true) {
     funktionen.add("qualifikationsmanagement");
@@ -493,18 +502,26 @@ function benoetigteFunktionenErmitteln(qualifikationsbedarf, gewuenschteFunktion
 }
 
 /** Baut die Leistungsliste eines Tarifs aus server/lib/leistungen.mjs + Tarifgrenzen. */
-function leistungenFuerTarif(v, t, gezaehltePlaner, anzahlStandorte, mitarbeiter) {
+function leistungenFuerTarif(v, t, kostenloseBL = 1) {
   const basisZeilen = tarifLeistungen(t.id, t.paketeInklusive || 0, true, undefined, v.funktionen);
   const rahmen = [];
   if (t.id === "individual") {
     rahmen.push("Individuelle Kapazitäten für Mitarbeitende, Standorte und Planer");
-    rahmen.push("1. Betriebsleitung kostenlos (zählt nicht gegen die Großkundenschwelle)");
+    if (kostenloseBL > 0) {
+      rahmen.push(`${kostenloseBL === 1 ? "1. Betriebsleitung" : `${kostenloseBL} Betriebsleitungen`} kostenlos (zählt nicht gegen die Großkundenschwelle)`);
+    } else {
+      rahmen.push("Betriebsleitungen gemäß Override als Planer gezählt (0 kostenlos)");
+    }
     rahmen.push("Persönliche Konditionen auf Anfrage");
   } else {
     rahmen.push(`Bis ${t.maxMitarbeiter} aktive Mitarbeitende (Wachstumsschutz: ${t.wachstumsschutzToleranzProzent ?? 10} % bis ${t.wachstumsschutzMaxMitarbeiter ?? t.maxMitarbeiter} MA für ${t.wachstumsschutzTage ?? 69} Tage)`);
     rahmen.push(`${t.standorteInklusive} ${t.standorteInklusive === 1 ? "Standort" : "Standorte"} inklusive (weitere Standorte ${v.zusatzStandort} € netto/Monat)`);
     rahmen.push(`${t.planerInklusive} Planer inklusive (weitere Planer ${v.zusatzPlaner} € netto/Monat)`);
-    rahmen.push(`1. Betriebsleitung kostenlos (nicht gegen die ${PLANER_SCHWELLE_INDIVIDUAL - 1}/${PLANER_SCHWELLE_INDIVIDUAL}-Planer-Schwelle gezählt; weitere BL ${v.zusatzBetriebsleiter ?? v.zusatzPlaner} € netto/Monat)`);
+    if (kostenloseBL > 0) {
+      rahmen.push(`${kostenloseBL === 1 ? "1. Betriebsleitung" : `${kostenloseBL} Betriebsleitungen`} kostenlos (nicht gegen die ${PLANER_SCHWELLE_INDIVIDUAL - 1}/${PLANER_SCHWELLE_INDIVIDUAL}-Planer-Schwelle gezählt; weitere BL ${v.zusatzBetriebsleiter ?? v.zusatzPlaner} € netto/Monat)`);
+    } else {
+      rahmen.push(`Betriebsleitungen gemäß Override als Planer gezählt (0 kostenlos; je BL ${v.zusatzBetriebsleiter ?? v.zusatzPlaner} € netto/Monat)`);
+    }
     if (t.paketeInklusive > 0) {
       rahmen.push(`${t.paketeInklusive} Branchenpakete nach Wahl inklusive (Anrechnung bis ${v.inklusivAnrechnung ?? 99} € je Platz, keine Doppelberechnung)`);
     }
@@ -590,15 +607,27 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
   const migration = eingabe.migration === undefined ? null : eingabe.migration;
   const services = textListe(eingabe.services);
 
-  const stichtagKandidat = opts.stichtag || eingabe.stichtag || v.gueltigAb || STANDARD_REFERENZ_STICHTAG;
-  const stichtag = datumGueltig(stichtagKandidat) ? stichtagKandidat : (v.gueltigAb || STANDARD_REFERENZ_STICHTAG);
+  const stichtagExplizit = opts.stichtag !== undefined && opts.stichtag !== null
+    ? opts.stichtag
+    : (eingabe.stichtag !== undefined && eingabe.stichtag !== null ? eingabe.stichtag : undefined);
+  const stichtagUngueltig = stichtagExplizit !== undefined && !datumGueltig(stichtagExplizit);
+  const stichtag = stichtagUngueltig
+    ? stichtagExplizit
+    : (stichtagExplizit !== undefined ? stichtagExplizit : (v.gueltigAb || STANDARD_REFERENZ_STICHTAG));
+  const stichtagGueltig = !stichtagUngueltig && datumGueltig(stichtag);
+  const stichtagFuerFunktion = stichtagGueltig ? stichtag : (v.gueltigAb || STANDARD_REFERENZ_STICHTAG);
 
   const hinweise = [];
   const optionaleZusatzleistungen = [];
+  if (stichtagUngueltig) {
+    hinweise.push(`Ungültiger Stichtag „${String(stichtagExplizit)}“ — zeitgebundene Overrides und Pilotrabatte werden fail-closed nicht angewendet.`);
+  }
 
   /* Override strikt bereinigen — Sicherheits- & Mandantengrenzen nie umgehbar! */
-  const ovInfo = overrideBereinigen(eingabe.override, stichtag);
-  const ov = ovInfo.override;
+  const ovInfo = stichtagUngueltig && eingabe.override !== undefined && eingabe.override !== null
+    ? { override: null, aktiv: false, ignoriert: true, blockierteFelder: [] }
+    : overrideBereinigen(eingabe.override, stichtag);
+  let ov = ovInfo.override;
   if (ovInfo.blockierteFelder.length > 0) {
     hinweise.push(`Unzulässige Override-Felder wurden aus Sicherheitsgründen ignoriert (${ovInfo.blockierteFelder.join(", ")}). Automatische Buchung und Tarifumstellung bleiben gesperrt.`);
   }
@@ -669,10 +698,11 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
     }
   }
 
-  /* Support-Stufe prüfen (Blocker 1: Priority ist hart deaktiviert!) */
+  /* Support-Stufe prüfen (Blocker 1: Priority ist hart deaktiviert — auch über override.supportPaket!) */
   let effSupport = "standard";
   let priorityAngefragt = false;
-  if (supportStufe === "priority") {
+  const ovSupportKey = ov && typeof ov.supportPaket === "string" ? schluesselNormalisieren(ov.supportPaket) : "";
+  if (supportStufe === "priority" || ovSupportKey === "priority") {
     priorityAngefragt = true;
     const sup = Array.isArray(v.support) ? v.support.find((s) => s.id === "priority") : null;
     optionaleZusatzleistungen.push({
@@ -685,6 +715,11 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
       hinweis: sup && sup.vorbehalt ? "Leistungsfähigkeit derzeit offen — noch nicht aktiv buchbar." : "Derzeit nicht aktiv buchbar.",
     });
     hinweise.push("Priority-Support ist derzeit noch nicht aktiv buchbar (Leistungsfähigkeit offen) und wurde nicht berechnet.");
+    if (ovSupportKey === "priority") {
+      ov = { ...ov };
+      delete ov.supportPaket;
+      delete ov.supportPreis;
+    }
   } else if (supportStufe && supportStufe !== "standard") {
     const sup = Array.isArray(v.support) ? v.support.find((s) => s.id === supportStufe && s.aktiv === true) : null;
     if (sup) {
@@ -705,23 +740,28 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
     hinweise.push(`${kiEintrag.name} (ab ${kiEintrag.preis} € netto/Monat): individuelles Kontingent auf Anfrage.`);
   }
 
-  /* Pilotrabatt prüfen (nicht kumulierbar mit 10 % Jahresvorauszahlung!) */
+  /* Pilotrabatt prüfen (nicht kumulierbar mit 10 % Jahresvorauszahlung; ungültige Nummern/Daten fail-closed!) */
   let pilotrabattObj = null;
   if (eingabe.pilotRabatt === true) {
-    pilotrabattObj = { nummer: 1, seit: stichtag };
+    if (stichtagGueltig) {
+      pilotrabattObj = { nummer: 1, seit: stichtag };
+    }
   } else if (istSchlichtesObjekt(eingabe.pilotRabatt) && eingabe.pilotRabatt.aktiv !== false) {
-    const nr = Number.isInteger(eingabe.pilotRabatt.nummer) ? eingabe.pilotRabatt.nummer : 1;
-    const seit = typeof eingabe.pilotRabatt.seit === "string" && datumGueltig(eingabe.pilotRabatt.seit)
-      ? eingabe.pilotRabatt.seit
-      : stichtag;
-    if (pilotrabattZulaessig(nr, v)) {
-      pilotrabattObj = { nummer: nr, seit };
+    const nrRoh = Object.hasOwn(eingabe.pilotRabatt, "nummer") ? eingabe.pilotRabatt.nummer : undefined;
+    const nr = nrRoh === undefined ? 1 : nrRoh;
+    const seitRoh = Object.hasOwn(eingabe.pilotRabatt, "seit") ? eingabe.pilotRabatt.seit : undefined;
+    const seitUngueltig = seitRoh !== undefined && (typeof seitRoh !== "string" || !datumGueltig(seitRoh));
+    const seit = seitRoh !== undefined ? seitRoh : stichtag;
+    if (!pilotrabattZulaessig(nr, v)) {
+      hinweise.push(`Pilotrabatt abgelehnt: ungültige oder außerhalb des Kontingents liegende Pilotkundennummer (${String(nr)}; zulässig sind ganze Zahlen 1–${v.rabatte.pilot ? v.rabatte.pilot.hoechstKunden : 10}).`);
+    } else if (seitUngueltig || !datumGueltig(seit)) {
+      hinweise.push(`Pilotrabatt abgelehnt: ungültiges Startdatum (${String(seit)}).`);
     } else {
-      hinweise.push(`Pilotrabatt gilt nur für die ersten ${v.rabatte.pilot ? v.rabatte.pilot.hoechstKunden : 10} Pilotkunden (Nummer ${nr} liegt außerhalb des Kontingents).`);
+      pilotrabattObj = { nummer: nr, seit };
     }
   }
 
-  /* Betriebsleitungen & Planer-Zählung (1. BL kostenlos, nicht gegen 15/16-Schwelle!) */
+  /* Betriebsleitungen & Planer-Zählung (1. BL kostenlos, nicht gegen 15/16-Schwelle — außer per Override geändert!) */
   const kostenloseBLStandard = (tarifVon(v, "basis") || {}).kostenloseBetriebsleiter ?? 1;
   const kostenloseBL = ov && typeof ov.betriebsleiterInklusive === "number" && Number.isFinite(ov.betriebsleiterInklusive) && ov.betriebsleiterInklusive >= 0
     ? Math.round(ov.betriebsleiterInklusive)
@@ -729,17 +769,21 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
   const zusatzBetriebsleitungen = Math.max(0, betriebsleitungen - kostenloseBL);
   const gezaehltePlaner = planer + zusatzBetriebsleitungen;
   if (betriebsleitungen > 0) {
-    hinweise.push(
-      zusatzBetriebsleitungen > 0
-        ? `1. Betriebsleitung kostenlos (nicht gegen die ${PLANER_SCHWELLE_INDIVIDUAL - 1}/${PLANER_SCHWELLE_INDIVIDUAL}-Planer-Schwelle gezählt); ${zusatzBetriebsleitungen} weitere Betriebsleitung(en) zählen als Planer (${gezaehltePlaner} gezählte Planer gesamt).`
-        : `1. Betriebsleitung kostenlos und nicht gegen die ${PLANER_SCHWELLE_INDIVIDUAL - 1}/${PLANER_SCHWELLE_INDIVIDUAL}-Planer-Schwelle gezählt (${gezaehltePlaner} gezählte Planer).`,
-    );
+    if (kostenloseBL === 0) {
+      hinweise.push(`${zusatzBetriebsleitungen} Betriebsleitung(en) zählen durch Override als Planer (${gezaehltePlaner} gezählte Planer gesamt; 0 kostenlose Betriebsleitungen).`);
+    } else {
+      hinweise.push(
+        zusatzBetriebsleitungen > 0
+          ? `${kostenloseBL === 1 ? "1. Betriebsleitung" : `${kostenloseBL} Betriebsleitungen`} kostenlos (nicht gegen die ${PLANER_SCHWELLE_INDIVIDUAL - 1}/${PLANER_SCHWELLE_INDIVIDUAL}-Planer-Schwelle gezählt); ${zusatzBetriebsleitungen} weitere Betriebsleitung(en) zählen als Planer (${gezaehltePlaner} gezählte Planer gesamt).`
+          : `${kostenloseBL === 1 ? "1. Betriebsleitung" : `${kostenloseBL} Betriebsleitungen`} kostenlos und nicht gegen die ${PLANER_SCHWELLE_INDIVIDUAL - 1}/${PLANER_SCHWELLE_INDIVIDUAL}-Planer-Schwelle gezählt (${gezaehltePlaner} gezählte Planer).`,
+      );
+    }
   }
 
   /* Schwellenwerte für Individual */
   const maSchwelle = typeof v.individuellAb.aktiveMitarbeiter === "number" ? v.individuellAb.aktiveMitarbeiter : 501;
   const planerSchwelle = typeof v.individuellAb.planer === "number" ? v.individuellAb.planer : PLANER_SCHWELLE_INDIVIDUAL;
-  const benoetigteFunktionen = benoetigteFunktionenErmitteln(qualifikationsbedarf, gewuenschteFunktionen, schichtmodelle);
+  const benoetigteFunktionen = benoetigteFunktionenErmitteln(qualifikationsbedarf, gewuenschteFunktionen, v);
   const rangListe = TARIF_RANG_VOLL.filter((id) => !!tarifVon(v, id));
   const erzwungenerTarif = ov && typeof ov.tarifErzwungen === "string" && tarifVon(v, ov.tarifErzwungen) ? ov.tarifErzwungen : null;
 
@@ -765,7 +809,7 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
           versionId,
           { tarif: tarifId, pakete: ausgewaehltePakete },
           fn,
-          { stichtag },
+          { stichtag: stichtagFuerFunktion },
         );
         const sollRangId = Object.hasOwn(FUNKTION_MINDESTTARIF, fn) ? FUNKTION_MINDESTTARIF[fn] : null;
         const sollRang = sollRangId ? TARIF_RANG_VOLL.indexOf(sollRangId) : -1;
@@ -792,7 +836,7 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
       intelligence: istIndividual ? null : kiStufeAufgeloest,
       zahlweise: istIndividual ? "monat" : zahlweise,
       pilotrabatt: istIndividual ? null : pilotrabattObj,
-      stichtag,
+      stichtag: stichtagGueltig ? stichtag : undefined,
       override: ovFuerTarif,
     });
     const rechnungOhneRabatt = preisRechnen(versionId, {
@@ -808,7 +852,7 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
       intelligence: istIndividual ? null : kiStufeAufgeloest,
       zahlweise: "monat",
       pilotrabatt: null,
-      stichtag,
+      stichtag: stichtagGueltig ? stichtag : undefined,
       override: ovFuerTarif ? { ...ovFuerTarif, jahresrabattProzent: undefined, sonderrabattProzent: undefined, rabattProzent: undefined } : null,
     });
 
@@ -881,17 +925,19 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
         effektiverMonatBeiJahr = rechnungMonat.gesamt;
       }
 
-      /* Optionaler Vergleich für 10 % Jahresvorauszahlung (nur ohne aktiven höheren Pilotrabatt) */
-      const jvBasis = jahresVorauszahlungBerechnen(
-        rabattBasisCent / 100,
-        ovFuerTarif && typeof ovFuerTarif.jahresrabattProzent === "number" ? ovFuerTarif.jahresrabattProzent : (v.rabatte.jahresvorauszahlungProzent || 0),
-      );
-      jahresVergleich = {
-        rabattProzent: jvBasis.rabattProzent,
-        jahrNetto: (zuCent(jvBasis.jahresNetto) + nichtRabattCent * 12) / 100,
-        rabattJahr: jvBasis.rabattBetrag,
-        effektiverMonatNetto: (zuCent(jvBasis.effektiverMonatsNetto) + nichtRabattCent) / 100,
-      };
+      /* Optionaler Vergleich für 10 % Jahresvorauszahlung (nur ohne Festpreis/Freimonat/kostenloses Konto) */
+      if (!rechnungMonat.kostenlosesKonto && !rechnungMonat.freimonatAngewendet && !rechnungMonat.festpreisAngewendet) {
+        const jvBasis = jahresVorauszahlungBerechnen(
+          rabattBasisCent / 100,
+          ovFuerTarif && typeof ovFuerTarif.jahresrabattProzent === "number" ? ovFuerTarif.jahresrabattProzent : (v.rabatte.jahresvorauszahlungProzent || 0),
+        );
+        jahresVergleich = {
+          rabattProzent: jvBasis.rabattProzent,
+          jahrNetto: (zuCent(jvBasis.jahresNetto) + nichtRabattCent * 12) / 100,
+          rabattJahr: jvBasis.rabattBetrag,
+          effektiverMonatNetto: (zuCent(jvBasis.effektiverMonatsNetto) + nichtRabattCent) / 100,
+        };
+      }
     }
 
     return {
@@ -917,10 +963,15 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
     };
   };
 
-  /* Alle zulässigen Grundtarife systematisch zum regulären Listenpreis durchrechnen
-     (inkl. kleinerer Tarif + Zusatzstandorte/-planer/-pakete); strukturelles maxMitarbeiter-Override wirkt dabei mit. */
-  const ovStruktur = ov && typeof ov.maxMitarbeiter === "number" ? { maxMitarbeiter: ov.maxMitarbeiter } : null;
-  const bewertungen = rangListe.map((tarifId) => bewerteTarif(tarifId, ovStruktur));
+  /* Alle zulässigen Grundtarife systematisch zum regulären Listenpreis durchrechnen.
+     `override.maxMitarbeiter` gilt nur für den gezielten/erzwungenen Tarif bzw. zur Erweiterung kleinerer Tarife —
+     höhere Standardtarife werden niemals pauschal beschnitten. */
+  const bewertungen = rangListe.map((tarifId) => {
+    const t = tarifVon(v, tarifId);
+    const ovMaxGilt = ov && typeof ov.maxMitarbeiter === "number"
+      && (tarifId === erzwungenerTarif || (!erzwungenerTarif && typeof t.maxMitarbeiter === "number" && ov.maxMitarbeiter > t.maxMitarbeiter));
+    return bewerteTarif(tarifId, ovMaxGilt ? { maxMitarbeiter: ov.maxMitarbeiter } : null);
+  });
 
   /* Gewinner ermitteln */
   const zulaessigeStandard = bewertungen.filter((b) => b.grundtarif !== "individual" && b.zulaessig);
@@ -967,7 +1018,7 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
         text: p.text,
         betrag: p.betrag,
       })),
-      stichtag,
+      stichtag: stichtagGueltig ? stichtag : undefined,
       override: ov ? {
         einrichtungsgebuehr: ov.einrichtungsgebuehr,
         migrationskosten: ov.migrationskosten,
@@ -1058,6 +1109,8 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
     ? ov.testTage
     : standardTestTage;
 
+  const postenText = (p) => (p.art === "paket" ? `Branchenpaket ${paketMeta(p.id).label}` : (p.text || p.id || p.art));
+
   const pilotFreiArten = new Set(["grund", "paket", "intelligence"]);
   let preisWaehrendTestphaseCent = 0;
   const kostenlosEnthalten = [];
@@ -1069,12 +1122,13 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
       if (pilotFreiArten.has(p.art)) {
         if (p.art === "grund") kostenlosEnthalten.push(`Grundtarif ${gewaehlt.tarifName}`);
         else if (p.art === "paket") kostenlosEnthalten.push(`Branchenpaket ${paketMeta(p.id).label}`);
-        else if (p.art === "intelligence") kostenlosEnthalten.push(`${p.text} (inkl. regulärem Kontingent${p.credits ? `: ${p.credits} Einheiten` : ""})`);
+        else if (p.art === "intelligence") kostenlosEnthalten.push(`${postenText(p)} (inkl. regulärem Kontingent${p.credits ? `: ${p.credits} Einheiten` : ""})`);
       } else if (p.betrag > 0) {
+        preisWaehrendTestphaseCent += zuCent(p.betrag);
         separatBestellteZusatzleistungen.push({
           art: p.art,
           ...(p.id ? { id: p.id } : {}),
-          text: p.text,
+          text: postenText(p),
           betrag: p.betrag,
           einmalig: false,
         });
@@ -1086,7 +1140,7 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
       separatBestellteZusatzleistungen.push({
         art: p.art,
         ...(p.id ? { id: p.id } : {}),
-        text: p.text,
+        text: postenText(p),
         betrag: p.betrag,
         einmalig: false,
       });
@@ -1111,14 +1165,18 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
     ? `Pilotphase (${testphaseTage} Tage): Grundtarif, ausgewählte Branchenpakete und ausgewähltes Intelligence-Paket inkl. regulärem Kontingent komplett kostenlos. Separat bestellte Einmal- und Zusatzleistungen werden transparent ausgewiesen.`
     : `Reguläre Testphase (${testphaseTage} Tage): Ausschließlich der Grundtarif ist kostenlos. Zusatz-Branchenpakete, Intelligence, Zusatzstandorte, Zusatzplaner, Support sowie Einrichtung und Migration sind ab Buchung kostenpflichtig.`;
 
-  /* Nicht-Kumulierbarkeit von Rabatten transparent erläutern */
+  /* Nicht-Kumulierbarkeit von Rabatten transparent erläutern (einheitlich auf äußeres kontaktEmpfohlen prüfen!) */
   let rabattHinweis = null;
   const jvProzent = ov && typeof ov.jahresrabattProzent === "number" ? ov.jahresrabattProzent : (v.rabatte.jahresvorauszahlungProzent || 0);
-  if (!gewaehlt.kontaktEmpfohlen && zahlweise === "jahr" && pilotrabattObj && v.rabatte.pilot) {
+  if (!kontaktEmpfohlen && zahlweise === "jahr" && pilotrabattObj && v.rabatte.pilot) {
     rabattHinweis = `Keine Rabattkombination: Pilotrabatt (${v.rabatte.pilot.prozent} %) und Jahresvorauszahlung (${jvProzent} %) werden nicht kumuliert — es gilt ausschließlich der höhere Rabatt (${gewaehlt.rabattProzent} %).`;
     hinweise.push(rabattHinweis);
-  } else if (gewaehlt.kontaktEmpfohlen) {
-    hinweise.push(`Individual-Angebot ab ${individualEintrag.tarif.grund} € netto/Monat auf Anfrage — keine Standardrabattzeile.`);
+  } else if (kontaktEmpfohlen) {
+    hinweise.push(
+      gewaehlt.grundtarif === "individual"
+        ? `Individual-Angebot ab ${individualEintrag.tarif.grund} € netto/Monat auf Anfrage — keine Standardrabattzeile.`
+        : "Individuelles Angebot / Kontakt empfohlen — keine Standardrabattzeile.",
+    );
   }
 
   /* Wachstumsschutz-Hinweis (aus server/lib/preise.mjs) */
@@ -1189,25 +1247,27 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
       return zuCent(a.monatNetto) - zuCent(b.monatNetto);
     });
 
+  const effMonatNetto = kontaktEmpfohlen ? gewaehlt.monatNettoOhneRabatt : gewaehlt.monatNetto;
+
   const empfehlung = {
     grundtarif: gewaehlt.grundtarif,
     tarifName: gewaehlt.tarifName,
     abPreis: gewaehlt.abPreis,
     begruendung,
-    enthalteneLeistungen: leistungenFuerTarif(v, gewaehlt.tarif, gezaehltePlaner, standorte, mitarbeiter),
+    enthalteneLeistungen: leistungenFuerTarif(v, gewaehlt.tarif, kostenloseBL),
     inklusivPakete: gewaehlt.inklusivPakete,
     erforderlicheZusatzleistungen,
     optionaleZusatzleistungen,
-    monatNetto: gewaehlt.monatNetto,
+    monatNetto: effMonatNetto,
     monatNettoOhneRabatt: gewaehlt.monatNettoOhneRabatt,
-    jahrNetto: gewaehlt.kontaktEmpfohlen ? null : gewaehlt.jahrNetto,
-    effektiverMonatBeiJahr: gewaehlt.kontaktEmpfohlen ? null : gewaehlt.effektiverMonatBeiJahr,
-    rabattJahr: gewaehlt.kontaktEmpfohlen ? 0 : gewaehlt.rabattJahr,
-    rabattMonat: gewaehlt.kontaktEmpfohlen ? 0 : gewaehlt.rabattMonat,
-    rabattArt: gewaehlt.kontaktEmpfohlen ? null : gewaehlt.rabattArt,
-    rabattProzent: gewaehlt.kontaktEmpfohlen ? 0 : gewaehlt.rabattProzent,
+    jahrNetto: kontaktEmpfohlen ? null : gewaehlt.jahrNetto,
+    effektiverMonatBeiJahr: kontaktEmpfohlen ? null : gewaehlt.effektiverMonatBeiJahr,
+    rabattJahr: kontaktEmpfohlen ? 0 : gewaehlt.rabattJahr,
+    rabattMonat: kontaktEmpfohlen ? 0 : gewaehlt.rabattMonat,
+    rabattArt: kontaktEmpfohlen ? null : gewaehlt.rabattArt,
+    rabattProzent: kontaktEmpfohlen ? 0 : gewaehlt.rabattProzent,
     rabattHinweis,
-    jahresVergleich: gewaehlt.kontaktEmpfohlen ? null : gewaehlt.jahresVergleich,
+    jahresVergleich: kontaktEmpfohlen ? null : gewaehlt.jahresVergleich,
     einmalKosten,
     einmalPosten,
     preisWaehrendTestphase,
@@ -1220,7 +1280,7 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
       sofortKostenpflichtigMonatNetto: preisWaehrendTestphase,
       separatBestellteZusatzleistungen,
     },
-    preisNachTestphase: gewaehlt.monatNetto,
+    preisNachTestphase: effMonatNetto,
     kontaktEmpfohlen,
     hinweise,
     kennzahlen: {
@@ -1228,6 +1288,7 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
       standorte,
       planer,
       betriebsleitungen,
+      kostenloseBetriebsleitungen: kostenloseBL,
       zusatzBetriebsleitungen,
       gezaehltePlaner,
       wachstumsschutzTage: gewaehlt.tarif.wachstumsschutzTage ?? 69,
