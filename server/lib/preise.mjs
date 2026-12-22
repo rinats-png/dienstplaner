@@ -14,7 +14,9 @@
 
 import { tarifLeistungen, leistungFuerWebsite } from "./leistungen.mjs";
 import { paketZustand, paketTag, paketGekuendigtZum } from "./paketstand.mjs";
-import { TESTTAGE } from "./testbetrieb.mjs";
+import { TESTTAGE, PILOT_FREITAGE, testphaseRegel, testphaseZustand } from "./testbetrieb.mjs";
+
+export { PILOT_FREITAGE, testphaseRegel, testphaseZustand };
 
 const tief = (o) => {
   if (o && typeof o === "object") { for (const v of Object.values(o)) tief(v); Object.freeze(o); }
@@ -41,6 +43,14 @@ export const PREISVERSION_1219 = "2026-12-19";
 export const PREISVERSION_2027 = "2026-12-21";
 /** Die aktuell gültige Preisversion für neue Verträge und neue Angebote (PREISARCHITEKTUR 2027). */
 export const AKTUELLE_PREISVERSION = "2026-12-21";
+
+const HISTORISCHE_PREISVERSIONEN = new Set([ALTE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1211, PREISVERSION_1219]);
+/** Prüft, ob eine Preisversion historisch/unveränderlich eingefroren ist (`2026-12-19` und älter). */
+export const istHistorischePreisversion = (versionId) => HISTORISCHE_PREISVERSIONEN.has(versionId);
+
+const PILOT_TESTPHASE_FREI_ARTEN = new Set(["grund", "planer", "betriebsleiter", "standort", "paket", "intelligence"]);
+const REGULAER_TESTPHASE_FREI_ARTEN = new Set(["grund"]);
+const TESTPHASE_SEPARAT_ARTEN = new Set(["creditNachbuchung", "creditZusatzpaket", "einrichtung", "migration", "services", "sonderposition", "addon", "support"]);
 
 /**
  * Kompatibilitätskonstante für die abgeschlossene Preisversion 2026-12-19 (V3 § 11 — alle Werte verbindlich festgelegt).
@@ -1142,7 +1152,9 @@ function rabattKandidaten(v, e, ovAktiv = null) {
  *   einmaligeOverrideEinbeziehen?: boolean, istFreimonat?: boolean, vertragsmonat?: number,
  *   zahlweise?: "monat"|"jahr", pilotrabatt?: { seit: string, nummer: number }|null,
  *   individuellerRabattProzent?: number, stichtag?: string, berechenbar?: (paketId: string) => boolean,
- *   testbetrieb?: boolean, bestandsschutz?: boolean, override?: Record<string, any>|null }} e
+ *   testbetrieb?: boolean, istPilot?: boolean, testphaseTag?: number, testphaseStartDatum?: string,
+ *   testphase?: { istPilot?: boolean, modus?: "pilot"|"regulaer", tagNr?: number, startDatum?: string, stichtag?: string, ausdruecklicheUmwandlung?: boolean }|null,
+ *   ausdruecklicheUmwandlung?: boolean, bestandsschutz?: boolean, override?: Record<string, any>|null }} e
  *   berechenbar: ob für ein gebuchtes Paket ein Abrechnungsgrund vorliegt (Zustand 5, ausdrückliche Zustimmung, kein
  *   Pilot). Vorgabe für ein Angebot ohne Betrieb: ja. testbetrieb: alles 0 (P-6).
  *   creditPakete: Zahl der in diesem Monat ausdrücklich gebuchten Zusatzpakete (500 Credits); nur mit Intelligence-Tarif,
@@ -1382,6 +1394,57 @@ export function preisRechnen(versionId, e) {
     }
   }
 
+  /* § 11 D-07: Testphase (30 Tage regulär nur Grundtarif) & Pilotfreiphase (60 Tage komplett inkl. Paketen + regulärem
+     KI-Kontingent, ohne automatische Umwandlung). Historische Preisversionen (<= 2026-12-19) bleiben 100 % unverändert! */
+  const hatTestphaseEingabe = Boolean(e.testphase && typeof e.testphase === "object" && !Array.isArray(e.testphase));
+  const tpModus = !istHistorischePreisversion(v.id) && (hatTestphaseEingabe || e.testbetrieb === true);
+  let tpErgebnis = null;
+  let ausdruecklicheUmwandlung = false;
+  if (tpModus) {
+    const tpEingabe = hatTestphaseEingabe
+      ? { ...e.testphase, stichtag: e.testphase.stichtag ?? e.stichtag }
+      : (e.istPilot === true
+        ? {
+            istPilot: true,
+            ...(Number.isInteger(e.testphaseTag) ? { tagNr: e.testphaseTag } : {}),
+            ...(e.testphaseStartDatum !== undefined ? { startDatum: e.testphaseStartDatum } : {}),
+            ...(e.stichtag !== undefined ? { stichtag: e.stichtag } : {}),
+          }
+        : { istPilot: false, tagNr: Number.isInteger(e.testphaseTag) ? e.testphaseTag : 1 });
+    tpErgebnis = testphaseZustand(tpEingabe);
+    ausdruecklicheUmwandlung = Boolean(
+      (hatTestphaseEingabe && e.testphase.ausdruecklicheUmwandlung === true)
+      || e.ausdruecklicheUmwandlung === true,
+    );
+    const istPilotModus = tpErgebnis.regel.modus === "pilot";
+    const freiArten = istPilotModus ? PILOT_TESTPHASE_FREI_ARTEN : REGULAER_TESTPHASE_FREI_ARTEN;
+    if (tpErgebnis.aktiv) {
+      for (const p of posten) {
+        if (freiArten.has(p.art)) {
+          if (p.betrag > 0) {
+            p.listenBetrag = p.listenBetrag ?? p.betrag;
+            p.betrag = 0;
+          }
+          p.kostenlosDurchTestphase = tpErgebnis.regel.modus;
+        }
+      }
+    } else if (tpErgebnis.abgelaufen && !ausdruecklicheUmwandlung) {
+      const hinweis = istPilotModus
+        ? "Pilotfreiphase nach 60 Tagen beendet — keine automatische kostenpflichtige Umwandlung."
+        : "Reguläre Testphase nach 30 Tagen beendet — keine automatische kostenpflichtige Umwandlung.";
+      for (const p of posten) {
+        if (freiArten.has(p.art)) {
+          if (p.betrag > 0) {
+            p.listenBetrag = p.listenBetrag ?? p.betrag;
+            p.betrag = 0;
+          }
+          p.nichtAutomatischUmgewandelt = true;
+          p.testphaseHinweis = hinweis;
+        }
+      }
+    }
+  }
+
   const zwischensummeCent = posten.reduce((a, p) => a + zuCent(p.betrag), 0);
   const zwischensumme = zwischensummeCent / 100;
 
@@ -1417,10 +1480,14 @@ export function preisRechnen(versionId, e) {
     ov && typeof ov.freimonate === "number" && Number.isInteger(ov.freimonate) && ov.freimonate > 0
     && (e.istFreimonat === true || (Number.isInteger(e.vertragsmonat) && e.vertragsmonat >= 1 && e.vertragsmonat <= ov.freimonate)),
   );
+  const tpSchuetztPreis = Boolean(tpErgebnis && (tpErgebnis.aktiv || (tpErgebnis.abgelaufen && !ausdruecklicheUmwandlung)));
   let gesamtCent = Math.max(0, zwischensummeCent - rabattCent);
-  if (e.testbetrieb || kostenlosesKonto || freimonatAngewendet) gesamtCent = 0;
-  else if (festpreisGesetzt) gesamtCent = zuCent(ov.festpreis) + festbetragCent;
+  if ((!tpModus && e.testbetrieb) || kostenlosesKonto || freimonatAngewendet) gesamtCent = 0;
+  else if (festpreisGesetzt && !tpSchuetztPreis) gesamtCent = zuCent(ov.festpreis) + festbetragCent;
   const gesamt = gesamtCent / 100;
+  const separatePostenBetrag = tpErgebnis
+    ? posten.filter((p) => TESTPHASE_SEPARAT_ARTEN.has(p.art) && p.betrag > 0).reduce((a, p) => a + zuCent(p.betrag), 0) / 100
+    : 0;
   return {
     version: v.id,
     tarif: t.id,
@@ -1430,8 +1497,22 @@ export function preisRechnen(versionId, e) {
     festbetrag,
     gesamt,
     individuellesAngebot,
-    testbetrieb: !!e.testbetrieb,
-    ...(festpreisGesetzt ? { festpreisAngewendet: true } : {}),
+    testbetrieb: tpErgebnis ? tpErgebnis.aktiv : !!e.testbetrieb,
+    ...(tpErgebnis ? {
+      testphase: {
+        ...tpErgebnis.regel,
+        tagNr: tpErgebnis.tagNr,
+        aktiv: tpErgebnis.aktiv,
+        abgelaufen: tpErgebnis.abgelaufen,
+        restTage: tpErgebnis.restTage,
+        status: ausdruecklicheUmwandlung && tpErgebnis.abgelaufen
+          ? "umgewandelt"
+          : (tpErgebnis.aktiv ? "aktiv" : (tpErgebnis.abgelaufen ? "klaerung_erforderlich" : "inaktiv")),
+        unbegrenzteKiNutzung: false,
+        separatePostenBetrag,
+      },
+    } : {}),
+    ...(festpreisGesetzt && !tpSchuetztPreis ? { festpreisAngewendet: true } : {}),
     ...(kostenlosesKonto ? { kostenlosesKonto: true } : {}),
     ...(freimonatAngewendet ? { freimonatAngewendet: true } : {}),
     ...(ov && typeof ov.freimonate === "number" ? { freimonate: ov.freimonate } : {}),
