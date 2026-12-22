@@ -47,9 +47,14 @@ export function aktionenEinstellungen(k) {
         if (hatZpAm && typeof eingabe.zustellpruefungAm !== "string") {
           return { ok: false, text: "Ungültiger Zeitstempel der Zustellprüfung (erwartet wird Text)." };
         }
-        const zpAmGueltig = (v) => typeof v === "string"
-          && /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})?)?$/.test(v.trim())
-          && Number.isFinite(Date.parse(v.trim()));
+        const zpAmGueltig = (v) => {
+          if (typeof v !== "string" || v.length > 40) return false;
+          const s = v.trim();
+          if (!/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})?)?$/.test(s)) return false;
+          const [j, m, t] = s.slice(0, 10).split("-").map(Number);
+          if (j < 2000 || j > 2999 || m < 1 || m > 12 || t < 1 || t > new Date(Date.UTC(j, m, 0)).getUTCDate()) return false;
+          return Number.isFinite(Date.parse(s));
+        };
         if (hatAusfallAn && eingabe.ausfallketteAn === true) {
           const refRoh = typeof eingabe.freigabeRef === "string" ? eingabe.freigabeRef.trim() : "";
           const aktuellerMandant = ref && ref.current && Array.isArray(ref.current.mandanten)

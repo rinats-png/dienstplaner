@@ -138,6 +138,15 @@ describe("W12 Teil B — § 18 Pilot-Onboarding-Modus", () => {
     const detailHtml = renderToStaticMarkup(h(BetreiberDetail, { db, akt: {}, mandantId: "m1", zurueck: () => {}, ym: "2026-12" }));
     expect(detailHtml).toContain("Pilotbetrieb · Führend");
 
+    // Minor: bei leerem pilotModus bleibt der erste Tab per Tastatur erreichbar (tabIndex="0")
+    const dbOhneModus = { mandanten: [{ ...basisMandant({ pilot: PILOT }) }], rechnungen: [], betreiber: {} };
+    const paketeOhneModusHtml = renderToStaticMarkup(h(Pakete, { db: dbOhneModus, akt: {} }));
+    expect(paketeOhneModusHtml).toMatch(/role="tab"[^>]*tabindex="0"[^>]*>Parallelbetrieb<\/button>/i);
+
+    // Minor: bestand-anlegen prüft pilotModusFehler bei eigenem Inhalt (vorlage === undefined)
+    const datenSrc = readFileSync(path.join(WURZEL, "server/funktionen/daten.mjs"), "utf8");
+    expect(datenSrc).toContain("const pmf = pilotModusFehler(m, null);");
+
     const paketeSrc = readFileSync(path.join(WURZEL, "src/ansichten/pakete.jsx"), "utf8");
     const detailSrc = readFileSync(path.join(WURZEL, "src/ansichten/betreiberdetail.jsx"), "utf8");
     const pilotBlock = paketeSrc.slice(paketeSrc.indexOf("Onboarding-Modus"));

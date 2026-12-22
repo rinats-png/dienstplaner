@@ -36,6 +36,7 @@ import { addDays } from "./regelwerk.mjs";
 import { nachtraegeAmRand } from "./berichtigung-rand.mjs";
 import { betriebstag, wanduhr, zeitpunktAusWanduhr } from "./betriebszeit.mjs";
 import { einheitAm } from "./fachpruefung.mjs";
+import { tagGueltig } from "./paketstand.mjs";
 
 /**
  * Liest den Master-Schalter der Ausfallkette fail-closed (Vorgabe: false).
@@ -146,20 +147,26 @@ export const STEUER_AKTIONEN = Object.freeze([
 const istObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const gleich = (a, b) => String(a) === String(b);
 
-/** Prüft, ob die Ausfallkette für den Betrieb explizit freigeschaltet ist (Opt-in für Bestandskunden). */
+const ZUSTELLPRUEFUNG_AM_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})?)?$/;
+/** Prüft, ob `zustellpruefungAm` ein echter Kalendertag (JJJJ-MM-TT) oder gültiger ISO-Zeitstempel ist. */
+export const istZustellpruefungAmGueltig = (v) => typeof v === "string" && v.length <= 40
+  && ZUSTELLPRUEFUNG_AM_RE.test(v.trim()) && tagGueltig(v.trim().slice(0, 10))
+  && Number.isFinite(Date.parse(v.trim()));
+
+/** Prüft, ob die Ausfallkette für den Betrieb explizit freigeschaltet ist (Opt-in für Bestandskunden, fail-closed inkl. Zustellprüfung). */
 export function ausfallketteKonfig(m) {
   const k = istObj(m) && istObj(m.einstellungen) && istObj(m.einstellungen.ausfallkette)
     ? m.einstellungen.ausfallkette
     : null;
   const zustellpruefungOk = !!k && k.zustellpruefungOk === true;
-  const zustellpruefungExplizitAus = !!k && k.zustellpruefungOk === false;
-  const zustellpruefungAm = k && typeof k.zustellpruefungAm === "string" && k.zustellpruefungAm.trim()
+  const zustellpruefungAm = k && istZustellpruefungAmGueltig(k.zustellpruefungAm)
     ? k.zustellpruefungAm.trim()
     : null;
   const zustellpruefungRef = k && typeof k.zustellpruefungRef === "string" && k.zustellpruefungRef.trim()
     ? k.zustellpruefungRef.trim()
     : null;
-  const aktiv = !!k && k.an === true && !zustellpruefungExplizitAus
+  const zustellpruefungVollstaendig = zustellpruefungOk && !!zustellpruefungAm && !!zustellpruefungRef;
+  const aktiv = !!k && k.an === true && zustellpruefungVollstaendig
     && typeof k.freigabeRef === "string" && k.freigabeRef.trim().length > 0;
   return {
     an: aktiv,
@@ -573,6 +580,9 @@ export function sichtbareKetteFuerApi(k, { voll = true, eigene = null, imBereich
     }
     if (sichtbar.besetztDurch && !erlaubt(sichtbar.besetztDurch)) {
       delete sichtbar.besetztDurch;
+    }
+    if (Array.isArray(sichtbar.besetztDurchListe)) {
+      sichtbar.besetztDurchListe = sichtbar.besetztDurchListe.filter(erlaubt);
     }
   }
   if (istObj(sichtbar.eskalation)) {

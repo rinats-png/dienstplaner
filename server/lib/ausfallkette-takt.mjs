@@ -157,7 +157,7 @@ export function bauePlanungStatusMitteilungen(m, kette, heute) {
       const pe = eigeneEinheit(m, p);
       if (!pe || !zielEinheit || String(pe) !== zielEinheit) continue;
     }
-    const id = `n-ausfall-status-${kette.id}-${kette.status}-${p.id}`;
+    const id = `n-ausfall-status-${kette.id}-${kette.status}-${kette.version ?? 0}-${p.id}`;
     if (alt.some((n) => istObj(n) && n.id === id)) continue;
     neu.push(servermitteilung({
       id,
@@ -384,7 +384,10 @@ export async function ausfallUeberVersandZustellen(store, { raum, mandantId, anf
     || (st.status === "uebersprungen" && ENDGUELTIGE_UEBERSPRUNGEN_GRUENDE.has(st.grund)));
   const istLebend = (st) => !!st && (st.status === "gesendet" || st.status === "fehler" || st.status === "offen");
   if ((istEndgueltigerFehler(pSt) || istEndgueltigerFehler(mSt)) && !istLebend(pSt) && !istLebend(mSt)) {
-    return { ok: false, endgueltig: true, fehler: (pSt && pSt.grund) || (mSt && mSt.grund) || "unzustellbar" };
+    const endgGrund = (istEndgueltigerFehler(pSt) && pSt.grund)
+      || (istEndgueltigerFehler(mSt) && mSt.grund)
+      || "unzustellbar";
+    return { ok: false, endgueltig: true, fehler: endgGrund };
   }
   return { ok: true };
 }
@@ -1121,6 +1124,8 @@ export async function ketteSteuernAktion({ store, sitzung, ketteId, aktion, jetz
       const r = await rundeAusfuehren({ store, raum, mandantId: m.id, kette: neuKette, mit, m, konfig, jetzt, opt, ereignisse, protokollZeilen });
       protokollZeilen.push(protokollKurz("steuern", r.kette, aktion));
       return { status: 200, daten: { ok: true }, ...r };
+    } else if (aktion === "notfall_oeffnen" && neuKette.status === Z.WARTET_ANTWORT && neuKette.fristBis) {
+      await warteSetzen(store, neuKette, neuKette.fristBis, "frist");
     }
     await schreibJSON(store, ketteSchluessel(raum, m.id, ketteId), neuKette);
     protokollZeilen.push(protokollKurz("steuern", neuKette, aktion));

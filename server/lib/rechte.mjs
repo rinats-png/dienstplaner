@@ -59,7 +59,8 @@ import { bestandMitBerichtigungen, berichtigungenSicht, berichtigungAusGespeiche
   from "./modul-berichtigung.mjs";
 import { zuschlagsregelnAusGespeichert } from "./zuschlagsregeln.mjs";
 import { einzelrechtGueltig, lohnfreigabeAusGespeichert, lohnfreigabeVerwerfen } from "./lohnfreigabe-person.mjs";
-import { paketfelderGeprueft, preisgestaltungFuerKunde, pilotModusFehler, tagGueltig } from "./paketstand.mjs";
+import { paketfelderGeprueft, preisgestaltungFuerKunde, pilotModusFehler } from "./paketstand.mjs";
+import { istZustellpruefungAmGueltig } from "./ausfallkette.mjs";
 import { preisgestaltungVertragFehler, pilotNummernDoppelt, PREISGESTALTUNG_UNGUELTIG_CODE } from "./intelligence-buchung.mjs";
 import { preisfelderNeu, preisfelderAusGespeichert, buchungPreisversionPruefen, tarifPutPruefen, TARIF_VERLAUF_FELD }
   from "./preise.mjs";
@@ -2077,10 +2078,6 @@ const AUSFALLKETTE_FELDER = [
   "notfallParallel", "notfallParallelMax",
   "fristNormalMin", "fristDringendMin", "fristKritischMin",
 ];
-const ZUSTELLPRUEFUNG_AM_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})?)?$/;
-const istZustellpruefungAmGueltig = (v) => typeof v === "string" && v.length <= 40
-  && ZUSTELLPRUEFUNG_AM_RE.test(v.trim()) && tagGueltig(v.trim().slice(0, 10))
-  && Number.isFinite(Date.parse(v.trim()));
 
 export function ausfallketteZusammen(altM, neuM, sitzung, rolle) {
   if (!neuM || typeof neuM !== "object" || !neuM.einstellungen || typeof neuM.einstellungen !== "object") return { mandant: neuM };

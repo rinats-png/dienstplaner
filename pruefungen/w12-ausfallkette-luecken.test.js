@@ -25,6 +25,7 @@ import {
   ausfallketteMasterAn,
   ausfallketteKonfig,
   ausfallketteSicht,
+  sichtbareKetteFuerApi,
   erkenneUnterbesetzungen,
   berechneKandidatenRangliste,
   kandidatPasstZurEinheit,
@@ -32,6 +33,7 @@ import {
 } from "../server/lib/ausfallkette.mjs";
 import {
   ketteSchluessel,
+  warteSchluessel,
   ketteStartenOderAktualisieren,
   angebotZusagenInKette,
   ketteSteuernAktion,
@@ -47,6 +49,7 @@ import { besetzung } from "../server/lib/engine/plan.mjs";
 import { EinsatzangeboteKarte } from "../src/ansichten/automatisierung/EinsatzangeboteKarte.jsx";
 import { AusfallketteLeitstand } from "../src/ansichten/automatisierung/AusfallketteLeitstand.jsx";
 import { AutomatikEinstellungen } from "../src/ansichten/automatisierung/AutomatikEinstellungen.jsx";
+import { aktionenEinstellungen } from "../src/app/aktionen/einstellungen.js";
 
 const DATUM = "2099-07-15";
 const JETZT = new Date("2099-07-10T08:00:00Z");
@@ -276,6 +279,16 @@ describe("W12 Teil A — Automatische Ausfallkette (Pilot-Vollabnahme)", () => {
       expect(res.endgueltig, grund).toBe(true);
       expect(res.fehler, grund).toBe(grund);
     }
+
+    // Minor: endgültigen Grund bevorzugen (nicht zufällig "kontingent" vom anderen Kanal)
+    const mMix = basisBetrieb({ personen: [person("x1", "e1"), person("k1", "e1")] });
+    const raumMix = await neuerRaum(mMix);
+    await laden().setJSON(zustellStatusSchluessel(raumMix, "m1", "n-ausfall-ak-mix", "push"), { status: "uebersprungen", grund: "kontingent" });
+    await laden().setJSON(zustellStatusSchluessel(raumMix, "m1", "n-ausfall-ak-mix", "mail"), { status: "uebersprungen", grund: "unbestaetigt" });
+    const resMix = await ausfallUeberVersandZustellen(laden(), {
+      raum: raumMix, mandantId: "m1", anfrageId: "ak-mix", masterAn: true, jetzt: JETZT,
+    });
+    expect(resMix).toEqual({ ok: false, endgueltig: true, fehler: "unbestaetigt" });
   });
 
   it("A4: benachrichtigt aktive plan.edit.*-Rollen bei ESKALIERT/ABGEBROCHEN und schreibt neutrales Protokoll", async () => {
@@ -335,6 +348,40 @@ describe("W12 Teil A — Automatische Ausfallkette (Pilot-Vollabnahme)", () => {
     expect(abb.status).toBe(200);
     const mt = bauePlanungStatusMitteilungen(mNach, abb.kette, HEUTE);
     expect(mt.ids).toHaveLength(2);
+    // Minor: Version in Mitteilungs-ID — gleiche Version wird dedupliziert, erneute Eskalation nach notfall_oeffnen nicht
+    const eskGleiche = bauePlanungStatusMitteilungen(mNach, { ...start.kette, version: start.kette.version }, HEUTE);
+    expect(eskGleiche.ids).toHaveLength(0);
+    const eskV1 = bauePlanungStatusMitteilungen(mNach, { ...start.kette, version: start.kette.version + 1 }, HEUTE);
+    const eskV2 = bauePlanungStatusMitteilungen(mNach, { ...start.kette, version: start.kette.version + 5 }, HEUTE);
+    expect(eskV1.ids[0]).toContain(`-${start.kette.version + 1}-`);
+    expect(eskV2.ids[0]).toContain(`-${start.kette.version + 5}-`);
+    expect(eskV2.ids[0]).not.toBe(eskV1.ids[0]);
+
+    // Minor: notfall_oeffnen in WARTET_ANTWORT zieht erwarteteVersion im Warteauftrag mit
+    const mNp = basisBetrieb({
+      personen: [person("x1", "e1"), person("k1", "e1"), person("k2", "e1"), person("p1", "e1", "planer", { imSchichtdienst: false })],
+      abweichungen: { [`x1|${DATUM}`]: "F" },
+      abwesenheiten: [{ id: "ab1", personId: "x1", art: "krank", von: DATUM, bis: DATUM }],
+      akKonfig: {
+        an: true,
+        freigabeRef: "FG-W12-NP",
+        zustellpruefungOk: true,
+        zustellpruefungAm: "2099-07-01T09:00:00.000Z",
+        zustellpruefungRef: "ZP-W12-NP",
+        notfallParallel: true,
+        notfallParallelMax: 2,
+      },
+    });
+    const raumNp = await neuerRaum(mNp);
+    const sNp = await ketteStartenOderAktualisieren({
+      store: laden(), raum: raumNp, mandantId: "m1", datum: DATUM, dienstId: "F", einheitId: "e1",
+      ausloeser: "abwesenheit", ausfallPersonId: "x1", jetzt: JETZT, opt: { an: true },
+    });
+    const nf = await ketteSteuernAktion({ store: laden(), sitzung: PL(raumNp, "p1"), ketteId: sNp.kette.id, aktion: "notfall_oeffnen", jetzt: JETZT });
+    expect(nf.status).toBe(200);
+    expect(nf.kette.version).toBe(sNp.kette.version + 1);
+    const wNp = await laden().get(warteSchluessel(raumNp, "m1", sNp.kette.id), { type: "json" });
+    expect(wNp.erwarteteVersion).toBe(nf.kette.version);
   });
 
   it("A5: fordert technische Zustellprüfung vor an:true fail-closed und behält Default aus", () => {
@@ -345,6 +392,12 @@ describe("W12 Teil A — Automatische Ausfallkette (Pilot-Vollabnahme)", () => {
     expect(ausfallketteZusammen(altM, { ...altM, einstellungen: { ...altM.einstellungen, ausfallkette: { ...basis, zustellpruefungOk: true, zustellpruefungRef: "ZP-1" } } }, { person: "lt1" }, "leitung").grund).toMatch(/Zustellprüfung/);
     expect(ausfallketteZusammen(altM, { ...altM, einstellungen: { ...altM.einstellungen, ausfallkette: { ...basis, zustellpruefungOk: true, zustellpruefungAm: "2099-07-01" } } }, { person: "lt1" }, "leitung").grund).toMatch(/Zustellprüfung/);
     expect(ausfallketteKonfig({ einstellungen: { ausfallkette: { an: true, freigabeRef: "FG-1", zustellpruefungOk: false } } }).an).toBe(false);
+    // Medium #2: strikte fail-closed-Parität — fehlende Pflichtfelder oder ungültiger Kalendertag sperren auch in ausfallketteKonfig
+    expect(ausfallketteKonfig({ einstellungen: { ausfallkette: { an: true, freigabeRef: "FG-1" } } }).an).toBe(false);
+    expect(ausfallketteKonfig({ einstellungen: { ausfallkette: { an: true, freigabeRef: "FG-1", zustellpruefungOk: true, zustellpruefungRef: "ZP-1" } } }).an).toBe(false);
+    expect(ausfallketteKonfig({ einstellungen: { ausfallkette: { an: true, freigabeRef: "FG-1", zustellpruefungOk: true, zustellpruefungAm: "2026-02-31", zustellpruefungRef: "ZP-1" } } }).an).toBe(false);
+    expect(ausfallketteKonfig({ einstellungen: { ausfallkette: { an: true, freigabeRef: "FG-1", zustellpruefungOk: true, zustellpruefungAm: "2099-07-01T10:00:00.000Z" } } }).an).toBe(false);
+    expect(ausfallketteKonfig({ einstellungen: { ausfallkette: { an: true, freigabeRef: "FG-1", zustellpruefungOk: true, zustellpruefungAm: "2099-07-01T10:00:00.000Z", zustellpruefungRef: "ZP-1" } } }).an).toBe(true);
 
     const ok = ausfallketteZusammen(altM, {
       ...altM,
@@ -368,6 +421,26 @@ describe("W12 Teil A — Automatische Ausfallkette (Pilot-Vollabnahme)", () => {
     }));
     expect(html).toContain("Technische Zustellprüfung");
     expect(html).toContain("ZP-1");
+
+    // Minor: echte Kalendertagsprüfung in setzeAutomatisierung weist "2026-02-31" ab
+    let mandantAkt = altM;
+    const akt = aktionenEinstellungen({
+      mUpd: (fn) => { mandantAkt = fn(mandantAkt); },
+      melde: () => {},
+      ref: { current: { mandanten: [mandantAkt] } },
+      sitz: { mandant: mandantAkt, person: { id: "lt1", rolle: "leitung" } },
+    });
+    const badDate = akt.setzeAutomatisierung({
+      ausfallketteAn: true,
+      freigabeRef: "FG-1",
+      zustellpruefungOk: true,
+      zustellpruefungAm: "2026-02-31",
+      zustellpruefungRef: "ZP-1",
+    });
+    return badDate.then((res) => {
+      expect(res.ok).toBe(false);
+      expect(res.text).toMatch(/Zustellprüfung/);
+    });
   });
 
   it("A6: filtert ausfallkette in sicht.mjs, zeigt keine Krankheitsgründe und behebt UI-Anzeigen", () => {
@@ -402,6 +475,22 @@ describe("W12 Teil A — Automatische Ausfallkette (Pilot-Vollabnahme)", () => {
     const svSicht = betriebSichtSchicht(m, schichtKontext(m, { person: "sv1" }, "e1", HEUTE));
     expect(svSicht.einstellungen.ausfallkette).toEqual({ an: true, notfallParallel: true });
     expect(JSON.stringify(svSicht)).not.toContain("GEHEIM-REF-42");
+
+    // Medium #1: sichtbareKetteFuerApi filtert besetztDurchListe gegen imBereich für plan.edit.unit
+    const unitKette = sichtbareKetteFuerApi({
+      id: "k-unit",
+      datum: DATUM,
+      dienstId: "F",
+      einheitId: "e1",
+      besetztDurch: "k-sued",
+      besetztDurchListe: ["k-nord", "k-sued"],
+    }, {
+      voll: false,
+      eigene: "e1",
+      imBereich: (pid) => pid === "k-nord",
+    });
+    expect(unitKette.besetztDurch).toBeUndefined();
+    expect(unitKette.besetztDurchListe).toEqual(["k-nord"]);
 
     // Keine Krankheitsgründe an Ersatzkräfte
     const { nachricht, push } = baueNeutraleAnfrageMitteilung({

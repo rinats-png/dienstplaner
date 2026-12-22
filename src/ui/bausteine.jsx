@@ -230,6 +230,7 @@ export const Seg = ({ value, onChange, options, disabled = false, panelId }) => 
     const k = e.currentTarget.parentElement?.querySelectorAll('[role="tab"]')[ziel];
     if (k && typeof k.focus === "function") k.focus();
   };
+  const hatAktiv = options.some((o) => o.id === value);
   return (
     <div className="seg" role="tablist">
       {options.map((o, idx) => {
@@ -237,7 +238,7 @@ export const Seg = ({ value, onChange, options, disabled = false, panelId }) => 
         const steuert = o.controls || panelId;
         return (
           <button key={o.id} type="button" role="tab" aria-selected={aktiv}
-            aria-controls={steuert || undefined} tabIndex={aktiv ? 0 : -1} disabled={disabled}
+            aria-controls={steuert || undefined} tabIndex={aktiv || (!hatAktiv && idx === 0) ? 0 : -1} disabled={disabled}
             className={aktiv ? "on" : ""} onKeyDown={(e) => taste(e, idx)}
             onClick={() => { if (!disabled) onChange(o.id); }}>{o.label}</button>);
       })}

@@ -138,7 +138,7 @@ import { PREISGESTALTUNG_UNGUELTIG_CODE, preisgestaltungVertragFehler } from "..
 import { preisfelderNeu, versionWechseln, buchungPreisversionPruefen, PREISVERSION_CODE, tarifWechseln, tarifwechselAngabenFehler,
   TARIFWECHSEL_CODE } from "../lib/preise.mjs";
 import { rechnungenPruefen, rechnungAltform, altformFehler } from "../lib/rechnungsausgang.mjs";
-import { vertragsstandVon, paketAenderungen, paketKuendigungenFehler } from "../lib/paketstand.mjs";
+import { vertragsstandVon, paketAenderungen, paketKuendigungenFehler, pilotModusFehler } from "../lib/paketstand.mjs";
 import { auswertungHolen } from "../lib/br-auswertung.mjs";
 import { bestandKleingruppeFehler, KLEINGRUPPE_UNGUELTIG_CODE } from "../lib/kleingruppe.mjs";
 import { korrekturAnhaengen, SELBSTKORREKTUR,
@@ -1632,6 +1632,8 @@ async function behandeln(req, context, ctx) {
         for (const m of neuerBestand.mandanten) {
           const kf = paketKuendigungenFehler(m, null, heuteBerlin());
           if (kf) return antwort({ fehler: "Die Preisgestaltung ist ungültig.", text: kf, code: PREISGESTALTUNG_UNGUELTIG_CODE }, 400);
+          const pmf = pilotModusFehler(m, null);
+          if (pmf) return antwort({ fehler: "Die Preisgestaltung ist ungültig.", text: pmf, code: PREISGESTALTUNG_UNGUELTIG_CODE }, 400);
         }
       }
       if (vorlage === undefined && Array.isArray(neuerBestand.mandanten))
