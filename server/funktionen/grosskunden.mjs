@@ -645,6 +645,39 @@ function zahlPruefen(wert, { min = 0, max = MAX_BETRAG, ganzzahl = false } = {})
   return ganzzahl ? n : runde(n);
 }
 
+/** Alle nicht buchbaren (Z1 / in Vorbereitung) Paket-IDs einer Angebotskonfiguration (inkl. Inklusivwahl). */
+function geplantePaketeAusKonfig(k) {
+  if (!k || typeof k !== "object") return [];
+  return [
+    ...new Set([
+      ...(Array.isArray(k.pakete) ? k.pakete : []),
+      ...(Array.isArray(k.geplantePakete) ? k.geplantePakete : []),
+      ...(Array.isArray(k.inklusivPakete) ? k.inklusivPakete : []),
+      ...(typeof k.inklusivPaket === "string" && k.inklusivPaket.trim() ? [k.inklusivPaket.trim()] : []),
+    ].filter((pid) => typeof pid === "string" && !paketBuchbar(pid))),
+  ];
+}
+
+/** Dedupliziert Alias-Duplikate (z. B. ["pflege", "pflegeeinrichtungen"] → eine ID) für Preisberechnung und
+ *  Doppelberechnungsschutz; bei Duplikaten gewinnt die in `v.paketAliase` genannte 2027-Ziel-ID. */
+function paketeDeduplizierenFuerVersion(liste, v) {
+  if (!Array.isArray(liste)) return [];
+  const nachGruppe = new Map();
+  for (const pid of liste) {
+    if (typeof pid !== "string") continue;
+    const gruppe = kanonischesPaket(pid);
+    if (!nachGruppe.has(gruppe)) {
+      nachGruppe.set(gruppe, pid);
+    } else {
+      const aliasZiel = v && v.paketAliase && Object.hasOwn(v.paketAliase, gruppe) ? v.paketAliase[gruppe] : null;
+      if (aliasZiel && pid === aliasZiel && v.pakete && Object.hasOwn(v.pakete, aliasZiel)) {
+        nachGruppe.set(gruppe, pid);
+      }
+    }
+  }
+  return [...nachGruppe.values()];
+}
+
 /**
  * Validiert und normiert eine Konfiguration für den Angebotsrechner und
  * speicherbare Angebote.
@@ -689,14 +722,14 @@ function konfigurationPruefen(eingabe, preislisteItems = []) {
 
   const paketeRoh = Array.isArray(eingabe.pakete) ? eingabe.pakete : [];
   /** @type {string[]} */
-  const pakete = [];
+  const paketeGeprueft = [];
   for (const p of paketeRoh) {
     if (typeof p !== "string" || !Object.hasOwn(v.pakete, p)) {
       return { ok: false, fehler: `Unbekanntes Branchenpaket: ${String(p)}.` };
     }
-    if (!pakete.includes(p)) pakete.push(p);
+    if (!paketeGeprueft.includes(p)) paketeGeprueft.push(p);
   }
-  const geplantePakete = pakete.filter((p) => !paketBuchbar(p));
+  const pakete = paketeDeduplizierenFuerVersion(paketeGeprueft, v);
 
   let inklusivPaket = null;
   if (eingabe.inklusivPaket !== undefined && eingabe.inklusivPaket !== null && eingabe.inklusivPaket !== "") {
@@ -708,15 +741,17 @@ function konfigurationPruefen(eingabe, preislisteItems = []) {
 
   const hatInklusivPakete = Array.isArray(eingabe.inklusivPakete);
   /** @type {string[]} */
-  const inklusivPakete = [];
+  const inklusivPaketeGeprueft = [];
   if (hatInklusivPakete) {
     for (const ip of eingabe.inklusivPakete) {
       if (typeof ip !== "string" || !Object.hasOwn(v.pakete, ip)) {
         return { ok: false, fehler: "Ungültiges Inklusivpaket in Auswahl." };
       }
-      if (!inklusivPakete.includes(ip)) inklusivPakete.push(ip);
+      if (!inklusivPaketeGeprueft.includes(ip)) inklusivPaketeGeprueft.push(ip);
     }
   }
+  const inklusivPakete = paketeDeduplizierenFuerVersion(inklusivPaketeGeprueft, v);
+  const geplantePakete = geplantePaketeAusKonfig({ pakete, inklusivPaket, inklusivPakete });
 
   let intelligence = null;
   if (eingabe.intelligence !== undefined && eingabe.intelligence !== null && eingabe.intelligence !== "") {
@@ -984,6 +1019,10 @@ export function angebotRechnen(konfiguration, preislisteItems = [], opts = {}) {
         ...(typeof k.manuellerFestpreis === "number" ? { festpreis: k.manuellerFestpreis } : {}),
       }
     : null;
+  const berechnungPakete = paketeDeduplizierenFuerVersion(k.pakete, v);
+  const berechnungInklusiv = Array.isArray(k.inklusivPakete)
+    ? paketeDeduplizierenFuerVersion(k.inklusivPakete, v)
+    : k.inklusivPakete;
   const standard = effektiverPreisAufloesen({
     versionId: k.preisversion,
     kundenOverride: effOverride,
@@ -993,9 +1032,9 @@ export function angebotRechnen(konfiguration, preislisteItems = [], opts = {}) {
       betriebsleiter: k.betriebsleiter,
       standortPersonen: k.standortPersonen,
       ...(typeof k.aktiveMitarbeiter === "number" ? { aktiveMitarbeiter: k.aktiveMitarbeiter } : {}),
-      pakete: k.pakete,
-      ...(Array.isArray(k.inklusivPakete)
-        ? { inklusivPakete: k.inklusivPakete }
+      pakete: berechnungPakete,
+      ...(Array.isArray(berechnungInklusiv)
+        ? { inklusivPakete: berechnungInklusiv }
         : (k.inklusivPaket ? { inklusivPaket: k.inklusivPaket } : {})),
       ...(Array.isArray(k.addons) && k.addons.length ? { addons: k.addons } : {}),
       ...(k.support ? { support: k.support } : {}),
@@ -1010,7 +1049,12 @@ export function angebotRechnen(konfiguration, preislisteItems = [], opts = {}) {
     },
   });
 
-  const geplantePakete = k.pakete.filter((pid) => !paketBuchbar(pid));
+  const geplantePakete = geplantePaketeAusKonfig({
+    pakete: berechnungPakete,
+    geplantePakete: k.geplantePakete,
+    inklusivPaket: k.inklusivPaket,
+    inklusivPakete: berechnungInklusiv,
+  });
   const standardPostenMitStatus = standard.posten.map((p) => {
     if (p.art === "paket" && !paketBuchbar(p.id)) {
       const zustand = paketZustand(p.id);
@@ -1027,12 +1071,21 @@ export function angebotRechnen(konfiguration, preislisteItems = [], opts = {}) {
   });
 
   const doppelberechnungSchutz = [];
+  const gesehenEnthalten = new Set();
   for (const p of standardPostenMitStatus) {
     if (p.art === "paket" && typeof p.status === "string" && p.status.includes("enthalten")) {
-      const quelle = (v.paketEnthaelt && Object.keys(v.paketEnthaelt).find((g) => k.pakete.includes(g) && (v.paketEnthaelt[g] || []).includes(p.id))) || null;
+      const kanonisch = kanonischesPaket(p.id);
+      if (gesehenEnthalten.has(kanonisch)) continue;
+      gesehenEnthalten.add(kanonisch);
+      const quelle = (v.paketEnthaelt && Object.keys(v.paketEnthaelt).find((g) =>
+        berechnungPakete.some((bp) => kanonischesPaket(bp) === kanonischesPaket(g))
+        && (v.paketEnthaelt[g] || []).some((u) => kanonischesPaket(u) === kanonisch))) || null;
+      const quelleAnzeige = quelle
+        ? (berechnungPakete.find((bp) => kanonischesPaket(bp) === kanonischesPaket(quelle)) || quelle)
+        : "klinik";
       doppelberechnungSchutz.push({
         paket: p.id,
-        enthaltenIn: quelle || "klinik",
+        enthaltenIn: quelleAnzeige,
         ersparnis: p.preis,
       });
     }
@@ -1242,12 +1295,13 @@ export function angebotHtmlRendern(angebot) {
     ? `<p class="hinweis">MRR: ${htmlEscape(eurDruck(b.mrr ?? b.gesamtNetto))} · ARR: ${htmlEscape(eurDruck(b.arr ?? b.jahreswertNetto))}${b.einmaligNetto > 0 ? ` · Einmalig netto: ${htmlEscape(eurDruck(b.einmaligNetto))}` : ""}${typeof b.gesamtvertragswertNetto === "number" ? ` · Gesamtvertragswert netto: ${htmlEscape(eurDruck(b.gesamtvertragswertNetto))}` : ""}</p>`
     : "";
 
-  const geplanteIds = [
-    ...new Set([
+  const geplanteIds = geplantePaketeAusKonfig({
+    ...k,
+    geplantePakete: [
       ...(Array.isArray(b.geplantePakete) ? b.geplantePakete : []),
-      ...(Array.isArray(k.pakete) ? k.pakete : []),
-    ].filter((pid) => typeof pid === "string" && !paketBuchbar(pid))),
-  ];
+      ...(Array.isArray(k.geplantePakete) ? k.geplantePakete : []),
+    ],
+  });
   const geplanteHinweis = geplanteIds.length > 0
     ? `<p class="hinweis">Unverbindlicher Ausblick (Z1 · in Vorbereitung, noch nicht buchbar): ${geplanteIds.map((pid) => htmlEscape(pid)).join(", ")}. Diese Pakete werden bei der Vertragsübernahme nicht als aktive Pakete übernommen.</p>`
     : "";
@@ -2212,14 +2266,6 @@ export async function grosskundenBehandeln(req, deps = {}) {
           buchungAktiv: false,
         });
       }
-      const geplantePaketeAusKonfig = (k) => [
-        ...new Set([
-          ...(Array.isArray(k?.pakete) ? k.pakete : []),
-          ...(Array.isArray(k?.geplantePakete) ? k.geplantePakete : []),
-          ...(Array.isArray(k?.inklusivPakete) ? k.inklusivPakete : []),
-          ...(typeof k?.inklusivPaket === "string" && k.inklusivPaket.trim() ? [k.inklusivPaket.trim()] : []),
-        ].filter((pid) => typeof pid === "string" && !paketBuchbar(pid))),
-      ];
       if (vorCheck.status !== "angenommen") {
         return fehler(409, "ANGEBOT_NICHT_ANGENOMMEN", `Nur angenommene Angebote können übernommen werden (aktuell: ${vorCheck.status}).`);
       }

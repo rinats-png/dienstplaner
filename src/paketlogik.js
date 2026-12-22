@@ -94,13 +94,14 @@ export const paketAufpreisSumme = (m, liste = BRANCHENMODULE, freigaben = PAKET_
  * @returns { ok: true, eintrag } oder { ok: false, grund }
  */
 export function zustimmungErfassen(m, paketId, tag, von, liste = BRANCHENMODULE, freigaben = PAKET_FREIGABEN) {
-  const p = PAKETE.find((x) => x.id === paketId && !x.pflicht);
+  const kId = kanonischesPaket(paketId);
+  const p = PAKETE.find((x) => x.id === kId && !x.pflicht);
   if (!p) return { ok: false, grund: "Unbekanntes Paket." };
-  if (!paketBuchbar(paketId, liste, freigaben)) return { ok: false, grund: "Dieses Paket ist noch nicht buchbar." };
-  if (!gebucht(m).includes(paketId)) return { ok: false, grund: "Das Paket ist nicht gebucht." };
+  if (!paketBuchbar(kId, liste, freigaben)) return { ok: false, grund: "Dieses Paket ist noch nicht buchbar." };
+  if (!gebucht(m).some((id) => kanonischesPaket(id) === kId)) return { ok: false, grund: "Das Paket ist nicht gebucht." };
   if (!text(von)) return { ok: false, grund: `Es fehlt, wer zugestimmt hat (höchstens ${TEXT_GRENZE} Zeichen).` };
   /* Der Preis, zu dem zugestimmt wird: der des Vertrags ab dem Folgemonat (ab dann zählt die Zustimmung). */
-  return { ok: true, eintrag: { paket: paketId, datum: tag, preis: aufpreisVon(m, paketId, folgemonatsanfang(tag)),
+  return { ok: true, eintrag: { paket: kId, datum: tag, preis: aufpreisVon(m, kId, folgemonatsanfang(tag)),
     intervall: ZUSTIMMUNG_INTERVALL, von: von.trim() } };
 }
 
@@ -121,7 +122,8 @@ export function grundlageErfassen(m, paketId, tag, notiz, von, liste = BRANCHENM
  * Pakets fallen weg; wer es wieder zubucht, braucht einen neuen Grund. Andere Pakete bleiben.
  */
 export function grundEntziehen(m, paketId) {
-  const ohne = (x) => (Array.isArray(x) ? x : []).filter((e) => !(e && e.paket === paketId));
+  const kId = kanonischesPaket(paketId);
+  const ohne = (x) => (Array.isArray(x) ? x : []).filter((e) => !(e && kanonischesPaket(e.paket) === kId));
   return { paketZustimmungen: ohne(m && m.paketZustimmungen), paketGrundlage: ohne(m && m.paketGrundlage) };
 }
 
@@ -137,10 +139,12 @@ export function paketKuendigungEntfernen(m, paketId) {
   if (!pk || typeof pk !== "object" || Array.isArray(pk)) return pg;
   const proto = Object.getPrototypeOf(pk);
   if (proto !== Object.prototype && proto !== null) return pg;
-  if (!Object.hasOwn(pk, paketId)) return pg;
+  const kId = kanonischesPaket(paketId);
+  if (!Object.keys(pk).some((id) => kanonischesPaket(id) === kId)) return pg;
   const rest = {};
   for (const id of Object.keys(pk)) {
-    if (id !== paketId && paketBekannt(id) && id !== "kern") rest[id] = pk[id];
+    const idKanonisch = kanonischesPaket(id);
+    if (idKanonisch !== kId && paketBekannt(idKanonisch) && idKanonisch !== "kern") rest[id] = pk[id];
   }
   if (Object.keys(rest).length) pg.paketKuendigungen = rest;
   else delete pg.paketKuendigungen;
@@ -159,9 +163,11 @@ export function inklusivPaketEntfernen(m, paketId) {
   const proto = Object.getPrototypeOf(pg0);
   if (proto !== Object.prototype && proto !== null) return pg;
   if (typeof paketId !== "string" || paketId === "") return pg;
-  if (Object.hasOwn(pg0, "inklusivPaket") && pg0.inklusivPaket === paketId) delete pg.inklusivPaket;
+  const kId = kanonischesPaket(paketId);
+  if (Object.hasOwn(pg0, "inklusivPaket") && typeof pg0.inklusivPaket === "string"
+    && kanonischesPaket(pg0.inklusivPaket) === kId) delete pg.inklusivPaket;
   if (Object.hasOwn(pg0, "inklusivPakete") && Array.isArray(pg0.inklusivPakete)) {
-    const rest = pg0.inklusivPakete.filter((id) => id !== paketId);
+    const rest = pg0.inklusivPakete.filter((id) => typeof id !== "string" || kanonischesPaket(id) !== kId);
     if (rest.length !== pg0.inklusivPakete.length) {
       if (rest.length) pg.inklusivPakete = rest;
       else delete pg.inklusivPakete;
@@ -207,12 +213,13 @@ export function paketPositionen(p, eur = (x) => x) {
  * @returns { ok: true, pakete } oder { ok: false, grund }
  */
 export function paketSchalten(m, paketId, an, liste = BRANCHENMODULE, freigaben = PAKET_FREIGABEN) {
-  const alt = gebucht(m);
-  if (!an) return { ok: true, pakete: alt.filter((p) => p !== paketId) };
-  if (!paketZubuchenErlaubt(paketId, pilotAktiv(m), liste, freigaben))
+  const kId = kanonischesPaket(paketId);
+  const alt = gebucht(m).map((p) => kanonischesPaket(p));
+  if (!an) return { ok: true, pakete: [...new Set(alt.filter((p) => p !== kId))] };
+  if (!paketZubuchenErlaubt(kId, pilotAktiv(m), liste, freigaben))
     return { ok: false, grund: "Dieses Paket ist in Vorbereitung und nicht buchbar. "
       + "Zubuchen ist nur im Pilotbetrieb möglich (dann ohne Berechnung)." };
-  return { ok: true, pakete: [...new Set([...alt, paketId])] };
+  return { ok: true, pakete: [...new Set([...alt, kId])] };
 }
 
 /**

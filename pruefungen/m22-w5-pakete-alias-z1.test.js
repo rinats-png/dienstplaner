@@ -14,7 +14,15 @@ import { PAKET_FREIGABEN, PAKET_MERKMALE, paketBuchbar, paketZustand } from "../
 import { kannMerkmal, paketVon } from "../server/lib/paketliste.mjs";
 import { PREISVERSION_2027, preisversion } from "../server/lib/preise.mjs";
 import { paketkosten } from "../src/stufen.js";
-import { mandantPaketkosten } from "../src/paketlogik.js";
+import {
+  grundEntziehen,
+  grundlageErfassen,
+  inklusivPaketEntfernen,
+  mandantPaketkosten,
+  paketKuendigungEntfernen,
+  paketSchalten,
+  zustimmungErfassen,
+} from "../src/paketlogik.js";
 import { BranchenModule, gebuchteModulIds } from "../src/module/kern.jsx";
 import { TarifwechselKarte } from "../src/komponenten/tarifwechsel-karte.jsx";
 import { konditionText, paketAnzeigename } from "../src/komponenten/kundenkonditionen-karte.jsx";
@@ -152,6 +160,41 @@ describe("W5-Impl: Branchenpaket-Alias-Auflösung (paketliste, stufen, paketlogi
       },
     };
     expect(mandantPaketkosten(mAliasGekuendigt, 0, BRANCHENMODULE, PAKET_FREIGABEN, "2027-02-01").summe).toBe(0);
+
+    /* MEDIUM #4: alle Hilfsfunktionen in src/paketlogik.js kanonisieren & deduplizieren */
+    const mAlias = { preisversion: PREISVERSION_2027, pakete: ["pflegeeinrichtungen"] };
+    const zErg = zustimmungErfassen(mAlias, "pflege", "2026-12-15", "Leitung Test");
+    expect(zErg.ok).toBe(true);
+    expect(zErg.eintrag).toMatchObject({ paket: "pflege", preis: 49 });
+    const gErg = grundlageErfassen(mAlias, "pflegeeinrichtungen", "2026-12-15", "Vertrag § 3", "Betreiber");
+    expect(gErg.ok).toBe(true);
+    expect(gErg.eintrag).toMatchObject({ paket: "pflege", preis: 49, notiz: "Vertrag § 3" });
+
+    const entz = grundEntziehen({
+      paketZustimmungen: [zustimmung("pflegeeinrichtungen", 49), zustimmung("sicherheit", 99)],
+      paketGrundlage: [{ ...zustimmung("pflege", 49), notiz: "N1" }],
+    }, "pflege");
+    expect(entz.paketZustimmungen.map((x) => x.paket)).toEqual(["sicherheit"]);
+    expect(entz.paketGrundlage).toEqual([]);
+
+    const pgNachKuend = paketKuendigungEntfernen({
+      preisgestaltung: {
+        paketKuendigungen: {
+          pflegeeinrichtungen: { bis: "2027-01", zum: "2027-02", von: "Leitung", datum: "2027-01-10" },
+          sicherheit: { bis: "2027-01", zum: "2027-02", von: "Leitung", datum: "2027-01-10" },
+        },
+      },
+    }, "pflege");
+    expect(Object.keys(pgNachKuend.paketKuendigungen)).toEqual(["sicherheit"]);
+
+    const pgNachInkl = inklusivPaketEntfernen({
+      preisgestaltung: { inklusivPaket: "krankenhaus", inklusivPakete: ["krankenhaus", "sicherheit"] },
+    }, "klinik");
+    expect(pgNachInkl.inklusivPaket).toBeUndefined();
+    expect(pgNachInkl.inklusivPakete).toEqual(["sicherheit"]);
+
+    expect(paketSchalten({ pakete: ["pflegeeinrichtungen"] }, "pflege", true).pakete).toEqual(["pflege"]);
+    expect(paketSchalten({ pakete: ["pflege", "pflegeeinrichtungen"] }, "pflegeeinrichtungen", false).pakete).toEqual([]);
   });
 
   it("src/module/kern.jsx: gebuchteModulIds & BranchenModule-SSR lösen Alias-Pakete auf", () => {
@@ -176,10 +219,29 @@ describe("W5-Impl: Branchenpaket-Alias-Auflösung (paketliste, stufen, paketlogi
       akt: {},
       darf: () => true,
     }));
-    const klinikArtikel = htmlKlinik.match(/<article[^>]*aria-label="Bereitschafts- und Rufbereitschaftsdienst"[\s\S]*?<\/article>/);
+    const klinikArtikel = htmlKlinik.match(/<article[^>]*aria-label="Bereitschaftsdienst und Rufbereitschaft mit Anrechnung"[\s\S]*?<\/article>/);
     expect(klinikArtikel).toBeTruthy();
     expect(klinikArtikel[0]).not.toContain("Paket nicht gebucht");
     expect(klinikArtikel[0]).toContain("Einschalten");
+
+    /* MEDIUM #3: <Oberflaechen> erhält kanonische Paketliste und zeigt aktive Moduloberfläche */
+    const htmlOberflaeche = renderToStaticMarkup(h(BranchenModule, {
+      sitz: {
+        rolle: "leitung",
+        mandant: {
+          id: "m-ob",
+          name: "Pflegeheim Oberfläche",
+          pakete: ["pflegeeinrichtungen"],
+          einstellungen: { branchenmodule: { bereichsplan: { an: true } } },
+          einheiten: [{ id: "e-1", name: "Wohnbereich A" }],
+          dienstarten: [{ id: "d-1", name: "Früh" }],
+        },
+      },
+      akt: {},
+      darf: () => true,
+    }));
+    expect(htmlOberflaeche).not.toContain("Kein Branchenmodul wirkt in diesem Betrieb.");
+    expect(htmlOberflaeche).toContain('aria-label="Bereiche"');
   });
 
   it("TarifwechselKarte & KundenKonditionenKarte: dynamische Paketnamen + Alias-Deduplizierung", () => {
@@ -235,10 +297,16 @@ describe("W5-Impl: Branchenpaket-Alias-Auflösung (paketliste, stufen, paketlogi
 describe("W5-Impl: Z1-Schutz in Angeboten, Vertragsübernahme und KaufmaennischAngebote-UI", () => {
   let datenDir;
   let betreiberToken;
+  let prevEnv;
 
   beforeAll(async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(FEST_JETZT);
+    prevEnv = {
+      CENTRIC_DATEN: process.env.CENTRIC_DATEN,
+      CENTRIC_ABLAGE: process.env.CENTRIC_ABLAGE,
+      CENTRIC_PFEFFER: process.env.CENTRIC_PFEFFER,
+    };
     datenDir = mkdtempSync(path.join(tmpdir(), "centric-w5-z1-"));
     process.env.CENTRIC_DATEN = datenDir;
     process.env.CENTRIC_ABLAGE = "dateien";
@@ -272,7 +340,115 @@ describe("W5-Impl: Z1-Schutz in Angeboten, Vertragsübernahme und KaufmaennischA
 
   afterAll(() => {
     vi.useRealTimers();
+    for (const [k, v] of Object.entries(prevEnv || {})) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
     if (datenDir) rmSync(datenDir, { recursive: true, force: true });
+  });
+
+  it("BLOCKER #2 & MEDIUM #5: angebotRechnen dedupliziert Alias-Duplikate & erkennt Z1 auch in inklusivPaket/inklusivPakete", () => {
+    const pflegeBasis = angebotRechnen({
+      preisversion: PREISVERSION_2027,
+      tarif: "basis",
+      planer: 1,
+      betriebsleiter: 0,
+      standortPersonen: [10],
+      pakete: ["pflege", "pflegeeinrichtungen"],
+    });
+    expect(pflegeBasis.ok).toBe(true);
+    const pflegePosten = pflegeBasis.berechnung.standardPosten.filter((p) => p.art === "paket");
+    expect(pflegePosten).toHaveLength(1);
+    expect(pflegePosten[0]).toMatchObject({ id: "pflegeeinrichtungen", betrag: 49 });
+
+    const klinikBasis = angebotRechnen({
+      preisversion: PREISVERSION_2027,
+      tarif: "basis",
+      planer: 1,
+      betriebsleiter: 0,
+      standortPersonen: [10],
+      pakete: ["klinik", "krankenhaus"],
+    });
+    expect(klinikBasis.ok).toBe(true);
+    const klinikBasisPosten = klinikBasis.berechnung.standardPosten.filter((p) => p.art === "paket");
+    expect(klinikBasisPosten).toHaveLength(1);
+    expect(klinikBasisPosten[0]).toMatchObject({ id: "krankenhaus", betrag: 149 });
+
+    const klinikCorp = angebotRechnen({
+      preisversion: PREISVERSION_2027,
+      tarif: "corporate",
+      planer: 1,
+      betriebsleiter: 0,
+      standortPersonen: [10],
+      pakete: ["klinik", "krankenhaus"],
+    });
+    expect(klinikCorp.ok).toBe(true);
+    const klinikCorpPosten = klinikCorp.berechnung.standardPosten.filter((p) => p.art === "paket");
+    expect(klinikCorpPosten).toHaveLength(1);
+    expect(klinikCorpPosten[0]).toMatchObject({ id: "krankenhaus", status: "angerechnet", anrechnung: 99, betrag: 50 });
+
+    const kombi = angebotRechnen({
+      preisversion: PREISVERSION_2027,
+      tarif: "corporate",
+      planer: 1,
+      betriebsleiter: 0,
+      standortPersonen: [10],
+      pakete: ["klinik", "krankenhaus", "pflege", "pflegeeinrichtungen"],
+    });
+    expect(kombi.ok).toBe(true);
+    expect(kombi.berechnung.doppelberechnungSchutz).toHaveLength(1);
+    expect(kombi.berechnung.doppelberechnungSchutz[0]).toEqual({
+      paket: "pflegeeinrichtungen",
+      enthaltenIn: "krankenhaus",
+      ersparnis: 49,
+    });
+
+    /* Z1 in inklusivPaket & inklusivPakete */
+    const inklEinzel = angebotRechnen({
+      preisversion: PREISVERSION_2027,
+      tarif: "corporate",
+      planer: 1,
+      betriebsleiter: 0,
+      standortPersonen: [10],
+      pakete: ["pflege"],
+      inklusivPaket: "ambulante_pflege",
+    });
+    expect(inklEinzel.ok).toBe(true);
+    expect(inklEinzel.berechnung.geplantePakete).toEqual(["ambulante_pflege"]);
+    expect(angebotHtmlRendern({
+      nummer: "ANG-2026-0100",
+      version: 1,
+      mandantName: "Test",
+      titel: "Inklusiv Z1",
+      status: "entwurf",
+      gueltigBis: "2027-01-31",
+      erstelltAm: "2026-12-22T10:00:00.000Z",
+      konfiguration: { preisversion: PREISVERSION_2027, pakete: ["pflege"], inklusivPaket: "ambulante_pflege" },
+      berechnung: { preisversion: PREISVERSION_2027, gesamtNetto: 999, mrr: 999 },
+    })).toContain("ambulante_pflege");
+
+    const inklListe = angebotRechnen({
+      preisversion: PREISVERSION_2027,
+      tarif: "corporate",
+      planer: 1,
+      betriebsleiter: 0,
+      standortPersonen: [10],
+      pakete: ["pflege"],
+      inklusivPakete: ["rettungsdienst"],
+    });
+    expect(inklListe.ok).toBe(true);
+    expect(inklListe.berechnung.geplantePakete).toEqual(["rettungsdienst"]);
+    expect(angebotHtmlRendern({
+      nummer: "ANG-2026-0101",
+      version: 1,
+      mandantName: "Test",
+      titel: "InklusivListe Z1",
+      status: "entwurf",
+      gueltigBis: "2027-01-31",
+      erstelltAm: "2026-12-22T10:00:00.000Z",
+      konfiguration: { preisversion: PREISVERSION_2027, pakete: ["pflege"], inklusivPakete: ["rettungsdienst"] },
+      berechnung: { preisversion: PREISVERSION_2027, gesamtNetto: 999, mrr: 999 },
+    })).toContain("rettungsdienst");
   });
 
   it("kennt exakt alle 17 Z1-Pakete, kennzeichnet sie in angebotRechnen & angebotHtmlRendern als unverbindlichen Ausblick", () => {
@@ -355,10 +531,12 @@ describe("W5-Impl: Z1-Schutz in Angeboten, Vertragsübernahme und KaufmaennischA
       methode: "PUT", headers: auth, rumpf: { id: angebot.id, aktion: "status", status: "angenommen" },
     }))).status).toBe(200);
 
+    const faktorSpy = vi.fn(async () => ({ aktiv: true }));
     const uebRes = await grosskundenBehandeln(reqJson("/api/grosskunden/angebote/uebernehmen", {
       methode: "POST", headers: auth, rumpf: { id: angebot.id, zweifaktor: "123456" },
-    }), { betreiberFaktorFrischFn: async () => ({ aktiv: true }) });
+    }), { betreiberFaktorFrischFn: faktorSpy });
     expect(uebRes.status).toBe(409);
+    expect(faktorSpy).not.toHaveBeenCalled();
     const uebJson = await uebRes.json();
     expect(uebJson.code).toBe("GEPLANTE_PAKETE_NICHT_BUCHBAR");
     expect(uebJson.geplantePakete).toEqual(["ambulante_pflege", "komplexe_bos"]);

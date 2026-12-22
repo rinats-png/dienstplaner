@@ -9,7 +9,7 @@ import { eur, eur0, zahl } from "../lib/format.js";
 import { fDatum, heute } from "../lib/datum.js";
 import { NUM } from "../ui/thema.js";
 import { AKTUELLE_PREISVERSION, PREISVERSIONEN, PREISVERSION_2027, preisversion } from "../../server/lib/preise.mjs";
-import { paketBuchbar, paketZustand } from "../../server/lib/paketstand.mjs";
+import { kanonischesPaket, paketBuchbar, paketZustand } from "../../server/lib/paketstand.mjs";
 import "../crystal15/kaufmaennisch.css";
 
 const ANGEBOT_STATUS_META = Object.freeze({
@@ -165,11 +165,26 @@ export function KaufmaennischAngebote({
     return () => clearTimeout(t);
   }, [konfig, neuBerechnen]);
 
+  const paketZuAnzeigeId = (pid, v = pv) => {
+    const gruppe = kanonischesPaket(pid);
+    if (v.paketAliase && Object.hasOwn(v.paketAliase, gruppe) && v.pakete && Object.hasOwn(v.pakete, v.paketAliase[gruppe])) {
+      return v.paketAliase[gruppe];
+    }
+    return pid;
+  };
+
   const paketToggle = (pid) => {
     setKonfig((k) => {
-      const da = k.pakete.includes(pid);
-      const neu = da ? k.pakete.filter((x) => x !== pid) : [...k.pakete, pid];
-      return { ...k, pakete: neu, inklusivPakete: (k.inklusivPakete || []).filter((x) => neu.includes(x)) };
+      const gruppe = kanonischesPaket(pid);
+      const da = k.pakete.some((x) => kanonischesPaket(x) === gruppe);
+      const neu = da
+        ? k.pakete.filter((x) => kanonischesPaket(x) !== gruppe)
+        : [...k.pakete, pid];
+      return {
+        ...k,
+        pakete: neu,
+        inklusivPakete: (k.inklusivPakete || []).filter((x) => neu.some((n) => kanonischesPaket(n) === kanonischesPaket(x))),
+      };
     });
   };
 
@@ -315,7 +330,7 @@ export function KaufmaennischAngebote({
   const tarifObj = pv.tarife.find((t) => t.id === konfig.tarif);
   const inklMax = tarifObj && typeof tarifObj.paketeInklusive === "number" ? tarifObj.paketeInklusive : 0;
   const angezeigtePakete = Object.keys(pv.pakete).filter((pid) => !(pv.paketAliase && Object.hasOwn(pv.paketAliase, pid)));
-  const hatGeplanteAuswahl = angezeigtePakete.some((pid) => paketZustand(pid) < 5);
+  const hatGeplantePakete = angezeigtePakete.some((pid) => paketZustand(pid) < 5);
 
   return (
     <div className="c15-km-stack" data-testid="kaufmaennisch-angebote">
@@ -385,7 +400,9 @@ export function KaufmaennischAngebote({
                       aktiveMitarbeiter: typeof m.aktiveMa === "number" ? m.aktiveMa : k.aktiveMitarbeiter,
                       planer: Math.max(1, Number(m.planer) || 1),
                       standortPersonen: stListe,
-                      pakete: Array.isArray(m.pakete) ? m.pakete.filter((pid) => Object.hasOwn(pv.pakete, pid)) : k.pakete,
+                      pakete: Array.isArray(m.pakete)
+                        ? [...new Set(m.pakete.map((pid) => paketZuAnzeigeId(pid, pv)).filter((pid) => Object.hasOwn(pv.pakete, pid)))]
+                        : k.pakete,
                     }));
                   }}
                 >
@@ -514,7 +531,7 @@ export function KaufmaennischAngebote({
                 );
               })}
             </div>
-            {hatGeplanteAuswahl && (
+            {hatGeplantePakete && (
               <div className="c15-km-meta">
                 Mit Z1 · in Vorbereitung gekennzeichnete Pakete sind im Angebot ein unverbindlicher Ausblick und werden bei der Vertragsübernahme nicht als aktive Pakete übernommen.
               </div>
@@ -746,7 +763,7 @@ export function KaufmaennischAngebote({
                 ...(typeof a.konfiguration?.inklusivPaket === "string" && a.konfiguration.inklusivPaket.trim() ? [a.konfiguration.inklusivPaket.trim()] : []),
               ].filter((pid) => typeof pid === "string" && !paketBuchbar(pid))),
             ];
-            const hatGeplantePakete = geplanteImAngebot.length > 0;
+            const angebotHatGeplantePakete = geplanteImAngebot.length > 0;
             return (
               <div key={a.id} className="c15-km-list-item">
                 <div className="c15-km-zeile">
@@ -755,7 +772,7 @@ export function KaufmaennischAngebote({
                       <strong style={NUM}>{a.nummer}</strong>
                       <Pill size="sm" tone={meta.tone}>{meta.label}</Pill>
                       <Pill size="sm" tone="neutral">v{a.version || 1}</Pill>
-                      {hatGeplantePakete && <Pill size="sm" tone="warn">Z1 · in Vorbereitung</Pill>}
+                      {angebotHatGeplantePakete && <Pill size="sm" tone="warn">Z1 · in Vorbereitung</Pill>}
                       {a.uebernommenAm && <Pill size="sm" tone="ok">Übernommen ab {fDatum(a.uebernommenAb)}</Pill>}
                     </div>
                     <div style={{ fontWeight: 600 }}>{a.titel}</div>
@@ -779,13 +796,13 @@ export function KaufmaennischAngebote({
                     </Btn>
                   ))}
                   {kannUebernehmen && (
-                    <Btn size="sm" kind="primary" disabled={hatGeplantePakete} onClick={() => { setUebernahmeId(a.id); setUebernahmeCode(""); }}>
-                      {hatGeplantePakete ? "Übernahme gesperrt (Z1)" : "In Vertrag übernehmen"}
+                    <Btn size="sm" kind="primary" disabled={angebotHatGeplantePakete} onClick={() => { setUebernahmeId(a.id); setUebernahmeCode(""); }}>
+                      {angebotHatGeplantePakete ? "Übernahme gesperrt (Z1)" : "In Vertrag übernehmen"}
                     </Btn>
                   )}
                   <Btn size="sm" kind="quiet" onClick={() => onWiedervorlageStarten(a)}>+ Wiedervorlage</Btn>
                 </div>
-                {uebernahmeId === a.id && kannUebernehmen && !hatGeplantePakete && (
+                {uebernahmeId === a.id && kannUebernehmen && !angebotHatGeplantePakete && (
                   <div className="c15-km-box c15-km-box--warn">
                     <div className="c15-km-meta">
                       Vertragsübernahme ab dem 1. des Folgemonats (keine Rückwirkung, keine Mail, keine Zahlungsauslösung). Frischer 2FA-Code erforderlich:

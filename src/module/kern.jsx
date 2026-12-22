@@ -534,7 +534,7 @@ export function BranchenModule({ sitz, akt, darf, kontext, liste = BRANCHENMODUL
         </div>)}
       <div>
         <h3 style={{ margin: "8px 0 4px", fontSize: 16 }}>Moduloberflächen</h3>
-        <Oberflaechen m={m} sitz={sitz} darf={darf} kontext={kontext} liste={liste} akt={akt} />
+        <Oberflaechen m={mandantKanonischePakete(m)} sitz={sitz} darf={darf} kontext={kontext} liste={liste} akt={akt} />
       </div>
     </section>);
 }
