@@ -25,20 +25,103 @@ import { sha256Hex } from "./monatsabschluss.mjs";
 
 export const TARIF_FAMILIEN = Object.freeze(["bdsw", "avr-diakonie", "tvoed", "avr-caritas", "gesetzlich"]);
 export const BERECHNUNGSARTEN = Object.freeze(["prozent", "festbetrag_je_std", "unbekannt"]);
+export const BEZUGSBASEN = Object.freeze(["stundenlohn", "anlage9_104pct", "lg1_stundenlohn", "unbekannt"]);
 export const GELTUNG_FELDER = Object.freeze(["bundesland", "tarifgebiet", "traeger", "anlage", "regionalverband"]);
 export const GRUNDGERUEST_LABEL = "Grundgerüst (Tarifwerte kundenspezifisch / nach Verifizierung einzutragen)";
 
 const PFLICHT_EINSTELLUNGEN = Object.freeze(["wochenstunden", "urlaubsanspruch", "ruhezeit", "maxTagesstunden", "ausgleichWochen", "nachtVon", "nachtBis"]);
+const PROVENIENZ_FELDER = Object.freeze(["pruefstatus", "quelle", "fundstelle", "quellenUrl", "gueltigAb", "gueltigBis", "geprueftAm"]);
 
-/** Ist die Vorlage ein unvollständiges Grundgerüst (explizit markiert oder mit offenen null-Pflichtwerten)? */
-export function istGrundgeruest(vorlage) {
+const NULL_HASH = "0".repeat(64);
+const TAG = /^\d{4}-\d{2}-\d{2}$/;
+const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
+const STAND_MUSTER = /^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$/;
+const ZEIT = /^([01]\d|2[0-3]):[0-5]\d$/;
+const ZEIT_BIS = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
+
+const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const voll = (s) => typeof s === "string" && s.trim().length > 0;
+const tagGueltig = (t) => typeof t === "string" && TAG.test(t)
+  && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))
+  && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
+const standGueltig = (s) => typeof s === "string" && STAND_MUSTER.test(s) && (s.length === 7 || tagGueltig(s));
+const monatOderTagGueltig = (w) => typeof w === "string" && (MONAT.test(w) || tagGueltig(w));
+const urlOk = (u) => u === null || (typeof u === "string" && /^https:\/\/[^\s]+$/.test(u));
+
+/** Friert ein Objekt bzw. Array rekursiv ein (rein, für unveränderliche Regeldaten). */
+function tiefFrieren(x) {
+  if (!x || typeof x !== "object") return x;
+  if (Array.isArray(x)) {
+    for (const e of x) tiefFrieren(e);
+  } else {
+    for (const v of Object.values(x)) tiefFrieren(v);
+  }
+  return Object.freeze(x);
+}
+
+function hatEigeneProvenienz(obj) {
+  return istObjekt(obj) && PROVENIENZ_FELDER.some((k) => Object.prototype.hasOwnProperty.call(obj, k));
+}
+
+function effektiverVorlagenStatus(vorlage, heute) {
+  if (!istObjekt(vorlage)) return "vorlaeufig";
+  return kanonischerStatus({
+    pruefstatus: vorlage.pruefstatus,
+    quelle: vorlage.quelle,
+    fundstelle: vorlage.fundstelle,
+    version: vorlage.version,
+    gueltigAb: vorlage.gueltigVon ?? vorlage.gueltigAb,
+    gueltigBis: vorlage.gueltigBis,
+    geprueftAm: vorlage.geprueftAm,
+  }, { herkunft: "kanonisch", heute });
+}
+
+function effektiverTeilStatus(teil, vorlage, heute) {
+  if (hatEigeneProvenienz(teil)) {
+    const fassung = teil.version !== undefined
+      ? teil.version
+      : (teil.fassung !== undefined ? teil.fassung : vorlage?.version);
+    return kanonischerStatus({
+      pruefstatus: teil.pruefstatus,
+      quelle: teil.quelle,
+      fundstelle: teil.fundstelle,
+      version: fassung,
+      gueltigAb: teil.gueltigAb !== undefined ? teil.gueltigAb : teil.gueltigVon,
+      gueltigBis: teil.gueltigBis,
+      geprueftAm: teil.geprueftAm,
+    }, { herkunft: "kanonisch", heute });
+  }
+  return effektiverVorlagenStatus(vorlage, heute);
+}
+
+/**
+ * Ist die Vorlage ein unvollständiges bzw. noch vorläufiges Grundgerüst?
+ * Liefert fail-closed `true`, sobald mindestens eine Bedingung zutrifft:
+ *   - explizit `grundgeruest: true` oder Wurzel-`pruefstatus !== "geprueft"`
+ *   - fehlende Pflicht-`geltung` (BDSW: bundesland/tarifgebiet; AVR Diakonie: regionalverband/anlage)
+ *   - offene `null`/`undefined`-Pflichtwerte in `einstellungenVorlage`, `pausenVorlage`,
+ *     `zuschlagssaetze[].wert` oder `bereitschaftsVorlage[].faktor`
+ *   - mindestens eine Teilregel (`zuschlagssaetze`, `bereitschaftsVorlage`, `einstellungsProvenienz`,
+ *     `entgeltrunde`, `arbeitszeitOeffnung`) besitzt keinen kanonischen Status `"geprueft"` am Stichtag.
+ * @param {any} vorlage
+ * @param {{ heute?: string }} [opt]
+ */
+export function istGrundgeruest(vorlage, { heute } = {}) {
   if (!istObjekt(vorlage)) return true;
   if (vorlage.grundgeruest === true) return true;
+  if (effektiverVorlagenStatus(vorlage, heute) !== "geprueft") return true;
+  if (!istObjekt(vorlage.geltung)) return true;
+  if (vorlage.familie === "bdsw" && (!voll(vorlage.geltung.bundesland) || !voll(vorlage.geltung.tarifgebiet))) return true;
+  if (vorlage.familie === "avr-diakonie" && (!voll(vorlage.geltung.regionalverband) || !voll(vorlage.geltung.anlage))) return true;
   const ev = istObjekt(vorlage.einstellungenVorlage) ? vorlage.einstellungenVorlage : {};
   if (PFLICHT_EINSTELLUNGEN.some((k) => ev[k] === null || ev[k] === undefined)) return true;
   const pv = istObjekt(vorlage.pausenVorlage) ? vorlage.pausenVorlage : {};
   if (pv.ab6h === null || pv.ab6h === undefined || pv.ab9h === null || pv.ab9h === undefined) return true;
-  if (Array.isArray(vorlage.zuschlagssaetze) && vorlage.zuschlagssaetze.some((z) => istObjekt(z) && z.wert === null)) return true;
+  if (Array.isArray(vorlage.zuschlagssaetze) && vorlage.zuschlagssaetze.some((z) => !istObjekt(z) || z.wert === null || z.wert === undefined || effektiverTeilStatus(z, vorlage, heute) !== "geprueft")) return true;
+  if (Array.isArray(vorlage.bereitschaftsVorlage) && vorlage.bereitschaftsVorlage.some((b) => !istObjekt(b) || b.faktor === null || b.faktor === undefined || effektiverTeilStatus(b, vorlage, heute) !== "geprueft")) return true;
+  if (istObjekt(vorlage.einstellungsProvenienz) && Object.values(vorlage.einstellungsProvenienz).some((p) => !istObjekt(p) || effektiverTeilStatus(p, vorlage, heute) !== "geprueft")) return true;
+  if (istObjekt(vorlage.entgeltrunde) && effektiverTeilStatus(vorlage.entgeltrunde, vorlage, heute) !== "geprueft") return true;
+  if (istObjekt(vorlage.arbeitszeitOeffnung) && effektiverTeilStatus(vorlage.arbeitszeitOeffnung, vorlage, heute) !== "geprueft") return true;
   return false;
 }
 
@@ -51,21 +134,6 @@ export const ARBZG_UNTERGRENZE = Object.freeze({
   pauseAb6hMin: 30,
   pauseAb9hMin: 45,
 });
-
-const NULL_HASH = "0".repeat(64);
-const TAG = /^\d{4}-\d{2}-\d{2}$/;
-const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
-const STAND_MUSTER = /^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$/;
-const ZEIT = /^([01]\d|2[0-3]):[0-5]\d$/;
-
-const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
-const voll = (s) => typeof s === "string" && s.trim().length > 0;
-const tagGueltig = (t) => typeof t === "string" && TAG.test(t)
-  && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))
-  && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
-const standGueltig = (s) => typeof s === "string" && STAND_MUSTER.test(s) && (s.length === 7 || tagGueltig(s));
-const monatOderTagGueltig = (w) => typeof w === "string" && (MONAT.test(w) || tagGueltig(w));
-const urlOk = (u) => u === null || (typeof u === "string" && /^https:\/\/[^\s]+$/.test(u));
 
 /** Kanonische Serialisierung (Schlüssel sortiert) für deterministische SHA-256-Hashes. */
 function kanonisch(x) {
@@ -201,6 +269,904 @@ export const TARIFVORLAGEN_GERUESTE = Object.freeze([
       "Beteiligung der Mitarbeitervertretung dokumentieren",
     ]),
   }),
+]);
+
+/** Leere Provenienz für noch offene Teilregeln (fail-closed `vorlaeufig`). */
+const OFFENE_PROVENIENZ = Object.freeze({
+  quelle: null,
+  fundstelle: null,
+  quellenUrl: null,
+  gueltigAb: null,
+  gueltigBis: null,
+  geprueftAm: null,
+  pruefstatus: "vorlaeufig",
+});
+
+/**
+ * Regionale BDSW- & AVR-DD-Teil-Entwürfe auf Basis öffentlicher Primärquellen-Abgleiche
+ * (Stand 2026-12-22). Bewusst getrennt von `TARIFVORLAGEN_GERUESTE`, vollständig tief gefroren,
+ * durchgängig `pruefstatus: "vorlaeufig"` und `grundgeruest: true`, solange direkte PDF-Fundstellen,
+ * `quellenUrl`, `geprueftAm` sowie offene `null`-Felder nicht vollständig belegt und freigegeben sind.
+ *
+ * Nicht enthaltene / ausdrücklich offen (`wert: null`) gelassene Bereiche:
+ *   - BDSW Bayern Sonntagszuschlag (Tag/Nacht): in Primärquelle nicht belegt → strikt `wert: null`
+ *   - BDSW Samstagszuschläge (alle 4 Regionen): nicht belegt → strikt `wert: null`
+ *   - 36 BDSW- und 9 AVR-DD-Arbeitszeit-/Urlaubs-/Pausenfelder: strikt `null`
+ *   - 11 weitere Bundesländer (NI, HB, HH, SH, MV, SN, ST, TH, HE, RP, SL) sowie Sparten-Tarifverträge
+ */
+export const TARIFVORLAGEN_REGIONAL_ENTWUERFE = tiefFrieren([
+  {
+    id: "bdsw-be-bb-2026",
+    familie: "bdsw",
+    name: "BDSW Berlin & Brandenburg (Regional-Entwurf, vorläufig)",
+    branchen: ["sicherheit"],
+    geltung: {
+      bundesland: "BE/BB",
+      tarifgebiet: "Berlin/Brandenburg",
+      traeger: null,
+      anlage: null,
+      regionalverband: null,
+    },
+    version: "2026-entwurf-1",
+    gueltigVon: "2026-01-01",
+    gueltigBis: null,
+    stand: "2026-12-22",
+    quelle: "BDSW / ver.di ETV BBB (Abschluss 2025-11-18) & MTV BBB (ab 2009-11-01), öffentliche Registerabfrage 2026-12-22",
+    fundstelle: null,
+    quellenUrl: null,
+    pruefstatus: "vorlaeufig",
+    geprueftAm: null,
+    grundgeruest: true,
+    grundgeruestHinweis: GRUNDGERUEST_LABEL,
+    einstellungenVorlage: {
+      wochenstunden: null,
+      urlaubsanspruch: null,
+      ruhezeit: null,
+      maxTagesstunden: null,
+      ausgleichWochen: null,
+      nachtVon: "22:00",
+      nachtBis: "06:00",
+      nachtschichtAbStunden: null,
+      zusatzurlaub: null,
+    },
+    einstellungsProvenienz: {
+      nachtfenster: {
+        quelle: "BDSW / ver.di ETV BBB & MTV BBB (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: "2026-01-01",
+        gueltigBis: null,
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      arbeitszeit: { ...OFFENE_PROVENIENZ },
+      urlaub: { ...OFFENE_PROVENIENZ },
+      pausen: { ...OFFENE_PROVENIENZ },
+    },
+    arbeitszeitOeffnung: null,
+    zuschlagssaetze: [
+      {
+        id: "nacht",
+        name: "Nachtarbeit (22:00–06:00 Uhr)",
+        art: "nacht",
+        berechnungsart: "prozent",
+        wert: 15,
+        aktiv: true,
+        zeitraumVon: "22:00",
+        zeitraumBis: "06:00",
+        bedingung: null,
+        bezugsbasis: "unbekannt",
+        kumulativMitNacht: true,
+        quelle: "BDSW / ver.di ETV BBB (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: "2026-01-01",
+        gueltigBis: null,
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      {
+        id: "sonntag",
+        name: "Sonntagsarbeit (00:00–24:00 Uhr)",
+        art: "sonntag",
+        berechnungsart: "prozent",
+        wert: 25,
+        aktiv: true,
+        zeitraumVon: "00:00",
+        zeitraumBis: "24:00",
+        bedingung: null,
+        bezugsbasis: "unbekannt",
+        kumulativMitNacht: true,
+        quelle: "BDSW / ver.di ETV BBB (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: "2026-01-01",
+        gueltigBis: null,
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      {
+        id: "feiertag",
+        name: "Feiertagsarbeit (inkl. 24.12./31.12. ab 14:00 Uhr)",
+        art: "feiertag",
+        berechnungsart: "prozent",
+        wert: 50,
+        aktiv: true,
+        zeitraumVon: "00:00",
+        zeitraumBis: "24:00",
+        bedingung: "Gesetzliche Feiertage, Oster-/Pfingstsonntag 00:00–24:00 Uhr; 24.12. & 31.12. ab 14:00 Uhr",
+        bezugsbasis: "unbekannt",
+        kumulativMitNacht: true,
+        quelle: "BDSW / ver.di ETV BBB (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: "2026-01-01",
+        gueltigBis: null,
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      {
+        id: "samstag",
+        name: "Samstagsarbeit",
+        art: "samstag",
+        berechnungsart: "unbekannt",
+        wert: null,
+        aktiv: false,
+        zeitraumVon: null,
+        zeitraumBis: null,
+        bedingung: "Nicht in Primärquelle belegt — offen bis PDF-Prüfung ETV/MTV BBB",
+        bezugsbasis: "unbekannt",
+        kumulativMitNacht: null,
+        ...OFFENE_PROVENIENZ,
+      },
+      {
+        id: "ausnahme-veranstaltung-eg2",
+        name: "Ausnahme Veranstaltung EG 2 (Nacht, Sonntag, Feiertag)",
+        art: "ausnahme",
+        berechnungsart: "prozent",
+        wert: 10,
+        aktiv: true,
+        zeitraumVon: null,
+        zeitraumBis: null,
+        bedingung: "Ausnahmesatz Veranstaltung EG 2 (Nacht, Sonntag, Feiertag) — gesonderte Zuordnung im ETV BBB prüfen",
+        bezugsbasis: "unbekannt",
+        kumulativMitNacht: null,
+        quelle: "BDSW / ver.di ETV BBB (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: "2026-01-01",
+        gueltigBis: null,
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+    ],
+    pausenVorlage: { ab6h: null, ab9h: null },
+    bereitschaftsVorlage: [],
+    ruhezeitHinweis: "Gesetzliche Mindestruhezeit nach § 5 ArbZG (11 h) darf durch keine Vorlage unterschritten werden. Etwaige § 7 ArbZG-Öffnungsklauseln erfordern dokumentierten Tarif- und Ausgleichsnachweis.",
+    hinweise: [
+      "Entwurfsdaten (vorläufig): Steuerfreie Grenzen nach § 3b EStG sind strikt vom arbeitsrechtlichen Tarifanspruch zu trennen.",
+      "Nachtzuschlag wird regulär zusätzlich zu Sonn- und Feiertagszuschlägen gezahlt (kumulativ); besondere Anhänge (z. B. militärische Liegenschaften, kerntechnische Anlagen) im ETV beachten.",
+      "Ausnahme Veranstaltung EG 2 (10 %) ist als eigener Eintrag geführt und darf Regelsätze nicht automatisch überschreiben.",
+      "11 weitere Bundesländer (NI, HB, HH, SH, MV, SN, ST, TH, HE, RP, SL) sowie Sparten-Sondertarifverträge sind noch vollständig offen.",
+    ],
+    offeneFreigaben: [
+      "Direkte PDF-Fundstelle, https://-quellenUrl und geprueftAm für ETV BBB (ab 2026-01-01) & MTV BBB (ab 2009-11-01) hinterlegen",
+      "Laufzeitende (gueltigBis) des ETV BBB anhand Volltext bestätigen",
+      "Samstagszuschlag sowie Bezugsbasis je Zuschlagssatz fachlich prüfen",
+      "Arbeitszeit-, Urlaubs- und Pausenfelder (9 offene null-Felder) und eventuelle § 7 ArbZG-Öffnungsklauseln belegen",
+      "Passwortgeschützte Verbands-PDFs niemals ins öffentliche Repo einchecken (D-05)",
+    ],
+  },
+  {
+    id: "bdsw-bw-2026",
+    familie: "bdsw",
+    name: "BDSW Baden-Württemberg (Regional-Entwurf, vorläufig)",
+    branchen: ["sicherheit"],
+    geltung: {
+      bundesland: "BW",
+      tarifgebiet: "Baden-Württemberg",
+      traeger: null,
+      anlage: null,
+      regionalverband: null,
+    },
+    version: "2026-entwurf-1",
+    gueltigVon: "2026-01-01",
+    gueltigBis: "2027-12-31",
+    stand: "2026-12-22",
+    quelle: "BDSW / ver.di LTV/GTV BW (2026-01-01 bis 2027-12-31), MTV gewerblich ab 2006-04-01 & Angestellte ab 2002-01-01, öffentliche Registerabfrage 2026-12-22",
+    fundstelle: null,
+    quellenUrl: null,
+    pruefstatus: "vorlaeufig",
+    geprueftAm: null,
+    grundgeruest: true,
+    grundgeruestHinweis: GRUNDGERUEST_LABEL,
+    einstellungenVorlage: {
+      wochenstunden: null,
+      urlaubsanspruch: null,
+      ruhezeit: null,
+      maxTagesstunden: null,
+      ausgleichWochen: null,
+      nachtVon: "20:00",
+      nachtBis: "06:00",
+      nachtschichtAbStunden: null,
+      zusatzurlaub: null,
+    },
+    einstellungsProvenienz: {
+      nachtfenster: {
+        quelle: "BDSW / ver.di LTV/GTV BW & MTV BW (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: "2026-01-01",
+        gueltigBis: "2027-12-31",
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      arbeitszeit: { ...OFFENE_PROVENIENZ },
+      urlaub: { ...OFFENE_PROVENIENZ },
+      pausen: { ...OFFENE_PROVENIENZ },
+    },
+    arbeitszeitOeffnung: null,
+    zuschlagssaetze: [
+      {
+        id: "nacht",
+        name: "Nachtarbeit (20:00–06:00 Uhr)",
+        art: "nacht",
+        berechnungsart: "prozent",
+        wert: 15,
+        aktiv: true,
+        zeitraumVon: "20:00",
+        zeitraumBis: "06:00",
+        bedingung: null,
+        bezugsbasis: "unbekannt",
+        kumulativMitNacht: true,
+        quelle: "BDSW / ver.di LTV/GTV BW (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: "2026-01-01",
+        gueltigBis: "2027-12-31",
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      {
+        id: "sonntag",
+        name: "Sonntagsarbeit (00:00–24:00 Uhr)",
+        art: "sonntag",
+        berechnungsart: "prozent",
+        wert: 35,
+        aktiv: true,
+        zeitraumVon: "00:00",
+        zeitraumBis: "24:00",
+        bedingung: "Bei Nacht + Sonntag + Feiertag entfällt der Sonntagszuschlag (nur Nacht + Feiertag)",
+        bezugsbasis: "unbekannt",
+        kumulativMitNacht: true,
+        quelle: "BDSW / ver.di LTV/GTV BW (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: "2026-01-01",
+        gueltigBis: "2027-12-31",
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      {
+        id: "feiertag",
+        name: "Feiertagsarbeit (inkl. 24.12./31.12. ab 12:00 Uhr)",
+        art: "feiertag",
+        berechnungsart: "prozent",
+        wert: 100,
+        aktiv: true,
+        zeitraumVon: "00:00",
+        zeitraumBis: "24:00",
+        bedingung: "Gesetzliche Feiertage 00:00–24:00 Uhr; 24.12. & 31.12. ab 12:00 Uhr ebenfalls 100 %",
+        bezugsbasis: "unbekannt",
+        kumulativMitNacht: true,
+        quelle: "BDSW / ver.di LTV/GTV BW (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: "2026-01-01",
+        gueltigBis: "2027-12-31",
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      {
+        id: "samstag",
+        name: "Samstagsarbeit",
+        art: "samstag",
+        berechnungsart: "unbekannt",
+        wert: null,
+        aktiv: false,
+        zeitraumVon: null,
+        zeitraumBis: null,
+        bedingung: "Nicht in Primärquelle belegt — offen bis PDF-Prüfung LTV/MTV BW",
+        bezugsbasis: "unbekannt",
+        kumulativMitNacht: null,
+        ...OFFENE_PROVENIENZ,
+      },
+    ],
+    pausenVorlage: { ab6h: null, ab9h: null },
+    bereitschaftsVorlage: [],
+    ruhezeitHinweis: "Gesetzliche Mindestruhezeit nach § 5 ArbZG (11 h) darf durch keine Vorlage unterschritten werden. Etwaige § 7 ArbZG-Öffnungsklauseln erfordern dokumentierten Tarif- und Ausgleichsnachweis.",
+    hinweise: [
+      "Entwurfsdaten (vorläufig): Steuerfreie Grenzen nach § 3b EStG sind strikt vom arbeitsrechtlichen Tarifanspruch zu trennen.",
+      "Nacht + Sonntag bzw. Nacht + Feiertag werden nebeneinander gezahlt; bei Nacht + Sonntag + Feiertag entfällt der Sonntagszuschlag.",
+      "MTV gewerblich (ab 2006-04-01) ist zum 2024-12-31 kündbar — Nachwirkung/Fortschreibung je Volltext prüfen.",
+    ],
+    offeneFreigaben: [
+      "Direkte PDF-Fundstelle, https://-quellenUrl und geprueftAm für LTV/GTV BW & MTV BW hinterlegen",
+      "Fortschreibung/Nachwirkung MTV gewerblich (kündbar zum 2024-12-31) prüfen",
+      "Samstagszuschlag sowie Bezugsbasis je Zuschlagssatz fachlich prüfen",
+      "Arbeitszeit-, Urlaubs- und Pausenfelder (9 offene null-Felder) und eventuelle § 7 ArbZG-Öffnungsklauseln belegen",
+      "Passwortgeschützte Verbands-PDFs niemals ins öffentliche Repo einchecken (D-05)",
+    ],
+  },
+  {
+    id: "bdsw-nw-2025",
+    familie: "bdsw",
+    name: "BDSW Nordrhein-Westfalen (Regional-Entwurf, vorläufig)",
+    branchen: ["sicherheit"],
+    geltung: {
+      bundesland: "NW",
+      tarifgebiet: "Nordrhein-Westfalen",
+      traeger: null,
+      anlage: null,
+      regionalverband: null,
+    },
+    version: "2025-entwurf-1",
+    gueltigVon: "2025-04-01",
+    gueltigBis: "2026-12-31",
+    stand: "2026-12-22",
+    quelle: "BDSW / ver.di LTV NRW (2025-04-01 bis 2026-12-31, Stufen 2025-04-01 & 2026-02-01), öffentliche Registerabfrage 2026-12-22",
+    fundstelle: null,
+    quellenUrl: null,
+    pruefstatus: "vorlaeufig",
+    geprueftAm: null,
+    grundgeruest: true,
+    grundgeruestHinweis: GRUNDGERUEST_LABEL,
+    einstellungenVorlage: {
+      wochenstunden: null,
+      urlaubsanspruch: null,
+      ruhezeit: null,
+      maxTagesstunden: null,
+      ausgleichWochen: null,
+      nachtVon: "22:00",
+      nachtBis: "06:00",
+      nachtschichtAbStunden: null,
+      zusatzurlaub: null,
+    },
+    einstellungsProvenienz: {
+      nachtfenster: {
+        quelle: "BDSW / ver.di LTV NRW (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: "2025-04-01",
+        gueltigBis: "2026-12-31",
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      arbeitszeit: { ...OFFENE_PROVENIENZ },
+      urlaub: { ...OFFENE_PROVENIENZ },
+      pausen: { ...OFFENE_PROVENIENZ },
+    },
+    arbeitszeitOeffnung: null,
+    zuschlagssaetze: [
+      {
+        id: "nacht",
+        name: "Nachtarbeit (22:00–06:00 Uhr)",
+        art: "nacht",
+        berechnungsart: "prozent",
+        wert: 10,
+        aktiv: true,
+        zeitraumVon: "22:00",
+        zeitraumBis: "06:00",
+        bedingung: "Bezugsbasis Stundengrundlohn Lohngruppe 1; etwaige Bindung an ArbZG-Nachtarbeitnehmer lt. Quellenregister prüfen",
+        bezugsbasis: "lg1_stundenlohn",
+        kumulativMitNacht: true,
+        quelle: "BDSW / ver.di LTV NRW (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: "2025-04-01",
+        gueltigBis: "2026-12-31",
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      {
+        id: "sonntag",
+        name: "Sonntagsarbeit (00:00–24:00 Uhr)",
+        art: "sonntag",
+        berechnungsart: "prozent",
+        wert: 50,
+        aktiv: true,
+        zeitraumVon: "00:00",
+        zeitraumBis: "24:00",
+        bedingung: "Grundsatz höchster Zuschlag; Ausnahme: Nacht- und Mehrarbeitszuschläge bleiben kumulierbar",
+        bezugsbasis: "unbekannt",
+        kumulativMitNacht: true,
+        quelle: "BDSW / ver.di LTV NRW (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: "2025-04-01",
+        gueltigBis: "2026-12-31",
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      {
+        id: "feiertag",
+        name: "Feiertagsarbeit (inkl. 24.12./31.12. ab 14:00 Uhr)",
+        art: "feiertag",
+        berechnungsart: "prozent",
+        wert: 100,
+        aktiv: true,
+        zeitraumVon: "00:00",
+        zeitraumBis: "24:00",
+        bedingung: "Gesetzliche Feiertage inkl. auf Sonntagen, Oster-/Pfingstsonntag; 24.12. & 31.12. ab 14:00 Uhr",
+        bezugsbasis: "unbekannt",
+        kumulativMitNacht: true,
+        quelle: "BDSW / ver.di LTV NRW (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: "2025-04-01",
+        gueltigBis: "2026-12-31",
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      {
+        id: "samstag",
+        name: "Samstagsarbeit",
+        art: "samstag",
+        berechnungsart: "unbekannt",
+        wert: null,
+        aktiv: false,
+        zeitraumVon: null,
+        zeitraumBis: null,
+        bedingung: "Nicht in Primärquelle belegt — offen bis PDF-Prüfung LTV/MTV NRW",
+        bezugsbasis: "unbekannt",
+        kumulativMitNacht: null,
+        ...OFFENE_PROVENIENZ,
+      },
+    ],
+    pausenVorlage: { ab6h: null, ab9h: null },
+    bereitschaftsVorlage: [],
+    ruhezeitHinweis: "Gesetzliche Mindestruhezeit nach § 5 ArbZG (11 h) darf durch keine Vorlage unterschritten werden. Etwaige § 7 ArbZG-Öffnungsklauseln erfordern dokumentierten Tarif- und Ausgleichsnachweis.",
+    hinweise: [
+      "Entwurfsdaten (vorläufig): Steuerfreie Grenzen nach § 3b EStG sind strikt vom arbeitsrechtlichen Tarifanspruch zu trennen.",
+      "LTV NRW läuft am 2026-12-31 aus; Folgetarifabschluss für 2027 (ab 2027-01-01) bei Aktivierung zuordnen.",
+      "Konkurrenzregel: Grundsatz höchster Zuschlag, Nacht- und Mehrarbeitszuschläge bleiben kumulierbar.",
+    ],
+    offeneFreigaben: [
+      "Direkte PDF-Fundstelle, https://-quellenUrl und geprueftAm für LTV NRW & Anschluss-LTV ab 2027-01-01 hinterlegen",
+      "Bindung des Nachtzuschlags an ArbZG-Nachtarbeitnehmer-Eigenschaft im Volltext prüfen",
+      "Samstagszuschlag sowie Bezugsbasis für Sonn-/Feiertagszuschlag fachlich prüfen",
+      "Arbeitszeit-, Urlaubs- und Pausenfelder (9 offene null-Felder) und eventuelle § 7 ArbZG-Öffnungsklauseln belegen",
+      "Passwortgeschützte Verbands-PDFs niemals ins öffentliche Repo einchecken (D-05)",
+    ],
+  },
+  {
+    id: "bdsw-by-2025",
+    familie: "bdsw",
+    name: "BDSW Bayern (Regional-Entwurf, vorläufig)",
+    branchen: ["sicherheit"],
+    geltung: {
+      bundesland: "BY",
+      tarifgebiet: "Bayern",
+      traeger: null,
+      anlage: null,
+      regionalverband: null,
+    },
+    version: "2025-entwurf-1",
+    gueltigVon: "2025-01-01",
+    gueltigBis: "2026-12-31",
+    stand: "2026-12-22",
+    quelle: "BDSW / ver.di LTV Nr. 39 Bayern (2025-01-01 bis 2026-12-31), MTV Nr. 10 gewerblich / Nr. 6 Angestellte (ab 2006-08-01), öffentliche Registerabfrage 2026-12-22",
+    fundstelle: null,
+    quellenUrl: null,
+    pruefstatus: "vorlaeufig",
+    geprueftAm: null,
+    grundgeruest: true,
+    grundgeruestHinweis: GRUNDGERUEST_LABEL,
+    einstellungenVorlage: {
+      wochenstunden: null,
+      urlaubsanspruch: null,
+      ruhezeit: null,
+      maxTagesstunden: null,
+      ausgleichWochen: null,
+      nachtVon: "20:00",
+      nachtBis: "06:00",
+      nachtschichtAbStunden: null,
+      zusatzurlaub: null,
+    },
+    einstellungsProvenienz: {
+      nachtfenster: {
+        quelle: "BDSW / ver.di LTV Nr. 39 Bayern & MTV Nr. 10/Nr. 6 (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: "2025-01-01",
+        gueltigBis: "2026-12-31",
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      arbeitszeit: { ...OFFENE_PROVENIENZ },
+      urlaub: { ...OFFENE_PROVENIENZ },
+      pausen: { ...OFFENE_PROVENIENZ },
+    },
+    arbeitszeitOeffnung: null,
+    zuschlagssaetze: [
+      {
+        id: "nacht",
+        name: "Nachtarbeit (20:00–06:00 Uhr)",
+        art: "nacht",
+        berechnungsart: "prozent",
+        wert: 23,
+        aktiv: true,
+        zeitraumVon: "20:00",
+        zeitraumBis: "06:00",
+        bedingung: "Zum tatsächlichen Stundenlohn; immer kumulativ (on-top) neben Sonn-/Feiertagszuschlag",
+        bezugsbasis: "stundenlohn",
+        kumulativMitNacht: true,
+        quelle: "BDSW / ver.di LTV Nr. 39 Bayern (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: "2025-01-01",
+        gueltigBis: "2026-12-31",
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      {
+        id: "sonntag-tag",
+        name: "Sonntagsarbeit Tag (06:00–20:00 Uhr)",
+        art: "sonntag",
+        berechnungsart: "unbekannt",
+        wert: null,
+        aktiv: false,
+        zeitraumVon: "06:00",
+        zeitraumBis: "20:00",
+        bedingung: "Unbestätigt — in öffentlichen Primärquellen nicht belegt; offen bis Volltextprüfung LTV Nr. 39 Bayern",
+        bezugsbasis: "unbekannt",
+        kumulativMitNacht: null,
+        ...OFFENE_PROVENIENZ,
+      },
+      {
+        id: "sonntag-nacht",
+        name: "Sonntagsarbeit Nacht (20:00–06:00 Uhr)",
+        art: "sonntag",
+        berechnungsart: "unbekannt",
+        wert: null,
+        aktiv: false,
+        zeitraumVon: "20:00",
+        zeitraumBis: "06:00",
+        bedingung: "Unbestätigt — in öffentlichen Primärquellen nicht belegt; offen bis Volltextprüfung LTV Nr. 39 Bayern",
+        bezugsbasis: "unbekannt",
+        kumulativMitNacht: null,
+        ...OFFENE_PROVENIENZ,
+      },
+      {
+        id: "feiertag-tag",
+        name: "Feiertagsarbeit Tag (06:00–20:00 Uhr)",
+        art: "feiertag",
+        berechnungsart: "prozent",
+        wert: 100,
+        aktiv: true,
+        zeitraumVon: "06:00",
+        zeitraumBis: "20:00",
+        bedingung: null,
+        bezugsbasis: "unbekannt",
+        kumulativMitNacht: true,
+        quelle: "BDSW / ver.di LTV Nr. 39 Bayern (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: "2025-01-01",
+        gueltigBis: "2026-12-31",
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      {
+        id: "feiertag-nacht",
+        name: "Feiertagsarbeit Nacht (20:00–06:00 Uhr)",
+        art: "feiertag",
+        berechnungsart: "prozent",
+        wert: 77,
+        aktiv: true,
+        zeitraumVon: "20:00",
+        zeitraumBis: "06:00",
+        bedingung: "zzgl. 23 % Nachtzuschlag = 100 % gesamt",
+        bezugsbasis: "unbekannt",
+        kumulativMitNacht: true,
+        quelle: "BDSW / ver.di LTV Nr. 39 Bayern (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: "2025-01-01",
+        gueltigBis: "2026-12-31",
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      {
+        id: "samstag",
+        name: "Samstagsarbeit",
+        art: "samstag",
+        berechnungsart: "unbekannt",
+        wert: null,
+        aktiv: false,
+        zeitraumVon: null,
+        zeitraumBis: null,
+        bedingung: "Nicht in Primärquelle belegt — offen bis PDF-Prüfung LTV Nr. 39 Bayern",
+        bezugsbasis: "unbekannt",
+        kumulativMitNacht: null,
+        ...OFFENE_PROVENIENZ,
+      },
+    ],
+    pausenVorlage: { ab6h: null, ab9h: null },
+    bereitschaftsVorlage: [],
+    ruhezeitHinweis: "Gesetzliche Mindestruhezeit nach § 5 ArbZG (11 h) darf durch keine Vorlage unterschritten werden. Etwaige § 7 ArbZG-Öffnungsklauseln erfordern dokumentierten Tarif- und Ausgleichsnachweis.",
+    hinweise: [
+      "Entwurfsdaten (vorläufig): Steuerfreie Grenzen nach § 3b EStG sind strikt vom arbeitsrechtlichen Tarifanspruch zu trennen.",
+      "Nachtzuschlag (23 %) wird immer kumulativ (on-top) gezahlt; Feiertag Nacht (77 %) + Nacht (23 %) ergeben 100 % gesamt.",
+      "Sonntagszuschläge Tag/Nacht bleiben ausdrücklich null, da sie in öffentlichen Primärquellen nicht bestätigt sind (Sekundärquellen werden ausgeschlossen).",
+      "LTV Nr. 39 Bayern läuft am 2026-12-31 aus; Neuverhandlung für 2027 läuft lt. ver.di.",
+    ],
+    offeneFreigaben: [
+      "Direkte PDF-Fundstelle, https://-quellenUrl und geprueftAm für LTV Nr. 39 Bayern & Folge-LTV 2027 hinterlegen",
+      "Sonntagszuschläge Tag (06:00–20:00 Uhr) und Nacht (20:00–06:00 Uhr) anhand LTV Nr. 39 Bayern verifizieren (derzeit strikt null)",
+      "Samstagszuschlag sowie Bezugsbasis für Feiertagszuschläge fachlich prüfen",
+      "Arbeitszeit-, Urlaubs- und Pausenfelder (9 offene null-Felder) und eventuelle § 7 ArbZG-Öffnungsklauseln belegen",
+      "Passwortgeschützte Verbands-PDFs niemals ins öffentliche Repo einchecken (D-05)",
+    ],
+  },
+  {
+    id: "avr-dd-bundesrahmen-2026",
+    familie: "avr-diakonie",
+    name: "AVR Diakonie Deutschland — Bundesrahmen (Entwurf, vorläufig)",
+    branchen: ["pflege", "klinik"],
+    geltung: {
+      bundesland: null,
+      tarifgebiet: "Bundesrahmen",
+      traeger: null,
+      anlage: "§ 20a / Anlage 8 / Anlage 9",
+      regionalverband: null,
+    },
+    version: "2026-entwurf-1",
+    gueltigVon: null,
+    gueltigBis: null,
+    stand: "2026-12-22",
+    quelle: "ARK.DD / AVR.DD Bundesrahmen (§ 20a, Anlage 8, Anlage 9), öffentliche Registerabfrage 2026-12-22",
+    fundstelle: null,
+    quellenUrl: null,
+    pruefstatus: "vorlaeufig",
+    geprueftAm: null,
+    grundgeruest: true,
+    grundgeruestHinweis: GRUNDGERUEST_LABEL,
+    entgeltrunde: {
+      bezeichnung: "Tabellenentgelt-Dynamisierung (Anlagen 2 & 5 -> Anlage 9)",
+      prozent: 3.0,
+      wirksamAb: "2026-09-01",
+      hinweis: "Wirkt auf Euro-Beträge in Anlage 9 (nicht für reine Prozent-Stundenzählung).",
+      quelle: "ARK.DD / Diakonie RWL (öffentliche Registerabfrage 2026-12-22)",
+      fundstelle: null,
+      quellenUrl: null,
+      gueltigAb: "2026-09-01",
+      gueltigBis: null,
+      geprueftAm: null,
+      pruefstatus: "vorlaeufig",
+    },
+    einstellungenVorlage: {
+      wochenstunden: null,
+      urlaubsanspruch: null,
+      ruhezeit: null,
+      maxTagesstunden: null,
+      ausgleichWochen: null,
+      nachtVon: "21:00",
+      nachtBis: "06:00",
+      nachtschichtAbStunden: null,
+      zusatzurlaub: null,
+    },
+    einstellungsProvenienz: {
+      nachtfenster: {
+        quelle: "ARK.DD / AVR.DD § 20a i. V. m. § 9e Abs. 4 (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: null,
+        gueltigBis: null,
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      arbeitszeit: { ...OFFENE_PROVENIENZ },
+      urlaub: { ...OFFENE_PROVENIENZ },
+      pausen: { ...OFFENE_PROVENIENZ },
+    },
+    arbeitszeitOeffnung: null,
+    zuschlagssaetze: [
+      {
+        id: "nacht",
+        name: "Nachtarbeit (§ 20a i. V. m. § 9e Abs. 4 AVR.DD, 21:00–06:00 Uhr)",
+        art: "nacht",
+        berechnungsart: "prozent",
+        wert: 25,
+        aktiv: true,
+        zeitraumVon: "21:00",
+        zeitraumBis: "06:00",
+        bedingung: "Basis: festes Stundenentgelt nach Anlage 9 (104 % Basisstufe der jeweiligen EG)",
+        bezugsbasis: "anlage9_104pct",
+        kumulativMitNacht: null,
+        quelle: "ARK.DD / AVR.DD § 20a i. V. m. § 9e Abs. 4 (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: null,
+        gueltigBis: null,
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      {
+        id: "sonntag",
+        name: "Sonntagsarbeit (§ 20a AVR.DD)",
+        art: "sonntag",
+        berechnungsart: "prozent",
+        wert: 35,
+        aktiv: true,
+        zeitraumVon: "00:00",
+        zeitraumBis: "24:00",
+        bedingung: "Basis: Anlage 9 (104 % Basisstufe); Konkurrenzregel: grundsätzlich höchster Zuschlag (Nacht ggf. kumulativ)",
+        bezugsbasis: "anlage9_104pct",
+        kumulativMitNacht: null,
+        quelle: "ARK.DD / AVR.DD § 20a (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: null,
+        gueltigBis: null,
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      {
+        id: "feiertag-werktag",
+        name: "Feiertagsarbeit werktags (§ 20a AVR.DD)",
+        art: "feiertag",
+        berechnungsart: "prozent",
+        wert: 35,
+        aktiv: true,
+        zeitraumVon: "00:00",
+        zeitraumBis: "24:00",
+        bedingung: "werktags; für 24.12. & 31.12. besteht nach § 20a kein genereller eigener Zeitzuschlag",
+        bezugsbasis: "anlage9_104pct",
+        kumulativMitNacht: null,
+        quelle: "ARK.DD / AVR.DD § 20a (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: null,
+        gueltigBis: null,
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      {
+        id: "feiertag-sonntag",
+        name: "Feiertagsarbeit am Sonntag (§ 20a AVR.DD)",
+        art: "feiertag",
+        berechnungsart: "prozent",
+        wert: 50,
+        aktiv: true,
+        zeitraumVon: "00:00",
+        zeitraumBis: "24:00",
+        bedingung: "am Sonntag; Basis: Anlage 9 (104 % Basisstufe)",
+        bezugsbasis: "anlage9_104pct",
+        kumulativMitNacht: null,
+        quelle: "ARK.DD / AVR.DD § 20a (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: null,
+        gueltigBis: null,
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      {
+        id: "samstag",
+        name: "Samstagsarbeit (§ 20a AVR.DD, 13:00–21:00 Uhr)",
+        art: "samstag",
+        berechnungsart: "prozent",
+        wert: 15,
+        aktiv: true,
+        zeitraumVon: "13:00",
+        zeitraumBis: "21:00",
+        bedingung: "nicht bei regulärer Schicht- oder Wechselschichtarbeit",
+        bezugsbasis: "anlage9_104pct",
+        kumulativMitNacht: null,
+        quelle: "ARK.DD / AVR.DD § 20a (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: null,
+        gueltigBis: null,
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      {
+        id: "bereitschaftsdienst-nacht",
+        name: "Bereitschaftsdienst-Nachtzuschlag (Anlage 8 AVR.DD)",
+        art: "bereitschaftsdienst_nacht",
+        berechnungsart: "prozent",
+        wert: 15,
+        aktiv: true,
+        zeitraumVon: null,
+        zeitraumBis: null,
+        bedingung: "Zusätzlicher Zeitzuschlag für nächtlichen Bereitschaftsdienst (je Bereichs-/Regionalanlage prüfen)",
+        bezugsbasis: "unbekannt",
+        kumulativMitNacht: null,
+        quelle: "ARK.DD / AVR.DD Anlage 8 (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: null,
+        gueltigBis: null,
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+    ],
+    pausenVorlage: { ab6h: null, ab9h: null },
+    bereitschaftsVorlage: [
+      {
+        stufe: "A",
+        bezeichnung: "Stufe A (0–10 % Arbeitsleistung, Anlage 8 AVR.DD)",
+        faktor: 0.15,
+        abProzent: 0,
+        bisProzent: 10,
+        quelle: "ARK.DD / AVR.DD Anlage 8 (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: null,
+        gueltigBis: null,
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      {
+        stufe: "B",
+        bezeichnung: "Stufe B (>10–25 % Arbeitsleistung, Anlage 8 AVR.DD)",
+        faktor: 0.25,
+        abProzent: 10,
+        bisProzent: 25,
+        quelle: "ARK.DD / AVR.DD Anlage 8 (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: null,
+        gueltigBis: null,
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      {
+        stufe: "C",
+        bezeichnung: "Stufe C (>25–40 % Arbeitsleistung, Anlage 8 AVR.DD)",
+        faktor: 0.40,
+        abProzent: 25,
+        bisProzent: 40,
+        quelle: "ARK.DD / AVR.DD Anlage 8 (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: null,
+        gueltigBis: null,
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+      {
+        stufe: "D",
+        bezeichnung: "Stufe D (>40–49 % Arbeitsleistung, Anlage 8 AVR.DD)",
+        faktor: 0.55,
+        abProzent: 40,
+        bisProzent: 49,
+        quelle: "ARK.DD / AVR.DD Anlage 8 (öffentliche Registerabfrage 2026-12-22)",
+        fundstelle: null,
+        quellenUrl: null,
+        gueltigAb: null,
+        gueltigBis: null,
+        geprueftAm: null,
+        pruefstatus: "vorlaeufig",
+      },
+    ],
+    ruhezeitHinweis: "Gesetzliche Mindestruhezeit nach § 5 ArbZG (11 h) darf durch keine Vorlage unterschritten werden. Etwaige kirchlich-arbeitsrechtliche Anlagen und § 7 ArbZG-Regeln sind gesondert zu prüfen.",
+    hinweise: [
+      "Bundesrahmen der ARK.DD (vorläufig): Regionale Arbeitsrechtliche Kommissionen (z. B. Mitteldeutschland, DWBO, Diakonie RWL, ARK.DH, Norddeutschland) weichen teils ab.",
+      "Bereitschaftsstufen (Anlage 8) dienen ausschließlich als Schablone — aktive Stufen des Betriebs werden niemals überschrieben.",
+      "Tabellenentgelt-Dynamisierung (+3,0 % ab 2026-09-01) wirkt nur auf Euro-Beträge in Anlage 9; konkrete Euro-Beträge und EG-abhängige Überstundenzuschläge werden bewusst nicht pauschaliert.",
+      "MAV-Beteiligung (MVG.EKD) vor Aktivierung beim jeweiligen Mandanten dokumentieren.",
+    ],
+    offeneFreigaben: [
+      "Regionalverband (ARK), Träger und exakte Bereichsanlage eindeutig festlegen (regionale Abweichungen offen)",
+      "Direkte Beschluss-/Fundstelle, https://-quellenUrl, gueltigAb/gueltigBis und geprueftAm belegen",
+      "Arbeitszeit-, Urlaubs- und Pausenfelder (9 offene null-Felder) je regionaler ARK prüfen",
+      "Bereitschaftsdienst-Sonderbereiche (z. B. Anlage 8a / Ärztinnen und Ärzte) und Monatsdienst-Staffelungen prüfen",
+      "Beteiligung der Mitarbeitervertretung (MVG.EKD) dokumentieren",
+    ],
+  },
 ]);
 
 /**
@@ -343,13 +1309,67 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
     }
   }
 
+  const pruefeTeilProvenienz = (obj, wo) => {
+    if (!istObjekt(obj)) { fehler.push(`${wo} muss ein Objekt sein.`); return; }
+    if (obj.quelle !== null && obj.quelle !== undefined && typeof obj.quelle !== "string")
+      fehler.push(`${wo}.quelle muss Zeichenkette oder null sein.`);
+    if (obj.fundstelle !== null && obj.fundstelle !== undefined && typeof obj.fundstelle !== "string")
+      fehler.push(`${wo}.fundstelle muss Zeichenkette oder null sein.`);
+    if (!urlOk(obj.quellenUrl ?? null))
+      fehler.push(`${wo}.quellenUrl muss eine https://-URL oder null sein.`);
+    const ab = obj.gueltigAb !== undefined ? obj.gueltigAb : obj.gueltigVon;
+    if (ab !== null && ab !== undefined && !tagGueltig(ab))
+      fehler.push(`${wo}.gueltigAb ist kein gültiges Datum (JJJJ-MM-TT).`);
+    if (obj.gueltigBis !== null && obj.gueltigBis !== undefined && !tagGueltig(obj.gueltigBis))
+      fehler.push(`${wo}.gueltigBis ist kein gültiges Datum (JJJJ-MM-TT).`);
+    if (tagGueltig(ab) && tagGueltig(obj.gueltigBis) && obj.gueltigBis < ab)
+      fehler.push(`${wo}.gueltigBis liegt vor gueltigAb.`);
+    if (obj.geprueftAm !== null && obj.geprueftAm !== undefined && !tagGueltig(obj.geprueftAm))
+      fehler.push(`${wo}.geprueftAm ist kein gültiges Datum (JJJJ-MM-TT).`);
+    if (hatEigeneProvenienz(obj) && obj.pruefstatus === "geprueft" && effektiverTeilStatus(obj, vorlage, heute) !== "geprueft") {
+      warnungen.push(`${wo}: als „geprueft“ markiert, Metadaten unvollständig oder abgelaufen — fail-closed nicht freigegeben.`);
+    }
+  };
+
+  // Optionale Provenienz-Blöcke auf Einstellungsebene, § 7 ArbZG-Öffnung und Entgeltrunde
+  if (vorlage.einstellungsProvenienz !== undefined && vorlage.einstellungsProvenienz !== null) {
+    if (!istObjekt(vorlage.einstellungsProvenienz)) {
+      fehler.push("einstellungsProvenienz muss ein Objekt oder null sein.");
+    } else {
+      for (const [k, p] of Object.entries(vorlage.einstellungsProvenienz)) {
+        pruefeTeilProvenienz(p, `einstellungsProvenienz.${k}`);
+      }
+    }
+  }
+  if (vorlage.arbeitszeitOeffnung !== undefined && vorlage.arbeitszeitOeffnung !== null) {
+    pruefeTeilProvenienz(vorlage.arbeitszeitOeffnung, "arbeitszeitOeffnung");
+  }
+  if (vorlage.entgeltrunde !== undefined && vorlage.entgeltrunde !== null) {
+    pruefeTeilProvenienz(vorlage.entgeltrunde, "entgeltrunde");
+    if (istObjekt(vorlage.entgeltrunde)) {
+      if (vorlage.entgeltrunde.prozent !== null && vorlage.entgeltrunde.prozent !== undefined
+        && (typeof vorlage.entgeltrunde.prozent !== "number" || !Number.isFinite(vorlage.entgeltrunde.prozent) || vorlage.entgeltrunde.prozent < 0)) {
+        fehler.push("entgeltrunde.prozent muss eine nicht-negative Zahl oder null sein.");
+      }
+      if (vorlage.entgeltrunde.wirksamAb !== null && vorlage.entgeltrunde.wirksamAb !== undefined && !tagGueltig(vorlage.entgeltrunde.wirksamAb)) {
+        fehler.push("entgeltrunde.wirksamAb ist kein gültiges Datum (JJJJ-MM-TT).");
+      }
+    }
+  }
+
   // Zuschlagssätze: keine erfundenen Werte zulassen, unbekannt + Wert widersprüchlich abweisen
   if (!Array.isArray(vorlage.zuschlagssaetze)) {
     fehler.push("zuschlagssaetze muss eine Liste sein.");
   } else {
+    const geseheneIds = new Set();
     vorlage.zuschlagssaetze.forEach((z, idx) => {
       const wo = `zuschlagssaetze[${idx}]`;
       if (!istObjekt(z)) { fehler.push(`${wo} muss ein Objekt sein.`); return; }
+      if (z.id !== undefined) {
+        if (!voll(z.id)) fehler.push(`${wo}.id muss eine nicht-leere Zeichenkette sein.`);
+        else if (geseheneIds.has(z.id)) fehler.push(`${wo}.id „${z.id}“ ist doppelt vergeben.`);
+        else geseheneIds.add(z.id);
+      }
       if (!voll(z.name)) fehler.push(`${wo}.name fehlt.`);
       if (!voll(z.art)) fehler.push(`${wo}.art fehlt.`);
       if (!BERECHNUNGSARTEN.includes(z.berechnungsart)) {
@@ -364,6 +1384,22 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
       if (z.wert === null && z.aktiv === true) {
         fehler.push(`${wo} (${z.name}): aktiv ohne festgelegten Wert (null) ist nicht zulässig — bitte erst nach Verifizierung aktivieren.`);
       }
+      if (z.zeitraumVon !== undefined && z.zeitraumVon !== null && !ZEIT.test(z.zeitraumVon)) {
+        fehler.push(`${wo}.zeitraumVon muss HH:MM oder null sein.`);
+      }
+      if (z.zeitraumBis !== undefined && z.zeitraumBis !== null && !ZEIT_BIS.test(z.zeitraumBis)) {
+        fehler.push(`${wo}.zeitraumBis muss HH:MM (inkl. 24:00) oder null sein.`);
+      }
+      if (z.bedingung !== undefined && z.bedingung !== null && typeof z.bedingung !== "string") {
+        fehler.push(`${wo}.bedingung muss Zeichenkette oder null sein.`);
+      }
+      if (z.bezugsbasis !== undefined && z.bezugsbasis !== null && !BEZUGSBASEN.includes(z.bezugsbasis)) {
+        fehler.push(`${wo}.bezugsbasis ungültig (erwartet: ${BEZUGSBASEN.join(", ")}).`);
+      }
+      if (z.kumulativMitNacht !== undefined && z.kumulativMitNacht !== null && typeof z.kumulativMitNacht !== "boolean") {
+        fehler.push(`${wo}.kumulativMitNacht muss boolean oder null sein.`);
+      }
+      if (hatEigeneProvenienz(z)) pruefeTeilProvenienz(z, wo);
       if (z.wert === null) {
         warnungen.push(`${wo} (${z.name}): Wert ist nicht festgelegt (null).`);
       }
@@ -381,6 +1417,7 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
       if (b.faktor !== null && (typeof b.faktor !== "number" || !Number.isFinite(b.faktor) || b.faktor < 0 || b.faktor > 1)) {
         fehler.push(`${wo}.faktor muss zwischen 0 und 1 liegen oder null sein.`);
       }
+      if (hatEigeneProvenienz(b)) pruefeTeilProvenienz(b, wo);
     });
   }
 
@@ -394,7 +1431,7 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
     warnungen.push(`${vorlage.offeneFreigaben.length} offene Freigabepunkt(e) vorhanden.`);
   }
 
-  const grundgeruest = istGrundgeruest(vorlage);
+  const grundgeruest = istGrundgeruest(vorlage, { heute });
   const grundgeruestHinweis = grundgeruest ? GRUNDGERUEST_LABEL : null;
   if (grundgeruest) warnungen.push(GRUNDGERUEST_LABEL);
 
@@ -559,14 +1596,23 @@ export function tarifvorlageAnwendenVorschau(mandant, vorlage, { wirksamAb, heut
   }
 
   const altZ = Array.isArray(m.zuschlaege) ? m.zuschlaege : [];
+  const artAnzahl = new Map();
   for (const z of vorlage.zuschlagssaetze) {
-    const bisher = altZ.find((x) => istObjekt(x) && x.art === z.art) || null;
+    artAnzahl.set(z.art, (artAnzahl.get(z.art) || 0) + 1);
+  }
+  for (const z of vorlage.zuschlagssaetze) {
+    const feldKey = `zuschlag.${z.id || z.art}`;
+    const teilStatus = effektiverTeilStatus(z, vorlage, heute);
+    const teilNurHinweis = teilStatus !== "geprueft" || pr.pruefstatus !== "geprueft" || pr.grundgeruest;
+    const bisher = (voll(z.id) ? altZ.find((x) => istObjekt(x) && x.id === z.id) : null)
+      || (artAnzahl.get(z.art) === 1 ? altZ.find((x) => istObjekt(x) && x.art === z.art) : null)
+      || null;
     if (z.wert === null) {
-      diff.push({ bereich: "zuschlagssaetze", feld: `zuschlag.${z.art}`, von: bisher, nach: { ...z }, aktion: "uebersprungen_null" });
+      diff.push({ bereich: "zuschlagssaetze", feld: feldKey, von: bisher, nach: { ...z }, aktion: "uebersprungen_null", pruefstatus: teilStatus, nurHinweis: teilNurHinweis });
     } else if (!bisher || kanonisch(bisher) !== kanonisch({ ...bisher, name: z.name, art: z.art, berechnungsart: z.berechnungsart, wert: z.wert, aktiv: z.aktiv })) {
-      diff.push({ bereich: "zuschlagssaetze", feld: `zuschlag.${z.art}`, von: bisher, nach: { ...z }, aktion: "aendern" });
+      diff.push({ bereich: "zuschlagssaetze", feld: feldKey, von: bisher, nach: { ...z }, aktion: "aendern", pruefstatus: teilStatus, nurHinweis: teilNurHinweis });
     } else {
-      diff.push({ bereich: "zuschlagssaetze", feld: `zuschlag.${z.art}`, von: bisher, nach: { ...z }, aktion: "unveraendert" });
+      diff.push({ bereich: "zuschlagssaetze", feld: feldKey, von: bisher, nach: { ...z }, aktion: "unveraendert", pruefstatus: teilStatus, nurHinweis: teilNurHinweis });
     }
   }
 
