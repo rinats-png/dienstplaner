@@ -1134,7 +1134,13 @@ export function preis(db, m, ym = null) {
   const zusatzPlaner = planerPosten ? planerPosten.menge : 0;
   const zusatzPlanerPreis = planerPosten ? planerPosten.einzel : 0;
   const summePlaner = planerPosten ? planerPosten.betrag : 0;
-  const zuschlagPosten = posten("standort").map((x) => ({ personen: x.personen, zuschlag: x.betrag }));
+  const zuschlagPosten = posten("standort").map((x) => ({
+    ...(x.personen !== undefined ? { personen: x.personen } : {}),
+    ...(x.menge !== undefined ? { menge: x.menge } : {}),
+    ...(x.einzel !== undefined ? { einzel: x.einzel } : {}),
+    ...(x.text !== undefined ? { text: x.text } : {}),
+    zuschlag: x.betrag,
+  }));
   const zuschlaege = { posten: zuschlagPosten, summe: zuschlagPosten.reduce((a, x) => a + x.zuschlag, 0) };
   const summeStandorte = zuschlaege.summe;
   const summePakete = posten("paket").reduce((a, x) => a + x.betrag, 0);
@@ -1459,12 +1465,19 @@ Die Abrechnung erfolgt nach vergebenen Zugängen zum Stichtag der Rechnungsstell
 </body></html>`;
 }
 
-/** Rechnungszeilen der gebuchten Intelligence-Tarife und Zusatzcredits aus der Preisquelle (nie rabattfähig). */
+/** Rechnungszeilen der gebuchten Intelligence-Tarife, Zusatzcredits und Nachbuchungen aus der Preisquelle (nie rabattfähig). */
 function intelligencePositionen(p) {
-  return (p.rechnung ? p.rechnung.posten : []).filter((y) => y.art === "intelligence" || y.art === "creditZusatzpaket")
-    .map((x) => ({ text: x.art === "intelligence" ? x.text : `Zusatzcredits (${zahl(x.credits)} Credits)`,
+  return (p.rechnung ? p.rechnung.posten : [])
+    .filter((y) => y.art === "intelligence" || y.art === "creditZusatzpaket" || y.art === "creditNachbuchung")
+    .map((x) => ({
+      text: x.art === "intelligence"
+        ? x.text
+        : (x.art === "creditNachbuchung"
+          ? (x.text || `KI-Nachbuchung (${zahl(x.credits)} Credits)`)
+          : `Zusatzcredits (${zahl(x.credits)} Credits)`),
       menge: x.menge ? `${zahl(x.menge)}×` : "", einzel: eur(x.einzel ?? x.betrag),
-      betrag: eur(Math.round(x.betrag * p.anteil * 100) / 100) }));
+      betrag: eur(Math.round(x.betrag * p.anteil * 100) / 100),
+    }));
 }
 
 /** Deterministische 48-Bit-Kurzkennung (12 Hex-Zeichen) aus der vollen Mandanten-ID für eindeutige Rechnungsnummern. */
@@ -1512,27 +1525,46 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
     /* Intelligence und Zusatzcredits ersetzt der Sonderpreis nicht (Beschluss Nr. 56/60): eigene Zeilen, nie rabattiert. */
     positionen.push(...intelligencePositionen(p));
   } else {
+    const planerInklText = typeof p.stufe.planerInklusive === "number"
+      ? `${zahl(p.stufe.planerInklusive)} Planer`
+      : "Planer individuell vereinbart";
+    const standortInklText = typeof p.stufe.standorteInklusive === "number"
+      ? `${zahl(p.stufe.standorteInklusive)} Standort${p.stufe.standorteInklusive === 1 ? "" : "e"} inklusive`
+      : "Standorte individuell vereinbart";
     positionen.push({ text: `Grundgebühr ${p.stufe.name}`,
-      menge: `${zahl(p.stufe.planerInklusive)} Planer, ${zahl(p.stufe.standorteInklusive)} Standort${p.stufe.standorteInklusive === 1 ? "" : "e"} inklusive`,
+      menge: `${planerInklText}, ${standortInklText}`,
       einzel: eur(p.grund), betrag: eur(Math.round(p.grund * p.anteil * 100) / 100) });
     if (p.zusatzPlaner > 0)
       positionen.push({ text: `${zahl(p.zusatzPlaner)} zusätzliche${p.zusatzPlaner === 1 ? "r" : ""} Planer-Zug${p.zusatzPlaner === 1 ? "ang" : "änge"}`,
         menge: "", einzel: eur(p.zusatzPlanerPreis),
         betrag: eur(Math.round(p.summePlaner * p.anteil * 100) / 100) });
-    /* Je zuschlagspflichtigem Standort eine Zeile — der Kunde sieht, wofür
-       er zahlt. Die kostenlosen, im Kontingent enthaltenen Standorte
-       tauchen bewusst nicht auf: Eine Zeile mit dem Betrag „0,00 €" liest
-       sich wie ein Fehler in der Abrechnung, nicht wie eine Vergünstigung. */
-    for (const posten of p.standortzuschlaege.posten)
-      positionen.push({ text: "Standort über dem Kontingent",
-        menge: `${zahl(posten.personen)} Personen`,
-        einzel: eur(posten.zuschlag),
-        betrag: eur(Math.round(posten.zuschlag * p.anteil * 100) / 100) });
+    for (const bp of (p.rechnung ? p.rechnung.posten : []).filter((y) => y.art === "betriebsleiter"))
+      positionen.push({ text: bp.text || "Zusätzliche Betriebsleiter",
+        menge: bp.menge ? `${zahl(bp.menge)}×` : "",
+        einzel: eur(bp.einzel ?? bp.betrag),
+        betrag: eur(Math.round(bp.betrag * p.anteil * 100) / 100) });
+    /* Je zuschlagspflichtigem Standort (Altstaffel) bzw. als Pauschale (ab 2026-12-21) eine Zeile — der Kunde sieht,
+       wofür er zahlt. Die kostenlosen, im Kontingent enthaltenen Standorte tauchen bewusst nicht auf: Eine Zeile mit
+       dem Betrag „0,00 €" liest sich wie ein Fehler in der Abrechnung, nicht wie eine Vergünstigung. */
+    for (const posten of p.standortzuschlaege.posten) {
+      const istPauschale = typeof posten.menge === "number" && posten.personen === undefined;
+      positionen.push({
+        text: istPauschale ? (posten.text || "Zusätzliche Standorte") : "Standort über dem Kontingent",
+        menge: istPauschale ? `${zahl(posten.menge)}×` : `${zahl(posten.personen)} Personen`,
+        einzel: eur(istPauschale && typeof posten.einzel === "number" ? posten.einzel : posten.zuschlag),
+        betrag: eur(Math.round(posten.zuschlag * p.anteil * 100) / 100),
+      });
+    }
     /* Die in der Stufe enthaltenen Pakete stehen mit auf der Rechnung,
        aber mit null — sonst fragt jemand, wo sein Paket geblieben ist. */
     /* G9: nicht berechnete Pakete (Zustand < 5, Pilot) erzeugen keine Position (paketlogik.js). */
     positionen.push(...paketPositionen(p, eur));
-    /* Intelligence und Zusatzcredits (nur mit ausdrücklicher Zustimmung gebucht, nie rabattfähig): aus der Preisquelle. */
+    for (const ap of (p.rechnung ? p.rechnung.posten : []).filter((y) => y.art === "addon" || y.art === "support"))
+      positionen.push({ text: ap.text || (ap.art === "support" ? "Support" : "Zusatzleistung"),
+        menge: ap.menge ? `${zahl(ap.menge)}×` : "",
+        einzel: eur(ap.einzel ?? ap.betrag),
+        betrag: eur(Math.round(ap.betrag * p.anteil * 100) / 100) });
+    /* Intelligence, Zusatzcredits und Nachbuchungen (nur mit ausdrücklicher Zustimmung gebucht, nie rabattfähig). */
     positionen.push(...intelligencePositionen(p));
     if (!extRabatt && g.rabatt > 0)
       positionen.push({ text: { jahresvorauszahlung: "Jahresvorauszahlung", pilot: "Pilotrabatt" }[g.rabattArt] || "Vereinbarter Nachlass",

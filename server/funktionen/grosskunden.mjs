@@ -95,14 +95,16 @@ export const ANGEBOT_STATUS = Object.freeze([
   "angenommen",
   "abgelehnt",
   "abgelaufen",
+  "archiviert",
 ]);
 
 export const ANGEBOT_UEBERGAENGE = Object.freeze({
-  entwurf: Object.freeze(["gesendet", "abgelaufen"]),
-  gesendet: Object.freeze(["angenommen", "abgelehnt", "abgelaufen"]),
-  angenommen: Object.freeze([]),
-  abgelehnt: Object.freeze([]),
-  abgelaufen: Object.freeze(["entwurf"]),
+  entwurf: Object.freeze(["gesendet", "abgelaufen", "archiviert"]),
+  gesendet: Object.freeze(["angenommen", "abgelehnt", "abgelaufen", "archiviert"]),
+  angenommen: Object.freeze(["archiviert"]),
+  abgelehnt: Object.freeze(["archiviert"]),
+  abgelaufen: Object.freeze(["entwurf", "archiviert"]),
+  archiviert: Object.freeze([]),
 });
 
 export const WIEDERVORLAGE_PRIORITAETEN = Object.freeze([
@@ -894,6 +896,10 @@ function konfigurationPruefen(eingabe, preislisteItems = []) {
       ...(services.length ? { services } : {}),
       ...(creditNachbuchungen.length ? { creditNachbuchungen } : {}),
       ...(individuelleEinheiten !== null ? { individuelleEinheiten } : {}),
+      ...(zahlPruefen(eingabe.maxMitarbeiterOverride, { min: 0, max: 1_000_000, ganzzahl: true }) !== null ? { maxMitarbeiterOverride: zahlPruefen(eingabe.maxMitarbeiterOverride, { min: 0, max: 1_000_000, ganzzahl: true }) } : {}),
+      ...(zahlPruefen(eingabe.planerInklusiveOverride, { min: 0, max: MAX_PLANER, ganzzahl: true }) !== null ? { planerInklusiveOverride: zahlPruefen(eingabe.planerInklusiveOverride, { min: 0, max: MAX_PLANER, ganzzahl: true }) } : {}),
+      ...(zahlPruefen(eingabe.betriebsleiterInklusiveOverride, { min: 0, max: MAX_PLANER, ganzzahl: true }) !== null ? { betriebsleiterInklusiveOverride: zahlPruefen(eingabe.betriebsleiterInklusiveOverride, { min: 0, max: MAX_PLANER, ganzzahl: true }) } : {}),
+      ...(zahlPruefen(eingabe.standorteInklusiveOverride, { min: 0, max: MAX_STANDORTE, ganzzahl: true }) !== null ? { standorteInklusiveOverride: zahlPruefen(eingabe.standorteInklusiveOverride, { min: 0, max: MAX_STANDORTE, ganzzahl: true }) } : {}),
       ...(rabattArt ? { rabattArt } : {}),
       ...(freimonate > 0 ? { freimonate } : {}),
       ...(eingabe.vertragsdauerMonate !== undefined ? { vertragsdauerMonate } : {}),
@@ -2254,6 +2260,12 @@ export async function grosskundenBehandeln(req, deps = {}) {
         const supKat = k.support && Array.isArray(vKat.support)
           ? vKat.support.find((sv) => sv.id === k.support)
           : null;
+        if (k.support === "priority" && (!supKat || supKat.aktiv !== true)) {
+          return fehler(422, "PRIORITY_SUPPORT_GESPERRT", "Priority-Support ist derzeit nicht freigegeben (Gate geschlossen).");
+        }
+        if (supKat && supKat.aktiv === false) {
+          return fehler(422, "SUPPORT_GESPERRT", `Supportpaket ${supKat.name || k.support} ist derzeit nicht freigegeben.`);
+        }
         const einrPreis = k.einrichtung && vKat.einrichtung && typeof vKat.einrichtung[k.einrichtung] === "number"
           ? vKat.einrichtung[k.einrichtung]
           : null;
@@ -2262,15 +2274,20 @@ export async function grosskundenBehandeln(req, deps = {}) {
           return fehler(422, "ZU_VIELE_POSITIONEN", "Maximal 50 wiederkehrende bzw. 50 einmalige Leistungen je Vertragsübernahme.");
         }
 
+        /* L-P1-05: Ist-Belegung des Angebots (aktiveMitarbeiter, planer, betriebsleiter, standortPersonen)
+           verkürzt NICHT die Tarifgrenzen — Overrides greifen nur bei expliziter Abweichung. */
         const overrideDaten = {
           begruendung: ohneSpitz(`Vertragsübernahme Angebot ${ang.nummer} (ab ${ab})`, 500),
           gueltigAb: ab,
           abrechnungsintervall: k.zahlweise === "jahr" ? "jährlich" : "monatlich",
           ...(hatFestpreis ? { festpreis: k.manuellerFestpreis } : {}),
-          ...(typeof k.aktiveMitarbeiter === "number" ? { maxMitarbeiter: k.aktiveMitarbeiter } : {}),
-          ...(typeof k.planer === "number" ? { planerInklusive: k.planer } : {}),
-          ...(typeof k.betriebsleiter === "number" ? { betriebsleiterInklusive: k.betriebsleiter } : {}),
-          ...(Array.isArray(k.standortPersonen) ? { standorteInklusive: k.standortPersonen.length } : {}),
+          ...(typeof k.maxMitarbeiterOverride === "number" ? { maxMitarbeiter: k.maxMitarbeiterOverride } : {}),
+          ...(typeof k.planerInklusiveOverride === "number" ? { planerInklusive: k.planerInklusiveOverride } : {}),
+          ...(typeof k.betriebsleiterInklusiveOverride === "number" ? { betriebsleiterInklusive: k.betriebsleiterInklusiveOverride } : {}),
+          ...(typeof k.standorteInklusiveOverride === "number" ? { standorteInklusive: k.standorteInklusiveOverride } : {}),
+          ...(typeof k.individuelleEinheiten === "number" && Number.isInteger(k.individuelleEinheiten) && k.individuelleEinheiten >= 0
+            ? { kiKontingent: k.individuelleEinheiten }
+            : {}),
           ...(typeof k.wachstumsschutzTage === "number" ? { wachstumsschutzTage: k.wachstumsschutzTage } : {}),
           ...(typeof k.freimonate === "number" && k.freimonate > 0 ? { freimonate: k.freimonate } : {}),
           ...(pilotProzent !== null ? { sonderrabattProzent: pilotProzent } : {}),
@@ -2313,7 +2330,8 @@ export async function grosskundenBehandeln(req, deps = {}) {
             const m = mit.bestand.mandanten.find((x) => x && typeof x === "object" && x.id === ang.mandantId);
             if (m) {
               /* Folgemonats-Schutz: laufende m.tarif & m.preisversion bleiben VOR `ab` unangetastet!
-                 Die Übernahme wird als Vormerkung ab `ab` hinterlegt (keine Rückwirkung, keine sofortige Umstellung). */
+                 Die Übernahme wird als Vormerkung ab `ab` hinterlegt (keine Rückwirkung, keine sofortige Umstellung;
+                 Ausführungs-Job für vorgemerkterTarifwechsel ist bewusst dokumentiert und nicht Teil dieses PR). */
               const vorgemerkterTarifwechsel = k.tarif ? {
                 ab: ab.slice(0, 7),
                 abDatum: ab,

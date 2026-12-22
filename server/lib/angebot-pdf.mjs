@@ -27,7 +27,7 @@ export const WINANSI = {
   "—": 0x97,
   "−": 0x2d,
 };
-const PDF_ERSATZ = { "→": "->", "≥": ">=", "≤": "<=", "\r": " ", "\n": " ", "\t": " " };
+const PDF_ERSATZ = { "→": "->", "≥": ">=", "≤": "<=", "\r": " ", "\n": " ", "\t": " ", "\u202f": "\u00a0" };
 
 export function pdfText(s) {
   let out = "";

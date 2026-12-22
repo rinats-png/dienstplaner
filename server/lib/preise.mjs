@@ -1138,7 +1138,10 @@ export function preisRechnen(versionId, e) {
   /* Nicht rabattfähige Posten (Intelligence, Zusatzcredits, Nachbuchungen, Einmaliges): bleiben auch neben einem Sonderpreis bestehen (Beschluss Nr. 56/60). */
   const festbetragCent = posten.filter((p) => !rabattfaehig(v, p.art)).reduce((a, p) => a + zuCent(p.betrag), 0);
   const festbetrag = festbetragCent / 100;
-  const festpreisGesetzt = ov && typeof ov.festpreis === "number" && Number.isFinite(ov.festpreis) && ov.festpreis >= 0;
+  const festpreisImZeitraum = !datumGueltig(e.stichtag)
+    || ((!datumGueltig(ov?.gueltigAb) || e.stichtag >= ov.gueltigAb)
+      && (!datumGueltig(ov?.gueltigBis) || e.stichtag <= ov.gueltigBis));
+  const festpreisGesetzt = ov && typeof ov.festpreis === "number" && Number.isFinite(ov.festpreis) && ov.festpreis >= 0 && festpreisImZeitraum;
   const kostenlosesKonto = Boolean(ov && ov.kostenlosesKonto === true);
   let gesamtCent = Math.max(0, zwischensummeCent - rabattCent);
   if (e.testbetrieb || kostenlosesKonto) gesamtCent = 0;
@@ -1526,7 +1529,7 @@ export function tarifWechselVorschau(mandant, kennzahlen, options = {}) {
   const wirksamAb = folgemonatErster(options && options.stichtag);
   const versionId = options && options.versionId !== undefined
     ? options.versionId
-    : (versionGueltig(mandant.preisversion) ? mandant.preisversion : PREISVERSION_1219);
+    : (versionGueltig(mandant.preisversion) ? mandant.preisversion : preisversionFuer(mandant));
   const v = preisversion(versionId);
   const aktuell = tarifVon(v, mandant.tarif);
   if (!aktuell) throw new Error(`Unbekannter Tarif in Version ${v.id}: ${String(mandant.tarif)}`);

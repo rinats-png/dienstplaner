@@ -307,16 +307,19 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
                   {zahl(p.zusatzPlaner)} zusätzliche{p.zusatzPlaner === 1 ? "r" : ""} Planer</span>
                 <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>{eur(p.summePlaner)}</span>
               </div>)}
-            {p.standortzuschlaege.posten.map((posten, i) => (
+            {p.standortzuschlaege.posten.map((posten, i) => {
+              const istPauschale = typeof posten.menge === "number" && posten.personen === undefined;
+              return (
               <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 9 }}>
                 <span style={{ width: 24, height: 24, borderRadius: "var(--v4-r-klein)", background: C.bg,
                   color: C.dim, display: "flex", alignItems: "center", justifyContent: "center",
                   fontSize: 11, fontWeight: 700 }}>+</span>
                 <span style={{ fontSize: 13.5, color: C.dim, flex: 1 }}>
-                  Standort über dem Kontingent
-                  <span style={{ color: C.dimmer, ...NUM }}> · {zahl(posten.personen)} Personen</span></span>
+                  {istPauschale ? (posten.text || "Zusätzliche Standorte") : "Standort über dem Kontingent"}
+                  <span style={{ color: C.dimmer, ...NUM }}> · {istPauschale ? `${zahl(posten.menge)}×` : `${zahl(posten.personen)} Personen`}</span></span>
                 <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>{eur(posten.zuschlag)}</span>
-              </div>))}
+              </div>);
+            })}
             {[...p.pakete, ...abgelaufenePakete].map((pk) => {
               const nichtBerechnet = (p.paketeNichtBerechnet || []).some((x) => x.id === pk.id);
               const frei = !nichtBerechnet && (p.paketeFrei || []).some((x) => x.id === pk.id);
@@ -340,9 +343,11 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
                       {enthalten && <span style={{ color: C.dimmer }}> · {pk.id === "pflege" && p.pakete.some((x) => x.id === "klinik" && !(p.paketeNichtBerechnet || []).some((y) => y.id === "klinik"))
                         ? "in Klinik enthalten (kein 2. Inklusivplatz)"
                         : "in anderem Paket enthalten"}</span>}
+                      {!nichtBerechnet && !frei && !enthalten && pk.angerechnet && (
+                        <span style={{ color: C.dimmer }}> · {pk.aufpreis} € − {pk.anrechnung} € Inklusanrechnung</span>)}
                       {kuendigung && ` · gekündigt zum ${kuendigung.zum} (aktiv bis ${kuendigung.bis})`}</span>
                     <span style={{ fontSize: 13.5, minWidth: 76, flexShrink: 0, whiteSpace: "nowrap", textAlign: "right", ...NUM }}>
-                      {nichtBerechnet || frei || enthalten ? eur(0) : eur(pk.aufpreis)}</span>
+                      {nichtBerechnet || frei || enthalten ? eur(0) : eur(pk.angerechnet ? pk.restbetrag : pk.aufpreis)}</span>
                   </div>
                   {(kuendigungRuecknehmbar || (!kuendigung && !pk.abgelaufen && Array.isArray(m.pakete) && m.pakete.includes(pk.id))) && (
                     <div style={{ display: "flex", justifyContent: "flex-start" }}>
@@ -356,6 +361,17 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
                 </div>
               </div>);
             })}
+            {(p.rechnung ? p.rechnung.posten : [])
+              .filter((y) => ["betriebsleiter", "addon", "support", "intelligence", "creditZusatzpaket", "creditNachbuchung"].includes(y.art))
+              .map((zp, i) => (
+                <div key={`${zp.art}-${zp.id || i}`} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 9 }}>
+                  <span className="c15-bd-plus">+</span>
+                  <span style={{ fontSize: 13.5, color: C.dim, flex: 1 }}>
+                    {zp.text || zp.art}
+                    {zp.menge ? <span style={{ color: C.dimmer, ...NUM }}> · {zahl(zp.menge)}×</span> : null}</span>
+                  <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>{eur(zp.betrag)}</span>
+                </div>
+              ))}
             <div style={{ marginTop: 16, paddingTop: 15, borderTop: `1px solid ${C.lineSoft}` }}>
               {/* Weicht die Vereinbarung vom Tarif ab, steht beides da.
                   Nur den Endbetrag zu zeigen hieße, in einem Jahr nicht mehr

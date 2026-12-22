@@ -70,6 +70,22 @@ export function Einstellungen({ sitz, akt, gehZu }) {
   const serverRolle = (SP.zugangsdaten() || {}).rolle || null;
   const [sicherungsRunde, setSicherungsRunde] = useState(0);
   const [sichert, setSichert] = useState(false);
+  const [wsStand, setWsStand] = useState(null);
+  const wsMandantId = sitz.mandant && sitz.mandant.id ? sitz.mandant.id : null;
+  useEffect(() => {
+    if (!wsMandantId || serverRolle !== "leitung" || !SP.angemeldet()) { setWsStand(null); return; }
+    let aktiv = true;
+    SP.kundenWachstumsschutzLesen()
+      .then((res) => {
+        if (!aktiv) return;
+        const eintrag = res && Array.isArray(res.eintraege)
+          ? res.eintraege.find((e) => e && e.mandantId === wsMandantId) || res.eintraege[0] || null
+          : null;
+        setWsStand(eintrag);
+      })
+      .catch(() => { if (aktiv) setWsStand(null); });
+    return () => { aktiv = false; };
+  }, [wsMandantId, serverRolle]);
   const [laeuftAktion, setLaeuftAktion] = useState(false);
   const aktionAusfuehren = async (fn, fehlerText) => {
     if (laeuftAktion) return;
@@ -444,6 +460,8 @@ export function Einstellungen({ sitz, akt, gehZu }) {
           pakete={Array.isArray(sitz.mandant.pakete) ? sitz.mandant.pakete : []}
           mitServer={true}
           authToken={SP.sitzungsToken() || undefined}
+          wachstumsschutz={wsStand ? wsStand.bewertung || null : null}
+          wachstumsschutzOverride={wsStand ? wsStand.override || null : null}
         />)}
       {sitz.mandant && serverRolle === "leitung" && SP.angemeldet() && <ZahlungsstatusKarte modus="kunde" />}
 

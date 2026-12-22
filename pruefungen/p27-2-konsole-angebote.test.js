@@ -689,8 +689,11 @@ describe("P27-2 Angebotskonfigurator (§ 28), Crystal-PDF & Vertragsübernahme",
     expect(j1.buchungAktiv).toBe(false);
     expect(j1.vertrag.aktuell.sonderrabattProzent).toBe(20);
     expect(j1.vertrag.aktuell.rabattProzent).toBe(20);
-    expect(j1.vertrag.aktuell.planerInklusive).toBe(5);
-    expect(j1.vertrag.aktuell.standorteInklusive).toBe(2);
+    /* L-P1-05: Ist-Belegung des Angebots verkürzt NICHT die Corporate-Tarifgrenzen (nur explizite Overrides). */
+    expect(j1.vertrag.aktuell.maxMitarbeiter).toBeUndefined();
+    expect(j1.vertrag.aktuell.planerInklusive).toBeUndefined();
+    expect(j1.vertrag.aktuell.betriebsleiterInklusive).toBeUndefined();
+    expect(j1.vertrag.aktuell.standorteInklusive).toBeUndefined();
     expect(j1.vertrag.aktuell.supportPaket).toBe("standard");
     expect(j1.vertrag.aktuell.einrichtungsgebuehr).toBeGreaterThan(0);
     expect(j1.vertrag.aktuell.wiederkehrendeLeistungen.some((x) => x.text === "Sonderleistung")).toBe(true);

@@ -41,6 +41,7 @@ const balkenKlasse = (stufe) => (stufe >= 100
 export function IntelligenceKontingentVorschau({
   mandant = null,
   monat,
+  preisversion = undefined,
   verbrauchtCredits = 0,
   verbrauchtMikroEuro = 0,
   aktionCredits = 0,
@@ -52,6 +53,7 @@ export function IntelligenceKontingentVorschau({
     verbrauchtMikroEuro,
     aktionCredits,
     mitInternBudget,
+    ...(preisversion ? { versionId: preisversion } : {}),
   });
   if (!k.ok) return null;
   const pv = k.preisvorschau;
@@ -116,9 +118,9 @@ export function IntelligenceKontingentVorschau({
                 <strong>{t.name}</strong>
                 {aktiv && <Pill size="sm" ton="accent">aktiv</Pill>}
               </div>
-              <div className="c15k-preis">{eur(t.preisNetto)}</div>
+              <div className="c15k-preis">{t.abPreis ? `ab ${eur(t.preisNetto)}` : eur(t.preisNetto)}</div>
               <div className="c15k-unter">
-                netto je Monat · {t.credits} Credits
+                netto je Monat · {typeof t.credits === "number" ? `${t.credits} Credits` : "individuelles Kontingent"}
                 {mitInternBudget && typeof t.apiBudgetNetto === "number" ? ` · API-Budget ${eur(t.apiBudgetNetto)}` : ""}
               </div>
             </li>

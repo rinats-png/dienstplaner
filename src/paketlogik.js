@@ -157,11 +157,19 @@ export function paketPositionen(p, eur = (x) => x) {
     if ((p.paketeNichtBerechnet || []).some((x) => x.id === pk.id)) continue;
     /* P-4: in einem berechneten Paket enthalten (Klinik → Pflege) — keine eigene Position, kein Preis. */
     if ((p.paketeEnthalten || []).some((x) => x.id === pk.id)) continue;
-    /* MODINERT-L4: paketId (und frei) prüft der Server beim Speichern (server/lib/rechnungsausgang.mjs). */
+    const zahlend = (p.paketeZahlend || []).find((x) => x.id === pk.id);
+    const angerechnet = !frei && Boolean(pk.angerechnet || (zahlend && zahlend.angerechnet));
+    const anrechnung = angerechnet ? (pk.anrechnung ?? zahlend?.anrechnung ?? 0) : 0;
+    const restbetrag = angerechnet ? (pk.restbetrag ?? zahlend?.restbetrag ?? Math.max(0, pk.aufpreis - anrechnung)) : pk.aufpreis;
+    /* MODINERT-L4: paketId (und frei) prüft der Server beim Speichern (server/lib/rechnungsausgang.mjs).
+       Decision #5: einzel trägt den Listenpreis (pk.aufpreis), betrag den (anteiligen) Restbetrag nach Anrechnung. */
+    const hinweis = frei
+      ? " (in der Stufe enthalten)"
+      : (angerechnet ? ` (${pk.aufpreis} € − ${anrechnung} € Inklusanrechnung)` : "");
     out.push({
-      text: `Branchenpaket ${pk.name}${frei ? " (in der Stufe enthalten)" : ""}`,
+      text: `Branchenpaket ${pk.name}${hinweis}`,
       menge: "", einzel: eur(frei ? 0 : pk.aufpreis),
-      betrag: eur(frei ? 0 : Math.round(pk.aufpreis * p.anteil * 100) / 100), paketId: pk.id, ...(frei ? { frei: true } : {}) });
+      betrag: eur(frei ? 0 : Math.round(restbetrag * p.anteil * 100) / 100), paketId: pk.id, ...(frei ? { frei: true } : {}) });
   }
   return out;
 }

@@ -3577,6 +3577,17 @@ export async function kundenKonditionenLesen() {
   if (a.status === 404 || a.status === 403) { await rumpfVerwerfen(a); return null; }
   return lohnfreigabeAntwort(a);
 }
+export async function kundenWachstumsschutzLesen() {
+  let a;
+  try {
+    a = await fetch("/api/preisverwaltung/wachstumsschutz", { headers: kopf() });
+  } catch {
+    return null;
+  }
+  if (a.status === 401 || a.status === 403 || a.status === 404) { await rumpfVerwerfen(a); return null; }
+  if (!a.ok) { await rumpfVerwerfen(a); return null; }
+  return a.json().catch(() => null);
+}
 export async function rabattAnlegen(rumpf) {
   return lohnfreigabeAntwort(await fetch("/api/rabatte", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
 }

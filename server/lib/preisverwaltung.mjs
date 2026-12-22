@@ -287,6 +287,9 @@ export function kundenOverrideValidieren(override) {
     if ((k === "gueltigAb" || k === "gueltigBis") && v !== null && !datumGueltig(v)) {
       return { ok: false, grund: `${k} muss ein gültiges Datum JJJJ-MM-TT sein.` };
     }
+    if (k === "gueltigBis" && v !== null && datumGueltig(override.gueltigAb) && v < override.gueltigAb) {
+      return { ok: false, grund: "gueltigBis darf nicht vor gueltigAb liegen." };
+    }
     if (k === "kostenlosesKonto" && typeof v !== "boolean") {
       return { ok: false, grund: "kostenlosesKonto muss ein Boolean sein." };
     }

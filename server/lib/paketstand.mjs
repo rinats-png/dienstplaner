@@ -67,9 +67,18 @@ export function paketZustandText(zustand, { an = false, pilot = false } = {}) {
 /** Preisangabe unter Zustand 5 (E-6: fehlende Preise blockieren nicht, sie stehen sichtbar als nicht festgelegt). */
 export const PREIS_NICHT_FESTGELEGT = "Preis nicht festgelegt";
 
+/** Kanonische Alias-Auflösung für 2027-Paketnamen (nur für bereits freigegebene Pakete; ambulante_pflege bleibt geplant). */
+const PAKET_ALIASE = Object.freeze({
+  pflegeeinrichtungen: "pflege",
+  krankenhaus: "klinik",
+});
+const kanonischesPaket = (paketId) => (typeof paketId === "string" && Object.hasOwn(PAKET_ALIASE, paketId)
+  ? PAKET_ALIASE[paketId]
+  : paketId);
+
 /** Ist das ein bekanntes Paket? Nur eigene Schlüssel (Review N1: kein „constructor“, „toString“, „__proto__“). */
-export const paketBekannt = (paketId) => typeof paketId === "string" && Object.hasOwn(PAKET_MERKMALE, paketId);
-const merkmaleVon = (paketId) => (paketBekannt(paketId) ? PAKET_MERKMALE[paketId] : []);
+export const paketBekannt = (paketId) => typeof paketId === "string" && Object.hasOwn(PAKET_MERKMALE, kanonischesPaket(paketId));
+const merkmaleVon = (paketId) => (paketBekannt(paketId) ? PAKET_MERKMALE[kanonischesPaket(paketId)] : []);
 
 /** Ist das Registry-Modul abgenommen (nicht „geplant", Abnahmenachweis stimmig)? */
 const modulNutzbar = (x) => x.status !== "geplant" && pruefeModulStatus([x]).length === 0;
@@ -207,12 +216,13 @@ const freigabeGueltig = (f) => istObjekt(f) && (f.stufe === "kunden" || f.stufe 
 
 /** Der Zustand 1–5 eines Pakets. Die Kernplattform ist immer 5. */
 export function paketZustand(paketId, liste = BRANCHENMODULE, freigaben = PAKET_FREIGABEN) {
-  if (paketId === "kern") return 5;
-  if (!paketBekannt(paketId)) return 1;
-  const mods = liste.filter((x) => Array.isArray(x.pakete) && x.pakete.includes(paketId));
+  const id = kanonischesPaket(paketId);
+  if (id === "kern") return 5;
+  if (!paketBekannt(id)) return 1;
+  const mods = liste.filter((x) => Array.isArray(x.pakete) && x.pakete.includes(id));
   if (!mods.length || mods.some((x) => x.status === "geplant")) return 1;
   if (mods.some((x) => pruefeModulStatus([x]).length > 0)) return 2;
-  const f = freigaben && typeof freigaben === "object" && Object.hasOwn(freigaben, paketId) ? freigaben[paketId] : undefined;
+  const f = freigaben && typeof freigaben === "object" && Object.hasOwn(freigaben, id) ? freigaben[id] : undefined;
   if (!freigabeGueltig(f)) return 3;
   return f.stufe === "buchbar" ? 5 : 4;
 }
@@ -225,7 +235,7 @@ export const paketBuchbar = (paketId, liste = BRANCHENMODULE, freigaben = PAKET_
 export function pruefePaketFreigaben(freigaben = PAKET_FREIGABEN, liste = BRANCHENMODULE) {
   const m = [];
   for (const [id, f] of Object.entries(freigaben || {})) {
-    if (!paketBekannt(id) || id === "kern") { m.push(`${id}: unbekanntes Paket`); continue; }
+    if (!Object.hasOwn(PAKET_MERKMALE, id) || id === "kern") { m.push(`${id}: unbekanntes Paket`); continue; }
     if (!freigabeGueltig(f)) { m.push(`${id}: Freigabe nur mit stufe, datum, von, nachweis`); continue; }
     if (paketZustand(id, liste, {}) < 3) m.push(`${id}: Freigabe über dem Registry-Zustand (Module nicht abgenommen)`);
   }

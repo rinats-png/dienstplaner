@@ -22,6 +22,6 @@ export function betreibercodesLage(konten, jetzt) {
   }
   if (aktiv > 1) return { aktiv, stufe: "warnung", hinweis: `${aktiv} Betreibercodes aktiv — nach E-8 gilt ein personengebundener `
     + "Zugang. Herkunft klären (Raum, Kennung, Anlagezeit), dann den überzähligen in der Betreiberkonsole sperren "
-    + "(docs/acc45/E8-ZUGANGSERNEUERUNG-ABLAUF.md Abschnitt D, Incident-Runbook §15)." };
+    + "(Ablauf zur Zugangserneuerung (Abschnitt D), Incident-Runbook § 15)." };
   return { aktiv, stufe: aktiv === 1 ? "ok" : "keiner", hinweis: null };
 }

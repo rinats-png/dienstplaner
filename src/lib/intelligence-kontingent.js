@@ -103,6 +103,7 @@ export function intelligencePreisvorschau(versionId = PREISVERSION_1219, opt = {
       name: t.name,
       preisNetto: t.preis,
       credits: t.credits,
+      ...(t.abPreis ? { abPreis: true } : {}),
       ...(mitIntern ? { apiBudgetNetto: t.apiBudget } : {}),
     })),
     zusatzpaket: zp ? {
@@ -131,9 +132,11 @@ export function kontingentVorschau(m, monat, opt = {}) {
   if (typeof monat !== "string" || !MONAT.test(monat)) {
     return { ok: false, grund: "monat-ungueltig", zukaufMoeglich: false, sperre: guard };
   }
-  let versionId = PREISVERSION_1219;
+  let versionId = typeof o.versionId === "string" && o.versionId ? o.versionId : PREISVERSION_1219;
   try {
-    versionId = m && typeof m === "object" ? preisversionImMonat(m, monat) : PREISVERSION_1219;
+    versionId = m && typeof m === "object"
+      ? preisversionImMonat(m, monat)
+      : (typeof o.versionId === "string" && o.versionId ? o.versionId : PREISVERSION_1219);
   } catch {
     return { ok: false, grund: "version-ungueltig", zukaufMoeglich: false, sperre: guard };
   }

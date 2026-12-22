@@ -924,6 +924,7 @@ export function berichtstext(b, { faellig = false } = {}) {
     teile.push(`${zahlwort(b.aenderungen, "Änderungsvermerk", "Änderungsvermerke")} ${tat("gelöscht", "zu löschen")}`);
   if (b.planNachtraege)
     teile.push(`${zahlwort(b.planNachtraege, "Eintrag", "Einträge")} im Nachtragsprotokoll ${tat("gelöscht oder geleert", "zu löschen oder zu leeren")}`);
+  /* FN:S3 / W13-Befund (nur Hinweis, Verhalten unverändert): bei STEMPEL_UNVERAENDERLICH ggf. Textabgleich „0 fällig“ vs. „1 Standort-Ergebnis entfernt“. */
   if (b.standort)
     teile.push(`${zahlwort(b.standort, "Standort-Ergebnis", "Standort-Ergebnisse")} ${tat("entfernt", "zu entfernen")}`);
   if (b.gruende)

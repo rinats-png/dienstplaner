@@ -32,7 +32,12 @@ import {
   rueckgangUnterGrenze,
   jahresVorauszahlungBerechnen,
 } from "../preisgestaltung.js";
-import { PREISVERSION_2027, preisversion } from "../../server/lib/preise.mjs";
+import {
+  AKTUELLE_PREISVERSION,
+  PREISVERSION_2027,
+  preisversion,
+  preisversionFuer,
+} from "../../server/lib/preise.mjs";
 import { WACHSTUMSSCHUTZ_STANDARD, wachstumsschutzBewerten, wachstumsschutzAnzeige } from "../../server/lib/wachstumsschutz.mjs";
 import { eur } from "../lib/format.js";
 import "../crystal15/betreiber-mobil.css";
@@ -166,9 +171,9 @@ const EREIGNIS_LABEL = Object.freeze({
  * }} props
  */
 export function TarifwechselKarte({
-  mandant = { tarif: "basis", preisversion: PREISVERSION_1219 },
+  mandant = { tarif: "basis", preisversion: AKTUELLE_PREISVERSION },
   kennzahlen = { aktiveMitarbeiter: 0, standorte: 1, planer: 1 },
-  stichtag = "2026-12-19",
+  stichtag = AKTUELLE_PREISVERSION,
   pakete = [],
   berechenbar = undefined,
   inklusivPaket = null,
@@ -379,7 +384,7 @@ export function TarifwechselKarte({
     }
   };
 
-  const versionId = mandant && mandant.preisversion ? mandant.preisversion : PREISVERSION_1219;
+  const versionId = mandant && mandant.preisversion ? mandant.preisversion : preisversionFuer(mandant);
   const v = preisversion(versionId);
   const stufen = stufenFuer(versionId);
   const aktuell = stufen.find((s) => s.id === (mandant && mandant.tarif)) || stufen[0];

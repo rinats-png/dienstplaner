@@ -632,6 +632,42 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
     /* ---------- 8. Wachstumsschutz (Kunde: nur eigener Mandant; Betreiber: alle + Override) ---------- */
     if (pfad === "/api/preisverwaltung/wachstumsschutz") {
       if (methode !== "GET") return methodenFehler("GET");
+      const zustandGeaendert = (doc, neuZustand) => {
+        if (!neuZustand) return false;
+        const altTage = Array.isArray(doc?.ueberschreitungsTage) ? doc.ueberschreitungsTage : [];
+        const altHinweise = Array.isArray(doc?.ausgeloesteHinweise) ? doc.ausgeloesteHinweise : [];
+        return JSON.stringify(altTage) !== JSON.stringify(neuZustand.ueberschreitungsTage || [])
+          || JSON.stringify(altHinweise) !== JSON.stringify(neuZustand.ausgeloesteHinweise || []);
+      };
+      const zustandPersistieren = async (raum, mandantId, zustandDoc, bewertung) => {
+        if (!store || typeof store.setJSON !== "function") return { ok: true, geschrieben: false };
+        if (zustandDoc !== null && zustandDoc !== undefined
+          && (typeof zustandDoc !== "object" || Array.isArray(zustandDoc)
+            || (zustandDoc.historie !== undefined && !Array.isArray(zustandDoc.historie)))) {
+          return { ok: false, grund: "Wachstumsschutz-Historie ist beschädigt (fail-closed)." };
+        }
+        if (!zustandGeaendert(zustandDoc, bewertung.zustand)) return { ok: true, geschrieben: false };
+        const key = wachstumsschutzKey(raum, mandantId);
+        return preisverwaltungSerialisiert(() => unterRaumsperre(raum, async () => {
+          const aktuellRoh = await store.get(key, { type: "json" });
+          if (aktuellRoh !== null && aktuellRoh !== undefined
+            && (typeof aktuellRoh !== "object" || Array.isArray(aktuellRoh)
+              || (aktuellRoh.historie !== undefined && !Array.isArray(aktuellRoh.historie)))) {
+            return { ok: false, grund: "Wachstumsschutz-Historie ist beschädigt (fail-closed)." };
+          }
+          if (!zustandGeaendert(aktuellRoh, bewertung.zustand)) return { ok: true, geschrieben: false };
+          const basis = aktuellRoh && typeof aktuellRoh === "object" ? aktuellRoh : {};
+          await store.setJSON(key, {
+            ...basis,
+            tarif: bewertung.zustand.tarif,
+            ueberschreitungsTage: bewertung.zustand.ueberschreitungsTage,
+            ausgeloesteHinweise: bewertung.zustand.ausgeloesteHinweise,
+            letzterTarifWechselAm: bewertung.zustand.letzterTarifWechselAm ?? basis.letzterTarifWechselAm ?? null,
+            aktualisiertAm: jetzt,
+          });
+          return { ok: true, geschrieben: true };
+        }));
+      };
       if (!istBetreiber) {
         const eigen = s.__eigenMandant;
         if (!eigen) return fehler(403, "KEIN_MANDANT", "Kein zugeordneter Mandant.");
@@ -659,6 +695,12 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
           override: zustandDoc && zustandDoc.override ? zustandDoc.override : null,
           antiUmgehungFlags: mz.antiUmgehungFlags || [],
         });
+        try {
+          const pers = await zustandPersistieren(s.bestand, eigen.id, zustandDoc, bewertung);
+          if (!pers.ok) return fehler(500, "HISTORIE_BESCHAEDIGT", pers.grund);
+        } catch {
+          return fehler(503, "WACHSTUMSSCHUTZ_NICHT_GESPEICHERT", "Wachstumsschutzdaten konnten nicht fortgeschrieben werden.");
+        }
         return antwort({
           ok: true,
           heute,
@@ -697,6 +739,14 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
           override: zustandDoc && zustandDoc.override ? zustandDoc.override : null,
           antiUmgehungFlags: mz.antiUmgehungFlags || [],
         });
+        try {
+          const pers = await zustandPersistieren(m.raum, m.id, zustandDoc, bewertung);
+          if (!pers.ok) {
+            nichtPruefbar.push({ raum: m.raum, mandantId: m.id, grund: pers.grund });
+          }
+        } catch {
+          nichtPruefbar.push({ raum: m.raum, mandantId: m.id, grund: "Wachstumsschutzdaten konnten nicht fortgeschrieben werden." });
+        }
         eintraege.push({
           raum: m.raum,
           mandantId: m.id,

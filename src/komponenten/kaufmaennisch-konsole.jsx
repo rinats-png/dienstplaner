@@ -11,6 +11,8 @@ import { fDatum } from "../lib/datum.js";
 import { NUM } from "../ui/thema.js";
 import {
   AKTUELLE_PREISVERSION,
+  PREISVERSIONEN,
+  PREISVERSION_1219,
   PREISVERSION_2027,
   preisversion,
   preisRechnen,
@@ -62,6 +64,16 @@ const ENTFERNTE_ANGEBOTE_TEXT = Object.freeze([
   "Kostenpflichtige zusätzliche KI-Nutzer (öffentlich entfernt — § 18)",
 ]);
 
+const EINRICHTUNG_LABELS = Object.freeze({
+  selbst: "Selbststart",
+  basis: "Basis",
+  business: "Business",
+  enterpriseAb: "Enterprise (ab)",
+  corporateAb: "Corporate (ab)",
+  individualAb: "Individual (ab)",
+  persoenlichAb: "Persönliche Einrichtung (ab)",
+});
+
 function paketLabel(id) {
   return String(id || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
@@ -94,6 +106,7 @@ export function KaufmaennischKonsole({
 
   /* Bereich 8: Individuelle Overrides */
   const [ovZielKey, setOvZielKey] = useState("");
+  const [ovGeladen, setOvGeladen] = useState(null);
   const [ovFestpreis, setOvFestpreis] = useState("");
   const [ovMaxMa, setOvMaxMa] = useState("");
   const [ovRabatt, setOvRabatt] = useState("");
@@ -109,6 +122,7 @@ export function KaufmaennischKonsole({
   const [wsCode, setWsCode] = useState("");
 
   /* Bereich 12: Kalkulation & Vorschau */
+  const [kalkVergleichAlt, setKalkVergleichAlt] = useState(PREISVERSION_1219);
   const [kalkMa, setKalkMa] = useState(45);
   const [kalkStandorte, setKalkStandorte] = useState(2);
   const [kalkPlaner, setKalkPlaner] = useState(2);
@@ -136,8 +150,43 @@ export function KaufmaennischKonsole({
     laden();
   }, [laden]);
 
+  useEffect(() => {
+    if (!ovZielKey) {
+      setOvGeladen(null);
+      return;
+    }
+    const [raum, mandantId] = ovZielKey.split("::");
+    if (!raum || !mandantId) return;
+    let aktiv = true;
+    SP.preisverwaltungOverrideLesen(raum, mandantId)
+      .then((res) => {
+        if (!aktiv) return;
+        const aktuell = res && res.vertrag && res.vertrag.aktuell ? res.vertrag.aktuell : null;
+        setOvGeladen(aktuell);
+        if (aktuell) {
+          setOvFestpreis(aktuell.festpreis !== undefined && aktuell.festpreis !== null ? String(aktuell.festpreis) : "");
+          setOvMaxMa(aktuell.maxMitarbeiter !== undefined && aktuell.maxMitarbeiter !== null ? String(aktuell.maxMitarbeiter) : "");
+          setOvRabatt(aktuell.rabattProzent !== undefined && aktuell.rabattProzent !== null ? String(aktuell.rabattProzent) : "");
+          setOvBegruendung(typeof aktuell.begruendung === "string" ? aktuell.begruendung : "");
+        } else {
+          setOvFestpreis("");
+          setOvMaxMa("");
+          setOvRabatt("");
+          setOvBegruendung("");
+        }
+      })
+      .catch(() => { if (aktiv) setOvGeladen(null); });
+    return () => { aktiv = false; };
+  }, [ovZielKey]);
+
   const v2027 = preisversion(PREISVERSION_2027);
   const vAktiv = preisversion(AKTUELLE_PREISVERSION);
+  const pvAktivEintrag = pvDaten && Array.isArray(pvDaten.versionen)
+    ? pvDaten.versionen.find((v) => v.id === AKTUELLE_PREISVERSION)
+    : null;
+  const aktivStatusLabel = pvAktivEintrag
+    ? ((STATUS_LABELS[pvAktivEintrag.status] || {}).label || pvAktivEintrag.status)
+    : "Aktiv";
   const mandantenListe = (pvDaten && pvDaten.mandanten) || (uebersicht && uebersicht.alleMandanten) || [];
   const monatKurz = String(heuteTag || "2026-12-21").slice(0, 7);
 
@@ -170,7 +219,10 @@ export function KaufmaennischKonsole({
   const auswirkungLaden = async (versionId) => {
     try {
       const res = await SP.preisverwaltungAuswirkung(versionId);
-      setAuswirkung(res.auswirkung);
+      setAuswirkung({
+        ...(res.auswirkung || {}),
+        nichtPruefbar: Array.isArray(res.nichtPruefbar) ? res.nichtPruefbar : [],
+      });
       meldungNeu(`Auswirkungsübersicht für ${versionId} aktualisiert.`);
     } catch (e) { fehlerNeu(e); }
   };
@@ -228,10 +280,15 @@ export function KaufmaennischKonsole({
 
   const kalkAlt = (() => {
     try {
-      const tarifAlt = vAktiv.tarife.some((t) => t.id === kalkTarif) ? kalkTarif : "enterprise";
-      return preisRechnen(AKTUELLE_PREISVERSION, {
+      const vVergleich = preisversion(kalkVergleichAlt);
+      const tarifAlt = vVergleich.tarife.some((t) => t.id === kalkTarif)
+        ? kalkTarif
+        : (vVergleich.tarife[vVergleich.tarife.length - 1]?.id || "enterprise");
+      return preisRechnen(kalkVergleichAlt, {
         tarif: tarifAlt,
         planer: kalkPlaner,
+        aktiveMitarbeiter: kalkMa,
+        standorte: kalkStandorte,
         standortPersonen: Array.from({ length: Math.max(1, kalkStandorte) }, () => Math.ceil(kalkMa / Math.max(1, kalkStandorte))),
         zahlweise: kalkJahr ? "jahr" : "monat",
       });
@@ -240,7 +297,7 @@ export function KaufmaennischKonsole({
 
   const kalkNeu = (() => {
     try {
-      return preisRechnen(PREISVERSION_2027, {
+      return preisRechnen(AKTUELLE_PREISVERSION, {
         tarif: kalkTarif,
         planer: kalkPlaner,
         aktiveMitarbeiter: kalkMa,
@@ -255,7 +312,7 @@ export function KaufmaennischKonsole({
     <section className="c15-km-root" aria-label="Kaufmännisch" data-testid="kaufmaennisch-konsole">
       <div className="c15-km-nav-wrap">
         <div className="c15-km-zeile">
-          <Lab>Kaufmännisch · 13 Bereiche (§ 24) · Aktiv: {AKTUELLE_PREISVERSION} · Zielarchitektur: {PREISVERSION_2027}</Lab>
+          <Lab>Kaufmännisch · 13 Bereiche (§ 24) · Aktiv: {AKTUELLE_PREISVERSION} · Vergleich: {kalkVergleichAlt}</Lab>
           <div className="c15-km-zeile-rechts">
             <Pill size="sm" tone="neutral">Rechtssperren geschlossen (buchungAktiv: false)</Pill>
           </div>
@@ -286,12 +343,12 @@ export function KaufmaennischKonsole({
       {bereich === "tarife" && (
         <div className="c15-km-stack">
           <Card>
-            <CardHead right={<Pill size="sm" tone="accent">Entwurf {PREISVERSION_2027}</Pill>}>
+            <CardHead right={<Pill size="sm" tone={pvAktivEintrag && pvAktivEintrag.status !== "aktiv" ? "accent" : "ok"}>{aktivStatusLabel} {AKTUELLE_PREISVERSION}</Pill>}>
               1. Tarife &amp; Preise (Mehr Mitarbeiter. Gleicher Preis.)
             </CardHead>
             <div className="c15-km-pad">
               <div className="c15-km-meta">
-                Aktive Code-Version bleibt unverändert auf <strong>{AKTUELLE_PREISVERSION}</strong>. Änderungen erfolgen ausschließlich über den 7-Zustände-Workflow (Bereich 10).
+                Aktive Code-Version: <strong>{AKTUELLE_PREISVERSION}</strong>. Änderungen erfolgen ausschließlich über den 7-Zustände-Workflow (Bereich 10).
               </div>
               <div className="c15-km-grid">
                 {v2027.tarife.map((t) => (
@@ -381,7 +438,7 @@ export function KaufmaennischKonsole({
               </div>
             </div>
           </Card>
-          <IntelligenceKontingentVorschau mandant={null} monat={monatKurz} />
+          <IntelligenceKontingentVorschau mandant={null} monat={monatKurz} preisversion={AKTUELLE_PREISVERSION} />
         </div>
       )}
 
@@ -419,7 +476,7 @@ export function KaufmaennischKonsole({
           <div className="c15-km-pad">
             <div className="c15-km-grid">
               {Object.entries(v2027.einrichtung).filter(([, val]) => typeof val === "number").map(([id, val]) => (
-                <div key={id} className="c15-km-box"><strong>Onboarding: {paketLabel(id)}</strong><div className="c15-km-preis">{eur(val)}</div><div className="c15-km-meta">einmalig</div></div>
+                <div key={id} className="c15-km-box"><strong>Onboarding: {EINRICHTUNG_LABELS[id] || paketLabel(id)}</strong><div className="c15-km-preis">{eur(val)}</div><div className="c15-km-meta">einmalig</div></div>
               ))}
             </div>
             <div className="c15-km-table-wrap">
@@ -506,6 +563,20 @@ export function KaufmaennischKonsole({
             <div className="c15-km-zeile-rechts">
               <Btn kind="primary" disabled={!ovZielKey || !ovBegruendung.trim() || !ovCode.trim()} onClick={overrideSpeichern}>Override speichern (2FA)</Btn>
             </div>
+            {ovGeladen && (
+              <div className="c15-km-box c15-km-box--accent" data-testid="override-bestand">
+                <Lab>Aktuell gespeichertes Override</Lab>
+                <div className="c15-km-meta">
+                  {ovGeladen.festpreis !== undefined ? <>Festpreis: <strong>{eur(ovGeladen.festpreis)}</strong> · </> : null}
+                  {ovGeladen.maxMitarbeiter !== undefined ? <>Max. MA: <strong>{zahl(ovGeladen.maxMitarbeiter)}</strong> · </> : null}
+                  {ovGeladen.rabattProzent !== undefined ? <>Rabatt: <strong>{ovGeladen.rabattProzent} %</strong> · </> : null}
+                  {ovGeladen.kiKontingent !== undefined ? <>KI-Kontingent: <strong>{zahl(ovGeladen.kiKontingent)}</strong> · </> : null}
+                  {ovGeladen.gueltigAb ? <>Gültig ab: <strong>{fDatum(ovGeladen.gueltigAb)}</strong> · </> : null}
+                  {ovGeladen.gueltigBis ? <>bis: <strong>{fDatum(ovGeladen.gueltigBis)}</strong> · </> : null}
+                  Begründung: <strong>{ovGeladen.begruendung || "—"}</strong>
+                </div>
+              </div>
+            )}
           </div>
         </Card>
       )}
@@ -654,6 +725,33 @@ export function KaufmaennischKonsole({
                     Unveränderte Sonderverträge: <strong>{zahl(auswirkung.unveraenderteSondervertraege)}</strong> ·{" "}
                     Kalkuliertes MRR-Delta: <strong>{eur(auswirkung.umsatzAuswirkungMonatEuro)}</strong>
                   </div>
+                  {Array.isArray(auswirkung.vergleiche) && auswirkung.vergleiche.length > 0 && (
+                    <div className="c15-km-table-wrap">
+                      <table className="c15-km-table">
+                        <thead><tr><th>Produkt</th><th className="c15-km-num">Alt</th><th className="c15-km-num">Neu</th><th className="c15-km-num">Differenz</th></tr></thead>
+                        <tbody>
+                          {auswirkung.vergleiche.map((vg, idx) => (
+                            <tr key={`${vg.produkt}-${idx}`}>
+                              <td>{vg.produkt}</td>
+                              <td className="c15-km-num">{typeof vg.alt === "number" ? eur(vg.alt) : "—"}</td>
+                              <td className="c15-km-num">{typeof vg.neu === "number" ? eur(vg.neu) : "—"}</td>
+                              <td className="c15-km-num">{typeof vg.differenz === "number" ? eur(vg.differenz) : "—"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  {Array.isArray(auswirkung.nichtPruefbar) && auswirkung.nichtPruefbar.length > 0 && (
+                    <div className="c15-km-box c15-km-box--warn">
+                      <Lab>Nicht prüfbare Räume / Mandanten ({auswirkung.nichtPruefbar.length})</Lab>
+                      <ul className="c15-km-list">
+                        {auswirkung.nichtPruefbar.map((np, idx) => (
+                          <li key={idx} className="c15-km-meta">{np.raum ? `${np.raum}${np.mandantId ? ` / ${np.mandantId}` : ""}: ` : ""}{np.grund}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -671,12 +769,19 @@ export function KaufmaennischKonsole({
       {/* 12. Kalkulation & Vorschau */}
       {bereich === "kalkulation" && (
         <Card>
-          <CardHead>12. Kalkulation &amp; Vorschau: {AKTUELLE_PREISVERSION} vs. {PREISVERSION_2027}</CardHead>
+          <CardHead>12. Kalkulation &amp; Vorschau: {kalkVergleichAlt} vs. {AKTUELLE_PREISVERSION}</CardHead>
           <div className="c15-km-pad">
             <div className="c15-km-grid">
+              <Field label="Vergleichsversion">
+                <Sel value={kalkVergleichAlt} onChange={(e) => setKalkVergleichAlt(e.target.value)}>
+                  {Object.keys(PREISVERSIONEN).sort().reverse().map((vid) => (
+                    <option key={vid} value={vid}>{vid}{vid === AKTUELLE_PREISVERSION ? " (aktiv)" : ""}</option>
+                  ))}
+                </Sel>
+              </Field>
               <Field label="Tarif">
                 <Sel value={kalkTarif} onChange={(e) => setKalkTarif(e.target.value)}>
-                  {v2027.tarife.filter((t) => t.id !== "individual").map((t) => (
+                  {vAktiv.tarife.filter((t) => t.id !== "individual").map((t) => (
                     <option key={t.id} value={t.id}>{t.name}</option>
                   ))}
                 </Sel>
@@ -687,7 +792,7 @@ export function KaufmaennischKonsole({
               <Field label="Intelligence (2027)">
                 <Sel value={kalkIntel} onChange={(e) => setKalkIntel(e.target.value)}>
                   <option value="">Ohne KI</option>
-                  {v2027.intelligence.map((i) => <option key={i.id} value={i.id}>{i.name} ({eur(i.preis)})</option>)}
+                  {vAktiv.intelligence.map((i) => <option key={i.id} value={i.id}>{i.name} ({eur(i.preis)})</option>)}
                 </Sel>
               </Field>
               <label className="c15-km-check">
@@ -697,12 +802,12 @@ export function KaufmaennischKonsole({
             </div>
             <div className="c15-km-grid-wide">
               <div className="c15-km-box">
-                <Lab>Aktiv ({AKTUELLE_PREISVERSION})</Lab>
+                <Lab>Vergleich ({kalkVergleichAlt})</Lab>
                 <div className="c15-km-preis">{kalkAlt ? eur(kalkAlt.gesamt) : "—"}</div>
                 <div className="c15-km-meta">Tarif: {kalkAlt ? kalkAlt.tarif : "—"} · Bestandsschutz bleibt aktiv.</div>
               </div>
               <div className="c15-km-box c15-km-box--accent">
-                <Lab>Zielarchitektur ({PREISVERSION_2027})</Lab>
+                <Lab>Aktiv ({AKTUELLE_PREISVERSION})</Lab>
                 <div className="c15-km-preis">{kalkNeu ? eur(kalkNeu.gesamt) : "—"}</div>
                 <div className="c15-km-meta">
                   MRR-Differenz: {kalkAlt && kalkNeu ? eur(kalkNeu.gesamt - kalkAlt.gesamt) : "—"} · Jahreswert: {kalkNeu ? eur0(kalkNeu.gesamt * 12) : "—"}

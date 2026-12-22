@@ -545,7 +545,7 @@ html[data-v4-aktiv] body {
    Qualifikationen gestapelt, rechts Regelwerk), damit lange §-34a-Qualifikationsnamen bei 1440 px ungekürzt bleiben. */
 .c15-betrieb-raster {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -557,6 +557,18 @@ html[data-v4-aktiv] body {
 }
 .c15-betrieb-links .inp {
   min-width: 0;
+}
+.c15-bd-plus {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--v4-r-klein);
+  background: var(--v4-bg);
+  color: var(--v4-dim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
 }
 @media (max-width: 1100px) {
   .c15-betrieb-raster {

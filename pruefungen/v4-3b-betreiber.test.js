@@ -1064,10 +1064,65 @@ function ohneP272Betreiberdetail(datei, text) {
   return text.split(neu).length === 2 ? text.replace(neu, () => alt) : text;
 }
 
+function ohneP27AbnahmeBetreiberdetail(datei, text) {
+  if (datei !== "src/ansichten/betreiberdetail.jsx") return text;
+  let t = text;
+  const stellen = [
+    [`            {p.standortzuschlaege.posten.map((posten, i) => {
+              const istPauschale = typeof posten.menge === "number" && posten.personen === undefined;
+              return (
+              <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 9 }}>
+                <span style={{ width: 24, height: 24, borderRadius: "var(--v4-r-klein)", background: C.bg,
+                  color: C.dim, display: "flex", alignItems: "center", justifyContent: "center",
+                  fontSize: 11, fontWeight: 700 }}>+</span>
+                <span style={{ fontSize: 13.5, color: C.dim, flex: 1 }}>
+                  {istPauschale ? (posten.text || "Zusätzliche Standorte") : "Standort über dem Kontingent"}
+                  <span style={{ color: C.dimmer, ...NUM }}> · {istPauschale ? \`\${zahl(posten.menge)}×\` : \`\${zahl(posten.personen)} Personen\`}</span></span>
+                <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>{eur(posten.zuschlag)}</span>
+              </div>);
+            })}`,
+     `            {p.standortzuschlaege.posten.map((posten, i) => (
+              <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 9 }}>
+                <span style={{ width: 24, height: 24, borderRadius: "var(--v4-r-klein)", background: C.bg,
+                  color: C.dim, display: "flex", alignItems: "center", justifyContent: "center",
+                  fontSize: 11, fontWeight: 700 }}>+</span>
+                <span style={{ fontSize: 13.5, color: C.dim, flex: 1 }}>
+                  Standort über dem Kontingent
+                  <span style={{ color: C.dimmer, ...NUM }}> · {zahl(posten.personen)} Personen</span></span>
+                <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>{eur(posten.zuschlag)}</span>
+              </div>))}`],
+    [`                      {!nichtBerechnet && !frei && !enthalten && pk.angerechnet && (
+                        <span style={{ color: C.dimmer }}> · {pk.aufpreis} € − {pk.anrechnung} € Inklusanrechnung</span>)}
+                      {kuendigung && \` · gekündigt zum \${kuendigung.zum} (aktiv bis \${kuendigung.bis})\`}</span>
+                    <span style={{ fontSize: 13.5, minWidth: 76, flexShrink: 0, whiteSpace: "nowrap", textAlign: "right", ...NUM }}>
+                      {nichtBerechnet || frei || enthalten ? eur(0) : eur(pk.angerechnet ? pk.restbetrag : pk.aufpreis)}</span>`,
+     `                      {kuendigung && \` · gekündigt zum \${kuendigung.zum} (aktiv bis \${kuendigung.bis})\`}</span>
+                    <span style={{ fontSize: 13.5, minWidth: 76, flexShrink: 0, whiteSpace: "nowrap", textAlign: "right", ...NUM }}>
+                      {nichtBerechnet || frei || enthalten ? eur(0) : eur(pk.aufpreis)}</span>`],
+    [`            })}
+            {(p.rechnung ? p.rechnung.posten : [])
+              .filter((y) => ["betriebsleiter", "addon", "support", "intelligence", "creditZusatzpaket", "creditNachbuchung"].includes(y.art))
+              .map((zp, i) => (
+                <div key={\`\${zp.art}-\${zp.id || i}\`} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 9 }}>
+                  <span className="c15-bd-plus">+</span>
+                  <span style={{ fontSize: 13.5, color: C.dim, flex: 1 }}>
+                    {zp.text || zp.art}
+                    {zp.menge ? <span style={{ color: C.dimmer, ...NUM }}> · {zahl(zp.menge)}×</span> : null}</span>
+                  <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>{eur(zp.betrag)}</span>
+                </div>
+              ))}
+            <div style={{ marginTop: 16, paddingTop: 15, borderTop: \`1px solid \${C.lineSoft}\` }}>`,
+     `            })}
+            <div style={{ marginTop: 16, paddingTop: 15, borderTop: \`1px solid \${C.lineSoft}\` }}>`],
+  ];
+  for (const [neu, alt] of stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
+  return t;
+}
+
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
   let i = 0;
-  let t = ohneRaumZugaenge(datei, ohneFb316Pakete(datei, ohneFb610Betreiberdetail(datei, ohneFb609(datei, ohneFb606(datei, ohneNutzerablaeufe2(datei, ohneTelefonTeil7(datei, ohneW71Nachtrag(datei, ohneCr05VisNachtrag(datei, ohneFcP2Fb211(datei, ohneP272Betreiberdetail(datei, lies(datei)))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  let t = ohneRaumZugaenge(datei, ohneFb316Pakete(datei, ohneFb610Betreiberdetail(datei, ohneFb609(datei, ohneFb606(datei, ohneNutzerablaeufe2(datei, ohneTelefonTeil7(datei, ohneW71Nachtrag(datei, ohneCr05VisNachtrag(datei, ohneFcP2Fb211(datei, ohneP272Betreiberdetail(datei, ohneP27AbnahmeBetreiberdetail(datei, lies(datei))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const s = stellen[i++];
     if (!s || s.stufe !== stufe) return m;          // fällt unten über die Prüfsumme auf
     return `borderRadius: ${s.alt}`;

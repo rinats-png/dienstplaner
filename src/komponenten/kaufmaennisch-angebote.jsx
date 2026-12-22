@@ -8,7 +8,7 @@ import { Card, CardHead, Btn, Field, Inp, Sel, Pill, Leer, Lab } from "../ui/bau
 import { eur, eur0, zahl } from "../lib/format.js";
 import { fDatum, heute } from "../lib/datum.js";
 import { NUM } from "../ui/thema.js";
-import { AKTUELLE_PREISVERSION, PREISVERSION_2027, preisversion } from "../../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, PREISVERSIONEN, PREISVERSION_2027, preisversion } from "../../server/lib/preise.mjs";
 import "../crystal15/kaufmaennisch.css";
 
 const ANGEBOT_STATUS_META = Object.freeze({
@@ -17,6 +17,7 @@ const ANGEBOT_STATUS_META = Object.freeze({
   angenommen: { label: "Angenommen", tone: "ok" },
   abgelehnt: { label: "Abgelehnt", tone: "danger" },
   abgelaufen: { label: "Abgelaufen", tone: "warn" },
+  archiviert: { label: "Archiviert", tone: "neutral" },
 });
 
 const plusTage = (isoTag, tage) => {
@@ -351,8 +352,11 @@ export function KaufmaennischAngebote({
                   }));
                 }}
               >
-                <option value={PREISVERSION_2027}>{PREISVERSION_2027} (Zielarchitektur 2027)</option>
-                <option value={AKTUELLE_PREISVERSION}>{AKTUELLE_PREISVERSION} (aktuell aktiv)</option>
+                {[...new Set([AKTUELLE_PREISVERSION, ...Object.keys(PREISVERSIONEN).sort().reverse()])].map((vid) => (
+                  <option key={vid} value={vid}>
+                    {vid}{vid === AKTUELLE_PREISVERSION ? " (aktuell aktiv)" : " (historisch)"}
+                  </option>
+                ))}
               </Sel>
             </Field>
             {alleMandanten.length > 0 && (
@@ -366,6 +370,20 @@ export function KaufmaennischAngebote({
                     setMandantName(m.name);
                     setMandantRaum(m.raum || "");
                     setTitel(`Angebot ${m.name}`);
+                    const stListe = Array.isArray(m.standortPersonen) && m.standortPersonen.length
+                      ? m.standortPersonen
+                      : Array.from(
+                          { length: Math.max(1, Number(m.standorte) || 1) },
+                          (_, i) => (i === 0 ? Math.max(1, Number(m.aktiveMa) || 25) : 0),
+                        );
+                    setKonfig((k) => ({
+                      ...k,
+                      tarif: pv.tarife.some((t) => t.id === m.tarif) ? m.tarif : k.tarif,
+                      aktiveMitarbeiter: typeof m.aktiveMa === "number" ? m.aktiveMa : k.aktiveMitarbeiter,
+                      planer: Math.max(1, Number(m.planer) || 1),
+                      standortPersonen: stListe,
+                      pakete: Array.isArray(m.pakete) ? m.pakete.filter((pid) => Object.hasOwn(pv.pakete, pid)) : k.pakete,
+                    }));
                   }}
                 >
                   <option value="">— manuell —</option>
@@ -554,36 +572,34 @@ export function KaufmaennischAngebote({
             </div>
           </div>
 
-          <div className="c15-km-grid-wide">
-            {pv.einrichtung && (
-              <div className="c15-km-box">
-                <Lab>Einrichtung &amp; Onboarding (§ 20, einmalig)</Lab>
-                <Sel value={konfig.einrichtung || "selbst"} onChange={(e) => setKonfig((k) => ({ ...k, einrichtung: e.target.value }))}>
-                  {Object.entries(pv.einrichtung).filter(([, val]) => typeof val === "number").map(([ek, val]) => (
-                    <option key={ek} value={ek}>{paketLabel(ek)} ({eur(val)})</option>
-                  ))}
-                </Sel>
+          {pv.einrichtung && (
+            <div className="c15-km-box">
+              <Lab>Einrichtung &amp; Onboarding (§ 20, einmalig)</Lab>
+              <Sel value={konfig.einrichtung || "selbst"} onChange={(e) => setKonfig((k) => ({ ...k, einrichtung: e.target.value }))}>
+                {Object.entries(pv.einrichtung).filter(([, val]) => typeof val === "number").map(([ek, val]) => (
+                  <option key={ek} value={ek}>{paketLabel(ek)} ({eur(val)})</option>
+                ))}
+              </Sel>
+            </div>
+          )}
+          {serviceListe.length > 0 && (
+            <div className="c15-km-box">
+              <Lab>Migration &amp; Dienstleistungen (§ 21, einmalig)</Lab>
+              <div className="c15-km-grid">
+                {serviceListe.filter((sv) => typeof sv.preis === "number").map((sv) => (
+                  <Field key={sv.id} label={`${sv.name} (${eur(sv.preis)}/${sv.einheit || "pauschal"})`}>
+                    <Inp
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={(konfig.services || []).find((x) => x.id === sv.id)?.menge || 0}
+                      onChange={(e) => serviceMengeSetzen(sv.id, e.target.value)}
+                    />
+                  </Field>
+                ))}
               </div>
-            )}
-            {serviceListe.length > 0 && (
-              <div className="c15-km-box">
-                <Lab>Migration &amp; Dienstleistungen (§ 21, einmalig)</Lab>
-                <div className="c15-km-grid">
-                  {serviceListe.filter((sv) => typeof sv.preis === "number").map((sv) => (
-                    <Field key={sv.id} label={`${sv.name} (${eur(sv.preis)}/${sv.einheit || "pauschal"})`}>
-                      <Inp
-                        type="number"
-                        min={0}
-                        max={100}
-                        value={(konfig.services || []).find((x) => x.id === sv.id)?.menge || 0}
-                        onChange={(e) => serviceMengeSetzen(sv.id, e.target.value)}
-                      />
-                    </Field>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
+            </div>
+          )}
 
           <div className="c15-km-box">
             <div className="c15-km-zeile">
