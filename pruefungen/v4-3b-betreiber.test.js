@@ -1183,10 +1183,38 @@ function ohneW12PilotModus(datei, text) {
   return t;
 }
 
+function ohneW4W5PaketeAlias(datei, text) {
+  let t = text;
+  if (datei === "src/ansichten/pakete.jsx") {
+    const stellen = [
+      [`import { kanonischesPaket, paketKuendigung, paketGekuendigtZum } from "../../server/lib/paketstand.mjs";`,
+       `import { paketKuendigung, paketGekuendigtZum } from "../../server/lib/paketstand.mjs";`],
+      [`{(x.pakete || []).length ? [...new Set((x.pakete || []).map((p) => paketVon(p).name))].join(", ") : "nur Kern"}`,
+       `{(x.pakete || []).length ? (x.pakete || []).map((p) => paketVon(p).name).join(", ") : "nur Kern"}`],
+      [`              const anAliase = (m.pakete || []).filter((id) => kanonischesPaket(id) === p.id);
+              const an = p.pflicht || anAliase.length > 0;`,
+       `              const an = p.pflicht || (m.pakete || []).includes(p.id);`],
+      [`              const pkObj = m.preisgestaltung && typeof m.preisgestaltung === "object"
+                && m.preisgestaltung.paketKuendigungen && typeof m.preisgestaltung.paketKuendigungen === "object"
+                ? m.preisgestaltung.paketKuendigungen
+                : null;
+              const kuendigungKey = (pkObj && Object.keys(pkObj).find((k) => kanonischesPaket(k) === p.id && paketKuendigung(m, k)))
+                || anAliase.find((id) => paketKuendigung(m, id))
+                || p.id;
+              const kuendigung = !p.pflicht && an ? paketKuendigung(m, kuendigungKey) : null;
+              const kuendigungRuecknehmbar = !!kuendigung && !paketGekuendigtZum(m, kuendigungKey, paketTag());`,
+       `              const kuendigung = !p.pflicht && an ? paketKuendigung(m, p.id) : null;
+              const kuendigungRuecknehmbar = !!kuendigung && !paketGekuendigtZum(m, p.id, paketTag());`],
+    ];
+    for (const [neu, alt] of stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
+  }
+  return t;
+}
+
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
   let i = 0;
-  let t = ohneRaumZugaenge(datei, ohneFb316Pakete(datei, ohneFb610Betreiberdetail(datei, ohneFb609(datei, ohneFb606(datei, ohneNutzerablaeufe2(datei, ohneTelefonTeil7(datei, ohneW71Nachtrag(datei, ohneCr05VisNachtrag(datei, ohneFcP2Fb211(datei, ohneP272Betreiberdetail(datei, ohneP27AbnahmeBetreiberdetail(datei, ohneW12PilotModus(datei, lies(datei)))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  let t = ohneRaumZugaenge(datei, ohneFb316Pakete(datei, ohneFb610Betreiberdetail(datei, ohneFb609(datei, ohneFb606(datei, ohneNutzerablaeufe2(datei, ohneTelefonTeil7(datei, ohneW71Nachtrag(datei, ohneCr05VisNachtrag(datei, ohneFcP2Fb211(datei, ohneP272Betreiberdetail(datei, ohneP27AbnahmeBetreiberdetail(datei, ohneW4W5PaketeAlias(datei, ohneW12PilotModus(datei, lies(datei))))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const s = stellen[i++];
     if (!s || s.stufe !== stufe) return m;          // fällt unten über die Prüfsumme auf
     return `borderRadius: ${s.alt}`;
