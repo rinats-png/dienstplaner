@@ -327,7 +327,9 @@ describe("D2. Wächter: nur bekannte Module lesen Zuordnungen und Modelldefiniti
       && r !== "server/lib/engine/dienstmodell-simulator.mjs"), "src/app/feldbezeichnungen.js",
       /* W2 (Tarifempfehlung): tarifempfehlung.mjs nimmt nur einen Beratungs-Eingabeparameter eingabe.schichtmodelle (Textliste)
          entgegen — es liest oder schreibt nie das Mandantenfeld betrieb.schichtmodelle. */
-      "server/lib/tarifempfehlung.mjs"];
+      "server/lib/tarifempfehlung.mjs",
+      /* W13 (§ 19 Support-Lesezugriff): supportzugriff.mjs projiziert ausschließlich { id, name, aktiv } rein lesend in planstruktur. */
+      "server/lib/supportzugriff.mjs"];
     const treffer = [...dateien("server"), ...dateien("src")]
       .filter((r) => /\.schichtmodelle\b|["'`]schichtmodelle["'`]|\bschichtmodelle\s*:|\bMODELLE_FELD\b/.test(readFileSync(path.join(wurzel, r), "utf8")));
     expect(treffer.sort()).toEqual([...MODELL_ERLAUBT].sort());

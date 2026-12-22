@@ -363,18 +363,18 @@ describe("Betreiber-Handler (5 Routen, 2FA-Pflicht, Herkunft, no-store)", () => 
     const beenden = vi.fn(async () => {});
     const basisDeps = { store: s.store, dienst: s.dienst, bremsePruefen: false, sitzungBeendenFn: beenden };
 
-    expect((await kiLoeschkontrolleBehandeln(req(KI_LOESCHKONTROLLE_BASIS), { ...basisDeps, sitzungLesen: async () => ({ sitzung: null }) })).status).toBe(401);
-    expect((await kiLoeschkontrolleBehandeln(req(KI_LOESCHKONTROLLE_BASIS), { ...basisDeps, sitzungLesen: async () => ({ sitzung: { rolle: "leitung", zweifaktor: true } }) })).status).toBe(403);
-    expect((await kiLoeschkontrolleBehandeln(req(KI_LOESCHKONTROLLE_BASIS), { ...basisDeps, sitzungLesen: async () => ({ sitzung: { rolle: "betreiber", demo: true, zweifaktor: true } }) })).status).toBe(403);
+    expect((await kiLoeschkontrolleBehandeln(req(KI_LOESCHKONTROLLE_BASIS), { ...basisDeps, sitzungPruefen: async () => ({ sitzung: null }) })).status).toBe(401);
+    expect((await kiLoeschkontrolleBehandeln(req(KI_LOESCHKONTROLLE_BASIS), { ...basisDeps, sitzungPruefen: async () => ({ sitzung: { rolle: "leitung", zweifaktor: true } }) })).status).toBe(403);
+    expect((await kiLoeschkontrolleBehandeln(req(KI_LOESCHKONTROLLE_BASIS), { ...basisDeps, sitzungPruefen: async () => ({ sitzung: { rolle: "betreiber", demo: true, zweifaktor: true } }) })).status).toBe(403);
 
-    const ohne2fa = await kiLoeschkontrolleBehandeln(req(KI_LOESCHKONTROLLE_BASIS), { ...basisDeps, sitzungLesen: async () => ({ sitzung: { rolle: "betreiber", zweifaktor: false } }) });
+    const ohne2fa = await kiLoeschkontrolleBehandeln(req(KI_LOESCHKONTROLLE_BASIS), { ...basisDeps, sitzungPruefen: async () => ({ sitzung: { rolle: "betreiber", zweifaktor: false } }) });
     expect(ohne2fa.status).toBe(401);
     expect((await ohne2fa.json()).zweifaktor).toBe("neu-anmelden");
     expect(beenden).toHaveBeenCalledTimes(1);
 
     const fremdOrigin = await kiLoeschkontrolleBehandeln(
       req(`${KI_LOESCHKONTROLLE_BASIS}/anfrage-dokumentieren`, { methode: "POST", body: {}, origin: "https://evil.example" }),
-      { ...basisDeps, sitzungLesen: async () => ({ sitzung: { rolle: "betreiber", zweifaktor: true } }) },
+      { ...basisDeps, sitzungPruefen: async () => ({ sitzung: { rolle: "betreiber", zweifaktor: true } }) },
     );
     expect(fremdOrigin.status).toBe(403);
   });
@@ -388,7 +388,7 @@ describe("Betreiber-Handler (5 Routen, 2FA-Pflicht, Herkunft, no-store)", () => 
       store: s.store,
       dienst: s.dienst,
       bremsePruefen: false,
-      sitzungLesen: async () => ({ sitzung: { rolle: "betreiber", zweifaktor: true } }),
+      sitzungPruefen: async () => ({ sitzung: { rolle: "betreiber", zweifaktor: true } }),
     };
 
     const r1 = await kiLoeschkontrolleBehandeln(req(`${KI_LOESCHKONTROLLE_BASIS}?filter=tag7_ueberfaellig`), deps);
@@ -564,14 +564,14 @@ describe("Review-Fixes d0f4da09 (Blocker #2, Medium #3-#7, Minors)", () => {
     ];
     for (const [pfad, methode, body] of routen) {
       const basis = { store: s.store, dienst: s.dienst, bremsePruefen: false, sitzungBeendenFn: async () => {} };
-      expect((await kiLoeschkontrolleBehandeln(mkReq(pfad, methode, body), { ...basis, sitzungLesen: async () => ({ sitzung: null }) })).status, pfad).toBe(401);
-      expect((await kiLoeschkontrolleBehandeln(mkReq(pfad, methode, body), { ...basis, sitzungLesen: async () => ({ sitzung: { rolle: "betreiber", zweifaktor: false } }) })).status, pfad).toBe(401);
-      expect((await kiLoeschkontrolleBehandeln(mkReq(pfad, methode, body), { ...basis, sitzungLesen: async () => ({ sitzung: { rolle: "betreiber" } }) })).status, pfad).toBe(401);
-      expect((await kiLoeschkontrolleBehandeln(mkReq(pfad, methode, body), { ...basis, sitzungLesen: async () => ({ sitzung: { rolle: "leitung", zweifaktor: true } }) })).status, pfad).toBe(403);
-      expect((await kiLoeschkontrolleBehandeln(mkReq(pfad, methode, body), { ...basis, sitzungLesen: async () => ({ sitzung: { rolle: "betreiber", nurSicherung: true, zweifaktor: true } }) })).status, pfad).toBe(403);
-      expect((await kiLoeschkontrolleBehandeln(mkReq(pfad, methode, body), { ...basis, sitzungLesen: async () => ({ sitzung: { rolle: "betreiber", intelligence: true, zweifaktor: true } }) })).status, pfad).toBe(403);
+      expect((await kiLoeschkontrolleBehandeln(mkReq(pfad, methode, body), { ...basis, sitzungPruefen: async () => ({ sitzung: null }) })).status, pfad).toBe(401);
+      expect((await kiLoeschkontrolleBehandeln(mkReq(pfad, methode, body), { ...basis, sitzungPruefen: async () => ({ sitzung: { rolle: "betreiber", zweifaktor: false } }) })).status, pfad).toBe(401);
+      expect((await kiLoeschkontrolleBehandeln(mkReq(pfad, methode, body), { ...basis, sitzungPruefen: async () => ({ sitzung: { rolle: "betreiber" } }) })).status, pfad).toBe(401);
+      expect((await kiLoeschkontrolleBehandeln(mkReq(pfad, methode, body), { ...basis, sitzungPruefen: async () => ({ sitzung: { rolle: "leitung", zweifaktor: true } }) })).status, pfad).toBe(403);
+      expect((await kiLoeschkontrolleBehandeln(mkReq(pfad, methode, body), { ...basis, sitzungPruefen: async () => ({ sitzung: { rolle: "betreiber", nurSicherung: true, zweifaktor: true } }) })).status, pfad).toBe(403);
+      expect((await kiLoeschkontrolleBehandeln(mkReq(pfad, methode, body), { ...basis, sitzungPruefen: async () => ({ sitzung: { rolle: "betreiber", intelligence: true, zweifaktor: true } }) })).status, pfad).toBe(403);
     }
-    const adminDeps = { store: s.store, dienst: s.dienst, bremsePruefen: false, sitzungLesen: async () => ({ sitzung: { rolle: "betreiber", zweifaktor: true } }) };
+    const adminDeps = { store: s.store, dienst: s.dienst, bremsePruefen: false, sitzungPruefen: async () => ({ sitzung: { rolle: "betreiber", zweifaktor: true } }) };
     expect((await kiLoeschkontrolleBehandeln(mkReq(`${KI_LOESCHKONTROLLE_BASIS}/anfrage-dokumentieren`, "POST", { vorgangId: "lk-vorgang-0001", erwarteteNr: 1, rolle: "system" }), adminDeps)).status).toBe(400);
     expect((await kiLoeschkontrolleBehandeln(mkReq(`${KI_LOESCHKONTROLLE_BASIS}/export?format=`, "GET"), adminDeps)).status).toBe(400);
   });
@@ -703,7 +703,7 @@ describe("Review-Fixes d0f4da09 (Blocker #2, Medium #3-#7, Minors)", () => {
         store: sharedStore,
         dienst: d1,
         bremsePruefen: false,
-        sitzungLesen: async () => ({ sitzung: { rolle: "betreiber", zweifaktor: false } }),
+        sitzungPruefen: async () => ({ sitzung: { rolle: "betreiber", zweifaktor: false } }),
         sitzungBeendenFn: async () => { throw new Error("Store down"); },
       },
     );

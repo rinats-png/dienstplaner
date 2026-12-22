@@ -67,7 +67,7 @@ function dienstAus(deps) {
 
 async function betreiberPruefen(req, deps) {
   const store = (deps && deps.sitzungStore) || (deps && deps.store) || getStore({ name: "centric", consistency: "strong" });
-  const lesen = (deps && deps.sitzungLesen) || ((r) => arbeitssitzungLesen(r, { store }));
+  const lesen = (deps && deps.sitzungPruefen) || ((r) => arbeitssitzungLesen(r, { store }));
   const beenden = (deps && deps.sitzungBeendenFn) || sitzungBeenden;
   const ergebnis = await lesen(req);
   const s = ergebnis && ergebnis.sitzung;
