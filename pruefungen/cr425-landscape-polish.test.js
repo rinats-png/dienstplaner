@@ -41,6 +41,8 @@ describe("CR425 Landscape Polish — CSS-Cluster (P1-1, P1-2, P1-3, P1-6, P1-7, 
     // P1-2
     expect(block).toContain(":root[data-v4-app] .blatt .btn-quiet");
     expect(block).toContain("position: sticky;");
+    expect(block).toContain("padding: 14px 16px !important;");
+    expect(block).toContain(".blatt:has(> div:last-child > .btn-quiet) {\n    padding-bottom: 0 !important;");
     expect(block).toContain("min-height: 36px;");
     expect(block).toContain("opacity: 0.72 !important;");
     // P1-3
@@ -53,6 +55,7 @@ describe("CR425 Landscape Polish — CSS-Cluster (P1-1, P1-2, P1-3, P1-6, P1-7, 
     expect(block).toContain("table.raster-stapel.lohn-editor-tabelle");
     // P1-7
     expect(block).toContain("::-webkit-details-marker");
+    expect(block).toContain("display: flex;");
     expect(block).toContain("details[data-urlaubsfristen] > summary");
     expect(block).toContain("[data-faktor-nachher] details > summary");
   });
@@ -106,6 +109,13 @@ describe("CR425 Landscape Polish — Produktlogik & Markup (P1-4, P1-5, P1-7, P1
     })));
     expect(regel).toContain("Einteilung am 22.12.2026 nicht möglich");
     expect(regel).not.toContain("2026-12-22");
+
+    const isoZeit = text(renderToStaticMarkup(h(NichtGespeichert, {
+      lage: { art: "server", text: "Stand 2026-12-22T09:00:00.000Z am 2026-12-22" }, melde() {}, aufGeloest() {},
+    })));
+    expect(isoZeit).toContain("2026-12-22T09:00:00.000Z");
+    expect(isoZeit).toContain("am 22.12.2026");
+    expect(isoZeit).not.toContain("22.12.2026T09:00");
   });
 
   it("P1-4.3: aushangHtml formatiert ISO-UTC-Freigabezeitpunkt auf Europe/Berlin statt Roh-ISO", () => {
@@ -152,6 +162,12 @@ describe("CR425 Landscape Polish — Produktlogik & Markup (P1-4, P1-5, P1-7, P1
 
     const mMitRev = { ...mOhneRev, monatsabschluss: { "2026-12": { ...mOhneRev.monatsabschluss["2026-12"], kontoVeraltet: [{ durch: "2026-11", revision: 3 }] } } };
     expect(kontoVeraltetZeilen(mMitRev, "2026-12")[0]).toContain("(Revision 3)");
+    for (const bad of ["", " ", false, []]) {
+      const mBad = { ...mOhneRev, monatsabschluss: { "2026-12": { ...mOhneRev.monatsabschluss["2026-12"], kontoVeraltet: [{ durch: "2026-11", revision: bad }] } } };
+      expect(kontoVeraltetZeilen(mBad, "2026-12")[0]).not.toContain("(Revision");
+      expect(text(renderToStaticMarkup(h(Monatsabschluss, { sitz: { ...sitz, mandant: mBad }, ym: "2026-12", akt: {} })))).not.toContain("(Revision");
+      expect(text(renderToStaticMarkup(h(MonatsKorrektur, { sitz: { ...sitz, mandant: mBad }, ym: "2026-12", akt: { monatKorrektur: async () => {} } })))).not.toContain("(Revision");
+    }
     const sitzMitRev = { ...sitz, mandant: mMitRev };
     expect(text(renderToStaticMarkup(h(Monatsabschluss, { sitz: sitzMitRev, ym: "2026-12", akt: {} })))).toContain("November 2026 korrigiert (Revision 3)");
     expect(text(renderToStaticMarkup(h(MonatsKorrektur, { sitz: sitzMitRev, ym: "2026-12", akt: { monatKorrektur: async () => {} } })))).toContain("November 2026 korrigiert (Revision 3)");

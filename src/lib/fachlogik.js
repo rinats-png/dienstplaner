@@ -4671,7 +4671,7 @@ export function kontoVeraltetZeilen(m, ym) {
   const v = e && Array.isArray(e.kontoVeraltet) ? e.kontoVeraltet : [];
   return v.map((x) => {
     const [j, mo] = String(x.durch).split("-");
-    const rev = x.revision != null && Number.isFinite(Number(x.revision)) ? ` (Revision ${x.revision})` : "";
+    const rev = x.revision != null && typeof x.revision !== "boolean" && String(x.revision).trim() !== "" && Number.isFinite(Number(x.revision)) ? ` (Revision ${x.revision})` : "";
     return `HINWEIS: ${KONTO_VERALTET_TEXT}: ${MON[Number(mo) - 1] || x.durch} ${j || ""} wurde nach diesem Export korrigiert${rev}. `
       + "Die Mehrarbeit (Kontostand) dieses Monats stimmt nicht mehr; eine Korrekturrevision dieses Monats rechnet sie neu.";
   });

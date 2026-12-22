@@ -220,7 +220,7 @@ export const SPEICHERLAGE = {
 };
 
 /** ISO-Daten (JJJJ-MM-TT) für die Anzeige in deutsche Schreibweise (TT.MM.JJJJ) übersetzen. */
-const isoDatumDeutsch = (s) => String(s || "").replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, "$3.$2.$1");
+const isoDatumDeutsch = (s) => String(s || "").replace(/\b(\d{4})-(\d{2})-(\d{2})\b(?!T\d{2}:)/g, "$3.$2.$1");
 
 /** Bekannte technische Fehlerkennungen für die lesbare Anzeige übersetzen (Rohwert bleibt im Support-Link). */
 const LAGE_TEXT_KARTE = {

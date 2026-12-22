@@ -17,7 +17,7 @@ const NACHTRAG = Object.freeze({
   "src/ansichten/speicherlage.jsx": Object.freeze([
     Object.freeze([
       '/** ISO-Daten (JJJJ-MM-TT) für die Anzeige in deutsche Schreibweise (TT.MM.JJJJ) übersetzen. */\n'
-      + 'const isoDatumDeutsch = (s) => String(s || "").replace(/\\b(\\d{4})-(\\d{2})-(\\d{2})\\b/g, "$3.$2.$1");\n\n'
+      + 'const isoDatumDeutsch = (s) => String(s || "").replace(/\\b(\\d{4})-(\\d{2})-(\\d{2})\\b(?!T\\d{2}:)/g, "$3.$2.$1");\n\n'
       + '/** Bekannte technische Fehlerkennungen für die lesbare Anzeige übersetzen (Rohwert bleibt im Support-Link). */\n'
       + 'const LAGE_TEXT_KARTE = {\n'
       + '  "nicht-angemeldet": "Sitzung nicht angemeldet",\n'

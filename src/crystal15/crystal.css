@@ -1091,7 +1091,10 @@ html[data-v4-aktiv] input[type="checkbox"],
     padding-bottom: 12px;
   }
   :root[data-v4-app] [role="dialog"][aria-modal="true"]:has(> .blatt) > .blatt {
-    padding: 14px 16px 0 !important;
+    padding: 14px 16px !important;
+  }
+  :root[data-v4-app] [role="dialog"][aria-modal="true"]:has(> .blatt) > .blatt:has(> div:last-child > .btn-quiet) {
+    padding-bottom: 0 !important;
   }
   :root[data-v4-app] [role="dialog"][aria-modal="true"]:has(> .blatt) > .blatt .karte {
     padding: 9px 12px !important;
@@ -1220,7 +1223,7 @@ html[data-v4-aktiv] input[type="checkbox"],
   [data-faktor-nachher] details > summary
 ) {
   list-style: none;
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
 }

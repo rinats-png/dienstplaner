@@ -95,7 +95,7 @@ export function Monatsabschluss({ sitz, ym, akt }) {
         {exportiert && e.lohnexport.ohneZweiteFreigabe === true && <span data-vermerk="ohne-zweite-freigabe" style={{ fontSize: 12.5, color: C.warn }}>{OHNE_ZWEITE_FREIGABE_TEXT}</span>}
         {/* W9-Lohn 7: vom Server gesetzt (nur mit Schalter) — die eigene Korrekturrevision rechnet das Konto neu. */}
         {e && Array.isArray(e.kontoVeraltet) && e.kontoVeraltet.length > 0 && <span data-vermerk="konto-veraltet" style={{ fontSize: 12.5, color: C.warn }}>
-          {KONTO_VERALTET_TEXT}: {e.kontoVeraltet.map((x) => `${monatText(x.durch)} korrigiert${x.revision != null && Number.isFinite(Number(x.revision)) ? ` (Revision ${x.revision})` : ""}`).join(", ")} — bitte Korrektur dieses Monats beginnen</span>}
+          {KONTO_VERALTET_TEXT}: {e.kontoVeraltet.map((x) => `${monatText(x.durch)} korrigiert${x.revision != null && typeof x.revision !== "boolean" && String(x.revision).trim() !== "" && Number.isFinite(Number(x.revision)) ? ` (Revision ${x.revision})` : ""}`).join(", ")} — bitte Korrektur dieses Monats beginnen</span>}
       </div>
       <VeralteteFolgemonate m={m} />
       {exportiert && <div style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>
