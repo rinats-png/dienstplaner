@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pythonFinden, bauModus, PYTHON_FEHLT_TEXT, websiteBauen, seitenDateien, WEBSITE_QUELLE } from "../e2e/website.mjs";
 import { V4_FARBEN, V4_CRYSTAL } from "../src/v4/tokens.js";
-import { passenderTarif } from "../server/lib/preise.mjs";
+import { passenderTarif, preisRechnen } from "../server/lib/preise.mjs";
 
 const entitaeten = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": " ", "&#x27;": "'" };
 const ent = (s) => s.replace(/&(amp|lt|gt|quot|nbsp|#39|#x27);/g, (m) => entitaeten[m]);
@@ -72,9 +72,9 @@ const Z5_TEXT_SHA = {
   "kontakt.html": "7c81e335956077ca3c90a62b524638eed841ce62f2d2fb27261bb8bc84864d8f",
   "sicherheit.html": "615491c9264314bbf00e9d9e4ead893b4ebeb84d50a737c269716c8ce38ab1b7",
   "wissen.html": "5780608a0abcc53d605af1a415ea234fbfde48bf982bf1728cbe34779da9ba15",
-  "preise.html": "f84b1ae98d4a8b77a1532a2f50d57a7d275fba311a75c6e544f9f5c9af5aad1d",
+  "preise.html": "a6ee2908f45ee4b0346364e7bc0353f31b54a6779aa47493316cd8ec0966b554",
   "branchen.html": "c8d5ef062338f0cf41d44a97214cb6ddd993bb942651add99bcbb44f3cb87ddc",
-  "faq.html": "1c22d4c5f35dbb6008aea82a3c5cf443d8472bdac914efa7068cdb2d78282cea",
+  "faq.html": "93095ac9fc2379baccc56103330e6563e1f6ec8c8befc05a7a43285ccb0f13f7",
   "404.html": "90429db0b49fbb0923a4eb0e3d64a0d0f097b0d2223186a6eee91dbc9e57759e",
 };
 const RECHNER = {
@@ -183,6 +183,44 @@ describe("website-crystal: Preisrechner und Preisquelle", () => {
       expect(R.preisFuer(R.passendeStufe(2, [20]), 2, [20], [], [], 1, { intelPreis: 199 }).gesamt).toBe(288);
       expect(R.preisFuer(R.passendeStufe(2, [20]), 2, [20], [], [], 1, { zahlweise: "jahr" }).jahresGesamt).toBe(961.2);
       expect(R.preisFuer(R.passendeStufe(2, [20]), 2, [20], [], [], 1, { zahlweise: "jahr", intelPreis: 19 }).gesamt).toBe(99.1);
+      /* 50/51/55/56 Wachstumsschutz-/Klärungsgrenzen auf Basis + 501 auf Corporate (wachstum === false && kontakt === true) */
+      const basisStufe = R.STUFEN.find((s) => s.id === "basis");
+      const b50 = R.preisFuer(basisStufe, 2, [50], [], [], 1);
+      const b51 = R.preisFuer(basisStufe, 2, [51], [], [], 1);
+      const b55 = R.preisFuer(basisStufe, 2, [55], [], [], 1);
+      const b56 = R.preisFuer(basisStufe, 2, [56], [], [], 1);
+      expect([b50.freiMA, b50.wachstum, b50.klaerung, b50.kontakt]).toEqual([0, false, false, false]);
+      expect([b51.freiMA, b51.wachstum, b51.klaerung, b51.kontakt]).toEqual([0, true, false, false]);
+      expect([b55.freiMA, b55.wachstum, b55.klaerung, b55.kontakt]).toEqual([0, true, false, false]);
+      expect([b56.freiMA, b56.wachstum, b56.klaerung, b56.kontakt]).toEqual([0, false, true, false]);
+      const c501 = R.preisFuer(R.passendeStufe(2, [501]), 2, [501], [], [], 1);
+      expect([c501.wachstum, c501.klaerung, c501.kontakt]).toEqual([false, false, true]);
+      /* Zusatz-Planer & Zusatz-BL Parität zu preisRechnen("2026-12-21", ...) */
+      const webPlBl = R.preisFuer(basisStufe, 4, [20], [], [], 3);
+      const srvPlBl = preisRechnen("2026-12-21", { tarif: "basis", planer: 4, betriebsleiter: 3, standortPersonen: [20] });
+      expect([webPlBl.zusatzPlaner, webPlBl.zusatzBL, webPlBl.gesamt]).toEqual([2, 2, srvPlBl.gesamt]);
+      /* Premium-Support (149 €) ist bei Jahresvorauszahlung rabattfähig (14,90 €/Mon.), Einrichtung (199 €) nicht */
+      const webSupJahr = R.preisFuer(basisStufe, 2, [20], [], [], 1, { supportPreis: 149, einrichtungPreis: 199, zahlweise: "jahr" });
+      const srvSupJahr = preisRechnen("2026-12-21", {
+        tarif: "basis", planer: 2, betriebsleiter: 1, standortPersonen: [20],
+        support: "premium", einmalig: [{ art: "einrichtung", betrag: 199 }], zahlweise: "jahr",
+      });
+      expect(webSupJahr.support).toBe(149);
+      expect(webSupJahr.einrichtung).toBe(199);
+      expect(webSupJahr.rabatt).toBe(23.8);
+      expect(webSupJahr.rabatt).toBe(srvSupJahr.rabatt.betrag);
+      expect(webSupJahr.gesamt).toBe(214.2);
+      expect(webSupJahr.gesamt).toBe(srvSupJahr.gesamt - srvSupJahr.festbetrag);
+      /* Klinik + Pflege Doppelzählungs-Schutz gegen preisRechnen("2026-12-21", ...) */
+      const entStufe = R.passendeStufe(4, [200]);
+      const webKp = R.preisFuer(entStufe, 4, [200], [{ id: "klinik", preis: 149 }, { id: "pflege", preis: 49 }], [], 1);
+      const srvKp = preisRechnen("2026-12-21", { tarif: "enterprise", planer: 4, betriebsleiter: 1, standortPersonen: [200], pakete: ["klinik", "pflege"] });
+      expect(webKp.pakete.enthalten.map((x) => x.id)).toEqual(["pflege"]);
+      expect(webKp.gesamt).toBe(srvKp.gesamt);
+      const webKps = R.preisFuer(entStufe, 4, [200], [{ id: "klinik", preis: 149 }, { id: "pflege", preis: 49 }, { id: "sicherheit", preis: 99 }], [], 1);
+      const srvKps = preisRechnen("2026-12-21", { tarif: "enterprise", planer: 4, betriebsleiter: 1, standortPersonen: [200], pakete: ["klinik", "pflege", "sicherheit"] });
+      expect(webKps.pakete.enthalten.map((x) => x.id)).toEqual(["pflege"]);
+      expect(webKps.gesamt).toBe(srvKps.gesamt);
       expect(js).toMatch(/if \(r\.kontakt\) \{\s*elZeilen\.innerHTML = "";\s*elZeilen\.hidden = true;/);
       expect(js).toContain('elStufePraefix.textContent = r.kontakt ? "" : "Stufe ";');
       const funkt = lesen(w, "funktionen.html");

@@ -13,7 +13,6 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
-  AKTUELLE_PREISVERSION,
   PREISVERSION_1211,
   PREISVERSION_1219,
   jahresUpgradeDifferenzBerechnen,

@@ -719,12 +719,18 @@ export async function auswirkungsUebersicht(store, versionId, { mandanten = [] }
   if (!ziel) throw new Error(`Unbekannte Preisversion: ${versionId}`);
 
   const aktivInfo = await store.get(PREISVERWALTUNG_AKTIV_KEY, { type: "json" });
-  const aktivId = typeof aktivInfo === "string" ? aktivInfo : aktivInfo?.versionId;
-  const alt = aktivId && Object.hasOwn(versionen, aktivId)
-    ? versionen[aktivId].daten
-    : (aktivId && Object.hasOwn(PREISVERSIONEN, aktivId)
-      ? PREISVERSIONEN[aktivId]
-      : PREISVERSIONEN[AKTUELLE_PREISVERSION]);
+  let alt;
+  if (aktivInfo === null || aktivInfo === undefined) {
+    alt = PREISVERSIONEN[AKTUELLE_PREISVERSION];
+  } else {
+    if (typeof aktivInfo !== "object" || Array.isArray(aktivInfo) || typeof aktivInfo.versionId !== "string" || !aktivInfo.versionId) {
+      throw new Error("Ungültige aktive Preisversion im Speicher.");
+    }
+    alt = Object.hasOwn(versionen, aktivInfo.versionId)
+      ? versionen[aktivInfo.versionId].daten
+      : (Object.hasOwn(PREISVERSIONEN, aktivInfo.versionId) ? PREISVERSIONEN[aktivInfo.versionId] : null);
+    if (!alt) throw new Error(`Unbekannte aktive Preisversion: ${aktivInfo.versionId}`);
+  }
 
   const vergleiche = [];
   const diffEintrag = (produkt, a, n) => {

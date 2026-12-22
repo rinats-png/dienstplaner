@@ -10,7 +10,7 @@ import { LinienDiagramm } from "../ui/diagramme.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { paketAnzeige, leistungenAnzeige } from "../stufen.js";
-import { AKTUELLE_PREISVERSION, preisversionFuer } from "../../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, preisversion, preisversionFuer } from "../../server/lib/preise.mjs";
 import { nachlassProzentText } from "../preisgestaltung.js";
 import { StandorteSpiegel } from "../ansichten/standortespiegel.jsx";
 import { Balken } from "../ui/leisten.jsx";
@@ -405,7 +405,7 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
                   <Balken ist={Math.min(ist, inkl)} soll={inkl} tone={zusatz > 0 ? "warn" : "ok"} />
                   {l === "Planer-Zugänge" && p.planerZaehlung && p.planerZaehlung.kostenloseBetriebsleiter > 0 && (
                     <div style={{ fontSize: 12, color: C.dimmer, marginTop: 6 }}>
-                      {zahl(p.planerZaehlung.betriebsleiter)} Betriebsleiter ({zahl(Math.min(p.planerZaehlung.betriebsleiter, p.planerZaehlung.kostenloseBetriebsleiter))} kostenlos, nicht gegen die 15/16-Grenze) · {zahl(p.planerZaehlung.planer)} Planer · {zahl(p.planerZaehlung.subplaner)} Sub-Planer mit Planungsrecht
+                      {zahl(p.planerZaehlung.betriebsleiter)} Betriebsleiter ({zahl(Math.min(p.planerZaehlung.betriebsleiter, p.planerZaehlung.kostenloseBetriebsleiter))} kostenlos{preisversion(p.preisversion).individuellAb.planer !== null ? ", nicht gegen die 15/16-Grenze" : ""}) · {zahl(p.planerZaehlung.planer)} Planer · {zahl(p.planerZaehlung.subplaner)} Sub-Planer mit Planungsrecht
                     </div>)}
                 </div>);
               })}

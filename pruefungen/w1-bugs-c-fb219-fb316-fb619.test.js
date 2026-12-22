@@ -120,13 +120,14 @@ describe("FB2-19: Planer-Schwelle in betreibergrosskunden.jsx", () => {
 
     const seite = renderToStaticMarkup(h(BetreiberGrosskunden));
     expect(seite).toContain("500");
-    expect(seite).not.toContain("NaN");
+    expect(seite).not.toMatch(/\bNaN\b/);
   });
 
-  it("zeigt gezählte Planer bei Mandanten und fällt ohne schwellen.planer auf preise.mjs zurück", () => {
+  it("zeigt gezählte Planer bei Mandanten und unterscheidet 2027-Schwellen (planer: null) von Altvertrags-Schwellen (altSchwellen)", () => {
     const html = renderToStaticMarkup(h(UebersichtTab, {
       uebersicht: {
-        schwellen: { ma: 500, standorte: 4, planer: 15 },
+        schwellen: { ma: 500, standorte: null, planer: null },
+        altSchwellen: { ma: 500, standorte: 4, planer: 15 },
         hinweise: [{
           key: "haupt::m-p16",
           id: "m-p16",
@@ -156,7 +157,9 @@ describe("FB2-19: Planer-Schwelle in betreibergrosskunden.jsx", () => {
       setFehler: () => {},
       setMeldung: () => {},
     }));
-    expect(html).toContain("16+ gezählten Planern (&gt; 15)");
+    expect(html).toContain("&gt; 500 aktiven Mitarbeitenden");
+    expect(html).toContain("Altverträge ≤ 2026-12-19");
+    expect(html).toContain("16+ gezählte Planer");
     expect(html).toContain("16 gezählte Planer · Tarif: enterprise");
     expect(html).toContain("3 gezählte Planer");
     expect(html).toContain("Mehr als 15 gezählte Planer (16)");

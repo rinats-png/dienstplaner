@@ -1067,11 +1067,21 @@ describe("P27-1 Intelligence 2027, Migration § 32 & Preisverwaltung-Integrität
     expect(wachstumsschutzAnzeige(custom).schutzTage).toBe(100);
     /* auswirkungsUebersicht vergleicht explizit PREISVERSION_1219 als aktiven Bestand gegen PREISVERSION_2027 */
     const sAusw = memStore();
-    await sAusw.setJSON("preisverwaltung:aktiv", PREISVERSION_1219);
+    await sAusw.setJSON("preisverwaltung:aktiv", { versionId: PREISVERSION_1219, geplant: [] });
     const ausw = await auswirkungsUebersicht(sAusw, V, { mandanten: [] });
     expect(ausw.vergleiche.some((v) => v.produkt === "tarif:basis" && v.alt === 79 && v.neu === 89)).toBe(true);
     expect(ausw.vergleiche.some((v) => v.produkt === "zusatzPlaner" && v.alt === 25 && v.neu === 29)).toBe(true);
     expect(ausw.vergleiche.some((v) => v.produkt === "paket:ambulante_pflege" && v.alt === null && v.neu === 49)).toBe(true);
+    /* Fail-closed: fehlerhafte/unbekannte oder bare-string aktivInfo wirft explizit */
+    const sBadStr = memStore();
+    await sBadStr.setJSON("preisverwaltung:aktiv", PREISVERSION_1219);
+    await expect(auswirkungsUebersicht(sBadStr, V, { mandanten: [] })).rejects.toThrow(/Ungültige aktive Preisversion/);
+    const sBadArr = memStore();
+    await sBadArr.setJSON("preisverwaltung:aktiv", [PREISVERSION_1219]);
+    await expect(auswirkungsUebersicht(sBadArr, V, { mandanten: [] })).rejects.toThrow(/Ungültige aktive Preisversion/);
+    const sBadVer = memStore();
+    await sBadVer.setJSON("preisverwaltung:aktiv", { versionId: "2099-01-01", geplant: [] });
+    await expect(auswirkungsUebersicht(sBadVer, V, { mandanten: [] })).rejects.toThrow(/Unbekannte aktive Preisversion/);
   });
 
   it("P27-3 Live-Website-Dateien (preise.json & tarife-vorschau.json) erfüllen #50, #56–#60 & Alias-Regel ohne Leaks", () => {

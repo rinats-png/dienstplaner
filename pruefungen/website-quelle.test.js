@@ -735,7 +735,7 @@ describe("website-quelle W14: fail-closed, Kennzeichnung am Betrag, FAQ Testbetr
       const teaser = [...idx.matchAll(/<span class="pt-preis">([^<]*)(<small class="pt-kennz">([^<]*)<\/small>)?<\/span>/g)];
       expect(teaser.length).toBe(5);
       for (const m of teaser.slice(0, 4)) expect(m[3], `Teaser ${m[1]}`).toMatch(KENNZ);
-      expect(teaser[4][3]).toBe("Preis auf Anfrage");
+      expect(teaser[4][3]).toMatch(/^Preis auf Anfrage · (Geplant|Technisch verfügbar|Freigegeben) – noch nicht buchbar$/);
       const pr = readFileSync(join(a, "preise.html"), "utf8");
       expect(pr).toContain("Mehr Mitarbeiter. Gleicher Preis.");
       expect(pr).toContain("<th>Aktive MA</th>");

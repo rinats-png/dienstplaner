@@ -361,6 +361,9 @@ describe("W72 Vollständige Parität über alle Schichten", () => {
     const mrHtml = renderToStaticMarkup(h(Mandantenrechner, { db: dbLeer() }));
     expect(mrHtml).toContain("2026-12-21");
     expect(mrHtml).toContain("2026-12-19");
+    expect(mrHtml).toContain("249,00");
+    expect(mrHtml).toContain("599,00");
+    expect(mrHtml).toContain("999,00");
 
     // 3. Angebotsrechner (grosskunden.mjs)
     const ang3x45 = angebotRechnen({
@@ -410,12 +413,15 @@ describe("W72 Vollständige Parität über alle Schichten", () => {
       const css = lesen(w, "assets/style.css");
       const preiseHtml = lesen(w, "preise.html");
       const faqHtml = lesen(w, "faq.html");
-      for (const s of ["89 €", "249 €", "599 €", "999 €", "1.299 €", "10 %", "20 %", "501", "29 €"]) {
+      for (const s of ["89 €", "249 €", "599 €", "999 €", "1.299 €", "10 %", "20 %", "501", "29 €", "39 €"]) {
         expect(preiseHtml, `preise.html enthält ${s}`).toContain(s);
       }
-      expect(faqHtml).toContain("501");
-      expect(faqHtml).toContain("1.299 €");
+      for (const s of ["10 %", "20 %", "29 €", "39 €", "501", "1.299 €"]) {
+        expect(faqHtml, `faq.html enthält ${s}`).toContain(s);
+      }
       expect(preiseHtml).toContain("Geplantes Angebot zum Kundenstart");
+      expect(preiseHtml).not.toContain("Alle Branchenpakete sind buchbar");
+      expect(preiseHtml).not.toContain("noch nicht allgemein buchbar");
       expect(faqHtml).toContain("Geplantes Angebot zum Kundenstart");
       expect(css).not.toMatch(/see-(hell|dunkel)\.webp/);
       // Historische 2026-12-19 Rechenparität bleibt im eingefrorenen Snapshot byte-exakt gesichert:

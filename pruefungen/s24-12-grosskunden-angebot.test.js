@@ -430,8 +430,8 @@ describe("S24-12 Schwellenwerte 500/501, 4/5 und 15+1/16+1", () => {
   });
 
   it("erkennt exakt 4/5 Standorte (ungültige Einträge werden ignoriert)", () => {
-    const m4 = { id: "t-4st", tarif: "pro", standorte: standorte(4, [null, "ungueltig"]), personen: maListe(5) };
-    const m5 = { id: "t-5st", tarif: "pro", standorte: standorte(5), personen: maListe(5) };
+    const m4 = { id: "t-4st", tarif: "pro", preisversion: "2026-12-19", standorte: standorte(4, [null, "ungueltig"]), personen: maListe(5) };
+    const m5 = { id: "t-5st", tarif: "pro", preisversion: "2026-12-19", standorte: standorte(5), personen: maListe(5) };
 
     expect(grosskundenMod.mandantGrenzpruefung(m4, "2026-12-19")).toMatchObject({
       standorte: 4,

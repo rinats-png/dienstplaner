@@ -352,7 +352,7 @@ def konditionen_zeilen():
     r = block("rabatte")
     jv = zahl(r.get("jahresvorauszahlungProzent"))
     if jv is not None:
-        z.append((r, "Jahresvorauszahlung", f"{jv:g} % Nachlass auf die rabattfähigen Bestandteile (Grundtarif, Planer, Standorte, BL, Branchenpakete)"))
+        z.append((r, "Jahresvorauszahlung", f"{jv:g} % Nachlass auf die rabattfähigen Bestandteile (Grundtarif, Planer, Standorte, BL, Branchenpakete, Add-ons, Support)"))
     pi = r.get("pilot") if isinstance(r.get("pilot"), dict) else {}
     pp, pm = zahl(pi.get("prozent")), zahl(pi.get("monate"))
     if pp is not None and pm is not None:
@@ -1299,7 +1299,7 @@ def intelligence_optionen():
             continue
         lab = f'{t.get("name", t["id"])} — {t.get("kurz", "")} ({"ab " if t.get("abPreis") else ""}{euro_de(pr)}/Mon.'
         if zahl(t.get("einheiten")) is not None:
-            lab += f', {int(t["einheiten"]):,}'.replace(",", ".") + " Einh."
+            lab += ", " + f'{int(t["einheiten"]):,}'.replace(",", ".") + " Einh."
         lab += ")"
         anf = ' data-anfrage="1"' if t.get("aufAnfrage") else ""
         opts.append(f'<option value="{t["id"]}" data-preis="{pr:g}"{anf}>{lab}</option>')
@@ -1502,7 +1502,7 @@ seiten["index.html"] = dict(
              + (f', bis {int(s["max_ma"])} MA' if s.get("max_ma") is not None else "")
              + (f', {s["pakete_frei"]} Inkl.-Pakete' if s.get("pakete_frei") else "")
              + '</span></div>' for s in STUFEN)}
-    {f'<div class="pt-zeile"><span class="pt-name">{INDIVIDUAL["name"]}</span><span class="pt-preis">ab {euro_de(INDIVIDUAL_AB)}<small class="pt-kennz">Preis auf Anfrage</small></span><span class="pt-bis">Ab {int(KONTAKT_AB_MITARBEITER)} aktiven MA oder bei Sonderanforderungen</span></div>' if INDIVIDUAL and INDIVIDUAL_AB is not None else ""}
+    {f'<div class="pt-zeile"><span class="pt-name">{INDIVIDUAL["name"]}</span><span class="pt-preis">ab {euro_de(INDIVIDUAL_AB)}<small class="pt-kennz">Preis auf Anfrage{f" · {TARIF_KENNZ}" if TARIF_KENNZ else ""}</small></span><span class="pt-bis">Ab {int(KONTAKT_AB_MITARBEITER)} aktiven MA oder bei Sonderanforderungen</span></div>' if INDIVIDUAL and INDIVIDUAL_AB is not None else ""}
     <p class="klein">Je Monat und Betrieb, zuzüglich Umsatzsteuer. {hinweis(TARIFE)}</p>
   </div>
 </div>''')}
@@ -1996,6 +1996,9 @@ def preis_faq_liste():
     tol_liste = "/".join(str(int(s["wachstumsschutz_max"])) for s in STUFEN if s.get("wachstumsschutz_max") is not None)
     b_preis = STUFEN[0]["grund"] if STUFEN else 0
     z_st = ZUSATZ_STANDORT if ZUSATZ_STANDORT is not None else 0
+    z_pl = ZUSATZ_PLANER if ZUSATZ_PLANER is not None else 0
+    z_bl = ZUSATZ_BL if ZUSATZ_BL is not None else 0
+    rab_faq = rabatte_faq_satz()
     i_liste = INTEL_BLOCK.get("liste", [])
     i_min = euro_de(i_liste[0]["preis"]) if i_liste else ""
     i_max = euro_de(i_liste[3]["preis"]) if len(i_liste) > 3 else ""
@@ -2028,7 +2031,8 @@ def preis_faq_liste():
          f"Für gewöhnlichen Ersatz innerhalb der Tarifgrenze fällt {euro_de(0)} Gebühr an."),
         ("Kann ich mehrere Standorte mit Basis verwalten?",
          f"Ja, standortübergreifende Planung gilt ab Basis. Ein Standort ist inklusive, jeder weitere kostet "
-         f"{euro_de(z_st)} netto/Monat (Beispiel: {euro_de(b_preis)} + {euro_de(z_st)} = {euro_de(b_preis + z_st)}"
+         f"{euro_de(z_st)} netto/Monat (Zusatz-Planer {euro_de(z_pl)}, Zusatz-Betriebsleiter ab 2. {euro_de(z_bl)}; "
+         f"Beispiel: {euro_de(b_preis)} + {euro_de(z_st)} = {euro_de(b_preis + z_st)}"
          + (f" · {TARIF_KENNZ}" if TARIF_KENNZ else "") + ")."),
         ("Sind Branchenpakete separat buchbar?",
          f"Standard-Pakete (u. a. Pflege/Pflegeeinrichtungen und Ambulante Pflege) kosten {euro_de(std_p) if std_p is not None else ''}, "
@@ -2050,7 +2054,7 @@ def preis_faq_liste():
         ("Welche Einrichtungskosten entstehen?",
          einrichtung_satz() + " Der Umfang der Schulung wird individuell vereinbart."),
         ("Was geschieht nach dem Testzeitraum?",
-         testbetrieb_satz() + f" Preisübersicht Stand {ver} — kostenpflichtige Online-Buchung ist derzeit deaktiviert."),
+         testbetrieb_satz() + (f" {rab_faq}" if rab_faq else "") + f" Preisübersicht Stand {ver} — kostenpflichtige Online-Buchung ist derzeit deaktiviert."),
     ]
 
 
@@ -3985,8 +3989,8 @@ __DEMO_JS__
     var intelCent = cent(extras.intelPreis || 0);
     var supportCent = cent(extras.supportPreis || 0);
     var einrCent = cent(extras.einrichtungPreis || 0);
-    var rabattBasisCent = cent(stufe.grund) + summePlanerCent + summeBlCent + summeStandorteCent + cent(pk.summe);
-    var monatOhneEinrCent = rabattBasisCent + intelCent + supportCent;
+    var rabattBasisCent = cent(stufe.grund) + summePlanerCent + summeBlCent + summeStandorteCent + cent(pk.summe) + supportCent;
+    var monatOhneEinrCent = rabattBasisCent + intelCent;
     var jahrAktiv = extras.zahlweise === "jahr";
     var rabattCent = jahrAktiv ? Math.round(rabattBasisCent * JAHRES_RABATT / 100) : 0;
     var monatEffCent = Math.max(0, monatOhneEinrCent - rabattCent);
@@ -3994,7 +3998,7 @@ __DEMO_JS__
     var ueberPlaner = KONTAKT_AB_PLANER !== null && (Math.round(Number(planer) || 0) + zusatzBL) >= KONTAKT_AB_PLANER;
     var ueberSt = KONTAKT_AB_STANDORTE !== null && anzahlSt >= KONTAKT_AB_STANDORTE;
     var freiMA = stufe.maxMA !== null ? Math.max(0, stufe.maxMA - gesamtMA) : null;
-    var wachstum = stufe.maxMA !== null && gesamtMA > stufe.maxMA && stufe.wachstumMax !== null && gesamtMA <= stufe.wachstumMax;
+    var wachstum = stufe.maxMA !== null && gesamtMA > stufe.maxMA && stufe.wachstumMax !== null && gesamtMA <= stufe.wachstumMax && !ueberMA;
     var klaerung = stufe.wachstumMax !== null && gesamtMA > stufe.wachstumMax && !ueberMA;
     return {
       stufe: stufe, zusatzPlaner: zusatzPlaner, summePlaner: summePlanerCent / 100,

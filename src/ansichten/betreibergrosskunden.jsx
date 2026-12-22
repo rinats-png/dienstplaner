@@ -288,7 +288,9 @@ export function UebersichtTab({ uebersicht, onStatusGespeichert, onAngebotStarte
               <strong className="c15-gk-schwelle">{zahl(planerAb)}+ gezählten Planern (&gt; {zahl(planerSchwelle)})</strong>
             </>
           )}{" "}
-          (in aktuellen Tarifen: 1. Betriebsleiter kostenlos und nicht mitgezählt; weitere Betriebsleiter sowie Sub-Planer mit Planungsrecht zählen mit).
+          {standortSchwelle === null && planerAb === null && uebersicht.altSchwellen
+            ? `(Altverträge ≤ 2026-12-19: > ${zahl(uebersicht.altSchwellen.standorte)} Standorte oder ${zahl(uebersicht.altSchwellen.planer + 1)}+ gezählte Planer inkl. 1. BL kostenlos). `
+            : "(in aktuellen Tarifen: 1. Betriebsleiter kostenlos und nicht mitgezählt; weitere Betriebsleiter sowie Sub-Planer mit Planungsrecht zählen mit). "}
           Es werden ausschließlich aggregierte Kennzahlen gezeigt — keine Personennamen oder E-Mail-Adressen.
         </div>
       </Card>
@@ -308,7 +310,11 @@ export function UebersichtTab({ uebersicht, onStatusGespeichert, onAngebotStarte
         {hinweise.length === 0 ? (
           <Leer
             titel="Aktuell keine Grenzüberschreitung"
-            text={`Kein Mandant überschreitet derzeit ${zahl(uebersicht.schwellen.ma)} aktive Mitarbeitende, ${zahl(uebersicht.schwellen.standorte)} Standorte oder ${zahl(planerSchwelle)} gezählte Planer (${zahl(planerAb)}+).`}
+            text={`Kein Mandant überschreitet derzeit ${[
+              `${zahl(uebersicht.schwellen.ma)} aktive Mitarbeitende`,
+              standortSchwelle !== null ? `${zahl(standortSchwelle)} Standorte` : null,
+              planerSchwelle !== null ? `${zahl(planerSchwelle)} gezählte Planer (${zahl(planerAb)}+)` : null,
+            ].filter(Boolean).join(", ").replace(/, ([^,]+)$/, " oder $1")}.`}
           />
         ) : (
           hinweise.map((m) => {
@@ -1743,12 +1749,15 @@ export function BetreiberGrosskunden() {
   const schwellenText = schwellenTeile.length > 1
     ? `${schwellenTeile.slice(0, -1).join(", ")} oder ${schwellenTeile[schwellenTeile.length - 1]}`
     : (schwellenTeile[0] || "Individuelle Schwellen");
+  const altSchwHinweis = schwSt === null && schwPl === null && uebersicht?.altSchwellen
+    ? `; Altverträge ≤ 2026-12-19: > ${zahl(uebersicht.altSchwellen.standorte)} Standorte, ${zahl(uebersicht.altSchwellen.planer + 1)}+ Planer`
+    : "";
 
   return (
     <div className="c15-gk-seite">
       <H1
         rubrik="Betreiber"
-        sub={`Grenzüberschreitungshinweise (${schwellenText}), individuelle Großkundenpreisliste, Angebotsrechner mit Druckvorschau und Wiedervorlagen.`}
+        sub={`Grenzüberschreitungshinweise (${schwellenText}${altSchwHinweis}), individuelle Großkundenpreisliste, Angebotsrechner mit Druckvorschau und Wiedervorlagen.`}
         right={<Btn size="sm" onClick={laden} disabled={laedt}>Aktualisieren</Btn>}
       >
         Großkunden &amp; Angebote

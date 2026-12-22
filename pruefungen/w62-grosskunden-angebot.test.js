@@ -144,6 +144,7 @@ beforeAll(async () => {
       name: "Kunde 499",
       branche: "sicherheit",
       tarif: "pro",
+      preisversion: "2026-12-19",
       pakete: ["sicherheit"],
       standorte: standorteListe(2),
       personen: personenListe(499, { inaktive: 5, anonym: 3, ausgetreten: 4 }),
@@ -153,6 +154,7 @@ beforeAll(async () => {
       name: "Kunde 500 Grenze",
       branche: "industrie",
       tarif: "enterprise",
+      preisversion: "2026-12-19",
       pakete: [],
       standorte: standorteListe(4),
       personen: personenListe(500, { inaktive: 10, anonym: 5, ausgetreten: 2 }),
@@ -162,6 +164,7 @@ beforeAll(async () => {
       name: "Klinikverbund 501",
       branche: "klinik",
       tarif: "enterprise",
+      preisversion: "2026-12-19",
       pakete: ["klinik", "pflege"],
       standorte: standorteListe(1),
       personen: personenListe(501),
@@ -171,6 +174,7 @@ beforeAll(async () => {
       name: "Multi-Standort 5",
       branche: "pflege",
       tarif: "pro",
+      preisversion: "2026-12-19",
       pakete: ["pflege"],
       standorte: standorteListe(5),
       personen: personenListe(12),
@@ -342,6 +346,7 @@ describe("W62 Grenzüberschreitungshinweise", () => {
     const planer15 = {
       id: "m-p15",
       tarif: "enterprise",
+      preisversion: "2026-12-19",
       standorte: standorteListe(1),
       personen: [
         { id: "bl", rolle: "leitung", status: "aktiv", eintritt: "2025-01-01" },
@@ -636,6 +641,7 @@ describe("W62 Angebotsrechner & Doppelberechnungsschutz", () => {
       methode: "POST",
       token: betreiberToken,
       rumpf: {
+        preisversion: "2026-12-19",
         tarif: "enterprise",
         planer: 10, // 2026-12-19: 6 inkl. -> 4 * 25 = 100
         standortPersonen: [120, 100, 90, 80, 60], // 2026-12-19: keine Standortzuschlaege -> 0
@@ -670,6 +676,7 @@ describe("W62 Angebotsrechner & Doppelberechnungsschutz", () => {
       methode: "POST",
       token: betreiberToken,
       rumpf: {
+        preisversion: "2026-12-19",
         tarif: "pro", // 2026-12-19: 199
         planer: 3, // inkl
         standortPersonen: [50], // inkl

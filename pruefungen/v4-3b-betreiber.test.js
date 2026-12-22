@@ -829,7 +829,7 @@ const NACHTRAG_P0_ABRECHNUNG = [
       [
         `                  {l === "Planer-Zugänge" && p.planerZaehlung && p.planerZaehlung.kostenloseBetriebsleiter > 0 && (\n` +
         `                    <div style={{ fontSize: 12, color: C.dimmer, marginTop: 6 }}>\n` +
-        `                      {zahl(p.planerZaehlung.betriebsleiter)} Betriebsleiter ({zahl(Math.min(p.planerZaehlung.betriebsleiter, p.planerZaehlung.kostenloseBetriebsleiter))} kostenlos, nicht gegen die 15/16-Grenze) · {zahl(p.planerZaehlung.planer)} Planer · {zahl(p.planerZaehlung.subplaner)} Sub-Planer mit Planungsrecht\n` +
+        `                      {zahl(p.planerZaehlung.betriebsleiter)} Betriebsleiter ({zahl(Math.min(p.planerZaehlung.betriebsleiter, p.planerZaehlung.kostenloseBetriebsleiter))} kostenlos{preisversion(p.preisversion).individuellAb.planer !== null ? ", nicht gegen die 15/16-Grenze" : ""}) · {zahl(p.planerZaehlung.planer)} Planer · {zahl(p.planerZaehlung.subplaner)} Sub-Planer mit Planungsrecht\n` +
         `                    </div>)}\n`,
         ``,
       ],

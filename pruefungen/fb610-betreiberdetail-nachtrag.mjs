@@ -231,7 +231,7 @@ const STELLEN = Object.freeze([
   ["import { useState, useRef } from \"react\";\n", ""],
   ["import { Btn, H1, Card, Kpi, CardHead, Lab, Pill, Field, Inp } from \"../ui/bausteine.jsx\";\n",
     "import { Btn, H1, Card, Kpi, CardHead, Lab, Pill, Field } from \"../ui/bausteine.jsx\";\n"],
-  ["import { AKTUELLE_PREISVERSION, preisversionFuer } from \"../../server/lib/preise.mjs\";\n",
+  ["import { AKTUELLE_PREISVERSION, preisversion, preisversionFuer } from \"../../server/lib/preise.mjs\";\n",
     "import { preisversionFuer } from \"../../server/lib/preise.mjs\";\n"],
   [BLOCK, ""],
   ["                {/* Preisquelle (P-1, P-7): Version des Vertrags; Wechsel nur über POST /api/preisversion (mit Zustimmung, ab Folgemonat). */}\n",

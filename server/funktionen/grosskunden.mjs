@@ -1528,11 +1528,12 @@ export async function grosskundenBehandeln(req, deps = {}) {
         heute,
         preisversion: AKTUELLE_PREISVERSION,
         buchungAktiv: false,
-        schwellen: {
-          ma: GROSSKUNDE_MA_SCHWELLE,
-          standorte: GROSSKUNDE_STANDORT_SCHWELLE,
-          planer: GROSSKUNDE_PLANER_SCHWELLE,
-        },
+        schwellen: AKTUELLE_PREISVERSION === PREISVERSION_2027
+          ? { ma: GROSSKUNDE_MA_SCHWELLE, standorte: null, planer: null }
+          : { ma: GROSSKUNDE_MA_SCHWELLE, standorte: GROSSKUNDE_STANDORT_SCHWELLE, planer: GROSSKUNDE_PLANER_SCHWELLE },
+        ...(AKTUELLE_PREISVERSION === PREISVERSION_2027
+          ? { altSchwellen: { ma: GROSSKUNDE_MA_SCHWELLE, standorte: GROSSKUNDE_STANDORT_SCHWELLE, planer: GROSSKUNDE_PLANER_SCHWELLE } }
+          : {}),
         kpi: {
           grosskundenHinweise: hinweise.length,
           neueHinweise: hinweise.filter((h) => h.grosskundeStatus === "neu").length,

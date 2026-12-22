@@ -28,7 +28,6 @@ import {
   PREISVERSION_1203,
   PREISVERSION_1211,
   PREISVERSION_1219,
-  AKTUELLE_PREISVERSION,
   preisRechnen,
   passenderTarif,
   jahresVorauszahlungBerechnen,

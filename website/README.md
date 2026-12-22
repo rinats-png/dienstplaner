@@ -1,6 +1,6 @@
 # website/ - Quelle der oeffentlichen CENTRIC-Website
 
-Stand: 2026-12-20 (Website #22 / App #36 @ `ec47db332`, Crystal 1.5, Preisversion `2026-12-19`).
+Stand: 2026-12-21 (P27-3 Website-Switch, Crystal 1.5, Preisversion `2026-12-21`).
 Historischer Ursprungsstand: 2026-12-01 (Paket W5, V4-Gestaltung). Dies ist die Quelle der Seite
 `https://centric-dienstplanung.de`. Uebernommen in W1 aus dem bisherigen lokalen Ordner
 `centric-website` (Commit bd7d155 vom 2026-09-24, ohne Remote, V3-Gestaltung); seit W5
@@ -16,7 +16,7 @@ Dieser Ordner aendert die Live-Seite nicht. Es gibt hier keine Auslieferung.
 | `build.py` | Generator: Seiten, Preise, V4-Tokens, CSS, JS in einer Datei (nur Python-Standardbibliothek) |
 | `assets/fonts/` | Geist (variabel, woff2, Lateinisch; OFL 1.1, Lizenztext `Geist-OFL.txt`), byte-gleich zu `src/crystal15/Geist.woff2` der Anwendung |
 | `quelle/crystal.css`, `quelle/demo.js` | Crystal-1.5-Schicht (Glas, Lichtkanten, reiner CSS-Verlauf, Formen; keine Farbwerte, nur Variablen) und die Beispielansichten (Wochenplan, Besetzung, Antraege; kleines eigenes Skript, ohne Skript bleibt der statische Inhalt) |
-| `tarife-vorschau.json` | Vorbereitete Tarifstruktur auf Basis der Preisversion `2026-12-19` (Basis 79 €, Business 199 €, Enterprise 379 € mit 2 Inklusivpaketen, `standortStaffel: []`, 10 % Jahresvorauszahlung, 20 % Pilot; `buchungAktiv: false`), nur sichtbar mit `CENTRIC_TARIFVORSCHAU=1`; aktive Quelle bleibt `preise.json` (ebenfalls Preisversion `2026-12-19`, abgeleitet aus `server/lib/preise.mjs`) |
+| `tarife-vorschau.json` | Vorbereitete Tarifstruktur auf Basis der Preisversion `2026-12-21` (Basis 89 €, Business 249 €, Enterprise 599 € mit 2 Inklusivpaketen, Corporate 999 € mit 3 Inklusivpaketen, Individual ab 1.299 €, `standortStaffel: []`, Zusatz-Standort 49 €, Zusatz-Planer 29 €, Zusatz-Betriebsleiter 39 €, 10 % Jahresvorauszahlung, 20 % Pilot; `buchungAktiv: false`), nur sichtbar mit `CENTRIC_TARIFVORSCHAU=1`; aktive Quelle bleibt `preise.json` (ebenfalls Preisversion `2026-12-21`, abgeleitet aus `server/lib/preise.mjs`) |
 | `assets/marke/` | C-Bildmarke und Wortmarke (hell/dunkel), byte-gleich zu `public/*.svg` der Anwendung |
 | `DIST-SHA256` | SHA-256 jeder erzeugten Datei (36 Dateien, Pfade relativ zu `dist/`) |
 | `README-QUELLE.md` | Original-README der Quelle (V3-Gestaltung, historisch), nur LF-Zeilenenden angepasst |
@@ -48,12 +48,12 @@ Nachtrag (V4-Tokens Version 3): nur `assets/style.css` neu — Früh/Spät/Nacht
 wie im Monatsplan der Anwendung, aktiver Navigationseintrag als dunkle (hell) bzw. helle (dunkel) Pille wie die
 Pillen-Navigation der Anwendung. Inhalte unveraendert.
 
-Stand 2026-12-20 (Website #22 / App #36 @ `ec47db332`, Crystal 1.5 / CR-03-WEB-FIX): 36 Dateien in
+Stand 2026-12-21 (P27-3 Website-Switch, Crystal 1.5 / CR-03-WEB-FIX): 36 Dateien in
 `DIST-SHA256` (16 HTML-Seiten inkl. `wissen-rotation.html` und `demo.html`, `sitemap.xml`, `robots.txt`,
 `manifest.webmanifest`, `assets/style.css`, `assets/optik.css`, `assets/optik.js`, `assets/site.js`,
 `assets/thema.js`, `assets/horizont.svg`, 4 PNG-Icons/OG-Vorschau, `assets/fonts/Geist.woff2`,
 `assets/fonts/Geist-OFL.txt` sowie 5 Marken-SVGs unter `assets/marke/`). Preisquelle: `preise.json` und
-`tarife-vorschau.json` stehen beide auf Version `2026-12-19` (`buchungAktiv: false`, `FREIGABE_STAND.grundtarife = "technisch verfügbar"`).
+`tarife-vorschau.json` stehen beide auf Version `2026-12-21` (`buchungAktiv: false`, `FREIGABE_STAND.grundtarife = "technisch verfügbar"`).
 
 Stand 2026-12-03 (Designreferenz des Betreibers, V4-Tokens Version 2, historisch): 26 Dateien, alle mit neuen
 Bytes; die drei Inter-Dateien sind durch Instrument Sans ersetzt (`assets/fonts/instrument-sans-*.woff2`,
@@ -238,5 +238,5 @@ Gestaltung Crystal Light und Midnight Amber nach dem Website-Designpaket und der
 - Hintergrund: reiner Crystal-1.5-CSS-Verlauf (`radial-gradient` + `linear-gradient`) ohne Rasterbilder (`see-*.webp` entfernt) plus Lesefaeche fuer Kontrast ≥ 4,5:1.
 - Schrift Geist (`assets/fonts/Geist.woff2`, OFL 1.1), Glas mit Rueckfaellen (ohne `backdrop-filter`,
   `prefers-reduced-transparency`, `prefers-contrast: more`, `forced-colors`), keine selbstlaufende Animation.
-- Preise: aktive Quelle bleibt `preise.json` (Version `2026-12-19`, `server/lib/preise.mjs`, erzeugt via `node werkzeug/website-preise.mjs`). Mit `CENTRIC_TARIFVORSCHAU=1` wird auf `preise.html` zusaetzlich die vorbereitete Tarifstruktur aus `tarife-vorschau.json` (ebenfalls Version `2026-12-19`, `buchungAktiv: false`) angezeigt (kostenpflichtige Online-Buchung deaktiviert).
+- Preise: aktive Quelle bleibt `preise.json` (Version `2026-12-21`, `server/lib/preise.mjs`, erzeugt via `node werkzeug/website-preise.mjs`). Mit `CENTRIC_TARIFVORSCHAU=1` wird auf `preise.html` zusaetzlich die vorbereitete Tarifstruktur aus `tarife-vorschau.json` (ebenfalls Version `2026-12-21`, `buchungAktiv: false`) angezeigt (kostenpflichtige Online-Buchung deaktiviert).
 - `demo.html`: eigenstaendige Beispielansicht mit erfundenen Daten, `noindex`, nicht in `sitemap.xml`, Verweis nur von `funktionen.html`.
