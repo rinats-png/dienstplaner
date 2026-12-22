@@ -101,7 +101,7 @@ export function MonatsKorrektur({ sitz, ym, akt }) {
         Korrektur verworfen. Geänderte Ist-Zeiten bleiben stehen. Ein Neubeginn setzt die Freigabe zurück; die Mitwirkenden nur, wenn
         der Stand wieder der exportierten Revision entspricht.</div>}
       {veraltet.length > 0 && <div data-vermerk="konto-veraltet" style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>
-        {KONTO_VERALTET_TEXT}: {veraltet.map((x) => `${monatText(x.durch)} korrigiert (Revision ${x.revision})`).join(", ")} — die Korrektur dieses Monats rechnet das Konto neu.</div>}
+        {KONTO_VERALTET_TEXT}: {veraltet.map((x) => `${monatText(x.durch)} korrigiert${x.revision != null && Number.isFinite(Number(x.revision)) ? ` (Revision ${x.revision})` : ""}`).join(", ")} — die Korrektur dieses Monats rechnet das Konto neu.</div>}
       {uebertrag && <div data-vermerk="uebertrag-folgejahr" style={{ fontSize: 12.5, color: C.warn, marginTop: 4, ...NUM }}>
         {UEBERTRAG_FOLGEJAHR_TEXT}: {uebertrag.n === 1 ? "1 Person" : `${uebertrag.n} Personen`} (Δ {uebertrag.summe > 0 ? "+" : ""}{String(uebertrag.summe).replace(".", ",")} h){Number(String(ym).slice(0, 4)) >= 2026
           ? " — das Konto überträgt die Änderung selbst ins Folgejahr, soweit die Regel des Betriebs (Grenze, Neustart) es zulässt; nichts nachtragen."

@@ -8,7 +8,7 @@ export function RuheWarnung({ warnungen, onClose }) {
   return (
     <div role="status" aria-live="polite">
       {warnungen.length > 0 && (
-        <div style={{ position: "fixed", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 95,
+        <div style={{ position: "fixed", top: "calc(var(--kopf-hoehe, 64px) + var(--unter-hoehe, 48px) + 8px)", left: "50%", transform: "translateX(-50%)", zIndex: 95,
           width: "min(640px, 92vw)", maxHeight: "30vh", overflowY: "auto", background: C.flaeche, color: C.warn,
           border: `1px solid ${C.warn}`, borderRadius: "var(--v4-r-mittel)", boxShadow: "var(--schatten-toast)",
           padding: "12px 16px", display: "flex", gap: 12, alignItems: "flex-start" }}>

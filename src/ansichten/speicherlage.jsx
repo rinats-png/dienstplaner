@@ -219,6 +219,24 @@ export const SPEICHERLAGE = {
   },
 };
 
+/** ISO-Daten (JJJJ-MM-TT) für die Anzeige in deutsche Schreibweise (TT.MM.JJJJ) übersetzen. */
+const isoDatumDeutsch = (s) => String(s || "").replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, "$3.$2.$1");
+
+/** Bekannte technische Fehlerkennungen für die lesbare Anzeige übersetzen (Rohwert bleibt im Support-Link). */
+const LAGE_TEXT_KARTE = {
+  "nicht-angemeldet": "Sitzung nicht angemeldet",
+  RAUM_GESPERRT: "Datenraum vorübergehend gesperrt",
+  SPEICHERN_BELEGT: "Speicher gerade ausgelastet",
+  LESEN_BELEGT: "Lesezugriff gerade ausgelastet",
+};
+function lageTextAnzeige(text) {
+  const s = String(text || "").trim();
+  if (!s) return "";
+  if (LAGE_TEXT_KARTE[s]) return LAGE_TEXT_KARTE[s];
+  if (/^(?:Failed to fetch|NetworkError\b|Load failed$)/i.test(s)) return "Server nicht erreichbar";
+  return isoDatumDeutsch(s);
+}
+
 /** § 34a-Absage zum Lesen: Name der betroffenen Person (aus `ziel`, nur wenn sie im eigenen Bestand steht) und das Datum
     in deutscher Schreibweise. Nur Anzeige — Prüfung und Servertext bleiben. */
 export function absageAnzeige(text, ziel, personen) {
@@ -251,8 +269,8 @@ export function verwerfenMitRueckfrage() {
 /* Befund B-L4c: Nach dem Sitzungsende hat sich eine andere Sitzung angemeldet (anderer Inhaber: Person, Betrieb oder
    Datenraum). speicher.js hat die Eingaben der vorherigen Sitzung verworfen und nichts gesendet; die Seite lädt neu,
    damit auch die Anzeige nichts der vorherigen Sitzung mehr zeigt. */
-function fremdVerworfen(melde) {
-  melde("Angemeldet mit einem anderen Zugang — die nicht gespeicherten Eingaben der vorherigen Sitzung wurden verworfen.");
+function fremdVerworfen(melde, still = false) {
+  if (!still) melde("Angemeldet mit einem anderen Zugang — die nicht gespeicherten Eingaben der vorherigen Sitzung wurden verworfen.");
   window.location.reload();
 }
 
@@ -395,7 +413,7 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null, p
     setLaeuft(true);
     try {
       const erg = await SP.nochmalSchreiben();
-      if (erg.fremd) { fremdVerworfen(melde); return; }
+      if (erg.fremd) { fremdVerworfen(melde, lage.art === "fremd"); return; }
       if (erg.ok) { aufGeloest(); melde("Gespeichert."); }
       else melde("Es hat wieder nicht geklappt.");
     } catch { melde("Es hat wieder nicht geklappt."); }
@@ -421,10 +439,10 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null, p
         { titel: "Zugang wechseln?", jaText: "Wechseln und verwerfen", neinText: "Abbrechen", gefahr: true }));
       if (ergAn === "abgebrochen") { melde("Wechsel abgebrochen — deine nicht gespeicherten Änderungen bleiben hier erhalten."); return; }
       if (ergAn === "unklar") { melde("Die Anmeldung ließ sich nicht prüfen. Es wurde nichts gesendet — deine Änderungen liegen weiter hier."); return; }
-      if (ergAn === "fremd") { fremdVerworfen(melde); return; }
+      if (ergAn === "fremd") { fremdVerworfen(melde, lage.art === "fremd"); return; }
       setZf(null);
       const erg = await SP.nochmalSchreiben();
-      if (erg.fremd) { fremdVerworfen(melde); return; }
+      if (erg.fremd) { fremdVerworfen(melde, lage.art === "fremd"); return; }
       if (erg.ok) { aufGeloest(); melde("Angemeldet und gespeichert."); }
       else melde("Angemeldet — das Speichern hat trotzdem nicht geklappt.");
     } catch (e) {
@@ -458,7 +476,7 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null, p
       {typeof lage.grund === "string" && lage.grund && <p style={{ fontSize: 13.5, lineHeight: 1.6, margin: "0 0 14px",
         maxWidth: "72ch", overflowWrap: "anywhere" }}>Begründung: {lage.grund}</p>}
       {l.verwerfen && (lage.bereich || lage.text) && <p style={{ fontSize: 13.5, lineHeight: 1.6, margin: "0 0 14px", maxWidth: "72ch" }}>
-        {lage.bereich ? <>Bereich: <strong>{lage.bereich}</strong>. </> : null}{absageAnzeige(lage.text, lage.ziel, personen)}</p>}
+        {lage.bereich ? <>Bereich: <strong>{lage.bereich}</strong>. </> : null}{isoDatumDeutsch(absageAnzeige(lage.text, lage.ziel, personen))}</p>}
       <div style={{ display: "flex", gap: 9, flexWrap: "wrap", alignItems: "center" }}>
         {l.konflikt && onKonflikt && !ohneAbsage && <Btn kind="primary" size="sm" onClick={onKonflikt}>Konflikt entscheiden</Btn>}
         {/* Review #382 A-a: ohne gültige Absage nichts zu entscheiden — sichern, dann verwerfen und neu laden. */}
@@ -478,7 +496,7 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null, p
             {laeuft ? "Läuft …" : "Anmelden und senden"}</Btn>
           <KontoNeuAnmeldung onAngemeldet={async () => {
             const erg = await SP.nochmalSchreiben();
-            if (erg.fremd) fremdVerworfen(melde);
+            if (erg.fremd) fremdVerworfen(melde, lage.art === "fremd");
             else if (erg.ok) { aufGeloest(); melde("Angemeldet und gespeichert."); }
             else melde("Angemeldet — das Speichern hat trotzdem nicht geklappt.");
           }} />
@@ -496,7 +514,7 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null, p
           style={{ fontSize: 13, color: C.accent }}>Uns schreiben</a>}
         {/* Review #354: bei „kalendertag" steht der Text schon oben mit dem Bereich — nicht doppelt. */}
         {!l.verwerfen && lage.text && lage.text !== lage.grund && <span style={{ fontSize: 11.5, color: C.dimmer, marginLeft: "auto", ...NUM }}>
-          {lage.text}</span>}
+          {lageTextAnzeige(lage.text)}</span>}
       </div>
     </div>);
 }
