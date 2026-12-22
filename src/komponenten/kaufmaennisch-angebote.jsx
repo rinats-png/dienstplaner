@@ -9,6 +9,7 @@ import { eur, eur0, zahl } from "../lib/format.js";
 import { fDatum, heute } from "../lib/datum.js";
 import { NUM } from "../ui/thema.js";
 import { AKTUELLE_PREISVERSION, PREISVERSIONEN, PREISVERSION_2027, preisversion } from "../../server/lib/preise.mjs";
+import { paketBuchbar, paketZustand } from "../../server/lib/paketstand.mjs";
 import "../crystal15/kaufmaennisch.css";
 
 const ANGEBOT_STATUS_META = Object.freeze({
@@ -313,6 +314,8 @@ export function KaufmaennischAngebote({
   const nachbuchListe = Array.isArray(pv.creditNachbuchungen) ? pv.creditNachbuchungen : [];
   const tarifObj = pv.tarife.find((t) => t.id === konfig.tarif);
   const inklMax = tarifObj && typeof tarifObj.paketeInklusive === "number" ? tarifObj.paketeInklusive : 0;
+  const angezeigtePakete = Object.keys(pv.pakete).filter((pid) => !(pv.paketAliase && Object.hasOwn(pv.paketAliase, pid)));
+  const hatGeplanteAuswahl = angezeigtePakete.some((pid) => paketZustand(pid) < 5);
 
   return (
     <div className="c15-km-stack" data-testid="kaufmaennisch-angebote">
@@ -499,13 +502,23 @@ export function KaufmaennischAngebote({
           <div className="c15-km-box">
             <Lab>Branchenpakete (Specialized-Anrechnung: {typeof pv.inklusivAnrechnung === "number" ? eur(pv.inklusivAnrechnung) : "voll"} · {inklMax} inkl.)</Lab>
             <div className="c15-km-checks">
-              {Object.keys(pv.pakete).filter((pid) => !(pv.paketAliase && Object.hasOwn(pv.paketAliase, pid))).map((pid) => (
-                <label key={pid} className="c15-km-check">
-                  <input type="checkbox" checked={konfig.pakete.includes(pid)} onChange={() => paketToggle(pid)} />
-                  <span>{paketLabel(pid)} ({eur(pv.pakete[pid])})</span>
-                </label>
-              ))}
+              {angezeigtePakete.map((pid) => {
+                const zustand = paketZustand(pid);
+                const istGeplant = zustand < 5;
+                return (
+                  <label key={pid} className="c15-km-check">
+                    <input type="checkbox" checked={konfig.pakete.includes(pid)} onChange={() => paketToggle(pid)} />
+                    <span>{paketLabel(pid)} ({eur(pv.pakete[pid])})</span>
+                    {istGeplant && <Pill size="sm" tone="warn">{`Z${zustand} · in Vorbereitung`}</Pill>}
+                  </label>
+                );
+              })}
             </div>
+            {hatGeplanteAuswahl && (
+              <div className="c15-km-meta">
+                Mit Z1 · in Vorbereitung gekennzeichnete Pakete sind im Angebot ein unverbindlicher Ausblick und werden bei der Vertragsübernahme nicht als aktive Pakete übernommen.
+              </div>
+            )}
           </div>
 
           <div className="c15-km-grid-wide">
@@ -689,6 +702,9 @@ export function KaufmaennischAngebote({
               {berechnung.prioritySupportVorbehalt && (
                 <div className="c15-km-box c15-km-box--warn">{berechnung.prioritySupportVorbehalt}</div>
               )}
+              {berechnung.geplantePaketeHinweis && (
+                <div className="c15-km-box c15-km-box--warn">{berechnung.geplantePaketeHinweis}</div>
+              )}
               <div className="c15-km-grid">
                 <div><div className="c15-km-meta">Listenpreis netto</div><div className="c15-km-preis">{eur(berechnung.listenpreisNetto ?? berechnung.zwischensumme)}</div></div>
                 <div><div className="c15-km-meta">Angebotspreis netto</div><div className="c15-km-preis">{eur(berechnung.gesamtNetto)}</div></div>
@@ -722,6 +738,15 @@ export function KaufmaennischAngebote({
             const meta = ANGEBOT_STATUS_META[a.status] || ANGEBOT_STATUS_META.entwurf;
             const ziele = uebergaenge[a.status] || [];
             const kannUebernehmen = a.status === "angenommen" && !a.uebernommenAm;
+            const geplanteImAngebot = [
+              ...new Set([
+                ...(Array.isArray(a.berechnung?.geplantePakete) ? a.berechnung.geplantePakete : []),
+                ...(Array.isArray(a.konfiguration?.pakete) ? a.konfiguration.pakete : []),
+                ...(Array.isArray(a.konfiguration?.inklusivPakete) ? a.konfiguration.inklusivPakete : []),
+                ...(typeof a.konfiguration?.inklusivPaket === "string" && a.konfiguration.inklusivPaket.trim() ? [a.konfiguration.inklusivPaket.trim()] : []),
+              ].filter((pid) => typeof pid === "string" && !paketBuchbar(pid))),
+            ];
+            const hatGeplantePakete = geplanteImAngebot.length > 0;
             return (
               <div key={a.id} className="c15-km-list-item">
                 <div className="c15-km-zeile">
@@ -730,6 +755,7 @@ export function KaufmaennischAngebote({
                       <strong style={NUM}>{a.nummer}</strong>
                       <Pill size="sm" tone={meta.tone}>{meta.label}</Pill>
                       <Pill size="sm" tone="neutral">v{a.version || 1}</Pill>
+                      {hatGeplantePakete && <Pill size="sm" tone="warn">Z1 · in Vorbereitung</Pill>}
                       {a.uebernommenAm && <Pill size="sm" tone="ok">Übernommen ab {fDatum(a.uebernommenAb)}</Pill>}
                     </div>
                     <div style={{ fontWeight: 600 }}>{a.titel}</div>
@@ -753,13 +779,13 @@ export function KaufmaennischAngebote({
                     </Btn>
                   ))}
                   {kannUebernehmen && (
-                    <Btn size="sm" kind="primary" onClick={() => { setUebernahmeId(a.id); setUebernahmeCode(""); }}>
-                      In Vertrag übernehmen
+                    <Btn size="sm" kind="primary" disabled={hatGeplantePakete} onClick={() => { setUebernahmeId(a.id); setUebernahmeCode(""); }}>
+                      {hatGeplantePakete ? "Übernahme gesperrt (Z1)" : "In Vertrag übernehmen"}
                     </Btn>
                   )}
                   <Btn size="sm" kind="quiet" onClick={() => onWiedervorlageStarten(a)}>+ Wiedervorlage</Btn>
                 </div>
-                {uebernahmeId === a.id && kannUebernehmen && (
+                {uebernahmeId === a.id && kannUebernehmen && !hatGeplantePakete && (
                   <div className="c15-km-box c15-km-box--warn">
                     <div className="c15-km-meta">
                       Vertragsübernahme ab dem 1. des Folgemonats (keine Rückwirkung, keine Mail, keine Zahlungsauslösung). Frischer 2FA-Code erforderlich:

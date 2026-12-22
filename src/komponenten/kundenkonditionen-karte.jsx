@@ -5,6 +5,8 @@ import { useState, useEffect } from "react";
 import * as SP from "../speicher.js";
 import { Card, CardHead, Pill } from "../ui/bausteine.jsx";
 import { darf } from "../lib/berechtigung.js";
+import { PAKETE } from "../stufen.js";
+import { kanonischesPaket } from "../../server/lib/paketstand.mjs";
 import "../crystal15/rabatte.css";
 
 const ART_LABEL = {
@@ -21,16 +23,18 @@ const BEREICH_LABEL = {
   paket: "Branchenpakete",
 };
 
-const PAKET_LABEL = {
-  sicherheit: "Sicherheit",
-  pflege: "Pflege",
-  klinik: "Klinik",
-  industrie: "Industrie",
-};
+export function paketAnzeigename(paketId) {
+  const kanonisch = kanonischesPaket(paketId);
+  const treffer = PAKETE.find((p) => p.id === kanonisch);
+  if (treffer) return treffer.name;
+  return typeof paketId === "string" && paketId
+    ? paketId.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+    : String(paketId || "");
+}
 
 const STUFE_TON = (stufe) => (stufe <= 0 ? "danger" : stufe <= 1 ? "danger" : stufe <= 7 ? "warn" : "accent");
 
-function konditionText(k) {
+export function konditionText(k) {
   if (k.art === "prozentnachlass") {
     return `${k.prozent} % Nachlass auf ${BEREICH_LABEL[k.anwendungsbereich] || k.anwendungsbereich}`;
   }
@@ -38,7 +42,7 @@ function konditionText(k) {
     return `${k.anzahlMonate} Freimonat${k.anzahlMonate === 1 ? "" : "e"} ab ${k.startMonat} (${k.verbleibend ?? k.anzahlMonate} offen)`;
   }
   if (k.art === "aktionspaket") {
-    return `${PAKET_LABEL[k.paketId] || k.paketId} kostenlos (Inklusivplatz bleibt unberührt)`;
+    return `${paketAnzeigename(k.paketId)} kostenlos (Inklusivplatz bleibt unberührt)`;
   }
   if (k.art === "kiGuthaben") {
     const rest = k.verbleibend ?? Math.max(0, (k.kontingent || 0) - (k.verbraucht || 0));

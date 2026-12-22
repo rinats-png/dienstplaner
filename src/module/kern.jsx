@@ -36,6 +36,7 @@ import { AUSNAHME_GRUENDE, AUSNAHME_GRUND_ARTEN, ausnahmeAngabe, eintraegeListe,
 import { modulKontext } from "./zugriff.js";
 import { objektberichtDienstzeit } from "./dienstzeit.js";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
+import { kanonischesPaket } from "../../server/lib/paketstand.mjs";
 
 export { ausnahmeAngabe };
 
@@ -329,11 +330,21 @@ export function AuswahlGrenzeEinstellung({ m, mod, k, schema, e, liste, darfAend
     </section>);
 }
 
+/** Kanonische Kopie der Paketliste eines Mandanten (nur für lesende Modul-/Gebucht-Prüfungen). */
+export const gebuchteModulIds = (m, liste = BRANCHENMODULE) => {
+  const paketeKanonisch = new Set((Array.isArray(m && m.pakete) ? m.pakete : []).map((p) => kanonischesPaket(p)));
+  return new Set(liste.filter((x) => Array.isArray(x.pakete) && x.pakete.some((p) => paketeKanonisch.has(kanonischesPaket(p)))).map((x) => x.id));
+};
+const mandantKanonischePakete = (m) => (m && Array.isArray(m.pakete)
+  ? { ...m, pakete: [...new Set(m.pakete.map((p) => kanonischesPaket(p)))] }
+  : m);
+
 /** Eine Zeile je Modul. */
 function ModulZeile({ m, mod, liste, darfSchalten, darfExport, setze, onAusnahme }) {
-  const zustand = modulZustand(m, mod.id, liste);
+  const mPruef = mandantKanonischePakete(m);
+  const zustand = modulZustand(mPruef, mod.id, liste);
   const e = modulEinstellung(m, mod.id);
-  const nurLesen = modulNurLesen(m, mod.id, liste);
+  const nurLesen = modulNurLesen(mPruef, mod.id, liste);
   const schaltbar = darfSchalten && !["in-vorbereitung", "nicht-gebucht", "unbekannt"].includes(zustand);
   const an = !!e && e.an === true;
   const b = e && e.mitbestimmung && typeof e.mitbestimmung === "object" ? e.mitbestimmung : null;
@@ -500,7 +511,7 @@ export function BranchenModule({ sitz, akt, darf, kontext, liste = BRANCHENMODUL
   /* Ausnahmeweg: nur wenn der Aufrufer den einmaligen Schreibweg anbietet (App.jsx → src/speicher.js). */
   const onAusnahme = darfSchalten && akt && typeof akt.moduldatenAusnahme === "function"
     ? (ausnahme, aendern, erkennt) => akt.moduldatenAusnahme(ausnahme, aendern, erkennt) : null;
-  const gebuchteModule = new Set(liste.filter((x) => (m.pakete || []).some((p) => x.pakete.includes(p))).map((x) => x.id));
+  const gebuchteModule = gebuchteModulIds(m, liste);
   const regeln = REGELN_BRANCHEN.filter((r) => gebuchteModule.has(r.modul));
   return (
     <section aria-label="Branchenmodule" style={{ display: "grid", gap: 12, marginBottom: 20, maxWidth: "100%" }}>

@@ -36,7 +36,7 @@
    ========================================================================== */
 
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
-import { PAKET_MERKMALE, PAKET_FREIGABEN, PAKET_ZUSTAENDE, merkmalNutzbar, merkmaleInVorbereitung,
+import { PAKET_MERKMALE, PAKET_FREIGABEN, PAKET_ZUSTAENDE, kanonischesPaket, merkmalNutzbar, merkmaleInVorbereitung,
   paketNutzbar, paketZustand, paketBuchbar, paketAnzeige, pilotAktiv, merkmalName, paketZustandText, PREIS_NICHT_FESTGELEGT }
   from "../server/lib/paketstand.mjs";
 
@@ -221,14 +221,19 @@ export const buchbareAuswahl = (ids, liste = BRANCHENMODULE, freigaben = PAKET_F
 export function paketkosten(ids, paketeFrei = 0, liste = BRANCHENMODULE, freigaben = PAKET_FREIGABEN, pilot = false,
   abrechenbar = () => true, versionId = AKTUELLE_PREISVERSION, inklusivPaket = null) {
   const v = preisversion(versionId);
+  /* Alias-IDs (pflegeeinrichtungen → pflege, krankenhaus → klinik) kanonisch auflösen & deduplizieren (keine Doppelberechnung). */
+  const kanonischeIds = [...new Set((Array.isArray(ids) ? ids : []).map((id) => kanonischesPaket(id)))];
   /* Preis aus der Version (des Vertrags; im Angebot die aktuelle). */
-  const alle = PAKETE_ROH.filter((p) => !p.pflicht && (ids || []).includes(p.id))
+  const alle = PAKETE_ROH.filter((p) => !p.pflicht && kanonischeIds.includes(p.id))
     .map((p) => ({ ...mitModulstand(p, liste, freigaben), aufpreis: v.pakete[p.id] }));
   const zaehlt = (id) => !pilot && paketBuchbar(id, liste, freigaben) && abrechenbar(id);
   /* Die Rechnung der Pakete steht nur in server/lib/preise.mjs (paketPosten); hier wird sie in die Gruppen der Anzeige sortiert.
      P-4: ein Paket, das ein anderes BERECHNETES Paket enthält (Klinik → Pflege), kostet nichts und belegt keinen
      Inklusivplatz (W14 L-1: das enthaltende Paket muss selbst zählen). */
-  const inklOpt = Array.isArray(inklusivPaket) ? { inklusivPakete: inklusivPaket } : { inklusivPaket };
+  const inklNorm = Array.isArray(inklusivPaket)
+    ? [...new Set(inklusivPaket.map((id) => kanonischesPaket(id)))]
+    : (typeof inklusivPaket === "string" && inklusivPaket !== "" ? kanonischesPaket(inklusivPaket) : inklusivPaket);
+  const inklOpt = Array.isArray(inklNorm) ? { inklusivPakete: inklNorm } : { inklusivPaket: inklNorm };
   const posten = paketPosten(v, alle.map((p) => p.id), { inklusive: Math.max(0, paketeFrei), berechenbar: zaehlt, ...inklOpt });
   const anreichern = (f) => posten.filter(f).map((x) => ({
     ...alle.find((p) => p.id === x.id),

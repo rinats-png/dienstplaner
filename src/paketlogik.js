@@ -19,7 +19,7 @@ import { PAKETE, paketkosten } from "./stufen.js";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { preisversion, preisversionImMonat, inklusivPaketeVon } from "../server/lib/preise.mjs";
 import { kannMerkmal } from "../server/lib/paketliste.mjs";
-import { PAKET_FREIGABEN, ZUSTIMMUNG_INTERVALL, TEXT_GRENZE, paketBekannt, merkmalNutzbar, paketBuchbar, pilotAktiv, pilotImZeitraum,
+import { PAKET_FREIGABEN, ZUSTIMMUNG_INTERVALL, TEXT_GRENZE, kanonischesPaket, paketBekannt, merkmalNutzbar, paketBuchbar, pilotAktiv, pilotImZeitraum,
   paketZubuchenErlaubt, abrechnungsGrund, paketGekuendigtZum, paketTag, folgemonatsanfang } from "../server/lib/paketstand.mjs";
 
 export { paketTag, folgemonatsanfang };
@@ -45,11 +45,38 @@ export { kannMerkmal };
  *
  * @param stichtag Beginn des berechneten Zeitraums (JJJJ-MM-TT), Vorgabe: Anfang des laufenden Monats
  */
-export function mandantPaketkosten(m, paketeFrei = 0, liste = BRANCHENMODULE, freigaben = PAKET_FREIGABEN,
+/** Alias-IDs (pflegeeinrichtungen → pflege, krankenhaus → klinik) auch in Zustimmung/Grundlage/Kündigung auflösen. */
+function mandantKanonisiert(m) {
+  if (!m || typeof m !== "object") return m;
+  const normListe = (l) => (Array.isArray(l)
+    ? l.map((x) => (x && typeof x === "object" && typeof x.paket === "string"
+      ? { ...x, paket: kanonischesPaket(x.paket) }
+      : x))
+    : l);
+  return {
+    ...m,
+    ...(Array.isArray(m.paketZustimmungen) ? { paketZustimmungen: normListe(m.paketZustimmungen) } : {}),
+    ...(Array.isArray(m.paketGrundlage) ? { paketGrundlage: normListe(m.paketGrundlage) } : {}),
+  };
+}
+function gekuendigtZumKanonisch(m, id, stichtag) {
+  const kId = kanonischesPaket(id);
+  if (paketGekuendigtZum(m, id, stichtag) || (kId !== id && paketGekuendigtZum(m, kId, stichtag))) return true;
+  const pk = m && m.preisgestaltung && typeof m.preisgestaltung === "object" ? m.preisgestaltung.paketKuendigungen : null;
+  if (!pk || typeof pk !== "object" || Array.isArray(pk)) return false;
+  return Object.keys(pk).some((key) => kanonischesPaket(key) === kId && paketGekuendigtZum(m, key, stichtag));
+}
+
+export function mandantPaketkosten(mRoh, paketeFrei = 0, liste = BRANCHENMODULE, freigaben = PAKET_FREIGABEN,
   stichtag = monatsanfang(paketTag())) {
+  const m = mandantKanonisiert(mRoh);
   const pilot = pilotImZeitraum(m, stichtag);
   const versionId = preisversionImMonat(m, String(stichtag).slice(0, 7));
-  const aktivImMonat = gebucht(m).filter((id) => !paketGekuendigtZum(m, id, stichtag));
+  const aktivImMonat = [...new Set(
+    gebucht(mRoh)
+      .filter((id) => !gekuendigtZumKanonisch(mRoh, id, stichtag))
+      .map((id) => kanonischesPaket(id)),
+  )];
   const inklusivPakete = inklusivPaketeVon(m);
   const k = paketkosten(aktivImMonat, paketeFrei || 0, liste, freigaben, pilot,
     (id) => abrechnungsGrund(m, id, stichtag, aufpreisVon(m, id, stichtag)) !== null, versionId, inklusivPakete);

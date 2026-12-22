@@ -21,11 +21,13 @@ import { C } from "../farben.js";
 import { Card, CardHead, Pill, Btn } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import {
+  PAKETE,
   PREISVERSION_1219,
   stufenFuer,
   inklusivPaketeAuswaehlen,
   inklusivPaketeVon,
 } from "../stufen.js";
+import { kanonischesPaket } from "../../server/lib/paketstand.mjs";
 import {
   tarifWechselVorschau,
   automatischeHochstufungZumFolgemonat,
@@ -44,12 +46,14 @@ import { heute } from "../lib/datum.js";
 import "../crystal15/betreiber-mobil.css";
 import "../crystal15/kaufmaennisch.css";
 
-const PAKET_NAMEN = Object.freeze({
-  sicherheit: "Sicherheit",
-  pflege: "Pflege",
-  klinik: "Klinik",
-  industrie: "Industrie",
-});
+const paketName = (id) => {
+  const kanonisch = kanonischesPaket(id);
+  const treffer = PAKETE.find((p) => p.id === kanonisch);
+  if (treffer) return treffer.name;
+  return typeof id === "string" && id
+    ? id.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+    : String(id || "");
+};
 
 const euro = (betrag) => {
   const n = Number(betrag);
@@ -429,14 +433,15 @@ export function TarifwechselKarte({
   const zusatzPlaner = Math.max(0, istPlaner - aktuell.planerInklusive);
 
   const inklAnzahl = Math.max(0, Number(aktuell.paketeFrei) || 0);
-  const gebuchtePakete = [...new Set(Array.isArray(pakete) ? pakete : [])].filter((id) =>
-    Object.hasOwn(v.pakete, id),
-  );
+  const gebuchtePakete = [...new Set(
+    (Array.isArray(pakete) ? pakete : []).map((id) => kanonischesPaket(id)),
+  )].filter((id) => typeof id === "string" && Object.hasOwn(v.pakete, id));
   const zeigePakete = inklAnzahl > 0 || gebuchtePakete.length > 0;
-  const inklListe = inklusivPaketeVon({
+  const inklListeRoh = inklusivPaketeVon({
     ...(inklusivPaket ? { inklusivPaket } : {}),
     ...(inklusivPakete !== undefined ? { preisgestaltung: { inklusivPakete } } : {}),
   });
+  const inklListe = inklListeRoh ? [...new Set(inklListeRoh.map((id) => kanonischesPaket(id)))] : null;
   const paketAuswahl = zeigePakete
     ? inklusivPaketeAuswaehlen(v, gebuchtePakete, {
         inklPakete: inklAnzahl,
@@ -1022,7 +1027,7 @@ export function TarifwechselKarte({
                     >
                       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", minWidth: 0 }}>
                         <span style={{ fontSize: 13, fontWeight: 600, color: C.text }}>
-                          {PAKET_NAMEN[p.id] || p.id}
+                          {paketName(p.id)}
                         </span>
                         <Pill ton={ton} size="sm">{p.status}</Pill>
                       </div>

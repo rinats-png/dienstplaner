@@ -9,7 +9,7 @@
    ========================================================================== */
 import { BRANCHENMODULE } from "./branchenmodule.mjs";
 import { preisversion, AKTUELLE_PREISVERSION } from "./preise.mjs";
-import { PAKET_MERKMALE, PAKET_FREIGABEN, merkmalNutzbar, merkmaleInVorbereitung, paketNutzbar, paketZustand, paketBuchbar } from "./paketstand.mjs";
+import { PAKET_MERKMALE, PAKET_FREIGABEN, kanonischesPaket, merkmalNutzbar, merkmaleInVorbereitung, paketNutzbar, paketZustand, paketBuchbar } from "./paketstand.mjs";
 
 /* Paketpreise aus der Preisquelle (server/lib/preise.mjs, aktuelle Version; Betreiberentscheidung 03.12.2026 P-4).
    Ein Vertrag rechnet mit seiner eigenen Version (paketlogik.js mandantPaketkosten); `aufpreis` hier ist der Angebotspreis. */
@@ -90,10 +90,14 @@ export function inVorbereitungModule(p, liste = BRANCHENMODULE) {
 
 export const PAKETE = PAKETE_ROH.map((p) => mitModulstand(p));
 
-export const paketVon = (id) => PAKETE.find((p) => p.id === id) || PAKETE[0];
+export const paketVon = (id) => {
+  const kanonisch = kanonischesPaket(id);
+  return PAKETE.find((p) => p.id === kanonisch) || PAKETE[0];
+};
 
-/** Die gebuchten Pakete — nur eine echte Liste zählt (Review N3: keine Zeichenkette, kein Objekt). */
-const gebucht = (m) => (m && Array.isArray(m.pakete) ? m.pakete : []);
+/** Die gebuchten Pakete — nur eine echte Liste zählt (Review N3: keine Zeichenkette, kein Objekt).
+ *  Alias-IDs (z. B. pflegeeinrichtungen → pflege, krankenhaus → klinik) werden kanonisch aufgelöst. */
+const gebucht = (m) => (m && Array.isArray(m.pakete) ? m.pakete.map((id) => kanonischesPaket(id)) : []);
 
 /**
  * Ist ein Merkmal für diesen Betrieb freigeschaltet? Das Paket muss gebucht sein UND das

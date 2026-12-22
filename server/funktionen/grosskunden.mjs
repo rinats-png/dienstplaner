@@ -22,6 +22,7 @@ import {
   zuCent,
 } from "../lib/preise.mjs";
 import { personAktivAm, planerEingabenFuerTarif } from "../lib/planer-zaehlung.mjs";
+import { kanonischesPaket, paketBuchbar, paketZustand } from "../lib/paketstand.mjs";
 import { CRYSTAL_DRUCK_CSP_STRENG, CRYSTAL_DRUCK_FONT, crystalLogoImg } from "../lib/crystal-druckmarke.mjs";
 import { angebotPDF } from "../lib/angebot-pdf.mjs";
 import {
@@ -695,6 +696,7 @@ function konfigurationPruefen(eingabe, preislisteItems = []) {
     }
     if (!pakete.includes(p)) pakete.push(p);
   }
+  const geplantePakete = pakete.filter((p) => !paketBuchbar(p));
 
   let inklusivPaket = null;
   if (eingabe.inklusivPaket !== undefined && eingabe.inklusivPaket !== null && eingabe.inklusivPaket !== "") {
@@ -906,6 +908,7 @@ function konfigurationPruefen(eingabe, preislisteItems = []) {
       betriebsleiter,
       standortPersonen,
       pakete,
+      ...(geplantePakete.length ? { geplantePakete } : {}),
       inklusivPaket,
       ...(hatInklusivPakete ? { inklusivPakete } : {}),
       intelligence,
@@ -1007,8 +1010,24 @@ export function angebotRechnen(konfiguration, preislisteItems = [], opts = {}) {
     },
   });
 
+  const geplantePakete = k.pakete.filter((pid) => !paketBuchbar(pid));
+  const standardPostenMitStatus = standard.posten.map((p) => {
+    if (p.art === "paket" && !paketBuchbar(p.id)) {
+      const zustand = paketZustand(p.id);
+      const zLabel = `Z${zustand} · unverbindlicher Ausblick, in Vorbereitung`;
+      return {
+        ...p,
+        zustand,
+        buchbar: false,
+        ausblick: true,
+        status: p.status ? `${p.status} — ${zLabel}` : zLabel,
+      };
+    }
+    return p;
+  });
+
   const doppelberechnungSchutz = [];
-  for (const p of standard.posten) {
+  for (const p of standardPostenMitStatus) {
     if (p.art === "paket" && typeof p.status === "string" && p.status.includes("enthalten")) {
       const quelle = (v.paketEnthaelt && Object.keys(v.paketEnthaelt).find((g) => k.pakete.includes(g) && (v.paketEnthaelt[g] || []).includes(p.id))) || null;
       doppelberechnungSchutz.push({
@@ -1113,9 +1132,13 @@ export function angebotRechnen(konfiguration, preislisteItems = [], opts = {}) {
       preisversion: k.preisversion,
       tarif: k.tarif,
       empfohlenerTarif: empfohlen.tarif,
-      standardPosten: standard.posten,
+      standardPosten: standardPostenMitStatus,
       sonderPosten,
       doppelberechnungSchutz,
+      ...(geplantePakete.length ? {
+        geplantePakete,
+        geplantePaketeHinweis: `Unverbindlicher Ausblick (Z1 · in Vorbereitung, noch nicht buchbar): ${geplantePakete.join(", ")}. Diese Pakete werden bei der Vertragsübernahme nicht als aktive Pakete freigeschaltet.`,
+      } : {}),
       standardZwischensumme: standard.zwischensumme,
       sonderSumme,
       zwischensumme,
@@ -1219,6 +1242,16 @@ export function angebotHtmlRendern(angebot) {
     ? `<p class="hinweis">MRR: ${htmlEscape(eurDruck(b.mrr ?? b.gesamtNetto))} · ARR: ${htmlEscape(eurDruck(b.arr ?? b.jahreswertNetto))}${b.einmaligNetto > 0 ? ` · Einmalig netto: ${htmlEscape(eurDruck(b.einmaligNetto))}` : ""}${typeof b.gesamtvertragswertNetto === "number" ? ` · Gesamtvertragswert netto: ${htmlEscape(eurDruck(b.gesamtvertragswertNetto))}` : ""}</p>`
     : "";
 
+  const geplanteIds = [
+    ...new Set([
+      ...(Array.isArray(b.geplantePakete) ? b.geplantePakete : []),
+      ...(Array.isArray(k.pakete) ? k.pakete : []),
+    ].filter((pid) => typeof pid === "string" && !paketBuchbar(pid))),
+  ];
+  const geplanteHinweis = geplanteIds.length > 0
+    ? `<p class="hinweis">Unverbindlicher Ausblick (Z1 · in Vorbereitung, noch nicht buchbar): ${geplanteIds.map((pid) => htmlEscape(pid)).join(", ")}. Diese Pakete werden bei der Vertragsübernahme nicht als aktive Pakete übernommen.</p>`
+    : "";
+
   const notizBlock = angebot.notiz
     ? `<section class="box"><h2>Hinweise &amp; Konditionen</h2><p style="white-space:pre-wrap">${htmlEscape(angebot.notiz)}</p></section>`
     : "";
@@ -1314,6 +1347,7 @@ export function angebotHtmlRendern(angebot) {
     ${konditionsBlock}
     ${kpiBlock}
     ${doppelHinweis}
+    ${geplanteHinweis}
     ${notizBlock}
 
     ${verlaufZeilen ? `<h2>Versionsverlauf</h2><ul>${verlaufZeilen}</ul>` : ""}
@@ -2178,8 +2212,28 @@ export async function grosskundenBehandeln(req, deps = {}) {
           buchungAktiv: false,
         });
       }
+      const geplantePaketeAusKonfig = (k) => [
+        ...new Set([
+          ...(Array.isArray(k?.pakete) ? k.pakete : []),
+          ...(Array.isArray(k?.geplantePakete) ? k.geplantePakete : []),
+          ...(Array.isArray(k?.inklusivPakete) ? k.inklusivPakete : []),
+          ...(typeof k?.inklusivPaket === "string" && k.inklusivPaket.trim() ? [k.inklusivPaket.trim()] : []),
+        ].filter((pid) => typeof pid === "string" && !paketBuchbar(pid))),
+      ];
       if (vorCheck.status !== "angenommen") {
         return fehler(409, "ANGEBOT_NICHT_ANGENOMMEN", `Nur angenommene Angebote können übernommen werden (aktuell: ${vorCheck.status}).`);
+      }
+      const geplanteVor = geplantePaketeAusKonfig(vorCheck.konfiguration);
+      if (geplanteVor.length > 0) {
+        return antwort(
+          {
+            ok: false,
+            code: "GEPLANTE_PAKETE_NICHT_BUCHBAR",
+            fehler: `Folgende Branchenpakete sind noch in Vorbereitung (Z1) und dürfen nicht als aktive Pakete übernommen werden: ${geplanteVor.join(", ")}.`,
+            geplantePakete: geplanteVor,
+          },
+          409
+        );
       }
 
       const faktor = await faktorPruefFn({ store: s, k: kennungPerson(sitzung), sitzung, code: daten.zweifaktor });
@@ -2208,6 +2262,18 @@ export async function grosskundenBehandeln(req, deps = {}) {
         }
 
         const k = ang.konfiguration || {};
+        const geplanteInnen = geplantePaketeAusKonfig(k);
+        if (geplanteInnen.length > 0) {
+          return antwort(
+            {
+              ok: false,
+              code: "GEPLANTE_PAKETE_NICHT_BUCHBAR",
+              fehler: `Folgende Branchenpakete sind noch in Vorbereitung (Z1) und dürfen nicht als aktive Pakete übernommen werden: ${geplanteInnen.join(", ")}.`,
+              geplantePakete: geplanteInnen,
+            },
+            409
+          );
+        }
         const vId = typeof k.preisversion === "string" && preisversionBekannt(k.preisversion)
           ? k.preisversion
           : AKTUELLE_PREISVERSION;
@@ -2240,14 +2306,23 @@ export async function grosskundenBehandeln(req, deps = {}) {
         const paketPreise = {};
         if (Array.isArray(k.pakete)) {
           for (const pid of k.pakete) {
-            if (typeof pid === "string" && vKat.pakete && Object.hasOwn(vKat.pakete, pid) && typeof vKat.pakete[pid] === "number") {
-              paketPreise[pid] = vKat.pakete[pid];
+            if (typeof pid !== "string" || !paketBuchbar(pid)) continue;
+            const kanonisch = kanonischesPaket(pid);
+            if (vKat.pakete && Object.hasOwn(vKat.pakete, pid) && typeof vKat.pakete[pid] === "number") {
+              paketPreise[kanonisch] = typeof vKat.pakete[kanonisch] === "number" ? vKat.pakete[kanonisch] : vKat.pakete[pid];
             }
           }
         }
-        const inklAuswahl = Array.isArray(k.inklusivPakete) && k.inklusivPakete.length
-          ? k.inklusivPakete.map((x) => ohneSpitz(x, 64)).filter(Boolean).slice(0, 50)
-          : (typeof k.inklusivPaket === "string" && k.inklusivPaket.trim() ? [ohneSpitz(k.inklusivPaket, 64)] : []);
+        const inklAuswahl = [
+          ...new Set(
+            (Array.isArray(k.inklusivPakete) && k.inklusivPakete.length
+              ? k.inklusivPakete
+              : (typeof k.inklusivPaket === "string" && k.inklusivPaket.trim() ? [k.inklusivPaket] : []))
+              .filter((x) => typeof x === "string" && paketBuchbar(x))
+              .map((x) => ohneSpitz(kanonischesPaket(x), 64))
+              .filter(Boolean),
+          ),
+        ].slice(0, 50);
 
         const wiederkehrendeLeistungen = [];
         if (Array.isArray(k.addons) && vKat.addons) {
