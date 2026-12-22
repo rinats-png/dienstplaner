@@ -1,5 +1,5 @@
 /* ==========================================================================
-   CENTRIC_ICON_REGISTER — Verbindliche semantische Icon-Zuordnung (Crystal 1.5)
+   ICON_REGISTER — Verbindliche semantische Icon-Zuordnung (Crystal 1.5)
 
    Quelle: @tabler/icons-react (MIT, exakt gepinnt, Outline, Stroke 1.6–1.8).
    Jedes Symbol ist genau einem kanonischen Tabler-Namen, einer Kategorie und
@@ -19,7 +19,7 @@ export const HAUPTNAV_ICONS = Object.freeze({
 });
 
 /** Vollständiges semantisches Icon-Register (Kategorie, Tabler-Name, Größe, Strichstärke). */
-export const CENTRIC_ICON_REGISTER = Object.freeze({
+export const ICON_REGISTER = Object.freeze({
   // Hauptnavigation (§ 5)
   "layout-dashboard": { tabler: "layout-dashboard", kategorie: "hauptnav", groesse: 22, strich: 1.7, zweck: "Heute / Übersicht" },
   "calendar-week": { tabler: "calendar-week", kategorie: "hauptnav", groesse: 22, strich: 1.7, zweck: "Planen / Wochen- und Monatsplan" },
@@ -143,7 +143,7 @@ export const ICON_ALIAS = Object.freeze({
 export function tablerNameAufloesen(name) {
   if (!name || typeof name !== "string") return null;
   const ziel = ICON_ALIAS[name] || name;
-  const eintrag = CENTRIC_ICON_REGISTER[ziel];
+  const eintrag = ICON_REGISTER[ziel];
   if (eintrag) return eintrag.tabler;
   return null;
 }

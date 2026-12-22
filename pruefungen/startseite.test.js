@@ -274,7 +274,7 @@ describe("Telefon nach W4-Abnahme (Referenzen 43, 44, 45) und Titel 27", () => {
   it("45: „Frei beantragen“ dunkel, „Krank melden“ neutral", () => {
     const html = anliegen(sitzFuer(betrieb(), "mitarbeiter"));
     expect(html).toMatch(/class="btn btn-plain m-tinte[^"]*"[^>]*>Frei beantragen/);
-    expect(html).toMatch(/class="btn btn-plain m-neutral[^"]*"[^>]*>[\s\S]{0,400}Krank melden/);
+    expect(html).toMatch(/class="btn btn-plain m-neutral[^"]*"[^>]*>(?:(?!<\/button>)[\s\S])*?Krank melden<\/button>/);
     expect(html).not.toMatch(/btn-danger[^>]*>Krank melden/);
     expect(startStil()).toMatch(/\.m-tinte\{[^}]*background:var\(--v4-text\)[^}]*color:var\(--v4-flaeche\)/);
   });

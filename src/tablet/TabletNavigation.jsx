@@ -290,9 +290,10 @@ export function TabletNavigation({
                     {abzeichenAnzeige ? (
                       <span
                         className={`tc-nav-abzeichen${mitText ? "" : " tc-nav-abzeichen-kompakt"}`}
+                        role="img"
+                        aria-label={`${abzeichenText} Hinweise`}
                       >
                         <span aria-hidden="true">{abzeichenAnzeige}</span>
-                        <span className="tc-sr-only">{abzeichenText} Hinweise</span>
                       </span>
                     ) : null}
                   </button>

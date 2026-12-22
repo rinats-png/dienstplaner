@@ -67,6 +67,7 @@ import { ohneFcColormixRest } from "./fc-colormix-rest-nachtrag.mjs";   // FC-P2
 import { ohneCr04Vis } from "./cr04-vis-nachtrag.mjs";   // 20.12.: CR-04-VIS Tauschbörse-Platzhalter ohne Dienst, 1 Stelle, Kommentar dort
 import { ohneW4VisPolish } from "./w4-vis-polish-nachtrag.mjs";   // W4-VIS-POLISH (B4 mob-* + W3B-E2E-1)
 import { ohneW12VisB7B9 } from "./w12-vis-b7-b9-nachtrag.mjs";   // W12-VIS-B7-B9-FIX (B8 mob-blatt-wuensche)
+import { ohneCrystalIconsLandscape } from "./crystal-icons-landscape-nachtrag.mjs";   // Tabler-Icons/Landscape: .bpille svg bleibt sichtbar
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -578,7 +579,7 @@ function rueckgerechnetMobil() {
 
 /** Heutiger stil.js-Quelltext mit den alten Werten zurückgesetzt. */
 function rueckgerechnetStil(tabelle = STIL_ZUORDNUNG) {
-  let t = ohneW110Kopfband(STIL, ohnePerf1212(STIL, ohneCr12LegacyCss(STIL, ohneFcColormixRest(STIL, lies(STIL)))));   // W110 Kopfband + CR-12-APP-FIX + FC-P2-COLORMIX-REST, danach wie bisher
+  let t = ohneW110Kopfband(STIL, ohnePerf1212(STIL, ohneCr12LegacyCss(STIL, ohneFcColormixRest(STIL, ohneCrystalIconsLandscape(STIL, lies(STIL))))));   // Crystal-Icons + W110 Kopfband + CR-12-APP-FIX + FC-P2-COLORMIX-REST, danach wie bisher
   for (const s of tabelle) t = t.split(s.nachher).join(s.vorher);
   return t;
 }

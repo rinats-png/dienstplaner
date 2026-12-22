@@ -15,7 +15,7 @@ import { test, expect, anmelden, geheZu, axePruefen } from "./hilfen.mjs";
 const PROJEKT = "390x844";
 const BREITEN = [{ width: 390, height: 844 }, { width: 1024, height: 768 }];
 const TAGE = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
-const HAKEN = "m4.6 12.4 4.8 4.8L19.4 6.6";
+const HAKEN = "M5 12l5 5l10 -10";
 
 test.describe("A11Y-1: Arbeitstage mit aria-pressed und Haken", () => {
   test.setTimeout(150_000);

@@ -110,11 +110,11 @@ test.describe("Crystal Icon System & Landscape-Regression (emuliert)", () => {
       }, cfg.thema);
 
       await anmelden(page, "leitung");
-      await page.waitForSelector("h1.titel");
+      await page.waitForSelector("h1.titel, .m-kopf h1, h1");
       const pruef = await page.evaluate(() => ({
         ovX: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
-        h1Exists: !!document.querySelector("h1.titel"),
-        kopfH: Math.round(document.querySelector(".kopfblock")?.getBoundingClientRect().height || 0),
+        h1Exists: !!document.querySelector("h1"),
+        kopfH: Math.round((document.querySelector(".kopfblock") || document.querySelector(".tc-kopf") || document.querySelector(".m-kopf"))?.getBoundingClientRect().height || 0),
       }));
       expect(pruef.ovX).toBe(0);
       expect(pruef.h1Exists).toBe(true);

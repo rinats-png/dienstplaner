@@ -195,7 +195,7 @@ describe("Aussehen: Crystal-Glas ohne Ring, nur Variablen", () => {
   it("Signalpillen tragen je Stufe ein eigenes Zeichen (Betreiberentscheidung 16.12.: Gelb nie nur Farbe)", () => {
     expect(css).toMatch(/\.st-pill\.gruen::before\{display:none;\}/);   /* Grün: Haken-Icon im Baustein, kein Textzeichen (P7) */
     const gruen = renderToStaticMarkup(h(SK.BesetzungStand, { ist: 3, soll: 3 }));
-    expect(gruen).toMatch(/<svg[^>]*aria-hidden="true"[^>]*class="zeichen"/);
+    expect(gruen).toMatch(/<svg[^>]*class="[^"]*\bzeichen\b[^"]*"[^>]*aria-hidden="true"|<svg[^>]*aria-hidden="true"[^>]*class="[^"]*\bzeichen\b/);
     expect(gruen).not.toMatch(/[✓✕]/);
     expect(css).toMatch(/\.st-pill\.rot::before\{content:"\\25B2"; content:"\\25B2" \/ "";\}/);   /* Vorleser: leerer Alternativtext (QS-Opus B7) */
     expect(css).toMatch(/\.st-pill\.gelb::before\{content:"\\25C6"; content:"\\25C6" \/ "";\}/);
@@ -205,7 +205,7 @@ describe("Aussehen: Crystal-Glas ohne Ring, nur Variablen", () => {
   });
   it("Wochenband: der heutige Tag trägt Zeichen (Icon) und Text, nicht nur Farbe und Zahl", () => {
     const html = renderToStaticMarkup(h(SK.DieseWoche, { sitz: sitzFuer(betrieb(), "leitung"), d0: HEUTE, gehZu() {} }));
-    expect(html).toMatch(/class="tag heute"><svg[^>]*class="st-heute-zeichen"[\s\S]*<span class="nurLeser">heute <\/span>4<\/span>/);
+    expect(html).toMatch(/class="tag heute"><svg[^>]*class="[^"]*\bst-heute-zeichen\b[\s\S]*<span class="nurLeser">heute <\/span>4<\/span>/);
     expect((html.match(/class="tag heute"/g) || []).length).toBe(1);
     expect(css).toMatch(/\.st-wgrid \.tag\.heute\{[^}]*text-decoration:underline/);
   });

@@ -6,10 +6,10 @@
    - Keine externen Requests, keine CDNs, keine Icon-Fonts
    ========================================================================== */
 import { TABLER_KOMPONENTEN } from "./tabler-map.js";
-import { CENTRIC_ICON_REGISTER, ICON_ALIAS, tablerNameAufloesen } from "./register.js";
+import { ICON_REGISTER, ICON_ALIAS, tablerNameAufloesen } from "./register.js";
 
 /**
- * Rendert ein einheitliches Tabler Outline Icon aus dem CENTRIC_ICON_REGISTER.
+ * Rendert ein einheitliches Tabler Outline Icon aus dem ICON_REGISTER.
  * @param {object} props
  * @param {string} props.name Kanonischer Name, Tabler-Kebab-Name oder Legacy-Name
  * @param {number} [props.size] Kantenlänge in px (Standard aus Register oder 18)
@@ -28,7 +28,7 @@ export function CentricIcon({
   ...rest
 }) {
   const aliasZiel = ICON_ALIAS[name] || name;
-  const eintrag = CENTRIC_ICON_REGISTER[aliasZiel];
+  const eintrag = ICON_REGISTER[aliasZiel];
   const tablerKey = tablerNameAufloesen(name) || (Object.hasOwn(TABLER_KOMPONENTEN, aliasZiel) ? aliasZiel : null);
   const Komponente = tablerKey ? TABLER_KOMPONENTEN[tablerKey] : null;
   if (!Komponente) return null;

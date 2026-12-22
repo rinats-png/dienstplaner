@@ -171,7 +171,7 @@ describe("V4-3b Personal: Farbe der Personalakte", () => {
    (aktionenStammdaten.toggleWochentag), die der Knopf aufruft. Keine Uhr im Test, kein Netz.
    ========================================================================== */
 describe("A11Y-1: Arbeitstage und Nachtbalken der Personalakte", () => {
-  const HAKEN = 'd="m4.6 12.4 4.8 4.8L19.4 6.6"';
+  const HAKEN = 'd="M5 12l5 5l10 -10"';
   const q = () => ohneKommentare(lies("src/ansichten/personalakte.jsx"));
 
   /** Bestand mit Leitung (staff.edit) und einer Person in Teilzeit „feste Wochentage“. */

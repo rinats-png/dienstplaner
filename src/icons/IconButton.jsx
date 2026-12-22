@@ -7,7 +7,7 @@ import { CentricIcon } from "./CentricIcon.jsx";
 
 /**
  * @param {object} props
- * @param {string} props.icon Name aus CENTRIC_ICON_REGISTER
+ * @param {string} props.icon Name aus ICON_REGISTER
  * @param {string} props.label Pflicht-Beschriftung (aria-label + title Fallback)
  * @param {number} [props.size=20]
  * @param {number} [props.strokeWidth=1.7]

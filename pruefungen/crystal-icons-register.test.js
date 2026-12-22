@@ -20,7 +20,7 @@ import {
   CentricIcon,
   IconButton,
   NavIcon,
-  CENTRIC_ICON_REGISTER,
+  ICON_REGISTER,
   HAUPTNAV_ICONS,
   TABLER_KOMPONENTEN,
 } from "../src/icons/index.js";
@@ -78,8 +78,8 @@ describe("Crystal Icon System (Tabler Outline, MIT, lokal)", () => {
     }
   });
 
-  it("jeder Eintrag in CENTRIC_ICON_REGISTER verweist auf eine vorhandene Tabler-Komponente", () => {
-    for (const [name, eintrag] of Object.entries(CENTRIC_ICON_REGISTER)) {
+  it("jeder Eintrag in ICON_REGISTER verweist auf eine vorhandene Tabler-Komponente", () => {
+    for (const [name, eintrag] of Object.entries(ICON_REGISTER)) {
       expect(TABLER_KOMPONENTEN[eintrag.tabler], `${name} -> ${eintrag.tabler}`).toBeTruthy();
       const html = renderToStaticMarkup(React.createElement(CentricIcon, { name }));
       expect(html, name).toContain("<svg");
