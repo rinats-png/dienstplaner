@@ -8,7 +8,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   TARIF_FAMILIEN,
   ARBZG_UNTERGRENZE,
+  GRUNDGERUEST_LABEL,
   TARIFVORLAGEN_GERUESTE,
+  istGrundgeruest,
   tarifvorlagenFiltern,
   pruefeTarifvorlage,
   tarifvorlageSnapshotHash,
@@ -52,6 +54,9 @@ describe("W6 Tarifvorlagen-Gerüste: BDSW & AVR Diakonie", () => {
     for (const v of [bdsw, avr]) {
       expect(TARIF_FAMILIEN).toContain(v.familie);
       expect(v.pruefstatus).toBe("vorlaeufig");
+      expect(v.grundgeruest).toBe(true);
+      expect(v.grundgeruestHinweis).toBe(GRUNDGERUEST_LABEL);
+      expect(istGrundgeruest(v)).toBe(true);
       expect(v.offeneFreigaben.length).toBeGreaterThan(0);
       expect(v.zuschlagssaetze.length).toBeGreaterThan(0);
       for (const z of v.zuschlagssaetze) {
@@ -67,6 +72,8 @@ describe("W6 Tarifvorlagen-Gerüste: BDSW & AVR Diakonie", () => {
       expect(pr.ok, pr.fehler.join("; ")).toBe(true);
       expect(pr.pruefstatus).toBe("vorlaeufig");
       expect(pr.wirkung).toBe("hinweis");
+      expect(pr.grundgeruest).toBe(true);
+      expect(pr.grundgeruestHinweis).toBe(GRUNDGERUEST_LABEL);
     }
     expect(avr.bereitschaftsVorlage.every((b) => b.faktor === null)).toBe(true);
     expect(bdsw.offeneFreigaben.join(" ")).toMatch(/Bundesland|Tarifgebiet/);
@@ -123,6 +130,15 @@ describe("W6 Tarifvorlagen-Gerüste: BDSW & AVR Diakonie", () => {
       zuschlagssaetze: [{ name: "Nacht", art: "nacht", berechnungsart: "festbetrag_je_std", wert: Number.NaN, aktiv: false }],
     };
     expect(pruefeTarifvorlage(nanWert, { heute: HEUTE }).ok).toBe(false);
+
+    const aktivOhneWert = {
+      ...TARIFVORLAGEN_GERUESTE[0],
+      zuschlagssaetze: [{ name: "Nacht", art: "nacht", berechnungsart: "prozent", wert: null, aktiv: true }],
+    };
+    expect(pruefeTarifvorlage(aktivOhneWert, { heute: HEUTE }).ok).toBe(false);
+
+    const falscherStand = { ...TARIFVORLAGEN_GERUESTE[0], stand: "2026-02-31" };
+    expect(pruefeTarifvorlage(falscherStand, { heute: HEUTE }).ok).toBe(false);
   });
 });
 
@@ -140,6 +156,8 @@ describe("W6 ArbZG-Untergrenzen, Diff-Vorschau & Monatsabschluss-Schutz", () => 
       { ...TARIFVORLAGEN_GERUESTE[0], einstellungenVorlage: { ...TARIFVORLAGEN_GERUESTE[0].einstellungenVorlage, ruhezeit: 10 } },
       { ...TARIFVORLAGEN_GERUESTE[0], einstellungenVorlage: { ...TARIFVORLAGEN_GERUESTE[0].einstellungenVorlage, maxTagesstunden: 11 } },
       { ...TARIFVORLAGEN_GERUESTE[0], einstellungenVorlage: { ...TARIFVORLAGEN_GERUESTE[0].einstellungenVorlage, ausgleichWochen: 26 } },
+      { ...TARIFVORLAGEN_GERUESTE[0], einstellungenVorlage: { ...TARIFVORLAGEN_GERUESTE[0].einstellungenVorlage, maxTagesstunden: 10, ausgleichWochen: 0 } },
+      { ...TARIFVORLAGEN_GERUESTE[0], einstellungenVorlage: { ...TARIFVORLAGEN_GERUESTE[0].einstellungenVorlage, maxTagesstunden: 10, ausgleichWochen: 0.5 } },
       { ...TARIFVORLAGEN_GERUESTE[0], pausenVorlage: { ab6h: 25, ab9h: 45 } },
       { ...TARIFVORLAGEN_GERUESTE[0], pausenVorlage: { ab6h: 30, ab9h: 40 } },
     ];
@@ -167,6 +185,15 @@ describe("W6 ArbZG-Untergrenzen, Diff-Vorschau & Monatsabschluss-Schutz", () => 
 
     const zukunft = tarifvorlageAnwendenVorschau(m, TARIFVORLAGEN_GERUESTE[0], { heute: HEUTE, wirksamAb: "2026-12-01" });
     expect(zukunft.ok).toBe(true);
+
+    // Ohne Stichtag (kein wirksamAb, gueltigVon, heute): fail-closed, kein Überspringen des Monatsabschluss-Schutzes
+    const ohneDatum = tarifvorlageAnwendenVorschau(m, TARIFVORLAGEN_GERUESTE[0], {});
+    expect(ohneDatum.ok).toBe(false);
+    expect(ohneDatum.code).toBe("DATUM_FEHLT");
+
+    // Ungültiger Kalendertag ("2026-02-31"): fail-closed abgewiesen
+    expect(tarifvorlageAnwendenVorschau(m, TARIFVORLAGEN_GERUESTE[0], { wirksamAb: "2026-02-31", heute: HEUTE }).code).toBe("DATUM_UNGUELTIG");
+    expect(tarifvorlageAnwendenVorschau(m, TARIFVORLAGEN_GERUESTE[0], { wirksamAb: "2027-01-01", heute: "2026-02-31" }).code).toBe("DATUM_UNGUELTIG");
   });
 
   it("erstellt Diff-Vorschau ohne Überschreiben von null-Werten oder aktiven Bereitschaftsstufen", () => {
@@ -204,14 +231,23 @@ describe("W6 Append-only SHA-256-Historie & UI", () => {
     expect(pruefeTarifvorlagenHistorie(manipuliert).ok).toBe(false);
     expect(tarifvorlageHistorieAnhaengen(manipuliert, { vorlage: v, am: "2026-12-22T12:00:00.000Z", durch: "l1" }).code).toBe("HISTORIE_UNGUELTIG");
     expect(pruefeTarifvorlagenHistorie([r2.historie[1]]).ok).toBe(false);
+
+    // Nicht-Array-Historie: fail-closed, niemals stiller Rückfall auf []
+    for (const bad of [null, undefined, {}, "historie", 42]) {
+      const r = tarifvorlageHistorieAnhaengen(bad, { vorlage: v, am: "2026-12-22T12:00:00.000Z", durch: "l1" });
+      expect(r.ok, String(bad)).toBe(false);
+      expect(r.code, String(bad)).toBe("HISTORIE_UNGUELTIG");
+    }
   });
 
-  it("rendert BDSW-/AVR-Diakonie-Bereich in src/ansichten/tarifwerk.jsx ohne Hex-Farben", () => {
+  it("rendert BDSW-/AVR-Diakonie-Bereich in src/ansichten/tarifwerk.jsx mit Grundgerüst-Kennzeichnung", () => {
     const html = renderToStaticMarkup(h(Tarifwerk, { sitz: { mandant: mandantBasis() }, akt: { tarifwerkAnwenden() {} } }));
     expect(html).toContain("data-tarifvorlagen-gerueste");
     expect(html).toContain("BDSW Sicherheitsdienst");
     expect(html).toContain("AVR Diakonie");
     expect(html).toContain("vorläufig");
+    expect(html).toContain("Grundgerüst");
+    expect(html).toContain(GRUNDGERUEST_LABEL);
     expect(html).toContain("Tariffamilie filtern");
     expect(html).toContain("Bundesland filtern");
     expect(html).toContain("Tarifgebiet filtern");

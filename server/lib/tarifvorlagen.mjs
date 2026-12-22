@@ -26,6 +26,21 @@ import { sha256Hex } from "./monatsabschluss.mjs";
 export const TARIF_FAMILIEN = Object.freeze(["bdsw", "avr-diakonie", "tvoed", "avr-caritas", "gesetzlich"]);
 export const BERECHNUNGSARTEN = Object.freeze(["prozent", "festbetrag_je_std", "unbekannt"]);
 export const GELTUNG_FELDER = Object.freeze(["bundesland", "tarifgebiet", "traeger", "anlage", "regionalverband"]);
+export const GRUNDGERUEST_LABEL = "Grundgerüst (Tarifwerte kundenspezifisch / nach Verifizierung einzutragen)";
+
+const PFLICHT_EINSTELLUNGEN = Object.freeze(["wochenstunden", "urlaubsanspruch", "ruhezeit", "maxTagesstunden", "ausgleichWochen", "nachtVon", "nachtBis"]);
+
+/** Ist die Vorlage ein unvollständiges Grundgerüst (explizit markiert oder mit offenen null-Pflichtwerten)? */
+export function istGrundgeruest(vorlage) {
+  if (!istObjekt(vorlage)) return true;
+  if (vorlage.grundgeruest === true) return true;
+  const ev = istObjekt(vorlage.einstellungenVorlage) ? vorlage.einstellungenVorlage : {};
+  if (PFLICHT_EINSTELLUNGEN.some((k) => ev[k] === null || ev[k] === undefined)) return true;
+  const pv = istObjekt(vorlage.pausenVorlage) ? vorlage.pausenVorlage : {};
+  if (pv.ab6h === null || pv.ab6h === undefined || pv.ab9h === null || pv.ab9h === undefined) return true;
+  if (Array.isArray(vorlage.zuschlagssaetze) && vorlage.zuschlagssaetze.some((z) => istObjekt(z) && z.wert === null)) return true;
+  return false;
+}
 
 /** Gesetzliche Schranken nach ArbZG §§ 3–5 (nicht unterschreitbar durch Vorlagen). */
 export const ARBZG_UNTERGRENZE = Object.freeze({
@@ -39,6 +54,7 @@ export const ARBZG_UNTERGRENZE = Object.freeze({
 
 const NULL_HASH = "0".repeat(64);
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
+const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
 const STAND_MUSTER = /^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$/;
 const ZEIT = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -47,6 +63,8 @@ const voll = (s) => typeof s === "string" && s.trim().length > 0;
 const tagGueltig = (t) => typeof t === "string" && TAG.test(t)
   && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))
   && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
+const standGueltig = (s) => typeof s === "string" && STAND_MUSTER.test(s) && (s.length === 7 || tagGueltig(s));
+const monatOderTagGueltig = (w) => typeof w === "string" && (MONAT.test(w) || tagGueltig(w));
 const urlOk = (u) => u === null || (typeof u === "string" && /^https:\/\/[^\s]+$/.test(u));
 
 /** Kanonische Serialisierung (Schlüssel sortiert) für deterministische SHA-256-Hashes. */
@@ -89,6 +107,8 @@ export const TARIFVORLAGEN_GERUESTE = Object.freeze([
     quellenUrl: null,
     pruefstatus: "vorlaeufig",
     geprueftAm: null,
+    grundgeruest: true,
+    grundgeruestHinweis: GRUNDGERUEST_LABEL,
     einstellungenVorlage: Object.freeze({
       wochenstunden: null,
       urlaubsanspruch: null,
@@ -143,6 +163,8 @@ export const TARIFVORLAGEN_GERUESTE = Object.freeze([
     quellenUrl: null,
     pruefstatus: "vorlaeufig",
     geprueftAm: null,
+    grundgeruest: true,
+    grundgeruestHinweis: GRUNDGERUEST_LABEL,
     einstellungenVorlage: Object.freeze({
       wochenstunden: null,
       urlaubsanspruch: null,
@@ -208,7 +230,7 @@ export function tarifvorlagenFiltern(vorlagen, filter = {}) {
  * Prüft eine Tarifvorlage gegen Schema, Prüfstatus (fail-closed) und ArbZG §§ 3–5.
  * @param {any} vorlage
  * @param {{ heute?: string }} [opt]
- * @returns {{ ok: boolean, fehler: string[], warnungen: string[], arbzgVerstoesse: string[], pruefstatus: "geprueft"|"vorlaeufig"|"abgelaufen"|"zurueckgezogen", wirkung: string }}
+ * @returns {{ ok: boolean, fehler: string[], warnungen: string[], arbzgVerstoesse: string[], pruefstatus: "geprueft"|"vorlaeufig"|"abgelaufen"|"zurueckgezogen", wirkung: string, grundgeruest: boolean, grundgeruestHinweis: string | null }}
  */
 export function pruefeTarifvorlage(vorlage, { heute } = {}) {
   const fehler = [];
@@ -216,7 +238,7 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
   const arbzgVerstoesse = [];
 
   if (!istObjekt(vorlage)) {
-    return { ok: false, fehler: ["Tarifvorlage muss ein Objekt sein."], warnungen, arbzgVerstoesse, pruefstatus: "vorlaeufig", wirkung: "hinweis" };
+    return { ok: false, fehler: ["Tarifvorlage muss ein Objekt sein."], warnungen, arbzgVerstoesse, pruefstatus: "vorlaeufig", wirkung: "hinweis", grundgeruest: true, grundgeruestHinweis: GRUNDGERUEST_LABEL };
   }
 
   if (!voll(vorlage.id)) fehler.push("Kennung (id) fehlt.");
@@ -240,8 +262,8 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
     fehler.push("gueltigBis ist kein gültiges Datum (JJJJ-MM-TT).");
   if (tagGueltig(vorlage.gueltigVon) && tagGueltig(vorlage.gueltigBis) && vorlage.gueltigBis < vorlage.gueltigVon)
     fehler.push("gueltigBis liegt vor gueltigVon.");
-  if (vorlage.stand !== null && vorlage.stand !== undefined && (typeof vorlage.stand !== "string" || !STAND_MUSTER.test(vorlage.stand)))
-    fehler.push("stand muss JJJJ-MM, JJJJ-MM-TT oder null sein.");
+  if (vorlage.stand !== null && vorlage.stand !== undefined && !standGueltig(vorlage.stand))
+    fehler.push("stand muss gültiges JJJJ-MM, JJJJ-MM-TT oder null sein.");
   if (vorlage.quelle !== null && vorlage.quelle !== undefined && typeof vorlage.quelle !== "string")
     fehler.push("quelle muss Zeichenkette oder null sein.");
   if (vorlage.fundstelle !== null && vorlage.fundstelle !== undefined && typeof vorlage.fundstelle !== "string")
@@ -291,6 +313,16 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
     if (typeof ev.ausgleichWochen === "number" && Number.isFinite(ev.ausgleichWochen) && ev.ausgleichWochen > ARBZG_UNTERGRENZE.ausgleichWochenMax) {
       arbzgVerstoesse.push(`Ausgleichszeitraum (${ev.ausgleichWochen} Wochen) überschreitet die gesetzliche Grenze nach § 3 ArbZG (${ARBZG_UNTERGRENZE.ausgleichWochenMax} Wochen).`);
     }
+    if (typeof ev.maxTagesstunden === "number" && Number.isFinite(ev.maxTagesstunden)
+      && ev.maxTagesstunden > ARBZG_UNTERGRENZE.maxTagesstundenOhneAusgleich
+      && typeof ev.ausgleichWochen === "number" && Number.isFinite(ev.ausgleichWochen) && ev.ausgleichWochen < 1) {
+      arbzgVerstoesse.push(`Verlängerte Tageshöchstzeit (${ev.maxTagesstunden} h > ${ARBZG_UNTERGRENZE.maxTagesstundenOhneAusgleich} h) erfordert nach § 3 ArbZG einen Ausgleichszeitraum (mindestens 1 Woche, höchstens ${ARBZG_UNTERGRENZE.ausgleichWochenMax} Wochen).`);
+    }
+    if (typeof ev.maxTagesstunden === "number" && Number.isFinite(ev.maxTagesstunden)
+      && ev.maxTagesstunden > ARBZG_UNTERGRENZE.maxTagesstundenOhneAusgleich
+      && (ev.ausgleichWochen === null || ev.ausgleichWochen === undefined)) {
+      warnungen.push(`Tageshöchstzeit (${ev.maxTagesstunden} h > ${ARBZG_UNTERGRENZE.maxTagesstundenOhneAusgleich} h) ohne angegebenen Ausgleichszeitraum — § 3 ArbZG prüfen.`);
+    }
   }
 
   // Pausen + ArbZG § 4
@@ -330,7 +362,7 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
         fehler.push(`${wo}: berechnungsart „unbekannt“ darf keinen numerischen wert tragen.`);
       }
       if (z.wert === null && z.aktiv === true) {
-        warnungen.push(`${wo} (${z.name}): aktiv ohne festgelegten Wert — bitte erst nach Freigabe aktivieren.`);
+        fehler.push(`${wo} (${z.name}): aktiv ohne festgelegten Wert (null) ist nicht zulässig — bitte erst nach Verifizierung aktivieren.`);
       }
       if (z.wert === null) {
         warnungen.push(`${wo} (${z.name}): Wert ist nicht festgelegt (null).`);
@@ -362,8 +394,12 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
     warnungen.push(`${vorlage.offeneFreigaben.length} offene Freigabepunkt(e) vorhanden.`);
   }
 
+  const grundgeruest = istGrundgeruest(vorlage);
+  const grundgeruestHinweis = grundgeruest ? GRUNDGERUEST_LABEL : null;
+  if (grundgeruest) warnungen.push(GRUNDGERUEST_LABEL);
+
   fehler.push(...arbzgVerstoesse);
-  return { ok: fehler.length === 0, fehler, warnungen, arbzgVerstoesse, pruefstatus, wirkung };
+  return { ok: fehler.length === 0, fehler, warnungen, arbzgVerstoesse, pruefstatus, wirkung, grundgeruest, grundgeruestHinweis };
 }
 
 /** Liste aller abgeschlossenen Monate (JJJJ-MM) am Betrieb. */
@@ -394,6 +430,8 @@ export function tarifvorlageAnwendenVorschau(mandant, vorlage, { wirksamAb, heut
       warnungen: pr.warnungen,
       pruefstatus: pr.pruefstatus,
       wirkung: pr.wirkung,
+      grundgeruest: pr.grundgeruest,
+      grundgeruestHinweis: pr.grundgeruestHinweis,
       diff: [],
       ueberschreibtAktiveStufen: false,
       snapshotHash: tarifvorlageSnapshotHash(vorlage),
@@ -409,48 +447,87 @@ export function tarifvorlageAnwendenVorschau(mandant, vorlage, { wirksamAb, heut
       warnungen: pr.warnungen,
       pruefstatus: pr.pruefstatus,
       wirkung: pr.wirkung,
+      grundgeruest: pr.grundgeruest,
+      grundgeruestHinweis: pr.grundgeruestHinweis,
       diff: [],
       ueberschreibtAktiveStufen: false,
       snapshotHash: tarifvorlageSnapshotHash(vorlage),
     };
   }
 
-  // Monatsabschluss-Schutz: keine rückwirkende Änderung abgeschlossener Monate
-  const zielMonat = monatVon(wirksamAb || vorlage.gueltigVon || heute || "");
-  if (wirksamAb !== undefined && wirksamAb !== null && !zielMonat) {
+  // Monatsabschluss-Schutz: reale Kalenderdaten prüfen; fehlender Stichtag fail-closed abweisen!
+  if (heute !== undefined && heute !== null && !tagGueltig(heute)) {
     return {
       ok: false,
       code: "DATUM_UNGUELTIG",
-      grund: "wirksamAb ist kein gültiges Datum (JJJJ-MM oder JJJJ-MM-TT).",
-      fehler: ["wirksamAb ungültig."],
+      grund: "heute ist kein gültiges Kalenderdatum (JJJJ-MM-TT).",
+      fehler: ["heute ungültig."],
       arbzgVerstoesse: [],
       warnungen: pr.warnungen,
       pruefstatus: pr.pruefstatus,
       wirkung: pr.wirkung,
+      grundgeruest: pr.grundgeruest,
+      grundgeruestHinweis: pr.grundgeruestHinweis,
       diff: [],
       ueberschreibtAktiveStufen: false,
       snapshotHash: tarifvorlageSnapshotHash(vorlage),
     };
   }
-  if (zielMonat) {
-    const gesperrt = abgeschlosseneMonateVon(mandant).filter((ym) => ym >= zielMonat);
-    if (monatAbgeschlossen(mandant, zielMonat) || gesperrt.length > 0) {
-      const betroffen = gesperrt.length ? gesperrt : [zielMonat];
-      return {
-        ok: false,
-        code: "MONAT_ABGESCHLOSSEN",
-        grund: `Rückwirkende Änderung nicht erlaubt: abgeschlossene(r) Monat(e) betroffen (${betroffen.join(", ")}).`,
-        fehler: [`Abgeschlossener Monat betroffen: ${betroffen.join(", ")}.`],
-        betroffeneMonate: betroffen,
-        arbzgVerstoesse: [],
-        warnungen: pr.warnungen,
-        pruefstatus: pr.pruefstatus,
-        wirkung: pr.wirkung,
-        diff: [],
-        ueberschreibtAktiveStufen: false,
-        snapshotHash: tarifvorlageSnapshotHash(vorlage),
-      };
-    }
+  if (wirksamAb !== undefined && wirksamAb !== null && !monatOderTagGueltig(wirksamAb)) {
+    return {
+      ok: false,
+      code: "DATUM_UNGUELTIG",
+      grund: "wirksamAb ist kein gültiges Kalenderdatum (JJJJ-MM oder JJJJ-MM-TT).",
+      fehler: ["wirksamAb ungültig."],
+      arbzgVerstoesse: [],
+      warnungen: pr.warnungen,
+      pruefstatus: pr.pruefstatus,
+      wirkung: pr.wirkung,
+      grundgeruest: pr.grundgeruest,
+      grundgeruestHinweis: pr.grundgeruestHinweis,
+      diff: [],
+      ueberschreibtAktiveStufen: false,
+      snapshotHash: tarifvorlageSnapshotHash(vorlage),
+    };
+  }
+  const zielRoh = wirksamAb ?? vorlage.gueltigVon ?? heute ?? null;
+  const zielMonat = zielRoh && monatOderTagGueltig(zielRoh) ? monatVon(zielRoh) : null;
+  if (!zielMonat) {
+    return {
+      ok: false,
+      code: "DATUM_FEHLT",
+      grund: "Stichtag fehlt (wirksamAb, gueltigVon oder heute erforderlich) — Monatsabschluss-Schutz kann nicht übersprungen werden.",
+      fehler: ["Stichtag fehlt."],
+      arbzgVerstoesse: [],
+      warnungen: pr.warnungen,
+      pruefstatus: pr.pruefstatus,
+      wirkung: pr.wirkung,
+      grundgeruest: pr.grundgeruest,
+      grundgeruestHinweis: pr.grundgeruestHinweis,
+      diff: [],
+      ueberschreibtAktiveStufen: false,
+      snapshotHash: tarifvorlageSnapshotHash(vorlage),
+    };
+  }
+  const gesperrt = abgeschlosseneMonateVon(mandant).filter((ym) => ym >= zielMonat);
+  if (monatAbgeschlossen(mandant, zielMonat) || gesperrt.length > 0) {
+    const betroffen = gesperrt.length ? gesperrt : [zielMonat];
+    return {
+      ok: false,
+      code: "MONAT_ABGESCHLOSSEN",
+      grund: `Rückwirkende Änderung nicht erlaubt: abgeschlossene(r) Monat(e) betroffen (${betroffen.join(", ")}).`,
+      fehler: [`Abgeschlossener Monat betroffen: ${betroffen.join(", ")}.`],
+      betroffeneMonate: betroffen,
+      arbzgVerstoesse: [],
+      warnungen: pr.warnungen,
+      pruefstatus: pr.pruefstatus,
+      wirkung: pr.wirkung,
+      grundgeruest: pr.grundgeruest,
+      grundgeruestHinweis: pr.grundgeruestHinweis,
+      diff: [],
+      ueberschreibtAktiveStufen: false,
+      snapshotHash: tarifvorlageSnapshotHash(vorlage),
+    };
   }
 
   const m = istObjekt(mandant) ? mandant : {};
@@ -521,9 +598,11 @@ export function tarifvorlageAnwendenVorschau(mandant, vorlage, { wirksamAb, heut
     wirksamAb: zielMonat,
     pruefstatus: pr.pruefstatus,
     wirkung: pr.wirkung,
+    grundgeruest: pr.grundgeruest,
+    grundgeruestHinweis: pr.grundgeruestHinweis,
     freigabeOffen,
-    anwendbar: !freigabeOffen && pr.pruefstatus === "geprueft",
-    nurHinweis: pr.pruefstatus !== "geprueft",
+    anwendbar: !freigabeOffen && !pr.grundgeruest && pr.pruefstatus === "geprueft",
+    nurHinweis: pr.pruefstatus !== "geprueft" || pr.grundgeruest,
     warnungen: pr.warnungen,
     fehler: [],
     arbzgVerstoesse: [],
@@ -553,8 +632,8 @@ const hashHistorienEintrag = (e) => {
  * @param {{ vorlage: any, wirksamAb?: string|null, am: string, durch: string, aktion?: string, diff?: any[], heute?: string }} angaben
  */
 export function tarifvorlageHistorieAnhaengen(historie, angaben) {
-  const basis = Array.isArray(historie) ? historie : [];
-  const pr = pruefeTarifvorlagenHistorie(basis);
+  if (!Array.isArray(historie)) return { ok: false, code: "HISTORIE_UNGUELTIG", grund: "Historie muss eine Liste sein." };
+  const pr = pruefeTarifvorlagenHistorie(historie);
   if (pr.ok === false) return { ok: false, code: "HISTORIE_UNGUELTIG", grund: pr.grund };
   if (!angaben || !istObjekt(angaben.vorlage)) return { ok: false, code: "VORLAGE_FEHLT", grund: "Vorlage fehlt." };
   if (!voll(angaben.am) || !voll(angaben.durch)) return { ok: false, code: "HERKUNFT_FEHLT", grund: "Zeitpunkt (am) und Person/Stelle (durch) sind Pflicht." };
@@ -570,9 +649,9 @@ export function tarifvorlageHistorieAnhaengen(historie, angaben) {
     geprueftAm: v.geprueftAm,
   }, { herkunft: "kanonisch", heute: angaben.heute });
 
-  const vorher = basis.length ? basis[basis.length - 1].hash : NULL_HASH;
+  const vorher = historie.length ? historie[historie.length - 1].hash : NULL_HASH;
   const kern = {
-    nr: basis.length + 1,
+    nr: historie.length + 1,
     aktion: voll(angaben.aktion) ? angaben.aktion.trim() : "vorschau",
     vorlageId: v.id,
     familie: v.familie,
@@ -588,7 +667,7 @@ export function tarifvorlageHistorieAnhaengen(historie, angaben) {
     vorher,
   };
   const eintrag = Object.freeze({ ...kern, hash: hashHistorienEintrag(kern) });
-  return { ok: true, historie: Object.freeze([...basis, eintrag]), eintrag };
+  return { ok: true, historie: Object.freeze([...historie, eintrag]), eintrag };
 }
 
 /**

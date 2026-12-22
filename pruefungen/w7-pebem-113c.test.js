@@ -63,7 +63,15 @@ describe("W7 § 113c SGB XI (PeBeM): Rechtsquellen & Versorgungstrennung", () =>
     expect(r1.fassung.pruefstatus).toBe("geprueft");
 
     expect(pebemVersionAnhaengen(r1.versionen, neu, { heute: HEUTE }).ok).toBe(false);
+    expect(pebemVersionAnhaengen(r1.versionen, { ...neu, version: "  113c-2026-01  " }, { heute: HEUTE }).ok).toBe(false);
     expect(pebemVersionAnhaengen(r1.versionen, { ...neu, version: "113c-alt", gueltigVon: "2025-12-01" }, { heute: HEUTE }).ok).toBe(false);
+    // Tief eingefroren
+    expect(Object.isFrozen(r1.fassung)).toBe(true);
+    expect(Object.isFrozen(r1.fassung.mappingNiveaus)).toBe(true);
+    // Monotonie auch gegen frühere Vorgänger (nicht nur den letzten Eintrag)
+    const mitOhneDatum = pebemVersionAnhaengen(r1.versionen, { ...neu, version: "113c-ohne-datum", gueltigVon: null }, { heute: HEUTE });
+    expect(mitOhneDatum.ok).toBe(true);
+    expect(pebemVersionAnhaengen(mitOhneDatum.versionen, { ...neu, version: "113c-ruecksprung", gueltigVon: "2025-06-01" }, { heute: HEUTE }).ok).toBe(false);
     expect(pruefePebemFassung({ ...neu, fachkraftAnteilZiel: 1.5 }, { heute: HEUTE }).ok).toBe(false);
     expect(pruefePebemFassung({ ...neu, anhaltswerte: { pg1: -1 } }, { heute: HEUTE }).ok).toBe(false);
   });
@@ -107,6 +115,56 @@ describe("W7 § 113c SGB XI (PeBeM): Rechtsquellen & Versorgungstrennung", () =>
     expect(bkNiveau.ok).toBe(false);
     expect(bkNiveau.sperrt).toBe(false);
     expect(bkNiveau.fehler.join(" ")).toMatch(/43b SGB XI/);
+
+    // Unbekannte Qualifikations-ID und doppelte Pflegegrad-Keys (pg1 + "1") abweisen
+    const unbekanntQ = bewertePebemEinheit(
+      { versorgungsform: "vollstationaer", fachkraefte: 1, pflegekraefte: 2, qualifikationenInZaehlung: ["q-gibtsnicht"] },
+      { qualifikationen: [qualBetreuung, qualPflege], heute: HEUTE },
+    );
+    expect(unbekanntQ.ok).toBe(false);
+    expect(unbekanntQ.sperrt).toBe(false);
+    expect(unbekanntQ.fehler.join(" ")).toMatch(/Unbekannte Qualifikations-ID/);
+
+    const doppeltPg = bewertePebemEinheit(
+      { versorgungsform: "vollstationaer", bewohnerNachPflegegrad: { pg1: 2, 1: 3 } },
+      { heute: HEUTE },
+    );
+    expect(doppeltPg.ok).toBe(false);
+    expect(doppeltPg.sperrt).toBe(false);
+    expect(doppeltPg.fehler.join(" ")).toMatch(/Doppelter Pflegegrad-Schlüssel/);
+  });
+
+  it("setzt stufe bei zielErreicht === true auf hinweis und bei false auf achtung", () => {
+    const fassungGeprueft = {
+      version: "113c-test-ziel",
+      gueltigVon: "2026-01-01",
+      gueltigBis: null,
+      bundesland: "BY",
+      quelle: "Testquelle",
+      fundstelle: "Testfundstelle",
+      quellenUrl: null,
+      stand: "2026-12-01",
+      pruefstatus: "geprueft",
+      geprueftAm: "2026-12-02",
+      mappingNiveaus: {},
+      anhaltswerte: null,
+      fachkraftAnteilZiel: 0.5,
+    };
+    const erreicht = bewertePebemEinheit(
+      { versorgungsform: "vollstationaer", bewohnerNachPflegegrad: { pg1: 1, pg2: 2, pg3: 3, pg4: 2, pg5: 1 }, fachkraefte: 2, pflegekraefte: 4 },
+      { fassung: fassungGeprueft, heute: HEUTE },
+    );
+    expect(erreicht.kennzahlen.zielErreicht).toBe(true);
+    expect(erreicht.stufe).toBe("hinweis");
+    expect(erreicht.sperrt).toBe(false);
+
+    const verfehlt = bewertePebemEinheit(
+      { versorgungsform: "vollstationaer", bewohnerNachPflegegrad: { pg1: 1, pg2: 2, pg3: 3, pg4: 2, pg5: 1 }, fachkraefte: 1, pflegekraefte: 4 },
+      { fassung: fassungGeprueft, heute: HEUTE },
+    );
+    expect(verfehlt.kennzahlen.zielErreicht).toBe(false);
+    expect(verfehlt.stufe).toBe("achtung");
+    expect(verfehlt.sperrt).toBe(false);
   });
 
   it("warnt bei fehlenden Pflegegraden, veraltetem stand und vorlaeufig und historisiert alle Metadaten", () => {
@@ -178,8 +236,10 @@ describe("W7 Bugfix server/lib/modul-qualscore.mjs:34 (pflegeNiveaus.gruppe)", (
     ]);
     expect(modulQualScore(m, { id: "p1", qualifikationen: ["q-fk"] }, TAG, { id: "F" }, { qualGueltig: qualOk, heute: TAG }).punkte).toBe(18);
     expect(modulQualScore(m, { id: "p2", qualifikationen: ["q-as"] }, TAG, { id: "F" }, { qualGueltig: qualOk, heute: TAG }).punkte).toBe(0);
-    // Wenn n.gruppe gesetzt ist, überstimmt es veraltete Felder (fail-closed für Betreuung!)
+    // Wenn n.gruppe gesetzt ist (auch null), überstimmt es veraltete Felder (fail-closed für Betreuung!)
     expect(modulQualScore(m, { id: "p3", qualifikationen: ["q-bk"] }, TAG, { id: "F" }, { qualGueltig: qualOk, heute: TAG }).punkte).toBe(0);
+    const mNullGruppe = basis([{ id: "n-null", name: "Null", gruppe: null, istFachkraft: true, qualifikationen: ["q-null"] }]);
+    expect(modulQualScore(mNullGruppe, { id: "p4", qualifikationen: ["q-null"] }, TAG, { id: "F" }, { qualGueltig: qualOk, heute: TAG }).punkte).toBe(0);
   });
 
   it("bleibt abwärtskompatibel für Altbestand ohne n.gruppe", () => {

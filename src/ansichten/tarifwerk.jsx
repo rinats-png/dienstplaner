@@ -3,6 +3,7 @@ import { useState, useMemo, useRef } from "react";
 import { vorlagenFuer as tarifVorlagen, tarifwerk, FELDNAME as TARIF_FELD, wertText as tarifWert } from "../tarifwerke.js";
 import {
   TARIFVORLAGEN_GERUESTE,
+  GRUNDGERUEST_LABEL,
   tarifvorlagenFiltern,
   pruefeTarifvorlage,
   tarifvorlageAnwendenVorschau,
@@ -45,6 +46,11 @@ function vorlageWertText(v) {
       if (v.wert === null || v.wert === undefined) return "nicht festgelegt";
       return `${v.wert} (${v.berechnungsart})`;
     }
+    if ("prozent" in v) {
+      const name = v.name || v.art || "Zuschlag";
+      const zustand = v.aktiv === false ? " (inaktiv)" : "";
+      return `${name}: ${v.prozent} %${zustand}`;
+    }
     return tarifWert(v);
   }
   return String(v);
@@ -63,8 +69,15 @@ function GeruestVorschau({ m, geruest, heuteTag }) {
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
         <Lab>Vorschau · {geruest.name}</Lab>
         <Pill size="sm" tone={pille.tone}>{pille.label}</Pill>
+        {pruefung.grundgeruest && <Pill size="sm" tone="warn">Grundgerüst</Pill>}
         <span style={{ fontSize: 12, color: C.dimmer }}>Version {geruest.version}</span>
       </div>
+
+      {pruefung.grundgeruest && (
+        <Erklaerkasten style={{ marginBottom: 12 }}>
+          {GRUNDGERUEST_LABEL}
+        </Erklaerkasten>
+      )}
 
       {!vorschau.ok && (
         <Erklaerkasten style={{ marginBottom: 12 }}>
@@ -142,8 +155,8 @@ function TarifvorlagenGerueste({ m }) {
         <Pill size="sm" tone="warn">vorläufig</Pill>
       </div>
       <p style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.55, margin: "0 0 14px", maxWidth: "74ch" }}>
-        Konfigurierbare Gerüste ohne erfundene Tarifwerte. Konkrete Sätze, Zuschläge und
-        Stufen bleiben leer, bis die jeweilige Fassung fachlich geprüft und freigegeben wurde.
+        {GRUNDGERUEST_LABEL}. Konkrete Sätze, Zuschläge und Stufen bleiben leer, bis die
+        jeweilige Fassung fachlich geprüft und freigegeben wurde.
       </p>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))",
@@ -180,9 +193,11 @@ function TarifvorlagenGerueste({ m }) {
                       alignItems: "center", flexWrap: "wrap" }}>
                       {v.name}
                       <Pill size="sm" tone={pille.tone}>{pille.label}</Pill>
+                      {pr.grundgeruest && <Pill size="sm" tone="warn">Grundgerüst</Pill>}
                     </div>
                     <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4, lineHeight: 1.5 }}>
                       {v.quelle || "Quelle offen"} · {v.offeneFreigaben.length} offene Freigaben
+                      {pr.grundgeruest ? ` · ${GRUNDGERUEST_LABEL}` : ""}
                     </div>
                   </div>
                   <Btn size="sm" kind={gewaehltId === v.id ? "primary" : "plain"}

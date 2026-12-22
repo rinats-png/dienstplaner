@@ -34,7 +34,7 @@ export function modulQualScore(m, p, d, da, { qualGueltig, heute, module = BRANC
   // Ist n.gruppe gesetzt, entscheidet ausschließlich dieses Feld; Fallback nur für Altbestand ohne n.gruppe.
   if ((aktiv ? aktiv.pflegeAn : modulAktiv(m, "pflegequal", module)) && Array.isArray(m.pflegeNiveaus)) {
     const fachNiveaus = m.pflegeNiveaus.filter((n) => istObjekt(n) && (
-      typeof n.gruppe === "string"
+      n.gruppe !== undefined
         ? n.gruppe === "fachkraft"
         : (n.niveau === "fachkraft" || n.stufe === "fachkraft" || n.istFachkraft === true)
     ));

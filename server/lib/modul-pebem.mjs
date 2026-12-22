@@ -158,6 +158,18 @@ export function pruefePebemFassung(fassung, { heute } = {}) {
   return { ok: fehler.length === 0, fehler, warnungen, pruefstatus, wirkung, veraltet };
 }
 
+/** Friert ein Objekt oder Array rekursiv ein (verhindert nachträgliche Mutation verschachtelter Felder). */
+function tiefEinfrieren(x) {
+  if (x === null || typeof x !== "object" || Object.isFrozen(x)) return x;
+  if (Array.isArray(x)) {
+    const kopie = x.map((item) => tiefEinfrieren(item));
+    return Object.freeze(kopie);
+  }
+  const kopie = {};
+  for (const [k, v] of Object.entries(x)) kopie[k] = tiefEinfrieren(v);
+  return Object.freeze(kopie);
+}
+
 /**
  * Hängt eine neue PeBeM-Fassung unveränderlich (append-only) an `versionen[]` an.
  * @param {readonly any[]} versionen
@@ -168,14 +180,18 @@ export function pebemVersionAnhaengen(versionen, neueFassung, { heute } = {}) {
   if (!Array.isArray(versionen)) return { ok: false, fehler: ["versionen muss eine Liste sein."] };
   const pr = pruefePebemFassung(neueFassung, { heute });
   if (!pr.ok) return { ok: false, fehler: pr.fehler, warnungen: pr.warnungen };
-  if (versionen.some((v) => istObjekt(v) && v.version === neueFassung.version)) {
-    return { ok: false, fehler: [`Version „${neueFassung.version}“ existiert bereits (append-only).`] };
+  const neuVersion = neueFassung.version.trim();
+  if (versionen.some((v) => istObjekt(v) && typeof v.version === "string" && v.version.trim() === neuVersion)) {
+    return { ok: false, fehler: [`Version „${neuVersion}“ existiert bereits (append-only).`] };
   }
-  const letzte = versionen.length ? versionen[versionen.length - 1] : null;
-  if (letzte && tagGueltig(letzte.gueltigVon) && tagGueltig(neueFassung.gueltigVon) && neueFassung.gueltigVon <= letzte.gueltigVon) {
-    return { ok: false, fehler: ["Neue Fassung muss zeitlich nach der vorherigen gelten."] };
+  if (tagGueltig(neueFassung.gueltigVon)) {
+    for (const v of versionen) {
+      if (istObjekt(v) && tagGueltig(v.gueltigVon) && neueFassung.gueltigVon <= v.gueltigVon) {
+        return { ok: false, fehler: [`Neue Fassung (${neueFassung.gueltigVon}) muss zeitlich nach allen Vorgängern gelten (konfligiert mit ${v.version}: ${v.gueltigVon}).`] };
+      }
+    }
   }
-  const eingefroren = Object.freeze({ ...neueFassung, pruefstatus: pr.pruefstatus });
+  const eingefroren = tiefEinfrieren({ ...neueFassung, version: neuVersion, pruefstatus: pr.pruefstatus });
   return { ok: true, versionen: Object.freeze([...versionen, eingefroren]), fassung: eingefroren, warnungen: pr.warnungen };
 }
 
@@ -261,13 +277,27 @@ export function bewertePebemEinheit(einheit, {
     };
   }
 
-  // Betreuungskraft-Sperre (§ 43b SGB XI über istBetreuungsQualifikation aus modul-pflegequal.mjs)
+  // Betreuungskraft-Sperre (§ 43b SGB XI über istBetreuungsQualifikation aus modul-pflegequal.mjs) + unbekannte IDs abweisen
   const qListe = Array.isArray(qualifikationen) ? qualifikationen : [];
   const qMap = new Map(qListe.filter(istObjekt).map((q) => [q.id, q]));
   const inZaehlung = Array.isArray(einheit.qualifikationenInZaehlung) ? einheit.qualifikationenInZaehlung : [];
   for (const eintrag of inZaehlung) {
-    const qObj = istObjekt(eintrag) ? eintrag : qMap.get(eintrag);
-    if (qObj && istBetreuungsQualifikation(qObj)) {
+    if (istObjekt(eintrag)) {
+      if (istBetreuungsQualifikation(eintrag)) {
+        fehler.push(`Betreuungsqualifikation „${String(eintrag.name || eintrag.id || "§ 43b").slice(0, 50)}“ (§ 43b SGB XI) darf nicht als Pflege- oder Fachkraft in § 113c gezählt werden.`);
+      }
+      continue;
+    }
+    if (typeof eintrag !== "string" || !eintrag.trim()) {
+      fehler.push("qualifikationenInZaehlung enthält einen ungültigen Eintrag.");
+      continue;
+    }
+    const qObj = qMap.get(eintrag);
+    if (!qObj) {
+      fehler.push(`Unbekannte Qualifikations-ID „${eintrag.slice(0, 40)}“ in qualifikationenInZaehlung.`);
+      continue;
+    }
+    if (istBetreuungsQualifikation(qObj)) {
       fehler.push(`Betreuungsqualifikation „${String(qObj.name || qObj.id || "§ 43b").slice(0, 50)}“ (§ 43b SGB XI) darf nicht als Pflege- oder Fachkraft in § 113c gezählt werden.`);
     }
   }
@@ -312,6 +342,10 @@ export function bewertePebemEinheit(einheit, {
         fehler.push(`Unbekannter Pflegegrad-Schlüssel „${k}“ (erwartet pg1–pg5).`);
         continue;
       }
+      if (erfasst.has(nk)) {
+        fehler.push(`Doppelter Pflegegrad-Schlüssel für „${nk}“ (z. B. pg1 und 1 zugleich).`);
+        continue;
+      }
       const n = zahlPruefen(v, `bewohnerNachPflegegrad.${k}`, fehler);
       if (typeof n === "number") erfasst.set(nk, n);
     }
@@ -350,7 +384,7 @@ export function bewertePebemEinheit(einheit, {
     ? fachkraftAnteilIst >= ziel
     : null;
 
-  const stufe = (fPr.pruefstatus !== "geprueft" || fPr.veraltet || fehlendeGrade.length > 0) ? "hinweis" : "achtung";
+  const stufe = zielErreicht === false ? "achtung" : "hinweis";
   return {
     ...meta,
     ok: true,

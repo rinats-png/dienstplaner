@@ -88,15 +88,15 @@ describe("W8 Statusmaschine, Auflagen & Endzustände", () => {
     expect(v.verlauf).toHaveLength(6);
     expect(pruefeWorkflowVerlauf(v)).toEqual({ ok: true });
     // Von widerrufen geht kein Übergang mehr
-    expect(workflowUebergang(v, { zielStatus: "wirksam", am: "2026-12-15T09:00:00.000Z", akteur: BR_ALLE }, AN).code).toBe("UEBERGANG_UNZULAESSIG");
+    expect(workflowUebergang(v, { zielStatus: "wirksam", am: "2026-12-15T09:00:00.000Z", akteur: BR_ALLE, aktuellerSnapshotHash: HASH }, AN).code).toBe("UEBERGANG_UNZULAESSIG");
   });
 
   it("erzwingt dokumentierten Erfüllungsvermerk je Auflage vor mit_auflagen → wirksam", () => {
     let v = erstelleVorgang();
     v = workflowUebergang(v, { zielStatus: "vorgelegt", am: "2026-12-10T09:00:00.000Z", akteur: LEITUNG }, AN).vorgang;
-    v = workflowUebergang(v, { zielStatus: "stellungnahme", am: "2026-12-11T09:00:00.000Z", akteur: BR_E1 }, AN).vorgang;
+    v = workflowUebergang(v, { zielStatus: "stellungnahme", am: "2026-12-11T09:00:00.000Z", akteur: BR_E1, aktuellerSnapshotHash: HASH }, AN).vorgang;
 
-    const ohneAuflagen = workflowUebergang(v, { zielStatus: "mit_auflagen", am: "2026-12-12T09:00:00.000Z", akteur: BR_E1, auflagen: [] }, AN);
+    const ohneAuflagen = workflowUebergang(v, { zielStatus: "mit_auflagen", am: "2026-12-12T09:00:00.000Z", akteur: BR_E1, aktuellerSnapshotHash: HASH, auflagen: [] }, AN);
     expect(ohneAuflagen.ok).toBe(false);
     expect(ohneAuflagen.code).toBe("AUFLAGEN_FEHLEN");
 
@@ -104,6 +104,7 @@ describe("W8 Statusmaschine, Auflagen & Endzustände", () => {
       zielStatus: "mit_auflagen",
       am: "2026-12-12T09:00:00.000Z",
       akteur: BR_E1,
+      aktuellerSnapshotHash: HASH,
       auflagen: [
         { id: "a1", text: "Ruhezeit-Nachweis ergänzen" },
         { id: "a2", text: "Springer-Pool benennen" },
@@ -111,14 +112,17 @@ describe("W8 Statusmaschine, Auflagen & Endzustände", () => {
     }, AN).vorgang;
 
     // Direkt wirksam trotz offener Auflagen verweigert
-    expect(workflowUebergang(v, { zielStatus: "wirksam", am: "2026-12-13T09:00:00.000Z", akteur: BR_E1 }, AN).code).toBe("AUFLAGEN_OFFEN");
+    expect(workflowUebergang(v, { zielStatus: "wirksam", am: "2026-12-13T09:00:00.000Z", akteur: BR_E1, aktuellerSnapshotHash: HASH }, AN).code).toBe("AUFLAGEN_OFFEN");
+
+    // Fehlendes aktuellerSnapshotHash bei auflageErfuellen → HASH_DRIFT
+    expect(auflageErfuellen(v, { auflageId: "a1", nachweis: "Nachweis in Anlage 1", am: "2026-12-13T08:00:00.000Z", akteur: LEITUNG }, AN).code).toBe("HASH_DRIFT");
 
     v = auflageErfuellen(v, { auflageId: "a1", nachweis: "Nachweis in Anlage 1", am: "2026-12-13T08:00:00.000Z", akteur: LEITUNG, aktuellerSnapshotHash: HASH }, AN).vorgang;
-    expect(workflowUebergang(v, { zielStatus: "wirksam", am: "2026-12-13T09:00:00.000Z", akteur: BR_E1 }, AN).code).toBe("AUFLAGEN_OFFEN");
+    expect(workflowUebergang(v, { zielStatus: "wirksam", am: "2026-12-13T09:00:00.000Z", akteur: BR_E1, aktuellerSnapshotHash: HASH }, AN).code).toBe("AUFLAGEN_OFFEN");
 
     v = auflageErfuellen(v, { auflageId: "a2", nachweis: "Poolliste beigefügt", am: "2026-12-13T09:30:00.000Z", akteur: LEITUNG, aktuellerSnapshotHash: HASH }, AN).vorgang;
     // Leitung darf nach mit_auflagen nicht selbst wirksam setzen
-    expect(workflowUebergang(v, { zielStatus: "wirksam", am: "2026-12-13T10:00:00.000Z", akteur: LEITUNG }, AN).code).toBe("ROLLENTRENNUNG");
+    expect(workflowUebergang(v, { zielStatus: "wirksam", am: "2026-12-13T10:00:00.000Z", akteur: LEITUNG, aktuellerSnapshotHash: HASH }, AN).code).toBe("ROLLENTRENNUNG");
 
     const ok = workflowUebergang(v, { zielStatus: "wirksam", am: "2026-12-13T10:00:00.000Z", akteur: BR_E1, aktuellerSnapshotHash: HASH }, AN);
     expect(ok.ok).toBe(true);
@@ -129,17 +133,26 @@ describe("W8 Statusmaschine, Auflagen & Endzustände", () => {
   it("behandelt abgelehnt als Endzustand (nie wirksam)", () => {
     let v = erstelleVorgang();
     v = workflowUebergang(v, { zielStatus: "vorgelegt", am: "2026-12-10T09:00:00.000Z", akteur: LEITUNG }, AN).vorgang;
-    v = workflowUebergang(v, { zielStatus: "stellungnahme", am: "2026-12-11T09:00:00.000Z", akteur: BR_E1 }, AN).vorgang;
-    v = workflowUebergang(v, { zielStatus: "abgelehnt", am: "2026-12-12T09:00:00.000Z", akteur: BR_E1 }, AN).vorgang;
-    expect(workflowUebergang(v, { zielStatus: "wirksam", am: "2026-12-13T09:00:00.000Z", akteur: LEITUNG }, AN).code).toBe("UEBERGANG_UNZULAESSIG");
-    expect(workflowUebergang(v, { zielStatus: "wirksam", am: "2026-12-13T09:00:00.000Z", akteur: BR_ALLE }, AN).code).toBe("UEBERGANG_UNZULAESSIG");
+    v = workflowUebergang(v, { zielStatus: "stellungnahme", am: "2026-12-11T09:00:00.000Z", akteur: BR_E1, aktuellerSnapshotHash: HASH }, AN).vorgang;
+    v = workflowUebergang(v, { zielStatus: "abgelehnt", am: "2026-12-12T09:00:00.000Z", akteur: BR_E1, aktuellerSnapshotHash: HASH }, AN).vorgang;
+    expect(workflowUebergang(v, { zielStatus: "wirksam", am: "2026-12-13T09:00:00.000Z", akteur: LEITUNG, aktuellerSnapshotHash: HASH }, AN).code).toBe("UEBERGANG_UNZULAESSIG");
+    expect(workflowUebergang(v, { zielStatus: "wirksam", am: "2026-12-13T09:00:00.000Z", akteur: BR_ALLE, aktuellerSnapshotHash: HASH }, AN).code).toBe("UEBERGANG_UNZULAESSIG");
   });
 });
 
 describe("W8 Hash-Drift, Fristfiktion, Rollentrennung & Geltungsbereich", () => {
-  it("erzwingt bei Hash-Drift nach Vorlage einen neuen Vorgang", () => {
-    let v = erstelleVorgang();
-    v = workflowUebergang(v, { zielStatus: "vorgelegt", am: "2026-12-10T09:00:00.000Z", akteur: LEITUNG }, AN).vorgang;
+  it("erzwingt aktuellerSnapshotHash nach Vorlage und validiert Hash-Format im Entwurf", () => {
+    const entwurf = erstelleVorgang();
+    const badFormat = workflowUebergang(entwurf, { zielStatus: "vorgelegt", am: "2026-12-10T09:00:00.000Z", akteur: LEITUNG, aktuellerSnapshotHash: "kein-sha256" }, AN);
+    expect(badFormat.ok).toBe(false);
+    expect(badFormat.code).toBe("SNAPSHOT_HASH_UNGUELTIG");
+
+    const v = workflowUebergang(entwurf, { zielStatus: "vorgelegt", am: "2026-12-10T09:00:00.000Z", akteur: LEITUNG }, AN).vorgang;
+    const ohneHash = workflowUebergang(v, { zielStatus: "stellungnahme", am: "2026-12-11T09:00:00.000Z", akteur: BR_E1 }, AN);
+    expect(ohneHash.ok).toBe(false);
+    expect(ohneHash.code).toBe("HASH_DRIFT");
+    expect(ohneHash.neuerVorgangErforderlich).toBe(true);
+
     const geaendertHash = gegenstandSnapshotHash({ ...SNAPSHOT, zellen: { "p1|2027-01-01": "N" } });
     const drift = workflowUebergang(v, { zielStatus: "stellungnahme", am: "2026-12-11T09:00:00.000Z", akteur: BR_E1, aktuellerSnapshotHash: geaendertHash }, AN);
     expect(drift.ok).toBe(false);
@@ -158,27 +171,37 @@ describe("W8 Hash-Drift, Fristfiktion, Rollentrennung & Geltungsbereich", () => 
     expect(f.hinweis).toMatch(/keine stillschweigende Zustimmung/);
   });
 
-  it("trennt strikt org.edit/plan.publish von BR/PR/MAV", () => {
+  it("trennt strikt Leitungsrechte (inkl. roles.assign/plan.edit.all/staff.edit) & Nicht-Array-rechte", () => {
     let v = erstelleVorgang();
     v = workflowUebergang(v, { zielStatus: "vorgelegt", am: "2026-12-10T09:00:00.000Z", akteur: PLANER }, AN).vorgang;
-    for (const bad of [LEITUNG, PLANER, { rolle: "betriebsrat", person: "mix1", rechte: ["org.edit"], einheit: "ALLE" }, { rolle: "mav", person: "mix2", rechte: ["plan.publish"], einheit: "ALLE" }]) {
-      const r = workflowUebergang(v, { zielStatus: "stellungnahme", am: "2026-12-11T09:00:00.000Z", akteur: bad }, AN);
-      expect(r.ok).toBe(false);
-      expect(r.code).toBe("ROLLENTRENNUNG");
+    for (const bad of [
+      LEITUNG,
+      PLANER,
+      { rolle: "betriebsrat", person: "mix1", rechte: ["org.edit"], einheit: "ALLE" },
+      { rolle: "mav", person: "mix2", rechte: ["plan.publish"], einheit: "ALLE" },
+      { rolle: "betriebsrat", person: "mix3", rechte: ["roles.assign"], einheit: "ALLE" },
+      { rolle: "betriebsrat", person: "mix4", rechte: ["plan.edit.all"], einheit: "ALLE" },
+      { rolle: "personalrat", person: "mix5", rechte: ["staff.edit"], einheit: "ALLE" },
+      { rolle: "betriebsrat", person: "bad1", rechte: "org.edit", einheit: "ALLE" },
+      { rolle: "betriebsrat", person: "bad2", rechte: new Set(["org.edit"]), einheit: "ALLE" },
+    ]) {
+      const r = workflowUebergang(v, { zielStatus: "stellungnahme", am: "2026-12-11T09:00:00.000Z", akteur: bad, aktuellerSnapshotHash: HASH }, AN);
+      expect(r.ok, JSON.stringify(bad)).toBe(false);
+      expect(r.code, JSON.stringify(bad)).toBe("ROLLENTRENNUNG");
     }
   });
 
   it("isoliert einheit:<id> und weist unklaren Geltungsbereich fail-closed ab", () => {
     let vE1 = erstelleVorgang({ geltungsbereich: "einheit:e1" });
     vE1 = workflowUebergang(vE1, { zielStatus: "vorgelegt", am: "2026-12-10T09:00:00.000Z", akteur: LEITUNG }, AN).vorgang;
-    expect(workflowUebergang(vE1, { zielStatus: "stellungnahme", am: "2026-12-11T09:00:00.000Z", akteur: BR_E2 }, AN).code).toBe("GELTUNGSBEREICH_FREMD");
-    expect(workflowUebergang(vE1, { zielStatus: "stellungnahme", am: "2026-12-11T09:00:00.000Z", akteur: { ...BR_E1, einheit: null } }, AN).code).toBe("GELTUNGSBEREICH_UNKLAR");
-    expect(workflowUebergang(vE1, { zielStatus: "stellungnahme", am: "2026-12-11T09:00:00.000Z", akteur: BR_E1 }, AN).ok).toBe(true);
+    expect(workflowUebergang(vE1, { zielStatus: "stellungnahme", am: "2026-12-11T09:00:00.000Z", akteur: BR_E2, aktuellerSnapshotHash: HASH }, AN).code).toBe("GELTUNGSBEREICH_FREMD");
+    expect(workflowUebergang(vE1, { zielStatus: "stellungnahme", am: "2026-12-11T09:00:00.000Z", akteur: { ...BR_E1, einheit: null }, aktuellerSnapshotHash: HASH }, AN).code).toBe("GELTUNGSBEREICH_UNKLAR");
+    expect(workflowUebergang(vE1, { zielStatus: "stellungnahme", am: "2026-12-11T09:00:00.000Z", akteur: BR_E1, aktuellerSnapshotHash: HASH }, AN).ok).toBe(true);
 
     let vAlle = erstelleVorgang({ id: "v-alle", geltungsbereich: "ALLE" });
     vAlle = workflowUebergang(vAlle, { zielStatus: "vorgelegt", am: "2026-12-10T09:00:00.000Z", akteur: LEITUNG }, AN).vorgang;
-    expect(workflowUebergang(vAlle, { zielStatus: "stellungnahme", am: "2026-12-11T09:00:00.000Z", akteur: BR_E1 }, AN).code).toBe("GELTUNGSBEREICH_FREMD");
-    expect(workflowUebergang(vAlle, { zielStatus: "stellungnahme", am: "2026-12-11T09:00:00.000Z", akteur: BR_ALLE }, AN).ok).toBe(true);
+    expect(workflowUebergang(vAlle, { zielStatus: "stellungnahme", am: "2026-12-11T09:00:00.000Z", akteur: BR_E1, aktuellerSnapshotHash: HASH }, AN).code).toBe("GELTUNGSBEREICH_FREMD");
+    expect(workflowUebergang(vAlle, { zielStatus: "stellungnahme", am: "2026-12-11T09:00:00.000Z", akteur: BR_ALLE, aktuellerSnapshotHash: HASH }, AN).ok).toBe(true);
 
     for (const unklar of [null, "", "einheit:", "einheit:ALLE", "e1"]) {
       const r = vorgangErstellen({
@@ -190,23 +213,40 @@ describe("W8 Hash-Drift, Fristfiktion, Rollentrennung & Geltungsbereich", () => 
     }
   });
 
-  it("erkennt Manipulation der Hash-Kette im Verlauf[]", () => {
+  it("bindet id, gegenstand, fristBis, geltungsbereich, auflagen und Kontinuität an die Hash-Kette", () => {
     let v = erstelleVorgang();
     v = workflowUebergang(v, { zielStatus: "vorgelegt", am: "2026-12-10T09:00:00.000Z", akteur: LEITUNG }, AN).vorgang;
+    v = workflowUebergang(v, { zielStatus: "stellungnahme", am: "2026-12-11T09:00:00.000Z", akteur: BR_E1, aktuellerSnapshotHash: HASH }, AN).vorgang;
+    v = workflowUebergang(v, {
+      zielStatus: "mit_auflagen", am: "2026-12-12T09:00:00.000Z", akteur: BR_E1, aktuellerSnapshotHash: HASH,
+      auflagen: [{ id: "a1", text: "Nachweis" }],
+    }, AN).vorgang;
     expect(pruefeWorkflowVerlauf(v)).toEqual({ ok: true });
-    const manip = { ...v, verlauf: [{ ...v.verlauf[0], begruendung: "manipuliert" }, v.verlauf[1]] };
-    expect(pruefeWorkflowVerlauf(manip).ok).toBe(false);
-    expect(workflowUebergang(manip, { zielStatus: "stellungnahme", am: "2026-12-11T09:00:00.000Z", akteur: BR_E1 }, AN).code).toBe("VERLAUF_UNGUELTIG");
+
+    const manipuliert = [
+      { ...v, verlauf: [{ ...v.verlauf[0], begruendung: "manipuliert" }, ...v.verlauf.slice(1)] },
+      { ...v, geltungsbereich: "einheit:e2" },
+      { ...v, id: "v-gefälscht" },
+      { ...v, gegenstand: "vereinbarung" },
+      { ...v, fristBis: "2099-12-31" },
+      { ...v, auflagen: [{ id: "a1", text: "Nachweis", erfuellt: true, erfuellung: { nachweis: "fake", am: "x", durch: "l1" } }] },
+      { ...v, auflagen: null },
+    ];
+    for (const m of manipuliert) {
+      expect(pruefeWorkflowVerlauf(m).ok).toBe(false);
+      expect(workflowUebergang(m, { zielStatus: "wirksam", am: "2026-12-13T09:00:00.000Z", akteur: BR_E1, aktuellerSnapshotHash: HASH }, AN).code).toBe("VERLAUF_UNGUELTIG");
+    }
+    expect(auflageErfuellen({ ...v, auflagen: null }, { auflageId: "a1", nachweis: "x", am: "2026-12-13T09:00:00.000Z", akteur: LEITUNG, aktuellerSnapshotHash: HASH }, AN).code).toBe("VERLAUF_UNGUELTIG");
   });
 });
 
 describe("W8 UI-Sicht src/module/betriebsrat-sicht.js", () => {
-  it("bleibt bei Default-Schalter false unsichtbar und zeigt bei aktiviert BR/PR/MAV lesend", () => {
+  it("bleibt bei Default-Schalter false unsichtbar, zeigt BR/PR/MAV lesend und sichert Status-Lookup ab", () => {
     let v = erstelleVorgang({ fristBis: "2026-12-15" });
     v = workflowUebergang(v, { zielStatus: "vorgelegt", am: "2026-12-10T09:00:00.000Z", akteur: LEITUNG }, AN).vorgang;
     const mMav = {
       einstellungen: { mitbestimmungsnachweis: { vertretung: "mav" } },
-      mitbestimmungsVorgaenge: [v],
+      mitbestimmungsVorgaenge: [v, { ...v, id: "v-proto", status: "constructor" }],
     };
     expect(renderToStaticMarkup(h(MitbestimmungsWorkflowSicht, { m: mMav, heute: "2026-12-22" }))).toBe("");
 
@@ -215,6 +255,8 @@ describe("W8 UI-Sicht src/module/betriebsrat-sicht.js", () => {
     expect(html).toContain("Dienstplan Januar 2027");
     expect(html).toContain("keine stillschweigende Zustimmung");
     expect(html).toContain("Hash-Kette geprüft");
+    expect(html).toContain("· constructor");
+    expect(html).not.toMatch(/function Object/);
     expect(html).not.toMatch(/<button|<input|<textarea|<select/);
   });
 });

@@ -182,7 +182,7 @@ export function MitbestimmungsWorkflowSicht({ m, heute, aktiviert }) {
           const auflagen = Array.isArray(v.auflagen) ? v.auflagen.filter(istObjekt) : [];
           return h("article", { key: v.id || i, style: RAHMEN, "aria-label": String(v.titel || v.id || "Vorgang") },
             h("p", { style: { margin: 0 } }, h("strong", null, String(v.titel || v.id || "Vorgang")),
-              ` · ${WORKFLOW_STATUS_LABEL[v.status] || String(v.status || "unbekannt")}`),
+              ` · ${Object.hasOwn(WORKFLOW_STATUS_LABEL, v.status) ? WORKFLOW_STATUS_LABEL[v.status] : String(v.status || "unbekannt")}`),
             h("p", { style: ZEILE },
               `Gegenstand: ${String(v.gegenstand || "—")} · Geltungsbereich: ${String(v.geltungsbereich || "unklar")}`
               + (typeof v.snapshotHash === "string" ? ` · Prüfsumme: ${v.snapshotHash.slice(0, 12)}…` : "")),

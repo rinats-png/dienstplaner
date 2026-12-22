@@ -48,7 +48,8 @@ export const WORKFLOW_GEGENSTAENDE = Object.freeze([
 
 export const VERTRETUNGS_ROLLEN = Object.freeze(["betriebsrat", "personalrat", "mav"]);
 const LEITUNGS_ROLLEN = Object.freeze(["leitung", "planer"]);
-const LEITUNGS_RECHTE = Object.freeze(["org.edit", "plan.publish"]);
+const LEITUNGS_RECHTE = Object.freeze(["org.edit", "plan.publish", "roles.assign", "plan.edit.all", "staff.edit"]);
+const VORLAGE_RECHTE = Object.freeze(["org.edit", "plan.publish"]);
 
 export const WORKFLOW_UEBERGAENGE = Object.freeze({
   entwurf: Object.freeze(["vorgelegt"]),
@@ -62,6 +63,7 @@ export const WORKFLOW_UEBERGAENGE = Object.freeze({
 });
 
 const NULL_HASH = "0".repeat(64);
+const HEX64 = /^[0-9a-f]{64}$/;
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const voll = (s) => typeof s === "string" && s.trim().length > 0;
@@ -124,16 +126,23 @@ function parseAkteurGeltung(w) {
   return { art: "einheit", einheitId: s };
 }
 
-/** Hat der Akteur Leitungs-/Freigaberechte (org.edit / plan.publish)? */
-function hatLeitungsrecht(akteur) {
+/** Prüft akteur.rechte streng: undefined/null erlaubt, sonst Array aus Zeichenketten (sonst fail-closed false). */
+function rechteListeOk(akteur) {
   if (!istObjekt(akteur)) return false;
-  if (Array.isArray(akteur.rechte) && akteur.rechte.some((r) => LEITUNGS_RECHTE.includes(r))) return true;
+  if (akteur.rechte === undefined || akteur.rechte === null) return true;
+  return Array.isArray(akteur.rechte) && akteur.rechte.every((r) => typeof r === "string");
+}
+
+/** Hat der Akteur Leitungs-/Freigaberechte (org.edit / plan.publish)? */
+function hatVorlageRecht(akteur) {
+  if (!istObjekt(akteur) || !rechteListeOk(akteur)) return false;
+  if (Array.isArray(akteur.rechte) && akteur.rechte.some((r) => VORLAGE_RECHTE.includes(r))) return true;
   return LEITUNGS_ROLLEN.includes(akteur.rolle);
 }
 
-/** Darf der Akteur als Arbeitnehmer-/Mitarbeitervertretung handeln? Fail-closed bei Mischrollen/Leitungsrechten! */
+/** Darf der Akteur als Arbeitnehmer-/Mitarbeitervertretung handeln? Fail-closed bei Mischrollen/Leitungsrechten/ungültigen Rechten! */
 export function istVertretungsAkteur(akteur) {
-  if (!istObjekt(akteur)) return false;
+  if (!istObjekt(akteur) || !rechteListeOk(akteur)) return false;
   if (!VERTRETUNGS_ROLLEN.includes(akteur.rolle)) return false;
   if (Array.isArray(akteur.rechte) && akteur.rechte.some((r) => LEITUNGS_RECHTE.includes(r))) return false;
   return true;
@@ -141,9 +150,9 @@ export function istVertretungsAkteur(akteur) {
 
 /** Darf der Akteur eine Vorlage einbringen / Erfüllung dokumentieren (Leitung/Planung, keine Vertretung)? */
 export function istVorlageBerechtigt(akteur) {
-  if (!istObjekt(akteur)) return false;
+  if (!istObjekt(akteur) || !rechteListeOk(akteur)) return false;
   if (VERTRETUNGS_ROLLEN.includes(akteur.rolle)) return false;
-  return hatLeitungsrecht(akteur);
+  return hatVorlageRecht(akteur);
 }
 
 /** Prüft den Geltungsbereich eines Akteurs gegen den Vorgang (fail-closed bei Unklarheit). */
@@ -210,29 +219,93 @@ export function fristStatusPruefen(vorgang, { heute } = {}) {
   };
 }
 
+const auflagenHashVon = (auflagen) => sha256Hex(kanonisch(auflagen));
+
 /**
- * Prüft die Hash-Kette des append-only `verlauf[]` und dessen Konsistenz mit dem Vorgang.
+ * Prüft die Hash-Kette des append-only `verlauf[]` und dessen vollständige Bindung an den Vorgang
+ * (id, gegenstand, fristBis, geltungsbereich, snapshotHash, auflagenHash sowie Übergangs-Kontinuität).
  * @param {any} vorgang
  * @returns {{ ok: true } | { ok: false, grund: string }}
  */
 export function pruefeWorkflowVerlauf(vorgang) {
   if (!istObjekt(vorgang)) return { ok: false, grund: "Vorgang ist kein Objekt." };
+  if (!voll(vorgang.id)) return { ok: false, grund: "Vorgang-ID fehlt." };
+  if (!WORKFLOW_GEGENSTAENDE.includes(vorgang.gegenstand)) return { ok: false, grund: "Gegenstand ungültig." };
+  if (!WORKFLOW_STATUS.includes(vorgang.status)) return { ok: false, grund: "Status ungültig." };
+  if (!parseGeltung(vorgang.geltungsbereich)) return { ok: false, grund: "Geltungsbereich ungültig." };
+  if (vorgang.fristBis !== null && vorgang.fristBis !== undefined && !tagGueltig(vorgang.fristBis)) {
+    return { ok: false, grund: "fristBis ungültig." };
+  }
+  if (typeof vorgang.snapshotHash !== "string" || !HEX64.test(vorgang.snapshotHash)) {
+    return { ok: false, grund: "snapshotHash ungültig." };
+  }
+  if (!Array.isArray(vorgang.auflagen)) {
+    return { ok: false, grund: "auflagen muss eine Liste sein." };
+  }
   if (!Array.isArray(vorgang.verlauf) || vorgang.verlauf.length === 0) {
     return { ok: false, grund: "Verlauf fehlt oder ist leer." };
   }
+  const erwarteteFrist = vorgang.fristBis ?? null;
   let vorher = NULL_HASH;
+  let vorgelegtGesehen = false;
+  let vorlageSnapshotHash = null;
+  let prev = null;
   for (let i = 0; i < vorgang.verlauf.length; i++) {
     const e = vorgang.verlauf[i];
     if (!istObjekt(e)) return { ok: false, grund: `Verlaufseintrag ${i + 1} ist kein Objekt.` };
     if (e.nr !== i + 1) return { ok: false, grund: `Verlaufseintrag ${i + 1}: unerwartete Nummer ${String(e.nr)}.` };
     if (e.vorher !== vorher) return { ok: false, grund: `Verlaufseintrag ${i + 1}: Vorgänger-Hash stimmt nicht.` };
-    if (typeof e.snapshotHash !== "string" || !/^[0-9a-f]{64}$/.test(e.snapshotHash)) {
+    if (typeof e.snapshotHash !== "string" || !HEX64.test(e.snapshotHash)) {
       return { ok: false, grund: `Verlaufseintrag ${i + 1}: snapshotHash ungültig.` };
+    }
+    if (typeof e.auflagenHash !== "string" || !HEX64.test(e.auflagenHash)) {
+      return { ok: false, grund: `Verlaufseintrag ${i + 1}: auflagenHash ungültig.` };
+    }
+    if (e.vorgangId !== vorgang.id) {
+      return { ok: false, grund: `Verlaufseintrag ${i + 1}: vorgangId weicht vom Vorgang ab.` };
+    }
+    if (e.gegenstand !== vorgang.gegenstand) {
+      return { ok: false, grund: `Verlaufseintrag ${i + 1}: gegenstand weicht vom Vorgang ab.` };
+    }
+    if ((e.fristBis ?? null) !== erwarteteFrist) {
+      return { ok: false, grund: `Verlaufseintrag ${i + 1}: fristBis weicht vom Vorgang ab.` };
+    }
+    if (e.geltungsbereich !== vorgang.geltungsbereich) {
+      return { ok: false, grund: `Verlaufseintrag ${i + 1}: geltungsbereich weicht vom Vorgang ab.` };
+    }
+    if (i === 0) {
+      if (e.art !== "erstellt" || e.vonStatus !== null || e.nachStatus !== "entwurf") {
+        return { ok: false, grund: "Verlaufseintrag 1 muss Erstellung im Status „entwurf“ sein." };
+      }
+    } else {
+      if (e.vonStatus !== prev.nachStatus) {
+        return { ok: false, grund: `Verlaufseintrag ${i + 1}: Statuskette unterbrochen (${String(e.vonStatus)} ≠ ${String(prev.nachStatus)}).` };
+      }
+      if (e.art === "auflage-erfuellt") {
+        if (e.vonStatus !== "mit_auflagen" || e.nachStatus !== "mit_auflagen") {
+          return { ok: false, grund: `Verlaufseintrag ${i + 1}: auflage-erfuellt nur im Status „mit_auflagen“ zulässig.` };
+        }
+      } else if (e.art === "status") {
+        const erlaubt = Object.hasOwn(WORKFLOW_UEBERGAENGE, e.vonStatus) ? WORKFLOW_UEBERGAENGE[e.vonStatus] : [];
+        if (!erlaubt.includes(e.nachStatus)) {
+          return { ok: false, grund: `Verlaufseintrag ${i + 1}: unzulässiger Übergang (${String(e.vonStatus)} → ${String(e.nachStatus)}).` };
+        }
+      } else {
+        return { ok: false, grund: `Verlaufseintrag ${i + 1}: unbekannte Art „${String(e.art)}“.` };
+      }
+    }
+    if (vorgelegtGesehen && e.snapshotHash !== vorlageSnapshotHash) {
+      return { ok: false, grund: `Verlaufseintrag ${i + 1}: snapshotHash nach Vorlage verändert.` };
+    }
+    if (!vorgelegtGesehen && e.nachStatus !== "entwurf") {
+      vorgelegtGesehen = true;
+      vorlageSnapshotHash = e.snapshotHash;
     }
     if (typeof e.hash !== "string" || e.hash !== hashVerlaufEintrag(e)) {
       return { ok: false, grund: `Verlaufseintrag ${i + 1}: Prüfsumme (hash) weicht ab.` };
     }
     vorher = e.hash;
+    prev = e;
   }
   const letzter = vorgang.verlauf[vorgang.verlauf.length - 1];
   if (letzter.nachStatus !== vorgang.status) {
@@ -240,6 +313,9 @@ export function pruefeWorkflowVerlauf(vorgang) {
   }
   if (letzter.snapshotHash !== vorgang.snapshotHash) {
     return { ok: false, grund: "Verlauf-Snapshot-Hash weicht vom Vorgang ab." };
+  }
+  if (letzter.auflagenHash !== auflagenHashVon(vorgang.auflagen)) {
+    return { ok: false, grund: "Verlauf-Auflagen-Hash weicht vom Vorgang ab." };
   }
   return { ok: true };
 }
@@ -274,10 +350,16 @@ export function vorgangErstellen(angaben, { aktiviert = mitbestimmungWorkflowAkt
   }
 
   const snapshotHash = gegenstandSnapshotHash(angaben.snapshot);
+  const auflagen = Object.freeze([]);
+  const fristBis = angaben.fristBis ?? null;
+  const vorgangId = angaben.id.trim();
   const durch = voll(angaben.akteur.person) ? angaben.akteur.person.trim() : String(angaben.akteur.rolle);
   const e0 = {
     nr: 1,
     art: "erstellt",
+    vorgangId,
+    gegenstand: angaben.gegenstand,
+    fristBis,
     vonStatus: null,
     nachStatus: "entwurf",
     am: angaben.am.trim(),
@@ -285,19 +367,20 @@ export function vorgangErstellen(angaben, { aktiviert = mitbestimmungWorkflowAkt
     rolle: angaben.akteur.rolle,
     geltungsbereich: vg.kanonisch,
     snapshotHash,
+    auflagenHash: auflagenHashVon(auflagen),
     begruendung: voll(angaben.begruendung) ? angaben.begruendung.trim().slice(0, 500) : null,
     vorher: NULL_HASH,
   };
   const eintrag = Object.freeze({ ...e0, hash: hashVerlaufEintrag(e0) });
   const vorgang = Object.freeze({
-    id: angaben.id.trim(),
+    id: vorgangId,
     gegenstand: angaben.gegenstand,
     titel: angaben.titel.trim(),
     geltungsbereich: vg.kanonisch,
     status: "entwurf",
     snapshotHash,
-    fristBis: angaben.fristBis ?? null,
-    auflagen: Object.freeze([]),
+    fristBis,
+    auflagen,
     verlauf: Object.freeze([eintrag]),
   });
   return { ok: true, vorgang, eintrag };
@@ -327,14 +410,18 @@ export function auflageErfuellen(vorgang, angaben, { aktiviert = mitbestimmungWo
   }
   const gPr = geltungsbereichPruefen(vorgang, angaben.akteur);
   if (!gPr.ok) return gPr;
-  if (angaben.aktuellerSnapshotHash !== undefined && angaben.aktuellerSnapshotHash !== vorgang.snapshotHash) {
-    return absage("HASH_DRIFT", "Gegenstand wurde nach Vorlage verändert — ein neuer Vorgang ist erforderlich.", { neuerVorgangErforderlich: true });
+  if (!Array.isArray(vorgang.auflagen)) {
+    return absage("VERLAUF_UNGUELTIG", "auflagen muss eine Liste sein.");
+  }
+  if (typeof angaben.aktuellerSnapshotHash !== "string" || !HEX64.test(angaben.aktuellerSnapshotHash)
+    || angaben.aktuellerSnapshotHash !== vorgang.snapshotHash) {
+    return absage("HASH_DRIFT", "Gegenstand wurde nach Vorlage verändert oder aktuellerSnapshotHash fehlt — ein neuer Vorgang ist erforderlich.", { neuerVorgangErforderlich: true });
   }
 
-  const idx = vorgang.auflagen.findIndex((a) => a.id === angaben.auflageId.trim());
+  const idx = vorgang.auflagen.findIndex((a) => istObjekt(a) && a.id === angaben.auflageId.trim());
   if (idx < 0) return absage("AUFLAGE_UNBEKANNT", `Auflage „${angaben.auflageId}“ gibt es nicht.`);
   const durch = voll(angaben.akteur.person) ? angaben.akteur.person.trim() : String(angaben.akteur.rolle);
-  const neueAuflagen = vorgang.auflagen.map((a, i) => (i === idx
+  const neueAuflagen = Object.freeze(vorgang.auflagen.map((a, i) => (i === idx
     ? Object.freeze({
       ...a,
       erfuellt: true,
@@ -345,12 +432,15 @@ export function auflageErfuellen(vorgang, angaben, { aktiviert = mitbestimmungWo
         rolle: angaben.akteur.rolle,
       }),
     })
-    : a));
+    : a)));
 
   const vorher = vorgang.verlauf[vorgang.verlauf.length - 1].hash;
   const e0 = {
     nr: vorgang.verlauf.length + 1,
     art: "auflage-erfuellt",
+    vorgangId: vorgang.id,
+    gegenstand: vorgang.gegenstand,
+    fristBis: vorgang.fristBis ?? null,
     vonStatus: vorgang.status,
     nachStatus: vorgang.status,
     am: angaben.am.trim(),
@@ -358,6 +448,7 @@ export function auflageErfuellen(vorgang, angaben, { aktiviert = mitbestimmungWo
     rolle: angaben.akteur.rolle,
     geltungsbereich: vorgang.geltungsbereich,
     snapshotHash: vorgang.snapshotHash,
+    auflagenHash: auflagenHashVon(neueAuflagen),
     begruendung: `${angaben.auflageId.trim()}: ${angaben.nachweis.trim().slice(0, 450)}`,
     vorher,
   };
@@ -366,7 +457,7 @@ export function auflageErfuellen(vorgang, angaben, { aktiviert = mitbestimmungWo
     ok: true,
     vorgang: Object.freeze({
       ...vorgang,
-      auflagen: Object.freeze(neueAuflagen),
+      auflagen: neueAuflagen,
       verlauf: Object.freeze([...vorgang.verlauf, eintrag]),
     }),
     eintrag,
@@ -420,27 +511,34 @@ export function workflowUebergang(vorgang, angaben, { aktiviert = mitbestimmungW
     }
   }
 
-  // Hash-Drift-Schutz nach Vorlage: jede inhaltliche Änderung erzwingt einen neuen Vorgang
-  if (vorgang.status !== "entwurf" && angaben.aktuellerSnapshotHash !== undefined && angaben.aktuellerSnapshotHash !== vorgang.snapshotHash) {
-    return absage("HASH_DRIFT", "Gegenstand wurde nach Vorlage verändert — ein neuer Vorgang ist erforderlich.", { neuerVorgangErforderlich: true });
+  // Hash-Drift-Schutz nach Vorlage: aktuellerSnapshotHash ist verpflichtend und jede Abweichung erzwingt einen neuen Vorgang
+  if (vorgang.status !== "entwurf") {
+    if (typeof angaben.aktuellerSnapshotHash !== "string" || !HEX64.test(angaben.aktuellerSnapshotHash)
+      || angaben.aktuellerSnapshotHash !== vorgang.snapshotHash) {
+      return absage("HASH_DRIFT", "Gegenstand wurde nach Vorlage verändert oder aktuellerSnapshotHash fehlt — ein neuer Vorgang ist erforderlich.", { neuerVorgangErforderlich: true });
+    }
+  } else if (angaben.aktuellerSnapshotHash !== undefined) {
+    if (typeof angaben.aktuellerSnapshotHash !== "string" || !HEX64.test(angaben.aktuellerSnapshotHash)) {
+      return absage("SNAPSHOT_HASH_UNGUELTIG", "aktuellerSnapshotHash muss ein gültiger SHA-256-Hexwert (64 Zeichen) sein.");
+    }
   }
 
-  // Auflagen prüfen
-  let auflagen = vorgang.auflagen;
+  // Auflagen prüfen (defensiv gegen fehlendes Array)
+  let auflagen = Array.isArray(vorgang.auflagen) ? vorgang.auflagen : [];
   if (ziel === "mit_auflagen") {
     const ap = auflagenNormalisieren(angaben.auflagen);
     if (ap.ok === false) return ap;
     auflagen = ap.auflagen;
   }
   if (ziel === "wirksam" && vorgang.status === "mit_auflagen") {
-    const offen = vorgang.auflagen.filter((a) => !a.erfuellt || !a.erfuellung || !voll(a.erfuellung.nachweis) || !voll(a.erfuellung.am) || !voll(a.erfuellung.durch));
-    if (vorgang.auflagen.length === 0 || offen.length > 0) {
-      return absage("AUFLAGEN_OFFEN", `Alle Auflagen müssen vor „wirksam“ dokumentiert erfüllt sein (${offen.length} offen).`, { offeneAuflagen: offen.map((a) => a.id) });
+    const offen = auflagen.filter((a) => !istObjekt(a) || !a.erfuellt || !istObjekt(a.erfuellung) || !voll(a.erfuellung.nachweis) || !voll(a.erfuellung.am) || !voll(a.erfuellung.durch));
+    if (auflagen.length === 0 || offen.length > 0) {
+      return absage("AUFLAGEN_OFFEN", `Alle Auflagen müssen vor „wirksam“ dokumentiert erfüllt sein (${offen.length} offen).`, { offeneAuflagen: offen.map((a) => (istObjekt(a) ? a.id : "?")) });
     }
   }
 
-  // Aktualisierter Hash im Entwurf erlaubt, solange noch nicht vorgelegt
-  const snapshotHash = (vorgang.status === "entwurf" && typeof angaben.aktuellerSnapshotHash === "string" && /^[0-9a-f]{64}$/.test(angaben.aktuellerSnapshotHash))
+  // Aktualisierter Hash im Entwurf erlaubt, solange noch nicht vorgelegt und Format gültig
+  const snapshotHash = (vorgang.status === "entwurf" && typeof angaben.aktuellerSnapshotHash === "string" && HEX64.test(angaben.aktuellerSnapshotHash))
     ? angaben.aktuellerSnapshotHash
     : vorgang.snapshotHash;
 
@@ -449,6 +547,9 @@ export function workflowUebergang(vorgang, angaben, { aktiviert = mitbestimmungW
   const e0 = {
     nr: vorgang.verlauf.length + 1,
     art: "status",
+    vorgangId: vorgang.id,
+    gegenstand: vorgang.gegenstand,
+    fristBis: vorgang.fristBis ?? null,
     vonStatus: vorgang.status,
     nachStatus: ziel,
     am: angaben.am.trim(),
@@ -456,6 +557,7 @@ export function workflowUebergang(vorgang, angaben, { aktiviert = mitbestimmungW
     rolle: angaben.akteur.rolle,
     geltungsbereich: vorgang.geltungsbereich,
     snapshotHash,
+    auflagenHash: auflagenHashVon(auflagen),
     begruendung: voll(angaben.begruendung) ? angaben.begruendung.trim().slice(0, 500) : null,
     vorher,
   };
