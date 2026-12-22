@@ -7,9 +7,11 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   TARIF_FAMILIEN,
+  BEZUGSBASEN,
   ARBZG_UNTERGRENZE,
   GRUNDGERUEST_LABEL,
   TARIFVORLAGEN_GERUESTE,
+  TARIFVORLAGEN_REGIONAL_ENTWUERFE,
   istGrundgeruest,
   tarifvorlagenFiltern,
   pruefeTarifvorlage,
@@ -253,5 +255,355 @@ describe("W6 Append-only SHA-256-Historie & UI", () => {
     expect(html).toContain("Tarifgebiet filtern");
     expect(html).toContain("Träger filtern");
     expect(html).toContain("Anlage filtern");
+  });
+});
+
+describe("W6 Regionale Entwürfe (BDSW & AVR.DD): Provenienz, Null-Disziplin & verschärftes istGrundgeruest", () => {
+  function sammelNullRegelfelder(v) {
+    let n = 0;
+    for (const val of Object.values(v.einstellungenVorlage)) {
+      if (val === null) n += 1;
+    }
+    for (const val of Object.values(v.pausenVorlage)) {
+      if (val === null) n += 1;
+    }
+    for (const z of v.zuschlagssaetze) {
+      if (z.wert === null) n += 1;
+    }
+    for (const b of v.bereitschaftsVorlage) {
+      if (b.faktor === null) n += 1;
+    }
+    return n;
+  }
+
+  it("hält TARIFVORLAGEN_GERUESTE unverändert bei exakt 31 null-Regelfeldern", () => {
+    expect(TARIFVORLAGEN_GERUESTE).toHaveLength(2);
+    const [bdsw, avr] = TARIFVORLAGEN_GERUESTE;
+    expect(sammelNullRegelfelder(bdsw)).toBe(15);
+    expect(sammelNullRegelfelder(avr)).toBe(16);
+    expect(sammelNullRegelfelder(bdsw) + sammelNullRegelfelder(avr)).toBe(31);
+  });
+
+  it("bildet exakt die primärquellenbelegten BDSW- und AVR.DD-Entwürfe tief gefroren und fail-closed ab", () => {
+    expect(TARIFVORLAGEN_REGIONAL_ENTWUERFE).toHaveLength(5);
+    expect(Object.isFrozen(TARIFVORLAGEN_REGIONAL_ENTWUERFE)).toBe(true);
+
+    const nachId = new Map(TARIFVORLAGEN_REGIONAL_ENTWUERFE.map((v) => [v.id, v]));
+    expect([...nachId.keys()].sort()).toEqual([
+      "avr-dd-bundesrahmen-2026",
+      "bdsw-be-bb-2026",
+      "bdsw-bw-2026",
+      "bdsw-by-2025",
+      "bdsw-nw-2025",
+    ]);
+
+    const rohText = JSON.stringify(TARIFVORLAGEN_REGIONAL_ENTWUERFE).toLowerCase();
+    expect(rohText).not.toContain("wachflow");
+
+    let belegteZuschlaegeBdswReg = 0;
+    let belegteZuschlaegeBdswAusnahme = 0;
+    let belegteZuschlaegeAvr = 0;
+    let belegteBereitschaft = 0;
+    let nachtfenster = 0;
+    let nullBdsw = 0;
+    let nullAvr = 0;
+
+    for (const v of TARIFVORLAGEN_REGIONAL_ENTWUERFE) {
+      expect(Object.isFrozen(v)).toBe(true);
+      expect(Object.isFrozen(v.geltung)).toBe(true);
+      expect(Object.isFrozen(v.einstellungenVorlage)).toBe(true);
+      expect(Object.isFrozen(v.einstellungsProvenienz)).toBe(true);
+      expect(Object.isFrozen(v.pausenVorlage)).toBe(true);
+      expect(Object.isFrozen(v.zuschlagssaetze)).toBe(true);
+      expect(Object.isFrozen(v.bereitschaftsVorlage)).toBe(true);
+      expect(v.pruefstatus).toBe("vorlaeufig");
+      expect(v.grundgeruest).toBe(true);
+      expect(v.fundstelle).toBeNull();
+      expect(v.quellenUrl).toBeNull();
+      expect(v.geprueftAm).toBeNull();
+      expect(istGrundgeruest(v, { heute: HEUTE })).toBe(true);
+
+      const pr = pruefeTarifvorlage(v, { heute: HEUTE });
+      expect(pr.ok, `${v.id}: ${pr.fehler.join("; ")}`).toBe(true);
+      expect(pr.pruefstatus).toBe("vorlaeufig");
+      expect(pr.wirkung).toBe("hinweis");
+      expect(pr.grundgeruest).toBe(true);
+
+      if (v.einstellungenVorlage.nachtVon !== null && v.einstellungenVorlage.nachtBis !== null) nachtfenster += 1;
+      for (const k of ["wochenstunden", "urlaubsanspruch", "ruhezeit", "maxTagesstunden", "ausgleichWochen", "nachtschichtAbStunden", "zusatzurlaub"]) {
+        expect(v.einstellungenVorlage[k], `${v.id}.${k}`).toBeNull();
+      }
+      expect(v.pausenVorlage).toEqual({ ab6h: null, ab9h: null });
+
+      const ids = new Set();
+      for (const z of v.zuschlagssaetze) {
+        expect(Object.isFrozen(z)).toBe(true);
+        expect(typeof z.id).toBe("string");
+        expect(ids.has(z.id), `${v.id}: doppelte ID ${z.id}`).toBe(false);
+        ids.add(z.id);
+        expect(BEZUGSBASEN).toContain(z.bezugsbasis);
+        expect(z.pruefstatus).toBe("vorlaeufig");
+        expect(z.fundstelle).toBeNull();
+        expect(z.quellenUrl).toBeNull();
+        expect(z.geprueftAm).toBeNull();
+        if (z.wert === null) {
+          expect(z.berechnungsart).toBe("unbekannt");
+          expect(z.aktiv).toBe(false);
+        } else if (v.familie === "bdsw") {
+          if (z.art === "ausnahme") belegteZuschlaegeBdswAusnahme += 1;
+          else belegteZuschlaegeBdswReg += 1;
+        } else {
+          belegteZuschlaegeAvr += 1;
+        }
+      }
+      for (const b of v.bereitschaftsVorlage) {
+        expect(Object.isFrozen(b)).toBe(true);
+        expect(b.pruefstatus).toBe("vorlaeufig");
+        expect(b.fundstelle).toBeNull();
+        expect(b.quellenUrl).toBeNull();
+        expect(b.geprueftAm).toBeNull();
+        if (b.faktor !== null) belegteBereitschaft += 1;
+      }
+
+      if (v.familie === "bdsw") {
+        nullBdsw += sammelNullRegelfelder(v);
+        const sa = v.zuschlagssaetze.find((z) => z.id === "samstag");
+        expect(sa?.wert).toBeNull();
+        expect(sa?.aktiv).toBe(false);
+      } else {
+        nullAvr += sammelNullRegelfelder(v);
+      }
+    }
+
+    expect(belegteZuschlaegeBdswReg).toBe(12);
+    expect(belegteZuschlaegeBdswAusnahme).toBe(1);
+    expect(belegteZuschlaegeAvr).toBe(6);
+    expect(belegteBereitschaft).toBe(4);
+    expect(nachtfenster).toBe(5);
+    expect(nullBdsw).toBe(42);
+    expect(nullAvr).toBe(9);
+
+    // Stichprobenwerte exakt gegen Delta-Bericht (inkl. Bayern-Split und null für unbestätigte Sonntagssätze)
+    const bb = nachId.get("bdsw-be-bb-2026");
+    expect(bb.zuschlagssaetze.map((z) => [z.id, z.wert])).toEqual([
+      ["nacht", 15],
+      ["sonntag", 25],
+      ["feiertag", 50],
+      ["samstag", null],
+      ["ausnahme-veranstaltung-eg2", 10],
+    ]);
+    expect(bb.gueltigVon).toBe("2026-01-01");
+    expect(bb.gueltigBis).toBeNull();
+
+    const bw = nachId.get("bdsw-bw-2026");
+    expect(bw.zuschlagssaetze.map((z) => [z.id, z.wert])).toEqual([
+      ["nacht", 15],
+      ["sonntag", 35],
+      ["feiertag", 100],
+      ["samstag", null],
+    ]);
+    expect(bw.gueltigVon).toBe("2026-01-01");
+    expect(bw.gueltigBis).toBe("2027-12-31");
+
+    const nw = nachId.get("bdsw-nw-2025");
+    expect(nw.zuschlagssaetze.map((z) => [z.id, z.wert])).toEqual([
+      ["nacht", 10],
+      ["sonntag", 50],
+      ["feiertag", 100],
+      ["samstag", null],
+    ]);
+    expect(nw.zuschlagssaetze.find((z) => z.id === "nacht").bezugsbasis).toBe("lg1_stundenlohn");
+    expect(nw.gueltigVon).toBe("2025-04-01");
+    expect(nw.gueltigBis).toBe("2026-12-31");
+
+    const by = nachId.get("bdsw-by-2025");
+    expect(by.zuschlagssaetze.map((z) => [z.id, z.wert])).toEqual([
+      ["nacht", 23],
+      ["sonntag-tag", null],
+      ["sonntag-nacht", null],
+      ["feiertag-tag", 100],
+      ["feiertag-nacht", 77],
+      ["samstag", null],
+    ]);
+    expect(by.zuschlagssaetze.find((z) => z.id === "nacht").bezugsbasis).toBe("stundenlohn");
+    expect(by.zuschlagssaetze.find((z) => z.id === "feiertag-nacht").kumulativMitNacht).toBe(true);
+
+    const avr = nachId.get("avr-dd-bundesrahmen-2026");
+    expect(avr.zuschlagssaetze.map((z) => [z.id, z.wert])).toEqual([
+      ["nacht", 25],
+      ["sonntag", 35],
+      ["feiertag-werktag", 35],
+      ["feiertag-sonntag", 50],
+      ["samstag", 15],
+      ["bereitschaftsdienst-nacht", 15],
+    ]);
+    expect(avr.zuschlagssaetze.find((z) => z.id === "nacht").bezugsbasis).toBe("anlage9_104pct");
+    expect(avr.bereitschaftsVorlage.map((b) => [b.stufe, b.faktor])).toEqual([
+      ["A", 0.15],
+      ["B", 0.25],
+      ["C", 0.40],
+      ["D", 0.55],
+    ]);
+    expect(avr.entgeltrunde.wirksamAb).toBe("2026-09-01");
+    expect(avr.entgeltrunde.prozent).toBe(3.0);
+    expect(avr.entgeltrunde.pruefstatus).toBe("vorlaeufig");
+  });
+
+  it("verhindert ID-Kollisionen im Diff und markiert vorläufige Teilregeln als nurHinweis", () => {
+    const m = mandantBasis();
+    const by = TARIFVORLAGEN_REGIONAL_ENTWUERFE.find((v) => v.id === "bdsw-by-2025");
+    const vBy = tarifvorlageAnwendenVorschau(m, by, { heute: HEUTE, wirksamAb: "2027-01-01" });
+    expect(vBy.ok).toBe(true);
+    expect(vBy.anwendbar).toBe(false);
+    expect(vBy.nurHinweis).toBe(true);
+    const byKeys = vBy.diff.filter((d) => d.bereich === "zuschlagssaetze").map((d) => d.feld);
+    expect(new Set(byKeys).size).toBe(byKeys.length);
+    expect(byKeys).toContain("zuschlag.feiertag-tag");
+    expect(byKeys).toContain("zuschlag.feiertag-nacht");
+    expect(byKeys).toContain("zuschlag.sonntag-tag");
+    expect(byKeys).toContain("zuschlag.sonntag-nacht");
+    expect(vBy.diff.filter((d) => d.bereich === "zuschlagssaetze").every((d) => d.nurHinweis === true && d.pruefstatus === "vorlaeufig")).toBe(true);
+
+    const avr = TARIFVORLAGEN_REGIONAL_ENTWUERFE.find((v) => v.id === "avr-dd-bundesrahmen-2026");
+    const vAvr = tarifvorlageAnwendenVorschau(m, avr, { heute: HEUTE, wirksamAb: "2027-01-01" });
+    expect(vAvr.ok).toBe(true);
+    expect(vAvr.anwendbar).toBe(false);
+    expect(vAvr.ueberschreibtAktiveStufen).toBe(false);
+    const avrKeys = vAvr.diff.filter((d) => d.bereich === "zuschlagssaetze").map((d) => d.feld);
+    expect(new Set(avrKeys).size).toBe(avrKeys.length);
+    expect(avrKeys).toContain("zuschlag.feiertag-werktag");
+    expect(avrKeys).toContain("zuschlag.feiertag-sonntag");
+    expect(vAvr.diff.some((d) => d.bereich === "bereitschaftsVorlage" && d.aktion === "schablone")).toBe(true);
+
+    // Doppelte Zuschlags-ID wird als Schemafehler abgewiesen
+    const doppelId = {
+      ...by,
+      zuschlagssaetze: [by.zuschlagssaetze[0], { ...by.zuschlagssaetze[3], id: "nacht" }],
+    };
+    expect(pruefeTarifvorlage(doppelId, { heute: HEUTE }).ok).toBe(false);
+
+    // Ungültige quellenUrl auf Teilregel wird abgewiesen
+    const schlechteUrl = {
+      ...by,
+      zuschlagssaetze: [{ ...by.zuschlagssaetze[0], quellenUrl: "http://unsicher.example" }],
+    };
+    expect(pruefeTarifvorlage(schlechteUrl, { heute: HEUTE }).ok).toBe(false);
+  });
+
+  it("verschärft istGrundgeruest() für null-Faktoren, Teil-pruefstatus, fehlende Pflicht-geltung und vorlaeufig", () => {
+    const vollstaendigGeprueft = {
+      id: "test-geprueft",
+      familie: "bdsw",
+      name: "Test Geprüft",
+      branchen: ["sicherheit"],
+      geltung: { bundesland: "BW", tarifgebiet: "Baden-Württemberg", traeger: null, anlage: null, regionalverband: null },
+      version: "2026-1",
+      gueltigVon: "2026-01-01",
+      gueltigBis: "2027-12-31",
+      stand: "2026-12-22",
+      quelle: "Synthetische Testquelle",
+      fundstelle: "Testvertrag § 1",
+      quellenUrl: "https://example.org/test-tarif.pdf",
+      pruefstatus: "geprueft",
+      geprueftAm: "2026-12-22",
+      grundgeruest: false,
+      einstellungenVorlage: {
+        wochenstunden: 40,
+        urlaubsanspruch: 24,
+        ruhezeit: 11,
+        maxTagesstunden: 10,
+        ausgleichWochen: 24,
+        nachtVon: "22:00",
+        nachtBis: "06:00",
+        nachtschichtAbStunden: null,
+        zusatzurlaub: null,
+      },
+      pausenVorlage: { ab6h: 30, ab9h: 45 },
+      zuschlagssaetze: [
+        {
+          id: "nacht",
+          name: "Nacht",
+          art: "nacht",
+          berechnungsart: "prozent",
+          wert: 20,
+          aktiv: true,
+          quelle: "Synthetische Testquelle",
+          fundstelle: "Testvertrag § 2",
+          quellenUrl: "https://example.org/test-tarif.pdf",
+          gueltigAb: "2026-01-01",
+          gueltigBis: "2027-12-31",
+          geprueftAm: "2026-12-22",
+          pruefstatus: "geprueft",
+        },
+      ],
+      bereitschaftsVorlage: [
+        {
+          stufe: "A",
+          bezeichnung: "Stufe A",
+          faktor: 0.15,
+          quelle: "Synthetische Testquelle",
+          fundstelle: "Testvertrag Anlage 1",
+          quellenUrl: "https://example.org/test-tarif.pdf",
+          gueltigAb: "2026-01-01",
+          gueltigBis: "2027-12-31",
+          geprueftAm: "2026-12-22",
+          pruefstatus: "geprueft",
+        },
+      ],
+      hinweise: [],
+      offeneFreigaben: [],
+    };
+    expect(istGrundgeruest(vollstaendigGeprueft, { heute: HEUTE })).toBe(false);
+
+    // 1. Wurzel-pruefstatus "vorlaeufig"
+    expect(istGrundgeruest({ ...vollstaendigGeprueft, pruefstatus: "vorlaeufig" }, { heute: HEUTE })).toBe(true);
+    // 2. Abgelaufen am Stichtag
+    expect(istGrundgeruest({ ...vollstaendigGeprueft, gueltigBis: "2026-12-01" }, { heute: HEUTE })).toBe(true);
+    // 3. null-Faktor in bereitschaftsVorlage
+    expect(istGrundgeruest({
+      ...vollstaendigGeprueft,
+      bereitschaftsVorlage: [{ ...vollstaendigGeprueft.bereitschaftsVorlage[0], faktor: null }],
+    }, { heute: HEUTE })).toBe(true);
+    // 4. Teilregel-pruefstatus "vorlaeufig"
+    expect(istGrundgeruest({
+      ...vollstaendigGeprueft,
+      zuschlagssaetze: [{ ...vollstaendigGeprueft.zuschlagssaetze[0], pruefstatus: "vorlaeufig" }],
+    }, { heute: HEUTE })).toBe(true);
+    // 5. Teilregel behauptet "geprueft", aber fundstelle fehlt (fail-closed)
+    expect(istGrundgeruest({
+      ...vollstaendigGeprueft,
+      zuschlagssaetze: [{ ...vollstaendigGeprueft.zuschlagssaetze[0], fundstelle: null }],
+    }, { heute: HEUTE })).toBe(true);
+    // 6. Bereitschaftsstufe mit unvollständiger Teil-Provenienz
+    expect(istGrundgeruest({
+      ...vollstaendigGeprueft,
+      bereitschaftsVorlage: [{ ...vollstaendigGeprueft.bereitschaftsVorlage[0], geprueftAm: null }],
+    }, { heute: HEUTE })).toBe(true);
+    // 7. BDSW ohne tarifgebiet / AVR Diakonie ohne regionalverband oder anlage
+    expect(istGrundgeruest({
+      ...vollstaendigGeprueft,
+      geltung: { ...vollstaendigGeprueft.geltung, tarifgebiet: null },
+    }, { heute: HEUTE })).toBe(true);
+    expect(istGrundgeruest({
+      ...vollstaendigGeprueft,
+      familie: "avr-diakonie",
+      geltung: { bundesland: null, tarifgebiet: null, traeger: null, anlage: "Anlage 8", regionalverband: null },
+    }, { heute: HEUTE })).toBe(true);
+    expect(istGrundgeruest({
+      ...vollstaendigGeprueft,
+      familie: "avr-diakonie",
+      geltung: { bundesland: null, tarifgebiet: null, traeger: null, anlage: null, regionalverband: "RWL" },
+    }, { heute: HEUTE })).toBe(true);
+    // 8. einstellungsProvenienz mit vorläufigem Block
+    expect(istGrundgeruest({
+      ...vollstaendigGeprueft,
+      einstellungsProvenienz: { nachtfenster: { pruefstatus: "vorlaeufig" } },
+    }, { heute: HEUTE })).toBe(true);
+    // 9. Vollständige Vorlage mit ausdrücklicher AVR-Geltung gilt nicht als Grundgerüst
+    expect(istGrundgeruest({
+      ...vollstaendigGeprueft,
+      familie: "avr-diakonie",
+      geltung: { bundesland: null, tarifgebiet: null, traeger: null, anlage: "Anlage 8", regionalverband: "RWL" },
+    }, { heute: HEUTE })).toBe(false);
   });
 });
