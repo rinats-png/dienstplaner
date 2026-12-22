@@ -41,6 +41,7 @@ import {
   TARIFWECHSEL_CODE,
   datumGueltig,
   preisversion,
+  preisversionFuer,
   preisversionImMonat,
   tarifVon,
   tarifWechselVorschau,
@@ -773,10 +774,10 @@ export async function tarifwechselBehandeln(req, deps = {}) {
       const z = await zustandLesen(store);
       const schreibBestand = ziel.bestand || "default";
       const gespeichert = ziel.mandantId ? z.mandanten[mandantKey(schreibBestand, ziel.mandantId)] : null;
+      await preisCacheAusStoreLaden(store);
       const versionId = typeof body.preisversion === "string"
         ? body.preisversion
-        : (gespeichert && gespeichert.preisversion) || (ziel.mandant && ziel.mandant.preisversion) || PREISVERSION_1219;
-      await preisCacheAusStoreLaden(store);
+        : (gespeichert && gespeichert.preisversion) || preisversionFuer(ziel.mandant);
       let v;
       try { v = preisversion(versionId); } catch (e) { return antwort({ fehler: e.message }, 422); }
       const tarifId = typeof body.tarif === "string"
@@ -842,7 +843,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
       const ergebnis = await zustandAendern(store, (z) => {
         const defaultVersion = typeof body.preisversion === "string"
           ? body.preisversion
-          : (ziel.mandant && ziel.mandant.preisversion) || PREISVERSION_1219;
+          : preisversionFuer(ziel.mandant || {});
         const defaultTarif = typeof body.tarif === "string"
           ? body.tarif
           : (ziel.mandant && ziel.mandant.tarif) || "basis";

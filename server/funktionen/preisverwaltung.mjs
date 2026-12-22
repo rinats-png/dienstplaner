@@ -43,6 +43,7 @@ import {
   PREISVERSION_2027,
   datumGueltig,
   preisversion,
+  preisversionBekannt,
 } from "../lib/preise.mjs";
 import { mitarbeiterZaehlen } from "../lib/mitarbeiter-zaehlung.mjs";
 import {
@@ -752,10 +753,10 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
           return fehler(503, "WACHSTUMSSCHUTZ_NICHT_LESBAR", "Wachstumsschutzdaten derzeit nicht lesbar.");
         }
         const mz = Array.isArray(eigen.personen) ? mitarbeiterZaehlen(eigen, heute) : { aktiveGesamt: 0 };
-        const effVer = typeof eigen.preisversion === "string" && Object.hasOwn(PREISVERSIONEN, eigen.preisversion)
+        const effVer = typeof eigen.preisversion === "string" && preisversionBekannt(eigen.preisversion)
           ? eigen.preisversion
           : AKTUELLE_PREISVERSION;
-        const evalTarif = PREISVERSIONEN[effVer].tarife.some((t) => t.id === eigen.tarif) ? eigen.tarif : "basis";
+        const evalTarif = preisversion(effVer).tarife.some((t) => t.id === eigen.tarif) ? eigen.tarif : "basis";
         let erg;
         try {
           erg = await evaluierenUndPersistieren(s.bestand, eigen.id, effVer, evalTarif, mz, zustandDoc);
@@ -791,8 +792,8 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
           continue;
         }
         const mz = Array.isArray(m.mandant.personen) ? mitarbeiterZaehlen(m.mandant, heute) : { aktiveGesamt: 0 };
-        const effVer = Object.hasOwn(PREISVERSIONEN, m.preisversion) ? m.preisversion : AKTUELLE_PREISVERSION;
-        const evalTarif = PREISVERSIONEN[effVer].tarife.some((t) => t.id === m.tarif) ? m.tarif : "basis";
+        const effVer = preisversionBekannt(m.preisversion) ? m.preisversion : AKTUELLE_PREISVERSION;
+        const evalTarif = preisversion(effVer).tarife.some((t) => t.id === m.tarif) ? m.tarif : "basis";
         let erg;
         try {
           erg = await evaluierenUndPersistieren(m.raum, m.id, effVer, evalTarif, mz, zustandDoc);

@@ -18,7 +18,7 @@ const ALTZYKLEN = [
     "server/lib/kontofaktor-benachrichtigung.mjs", "server/lib/kontowiederherstellung-zugang.mjs", "server/lib/passwortzuruecksetzen.mjs",
     "server/lib/verlustbenachrichtigung.mjs"],
   ["server/lib/aufraeumen.mjs", "server/lib/provisionierung.mjs", "server/lib/registrierung-lage.mjs"],
-  ["server/lib/branchenkatalog.mjs", "server/lib/branchenmodule.mjs", "server/lib/modul-altwege.mjs", "server/lib/modul-posten.mjs"],
+  ["server/lib/branchenkatalog.mjs", "server/lib/branchenmodule.mjs", "server/lib/modul-altwege.mjs", "server/lib/modul-posten.mjs", "server/lib/paketstand.mjs"],
   ["src/ansichten/korrekturen.jsx", "src/ansichten/korrekturoffene.jsx"],
 ];
 

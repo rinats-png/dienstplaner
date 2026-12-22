@@ -15,11 +15,11 @@ import { mindestFuer } from "./isteinfrieren.mjs";
 import { kontiKennzahlen, KONTI_RICHTWERTE } from "./modul-kontimodelle.mjs";
 import { branchenmodulAnalyse } from "./modul-analyse.mjs";
 import { kleingruppeK } from "./kleingruppe.mjs";
-import { tarifImMonat } from "./preise.mjs";
+import { tarifImMonat, TARIF_RANG_VOLL } from "./preise.mjs";
 import { betriebSicht } from "./sicht.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 
-/** Spezifikation: F8 nur im höchsten Tarif und nur für die Leitung. */
+/** Spezifikation: F8 ab Enterprise (inkl. Corporate und Individual) und nur für die Leitung. */
 export const F8_TARIF = "enterprise";
 export const F8_ROLLEN = Object.freeze(["leitung"]);
 /** Gedachte Urlaubsspitze (Anteil der eingeteilten Kräfte) und Ausfallzahlen der Ebene C. */
@@ -204,9 +204,14 @@ export function schichtmodellAnalyse(m, { stichtag }) {
     bewertung: texte(a, b, c, w), hinweis: HINWEIS_SCHICHTMODELL };
 }
 
-/** Tarif des laufenden Monats über den Tarifverlauf; Unbekanntes heißt nein. @param {any} m @param {string} tag */
+/** Tarif des laufenden Monats über den Tarifverlauf (>= enterprise, inkl. corporate & individual); Unbekanntes heißt nein. @param {any} m @param {string} tag */
 export function f8ImTarif(m, tag) {
-  try { return tarifImMonat(m, String(tag).slice(0, 7)) === F8_TARIF; } catch { return false; }
+  try {
+    const t = tarifImMonat(m, String(tag).slice(0, 7));
+    const ist = TARIF_RANG_VOLL.indexOf(t);
+    const soll = TARIF_RANG_VOLL.indexOf(F8_TARIF);
+    return ist >= 0 && soll >= 0 && ist >= soll;
+  } catch { return false; }
 }
 
 /**

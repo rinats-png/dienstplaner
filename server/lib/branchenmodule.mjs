@@ -48,6 +48,11 @@ import { altmoduldatenVerwerfen } from "./modul-altwege.mjs";
 /* Gegenseitiger Import (nur in Funktionen gelesen): die Form eines Postenwechsels für das Wertschema der Berichtigung. */
 import { postenAbschnitte } from "./modul-posten.mjs";
 import { MODUL_WIRKT_NICHT_CODE } from "./regelwerk.mjs";
+/* Gegenseitiger Import mit paketstand.mjs: beide lesen einander nur in Funktionen, nie beim Laden. */
+import { kanonischesPaket, paketGekuendigtZum, paketTag, tagGueltig } from "./paketstand.mjs";
+
+const stichtagGueltig = (s) => typeof s === "string"
+  && (tagGueltig(s) || (/^\d{4}-(0[1-9]|1[0-2])$/.test(s) && tagGueltig(`${s}-01`)));
 
 /**
  * Status eines Moduls.
@@ -324,16 +329,35 @@ export function modulVon(id, liste = BRANCHENMODULE) {
 }
 
 /**
- * Ist das Modul über ein gebuchtes Paket verfügbar? Die Pakete sind
- * Vertragsfeld (nur der Betreiber schreibt sie, server/lib/rechte.mjs).
+ * Ist das Modul über ein gebuchtes, zum Stichtag nicht gekündigtes Paket verfügbar?
+ * Die Pakete sind Vertragsfeld (nur der Betreiber schreibt sie, server/lib/rechte.mjs).
  * @param {any} m Betrieb
  * @param {string} id
  * @param {readonly BranchenModul[]} [liste]
+ * @param {string} [stichtag] JJJJ-MM-TT oder JJJJ-MM (Default: paketTag())
  */
-export function modulGebucht(m, id, liste = BRANCHENMODULE) {
+export function modulGebucht(m, id, liste = BRANCHENMODULE, stichtag = paketTag()) {
   const mod = modulVon(id, liste);
-  if (!mod || !m || !Array.isArray(m.pakete)) return false;
-  return mod.pakete.some((p) => m.pakete.includes(p));
+  if (!mod || !m || !Array.isArray(m.pakete) || !stichtagGueltig(stichtag)) return false;
+  const gekuendigte = new Set();
+  const pk = m.preisgestaltung && istObjekt(m.preisgestaltung) && istObjekt(m.preisgestaltung.paketKuendigungen)
+    ? m.preisgestaltung.paketKuendigungen
+    : null;
+  if (pk) {
+    for (const k of Object.keys(pk)) {
+      if (paketGekuendigtZum(m, k, stichtag)) {
+        gekuendigte.add(k);
+        gekuendigte.add(kanonischesPaket(k));
+      }
+    }
+  }
+  return mod.pakete.some((mp) => {
+    const kMp = kanonischesPaket(mp);
+    return m.pakete.some((bp) => typeof bp === "string"
+      && kanonischesPaket(bp) === kMp
+      && !gekuendigte.has(bp)
+      && !gekuendigte.has(kMp));
+  });
 }
 
 /**
@@ -348,19 +372,21 @@ export function modulEinstellung(m, id) {
 }
 
 /**
- * Wirkt das Modul in diesem Betrieb? Gebucht, Status wirksam (statusWirksam:
- * nur „vorlaeufig“ oder „freigegeben“), eingeschaltet
+ * Wirkt das Modul in diesem Betrieb? Gebucht (nicht gekündigt zum Stichtag),
+ * Status wirksam (statusWirksam: nur „vorlaeufig“ oder „freigegeben“), eingeschaltet
  * (Vorgabe: aus) und alle Abhängigkeiten ebenso aktiv.
  * @param {any} m
  * @param {string} id
  * @param {readonly BranchenModul[]} [liste]
+ * @param {Set<string>} [_besucht]
+ * @param {string} [stichtag] JJJJ-MM-TT oder JJJJ-MM (Default: paketTag())
  * @returns {boolean}
  */
-export function modulAktiv(m, id, liste = BRANCHENMODULE, _besucht = new Set()) {
+export function modulAktiv(m, id, liste = BRANCHENMODULE, _besucht = new Set(), stichtag = paketTag()) {
   const mod = modulVon(id, liste);
   /* Allowlist (B4): wirken nur „vorlaeufig“ und „freigegeben“ — unbekannter oder unsinniger Status: aus. */
-  if (!mod || !statusWirksam(mod.status) || _besucht.has(id)) return false;
-  if (!modulGebucht(m, id, liste)) return false;
+  if (!mod || !statusWirksam(mod.status) || _besucht.has(id) || !stichtagGueltig(stichtag)) return false;
+  if (!modulGebucht(m, id, liste, stichtag)) return false;
   const e = modulEinstellung(m, id);
   if (!e || e.an !== true) return false;
   /* G6: Ein mitbestimmungsrelevantes Modul wirkt nur mit gespeicherter Bestätigung
@@ -368,7 +394,7 @@ export function modulAktiv(m, id, liste = BRANCHENMODULE, _besucht = new Set()) 
      in den Bestand kam (Wiederherstellen, Einspielen). */
   if (mod.mitbestimmung && !mitbestimmungBestaetigt(e)) return false;
   _besucht.add(id);
-  return mod.abhaengigVon.every((a) => modulAktiv(m, a, liste, _besucht));
+  return mod.abhaengigVon.every((a) => modulAktiv(m, a, liste, _besucht, stichtag));
 }
 
 /** Ist ein Wert für das Schema gültig? Liefert den Grund, sonst null. */

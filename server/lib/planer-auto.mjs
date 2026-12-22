@@ -47,6 +47,8 @@ import { modulBerichtigungAn, berichtWunschAn } from "./schalter.mjs";
 import { personDerSitzung } from "./platzhalter.mjs";
 import { RUECKGAENGIG_FELD, RUECKGAENGIG_GRENZE, aufbewahrenBis, rueckgaengigFaellig, rueckgaengigListe } from "./planer-rueckgaengig.mjs";
 import { kontextAus, planerAktionErlaubt, planerSchreiben, planerProtokoll, planerAenderungen, planerSichtbarGrund } from "./planer-aktion.mjs";
+import { pruefeTarifZugriff, tarifDurchsetzungModus, tarifFehlerAntwort } from "./tarifzugriff.mjs";
+import { kundenOverrideFuerTarifpruefung, preisCacheAusStoreLaden } from "./preisverwaltung.mjs";
 
 export const AUTO_STATE_KEY = "planer-auto/aufgaben.json";
 export const AUTO_ENTWURF_PRAEFIX = "planer-auto/entwurf-";
@@ -256,8 +258,32 @@ async function stateSchreiben(store, state) {
   await store.setJSON(AUTO_STATE_KEY, state);
 }
 
+/** Projiziert ausschließlich die für Tarifzugriffsprüfungen benötigten Override-Felder. */
+function overrideFuerTarif(vertragDoc) {
+  const akt = vertragDoc && istObjekt(vertragDoc.aktuell) ? vertragDoc.aktuell : null;
+  if (!akt) return null;
+  return {
+    ...(akt.gueltigAb !== undefined ? { gueltigAb: akt.gueltigAb } : {}),
+    ...(akt.gueltigBis !== undefined ? { gueltigBis: akt.gueltigBis } : {}),
+    ...(akt.funktionsumfang !== undefined ? { funktionsumfang: akt.funktionsumfang } : {}),
+  };
+}
+
+/** Lädt Preis-Cache und minimalen Kunden-Override für die Tarifprüfung eines Mandanten (fail-closed bei Store-Fehler im strikt-Modus). */
+async function tarifKontextLaden(store, raum, mandantId) {
+  const modus = tarifDurchsetzungModus();
+  if (modus === "aus") return { ok: true, modus, kundenOverride: null };
+  await preisCacheAusStoreLaden(store);
+  const ovErg = await kundenOverrideFuerTarifpruefung(store, { raum, mandantId: String(mandantId) });
+  if (!ovErg.ok) {
+    if (modus === "strikt") return { ok: false, modus, code: "tarifpruefung-nicht-verfuegbar" };
+    return { ok: true, modus, kundenOverride: null };
+  }
+  return { ok: true, modus, kundenOverride: overrideFuerTarif(ovErg.vertrag) };
+}
+
 /** Bereitet den aktuellen Mandantenstand für einen autonomen Lauf vor. */
-function standFuerAutoPruefen(roh, ym, heute) {
+function standFuerAutoPruefen(roh, ym, heute, { kundenOverride = null, durchsetzung = tarifDurchsetzungModus() } = {}) {
   if (!roh || !istObjekt(roh)) return { ok: false, zustand: "fehler", code: "betrieb-unbekannt" };
   if (ym < heute.slice(0, 7)) return { ok: false, zustand: "nicht_bereit", code: "vergangen" };
   if (monatAbgeschlossen(roh, ym)) return { ok: false, zustand: "nicht_bereit", code: "monat-abgeschlossen" };
@@ -268,6 +294,16 @@ function standFuerAutoPruefen(roh, ym, heute) {
   if (kiPlanerEntscheidung(roh.einstellungen) !== "OK") return { ok: false, zustand: "pausiert", code: "planer-im-betrieb-aus" };
   const modus = planerModusWirksam(roh.einstellungen, true);
   if (modus !== "automatisch") return { ok: false, zustand: "pausiert", code: "nicht-automatisch", modus };
+  const tarifPruef = pruefeTarifZugriff({
+    betrieb: roh,
+    funktionsNr: "R12",
+    stichtag: heute,
+    kundenOverride,
+    durchsetzung,
+  });
+  if (tarifPruef.blockiert) {
+    return { ok: false, zustand: "pausiert", code: tarifPruef.code || "TARIF_FUNKTION_NICHT_ENTHALTEN" };
+  }
 
   const ziel = entwurfsziel(roh, ym);
   const ev = ziel ? entwurfGrundlage(roh, ym, heute) : null;
@@ -477,7 +513,17 @@ async function aufgabeAusfuehren(store, key, aufgabe, { jetzt, direkt = false, t
     return { status: "fehler", code: "betrieb-unbekannt" };
   }
 
-  const pruef = standFuerAutoPruefen(roh, ym, heute);
+  const tarifK = await tarifKontextLaden(store, raum, mandantId);
+  if (!tarifK.ok) {
+    await setzeZustand((a2) => {
+      a2.zustand = "fehler";
+      a2.letzterFehler = tarifK.code;
+      a2.aktualisiertMs = jetztMs;
+      a2.aktualisiertAm = jetzt.toISOString();
+    });
+    return { status: "fehler", code: tarifK.code };
+  }
+  const pruef = standFuerAutoPruefen(roh, ym, heute, { kundenOverride: tarifK.kundenOverride, durchsetzung: tarifK.modus });
   if (!pruef.ok) {
     await setzeZustand((a2) => {
       a2.zustand = pruef.zustand;
@@ -537,7 +583,10 @@ async function aufgabeAusfuehren(store, key, aufgabe, { jetzt, direkt = false, t
     let mitNach;
     try { mitNach = await bestandLesenStreng(store, raum); } catch { mitNach = null; }
     const rohNach = mitNach && mitNach.bestand ? mandantImBestand(mitNach.bestand, mandantId) : null;
-    const pruefNach = rohNach ? standFuerAutoPruefen(rohNach, ym, betriebstag(abschlussZeit)) : null;
+    const tarifKNach = rohNach ? await tarifKontextLaden(store, raum, mandantId) : null;
+    const pruefNach = rohNach && tarifKNach && tarifKNach.ok
+      ? standFuerAutoPruefen(rohNach, ym, betriebstag(abschlussZeit), { kundenOverride: tarifKNach.kundenOverride, durchsetzung: tarifKNach.modus })
+      : null;
 
     /* Zweite Versionsprüfung: Wurde der Plan während der Berechnung geändert → Ergebnis verwerfen (`veraltet`). */
     if (!pruefNach || !pruefNach.ok || pruefNach.basis !== pruef.basis || pruefNach.entwurfHash !== pruef.entwurfHash) {
@@ -694,8 +743,10 @@ export async function planerAutoSweep(store, { raeume = [], jetzt = new Date(), 
     for (const m of mandanten) {
       if (!istObjekt(m) || m.id === undefined || m.id === null) continue;
       if (planerModusWirksam(m.einstellungen, true) !== "automatisch") continue;
+      const tarifK = await tarifKontextLaden(store, raum, m.id);
+      if (!tarifK.ok) continue;
       for (const ym of monate) {
-        const pruef = standFuerAutoPruefen(m, ym, heute);
+        const pruef = standFuerAutoPruefen(m, ym, heute, { kundenOverride: tarifK.kundenOverride, durchsetzung: tarifK.modus });
         if (!pruef.ok) continue;
         const neu = await aufgabeEinreihenWennNoetig(store, {
           raum,
@@ -745,11 +796,13 @@ export async function planerAutoNachSpeichern(store, {
     if (!istObjekt(mNeu) || mNeu.id === undefined || mNeu.id === null) continue;
     if (mandantId !== null && mandantId !== undefined && String(mNeu.id) !== String(mandantId)) continue;
     if (planerModusWirksam(mNeu.einstellungen, true) !== "automatisch") continue;
+    const tarifK = await tarifKontextLaden(store, raum, mNeu.id);
+    if (!tarifK.ok) continue;
     const mAlt = vorherBestand ? mandantImBestand(vorherBestand, mNeu.id) : null;
     for (const ym of monate) {
-      const pruefNeu = standFuerAutoPruefen(mNeu, ym, heute);
+      const pruefNeu = standFuerAutoPruefen(mNeu, ym, heute, { kundenOverride: tarifK.kundenOverride, durchsetzung: tarifK.modus });
       if (!pruefNeu.ok) continue;
-      const pruefAlt = mAlt ? standFuerAutoPruefen(mAlt, ym, heute) : null;
+      const pruefAlt = mAlt ? standFuerAutoPruefen(mAlt, ym, heute, { kundenOverride: tarifK.kundenOverride, durchsetzung: tarifK.modus }) : null;
       if (pruefAlt && pruefAlt.ok && pruefAlt.basis === pruefNeu.basis && pruefAlt.entwurfHash === pruefNeu.entwurfHash) continue;
       const ausloeser = (!pruefAlt || !pruefAlt.ok) && pruefNeu.reife && pruefNeu.reife.bereit ? "reife_erreicht" : "aenderung";
       const neu = await aufgabeEinreihenWennNoetig(store, {
@@ -847,6 +900,7 @@ export async function planerAutoUebernehmen({ store, sitzung, rumpf, jetzt = new
   const kontext = kontextAus(sitzung, jetzt, bestaetigt);
   const heute = betriebstag(jetzt);
   const raum = String(sitzung.bestand);
+  if (tarifDurchsetzungModus() !== "aus") await preisCacheAusStoreLaden(store);
 
   return unterRaumsperre(raum, async () => {
     const mit = await bestandLesenStreng(store, raum);
@@ -881,6 +935,21 @@ export async function planerAutoUebernehmen({ store, sitzung, rumpf, jetzt = new
     if (pause) return autoFehler("planer-pausiert");
     if (kiPlanerEntscheidung(m.einstellungen) !== "OK") return autoFehler("planer-im-betrieb-aus");
     if (planerModusWirksam(m.einstellungen, true) !== "automatisch") return autoFehler("nicht-automatisch");
+    const tarifK = await tarifKontextLaden(store, raum, m.id);
+    if (!tarifK.ok) {
+      return { status: 503, daten: { ok: false, code: "TARIFPRUEFUNG_NICHT_VERFUEGBAR", fehler: "Die Tarifprüfung ist derzeit nicht verfügbar." } };
+    }
+    const tarifPruef = pruefeTarifZugriff({
+      betrieb: m,
+      funktionsNr: "R12",
+      stichtag: heute,
+      kundenOverride: tarifK.kundenOverride,
+      durchsetzung: tarifK.modus,
+    });
+    if (tarifPruef.blockiert) {
+      const f = tarifFehlerAntwort(tarifPruef);
+      return { status: f.status, daten: f.koerper };
+    }
 
     const ziel = entwurfsziel(m, ym);
     const tage = auswahl.map((x) => x.datum);

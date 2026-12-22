@@ -13,7 +13,7 @@
    ========================================================================== */
 
 import { tarifLeistungen, leistungFuerWebsite } from "./leistungen.mjs";
-import { paketZustand, paketTag, paketGekuendigtZum } from "./paketstand.mjs";
+import { kanonischesPaket, paketZustand, paketTag, paketGekuendigtZum } from "./paketstand.mjs";
 import { TESTTAGE, PILOT_FREITAGE, testphaseRegel, testphaseZustand } from "./testbetrieb.mjs";
 
 export { PILOT_FREITAGE, testphaseRegel, testphaseZustand };
@@ -81,11 +81,11 @@ export const PAKET_BENOETIGTE_FUNKTIONEN = tief({
   krankenhaus: ["qualifikationsmanagement", "qualifikation_ablauf", "fachkraftquote"],
 });
 /** Tarifunabhängige gesetzliche Sicherheits- und Besetzungsprüfungen (§ 13). */
-const GESETZLICHE_PFLICHTFUNKTIONEN = new Set([
+export const GESETZLICHE_PFLICHTFUNKTIONEN = Object.freeze(new Set([
   "sperreGesetz", "arbzg", "ruhezeit", "pause", "besetzungspruefung",
-]);
+]));
 /** Zusätzliche 2027-Funktionszuordnung (Basis/Business-Trennung gem. § 5–§ 8, ohne bestehende funktionenDerVersion-Ausgaben zu ändern). */
-const FUNKTIONEN_2027_MINDESTTARIF = tief({
+export const FUNKTIONEN_2027_MINDESTTARIF = tief({
   qualifikationsmanagement: "pro",
   qualifikation_ablauf: "pro",
   fachkraftquote: "pro",
@@ -962,6 +962,17 @@ export function inklusivPaketeVon(m) {
   return null;
 }
 
+/** Kanonischer Alias-Äquivalenzschlüssel für Pakete einer Preisversion (bidirektional über paketstand + v.paketAliase). */
+function paketAliasSchluessel(v, id) {
+  if (typeof id !== "string") return id;
+  const aliase = v && v.paketAliase && typeof v.paketAliase === "object" ? v.paketAliase : null;
+  const schritt1 = kanonischesPaket(id);
+  if (aliase && Object.hasOwn(aliase, schritt1) && typeof aliase[schritt1] === "string") {
+    return kanonischesPaket(aliase[schritt1]);
+  }
+  return schritt1;
+}
+
 /**
  * Die Posten der Branchenpakete eines Betriebs (EINE Rechnung für Rechner, Betreiberkonsole und Abrechnung).
  * In einem anderen gebuchten Paket enthalten → 0; ohne Abrechnungsgrund → nicht berechnet, belegt keinen Inklusivplatz;
@@ -974,24 +985,53 @@ export function inklusivPaketeVon(m) {
 export function paketPosten(v, gebucht, { inklusive = 0, inklPakete, berechenbar = () => true, inklusivPaket = null, inklusivPakete = null } = {}) {
   /** @type {any[]} */
   const posten = [];
-  const eindeutig = [...new Set(gebucht || [])].filter((id) => typeof id === "string" && Object.hasOwn(v.pakete, id));
+  const rohEindeutig = [...new Set(gebucht || [])].filter((id) => typeof id === "string" && Object.hasOwn(v.pakete, id));
+  const aliasGruppen = new Map();
+  for (const id of rohEindeutig) {
+    const gk = paketAliasSchluessel(v, id);
+    if (!aliasGruppen.has(gk)) aliasGruppen.set(gk, id);
+    else if (!berechenbar(aliasGruppen.get(gk)) && berechenbar(id)) aliasGruppen.set(gk, id);
+  }
+  const eindeutig = [...aliasGruppen.values()];
   const anzahlInklusive = Math.max(0, Number(inklPakete ?? inklusive) || 0);
   const maxAnrechnung = typeof v.inklusivAnrechnung === "number" ? v.inklusivAnrechnung : Infinity;
-  /* W14 L-1: enthalten nur in einem Paket, das selbst berechnet wird. */
-  const enthaltenIn = (id) => (berechenbar(id) ? eindeutig.find((g) => g !== id && berechenbar(g) && (v.paketEnthaelt[g] || []).includes(id)) || null : null);
+  const enthaeltObj = v && v.paketEnthaelt && typeof v.paketEnthaelt === "object" ? v.paketEnthaelt : {};
+  const enthaeltListe = (g) => {
+    const gk = paketAliasSchluessel(v, g);
+    const out = [];
+    for (const [k, liste] of Object.entries(enthaeltObj)) {
+      if (Array.isArray(liste) && paketAliasSchluessel(v, k) === gk) out.push(...liste);
+    }
+    return out;
+  };
+  /* W14 L-1: enthalten nur in einem Paket, das selbst berechnet wird (inkl. Alias-Auflösung). */
+  const enthaltenIn = (id) => {
+    if (!berechenbar(id)) return null;
+    const idGk = paketAliasSchluessel(v, id);
+    return eindeutig.find((g) => g !== id && paketAliasSchluessel(v, g) !== idGk && berechenbar(g)
+      && enthaeltListe(g).some((u) => paketAliasSchluessel(v, u) === idGk)) || null;
+  };
   const zaehlend = eindeutig
     .filter((id) => !enthaltenIn(id) && berechenbar(id))
     .sort((a, b) => Math.min(v.pakete[b], maxAnrechnung) - Math.min(v.pakete[a], maxAnrechnung)
       || v.pakete[b] - v.pakete[a]
       || a.localeCompare(b));
+  const wunschZuId = (id) => {
+    if (typeof id !== "string") return null;
+    if (zaehlend.includes(id)) return id;
+    const gk = paketAliasSchluessel(v, id);
+    return zaehlend.find((z) => paketAliasSchluessel(v, z) === gk) || null;
+  };
   /** @type {string[]} */
   const wunschListe = [];
   if (Array.isArray(inklusivPakete)) {
     for (const id of inklusivPakete) {
-      if (typeof id === "string" && zaehlend.includes(id) && !wunschListe.includes(id)) wunschListe.push(id);
+      const treffer = wunschZuId(id);
+      if (treffer && !wunschListe.includes(treffer)) wunschListe.push(treffer);
     }
-  } else if (typeof inklusivPaket === "string" && zaehlend.includes(inklusivPaket)) {
-    wunschListe.push(inklusivPaket);
+  } else if (typeof inklusivPaket === "string") {
+    const treffer = wunschZuId(inklusivPaket);
+    if (treffer) wunschListe.push(treffer);
   }
   const reihe = wunschListe.length ? [...wunschListe, ...zaehlend.filter((x) => !wunschListe.includes(x))] : zaehlend;
   const frei = new Set(reihe.slice(0, anzahlInklusive));
@@ -1015,7 +1055,7 @@ export function paketPosten(v, gebucht, { inklusive = 0, inklPakete, berechenbar
       posten.push({ art: "paket", id, preis: listenPreis, status: "berechnet", betrag: listenPreis });
     }
   }
-  for (const id of eindeutig.filter((x) => enthaltenIn(x))) {
+  for (const id of rohEindeutig.filter((x) => enthaltenIn(x))) {
     const quelle = enthaltenIn(id);
     const label = quelle === "klinik" ? "Klinik" : (quelle === "krankenhaus" ? "Krankenhaus" : quelle);
     posten.push({ art: "paket", id, preis: v.pakete[id], status: `in ${label} enthalten`, betrag: 0 });
@@ -1240,6 +1280,16 @@ export function preisRechnen(versionId, e) {
   let versionFuerPakete = v;
   if (ov && ov.paketPreise && typeof ov.paketPreise === "object" && !Array.isArray(ov.paketPreise)) {
     const ueberschrieben = { ...v.pakete };
+    const zielKeys = Object.keys(ueberschrieben);
+    for (const [pid, preis] of Object.entries(ov.paketPreise)) {
+      if (PROTOTYP_SCHLUESSEL.has(pid) || typeof preis !== "number" || !Number.isFinite(preis) || preis < 0) continue;
+      const gk = paketAliasSchluessel(v, pid);
+      for (const zk of zielKeys) {
+        if (!PROTOTYP_SCHLUESSEL.has(zk) && zk !== pid && !Object.hasOwn(ov.paketPreise, zk) && paketAliasSchluessel(v, zk) === gk) {
+          ueberschrieben[zk] = preis;
+        }
+      }
+    }
     for (const [pid, preis] of Object.entries(ov.paketPreise)) {
       if (!PROTOTYP_SCHLUESSEL.has(pid) && Object.hasOwn(ueberschrieben, pid) && typeof preis === "number" && Number.isFinite(preis) && preis >= 0) {
         ueberschrieben[pid] = preis;
@@ -1583,6 +1633,27 @@ export function tarifHatFunktion(versionId, tarifId, nr) {
  * @param {{ stichtag?: string }} [opts]
  * @returns {boolean}
  */
+/** Bidirektionale Alias-Kündigungsprüfung (z. B. pflegeeinrichtungen ↔ pflege, krankenhaus ↔ klinik). */
+export function paketIstGekuendigt(betrieb, pid, vObj, stichtag) {
+  const aliase = vObj && vObj.paketAliase && typeof vObj.paketAliase === "object" ? vObj.paketAliase : {};
+  const kanonPid = kanonischesPaket(pid);
+  const kandidaten = new Set([pid, kanonPid]);
+  if (Object.hasOwn(aliase, pid) && typeof aliase[pid] === "string") {
+    kandidaten.add(aliase[pid]);
+    kandidaten.add(kanonischesPaket(aliase[pid]));
+  }
+  for (const [aliasKey, aliasVal] of Object.entries(aliase)) {
+    if (PROTOTYP_SCHLUESSEL.has(aliasKey) || typeof aliasVal !== "string") continue;
+    if (aliasVal === pid || aliasVal === kanonPid || kanonischesPaket(aliasVal) === kanonPid) {
+      kandidaten.add(aliasKey);
+    }
+  }
+  for (const k of kandidaten) {
+    if (!PROTOTYP_SCHLUESSEL.has(k) && paketGekuendigtZum(betrieb, k, stichtag)) return true;
+  }
+  return false;
+}
+
 export function funktionErlaubtFuerBetrieb(versionId, betrieb, funktionsNr, opts = {}) {
   if (typeof funktionsNr !== "string" || !funktionsNr) return false;
   if (GESETZLICHE_PFLICHTFUNKTIONEN.has(funktionsNr)) return true;
@@ -1591,7 +1662,11 @@ export function funktionErlaubtFuerBetrieb(versionId, betrieb, funktionsNr, opts
   if (!tarifVon(v, betrieb.tarif)) return false;
   if (tarifHatFunktion(versionId, betrieb.tarif, funktionsNr)) return true;
 
-  if (versionId === PREISVERSION_2027 && Object.hasOwn(FUNKTIONEN_2027_MINDESTTARIF, funktionsNr)) {
+  const ab2027 = (typeof v.gueltigAb === "string" && TAG.test(v.gueltigAb))
+    ? v.gueltigAb >= PREISVERSION_2027
+    : (TAG.test(versionId) && versionId >= PREISVERSION_2027);
+  const explizitInVersion = !!(v.funktionen && Object.hasOwn(v.funktionen, funktionsNr));
+  if (ab2027 && !explizitInVersion && Object.hasOwn(FUNKTIONEN_2027_MINDESTTARIF, funktionsNr)) {
     const ist = TARIF_RANG_VOLL.indexOf(betrieb.tarif);
     const soll = TARIF_RANG_VOLL.indexOf(FUNKTIONEN_2027_MINDESTTARIF[funktionsNr]);
     if (ist >= 0 && soll >= 0 && ist >= soll) return true;
@@ -1602,7 +1677,7 @@ export function funktionErlaubtFuerBetrieb(versionId, betrieb, funktionsNr, opts
   for (const pid of pakete) {
     if (typeof pid !== "string" || PROTOTYP_SCHLUESSEL.has(pid)) continue;
     if (!Object.hasOwn(v.pakete, pid)) continue;
-    if (paketGekuendigtZum(betrieb, pid, pruefTag)) continue;
+    if (paketIstGekuendigt(betrieb, pid, v, pruefTag)) continue;
     if (Object.hasOwn(PAKET_BENOETIGTE_FUNKTIONEN, pid) && PAKET_BENOETIGTE_FUNKTIONEN[pid].includes(funktionsNr)) {
       return true;
     }

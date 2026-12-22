@@ -61,7 +61,7 @@ import { zuschlagsregelnAusGespeichert } from "./zuschlagsregeln.mjs";
 import { einzelrechtGueltig, lohnfreigabeAusGespeichert, lohnfreigabeVerwerfen } from "./lohnfreigabe-person.mjs";
 import { paketfelderGeprueft, preisgestaltungFuerKunde } from "./paketstand.mjs";
 import { preisgestaltungVertragFehler, pilotNummernDoppelt, PREISGESTALTUNG_UNGUELTIG_CODE } from "./intelligence-buchung.mjs";
-import { preisfelderNeu, preisfelderAusGespeichert, buchungPreisversionPruefen, tarifPutPruefen, TARIF_VERLAUF_FELD }
+import { preisfelderNeu, preisfelderAusGespeichert, buchungPreisversionPruefen, tarifPutPruefen, TARIF_RANG_VOLL, TARIF_VERLAUF_FELD }
   from "./preise.mjs";
 import { modulSchreibwegeAnwenden, bereichsprotokollPseudonymisieren, anonymeKennungen } from "./modulschreibwege.mjs";
 import { vorgabenZusammen, vorgabenTarifHeute } from "./vorgaben.mjs";
@@ -886,9 +886,10 @@ export function bestandFuerAntwort(bestand, sitzung, entwurfsmodellAn = ENTWURFS
   /* P18-10a (Leseteil): der Entwurf, gestuft und dunkel (sicht.mjs entwurfLesesicht) — nur in der Antwort. */
   const entwurf = entwurfLesesicht(roh, sitzung, entwurfsmodellAn,
     sitzung.rolle === "subplaner" ? schichtSichtKontext(roh, sitzung) : null);
-  /* F10/F14 nur im Enterprise-Tarif: ein Merkmal ohne Tarifnamen für die Leitung, nur in dieser Antwort, nie gespeichert
+  /* F10/F14 ab Enterprise-Tarif (inkl. corporate & individual): ein Merkmal ohne Tarifnamen für die Leitung, nur in dieser Antwort, nie gespeichert
      (abgeleiteteEntfernen); sonst fehlt das Feld. */
-  const enterprise = sitzung.rolle === "leitung" && vorgabenTarifHeute(roh) === "enterprise";
+  const tarifRang = TARIF_RANG_VOLL.indexOf(vorgabenTarifHeute(roh));
+  const enterprise = sitzung.rolle === "leitung" && tarifRang >= TARIF_RANG_VOLL.indexOf("enterprise");
   return klaerung || enterprise || Object.keys(entwurf).length ? { ...aus, mandanten: [{ ...sicht, ...entwurf,
     ...(klaerung ? { klaerung } : {}), ...(enterprise ? { sichtPersonalansatz: true } : {}) }] } : aus;
 }
