@@ -36,7 +36,9 @@ import {
   FUNKTIONEN_2027_MINDESTTARIF as TZ_F2027,
   GESETZLICHE_PFLICHTFUNKTIONEN as TZ_GESETZLICH,
   TARIF_FEHLERCODES,
+  pruefeTarifZugriff,
 } from "../server/lib/tarifzugriff.mjs";
+import { kundenOverrideFuerTarifpruefung, preisverwaltungVertragKey } from "../server/lib/preisverwaltung.mjs";
 import { modulAktiv, modulGebucht, modulZustand } from "../server/lib/branchenmodule.mjs";
 import { bestandFuerAntwort } from "../server/lib/rechte.mjs";
 import { BETREIBER_LEER } from "../src/lib/fachlogik.js";
@@ -133,6 +135,38 @@ describe("SSOT-Konstanten & dynamische Folgeversionen (preise.mjs ↔ tarifzugri
     // Expliziter Eintrag T6: "enterprise" in der dynamischen Version hat Vorrang vor Fallback T6: "pro".
     expect(funktionErlaubtFuerBetrieb("2027-04-01", pro, "T6", { stichtag: "2027-04-15" })).toBe(false);
     expect(funktionErlaubtFuerBetrieb("2027-04-01", ent, "T6", { stichtag: "2027-04-15" })).toBe(true);
+  });
+
+  it("prueft bidirektionale Alias-Kuendigungen in funktionErlaubtFuerBetrieb und laesst R15 fuer betriebsrat frei", () => {
+    const pflegeGekuendigt = {
+      tarif: "basis",
+      pakete: ["pflegeeinrichtungen"],
+      preisgestaltung: {
+        paketKuendigungen: { pflege: { bis: "2026-12", zum: "2027-01", von: "Betreiber", datum: "2026-12-15" } },
+      },
+    };
+    expect(funktionErlaubtFuerBetrieb(PREISVERSION_2027, pflegeGekuendigt, "fachkraftquote", { stichtag: "2026-12-31" })).toBe(true);
+    expect(funktionErlaubtFuerBetrieb(PREISVERSION_2027, pflegeGekuendigt, "fachkraftquote", { stichtag: "2027-01-01" })).toBe(false);
+
+    const klinikGekuendigt = {
+      tarif: "basis",
+      pakete: ["krankenhaus"],
+      preisgestaltung: {
+        paketKuendigungen: { klinik: { bis: "2026-12", zum: "2027-01", von: "Betreiber", datum: "2026-12-15" } },
+      },
+    };
+    expect(funktionErlaubtFuerBetrieb(PREISVERSION_2027, klinikGekuendigt, "fachkraftquote", { stichtag: "2026-12-31" })).toBe(true);
+    expect(funktionErlaubtFuerBetrieb(PREISVERSION_2027, klinikGekuendigt, "fachkraftquote", { stichtag: "2027-01-01" })).toBe(false);
+
+    const r15BR = pruefeTarifZugriff({
+      betrieb: basisMandant({ tarif: "basis", preisversion: PREISVERSION_2027 }),
+      funktionsNr: "R15",
+      stichtag: HEUTE,
+      rolle: "betriebsrat",
+      durchsetzung: "strikt",
+    });
+    expect(r15BR.erlaubt).toBe(true);
+    expect(r15BR.status).toBe(200);
   });
 });
 
@@ -254,6 +288,7 @@ describe("daten.mjs & planer-auto.mjs — Shadow-Mode (protokoll) vs. strikt (40
   let daten;
   let B;
   let TL;
+  let TP;
   let TBR;
   let nr = 0;
   let origDurchsetzung;
@@ -284,11 +319,18 @@ describe("daten.mjs & planer-auto.mjs — Shadow-Mode (protokoll) vs. strikt (40
     await B.bestandSchreiben(laden(), RAUM, dbMit(basisMandant({
       tarif: "basis",
       preisversion: PREISVERSION_2027,
+      personen: [person("l1", "leitung"), person("pl1", "planer"), person("br1", "betriebsrat")],
       betriebsmittel: [{ id: "bm1", name: "Funkgerät", art: "geraet", kennung: "FG-1" }],
       einstellungen: {
         ruhezeit: 11,
         maxFolge: 6,
-        kiSteuerung: { aktiv: true, funktionen: { F13: true }, planerModus: { modus: "automatisch" } },
+        kiSteuerung: {
+          betrieb: { an: true, am: "2026-12-10T09:00:00.000Z", vonRolle: "leitung", vonPerson: "l1" },
+          betriebsratFrage: { antwort: "nein", am: "2026-12-10T09:00:00.000Z", vonRolle: "leitung", vonPerson: "l1" },
+          funktionen: { F13: { an: true, am: "2026-12-10T09:00:00.000Z", vonRolle: "leitung", vonPerson: "l1" } },
+          planerSchalter: { an: true, am: "2026-12-10T09:00:00.000Z", vonRolle: "leitung", vonPerson: "l1" },
+          planerModus: { modus: "automatisch", am: "2026-12-10T09:00:00.000Z", vonRolle: "leitung", vonPerson: "l1" },
+        },
       },
     })), { durch: "Pruefung" });
 
@@ -296,11 +338,16 @@ describe("daten.mjs & planer-auto.mjs — Shadow-Mode (protokoll) vs. strikt (40
     await kontoSchreiben(laden(), ablageSchluessel(codeL), {
       name: "Leitung", bestand: RAUM, rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1", angelegt: "2026-01-01T00:00:00.000Z",
     });
+    const codeP = "W4W5-P001-0001";
+    await kontoSchreiben(laden(), ablageSchluessel(codeP), {
+      name: "Planung", bestand: RAUM, rolle: "planer", person: "pl1", betrieb: 0, mandantId: "m1", angelegt: "2026-01-01T00:00:00.000Z",
+    });
     const codeBR = "W4W5-BR01-0001";
     await kontoSchreiben(laden(), ablageSchluessel(codeBR), {
       name: "BR", bestand: RAUM, rolle: "betriebsrat", person: "br1", betrieb: 0, mandantId: "m1", angelegt: "2026-01-01T00:00:00.000Z",
     });
     TL = (await anfrage("/api/anmelden", { rumpf: { zugangscode: codeL } })).token;
+    TP = (await anfrage("/api/anmelden", { rumpf: { zugangscode: codeP } })).token;
     TBR = (await anfrage("/api/anmelden", { rumpf: { zugangscode: codeBR } })).token;
   }, 120000);
 
@@ -416,5 +463,84 @@ describe("daten.mjs & planer-auto.mjs — Shadow-Mode (protokoll) vs. strikt (40
     const paStrikt = await anfrage("/api/planer-auto-ausloesen", { token: TL, rumpf: { ym: "2027-02" } });
     expect(paStrikt.status, paStrikt.roh).toBe(403);
     expect(paStrikt.code).toBe(TARIF_FEHLERCODES.NICHT_ENTHALTEN);
+  });
+
+  it("PUT /api/bestand (R15): blockiert alle realen Aktivierungs-/Entsperr-Wege im strikt-Modus und markiert sie im Shadow-Mode", async () => {
+    const store = laden();
+    const basisKi = {
+      betriebsratFrage: { antwort: "nein", am: "2026-12-10T09:00:00.000Z", vonRolle: "leitung", vonPerson: "l1" },
+      betrieb: { an: false, am: "2026-12-10T09:00:00.000Z", vonRolle: "leitung", vonPerson: "l1" },
+      funktionen: { F13: { an: false, am: "2026-12-10T09:00:00.000Z", vonRolle: "leitung", vonPerson: "l1" } },
+      planerSchalter: { an: false, am: "2026-12-10T09:00:00.000Z", vonRolle: "leitung", vonPerson: "l1" },
+      leitungPause: { aktiv: true, nr: 1, am: "2026-12-10T09:00:00.000Z", vonRolle: "leitung", vonPerson: "l1" },
+      systemSperre: { aktiv: true, nr: 1, am: "2026-12-10T09:00:00.000Z", vonRolle: "system", vonPerson: null },
+    };
+    const dbAlt = await B.bestandLesen(store, RAUM);
+    const altKiSicherung = structuredClone(dbAlt.bestand.mandanten[0].einstellungen.kiSteuerung);
+    await B.bestandSchreiben(store, RAUM, {
+      ...dbAlt.bestand,
+      mandanten: [{ ...dbAlt.bestand.mandanten[0], einstellungen: { ...dbAlt.bestand.mandanten[0].einstellungen, kiSteuerung: basisKi } }],
+    }, { durch: "Pruefung", erwarteterStand: dbAlt.stand });
+
+    const faelle = [
+      ["betrieb.an: true", (ki) => { ki.betrieb = { an: true }; }],
+      ["funktionen.F13.an: true", (ki) => { ki.funktionen = { F13: { an: true } }; }],
+      ["planerSchalter.an: true", (ki) => { ki.planerSchalter = { an: true }; }],
+      ["leitungPause.aktiv: false", (ki) => { ki.leitungPause = { aktiv: false, am: basisKi.leitungPause.am, nr: basisKi.leitungPause.nr }; }],
+      ["systemSperre.aktiv: false", (ki) => { ki.systemSperre = { aktiv: false, am: basisKi.systemSperre.am, nr: basisKi.systemSperre.nr }; }],
+    ];
+
+    try {
+      for (const [name, mutiere] of faelle) {
+        process.env.CENTRIC_TARIFDURCHSETZUNG = "strikt";
+        const g = await anfrage("/api/bestand", { methode: "GET", token: TL });
+        const b = JSON.parse(JSON.stringify(g.bestand));
+        mutiere(b.mandanten[0].einstellungen.kiSteuerung);
+        const rStrikt = await anfrage("/api/bestand", { methode: "PUT", token: TL, rumpf: { bestand: b, etag: g.etag, durch: "Pruefung" } });
+        expect(rStrikt.status, `${name} strikt: ${rStrikt.roh}`).toBe(403);
+        expect(rStrikt.code, name).toBe(TARIF_FEHLERCODES.INTELLIGENCE_NICHT_GEBUCHT);
+
+        delete process.env.CENTRIC_TARIFDURCHSETZUNG;
+        const rShadow = await anfrage("/api/bestand", { methode: "PUT", token: TL, rumpf: { bestand: b, etag: g.etag, durch: "Pruefung" } });
+        expect(rShadow.status, `${name} shadow: ${rShadow.roh}`).toBe(200);
+        expect(rShadow.headers.get("x-centric-tarif-pruefung"), name).toBe("waere-blockiert");
+
+        // Zustand vor nächstem Fall zurücksetzen
+        const cur = await B.bestandLesen(store, RAUM);
+        await B.bestandSchreiben(store, RAUM, {
+          ...cur.bestand,
+          mandanten: [{ ...cur.bestand.mandanten[0], einstellungen: { ...cur.bestand.mandanten[0].einstellungen, kiSteuerung: basisKi } }],
+        }, { durch: "Pruefung", erwarteterStand: cur.stand });
+      }
+    } finally {
+      const cur = await B.bestandLesen(store, RAUM);
+      await B.bestandSchreiben(store, RAUM, {
+        ...cur.bestand,
+        mandanten: [{ ...cur.bestand.mandanten[0], einstellungen: { ...cur.bestand.mandanten[0].einstellungen, kiSteuerung: altKiSicherung } }],
+      }, { durch: "Pruefung", erwarteterStand: cur.stand });
+    }
+  });
+
+  it("kundenOverrideFuerTarifpruefung wirkt fuer planer im eigenen Mandanten (R12) ohne Sitzungs-Spoofing & fail-closed bei Store-Fehler", async () => {
+    const store = laden();
+    const key = preisverwaltungVertragKey(RAUM, "m1");
+    await store.setJSON(key, { aktuell: { gueltigAb: "2027-01-01", gueltigBis: "2027-12-31", funktionsumfang: { R12: true } } });
+    try {
+      const ov = await kundenOverrideFuerTarifpruefung(store, { raum: RAUM, mandantId: "m1" });
+      expect(ov.ok).toBe(true);
+      expect(ov.vertrag.aktuell.funktionsumfang.R12).toBe(true);
+
+      process.env.CENTRIC_TARIFDURCHSETZUNG = "strikt";
+      const rPlaner = await anfrage("/api/planer-auto-ausloesen", { token: TP, rumpf: { ym: "2027-02" } });
+      expect(rPlaner.status, rPlaner.roh).toBe(202);
+
+      // Negativtest: Store-Fehler beim Override-Lesen → fail-closed 503
+      const kaputterStore = { get: async () => { throw new Error("io-fehler"); } };
+      const ovFehler = await kundenOverrideFuerTarifpruefung(kaputterStore, { raum: RAUM, mandantId: "m1" });
+      expect(ovFehler.ok).toBe(false);
+      expect(ovFehler.status).toBe(503);
+    } finally {
+      await store.delete(key);
+    }
   });
 });

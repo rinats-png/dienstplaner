@@ -1552,6 +1552,27 @@ export function tarifHatFunktion(versionId, tarifId, nr) {
  * @param {{ stichtag?: string }} [opts]
  * @returns {boolean}
  */
+/** Bidirektionale Alias-Kündigungsprüfung (z. B. pflegeeinrichtungen ↔ pflege, krankenhaus ↔ klinik). */
+export function paketIstGekuendigt(betrieb, pid, vObj, stichtag) {
+  const aliase = vObj && vObj.paketAliase && typeof vObj.paketAliase === "object" ? vObj.paketAliase : {};
+  const kanonPid = kanonischesPaket(pid);
+  const kandidaten = new Set([pid, kanonPid]);
+  if (Object.hasOwn(aliase, pid) && typeof aliase[pid] === "string") {
+    kandidaten.add(aliase[pid]);
+    kandidaten.add(kanonischesPaket(aliase[pid]));
+  }
+  for (const [aliasKey, aliasVal] of Object.entries(aliase)) {
+    if (PROTOTYP_SCHLUESSEL.has(aliasKey) || typeof aliasVal !== "string") continue;
+    if (aliasVal === pid || aliasVal === kanonPid || kanonischesPaket(aliasVal) === kanonPid) {
+      kandidaten.add(aliasKey);
+    }
+  }
+  for (const k of kandidaten) {
+    if (!PROTOTYP_SCHLUESSEL.has(k) && paketGekuendigtZum(betrieb, k, stichtag)) return true;
+  }
+  return false;
+}
+
 export function funktionErlaubtFuerBetrieb(versionId, betrieb, funktionsNr, opts = {}) {
   if (typeof funktionsNr !== "string" || !funktionsNr) return false;
   if (GESETZLICHE_PFLICHTFUNKTIONEN.has(funktionsNr)) return true;
@@ -1575,7 +1596,7 @@ export function funktionErlaubtFuerBetrieb(versionId, betrieb, funktionsNr, opts
   for (const pid of pakete) {
     if (typeof pid !== "string" || PROTOTYP_SCHLUESSEL.has(pid)) continue;
     if (!Object.hasOwn(v.pakete, pid)) continue;
-    if (paketGekuendigtZum(betrieb, pid, pruefTag)) continue;
+    if (paketIstGekuendigt(betrieb, pid, v, pruefTag)) continue;
     if (Object.hasOwn(PAKET_BENOETIGTE_FUNKTIONEN, pid) && PAKET_BENOETIGTE_FUNKTIONEN[pid].includes(funktionsNr)) {
       return true;
     }

@@ -63,7 +63,13 @@ export function Pakete({ db, akt }) {
               const nutzbar = zustand === 5;
               const pilot = pilotAktiv(m);
               const empfohlen = nutzbar && paketeFuerBranche(m.branche).includes(p.id);
-              const kuendigungKey = anAliase.find((id) => paketKuendigung(m, id)) || p.id;
+              const pkObj = m.preisgestaltung && typeof m.preisgestaltung === "object"
+                && m.preisgestaltung.paketKuendigungen && typeof m.preisgestaltung.paketKuendigungen === "object"
+                ? m.preisgestaltung.paketKuendigungen
+                : null;
+              const kuendigungKey = (pkObj && Object.keys(pkObj).find((k) => kanonischesPaket(k) === p.id && paketKuendigung(m, k)))
+                || anAliase.find((id) => paketKuendigung(m, id))
+                || p.id;
               const kuendigung = !p.pflicht && an ? paketKuendigung(m, kuendigungKey) : null;
               const kuendigungRuecknehmbar = !!kuendigung && !paketGekuendigtZum(m, kuendigungKey, paketTag());
               const aufpreis = p.pflicht ? 0 : (pv && Object.hasOwn(pv.pakete, p.id) ? pv.pakete[p.id] : p.aufpreis);

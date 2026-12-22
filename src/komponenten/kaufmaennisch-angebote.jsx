@@ -524,7 +524,7 @@ export function KaufmaennischAngebote({
                 const istGeplant = zustand < 5;
                 return (
                   <label key={pid} className="c15-km-check">
-                    <input type="checkbox" checked={konfig.pakete.includes(pid)} onChange={() => paketToggle(pid)} />
+                    <input type="checkbox" checked={konfig.pakete.some((x) => kanonischesPaket(x) === kanonischesPaket(pid))} onChange={() => paketToggle(pid)} />
                     <span>{paketLabel(pid)} ({eur(pv.pakete[pid])})</span>
                     {istGeplant && <Pill size="sm" tone="warn">{`Z${zustand} · in Vorbereitung`}</Pill>}
                   </label>

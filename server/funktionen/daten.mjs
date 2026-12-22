@@ -77,7 +77,7 @@ import { preisankuendigungVorschau, unterauftragAnkuendigungen, UNTERAUFTRAG_ANK
 import { zahlungsTermine } from "../lib/zahlungsverzug.mjs";
 import { ANNAHME_HINWEIS, freigegebeneUnterlagen, annehmen, kuendigen, kuendigungZuruecknehmen, offeneKuendigung, annahmeLesen, annahmeSchreiben } from "../lib/vertragsannahme.mjs";
 import { selbstbuchungFreigegeben, buchungRechnen, buchungsAngebot, historieAnhaengen, historieLesen, historieSchreiben } from "../lib/selbstbuchung.mjs";
-import { kundenOverrideLesen, preisCacheAusStoreLaden } from "../lib/preisverwaltung.mjs";
+import { kundenOverrideLesen, kundenOverrideFuerTarifpruefung, preisCacheAusStoreLaden } from "../lib/preisverwaltung.mjs";
 import { pruefeTarifZugriff, tarifDurchsetzungModus, tarifFehlerAntwort } from "../lib/tarifzugriff.mjs";
 import { LOESCHREGELN, gesperrteArten } from "../lib/loeschregeln.mjs";
 import { planNachtragPruefen, nachtragFormFehler, nachtragsfeldSetzen, NACHTRAG_FELD } from "../lib/plan-nachtrag.mjs";
@@ -269,7 +269,7 @@ function mitTarifHinweis(res, erg) {
       kopf.set("x-centric-tarif-pruefung", "waere-blockiert");
       return new Response(res.body, { status: res.status, statusText: res.statusText, headers: kopf });
     } catch {
-      res.headers.set("x-centric-tarif-pruefung", "waere-blockiert");
+      try { res.headers.set("x-centric-tarif-pruefung", "waere-blockiert"); } catch { /* unveränderliche Response */ }
     }
   }
   return res;
@@ -289,24 +289,111 @@ function listeNurEntfernt(altListe, neuListe) {
     return true;
   });
 }
+const KI_STEUERUNG_ERLAUBTE_KEYS = new Set([
+  "betrieb", "funktionen", "betriebsratFrage", "pause", "leitungPause", "systemSperre",
+  "planerModus", "planerSchalter", "planerMehrarbeit", "planerGewichte", "pauseVerlangen", "protokoll",
+]);
+const KI_PLANER_GEWICHTE_KEYS = new Set(["besetzung", "sollTreue", "fairness", "wunsch", "stabilitaet", "mehrarbeitScheu"]);
+const istSchlichtesKiObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 function kiSteuerungNurEntfernt(altKi, neuKi) {
-  if (neuKi === undefined || neuKi === null) return true;
-  if (typeof neuKi !== "object" || Array.isArray(neuKi)) return false;
-  const alt = altKi && typeof altKi === "object" && !Array.isArray(altKi) ? altKi : {};
-  if (Object.keys(neuKi).length === 0) return true;
-  if (neuKi.aktiv === true && alt.aktiv !== true) return false;
-  const fnAlt = alt.funktionen && typeof alt.funktionen === "object" && !Array.isArray(alt.funktionen) ? alt.funktionen : {};
-  const fnNeu = neuKi.funktionen && typeof neuKi.funktionen === "object" && !Array.isArray(neuKi.funktionen) ? neuKi.funktionen : {};
-  for (const [k, v] of Object.entries(fnNeu)) {
-    if (v === true && fnAlt[k] !== true) return false;
+  const alt = istSchlichtesKiObj(altKi) ? altKi : {};
+  const pauseAktivAlt = (k) => istSchlichtesKiObj(alt[k]) && alt[k].aktiv === true;
+  const pauseWurdeEntferntOderAufgehoben = (neu) => {
+    for (const k of ["pause", "leitungPause", "systemSperre"]) {
+      if (pauseAktivAlt(k) && !(istSchlichtesKiObj(neu) && istSchlichtesKiObj(neu[k]) && neu[k].aktiv === true)) {
+        return true;
+      }
+    }
+    return false;
+  };
+  if (neuKi === undefined || neuKi === null) return !pauseWurdeEntferntOderAufgehoben(null);
+  if (!istSchlichtesKiObj(neuKi)) return false;
+  /* Unbekannte Schlüssel immer fail-closed als Aktivierung/Nutzung behandeln. */
+  for (const k of Object.keys(neuKi)) {
+    if (!KI_STEUERUNG_ERLAUBTE_KEYS.has(k)) return false;
   }
-  const pmAlt = alt.planerModus && typeof alt.planerModus === "object" ? alt.planerModus.modus : undefined;
-  const pmNeu = neuKi.planerModus && typeof neuKi.planerModus === "object" ? neuKi.planerModus.modus : undefined;
-  if (pmNeu !== undefined && pmNeu !== "aus" && pmNeu !== pmAlt) return false;
-  const pauseAlt = !!(alt.pause && typeof alt.pause === "object" && alt.pause.aktiv === true);
-  const pauseNeu = !!(neuKi.pause && typeof neuKi.pause === "object" && neuKi.pause.aktiv === true);
-  if (!pauseNeu && pauseAlt) return false;
+  if (pauseWurdeEntferntOderAufgehoben(neuKi)) return false;
+  /* Hauptschalter: neu an:true blockieren; aus:false oder unverändert erlauben. */
+  if (Object.hasOwn(neuKi, "betrieb")) {
+    const b = neuKi.betrieb;
+    if (!istSchlichtesKiObj(b) || typeof b.an !== "boolean") return false;
+    const altAn = istSchlichtesKiObj(alt.betrieb) && alt.betrieb.an === true;
+    if (b.an === true && !altAn) return false;
+  }
+  /* Einzelfunktionen F1…F18: Objekt { an: boolean, ... }; neu an:true oder unbekannte Form → false. */
+  if (Object.hasOwn(neuKi, "funktionen")) {
+    const fn = neuKi.funktionen;
+    if (!istSchlichtesKiObj(fn)) return false;
+    const fnAlt = istSchlichtesKiObj(alt.funktionen) ? alt.funktionen : {};
+    for (const [id, eintrag] of Object.entries(fn)) {
+      if (!istSchlichtesKiObj(eintrag) || typeof eintrag.an !== "boolean") return false;
+      const altFnAn = istSchlichtesKiObj(fnAlt[id]) && fnAlt[id].an === true;
+      if (eintrag.an === true && !altFnAn) return false;
+    }
+  }
+  /* Planer-Schalter: neu an:true → false; aus oder unverändert erlauben. */
+  if (Object.hasOwn(neuKi, "planerSchalter")) {
+    const ps = neuKi.planerSchalter;
+    if (!istSchlichtesKiObj(ps) || typeof ps.an !== "boolean") return false;
+    const altPsAn = istSchlichtesKiObj(alt.planerSchalter) && alt.planerSchalter.an === true;
+    if (ps.an === true && !altPsAn) return false;
+  }
+  /* Planer-Modus: nur "aus" oder unverändert erlauben. */
+  if (Object.hasOwn(neuKi, "planerModus")) {
+    const pm = neuKi.planerModus;
+    if (!istSchlichtesKiObj(pm) || typeof pm.modus !== "string") return false;
+    const altPm = istSchlichtesKiObj(alt.planerModus) ? alt.planerModus.modus : undefined;
+    if (pm.modus !== "aus" && pm.modus !== altPm) return false;
+  }
+  /* Betriebsrat-Frage: nur unverändert oder neu "ja" (setzt strengere Pause) erlauben. */
+  if (Object.hasOwn(neuKi, "betriebsratFrage")) {
+    const fr = neuKi.betriebsratFrage;
+    if (!istSchlichtesKiObj(fr) || (fr.antwort !== "ja" && fr.antwort !== "nein")) return false;
+    const altAnt = istSchlichtesKiObj(alt.betriebsratFrage) ? alt.betriebsratFrage.antwort : undefined;
+    if (fr.antwort !== "ja" && fr.antwort !== altAnt) return false;
+  }
+  /* Pausen dürfen neu gesetzt/beibehalten werden; Aufheben wurde oben bereits blockiert. */
+  for (const k of ["pause", "leitungPause", "systemSperre"]) {
+    if (Object.hasOwn(neuKi, k)) {
+      const p = neuKi[k];
+      if (!istSchlichtesKiObj(p) || typeof p.aktiv !== "boolean") return false;
+    }
+  }
+  /* Mehrarbeit im Planvorschlag: nur 0 oder unverändert erlauben. */
+  if (Object.hasOwn(neuKi, "planerMehrarbeit")) {
+    const ma = neuKi.planerMehrarbeit;
+    if (!istSchlichtesKiObj(ma) || !Number.isInteger(ma.dienste) || ma.dienste < 0) return false;
+    const altMa = istSchlichtesKiObj(alt.planerMehrarbeit) ? alt.planerMehrarbeit.dienste : undefined;
+    if (ma.dienste !== 0 && ma.dienste !== altMa) return false;
+  }
+  /* Optimierungsgewichte: jede neue oder geänderte Einstellung blockieren. */
+  if (Object.hasOwn(neuKi, "planerGewichte")) {
+    const g = neuKi.planerGewichte;
+    if (!istSchlichtesKiObj(g)) return false;
+    const altG = istSchlichtesKiObj(alt.planerGewichte) ? alt.planerGewichte : null;
+    if (!altG) return false;
+    for (const k of KI_PLANER_GEWICHTE_KEYS) {
+      if (Object.hasOwn(g, k) && g[k] !== altG[k]) return false;
+    }
+  }
+  /* Pause-Verlangen: nur unverändert, "offen" oder "pausiert" erlauben ("abgelehnt" blockiert). */
+  if (Object.hasOwn(neuKi, "pauseVerlangen")) {
+    const pv = neuKi.pauseVerlangen;
+    if (!istSchlichtesKiObj(pv) || typeof pv.status !== "string") return false;
+    const altPv = istSchlichtesKiObj(alt.pauseVerlangen) ? alt.pauseVerlangen.status : undefined;
+    if (pv.status !== "offen" && pv.status !== "pausiert" && pv.status !== altPv) return false;
+  }
+  if (Object.hasOwn(neuKi, "protokoll") && !Array.isArray(neuKi.protokoll)) return false;
   return true;
+}
+function tarifAntwortAus(erg) {
+  if (erg && erg.status === 503) {
+    return {
+      status: 503,
+      koerper: { ok: false, code: erg.code || "TARIFPRUEFUNG_NICHT_VERFUEGBAR", fehler: erg.grund || "Die Tarifprüfung ist derzeit nicht verfügbar." },
+    };
+  }
+  return tarifFehlerAntwort(erg);
 }
 async function tarifZugriffListePruefen({ store, s, betrieb, pruefungen, stichtag = heuteBerlin() }) {
   const durchsetzung = tarifDurchsetzungModus();
@@ -318,14 +405,31 @@ async function tarifZugriffListePruefen({ store, s, betrieb, pruefungen, stichta
   await preisCacheAusStoreLaden(store);
   let kundenOverride = null;
   if (betrieb && betrieb.id !== undefined && betrieb.id !== null && rolle !== "betriebsrat") {
-    try {
-      const ov = await kundenOverrideLesen(store, {
-        raum: s.bestand,
-        mandantId: String(betrieb.id),
-        sitzung: { ...s, mandantId: String(betrieb.id) },
-      });
-      if (ov && ov.ok && ov.vertrag && ov.vertrag.aktuell) kundenOverride = ov.vertrag.aktuell;
-    } catch { /* fail-closed: kein Override */ }
+    const ovErg = await kundenOverrideFuerTarifpruefung(store, {
+      raum: s.bestand,
+      mandantId: String(betrieb.id),
+    });
+    if (!ovErg.ok) {
+      if (durchsetzung === "strikt") {
+        return {
+          erlaubt: false,
+          blockiert: true,
+          waereBlockiert: true,
+          status: 503,
+          code: "TARIFPRUEFUNG_NICHT_VERFUEGBAR",
+          grund: "Die Tarifprüfung ist derzeit nicht verfügbar.",
+          durchsetzung,
+          funktionsNr: pruefungen[0] ? pruefungen[0].funktionsNr : null,
+        };
+      }
+    } else if (ovErg.vertrag && ovErg.vertrag.aktuell && typeof ovErg.vertrag.aktuell === "object") {
+      const akt = ovErg.vertrag.aktuell;
+      kundenOverride = {
+        ...(akt.gueltigAb !== undefined ? { gueltigAb: akt.gueltigAb } : {}),
+        ...(akt.gueltigBis !== undefined ? { gueltigBis: akt.gueltigBis } : {}),
+        ...(akt.funktionsumfang !== undefined ? { funktionsumfang: akt.funktionsumfang } : {}),
+      };
+    }
   }
   let hinweisErg = null;
   let letztes = null;
@@ -347,6 +451,32 @@ async function tarifZugriffListePruefen({ store, s, betrieb, pruefungen, stichta
 }
 async function tarifZugriffPruefen({ store, s, betrieb, funktionsNr, stichtag = heuteBerlin(), modus = "nutzen" }) {
   return tarifZugriffListePruefen({ store, s, betrieb, pruefungen: [{ funktionsNr, modus }], stichtag });
+}
+async function tarifVorabPruefen({ store, s, funktionsNr, modus = "nutzen", art = "schreiben", k, wer, protokollFn }) {
+  if (tarifDurchsetzungModus() === "aus") return { ok: true, erg: null };
+  let g;
+  try {
+    g = await bestandLesenStreng(store, s.bestand);
+  } catch {
+    return {
+      ok: false,
+      response: antwort({ ok: false, code: "TARIFPRUEFUNG_NICHT_VERFUEGBAR", fehler: "Die Tarifprüfung ist derzeit nicht verfügbar." }, 503),
+    };
+  }
+  if (!g || !g.bestand) {
+    return { ok: false, response: antwort({ ok: false, code: "betrieb-unbekannt", fehler: "betrieb-unbekannt" }, 404) };
+  }
+  const m = eigenerMandant(g.bestand, s);
+  if (!m) {
+    return { ok: false, response: antwort({ ok: false, code: "betrieb-unbekannt", fehler: "betrieb-unbekannt" }, 404) };
+  }
+  const erg = await tarifZugriffPruefen({ store, s, betrieb: m, funktionsNr, modus });
+  if (erg.blockiert) {
+    await protokollFn(art, k, "abgewiesen", `Tarifzugriff ${funktionsNr} (${erg.code || erg.status})`, wer);
+    const f = tarifAntwortAus(erg);
+    return { ok: false, response: antwort(f.koerper, f.status) };
+  }
+  return { ok: true, erg };
 }
 /* W144 (Schalter CENTRIC_BESTAND_STROM, lib/nachgeben.mjs jsonStrom): derselbe Text wie antwort(), aber in Häppchen
    serialisiert und als Strom. Dieselben Kopfzeilen: Auch antwort() setzt keine Content-Length (server.mjs leitet den
@@ -2878,6 +3008,9 @@ async function behandeln(req, context, ctx) {
       const cAn = teilweg && teilputInkrementellAn();
       /** @param {null | { puffern: boolean, zeilen: any[][] }} c */
       const cFreigeben = async (c) => { c.puffern = false; for (const z of c.zeilen.splice(0)) await protokollDirekt(z[0], z[1], z[2], z[3], z[4]); };
+      if (!loeschweg && s.rolle !== "betreiber" && tarifDurchsetzungModus() !== "aus") {
+        await preisCacheAusStoreLaden(store);
+      }
       let tarifHinweisPut = null;
       /** @param {null | { puffern: boolean, zeilen: any[][] }} c  Versuch auf der Auswahl (Variante C), sonst null */
       const kette = async (c) => {
@@ -3299,8 +3432,8 @@ async function behandeln(req, context, ctx) {
             if (pruefungen.length) {
               const ergT = await tarifZugriffListePruefen({ store, s, betrieb: altM || x, pruefungen });
               if (ergT.blockiert) {
-                await protokoll("schreiben", ks, "abgewiesen", `Tarifzugriff ${ergT.funktionsNr || "?"} (${ergT.code || "403"})`, wer);
-                const fT = tarifFehlerAntwort(ergT);
+                await protokoll("schreiben", ks, "abgewiesen", `Tarifzugriff ${ergT.funktionsNr || "?"} (${ergT.code || ergT.status})`, wer);
+                const fT = tarifAntwortAus(ergT);
                 return antwort(fT.koerper, fT.status);
               }
               if (ergT.waereBlockiert && !tarifHinweisPut) tarifHinweisPut = ergT;
@@ -5136,6 +5269,7 @@ async function behandeln(req, context, ctx) {
       const bL = await bremse("schreiben", kL);
       if (!bL.frei) return zuVielAntwort(bL.wartet);
       const werL = { personId: s.person ?? null, name: s.name || null, rolle: s.rolle };
+      if (tarifDurchsetzungModus() !== "aus") await preisCacheAusStoreLaden(store);
       return await unterRaumsperre(s.bestand, async () => {
         const mitL = await bestandLesenStreng(store, s.bestand);
         if (!mitL) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
@@ -5143,8 +5277,8 @@ async function behandeln(req, context, ctx) {
         if (!mL) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
         const tarifL = await tarifZugriffPruefen({ store, s, betrieb: mL, funktionsNr: "S6" });
         if (tarifL.blockiert) {
-          await protokoll("schreiben", kL, "abgewiesen", `Tarifzugriff S6 (${tarifL.code})`, wer);
-          const fL = tarifFehlerAntwort(tarifL);
+          await protokoll("schreiben", kL, "abgewiesen", `Tarifzugriff S6 (${tarifL.code || tarifL.status})`, wer);
+          const fL = tarifAntwortAus(tarifL);
           return antwort(fL.koerper, fL.status);
         }
         const r = lohnartenSetzen(mL, { lohnarten: rumpf && rumpf.lohnarten }, werL, new Date(), { mehrarbeitWahl: mehrarbeitWahlAn() });
@@ -5178,6 +5312,7 @@ async function behandeln(req, context, ctx) {
       const bZ = await bremse("schreiben", kZ);
       if (!bZ.frei) return zuVielAntwort(bZ.wartet);
       const werZ = { personId: s.person ?? null, name: s.name || null, rolle: s.rolle };
+      if (tarifDurchsetzungModus() !== "aus") await preisCacheAusStoreLaden(store);
       return await unterRaumsperre(s.bestand, async () => {
         const mitZ = await bestandLesenStreng(store, s.bestand);
         if (!mitZ) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
@@ -5185,8 +5320,8 @@ async function behandeln(req, context, ctx) {
         if (!mZ) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
         const tarifZ = await tarifZugriffPruefen({ store, s, betrieb: mZ, funktionsNr: "S6" });
         if (tarifZ.blockiert) {
-          await protokoll("schreiben", kZ, "abgewiesen", `Tarifzugriff S6 (${tarifZ.code})`, wer);
-          const fZ = tarifFehlerAntwort(tarifZ);
+          await protokoll("schreiben", kZ, "abgewiesen", `Tarifzugriff S6 (${tarifZ.code || tarifZ.status})`, wer);
+          const fZ = tarifAntwortAus(tarifZ);
           return antwort(fZ.koerper, fZ.status);
         }
         const r = zuschlagsbasisSetzen(mZ, { zuschlagsbasis: rumpf && rumpf.zuschlagsbasis }, werZ, new Date());
@@ -5220,6 +5355,7 @@ async function behandeln(req, context, ctx) {
       const bR = await bremse("schreiben", kR);
       if (!bR.frei) return zuVielAntwort(bR.wartet);
       const werR = { personId: s.person ?? null, name: s.name || null, rolle: s.rolle };
+      if (tarifDurchsetzungModus() !== "aus") await preisCacheAusStoreLaden(store);
       return await unterRaumsperre(s.bestand, async () => {
         const mitR = await bestandLesenStreng(store, s.bestand);
         if (!mitR) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
@@ -5227,8 +5363,8 @@ async function behandeln(req, context, ctx) {
         if (!mR) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
         const tarifR = await tarifZugriffPruefen({ store, s, betrieb: mR, funktionsNr: "S6" });
         if (tarifR.blockiert) {
-          await protokoll("schreiben", kR, "abgewiesen", `Tarifzugriff S6 (${tarifR.code})`, wer);
-          const fR = tarifFehlerAntwort(tarifR);
+          await protokoll("schreiben", kR, "abgewiesen", `Tarifzugriff S6 (${tarifR.code || tarifR.status})`, wer);
+          const fR = tarifAntwortAus(tarifR);
           return antwort(fR.koerper, fR.status);
         }
         const r = zuschlagsregelnSetzen(mR, { zuschlaege: rumpf && rumpf.zuschlaege }, werR, new Date());
@@ -5571,6 +5707,7 @@ async function behandeln(req, context, ctx) {
           if (aus !== WIEDERHOLEN) return aus;
         }
       }
+      if (tarifDurchsetzungModus() !== "aus") await preisCacheAusStoreLaden(store);
       return await unterRaumsperre(s.bestand, async () => {
         /* WP-48.7 (Stufe a, Schalter CENTRIC_ABSCHLUSS_SEGMENTWEISE, lib/abschluss-segmentweise.mjs): nur Kern und die Monate
            des Jahres bis zum Monat lesen, Kern + Scherbe des Monats schreiben. Sonst — und bei laufender Korrekturrevision
@@ -5585,10 +5722,10 @@ async function behandeln(req, context, ctx) {
         if (!mitM) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         let mM = eigenerMandant(mitM.bestand, s);
         if (!mM) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-        const tarifM = await tarifZugriffListePruefen({ store, s, betrieb: mM, pruefungen: monatsabschlussTarifPruefungen });
+        let tarifM = await tarifZugriffListePruefen({ store, s, betrieb: mM, pruefungen: monatsabschlussTarifPruefungen });
         if (tarifM.blockiert) {
-          await protokoll("schreiben", kM, "abgewiesen", `Tarifzugriff ${tarifM.funktionsNr || "?"} (${tarifM.code || "403"})`, wer);
-          const fM = tarifFehlerAntwort(tarifM);
+          await protokoll("schreiben", kM, "abgewiesen", `Tarifzugriff ${tarifM.funktionsNr || "?"} (${tarifM.code || tarifM.status})`, wer);
+          const fM = tarifAntwortAus(tarifM);
           return antwort(fM.koerper, fM.status);
         }
         let r = await rechnenM(mM);
@@ -5602,6 +5739,12 @@ async function behandeln(req, context, ctx) {
           if (!mitM) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
           mM = eigenerMandant(mitM.bestand, s);
           if (!mM) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+          tarifM = await tarifZugriffListePruefen({ store, s, betrieb: mM, pruefungen: monatsabschlussTarifPruefungen });
+          if (tarifM.blockiert) {
+            await protokoll("schreiben", kM, "abgewiesen", `Tarifzugriff ${tarifM.funktionsNr || "?"} (${tarifM.code || tarifM.status})`, wer);
+            const fM = tarifAntwortAus(tarifM);
+            return antwort(fM.koerper, fM.status);
+          }
           r = await rechnenM(mM);
         }
         if ("status" in r) return mitTarifHinweis(await absageM(r), tarifM);
@@ -7072,25 +7215,15 @@ async function behandeln(req, context, ctx) {
       }
       const bP = await bremse("schreiben", kP);
       if (!bP.frei) return zuVielAntwort(bP.wartet);
-      let tarifP = null;
-      if (tarifDurchsetzungModus() !== "aus") {
-        const gP = await bestandLesenStreng(store, s.bestand).catch(() => null);
-        const mP = gP && gP.bestand ? eigenerMandant(gP.bestand, s) : null;
-        if (mP) {
-          tarifP = await tarifZugriffPruefen({
-            store, s, betrieb: mP, funktionsNr: "R12",
-            modus: pfad === "planer-rueckgaengig" ? "entfernen" : "nutzen",
-          });
-          if (tarifP.blockiert) {
-            await protokoll("schreiben", kP, "abgewiesen", `Tarifzugriff R12 (${tarifP.code})`, wer);
-            const fP = tarifFehlerAntwort(tarifP);
-            return antwort(fP.koerper, fP.status);
-          }
-        }
-      }
+      const tarifVP = await tarifVorabPruefen({
+        store, s, funktionsNr: "R12",
+        modus: pfad === "planer-rueckgaengig" ? "entfernen" : "nutzen",
+        art: "schreiben", k: kP, wer, protokollFn: protokoll,
+      });
+      if (!tarifVP.ok) return tarifVP.response;
       const eP = await planerAktion(pfad, { store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kP, eP.ausgang, eP.spur, wer);
-      return mitTarifHinweis(antwort(eP.daten, eP.status), tarifP);
+      return mitTarifHinweis(antwort(eP.daten, eP.status), tarifVP.erg);
     }
 
     /* ------ Entwurf schreiben (WP-23 Option C, P18-7) ------
@@ -7353,29 +7486,19 @@ async function behandeln(req, context, ctx) {
       }
       const bV = await bremse(artV, kV);
       if (!bV.frei) return zuVielAntwort(bV.wartet);
-      let tarifV = null;
-      if (tarifDurchsetzungModus() !== "aus") {
-        const gV = await bestandLesenStreng(store, s.bestand).catch(() => null);
-        const mV = gV && gV.bestand ? eigenerMandant(gV.bestand, s) : null;
-        if (mV) {
-          const istRueckV = pfad === "planer-verbessern-rueckgaengig"
-            || pfad === "planer-verbessern-ablehnen"
-            || pfad === "planer-verbessern-rueckgaengig-liste";
-          tarifV = await tarifZugriffPruefen({
-            store, s, betrieb: mV, funktionsNr: "R13",
-            modus: istRueckV ? "entfernen" : "nutzen",
-          });
-          if (tarifV.blockiert) {
-            await protokoll(artV, kV, "abgewiesen", `Tarifzugriff R13 (${tarifV.code})`, wer);
-            const fV = tarifFehlerAntwort(tarifV);
-            return antwort(fV.koerper, fV.status);
-          }
-        }
-      }
+      const istRueckV = pfad === "planer-verbessern-rueckgaengig"
+        || pfad === "planer-verbessern-ablehnen"
+        || pfad === "planer-verbessern-rueckgaengig-liste";
+      const tarifV = await tarifVorabPruefen({
+        store, s, funktionsNr: "R13",
+        modus: istRueckV ? "entfernen" : "nutzen",
+        art: artV, k: kV, wer, protokollFn: protokoll,
+      });
+      if (!tarifV.ok) return tarifV.response;
       const eV = await verbessernAktion(pfad, { store, sitzung: s, rumpf, jetzt: new Date(),
         vermerken: (ausgang, spur) => protokoll("schreiben", kV, ausgang, spur, wer) });
       await protokoll(artV, kV, eV.ausgang, eV.spur, wer);
-      return mitTarifHinweis(antwort(eV.daten, eV.status), tarifV);
+      return mitTarifHinweis(antwort(eV.daten, eV.status), tarifV.erg);
     }
 
     /* ------ Planer-Aufträge (B-4 Schritt 2): Stand und Abbruch einer laufenden Berechnung ------
@@ -7424,22 +7547,13 @@ async function behandeln(req, context, ctx) {
       }
       const bAA = await bremse("schreiben", kAA);
       if (!bAA.frei) return zuVielAntwort(bAA.wartet);
-      let tarifAA = null;
-      if (tarifDurchsetzungModus() !== "aus") {
-        const gAA = await bestandLesenStreng(store, s.bestand).catch(() => null);
-        const mAA = gAA && gAA.bestand ? eigenerMandant(gAA.bestand, s) : null;
-        if (mAA) {
-          tarifAA = await tarifZugriffPruefen({ store, s, betrieb: mAA, funktionsNr: "R12" });
-          if (tarifAA.blockiert) {
-            await protokoll("schreiben", kAA, "abgewiesen", `Tarifzugriff R12 (${tarifAA.code})`, wer);
-            const fAA = tarifFehlerAntwort(tarifAA);
-            return antwort(fAA.koerper, fAA.status);
-          }
-        }
-      }
+      const tarifAA = await tarifVorabPruefen({
+        store, s, funktionsNr: "R12", art: "schreiben", k: kAA, wer, protokollFn: protokoll,
+      });
+      if (!tarifAA.ok) return tarifAA.response;
       const eAA = await planerAutoAusloesen({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("schreiben", kAA, eAA.status < 400 ? "erfolg" : "abgewiesen", `Autonome Planung: ${eAA.daten.code || eAA.daten.zustand}`, wer);
-      return mitTarifHinweis(antwort(eAA.daten, eAA.status), tarifAA);
+      return mitTarifHinweis(antwort(eAA.daten, eAA.status), tarifAA.erg);
     }
 
     if (pfad === "planer-auto-uebernehmen" && req.method === "POST") {
@@ -7450,25 +7564,16 @@ async function behandeln(req, context, ctx) {
       }
       const bAU = await bremse("schreiben", kAU);
       if (!bAU.frei) return zuVielAntwort(bAU.wartet);
-      let tarifAU = null;
-      if (tarifDurchsetzungModus() !== "aus") {
-        const gAU = await bestandLesenStreng(store, s.bestand).catch(() => null);
-        const mAU = gAU && gAU.bestand ? eigenerMandant(gAU.bestand, s) : null;
-        if (mAU) {
-          tarifAU = await tarifZugriffPruefen({ store, s, betrieb: mAU, funktionsNr: "R12" });
-          if (tarifAU.blockiert) {
-            await protokoll("schreiben", kAU, "abgewiesen", `Tarifzugriff R12 (${tarifAU.code})`, wer);
-            const fAU = tarifFehlerAntwort(tarifAU);
-            return antwort(fAU.koerper, fAU.status);
-          }
-        }
-      }
+      const tarifAU = await tarifVorabPruefen({
+        store, s, funktionsNr: "R12", art: "schreiben", k: kAU, wer, protokollFn: protokoll,
+      });
+      if (!tarifAU.ok) return tarifAU.response;
       const eAU = await planerAutoUebernehmen({ store, sitzung: s, rumpf, jetzt: new Date() });
       const spurAU = eAU.status < 400
         ? (eAU.daten.geschrieben ? `Autonome Planung übernommen: ${eAU.daten.anzahl} Einteilungen` : `Autonome Planung geprüft: ${eAU.daten.anzahl} Einteilungen`)
         : `Autonome Planung Übernahme abgewiesen: ${eAU.daten.code || eAU.status}`;
       await protokoll("schreiben", kAU, eAU.status < 400 ? "erfolg" : "abgewiesen", spurAU, wer);
-      return mitTarifHinweis(antwort(eAU.daten, eAU.status), tarifAU);
+      return mitTarifHinweis(antwort(eAU.daten, eAU.status), tarifAU.erg);
     }
 
     /* ------ Rückgängig-Liste der Planvorschlag-Übernahme (WP-I7 Stufe 3, nur lesen) ------
@@ -7494,22 +7599,13 @@ async function behandeln(req, context, ctx) {
       const kP = kennung(req, s);
       const bP = await bremse("lesen", kP);
       if (!bP.frei) return zuVielAntwort(bP.wartet);
-      let tarifVP = null;
-      if (tarifDurchsetzungModus() !== "aus") {
-        const gVP = await bestandLesenStreng(store, s.bestand).catch(() => null);
-        const mVP = gVP && gVP.bestand ? eigenerMandant(gVP.bestand, s) : null;
-        if (mVP) {
-          tarifVP = await tarifZugriffPruefen({ store, s, betrieb: mVP, funktionsNr: "R14" });
-          if (tarifVP.blockiert) {
-            await protokoll("lesen", kP, "abgewiesen", `Tarifzugriff R14 (${tarifVP.code})`, wer);
-            const fVP = tarifFehlerAntwort(tarifVP);
-            return antwort(fVP.koerper, fVP.status);
-          }
-        }
-      }
+      const tarifVP = await tarifVorabPruefen({
+        store, s, funktionsNr: "R14", art: "lesen", k: kP, wer, protokollFn: protokoll,
+      });
+      if (!tarifVP.ok) return tarifVP.response;
       const eP = await probelaufAusgeben({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("lesen", kP, eP.ausgang, `Vorgaben-Probelauf · Rolle ${s.rolle}`, wer);
-      return mitTarifHinweis(antwort(eP.daten, eP.status), tarifVP);
+      return mitTarifHinweis(antwort(eP.daten, eP.status), tarifVP.erg);
     }
 
     /* ------ Leitstand-Hinweise ohne KI (WP-I29: Frühwarnungen, Abschluss-Prüfliste, Wochenbriefing; nur lesen) ------
@@ -7518,22 +7614,13 @@ async function behandeln(req, context, ctx) {
       const kH = kennung(req, s);
       const bH = await bremse("lesen", kH);
       if (!bH.frei) return zuVielAntwort(bH.wartet);
-      let tarifLH = null;
-      if (tarifDurchsetzungModus() !== "aus") {
-        const gLH = await bestandLesenStreng(store, s.bestand).catch(() => null);
-        const mLH = gLH && gLH.bestand ? eigenerMandant(gLH.bestand, s) : null;
-        if (mLH) {
-          tarifLH = await tarifZugriffPruefen({ store, s, betrieb: mLH, funktionsNr: "R4" });
-          if (tarifLH.blockiert) {
-            await protokoll("lesen", kH, "abgewiesen", `Tarifzugriff R4 (${tarifLH.code})`, wer);
-            const fLH = tarifFehlerAntwort(tarifLH);
-            return antwort(fLH.koerper, fLH.status);
-          }
-        }
-      }
+      const tarifLH = await tarifVorabPruefen({
+        store, s, funktionsNr: "R4", art: "lesen", k: kH, wer, protokollFn: protokoll,
+      });
+      if (!tarifLH.ok) return tarifLH.response;
       const eH = await hinweiseAusgeben({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("lesen", kH, eH.ausgang, `Leitstand-Hinweise · Rolle ${s.rolle}`, wer);
-      return mitTarifHinweis(antwort(eH.daten, eH.status), tarifLH);
+      return mitTarifHinweis(antwort(eH.daten, eH.status), tarifLH.erg);
     }
 
     /* ------------------------------ Abmelden ------------------------- */

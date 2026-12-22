@@ -41,13 +41,14 @@ import {
   datumGueltig,
   funktionErlaubtFuerBetrieb,
   overrideImZeitraum,
+  paketIstGekuendigt,
   preisversion,
   preisversionImMonat,
   tarifImMonat,
   tarifVon,
 } from "./preise.mjs";
 export { FUNKTIONEN_2027_MINDESTTARIF, GESETZLICHE_PFLICHTFUNKTIONEN };
-import { kanonischesPaket, paketGekuendigtZum, paketTag, tagGueltig } from "./paketstand.mjs";
+import { kanonischesPaket, paketTag, tagGueltig } from "./paketstand.mjs";
 import { intelligenceImMonat } from "./intelligence-buchung.mjs";
 import { overrideDarfSicherheitUmgehen } from "./preisverwaltung.mjs";
 
@@ -86,7 +87,7 @@ const DSGVO_UND_PFLICHT_AUSNAHMEN = new Set([
 ]);
 
 /** Betriebsrat-Zugänge, die für `rolle === "betriebsrat"` in jedem Tarif frei bleiben (Step 1). */
-const BETRIEBSRAT_FREIE_FUNKTIONEN = new Set(["governance", "br-auswertung", "R6"]);
+const BETRIEBSRAT_FREIE_FUNKTIONEN = new Set(["governance", "br-auswertung", "R6", "R15"]);
 
 const eintrag = (nr, mindesttarif, aliase = []) => Object.freeze({
   nr,
@@ -277,27 +278,6 @@ function pilotAmStichtag(m, stichtag) {
     zeitraeume.push({ seit: pg.pilot.seit, bis: null });
   }
   return zeitraeume.some((z) => z.seit <= stichtag && (z.bis === null || stichtag <= z.bis));
-}
-
-/** Bidirektionale Alias-Kündigungsprüfung (z. B. pflegeeinrichtungen ↔ pflege, krankenhaus ↔ klinik). */
-function paketIstGekuendigt(betrieb, pid, vObj, stichtag) {
-  const aliase = vObj && istObjekt(vObj.paketAliase) ? vObj.paketAliase : {};
-  const kanonPid = kanonischesPaket(pid);
-  const kandidaten = new Set([pid, kanonPid]);
-  if (Object.hasOwn(aliase, pid) && typeof aliase[pid] === "string") {
-    kandidaten.add(aliase[pid]);
-    kandidaten.add(kanonischesPaket(aliase[pid]));
-  }
-  for (const [aliasKey, aliasVal] of Object.entries(aliase)) {
-    if (PROTOTYP_SCHLUESSEL.has(aliasKey) || typeof aliasVal !== "string") continue;
-    if (aliasVal === pid || aliasVal === kanonPid || kanonischesPaket(aliasVal) === kanonPid) {
-      kandidaten.add(aliasKey);
-    }
-  }
-  for (const k of kandidaten) {
-    if (!PROTOTYP_SCHLUESSEL.has(k) && paketGekuendigtZum(betrieb, k, stichtag)) return true;
-  }
-  return false;
 }
 
 function eintragAufloesen(nr) {

@@ -794,6 +794,26 @@ export async function kundenOverrideLesen(store, { raum, mandantId, sitzung }) {
 }
 
 /**
+ * Interne serverseitige Override-Abfrage ausschließlich für Tarifzugriffsprüfungen
+ * (z. B. daten.mjs, planer-auto.mjs). Streng an `raum` + `mandantId` gebunden;
+ * gibt NIEMALS Rabatt- oder Vertragsdetails nach außen weiter und umgeht
+ * `vertraulichkeitsEbenePruefen` nicht durch Sitzungs-Spoofing.
+ */
+export async function kundenOverrideFuerTarifpruefung(store, { raum, mandantId }) {
+  if (!store || typeof store.get !== "function") return { ok: true, vertrag: null };
+  if (typeof raum !== "string" || !raum.trim() || mandantId === undefined || mandantId === null || String(mandantId).trim() === "") {
+    return { ok: false, status: 400, code: "OVERRIDE_ZIEL_UNGUELTIG", vertrag: null };
+  }
+  try {
+    const key = preisverwaltungVertragKey(raum, String(mandantId));
+    const vertrag = await store.get(key, { type: "json" });
+    return { ok: true, vertrag: vertrag || null };
+  } catch {
+    return { ok: false, status: 503, code: "OVERRIDE_NICHT_LESBAR", vertrag: null };
+  }
+}
+
+/**
  * Berechnet den effektiven Preis nach verbindlicher Vorrangfolge (§ 26):
  *   1. Rechnungsstand (historisch unveränderlich)
  *   2. Individueller Vertragspreis (Override)
