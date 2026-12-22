@@ -1,11 +1,11 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState } from "react";
-import { H1, Card, CardHead, klickbar, Pill, Schalter, Btn, Rubrik } from "../ui/bausteine.jsx";
+import { H1, Card, CardHead, klickbar, Pill, Schalter, Btn, Rubrik, Seg } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { paketVon, PAKETE, paketZustand, pilotAktiv, merkmalNutzbar, paketAnzeige, merkmalName, paketZustandText } from "../stufen.js";
 import { NUM } from "../ui/thema.js";
 import { eur0 } from "../lib/format.js";
-import { mandantPaketkosten, folgemonatsanfang, paketTag } from "../paketlogik.js";
+import { mandantPaketkosten, folgemonatsanfang, paketTag, pilotModusVon } from "../paketlogik.js";
 import { kanonischesPaket, paketKuendigung, paketGekuendigtZum } from "../../server/lib/paketstand.mjs";
 import { preisversion, preisversionImMonat, tarifImMonat, tarifVon } from "../../server/lib/preise.mjs";
 
@@ -175,6 +175,26 @@ export function Pakete({ db, akt }) {
                 </div>
                 <Schalter an={pilotAktiv(m)} label="Pilotbetrieb" onChange={() => akt.setzePilot(m.id, !pilotAktiv(m))} />
               </div>
+              {pilotAktiv(m) && (
+                <div style={{ marginTop: 14, paddingTop: 14, borderTop: `1px solid ${C.lineSoft}`, display: "grid", gap: 8 }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 600 }}>Onboarding-Modus</div>
+                  <Seg
+                    value={pilotModusVon(m) || ""}
+                    options={[
+                      { id: "parallelbetrieb", label: "Parallelbetrieb" },
+                      { id: "fuehrend", label: "Führend" },
+                    ]}
+                    onChange={(v) => akt.setzePilotModus && akt.setzePilotModus(m.id, v)}
+                  />
+                  <div style={{ fontSize: 12, color: C.dim, lineHeight: 1.5 }}>
+                    {pilotModusVon(m) === "fuehrend"
+                      ? "CENTRIC wird im Pilotbetrieb als führendes Planungssystem genutzt."
+                      : pilotModusVon(m) === "parallelbetrieb"
+                        ? "CENTRIC läuft im Pilotbetrieb parallel zum bisherigen Verfahren."
+                        : "Bitte festlegen, ob CENTRIC führend oder im Parallelbetrieb getestet wird."}
+                  </div>
+                </div>
+              )}
             </Card>
           </div>)}
       </div>

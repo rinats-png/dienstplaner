@@ -63,7 +63,8 @@ const person = (id, rolle = "mitarbeiter", extra = {}) => ({
   ...extra,
 });
 
-function basisBetrieb({ extra = {}, akKonfig = { an: true, freigabeRef: "FG-2099-01" }, personen } = {}) {
+const ZP_TEST = { zustellpruefungOk: true, zustellpruefungAm: "2099-05-01T09:00:00.000Z", zustellpruefungRef: "ZP-2099-01" };
+function basisBetrieb({ extra = {}, akKonfig = { an: true, freigabeRef: "FG-2099-01", ...ZP_TEST }, personen } = {}) {
   const liste = personen || [
     person("x1"), // ausgefallene Person (Früh am DATUM)
     person("k1"), // verfügbarer Kandidat 1
@@ -305,7 +306,7 @@ describe("P0-C — Ausfall- & Nachbesetzungskette (Tests D–L)", () => {
     expect(verboten.status).toBe(409);
 
     const raumAn = await neuerRaum(basisBetrieb({
-      akKonfig: { an: true, freigabeRef: "FG-2099-NP", notfallParallel: true, notfallParallelMax: 2 },
+      akKonfig: { an: true, freigabeRef: "FG-2099-NP", ...ZP_TEST, notfallParallel: true, notfallParallelMax: 2 },
       extra: { abwesenheiten: [{ id: "ab1", personId: "x1", art: "krank", von: DATUM, bis: DATUM }] },
     }));
     const startAn = await ketteStartenOderAktualisieren({
@@ -345,7 +346,7 @@ describe("P0-C — Ausfall- & Nachbesetzungskette (Tests D–L)", () => {
 
   it("TEST K: gleichzeitige Annahme in notfall_parallel besetzt atomar genau einmal", async () => {
     const raum = await neuerRaum(basisBetrieb({
-      akKonfig: { an: true, freigabeRef: "FG-2099-K", notfallParallel: true, notfallParallelMax: 2 },
+      akKonfig: { an: true, freigabeRef: "FG-2099-K", ...ZP_TEST, notfallParallel: true, notfallParallelMax: 2 },
       extra: { abwesenheiten: [{ id: "ab1", personId: "x1", art: "krank", von: DATUM, bis: DATUM }] },
     }));
     const start = await ketteStartenOderAktualisieren({

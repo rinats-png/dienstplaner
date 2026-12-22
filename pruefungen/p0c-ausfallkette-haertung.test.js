@@ -55,6 +55,7 @@ const person = (id, rolle = "mitarbeiter", einheitId = "e1", extra = {}) => ({
   ...extra,
 });
 
+const ZP_TEST = { zustellpruefungOk: true, zustellpruefungAm: "2099-06-01T09:00:00.000Z", zustellpruefungRef: "ZP-HAERTUNG-01" };
 function basisBetrieb({
   personen,
   dienstarten,
@@ -63,7 +64,7 @@ function basisBetrieb({
   abweichungen = {},
   abwesenheiten = [],
   krankmeldungen = [],
-  akKonfig = { an: true, freigabeRef: "FG-HAERTUNG-01" },
+  akKonfig = { an: true, freigabeRef: "FG-HAERTUNG-01", ...ZP_TEST },
 } = {}) {
   return {
     id: "m1",
@@ -145,7 +146,7 @@ describe("P0-C Härte-Suite (TEST K, H, J & rekursiver Datenschutz-Scan)", () =>
       personen: [person("x1"), ...kandidaten, person("p1", "planer", "e1", { imSchichtdienst: false })],
       abweichungen: { [`x1|${DATUM}`]: "F" },
       abwesenheiten: [{ id: "ab-x1", personId: "x1", art: "krank", von: DATUM, bis: DATUM }],
-      akKonfig: { an: true, freigabeRef: "FG-K10", notfallParallel: true, notfallParallelMax: 10 },
+      akKonfig: { an: true, freigabeRef: "FG-K10", ...ZP_TEST, notfallParallel: true, notfallParallelMax: 10 },
     });
     const raum = await neuerRaum(m);
     const start = await ketteStartenOderAktualisieren({

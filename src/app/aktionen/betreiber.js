@@ -4,7 +4,7 @@ import { heute } from "../../lib/datum.js";
 import { stat, baueRechnung, preisAnteilig, rechnungPDF, rechnungHTML } from "../../lib/fachlogik.js";
 import { baueAusAnlage, anlageRuhezeitFehler } from "../../lib/mandant-anlage.js";
 import { mehrzahl } from "../../lib/rollen.js";
-import { pilotSetzen, paketTag, zustimmungErfassen, grundlageErfassen, paketSchalten, grundEntziehen, paketKuendigungEntfernen, inklusivPaketEntfernen } from "../../paketlogik.js";
+import { pilotSetzen, pilotModusSetzen, paketTag, zustimmungErfassen, grundlageErfassen, paketSchalten, grundEntziehen, paketKuendigungEntfernen, inklusivPaketEntfernen } from "../../paketlogik.js";
 import { paketVon } from "../../stufen.js";
 import * as SP from "../../speicher.js";
 import { loeschFrage } from "../../lib/raumloeschfrage.js";
@@ -197,6 +197,16 @@ export function aktionenBetreiber(k) {
           false,
         );
       },
+      setzePilotModus: (mid, modus) => upd((s) => {
+        const m = s.mandanten.find((x) => x.id === mid);
+        if (!m) return s;
+        const neuPg = pilotModusSetzen(m, modus);
+        if (!neuPg) { melde("Ungültiger Pilotmodus oder kein aktiver Pilotbetrieb."); return s; }
+        const label = modus === "fuehrend" ? "Führend" : "Parallelbetrieb";
+        melde(`${m.name}: Pilotmodus auf „${label}“ gesetzt.`);
+        return bLog({ ...s, mandanten: s.mandanten.map((x) => (x.id === mid ? { ...x, preisgestaltung: neuPg } : x)) },
+          `Pilotmodus bei ${m.name} auf ${modus} gesetzt`);
+      }),
       /* Abrechnungsgrund (a): ausdrückliche Zustimmung des Kunden, mit Paket, Preis und Intervall bestätigt. */
       erfasseZustimmung: (mid, paket) => {
         const m0 = db.mandanten.find((x) => x.id === mid);

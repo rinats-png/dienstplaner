@@ -129,7 +129,16 @@ export function MeineSchichten({ sitz, akt, ym }) {
                 <div style={{ flex: 1, minWidth: 150 }}>
                   <div style={{ fontSize: 14, fontWeight: 500 }}>{fLang(a.von)}</div>
                   <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>
-                    {da ? `${dienstartAnzeige(da)} · ${ohneUhrzeit(da) ? "ohne Uhrzeit" : `${zeitText(da)} · ${n1(dauer(da))} h`}` : a.dienstId}</div>
+                    {da ? `${dienstartAnzeige(da)} · ${ohneUhrzeit(da) ? "ohne Uhrzeit" : `${zeitText(da)} · ${n1(dauer(da))} h`}` : a.dienstId}
+                    {(a.fristBis || a.frist) ? (() => {
+                      const f = a.fristBis || a.frist;
+                      const ms = Date.parse(f);
+                      const txt = Number.isFinite(ms)
+                        ? `${new Date(ms).toLocaleString("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} Uhr`
+                        : f;
+                      return ` · Antwort bis ${txt}`;
+                    })() : ""}
+                  </div>
                 </div>
                 <Btn size="sm" kind="ok" onClick={() => akt.beantworteEinsatz(a.id, true)}>Zusagen</Btn>
                 <Btn size="sm" kind="quiet" onClick={() => akt.beantworteEinsatz(a.id, false)}>Absagen</Btn>

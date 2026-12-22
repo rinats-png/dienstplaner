@@ -92,9 +92,10 @@ const person = (id, rolle = "mitarbeiter", extra = {}) => {
   };
 };
 
+const ZP_TEST = { zustellpruefungOk: true, zustellpruefungAm: "2099-05-01T09:00:00.000Z", zustellpruefungRef: "ZP-EDGE-01" };
 function basisBetrieb({
   extra = {},
-  akKonfig = { an: true, freigabeRef: "FG-EDGE-01", notfallParallel: true, notfallParallelMax: 3 },
+  akKonfig = { an: true, freigabeRef: "FG-EDGE-01", ...ZP_TEST, notfallParallel: true, notfallParallelMax: 3 },
   personen,
 } = {}) {
   const liste = personen || [
@@ -234,7 +235,7 @@ describe("P0-C Edge- & Sicherheits-Härtung (C-01..C-08, C-12)", () => {
 
   it("C-02b: bestaetigung-noetig schließt offene Parallel-Geschwister sauber (0 500 bei Folgeklick)", async () => {
     const raum = await neuerRaum(basisBetrieb({
-      akKonfig: { an: true, freigabeRef: "FG-EDGE-WARN", notfallParallel: true, notfallParallelMax: 2 },
+      akKonfig: { an: true, freigabeRef: "FG-EDGE-WARN", ...ZP_TEST, notfallParallel: true, notfallParallelMax: 2 },
       personen: [
         person("x1"),
         person("k1"),
@@ -283,7 +284,7 @@ describe("P0-C Edge- & Sicherheits-Härtung (C-01..C-08, C-12)", () => {
 
   it("C-02c: dominoRegel in notfall_parallel wartet auf offene Geschwister & nutzt zustandWechseln + warteSetzen", async () => {
     const raum = await neuerRaum(basisBetrieb({
-      akKonfig: { an: true, freigabeRef: "FG-EDGE-DOM", notfallParallel: true, notfallParallelMax: 2 },
+      akKonfig: { an: true, freigabeRef: "FG-EDGE-DOM", ...ZP_TEST, notfallParallel: true, notfallParallelMax: 2 },
       personen: [
         person("x1"),
         person("k1"),
@@ -325,7 +326,7 @@ describe("P0-C Edge- & Sicherheits-Härtung (C-01..C-08, C-12)", () => {
 
   it("C-02d: harte fachlich-Absage in notfall_parallel wartet auf offene Geschwister (keine Doppelrunde)", async () => {
     const raum = await neuerRaum(basisBetrieb({
-      akKonfig: { an: true, freigabeRef: "FG-EDGE-HARD", notfallParallel: true, notfallParallelMax: 2 },
+      akKonfig: { an: true, freigabeRef: "FG-EDGE-HARD", ...ZP_TEST, notfallParallel: true, notfallParallelMax: 2 },
       personen: [
         person("x1"),
         person("k1"),
@@ -501,7 +502,7 @@ describe("P0-C Edge- & Sicherheits-Härtung (C-01..C-08, C-12)", () => {
 
   it("C-05: versandAktiv legt zustellwarte:* an & ausfallUeberVersandZustellen bleibt ohne Schalter dunkel", async () => {
     const raum = await neuerRaum(basisBetrieb({
-      akKonfig: { an: true, freigabeRef: "FG-EDGE-V", notfallParallel: false },
+      akKonfig: { an: true, freigabeRef: "FG-EDGE-V", ...ZP_TEST, notfallParallel: false },
     }));
     // Ohne aktiven Master-Schalter: kein Versand, kein zustellung:*-Eintrag.
     const resAus = await ausfallUeberVersandZustellen(laden(), {
@@ -693,10 +694,13 @@ describe("P0-C Edge- & Sicherheits-Härtung (C-01..C-08, C-12)", () => {
     const neuFremd = { ...altM, einstellungen: { ...altM.einstellungen, ausfallkette: { an: false, extra: 1 } } };
     expect(ausfallketteZusammen(altM, neuFremd, { person: "lt1" }, "leitung").grund).toMatch(/unbekannt/);
 
-    const neuMax = { ...altM, einstellungen: { ...altM.einstellungen, ausfallkette: { an: true, freigabeRef: "FG-1", notfallParallelMax: 1 } } };
+    const neuMax = { ...altM, einstellungen: { ...altM.einstellungen, ausfallkette: { an: true, freigabeRef: "FG-1", zustellpruefungOk: true, zustellpruefungAm: "2026-12-22T09:00:00.000Z", zustellpruefungRef: "ZP-1", notfallParallelMax: 1 } } };
     expect(ausfallketteZusammen(altM, neuMax, { person: "lt1" }, "leitung").grund).toMatch(/notfallParallelMax/);
 
-    const neuOk = { ...altM, einstellungen: { ...altM.einstellungen, ausfallkette: { an: true, freigabeRef: "FG-1", notfallParallel: true, notfallParallelMax: 4, fristNormalMin: 120 } } };
+    const neuOhneZp = { ...altM, einstellungen: { ...altM.einstellungen, ausfallkette: { an: true, freigabeRef: "FG-1" } } };
+    expect(ausfallketteZusammen(altM, neuOhneZp, { person: "lt1" }, "leitung").grund).toMatch(/Zustellprüfung/);
+
+    const neuOk = { ...altM, einstellungen: { ...altM.einstellungen, ausfallkette: { an: true, freigabeRef: "FG-1", zustellpruefungOk: true, zustellpruefungAm: "2026-12-22T09:00:00.000Z", zustellpruefungRef: "ZP-1", notfallParallel: true, notfallParallelMax: 4, fristNormalMin: 120 } } };
     // Nicht-org.edit (Planung) darf nicht aktivieren.
     const vonPlaner = ausfallketteZusammen(altM, neuOk, { person: "p1" }, "planer");
     expect(vonPlaner.mandant.einstellungen.ausfallkette).toBeUndefined();
@@ -704,7 +708,8 @@ describe("P0-C Edge- & Sicherheits-Härtung (C-01..C-08, C-12)", () => {
     const vonLeitung = ausfallketteZusammen(altM, neuOk, { person: "lt1" }, "leitung");
     expect(vonLeitung.grund).toBeUndefined();
     expect(vonLeitung.mandant.einstellungen.ausfallkette).toMatchObject({
-      an: true, freigabeRef: "FG-1", notfallParallel: true, notfallParallelMax: 4, fristNormalMin: 120, geaendertVon: "lt1",
+      an: true, freigabeRef: "FG-1", zustellpruefungOk: true, zustellpruefungAm: "2026-12-22T09:00:00.000Z", zustellpruefungRef: "ZP-1",
+      notfallParallel: true, notfallParallelMax: 4, fristNormalMin: 120, geaendertVon: "lt1",
     });
     expect(typeof vonLeitung.mandant.einstellungen.ausfallkette.geaendertAm).toBe("string");
 
@@ -801,7 +806,7 @@ describe("P0-C Edge- & Sicherheits-Härtung (C-01..C-08, C-12)", () => {
   it("C-14: AusfallketteLeitstand entfernt m.nachbesetzungsketten-Fallback & zeigt notfall_oeffnen nur bei Freigabe", () => {
     const h = React.createElement;
     const mOhneParallel = basisBetrieb({
-      akKonfig: { an: true, freigabeRef: "FG-1", notfallParallel: false },
+      akKonfig: { an: true, freigabeRef: "FG-1", ...ZP_TEST, notfallParallel: false },
       extra: { nachbesetzungsketten: [{ id: "dead-1", datum: DATUM, dienstId: "F", status: "WARTET_ANTWORT" }] },
     });
     const sitzOhne = { mandant: mOhneParallel, rolle: "planer", person: { id: "p1", rolle: "planer", bereich: "ALLE" } };
@@ -813,7 +818,7 @@ describe("P0-C Edge- & Sicherheits-Härtung (C-01..C-08, C-12)", () => {
     const htmlOhneBtn = renderToStaticMarkup(h(AusfallketteLeitstand, { sitz: sitzOhne, initialKetten: [ketteOffen] }));
     expect(htmlOhneBtn).not.toContain("Notfall parallel öffnen");
 
-    const mMitParallel = basisBetrieb({ akKonfig: { an: true, freigabeRef: "FG-1", notfallParallel: true } });
+    const mMitParallel = basisBetrieb({ akKonfig: { an: true, freigabeRef: "FG-1", ...ZP_TEST, notfallParallel: true } });
     const sitzMit = { mandant: mMitParallel, rolle: "planer", person: { id: "p1", rolle: "planer", bereich: "ALLE" } };
     const htmlMitBtn = renderToStaticMarkup(h(AusfallketteLeitstand, { sitz: sitzMit, initialKetten: [ketteOffen] }));
     expect(htmlMitBtn).toContain("Notfall parallel öffnen");

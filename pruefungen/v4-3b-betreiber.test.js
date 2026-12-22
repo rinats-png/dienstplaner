@@ -1121,10 +1121,72 @@ function ohneP27AbnahmeBetreiberdetail(datei, text) {
   return t;
 }
 
+function ohneW12PilotModus(datei, text) {
+  let t = text;
+  if (datei === "src/ansichten/pakete.jsx") {
+    const stellen = [
+      [`import { H1, Card, CardHead, klickbar, Pill, Schalter, Btn, Rubrik, Seg } from "../ui/bausteine.jsx";`,
+       `import { H1, Card, CardHead, klickbar, Pill, Schalter, Btn, Rubrik } from "../ui/bausteine.jsx";`],
+      [`import { mandantPaketkosten, folgemonatsanfang, paketTag, pilotModusVon } from "../paketlogik.js";`,
+       `import { mandantPaketkosten, folgemonatsanfang, paketTag } from "../paketlogik.js";`],
+      [`                <Schalter an={pilotAktiv(m)} label="Pilotbetrieb" onChange={() => akt.setzePilot(m.id, !pilotAktiv(m))} />
+              </div>
+              {pilotAktiv(m) && (
+                <div style={{ marginTop: 14, paddingTop: 14, borderTop: \`1px solid \${C.lineSoft}\`, display: "grid", gap: 8 }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 600 }}>Onboarding-Modus</div>
+                  <Seg
+                    value={pilotModusVon(m) || ""}
+                    options={[
+                      { id: "parallelbetrieb", label: "Parallelbetrieb" },
+                      { id: "fuehrend", label: "Führend" },
+                    ]}
+                    onChange={(v) => akt.setzePilotModus && akt.setzePilotModus(m.id, v)}
+                  />
+                  <div style={{ fontSize: 12, color: C.dim, lineHeight: 1.5 }}>
+                    {pilotModusVon(m) === "fuehrend"
+                      ? "CENTRIC wird im Pilotbetrieb als führendes Planungssystem genutzt."
+                      : pilotModusVon(m) === "parallelbetrieb"
+                        ? "CENTRIC läuft im Pilotbetrieb parallel zum bisherigen Verfahren."
+                        : "Bitte festlegen, ob CENTRIC führend oder im Parallelbetrieb getestet wird."}
+                  </div>
+                </div>
+              )}
+            </Card>`,
+       `                <Schalter an={pilotAktiv(m)} label="Pilotbetrieb" onChange={() => akt.setzePilot(m.id, !pilotAktiv(m))} />
+              </div>
+            </Card>`],
+    ];
+    for (const [neu, alt] of stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
+  }
+  if (datei === "src/ansichten/betreiberdetail.jsx") {
+    const stellen = [
+      [`import { paketKuendigung, paketGekuendigtZum, paketTag, pilotAktiv, pilotModusVon } from "../../server/lib/paketstand.mjs";`,
+       `import { paketKuendigung, paketGekuendigtZum, paketTag } from "../../server/lib/paketstand.mjs";`],
+      [`              {!p.zahlt && <div style={{ marginTop: 11 }}><Pill tone="warn">Status „{stat(m.status).label}" — wird nicht berechnet</Pill></div>}
+              {pilotAktiv(m) && (
+                <div style={{ marginTop: 11 }}>
+                  <Pill tone="accent">
+                    {pilotModusVon(m) === "fuehrend"
+                      ? "Pilotbetrieb · Führend"
+                      : pilotModusVon(m) === "parallelbetrieb"
+                        ? "Pilotbetrieb · Parallelbetrieb"
+                        : "Pilotbetrieb · Modus offen"}
+                  </Pill>
+                </div>
+              )}
+              {(p.gestaltung.frei || p.gestaltung.ausgesetzt) && (`,
+       `              {!p.zahlt && <div style={{ marginTop: 11 }}><Pill tone="warn">Status „{stat(m.status).label}" — wird nicht berechnet</Pill></div>}
+              {(p.gestaltung.frei || p.gestaltung.ausgesetzt) && (`],
+    ];
+    for (const [neu, alt] of stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
+  }
+  return t;
+}
+
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
   let i = 0;
-  let t = ohneRaumZugaenge(datei, ohneFb316Pakete(datei, ohneFb610Betreiberdetail(datei, ohneFb609(datei, ohneFb606(datei, ohneNutzerablaeufe2(datei, ohneTelefonTeil7(datei, ohneW71Nachtrag(datei, ohneCr05VisNachtrag(datei, ohneFcP2Fb211(datei, ohneP272Betreiberdetail(datei, ohneP27AbnahmeBetreiberdetail(datei, lies(datei))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  let t = ohneRaumZugaenge(datei, ohneFb316Pakete(datei, ohneFb610Betreiberdetail(datei, ohneFb609(datei, ohneFb606(datei, ohneNutzerablaeufe2(datei, ohneTelefonTeil7(datei, ohneW71Nachtrag(datei, ohneCr05VisNachtrag(datei, ohneFcP2Fb211(datei, ohneP272Betreiberdetail(datei, ohneP27AbnahmeBetreiberdetail(datei, ohneW12PilotModus(datei, lies(datei)))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const s = stellen[i++];
     if (!s || s.stufe !== stufe) return m;          // fällt unten über die Prüfsumme auf
     return `borderRadius: ${s.alt}`;

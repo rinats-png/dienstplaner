@@ -165,31 +165,39 @@ export function AusfallketteLeitstand({ sitz, akt, initialKetten = null }) {
                   ))}
                 </div>
 
-                <div className="p0-aktionen">
-                  {zustandWert === "PAUSIERT" ? (
-                    <Btn size="sm" kind="quiet" onClick={() => steuern(k.id, "fortsetzen", "Kette fortgesetzt.")}>Fortsetzen</Btn>
-                  ) : (
-                    <Btn size="sm" kind="quiet" onClick={() => steuern(k.id, "pause", "Kette pausiert.")}>Pause</Btn>
-                  )}
-                  {notfallParallelErlaubt && phase !== "abgeschlossen" && k.modus !== "notfall_parallel" && (
-                    <Btn size="sm" kind="quiet" onClick={() => steuern(k.id, "notfall_oeffnen", "Notfall-Parallelausschreibung geöffnet.")}>Notfall parallel öffnen</Btn>
-                  )}
-                  <Btn size="sm" kind="primary" onClick={() => steuern(k.id, "uebernehmen", "Manuelle Übernahme erfasst.")}>Übernehmen</Btn>
-                  <Btn size="sm" kind="danger" onClick={() => steuern(k.id, "abbrechen", "Kette abgebrochen.")}>Abbruch</Btn>
-                </div>
+                {phase !== "abgeschlossen" && (
+                  <div className="p0-aktionen">
+                    {zustandWert === "PAUSIERT" ? (
+                      <Btn size="sm" kind="quiet" onClick={() => steuern(k.id, "fortsetzen", "Kette fortgesetzt.")}>Fortsetzen</Btn>
+                    ) : (
+                      <Btn size="sm" kind="quiet" onClick={() => steuern(k.id, "pause", "Kette pausiert.")}>Pause</Btn>
+                    )}
+                    {notfallParallelErlaubt && k.modus !== "notfall_parallel" && (
+                      <Btn size="sm" kind="quiet" onClick={() => steuern(k.id, "notfall_oeffnen", "Notfall-Parallelausschreibung geöffnet.")}>Notfall parallel öffnen</Btn>
+                    )}
+                    <Btn size="sm" kind="primary" onClick={() => steuern(k.id, "uebernehmen", "Manuelle Übernahme erfasst.")}>Übernehmen</Btn>
+                    <Btn size="sm" kind="danger" onClick={() => steuern(k.id, "abbrechen", "Kette abgebrochen.")}>Abbruch</Btn>
+                  </div>
+                )}
 
                 {verlauf.length > 0 && (
                   <details className="p0-details">
                     <summary>Verlauf ({verlauf.length} Einträge)</summary>
                     <ul className="p0-liste" style={{ marginTop: 8 }}>
-                      {verlauf.slice(-13).map((e, i) => (
-                        <li key={i} className="p0-zeile">
-                          <div className="p0-zeile-text">
-                            <b>{e.text || e.zustand}</b>
-                            {e.zeit && <small>{e.zeit}</small>}
-                          </div>
-                        </li>
-                      ))}
+                      {verlauf.slice(-13).map((e, i) => {
+                        const titel = e.text
+                          || e.zustand
+                          || (e.nach ? `${e.von ? `${e.von} → ` : ""}${e.nach}${e.grund ? ` (${e.grund})` : ""}` : "Zustandsänderung");
+                        const meta = [e.zeit, e.durch].filter(Boolean).join(" · ");
+                        return (
+                          <li key={i} className="p0-zeile">
+                            <div className="p0-zeile-text">
+                              <b>{titel}</b>
+                              {meta && <small>{meta}</small>}
+                            </div>
+                          </li>
+                        );
+                      })}
                     </ul>
                   </details>
                 )}

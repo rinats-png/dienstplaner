@@ -32,7 +32,8 @@ import { mitSendefristSenden } from "./server/lib/sendefrist.mjs";
 import { altfehlerLauf } from "./server/lib/altfehler-hinweis.mjs";
 import { verfallLauf } from "./server/lib/lohnfreigabe-verfall.mjs";
 import { AUSFALLKETTE_AN, ausfallketteTaktMs } from "./server/lib/ausfallkette.mjs";
-import { ausfallNachfassen } from "./server/lib/ausfallkette-takt.mjs";
+import { ausfallNachfassen, ausfallStatusPlanungBenachrichtigen } from "./server/lib/ausfallkette-takt.mjs";
+import { protokoll as serverProtokoll } from "./server/lib/schutz.mjs";
 import { createServer } from "node:http";
 import { createReadStream } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
@@ -1139,7 +1140,24 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
   const ausfallTakt = async () => {
     if (ausfallLaeuft || /** @type {boolean} */ (AUSFALLKETTE_AN) !== true) return;
     ausfallLaeuft = true;
-    try { await ausfallNachfassen(getStore({ name: "centric", consistency: "strong" }), { bis: Date.now() + 25_000, opt: { versandAktiv: true } }); }
+    try {
+      const store = getStore({ name: "centric", consistency: "strong" });
+      await ausfallNachfassen(store, {
+        bis: Date.now() + 25_000,
+        opt: {
+          versandAktiv: true,
+          beiEskalation: (kette) => ausfallStatusPlanungBenachrichtigen(store, {
+            raum: kette.raum,
+            mandantId: kette.mandantId,
+            kette,
+            jetzt: new Date(),
+            masterAn: AUSFALLKETTE_AN,
+            versandAktiv: true,
+          }),
+          protokoll: (zeile) => serverProtokoll("schreiben", "takt:ausfallkette", "ausfallkette", zeile, { rolle: "system" }),
+        },
+      });
+    }
     catch (e) { console.error("Ausfallkette-Takt fehlgeschlagen:", e && e.message ? e.message : e); }
     finally { ausfallLaeuft = false; }
   };

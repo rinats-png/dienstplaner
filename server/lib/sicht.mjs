@@ -34,6 +34,8 @@ import { betrifftEntwurf } from "./entwurfsmitteilung.mjs";
 import { moduleinstellungenSicht } from "./branchenmodule.mjs";
 import { vorgabenBetriebsratSicht, VORGABEN_BETRIEBSRAT_LESEN } from "./vorgaben.mjs";
 import { kiSteuerungSicht, kiSteuerungSichtVoll } from "./ki-steuerung.mjs";
+import { ausfallketteSicht } from "./ausfallkette.mjs";
+import { pilotModusVon } from "./paketstand.mjs";
 /* A-6, Koordinator 03.12.: nur der Wahrheitswert „wirkt die Pause des Betriebsrats“ geht in dessen Sicht (kiSteuerungSicht). */
 import { kiBetriebsratPauseAn, tarifwechselAn, brGeltungServerAn, vertretungAggregiertAn, lohnfreigabePersonAn, lohnStichtagRoh, LOHN_FREIGABE_STANDARD_FRUEHESTENS } from "./schalter.mjs";
 import { abschlussStatus } from "./monatsabschluss.mjs";
@@ -845,8 +847,8 @@ export const BETRIEB = {
   /* Einstellungen: alles wie bisher; nur die Branchenmodule (WP-19.0) gekürzt — Beschäftigte und
      Schichtverantwortung ohne Wer, Mitbestimmungsgrundlage und Modulprotokoll, der Betriebsrat ganz
      (moduleinstellungenSicht, server/lib/branchenmodule.mjs; RECHTEMATRIX ²⁹). */
-  einstellungen: [R((w, ctx) => kiSteuerungSicht(moduleinstellungenSicht(w, ctx.rolle, ctx.vorgabenBetriebsrat), ctx.rolle, { brPauseWirkt: kiBetriebsratPauseAn() })),
-    R((w, ctx) => kiSteuerungSicht(moduleinstellungenSicht(w, ctx.rolle, ctx.vorgabenBetriebsrat), ctx.rolle, { brPauseWirkt: kiBetriebsratPauseAn() }))],
+  einstellungen: [R((w, ctx) => ausfallketteSicht(kiSteuerungSicht(moduleinstellungenSicht(w, ctx.rolle, ctx.vorgabenBetriebsrat), ctx.rolle, { brPauseWirkt: kiBetriebsratPauseAn() }), ctx.rolle)),
+    R((w, ctx) => ausfallketteSicht(kiSteuerungSicht(moduleinstellungenSicht(w, ctx.rolle, ctx.vorgabenBetriebsrat), ctx.rolle, { brPauseWirkt: kiBetriebsratPauseAn() }), ctx.rolle))],
   /* Die Oberfläche richtet Navigation und Knöpfe danach (darf → m.matrix). */
   matrix: [VOLL, VOLL],
   briefing: [VOLL, VOLL], aufgaben: [VOLL, VOLL], qualifikationen: [VOLL, VOLL],
@@ -1844,6 +1846,8 @@ export function betriebSichtVoll(m, sitzung) {
   if (lohnfreigabePersonAn() && siehtLeitungsfelder(sitzung.rolle) && Array.isArray(m.lohnfreigabeVerlauf))
     aus.lohnfreigabeVerlauf = m.lohnfreigabeVerlauf;
   if (aus.einstellungen) aus.einstellungen = kiSteuerungSichtVoll(aus.einstellungen);
+  const pm = pilotModusVon(m);
+  if (pm) aus.pilotModus = pm;
   return urlaubskontenSichtVoll(aus, sitzung.rolle, sitzung.person);
 }
 

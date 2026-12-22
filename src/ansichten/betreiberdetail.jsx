@@ -16,7 +16,7 @@ import { StandorteSpiegel } from "../ansichten/standortespiegel.jsx";
 import { Balken } from "../ui/leisten.jsx";
 import { Preisgestaltung } from "./preisgestaltung.jsx";
 import { paketVon } from "../stufen.js";
-import { paketKuendigung, paketGekuendigtZum, paketTag } from "../../server/lib/paketstand.mjs";
+import { paketKuendigung, paketGekuendigtZum, paketTag, pilotAktiv, pilotModusVon } from "../../server/lib/paketstand.mjs";
 
 const LOHN_MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -391,6 +391,17 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
                 <span style={{ fontSize: 26, fontWeight: 650, ...NUM }}>{eur(p.gesamt)}</span></div>
               <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 6 }}>{p.gestaltung.text}</div>
               {!p.zahlt && <div style={{ marginTop: 11 }}><Pill tone="warn">Status „{stat(m.status).label}" — wird nicht berechnet</Pill></div>}
+              {pilotAktiv(m) && (
+                <div style={{ marginTop: 11 }}>
+                  <Pill tone="accent">
+                    {pilotModusVon(m) === "fuehrend"
+                      ? "Pilotbetrieb · Führend"
+                      : pilotModusVon(m) === "parallelbetrieb"
+                        ? "Pilotbetrieb · Parallelbetrieb"
+                        : "Pilotbetrieb · Modus offen"}
+                  </Pill>
+                </div>
+              )}
               {(p.gestaltung.frei || p.gestaltung.ausgesetzt) && (
                 <div style={{ marginTop: 11 }}><Pill tone="warn">
                   Für diesen Monat entsteht keine Rechnung</Pill></div>)}

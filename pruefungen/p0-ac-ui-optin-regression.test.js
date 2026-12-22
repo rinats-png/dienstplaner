@@ -135,11 +135,13 @@ describe("P0-A.1–3 & P0-C: AutomatikEinstellungen UI", () => {
     expect(html).toContain("Nur Lesen (Demo)");
     expect(html).toContain("Im Demo-Modus sind alle Automatisierungseinstellungen gesperrt");
     expect((html.match(/role="tab"[^>]*disabled=""/g) || []).length).toBe(3);
-    expect((html.match(/disabled=""[^>]*role="switch"/g) || []).length).toBe(2);
+    expect((html.match(/disabled=""[^>]*role="switch"/g) || []).length).toBe(3);
     expect(html).toMatch(/id="ausfallkette-freigabe-ref"[^>]*disabled=""/);
+    expect(html).toMatch(/id="ausfallkette-zp-am"[^>]*disabled=""/);
+    expect(html).toMatch(/id="ausfallkette-zp-ref"[^>]*disabled=""/);
   });
 
-  it("lesender Planer bekommt alle Seg-Buttons, beide Schalter und das Referenzfeld echt disabled", () => {
+  it("lesender Planer bekommt alle Seg-Buttons, alle Schalter und die Referenzfelder echt disabled", () => {
     const m = basisMandant({
       kiSteuerung: {
         betrieb: { an: true, am: "2026-12-20T08:00:00.000Z" },
@@ -152,8 +154,10 @@ describe("P0-A.1–3 & P0-C: AutomatikEinstellungen UI", () => {
     }));
     expect(html).toContain("Nur die Leitung darf diesen Modus ändern.");
     expect((html.match(/role="tab"[^>]*disabled=""/g) || []).length).toBe(3);
-    expect((html.match(/disabled=""[^>]*role="switch"/g) || []).length).toBe(2);
+    expect((html.match(/disabled=""[^>]*role="switch"/g) || []).length).toBe(3);
     expect(html).toMatch(/id="ausfallkette-freigabe-ref"[^>]*disabled=""/);
+    expect(html).toMatch(/id="ausfallkette-zp-am"[^>]*disabled=""/);
+    expect(html).toMatch(/id="ausfallkette-zp-ref"[^>]*disabled=""/);
   });
 
   it("zeigt verständlichen Blocker-Hinweis (Wirksam jetzt: AUS), wenn betrieb.an !== true oder betriebsratFrage offen ist", () => {
@@ -186,6 +190,9 @@ describe("P0-A.1–3 & P0-C: AutomatikEinstellungen UI", () => {
       ausfallkette: {
         an: true,
         freigabeRef: "BR-2026-101",
+        zustellpruefungOk: true,
+        zustellpruefungAm: "2026-12-20T09:00:00.000Z",
+        zustellpruefungRef: "ZP-2026-101",
         notfallParallel: false,
       },
     });
@@ -240,13 +247,27 @@ describe("P0-C: setzeAutomatisierung Opt-in / freigabeRef (fail-closed) & Master
     expect(getMandant().einstellungen.ausfallkette.an).toBe(false);
   });
 
-  it("erlaubt Einschalten mit getrimmtem freigabeRef und lässt notfallParallel unabhängig", async () => {
+  it("erlaubt Einschalten mit getrimmtem freigabeRef + dokumentierter Zustellprüfung und lässt notfallParallel unabhängig", async () => {
     const { akt, getMandant } = setup({ an: false, notfallParallel: true });
-    const res = await akt.setzeAutomatisierung({ ausfallketteAn: true, freigabeRef: "  BR-2026-42  " });
+    const resOhneZp = await akt.setzeAutomatisierung({ ausfallketteAn: true, freigabeRef: "BR-2026-42" });
+    expect(resOhneZp.ok).toBe(false);
+    expect(resOhneZp.text).toMatch(/Zustellprüfung/);
+    expect(getMandant().einstellungen.ausfallkette.an).toBe(false);
+
+    const res = await akt.setzeAutomatisierung({
+      ausfallketteAn: true,
+      freigabeRef: "  BR-2026-42  ",
+      zustellpruefungOk: true,
+      zustellpruefungAm: "2026-12-20T09:00:00.000Z",
+      zustellpruefungRef: "  ZP-2026-42  ",
+    });
     expect(res.ok).toBe(true);
     expect(getMandant().einstellungen.ausfallkette).toMatchObject({
       an: true,
       freigabeRef: "BR-2026-42",
+      zustellpruefungOk: true,
+      zustellpruefungAm: "2026-12-20T09:00:00.000Z",
+      zustellpruefungRef: "ZP-2026-42",
       notfallParallel: true,
     });
 
@@ -255,12 +276,20 @@ describe("P0-C: setzeAutomatisierung Opt-in / freigabeRef (fail-closed) & Master
     expect(getMandant().einstellungen.ausfallkette).toMatchObject({
       an: true,
       freigabeRef: "BR-2026-42",
+      zustellpruefungOk: true,
       notfallParallel: false,
     });
   });
 
   it("erlaubt Ausschalten jederzeit sofort ohne freigabeRef", async () => {
-    const { akt, getMandant } = setup({ an: true, freigabeRef: "BR-2026-42", notfallParallel: true });
+    const { akt, getMandant } = setup({
+      an: true,
+      freigabeRef: "BR-2026-42",
+      zustellpruefungOk: true,
+      zustellpruefungAm: "2026-12-20T09:00:00.000Z",
+      zustellpruefungRef: "ZP-2026-42",
+      notfallParallel: true,
+    });
     const res = await akt.setzeAutomatisierung({ ausfallketteAn: false });
     expect(res.ok).toBe(true);
     expect(getMandant().einstellungen.ausfallkette.an).toBe(false);

@@ -35,6 +35,8 @@ import { hinweis } from "./zustellregeln.mjs";
 import { addDays } from "./regelwerk.mjs";
 import { nachtraegeAmRand } from "./berichtigung-rand.mjs";
 import { betriebstag, wanduhr, zeitpunktAusWanduhr } from "./betriebszeit.mjs";
+import { einheitAm } from "./fachpruefung.mjs";
+import { tagGueltig } from "./paketstand.mjs";
 
 /**
  * Liest den Master-Schalter der Ausfallkette fail-closed (Vorgabe: false).
@@ -145,15 +147,33 @@ export const STEUER_AKTIONEN = Object.freeze([
 const istObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const gleich = (a, b) => String(a) === String(b);
 
-/** Prüft, ob die Ausfallkette für den Betrieb explizit freigeschaltet ist (Opt-in für Bestandskunden). */
+const ZUSTELLPRUEFUNG_AM_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})?)?$/;
+/** Prüft, ob `zustellpruefungAm` ein echter Kalendertag (JJJJ-MM-TT) oder gültiger ISO-Zeitstempel ist. */
+export const istZustellpruefungAmGueltig = (v) => typeof v === "string" && v.length <= 40
+  && ZUSTELLPRUEFUNG_AM_RE.test(v.trim()) && tagGueltig(v.trim().slice(0, 10))
+  && Number.isFinite(Date.parse(v.trim()));
+
+/** Prüft, ob die Ausfallkette für den Betrieb explizit freigeschaltet ist (Opt-in für Bestandskunden, fail-closed inkl. Zustellprüfung). */
 export function ausfallketteKonfig(m) {
   const k = istObj(m) && istObj(m.einstellungen) && istObj(m.einstellungen.ausfallkette)
     ? m.einstellungen.ausfallkette
     : null;
-  const aktiv = !!k && k.an === true && typeof k.freigabeRef === "string" && k.freigabeRef.trim().length > 0;
+  const zustellpruefungOk = !!k && k.zustellpruefungOk === true;
+  const zustellpruefungAm = k && istZustellpruefungAmGueltig(k.zustellpruefungAm)
+    ? k.zustellpruefungAm.trim()
+    : null;
+  const zustellpruefungRef = k && typeof k.zustellpruefungRef === "string" && k.zustellpruefungRef.trim()
+    ? k.zustellpruefungRef.trim()
+    : null;
+  const zustellpruefungVollstaendig = zustellpruefungOk && !!zustellpruefungAm && !!zustellpruefungRef;
+  const aktiv = !!k && k.an === true && zustellpruefungVollstaendig
+    && typeof k.freigabeRef === "string" && k.freigabeRef.trim().length > 0;
   return {
     an: aktiv,
     freigabeRef: aktiv ? k.freigabeRef.trim() : null,
+    zustellpruefungOk,
+    zustellpruefungAm,
+    zustellpruefungRef,
     notfallParallel: !!k && k.notfallParallel === true,
     notfallParallelMax: k && Number.isInteger(k.notfallParallelMax) && k.notfallParallelMax >= 2 && k.notfallParallelMax <= 10
       ? k.notfallParallelMax
@@ -164,6 +184,27 @@ export function ausfallketteKonfig(m) {
       kritisch: k && Number.isFinite(k.fristKritischMin) && k.fristKritischMin >= 5 ? k.fristKritischMin : DRINGLICHKEIT_VORGABEN.kritisch.fristMin,
     },
   };
+}
+
+/**
+ * Filtert `einstellungen.ausfallkette` datenschutzsicher für Beschäftigte, Betriebsrat und Schichtverantwortung:
+ * - `mitarbeiter` und `betriebsrat`: entfernt `ausfallkette` vollständig (nie `freigabeRef`, `geaendertVon`, Zustellprüfungs-Metadaten).
+ * - `subplaner`: belässt nur `{ an, notfallParallel }` für die Leitstand-Anzeige (ohne `freigabeRef`/`geaendertVon`).
+ */
+export function ausfallketteSicht(e, rolle) {
+  if (!istObj(e) || !Object.prototype.hasOwnProperty.call(e, "ausfallkette")) return e;
+  const { ausfallkette: ak, ...rest } = e;
+  if (rolle === "subplaner" && istObj(ak)) {
+    return {
+      ...rest,
+      ausfallkette: {
+        an: ak.an === true,
+        notfallParallel: ak.notfallParallel === true,
+      },
+    };
+  }
+  if (rolle === "mitarbeiter" || rolle === "betriebsrat" || rolle === "subplaner") return rest;
+  return e;
 }
 
 /** Strenger Gate-Check (Master-Schalter + explizites Betriebs-Opt-in mit freigabeRef). */
@@ -260,15 +301,44 @@ export function waehleRundenGroesse(kette, konfig) {
   return 1;
 }
 
+/** Ermittelt die Einheit einer Person am Tag (primär `zugehoerigkeit`, Rückfall `bereich` nur ohne `zugehoerigkeit`-Liste). */
+function personEinheitAm(p, datum) {
+  if (!istObj(p)) return null;
+  const ausZug = einheitAm(p, datum);
+  if (ausZug !== null && ausZug !== undefined && String(ausZug) !== "") return String(ausZug);
+  if (!Array.isArray(p.zugehoerigkeit) && typeof p.bereich === "string" && p.bereich.trim()) return p.bereich.trim();
+  return null;
+}
+
+/**
+ * Prüft strikt, ob eine Person für die gesuchte Einheit / den Standort bzw. einen explizit freigegebenen Pool infrage kommt.
+ * Ohne konkrete `einheitId` (oder `"ALLE"`) keine Einschränkung.
+ */
+export function kandidatPasstZurEinheit(m, p, datum, einheitId) {
+  if (!einheitId || einheitId === "ALLE") return true;
+  if (!istObj(p)) return false;
+  const einheiten = Array.isArray(m && m.einheiten) ? m.einheiten.filter(istObj) : [];
+  const zielEinheit = einheiten.find((e) => gleich(e.id, einheitId)) || null;
+  const zielStandort = zielEinheit && zielEinheit.standortId ? String(zielEinheit.standortId) : null;
+  const pEid = personEinheitAm(p, datum);
+  if (pEid && gleich(pEid, einheitId)) return true;
+  const pEinheit = pEid ? einheiten.find((e) => gleich(e.id, pEid)) || null : null;
+  const pStandort = pEinheit && pEinheit.standortId ? String(pEinheit.standortId) : null;
+  const standortOk = !zielStandort || !pStandort || pStandort === zielStandort;
+  if (pEinheit && pEinheit.pool === true && standortOk) return true;
+  if (p.springer === true && standortOk) return true;
+  return false;
+}
+
 /**
  * Erkennt alle aktuellen Unterbesetzungen im Plan (§ 6.1).
  * Ignoriert vergangene Tage, abgeschlossene Monate und unbestätigte/offene Krankmeldungen (RB-2/RB-5 fail-closed).
  * Mit optionalem `personId` werden ausschließlich die von dieser Person am jeweiligen Tag verlassenen Dienste
- * geprüft (C-10: verhindert Falsch-Stempelung fremder vorbestehender Lücken).
+ * geprüft (C-10: verhindert Falsch-Stempelung fremder vorbestehender Lücken) und deren `einheitId` durchgereicht.
  * @param {any} m
- * @param {{ heute?: string, tage?: number, ausloeser?: string, personId?: string | null }} [opt]
+ * @param {{ heute?: string, tage?: number, ausloeser?: string, personId?: string | null, einheitId?: string | null }} [opt]
  */
-export function erkenneUnterbesetzungen(m, { heute, tage = 14, ausloeser = "planaenderung", personId = null } = {}) {
+export function erkenneUnterbesetzungen(m, { heute, tage = 14, ausloeser = "planaenderung", personId = null, einheitId = null } = {}) {
   if (!istObj(m) || !heute) return [];
   const dauerTage = Math.max(1, Math.min(366, Number.isInteger(tage) ? tage : 14));
   const zielPerson = personId !== null && personId !== undefined
@@ -287,6 +357,9 @@ export function erkenneUnterbesetzungen(m, { heute, tage = 14, ausloeser = "plan
       else if (pt.abweichung === null && pt.plan && pt.plan !== "-") verlassenerDienst = String(pt.plan);
       if (!verlassenerDienst) continue;
     }
+    const zielEinheit = einheitId && String(einheitId) !== "ALLE"
+      ? String(einheitId)
+      : ((zielPerson && personEinheitAm(zielPerson, d)) || "ALLE");
     const bes = besetzung(m, d);
     for (const [dienstId, b] of Object.entries(bes)) {
       if (verlassenerDienst && !gleich(dienstId, verlassenerDienst)) continue;
@@ -294,12 +367,12 @@ export function erkenneUnterbesetzungen(m, { heute, tage = 14, ausloeser = "plan
         funde.push({
           datum: d,
           dienstId,
-          einheitId: "ALLE",
+          einheitId: zielEinheit,
           soll: b.soll,
           ist: b.ist,
           fehlt: Math.abs(b.diff),
           ausloeser,
-          schluessel: lueckeSchluessel(d, dienstId, "ALLE"),
+          schluessel: lueckeSchluessel(d, dienstId, zielEinheit),
         });
       }
     }
@@ -313,12 +386,13 @@ export function erkenneUnterbesetzungen(m, { heute, tage = 14, ausloeser = "plan
  * - Nicht-Domino-Pflichtprüfung via folgeHinderung (server/lib/engine/einsatz.mjs).
  * - Kein Kandidat mit eigenem Dienst an diesem Tag (verhindert Ketten-Lücken).
  * - Kein offener Krankmeldungsfall (offenePersonenAm, RB-5).
+ * - Bei gesetzter `einheitId` (!= "ALLE") strikter Filter nach Einheit/Standort bzw. explizitem Pool/Springer.
  * - Keine Abwertung wegen Krankheit, Abwesenheitsart oder früherer Ablehnungen!
  * - Deterministischer Tie-Break: FIFO (längste Zeit ohne Anfrage) -> personId aufsteigend.
  * @param {any} m
  * @param {string} datum
  * @param {string} dienstId
- * @param {{ heute?: string, ausfallPersonId?: any, geblocktePersonen?: Set<any>, letzteAnfrageJePerson?: Map<any, any>, vorgabenBudget?: any }} [opt]
+ * @param {{ heute?: string, ausfallPersonId?: any, geblocktePersonen?: Set<any>, letzteAnfrageJePerson?: Map<any, any>, vorgabenBudget?: any, einheitId?: string | null }} [opt]
  */
 export function berechneKandidatenRangliste(m, datum, dienstId, {
   heute,
@@ -326,6 +400,7 @@ export function berechneKandidatenRangliste(m, datum, dienstId, {
   geblocktePersonen = new Set(),
   letzteAnfrageJePerson = new Map(),
   vorgabenBudget = null,
+  einheitId = null,
 } = {}) {
   const da = (Array.isArray(m && m.dienstarten) ? m.dienstarten : []).find((x) => gleich(x.id, dienstId));
   if (!da) return [];
@@ -351,6 +426,7 @@ export function berechneKandidatenRangliste(m, datum, dienstId, {
     if (offene.has(pid) || geblockt.has(pid)) continue;
     const p = personenMap.get(pid);
     if (!p || !aktivePerson(m, pid, heute)) continue;
+    if (einheitId && einheitId !== "ALLE" && !kandidatPasstZurEinheit(m, p, datum, einheitId)) continue;
     // Kein eigener Dienstverlust (verhindert Domino-Lücken).
     let eigenerDienst = null;
     try { eigenerDienst = personTag(m, p, datum).dienstId || null; } catch { continue; }
@@ -504,6 +580,9 @@ export function sichtbareKetteFuerApi(k, { voll = true, eigene = null, imBereich
     }
     if (sichtbar.besetztDurch && !erlaubt(sichtbar.besetztDurch)) {
       delete sichtbar.besetztDurch;
+    }
+    if (Array.isArray(sichtbar.besetztDurchListe)) {
+      sichtbar.besetztDurchListe = sichtbar.besetztDurchListe.filter(erlaubt);
     }
   }
   if (istObj(sichtbar.eskalation)) {

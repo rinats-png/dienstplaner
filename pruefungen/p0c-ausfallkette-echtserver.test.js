@@ -167,6 +167,9 @@ function baueReferenz75FuerE2E() {
     ausfallkette: {
       an: true,
       freigabeRef: "FG-QA-REF75-E2E",
+      zustellpruefungOk: true,
+      zustellpruefungAm: "2026-12-20T09:00:00.000Z",
+      zustellpruefungRef: "ZP-QA-REF75-E2E",
       notfallParallel: true,
       notfallParallelMax: 10,
       fristNormalMin: 60,

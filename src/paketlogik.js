@@ -19,10 +19,11 @@ import { PAKETE, paketkosten } from "./stufen.js";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { preisversion, preisversionImMonat, inklusivPaketeVon } from "../server/lib/preise.mjs";
 import { kannMerkmal } from "../server/lib/paketliste.mjs";
-import { PAKET_FREIGABEN, ZUSTIMMUNG_INTERVALL, TEXT_GRENZE, kanonischesPaket, paketBekannt, merkmalNutzbar, paketBuchbar, pilotAktiv, pilotImZeitraum,
+import { PAKET_FREIGABEN, ZUSTIMMUNG_INTERVALL, TEXT_GRENZE, kanonischesPaket, PILOT_MODI, pilotModusGueltig, pilotModusVon,
+  paketBekannt, merkmalNutzbar, paketBuchbar, pilotAktiv, pilotImZeitraum,
   paketZubuchenErlaubt, abrechnungsGrund, paketGekuendigtZum, paketTag, folgemonatsanfang } from "../server/lib/paketstand.mjs";
 
-export { paketTag, folgemonatsanfang };
+export { paketTag, folgemonatsanfang, PILOT_MODI, pilotModusGueltig, pilotModusVon };
 
 /** Erster Tag des Monats zu einem Tag JJJJ-MM-TT — der Anzeige- und Abrechnungsstichtag (Review N4). */
 export const monatsanfang = (tag) => `${String(tag).slice(0, 7)}-01`;
@@ -228,12 +229,13 @@ export function paketSchalten(m, paketId, an, liste = BRANCHENMODULE, freigaben 
  * Pilot bleibt unverändert. Beenden schreibt den Zeitraum { seit, bis, von, grund } in
  * `pilotHistorie` (Review M5) — die Abrechnung prüft den Rechnungsmonat gegen alle Zeiträume.
  */
-export function pilotSetzen(m, an, tag, grund) {
+export function pilotSetzen(m, an, tag, grund, modus = undefined) {
   const alt = { ...((m && m.preisgestaltung) || {}) };
   if (an) {
     if (!text(grund)) return null;
     if (pilotAktiv(m)) return alt;
     alt.pilot = { seit: tag, von: "Betreiber", grund: grund.trim() };
+    if (pilotModusGueltig(modus)) alt.pilotModus = modus;
   } else {
     if (pilotAktiv(m)) {
       const p = alt.pilot;
@@ -241,8 +243,15 @@ export function pilotSetzen(m, an, tag, grund) {
         { seit: p.seit, bis: tag, von: p.von, grund: p.grund }];
     }
     delete alt.pilot;
+    delete alt.pilotModus;
   }
   return alt;
+}
+
+/** Setzt den Pilot-Onboarding-Modus ("fuehrend" | "parallelbetrieb") bei aktivem Pilotbetrieb (fail-closed). */
+export function pilotModusSetzen(m, modus) {
+  if (!pilotAktiv(m) || !pilotModusGueltig(modus)) return null;
+  return { ...((m && m.preisgestaltung) || {}), pilotModus: modus };
 }
 
 /**

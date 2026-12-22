@@ -59,7 +59,8 @@ import { bestandMitBerichtigungen, berichtigungenSicht, berichtigungAusGespeiche
   from "./modul-berichtigung.mjs";
 import { zuschlagsregelnAusGespeichert } from "./zuschlagsregeln.mjs";
 import { einzelrechtGueltig, lohnfreigabeAusGespeichert, lohnfreigabeVerwerfen } from "./lohnfreigabe-person.mjs";
-import { paketfelderGeprueft, preisgestaltungFuerKunde } from "./paketstand.mjs";
+import { paketfelderGeprueft, preisgestaltungFuerKunde, pilotModusFehler } from "./paketstand.mjs";
+import { istZustellpruefungAmGueltig } from "./ausfallkette.mjs";
 import { preisgestaltungVertragFehler, pilotNummernDoppelt, PREISGESTALTUNG_UNGUELTIG_CODE } from "./intelligence-buchung.mjs";
 import { preisfelderNeu, preisfelderAusGespeichert, buchungPreisversionPruefen, tarifPutPruefen, TARIF_RANG_VOLL, TARIF_VERLAUF_FELD }
   from "./preise.mjs";
@@ -2068,14 +2069,17 @@ export function jugendschutzVerwerfen(m) {
   return { ...m, einstellungen: rest };
 }
 
-/* Automatisierte Ausfallkette (P0-C, C-09): strenges Opt-in in `einstellungen.ausfallkette`.
+/* Automatisierte Ausfallkette (P0-C, C-09; W12): strenges Opt-in in `einstellungen.ausfallkette`.
    Nur `org.edit` (Leitung / Kundenrolle) darf die Konfiguration ändern; unbekannte Felder,
-   ungültige Zahlenbereiche oder `an: true` ohne `freigabeRef` werden abgewiesen; Änderungen
+   ungültige Zahlenbereiche oder `an: true` ohne `freigabeRef` und dokumentierte technische Zustellprüfung
+   (`zustellpruefungOk`, `zustellpruefungAm`, `zustellpruefungRef`) werden abgewiesen; Änderungen
    anderer Rollen bleiben wirkungslos (wie `jugendschutzZusammen`). */
 const AUSFALLKETTE_FELDER = [
-  "an", "freigabeRef", "notfallParallel", "notfallParallelMax",
+  "an", "freigabeRef", "zustellpruefungOk", "zustellpruefungAm", "zustellpruefungRef",
+  "notfallParallel", "notfallParallelMax",
   "fristNormalMin", "fristDringendMin", "fristKritischMin",
 ];
+
 export function ausfallketteZusammen(altM, neuM, sitzung, rolle) {
   if (!neuM || typeof neuM !== "object" || !neuM.einstellungen || typeof neuM.einstellungen !== "object") return { mandant: neuM };
   const altE = altM && altM.einstellungen && typeof altM.einstellungen === "object" ? altM.einstellungen : {};
@@ -2099,8 +2103,26 @@ export function ausfallketteZusammen(altM, neuM, sitzung, rolle) {
     && (typeof neu.freigabeRef !== "string" || neu.freigabeRef.length > 200)) {
     return { grund: "Ausfallkette: „freigabeRef“ muss ein Text (höchstens 200 Zeichen) sein." };
   }
+  if (neu.zustellpruefungOk !== undefined && typeof neu.zustellpruefungOk !== "boolean") {
+    return { grund: "Ausfallkette: „zustellpruefungOk“ muss true oder false sein." };
+  }
+  if (neu.zustellpruefungRef !== undefined && neu.zustellpruefungRef !== null
+    && (typeof neu.zustellpruefungRef !== "string" || neu.zustellpruefungRef.length > 200)) {
+    return { grund: "Ausfallkette: „zustellpruefungRef“ muss ein Text (höchstens 200 Zeichen) sein." };
+  }
+  if (neu.zustellpruefungAm !== undefined && neu.zustellpruefungAm !== null && neu.zustellpruefungAm !== ""
+    && !istZustellpruefungAmGueltig(neu.zustellpruefungAm)) {
+    return { grund: "Ausfallkette: „zustellpruefungAm“ muss ein gültiger ISO-Zeitstempel oder Kalendertag sein." };
+  }
   if (neu.an === true && (typeof neu.freigabeRef !== "string" || !neu.freigabeRef.trim())) {
     return { grund: "Ausfallkette: Aktivierung erfordert eine nicht leere „freigabeRef“." };
+  }
+  if (neu.an === true && (
+    neu.zustellpruefungOk !== true
+    || typeof neu.zustellpruefungRef !== "string" || !neu.zustellpruefungRef.trim()
+    || !istZustellpruefungAmGueltig(neu.zustellpruefungAm)
+  )) {
+    return { grund: "Ausfallkette: Aktivierung erfordert eine dokumentierte technische Zustellprüfung (zustellpruefungOk, zustellpruefungAm, zustellpruefungRef)." };
   }
   if (neu.notfallParallel !== undefined && typeof neu.notfallParallel !== "boolean") {
     return { grund: "Ausfallkette: „notfallParallel“ muss true oder false sein." };
@@ -2116,6 +2138,9 @@ export function ausfallketteZusammen(altM, neuM, sitzung, rolle) {
   }
   const bereinigt = { an: neu.an };
   if (typeof neu.freigabeRef === "string" && neu.freigabeRef.trim()) bereinigt.freigabeRef = neu.freigabeRef.trim();
+  if (neu.zustellpruefungOk !== undefined) bereinigt.zustellpruefungOk = neu.zustellpruefungOk;
+  if (typeof neu.zustellpruefungRef === "string" && neu.zustellpruefungRef.trim()) bereinigt.zustellpruefungRef = neu.zustellpruefungRef.trim();
+  if (istZustellpruefungAmGueltig(neu.zustellpruefungAm)) bereinigt.zustellpruefungAm = neu.zustellpruefungAm.trim();
   if (neu.notfallParallel !== undefined) bereinigt.notfallParallel = neu.notfallParallel;
   if (neu.notfallParallelMax !== undefined) bereinigt.notfallParallelMax = neu.notfallParallelMax;
   for (const fk of ["fristNormalMin", "fristDringendMin", "fristKritischMin"]) {
@@ -3235,8 +3260,15 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
 
     const alteNachId = new Map((gespeichert.mandanten || [])
       .filter(Boolean).map((m) => [m.id, m]));
-    aus.mandanten = (Array.isArray(uebermittelt.mandanten) ? uebermittelt.mandanten : [])
-      .filter(Boolean)
+    const rohUebermittelt = Array.isArray(uebermittelt.mandanten) ? uebermittelt.mandanten.filter(Boolean) : [];
+    /* W12 (§ 18): pilotModus vor paketeGeprueft/pilotNachServerregel fail-closed prüfen,
+       damit ein ungültiger Wert nicht stillschweigend verworfen wird, sondern 400 liefert. */
+    for (const geschickt of rohUebermittelt) {
+      const alt = alteNachId.get(geschickt.id) || null;
+      const pmf = pilotModusFehler(geschickt, alt);
+      if (pmf) return { verweigert: pmf, code: PREISGESTALTUNG_UNGUELTIG_CODE, status: 400 };
+    }
+    aus.mandanten = rohUebermittelt
       .map((geschickt) => {
         const alt = alteNachId.get(geschickt.id);
         /* Neu angelegt — ohne Moduleinstellungen: Schalter, Bestätigungen, Regelwerte und
