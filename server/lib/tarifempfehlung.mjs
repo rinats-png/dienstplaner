@@ -560,8 +560,9 @@ function leistungenFuerTarif(v, t, kostenloseBL = 1) {
  * @param {string[]} [eingabe.services=[]]
  * @param {"monat"|"jahr"} [eingabe.zahlweise="monat"]
  * @param {boolean} [eingabe.istPilot=false]
- * @param {boolean|{ nummer?: number, seit?: string }|null} [eingabe.pilotRabatt=false]
+ * @param {boolean|{ aktiv?: boolean, nummer?: number, seit?: string }|null} [eingabe.pilotRabatt=false]
  * @param {object|null} [eingabe.override=null]
+ * @param {string} [eingabe.preisversion]
  * @param {string} [eingabe.stichtag]
  * @param {{ versionId?: string, stichtag?: string }} [opts]
  */
@@ -746,10 +747,11 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
     if (stichtagGueltig) {
       pilotrabattObj = { nummer: 1, seit: stichtag };
     }
-  } else if (istSchlichtesObjekt(eingabe.pilotRabatt) && eingabe.pilotRabatt.aktiv !== false) {
-    const nrRoh = Object.hasOwn(eingabe.pilotRabatt, "nummer") ? eingabe.pilotRabatt.nummer : undefined;
+  } else if (istSchlichtesObjekt(eingabe.pilotRabatt) && typeof eingabe.pilotRabatt === "object" && eingabe.pilotRabatt.aktiv !== false) {
+    const pilotObj = eingabe.pilotRabatt;
+    const nrRoh = Object.hasOwn(pilotObj, "nummer") ? pilotObj.nummer : undefined;
     const nr = nrRoh === undefined ? 1 : nrRoh;
-    const seitRoh = Object.hasOwn(eingabe.pilotRabatt, "seit") ? eingabe.pilotRabatt.seit : undefined;
+    const seitRoh = Object.hasOwn(pilotObj, "seit") ? pilotObj.seit : undefined;
     const seitUngueltig = seitRoh !== undefined && (typeof seitRoh !== "string" || !datumGueltig(seitRoh));
     const seit = seitRoh !== undefined ? seitRoh : stichtag;
     if (!pilotrabattZulaessig(nr, v)) {
@@ -1031,7 +1033,7 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
   const einmalPosten = einmalRechnung.posten
     .filter((p) => p.einmalig === true)
     .map((p, idx) => {
-      const quelle = einmalAufgeloest.posten[idx] || {};
+      const quelle = /** @type {{ abPreis?: boolean, nachAngebot?: boolean }} */ (einmalAufgeloest.posten[idx] || {});
       return {
         art: p.art,
         id: p.id,
