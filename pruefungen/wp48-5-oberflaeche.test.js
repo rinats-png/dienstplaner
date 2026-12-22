@@ -817,6 +817,60 @@ describe("B echter Client (src/speicher.js) gegen den echten Handler", { timeout
     expect(o.konflikt).toEqual([]);
     expect(o.fehler).toEqual([]);
     expect((await gespeichertM(raum)).abweichungen[Z("a1", 23)]).toBe("N");
+    /* P1: Nach einem einmaligen 413-Rückfall nimmt der nächste saubere Lesevorgang den Teilweg wieder auf (inkl. fremder Zelle). */
+    antwortErsetzen = null;
+    const pl = await oberflaeche(token.LT, "l1");
+    setze(pl, Z("s1", 20), "-"); await speichern(pl);
+    setze(o, Z("a1", 26), "N");
+    aufrufe.length = 0;
+    await speichern(o);
+    expect(aufrufe.map((x) => `${x.methode} ${x.url}`)).toEqual(["GET /api/bestand", "POST /api/bestand/teile"]);
+    expect(o.SP.teilwegAktiv()).toBe(true);
+    expect(o.fehler).toEqual([]);
+    const g = await gespeichertM(raum);
+    expect([g.abweichungen[Z("s1", 20)], g.abweichungen[Z("a1", 26)]]).toEqual(["-", "N"]);
+  });
+
+  it("P1: vorübergehender 503 auf POST /api/bestand/teile deaktiviert den Teilweg nicht", async () => {
+    process.env.CENTRIC_TEILSPEICHERUNG = "true";
+    fetchStub();
+    const { raum, token } = await raumMit(["LT"]);
+    const o = await oberflaeche(token.LT, "l1");
+    let einmal = true;
+    antwortErsetzen = (u) => (u === "/api/bestand/teile" && einmal ? ((einmal = false), { status: 503, daten: { fehler: "Kurzzeitig nicht erreichbar." } }) : null);
+    setze(o, Z("a1", 20), "N");
+    await speichern(o);
+    expect(o.fehler).toHaveLength(1);
+    expect(o.SP.teilwegAktiv()).toBe(true);
+    aufrufe.length = 0;
+    await o.SP.nochmalSchreiben();
+    await fertig(o.SP);
+    expect(aufrufe.map((x) => `${x.methode} ${x.url}`)).toEqual(["POST /api/bestand/teile"]);
+    expect(o.SP.teilwegAktiv()).toBe(true);
+    expect((await gespeichertM(raum)).abweichungen[Z("a1", 20)]).toBe("N");
+  });
+
+  it("P1: fehlende Fähigkeit `teile` beim frischen GET (aus) bleibt klebrig beim Voll-PUT bis teilwegUebernehmen", async () => {
+    process.env.CENTRIC_TEILSPEICHERUNG = "true";
+    fetchStub();
+    const { raum, token } = await raumMit(["LT"]);
+    const o = await oberflaeche(token.LT, "l1");
+    setze(o, Z("a1", 20), "N"); await speichern(o);
+    /* Server liefert auf dem nächsten GET kein `teile` mehr (z. B. Schalter abgeschaltet). */
+    leseAnpassen = (d) => { const { teile: _weg, ...rest } = d; return rest; };
+    o.SP.naechstesSpeichernVoll();
+    setze(o, Z("a1", 23), "N");
+    await speichern(o);
+    expect(o.SP.teilwegAktiv()).toBe(false);
+    expect(o.fehler).toEqual([]);
+    /* Auch wenn `teile` danach wieder im GET auftaucht, bleibt es bis teilwegUebernehmen beim Voll-PUT. */
+    leseAnpassen = null;
+    setze(o, Z("a1", 26), "N");
+    aufrufe.length = 0;
+    await speichern(o);
+    expect(aufrufe.map((x) => `${x.methode} ${x.url}`)).toEqual(["PUT /api/bestand"]);
+    expect(o.SP.teilwegAktiv()).toBe(false);
+    expect((await gespeichertM(raum)).abweichungen[Z("a1", 26)]).toBe("N");
   });
 
   it("Fachbefund-409 des Voll-PUT in einer Sitzung mit Teilweg: kein ETag aus der Antwort", async () => {

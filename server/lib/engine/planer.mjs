@@ -578,7 +578,47 @@ export function planeVorschlag(m, ym, opt = {}) {
   if (part) {
     const melderPart = typeof o.fortschritt === "function" ? o.fortschritt : null;
     const maxPart = o.maxEinteilungen !== undefined ? o.maxEinteilungen : null;
-    return planeVorschlagPartitioniert(m, ym, o, part, angeboten, startwert, grenze, melderPart, (mTeil, optTeil) => planeVorschlag(mTeil, ym, { ...optTeil, heuteTag }), maxPart);
+    const r = planeVorschlagPartitioniert(m, ym, o, part, angeboten, startwert, grenze, melderPart, (mTeil, optTeil) => planeVorschlag(mTeil, ym, { ...optTeil, heuteTag }), maxPart);
+    /* P1: Offene Stellen und Besetzungs-/Quotenrang gegen die betriebsweite Besetzung auf dem vereinten Stand abgleichen
+       (wie bewerten() im monolithischen Lauf), damit Einheiten-Überhang/Quali-Reserven keine Abweichung zu erfuellungsbericht erzeugen.
+       Das Einheitenkonto (r.einheiten) bleibt davon unberührt. */
+    if (r && r.status === "ok" && Array.isArray(r.offen) && r.abweichungen && typeof r.abweichungen === "object") {
+      const qInfoP = fachkraftQuoteDienste(m);
+      const quoteAnP = qInfoP.size > 0;
+      const standP = { ...m, abweichungen: r.abweichungen };
+      const altOffen = new Map(r.offen.map((x) => [`${x.datum}|${x.dienstId}`, x]));
+      const offenGes = [];
+      let lueckeP = 0, quoteLueckeP = 0;
+      for (const d of tage) {
+        const bes = besetzung(standP, d);
+        lueckeP += tagesLuecke(bes);
+        for (const da of angeboten) {
+          const b = bes[da.id];
+          if (!b) continue;
+          const qf = quoteAnP && fachkraftQuoteLuecke(m, b, qInfoP.get(da.id)) > 0;
+          if (qf) quoteLueckeP++;
+          if (b.diff < 0 || b.qualFehlt || qf) {
+            const alt = altOffen.get(`${d}|${da.id}`);
+            offenGes.push({
+              datum: d,
+              dienstId: da.id,
+              fehlt: Math.max(0, -b.diff),
+              qualFehlt: !!b.qualFehlt,
+              ...(qf ? { quoteFehlt: true } : {}),
+              ...(alt && alt.grund ? { grund: alt.grund } : {}),
+              ...(alt && !alt.grund && alt.ursache ? { ursache: alt.ursache, ...(Array.isArray(alt.regeln) ? { regeln: alt.regeln } : {}) } : {}),
+              ...(alt && alt.vorgabenUnvollstaendig ? { vorgabenUnvollstaendig: true } : {}),
+            });
+          }
+        }
+      }
+      r.offen = offenGes;
+      if (r.rang && typeof r.rang === "object") {
+        r.rang = { ...r.rang, besetzung: lueckeP, ...(quoteAnP ? { quote: quoteLueckeP } : {}) };
+        if (!quoteAnP) delete r.rang.quote;
+      }
+    }
+    return r;
   }
   const teilHoechst = o._maxEinteilungen !== undefined ? o._maxEinteilungen : (o.maxEinteilungen !== undefined ? o.maxEinteilungen : PLANER_EINTEILUNGEN_HOECHST);
   /* Fachkraftquote (Kopf): Dienstarten mit wirkender Quote; leer ⇒ alle Hilfen unten ändern nichts. */

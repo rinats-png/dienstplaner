@@ -342,7 +342,7 @@ export function einheitenPartitionPruefen(m, ym, tage, opt, angeboten, standardG
 }
 
 /** Baut den isolierten Teil-Betrieb für Einheit `idx`. */
-function teilBetriebBauen(m, part, idx) {
+export function teilBetriebBauen(m, part, idx) {
   const t = part.teile[idx];
   const pIds = new Set(t.personen.map((p) => String(p.id)));
   const daMap = part.dienstartenJeTeil[idx];
