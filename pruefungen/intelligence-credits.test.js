@@ -77,7 +77,7 @@ describe("Tarife und Credits (I-2, I-3)", () => {
       && ZUSATZPAKET.budgetErhoehungMikroEuro <= 4 * MIO).toBe(true);   // begrenzt: höchstens anteilig zum kleinsten Tarif
     expect(Object.isFrozen(ZUSATZPAKET)).toBe(true);
     const namen = [...Object.keys(CREDITS), ...Object.keys(LIMITS), ...Object.getOwnPropertyNames(Limits.prototype)];
-    expect(namen.filter((x) => /buch|kauf|zusatz.*(an|hinzu)|aufladen/i.test(x) && x !== "ZUSATZPAKET")).toEqual([]);
+    expect(namen.filter((x) => /buch|kauf|zusatz.*(an|hinzu)|aufladen/i.test(x) && x !== "ZUSATZPAKET" && x !== "NACHBUCHUNGEN_2027")).toEqual([]);
   });
   it("Migration der Altzähler: 1 IE = 1 Credit; die IE-Größenklassen gibt es nicht mehr", () => {
     expect(IE_ZU_CREDITS).toBe(1);

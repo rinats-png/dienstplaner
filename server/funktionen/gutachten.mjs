@@ -7,7 +7,7 @@ import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rech
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
-import { kiNotschalterGreift } from "../lib/schalter.mjs";
+import { kiNotschalterGreift, gutachtenSchalterAn } from "../lib/schalter.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
 import { begutachten, verbesserungZaehlen } from "../lib/intelligence/funktionen/gutachten.mjs";
 import { verbessernZaehlAuftrag } from "../lib/planer-verbessern-aktion.mjs";
@@ -26,9 +26,9 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
    stammen nur aus der Sitzung. Kein Modell, kein Gateway, kein Netz, kein Schreiben.
    ========================================================================== */
 
-/** Harte Konstante, nicht über die Umgebung schaltbar. AN seit 17.12.2026 (Betreiberfreigabe zur Aktivierung vom 17.12.2026; kein
-    Modell, kein Netz, kein Schreiben). Je Betrieb bleiben Hauptschalter, Pause, Mitbestimmungsfrage und Schalter F18 maßgeblich.
-    Nur Prüfungen übergeben `an`. */
+/** Vorgabe AN seit 17.12.2026 (Betreiberfreigabe zur Aktivierung vom 17.12.2026; kein Modell, kein Netz, kein Schreiben).
+    Über den Umgebungsschalter CENTRIC_GUTACHTEN_AN=aus (gelesen in lib/schalter.mjs: gutachtenSchalterAn) pausierbar (404).
+    Je Betrieb bleiben Hauptschalter, Pause, Mitbestimmungsfrage und Schalter F18 maßgeblich. Nur Prüfungen übergeben `an`. */
 export const GUTACHTEN_AN = true;
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
@@ -63,7 +63,7 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN) {
   if ((istStatus && req.method !== "GET") || (istListe && req.method !== "POST")) return antwort({ fehler: "Methode nicht erlaubt." }, 405);
   if (!istStatus && !herkunftErlaubt(req)) return antwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
   /* Erste Ebene (auch hier, falls die Funktion ohne `config.aktiv` gerufen wird): aus = 404, noch vor der Sitzung. */
-  if (an !== true) return antwort({ fehler: "Gibt es nicht." }, 404);
+  if (an !== true || !gutachtenSchalterAn()) return antwort({ fehler: "Gibt es nicht." }, 404);
 
   try {
     const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;
@@ -122,6 +122,6 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN) {
 export const config = {
   path: ["/api/gutachten", "/api/gutachten/status"],
   rumpfMax: 1024,
-  aktiv: () => GUTACHTEN_AN === true,
+  aktiv: () => GUTACHTEN_AN === true && gutachtenSchalterAn(),
   lesegrenze: true,
 };

@@ -22,7 +22,7 @@
      ist; keine überschreibt oder hebt die andere auf. Die besondere Konten-Sperre (Betriebsrat-Zugänge) löst NUR `pause` aus
      (kiBrPauseAktiv), nie die Leitungspause.
    - Betriebsrat: ausschließlich die Pause SETZEN — und nur, wenn der Betreiberschalter CENTRIC_KI_BR_PAUSE
-     genau „true“ ist (Vorgabe AUS; der Aufrufer reicht ihn als `schalter` durch, dieses Modul liest keine Umgebung).
+     nicht auf „aus“ steht (Vorgabe AN seit 19.12.2026, § 6.5; der Aufrufer reicht ihn als `schalter` durch, dieses Modul liest keine Umgebung).
      Aus: der Betriebsrat schreibt nirgends, wie bisher.
    - Die Antwort „ja“ auf die Frage setzt die Leitung-Pause (Server, nicht die Anfrage; Betreiberentscheidung 2026-11-26, spät);
      sie gilt, bis die Leitung sie aufhebt.

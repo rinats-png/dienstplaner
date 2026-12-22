@@ -87,7 +87,7 @@ import { GatewayFehler, RUECKFALL_TEXTE } from "./codes.mjs";
 import { kanonisch } from "./kanonisch.mjs";
 import { fingerprintBilden, paketHash } from "./ergebnis.mjs";
 import { alarmeBerechnen, ALARMSTUFE } from "./alarme.mjs";
-import { namenspolitikPruefen } from "./namenspolitik.mjs";
+import { namenspolitikPruefen, klarnamenPolitikPruefen } from "./namenspolitik.mjs";
 import { registryPruefen } from "./registry.mjs";
 import { schluesselbundPruefen } from "./schluessel.mjs";
 
@@ -127,6 +127,8 @@ const fingerprint = (a) => createHash("sha256").update(kanonisch([a.funktion, a.
  *   hoechsteStufe?: 1|2|3,
  *   rueckbuchungBeiTechnischemFehler?: boolean,
  *   namenspolitik?: unknown,                 // G18: ohne gültige Politik keine Freitext-Funktion
+ *   klarnamenPolitik?: unknown,              // opt-in Duale Klarnamen-ID-Politik (`np-kn-1`); Standard bleibt `pseudonym`
+ *   klarnamenGate?: (info: { funktion: string, betrieb: string, raumRef: string, enthaeltKlarnamen: true }) => boolean | { erlaubt: boolean } | Promise<boolean | { erlaubt: boolean }>, // opt-in Pause-Gate (z. B. 7-Tage-Löschkontrolle)
  *   zeiten?: Partial<typeof ZEITEN_VORGABE>,
  *   jetzt?: () => number,
  *   schlafen?: (ms: number) => Promise<void>,
@@ -159,6 +161,12 @@ export function erzeugeGateway(o) {
   const katalog = o.bausteinKatalog || {};
   /* G18: eine übergebene, aber ungültige Namenspolitik ist ein Konfigurationsfehler (N2). */
   const namenspolitik = o.namenspolitik === undefined ? null : namenspolitikPruefen(o.namenspolitik);
+  /* Opt-in Klarnamen-ID-Politik (`np-kn-1`): das `pseudonym`-Profil bleibt unverändert Standard. */
+  const klarnamenPolitik = o.klarnamenPolitik === undefined ? null : klarnamenPolitikPruefen(o.klarnamenPolitik);
+  if (o.klarnamenGate !== undefined && (typeof o.klarnamenGate !== "function" || !klarnamenPolitik)) {
+    throw new KiFehler("KI_INTERN", "Klarnamen-Gate ohne gültige Klarnamen-ID-Politik.");
+  }
+  const klarnamenGate = typeof o.klarnamenGate === "function" ? o.klarnamenGate : null;
   /* G19/G20: Registry ist Pflicht, nur aus erzeugeRegistry und nur mit dem Ort des Adapters. */
   const registry = registryPruefen(o.registry);
   if (registry.modellOrt !== anbieter.modellOrt) throw new KiFehler("KI_INTERN", "Model Registry passt nicht zum Adapter.");
@@ -286,12 +294,29 @@ export function erzeugeGateway(o) {
     };
     /* G12: Notschalter und Pausierung gelten auch WÄHREND eines Vorgangs — vor jeder Stufe, jedem
        Anbieterversuch und vor der Rückgabe wird neu geprüft; „aus“ bricht mit KI_AUS/KI_PAUSIERT ab. */
+    const klarnamenPruefen = async () => {
+      if (!klarnamenGate) return;
+      let frei = false;
+      let frist;
+      const raumRef = betriebKennung(sitzung.bestand, "__raum__");
+      const betriebRef = betriebKennung(sitzung.bestand, String(sitzung.betrieb ?? ""));
+      try {
+        frei = await Promise.race([
+          Promise.resolve(klarnamenGate({ funktion: anfrage.funktion, betrieb: betriebRef, raumRef, enthaeltKlarnamen: true }))
+            .then((v) => v === true || (!!v && typeof v === "object" && v.erlaubt === true)),
+          new Promise((r) => { frist = setTimeout(() => r(false), Math.max(10, zeiten.schalterFristMs)); if (frist.unref) frist.unref(); }),
+        ]);
+      } catch { frei = false; } finally { clearTimeout(frist); }
+      if (!frei) throw new GatewayFehler("KI_PAUSIERT", "Klarnamen-Übermittlung ist pausiert.");
+    };
     const weiterDarf = async () => {
       if (!gatewayAn(schalter)) throw new GatewayFehler("KI_AUS", "Intelligence ist ausgeschaltet.");
       await betriebPruefen();
+      await klarnamenPruefen();
       if (!gatewayAn(schalter)) throw new GatewayFehler("KI_AUS", "Intelligence ist ausgeschaltet.");
     };
     try { await betriebPruefen(); } catch (e) { abgelehnt(sitzung, anfrage.funktion, "KI_PAUSIERT", "betrieb"); throw e; }
+    try { await klarnamenPruefen(); } catch (e) { abgelehnt(sitzung, anfrage.funktion, "KI_PAUSIERT", "klarnamen_pause"); throw e; }
 
     /* 6 — Limits (reservieren, bevor Daten gelesen werden). Alles, was werfen kann, vorher (G7). */
     const auftragId = zufallId();

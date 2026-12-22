@@ -323,6 +323,7 @@ Schalter gelten nur bei genau `true`. Ausnahmen lesen eine andere Werteform. Die
 | `CENTRIC_PLANER_AUTO_SCHEDULER` | an | aus (Vorgabe an; nur aus schaltet ab) |
 | `CENTRIC_ZUGANG_ZWEITE_LEITUNG` | an | aus (Vorgabe an; nur aus schaltet ab) |
 | `CENTRIC_KI_BR_PAUSE` | an | aus (Vorgabe an; nur aus schaltet ab) |
+| `CENTRIC_GUTACHTEN_AN` | an | aus (Vorgabe an; nur aus schaltet ab) |
 | `CENTRIC_KORREKTUR_KLAERUNGSFRIST` | an | aus (Vorgabe an; nur aus schaltet ab) |
 | `CENTRIC_KLAERUNGSBERICHT` | an | aus (Vorgabe an; nur aus schaltet ab) |
 | `CENTRIC_ZWEIFAKTOR_PFLICHT` | genau 1 (getrimmt; sonst aus, in der Produktion immer an) |

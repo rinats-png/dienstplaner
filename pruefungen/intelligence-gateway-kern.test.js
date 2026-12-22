@@ -100,8 +100,8 @@ describe("Inert: ohne Schalter erreicht nichts den Anbieter", () => {
   it("Funktion nicht freigegeben, Router ohne Startstufe, Stufendeckel zu niedrig → KI_FUNKTION", async () => {
     const t = bauen({ freigegeben: ["F2"] });
     expect(await code(t.gw.ausfuehren(S.leitung, anfrage("F3")))).toBe("KI_FUNKTION");
-    const u = bauen({ freigegeben: ["F6"] });
-    expect(await code(u.gw.ausfuehren(S.leitung, anfrage("F6")))).toBe("KI_FUNKTION"); // F6: keine Startstufe in der Spezifikation
+    const u = bauen({ freigegeben: ["F8"] });
+    expect(await code(u.gw.ausfuehren(S.leitung, anfrage("F8")))).toBe("KI_FUNKTION"); // F8: keine Startstufe in der Spezifikation
     const v = bauen({ hoechste: 1 });
     expect(await code(v.gw.ausfuehren(S.leitung, anfrage("F3")))).toBe("KI_FUNKTION"); // F3 startet bei Stufe 2
     expect([t, u, v].map((x) => x.anbieter.aufrufe.length)).toEqual([0, 0, 0]);

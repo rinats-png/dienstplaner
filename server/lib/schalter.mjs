@@ -52,6 +52,7 @@ export const NICHT_BOOLESCHE_SCHALTER = Object.freeze({
   CENTRIC_ZUSTELL_TAKT: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_ZUGANG_ZWEITE_LEITUNG: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_KI_BR_PAUSE: "an | aus (Vorgabe an; nur aus schaltet ab)",
+  CENTRIC_GUTACHTEN_AN: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_KORREKTUR_KLAERUNGSFRIST: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_KLAERUNGSBERICHT: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_ZWEIFAKTOR_PFLICHT: "genau 1 (getrimmt; sonst aus, in der Produktion immer an)",
@@ -168,6 +169,9 @@ export const zugangZweiteLeitungAn = () => process.env.CENTRIC_ZUGANG_ZWEITE_LEI
                  (dann 403 wie früher).
    -------------------------------------------------------------------------- */
 export const kiBetriebsratPauseAn = () => process.env.CENTRIC_KI_BR_PAUSE !== "aus";
+
+/* Plan-Gutachten (WP-I34, F18): Vorgabe AN (seit 17.12.2026); nur genau `aus` pausiert die Route (404). */
+export const gutachtenSchalterAn = () => process.env.CENTRIC_GUTACHTEN_AN !== "aus";
 
 /* --------------------------------------------------------------------------
    MONATSABSCHLUSS SEGMENTWEISE (WP-48.7, Stufe a) — Vorgabe AUS

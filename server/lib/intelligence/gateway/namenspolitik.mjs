@@ -50,3 +50,161 @@ export function namenspolitikPruefen(p) {
   for (const [k, soll] of Object.entries(NAMENSPOLITIK_WERTE)) if (p[k] !== soll) throw ungueltig();
   return Object.freeze({ version: p.version, ...NAMENSPOLITIK_WERTE });
 }
+
+/* ==========================================================================
+   DUALE KLARNAMEN-ID-POLITIK (`np-kn-1`, opt-in neben `pseudonym`)
+
+   Das bestehende `pseudonym`-Profil oben bleibt 100 % unverändert.
+   Dieses zweite Profil beschreibt die streng geregelte Nutzung von Klarnamen
+   mit verpflichtender interner Mitarbeiter-ID:
+     - Auflösung und Zuordnung erfolgen AUSSCHLIESSLICH über die interne `id`
+       (nie allein über Namen; identische Namen werden sicher getrennt)
+     - Mandantentrennung strikt über `(raum, betriebId)`
+     - Gesundheits-/Diagnosedaten strikt gesperrt
+     - Training beim Anbieter strikt verboten
+     - Maximale Löschfrist 7 Tage (ZDR 0 Tage bevorzugt)
+   ========================================================================== */
+
+export const KLARNAMEN_ID_POLITIK_WERTE = Object.freeze({
+  modus: "klarnamen_mit_id",
+  identitaet: "interne_id_pflicht",
+  namensgleichheit: "nur_id_aufloesung",
+  mandantentrennung: "raum_und_betrieb",
+  gesundheit: "strikt_sperren",
+  training: "verboten",
+  loeschfristTageMax: 7,
+});
+
+const SCHLUESSEL_KN = Object.freeze(["version", ...Object.keys(KLARNAMEN_ID_POLITIK_WERTE)].sort());
+const VERSION_KN = /^np-kn-[0-9a-z.-]{1,32}$/;
+const INTERNE_ID_MUSTER = /^[A-Za-z0-9_.:-]{1,64}$/;
+const MANDANT_TEIL_MUSTER = /^[A-Za-z0-9_.:-]{1,80}$/;
+
+const GESUNDHEIT_FELDER = new Set([
+  "gesundheit",
+  "diagnose",
+  "krankheit",
+  "krankheitsgrund",
+  "arbeitsunfaehigkeit",
+  "attest",
+  "befund",
+  "mutterschutz",
+  "schwerbehindert",
+  "icd",
+  "arzt",
+  "medikament",
+]);
+
+const GESUNDHEIT_TEXT_MUSTER = /\b(?:diagnose|icd[-\s]?10|arbeitsunfaehig|arbeitsunfähig|krankheitsgrund|krankgeschrieben|attest|krankschreibung|schwanger|mutterschutz|schwerbehinder|chemotherap|depression|grippe|rueckenschmerz|rückenschmerz)\b/i;
+
+function einfachesObjekt(x) {
+  return !!x && typeof x === "object" && !Array.isArray(x) && Object.getPrototypeOf(x) === Object.prototype;
+}
+
+/**
+ * Prüft ein Klarnamen-ID-Politikobjekt streng (fail closed).
+ * @param {unknown} p
+ */
+export function klarnamenPolitikPruefen(p) {
+  const ungueltig = () => new KiFehler("KI_INTERN", "Klarnamen-ID-Politik ungültig.");
+  if (!einfachesObjekt(p)) throw ungueltig();
+  const eigene = Object.getOwnPropertyNames(p).sort();
+  if (eigene.length !== SCHLUESSEL_KN.length || eigene.some((k, i) => k !== SCHLUESSEL_KN[i])) throw ungueltig();
+  if (typeof p.version !== "string" || !VERSION_KN.test(p.version)) throw ungueltig();
+  for (const [k, soll] of Object.entries(KLARNAMEN_ID_POLITIK_WERTE)) {
+    if (p[k] !== soll) throw ungueltig();
+  }
+  return Object.freeze({ version: p.version, ...KLARNAMEN_ID_POLITIK_WERTE });
+}
+
+/**
+ * Prüft Vertrags- und Übermittlungsparameter für den Klarnamen-ID-Pfad (fail closed).
+ * @param {{ politik: unknown, zeroTraining?: unknown, loeschfristTage?: unknown, gesundheitEnthalten?: unknown }} eingabe
+ */
+export function klarnamenUebermittlungPruefen(eingabe) {
+  if (!einfachesObjekt(eingabe)) return Object.freeze({ ok: false, grund: "eingabe_ungueltig" });
+  let politik;
+  try { politik = klarnamenPolitikPruefen(eingabe.politik); } catch { return Object.freeze({ ok: false, grund: "politik_ungueltig" }); }
+  if (eingabe.zeroTraining !== true) return Object.freeze({ ok: false, grund: "training_nicht_verboten" });
+  if (typeof eingabe.loeschfristTage !== "number" || !Number.isInteger(eingabe.loeschfristTage)
+    || eingabe.loeschfristTage < 0 || eingabe.loeschfristTage > politik.loeschfristTageMax) {
+    return Object.freeze({ ok: false, grund: "loeschfrist_ueberschritten" });
+  }
+  if (eingabe.gesundheitEnthalten === true) return Object.freeze({ ok: false, grund: "gesundheit_gesperrt" });
+  return Object.freeze({ ok: true, grund: null, politik });
+}
+
+function enthaeltGesundheit(obj) {
+  for (const k of Object.getOwnPropertyNames(obj)) {
+    if (GESUNDHEIT_FELDER.has(k.toLowerCase())) {
+      const v = obj[k];
+      if (v !== undefined && v !== null && v !== false && v !== "") return true;
+    }
+    const v = obj[k];
+    if (typeof v === "string" && GESUNDHEIT_TEXT_MUSTER.test(v)) return true;
+  }
+  return false;
+}
+
+/**
+ * Prüft die strikte Zuordnung zwischen Eingabepaketen und Antwort-Referenzen:
+ * - Match AUSSCHLIESSLICH über die interne `id` (nie allein über Namen)
+ * - Identische Klarnamen mit unterschiedlichen internen IDs werden sauber getrennt
+ * - Strikte Mandantentrennung über `(raum, betriebId)`
+ * - Gesundheitsdaten und fehlende IDs → fail closed
+ *
+ * @param {Array<Record<string, unknown>>} pakete
+ * @param {Array<Record<string, unknown>>} antwortRefs
+ */
+export function klarnamenZuordnungPruefen(pakete, antwortRefs) {
+  if (!Array.isArray(pakete) || !Array.isArray(antwortRefs)) {
+    return Object.freeze({ ok: false, grund: "eingabe_ungueltig", zuordnungen: Object.freeze([]) });
+  }
+  /** @type {Map<string, Readonly<{ id: string, raum: string, betriebId: string, klarname: string | null }>>} */
+  const index = new Map();
+  for (const p of pakete) {
+    if (!einfachesObjekt(p)) {
+      return Object.freeze({ ok: false, grund: "paket_ungueltig", zuordnungen: Object.freeze([]) });
+    }
+    if (enthaeltGesundheit(p)) {
+      return Object.freeze({ ok: false, grund: "gesundheit_gesperrt", zuordnungen: Object.freeze([]) });
+    }
+    if (typeof p.id !== "string" || !INTERNE_ID_MUSTER.test(p.id)) {
+      return Object.freeze({ ok: false, grund: "id_pflicht", zuordnungen: Object.freeze([]) });
+    }
+    if (typeof p.raum !== "string" || !MANDANT_TEIL_MUSTER.test(p.raum)
+      || typeof p.betriebId !== "string" || !MANDANT_TEIL_MUSTER.test(p.betriebId)) {
+      return Object.freeze({ ok: false, grund: "mandant_fehlt", zuordnungen: Object.freeze([]) });
+    }
+    const schluessel = `${p.raum}\u0000${p.betriebId}\u0000${p.id}`;
+    if (index.has(schluessel)) {
+      return Object.freeze({ ok: false, grund: "id_doppelt", zuordnungen: Object.freeze([]) });
+    }
+    const klarname = typeof p.klarname === "string" && p.klarname.trim() ? p.klarname.trim() : null;
+    index.set(schluessel, Object.freeze({ id: p.id, raum: p.raum, betriebId: p.betriebId, klarname }));
+  }
+
+  const zuordnungen = [];
+  for (const ref of antwortRefs) {
+    if (!einfachesObjekt(ref)) {
+      return Object.freeze({ ok: false, grund: "antwort_ungueltig", zuordnungen: Object.freeze([]) });
+    }
+    if (enthaeltGesundheit(ref)) {
+      return Object.freeze({ ok: false, grund: "gesundheit_gesperrt", zuordnungen: Object.freeze([]) });
+    }
+    if (typeof ref.id !== "string" || !INTERNE_ID_MUSTER.test(ref.id)) {
+      return Object.freeze({ ok: false, grund: "id_pflicht", zuordnungen: Object.freeze([]) });
+    }
+    if (typeof ref.raum !== "string" || !MANDANT_TEIL_MUSTER.test(ref.raum)
+      || typeof ref.betriebId !== "string" || !MANDANT_TEIL_MUSTER.test(ref.betriebId)) {
+      return Object.freeze({ ok: false, grund: "mandant_fehlt", zuordnungen: Object.freeze([]) });
+    }
+    const schluessel = `${ref.raum}\u0000${ref.betriebId}\u0000${ref.id}`;
+    const treffer = index.get(schluessel);
+    if (!treffer) {
+      return Object.freeze({ ok: false, grund: "zuordnung_unbekannt_oder_fremder_mandant", zuordnungen: Object.freeze([]) });
+    }
+    zuordnungen.push(treffer);
+  }
+  return Object.freeze({ ok: true, grund: null, zuordnungen: Object.freeze(zuordnungen) });
+}
