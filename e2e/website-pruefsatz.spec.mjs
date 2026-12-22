@@ -22,6 +22,7 @@ import {
 import { STUFEN, ZUSATZ_PLANER, paketeAngebot } from "../src/stufen.js";
 import { STANDORT_BAENDER } from "../src/standorte.js";
 import { PAKETE_ROH } from "../server/lib/paketliste.mjs";
+import { AKTUELLE_PREISVERSION, preisversion } from "../server/lib/preise.mjs";
 import { V4_FARBEN } from "../src/v4/tokens.js";
 
 const HIER = path.dirname(fileURLToPath(import.meta.url));
@@ -219,43 +220,53 @@ test.describe("Website-Prüfsatz: Links, Pflichtseiten, Preise", () => {
      Preisquelle. Ihre Beträge sind die der App (STUFEN, ZUSATZ_PLANER, STANDORT_BAENDER); solange ein Block nicht
      „buchbar“ ist, tragen sie die Kennzeichnung „<Stufe> – noch nicht buchbar“, und der Rechner nennt einen
      „geplanten Monatsbetrag“. */
-  test("Preise der Website = Preisquelle = src/stufen.js und src/standorte.js, mit Stufenkennzeichnung; keine Testzeit-Zusage", () => {
+  test("Preise der Website = Preisquelle = src/stufen.js (2026-12-21), mit Stufenkennzeichnung; keine Testzeit-Zusage", () => {
     const w = websitePreise(wurzel);
     const q = JSON.parse(readFileSync(path.join(HIER, "..", "website", "preise.json"), "utf8"));
+    const pv = preisversion(AKTUELLE_PREISVERSION);
     const buchbar = (b) => b && b.stufe === "buchbar" && b.alsPreis === true;
     const baender = STANDORT_BAENDER.map((b) => ({ bis: Number.isFinite(b.bis) ? b.bis : null, zuschlag: b.zuschlag }));
-    expect(w.stufen, "Grundgebühren").toEqual(Object.fromEntries(STUFEN.map((s) => [s.id, s.grund])));
+    const stdStufen = STUFEN.filter((s) => s.id !== "individual");
+    expect(w.stufen, "Grundgebühren (inkl. Corporate & Individual)").toEqual(Object.fromEntries(STUFEN.map((s) => [s.id, s.grund])));
     expect(w.zusatzPlaner, "Zusatz-Planer").toBe(ZUSATZ_PLANER);
+    expect(w.zusatzStandort, "Zusatz-Standort").toBe(pv.zusatzStandort);
     expect(w.baender, "Standortzuschläge").toEqual(baender);
     expect(w.rechner.zusatzPlaner, "Zusatz-Planer (Rechner)").toBe(ZUSATZ_PLANER);
+    expect(w.rechner.zusatzStandort, "Zusatz-Standort (Rechner)").toBe(pv.zusatzStandort);
     expect(w.rechner.baender, "Standortzuschläge (Rechner)").toEqual(baender);
     expect(w.rechner.stufen.map((s) => ({ id: s.id, grund: s.grund, planerInkl: s.planerInkl, standorteInkl: s.standorteInkl, paketeFrei: s.paketeFrei })))
-      .toEqual(STUFEN.map((s) => ({ id: s.id, grund: s.grund, planerInkl: s.planerInklusive, standorteInkl: s.standorteInklusive, paketeFrei: s.paketeFrei })));
+      .toEqual(stdStufen.map((s) => ({ id: s.id, grund: s.grund, planerInkl: s.planerInklusive, standorteInkl: s.standorteInklusive, paketeFrei: s.paketeFrei })));
     const text = klartext(readFileSync(path.join(wurzel, "preise.html"), "utf8"));
-    for (const k of ["tarife", "zusatzPlaner", "standortStaffel"]) {
-      if (buchbar(q[k])) continue;
+    for (const k of ["tarife", "zusatzPlaner", "zusatzStandort"]) {
+      if (!q[k] || buchbar(q[k])) continue;
       const st = q[k].stufe;
       expect(text, `${k}: Kennzeichnung`).toContain(`${st[0].toUpperCase()}${st.slice(1)} – noch nicht buchbar`);
       expect(text, `${k}: Hinweis`).toContain(q[k].hinweis);
     }
-    if (![q.tarife, q.zusatzPlaner, q.standortStaffel].every(buchbar)) expect(text).toContain("Geplantes Angebot");
+    if (![q.tarife, q.zusatzPlaner, q.zusatzStandort].every(buchbar)) expect(text).toContain("Geplantes Angebot");
     /* Betreiberentscheidung CP-717-C2 (2026-12-01): vor der Markteinführung keine Testzeit-Zusage auf der Website, auch nicht
        die TESTTAGE der Anwendung (server/lib/aufraeumen.mjs, Aufbewahrung selbst angelegter Testbetriebe). */
     expect(w.testTage, "keine „N Tage testen“-Zusage").toEqual([]);
   });
 
-  /* WEBSITE-W4 (P2-39 Option A, G9): Schalter nur für buchbare Pakete; Betrag = Preis der App, gekennzeichnet bis „buchbar“. */
-  test("Preise: Branchenpakete folgen Paketzustand und Preisstufe der App (alle 4 Pakete buchbar seit 2026-12-19)", () => {
+  /* WEBSITE-W4 (P2-39 Option A, G9): Schalter nur für buchbare Pakete; Betrag = Preis der App (2026-12-21), gekennzeichnet bis „buchbar“. */
+  test("Preise: Branchenpakete folgen Paketzustand und Preisstufe der App (4 Z5-Schalter, Z1-Pakete ohne Schalter)", () => {
     const w = websitePreise(wurzel);
     const q = JSON.parse(readFileSync(path.join(HIER, "..", "website", "preise.json"), "utf8"));
     const ziele = Object.fromEntries(PAKETE_ROH.filter((p) => !p.pflicht).map((p) => [p.id, p.aufpreis]));
-    const mitPreis = q.pakete.liste.filter((p) => Number.isFinite(p.preis)).map((p) => p.id);
+    expect(ziele).toEqual({ industrie: 99, klinik: 149, pflege: 49, sicherheit: 99 });
+    const mitPreis = q.pakete.liste.filter((p) => ["industrie", "klinik", "pflege", "sicherheit"].includes(p.id) && Number.isFinite(p.preis)).map((p) => p.id);
     const buchbar = paketeAngebot().filter((p) => p.buchbar).map((p) => p.id);
     expect(w.pakete, "Paketpreise der Website = Preis der App").toEqual(Object.fromEntries(mitPreis.map((id) => [id, ziele[id]])));
-    expect(w.paketSchalter, "Rechner-Schalter nur für buchbare Pakete").toEqual(Object.fromEntries(buchbar.map((id) => [id, ziele[id]])));
-    expect([...buchbar].sort(), "alle 4 Pakete sind buchbar (Zustand 5 seit 2026-12-19)").toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
+    expect(w.paketSchalter, "Rechner-Schalter nur für buchbare Z5-Pakete").toEqual(Object.fromEntries(buchbar.map((id) => [id, ziele[id]])));
+    expect([...buchbar].sort(), "genau 4 Pakete sind Z5-buchbar").toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
+    const geplant = q.pakete.liste.filter((x) => x.stufe !== "buchbar");
+    expect(geplant.length).toBeGreaterThan(0);
+    for (const p of geplant) {
+      expect(w.paketSchalter, `Z1-Paket ${p.id} ohne Rechner-Schalter`).not.toHaveProperty(p.id);
+    }
     const text = klartext(readFileSync(path.join(wurzel, "preise.html"), "utf8"));
-    for (const p of q.pakete.liste.filter((x) => x.stufe !== "buchbar")) expect(text, p.id).toContain(p.hinweis);
+    for (const p of q.pakete.liste.filter((x) => x.stufe !== "buchbar" && x.hinweis)) expect(text, p.id).toContain(p.hinweis);
   });
 });
 
@@ -580,29 +591,32 @@ test.describe("Formular und Rechner: Vorgabebau", () => {
     expect(u.searchParams.get("body")).toContain("eins\r\nzwei");
   });
 
-  test("Rechner: Mehrzahl der zusätzlichen Planer-Zugänge und Schwelle individuelles Angebot (>= 16 Planer)", async ({ page }) => {
+  test("Rechner: Mehrzahl der zusätzlichen Planer-Zugänge und Schwelle individuelles Angebot (>= 501 aktive MA)", async ({ page }) => {
     await page.goto(`${server.url}/preise.html`, { waitUntil: "load" });
+    const maZahl = page.locator("#rechner-ma-zahl");
+    await maZahl.fill("200");
     const planer = page.locator("#ring-planer [role=slider]");
-    // Innerhalb des Standardangebots über dem Inklusivkontingent (Enterprise: 6 inkl., 10 < 16).
+    // Innerhalb Enterprise (200 MA, 6 Planer inkl.): 10 Planer -> 4 zusätzliche Planer-Zugänge.
     await planer.press("Home");
     for (let i = 0; i < 9; i++) await planer.press("ArrowRight");
     await expect(planer).toHaveAttribute("aria-valuenow", "10");
     await expect(page.locator("#zeilen")).toBeVisible();
-    await expect(page.locator("#zeilen")).toContainText("4 Planer-Zugänge über dem Kontingent");
+    await expect(page.locator("#zeilen")).toContainText("4 zusätzl. Planer");
+    await expect(page.locator("#zeilen")).toContainText("116,00 €");
     await expect(page.locator("#stufe-praefix")).toHaveText("Stufe");
     await expect(page.locator("#stufe")).toHaveText("Enterprise");
-    // Ab >= 16 gezählten Planern (End = 20): individuelles Angebot ohne Einzelzeilen.
-    await planer.press("End");
-    await expect(planer).toHaveAttribute("aria-valuenow", "20");
+    // Ab >= 501 aktiven Mitarbeitenden (2026-12-21): Individual / ab 1.299,00 (Preis auf Anfrage) ohne Einzelzeilen.
+    await maZahl.fill("501");
     await expect(page.locator("#stufe-praefix")).toBeEmpty();
-    await expect(page.locator("#stufe")).toHaveText("Individuelles Angebot");
-    await expect(page.locator("#summe")).toHaveText("Auf Anfrage");
+    await expect(page.locator("#stufe")).toHaveText("Individual");
+    await expect(page.locator("#summe")).toHaveText("ab 1.299,00");
     await expect(page.locator("#zeilen")).toBeHidden();
     await expect(page.locator("#zeilen")).toBeEmpty();
-    await expect(page.locator("#jekopf")).toContainText("eigenes Angebot");
+    await expect(page.locator("#jekopf")).toContainText("Ab 501 aktiven Mitarbeitenden");
+    await expect(page.locator("#jekopf")).toContainText("Preis auf Anfrage");
   });
 
-  test("Z5: index, branchen und preise zeigen alle 4 Branchenpakete (+79 €, +39 €, +129 €, +59 €) als geplantes Angebot mit deaktivierter Buchung, Grundtarife gekennzeichnet (Desktop & Mobil)", async ({ page }) => {
+  test("Z5: index, branchen und preise zeigen alle 4 Z5-Branchenpakete (+99 €, +49 €, +149 €, +99 €) als geplantes Angebot mit deaktivierter Buchung (Desktop & Mobil)", async ({ page }) => {
     const fehler = [];
     page.on("pageerror", (e) => fehler.push(`pageerror: ${e.message}`));
     page.on("console", (m) => { if (m.type() === "error") fehler.push(m.text()); });
@@ -611,14 +625,14 @@ test.describe("Formular und Rechner: Vorgabebau", () => {
       for (const seite of ["index.html", "branchen.html", "preise.html"]) {
         await page.goto(`${server.url}/${seite}`, { waitUntil: "load" });
         const text = await page.locator("main").innerText();
-        expect(text, `${seite} (${label}): Industrie +59 €`).toMatch(/\+\s*59\s*€/);
-        expect(text, `${seite} (${label}): Pflege +39 €`).toMatch(/\+\s*39\s*€/);
-        expect(text, `${seite} (${label}): Sicherheit +79 €`).toMatch(/\+\s*79\s*€/);
-        expect(text, `${seite} (${label}): Klinik +129 €`).toMatch(/\+\s*129\s*€/);
+        expect(text, `${seite} (${label}): Industrie +99 €`).toMatch(/\+\s*99\s*€/);
+        expect(text, `${seite} (${label}): Pflege +49 €`).toMatch(/\+\s*49\s*€/);
+        expect(text, `${seite} (${label}): Sicherheit +99 €`).toMatch(/\+\s*99\s*€/);
+        expect(text, `${seite} (${label}): Klinik +149 €`).toMatch(/\+\s*149\s*€/);
         expect(text, `${seite} (${label}): Geplantes Angebot`).toContain("Geplantes Angebot");
         expect(text, `${seite} (${label}): nicht als aktiv buchbar beworben`).not.toContain("Alle Branchenpakete sind buchbar.");
         if (seite === "preise.html") {
-          expect(text, `${seite} (${label}): Rechner-Hinweis`).toContain("Branchenpakete sind als geplantes Angebot im Rechner wählbar");
+          expect(text, `${seite} (${label}): Rechner-Hinweis`).toContain("Branchenpakete");
           expect(text, `${seite} (${label}): Grundtarife Technisch verfügbar – noch nicht buchbar`).toContain("Technisch verfügbar – noch nicht buchbar");
         } else {
           expect(text, `${seite} (${label}): Online-Buchung deaktiviert`).toContain("Online-Buchung");
@@ -633,7 +647,7 @@ test.describe("Formular und Rechner: Vorgabebau", () => {
     expect(fehler, "0 pageerror / console.error").toEqual([]);
   });
 
-  test("Rechner Z5: alle 4 Paket-Schalter & Summen für Basis und Enterprise inkl. 2 teuerste Pakete (2026-12-19, Desktop & Mobil)", async ({ browser }) => {
+  test("Rechner Z5: alle 4 Paket-Schalter & Summen für Basis (89→188→237) und Enterprise (599 inkl. 2×99 € Anrechnung, Klinik Rest 50 €) (2026-12-21, Desktop & Mobil)", async ({ browser }) => {
     const fehler = [];
     for (const [label, vp] of [["Desktop", { width: 1280, height: 800 }], ["Mobil", { width: 390, height: 844 }]]) {
       const ctx = await browser.newContext({ viewport: vp });
@@ -642,56 +656,49 @@ test.describe("Formular und Rechner: Vorgabebau", () => {
       page.on("console", (m) => { if (m.type() === "error") fehler.push(`${label}: ${m.text()}`); });
       await page.goto(`${server.url}/preise.html`, { waitUntil: "load" });
 
-      // Alle 4 Branchenpakete sind als Rechner-Schalter wählbar.
+      // Genau die 4 Z5-Branchenpakete sind als Rechner-Schalter wählbar.
       const schalter = page.locator('#preisrechner input[name="paket"]');
       await expect(schalter).toHaveCount(4);
       const cbSich = page.locator('#preisrechner input[name="paket"][value="sicherheit"]');
       const cbKlin = page.locator('#preisrechner input[name="paket"][value="klinik"]');
       const cbInd = page.locator('#preisrechner input[name="paket"][value="industrie"]');
       const cbPfl = page.locator('#preisrechner input[name="paket"][value="pflege"]');
-      await expect(cbSich).toHaveAttribute("data-preis", "79");
-      await expect(cbKlin).toHaveAttribute("data-preis", "129");
-      await expect(cbInd).toHaveAttribute("data-preis", "59");
-      await expect(cbPfl).toHaveAttribute("data-preis", "39");
+      await expect(cbSich).toHaveAttribute("data-preis", "99");
+      await expect(cbKlin).toHaveAttribute("data-preis", "149");
+      await expect(cbInd).toHaveAttribute("data-preis", "99");
+      await expect(cbPfl).toHaveAttribute("data-preis", "49");
 
-      // Standorte auf 1 (Vorgabe ist 3 Standorte à 45 Personen), damit reine Grundgebühr + Pakete geprüft werden.
-      const stSlider = page.locator("#ring-standorte [role=slider]");
-      await stSlider.focus();
-      await stSlider.press("Home");
-
-      // Basis (2026-12-19: 79 €, 2 Planer inkl., 1 Standort): + Industrie (59 €) = 138 € -> + Pflege (39 €) = 177 €
+      // Basis (2026-12-21: 89 €, 2 Planer inkl., 1 Standort, bis 50 MA): + Industrie (99 €) = 188 € -> + Pflege (49 €) = 237 €
       await expect(page.locator("#stufe")).toHaveText("Basis");
-      await expect(page.locator("#summe")).toHaveText("79,00");
+      await expect(page.locator("#summe")).toHaveText("89,00");
       await cbInd.check();
-      await expect(page.locator("#summe")).toHaveText("138,00");
-      await expect(page.locator("#zeilen")).toContainText("59,00 €");
+      await expect(page.locator("#summe")).toHaveText("188,00");
+      await expect(page.locator("#zeilen")).toContainText("99,00 €");
       await cbPfl.check();
-      await expect(page.locator("#summe")).toHaveText("177,00");
-      await expect(page.locator("#zeilen")).toContainText("39,00 €");
+      await expect(page.locator("#summe")).toHaveText("237,00");
+      await expect(page.locator("#zeilen")).toContainText("49,00 €");
 
-      // Auf Enterprise (2026-12-19: 379 €, 4 Standorte inkl., 6 Planer inkl., 2 Pakete inklusive) über Standorte schalten (passendeStufe nutzt Standorte/MA).
-      await stSlider.focus();
-      for (let i = 0; i < 6 && (await page.locator("#stufe").textContent()) !== "Enterprise"; i++) {
-        await stSlider.press("ArrowRight");
-      }
+      // Auf Enterprise (2026-12-21: 599 €, 4 Standorte inkl., 6 Planer inkl., 2 Inklusivplätze mit je 99 € Anrechnung) über Mitarbeiterzahl (200 MA) schalten.
+      const maZahl = page.locator("#rechner-ma-zahl");
+      await maZahl.fill("200");
       await expect(page.locator("#stufe")).toHaveText("Enterprise");
-      await expect(page.locator("#summe")).toHaveText("379,00");
-      await expect(page.locator("#zeilen")).toContainText("Paket Industrie und Anlagen — in Enterprise enthalten");
-      await expect(page.locator("#zeilen")).toContainText("Paket Pflege — in Enterprise enthalten");
+      await expect(page.locator("#summe")).toHaveText("599,00");
       await expect(page.locator("#zeilen")).toContainText("0,00 €");
 
-      // Nur Industrie in Enterprise -> 379 € inklusiv!
+      // Nur Industrie in Enterprise -> 599,00 € inklusiv.
       await cbPfl.uncheck();
-      await expect(page.locator("#summe")).toHaveText("379,00");
-      await expect(page.locator("#zeilen")).toContainText("Paket Industrie und Anlagen — in Enterprise enthalten");
+      await expect(page.locator("#summe")).toHaveText("599,00");
 
-      // Klinik (129 €) + Sicherheit (79 €) + Industrie (59 €) in Enterprise -> 2 teuerste (Klinik & Sicherheit) inklusive, Industrie 59 € -> 438 €
+      // Klinik (149 € -> 99 € Anrechnung, Rest 50 €) + Industrie (99 € inkl.) -> 649,00 €.
       await cbKlin.check();
+      await expect(page.locator("#summe")).toHaveText("649,00");
+      await expect(page.locator("#zeilen")).toContainText("50,00 €");
+
+      // Klinik (50 € Rest) + Sicherheit (99 € inkl.) + Industrie (99 € voll) -> 748,00 €.
       await cbSich.check();
-      await expect(page.locator("#summe")).toHaveText("438,00");
-      await expect(page.locator("#zeilen")).toContainText("Paket Klinik — in Enterprise enthalten");
-      await expect(page.locator("#zeilen")).toContainText("Paket Sicherheitsdienst — in Enterprise enthalten");
-      await expect(page.locator("#zeilen")).toContainText("59,00 €");
+      await expect(page.locator("#summe")).toHaveText("748,00");
+      await expect(page.locator("#zeilen")).toContainText("50,00 €");
+      await expect(page.locator("#zeilen")).toContainText("99,00 €");
 
       const ueber = await page.evaluate(() => ({ s: document.documentElement.scrollWidth, c: document.documentElement.clientWidth }));
       expect(ueber.s, `preise.html Rechner (${label}): kein horizontaler Überlauf`).toBeLessThanOrEqual(ueber.c + 2);

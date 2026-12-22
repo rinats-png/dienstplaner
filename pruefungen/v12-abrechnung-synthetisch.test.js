@@ -10,7 +10,7 @@ import { describe, it, expect } from "vitest";
 import { demobestand, baueRechnung } from "../src/lib/fachlogik.js";
 import { rechnungenPruefen, RECHNUNG_CODE } from "../server/lib/rechnungsausgang.mjs";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
-import { AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, PREISVERSION_1219 } from "../server/lib/preise.mjs";
 import { VERTRAG_STATUS, vertragAnlegen, statusWechseln, vertragPruefen } from "../server/lib/vertragsstatus.mjs";
 import { vertragLesen, vertraegeAuflisten, vertragSchluessel } from "../server/lib/vertragsstatus-ablage.mjs";
 
@@ -30,7 +30,7 @@ const VARIANTEN = {
   jahresvorauszahlung: { preisversion: AKTUELLE_PREISVERSION, preisgestaltung: { jahresvorauszahlung: { ab: "2027-01-01" } } },
   nachlass: { rabattGrund: 0.123 },
   sonderpreis: { preisgestaltung: { sonderpreis: { betrag: 333.33, bezeichnung: "Rahmenvertrag (synthetisch)" } } },
-  zusatzleistungen: { preisversion: AKTUELLE_PREISVERSION, preisgestaltung: { intelligence: { tarif: "plus", ab: "2027-02", zustimmung: ZU,
+  zusatzleistungen: { preisversion: PREISVERSION_1219, preisgestaltung: { intelligence: { tarif: "plus", ab: "2027-02", zustimmung: ZU,
     zusatzpakete: [{ monat: "2027-03", anzahl: 2, zustimmung: ZU }] } } },
   unterjaehrig: { seit: "2027-03-17", bis: "2027-04-09" },
   ohneAnschrift: { anschrift: undefined },

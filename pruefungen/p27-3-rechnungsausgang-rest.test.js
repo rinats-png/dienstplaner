@@ -209,4 +209,24 @@ describe("P27-3: paketPosten + rechnungsausgang.mjs für Enterprise/Corporate + 
       }).fehler?.code, `${listenPreis}/${rest} nur Rest`).toBe(RECHNUNG_CODE.PAKET);
     }
   });
+
+  it("rechnungsausgang.mjs rundet Storno-USt symmetrisch zur Rechnung (Half-Away-From-Zero)", () => {
+    const m = mandantBasis({ pakete: [] });
+    const rg = {
+      ...rechnungFuer(m, [{ text: "Tarif Enterprise (anteilig)", menge: "1×", einzel: "328,50 €", betrag: "328,50 €" }], 328.5),
+      steuer: 62.42,
+      brutto: 390.92,
+    };
+    const gespeichertErg = rechnungenPruefen([rg], [], { mandanten: [m], heute: HEUTE, jetzt: JETZT });
+    expect("fehler" in gespeichertErg).toBe(false);
+    const { lfd: _l, erstellt: _e, ...ur } = gespeichertErg.rechnungen[0];
+    const stornoOk = { ...ur, nummer: "ST-2027-0001", art: "storno", bezug: ur.nummer, netto: -328.5, steuer: -62.42, brutto: -390.92 };
+    expect("fehler" in rechnungenPruefen([stornoOk, ...gespeichertErg.rechnungen], gespeichertErg.rechnungen, {
+      mandanten: [m], heute: HEUTE, jetzt: JETZT,
+    })).toBe(false);
+    const stornoFalsch = { ...stornoOk, steuer: -62.41, brutto: -390.91 };
+    expect(rechnungenPruefen([stornoFalsch, ...gespeichertErg.rechnungen], gespeichertErg.rechnungen, {
+      mandanten: [m], heute: HEUTE, jetzt: JETZT,
+    }).fehler?.code).toBe(RECHNUNG_CODE.FORM);
+  });
 });

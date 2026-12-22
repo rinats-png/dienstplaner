@@ -80,6 +80,8 @@ describe("Bremse „zugaenge“", () => {
 describe("Oberfläche und Website", () => {
   it("Rechnungen: kein „Alle löschen“; Rechnersatz mit Verb", () => {
     expect(quelle("src/ansichten/betreiberrechnungen.jsx")).not.toMatch(/Alle löschen|rechnungenLeeren/);
-    expect(quelle("website/build.py")).toContain("Der Tarif richtet sich nach Standorten, aktiven Beschäftigten und Planer-Zugängen.");
+    const webBuild = quelle("website/build.py");
+    expect(webBuild).toContain("CENTRIC wächst mit Ihrem Unternehmen");
+    expect(webBuild).toContain("Die Vergütung richtet sich nach der zum Zeitpunkt der Bestellung gültigen Preisliste");
   });
 });

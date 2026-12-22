@@ -111,6 +111,10 @@ function tageZwischen(a, b) {
 const betrag = (x) => zahl(x) && Math.abs(x) <= RECHNUNG_GRENZEN.betrag && Math.abs(Math.round(x * 100) - x * 100) < 1e-6;
 const ganz = (x, max) => Number.isInteger(x) && x >= 0 && x <= max;
 const fast = (a, b) => Math.round(a * 100) === Math.round(b * 100);
+const rundeSteuer = (netto, satz) => {
+  const roh = netto * satz;
+  return (roh < 0 ? -Math.round(-roh) : Math.round(roh)) / 100;
+};
 /** Positionsangabe ohne Betrag: fehlt, leer oder eine Null („0,00 €“, auch mit geschütztem Leerzeichen). */
 const ohneBetrag = (x) => x === undefined || /^(0([.,]0{1,2})?\s?€?)?$/.test(x);
 
@@ -190,7 +194,7 @@ function schemaFehler(r, feld, heute) {
     return fehler(RECHNUNG_CODE.FORM, art === "rechnung" ? "Eine Rechnung hat keine negativen Beträge (Storno nur als Gegenbuchung)." : "Ein Storno hat keine positiven Beträge.", feld);
   if (!(zahl(r.steuersatz) && r.steuersatz >= 0 && r.steuersatz <= 100))
     return fehler(RECHNUNG_CODE.FORM, "Der Steuersatz liegt außerhalb von 0 bis 100.", `${feld}.steuersatz`);
-  if (!fast(r.brutto, r.netto + r.steuer) || !fast(r.steuer, Math.round(r.netto * r.steuersatz) / 100))
+  if (!fast(r.brutto, r.netto + r.steuer) || !fast(r.steuer, rundeSteuer(r.netto, r.steuersatz)))
     return fehler(RECHNUNG_CODE.FORM, "Netto, Steuer und Brutto passen nicht zusammen.", feld);
   for (const k of ["standorte", "personen"])
     if (r[k] !== undefined && !ganz(r[k], RECHNUNG_GRENZEN.zahl)) return fehler(RECHNUNG_CODE.FORM, "Eine Anzahl ist keine ganze Zahl im erlaubten Bereich.", `${feld}.${k}`);

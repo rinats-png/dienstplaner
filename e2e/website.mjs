@@ -125,27 +125,41 @@ export function websitePreise(wurzel) {
     const m = re.exec(text);
     return m ? Number(m[1]) : null;
   };
-  const stufen = Object.fromEntries([["Basis", "basis"], ["Business", "pro"], ["Enterprise", "enterprise"]]
-    .map(([name, id]) => [id, zahl(new RegExp(`${name} (\\d+) € je Monat`))]).filter(([, v]) => v !== null));
+  const stufen = Object.fromEntries([
+    ...[["Basis", "basis"], ["Business", "pro"], ["Enterprise", "enterprise"], ["Corporate", "corporate"]]
+      .map(([name, id]) => [id, zahl(new RegExp(`${name} (\\d+(?:\\.\\d+)?) € je Monat`))]),
+    ["individual", (() => {
+      const m = /Individual ab ([\d.]+) €/.exec(text);
+      return m ? Number(m[1].replace(/\./g, "")) : null;
+    })()],
+  ].filter(([, v]) => v !== null));
   const baender = [...text.matchAll(/(bis 14 Personen (?:kostenlos|0 €)|(\d+) – (\d+) Personen \+ (\d+) €|über 150 Personen \+ (\d+) €)/g)]
     .map((m) => (m[2] ? { bis: Number(m[3]), zuschlag: Number(m[4]) } : m[5] ? { bis: null, zuschlag: Number(m[5]) } : { bis: 14, zuschlag: 0 }));
   /* Nur Pakete, bei denen die Website einen Preis nennt. */
   const pakete = Object.fromEntries([["sicherheit", "Sicherheitsdienst"], ["pflege", "Pflege"], ["klinik", "Klinik"], ["industrie", "Industrie und Anlagen"]]
     .map(([id, name]) => [id, new RegExp(`${name} \\+ ?(\\d+) €`).exec(text)])
     .filter(([, m]) => m).map(([id, m]) => [id, Number(m[1])]));
-  const zusatzPlaner = zahl(/Planer-Zugang kostet (\d+) €(?: netto)? im Monat/);
+  const zusatzPlaner = zahl(/Zusätzlicher Planer-Zugang (\d+) € netto\/Monat/)
+    ?? zahl(/Planer-Zugang kostet (\d+) €(?: netto)? im Monat/);
+  const zusatzStandort = zahl(/Zusätzlicher Standort (\d+) € netto\/Monat/);
   const rechnerStufen = /var STUFEN = (\[[^\n]*\]);/.exec(js);
   const rechnerBaender = /var BAENDER = (\[[^\n]*\]);/.exec(js);
   const rechnerZusatz = /var ZUSATZ_PLANER = (\d+);/.exec(js);
+  const rechnerZusatzSt = /var ZUSATZ_STANDORT = (\d+|null);/.exec(js);
   /* Die Rechner-Konstanten sind ein JS-Literal mit unquotierten Schlüsseln (kein Ausdruck, keine Funktionen). */
   const lit = (s) => JSON.parse(s.replace(/([{,])([A-Za-z]+):/g, '$1"$2":'));
   const rechner = rechnerStufen && rechnerBaender && rechnerZusatz
-    ? { stufen: lit(rechnerStufen[1]), baender: lit(rechnerBaender[1]), zusatzPlaner: Number(rechnerZusatz[1]) }
+    ? {
+      stufen: lit(rechnerStufen[1]),
+      baender: lit(rechnerBaender[1]),
+      zusatzPlaner: Number(rechnerZusatz[1]),
+      zusatzStandort: rechnerZusatzSt && rechnerZusatzSt[1] !== "null" ? Number(rechnerZusatzSt[1]) : null,
+    }
     : null;
   return {
-    stufen, baender, pakete, zusatzPlaner, rechner,
+    stufen, baender, pakete, zusatzPlaner, zusatzStandort, rechner,
     rechnerFormular: html.includes('id="preisrechner"'),
-    paketSchalter: Object.fromEntries([...html.matchAll(/value="(\w+)" data-preis="(\d+)"/g)].map((m) => [m[1], Number(m[2])])),
+    paketSchalter: Object.fromEntries([...html.matchAll(/<input\b[^>]*\bname="paket"[^>]*\bvalue="(\w+)"[^>]*\bdata-preis="(\d+)"/g)].map((m) => [m[1], Number(m[2])])),
     paketeInVorbereitung: /in Vorbereitung/i.test(text),
     testTage: [...text.matchAll(/(\d+) Tage testen/g)].map((m) => Number(m[1])),
   };
