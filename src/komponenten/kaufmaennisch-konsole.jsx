@@ -6,6 +6,7 @@
 import { useState, useEffect, useCallback } from "react";
 import * as SP from "../speicher.js";
 import { Card, CardHead, Btn, Field, Inp, Sel, Pill, Leer, Lab } from "../ui/bausteine.jsx";
+import { Icon } from "../gestalt/icons.jsx";
 import { eur, eur0, zahl } from "../lib/format.js";
 import { fDatum } from "../lib/datum.js";
 import { NUM } from "../ui/thema.js";
@@ -1037,7 +1038,7 @@ export function KaufmaennischKonsole({
                               <Btn size="sm" onClick={() => entwurfBearbeitenLaden(v)}>Bearbeiten</Btn>
                             )}
                             {ziele.filter((z) => z !== "aktiv" && z !== "geplant").map((z) => (
-                              <Btn key={z} size="sm" onClick={() => statusAendern(v.id, z)}>→ {(STATUS_LABELS[z] || {}).label || z}</Btn>
+                              <Btn key={z} size="sm" onClick={() => statusAendern(v.id, z)}><Icon n="pfeil-rechts" size={14} /> {(STATUS_LABELS[z] || {}).label || z}</Btn>
                             ))}
                           </div>
                         </div>

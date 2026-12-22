@@ -9,6 +9,7 @@ import IconActivity from "@tabler/icons-react/icons/IconActivity";
 import IconAdjustmentsHorizontal from "@tabler/icons-react/icons/IconAdjustmentsHorizontal";
 import IconAlertTriangle from "@tabler/icons-react/icons/IconAlertTriangle";
 import IconArrowBackUp from "@tabler/icons-react/icons/IconArrowBackUp";
+import IconArrowForwardUp from "@tabler/icons-react/icons/IconArrowForwardUp";
 import IconArrowLeft from "@tabler/icons-react/icons/IconArrowLeft";
 import IconArrowRight from "@tabler/icons-react/icons/IconArrowRight";
 import IconArrowsExchange from "@tabler/icons-react/icons/IconArrowsExchange";
@@ -112,6 +113,7 @@ export const TABLER_KOMPONENTEN = Object.freeze({
   "adjustments-horizontal": IconAdjustmentsHorizontal,
   "alert-triangle": IconAlertTriangle,
   "arrow-back-up": IconArrowBackUp,
+  "arrow-forward-up": IconArrowForwardUp,
   "arrow-left": IconArrowLeft,
   "arrow-right": IconArrowRight,
   "arrows-exchange": IconArrowsExchange,
