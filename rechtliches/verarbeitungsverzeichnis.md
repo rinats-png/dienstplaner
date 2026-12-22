@@ -1,6 +1,6 @@
 # Verzeichnis von Verarbeitungstätigkeiten
 
-**Status: ENTWURF — in der Anwendung öffentlich einsehbar, keine abschließende Fassung.** Funktion: internes Verzeichnis nach Art. 30 DSGVO; keine Datenschutzinformation nach Art. 13 und kein Vertragsbestandteil. Revision R3.3, Stand 2026-12-19 (R3.2: 2026-12-11, R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Teil A ist das eigene Verzeichnis des Anbieters (Art. 30 Abs. 1), vervollständigt nach den Betreiberangaben vom 09.12.2026. Das Verzeichnis nach Art. 30 DSGVO ist ein internes Dokument des Anbieters; die Anzeige in der Anwendung ist eine Arbeitsfassung. Eine eckig geklammerte Marke „ZU_KLAEREN“ kennzeichnet nur noch Angaben, die der Betreiber liefern oder entscheiden muss; solange eine solche Marke steht, ist der Text nicht veröffentlichungsreif. Offene Rechtsfragen für die externe Prüfung stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`.
+**Status: ENTWURF — in der Anwendung öffentlich einsehbar, keine abschließende Fassung.** Funktion: internes Verzeichnis nach Art. 30 DSGVO; keine Datenschutzinformation nach Art. 13 und kein Vertragsbestandteil. Revision R3.4, Stand 2026-12-22 (R3.3: 2026-12-19, R3.2: 2026-12-11, R3.1: 2026-12-10, R3: 2026-12-09, R2: 2026-11-07). KI-gestützt vorbereiteter Arbeitsentwurf: keine Rechtsberatung, kein Kanzleigutachten, keine anwaltliche Prüfung, keine Rechtsfreigabe. Teil A ist das eigene Verzeichnis des Anbieters (Art. 30 Abs. 1), vervollständigt nach den Betreiberangaben vom 09.12.2026. Das Verzeichnis nach Art. 30 DSGVO ist ein internes Dokument des Anbieters; die Anzeige in der Anwendung ist eine Arbeitsfassung. Eine eckig geklammerte Marke „ZU_KLAEREN“ kennzeichnet nur noch Angaben, die der Betreiber liefern oder entscheiden muss; solange eine solche Marke steht, ist der Text nicht veröffentlichungsreif. Offene Rechtsfragen für die externe Prüfung stehen gesammelt in `docs/legal/RECHTSTEXTE-PRUEFPUNKTE.md`.
 
 Der Anbieter tritt in zwei Rollen auf:
 
@@ -68,7 +68,7 @@ Zuständig für jeden Eintrag ist der Anbieter selbst (natürliche Person); dies
 | **Daten** | Betriebsname, Branche, Bundesland, optional E-Mail, Zeitpunkte, Status; Eingaben von Besuchern im gemeinsamen Demobetrieb |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. b bei natürlichen Personen, sonst lit. f |
 | **Empfänger** | IONOS SE (Hosting; Versand der Mails über das IONOS-Postfach per SMTP, Stand Betriebsunterlagen 03./04.12.2026); Resend nicht eingesetzt |
-| **Löschfrist** | Quelltext: 30 Tage Test plus 90 Tage, danach Löschung; Zweck der 90 Tage: Übernahme in einen Vertrag (AGB § 3 Abs. 4). Selbststart, Registrierung und Demo sind im Quelltext standardmäßig aus; Schalterstand der Produktion am 10.12.2026 (geprüft): Demo an, Selbststart und Registrierung aus; Testbetriebe aus früherem Selbststart noch gespeichert [ZU_KLAEREN: B-08 Speicherdauer der Eingaben im Demobetrieb] |
+| **Löschfrist** | Quelltext: reguläre Testbetriebe 30 Tage Test (nur Grundtarif kostenlos) plus 90 Tage, danach Löschung; Zweck der 90 Tage: Übernahme in einen Vertrag (AGB § 3 Abs. 4). Ausgewählte Pilotbetriebe: 60 Tage kostenlose Pilotphase (Grundtarif, ausgewählte Pakete und Intelligence; AVV vor Echtdaten). Missbrauchsschutz-Vermerke (`testanspruch:` 12 Monate, Nachfasslisten-Kürzel 30 Tage) sind vorläufig. Selbststart, Registrierung und Demo sind im Quelltext standardmäßig aus; Schalterstand der Produktion am 10.12.2026 (geprüft): Demo an, Selbststart und Registrierung aus; Testbetriebe aus früherem Selbststart noch gespeichert [ZU_KLAEREN: B-08 Speicherdauer der Eingaben im Demobetrieb] |
 
 ## A5 Vertrags- und Kundenverwaltung
 
@@ -76,7 +76,7 @@ Zuständig für jeden Eintrag ist der Anbieter selbst (natürliche Person); dies
 |---|---|
 | **Zweck** | Vertragsverwaltung, Großkundenangebote, individuelle Rabatte/Aktionen/KI-Guthaben, Wiedervorlagen, Kundenkommunikation |
 | **Betroffene** | Ansprechpersonen der Kunden und Interessenten |
-| **Daten** | Firma, Anschrift, Ansprechpersonen, Tarif, Preisversion (`2026-12-11` oder opt-in `2026-12-19`), Standorte, Vertragsstatus; in internen Betreibermodulen zusätzlich Großkundenstatus/-notizen (> 500 aktive Mitarbeitende oder > 4 Standorte), Angebots- und Preislistenversionen, Wiedervorlagen, Sonderkonditionen (Prozentnachlass, Freimonate, Aktionspaket, KI-Guthaben, Erweiterung), interne Ablaufhinweise (14/7/1/0 Tage, kein externer E-Mail-Versand) und Audit-Protokoll |
+| **Daten** | Firma, Anschrift, Ansprechpersonen, Tarif, Preisversion (`2026-12-11`, `2026-12-19` oder aktuell `2026-12-21`), Standorte, Vertragsstatus; in internen Betreibermodulen zusätzlich Großkundenstatus/-notizen (ab 501 aktiven Mitarbeitenden im Tarif Individual; unter Altversion `2026-12-19` auch > 4 Standorte), Angebots- und Preislistenversionen, Wiedervorlagen, Sonderkonditionen (Prozentnachlass, Freimonate, Aktionspaket, KI-Guthaben, Erweiterung), interne Ablaufhinweise (14/7/1/0 Tage, kein externer E-Mail-Versand) und Audit-Protokoll |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. b oder lit. f |
 | **Empfänger** | keine externe Kundenverwaltungssoftware (Betreiberangabe 09.12.2026; interne Verwaltung ausschließlich in der Anwendung für den Betreiber); [ZU_KLAEREN: B-05 Steuerberatung] |
 | **Löschfrist** | Vertragsende plus gesetzliche Fristen; siehe A6 |
@@ -122,7 +122,7 @@ Verantwortliche: die jeweiligen Kunden. Derzeit gibt es keine Kunden (kein Kunde
 
 | | |
 |---|---|
-| **Kategorien der Verarbeitung** | Speichern, Auslesen, Verändern, Auswerten, Exportieren, Löschen; optional kundengenehmigter Einrichtungszugriff (`server/funktionen/einrichtungszugriff.mjs`: Entwurfs-Upload CSV/JSON max. 2 MB / 5.000 Zeilen, Rollenentwurf, Konflikt-/Dublettenprüfung, max. 4 Stunden ab Genehmigung, atomares Ende bei Übergabe oder Widerruf, unveränderliches Audit-Protokoll) |
+| **Kategorien der Verarbeitung** | Speichern, Auslesen, Verändern, Auswerten, Exportieren, Löschen; optional kundengenehmigter Einrichtungszugriff (`server/funktionen/einrichtungszugriff.mjs`: Entwurfs-Upload CSV/JSON max. 2 MB / 5.000 Zeilen, Rollenentwurf, Konflikt-/Dublettenprüfung, max. 4 Stunden ab Genehmigung, atomares Ende bei Übergabe oder Widerruf, unveränderliches Audit-Protokoll); ein weitergehender zeitlich begrenzter Support-Lesezugriff und erweiterter Mitbestimmungs-Workflow sind im aktuellen Quellstand noch nicht enthalten; Änderungsübersicht (`server/lib/aenderungsstand.mjs`, 60 Tage) |
 | **Datenkategorien** | Stamm-, Vertrags-, Planungs-, Qualifikations- und Schutzdaten laut AVV § 2 |
 | **Besondere Kategorien** | möglich (Abwesenheitsgründe, Schutzangaben), je Kunde zu klären |
 | **Unterauftrag, Drittland** | IONOS SE und Arsys Internet S.L.U. laut Anlage 2 des AVV; Drittland keines belegt (Support- und Konzernzugriffe von IONOS: siehe A1) |
@@ -153,7 +153,7 @@ Verantwortliche: die jeweiligen Kunden. Derzeit gibt es keine Kunden (kein Kunde
 
 ## B5 KI-gestützte Funktionen
 
-Keine Live-Verarbeitung. Eintrag erst nach Betreiberfreigabe und Aktualisierung von AVV Anlage 2 (siehe `ki-verordnung-intelligence.md`).
+Keine Live-Verarbeitung (`apiBudget: null`). Zielvorgabe für eine künftige Produktivschaltung: max. 7 Tage anbieterseitige Speicherfrist (bevorzugt ZDR 0 Tage), Tag-6-Erinnerung, Tag-7-Auto-Pause sowie Namenspolitik unter Ausschluss von Gesundheits-, Diagnose- und Bankdaten. Eintrag erst nach Betreiberfreigabe, Rechtsprüfung und Aktualisierung von AVV Anlage 2 (siehe `ki-verordnung-intelligence.md`).
 
 ---
 

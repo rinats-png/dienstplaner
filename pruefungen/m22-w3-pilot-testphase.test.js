@@ -533,6 +533,8 @@ describe("W3-Core § 11 D-07 C: Bestandsschutz historischer Versionen & Schutzgr
     expect(sha256(PREISVERSIONEN[PREISVERSION_1211])).toBe("ba7126784333e61b81837fab2f8371b5fb606c2f4ab98a5caf34ad0d1b1230d5");
     expect(preisversion(PREISVERSION_1219).tarife.map((t) => t.grund)).toEqual([79, 199, 379]);
     expect(preisversion(PREISVERSION_1219).rabatte.pilot.kostenloseTage).toBe(60);
+    expect(preisversion(V27).rabatte.pilot.kostenloseTage).toBe(60);
+    expect(preisversion(V27).testbetrieb.tage).toBe(30);
 
     const legacy = preisRechnen(PREISVERSION_1219, {
       tarif: "basis",

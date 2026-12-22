@@ -38,12 +38,14 @@ describe("T-02: AVV Anlage 1", () => {
     expect(avv).not.toMatch(/acht Rollen/);
   });
 
-  it("der Zweite-Faktor-Satz nennt Betreiber und Verwalter und schließt Kundenzugänge ausdrücklich aus", () => {
+  it("der Zweite-Faktor-Satz nennt Betreiber/Verwalter (Pflicht), Kundenrollen mit erweiterten Rechten (optional) und Beschäftigte/BR (keinen)", () => {
     const zeile = avv.split("\n").find((z) => z.includes("Zweiter Faktor (TOTP)"));
     expect(zeile).toBeTruthy();
     expect(zeile).toMatch(/Betreiberzugänge/);
     expect(zeile).toMatch(/Verwalterschlüssel/);
-    expect(zeile).toMatch(/Zugänge der Kunden[\s\S]*keinen zweiten Faktor/);
+    expect(zeile).toMatch(/optionaler zweiter Faktor/);
+    expect(zeile).toMatch(/CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT=1/);
+    expect(zeile).toMatch(/Beschäftigten- und Betriebsratszugänge[\s\S]*keinen zweiten Faktor/);
     expect(avv).not.toMatch(/Faktor[^.]*für alle Zugänge/);
   });
 
