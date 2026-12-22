@@ -333,6 +333,14 @@ Schalter gelten nur bei genau `true`. Ausnahmen lesen eine andere Werteform. Die
 | `CENTRIC_PUSH_ANMELDUNG_SPERRE` | unbelegt, leer oder false = erlaubt; jede andere Angabe sperrt neue Push-Anmeldungen (Vorgabe erlaubt) |
 | `CENTRIC_PUSH_ZUSTELLUNG_SPERRE` | unbelegt, leer oder false = aktiv; jede andere Angabe sperrt die Push-Zustellung und neue Anmeldungen (Vorgabe aktiv) |
 
+### Weitere Produkt- und Sicherheitsschalter (M22)
+
+| Variable | Bedeutung | Vorgabe |
+|---|---|---|
+| `CENTRIC_BETREIBER_WR4_FREIGABE` | genau `1` (getrimmt) aktiviert WR-4-Zweitfreigabe für Betreiber-2FA-Wiederherstellung (§ 20) | aus (erst nach Benennung der Zweitperson / BE-06) |
+| `CENTRIC_MITBESTIMMUNG_WORKFLOW` | genau `true` aktiviert den BR/PR/MAV-Mitbestimmungs-Workflow (W8, § 9 D-04) | aus (`false`) |
+| `CENTRIC_TARIFDURCHSETZUNG` | `protokoll` (Shadow-Mode: nur Header `x-centric-tarif-pruefung: waere-blockiert`) oder `strikt` (`403`) | `protokoll` |
+
 ### Überwachung (WP-05, [BETRIEB-UEBERWACHUNG.md](BETRIEB-UEBERWACHUNG.md))
 
 | Variable | Bedeutung | Vorgabe | Vorlage |
