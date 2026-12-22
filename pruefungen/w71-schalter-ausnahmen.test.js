@@ -14,6 +14,7 @@ const lies = (rel) => fs.readFileSync(path.join(WURZEL, rel), "utf8");
 const GEPINNT = [
   "CENTRIC_AUFRAEUMEN",
   "CENTRIC_BESTAND_FENSTER",                 // § 7.1 (Entscheidung 19.12.2026): Vorgabe an, nur aus schaltet ab
+  "CENTRIC_BETREIBER_WR4_FREIGABE",          // § 20 (W13): WR-4-Zweitfreigabe nur bei genau 1 (getrimmt)
   "CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT",
   "CENTRIC_DATENSCHUTZLAUF",
   "CENTRIC_GUTACHTEN_AN",

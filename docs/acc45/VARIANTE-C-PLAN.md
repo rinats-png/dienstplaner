@@ -366,7 +366,7 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
 - **R, Rahmen** (kein Datenumfang): `absageText`, `betriebstag`, `darf`, `eintragFestFehler`, `heuteBerlin`,
   `inHaeppchen`, `loeschwegKontrolliertAn`, `nachgeben`, `personalnummerText`, `planNachtragAn`, `protokoll`,
   `schichtmodellWirkungWirksam`, `schreibumfang`, `letzteSpeicherung` (Antworttext), `sperreAntwort`, `unterRaumsperre`, `vollsichtSchichtmodelle`,
-  `vorgangAusKopf`, `zuVielAntwort`; seit C2 `c2Rueckfall` (Kernänderung → Stufe 1), `protokollDirekt` und `cFreigeben`
+  `vorgangAusKopf`, `zuVielAntwort`, `tarifAntwortAus` (M22 W4+W5: HTTP-Antwort aus Tarifprüfung); seit C2 `c2Rueckfall` (Kernänderung → Stufe 1), `protokollDirekt` und `cFreigeben`
   (Protokollzeilen des Versuchs auf der Auswahl warten bis zum Schreiben bzw. zur Antwort).
 - **A, Ablage** (in C ersetzt oder auf die Auswahl beschränkt): `anfrageMerken`, `anfragePruefen`,
   `bestandLesenStreng` (→ `bestandLesenAuswahlStreng`), `bestandSchreiben` (→ `teileSchreiben` mit Parität),
@@ -384,7 +384,8 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
   `modulProtokollZeilen`, `neueBetriebsKennungen`, `personalnummerFristNeu`, `personalnummerKonflikt`,
   `personalnummerVerlaufVoll`, `paketKuendigungenFehler` (W26-CANCEL: prüft `preisgestaltung.paketKuendigungen` auf dem Mandantenkern), `rechnungenPruefen`, `schichtzuordnungProtokollZeilen`, `startsaldoEintragProtokollZeilen` (nur Protokollzeilen aus
   `personen[].startsaldo`, schreibt nichts in den Bestand), `startsaldoProtokollZeilen`,
-  `uebertragProtokollZeilen`, `vertretungArtProtokollZeilen`, `kontobuchungProtokollZeilen`.
+  `uebertragProtokollZeilen`, `vertretungArtProtokollZeilen`, `kontobuchungProtokollZeilen`,
+  `kiSteuerungNurEntfernt`, `listeNurEntfernt`, `tarifZugriffListePruefen` (M22 W4+W5: reine Kern-/Tarifprüfungen).
 - **M, Monatsdaten der Änderung** (Auswahl, I4): `abschlussWiderspruch`, `abweichungenTeilrollen`,
   `aenderungAusserhalbFenster`, `anonymeKennungen`, `beruehrteVersionenSchritte`, `direkteAenderungGesperrt`,
   `erfassungPauseFehlerSchritte`, `erfassungZweiterAbschnittFehlerSchritte`, `kalendertagFehlerSchritte`, `nachtraegeKuerzen`, `nachtragFormFehler`,

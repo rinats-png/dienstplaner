@@ -256,7 +256,7 @@ describe("Zähler-Speicher: Credits, Kosten und Migration der Altzähler", () =>
     expect(roh.v).toBe(2);
     const st = await z.laden();
     expect(st.betriebe[B]).toMatchObject({ creditsMonat: 8, creditsTag: 8, kostenMonat: 400 });
-    expect(st.gesamt).toEqual({ tag: "2026-11-15", credits: 8 });
+    expect(st.gesamt).toEqual({ tag: "2026-11-15", credits: 8, kostenTag: 400 });
     expect((await s.get(ROLLUP_SCHLUESSEL)).v).toBe(2);
   });
   it("ungültige Ereignisse (IE-Feld bei v2, Bruchzahlen, zu große Werte) werden abgelehnt", async () => {
@@ -273,7 +273,7 @@ describe("Zähler-Speicher: Credits, Kosten und Migration der Altzähler", () =>
     const z = erzeugeZaehlerSpeicher({ store: s, unterSperre: ohneSperre });
     const st = await z.laden();
     expect(st.betriebe[B]).toMatchObject({ creditsMonat: 14, creditsTag: 5, kostenMonat: 0 });
-    expect(st.gesamt).toEqual({ tag: "2026-11-15", credits: 5 });
+    expect(st.gesamt).toEqual({ tag: "2026-11-15", credits: 5, kostenTag: 0 });
     const roll = await s.get(ROLLUP_SCHLUESSEL);
     expect(roll.v).toBe(2);
     expect(JSON.stringify(roll)).not.toMatch(/"ie/);

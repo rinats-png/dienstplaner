@@ -308,7 +308,7 @@ describe("W13 § 20 WR-4: Zweitfreigabe Betreiber-Wiederherstellung", () => {
       body: JSON.stringify({ zugangscode: code, zweifaktorAktion: "beginnen" }),
     }), {});
     const begJson = await beg.json();
-    const tCode = hotp(base32Dekodieren(begJson.geheimnis), schrittZu(Date.now()));
+    const tCode = hotp(base32Dekodieren(begJson.geheimnis), schrittZu(Date.now())); // zeit-ok: Live-TOTP-Code gegen reale Server-Systemuhr
     const best = await datenHandler(new Request("http://127.0.0.1:3000/api/anmelden", {
       method: "POST",
       headers: { host: "127.0.0.1:3000", origin: "http://127.0.0.1:3000", "content-type": "application/json", "x-forwarded-for": "10.99.0.2" },

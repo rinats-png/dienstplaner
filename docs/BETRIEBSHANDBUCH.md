@@ -328,6 +328,7 @@ Schalter gelten nur bei genau `true`. Ausnahmen lesen eine andere Werteform. Die
 | `CENTRIC_KLAERUNGSBERICHT` | an | aus (Vorgabe an; nur aus schaltet ab) |
 | `CENTRIC_ZWEIFAKTOR_PFLICHT` | genau 1 (getrimmt; sonst aus, in der Produktion immer an) |
 | `CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT` | genau 1 (getrimmt; sonst aus) |
+| `CENTRIC_BETREIBER_WR4_FREIGABE` | genau 1 (getrimmt; sonst aus) |
 | `CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT` | genau 1 (getrimmt; sonst aus) |
 | `CENTRIC_ZEITMODELL` | genau 2 (ohne Leerzeichen; sonst Zeitmodell 1, Vorgabe aus) |
 | `CENTRIC_PUSH_ANMELDUNG_SPERRE` | unbelegt, leer oder false = erlaubt; jede andere Angabe sperrt neue Push-Anmeldungen (Vorgabe erlaubt) |
@@ -337,7 +338,6 @@ Schalter gelten nur bei genau `true`. Ausnahmen lesen eine andere Werteform. Die
 
 | Variable | Bedeutung | Vorgabe |
 |---|---|---|
-| `CENTRIC_BETREIBER_WR4_FREIGABE` | genau `1` (getrimmt) aktiviert WR-4-Zweitfreigabe für Betreiber-2FA-Wiederherstellung (§ 20) | aus (erst nach Benennung der Zweitperson / BE-06) |
 | `CENTRIC_MITBESTIMMUNG_WORKFLOW` | genau `true` aktiviert den BR/PR/MAV-Mitbestimmungs-Workflow (W8, § 9 D-04) | aus (`false`) |
 | `CENTRIC_TARIFDURCHSETZUNG` | `protokoll` (Shadow-Mode: nur Header `x-centric-tarif-pruefung: waere-blockiert`) oder `strikt` (`403`) | `protokoll` |
 

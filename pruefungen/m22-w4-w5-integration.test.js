@@ -408,7 +408,7 @@ describe("daten.mjs & planer-auto.mjs — Shadow-Mode (protokoll) vs. strikt (40
     expect(rStrikt.status, rStrikt.roh).toBe(403);
     expect(rStrikt.code).toBe(TARIF_FEHLERCODES.NICHT_ENTHALTEN);
     expect(rStrikt.ok).toBe(false);
-    expect(rStrikt.roh).not.toContain("m1");
+    expect(rStrikt.roh).not.toContain("m1"); // kollision-ok: fester Testschlüssel-Vergleich auf striktem Fehlerobjekt
 
     // "strikt": echtes serverseitiges Entfernen bleibt erlaubt
     const b3 = JSON.parse(JSON.stringify(g2.bestand));

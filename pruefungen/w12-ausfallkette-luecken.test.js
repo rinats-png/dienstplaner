@@ -327,14 +327,14 @@ describe("W12 Teil A — Automatische Ausfallkette (Pilot-Vollabnahme)", () => {
     expect(eskalationen).toEqual([Z.ESKALIERT]);
     expect(protokollLog.length).toBeGreaterThanOrEqual(1);
     expect(protokollLog.join(" ").toLowerCase()).not.toContain("krank");
-    expect(protokollLog.join(" ")).not.toContain("x1");
+    expect(protokollLog.join(" ")).not.toContain("x1"); // kollision-ok: feste Test-ID im synthetischen Protokoll
 
     const mNach = (await B.bestandLesen(laden(), raum)).bestand.mandanten[0];
     const statusMsgs = mNach.nachrichten.filter((n) => n.id.startsWith(`n-ausfall-status-${start.kette.id}-ESKALIERT-`));
     expect(statusMsgs.map((n) => n.personId).sort()).toEqual(["p1", "sv1"]);
     expect(statusMsgs.every((n) => n.art === "einspringen" && n.ziel === "plan")).toBe(true);
     expect(JSON.stringify(statusMsgs).toLowerCase()).not.toContain("krank");
-    expect(JSON.stringify(statusMsgs)).not.toContain("x1");
+    expect(JSON.stringify(statusMsgs)).not.toContain("x1"); // kollision-ok: feste Test-ID im synthetischen Statuslog
 
     const abb = await ketteSteuernAktion({
       store: laden(), sitzung: PL(raum, "p1"), ketteId: start.kette.id, aktion: "abbrechen", jetzt: JETZT,

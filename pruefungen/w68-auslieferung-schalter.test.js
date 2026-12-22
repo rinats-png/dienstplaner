@@ -108,7 +108,7 @@ describe("W68 Schalter der Auslieferung", () => {
     const an = getter.filter(([, f]) => f() !== false).map(([k]) => k);
     /* Ausnahmen (Betreiberentscheidungen 12.12.2026 & Final Release 19.12.2026, RELEASE-SCHALTER.json standard-an):
        nur explizites „aus“ schaltet ab; Stichtag-/Freigabelisten bleiben fail-closed. */
-    expect(an).toEqual(["zugangZweiteLeitungAn", "kiBetriebsratPauseAn", "klaerungsfristAn", "klaerungsberichtAn",
+    expect(an).toEqual(["zugangZweiteLeitungAn", "kiBetriebsratPauseAn", "gutachtenSchalterAn", "klaerungsfristAn", "klaerungsberichtAn",
       "bestandFensterAn", "schichtmodellWirkungAn", "kalenderUmstellungAn"]);
     expect(s.lohnStichtagRoh()).toBe(null);
   });

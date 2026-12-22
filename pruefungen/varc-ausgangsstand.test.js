@@ -110,7 +110,8 @@ const KETTE = Object.freeze({
   loeschlaufVorbereiten: "L", nachweiseFaellig: "L", ohneWirkung: "L", standortLoeschen: "L", stichtage: "L",
   /* Helfer aus daten.mjs selbst (oberste Ebene und Hüllen im Handler); Inhalt transitiv NICHT verfolgt */
   altZu: "K", antwort: "R", entscheidetKorrekturen: "L", entscheidetL: "L", entscheidetSE: "L", finde: "L", gestaltVorab: "K",
-  groesseMerken: "R", sicherungenAusduennen: "A", sichtbarIn: "M", sitzungEntscheidetAlt: "L",
+  groesseMerken: "R", kiSteuerungNurEntfernt: "K", listeNurEntfernt: "K", sicherungenAusduennen: "A", sichtbarIn: "M",
+  sitzungEntscheidetAlt: "L", tarifAntwortAus: "R", tarifZugriffListePruefen: "K",
 });
 
 /** Die Kette von daten.mjs: vom Eintritt in die Raumsperre des Schreibwegs bis zu ihrem Ergebnis. */

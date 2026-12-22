@@ -699,6 +699,19 @@
     "CENTRIC_AUSFALLKETTE_TAKT_MS": {
       "klasse": "konfiguration",
       "quelle": "server/lib/ausfallkette.mjs, server.mjs (P0-C: Prüftakt des Ausfallkette-Workers in ms; wirkt nur im QA-Modus CENTRIC_QA_MODUS=1, geklemmt auf 200..30000 ms, Vorgabe 500 ms, sonst fest 30000 ms; Alt-Fallback AUSFALLKETTE_TAKT_MS nur bei ungesetztem CENTRIC_AUSFALLKETTE_TAKT_MS)"
+    },
+    "CENTRIC_BETREIBER_WR4_FREIGABE": {
+      "klasse": "schalter-aus",
+      "werteform": "genau 1 (getrimmt; sonst aus)",
+      "quelle": "server/lib/betreiber-wiederherstellung.mjs (M22 W13, § 20: WR-4-Zweitfreigabe für Betreiber-2FA-Wiederherstellung; Vorgabe aus, nur exakt 1 aktiviert; erst nach Benennung der Zweitperson / BE-06)"
+    },
+    "CENTRIC_MITBESTIMMUNG_WORKFLOW": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/mitbestimmung-workflow.mjs (M22 W8, § 9 D-04: BR/PR/MAV-Mitbestimmungs-Workflow; Vorgabe false/aus, nur exakt true aktiviert)"
+    },
+    "CENTRIC_TARIFDURCHSETZUNG": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/tarifzugriff.mjs (M22 W4+W5: Durchsetzungsmodus protokoll | strikt; Vorgabe protokoll = Shadow-Mode ohne Blockade, strikt = HTTP 403)"
     }
   }
 }

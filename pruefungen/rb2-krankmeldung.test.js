@@ -211,7 +211,9 @@ describe("B  Kein Leser zählt einen nicht endgültigen Fall", () => {
       "src/ansichten/datenschutz.jsx",
       /* RB-5: leitet die Markierung „Besetzung klärungsbedürftig“ aus offenen Fällen ab — schreibt nichts, zählt
          keinen Fall als Abwesenheit (pruefungen/rb5-klaerung.test.js). */
-      "server/lib/klaerung.mjs"]);
+      "server/lib/klaerung.mjs",
+      /* W13 (§ 19): nennt "krankmeldungen" ausschließlich in GESPERRTE_UMFAENGE zur expliziten Abweisung. */
+      "server/lib/supportzugriff.mjs"]);
     const treffer = [];
     const lauf = async (dir) => {
       for (const e of await readdir(path.join(WURZEL, dir), { withFileTypes: true })) {
