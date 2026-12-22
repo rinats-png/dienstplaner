@@ -463,7 +463,9 @@ export async function preisverwaltungEntwuerfeLesen(store, { sitzung }) {
     return { ok: false, status: 403, code: "FORBIDDEN", fehler: "Unveröffentlichte Preisentwürfe sind vertraulich." };
   }
   const versionen = (await store.get(PREISVERWALTUNG_VERSIONEN_KEY, { type: "json" })) || {};
-  const entwuerfe = Object.values(versionen).filter((v) => v && v.status !== "aktiv" && v.status !== "abgeloest");
+  const entwuerfe = Object.values(versionen).filter(
+    (v) => v && (v.status === "entwurf" || v.status === "in_pruefung" || v.status === "freigegeben" || v.status === "geplant"),
+  );
   return { ok: true, entwuerfe };
 }
 
@@ -493,9 +495,23 @@ export async function kundenOverrideSpeichern(store, {
     return { ok: false, status: faktor.antwort.status, code: "ZWEIFAKTOR_ERFORDERLICH", antwort: faktor.antwort };
   }
   const key = preisverwaltungVertragKey(raum, mandantId);
-  const bisher = (await store.get(key, { type: "json" })) || { format: 1, raum, mandantId, aktuell: null, historie: [] };
+  const bisherRoh = await store.get(key, { type: "json" });
+  const bisher = bisherRoh === null || bisherRoh === undefined
+    ? { format: 1, raum, mandantId, aktuell: null, historie: [] }
+    : bisherRoh;
   if (!istObjekt(bisher) || !Array.isArray(bisher.historie)) {
     throw new Error("Vertrags-Historienkette ist beschädigt (fail-closed).");
+  }
+  const globalHistRoh = await store.get(PREISVERWALTUNG_HISTORIE_KEY, { type: "json" });
+  if (globalHistRoh !== null && globalHistRoh !== undefined) {
+    const globalCheck = preisverwaltungHistoriePruefen(globalHistRoh);
+    if (!globalCheck.ok) {
+      throw new Error(
+        globalCheck.fehlerIndex === -1
+          ? "Audit-Kette ist beschädigt (fail-closed)."
+          : `Audit-Kette ist beschädigt an Eintrag ${globalCheck.fehlerIndex} (fail-closed).`,
+      );
+    }
   }
   if (Array.isArray(bisher.historie) && bisher.historie.length) {
     let erwartetVorher = "0".repeat(64);
@@ -525,7 +541,25 @@ export async function kundenOverrideSpeichern(store, {
     historie: [...(Array.isArray(bisher.historie) ? bisher.historie : []), { ...histSatz, hash }],
   };
   await store.setJSON(key, neu);
-  await historieAnhaengen(store, "kunden_override_gespeichert", { raum, mandantId, bearbeiter }, jetzt);
+  try {
+    await historieAnhaengen(store, "kunden_override_gespeichert", { raum, mandantId, bearbeiter }, jetzt);
+  } catch (err) {
+    try {
+      if (bisherRoh !== null && bisherRoh !== undefined) {
+        await store.setJSON(key, bisherRoh);
+      } else {
+        await store.delete(key);
+      }
+    } catch (rollbackErr) {
+      const prim = err instanceof Error ? err.message : String(err);
+      const rb = rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr);
+      throw new AggregateError(
+        [err, rollbackErr],
+        `Audit-Kette fehlgeschlagen (${prim}); Rollback von ${key} ebenfalls fehlgeschlagen (${rb}) — manuelle Konsistenzprüfung erforderlich.`,
+      );
+    }
+    throw err;
+  }
   return { ok: true, vertrag: neu };
 }
 

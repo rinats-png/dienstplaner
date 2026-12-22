@@ -25,6 +25,7 @@ import {
   PREISVERWALTUNG_VERSIONEN_KEY,
   PREISVERWALTUNG_HISTORIE_KEY,
   kundenOverrideSpeichern,
+  preisverwaltungEntwuerfeLesen,
   preisverwaltungHistoriePruefen,
   preisverwaltungVertragKey,
 } from "../server/lib/preisverwaltung.mjs";
@@ -214,6 +215,151 @@ describe("P27-2 Architektur- & Sicherheits-Invarianten", () => {
       sitzung: BETREIBER_FRISCH,
       faktorPruefFn: async () => ({ aktiv: true }),
     })).rejects.toThrow(/beschädigt/);
+  });
+
+  it("P27-4: kundenOverrideSpeichern prüft globale Audit-Kette vorab & rollt key sicher zurück (inkl. Doppel-Fehler)", async () => {
+    const key = preisverwaltungVertragKey("haupt", "m-atom");
+    /* Fall 1a: Korrupter Hash in globaler Historie (key fehlt) */
+    const stKorrupt = memStore();
+    await stKorrupt.setJSON(PREISVERWALTUNG_HISTORIE_KEY, [{ nr: 1, hash: "falsch", vorher: "0".repeat(64) }]);
+    await expect(kundenOverrideSpeichern(stKorrupt, {
+      raum: "haupt",
+      mandantId: "m-atom",
+      override: { festpreis: 120, begruendung: "Darf nicht schreiben" },
+      sitzung: BETREIBER_FRISCH,
+      faktorPruefFn: async () => ({ aktiv: true }),
+    })).rejects.toThrow(/Audit-Kette/);
+    expect(await stKorrupt.get(key)).toBeNull();
+
+    /* Fall 1b: Nicht-Array globale Historie (fehlerIndex === -1) lässt bestehenden key unverändert */
+    const stNichtArray = memStore();
+    const okVor = await kundenOverrideSpeichern(stNichtArray, {
+      raum: "haupt",
+      mandantId: "m-atom",
+      override: { festpreis: 180, begruendung: "Bestand" },
+      sitzung: BETREIBER_FRISCH,
+      faktorPruefFn: async () => ({ aktiv: true }),
+    });
+    expect(okVor.ok).toBe(true);
+    const bestandSnapshot = await stNichtArray.get(key);
+    await stNichtArray.setJSON(PREISVERWALTUNG_HISTORIE_KEY, "kaputt");
+    await expect(kundenOverrideSpeichern(stNichtArray, {
+      raum: "haupt",
+      mandantId: "m-atom",
+      override: { festpreis: 220, begruendung: "Darf Bestand nicht ändern" },
+      sitzung: BETREIBER_FRISCH,
+      faktorPruefFn: async () => ({ aktiv: true }),
+    })).rejects.toThrow(/Audit-Kette/);
+    expect(await stNichtArray.get(key)).toEqual(bestandSnapshot);
+
+    /* Fall 2a: Neuer Vertrag (key fehlte vorher) wird bei Schreibfehler auf globaler Historie per delete() entfernt */
+    const basisNeu = memStore();
+    const neuCalls = [];
+    const failingNeu = {
+      ...basisNeu,
+      async setJSON(k, v) {
+        neuCalls.push(`set:${k}`);
+        if (k === PREISVERWALTUNG_HISTORIE_KEY) throw new Error("Disk full simulation");
+        return basisNeu.setJSON(k, v);
+      },
+      async delete(k) {
+        neuCalls.push(`del:${k}`);
+        return basisNeu.delete(k);
+      },
+    };
+    await expect(kundenOverrideSpeichern(failingNeu, {
+      raum: "haupt",
+      mandantId: "m-atom",
+      override: { festpreis: 150, begruendung: "Rollback neu" },
+      sitzung: BETREIBER_FRISCH,
+      faktorPruefFn: async () => ({ aktiv: true }),
+    })).rejects.toThrow(/Disk full simulation/);
+    expect(neuCalls).toEqual([`set:${key}`, `set:${PREISVERWALTUNG_HISTORIE_KEY}`, `del:${key}`]);
+    expect(await basisNeu.get(key)).toBeNull();
+
+    /* Fall 2b: Bestehender Vertrag wird bei Schreibfehler auf globaler Historie exakt wiederhergestellt */
+    const basisAlt = memStore();
+    const okErst = await kundenOverrideSpeichern(basisAlt, {
+      raum: "haupt",
+      mandantId: "m-atom",
+      override: { festpreis: 200, begruendung: "Ausgangsstand" },
+      sitzung: BETREIBER_FRISCH,
+      faktorPruefFn: async () => ({ aktiv: true }),
+    });
+    expect(okErst.ok).toBe(true);
+    const snapshotAlt = await basisAlt.get(key);
+    const altCalls = [];
+    const failingAlt = {
+      ...basisAlt,
+      async setJSON(k, v) {
+        altCalls.push(`set:${k}`);
+        if (k === PREISVERWALTUNG_HISTORIE_KEY) throw new Error("Audit write failed");
+        return basisAlt.setJSON(k, v);
+      },
+    };
+    await expect(kundenOverrideSpeichern(failingAlt, {
+      raum: "haupt",
+      mandantId: "m-atom",
+      override: { festpreis: 999, begruendung: "Muss zurückgerollt werden" },
+      sitzung: BETREIBER_FRISCH,
+      faktorPruefFn: async () => ({ aktiv: true }),
+    })).rejects.toThrow(/Audit write failed/);
+    expect(altCalls).toEqual([`set:${key}`, `set:${PREISVERWALTUNG_HISTORIE_KEY}`, `set:${key}`]);
+    expect(await basisAlt.get(key)).toEqual(snapshotAlt);
+
+    /* Fall 2c: Wenn Rollback selbst fehlschlägt, bleiben beide Fehler im AggregateError erhalten */
+    const basisDoppel = memStore();
+    const failingDoppel = {
+      ...basisDoppel,
+      async setJSON(k, v) {
+        if (k === PREISVERWALTUNG_HISTORIE_KEY) throw new Error("ENOSPC audit");
+        return basisDoppel.setJSON(k, v);
+      },
+      async delete() {
+        throw new Error("EROFS rollback");
+      },
+    };
+    let caught = null;
+    try {
+      await kundenOverrideSpeichern(failingDoppel, {
+        raum: "haupt",
+        mandantId: "m-atom",
+        override: { festpreis: 333, begruendung: "Doppel-Fehler" },
+        sitzung: BETREIBER_FRISCH,
+        faktorPruefFn: async () => ({ aktiv: true }),
+      });
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(AggregateError);
+    expect(caught.message).toMatch(/ENOSPC audit/);
+    expect(caught.message).toMatch(/EROFS rollback/);
+    expect(caught.errors).toHaveLength(2);
+  });
+
+  it("P27-4: preisverwaltungEntwuerfeLesen nutzt Allowlist ohne archiviert; /uebersicht behält archiviert in versionen", async () => {
+    const st = memStore();
+    await st.setJSON(PREISVERWALTUNG_VERSIONEN_KEY, {
+      v1: { id: "v1", status: "entwurf" },
+      v2: { id: "v2", status: "in_pruefung" },
+      v3: { id: "v3", status: "freigegeben" },
+      v4: { id: "v4", status: "geplant" },
+      v5: { id: "v5", status: "aktiv" },
+      v6: { id: "v6", status: "abgeloest" },
+      v7: { id: "v7", status: "archiviert" },
+      v8: { id: "v8", status: "unbekannt" },
+    });
+    const res = await preisverwaltungEntwuerfeLesen(st, { sitzung: BETREIBER_FRISCH });
+    expect(res.ok).toBe(true);
+    expect(res.entwuerfe.map((v) => v.id).sort()).toEqual(["v1", "v2", "v3", "v4"]);
+
+    const uebRes = await preisverwaltungBehandeln(reqJson("/api/preisverwaltung/uebersicht"), {
+      store: st, sitzungLesenFn: async () => ({ sitzung: BETREIBER_FRISCH }),
+    });
+    expect(uebRes.status).toBe(200);
+    const ueb = await uebRes.json();
+    expect(ueb.entwuerfe.map((v) => v.id).sort()).toEqual(["v1", "v2", "v3", "v4"]);
+    expect(ueb.versionen.map((v) => v.id)).toContain("v7");
   });
 });
 

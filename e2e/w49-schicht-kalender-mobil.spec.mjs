@@ -683,11 +683,15 @@ for (const profil of PROFILE) {
         expect(altVorIcs).toContain("END:VCALENDAR");
         const altTermine = parseIcsTermine(altVorIcs);
         const heuteTag = heuteBerlin();
-        const dezEntwurf = [...altTermine.entries()].find(([d, t]) => d >= heuteTag && d.startsWith("2026-12-") && t === "Plan noch nicht veröffentlicht");
-        if (heuteTag.startsWith("2026-12-")) {
-          expect(dezEntwurf, "ICS Dez 2026 (unveröffentlicht) schützt Entwurf ab heute").toBeTruthy();
+        const unveroeffEntwurf = [...altTermine.entries()].find(([d, t]) => d > heuteTag && t === "Plan noch nicht veröffentlicht");
+        expect(unveroeffEntwurf, "ICS (unveröffentlicht) schützt Entwurf nach heute").toBeTruthy();
+        if (heuteTag < "2026-12-31") {
+          const dezEntwurf = [...altTermine.entries()].find(([d, t]) => d > heuteTag && d.startsWith("2026-12-") && t === "Plan noch nicht veröffentlicht");
+          expect(dezEntwurf, "ICS Dez 2026 (unveröffentlicht) schützt Entwurf nach heute").toBeTruthy();
         }
-        expect(altTermine.get("2027-01-01"), "ICS Jan 2027 (unveröffentlicht) schützt Entwurf").toBe("Plan noch nicht veröffentlicht");
+        if (heuteTag < "2027-01-01") {
+          expect(altTermine.get("2027-01-01"), "ICS Jan 2027 (unveröffentlicht) schützt Entwurf").toBe("Plan noch nicht veröffentlicht");
+        }
 
         const maToken = await anmelden(maPage, envVor.basis, envVor.zugaenge.ma, "ma");
         const maUmstRes = await fetch(`${envVor.basis}/kalender/umstellung`, {
@@ -728,7 +732,11 @@ for (const profil of PROFILE) {
         const neuIcs = await neuRes.text();
         expect(neuIcs).toContain("BEGIN:VCALENDAR");
         expect(neuIcs).toContain("END:VCALENDAR");
-        expect(parseIcsTermine(neuIcs).get("2027-01-01"), "Neu-ICS Jan 2027 (unveröffentlicht) schützt Entwurf").toBe("Plan noch nicht veröffentlicht");
+        const neuUnveroeff = [...parseIcsTermine(neuIcs).entries()].find(([d, t]) => d > heuteTag && t === "Plan noch nicht veröffentlicht");
+        expect(neuUnveroeff, "Neu-ICS (unveröffentlicht) schützt Entwurf nach heute").toBeTruthy();
+        if (heuteTag < "2027-01-01") {
+          expect(parseIcsTermine(neuIcs).get("2027-01-01"), "Neu-ICS Jan 2027 (unveröffentlicht) schützt Entwurf").toBe("Plan noch nicht veröffentlicht");
+        }
 
         await pruefeKeinUeberlauf(maPage, `Einstellungen MA nach Rotation (${profil.id})`);
         pruefeMaFehler();
