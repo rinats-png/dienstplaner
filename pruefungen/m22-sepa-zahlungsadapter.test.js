@@ -85,8 +85,9 @@ async function aktivesMandatEinrichten(adapter, override = {}) {
   expect(erstellt.ok).toBe(true);
   const aktiviert = await adapter.mandatAktivieren({
     mandatReferenz: erstellt.mandat.mandatReferenz,
-    mandantId: erstellt.mandat.mandatReferenz === "CENTRIC-M-0001" ? "m-alpha" : (override.mandantId || "m-alpha"),
+    mandantId: override.mandantId || "m-alpha",
     aktivierungsDatum: override.aktivierungsDatum || "2026-12-11",
+    gueltigBis: override.gueltigBis ?? null,
     pruefungBestaetigt: true,
     jetztIso: JETZT,
   });
@@ -169,31 +170,69 @@ describe("M22 / BE-01 Zahlungsadapter (anbieterunabhängige Schnittstelle)", () 
       expect(ibanNormalisieren(IBAN_UNGUELTIG)).toBeNull();
       expect(ibanNormalisieren("DE89370400440532013001")).toBeNull();
       expect(ibanNormalisieren("DE893704004405320130")).toBeNull(); // falsche DE-Länge
+      expect(ibanNormalisieren("AT6119043002345732010")).toBeNull(); // falsche AT-Länge
+      expect(ibanNormalisieren("NL91ABNA0417164300")).toBe("NL91ABNA0417164300");
       expect(ibanNormalisieren("nicht-eine-iban")).toBeNull();
       expect(ibanMaskieren(IBAN_UNGUELTIG)).toBeNull();
     });
 
-    it("bereinigt Secrets und Klartext-IBANs rekursiv in Audit-Details", () => {
+    it("bereinigt Secrets, flexible IBAN-Trennzeichen, Zirkel, Tiefe und Date-Objekte in Audit-Details", () => {
+      const zyklus = { name: "wurzel" };
+      zyklus.selbst = zyklus;
+      let tief = { wert: "ende" };
+      for (let i = 0; i < 20; i++) tief = { kind: tief };
+
       const roh = {
         hinweis: `Rückfrage zu Konto ${IBAN_DE_A} bitte prüfen`,
+        doppel: "DE89  3704  0044  0532  0130  00",
+        tab: "DE89\t3704\t0044\t0532\t0130\t00\nZeile2",
+        nbsp: "DE89\u00A03704\u00A00044\u00A00532\u00A00130\u00A000",
+        bindestrich: "DE89-3704-0044-0532-0130-00",
         iban: IBAN_DE_B,
+        kundenIban: "DE89-3704-0044-0532-0130-00",
         bic: "COBADEFFXXX",
+        bicCode: "COBADEFFXXX",
+        swift: "COBADEFF",
         apiKey: "geheim-123",
+        apiSecret: "sec-456",
+        accessToken: "acc-789",
+        refreshToken: "ref-012",
         webhookSecret: "whsec-test",
+        zeitpunkt: new Date("2026-12-22T12:00:00.000Z"),
+        zyklus,
+        tief,
         verschachtelt: { token: "tok_abc", ok: true },
       };
       const sauber = auditDetailsBereinigen(roh);
       const text = JSON.stringify(sauber);
       expect(text).not.toContain(IBAN_DE_A_KOMPAKT);
       expect(text).not.toContain("3704 0044");
+      expect(text).not.toContain("3704-0044");
       expect(text).not.toContain(IBAN_DE_B);
       expect(text).not.toContain("COBADEFFXXX");
+      expect(text).not.toContain("COBADEFF");
       expect(text).not.toContain("geheim-123");
+      expect(text).not.toContain("sec-456");
+      expect(text).not.toContain("acc-789");
+      expect(text).not.toContain("ref-012");
       expect(text).not.toContain("whsec-test");
       expect(text).not.toContain("tok_abc");
       expect(sauber.hinweis).toContain("DE**...3000");
+      expect(sauber.doppel).toBe("DE**...3000");
+      expect(sauber.tab).toBe("DE**...3000 Zeile2");
+      expect(sauber.nbsp).toBe("DE**...3000");
+      expect(sauber.bindestrich).toBe("DE**...3000");
       expect(sauber.iban).toBe("DE**...9890");
+      expect(sauber.kundenIban).toBe("DE**...3000");
       expect(sauber.apiKey).toBe("[ENTFERNT]");
+      expect(sauber.apiSecret).toBe("[ENTFERNT]");
+      expect(sauber.accessToken).toBe("[ENTFERNT]");
+      expect(sauber.refreshToken).toBe("[ENTFERNT]");
+      expect(sauber.bicCode).toBe("[ENTFERNT]");
+      expect(sauber.swift).toBe("[ENTFERNT]");
+      expect(sauber.zeitpunkt).toBe("2026-12-22T12:00:00.000Z");
+      expect(sauber.zyklus.selbst).toBe("[ZIRKEL]");
+      expect(text).toContain("[TIEFE_BEGRENZT]");
       expect(sauber.verschachtelt.ok).toBe(true);
     });
   });
@@ -216,6 +255,7 @@ describe("M22 / BE-01 Zahlungsadapter (anbieterunabhängige Schnittstelle)", () 
       expect(m1.mandat.status).toBe("entwurf");
       expect(m1.mandat.ibanMaskiert).toBe("DE**...3000");
       expect(m1.mandat.iban).toBeUndefined();
+      expect(m1.mandat.ibanPruefsumme).toBeUndefined();
       expect(m1.mandat.bic).toBeUndefined();
 
       // Duplikat abgelehnt
@@ -267,6 +307,8 @@ describe("M22 / BE-01 Zahlungsadapter (anbieterunabhängige Schnittstelle)", () 
       });
       expect(aktiv.ok).toBe(true);
       expect(aktiv.mandat.status).toBe("aktiv");
+      // Vor Aktivierungsdatum nicht einzugsfähig (MEDIUM #5)
+      expect((await adapter.mandatPruefen({ mandatReferenz: "MND-CORE-01", mandantId: "m-alpha", stichtag: "2026-12-10" })).gueltig).toBe(false);
       expect((await adapter.mandatPruefen({ mandatReferenz: "MND-CORE-01", mandantId: "m-alpha", stichtag: "2026-12-15" })).gueltig).toBe(true);
       expect((await adapter.mandatPruefen({ mandatReferenz: "MND-CORE-01", mandantId: "m-alpha", stichtag: "2028-01-01" })).gueltig).toBe(false);
 
@@ -356,6 +398,42 @@ describe("M22 / BE-01 Zahlungsadapter (anbieterunabhängige Schnittstelle)", () 
         jetztIso: JETZT,
       });
       expect(ibanRef.code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
+
+      // MEDIUM #3: Klartext-IBAN als mandatReferenz wird abgewiesen
+      const ibanAlsMandatRef = await adapter.mandatErstellen({
+        mandantId: "m-alpha",
+        mandatReferenz: IBAN_DE_A,
+        zeichnungsDatum: "2026-12-10",
+        kontoinhaber: "Test",
+        iban: IBAN_DE_B,
+        jetztIso: JETZT,
+      });
+      expect(ibanAlsMandatRef.code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
+      expect(ibanAlsMandatRef.fehler).not.toContain(IBAN_DE_A_KOMPAKT);
+
+      // Minor: Nicht-String-Typen werden fail-closed abgewiesen (kein String()-Zwang)
+      const bicObj = await adapter.mandatErstellen({
+        mandantId: "m-alpha",
+        mandatReferenz: "MND-BAD-5",
+        zeichnungsDatum: "2026-12-10",
+        kontoinhaber: "Test",
+        iban: IBAN_DE_A,
+        bic: 12345,
+        jetztIso: JETZT,
+      });
+      expect(bicObj.code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
+
+      // MEDIUM #2: Steuerzeichen (\t/\n/\r) in kontoreferenz / grund abgelehnt
+      const tabRef = await adapter.mandatErstellen({
+        mandantId: "m-alpha",
+        mandatReferenz: "MND-BAD-6",
+        zeichnungsDatum: "2026-12-10",
+        kontoinhaber: "Test",
+        iban: IBAN_DE_A,
+        kontoreferenz: "tresor\t1",
+        jetztIso: JETZT,
+      });
+      expect(tabRef.code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
     });
   });
 
@@ -492,6 +570,96 @@ describe("M22 / BE-01 Zahlungsadapter (anbieterunabhängige Schnittstelle)", () 
       // Gleicher Idempotenzschlüssel mit geändertem Betrag -> Konflikt
       const eKonflikt = await adapter.einzugAnstossen({ ...einzugEingabe, betragCent: 29632 });
       expect(eKonflikt.code).toBe(ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT);
+
+      // MEDIUM #4: Anderer Idempotenzschlüssel darf aktive vorabankuenigungId / endeZuEndeId nicht doppelt einziehen
+      const doppelVorab = await adapter.einzugAnstossen({
+        ...einzugEingabe,
+        idempotenzSchluessel: "idem-anderer-key-001",
+        endeZuEndeId: "E2E-RE-2027-001-NEU",
+      });
+      expect(doppelVorab.code).toBe(ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT);
+
+      const pnZweite = await adapter.vorabankuenigungErstellen({
+        vorabankuenigungId: "PN-001-B",
+        mandatReferenz: "CENTRIC-M-0001",
+        mandantId: "m-alpha",
+        rechnungsNummer: "RE-2027-001",
+        betragCent: 29631,
+        versandDatum: "2026-12-22",
+        faelligkeitsDatum: "2027-01-05",
+        jetztIso: JETZT,
+      });
+      expect(pnZweite.ok).toBe(true);
+      const doppelE2e = await adapter.einzugAnstossen({
+        ...einzugEingabe,
+        idempotenzSchluessel: "idem-anderer-e2e-002",
+        vorabankuenigungId: "PN-001-B",
+        endeZuEndeId: "e2e-re-2027-001",
+      });
+      expect(doppelE2e.code).toBe(ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT);
+    });
+
+    it("blockiert Vorabankündigung & Einzug, wenn Mandat vor Fälligkeit abläuft (MEDIUM #5) und erlaubt Retry nach fehlgeschlagen", async () => {
+      const adapter = adapterNeu();
+      await aktivesMandatEinrichten(adapter, { gueltigBis: "2027-01-02" });
+
+      const vorabNachAblauf = await adapter.vorabankuenigungErstellen({
+        vorabankuenigungId: "PN-EXP-1",
+        mandatReferenz: "CENTRIC-M-0001",
+        mandantId: "m-alpha",
+        rechnungsNummer: "RE-2027-EXP",
+        betragCent: 10000,
+        versandDatum: "2026-12-20",
+        faelligkeitsDatum: "2027-01-05",
+        jetztIso: JETZT,
+      });
+      expect(vorabNachAblauf.code).toBe(ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV);
+
+      // Neues Mandat ohne Ablauf: Einzug -> fehlgeschlagen -> Neu-Einreichung erlaubt
+      const adapter2 = adapterNeu();
+      await aktivesMandatEinrichten(adapter2);
+      await adapter2.vorabankuenigungErstellen({
+        vorabankuenigungId: "PN-RETRY-1",
+        mandatReferenz: "CENTRIC-M-0001",
+        mandantId: "m-alpha",
+        rechnungsNummer: "RE-2027-RET",
+        betragCent: 10000,
+        versandDatum: "2026-12-22",
+        faelligkeitsDatum: "2027-01-05",
+        jetztIso: JETZT,
+      });
+      const erst = await adapter2.einzugAnstossen({
+        idempotenzSchluessel: "idem-retry-1",
+        mandantId: "m-alpha",
+        mandatReferenz: "CENTRIC-M-0001",
+        vorabankuenigungId: "PN-RETRY-1",
+        rechnungsNummer: "RE-2027-RET",
+        endeZuEndeId: "E2E-RETRY-1",
+        betragCent: 10000,
+        faelligkeitsDatum: "2027-01-05",
+        einreichungsDatum: "2026-12-28",
+        jetztIso: JETZT,
+      });
+      expect(erst.ok).toBe(true);
+      expect((await adapter2.ereignisVerarbeiten({
+        ereignisId: "EV-FAIL-1",
+        typ: "fehlgeschlagen",
+        einzugId: erst.einzug.einzugId,
+        datum: "2027-01-05",
+      })).ok).toBe(true);
+      const retry = await adapter2.einzugAnstossen({
+        idempotenzSchluessel: "idem-retry-2",
+        mandantId: "m-alpha",
+        mandatReferenz: "CENTRIC-M-0001",
+        vorabankuenigungId: "PN-RETRY-1",
+        rechnungsNummer: "RE-2027-RET",
+        endeZuEndeId: "E2E-RETRY-1",
+        betragCent: 10000,
+        faelligkeitsDatum: "2027-01-05",
+        einreichungsDatum: "2026-12-28",
+        jetztIso: JETZT,
+      });
+      expect(retry).toMatchObject({ ok: true, idempotent: false });
     });
 
     it("blockiert Einzug nach Mandatswiderruf trotz vorhandener Vorabankündigung", async () => {
@@ -560,6 +728,18 @@ describe("M22 / BE-01 Zahlungsadapter (anbieterunabhängige Schnittstelle)", () 
         jetztIso: JETZT,
       })).einzug;
 
+      // MEDIUM #6: Teil-/Überbetrag bei typ="bezahlt" wird fail-closed abgewiesen
+      const bezahltAbweichend = await adapter.ereignisVerarbeiten({
+        ereignisId: "EV-PAY-SHORT",
+        typ: "bezahlt",
+        einzugId: einzug.einzugId,
+        mandantId: "m-alpha",
+        datum: "2027-01-05",
+        betragCent: 10000,
+        jetztIso: "2027-01-05T08:00:00.000Z",
+      });
+      expect(bezahltAbweichend.code).toBe(ADAPTER_FEHLERCODES.EREIGNIS_UNGUELTIG);
+
       // Bezahlung verbuchen
       const bezahlt = await adapter.ereignisVerarbeiten({
         ereignisId: "EV-PAY-1",
@@ -617,9 +797,12 @@ describe("M22 / BE-01 Zahlungsadapter (anbieterunabhängige Schnittstelle)", () 
       expect(payload.ok).toBe(true);
       expect(RUECKLASTSCHRIFT_CODES).toContain(payload.payload.grundcode);
 
-      // Unbekannter R-Code Mapping auf "sonstige"
+      // Unbekannter R-Code Mapping auf "sonstige" (inkl. erweiterter Codes)
       expect(RUECKLASTSCHRIFT_R_CODES).toContain("MD06");
+      expect(RUECKLASTSCHRIFT_R_CODES).toContain("AC13");
+      expect(RUECKLASTSCHRIFT_R_CODES).toContain("TM01");
       expect(zuBasisRuecklastschriftCode("MD06")).toBe("sonstige");
+      expect(zuBasisRuecklastschriftCode("RC01")).toBe("sonstige");
       expect(RUECKLASTSCHRIFT_CODES).toContain(zuBasisRuecklastschriftCode("MD06"));
 
       // Terminal: weiteres Ereignis nach Rücklastschrift -> fail-closed
@@ -682,6 +865,11 @@ describe("M22 / BE-01 Zahlungsadapter (anbieterunabhängige Schnittstelle)", () 
         grundcode: "MD01",
       });
       expect(wid).toMatchObject({ ok: true, mandatPruefenEmpfohlen: true, zahlungsstatusUebergang: "ruecklastschrift" });
+      // Minor: widerrufen ebenfalls über ruecklastschriftZuZahlungsstatus umwandelbar
+      expect(ruecklastschriftZuZahlungsstatus(wid.ereignis)).toMatchObject({
+        ok: true,
+        payload: { grundcode: "MD01", rTransaktionscode: "MD01" },
+      });
     });
   });
 
@@ -765,6 +953,50 @@ describe("M22 / BE-01 Zahlungsadapter (anbieterunabhängige Schnittstelle)", () 
       });
       expect(mehrdeutig).toMatchObject({ ok: true, zugeordnet: false, art: "mehrdeutig" });
       expect(mehrdeutig.kandidaten).toHaveLength(2);
+
+      // MEDIUM #7: bereits bezahlt -> kein "exakt", Entwurf -> kein bezahlt-Übergang
+      const doppeltBezahlt = zahlungZuordnen({
+        zahlung: { rechnungsNummer: "RE-BEZ", betragCent: 10000 },
+        offeneRechnungen: [{ rechnungsNummer: "RE-BEZ", mandantId: "m-alpha", bruttoEuro: 100, status: "bezahlt" }],
+      });
+      expect(doppeltBezahlt).toMatchObject({ ok: true, zugeordnet: false, art: "bereits_bezahlt", empfohlenerStatus: null });
+
+      const entwurf = zahlungZuordnen({
+        zahlung: { rechnungsNummer: "RE-ENTW", betragCent: 10000 },
+        offeneRechnungen: [{ rechnungsNummer: "RE-ENTW", mandantId: "m-alpha", bruttoEuro: 100, status: "entwurf" }],
+      });
+      expect(entwurf).toMatchObject({ ok: true, zugeordnet: false, art: "entwurf", empfohlenerStatus: null });
+
+      // MEDIUM #7: 0 Cent auf 0-Cent-Rechnung -> nicht "exakt"
+      const nullAufNull = zahlungZuordnen({
+        zahlung: { rechnungsNummer: "RE-NULL", betragCent: 0 },
+        offeneRechnungen: [{ rechnungsNummer: "RE-NULL", mandantId: "m-alpha", bruttoEuro: -0 }],
+      });
+      expect(nullAufNull).toMatchObject({ ok: true, zugeordnet: false, art: "fehlzahlung_betrag", empfohlenerStatus: null });
+
+      // MEDIUM #7: negative Rechnung (kein Storno) und negatives bereitsGezahltCent -> fail-closed ignoriert
+      const negRechnung = zahlungZuordnen({
+        zahlung: { rechnungsNummer: "RE-NEG", betragCent: 1000 },
+        offeneRechnungen: [
+          { rechnungsNummer: "RE-NEG", mandantId: "m-alpha", bruttoCent: -1000 },
+          { rechnungsNummer: "RE-BADPAID", mandantId: "m-alpha", bruttoCent: 1000, bereitsGezahltCent: -500 },
+        ],
+      });
+      expect(negRechnung).toMatchObject({ ok: true, zugeordnet: false, art: "unzugeordnet" });
+      expect(zahlungZuordnen({
+        zahlung: { rechnungsNummer: "RE-BADPAID", betragCent: 1000 },
+        offeneRechnungen: [{ rechnungsNummer: "RE-BADPAID", mandantId: "m-alpha", bruttoCent: 1000, bereitsGezahltCent: -500 }],
+      })).toMatchObject({ ok: true, zugeordnet: false, art: "unzugeordnet" });
+
+      // Minor: Token-Grenze berücksichtigt Unterstrich und Umlaute
+      expect(zahlungZuordnen({
+        zahlung: { verwendungszweck: "Test_RE-2027-01_Ende", betragCent: 29631 },
+        offeneRechnungen: offene,
+      })).toMatchObject({ ok: true, zugeordnet: false, art: "unzugeordnet" });
+      expect(zahlungZuordnen({
+        zahlung: { verwendungszweck: "fürRE-2027-01", betragCent: 29631 },
+        offeneRechnungen: offene,
+      })).toMatchObject({ ok: true, zugeordnet: false, art: "unzugeordnet" });
     });
   });
 

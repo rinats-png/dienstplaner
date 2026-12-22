@@ -15,7 +15,7 @@
        weder Logik doppelt gepflegt noch Modulgrenzen verletzt werden.
    ========================================================================== */
 
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 
 /* ---------- Harte Freigabe- und Sicherheitsgrenzen ---------- */
 
@@ -77,28 +77,37 @@ export const RUECKLASTSCHRIFT_R_CODES = Object.freeze([
   "AC01",
   "AC04",
   "AC06",
+  "AC13",
   "AG01",
+  "AG02",
   "AM04",
+  "BE04",
+  "BE05",
   "MD01",
   "MD02",
   "MD06",
+  "MD07",
   "MS02",
   "MS03",
+  "RC01",
   "RR01",
   "RR02",
   "RR03",
   "RR04",
   "SL01",
+  "TM01",
   "sonstige",
 ]);
 
 const BASIS_R_CODES = new Set(["AC01", "AC04", "AM04", "MD01", "sonstige"]);
-const MANDAT_PRUEFEN_CODES = new Set(["AC01", "AC04", "AC06", "AG01", "MD01", "MD02", "RR01", "RR02", "RR03", "RR04", "SL01"]);
+const MANDAT_PRUEFEN_CODES = new Set(["AC01", "AC04", "AC06", "AC13", "AG01", "MD01", "MD02", "MD07", "RR01", "RR02", "RR03", "RR04", "SL01"]);
 
 export const ZUORDNUNG_ARTEN = Object.freeze([
   "exakt",
   "teilzahlung",
   "ueberzahlung",
+  "bereits_bezahlt",
+  "entwurf",
   "fehlzahlung_betrag",
   "unzugeordnet",
   "mehrdeutig",
@@ -140,17 +149,39 @@ export const ADAPTER_FEHLERCODES = Object.freeze({
 });
 
 const AUDIT_MAX = 1000;
+const AUDIT_TIEFE_MAX = 16;
 const BETRAG_MAX_CENT = 1000000000; // 10 Mio. EUR
 const TAG_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
-const STEUERZEICHEN_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/; // eslint-disable-line no-control-regex
+const ISO_ZEIT_RE = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+const STEUERZEICHEN_RE = /[\u0000-\u001F\u007F]/; // eslint-disable-line no-control-regex
 const IBAN_GRUND_RE = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/;
-const IBAN_IM_TEXT_RE = /\b[A-Za-z]{2}\d{2}(?:[ ]?[A-Za-z0-9]{4}){2,7}(?:[ ]?[A-Za-z0-9]{1,4})?\b/g;
+const IBAN_LAENGEN = Object.freeze({
+  DE: 22,
+  AT: 20,
+  CH: 21,
+  NL: 18,
+  FR: 27,
+  ES: 24,
+  IT: 27,
+  BE: 16,
+  LU: 20,
+  PL: 28,
+  DK: 18,
+  SE: 24,
+  FI: 18,
+  PT: 25,
+  IE: 22,
+  NO: 15,
+  GB: 22,
+  LI: 21,
+});
+const IBAN_START_RE = /(?:^|[^A-Za-z0-9])([A-Za-z]{2}(?:[\s\u00A0-]*\d){2})/g;
 const BIC_RE = /^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}(?:[A-Z0-9]{3})?$/;
 const SEPA_REF_RE = /^[A-Za-z0-9+?:().,' -]{1,35}$/;
 const GLAEUBIGER_ID_RE = /^[A-Z]{2}\d{2}[A-Z0-9]{3}[A-Za-z0-9]{1,28}$/;
 
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
-const SECRET_FELD_RE = /^(iban|bic|secret|apikey|api_key|token|passwort|password|clientsecret|client_secret|webhooksecret|webhook_secret|authorization|privatekey|private_key)$/i;
+const SECRET_FELD_RE = /^(iban|kundeniban|kunden_iban|bic|biccode|bic_code|swift|secret|apikey|api_key|apisecret|api_secret|token|accesstoken|access_token|refreshtoken|refresh_token|passwort|password|clientsecret|client_secret|webhooksecret|webhook_secret|authorization|privatekey|private_key)$/i;
 
 /* ---------- Allgemeine Hilfsfunktionen (rein, fail-closed) ---------- */
 
@@ -222,7 +253,7 @@ function euroZuCentExakt(euro) {
   const cent = Math.round(euro * 100);
   if (Math.abs(cent - euro * 100) > 1e-6) return null;
   if (Math.abs(cent) > BETRAG_MAX_CENT) return null;
-  return cent;
+  return cent === 0 ? 0 : cent;
 }
 
 function stabileSignatur(obj) {
@@ -237,11 +268,63 @@ function stabileSignatur(obj) {
   return createHash("sha256").update(kanonisch(obj)).digest("hex");
 }
 
+const istAlnumAscii = (c) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+const istIbanSep = (c) => c === 32 || c === 9 || c === 10 || c === 13 || c === 45 || c === 160;
+
+/**
+ * Findet gültige IBAN-Vorkommen im Freitext inkl. Doppel-Leerzeichen, Tab,
+ * Zeilenumbruch, NBSP (\u00A0), Bindestrich und flexibler Gruppierung.
+ * Lineare Scan-Logik ohne ReDoS-Risiko.
+ */
+function ibanTrefferFinden(text) {
+  if (typeof text !== "string" || text.length < 15) return [];
+  const treffer = [];
+  IBAN_START_RE.lastIndex = 0;
+  let match;
+  while ((match = IBAN_START_RE.exec(text)) !== null) {
+    const start = match.index + match[0].length - match[1].length;
+    if (treffer.length && start < treffer[treffer.length - 1].ende) continue;
+    let pos = start;
+    let kompakt = "";
+    const grenzen = [];
+    while (pos < text.length && kompakt.length < 34) {
+      let sepPos = pos;
+      while (sepPos < text.length && istIbanSep(text.charCodeAt(sepPos))) sepPos++;
+      if (sepPos > pos && kompakt.length === 0) break;
+      if (sepPos >= text.length || !istAlnumAscii(text.charCodeAt(sepPos))) break;
+      pos = sepPos;
+      let chunkStart = pos;
+      while (pos < text.length && istAlnumAscii(text.charCodeAt(pos)) && kompakt.length + (pos - chunkStart) < 34) {
+        pos++;
+      }
+      kompakt += text.slice(chunkStart, pos);
+      if (kompakt.length >= 15) {
+        grenzen.push({ ende: pos, kompakt });
+      }
+      if (pos < text.length && istAlnumAscii(text.charCodeAt(pos))) break;
+    }
+    let gefunden = null;
+    for (let i = grenzen.length - 1; i >= 0; i--) {
+      const g = grenzen[i];
+      if (g.ende < text.length && istAlnumAscii(text.charCodeAt(g.ende))) continue;
+      const norm = ibanNormalisieren(g.kompakt);
+      if (norm) {
+        gefunden = { start, ende: g.ende, maskiert: `${norm.slice(0, 2)}**...${norm.slice(-4)}` };
+        break;
+      }
+    }
+    if (gefunden) {
+      treffer.push(gefunden);
+      IBAN_START_RE.lastIndex = gefunden.ende;
+    } else {
+      IBAN_START_RE.lastIndex = start + 1;
+    }
+  }
+  return treffer;
+}
+
 function enthaeltIbanMuster(text) {
-  if (typeof text !== "string") return false;
-  const treffer = text.match(IBAN_IM_TEXT_RE);
-  if (!treffer) return false;
-  return treffer.some((kandidat) => ibanNormalisieren(kandidat) !== null);
+  return ibanTrefferFinden(text).length > 0;
 }
 
 /* ---------- IBAN-Validierung, Maskierung & Log-Bereinigung ---------- */
@@ -271,9 +354,10 @@ function ibanMod97(iban) {
  */
 export function ibanNormalisieren(roh) {
   if (typeof roh !== "string") return null;
-  const kompakt = roh.replace(/\s+/g, "").toUpperCase();
+  const kompakt = roh.replace(/[\s\u00A0]+/g, "").toUpperCase();
   if (!IBAN_GRUND_RE.test(kompakt)) return null;
-  if (kompakt.startsWith("DE") && kompakt.length !== 22) return null;
+  const land = kompakt.slice(0, 2);
+  if (Object.hasOwn(IBAN_LAENGEN, land) && kompakt.length !== IBAN_LAENGEN[land]) return null;
   if (ibanMod97(kompakt) !== 1) return null;
   return kompakt;
 }
@@ -290,42 +374,69 @@ export function ibanMaskieren(roh) {
   return `${norm.slice(0, 2)}**...${norm.slice(-4)}`;
 }
 
-function ibanFingerabdruck(normIban) {
-  return createHash("sha256").update(normIban).digest("hex");
+function ibanFingerabdruck(normIban, hmacSchluessel) {
+  return createHmac("sha256", hmacSchluessel).update(normIban).digest("hex");
 }
 
 function textBereinigenFuerLog(s) {
-  return s.replace(IBAN_IM_TEXT_RE, (treffer) => ibanMaskieren(treffer) || "[ENTFERNT]");
+  const treffer = ibanTrefferFinden(s);
+  let ergebnis = s;
+  if (treffer.length) {
+    let teile = [];
+    let cursor = 0;
+    for (const t of treffer) {
+      teile.push(s.slice(cursor, t.start), t.maskiert);
+      cursor = t.ende;
+    }
+    teile.push(s.slice(cursor));
+    ergebnis = teile.join("");
+  }
+  return ergebnis.replace(/[\u0000-\u001F\u007F]+/g, " ").trim(); // eslint-disable-line no-control-regex
 }
 
 /**
  * Entfernt Geheimnisse (API-Keys, Tokens, BIC, Passwörter) und maskiert
  * erkannte Klartext-IBANs rekursiv vor der Aufnahme in Audit-Logs.
+ * Schützt gegen tiefe Verschachtelung, Zirkelreferenzen und Date-Objekte.
  * @param {unknown} wert
+ * @param {number} [tiefe]
+ * @param {WeakSet<object>} [gesehen]
  * @returns {any}
  */
-export function auditDetailsBereinigen(wert) {
+export function auditDetailsBereinigen(wert, tiefe = 0, gesehen = new WeakSet()) {
   if (wert === null || wert === undefined) return wert;
   if (typeof wert === "string") return textBereinigenFuerLog(wert);
   if (typeof wert === "number" || typeof wert === "boolean") return wert;
-  if (Array.isArray(wert)) return wert.map((el) => auditDetailsBereinigen(el));
-  if (istObjekt(wert)) {
-    const aus = {};
-    for (const [k, v] of Object.entries(wert)) {
-      if (VERBOTENE_SCHLUESSEL.has(k)) continue;
-      if (SECRET_FELD_RE.test(k)) {
-        if (k.toLowerCase() === "iban" && typeof v === "string") {
-          aus[k] = ibanMaskieren(v) || "[ENTFERNT]";
-        } else {
-          aus[k] = "[ENTFERNT]";
-        }
-        continue;
-      }
-      aus[k] = auditDetailsBereinigen(v);
+  if (wert instanceof Date) return Number.isNaN(wert.getTime()) ? "[UNGUELTIGES_DATUM]" : wert.toISOString();
+  if (typeof wert !== "object") return "[ENTFERNT]";
+  if (tiefe > AUDIT_TIEFE_MAX) return "[TIEFE_BEGRENZT]";
+  if (gesehen.has(wert)) return "[ZIRKEL]";
+  gesehen.add(wert);
+  try {
+    if (Array.isArray(wert)) {
+      return wert.map((el) => auditDetailsBereinigen(el, tiefe + 1, gesehen));
     }
-    return aus;
+    if (istObjekt(wert)) {
+      const aus = {};
+      for (const [k, v] of Object.entries(wert)) {
+        if (VERBOTENE_SCHLUESSEL.has(k)) continue;
+        if (SECRET_FELD_RE.test(k)) {
+          if (k.toLowerCase().includes("iban") && typeof v === "string") {
+            const norm = ibanNormalisieren(v.replace(/[\s\u00A0-]+/g, ""));
+            aus[k] = norm ? `${norm.slice(0, 2)}**...${norm.slice(-4)}` : "[ENTFERNT]";
+          } else {
+            aus[k] = "[ENTFERNT]";
+          }
+          continue;
+        }
+        aus[k] = auditDetailsBereinigen(v, tiefe + 1, gesehen);
+      }
+      return aus;
+    }
+    return "[ENTFERNT]";
+  } finally {
+    gesehen.delete(wert);
   }
-  return "[ENTFERNT]";
 }
 
 /**
@@ -437,11 +548,19 @@ function rechnungNormalisieren(r) {
   const endeZuEndeId = typeof r.endeZuEndeId === "string" && r.endeZuEndeId.trim()
     ? r.endeZuEndeId.trim()
     : (typeof r.zahlungsreferenz === "string" && r.zahlungsreferenz.trim() ? r.zahlungsreferenz.trim() : null);
-  const bereitsGezahltCent = typeof r.bereitsGezahltCent === "number" && Number.isSafeInteger(r.bereitsGezahltCent) && r.bereitsGezahltCent >= 0
-    ? r.bereitsGezahltCent
-    : 0;
+
+  let bereitsGezahltCent = 0;
+  if (r.bereitsGezahltCent !== undefined && r.bereitsGezahltCent !== null) {
+    if (typeof r.bereitsGezahltCent !== "number" || !Number.isSafeInteger(r.bereitsGezahltCent)
+      || r.bereitsGezahltCent < 0 || r.bereitsGezahltCent > BETRAG_MAX_CENT) {
+      return null;
+    }
+    bereitsGezahltCent = r.bereitsGezahltCent;
+  }
 
   if (!nummer || !mandantId || bruttoCent === null) return null;
+  if (art === "rechnung" && bruttoCent < 0) return null;
+  if (art === "storno" && bruttoCent > 0) return null;
   return {
     id: typeof r.id === "string" ? r.id : null,
     nummer,
@@ -492,6 +611,8 @@ export function zuVerzugRechnung(rechnung) {
  * @param {{ verzugTermineFn?: (faellig: string, heute: string) => any }} [optionen]
  */
 export function verzugBewerten(rechnung, heute, { verzugTermineFn } = {}) {
+  const err = eingabePruefen(rechnung);
+  if (err) return err;
   if (typeof verzugTermineFn !== "function") {
     return fehler(ADAPTER_FEHLERCODES.VERZUG_RECHNER_FEHLT, "verzugTermineFn muss injiziert werden (keine doppelte Verzugslogik).");
   }
@@ -510,6 +631,9 @@ export function verzugBewerten(rechnung, heute, { verzugTermineFn } = {}) {
   }
   if (n.status === "entwurf") {
     return { ok: true, offen: false, grund: "entwurf", verzug: null, empfohlenerMahnstatus: "keine" };
+  }
+  if (n.bruttoCent <= 0) {
+    return { ok: true, offen: false, grund: "nullbetrag", verzug: null, empfohlenerMahnstatus: "keine" };
   }
   if (!n.faellig) {
     return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "Fälligkeitsdatum fehlt oder ist ungültig.");
@@ -565,13 +689,18 @@ export function offeneRechnungenFuerVerzug(rechnungen, mandantId, heute, { zahlu
 export function ruecklastschriftZuZahlungsstatus(ereignis) {
   const err = eingabePruefen(ereignis);
   if (err) return err;
-  if (ereignis.typ !== "ruecklastschrift") {
-    return fehler(ADAPTER_FEHLERCODES.EREIGNIS_UNGUELTIG, "Nur Ereignisse vom Typ ruecklastschrift sind umwandelbar.");
+  if (ereignis.typ !== "ruecklastschrift" && ereignis.typ !== "widerrufen") {
+    return fehler(ADAPTER_FEHLERCODES.EREIGNIS_UNGUELTIG, "Nur Ereignisse vom Typ ruecklastschrift oder widerrufen sind umwandelbar.");
   }
   if (!datumGueltig(ereignis.datum)) {
     return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "Ereignisdatum muss JJJJ-MM-TT sein.");
   }
-  const rCode = RUECKLASTSCHRIFT_R_CODES.includes(ereignis.grundcode) ? ereignis.grundcode : "sonstige";
+  if (ereignis.hinweis !== undefined && ereignis.hinweis !== null && typeof ereignis.hinweis !== "string") {
+    return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "hinweis muss ein Text sein.");
+  }
+  const rCode = RUECKLASTSCHRIFT_R_CODES.includes(ereignis.grundcode)
+    ? ereignis.grundcode
+    : (ereignis.typ === "widerrufen" ? "MD01" : "sonstige");
   const hinweisRoh = typeof ereignis.hinweis === "string" ? textSauber(textBereinigenFuerLog(ereignis.hinweis), 500, true) : "";
   return {
     ok: true,
@@ -593,7 +722,7 @@ function textEnthaeltToken(text, token) {
   const normText = text.toUpperCase();
   const normToken = token.toUpperCase();
   const esc = normToken.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(^|[^A-Z0-9-])${esc}([^A-Z0-9-]|$)`).test(normText);
+  return new RegExp(`(^|[^\\p{L}\\p{N}_-])${esc}(?=$|[^\\p{L}\\p{N}_-])`, "u").test(normText);
 }
 
 /**
@@ -730,7 +859,37 @@ export function zahlungZuordnen(eingabe) {
   const istCent = zahlung.betragCent;
   const differenzCent = istCent - offenCent;
 
-  if (istCent === 0 && offenCent > 0) {
+  if (ziel.status === "bezahlt") {
+    return {
+      ok: true,
+      zugeordnet: false,
+      art: "bereits_bezahlt",
+      trefferGrund,
+      rechnung: rechnungKurz,
+      offenCent: 0,
+      bezahltCent: istCent,
+      differenzCent: istCent,
+      restbetragCent: 0,
+      ueberzahlungCent: istCent,
+      empfohlenerStatus: null,
+    };
+  }
+  if (ziel.status === "entwurf") {
+    return {
+      ok: true,
+      zugeordnet: false,
+      art: "entwurf",
+      trefferGrund,
+      rechnung: rechnungKurz,
+      offenCent,
+      bezahltCent: istCent,
+      differenzCent,
+      restbetragCent: differenzCent < 0 ? -differenzCent : 0,
+      ueberzahlungCent: differenzCent > 0 ? differenzCent : 0,
+      empfohlenerStatus: null,
+    };
+  }
+  if (istCent === 0) {
     return {
       ok: true,
       zugeordnet: false,
@@ -745,7 +904,7 @@ export function zahlungZuordnen(eingabe) {
       empfohlenerStatus: null,
     };
   }
-  if (differenzCent === 0) {
+  if (offenCent > 0 && differenzCent === 0) {
     return {
       ok: true,
       zugeordnet: true,
@@ -799,6 +958,7 @@ export function zahlungZuordnen(eingabe) {
  *   anbieterId?: string,
  *   unterstuetzteVerfahren?: readonly string[],
  *   mindestVorlaufTage?: number,
+ *   hmacSchluessel?: string,
  *   jetzt?: () => string,
  * }} [optionen]
  */
@@ -820,9 +980,14 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
   const standardJetzt = typeof optionen.jetzt === "function"
     ? optionen.jetzt
     : () => new Date().toISOString(); // zeit-ok: Fallback-Zeitstempel für Audit wenn kein fester Prüfzeitpunkt übergeben
+  const hmacSchluessel = typeof optionen.hmacSchluessel === "string" && optionen.hmacSchluessel.length >= 16
+    ? optionen.hmacSchluessel
+    : randomBytes(32);
 
   /** @type {Map<string, any>} */
   const mandate = new Map();
+  /** @type {Map<string, string>} */
+  const mandatFingerabdruecke = new Map();
   /** @type {Map<string, any>} */
   const vorabankuenigungen = new Map();
   /** @type {Map<string, any>} */
@@ -835,7 +1000,10 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
   const audit = [];
 
   const zeitAus = (vorgabe) => {
-    if (typeof vorgabe === "string" && /^\d{4}-\d{2}-\d{2}T/.test(vorgabe)) return vorgabe;
+    if (typeof vorgabe === "string") {
+      const m = ISO_ZEIT_RE.exec(vorgabe);
+      if (m && datumGueltig(m[1]) && !Number.isNaN(Date.parse(vorgabe))) return vorgabe;
+    }
     return standardJetzt();
   };
   const neueId = (prefix) => `${prefix}_${randomBytes(6).toString("hex")}`;
@@ -863,8 +1031,8 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     const mandantId = textSauber(eingabe.mandantId, 120);
     if (!mandantId) return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "mandantId fehlt oder ist ungültig.");
     const mandatReferenz = textSauber(eingabe.mandatReferenz, 35);
-    if (!mandatReferenz || !SEPA_REF_RE.test(mandatReferenz)) {
-      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "mandatReferenz fehlt oder entspricht nicht dem SEPA-Format (max. 35 Zeichen).");
+    if (!mandatReferenz || !SEPA_REF_RE.test(mandatReferenz) || enthaeltIbanMuster(mandatReferenz)) {
+      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "mandatReferenz fehlt, entspricht nicht dem SEPA-Format (max. 35 Zeichen) oder enthält eine Klartext-IBAN.");
     }
     if (mandate.has(mandatReferenz)) {
       return fehler(ADAPTER_FEHLERCODES.MANDAT_BEREITS_VORHANDEN, "Mandatsreferenz existiert bereits.");
@@ -890,28 +1058,43 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
       return fehler(ADAPTER_FEHLERCODES.IBAN_UNGUELTIG, "IBAN ist ungültig (Format oder Prüfsumme fehlgeschlagen).");
     }
     let bicGueltig = false;
-    if (eingabe.bic !== undefined && eingabe.bic !== null && String(eingabe.bic).trim() !== "") {
-      const bicNorm = String(eingabe.bic).trim().toUpperCase();
-      if (!BIC_RE.test(bicNorm)) {
-        return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "BIC ist ungültig.");
+    if (eingabe.bic !== undefined && eingabe.bic !== null) {
+      if (typeof eingabe.bic !== "string") {
+        return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "BIC muss ein Text sein.");
       }
-      bicGueltig = true;
+      if (eingabe.bic.trim() !== "") {
+        const bicNorm = eingabe.bic.trim().toUpperCase();
+        if (!BIC_RE.test(bicNorm)) {
+          return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "BIC ist ungültig.");
+        }
+        bicGueltig = true;
+      }
     }
     let glaubigerId = null;
-    if (eingabe.glaubigerId !== undefined && eingabe.glaubigerId !== null && String(eingabe.glaubigerId).trim() !== "") {
-      const g = String(eingabe.glaubigerId).trim().toUpperCase();
-      if (!GLAEUBIGER_ID_RE.test(g)) {
-        return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "Gläubiger-ID entspricht nicht dem SEPA-Format.");
+    if (eingabe.glaubigerId !== undefined && eingabe.glaubigerId !== null) {
+      if (typeof eingabe.glaubigerId !== "string") {
+        return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "Gläubiger-ID muss ein Text sein.");
       }
-      glaubigerId = g;
+      if (eingabe.glaubigerId.trim() !== "") {
+        const g = eingabe.glaubigerId.trim().toUpperCase();
+        if (!GLAEUBIGER_ID_RE.test(g)) {
+          return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "Gläubiger-ID entspricht nicht dem SEPA-Format.");
+        }
+        glaubigerId = g;
+      }
     }
     let kontoreferenz = null;
-    if (eingabe.kontoreferenz !== undefined && eingabe.kontoreferenz !== null && String(eingabe.kontoreferenz).trim() !== "") {
-      const kr = textSauber(String(eingabe.kontoreferenz), 120);
-      if (!kr || enthaeltIbanMuster(kr)) {
-        return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "kontoreferenz ist ungültig oder enthält eine Klartext-IBAN.");
+    if (eingabe.kontoreferenz !== undefined && eingabe.kontoreferenz !== null) {
+      if (typeof eingabe.kontoreferenz !== "string") {
+        return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "kontoreferenz muss ein Text sein.");
       }
-      kontoreferenz = kr;
+      if (eingabe.kontoreferenz.trim() !== "") {
+        const kr = textSauber(eingabe.kontoreferenz, 120);
+        if (!kr || enthaeltIbanMuster(kr)) {
+          return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "kontoreferenz ist ungültig oder enthält eine Klartext-IBAN.");
+        }
+        kontoreferenz = kr;
+      }
     }
 
     const maskiert = `${ibanNorm.slice(0, 2)}**...${ibanNorm.slice(-4)}`;
@@ -929,7 +1112,6 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
       ibanMaskiert: maskiert,
       ibanLand: ibanNorm.slice(0, 2),
       ibanLetzteVier: ibanNorm.slice(-4),
-      ibanPruefsumme: ibanFingerabdruck(ibanNorm),
       bicVorhanden: bicGueltig,
       glaubigerId,
       kontoreferenz,
@@ -938,6 +1120,7 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
       geaendertAm: jetztIso,
     };
     mandate.set(mandatReferenz, mandat);
+    mandatFingerabdruecke.set(mandatReferenz, ibanFingerabdruck(ibanNorm, hmacSchluessel));
     auditAnhaengen("mandat_erstellt", mandantId, {
       mandatReferenz,
       schema,
@@ -1015,7 +1198,10 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     if (!datumGueltig(widerrufsDatum) || widerrufsDatum < mandat.zeichnungsDatum) {
       return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "widerrufsDatum ist ungültig oder liegt vor dem Zeichnungsdatum.");
     }
-    const grundRoh = eingabe.grund === undefined || eingabe.grund === null ? "" : textSauber(String(eingabe.grund), 300, true);
+    if (eingabe.grund !== undefined && eingabe.grund !== null && typeof eingabe.grund !== "string") {
+      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "grund muss ein Text sein.");
+    }
+    const grundRoh = eingabe.grund === undefined || eingabe.grund === null ? "" : textSauber(eingabe.grund, 300, true);
     if (grundRoh === null) {
       return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "grund ist ungültig (max. 300 Zeichen).");
     }
@@ -1059,6 +1245,9 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     }
     if (stichtag < mandat.zeichnungsDatum) {
       return { ok: true, gueltig: false, grund: "Stichtag liegt vor dem Zeichnungsdatum.", mandat: klon(mandat) };
+    }
+    if (mandat.aktivierungsDatum && stichtag < mandat.aktivierungsDatum) {
+      return { ok: true, gueltig: false, grund: "Stichtag liegt vor dem Aktivierungsdatum.", mandat: klon(mandat) };
     }
     if (mandat.gueltigBis && stichtag > mandat.gueltigBis) {
       return { ok: true, gueltig: false, grund: "Mandat ist zum Stichtag abgelaufen.", mandat: klon(mandat) };
@@ -1128,6 +1317,9 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     if (!pruefung.ok) return pruefung;
     if (!pruefung.gueltig) {
       return fehler(ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, pruefung.grund || "Mandat ist nicht aktiv.");
+    }
+    if (pruefung.mandat.gueltigBis && faelligkeitsDatum > pruefung.mandat.gueltigBis) {
+      return fehler(ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, "Mandat ist zum Fälligkeitsdatum abgelaufen.");
     }
 
     const jetztIso = zeitAus(eingabe.jetztIso);
@@ -1233,6 +1425,10 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
       auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, mandatReferenz, rechnungsNummer }, jetztIso);
       return fehler(ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, mandatPruef.grund || "Mandat ist nicht aktiv.");
     }
+    if (mandatPruef.mandat.gueltigBis && faelligkeitsDatum > mandatPruef.mandat.gueltigBis) {
+      auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, mandatReferenz, rechnungsNummer }, jetztIso);
+      return fehler(ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, "Mandat ist zum Fälligkeitsdatum abgelaufen.");
+    }
 
     if (!vorabankuenigungId) {
       auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.VORANKUENDIGUNG_FEHLT, mandatReferenz, rechnungsNummer }, jetztIso);
@@ -1262,6 +1458,19 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     if (tageZwischen(vorab.versandDatum, faelligkeitsDatum) < vorab.mindestVorlaufTage) {
       auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.VORANKUENDIGUNG_FRIST_ZU_KURZ, mandatReferenz, rechnungsNummer }, jetztIso);
       return fehler(ADAPTER_FEHLERCODES.VORANKUENDIGUNG_FRIST_ZU_KURZ, "Frist zwischen Vorabankündigung und Fälligkeit ist zu kurz.");
+    }
+
+    const e2eNorm = endeZuEndeId.toLowerCase();
+    for (const bestehend of einzuege.values()) {
+      if (bestehend.status === "fehlgeschlagen") continue;
+      if (bestehend.vorabankuenigungId === vorabankuenigungId) {
+        auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT, mandatReferenz, vorabankuenigungId, rechnungsNummer }, jetztIso);
+        return fehler(ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT, "vorabankuenigungId wurde bereits für einen aktiven oder abgeschlossenen Einzug verwendet.");
+      }
+      if (typeof bestehend.endeZuEndeId === "string" && bestehend.endeZuEndeId.toLowerCase() === e2eNorm) {
+        auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT, mandatReferenz, endeZuEndeId, rechnungsNummer }, jetztIso);
+        return fehler(ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT, "endeZuEndeId wurde bereits für einen aktiven oder abgeschlossenen Einzug verwendet.");
+      }
     }
 
     const einzugId = neueId("se");
@@ -1347,7 +1556,10 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     if (grundcode !== null && !RUECKLASTSCHRIFT_R_CODES.includes(grundcode)) {
       return fehler(ADAPTER_FEHLERCODES.R_CODE_UNGUELTIG, "Unbekannter R-Transaktionscode.");
     }
-    const hinweisRoh = eingabe.hinweis === undefined || eingabe.hinweis === null ? "" : textSauber(String(eingabe.hinweis), 500, true);
+    if (eingabe.hinweis !== undefined && eingabe.hinweis !== null && typeof eingabe.hinweis !== "string") {
+      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "hinweis muss ein Text sein.");
+    }
+    const hinweisRoh = eingabe.hinweis === undefined || eingabe.hinweis === null ? "" : textSauber(eingabe.hinweis, 500, true);
     if (hinweisRoh === null) {
       return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "hinweis ist ungültig (max. 500 Zeichen).");
     }
@@ -1391,6 +1603,9 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     }
     if (!EINZUG_UEBERGAENGE[einzug.status].includes(typ)) {
       return fehler(ADAPTER_FEHLERCODES.EREIGNIS_UNGUELTIG, `Übergang von ${einzug.status} zu ${typ} ist nicht erlaubt.`);
+    }
+    if (typ === "bezahlt" && betragCent !== null && betragCent !== einzug.betragCent) {
+      return fehler(ADAPTER_FEHLERCODES.EREIGNIS_UNGUELTIG, "Bezahlter Betrag weicht vom Einzugsbetrag ab (kein voller bezahlt-Übergang zulässig).");
     }
 
     const jetztIso = zeitAus(eingabe.jetztIso);
@@ -1492,6 +1707,7 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
       anzahlVorabankuenigungen: vorabankuenigungen.size,
       anzahlEinzuege: einzuege.size,
       anzahlEreignisse: ereignisse.size,
+      anzahlFingerabdruecke: mandatFingerabdruecke.size,
     }),
     auditLesen: () => klon(audit),
   });
