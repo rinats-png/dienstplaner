@@ -209,10 +209,14 @@ describe("A/B/C — Vorgabe gegen Verstümmelung, Gegenprobe mit genauen Werten"
     expect([403, 404]).toContain(vorgabe["starten POST"].status);
     for (const [k, v] of Object.entries(vorgabe).filter(([k]) => /\/(ki|intelligence|gateway|debug|umgebung|version)/.test(k)))
       expect(v.status, k).toBe(404);
-    /* Startprotokoll: keine KI-/Gateway-Route, keine Geheimnisse. Der Abrechnungszähler /api/rabatte/ki-verbrauch ist kein KI-Endpunkt. */
+    /* Startprotokoll: keine KI-/Gateway-Route, keine Geheimnisse. Der Abrechnungszähler /api/rabatte/ki-verbrauch und die
+       Betreiber-Löschkontrolle (ki-loeschkontrolle, /api/betreiber/ki-loeschkontrolle*) sind keine KI-Endpunkte. */
     const funktionen = (vorgabeLog.match(/Funktionen: [^\n]*/) || [""])[0];
     expect(funktionen).toMatch(/daten \/api\/\*/);
-    expect(funktionen.replaceAll("/api/rabatte/ki-verbrauch", "")).not.toMatch(/\bki\b|intelligence|gateway/i);
+    expect(funktionen
+      .replaceAll("/api/rabatte/ki-verbrauch", "")
+      .replaceAll("/api/betreiber/ki-loeschkontrolle", "")
+      .replaceAll("ki-loeschkontrolle", "")).not.toMatch(/\bki\b|intelligence|gateway/i);
     expect(vorgabeLog).not.toContain(PFEFFER);
     expect(vorgabeLog).not.toContain(ADMIN);
     expect(vorgabeLog, "kein ausgehender Netzversuch").not.toMatch(/NETZWACHE/);

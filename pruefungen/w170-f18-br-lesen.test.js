@@ -86,10 +86,11 @@ describe("W170 F18: Lesezugriffe des Betriebsrats und die Spur", () => {
     const d = lies("server/funktionen/daten.mjs");
     const i = d.indexOf("protokollZurPerson(getStore");
     expect(d.lastIndexOf("if (selbst) {", i)).toBeGreaterThan(d.lastIndexOf('if (pfad === "auskunft"', i));
-    /* Die BR-Auswertung protokolliert nur die Absage. */
+    /* Die BR-Auswertung protokolliert nur Absagen (Rolle + blockierter Tarifzugriff R6), nie einen lesenden Abruf. */
     const br = d.slice(d.indexOf('if (pfad === "br-auswertung"'), d.indexOf("/* ----------------------------- Schreiben"));
-    expect((br.match(/protokoll\(/g) || []).length).toBe(1);
-    expect(br).toMatch(/protokoll\("lesen", kennung\(req, s\), "abgewiesen"/);
+    const brProtokolle = [...br.matchAll(/protokoll\([^\n]+/g)].map((m) => m[0]);
+    expect(brProtokolle).toHaveLength(2);
+    for (const p of brProtokolle) expect(p).toMatch(/protokoll\("lesen", kennung\(req, s\), "abgewiesen"/);
     const bestand = d.slice(d.indexOf('if (pfad === "bestand" && req.method === "GET")'), d.indexOf('if (pfad === "br-auswertung"'));
     expect(bestand).not.toMatch(/protokoll\(|ereignis\(/);
   });
