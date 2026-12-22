@@ -282,6 +282,13 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
   .sw-root:has(.tabbar):has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])) .bereich{padding-bottom:calc(176px + env(safe-area-inset-bottom));}
   .tourleiste{bottom:calc(84px + env(safe-area-inset-bottom)) !important;}
   .seiten-abdunkelung{-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);}
+  .seitenleiste.offen{display:flex; flex-direction:column; max-height:100dvh;}
+  .seitenleiste.offen .snav{flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain;
+    scrollbar-width:thin; padding-bottom:22px;
+    -webkit-mask-image:linear-gradient(180deg, var(--v4-text) calc(100% - 22px), transparent);
+    mask-image:linear-gradient(180deg, var(--v4-text) calc(100% - 22px), transparent);}
+  .seitenleiste.offen .sfuss{flex:0 0 auto; border-top:1px solid var(--sl-linie, var(--v4-line-soft));
+    box-shadow:0 -8px 16px -8px var(--v4-ueberlagerung);}
 }
 
 @media screen and (forced-colors: none){
@@ -478,14 +485,18 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
   .ziel-haken{width:var(--v4-ziel) !important; height:var(--v4-ziel) !important;}
 }
 
+/* Stapeleinladung: Aktionszeilen mit klarem Abstand statt 0 px Aneinanderreihung */
+.stapel-aktionen{display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:10px 0;}
+
 /* Querformat-Telefone & niedrige Bildschirme (z. B. 740×360, 844×390, 932×430, 1060×448): maximale Nutzhöhe, keine Kollisionen */
 @media (max-height: 500px) and (orientation: landscape){
   .kopfblock{padding-top:env(safe-area-inset-top);}
+  html[data-v4-app] .sw-root:not(.feldmodus) .kopfblock.c15-kopf{background-color:color-mix(in srgb, var(--v4-flaeche) 94%, transparent);}
   .kopfleiste{height:44px; min-height:44px; padding:0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); gap:6px;}
   .kopfleiste .kopf-menue, .kopfleiste .ikn, .kopfleiste .suchknopf, .kopfleiste .avatarknopf{min-height:40px; min-width:40px;}
   html[data-v4-app] .unterleiste{height:auto; min-height:40px; padding-block:2px; overflow:hidden;}
   html[data-v4-app] .unterleiste nav{flex-wrap:nowrap !important; overflow-x:auto !important; overflow-y:hidden; gap:4px; align-items:center;
-    padding:2px max(12px, env(safe-area-inset-right)) 2px max(10px, env(safe-area-inset-left));
+    padding:2px max(28px, env(safe-area-inset-right)) 2px max(10px, env(safe-area-inset-left));
     -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; scrollbar-width:none;
     -webkit-mask-image:linear-gradient(90deg, var(--v4-text) calc(100% - 28px), transparent);
     mask-image:linear-gradient(90deg, var(--v4-text) calc(100% - 28px), transparent);}
@@ -500,17 +511,27 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
   .leiste-zu .seitenleiste .snav{padding:4px 11px;}
   .leiste-zu .seitenleiste .bereiche{gap:2px;}
   .leiste-zu .seitenleiste .sfuss{padding:5px 0;}
-  .m-tabs, .tabbar{bottom:calc(6px + env(safe-area-inset-bottom)); padding:2px 6px;}
-  .toast-hinweis{bottom:calc(64px + env(safe-area-inset-bottom)) !important;}
+  .m-tabs, .tabbar{bottom:calc(4px + env(safe-area-inset-bottom)); padding:3px 6px;}
+  .m-kopf{padding-top:calc(4px + env(safe-area-inset-top)); padding-bottom:4px;}
+  .th-held{padding:8px 14px; margin-bottom:6px;}
+  .th-held .th-zeit{font-size:21px; line-height:1.15; margin:2px 0;}
+  .th-held .th-ort{font-size:12px; line-height:1.3;}
+  .th-held .th-stempel{margin-top:6px;}
+  .th-held .th-stempel:not(:has(> .btn-primary:only-child)){padding:8px 10px;}
+  .toast-hinweis, .toast{top:calc(8px + env(safe-area-inset-top)) !important; bottom:auto !important; left:auto !important;
+    right:max(10px, env(safe-area-inset-right)) !important; transform:none !important;
+    max-width:min(320px, calc(100vw - 24px)) !important; padding:6px 12px; font-size:12px; z-index:95;}
+  html:has(.kopfblock) .toast-hinweis, html:has(.kopfblock) .toast{top:auto !important; bottom:calc(12px + env(safe-area-inset-bottom)) !important; right:max(14px, env(safe-area-inset-right)) !important;}
+  html:has(.kopfblock):has(.tourleiste) .toast-hinweis, html:has(.kopfblock):has(.tourleiste) .toast{bottom:calc(64px + env(safe-area-inset-bottom)) !important;}
   .m-tabs button, .tabbar button{min-height:44px; flex-direction:row; gap:6px; font-size:11.5px; padding:4px 10px;}
-  .m-schale{padding-bottom:calc(64px + env(safe-area-inset-bottom));}
+  .m-schale{padding-bottom:calc(76px + env(safe-area-inset-bottom));}
   .sw-root main.bereich{padding:10px max(12px, env(safe-area-inset-right)) calc(72px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));}
   main.bereich > div > div:has(> div > h1.titel){gap:10px !important; margin-bottom:12px !important;}
   h1.titel{font-size:22px; line-height:1.15;}
   .tourleiste{bottom:calc(6px + env(safe-area-inset-bottom)) !important; max-height:min(42dvh, 180px) !important;}
   .tourleiste[aria-label$="eingeklappt"]{left:auto !important; right:10px; max-width:340px;}
   .tourleiste .tour-titel{display:none;}
-  [role="dialog"][aria-modal="true"]{max-height:calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y:auto;}
+  [role="dialog"][aria-modal="true"]{max-height:calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y:auto; padding-bottom:16px;}
   main.bereich > [role="status"][style*="background"]{padding:6px 10px !important; margin-bottom:6px !important; font-size:12px !important; line-height:1.3 !important;}
   html:has(.m-tabs), html:has(.tabbar){scroll-padding-bottom:calc(76px + env(safe-area-inset-bottom));}
   html:has(.kopfblock){scroll-padding-top:calc(96px + env(safe-area-inset-top));}

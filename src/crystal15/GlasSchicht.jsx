@@ -516,7 +516,15 @@ export function GlasSchicht({ ansicht = "", feldmodus = false } = {}) {
 
     let mo = null;
     if (typeof MutationObserver === "function") {
-      mo = new MutationObserver(planeMessung);
+      mo = new MutationObserver((eintraege) => {
+        const themaGeaendert = Array.isArray(eintraege)
+          && eintraege.some((m) => m && (m.attributeName === "data-thema" || m.attributeName === "data-v4-thema"));
+        if (themaGeaendert) {
+          aktualisiereMasse();
+          return;
+        }
+        planeMessung();
+      });
       mo.observe(document.documentElement, {
         attributes: true,
         attributeFilter: ["data-thema", "data-v4-thema", "data-v4-app", "data-c15-glas", "class"],

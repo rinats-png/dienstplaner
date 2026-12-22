@@ -488,6 +488,35 @@ describe("Crystal 1.5 Glasrenderer — Bedarfsgerechtes Rendering & 0 Loop-Timer
     env.flushRaf();
     expect(env.rafWarteschlange.size).toBe(0);
   });
+
+  it("blendet beim Themenwechsel veraltete Frames sofort aus und plant dunklen Neuaufbau", () => {
+    const env = erstelleUmwelt();
+    const frameEvents = [];
+    const h = glasRendererErstellen({
+      canvas: env.canvas,
+      umwelt: env.umwelt,
+      thema: "hell",
+      onFrameOk: (ok) => frameEvents.push(ok),
+    });
+    h.flaecheRegistrieren("hero", { x: 200, y: 120, halfWidth: 160, halfHeight: 80 });
+    env.flushRaf();
+    expect(frameEvents.at(-1)).toBe(true);
+
+    // Simuliere veralteten IntersectionObserver=false auf einem sichtbaren Fixed-Canvas
+    env.canvas.getBoundingClientRect = () => ({ width: 1060, height: 448, top: 0, left: 0, bottom: 448, right: 1060 });
+    env.emitIntersect(false);
+
+    h.konfigurationSetzen({ thema: "dunkel" });
+    expect(frameEvents.at(-1)).toBe(false);
+    expect(env.rafWarteschlange.size).toBe(1);
+
+    env.flushRaf();
+    expect(frameEvents.at(-1)).toBe(true);
+    const baseCalls = env.fake.gl.uniform3fv.mock.calls.filter(([loc]) => loc && loc.name === "u_base");
+    const letzteBase = baseCalls.at(-1)?.[1];
+    expect(letzteBase).toBeTruthy();
+    expect(letzteBase[0]).toBeLessThan(0.1);
+  });
 });
 
 describe("Crystal 1.5 Glasrenderer — Dispose & WebGL contextlost", () => {

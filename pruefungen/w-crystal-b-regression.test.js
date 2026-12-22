@@ -183,10 +183,12 @@ describe("CR-14: Obsolete SCHRIFT_AUSNAHMEN-Eintrag entfernt", () => {
 });
 
 describe("FB7-09 / FB7-12 / FB7-13 / FB7-14 / FB7-15 / FB7-17 / FB7-18", () => {
-  it("FB7-09: Toast berücksichtigt env(safe-area-inset-bottom) und Querformat", () => {
+  it("FB7-09: Toast berücksichtigt Safe-Area und kollisionsfreie Querformat-Positionierung", () => {
     expect(lies("src/App.jsx")).toContain('bottom: "calc(104px + env(safe-area-inset-bottom))"');
     expect(lies("src/App.jsx")).toContain('className="toast-hinweis"');
-    expect(rahmenStil()).toContain(".toast-hinweis{bottom:calc(68px + env(safe-area-inset-bottom)) !important;}");
+    const rs = rahmenStil();
+    expect(rs).toContain("top:calc(8px + env(safe-area-inset-top)) !important;");
+    expect(rs).toContain("bottom:calc(12px + env(safe-area-inset-bottom)) !important;");
   });
 
   it("FB7-12: CrystalAussparung respektiert html.weniger-bewegung und beobachtet dynamische Kinder", () => {

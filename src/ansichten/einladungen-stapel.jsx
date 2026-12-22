@@ -72,7 +72,7 @@ export function StapelAnzeige({ stapel, laeuft = false, onSteuern = () => {}, on
         {stapel.status === "laeuft" && stapel.restSekunden !== null && stapel.restSekunden !== undefined ? ` Noch ${restText(stapel.restSekunden)}.` : ""}</p>
       {stapel.modus && stapel.modus.art === "vorschau" && <p className="leise" data-stapel-vorschau="">{stapel.modus.text}</p>}
       {stapel.anhalt && <p role="alert" data-stapel-anhalt="">{stapel.anhalt.text || "Der Stapel wurde angehalten."}</p>}
-      <div>
+      <div className="stapel-aktionen">
         {aktivStapel && <Btn size="sm" disabled={laeuft} onClick={() => onSteuern("abbrechen")} data-stapel-abbrechen="">Abbrechen</Btn>}
         {stapel.status === "angehalten" && <Btn size="sm" kind="primary" disabled={laeuft} onClick={() => onSteuern("fortsetzen")} data-stapel-fortsetzen="">Fortsetzen</Btn>}
         {(z.fehler || 0) > 0 && stapel.status !== "abgebrochen" && (
@@ -110,7 +110,7 @@ export function StapelAuswahl({ vorschau, gewaehlt, ersetzen, frage = null, antw
         {vorschau.vorschau === "demo"
           ? "Demo- oder Testbetrieb: Es wird nur eine Vorschau erzeugt — keine Einladung, keine Mail."
           : "Der Mailversand ist noch nicht eingerichtet: Es wird nur eine Vorschau erzeugt — keine Einladung, keine Mail."}</p>}
-      <div>
+      <div className="stapel-aktionen">
         <Btn size="sm" onClick={onAlle} data-stapel-alle="">Alle einladbaren</Btn>
         <Btn size="sm" onClick={onKeine}>Keine</Btn>
         <label>
@@ -142,7 +142,7 @@ export function StapelAuswahl({ vorschau, gewaehlt, ersetzen, frage = null, antw
         <Inp type={BESTAETIGUNG[frage].typ} value={antwort} onChange={(e) => onAntwort(e.target.value)}
           aria-label={BESTAETIGUNG[frage].label} placeholder={BESTAETIGUNG[frage].label} autoComplete="off" />
       </>)}
-      <div>
+      <div className="stapel-aktionen">
         <Btn kind="primary" size="sm" disabled={laeuft || !n || (!!frage && !antwort.trim())} onClick={onStart} data-stapel-start="">
           {laeuft ? "Wird gestartet …" : `${n} ${n === 1 ? "Person" : "Personen"} einladen`}</Btn>
         <Btn size="sm" disabled={laeuft} onClick={onZurueck}>Zurück</Btn>

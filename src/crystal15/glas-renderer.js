@@ -1464,6 +1464,13 @@ function erstelleGemeinsamenHost({ canvas, wurzel, fenster, dokument, debug = fa
         zustand.thema = naechstesThema;
         sceneDirty = true;
         glassDirty = true;
+        benachrichtigeFrameOk(false);
+        if (!sichtbar && zielCanvas && typeof zielCanvas.getBoundingClientRect === "function") {
+          const r = zielCanvas.getBoundingClientRect();
+          if (r && r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0) {
+            sichtbar = true;
+          }
+        }
       }
     }
     if (patch.dim !== undefined) {
