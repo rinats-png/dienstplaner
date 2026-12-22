@@ -555,6 +555,7 @@ test.describe("S24-20 Mobile Kernablaeufe (Chromium-Touch-Emulation)", () => {
     // Reload-Persistenz nach Antragstellung
     await page.reload({ waitUntil: "domcontentloaded" });
     await startbildWeg(page);
+    await expect(page.locator(".m-tabs")).toBeVisible();
     await geheZuTab(page, "Anliegen");
     await expect(page.getByRole("button", { name: `Zurücknehmen: Urlaub ${antragDatumKurz}` })).toBeVisible();
 
@@ -565,7 +566,7 @@ test.describe("S24-20 Mobile Kernablaeufe (Chromium-Touch-Emulation)", () => {
     await pruefeTouchZiele(page, `${vp} / Leitung Start`);
 
     await geheZuTab(page, "Monatsplan");
-    await expect(page.getByRole("main", { name: "Ansicht plan" })).toBeVisible();
+    await expect(page.getByRole("main", { name: "Ansicht Monatsplan" })).toBeVisible();
     await expect(page.getByRole("button", { name: "davor", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "danach", exact: true })).toBeVisible();
     await expect(page.getByRole("img", { name: "Frühschicht 06:00–14:00" }).first()).toBeVisible();

@@ -575,15 +575,16 @@ for (const profil of PROFILE) {
       await expect(page.getByRole("heading", { name: "Branchenpakete" })).toBeVisible({ timeout: 15_000 });
       await page.getByRole("button", { name: /W40 Enterprise GmbH/ }).click();
       const aufpreisKarte = page.locator(".karte").filter({ hasText: "Monatlicher Aufpreis" }).first();
-      await expect(aufpreisKarte).toContainText(euroGanzFlex(59));
-      await expect(aufpreisKarte).toContainText("Im Tarif Enterprise inklusive (bereits abgezogen): Sicherheitsdienst.");
+      await expect(aufpreisKarte).toContainText(euroGanzFlex(0));
+      await expect(aufpreisKarte).toContainText("Im Tarif Enterprise inklusive (bereits abgezogen): Industrie, Technik und Anlagen, Sicherheitsdienst.");
       await scanBeideThemen("pakete");
 
       // 4. preisgestaltung (BetreiberDetail inkl. „Inklusivpaket (Enterprise)“-Selektor)
       await geheZu(page, "Mandanten");
       await page.locator(".karte").filter({ hasText: "W40 Enterprise GmbH" }).first().getByRole("button", { name: "Details" }).click();
       await expect(page.getByRole("heading", { name: "W40 Enterprise GmbH" })).toBeVisible({ timeout: 15_000 });
-      await expect(page.getByLabel("Inklusivpaket (Enterprise)")).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByText("Inklusivpakete (Enterprise · 2 Plätze)")).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByLabel("1. Inklusivpaket auswählen")).toBeVisible({ timeout: 10_000 });
       await scanBeideThemen("preisgestaltung");
 
       pruefeFehler();

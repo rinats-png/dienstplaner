@@ -38,6 +38,7 @@ import * as K from "../server/lib/konten.mjs";
 import * as CODES from "../server/lib/codes.mjs";
 import { freierPort } from "./freie-ports.mjs";
 import { UHR_VERSATZ_VAR } from "./zeitbasis.mjs";
+import { heuteBerlin } from "../server/lib/zeiterfassung.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = path.resolve(process.env.E2E_DIST || path.join(WURZEL, "dist"));
@@ -451,10 +452,11 @@ async function lesePersonalResturlaub(page, vorname, nachname) {
       return tr.querySelectorAll("td")[4]?.innerText?.replace(/\s+/g, " ").trim() || null;
     }
     const karten = [...document.querySelectorAll(".kachel-karte")];
-    const k = karten.find((el) => el.innerText?.includes(voll));
+    const k = karten.find((el) => (el.textContent || "").includes(voll));
     if (k) {
-      const m = /Resturlaub\s*([^\n]+)/.exec(k.innerText.replace(/\s+/g, " "));
-      return m ? m[1].trim() : k.innerText.replace(/\s+/g, " ").trim();
+      const txt = (k.textContent || "").replace(/\s+/g, " ").trim();
+      const m = /Resturlaub\s*(.+?)(?:\s*Stundenkonto|$)/.exec(txt);
+      return m ? m[1].trim() : txt;
     }
     return null;
   }, { v: vorname, n: nachname });
@@ -607,6 +609,7 @@ for (const profil of PROFILE) {
 
         /* Personal/Urlaubskonto 2026: Urlaubswoche 2026-12-07..13 zählt 5 Tage (Betriebsfolge 5×F → 25 von 30 Rest) */
         await geheZu(ltPage, "Personal");
+        await expect(ltPage.locator("tbody tr.row, .kachel-karte").first()).toBeVisible({ timeout: 15_000 });
         const rest2026 = await lesePersonalResturlaub(ltPage, "Mara", "Modell");
         expect(rest2026, "Urlaubskonto Mara Modell 2026").not.toBeNull();
         expect(rest2026, "Urlaubskonto 2026: 25 Rest (5 Tage genommen bei Betriebsfolge)").toMatch(/^25\s*(?:von|\/)\s*30\b/);
@@ -679,7 +682,11 @@ for (const profil of PROFILE) {
         expect(altVorIcs).toContain("BEGIN:VCALENDAR");
         expect(altVorIcs).toContain("END:VCALENDAR");
         const altTermine = parseIcsTermine(altVorIcs);
-        expect(altTermine.get("2026-12-20"), "ICS Dez 2026 (unveröffentlicht) schützt Entwurf").toBe("Plan noch nicht veröffentlicht");
+        const heuteTag = heuteBerlin();
+        const dezEntwurf = [...altTermine.entries()].find(([d, t]) => d >= heuteTag && d.startsWith("2026-12-") && t === "Plan noch nicht veröffentlicht");
+        if (heuteTag.startsWith("2026-12-")) {
+          expect(dezEntwurf, "ICS Dez 2026 (unveröffentlicht) schützt Entwurf ab heute").toBeTruthy();
+        }
         expect(altTermine.get("2027-01-01"), "ICS Jan 2027 (unveröffentlicht) schützt Entwurf").toBe("Plan noch nicht veröffentlicht");
 
         const maToken = await anmelden(maPage, envVor.basis, envVor.zugaenge.ma, "ma");

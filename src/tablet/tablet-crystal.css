@@ -56,8 +56,8 @@
   --tc-glas-rand: rgba(151, 70, 47, 0.16);
   --tc-glas-kante: inset 0 1px 0 rgba(255, 255, 255, 0.86), inset 1px 0 0 rgba(255, 255, 255, 0.52);
   --tc-glas-schatten: 0 2px 6px rgba(48, 39, 33, 0.06), 0 14px 34px -10px rgba(48, 39, 33, 0.16);
-  --tc-nav-aktiv-bg: linear-gradient(148deg, #a14930, var(--v4-accent, #8f412b) 58%, #773321);
-  --tc-nav-aktiv-text: #fffaf6;
+  --tc-nav-aktiv-bg: linear-gradient(148deg, #fbeee5, #f7dece 58%, #f4d6c2);
+  --tc-nav-aktiv-text: #302721;
   --tc-nav-hover-bg: rgba(151, 70, 47, 0.1);
 }
 
@@ -91,8 +91,8 @@
   --tc-glas-rand: rgba(213, 230, 255, 0.2);
   --tc-glas-kante: inset 0 1px 0 rgba(220, 235, 255, 0.28), inset 1px 0 0 rgba(205, 231, 255, 0.14), inset 0 -1px 0 rgba(255, 216, 140, 0.1);
   --tc-glas-schatten: 0 2px 8px rgba(0, 4, 13, 0.42), 0 18px 42px -12px rgba(0, 4, 13, 0.58);
-  --tc-nav-aktiv-bg: linear-gradient(148deg, #ffd88c, #f0b963 68%, #d79642);
-  --tc-nav-aktiv-text: #101520;
+  --tc-nav-aktiv-bg: linear-gradient(148deg, #3f2b1b, #33241a 68%, #261a12);
+  --tc-nav-aktiv-text: #f7f9ff;
   --tc-nav-hover-bg: rgba(255, 216, 140, 0.12);
 }
 
@@ -659,7 +659,7 @@ html[data-v4-app] .sw-root .tc-shell .seitenleiste .tc-nav-eintrag.slink:hover{
   background:var(--tc-nav-hover-bg); color:var(--tc-text);
 }
 html[data-v4-app] .sw-root .tc-shell .seitenleiste .tc-nav-eintrag.slink[aria-current="page"]{
-  background:var(--tc-nav-aktiv-bg); color:var(--tc-nav-aktiv-text); border-color:transparent; font-weight:600;
+  background:var(--tc-nav-aktiv-bg); color:var(--tc-nav-aktiv-text); border-color:var(--tc-glas-rand); font-weight:600;
 }
 html[data-v4-app] .sw-root .tc-shell .seitenleiste .tc-nav-eintrag.slink.on::before{content:none;}
 html[data-v4-app] .sw-root .tc-shell .seitenleiste :focus-visible{

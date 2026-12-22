@@ -719,7 +719,8 @@ test.describe("S24-21 Betreiberkonsole", () => {
         await navigiereZu(page, "Großkunden", profil.id === "tablet");
 
         await expect(page.getByText("Mehr als 500 aktive Mitarbeitende (501)")).toBeVisible();
-        await expect(page.getByText("Mehr als 4 Standorte (5)")).toBeVisible();
+        // Preisarchitektur 2027 (2026-12-21): > 4 Standorte gilt nur für Altverträge <= 2026-12-19.
+        await expect(page.getByText(/Altverträge ≤ 2026-12-19: > 4 Standorte/).first()).toBeVisible();
         await pruefeKeinUeberlauf(page, `grosskunden-uebersicht-${profil.id}`);
 
         // Bearbeitungsstatus ändern & speichern
@@ -730,7 +731,7 @@ test.describe("S24-21 Betreiberkonsole", () => {
 
         // Preisliste: Position anlegen
         await page.getByRole("tab", { name: "Preisliste" }).click();
-        await page.getByPlaceholder("z. B. Rahmenvertrag ab 10 Standorten").fill("S24 Rahmenvertrag 5+ Standorte");
+        await page.getByPlaceholder("z. B. Rahmenvertrag").fill("S24 Rahmenvertrag 5+ Standorte");
         await page.getByPlaceholder("0.00").fill("49.00");
         await page.getByRole("button", { name: "Position anlegen" }).click();
         await expect(page.getByText("S24 Rahmenvertrag 5+ Standorte", { exact: true })).toBeVisible();

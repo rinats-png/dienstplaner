@@ -729,7 +729,7 @@ for (const profil of PROFILE) {
       schritt(`Start auf Port ${env.port}`);
 
       // Produktions-Konstanten unverändert (Z5 ohne Pilot, reale Sperren).
-      expect(AKTUELLE_PREISVERSION).toBe("2026-12-19");
+      expect(AKTUELLE_PREISVERSION).toBe("2026-12-21");
       expect(SELBSTSTART_BUCHT_PAKET).toBe(false);
       expect(FREIGEGEBENER_STAND).toBeNull();
       expect(FREIGEGEBENE_UNTERLAGEN).toBeNull();
@@ -759,7 +759,7 @@ for (const profil of PROFILE) {
       await pruefeKeinUeberlauf(btPage, `${profil.label} bt-pakete Sicherheit`);
 
       const kSich = paketKarte("Sicherheitsdienst");
-      await expect(kSich).toContainText("+79");
+      await expect(kSich).toContainText("+99");
       await expect(kSich.getByRole("switch", { name: "Paket Sicherheitsdienst" })).toBeEnabled();
       await warteSpeichern(btPage, () => kSich.getByRole("switch", { name: "Paket Sicherheitsdienst" }).click());
       await expect(kSich).toContainText("Zustimmung erforderlich – nicht berechnet.");
@@ -768,7 +768,7 @@ for (const profil of PROFILE) {
         await dialogBestaetigen(btPage, {
           titel: "Zustimmung festhalten",
           knopf: "Zustimmung festhalten",
-          text: ["Sicherheitsdienst", "79 €"],
+          text: ["Sicherheitsdienst", "99 €"],
         });
       });
 
@@ -777,33 +777,33 @@ for (const profil of PROFILE) {
       expect(pilotAktiv(mSNachBuchung), "m-sicherheit OHNE Pilot").toBe(false);
       expect(mSNachBuchung.pakete).toContain("sicherheit");
       expect(mSNachBuchung.paketZustimmungen).toEqual([
-        expect.objectContaining({ paket: "sicherheit", preis: 79, intervall: "monatlich", datum: env.heuteTag }),
+        expect.objectContaining({ paket: "sicherheit", preis: 99, intervall: "monatlich", datum: env.heuteTag }),
       ]);
-      // Anti-rückwirkende Abrechnung (Review N4: datum < stichtag): laufender Monat 79 €, Folgemonat 158 €.
-      expect(monatsRechnung(mSNachBuchung, env.laufenderMonat, env.heuteTag).gesamt).toBe(79);
-      expect(monatsRechnung(mSNachBuchung, env.folgemonat, env.heuteTag).gesamt).toBe(158);
+      // Anti-rückwirkende Abrechnung (2026-12-21): laufender Monat 89 €, Folgemonat 188 €.
+      expect(monatsRechnung(mSNachBuchung, env.laufenderMonat, env.heuteTag).gesamt).toBe(89);
+      expect(monatsRechnung(mSNachBuchung, env.folgemonat, env.heuteTag).gesamt).toBe(188);
       const erwSich = preisRechnen(AKTUELLE_PREISVERSION, {
         tarif: "basis", planer: 1, standortPersonen: [2], pakete: ["sicherheit"], berechenbar: () => true,
       });
-      expect(erwSich.gesamt).toBe(158);
+      expect(erwSich.gesamt).toBe(188);
 
-      // BetreiberDetail: m-sicherheit-bill (Zustimmung vor Stichtag) zeigt direkt 158,00 € netto!
+      // BetreiberDetail: m-sicherheit-bill (Zustimmung vor Stichtag) zeigt direkt 188,00 € netto!
       await geheZu(btPage, "Mandanten");
       await pruefeKeinUeberlauf(btPage, `${profil.label} BetreiberMandanten`);
       await btPage.locator(".karte").filter({ hasText: "W33 Wachdienst Bestand GmbH" }).first().getByRole("button", { name: "Details" }).click();
       await expect(btPage.getByRole("heading", { name: "W33 Wachdienst Bestand GmbH" })).toBeVisible({ timeout: 15_000 });
       await pruefeKeinUeberlauf(btPage, `${profil.label} BetreiberDetail Sicherheit Bestand`);
-      await expect(btPage.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first()).toContainText(euroFlex(158));
+      await expect(btPage.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first()).toContainText(euroFlex(188));
 
-      // 1b. Klinik + Pflege buchen + Zustimmung festhalten (Enterprise 379 €, OHNE Pilot!)
+      // 1b. Klinik + Pflege buchen + Zustimmung festhalten (Enterprise 599 €, OHNE Pilot!)
       await geheZu(btPage, "Pakete");
       await btPage.getByRole("button", { name: /W33 Klinikum Mitte GmbH/ }).click();
       await pruefeKeinUeberlauf(btPage, `${profil.label} bt-pakete Klinik`);
 
       const kKlin = paketKarte("Klinik");
       const kPfl = paketKarte("Pflege und Rettungsdienst");
-      await expect(kKlin).toContainText("+129");
-      await expect(kPfl).toContainText("+39");
+      await expect(kKlin).toContainText("+149");
+      await expect(kPfl).toContainText("+49");
       await warteSpeichern(btPage, () => kKlin.getByRole("switch", { name: "Paket Klinik" }).click());
       await expect(kKlin).toContainText("Zustimmung erforderlich – nicht berechnet.");
       await warteSpeichern(btPage, async () => {
@@ -811,7 +811,7 @@ for (const profil of PROFILE) {
         await dialogBestaetigen(btPage, {
           titel: "Zustimmung festhalten",
           knopf: "Zustimmung festhalten",
-          text: ["Klinik", "129 €"],
+          text: ["Klinik", "149 €"],
         });
       });
 
@@ -822,7 +822,7 @@ for (const profil of PROFILE) {
         await dialogBestaetigen(btPage, {
           titel: "Zustimmung festhalten",
           knopf: "Zustimmung festhalten",
-          text: ["Pflege und Rettungsdienst", "39 €"],
+          text: ["Pflege und Rettungsdienst", "49 €"],
         });
       });
 
@@ -831,11 +831,12 @@ for (const profil of PROFILE) {
       await expect(aufpreisKarte).toContainText(/Monatlicher Aufpreis\s*0(?:,00)?[\s\u00a0]€/);
       await expect(aufpreisKarte).toContainText("Im Tarif Enterprise sind 2 Branchenpakete inklusive (werden direkt abgezogen).");
 
-      // Referenzmandant m-klinik-bill (Zustimmung vor Stichtag, klinik + pflege aktiv): 0 € & Paket namentlich als abgezogen ausgewiesen.
+      // Referenzmandant m-klinik-bill (Zustimmung vor Stichtag, klinik 149 € + pflege 49 € aktiv, 2026-12-21):
+      // Specialized-Anrechnung 99 € -> klinik kostet 50 € Aufpreis, pflege ist in klinik enthalten (0 €).
       await btPage.getByRole("button", { name: /W33 Klinikum Bestand GmbH/ }).click();
       await pruefeKeinUeberlauf(btPage, `${profil.label} bt-pakete Klinik Bestand`);
-      await expect(aufpreisKarte).toContainText(/Monatlicher Aufpreis\s*0(?:,00)?[\s\u00a0]€/);
-      await expect(aufpreisKarte).toContainText("Im Tarif Enterprise inklusive (bereits abgezogen): Klinik.");
+      await expect(aufpreisKarte).toContainText(/Monatlicher Aufpreis\s*50(?:,00)?[\s\u00a0]€/);
+      await expect(aufpreisKarte).toContainText("Im Tarif Enterprise sind 2 Branchenpakete inklusive (werden direkt abgezogen).");
       await expect(aufpreisKarte).not.toContainText("Pflege und Rettungsdienst");
 
       await neuLaden(btPage);
@@ -844,24 +845,24 @@ for (const profil of PROFILE) {
       expect(mKNachBuchung.pakete).toContain("klinik");
       expect(mKNachBuchung.pakete).toContain("pflege");
       expect(mKNachBuchung.paketZustimmungen).toEqual(expect.arrayContaining([
-        expect.objectContaining({ paket: "klinik", preis: 129, intervall: "monatlich", datum: env.heuteTag }),
-        expect.objectContaining({ paket: "pflege", preis: 39, intervall: "monatlich", datum: env.heuteTag }),
+        expect.objectContaining({ paket: "klinik", preis: 149, intervall: "monatlich", datum: env.heuteTag }),
+        expect.objectContaining({ paket: "pflege", preis: 49, intervall: "monatlich", datum: env.heuteTag }),
       ]));
 
       const erwKlin = preisRechnen(AKTUELLE_PREISVERSION, {
         tarif: "enterprise", planer: 1, standortPersonen: [2], pakete: ["klinik", "pflege"], berechenbar: () => true,
       });
-      expect(erwKlin.gesamt).toBe(379);
-      expect(erwKlin.posten.find((p) => p.art === "paket" && p.id === "klinik")).toMatchObject({ status: "inklusive", betrag: 0 });
+      expect(erwKlin.gesamt).toBe(649);
+      expect(erwKlin.posten.find((p) => p.art === "paket" && p.id === "klinik")).toMatchObject({ status: "angerechnet", betrag: 50 });
       expect(erwKlin.posten.find((p) => p.art === "paket" && p.id === "pflege")).toMatchObject({ status: "in Klinik enthalten", betrag: 0 });
-      expect(monatsRechnung(mKNachBuchung, env.folgemonat, env.heuteTag).gesamt).toBe(379);
+      expect(monatsRechnung(mKNachBuchung, env.folgemonat, env.heuteTag).gesamt).toBe(649);
 
-      // BetreiberDetail für m-klinik zeigt exakt 379,00 € netto!
+      // BetreiberDetail für m-klinik zeigt exakt 599,00 € netto (neue Buchungen erst ab Folgemonat)!
       await geheZu(btPage, "Mandanten");
       await btPage.locator(".karte").filter({ hasText: "W33 Klinikum Mitte GmbH" }).first().getByRole("button", { name: "Details" }).click();
       await expect(btPage.getByRole("heading", { name: "W33 Klinikum Mitte GmbH" })).toBeVisible({ timeout: 15_000 });
       await pruefeKeinUeberlauf(btPage, `${profil.label} BetreiberDetail Klinik`);
-      await expect(btPage.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first()).toContainText(euroFlex(379));
+      await expect(btPage.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first()).toContainText(euroFlex(599));
 
       btPruefeFehler();
       await btCtx.close();

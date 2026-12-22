@@ -740,9 +740,9 @@ for (const profil of PROFILE) {
         await anmelden(page, qaEnv, "bt");
         await navigiereZu(page, "Großkunden");
 
-        // Hinweise >500 MA und >4 Standorte sichtbar
+        // Hinweis >500 MA sichtbar (2026-12-21: >4 Standorte nur für Altverträge <= 2026-12-19)
         await expect(page.getByText("Mehr als 500 aktive Mitarbeitende (501)")).toBeVisible({ timeout: 15_000 });
-        await expect(page.getByText("Mehr als 4 Standorte (5)")).toBeVisible();
+        await expect(page.getByText(/Altverträge ≤ 2026-12-19: > 4 Standorte/).first()).toBeVisible();
 
         for (const thema of THEMEN) {
           await speichereAnsicht(page, profil.id, "01-grosskunden-uebersicht", thema);
@@ -756,7 +756,7 @@ for (const profil of PROFILE) {
         // Preisliste: eigene Position anlegen
         await page.getByRole("tab", { name: "Preisliste" }).click();
         await ruhe(page);
-        await page.getByPlaceholder("z. B. Rahmenvertrag ab 10 Standorten").fill("Rahmenvertrag 5+ Standorte");
+        await page.getByPlaceholder("z. B. Rahmenvertrag").fill("Rahmenvertrag 5+ Standorte");
         await page.getByPlaceholder("0.00").fill("49.00");
         await page.getByRole("button", { name: "Position anlegen" }).click();
         await expect(page.getByText("Rahmenvertrag 5+ Standorte", { exact: true })).toBeVisible({ timeout: 15_000 });

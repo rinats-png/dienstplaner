@@ -706,7 +706,7 @@ for (const profil of PROFILE) {
       schritt("Start");
 
       // Produktions-Konstanten unverändert
-      expect(AKTUELLE_PREISVERSION).toBe("2026-12-19");
+      expect(AKTUELLE_PREISVERSION).toBe("2026-12-21");
       expect(SELBSTSTART_BUCHT_PAKET).toBe(false);
       expect(FREIGEGEBENER_STAND).toBeNull();
       expect(FREIGEGEBENE_UNTERLAGEN).toBeNull();
@@ -779,7 +779,7 @@ for (const profil of PROFILE) {
       expect(neuRaum).toBeTruthy();
       const kernPfad = path.join(env.daten, "centric", `${encodeURIComponent(`kern:${neuRaum}`)}.json`);
       const kernDaten = JSON.parse(await readFile(kernPfad, "utf8")).daten;
-      expect(kernDaten.mandanten[0].preisversion).toBe("2026-12-19");
+      expect(kernDaten.mandanten[0].preisversion).toBe("2026-12-21");
       expect(kernDaten.mandanten[0].pakete ?? []).toEqual([]);
 
       // Login als personengebundene Erstleitung im echten Browser + Reload
@@ -793,7 +793,7 @@ for (const profil of PROFILE) {
       await pruefeKeinUeberlauf(lPage, `${profil.label} Leitung nach Reload`);
       const lToken = await tokenVon(lPage);
       const nachLogin = (await mandantLesen(lPage, "m-kunde")).m;
-      expect(nachLogin.preisversion).toBe("2026-12-19");
+      expect(nachLogin.preisversion).toBe("2026-12-21");
       expect(nachLogin.pakete).toEqual([]);
       expect(nachLogin.personen.some((p) => p.id === "l-kunde" && p.rolle === "leitung")).toBe(true);
 
@@ -851,7 +851,7 @@ for (const profil of PROFILE) {
       expect(sbGet.status(), "GET /api/selbstbuchung (Prod aus)").toBe(404);
       const sbTarifPost = await lPage.request.post(`${env.basis}/api/selbstbuchung`, {
         headers: { authorization: `Bearer ${lToken}`, "content-type": "application/json", "x-forwarded-for": naechsteIp() },
-        data: { bereich: "tarif", zu: "pro", gesamtpreis: 199, zugestimmt: true },
+        data: { bereich: "tarif", zu: "pro", gesamtpreis: 249, zugestimmt: true },
       });
       expect(sbTarifPost.status(), "POST /api/selbstbuchung tarif (Prod aus)").toBe(404);
 
@@ -876,7 +876,7 @@ for (const profil of PROFILE) {
       schritt("Schritt 6: Branchenpaketbuchung");
       const sbPaketPost = await lPage.request.post(`${env.basis}/api/selbstbuchung`, {
         headers: { authorization: `Bearer ${lToken}`, "content-type": "application/json", "x-forwarded-for": naechsteIp() },
-        data: { bereich: "paket", zu: "industrie", aktion: "buchen", gesamtpreis: 138, zugestimmt: true },
+        data: { bereich: "paket", zu: "industrie", aktion: "buchen", gesamtpreis: 188, zugestimmt: true },
       });
       expect(sbPaketPost.status(), "POST /api/selbstbuchung paket (Prod aus)").toBe(404);
 
@@ -888,8 +888,8 @@ for (const profil of PROFILE) {
       const paketKarte = (titel) => btPage.locator(".karte").filter({ hasText: titel }).filter({ hasText: /\/Monat|Zustand 3|im Grundpreis|Im Pilot gebucht/ }).first();
       const kInd = paketKarte("Industrie, Technik und Anlagen");
       const kPfl = paketKarte("Pflege und Rettungsdienst");
-      await expect(kInd).toContainText("+59");
-      await expect(kPfl).toContainText("+39");
+      await expect(kInd).toContainText("+99");
+      await expect(kPfl).toContainText("+49");
       await expect(kInd.getByRole("switch", { name: "Paket Industrie, Technik und Anlagen" })).toBeEnabled();
       await expect(kPfl.getByRole("switch", { name: "Paket Pflege und Rettungsdienst" })).toBeEnabled();
 
@@ -900,7 +900,7 @@ for (const profil of PROFILE) {
         await dialogBestaetigen(btPage, {
           titel: "Zustimmung festhalten",
           knopf: "Zustimmung festhalten",
-          text: ["Industrie, Technik und Anlagen", "59 €"],
+          text: ["Industrie, Technik und Anlagen", "99 €"],
         });
       });
 
@@ -909,7 +909,7 @@ for (const profil of PROFILE) {
       const mKNachPaket = (await mandantLesen(btPage, "m-kunde")).m;
       expect(mKNachPaket.pakete).toContain("industrie");
       expect(mKNachPaket.paketZustimmungen).toEqual([
-        expect.objectContaining({ paket: "industrie", preis: 59, intervall: "monatlich", datum: env.heuteTag }),
+        expect.objectContaining({ paket: "industrie", preis: 99, intervall: "monatlich", datum: env.heuteTag }),
       ]);
 
       // Leitung schaltet zugehöriges Modul "Anlagenbindung" ein + Reload
@@ -1127,7 +1127,7 @@ for (const profil of PROFILE) {
       expect(injCsv).not.toMatch(/(^|;)=1\+1(;|$)/);
       expect(injCsv).not.toMatch(/(^|;)@BAD(;|$)/);
 
-      // Betreiber-Monatsrechnung (Grundtarif Basis 79 € + Industrie 59 € = 138,00 € netto, 164,22 € brutto)
+      // Betreiber-Monatsrechnung (2026-12-21: Basis 89 € + Industrie 99 € = 188,00 € netto, 223,72 € brutto)
       const erwartung = preisRechnen(AKTUELLE_PREISVERSION, {
         tarif: "basis",
         planer: 1,
@@ -1135,7 +1135,7 @@ for (const profil of PROFILE) {
         pakete: ["industrie"],
         berechenbar: () => true,
       });
-      expect(erwartung.gesamt).toBe(138);
+      expect(erwartung.gesamt).toBe(188);
       const erwartetesBrutto = Math.round(erwartung.gesamt * 1.19 * 100) / 100;
 
       // Nach den Änderungen von Leitung & Mitarbeiterin lädt der Betreiber den aktuellen Stand (frischer ETag).
@@ -1190,15 +1190,15 @@ for (const profil of PROFILE) {
       });
 
       const mNachK = (await mandantLesen(btPage, "m-rechnung")).m;
-      expect(monatsRechnung(mNachK, env.laufenderMonat, env.heuteTag).gesamt).toBe(138);
-      expect(monatsRechnung(mNachK, env.folgemonat, env.heuteTag).gesamt).toBe(79);
+      expect(monatsRechnung(mNachK, env.laufenderMonat, env.heuteTag).gesamt).toBe(188);
+      expect(monatsRechnung(mNachK, env.folgemonat, env.heuteTag).gesamt).toBe(89);
 
       await btPage.reload({ waitUntil: "load" });
       await btPage.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       await geheZu(btPage, "Mandanten");
       const mRKarteNachK = btPage.locator(".karte").filter({ hasText: "W32 Abrechnungswerk AG" }).first();
       await expect(mRKarteNachK).toContainText("Kündigung vorgemerkt");
-      await expect(mRKarteNachK).toContainText(euroFlex(138));
+      await expect(mRKarteNachK).toContainText(euroFlex(188));
       await pruefeKeinUeberlauf(btPage, `${profil.label} Mandanten nach Kündigung`);
 
       await mRKarteNachK.getByRole("button", { name: "Details" }).click();

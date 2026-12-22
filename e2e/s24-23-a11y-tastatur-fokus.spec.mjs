@@ -571,6 +571,7 @@ test.describe("S24-23: A11y, Tastatur, Fokus-Trap, Kontrast & prefers-reduced-mo
       }, thema);
       await page.goto(server.basis, { waitUntil: "load" });
       await expect(page.getByRole("button", { name: /anmelden/i }).first()).toBeVisible();
+      await page.evaluate(() => Promise.all(document.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))));
 
       await pruefeTabReihenfolge(page, ort, 4);
       await pruefeAriaUndRollen(page, ort);
@@ -690,7 +691,8 @@ test.describe("S24-23: A11y, Tastatur, Fokus-Trap, Kontrast & prefers-reduced-mo
               expect(mAktiv.ring.gegenBg, `${ort}: Fokusring gegen Seitenleiste`).toBeGreaterThanOrEqual(3.0);
               expect(mAktiv.ring.gegenFlaeche, `${ort}: Fokusring gegen aktiven Eintrag`).toBeGreaterThanOrEqual(3.0);
               const sbBg = await page.evaluate(() => getComputedStyle(document.querySelector(".seitenleiste")).backgroundColor);
-              expect(sbBg, `${ort}: Seitenleiste in Tokenfarbe`).toBe(expectedSidebarRgb);
+              const expectedTabletSidebarBg = thema === "hell" ? "rgba(255, 251, 245, 0.78)" : "rgba(16, 27, 44, 0.76)";
+              expect(sbBg, `${ort}: Tablet-Seitenleiste in Crystal-Glas-Tokenfarbe`).toBe(expectedTabletSidebarBg);
               await axePruefen(page, `${ort} / Schublade offen`);
             }
 

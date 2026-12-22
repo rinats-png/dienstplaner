@@ -714,7 +714,7 @@ for (const profil of PROFILE) {
       schritt(`Start auf Port ${env.port}`);
 
       // Produktions-Konstanten unverändert (Z5 ohne Pilot, reale Sperren).
-      expect(AKTUELLE_PREISVERSION).toBe("2026-12-19");
+      expect(AKTUELLE_PREISVERSION).toBe("2026-12-21");
       expect(SELBSTSTART_BUCHT_PAKET).toBe(false);
       expect(FREIGEGEBENER_STAND).toBeNull();
       expect(FREIGEGEBENE_UNTERLAGEN).toBeNull();
@@ -811,12 +811,12 @@ for (const profil of PROFILE) {
       expect(mKante3.preisgestaltung?.paketKuendigungen?.sicherheit, "paketKuendigungen bereinigt nach Abschalten").toBeUndefined();
       expect(Object.keys(mKante3.preisgestaltung?.paketKuendigungen || {}), "paketKuendigungen leer").toEqual([]);
 
-      // 1b. Pflege (39 €) & Industrie (59 €) buchen + Zustimmung festhalten (OHNE Pilot!)
+      // 1b. Pflege (49 €) & Industrie (99 €) buchen + Zustimmung festhalten (OHNE Pilot!)
       schritt("1b. Betreiber: Pflege & Industrie buchen");
       await geheZu(btPage, "Pakete");
       await btPage.getByRole("button", { name: /W34 Pflegeheim Sonnenhof GmbH/ }).click();
       const kPflege = paketKarte("Pflege und Rettungsdienst");
-      await expect(kPflege).toContainText("+39");
+      await expect(kPflege).toContainText("+49");
       await warteSpeichern(btPage, () => kPflege.getByRole("switch", { name: "Paket Pflege und Rettungsdienst" }).click());
       await expect(kPflege).toContainText("Zustimmung erforderlich – nicht berechnet.");
       await warteSpeichern(btPage, async () => {
@@ -824,13 +824,13 @@ for (const profil of PROFILE) {
         await dialogBestaetigen(btPage, {
           titel: "Zustimmung festhalten",
           knopf: "Zustimmung festhalten",
-          text: ["Pflege und Rettungsdienst", "39 €"],
+          text: ["Pflege und Rettungsdienst", "49 €"],
         });
       });
 
       await btPage.getByRole("button", { name: /W34 Industriewerk Ost GmbH/ }).click();
       const kInd = paketKarte("Industrie, Technik und Anlagen");
-      await expect(kInd).toContainText("+59");
+      await expect(kInd).toContainText("+99");
       await warteSpeichern(btPage, () => kInd.getByRole("switch", { name: "Paket Industrie, Technik und Anlagen" }).click());
       await expect(kInd).toContainText("Zustimmung erforderlich – nicht berechnet.");
       await warteSpeichern(btPage, async () => {
@@ -838,7 +838,7 @@ for (const profil of PROFILE) {
         await dialogBestaetigen(btPage, {
           titel: "Zustimmung festhalten",
           knopf: "Zustimmung festhalten",
-          text: ["Industrie, Technik und Anlagen", "59 €"],
+          text: ["Industrie, Technik und Anlagen", "99 €"],
         });
       });
 
@@ -849,27 +849,27 @@ for (const profil of PROFILE) {
       expect(pilotAktiv(mIndNach), "m-industrie OHNE Pilot").toBe(false);
       expect(mPfNach.pakete).toContain("pflege");
       expect(mIndNach.pakete).toContain("industrie");
-      expect(monatsRechnung(mPfNach, env.folgemonat, env.heuteTag).gesamt, "Pflege Folgemonat 118 €").toBe(118);
-      expect(monatsRechnung(mIndNach, env.folgemonat, env.heuteTag).gesamt, "Industrie Folgemonat 138 €").toBe(138);
+      expect(monatsRechnung(mPfNach, env.folgemonat, env.heuteTag).gesamt, "Pflege Folgemonat 138 €").toBe(138);
+      expect(monatsRechnung(mIndNach, env.folgemonat, env.heuteTag).gesamt, "Industrie Folgemonat 188 €").toBe(188);
       expect(preisRechnen(AKTUELLE_PREISVERSION, {
         tarif: "basis", planer: 1, standortPersonen: [2], pakete: ["pflege"], berechenbar: () => true,
-      }).gesamt).toBe(118);
+      }).gesamt).toBe(138);
       expect(preisRechnen(AKTUELLE_PREISVERSION, {
         tarif: "basis", planer: 1, standortPersonen: [2], pakete: ["industrie"], berechenbar: () => true,
-      }).gesamt).toBe(138);
+      }).gesamt).toBe(188);
 
-      // BetreiberDetail: Bestand-Referenzmandanten zeigen direkt 118,00 € (Pflege) & 138,00 € (Industrie)
+      // BetreiberDetail: Bestand-Referenzmandanten zeigen direkt 138,00 € (Pflege) & 188,00 € (Industrie)
       await geheZu(btPage, "Mandanten");
       await pruefeKeinUeberlauf(btPage, `${profil.label} BetreiberMandanten`);
       await btPage.locator(".karte").filter({ hasText: "W34 Pflege Bestand GmbH" }).first().getByRole("button", { name: "Details" }).click();
       await expect(btPage.getByRole("heading", { name: "W34 Pflege Bestand GmbH" })).toBeVisible({ timeout: 15_000 });
-      await expect(btPage.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first()).toContainText(euroFlex(118));
+      await expect(btPage.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first()).toContainText(euroFlex(138));
       await pruefeKeinUeberlauf(btPage, `${profil.label} BetreiberDetail Pflege Bestand`);
 
       await geheZu(btPage, "Mandanten");
       await btPage.locator(".karte").filter({ hasText: "W34 Industrie Bestand GmbH" }).first().getByRole("button", { name: "Details" }).click();
       await expect(btPage.getByRole("heading", { name: "W34 Industrie Bestand GmbH" })).toBeVisible({ timeout: 15_000 });
-      await expect(btPage.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first()).toContainText(euroFlex(138));
+      await expect(btPage.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first()).toContainText(euroFlex(188));
       await pruefeKeinUeberlauf(btPage, `${profil.label} BetreiberDetail Industrie Bestand`);
 
       // 1c. Rechnungs-Download in BetreiberDetail & BetreiberRechnungen (PDF + HTML/Word)

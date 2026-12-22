@@ -845,7 +845,8 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       // Großkunden: Hinweise, Rechner, Angebot speichern → Gesendet → Angenommen
       await navigiereZu(btPage, "Großkunden");
       await expect(btPage.getByText("Mehr als 500 aktive Mitarbeitende (501)")).toBeVisible();
-      await expect(btPage.getByText("Mehr als 4 Standorte (5)")).toBeVisible();
+      // Preisarchitektur 2027 (2026-12-21): > 4 Standorte gilt nur für Altverträge <= 2026-12-19.
+      await expect(btPage.getByText(/Altverträge ≤ 2026-12-19: > 4 Standorte/).first()).toBeVisible();
       await btPage.getByRole("tab", { name: "Angebotsrechner & Angebote" }).click();
       await btPage.getByLabel("Mandant wählen").selectOption({ label: "W3B Nordverbund Großklinik GmbH (501 MA · 5 St.)" });
       const rechnerP = btPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/grosskunden/rechner" && r.request().method() === "POST");

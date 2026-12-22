@@ -360,9 +360,11 @@ for (const profil of PROFILE) {
       await page.getByRole("button", { name: /anmelden/i }).first().click();
       const r = await rP;
       expect(r.status(), `Anmeldung (${rolle})`).toBe(200);
+      const anmeldeJson = await r.json().catch(() => ({}));
       await page.waitForSelector(".kopfleiste, .m-tabs, .tc-kopf", { timeout: 30_000 });
       await ruhe(page);
       await schliesseTour(page);
+      return anmeldeJson.token;
     };
 
     const geheZu = async (page, name) => {
@@ -448,14 +450,24 @@ for (const profil of PROFILE) {
         expect(sperrErgebnisse.startPost.body.ok).toBe(false);
         expect(sperrErgebnisse.startPost.body.fehler).toMatch(/nicht freigeschaltet/i);
 
-        /* Als Leitung anmelden: echte 404 auf vertragsunterlagen/selbstbuchung -> Karten nicht sichtbar */
-        const vuRealP = sperrPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/vertragsunterlagen" && r.request().method() === "GET", { timeout: 20_000 });
-        const sbRealP = sperrPage.waitForResponse((r) => new URL(r.url()).pathname === "/api/selbstbuchung" && r.request().method() === "GET", { timeout: 20_000 });
-        await anmelden(sperrPage, "leitung");
+        /* Als Leitung anmelden: bei deaktivierten Schaltern keine unnötigen 404-GETs und keine Karten; direkte API-Probe liefert 404 */
+        const unerwuenschteGet = [];
+        const onResp = (r) => {
+          const p = new URL(r.url()).pathname;
+          if ((p === "/api/vertragsunterlagen" || p === "/api/selbstbuchung") && r.request().method() === "GET") unerwuenschteGet.push(p);
+        };
+        sperrPage.on("response", onResp);
+        const leitungToken = await anmelden(sperrPage, "leitung");
+        expect(typeof leitungToken, "Token aus /api/anmelden").toBe("string");
         await geheZu(sperrPage, "Einstellungen");
-        const [vuRealRes, sbRealRes] = await Promise.all([vuRealP, sbRealP]);
-        expect(vuRealRes.status(), "reale Sperre GET /api/vertragsunterlagen").toBe(404);
-        expect(sbRealRes.status(), "reale Sperre GET /api/selbstbuchung").toBe(404);
+        sperrPage.off("response", onResp);
+        expect(unerwuenschteGet, "UI fragt gesperrte Self-Service-Endpunkte nicht unnötig ab").toEqual([]);
+        const [vuRes, sbRes] = await Promise.all([
+          sperrPage.evaluate((t) => fetch("/api/vertragsunterlagen", { headers: { authorization: `Bearer ${t}` } }).then((r) => r.status), leitungToken),
+          sperrPage.evaluate((t) => fetch("/api/selbstbuchung", { headers: { authorization: `Bearer ${t}` } }).then((r) => r.status), leitungToken),
+        ]);
+        expect(vuRes, "reale Sperre GET /api/vertragsunterlagen").toBe(404);
+        expect(sbRes, "reale Sperre GET /api/selbstbuchung").toBe(404);
         await expect(sperrPage.locator("[data-vertragsunterlagen]")).toHaveCount(0);
         await expect(sperrPage.locator("[data-selbstbuchung]")).toHaveCount(0);
 

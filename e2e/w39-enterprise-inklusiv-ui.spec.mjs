@@ -543,7 +543,7 @@ for (const profil of PROFILE) {
       schritt(`Start auf Port ${env.port}`);
 
       // Produktions-Konstanten unverändert
-      expect(AKTUELLE_PREISVERSION).toBe("2026-12-19");
+      expect(AKTUELLE_PREISVERSION).toBe("2026-12-21");
       expect(SELBSTSTART_BUCHT_PAKET).toBe(false);
       expect(FREIGEGEBENER_STAND).toBeNull();
       expect(FREIGEGEBENE_UNTERLAGEN).toBeNull();
@@ -554,18 +554,19 @@ for (const profil of PROFILE) {
         expect(paketBuchbar(pid), `paketBuchbar(${pid})`).toBe(true);
       }
       const pv = preisversion(AKTUELLE_PREISVERSION);
-      expect(pv.tarife.find((t) => t.id === "basis")?.grund).toBe(79);
-      expect(pv.tarife.find((t) => t.id === "pro")?.grund).toBe(199);
-      expect(pv.tarife.find((t) => t.id === "enterprise")?.grund).toBe(379);
+      expect(pv.tarife.find((t) => t.id === "basis")?.grund).toBe(89);
+      expect(pv.tarife.find((t) => t.id === "pro")?.grund).toBe(249);
+      expect(pv.tarife.find((t) => t.id === "enterprise")?.grund).toBe(599);
+      expect(pv.tarife.find((t) => t.id === "corporate")?.grund).toBe(999);
       expect(pv.tarife.find((t) => t.id === "enterprise")?.paketeInklusive).toBe(2);
-      expect(pv.pakete.sicherheit).toBe(79);
-      expect(pv.pakete.industrie).toBe(59);
+      expect(pv.pakete.sicherheit).toBe(99);
+      expect(pv.pakete.industrie).toBe(99);
       expect(preisRechnen(AKTUELLE_PREISVERSION, {
         tarif: "enterprise", planer: 1, standortPersonen: [1], pakete: ["sicherheit", "industrie"], berechenbar: () => true,
-      }).gesamt).toBe(379);
+      }).gesamt).toBe(599);
       expect(preisRechnen(AKTUELLE_PREISVERSION, {
         tarif: "enterprise", planer: 1, standortPersonen: [1], pakete: ["sicherheit", "industrie"], berechenbar: () => true, inklusivPaket: "industrie",
-      }).gesamt).toBe(379);
+      }).gesamt).toBe(599);
       // Historischer 1-Inklusivpaket-Vertrag (PREISVERSION_1211) unverändert
       expect(preisRechnen(PREISVERSION_1211, {
         tarif: "enterprise", planer: 1, standortPersonen: [1], pakete: ["sicherheit", "industrie"], berechenbar: () => true,
