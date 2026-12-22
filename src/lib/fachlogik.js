@@ -20,7 +20,7 @@ import { vergebbareRollen, RANG as ROLLEN_RANG } from "../../server/lib/rollenve
 import { orgSchluessel, orgAnzeigeName, orgNameMerken, orgAnlegen } from "../../server/lib/import/org.mjs";
 import { VERSION as BESTAND_VERSION } from "../migration.js";
 import { STUFEN, stufenFuer as tarifstufenFuer } from "../stufen.js";
-import { preisversion, preisversionImMonat, tarifImMonat, tarifVon, preisRechnen, rabattEingaben, inklusivPaketeVon } from "../../server/lib/preise.mjs";
+import { preisversion, preisversionImMonat, tarifImMonat, tarifVon, preisRechnen, rabattEingaben, inklusivPaketeVon, istHistorischePreisversion } from "../../server/lib/preise.mjs";
 import { abrechnungsStichtag, planerEingabenFuerTarif, planerZugaengeZaehlen } from "../../server/lib/planer-zaehlung.mjs";
 import { intelligenceRechnungsEingaben } from "../../server/lib/intelligence-buchung.mjs";
 import { eingefrorenerMonat, eingefrorenerTag, abschlussLuecke, freezeStatus, feiertagFuer, zuschlagTagNachGrundlage, zuschlagHerkunftLeer, zuschlagStand, eingefrorenerBetrieb, eingefrorenFuerPerson, datevAusFreeze, datevHinweise, abschlussLuecken, abschlussLueckeText,
@@ -1507,6 +1507,21 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
     ? optionen.rabattErgebnis
     : null;
   const sonderKonfig = g.herkunft === "sonderpreis" ? gestaltung(m).sonderpreis : null;
+  /* § 11 D-07: In der regulären Testphase (ab 2026-12-21, ohne Pilot) berechnet baueRechnung keinen Grundtarif —
+     synchron zur Serverprüfung in server/lib/rechnungsausgang.mjs. */
+  const regulaerTestD07 = g.herkunft !== "sonderpreis" && !extRabatt && !istHistorischePreisversion(p.preisversion)
+    && !p.pilot && m.status === "test";
+  const grundEntfaellt = regulaerTestD07 ? (Number(p.grund) || 0) : 0;
+  const rabattSatzD07 = regulaerTestD07 && p.rechnung && p.rechnung.rabatt
+    ? (Number(p.rechnung.rabatt.prozent) || 0) / 100
+    : (regulaerTestD07 ? (Number(g.rabatt) || 0) : 0);
+  const rabattBasisOhneGrund = regulaerTestD07 && p.rechnung && p.rechnung.rabatt
+    ? Math.max(0, (Number(p.rechnung.rabatt.basis) || 0) - grundEntfaellt)
+    : Math.max(0, (Number(p.tarifwert) || 0) - (Number(p.rechnung && p.rechnung.festbetrag) || 0) - grundEntfaellt);
+  const rabattBetragMonatOhneGrund = regulaerTestD07 && !g.frei && !g.ausgesetzt && rabattSatzD07 > 0
+    ? Math.round(rabattBasisOhneGrund * rabattSatzD07 * 100) / 100
+    : 0;
+  const zeigtRabatt = regulaerTestD07 ? rabattBetragMonatOhneGrund > 0 : g.rabatt > 0;
 
   if (g.herkunft === "sonderpreis") {
     /* Bei einer individuellen Vereinbarung ist die Aufschlüsselung
@@ -1531,9 +1546,10 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
     const standortInklText = typeof p.stufe.standorteInklusive === "number"
       ? `${zahl(p.stufe.standorteInklusive)} Standort${p.stufe.standorteInklusive === 1 ? "" : "e"} inklusive`
       : "Standorte individuell vereinbart";
-    positionen.push({ text: `Grundgebühr ${p.stufe.name}`,
+    positionen.push({ text: regulaerTestD07 ? `Grundgebühr ${p.stufe.name} (Testphase kostenlos)` : `Grundgebühr ${p.stufe.name}`,
       menge: `${planerInklText}, ${standortInklText}`,
-      einzel: eur(p.grund), betrag: eur(Math.round(p.grund * p.anteil * 100) / 100) });
+      einzel: eur(regulaerTestD07 ? 0 : p.grund),
+      betrag: eur(regulaerTestD07 ? 0 : Math.round(p.grund * p.anteil * 100) / 100) });
     if (p.zusatzPlaner > 0)
       positionen.push({ text: `${zahl(p.zusatzPlaner)} zusätzliche${p.zusatzPlaner === 1 ? "r" : ""} Planer-Zug${p.zusatzPlaner === 1 ? "ang" : "änge"}`,
         menge: "", einzel: eur(p.zusatzPlanerPreis),
@@ -1566,12 +1582,14 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
         betrag: eur(Math.round(ap.betrag * p.anteil * 100) / 100) });
     /* Intelligence, Zusatzcredits und Nachbuchungen (nur mit ausdrücklicher Zustimmung gebucht, nie rabattfähig). */
     positionen.push(...intelligencePositionen(p));
-    if (!extRabatt && g.rabatt > 0)
+    if (!extRabatt && zeigtRabatt)
       positionen.push({ text: { jahresvorauszahlung: "Jahresvorauszahlung", pilot: "Pilotrabatt" }[g.rabattArt] || "Vereinbarter Nachlass",
         menge: "", einzel: "", betrag: `−${nachlassProzentText(g.rabatt)}` });
   }
 
-  let netto = p.gesamt;
+  let netto = regulaerTestD07 && !g.frei && !g.ausgesetzt
+    ? Math.max(0, Math.round((Math.max(0, (Number(p.tarifwert) || 0) - grundEntfaellt) - rabattBetragMonatOhneGrund) * p.anteil * 100) / 100)
+    : p.gesamt;
   let rabattBetrag = 0;
   let rabattText = "";
 
@@ -1601,14 +1619,14 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
       : 0;
     rabattBetrag = Math.max(0, rohRabattCent - genulltAktionsCent) / 100;
     rabattText = rabattBetrag > 0 ? rabattKurztextAusErgebnis(extRabatt, 60) : "";
-  } else if (!g.frei && !g.ausgesetzt && g.rabatt > 0) {
+  } else if (!g.frei && !g.ausgesetzt && zeigtRabatt) {
     if (g.herkunft === "sonderpreis" && sonderKonfig) {
       const sonderPos = Math.round(sonderKonfig.betrag * p.anteil * 100) / 100;
       const sonderRest = Math.round((g.netto - (g.festbetrag || 0)) * p.anteil * 100) / 100;
       rabattBetrag = Math.max(0, Math.round((sonderPos - sonderRest) * 100) / 100);
       rabattText = "Vereinbarter Nachlass";
     } else {
-      const zwischen = Math.round(p.tarifwert * p.anteil * 100) / 100;
+      const zwischen = Math.round(Math.max(0, p.tarifwert - grundEntfaellt) * p.anteil * 100) / 100;
       rabattBetrag = Math.max(0, Math.round((zwischen - netto) * 100) / 100);
       rabattText = { jahresvorauszahlung: "Jahresvorauszahlung", pilot: "Pilotrabatt" }[g.rabattArt] || "Vereinbarter Nachlass";
     }
