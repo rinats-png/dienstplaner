@@ -22,6 +22,12 @@
 import { createElement as h } from "react";
 import { BRANCHENMODULE, modulVon, modulGebucht, modulEinstellung, modulZustand } from "../../server/lib/branchenmodule.mjs";
 import { REGELN_BRANCHEN } from "../../server/lib/branchenkatalog.mjs";
+import {
+  mitbestimmungWorkflowAktiv,
+  fristStatusPruefen,
+  pruefeWorkflowVerlauf,
+} from "../../server/lib/mitbestimmung-workflow.mjs";
+import { vertretungsBezeichnung } from "../lib/rollen.js";
 import { sitzungsRolle } from "./zugriff.js";
 
 /** Höchstzahl der angezeigten Protokollzeilen (die neuesten). */
@@ -53,6 +59,16 @@ const ART = {
 };
 const STUFE = { hinweis: "Hinweis", achtung: "Achtung" };
 const PRUEFSTATUS = { vorlaeufig: "ungeprüft", geprueft: "Quelle geprüft", zurueckgezogen: "zurückgezogen" };
+const WORKFLOW_STATUS_LABEL = {
+  entwurf: "Entwurf",
+  vorgelegt: "vorgelegt",
+  stellungnahme: "Stellungnahme",
+  zugestimmt: "zugestimmt",
+  mit_auflagen: "mit Auflagen",
+  abgelehnt: "abgelehnt",
+  wirksam: "wirksam",
+  widerrufen: "widerrufen",
+};
 
 const RAHMEN = { border: "1px solid var(--v4-line-soft)", background: "var(--v4-flaeche-still)", borderRadius: "var(--v4-r-klein)", padding: 12, overflowWrap: "anywhere", maxWidth: "100%" };
 const ZEILE = { margin: "4px 0 0" };
@@ -142,10 +158,49 @@ function ModulKarte({ m, mod, liste }) {
 }
 
 /**
- * Branchenmodule für den Betriebsrat: Aktivierungsstand, Mitbestimmungsbestätigung und Modulprotokoll, nur lesen.
- * @param {{ sitz: any, liste?: readonly any[] }} props
+ * Vorbereitete, rein lesende Ansicht für formale Freigabevorgänge der Vertretung (BR/PR/MAV).
+ * Respektiert den dunklen Schalter CENTRIC_MITBESTIMMUNG_WORKFLOW (Vorgabe: false → gibt null zurück).
+ * @param {{ m: any, heute?: string, aktiviert?: boolean }} props
  */
-export function BetriebsratModule({ sitz, liste = BRANCHENMODULE }) {
+export function MitbestimmungsWorkflowSicht({ m, heute, aktiviert }) {
+  const aktiv = aktiviert !== undefined
+    ? aktiviert === true
+    : ((m && m.sichtMitbestimmungWorkflow === true) || mitbestimmungWorkflowAktiv());
+  if (!aktiv) return null;
+  const vorgaenge = istObjekt(m) && Array.isArray(m.mitbestimmungsVorgaenge)
+    ? m.mitbestimmungsVorgaenge.filter(istObjekt)
+    : [];
+  const bezeichnung = vertretungsBezeichnung(m) || "Arbeitnehmer-/Mitarbeitervertretung";
+  return h("section", { style: RAHMEN, "aria-label": `Freigabevorgänge (${bezeichnung})` },
+    h("h2", { style: { margin: 0, fontSize: 15 } }, `Freigabevorgänge · ${bezeichnung}`),
+    vorgaenge.length === 0
+      ? h("p", { style: ZEILE }, "Noch keine formalen Freigabevorgänge hinterlegt.")
+      : h("div", { style: { display: "grid", gap: 8, marginTop: 8 } },
+        vorgaenge.map((v, i) => {
+          const frist = fristStatusPruefen(v, { heute });
+          const kette = pruefeWorkflowVerlauf(v);
+          const auflagen = Array.isArray(v.auflagen) ? v.auflagen.filter(istObjekt) : [];
+          return h("article", { key: v.id || i, style: RAHMEN, "aria-label": String(v.titel || v.id || "Vorgang") },
+            h("p", { style: { margin: 0 } }, h("strong", null, String(v.titel || v.id || "Vorgang")),
+              ` · ${Object.hasOwn(WORKFLOW_STATUS_LABEL, v.status) ? WORKFLOW_STATUS_LABEL[v.status] : String(v.status || "unbekannt")}`),
+            h("p", { style: ZEILE },
+              `Gegenstand: ${String(v.gegenstand || "—")} · Geltungsbereich: ${String(v.geltungsbereich || "unklar")}`
+              + (typeof v.snapshotHash === "string" ? ` · Prüfsumme: ${v.snapshotHash.slice(0, 12)}…` : "")),
+            frist.fristUeberschritten && h("p", { style: ZEILE }, frist.hinweis),
+            auflagen.length > 0 && h("ul", { style: { margin: "6px 0 0", paddingLeft: 18 } },
+              auflagen.map((a, idx) => h("li", { key: a.id || idx },
+                `${String(a.text || a.id)} — ${a.erfuellt === true ? "erfüllt" : "offen"}`))),
+            h("p", { style: ZEILE }, kette.ok
+              ? `Verlauf: ${Array.isArray(v.verlauf) ? v.verlauf.length : 0} Einträge (Hash-Kette geprüft).`
+              : `Verlauf nicht unversehrt: ${kette.grund}`));
+        })));
+}
+
+/**
+ * Branchenmodule für den Betriebsrat: Aktivierungsstand, Mitbestimmungsbestätigung und Modulprotokoll, nur lesen.
+ * @param {{ sitz: any, liste?: readonly any[], heute?: string, workflowAktiv?: boolean }} props
+ */
+export function BetriebsratModule({ sitz, liste = BRANCHENMODULE, heute, workflowAktiv }) {
   if (!betriebsratModuleSichtbar(sitz, liste)) return null;
   const m = sitz.mandant;
   const module = moduleFuer(m, liste);
@@ -158,6 +213,7 @@ export function BetriebsratModule({ sitz, liste = BRANCHENMODULE }) {
       + "Modulprotokoll steht (§ 87 Abs. 1 Nr. 6 BetrVG). Nur lesen: Ein- und Ausschalten ist Sache der Leitung. Grund und "
       + "Aktenzeichen eines Datenschutz-Ausnahmewegs stehen hier nicht."),
     h("div", { style: { display: "grid", gap: 10 } }, module.map((mod) => h(ModulKarte, { key: mod.id, m, mod, liste }))),
+    h(MitbestimmungsWorkflowSicht, { m, heute, aktiviert: workflowAktiv }),
     h("section", { style: RAHMEN, "aria-label": "Modulprotokoll" },
       h("h2", { style: { margin: 0, fontSize: 15 } }, "Modulprotokoll"),
       zeilen.length
