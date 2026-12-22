@@ -38,7 +38,7 @@ describe("CR-04-LOGIN-FIX: Einstieg zentriert und ohne doppelten Trennstrich", (
   it("Betreiberkonsole-Einstieg hat keinen eigenen borderTop mehr; nur RechtLeiste behält die eine Fußzeilen-Trennlinie", () => {
     const main = lies("src/main.jsx");
     const betreiberBlock = main.match(
-      /\{!begruessung && !verifizieren && \(\s*<div style=\{\{([^}]*)\}\}>[\s\S]*?Betreiberkonsole[\s\S]*?<\/div>\)\}/,
+      /\{!begruessung && !verifizieren && !betreiber && \(\s*<div style=\{\{([^}]*)\}\}>[\s\S]*?Betreiberkonsole[\s\S]*?<\/div>\)\}/,
     );
     expect(betreiberBlock).not.toBeNull();
     expect(betreiberBlock[1]).not.toContain("borderTop");

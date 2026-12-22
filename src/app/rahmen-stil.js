@@ -112,8 +112,14 @@ html:has(.m-kopf){scroll-padding-top:76px;}
       -webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
     :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"]{background-color:var(--v4-warn-light) !important;
       background-image:var(--c15-glas-stark); border-color:var(--v4-warn);}
+    @media (max-height: 500px) and (orientation: landscape){
+      html[data-v4-app] .sw-root:not(.feldmodus) .kopfblock.c15-kopf{background-color:var(--v4-flaeche);}
+    }
     @supports (color: color-mix(in srgb, red 50%, blue)){
       .sw-root:not(.feldmodus) .kopfblock.c15-kopf{background-color:color-mix(in srgb, var(--v4-bg) 82%, transparent); background-image:var(--c15-kopf-flaeche);}
+      @media (max-height: 500px) and (orientation: landscape){
+        html[data-v4-app] .sw-root:not(.feldmodus) .kopfblock.c15-kopf{background-color:color-mix(in srgb, var(--v4-flaeche) 94%, transparent);}
+      }
       :root[data-v4-app] .sw-root:not(.feldmodus) [role="status"][style*="background"]{background-color:transparent !important;
         background-image:linear-gradient(135deg, color-mix(in srgb, var(--v4-warn) 18%, transparent), color-mix(in srgb, var(--v4-warn-light) 34%, transparent)), var(--c15-glas-stark);
         border-color:color-mix(in srgb, var(--v4-warn) 55%, var(--c15-licht));}
@@ -491,7 +497,6 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
 /* Querformat-Telefone & niedrige Bildschirme (z. B. 740×360, 844×390, 932×430, 1060×448): maximale Nutzhöhe, keine Kollisionen */
 @media (max-height: 500px) and (orientation: landscape){
   .kopfblock{padding-top:env(safe-area-inset-top);}
-  html[data-v4-app] .sw-root:not(.feldmodus) .kopfblock.c15-kopf{background-color:color-mix(in srgb, var(--v4-flaeche) 94%, transparent);}
   .kopfleiste{height:44px; min-height:44px; padding:0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); gap:6px;}
   .kopfleiste .kopf-menue, .kopfleiste .ikn, .kopfleiste .suchknopf, .kopfleiste .avatarknopf{min-height:40px; min-width:40px;}
   html[data-v4-app] .unterleiste{height:auto; min-height:40px; padding-block:2px; overflow:hidden;}
