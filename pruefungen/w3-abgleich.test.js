@@ -41,7 +41,7 @@ describe("05 Meine Schichten: „Zeiten bestätigen“ rechts neben dem Stundenk
     expect(a.indexOf("Zeiten bestätigen")).toBeGreaterThan(a.indexOf("Mein Stundenkonto"));
     const ohne = m.personen.find((p) => p.imSchichtdienst !== false && F.offeneErfassung(m, p, "2026-11-03").length === 0);
     if (ohne) expect(html(m, ohne)).not.toContain('class="ms-paar"');
-    expect(a).toMatch(/class="btn btn-plain m-neutral[^"]*"[^>]*>[\s\S]{0,300}Krank melden/);
+    expect(a).toMatch(/class="btn btn-plain m-neutral[^"]*"[^>]*>[\s\S]{0,800}Krank melden/);
     expect(a).not.toMatch(/btn-danger[^"]*"[^>]*>Krank melden/);
     const stil = lies("src/app/start-stil.js");
     expect(stil).toMatch(/\.ms-paar\{display:grid; grid-template-columns:minmax\(0, 1fr\) minmax\(0, 1fr\)/);

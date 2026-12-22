@@ -102,7 +102,7 @@ export function TourLeiste({ sitz, akt, gehZu }) {
     position: "fixed", left: 16, right: 16, bottom: 16, zIndex: 900,
     maxWidth: eingeklappt ? 560 : 940, margin: "0 auto",
     background: C.flaeche, border: `1px solid ${C.lineStark}`, borderRadius: "var(--r-gross)",
-    overflowX: "hidden", overflowY: "auto", maxHeight: "calc(100dvh - 150px)", boxShadow: "var(--schatten-blatt)",
+    overflowX: "hidden", overflowY: "auto", maxHeight: "calc(100dvh - 110px)", boxShadow: "var(--schatten-blatt)",
     /* Nur ausgeblendet, nicht abgebaut: Schritt und Zustand bleiben, die Tour
        erscheint nach dem Schließen des Dialogs an derselben Stelle. */
     display: dialogOffen ? "none" : undefined,
@@ -117,7 +117,7 @@ export function TourLeiste({ sitz, akt, gehZu }) {
         <div style={{ height: 3, background: C.bg }}>
           <div style={{ width: `${((st.idx + 1) / st.gesamt) * 100}%`, height: "100%",
             background: C.accent, transition: "width .25s" }} /></div>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px 10px 16px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px 6px 12px" }}>
           <span className="tour-titel" style={{ minWidth: 0, flex: 1 }}>
             <span style={{ display: "block", fontSize: 11, fontWeight: 700, letterSpacing: ".1em",
               textTransform: "uppercase", color: C.accent, whiteSpace: "nowrap",

@@ -57,11 +57,11 @@ describe("Obere Navigation: sechs Bereiche nach der Designreferenz", () => {
     const referenz = new Set(REFERENZ.filter((r) => r.nr <= 42).map((r) => r.name));
     expect(NAV_KUNDE.filter((v) => !referenz.has(v[1])).map((v) => v[0])).toEqual(["module", "modulplan", "brauswertung", "brmodule", "einrichtung"]);
   });
-  it("Symbole der Pillen wie in der Referenz: Haus, Kalender, Haken, Personen, Schild, Regler", () => {
+  it("Symbole der Pillen nach Tabler-Outline-Standard (§ 5): layout-dashboard, calendar-week, checks, users, clipboard-check, settings", () => {
     for (const n of ["haus", "regler"]) expect(ICON_NAMEN).toContain(n);
     expect(lies("src/gestalt/rahmen.jsx")).toContain(
-      'const BEREICH_ICON = { heute: "haus", planung: "kalender", anliegen: "haken", team: "personen",\n'
-      + '  auswertung: "schild", verwaltung: "regler", betreiber: "zahnrad" };');
+      'const BEREICH_ICON = { heute: "layout-dashboard", planung: "calendar-week", anliegen: "checks", team: "users",\n'
+      + '  auswertung: "clipboard-check", verwaltung: "settings", betreiber: "settings" };');
   });
 });
 

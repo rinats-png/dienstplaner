@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { C, dunkelAktiv } from "../farben.js";
 import { Icon } from "./icons.jsx";
+import { NavIcon } from "../icons/NavIcon.jsx";
 import { Menue } from "./bausteine.jsx";
 import { Marke, MarkenLockup } from "../marke.jsx";
 import { SEITENLEISTE_ID } from "../ui/geraete.js";
@@ -22,8 +23,8 @@ import "../crystal15/crystal-formen.css";
    Rechten gefilterte Liste der Bereiche herein, samt Zählern.
    ========================================================================== */
 
-const BEREICH_ICON = { heute: "haus", planung: "kalender", anliegen: "haken", team: "personen",
-  auswertung: "schild", verwaltung: "regler", betreiber: "zahnrad" };
+const BEREICH_ICON = { heute: "layout-dashboard", planung: "calendar-week", anliegen: "checks", team: "users",
+  auswertung: "clipboard-check", verwaltung: "settings", betreiber: "settings" };
 
 /** Die Bildmarke in der Kopfzeile: unverändertes Crystal-1.5-Icon aus marke.jsx. */
 export function Bildmarke({ size = 26, dunkel = dunkelAktiv() }) {
@@ -108,7 +109,7 @@ export function Bereichsleiste({ bereiche, aktiveView, zaehler, zaehlerWarn, onA
           <button key={b.id} type="button" className={`c15f-nav-eintrag bpille${aktiv ? " on" : ""}`}
             aria-current={aktiv ? "page" : undefined} title={zu ? (n > 0 ? `${b.label} (${n})` : b.label) : undefined}
             onClick={() => zuBereich(b)}>
-            <Icon n={BEREICH_ICON[b.id] || "raster"} size={18} />
+            <NavIcon bereich={BEREICH_ICON[b.id] || b.id} size={22} strokeWidth={1.7} />
             <span className="bname">{b.label}</span>
             {kompakt
               ? <span className={`bzahl${warnt(b) ? " warn" : ""}`}><span aria-hidden="true">99+</span><span className="bname">{n}</span></span>

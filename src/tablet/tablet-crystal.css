@@ -437,6 +437,18 @@
   color: var(--tc-nav-aktiv-text);
 }
 
+.tc-nav-abzeichen-kompakt {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 16px;
+  pointer-events: none;
+}
+
 .tc-nav-fuss {
   margin-top: auto;
   padding-top: 8px;

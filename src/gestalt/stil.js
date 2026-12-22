@@ -153,7 +153,7 @@ export const gestaltStil = () => `
      ≥ 1500  Marke, Wortmarke, Betriebsname (kürzt sich), alles
      ≥ 1400  ohne Betriebsname
      ≥ 1200  ohne Wortmarke, Suche nur als Icon
-     ≥ 1025  zusätzlich Bereiche ohne Icon, engerer Abstand
+     ≥ 1025  engerer Abstand, Bereiche behalten ihre Icons (auch eingeklappt!)
      ≤ 1024  Schublade statt Bereiche und Unterleiste */
 .kopf-marke .wort{flex-shrink:0;}
 @media (max-width: 1499px){ .kopf-marke .trenner, .kopf-marke .betrieb{display:none;} }
@@ -165,7 +165,6 @@ export const gestaltStil = () => `
 @media (min-width: 1025px) and (max-width: 1199px){
   .kopfleiste{gap:8px;}
   .bpille{padding:0 9px; gap:6px;}
-  .bpille svg{display:none !important;}
 }
 @media (max-width: 900px){ .kopf-marke .wort{display:none;} }
 @media (max-width: 560px){

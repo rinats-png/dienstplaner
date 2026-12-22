@@ -173,10 +173,11 @@ html:has(.m-kopf){scroll-padding-top:76px;}
 @media (min-width: 1025px){
   .sw-root{--leiste-b:var(--sidebar-breite); --leiste-rand:12px;}
   .sw-root.leiste-zu{--leiste-b:72px;}
-  html[data-v4-app] .sw-root .seitenleiste{display:flex; top:var(--leiste-rand); left:var(--leiste-rand); bottom:var(--leiste-rand);
+  html[data-v4-app] .sw-root .seitenleiste{display:flex; flex-direction:column; top:var(--leiste-rand); left:var(--leiste-rand); bottom:var(--leiste-rand);
     width:var(--leiste-b); z-index:40; border:var(--c15-kantenbreite) solid var(--c15-licht); border-radius:var(--rahmen-r-kachel);
     box-shadow:var(--c15-leiste-kante); overflow:hidden;
     transition:width .2s var(--v4-kurve), transform .24s cubic-bezier(.4,0,.2,1), visibility 0s;}
+  .seitenleiste .marke, .seitenleiste .sfuss{flex:0 0 auto;}
   .sw-root .inhalt{margin-left:calc(var(--leiste-b) + 2 * var(--leiste-rand)); transition:margin-left .2s var(--v4-kurve);}
   .sw-root .inhalt .kopfblock.c15-kopf{margin-left:6px; border-bottom-color:transparent;}
   /* Fokusmodus: Navigation ganz weg, auch aus Tastaturreihenfolge und Vorlesesoftware. */
@@ -187,7 +188,8 @@ html:has(.m-kopf){scroll-padding-top:76px;}
   /* W20 (D2-03): Tourleiste auf Desktop am Inhaltsbereich ausrichten, nie über der Seitenleiste. */
   .sw-root .tourleiste{left:calc(var(--leiste-b) + 2 * var(--leiste-rand) + 16px) !important;}
   .sw-root.fokus .tourleiste{left:16px !important;}
-  .seitenleiste .snav{padding:14px 12px 20px;}
+  .seitenleiste .snav{flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain;
+    scrollbar-width:thin; padding:14px 12px 20px;}
   .seitenleiste .bereiche{display:flex; flex-direction:column; align-items:stretch; gap:4px; padding:0; border:0; background:transparent;
     box-shadow:none; overflow:visible;}
   /* Farben und Fläche der Einträge wie .slink (Schublade): Schrift auf der dunklen Leiste >= 4,5:1, Fokusring >= 3:1
@@ -210,10 +212,11 @@ html:has(.m-kopf){scroll-padding-top:76px;}
   .leiste-zu .seitenleiste .marke{padding:20px 0 16px; justify-content:center;}
   .leiste-zu .seitenleiste .marke-text, .leiste-zu .seitenleiste .sfuss-name{display:none;}
   .leiste-zu .seitenleiste .snav{padding:14px 11px 20px;}
-  html[data-v4-app] .leiste-zu .seitenleiste .bereiche .bpille{width:48px; min-height:48px; padding:0; justify-content:center; margin:0 auto;}
+  html[data-v4-app] .leiste-zu .seitenleiste .bereiche .bpille{width:48px; min-height:48px; min-width:48px; padding:0; justify-content:center; margin:0 auto;}
+  .leiste-zu .seitenleiste .bereiche .bpille svg{display:block !important; width:22px; height:22px; flex-shrink:0; opacity:1; visibility:visible;}
   .leiste-zu .seitenleiste .bereiche .bpille .bname{position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden;
     clip:rect(0,0,0,0); white-space:nowrap; border:0;}
-  /* Abzeichen in der oberen rechten Ecke der Pille, klein und außerhalb des Symbols (Symbol 18 px mittig, Pille 48 px). */
+  /* Abzeichen in der oberen rechten Ecke der Pille, klein und außerhalb des Symbols (Symbol 22 px mittig, Pille 48 px). */
   .leiste-zu .seitenleiste .bereiche .bpille .bzahl{position:absolute; top:-3px; right:-5px; margin:0; min-width:16px; height:16px;
     font-size:10px; line-height:16px; padding:0 4px; pointer-events:none;}
   .leiste-zu .seitenleiste .bereiche .bpille[aria-current="page"]::before{top:12px; bottom:12px;}
@@ -475,17 +478,46 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
   .ziel-haken{width:var(--v4-ziel) !important; height:var(--v4-ziel) !important;}
 }
 
-/* Querformat-Telefone (z. B. 740×360, 844×390, 932×430): maximale Nutzhöhe */
+/* Querformat-Telefone & niedrige Bildschirme (z. B. 740×360, 844×390, 932×430, 1060×448): maximale Nutzhöhe, keine Kollisionen */
 @media (max-height: 500px) and (orientation: landscape){
-  .kopfleiste{height:48px; padding:0 12px;}
+  .kopfblock{padding-top:env(safe-area-inset-top);}
+  .kopfleiste{height:44px; min-height:44px; padding:0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); gap:6px;}
   .kopfleiste .kopf-menue, .kopfleiste .ikn, .kopfleiste .suchknopf, .kopfleiste .avatarknopf{min-height:40px; min-width:40px;}
-  .m-tabs, .tabbar{bottom:calc(6px + env(safe-area-inset-bottom)); padding:3px 6px;}
-  .toast-hinweis{bottom:calc(68px + env(safe-area-inset-bottom)) !important;}
+  html[data-v4-app] .unterleiste{height:auto; min-height:40px; padding-block:2px; overflow:hidden;}
+  html[data-v4-app] .unterleiste nav{flex-wrap:nowrap !important; overflow-x:auto !important; overflow-y:hidden; gap:4px; align-items:center;
+    padding:2px max(12px, env(safe-area-inset-right)) 2px max(10px, env(safe-area-inset-left));
+    -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; scrollbar-width:none;
+    -webkit-mask-image:linear-gradient(90deg, var(--v4-text) calc(100% - 28px), transparent);
+    mask-image:linear-gradient(90deg, var(--v4-text) calc(100% - 28px), transparent);}
+  html[data-v4-app] .unterleiste nav::-webkit-scrollbar{display:none;}
+  html[data-v4-app] .unterleiste .utab{height:34px; min-height:34px; padding:0 12px; font-size:12.5px; flex:0 0 auto; white-space:nowrap;
+    border-radius:var(--v4-r-pille); border-bottom:0;}
+  html[data-v4-app] .unterleiste .utab.on{border-bottom:0;}
+  .seitenleiste .marke{padding:10px 16px 8px;}
+  .leiste-zu .seitenleiste .marke{padding:6px 0 4px;}
+  .seitenleiste .snav{padding:6px 10px;}
+  .seitenleiste .sfuss{padding:8px 10px;}
+  .leiste-zu .seitenleiste .snav{padding:4px 11px;}
+  .leiste-zu .seitenleiste .bereiche{gap:2px;}
+  .leiste-zu .seitenleiste .sfuss{padding:5px 0;}
+  .m-tabs, .tabbar{bottom:calc(6px + env(safe-area-inset-bottom)); padding:2px 6px;}
+  .toast-hinweis{bottom:calc(64px + env(safe-area-inset-bottom)) !important;}
   .m-tabs button, .tabbar button{min-height:44px; flex-direction:row; gap:6px; font-size:11.5px; padding:4px 10px;}
-  .m-schale{padding-bottom:calc(68px + env(safe-area-inset-bottom));}
-  .sw-root .bereich{padding-bottom:calc(68px + env(safe-area-inset-bottom));}
+  .m-schale{padding-bottom:calc(64px + env(safe-area-inset-bottom));}
+  .sw-root main.bereich{padding:10px max(12px, env(safe-area-inset-right)) calc(72px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));}
+  main.bereich > div > div:has(> div > h1.titel){gap:10px !important; margin-bottom:12px !important;}
+  h1.titel{font-size:22px; line-height:1.15;}
+  .tourleiste{bottom:calc(6px + env(safe-area-inset-bottom)) !important; max-height:min(42dvh, 180px) !important;}
+  .tourleiste[aria-label$="eingeklappt"]{left:auto !important; right:10px; max-width:340px;}
+  .tourleiste .tour-titel{display:none;}
+  [role="dialog"][aria-modal="true"]{max-height:calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y:auto;}
+  main.bereich > [role="status"][style*="background"]{padding:6px 10px !important; margin-bottom:6px !important; font-size:12px !important; line-height:1.3 !important;}
   html:has(.m-tabs), html:has(.tabbar){scroll-padding-bottom:calc(76px + env(safe-area-inset-bottom));}
-  html:has(.kopfblock){scroll-padding-top:calc(52px + env(safe-area-inset-top));}
+  html:has(.kopfblock){scroll-padding-top:calc(96px + env(safe-area-inset-top));}
+  main.bereich > [role="status"], main.bereich > [role="alert"]{scroll-margin-top:calc(96px + env(safe-area-inset-top));}
+}
+@media (max-width: 1024px) and (max-height: 500px) and (orientation: landscape){
+  .tourleiste{bottom:calc(60px + env(safe-area-inset-bottom)) !important;}
 }
 
 /* Tauschbörse: Token-gestützter Platzhalter wenn kein Dienst zugeordnet ist (CR-04-VIS) */

@@ -21,7 +21,7 @@ import { V4_SCHATTEN, V4_SEITENLEISTE } from "./v4/tokens.js";
 import { MarkenLockup } from "./marke.jsx";
 import { GlasSchicht } from "./crystal15/GlasSchicht.jsx";
 import { useGeraeteklasse } from "./tablet/useGeraeteklasse.js";
-import { TabletNavigation } from "./tablet/TabletNavigation.jsx";
+import { TabletNavigation, TABLET_NAV_ICONS } from "./tablet/TabletNavigation.jsx";
 
 /* ==========================================================================
    FEHLERAUFFANG
@@ -2199,7 +2199,8 @@ function AppInnen() {
           ? nav.map(([id, label]) => (
             <button key={id} className={`slink${aktiveView === id ? " on" : ""}`}
               aria-current={aktiveView === id ? "page" : undefined}
-              onClick={() => { setView(id); setDetail(null); setSeiteOffen(false); }}>{label}</button>))
+              onClick={() => { setView(id); setDetail(null); setSeiteOffen(false); }}>
+              <Icon n={TABLET_NAV_ICONS[id] || "raster"} size={18} /><span>{label}</span></button>))
           : bereiche.map((b) => (
             <div key={b.id}>
               <div className="sgruppe">{b.label}</div>
@@ -2209,7 +2210,7 @@ function AppInnen() {
                   <button key={id} className={`slink${aktiveView === id ? " on" : ""}`}
                     aria-current={aktiveView === id ? "page" : undefined}
                     onClick={() => { setView(id); setDetail(null); setSeiteOffen(false); }}>
-                    {label}
+                    <Icon n={TABLET_NAV_ICONS[id] || "raster"} size={18} /><span>{label}</span>
                     {z > 0 && <span className={`zahl${zaehlerWarn[id] ? " warn" : ""}`}>{z}</span>}
                   </button>);
               })}

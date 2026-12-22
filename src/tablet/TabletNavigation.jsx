@@ -12,6 +12,7 @@
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Icon } from "../gestalt/icons.jsx";
+import { CentricIcon } from "../icons/CentricIcon.jsx";
 import { useDialogFokus } from "../ui/dialogfokus.js";
 import { SEITENLEISTE_ID } from "../ui/geraete.js";
 import { GLAS_INTENSITAETEN, useGeraeteklasse } from "./useGeraeteklasse.js";
@@ -96,31 +97,14 @@ export const TABLET_NAV_ICONS = Object.freeze({
 
 function StandardIcon({ name }) {
   const iconName = Object.hasOwn(TABLET_NAV_ICONS, name) ? TABLET_NAV_ICONS[name] : null;
-  if (iconName) return <Icon n={iconName} size={20} strokeWidth={1.9} />;
-  const props = {
-    width: 20,
-    height: 20,
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 1.9,
-    strokeLinecap: "round",
-    strokeLinejoin: "round",
-    "aria-hidden": true,
-    focusable: false,
+  if (iconName) return <Icon n={iconName} size={20} strokeWidth={1.7} />;
+  const TABLER_STD = {
+    menu: "menu-2",
+    close: "x",
+    expand: "layout-sidebar-left-expand",
+    collapse: "layout-sidebar-left-collapse",
   };
-  switch (name) {
-    case "menu":
-      return <svg {...props}><path d="M4 7h16M4 12h16M4 17h16" /></svg>;
-    case "close":
-      return <svg {...props}><path d="M6 6l12 12M18 6L6 18" /></svg>;
-    case "expand":
-      return <svg {...props}><path d="M9 6l6 6-6 6" /></svg>;
-    case "collapse":
-      return <svg {...props}><path d="M15 6l-6 6 6 6" /></svg>;
-    default:
-      return <svg {...props}><rect x="4" y="4" width="16" height="16" rx="4" /><circle cx="12" cy="12" r="2.2" /></svg>;
-  }
+  return <CentricIcon name={TABLER_STD[name] || "layout-grid"} size={20} strokeWidth={1.7} />;
 }
 
 /**
@@ -280,13 +264,17 @@ export function TabletNavigation({
               const abzeichenText = eintrag.abzeichen !== undefined && eintrag.abzeichen !== null && eintrag.abzeichen !== ""
                 ? String(eintrag.abzeichen)
                 : null;
+              const abzeichenZahl = typeof eintrag.abzeichen === "number" ? eintrag.abzeichen : Number(eintrag.abzeichen);
+              const abzeichenAnzeige = abzeichenText
+                ? (!mitText && Number.isFinite(abzeichenZahl) && abzeichenZahl > 99 ? "99+" : abzeichenText)
+                : null;
               return (
                 <li key={eintrag.id}>
                   <button
                     type="button"
                     className={`tc-nav-eintrag slink${aktiv ? " on" : ""}`}
                     aria-current={aktiv ? "page" : undefined}
-                    title={mitText ? undefined : eintrag.label}
+                    title={mitText ? undefined : (abzeichenText ? `${eintrag.label} (${abzeichenText})` : eintrag.label)}
                     disabled={Boolean(eintrag.disabled)}
                     onClick={() => waehle(eintrag.id)}
                     data-nav-id={eintrag.id}
@@ -299,9 +287,12 @@ export function TabletNavigation({
                     ) : (
                       <span className="tc-sr-only">{eintrag.label}</span>
                     )}
-                    {abzeichenText && mitText ? (
-                      <span className="tc-nav-abzeichen" aria-label={`${abzeichenText} Hinweise`}>
-                        {abzeichenText}
+                    {abzeichenAnzeige ? (
+                      <span
+                        className={`tc-nav-abzeichen${mitText ? "" : " tc-nav-abzeichen-kompakt"}`}
+                      >
+                        <span aria-hidden="true">{abzeichenAnzeige}</span>
+                        <span className="tc-sr-only">{abzeichenText} Hinweise</span>
                       </span>
                     ) : null}
                   </button>
