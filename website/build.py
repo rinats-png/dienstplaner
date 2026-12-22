@@ -222,7 +222,7 @@ RECHNER_AN = (bool(STUFEN) and all(x["grund"] is not None for x in STUFEN)
               and (_HAT_GRENZEN or _HAT_STAFFEL)
               and ZUSATZ_PLANER is not None)
 # Kennzeichnung des Rechners: die „schwächste“ Stufe der Blöcke, mit denen er rechnet.
-_RB = [TARIFE, STAFFEL, PLANER_BLOCK, ZUSATZ_STANDORT_BLOCK, ZUSATZ_BL_BLOCK]
+_RB = [TARIFE, STAFFEL, PLANER_BLOCK, ZUSATZ_STANDORT_BLOCK, ZUSATZ_BL_BLOCK, ADDONS_BLOCK]
 RECHNER_BLOCK = min(_RB, key=lambda x: (STUFEN_NAMEN.index(stufe_von(x)), buchbar(x)))
 RECHNER_BUCHBAR = all(buchbar(x) for x in _RB)
 
@@ -1285,6 +1285,22 @@ def paket_schalter():
     return "".join(gruppen)
 
 
+def addon_schalter():
+    """Optionale Add-ons mit Preis aus preise.json (dediziert nach Angebot bleibt draußen)."""
+    items = []
+    for k in ("branding", "spezialberichte", "sso"):
+        a = ADDONS_BLOCK.get(k)
+        pr = zahl(a.get("preis")) if isinstance(a, dict) else None
+        if pr is None:
+            continue
+        ab = ' data-ab="1"' if a.get("abPreis") else ""
+        items.append(
+            f'<label class="check"><input type="checkbox" name="addon" value="{a.get("id", k)}" '
+            f'data-preis="{pr:g}"{ab}><span class="check-feld"><b>{a.get("name", k)}</b>'
+            f'<em>{"ab " if a.get("abPreis") else ""}+{euro(pr)}</em></span></label>')
+    return f'<div class="checks">{"".join(items)}</div>' if items else ""
+
+
 def intelligence_optionen():
     opts = ['<option value="">Ohne Intelligence</option>']
     for t in INTEL_BLOCK.get("liste", []):
@@ -1877,6 +1893,7 @@ def rechner_abschnitt():
       <legend>Inklusivpakete (nach Wahl)</legend>
       <div class="checks"></div>
     </fieldset>
+    {f'<fieldset class="feld feld-voll"><legend>Add-ons</legend>{ad}</fieldset>' if (ad := addon_schalter()) else ""}
   </form>
   <aside class="rechner-aus dunkel" aria-live="polite"><div class="ra-innen">
     <p class="ra-lab">{"Monatsbetrag" if RECHNER_BUCHBAR else "Geplantes Angebot (Monatsnetto)"}</p>
@@ -1918,9 +1935,9 @@ def tarif_vorschau_abschnitt():
             punkte.append(f'bis {int(t["aktiveMaMax"])} aktive Mitarbeitende')
         if zahl(t.get("planerInklusive")) is not None:
             punkte.append(f'{int(t["planerInklusive"])} Planer inklusive')
-        if zahl(t.get("betriebsleiterInklusive")) is not None:
+        if zahl(t.get("betriebsleiterInklusive")) is not None and int(t["betriebsleiterInklusive"]) > 0:
             n_bl = int(t["betriebsleiterInklusive"])
-            punkte.append(f'{mehrzahl(n_bl, "zusätzlicher Betriebsleiter", "zusätzliche Betriebsleiter")} inklusive')
+            punkte.append("1. Betriebsleiter inklusive" if n_bl == 1 else f"erste {n_bl} Betriebsleiter inklusive")
         if zahl(t.get("paketeInklusive")) is not None and int(t["paketeInklusive"]) > 0:
             punkte.append(f'{int(t["paketeInklusive"])} frei wählbare Inklusivpakete')
         if t.get("hinweis"):
@@ -3982,14 +3999,17 @@ __DEMO_JS__
       for (var s = 0; s < zusatzSt; s++) posten.push({ personen: null, zuschlag: ZUSATZ_STANDORT });
     }
     var pk = paketkosten(pakete, stufe.paketeFrei, inklusivPakete);
+    var addonCent = cent(extras.addonPreis || 0);
     var intelCent = cent(extras.intelPreis || 0);
     var supportCent = cent(extras.supportPreis || 0);
     var einrCent = cent(extras.einrichtungPreis || 0);
-    var rabattBasisCent = cent(stufe.grund) + summePlanerCent + summeBlCent + summeStandorteCent + cent(pk.summe) + supportCent;
+    var rabattBasisCent = cent(stufe.grund) + summePlanerCent + summeBlCent + summeStandorteCent + cent(pk.summe) + addonCent + supportCent;
     var monatOhneEinrCent = rabattBasisCent + intelCent;
     var jahrAktiv = extras.zahlweise === "jahr";
     var rabattCent = jahrAktiv ? Math.round(rabattBasisCent * JAHRES_RABATT / 100) : 0;
+    var rabattJahrCent = jahrAktiv ? Math.round(rabattBasisCent * 12 * JAHRES_RABATT / 100) : 0;
     var monatEffCent = Math.max(0, monatOhneEinrCent - rabattCent);
+    var jahresGesamtCent = Math.max(0, monatOhneEinrCent * 12 - rabattJahrCent);
     var ueberMA = KONTAKT_AB_MA !== null && gesamtMA >= KONTAKT_AB_MA;
     var ueberPlaner = KONTAKT_AB_PLANER !== null && (Math.round(Number(planer) || 0) + zusatzBL) >= KONTAKT_AB_PLANER;
     var ueberSt = KONTAKT_AB_STANDORTE !== null && anzahlSt >= KONTAKT_AB_STANDORTE;
@@ -4000,9 +4020,9 @@ __DEMO_JS__
       stufe: stufe, zusatzPlaner: zusatzPlaner, summePlaner: summePlanerCent / 100,
       zusatzBL: zusatzBL, summeBL: summeBlCent / 100, zusatzStandorte: zusatzSt,
       posten: posten, summeStandorte: summeStandorteCent / 100, pakete: pk,
-      intel: intelCent / 100, support: supportCent / 100, einrichtung: einrCent / 100,
-      rabatt: rabattCent / 100, rabattJahr: (rabattCent * 12) / 100,
-      gesamt: monatEffCent / 100, jahresGesamt: (monatEffCent * 12) / 100,
+      addon: addonCent / 100, intel: intelCent / 100, support: supportCent / 100, einrichtung: einrCent / 100,
+      rabatt: rabattCent / 100, rabattJahr: rabattJahrCent / 100,
+      gesamt: monatEffCent / 100, jahresGesamt: jahresGesamtCent / 100,
       gesamtMA: gesamtMA, freiMA: freiMA, wachstum: wachstum, klaerung: klaerung,
       kontakt: ueberMA || ueberPlaner || ueberSt
     };
@@ -4100,6 +4120,11 @@ __DEMO_JS__
       form.querySelectorAll("input[name=paket]:checked").forEach(function (c) {
         pakete.push({ id: c.value, preis: Number(c.dataset.preis), name: c.parentNode.querySelector("b").textContent.trim() });
       });
+      var addonCent = 0, addonAb = false;
+      form.querySelectorAll("input[name=addon]:checked").forEach(function (c) {
+        addonCent += cent(c.dataset.preis || 0);
+        if (c.dataset.ab) addonAb = true;
+      });
       var stufe = passendeStufe(planer, standorte);
       var inkl = aktualisiereInklusivAuswahl(stufe, pakete);
       var intelOpt = selIntel && selIntel.selectedOptions ? selIntel.selectedOptions[0] : null;
@@ -4107,6 +4132,7 @@ __DEMO_JS__
       var einrOpt = selEinr && selEinr.selectedOptions ? selEinr.selectedOptions[0] : null;
       var r = preisFuer(stufe, planer, standorte, pakete, inkl, bl, {
         zahlweise: selZahl ? selZahl.value : "monat",
+        addonPreis: addonCent / 100,
         intelPreis: intelOpt ? Number(intelOpt.dataset.preis || 0) : 0,
         supportPreis: supOpt ? Number(supOpt.dataset.preis || 0) : 0,
         einrichtungPreis: einrOpt ? Number(einrOpt.dataset.preis || 0) : 0,
@@ -4130,9 +4156,10 @@ __DEMO_JS__
       r.pakete.angerechnet.forEach(function (p) { z += "<dt>Paket " + p.name + " (abz. " + eur(p.anrechnung) + " \u20ac)</dt><dd>" + eur(p.rest) + " \u20ac</dd>"; });
       r.pakete.frei.forEach(function (p) { if (!r.pakete.angerechnet.some(function (a) { return a.id === p.id; })) z += "<dt>Paket " + p.name + " (inklusive)</dt><dd>" + eur(0) + " \u20ac</dd>"; });
       r.pakete.enthalten.forEach(function (p) { z += "<dt>Paket " + p.name + " (in Klinik enthalten)</dt><dd>" + eur(0) + " \u20ac</dd>"; });
+      if (r.addon > 0) z += "<dt>Add-ons" + (addonAb ? " (ab)" : "") + "</dt><dd>" + eur(r.addon) + " \u20ac</dd>";
       if (r.intel > 0) z += "<dt>Intelligence" + (intelOpt && intelOpt.dataset.anfrage ? " (ab)" : "") + "</dt><dd>" + eur(r.intel) + " \u20ac</dd>";
       if (r.support > 0) z += "<dt>Support</dt><dd>" + eur(r.support) + " \u20ac</dd>";
-      if (r.rabatt > 0) z += "<dt>Jahresrabatt " + JAHRES_RABATT + " %/Mon.</dt><dd>\u2212" + eur(r.rabatt) + " \u20ac</dd>";
+      if (r.rabattJahr > 0) z += "<dt>Jahresrabatt " + JAHRES_RABATT + " % (12 Mon.)</dt><dd>\u2212" + eur(r.rabattJahr) + " \u20ac</dd>";
       if (selZahl && selZahl.value === "jahr") z += "<dt>Jahresbetrag (12 Mon.)</dt><dd>" + eur(r.jahresGesamt) + " \u20ac</dd>";
       if (r.einrichtung > 0) z += "<dt>Einrichtung (einmalig)</dt><dd>" + eur(r.einrichtung) + " \u20ac</dd>";
       elZeilen.innerHTML = z;

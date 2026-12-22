@@ -196,11 +196,13 @@ const NACHTRAG_PREISQUELLE = {
    15+1. BL = Standard / ab 16 = individuell, weitere BL & Sub-Planer mit Recht zählen, Sub-Planer ohne Recht kostenlos,
    jede natürliche Person 1×) in mandantenrechner.jsx (0 Farb-/Formliterale).
    Nachtrag P27-3 (22.12.2026): dynamisch aus preisversion(AKTUELLE_PREISVERSION) (2026-12-21), Individual-null-Guards,
-   Mengensumme bei zuschlagspflichtigen Standorten (0 Farb-/Formliterale). */
+   Mengensumme bei zuschlagspflichtigen Standorten (0 Farb-/Formliterale).
+   Nachtrag L-P2-07 / L-P3-01 / L-P3-04 (22.12.2026): volle preisRechnen("2026-12-21")-Anbindung (BL, Pakete, Add-ons,
+   Intelligence, Support, Einrichtung, Zahlweise), neutraler Quellenhinweis (0 Farb-/Formliterale). */
 const NACHTRAG_RECHNER_1219 = {
   datei: "src/ansichten/mandantenrechner.jsx",
   basis: "350fd310a62aee0ed3bad1506ebb70fcff67444c70793dae93d91b958eaa8c83",
-  neu: "9ebb42ad76633f52e66758811b692d9df5413048a28708964f08b38c5576d634",
+  neu: "4c9407236fc0ce65c49e9993e69f146fcf46207b0ad5dbdec6383a540445ec2b",
 };
 /* Nachtrag CRYSTAL-R8 R2a/W12 (20.12.2026): selbststarts.jsx A11y & 320px-Reflow (0 Farb-/Formliterale). */
 const NACHTRAG_SELBSTSTARTS_W12 = {

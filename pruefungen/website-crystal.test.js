@@ -63,7 +63,8 @@ const bauprobe = MODUS === "lauf" ? it
    kontakt.html Anliegen-Option (FC-WEB-11), branchen.html Modulstatus „vorläufig“ (FC-WEB-02), datenschutz.html & sicherheit.html
    CENTRIC_LOHN_FREIGABE_PERSON=true sowie sicherheit.html 3 Monate Abwesenheitsgründe / automatische Löschung aus (FC-WEB-04).
    Pin-Nachzug 2026-12-20 (PR #767): sicherheit.html Wortlaut „voreingestellt sind 6 Monate für Stammdaten nach Austritt,
-   24 Monate für Plan- und Zeitdaten und 3 Monate für Abwesenheitsgründe“ (erfüllt website-fristen.test.js:70). */
+   24 Monate für Plan- und Zeitdaten und 3 Monate für Abwesenheitsgründe“ (erfüllt website-fristen.test.js:70).
+   Pin-Nachzug 2026-12-22 (L-P2-07): preise.html ergänzt optionale Add-ons (Branding, Spezialberichte, SSO). */
 const Z5_TEXT_SHA = {
   "impressum.html": "17215ba765144131b44cddc900b50cbbfe4aa8171f59a2b97105c4b2066b5296",
   "datenschutz.html": "e0ee13d8345e5dcd7911747f0603e3d380a1b3e910d7a77df32fbb98ed202176",
@@ -72,7 +73,7 @@ const Z5_TEXT_SHA = {
   "kontakt.html": "7c81e335956077ca3c90a62b524638eed841ce62f2d2fb27261bb8bc84864d8f",
   "sicherheit.html": "615491c9264314bbf00e9d9e4ead893b4ebeb84d50a737c269716c8ce38ab1b7",
   "wissen.html": "5780608a0abcc53d605af1a415ea234fbfde48bf982bf1728cbe34779da9ba15",
-  "preise.html": "a6ee2908f45ee4b0346364e7bc0353f31b54a6779aa47493316cd8ec0966b554",
+  "preise.html": "0126cf0a2caec4e064ed49102fdcee963677b87c19755db2bcc9000b2f690087",
   "branchen.html": "c8d5ef062338f0cf41d44a97214cb6ddd993bb942651add99bcbb44f3cb87ddc",
   "faq.html": "93095ac9fc2379baccc56103330e6563e1f6ec8c8befc05a7a43285ccb0f13f7",
   "404.html": "90429db0b49fbb0923a4eb0e3d64a0d0f097b0d2223186a6eee91dbc9e57759e",
@@ -645,7 +646,7 @@ describe("website-crystal: Wächter (Zeitgeber, Speicher, Fokus, Lesefläche, er
       expect(html).toContain("89 €");
       expect(html).toContain("50 aktive Mitarbeitende");
       expect(html).toContain("2 Planer inklusive");
-      expect(html).toContain("1 zusätzlicher Betriebsleiter inklusive");
+      expect(html).toContain("1. Betriebsleiter inklusive");
       expect(html).toContain("249 €");
       expect(html).toContain("150 aktive Mitarbeitende");
       expect(html).toContain("599 €");
