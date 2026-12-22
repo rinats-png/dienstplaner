@@ -12,6 +12,7 @@
    ========================================================================== */
 import { useState } from "react";
 import { Icon } from "../gestalt/icons.jsx";
+import { CentricIcon } from "../icons/CentricIcon.jsx";
 import "./tablet-monatsplan.css";
 
 export const DICHTE_OPTIONEN = [
@@ -192,7 +193,7 @@ export function TabletMonatsplanWerkzeugleiste({
               aria-pressed={Boolean(filter.nurLuecken)}
               onClick={() => filterSetzen("nurLuecken", !filter.nurLuecken)}
             >
-              <Symbol>⚠</Symbol>
+              <CentricIcon name="alert-triangle" size={16} strokeWidth={1.7} />
               <span>Nur Lücken</span>
             </button>
             {anzahlFilter > 0 && onFilterZuruecksetzen && (

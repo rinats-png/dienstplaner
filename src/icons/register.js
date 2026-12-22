@@ -127,6 +127,7 @@ export const ICON_REGISTER = Object.freeze({
   "shield-lock": { tabler: "shield-lock", kategorie: "system", groesse: 18, strich: 1.7, zweck: "2FA / Schutz" },
   "user-check": { tabler: "user-check", kategorie: "personal", groesse: 18, strich: 1.7, zweck: "Bestätigte Person" },
   "user-shield": { tabler: "user-shield", kategorie: "personal", groesse: 18, strich: 1.7, zweck: "Rolle / Berechtigung" },
+  "contrast": { tabler: "contrast", kategorie: "system", groesse: 18, strich: 1.7, zweck: "Darstellung: wie System" },
 });
 
 /** Rückwärtskompatible Aliase (Master-Prompt + Kurzformen). */

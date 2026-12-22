@@ -23,6 +23,7 @@
 import { useLayoutEffect, useEffect, useRef } from "react";
 import "./crystal.css";
 import { reflexNr } from "./reflex.js";
+import { CentricIcon } from "../icons/CentricIcon.jsx";
 
 /** Maße der Aussparung in px. Der Stil unten wird aus denselben Zahlen gebaut (eine Quelle). */
 export const KERBE = Object.freeze({
@@ -290,8 +291,7 @@ export function Antragsglas({ liste, aktiv, children }) {
       {children}
       <span aria-hidden="true" className="c15-antragsglas__rand" />
       <span aria-hidden="true" className="c15-antragsglas__pfeil">
-        <svg width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"
-          viewBox="0 0 24 24" focusable="false"><path d="M4 12h16m-7-7 7 7-7 7" /></svg>
+        <CentricIcon name="arrow-right" size={22} strokeWidth={1.7} />
       </span>
     </div>
   );

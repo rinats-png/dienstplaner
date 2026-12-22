@@ -101,6 +101,42 @@ describe("Crystal Icon System (Tabler Outline, MIT, lokal)", () => {
     expect(src).toContain('"99+"');
     expect(src).toContain("tc-nav-abzeichen-kompakt");
   });
+
+  it("W5-W10: contrast ist registriert; Antragsglas & TabletMonatsplanWerkzeugleiste nutzen CentricIcon", () => {
+    expect(ICON_REGISTER.contrast?.tabler).toBe("contrast");
+    expect(TABLER_KOMPONENTEN.contrast).toBeTruthy();
+
+    const antragsglas = lies("src/crystal15/Antragsglas.jsx");
+    expect(antragsglas).not.toContain("<svg");
+    expect(antragsglas).toContain('<CentricIcon name="arrow-right" size={22} strokeWidth={1.7} />');
+    expect(antragsglas).toContain('className="c15-antragsglas__pfeil"');
+
+    const werkzeugleiste = lies("src/tablet/TabletMonatsplanWerkzeugleiste.jsx");
+    expect(werkzeugleiste).not.toContain("⚠");
+    expect(werkzeugleiste).toContain('<CentricIcon name="alert-triangle" size={16} strokeWidth={1.7} />');
+  });
+
+  it("W5-W10: website/build.py nutzt Tabler-Outline-Pfade für IKONEN und THEMA_KNOPF ohne Inline-Style", () => {
+    const py = lies("website/build.py");
+    const ikonenBlock = /IKONEN = \{([\s\S]*?)\n\}/.exec(py);
+    expect(ikonenBlock).not.toBeNull();
+    expect(ikonenBlock[1]).not.toMatch(/style=/i);
+    for (const key of ["kalender", "zurueck", "weiter", "pfeil", "rotation", "team", "antrag", "haken", "warnung"]) {
+      expect(ikonenBlock[1], key).toContain(`"${key}": '<path d="`);
+    }
+    expect(ikonenBlock[1]).not.toMatch(/<(rect|circle)\b/);
+
+    const themaBlock = /THEMA_KNOPF = \(([\s\S]*?<\/button>'\))/.exec(py);
+    expect(themaBlock).not.toBeNull();
+    const thema = themaBlock[1];
+    expect(thema).not.toMatch(/style=/i);
+    expect(thema).not.toMatch(/<circle\b/);
+    for (const cls of ["tk-system", "tk-hell", "tk-dunkel"]) {
+      expect(thema, cls).toContain(`class="${cls}"`);
+    }
+    expect(thema.match(/fill="none" stroke="currentColor" stroke-width="1\.75"/g)).toHaveLength(3);
+    expect(thema.match(/aria-hidden="true" focusable="false"/g)).toHaveLength(3);
+  });
 });
 
 describe("Responsive Landscape Root-Cause-Schutz (Pixel 10 Pro XL)", () => {

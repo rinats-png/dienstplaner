@@ -41,6 +41,7 @@ import IconClock from "@tabler/icons-react/icons/IconClock";
 import IconClockCheck from "@tabler/icons-react/icons/IconClockCheck";
 import IconCoinEuro from "@tabler/icons-react/icons/IconCoinEuro";
 import IconCopy from "@tabler/icons-react/icons/IconCopy";
+import IconContrast from "@tabler/icons-react/icons/IconContrast";
 import IconCurrencyEuro from "@tabler/icons-react/icons/IconCurrencyEuro";
 import IconDiamond from "@tabler/icons-react/icons/IconDiamond";
 import IconDots from "@tabler/icons-react/icons/IconDots";
@@ -143,6 +144,7 @@ export const TABLER_KOMPONENTEN = Object.freeze({
   "clock-check": IconClockCheck,
   "coin-euro": IconCoinEuro,
   "copy": IconCopy,
+  "contrast": IconContrast,
   "currency-euro": IconCurrencyEuro,
   "diamond": IconDiamond,
   "dots": IconDots,

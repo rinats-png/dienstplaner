@@ -684,15 +684,15 @@ MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli",
 # dieselben Tage nach, wenn die Woche gewechselt wird; ohne Skript steht die Woche über Silvester fertig im HTML.
 
 IKONEN = {
-    "kalender": '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M8 14h2m4 0h2m-8 3h2"/>',
-    "zurueck": '<path d="m15 6-6 6 6 6"/>',
-    "weiter": '<path d="m9 6 6 6-6 6"/>',
-    "pfeil": '<path d="M4 12h16m-7-7 7 7-7 7"/>',
-    "rotation": '<path d="M3 10a9 9 0 0 1 15-5l3 3m0-5v5h-5m5 6a9 9 0 0 1-15 5l-3-3m0 5v-5h5"/>',
-    "team": '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20v-1a6.5 5 0 0 1 13 0v1M16 5a3.5 3.5 0 0 1 0 6.5M18 15a5 5 0 0 1 3.5 5"/>',
-    "antrag": '<rect x="5" y="4.5" width="14" height="17" rx="2.5"/><rect x="9" y="2.5" width="6" height="4" rx="1"/><path d="m9 14 2 2 4-5"/>',
-    "haken": '<path d="m5 12 4 4L19 6"/>',
-    "warnung": '<path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 10v4m0 3v.2"/>',
+    "kalender": '<path d="M4 7a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12"/><path d="M16 3v4"/><path d="M8 3v4"/><path d="M4 11h16"/><path d="M7 14h.013"/><path d="M10.01 14h.005"/><path d="M13.01 14h.005"/><path d="M16.015 14h.005"/><path d="M13.015 17h.005"/><path d="M7.01 17h.005"/><path d="M10.01 17h.005"/>',
+    "zurueck": '<path d="M15 6l-6 6l6 6"/>',
+    "weiter": '<path d="M9 6l6 6l-6 6"/>',
+    "pfeil": '<path d="M5 12l14 0"/><path d="M13 18l6 -6"/><path d="M13 6l6 6"/>',
+    "rotation": '<path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/>',
+    "team": '<path d="M5 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/><path d="M21 21v-2a4 4 0 0 0 -3 -3.85"/>',
+    "antrag": '<path d="M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2"/><path d="M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2"/><path d="M9 14l2 2l4 -4"/>',
+    "haken": '<path d="M5 12l5 5l10 -10"/>',
+    "warnung": '<path d="M12 9v4"/><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0"/><path d="M12 16h.01"/>',
 }
 
 
@@ -989,18 +989,17 @@ HINWEIS_VORABFASSUNG = ("<strong>Geplantes Angebot zum Kundenstart:</strong> Kos
 
 THEMA_KNOPF = ('<button class="thema-knopf" id="thema-knopf" type="button" hidden '
                'aria-label="Darstellung: wie System">'
-               # Drei Zeichen, eines sichtbar (style.css): Halbkreis = wie System, Sonne = hell, Mond = dunkel.
-               '<svg class="tk-system" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
-               '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/>'
-               '<path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>'
-               '<svg class="tk-hell" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
-               '<circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/>'
-               '<path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8'
-               'M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="1.8" '
-               'stroke-linecap="round"/></svg>'
-               '<svg class="tk-dunkel" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
-               '<path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z" fill="none" stroke="currentColor" '
-               'stroke-width="1.8" stroke-linejoin="round"/></svg></button>')
+               # Drei Zeichen, eines sichtbar (style.css): Kontrast = wie System, Sonne = hell, Mond = dunkel (Tabler Outline).
+               '<svg class="tk-system" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" '
+               'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
+               '<path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M12 17a5 5 0 0 0 0 -10v10"/></svg>'
+               '<svg class="tk-hell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" '
+               'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
+               '<path d="M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/>'
+               '<path d="M3 12h1m8 -9v1m8 8h1m-9 8v1m-6.4 -15.4l.7 .7m12.1 -.7l-.7 .7m0 11.4l.7 .7m-12.1 -.7l-.7 .7"/></svg>'
+               '<svg class="tk-dunkel" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" '
+               'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
+               '<path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454l0 .008"/></svg></button>')
 
 
 def kopf_markup(nav):
@@ -3097,7 +3096,7 @@ main p a:not(.btn),main li a:not(.btn),main dd a:not(.btn),main label a,.fuss-ad
 .link-pfeil::after{content:""; margin-left:8px}
 .link-pfeil:hover{color:var(--akzent)}
 
-/* Darstellung: ein Zeichen je Zustand (Halbkreis = wie System, Sonne = hell, Mond = dunkel) */
+/* Darstellung: ein Zeichen je Zustand (Kontrast = wie System, Sonne = hell, Mond = dunkel) */
 .thema-knopf,.burger{display:inline-flex; align-items:center; justify-content:center; width:var(--ziel);
   height:var(--ziel); border:0; border-radius:var(--r-mittel); background:transparent; color:var(--text);
   cursor:pointer; padding:0}
