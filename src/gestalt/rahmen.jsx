@@ -148,10 +148,10 @@ export function Kopfblock({
      Leiste scrollt, nie die Seite. */
   useEffect(() => {
     const l = leiste.current; if (!l) return;
-    const a = l.querySelector('[aria-current="page"]'); if (!a) return;
-    const links = a.offsetLeft - 24, rechts = a.offsetLeft + a.offsetWidth + 48;
-    if (links < l.scrollLeft) l.scrollLeft = Math.max(0, links);
-    else if (rechts > l.scrollLeft + l.clientWidth) l.scrollLeft = rechts - l.clientWidth;
+    const aus = () => { const a = l.querySelector('[aria-current="page"]'); if (!a) return;
+      const links = a.offsetLeft - 40, rechts = a.offsetLeft + a.offsetWidth + 56;
+      if (links < l.scrollLeft) l.scrollLeft = Math.max(0, links); else if (rechts > l.scrollLeft + l.clientWidth) l.scrollLeft = rechts - l.clientWidth; };
+    aus(); window.addEventListener("resize", aus); return () => window.removeEventListener("resize", aus);
   }, [aktiveView, aktBereichId]);
 
   if (!aktBereich) return null;

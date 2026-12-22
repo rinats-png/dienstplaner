@@ -102,9 +102,9 @@ export function PostenEinteilung({ m, datum, personenImDienst, schreibe }) {
       const bekannt = alle.some((e) => e.posten.id === aktuell);
       return h("label", { key: p.id, style: FELD }, personName(p),
         h("select", { "aria-label": `Posten für ${personName(p)} am ${datum}`, style: EINGABE, disabled: konflikt,
-          value: aktuell === undefined ? "" : aktuell, onChange: (e) => waehle(p, e.target.value) },
+          value: aktuell == null ? "" : aktuell, onChange: (e) => waehle(p, e.target.value) },
         h("option", { value: "" }, "— kein Posten —"),
-        aktuell !== undefined && !bekannt && h("option", { value: aktuell }, "unbekannter Posten"),
+        aktuell != null && !bekannt && h("option", { value: aktuell }, "unbekannter Posten"),
         alle.map((e) => h("option", { key: e.posten.id, value: e.posten.id }, `${e.objekt.name}: ${e.posten.name}`))));
     }),
     konfliktZeile(konflikt),

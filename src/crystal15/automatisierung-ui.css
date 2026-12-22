@@ -12,13 +12,13 @@
   box-sizing: border-box;
   color: var(--v4-text);
   border-radius: var(--v4-r-kachel);
-  scroll-margin-top: 76px;
+  scroll-margin-top: calc(112px + env(safe-area-inset-top, 0px));
   scroll-margin-bottom: calc(92px + env(safe-area-inset-bottom));
 }
 
 .p0-kopf,
 .p0-karte [id] {
-  scroll-margin-top: 76px;
+  scroll-margin-top: calc(112px + env(safe-area-inset-top, 0px));
 }
 
 .p0-kopf {
@@ -308,7 +308,7 @@ html[data-v4-app] .p0-zeile-aktion .btn,
 }
 
 .p0-anker {
-  scroll-margin-top: 84px;
+  scroll-margin-top: calc(112px + env(safe-area-inset-top, 0px));
 }
 
 .p0-zeile-text {

@@ -1222,7 +1222,7 @@ function AppInnen() {
     try {
       const { bestand, zugang, ausSpeicher, geholt, teilAntwort } = await SP.lies();
       if (!lebt) return;
-      if (ausSpeicher) setOffline({ geholt });
+      if (ausSpeicher) setOffline({ geholt }); else if (ausSpeicher === false) setOffline(null);
 
       /* Migration statt Wegwerfen. Ein Bestand aus einer älteren Fassung
          wird schrittweise hochgezogen; einer aus einer neueren bleibt

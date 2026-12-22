@@ -31,7 +31,7 @@ export function PostenUebersicht({ m, datum, dienstId, personenImDienst }) {
                   <strong>{p.name}</strong>{": "}
                   {x
                     ? <>{x.ist.length} von {x.soll} besetzt{x.fehlt > 0 ? ` — ${x.fehlt === 1 ? "es fehlt eine Person" : `es fehlen ${x.fehlt} Personen`}` : ""}
-                      {x.ist.length > 0 && <> ({x.ist.map(name).join(", ")})</>}</>
+                      {x.ist.length > 0 && <> ({x.ist.map(name).join(", ")})</>}{x.nichtBewertbar?.length > 0 && <> — {x.nichtBewertbar.length === 1 ? "1 Einteilung nicht bewertbar" : `${x.nichtBewertbar.length} Einteilungen nicht bewertbar`} ({x.nichtBewertbar.map(name).join(", ")})</>}</>
                     : "kein Soll in diesem Dienst"}
                 </li>);
             })}

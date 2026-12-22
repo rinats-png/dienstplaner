@@ -717,6 +717,28 @@ html[data-v4-aktiv] body {
   }
 }
 
+/* === PR801: Aktive Branchenpakete-Karte im Querformat/Desktop sauber umbrechen (Option A, pin-frei) === */
+:root[data-v4-app] .zweispaltig > div > .karte > div:has(> div > div > .schalter[aria-label^="Paket "]) {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, auto);
+  gap: 12px 20px !important;
+  align-items: start;
+}
+:root[data-v4-app] .zweispaltig > div > .karte > div:has(> div > div > .schalter[aria-label^="Paket "]) > div:first-child {
+  min-width: 0 !important;
+}
+:root[data-v4-app] .zweispaltig > div > .karte > div:has(> div > div > .schalter[aria-label^="Paket "]) > div:last-child {
+  min-width: 0 !important;
+}
+@media (max-width: 640px) {
+  :root[data-v4-app] .zweispaltig > div > .karte > div:has(> div > div > .schalter[aria-label^="Paket "]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  :root[data-v4-app] .zweispaltig > div > .karte > div:has(> div > div > .schalter[aria-label^="Paket "]) > div:last-child {
+    text-align: left !important;
+  }
+}
+
 /* === W17C-CR-REST-POLISH === */
 /* 1. Farbpunkt-Popover: 6×5-Kachelraster (6*25 + 5*7 = 185 px) statt 1×30-Spalte. */
 :root[data-v4-app] button[aria-expanded="true"] + div:has(> [role="group"][aria-label="Farbe wählen"]) {
