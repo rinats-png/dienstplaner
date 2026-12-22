@@ -1856,7 +1856,10 @@ async function behandeln(req, context, ctx) {
       if (vorlage === undefined && Array.isArray(neuerBestand.mandanten))
         neuerBestand.mandanten = neuerBestand.mandanten.map((m) => paketfelderGeprueft(m, null));
       /* Preisversion (W14 M-2): jeder neue Raum (Vorlage, Demo, eigener Inhalt/Import) beginnt mit der aktuellen Version. */
-      if (Array.isArray(neuerBestand.mandanten)) neuerBestand.mandanten = neuerBestand.mandanten.map(preisfelderNeu);
+      if (Array.isArray(neuerBestand.mandanten)) {
+        await preisCacheAusStoreLaden(store);
+        neuerBestand.mandanten = neuerBestand.mandanten.map(preisfelderNeu);
+      }
       /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): mitgebrachte Buchungen gelten als neu — nur zu den Preisen der aktuellen Version. */
       for (const m of Array.isArray(neuerBestand.mandanten) ? neuerBestand.mandanten : []) {
         const b = buchungPreisversionPruefen(m, null);
@@ -3010,7 +3013,7 @@ async function behandeln(req, context, ctx) {
       const cAn = teilweg && teilputInkrementellAn();
       /** @param {null | { puffern: boolean, zeilen: any[][] }} c */
       const cFreigeben = async (c) => { c.puffern = false; for (const z of c.zeilen.splice(0)) await protokollDirekt(z[0], z[1], z[2], z[3], z[4]); };
-      if (!loeschweg && s.rolle !== "betreiber" && tarifDurchsetzungModus() !== "aus") {
+      if (!loeschweg && (s.rolle === "betreiber" || tarifDurchsetzungModus() !== "aus")) {
         await preisCacheAusStoreLaden(store);
       }
       let tarifHinweisPut = null;
@@ -7087,6 +7090,7 @@ async function behandeln(req, context, ctx) {
         const liste = Array.isArray(mitP.bestand.mandanten) ? mitP.bestand.mandanten : [];
         const mP = typeof zielP === "string" ? liste.find((x) => x && typeof x === "object" && x.id === zielP) : null;
         if (!mP) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        await preisCacheAusStoreLaden(store);
         const w = versionWechseln(mP, vonP, paketTag());
         if (!w.ok) {
           await protokoll("schreiben", kP, "abgewiesen", "Preisversion wechseln: ungültig", wer);
@@ -7121,6 +7125,7 @@ async function behandeln(req, context, ctx) {
       const bT = await bremse("schreiben", kT);
       if (!bT.frei) return zuVielAntwort(bT.wartet);
       const { mandantId: zielT, zweifaktor: codeT, ...angabenT } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      await preisCacheAusStoreLaden(store);
       const heuteT = heuteBerlin();
       const fehlerT = tarifwechselAngabenFehler(angabenT, heuteT);
       if (fehlerT) {
@@ -7140,6 +7145,7 @@ async function behandeln(req, context, ctx) {
         const listeT = Array.isArray(mitT.bestand.mandanten) ? mitT.bestand.mandanten : [];
         const mT = typeof zielT === "string" ? listeT.find((x) => x && typeof x === "object" && x.id === zielT) : null;
         if (!mT) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        await preisCacheAusStoreLaden(store);
         const w = tarifWechseln(mT, angabenT, { heute: heuteT, von: s.name || "Betreiber" });
         if (!w.ok) {
           await protokoll("schreiben", kT, "abgewiesen", `Tarifwechsel: ${w.code}`, wer);
