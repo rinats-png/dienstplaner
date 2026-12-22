@@ -78,3 +78,11 @@ Gateway: Prüfer des Antwortschemas, Eingabe- und Ausgabegrenzen (`gateway/limit
 ### 6.5 Was nicht dokumentiert oder nicht nachgewiesen ist
 
 Fairness- und Diskriminierungsprüfung (Abschnitt 4 Nr. 6): kein Nachweis. Laufzeitverhalten auf der Produktion, Zweckbestimmung je Betrieb, Klassifizierung nach Art. 6 und Anhang III, Angaben zu Anbieter, AVV und DSFA: offen (Abschnitt 5, `dsfa-screening.md`, `auftragsverarbeitung.md`).
+
+### 6.6 Zielvorgaben für die geplante Live-Anbindung (Nachtrag 2026-12-22, noch nicht freigegeben)
+
+Im aktuellen Quellstand bleibt externe KI deaktiviert (`apiBudget: null`, kein Live-Transport verdrahtet). Für die geplante V1-Integration sind als verbindliche Leitplanken vorgesehen (Umsetzung, Anbieter-/ZDR-Prüfung und anwaltliche Freigabe stehen aus):
+
+- **Namenspolitik:** Bevorzugt Klarnamen gekoppelt mit eindeutiger interner Mitarbeiter-ID unter striktem Ausschluss von Gesundheits-, Diagnose- und Bankdaten (`namenspolitik.mjs`).
+- **Maximale anbieterseitige Speicherfrist:** höchstens **7 Tage** (bevorzugt Zero Data Retention mit `0 Tagen`), begleitet von Tag-6-Erinnerung und automatischer Tag-7-Pause bei fehlender Bestätigung.
+- **Freigabevorbehalt:** Die rechtliche Bewertung (Art. 28/44 ff. DSGVO, Art. 22 DSGVO, EU-KI-Verordnung) bleibt vollständig offen.

@@ -713,9 +713,9 @@ export function KaufmaennischKonsole({
           <CardHead>7. Rabatte &amp; Aktionen (§ 23 · Single Source)</CardHead>
           <div className="c15-km-pad">
             <div className="c15-km-grid">
-              <div className="c15-km-box"><strong>Testzeitraum</strong><div className="c15-km-preis">{v2027.testbetrieb.tage} Tage</div><div className="c15-km-meta">Keine Zahlungsdaten, keine Auto-Verlängerung.</div></div>
+              <div className="c15-km-box"><strong>Testzeitraum</strong><div className="c15-km-preis">{v2027.testbetrieb.tage} Tage</div><div className="c15-km-meta">Regulär: nur Grundtarif kostenlos. Keine Zahlungsdaten, keine Auto-Verlängerung.</div></div>
               <div className="c15-km-box"><strong>Jahresvorauszahlung</strong><div className="c15-km-preis">{v2027.rabatte.jahresvorauszahlungProzent} %</div><div className="c15-km-meta">Nur auf rabattfähige wiederkehrende Software.</div></div>
-              <div className="c15-km-box"><strong>Pilotkundenrabatt</strong><div className="c15-km-preis">{v2027.rabatte.pilot.prozent} %</div><div className="c15-km-meta">{v2027.rabatte.pilot.monate} Monate · max. {v2027.rabatte.pilot.hoechstKunden} Pilotkunden.</div></div>
+              <div className="c15-km-box"><strong>Pilotkundenrabatt</strong><div className="c15-km-preis">{v2027.rabatte.pilot.prozent} %</div><div className="c15-km-meta">{v2027.rabatte.pilot.kostenloseTage} Tage komplett kostenlos (Grundtarif, Pakete, Intelligence) · danach {v2027.rabatte.pilot.monate} Monate · max. {v2027.rabatte.pilot.hoechstKunden} Pilotkunden.</div></div>
             </div>
             <div className="c15-km-meta">
               Rabatte sind <strong>nicht kumulierbar</strong> (es gilt der höchste Satz). Einmalige Leistungen, KI-Nachbuchungen und Dienstleistungen sind ausgeschlossen. Kundenspezifische Aktionen werden weiterhin über den Navigationspunkt <strong>Rabatte</strong> gepflegt.

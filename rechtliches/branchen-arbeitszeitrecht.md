@@ -24,7 +24,7 @@ Rechtsquellen: § 34a GewO, BewachV, ArbZG, Landes- und Auftraggeberanforderunge
 - WB-2: Der Auftraggeber ist keine Rolle der Anwendung (extern, ohne Zugang). Weitergabe von Wachbuch- und Objektberichtsinhalten nur nach Zweck-, Vertrags- und Datenschutzprüfung.
 - WB-3: Berichtigung und Anonymisierung ohne Vernichtung relevanter Belege und ohne Identifizierbarkeit über Kennungen oder Verlauf.
 - WB-4: Bereitschaftsdienst und Rufbereitschaft trennen; Bereitschaftsdienst gilt grundsätzlich als Arbeitszeit, bei Rufbereitschaft Inanspruchnahmen und Ruhezeit gesondert rechnen. [aus Dossier]
-- WB-5: Keine Tarifwerte (z. B. Verbandstarife) als bundesweit gesetzlich behaupten.
+- WB-5: Keine Tarifwerte (z. B. Verbandstarife) als bundesweit gesetzlich behaupten. Geplante Tarifvorlagen ohne bestätigte Werte (z. B. BDSW Sicherheitsdienst, AVR Diakonie, §-113c-PeBeM-Anhaltswerte — im aktuellen Quellstand noch nicht enthalten) sind ausschließlich als **`wert: null` / `anhaltswerte: null`-Grundgerüste** im Status `vorlaeufig` zu kennzeichnen, bis Kunde bzw. Rechtsprüfung die konkreten Werte befüllt.
 
 ## 3. Pflege, Klinik, Rettung
 
