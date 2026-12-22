@@ -831,6 +831,40 @@ describe("B echter Client (src/speicher.js) gegen den echten Handler", { timeout
     expect([g.abweichungen[Z("s1", 20)], g.abweichungen[Z("a1", 26)]]).toEqual(["-", "N"]);
   });
 
+  it("PR #809 Review P1 (Art. 17): nach einmaligem 413-Rückfall geht ein Löschlauf per Speichern als Voll-PUT, nimmt den Teilweg nicht wieder auf und setzt neuLadenPflicht", async () => {
+    process.env.CENTRIC_TEILSPEICHERUNG = "true";
+    fetchStub();
+    const { raum, token } = await raumMit(["LT"]);
+    const o = await oberflaeche(token.LT, "l1");
+    setze(o, Z("a1", 20), "N"); await speichern(o);
+    setze(o, Z("a1", 23), "N");
+    antwortErsetzen = (u) => (u === "/api/bestand/teile" ? { status: 413, daten: { code: "TEILE_ZU_GROSS", text: "Zu viel auf einmal." } } : null);
+    await speichern(o);
+    antwortErsetzen = null;
+    /* Rückfall gelungen: teilwegAktiv() bleibt false (App.jsx selbstAbgleich unverändert), die Wiederaufnahme steht aus. */
+    expect(o.SP.teilwegAktiv()).toBe(false);
+    expect(o.SP.teilwegWiederaufnahmeAusstehend()).toBe(true);
+    expect(o.SP.teilwegFuerLoeschlauf()).toBe(true);
+    expect(o.SP.neuLadenNoetig()).toBe(false);
+    /* Löschlauf per Speichern (ausgaben.js: teilwegFuerLoeschlauf → naechstesSpeichernVoll({ loeschlauf: true })). */
+    o.SP.naechstesSpeichernVoll({ loeschlauf: true });
+    setze(o, Z("a1", 20), null);
+    aufrufe.length = 0;
+    await speichern(o);
+    /* Kein Delta (POST /api/bestand/teile): Stempel, eingefrorenes Ist und Monatsabschluss stehen nie im Delta. */
+    expect(aufrufe.map((x) => `${x.methode} ${x.url}`)).toEqual(["GET /api/bestand", "PUT /api/bestand"]);
+    expect(o.SP.neuLadenNoetig()).toBe(true);
+    expect(o.SP.teilwegAktiv()).toBe(false);
+    expect(o.SP.teilwegWiederaufnahmeAusstehend()).toBe(false);
+    expect((await gespeichertM(raum)).abweichungen[Z("a1", 20)]).toBeUndefined();
+    /* Danach geht nichts mehr hinaus (neu laden Pflicht). */
+    setze(o, Z("a1", 26), "N");
+    aufrufe.length = 0;
+    await o.SP.schreib(o.db, optionen(o));
+    await fertig(o.SP);
+    expect(aufrufe).toEqual([]);
+  });
+
   it("P1: vorübergehender 503 auf POST /api/bestand/teile deaktiviert den Teilweg nicht", async () => {
     process.env.CENTRIC_TEILSPEICHERUNG = "true";
     fetchStub();

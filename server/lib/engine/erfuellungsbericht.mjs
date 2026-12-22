@@ -273,18 +273,21 @@ function berichtRechnen(m, e, mitWunsch) {
   /** @type {any[][] | null} */
   let gesetztJeTeil = null;
   if (part) {
+    /* Review P2: Schlüssel als Zeichenkette (wie teilBetriebBauen: String(p.id)) — eine Zahl- und eine Text-Kennung derselben Person
+       fallen sonst auseinander; verschachtelte Schleifen statt `break` in forEach (endet sofort bei der ersten Doppelung). */
     const personZuTeil = new Map();
     let eindeutig = true;
-    part.teile.forEach((t, idx) => {
-      for (const p of t.personen) {
-        if (personZuTeil.has(p.id)) { eindeutig = false; break; }
-        personZuTeil.set(p.id, idx);
+    teileSchleife: for (let idx = 0; idx < part.teile.length; idx++) {
+      for (const p of part.teile[idx].personen) {
+        const pid = String(p.id);
+        if (personZuTeil.has(pid)) { eindeutig = false; break teileSchleife; }
+        personZuTeil.set(pid, idx);
       }
-    });
+    }
     if (eindeutig) {
       gesetztJeTeil = part.teile.map(() => []);
       for (const g of e.gesetzt) {
-        const idx = istObjekt(g) ? personZuTeil.get(g.personId) : undefined;
+        const idx = istObjekt(g) && g.personId !== undefined && g.personId !== null ? personZuTeil.get(String(g.personId)) : undefined;
         if (idx === undefined) { gesetztJeTeil = null; break; }
         gesetztJeTeil[idx].push(g);
       }

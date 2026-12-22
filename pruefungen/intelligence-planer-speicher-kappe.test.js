@@ -167,6 +167,9 @@ describe("P0 Planer WeakMap, globale Kappe und Worker-Rückkanal (192/24 MB)", (
             partition: p?.partition ?? null,
             gesetztAnzahl: Array.isArray(p?.gesetzt) ? p.gesetzt.length : null,
             ausgeschoepft: !!p?.aufwand?.ausgeschoepft,
+            teilvorschlag: p?.teilvorschlag ?? null,
+            fortsetzungMoeglich: p?.fortsetzungMoeglich ?? null,
+            abschnitt: p?.abschnitt ?? null,
             hatAbweichungen: !!(p && Object.prototype.hasOwnProperty.call(p, "abweichungen")),
             ergebnisBytes: e?.ergebnis ? ergebnisGroesse(e.ergebnis, 16 * 1024 * 1024) : null,
             berichtFehler: e?.ergebnis?.berichtFehler ?? null,
@@ -211,7 +214,14 @@ describe("P0 Planer WeakMap, globale Kappe und Worker-Rückkanal (192/24 MB)", (
     expect(part.zustand).toBe("fertig");
     expect(part.status).toBe("ok");
     expect(part.partition).toMatchObject({ art: "einheiten", teile: 30, personen: 499, gekappt: true });
-    expect(part.gesetztAnzahl).toBe(PLANER_EINTEILUNGEN_HOECHST);
+    /* PR #809 (verlustfrei): Abschnitt endet einheitenbündig VOR der Einheit, die nicht mehr ganz hineinpasst — ausdrücklich als Teilvorschlag. */
+    expect(part.gesetztAnzahl).toBeGreaterThan(0);
+    expect(part.gesetztAnzahl).toBeLessThanOrEqual(PLANER_EINTEILUNGEN_HOECHST);
+    expect(part.teilvorschlag).toBe(true);
+    expect(part.fortsetzungMoeglich).toBe(true);
+    expect(part.abschnitt).toMatchObject({ einheitenGesamt: 30, einteilungen: part.gesetztAnzahl });
+    expect(part.abschnitt.einheitenGeplant).toBeGreaterThan(0);
+    expect(part.abschnitt.einheitenGeplant + part.abschnitt.einheitenOffen).toBe(30);
     expect(part.gesetztAnzahl).toBeLessThanOrEqual(UEBERNAHME_GRENZE.eintraege);
     expect(part.ausgeschoepft).toBe(true);
     expect(part.hatAbweichungen).toBe(false);
@@ -229,7 +239,13 @@ describe("P0 Planer WeakMap, globale Kappe und Worker-Rückkanal (192/24 MB)", (
     }));
     expect(r500.status).toBe("ok");
     expect(r500.partition).toMatchObject({ art: "einheiten", teile: 30, personen: 499, gekappt: true });
-    expect(r500.gesetzt.length).toBe(500);
+    /* Einheitenbündig: nie mitten in einer Einheit geschnitten, solange sie allein hineinpasst (≤ 500, ganze Einheiten). */
+    expect(r500.gesetzt.length).toBeGreaterThan(0);
+    expect(r500.gesetzt.length).toBeLessThanOrEqual(500);
+    expect(r500.teilvorschlag).toBe(true);
+    expect(r500.fortsetzungMoeglich).toBe(true);
+    expect(r500.abschnitt).toMatchObject({ einheitenGesamt: 30, einteilungen: r500.gesetzt.length });
+    expect(r500.partition.abschnittEndeVor).toBe(r500.abschnitt.einheitenGeplant);
     expect(r500.aufwand?.ausgeschoepft).toBe(true);
 
     const r0 = mitTagesdatum(HEUTE, () => planeVorschlag(m499, YM, {
@@ -241,6 +257,8 @@ describe("P0 Planer WeakMap, globale Kappe und Worker-Rückkanal (192/24 MB)", (
     expect(r0.status).toBe("ok");
     expect(r0.gesetzt).toEqual([]);
     expect(r0.partition).toMatchObject({ art: "einheiten", teile: 30, personen: 499, gekappt: true });
+    expect(r0.teilvorschlag).toBe(true);
+    expect(r0.abschnitt).toMatchObject({ einheitenGeplant: 0, einheitenGesamt: 30, einheitenOffen: 30, einteilungen: 0 });
     expect(r0.aufwand?.ausgeschoepft).toBe(true);
 
     const m75 = baueBetrieb(75, 5);

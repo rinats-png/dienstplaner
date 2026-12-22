@@ -815,6 +815,12 @@ export const teilwegLage = () => teil;
 export const teilwegGenutzt = () => teilGenutzt;
 /** WP-48.5: Bietet der Server den Teilweg an (Fähigkeit `teile` übernommen)? */
 export const teilwegAktiv = () => !!teil || !!teilRoh;
+/** PR #809 Review P1: Nach einem einmaligen Größen-/Ausnahme-Rückfall (413) ist der Teilweg aus (teilwegAktiv() false), soll aber beim
+    nächsten sauberen GET wieder aufgenommen werden. Für den Löschlauf (Art. 17) zählt das wie ein aktiver Teilweg: sonst nähme das
+    nächste Speichern den Teilweg (Delta ohne Stempel/eingefrorenes Ist/Monatsabschluss) wieder auf und die Löschung ginge verloren. */
+export const teilwegWiederaufnahmeAusstehend = () => !teil && !teilRoh && !!nachRueckfall && nachRueckfall.wiederaufnehmen === true;
+/** Teilweg aktiv ODER nach einem Rückfall wieder aufnehmbar — nur für die Wahl des Löschlauf-Wegs (src/app/aktionen/ausgaben.js). */
+export const teilwegFuerLoeschlauf = () => teilwegAktiv() || teilwegWiederaufnahmeAusstehend();
 
 /**
  * WP-48.5: Die Fragen des Konfliktfensters entscheiden („fremd" | „meins" je Frage). Gibt den neuen lokalen
@@ -1023,7 +1029,7 @@ let vollEinmal = false;
 let loeschlaufEinmal = false;
 /** @param {{ loeschlauf?: boolean }} [o]  loeschlauf: dieser Auftrag ist ein Löschlauf per Speichern (danach neu laden) */
 export function naechstesSpeichernVoll({ loeschlauf = false } = {}) {
-  if (!teil && !teilRoh) return;
+  if (!teil && !teilRoh && !teilwegWiederaufnahmeAusstehend()) return;
   vollEinmal = true;
   if (loeschlauf) loeschlaufEinmal = true;
 }
@@ -1954,13 +1960,16 @@ async function schreibenAusfuehren(beimSchliessen) {
             if (auftrag.onTeilLokal) { try { auftrag.onTeilLokal(merged); } catch { /* Anzeige */ } }
           }
           /* P1: Nach einem einmaligen Größen-/Ausnahme-Rückfall (nie bei „aus“ oder unversioniertem Feld) den Teilweg
-             beim nächsten sauberen Lesevorgang mit derselben Epoche und Fähigkeit `teile` wieder aufnehmen. */
-          if (nachRueckfall.wiederaufnehmen && !auftrag.vollGewuenscht
+             beim nächsten sauberen Lesevorgang mit derselben Epoche und Fähigkeit `teile` wieder aufnehmen.
+             Review P2: onTeilLokal läuft synchron und kann einen gelesenen Stand übernehmen (teilwegUebernehmen → nachRueckfall = null)
+             oder die Anmeldung kann gewechselt haben — deshalb hier erneut prüfen. Nie bei einem Löschlauf per Speichern. */
+          if (nachRueckfall && token === nachRueckfall.token
+              && nachRueckfall.wiederaufnehmen && !auftrag.vollGewuenscht && !auftrag.loeschlaufSpeichern
               && (v.ergebnis === "abgeglichen" || v.ergebnis === "unveraendert")
               && g.daten.teile && g.daten.teile.epoche === nachRueckfall.epoche
               && !g.daten.fenster && !String(g.daten.etag).endsWith("-fenster")) {
             frischTeil = teilwegStart(g.daten, nachRueckfall.mandantId, zugang && zugang.rolle);
-          } else if (nachRueckfall.wiederaufnehmen && v.ergebnis === "zurueck" && v.grund === "ohne-faehigkeit") {
+          } else if (nachRueckfall && token === nachRueckfall.token && nachRueckfall.wiederaufnehmen && v.ergebnis === "zurueck" && v.grund === "ohne-faehigkeit") {
             nachRueckfall = { ...nachRueckfall, wiederaufnehmen: false };
           }
         }
@@ -2102,7 +2111,9 @@ async function schreibenAusfuehren(beimSchliessen) {
         rolle: zugang && zugang.rolle, token, ...(wiederaufnehmen ? { wiederaufnehmen: true } : {}) } : null;
       teil = null; teilRoh = null;
     } else if (nachRueckfall && nachRueckfall.token === token) {
-      nachRueckfall = { ...nachRueckfall, basis: mandantAus(auftrag.bestand, nachRueckfall.mandantId) };
+      /* Ein Löschlauf per Speichern (Voll-PUT) beendet jede Wiederaufnahme: danach gilt ohnehin „neu laden“. */
+      nachRueckfall = { ...nachRueckfall, basis: mandantAus(auftrag.bestand, nachRueckfall.mandantId),
+        ...(auftrag.loeschlaufSpeichern ? { wiederaufnehmen: false } : {}) };
     }
     /* Angenommen: erst jetzt ist die Angabe verbraucht. */
     if (auftrag.ausnahme) angenommeneAngaben.add(auftrag.ausnahme);

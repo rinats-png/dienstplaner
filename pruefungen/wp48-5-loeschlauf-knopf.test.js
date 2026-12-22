@@ -210,6 +210,50 @@ describe("WP-48.5 (3) Löschlauf-Knopf", { timeout: 60000 }, () => {
     expect(wege()).toEqual(["PUT /api/bestand"]);
   });
 
+  /* PR #809 Review P1 (Art. 17): nach einem einmaligen 413-Rückfall ist teilwegAktiv() false, die Wiederaufnahme steht aus. */
+  const rueckfall413 = async (o) => {
+    const s0 = o.ref.current;
+    o.ref.current = { ...s0, mandanten: [{ ...s0.mandanten[0], abweichungen: { ...s0.mandanten[0].abweichungen, [`a1|${tag(20)}`]: "-" } }] };
+    antwortErsetzen = (u) => (u === "/api/bestand/teile" ? { status: 413, daten: { code: "TEILE_ZU_GROSS", text: "zu groß" } } : null);
+    await o.SP.schreib(o.ref.current, { sofort: true, durch: "Pruefung" });
+    await o.SP.schreibenAbschliessen();
+    antwortErsetzen = null;
+    expect(o.SP.teilwegAktiv()).toBe(false);
+    expect(o.SP.teilwegWiederaufnahmeAusstehend()).toBe(true);
+  };
+
+  it("PR #809 P1: Leitung nach 413-Rückfall → Löschlauf über den Server (POST /api/loeschlauf), kein lokales Löschen", async () => {
+    process.env.CENTRIC_TEILSPEICHERUNG = "true";
+    fetchStub();
+    const { raum, token } = await raumMit(["LT"]);
+    const o = await oberflaeche(token.LT, "l1");
+    await rueckfall413(o);
+    aufrufe.length = 0;
+    expect(await o.akt.loeschlauf()).toEqual({ ergebnis: "ausgefuehrt" });
+    expect(wege()).toEqual(["POST /api/loeschlauf", "POST /api/loeschlauf", "GET /api/bestand"]);
+    expect(o.mUpd).toEqual([]);
+    expect(await geloescht(raum)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("PR #809 P1: Kundenrolle nach 413-Rückfall → Löschlauf per Voll-PUT (kein Delta), Stempel gelöscht, neu laden Pflicht", async () => {
+    process.env.CENTRIC_TEILSPEICHERUNG = "true";
+    fetchStub();
+    const { raum, token } = await raumMit(["KU"]);
+    const o = await oberflaeche(token.KU, "l1");
+    await rueckfall413(o);
+    aufrufe.length = 0;
+    o.akt.loeschlauf();
+    expect(o.mUpd).toHaveLength(1);
+    await o.SP.schreib(o.ref.current, { sofort: true, durch: "Pruefung" });
+    await o.SP.schreibenAbschliessen();
+    expect(wege()).toEqual(["GET /api/bestand", "PUT /api/bestand"]);   // nie POST /api/bestand/teile
+    expect(o.SP.neuLadenNoetig()).toBe(true);
+    const m = await gespeichertM(raum);
+    expect(m.abweichungen[`a1|${tag(-1000)}`]).toBeUndefined();
+    expect(m.einstempeln[`a1|${tag(-1000)}`]).toBeUndefined();
+    expect(m.einstempeln[`a1|${tag(-1)}`]).toBeTruthy();
+  });
+
   it("Kundenrolle mit Teilweg: heutiger Weg, das Speichern geht als Voll-PUT (Stempel stehen nie im Delta)", async () => {
     process.env.CENTRIC_TEILSPEICHERUNG = "true";
     fetchStub();

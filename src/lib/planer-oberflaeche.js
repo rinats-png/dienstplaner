@@ -539,6 +539,37 @@ const NAME_DIENST = (m, did) => {
   return d && typeof d.name === "string" && d.name ? d.name : "Dienst";
 };
 
+/* ---------- Abschnittsweise Planung (PR #809): Teilvorschlag ausdrücklich kennzeichnen, nie Vollständigkeit vortäuschen ---------- */
+/** Texte der Abschnittsplanung (Teilvorschlag bei mehr als 2.000 Einteilungen je Übernahme). */
+export const ABSCHNITT_TEXTE = Object.freeze({
+  titel: "Teilvorschlag – nicht vollständig",
+  naechster: "Nächsten Abschnitt planen",
+  naechsterHinweis: "Dieser Abschnitt ist übernommen. Der Plan ist noch nicht vollständig: Der nächste Abschnitt rechnet auf dem übernommenen Stand weiter und wird wieder einzeln geprüft und bestätigt.",
+  rueckgaengig: "Jeder Abschnitt ist eine eigene Übernahme und lässt sich einzeln zurücknehmen – die neueste zuerst.",
+});
+const zahlText = (n) => Number(n).toLocaleString("de-DE");
+/**
+ * Abschnittsangaben der Vorschlagsantwort (`teilvorschlag`, `fortsetzungMoeglich`, `abschnitt`) als Anzeige — nur Zahlen des Servers.
+ * Ohne `teilvorschlag === true`: null (vollständiger Vorschlag). Rein; wirft nie.
+ * @param {any} d `daten` der Antwort
+ * @returns {null | { teilvorschlag: true, fortsetzungMoeglich: boolean, einheitenGeplant: number, einheitenGesamt: number, einheitenOffen: number, einteilungen: number, text: string }}
+ */
+export function abschnittAnzeige(d) {
+  if (!istObjekt(d) || d.teilvorschlag !== true) return null;
+  const a = istObjekt(d.abschnitt) ? d.abschnitt : {};
+  const ganz = (x) => (Number.isInteger(x) && x >= 0 ? x : 0);
+  const einheitenGesamt = ganz(a.einheitenGesamt), einheitenGeplant = Math.min(ganz(a.einheitenGeplant), einheitenGesamt);
+  const einheitenOffen = Math.max(0, einheitenGesamt - einheitenGeplant);
+  const einteilungen = Array.isArray(d.eintraege) ? d.eintraege.length : ganz(a.einteilungen);
+  const fortsetzungMoeglich = d.fortsetzungMoeglich === true;
+  const teil1 = `Dieser Abschnitt enthält ${zahlText(einteilungen)} ${einteilungen === 1 ? "Einteilung" : "Einteilungen"} (höchstens 2.000 je Übernahme).`;
+  const teil2 = einheitenGesamt > 1
+    ? ` Vollständig geplant in diesem Abschnitt: ${zahlText(einheitenGeplant)} von ${zahlText(einheitenGesamt)} Einheiten; noch nicht geplant: ${zahlText(einheitenOffen)} ${einheitenOffen === 1 ? "Einheit" : "Einheiten"}.`
+    : " Weitere offene Stellen dieses Monats sind in diesem Abschnitt noch nicht geplant.";
+  const teil3 = fortsetzungMoeglich ? ` Nach der Übernahme plant „${ABSCHNITT_TEXTE.naechster}“ den Rest.` : "";
+  return { teilvorschlag: true, fortsetzungMoeglich, einheitenGeplant, einheitenGesamt, einheitenOffen, einteilungen, text: `${teil1}${teil2}${teil3}` };
+}
+
 /**
  * Die Einträge eines Vorschlags für die Anzeige: Namen NUR hier, aus dem eigenen Bestand (die Antwort des Servers trägt nur Kennungen).
  * Sortiert nach Tag, dann Name. Rein; wirft nie; unbrauchbare Einträge fehlen.

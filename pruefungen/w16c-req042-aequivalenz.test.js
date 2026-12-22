@@ -80,7 +80,10 @@ const GOLDEN_PLANER = Object.freeze({
   partitioned: "51d3ac999ae8ab752b6aa289b4941ac0de62927a13b8b01d8fe408a594c7f145",
   nullproto: "a56c509d7adc80714d0f9e9f9a647a0c8cb66d9d9b6b29378b6e758ddf446ea0",
   einheitenbedarf: "550d1a7ac0ee7f6e563598fe76f67e46c4b8108299deaaa80788230343540789",
-  posten: "216df19fa196af3baf984246e9f2ad8b97d692e6d3ed59ebbb6cd77857d4b893",
+  /* PR #809 (22.12.2026, bewusste fachliche Änderung, kein Optimierungseffekt): die Mehrarbeit des Monats rechnet die schon im Bestand über dem
+     Soll liegenden Stunden an (planer.mjs, Soll-Modus „ueber“) — sonst gäbe jeder weitere Vorschlag/Abschnitt die Monats-Mehrarbeit erneut.
+     Im Posten-Fall trägt der Bestand Mehrarbeit; vorher (559590f15): 216df19fa196af3baf984246e9f2ad8b97d692e6d3ed59ebbb6cd77857d4b893. */
+  posten: "949c6d2edbe26a13988ef33bc2d00050105ffdcf151081195a9c177caf1627b4",
   vorgaben: "a56c509d7adc80714d0f9e9f9a647a0c8cb66d9d9b6b29378b6e758ddf446ea0",
   erfassung_empty: "a56c509d7adc80714d0f9e9f9a647a0c8cb66d9d9b6b29378b6e758ddf446ea0",
   erfassung_dense: "e7435aa01ecc4211c8acf2a2b969ff7933de1721eb0fe7c8309402fe61a4c550",
