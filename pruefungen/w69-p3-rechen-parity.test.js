@@ -258,8 +258,9 @@ describe("W69 P3-Rechen-Parität: Großkunden, Mutex & XSS", () => {
     ]);
     expect(res.berechnung.gesamtNetto).toBe(500);
 
-    expect(ANGEBOT_UEBERGAENGE.angenommen).toEqual([]);
-    expect(ANGEBOT_UEBERGAENGE.abgelehnt).toEqual([]);
+    expect(ANGEBOT_UEBERGAENGE.angenommen).toEqual(["archiviert"]);
+    expect(ANGEBOT_UEBERGAENGE.abgelehnt).toEqual(["archiviert"]);
+    expect(ANGEBOT_UEBERGAENGE.archiviert).toEqual([]);
 
     const html = angebotHtmlRendern({
       nummer: 'ANG-1"><script>alert(1)</script>',
