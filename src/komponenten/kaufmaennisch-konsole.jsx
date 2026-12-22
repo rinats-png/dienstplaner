@@ -274,6 +274,7 @@ export function KaufmaennischKonsole({
       setWsVerlaengerung("");
       setWsSondervereinbarung("");
       setWsAusnahmeAktiv(false);
+      setWsBegruendung("");
     }
   }, [wsZielKey, wsDaten]);
 
@@ -392,6 +393,16 @@ export function KaufmaennischKonsole({
     }
     try {
       const ov = { begruendung: ovFelder.begruendung.trim() };
+      /* Mittel 9: Nicht im Formular gerenderte strukturierte Felder aus `ovGeladen` erhalten (kein stiller Datenverlust). */
+      const bewahrteFelder = [
+        "paketPreise", "inklusivAuswahl", "kiNachbuchungPreise", "stundensaetze",
+        "funktionsumfang", "kostenloseLeistungen", "einmaligeLeistungen", "wiederkehrendeLeistungen",
+      ];
+      if (ovGeladen && typeof ovGeladen === "object") {
+        for (const bk of bewahrteFelder) {
+          if (Object.hasOwn(ovGeladen, bk) && ovGeladen[bk] !== undefined) ov[bk] = ovGeladen[bk];
+        }
+      }
       const numFelder = [
         "grundpreis", "festpreis", "rabattProzent", "sonderrabattProzent", "jahresrabattProzent",
         "zusatzStandort", "zusatzPlaner", "zusatzBetriebsleiter",
@@ -925,8 +936,21 @@ export function KaufmaennischKonsole({
                 <summary><Lab>Entwurfs-Preisdaten bearbeiten ({bearbeiteVersionId ? `Bearbeitung: ${bearbeiteVersionId}` : "Neuer Entwurf"})</Lab></summary>
                 <div className="c15-km-zeile-rechts">
                   <Btn size="sm" onClick={() => {
-                    if (!entwurfJsonModus) setEntwurfJsonText(JSON.stringify(entwurfDaten, null, 2));
-                    setEntwurfJsonModus((m) => !m);
+                    if (!entwurfJsonModus) {
+                      setEntwurfJsonText(JSON.stringify(entwurfDaten, null, 2));
+                      setEntwurfJsonModus(true);
+                    } else {
+                      try {
+                        const geparst = JSON.parse(entwurfJsonText);
+                        if (!geparst || typeof geparst !== "object" || Array.isArray(geparst)) {
+                          throw new Error("Entwurfs-JSON muss ein Objekt sein.");
+                        }
+                        setEntwurfDaten(geparst);
+                        setEntwurfJsonModus(false);
+                      } catch (e) {
+                        fehlerNeu(e);
+                      }
+                    }
                   }}>{entwurfJsonModus ? "Formularansicht" : "JSON-Modus"}</Btn>
                   {bearbeiteVersionId && (
                     <Btn size="sm" onClick={() => { setBearbeiteVersionId(null); setNeueVersionId(""); setNeueVersionGrund(""); }}>Bearbeitung abbrechen</Btn>
@@ -1062,7 +1086,7 @@ export function KaufmaennischKonsole({
                               <td>{vg.produkt}</td>
                               <td className="c15-km-num">{typeof vg.alt === "number" ? eur(vg.alt) : "—"}</td>
                               <td className="c15-km-num">{typeof vg.neu === "number" ? eur(vg.neu) : "—"}</td>
-                              <td className="c15-km-num">{typeof vg.differenz === "number" ? eur(vg.differenz) : "—"}</td>
+                              <td className="c15-km-num">{typeof vg.diffEuro === "number" ? eur(vg.diffEuro) : "—"}</td>
                             </tr>
                           ))}
                         </tbody>

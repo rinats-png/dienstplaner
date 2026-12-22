@@ -18,6 +18,7 @@
    ========================================================================== */
 
 import { createHash } from "node:crypto";
+import { heuteBerlin } from "./zeiterfassung.mjs";
 import {
   AKTUELLE_PREISVERSION,
   PREISVERSIONEN,
@@ -163,34 +164,58 @@ export const KUNDEN_OVERRIDE_METADATEN_FELDER = Object.freeze([
 ]);
 
 const PREISCACHE_TTL_MS = 30_000;
-let letzterCacheStore = null;
+const STORE_CACHE_IDS = new WeakMap();
+let storeCacheSeq = 0;
+let letzterCacheKey = null;
 let letzterCacheZeit = 0;
+let cacheGeneration = 0;
+
+function storeCacheKey(store) {
+  if (store && typeof store === "object") {
+    if (typeof store.pfad === "string" && store.pfad) return `pfad:${store.pfad}`;
+    if (typeof store.wurzel === "string" && store.wurzel) return `wurzel:${store.wurzel}`;
+    let id = STORE_CACHE_IDS.get(store);
+    if (!id) {
+      id = `obj:${++storeCacheSeq}`;
+      STORE_CACHE_IDS.set(store, id);
+    }
+    return id;
+  }
+  return `env:${process.env.CENTRIC_DATEN || "/data"}`;
+}
 
 function cacheZuruecksetzen() {
+  cacheGeneration += 1;
   preisCacheInvalidieren();
-  letzterCacheStore = null;
+  letzterCacheKey = null;
   letzterCacheZeit = 0;
 }
 
 /**
  * Lädt `preisverwaltung:versionen` / `preisverwaltung:aktiv` in den validierten
- * In-Memory-Cache von `server/lib/preise.mjs` (store-spezifisch & TTL-gepuffert,
- * Fail-Closed auf Code-Versionen).
+ * In-Memory-Cache von `server/lib/preise.mjs` (store-spezifischer Schlüssel,
+ * Generationszähler gegen Async-Races, Schutz gegen rückläufige Uhr & Fail-Closed).
  */
 export async function preisCacheAusStoreLaden(store, { force = false, jetztMs = Date.now() } = {}) {
   if (!store || typeof store.get !== "function") {
     cacheZuruecksetzen();
     return { ok: true, quelle: "code", aktivVersionId: AKTUELLE_PREISVERSION, anzahl: 0 };
   }
-  if (!force && letzterCacheStore === store && jetztMs - letzterCacheZeit < PREISCACHE_TTL_MS) {
+  const key = storeCacheKey(store);
+  if (!force && letzterCacheKey === key && jetztMs >= letzterCacheZeit && (jetztMs - letzterCacheZeit) < PREISCACHE_TTL_MS) {
     return { ok: true, quelle: "cache", aktivVersionId: aktivePreisversionId() };
   }
+  const myGen = cacheGeneration;
   try {
     const versionen = await store.get(PREISVERWALTUNG_VERSIONEN_KEY, { type: "json" });
     const aktivInfo = await store.get(PREISVERWALTUNG_AKTIV_KEY, { type: "json" });
+    /* Race-Schutz: Wenn zwischenzeitlich invalidiert oder neu geladen wurde, veraltetes Ergebnis verwerfen. */
+    if (cacheGeneration !== myGen) {
+      return { ok: true, quelle: "stale_verworfen", aktivVersionId: aktivePreisversionId() };
+    }
     if ((versionen === null || versionen === undefined) && (aktivInfo === null || aktivInfo === undefined)) {
       cacheZuruecksetzen();
-      letzterCacheStore = store;
+      letzterCacheKey = key;
       letzterCacheZeit = jetztMs;
       return { ok: true, quelle: "code", aktivVersionId: AKTUELLE_PREISVERSION, anzahl: 0 };
     }
@@ -202,11 +227,12 @@ export async function preisCacheAusStoreLaden(store, { force = false, jetztMs = 
       aktivVersionId,
       aktualisiertAm: new Date(jetztMs).toISOString(),
     });
-    letzterCacheStore = store;
+    cacheGeneration += 1;
+    letzterCacheKey = key;
     letzterCacheZeit = jetztMs;
     return erg;
   } catch {
-    cacheZuruecksetzen();
+    if (cacheGeneration === myGen) cacheZuruecksetzen();
     return { ok: false, quelle: "code", aktivVersionId: AKTUELLE_PREISVERSION, anzahl: 0 };
   }
 }
@@ -221,11 +247,13 @@ const VERBOTENE_SICHERHEITS_FELDER = new Set([
   "SELBSTBUCHUNG_FREIGEGEBEN", "buchungAktiv", "mandantId", "raum",
   "zweifaktor", "overrideDarfSicherheitUmgehen",
 ]);
-const VERBOTENE_SNAPSHOT_SCHLUESSEL = new Set([
+export const VERBOTENE_SNAPSHOT_SCHLUESSEL = new Set([
   "apiBudget", "apiBudgetErhoehung", "staffeln", "individualStaffeln",
   "bisMitarbeiter", "interneKalkulation", "gilt", "hoechstKunden",
   "sondervertraege", "entwuerfe", "marge", "modellKosten",
-  "entfernteOeffentlicheAngebote",
+  "entfernteOeffentlicheAngebote", "kundenOverride", "interneNotiz",
+  "begruendung", "kostenloseTage", "mandantId", "mandanten", "raum",
+  "override", "preisgestaltung", "rabattProzent", "sonderrabattProzent",
 ]);
 const VERBOTENE_ANGEBOT_BEGRIFFE = [
   "erweiterter_api_zugang",
@@ -413,6 +441,9 @@ export function kundenOverrideValidieren(override) {
     if (["tarifName", "vertragsbezeichnung", "supportPaket", "abrechnungsintervall",
       "vertragslaufzeit", "kuendigungsfrist", "intelligenceUmfang"].includes(k) && v !== null) {
       if (!sauberText(v, 160)) return { ok: false, grund: `${k} ist ungültig (max. 160 Zeichen, keine Steuerzeichen oder < >).` };
+      if (k === "supportPaket" && v === "priority") {
+        return { ok: false, grund: "Priority-Support ist derzeit nicht freigegeben (Gate geschlossen)." };
+      }
     }
     if (k === "begruendung" && v !== null) {
       if (!sauberText(v, 500)) return { ok: false, grund: "begruendung ist ungültig (max. 500 Zeichen, keine Steuerzeichen oder < >)." };
@@ -528,6 +559,24 @@ function preisdatenStrukturPruefen(daten) {
     if (!pid.trim() || typeof preis !== "number" || !Number.isFinite(preis) || preis < 0) {
       return `Ungültiger Paketpreis für ${pid}.`;
     }
+  }
+  if (Array.isArray(daten.support)) {
+    for (const sp of daten.support) {
+      if (sp && sp.id === "priority" && sp.aktiv !== false) {
+        return "Priority-Support darf nicht aktiviert werden (Gate geschlossen).";
+      }
+    }
+  }
+  if (Array.isArray(daten.intelligence)) {
+    for (const it of daten.intelligence) {
+      if (it && it.apiBudget !== undefined && it.apiBudget !== null) {
+        return "Externes KI-Budget (apiBudget) muss null bleiben (Gate geschlossen).";
+      }
+    }
+  }
+  if (daten.creditZusatzpaket && istObjekt(daten.creditZusatzpaket)
+    && daten.creditZusatzpaket.apiBudgetErhoehung !== undefined && daten.creditZusatzpaket.apiBudgetErhoehung !== null) {
+    return "apiBudgetErhoehung muss null bleiben (Gate geschlossen).";
   }
   return null;
 }
@@ -777,7 +826,13 @@ export function effektiverPreisAufloesen({
     ...(maxRabatt !== undefined ? { individuellerRabattProzent: maxRabatt } : {}),
     ...(kundenOverride ? { override: kundenOverride } : {}),
   });
-  const overrideWirksam = Boolean(kundenOverride && overrideImZeitraum(kundenOverride, eingabe?.stichtag));
+  const ovBefristet = Boolean(kundenOverride && (
+    (kundenOverride.gueltigAb !== undefined && kundenOverride.gueltigAb !== null)
+    || (kundenOverride.gueltigBis !== undefined && kundenOverride.gueltigBis !== null)
+  ));
+  const overrideWirksam = Boolean(
+    kundenOverride && ((eingabe?.stichtag === undefined && !ovBefristet) || overrideImZeitraum(kundenOverride, eingabe?.stichtag)),
+  );
   const quelle = overrideWirksam
     ? "kunden_override"
     : (aktionsPreis && typeof aktionsPreis.prozent === "number" ? "aktionspreis" : (hatBekannteVersion ? "listenpreis_vertragsversion" : "fallback_aktuell"));
@@ -876,16 +931,21 @@ export function oeffentlichenSnapshotErstellen(versionDaten) {
     ? Object.entries(v.pakete).map(([id, preis]) => ({ id, preis }))
     : [];
 
-  const intelligence = (Array.isArray(v.intelligence) ? v.intelligence : []).map((t) => ({
-    id: t.id,
-    name: t.name,
-    ...(t.kurz ? { kurz: t.kurz } : {}),
-    preis: t.preis,
-    einheiten: t.einheiten ?? t.credits ?? null,
-    credits: t.credits ?? null,
-    ...(t.abPreis ? { abPreis: true } : {}),
-    ...(t.aufAnfrage ? { aufAnfrage: true } : {}),
-  }));
+  const intelligence = (Array.isArray(v.intelligence) ? v.intelligence : []).map((t) => {
+    if (t && t.apiBudget !== undefined && t.apiBudget !== null) {
+      throw new Error("Snapshot abgelehnt: apiBudget muss null bleiben (Gate geschlossen).");
+    }
+    return {
+      id: t.id,
+      name: t.name,
+      ...(t.kurz ? { kurz: t.kurz } : {}),
+      preis: t.preis,
+      einheiten: t.einheiten ?? t.credits ?? null,
+      credits: t.credits ?? null,
+      ...(t.abPreis ? { abPreis: true } : {}),
+      ...(t.aufAnfrage ? { aufAnfrage: true } : {}),
+    };
+  });
 
   const snapshot = {
     version: String(v.id || PREISVERSION_2027),
@@ -925,7 +985,18 @@ export function oeffentlichenSnapshotErstellen(versionDaten) {
         }]))
       : {},
     support: Array.isArray(v.support)
-      ? v.support.map((s) => ({ id: s.id, name: s.name, preis: s.preis, reaktionsziel: s.reaktionsziel, aktiv: s.aktiv === true }))
+      ? v.support.map((s) => {
+          if (s && s.id === "priority" && s.aktiv === true) {
+            throw new Error("Snapshot abgelehnt: Priority-Support-Gate ist geschlossen.");
+          }
+          return {
+            id: s.id,
+            name: s.name,
+            preis: s.preis,
+            reaktionsziel: s.reaktionsziel,
+            aktiv: s.id === "priority" ? false : s.aktiv === true,
+          };
+        })
       : [],
     einrichtung: v.einrichtung && istObjekt(v.einrichtung)
       ? Object.fromEntries(Object.entries(v.einrichtung).filter(([, ev]) => ev === null || typeof ev === "number" || typeof ev === "string"))
@@ -1144,7 +1215,10 @@ export async function geplantePreisversionenAktivieren(store, {
   heute = null,
   akteur = "system-scheduler",
 } = {}) {
-  const effHeute = typeof heute === "string" && datumGueltig(heute) ? heute : String(jetzt).slice(0, 10);
+  const jetztDatum = new Date(jetzt);
+  const effHeute = typeof heute === "string" && datumGueltig(heute)
+    ? heute
+    : (!Number.isNaN(jetztDatum.getTime()) ? heuteBerlin(jetztDatum) : heuteBerlin());
   if (!datumGueltig(effHeute)) {
     return { ok: false, fehler: "Ungültiges Stichtagsdatum.", aktiviert: [], uebersprungen: [] };
   }
@@ -1154,6 +1228,14 @@ export async function geplantePreisversionenAktivieren(store, {
   }
   if (!istObjekt(versionenRoh)) {
     return { ok: false, fehler: "Preisversionsspeicher ist beschädigt (fail-closed).", aktiviert: [], uebersprungen: [] };
+  }
+  /* Mittel 8: Audit-Kette vor JEDER Schreiboperation validieren (fail-closed). */
+  const histVor = await store.get(PREISVERWALTUNG_HISTORIE_KEY, { type: "json" });
+  if (histVor !== null && histVor !== undefined) {
+    const check = preisverwaltungHistoriePruefen(histVor);
+    if (!check.ok) {
+      return { ok: false, fehler: `Audit-Kette ist beschädigt an Eintrag ${check.fehlerIndex} (fail-closed).`, aktiviert: [], uebersprungen: [] };
+    }
   }
   const versionen = { ...versionenRoh };
   const faellig = Object.entries(versionen)
@@ -1166,47 +1248,72 @@ export async function geplantePreisversionenAktivieren(store, {
 
   const aktiviert = [];
   const uebersprungen = [];
-  for (const [versionId, eintrag] of faellig) {
-    if (!eintrag || eintrag.status !== "geplant") continue;
-    let neuerSnapshot;
-    try {
-      neuerSnapshot = oeffentlichenSnapshotErstellen({ ...eintrag.daten, id: versionId, gueltigAb: eintrag.gueltigAb });
-    } catch (e) {
-      uebersprungen.push({ versionId, grund: e instanceof Error ? e.message : "Snapshot ungültig." });
-      continue;
-    }
-    const alterSnapshot = await store.get(PREISVERWALTUNG_SNAPSHOT_PUBLIC_KEY, { type: "json" }).catch(() => null);
-    if (alterSnapshot) {
-      await store.setJSON(PREISVERWALTUNG_SNAPSHOT_FALLBACK_KEY, alterSnapshot);
-    }
-    await store.setJSON(PREISVERWALTUNG_SNAPSHOT_PUBLIC_KEY, neuerSnapshot);
+  let geaendert = false;
+  try {
+    for (const [versionId, eintrag] of faellig) {
+      if (!eintrag || eintrag.status !== "geplant") continue;
+      let neuerSnapshot;
+      try {
+        neuerSnapshot = oeffentlichenSnapshotErstellen({ ...eintrag.daten, id: versionId, gueltigAb: eintrag.gueltigAb });
+      } catch (e) {
+        uebersprungen.push({ versionId, grund: e instanceof Error ? e.message : "Snapshot ungültig." });
+        continue;
+      }
+      const alterSnapshot = await store.get(PREISVERWALTUNG_SNAPSHOT_PUBLIC_KEY, { type: "json" }).catch(() => null);
+      const alterAktiv = await store.get(PREISVERWALTUNG_AKTIV_KEY, { type: "json" }).catch(() => null);
+      const vorVersionen = JSON.parse(JSON.stringify(versionen));
 
-    for (const [otherId, other] of Object.entries(versionen)) {
-      if (otherId !== versionId && other && other.status === "aktiv") {
-        versionen[otherId] = {
-          ...other,
-          status: "abgeloest",
-          historie: [...(Array.isArray(other.historie) ? other.historie : []), { zeit: String(jetzt), von: "aktiv", zu: "abgeloest", bearbeiter: akteur }],
-        };
+      for (const [otherId, other] of Object.entries(versionen)) {
+        if (otherId !== versionId && other && other.status === "aktiv") {
+          versionen[otherId] = {
+            ...other,
+            status: "abgeloest",
+            historie: [...(Array.isArray(other.historie) ? other.historie : []), { zeit: String(jetzt), von: "aktiv", zu: "abgeloest", bearbeiter: akteur }],
+          };
+        }
+      }
+      versionen[versionId] = {
+        ...eintrag,
+        status: "aktiv",
+        historie: [...(Array.isArray(eintrag.historie) ? eintrag.historie : []), { zeit: String(jetzt), von: "geplant", zu: "aktiv", bearbeiter: akteur, gueltigAb: eintrag.gueltigAb }],
+      };
+      const aktivStand = alterAktiv || { geplant: [] };
+      const neuAktiv = {
+        versionId,
+        gueltigAb: eintrag.gueltigAb,
+        aktualisiertAm: String(jetzt),
+        geplant: (Array.isArray(aktivStand.geplant) ? aktivStand.geplant : []).filter((g) => g && g.versionId !== versionId),
+      };
+
+      geaendert = true;
+      try {
+        if (alterSnapshot) {
+          await store.setJSON(PREISVERWALTUNG_SNAPSHOT_FALLBACK_KEY, alterSnapshot);
+        }
+        await store.setJSON(PREISVERWALTUNG_VERSIONEN_KEY, versionen);
+        await store.setJSON(PREISVERWALTUNG_AKTIV_KEY, neuAktiv);
+        await store.setJSON(PREISVERWALTUNG_SNAPSHOT_PUBLIC_KEY, neuerSnapshot);
+        await historieAnhaengen(store, "version_geplant_aktiviert", { versionId, gueltigAb: eintrag.gueltigAb, bearbeiter: akteur }, jetzt);
+        aktiviert.push({ versionId, gueltigAb: eintrag.gueltigAb });
+      } catch (err) {
+        /* Best-effort Rollback auf den vorherigen konsistenten Zustand */
+        await store.setJSON(PREISVERWALTUNG_VERSIONEN_KEY, vorVersionen).catch(() => {});
+        if (alterAktiv !== null && alterAktiv !== undefined) {
+          await store.setJSON(PREISVERWALTUNG_AKTIV_KEY, alterAktiv).catch(() => {});
+        } else {
+          await store.delete?.(PREISVERWALTUNG_AKTIV_KEY).catch?.(() => {});
+        }
+        if (alterSnapshot !== null && alterSnapshot !== undefined) {
+          await store.setJSON(PREISVERWALTUNG_SNAPSHOT_PUBLIC_KEY, alterSnapshot).catch(() => {});
+        } else {
+          await store.delete?.(PREISVERWALTUNG_SNAPSHOT_PUBLIC_KEY).catch?.(() => {});
+        }
+        throw err;
       }
     }
-    versionen[versionId] = {
-      ...eintrag,
-      status: "aktiv",
-      historie: [...(Array.isArray(eintrag.historie) ? eintrag.historie : []), { zeit: String(jetzt), von: "geplant", zu: "aktiv", bearbeiter: akteur, gueltigAb: eintrag.gueltigAb }],
-    };
-    await store.setJSON(PREISVERWALTUNG_VERSIONEN_KEY, versionen);
-    const aktivStand = (await store.get(PREISVERWALTUNG_AKTIV_KEY, { type: "json" })) || { geplant: [] };
-    await store.setJSON(PREISVERWALTUNG_AKTIV_KEY, {
-      versionId,
-      gueltigAb: eintrag.gueltigAb,
-      aktualisiertAm: String(jetzt),
-      geplant: (Array.isArray(aktivStand.geplant) ? aktivStand.geplant : []).filter((g) => g && g.versionId !== versionId),
-    });
-    await historieAnhaengen(store, "version_geplant_aktiviert", { versionId, gueltigAb: eintrag.gueltigAb, bearbeiter: akteur }, jetzt);
-    aktiviert.push({ versionId, gueltigAb: eintrag.gueltigAb });
+  } finally {
+    if (geaendert) cacheZuruecksetzen();
   }
-  if (aktiviert.length) cacheZuruecksetzen();
   return { ok: true, heute: effHeute, aktiviert, uebersprungen, unveraendert: aktiviert.length === 0 };
 }
 
@@ -1222,31 +1329,41 @@ export async function preisversionAktivierungLauf(store, optionen = {}) {
   }
 }
 
-function snapshotValidieren(snap) {
-  if (!istObjekt(snap)) return false;
-  if (!Array.isArray(snap.tarife) || snap.tarife.length === 0) return false;
-  if (snap.tarife.some((t) => !t || typeof t.grund !== "number" || !Number.isFinite(t.grund) || t.grund <= 0)) return false;
+function snapshotProjizieren(snap) {
+  if (!istObjekt(snap) || snap.buchungAktiv === true) return null;
+  if (!Array.isArray(snap.tarife) || snap.tarife.length === 0) return null;
+  if (snap.tarife.some((t) => !t || typeof t.grund !== "number" || !Number.isFinite(t.grund) || t.grund <= 0)) return null;
   try {
     snapshotLeckPruefen(snap);
+    const paketeMap = Array.isArray(snap.pakete)
+      ? Object.fromEntries(snap.pakete.filter((p) => p && typeof p.id === "string" && typeof p.preis === "number").map((p) => [p.id, p.preis]))
+      : (istObjekt(snap.pakete) ? snap.pakete : {});
+    return oeffentlichenSnapshotErstellen({
+      ...snap,
+      id: snap.version || snap.id || PREISVERSION_2027,
+      pakete: paketeMap,
+    });
   } catch {
-    return false;
+    return null;
   }
-  return true;
 }
 
 /**
  * Liest den validierten öffentlichen Preis-Snapshot mit Fail-Safe-Fallback (§ 27).
- * Niemals 0 €, niemals Teil-/Fantasiepreise!
+ * Projiziert jeden gelesenen Stand erneut durch die Allowlist (`oeffentlichenSnapshotErstellen`).
+ * Niemals 0 €, niemals Teil-/Fantasiepreise, niemals Leaks!
  */
 export async function oeffentlichenSnapshotLesen(store) {
   if (store && typeof store.get === "function") {
     try {
       const pub = await store.get(PREISVERWALTUNG_SNAPSHOT_PUBLIC_KEY, { type: "json" });
-      if (snapshotValidieren(pub)) return { ok: true, quelle: "public", snapshot: { ...pub, buchungAktiv: false } };
+      const proj = snapshotProjizieren(pub);
+      if (proj) return { ok: true, quelle: "public", snapshot: { ...proj, buchungAktiv: false } };
     } catch { /* fallback */ }
     try {
       const fb = await store.get(PREISVERWALTUNG_SNAPSHOT_FALLBACK_KEY, { type: "json" });
-      if (snapshotValidieren(fb)) return { ok: true, quelle: "fallback", snapshot: { ...fb, buchungAktiv: false } };
+      const proj = snapshotProjizieren(fb);
+      if (proj) return { ok: true, quelle: "fallback", snapshot: { ...proj, buchungAktiv: false } };
     } catch { /* static fallback */ }
   }
   return {

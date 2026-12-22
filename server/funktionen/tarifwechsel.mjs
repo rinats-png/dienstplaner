@@ -776,6 +776,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
       const versionId = typeof body.preisversion === "string"
         ? body.preisversion
         : (gespeichert && gespeichert.preisversion) || (ziel.mandant && ziel.mandant.preisversion) || PREISVERSION_1219;
+      await preisCacheAusStoreLaden(store);
       let v;
       try { v = preisversion(versionId); } catch (e) { return antwort({ fehler: e.message }, 422); }
       const tarifId = typeof body.tarif === "string"
@@ -783,7 +784,6 @@ export async function tarifwechselBehandeln(req, deps = {}) {
         : (gespeichert && gespeichert.tarif) || (ziel.mandant && ziel.mandant.tarif) || "basis";
       if (!v.tarife.some((t) => t.id === tarifId)) return antwort({ fehler: `Unbekannter Tarif: ${tarifId}` }, 422);
 
-      await preisCacheAusStoreLaden(store);
       const opt = {
         versionId,
         stichtag,

@@ -5,7 +5,7 @@
    Rein synthetische Testdaten — keine echten Kundendaten, keine internen
    Individual-Staffeln, alle 6 Rechts-/Kommerz-Gates bleiben geschlossen.
    ========================================================================== */
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
@@ -17,6 +17,7 @@ import {
   PREISVERSION_2027,
   PREISVERSIONEN,
   aktivePreisversionId,
+  overrideImZeitraum,
   preisCacheAktualisieren,
   preisCacheInvalidieren,
   preisCacheStand,
@@ -51,6 +52,7 @@ import {
   vertragspreisAufloesen,
 } from "../server/lib/preisverwaltung.mjs";
 import { preisverwaltungBehandeln } from "../server/funktionen/preisverwaltung.mjs";
+import { tarifwechselBehandeln } from "../server/funktionen/tarifwechsel.mjs";
 import { angebotRechnen } from "../server/funktionen/grosskunden.mjs";
 import { buchungRechnen, monatsRechnung, SELBSTBUCHUNG_FREIGEGEBEN } from "../server/lib/selbstbuchung.mjs";
 import { FREIGEGEBENER_STAND } from "../server/lib/einwilligung.mjs";
@@ -59,6 +61,7 @@ import { websitePreisDaten, websitePreisDatenAusSnapshot } from "../werkzeug/web
 import { KaufmaennischKonsole } from "../src/komponenten/kaufmaennisch-konsole.jsx";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const TEST_ZEIT_MS = Date.parse("2026-12-21T10:00:00.000Z");
 
 function memStore() {
   const m = new Map();
@@ -88,7 +91,7 @@ const BETREIBER = {
   konto: "ops@example.invalid",
   name: "Betreiber Test",
   zweifaktor: true,
-  seit: Date.now(),
+  seit: TEST_ZEIT_MS,
 };
 const LEITUNG_A = {
   rolle: "leitung",
@@ -97,7 +100,7 @@ const LEITUNG_A = {
   person: "p-a",
   betrieb: 0,
   zweifaktor: true,
-  seit: Date.now(),
+  seit: TEST_ZEIT_MS,
 };
 const LEITUNG_B = {
   rolle: "leitung",
@@ -106,7 +109,7 @@ const LEITUNG_B = {
   person: "p-b",
   betrieb: 0,
   zweifaktor: true,
-  seit: Date.now(),
+  seit: TEST_ZEIT_MS,
 };
 const faktorOk = async () => ({ aktiv: true });
 
@@ -123,6 +126,15 @@ function reqJson(pfad, { methode = "GET", rumpf = undefined, headers = {} } = {}
   };
   return new Request(`http://127.0.0.1${pfad}`, init);
 }
+
+beforeAll(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-21T10:00:00.000Z"));
+});
+
+afterAll(() => {
+  vi.useRealTimers();
+});
 
 afterEach(() => {
   preisCacheInvalidieren();
@@ -178,9 +190,9 @@ describe("P27-5 / L-P1-03: Dynamische Preisquelle, Cache & geplante Aktivierung"
     });
     expect(editGesperrt).toMatchObject({ ok: false, status: 409, code: "NICHT_ENTWURF" });
 
-    /* 3. Vor Stichtag: Scheduler aktiviert NICHTS; Cache bleibt Code-Fallback 2026-12-21 */
+    /* 3. Vor Stichtag (23:59 CEST = 21:59 UTC): Scheduler aktiviert NICHTS; Cache bleibt Code-Fallback 2026-12-21 */
     const vorFaellig = await geplantePreisversionenAktivieren(store, {
-      jetzt: "2027-04-30T23:59:00.000Z",
+      jetzt: "2027-04-30T21:59:00.000Z",
     });
     expect(vorFaellig).toMatchObject({ ok: true, aktiviert: [], unveraendert: true });
     await preisCacheAusStoreLaden(store, { force: true });
@@ -476,6 +488,173 @@ describe("P27-5 / L-P2-02 & Gates: Betreiberkonsole UI, Altpfad & 6 geschlossene
     const src = readFileSync(path.join(WURZEL, "src/komponenten/kaufmaennisch-konsole.jsx"), "utf8");
     expect(src).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(src).not.toMatch(/individual-staffeln\.mjs/);
+    expect(src).toContain("bewahrteFelder");
+    expect(src).toContain("setWsBegruendung(\"\")");
+    expect(src).toContain("vg.diffEuro");
+  });
+
+  it("Review-Hardening (Blocker 1–3 & Mittel 4–8): Gates, Leaks, Rate-Limit, Cross-Store, overrideImZeitraum, stundensaetze menge, kalter Cache & Berlin-Datum", async () => {
+    /* Blocker 1: Priority-Support & apiBudget !== null fail-closed */
+    const prioAktivDaten = JSON.parse(JSON.stringify(preisversion(PREISVERSION_2027)));
+    prioAktivDaten.support = prioAktivDaten.support.map((s) => (s.id === "priority" ? { ...s, aktiv: true } : s));
+    const apiBudgetDaten = JSON.parse(JSON.stringify(preisversion(PREISVERSION_2027)));
+    apiBudgetDaten.intelligence[0].apiBudget = 8;
+    const creditBudgetDaten = JSON.parse(JSON.stringify(preisversion(PREISVERSION_2027)));
+    creditBudgetDaten.creditZusatzpaket.apiBudgetErhoehung = 4;
+
+    preisCacheAktualisieren({
+      versionen: {
+        "2027-prio-bad": { status: "aktiv", daten: prioAktivDaten },
+        "2027-api-bad": { status: "aktiv", daten: apiBudgetDaten },
+        "2027-cz-bad": { status: "aktiv", daten: creditBudgetDaten },
+      },
+      aktivVersionId: "2027-prio-bad",
+    });
+    expect(preisCacheStand().dynamischeIds).toEqual([]);
+    expect(aktivePreisversionId()).toBe(AKTUELLE_PREISVERSION);
+    expect(() => oeffentlichenSnapshotErstellen(prioAktivDaten)).toThrow(/Priority-Support-Gate/);
+    expect(() => oeffentlichenSnapshotErstellen(apiBudgetDaten)).toThrow(/apiBudget/);
+    expect(kundenOverrideValidieren({ supportPaket: "priority" }).ok).toBe(false);
+
+    const prioDirekt = preisRechnen(PREISVERSION_2027, {
+      tarif: "basis",
+      planer: 1,
+      support: "priority",
+      override: { supportPreis: 123 },
+    });
+    expect(prioDirekt.posten.some((p) => p.id === "priority")).toBe(false);
+    expect(prioDirekt.gesamt).toBe(89);
+
+    const gateStore = memStore();
+    await preisversionEntwurfErstellen(gateStore, {
+      id: "v-gate-1",
+      daten: preisversion(PREISVERSION_2027),
+      gueltigAb: "2027-03-01",
+      aenderungsgrund: "Gate-Test",
+      sitzung: BETREIBER,
+    });
+    expect((await preisversionEntwurfAktualisieren(gateStore, {
+      versionId: "v-gate-1",
+      daten: prioAktivDaten,
+      sitzung: BETREIBER,
+    })).ok).toBe(false);
+    expect((await preisversionEntwurfAktualisieren(gateStore, {
+      versionId: "v-gate-1",
+      daten: apiBudgetDaten,
+      sitzung: BETREIBER,
+    })).ok).toBe(false);
+    expect((await preisversionEntwurfAktualisieren(gateStore, {
+      versionId: "v-gate-1",
+      daten: creditBudgetDaten,
+      sitzung: BETREIBER,
+    })).ok).toBe(false);
+
+    /* Blocker 2 & 3: Erweiterte Leak-Liste, buchungAktiv: true & Rate-Limit */
+    const pubSnap = oeffentlichenSnapshotErstellen(preisversion(PREISVERSION_2027));
+    for (const badKey of ["kundenOverride", "interneNotiz", "begruendung", "mandantId", "override", "rabattProzent", "sonderrabattProzent"]) {
+      const leakStore = memStore();
+      await leakStore.setJSON(PREISVERWALTUNG_SNAPSHOT_PUBLIC_KEY, { ...pubSnap, [badKey]: "geheim" });
+      const res = await oeffentlichenSnapshotLesen(leakStore);
+      expect(res.quelle, badKey).toBe("statisch_2027");
+      expect(res.snapshot.buchungAktiv).toBe(false);
+      expect(() => websitePreisDatenAusSnapshot({ ...pubSnap, [badKey]: "geheim" })).toThrow(/Leck|verboten/i);
+    }
+    const trueStore = memStore();
+    await trueStore.setJSON(PREISVERWALTUNG_SNAPSHOT_PUBLIC_KEY, { ...pubSnap, buchungAktiv: true });
+    expect((await oeffentlichenSnapshotLesen(trueStore)).quelle).toBe("statisch_2027");
+    expect(() => websitePreisDatenAusSnapshot({ ok: true, buchungAktiv: false, snapshot: { ...pubSnap, buchungAktiv: true } })).toThrow(/buchungAktiv/);
+
+    const r429 = await preisverwaltungBehandeln(reqJson("/api/preisverwaltung/snapshot"), {
+      store: trueStore,
+      bremseFn: async () => ({ frei: false, wartet: 42 }),
+    });
+    expect(r429.status).toBe(429);
+
+    /* Mittel 4: Cross-Store-Isolation & Race-Guard & rückläufige Uhr */
+    const storeA = memStore();
+    const storeB = memStore();
+    const vADaten = JSON.parse(JSON.stringify(preisversion(PREISVERSION_2027)));
+    vADaten.tarife[0].grund = 111;
+    vADaten.tarife[0].grundCent = 11100;
+    await storeA.setJSON(PREISVERWALTUNG_VERSIONEN_KEY, { "2027-store-a": { status: "aktiv", gueltigAb: "2027-01-01", daten: vADaten } });
+    await storeA.setJSON(PREISVERWALTUNG_AKTIV_KEY, { versionId: "2027-store-a" });
+    expect((await preisCacheAusStoreLaden(storeA, { force: true, jetztMs: TEST_ZEIT_MS })).aktivVersionId).toBe("2027-store-a");
+    expect((await preisCacheAusStoreLaden(storeB, { jetztMs: TEST_ZEIT_MS + 1000 })).aktivVersionId).toBe(AKTUELLE_PREISVERSION);
+    expect((await preisCacheAusStoreLaden(storeA, { jetztMs: TEST_ZEIT_MS - 5000 })).aktivVersionId).toBe("2027-store-a");
+
+    /* Race-Schutz: langsamer Ladevorgang darf zwischenzeitliche Invalidierung nicht überschreiben */
+    let releaseGet;
+    const slowStore = {
+      async get(k) {
+        if (k === PREISVERWALTUNG_VERSIONEN_KEY) {
+          await new Promise((res) => { releaseGet = res; });
+          return { "2027-slow": { status: "aktiv", gueltigAb: "2027-01-01", daten: vADaten } };
+        }
+        return { versionId: "2027-slow" };
+      },
+    };
+    const pSlow = preisCacheAusStoreLaden(slowStore, { force: true, jetztMs: TEST_ZEIT_MS });
+    await preisCacheAusStoreLaden(storeB, { force: true, jetztMs: TEST_ZEIT_MS + 10 });
+    releaseGet();
+    const slowRes = await pSlow;
+    expect(slowRes.quelle).toBe("stale_verworfen");
+    expect(aktivePreisversionId()).toBe(AKTUELLE_PREISVERSION);
+
+    /* Mittel 5: overrideImZeitraum fail-closed */
+    const befristet = { festpreis: 55, gueltigAb: "2027-03-01", gueltigBis: "2027-04-30" };
+    for (const badTag of [undefined, null, "", "bad-date", "2027-02-30"]) {
+      expect(overrideImZeitraum(befristet, badTag), String(badTag)).toBe(false);
+      expect(preisRechnen(PREISVERSION_2027, { tarif: "basis", planer: 1, stichtag: badTag, override: befristet }).gesamt).toBe(89);
+    }
+    expect(overrideImZeitraum({ gueltigAb: "2027-06-01", gueltigBis: "2027-05-01" }, "2027-05-15")).toBe(false);
+    expect(overrideImZeitraum({ gueltigAb: "2027-02-30" }, "2027-03-01")).toBe(false);
+
+    /* Mittel 6: stundensaetze multipliziert korrekt mit menge */
+    const angStd = angebotRechnen({
+      preisversion: PREISVERSION_2027,
+      tarif: "basis",
+      planer: 1,
+      standortPersonen: [10],
+      services: [{ id: "beratung_stunde", menge: 5 }],
+    }, [], { kundenOverride: { stundensaetze: { beratung_stunde: 90 } } });
+    expect(angStd.ok).toBe(true);
+    expect(angStd.berechnung.einmaligNetto).toBe(450);
+
+    /* Mittel 7: tarifwechsel /vorschau lädt Cache VOR preisversion(versionId) */
+    preisCacheInvalidieren();
+    const twRes = await tarifwechselBehandeln(reqJson("/api/tarifwechsel/vorschau", {
+      methode: "POST",
+      rumpf: {
+        preisversion: "2027-store-a",
+        tarif: "basis",
+        stichtag: "2027-02-01",
+        kennzahlen: { aktiveMitarbeiter: 20, standorte: 1 },
+      },
+    }), {
+      store: storeA,
+      sitzungLesenFn: async () => ({ sitzung: BETREIBER }),
+    });
+    expect(twRes.status).toBe(200);
+    expect((await twRes.json()).effektiverPreis.gesamt).toBe(111);
+
+    /* Mittel 8: Berlin-Datum & korrupte Audit-Kette fail-closed ohne Schreibzugriffe */
+    const tzStore = memStore();
+    const tzDaten = JSON.parse(JSON.stringify(preisversion(PREISVERSION_2027)));
+    await tzStore.setJSON(PREISVERWALTUNG_VERSIONEN_KEY, {
+      "2027-05-01-tz": { id: "2027-05-01-tz", status: "geplant", gueltigAb: "2027-05-01", daten: tzDaten, historie: [] },
+    });
+    expect((await geplantePreisversionenAktivieren(tzStore, { jetzt: "2027-04-30T21:30:00.000Z" })).aktiviert).toEqual([]);
+    expect((await geplantePreisversionenAktivieren(tzStore, { jetzt: "2027-04-30T22:30:00.000Z" })).aktiviert).toEqual([{ versionId: "2027-05-01-tz", gueltigAb: "2027-05-01" }]);
+
+    const badAuditStore = memStore();
+    await badAuditStore.setJSON(PREISVERWALTUNG_VERSIONEN_KEY, {
+      "2027-06-01-aud": { id: "2027-06-01-aud", status: "geplant", gueltigAb: "2027-06-01", daten: tzDaten, historie: [] },
+    });
+    await badAuditStore.setJSON(PREISVERWALTUNG_HISTORIE_KEY, [{ nr: 1, hash: "kaputt", vorher: "0".repeat(64) }]);
+    const badAuditErg = await geplantePreisversionenAktivieren(badAuditStore, { jetzt: "2027-06-01T10:00:00.000Z" });
+    expect(badAuditErg.ok).toBe(false);
+    expect((await badAuditStore.get(PREISVERWALTUNG_VERSIONEN_KEY, { type: "json" }))["2027-06-01-aud"].status).toBe("geplant");
+    expect(await badAuditStore.get(PREISVERWALTUNG_SNAPSHOT_PUBLIC_KEY, { type: "json" })).toBeNull();
   });
 
   it("alle 6 Rechts-/Kommerz-Gates bleiben 100 % geschlossen", () => {

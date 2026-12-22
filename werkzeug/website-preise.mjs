@@ -19,7 +19,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { websitePreise, FREIGABE_STAND, preisversion, AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
-import { oeffentlichenSnapshotErstellen } from "../server/lib/preisverwaltung.mjs";
+import { VERBOTENE_SNAPSHOT_SCHLUESSEL, oeffentlichenSnapshotErstellen } from "../server/lib/preisverwaltung.mjs";
 import { paketZustand } from "../server/lib/paketstand.mjs";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { PAKETE } from "../server/lib/paketliste.mjs";
@@ -27,13 +27,7 @@ import { PAKETE } from "../server/lib/paketliste.mjs";
 export const ZIEL = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "website", "preise.json");
 
 const VERBOTENE_SCHLUESSEL = new Set([
-  "apiBudget",
-  "apiBudgetErhoehung",
-  "gilt",
-  "hoechstKunden",
-  "staffeln",
-  "individualStaffeln",
-  "bisMitarbeiter",
+  ...VERBOTENE_SNAPSHOT_SCHLUESSEL,
   "kostenloseTage",
 ]);
 
@@ -78,7 +72,11 @@ export function websitePreisDatenAusSnapshot(snapshotDaten, freigabe = FREIGABE_
     throw new Error("Snapshot abgelehnt: buchungAktiv muss false bleiben.");
   }
   const quelle = snapshotDaten.snapshot && typeof snapshotDaten.snapshot === "object" ? snapshotDaten.snapshot : snapshotDaten;
-  /* Fail-closed: verbotene/vertrauliche Schlüssel im Eingabe-Snapshot sofort ablehnen (nicht still verwerfen). */
+  if (quelle.buchungAktiv === true) {
+    throw new Error("Snapshot abgelehnt: buchungAktiv muss false bleiben.");
+  }
+  /* Fail-closed: verbotene/vertrauliche Schlüssel sowohl im Hüll- als auch im Inhalts-Snapshot sofort ablehnen. */
+  pruefeKeineLecks(snapshotDaten);
   pruefeKeineLecks(quelle);
   const paketeMap = Array.isArray(quelle.pakete)
     ? Object.fromEntries(quelle.pakete.filter((p) => p && typeof p.id === "string" && typeof p.preis === "number").map((p) => [p.id, p.preis]))

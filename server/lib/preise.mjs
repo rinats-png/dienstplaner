@@ -459,13 +459,51 @@ function dynamischeVersionValidieren(versionId, daten, gueltigAb = null) {
   for (const [pid, preis] of Object.entries(daten.pakete)) {
     if (CACHE_PROTOTYP_SCHLUESSEL.has(pid) || typeof preis !== "number" || !Number.isFinite(preis) || preis < 0) return null;
   }
-  if (daten.zusatzPlaner !== undefined && (typeof daten.zusatzPlaner !== "number" || !Number.isFinite(daten.zusatzPlaner) || daten.zusatzPlaner < 0)) {
-    return null;
+  for (const fk of ["zusatzPlaner", "zusatzStandort", "zusatzBetriebsleiter"]) {
+    if (daten[fk] !== undefined && (typeof daten[fk] !== "number" || !Number.isFinite(daten[fk]) || daten[fk] < 0)) {
+      return null;
+    }
+  }
+  if (daten.paketKategorien !== undefined) {
+    const pk = daten.paketKategorien;
+    if (!pk || typeof pk !== "object" || Array.isArray(pk)) return null;
+    if (pk.standard !== undefined && (!pk.standard || !Array.isArray(pk.standard.ids) || pk.standard.ids.some((id) => typeof id !== "string" || !id.trim()))) return null;
+    if (pk.professional !== undefined && (!pk.professional || !Array.isArray(pk.professional.ids) || pk.professional.ids.some((id) => typeof id !== "string" || !id.trim()))) return null;
+    if (pk.specialized !== undefined) {
+      if (!pk.specialized || !pk.specialized.preise || typeof pk.specialized.preise !== "object" || Array.isArray(pk.specialized.preise)) return null;
+      for (const [pid, pr] of Object.entries(pk.specialized.preise)) {
+        if (CACHE_PROTOTYP_SCHLUESSEL.has(pid) || typeof pr !== "number" || !Number.isFinite(pr) || pr < 0) return null;
+      }
+    }
   }
   if (daten.intelligence !== undefined) {
     if (!Array.isArray(daten.intelligence)) return null;
     for (const it of daten.intelligence) {
       if (!it || typeof it !== "object" || typeof it.id !== "string" || typeof it.preis !== "number" || !Number.isFinite(it.preis) || it.preis < 0) return null;
+      /* Blocker 1: externes KI-Budget bleibt hart geschlossen (apiBudget === null). */
+      if (it.apiBudget !== undefined && it.apiBudget !== null) return null;
+    }
+  }
+  if (daten.creditZusatzpaket !== undefined && daten.creditZusatzpaket !== null) {
+    const cz = daten.creditZusatzpaket;
+    if (typeof cz !== "object" || Array.isArray(cz)) return null;
+    if (typeof cz.preis !== "number" || !Number.isFinite(cz.preis) || cz.preis < 0) return null;
+    if (cz.apiBudgetErhoehung !== undefined && cz.apiBudgetErhoehung !== null) return null;
+  }
+  if (daten.support !== undefined) {
+    if (!Array.isArray(daten.support)) return null;
+    for (const sp of daten.support) {
+      if (!sp || typeof sp !== "object" || typeof sp.id !== "string" || !sp.id.trim()) return null;
+      if (typeof sp.preis !== "number" || !Number.isFinite(sp.preis) || sp.preis < 0) return null;
+      /* Blocker 1: Priority-Support-Gate bleibt hart geschlossen. */
+      if (sp.id === "priority" && sp.aktiv !== false) return null;
+    }
+  }
+  if (daten.services !== undefined) {
+    if (!Array.isArray(daten.services)) return null;
+    for (const sv of daten.services) {
+      if (!sv || typeof sv !== "object" || typeof sv.id !== "string" || !sv.id.trim() || typeof sv.name !== "string" || !sv.name.trim()) return null;
+      if (sv.preis !== null && sv.preis !== undefined && (typeof sv.preis !== "number" || !Number.isFinite(sv.preis) || sv.preis < 0)) return null;
     }
   }
   let klon;
@@ -484,7 +522,9 @@ function dynamischeVersionValidieren(versionId, daten, gueltigAb = null) {
     klon.rabatte = { jahresvorauszahlungProzent: 0, pilot: null, kumulierbar: false };
   }
   if (typeof klon.zusatzPlaner !== "number") klon.zusatzPlaner = PREISVERSIONEN[AKTUELLE_PREISVERSION].zusatzPlaner;
-  /* Sicherheit: Gate fuer Priority-Support bleibt im dynamischen Cache geschlossen, sofern nicht explizit freigegeben. */
+  if (Array.isArray(klon.support)) {
+    klon.support = klon.support.map((s) => (s.id === "priority" ? { ...s, aktiv: false } : s));
+  }
   return tief(klon);
 }
 
@@ -1039,10 +1079,17 @@ export function enthaltendePaketeImMonat(v, gebucht, { inklusive = 0, berechenba
   return ergebnis;
 }
 
-/** Prüft, ob ein Kunden-Override zum angegebenen Stichtag gültig ist (ohne gültigen Stichtag: kompatibel aktiv). */
+/**
+ * Prüft fail-closed, ob ein Kunden-Override zum angegebenen Stichtag gültig ist.
+ * Ungültiges `stichtag` (`undefined`/`null`/`""`/`"2027-02-30"`), ungültige
+ * `gueltigAb`/`gueltigBis` oder `gueltigBis < gueltigAb` liefern strikt `false`.
+ */
 export function overrideImZeitraum(override, stichtag) {
   if (!override || typeof override !== "object" || Array.isArray(override)) return false;
-  if (!datumGueltig(stichtag)) return true;
+  if (!datumGueltig(stichtag)) return false;
+  if (override.gueltigAb !== undefined && override.gueltigAb !== null && !datumGueltig(override.gueltigAb)) return false;
+  if (override.gueltigBis !== undefined && override.gueltigBis !== null && !datumGueltig(override.gueltigBis)) return false;
+  if (datumGueltig(override.gueltigAb) && datumGueltig(override.gueltigBis) && override.gueltigBis < override.gueltigAb) return false;
   if (datumGueltig(override.gueltigAb) && stichtag < override.gueltigAb) return false;
   if (datumGueltig(override.gueltigBis) && stichtag > override.gueltigBis) return false;
   return true;
@@ -1107,7 +1154,11 @@ export function preisRechnen(versionId, e) {
   const t = tarifVon(v, e && e.tarif);
   if (!t) throw new Error(`Unbekannter Tarif: ${e && e.tarif}`);
   const ovRoh = e && e.override && typeof e.override === "object" && !Array.isArray(e.override) ? e.override : null;
-  const ovAktiv = ovRoh && overrideImZeitraum(ovRoh, e.stichtag);
+  const ovBefristet = Boolean(ovRoh && (
+    (ovRoh.gueltigAb !== undefined && ovRoh.gueltigAb !== null)
+    || (ovRoh.gueltigBis !== undefined && ovRoh.gueltigBis !== null)
+  ));
+  const ovAktiv = ovRoh && ((e.stichtag === undefined && !ovBefristet) || overrideImZeitraum(ovRoh, e.stichtag));
   const ov = ovAktiv ? ovRoh : null;
   const ovIgnoriert = Boolean(ovRoh && !ovAktiv);
   const zahlOder = (x, fallback) => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : fallback);
@@ -1204,11 +1255,11 @@ export function preisRechnen(versionId, e) {
   const effSupportId = e.support !== undefined && e.support !== null && e.support !== ""
     ? e.support
     : (ov && typeof ov.supportPaket === "string" && ov.supportPaket ? ov.supportPaket : null);
-  const supportAusOverride = !(e.support !== undefined && e.support !== null && e.support !== "") && Boolean(ov && ov.supportPaket);
   if (effSupportId && Array.isArray(v.support)) {
     const sup = v.support.find((s) => s.id === effSupportId);
-    /* Sicherheit: Ein Override darf das geschlossene Priority-Support-Gate (aktiv === false) nicht umgehen. */
-    if (sup && !(supportAusOverride && sup.aktiv === false)) {
+    /* Blocker 1 (fail-closed): Priority-Support sowie jedes nicht aktive Supportpaket dürfen NIE bepreist werden,
+       auch nicht über `override.supportPreis` oder direkte Eingabe. */
+    if (sup && sup.id !== "priority" && sup.aktiv === true) {
       const ovSupportPreis = ov && typeof ov.supportPreis === "number" && Number.isFinite(ov.supportPreis) && ov.supportPreis >= 0
         ? ov.supportPreis
         : null;
@@ -1360,6 +1411,8 @@ export function preisRechnen(versionId, e) {
   const festbetrag = festbetragCent / 100;
   const festpreisGesetzt = Boolean(ov && typeof ov.festpreis === "number" && Number.isFinite(ov.festpreis) && ov.festpreis >= 0);
   const kostenlosesKonto = Boolean(ov && ov.kostenlosesKonto === true);
+  /* Bewusste Regel (P27-5): Im vereinbarten Freimonat (`istFreimonat === true` oder `vertragsmonat <= freimonate`)
+     wird der gesamte Monatsbetrag (`gesamtCent`) auf 0 gesetzt; `festbetrag` bleibt im Ergebnis transparent ausgewiesen. */
   const freimonatAngewendet = Boolean(
     ov && typeof ov.freimonate === "number" && Number.isInteger(ov.freimonate) && ov.freimonate > 0
     && (e.istFreimonat === true || (Number.isInteger(e.vertragsmonat) && e.vertragsmonat >= 1 && e.vertragsmonat <= ov.freimonate)),

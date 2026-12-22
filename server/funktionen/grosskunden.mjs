@@ -960,6 +960,7 @@ export function angebotRechnen(konfiguration, preislisteItems = [], opts = {}) {
         einmaligeAusKatalog.push({
           art: "services",
           id: kat.id,
+          menge: sv.menge,
           text: `${kat.name}${sv.menge > 1 ? ` × ${sv.menge}` : ""}`,
           betrag: zuCent(kat.preis * sv.menge) / 100,
         });
@@ -1002,6 +1003,7 @@ export function angebotRechnen(konfiguration, preislisteItems = [], opts = {}) {
       ...(einmaligeAusKatalog.length ? { einmalig: einmaligeAusKatalog } : {}),
       zahlweise: effZahlweise,
       individuellerRabattProzent: effRabattProzent,
+      stichtag: opts && typeof opts.stichtag === "string" ? opts.stichtag : heuteBerlin(),
     },
   });
 

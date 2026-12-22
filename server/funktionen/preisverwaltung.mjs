@@ -34,7 +34,7 @@ import { fremdeKlaerraeume, KLAERRAEUME_MAX } from "../lib/klaerraeume.mjs";
 import { qaBetreiberRaum, qaRaumMandanten } from "../lib/qa-raum.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
-import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { bremse, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { heuteBerlin } from "../lib/zeiterfassung.mjs";
 import {
@@ -287,9 +287,13 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
 
   if (!PFADE.has(pfad)) return fehler(404, "NICHT_GEFUNDEN", "Gibt es nicht.");
 
-  /* ---------- 0. Öffentlicher Read-Only-Snapshot (§ 27 / L-P1-03, keine Authentifizierung, 0 Leaks) ---------- */
+  /* ---------- 0. Öffentlicher Read-Only-Snapshot (§ 27 / L-P1-03, keine Authentifizierung, 0 Leaks) ----------
+     Bewusst `cache-control: no-store`, damit Veröffentlichungen und Rollbacks sofort ohne veralteten Cache sichtbar sind. */
   if (pfad === "/api/preisverwaltung/snapshot") {
     if (methode !== "GET") return methodenFehler("GET");
+    const bremseFn = typeof deps.bremseFn === "function" ? deps.bremseFn : bremse;
+    const b = await bremseFn("bestandlesen", kennung(req, null), null, { nurHerkunft: true });
+    if (!b.frei) return zuVielAntwort(b.wartet);
     try {
       const store = deps.store || storeDefault();
       const snapshotErg = await oeffentlichenSnapshotLesen(store);
