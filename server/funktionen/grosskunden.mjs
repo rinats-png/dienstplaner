@@ -871,6 +871,24 @@ function konfigurationPruefen(eingabe, preislisteItems = []) {
     }
   }
 
+  const tarifOverrideGrenzen = [
+    ["maxMitarbeiterOverride", 1_000_000],
+    ["planerInklusiveOverride", MAX_PLANER],
+    ["betriebsleiterInklusiveOverride", MAX_PLANER],
+    ["standorteInklusiveOverride", MAX_STANDORTE],
+  ];
+  /** @type {Record<string, number>} */
+  const tarifOverrides = {};
+  for (const [feld, max] of tarifOverrideGrenzen) {
+    const roh = eingabe[feld];
+    if (roh === undefined || roh === null || roh === "") continue;
+    const wert = zahlPruefen(roh, { min: 0, max, ganzzahl: true });
+    if (wert === null) {
+      return { ok: false, fehler: `${feld} muss eine ganze Zahl zwischen 0 und ${max} sein.` };
+    }
+    tarifOverrides[feld] = wert;
+  }
+
   return {
     ok: true,
     konfiguration: {
@@ -896,10 +914,7 @@ function konfigurationPruefen(eingabe, preislisteItems = []) {
       ...(services.length ? { services } : {}),
       ...(creditNachbuchungen.length ? { creditNachbuchungen } : {}),
       ...(individuelleEinheiten !== null ? { individuelleEinheiten } : {}),
-      ...(zahlPruefen(eingabe.maxMitarbeiterOverride, { min: 0, max: 1_000_000, ganzzahl: true }) !== null ? { maxMitarbeiterOverride: zahlPruefen(eingabe.maxMitarbeiterOverride, { min: 0, max: 1_000_000, ganzzahl: true }) } : {}),
-      ...(zahlPruefen(eingabe.planerInklusiveOverride, { min: 0, max: MAX_PLANER, ganzzahl: true }) !== null ? { planerInklusiveOverride: zahlPruefen(eingabe.planerInklusiveOverride, { min: 0, max: MAX_PLANER, ganzzahl: true }) } : {}),
-      ...(zahlPruefen(eingabe.betriebsleiterInklusiveOverride, { min: 0, max: MAX_PLANER, ganzzahl: true }) !== null ? { betriebsleiterInklusiveOverride: zahlPruefen(eingabe.betriebsleiterInklusiveOverride, { min: 0, max: MAX_PLANER, ganzzahl: true }) } : {}),
-      ...(zahlPruefen(eingabe.standorteInklusiveOverride, { min: 0, max: MAX_STANDORTE, ganzzahl: true }) !== null ? { standorteInklusiveOverride: zahlPruefen(eingabe.standorteInklusiveOverride, { min: 0, max: MAX_STANDORTE, ganzzahl: true }) } : {}),
+      ...tarifOverrides,
       ...(rabattArt ? { rabattArt } : {}),
       ...(freimonate > 0 ? { freimonate } : {}),
       ...(eingabe.vertragsdauerMonate !== undefined ? { vertragsdauerMonate } : {}),

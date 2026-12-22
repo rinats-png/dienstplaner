@@ -344,7 +344,7 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
                         ? "in Klinik enthalten (kein 2. Inklusivplatz)"
                         : "in anderem Paket enthalten"}</span>}
                       {!nichtBerechnet && !frei && !enthalten && pk.angerechnet && (
-                        <span style={{ color: C.dimmer }}> · {pk.aufpreis} € − {pk.anrechnung} € Inklusanrechnung</span>)}
+                        <span style={{ color: C.dimmer }}> · {eur(pk.aufpreis)} − {eur(pk.anrechnung)} Inklusanrechnung</span>)}
                       {kuendigung && ` · gekündigt zum ${kuendigung.zum} (aktiv bis ${kuendigung.bis})`}</span>
                     <span style={{ fontSize: 13.5, minWidth: 76, flexShrink: 0, whiteSpace: "nowrap", textAlign: "right", ...NUM }}>
                       {nichtBerechnet || frei || enthalten ? eur(0) : eur(pk.angerechnet ? pk.restbetrag : pk.aufpreis)}</span>

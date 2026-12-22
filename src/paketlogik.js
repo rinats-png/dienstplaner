@@ -165,7 +165,7 @@ export function paketPositionen(p, eur = (x) => x) {
        Decision #5: einzel trägt den Listenpreis (pk.aufpreis), betrag den (anteiligen) Restbetrag nach Anrechnung. */
     const hinweis = frei
       ? " (in der Stufe enthalten)"
-      : (angerechnet ? ` (${pk.aufpreis} € − ${anrechnung} € Inklusanrechnung)` : "");
+      : (angerechnet ? ` (${eur(pk.aufpreis)} − ${eur(anrechnung)} Inklusanrechnung)` : "");
     out.push({
       text: `Branchenpaket ${pk.name}${hinweis}`,
       menge: "", einzel: eur(frei ? 0 : pk.aufpreis),

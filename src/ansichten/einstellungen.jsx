@@ -460,7 +460,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
           pakete={Array.isArray(sitz.mandant.pakete) ? sitz.mandant.pakete : []}
           mitServer={true}
           authToken={SP.sitzungsToken() || undefined}
-          wachstumsschutz={wsStand ? wsStand.bewertung || null : null}
+          wachstumsschutz={wsStand && wsStand.bewertung ? wsStand.bewertung.zustand || null : null}
           wachstumsschutzOverride={wsStand ? wsStand.override || null : null}
         />)}
       {sitz.mandant && serverRolle === "leitung" && SP.angemeldet() && <ZahlungsstatusKarte modus="kunde" />}

@@ -632,6 +632,22 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
     /* ---------- 8. Wachstumsschutz (Kunde: nur eigener Mandant; Betreiber: alle + Override) ---------- */
     if (pfad === "/api/preisverwaltung/wachstumsschutz") {
       if (methode !== "GET") return methodenFehler("GET");
+      const zustandPruefen = (doc) => {
+        if (doc === null || doc === undefined) return { ok: true };
+        if (typeof doc !== "object" || Array.isArray(doc)) {
+          return { ok: false, grund: "Wachstumsschutz-Datensatz ist beschädigt (fail-closed)." };
+        }
+        if (doc.historie !== undefined && !Array.isArray(doc.historie)) {
+          return { ok: false, grund: "Wachstumsschutz-Historie ist beschädigt (fail-closed)." };
+        }
+        if (doc.ueberschreitungsTage !== undefined && !Array.isArray(doc.ueberschreitungsTage)) {
+          return { ok: false, grund: "Wachstumsschutz-Tage sind beschädigt (fail-closed)." };
+        }
+        if (doc.ausgeloesteHinweise !== undefined && !Array.isArray(doc.ausgeloesteHinweise)) {
+          return { ok: false, grund: "Wachstumsschutz-Hinweise sind beschädigt (fail-closed)." };
+        }
+        return { ok: true };
+      };
       const zustandGeaendert = (doc, neuZustand) => {
         if (!neuZustand) return false;
         const altTage = Array.isArray(doc?.ueberschreitungsTage) ? doc.ueberschreitungsTage : [];
@@ -639,33 +655,41 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
         return JSON.stringify(altTage) !== JSON.stringify(neuZustand.ueberschreitungsTage || [])
           || JSON.stringify(altHinweise) !== JSON.stringify(neuZustand.ausgeloesteHinweise || []);
       };
-      const zustandPersistieren = async (raum, mandantId, zustandDoc, bewertung) => {
-        if (!store || typeof store.setJSON !== "function") return { ok: true, geschrieben: false };
-        if (zustandDoc !== null && zustandDoc !== undefined
-          && (typeof zustandDoc !== "object" || Array.isArray(zustandDoc)
-            || (zustandDoc.historie !== undefined && !Array.isArray(zustandDoc.historie)))) {
-          return { ok: false, grund: "Wachstumsschutz-Historie ist beschädigt (fail-closed)." };
+      const bewerteMandant = (doc, effVer, evalTarif, mz) => wachstumsschutzBewerten(doc || null, {
+        versionId: effVer,
+        tarifId: evalTarif,
+        aktiveMitarbeiter: mz.aktiveGesamt,
+        stichtag: heute,
+        override: doc && doc.override ? doc.override : null,
+        antiUmgehungFlags: mz.antiUmgehungFlags || [],
+      });
+      const evaluierenUndPersistieren = async (raum, mandantId, effVer, evalTarif, mz, zustandDocVor) => {
+        const vorCheck = zustandPruefen(zustandDocVor);
+        if (!vorCheck.ok) return { ok: false, status: 500, code: "HISTORIE_BESCHAEDIGT", grund: vorCheck.grund };
+        const bewertungVor = bewerteMandant(zustandDocVor, effVer, evalTarif, mz);
+        if (!store || typeof store.setJSON !== "function" || !zustandGeaendert(zustandDocVor, bewertungVor.zustand)) {
+          return { ok: true, bewertung: bewertungVor, doc: zustandDocVor || null, geschrieben: false };
         }
-        if (!zustandGeaendert(zustandDoc, bewertung.zustand)) return { ok: true, geschrieben: false };
         const key = wachstumsschutzKey(raum, mandantId);
         return preisverwaltungSerialisiert(() => unterRaumsperre(raum, async () => {
           const aktuellRoh = await store.get(key, { type: "json" });
-          if (aktuellRoh !== null && aktuellRoh !== undefined
-            && (typeof aktuellRoh !== "object" || Array.isArray(aktuellRoh)
-              || (aktuellRoh.historie !== undefined && !Array.isArray(aktuellRoh.historie)))) {
-            return { ok: false, grund: "Wachstumsschutz-Historie ist beschädigt (fail-closed)." };
+          const aktCheck = zustandPruefen(aktuellRoh);
+          if (!aktCheck.ok) return { ok: false, status: 500, code: "HISTORIE_BESCHAEDIGT", grund: aktCheck.grund };
+          const frisch = bewerteMandant(aktuellRoh, effVer, evalTarif, mz);
+          if (!zustandGeaendert(aktuellRoh, frisch.zustand)) {
+            return { ok: true, bewertung: frisch, doc: aktuellRoh || null, geschrieben: false };
           }
-          if (!zustandGeaendert(aktuellRoh, bewertung.zustand)) return { ok: true, geschrieben: false };
           const basis = aktuellRoh && typeof aktuellRoh === "object" ? aktuellRoh : {};
-          await store.setJSON(key, {
+          const neu = {
             ...basis,
-            tarif: bewertung.zustand.tarif,
-            ueberschreitungsTage: bewertung.zustand.ueberschreitungsTage,
-            ausgeloesteHinweise: bewertung.zustand.ausgeloesteHinweise,
-            letzterTarifWechselAm: bewertung.zustand.letzterTarifWechselAm ?? basis.letzterTarifWechselAm ?? null,
+            tarif: frisch.zustand.tarif,
+            ueberschreitungsTage: frisch.zustand.ueberschreitungsTage,
+            ausgeloesteHinweise: frisch.zustand.ausgeloesteHinweise,
+            letzterTarifWechselAm: frisch.zustand.letzterTarifWechselAm ?? basis.letzterTarifWechselAm ?? null,
             aktualisiertAm: jetzt,
-          });
-          return { ok: true, geschrieben: true };
+          };
+          await store.setJSON(key, neu);
+          return { ok: true, bewertung: frisch, doc: neu, geschrieben: true };
         }));
       };
       if (!istBetreiber) {
@@ -687,20 +711,13 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
           ? eigen.preisversion
           : AKTUELLE_PREISVERSION;
         const evalTarif = PREISVERSIONEN[effVer].tarife.some((t) => t.id === eigen.tarif) ? eigen.tarif : "basis";
-        const bewertung = wachstumsschutzBewerten(zustandDoc || null, {
-          versionId: effVer,
-          tarifId: evalTarif,
-          aktiveMitarbeiter: mz.aktiveGesamt,
-          stichtag: heute,
-          override: zustandDoc && zustandDoc.override ? zustandDoc.override : null,
-          antiUmgehungFlags: mz.antiUmgehungFlags || [],
-        });
+        let erg;
         try {
-          const pers = await zustandPersistieren(s.bestand, eigen.id, zustandDoc, bewertung);
-          if (!pers.ok) return fehler(500, "HISTORIE_BESCHAEDIGT", pers.grund);
+          erg = await evaluierenUndPersistieren(s.bestand, eigen.id, effVer, evalTarif, mz, zustandDoc);
         } catch {
           return fehler(503, "WACHSTUMSSCHUTZ_NICHT_GESPEICHERT", "Wachstumsschutzdaten konnten nicht fortgeschrieben werden.");
         }
+        if (!erg.ok) return fehler(erg.status || 500, erg.code || "HISTORIE_BESCHAEDIGT", erg.grund);
         return antwort({
           ok: true,
           heute,
@@ -711,9 +728,9 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
             name: eigen.name || eigen.id,
             tarif: eigen.tarif || "basis",
             preisversion: effVer,
-            bewertung,
-            anzeige: wachstumsschutzAnzeige(bewertung),
-            override: zustandDoc && zustandDoc.override ? zustandDoc.override : null,
+            bewertung: erg.bewertung,
+            anzeige: wachstumsschutzAnzeige(erg.bewertung),
+            override: erg.doc && erg.doc.override ? erg.doc.override : null,
           }],
         });
       }
@@ -731,21 +748,16 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
         const mz = Array.isArray(m.mandant.personen) ? mitarbeiterZaehlen(m.mandant, heute) : { aktiveGesamt: 0 };
         const effVer = Object.hasOwn(PREISVERSIONEN, m.preisversion) ? m.preisversion : AKTUELLE_PREISVERSION;
         const evalTarif = PREISVERSIONEN[effVer].tarife.some((t) => t.id === m.tarif) ? m.tarif : "basis";
-        const bewertung = wachstumsschutzBewerten(zustandDoc || null, {
-          versionId: effVer,
-          tarifId: evalTarif,
-          aktiveMitarbeiter: mz.aktiveGesamt,
-          stichtag: heute,
-          override: zustandDoc && zustandDoc.override ? zustandDoc.override : null,
-          antiUmgehungFlags: mz.antiUmgehungFlags || [],
-        });
+        let erg;
         try {
-          const pers = await zustandPersistieren(m.raum, m.id, zustandDoc, bewertung);
-          if (!pers.ok) {
-            nichtPruefbar.push({ raum: m.raum, mandantId: m.id, grund: pers.grund });
-          }
+          erg = await evaluierenUndPersistieren(m.raum, m.id, effVer, evalTarif, mz, zustandDoc);
         } catch {
           nichtPruefbar.push({ raum: m.raum, mandantId: m.id, grund: "Wachstumsschutzdaten konnten nicht fortgeschrieben werden." });
+          continue;
+        }
+        if (!erg.ok) {
+          nichtPruefbar.push({ raum: m.raum, mandantId: m.id, grund: erg.grund });
+          continue;
         }
         eintraege.push({
           raum: m.raum,
@@ -753,10 +765,10 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
           name: m.name,
           tarif: m.tarif,
           preisversion: m.preisversion,
-          bewertung,
-          anzeige: wachstumsschutzAnzeige(bewertung),
-          override: zustandDoc && zustandDoc.override ? zustandDoc.override : null,
-          begruendung: zustandDoc && typeof zustandDoc.begruendung === "string" ? zustandDoc.begruendung : "",
+          bewertung: erg.bewertung,
+          anzeige: wachstumsschutzAnzeige(erg.bewertung),
+          override: erg.doc && erg.doc.override ? erg.doc.override : null,
+          begruendung: erg.doc && typeof erg.doc.begruendung === "string" ? erg.doc.begruendung : "",
         });
       }
       return antwort({ ok: true, heute, standard: WACHSTUMSSCHUTZ_STANDARD, verbote: WACHSTUMSSCHUTZ_VERBOTE, eintraege, nichtPruefbar });

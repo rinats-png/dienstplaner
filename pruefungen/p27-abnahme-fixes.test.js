@@ -34,6 +34,7 @@ import { ANGEBOT_STATUS, ANGEBOT_UEBERGAENGE } from "../server/funktionen/grossk
 import { KaufmaennischKonsole } from "../src/komponenten/kaufmaennisch-konsole.jsx";
 import { KaufmaennischAngebote } from "../src/komponenten/kaufmaennisch-angebote.jsx";
 import { IntelligenceKontingentVorschau } from "../src/komponenten/intelligence-kontingent.jsx";
+import { TarifwechselKarte } from "../src/komponenten/tarifwechsel-karte.jsx";
 import { BetreiberDetail } from "../src/ansichten/betreiberdetail.jsx";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -64,7 +65,7 @@ describe("L-P1-01: paketPositionen() bei Inklusanrechnung (Decision #5)", () => 
       anteil: 1,
     }, eur);
     expect(pos).toEqual([{
-      text: "Branchenpaket Klinik (149 € − 99 € Inklusanrechnung)",
+      text: `Branchenpaket Klinik (${eur(149)} − ${eur(99)} Inklusanrechnung)`,
       menge: "",
       einzel: eur(149),
       betrag: eur(50),
@@ -173,11 +174,12 @@ describe("L-P1-02 + BetreiberDetail: 2027-Standortpauschale, Individual null & Z
   });
 });
 
-describe("L-P1-04: Wachstumsschutz-Persistenz (idempotent & fail-closed)", () => {
+describe("L-P1-04: Wachstumsschutz-Persistenz (idempotent, fail-closed & race-safe)", () => {
   let datenDir;
   let preisverwaltungBehandeln;
   let sitzungAnlegen;
   let betreiberToken;
+  let leitungToken;
 
   beforeAll(async () => {
     datenDir = mkdtempSync(path.join(tmpdir(), "p27-abn-ws-"));
@@ -197,6 +199,14 @@ describe("L-P1-04: Wachstumsschutz-Persistenz (idempotent & fail-closed)", () =>
       mandantId: null,
       zweifaktor: true,
     }, 3600_000)).token;
+    leitungToken = (await sitzungAnlegen({
+      rolle: "leitung",
+      bestand: "haupt",
+      name: "L",
+      person: "p-0",
+      betrieb: 0,
+      mandantId: "m-ws",
+    }, 3600_000)).token;
   });
 
   afterAll(() => {
@@ -204,7 +214,7 @@ describe("L-P1-04: Wachstumsschutz-Persistenz (idempotent & fail-closed)", () =>
     if (datenDir) rmSync(datenDir, { recursive: true, force: true });
   });
 
-  it("persistiert Überschreitungstage idempotent ohne Doppel-Schreibvorgänge", async () => {
+  it("persistiert Überschreitungstage idempotent, speist TarifwechselKarte via bewertung.zustand & sperrt korrupte Daten fail-closed", async () => {
     const { getStore } = await import("../server/lib/ablage.mjs");
     const B = await import("../server/lib/bestand.mjs");
     const { VERSION } = await import("../src/migration.js");
@@ -221,7 +231,7 @@ describe("L-P1-04: Wachstumsschutz-Persistenz (idempotent & fail-closed)", () =>
     };
     const personen = Array.from({ length: 52 }, (_, i) => ({
       id: `p-${i}`,
-      rolle: "mitarbeiter",
+      rolle: i === 0 ? "leitung" : "mitarbeiter",
       status: "aktiv",
       eintritt: "2027-01-01",
     }));
@@ -229,9 +239,9 @@ describe("L-P1-04: Wachstumsschutz-Persistenz (idempotent & fail-closed)", () =>
       version: VERSION,
       mandanten: [{ id: "m-ws", name: "WS GmbH", tarif: "basis", preisversion: AKTUELLE_PREISVERSION, personen }],
     }, { durch: "P27-Abnahme-Test" });
-    const req = () => new Request("http://127.0.0.1/api/preisverwaltung/wachstumsschutz", {
+    const req = (tok = betreiberToken) => new Request("http://127.0.0.1/api/preisverwaltung/wachstumsschutz", {
       method: "GET",
-      headers: { host: "127.0.0.1", origin: "http://127.0.0.1", authorization: `Bearer ${betreiberToken}` },
+      headers: { host: "127.0.0.1", origin: "http://127.0.0.1", authorization: `Bearer ${tok}` },
     });
 
     const r1 = await preisverwaltungBehandeln(req(), { store: st, jetzt: "2027-02-10T10:00:00.000Z" });
@@ -243,10 +253,109 @@ describe("L-P1-04: Wachstumsschutz-Persistenz (idempotent & fail-closed)", () =>
     const r2 = await preisverwaltungBehandeln(req(), { store: st, jetzt: "2027-02-10T11:00:00.000Z" });
     expect(r2.status).toBe(200);
     expect(writes).toBe(1);
+
+    /* Prop-Shape: einstellungen.jsx reicht bewertung.zustand durch (inkl. persistierter Tage). */
+    const einstSrc = readFileSync(path.join(WURZEL, "src/ansichten/einstellungen.jsx"), "utf8");
+    expect(einstSrc).toContain("wsStand.bewertung.zustand");
+    const html = renderToStaticMarkup(h(TarifwechselKarte, {
+      mandant: { id: "m-ws", tarif: "basis", preisversion: AKTUELLE_PREISVERSION },
+      kennzahlen: { aktiveMitarbeiter: 50, standorte: 1, planer: 1 },
+      stichtag: "2027-02-11",
+      wachstumsschutz: d1.eintraege[0].bewertung.zustand,
+    }));
+    expect(html).toContain("68 Resttage");
+    expect(html).toContain("Verbraucht: <strong>1</strong> von <strong>69</strong> Tagen");
+
+    /* Race-Schutz: Override entsteht zwischen Erstlesen und Sperre -> wird im Lock respektiert, nicht überschrieben. */
+    const wsKey = "preisverwaltung:wachstumsschutz:haupt:m-ws";
+    let readCount = 0;
+    const raceStore = {
+      ...st,
+      async get(k, o) {
+        if (k === wsKey) {
+          readCount++;
+          if (readCount === 1) {
+            return { tarif: "basis", ueberschreitungsTage: ["2027-02-09"], ausgeloesteHinweise: [] };
+          }
+          if (readCount === 2) {
+            const mitOv = {
+              tarif: "basis",
+              ueberschreitungsTage: ["2027-02-09"],
+              ausgeloesteHinweise: [],
+              override: { ausnahmeAktiv: true },
+              begruendung: "Sonderkulanz",
+              historie: [{ zeit: "2027-02-10T10:30:00.000Z", override: { ausnahmeAktiv: true } }],
+            };
+            await real.setJSON(wsKey, mitOv);
+            return mitOv;
+          }
+        }
+        return real.get(k, o);
+      },
+      async setJSON(k, v) { writes++; return real.setJSON(k, v); },
+    };
+    writes = 0;
+    const rRace = await preisverwaltungBehandeln(req(), { store: raceStore, jetzt: "2027-02-10T12:00:00.000Z" });
+    expect(rRace.status).toBe(200);
+    const dRace = await rRace.json();
+    expect(dRace.eintraege[0].bewertung.status).toBe("kulanz_override");
+    expect(dRace.eintraege[0].override).toEqual({ ausnahmeAktiv: true });
+    expect(writes).toBe(0);
+    expect((await real.get(wsKey, { type: "json" })).override).toEqual({ ausnahmeAktiv: true });
+
+    /* Korruptes ueberschreitungsTage: fail-closed ohne Überschreiben (Betreiber -> nichtPruefbar, Kunde -> 500). */
+    await real.setJSON(wsKey, { ueberschreitungsTage: "kaputt", ausgeloesteHinweise: [] });
+    writes = 0;
+    const rBetrKorrupt = await preisverwaltungBehandeln(req(betreiberToken), { store: st, jetzt: "2027-02-10T12:00:00.000Z" });
+    expect(rBetrKorrupt.status).toBe(200);
+    const dBetrKorrupt = await rBetrKorrupt.json();
+    expect(dBetrKorrupt.eintraege).toEqual([]);
+    expect(dBetrKorrupt.nichtPruefbar.some((x) => x.mandantId === "m-ws")).toBe(true);
+    expect(writes).toBe(0);
+
+    const rKundeKorrupt = await preisverwaltungBehandeln(req(leitungToken), { store: st, jetzt: "2027-02-10T12:00:00.000Z" });
+    expect(rKundeKorrupt.status).toBe(500);
+    expect((await rKundeKorrupt.json()).code).toBe("HISTORIE_BESCHAEDIGT");
+    expect(writes).toBe(0);
+    expect((await real.get(wsKey, { type: "json" })).ueberschreitungsTage).toBe("kaputt");
   });
 });
 
-describe("L-P1-05 & L-P2-04: Angebotsstatus archiviert & Vertragsübernahme-Härtung", () => {
+describe("L-P1-05 & L-P2-04: Angebotsstatus archiviert & Vertragsübernahme-Härtung (echter HTTP-Handler)", () => {
+  let datenDir;
+  let grosskundenHandler;
+  let betreiberToken;
+
+  beforeAll(async () => {
+    datenDir = mkdtempSync(path.join(tmpdir(), "p27-abn-gk-"));
+    process.env.CENTRIC_DATEN = datenDir;
+    process.env.CENTRIC_ABLAGE = "dateien";
+    process.env.CENTRIC_PFEFFER = "test-pfeffer-p27-gk-01234567890123";
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    const B = await import("../server/lib/bestand.mjs");
+    const { VERSION } = await import("../src/migration.js");
+    const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+    ({ grosskundenBehandeln: grosskundenHandler } = await import("../server/funktionen/grosskunden.mjs"));
+    const st = getStore({ name: "centric", consistency: "strong" });
+    await B.bestandSchreiben(st, "haupt", {
+      version: VERSION,
+      mandanten: [{ id: "m-gk", name: "GK Test GmbH", tarif: "corporate", preisversion: AKTUELLE_PREISVERSION, personen: [] }],
+    }, { durch: "P27-Abnahme-GK" });
+    betreiberToken = (await sitzungAnlegen({
+      rolle: "betreiber",
+      bestand: "haupt",
+      name: "B",
+      person: null,
+      betrieb: 0,
+      mandantId: null,
+      zweifaktor: true,
+    }, 3600_000)).token;
+  });
+
+  afterAll(() => {
+    if (datenDir) rmSync(datenDir, { recursive: true, force: true });
+  });
+
   it("ANGEBOT_STATUS & ANGEBOT_UEBERGAENGE enthalten archiviert", () => {
     expect(ANGEBOT_STATUS).toContain("archiviert");
     expect(ANGEBOT_UEBERGAENGE.entwurf).toContain("archiviert");
@@ -257,12 +366,107 @@ describe("L-P1-05 & L-P2-04: Angebotsstatus archiviert & Vertragsübernahme-Här
     expect(ANGEBOT_UEBERGAENGE.archiviert).toEqual([]);
   });
 
-  it("grosskunden.mjs verkürzt keine Tarifgrenzen, mappt individuelleEinheiten & sperrt Priority-Support (422)", () => {
-    const src = readFileSync(path.join(WURZEL, "server/funktionen/grosskunden.mjs"), "utf8");
-    expect(src).not.toContain("maxMitarbeiter: k.aktiveMitarbeiter");
-    expect(src).not.toContain("standorteInklusive: k.standortPersonen.length");
-    expect(src).toContain("kiKontingent: k.individuelleEinheiten");
-    expect(src).toContain('PRIORITY_SUPPORT_GESPERRT');
+  it("lehnt Priority-Support mit 422 PRIORITY_SUPPORT_GESPERRT ab, mappt individuelleEinheiten → kiKontingent & lehnt ungültige *Override mit 422 ab", async () => {
+    const reqJson = (pfad, { methode = "GET", rumpf = undefined } = {}) => new Request(`http://127.0.0.1${pfad}`, {
+      method: methode,
+      headers: {
+        host: "127.0.0.1",
+        origin: "http://127.0.0.1",
+        authorization: `Bearer ${betreiberToken}`,
+        ...(rumpf !== undefined ? { "content-type": "application/json" } : {}),
+      },
+      ...(rumpf !== undefined ? { body: JSON.stringify(rumpf) } : {}),
+    });
+    const faktorOk = async () => ({ aktiv: true });
+
+    /* Ungültiges Override-Feld wird mit 422 abgelehnt (nicht still verworfen). */
+    const badOv = await grosskundenHandler(reqJson("/api/grosskunden/angebote", {
+      methode: "POST",
+      rumpf: {
+        mandantId: "m-gk",
+        mandantName: "GK Test GmbH",
+        titel: "Bad Override",
+        gueltigBis: "2027-06-30",
+        konfiguration: {
+          preisversion: AKTUELLE_PREISVERSION,
+          tarif: "corporate",
+          planer: 2,
+          standortPersonen: [50],
+          maxMitarbeiterOverride: -5,
+        },
+      },
+    }));
+    expect(badOv.status).toBe(422);
+
+    /* Priority-Support wird bei Übernahme hart mit HTTP 422 abgelehnt. */
+    const prioCreate = await grosskundenHandler(reqJson("/api/grosskunden/angebote", {
+      methode: "POST",
+      rumpf: {
+        mandantId: "m-gk",
+        mandantName: "GK Test GmbH",
+        titel: "Priority Gate",
+        gueltigBis: "2027-06-30",
+        konfiguration: {
+          preisversion: AKTUELLE_PREISVERSION,
+          tarif: "corporate",
+          planer: 2,
+          standortPersonen: [50],
+          support: "priority",
+        },
+      },
+    }));
+    expect(prioCreate.status).toBe(201);
+    const prioId = (await prioCreate.json()).angebot.id;
+    await grosskundenHandler(reqJson("/api/grosskunden/angebote", {
+      methode: "PUT", rumpf: { id: prioId, aktion: "status", status: "gesendet" },
+    }));
+    await grosskundenHandler(reqJson("/api/grosskunden/angebote", {
+      methode: "PUT", rumpf: { id: prioId, aktion: "status", status: "angenommen" },
+    }));
+    const prioUeb = await grosskundenHandler(reqJson("/api/grosskunden/angebote/uebernehmen", {
+      methode: "POST", rumpf: { id: prioId, zweifaktor: "123456" },
+    }), { betreiberFaktorFrischFn: faktorOk });
+    expect(prioUeb.status).toBe(422);
+    expect((await prioUeb.json()).code).toBe("PRIORITY_SUPPORT_GESPERRT");
+
+    /* individuelleEinheiten -> kiKontingent ohne Verkürzung der Corporate-Tarifgrenzen. */
+    const kiCreate = await grosskundenHandler(reqJson("/api/grosskunden/angebote", {
+      methode: "POST",
+      rumpf: {
+        mandantId: "m-gk",
+        mandantName: "GK Test GmbH",
+        titel: "KI-Kontingent",
+        gueltigBis: "2027-06-30",
+        konfiguration: {
+          preisversion: AKTUELLE_PREISVERSION,
+          tarif: "corporate",
+          aktiveMitarbeiter: 180,
+          planer: 3,
+          betriebsleiter: 1,
+          standortPersonen: [90, 90],
+          intelligence: "intel_enterprise",
+          individuelleEinheiten: 7500,
+        },
+      },
+    }));
+    expect(kiCreate.status).toBe(201);
+    const kiId = (await kiCreate.json()).angebot.id;
+    await grosskundenHandler(reqJson("/api/grosskunden/angebote", {
+      methode: "PUT", rumpf: { id: kiId, aktion: "status", status: "gesendet" },
+    }));
+    await grosskundenHandler(reqJson("/api/grosskunden/angebote", {
+      methode: "PUT", rumpf: { id: kiId, aktion: "status", status: "angenommen" },
+    }));
+    const kiUeb = await grosskundenHandler(reqJson("/api/grosskunden/angebote/uebernehmen", {
+      methode: "POST", rumpf: { id: kiId, zweifaktor: "654321" },
+    }), { betreiberFaktorFrischFn: faktorOk });
+    expect(kiUeb.status).toBe(200);
+    const kiBody = await kiUeb.json();
+    expect(kiBody.vertrag.aktuell.kiKontingent).toBe(7500);
+    expect(kiBody.vertrag.aktuell.maxMitarbeiter).toBeUndefined();
+    expect(kiBody.vertrag.aktuell.planerInklusive).toBeUndefined();
+    expect(kiBody.vertrag.aktuell.betriebsleiterInklusive).toBeUndefined();
+    expect(kiBody.vertrag.aktuell.standorteInklusive).toBeUndefined();
   });
 });
 

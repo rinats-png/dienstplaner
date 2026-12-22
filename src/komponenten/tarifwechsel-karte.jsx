@@ -40,6 +40,7 @@ import {
 } from "../../server/lib/preise.mjs";
 import { WACHSTUMSSCHUTZ_STANDARD, wachstumsschutzBewerten, wachstumsschutzAnzeige } from "../../server/lib/wachstumsschutz.mjs";
 import { eur } from "../lib/format.js";
+import { heute } from "../lib/datum.js";
 import "../crystal15/betreiber-mobil.css";
 import "../crystal15/kaufmaennisch.css";
 
@@ -173,7 +174,7 @@ const EREIGNIS_LABEL = Object.freeze({
 export function TarifwechselKarte({
   mandant = { tarif: "basis", preisversion: AKTUELLE_PREISVERSION },
   kennzahlen = { aktiveMitarbeiter: 0, standorte: 1, planer: 1 },
-  stichtag = AKTUELLE_PREISVERSION,
+  stichtag = heute(),
   pakete = [],
   berechenbar = undefined,
   inklusivPaket = null,
