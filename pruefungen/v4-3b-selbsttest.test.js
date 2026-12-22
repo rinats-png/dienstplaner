@@ -124,9 +124,12 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  (#302721, #625950, #8f412b, #d7cdc0, #e3dbd0, #e6f2e8, #2a644a) angeglichen (Parität zu src/lib/fachlogik.js und
  *  src/lib/handbuch.js, 0 neue Farb-/Formliterale, 0 Attributänderungen). Zeilenzahl unverändert (7866), zeilenMehr 93 bleibt;
  *  Prüfsumme 39c9f28a… → dbb29358….
+ *  Zwanzigste bewusste Abweichung (W3-SYNC / D-18, 22.12.2026): Zwei veraltete DATEV-Hinweistexte in src/pruefung.jsx:3093,3709
+ *  auf „CSV im DATEV-nahen Format (kein amtliches/herstellerzertifiziertes Importformat)“ angeglichen (0 neue Farb-/Formliterale,
+ *  0 Attributänderungen, Zeilenzahl unverändert 7866, zeilenMehr 93 bleibt); Prüfsumme dbb29358… → 02dda394….
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "dbb29358abf9c0aa973aa647e760c4ca2544b6cb37581c484c99296db95f72b8", zeilenMehr: 93 } };
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "02dda3944dc39d34701bd2c4b1ccc5c34928684ba4abb676aa121bae1231a5d5", zeilenMehr: 93 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */
