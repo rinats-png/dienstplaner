@@ -82,6 +82,6 @@ describe("Oberfläche und Website", () => {
     expect(quelle("src/ansichten/betreiberrechnungen.jsx")).not.toMatch(/Alle löschen|rechnungenLeeren/);
     const webBuild = quelle("website/build.py");
     expect(webBuild).toContain("CENTRIC wächst mit Ihrem Unternehmen");
-    expect(webBuild).toContain("Die Vergütung richtet sich nach der zum Zeitpunkt der Bestellung gültigen Preisliste");
+    expect(webBuild).toContain('Die Vergütung richtet sich nach Preisversion {PREISQUELLE.get("version", "2026-12-21")}');
   });
 });
