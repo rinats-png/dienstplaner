@@ -2,7 +2,7 @@
    PLANER: VORAUSSETZUNGEN IM BETRIEB (Bedienweg der Intelligence-Steuerung, docs/acc45/KI-STEUERUNG-BEDIENWEG.md)
 
    Bisher ließen sich Hauptschalter und Frage nach der Mitbestimmungsvertretung nur über PUT /api/bestand setzen (die Karte
-   „Intelligence: Steuerung“ zeigt „nicht verfügbar“, KI_STEUERUNG_PROZESS bleibt „aus“). Ohne sie wirkt der Planerschalter nicht.
+   „Intelligence: Steuerung“ ist seit 2026-12-02 über KI_STEUERUNG_PROZESS = „an“ sichtbar, Wirkung je Betrieb gebunden. Ohne sie wirkt der Planerschalter nicht.
    Diese Fläche bietet genau die Teile an, die der Planer braucht, auf dem vorhandenen Server-Weg (kein neuer Weg, kein neues Recht):
    - Frage nach Betriebsrat, Personalrat oder Mitarbeitervertretung: „Ja“ sofort (der Server pausiert dann selbst), „Nein“ erst nach
      ausdrücklicher Erklärung im zweiten Schritt.

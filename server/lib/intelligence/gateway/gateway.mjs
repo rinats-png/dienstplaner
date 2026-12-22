@@ -87,7 +87,7 @@ import { GatewayFehler, RUECKFALL_TEXTE } from "./codes.mjs";
 import { kanonisch } from "./kanonisch.mjs";
 import { fingerprintBilden, paketHash } from "./ergebnis.mjs";
 import { alarmeBerechnen, ALARMSTUFE } from "./alarme.mjs";
-import { namenspolitikPruefen } from "./namenspolitik.mjs";
+import { namenspolitikPruefen, klarnamenPolitikPruefen } from "./namenspolitik.mjs";
 import { registryPruefen } from "./registry.mjs";
 import { schluesselbundPruefen } from "./schluessel.mjs";
 
@@ -127,6 +127,8 @@ const fingerprint = (a) => createHash("sha256").update(kanonisch([a.funktion, a.
  *   hoechsteStufe?: 1|2|3,
  *   rueckbuchungBeiTechnischemFehler?: boolean,
  *   namenspolitik?: unknown,                 // G18: ohne gültige Politik keine Freitext-Funktion
+ *   klarnamenPolitik?: unknown,              // opt-in Duale Klarnamen-ID-Politik (`np-kn-1`); Standard bleibt `pseudonym`
+ *   klarnamenGate?: (info: { funktion: string, betriebHash: string, raumRef: string, enthaeltKlarnamen: true }) => boolean | { erlaubt: boolean } | Promise<boolean | { erlaubt: boolean }>, // opt-in Pause-Gate (z. B. 7-Tage-Löschkontrolle)
  *   zeiten?: Partial<typeof ZEITEN_VORGABE>,
  *   jetzt?: () => number,
  *   schlafen?: (ms: number) => Promise<void>,
@@ -134,6 +136,7 @@ const fingerprint = (a) => createHash("sha256").update(kanonisch([a.funktion, a.
  *   ergebnisSpeicher?: ReturnType<typeof import("./ergebnis.mjs").erzeugeErgebnisSpeicher>,
  *   kiVersionen?: { prompt: string, pruefer: string, bausteinKatalog: string, routerRegistry: string },
  *   alarmHaken?: (alarme: { ebene: string, code: string, stufe: string }[]) => void,
+ *   requireHartTagesKosten?: boolean,
  *   kostenMaxJeStufe: (stufe: number) => number,    // Pflicht (I-a), B9: konservativer Höchstwert in Mikroeuro je Aufruf
  *   kostenIst: (stufe: number, nutzung: { eingabeToken: number|null, ausgabeToken: number|null }) => number|null,   // Pflicht (I-a): Istkosten in Mikroeuro
  * }} o
@@ -143,6 +146,13 @@ export function erzeugeGateway(o) {
   if (!(o.limits instanceof Limits)) throw new GatewayFehler("KI_LIMIT", "Gateway ohne Limits.");
   /* I-b (Review W10): ohne Zählersenke und geladenen Zählerstand (Rollup lesbar) startet kein Gateway. */
   if (!o.limits.bereit()) throw new KiFehler("KI_INTERN", "Gateway ohne dauerhaften Zählerstand.");
+  /* M1 (fail closed): Ein offener Live-Adapter oder `requireHartTagesKosten: true` erfordert ein internes Tages-Kostendach. */
+  const liveAdapterOffen = anbieter.id === "live" && !(typeof anbieter.toJSON === "function" && anbieter.toJSON()?.freigegeben === false);
+  const tagesKostenDach = o.limits.konfig().hartTagesKostenMikroEuro;
+  if ((o.requireHartTagesKosten === true || liveAdapterOffen)
+    && (!Number.isSafeInteger(tagesKostenDach) || tagesKostenDach <= 0)) {
+    throw new GatewayFehler("KI_KONTINGENT", "Gateway ohne internes Tages-Kostendach (gesamtHartTagesKostenMikroEuro).");
+  }
   /* I-a (Review W10): Kostenhöchstwert je Stufe und Istkostenrechner sind Pflicht (Kostenrechner aus dem Anbieterkatalog, außerhalb des Gateways). */
   if (typeof o.kostenMaxJeStufe !== "function" || typeof o.kostenIst !== "function") throw new KiFehler("KI_INTERN", "Gateway ohne Kostenrechner.");
   if (!o.audit || typeof o.audit.pflicht !== "function" || typeof o.audit.melden !== "function")
@@ -159,10 +169,18 @@ export function erzeugeGateway(o) {
   const katalog = o.bausteinKatalog || {};
   /* G18: eine übergebene, aber ungültige Namenspolitik ist ein Konfigurationsfehler (N2). */
   const namenspolitik = o.namenspolitik === undefined ? null : namenspolitikPruefen(o.namenspolitik);
+  /* Opt-in Klarnamen-ID-Politik (`np-kn-1`): das `pseudonym`-Profil bleibt unverändert Standard. */
+  const klarnamenPolitik = o.klarnamenPolitik === undefined ? null : klarnamenPolitikPruefen(o.klarnamenPolitik);
+  if (o.klarnamenGate !== undefined && (typeof o.klarnamenGate !== "function" || !klarnamenPolitik)) {
+    throw new KiFehler("KI_INTERN", "Klarnamen-Gate ohne gültige Klarnamen-ID-Politik.");
+  }
+  const klarnamenGate = typeof o.klarnamenGate === "function" ? o.klarnamenGate : null;
   /* G19/G20: Registry ist Pflicht, nur aus erzeugeRegistry und nur mit dem Ort des Adapters. */
   const registry = registryPruefen(o.registry);
   if (registry.modellOrt !== anbieter.modellOrt) throw new KiFehler("KI_INTERN", "Model Registry passt nicht zum Adapter.");
-  const rueckbuchungBeiFehler = o.rueckbuchungBeiTechnischemFehler === true;
+  /* § 4 B7-Fix: Default ist strikt true (0 Kundencredits bei jedem fehlgeschlagenen / abgebrochenen / nicht verwertbaren Vorgang). */
+  const rueckbuchungBeiFehler = o.rueckbuchungBeiTechnischemFehler !== false;
+  const laufendeIdempotenz = new Map();
   const hoechsteGewuenscht = o.hoechsteStufe ?? 3;
   const hoechste = Number.isInteger(hoechsteGewuenscht) ? Math.min(hoechsteGewuenscht, registry.hoechsteStufe) : hoechsteGewuenscht;
   const zeiten = { ...ZEITEN_VORGABE, ...(o.zeiten || {}) };
@@ -203,7 +221,8 @@ export function erzeugeGateway(o) {
       const st = limits.stand(sitzungBetriebKey);
       /* B12: Betriebswarnungen 70/90/100 je Monat genau einmal; Plattform wie bisher. */
       const neu = limits.warnungen(sitzungBetriebKey).map((w) => ({ ebene: "betrieb",
-        code: `${st.credits.anteil * 100 >= w - 1e-9 ? "CREDITS" : "BUDGET"}_${w}`, stufe: ALARMSTUFE[w] }));
+        code: `${st.credits.anteil * 100 >= w - 1e-9 ? "CREDITS" : "BUDGET"}_${w}`,
+        stufe: ALARMSTUFE[w] || (w >= 100 ? "erreicht" : w >= 90 ? "dringlich" : "hinweis") }));
       const plattform = alarmeBerechnen({ gesamt: { creditsTag: limits.gesamtStand().creditsTag, tagesCredits: k.tagesCredits, hartTagesCredits: k.hartTagesCredits } });
       const alarme = [...neu, ...plattform];
       if (alarme.length) o.alarmHaken(alarme);
@@ -273,6 +292,33 @@ export function erzeugeGateway(o) {
     const { eintrag, kette: volleKette } = vorpruefen(sitzung, anfrage);
     const { start: startCredits, kette } = creditsPlanen(sitzung, anfrage, volleKette);
 
+    const idemKey = typeof anfrage.idempotenz === "string"
+      ? JSON.stringify([
+        sitzung.bestand,
+        String(sitzung.betrieb ?? ""),
+        sitzung.person,
+        anfrage.funktion,
+        anfrage.idempotenz,
+        fingerprint(anfrage),
+        anfrage.creditsFreigabe ?? null,
+        sitzung.rolle ?? null,
+      ])
+      : null;
+    if (idemKey && laufendeIdempotenz.has(idemKey)) {
+      return laufendeIdempotenz.get(idemKey);
+    }
+
+    const lauf = ausfuehrenIntern(sitzung, anfrage, t0, eintrag, startCredits, kette);
+    if (idemKey && laufendeIdempotenz.size < 5000) {
+      laufendeIdempotenz.set(idemKey, lauf);
+      const aufraeumen = () => { laufendeIdempotenz.delete(idemKey); };
+      lauf.then(aufraeumen, aufraeumen);
+    }
+    return lauf;
+  }
+
+  async function ausfuehrenIntern(sitzung, anfrage, t0, eintrag, startCredits, kette) {
+
     /* 5 — Pausierung (Betriebsrat-Frage, Mitbestimmung): Haken für WP-I16, Vorgabe: gesperrt. */
     const betriebPruefen = async () => {
       let aktiv = false;
@@ -286,12 +332,29 @@ export function erzeugeGateway(o) {
     };
     /* G12: Notschalter und Pausierung gelten auch WÄHREND eines Vorgangs — vor jeder Stufe, jedem
        Anbieterversuch und vor der Rückgabe wird neu geprüft; „aus“ bricht mit KI_AUS/KI_PAUSIERT ab. */
+    const klarnamenPruefen = async () => {
+      if (!klarnamenGate) return;
+      let frei = false;
+      let frist;
+      const raumRef = betriebKennung(sitzung.bestand, "__raum__");
+      const betriebRef = betriebKennung(sitzung.bestand, String(sitzung.betrieb ?? ""));
+      try {
+        frei = await Promise.race([
+          Promise.resolve(klarnamenGate({ funktion: anfrage.funktion, betriebHash: betriebRef, raumRef, enthaeltKlarnamen: true }))
+            .then((v) => v === true || (!!v && typeof v === "object" && v.erlaubt === true)),
+          new Promise((r) => { frist = setTimeout(() => r(false), Math.max(10, zeiten.schalterFristMs)); if (frist.unref) frist.unref(); }),
+        ]);
+      } catch { frei = false; } finally { clearTimeout(frist); }
+      if (!frei) throw new GatewayFehler("KI_PAUSIERT", "Klarnamen-Übermittlung ist pausiert.");
+    };
     const weiterDarf = async () => {
       if (!gatewayAn(schalter)) throw new GatewayFehler("KI_AUS", "Intelligence ist ausgeschaltet.");
       await betriebPruefen();
+      await klarnamenPruefen();
       if (!gatewayAn(schalter)) throw new GatewayFehler("KI_AUS", "Intelligence ist ausgeschaltet.");
     };
     try { await betriebPruefen(); } catch (e) { abgelehnt(sitzung, anfrage.funktion, "KI_PAUSIERT", "betrieb"); throw e; }
+    try { await klarnamenPruefen(); } catch (e) { abgelehnt(sitzung, anfrage.funktion, "KI_PAUSIERT", "klarnamen_pause"); throw e; }
 
     /* 6 — Limits (reservieren, bevor Daten gelesen werden). Alles, was werfen kann, vorher (G7). */
     const auftragId = zufallId();
@@ -314,8 +377,7 @@ export function erzeugeGateway(o) {
     /* L-29/L-30a: Zahl der tatsächlichen Anbieterversuche und was sie decken (Credits je Stufe, Höchstwert je Versuch). */
     let aufrufeGesamt = 0;
     let gedeckt = null;
-    let erstattungsCredits = 0;
-    let abgeschlosseneStufenCredits = 0;
+    let ausgeliefert = false;
     let gemeldet = false;
     /** Adapteraufrufe, die nach Frist/Abbruch noch laufen können (G13). */
     const ausstehend = [];
@@ -433,7 +495,6 @@ export function erzeugeGateway(o) {
           fremdtext: kapsel ? { trenner: kapsel.trenner, text: kapsel.text } : null, modellKennung, maxAusgabeTokens: ausgabeTokenMax };
         let antwort;
         let versucheStufe = 0;
-        const creditsVorStufe = abgeschlosseneStufenCredits;
         try {
           antwort = await aufrufen({ anbieter, eingabe, zeitJeVersuchMs: zeiten.stufeMs,
             maxWiederholungen: zeiten.maxWiederholungen, deadline: Math.min(deadline, sStart + zeiten.stufeMs),
@@ -449,10 +510,6 @@ export function erzeugeGateway(o) {
           }
           if (e instanceof GatewayFehler) throw e;
           const f = e instanceof AnbieterFehler ? e : alsAnbieterFehler(e);
-          if (rueckbuchungBeiFehler && versucheStufe > 0 && f.klasse !== "zu_gross") {
-            /* § 16: nur die Credits der fehlgeschlagenen Stufe erstatten; API-Kosten (kostenMonat) und abgeschlossene Vorstufen bleiben gebucht! */
-            erstattungsCredits = Math.max(0, beleg.credits - creditsVorStufe);
-          }
           /* I15 (#158): Ausgabe über der Grenze (zu_gross, auch aus der Nachprüfung im Adapter-Rahmen) → KI_GROESSE. */
           letzterCode = f.klasse === "zeit" ? "KI_ZEIT" : f.klasse === "nicht_freigegeben" ? "KI_NICHT_FREIGEGEBEN"
             : f.klasse === "zu_gross" ? "KI_GROESSE" : "KI_ANBIETER";
@@ -493,7 +550,6 @@ export function erzeugeGateway(o) {
         audit.melden({ art: "ki.stufe", funktion: anfrage.funktion, auftrag: auftragId, stufe, ergebnis: p.ok ? "ok" : "KI_PRUEFER",
           codes: p.ok ? undefined : p.codes, dauerMs: Math.max(0, jetzt() - sStart), versuche: antwort.versuche });
         if (p.ok) { ergebnis = p.ergebnis; neutralisiert = p.neutralisiert; break; }
-        abgeschlosseneStufenCredits = beleg.credits;
         letzterCode = "KI_PRUEFER";
       }
 
@@ -512,12 +568,22 @@ export function erzeugeGateway(o) {
 
       /* Rückfall: kein Fehler nach außen, Kernanwendung bleibt nutzbar. */
       const kennzeichnung = (geprueft) => ({ kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft });
-      const ende = (code) => audit.melden({ art: "ki.ende", funktion: anfrage.funktion, rolle: sitzung.rolle, auftrag: auftragId,
-        betrieb: betriebId, ergebnis: code, stufe: stufeErreicht || undefined, versuche: versucheGesamt || undefined,
-        dauerMs: Math.max(0, jetzt() - t0), tokensAus: tokensAus ?? undefined,
-        credits: verbraucht ? Math.max(0, beleg.credits - erstattungsCredits) : 0,
-        ...(erstattungsCredits > 0 ? { creditsErstattet: erstattungsCredits } : {}),
-        verworfenAusgabe: neutralisiert ? 1 : undefined, treffer: treffer ? true : undefined });
+      const ende = (code) => {
+        const offenAnzahl = ausstehend.filter((x) => !x.fertig).length;
+        const gebuchteCredits = gedeckt ? gedeckt.credits : beleg.credits;
+        const erstattet = verbraucht && !ausgeliefert && rueckbuchungBeiFehler ? gebuchteCredits : 0;
+        const unbekanntFinal = verbraucht ? (kostenUnbekannt || offenAnzahl > 0) : false;
+        audit.melden({ art: "ki.ende", funktion: anfrage.funktion, rolle: sitzung.rolle, auftrag: auftragId,
+          betrieb: betriebId, ergebnis: code, stufe: stufeErreicht || undefined, versuche: versucheGesamt || undefined,
+          dauerMs: Math.max(0, jetzt() - t0), tokensAus: tokensAus ?? undefined,
+          credits: verbraucht ? Math.max(0, gebuchteCredits - erstattet) : 0,
+          ...(erstattet > 0 ? { creditsErstattet: erstattet } : {}),
+          ...(verbraucht && !unbekanntFinal ? { kostenIstMikroEuro: kostenIstSumme } : {}),
+          kostenMaxMikroEuro: verbraucht ? (gedeckt ? gedeckt.kostenMax : beleg.kostenMax) : 0,
+          kostenUnbekannt: unbekanntFinal,
+          ausgeliefert,
+          verworfenAusgabe: neutralisiert ? 1 : undefined, treffer: treffer ? true : undefined });
+      };
       if (!ergebnis) {
         const code = RUECKFALL_TEXTE[letzterCode] ? letzterCode : "KI_ANBIETER";
         ende(code);
@@ -541,6 +607,7 @@ export function erzeugeGateway(o) {
         return antwortPruefen({ status: "rueckfall", auftragId, kennzeichnung: kennzeichnung(false),
           rueckfall: { code: "KI_PRUEFER", text: RUECKFALL_TEXTE.KI_PRUEFER } });
       }
+      ausgeliefert = true;
       ende("ok");
       return Object.freeze(fertig);
     } catch (e) {
@@ -550,12 +617,14 @@ export function erzeugeGateway(o) {
       if (takt) clearInterval(takt);
       /* G13: ein Adapter, der Frist/Abbruch überlebt, hält seinen Platz, bis er wirklich endet. */
       const offen = ausstehend.filter((x) => !x.fertig).map((x) => x.p);
+      const gebuchteCreditsFinal = gedeckt ? gedeckt.credits : beleg.credits;
+      const erstattungsCreditsFinal = verbraucht && !ausgeliefert && rueckbuchungBeiFehler ? gebuchteCreditsFinal : 0;
       limits.abschliessen(beleg, {
         verbraucht,
         spaeter: offen.length ? Promise.allSettled(offen) : undefined,
         kostenMikroEuro: verbraucht && !kostenUnbekannt && !offen.length ? kostenIstSumme : undefined,
         gedeckt: verbraucht && gedeckt ? gedeckt : undefined,
-        ...(verbraucht && erstattungsCredits > 0 ? { nurCreditsZurueck: erstattungsCredits } : {}),
+        ...(erstattungsCreditsFinal > 0 ? { nurCreditsZurueck: erstattungsCreditsFinal } : {}),
       });
       alarmieren(betriebKey);
     }

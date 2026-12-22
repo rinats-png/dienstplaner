@@ -327,6 +327,14 @@
       ],
       "quelle": "server/lib/schalter.mjs (WP-I16, P2-8 Variante A, Betreiberentscheidung 19.12.2026 § 6.5: Vorgabe an, nur aus schaltet ab)"
     },
+    "CENTRIC_GUTACHTEN_AN": {
+      "klasse": "standard-an",
+      "werteform": "an | aus (Vorgabe an; nur aus schaltet ab)",
+      "sicherWerte": [
+        "an"
+      ],
+      "quelle": "server/lib/schalter.mjs, server/funktionen/gutachten.mjs (WP-I34, F18: Plan-Gutachten; Vorgabe an, nur aus pausiert die Route mit 404)"
+    },
     "CENTRIC_ZUGANG_ZWEITE_LEITUNG": {
       "klasse": "standard-an",
       "werteform": "an | aus (Vorgabe an; nur aus schaltet ab)",

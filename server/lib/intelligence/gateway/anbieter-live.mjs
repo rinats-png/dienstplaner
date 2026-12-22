@@ -26,6 +26,7 @@
    Abbildung auf Fehlerklassen (anbieter.mjs; im Gateway jede → fester Rückfall, G22):
      Abbruchsignal / Frist                 → zeit
      429                                   → begrenzt
+     4xx (außer 429), SyntaxError           → ungueltig (nicht wiederholbar)
      5xx, Transportfehler, sonstiger Status → nicht_verfuegbar
      daten fehlt / kein Objekt              → ungueltig
      ausgabe verletzt das Schema            → schema
@@ -95,6 +96,25 @@ export function freigabeGate(konfig, jetzt = Date.now) {
   return Object.freeze({ freigabe, budget, avv, offen: freigabe && budget && avv });
 }
 
+/**
+ * Optionales Klarnamen-Gate für den Live-Adapter (`np-kn-1`):
+ * `zeroTraining: true` und `loeschfristTage` als ganze Zahl 0..7 (ZDR 0 bevorzugt).
+ * @param {unknown} konfig
+ * @returns {Readonly<{ zeroTraining: boolean, loeschfristTage: number | null, offen: boolean }>}
+ */
+export function klarnamenLiveGate(konfig) {
+  const zeroTraining = eigen(konfig, "zeroTraining") === true;
+  const f = eigen(konfig, "loeschfristTage");
+  const fristOk = typeof f === "number" && Number.isInteger(f) && f >= 0 && f <= 7;
+  const pruefe = eigen(konfig, "pruefeFreigabe");
+  const pruefeOk = pruefe === undefined || typeof pruefe === "function";
+  return Object.freeze({
+    zeroTraining,
+    loeschfristTage: fristOk ? f : null,
+    offen: zeroTraining && fristOk && pruefeOk,
+  });
+}
+
 /** Formprüfung der Ausgabe (Schema): nur text (Zeichenkette) und/oder bausteine (Liste), nichts sonst. */
 function ausgabeSchemaOk(a) {
   if (!a || typeof a !== "object" || Array.isArray(a) || Object.getPrototypeOf(a) !== Object.prototype) return false;
@@ -107,7 +127,8 @@ function ausgabeSchemaOk(a) {
 
 /**
  * @param {{ env?: Record<string, string|undefined>, konfig?: { freigabe?: boolean, monatsbudget?: number,
- *   avv?: { status?: string, datum?: string } }, transport?: Function, jetzt?: () => number }} [o]
+ *   avv?: { status?: string, datum?: string } }, transport?: Function, jetzt?: () => number,
+ *   klarnamenGate?: { zeroTraining?: boolean, loeschfristTage?: number, pruefeFreigabe?: Function } }} [o]
  */
 export function erzeugeLiveAnbieter(o = {}) {
   const env = o && o.env && typeof o.env === "object" ? o.env : {};
@@ -115,8 +136,13 @@ export function erzeugeLiveAnbieter(o = {}) {
   const schlussDa = schluesselBrauchbar(schluessel, env);
   const schalterAn = eigen(env, LIVE_SCHALTER_NAME) === "ja";
   const gate = freigabeGate(o && o.konfig, o && typeof o.jetzt === "function" ? o.jetzt : Date.now);
+  const mitKlarnamenGate = o && Object.hasOwn(o, "klarnamenGate") && o.klarnamenGate !== undefined;
+  const knGate = mitKlarnamenGate ? klarnamenLiveGate(o.klarnamenGate) : null;
+  const knPruefe = mitKlarnamenGate && typeof eigen(o.klarnamenGate, "pruefeFreigabe") === "function"
+    ? eigen(o.klarnamenGate, "pruefeFreigabe")
+    : null;
   const transport = o && typeof o.transport === "function" ? o.transport : null;
-  const offen = schlussDa && schalterAn && gate.offen && transport !== null;
+  const offen = schlussDa && schalterAn && gate.offen && transport !== null && (!mitKlarnamenGate || knGate.offen);
 
   return Object.freeze({
     id: "live",
@@ -125,6 +151,14 @@ export function erzeugeLiveAnbieter(o = {}) {
       /* Zwei Meldungen ohne Inhalt: Umgebung nicht gesetzt — oder gesetzt, aber Freigabe-Gate/Transport fehlt. */
       if (!(schlussDa && schalterAn)) throw new AnbieterFehler("nicht_freigegeben", "nicht freigegeben");
       if (!offen) throw new AnbieterFehler("nicht_freigegeben", "nicht freigegeben (Freigabe-Gate WP-I18 geschlossen)");
+      if (knPruefe) {
+        let erlaubt = false;
+        try {
+          const erg = await knPruefe({ funktion: eingabe && eingabe.funktion, enthaeltKlarnamen: true });
+          erlaubt = erg === true || (!!erg && typeof erg === "object" && erg.erlaubt === true);
+        } catch { erlaubt = false; }
+        if (!erlaubt) throw new AnbieterFehler("nicht_freigegeben", "nicht freigegeben (Klarnamen-Gate pausiert)");
+      }
       const e = eingabe && typeof eingabe === "object" ? eingabe : {};
       /* L5: Modell und Ausgabegrenze nur aus der Gateway-Eingabe. */
       if (typeof e.modellKennung !== "string" || !KENNUNG.test(e.modellKennung) || !Number.isInteger(e.maxAusgabeTokens) || e.maxAusgabeTokens <= 0)
@@ -132,15 +166,24 @@ export function erzeugeLiveAnbieter(o = {}) {
       const signal = e.signal;
       let r;
       try {
-        r = await transport({ modell: e.modellKennung, maxAusgabeTokens: e.maxAusgabeTokens, funktion: e.funktion, stufe: e.stufe,
-          schemaVersion: e.schemaVersion, paket: e.paket, fremdtext: e.fremdtext ?? null, schluessel, signal });
-      } catch {
+        const transportEingabe = {
+          modell: e.modellKennung, maxAusgabeTokens: e.maxAusgabeTokens, funktion: e.funktion, stufe: e.stufe,
+          schemaVersion: e.schemaVersion, paket: e.paket, fremdtext: e.fremdtext ?? null, schluessel, signal,
+        };
+        if (knGate) {
+          transportEingabe.zeroTraining = knGate.zeroTraining;
+          transportEingabe.loeschfristTage = knGate.loeschfristTage;
+        }
+        r = await transport(transportEingabe);
+      } catch (err) {
         if (signal && signal.aborted) throw new AnbieterFehler("zeit", "abgebrochen");
+        if (err instanceof SyntaxError) throw new AnbieterFehler("ungueltig", "Antwort nicht lesbar");
         throw new AnbieterFehler("nicht_verfuegbar", "Transportfehler");
       }
       if (signal && signal.aborted) throw new AnbieterFehler("zeit", "abgebrochen");
       const status = r && typeof r === "object" ? r.status : undefined;
       if (status === 429) throw new AnbieterFehler("begrenzt", "Ratenbegrenzung");
+      if (Number.isInteger(status) && status >= 400 && status < 500) throw new AnbieterFehler("ungueltig", "Status");
       if (!Number.isInteger(status) || status < 200 || status > 299) throw new AnbieterFehler("nicht_verfuegbar", "Status");
       const d = r.daten;
       if (!d || typeof d !== "object" || Array.isArray(d)) throw new AnbieterFehler("ungueltig", "leer");

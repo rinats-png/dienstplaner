@@ -907,7 +907,7 @@ describe("P27-1 Intelligence 2027, Migration § 32 & Preisverwaltung-Integrität
     expect(limitsRueck.stand("raum-a|0").budget.verbrauchtMikroEuro).toBe(500_000);
     expect(auditEvents.find((e) => e.art === "ki.ende")).toMatchObject({ credits: 0, creditsErstattet: 1 });
 
-    /* zu_gross nach Generierung wird NICHT erstattet! */
+    /* § 4 B7-Fix: zu_gross nach Generierung wird dem Kunden vollständig erstattet (0 Credits); interne Providerkosten bleiben gebucht! */
     const limitsGross = testLimits({
       jetzt: () => Date.UTC(2027, 2, 10, 10, 0, 0),
       tarifFuer: () => "intelligence",
@@ -931,12 +931,13 @@ describe("P27-1 Intelligence 2027, Migration § 32 & Preisverwaltung-Integrität
       namenspolitik: NAMENSPOLITIK_TEST,
       zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0 },
       schlafen: () => Promise.resolve(),
-      rueckbuchungBeiTechnischemFehler: true,
+      kostenMaxJeStufe: () => 500_000,
     });
     await gwGross.ausfuehren(gwS.leitung, { funktion: "F2", eingabe: { zeitraum: ZR } });
-    expect(limitsGross.stand("raum-a|0").credits.verbraucht).toBe(1);
+    expect(limitsGross.stand("raum-a|0").credits.verbraucht).toBe(0);
+    expect(limitsGross.stand("raum-a|0").budget.verbrauchtMikroEuro).toBe(500_000);
 
-    /* Mehrstufig: Stufe 1 abgeschlossen (1 Cr), Stufe 2 schlägt fehl (8 Cr) -> nur 7 Cr erstattet, 1 Cr bleibt! */
+    /* § 4 B7-Fix mehrstufig: Stufe 1 KI_PRUEFER + Stufe 2 nicht_verfuegbar -> 0 Kundencredits, 1_000_000 µ€ interne Providerkosten bleiben gebucht! */
     const limitsMulti = testLimits({
       jetzt: () => Date.UTC(2027, 2, 10, 10, 0, 0),
       tarifFuer: () => "intelligence",
@@ -970,7 +971,7 @@ describe("P27-1 Intelligence 2027, Migration § 32 & Preisverwaltung-Integrität
       rueckbuchungBeiTechnischemFehler: true,
     });
     await gwMulti.ausfuehren(gwS.leitung, { funktion: "F2", eingabe: { zeitraum: ZR }, creditsFreigabe: 8 });
-    expect(limitsMulti.stand("raum-a|0").credits.verbraucht).toBe(1);
+    expect(limitsMulti.stand("raum-a|0").credits.verbraucht).toBe(0);
     expect(limitsMulti.stand("raum-a|0").budget.verbrauchtMikroEuro).toBe(1_000_000);
   });
 

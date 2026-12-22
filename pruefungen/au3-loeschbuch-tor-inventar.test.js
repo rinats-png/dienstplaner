@@ -30,6 +30,7 @@ const ZENTRAL = ["altplan", "ausfallvorschlag", "dienstmodell", "einrichtungszug
 /** Ohne Prüfung; je Eintrag der Grund. */
 const OFFEN = {
   grosskunden: "Betreiber-Großkundenverwaltung, liest keinen Kunden-Sitzungsraum (nur Betreiber, sonst 403)",
+  "ki-loeschkontrolle": "Nur-Betreiber-Route mit unbedingter 2FA-Pflicht (zweifaktor === true), liest keinen Kunden-Sitzungsraum (sonst 401/403)",
   lage: "Betreiberlage, liest keinen Raum der Sitzung (nur Betreiber, sonst 403)",
 };
 

@@ -108,14 +108,15 @@ const anfrage = (funktion = "F2") => ({ funktion, eingabe: { zeitraum: ZR } });
 const mitAusgabe = (tokens) => (nr, eingabe) => ({ ausgabe: { text: `Aus den Fakten: ${eingabe.paket.fakten[0].feld}.` }, nutzung: { eingabeToken: 100, ausgabeToken: tokens } });
 
 describe("Ausgabegrenze (Token)", () => {
-  it("Ausgabe über der Grenze → Rückfall KI_GROESSE, keine Teilausgabe, Einheiten bleiben verbraucht", async () => {
-    const t = bauen({ modus: "skript", skript: mitAusgabe(5000), gw: { ausgabeTokenMax: 1000 } });
+  it("Ausgabe über der Grenze → Rückfall KI_GROESSE, keine Teilausgabe, § 4: 0 Kundencredits, interne Kosten bleiben", async () => {
+    const t = bauen({ modus: "skript", skript: mitAusgabe(5000), gw: { ausgabeTokenMax: 1000, kostenMaxJeStufe: () => 500_000 } });
     const r = await t.gw.ausfuehren(S.leitung, anfrage());
     expect(r.status).toBe("rueckfall");
     expect(r.rueckfall.code).toBe("KI_GROESSE");
     expect(r.ergebnis).toBeUndefined();
     expect(pruefeAntwort(r).ok).toBe(true);
-    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBeGreaterThan(0);   // Anbieter hat geliefert: B7
+    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
+    expect(t.limits.stand("raum-a|0").budget.verbrauchtMikroEuro).toBe(500_000);
   });
   it("Ausgabe genau an der Grenze besteht", async () => {
     const t = bauen({ modus: "skript", skript: mitAusgabe(1000), gw: { ausgabeTokenMax: 1000 } });

@@ -16,6 +16,7 @@ const GEPINNT = [
   "CENTRIC_BESTAND_FENSTER",                 // § 7.1 (Entscheidung 19.12.2026): Vorgabe an, nur aus schaltet ab
   "CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT",
   "CENTRIC_DATENSCHUTZLAUF",
+  "CENTRIC_GUTACHTEN_AN",
   "CENTRIC_HILFE_ASSISTENT",
   "CENTRIC_KALENDER_UMSTELLUNG",             // § 7.4 (Entscheidung 19.12.2026): Vorgabe an, nur aus schaltet ab
   "CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE",   // W80 F6 (Entscheidung 04.12.2026 15:00): Stichtag der Altfeed-Sperre je Betrieb
