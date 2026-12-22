@@ -25,6 +25,13 @@ const EINRICHTUNG_REIHENFOLGE = [
   ["individualAb", "Einrichtung Individual", true],
 ];
 
+/** Formatiert eine Paketzeile aus paketPosten() eindeutig mit Anzeigename und ohne doppelten Abzugstext. */
+export function paketPostenText(pk, buchbarePakete) {
+  const name = buchbarePakete.find((x) => x.id === pk.id)?.name || pk.id;
+  const zusatz = pk.status === "angerechnet" ? `abz. ${eur(pk.anrechnung)}` : pk.status;
+  return `${name} (${zusatz})`;
+}
+
 /* ------------------------------- Die Ansicht -----------------------------
    Der Mandantenrechner rechnet ausschließlich über preisRechnen der aktuellen
    Preisversion (2026-12-21): kundenweite aktive Mitarbeitende bestimmen die
@@ -157,7 +164,7 @@ export function Mandantenrechner() {
     ? s.slice(0, n)
     : [...s, ...Array(n - s.length).fill(s.length ? s[s.length - 1] : 25)]));
   const setzeGroesse = (g) => setStandorte((s) => s.map(() => g));
-  const hatSso = addons.includes("sso");
+  const hatAbAddon = addonOptionen.some((x) => x.abPreis && addons.includes(x.id));
 
   return (
     <div>
@@ -352,14 +359,12 @@ export function Mandantenrechner() {
                   <span style={NUM}>{eur(a.summeStandorte)}</span></div>
                 {a.paketPosten.map((pk) => (
                   <div key={pk.id} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                    <span style={{ color: C.dimmer }}>
-                      {pk.text} ({pk.status === "angerechnet" ? `abz. ${eur(pk.anrechnung)}` : pk.status})
-                    </span>
+                    <span style={{ color: C.dimmer }}>{paketPostenText(pk, buchbarePakete)}</span>
                     <span style={NUM}>{eur(pk.betrag)}</span></div>
                 ))}
                 {a.summeAddons > 0 && (
                   <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span style={{ color: C.dimmer }}>Add-ons{hatSso ? " (ab)" : ""}</span>
+                    <span style={{ color: C.dimmer }}>Add-ons{hatAbAddon ? " (ab)" : ""}</span>
                     <span style={NUM}>{eur(a.summeAddons)}</span></div>
                 )}
                 {a.summeSupport > 0 && (
@@ -372,7 +377,7 @@ export function Mandantenrechner() {
                     <span style={{ color: C.dimmer }}>{gewaehltesIntel ? gewaehltesIntel.name : "Intelligence"}{gewaehltesIntel?.abPreis ? " (ab)" : ""}</span>
                     <span style={NUM}>{eur(a.summeIntel)}</span></div>
                 )}
-                {a.rabattJahr > 0 && (
+                {a.rabattJahr > 0 && !a.kontaktEmpfohlen && (
                   <div style={{ display: "flex", justifyContent: "space-between" }}>
                     <span style={{ color: C.dimmer }}>Jahresrabatt {zahl(rabattSatz)} % (12 Mon.)</span>
                     <span style={NUM}>−{eur(a.rabattJahr)}</span></div>

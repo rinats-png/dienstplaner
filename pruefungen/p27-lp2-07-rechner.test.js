@@ -11,12 +11,15 @@ import { pythonFinden, bauModus, PYTHON_FEHLT_TEXT, websiteBauen, WEBSITE_QUELLE
 import {
   AKTUELLE_PREISVERSION,
   jahresVorauszahlungBerechnen,
+  paketPosten,
   preisRechnen,
+  preisversion,
   zuCent,
 } from "../server/lib/preise.mjs";
 import { SELBSTBUCHUNG_FREIGEGEBEN } from "../server/lib/selbstbuchung.mjs";
 import { FREIGEGEBENER_STAND } from "../server/lib/einwilligung.mjs";
-import { Mandantenrechner } from "../src/ansichten/mandantenrechner.jsx";
+import { paketeAngebot } from "../src/stufen.js";
+import { Mandantenrechner, paketPostenText } from "../src/ansichten/mandantenrechner.jsx";
 
 const WURZEL = resolve(import.meta.dirname, "..");
 const MODUS = bauModus(pythonFinden());
@@ -171,5 +174,51 @@ describe("L-P2-07 / L-P3-01 / L-P3-04: App-Mandantenrechner & geschlossene Gates
     expect(vorschau.buchungAktiv).toBe(false);
     expect(SELBSTBUCHUNG_FREIGEGEBEN).toBe(false);
     expect(FREIGEGEBENER_STAND).toBeNull();
+  });
+
+  it("formatiert Paketzeilen mit echtem Anzeigenamen und ohne doppelten Abzugstext (inklusive, angerechnet, berechnet, enthalten, nicht berechnet)", () => {
+    const pv = preisversion(AKTUELLE_PREISVERSION);
+    const liste = paketeAngebot().filter((x) => x.buchbar && typeof x.aufpreis === "number");
+    const posten = paketPosten(pv, ["klinik", "pflege", "sicherheit", "industrie"], { inklusive: 2 });
+    const texte = Object.fromEntries(posten.map((pk) => [pk.id, paketPostenText(pk, liste)]));
+    expect(texte.klinik).toMatch(/^Klinik \(abz\. 99,00\s€\)$/);
+    expect(texte.klinik).not.toContain("Branchenpaket");
+    expect(texte.klinik).not.toContain("Inklusanrechnung");
+    expect(texte.industrie).toBe("Industrie, Technik und Anlagen (inklusive)");
+    expect(texte.sicherheit).toBe("Sicherheitsdienst (berechnet)");
+    expect(texte.pflege).toBe("Pflege und Rettungsdienst (in Klinik enthalten)");
+
+    const nichtBerechnet = paketPosten(pv, ["pflege"], { inklusive: 0, berechenbar: () => false });
+    expect(paketPostenText(nichtBerechnet[0], liste)).toBe("Pflege und Rettungsdienst (nicht berechnet)");
+  });
+
+  it("blendet Jahresrabatt bei Individual/kontaktEmpfohlen aus und schützt priority & dediziert", () => {
+    const html = renderToStaticMarkup(h(Mandantenrechner));
+    expect(html).not.toContain("Dedizierte Serverumgebung");
+    expect(html).not.toContain("Jahresrabatt");
+    expect(html).not.toContain("Jahresbetrag");
+
+    const quelle = readFileSync(join(WURZEL, "src/ansichten/mandantenrechner.jsx"), "utf8");
+    expect(quelle).toContain("{a.rabattJahr > 0 && !a.kontaktEmpfohlen && (");
+    expect(quelle).toContain('{zahlweise === "jahr" && !a.kontaktEmpfohlen && (');
+    expect(quelle).toContain("addonOptionen.some((x) => x.abPreis && addons.includes(x.id))");
+    expect(quelle).toContain("if (eintrag && eintrag.aktiv !== false) setSupport(id);");
+    expect(quelle).toContain("disabled={s.aktiv === false}");
+    expect(quelle).toContain("typeof a.preis === \"number\"");
+    expect(quelle).toContain("paketPostenText(pk, buchbarePakete)");
+    expect(quelle).not.toContain("pk.text");
+  });
+
+  bauprobe("Website-Rechner verbirgt Zeilen/Jahresrabatt im Individual-Fall (zahlweise=jahr)", { timeout: 20000 }, () => {
+    const w = websiteBauen(pythonFinden());
+    try {
+      const { js, R } = rechnerAusSiteJs(w);
+      const stufe = R.passendeStufe(2, [501]);
+      const ind = R.preisFuer(stufe, 2, [501], [], [], 1, { zahlweise: "jahr" });
+      expect(ind.kontakt).toBe(true);
+      expect(js).toMatch(/if \(r\.kontakt\) \{\s*elZeilen\.innerHTML = "";\s*elZeilen\.hidden = true;/);
+    } finally {
+      rmSync(w, { recursive: true, force: true });
+    }
   });
 });
