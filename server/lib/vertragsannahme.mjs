@@ -53,11 +53,26 @@ const hashEintrag = (e) => {
   return createHash("sha256").update(JSON.stringify(felder)).digest("hex");
 };
 
+const ARTEN = new Set(["annahme", "kuendigung", "kuendigungZuruecknehmen"]);
+const nurFelder = (o, erlaubt) => Object.keys(o).every((k) => erlaubt.includes(k));
+const FELDER_EINTRAG = ["nr", "art", "am", "person", "fassung", "dokumente", "wirksamZum", "vertretung", "vorher", "hash", "nachRuecknahmeNr"];
+
+/** C06: Form eines Eintrags — Typen, Art, Dokumentform und Hashformat; die Hashkette selbst prüft `kettePruefen`. */
+function eintragFormGueltig(e) {
+  if (!e || typeof e !== "object" || Array.isArray(e) || !nurFelder(e, FELDER_EINTRAG)) return false;
+  if (!ARTEN.has(e.art) || typeof e.am !== "string" || !e.am || Number.isNaN(Date.parse(e.am))) return false;
+  if (typeof e.person !== "string" || !e.person || e.vertretung !== true) return false;
+  if (!(e.wirksamZum === null || (typeof e.wirksamZum === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.wirksamZum)))) return false;
+  if (typeof e.vorher !== "string" || !HEX.test(e.vorher) || typeof e.hash !== "string" || !HEX.test(e.hash)) return false;
+  if (e.art === "annahme") return typeof e.fassung === "string" && e.fassung !== "" && dokumenteGueltig(e.dokumente);
+  return e.fassung === null && Array.isArray(e.dokumente) && e.dokumente.length === 0;
+}
+
 export function kettePruefen(kette) {
   if (!Array.isArray(kette)) return false;
   let vorher = NULL_HASH;
   return kette.every((e, i) => {
-    if (!e || e.nr !== i + 1 || e.vorher !== vorher
+    if (!eintragFormGueltig(e) || e.nr !== i + 1 || e.vorher !== vorher
       || (e.nachRuecknahmeNr !== undefined && (!Number.isInteger(e.nachRuecknahmeNr) || e.nachRuecknahmeNr < 0))
       || e.hash !== hashEintrag(e)) return false;
     vorher = e.hash;
@@ -167,7 +182,15 @@ export async function annahmeLesen(store, raum, mandantId) {
   } catch { return { ok: false }; }
 }
 
+/** C06 serverseitige Idempotenz: Geschrieben wird nur eine unversehrte Kette, die die gespeicherte nur VERLÄNGERT (Anhängen,
+ *  nie ersetzen oder kürzen). Ist die Kette schon genau so gespeichert, ist der Aufruf ein folgenloser Wiederholungsfall;
+ *  eine veraltete (parallel überholte) Kette wird abgewiesen statt Einträge zu überschreiben. */
 export async function annahmeSchreiben(store, raum, mandantId, kette) {
   if (!kettePruefen(kette)) throw new Error("Vertragsannahme: nicht unversehrt, nicht geschrieben");
+  const alt = await annahmeLesen(store, raum, mandantId);
+  if (!alt.ok) throw new Error("Vertragsannahme: gespeicherte Kette nicht lesbar oder nicht unversehrt, nicht geschrieben");
+  if (kette.length < alt.kette.length || alt.kette.some((e, i) => e.hash !== kette[i].hash))
+    throw new Error("Vertragsannahme: Kette verlängert den gespeicherten Stand nicht, nicht geschrieben");
+  if (kette.length === alt.kette.length && alt.kette.length > 0) return;
   await store.setJSON(schluessel(raum, mandantId), { eintraege: kette });
 }

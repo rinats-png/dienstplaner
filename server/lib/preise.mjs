@@ -795,13 +795,12 @@ const verlaufVon = (m) => (Array.isArray(m && m[TARIF_VERLAUF_FELD]) ? m[TARIF_V
 /** Der Tarif eines Vertrags im Monat JJJJ-MM (Monat Pflicht, wie preisversionImMonat). */
 export function tarifImMonat(m, monat) {
   if (!monatGueltig(monat)) throw new Error(`Tarif: Monat JJJJ-MM fehlt oder ist ungültig (${String(monat)})`);
-  const vereinbart = m && typeof m === "object" ? m.tarif : undefined;
   const v = verlaufVon(m);
-  if (!v.length) return vereinbart;
+  if (!v.length) return m && typeof m === "object" ? m.tarif : undefined;
   if (monat < v[0].ab) return v[0].von_tarif;
   let i = 0;
   while (i + 1 < v.length && v[i + 1].ab <= monat) i++;
-  return i === v.length - 1 ? vereinbart : v[i].zu_tarif;
+  return v[i].zu_tarif; /* C08f: der Zieltarif des wirksamen Übergangs, nicht der (ggf. später geänderte) Vertragstarif */
 }
 
 /** @param {number} status @param {string} code @param {string} grund @returns {{ ok: false, status: number, code: string, grund: string }} */
@@ -1214,7 +1213,9 @@ function rabattKandidaten(v, e, ovAktiv = null) {
  *   testphase?: { istPilot?: boolean, modus?: "pilot"|"regulaer", tagNr?: number, startDatum?: string, stichtag?: string, ausdruecklicheUmwandlung?: boolean }|null,
  *   ausdruecklicheUmwandlung?: boolean, bestandsschutz?: boolean, override?: Record<string, any>|null }} e
  *   berechenbar: ob für ein gebuchtes Paket ein Abrechnungsgrund vorliegt (Zustand 5, ausdrückliche Zustimmung, kein
- *   Pilot). Vorgabe für ein Angebot ohne Betrieb: ja. testbetrieb: alles 0 (P-6).
+ *   Pilot). Vorgabe für ein Angebot ohne Betrieb: ja. testbetrieb: bis zur Preisversion 2026-12-19 alles 0 (P-6); danach gilt
+ *   die Testphasenregel (§ 11 D-07: 30 Tage nur Grundtarif, Pilot 60 Tage komplett) und nur MIT Tag (`testphaseTag`) oder
+ *   `testphaseStartDatum` + `stichtag` — ohne beides ist keine Gratisphase aktiv (fail-closed).
  *   creditPakete: Zahl der in diesem Monat ausdrücklich gebuchten Zusatzpakete (500 Credits); nur mit Intelligence-Tarif,
  *   nie rabattfähig. individuellerRabattProzent: vom Betreiber vereinbarter Nachlass; er konkurriert mit den
  *   Standardrabatten (der höchste gilt), wirkt nur auf rabattfähige Posten.
@@ -1478,7 +1479,13 @@ export function preisRechnen(versionId, e) {
             ...(e.testphaseStartDatum !== undefined ? { startDatum: e.testphaseStartDatum } : {}),
             ...(e.stichtag !== undefined ? { stichtag: e.stichtag } : {}),
           }
-        : { istPilot: false, tagNr: Number.isInteger(e.testphaseTag) ? e.testphaseTag : 1 });
+        : {
+            /* C08c fail-closed: Ohne Tag (`testphaseTag`) oder Start-/Stichtag gibt es KEINE Gratisphase (früher stillschweigend Tag 1). */
+            istPilot: false,
+            ...(Number.isInteger(e.testphaseTag) ? { tagNr: e.testphaseTag } : {}),
+            ...(e.testphaseStartDatum !== undefined ? { startDatum: e.testphaseStartDatum } : {}),
+            ...(e.stichtag !== undefined ? { stichtag: e.stichtag } : {}),
+          });
     tpErgebnis = testphaseZustand(tpEingabe);
     ausdruecklicheUmwandlung = Boolean(
       (hatTestphaseEingabe && e.testphase.ausdruecklicheUmwandlung === true)
@@ -1542,8 +1549,9 @@ export function preisRechnen(versionId, e) {
   const festbetrag = festbetragCent / 100;
   const festpreisGesetzt = Boolean(ov && typeof ov.festpreis === "number" && Number.isFinite(ov.festpreis) && ov.festpreis >= 0);
   const kostenlosesKonto = Boolean(ov && ov.kostenlosesKonto === true);
-  /* Bewusste Regel (P27-5): Im vereinbarten Freimonat (`istFreimonat === true` oder `vertragsmonat <= freimonate`)
-     wird der gesamte Monatsbetrag (`gesamtCent`) auf 0 gesetzt; `festbetrag` bleibt im Ergebnis transparent ausgewiesen. */
+  /* Bewusste Regel (P27-5, C08e: kein Fehler, durch p27-5-dynamic-pricing.test.js festgeschrieben): Im vereinbarten Freimonat
+     (`istFreimonat === true` oder `1 <= vertragsmonat <= freimonate`) ist der GESAMTE Monatsbetrag 0 — auch die nicht rabattfähigen
+     Festbeträge (Intelligence, Credits, Einmaliges). Posten und `festbetrag` bleiben im Ergebnis transparent ausgewiesen. */
   const freimonatAngewendet = Boolean(
     ov && typeof ov.freimonate === "number" && Number.isInteger(ov.freimonate) && ov.freimonate > 0
     && (e.istFreimonat === true || (Number.isInteger(e.vertragsmonat) && e.vertragsmonat >= 1 && e.vertragsmonat <= ov.freimonate)),
@@ -2186,7 +2194,9 @@ export function rueckgangUnterGrenze(mandant, kennzahlen, stichtag, options = {}
 
 /**
  * Berechnet die Jahresvorauszahlung (12 Monate netto) mit explizit konfigurierbarem Rabattsatz.
- * Default ist der verbindliche Satz der Preisversion 2026-12-19 (10 %).
+ * Default ist der historische Satz der Preisversion 2026-12-19 (10 %) — bewusst NICHT der Satz der aktiven Version (C08g):
+ * Verträge und Vertragstests (hl06, w62, p27) hängen daran. Aktuelle Aufrufer übergeben den Satz ihrer Preisversion
+ * ausdrücklich (`preisversion(id).rabatte.jahresvorauszahlungProzent`).
  *
  * @param {number} monatsNetto Monatlicher Nettobetrag (>= 0)
  * @param {number} [rabattProzent] Rabattsatz in Prozent (0..100)
@@ -2227,7 +2237,7 @@ export function jahresVorauszahlungBerechnen(
  * @param {number} altMonatsNetto Bisheriger Monatsnettobetrag (>= 0)
  * @param {number} neuMonatsNetto Neuer Monatsnettobetrag (>= 0)
  * @param {number} restmonate Volle verbleibende Monate (0..12)
- * @param {number} [rabattProzent] Rabattsatz in Prozent (Default: 10 % aus 2026-12-19)
+ * @param {number} [rabattProzent] Rabattsatz in Prozent (Default: historisch 10 % aus 2026-12-19, siehe C08g; Aufrufer mit aktueller Version übergeben ihn)
  */
 export function jahresUpgradeDifferenzBerechnen(
   altMonatsNetto,

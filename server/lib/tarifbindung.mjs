@@ -17,6 +17,22 @@ export const TARIFBINDUNG_TEXT_MAX = 200;
 const FELDER_GEBUNDEN = ["gebunden", "art", "bezeichnung", "fundstelle", "gueltigVon", "gueltigBis"];
 const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+/* C11: Steuerzeichen (C0, DEL, C1, Zeilen-/Absatztrenner) sind in Freitexten nie zulässig; Nicht-Strings nie umgewandelt. */
+const hatSteuerzeichen = (s) => {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c <= 0x1f || (c >= 0x7f && c <= 0x9f) || c === 0x2028 || c === 0x2029) return true;
+  }
+  return false;
+};
+const textOk = (x) => typeof x === "string" && !hatSteuerzeichen(x);
+/** Kanonisches JSON: Objektschlüssel sortiert, damit die Schlüsselreihenfolge den Vergleich nie verfälscht. */
+const kanonisch = (x) => {
+  if (Array.isArray(x)) return `[${x.map((y) => kanonisch(y === undefined ? null : y)).join(",")}]`;
+  if (x && typeof x === "object")
+    return `{${Object.keys(x).filter((k) => x[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${kanonisch(x[k])}`).join(",")}}`;
+  return JSON.stringify(x === undefined ? null : x);
+};
 const tagOk = (t) => typeof t === "string" && /^\d{4}-\d{2}-\d{2}$/.test(t)
   && !Number.isNaN(Date.parse(`${t}T00:00:00Z`)) && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
 
@@ -28,10 +44,11 @@ export function tarifbindungFehler(t) {
   const fremd = Object.keys(o).find((k) => !(o.gebunden ? FELDER_GEBUNDEN : ["gebunden"]).includes(k));
   if (fremd) return `Tarifbindung: Feld „${String(fremd).slice(0, 40)}“ ist ${o.gebunden ? "unbekannt" : "ohne Bindung nicht vorgesehen"}.`;
   if (!o.gebunden) return null;
-  if (!hat(TARIFBINDUNG_ARTEN, o.art)) return "Tarifbindung: Art fehlt — Verbandstarif oder Haustarif.";
+  if (typeof o.art !== "string" || !hat(TARIFBINDUNG_ARTEN, o.art)) return "Tarifbindung: Art fehlt — Verbandstarif oder Haustarif.";
   for (const [k, name] of [["bezeichnung", "Bezeichnung"], ["fundstelle", "Fundstelle (Beleg)"]]) {
     if (typeof o[k] !== "string" || o[k].trim().length < 3) return `Tarifbindung: ${name} fehlt (mindestens 3 Zeichen).`;
-    if (o[k].length > TARIFBINDUNG_TEXT_MAX) return `Tarifbindung: ${name} höchstens ${TARIFBINDUNG_TEXT_MAX} Zeichen.`;
+    if (!textOk(o[k])) return `Tarifbindung: ${name} enthält Steuerzeichen.`;
+    if (o[k].trim().length > TARIFBINDUNG_TEXT_MAX || o[k].length > TARIFBINDUNG_TEXT_MAX) return `Tarifbindung: ${name} höchstens ${TARIFBINDUNG_TEXT_MAX} Zeichen.`;
   }
   if (!tagOk(o.gueltigVon)) return "Tarifbindung: „Gültig ab“ fehlt oder ist kein gültiger Tag (JJJJ-MM-TT).";
   if (!(o.gueltigBis === undefined || o.gueltigBis === null || o.gueltigBis === "")) {
@@ -44,16 +61,19 @@ export function tarifbindungFehler(t) {
 /** Der erste Betrieb mit NEUER oder GEÄNDERTER ungültiger Angabe; unverändert blockiert nie. Entfernen ist erlaubt.
  *  @param {any} altBestand @param {any} neuBestand @returns {{grund: string, feld: string}|null} */
 export function bestandTarifbindungFehler(altBestand, neuBestand) {
+  /* C11: Nur echte Kennungen (nicht-leerer String oder endliche Zahl) — nie `String(undefined)` als Schlüssel. */
+  const idVon = (m) => (typeof m.id === "string" && m.id !== "") || (typeof m.id === "number" && Number.isFinite(m.id)) ? String(m.id) : null;
   const alt = new Map((altBestand && Array.isArray(altBestand.mandanten) ? altBestand.mandanten : [])
-    .filter(objekt).map((m) => [String(m.id), m]));
+    .filter((m) => objekt(m) && idVon(m) !== null).map((m) => [idVon(m), m]));
   const neu = neuBestand && Array.isArray(neuBestand.mandanten) ? neuBestand.mandanten : [];
   for (let i = 0; i < neu.length; i++) {
     const m = neu[i];
     if (!objekt(m) || !objekt(m.einstellungen) || !hat(m.einstellungen, "tarifbindung")) continue;
     const t = m.einstellungen.tarifbindung;
-    const v = alt.get(String(m.id));
+    const id = idVon(m);
+    const v = id === null ? undefined : alt.get(id);
     const tV = v && objekt(v.einstellungen) ? v.einstellungen.tarifbindung : undefined;
-    if (v && JSON.stringify(t) === JSON.stringify(tV)) continue;
+    if (v && kanonisch(t) === kanonisch(tV)) continue;
     const f = tarifbindungFehler(t);
     if (f) return { grund: f, feld: `mandanten[${i}].einstellungen.tarifbindung` };
   }
