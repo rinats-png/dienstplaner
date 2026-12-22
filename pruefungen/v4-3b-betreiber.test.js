@@ -194,11 +194,13 @@ const NACHTRAG_PREISQUELLE = {
    Nachtrag S24-28 (20.12.2026): „beliebiger Größe“ entfernt, stimmig zu :79 & Preisversion 2026-12-19 (0 Farb-/Formliterale).
    Nachtrag FC-P2-FB211 (20.12.2026): Betreiberentscheid 20.12.2026 (1. BL kostenlos & nicht gegen Großkundenschwelle,
    15+1. BL = Standard / ab 16 = individuell, weitere BL & Sub-Planer mit Recht zählen, Sub-Planer ohne Recht kostenlos,
-   jede natürliche Person 1×) in mandantenrechner.jsx (0 Farb-/Formliterale). */
+   jede natürliche Person 1×) in mandantenrechner.jsx (0 Farb-/Formliterale).
+   Nachtrag P27-3 (22.12.2026): dynamisch aus preisversion(AKTUELLE_PREISVERSION) (2026-12-21), Individual-null-Guards,
+   Mengensumme bei zuschlagspflichtigen Standorten (0 Farb-/Formliterale). */
 const NACHTRAG_RECHNER_1219 = {
   datei: "src/ansichten/mandantenrechner.jsx",
   basis: "350fd310a62aee0ed3bad1506ebb70fcff67444c70793dae93d91b958eaa8c83",
-  neu: "6b228546354cbbb1e621bdeb31a43e70ab649896c4caea3ba1e2e264d58a5b16",
+  neu: "6f729c8527467551472a04c865307462f7f7e3ceb622939f93f655cebe336a49",
 };
 /* Nachtrag CRYSTAL-R8 R2a/W12 (20.12.2026): selbststarts.jsx A11y & 320px-Reflow (0 Farb-/Formliterale). */
 const NACHTRAG_SELBSTSTARTS_W12 = {

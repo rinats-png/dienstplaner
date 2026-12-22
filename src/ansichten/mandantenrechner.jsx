@@ -6,7 +6,7 @@ import { C } from "../farben.js";
 import { zahl, eur0, eur } from "../lib/format.js";
 import Ringregler from "../ringregler.jsx";
 import { NUM } from "../ui/thema.js";
-import { AKTUELLE_PREISVERSION, PREISVERSION_1211 } from "../../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, PREISVERSION_1211, PREISVERSION_1219, preisversion } from "../../server/lib/preise.mjs";
 
 
 
@@ -23,6 +23,25 @@ export function Mandantenrechner({ db }) {
   const [standorte, setStandorte] = useState([25]);
 
   const stufe = stufeVon(stufeId);
+  const pv = preisversion(AKTUELLE_PREISVERSION);
+  const stdTarife = pv.tarife.filter((t) => t.id !== "individual" && typeof t.maxMitarbeiter === "number");
+  const indTarif = pv.tarife.find((t) => t.id === "individual");
+  const maSchwelle = pv.individuellAb.aktiveMitarbeiter;
+  const grenzenText = stdTarife.map((t) => `${t.name} bis ${zahl(t.maxMitarbeiter)} MA`).join(", ")
+    + (indTarif && typeof maSchwelle === "number" ? `, ${indTarif.name} ab ${zahl(maSchwelle)} MA` : "");
+  const inklText = (t) => (t.planerInklusive === null || t.standorteInklusive === null
+    ? "Planer-Zugänge und Standorte nach Einzelangebot"
+    : `${zahl(t.planerInklusive)} ${t.planerInklusive === 1 ? "Planer-Zugang" : "Planer-Zugänge"} und ${zahl(t.standorteInklusive)} Standort${t.standorteInklusive === 1 ? "" : "e"} sind enthalten`);
+  const punkte = [
+    ...stdTarife.map((t) => `${t.name} (${eur0(t.grund)}): ${t.standorteInklusive === 1 ? "1 Standort" : `bis ${zahl(t.standorteInklusive)} Standorte`}, bis ${zahl(t.maxMitarbeiter)} aktive Beschäftigte, ${zahl(t.planerInklusive)} Planer`
+      + (t.paketeInklusive > 0 ? `, ${zahl(t.paketeInklusive)} Branchenpakete nach Kundenwahl inklusive.` : ".")),
+    ...(indTarif ? [`${indTarif.name} (${indTarif.abPreis ? "ab " : ""}${eur0(indTarif.grund)}): ab ${zahl(maSchwelle)} aktiven Mitarbeitenden oder bei Sonderanforderungen, Preis auf Anfrage, Konditionen nach Einzelangebot.`] : []),
+    `Zusatzplaner ${eur0(pv.zusatzPlaner)} netto/Monat`
+      + (typeof pv.zusatzStandort === "number" ? `, Zusatzstandort ${eur0(pv.zusatzStandort)} netto/Monat` : "")
+      + (typeof pv.zusatzBetriebsleiter === "number" ? `, Zusatz-Betriebsleiter ab 2. ${eur0(pv.zusatzBetriebsleiter)} netto/Monat.` : ".")
+      + " Erster Betriebsleiter kostenlos (nicht gegen die Großkundenschwelle); weitere Betriebsleiter und Sub-Planer mit eigenen Planungsrechten zählen als Planer (Sub-Planer ohne eigene Planungsrechte bleiben kostenlos; jede natürliche Person zählt nur einmal)."
+      + ` Altverträge ≤ ${PREISVERSION_1219}: 15 gezählte Planer + erster Betriebsleiter = Standardangebot; ab 16 gezählten Planern = individuelles Angebot.`,
+  ];
   const p = useMemo(() => preisFuer(stufe, planer, standorte), [stufeId, planer, standorte]);
   /* Preisquelle (P-1): die Stufen der aktuellen Version, nicht die db.tarife-Kopie. */
   const alle = useMemo(() => STUFEN.map((t) => preisFuer(t, planer, standorte)), [planer, standorte]);
@@ -43,7 +62,10 @@ export function Mandantenrechner({ db }) {
   return (
     <div>
       <H1 rubrik="Betreiber"
-        sub="Tarif, Planer-Zugänge, Standorte und aktive Beschäftigte nach Preisversion 2026-12-19 — ohne zusätzliche Standortpauschalen innerhalb der Standardtarife."
+        sub={`Tarif, Planer-Zugänge, Standorte und aktive Beschäftigte nach Preisversion ${AKTUELLE_PREISVERSION}`
+          + (typeof pv.zusatzStandort === "number"
+            ? ` — zusätzliche Standorte pauschal ${eur0(pv.zusatzStandort)}/Monat.`
+            : " — ohne zusätzliche Standortpauschalen innerhalb der Standardtarife.")}
         >Mandantenrechner</H1>
 
       {/* Eingaben */}
@@ -55,9 +77,7 @@ export function Mandantenrechner({ db }) {
               options={STUFEN.map((s) => ({ id: s.id, label: s.name }))} />
           </div>
           <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 10, lineHeight: 1.5 }}>
-            {zahl(stufe.planerInklusive)} {stufe.planerInklusive === 1 ? "Planer-Zugang" : "Planer-Zugänge"} und
-            {" "}{zahl(stufe.standorteInklusive)} Standort{stufe.standorteInklusive === 1 ? "" : "e"} sind enthalten
-            (Basis bis 100 MA, Business bis 200 MA / max. 100 je Standort bei 2 Standorten, Enterprise bis 500 MA).
+            {inklText(stufe)} ({grenzenText}).
           </div>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))", gap: 26 }}>
@@ -71,12 +91,14 @@ export function Mandantenrechner({ db }) {
           <Ringregler
             beschriftung="Standorte" einheit="Standorte" groesse={190}
             min={1} max={30} schritt={1} wert={standorte.length} onChange={setzeAnzahl}
-            hinweis="Eigenständige Einsatzorte. Ab 5 Standorten wird ein individuelles Angebot erstellt." />
+            hinweis={typeof pv.zusatzStandort === "number"
+              ? `Eigenständige Einsatzorte. Zusätzliche Standorte über dem Tarifkontingent kosten pauschal ${eur0(pv.zusatzStandort)} netto/Monat.`
+              : "Eigenständige Einsatzorte."} />
           <Ringregler
             beschriftung="Personen je Standort" einheit="Personen" groesse={190}
             min={5} max={300} schritt={5} wert={leitgroesse} onChange={setzeGroesse}
             hinweis={gleichGross
-              ? "Bestimmt mit der Standortzahl die Tarifstufe (Basis bis 100 MA, Business bis 200 MA / max. 100 je Standort bei 2 Standorten, Enterprise bis 500 MA)."
+              ? `Bestimmt die Tarifstufe (${grenzenText}).`
               : "Die Standorte unten sind unterschiedlich groß; der Ring zeigt den größten. Wer ihn bewegt, setzt alle auf dieselbe Größe."} />
         </div>
 
@@ -108,7 +130,7 @@ export function Mandantenrechner({ db }) {
             Sprich uns an</div>
           <div style={{ fontSize: 14, color: C.dim, lineHeight: 1.6, maxWidth: 720 }}>
             Mit {zahl(p.planerGesamt)} Planer-Zugängen und {zahl(standorte.length)} Standorten ({zahl(standorte.reduce((a, n) => a + n, 0))} aktive Beschäftigte)
-            liegt dieser Betrieb über der Standardtarif-Grenze (500 aktive MA, 4 Standorte oder 15 gezählte Planer + erster Betriebsleiter; ab 16 gezählten Planern individuelles Angebot).
+            liegt dieser Betrieb über der Standardtarif-Grenze ({typeof maSchwelle === "number" ? `> ${zahl(maSchwelle - 1)} aktive Mitarbeitende; Individual ab ${zahl(maSchwelle)}` : "Einzelangebot"}).
             Ein Betrieb dieser Größe bekommt ein individuelles Angebot.
           </div>
           </div>
@@ -118,6 +140,7 @@ export function Mandantenrechner({ db }) {
       <div aria-live="polite" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%, 250px), 1fr))", gap: 14 }}>
         {alle.map((a) => {
           const best = a.stufe.id === stufe.id;
+          const stAnzahl = a.zuschlaege.posten.reduce((sum, x) => sum + (x.menge ?? 1), 0);
           return (
             <Card key={a.stufe.id} glanz={best}
               style={{ padding: 24, outline: best ? `2px solid ${C.accent}` : "none" }}>
@@ -132,16 +155,18 @@ export function Mandantenrechner({ db }) {
                 display: "grid", gap: 7, fontSize: 13 }}>
                 <div style={{ display: "flex", justifyContent: "space-between" }}>
                   <span style={{ color: C.dimmer }}>Grundgebühr</span>
-                  <span style={NUM}>{eur(a.stufe.grund)}</span></div>
+                  <span style={NUM}>{a.stufe.id === "individual" && indTarif?.abPreis ? `ab ${eur(a.stufe.grund)}` : eur(a.stufe.grund)}</span></div>
                 <div style={{ display: "flex", justifyContent: "space-between" }}>
                   <span style={{ color: C.dimmer }}>{zahl(a.zusatzPlaner)} zusätzliche{a.zusatzPlaner === 1 ? "r" : ""} Planer</span>
                   <span style={NUM}>{eur(a.summePlaner)}</span></div>
                 <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <span style={{ color: C.dimmer }}>{zahl(a.zuschlaege.posten.length)} zuschlagspflichtige{a.zuschlaege.posten.length === 1 ? "r Standort" : " Standorte"}</span>
+                  <span style={{ color: C.dimmer }}>{zahl(stAnzahl)} zuschlagspflichtige{stAnzahl === 1 ? "r Standort" : " Standorte"}</span>
                   <span style={NUM}>{eur(a.zuschlaege.summe)}</span></div>
               </div>
               <div style={{ fontSize: 12, color: C.dimmer, marginTop: 12, lineHeight: 1.5 }}>
-                {leistungenAnzeige(a.stufe.leistungen, undefined, undefined, a.stufe.paketeFrei).slice(0, 3).join(" · ")}
+                {a.stufe.id === "individual"
+                  ? "Umfang, Planer-Zugänge, Standorte und Branchenpakete nach Vereinbarung"
+                  : leistungenAnzeige(a.stufe.leistungen, undefined, undefined, a.stufe.paketeFrei ?? 0).slice(0, 3).join(" · ")}
               </div>
             </Card>);
         })}
@@ -149,15 +174,10 @@ export function Mandantenrechner({ db }) {
 
       <Card style={{ marginTop: 20, padding: 22 }}>
         <Lab style={{ marginBottom: 11 }}>Wie sich der Preis zusammensetzt</Lab>
-        <Haken punkte={[
-          "Basis (79 €): 1 Standort, bis 100 aktive Beschäftigte, 2 Planer.",
-          "Business (199 €): bis 2 Standorte (1 Standort: bis 200 MA; 2 Standorte: max. 100 MA je Standort), 3 Planer.",
-          "Enterprise (379 €): bis 4 Standorte, bis 500 aktive Beschäftigte gesamt, 6 Planer, 2 Branchenpakete nach Kundenwahl inklusive.",
-          "Zusatzplaner 25 € netto/Monat. Erster Betriebsleiter kostenlos (nicht gegen die Großkundenschwelle); weitere Betriebsleiter und Sub-Planer mit eigenen Planungsrechten zählen als Planer (Sub-Planer ohne eigene Planungsrechte bleiben kostenlos; jede natürliche Person zählt nur einmal). 15 gezählte Planer + erster Betriebsleiter = Standardangebot; ab 16 gezählten Planern = individuelles Angebot. Keine zusätzlichen Standortpauschalen innerhalb der Standardtarife.",
-        ]} />
+        <Haken punkte={punkte} />
         <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 14, lineHeight: 1.55 }}>
           Zuzüglich Umsatzsteuer. Berechnung auf Basis der aktuellen Preisversion {AKTUELLE_PREISVERSION}
-          {" "}(Quelle: <code>server/lib/preise.mjs</code>; historische Verträge unter {PREISVERSION_1211} bleiben unverändert).
+          {" "}(Quelle: <code>server/lib/preise.mjs</code>; historische Verträge unter {PREISVERSION_1219} und {PREISVERSION_1211} bleiben unverändert).
         </div>
       </Card>
     </div>);
