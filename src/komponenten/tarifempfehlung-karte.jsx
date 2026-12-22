@@ -121,7 +121,11 @@ export function TarifempfehlungKarte({
               </Pill>
               <Pill ton="neutral" size="sm">{`${empfehlung.kennzahlen.gezaehltePlaner} gezählte Planer`}</Pill>
               {empfehlung.kennzahlen.betriebsleitungen > 0 && empfehlung.kennzahlen.kostenloseBetriebsleitungen > 0 && (
-                <Pill ton="ok" size="sm">1. Betriebsleitung kostenlos</Pill>
+                <Pill ton="ok" size="sm">
+                  {empfehlung.kennzahlen.kostenloseBetriebsleitungen === 1
+                    ? "1. Betriebsleitung kostenlos"
+                    : `${empfehlung.kennzahlen.kostenloseBetriebsleitungen} Betriebsleitungen kostenlos`}
+                </Pill>
               )}
             </div>
           )}

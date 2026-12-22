@@ -356,7 +356,7 @@ describe("M22 W2-Core Tarifempfehlung — Engine", () => {
       expect(r.empfehlung.monatNetto).toBe(r.empfehlung.monatNettoOhneRabatt);
     }
 
-    /* 4. override.supportPaket === "priority" wird als Priority-Anfrage behandelt & nie bepreist */
+    /* 4. override.supportPaket === "priority" UND supportStufe === "priority" + override.supportPreis werden nie bepreist */
     const ovPrio = tarifEmpfehlen({
       mitarbeiter: 30,
       standorte: 1,
@@ -366,6 +366,35 @@ describe("M22 W2-Core Tarifempfehlung — Engine", () => {
     expect(ovPrio.empfehlung.kontaktEmpfohlen).toBe(true);
     expect(ovPrio.empfehlung.monatNetto).toBe(89);
     expect(ovPrio.empfehlung.hinweise.join(" ")).toMatch(/Priority-Support/i);
+
+    const prioMitOvPreis = tarifEmpfehlen({
+      mitarbeiter: 30,
+      standorte: 1,
+      planer: 1,
+      supportStufe: "priority",
+      override: { supportPreis: 349 },
+    });
+    expect(prioMitOvPreis.empfehlung.kontaktEmpfohlen).toBe(true);
+    expect(prioMitOvPreis.empfehlung.monatNetto).toBe(89);
+    expect(prioMitOvPreis.empfehlung.posten.some((p) => p.art === "support")).toBe(false);
+
+    /* 4b. Äußeres kontaktEmpfohlen bei 45/2/2 + zahlweise: "jahr" lässt auch begruendung & alternativen unrabattiert */
+    const kontakt45 = tarifEmpfehlen({
+      mitarbeiter: 45,
+      standorte: 2,
+      planer: 2,
+      zahlweise: "jahr",
+      supportStufe: "priority",
+    });
+    expect(kontakt45.empfehlung.kontaktEmpfohlen).toBe(true);
+    expect(kontakt45.empfehlung.monatNetto).toBe(138);
+    expect(kontakt45.empfehlung.begruendung).toContain("138");
+    expect(kontakt45.empfehlung.begruendung).toContain("249");
+    expect(kontakt45.empfehlung.begruendung).toContain("111");
+    const proAltKontakt = kontakt45.alternativen.find((a) => a.grundtarif === "pro");
+    expect(proAltKontakt.monatNetto).toBe(249);
+    expect(proAltKontakt.jahrNetto).toBeNull();
+    expect(proAltKontakt.ersparnisMonatNetto).toBe(111);
 
     /* 5. override.maxMitarbeiter beschneidet höhere Standardtarife nicht pauschal */
     const ovMax = tarifEmpfehlen({

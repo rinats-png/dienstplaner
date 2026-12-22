@@ -715,7 +715,7 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
       hinweis: sup && sup.vorbehalt ? "Leistungsfähigkeit derzeit offen — noch nicht aktiv buchbar." : "Derzeit nicht aktiv buchbar.",
     });
     hinweise.push("Priority-Support ist derzeit noch nicht aktiv buchbar (Leistungsfähigkeit offen) und wurde nicht berechnet.");
-    if (ovSupportKey === "priority") {
+    if (ov) {
       ov = { ...ov };
       delete ov.supportPaket;
       delete ov.supportPreis;
@@ -1185,7 +1185,9 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
   }
   hinweise.push("Unverbindliche Empfehlung — keine automatische Buchung und keine automatische Tarifumstellung.");
 
-  /* Begründung formulieren */
+  const effMonatNetto = kontaktEmpfohlen ? gewaehlt.monatNettoOhneRabatt : gewaehlt.monatNetto;
+
+  /* Begründung formulieren (einheitlich unrabattiert bei äußerem kontaktEmpfohlen!) */
   let begruendung;
   if (erzwingung) {
     begruendung = `Tarif ${gewaehlt.tarifName} wurde per Betreiber-Override vorgegeben.`;
@@ -1197,13 +1199,14 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
     begruendung = `Individual empfohlen (ab ${gewaehlt.tarif.grund} € netto/Monat, Preis auf Anfrage): ${gruende.join(" und ")}.`;
   } else {
     const proAlt = bewertungen.find((b) => b.grundtarif === "pro");
+    const proAltMonat = proAlt ? (kontaktEmpfohlen ? proAlt.monatNettoOhneRabatt : proAlt.monatNetto) : null;
     const zusatzStandorte = Math.max(0, standorte - gewaehlt.tarif.standorteInklusive);
     const zusatzPlanerAnzahl = Math.max(0, planer - gewaehlt.tarif.planerInklusive);
-    if (gewaehlt.grundtarif === "basis" && (zusatzStandorte > 0 || zusatzPlanerAnzahl > 0) && proAlt && gewaehlt.monatNetto < proAlt.monatNetto) {
+    if (gewaehlt.grundtarif === "basis" && (zusatzStandorte > 0 || zusatzPlanerAnzahl > 0) && proAlt && proAltMonat !== null && effMonatNetto < proAltMonat) {
       const teile = [];
       if (zusatzStandorte > 0) teile.push(`${zusatzStandorte} Zusatzstandort${zusatzStandorte === 1 ? "" : "e"}`);
       if (zusatzPlanerAnzahl > 0) teile.push(`${zusatzPlanerAnzahl} Zusatzplaner`);
-      begruendung = `${gewaehlt.tarifName} + ${teile.join(" + ")} (${rundeEuro(gewaehlt.monatNetto)} € netto/Monat) ist günstiger als ${proAlt.tarifName} (${rundeEuro(proAlt.monatNetto)} € netto/Monat) — Ersparnis ${rundeEuro(proAlt.monatNetto - gewaehlt.monatNetto)} €/Monat bei ${mitarbeiter} MA, ${standorte} Standorten und ${planer} Planern.`;
+      begruendung = `${gewaehlt.tarifName} + ${teile.join(" + ")} (${rundeEuro(effMonatNetto)} € netto/Monat) ist günstiger als ${proAlt.tarifName} (${rundeEuro(proAltMonat)} € netto/Monat) — Ersparnis ${rundeEuro(proAltMonat - effMonatNetto)} €/Monat bei ${mitarbeiter} MA, ${standorte} Standorten und ${planer} Planern.`;
     } else if (gewaehlt.grundtarif === "pro" && mitarbeiter <= (tarifVon(v, "basis").maxMitarbeiter || 0) && benoetigteFunktionen.length > 0) {
       begruendung = `${gewaehlt.tarifName} empfohlen, da angeforderte Funktionen (${benoetigteFunktionen.join(", ")}) über den Basis-Umfang hinausgehen.`;
     } else {
@@ -1212,13 +1215,15 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
     }
   }
 
-  /* Alternativen berechnen (mit Ersparnis gegenüber teureren Optionen) */
+  /* Alternativen berechnen (bei äußerem kontaktEmpfohlen durchgängig ohne Rabatt / ohne jahrNetto) */
   const alternativen = bewertungen
     .filter((b) => b.grundtarif !== gewaehlt.grundtarif)
     .map((b) => {
+      const altMonat = kontaktEmpfohlen ? b.monatNettoOhneRabatt : b.monatNetto;
+      const altJahr = kontaktEmpfohlen ? null : b.jahrNetto;
       let ersparnisMonatNetto = null;
       if (b.zulaessig) {
-        ersparnisMonatNetto = (zuCent(b.monatNetto) - zuCent(gewaehlt.monatNetto)) / 100;
+        ersparnisMonatNetto = (zuCent(altMonat) - zuCent(effMonatNetto)) / 100;
       }
       return {
         grundtarif: b.grundtarif,
@@ -1226,9 +1231,9 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
         abPreis: b.abPreis,
         zulaessig: b.zulaessig,
         grundNichtZulaessig: b.grundNichtZulaessig,
-        monatNetto: b.monatNetto,
+        monatNetto: altMonat,
         monatNettoOhneRabatt: b.monatNettoOhneRabatt,
-        jahrNetto: b.jahrNetto,
+        jahrNetto: altJahr,
         ersparnisMonatNetto,
         kontaktEmpfohlen: b.kontaktEmpfohlen,
         inklusivPakete: b.inklusivPakete,
@@ -1246,8 +1251,6 @@ export function tarifEmpfehlen(eingabe = {}, opts = {}) {
       if (a.kontaktEmpfohlen !== b.kontaktEmpfohlen) return a.kontaktEmpfohlen ? 1 : -1;
       return zuCent(a.monatNetto) - zuCent(b.monatNetto);
     });
-
-  const effMonatNetto = kontaktEmpfohlen ? gewaehlt.monatNettoOhneRabatt : gewaehlt.monatNetto;
 
   const empfehlung = {
     grundtarif: gewaehlt.grundtarif,
