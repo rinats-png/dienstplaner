@@ -196,11 +196,11 @@ describe("W210 Vertragsmodell: Unversehrtheit und Trennung", () => {
     expect(buchung).toBeLessThan(a);
     /* Nr. 67 (13.12.2026): die gesperrte Selbstbuchung liest den Vertragsstand ebenfalls genau einmal und schreibt ihn nie. */
     const selbst = q.slice(buchung, a);
-    expect(selbst.match(/vertragLesen\(store, s\.bestand, betriebS\)/g)).toHaveLength(1);
+    expect(selbst.match(/vertragLesen\(store, s\.bestand, betriebS, \{ mitAnker: true \}\)/g)).toHaveLength(1);
     expect(selbst).not.toMatch(/vertragSchreiben|vertragAnlegen|statusWechseln|vertraegeAuflisten/);
     const annahme = q.slice(n, buchung);
     // W46/W47: GET (!schreibtU) und POST (unter Raumsperre) lesen je genau einmal, schließen sich aus und schreiben nie.
-    expect(annahme.match(/vertragLesen\(store, s\.bestand, betriebU\)/g)).toHaveLength(2);
+    expect(annahme.match(/vertragLesen\(store, s\.bestand, betriebU, \{ mitAnker: true \}\)/g)).toHaveLength(2);
     expect(annahme).not.toMatch(/vertragsstatus|vertragSchreiben|vertragAnlegen|statusWechseln|vertraegeAuflisten|bestandSchreiben\(/);
     const rest = (q.slice(0, n) + q.slice(b)).split("\n").filter((z) => !(/^import /.test(z) && /vertragsstatus/.test(z))).join("\n");
     expect(rest).not.toMatch(/vertragsstatus|vertragLesen|vertragSchreiben|vertragAnlegen|statusWechseln|vertragFolge|vertraegeAuflisten/);

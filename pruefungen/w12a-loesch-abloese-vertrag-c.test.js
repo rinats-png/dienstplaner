@@ -167,6 +167,7 @@ afterEach(async () => {
   KB.zustandRuecksprungSetzen(0);
   await laden().delete(RRA.REGISTER_SCHLUESSEL).catch(() => {});
   for (const b of (await laden().list({ prefix: "vertrag:" })).blobs) await laden().delete(b.key);
+  await rm(path.join(zustand, VA.VERTRAG_ANKER_DATEI), { force: true });
 });
 
 afterAll(async () => {
@@ -423,7 +424,7 @@ describe("W12-A 4. vertragsdaten", () => {
     expect(detail.status).toBe(200);
     expect(detail.vertrag.historie).toHaveLength(4);
     expect(detail.folge.loeschung).toBe(false);
-    expect(VS.vertragPruefen((await VA.vertragLesen(laden(), raumOk, "m1")).vertrag).ok).toBe(true);
+    expect(VS.vertragPruefen((await VA.vertragLesen(laden(), raumOk, "m1", { mitAnker: true })).vertrag).ok).toBe(true);
 
     const quelle = readFileSync(path.join(import.meta.dirname, "..", "src/ansichten/lohnfreigabe-freigaben.jsx"), "utf8");
     expect(quelle).toMatch(/await detailNachladen\(r\.vertrag\)/);

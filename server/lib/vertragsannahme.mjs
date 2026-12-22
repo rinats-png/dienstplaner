@@ -134,7 +134,11 @@ export function kuendigungZuruecknehmen(kette, { person, am, heute, vertrag, ver
 
 /** Kündigungserklärung zum laufenden Vertrag. `wirksamZum` aus der Laufzeit (ohne Kündigungsfrist) oder null. */
 export function kuendigen(kette, { person, am, heute, vertrag, jahresAb, vertretungsberechtigt }) {
-  if (!vertrag || vertrag.status !== "aktiv")
+  if (!vertrag)
+    return absage("KEIN_LAUFENDER_VERTRAG", "Für diesen Betrieb ist kein laufender, ungekündigter Vertrag erfasst.");
+  if (!vertragPruefen(vertrag).ok)
+    return absage("VERTRAG_UNGUELTIG", "Der Vertragsdatensatz ist nicht unversehrt.", 503);
+  if (vertrag.status !== "aktiv")
     return absage("KEIN_LAUFENDER_VERTRAG", "Für diesen Betrieb ist kein laufender, ungekündigter Vertrag erfasst.");
   if (vertretungsberechtigt !== true) return ERKLAERUNG_FEHLT();
   /* Offen ist eine frühere Erklärung, solange ihr Ende nicht vorbei ist und der Betreiber sie nicht danach zurückgenommen hat.

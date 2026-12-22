@@ -49,6 +49,7 @@ afterEach(async () => {
   delete process.env.CENTRIC_VERTRAGSDATEN;
   vi.setSystemTime(new Date(JETZT));
   for (const b of (await laden().list({ prefix: "vertrag:" })).blobs) await laden().delete(b.key);
+  await rm(path.join(zustand, VA.VERTRAG_ANKER_DATEI), { force: true });
 });
 
 let nr = 0;
@@ -126,7 +127,7 @@ describe("W215 Vertragsdaten: Lesen und Schreiben", () => {
     expect(e.vertrag.historie).toHaveLength(1);
     expect(e.folge.loeschung).toBe(false);
     expect(e.folge.hinweis).toMatch(/S-9/);
-    expect(VS.vertragPruefen((await VA.vertragLesen(laden(), "w215-r", "m1")).vertrag).ok).toBe(true);
+    expect(VS.vertragPruefen((await VA.vertragLesen(laden(), "w215-r", "m1", { mitAnker: true })).vertrag).ok).toBe(true);
   });
   it("V4 Angaben zuerst, Code danach: Fehler in den Angaben verbrauchen keinen Code; ohne Code oder mit altem Code kein Schreiben", async () => {
     an(); await raumAnlegen("w215-r");

@@ -18,9 +18,19 @@ const HEX64 = /^[0-9a-f]{64}$/;
 const ANKER_BEKANNT = new Set(["fassung", "id", "ids", "vertraege", "aktualisiert", "siegel"]);
 const zufall = () => randomBytes(16).toString("hex");
 const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const pfefferVorhanden = (p) => typeof p === "string" && p.trim() !== "";
 const pfefferJetzt = (p) => (p === undefined ? process.env.CENTRIC_PFEFFER || "" : p);
 const ankerSiegelSchluessel = (pfeffer) => createHash("sha256").update(`centric-vertragsstatus-anker-v1:${pfefferJetzt(pfeffer)}`).digest();
 const kennungsSchluessel = (pfeffer) => createHash("sha256").update(`centric-vertragsstatus-kennung-v1:${pfefferJetzt(pfeffer)}`).digest();
+
+function umgebungsPfefferPruefen(opt = {}) {
+  const explizitPfad = (typeof opt.ankerPfad === "string" && opt.ankerPfad.trim())
+    || (typeof opt.zustandVerz === "string" && opt.zustandVerz.trim());
+  const umgebungZustand = typeof process.env.CENTRIC_ZUSTAND === "string" && process.env.CENTRIC_ZUSTAND.trim() !== "";
+  if (!explizitPfad && umgebungZustand && !pfefferVorhanden(opt.pfeffer === undefined ? process.env.CENTRIC_PFEFFER : opt.pfeffer)) {
+    throw new VertragAnkerFehler("Vertragsstatus-Anker nicht prüfbar (CENTRIC_PFEFFER fehlt oder ist leer bei gesetztem CENTRIC_ZUSTAND).");
+  }
+}
 
 export const VERTRAG_ANKER_DATEI = "vertragsstatus-anker.json";
 export const VERTRAG_ANKER_FORMAT = 1;
@@ -103,11 +113,12 @@ export function vertragAnkerPruefen(vertrag, anker, { pfeffer } = {}) {
   return { ok: true };
 }
 
-/** @param {{ankerPfad?: string, zustandVerz?: string}} [opt] */
-export async function vertragAnkerPfad({ ankerPfad, zustandVerz } = {}) {
+/** @param {{ankerPfad?: string, zustandVerz?: string, pfeffer?: string}} [opt] */
+export async function vertragAnkerPfad({ ankerPfad, zustandVerz, pfeffer } = {}) {
   if (typeof ankerPfad === "string" && ankerPfad.trim()) return path.resolve(ankerPfad);
   if (typeof zustandVerz === "string" && zustandVerz.trim()) return path.join(path.resolve(zustandVerz), VERTRAG_ANKER_DATEI);
   if (typeof process.env.CENTRIC_ZUSTAND === "string" && process.env.CENTRIC_ZUSTAND.trim()) {
+    umgebungsPfefferPruefen({ ankerPfad, zustandVerz, pfeffer });
     const { zustandsVerzeichnis } = await import("./schluesselepoche.mjs");
     try { return path.join(zustandsVerzeichnis(), VERTRAG_ANKER_DATEI); }
     catch (e) { throw new VertragAnkerFehler(/** @type {Error} */ (e).message); }
@@ -300,7 +311,7 @@ export async function vertraegeAuflisten(store, opt = {}) {
     try { roh = await store.get(b.key, { type: "json" }); } catch { /* unlesbar */ }
     const g = roh && vertragPruefen(roh).ok === true && b.key === vertragSchluessel(roh.raum, roh.mandantId);
     if (!g) { unlesbar++; continue; }
-    if (pruefeAnker && ziel) {
+    if (pruefeAnker && (ankerFehler || ziel)) {
       if (ankerFehler || !vertragAnkerPruefen(roh, anker, { pfeffer: opt.pfeffer }).ok) { unlesbar++; continue; }
     }
     vertraege.push({ raum: roh.raum, mandantId: roh.mandantId, status: roh.status });

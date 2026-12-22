@@ -49,6 +49,7 @@ afterEach(async () => {
   VM.unterlagenFuerPruefungen(null);
   vi.setSystemTime(new Date(JETZT));
   for (const b of (await laden().list({ prefix: "vertrag" })).blobs) await laden().delete(b.key);
+  await rm(path.join(zustand, VA.VERTRAG_ANKER_DATEI), { force: true });
 });
 
 let nr = 0;
@@ -140,12 +141,12 @@ describe("Nr. 75 Vertragsunterlagen", () => {
     expect((await senden(t, kuendigen)).code).toBe("KEIN_LAUFENDER_VERTRAG");
     let v = VS.vertragAnlegen({ raum: "va-r", mandantId: "m1", heute: "2026-11-01", durch: "betreiber-x" }).vertrag;
     v = VS.statusWechseln(v, { nach: "aktiv", am: "2026-11-01", heute: "2026-11-01", durch: "betreiber-x", vertragsbeginn: "2026-11-01" }).vertrag;
-    await VA.vertragSchreiben(laden(), v);
+    await VA.vertragSchreiben(laden(), v, { mitAnker: true });
     const r = await senden(t, kuendigen);
     expect(r.status, r.roh).toBe(200);
     expect(r.historie[0]).toMatchObject({ art: "kuendigung", wirksamZum: "2026-12-31" });
     expect((await senden(t, kuendigen)).code).toBe("SCHON_GEKUENDIGT");
-    expect((await VA.vertragLesen(laden(), "va-r", "m1")).vertrag.status).toBe("aktiv");
+    expect((await VA.vertragLesen(laden(), "va-r", "m1", { mitAnker: true })).vertrag.status).toBe("aktiv");
     const b = await betreiber("va-r");
     const e = await anfrage("/api/vertraege?raum=va-r&mandantId=m1", { methode: "GET", token: b.t });
     expect(e.erklaerungen).toEqual([{ nr: 1, art: "kuendigung", am: r.historie[0].am, fassung: null, wirksamZum: "2026-12-31" }]);
@@ -166,7 +167,7 @@ describe("Nr. 75 Vertragsunterlagen", () => {
     const t = await leitung("va-r");
     let v = VS.vertragAnlegen({ raum: "va-r", mandantId: "m1", heute: "2026-11-01", durch: "betreiber-x" }).vertrag;
     v = VS.statusWechseln(v, { nach: "aktiv", am: "2026-11-01", heute: "2026-11-01", durch: "betreiber-x", vertragsbeginn: "2026-11-01" }).vertrag;
-    await VA.vertragSchreiben(laden(), v);
+    await VA.vertragSchreiben(laden(), v, { mitAnker: true });
     const vor = await holen(t);
     expect(vor.status).toBe(200);
     expect(vor.vertrag).toEqual({
@@ -186,7 +187,7 @@ describe("Nr. 75 Vertragsunterlagen", () => {
     const t = await leitung("va-r");
     let v = VS.vertragAnlegen({ raum: "va-r", mandantId: "m1", heute: "2026-11-01", durch: "betreiber-x" }).vertrag;
     v = VS.statusWechseln(v, { nach: "aktiv", am: "2026-11-01", heute: "2026-11-01", durch: "betreiber-x", vertragsbeginn: "2026-11-01" }).vertrag;
-    await VA.vertragSchreiben(laden(), v);
+    await VA.vertragSchreiben(laden(), v, { mitAnker: true });
 
     // Ohne offene Kündigung: 409
     const ohne = await senden(t, zuruecknehmen);
@@ -215,7 +216,7 @@ describe("Nr. 75 Vertragsunterlagen", () => {
       status: "aktiv", kuendigungMoeglich: true, ruecknahmeMoeglich: false, kuendigungZum: "2026-12-31", kuendigungGrund: null, offeneKuendigung: false, offeneKuendigungZum: null,
     });
     expect(VM.kettePruefen(r1.historie)).toBe(true);
-    expect((await VA.vertragLesen(laden(), "va-r", "m1")).vertrag.status).toBe("aktiv");
+    expect((await VA.vertragLesen(laden(), "va-r", "m1", { mitAnker: true })).vertrag.status).toBe("aktiv");
 
     // Zweite Rücknahme ohne offene Kündigung: 409
     const r2 = await senden(t, zuruecknehmen);
