@@ -120,34 +120,17 @@ const textKurz = (w, max = 120) => {
 };
 
 /* --------------------------------------------------------------------------
-   Prozessinterne Sperren (Träger + Vorgangsbuch)
+   Prozessinterne Serialisierung (Register, Fälle & externes Vorgangsbuch)
+   Eine gemeinsame Kette verhindert In-Process-TOCTOU-Races und Deadlocks.
    -------------------------------------------------------------------------- */
 
-/** @type {Map<string, Promise<any>>} */
-const traegerSperren = new Map();
-function unterTraegerSperre(id, arbeit) {
-  return vorgang(async () => {
-    const vorher = traegerSperren.get(id) || Promise.resolve();
-    /** @type {(v?: any) => void} */
-    let frei = () => {};
-    const meins = new Promise((r) => { frei = r; });
-    const kette = vorher.then(() => meins);
-    traegerSperren.set(id, kette);
-    await vorher;
-    try {
-      return await arbeit();
-    } finally {
-      frei();
-      if (traegerSperren.get(id) === kette) traegerSperren.delete(id);
-    }
-  });
-}
-
-let buchKette = Promise.resolve();
-function unterBuchSperre(arbeit) {
+/** @type {Promise<any>} */
+let wr4Kette = Promise.resolve();
+/** @template T @param {() => Promise<T>} arbeit @returns {Promise<T>} */
+function unterWr4Sperre(arbeit) {
   return vorgang(() => {
-    const lauf = buchKette.then(arbeit, arbeit);
-    buchKette = lauf.then(() => undefined, () => undefined);
+    const lauf = wr4Kette.then(arbeit, arbeit);
+    wr4Kette = lauf.then(() => undefined, () => undefined);
     return lauf;
   });
 }
@@ -166,11 +149,7 @@ async function buchVerzeichnis(verz) {
   return verz || zustandsVerzeichnis();
 }
 
-/**
- * Liest und prüft das gesamte HMAC-verkettete WR-4-Vorgangsbuch.
- * Fehlt die Datei: leere Liste. Manipuliert oder unlesbar: `{ ok: false, grund }`.
- */
-export async function wr4BuchLesen({ verz = undefined } = {}) {
+async function wr4BuchLesenIntern({ verz = undefined } = {}) {
   let roh;
   try {
     const d = await buchVerzeichnis(verz);
@@ -204,42 +183,52 @@ export async function wr4BuchLesen({ verz = undefined } = {}) {
   return { ok: true, eintraege };
 }
 
-/** Hängt einen Eintrag fälschungssicher (append + fsync) an das WR-4-Vorgangsbuch an. */
-export async function wr4BuchSchreiben(eintrag, { verz = undefined } = {}) {
-  return unterBuchSperre(async () => {
-    const d = await buchVerzeichnis(verz);
-    const lesen = await wr4BuchLesen({ verz: d });
-    if (!lesen.ok) return { ok: false, grund: lesen.grund };
-    const bisher = lesen.eintraege;
-    const rest = {
-      v: 1,
-      nr: bisher.length + 1,
-      zeit: new Date(Number.isFinite(eintrag.zeitMs) ? eintrag.zeitMs : Date.now()).toISOString(),
-      ereignis: String(eintrag.ereignis || ""),
-      ...(eintrag.fallId ? { fallId: String(eintrag.fallId) } : {}),
-      ...(eintrag.vpId ? { vpId: String(eintrag.vpId) } : {}),
-      ...(eintrag.traegerId ? { traegerId: String(eintrag.traegerId) } : {}),
-      ...(eintrag.aktenzeichen ? { aktenzeichen: String(eintrag.aktenzeichen) } : {}),
-      ...(eintrag.verfahren ? { verfahren: String(eintrag.verfahren) } : {}),
-      ...(eintrag.akteur ? { akteur: textKurz(eintrag.akteur, 64) } : {}),
-      ...(eintrag.grund ? { grund: textKurz(eintrag.grund, 120) } : {}),
-      vor: bisher.length ? bisher[bisher.length - 1].hmac : "",
-    };
-    const komplett = { ...rest, hmac: buchSiegel(rest) };
+/**
+ * Liest und prüft das gesamte HMAC-verkettete WR-4-Vorgangsbuch.
+ * Fehlt die Datei: leere Liste. Manipuliert oder unlesbar: `{ ok: false, grund }`.
+ */
+export function wr4BuchLesen({ verz = undefined } = {}) {
+  return unterWr4Sperre(() => wr4BuchLesenIntern({ verz }));
+}
+
+async function wr4BuchSchreibenIntern(eintrag, { verz = undefined } = {}) {
+  const d = await buchVerzeichnis(verz);
+  const lesen = await wr4BuchLesenIntern({ verz: d });
+  if (!lesen.ok) return { ok: false, grund: lesen.grund };
+  const bisher = lesen.eintraege;
+  const rest = {
+    v: 1,
+    nr: bisher.length + 1,
+    zeit: new Date(Number.isFinite(eintrag.zeitMs) ? eintrag.zeitMs : Date.now()).toISOString(),
+    ereignis: String(eintrag.ereignis || ""),
+    ...(eintrag.fallId ? { fallId: String(eintrag.fallId) } : {}),
+    ...(eintrag.vpId ? { vpId: String(eintrag.vpId) } : {}),
+    ...(eintrag.traegerId ? { traegerId: String(eintrag.traegerId) } : {}),
+    ...(eintrag.aktenzeichen ? { aktenzeichen: String(eintrag.aktenzeichen) } : {}),
+    ...(eintrag.verfahren ? { verfahren: String(eintrag.verfahren) } : {}),
+    ...(eintrag.akteur ? { akteur: textKurz(eintrag.akteur, 64) } : {}),
+    ...(eintrag.grund ? { grund: textKurz(eintrag.grund, 120) } : {}),
+    vor: bisher.length ? bisher[bisher.length - 1].hmac : "",
+  };
+  const komplett = { ...rest, hmac: buchSiegel(rest) };
+  try {
+    await mkdir(d, { recursive: true, mode: 0o700 });
+    const fh = await open(path.join(d, WR4_VORGANGSBUCH), "a", 0o600);
     try {
-      await mkdir(d, { recursive: true, mode: 0o700 });
-      const fh = await open(path.join(d, WR4_VORGANGSBUCH), "a", 0o600);
-      try {
-        await fh.writeFile(`${JSON.stringify(komplett)}\n`);
-        await fh.sync();
-      } finally {
-        await fh.close();
-      }
-      return { ok: true, eintrag: komplett };
-    } catch {
-      return { ok: false, grund: "WR-4-Vorgangsbuch ist nicht schreibbar." };
+      await fh.writeFile(`${JSON.stringify(komplett)}\n`);
+      await fh.sync();
+    } finally {
+      await fh.close();
     }
-  });
+    return { ok: true, eintrag: komplett };
+  } catch {
+    return { ok: false, grund: "WR-4-Vorgangsbuch ist nicht schreibbar." };
+  }
+}
+
+/** Hängt einen Eintrag fälschungssicher (append + fsync) an das WR-4-Vorgangsbuch an. */
+export function wr4BuchSchreiben(eintrag, { verz = undefined } = {}) {
+  return unterWr4Sperre(() => wr4BuchSchreibenIntern(eintrag, { verz }));
 }
 
 /* --------------------------------------------------------------------------
@@ -314,39 +303,44 @@ export async function wr4VertrauenspersonHinterlegen({
   if (!verfahren) {
     return { ok: false, grund: "Unzulässige Verifikationsart (kein E-Mail-only, kein SMS, kein Mastercode)." };
   }
+  if (von === pId) {
+    return { ok: false, grund: "Vier-Augen-Verstoß: Eine Person darf sich nicht selbst als Vertrauensperson hinterlegen." };
+  }
   if (traeger) {
     if (String(traeger.personId) === pId || gleichFest(String(traeger.zugangKennung || ""), zK) || gleichFest(String(traeger.faktorKennung || ""), fId)) {
       return { ok: false, grund: "Vier-Augen-Verstoß: Vertrauensperson muss vom Träger und dessen Zugängen/Faktoren verschieden sein." };
     }
   }
-  const vpId = `vp-${randomBytes(8).toString("hex")}`;
-  const buch = await wr4BuchSchreiben({
-    zeitMs: ms,
-    ereignis: "vp-hinterlegt",
-    vpId,
-    verfahren,
-    akteur: von,
-  }, { verz });
-  if (!buch.ok) return { ok: false, grund: buch.grund };
+  return unterWr4Sperre(async () => {
+    const vpId = `vp-${randomBytes(8).toString("hex")}`;
+    const buch = await wr4BuchSchreibenIntern({
+      zeitMs: ms,
+      ereignis: "vp-hinterlegt",
+      vpId,
+      verfahren,
+      akteur: von,
+    }, { verz });
+    if (!buch.ok) return { ok: false, grund: buch.grund };
 
-  const eintrag = {
-    id: vpId,
-    personId: pId,
-    zugangKennung: zK,
-    faktorId: fId,
-    verifikationsArt: verfahren,
-    hinterlegtVon: von,
-    hinterlegtAm: new Date(ms).toISOString(),
-    wirksamAbMs: Number(ms),
-    status: "aktiv",
-    widerrufenAm: null,
-    widerrufenVon: null,
-    widerrufGrund: null,
-    notiz: notiz ? textKurz(notiz, 120) : null,
-  };
-  const alt = await registerLesenIntern(store);
-  await registerSchreibenIntern(store, [...alt, eintrag]);
-  return { ok: true, id: vpId, wirksamAbMs: eintrag.wirksamAbMs, verifikationsArt: verfahren };
+    const eintrag = {
+      id: vpId,
+      personId: pId,
+      zugangKennung: zK,
+      faktorId: fId,
+      verifikationsArt: verfahren,
+      hinterlegtVon: von,
+      hinterlegtAm: new Date(ms).toISOString(),
+      wirksamAbMs: Number(ms),
+      status: "aktiv",
+      widerrufenAm: null,
+      widerrufenVon: null,
+      widerrufGrund: null,
+      notiz: notiz ? textKurz(notiz, 120) : null,
+    };
+    const alt = await registerLesenIntern(store);
+    await registerSchreibenIntern(store, [...alt, eintrag]);
+    return { ok: true, id: vpId, wirksamAbMs: eintrag.wirksamAbMs, verifikationsArt: verfahren };
+  });
 }
 
 /**
@@ -367,54 +361,56 @@ export async function wr4VertrauenspersonWiderrufen({
   }
   const von = textKurz(widerrufenVon, 80) || "unbekannt";
   const g = textKurz(grund, 120) || "widerrufen";
-  const alt = await registerLesenIntern(store);
-  const idx = alt.findIndex((e) => e.id === vpId);
-  if (idx < 0) return { ok: false, grund: "Unbekannte Vertrauensperson." };
+  return unterWr4Sperre(async () => {
+    const alt = await registerLesenIntern(store);
+    const idx = alt.findIndex((e) => e.id === vpId);
+    if (idx < 0) return { ok: false, grund: "Unbekannte Vertrauensperson." };
 
-  const buch = await wr4BuchSchreiben({
-    zeitMs: ms,
-    ereignis: "vp-widerrufen",
-    vpId,
-    akteur: von,
-    grund: g,
-  }, { verz });
-  if (!buch.ok) return { ok: false, grund: buch.grund };
+    const buch = await wr4BuchSchreibenIntern({
+      zeitMs: ms,
+      ereignis: "vp-widerrufen",
+      vpId,
+      akteur: von,
+      grund: g,
+    }, { verz });
+    if (!buch.ok) return { ok: false, grund: buch.grund };
 
-  const aktualisiert = alt.map((e, i) => (i === idx
-    ? { ...e, status: "widerrufen", widerrufenAm: new Date(ms).toISOString(), widerrufenVon: von, widerrufGrund: g }
-    : e));
-  await registerSchreibenIntern(store, aktualisiert);
+    const aktualisiert = alt.map((e, i) => (i === idx
+      ? { ...e, status: "widerrufen", widerrufenAm: new Date(ms).toISOString(), widerrufenVon: von, widerrufGrund: g }
+      : e));
+    await registerSchreibenIntern(store, aktualisiert);
 
-  /* Alle laufenden Fälle dieser Vertrauensperson sofort widerrufen (Token entfernen). */
-  let widerrufeneFaelle = 0;
-  try {
-    const { blobs } = await store.list({ prefix: "betreiber-wr4:fall:" });
-    for (const b of blobs) {
-      const f = await store.get(b.key, { type: "json" });
-      if (!f || !LAUFEND.includes(f.stand)) continue;
-      if (f.freigabe && f.freigabe.vpId === vpId) {
-        await store.setJSON(b.key, {
-          ...f,
-          stand: "widerrufen",
-          token: null,
-          widerrufenAm: new Date(ms).toISOString(),
-          widerrufenVon: von,
-          widerrufGrund: "vp-widerrufen",
-        });
-        await wr4BuchSchreiben({
-          zeitMs: ms,
-          ereignis: "fall-widerrufen",
-          fallId: f.fallId,
-          vpId,
-          akteur: von,
-          grund: "vp-widerrufen",
-        }, { verz });
-        widerrufeneFaelle += 1;
+    /* Alle laufenden Fälle dieser Vertrauensperson sofort widerrufen (Token entfernen). */
+    let widerrufeneFaelle = 0;
+    try {
+      const { blobs } = await store.list({ prefix: "betreiber-wr4:fall:" });
+      for (const b of blobs) {
+        const f = await store.get(b.key, { type: "json" });
+        if (!f || !LAUFEND.includes(f.stand)) continue;
+        if (f.freigabe && f.freigabe.vpId === vpId) {
+          await store.setJSON(b.key, {
+            ...f,
+            stand: "widerrufen",
+            token: null,
+            widerrufenAm: new Date(ms).toISOString(),
+            widerrufenVon: von,
+            widerrufGrund: "vp-widerrufen",
+          });
+          await wr4BuchSchreibenIntern({
+            zeitMs: ms,
+            ereignis: "fall-widerrufen",
+            fallId: f.fallId,
+            vpId,
+            akteur: von,
+            grund: "vp-widerrufen",
+          }, { verz });
+          widerrufeneFaelle += 1;
+        }
       }
-    }
-  } catch { /* das externe Buch hält vp-widerrufen bereits dauerhaft fest! */ }
+    } catch { /* das externe Buch hält vp-widerrufen bereits dauerhaft fest! */ }
 
-  return { ok: true, vpId, widerrufeneFaelle };
+    return { ok: true, vpId, widerrufeneFaelle };
+  });
 }
 
 /* --------------------------------------------------------------------------
@@ -428,7 +424,8 @@ export function wr4WirksamerStand(fall, ms, ep) {
   if (!fall || typeof fall !== "object" || typeof fall.stand !== "string") return "abgelaufen";
   if (ENDZUSTAENDE.includes(fall.stand)) return fall.stand;
   if (!LAUFEND.includes(fall.stand)) return "abgelaufen";
-  if (ep && ep.gebunden && (!ep.epoche || fall.epoche !== ep.epoche)) return "abgelaufen";
+  if (fall.epocheGebunden === true && (!ep || !ep.gebunden)) return "abgelaufen";
+  if (ep && ep.gebunden && (!ep.epoche || !fall.epocheGebunden || fall.epoche !== ep.epoche)) return "abgelaufen";
   if (!innerhalb(fall.eroeffnetMs, WR4_ANTRAG_FRIST_MS, ms)) return "abgelaufen";
   if (fall.stand === "freigegeben") {
     if (!fall.token || !innerhalb(fall.token.ausgestelltMs, WR4_TOKEN_FRIST_MS, ms) || !(ms < fall.token.bisMs)) {
@@ -481,20 +478,19 @@ export async function wr4FallEroeffnen({
   }
   const t = traegerPruefen(traeger);
   if (!t) return { ok: false, grund: "Unvollständige Trägerangaben." };
-  const register = await registerLesenIntern(store);
-  const aktiveVp = register.filter((v) => v.status === "aktiv");
-  if (aktiveVp.length === 0) {
-    return { ok: false, grund: "Keine aktive Vertrauensperson hinterlegt — Betreiber-Wiederherstellung bleibt gesperrt." };
-  }
-  const ep = await faktorEpoche();
-  if (ep.gebunden && !ep.epoche) {
-    return { ok: false, grund: "Schlüsselepoche nicht feststellbar — fail-closed Abbruch." };
-  }
-
-  return unterTraegerSperre(t.id, async () => {
+  return unterWr4Sperre(async () => {
+    const register = await registerLesenIntern(store);
+    const aktiveVp = register.filter((v) => v.status === "aktiv");
+    if (aktiveVp.length === 0) {
+      return { ok: false, grund: "Keine aktive Vertrauensperson hinterlegt — Betreiber-Wiederherstellung bleibt gesperrt." };
+    }
+    const ep = await faktorEpoche();
+    if (ep.gebunden && !ep.epoche) {
+      return { ok: false, grund: "Schlüsselepoche nicht feststellbar — fail-closed Abbruch." };
+    }
     const fallId = wr4FallKennungNeu();
     const bisMs = ms + WR4_ANTRAG_FRIST_MS;
-    const buch = await wr4BuchSchreiben({
+    const buch = await wr4BuchSchreibenIntern({
       zeitMs: ms,
       ereignis: "fall-eroeffnet",
       fallId,
@@ -555,24 +551,20 @@ export async function wr4FallFreigeben({
     return { ok: false, grund: "Gültiges Aktenzeichen der Identitätsprüfung ist Pflicht." };
   }
 
-  const buchStand = await wr4BuchLesen({ verz });
-  if (!buchStand.ok) return { ok: false, grund: buchStand.grund };
-  if (buchStand.eintraege.some((e) => e.ereignis === "vp-widerrufen" && e.vpId === vpId)) {
-    return { ok: false, grund: "Diese Vertrauensperson wurde widerrufen." };
-  }
-
-  const roh = await store.get(FALL_KEY(fKey), { type: "json" });
-  if (!roh || roh.fallId !== fKey || !roh.traeger) return { ok: false, grund: "Fall nicht gefunden." };
-
-  return unterTraegerSperre(roh.traeger.id, async () => {
+  return unterWr4Sperre(async () => {
+    const buchStand = await wr4BuchLesenIntern({ verz });
+    if (!buchStand.ok) return { ok: false, grund: buchStand.grund };
+    if (buchStand.eintraege.some((e) => e.ereignis === "vp-widerrufen" && e.vpId === vpId)) {
+      return { ok: false, grund: "Diese Vertrauensperson wurde widerrufen." };
+    }
     const fall = await store.get(FALL_KEY(fKey), { type: "json" });
-    if (!fall || fall.fallId !== fKey) return { ok: false, grund: "Fall nicht gefunden." };
+    if (!fall || fall.fallId !== fKey || !fall.traeger) return { ok: false, grund: "Fall nicht gefunden." };
     const ep = await faktorEpoche();
     const stand = wr4WirksamerStand(fall, ms, ep);
     if (stand !== "offen") {
       if (stand === "abgelaufen" && LAUFEND.includes(fall.stand)) {
         await store.setJSON(FALL_KEY(fKey), { ...fall, stand: "abgelaufen", token: null });
-        await wr4BuchSchreiben({ zeitMs: ms, ereignis: "fall-abgelaufen", fallId: fKey }, { verz });
+        await wr4BuchSchreibenIntern({ zeitMs: ms, ereignis: "fall-abgelaufen", fallId: fKey }, { verz });
       }
       return { ok: false, grund: `Fall kann nicht freigegeben werden (Stand: ${stand}).` };
     }
@@ -589,7 +581,7 @@ export async function wr4FallFreigeben({
     const tokenBisMs = Math.min(ms + WR4_TOKEN_FRIST_MS, fall.eroeffnetMs + WR4_ANTRAG_FRIST_MS);
     const hash = wr4TokenHash(fKey, fall.traeger.id, fall.traeger.faktorKennung, token);
 
-    const buch = await wr4BuchSchreiben({
+    const buch = await wr4BuchSchreibenIntern({
       zeitMs: ms,
       ereignis: "fall-freigegeben",
       fallId: fKey,
@@ -632,16 +624,13 @@ export async function wr4FallZurueckziehen({
 }) {
   const fKey = wr4FallKennungLesen(fallId);
   if (!fKey) return { ok: false, grund: "Ungültige Fallkennung." };
-  const roh = await store.get(FALL_KEY(fKey), { type: "json" });
-  if (!roh || roh.fallId !== fKey || !roh.traeger) return { ok: false, grund: "Fall nicht gefunden." };
-
-  return unterTraegerSperre(roh.traeger.id, async () => {
+  return unterWr4Sperre(async () => {
     const fall = await store.get(FALL_KEY(fKey), { type: "json" });
-    if (!fall || fall.fallId !== fKey) return { ok: false, grund: "Fall nicht gefunden." };
+    if (!fall || fall.fallId !== fKey || !fall.traeger) return { ok: false, grund: "Fall nicht gefunden." };
     if (ENDZUSTAENDE.includes(fall.stand)) {
       return { ok: false, grund: `Fall ist bereits abgeschlossen (${fall.stand}).` };
     }
-    const buch = await wr4BuchSchreiben({
+    const buch = await wr4BuchSchreibenIntern({
       zeitMs: ms,
       ereignis: "fall-widerrufen",
       fallId: fKey,
@@ -664,8 +653,9 @@ export async function wr4FallZurueckziehen({
 
 /**
  * Prüft die WR-4-Zweitfreigabe vor dem Offline-Zurücksetzen eines Betreiber-2FA-Faktors.
- * Gibt bei Erfolg `{ ok: true, fallId, vpId, beginnVermerkt: true }` zurück und schreibt
+ * Gibt bei Erfolg `{ ok: true, fallId, vpId }` zurück und schreibt
  * zweiphasig `fall-eingeloest-beginn` ins externe Buch (Anti-Replay auch nach Backup-Rollback!).
+ * @returns {Promise<{ok: boolean, fallId?: string, vpId?: string, grund?: string}>}
  */
 export async function wr4FreigabePruefenUndVormerken({
   store,
@@ -695,22 +685,22 @@ export async function wr4FreigabePruefenUndVormerken({
     return { ok: false, grund: "Unvollständige Trägerangaben" };
   }
 
-  const buchStand = await wr4BuchLesen({ verz });
-  if (!buchStand.ok) {
-    return { ok: false, grund: buchStand.grund };
-  }
-  if (buchStand.eintraege.some((e) =>
-    e.fallId === fKey
-    && ["fall-eingeloest-beginn", "fall-eingeloest", "fall-widerrufen", "fall-abgelaufen"].includes(e.ereignis))) {
-    return { ok: false, grund: "WR-4-Fall wurde bereits verwendet, widerrufen oder ist abgelaufen" };
-  }
+  return unterWr4Sperre(async () => {
+    const buchStand = await wr4BuchLesenIntern({ verz });
+    if (!buchStand.ok) {
+      return { ok: false, grund: buchStand.grund };
+    }
+    if (buchStand.eintraege.some((e) =>
+      e.fallId === fKey
+      && ["fall-eingeloest-beginn", "fall-eingeloest", "fall-widerrufen", "fall-abgelaufen"].includes(e.ereignis))) {
+      return { ok: false, grund: "WR-4-Fall wurde bereits verwendet, widerrufen oder ist abgelaufen" };
+    }
 
-  const register = await registerLesenIntern(store);
-  if (register.filter((v) => v.status === "aktiv").length === 0) {
-    return { ok: false, grund: "Keine aktive Vertrauensperson hinterlegt — Zurücksetzen gesperrt" };
-  }
+    const register = await registerLesenIntern(store);
+    if (register.filter((v) => v.status === "aktiv").length === 0) {
+      return { ok: false, grund: "Keine aktive Vertrauensperson hinterlegt — Zurücksetzen gesperrt" };
+    }
 
-  return unterTraegerSperre(t.id, async () => {
     const fall = await store.get(FALL_KEY(fKey), { type: "json" });
     if (!fall || fall.fallId !== fKey || !fall.traeger) {
       return { ok: false, grund: "WR-4-Zweitfreigabefall nicht gefunden" };
@@ -720,14 +710,15 @@ export async function wr4FreigabePruefenUndVormerken({
     if (stand !== "freigegeben") {
       if (stand === "abgelaufen" && LAUFEND.includes(fall.stand)) {
         await store.setJSON(FALL_KEY(fKey), { ...fall, stand: "abgelaufen", token: null });
-        await wr4BuchSchreiben({ zeitMs: ms, ereignis: "fall-abgelaufen", fallId: fKey }, { verz });
+        await wr4BuchSchreibenIntern({ zeitMs: ms, ereignis: "fall-abgelaufen", fallId: fKey }, { verz });
       }
       return { ok: false, grund: `WR-4-Fall ist nicht freigegeben (Stand: ${stand})` };
     }
     if (fall.traeger.id !== t.id
+      || String(fall.traeger.personId) !== String(t.personId)
       || !gleichFest(fall.traeger.zugangKennung, t.zugangKennung)
       || !gleichFest(fall.traeger.faktorKennung, t.faktorKennung)) {
-      await wr4BuchSchreiben({ zeitMs: ms, ereignis: "fall-abgewiesen", fallId: fKey, grund: "traeger-abweichung" }, { verz });
+      await wr4BuchSchreibenIntern({ zeitMs: ms, ereignis: "fall-abgewiesen", fallId: fKey, grund: "traeger-abweichung" }, { verz });
       return { ok: false, grund: "WR-4-Fall gehört nicht zu diesem Betreiberzugang oder Faktorzustand" };
     }
     if (!fall.freigabe || !fall.token || typeof fall.token.hash !== "string") {
@@ -747,16 +738,16 @@ export async function wr4FreigabePruefenUndVormerken({
     }
     const verstoss = vierAugenVerstoss(vp, t);
     if (verstoss) {
-      await wr4BuchSchreiben({ zeitMs: ms, ereignis: "fall-abgewiesen", fallId: fKey, vpId, grund: "vier-augen-verstoss" }, { verz });
+      await wr4BuchSchreibenIntern({ zeitMs: ms, ereignis: "fall-abgewiesen", fallId: fKey, vpId, grund: "vier-augen-verstoss" }, { verz });
       return { ok: false, grund: verstoss };
     }
     const erwarteterHash = wr4TokenHash(fKey, t.id, t.faktorKennung, tok);
     if (!hashBytesGleich(fall.token.hash, erwarteterHash)) {
-      await wr4BuchSchreiben({ zeitMs: ms, ereignis: "fall-abgewiesen", fallId: fKey, vpId, grund: "token-falsch" }, { verz });
+      await wr4BuchSchreibenIntern({ zeitMs: ms, ereignis: "fall-abgewiesen", fallId: fKey, vpId, grund: "token-falsch" }, { verz });
       return { ok: false, grund: "WR-4-Zweitfreigabe-Token stimmt nicht" };
     }
 
-    const beginn = await wr4BuchSchreiben({
+    const beginn = await wr4BuchSchreibenIntern({
       zeitMs: ms,
       ereignis: "fall-eingeloest-beginn",
       fallId: fKey,
@@ -775,21 +766,23 @@ export async function wr4FreigabePruefenUndVormerken({
 export async function wr4FallAbschliessen({ store, fallId, vpId, traegerId, ms = Date.now(), verz = undefined }) {
   const fKey = wr4FallKennungLesen(fallId);
   if (!fKey) return { ok: false, grund: "Ungültige Fallkennung" };
-  const fall = await store.get(FALL_KEY(fKey), { type: "json" });
-  if (fall && fall.fallId === fKey) {
-    await store.setJSON(FALL_KEY(fKey), {
-      ...fall,
-      stand: "eingeloest",
-      token: null,
-      eingeloestAm: new Date(ms).toISOString(),
-    });
-  }
-  const buch = await wr4BuchSchreiben({
-    zeitMs: ms,
-    ereignis: "fall-eingeloest",
-    fallId: fKey,
-    vpId,
-    traegerId: sha256Hex(`wr4-traeger:${traegerId}`).slice(0, 16),
-  }, { verz });
-  return buch.ok ? { ok: true } : { ok: false, grund: buch.grund };
+  return unterWr4Sperre(async () => {
+    const fall = await store.get(FALL_KEY(fKey), { type: "json" });
+    if (fall && fall.fallId === fKey) {
+      await store.setJSON(FALL_KEY(fKey), {
+        ...fall,
+        stand: "eingeloest",
+        token: null,
+        eingeloestAm: new Date(ms).toISOString(),
+      });
+    }
+    const buch = await wr4BuchSchreibenIntern({
+      zeitMs: ms,
+      ereignis: "fall-eingeloest",
+      fallId: fKey,
+      vpId,
+      traegerId: sha256Hex(`wr4-traeger:${traegerId}`).slice(0, 16),
+    }, { verz });
+    return buch.ok ? { ok: true } : { ok: false, grund: buch.grund };
+  });
 }

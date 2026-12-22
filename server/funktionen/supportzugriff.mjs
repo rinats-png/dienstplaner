@@ -214,11 +214,12 @@ export default async function handler(req) {
         });
       }
 
-      const dauerMin = d.dauerMinuten !== undefined ? Number(d.dauerMinuten) : Math.round(STANDARD_SUPPORT_DAUER_MS / 60_000);
-      const dauerMs = Number.isFinite(dauerMin) ? dauerMin * 60_000 : NaN;
-      if (!Number.isFinite(dauerMs) || dauerMs <= 0 || dauerMs > MAX_SUPPORT_DAUER_MS) {
-        return fehlerAntwort(422, "DAUER_UNGUELTIG", "Die Dauer muss zwischen 1 und 1440 Minuten (max. 24 Stunden) liegen.");
+      const maxMin = Math.round(MAX_SUPPORT_DAUER_MS / 60_000);
+      const dauerMin = d.dauerMinuten !== undefined ? d.dauerMinuten : Math.round(STANDARD_SUPPORT_DAUER_MS / 60_000);
+      if (typeof dauerMin !== "number" || !Number.isInteger(dauerMin) || dauerMin < 1 || dauerMin > maxMin) {
+        return fehlerAntwort(422, "DAUER_UNGUELTIG", "Die Dauer muss eine ganze Zahl zwischen 1 und 1440 Minuten (max. 24 Stunden) sein.");
       }
+      const dauerMs = dauerMin * 60_000;
 
       try {
         const grant = await supportGrantErstellen({

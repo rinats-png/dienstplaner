@@ -257,11 +257,14 @@ describe("W13 § 19: Zeitbegrenzter Support-Lesezugriff", () => {
       uhr(jetzt + 35_000);
     }
 
-    /* Gesundheitsdaten / IBAN im Zweck abweisen */
+    /* Gesundheitsdaten / Lohn / Bankverbindung / IBAN im Zweck abweisen */
     const lFrisch2 = await frischAnmelden(leitungA);
     for (const badZweck of [
       "Prüfung wegen Krankheitsdiagnose ICD-10 J06.9",
       "Kontrolle IBAN DE89370400440532013000 für Export",
+      "Abgleich Lohn und Gehalt für den letzten Monat",
+      "Prüfung Bankverbindung und Entgeltabrechnung",
+      "Rückfrage weil Mitarbeiter krank gemeldet wurde",
     ]) {
       const r = await api(supportHandler, "/api/support-freigabe", {
         method: "POST",
@@ -275,40 +278,28 @@ describe("W13 § 19: Zeitbegrenzter Support-Lesezugriff", () => {
           zweifaktor: totp(lFrisch2.geheimnis),
         },
       });
-      expect(r.status).toBe(422);
+      expect(r.status, badZweck).toBe(422);
       uhr(jetzt + 35_000);
     }
 
-    /* Generische Berechtigung & > 24 h abweisen */
-    expect(
-      (await api(supportHandler, "/api/support-freigabe", {
+    /* Fraktionale Dauer (z. B. 0.01) & > 24 h abweisen */
+    const lFrisch3 = await frischAnmelden(leitungA);
+    for (const badDauer of [0.01, 1.5, 0, -10, 1441, "60"]) {
+      const r = await api(supportHandler, "/api/support-freigabe", {
         method: "POST",
-        token: lFrisch2.token,
-        body: {
-          supportfallId: "SUP-2026-0003",
-          berechtigung: "alle",
-          zweck: "Prüfung der allgemeinen Betriebskonfiguration",
-          umfang: ["konfiguration"],
-          dauerMinuten: 60,
-          zweifaktor: totp(lFrisch2.geheimnis),
-        },
-      })).status,
-    ).toBe(422);
-    uhr(jetzt + 35_000);
-    expect(
-      (await api(supportHandler, "/api/support-freigabe", {
-        method: "POST",
-        token: lFrisch2.token,
+        token: lFrisch3.token,
         body: {
           supportfallId: "SUP-2026-0004",
           berechtigung: betreiber1.schluessel,
           zweck: "Prüfung der allgemeinen Betriebskonfiguration",
           umfang: ["konfiguration"],
-          dauerMinuten: 1441,
-          zweifaktor: totp(lFrisch2.geheimnis),
+          dauerMinuten: badDauer,
+          zweifaktor: totp(lFrisch3.geheimnis),
         },
-      })).status,
-    ).toBe(422);
+      });
+      expect(r.status, `dauer=${String(badDauer)}`).toBe(422);
+      uhr(jetzt + 35_000);
+    }
   });
 
   it("vollständiger Grant-Lebenszyklus: alle 11 §-19-Felder, Projektion ohne PII, Audit-Log & Mitteilung, kein Schreibrecht", async () => {
@@ -472,7 +463,22 @@ describe("W13 § 19: Zeitbegrenzter Support-Lesezugriff", () => {
     ).rejects.toThrow();
     const l3 = await S.supportGrantsAuflisten({ store, raum: "raum-a", mandantId: "mand-a1" });
     expect(l3.grants.find((x) => x.id === g3.id).entzugGrund).toBe("epoche-wechsel");
+
+    /* 3b. Epochen-Downgrade (gebunden: true -> gebunden: false) */
     aktuelleEpoche = "epoche-w13-a";
+    const g3b = await S.supportGrantErstellen({
+      store, raum: "raum-a", mandantId: "mand-a1",
+      freigeber: { personId: "la1", kennung: leitungA.schluessel, rolle: "leitung" },
+      supportfallId: "SUP-EPOD-01", berechtigung: betreiber1.schluessel,
+      zweck: "Epochen-Downgrade-Test für Konfiguration", umfang: ["konfiguration"], dauerMs: 300_000,
+    });
+    wiederherstellungEpocheQuelle(null);
+    await expect(
+      S.supportEinsichtLesen({ store, raum: "raum-a", mandantId: "mand-a1", grantId: g3b.id, betreiberSitzung: { rolle: "betreiber", konto: betreiber1.schluessel } }),
+    ).rejects.toThrow();
+    const l3b = await S.supportGrantsAuflisten({ store, raum: "raum-a", mandantId: "mand-a1" });
+    expect(l3b.grants.find((x) => x.id === g3b.id).entzugGrund).toBe("epoche-wechsel");
+    wiederherstellungEpocheQuelle(async () => aktuelleEpoche);
 
     /* 4. Rollentausch der freigebenden Leitung */
     await seedRaum("raum-rt", [makeMandant("mand-rt", "Klinik RT", "lrt")]);
@@ -566,11 +572,20 @@ describe("W13 § 19: Zeitbegrenzter Support-Lesezugriff", () => {
     }
   });
 
-  it("Crystal-1.5-Konformität von src/ansichten/supportzugriff.jsx (0 Hex-Farben, 0 Inline-Radius-Literale)", async () => {
+  it("protokoll_meta filtert nicht-ISO Zeitstempel heraus; Crystal-1.5-Konformität & sitzungsKopf", async () => {
+    const proj = S.projektionSupportEinsicht(
+      { id: "m1", protokoll: [{ zeit: "Erika Muster 2026", art: "plan_geaendert", bereich: "plan" }, { zeit: "2026-12-15T09:00:00.000Z", art: "ok", bereich: "plan" }] },
+      ["protokoll_meta"],
+    );
+    expect(proj.protokoll_meta.eintraege[0].zeit).toBeNull();
+    expect(proj.protokoll_meta.eintraege[1].zeit).toBe("2026-12-15T09:00:00.000Z");
+
     const jsx = await readFile(path.join(WURZEL_REPO, "src", "ansichten", "supportzugriff.jsx"), "utf8");
     expect(jsx).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(jsx).not.toMatch(/borderRadius\s*:\s*\d+/);
     expect(jsx).toContain("../ui/bausteine.jsx");
+    expect(jsx).toContain("sitzungsKopf");
+    expect(jsx).not.toContain("centric_token");
     expect(jsx).not.toContain("/api/bestand");
     expect(jsx).toContain("/api/support-freigabe");
   });

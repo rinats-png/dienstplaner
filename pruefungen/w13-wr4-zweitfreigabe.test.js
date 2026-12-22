@@ -99,6 +99,12 @@ describe("W13 § 20 WR-4: Zweitfreigabe Betreiber-Wiederherstellung", () => {
       expect(r.ok, schlecht).toBe(false);
     }
 
+    /* Selbstbenennung (hinterlegtVon === personId) -> abgelehnt */
+    expect((await WR4.wr4VertrauenspersonHinterlegen({
+      store, personId: "self-vp", zugangKennung: "z-self", faktorId: "f-self",
+      verifikationsArt: "persoenlich", hinterlegtVon: "self-vp", traeger, ms: T0, env: envAn(), verz: zustand,
+    })).ok).toBe(false);
+
     /* Selbstbenennung / gleicher Zugang / gleicher Faktor -> abgelehnt */
     expect((await WR4.wr4VertrauenspersonHinterlegen({
       store, personId: "op-vp", zugangKennung: "z-anders", faktorId: "f-anders",
@@ -218,7 +224,7 @@ describe("W13 § 20 WR-4: Zweitfreigabe Betreiber-Wiederherstellung", () => {
       store, fallId: fWid.fallId, token: frWid.token, traeger, ms: T0 + 30_000, env: envAn(), verz: zustand,
     })).ok).toBe(false);
 
-    /* Epochenwechsel */
+    /* Epochenwechsel und Epochen-Downgrade (gebunden: true -> gebunden: false) */
     const fEp = await WR4.wr4FallEroeffnen({ store, traeger, ms: T0 + 10_000, env: envAn(), verz: zustand });
     const frEp = await WR4.wr4FallFreigeben({
       store, fallId: fEp.fallId, vpId: vp.id,
@@ -231,6 +237,46 @@ describe("W13 § 20 WR-4: Zweitfreigabe Betreiber-Wiederherstellung", () => {
       store, fallId: fEp.fallId, token: frEp.token, traeger, ms: T0 + 25_000, env: envAn(), verz: zustand,
     })).ok).toBe(false);
     aktuelleEpoche = "wr4-epoche-1";
+
+    const fEpDown = await WR4.wr4FallEroeffnen({ store, traeger, ms: T0 + 10_000, env: envAn(), verz: zustand });
+    const frEpDown = await WR4.wr4FallFreigeben({
+      store, fallId: fEpDown.fallId, vpId: vp.id,
+      bestaetigung: { zugangKennung: "vp-life-z1", faktorId: "vp-life-f1", verfahren: "rueckruf", aktenzeichen: "AZ-EPD" },
+      ms: T0 + 20_000, env: envAn(), verz: zustand,
+    });
+    expect(frEpDown.ok).toBe(true);
+    wiederherstellungEpocheQuelle(null);
+    expect((await WR4.wr4FreigabePruefenUndVormerken({
+      store, fallId: fEpDown.fallId, token: frEpDown.token, traeger, ms: T0 + 25_000, env: envAn(), verz: zustand,
+    })).ok).toBe(false);
+    wiederherstellungEpocheQuelle(async () => aktuelleEpoche);
+
+    /* Abweichende personId am Träger -> abgelehnt */
+    const fPid = await WR4.wr4FallEroeffnen({ store, traeger, ms: T0 + 10_000, env: envAn(), verz: zustand });
+    const frPid = await WR4.wr4FallFreigeben({
+      store, fallId: fPid.fallId, vpId: vp.id,
+      bestaetigung: { zugangKennung: "vp-life-z1", faktorId: "vp-life-f1", verfahren: "rueckruf", aktenzeichen: "AZ-PID" },
+      ms: T0 + 20_000, env: envAn(), verz: zustand,
+    });
+    expect(frPid.ok).toBe(true);
+    expect((await WR4.wr4FreigabePruefenUndVormerken({
+      store, fallId: fPid.fallId, token: frPid.token, traeger: { ...traeger, personId: "andere-person" },
+      ms: T0 + 25_000, env: envAn(), verz: zustand,
+    })).ok).toBe(false);
+
+    /* Parallele Einlöseversuche: höchstens 1 darf erfolgreich sein */
+    const fRace = await WR4.wr4FallEroeffnen({ store, traeger, ms: T0 + 10_000, env: envAn(), verz: zustand });
+    const frRace = await WR4.wr4FallFreigeben({
+      store, fallId: fRace.fallId, vpId: vp.id,
+      bestaetigung: { zugangKennung: "vp-life-z1", faktorId: "vp-life-f1", verfahren: "rueckruf", aktenzeichen: "AZ-RACE" },
+      ms: T0 + 20_000, env: envAn(), verz: zustand,
+    });
+    expect(frRace.ok).toBe(true);
+    const raceErg = await Promise.all([
+      WR4.wr4FreigabePruefenUndVormerken({ store, fallId: fRace.fallId, token: frRace.token, traeger, ms: T0 + 25_000, env: envAn(), verz: zustand }),
+      WR4.wr4FreigabePruefenUndVormerken({ store, fallId: fRace.fallId, token: frRace.token, traeger, ms: T0 + 25_000, env: envAn(), verz: zustand }),
+    ]);
+    expect(raceErg.filter((x) => x.ok).length).toBe(1);
 
     /* Widerruf Vertrauensperson entzieht auch bereits freigegebenen Fall sofort */
     const fVp = await WR4.wr4FallEroeffnen({ store, traeger, ms: T0 + 10_000, env: envAn(), verz: zustand });

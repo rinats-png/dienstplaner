@@ -123,6 +123,7 @@ beforeAll(async () => {
 afterAll(async () => {
   vi.useRealTimers();
   await rm(wurzel, { recursive: true, force: true });
+  await rm(`${wurzel}-zustand`, { recursive: true, force: true });
 });
 beforeEach(() => {
   neuesFenster();

@@ -28,6 +28,7 @@ import {
   Sel,
 } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
+import { sitzungsKopf } from "../speicher.js";
 
 const UMFAENGE = [
   { id: "konfiguration", label: "Konfiguration", beschreibung: "Betriebseinstellungen, Tarifstand und aktive Modulschalter (ohne Geheimnisse)." },
@@ -68,12 +69,10 @@ function zeitFormat(iso) {
 }
 
 async function standardAbruf(pfad, init = {}) {
-  const token = typeof window !== "undefined" && window.sessionStorage
-    ? window.sessionStorage.getItem("centric_token") || ""
-    : "";
-  const headers = { ...(init.headers || {}) };
-  if (token) headers.authorization = `Bearer ${token}`;
-  if (init.body && !headers["content-type"]) headers["content-type"] = "application/json";
+  const headers = sitzungsKopf(init.headers || null);
+  if (!init.body && headers["content-type"] && !(init.headers && init.headers["content-type"])) {
+    delete headers["content-type"];
+  }
   const antwort = await fetch(pfad, { ...init, headers });
   let daten = {};
   try {

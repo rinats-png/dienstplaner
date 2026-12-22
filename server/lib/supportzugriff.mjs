@@ -92,9 +92,9 @@ const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
 
 /** Muster für Gesundheits-, Lohn- oder Bankdaten, die im Freitext `zweck` nicht erscheinen dürfen. */
 const VERBOTENE_ZWECK_MUSTER = [
-  /\b(icd-?10|diagnos\w*|krankheit\w*|krankschreib\w*|arbeitsunf[äa]hig\w*|au-?bescheinigung|attest\w*|befund\w*|schwangerschaft\w*|behinderung\w*|pflegegrad\w*|medikation\w*|therapi\w*|psychisch\w*|burnout|depression\w*|gesundheitsdat\w*|arztbericht\w*|reha-?antrag|krankengeld)\b/i,
+  /\b(icd-?10|diagnos\w*|krank|krankheit\w*|krankschreib\w*|arbeitsunf[äa]hig\w*|au-?bescheinigung|attest\w*|befund\w*|schwangerschaft\w*|behinderung\w*|pflegegrad\w*|medikation\w*|therapi\w*|psychisch\w*|burnout|depression\w*|gesundheitsdat\w*|arztbericht\w*|reha-?antrag|krankengeld)\b/i,
   /\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,3})?\b/,
-  /\b(iban|bic|steuernummer|steuer-?id|sozialversicherungsnummer|sv-?nr|grundlohn|gehaltsabrechnung)\b/i,
+  /\b(iban|bic|bankverbindung|kontonummer|steuernummer|steuer-?id|sozialversicherungsnummer|sv-?nr|lohn|gehalt|entgelt|stundensatz|grundlohn|gehaltsabrechnung)\b/i,
 ];
 
 /** Erlaubte Konfigurationsschlüssel in der Projektion `konfiguration` (Positivliste). */
@@ -259,7 +259,9 @@ const auditSiegel = (obj) =>
   createHmac("sha256", auditSchluessel()).update(JSON.stringify(obj)).digest("hex");
 
 /** Prozessinterne Kette zur Serialisierung von Audit-Appends. */
+/** @type {Promise<any>} */
 let auditKette = Promise.resolve();
+/** @template T @param {() => Promise<T>} arbeit @returns {Promise<T>} */
 function unterAuditSperre(arbeit) {
   return vorgang(() => {
     const lauf = auditKette.then(arbeit, arbeit);
@@ -537,12 +539,13 @@ export function projektionSupportEinsicht(mandant, umfang) {
   }
 
   if (bereiche.has("protokoll_meta")) {
+    const isoMuster = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
     const protRoh = Array.isArray(mandant.protokoll) ? mandant.protokoll : [];
     const meta = protRoh
       .filter((e) => e && typeof e === "object")
       .slice(0, PROTOKOLL_META_MAX)
       .map((e) => ({
-        zeit: typeof e.zeit === "string" ? textSauber(e.zeit, 40) : null,
+        zeit: typeof e.zeit === "string" && isoMuster.test(e.zeit) ? e.zeit : null,
         art: typeof e.art === "string" && SICHERE_ART_MUSTER.test(e.art) ? e.art : "vorgang",
         bereich: typeof e.bereich === "string" && SICHERE_ART_MUSTER.test(e.bereich) ? e.bereich : null,
       }));
@@ -722,7 +725,8 @@ async function grantZustandPruefen(store, grant, { jetzt = jetztMs(), mandantVor
   }
 
   const ep = await faktorEpoche();
-  if (ep.gebunden && (!ep.epoche || !grant.epocheGebunden || grant.epoche !== ep.epoche)) {
+  if ((ep.gebunden && (!ep.epoche || !grant.epocheGebunden || grant.epoche !== ep.epoche))
+    || (grant.epocheGebunden === true && !ep.gebunden)) {
     return entziehen("entzogen", "epoche-wechsel");
   }
 
