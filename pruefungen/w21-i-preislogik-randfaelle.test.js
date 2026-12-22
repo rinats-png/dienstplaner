@@ -177,7 +177,7 @@ describe("W21-I Paketpositionen der Rechnung", () => {
   });
   it("paketkosten (Anzeige) und preisRechnen (Rechnung) liefern dieselbe Summe", () => {
     for (const ids of [["klinik", "pflege"], ["pflege", "industrie"], ["klinik", "industrie", "sicherheit"]]) {
-      const a = paketkosten(ids, 1, BRANCHENMODULE, FREIGABE).summe;
+      const a = paketkosten(ids, 1, BRANCHENMODULE, FREIGABE, false, undefined, V).summe;
       const b = rechnen("enterprise", ids).posten.filter((p) => p.art === "paket").reduce((s, p) => s + p.betrag, 0);
       expect(a, ids.join("+")).toBe(b);
     }

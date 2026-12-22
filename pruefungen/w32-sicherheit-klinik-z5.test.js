@@ -382,12 +382,12 @@ describe("3. Alle 4 Branchenpakete auf Zustand 5 + Preis- & Gegenproben", () => 
   });
 
   it("klinik + pflege = 129 € (keine Doppelberechnung), enterprise klinik + sicherheit = 79 €, Pilot = 0 €", () => {
-    const kp = paketkosten(["klinik", "pflege"], 0);
+    const kp = paketkosten(["klinik", "pflege"], 0, undefined, undefined, false, undefined, "2026-12-19");
     expect(kp.summe).toBe(129);
     expect(kp.enthalten.map((p) => p.id)).toEqual(["pflege"]);
     expect(kp.zahlend.map((p) => p.id)).toEqual(["klinik"]);
 
-    const ent2 = preisRechnen(AKTUELLE_PREISVERSION, {
+    const ent2 = preisRechnen("2026-12-19", {
       tarif: "enterprise", planer: 6, standortPersonen: [20], pakete: ["klinik", "sicherheit"],
       berechenbar: (id) => paketBuchbar(id),
     });
@@ -395,7 +395,7 @@ describe("3. Alle 4 Branchenpakete auf Zustand 5 + Preis- & Gegenproben", () => 
     expect(ent2.posten.find((p) => p.art === "paket" && p.id === "sicherheit")).toMatchObject({ status: "inklusive", betrag: 0 });
     expect(ent2.gesamt).toBe(379);
 
-    const ent3 = preisRechnen(AKTUELLE_PREISVERSION, {
+    const ent3 = preisRechnen("2026-12-19", {
       tarif: "enterprise", planer: 6, standortPersonen: [20], pakete: ["klinik", "sicherheit", "industrie"],
       berechenbar: (id) => paketBuchbar(id),
     });

@@ -171,7 +171,7 @@ verloren geht:
 
 ## Branchenpakete: "In Vorbereitung" (Paket W4)
 
-*(Nachtrag zum Soll/Ist-Stand `ec47db332`: `build.py` fuehrt inzwischen keine eigene `PAKET_ZUSTAND`-Tabelle mehr, sondern liest `website/preise.json`, erzeugt mit `node werkzeug/website-preise.mjs` aus `server/lib/preise.mjs` und `server/lib/paketstand.mjs`; geprueft durch `pruefungen/website-quelle.test.js`.)*
+*(Nachtrag zum Soll/Ist-Stand `P27-3`, `2026-12-21`: `build.py` fuehrt inzwischen keine eigene `PAKET_ZUSTAND`-Tabelle mehr, sondern liest `website/preise.json`, erzeugt mit `node werkzeug/website-preise.mjs` aus `server/lib/preise.mjs` (`PREISVERSION_2027`) und `server/lib/paketstand.mjs`; geprueft durch `pruefungen/website-quelle.test.js` und `pruefungen/p27-preisarchitektur-60.test.js`. Reale interne Individual-Staffeln stehen nie im Git-Repo.)*
 
 Betreiberentscheidung 2026-11-24 (P2-39, Option A): Nicht verfuegbare oder nicht
 buchbare Module und Tarife sind als "In Vorbereitung" gekennzeichnet. In `build.py`
@@ -212,13 +212,12 @@ Marke, deutlich weniger Glas als die App). Umgesetzt:
   `CENTRIC_DEMO` nicht gesetzt); "Vorfuehrung anfragen" und "Angebot anfragen" gehen
   auf das Kontaktformular.
 - Inhalte: sachlicher Hinweis "Vor der Markteinfuehrung" auf jeder Seite, Preise als
-  vorlaeufig gekennzeichnet; entfernt bzw. korrigiert sind die erfundenen
+  geplantes Angebot (`2026-12-21`, Online-Buchung deaktiviert) gekennzeichnet; entfernt bzw. korrigiert sind die erfundenen
   Kundenstimmen, die Zahl "261 Selbsttests", Zeitversprechen ("meist in unter einer
   Stunde", "am selben Werktag"), die Anmeldung per E-Mail und Passwort (die Anwendung
   meldet mit Zugangscode an) und der Dateiimport als verfuegbar (Server-Schalter aus,
-  "in Vorbereitung"). Rechtstexte (Impressum, Datenschutz, AGB) sind inhaltlich
-  unveraendert; in der Erklaerung zur Barrierefreiheit ist nur der Absatz zur
-  entfernten Trommel durch den Pruefstand ersetzt.
+  "in Vorbereitung"). Rechtstexte (Impressum, Datenschutz, Barrierefreiheit) sind inhaltlich
+  unveraendert; in `agb.html` wurde nur § 4 (Vergütung) auf `2026-12-21` nachgezogen.
 
 ## Offen
 

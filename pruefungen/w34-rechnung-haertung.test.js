@@ -32,7 +32,7 @@ import {
 import { eur } from "../src/lib/format.js";
 import { aktionenBetreiber } from "../src/app/aktionen/betreiber.js";
 import { paketPositionen } from "../src/paketlogik.js";
-import { AKTUELLE_PREISVERSION, PREISVERSION_1211 } from "../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, PREISVERSION_1211, PREISVERSION_1219 } from "../server/lib/preise.mjs";
 import { paketZustand } from "../server/lib/paketstand.mjs";
 
 const betreiber = {
@@ -71,7 +71,7 @@ function mandantBasis(extra = {}) {
     kontakt: "kontakt@example.invalid",
     anschrift: "Testweg 1\n00000 Prüfstadt",
     tarif: "basis",
-    preisversion: AKTUELLE_PREISVERSION,
+    preisversion: PREISVERSION_1219,
     preisversionZustimmungen: [],
     rabattGrund: 0,
     pakete: [],

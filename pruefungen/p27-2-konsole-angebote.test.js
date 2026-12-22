@@ -14,7 +14,7 @@ import path from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { AKTUELLE_PREISVERSION, PREISVERSION_2027, preisversion } from "../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, PREISVERSION_1219, PREISVERSION_2027, preisversion } from "../server/lib/preise.mjs";
 import { NAV_BETREIBER } from "../src/app/navigation.js";
 import { KAUFMAENNISCH_BEREICHE, KaufmaennischKonsole } from "../src/komponenten/kaufmaennisch-konsole.jsx";
 import { KaufmaennischAngebote } from "../src/komponenten/kaufmaennisch-angebote.jsx";
@@ -120,7 +120,7 @@ beforeAll(async () => {
         id: "m-a",
         name: "Synthetik Pflege GmbH",
         tarif: "basis",
-        preisversion: AKTUELLE_PREISVERSION,
+        preisversion: PREISVERSION_1219,
         standorte: [{ id: "st-1", name: "Standort Nord", personen: 45 }],
         personen: Array.from({ length: 45 }, (_, i) => ({
           id: `p-${i}`,
@@ -156,8 +156,8 @@ afterAll(() => {
 });
 
 describe("P27-2 Architektur- & Sicherheits-Invarianten", () => {
-  it("AKTUELLE_PREISVERSION bleibt 2026-12-19; NAV_BETREIBER bleibt exakt 19; alle 13 §-24-Bereiche vorhanden", () => {
-    expect(AKTUELLE_PREISVERSION).toBe("2026-12-19");
+  it("AKTUELLE_PREISVERSION ist 2026-12-21; NAV_BETREIBER bleibt exakt 19; alle 13 §-24-Bereiche vorhanden", () => {
+    expect(AKTUELLE_PREISVERSION).toBe("2026-12-21");
     expect(PREISVERSION_2027).toBe("2026-12-21");
     expect(NAV_BETREIBER).toHaveLength(19);
     expect(KAUFMAENNISCH_BEREICHE).toHaveLength(13);
@@ -553,7 +553,7 @@ describe("P27-2 Angebotskonfigurator (§ 28), Crystal-PDF & Vertragsübernahme",
     const kernNach = await realStore.get("kern:haupt", { type: "json" });
     const mA = kernNach.mandanten.find((x) => x.id === "m-a");
     expect(mA.tarif).toBe("basis");
-    expect(mA.preisversion).toBe(AKTUELLE_PREISVERSION);
+    expect(mA.preisversion).toBe(PREISVERSION_1219);
     expect(mA.vorgemerkterTarifwechsel.zu_tarif).toBe("corporate");
     expect(mA.vorgemerkterTarifwechsel.abDatum).toBe(j1.ab);
     expect(mA.preisversionVorgemerkt.zu_version).toBe(PREISVERSION_2027);
@@ -586,7 +586,7 @@ describe("P27-2 Angebotskonfigurator (§ 28), Crystal-PDF & Vertragsübernahme",
     expect(hist).toHaveLength(4);
     expect(preisverwaltungHistoriePruefen(hist).ok).toBe(true);
 
-    /* #18: TOTP-Replay auf /versionen/veroeffentlichen */
+    /* #18: TOTP-Replay auf /overrides */
     await st.setJSON(preisverwaltungVertragKey("haupt", "m-a"), { format: 1, raum: "haupt", mandantId: "m-a", aktuell: { rabattProzent: 5 }, historie: [] });
     const benutzt = new Set();
     const replayFn = async ({ code }) => {

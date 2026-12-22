@@ -29,13 +29,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { BetreiberDetail } from "../src/ansichten/betreiberdetail.jsx";
 import { BetreiberMandanten } from "../src/ansichten/betreibermandanten.jsx";
 import { BETREIBER_LEER, preis } from "../src/lib/fachlogik.js";
-import { AKTUELLE_PREISVERSION, preisversion } from "../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, PREISVERSION_1219, preisversion } from "../server/lib/preise.mjs";
 import { PAKET_FREIGABEN, paketZustand, paketfelderGeprueft } from "../server/lib/paketstand.mjs";
 import { paketSchalten } from "../src/paketlogik.js";
 import { VERSION } from "../src/migration.js";
 
-const PREIS = (id) => preisversion(AKTUELLE_PREISVERSION).pakete[id];
-const BASIS_PREIS = preisversion(AKTUELLE_PREISVERSION).tarife.find((t) => t.id === "basis").grund;
+const PREIS = (id) => preisversion(PREISVERSION_1219).pakete[id];
+const BASIS_PREIS = preisversion(PREISVERSION_1219).tarife.find((t) => t.id === "basis").grund;
 
 const betreiber = {
   ...BETREIBER_LEER,
@@ -56,7 +56,7 @@ const person = (id, rolle = "mitarbeiter") => ({
 const mandant = (extra = {}) => ({
   id: "m1", name: "W31 Testbetrieb", branche: "industrie", status: "aktiv", seit: "2026-10-01",
   kontakt: "kontakt@example.invalid", anschrift: "Testweg 1\n00000 Prüfstadt",
-  tarif: "basis", preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [], rabattGrund: 0,
+  tarif: "basis", preisversion: PREISVERSION_1219, preisversionZustimmungen: [], rabattGrund: 0,
   pakete: [], paketZustimmungen: [], paketGrundlage: [], preisgestaltung: {},
   standorte: [{ id: "s1", name: "Hauptsitz" }],
   einheiten: [{ id: "e1", name: "Bereich 1", standortId: "s1", versatzTage: 0 }],

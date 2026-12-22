@@ -10,7 +10,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { preisgestaltungVertragFehler } from "../server/lib/intelligence-buchung.mjs";
 import { VERTRAGSFELDER } from "../server/lib/rechte.mjs";
-import { AKTUELLE_PREISVERSION, preisversion } from "../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, PREISVERSION_1219, preisversion } from "../server/lib/preise.mjs";
 import { Pakete } from "../src/ansichten/pakete.jsx";
 import { BETREIBER_LEER } from "../src/lib/fachlogik.js";
 import { eur0 } from "../src/lib/format.js";
@@ -146,18 +146,25 @@ describe("W37: pakete.jsx zeigt tarifangepassten monatlichen Paketaufpreis (nett
     expect(html).not.toContain("vor Freiplatzabzug");
   });
 
-  it("Enterprise + 3 Pakete: 2 teuerste Pakete frei, günstigstes berechnet", () => {
+  it("Enterprise + 3 Pakete (2026-12-19): 2 teuerste Pakete frei, günstigstes berechnet", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-19T10:00:00Z"));
+    const p19 = (id) => preisversion(PREISVERSION_1219).pakete[id];
     const m = mandant({
+      preisversion: PREISVERSION_1219,
       tarif: "enterprise",
       pakete: ["sicherheit", "industrie", "pflege"],
-      paketZustimmungen: [zust("sicherheit"), zust("industrie"), zust("pflege")],
+      paketZustimmungen: [
+        { paket: "sicherheit", datum: "2026-11-10", preis: p19("sicherheit"), intervall: "monatlich", von: "Leitung Test" },
+        { paket: "industrie", datum: "2026-11-10", preis: p19("industrie"), intervall: "monatlich", von: "Leitung Test" },
+        { paket: "pflege", datum: "2026-11-10", preis: p19("pflege"), intervall: "monatlich", von: "Leitung Test" },
+      ],
     });
     const html = renderToStaticMarkup(h(Pakete, { db: dbMit(m), akt: {} }));
-    expect(PREIS("sicherheit")).toBeGreaterThan(PREIS("industrie"));
-    expect(PREIS("industrie")).toBeGreaterThan(PREIS("pflege"));
-    expect(aufpreisAnzeige(html)).toBe(eur0(PREIS("pflege")));
+    expect(p19("sicherheit")).toBe(79);
+    expect(p19("industrie")).toBe(59);
+    expect(p19("pflege")).toBe(39);
+    expect(aufpreisAnzeige(html)).toBe(eur0(39));
     expect(html).toContain(`Im Tarif Enterprise inklusive (bereits abgezogen): ${paketVon("sicherheit").name}, ${paketVon("industrie").name}.`);
     expect(html).not.toContain("vor Freiplatzabzug");
   });
@@ -173,7 +180,7 @@ describe("W37: pakete.jsx zeigt tarifangepassten monatlichen Paketaufpreis (nett
     });
     const html = renderToStaticMarkup(h(Pakete, { db: dbMit(m), akt: {} }));
     expect(aufpreisAnzeige(html)).toBe(eur0(PREIS("industrie")));
-    expect(html).toContain(`Im Tarif Enterprise inklusive (bereits abgezogen): ${paketVon("sicherheit").name}, ${paketVon("pflege").name}.`);
+    expect(html).toContain(`Im Tarif Enterprise inklusive (bereits abgezogen): ${paketVon("industrie").name}, ${paketVon("pflege").name}.`);
     expect(html).not.toContain("vor Freiplatzabzug");
   });
 

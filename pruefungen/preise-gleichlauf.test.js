@@ -8,7 +8,7 @@
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { preisRechnen, AKTUELLE_PREISVERSION, ALTE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1211, preisversion, websitePreise } from "../server/lib/preise.mjs";
+import { preisRechnen, AKTUELLE_PREISVERSION, ALTE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1211, PREISVERSION_1219, preisversion, websitePreise } from "../server/lib/preise.mjs";
 import { preis, preisAnteilig, baueRechnung, betreiberSicht } from "../src/lib/fachlogik.js";
 import { preisFuer, stufenFuer, paketkosten } from "../src/stufen.js";
 import { standortzuschlaege, standortZuschlag } from "../src/standorte.js";
@@ -42,7 +42,7 @@ const FAELLE = [
 const PAKETFAELLE = [[], ["industrie"], ["pflege", "klinik"], ["sicherheit", "pflege", "klinik", "industrie"]];
 
 describe("preis() = preisRechnen() (Betreiberkonsole und Abrechnung)", () => {
-  for (const version of [ALTE_PREISVERSION, PREISVERSION_1203, AKTUELLE_PREISVERSION])
+  for (const version of [ALTE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1219])
     it(`Version ${version}: alle Tarife, Standort-, Planer- und Paketfälle`, () => {
       for (const tarif of ["basis", "pro", "enterprise"]) for (const f of FAELLE) for (const pakete of PAKETFAELLE) {
         const m = betrieb({ tarif, version, ...f, pakete });
@@ -62,7 +62,7 @@ describe("preis() = preisRechnen() (Betreiberkonsole und Abrechnung)", () => {
 
 describe("preisFuer() (Rechner) = preisRechnen() = Website-Ableitung", () => {
   it("jede Version, jeder Tarif, alle Fälle, alle Pakete buchbar (Angebot)", () => {
-    for (const version of [ALTE_PREISVERSION, PREISVERSION_1203, AKTUELLE_PREISVERSION])
+    for (const version of [ALTE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1219])
       for (const stufe of stufenFuer(version)) for (const f of FAELLE) for (const pakete of PAKETFAELLE) {
         const r = preisFuer(stufe, f.planer, f.groessen, pakete, BRANCHENMODULE, FREI);
         const q = preisRechnen(version, { tarif: stufe.id, planer: f.planer, standortPersonen: f.groessen, pakete });
@@ -73,8 +73,10 @@ describe("preisFuer() (Rechner) = preisRechnen() = Website-Ableitung", () => {
       }
   });
   it("der Rechner nimmt Zahlen aus der Version, nicht aus der übergebenen Stufe (db.tarife-Kopie bestimmt nichts)", () => {
-    const stufe = { ...stufenFuer(AKTUELLE_PREISVERSION)[0], grund: 1, planerInklusive: 99, paketeFrei: 9 };
+    const stufe = { ...stufenFuer(PREISVERSION_1219)[0], grund: 1, planerInklusive: 99, paketeFrei: 9 };
     expect(preisFuer(stufe, 3, [10]).gesamt).toBe(79 + 1 * 25);
+    const stufe27 = { ...stufenFuer(AKTUELLE_PREISVERSION)[0], grund: 1, planerInklusive: 99, paketeFrei: 9 };
+    expect(preisFuer(stufe27, 3, [10, 10]).gesamt).toBe(89 + 29 + 49);
   });
   it("Standortzuschläge der Anzeige = Preisquelle, je Version", () => {
     for (const version of [ALTE_PREISVERSION, PREISVERSION_1211])
@@ -83,12 +85,14 @@ describe("preisFuer() (Rechner) = preisRechnen() = Website-Ableitung", () => {
         expect(standortZuschlag(n, version)).toBe(q.posten.find((x) => x.art === "standort").betrag);
       }
     expect(standortzuschlaege([50, 20, 5], 1, PREISVERSION_1211).summe).toBe(29 + 0);
-    expect(standortzuschlaege([50, 20, 5], 1, AKTUELLE_PREISVERSION).summe).toBe(0);
+    expect(standortzuschlaege([50, 20, 5], 1, PREISVERSION_1219).summe).toBe(0);
+    expect(standortzuschlaege([50, 20, 5], 1, AKTUELLE_PREISVERSION).summe).toBe(98);
   });
   it("Website-Ableitung nennt dieselben Zahlen wie die Version", () => {
     const w = websitePreise({}, () => 3);
     const v = preisversion(AKTUELLE_PREISVERSION);
-    expect(w.tarife.liste.map((t) => t.grund)).toEqual(v.tarife.map((t) => t.grund));
+    expect(w.tarife.liste.map((t) => t.grund)).toEqual(v.tarife.filter((t) => t.id !== "individual").map((t) => t.grund));
+    expect(w.individual.grund).toBe(v.tarife.find((t) => t.id === "individual").grund);
     expect(w.standortStaffel.liste.map((b) => b.zuschlag)).toEqual(v.standortStaffel.map((b) => b.zuschlag));
     expect(w.rabatte.jahresvorauszahlungProzent).toBe(v.rabatte.jahresvorauszahlungProzent);
   });
@@ -153,7 +157,7 @@ describe("Rabattfälle über preis(), preisAnteilig() und baueRechnung()", () =>
   it("B-1: ein Sonderpreis verschluckt gebuchte Intelligence und Zusatzcredits nicht (nie rabattiert, eigene Rechnungszeilen)", () => {
     const zu = { von: "Leitung (synthetisch)", datum: "2027-02-20" };
     const intel = { tarif: "plus", ab: "2027-03", zustimmung: zu, zusatzpakete: [{ monat: "2027-03", anzahl: 1, zustimmung: { von: "Leitung (synthetisch)", datum: "2027-03-02" } }] };
-    const mm = betrieb({ tarif: "pro", version: AKTUELLE_PREISVERSION, groessen: [20], planer: 3, preisgestaltung: { sonderpreis: { betrag: 100, bezeichnung: "Rahmenvertrag" }, intelligence: intel } });
+    const mm = betrieb({ tarif: "pro", version: PREISVERSION_1219, groessen: [20], planer: 3, preisgestaltung: { sonderpreis: { betrag: 100, bezeichnung: "Rahmenvertrag" }, intelligence: intel } });
     const d = { ...db, betreiber: { steuersatz: 19, zahlungsziel: 14 }, mandanten: [mm] };
     expect(preis(db, mm, "2027-03").gesamt).toBe(100 + 39 + 15);
     expect(preis(db, mm, "2027-04").gesamt).toBe(100 + 39);

@@ -84,7 +84,7 @@ import {
   rechnungHTML,
   datevCSV,
 } from "../src/lib/fachlogik.js";
-import { STUFEN, preisFuer } from "../src/stufen.js";
+import { STUFEN, preisFuer, stufenFuer } from "../src/stufen.js";
 
 const HEUTE = "2026-12-15";
 const MONAT = "2026-12";
@@ -343,7 +343,7 @@ describe("HL06-1: Entscheidungen #1/#2 (20.12.2026) — Betriebsleiter, Sub-Plan
       const ez = preisAuswirkungBerechnen({ personal: [], rollenEntwurf: {} }, m, JETZT_MS);
       expect(ez.vorher.gesamt, `${label} einrichtung`).toBe(sollEur);
 
-      const stufe = STUFEN.find((s) => s.id === cfg.tarif);
+      const stufe = stufenFuer(PREISVERSION_1219).find((s) => s.id === cfg.tarif);
       const pf = preisFuer(stufe, pe.planer, [10], [], undefined, undefined, false, null, pe.betriebsleiter);
       expect(pf.gesamt, `${label} stufen.preisFuer`).toBe(sollEur);
 
@@ -453,7 +453,7 @@ describe("HL06-2: Preise 2026-12-19, 3×45→379 €, 508-€-Parität (PDF/HTML
 
   it("Tarif- und Paketpreise 2026-12-19 sowie Regression 1 Pl., 3 St. à 45 MA -> Enterprise 379 € (alt 167 €, +212 €)", () => {
     const v19 = preisversion(PREISVERSION_1219);
-    expect(AKTUELLE_PREISVERSION).toBe("2026-12-19");
+    expect(PREISVERSION_1219).toBe("2026-12-19");
     expect(v19.tarife.map((t) => [t.id, t.grund, t.planerInklusive, t.standorteInklusive, t.paketeInklusive, t.maxMitarbeiter, t.kostenloseBetriebsleiter])).toEqual([
       ["basis", 79, 2, 1, 0, 100, 1],
       ["pro", 199, 3, 2, 0, 200, 1],

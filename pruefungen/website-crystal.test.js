@@ -67,24 +67,25 @@ const bauprobe = MODUS === "lauf" ? it
 const Z5_TEXT_SHA = {
   "impressum.html": "17215ba765144131b44cddc900b50cbbfe4aa8171f59a2b97105c4b2066b5296",
   "datenschutz.html": "e0ee13d8345e5dcd7911747f0603e3d380a1b3e910d7a77df32fbb98ed202176",
-  "agb.html": "f6a83b514f2d6824603b5c71aaa7a83a6b9051d2a8b159c55cab648f1f83f99b",
+  "agb.html": "e72ad432fbd1ccaafd2cf20d3bf88c331129397a71fbfe385a431e7b66a6823b",
   "barrierefreiheit.html": "bd59c584a6e2b64cddc550b5f3ac738c4abc537bbbdd106a542e036dde6a6c76",
   "kontakt.html": "7c81e335956077ca3c90a62b524638eed841ce62f2d2fb27261bb8bc84864d8f",
   "sicherheit.html": "615491c9264314bbf00e9d9e4ead893b4ebeb84d50a737c269716c8ce38ab1b7",
   "wissen.html": "5780608a0abcc53d605af1a415ea234fbfde48bf982bf1728cbe34779da9ba15",
-  "preise.html": "bd800d5ebc7accd023c9e1e9c1632d99fe8bdb57bab36269498b9f086f225814",
-  "branchen.html": "e482b6c1c3edb8c1eb65047cf6169eff25afa04856a3b6345e07531af1c70fa3",
-  "faq.html": "f39263dad63cd2b15ea781502bba2b73c8070d8ed6d17eabd066f525a59c3f5e",
+  "preise.html": "f84b1ae98d4a8b77a1532a2f50d57a7d275fba311a75c6e544f9f5c9af5aad1d",
+  "branchen.html": "c8d5ef062338f0cf41d44a97214cb6ddd993bb942651add99bcbb44f3cb87ddc",
+  "faq.html": "1c22d4c5f35dbb6008aea82a3c5cf443d8472bdac914efa7068cdb2d78282cea",
   "404.html": "90429db0b49fbb0923a4eb0e3d64a0d0f097b0d2223186a6eee91dbc9e57759e",
 };
 const RECHNER = {
   anzahl: 144000,
-  /* Pin-Neubasierung 2026-12-20 (FC-FIX-WEB-PREISRECHNER): passendeStufe() gibt ab >= 16 gezählten Planern nun Enterprise statt Basis zurück (Parität zu server/lib/preise.mjs:948-954). */
-  sha256: "fc27bce31be5edbc5980e0e4a42a2f6a20742a12cb6baf437c5245aa45d6c222",
+  /* Pin-Neubasierung 2026-12-21 (P27-3 PREISARCHITEKTUR 2027). */
+  sha256: "18b9dc49f7add73109f406a6c0c47e3f12402a6f97d1475ce4260c9717a6032e",
   stufen: [
-    { id: "basis", name: "Basis", grund: 79, planerInkl: 2, standorteInkl: 1, paketeFrei: 0, maxMA: 100, maxMAProStandort: null, blInkl: 1 },
-    { id: "pro", name: "Business", grund: 199, planerInkl: 3, standorteInkl: 2, paketeFrei: 0, maxMA: 200, maxMAProStandort: 100, blInkl: 1 },
-    { id: "enterprise", name: "Enterprise", grund: 379, planerInkl: 6, standorteInkl: 4, paketeFrei: 2, maxMA: 500, maxMAProStandort: null, blInkl: 1 },
+    { id: "basis", name: "Basis", grund: 89, planerInkl: 2, standorteInkl: 1, paketeFrei: 0, maxMA: 50, wachstumMax: 55, wachstumTage: 69, blInkl: 1 },
+    { id: "pro", name: "Business", grund: 249, planerInkl: 3, standorteInkl: 2, paketeFrei: 0, maxMA: 150, wachstumMax: 165, wachstumTage: 69, blInkl: 1 },
+    { id: "enterprise", name: "Enterprise", grund: 599, planerInkl: 6, standorteInkl: 4, paketeFrei: 2, maxMA: 300, wachstumMax: 330, wachstumTage: 69, blInkl: 1 },
+    { id: "corporate", name: "Corporate", grund: 999, planerInkl: 10, standorteInkl: 6, paketeFrei: 3, maxMA: 500, wachstumMax: 550, wachstumTage: 69, blInkl: 1 },
   ],
   baender: [],
 };
@@ -97,7 +98,7 @@ const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrier
 const RECHTS_TEXT_SHA_OHNE_BANNER = {
   "impressum.html": "e651c3b045069cd5c7e56eefb716de8066c569e45f3dadfdeb73f1a2cf6c02b7",
   "datenschutz.html": "abc277d8d6d33b7d068df98dfa23a80bd6a4c9d29ec17a13fd602a10edac50e2",
-  "agb.html": "fe6e5d6d60dadb981c0b21d63c9debe5f33c9071c2963530c222cf7760d3d030",
+  "agb.html": "c9039fe3fc782dda9fc0fa7f1449d1a37acd289f3a1af494f21e24e2bd30517d",
   "barrierefreiheit.html": "b06c7d01e6f36f937c976beec5374326e3528aed5056e6df1a36d14f3b21f318",
 };
 const ohneHinweisBand = (html) => html.replace(/<aside\b[^>]*class="hinweis-band"[^>]*>[\s\S]*?<\/aside>/gi, "");
@@ -148,39 +149,42 @@ describe("website-crystal: Preisrechner und Preisquelle", () => {
     } finally { rmSync(w, { recursive: true, force: true }); }
   });
 
-  bauprobe("FC-FIX-WEB-PREISRECHNER: Großkundengrenzen (>= 16 gezählte Planer, >= 501 MA, >= 5 Standorte) paritätisch zu server/lib/preise.mjs und ohne Einzelposten unter „— €“", { timeout: 60000 }, () => {
+  bauprobe("P27-3: Website-Rechner paritätisch zu server/lib/preise.mjs (2026-12-21) inkl. 20→35 MA, 50/51/55/56, 500/501, Anrechnung & Intelligence", { timeout: 60000 }, () => {
     const w = websiteBauen(pythonFinden());
     try {
       const js = lesen(w, "assets/site.js");
       const a = js.indexOf("  var STUFEN = ");
       const b = js.indexOf('  var form = document.getElementById("preisrechner");');
       const R = new Function(`${js.slice(a, b)}\nreturn {STUFEN, passendeStufe, preisFuer};`)();
-      const ref = R.STUFEN[R.STUFEN.length - 1];
       const faelle = [
-        { name: "basis", planer: 2, betriebsleiter: 1, standortPersonen: [50] },
-        { name: "pro", planer: 3, betriebsleiter: 1, standortPersonen: [80, 80] },
-        { name: "enterprise", planer: 6, betriebsleiter: 1, standortPersonen: [100, 100, 100, 100] },
-        { name: "planer=15+bl=2 (gezaehlt=16)", planer: 15, betriebsleiter: 2, standortPersonen: [50] },
-        { name: "planer=16+bl=1 (gezaehlt=16)", planer: 16, betriebsleiter: 1, standortPersonen: [50] },
-        { name: "501 MA (1 Standort)", planer: 2, betriebsleiter: 1, standortPersonen: [501] },
-        { name: "501 MA (3 Standorte)", planer: 2, betriebsleiter: 1, standortPersonen: [167, 167, 167] },
-        { name: "5 Standorte (je 20 MA)", planer: 2, betriebsleiter: 1, standortPersonen: [20, 20, 20, 20, 20] },
+        { name: "basis-20", planer: 2, betriebsleiter: 1, standortPersonen: [20] },
+        { name: "basis-35", planer: 2, betriebsleiter: 1, standortPersonen: [35] },
+        { name: "basis-50", planer: 2, betriebsleiter: 1, standortPersonen: [50] },
+        { name: "pro-150", planer: 3, betriebsleiter: 1, standortPersonen: [80, 70] },
+        { name: "enterprise-300", planer: 6, betriebsleiter: 1, standortPersonen: [100, 100, 100] },
+        { name: "corporate-500", planer: 10, betriebsleiter: 1, standortPersonen: [250, 250] },
+        { name: "individual-501", planer: 2, betriebsleiter: 1, standortPersonen: [501] },
       ];
       for (const f of faelle) {
-        const refPlaner = f.planer + Math.max(0, f.betriebsleiter - ref.blInkl);
-        const stufe = R.passendeStufe(refPlaner, f.standortPersonen);
+        const stufe = R.passendeStufe(f.planer, f.standortPersonen);
         const r = R.preisFuer(stufe, f.planer, f.standortPersonen, [], [], f.betriebsleiter);
-        const srv = passenderTarif("2026-12-19", f);
+        const srv = passenderTarif("2026-12-21", f);
         expect(r.kontakt, `${f.name}: kontakt`).toBe(srv.individuellesAngebot);
-        expect(stufe.id, `${f.name}: stufe`).toBe(srv.individuellesAngebot ? "enterprise" : srv.tarif);
+        expect(stufe.id, `${f.name}: stufe`).toBe(srv.individuellesAngebot ? "corporate" : srv.tarif);
       }
-      // Beide Planer-Grenzfälle liefern Enterprise-Vergleichsrechnung 629 € (nicht Basis 429 €).
-      expect(R.preisFuer(R.passendeStufe(16, [50]), 15, [50], [], [], 2).gesamt).toBe(629);
-      expect(R.preisFuer(R.passendeStufe(16, [50]), 16, [50], [], [], 1).gesamt).toBe(629);
-      // Bei r.kontakt === true werden #zeilen geleert/versteckt und „Stufe “-Präfix entfällt.
+      expect(R.preisFuer(R.passendeStufe(2, [20]), 2, [20], []).gesamt).toBe(89);
+      expect(R.preisFuer(R.passendeStufe(2, [35]), 2, [35], []).gesamt).toBe(89);
+      expect(R.preisFuer(R.passendeStufe(2, [20, 0]), 2, [20, 0], []).gesamt).toBe(138);
+      expect(R.preisFuer(R.passendeStufe(2, [20, 0]), 2, [20, 0], [{ id: "ambulante_pflege", preis: 49 }]).gesamt).toBe(187);
+      expect(R.preisFuer(R.passendeStufe(4, [200]), 4, [200], [{ id: "sicherheit", preis: 99 }, { id: "industrie", preis: 99 }]).gesamt).toBe(599);
+      expect(R.preisFuer(R.passendeStufe(4, [200]), 4, [200], [{ id: "rettungsdienst", preis: 199 }]).gesamt).toBe(699);
+      expect(R.preisFuer(R.passendeStufe(6, [400]), 6, [400], [{ id: "rettungsdienst", preis: 199 }, { id: "krankentransport", preis: 149 }]).gesamt).toBe(1149);
+      expect(R.preisFuer(R.passendeStufe(2, [20]), 2, [20], [], [], 1, { intelPreis: 19 }).gesamt).toBe(108);
+      expect(R.preisFuer(R.passendeStufe(2, [20]), 2, [20], [], [], 1, { intelPreis: 199 }).gesamt).toBe(288);
+      expect(R.preisFuer(R.passendeStufe(2, [20]), 2, [20], [], [], 1, { zahlweise: "jahr" }).jahresGesamt).toBe(961.2);
+      expect(R.preisFuer(R.passendeStufe(2, [20]), 2, [20], [], [], 1, { zahlweise: "jahr", intelPreis: 19 }).gesamt).toBe(99.1);
       expect(js).toMatch(/if \(r\.kontakt\) \{\s*elZeilen\.innerHTML = "";\s*elZeilen\.hidden = true;/);
       expect(js).toContain('elStufePraefix.textContent = r.kontakt ? "" : "Stufe ";');
-      // 6 Rollen in der Rollenübersicht (inkl. Betreiber).
       const funkt = lesen(w, "funktionen.html");
       expect(funkt).toContain("Sechs Rollen, gestaffelte Tiefe");
       expect(funkt).toContain("<td><strong>Betreiber</strong></td>");
@@ -226,13 +230,14 @@ describe("website-crystal: SEO, Linkziele, Rechtstexte und Z5-Inhalt gleich wie 
       expect(readdirSync(w).filter((x) => x.endsWith(".html")).length).toBe(16);
       const sm = lesen(w, "sitemap.xml");
       expect([...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].length).toBe(14);
-      /* Nicht-Regressions-Stichprobe Z5 (Live-Deploy #16) */
+      /* Nicht-Regressions-Stichprobe PREISARCHITEKTUR 2027 (P27-3) */
       const preise = lesen(w, "preise.html");
-      for (const re of [/Basis[\s\S]*?79\s*€/, /Business[\s\S]*?199\s*€/, /Enterprise[\s\S]*?379\s*€/,
-        /Sicherheitsdienst[\s\S]*?\+\s*79\s*€/, /Pflege[\s\S]*?\+\s*39\s*€/, /Klinik[\s\S]*?\+\s*129\s*€/, /Industrie[\s\S]*?\+\s*59\s*€/]) {
+      for (const re of [/Basis[\s\S]*?89\s*€/, /Business[\s\S]*?249\s*€/, /Enterprise[\s\S]*?599\s*€/, /Corporate[\s\S]*?999\s*€/, /Individual[\s\S]*?1\.299\s*€/,
+        /Sicherheitsdienst[\s\S]*?\+\s*99\s*€/, /Pflege[\s\S]*?\+\s*49\s*€/, /Klinik[\s\S]*?\+\s*149\s*€/, /Industrie[\s\S]*?\+\s*99\s*€/]) {
         expect(preise, `preise.html enthält ${re}`).toMatch(re);
       }
       expect(preise).toContain("Zwei Branchenpakete nach Wahl inklusive");
+      expect(preise).toContain("Drei Branchenpakete nach Wahl inklusive");
       expect(preise).toContain("?anliegen=angebot");
       expect(lesen(w, "branchen.html")).toContain("Geplantes Angebot");
       expect(lesen(w, "branchen.html")).toContain("Modulstatus: vorläufig — fachliche Abnahme offen");
@@ -589,7 +594,7 @@ describe("website-crystal: Wächter (Zeitgeber, Speicher, Fokus, Lesefläche, er
     } finally { rmSync(w, { recursive: true, force: true }); }
   });
 
-  bauprobe("Tarifstruktur-Vorschau (CENTRIC_TARIFVORSCHAU=1): Basis 79 €, Business 199 €, Enterprise 379 € mit 2 Inklusivpaketen, Online-Buchung deaktiviert", () => {
+  bauprobe("Tarifstruktur-Vorschau (CENTRIC_TARIFVORSCHAU=1): Basis 89 €, Business 249 €, Enterprise 599 €, Corporate 999 €, Individual ab 1.299 €, Online-Buchung deaktiviert", () => {
     const out = mkdtempSync(join(tmpdir(), "web-crystal-tv-"));
     try {
       const r = spawnSync(pythonFinden(), ["-B", "-I", join(WEBSITE_QUELLE, "build.py")], {
@@ -599,19 +604,23 @@ describe("website-crystal: Wächter (Zeitgeber, Speicher, Fokus, Lesefläche, er
       expect(r.status, r.stderr).toBe(0);
       const html = readFileSync(join(out, "preise.html"), "utf8");
       expect(html).toContain('id="tarifstruktur-vorschau"');
-      expect(html).toContain("79 €");
-      expect(html).toContain("100 aktive Mitarbeitende");
+      expect(html).toContain("89 €");
+      expect(html).toContain("50 aktive Mitarbeitende");
       expect(html).toContain("2 Planer inklusive");
-      expect(html).toContain("1 zusätzlicher Betriebsleiter inklusive (ohne Aufpreis)");
-      expect(html).toContain("199 €");
-      expect(html).toContain("200 aktive Mitarbeitende");
-      expect(html).toContain("379 €");
-      expect(html).toContain("500 aktive Mitarbeitende");
+      expect(html).toContain("1 zusätzlicher Betriebsleiter inklusive");
+      expect(html).toContain("249 €");
+      expect(html).toContain("150 aktive Mitarbeitende");
+      expect(html).toContain("599 €");
+      expect(html).toContain("300 aktive Mitarbeitende");
       expect(html).toContain("6 Planer inklusive");
       expect(html).toContain("2 frei wählbare Inklusivpakete");
+      expect(html).toContain("999 €");
+      expect(html).toContain("500 aktive Mitarbeitende");
+      expect(html).toContain("3 frei wählbare Inklusivpakete");
+      expect(html).toContain("1.299 €");
       expect(html).toContain("10 % Nachlass bei Jahresvorauszahlung");
       expect(html).toContain("kostenpflichtige Online-Buchung ist deaktiviert");
-      expect(html).toContain("Ab 501 aktiven Mitarbeitenden, 5 Standorten oder 16 gezählten Planern");
+      expect(html).toContain("Ab 501 aktiven Mitarbeitenden");
     } finally { rmSync(out, { recursive: true, force: true }); }
   });
 });

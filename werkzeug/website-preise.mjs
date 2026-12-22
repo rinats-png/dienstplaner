@@ -5,7 +5,9 @@
    Die Website (website/build.py, nur Python-Standardmodule) nennt keine eigene Zahl. Sie liest website/preise.json, und
    diese Datei ist genau die Ableitung websitePreise() aus server/lib/preise.mjs (Zahlen, Stufe, alsPreis, Hinweis) mit dem
    Paketzustand der Anwendung (server/lib/paketstand.mjs) und den Leistungszeilen (server/lib/leistungen.mjs).
-   Intelligence und das Credit-Zusatzpaket werden weggelassen. pruefungen/website-quelle.test.js hält Datei und Quelle gleich: Ändert sich die Quelle, ist der Test rot, bis diese
+   In PREISARCHITEKTUR 2027 werden die öffentlichen Intelligence-Tarife und Nachbuchungen freiwillig ausgegeben; interne
+   Größen (apiBudget, apiBudgetErhoehung, gilt, hoechstKunden, Individual-Staffeln, kostenloseTage) bleiben strikt draußen.
+   pruefungen/website-quelle.test.js hält Datei und Quelle gleich: Ändert sich die Quelle, ist der Test rot, bis diese
    Datei neu erzeugt ist.
 
      node werkzeug/website-preise.mjs           schreibt website/preise.json
@@ -23,22 +25,48 @@ import { PAKETE } from "../server/lib/paketliste.mjs";
 
 export const ZIEL = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "website", "preise.json");
 
+const VERBOTENE_SCHLUESSEL = new Set([
+  "apiBudget",
+  "apiBudgetErhoehung",
+  "gilt",
+  "hoechstKunden",
+  "staffeln",
+  "individualStaffeln",
+  "bisMitarbeiter",
+  "kostenloseTage",
+]);
+
+function pruefeKeineLecks(obj, pfad = "root") {
+  if (!obj || typeof obj !== "object") return;
+  if (Array.isArray(obj)) {
+    obj.forEach((v, i) => pruefeKeineLecks(v, `${pfad}[${i}]`));
+    return;
+  }
+  for (const [k, v] of Object.entries(obj)) {
+    if (VERBOTENE_SCHLUESSEL.has(k)) {
+      throw new Error(`website/preise.json Leck-Sperre: verbotenes Feld ${pfad}.${k}`);
+    }
+    pruefeKeineLecks(v, `${pfad}.${k}`);
+  }
+}
+
 /** Die Daten der Website: Ableitung der Preisquelle plus Leistungszeilen der Tarife. Die Argumente nur für Prüfungen
  *  (Gegenproben mit freigegebenen Blöcken); erzeugt wird immer mit dem echten Stand.
  *  @param {any} [freigabe] @param {(id: string) => number} [zustand] */
 export function websitePreisDaten(freigabe = FREIGABE_STAND, zustand = (id) => paketZustand(id)) {
-  /* Intelligence und das Credit-Zusatzpaket erscheinen nicht auf der Website (Koordinator 03.12.2026):
-     sie stehen gar nicht erst in preise.json. */
-  const { intelligence: _i, creditZusatzpaket: _c, ...w } = websitePreise(freigabe, zustand);
+  const w = websitePreise(freigabe, zustand);
+  pruefeKeineLecks(w);
   /* E6-4 (Q-D): je Paket der tatsächliche Umfang aus der Registry (server/lib/branchenmodule.mjs) und der Paketliste
      (server/lib/paketliste.mjs): `verfuegbar` und die Module mit Name, Beschreibung und Status. Die Website nennt damit
-     genau den Umfang der Anwendung statt eines eigenen „Geplanten Umfangs“. */
+     genau den Umfang der Anwendung statt eines eigenen „Geplanten Umfangs“. Alias-Ziel-IDs (pflegeeinrichtungen/krankenhaus)
+     spiegeln den Umfang ihrer Quelle (pflege/klinik), ohne zweite Implementierung. */
   const pakete = w.pakete && Array.isArray(w.pakete.liste) ? {
     ...w.pakete,
     liste: w.pakete.liste.map((p) => {
-      const app = PAKETE.find((x) => x.id === p.id);
+      const quellId = PAKETE.some((x) => x.id === p.id) ? p.id : (p.aliasVon || null);
+      const app = quellId ? PAKETE.find((x) => x.id === quellId) : null;
       if (!app) return p;
-      const module = BRANCHENMODULE.filter((m) => m.pakete.includes(p.id) && app.merkmale.includes(m.merkmal))
+      const module = BRANCHENMODULE.filter((m) => m.pakete.includes(app.id) && app.merkmale.includes(m.merkmal))
         .map((m) => ({ id: m.id, name: m.name, beschreibung: m.beschreibung, status: m.status }));
       return { ...p, umfang: { verfuegbar: app.verfuegbar, module } };
     }),

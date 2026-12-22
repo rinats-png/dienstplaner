@@ -244,11 +244,17 @@ export function buchungRechnen(m, auftrag, { heute, von, tarifwechsel, freigaben
   const alt = monatsRechnung(m, ab, heute, { freigaben, registry });
   const neu = monatsRechnung({ ...m, ...felder }, ab, heute, { freigaben, registry });
   if ((bereich === "tarif" || bereich === "paket") && (alt.individuellesAngebot || neu.individuellesAngebot)) {
-    const stGrenze = v.individuellAb.standorte !== undefined
-      ? `ab ${v.individuellAb.standorte} Standorten`
-      : `ab ${v.individuellAb.zuschlagspflichtigeStandorte} zuschlagspflichtigen Standorten`;
-    const maGrenze = v.individuellAb.aktiveMitarbeiter !== undefined ? `, ${v.individuellAb.aktiveMitarbeiter} aktiven Mitarbeitenden` : "";
-    return sonderNein(`Ab ${v.individuellAb.planer} gezählten Planern${maGrenze} oder ${stGrenze} bearbeitet der Betreiber den Vertrag.`);
+    const teile = [];
+    if (typeof v.individuellAb.planer === "number") teile.push(`${v.individuellAb.planer} gezählten Planern`);
+    if (typeof v.individuellAb.aktiveMitarbeiter === "number") teile.push(`${v.individuellAb.aktiveMitarbeiter} aktiven Mitarbeitenden`);
+    if (typeof v.individuellAb.standorte === "number") teile.push(`${v.individuellAb.standorte} Standorten`);
+    else if (typeof v.individuellAb.zuschlagspflichtigeStandorte === "number") {
+      teile.push(`${v.individuellAb.zuschlagspflichtigeStandorte} zuschlagspflichtigen Standorten`);
+    }
+    const grenzeText = teile.length > 1
+      ? `${teile.slice(0, -1).join(", ")} oder ${teile[teile.length - 1]}`
+      : (teile[0] || "der Individualgrenze");
+    return sonderNein(`Ab ${grenzeText} bearbeitet der Betreiber den Vertrag.`);
   }
   return { ok: true, felder, ab, von: vorher, zu: bereich === "credits" ? vorher : zielWert, preisAlt: alt.gesamt, preisNeu: neu.gesamt };
 }
@@ -278,8 +284,8 @@ export function buchungsAngebot(m, k) {
       .map((id) => option("paket", id, `Branchenpaket ${PAKET_NAMEN[id] || id} abbestellen`, "abbestellen")),
   ];
   const optionen = [
-    ...(k.tarifwechsel ? v.tarife.filter((t) => t.id !== tarifImMonat(m, monatNach(jetzt))).map((t) => option("tarif", t.id, `Tarif ${t.name}`)) : []),
-    ...v.intelligence.filter((t) => !(b && b.tarif === t.id && b.bis === undefined)).map((t) => option("intelligence", t.id, `${t.name}, ${t.credits} Credits je Monat`)),
+    ...(k.tarifwechsel ? v.tarife.filter((t) => t.id !== "individual" && t.id !== tarifImMonat(m, monatNach(jetzt))).map((t) => option("tarif", t.id, `Tarif ${t.name}`)) : []),
+    ...v.intelligence.filter((t) => !(b && b.tarif === t.id && b.bis === undefined)).map((t) => option("intelligence", t.id, t.credits === null ? `${t.name} (auf Anfrage)` : `${t.name}, ${t.credits} Credits je Monat`)),
     ...(b && b.bis === undefined ? [option("intelligence", null, "Intelligence kündigen")] : []),
     ...(g && v.creditZusatzpaket ? [option("credits", undefined, `${v.creditZusatzpaket.credits} Zusatzcredits, einmalig ${v.creditZusatzpaket.preis} € für ${jetzt}`)] : []),
     ...paketOptionen,

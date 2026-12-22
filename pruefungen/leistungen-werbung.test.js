@@ -79,7 +79,7 @@ describe("Leistungen: App und Rechner", () => {
 describe("Leistungen: Ableitung für die Website", () => {
   it("je Tarif { text, inVorbereitung }; Kalender-Feed und Mobile Ansicht gekennzeichnet, Text ohne Zusatz", () => {
     const w = websitePreise();
-    expect(Object.keys(w.leistungen).sort()).toEqual(["basis", "enterprise", "pro"]);
+    expect(Object.keys(w.leistungen).sort()).toEqual(["basis", "corporate", "enterprise", "pro"]);
     for (const t of UNBELEGT) expect(w.leistungen.basis).toContainEqual({ text: t, inVorbereitung: true });
     expect(w.leistungen.basis).toContainEqual({ text: "Dienstplanung mit Rotationsmodellen", inVorbereitung: false });
     for (const z of Object.values(w.leistungen).flat()) expect(z.text.endsWith(IN_VORBEREITUNG), z.text).toBe(false);

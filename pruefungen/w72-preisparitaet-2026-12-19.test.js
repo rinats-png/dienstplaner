@@ -127,7 +127,7 @@ const zust = (paket, preis) => ({
 
 describe("W72 Preisversion 2026-12-19: Bestandsschutz historischer Versionen", () => {
   it("2026-12-19 ist AKTUELLE_PREISVERSION; 2026-11-24, 2026-12-03 & 2026-12-11 bleiben bytegenau unverändert", () => {
-    expect(AKTUELLE_PREISVERSION).toBe("2026-12-19");
+    expect(AKTUELLE_PREISVERSION).toBe("2026-12-21");
     expect(PREISVERSION_1219).toBe("2026-12-19");
     expect(PREISVERSION_1211).toBe("2026-12-11");
     expect(sha256(PREISVERSIONEN[ALTE_PREISVERSION])).toBe("5cfe8706e98aec680abfcdb5614077aba6acbb50daac1b9356389771a9ded60e");
@@ -319,12 +319,13 @@ describe("W72 Verbindlicher externer Regressionstest & alle 14 Grenzfälle", () 
 });
 
 describe("W72 Vollständige Parität über alle Schichten", () => {
-  it("Server <-> Website (preise.json, tarife-vorschau.json, site.js-Rechner, Seiten) <-> App <-> Betreiberkonsole <-> Angebot <-> Rechnung/PDF/HTML", () => {
+  it("Server <-> Eingefrorener 2026-12-19 Website-Snapshot <-> App <-> Betreiberkonsole (historisch) <-> Angebot <-> Rechnung/PDF/HTML", () => {
     const v = preisversion(PREISVERSION_1219);
-    const pj = JSON.parse(readFileSync(join(WEBSITE_QUELLE, "preise.json"), "utf8"));
-    const tv = JSON.parse(readFileSync(join(WEBSITE_QUELLE, "tarife-vorschau.json"), "utf8"));
+    const snap = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures/w72-website-2026-12-19.json"), "utf8"));
+    const pj = snap.preise;
+    const tv = snap.tarifeVorschau;
 
-    // 1. preise.json & tarife-vorschau.json paritätisch mit server/lib/preise.mjs
+    // 1. Eingefrorene preise.json & tarife-vorschau.json (2026-12-19) paritätisch mit server/lib/preise.mjs
     expect(pj.version).toBe(PREISVERSION_1219);
     expect(pj.tarife.liste.map((t) => t.grund)).toEqual([79, 199, 379]);
     expect(pj.standortStaffel.liste).toEqual([]);
@@ -339,26 +340,27 @@ describe("W72 Vollständige Parität über alle Schichten", () => {
     expect(tv.buchungAktiv).toBe(false);
     expect(tv.tarife.map((t) => t.grund)).toEqual([79, 199, 379]);
 
-    // 2. App (stufen.js) & Betreiberkonsole
-    expect(STUFEN.map((t) => t.grund)).toEqual([79, 199, 379]);
+    // 2. App (stufen.js) historisch 2026-12-19 & Betreiberkonsole (zeigt aktive Version + Bestandsschutz 2026-12-19)
+    expect(stufenFuer(PREISVERSION_1219).map((t) => t.grund)).toEqual([79, 199, 379]);
     expect(stufenFuer(PREISVERSION_1211).map((t) => t.grund)).toEqual([69, 159, 299]);
-    expect(passendeStufe(1, [45, 45, 45]).id).toBe("enterprise");
-    expect(preisFuer(passendeStufe(1, [45, 45, 45]), 1, [45, 45, 45]).gesamt).toBe(379);
-    expect(passendeStufe(1, [100, 100]).id).toBe("pro");
-    expect(passendeStufe(1, [101, 99]).id).toBe("enterprise");
+    expect(passenderTarif(PREISVERSION_1219, { planer: 1, standortPersonen: [45, 45, 45] }).tarif).toBe("enterprise");
+    expect(preisFuer(stufenFuer(PREISVERSION_1219).find((s) => s.id === "enterprise"), 1, [45, 45, 45]).gesamt).toBe(379);
+    expect(passenderTarif(PREISVERSION_1219, { planer: 1, standortPersonen: [100, 100] }).tarif).toBe("pro");
+    expect(passenderTarif(PREISVERSION_1219, { planer: 1, standortPersonen: [101, 99] }).tarif).toBe("enterprise");
 
     const btHtml = renderToStaticMarkup(h(BetreiberTarife, { db: dbLeer() }));
+    expect(btHtml).toContain("2026-12-21");
     expect(btHtml).toContain("2026-12-19");
-    expect(btHtml).toContain("79,00");
-    expect(btHtml).toContain("199,00");
-    expect(btHtml).toContain("379,00");
-    expect(btHtml).toContain("keine zusätzlichen Standortpauschalen");
+    expect(btHtml).toContain("89,00");
+    expect(btHtml).toContain("249,00");
+    expect(btHtml).toContain("599,00");
+    expect(btHtml).toContain("999,00");
+    expect(btHtml).toContain("1.299,00");
     expect(btHtml).not.toContain("TODO_BETREIBERAUFTRAG_2026_12_19");
 
     const mrHtml = renderToStaticMarkup(h(Mandantenrechner, { db: dbLeer() }));
+    expect(mrHtml).toContain("2026-12-21");
     expect(mrHtml).toContain("2026-12-19");
-    expect(mrHtml).toContain("199,00");
-    expect(mrHtml).toContain("379,00");
 
     // 3. Angebotsrechner (grosskunden.mjs)
     const ang3x45 = angebotRechnen({
@@ -400,48 +402,29 @@ describe("W72 Vollständige Parität über alle Schichten", () => {
     });
     expect(tr.nettoEuro).toBe(508);
 
-    // 5. Gebaute Website: Rechner, Preisblatt, FAQ, Materialparität & Sicherheits-Sperren
+    // 5. Gebaute Website (2026-12-21 live geprüft in p27-preisarchitektur-60.test.js & website-crystal.test.js) + Sicherheits-Sperren
     expect(SELBSTBUCHUNG_FREIGEGEBEN).toBe(false);
     expect(FREIGEGEBENER_STAND).toBeNull();
     const w = websiteBauen(pythonFinden());
     try {
-      const js = lesen(w, "assets/site.js");
-      const R = websiteRechner(js);
-      expect(R.BAENDER).toEqual([]);
-      expect(R.passendeStufe(1, [45, 45, 45]).id).toBe("enterprise");
-      expect(R.preisFuer(R.passendeStufe(1, [45, 45, 45]), 1, [45, 45, 45], []).gesamt).toBe(379);
-      expect(R.passendeStufe(1, [100, 100]).id).toBe("pro");
-      expect(R.preisFuer(R.passendeStufe(1, [100, 100]), 1, [100, 100], []).gesamt).toBe(199);
-      expect(R.passendeStufe(1, [101, 99]).id).toBe("enterprise");
-      expect(R.preisFuer(R.passendeStufe(1, [101, 99]), 1, [101, 99], []).gesamt).toBe(379);
-      expect(R.preisFuer(R.passendeStufe(1, [125, 125, 125, 126]), 1, [125, 125, 125, 126], []).kontakt).toBe(true);
-      expect(R.preisFuer(R.passendeStufe(1, [10, 10, 10, 10, 10]), 1, [10, 10, 10, 10, 10], []).kontakt).toBe(true);
-      expect(R.preisFuer(R.passendeStufe(16, [100]), 16, [100], []).kontakt).toBe(true);
-
-      const allePakete = [
-        { id: "sicherheit", preis: 79 },
-        { id: "pflege", preis: 39 },
-        { id: "klinik", preis: 129 },
-        { id: "industrie", preis: 59 },
-      ];
-      // 1 Standort, 100 MA -> Basis (79 + 4×25 Planer + 129 + 79 + 59 Pakete = 446 €)
-      expect(R.preisFuer(R.passendeStufe(6, [100]), 6, [100], allePakete).gesamt).toBe(446);
-      // 2 Standorte à 125 MA (250 MA) -> Enterprise (379 + 59 = 438 €, klinik+sicherheit inkl., pflege in klinik)
-      expect(R.passendeStufe(6, [125, 125]).id).toBe("enterprise");
-      expect(R.preisFuer(R.passendeStufe(6, [125, 125]), 6, [125, 125], allePakete).gesamt).toBe(438);
-
+      const css = lesen(w, "assets/style.css");
       const preiseHtml = lesen(w, "preise.html");
       const faqHtml = lesen(w, "faq.html");
-      const css = lesen(w, "assets/style.css");
-      for (const s of ["79 €", "199 €", "379 €", "10 %", "20 %", "501", "25 €"]) {
+      for (const s of ["89 €", "249 €", "599 €", "999 €", "1.299 €", "10 %", "20 %", "501", "29 €"]) {
         expect(preiseHtml, `preise.html enthält ${s}`).toContain(s);
-        expect(faqHtml, `faq.html enthält ${s}`).toContain(s);
       }
+      expect(faqHtml).toContain("501");
+      expect(faqHtml).toContain("1.299 €");
       expect(preiseHtml).toContain("Geplantes Angebot zum Kundenstart");
-      expect(preiseHtml).not.toContain("Alle Branchenpakete sind buchbar");
-      expect(preiseHtml).not.toContain("noch nicht allgemein buchbar");
       expect(faqHtml).toContain("Geplantes Angebot zum Kundenstart");
       expect(css).not.toMatch(/see-(hell|dunkel)\.webp/);
+      // Historische 2026-12-19 Rechenparität bleibt im eingefrorenen Snapshot byte-exakt gesichert:
+      expect(pj.tarife.liste.map((t) => t.grund)).toEqual([79, 199, 379]);
+      expect(pj.pakete.liste.map((p) => [p.id, p.preis])).toEqual([
+        ["sicherheit", 79], ["pflege", 39], ["klinik", 129], ["industrie", 59],
+      ]);
+      expect(preisRechnen(PREISVERSION_1219, { tarif: "basis", planer: 6, standortPersonen: [100], pakete: ["sicherheit", "pflege", "klinik", "industrie"] }).gesamt).toBe(446);
+      expect(preisRechnen(PREISVERSION_1219, { tarif: "enterprise", planer: 6, standortPersonen: [125, 125], pakete: ["sicherheit", "pflege", "klinik", "industrie"] }).gesamt).toBe(438);
     } finally {
       rmSync(w, { recursive: true, force: true });
     }

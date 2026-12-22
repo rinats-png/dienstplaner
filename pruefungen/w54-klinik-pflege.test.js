@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { BRANCHENMODULE, modulGebucht, modulAktiv, modulNurLesen } from "../server/lib/branchenmodule.mjs";
 import { PAKET_MERKMALE, paketZustand, paketBuchbar, PAKET_FREIGABEN } from "../server/lib/paketstand.mjs";
 import { PAKETE, kannMerkmal, paketBeschreibung, PAKETE_ROH } from "../server/lib/paketliste.mjs";
-import { preisRechnen, AKTUELLE_PREISVERSION, preisversion } from "../server/lib/preise.mjs";
+import { preisRechnen, AKTUELLE_PREISVERSION, PREISVERSION_1219, preisversion } from "../server/lib/preise.mjs";
 import { paketkosten } from "../src/stufen.js";
 
 const WURZEL = new URL("..", import.meta.url).pathname;
@@ -34,7 +34,8 @@ describe("W54 Paketregister: Klinik enthält die Pflegefunktionen", () => {
   });
 
   it("die Preisquelle nennt dieselbe Enthaltensbeziehung (Klinik → Pflege)", () => {
-    expect(preisversion(AKTUELLE_PREISVERSION).paketEnthaelt.klinik).toEqual(["pflege"]);
+    expect(preisversion(PREISVERSION_1219).paketEnthaelt.klinik).toEqual(["pflege"]);
+    expect(preisversion(AKTUELLE_PREISVERSION).paketEnthaelt.klinik).toEqual(["pflegeeinrichtungen", "pflege"]);
   });
 });
 
@@ -64,7 +65,7 @@ describe("W54 Freischaltung und Rechte: Klinik allein schaltet die Pflegemodule 
 });
 
 describe("W54 Preisberechnung: keine Doppelberechnung, kein Inklusivplatz für Enthaltenes", () => {
-  const berechnen = (tarif, pakete) => preisRechnen(AKTUELLE_PREISVERSION, { tarif, planer: 1, standortPersonen: [10], pakete });
+  const berechnen = (tarif, pakete) => preisRechnen(PREISVERSION_1219, { tarif, planer: 1, standortPersonen: [10], pakete });
   const paketposten = (r) => r.posten.filter((p) => p.art === "paket");
 
   it("Server: Klinik plus Pflege kostet wie Klinik allein; Pflege steht als enthalten mit 0", () => {
@@ -80,17 +81,17 @@ describe("W54 Preisberechnung: keine Doppelberechnung, kein Inklusivplatz für E
     expect(p.klinik).toMatchObject({ status: "inklusive", betrag: 0 });
     expect(p.sicherheit).toMatchObject({ status: "inklusive", betrag: 0 });
     expect(p.pflege).toMatchObject({ betrag: 0, status: "in Klinik enthalten" });
-    expect(p.industrie).toMatchObject({ status: "berechnet", betrag: preisversion(AKTUELLE_PREISVERSION).pakete.industrie });
+    expect(p.industrie).toMatchObject({ status: "berechnet", betrag: preisversion(PREISVERSION_1219).pakete.industrie });
   });
 
   it("App (Rechner): dieselbe Rechnung — Pflege enthalten, kein Inklusivplatz, Summe wie ohne Pflege", () => {
     /* Gegenprobe mit gedachter Betreiberfreigabe (nur hier im Test; PAKET_FREIGABEN bleibt leer). */
     const f = { stufe: "buchbar", datum: "2026-12-04", von: "Pruefung", nachweis: "Gegenprobe W54" };
     const frei = { klinik: f, pflege: f, industrie: f };
-    const mit = paketkosten(["klinik", "pflege", "industrie"], 1, BRANCHENMODULE, frei, false);
-    const ohne = paketkosten(["klinik", "industrie"], 1, BRANCHENMODULE, frei, false);
+    const mit = paketkosten(["klinik", "pflege", "industrie"], 1, BRANCHENMODULE, frei, false, undefined, PREISVERSION_1219);
+    const ohne = paketkosten(["klinik", "industrie"], 1, BRANCHENMODULE, frei, false, undefined, PREISVERSION_1219);
     expect(mit.summe).toBe(ohne.summe);
-    expect(mit.summe).toBe(preisversion(AKTUELLE_PREISVERSION).pakete.industrie);
+    expect(mit.summe).toBe(preisversion(PREISVERSION_1219).pakete.industrie);
     expect(mit.enthalten.map((x) => x.id)).toEqual(["pflege"]);
     expect(mit.frei.map((x) => x.id)).toEqual(["klinik"]);
     expect(mit.frei.map((x) => x.id)).not.toContain("pflege");
@@ -123,7 +124,7 @@ describe("W54 Betreiberkonsole, Website und Dokumentation nennen denselben Umfan
     const finde = (o) => (o && typeof o === "object" ? (o.id === "klinik" && o.umfang ? o : Object.values(o).map(finde).find(Boolean)) : null);
     const klinik = finde(daten);
     expect(klinik).toBeTruthy();
-    expect(klinik.enthaelt).toEqual(["pflege"]);
+    expect(klinik.enthaelt).toContain("pflege");
     for (const x of PFLEGE_MODULE) expect(klinik.umfang.module.map((m) => m.id), x.id).toContain(x.id);
     const q = lies("website/build.py");
     const block = q.slice(q.indexOf('dict(id="klinik"'), q.indexOf('dict(id="industrie"'));

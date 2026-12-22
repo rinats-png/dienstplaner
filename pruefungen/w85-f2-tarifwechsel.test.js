@@ -63,9 +63,9 @@ const an = () => { process.env[SCHALTER] = "true"; };
 
 const HEUTE = "2026-12-10";
 const EINTRAG = (extra = {}) => ({ ab: "2027-01", von_tarif: "enterprise", zu_tarif: "basis", datum: "2026-12-10", von: "Betreiber (synthetisch)",
-  zustimmung: "Kundenschreiben AZ-SYN-1", preisversion: "2026-12-19", zweiterFaktor: true, ...extra });
+  zustimmung: "Kundenschreiben AZ-SYN-1", preisversion: P.AKTUELLE_PREISVERSION, zweiterFaktor: true, ...extra });
 const vertrag = (extra = {}) => ({ id: "m1", name: "Synth Betrieb", status: "aktiv", tarif: "pro", pakete: [], paketZustimmungen: [],
-  preisversion: "2026-12-19", preisversionZustimmungen: [], ...extra });
+  preisversion: P.AKTUELLE_PREISVERSION, preisversionZustimmungen: [], ...extra });
 const ANGABE = (extra = {}) => ({ zu: "basis", zustimmung: "Kundenschreiben vom 09.12.2026, AZ-SYN-7", ...extra });
 
 /* ======================================================================== */
@@ -204,13 +204,13 @@ describe("S — Schreib- und Lesewege", () => {
     const o = { liste: BRANCHENMODULE.map((m) => (m.pakete.some((p) => ["klinik", "pflege"].includes(p)) ? { ...m, status: "vorlaeufig", abnahme: ABN, ausnahmeUi: true } : m)),
       freigaben: Object.fromEntries(["klinik", "pflege"].map((id) => [id, { stufe: "buchbar", datum: "2026-12-01", von: "Betreiber", nachweis: "docs/acc45/freigabe-test.md" }])),
       heute: "2027-03-10", jetzt: "2027-03-10T10:00:00.000Z" };
-    const grund = [{ paket: "pflege", datum: "2026-11-10", preis: 39, intervall: "monatlich", von: "Kunde (synthetisch)" }];
+    const grund = [{ paket: "pflege", datum: "2026-11-10", preis: 49, intervall: "monatlich", von: "Kunde (synthetisch)" }];
     const m = (verlauf) => ({ id: "m1", name: "Synth Klinik", status: "aktiv", tarif: "basis", preisversion: P.AKTUELLE_PREISVERSION, preisversionZustimmungen: [],
       pakete: ["klinik", "pflege"], paketZustimmungen: grund, ...(verlauf ? { tarifVerlauf: verlauf } : {}) });
     const rg = (nummer, monat) => ({ nummer, datum: "2027-03-10", faellig: "2027-03-24", zeitraum: monat, monat, mandantId: "m1", mandant: "Synth Klinik",
       anschrift: "Synthweg 1\n00000 Prüfstadt", betreiber: { firma: "Betreiber Synth", anschrift: "Musterweg 1\n00000 Ort", ustId: "DE000000000", iban: "DE00 0000",
-        steuersatz: 19, zahlungsziel: 14 }, positionen: [{ text: "Branchenpaket Pflege", menge: "", einzel: "39,00 €", betrag: "39,00 €", paketId: "pflege" }],
-      netto: 39, rabattBetrag: 0, rabattText: "", steuersatz: 19, steuer: 7.41, brutto: 46.41, standorte: 1, personen: 12, tarif: "Basis" });
+        steuersatz: 19, zahlungsziel: 14 }, positionen: [{ text: "Branchenpaket Pflege", menge: "", einzel: "49,00 €", betrag: "49,00 €", paketId: "pflege" }],
+      netto: 49, rabattBetrag: 0, rabattText: "", steuersatz: 19, steuer: 9.31, brutto: 58.31, standorte: 1, personen: 12, tarif: "Basis" });
     const code = (e) => ("fehler" in e ? e.fehler.code : "ok");
     const verlauf = [EINTRAG({ ab: "2027-02" })];                     // bis Januar Enterprise (Klinik in der Stufe, enthält Pflege)
     expect(code(RA.rechnungenPruefen([rg("R-1", "2027-01")], [], { ...o, mandanten: [m(verlauf)] }))).toBe(RA.RECHNUNG_CODE.PAKET);

@@ -261,17 +261,33 @@ export function UebersichtTab({ uebersicht, onStatusGespeichert, onAngebotStarte
 
   const hinweise = uebersicht.hinweise || [];
   const uebrige = (uebersicht.alleMandanten || []).filter((m) => !m.schwellenUeberschritten);
-  const planerSchwelle = uebersicht.schwellen.planer ?? (preisversion(AKTUELLE_PREISVERSION).individuellAb.planer - 1);
-  const planerAb = planerSchwelle + 1;
+  const pvGrenze = preisversion(AKTUELLE_PREISVERSION).individuellAb;
+  const planerSchwelle = typeof uebersicht.schwellen.planer === "number"
+    ? uebersicht.schwellen.planer
+    : (typeof pvGrenze.planer === "number" ? pvGrenze.planer - 1 : null);
+  const standortSchwelle = typeof uebersicht.schwellen.standorte === "number"
+    ? uebersicht.schwellen.standorte
+    : (typeof pvGrenze.standorte === "number" ? pvGrenze.standorte - 1 : null);
+  const planerAb = planerSchwelle !== null ? planerSchwelle + 1 : null;
 
   return (
     <div style={{ display: "grid", gap: 18 }}>
       <Card style={{ padding: "16px var(--pad-x)", background: C.bg }}>
         <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.55 }}>
           Automatische Grenzüberschreitungshinweise greifen ab{" "}
-          <strong style={{ color: C.text }}>&gt; {zahl(uebersicht.schwellen.ma)} aktiven Mitarbeitenden</strong>,{" "}
-          <strong style={{ color: C.text }}>&gt; {zahl(uebersicht.schwellen.standorte)} Standorten</strong> oder{" "}
-          <strong className="c15-gk-schwelle">{zahl(planerAb)}+ gezählten Planern (&gt; {zahl(planerSchwelle)})</strong>{" "}
+          <strong style={{ color: C.text }}>&gt; {zahl(uebersicht.schwellen.ma)} aktiven Mitarbeitenden</strong>
+          {standortSchwelle !== null && (
+            <>
+              {planerAb !== null ? ", " : " oder "}
+              <strong style={{ color: C.text }}>&gt; {zahl(standortSchwelle)} Standorten</strong>
+            </>
+          )}
+          {planerAb !== null && (
+            <>
+              {" "}oder{" "}
+              <strong className="c15-gk-schwelle">{zahl(planerAb)}+ gezählten Planern (&gt; {zahl(planerSchwelle)})</strong>
+            </>
+          )}{" "}
           (in aktuellen Tarifen: 1. Betriebsleiter kostenlos und nicht mitgezählt; weitere Betriebsleiter sowie Sub-Planer mit Planungsrecht zählen mit).
           Es werden ausschließlich aggregierte Kennzahlen gezeigt — keine Personennamen oder E-Mail-Adressen.
         </div>
@@ -1711,15 +1727,28 @@ export function BetreiberGrosskunden() {
   };
   const heuteTag = uebersicht?.heute || heute();
   const pvAktuell = preisversion(AKTUELLE_PREISVERSION);
-  const schwMa = uebersicht?.schwellen?.ma ?? (pvAktuell.individuellAb.aktiveMitarbeiter - 1);
-  const schwSt = uebersicht?.schwellen?.standorte ?? (pvAktuell.individuellAb.standorte - 1);
-  const schwPl = uebersicht?.schwellen?.planer ?? (pvAktuell.individuellAb.planer - 1);
+  const schwMa = typeof uebersicht?.schwellen?.ma === "number"
+    ? uebersicht.schwellen.ma
+    : (typeof pvAktuell.individuellAb.aktiveMitarbeiter === "number" ? pvAktuell.individuellAb.aktiveMitarbeiter - 1 : null);
+  const schwSt = typeof uebersicht?.schwellen?.standorte === "number"
+    ? uebersicht.schwellen.standorte
+    : (typeof pvAktuell.individuellAb.standorte === "number" ? pvAktuell.individuellAb.standorte - 1 : null);
+  const schwPl = typeof uebersicht?.schwellen?.planer === "number"
+    ? uebersicht.schwellen.planer
+    : (typeof pvAktuell.individuellAb.planer === "number" ? pvAktuell.individuellAb.planer - 1 : null);
+  const schwellenTeile = [];
+  if (schwMa !== null) schwellenTeile.push(`> ${zahl(schwMa)} aktive MA`);
+  if (schwSt !== null) schwellenTeile.push(`> ${zahl(schwSt)} Standorte`);
+  if (schwPl !== null) schwellenTeile.push(`${zahl(schwPl + 1)}+ gezählte Planer inkl. 1. BL kostenlos`);
+  const schwellenText = schwellenTeile.length > 1
+    ? `${schwellenTeile.slice(0, -1).join(", ")} oder ${schwellenTeile[schwellenTeile.length - 1]}`
+    : (schwellenTeile[0] || "Individuelle Schwellen");
 
   return (
     <div className="c15-gk-seite">
       <H1
         rubrik="Betreiber"
-        sub={`Grenzüberschreitungshinweise (> ${zahl(schwMa)} aktive MA, > ${zahl(schwSt)} Standorte oder ${zahl(schwPl + 1)}+ gezählte Planer inkl. 1. BL kostenlos), individuelle Großkundenpreisliste, Angebotsrechner mit Druckvorschau und Wiedervorlagen.`}
+        sub={`Grenzüberschreitungshinweise (${schwellenText}), individuelle Großkundenpreisliste, Angebotsrechner mit Druckvorschau und Wiedervorlagen.`}
         right={<Btn size="sm" onClick={laden} disabled={laedt}>Aktualisieren</Btn>}
       >
         Großkunden &amp; Angebote

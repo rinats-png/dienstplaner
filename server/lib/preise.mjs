@@ -37,10 +37,10 @@ export const PREISVERSION_1203 = "2026-12-03";
 export const PREISVERSION_1211 = "2026-12-11";
 /** Verbindliche Preisversion vom 19.12.2026 (V3 § 11): Basis 79 €/100 MA/2 Planer/1 Standort, Business 199 €/200 MA (bei 2 Standorten max. 100 MA je Standort)/3 Planer/2 Standorte, Enterprise 379 €/500 MA/6 Planer/4 Standorte/2 Inklusivpakete. */
 export const PREISVERSION_1219 = "2026-12-19";
-/** Neue Preisversion 2026-12-21 (PREISARCHITEKTUR 2027, P27-1): AKTUELLE_PREISVERSION bleibt in P27-1 auf 2026-12-19. */
+/** Neue Preisversion 2026-12-21 (PREISARCHITEKTUR 2027, P27-1/P27-3): aktiv seit P27-3. */
 export const PREISVERSION_2027 = "2026-12-21";
-/** Die aktuell gültige Preisversion für neue Verträge und neue Angebote (bleibt in P27-1 auf 2026-12-19). */
-export const AKTUELLE_PREISVERSION = "2026-12-19";
+/** Die aktuell gültige Preisversion für neue Verträge und neue Angebote (PREISARCHITEKTUR 2027). */
+export const AKTUELLE_PREISVERSION = "2026-12-21";
 
 /**
  * Kompatibilitätskonstante für die abgeschlossene Preisversion 2026-12-19 (V3 § 11 — alle Werte verbindlich festgelegt).
@@ -684,6 +684,9 @@ export const tarifVon = (v, id) => v.tarife.find((t) => t.id === id) || null;
 
 /** Zuschlag eines zusätzlichen Standorts nach seiner Größe. */
 export function standortZuschlagFuer(v, personen) {
+  if (typeof v.zusatzStandort === "number" && (!Array.isArray(v.standortStaffel) || v.standortStaffel.length === 0)) {
+    return v.zusatzStandort;
+  }
   const n = Math.max(0, Math.round(Number(personen) || 0));
   const b = v.standortStaffel.find((x) => x.bis === null || n <= x.bis);
   return b ? b.zuschlag : 0;
@@ -1353,14 +1356,19 @@ export function websitePreise(freigabeOrVersion = FREIGABE_STAND, maybeFreigabeO
       pakete: {
         liste: Object.entries(v.pakete).map(([id, preis]) => {
           const kat = katMap.get(id) || (v.paketAliase && katMap.get(v.paketAliase[id])) || "standard";
-          const istAlias = Boolean(v.paketAliase && Object.hasOwn(v.paketAliase, id));
-          const effektivZustand = istAlias ? 1 : zustand(id);
+          const aliasFuer = v.paketAliase && Object.hasOwn(v.paketAliase, id) ? v.paketAliase[id] : null;
+          const aliasVon = v.paketAliase
+            ? Object.entries(v.paketAliase).find(([, ziel]) => ziel === id)?.[0] || null
+            : null;
+          const effektivZustand = aliasVon ? Math.max(zustand(id), zustand(aliasVon)) : zustand(id);
           return mitStufe(preisstufe(effektivZustand), {
             id,
             preis,
             kategorie: kat,
             anrechnung: kat === "specialized" ? v.inklusivAnrechnung : null,
             enthaelt: v.paketEnthaelt[id] || [],
+            ...(aliasFuer ? { aliasFuer } : {}),
+            ...(aliasVon ? { aliasVon } : {}),
           });
         }),
       },

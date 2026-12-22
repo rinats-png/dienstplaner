@@ -96,7 +96,7 @@ describe("aufpreis ist Platzhalter: keine Ausgabe als Preis vor Zustand 5", () =
   it("Gegenprobe: mit Betreiberfreigabe „buchbar“ erscheint der Aufpreis (die Prüfung kann rot werden)", () => {
     expect(paketZustand("sicherheit", BRANCHENMODULE, FREI)).toBe(5);
     const a = paketeAngebot(BRANCHENMODULE, FREI).find((p) => p.id === "sicherheit");
-    expect(preisIn(a.preisText)).toEqual(["sicherheit"]);
+    expect(preisIn(a.preisText)).toContain("sicherheit"); // 2026-12-21: sicherheit und industrie teilen 99 €
     expect(paketkosten(["sicherheit"], 0, BRANCHENMODULE, FREI, false).summe).toBe(PAKETE.find((p) => p.id === "sicherheit").aufpreis);
     /* … aber nie im Pilot. */
     expect(paketkosten(["sicherheit"], 0, BRANCHENMODULE, FREI, true).summe).toBe(0);

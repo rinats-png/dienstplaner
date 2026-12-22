@@ -13,7 +13,7 @@ import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { PAKET_FREIGABEN, SELBSTSTART_BUCHT_PAKET } from "../server/lib/paketstand.mjs";
 import { FREIGEGEBENE_UNTERLAGEN, freigegebeneUnterlagen } from "../server/lib/vertragsannahme.mjs";
 import { FREIGEGEBENER_STAND } from "../server/lib/einwilligung.mjs";
-import { preisversion, AKTUELLE_PREISVERSION, PREISVERSION_1203, ALTE_PREISVERSION } from "../server/lib/preise.mjs";
+import { preisversion, AKTUELLE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1219, ALTE_PREISVERSION } from "../server/lib/preise.mjs";
 import { mandantPaketkosten } from "../src/paketlogik.js";
 import {
   SELBSTBUCHUNG_FREIGEGEBEN, selbstbuchungFreigegeben, selbstbuchungFuerPruefungen,
@@ -30,12 +30,12 @@ const frei = (stufe, ...ids) => Object.fromEntries(ids.map((id) => [id, { stufe,
 const Z4 = frei("kunden", "klinik", "pflege", "sicherheit", "industrie");
 const Z5 = frei("buchbar", "klinik", "pflege", "sicherheit", "industrie");
 const HEUTE = "2026-12-12";
-const PREIS = (id, v = AKTUELLE_PREISVERSION) => preisversion(v).pakete[id];
-const zust = (id, datum = "2026-11-15", v = AKTUELLE_PREISVERSION) => ({
+const PREIS = (id, v = PREISVERSION_1219) => preisversion(v).pakete[id];
+const zust = (id, datum = "2026-11-15", v = PREISVERSION_1219) => ({
   paket: id, datum, preis: PREIS(id, v), intervall: "monatlich", von: "Leitung Test",
 });
 const vertrag = (extra = {}) => ({
-  id: "m1", status: "aktiv", tarif: "basis", preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [],
+  id: "m1", status: "aktiv", tarif: "basis", preisversion: PREISVERSION_1219, preisversionZustimmungen: [],
   personen: [], standorte: [{ id: "s1" }], einheiten: [{ id: "e1", standortId: "s1" }], pakete: [], ...extra,
 });
 const k = (extra = {}) => ({ heute: HEUTE, von: "Lena Leitung", tarifwechsel: true, freigaben: Z5, registry: LISTE, ...extra });
@@ -126,37 +126,41 @@ describe("sonderfall — Zustand 5 entsperrt, übrige Grenzen fail-closed", () =
 
 describe("buchungRechnen & buchungsAngebot — Bereich „paket“", () => {
   it("zubuchen ab Folgemonat mit gültigem paketZustimmungen-Eintrag; Zustand 4 abgewiesen", () => {
-    const r = buchungRechnen(vertrag(), { bereich: "paket", zu: "klinik" }, k());
+    const p27 = (id) => preisversion(AKTUELLE_PREISVERSION).pakete[id];
+    const v27 = (extra = {}) => vertrag({ preisversion: AKTUELLE_PREISVERSION, ...extra });
+    const r = buchungRechnen(v27(), { bereich: "paket", zu: "klinik" }, k());
     expect(r.ok).toBe(true);
-    expect(r).toMatchObject({ ab: "2027-01", von: null, zu: "klinik", preisAlt: 79, preisNeu: 79 + PREIS("klinik") });
+    expect(r).toMatchObject({ ab: "2027-01", von: null, zu: "klinik", preisAlt: 89, preisNeu: 89 + p27("klinik") });
     expect(r.felder.pakete).toEqual(["klinik"]);
     expect(r.felder.paketZustimmungen).toEqual([{
-      paket: "klinik", datum: HEUTE, preis: PREIS("klinik"), intervall: "monatlich", von: "Lena Leitung",
+      paket: "klinik", datum: HEUTE, preis: p27("klinik"), intervall: "monatlich", von: "Lena Leitung",
     }]);
 
-    expect(buchungRechnen(vertrag(), { bereich: "paket", zu: "klinik" }, k({ freigaben: Z4 })).code).toBe("NICHT_FREIGEGEBEN");
-    expect(buchungRechnen(vertrag(), { bereich: "paket", zu: "kern" }, k()).code).toBe("PAKET_UNBEKANNT");
-    expect(buchungRechnen(vertrag(), { bereich: "paket", zu: "klinik", aktion: "buchen" }, k({ freigaben: Z5 })).ok).toBe(true);
-    expect(buchungRechnen(vertrag({ pakete: ["klinik"] }), { bereich: "paket", zu: "klinik", aktion: "buchen" }, k()).code).toBe("UNVERAENDERT");
+    expect(buchungRechnen(v27(), { bereich: "paket", zu: "klinik" }, k({ freigaben: Z4 })).code).toBe("NICHT_FREIGEGEBEN");
+    expect(buchungRechnen(v27(), { bereich: "paket", zu: "kern" }, k()).code).toBe("PAKET_UNBEKANNT");
+    expect(buchungRechnen(v27(), { bereich: "paket", zu: "klinik", aktion: "buchen" }, k({ freigaben: Z5 })).ok).toBe(true);
+    expect(buchungRechnen(v27({ pakete: ["klinik"] }), { bereich: "paket", zu: "klinik", aktion: "buchen" }, k()).code).toBe("UNVERAENDERT");
   });
 
   it("abbestellen merkt Kündigung zum Monatsende vor und lässt Paket im laufenden Monat aktiv", () => {
+    const p27 = (id) => preisversion(AKTUELLE_PREISVERSION).pakete[id];
     const m = vertrag({
+      preisversion: AKTUELLE_PREISVERSION,
       pakete: ["klinik", "sicherheit"],
-      paketZustimmungen: [zust("klinik"), zust("sicherheit")],
-      paketGrundlage: [{ ...zust("klinik"), notiz: "Anhang A" }, { ...zust("sicherheit"), notiz: "Anhang B" }],
+      paketZustimmungen: [zust("klinik", "2026-11-15", AKTUELLE_PREISVERSION), zust("sicherheit", "2026-11-15", AKTUELLE_PREISVERSION)],
+      paketGrundlage: [{ ...zust("klinik", "2026-11-15", AKTUELLE_PREISVERSION), notiz: "Anhang A" }, { ...zust("sicherheit", "2026-11-15", AKTUELLE_PREISVERSION), notiz: "Anhang B" }],
     });
     const r = buchungRechnen(m, { bereich: "paket", zu: "klinik", aktion: "abbestellen" }, k());
     expect(r.ok).toBe(true);
-    expect(r).toMatchObject({ ab: "2027-01", von: "klinik", zu: null, preisAlt: 79 + PREIS("klinik") + PREIS("sicherheit"), preisNeu: 79 + PREIS("sicherheit") });
+    expect(r).toMatchObject({ ab: "2027-01", von: "klinik", zu: null, preisAlt: 89 + p27("klinik") + p27("sicherheit"), preisNeu: 89 + p27("sicherheit") });
     expect(r.felder.pakete).toBeUndefined();
     expect(r.felder.paketZustimmungen).toBeUndefined();
     expect(r.felder.paketGrundlage).toBeUndefined();
     expect(r.felder.preisgestaltung.paketKuendigungen).toEqual({
       klinik: { bis: "2026-12", zum: "2027-01", von: "Lena Leitung", datum: HEUTE },
     });
-    expect(monatsRechnung({ ...m, ...r.felder }, "2026-12", HEUTE, { freigaben: Z5, registry: LISTE }).gesamt).toBe(79 + PREIS("klinik") + PREIS("sicherheit"));
-    expect(monatsRechnung({ ...m, ...r.felder }, "2027-01", HEUTE, { freigaben: Z5, registry: LISTE }).gesamt).toBe(79 + PREIS("sicherheit"));
+    expect(monatsRechnung({ ...m, ...r.felder }, "2026-12", HEUTE, { freigaben: Z5, registry: LISTE }).gesamt).toBe(89 + p27("klinik") + p27("sicherheit"));
+    expect(monatsRechnung({ ...m, ...r.felder }, "2027-01", HEUTE, { freigaben: Z5, registry: LISTE }).gesamt).toBe(89 + p27("sicherheit"));
 
     // Doppelte Kündigungsvormerkung desselben Pakets wird abgewiesen
     const mVorgemerkt = { ...m, preisgestaltung: r.felder.preisgestaltung };
@@ -168,7 +172,7 @@ describe("buchungRechnen & buchungsAngebot — Bereich „paket“", () => {
   });
 
   it("buchungsAngebot listet alle paketBuchbar-Pakete (und gebuchte zum Abbestellen); heute leer", () => {
-    const angebotZ5 = buchungsAngebot(vertrag({ pakete: ["pflege"] }), k());
+    const angebotZ5 = buchungsAngebot(vertrag({ preisversion: AKTUELLE_PREISVERSION, pakete: ["pflege"] }), k());
     const paketOpt = angebotZ5.optionen.filter((o) => o.bereich === "paket");
     expect(paketOpt.filter((o) => o.aktion === "buchen").map((o) => o.zu).sort()).toEqual(["industrie", "klinik", "sicherheit"]);
     expect(paketOpt.filter((o) => o.aktion === "abbestellen").map((o) => o.zu)).toEqual(["pflege"]);
@@ -239,7 +243,7 @@ describe("Server-Endpunkt /api/selbstbuchung akzeptiert Bereich „paket“", ()
     await VA.vertragSchreiben(laden(), v);
     const token = (await sitzungAnlegen({ bestand: "sbp-1", name: "Lena Leitung", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1", einheit: null, konto: "k-sbp-1", zweifaktor: true }, 3600000)).token;
 
-    expect((await senden(token, { bereich: "paket", zu: "klinik", aktion: "buchen", gesamtpreis: 208, zugestimmt: true })).status).toBe(200);
+    expect((await senden(token, { bereich: "paket", zu: "klinik", aktion: "buchen", gesamtpreis: 238, zugestimmt: true })).status).toBe(200);
     expect((await senden(token, { bereich: "paket", zu: "klinik", aktion: "falsch" })).status).toBe(400);
   });
 });
@@ -260,7 +264,7 @@ describe("SelbstbuchungKarte — aktion-Durchreichung und Zustand-5-Paketoptione
     expect(buchungText({ art: "paket", am: "2026-12-12T09:00:00Z", von: "pflege", zu: null, ab: "2027-01", preisNeu: 69 }))
       .toBe("2026-12-12, Branchenpaket, Abbestellung pflege, ab 2027-01, 69,00 € netto je Monat");
 
-    const angebotZ5 = buchungsAngebot(vertrag({ pakete: ["pflege"] }), k());
+    const angebotZ5 = buchungsAngebot(vertrag({ preisversion: AKTUELLE_PREISVERSION, pakete: ["pflege"] }), k());
     const html = renderToStaticMarkup(h(SelbstbuchungKarte, { vorgabe: { ...angebotZ5, historie: [] } }));
     expect(html).toContain("Branchenpakete: pflege.");
     expect(html).toContain("Branchenpaket Klinik buchen");

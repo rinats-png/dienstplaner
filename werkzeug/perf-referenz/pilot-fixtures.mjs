@@ -72,7 +72,7 @@ export function erzeugeFixture(maAnzahl, seed = STANDARD_SEED) {
     id: mandantId,
     name: `Synthetischer Pilotbetrieb ${maAnzahl} MA`,
     monat: "2026-12",
-    preisversion_referenz: AKTUELLE_PREISVERSION,
+    preisversion_referenz: PREISVERSION_1219,
     ziel_tarifstruktur: "2026-12-19",
     standorte: Array.from({ length: standortAnzahl }, (_, i) => ({
       id: `st-${i + 1}`,
@@ -286,7 +286,7 @@ export function pfadTarifberechnung() {
   ];
 
   return {
-    aktive_node_version: AKTUELLE_PREISVERSION,
+    aktive_node_version: PREISVERSION_1219,
     ziel_referenz: PREISVERSION_1219,
     business_pro_offen: false,
     jahresrabatt_prozent_offen: false,

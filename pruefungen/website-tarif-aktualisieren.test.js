@@ -96,10 +96,10 @@ describe("website-tarif-aktualisieren: Validierung", () => {
   it("weist aktivierte Online-Buchung, verletzte Monotonie und fehlerhafte Standortstaffel ab", () => {
     expect(validiereTarifUebergabe(gueltigeTestEingabe({ buchungAktiv: true })).ok).toBe(false);
     expect(validiereTarifUebergabe(gueltigeTestEingabe({
-      pro: { ...gueltigeTestEingabe().pro, grund: 400 },
+      pro: { ...gueltigeTestEingabe().pro, grund: 600 },
     })).ok).toBe(false);
     expect(validiereTarifUebergabe(gueltigeTestEingabe({
-      pro: { ...gueltigeTestEingabe().pro, aktiveMaMax: 500 },
+      pro: { ...gueltigeTestEingabe().pro, aktiveMaMax: 300 },
     })).ok).toBe(false);
     expect(validiereTarifUebergabe(gueltigeTestEingabe({
       standortStaffel: [
@@ -202,7 +202,7 @@ describe("website-tarif-aktualisieren: CLI, Dry-Run und build.py --tarifvorschau
       expect(html).toContain("29 € netto je zusätzlichem Planer und Monat");
       expect(html).toContain("15 – 50 Personen: 39 €");
       expect(html).toContain("12 % Nachlass bei Jahresvorauszahlung (bestätigt).");
-      expect(html).toContain("79 € <span>netto je Monat (bestätigt)</span>");
+      expect(html).toContain("89 € <span>netto je Monat (bestätigt)</span>");
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

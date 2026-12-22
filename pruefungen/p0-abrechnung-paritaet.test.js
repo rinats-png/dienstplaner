@@ -53,6 +53,7 @@ import {
 } from "../src/lib/fachlogik.js";
 import {
   STUFEN,
+  stufenFuer,
   paketkosten,
   preisFuer,
   branchenpaketeZeile,
@@ -175,7 +176,7 @@ describe("P0-ABRECHNUNG-01: Kanonische Enterprise-Inklusivpakete über alle Wege
       { name: "AltEinzel+NeuPlural", pg: { inklusivPaket: "klinik", inklusivPakete: ["sicherheit", "industrie"] }, soll: 508, frei: ["industrie", "sicherheit"], pakSum: 129 },
       { name: "AltEinzel allein", pg: { inklusivPaket: "industrie" }, soll: 458, frei: ["industrie", "klinik"], pakSum: 79 },
     ];
-    const ent = STUFEN.find((s) => s.id === "enterprise");
+    const ent = stufenFuer(PREISVERSION_1219).find((s) => s.id === "enterprise");
 
     for (const f of faelle) {
       const m = baueBetrieb({ tarif: "enterprise", planer: 6, pakete: ALLE_4, preisgestaltung: f.pg });
@@ -314,7 +315,7 @@ describe("P0-ABRECHNUNG-01: Kanonische Enterprise-Inklusivpakete über alle Wege
     expect(html).toContain("Wirksam ab 01.01.2027");
     expect(html).toContain("70,00");
     expect(branchenpaketeZeile()).toBe("Zwei Branchenpakete nach Wahl inklusive");
-    expect(leistungenAnzeige(STUFEN.find((s) => s.id === "enterprise").leistungen)).toContain("Zwei Branchenpakete nach Wahl inklusive");
+    expect(leistungenAnzeige(stufenFuer(PREISVERSION_1219).find((s) => s.id === "enterprise").leistungen)).toContain("Zwei Branchenpakete nach Wahl inklusive");
   });
 });
 
@@ -341,7 +342,7 @@ describe("P0-ABRECHNUNG-02: Kanonische Planer- & Betriebsleiter-Zählung (alle 1
       const rg = baueRechnung(dbMit(m), m, MONAT);
       const sb = monatsRechnung(m, MONAT, HEUTE);
       const ez = preisAuswirkungBerechnen({ personal: [], rollenEntwurf: {} }, m, JETZT_MS);
-      const stufe = STUFEN.find((s) => s.id === cfg.tarif);
+      const stufe = stufenFuer(PREISVERSION_1219).find((s) => s.id === cfg.tarif);
       const pf = preisFuer(stufe, cfg.planer + (cfg.subMitRecht || 0), [1], [], undefined, undefined, false, null, cfg.betriebsleiter);
       const gk = angebotRechnen({ preisversion: PREISVERSION_1219, tarif: cfg.tarif, planer: cfg.planer + (cfg.subMitRecht || 0), betriebsleiter: cfg.betriebsleiter, standortPersonen: [1] });
 
@@ -413,7 +414,7 @@ describe("P0-ABRECHNUNG-02: Kanonische Planer- & Betriebsleiter-Zählung (alle 1
     expect(planerEingabenFuerTarif(mAlt, tarifAlt, HEUTE)).toMatchObject({ planer: 1, betriebsleiter: 0, gezaehltePlaner: 1 });
     expect(monatsRechnung(mAlt, MONAT, HEUTE).gesamt).toBe(69);
     expect(preis(dbMit(mAlt), mAlt, MONAT).gesamt).toBe(69);
-    expect(AKTUELLE_PREISVERSION).toBe(PREISVERSION_1219);
+    expect(PREISVERSION_1219).toBe("2026-12-19");
   });
 
   it("sichert Parität in betreibergrosskunden.jsx, website/build.py und Altdoku (keine veralteten Sub-Planer-Aussagen)", () => {
@@ -421,7 +422,7 @@ describe("P0-ABRECHNUNG-02: Kanonische Planer- & Betriebsleiter-Zählung (alle 1
     expect(gkSrc).toContain("inklusivPaketeVon(m)");
     expect(gkSrc).not.toMatch(/inklusivPakete:\s*\[\],\s*\n\s*\}\);/);
     const webSrc = readFileSync(new URL("../website/build.py", import.meta.url), "utf8");
-    expect(webSrc).toContain("preisFuer(stufe, planer, standorte, pakete, inklusivPakete, betriebsleiter)");
+    expect(webSrc).toContain("preisFuer(stufe, planer, standorte, pakete, inklusivPakete, betriebsleiter, extras)");
     const stufenSrc = readFileSync(new URL("../src/stufen.js", import.meta.url), "utf8");
     expect(stufenSrc).not.toMatch(/Sub-Planer.*unbegrenzt/i);
     const rechnerSrc = readFileSync(new URL("../src/ansichten/mandantenrechner.jsx", import.meta.url), "utf8");

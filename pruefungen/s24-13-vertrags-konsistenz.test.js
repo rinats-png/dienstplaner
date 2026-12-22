@@ -115,7 +115,7 @@ describe("S24-13: Preisgestaltung, 2026-12-19-Parität & 15+1 / >=16-Regel", () 
   const v1219 = preisversion(PREISVERSION_1219);
 
   it("TODO_BETREIBERAUFTRAG_2026_12_19 in src/preisgestaltung.js entspricht 2026-12-19 ohne offene Platzhalter", () => {
-    expect(AKTUELLE_PREISVERSION).toBe("2026-12-19");
+    expect(AKTUELLE_PREISVERSION).toBe("2026-12-21");
     expect(TODO_BETREIBERAUFTRAG_2026_12_19).toEqual({
       proNeupreisNetto: 199,
       proMaxMitarbeiter: 200,
@@ -132,19 +132,23 @@ describe("S24-13: Preisgestaltung, 2026-12-19-Parität & 15+1 / >=16-Regel", () 
   });
 
   it("website/preise.json & tarife-vorschau.json sind paritätisch mit server/lib/preise.mjs und src/stufen.js", () => {
-    expect(preiseJson.version).toBe("2026-12-19");
-    expect(preiseJson.gueltigAb).toBe("2026-12-19");
+    expect(preiseJson.version).toBe("2026-12-21");
+    expect(preiseJson.gueltigAb).toBe("2026-12-21");
     expect(preiseJson.tarife.alsPreis).toBe(false);
     expect(preiseJson.tarife.stufe).toBe("technisch verfügbar");
     expect(preiseJson.tarife.liste.map((t) => [t.id, t.grund])).toEqual([
-      ["basis", 79],
-      ["pro", 199],
-      ["enterprise", 379],
+      ["basis", 89],
+      ["pro", 249],
+      ["enterprise", 599],
+      ["corporate", 999],
     ]);
+    expect(preiseJson.individual.grund).toBe(1299);
     expect(STUFEN.map((t) => [t.id, t.grund])).toEqual([
-      ["basis", 79],
-      ["pro", 199],
-      ["enterprise", 379],
+      ["basis", 89],
+      ["pro", 249],
+      ["enterprise", 599],
+      ["corporate", 999],
+      ["individual", 1299],
     ]);
     expect(v1219.tarife.map((t) => [t.id, t.grund])).toEqual([
       ["basis", 79],
@@ -152,22 +156,25 @@ describe("S24-13: Preisgestaltung, 2026-12-19-Parität & 15+1 / >=16-Regel", () 
       ["enterprise", 379],
     ]);
 
-    expect(vorschauJson.preisversion).toBe("2026-12-19");
+    expect(vorschauJson.preisversion).toBe("2026-12-21");
     expect(vorschauJson.buchungAktiv).toBe(false);
     expect(vorschauJson.tarife.map((t) => [t.id, t.grund])).toEqual([
-      ["basis", 79],
-      ["pro", 199],
-      ["enterprise", 379],
+      ["basis", 89],
+      ["pro", 249],
+      ["enterprise", 599],
+      ["corporate", 999],
     ]);
 
     const paketPreise = Object.fromEntries(preiseJson.pakete.liste.map((p) => [p.id, p.preis]));
-    expect(paketPreise).toEqual({ sicherheit: 79, pflege: 39, klinik: 129, industrie: 59 });
+    expect(paketPreise).toMatchObject({ sicherheit: 99, pflege: 49, klinik: 149, industrie: 99, pflegeeinrichtungen: 49, krankenhaus: 149, ambulante_pflege: 49 });
     expect(v1219.pakete).toEqual({ sicherheit: 79, pflege: 39, klinik: 129, industrie: 59 });
-    expect(preiseJson.pakete.liste.find((p) => p.id === "klinik").enthaelt).toEqual(["pflege"]);
+    expect(preiseJson.pakete.liste.find((p) => p.id === "klinik").enthaelt).toEqual(["pflegeeinrichtungen", "pflege"]);
 
-    expect(preiseJson.zusatzPlaner.preis).toBe(25);
+    expect(preiseJson.zusatzPlaner.preis).toBe(29);
+    expect(preiseJson.zusatzStandort.preis).toBe(49);
+    expect(preiseJson.zusatzBetriebsleiter.preis).toBe(39);
     expect(preiseJson.standortStaffel.liste).toEqual([]);
-    expect(preiseJson.individuellAb).toMatchObject({ planer: 16, standorte: 5, aktiveMitarbeiter: 501 });
+    expect(preiseJson.individuellAb).toMatchObject({ planer: null, standorte: null, aktiveMitarbeiter: 501 });
     expect(preiseJson.rabatte.jahresvorauszahlungProzent).toBe(10);
     expect(preiseJson.rabatte.pilot.prozent).toBe(20);
     expect(preiseJson.rabatte.kumulierbar).toBe(false);
@@ -220,21 +227,21 @@ describe("S24-13: website/dist/{agb,faq,barrierefreiheit,impressum}.html Konsist
         for (const muster of INTERNE_MUSTER) {
           expect(seiten[name], `${name} darf ${muster} nicht enthalten`).not.toMatch(muster);
         }
-        for (const altPreis of [/\b69\s*€/, /\b159\s*€/, /\b299\s*€/]) {
+        for (const altPreis of [/(?<![.\d])69\s*€/, /(?<![.\d])159\s*€/, /(?<![.\d])299\s*€/]) {
           expect(seiten[name], `${name} darf Altpreis ${altPreis} nicht enthalten`).not.toMatch(altPreis);
         }
       }
 
-      for (const s of ["2026-12-19", "5 Standorten", "501 aktiven Beschäftigten", "16 gezählten Planern", "25 €", "Kostenpflichtige Online-Buchung ist derzeit deaktiviert"]) {
+      for (const s of ["2026-12-21", "501 aktiven Beschäftigten", "29 €", "49 €", "39 €", "1.299 €", "Kostenpflichtige Online-Buchung ist derzeit deaktiviert"]) {
         expect(seiten["agb.html"], `agb.html enthält ${s}`).toContain(s);
       }
       expect(seiten["agb.html"]).toContain("Der erste aktive, planungsberechtigte Betriebsleiter ist zusätzlich inklusive");
 
-      for (const s of ["2026-12-19", "79 €", "199 €", "379 €", "25 €", "10 %", "20 %", "5 Standorten", "501 aktiven Beschäftigten", "16 gezählten Planern", "Kostenpflichtige Online-Buchung ist derzeit deaktiviert"]) {
+      for (const s of ["2026-12-21", "89 €", "249 €", "599 €", "999 €", "1.299 €", "49 €", "99 €", "199 €", "10 %", "501 aktiven Mitarbeitenden", "Kostenpflichtige Online-Buchung ist derzeit deaktiviert"]) {
         expect(seiten["faq.html"], `faq.html enthält ${s}`).toContain(s);
       }
 
-      for (const s of ["79 €", "39 €", "129 €", "59 €", "199 €", "379 €"]) {
+      for (const s of ["89 €", "249 €", "599 €", "999 €", "1.299 €", "49 €", "99 €", "149 €", "199 €", "29 €", "39 €", "10 %", "20 %"]) {
         expect(seiten["preise.html"], `preise.html enthält ${s}`).toContain(s);
       }
 

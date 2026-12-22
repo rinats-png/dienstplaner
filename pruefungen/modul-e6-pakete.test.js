@@ -22,7 +22,7 @@ import { readFileSync } from "node:fs";
 import { BRANCHENMODULE, modulAktiv, modulVon, pruefeModulStatus, statusWirksam } from "../server/lib/branchenmodule.mjs";
 import { PAKET_MERKMALE, paketZustand, paketBuchbar, paketZubuchenErlaubt, paketfelderGeprueft, paketFuerNeubuchung,
   SELBSTSTART_BUCHT_PAKET, pilotAktiv, PAKET_FREIGABEN } from "../server/lib/paketstand.mjs";
-import { preisFuer, STUFEN } from "../src/stufen.js";
+import { preisFuer, STUFEN, stufenFuer } from "../src/stufen.js";
 import { MODUL_OBERFLAECHEN } from "../src/module/index.js";
 import { branchenbestand, schreibeAls } from "./hilfen/branchenbetrieb.mjs";
 
@@ -89,7 +89,7 @@ describe("E-6 Freischaltung getrennt von der Buchung", () => {
   it("nichts wird automatisch gebucht, nichts im Pilot berechnet (bei {} auch ohne Pilot 0 €)", () => {
     expect(SELBSTSTART_BUCHT_PAKET).toBe(false);
     for (const p of PAKETE) expect(paketFuerNeubuchung(p), p).toBeNull();
-    const ent = STUFEN.find((s) => s.id === "enterprise");
+    const ent = stufenFuer("2026-12-19").find((s) => s.id === "enterprise");
     expect(preisFuer(ent, 1, [10], PAKETE, undefined, undefined, true).summePakete).toBe(0);
     expect(preisFuer(ent, 1, [10], ["sicherheit", "klinik"]).summePakete).toBe(0);
     expect(preisFuer(ent, 1, [10], ["sicherheit", "klinik", "industrie"]).summePakete).toBe(59);

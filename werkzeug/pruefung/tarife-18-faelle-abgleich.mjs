@@ -565,7 +565,7 @@ async function lauf() {
     const csvOk = csv.startsWith("\uFEFFPersonalnummer;Nachname;Vorname;Lohnart;Bezeichnung;Stunden;Monat;Jahr");
     const ok = istCent === 50800 && pdfOk && htmlOk && csvOk;
     const abw = ok ? "" : `netto=${istCent}ct, pdf=${pdfOk}, html=${htmlOk}, datev=${csvOk}`;
-    eintrag("18-pdf-html-datev-paritaet", 50800, istCent, AKTUELLE_PREISVERSION, abw, ok);
+    eintrag("18-pdf-html-datev-paritaet", 50800, istCent, PREISVERSION_1219, abw, ok);
   }
 
   const gruen = ergebnisse.filter((x) => x.status === "GRUEN").length;
@@ -576,8 +576,8 @@ async function lauf() {
 const args = parseArgs(process.argv.slice(2));
 const { ergebnisse, gruen, rot } = await lauf();
 const ausgabe = args.json
-  ? JSON.stringify({ basis: AKTUELLE_PREISVERSION, gesamt: ergebnisse.length, gruen, rot, faelle: ergebnisse }, null, 2)
-  : `${mdTabelle(ergebnisse)}\n\nZusammenfassung: ${gruen}/${ergebnisse.length} GRUEN, ${rot} ROT (Basis ${AKTUELLE_PREISVERSION}).`;
+  ? JSON.stringify({ basis: PREISVERSION_1219, gesamt: ergebnisse.length, gruen, rot, faelle: ergebnisse }, null, 2)
+  : `${mdTabelle(ergebnisse)}\n\nZusammenfassung: ${gruen}/${ergebnisse.length} GRUEN, ${rot} ROT (Basis ${PREISVERSION_1219}).`;
 
 if (args.out) writeFileSync(args.out, `${ausgabe}\n`, "utf8");
 console.log(ausgabe);

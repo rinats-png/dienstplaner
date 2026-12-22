@@ -31,7 +31,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { mitEinw, TESTSTAND } from "./hilfen/einwilligung.mjs";
 import { VERSION } from "../src/migration.js";
 import { BETREIBER_LEER } from "../src/lib/fachlogik.js";
-import { AKTUELLE_PREISVERSION, preisversion } from "../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, PREISVERSION_1219, preisversion } from "../server/lib/preise.mjs";
 import { paketKuendigungEntfernen } from "../src/paketlogik.js";
 import { aktionenBetreiber } from "../src/app/aktionen/betreiber.js";
 import { BetreiberDetail } from "../src/ansichten/betreiberdetail.jsx";
@@ -53,8 +53,8 @@ const T0 = Date.UTC(2026, 11, 19, 9, 0, 0);
 const TAG = 86400000;
 const HEUTE = "2026-12-19";
 const FOLGEMONAT = "2027-01";
-const PREIS = (id) => preisversion(AKTUELLE_PREISVERSION).pakete[id];
-const BASIS_PREIS = preisversion(AKTUELLE_PREISVERSION).tarife.find((t) => t.id === "basis").grund;
+const PREIS = (id) => preisversion(PREISVERSION_1219).pakete[id];
+const BASIS_PREIS = preisversion(PREISVERSION_1219).tarife.find((t) => t.id === "basis").grund;
 
 const ABNAHME = { datum: "2026-12-01", nachweis: "docs/acc45/abnahme-w32.md" };
 const LISTE_Z5 = BRANCHENMODULE.map((m) => ({ ...m, status: "vorlaeufig", abnahme: ABNAHME, ausnahmeUi: true }));
@@ -153,7 +153,7 @@ const personObj = (id, rolle = "mitarbeiter") => ({
 const mandantObj = (extra = {}) => ({
   id: "m1", name: "W32 Testbetrieb", branche: "industrie", status: "aktiv", seit: "2026-10-01",
   kontakt: "kontakt@example.invalid", anschrift: "Testweg 1\n00000 Prüfstadt",
-  tarif: "basis", preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [], rabattGrund: 0,
+  tarif: "basis", preisversion: PREISVERSION_1219, preisversionZustimmungen: [], rabattGrund: 0,
   pakete: [], paketZustimmungen: [], paketGrundlage: [], preisgestaltung: {},
   standorte: [{ id: "s1", name: "Hauptsitz" }],
   einheiten: [{ id: "e1", name: "Bereich 1", standortId: "s1", versatzTage: 0 }],
@@ -278,7 +278,7 @@ describe("3. POST /starten mit CENTRIC_SELBSTSTART_PERSONENGEBUNDEN=true", () =>
     return { status: a.status, daten: await a.json() };
   };
 
-  it("setzt preisversion === '2026-12-19', pakete === [], Erstleitung mit personId", async () => {
+  it("setzt preisversion === '2026-12-21', pakete === [], Erstleitung mit personId", async () => {
     const r = await starte({ name: "W32 Personengebunden GmbH", branche: "industrie", rollen: ["subplaner", "mitarbeiter", "betriebsrat"] });
     expect(r.status, JSON.stringify(r.daten)).toBe(200);
     expect(r.daten.zugaenge).toHaveLength(1);
@@ -287,7 +287,7 @@ describe("3. POST /starten mit CENTRIC_SELBSTSTART_PERSONENGEBUNDEN=true", () =>
 
     const g = await B.bestandLesen(laden(), r.daten.raum);
     const m = g.bestand.mandanten[0];
-    expect(m.preisversion).toBe("2026-12-19");
+    expect(m.preisversion).toBe("2026-12-21");
     expect(m.preisversion).toBe(AKTUELLE_PREISVERSION);
     expect(m.pakete || []).toEqual([]);
     expect(m.einstellungen.pakete).toEqual([]);
@@ -352,40 +352,42 @@ describe("4. POST /api/selbstbuchung Komplettzyklus (selbstbuchungFuerPruefungen
   }
 
   it("durchläuft buchen → Folgemonat → kündigen → zurücknehmen → Hashkette intakt", async () => {
-    await vorbereiten();
+    await vorbereiten({ preisversion: AKTUELLE_PREISVERSION });
     const s = laden();
-    const pIndustrie = PREIS("industrie");
+    const basis27 = preisversion(AKTUELLE_PREISVERSION).tarife.find((t) => t.id === "basis").grund;
+    const p27 = (id) => preisversion(AKTUELLE_PREISVERSION).pakete[id];
+    const pIndustrie = p27("industrie");
 
     // 1. Paket buchen (wirkt ab Folgemonat 2027-01)
     const b1 = await rufe("/api/selbstbuchung", {
       token: tokenL,
-      rumpf: { bereich: "paket", zu: "industrie", aktion: "buchen", gesamtpreis: BASIS_PREIS + pIndustrie, zugestimmt: true },
+      rumpf: { bereich: "paket", zu: "industrie", aktion: "buchen", gesamtpreis: basis27 + pIndustrie, zugestimmt: true },
     });
     expect(b1.status, b1.text).toBe(200);
     expect(b1.ab).toBe(FOLGEMONAT);
-    expect(SB.monatsRechnung((await B.bestandLesen(s, RAUM)).bestand.mandanten[0], "2026-12", HEUTE).gesamt).toBe(BASIS_PREIS);
-    expect(SB.monatsRechnung((await B.bestandLesen(s, RAUM)).bestand.mandanten[0], FOLGEMONAT, HEUTE).gesamt).toBe(BASIS_PREIS + pIndustrie);
+    expect(SB.monatsRechnung((await B.bestandLesen(s, RAUM)).bestand.mandanten[0], "2026-12", HEUTE).gesamt).toBe(basis27);
+    expect(SB.monatsRechnung((await B.bestandLesen(s, RAUM)).bestand.mandanten[0], FOLGEMONAT, HEUTE).gesamt).toBe(basis27 + pIndustrie);
 
     // 2. Paket zum Monatsende kündigen (2026-12 → ab 2027-01 gekündigt)
     const k1 = await rufe("/api/selbstbuchung", {
       token: tokenL,
-      rumpf: { bereich: "paket", zu: "industrie", aktion: "abbestellen", gesamtpreis: BASIS_PREIS, zugestimmt: true },
+      rumpf: { bereich: "paket", zu: "industrie", aktion: "abbestellen", gesamtpreis: basis27, zugestimmt: true },
     });
     expect(k1.status, k1.text).toBe(200);
     expect(k1.ab).toBe(FOLGEMONAT);
     expect(k1.stand.paketKuendigungen.industrie).toMatchObject({ bis: "2026-12", zum: FOLGEMONAT });
-    expect(SB.monatsRechnung((await B.bestandLesen(s, RAUM)).bestand.mandanten[0], FOLGEMONAT, HEUTE).gesamt).toBe(BASIS_PREIS);
+    expect(SB.monatsRechnung((await B.bestandLesen(s, RAUM)).bestand.mandanten[0], FOLGEMONAT, HEUTE).gesamt).toBe(basis27);
 
     // 3. Kündigung zurücknehmen (aktion: "buchen") → leeres paketKuendigungen wird entfernt
     const r1 = await rufe("/api/selbstbuchung", {
       token: tokenL,
-      rumpf: { bereich: "paket", zu: "industrie", aktion: "buchen", gesamtpreis: BASIS_PREIS + pIndustrie, zugestimmt: true },
+      rumpf: { bereich: "paket", zu: "industrie", aktion: "buchen", gesamtpreis: basis27 + pIndustrie, zugestimmt: true },
     });
     expect(r1.status, r1.text).toBe(200);
     expect(r1.stand.paketKuendigungen).toBeUndefined();
     const mNachher = (await B.bestandLesen(s, RAUM)).bestand.mandanten[0];
     expect(Object.hasOwn(mNachher.preisgestaltung || {}, "paketKuendigungen")).toBe(false);
-    expect(SB.monatsRechnung(mNachher, FOLGEMONAT, HEUTE).gesamt).toBe(BASIS_PREIS + pIndustrie);
+    expect(SB.monatsRechnung(mNachher, FOLGEMONAT, HEUTE).gesamt).toBe(basis27 + pIndustrie);
 
     // 4. Hashkette prüfen & Manipulation erkennen
     const hLes = await SB.historieLesen(s, RAUM, "m1");
@@ -397,13 +399,20 @@ describe("4. POST /api/selbstbuchung Komplettzyklus (selbstbuchungFuerPruefungen
     expect(SB.historieGueltig(manipuliert)).toBe(false);
 
     // 5. Synthetisches Z5 für alle 4 Pakete (klinik enthält pflege)
-    const mKlinik = mandantObj({ pakete: ["klinik", "pflege"], paketZustimmungen: [zust("klinik"), zust("pflege")] });
+    const mKlinik = mandantObj({
+      preisversion: AKTUELLE_PREISVERSION,
+      pakete: ["klinik", "pflege"],
+      paketZustimmungen: [
+        { paket: "klinik", datum: "2026-11-10", preis: p27("klinik"), intervall: "monatlich", von: "Leitung" },
+        { paket: "pflege", datum: "2026-11-10", preis: p27("pflege"), intervall: "monatlich", von: "Leitung" },
+      ],
+    });
     const kKlinik = SB.buchungRechnen(mKlinik, { bereich: "paket", zu: "klinik", aktion: "abbestellen" }, {
       heute: HEUTE, von: "Leitung", tarifwechsel: true, freigaben: FREI_Z5, registry: LISTE_Z5,
     });
     expect(kKlinik.ok).toBe(true);
-    expect(kKlinik.preisAlt).toBe(BASIS_PREIS + PREIS("klinik"));
-    expect(kKlinik.preisNeu).toBe(BASIS_PREIS + PREIS("pflege"));
+    expect(kKlinik.preisAlt).toBe(basis27 + p27("klinik"));
+    expect(kKlinik.preisNeu).toBe(basis27 + p27("pflege"));
   });
 
   it("Sonderfall (Sonderpreis) bleibt fail-closed gesperrt (409 BETREIBERFREIGABE)", async () => {

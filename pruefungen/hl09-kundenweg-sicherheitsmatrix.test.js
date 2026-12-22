@@ -339,7 +339,8 @@ describe("HL-W09 Teil 2: 12-Schritte-Kundenweg", () => {
     const preise = JSON.parse(readFileSync(path.join(WURZEL, "website/preise.json"), "utf8"));
     expect(vorschau.buchungAktiv).toBe(false);
     expect(vorschau.preisversion).toBe(AKTUELLE_PREISVERSION);
-    expect(vorschau.tarife.map((t) => t.id)).toEqual(["basis", "pro", "enterprise"]);
+    expect(vorschau.tarife.map((t) => t.id)).toEqual(["basis", "pro", "enterprise", "corporate"]);
+    expect(vorschau.individual.abPreis).toBe(1299);
     expect(preise).toBeTruthy();
   });
 

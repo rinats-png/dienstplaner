@@ -1,0 +1,363 @@
+{
+  "_hinweis": "Eingefrorener historischer Website-Snapshot vor P27-3 (HEAD 1530201a0, Preisversion 2026-12-19).",
+  "preise": {
+    "_hinweis": "Erzeugt mit node werkzeug/website-preise.mjs aus server/lib/preise.mjs (websitePreise, FREIGABE_STAND, Paketzustand, Leistungszeilen) und dem Paketumfang der Registry. Nicht von Hand ändern.",
+    "version": "2026-12-19",
+    "gueltigAb": "2026-12-19",
+    "tarife": {
+      "stufe": "technisch verfügbar",
+      "alsPreis": false,
+      "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+      "liste": [
+        {
+          "id": "basis",
+          "name": "Basis",
+          "grund": 79,
+          "planerInklusive": 2,
+          "standorteInklusive": 1,
+          "paketeInklusive": 0,
+          "maxMitarbeiter": 100,
+          "kostenloseBetriebsleiter": 1
+        },
+        {
+          "id": "pro",
+          "name": "Business",
+          "grund": 199,
+          "planerInklusive": 3,
+          "standorteInklusive": 2,
+          "paketeInklusive": 0,
+          "maxMitarbeiter": 200,
+          "maxMitarbeiterProStandort": 100,
+          "kostenloseBetriebsleiter": 1
+        },
+        {
+          "id": "enterprise",
+          "name": "Enterprise",
+          "grund": 379,
+          "planerInklusive": 6,
+          "standorteInklusive": 4,
+          "paketeInklusive": 2,
+          "maxMitarbeiter": 500,
+          "kostenloseBetriebsleiter": 1
+        }
+      ]
+    },
+    "leistungen": {
+      "basis": [
+        {
+          "text": "Dienstplanung mit Rotationsmodellen",
+          "inVorbereitung": false
+        },
+        {
+          "text": "Anträge und Tauschbörse",
+          "inVorbereitung": false
+        },
+        {
+          "text": "Arbeitszeit- und Ruhezeitgrundprüfung",
+          "inVorbereitung": false
+        },
+        {
+          "text": "Kalender-Feed und Weckzeiten",
+          "inVorbereitung": true
+        },
+        {
+          "text": "Mobile Ansicht",
+          "inVorbereitung": true
+        },
+        {
+          "text": "Export in offenen Formaten",
+          "inVorbereitung": false
+        },
+        {
+          "text": "Auftragsverarbeitungsvertrag nach Art. 28 DSGVO",
+          "inVorbereitung": false
+        },
+        {
+          "text": "Zeiterfassung (Ein- und Ausstempeln, Puffer, Offline-Erfassung, Standortprüfung)",
+          "inVorbereitung": true
+        },
+        {
+          "text": "Stempelkorrekturen, Korrekturanträge und Zeitbestätigung",
+          "inVorbereitung": true
+        }
+      ],
+      "pro": [
+        {
+          "text": "Alles aus Basis",
+          "inVorbereitung": false
+        },
+        {
+          "text": "Qualifikationen mit Ablauf",
+          "inVorbereitung": false
+        },
+        {
+          "text": "Belastbarkeitsanalyse",
+          "inVorbereitung": false
+        },
+        {
+          "text": "Lohnexport als CSV für die Lohnvorbereitung",
+          "inVorbereitung": false
+        },
+        {
+          "text": "Betriebsmittelverwaltung",
+          "inVorbereitung": false
+        }
+      ],
+      "enterprise": [
+        {
+          "text": "Alles aus Business",
+          "inVorbereitung": false
+        },
+        {
+          "text": "Zwei Branchenpakete nach Wahl inklusive",
+          "inVorbereitung": false
+        },
+        {
+          "text": "Leistungsnachweis für Auftraggeber",
+          "inVorbereitung": false
+        },
+        {
+          "text": "Supportleistungen nach Vereinbarung",
+          "inVorbereitung": false
+        }
+      ]
+    },
+    "pakete": {
+      "liste": [
+        {
+          "stufe": "buchbar",
+          "alsPreis": true,
+          "id": "sicherheit",
+          "preis": 79,
+          "enthaelt": [],
+          "umfang": {
+            "verfuegbar": "",
+            "module": [
+              {
+                "id": "posten",
+                "name": "Objektbezogene Posten",
+                "beschreibung": "Objekte mit Posten, Sollbesetzung und Anforderungen je Posten; Einteilung auf Posten.",
+                "status": "vorlaeufig"
+              },
+              {
+                "id": "wachbuch",
+                "name": "Wachbuch",
+                "beschreibung": "Fortlaufende Einträge je Objekt mit Datum und Uhrzeit (Vorkommnisse, Kontrollgänge, Übergaben, Hinweise); gespeicherte Einträge bleiben unverändert.",
+                "status": "vorlaeufig"
+              },
+              {
+                "id": "objektbericht",
+                "name": "Objektbericht",
+                "beschreibung": "Bericht je Objekt und Zeitraum für den Auftraggeber: Soll- und Ist-Besetzung der Posten und die Wachbuchereignisse mit Datum, Uhrzeit und Art (ohne Text, ohne Namen).",
+                "status": "vorlaeufig"
+              }
+            ]
+          }
+        },
+        {
+          "stufe": "buchbar",
+          "alsPreis": true,
+          "id": "pflege",
+          "preis": 39,
+          "enthaelt": [],
+          "umfang": {
+            "verfuegbar": "Übergabeprotokoll.",
+            "module": [
+              {
+                "id": "bereichsplan",
+                "name": "Bereichs- und Wachabteilungsplanung",
+                "beschreibung": "Zuordnung der Personen eines Dienstes zu Bereichen (Tageseinsatzplan) mit Besetzung je Bereich.",
+                "status": "vorlaeufig"
+              },
+              {
+                "id": "pflegequal",
+                "name": "Pflegequalifikationen",
+                "beschreibung": "Qualifikationsniveaus und Betreuungskräfte nach § 43b SGB XI in der Besetzung je Dienst.",
+                "status": "vorlaeufig"
+              }
+            ]
+          }
+        },
+        {
+          "stufe": "buchbar",
+          "alsPreis": true,
+          "id": "klinik",
+          "preis": 129,
+          "enthaelt": [
+            "pflege"
+          ],
+          "umfang": {
+            "verfuegbar": "Enthält das Paket Pflege ohne Doppelberechnung. Übergabeprotokoll.",
+            "module": [
+              {
+                "id": "bereichsplan",
+                "name": "Bereichs- und Wachabteilungsplanung",
+                "beschreibung": "Zuordnung der Personen eines Dienstes zu Bereichen (Tageseinsatzplan) mit Besetzung je Bereich.",
+                "status": "vorlaeufig"
+              },
+              {
+                "id": "pflegequal",
+                "name": "Pflegequalifikationen",
+                "beschreibung": "Qualifikationsniveaus und Betreuungskräfte nach § 43b SGB XI in der Besetzung je Dienst.",
+                "status": "vorlaeufig"
+              },
+              {
+                "id": "bereitschaftsdienst",
+                "name": "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung",
+                "beschreibung": "Bereitschaftsstufen mit Anrechnungsfaktor und Inanspruchnahme. Eine wöchentliche Höchstarbeitszeit einschließlich Bereitschaft stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein; sie wird in der Planprüfung als Hinweis geprüft. Die Anrechnung wird berechnet und neben dem Ist angezeigt; eine Anrechnung im Stundenkonto ist je Betrieb mit Grundlage konfigurierbar (Standard: aus).",
+                "status": "vorlaeufig"
+              },
+              {
+                "id": "geteilterdienst",
+                "name": "Geteilte Dienste",
+                "beschreibung": "Dienste mit zwei Abschnitten: zweiter Abschnitt je Dienstart, Ruhezeit ab Ende des zweiten Abschnitts (Hinweis). Eine Höchstspanne stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein.",
+                "status": "vorlaeufig"
+              },
+              {
+                "id": "funktionsdienst",
+                "name": "Funktionsdienste",
+                "beschreibung": "Funktionsbereiche (etwa OP, Anästhesie, Endoskopie) mit eigener Soll-Besetzung. Bei eingetragener Soll-Besetzung zeigt die Prüfung fehlende Besetzung und fehlende Qualifikationen je Bereich als Hinweis an, nie als Sperre.",
+                "status": "vorlaeufig"
+              },
+              {
+                "id": "rotation",
+                "name": "Rotationen",
+                "beschreibung": "Geplante Wechsel von Personen zwischen Einheiten über Zeiträume (Einsatzrotation).",
+                "status": "vorlaeufig"
+              }
+            ]
+          }
+        },
+        {
+          "stufe": "buchbar",
+          "alsPreis": true,
+          "id": "industrie",
+          "preis": 59,
+          "enthaelt": [],
+          "umfang": {
+            "verfuegbar": "",
+            "module": [
+              {
+                "id": "anlagen",
+                "name": "Anlagenbindung",
+                "beschreibung": "Anlagen als Einsatzort mit Mindestbesetzung und Laufzeitkalender.",
+                "status": "vorlaeufig"
+              },
+              {
+                "id": "maschinenqual",
+                "name": "Maschinenqualifikationen",
+                "beschreibung": "Qualifikationsmatrix Person × Anlage mit Ablauf und Unterweisung.",
+                "status": "vorlaeufig"
+              },
+              {
+                "id": "kontimodelle",
+                "name": "Kontischichtmodelle mit Stufenversatz",
+                "beschreibung": "Assistent für Schichtgruppen, Versatz und Jahresarbeitszeit im kontinuierlichen Betrieb.",
+                "status": "vorlaeufig"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "zusatzPlaner": {
+      "stufe": "technisch verfügbar",
+      "alsPreis": false,
+      "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+      "preis": 25
+    },
+    "standortStaffel": {
+      "stufe": "technisch verfügbar",
+      "alsPreis": false,
+      "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+      "liste": []
+    },
+    "individuellAb": {
+      "stufe": "technisch verfügbar",
+      "alsPreis": false,
+      "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+      "planer": 16,
+      "standorte": 5,
+      "aktiveMitarbeiter": 501
+    },
+    "rabatte": {
+      "stufe": "technisch verfügbar",
+      "alsPreis": false,
+      "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+      "jahresvorauszahlungProzent": 10,
+      "pilot": {
+        "prozent": 20,
+        "monate": 12
+      },
+      "kumulierbar": false
+    },
+    "einrichtung": {
+      "stufe": "technisch verfügbar",
+      "alsPreis": false,
+      "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+      "selbst": 0,
+      "persoenlichAb": 199,
+      "migration": "nach Angebot"
+    },
+    "testbetrieb": {
+      "stufe": "technisch verfügbar",
+      "alsPreis": false,
+      "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+      "tage": 30,
+      "zahlungsdaten": false,
+      "automatischeVerlaengerung": false,
+      "kosten": 0
+    }
+  },
+  "tarifeVorschau": {
+    "_hinweis": "Geplantes Angebot zum Kundenstart auf Basis der verbindlichen Preisversion 2026-12-19 (server/lib/preise.mjs / website/preise.json). Kostenpflichtige Online-Buchung bleibt deaktiviert.",
+    "status": "geplant",
+    "preisversion": "2026-12-19",
+    "buchungAktiv": false,
+    "buchungHinweis": "Geplantes Angebot zum Kundenstart — kostenpflichtige Online-Buchung ist deaktiviert. Es erfolgt keine verbindliche Online-Bestellung; die Preisangaben dienen der Vorabinformation vor Vertragsschluss.",
+    "zusatzPlanerNetto": 25,
+    "standortStaffel": [],
+    "jahresvorauszahlungProzent": 10,
+    "jahresvorauszahlungHinweis": "10 % Nachlass bei Jahresvorauszahlung; 20 % für ausgewählte Pilotkunden. Rabatte werden nicht automatisch kombiniert.",
+    "tarife": [
+      {
+        "id": "basis",
+        "name": "Basis",
+        "grund": 79,
+        "preisStatus": "bestaetigt",
+        "standorte": 1,
+        "aktiveMaMax": 100,
+        "planerInklusive": 2,
+        "betriebsleiterInklusive": 1,
+        "paketeInklusive": 0,
+        "hinweis": ""
+      },
+      {
+        "id": "pro",
+        "name": "Business",
+        "grund": 199,
+        "preisStatus": "bestaetigt",
+        "standorte": 2,
+        "aktiveMaMax": 200,
+        "aktiveMaProStandortMax": 100,
+        "planerInklusive": 3,
+        "betriebsleiterInklusive": 1,
+        "paketeInklusive": 0,
+        "hinweis": "1 Standort: bis 200 aktive Mitarbeitende; 2 Standorte: höchstens 100 aktive Mitarbeitende je Standort."
+      },
+      {
+        "id": "enterprise",
+        "name": "Enterprise",
+        "grund": 379,
+        "preisStatus": "bestaetigt",
+        "standorte": 4,
+        "aktiveMaMax": 500,
+        "planerInklusive": 6,
+        "betriebsleiterInklusive": 1,
+        "paketeInklusive": 2,
+        "hinweis": "2 Branchenpakete nach Kundenwahl inklusive (ohne Auswahl die 2 teuersten berechenbaren)."
+      }
+    ],
+    "grosskundenHinweis": "Ab 501 aktiven Mitarbeitenden, 5 Standorten oder 16 gezählten Planern: individuelles Angebot auf Anfrage. Keine zusätzlichen Standortpauschalen innerhalb der Standardtarife."
+  }
+}

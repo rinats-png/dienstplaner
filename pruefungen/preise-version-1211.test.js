@@ -25,7 +25,7 @@ const PILOT = { seit: "2027-01-15", nummer: 4 };
 describe("Preisversion 2026-12-11: Inhalt", () => {
   it("ist als historische Version unverändert; Grundpreise, Planer, Standorte, Staffel, Pakete, Intelligence, Einrichtung wie 2026-12-03", () => {
     expect(PREISVERSION_1211).toBe("2026-12-11");
-    expect(AKTUELLE_PREISVERSION).toBe("2026-12-19");
+    expect(AKTUELLE_PREISVERSION).toBe("2026-12-21");
     const alt = preisversion(PREISVERSION_1203);
     for (const k of ["tarife", "pakete", "paketEnthaelt", "zusatzPlaner", "standortStaffel", "individuellAb", "intelligence", "einrichtung", "testbetrieb"])
       expect(V[k], k).toEqual(alt[k]);
@@ -77,7 +77,7 @@ describe("Bestandsschutz: die historischen Versionen bleiben unverändert", () =
   });
   it("neue Buchungen nur unter der aktuellen Version: ein Vertrag unter 2026-12-03 wird abgewiesen (Bestandsregel 04.12.2026)", () => {
     const alt = { id: "m1", preisversion: PREISVERSION_1203, preisversionZustimmungen: [], paketZustimmungen: [] };
-    const neu = { ...alt, paketZustimmungen: [{ paket: "pflege", datum: "2026-12-12", preis: 39, intervall: "monatlich", von: "Kunde" }] };
+    const neu = { ...alt, paketZustimmungen: [{ paket: "pflege", datum: "2026-12-12", preis: 49, intervall: "monatlich", von: "Kunde" }] };
     const r = buchungPreisversionPruefen(neu, alt, "2026-12-12");
     expect(r && r.code).toBe(PREISVERSION_CODE);
     expect(r.grund).toContain(AKTUELLE_PREISVERSION);

@@ -26,7 +26,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { rechnungenPruefen, RECHNUNG_CODE } from "../server/lib/rechnungsausgang.mjs";
 import { PAKET_FREIGABEN, paketZustand, pilotImZeitraum, abrechnungsGrund } from "../server/lib/paketstand.mjs";
-import { ALTE_PREISVERSION, PREISVERSION_1203, AKTUELLE_PREISVERSION, preisversion, preisRechnen,
+import { ALTE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1219, AKTUELLE_PREISVERSION, preisversion, preisRechnen,
   tarifWechseln, tarifImMonat, versionWechseln, preisversionImMonat } from "../server/lib/preise.mjs";
 import { buchungRechnen, monatsRechnung } from "../server/lib/selbstbuchung.mjs";
 import { baueRechnung, preis, BETREIBER_LEER } from "../src/lib/fachlogik.js";
@@ -67,7 +67,7 @@ function mandantBasis(extra = {}) {
     kontakt: "kontakt@example.invalid",
     anschrift: "Testweg 1\n00000 Prüfstadt",
     tarif: "basis",
-    preisversion: AKTUELLE_PREISVERSION,
+    preisversion: PREISVERSION_1219,
     preisversionZustimmungen: [],
     rabattGrund: 0,
     pakete: [],
@@ -389,7 +389,7 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
       pakete: ["sicherheit", "klinik"],
       paketZustimmungen: [zustimmung("sicherheit", 79), zustimmung("klinik", 129)],
     });
-    const r = preisRechnen(AKTUELLE_PREISVERSION, {
+    const r = preisRechnen(PREISVERSION_1219, {
       tarif: "basis", planer: 1, standortPersonen: [10],
       pakete: ["sicherheit", "klinik"],
       berechenbar: (id) => paketZustand(id) === 5,
@@ -405,7 +405,7 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
     expect("fehler" in pruefe(rg, mZ5)).toBe(false);
 
     /* Gegenprobe ohne Freigaben ({}): nichts berechnet und geschmuggelte Positionen abgewiesen. */
-    const rLeer = preisRechnen(AKTUELLE_PREISVERSION, {
+    const rLeer = preisRechnen(PREISVERSION_1219, {
       tarif: "basis", planer: 1, standortPersonen: [10],
       pakete: ["sicherheit", "klinik"],
       berechenbar: (id) => paketZustand(id, undefined, {}) === 5,
@@ -431,9 +431,10 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
 
   it("6. Tarifwechsel, Paket-Zustimmung und Intelligence-Kündigung wirken erst ab Folgemonat; Paket-Abbestellung entzieht Grund", () => {
     const m = mandantBasis({
+      preisversion: AKTUELLE_PREISVERSION,
       tarif: "basis",
       pakete: ["industrie"],
-      paketZustimmungen: [zustimmung("industrie", 59, "2026-12-10")],
+      paketZustimmungen: [zustimmung("industrie", 99, "2026-12-10")],
     });
 
     // Tarifwechsel Basis -> Enterprise ab 2027-02 (erfasst am 2027-01-15)
@@ -443,8 +444,8 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
     const mTw = { ...m, ...tw.felder };
     expect(tarifImMonat(mTw, "2027-01")).toBe("basis");
     expect(tarifImMonat(mTw, "2027-02")).toBe("enterprise");
-    expect(preis(dbMit(mTw), mTw, "2027-01").gesamt).toBe(138); // 79 + 59
-    expect(preis(dbMit(mTw), mTw, "2027-02").gesamt).toBe(379); // Enterprise inkl. Industrie
+    expect(preis(dbMit(mTw), mTw, "2027-01").gesamt).toBe(188); // 89 + 99
+    expect(preis(dbMit(mTw), mTw, "2027-02").gesamt).toBe(599); // Enterprise inkl. Industrie
 
     const rgJan = baueRechnung(dbMit(mTw), mTw, "2027-01");
     const rgFeb = baueRechnung(dbMit(mTw), mTw, "2027-02");
@@ -452,13 +453,13 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
     expect("fehler" in pruefe(rgFeb, mTw)).toBe(false);
 
     // Neue Paket-Zustimmung am 2027-01-15 wirkt erst ab Folgemonat 2027-02
-    const mNeu = mandantBasis({ tarif: "basis", pakete: ["pflege"] });
+    const mNeu = mandantBasis({ preisversion: AKTUELLE_PREISVERSION, tarif: "basis", pakete: ["pflege"] });
     const z = zustimmungErfassen(mNeu, "pflege", "2027-01-15", "Leitung");
     expect(z.ok).toBe(true);
     if (!z.ok) return;
     const mMitZ = { ...mNeu, paketZustimmungen: [z.eintrag] };
-    expect(preis(dbMit(mMitZ), mMitZ, "2027-01").gesamt).toBe(79);
-    expect(preis(dbMit(mMitZ), mMitZ, "2027-02").gesamt).toBe(118);
+    expect(preis(dbMit(mMitZ), mMitZ, "2027-01").gesamt).toBe(89);
+    expect(preis(dbMit(mMitZ), mMitZ, "2027-02").gesamt).toBe(138);
 
     // Gespeicherte Januar-Rechnung bleibt nach Paket-Abschaltung im Februar unverändert
     const gespeicherteJan = [{ ...rgJan, lfd: 1, erstellt: "2027-01-31T23:00:00.000Z" }];
@@ -466,11 +467,11 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
     expect(ab.ok).toBe(true);
     if (!ab.ok) return;
     const mGekuendigt = { ...m, pakete: ab.pakete, ...grundEntziehen(m, "industrie") };
-    expect(preis(dbMit(mGekuendigt), mGekuendigt, "2027-02").gesamt).toBe(79);
+    expect(preis(dbMit(mGekuendigt), mGekuendigt, "2027-02").gesamt).toBe(89);
     const rgFebOhne = baueRechnung(dbMit(mGekuendigt), mGekuendigt, "2027-02");
     const gespeichertErg = rechnungenPruefen([rgFebOhne, ...gespeicherteJan], gespeicherteJan, { mandanten: [mGekuendigt], heute: HEUTE, jetzt: JETZT });
     expect("fehler" in gespeichertErg ? gespeichertErg.fehler : "ok").toBe("ok");
-    expect(gespeichertErg.rechnungen[1].netto).toBe(138);
+    expect(gespeichertErg.rechnungen[1].netto).toBe(188);
     expect(pruefe(rgJan, mGekuendigt).fehler?.code).toBe(RECHNUNG_CODE.PAKET);
 
     // Selbstbuchung-Kündigung dokumentiert Wirkungsmonat Folgemonat, aber Achtung:
@@ -479,8 +480,8 @@ describe("W25-COMM: End-to-End-Abrechnung unter echtem Zustand 5", () => {
       { heute: "2027-01-15", von: "Leitung", tarifwechsel: true });
     expect(sb.ok).toBe(true);
     expect(sb.ab).toBe("2027-02");
-    expect(sb.preisAlt).toBe(138);
-    expect(sb.preisNeu).toBe(79);
-    expect(monatsRechnung({ ...m, ...sb.felder }, "2027-02", "2027-01-15").gesamt).toBe(79);
+    expect(sb.preisAlt).toBe(188);
+    expect(sb.preisNeu).toBe(89);
+    expect(monatsRechnung({ ...m, ...sb.felder }, "2027-02", "2027-01-15").gesamt).toBe(89);
   });
 });

@@ -49,6 +49,7 @@ import {
   ALTE_PREISVERSION,
   PREISVERSION_1203,
   PREISVERSION_1211,
+  PREISVERSION_1219,
   enthaltendePaketeImMonat,
   inklusivPaketVon,
   paketPosten,
@@ -97,7 +98,7 @@ function mandantBasis(extra = {}) {
     kontakt: "kontakt@example.invalid",
     anschrift: "Testweg 1\n00000 Prüfstadt",
     tarif: "basis",
-    preisversion: AKTUELLE_PREISVERSION,
+    preisversion: PREISVERSION_1219,
     preisversionZustimmungen: [],
     rabattGrund: 0,
     pakete: [],
@@ -247,7 +248,7 @@ describe("W35-PARITÄT 1: Roundtrip baueRechnung -> rechnungenPruefen", () => {
     expect(vw.ok).toBe(true);
     const mVW = { ...mAlt, ...vw.felder };
     expect(baueRechnung(dbMit(mVW), mVW, "2027-01").netto).toBe(178); // 89 + 89 (Wechselmonat)
-    expect(baueRechnung(dbMit(mVW), mVW, "2027-02").netto).toBe(79); // neue Version, alte 89-€-Zustimmung trägt 39 € nicht
+    expect(baueRechnung(dbMit(mVW), mVW, "2027-02").netto).toBe(89); // neue Version 2026-12-21, alte 89-€-Zustimmung trägt 49 € nicht
     expect("fehler" in pruefe(baueRechnung(dbMit(mVW), mVW, "2027-01"), mVW)).toBe(false);
     expect("fehler" in pruefe(baueRechnung(dbMit(mVW), mVW, "2027-02"), mVW)).toBe(false);
 
@@ -263,17 +264,18 @@ describe("W35-PARITÄT 1: Roundtrip baueRechnung -> rechnungenPruefen", () => {
     expect(rg1203.netto).toBe(Math.round((299 + 59) * 0.9 * 100) / 100);
     expect("fehler" in pruefe(rg1203, m1203)).toBe(false);
 
-    // tarifWechseln Basis -> Enterprise ab 2027-02
+    // tarifWechseln Basis -> Enterprise ab 2027-02 (2026-12-21: Basis 89 + Klinik 149 -> Enterprise 599 + 50 Rest)
     const mTW0 = mandantBasis({
+      preisversion: AKTUELLE_PREISVERSION,
       tarif: "basis",
       pakete: ["klinik", "pflege"],
-      paketZustimmungen: [zustimmung("klinik", 129, "2026-12-10"), zustimmung("pflege", 39, "2026-12-10")],
+      paketZustimmungen: [zustimmung("klinik", 149, "2026-12-10"), zustimmung("pflege", 49, "2026-12-10")],
     });
     const tw = tarifWechseln(mTW0, { zu: "enterprise", zustimmung: "AZ-W35", ab: "2027-02" }, { heute: "2027-01-10", von: "Betreiber" });
     expect(tw.ok).toBe(true);
     const mTW = { ...mTW0, ...tw.felder };
-    expect(baueRechnung(dbMit(mTW), mTW, "2027-01").netto).toBe(79 + 129);
-    expect(baueRechnung(dbMit(mTW), mTW, "2027-02").netto).toBe(379);
+    expect(baueRechnung(dbMit(mTW), mTW, "2027-01").netto).toBe(89 + 149);
+    expect(baueRechnung(dbMit(mTW), mTW, "2027-02").netto).toBe(599 + 50);
     expect("fehler" in pruefe(baueRechnung(dbMit(mTW), mTW, "2027-01"), mTW)).toBe(false);
     expect("fehler" in pruefe(baueRechnung(dbMit(mTW), mTW, "2027-02"), mTW)).toBe(false);
   });

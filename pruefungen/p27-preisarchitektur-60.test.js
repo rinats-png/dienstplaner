@@ -130,9 +130,9 @@ const tageNach = (startTag, anzahl) => {
   return out;
 };
 
-describe("P27-1 Grundinvarianten & unveränderliche Altversionen", () => {
-  it("AKTUELLE_PREISVERSION bleibt in P27-1 auf 2026-12-19; Altversionen byte-exakt", () => {
-    expect(AKTUELLE_PREISVERSION).toBe("2026-12-19");
+describe("P27-3 Grundinvarianten & unveränderliche Altversionen", () => {
+  it("AKTUELLE_PREISVERSION ist 2026-12-21; Altversionen byte-exakt", () => {
+    expect(AKTUELLE_PREISVERSION).toBe("2026-12-21");
     expect(PREISVERSION_2027).toBe("2026-12-21");
     expect(Object.isFrozen(PREISVERSIONEN[PREISVERSION_2027])).toBe(true);
     expect(sha256(PREISVERSIONEN[ALTE_PREISVERSION])).toBe("5cfe8706e98aec680abfcdb5614077aba6acbb50daac1b9356389771a9ded60e");
@@ -1065,11 +1065,33 @@ describe("P27-1 Intelligence 2027, Migration § 32 & Preisverwaltung-Integrität
     expect(over.zustand.ueberschreitungsTage).toEqual(["2027-02-01"]);
     const custom = wachstumsschutzBewerten(null, { versionId: V, tarifId: "basis", aktiveMitarbeiter: 52, stichtag: "2027-02-01", override: { verlaengerungTage: 31 } });
     expect(wachstumsschutzAnzeige(custom).schutzTage).toBe(100);
-    /* auswirkungsUebersicht vergleicht default gegen AKTUELLE_PREISVERSION (2026-12-19) inkl. Pakete/Zusatz/Intelligence */
+    /* auswirkungsUebersicht vergleicht explizit PREISVERSION_1219 als aktiven Bestand gegen PREISVERSION_2027 */
     const sAusw = memStore();
+    await sAusw.setJSON("preisverwaltung:aktiv", PREISVERSION_1219);
     const ausw = await auswirkungsUebersicht(sAusw, V, { mandanten: [] });
     expect(ausw.vergleiche.some((v) => v.produkt === "tarif:basis" && v.alt === 79 && v.neu === 89)).toBe(true);
     expect(ausw.vergleiche.some((v) => v.produkt === "zusatzPlaner" && v.alt === 25 && v.neu === 29)).toBe(true);
     expect(ausw.vergleiche.some((v) => v.produkt === "paket:ambulante_pflege" && v.alt === null && v.neu === 49)).toBe(true);
+  });
+
+  it("P27-3 Live-Website-Dateien (preise.json & tarife-vorschau.json) erfüllen #50, #56–#60 & Alias-Regel ohne Leaks", () => {
+    const pjRoh = readFileSync(join(WURZEL, "website", "preise.json"), "utf8");
+    const tvRoh = readFileSync(join(WURZEL, "website", "tarife-vorschau.json"), "utf8");
+    const pj = JSON.parse(pjRoh);
+    const tv = JSON.parse(tvRoh);
+    expect(pj.version).toBe("2026-12-21");
+    expect(pj.tarife.liste.map((t) => t.grund)).toEqual([89, 249, 599, 999]);
+    expect(pj.individual).toMatchObject({ grund: 1299, abPreis: true, aufAnfrage: true });
+    expect(tv.preisversion).toBe("2026-12-21");
+    expect(tv.buchungAktiv).toBe(false);
+    expect(tv.tarife.map((t) => t.grund)).toEqual([89, 249, 599, 999]);
+    expect(pjRoh).not.toMatch(/apiBudget|apiBudgetErhoehung|"gilt"|hoechstKunden|staffeln|individualStaffeln|bisMitarbeiter|kostenloseTage/i);
+    expect(pjRoh + tvRoh).not.toMatch(/erweiterter[_ ]API[- ]Zugang|individuelle[_ ]Schnittstellen(?:entwicklung|betreuung)|kostenpflichtige[_ ]Mitarbeiterpakete|kostenpflichtige[_ ]KI[- ]Nutzer/i);
+    /* Alias-Fix: sowohl pflege/pflegeeinrichtungen als auch klinik/krankenhaus bleiben Z5 buchbar; ambulante_pflege bleibt Z1 geplant! */
+    for (const id of ["sicherheit", "pflege", "pflegeeinrichtungen", "klinik", "krankenhaus", "industrie"]) {
+      expect(pj.pakete.liste.find((p) => p.id === id)?.stufe, id).toBe("buchbar");
+    }
+    expect(pj.pakete.liste.find((p) => p.id === "ambulante_pflege")?.stufe).toBe("geplant");
+    expect(pj.pakete.liste.find((p) => p.id === "luftrettung")?.stufe).toBe("geplant");
   });
 });

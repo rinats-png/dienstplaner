@@ -98,11 +98,11 @@ describe("W59 Nr. 2: die Preisversion 24.11.2026 bleibt unverändert historisch"
   });
 
   it("P-4 gesichert: unter der aktuellen Version enthält Klinik Pflege ohne Doppelberechnung; die alte Version rückwirkend unverändert", () => {
-    const aktuell = P.preisRechnen(P.AKTUELLE_PREISVERSION, { tarif: "basis", planer: 1, standortPersonen: [10], pakete: ["pflege", "klinik"] });
+    const aktuell = P.preisRechnen(P.PREISVERSION_1219, { tarif: "basis", planer: 1, standortPersonen: [10], pakete: ["pflege", "klinik"] });
     const pakete = aktuell.posten.filter((p) => p.art === "paket").map((p) => [p.id, p.status, p.betrag]);
     expect(pakete).toEqual([["klinik", "berechnet", 129], ["pflege", "in Klinik enthalten", 0]]);
     expect(aktuell.gesamt).toBe(79 + 129);
-    expect(P.PREISVERSIONEN[P.AKTUELLE_PREISVERSION].paketEnthaelt).toEqual({ klinik: ["pflege"] });
+    expect(P.PREISVERSIONEN[P.PREISVERSION_1219].paketEnthaelt).toEqual({ klinik: ["pflege"] });
     /* keine Rückwirkung: die historische Version rechnet, wie sie am 24.11.2026 stand */
     const alt = P.preisRechnen(P.ALTE_PREISVERSION, { tarif: "basis", planer: 1, standortPersonen: [10], pakete: ["pflege", "klinik"] });
     expect(alt.gesamt).toBe(89 + 129 + 89);
@@ -134,19 +134,19 @@ describe("W59 Nr. 2: rein — buchungPreisversionPruefen", () => {
     const g = P.buchungPreisversionPruefen({ ...alt, paketGrundlage: [{ ...Z("industrie", 59), notiz: "Rahmenvertrag" }] }, alt, HEUTE);
     expect(g && g.code).toBe("PREISVERSION_NICHT_AKTUELL");
   });
-  it("Vertrag unter der aktuellen Version: nur zum Preis der aktuellen Version", () => {
+  it("Vertrag unter der aktuellen Version (2026-12-21): nur zum Preis der aktuellen Version", () => {
     const alt = betrieb({ preisversion: P.AKTUELLE_PREISVERSION, preisversionZustimmungen: [], paketZustimmungen: [] });
-    expect(P.buchungPreisversionPruefen({ ...alt, paketZustimmungen: [Z("pflege", 39)] }, alt, HEUTE)).toBeNull();
+    expect(P.buchungPreisversionPruefen({ ...alt, paketZustimmungen: [Z("pflege", 49)] }, alt, HEUTE)).toBeNull();
     const r = P.buchungPreisversionPruefen({ ...alt, paketZustimmungen: [Z("pflege", 89)] }, alt, HEUTE);
     expect(r && r.code).toBe("PREISVERSION_NICHT_AKTUELL");
-    expect(r.grund).toMatch(/Paket pflege: Der Preis 89 € gehört nicht zur aktuell freigegebenen Preisversion 2026-12-19 \(39 €\)/);
+    expect(r.grund).toMatch(/Paket pflege: Der Preis 89 € gehört nicht zur aktuell freigegebenen Preisversion 2026-12-21 \(49 €\)/);
     /* neuer Betrieb (kein gespeicherter Stand) ebenso */
     expect(P.buchungPreisversionPruefen({ ...alt, paketZustimmungen: [Z("pflege", 89)] }, null, HEUTE)).not.toBeNull();
   });
   it("Wechsel heute, wirksam ab dem Folgemonat: neue Buchung (gilt ab Folgemonat) unter der aktuellen Version zulässig", () => {
     const alt = betrieb({ preisversion: P.AKTUELLE_PREISVERSION,
       preisversionZustimmungen: [{ von: "Leitung", datum: HEUTE, von_version: "2026-11-24", zu_version: P.AKTUELLE_PREISVERSION }] });
-    expect(P.buchungPreisversionPruefen({ ...alt, paketZustimmungen: [ALTBUCHUNG, Z("industrie", 59)] }, alt, HEUTE)).toBeNull();
+    expect(P.buchungPreisversionPruefen({ ...alt, paketZustimmungen: [ALTBUCHUNG, Z("industrie", 99)] }, alt, HEUTE)).toBeNull();
   });
   it("Betreiber-Zusammenführung: Absage mit Code und Status 422; Betriebsrollen schreiben Buchungen ohnehin nie", () => {
     const alt = { version: 9, mandanten: [betrieb()] };
@@ -182,13 +182,13 @@ describe("W59 Nr. 2: Wege — Betreiber-PUT, Raumanlage mit eigenem Inhalt, Selb
   it("nach dem Wechsel auf die aktuelle Version: Buchung zum aktuellen Preis 200, zum alten Preis 422", async () => {
     const w = await anfrage("/api/preisversion", { token: TB, rumpf: { mandantId: "m1", von: "Leitung Haus (synthetisch)" } });
     expect(w.status, w.roh).toBe(200);
-    const alt = await putMit((m) => { m.paketZustimmungen = [ALTBUCHUNG, Z("industrie", 99)]; });
+    const alt = await putMit((m) => { m.paketZustimmungen = [ALTBUCHUNG, Z("industrie", 59)]; });
     expect(alt.status, alt.roh).toBe(422);
-    expect(alt.text).toMatch(/Paket industrie: Der Preis 99 €/);
-    const ok = await putMit((m) => { m.paketZustimmungen = [ALTBUCHUNG, Z("industrie", 59)]; });
+    expect(alt.text).toMatch(/Paket industrie: Der Preis 59 €/);
+    const ok = await putMit((m) => { m.paketZustimmungen = [ALTBUCHUNG, Z("industrie", 99)]; });
     expect(ok.status, ok.roh).toBe(200);
     const m = await gespeichert();
-    expect(m.paketZustimmungen).toEqual([ALTBUCHUNG, { ...Z("industrie", 59), datum: PS.paketTag() }]);   // historische Buchung unverändert
+    expect(m.paketZustimmungen).toEqual([ALTBUCHUNG, { ...Z("industrie", 99), datum: PS.paketTag() }]);   // historische Buchung unverändert
   });
 
   it("POST /api/bestand-anlegen mit eigenem Inhalt: mitgebrachte Buchung zum alten Preis 422, zum aktuellen 200", async () => {
@@ -197,7 +197,7 @@ describe("W59 Nr. 2: Wege — Betreiber-PUT, Raumanlage mit eigenem Inhalt, Selb
     expect(nein.status, nein.roh).toBe(422);
     expect(nein.code).toBe("PREISVERSION_NICHT_AKTUELL");
     expect(await B.bestandLesen(laden(), "w59-neu-a")).toBeFalsy();
-    const ja = await anfrage("/api/bestand-anlegen", { token: TB, rumpf: { bestand: "w59-neu-b", inhalt: inhalt(39) } });
+    const ja = await anfrage("/api/bestand-anlegen", { token: TB, rumpf: { bestand: "w59-neu-b", inhalt: inhalt(49) } });
     expect(ja.status, ja.roh).toBe(200);
     expect((await gespeichert("w59-neu-b")).preisversion).toBe(P.AKTUELLE_PREISVERSION);
   });

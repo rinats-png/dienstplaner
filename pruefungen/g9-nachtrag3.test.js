@@ -51,10 +51,10 @@ describe("N-A: normales Speichern verschiebt keine Zustimmung nach vorn", () => 
   });
 
   it("Rückdatieren bleibt ausgeschlossen: ein neuer Eintrag bekommt weiter den Servertag", () => {
-    /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): neue Buchungen nur unter der aktuellen Preisversion — Vertrag auf 2026-12-19, Pflege 39. */
-    const alt = bestand({ pakete: ["industrie", "pflege"], paketZustimmungen: [Z("industrie", "2026-12-01")], preisversion: "2026-12-19" });
-    const m = put(alt, (x) => { x.paketZustimmungen = [Z("industrie", "2026-12-01"), Z("pflege", "2020-01-01", 39)]; });
-    expect(m.paketZustimmungen).toEqual([Z("industrie", "2026-12-01"), Z("pflege", paketTag(), 39)]);
+    /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): neue Buchungen nur unter der aktuellen Preisversion — Vertrag auf 2026-12-21, Pflege 49. */
+    const alt = bestand({ pakete: ["industrie", "pflege"], paketZustimmungen: [Z("industrie", "2026-12-01")], preisversion: "2026-12-21" });
+    const m = put(alt, (x) => { x.paketZustimmungen = [Z("industrie", "2026-12-01"), Z("pflege", "2020-01-01", 49)]; });
+    expect(m.paketZustimmungen).toEqual([Z("industrie", "2026-12-01"), Z("pflege", paketTag(), 49)]);
   });
 
   it("zustimmungenBereinigen: gleicher Inhalt mit anderem Datum liefert den gespeicherten Eintrag", () => {

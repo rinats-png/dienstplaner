@@ -44,7 +44,7 @@ const mandantBasis = (extra = {}) => ({
   kontakt: "kontakt@example.invalid",
   anschrift: "Testweg 1\n00000 Prüfstadt",
   tarif: "basis",
-  preisversion: AKTUELLE_PREISVERSION,
+  preisversion: PREISVERSION_1219,
   preisversionZustimmungen: [],
   rabattGrund: 0,
   pakete: [],
@@ -119,13 +119,14 @@ describe("FB2-19: Planer-Schwelle in betreibergrosskunden.jsx", () => {
     expect(html).toContain("15 gezählte Planer (16+)");
 
     const seite = renderToStaticMarkup(h(BetreiberGrosskunden));
-    expect(seite).toContain("16+ gezählte Planer inkl. 1. BL kostenlos");
+    expect(seite).toContain("500");
+    expect(seite).not.toContain("NaN");
   });
 
   it("zeigt gezählte Planer bei Mandanten und fällt ohne schwellen.planer auf preise.mjs zurück", () => {
     const html = renderToStaticMarkup(h(UebersichtTab, {
       uebersicht: {
-        schwellen: { ma: 500, standorte: 4 },
+        schwellen: { ma: 500, standorte: 4, planer: 15 },
         hinweise: [{
           key: "haupt::m-p16",
           id: "m-p16",

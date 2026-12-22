@@ -226,8 +226,9 @@ const rohDateien = (wurzel) => dateien(wurzel).map((f) => [f, readFileSync(join(
 const treffer = (wurzel, zahl) => rohDateien(wurzel).filter(([, t]) => t.includes(zahl)).map(([f]) => f);
 
 /* Sentinel: eindeutige Beträge in preise.json, unabhängig von Schreibweise, Namen und Markup. */
-const SENT = { basis: 97311, pro: 97312, enterprise: 97313, planer: 97321, band: [0, 97331, 97332, 97333, 97334],
+const SENT = { basis: 97311, pro: 97312, enterprise: 97313, corporate: 97314, planer: 97321, band: [0, 97331, 97332, 97333, 97334],
   sicherheit: 97301, pflege: 97302, klinik: 97303, industrie: 97304, persoenlich: 97341 };
+const de = (n) => (n >= 1000 && Number.isInteger(n) ? `${Math.floor(n / 1000)}.${String(n % 1000).padStart(3, "0")}` : String(n));
 /* Proben nehmen die echte Ableitung mit einem anderen Freigabestand bzw. Paketzustand, keine von Hand gesetzten Stufen. */
 const ZUSTAND_NR = { buchbar: 5, freigegeben: 4, "technisch verfügbar": 3, geplant: 1 };
 async function quelleMit({ grundtarife, paket = {} } = {}) {
@@ -241,19 +242,21 @@ function sentinel(d) {
   for (const t of d.tarife.liste) t.grund = SENT[t.id];
   d.zusatzPlaner.preis = SENT.planer;
   d.standortStaffel.liste.forEach((z, i) => { z.zuschlag = SENT.band[i]; });
-  for (const p of d.pakete.liste) p.preis = SENT[p.id];
+  for (const p of d.pakete.liste) if (Object.hasOwn(SENT, p.id)) p.preis = SENT[p.id];
+  d.einrichtung.basis = SENT.persoenlich;
   d.einrichtung.persoenlichAb = SENT.persoenlich;
   return d;
 }
 
 describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeichnung", () => {
-  it("website/preise.json = Ableitung der Preisquelle (node werkzeug/website-preise.mjs), ohne Intelligence und Credits", async () => {
+  it("website/preise.json = Ableitung der Preisquelle (node werkzeug/website-preise.mjs), Allowlist ohne interne Budgets/Staffeln", async () => {
     const { websitePreisDaten, alsText } = await import("../werkzeug/website-preise.mjs");
     const roh = readFileSync(join(WEB, "preise.json"), "utf8");
     expect(roh, "preise.json veraltet: node werkzeug/website-preise.mjs").toBe(alsText(websitePreisDaten()));
     const d = JSON.parse(roh);
-    expect(Object.keys(d)).not.toContain("intelligence");
-    expect(Object.keys(d)).not.toContain("creditZusatzpaket");
+    expect(Object.keys(d)).toContain("intelligence");
+    expect(Object.keys(d)).toContain("creditNachbuchungen");
+    expect(roh).not.toMatch(/"(?:apiBudget|apiBudgetErhoehung|gilt|hoechstKunden|staffeln|individualStaffeln|bisMitarbeiter|kostenloseTage)"/);
   });
 
   it("build.py führt keine eigene Preisliste: keine Beträge, keine Zustandstabelle, keine Zielpreise", () => {
@@ -269,14 +272,15 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
     const r = bauenMitQuelle(null, () => d);
     try {
       const preise = r.seiten["preise.html"];
-      for (const id of ["basis", "pro", "enterprise"]) {
-        expect(treffer(r.wurzel, String(SENT[id])), `Tarif ${id}`).toEqual(expect.arrayContaining(["index.html", "preise.html", "assets/site.js"]));
+      for (const id of ["basis", "pro", "enterprise", "corporate"]) {
+        expect(treffer(r.wurzel, de(SENT[id])), `Tarif ${id} HTML`).toEqual(expect.arrayContaining(["index.html", "preise.html"]));
+        expect(treffer(r.wurzel, String(SENT[id])), `Tarif ${id} JS`).toEqual(expect.arrayContaining(["assets/site.js"]));
       }
       for (const z of [SENT.planer, SENT.persoenlich, SENT.sicherheit, SENT.pflege, SENT.klinik, SENT.industrie]) {
-        expect(preise, `Betrag ${z} auf preise.html`).toContain(String(z));
+        expect(preise, `Betrag ${z} auf preise.html`).toContain(de(z));
       }
-      for (const z of [SENT.basis, SENT.pro, SENT.enterprise, SENT.planer, SENT.persoenlich]) {
-        expect(ohneKennzeichnung(r.seiten, String(z)), `Betrag ${z} ohne Kennzeichnung`).toEqual([]);
+      for (const z of [SENT.basis, SENT.pro, SENT.enterprise, SENT.corporate, SENT.planer, SENT.persoenlich]) {
+        expect(ohneKennzeichnung(r.seiten, de(z)), `Betrag ${z} ohne Kennzeichnung`).toEqual([]);
       }
       expect(preise).toContain('id="preisrechner"');
       expect(klartext(preise)).toContain("Geplantes Angebot (Monatsnetto)");
@@ -285,7 +289,7 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
         expect(preise).toContain(`value="${id}" data-preis="${SENT[id]}"`);
       }
       expect(klartext(preise)).toMatch(/Technisch verfügbar – noch nicht buchbar/);
-      expect(klartext(preise)).not.toMatch(/Intelligence|Credit/);
+      expect(preise).not.toMatch(/"(?:apiBudget|gilt|hoechstKunden|staffeln)"/);
     } finally {
       r.aufraeumen();
     }
@@ -296,15 +300,15 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
     const r = bauenMitQuelle(null, () => d);
     try {
       const t = klartext(r.seiten["preise.html"]);
-      expect(t).toContain(String(SENT.basis));
-      expect(ohneKennzeichnung({ "preise.html": r.seiten["preise.html"] }, String(SENT.basis), 60).length, "buchbar: ohne Kennzeichnung").toBeGreaterThan(0);
+      expect(t).toContain(de(SENT.basis));
+      expect(ohneKennzeichnung({ "preise.html": r.seiten["preise.html"] }, de(SENT.basis), 60).length, "buchbar: ohne Kennzeichnung").toBeGreaterThan(0);
       expect(t).not.toContain("Geplanter Monatsbetrag");
       for (const id of ["sicherheit", "pflege", "industrie"]) {
         expect(r.seiten["preise.html"]).toContain(`value="${id}" data-preis="${SENT[id]}"`);
       }
-      expect(t).toMatch(/Im Tarif Enterprise sind 2 Branchenpakete nach Wahl enthalten\./);
+      expect(t).toMatch(/Im Tarif Enterprise sind 2 Branchenpakete, im Tarif Corporate 3 nach Wahl enthalten/);
       expect(paketSchalter(r.wurzel, "klinik"), "klinik").toEqual([]);
-      expect(ohneKennzeichnung(r.seiten, String(SENT.klinik)), "Klinik bleibt gekennzeichnet").toEqual([]);
+      expect(ohneKennzeichnung(r.seiten, de(SENT.klinik)), "Klinik bleibt gekennzeichnet").toEqual([]);
     } finally {
       r.aufraeumen();
     }
@@ -327,7 +331,7 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
       }
       expect(klartext(seiten["index.html"])).toContain("Geplantes Angebot zum Kundenstart");
       expect(klartext(seiten["branchen.html"])).toContain("Geplantes Angebot zum Kundenstart");
-      expect(klartext(seiten["preise.html"])).toContain("Branchenpakete sind als geplantes Angebot im Rechner wählbar");
+      expect(klartext(seiten["preise.html"])).toContain("Im Rechner wählbar (geplantes Angebot)");
       expect(klartext(seiten["preise.html"]), "Leistungszeilen in Vorbereitung gekennzeichnet").toMatch(/Kalender-Feed und Weckzeiten – in Vorbereitung/);
     } finally {
       rmSync(a, { recursive: true, force: true });
@@ -395,18 +399,24 @@ describe("website-quelle W4: Preise nur aus der Preisquelle, mit Stufenkennzeich
 const TESTBETRIEB = "Nur im Pilotbetrieb nach Freischaltung durch den Betreiber – noch nicht buchbar, fachliche Abnahme offen";
 /** Klartext des Paketabschnitts `id` einer Seite. */
 function abschnitt(html, id) {
-  const m = new RegExp(`<section[^>]*\\bid="${id}"[^>]*>([\\s\\S]*?)</section>`).exec(html);
-  return m ? klartext(m[1]) : "";
+  const m = new RegExp(`<(section|article)[^>]*\\bid="${id}"[^>]*>([\\s\\S]*?)</\\1>`).exec(html);
+  return m ? klartext(m[2]) : "";
 }
 
 describe("website-quelle E6-4: Paketumfang aus der Registry", () => {
-  it("preise.json trägt je Paket den Umfang der Registry (Module mit Name, Beschreibung, Status; verfuegbar)", async () => {
+  it("preise.json trägt je Paket mit Registry-Eintrag den Umfang der Registry (Module mit Name, Beschreibung, Status; verfuegbar)", async () => {
     const { BRANCHENMODULE } = await import("../server/lib/branchenmodule.mjs");
     const { PAKETE } = await import("../server/lib/paketliste.mjs");
     const d = JSON.parse(readFileSync(join(WEB, "preise.json"), "utf8"));
     for (const p of d.pakete.liste) {
-      const app = PAKETE.find((x) => x.id === p.id);
-      const soll = BRANCHENMODULE.filter((m) => m.pakete.includes(p.id) && app.merkmale.includes(m.merkmal))
+      const quellId = PAKETE.some((x) => x.id === p.id) ? p.id : (p.aliasVon || null);
+      const app = quellId ? PAKETE.find((x) => x.id === quellId) : null;
+      if (!app) {
+        expect(p.stufe, p.id).toBe("geplant");
+        expect(p.umfang, p.id).toBeUndefined();
+        continue;
+      }
+      const soll = BRANCHENMODULE.filter((m) => m.pakete.includes(app.id) && app.merkmale.includes(m.merkmal))
         .map((m) => ({ id: m.id, name: m.name, beschreibung: m.beschreibung, status: m.status }));
       expect(p.umfang, p.id).toEqual({ verfuegbar: app.verfuegbar, module: soll });
       expect(soll.length, p.id).toBeGreaterThan(0);
@@ -439,7 +449,9 @@ describe("website-quelle E6-4: Paketumfang aus der Registry", () => {
       for (const f of ["index.html", "branchen.html", "preise.html"]) {
         expect(klartext(seiten[f]), `${f}: Status`).toContain("Geplantes Angebot");
         expect(klartext(seiten[f]), `${f}: keine Werbeaussage`).not.toMatch(/abgenommen|kompatib|zertifiziert|einsatzbereit/i);
-        expect(klartext(seiten[f]), `${f}: Pakete nicht mehr „in Vorbereitung“`).not.toMatch(/Branchenpakete (sind )?in Vorbereitung|Fachwelten · in Vorbereitung|Branchenpakete: in Vorbereitung/i);
+      }
+      for (const id of ["sicherheit", "pflege", "klinik", "industrie"]) {
+        expect(abschnitt(br, id), `${id}: nicht in Vorbereitung`).not.toMatch(/in Vorbereitung/i);
       }
     } finally {
       rmSync(a, { recursive: true, force: true });
@@ -447,7 +459,7 @@ describe("website-quelle E6-4: Paketumfang aus der Registry", () => {
   });
 
   bauprobe("fail-closed: unbekannter Modulstatus bricht den Bau ab", () => {
-    expect(() => bauenMitQuelle(null, (d) => { d.pakete.liste[0].umfang.module[0].status = "Freigegeben"; return d; }))
+    expect(() => bauenMitQuelle(null, (d) => { d.pakete.liste.find((x) => x.umfang).umfang.module[0].status = "Freigegeben"; return d; }))
       .toThrow(/unbekannter Modulstatus 'Freigegeben'/);
   });
 
@@ -654,12 +666,12 @@ describe("website-quelle CP-717-C2: keine unbelegten kommerziellen Zusagen", () 
          nur das Modulprotokoll (Positivkatalog) liefert, kein Betriebsprotokoll (docs/handbuch/betriebsrat.md). */
       ["Rein lesender Prüfzugang auf\n        Pläne und Modulprotokoll.", "Rein lesender Prüfzugang auf Pläne und Modulprotokoll. Kostenfrei, in jedem Tarif."],
       ["Exportierte Pläne liegen als Datei vor und bleiben ohne Verbindung lesbar.", "Der Kalender-Feed und exportierte Pläne funktionieren unabhängig von der Anwendung."],
-      ["Der Tarif richtet sich nach Standorten, aktiven Beschäftigten und", "Beschäftigte, Sub-Planer und Betriebsrat sind unbegrenzt und kostenfrei. Den Preis bestimmen:"],
-      ['"Planer-Zugängen — ohne zusätzliche Standortpauschalen innerhalb der "', '"Der vollständige Export ist Teil jedes Tarifs. "'],
+      ["CENTRIC wächst mit Ihrem Unternehmen. Innerhalb Ihres Tarifs zahlen Sie", "Beschäftigte, Sub-Planer und Betriebsrat sind unbegrenzt und kostenfrei. Den Preis bestimmen:"],
+      ["einen festen Preis — unabhängig davon, wie viele Ihrer verfügbaren Mitarbeiterplätze", "Der vollständige Export ist Teil jedes Tarifs. "],
       /* Ohne Entwurfshinweis fallen die unveränderten AGB-Klauseln (§ 3, § 4, § 9) wieder auf. */
       ['<p class="muster" id="entwurf"><strong>Vertragsentwurf.</strong>', '<p class="muster" id="entwurf"><strong>Fassung.</strong>'],
       /* Review #729 B-1: der Satz im Preisrechner (assets/site.js) wird ebenso geprüft. */
-      ['" (Tarif " + stufe.name + ", ohne zus\\\\u00e4tzliche Standortpauschale)."', '" (Tarif " + stufe.name + "). Wer geplant wird, kostet nichts."'],
+      ['" Standorte") + "). " + kap;', '" Standorte") + "). Wer geplant wird, kostet nichts.";'],
     ];
     for (const [alt, neu] of faelle) {
       const r = bauenMitQuelle((roh) => {
@@ -721,11 +733,12 @@ describe("website-quelle W14: fail-closed, Kennzeichnung am Betrag, FAQ Testbetr
       bauen(WEB, a);
       const idx = readFileSync(join(a, "index.html"), "utf8");
       const teaser = [...idx.matchAll(/<span class="pt-preis">([^<]*)(<small class="pt-kennz">([^<]*)<\/small>)?<\/span>/g)];
-      expect(teaser.length).toBe(3);
-      for (const m of teaser) expect(m[3], `Teaser ${m[1]}`).toMatch(KENNZ);
+      expect(teaser.length).toBe(5);
+      for (const m of teaser.slice(0, 4)) expect(m[3], `Teaser ${m[1]}`).toMatch(KENNZ);
+      expect(teaser[4][3]).toBe("Preis auf Anfrage");
       const pr = readFileSync(join(a, "preise.html"), "utf8");
-      expect(pr).toContain("Keine zusätzlichen Standortpauschalen innerhalb der Standardtarife");
-      expect(pr).toContain("<th>Aktive Beschäftigte</th>");
+      expect(pr).toContain("Mehr Mitarbeiter. Gleicher Preis.");
+      expect(pr).toContain("<th>Aktive MA</th>");
       expect(pr).toContain("ab 501");
     } finally {
       rmSync(a, { recursive: true, force: true });
@@ -754,8 +767,8 @@ describe("website-quelle W14: fail-closed, Kennzeichnung am Betrag, FAQ Testbetr
       bauen(WEB, a);
       const seiten = htmlSeiten(a);
       const pr = klartext(seiten["preise.html"]);
-      expect(pr).toMatch(/Einrichtung durch den Betrieb selbst: 0 €\. Persönliche Einrichtung: ab 199 €; Datenübernahme nach Angebot \((Geplant|Technisch verfügbar|Freigegeben) – noch nicht buchbar\)\./);
-      expect(pr).toMatch(/Persönliche Einrichtung\s+ab 199 €/);
+      expect(pr).toMatch(/Selbsteinrichtung 0 €; Basis 199 €; Business 499 €; Enterprise ab 1\.499 €; Corporate ab 2\.499 €; Individual ab 3\.999 €; Konzern nach Angebot; CSV-Selbstimport 0 € \((Geplant|Technisch verfügbar|Freigegeben) – noch nicht buchbar\)\./);
+      expect(pr).toMatch(/Einrichtung Basis\s+199 € einmalig/);
       expect(pr).not.toMatch(/Konditionen von Einrichtung, Datenübernahme und Schulung werden individuell vereinbart/);
       for (const [f, html] of Object.entries(seiten)) {
         const t = klartext(html);

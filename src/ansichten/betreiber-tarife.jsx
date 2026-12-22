@@ -8,7 +8,7 @@ import { leistungenAnzeige, stufenFuer } from "../stufen.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { NUM } from "../ui/thema.js";
 import { eur } from "../lib/format.js";
-import { AKTUELLE_PREISVERSION, ALTE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1211, preisversion } from "../../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, ALTE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1211, PREISVERSION_1219, preisversion } from "../../server/lib/preise.mjs";
 
 /* W14 L-1: auch paketeFrei (Enterprise: Altversion 2, 2026-12-03/12-11: 1, 2026-12-19: 2) — gleiche Felder wie werkzeug/tarifkopie-pruefen.mjs. */
 const KOPIE_FELDER = ["grund", "planerInklusive", "standorteInklusive", "paketeFrei"];
@@ -24,9 +24,17 @@ const kopieWeichtAb = (tarife) => {
 
 export function BetreiberTarife({ db }) {
   const v = preisversion(AKTUELLE_PREISVERSION);
+  const v1219 = preisversion(PREISVERSION_1219);
   const v1211 = preisversion(PREISVERSION_1211);
   const stufen = stufenFuer(AKTUELLE_PREISVERSION);
-  const alt = stufenFuer(PREISVERSION_1211);
+  const alt = stufenFuer(PREISVERSION_1219);
+  const schwellen = [];
+  if (typeof v.individuellAb.aktiveMitarbeiter === "number") schwellen.push(`${v.individuellAb.aktiveMitarbeiter} aktiven Beschäftigten`);
+  if (typeof v.individuellAb.standorte === "number") schwellen.push(`${v.individuellAb.standorte} Standorten`);
+  if (typeof v.individuellAb.planer === "number") schwellen.push(`${v.individuellAb.planer} gezählten Planern`);
+  const schwellenSatz = schwellen.length > 1
+    ? `${schwellen.slice(0, -1).join(", ")} oder ${schwellen[schwellen.length - 1]}`
+    : (schwellen[0] || "501 aktiven Beschäftigten");
   return (
     <div>
       <H1 sub={`Preisversion ${v.id} (gültig ab ${v.gueltigAb}) — nur lesbar. Neue Verträge rechnen mit dieser Version, bestehende mit ihrer eigenen.`}>Tarife</H1>
@@ -34,7 +42,7 @@ export function BetreiberTarife({ db }) {
         <div style={{ padding: "14px 22px", fontSize: 13, color: C.dim, lineHeight: 1.55 }}>
           Die Tarife sind hier nur lesbar. Die Zahlen stehen in der versionierten Preisquelle
           {" "}<code>server/lib/preise.mjs</code>; eine Änderung ist eine neue Preisversion, nie eine Änderung der bestehenden.
-          {" "}Bestehende Verträge und Rechnungen unter {PREISVERSION_1211}, {PREISVERSION_1203} und {ALTE_PREISVERSION} bleiben unverändert;
+          {" "}Bestehende Verträge und Rechnungen unter {PREISVERSION_1219}, {PREISVERSION_1211}, {PREISVERSION_1203} und {ALTE_PREISVERSION} bleiben unverändert;
           {" "}ein Wechsel geschieht nur mit ausdrücklicher Zustimmung über den eigenen Weg. Es wird nichts gebucht und keine Zahlung ausgelöst.
           {kopieWeichtAb(db && db.tarife) && (
             <div style={{ marginTop: 8, color: C.warn }}>
@@ -46,29 +54,42 @@ export function BetreiberTarife({ db }) {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(310px,1fr))", gap: 18 }}>
         {stufen.map((t) => {
           const a = alt.find((x) => x.id === t.id);
+          const istIndiv = t.id === "individual";
+          const inklPakete = typeof t.paketeFrei === "number" ? t.paketeFrei : null;
           return (
             <Card key={t.id} hover>
               <CardHead>{t.name}</CardHead>
               <div style={{ padding: 22, display: "grid", gap: 13 }}>
                 <div>
                   <div style={{ fontSize: 12, color: C.dimmer }}>Grundgebühr je Monat (netto)</div>
-                  <div style={{ fontSize: 21, fontWeight: 650, ...NUM }}>{eur(t.grund)}</div>
-                  {a && a.grund !== t.grund && <div style={{ fontSize: 12, color: C.dimmer, ...NUM }}>Historisch {PREISVERSION_1211}: {eur(a.grund)}</div>}
+                  <div style={{ fontSize: 21, fontWeight: 650, ...NUM }}>{istIndiv ? `ab ${eur(t.grund)}` : eur(t.grund)}</div>
+                  {istIndiv && <div style={{ fontSize: 12, color: C.dimmer }}>Preis auf Anfrage — keine öffentlichen Staffeln</div>}
+                  {!istIndiv && a && a.grund !== t.grund && <div style={{ fontSize: 12, color: C.dimmer, ...NUM }}>Historisch {PREISVERSION_1219}: {eur(a.grund)}</div>}
                 </div>
                 <div style={{ fontSize: 13, color: C.dim, ...NUM }}>
-                  {t.planerInklusive} Planer · {t.standorteInklusive} Standort{t.standorteInklusive === 1 ? "" : "e"}
-                  {t.maxMitarbeiter ? ` · bis ${t.maxMitarbeiter} aktive MA` : ""}
-                  {t.maxMitarbeiterProStandort ? ` (bei 2 Standorten max. ${t.maxMitarbeiterProStandort}/Standort)` : ""}
-                  {" "}· {t.paketeFrei} Branchenpaket{t.paketeFrei === 1 ? "" : "e"} nach Wahl inklusive
+                  {istIndiv
+                    ? "Konditionen, Planer, Standorte und Branchenpakete nach Einzelangebot (> 500 aktive MA)."
+                    : (
+                      <>
+                        {typeof t.planerInklusive === "number" ? `${t.planerInklusive} Planer` : "Planer nach Angebot"}
+                        {" · "}
+                        {typeof t.standorteInklusive === "number" ? `${t.standorteInklusive} Standort${t.standorteInklusive === 1 ? "" : "e"}` : "Standorte nach Angebot"}
+                        {typeof t.maxMitarbeiter === "number" ? ` · bis ${t.maxMitarbeiter} aktive MA` : ""}
+                        {typeof t.maxMitarbeiterProStandort === "number" ? ` (bei 2 Standorten max. ${t.maxMitarbeiterProStandort}/Standort)` : ""}
+                        {inklPakete !== null ? ` · ${inklPakete} Branchenpaket${inklPakete === 1 ? "" : "e"} nach Wahl inklusive` : ""}
+                      </>
+                    )}
                 </div>
                 {t.kostenloseBetriebsleiter > 0 && (
                   <div style={{ fontSize: 12.5, color: C.dimmer }}>
                     {t.kostenloseBetriebsleiter} zusätzlicher Betriebsleiter inklusive (ohne Aufpreis)
                   </div>)}
                 <div style={{ paddingTop: 12, borderTop: `1px solid ${C.lineSoft}` }}>
-                  <Lab style={{ marginBottom: 8 }}>Enthalten</Lab>
-                  {leistungenAnzeige(t.leistungen, undefined, undefined, t.paketeFrei).map((f) => <div key={f} style={{ fontSize: 13, color: C.dim, marginBottom: 5 }}>
-                    <span style={{ color: C.ok, marginRight: 8, display: "inline-flex", verticalAlign: "-2px" }}><Icon n="haken" size={14} strokeWidth={2.2} /></span>{f}</div>)}
+                  <Lab style={{ marginBottom: 8 }}>{istIndiv ? "Vertragsmodell" : "Enthalten"}</Lab>
+                  {istIndiv
+                    ? <div style={{ fontSize: 13, color: C.dim }}>Individuelle Vereinbarung auf Anfrage. Keine automatische Umstellung.</div>
+                    : leistungenAnzeige(t.leistungen, undefined, undefined, t.paketeFrei).map((f) => <div key={f} style={{ fontSize: 13, color: C.dim, marginBottom: 5 }}>
+                        <span style={{ color: C.ok, marginRight: 8, display: "inline-flex", verticalAlign: "-2px" }}><Icon n="haken" size={14} strokeWidth={2.2} /></span>{f}</div>)}
                 </div>
               </div>
             </Card>);
@@ -81,6 +102,21 @@ export function BetreiberTarife({ db }) {
             <div style={{ fontSize: 12, color: C.dimmer }}>je zusätzlichem Planer</div>
             <div style={{ fontSize: 21, fontWeight: 650, ...NUM }}>{eur(v.zusatzPlaner)}</div>
           </div>
+          {typeof v.zusatzStandort === "number" && (
+            <div className="karte" style={{ padding: "14px 18px", minWidth: 170 }}>
+              <div style={{ fontSize: 12, color: C.dimmer }}>je zusätzlichem Standort</div>
+              <div style={{ fontSize: 21, fontWeight: 650, ...NUM }}>{eur(v.zusatzStandort)}</div>
+            </div>)}
+          {typeof v.zusatzBetriebsleiter === "number" && (
+            <div className="karte" style={{ padding: "14px 18px", minWidth: 170 }}>
+              <div style={{ fontSize: 12, color: C.dimmer }}>je zusätzlichem Betriebsleiter</div>
+              <div style={{ fontSize: 21, fontWeight: 650, ...NUM }}>{eur(v.zusatzBetriebsleiter)}</div>
+            </div>)}
+          {v.wachstumsschutz && typeof v.wachstumsschutz.tage === "number" && (
+            <div className="karte" style={{ padding: "14px 18px", minWidth: 170 }}>
+              <div style={{ fontSize: 12, color: C.dimmer }}>Wachstumsschutz ({v.wachstumsschutz.toleranzProzent} %)</div>
+              <div style={{ fontSize: 21, fontWeight: 650, ...NUM }}>{v.wachstumsschutz.tage} Tage</div>
+            </div>)}
           <div className="karte" style={{ padding: "14px 18px", minWidth: 170 }}>
             <div style={{ fontSize: 12, color: C.dimmer }}>Jahresvorauszahlung</div>
             <div style={{ fontSize: 21, fontWeight: 650, ...NUM }}>{v.rabatte.jahresvorauszahlungProzent} %</div>
@@ -96,16 +132,29 @@ export function BetreiberTarife({ db }) {
             </div>))}
         </div>
         <div style={{ padding: "0 22px 22px", fontSize: 12.5, color: C.dimmer, lineHeight: 1.5 }}>
-          Innerhalb der Standardtarife fallen keine zusätzlichen Standortpauschalen an.
-          {" "}Individuelles Angebot ab {v.individuellAb.aktiveMitarbeiter} aktiven Beschäftigten,
-          {" "}{v.individuellAb.standorte} Standorten oder {v.individuellAb.planer} gezählten Planern
+          Standortübergreifende Planung ist ab Basis enthalten; zusätzliche Standorte werden einzeln berechnet.
+          {" "}Individuelles Angebot ab {schwellenSatz}
           {" "}(erster Betriebsleiter zusätzlich inklusive). Rabatte werden nicht automatisch kombiniert.
         </div>
       </Card>
+      {Array.isArray(v.intelligence) && v.intelligence.length > 0 && (
+        <Card style={{ marginTop: 18 }}>
+          <CardHead>Intelligence (freiwillig, 0 € KI-Nutzerlizenz) &amp; Support</CardHead>
+          <div style={{ padding: "16px 22px", fontSize: 13, color: C.dim, lineHeight: 1.55 }}>
+            {v.intelligence.map((i) => `${i.name}: ${i.abPreis ? "ab " : ""}${eur(i.preis)}`).join(" · ")}.
+            {Array.isArray(v.support) && v.support.length > 0 && (
+              <>
+                {" "}Support: {v.support.map((s) => `${s.name} ${eur(s.preis)}${s.aktiv === false ? " (noch nicht aktiv)" : ""}`).join(" · ")}.
+              </>
+            )}
+          </div>
+        </Card>
+      )}
       <Card style={{ marginTop: 18 }}>
         <CardHead>Historische Preisversionen (Bestandsschutz)</CardHead>
         <div style={{ padding: "16px 22px", fontSize: 13, color: C.dim, lineHeight: 1.55 }}>
-          Unverändert archiviert: {v1211.id} (Basis {eur(v1211.tarife[0].grund)}, Business {eur(v1211.tarife[1].grund)},
+          Unverändert archiviert: {v1219.id} (Basis {eur(v1219.tarife[0].grund)}, Business {eur(v1219.tarife[1].grund)},
+          {" "}Enterprise {eur(v1219.tarife[2].grund)}), {v1211.id} (Basis {eur(v1211.tarife[0].grund)}, Business {eur(v1211.tarife[1].grund)},
           {" "}Enterprise {eur(v1211.tarife[2].grund)}, Jahresrabatt {v1211.rabatte.jahresvorauszahlungProzent} %),
           {" "}{PREISVERSION_1203} und {ALTE_PREISVERSION}. Bestehende Verträge und Rechnungen bleiben unberührt.
         </div>

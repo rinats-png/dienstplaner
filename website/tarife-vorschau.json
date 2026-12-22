@@ -1,51 +1,83 @@
 {
-  "_hinweis": "Geplantes Angebot zum Kundenstart auf Basis der verbindlichen Preisversion 2026-12-19 (server/lib/preise.mjs / website/preise.json). Kostenpflichtige Online-Buchung bleibt deaktiviert.",
+  "_hinweis": "Geplantes Angebot zum Kundenstart auf Basis der Preisversion 2026-12-21 (PREISARCHITEKTUR 2027, server/lib/preise.mjs / website/preise.json). Kostenpflichtige Online-Buchung bleibt deaktiviert.",
   "status": "geplant",
-  "preisversion": "2026-12-19",
+  "preisversion": "2026-12-21",
   "buchungAktiv": false,
   "buchungHinweis": "Geplantes Angebot zum Kundenstart — kostenpflichtige Online-Buchung ist deaktiviert. Es erfolgt keine verbindliche Online-Bestellung; die Preisangaben dienen der Vorabinformation vor Vertragsschluss.",
-  "zusatzPlanerNetto": 25,
+  "zusatzPlanerNetto": 29,
+  "zusatzStandortNetto": 49,
+  "zusatzBetriebsleiterNetto": 39,
+  "wachstumsschutzTage": 69,
   "standortStaffel": [],
   "jahresvorauszahlungProzent": 10,
-  "jahresvorauszahlungHinweis": "10 % Nachlass bei Jahresvorauszahlung; 20 % für ausgewählte Pilotkunden. Rabatte werden nicht automatisch kombiniert.",
+  "jahresvorauszahlungHinweis": "10 % Nachlass bei Jahresvorauszahlung auf rabattfähige Bestandteile; 20 % für ausgewählte Pilotkunden. Rabatte werden nicht automatisch kombiniert.",
   "tarife": [
     {
       "id": "basis",
       "name": "Basis",
-      "grund": 79,
+      "grund": 89,
       "preisStatus": "bestaetigt",
       "standorte": 1,
-      "aktiveMaMax": 100,
+      "aktiveMaMax": 50,
+      "wachstumsschutzMax": 55,
       "planerInklusive": 2,
       "betriebsleiterInklusive": 1,
       "paketeInklusive": 0,
-      "hinweis": ""
+      "hinweis": "Standortübergreifende Planung inklusive; jeder weitere Standort 49 € netto/Monat."
     },
     {
       "id": "pro",
       "name": "Business",
-      "grund": 199,
+      "grund": 249,
       "preisStatus": "bestaetigt",
       "standorte": 2,
-      "aktiveMaMax": 200,
-      "aktiveMaProStandortMax": 100,
+      "aktiveMaMax": 150,
+      "wachstumsschutzMax": 165,
       "planerInklusive": 3,
       "betriebsleiterInklusive": 1,
       "paketeInklusive": 0,
-      "hinweis": "1 Standort: bis 200 aktive Mitarbeitende; 2 Standorte: höchstens 100 aktive Mitarbeitende je Standort."
+      "hinweis": "Kundenweite Zählung über alle Standorte (kein Standort-Cap); Wachstumsschutz 69 Tage bis 165 MA."
     },
     {
       "id": "enterprise",
       "name": "Enterprise",
-      "grund": 379,
+      "grund": 599,
       "preisStatus": "bestaetigt",
       "standorte": 4,
-      "aktiveMaMax": 500,
+      "aktiveMaMax": 300,
+      "wachstumsschutzMax": 330,
       "planerInklusive": 6,
       "betriebsleiterInklusive": 1,
       "paketeInklusive": 2,
-      "hinweis": "2 Branchenpakete nach Kundenwahl inklusive (ohne Auswahl die 2 teuersten berechenbaren)."
+      "hinweis": "99 € Anrechnung je Inklusivplatz für Specialized-Pakete."
+    },
+    {
+      "id": "corporate",
+      "name": "Corporate",
+      "grund": 999,
+      "preisStatus": "bestaetigt",
+      "standorte": 6,
+      "aktiveMaMax": 500,
+      "wachstumsschutzMax": 550,
+      "planerInklusive": 10,
+      "betriebsleiterInklusive": 1,
+      "paketeInklusive": 3,
+      "hinweis": "99 € Anrechnung je Inklusivplatz für Specialized-Pakete."
     }
   ],
-  "grosskundenHinweis": "Ab 501 aktiven Mitarbeitenden, 5 Standorten oder 16 gezählten Planern: individuelles Angebot auf Anfrage. Keine zusätzlichen Standortpauschalen innerhalb der Standardtarife."
+  "individual": {
+    "id": "individual",
+    "name": "Individual",
+    "abPreis": 1299,
+    "aufAnfrage": true,
+    "hinweis": "ab 1.299 €/Mon., Preis auf Anfrage ab 501 aktiven Mitarbeitenden (ohne öffentliche Staffeln)."
+  },
+  "intelligence": [
+    { "id": "assist", "name": "Assist", "kurz": "Verstehen", "preis": 19, "einheiten": 500 },
+    { "id": "smart", "name": "Smart", "kurz": "Analysieren", "preis": 49, "einheiten": 2000 },
+    { "id": "intel_pro", "name": "Pro", "kurz": "Optimieren", "preis": 99, "einheiten": 5000 },
+    { "id": "advanced", "name": "Advanced", "kurz": "Prognostizieren", "preis": 199, "einheiten": 12000 },
+    { "id": "intel_enterprise", "name": "Enterprise", "kurz": "Individuell", "preis": 399, "abPreis": true, "einheiten": null }
+  ],
+  "grosskundenHinweis": "Ab 501 aktiven Mitarbeitenden: CENTRIC Individual (ab 1.299 €/Mon., Preis auf Anfrage). Zusätzliche Standorte 49 €, Zusatz-Planer 29 €, Zusatz-Betriebsleiter 39 € netto/Monat."
 }

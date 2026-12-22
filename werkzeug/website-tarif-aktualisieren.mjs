@@ -33,14 +33,14 @@ import { fileURLToPath } from "node:url";
 const HIER = path.dirname(fileURLToPath(import.meta.url));
 export const STANDARD_WEBSITE = path.join(HIER, "..", "website");
 
-/** Verbindlich bestätigter Kern aus dem Betreiberauftrag 2026-12-19. */
+/** Verbindlich bestätigter Kern aus der PREISARCHITEKTUR 2027 (Preisversion 2026-12-21). */
 export const BESTAETIGT_KERN = Object.freeze({
   basis: Object.freeze({
-    id: "basis", name: "Basis", grund: 79, standorte: 1, aktiveMaMax: 100,
+    id: "basis", name: "Basis", grund: 89, standorte: 1, aktiveMaMax: 50,
     planerInklusive: 2, betriebsleiterInklusive: 1, paketeInklusive: 0,
   }),
   enterprise: Object.freeze({
-    id: "enterprise", name: "Enterprise", grund: 379, standorte: 4, aktiveMaMax: 500,
+    id: "enterprise", name: "Enterprise", grund: 599, standorte: 4, aktiveMaMax: 300,
     planerInklusive: 6, betriebsleiterInklusive: 1, paketeInklusive: 2,
   }),
 });
@@ -164,9 +164,9 @@ export function validiereTarifUebergabe(eingabe, { basisEnterpriseUeberschreiben
   }
 
   if (!Array.isArray(eingabe.standortStaffel)) {
-    fehler.push("standortStaffel: Array erforderlich (leeres Array [] = keine Standortpauschalen in 2026-12-19)");
-  } else if (eingabe.standortStaffel.length === 0 && eingabe.preisversion !== "2026-12-19") {
-    fehler.push("standortStaffel: nicht-leeres Array erforderlich (außer in Preisversion 2026-12-19 ohne Standortpauschalen)");
+    fehler.push("standortStaffel: Array erforderlich (leeres Array [] = flacher Zusatzstandort ab 2026-12-21 / keine Standortpauschalen in 2026-12-19)");
+  } else if (eingabe.standortStaffel.length === 0 && !["2026-12-19", "2026-12-21"].includes(eingabe.preisversion)) {
+    fehler.push("standortStaffel: nicht-leeres Array erforderlich (außer in Preisversion 2026-12-19 oder 2026-12-21)");
   } else {
     let letztesBis = 0;
     for (let i = 0; i < eingabe.standortStaffel.length; i++) {
@@ -350,7 +350,8 @@ export function ermittleOffeneFelder(tarifeVorschau) {
     if (!pro || pro[f] === null || pro[f] === undefined) offen.push(`pro.${f}`);
   }
   if (!istPosZahl(tarifeVorschau?.zusatzPlanerNetto)) offen.push("zusatzPlanerNetto");
-  const ohneStaffelGueltig = tarifeVorschau?.preisversion === "2026-12-19" && Array.isArray(tarifeVorschau?.standortStaffel) && tarifeVorschau.standortStaffel.length === 0;
+  const ohneStaffelGueltig = ["2026-12-19", "2026-12-21"].includes(tarifeVorschau?.preisversion)
+    && Array.isArray(tarifeVorschau?.standortStaffel) && tarifeVorschau.standortStaffel.length === 0;
   if (!Array.isArray(tarifeVorschau?.standortStaffel) || (tarifeVorschau.standortStaffel.length === 0 && !ohneStaffelGueltig)) {
     offen.push("standortStaffel");
   }
@@ -510,7 +511,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         tarifeVorschau: vorschauZiel,
         distSha256: distZiel,
         dateien: opts.distModus === "vorschau" ? probe.dateienVor : probe.dateienStd,
-        hinweis: "Jetzt server/lib/preise.mjs (PREISVERSION_1219) nachziehen und `node werkzeug/website-preise.mjs` ausführen.",
+        hinweis: "Jetzt server/lib/preise.mjs (PREISVERSION_2027) nachziehen und `node werkzeug/website-preise.mjs` ausführen.",
       }, true);
     } else {
       console.log(`Übernommen: ${path.relative(process.cwd(), vorschauZiel)} + ${path.relative(process.cwd(), distZiel)} (${opts.distModus})`);

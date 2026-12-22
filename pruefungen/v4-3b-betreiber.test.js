@@ -183,10 +183,11 @@ const NACHTRAG_S7 = {
    Nachtrag W14 L-1: KOPIE_FELDER um paketeFrei ergänzt (eine Kommentarzeile, ein Feld) — neuer Stand neu gepinnt. */
 /* Nachtrag W69-KUNDENWEG-TARIF-AUDIT (19.12.2026): betreiber-tarife.jsx liest v.standortStaffel und zeigt opt-in 2026-12-19 (0 Farb-/Formliterale). */
 /* Nachtrag CRYSTAL-R8 R2a/R5 (20.12.2026): betreiber-tarife.jsx Preisversion 2026-12-19 Standardanzeige (0 Farb-/Formliterale). */
+/* Nachtrag P27-3 (21.12.2026): betreiber-tarife.jsx Preisversion 2026-12-21 Standardanzeige mit Null-Guards (0 Farb-/Formliterale). */
 const NACHTRAG_PREISQUELLE = {
   datei: "src/ansichten/betreiber-tarife.jsx",
   basis: "687503d0f43b3639706872606c85c3154a51ccc3605db7f0bed53654382199ac",
-  neu: "cf5c47fb2a6a9c0667a81454b362de478b3d498ecbea106c197dba7b330b23e6",
+  neu: "8b80d863c5df1c50dab6afdd12e46dacef2c780ffd00dbbc04adbc3e935ad57d",
 };
 /* Nachtrag CRYSTAL-R8 R2a/R5 (20.12.2026): mandantenrechner.jsx Preisversion 2026-12-19 Texte (0 Farb-/Formliterale).
    Nachtrag P0-ABRECHNUNG-01/-02 (20.12.2026): a.stufe.paketeFrei an leistungenAnzeige + korrigierter Sub-Planer-/BL-Hinweistext.

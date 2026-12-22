@@ -69,14 +69,17 @@ describe("W69-KUNDENWEG-TARIF-AUDIT", () => {
     }
   });
 
-  it("BetreiberTarife zeigt aktive Preisversion 2026-12-19 mit Bestandsschutz historischer Versionen", () => {
+  it("BetreiberTarife zeigt aktive Preisversion 2026-12-21 mit Bestandsschutz historischer Versionen", () => {
     const html = renderToStaticMarkup(h(BetreiberTarife, { db: dbMit([]) }));
     expect(html).toContain(`Preisversion ${AKTUELLE_PREISVERSION}`);
     expect(html).toContain("Historische Preisversionen (Bestandsschutz)");
-    expect(html).toContain("79,00");
-    expect(html).toContain("199,00");
-    expect(html).toContain("379,00");
+    expect(html).toContain("89,00");
+    expect(html).toContain("249,00");
+    expect(html).toContain("599,00");
+    expect(html).toContain("999,00");
+    expect(html).toContain("1.299,00");
     expect(html).toContain("2 Branchenpakete nach Wahl inklusive");
+    expect(html).toContain("3 Branchenpakete nach Wahl inklusive");
     expect(html).not.toContain("TODO_BETREIBERAUFTRAG_2026_12_19");
   });
 

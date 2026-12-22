@@ -106,3 +106,11 @@ html:not(.optik) .linse,html:not(.optik) .glaslicht{display:none}
   html.optik :is(.tf-sp,.hero-branchen,.karte,.zelle,.rechner-aus,.k-form,.zahlen>*,.zyklus,.cta,.faq,.formkarte>.platte){
     background:#fffcf4ee}
 }
+@media (min-width:72rem){.tarif-tafel{grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}}
+.individual-band{margin-top:24px;padding:24px;display:flex;flex-wrap:wrap;gap:16px 24px;align-items:center;justify-content:space-between;border:1px solid var(--linie-stark);border-radius:var(--r-mittel);background:var(--flaeche)}
+.individual-band h2{margin:0 0 4px;font-size:1.375rem}
+.individual-band p{margin:0;color:var(--text-dim);max-width:62ch}
+.intel-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12.5rem),1fr));gap:16px;margin-bottom:24px}
+.pk-kat{display:grid;gap:8px;margin-bottom:12px}
+.grid-4>.karte{display:flex;flex-direction:column}
+.grid-4>.karte .paket-verweis{margin-top:auto}

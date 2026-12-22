@@ -10,7 +10,7 @@
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import fc from "fast-check";
-import { preisRechnen, preisversion, AKTUELLE_PREISVERSION, ALTE_PREISVERSION } from "../server/lib/preise.mjs";
+import { preisRechnen, preisversion, AKTUELLE_PREISVERSION, ALTE_PREISVERSION, PREISVERSION_1219 } from "../server/lib/preise.mjs";
 import { preisFuer, stufenFuer } from "../src/stufen.js";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { PAKETE_ROH } from "../server/lib/paketliste.mjs";
@@ -19,8 +19,8 @@ const SEED = 20261203;
 const LAEUFE = 300;
 const pruefe = (eig) => fc.assert(eig, { seed: SEED, numRuns: LAEUFE });
 
-const VERSIONEN = [ALTE_PREISVERSION, AKTUELLE_PREISVERSION];
-const V = preisversion(AKTUELLE_PREISVERSION);
+const VERSIONEN = [ALTE_PREISVERSION, PREISVERSION_1219, AKTUELLE_PREISVERSION];
+const V = preisversion(PREISVERSION_1219);
 const TARIFE = V.tarife.map((t) => t.id);
 const PAKETE = Object.keys(V.pakete);
 
@@ -65,10 +65,10 @@ describe("Preisberechnung — Eigenschaften (fast-check, fester Seed)", () => {
     const r0 = V.rabatte;
     pruefe(fc.property(eingabeA, (e0) => {
       const e = { ...e0, testbetrieb: false };
-      const r = preisRechnen(AKTUELLE_PREISVERSION, e);
-      const ohne = preisRechnen(AKTUELLE_PREISVERSION, { ...e, zahlweise: "monat", pilotrabatt: null });
-      const nurJahr = preisRechnen(AKTUELLE_PREISVERSION, { ...e, pilotrabatt: null });
-      const nurPilot = preisRechnen(AKTUELLE_PREISVERSION, { ...e, zahlweise: "monat" });
+      const r = preisRechnen(PREISVERSION_1219, e);
+      const ohne = preisRechnen(PREISVERSION_1219, { ...e, zahlweise: "monat", pilotrabatt: null });
+      const nurJahr = preisRechnen(PREISVERSION_1219, { ...e, pilotrabatt: null });
+      const nurPilot = preisRechnen(PREISVERSION_1219, { ...e, zahlweise: "monat" });
       expect(ohne.rabatt).toBeNull();
       expect(r.zwischensumme).toBe(ohne.zwischensumme);
       const zulaessig = [nurJahr.rabatt, nurPilot.rabatt].filter(Boolean).map((x) => x.prozent);
@@ -87,8 +87,8 @@ describe("Preisberechnung — Eigenschaften (fast-check, fester Seed)", () => {
     expect(V.paketEnthaelt.klinik).toContain("pflege");
     pruefe(fc.property(eingabeA, (e0) => {
       const andere = e0.pakete.filter((id) => id !== "klinik" && id !== "pflege");
-      const mit = preisRechnen(AKTUELLE_PREISVERSION, { ...e0, pakete: ["klinik", "pflege", ...andere] });
-      const ohne = preisRechnen(AKTUELLE_PREISVERSION, { ...e0, pakete: ["klinik", ...andere] });
+      const mit = preisRechnen(PREISVERSION_1219, { ...e0, pakete: ["klinik", "pflege", ...andere] });
+      const ohne = preisRechnen(PREISVERSION_1219, { ...e0, pakete: ["klinik", ...andere] });
       const pflege = mit.posten.filter((p) => p.art === "paket" && p.id === "pflege");
       expect(pflege).toHaveLength(1);
       expect(pflege[0].betrag).toBe(0);

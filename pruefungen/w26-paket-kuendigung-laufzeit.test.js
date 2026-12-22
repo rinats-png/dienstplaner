@@ -28,7 +28,7 @@ import {
 } from "../server/lib/paketstand.mjs";
 import { SELBSTBUCHUNG_FREIGEGEBEN, selbstbuchungFreigegeben, monatsRechnung, buchungRechnen, buchungsAngebot } from "../server/lib/selbstbuchung.mjs";
 import { rechnungenPruefen, RECHNUNG_CODE } from "../server/lib/rechnungsausgang.mjs";
-import { AKTUELLE_PREISVERSION, preisversion } from "../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, PREISVERSION_1219, preisversion } from "../server/lib/preise.mjs";
 import { mandantPaketkosten } from "../src/paketlogik.js";
 import { baueRechnung, preis, BETREIBER_LEER } from "../src/lib/fachlogik.js";
 import { VERSION } from "../src/migration.js";
@@ -105,7 +105,7 @@ describe("Monatsende-Kündigung über selbstbuchung.mjs, paketlogik.js und rechn
 
     const r = buchungRechnen(m, { bereich: "paket", zu: "industrie", aktion: "abbestellen" }, kProd());
     expect(r.ok).toBe(true);
-    expect(r).toMatchObject({ ab: "2027-02", von: "industrie", zu: null, preisAlt: 79 + 59 + 39, preisNeu: 79 + 39 });
+    expect(r).toMatchObject({ ab: "2027-02", von: "industrie", zu: null, preisAlt: 89 + 99 + 49, preisNeu: 89 + 49 });
 
     // Kein neues Top-Level-Feld; m.pakete, paketZustimmungen, paketGrundlage bleiben unangetastet!
     expect(Object.keys(r.felder)).toEqual(["preisgestaltung"]);
@@ -119,36 +119,36 @@ describe("Monatsende-Kündigung über selbstbuchung.mjs, paketlogik.js und rechn
 
     // Laufender Monat 2027-01: weiterhin aktiv & berechnet in allen Pfaden
     expect(paketGekuendigtZum(mNeu, "industrie", "2027-01-01")).toBe(false);
-    expect(abrechnungsGrund(mNeu, "industrie", "2027-01-01", 59)).toBe("zustimmung");
-    expect(monatsRechnung(mNeu, "2027-01", HEUTE).gesamt).toBe(177);
-    expect(mandantPaketkosten(mNeu, 0, undefined, undefined, "2027-01-01").summe).toBe(98);
-    expect(preis(dbMit(mNeu), mNeu, "2027-01").gesamt).toBe(177);
+    expect(abrechnungsGrund(mNeu, "industrie", "2027-01-01", 99)).toBe("zustimmung");
+    expect(monatsRechnung(mNeu, "2027-01", HEUTE).gesamt).toBe(237);
+    expect(mandantPaketkosten(mNeu, 0, undefined, undefined, "2027-01-01").summe).toBe(148);
+    expect(preis(dbMit(mNeu), mNeu, "2027-01").gesamt).toBe(237);
     const rgJan = baueRechnung(dbMit(mNeu), mNeu, "2027-01");
-    expect(rgJan.netto).toBe(177);
+    expect(rgJan.netto).toBe(237);
     expect(rgJan.positionen.some((x) => x.paketId === "industrie")).toBe(true);
     const pruefJan = rechnungenPruefen([rgJan], [], { mandanten: [mNeu], heute: "2027-01-31", jetzt: JETZT_ISO });
     expect("fehler" in pruefJan ? pruefJan.fehler : "ok").toBe("ok");
 
     // Folgemonat 2027-02 (ab zum): überall 0 €, NICHT in ohneGrund, Rechnung mit industrie abgewiesen
     expect(paketGekuendigtZum(mNeu, "industrie", "2027-02-01")).toBe(true);
-    expect(abrechnungsGrund(mNeu, "industrie", "2027-02-01", 59)).toBeNull();
-    expect(monatsRechnung(mNeu, "2027-02", HEUTE).gesamt).toBe(118);
+    expect(abrechnungsGrund(mNeu, "industrie", "2027-02-01", 99)).toBeNull();
+    expect(monatsRechnung(mNeu, "2027-02", HEUTE).gesamt).toBe(138);
     const pkFeb = mandantPaketkosten(mNeu, 0, undefined, undefined, "2027-02-01");
-    expect(pkFeb.summe).toBe(39);
+    expect(pkFeb.summe).toBe(49);
     expect(pkFeb.gewaehlt.map((p) => p.id)).toEqual(["pflege"]);
     expect(pkFeb.ohneGrund).toEqual([]);
-    expect(preis(dbMit(mNeu), mNeu, "2027-02").gesamt).toBe(118);
+    expect(preis(dbMit(mNeu), mNeu, "2027-02").gesamt).toBe(138);
 
     const rgFeb = baueRechnung(dbMit(mNeu), mNeu, "2027-02");
-    expect(rgFeb.netto).toBe(118);
+    expect(rgFeb.netto).toBe(138);
     expect(rgFeb.positionen.some((x) => x.paketId === "industrie")).toBe(false);
     expect("fehler" in rechnungenPruefen([rgFeb], [], { mandanten: [mNeu], heute: "2027-02-28", jetzt: JETZT_ISO })).toBe(false);
 
     // Manipulierte Februar-Rechnung mit industrie (bezahlt oder frei: true) wird abgewiesen
     const rgFebBezahlt = {
       ...rgFeb,
-      positionen: [...rgFeb.positionen, { text: "Branchenpaket Industrie", menge: "", einzel: "59,00 €", betrag: "59,00 €", paketId: "industrie" }],
-      netto: 177, steuer: 33.63, brutto: 210.63,
+      positionen: [...rgFeb.positionen, { text: "Branchenpaket Industrie", menge: "", einzel: "99,00 €", betrag: "99,00 €", paketId: "industrie" }],
+      netto: 237, steuer: 45.03, brutto: 282.03,
     };
     expect(rechnungenPruefen([rgFebBezahlt], [], { mandanten: [mNeu], heute: "2027-02-28", jetzt: JETZT_ISO }).fehler?.code).toBe(RECHNUNG_CODE.PAKET);
     const rgFebFrei = {
@@ -161,7 +161,7 @@ describe("Monatsende-Kündigung über selbstbuchung.mjs, paketlogik.js und rechn
     const gespeicherteJan = [{ ...rgJan, lfd: 1, erstellt: "2027-01-31T23:00:00.000Z" }];
     const mitFeb = rechnungenPruefen([rgFeb, ...gespeicherteJan], gespeicherteJan, { mandanten: [mNeu], heute: "2027-02-28", jetzt: JETZT_ISO });
     expect("fehler" in mitFeb ? mitFeb.fehler : "ok").toBe("ok");
-    expect(mitFeb.rechnungen[1].netto).toBe(177);
+    expect(mitFeb.rechnungen[1].netto).toBe(237);
   });
 
   it("doppelte Kündigungsvormerkung wird abgelehnt (VORGEMERKT bzw. UNVERAENDERT)", () => {
@@ -222,26 +222,26 @@ describe("Monatsende-Kündigung über selbstbuchung.mjs, paketlogik.js und rechn
     // Industrie am 2027-01-20 wieder buchen (noch vor zum): nur industrie wird entfernt, pflege bleibt gekündigt!
     const rb1 = buchungRechnen(mBeide, { bereich: "paket", zu: "industrie", aktion: "buchen" }, kProd({ heute: "2027-01-20" }));
     expect(rb1.ok).toBe(true);
-    expect(rb1).toMatchObject({ ab: "2027-02", von: null, zu: "industrie", preisAlt: 79, preisNeu: 138 });
+    expect(rb1).toMatchObject({ ab: "2027-02", von: null, zu: "industrie", preisAlt: 89, preisNeu: 188 });
     const m1 = { ...mBeide, ...rb1.felder };
     expect(m1.preisgestaltung.paketKuendigungen).toEqual({
       pflege: { bis: "2027-01", zum: "2027-02", von: "Lena Leitung", datum: HEUTE },
     });
     expect(m1.preisgestaltung.pilotHistorie).toEqual(m.preisgestaltung.pilotHistorie);
     // Laufender Monat 2027-01 bleibt ununterbrochen aktiv und abrechenbar!
-    expect(monatsRechnung(m1, "2027-01", "2027-01-20").gesamt).toBe(177);
-    expect(monatsRechnung(m1, "2027-02", "2027-01-20").gesamt).toBe(138);
+    expect(monatsRechnung(m1, "2027-01", "2027-01-20").gesamt).toBe(237);
+    expect(monatsRechnung(m1, "2027-02", "2027-01-20").gesamt).toBe(188);
 
     // Pflege erst am 2027-02-05 wieder buchen (nach bereits wirksamem zum = 2027-02):
     // leeres paketKuendigungen wird entfernt UND keine Rückwirkung für 2027-02!
     const rb2 = buchungRechnen(m1, { bereich: "paket", zu: "pflege", aktion: "buchen" }, kProd({ heute: "2027-02-05" }));
     expect(rb2.ok).toBe(true);
-    expect(rb2).toMatchObject({ ab: "2027-03", preisAlt: 138, preisNeu: 177 });
+    expect(rb2).toMatchObject({ ab: "2027-03", preisAlt: 188, preisNeu: 237 });
     const m2 = { ...m1, ...rb2.felder };
     expect(Object.hasOwn(m2.preisgestaltung, "paketKuendigungen")).toBe(false);
     expect(m2.paketZustimmungen.find((e) => e.paket === "pflege")?.datum).toBe("2027-02-05");
-    expect(monatsRechnung(m2, "2027-02", "2027-02-05").gesamt).toBe(138);
-    expect(monatsRechnung(m2, "2027-03", "2027-02-05").gesamt).toBe(177);
+    expect(monatsRechnung(m2, "2027-02", "2027-02-05").gesamt).toBe(188);
+    expect(monatsRechnung(m2, "2027-03", "2027-02-05").gesamt).toBe(237);
 
     // Erneutes Buchen eines ungekündigten Pakets bleibt UNVERAENDERT
     expect(buchungRechnen(m2, { bereich: "paket", zu: "pflege", aktion: "buchen" }, kProd({ heute: "2027-02-05" })).code).toBe("UNVERAENDERT");
@@ -256,24 +256,24 @@ describe("Monatsende-Kündigung über selbstbuchung.mjs, paketlogik.js und rechn
     });
     const r = buchungRechnen(m, { bereich: "paket", zu: "industrie", aktion: "abbestellen" }, kProd());
     expect(r.ok).toBe(true);
-    expect(r).toMatchObject({ ab: "2027-02", preisAlt: 418, preisNeu: 379 });
+    expect(r).toMatchObject({ ab: "2027-02", preisAlt: 648, preisNeu: 599 });
     const mNeu = { ...m, ...r.felder };
 
-    // 2027-01: Industrie (59 €) + Sicherheit (79 €) frei, Pflege (39 €) berechnet -> 418 €
-    expect(monatsRechnung(mNeu, "2027-01", HEUTE).gesamt).toBe(418);
-    expect(mandantPaketkosten(mNeu, 2, undefined, undefined, "2027-01-01").frei.map((x) => x.id)).toEqual(["sicherheit", "industrie"]);
-    expect(mandantPaketkosten(mNeu, 2, undefined, undefined, "2027-01-01").summe).toBe(39);
+    // 2027-01: Industrie (99 €) + Sicherheit (99 €) frei, Pflege (49 €) berechnet -> 648 €
+    expect(monatsRechnung(mNeu, "2027-01", HEUTE).gesamt).toBe(648);
+    expect(mandantPaketkosten(mNeu, 2, undefined, undefined, "2027-01-01").frei.map((x) => x.id)).toEqual(["industrie", "sicherheit"]);
+    expect(mandantPaketkosten(mNeu, 2, undefined, undefined, "2027-01-01").summe).toBe(49);
     const rgJan = baueRechnung(dbMit(mNeu), mNeu, "2027-01");
-    expect(rgJan.netto).toBe(418);
+    expect(rgJan.netto).toBe(648);
     expect("fehler" in rechnungenPruefen([rgJan], [], { mandanten: [mNeu], heute: "2027-01-31", jetzt: JETZT_ISO })).toBe(false);
 
-    // 2027-02: Industrie gekündigt, Pflege rückt als 2. Inklusivpaket nach -> 379 €
-    expect(monatsRechnung(mNeu, "2027-02", HEUTE).gesamt).toBe(379);
+    // 2027-02: Industrie gekündigt, Pflege rückt als 2. Inklusivpaket nach -> 599 €
+    expect(monatsRechnung(mNeu, "2027-02", HEUTE).gesamt).toBe(599);
     const pkFeb = mandantPaketkosten(mNeu, 2, undefined, undefined, "2027-02-01");
     expect(pkFeb.frei.map((x) => x.id)).toEqual(["sicherheit", "pflege"]);
     expect(pkFeb.summe).toBe(0);
     const rgFeb = baueRechnung(dbMit(mNeu), mNeu, "2027-02");
-    expect(rgFeb.netto).toBe(379);
+    expect(rgFeb.netto).toBe(599);
     expect(rgFeb.positionen.find((x) => x.paketId === "sicherheit")?.frei).toBe(true);
     expect(rgFeb.positionen.find((x) => x.paketId === "pflege")?.frei).toBe(true);
     expect(rgFeb.positionen.some((x) => x.paketId === "industrie")).toBe(false);
@@ -283,7 +283,7 @@ describe("Monatsende-Kündigung über selbstbuchung.mjs, paketlogik.js und rechn
     const rgFebFalsch = {
       ...rgFeb,
       positionen: [
-        { text: "Grundgebühr Enterprise", menge: "", einzel: "379,00 €", betrag: "379,00 €" },
+        { text: "Grundgebühr Enterprise", menge: "", einzel: "599,00 €", betrag: "599,00 €" },
         { text: "Branchenpaket Industrie (in der Stufe enthalten)", menge: "", einzel: "0,00 €", betrag: "0,00 €", paketId: "industrie", frei: true },
       ],
     };
@@ -300,30 +300,30 @@ describe("Monatsende-Kündigung über selbstbuchung.mjs, paketlogik.js und rechn
     // Fall A: klinik wird zum 2027-02 gekündigt
     const rK = buchungRechnen(m, { bereich: "paket", zu: "klinik", aktion: "abbestellen" }, kZ5());
     expect(rK.ok).toBe(true);
-    expect(rK).toMatchObject({ ab: "2027-02", preisAlt: 208, preisNeu: 118 });
+    expect(rK).toMatchObject({ ab: "2027-02", preisAlt: 238, preisNeu: 138 });
     const mK = { ...m, ...rK.felder };
 
     // 2027-01: klinik aktiv -> pflege enthalten (0 €); Doppelberechnung von pflege abgewiesen
-    expect(monatsRechnung(mK, "2027-01", HEUTE, { freigaben: FREI_Z5, registry: LISTE_Z5 }).gesamt).toBe(208);
+    expect(monatsRechnung(mK, "2027-01", HEUTE, { freigaben: FREI_Z5, registry: LISTE_Z5 }).gesamt).toBe(238);
     expect(mandantPaketkosten(mK, 0, LISTE_Z5, FREI_Z5, "2027-01-01").enthalten.map((x) => x.id)).toEqual(["pflege"]);
     const rgPflegeDoppeltJan = {
       nummer: "R-2027-01-D", monat: "2027-01", mandantId: "m1",
       positionen: [
-        { text: "Grundgebühr Basis", menge: "", einzel: "79,00 €", betrag: "79,00 €" },
-        { text: "Branchenpaket Pflege", menge: "", einzel: "39,00 €", betrag: "39,00 €", paketId: "pflege" },
+        { text: "Grundgebühr Basis", menge: "", einzel: "89,00 €", betrag: "89,00 €" },
+        { text: "Branchenpaket Pflege", menge: "", einzel: "49,00 €", betrag: "49,00 €", paketId: "pflege" },
       ],
-      netto: 118, steuersatz: 19, steuer: 22.42, brutto: 140.42,
+      netto: 138, steuersatz: 19, steuer: 26.22, brutto: 164.22,
     };
     expect(rechnungenPruefen([rgPflegeDoppeltJan], [], {
       mandanten: [mK], heute: "2027-01-31", jetzt: JETZT_ISO, freigaben: FREI_Z5, liste: LISTE_Z5,
     }).fehler?.code).toBe(RECHNUNG_CODE.PAKET);
 
-    // 2027-02: klinik gekündigt -> pflege wird regulär berechnet (39 €)
-    expect(monatsRechnung(mK, "2027-02", HEUTE, { freigaben: FREI_Z5, registry: LISTE_Z5 }).gesamt).toBe(118);
+    // 2027-02: klinik gekündigt -> pflege wird regulär berechnet (49 €)
+    expect(monatsRechnung(mK, "2027-02", HEUTE, { freigaben: FREI_Z5, registry: LISTE_Z5 }).gesamt).toBe(138);
     const pkFeb = mandantPaketkosten(mK, 0, LISTE_Z5, FREI_Z5, "2027-02-01");
     expect(pkFeb.enthalten).toEqual([]);
     expect(pkFeb.zahlend.map((x) => x.id)).toEqual(["pflege"]);
-    expect(pkFeb.summe).toBe(39);
+    expect(pkFeb.summe).toBe(49);
     const rgPflegeFeb = { ...rgPflegeDoppeltJan, nummer: "R-2027-02-P", monat: "2027-02" };
     expect("fehler" in rechnungenPruefen([rgPflegeFeb], [], {
       mandanten: [mK], heute: "2027-02-28", jetzt: JETZT_ISO, freigaben: FREI_Z5, liste: LISTE_Z5,
@@ -331,22 +331,22 @@ describe("Monatsende-Kündigung über selbstbuchung.mjs, paketlogik.js und rechn
     const rgKlinikFeb = {
       nummer: "R-2027-02-K", monat: "2027-02", mandantId: "m1",
       positionen: [
-        { text: "Grundgebühr Basis", menge: "", einzel: "79,00 €", betrag: "79,00 €" },
-        { text: "Branchenpaket Klinik", menge: "", einzel: "129,00 €", betrag: "129,00 €", paketId: "klinik" },
+        { text: "Grundgebühr Basis", menge: "", einzel: "89,00 €", betrag: "89,00 €" },
+        { text: "Branchenpaket Klinik", menge: "", einzel: "149,00 €", betrag: "149,00 €", paketId: "klinik" },
       ],
-      netto: 208, steuersatz: 19, steuer: 39.52, brutto: 247.52,
+      netto: 238, steuersatz: 19, steuer: 45.22, brutto: 283.22,
     };
     expect(rechnungenPruefen([rgKlinikFeb], [], {
       mandanten: [mK], heute: "2027-02-28", jetzt: JETZT_ISO, freigaben: FREI_Z5, liste: LISTE_Z5,
     }).fehler?.code).toBe(RECHNUNG_CODE.PAKET);
 
-    // Fall B: pflege wird gekündigt, klinik bleibt aktiv -> 208 € vorher und nachher
+    // Fall B: pflege wird gekündigt, klinik bleibt aktiv -> 238 € vorher und nachher
     const rP = buchungRechnen(m, { bereich: "paket", zu: "pflege", aktion: "abbestellen" }, kZ5());
     expect(rP.ok).toBe(true);
-    expect(rP).toMatchObject({ ab: "2027-02", preisAlt: 208, preisNeu: 208 });
+    expect(rP).toMatchObject({ ab: "2027-02", preisAlt: 238, preisNeu: 238 });
     const mP = { ...m, ...rP.felder };
-    expect(monatsRechnung(mP, "2027-01", HEUTE, { freigaben: FREI_Z5, registry: LISTE_Z5 }).gesamt).toBe(208);
-    expect(monatsRechnung(mP, "2027-02", HEUTE, { freigaben: FREI_Z5, registry: LISTE_Z5 }).gesamt).toBe(208);
+    expect(monatsRechnung(mP, "2027-01", HEUTE, { freigaben: FREI_Z5, registry: LISTE_Z5 }).gesamt).toBe(238);
+    expect(monatsRechnung(mP, "2027-02", HEUTE, { freigaben: FREI_Z5, registry: LISTE_Z5 }).gesamt).toBe(238);
   });
 
   it("Pilotverträge bleiben unberührt; keine automatische Umwandlung in kostenpflichtig", () => {
@@ -356,8 +356,8 @@ describe("Monatsende-Kündigung über selbstbuchung.mjs, paketlogik.js und rechn
       preisgestaltung: { pilot: { seit: "2027-01-01", von: "Betreiber", grund: "Pilot" } },
     });
     expect(buchungRechnen(mPilot, { bereich: "paket", zu: "industrie", aktion: "abbestellen" }, kProd()).code).toBe("BETREIBERFREIGABE");
-    expect(monatsRechnung(mPilot, "2027-01", HEUTE).gesamt).toBe(79);
-    expect(monatsRechnung(mPilot, "2027-02", HEUTE).gesamt).toBe(79);
+    expect(monatsRechnung(mPilot, "2027-01", HEUTE).gesamt).toBe(89);
+    expect(monatsRechnung(mPilot, "2027-02", HEUTE).gesamt).toBe(89);
   });
 });
 

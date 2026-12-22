@@ -9,7 +9,7 @@
      -> Mandantentrennung (403) & Auth (401).
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -55,6 +55,13 @@ const anmelden = async (code) => {
   const a = await anfrage("/api/anmelden", { methode: "POST", rumpf: { zugangscode: code } });
   expect(a.http, `Anmeldung fehlgeschlagen: ${a.fehler || ""}`).toBe(200);
   return a.token;
+};
+
+const pinPreisversion1219 = async (raum) => {
+  const datei = path.join(daten, "centric", `kern%3A${raum}.json`);
+  const umschlag = JSON.parse(await readFile(datei, "utf8"));
+  umschlag.daten.mandanten = umschlag.daten.mandanten.map((m) => ({ ...m, preisversion: PREISVERSION_1219 }));
+  await writeFile(datei, JSON.stringify(umschlag));
 };
 
 const personenAuf = async (raum, token, zielAnzahl) => {
@@ -131,6 +138,7 @@ beforeAll(async () => {
       rumpf: { bestand: raum, vorlage: "leer", name },
     });
     expect(b.http, b.fehler).toBe(200);
+    await pinPreisversion1219(raum);
     const z = await anfrage("/api/zugaenge", {
       methode: "POST",
       token: betreiberToken,
@@ -140,10 +148,12 @@ beforeAll(async () => {
     const code = z.zugaenge && z.zugaenge[0] && z.zugaenge[0].code;
     expect(typeof code).toBe("string");
     if (raum === NORD) {
+      await pinPreisversion1219(NORD);
       nordToken = await anmelden(code);
       await personenAuf(NORD, nordToken, 101);
     }
     if (raum === ENT) {
+      await pinPreisversion1219(ENT);
       entToken = await anmelden(code);
       await personenAuf(ENT, entToken, 501);
     }
@@ -305,6 +315,7 @@ describe("W65 Regression EXT-P0-01 & EXT-P0-02a: Verwerfen vor Stichtag, Replay-
       rumpf: { bestand: raum, vorlage: "leer", name },
     });
     expect(b.http, b.fehler).toBe(200);
+    await pinPreisversion1219(raum);
     const z = await anfrage("/api/zugaenge", {
       methode: "POST",
       token: betreiberToken,

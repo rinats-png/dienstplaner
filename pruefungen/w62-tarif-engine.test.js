@@ -61,9 +61,9 @@ const V11 = preisversion(PREISVERSION_1211);
 
 describe("W62 Preisversion 2026-12-19 & Bestandsschutz", () => {
   it("2026-12-19 ist AKTUELLE_PREISVERSION; 2026-12-11, 2026-12-03 & 2026-11-24 bleiben historisch bytegenau unverändert", () => {
-    expect(AKTUELLE_PREISVERSION).toBe("2026-12-19");
-    expect(PREISVERSION_1211).toBe("2026-12-11");
     expect(PREISVERSION_1219).toBe("2026-12-19");
+    expect(PREISVERSION_1211).toBe("2026-12-11");
+    expect(AKTUELLE_PREISVERSION).toBe("2026-12-21");
     expect(pruefsumme(PREISVERSIONEN[PREISVERSION_1203]))
       .toBe("293c3f93d5cd4838f73307746f2e1b68fab5a10cb14f46b0c8ee91b78fb00e45");
     expect(pruefsumme(PREISVERSIONEN[ALTE_PREISVERSION]))
@@ -76,7 +76,7 @@ describe("W62 Preisversion 2026-12-19 & Bestandsschutz", () => {
       ["enterprise", 299, 8, 4, 1],
     ]);
     expect(V11.rabatte.jahresvorauszahlungProzent).toBe(15);
-    expect(STUFEN.map((s) => s.grund)).toEqual([79, 199, 379]);
+    expect(stufenFuer(PREISVERSION_1219).map((s) => s.grund)).toEqual([79, 199, 379]);
     expect(stufenFuer(PREISVERSION_1211).map((s) => s.grund)).toEqual([69, 159, 299]);
   });
 

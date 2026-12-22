@@ -12,8 +12,9 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { appQuelle } from "./app-quelle.js";
-import { STUFEN, PAKETE, paketeAngebot, buchbareAuswahl, paketkosten, preisFuer, stufeVon, branchenpaketeZeile, branchenpaketeHinweis,
+import { STUFEN, PAKETE, paketeAngebot, buchbareAuswahl, paketkosten, preisFuer, stufeVon, stufenFuer, branchenpaketeZeile, branchenpaketeHinweis,
   leistungenAnzeige, paketZustand } from "../src/stufen.js";
+import { PREISVERSION_1219 } from "../server/lib/preise.mjs";
 import { kannMerkmal, mandantPaketkosten, paketAufpreisSumme, paketPositionen, paketSchalten, pilotSetzen }
   from "../src/paketlogik.js";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
@@ -31,7 +32,7 @@ const ST = "2027-01-01";   // Beginn des berechneten Zeitraums
 /* Zielpreise der Version 2026-11-24: Betriebe dieser Prüfung tragen keine Preisversion und rechnen damit (Live-Preise
    der Bestände bleiben, P-7). Das Angebot (PAKETE, Rechner) zeigt die Version 2026-12-03 (ANGEBOT). */
 const ZIEL = { sicherheit: 79, pflege: 89, klinik: 129, industrie: 59 };
-const ANGEBOT = { sicherheit: 79, pflege: 39, klinik: 129, industrie: 59 };   // Betreiberentscheidung 03.12.2026 P-2/P-4 (Preisquelle server/lib/preise.mjs)
+const ANGEBOT = { sicherheit: 99, pflege: 49, klinik: 149, industrie: 99 };   // PREISARCHITEKTUR 2027 (2026-12-21, Preisquelle server/lib/preise.mjs)
 /** Zustimmungen des Kunden (vor dem Stichtag) zu den genannten Paketen. */
 const zust = (ids, datum = "2026-12-20") => ({ paketZustimmungen: ids.map((paket) => ({ paket, datum, preis: ZIEL[paket], intervall: "monatlich", von: "Kunde" })) });
 const FG = (stufe) => ({ stufe, datum: "2026-12-15", von: "Betreiber", nachweis: "docs/acc45/freigabe-test.md" });
@@ -279,9 +280,10 @@ describe("F3: Rechnung und Preis — Verhalten statt Quelltext", () => {
 
   it("Rechenwege und Zielpreise unverändert (Gesamtpreis über preisFuer)", () => {
     const { liste, freigaben } = z5("klinik");
-    expect(preisFuer(stufeVon("pro"), 1, [10], ["klinik"], liste, freigaben).summePakete).toBe(129);
-    expect(preisFuer(stufeVon("pro"), 1, [10], ["klinik"], liste, freigaben, true).summePakete).toBe(0);
-    expect(preisFuer(stufeVon("enterprise"), 1, [10], ["klinik"], liste, freigaben).summePakete).toBe(0);
+    const st19 = (id) => stufenFuer(PREISVERSION_1219).find((s) => s.id === id);
+    expect(preisFuer(st19("pro"), 1, [10], ["klinik"], liste, freigaben).summePakete).toBe(129);
+    expect(preisFuer(st19("pro"), 1, [10], ["klinik"], liste, freigaben, true).summePakete).toBe(0);
+    expect(preisFuer(st19("enterprise"), 1, [10], ["klinik"], liste, freigaben).summePakete).toBe(0);
     expect(Object.fromEntries(PAKETE.filter((p) => !p.pflicht).map((p) => [p.id, p.aufpreis])))
       .toEqual(ANGEBOT);
   });
@@ -459,8 +461,9 @@ describe("F6: Pilot-Wortlaut — Pilot ist ein Paket-Nullsatz, keine Gesamtkoste
 
   it("Pilot ändert die Grundgebühr nicht: Gesamtpreis nur um die Paketsumme niedriger", () => {
     const { liste, freigaben } = z5("klinik");
-    const regulaer = preisFuer(stufeVon("basis"), 2, [20], ["klinik"], liste, freigaben);
-    const imPilot = preisFuer(stufeVon("basis"), 2, [20], ["klinik"], liste, freigaben, true);
+    const basis19 = stufenFuer(PREISVERSION_1219).find((s) => s.id === "basis");
+    const regulaer = preisFuer(basis19, 2, [20], ["klinik"], liste, freigaben);
+    const imPilot = preisFuer(basis19, 2, [20], ["klinik"], liste, freigaben, true);
     expect(imPilot.gesamt).toBe(regulaer.gesamt - 129);
     expect(imPilot.stufe.grund).toBe(79);   // Betreiberbeschluss 2026-12-19 V3 § 11 (Preisquelle server/lib/preise.mjs)
   });
@@ -579,10 +582,10 @@ describe("Abrechnung nur mit Zustand 5 UND Abrechnungsgrund (Zustimmung oder Ver
       mandanten: [{ id: "m1", name: "Haus", einheiten: [{ id: "e1" }], dienstarten: [], personen: [{ id: "l1", vorname: "V", nachname: "N",
         rolle: "leitung", bereich: "ALLE", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "ALLE" }], email: "l@x.de" }],
         abweichungen: {}, anfragen: [], nachrichten: [], notrufe: [], status: "aktiv", tarif: "pro", preisgestaltung: {}, pakete: ["pflege"],
-        selbstAngelegt: false, preisversion: "2026-12-19", preisversionZustimmungen: [] }] };   // Nachtrag 2 (M1): Zustimmungen zählen nur für gebuchte Pakete
+        selbstAngelegt: false, preisversion: "2026-12-21", preisversionZustimmungen: [] }] };   // Nachtrag 2 (M1): Zustimmungen zählen nur für gebuchte Pakete
     const u = JSON.parse(JSON.stringify(alt));
-    /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): neue Buchungen nur unter der aktuellen Preisversion — Vertrag auf 2026-12-19, Pflege 39. */
-    u.mandanten[0].paketZustimmungen = [{ ...gut, preis: 39 }, { paket: "pflege" }];
+    /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): neue Buchungen nur unter der aktuellen Preisversion — Vertrag auf 2026-12-21, Pflege 49. */
+    u.mandanten[0].paketZustimmungen = [{ ...gut, preis: 49 }, { paket: "pflege" }];
     u.mandanten[0].paketGrundlage = { datum: "2026-12-01", von: "B" };
     const b = zusammenfuehren(alt, u, { rolle: "betreiber", person: null, betrieb: 0 }).mandanten[0];
     expect(b.paketZustimmungen).toHaveLength(1);

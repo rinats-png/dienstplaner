@@ -93,7 +93,7 @@ function beispielBestand() {
         id: "m-fremd",
         name: "Fremdbetrieb",
         tarif: "basis",
-        preisversion: AKTUELLE_PREISVERSION,
+        preisversion: PREISVERSION_1219,
         preisgestaltung: { inklusivPaket: "sicherheit" },
         personen: [],
         einheiten: [],
@@ -181,11 +181,21 @@ describe("W69 Rechte- & Mandanten-Audit", () => {
     expect(rechnung.posten.find((p) => p.id === "sicherheit")).toMatchObject({ status: "berechnet", betrag: 79 });
 
     const buchung = buchungRechnen(
-      m,
+      {
+        ...m,
+        preisversion: AKTUELLE_PREISVERSION,
+        preisversionZustimmungen: [],
+        paketZustimmungen: [
+          { paket: "klinik", datum: "2026-11-15", preis: 149, intervall: "monatlich", von: "LT" },
+          { paket: "industrie", datum: "2026-11-15", preis: 99, intervall: "monatlich", von: "LT" },
+          { paket: "pflege", datum: "2026-11-15", preis: 49, intervall: "monatlich", von: "LT" },
+          { paket: "sicherheit", datum: "2026-11-15", preis: 99, intervall: "monatlich", von: "LT" },
+        ],
+      },
       { bereich: "paket", zu: "sicherheit", aktion: "abbestellen" },
       { heute: "2026-12-20", von: "LT", tarifwechsel: false, freigaben: FREIGABE_Z5, registry: BRANCHENMODULE },
     );
-    expect(buchung).toMatchObject({ ok: true, ab: "2027-01", von: "sicherheit", zu: null, preisAlt: 458, preisNeu: 379 });
+    expect(buchung).toMatchObject({ ok: true, ab: "2027-01", von: "sicherheit", zu: null, preisAlt: 748, preisNeu: 649 });
 
     const buchungAlt = buchungRechnen(
       { ...m, preisversion: "2026-12-11", preisversionZustimmungen: [] },

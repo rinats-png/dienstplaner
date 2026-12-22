@@ -34,7 +34,7 @@ const mandantBasis = (extra = {}) => ({
   seit: "2026-10-01",
   anschrift: "Straße 1\n12345 Stadt",
   tarif: "enterprise",
-  preisversion: AKTUELLE_PREISVERSION,
+  preisversion: PREISVERSION_1219,
   preisversionZustimmungen: [],
   rabattGrund: 0,
   pakete: [],

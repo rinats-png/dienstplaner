@@ -56,7 +56,7 @@ export const QA_SEED = 20261220;
 
 export const QA_PREISVORBEREITUNG = Object.freeze({
   version: PREISVERSION_1219,
-  hinweis: "QA-Mandanten nutzen verbindliche Preisversion 2026-12-19 (AKTUELLE_PREISVERSION=" + AKTUELLE_PREISVERSION + ").",
+  hinweis: "QA-Mandanten nutzen historische Referenz-Preisversion 2026-12-19 (AKTUELLE_PREISVERSION=" + AKTUELLE_PREISVERSION + ").",
   basisNettoMonat: 79,
   proNettoMonat: 199,
   enterpriseNettoMonat: 379,

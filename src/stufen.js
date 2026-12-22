@@ -269,7 +269,12 @@ export function preisFuer(stufe, planerGesamt, standortPersonen, paketIds = [], 
     ...(inklListe !== null ? { inklusivPakete: inklListe } : {}),
     berechenbar: (id) => !pilot && paketBuchbar(id, liste, freigaben) });
   const planerPosten = rechnung.posten.find((x) => x.art === "planer");
-  const zuschlagPosten = rechnung.posten.filter((x) => x.art === "standort").map((x) => ({ personen: x.personen, zuschlag: x.betrag }));
+  const zuschlagPosten = rechnung.posten.filter((x) => x.art === "standort").map((x) => ({
+    personen: x.personen ?? null,
+    menge: x.menge ?? 1,
+    einzel: x.einzel ?? x.betrag,
+    zuschlag: x.betrag,
+  }));
   const zuschlaege = { posten: zuschlagPosten, summe: zuschlagPosten.reduce((a, x) => a + x.zuschlag, 0) };
   return { stufe, planerGesamt, zusatzPlaner: planerPosten ? planerPosten.menge : 0, summePlaner: planerPosten ? planerPosten.betrag : 0,
     zuschlaege, pakete, summePakete: pakete.summe, gesamt: rechnung.gesamt, kontaktEmpfohlen: rechnung.individuellesAngebot, rechnung };
@@ -281,7 +286,9 @@ export function preisFuer(stufe, planerGesamt, standortPersonen, paketIds = [], 
  */
 export function passendeStufe(planerGesamt, standortPersonen = undefined, betriebsleiter = 0) {
   if (standortPersonen === undefined) {
-    return STUFEN.find((s) => planerGesamt <= s.planerInklusive) || STUFEN[STUFEN.length - 1];
+    return STUFEN.find((s) => s.id !== "individual" && typeof s.planerInklusive === "number" && planerGesamt <= s.planerInklusive)
+      || STUFEN.find((s) => s.id === "corporate")
+      || STUFEN[STUFEN.length - 1];
   }
   const res = passenderTarif(AKTUELLE_PREISVERSION, { planer: planerGesamt, standortPersonen, betriebsleiter });
   return STUFEN.find((s) => s.id === res.tarif) || STUFEN[STUFEN.length - 1];

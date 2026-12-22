@@ -30,8 +30,8 @@ import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
 const quelle = (p) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const ABNAHME = { datum: "2026-12-01", nachweis: "docs/acc45/abnahme-test.md" };
 const PAKET_IDS = ["sicherheit", "pflege", "klinik", "industrie"];
-/* Betreiberentscheidung 03.12.2026 P-4: Pflege 39 € (Preisquelle server/lib/preise.mjs, Version 2026-12-03); Version 2026-11-24 (Pflege 89 €) bleibt für Bestände. */
-const ZIELPREISE = { sicherheit: 79, pflege: 39, klinik: 129, industrie: 59 };
+/* PREISARCHITEKTUR 2027 (2026-12-21, server/lib/preise.mjs): sicherheit 99, pflege 49, klinik 149 (Specialized: 99 € Anrechnung bei Enterprise/Corporate), industrie 99. */
+const ZIELPREISE = { sicherheit: 99, pflege: 49, klinik: 149, industrie: 99 };
 
 /** Fixture: alle zwölf Module „geplant“ (Registry-Stand vor der Betreiberentscheidung 2026-12-02; alle Pakete Zustand 1). */
 const GEPLANT = BRANCHENMODULE.map((m) => { const { abnahme, ...rest } = m; return { ...rest, status: "geplant" }; });
@@ -122,9 +122,10 @@ describe("Preis > 0 € nur in Zustand 5 — Rechner und Summen", () => {
     for (const id of PAKET_IDS) for (const z of [1, 2, 3, 4, 5]) {
       const [liste, freigaben] = ZUSTAND(id)[z];
       for (const s of STUFEN) {
+        if (s.id === "individual") continue; // Individual: Preis auf Anfrage
         const mit = preisFuer(stufeVon(s.id), 1, [10], [id], liste, freigaben);
         const ohne = preisFuer(stufeVon(s.id), 1, [10], [], liste, freigaben);
-        const erwartet = z === 5 && !s.paketeFrei ? ZIELPREISE[id] : 0;
+        const erwartet = z !== 5 ? 0 : (!s.paketeFrei ? ZIELPREISE[id] : (id === "klinik" ? ZIELPREISE[id] - 99 : 0));
         expect(mit.summePakete, `${id} ${z} ${s.id}`).toBe(erwartet);
         expect(mit.gesamt - ohne.gesamt, `${id} ${z} ${s.id}`).toBeCloseTo(erwartet, 5);
       }
@@ -144,6 +145,7 @@ describe("Preis > 0 € nur in Zustand 5 — Rechner und Summen", () => {
     expect(buchbareAuswahl(["industrie", "pflege", "klinik", "sicherheit", "kern", "x"], BRANCHENMODULE, {})).toEqual([]);
     expect(buchbareAuswahl(["industrie", "pflege", "klinik", "sicherheit", "kern", "x"])).toEqual(["industrie", "pflege", "klinik", "sicherheit"]);
     for (const s of STUFEN) {
+      if (s.id === "individual") continue;
       const mit = preisFuer(s, 1, [10], PAKET_IDS, BRANCHENMODULE, {});
       expect(mit.summePakete).toBe(0);
       expect(mit.gesamt).toBe(preisFuer(s, 1, [10], [], BRANCHENMODULE, {}).gesamt);
@@ -153,17 +155,17 @@ describe("Preis > 0 € nur in Zustand 5 — Rechner und Summen", () => {
   it("Zustand 5 rechnet den Rechenweg weiter: teuerste frei in Enterprise, kein Platz für Unfertiges", () => {
     const liste = lage({ abgenommen: ["pflege", "klinik"] });
     const fg = { pflege: FG("buchbar"), klinik: FG("buchbar") };
-    const k = paketkosten(["industrie", "pflege", "klinik"], 2, liste, fg);
+    const k = paketkosten(["industrie", "pflege", "klinik"], 2, liste, fg, false, undefined, "2026-12-19");
     /* P-4: Pflege ist in der berechneten Klinik enthalten und belegt keinen Inklusivplatz. */
     expect(k.frei.map((p) => p.id)).toEqual(["klinik"]);
     expect(k.enthalten.map((p) => p.id)).toEqual(["pflege"]);
     expect(k.summe).toBe(0);
     /* Version 2026-11-24 (Bestände): wie bisher, die beiden teuersten frei. */
     expect(paketkosten(["industrie", "pflege", "klinik"], 2, liste, fg, false, undefined, "2026-11-24").frei.map((p) => p.id)).toEqual(["klinik", "pflege"]);
-    const k1 = paketkosten(["industrie", "pflege"], 1, liste, fg);
+    const k1 = paketkosten(["industrie", "pflege"], 1, liste, fg, false, undefined, "2026-12-19");
     expect(k1.frei.map((p) => p.id)).toEqual(["pflege"]);
     expect(k1.nichtBerechnet.map((p) => p.id)).toEqual(["industrie"]);
-    expect(paketkosten(["pflege", "klinik"], 0, liste, fg).summe).toBe(129);   // Klinik enthält Pflege (P-4)
+    expect(paketkosten(["pflege", "klinik"], 0, liste, fg, false, undefined, "2026-12-19").summe).toBe(129);   // Klinik enthält Pflege (P-4)
     expect(paketkosten(["pflege", "klinik"], 0, liste, fg, false, undefined, "2026-11-24").summe).toBe(89 + 129);
   });
 

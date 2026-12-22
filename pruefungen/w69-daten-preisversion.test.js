@@ -63,13 +63,13 @@ describe("W69 preisversion & inklusivPaket — Bestandsschutz und Opt-in", () =>
 
   it("validiert preisgestaltung.inklusivPaket streng für 2026-12-19 und 2026-12-11", () => {
     expect(preisgestaltungVertragFehler({ preisversion: PREISVERSION_1219, preisgestaltung: { inklusivPaket: "klinik" } }, null)).toBeNull();
-    expect(preisgestaltungVertragFehler({ preisversion: AKTUELLE_PREISVERSION, preisgestaltung: { inklusivPaket: "sicherheit" } }, null)).toBeNull();
+    expect(preisgestaltungVertragFehler({ preisversion: PREISVERSION_1219, preisgestaltung: { inklusivPaket: "sicherheit" } }, null)).toBeNull();
     expect(preisgestaltungVertragFehler({ preisversion: PREISVERSION_1219, preisgestaltung: { inklusivPaket: "kern" } }, null)).toMatch(/kern/);
     expect(preisgestaltungVertragFehler({ preisversion: PREISVERSION_1219, preisgestaltung: { inklusivPaket: "unbekannt" } }, null)).toMatch(/Inklusivpaket/);
     expect(preisgestaltungVertragFehler({ preisversion: PREISVERSION_1219, preisgestaltung: { inklusivPaket: "__proto__" } }, null)).toMatch(/Inklusivpaket/);
     expect(preisgestaltungVertragFehler({ preisversion: PREISVERSION_1219, preisgestaltung: { inklusivPaket: 42 } }, null)).toMatch(/Inklusivpaket/);
-    expect(preisgestaltungVertragFehler({ preisversion: AKTUELLE_PREISVERSION, preisgestaltung: { pilotrabatt: { nummer: 999, seit: "2026-12-01" } } }, null)).toMatch(/Pilotnummer/);
-    expect(preisgestaltungVertragFehler({ preisversion: AKTUELLE_PREISVERSION, preisgestaltung: { jahresvorauszahlung: { ab: "kaputt" } } }, null)).toMatch(/JJJJ-MM-TT/);
+    expect(preisgestaltungVertragFehler({ preisversion: PREISVERSION_1219, preisgestaltung: { pilotrabatt: { nummer: 999, seit: "2026-12-01" } } }, null)).toMatch(/Pilotnummer/);
+    expect(preisgestaltungVertragFehler({ preisversion: PREISVERSION_1219, preisgestaltung: { jahresvorauszahlung: { ab: "kaputt" } } }, null)).toMatch(/JJJJ-MM-TT/);
   });
 
   it("buchungPreisversionPruefen blockiert neue Buchungen unter historischer Version 2026-12-11 fail-closed (422 PREISVERSION_NICHT_AKTUELL)", () => {

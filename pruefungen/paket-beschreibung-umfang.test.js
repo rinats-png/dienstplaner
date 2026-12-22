@@ -44,6 +44,7 @@ function websiteKurz() {
   const aus = {};
   for (const teil of block.split("dict(id=").slice(1)) {
     const id = /^"([^"]+)"/.exec(teil)[1];
+    if (!BRANCHENPAKETE.includes(id)) continue; // geplante 2027-Branchen haben noch keine Registry-Module
     const kurz = teil.slice(teil.indexOf("kurz="));
     aus[id] = [...kurz.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]).join("");
   }
