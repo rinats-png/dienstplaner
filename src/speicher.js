@@ -3541,6 +3541,8 @@ export const grosskundenWiedervorlageLoeschen = (id) =>
 export const preisverwaltungUebersicht = () => grosskundenRuf("/api/preisverwaltung/uebersicht");
 export const preisverwaltungEntwurfErstellen = (rumpf) =>
   grosskundenRuf("/api/preisverwaltung/versionen", { method: "POST", body: JSON.stringify(rumpf) });
+export const preisverwaltungEntwurfAktualisieren = (rumpf) =>
+  grosskundenRuf("/api/preisverwaltung/versionen", { method: "PUT", body: JSON.stringify(rumpf) });
 export const preisverwaltungStatusSetzen = (rumpf) =>
   grosskundenRuf("/api/preisverwaltung/versionen/status", { method: "POST", body: JSON.stringify(rumpf) });
 export const preisverwaltungAuswirkung = (versionId) =>

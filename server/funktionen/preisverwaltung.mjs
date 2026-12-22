@@ -66,10 +66,12 @@ import {
   KUNDEN_OVERRIDE_FELDER,
   overrideDarfSicherheitUmgehen,
   preisversionEntwurfErstellen,
+  preisversionEntwurfAktualisieren,
   preisversionStatusSetzen,
   preisversionVeroeffentlichen,
   preisverwaltungEntwuerfeLesen,
   preisverwaltungHistoriePruefen,
+  preisCacheAusStoreLaden,
   kundenOverrideSpeichern,
   kundenOverrideLesen,
   auswirkungsUebersicht,
@@ -85,6 +87,7 @@ const SCHLUESSEL_TEIL = /^[A-Za-z0-9_.-]{1,120}$/;
 const PROTOTYP_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
 
 const PFADE = new Set([
+  "/api/preisverwaltung/snapshot",
   "/api/preisverwaltung/uebersicht",
   "/api/preisverwaltung/versionen",
   "/api/preisverwaltung/versionen/status",
@@ -283,8 +286,26 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
   const methode = (req.method || "GET").toUpperCase();
 
   if (!PFADE.has(pfad)) return fehler(404, "NICHT_GEFUNDEN", "Gibt es nicht.");
-  if (methode !== "GET" && methode !== "POST") {
-    return methodenFehler("GET, POST");
+
+  /* ---------- 0. Öffentlicher Read-Only-Snapshot (§ 27 / L-P1-03, keine Authentifizierung, 0 Leaks) ---------- */
+  if (pfad === "/api/preisverwaltung/snapshot") {
+    if (methode !== "GET") return methodenFehler("GET");
+    try {
+      const store = deps.store || storeDefault();
+      const snapshotErg = await oeffentlichenSnapshotLesen(store);
+      return antwort({
+        ok: true,
+        quelle: snapshotErg.quelle,
+        buchungAktiv: false,
+        snapshot: { ...snapshotErg.snapshot, buchungAktiv: false },
+      });
+    } catch {
+      return fehler(503, "SNAPSHOT_NICHT_VERFUEGBAR", "Öffentlicher Preis-Snapshot derzeit nicht verfügbar.");
+    }
+  }
+
+  if (methode !== "GET" && methode !== "POST" && !(pfad === "/api/preisverwaltung/versionen" && methode === "PUT")) {
+    return methodenFehler(pfad === "/api/preisverwaltung/versionen" ? "POST, PUT" : "GET, POST");
   }
   if (methode !== "GET" && !herkunftErlaubt(req)) {
     return fehler(403, "HERKUNFT", "Diese Anfrage kommt nicht von der Anwendung.");
@@ -363,6 +384,7 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
     /* ---------- 1. Übersicht (alle 13 Bereiche / 7 Zustände / Historie) ---------- */
     if (pfad === "/api/preisverwaltung/uebersicht") {
       if (methode !== "GET") return methodenFehler("GET");
+      await preisCacheAusStoreLaden(store);
       const versionenMap = (await store.get(PREISVERWALTUNG_VERSIONEN_KEY, { type: "json" })) || {};
       const aktivInfo = (await store.get(PREISVERWALTUNG_AKTIV_KEY, { type: "json" })) || { versionId: AKTUELLE_PREISVERSION, geplant: [] };
       const entwuerfeErg = await preisverwaltungEntwuerfeLesen(store, { sitzung: s });
@@ -411,12 +433,31 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
       });
     }
 
-    /* ---------- 2. Neue Preisversion als Entwurf anlegen ---------- */
+    /* ---------- 2. Neue Preisversion als Entwurf anlegen (POST) oder Entwurf bearbeiten (PUT) ---------- */
     if (pfad === "/api/preisverwaltung/versionen") {
-      if (methode !== "POST") return methodenFehler("POST");
+      if (methode !== "POST" && methode !== "PUT") return methodenFehler("POST, PUT");
       if (!frisch(s)) return neuAnmelden();
       const { daten, fehlerAntwort } = await rumpfLesen(req);
       if (fehlerAntwort) return fehlerAntwort;
+
+      if (methode === "PUT") {
+        const versionId = sauberTeil(daten.versionId ?? daten.id, "");
+        if (!versionId) return fehler(422, "ID_UNGUELTIG", "Ungültige Versions-ID.");
+        const aenderungsgrund = daten.aenderungsgrund !== undefined ? sauberText(daten.aenderungsgrund, 500) : undefined;
+        if (aenderungsgrund === null) return fehler(422, "GRUND_UNGUELTIG", "Änderungsgrund enthält unzulässige Zeichen.");
+        const erg = await preisverwaltungSerialisiert(() => preisversionEntwurfAktualisieren(store, {
+          versionId,
+          daten: daten.daten,
+          gueltigAb: daten.gueltigAb,
+          gueltigBis: daten.gueltigBis,
+          aenderungsgrund,
+          sitzung: s,
+          jetzt,
+        }));
+        if (!erg.ok) return fehler(erg.status || 422, erg.code || "ENTWURF_FEHLER", erg.fehler);
+        await auditFn("schreiben", k, "ok", `preisversion-entwurf-edit:${versionId.slice(0, 40)}`, { rolle: "betreiber", weg: pfad });
+        return antwort({ ok: true, version: erg.version });
+      }
 
       const versionId = sauberTeil(daten.id, "");
       if (!versionId) return fehler(422, "ID_UNGUELTIG", "Ungültige Versions-ID.");
@@ -837,6 +878,7 @@ export default (req) => preisverwaltungBehandeln(req);
 
 export const config = {
   path: [
+    "/api/preisverwaltung/snapshot",
     "/api/preisverwaltung/uebersicht",
     "/api/preisverwaltung/versionen",
     "/api/preisverwaltung/versionen/status",

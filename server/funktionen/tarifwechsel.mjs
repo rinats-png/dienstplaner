@@ -47,6 +47,7 @@ import {
   automatischeHochstufungZumFolgemonat,
   rueckgangUnterGrenze,
 } from "../lib/preise.mjs";
+import { effektiverPreisAufloesen, kundenOverrideLesen, preisCacheAusStoreLaden } from "../lib/preisverwaltung.mjs";
 
 export const TARIFWECHSEL_ZUSTAND_KEY = "tarifwechsel:zustand";
 const RUMPF_MAX = 8192;
@@ -782,6 +783,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
         : (gespeichert && gespeichert.tarif) || (ziel.mandant && ziel.mandant.tarif) || "basis";
       if (!v.tarife.some((t) => t.id === tarifId)) return antwort({ fehler: `Unbekannter Tarif: ${tarifId}` }, 422);
 
+      await preisCacheAusStoreLaden(store);
       const opt = {
         versionId,
         stichtag,
@@ -791,12 +793,41 @@ export async function tarifwechselBehandeln(req, deps = {}) {
       const vorschau = tarifWechselVorschau(mandant, kzPr.kennzahlen, opt);
       const hochstufung = automatischeHochstufungZumFolgemonat(mandant, kzPr.kennzahlen, stichtag, opt);
       const rueckgang = rueckgangUnterGrenze(mandant, kzPr.kennzahlen, stichtag, opt);
+      let kundenOverride = null;
+      if (ziel.mandantId) {
+        try {
+          const ovRes = await kundenOverrideLesen(store, {
+            raum: schreibBestand,
+            mandantId: ziel.mandantId,
+            sitzung: s.rolle === "betreiber" ? s : { ...s, rolle, mandantId: ziel.mandantId },
+          });
+          if (ovRes.ok && ovRes.vertrag && ovRes.vertrag.aktuell) kundenOverride = ovRes.vertrag.aktuell;
+        } catch { /* fail-closed */ }
+      }
+      const effektiverPreis = effektiverPreisAufloesen({
+        versionId,
+        kundenOverride,
+        eingabe: {
+          tarif: tarifId,
+          planer: kzPr.kennzahlen.planer || 0,
+          standorte: kzPr.kennzahlen.standorte || 0,
+          aktiveMitarbeiter: kzPr.kennzahlen.aktiveMitarbeiter,
+          stichtag,
+        },
+      });
       return antwort({
         ok: true,
         stichtag,
         vorschau,
         hochstufung,
         rueckgang,
+        effektiverPreis: {
+          quelle: effektiverPreis.quelle,
+          gesamt: effektiverPreis.gesamt,
+          unveraenderlich: effektiverPreis.unveraenderlich,
+          ...("festpreisAngewendet" in effektiverPreis && effektiverPreis.festpreisAngewendet ? { festpreisAngewendet: true } : {}),
+          ...("overrideIgnoriert" in effektiverPreis && effektiverPreis.overrideIgnoriert ? { overrideIgnoriert: true } : {}),
+        },
         ...(kzPr.zuordnungsHinweis ? { zuordnungsHinweis: kzPr.zuordnungsHinweis } : {}),
       });
     }

@@ -77,6 +77,7 @@ import { preisankuendigungVorschau, unterauftragAnkuendigungen, UNTERAUFTRAG_ANK
 import { zahlungsTermine } from "../lib/zahlungsverzug.mjs";
 import { ANNAHME_HINWEIS, freigegebeneUnterlagen, annehmen, kuendigen, kuendigungZuruecknehmen, offeneKuendigung, annahmeLesen, annahmeSchreiben } from "../lib/vertragsannahme.mjs";
 import { selbstbuchungFreigegeben, buchungRechnen, buchungsAngebot, historieAnhaengen, historieLesen, historieSchreiben } from "../lib/selbstbuchung.mjs";
+import { kundenOverrideLesen, preisCacheAusStoreLaden } from "../lib/preisverwaltung.mjs";
 import { LOESCHREGELN, gesperrteArten } from "../lib/loeschregeln.mjs";
 import { planNachtragPruefen, nachtragFormFehler, nachtragsfeldSetzen, NACHTRAG_FELD } from "../lib/plan-nachtrag.mjs";
 import { nachtraegeKuerzen, anonymeKennungen } from "../lib/plan-nachtrag-daten.mjs";
@@ -5950,7 +5951,13 @@ async function behandeln(req, context, ctx) {
         if (!vS.ok || !hS.ok) return antwort({ fehler: "Die gespeicherten Vertragsdaten sind nicht lesbar. Nichts geändert.", code: "VERTRAG_UNGUELTIG" }, 503);
         if (mS.status !== "aktiv" || !vS.vertrag || vS.vertrag.status !== "aktiv")
           return antwort({ fehler: "Für diesen Betrieb ist kein laufender Vertrag erfasst.", code: "KEIN_LAUFENDER_VERTRAG" }, 409);
-        const kontextS = { heute: heuteBerlin(), von: String(s.name || "Leitung").replace(/[<>]/g, "").slice(0, 200), tarifwechsel: tarifwechselAn() };
+        await preisCacheAusStoreLaden(store);
+        let kundenOverrideS = null;
+        try {
+          const ovS = await kundenOverrideLesen(store, { raum: s.bestand, mandantId: betriebS, sitzung: { ...s, mandantId: betriebS } });
+          if (ovS.ok && ovS.vertrag && ovS.vertrag.aktuell) kundenOverrideS = ovS.vertrag.aktuell;
+        } catch { /* fail-closed */ }
+        const kontextS = { heute: heuteBerlin(), von: String(s.name || "Leitung").replace(/[<>]/g, "").slice(0, 200), tarifwechsel: tarifwechselAn(), kundenOverride: kundenOverrideS };
         const ansichtS = (m, kette) => ({ ...buchungsAngebot(m, kontextS),
           historie: kette.map(({ nr, art, am, zu, von, ab, preisAlt, preisNeu }) => ({ nr, art, am, zu, von, ab, preisAlt, preisNeu })) });
         if (!schreibtS) return antwort(ansichtS(mS, hS.kette));

@@ -11,12 +11,11 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { heuteBerlin } from "../lib/zeiterfassung.mjs";
 import {
   AKTUELLE_PREISVERSION,
-  PREISVERSIONEN,
   PREISVERSION_2027,
   datumGueltig,
   passenderTarif,
-  preisRechnen,
   preisversion,
+  preisversionBekannt,
   preisversionImMonat,
   tarifImMonat,
   tarifVon,
@@ -25,7 +24,14 @@ import {
 import { personAktivAm, planerEingabenFuerTarif } from "../lib/planer-zaehlung.mjs";
 import { CRYSTAL_DRUCK_CSP_STRENG, CRYSTAL_DRUCK_FONT, crystalLogoImg } from "../lib/crystal-druckmarke.mjs";
 import { angebotPDF } from "../lib/angebot-pdf.mjs";
-import { kundenOverrideSpeichern, kundenOverrideValidieren, preisverwaltungSerialisiert } from "../lib/preisverwaltung.mjs";
+import {
+  effektiverPreisAufloesen,
+  kundenOverrideLesen,
+  kundenOverrideSpeichern,
+  kundenOverrideValidieren,
+  preisCacheAusStoreLaden,
+  preisverwaltungSerialisiert,
+} from "../lib/preisverwaltung.mjs";
 
 /* ==========================================================================
    GROSSKUNDENVERWALTUNG, PREISLISTE, ANGEBOTSRECHNER, ANGEBOTE & WIEDERVORLAGEN
@@ -115,6 +121,8 @@ export const WIEDERVORLAGE_PRIORITAETEN = Object.freeze([
 
 const SCHLUESSEL_STATUS = "grosskunden:status";
 const SCHLUESSEL_VORGAENGE = "grosskunden:vorgaenge";
+/* Legacy-Altpfad (L-P2-02): bleibt ausschließlich für Großkunden-Sonderpositionsvorlagen
+   lese-/abwärtskompatibel erhalten. Kanonische Preise & Versionen liegen in `preisverwaltung:versionen` / `preisverwaltung:aktiv`. */
 const SCHLUESSEL_PREISLISTE = "grosskunden:preisliste";
 const SCHLUESSEL_ANGEBOTE = "grosskunden:angebote";
 const SCHLUESSEL_WIEDERVORLAGEN = "grosskunden:wiedervorlagen";
@@ -648,7 +656,7 @@ function konfigurationPruefen(eingabe, preislisteItems = []) {
     eingabe.preisversion !== undefined && eingabe.preisversion !== null && eingabe.preisversion !== ""
       ? String(eingabe.preisversion)
       : AKTUELLE_PREISVERSION;
-  if (!Object.hasOwn(PREISVERSIONEN, versionId)) {
+  if (!preisversionBekannt(versionId)) {
     return { ok: false, fehler: `Unbekannte Preisversion: ${versionId}.` };
   }
   const v = preisversion(versionId);
@@ -932,7 +940,7 @@ function konfigurationPruefen(eingabe, preislisteItems = []) {
  * keine Doppelberechnung klinik -> pflege, nicht kumulierbare Rabatte) plus explizite
  * Großkunden-Sonderpositionen.
  */
-export function angebotRechnen(konfiguration, preislisteItems = []) {
+export function angebotRechnen(konfiguration, preislisteItems = [], opts = {}) {
   const geprueft = konfigurationPruefen(konfiguration, preislisteItems);
   if (!geprueft.ok) return geprueft;
   const k = geprueft.konfiguration;
@@ -963,26 +971,38 @@ export function angebotRechnen(konfiguration, preislisteItems = []) {
     : (k.rabattArt === "keiner" ? 0 : k.individuellerRabattProzent);
   const effZahlweise = k.rabattArt === "keiner" ? "monat" : (k.rabattArt === "jahr" ? "jahr" : k.zahlweise);
 
-  const standard = preisRechnen(k.preisversion, {
-    tarif: k.tarif,
-    planer: k.planer,
-    betriebsleiter: k.betriebsleiter,
-    standortPersonen: k.standortPersonen,
-    ...(typeof k.aktiveMitarbeiter === "number" ? { aktiveMitarbeiter: k.aktiveMitarbeiter } : {}),
-    pakete: k.pakete,
-    ...(Array.isArray(k.inklusivPakete)
-      ? { inklusivPakete: k.inklusivPakete }
-      : (k.inklusivPaket ? { inklusivPaket: k.inklusivPaket } : {})),
-    ...(Array.isArray(k.addons) && k.addons.length ? { addons: k.addons } : {}),
-    ...(k.support ? { support: k.support } : {}),
-    intelligence: k.intelligence,
-    ...(typeof k.individuelleEinheiten === "number" ? { individuelleEinheiten: k.individuelleEinheiten } : {}),
-    creditPakete: k.creditPakete,
-    ...(Array.isArray(k.creditNachbuchungen) && k.creditNachbuchungen.length ? { creditNachbuchungen: k.creditNachbuchungen } : {}),
-    ...(einmaligeAusKatalog.length ? { einmalig: einmaligeAusKatalog } : {}),
-    zahlweise: effZahlweise,
-    individuellerRabattProzent: effRabattProzent,
-    ...(typeof k.manuellerFestpreis === "number" ? { override: { festpreis: k.manuellerFestpreis } } : {}),
+  const extOverride = opts && opts.kundenOverride && typeof opts.kundenOverride === "object" && !Array.isArray(opts.kundenOverride)
+    ? opts.kundenOverride
+    : null;
+  const effOverride = extOverride || typeof k.manuellerFestpreis === "number"
+    ? {
+        ...(extOverride || {}),
+        ...(typeof k.manuellerFestpreis === "number" ? { festpreis: k.manuellerFestpreis } : {}),
+      }
+    : null;
+  const standard = effektiverPreisAufloesen({
+    versionId: k.preisversion,
+    kundenOverride: effOverride,
+    eingabe: {
+      tarif: k.tarif,
+      planer: k.planer,
+      betriebsleiter: k.betriebsleiter,
+      standortPersonen: k.standortPersonen,
+      ...(typeof k.aktiveMitarbeiter === "number" ? { aktiveMitarbeiter: k.aktiveMitarbeiter } : {}),
+      pakete: k.pakete,
+      ...(Array.isArray(k.inklusivPakete)
+        ? { inklusivPakete: k.inklusivPakete }
+        : (k.inklusivPaket ? { inklusivPaket: k.inklusivPaket } : {})),
+      ...(Array.isArray(k.addons) && k.addons.length ? { addons: k.addons } : {}),
+      ...(k.support ? { support: k.support } : {}),
+      intelligence: k.intelligence,
+      ...(typeof k.individuelleEinheiten === "number" ? { individuelleEinheiten: k.individuelleEinheiten } : {}),
+      creditPakete: k.creditPakete,
+      ...(Array.isArray(k.creditNachbuchungen) && k.creditNachbuchungen.length ? { creditNachbuchungen: k.creditNachbuchungen } : {}),
+      ...(einmaligeAusKatalog.length ? { einmalig: einmaligeAusKatalog } : {}),
+      zahlweise: effZahlweise,
+      individuellerRabattProzent: effRabattProzent,
+    },
   });
 
   const doppelberechnungSchutz = [];
@@ -1648,6 +1668,9 @@ export async function grosskundenBehandeln(req, deps = {}) {
           kategorien: PREISLISTE_KATEGORIEN,
           items: datenListe.items,
           versionen: datenListe.versionen,
+          legacyHinweis: "Alt-Vorlagen für Großkunden-Sonderpositionen. Kanonische Preise & Versionen liegen unter /api/preisverwaltung/uebersicht.",
+          kanonischerPfad: "/api/preisverwaltung/uebersicht",
+          nurSonderpositionen: true,
         });
       }
 
@@ -1804,15 +1827,25 @@ export async function grosskundenBehandeln(req, deps = {}) {
       return antwort({ ok: true, eintrag, items, versionen });
     }
 
-    /* ---------- 4. Live-Angebotsrechner (ohne Persistenz) ---------- */
+    /* ---------- 4. Live-Angebotsrechner (ohne Persistenz, nutzt dynamischen Cache + optionalen Kunden-Override) ---------- */
     if (pfad === "/api/grosskunden/rechner") {
       if (methode !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
       const { daten, fehlerAntwort } = await rumpfLesen(req);
       if (fehlerAntwort) return fehlerAntwort;
+      await preisCacheAusStoreLaden(s);
       const preisliste = preislisteDatenNormalisieren(await jsonLesen(s, SCHLUESSEL_PREISLISTE, {}));
-      const erg = angebotRechnen(daten, preisliste.items);
+      let kundenOverride = null;
+      const rechnerMandantId = saubererText(daten.mandantId ?? "", 120, { erlaubtLeer: true });
+      const rechnerRaum = saubererText(daten.mandantRaum ?? sitzung.bestand, 120, { erlaubtLeer: false }) || sitzung.bestand;
+      if (rechnerMandantId && (!qaRaum || (rechnerRaum === qaRaum && mandantErlaubt(rechnerMandantId)))) {
+        try {
+          const ovRes = await kundenOverrideLesen(s, { raum: rechnerRaum, mandantId: rechnerMandantId, sitzung });
+          if (ovRes.ok && ovRes.vertrag && ovRes.vertrag.aktuell) kundenOverride = ovRes.vertrag.aktuell;
+        } catch { /* fail-closed: ohne gültiges Override bleibt Listenpreis */ }
+      }
+      const erg = angebotRechnen(daten, preisliste.items, { kundenOverride });
       if (!erg.ok) return fehler(422, "RECHNER_UNGUELTIG", erg.fehler);
-      return antwort({ ok: true, konfiguration: erg.konfiguration, berechnung: erg.berechnung });
+      return antwort({ ok: true, konfiguration: erg.konfiguration, berechnung: erg.berechnung, hatOverride: Boolean(kundenOverride) });
     }
 
     /* ---------- 5. Angebote (CRUD + Lebenszyklus) ---------- */
@@ -2173,7 +2206,7 @@ export async function grosskundenBehandeln(req, deps = {}) {
         }
 
         const k = ang.konfiguration || {};
-        const vId = typeof k.preisversion === "string" && Object.hasOwn(PREISVERSIONEN, k.preisversion)
+        const vId = typeof k.preisversion === "string" && preisversionBekannt(k.preisversion)
           ? k.preisversion
           : AKTUELLE_PREISVERSION;
         const vKat = preisversion(vId);

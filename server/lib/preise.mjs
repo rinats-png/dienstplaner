@@ -413,10 +413,144 @@ export const PREISVERSIONEN = tief({
   },
 });
 
+/* --------------------------------------------------------------------------
+   DYNAMISCHER IN-MEMORY-PREISCACHE (P27-5 / L-P1-03)
+
+   Browser-sicher (keine node:*-Imports): hält validierte, bereits aktive oder
+   abgelöste Store-Preisversionen aus `preisverwaltung:versionen` /
+   `preisverwaltung:aktiv`. Hardcodierte historische Code-Versionen in
+   `PREISVERSIONEN` sind unveränderlich und werden NIEMALS überschrieben.
+   Ohne aktive Store-Version bleibt der Rückfall byte-identisch bei
+   `AKTUELLE_PREISVERSION` ("2026-12-21").
+   -------------------------------------------------------------------------- */
+const DYNAMISCHE_PREISVERSIONEN = new Map();
+let DYNAMISCHE_AKTIVE_VERSION = null;
+let DYNAMISCHER_CACHE_STAND = { aktualisiertAm: null, quelle: "code", anzahl: 0 };
+
+const CACHE_PROTOTYP_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
+function objektHatPrototypSchluessel(wert) {
+  if (!wert || typeof wert !== "object") return false;
+  const stapel = [wert];
+  while (stapel.length) {
+    const x = stapel.pop();
+    if (Array.isArray(x)) {
+      for (const el of x) if (el && typeof el === "object") stapel.push(el);
+    } else {
+      for (const k of Object.keys(x)) {
+        if (CACHE_PROTOTYP_SCHLUESSEL.has(k)) return true;
+        const v = x[k];
+        if (v && typeof v === "object") stapel.push(v);
+      }
+    }
+  }
+  return false;
+}
+
+function dynamischeVersionValidieren(versionId, daten, gueltigAb = null) {
+  if (typeof versionId !== "string" || !versionId.trim() || versionId.length > 64) return null;
+  if (CACHE_PROTOTYP_SCHLUESSEL.has(versionId) || Object.hasOwn(PREISVERSIONEN, versionId)) return null;
+  if (!daten || typeof daten !== "object" || Array.isArray(daten) || objektHatPrototypSchluessel(daten)) return null;
+  if (!Array.isArray(daten.tarife) || daten.tarife.length === 0) return null;
+  for (const t of daten.tarife) {
+    if (!t || typeof t !== "object" || typeof t.id !== "string" || !t.id.trim() || typeof t.name !== "string" || !t.name.trim()) return null;
+    if (typeof t.grund !== "number" || !Number.isFinite(t.grund) || t.grund <= 0) return null;
+  }
+  if (!daten.pakete || typeof daten.pakete !== "object" || Array.isArray(daten.pakete)) return null;
+  for (const [pid, preis] of Object.entries(daten.pakete)) {
+    if (CACHE_PROTOTYP_SCHLUESSEL.has(pid) || typeof preis !== "number" || !Number.isFinite(preis) || preis < 0) return null;
+  }
+  if (daten.zusatzPlaner !== undefined && (typeof daten.zusatzPlaner !== "number" || !Number.isFinite(daten.zusatzPlaner) || daten.zusatzPlaner < 0)) {
+    return null;
+  }
+  if (daten.intelligence !== undefined) {
+    if (!Array.isArray(daten.intelligence)) return null;
+    for (const it of daten.intelligence) {
+      if (!it || typeof it !== "object" || typeof it.id !== "string" || typeof it.preis !== "number" || !Number.isFinite(it.preis) || it.preis < 0) return null;
+    }
+  }
+  let klon;
+  try {
+    klon = JSON.parse(JSON.stringify(daten));
+  } catch {
+    return null;
+  }
+  klon.id = versionId;
+  if (typeof gueltigAb === "string" && gueltigAb) klon.gueltigAb = gueltigAb;
+  if (!klon.paketEnthaelt || typeof klon.paketEnthaelt !== "object" || Array.isArray(klon.paketEnthaelt)) klon.paketEnthaelt = {};
+  if (!Array.isArray(klon.standortStaffel)) klon.standortStaffel = [];
+  if (!Array.isArray(klon.intelligence)) klon.intelligence = [];
+  if (!klon.individuellAb || typeof klon.individuellAb !== "object" || Array.isArray(klon.individuellAb)) klon.individuellAb = {};
+  if (!klon.rabatte || typeof klon.rabatte !== "object" || Array.isArray(klon.rabatte)) {
+    klon.rabatte = { jahresvorauszahlungProzent: 0, pilot: null, kumulierbar: false };
+  }
+  if (typeof klon.zusatzPlaner !== "number") klon.zusatzPlaner = PREISVERSIONEN[AKTUELLE_PREISVERSION].zusatzPlaner;
+  /* Sicherheit: Gate fuer Priority-Support bleibt im dynamischen Cache geschlossen, sofern nicht explizit freigegeben. */
+  return tief(klon);
+}
+
+/** Aktualisiert den validierten In-Memory-Preiscache atomar aus Store-Daten (nur Status "aktiv" oder "abgeloest"). */
+export function preisCacheAktualisieren({ versionen = null, aktivVersionId = null, aktualisiertAm = null } = {}) {
+  const neueMap = new Map();
+  if (versionen && typeof versionen === "object" && !Array.isArray(versionen)) {
+    for (const [vid, eintrag] of Object.entries(versionen)) {
+      if (!eintrag || typeof eintrag !== "object" || Array.isArray(eintrag)) continue;
+      if (eintrag.status !== "aktiv" && eintrag.status !== "abgeloest") continue;
+      const validiert = dynamischeVersionValidieren(vid, eintrag.daten, eintrag.gueltigAb);
+      if (validiert) neueMap.set(vid, validiert);
+    }
+  }
+  const aktivKandidat = typeof aktivVersionId === "string" && aktivVersionId.trim() ? aktivVersionId.trim() : null;
+  const aktivGueltig = aktivKandidat && (Object.hasOwn(PREISVERSIONEN, aktivKandidat) || neueMap.has(aktivKandidat))
+    ? aktivKandidat
+    : null;
+  DYNAMISCHE_PREISVERSIONEN.clear();
+  for (const [k, v] of neueMap.entries()) DYNAMISCHE_PREISVERSIONEN.set(k, v);
+  DYNAMISCHE_AKTIVE_VERSION = aktivGueltig;
+  DYNAMISCHER_CACHE_STAND = {
+    aktualisiertAm: typeof aktualisiertAm === "string" ? aktualisiertAm : new Date().toISOString(),
+    quelle: aktivGueltig ? "store" : (neueMap.size > 0 ? "store_partial" : "code"),
+    anzahl: neueMap.size,
+  };
+  return {
+    ok: true,
+    anzahl: DYNAMISCHE_PREISVERSIONEN.size,
+    aktivVersionId: DYNAMISCHE_AKTIVE_VERSION || AKTUELLE_PREISVERSION,
+    quelle: DYNAMISCHER_CACHE_STAND.quelle,
+  };
+}
+
+/** Verwirft den In-Memory-Preiscache explizit (z. B. nach Schreibzugriff / Rollback). */
+export function preisCacheInvalidieren() {
+  DYNAMISCHE_PREISVERSIONEN.clear();
+  DYNAMISCHE_AKTIVE_VERSION = null;
+  DYNAMISCHER_CACHE_STAND = { aktualisiertAm: null, quelle: "code", anzahl: 0 };
+}
+
+/** Liefert Diagnose-Metadaten zum aktuellen Preiscache-Zustand (ohne vertrauliche Inhalte). */
+export function preisCacheStand() {
+  return {
+    ...DYNAMISCHER_CACHE_STAND,
+    aktivVersionId: DYNAMISCHE_AKTIVE_VERSION || AKTUELLE_PREISVERSION,
+    dynamischeIds: [...DYNAMISCHE_PREISVERSIONEN.keys()],
+  };
+}
+
+/** Aktive Preisversion (dynamisch aus Cache, sonst byte-identisch `AKTUELLE_PREISVERSION`). */
+export function aktivePreisversionId() {
+  return DYNAMISCHE_AKTIVE_VERSION || AKTUELLE_PREISVERSION;
+}
+
+/** Prüft, ob eine Preisversion als Code- oder validierte dynamische Cache-Version bekannt ist. */
+export function preisversionBekannt(id) {
+  return typeof id === "string" && (Object.hasOwn(PREISVERSIONEN, id) || DYNAMISCHE_PREISVERSIONEN.has(id));
+}
+
 /** Eine Preisversion; eine unbekannte ist ein Programmfehler (wirft). */
 export function preisversion(id) {
-  if (typeof id !== "string" || !Object.hasOwn(PREISVERSIONEN, id)) throw new Error(`Unbekannte Preisversion: ${id}`);
-  return PREISVERSIONEN[id];
+  if (typeof id !== "string") throw new Error(`Unbekannte Preisversion: ${id}`);
+  if (Object.hasOwn(PREISVERSIONEN, id)) return PREISVERSIONEN[id];
+  if (DYNAMISCHE_PREISVERSIONEN.has(id)) return DYNAMISCHE_PREISVERSIONEN.get(id);
+  throw new Error(`Unbekannte Preisversion: ${id}`);
 }
 
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
@@ -431,7 +565,7 @@ export function datumGueltig(tag, heute) {
   return typeof heute !== "string" || tag <= heute;
 }
 
-const versionGueltig = (v) => typeof v === "string" && Object.hasOwn(PREISVERSIONEN, v);
+const versionGueltig = (v) => preisversionBekannt(v);
 const zustimmungGueltig = (z) => !!z && typeof z === "object" && typeof z.von === "string" && z.von.trim() !== ""
   && datumGueltig(z.datum) && versionGueltig(z.von_version) && versionGueltig(z.zu_version);
 
@@ -446,7 +580,7 @@ const zustimmungGueltig = (z) => !!z && typeof z === "object" && typeof z.von ==
  * @param {any} m Betrieb oder null @param {string} [monat]
  */
 export function preisversionFuer(m, monat) {
-  if (!m || typeof m !== "object") return AKTUELLE_PREISVERSION;
+  if (!m || typeof m !== "object") return aktivePreisversionId();
   const heute = versionGueltig(m.preisversion) ? m.preisversion : ALTE_PREISVERSION;
   if (typeof monat !== "string" || !MONAT.test(monat)) return heute;
   const wechsel = (Array.isArray(m.preisversionZustimmungen) ? m.preisversionZustimmungen : []).filter(zustimmungGueltig)
@@ -905,14 +1039,28 @@ export function enthaltendePaketeImMonat(v, gebucht, { inklusive = 0, berechenba
   return ergebnis;
 }
 
+/** Prüft, ob ein Kunden-Override zum angegebenen Stichtag gültig ist (ohne gültigen Stichtag: kompatibel aktiv). */
+export function overrideImZeitraum(override, stichtag) {
+  if (!override || typeof override !== "object" || Array.isArray(override)) return false;
+  if (!datumGueltig(stichtag)) return true;
+  if (datumGueltig(override.gueltigAb) && stichtag < override.gueltigAb) return false;
+  if (datumGueltig(override.gueltigBis) && stichtag > override.gueltigBis) return false;
+  return true;
+}
+
 /**
  * Die zulässigen Rabatte eines Monats (Betreiberbeschluss 11.12.2026 Nr. 58): Jahresvorauszahlung, Pilotrabatt und ein
  * individuell vereinbarter Nachlass. Sie werden NIE kombiniert; der Aufrufer nimmt den höchsten.
  */
-function rabattKandidaten(v, e) {
+function rabattKandidaten(v, e, ovAktiv = null) {
   const rb = v.rabatte;
   const k = [];
-  if (e.zahlweise === "jahr" && rb.jahresvorauszahlungProzent) k.push({ art: "jahresvorauszahlung", prozent: rb.jahresvorauszahlungProzent });
+  const ovJahres = ovAktiv && typeof ovAktiv.jahresrabattProzent === "number" && Number.isFinite(ovAktiv.jahresrabattProzent)
+    && ovAktiv.jahresrabattProzent >= 0 && ovAktiv.jahresrabattProzent <= 100
+    ? ovAktiv.jahresrabattProzent
+    : null;
+  const jahresProzent = ovJahres !== null ? ovJahres : rb.jahresvorauszahlungProzent;
+  if (e.zahlweise === "jahr" && jahresProzent) k.push({ art: "jahresvorauszahlung", prozent: jahresProzent });
   const pr = e.pilotrabatt;
   if (rb.pilot && pr && TAG.test(String(pr.seit)) && pilotrabattZulaessig(pr.nummer, v)) {
     /* W14 M-1: ohne gültigen Stichtag kein Pilotrabatt — sonst gälte er lebenslang. */
@@ -928,8 +1076,8 @@ function rabattKandidaten(v, e) {
   }
   const ind = Number(e.individuellerRabattProzent);
   if (Number.isFinite(ind) && ind > 0) k.push({ art: "individuell", prozent: Math.min(100, runde(ind)) });
-  const ovR = e.override && typeof e.override === "object" && !Array.isArray(e.override)
-    ? Number(e.override.rabattProzent ?? e.override.sonderrabattProzent)
+  const ovR = ovAktiv
+    ? Number(ovAktiv.rabattProzent ?? ovAktiv.sonderrabattProzent)
     : NaN;
   if (Number.isFinite(ovR) && ovR > 0) k.push({ art: "individuell", prozent: Math.min(100, runde(ovR)) });
   return k;
@@ -943,7 +1091,8 @@ function rabattKandidaten(v, e) {
  * @param {{ tarif: string, planer: number, betriebsleiter?: number, standortPersonen?: number[], standorte?: number, aktiveMitarbeiter?: number|null, pakete?: string[], inklusivPaket?: string, inklusivPakete?: string[],
  *   addons?: string[], support?: string|null, intelligence?: string|null, creditPakete?: number,
  *   creditNachbuchungen?: Array<{ id: string, menge: number }>, individuelleEinheiten?: number|null,
- *   einmalig?: Array<{ art?: string, id?: string, text?: string, betrag: number }>,
+ *   einmalig?: Array<{ art?: string, id?: string, text?: string, betrag: number, menge?: number, einheit?: string }>,
+ *   einmaligeOverrideEinbeziehen?: boolean, istFreimonat?: boolean, vertragsmonat?: number,
  *   zahlweise?: "monat"|"jahr", pilotrabatt?: { seit: string, nummer: number }|null,
  *   individuellerRabattProzent?: number, stichtag?: string, berechenbar?: (paketId: string) => boolean,
  *   testbetrieb?: boolean, bestandsschutz?: boolean, override?: Record<string, any>|null }} e
@@ -957,7 +1106,10 @@ export function preisRechnen(versionId, e) {
   const v = preisversion(versionId);
   const t = tarifVon(v, e && e.tarif);
   if (!t) throw new Error(`Unbekannter Tarif: ${e && e.tarif}`);
-  const ov = e && e.override && typeof e.override === "object" && !Array.isArray(e.override) ? e.override : null;
+  const ovRoh = e && e.override && typeof e.override === "object" && !Array.isArray(e.override) ? e.override : null;
+  const ovAktiv = ovRoh && overrideImZeitraum(ovRoh, e.stichtag);
+  const ov = ovAktiv ? ovRoh : null;
+  const ovIgnoriert = Boolean(ovRoh && !ovAktiv);
   const zahlOder = (x, fallback) => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : fallback);
   const gebucht = [...new Set(e.pakete || [])];
   for (const id of gebucht) if (!Object.hasOwn(v.pakete, id)) throw new Error(`Unbekanntes Paket: ${id}`);
@@ -1049,10 +1201,21 @@ export function preisRechnen(versionId, e) {
       }
     }
   }
-  if (e.support && Array.isArray(v.support)) {
-    const sup = v.support.find((s) => s.id === e.support);
-    if (sup && typeof sup.preis === "number" && sup.preis > 0) {
-      posten.push({ art: "support", id: sup.id, text: `Support ${sup.name}`, betrag: sup.preis });
+  const effSupportId = e.support !== undefined && e.support !== null && e.support !== ""
+    ? e.support
+    : (ov && typeof ov.supportPaket === "string" && ov.supportPaket ? ov.supportPaket : null);
+  const supportAusOverride = !(e.support !== undefined && e.support !== null && e.support !== "") && Boolean(ov && ov.supportPaket);
+  if (effSupportId && Array.isArray(v.support)) {
+    const sup = v.support.find((s) => s.id === effSupportId);
+    /* Sicherheit: Ein Override darf das geschlossene Priority-Support-Gate (aktiv === false) nicht umgehen. */
+    if (sup && !(supportAusOverride && sup.aktiv === false)) {
+      const ovSupportPreis = ov && typeof ov.supportPreis === "number" && Number.isFinite(ov.supportPreis) && ov.supportPreis >= 0
+        ? ov.supportPreis
+        : null;
+      const effSupPreis = ovSupportPreis !== null ? ovSupportPreis : sup.preis;
+      if (typeof effSupPreis === "number" && (effSupPreis > 0 || ovSupportPreis !== null)) {
+        posten.push({ art: "support", id: sup.id, text: `Support ${sup.name}`, betrag: runde(effSupPreis) });
+      }
     }
   }
 
@@ -1074,28 +1237,85 @@ export function preisRechnen(versionId, e) {
     credits: creditPakete * v.creditZusatzpaket.credits, betrag: runde(creditPakete * v.creditZusatzpaket.preis) });
   if (nachbuchungenEingabe.length) {
     const katalog = Array.isArray(v.creditNachbuchungen) ? v.creditNachbuchungen : [];
+    const ovNbPreise = ov && ov.kiNachbuchungPreise && typeof ov.kiNachbuchungPreise === "object" && !Array.isArray(ov.kiNachbuchungPreise)
+      ? ov.kiNachbuchungPreise
+      : null;
     for (const nb of nachbuchungenEingabe) {
       if (!nb || typeof nb !== "object") continue;
       const eintrag = katalog.find((x) => x.id === nb.id);
       if (!eintrag) throw new Error(`Unbekannte KI-Nachbuchung: ${String(nb.id)}`);
       const menge = Math.max(0, Math.round(Number(nb.menge) || 0));
       if (!menge) continue;
+      const einzelPreis = ovNbPreise && Object.hasOwn(ovNbPreise, eintrag.id)
+        && typeof ovNbPreise[eintrag.id] === "number" && Number.isFinite(ovNbPreise[eintrag.id]) && ovNbPreise[eintrag.id] >= 0
+        ? ovNbPreise[eintrag.id]
+        : eintrag.preis;
       posten.push({
         art: "creditNachbuchung",
         id: eintrag.id,
         text: `KI-Nachbuchung ${eintrag.einheiten} Einheiten`,
         menge,
-        einzel: eintrag.preis,
+        einzel: einzelPreis,
         credits: menge * eintrag.credits,
-        betrag: runde(menge * eintrag.preis),
+        betrag: runde(menge * einzelPreis),
       });
     }
   }
   if (Array.isArray(e.einmalig)) {
+    const ovEinr = ov && typeof ov.einrichtungsgebuehr === "number" && Number.isFinite(ov.einrichtungsgebuehr) && ov.einrichtungsgebuehr >= 0
+      ? runde(ov.einrichtungsgebuehr)
+      : null;
+    const ovMigr = ov && typeof ov.migrationskosten === "number" && Number.isFinite(ov.migrationskosten) && ov.migrationskosten >= 0
+      ? runde(ov.migrationskosten)
+      : null;
+    const ovStd = ov && ov.stundensaetze && typeof ov.stundensaetze === "object" && !Array.isArray(ov.stundensaetze)
+      ? ov.stundensaetze
+      : null;
     for (const ein of e.einmalig) {
       if (!ein || typeof ein !== "object" || typeof ein.betrag !== "number" || !Number.isFinite(ein.betrag) || ein.betrag < 0) continue;
       const art = ["einrichtung", "migration", "services"].includes(ein.art) ? ein.art : "services";
-      posten.push({ art, id: ein.id || art, text: ein.text || art, betrag: runde(ein.betrag), einmalig: true });
+      let effBetrag = runde(ein.betrag);
+      if (art === "einrichtung" && ovEinr !== null) {
+        effBetrag = ovEinr;
+      } else if (art === "migration" && ovMigr !== null) {
+        effBetrag = ovMigr;
+      } else if (art === "services" && ovStd && ein.id && Object.hasOwn(ovStd, ein.id)
+        && typeof ovStd[ein.id] === "number" && Number.isFinite(ovStd[ein.id]) && ovStd[ein.id] >= 0) {
+        const menge = typeof ein.menge === "number" && Number.isFinite(ein.menge) && ein.menge > 0 ? ein.menge : 1;
+        effBetrag = runde(ovStd[ein.id] * menge);
+      }
+      posten.push({ art, id: ein.id || art, text: ein.text || art, betrag: effBetrag, einmalig: true });
+    }
+  }
+  if (ov && Array.isArray(ov.wiederkehrendeLeistungen) && ov.wiederkehrendeLeistungen.length) {
+    for (const pos of ov.wiederkehrendeLeistungen) {
+      if (!pos || typeof pos !== "object" || typeof pos.betrag !== "number" || !Number.isFinite(pos.betrag) || pos.betrag < 0) continue;
+      if (pos.id && posten.some((p) => p.id === pos.id)) continue;
+      const menge = typeof pos.menge === "number" && Number.isFinite(pos.menge) && pos.menge > 0 ? pos.menge : 1;
+      posten.push({
+        art: "sonderposition",
+        ...(pos.id ? { id: pos.id } : {}),
+        text: pos.text || "Sonderleistung",
+        menge,
+        einzel: runde(pos.betrag),
+        betrag: runde(pos.betrag * menge),
+      });
+    }
+  }
+  if (e.einmaligeOverrideEinbeziehen === true && ov && Array.isArray(ov.einmaligeLeistungen) && ov.einmaligeLeistungen.length) {
+    for (const pos of ov.einmaligeLeistungen) {
+      if (!pos || typeof pos !== "object" || typeof pos.betrag !== "number" || !Number.isFinite(pos.betrag) || pos.betrag < 0) continue;
+      if (pos.id && posten.some((p) => p.id === pos.id)) continue;
+      const menge = typeof pos.menge === "number" && Number.isFinite(pos.menge) && pos.menge > 0 ? pos.menge : 1;
+      posten.push({
+        art: "services",
+        ...(pos.id ? { id: pos.id } : {}),
+        text: pos.text || "Einmalige Sonderleistung",
+        menge,
+        einzel: runde(pos.betrag),
+        betrag: runde(pos.betrag * menge),
+        einmalig: true,
+      });
     }
   }
 
@@ -1115,7 +1335,7 @@ export function preisRechnen(versionId, e) {
   const zwischensumme = zwischensummeCent / 100;
 
   /* Rabatte (P-6, Beschluss 11.12.2026 Nr. 58/59, PREISARCHITEKTUR 2027 § 23): nicht kumulierbar — es gilt der höchste; er wirkt nur auf rabattfähige Posten. */
-  const kandidaten = rabattKandidaten(v, e).sort((a, b) => b.prozent - a.prozent);
+  const kandidaten = rabattKandidaten(v, e, ov).sort((a, b) => b.prozent - a.prozent);
   const basisCent = posten.filter((p) => rabattfaehig(v, p.art)).reduce((a, p) => a + zuCent(p.betrag), 0);
   const basis = basisCent / 100;
   const rabattCent = kandidaten.length ? Math.round(basisCent * kandidaten[0].prozent / 100) : 0;
@@ -1138,13 +1358,14 @@ export function preisRechnen(versionId, e) {
   /* Nicht rabattfähige Posten (Intelligence, Zusatzcredits, Nachbuchungen, Einmaliges): bleiben auch neben einem Sonderpreis bestehen (Beschluss Nr. 56/60). */
   const festbetragCent = posten.filter((p) => !rabattfaehig(v, p.art)).reduce((a, p) => a + zuCent(p.betrag), 0);
   const festbetrag = festbetragCent / 100;
-  const festpreisImZeitraum = !datumGueltig(e.stichtag)
-    || ((!datumGueltig(ov?.gueltigAb) || e.stichtag >= ov.gueltigAb)
-      && (!datumGueltig(ov?.gueltigBis) || e.stichtag <= ov.gueltigBis));
-  const festpreisGesetzt = ov && typeof ov.festpreis === "number" && Number.isFinite(ov.festpreis) && ov.festpreis >= 0 && festpreisImZeitraum;
+  const festpreisGesetzt = Boolean(ov && typeof ov.festpreis === "number" && Number.isFinite(ov.festpreis) && ov.festpreis >= 0);
   const kostenlosesKonto = Boolean(ov && ov.kostenlosesKonto === true);
+  const freimonatAngewendet = Boolean(
+    ov && typeof ov.freimonate === "number" && Number.isInteger(ov.freimonate) && ov.freimonate > 0
+    && (e.istFreimonat === true || (Number.isInteger(e.vertragsmonat) && e.vertragsmonat >= 1 && e.vertragsmonat <= ov.freimonate)),
+  );
   let gesamtCent = Math.max(0, zwischensummeCent - rabattCent);
-  if (e.testbetrieb || kostenlosesKonto) gesamtCent = 0;
+  if (e.testbetrieb || kostenlosesKonto || freimonatAngewendet) gesamtCent = 0;
   else if (festpreisGesetzt) gesamtCent = zuCent(ov.festpreis) + festbetragCent;
   const gesamt = gesamtCent / 100;
   return {
@@ -1159,6 +1380,9 @@ export function preisRechnen(versionId, e) {
     testbetrieb: !!e.testbetrieb,
     ...(festpreisGesetzt ? { festpreisAngewendet: true } : {}),
     ...(kostenlosesKonto ? { kostenlosesKonto: true } : {}),
+    ...(freimonatAngewendet ? { freimonatAngewendet: true } : {}),
+    ...(ov && typeof ov.freimonate === "number" ? { freimonate: ov.freimonate } : {}),
+    ...(ovIgnoriert ? { overrideIgnoriert: true } : {}),
     ...(ov && typeof ov.maxMitarbeiter === "number" ? { effektiveMaxMitarbeiter: ov.maxMitarbeiter } : {}),
   };
 }
@@ -1316,7 +1540,9 @@ export function websitePreise(freigabeOrVersion = FREIGABE_STAND, maybeFreigabeO
   const stufe = stufeOder(freigabe.grundtarife);
   const block = (inhalt) => mitStufe(stufe, inhalt);
 
-  if (versionId === PREISVERSION_2027) {
+  const ist2027Schema = versionId === PREISVERSION_2027
+    || Boolean(v.paketKategorien && v.addons && Array.isArray(v.creditNachbuchungen) && Array.isArray(v.intelligenceWarnstufen));
+  if (ist2027Schema) {
     const standardTarife = v.tarife
       .filter((t) => t.id !== "individual")
       .map((t) => ({

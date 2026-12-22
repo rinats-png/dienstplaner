@@ -22,8 +22,13 @@ import {
   AKTUELLE_PREISVERSION,
   PREISVERSIONEN,
   PREISVERSION_2027,
+  aktivePreisversionId,
   datumGueltig,
+  overrideImZeitraum,
+  preisCacheAktualisieren,
+  preisCacheInvalidieren,
   preisRechnen,
+  preisversionBekannt,
   websitePreise,
   zuCent,
 } from "./preise.mjs";
@@ -121,6 +126,90 @@ export const KUNDEN_OVERRIDE_FELDER = Object.freeze([
   "begruendung",
   "rabattProzent",
 ]);
+
+/**
+ * Klassifizierung aller 42 `KUNDEN_OVERRIDE_FELDER` (L-P2-03 — keine toten Felder):
+ *   - RECHEN: direkt in `preisRechnen()` angewendet (gated durch `gueltigAb`/`gueltigBis` vs. `stichtag`)
+ *   - BEDINGT: greifen nur im passenden Kontext (`einrichtung`/`migration`/`services`-Position, Freimonat)
+ *   - METADATEN: reine Vertrags-/Steuerungs-/Audit-Angaben (Wachstumsschutz, Laufzeit, Anzeige, Begründung)
+ */
+export const KUNDEN_OVERRIDE_RECHEN_FELDER = Object.freeze([
+  "tarifName", "grundpreis", "maxMitarbeiter", "standorteInklusive", "planerInklusive",
+  "betriebsleiterInklusive", "paketeInklusive", "inklusivAuswahl", "paketPreise",
+  "zusatzStandort", "zusatzPlaner", "zusatzBetriebsleiter", "intelligenceGrundpreis",
+  "kiKontingent", "kiNachbuchungPreise", "kostenfreieKiEinheiten", "supportPaket",
+  "supportPreis", "jahresrabattProzent", "sonderrabattProzent", "rabattProzent",
+  "kostenloseLeistungen", "kostenlosesKonto", "wiederkehrendeLeistungen",
+  "festpreis", "gueltigAb", "gueltigBis",
+]);
+export const KUNDEN_OVERRIDE_BEDINGT_FELDER = Object.freeze([
+  "einrichtungsgebuehr",    // wirkt auf `einmalig`-Posten mit art === "einrichtung"
+  "migrationskosten",       // wirkt auf `einmalig`-Posten mit art === "migration"
+  "stundensaetze",          // wirkt auf `einmalig`-Posten mit art === "services" und passender id
+  "freimonate",             // wirkt bei istFreimonat === true oder vertragsmonat <= freimonate
+  "einmaligeLeistungen",    // wirkt nur bei einmaligeOverrideEinbeziehen === true (nie Monats-Wiederholung)
+]);
+export const KUNDEN_OVERRIDE_METADATEN_FELDER = Object.freeze([
+  "vertragsbezeichnung",    // Vertragslabel / Anzeige
+  "intelligenceUmfang",     // Vertragsbeschreibung KI-Leistungsumfang
+  "testTage",               // Onboarding-/Testphasendauer
+  "wachstumsschutzTage",    // Wachstumsschutz-Steuerung (server/lib/wachstumsschutz.mjs)
+  "toleranzProzent",        // Wachstumsschutz-Toleranz (server/lib/wachstumsschutz.mjs)
+  "abrechnungsintervall",   // Fakturierungszyklus
+  "vertragslaufzeit",       // Vertragsdauer-Angabe
+  "kuendigungsfrist",       // Kündigungsfrist-Angabe
+  "funktionsumfang",        // Vertragliche Funktions-Flags (umgehen NIE Sicherheitsregeln)
+  "begruendung",            // Pflicht-Prüfvermerk für Audit/Historie
+]);
+
+const PREISCACHE_TTL_MS = 30_000;
+let letzterCacheStore = null;
+let letzterCacheZeit = 0;
+
+function cacheZuruecksetzen() {
+  preisCacheInvalidieren();
+  letzterCacheStore = null;
+  letzterCacheZeit = 0;
+}
+
+/**
+ * Lädt `preisverwaltung:versionen` / `preisverwaltung:aktiv` in den validierten
+ * In-Memory-Cache von `server/lib/preise.mjs` (store-spezifisch & TTL-gepuffert,
+ * Fail-Closed auf Code-Versionen).
+ */
+export async function preisCacheAusStoreLaden(store, { force = false, jetztMs = Date.now() } = {}) {
+  if (!store || typeof store.get !== "function") {
+    cacheZuruecksetzen();
+    return { ok: true, quelle: "code", aktivVersionId: AKTUELLE_PREISVERSION, anzahl: 0 };
+  }
+  if (!force && letzterCacheStore === store && jetztMs - letzterCacheZeit < PREISCACHE_TTL_MS) {
+    return { ok: true, quelle: "cache", aktivVersionId: aktivePreisversionId() };
+  }
+  try {
+    const versionen = await store.get(PREISVERWALTUNG_VERSIONEN_KEY, { type: "json" });
+    const aktivInfo = await store.get(PREISVERWALTUNG_AKTIV_KEY, { type: "json" });
+    if ((versionen === null || versionen === undefined) && (aktivInfo === null || aktivInfo === undefined)) {
+      cacheZuruecksetzen();
+      letzterCacheStore = store;
+      letzterCacheZeit = jetztMs;
+      return { ok: true, quelle: "code", aktivVersionId: AKTUELLE_PREISVERSION, anzahl: 0 };
+    }
+    const aktivVersionId = aktivInfo && typeof aktivInfo === "object" && !Array.isArray(aktivInfo) && typeof aktivInfo.versionId === "string"
+      ? aktivInfo.versionId
+      : null;
+    const erg = preisCacheAktualisieren({
+      versionen: versionen && typeof versionen === "object" && !Array.isArray(versionen) ? versionen : null,
+      aktivVersionId,
+      aktualisiertAm: new Date(jetztMs).toISOString(),
+    });
+    letzterCacheStore = store;
+    letzterCacheZeit = jetztMs;
+    return erg;
+  } catch {
+    cacheZuruecksetzen();
+    return { ok: false, quelle: "code", aktivVersionId: AKTUELLE_PREISVERSION, anzahl: 0 };
+  }
+}
 
 /** Unveränderliche Sicherheitsinvariante (§ 25): Kein Override darf Sicherheit umgehen! */
 export const overrideDarfSicherheitUmgehen = false;
@@ -423,6 +512,82 @@ export async function preisversionEntwurfErstellen(store, {
   return { ok: true, version: eintrag };
 }
 
+function preisdatenStrukturPruefen(daten) {
+  if (!istObjekt(daten) || hatVerbotenenSchluessel(daten)) return "Ungültige Preisdaten.";
+  if (!Array.isArray(daten.tarife) || daten.tarife.length === 0) return "Preisdaten benötigen nicht-leere tarife[].";
+  for (const t of daten.tarife) {
+    if (!istObjekt(t) || typeof t.id !== "string" || !t.id.trim() || typeof t.name !== "string" || !t.name.trim()) {
+      return "Jeder Tarif benötigt id und name.";
+    }
+    if (typeof t.grund !== "number" || !Number.isFinite(t.grund) || t.grund <= 0) {
+      return `Tarif ${t.id} benötigt einen Grundpreis > 0.`;
+    }
+  }
+  if (!istObjekt(daten.pakete)) return "Preisdaten benötigen pakete{}.";
+  for (const [pid, preis] of Object.entries(daten.pakete)) {
+    if (!pid.trim() || typeof preis !== "number" || !Number.isFinite(preis) || preis < 0) {
+      return `Ungültiger Paketpreis für ${pid}.`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Aktualisiert Inhalt/Zeitraum eines unveröffentlichten Preisentwurfs (strikt Betreiber-only, nur Status "entwurf").
+ */
+export async function preisversionEntwurfAktualisieren(store, {
+  versionId,
+  daten,
+  gueltigAb,
+  gueltigBis,
+  aenderungsgrund,
+  sitzung,
+  jetzt = new Date().toISOString(),
+}) {
+  if (!sitzung || sitzung.rolle !== "betreiber") {
+    return { ok: false, status: 403, code: "FORBIDDEN", fehler: "Nur Betreiber dürfen Preisentwürfe bearbeiten." };
+  }
+  const versionen = (await store.get(PREISVERWALTUNG_VERSIONEN_KEY, { type: "json" })) || {};
+  if (!Object.hasOwn(versionen, versionId)) {
+    return { ok: false, status: 404, code: "VERSION_NICHT_GEFUNDEN", fehler: "Preisversion nicht gefunden." };
+  }
+  const v = versionen[versionId];
+  if (!v || v.status !== "entwurf") {
+    return { ok: false, status: 409, code: "NICHT_ENTWURF", fehler: `Nur Entwürfe dürfen bearbeitet werden (aktuell: ${v?.status}).` };
+  }
+  const effAb = gueltigAb !== undefined ? gueltigAb : v.gueltigAb;
+  const effBis = gueltigBis !== undefined ? gueltigBis : (v.gueltigBis ?? null);
+  if (!datumGueltig(effAb)) {
+    return { ok: false, status: 422, code: "DATUM_UNGUELTIG", fehler: "gueltigAb muss JJJJ-MM-TT sein." };
+  }
+  if (effBis !== null && (!datumGueltig(effBis) || effBis < effAb)) {
+    return { ok: false, status: 422, code: "DATUM_UNGUELTIG", fehler: "gueltigBis darf nicht vor gueltigAb liegen." };
+  }
+  if (daten !== undefined) {
+    const strukturFehler = preisdatenStrukturPruefen(daten);
+    if (strukturFehler) return { ok: false, status: 422, code: "DATEN_UNGUELTIG", fehler: strukturFehler };
+  }
+  const grund = typeof aenderungsgrund === "string" && aenderungsgrund.trim() ? aenderungsgrund.trim() : v.aenderungsgrund;
+  if (!sauberText(grund, 500)) {
+    return { ok: false, status: 422, code: "GRUND_UNGUELTIG", fehler: "Änderungsgrund enthält unzulässige Zeichen." };
+  }
+  const bearbeiter = betreiberAkteurHash(sitzung);
+  const aktualisiert = {
+    ...v,
+    gueltigAb: effAb,
+    gueltigBis: effBis,
+    aenderungsgrund: grund,
+    bearbeiter,
+    aktualisiertAm: String(jetzt),
+    ...(daten !== undefined ? { daten: JSON.parse(JSON.stringify(daten)) } : {}),
+    historie: [...(Array.isArray(v.historie) ? v.historie : []), { zeit: String(jetzt), von: "entwurf", zu: "entwurf", aktion: "bearbeitet", bearbeiter, grund }],
+  };
+  versionen[versionId] = aktualisiert;
+  await store.setJSON(PREISVERWALTUNG_VERSIONEN_KEY, versionen);
+  await historieAnhaengen(store, "version_entwurf_aktualisiert", { versionId, von: bearbeiter }, jetzt);
+  return { ok: true, version: aktualisiert };
+}
+
 /**
  * Wechselt den Zustand einer Preisversion (nicht-veröffentlichende Übergänge).
  * Veröffentlichung ("aktiv" / "geplant") erfolgt ausschließlich über `preisversionVeroeffentlichen` mit 2FA.
@@ -597,7 +762,8 @@ export function effektiverPreisAufloesen({
   if (rechnungsStand && istObjekt(rechnungsStand) && typeof rechnungsStand.gesamt === "number") {
     return { quelle: "rechnungsstand", gesamt: rechnungsStand.gesamt, unveraenderlich: true, rechnung: rechnungsStand };
   }
-  const effVersion = versionId && Object.hasOwn(PREISVERSIONEN, versionId) ? versionId : AKTUELLE_PREISVERSION;
+  const hatBekannteVersion = Boolean(versionId && preisversionBekannt(versionId));
+  const effVersion = hatBekannteVersion ? versionId : aktivePreisversionId();
   const rabattKandidaten = [];
   if (typeof eingabe?.individuellerRabattProzent === "number" && eingabe.individuellerRabattProzent > 0) {
     rabattKandidaten.push(eingabe.individuellerRabattProzent);
@@ -611,10 +777,48 @@ export function effektiverPreisAufloesen({
     ...(maxRabatt !== undefined ? { individuellerRabattProzent: maxRabatt } : {}),
     ...(kundenOverride ? { override: kundenOverride } : {}),
   });
-  const quelle = kundenOverride
+  const overrideWirksam = Boolean(kundenOverride && overrideImZeitraum(kundenOverride, eingabe?.stichtag));
+  const quelle = overrideWirksam
     ? "kunden_override"
-    : (aktionsPreis && typeof aktionsPreis.prozent === "number" ? "aktionspreis" : (versionId && Object.hasOwn(PREISVERSIONEN, versionId) ? "listenpreis_vertragsversion" : "fallback_aktuell"));
+    : (aktionsPreis && typeof aktionsPreis.prozent === "number" ? "aktionspreis" : (hatBekannteVersion ? "listenpreis_vertragsversion" : "fallback_aktuell"));
   return { quelle, unveraenderlich: false, ...ergebnis };
+}
+
+/**
+ * Zentraler async Server-Resolver (§ 24–§ 26): aktualisiert den validierten
+ * In-Memory-Preiscache, liest den Mandanten-Override fail-closed über
+ * `kundenOverrideLesen` und liefert das Ergebnis von `effektiverPreisAufloesen`.
+ */
+export async function vertragspreisAufloesen(store, {
+  raum,
+  mandantId,
+  sitzung,
+  versionId,
+  rechnungsStand = null,
+  aktionsPreis = null,
+  eingabe,
+}) {
+  if (store && typeof store.get === "function") {
+    await preisCacheAusStoreLaden(store);
+  }
+  let kundenOverride = null;
+  if (store && typeof store.get === "function" && raum && mandantId && sitzung) {
+    const ovRes = await kundenOverrideLesen(store, { raum, mandantId, sitzung });
+    if (!ovRes.ok) {
+      return { ok: false, status: ovRes.status || 403, code: ovRes.code || "FORBIDDEN", fehler: ovRes.fehler };
+    }
+    if (ovRes.vertrag && istObjekt(ovRes.vertrag.aktuell)) {
+      kundenOverride = ovRes.vertrag.aktuell;
+    }
+  }
+  const ergebnis = effektiverPreisAufloesen({
+    versionId,
+    rechnungsStand,
+    kundenOverride,
+    aktionsPreis,
+    eingabe,
+  });
+  return { ok: true, hatOverride: Boolean(kundenOverride), ...ergebnis };
 }
 
 /** Rekursive Leck-Prüfung gegen vertrauliche Schlüssel & entfernte §18-Angebote. */
@@ -926,7 +1130,96 @@ export async function preisversionVeroeffentlichen(store, {
     geplant: (Array.isArray(aktivStand.geplant) ? aktivStand.geplant : []).filter((g) => g.versionId !== versionId),
   });
   await historieAnhaengen(store, "version_veroeffentlicht", { versionId, gueltigAb: effGueltigAb, bearbeiter }, jetzt);
+  cacheZuruecksetzen();
   return { ok: true, status: "aktiv", gueltigAb: effGueltigAb, snapshot: neuerSnapshot, version: v };
+}
+
+/**
+ * Aktiviert fällige "geplant"-Preisversionen idempotent ab `gueltigAb` (§ 26 / L-P1-03).
+ * Aufrufer (z. B. `preisversionAktivierungLauf`) serialisieren über `preisverwaltungSerialisiert`.
+ * Bereits aktive Versionen werden nie doppelt aktiviert; kein automatischer Wechsel bestehender Verträge.
+ */
+export async function geplantePreisversionenAktivieren(store, {
+  jetzt = new Date().toISOString(),
+  heute = null,
+  akteur = "system-scheduler",
+} = {}) {
+  const effHeute = typeof heute === "string" && datumGueltig(heute) ? heute : String(jetzt).slice(0, 10);
+  if (!datumGueltig(effHeute)) {
+    return { ok: false, fehler: "Ungültiges Stichtagsdatum.", aktiviert: [], uebersprungen: [] };
+  }
+  const versionenRoh = await store.get(PREISVERWALTUNG_VERSIONEN_KEY, { type: "json" });
+  if (versionenRoh === null || versionenRoh === undefined) {
+    return { ok: true, heute: effHeute, aktiviert: [], uebersprungen: [], unveraendert: true };
+  }
+  if (!istObjekt(versionenRoh)) {
+    return { ok: false, fehler: "Preisversionsspeicher ist beschädigt (fail-closed).", aktiviert: [], uebersprungen: [] };
+  }
+  const versionen = { ...versionenRoh };
+  const faellig = Object.entries(versionen)
+    .filter(([, v]) => v && v.status === "geplant" && datumGueltig(v.gueltigAb) && v.gueltigAb <= effHeute)
+    .sort(([idA, a], [idB, b]) => a.gueltigAb.localeCompare(b.gueltigAb) || idA.localeCompare(idB));
+
+  if (!faellig.length) {
+    return { ok: true, heute: effHeute, aktiviert: [], uebersprungen: [], unveraendert: true };
+  }
+
+  const aktiviert = [];
+  const uebersprungen = [];
+  for (const [versionId, eintrag] of faellig) {
+    if (!eintrag || eintrag.status !== "geplant") continue;
+    let neuerSnapshot;
+    try {
+      neuerSnapshot = oeffentlichenSnapshotErstellen({ ...eintrag.daten, id: versionId, gueltigAb: eintrag.gueltigAb });
+    } catch (e) {
+      uebersprungen.push({ versionId, grund: e instanceof Error ? e.message : "Snapshot ungültig." });
+      continue;
+    }
+    const alterSnapshot = await store.get(PREISVERWALTUNG_SNAPSHOT_PUBLIC_KEY, { type: "json" }).catch(() => null);
+    if (alterSnapshot) {
+      await store.setJSON(PREISVERWALTUNG_SNAPSHOT_FALLBACK_KEY, alterSnapshot);
+    }
+    await store.setJSON(PREISVERWALTUNG_SNAPSHOT_PUBLIC_KEY, neuerSnapshot);
+
+    for (const [otherId, other] of Object.entries(versionen)) {
+      if (otherId !== versionId && other && other.status === "aktiv") {
+        versionen[otherId] = {
+          ...other,
+          status: "abgeloest",
+          historie: [...(Array.isArray(other.historie) ? other.historie : []), { zeit: String(jetzt), von: "aktiv", zu: "abgeloest", bearbeiter: akteur }],
+        };
+      }
+    }
+    versionen[versionId] = {
+      ...eintrag,
+      status: "aktiv",
+      historie: [...(Array.isArray(eintrag.historie) ? eintrag.historie : []), { zeit: String(jetzt), von: "geplant", zu: "aktiv", bearbeiter: akteur, gueltigAb: eintrag.gueltigAb }],
+    };
+    await store.setJSON(PREISVERWALTUNG_VERSIONEN_KEY, versionen);
+    const aktivStand = (await store.get(PREISVERWALTUNG_AKTIV_KEY, { type: "json" })) || { geplant: [] };
+    await store.setJSON(PREISVERWALTUNG_AKTIV_KEY, {
+      versionId,
+      gueltigAb: eintrag.gueltigAb,
+      aktualisiertAm: String(jetzt),
+      geplant: (Array.isArray(aktivStand.geplant) ? aktivStand.geplant : []).filter((g) => g && g.versionId !== versionId),
+    });
+    await historieAnhaengen(store, "version_geplant_aktiviert", { versionId, gueltigAb: eintrag.gueltigAb, bearbeiter: akteur }, jetzt);
+    aktiviert.push({ versionId, gueltigAb: eintrag.gueltigAb });
+  }
+  if (aktiviert.length) cacheZuruecksetzen();
+  return { ok: true, heute: effHeute, aktiviert, uebersprungen, unveraendert: aktiviert.length === 0 };
+}
+
+/**
+ * Serialisierte, fehlerfeste Hülle für den täglichen Scheduler-Hook (`server.mjs`).
+ * Wirft niemals; meldet Fehler strukturiert zurück.
+ */
+export async function preisversionAktivierungLauf(store, optionen = {}) {
+  try {
+    return await preisverwaltungSerialisiert(() => geplantePreisversionenAktivieren(store, optionen));
+  } catch (e) {
+    return { ok: false, fehler: e instanceof Error ? e.message : String(e), aktiviert: [], uebersprungen: [] };
+  }
 }
 
 function snapshotValidieren(snap) {
@@ -949,16 +1242,16 @@ export async function oeffentlichenSnapshotLesen(store) {
   if (store && typeof store.get === "function") {
     try {
       const pub = await store.get(PREISVERWALTUNG_SNAPSHOT_PUBLIC_KEY, { type: "json" });
-      if (snapshotValidieren(pub)) return { ok: true, quelle: "public", snapshot: pub };
+      if (snapshotValidieren(pub)) return { ok: true, quelle: "public", snapshot: { ...pub, buchungAktiv: false } };
     } catch { /* fallback */ }
     try {
       const fb = await store.get(PREISVERWALTUNG_SNAPSHOT_FALLBACK_KEY, { type: "json" });
-      if (snapshotValidieren(fb)) return { ok: true, quelle: "fallback", snapshot: fb };
+      if (snapshotValidieren(fb)) return { ok: true, quelle: "fallback", snapshot: { ...fb, buchungAktiv: false } };
     } catch { /* static fallback */ }
   }
   return {
     ok: true,
     quelle: "statisch_2027",
-    snapshot: websitePreise(PREISVERSION_2027),
+    snapshot: { ...websitePreise(PREISVERSION_2027), buchungAktiv: false },
   };
 }

@@ -18,7 +18,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { websitePreise, FREIGABE_STAND } from "../server/lib/preise.mjs";
+import { websitePreise, FREIGABE_STAND, preisversion, AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
+import { oeffentlichenSnapshotErstellen } from "../server/lib/preisverwaltung.mjs";
 import { paketZustand } from "../server/lib/paketstand.mjs";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
 import { PAKETE } from "../server/lib/paketliste.mjs";
@@ -50,17 +51,12 @@ function pruefeKeineLecks(obj, pfad = "root") {
   }
 }
 
-/** Die Daten der Website: Ableitung der Preisquelle plus Leistungszeilen der Tarife. Die Argumente nur für Prüfungen
- *  (Gegenproben mit freigegebenen Blöcken); erzeugt wird immer mit dem echten Stand.
- *  @param {any} [freigabe] @param {(id: string) => number} [zustand] */
-export function websitePreisDaten(freigabe = FREIGABE_STAND, zustand = (id) => paketZustand(id)) {
-  const w = websitePreise(freigabe, zustand);
-  pruefeKeineLecks(w);
+function paketUmfangErgaenzen(w) {
   /* E6-4 (Q-D): je Paket der tatsächliche Umfang aus der Registry (server/lib/branchenmodule.mjs) und der Paketliste
      (server/lib/paketliste.mjs): `verfuegbar` und die Module mit Name, Beschreibung und Status. Die Website nennt damit
      genau den Umfang der Anwendung statt eines eigenen „Geplanten Umfangs“. Alias-Ziel-IDs (pflegeeinrichtungen/krankenhaus)
      spiegeln den Umfang ihrer Quelle (pflege/klinik), ohne zweite Implementierung. */
-  const pakete = w.pakete && Array.isArray(w.pakete.liste) ? {
+  return w.pakete && Array.isArray(w.pakete.liste) ? {
     ...w.pakete,
     liste: w.pakete.liste.map((p) => {
       const quellId = PAKETE.some((x) => x.id === p.id) ? p.id : (p.aliasVon || null);
@@ -71,6 +67,52 @@ export function websitePreisDaten(freigabe = FREIGABE_STAND, zustand = (id) => p
       return { ...p, umfang: { verfuegbar: app.verfuegbar, module } };
     }),
   } : w.pakete;
+}
+
+/** Validiert & baut Website-Preisdaten aus einem öffentlichen Snapshot-Objekt (`oeffentlichenSnapshotErstellen`). */
+export function websitePreisDatenAusSnapshot(snapshotDaten, freigabe = FREIGABE_STAND, zustand = (id) => paketZustand(id)) {
+  if (!snapshotDaten || typeof snapshotDaten !== "object" || Array.isArray(snapshotDaten)) {
+    throw new Error("Snapshot-Daten fehlen oder sind kein Objekt.");
+  }
+  if (snapshotDaten.buchungAktiv === true) {
+    throw new Error("Snapshot abgelehnt: buchungAktiv muss false bleiben.");
+  }
+  const quelle = snapshotDaten.snapshot && typeof snapshotDaten.snapshot === "object" ? snapshotDaten.snapshot : snapshotDaten;
+  /* Fail-closed: verbotene/vertrauliche Schlüssel im Eingabe-Snapshot sofort ablehnen (nicht still verwerfen). */
+  pruefeKeineLecks(quelle);
+  const paketeMap = Array.isArray(quelle.pakete)
+    ? Object.fromEntries(quelle.pakete.filter((p) => p && typeof p.id === "string" && typeof p.preis === "number").map((p) => [p.id, p.preis]))
+    : (quelle.pakete && typeof quelle.pakete === "object" ? quelle.pakete : {});
+  const validiert = oeffentlichenSnapshotErstellen({ ...quelle, pakete: paketeMap });
+  pruefeKeineLecks(validiert);
+  return {
+    _hinweis: "Erzeugt aus validiertem öffentlichem Preis-Snapshot (oeffentlichenSnapshotErstellen, buchungAktiv: false). Nicht von Hand ändern.",
+    ...validiert,
+    tarife: { stufe: freigabe.grundtarife, alsPreis: freigabe.grundtarife === "freigegeben" || freigabe.grundtarife === "buchbar", liste: validiert.tarife },
+    pakete: paketUmfangErgaenzen({
+      pakete: {
+        liste: validiert.pakete.map((p) => ({
+          ...p,
+          stufe: zustand(p.id) >= 5 ? "buchbar" : (zustand(p.id) === 4 ? "freigegeben" : (zustand(p.id) === 3 ? "technisch verfügbar" : "geplant")),
+          alsPreis: zustand(p.id) >= 4,
+        })),
+      },
+    }),
+    buchungAktiv: false,
+  };
+}
+
+/** Die Daten der Website: Ableitung der Preisquelle plus Leistungszeilen der Tarife. Die Argumente nur für Prüfungen
+ *  (Gegenproben mit freigegebenen Blöcken); erzeugt wird immer mit dem echten Stand.
+ *  @param {any} [freigabe] @param {(id: string) => number} [zustand] */
+export function websitePreisDaten(freigabe = FREIGABE_STAND, zustand = (id) => paketZustand(id)) {
+  /* P27-5 / L-P1-03: Validierung gegen denselben Snapshot-Builder (`oeffentlichenSnapshotErstellen`) ohne Änderung
+     des byte-exakten Standardformats von website/preise.json. */
+  const snapCheck = oeffentlichenSnapshotErstellen(preisversion(AKTUELLE_PREISVERSION));
+  pruefeKeineLecks(snapCheck);
+  const w = websitePreise(freigabe, zustand);
+  pruefeKeineLecks(w);
+  const pakete = paketUmfangErgaenzen(w);
   return {
     _hinweis: "Erzeugt mit node werkzeug/website-preise.mjs aus server/lib/preise.mjs (websitePreise, "
       + "FREIGABE_STAND, Paketzustand, Leistungszeilen) und dem Paketumfang der Registry. Nicht von Hand ändern.",
@@ -82,7 +124,10 @@ export function websitePreisDaten(freigabe = FREIGABE_STAND, zustand = (id) => p
 export const alsText = (d) => `${JSON.stringify(d, null, 2)}\n`;
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const soll = alsText(websitePreisDaten());
+  const snapArg = process.argv.find((a) => a.startsWith("--snapshot="));
+  const soll = snapArg
+    ? alsText(websitePreisDatenAusSnapshot(JSON.parse(readFileSync(path.resolve(snapArg.slice("--snapshot=".length)), "utf8"))))
+    : alsText(websitePreisDaten());
   if (process.argv.includes("--pruefen")) {
     let ist = "";
     try { ist = readFileSync(ZIEL, "utf8"); } catch { /* fehlt */ }

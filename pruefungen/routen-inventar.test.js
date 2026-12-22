@@ -252,7 +252,8 @@ export const INVENTAR = {
   "/api/grosskunden/angebote/pdf": ["p27-2-konsole-angebote.test.js"],
   "/api/grosskunden/angebote/uebernehmen": ["p27-2-konsole-angebote.test.js"],
   "/api/grosskunden/wiedervorlagen": ["w62-grosskunden-angebot.test.js"],
-  // P27-2 Preisverwaltung, 7-Zustände-Workflow, Overrides, Individual-Staffeln & Wachstumsschutz (9 Wege)
+  // P27-2/P27-5 Preisverwaltung, 7-Zustände-Workflow, öffentlicher Snapshot, Overrides, Individual-Staffeln & Wachstumsschutz (10 Wege)
+  "/api/preisverwaltung/snapshot": ["p27-5-dynamic-pricing.test.js"],
   "/api/preisverwaltung/uebersicht": ["p27-2-konsole-angebote.test.js"],
   "/api/preisverwaltung/versionen": ["p27-2-konsole-angebote.test.js"],
   "/api/preisverwaltung/versionen/status": ["p27-2-konsole-angebote.test.js"],

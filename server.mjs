@@ -56,6 +56,7 @@ import { nachfassen, zustellungAufraeumen } from "./server/lib/versand.mjs";
 import { stapelLauf } from "./server/lib/einladung-stapel.mjs";
 import { planerAutoSchedulerStarten, planerAutoSchedulerStoppen } from "./server/lib/planer-auto.mjs";
 import { tarifRabattTaktStarten, tarifRabattTaktStoppen } from "./server/lib/tarif-rabatt-takt.mjs";
+import { preisversionAktivierungLauf } from "./server/lib/preisverwaltung.mjs";
 import { einladungStapelAn } from "./server/lib/schalter.mjs";
 import { pushBetriebBeobachten } from "./server/lib/push-betrieb.mjs";
 import { ereignis } from "./server/lib/gesund-zaehler.mjs";
@@ -1095,6 +1096,40 @@ planerAutoSchedulerStarten(getStore({ name: "centric", consistency: "strong" }))
 tarifRabattTaktStarten(getStore({ name: "centric", consistency: "strong" }));
 
 /* ---------------------------------------------------------------------------
+   Preisversions-Scheduler (P27-5 / L-P1-03): täglicher, idempotenter Lauf zum
+   Aktivieren fälliger "geplant"-Preisversionen ab `gueltigAb` (mit Audit, kein
+   doppeltes Aktivieren). Gekoppelt an CENTRIC_AUFRAEUMEN.
+   --------------------------------------------------------------------------- */
+let PREISVERSION_START_TIMER = null;
+let PREISVERSION_INTERVALL_TIMER = null;
+let preisversionLaeuft = false;
+const preisversionTaktStoppen = () => {
+  if (PREISVERSION_START_TIMER) { clearTimeout(PREISVERSION_START_TIMER); PREISVERSION_START_TIMER = null; }
+  if (PREISVERSION_INTERVALL_TIMER) { clearInterval(PREISVERSION_INTERVALL_TIMER); PREISVERSION_INTERVALL_TIMER = null; }
+};
+if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
+  const pvTakt = async () => {
+    if (preisversionLaeuft) return;
+    preisversionLaeuft = true;
+    try {
+      const r = await preisversionAktivierungLauf(getStore({ name: "centric", consistency: "strong" }));
+      if (!r.ok) console.error("Preisversions-Aktivierung fehlgeschlagen:", r.fehler);
+      else if (Array.isArray(r.aktiviert) && r.aktiviert.length) {
+        console.log(`Preisversionen aktiviert (${r.heute}): ${r.aktiviert.map((a) => a.versionId).join(", ")}`);
+      }
+    } catch (e) {
+      console.error("Preisversions-Aktivierung fehlgeschlagen:", e && e.message ? e.message : e);
+    } finally {
+      preisversionLaeuft = false;
+    }
+  };
+  PREISVERSION_START_TIMER = setTimeout(() => { PREISVERSION_START_TIMER = null; pvTakt(); }, 60_000);
+  PREISVERSION_START_TIMER.unref();
+  PREISVERSION_INTERVALL_TIMER = setInterval(pvTakt, 24 * 60 * 60 * 1000);
+  PREISVERSION_INTERVALL_TIMER.unref();
+}
+
+/* ---------------------------------------------------------------------------
    Ausfallkette-Takt (P0-C, lib/ausfallkette-takt.mjs): Holt fällige persistente
    `ausfallwarte:*` ab und setzt nach einem Neustart exakt dort fort (keine
    RAM-Timer für Fachfristen). Dunkel, solange AUSFALLKETTE_AN (CENTRIC_AUSFALLKETTE_AN) === false ist.
@@ -1121,6 +1156,7 @@ function beenden(signal) {
   beendet = true;
   planerAutoSchedulerStoppen();
   tarifRabattTaktStoppen();
+  preisversionTaktStoppen();
   console.log(`${signal}: Server wird beendet`);
   /* Wiederherstellungsschutz: Bindung noch einmal erneuern, damit eine Kopie aus diesem Lauf nach dem Zurückspielen
      erkannt wird. Bei SIGKILL oder Absturz fehlt dieser Schritt; dann bleibt der Minutentakt. */

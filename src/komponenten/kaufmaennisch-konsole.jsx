@@ -74,6 +74,43 @@ const EINRICHTUNG_LABELS = Object.freeze({
   persoenlichAb: "Persönliche Einrichtung (ab)",
 });
 
+const LEER_OV = Object.freeze({
+  tarifName: "",
+  vertragsbezeichnung: "",
+  grundpreis: "",
+  festpreis: "",
+  kostenlosesKonto: false,
+  rabattProzent: "",
+  sonderrabattProzent: "",
+  jahresrabattProzent: "",
+  freimonate: "",
+  maxMitarbeiter: "",
+  standorteInklusive: "",
+  planerInklusive: "",
+  betriebsleiterInklusive: "",
+  paketeInklusive: "",
+  zusatzStandort: "",
+  zusatzPlaner: "",
+  zusatzBetriebsleiter: "",
+  intelligenceGrundpreis: "",
+  intelligenceUmfang: "",
+  kiKontingent: "",
+  kostenfreieKiEinheiten: "",
+  supportPaket: "",
+  supportPreis: "",
+  einrichtungsgebuehr: "",
+  migrationskosten: "",
+  gueltigAb: "",
+  gueltigBis: "",
+  abrechnungsintervall: "",
+  vertragslaufzeit: "",
+  kuendigungsfrist: "",
+  wachstumsschutzTage: "",
+  toleranzProzent: "",
+  testTage: "",
+  begruendung: "",
+});
+
 function paketLabel(id) {
   return String(id || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
@@ -97,27 +134,33 @@ export function KaufmaennischKonsole({
   const [meldung, setMeldung] = useState(null);
   const [fehler, setFehler] = useState(null);
 
-  /* Bereich 10: Preisversionen */
+  /* Bereich 10: Preisversionen + Entwurfs-Daten-Editor */
   const [neueVersionId, setNeueVersionId] = useState("");
   const [neueVersionAb, setNeueVersionAb] = useState("2027-02-01");
+  const [neueVersionBis, setNeueVersionBis] = useState("");
   const [neueVersionGrund, setNeueVersionGrund] = useState("");
+  const [bearbeiteVersionId, setBearbeiteVersionId] = useState(null);
+  const [entwurfDaten, setEntwurfDaten] = useState(() => JSON.parse(JSON.stringify(preisversion(PREISVERSION_2027))));
+  const [entwurfJsonModus, setEntwurfJsonModus] = useState(false);
+  const [entwurfJsonText, setEntwurfJsonText] = useState("");
   const [auswirkung, setAuswirkung] = useState(null);
   const [publishCodes, setPublishCodes] = useState({});
 
-  /* Bereich 8: Individuelle Overrides */
+  /* Bereich 8: Individuelle Overrides (gruppiert, § 25) */
   const [ovZielKey, setOvZielKey] = useState("");
   const [ovGeladen, setOvGeladen] = useState(null);
-  const [ovFestpreis, setOvFestpreis] = useState("");
-  const [ovMaxMa, setOvMaxMa] = useState("");
-  const [ovRabatt, setOvRabatt] = useState("");
-  const [ovBegruendung, setOvBegruendung] = useState("");
+  const [ovFelder, setOvFelder] = useState(LEER_OV);
   const [ovCode, setOvCode] = useState("");
 
-  /* Bereich 9: Wachstumsschutz-Override */
+  /* Bereich 9: Wachstumsschutz-Override (alle 7 Felder) */
   const [wsZielKey, setWsZielKey] = useState("");
   const [wsTage, setWsTage] = useState("");
   const [wsToleranz, setWsToleranz] = useState("");
+  const [wsMaxMa, setWsMaxMa] = useState("");
   const [wsKulanzBis, setWsKulanzBis] = useState("");
+  const [wsVerlaengerung, setWsVerlaengerung] = useState("");
+  const [wsSondervereinbarung, setWsSondervereinbarung] = useState("");
+  const [wsAusnahmeAktiv, setWsAusnahmeAktiv] = useState(false);
   const [wsBegruendung, setWsBegruendung] = useState("");
   const [wsCode, setWsCode] = useState("");
 
@@ -153,6 +196,7 @@ export function KaufmaennischKonsole({
   useEffect(() => {
     if (!ovZielKey) {
       setOvGeladen(null);
+      setOvFelder({ ...LEER_OV });
       return;
     }
     const [raum, mandantId] = ovZielKey.split("::");
@@ -164,20 +208,74 @@ export function KaufmaennischKonsole({
         const aktuell = res && res.vertrag && res.vertrag.aktuell ? res.vertrag.aktuell : null;
         setOvGeladen(aktuell);
         if (aktuell) {
-          setOvFestpreis(aktuell.festpreis !== undefined && aktuell.festpreis !== null ? String(aktuell.festpreis) : "");
-          setOvMaxMa(aktuell.maxMitarbeiter !== undefined && aktuell.maxMitarbeiter !== null ? String(aktuell.maxMitarbeiter) : "");
-          setOvRabatt(aktuell.rabattProzent !== undefined && aktuell.rabattProzent !== null ? String(aktuell.rabattProzent) : "");
-          setOvBegruendung(typeof aktuell.begruendung === "string" ? aktuell.begruendung : "");
+          const wert = (k) => (aktuell[k] !== undefined && aktuell[k] !== null ? String(aktuell[k]) : "");
+          setOvFelder({
+            tarifName: wert("tarifName"),
+            vertragsbezeichnung: wert("vertragsbezeichnung"),
+            grundpreis: wert("grundpreis"),
+            festpreis: wert("festpreis"),
+            kostenlosesKonto: aktuell.kostenlosesKonto === true,
+            rabattProzent: wert("rabattProzent"),
+            sonderrabattProzent: wert("sonderrabattProzent"),
+            jahresrabattProzent: wert("jahresrabattProzent"),
+            freimonate: wert("freimonate"),
+            maxMitarbeiter: wert("maxMitarbeiter"),
+            standorteInklusive: wert("standorteInklusive"),
+            planerInklusive: wert("planerInklusive"),
+            betriebsleiterInklusive: wert("betriebsleiterInklusive"),
+            paketeInklusive: wert("paketeInklusive"),
+            zusatzStandort: wert("zusatzStandort"),
+            zusatzPlaner: wert("zusatzPlaner"),
+            zusatzBetriebsleiter: wert("zusatzBetriebsleiter"),
+            intelligenceGrundpreis: wert("intelligenceGrundpreis"),
+            intelligenceUmfang: wert("intelligenceUmfang"),
+            kiKontingent: wert("kiKontingent"),
+            kostenfreieKiEinheiten: wert("kostenfreieKiEinheiten"),
+            supportPaket: wert("supportPaket"),
+            supportPreis: wert("supportPreis"),
+            einrichtungsgebuehr: wert("einrichtungsgebuehr"),
+            migrationskosten: wert("migrationskosten"),
+            gueltigAb: wert("gueltigAb"),
+            gueltigBis: wert("gueltigBis"),
+            abrechnungsintervall: wert("abrechnungsintervall"),
+            vertragslaufzeit: wert("vertragslaufzeit"),
+            kuendigungsfrist: wert("kuendigungsfrist"),
+            wachstumsschutzTage: wert("wachstumsschutzTage"),
+            toleranzProzent: wert("toleranzProzent"),
+            testTage: wert("testTage"),
+            begruendung: wert("begruendung"),
+          });
         } else {
-          setOvFestpreis("");
-          setOvMaxMa("");
-          setOvRabatt("");
-          setOvBegruendung("");
+          setOvFelder({ ...LEER_OV });
         }
       })
       .catch(() => { if (aktiv) setOvGeladen(null); });
     return () => { aktiv = false; };
   }, [ovZielKey]);
+
+  useEffect(() => {
+    if (!wsZielKey || !wsDaten || !Array.isArray(wsDaten.eintraege)) return;
+    const treffer = wsDaten.eintraege.find((e) => `${e.raum}::${e.mandantId}` === wsZielKey);
+    const ov = treffer && treffer.override ? treffer.override : null;
+    if (ov) {
+      setWsTage(ov.tage !== undefined && ov.tage !== null ? String(ov.tage) : "");
+      setWsToleranz(ov.toleranzProzent !== undefined && ov.toleranzProzent !== null ? String(ov.toleranzProzent) : "");
+      setWsMaxMa(ov.maxMitarbeiter !== undefined && ov.maxMitarbeiter !== null ? String(ov.maxMitarbeiter) : "");
+      setWsKulanzBis(ov.kulanzBis || "");
+      setWsVerlaengerung(ov.verlaengerungTage !== undefined && ov.verlaengerungTage !== null ? String(ov.verlaengerungTage) : "");
+      setWsSondervereinbarung(ov.sondervereinbarung || "");
+      setWsAusnahmeAktiv(ov.ausnahmeAktiv === true);
+      setWsBegruendung(treffer.begruendung || "");
+    } else {
+      setWsTage("");
+      setWsToleranz("");
+      setWsMaxMa("");
+      setWsKulanzBis("");
+      setWsVerlaengerung("");
+      setWsSondervereinbarung("");
+      setWsAusnahmeAktiv(false);
+    }
+  }, [wsZielKey, wsDaten]);
 
   const v2027 = preisversion(PREISVERSION_2027);
   const vAktiv = preisversion(AKTUELLE_PREISVERSION);
@@ -193,17 +291,64 @@ export function KaufmaennischKonsole({
   const meldungNeu = (text) => { setFehler(null); setMeldung(text); };
   const fehlerNeu = (err) => { setMeldung(null); setFehler(err && err.message ? err.message : String(err)); };
 
-  const entwurfAnlegen = async () => {
+  const inEntwurfKopieren = (quelle, vorId = "") => {
+    const klon = JSON.parse(JSON.stringify(quelle || preisversion(PREISVERSION_2027)));
+    setBearbeiteVersionId(null);
+    setNeueVersionId(vorId);
+    setNeueVersionGrund("Kopie aus Katalog als Entwurf");
+    setEntwurfDaten(klon);
+    setEntwurfJsonText(JSON.stringify(klon, null, 2));
+    setEntwurfJsonModus(false);
+    setBereich("preisversionen");
+    meldungNeu("Katalogdaten in den Entwurfs-Editor kopiert (Bereich 10). Live-Preise bleiben unverändert.");
+  };
+
+  const entwurfBearbeitenLaden = (v) => {
+    const klon = JSON.parse(JSON.stringify(v.daten || preisversion(PREISVERSION_2027)));
+    setBearbeiteVersionId(v.id);
+    setNeueVersionId(v.id);
+    setNeueVersionAb(v.gueltigAb || "2027-02-01");
+    setNeueVersionBis(v.gueltigBis || "");
+    setNeueVersionGrund(v.aenderungsgrund || "");
+    setEntwurfDaten(klon);
+    setEntwurfJsonText(JSON.stringify(klon, null, 2));
+    setEntwurfJsonModus(false);
+    meldungNeu(`Entwurf ${v.id} zur Bearbeitung geladen.`);
+  };
+
+  const entwurfSpeichern = async () => {
     try {
-      await SP.preisverwaltungEntwurfErstellen({
-        id: neueVersionId.trim(),
-        gueltigAb: neueVersionAb,
-        aenderungsgrund: neueVersionGrund.trim(),
-        basisVersion: PREISVERSION_2027,
-      });
+      let datenSenden = entwurfDaten;
+      if (entwurfJsonModus) {
+        datenSenden = JSON.parse(entwurfJsonText);
+      }
+      if (neueVersionBis && neueVersionBis < neueVersionAb) {
+        return fehlerNeu(new Error("Gültig bis darf nicht vor Gültig ab liegen."));
+      }
+      if (bearbeiteVersionId) {
+        await SP.preisverwaltungEntwurfAktualisieren({
+          versionId: bearbeiteVersionId,
+          gueltigAb: neueVersionAb,
+          gueltigBis: neueVersionBis || null,
+          aenderungsgrund: neueVersionGrund.trim(),
+          daten: datenSenden,
+        });
+        meldungNeu(`Entwurf ${bearbeiteVersionId} aktualisiert (keine Auswirkung auf laufende Verträge).`);
+        setBearbeiteVersionId(null);
+      } else {
+        await SP.preisverwaltungEntwurfErstellen({
+          id: neueVersionId.trim(),
+          gueltigAb: neueVersionAb,
+          gueltigBis: neueVersionBis || null,
+          aenderungsgrund: neueVersionGrund.trim(),
+          basisVersion: PREISVERSION_2027,
+          daten: datenSenden,
+        });
+        meldungNeu("Preisversions-Entwurf erstellt (keine Auswirkung auf laufende Verträge).");
+      }
       setNeueVersionId("");
+      setNeueVersionBis("");
       setNeueVersionGrund("");
-      meldungNeu("Preisversions-Entwurf erstellt (keine Auswirkung auf laufende Verträge).");
       await laden();
     } catch (e) { fehlerNeu(e); }
   };
@@ -237,19 +382,42 @@ export function KaufmaennischKonsole({
     } catch (e) { fehlerNeu(e); }
   };
 
+  const setOvFeld = (k, val) => setOvFelder((prev) => ({ ...prev, [k]: val }));
+
   const overrideSpeichern = async () => {
     const [raum, mandantId] = ovZielKey.split("::");
     if (!raum || !mandantId) return fehlerNeu(new Error("Bitte zuerst einen Mandanten wählen."));
+    if (ovFelder.gueltigAb && ovFelder.gueltigBis && ovFelder.gueltigBis < ovFelder.gueltigAb) {
+      return fehlerNeu(new Error("gueltigBis darf nicht vor gueltigAb liegen."));
+    }
     try {
-      const ov = {
-        ...(ovFestpreis !== "" ? { festpreis: Number(ovFestpreis) } : {}),
-        ...(ovMaxMa !== "" ? { maxMitarbeiter: Math.round(Number(ovMaxMa)) } : {}),
-        ...(ovRabatt !== "" ? { rabattProzent: Number(ovRabatt) } : {}),
-        begruendung: ovBegruendung.trim(),
-      };
+      const ov = { begruendung: ovFelder.begruendung.trim() };
+      const numFelder = [
+        "grundpreis", "festpreis", "rabattProzent", "sonderrabattProzent", "jahresrabattProzent",
+        "zusatzStandort", "zusatzPlaner", "zusatzBetriebsleiter",
+        "intelligenceGrundpreis", "supportPreis", "einrichtungsgebuehr", "migrationskosten", "toleranzProzent",
+      ];
+      const intFelder = [
+        "freimonate", "maxMitarbeiter", "standorteInklusive", "planerInklusive",
+        "betriebsleiterInklusive", "paketeInklusive", "kiKontingent", "kostenfreieKiEinheiten",
+        "wachstumsschutzTage", "testTage",
+      ];
+      const textFelder = [
+        "tarifName", "vertragsbezeichnung", "intelligenceUmfang", "supportPaket",
+        "gueltigAb", "gueltigBis", "abrechnungsintervall", "vertragslaufzeit", "kuendigungsfrist",
+      ];
+      for (const k of numFelder) {
+        if (ovFelder[k] !== "") ov[k] = Number(ovFelder[k]);
+      }
+      for (const k of intFelder) {
+        if (ovFelder[k] !== "") ov[k] = Math.round(Number(ovFelder[k]));
+      }
+      for (const k of textFelder) {
+        if (ovFelder[k] !== "") ov[k] = String(ovFelder[k]).trim();
+      }
+      if (ovFelder.kostenlosesKonto) ov.kostenlosesKonto = true;
       await SP.preisverwaltungOverrideSpeichern({ raum, mandantId, override: ov, zweifaktor: ovCode.trim() });
       setOvCode("");
-      setOvBegruendung("");
       meldungNeu(`Kunden-Override für ${mandantId} gespeichert (hashverkettet protokolliert).`);
       await laden();
     } catch (e) { fehlerNeu(e); }
@@ -262,7 +430,11 @@ export function KaufmaennischKonsole({
       const ov = {
         ...(wsTage !== "" ? { tage: Math.round(Number(wsTage)) } : {}),
         ...(wsToleranz !== "" ? { toleranzProzent: Number(wsToleranz) } : {}),
+        ...(wsMaxMa !== "" ? { maxMitarbeiter: Math.round(Number(wsMaxMa)) } : {}),
         ...(wsKulanzBis ? { kulanzBis: wsKulanzBis } : {}),
+        ...(wsVerlaengerung !== "" ? { verlaengerungTage: Math.round(Number(wsVerlaengerung)) } : {}),
+        ...(wsSondervereinbarung.trim() ? { sondervereinbarung: wsSondervereinbarung.trim() } : {}),
+        ...(wsAusnahmeAktiv ? { ausnahmeAktiv: true } : {}),
       };
       await SP.preisverwaltungWachstumsschutzOverride({
         raum,
@@ -347,8 +519,11 @@ export function KaufmaennischKonsole({
               1. Tarife &amp; Preise (Mehr Mitarbeiter. Gleicher Preis.)
             </CardHead>
             <div className="c15-km-pad">
-              <div className="c15-km-meta">
-                Aktive Code-Version: <strong>{AKTUELLE_PREISVERSION}</strong>. Änderungen erfolgen ausschließlich über den 7-Zustände-Workflow (Bereich 10).
+              <div className="c15-km-zeile">
+                <div className="c15-km-meta">
+                  Aktive Code-Version: <strong>{AKTUELLE_PREISVERSION}</strong>. Änderungen erfolgen ausschließlich über den 7-Zustände-Workflow (Bereich 10).
+                </div>
+                <Btn size="sm" onClick={() => inEntwurfKopieren(v2027, `${AKTUELLE_PREISVERSION}-entwurf`)}>Als Entwurf bearbeiten / kopieren</Btn>
               </div>
               <div className="c15-km-grid">
                 {v2027.tarife.map((t) => (
@@ -388,7 +563,10 @@ export function KaufmaennischKonsole({
             2. Branchenpakete (§ 12–§ 14)
           </CardHead>
           <div className="c15-km-pad">
-            <div className="c15-km-meta">Festpreis je Kundenkonto und Monat (keine Multiplikation mit der Mitarbeiterzahl). Pflegeeinrichtungen und Ambulante Pflege jeweils 49 €.</div>
+            <div className="c15-km-zeile">
+              <div className="c15-km-meta">Festpreis je Kundenkonto und Monat (keine Multiplikation mit der Mitarbeiterzahl). Pflegeeinrichtungen und Ambulante Pflege jeweils 49 €.</div>
+              <Btn size="sm" onClick={() => inEntwurfKopieren(v2027, `${AKTUELLE_PREISVERSION}-pakete`)}>Im Entwurfs-Editor öffnen</Btn>
+            </div>
             <div className="c15-km-table-wrap">
               <table className="c15-km-table">
                 <thead><tr><th>Kategorie</th><th>Paket</th><th className="c15-km-num">Monatspreis</th><th className="c15-km-num">Mit Inklusivplatz</th></tr></thead>
@@ -542,8 +720,9 @@ export function KaufmaennischKonsole({
             8. Individuelle Kundenverträge &amp; Overrides (§ 25)
           </CardHead>
           <div className="c15-km-pad">
-            <div className="c15-km-meta">
-              Vorrangfolge: <strong>Vertrag/Override &gt; Kunden-Rabatt &gt; Aktive Preisversion</strong>. Bestehende Altverträge bleiben unverändert geschützt.
+            <div className="c15-km-zeile">
+              <div className="c15-km-meta">Vorrangfolge: <strong>Vertrag/Override &gt; Kunden-Rabatt &gt; Aktive Preisversion</strong>. Bestehende Altverträge bleiben unverändert geschützt.</div>
+              <Pill size="sm" tone="neutral">42 Validierte Felder (§ 25)</Pill>
             </div>
             <div className="c15-km-grid">
               <Field label="Mandant">
@@ -554,23 +733,85 @@ export function KaufmaennischKonsole({
                   ))}
                 </Sel>
               </Field>
-              <Field label="Festpreis (€ netto/Mon.)"><Inp type="number" min={0} step="0.01" value={ovFestpreis} onChange={(e) => setOvFestpreis(e.target.value)} /></Field>
-              <Field label="Indiv. Mitarbeitergrenze"><Inp type="number" min={0} value={ovMaxMa} onChange={(e) => setOvMaxMa(e.target.value)} /></Field>
-              <Field label="Sonderrabatt (%)"><Inp type="number" min={0} max={100} value={ovRabatt} onChange={(e) => setOvRabatt(e.target.value)} /></Field>
-              <Field label="Begründung (Pflicht)"><Inp value={ovBegruendung} maxLength={500} onChange={(e) => setOvBegruendung(e.target.value)} /></Field>
+              <Field label="Begründung (Pflicht)"><Inp value={ovFelder.begruendung} maxLength={500} onChange={(e) => setOvFeld("begruendung", e.target.value)} /></Field>
               <Field label="2FA-Code"><Inp type="text" inputMode="numeric" maxLength={8} className="c15-km-2fa" value={ovCode} onChange={(e) => setOvCode(e.target.value)} /></Field>
             </div>
+            <details open className="c15-km-box">
+              <summary><Lab>Tarif, Festpreis &amp; Rabatte</Lab></summary>
+              <div className="c15-km-grid">
+                <Field label="Tarifname (Anzeige)"><Inp value={ovFelder.tarifName} onChange={(e) => setOvFeld("tarifName", e.target.value)} /></Field>
+                <Field label="Vertragsbezeichnung"><Inp value={ovFelder.vertragsbezeichnung} onChange={(e) => setOvFeld("vertragsbezeichnung", e.target.value)} /></Field>
+                <Field label="Grundpreis (€/Mon.)"><Inp type="number" min={0} step="0.01" value={ovFelder.grundpreis} onChange={(e) => setOvFeld("grundpreis", e.target.value)} /></Field>
+                <Field label="Festpreis (€ netto/Mon.)"><Inp type="number" min={0} step="0.01" value={ovFelder.festpreis} onChange={(e) => setOvFeld("festpreis", e.target.value)} /></Field>
+                <Field label="Rabatt (%)"><Inp type="number" min={0} max={100} value={ovFelder.rabattProzent} onChange={(e) => setOvFeld("rabattProzent", e.target.value)} /></Field>
+                <Field label="Sonderrabatt (%)"><Inp type="number" min={0} max={100} value={ovFelder.sonderrabattProzent} onChange={(e) => setOvFeld("sonderrabattProzent", e.target.value)} /></Field>
+                <Field label="Jahresrabatt (%)"><Inp type="number" min={0} max={100} value={ovFelder.jahresrabattProzent} onChange={(e) => setOvFeld("jahresrabattProzent", e.target.value)} /></Field>
+                <Field label="Freimonate"><Inp type="number" min={0} value={ovFelder.freimonate} onChange={(e) => setOvFeld("freimonate", e.target.value)} /></Field>
+                <label className="c15-km-check">
+                  <input type="checkbox" checked={ovFelder.kostenlosesKonto} onChange={(e) => setOvFeld("kostenlosesKonto", e.target.checked)} />
+                  <span>Kostenloses Konto</span>
+                </label>
+              </div>
+            </details>
+            <details className="c15-km-box">
+              <summary><Lab>Grenzen &amp; Inklusivleistungen</Lab></summary>
+              <div className="c15-km-grid">
+                <Field label="Indiv. Mitarbeitergrenze"><Inp type="number" min={0} value={ovFelder.maxMitarbeiter} onChange={(e) => setOvFeld("maxMitarbeiter", e.target.value)} /></Field>
+                <Field label="Standorte inkl."><Inp type="number" min={0} value={ovFelder.standorteInklusive} onChange={(e) => setOvFeld("standorteInklusive", e.target.value)} /></Field>
+                <Field label="Planer inkl."><Inp type="number" min={0} value={ovFelder.planerInklusive} onChange={(e) => setOvFeld("planerInklusive", e.target.value)} /></Field>
+                <Field label="Betriebsleiter inkl."><Inp type="number" min={0} value={ovFelder.betriebsleiterInklusive} onChange={(e) => setOvFeld("betriebsleiterInklusive", e.target.value)} /></Field>
+                <Field label="Pakete inkl."><Inp type="number" min={0} value={ovFelder.paketeInklusive} onChange={(e) => setOvFeld("paketeInklusive", e.target.value)} /></Field>
+                <Field label="Zusatz-Standort (€)"><Inp type="number" min={0} step="0.01" value={ovFelder.zusatzStandort} onChange={(e) => setOvFeld("zusatzStandort", e.target.value)} /></Field>
+                <Field label="Zusatz-Planer (€)"><Inp type="number" min={0} step="0.01" value={ovFelder.zusatzPlaner} onChange={(e) => setOvFeld("zusatzPlaner", e.target.value)} /></Field>
+                <Field label="Zusatz-BL (€)"><Inp type="number" min={0} step="0.01" value={ovFelder.zusatzBetriebsleiter} onChange={(e) => setOvFeld("zusatzBetriebsleiter", e.target.value)} /></Field>
+              </div>
+            </details>
+            <details className="c15-km-box">
+              <summary><Lab>Intelligence, Support &amp; Einrichtung</Lab></summary>
+              <div className="c15-km-grid">
+                <Field label="KI-Grundpreis (€)"><Inp type="number" min={0} step="0.01" value={ovFelder.intelligenceGrundpreis} onChange={(e) => setOvFeld("intelligenceGrundpreis", e.target.value)} /></Field>
+                <Field label="KI-Umfang (Text)"><Inp value={ovFelder.intelligenceUmfang} onChange={(e) => setOvFeld("intelligenceUmfang", e.target.value)} /></Field>
+                <Field label="KI-Kontingent (Einh.)"><Inp type="number" min={0} value={ovFelder.kiKontingent} onChange={(e) => setOvFeld("kiKontingent", e.target.value)} /></Field>
+                <Field label="Kostenfreie KI-Einh."><Inp type="number" min={0} value={ovFelder.kostenfreieKiEinheiten} onChange={(e) => setOvFeld("kostenfreieKiEinheiten", e.target.value)} /></Field>
+                <Field label="Supportpaket">
+                  <Sel value={ovFelder.supportPaket} onChange={(e) => setOvFeld("supportPaket", e.target.value)}>
+                    <option value="">— Standard —</option>
+                    {v2027.support.filter((s) => s.aktiv === true).map((s) => (
+                      <option key={s.id} value={s.id}>{s.name} ({eur(s.preis)})</option>
+                    ))}
+                  </Sel>
+                </Field>
+                <Field label="Supportpreis (€)"><Inp type="number" min={0} step="0.01" value={ovFelder.supportPreis} onChange={(e) => setOvFeld("supportPreis", e.target.value)} /></Field>
+                <Field label="Einrichtungsgebühr (€)"><Inp type="number" min={0} step="0.01" value={ovFelder.einrichtungsgebuehr} onChange={(e) => setOvFeld("einrichtungsgebuehr", e.target.value)} /></Field>
+                <Field label="Migrationskosten (€)"><Inp type="number" min={0} step="0.01" value={ovFelder.migrationskosten} onChange={(e) => setOvFeld("migrationskosten", e.target.value)} /></Field>
+              </div>
+            </details>
+            <details className="c15-km-box">
+              <summary><Lab>Laufzeit &amp; Gültigkeitszeitraum</Lab></summary>
+              <div className="c15-km-grid">
+                <Field label="Gültig ab"><Inp type="date" value={ovFelder.gueltigAb} onChange={(e) => setOvFeld("gueltigAb", e.target.value)} /></Field>
+                <Field label="Gültig bis"><Inp type="date" value={ovFelder.gueltigBis} onChange={(e) => setOvFeld("gueltigBis", e.target.value)} /></Field>
+                <Field label="Abrechnungsintervall"><Inp value={ovFelder.abrechnungsintervall} placeholder="monatlich / jährlich" onChange={(e) => setOvFeld("abrechnungsintervall", e.target.value)} /></Field>
+                <Field label="Vertragslaufzeit"><Inp value={ovFelder.vertragslaufzeit} placeholder="z. B. 12 Monate" onChange={(e) => setOvFeld("vertragslaufzeit", e.target.value)} /></Field>
+                <Field label="Kündigungsfrist"><Inp value={ovFelder.kuendigungsfrist} placeholder="z. B. 3 Monate" onChange={(e) => setOvFeld("kuendigungsfrist", e.target.value)} /></Field>
+                <Field label="Wachstumsschutz (Tage)"><Inp type="number" min={0} value={ovFelder.wachstumsschutzTage} onChange={(e) => setOvFeld("wachstumsschutzTage", e.target.value)} /></Field>
+                <Field label="Toleranz (%)"><Inp type="number" min={0} max={100} value={ovFelder.toleranzProzent} onChange={(e) => setOvFeld("toleranzProzent", e.target.value)} /></Field>
+                <Field label="Testtage"><Inp type="number" min={0} value={ovFelder.testTage} onChange={(e) => setOvFeld("testTage", e.target.value)} /></Field>
+              </div>
+            </details>
             <div className="c15-km-zeile-rechts">
-              <Btn kind="primary" disabled={!ovZielKey || !ovBegruendung.trim() || !ovCode.trim()} onClick={overrideSpeichern}>Override speichern (2FA)</Btn>
+              <Btn kind="primary" disabled={!ovZielKey || !ovFelder.begruendung.trim() || !ovCode.trim()} onClick={overrideSpeichern}>Override speichern (2FA)</Btn>
             </div>
             {ovGeladen && (
               <div className="c15-km-box c15-km-box--accent" data-testid="override-bestand">
                 <Lab>Aktuell gespeichertes Override</Lab>
                 <div className="c15-km-meta">
                   {ovGeladen.festpreis !== undefined ? <>Festpreis: <strong>{eur(ovGeladen.festpreis)}</strong> · </> : null}
+                  {ovGeladen.grundpreis !== undefined ? <>Grundpreis: <strong>{eur(ovGeladen.grundpreis)}</strong> · </> : null}
                   {ovGeladen.maxMitarbeiter !== undefined ? <>Max. MA: <strong>{zahl(ovGeladen.maxMitarbeiter)}</strong> · </> : null}
                   {ovGeladen.rabattProzent !== undefined ? <>Rabatt: <strong>{ovGeladen.rabattProzent} %</strong> · </> : null}
                   {ovGeladen.kiKontingent !== undefined ? <>KI-Kontingent: <strong>{zahl(ovGeladen.kiKontingent)}</strong> · </> : null}
+                  {ovGeladen.supportPaket ? <>Support: <strong>{ovGeladen.supportPaket}</strong> · </> : null}
                   {ovGeladen.gueltigAb ? <>Gültig ab: <strong>{fDatum(ovGeladen.gueltigAb)}</strong> · </> : null}
                   {ovGeladen.gueltigBis ? <>bis: <strong>{fDatum(ovGeladen.gueltigBis)}</strong> · </> : null}
                   Begründung: <strong>{ovGeladen.begruendung || "—"}</strong>
@@ -635,7 +876,14 @@ export function KaufmaennischKonsole({
                 </Field>
                 <Field label="Schutzdauer (Tage)"><Inp type="number" min={0} value={wsTage} onChange={(e) => setWsTage(e.target.value)} /></Field>
                 <Field label="Toleranz (%)"><Inp type="number" min={0} max={1000} value={wsToleranz} onChange={(e) => setWsToleranz(e.target.value)} /></Field>
+                <Field label="Indiv. MA-Grenze"><Inp type="number" min={0} value={wsMaxMa} onChange={(e) => setWsMaxMa(e.target.value)} /></Field>
+                <Field label="Verlängerung (Tage)"><Inp type="number" min={0} value={wsVerlaengerung} onChange={(e) => setWsVerlaengerung(e.target.value)} /></Field>
                 <Field label="Kulanz bis"><Inp type="date" value={wsKulanzBis} onChange={(e) => setWsKulanzBis(e.target.value)} /></Field>
+                <Field label="Sondervereinbarung"><Inp value={wsSondervereinbarung} maxLength={500} onChange={(e) => setWsSondervereinbarung(e.target.value)} /></Field>
+                <label className="c15-km-check">
+                  <input type="checkbox" checked={wsAusnahmeAktiv} onChange={(e) => setWsAusnahmeAktiv(e.target.checked)} />
+                  <span>Ausnahme aktiv</span>
+                </label>
                 <Field label="Begründung (Pflicht)"><Inp value={wsBegruendung} maxLength={500} onChange={(e) => setWsBegruendung(e.target.value)} /></Field>
                 <Field label="2FA-Code"><Inp type="text" inputMode="numeric" maxLength={8} className="c15-km-2fa" value={wsCode} onChange={(e) => setWsCode(e.target.value)} /></Field>
               </div>
@@ -655,18 +903,93 @@ export function KaufmaennischKonsole({
               10. Preisversionen, Auswirkungsvorschau &amp; Veröffentlichung (§ 26)
             </CardHead>
             <div className="c15-km-pad">
-              <div className="c15-km-stepper">
-                {(pvDaten?.zustaende || ["entwurf", "in_pruefung", "freigegeben", "geplant", "aktiv", "abgeloest", "archiviert"]).map((st) => (
-                  <Pill key={st} size="sm" tone={(STATUS_LABELS[st] || {}).tone || "neutral"}>{(STATUS_LABELS[st] || {}).label || st}</Pill>
-                ))}
+              <div className="c15-km-zeile">
+                <div className="c15-km-stepper">
+                  {(pvDaten?.zustaende || ["entwurf", "in_pruefung", "freigegeben", "geplant", "aktiv", "abgeloest", "archiviert"]).map((st) => (
+                    <Pill key={st} size="sm" tone={(STATUS_LABELS[st] || {}).tone || "neutral"}>{(STATUS_LABELS[st] || {}).label || st}</Pill>
+                  ))}
+                </div>
+                {pvDaten?.snapshot?.quelle && (
+                  <Pill size="sm" tone="neutral">Snapshot: {pvDaten.snapshot.quelle}</Pill>
+                )}
               </div>
               <div className="c15-km-grid">
-                <Field label="Neue Versions-ID"><Inp value={neueVersionId} placeholder="z. B. 2027-02-01-entwurf" onChange={(e) => setNeueVersionId(e.target.value)} /></Field>
+                <Field label={bearbeiteVersionId ? "Bearbeitete Versions-ID" : "Neue Versions-ID"}>
+                  <Inp value={neueVersionId} disabled={Boolean(bearbeiteVersionId)} placeholder="z. B. 2027-02-01-entwurf" onChange={(e) => setNeueVersionId(e.target.value)} />
+                </Field>
                 <Field label="Gültig ab"><Inp type="date" value={neueVersionAb} onChange={(e) => setNeueVersionAb(e.target.value)} /></Field>
+                <Field label="Gültig bis (optional)"><Inp type="date" value={neueVersionBis} onChange={(e) => setNeueVersionBis(e.target.value)} /></Field>
                 <Field label="Änderungsgrund (Pflicht)"><Inp value={neueVersionGrund} onChange={(e) => setNeueVersionGrund(e.target.value)} /></Field>
               </div>
+              <details className="c15-km-box" data-testid="entwurf-editor">
+                <summary><Lab>Entwurfs-Preisdaten bearbeiten ({bearbeiteVersionId ? `Bearbeitung: ${bearbeiteVersionId}` : "Neuer Entwurf"})</Lab></summary>
+                <div className="c15-km-zeile-rechts">
+                  <Btn size="sm" onClick={() => {
+                    if (!entwurfJsonModus) setEntwurfJsonText(JSON.stringify(entwurfDaten, null, 2));
+                    setEntwurfJsonModus((m) => !m);
+                  }}>{entwurfJsonModus ? "Formularansicht" : "JSON-Modus"}</Btn>
+                  {bearbeiteVersionId && (
+                    <Btn size="sm" onClick={() => { setBearbeiteVersionId(null); setNeueVersionId(""); setNeueVersionGrund(""); }}>Bearbeitung abbrechen</Btn>
+                  )}
+                </div>
+                {entwurfJsonModus ? (
+                  <Field label="Entwurfs-JSON (tarife[], pakete{})">
+                    <textarea
+                      rows={12}
+                      value={entwurfJsonText}
+                      onChange={(e) => setEntwurfJsonText(e.target.value)}
+                      style={{ width: "100%", fontFamily: "monospace" }}
+                    />
+                  </Field>
+                ) : (
+                  <div className="c15-km-stack">
+                    <div className="c15-km-grid">
+                      {(Array.isArray(entwurfDaten.tarife) ? entwurfDaten.tarife : []).map((t, idx) => (
+                        <Field key={t.id || idx} label={`Tarif ${t.name || t.id} (€/Mon.)`}>
+                          <Inp
+                            type="number"
+                            min={1}
+                            step="0.01"
+                            value={t.grund ?? ""}
+                            onChange={(e) => {
+                              const val = Number(e.target.value);
+                              setEntwurfDaten((prev) => ({
+                                ...prev,
+                                tarife: prev.tarife.map((x, i) => (i === idx ? { ...x, grund: val, grundCent: Math.round(val * 100) } : x)),
+                              }));
+                            }}
+                          />
+                        </Field>
+                      ))}
+                    </div>
+                    <div className="c15-km-grid">
+                      <Field label="Zusatz-Planer (€)">
+                        <Inp type="number" min={0} step="0.01" value={entwurfDaten.zusatzPlaner ?? ""} onChange={(e) => setEntwurfDaten((prev) => ({ ...prev, zusatzPlaner: Number(e.target.value) }))} />
+                      </Field>
+                      <Field label="Zusatz-Standort (€)">
+                        <Inp type="number" min={0} step="0.01" value={entwurfDaten.zusatzStandort ?? ""} onChange={(e) => setEntwurfDaten((prev) => ({ ...prev, zusatzStandort: Number(e.target.value) }))} />
+                      </Field>
+                      <Field label="Zusatz-Betriebsleiter (€)">
+                        <Inp type="number" min={0} step="0.01" value={entwurfDaten.zusatzBetriebsleiter ?? ""} onChange={(e) => setEntwurfDaten((prev) => ({ ...prev, zusatzBetriebsleiter: Number(e.target.value) }))} />
+                      </Field>
+                      <Field label="Jahresrabatt (%)">
+                        <Inp
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={entwurfDaten.rabatte?.jahresvorauszahlungProzent ?? 0}
+                          onChange={(e) => setEntwurfDaten((prev) => ({ ...prev, rabatte: { ...(prev.rabatte || {}), jahresvorauszahlungProzent: Number(e.target.value) } }))}
+                        />
+                      </Field>
+                    </div>
+                    <div className="c15-km-meta">Support-Gate Hinweis: Priority-Support bleibt im Entwurf gesperrt (<code>aktiv: false</code>).</div>
+                  </div>
+                )}
+              </details>
               <div className="c15-km-zeile-rechts">
-                <Btn kind="primary" disabled={!neueVersionId.trim() || !neueVersionGrund.trim()} onClick={entwurfAnlegen}>Neuen Entwurf anlegen</Btn>
+                <Btn kind="primary" disabled={!neueVersionId.trim() || !neueVersionGrund.trim()} onClick={entwurfSpeichern}>
+                  {bearbeiteVersionId ? "Entwurf aktualisieren" : "Neuen Entwurf anlegen"}
+                </Btn>
                 <Btn onClick={() => auswirkungLaden(PREISVERSION_2027)}>Auswirkung {PREISVERSION_2027} prüfen</Btn>
               </div>
 
@@ -685,6 +1008,10 @@ export function KaufmaennischKonsole({
                           </div>
                           <div className="c15-km-zeile-rechts">
                             <Btn size="sm" onClick={() => auswirkungLaden(v.id)}>Auswirkung</Btn>
+                            <Btn size="sm" onClick={() => inEntwurfKopieren(v.daten, `${v.id}-kopie`)}>Kopieren</Btn>
+                            {v.status === "entwurf" && (
+                              <Btn size="sm" onClick={() => entwurfBearbeitenLaden(v)}>Bearbeiten</Btn>
+                            )}
                             {ziele.filter((z) => z !== "aktiv" && z !== "geplant").map((z) => (
                               <Btn key={z} size="sm" onClick={() => statusAendern(v.id, z)}>→ {(STATUS_LABELS[z] || {}).label || z}</Btn>
                             ))}
@@ -852,7 +1179,7 @@ export function KaufmaennischKonsole({
                   {((preisliste && preisliste.versionen) || []).slice(0, 20).map((v) => (
                     <tr key={`pl-${v.id}`}>
                       <td>{fDatum(String(v.zeit || "").slice(0, 10))}</td>
-                      <td>Preisliste</td>
+                      <td>Preisliste (Alt-Vorlagen)</td>
                       <td>{v.aktion}</td>
                       <td>{v.name} ({eur(v.preis)})</td>
                     </tr>

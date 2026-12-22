@@ -15,8 +15,9 @@
    ========================================================================== */
 import { createHash } from "node:crypto";
 import { vertragSchluessel } from "./vertragsstatus-ablage.mjs";
-import { preisRechnen, preisversion, preisversionImMonat, tarifImMonat, tarifVon, tarifWechseln, rabattEingaben, inklusivPaketeVon, AKTUELLE_PREISVERSION,
+import { preisversion, preisversionImMonat, tarifImMonat, tarifVon, tarifWechseln, rabattEingaben, inklusivPaketeVon, AKTUELLE_PREISVERSION,
   PREISVERSION_CODE, TARIFWECHSEL_CODE } from "./preise.mjs";
+import { effektiverPreisAufloesen } from "./preisverwaltung.mjs";
 import { abrechnungsStichtag, personAktivAm, planerEingabenFuerTarif } from "./planer-zaehlung.mjs";
 import { intelligenceBuchung, intelligenceImMonat, intelligenceRechnungsEingaben, intelligenceBuchungFehler } from "./intelligence-buchung.mjs";
 import { PAKET_FREIGABEN, ZUSTIMMUNG_INTERVALL, istPaketAlias, kanonischesPaket, paketBekannt, paketBuchbar, pilotImZeitraum, abrechnungsGrund,
@@ -48,9 +49,9 @@ const PAKET_NAMEN = Object.freeze({ sicherheit: "Sicherheit", pflege: "Pflege", 
  * Monatsgesamtpreis (netto) eines Betriebs einschließlich regulärer Zustand-5-Branchenpakete mit Abrechnungsgrund
  * (dieselbe Arithmetik wie src/lib/fachlogik.js preis() und src/paketlogik.js mandantPaketkosten()).
  * @param {any} m @param {string} monat @param {string} heute
- * @param {{ freigaben?: any, registry?: readonly any[] }} [o]
+ * @param {{ freigaben?: any, registry?: readonly any[], kundenOverride?: Record<string, any>|null }} [o]
  */
-export function monatsRechnung(m, monat, heute, { freigaben = PAKET_FREIGABEN, registry = BRANCHENMODULE } = {}) {
+export function monatsRechnung(m, monat, heute, { freigaben = PAKET_FREIGABEN, registry = BRANCHENMODULE, kundenOverride = null } = {}) {
   const versionId = preisversionImMonat(m, monat);
   const v = preisversion(versionId);
   const stichtag = `${monat}-01`;
@@ -70,23 +71,28 @@ export function monatsRechnung(m, monat, heute, { freigaben = PAKET_FREIGABEN, r
   });
   const planerEingabe = planerEingabenFuerTarif(m, tarifObj, personenStichtag);
   const inklusivPakete = inklusivPaketeVon(m);
-  return preisRechnen(versionId, {
-    tarif: tarifId,
-    planer: planerEingabe.planer,
-    betriebsleiter: planerEingabe.betriebsleiter,
-    standortPersonen,
-    pakete,
-    ...(inklusivPakete !== null ? { inklusivPakete } : {}),
-    berechenbar: (id) => !pilot && paketBuchbar(id, registry, freigaben) && abrechnungsGrund(m, id, stichtag, v.pakete[id]) !== null,
-    ...rabattEingaben(versionId, m, monat), ...intelligenceRechnungsEingaben(versionId, m, monat),
+  return effektiverPreisAufloesen({
+    versionId,
+    kundenOverride,
+    eingabe: {
+      tarif: tarifId,
+      planer: planerEingabe.planer,
+      betriebsleiter: planerEingabe.betriebsleiter,
+      standortPersonen,
+      pakete,
+      ...(inklusivPakete !== null ? { inklusivPakete } : {}),
+      berechenbar: (id) => !pilot && paketBuchbar(id, registry, freigaben) && abrechnungsGrund(m, id, stichtag, v.pakete[id]) !== null,
+      ...rabattEingaben(versionId, m, monat), ...intelligenceRechnungsEingaben(versionId, m, monat),
+    },
   });
 }
 
 /** Warum dieser Betrieb nicht selbst buchen kann (Nr. 67 „Gesonderte Betreiberfreigabe“), sonst null. */
-export function sonderfall(m, heute, freigaben = PAKET_FREIGABEN, registry = BRANCHENMODULE) {
+export function sonderfall(m, heute, freigaben = PAKET_FREIGABEN, registry = BRANCHENMODULE, kundenOverride = null) {
   void freigaben; void registry;
   const pg = objekt(m.preisgestaltung) ? m.preisgestaltung : {};
   const monat = heute.slice(0, 7);
+  if (kundenOverride && objekt(kundenOverride)) return "Für diesen Vertrag gilt ein individueller Sondervertrag.";
   if (pg.sonderpreis || Number(m.rabattGrund) > 0) return "Für diesen Vertrag gilt ein individueller Preis oder Rabatt.";
   if ((typeof pg.freiBis === "string" && pg.freiBis >= heute) || liste(pg.aussetzungen).some((a) => String(a.bis || a.von) >= monat))
     return "Für diesen Vertrag gilt eine Kulanzvereinbarung.";
@@ -109,14 +115,14 @@ const sonderNein = (grund) => nein("BETREIBERFREIGABE", grund, true);
  * (zu: Tarif- oder Paketkennung; bei intelligence null = kündigen; bei paket optional aktion: "buchen"|"abbestellen").
  * Ergebnis ok: { felder (Änderung am Betrieb), ab, von, zu, preisAlt, preisNeu }.
  * @param {any} m @param {any} auftrag
- * @param {{ heute: string, von: string, tarifwechsel: boolean, freigaben?: any, registry?: readonly any[] }} k   freigaben/registry: Einspritzung für Prüfungen
+ * @param {{ heute: string, von: string, tarifwechsel: boolean, freigaben?: any, registry?: readonly any[], kundenOverride?: Record<string, any>|null }} k   freigaben/registry: Einspritzung für Prüfungen
  * @returns {any}
  */
-export function buchungRechnen(m, auftrag, { heute, von, tarifwechsel, freigaben = PAKET_FREIGABEN, registry = BRANCHENMODULE }) {
+export function buchungRechnen(m, auftrag, { heute, von, tarifwechsel, freigaben = PAKET_FREIGABEN, registry = BRANCHENMODULE, kundenOverride = null }) {
   const { bereich, zu, aktion } = auftrag || {};
   const jetzt = heute.slice(0, 7);
   const ab = bereich === "credits" ? jetzt : monatNach(jetzt);
-  const sonder = sonderfall(m, heute, freigaben, registry);
+  const sonder = sonderfall(m, heute, freigaben, registry, kundenOverride);
   if (sonder) return sonderNein(sonder);
   if (preisversionImMonat(m, ab) !== AKTUELLE_PREISVERSION)
     return sonderNein("Dieser Vertrag hat noch eine ältere Preisversion. Den Umstieg bearbeitet der Betreiber.");
@@ -242,9 +248,10 @@ export function buchungRechnen(m, auftrag, { heute, von, tarifwechsel, freigaben
   } else return nein("ANGABEN", "Unbekannter Buchungsbereich.");
 
   /* Vergleich im Wirkungsmonat: ohne und mit der Buchung */
-  const alt = monatsRechnung(m, ab, heute, { freigaben, registry });
-  const neu = monatsRechnung({ ...m, ...felder }, ab, heute, { freigaben, registry });
-  if ((bereich === "tarif" || bereich === "paket") && (alt.individuellesAngebot || neu.individuellesAngebot)) {
+  const alt = monatsRechnung(m, ab, heute, { freigaben, registry, kundenOverride });
+  const neu = monatsRechnung({ ...m, ...felder }, ab, heute, { freigaben, registry, kundenOverride });
+  if ((bereich === "tarif" || bereich === "paket")
+    && (("individuellesAngebot" in alt && alt.individuellesAngebot) || ("individuellesAngebot" in neu && neu.individuellesAngebot))) {
     const teile = [];
     if (typeof v.individuellAb.planer === "number") teile.push(`${v.individuellAb.planer} gezählten Planern`);
     if (typeof v.individuellAb.aktiveMitarbeiter === "number") teile.push(`${v.individuellAb.aktiveMitarbeiter} aktiven Mitarbeitenden`);
