@@ -30,7 +30,8 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { testrechnungSummenBerechnen, testrechnungHtmlErzeugen } from "../lib/testrechnung-html.mjs";
-import { PREISVERSIONEN } from "../lib/preise.mjs";
+import { preisversionBekannt } from "../lib/preise.mjs";
+import { preisCacheAusStoreLaden } from "../lib/preisverwaltung.mjs";
 import { CRYSTAL_DRUCK_CSP_STRENG } from "../lib/crystal-druckmarke.mjs";
 import { qaBetreiberRaum, qaRaumMandanten } from "../lib/qa-raum.mjs";
 
@@ -288,7 +289,7 @@ export function rechnungValidieren(eingabe, { urheber = "betreiber", jetztIso = 
   let preisversionId = null;
   if (eingabe.preisversion !== undefined && eingabe.preisversion !== null && String(eingabe.preisversion).trim() !== "") {
     const pv = textSauber(String(eingabe.preisversion), 40);
-    if (!pv || !Object.hasOwn(PREISVERSIONEN, pv)) {
+    if (!pv || !preisversionBekannt(pv)) {
       return { ok: false, fehler: "Unbekannte Preisversion." };
     }
     preisversionId = pv;
@@ -546,6 +547,9 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
       if (aktion === "anlegen") {
         if (qaMandanten && typeof r.daten.mandantId === "string" && r.daten.mandantId.trim() && !qaMandanten.has(r.daten.mandantId.trim())) {
           return jsonAntwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
+        }
+        if (r.daten.preisversion !== undefined && r.daten.preisversion !== null && String(r.daten.preisversion).trim() !== "") {
+          await preisCacheAusStoreLaden(store);
         }
         const v = rechnungValidieren(r.daten, { urheber, jetztIso });
         if (!v.ok) return jsonAntwort({ fehler: v.fehler }, 422);
