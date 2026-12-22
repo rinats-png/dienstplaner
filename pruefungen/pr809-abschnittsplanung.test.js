@@ -30,7 +30,8 @@ import path from "node:path";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 import { planeVorschlag, planerEinstieg, nachpruefen, PLANER_EINTEILUNGEN_HOECHST, PLANER_STANDARD } from "../server/lib/engine/planer.mjs";
 import { einheitenPartitionPruefen, teilBetriebBauen } from "../server/lib/engine/planer-partition.mjs";
-import { UEBERNAHME_GRENZE } from "../server/lib/engine/planer-uebernahme.mjs";
+import { UEBERNAHME_GRENZE, uebernahmePruefen, vorschlagBasis } from "../server/lib/engine/planer-uebernahme.mjs";
+import { besetzung } from "../server/lib/engine/plan.mjs";
 import { RUECKGAENGIG_GRENZE } from "../server/lib/planer-rueckgaengig.mjs";
 import { neuesVorgabenBudget } from "../server/lib/vorgabenwirkung.mjs";
 import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
@@ -163,6 +164,28 @@ describe("A. Kern: einheitenbündige, verlustfreie Abschnitte", () => {
     expect(a.text).toContain(ABSCHNITT_TEXTE.naechster);
     expect(a.text).not.toMatch(/vollständig geplant\.|alle Einheiten/i);
   });
+
+  it("PR #809 Übernahme: zwei gegenseitig überflüssige Einträge auf derselben Schicht → genau einer abgelehnt (nie beide), danach diff = 0 (status ok)", () => {
+    const m = baueAbschnittBetrieb(75, 5);
+    const d = "2027-01-28";
+    const r1 = plane(m, { maxEinteilungen: PLANER_EINTEILUNGEN_HOECHST });
+    const vs = { status: "ok", ym: YM, gesetzt: r1.gesetzt, basis: vorschlagBasis(m, YM), ...(r1.tageszuordnungen ? { tageszuordnungen: r1.tageszuordnungen } : {}) };
+    const ausw = r1.gesetzt.map((g) => ({ personId: g.personId, datum: g.datum, dienstId: g.dienstId }));
+    const pr = mitTagesdatum(HEUTE, () => uebernahmePruefen(m, YM, vs, ausw, { rolle: "leitung", demo: false, jetzt: `${HEUTE}T10:00:00.000Z`, freigabe: true, bestaetigt: false }));
+    expect(pr.ok).toBe(false);
+    expect(pr.grund).toBe("eintrag-abgelehnt");
+    const abgAmTag = pr.abgelehnt.filter((x) => r1.gesetzt[x.index].datum === d && r1.gesetzt[x.index].dienstId === "S");
+    expect(abgAmTag.length).toBe(1);
+    expect(abgAmTag[0].grund).toBe("keine-luecke");
+    const weg = new Set(pr.abgelehnt.map((x) => x.index));
+    const auswRest = ausw.filter((_, i) => !weg.has(i));
+    const pr2 = mitTagesdatum(HEUTE, () => uebernahmePruefen(m, YM, vs, auswRest, { rolle: "leitung", demo: false, jetzt: `${HEUTE}T10:00:00.000Z`, freigabe: true, bestaetigt: false }));
+    expect(pr2.ok).toBe(true);
+    const abw = { ...m.abweichungen };
+    for (const e of auswRest) abw[`${e.personId}|${e.datum}`] = e.dienstId;
+    const b = besetzung({ ...m, abweichungen: abw }, d).S;
+    expect([b.diff, b.status]).toEqual([0, "ok"]);
+  });
 });
 
 /* -------------------------------------------------------------- B. Ende zu Ende -------------------------------------------------------------- */
@@ -282,9 +305,10 @@ describe("B. Ende zu Ende über den echten Handler", () => {
         return ergebnisse;
       });
       for (const n of pruef) expect([n.durch, n.gesetz, n.muss]).toEqual([true, 0, 0]);
-      /* Vollständig: ein weiterer Lauf auf dem fertigen Stand ist kein Teilvorschlag mehr; offene Stellen tragen Grund oder Ursache. */
+      /* Vollständig: ein weiterer Lauf auf dem fertigen Stand ist kein Teilvorschlag mehr und liefert 0 weitere Einteilungen; offene Stellen tragen Grund oder Ursache. */
       const rest = mitTagesdatum(HEUTE, () => planerEinstieg(nachher, YM, { ...OPT, knopf: true, heute: HEUTE, maxEinteilungen: PLANER_EINTEILUNGEN_HOECHST }));
       expect(rest.teilvorschlag === true).toBe(false);
+      expect(rest.gesetzt).toEqual([]);
       for (const o of rest.offen) expect(!!(o.grund || o.ursache), JSON.stringify(o)).toBe(true);
 
       /* Rücknahme in umgekehrter Reihenfolge (neueste zuerst) → exakt der Stand vor der Planung. */
