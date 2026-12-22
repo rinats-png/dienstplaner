@@ -774,10 +774,10 @@ export async function tarifwechselBehandeln(req, deps = {}) {
       const z = await zustandLesen(store);
       const schreibBestand = ziel.bestand || "default";
       const gespeichert = ziel.mandantId ? z.mandanten[mandantKey(schreibBestand, ziel.mandantId)] : null;
+      await preisCacheAusStoreLaden(store);
       const versionId = typeof body.preisversion === "string"
         ? body.preisversion
         : (gespeichert && gespeichert.preisversion) || preisversionFuer(ziel.mandant);
-      await preisCacheAusStoreLaden(store);
       let v;
       try { v = preisversion(versionId); } catch (e) { return antwort({ fehler: e.message }, 422); }
       const tarifId = typeof body.tarif === "string"

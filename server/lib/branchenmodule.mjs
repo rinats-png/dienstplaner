@@ -49,7 +49,10 @@ import { altmoduldatenVerwerfen } from "./modul-altwege.mjs";
 import { postenAbschnitte } from "./modul-posten.mjs";
 import { MODUL_WIRKT_NICHT_CODE } from "./regelwerk.mjs";
 /* Gegenseitiger Import mit paketstand.mjs: beide lesen einander nur in Funktionen, nie beim Laden. */
-import { paketGekuendigtZum, paketTag } from "./paketstand.mjs";
+import { paketGekuendigtZum, paketTag, tagGueltig } from "./paketstand.mjs";
+
+const stichtagGueltig = (s) => typeof s === "string"
+  && (tagGueltig(s) || (/^\d{4}-(0[1-9]|1[0-2])$/.test(s) && tagGueltig(`${s}-01`)));
 
 /**
  * Status eines Moduls.
@@ -335,7 +338,7 @@ export function modulVon(id, liste = BRANCHENMODULE) {
  */
 export function modulGebucht(m, id, liste = BRANCHENMODULE, stichtag = paketTag()) {
   const mod = modulVon(id, liste);
-  if (!mod || !m || !Array.isArray(m.pakete)) return false;
+  if (!mod || !m || !Array.isArray(m.pakete) || !stichtagGueltig(stichtag)) return false;
   return mod.pakete.some((p) => m.pakete.includes(p) && !paketGekuendigtZum(m, p, stichtag));
 }
 
@@ -364,7 +367,7 @@ export function modulEinstellung(m, id) {
 export function modulAktiv(m, id, liste = BRANCHENMODULE, _besucht = new Set(), stichtag = paketTag()) {
   const mod = modulVon(id, liste);
   /* Allowlist (B4): wirken nur „vorlaeufig“ und „freigegeben“ — unbekannter oder unsinniger Status: aus. */
-  if (!mod || !statusWirksam(mod.status) || _besucht.has(id)) return false;
+  if (!mod || !statusWirksam(mod.status) || _besucht.has(id) || !stichtagGueltig(stichtag)) return false;
   if (!modulGebucht(m, id, liste, stichtag)) return false;
   const e = modulEinstellung(m, id);
   if (!e || e.an !== true) return false;

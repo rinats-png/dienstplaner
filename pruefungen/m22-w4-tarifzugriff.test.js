@@ -30,6 +30,7 @@ import {
   PREISVERSION_1219,
   PREISVERSION_2027,
   PREISVERSIONEN,
+  funktionErlaubtFuerBetrieb,
   preisCacheAktualisieren,
   preisCacheInvalidieren,
 } from "../server/lib/preise.mjs";
@@ -347,6 +348,25 @@ describe("Szenario 3 — Dynamische Folgeversion >= 2026-12-21", () => {
     expect(bData.eintraege[0].preisversion).toBe(versionId);
     expect(bData.eintraege[0].bewertung.zustand.tarif).toBe("corporate");
   });
+
+  it("hebelt explizite Verschärfungen in dynamischen Folgeversionen nicht über Aliase aus (Medium #1)", () => {
+    const versionId = "2027-07-01";
+    const daten = kopie(PREISVERSIONEN[PREISVERSION_2027]);
+    daten.id = versionId;
+    daten.gueltigAb = versionId;
+    daten.funktionen = { T6: "enterprise" };
+    preisCacheAktualisieren({
+      versionen: { [versionId]: { status: "aktiv", gueltigAb: versionId, daten } },
+      aktivVersionId: versionId,
+    });
+
+    const pro = basisBetrieb({ preisversion: versionId, tarif: "pro" });
+    const ent = basisBetrieb({ preisversion: versionId, tarif: "enterprise" });
+    expect(pruefeTarifZugriff({ betrieb: pro, funktionsNr: "T6", stichtag: "2027-07-15", durchsetzung: "strikt" }).status).toBe(403);
+    expect(pruefeTarifZugriff({ betrieb: pro, funktionsNr: "betriebsmittel", stichtag: "2027-07-15", durchsetzung: "strikt" }).status).toBe(403);
+    expect(pruefeTarifZugriff({ betrieb: ent, funktionsNr: "T6", stichtag: "2027-07-15", durchsetzung: "strikt" }).status).toBe(200);
+    expect(pruefeTarifZugriff({ betrieb: ent, funktionsNr: "betriebsmittel", stichtag: "2027-07-15", durchsetzung: "strikt" }).status).toBe(200);
+  });
 });
 
 describe("Szenario 4 — Paketkündigung vor/ab e.zum inkl. modulGebucht/modulAktiv", () => {
@@ -406,6 +426,42 @@ describe("Szenario 4 — Paketkündigung vor/ab e.zum inkl. modulGebucht/modulAk
     expect(pruefeTarifZugriff({ betrieb: klinik, funktionsNr: "M4", stichtag: "2027-01-15", durchsetzung: "strikt" }).status).toBe(200);
     expect(pruefeTarifZugriff({ betrieb: klinik, funktionsNr: "fachkraftquote", stichtag: "2027-01-15", durchsetzung: "strikt" }).status).toBe(200);
   });
+
+  it("sichert Alias-Kündigungen bidirektional ab (pflegeeinrichtungen↔pflege, krankenhaus↔klinik) & fail-closed stichtag", () => {
+    const kuend = (pid) => ({
+      paketKuendigungen: {
+        [pid]: { bis: "2026-12", zum: "2027-01", von: "Betreiber", datum: "2026-12-10" },
+      },
+    });
+    const faelle = [
+      { pakete: ["pflegeeinrichtungen"], gekuendigt: "pflege", funktionen: ["M4", "M5", "K2", "fachkraftquote"] },
+      { pakete: ["pflege"], gekuendigt: "pflegeeinrichtungen", funktionen: ["M4", "M5", "K2", "fachkraftquote"] },
+      { pakete: ["krankenhaus"], gekuendigt: "klinik", funktionen: ["M6", "M7", "K3", "fachkraftquote"] },
+      { pakete: ["klinik"], gekuendigt: "krankenhaus", funktionen: ["M6", "M7", "K3", "fachkraftquote"] },
+    ];
+    for (const f of faelle) {
+      const m = basisBetrieb({ pakete: f.pakete, preisgestaltung: kuend(f.gekuendigt) });
+      for (const nr of f.funktionen) {
+        expect(
+          pruefeTarifZugriff({ betrieb: m, funktionsNr: nr, stichtag: "2026-12-31", durchsetzung: "strikt" }).status,
+          `vor ${f.pakete}/${f.gekuendigt}/${nr}`,
+        ).toBe(200);
+        const nach = pruefeTarifZugriff({ betrieb: m, funktionsNr: nr, stichtag: "2027-01-01", durchsetzung: "strikt" });
+        expect(nach.status, `ab ${f.pakete}/${f.gekuendigt}/${nr}`).toBe(403);
+        expect(nach.code, `code ${f.pakete}/${f.gekuendigt}/${nr}`).toBe(TARIF_FEHLERCODES.PAKET_GEKUENDIGT);
+      }
+    }
+
+    // modulGebucht / modulAktiv fail-closed bei explizit ungültigem stichtag
+    const aktiv = basisBetrieb({
+      pakete: ["sicherheit"],
+      einstellungen: { branchenmodule: { posten: { an: true, eingeschaltetAm: "2026-12-01T00:00:00Z" } } },
+    });
+    for (const ungueltig of ["", null, "2027-02-30", "2027-13", "ungueltig"]) {
+      expect(modulGebucht(aktiv, "posten", undefined, ungueltig), String(ungueltig)).toBe(false);
+      expect(modulAktiv(aktiv, "posten", undefined, new Set(), ungueltig), String(ungueltig)).toBe(false);
+    }
+  });
 });
 
 describe("Szenario 5 — Unveränderte Altdaten / entfernen", () => {
@@ -450,6 +506,15 @@ describe("Szenario 6 — Pilot (ausgewählte gebuchte Pakete & Intelligence)", (
     });
     expect(pruefeTarifZugriff({ betrieb: ohneGrund, funktionsNr: "R16", stichtag: "2027-01-15", durchsetzung: "strikt" }).code)
       .toBe(TARIF_FEHLERCODES.INTELLIGENCE_NICHT_GEBUCHT);
+
+    // Punktgenauer Stichtag: pilot.seit > stichtag im selben Monat darf noch nicht freischalten (Medium #3)
+    const spaeterPilot = basisBetrieb({
+      pakete: ["industrie"],
+      preisgestaltung: { pilot: { seit: "2027-01-25", von: "Betreiber", grund: "Pilot-Start 25.01." } },
+    });
+    expect(pruefeTarifZugriff({ betrieb: spaeterPilot, funktionsNr: "R16", stichtag: "2027-01-01", durchsetzung: "strikt" }).status).toBe(403);
+    expect(pruefeTarifZugriff({ betrieb: spaeterPilot, funktionsNr: "R16", stichtag: "2027-01-24", durchsetzung: "strikt" }).status).toBe(403);
+    expect(pruefeTarifZugriff({ betrieb: spaeterPilot, funktionsNr: "R16", stichtag: "2027-01-25", durchsetzung: "strikt" }).status).toBe(200);
   });
 });
 
@@ -496,6 +561,50 @@ describe("Szenario 8 — Override + Sicherheitsgrenze", () => {
     // Ungültiges Datum im Override -> fail-closed
     const kaputt = { gueltigAb: "2027-02-30", funktionsumfang: { T6: true } };
     expect(pruefeTarifZugriff({ betrieb: basis, funktionsNr: "T6", stichtag: "2027-02-15", kundenOverride: kaputt, durchsetzung: "strikt" }).status).toBe(403);
+
+    // Widersprüchliche Override-Aliase: false gewinnt immer fail-closed
+    const konflikt = { funktionsumfang: { betriebsmittel: true, T6: false } };
+    expect(pruefeTarifZugriff({ betrieb: basis, funktionsNr: "betriebsmittel", stichtag: "2027-02-15", kundenOverride: konflikt, durchsetzung: "strikt" }).status).toBe(403);
+    expect(pruefeTarifZugriff({ betrieb: basis, funktionsNr: "T6", stichtag: "2027-02-15", kundenOverride: konflikt, durchsetzung: "strikt" }).status).toBe(403);
+
+    // Trennung M5 vs. fachkraftquote: M5-Override darf fachkraftquote nicht steuern
+    const pro = basisBetrieb({ tarif: "pro" });
+    expect(pruefeTarifZugriff({ betrieb: pro, funktionsNr: "fachkraftquote", stichtag: "2027-02-15", kundenOverride: { funktionsumfang: { M5: false } }, durchsetzung: "strikt" }).status).toBe(200);
+    expect(pruefeTarifZugriff({ betrieb: basis, funktionsNr: "fachkraftquote", stichtag: "2027-02-15", kundenOverride: { funktionsumfang: { M5: true } }, durchsetzung: "strikt" }).status).toBe(403);
+
+    // Trennung T3/T4 vs. qualifikation_ablauf/qualifikationsmanagement unter basis + pflege
+    const basisPflege = basisBetrieb({ pakete: ["pflege"] });
+    expect(pruefeTarifZugriff({ betrieb: basisPflege, funktionsNr: "T3", stichtag: "2027-02-15", durchsetzung: "strikt" }).status).toBe(403);
+    expect(pruefeTarifZugriff({ betrieb: basisPflege, funktionsNr: "T4", stichtag: "2027-02-15", durchsetzung: "strikt" }).status).toBe(403);
+    expect(pruefeTarifZugriff({ betrieb: basisPflege, funktionsNr: "qualifikation_ablauf", stichtag: "2027-02-15", durchsetzung: "strikt" }).status).toBe(200);
+    expect(pruefeTarifZugriff({ betrieb: basisPflege, funktionsNr: "qualifikationsmanagement", stichtag: "2027-02-15", durchsetzung: "strikt" }).status).toBe(200);
+  });
+});
+
+describe("Parität — pruefeTarifZugriff vs. preise.mjs:funktionErlaubtFuerBetrieb (2026-12-21)", () => {
+  it("entscheidet identisch über alle Tarife, Paketkombinationen und Funktionsschlüssel", () => {
+    const tarife = ["basis", "pro", "enterprise", "corporate", "individual"];
+    const paketeListe = [[], ["pflege"], ["klinik"], ["sicherheit"], ["industrie"]];
+    const funktionen = [
+      ...Object.keys(FUNKTIONEN_2027_MINDESTTARIF),
+      ...GESETZLICHE_PFLICHTFUNKTIONEN,
+    ];
+    for (const tarif of tarife) {
+      for (const pakete of paketeListe) {
+        const m = basisBetrieb({ tarif, pakete });
+        for (const nr of funktionen) {
+          const erwartet = funktionErlaubtFuerBetrieb(PREISVERSION_2027, m, nr, { stichtag: "2027-01-15" });
+          const ist = pruefeTarifZugriff({ betrieb: m, funktionsNr: nr, stichtag: "2027-01-15", durchsetzung: "strikt" });
+          expect(ist.erlaubt, `${tarif}/${pakete.join(",") || "ohne"}/${nr}`).toBe(erwartet);
+        }
+        // T3/T4 stehen in TARIFZUORDNUNG-VORSCHLAG.json (mindesttarif "pro"), nicht in preise.mjs:FUNKTIONEN_2027_MINDESTTARIF
+        const erwartetPro = tarif !== "basis";
+        for (const nr of ["T3", "T4"]) {
+          const ist = pruefeTarifZugriff({ betrieb: m, funktionsNr: nr, stichtag: "2027-01-15", durchsetzung: "strikt" });
+          expect(ist.erlaubt, `${tarif}/${pakete.join(",") || "ohne"}/${nr}`).toBe(erwartetPro);
+        }
+      }
+    }
   });
 });
 

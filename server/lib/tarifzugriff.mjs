@@ -44,7 +44,7 @@ import {
   tarifImMonat,
   tarifVon,
 } from "./preise.mjs";
-import { kanonischesPaket, paketGekuendigtZum, paketTag, pilotImZeitraum } from "./paketstand.mjs";
+import { kanonischesPaket, paketGekuendigtZum, paketTag, tagGueltig } from "./paketstand.mjs";
 import { intelligenceImMonat } from "./intelligence-buchung.mjs";
 import { overrideDarfSicherheitUmgehen } from "./preisverwaltung.mjs";
 
@@ -166,8 +166,8 @@ export const TARIF_FUNKTIONS_SCHLUESSEL = Object.freeze({
   P9: eintrag("P9", "pro", ["selbstplanung"]),
   P10: eintrag("P10", "pro", ["sondereinsaetze"]),
   P21: eintrag("P21", "pro"),
-  T3: eintrag("T3", "pro", ["qualifikation_ablauf"]),
-  T4: eintrag("T4", "pro", ["qualifikationsmanagement"]),
+  T3: eintrag("T3", "pro"),
+  T4: eintrag("T4", "pro"),
   T5: eintrag("T5", "pro", ["einarbeitung"]),
   T6: eintrag("T6", "pro", ["betriebsmittel"]),
   T7: eintrag("T7", "pro"),
@@ -208,10 +208,12 @@ export const TARIF_FUNKTIONS_SCHLUESSEL = Object.freeze({
   M12: eintrag("M12", "paket:industrie", ["kontimodelle"]),
   K4: eintrag("K4", "paket:industrie", ["industrie"]),
 
-  /* Semantische Schlüssel aus FUNKTIONEN_2027_MINDESTTARIF & Pflicht-/DSGVO-Schlüssel */
-  qualifikationsmanagement: eintrag("T4", "pro", ["qualifikationsmanagement"]),
-  qualifikation_ablauf: eintrag("T3", "pro", ["qualifikation_ablauf"]),
-  fachkraftquote: eintrag("M5", "pro", ["fachkraftquote"]),
+  /* Semantische Schlüssel aus FUNKTIONEN_2027_MINDESTTARIF (bewusst entkoppelt von T3/T4/M5,
+     damit Paketpflichtfunktionen exakt zu preise.mjs:funktionErlaubtFuerBetrieb paritätisch bleiben
+     und M5-Overrides niemals fachkraftquote steuern). */
+  qualifikationsmanagement: eintrag("qualifikationsmanagement", "pro"),
+  qualifikation_ablauf: eintrag("qualifikation_ablauf", "pro"),
+  fachkraftquote: eintrag("fachkraftquote", "pro"),
   betriebsmittel: eintrag("T6", "pro", ["betriebsmittel"]),
   belastungsanalyse: eintrag("R4", "pro", ["belastungsanalyse"]),
   lohnvorbereitung: eintrag("S6", "pro", ["lohnvorbereitung", "lohnexport"]),
@@ -267,7 +269,51 @@ function istVersionAb2027(versionId, vObj) {
   if (vObj && typeof vObj.gueltigAb === "string" && /^\d{4}-\d{2}-\d{2}$/.test(vObj.gueltigAb)) {
     return vObj.gueltigAb >= PREISVERSION_2027;
   }
-  return typeof versionId === "string" && versionId >= PREISVERSION_2027;
+  return typeof versionId === "string" && /^\d{4}-\d{2}-\d{2}$/.test(versionId) && versionId >= PREISVERSION_2027;
+}
+
+const PILOT_TEXT_MAX = 500;
+const pilotTextGueltig = (x) => typeof x === "string" && x.trim() !== "" && x.length <= PILOT_TEXT_MAX;
+const pilotEintragGueltig = (p) => istObjekt(p) && tagGueltig(p.seit) && pilotTextGueltig(p.von) && pilotTextGueltig(p.grund);
+
+/** Punktgenaue Pilot-Prüfung am Stichtag (z. B. pilot.seit > stichtag im selben Monat → false). */
+function pilotAmStichtag(m, stichtag) {
+  if (!tagGueltig(stichtag)) return false;
+  const pg = m && istObjekt(m.preisgestaltung) ? m.preisgestaltung : null;
+  if (!pg) return false;
+  const zeitraeume = [];
+  if (Array.isArray(pg.pilotHistorie)) {
+    for (const h of pg.pilotHistorie) {
+      if (pilotEintragGueltig(h) && tagGueltig(h.bis) && h.seit <= h.bis) {
+        zeitraeume.push({ seit: h.seit, bis: h.bis });
+      }
+    }
+  }
+  if (pilotEintragGueltig(pg.pilot)) {
+    zeitraeume.push({ seit: pg.pilot.seit, bis: null });
+  }
+  return zeitraeume.some((z) => z.seit <= stichtag && (z.bis === null || stichtag <= z.bis));
+}
+
+/** Bidirektionale Alias-Kündigungsprüfung (z. B. pflegeeinrichtungen ↔ pflege, krankenhaus ↔ klinik). */
+function paketIstGekuendigt(betrieb, pid, vObj, stichtag) {
+  const aliase = vObj && istObjekt(vObj.paketAliase) ? vObj.paketAliase : {};
+  const kanonPid = kanonischesPaket(pid);
+  const kandidaten = new Set([pid, kanonPid]);
+  if (Object.hasOwn(aliase, pid) && typeof aliase[pid] === "string") {
+    kandidaten.add(aliase[pid]);
+    kandidaten.add(kanonischesPaket(aliase[pid]));
+  }
+  for (const [aliasKey, aliasVal] of Object.entries(aliase)) {
+    if (PROTOTYP_SCHLUESSEL.has(aliasKey) || typeof aliasVal !== "string") continue;
+    if (aliasVal === pid || aliasVal === kanonPid || kanonischesPaket(aliasVal) === kanonPid) {
+      kandidaten.add(aliasKey);
+    }
+  }
+  for (const k of kandidaten) {
+    if (!PROTOTYP_SCHLUESSEL.has(k) && paketGekuendigtZum(betrieb, k, stichtag)) return true;
+  }
+  return false;
 }
 
 function eintragAufloesen(nr) {
@@ -302,9 +348,9 @@ function passendeGebuchtePakete(betrieb, zielPakete, vObj, stichtag) {
     const kanonPid = kanonischesPaket(pid);
     if (!Object.hasOwn(vPakete, pid) && !Object.hasOwn(vPakete, kanonPid)) continue;
     const aliasZiel = Object.hasOwn(aliase, pid) ? aliase[pid] : null;
-    const unter = Array.isArray(enthaelt[pid])
+    const unter = Object.hasOwn(enthaelt, pid) && Array.isArray(enthaelt[pid])
       ? enthaelt[pid]
-      : (Array.isArray(enthaelt[kanonPid]) ? enthaelt[kanonPid] : []);
+      : (Object.hasOwn(enthaelt, kanonPid) && Array.isArray(enthaelt[kanonPid]) ? enthaelt[kanonPid] : []);
 
     const passt = zielPakete.some((ziel) => {
       const kanonZiel = kanonischesPaket(ziel);
@@ -314,9 +360,7 @@ function passendeGebuchtePakete(betrieb, zielPakete, vObj, stichtag) {
     });
     if (!passt) continue;
 
-    const istGekuendigt = paketGekuendigtZum(betrieb, pid, stichtag)
-      || (kanonPid !== pid && paketGekuendigtZum(betrieb, kanonPid, stichtag));
-    if (istGekuendigt) gekuendigt.push(pid);
+    if (paketIstGekuendigt(betrieb, pid, vObj, stichtag)) gekuendigt.push(pid);
     else aktiv.push(pid);
   }
   return { aktiv, gekuendigt };
@@ -332,15 +376,12 @@ function overrideFlagPruefen(kundenOverride, stichtag, nr, e) {
   /* Sicherheits- und Identitätsschlüssel darf ein Override niemals setzen oder umgehen. */
   if (VERBOTENE_OVERRIDE_SCHLUESSEL.has(nr)) return null;
 
-  if (Object.hasOwn(fu, nr)) {
-    return typeof fu[nr] === "boolean" ? fu[nr] : null;
-  }
-  const kandidaten = e ? [e.nr, ...e.aliase] : [];
+  const kandidaten = [...new Set([nr, ...(e ? [e.nr, ...e.aliase] : [])])];
   let hatTrue = false;
   for (const k of kandidaten) {
     if (VERBOTENE_OVERRIDE_SCHLUESSEL.has(k) || !Object.hasOwn(fu, k)) continue;
     const val = fu[k];
-    if (val === false) return false; // fail-closed bei widersprüchlichen Aliasen
+    if (val === false) return false; // fail-closed: false gewinnt immer über alle Aliase
     if (val === true) hatTrue = true;
   }
   return hatTrue ? true : null;
@@ -535,8 +576,8 @@ export function pruefeTarifZugriff({
     ? passendeGebuchtePakete(betrieb, zielPakete, vObj, stichtag)
     : { aktiv: [], gekuendigt: [] };
 
-  /* 4. Pilot: ausgewählte gebuchte, ungekündigte Pakete (!paketGekuendigtZum) & Intelligence */
-  if (pilotImZeitraum(betrieb, stichtag)) {
+  /* 4. Pilot: ausgewählte gebuchte, ungekündigte Pakete (!paketGekuendigtZum) & Intelligence (punktgenau auf stichtag) */
+  if (pilotAmStichtag(betrieb, stichtag)) {
     if (istIntel) {
       return ja({
         durchsetzung: effDurchsetzung,
@@ -630,8 +671,13 @@ export function pruefeTarifZugriff({
     });
   }
 
-  const effBetrieb = { ...betrieb, tarif: tarifId };
-  const pruefKandidaten = [nr, ...(eintragInfo ? [eintragInfo.nr, ...eintragInfo.aliase] : [])];
+  const aktivePaketeFuerCheck = Array.isArray(betrieb.pakete)
+    ? betrieb.pakete.filter((pid) => typeof pid === "string"
+      && !PROTOTYP_SCHLUESSEL.has(pid)
+      && !paketIstGekuendigt(betrieb, pid, vObj, stichtag))
+    : [];
+  const effBetrieb = { ...betrieb, tarif: tarifId, pakete: aktivePaketeFuerCheck };
+  const pruefKandidaten = [...new Set([nr, ...(eintragInfo ? [eintragInfo.nr, ...eintragInfo.aliase] : [])])];
   for (const k of pruefKandidaten) {
     if (funktionErlaubtFuerBetrieb(versionId, effBetrieb, k, { stichtag })) {
       return ja({
@@ -657,11 +703,12 @@ export function pruefeTarifZugriff({
     });
   }
 
-  /* Dynamische Folgeversionen >= 2026-12-21 über FUNKTIONEN_2027_MINDESTTARIF & TARIF_FUNKTIONS_SCHLUESSEL */
+  /* Dynamische Folgeversionen >= 2026-12-21 über FUNKTIONEN_2027_MINDESTTARIF & TARIF_FUNKTIONS_SCHLUESSEL.
+     Explizite Einträge in vFunktionen (für irgendeinen Alias/Kandidaten) haben stets Vorrang — kein Fallback! */
+  const explizitInVersion = !!(vFunktionen && pruefKandidaten.some((k) => Object.hasOwn(vFunktionen, k)));
   const istRang = TARIF_RANG_VOLL.indexOf(tarifId);
-  if (ab2027 && istRang >= 0) {
+  if (ab2027 && istRang >= 0 && !explizitInVersion) {
     for (const k of pruefKandidaten) {
-      if (vFunktionen && Object.hasOwn(vFunktionen, k)) continue;
       if (Object.hasOwn(FUNKTIONEN_2027_MINDESTTARIF, k)) {
         const sollRang = TARIF_RANG_VOLL.indexOf(FUNKTIONEN_2027_MINDESTTARIF[k]);
         if (sollRang >= 0 && istRang >= sollRang) {
@@ -677,19 +724,16 @@ export function pruefeTarifZugriff({
       }
     }
     if (eintragInfo && TARIF_RANG_VOLL.includes(eintragInfo.mindesttarif)) {
-      const explizitInVersion = vFunktionen && Object.hasOwn(vFunktionen, eintragInfo.nr);
-      if (!explizitInVersion) {
-        const sollRang = TARIF_RANG_VOLL.indexOf(eintragInfo.mindesttarif);
-        if (sollRang >= 0 && istRang >= sollRang) {
-          return ja({
-            durchsetzung: effDurchsetzung,
-            stufe: 7,
-            grund: "tarif-inklusive",
-            versionId,
-            tarif: tarifId,
-            funktionsNr: nr,
-          });
-        }
+      const sollRang = TARIF_RANG_VOLL.indexOf(eintragInfo.mindesttarif);
+      if (sollRang >= 0 && istRang >= sollRang) {
+        return ja({
+          durchsetzung: effDurchsetzung,
+          stufe: 7,
+          grund: "tarif-inklusive",
+          versionId,
+          tarif: tarifId,
+          funktionsNr: nr,
+        });
       }
     }
   }
