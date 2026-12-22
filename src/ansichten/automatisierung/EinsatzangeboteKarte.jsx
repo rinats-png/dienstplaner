@@ -8,6 +8,23 @@ import { fLang } from "../../lib/datum.js";
 import { zeitText } from "../../lib/format.js";
 import "../../crystal15/automatisierung-ui.css";
 
+function fristKurzText(wert) {
+  if (!wert || typeof wert !== "string") return "";
+  const ms = Date.parse(wert);
+  if (!Number.isFinite(ms)) return wert;
+  try {
+    return new Date(ms).toLocaleString("de-DE", {
+      timeZone: "Europe/Berlin",
+      day: "2-digit",
+      month: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    }) + " Uhr";
+  } catch {
+    return wert;
+  }
+}
+
 export function EinsatzangeboteKarte({ sitz, akt }) {
   const m = sitz && sitz.mandant;
   const ich = sitz && sitz.person;
@@ -43,7 +60,7 @@ export function EinsatzangeboteKarte({ sitz, akt }) {
                 <small>
                   {da ? zeitText(da) : "Einsatzdienst"}
                   {da && da.ort ? ` · ${da.ort}` : ""}
-                  {a.frist ? ` · Antwort bis ${a.frist}` : ""}
+                  {a.fristBis || a.frist ? ` · Antwort bis ${fristKurzText(a.fristBis || a.frist)}` : ""}
                 </small>
               </div>
 

@@ -110,8 +110,129 @@ export async function bereinigeAusfallClaims(store, { jetzt = new Date(), maxAlt
   return geloescht;
 }
 
+/** Status für verpflichtende neutrale Planungsbenachrichtigungen (§ 3 D-01 / W12). */
+const PLANUNG_STATUS_TEXTE = Object.freeze({
+  [Z.ESKALIERT]: {
+    titel: "Nachbesetzung eskaliert",
+    text: (d, n) => `Für ${d} (${n}) wurden keine weiteren geeigneten Kandidaten gefunden. Bitte manuell prüfen.`,
+  },
+  [Z.KONFLIKT_MANUELL]: {
+    titel: "Nachbesetzung: Prüfung nötig",
+    text: (d, n) => `Für ${d} (${n}) liegt ein Regelhinweis vor. Bitte manuell entscheiden.`,
+  },
+  [Z.ABGEBROCHEN]: {
+    titel: "Nachbesetzung abgebrochen",
+    text: (d, n) => `Die automatische Nachbesetzung für ${d} (${n}) wurde abgebrochen.`,
+  },
+  [Z.GELOEST_EXTERN]: {
+    titel: "Nachbesetzung geschlossen",
+    text: (d, n) => `Die offene Lücke am ${d} (${n}) ist anderweitig geschlossen.`,
+  },
+});
+
+/**
+ * Erzeugt neutrale Server-Mitteilungen (Mail + Push via `art: "einspringen"`, reservierte Kennung `n-ausfall-status-…`)
+ * an aktive `plan.edit.*`-Rollen bei `ESKALIERT`, `KONFLIKT_MANUELL`, `ABGEBROCHEN`, `GELOEST_EXTERN`.
+ * Enthält weder `ausfallPersonId` noch Gesundheits-/Krankheitsangaben.
+ */
+export function bauePlanungStatusMitteilungen(m, kette, heute) {
+  const vorlage = kette && PLANUNG_STATUS_TEXTE[kette.status];
+  if (!istObj(m) || !vorlage) return { mandant: m, ids: [] };
+  const alt = Array.isArray(m.nachrichten) ? m.nachrichten : [];
+  const d = (Array.isArray(m.dienstarten) ? m.dienstarten : []).find((x) => gleich(x.id, kette.dienstId));
+  const dienstName = d && typeof d.name === "string" && d.name ? d.name : String(kette.dienstId || "Dienst");
+  const datumDe = typeof kette.datum === "string" && kette.datum.length >= 10
+    ? `${kette.datum.slice(8, 10)}.${kette.datum.slice(5, 7)}.`
+    : String(kette.datum || "");
+  const zielEinheit = kette.einheitId && kette.einheitId !== "ALLE" ? String(kette.einheitId) : null;
+  const neu = [];
+  const ids = [];
+  for (const p of (Array.isArray(m.personen) ? m.personen : [])) {
+    if (!istObj(p) || typeof p.rolle !== "string") continue;
+    const voll = darf(p.rolle, "plan.edit.all");
+    const unit = !voll && darf(p.rolle, "plan.edit.unit");
+    if (!voll && !unit) continue;
+    if (!aktivePerson(m, p.id, heute)) continue;
+    if (unit) {
+      const pe = eigeneEinheit(m, p);
+      if (!pe || !zielEinheit || String(pe) !== zielEinheit) continue;
+    }
+    const id = `n-ausfall-status-${kette.id}-${kette.status}-${p.id}`;
+    if (alt.some((n) => istObj(n) && n.id === id)) continue;
+    neu.push(servermitteilung({
+      id,
+      personId: String(p.id),
+      art: "einspringen",
+      titel: vorlage.titel,
+      text: vorlage.text(datumDe, dienstName),
+      ziel: "plan",
+      quelle: { art: "ausfallkette-status", ketteId: kette.id, status: kette.status },
+    }));
+    ids.push(id);
+  }
+  return ids.length ? { mandant: { ...m, nachrichten: [...neu, ...alt] }, ids } : { mandant: m, ids: [] };
+}
+
+/** Persistiert neutrale Status-Mitteilungen an aktive `plan.edit.*`-Rollen und löst Mail/Push über `versand.mjs` aus. */
+export async function ausfallStatusPlanungBenachrichtigen(store, {
+  raum, mandantId, kette, jetzt = new Date(), masterAn = AUSFALLKETTE_AN, versandAktiv = false,
+}) {
+  if (!store || !raum || !mandantId || !kette || !PLANUNG_STATUS_TEXTE[kette.status]) return { ids: [] };
+  const heute = betriebstag(jetzt);
+  const am = jetzt.toISOString();
+  const ergebnis = await unterRaumsperre(String(raum), async () => {
+    const mit = await bestandLesenStreng(store, String(raum));
+    const m = (mit.bestand.mandanten || []).find((x) => gleich(x.id, mandantId));
+    if (!m || !istAusfallketteAktiv(m, masterAn)) return { ids: [], bestand: null, m: null };
+    const mt = bauePlanungStatusMitteilungen(m, kette, heute);
+    if (!mt.ids.length) return { ids: [], bestand: null, m: null };
+    const neuBestand = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? mt.mandant : x)) };
+    if (!pruefeGestalt(neuBestand, { vorher: mit.bestand }).ok) return { ids: [], bestand: null, m: null };
+    const angelegte = [];
+    const nutzeVersand = versandAktiv === true && !qaModusAktiv();
+    if (nutzeVersand) {
+      for (const nid of mt.ids) {
+        for (const kanal of ["push", "mail"]) {
+          const zk = zustellWarteSchluessel(raum, m.id, nid, kanal);
+          angelegte.push(zk);
+          await schreibJSON(store, zk, { raum: String(raum), mandantId: String(m.id), nid, kanal, naechster: am });
+        }
+      }
+    }
+    const erg = await bestandSchreiben(store, String(raum), neuBestand, { erwarteterStand: mit.stand, durch: SYSTEM_AKTEUR_VON });
+    if (!erg.ok) {
+      for (const zk of angelegte) await loeschSchluessel(store, zk);
+      return { ids: [], bestand: null, m: null };
+    }
+    return { ids: mt.ids, bestand: neuBestand, m: mt.mandant, nutzeVersand };
+  });
+  if (ergebnis.ids.length && ergebnis.nutzeVersand) {
+    await zustellen(store, {
+      raum: String(raum), bestand: ergebnis.bestand, m: ergebnis.m, ids: ergebnis.ids, jetzt: jetzt.getTime(),
+    }).catch(() => {});
+  }
+  return { ids: ergebnis.ids };
+}
+
+/** Ruft `opt.beiEskalation` und `opt.protokoll` sicher außerhalb der Raumsperre auf (kein Deadlock, keine Rohfehler). */
+async function nachEreignisseMelden(opt, ereignisse, protokollZeilen) {
+  if (opt && typeof opt.protokoll === "function" && Array.isArray(protokollZeilen)) {
+    for (const zeile of protokollZeilen) {
+      await Promise.resolve(opt.protokoll(zeile)).catch(() => {});
+    }
+  }
+  if (opt && typeof opt.beiEskalation === "function" && Array.isArray(ereignisse)) {
+    for (const ev of ereignisse) {
+      await Promise.resolve(opt.beiEskalation(ev.kette, ev.alt || null)).catch(() => {});
+    }
+  }
+}
+
+const protokollKurz = (aktion, kette, grund = null) =>
+  `Ausfallkette ${aktion} · ${kette.id} · ${kette.status}${kette.datum ? ` · ${kette.datum}` : ""}${kette.dienstId ? `/${kette.dienstId}` : ""}${kette.einheitId && kette.einheitId !== "ALLE" ? ` (${kette.einheitId})` : ""}${grund ? ` · ${grund}` : ""}`;
+
 /** Schließt eine Kette bei bereits geschlossener Lücke: rekonstruiert `BESETZT`, falls ein System-Angebot bereits `genehmigt` wurde (C-13). */
-async function schliesseWennLueckeZu({ store, raum, mandantId, kette, mit, m, jetzt }) {
+async function schliesseWennLueckeZu({ store, raum, mandantId, kette, mit, m, jetzt, ereignisse = null, protokollZeilen = null }) {
   const genehmigt = (Array.isArray(m && m.anfragen) ? m.anfragen : [])
     .find((a) => istSystemAngebot(a) && a.ketteId === kette.id && a.status === "genehmigt");
   const neuM = angeboteDerKetteSchliessen(m, kette.id, "anderweitig besetzt");
@@ -131,10 +252,12 @@ async function schliesseWennLueckeZu({ store, raum, mandantId, kette, mit, m, je
     });
   } else {
     zielKette = zustandWechseln(kette, Z.GELOEST_EXTERN, { jetzt, grund: "luecke_geschlossen", extra: { offeneAnfragen: [] } });
+    if (ereignisse) ereignisse.push({ kette: zielKette, alt: null });
   }
   await schreibJSON(store, ketteSchluessel(raum, mandantId, kette.id), zielKette);
   await loeschSchluessel(store, warteSchluessel(raum, mandantId, kette.id));
   await bereinigeKettenClaims(store, raum, mandantId, kette.id, zielKette.version, true);
+  if (protokollZeilen) protokollZeilen.push(protokollKurz("uebergang", zielKette, genehmigt ? "zugesagt_rekonstruiert" : "luecke_geschlossen"));
   return zielKette;
 }
 
@@ -254,8 +377,11 @@ export async function ausfallUeberVersandZustellen(store, { raum, mandantId, anf
   await zustellen(store, { raum: String(raum), bestand: mit.bestand, m, ids: [nid], jetzt: jetzt.getTime() });
   const pSt = await liesJSON(store, zustellStatusSchluessel(raum, m.id, nid, "push"));
   const mSt = await liesJSON(store, zustellStatusSchluessel(raum, m.id, nid, "mail"));
+  const ENDGUELTIGE_UEBERSPRUNGEN_GRUENDE = new Set([
+    "erloschen", "unzustellbar", "keinWeg", "aus", "unbestaetigt", "push-gesperrt", "testraum",
+  ]);
   const istEndgueltigerFehler = (st) => !!st && (st.status === "gescheitert"
-    || (st.status === "uebersprungen" && (st.grund === "erloschen" || st.grund === "unzustellbar")));
+    || (st.status === "uebersprungen" && ENDGUELTIGE_UEBERSPRUNGEN_GRUENDE.has(st.grund)));
   const istLebend = (st) => !!st && (st.status === "gesendet" || st.status === "fehler" || st.status === "offen");
   if ((istEndgueltigerFehler(pSt) || istEndgueltigerFehler(mSt)) && !istLebend(pSt) && !istLebend(mSt)) {
     return { ok: false, endgueltig: true, fehler: (pSt && pSt.grund) || (mSt && mSt.grund) || "unzustellbar" };
@@ -305,7 +431,7 @@ function planungMitteilenKette(m, a, ich, kette, heute) {
 }
 
 /** Bricht eine Kette bei Überschreitung der Tages-/Monatsgrenze sauber ab (C-07). */
-async function ketteBeiGrenzeSchliessen({ store, raum, mandantId, kette, mit, m, heute, jetzt }) {
+async function ketteBeiGrenzeSchliessen({ store, raum, mandantId, kette, mit, m, heute, jetzt, ereignisse = null, protokollZeilen = null }) {
   const istVergangen = kette.datum < heute;
   const grundAbbruch = istVergangen ? "vergangen" : "monat_abgeschlossen";
   const neuM = angeboteDerKetteSchliessen(m, kette.id, istVergangen ? "Frist abgelaufen (vergangen)" : "Monat abgeschlossen");
@@ -318,22 +444,24 @@ async function ketteBeiGrenzeSchliessen({ store, raum, mandantId, kette, mit, m,
   const zu = zustandWechseln(kette, ziel, { jetzt, grund: grundAbbruch, extra: { offeneAnfragen: [] } });
   await schreibJSON(store, ketteSchluessel(raum, mandantId, kette.id), zu);
   await loeschSchluessel(store, warteSchluessel(raum, mandantId, kette.id));
+  if (ereignisse && PLANUNG_STATUS_TEXTE[zu.status]) ereignisse.push({ kette: zu, alt: null });
+  if (protokollZeilen) protokollZeilen.push(protokollKurz("uebergang", zu, grundAbbruch));
   return zu;
 }
 
 /**
  * Erzeugt die nächste Anfragerunde einer Kette (sequenziell oder explizit freigegebenes notfall_parallel),
  * schreibt system-markierte Angebote + neutrale Mitteilungen unter `unterRaumsperre` mit `erwarteterStand`.
- * @param {{ store: any, raum: string, mandantId: string, kette: any, mit: any, m: any, konfig: any, jetzt: Date, opt?: Record<string, any> }} args
+ * @param {{ store: any, raum: string, mandantId: string, kette: any, mit: any, m: any, konfig: any, jetzt: Date, opt?: Record<string, any>, ereignisse?: any[], protokollZeilen?: string[] }} args
  */
-async function rundeAusfuehren({ store, raum, mandantId, kette, mit, m, konfig, jetzt, opt = {} }) {
+async function rundeAusfuehren({ store, raum, mandantId, kette, mit, m, konfig, jetzt, opt = {}, ereignisse = null, protokollZeilen = null }) {
   const heute = betriebstag(jetzt);
   if (kette.datum < heute || monatAbgeschlossen(m, kette.datum.slice(0, 7))) {
-    const zu = await ketteBeiGrenzeSchliessen({ store, raum, mandantId, kette, mit, m, heute, jetzt });
+    const zu = await ketteBeiGrenzeSchliessen({ store, raum, mandantId, kette, mit, m, heute, jetzt, ereignisse, protokollZeilen });
     return { kette: zu, pushNachrichten: [] };
   }
   if (!lueckeOffen(m, kette.datum, kette.dienstId)) {
-    const geschlossen = await schliesseWennLueckeZu({ store, raum, mandantId, kette, mit, m, jetzt });
+    const geschlossen = await schliesseWennLueckeZu({ store, raum, mandantId, kette, mit, m, jetzt, ereignisse, protokollZeilen });
     return { kette: geschlossen, pushNachrichten: [] };
   }
 
@@ -350,7 +478,8 @@ async function rundeAusfuehren({ store, raum, mandantId, kette, mit, m, konfig, 
     });
     await schreibJSON(store, ketteSchluessel(raum, mandantId, kette.id), eskaliert);
     await loeschSchluessel(store, warteSchluessel(raum, mandantId, kette.id));
-    if (typeof opt.beiEskalation === "function") await opt.beiEskalation(eskaliert, alt);
+    if (ereignisse) ereignisse.push({ kette: eskaliert, alt });
+    if (protokollZeilen) protokollZeilen.push(protokollKurz("eskaliert", eskaliert, "kandidaten_erschoepft"));
     return { kette: eskaliert, pushNachrichten: [] };
   }
 
@@ -391,7 +520,7 @@ async function rundeAusfuehren({ store, raum, mandantId, kette, mit, m, konfig, 
     const vorgerueckt = { ...kette, cursor: kette.cursor + kandidaten.length };
     const weiter = zustandWechseln(vorgerueckt, Z.WEITERLEITUNG, { jetzt, grund: "keine_aktive_person" });
     const naechste = zustandWechseln(weiter, Z.ANFRAGE_AUSSTEHEND, { jetzt, grund: "naechste_runde" });
-    return rundeAusfuehren({ store, raum, mandantId, kette: naechste, mit, m, konfig, jetzt, opt });
+    return rundeAusfuehren({ store, raum, mandantId, kette: naechste, mit, m, konfig, jetzt, opt, ereignisse, protokollZeilen });
   }
 
   const neuM = {
@@ -502,6 +631,7 @@ async function rundeAusfuehren({ store, raum, mandantId, kette, mit, m, konfig, 
       }, { store, raum, mandantId });
     }
   }
+  if (protokollZeilen) protokollZeilen.push(protokollKurz("runde", wartend, `runde_${runde.nr}`));
   return { kette: wartend, pushNachrichten };
 }
 
@@ -515,7 +645,9 @@ export async function ketteStartenOderAktualisieren({
   jetzt = new Date(), opt = {},
 }) {
   const masterAn = opt.an === undefined ? AUSFALLKETTE_AN : opt.an;
-  return await unterRaumsperre(String(raum), async () => {
+  const ereignisse = [];
+  const protokollZeilen = [];
+  const ergebnis = await unterRaumsperre(String(raum), async () => {
     const mit = await bestandLesenStreng(store, String(raum));
     const m = (mit.bestand.mandanten || []).find((x) => gleich(x.id, mandantId));
     if (!m || !istAusfallketteAktiv(m, masterAn)) return null;
@@ -524,13 +656,20 @@ export async function ketteStartenOderAktualisieren({
     if (!lueckeOffen(m, datum, dienstId)) return null;
 
     const konfig = ausfallketteKonfig(m);
-    const schluessel = lueckeSchluessel(datum, dienstId, einheitId);
+    const ausfallPerson = ausfallPersonId !== null && ausfallPersonId !== undefined
+      ? (Array.isArray(m.personen) ? m.personen : []).find((p) => p && gleich(p.id, ausfallPersonId)) || null
+      : null;
+    const zielEinheit = einheitId && String(einheitId) !== "ALLE"
+      ? String(einheitId)
+      : ((ausfallPerson && (einheitAm(ausfallPerson, datum) || (!Array.isArray(ausfallPerson.zugehoerigkeit) && ausfallPerson.bereich ? String(ausfallPerson.bereich) : null))) || "ALLE");
+    const schluessel = lueckeSchluessel(datum, dienstId, zielEinheit);
     const bestehend = (await ladeBetriebsketten(store, raum, mandantId))
       .find((k) => k.schluessel === schluessel && !ENDZUSTAENDE.has(k.status));
     if (bestehend) {
       const bes = besetzung(m, datum)[dienstId];
       const aktualisiert = { ...bestehend, soll: bes.soll, fehlt: Math.abs(bes.diff), aktualisiertAm: jetzt.toISOString() };
       await schreibJSON(store, ketteSchluessel(raum, mandantId, aktualisiert.id), aktualisiert);
+      protokollZeilen.push(protokollKurz("aktualisiert", aktualisiert, "bestehend"));
       return { kette: aktualisiert, neu: false };
     }
 
@@ -539,7 +678,7 @@ export async function ketteStartenOderAktualisieren({
     const dringlichkeit = bestimmeDringlichkeit(datum, da, jetzt);
     const ketteId = `ak-${randomBytes(5).toString("hex")}`;
     let kette = ketteAnlegen({
-      id: ketteId, raum, mandantId, datum, dienstId, einheitId,
+      id: ketteId, raum, mandantId, datum, dienstId, einheitId: zielEinheit,
       soll: bes.soll, fehlt: Math.abs(bes.diff), ausloeser, dringlichkeit,
       freigabeRef: konfig.freigabeRef, jetzt, ausfallPersonId,
     });
@@ -550,7 +689,7 @@ export async function ketteStartenOderAktualisieren({
     const geblockt = await geblockteAmTag(store, raum, mandantId, datum, ketteId);
     const rotation = await ladeRotation(store, raum, mandantId);
     const rangliste = berechneKandidatenRangliste(m, datum, dienstId, {
-      heute, ausfallPersonId, geblocktePersonen: geblockt, letzteAnfrageJePerson: rotation,
+      heute, ausfallPersonId, geblocktePersonen: geblockt, letzteAnfrageJePerson: rotation, einheitId: zielEinheit,
     });
     kette = zustandWechseln(kette, Z.KANDIDATEN_GEPRUEFT, { jetzt, grund: "eignung_und_ranking", extra: { rangliste } });
     if (rangliste.length === 0) {
@@ -560,13 +699,17 @@ export async function ketteStartenOderAktualisieren({
         extra: { eskalation: { zeit: jetzt.toISOString(), grund: "keine_direkten_kandidaten", alternativen: alt } },
       });
       await schreibJSON(store, ketteSchluessel(raum, mandantId, kette.id), eskaliert);
-      if (typeof opt.beiEskalation === "function") await opt.beiEskalation(eskaliert, alt);
+      ereignisse.push({ kette: eskaliert, alt });
+      protokollZeilen.push(protokollKurz("start", eskaliert, "keine_direkten_kandidaten"));
       return { kette: eskaliert, neu: true };
     }
     kette = zustandWechseln(kette, Z.ANFRAGE_AUSSTEHEND, { jetzt, grund: "erste_runde" });
-    const erg = await rundeAusfuehren({ store, raum, mandantId, kette, mit, m, konfig, jetzt, opt });
+    const erg = await rundeAusfuehren({ store, raum, mandantId, kette, mit, m, konfig, jetzt, opt, ereignisse, protokollZeilen });
+    protokollZeilen.unshift(protokollKurz("start", erg.kette, "gestartet"));
     return { kette: erg.kette, pushNachrichten: erg.pushNachrichten, neu: true };
   });
+  await nachEreignisseMelden(opt, ereignisse, protokollZeilen);
+  return ergebnis;
 }
 
 /**
@@ -578,7 +721,9 @@ export async function ketteStartenOderAktualisieren({
  */
 export async function ketteWeiterleiten({ store, raum, mandantId, ketteId, grund, anfrageId = null, anfrageIds = null, erwarteteVersion = null, jetzt = new Date(), opt = {} }) {
   const masterAn = opt.an === undefined ? AUSFALLKETTE_AN : opt.an;
-  return await unterRaumsperre(String(raum), async () => {
+  const ereignisse = [];
+  const protokollZeilen = [];
+  const ergebnis = await unterRaumsperre(String(raum), async () => {
     const kette = await liesJSON(store, ketteSchluessel(raum, mandantId, ketteId));
     if (!kette || ENDZUSTAENDE.has(kette.status) || kette.status === Z.PAUSIERT) return { kette, uebersprungen: true };
     if (erwarteteVersion !== null && kette.version !== erwarteteVersion) {
@@ -592,13 +737,13 @@ export async function ketteWeiterleiten({ store, raum, mandantId, ketteId, grund
     // C-07: Nach Tages- oder Monatsgrenze keine Weiterleitung mehr für vergangene Tage / abgeschlossene Monate.
     const heute = betriebstag(jetzt);
     if (kette.datum < heute || monatAbgeschlossen(m, kette.datum.slice(0, 7))) {
-      const zu = await ketteBeiGrenzeSchliessen({ store, raum, mandantId, kette, mit, m, heute, jetzt });
+      const zu = await ketteBeiGrenzeSchliessen({ store, raum, mandantId, kette, mit, m, heute, jetzt, ereignisse, protokollZeilen });
       return { kette: zu };
     }
 
     // Lücke geschlossen (z. B. Abwesenheit zurückgenommen, Test L, oder C-13: Zusage vor Crash persistiert).
     if (!lueckeOffen(m, kette.datum, kette.dienstId)) {
-      const zu = await schliesseWennLueckeZu({ store, raum, mandantId, kette, mit, m, jetzt });
+      const zu = await schliesseWennLueckeZu({ store, raum, mandantId, kette, mit, m, jetzt, ereignisse, protokollZeilen });
       return { kette: zu };
     }
 
@@ -652,21 +797,26 @@ export async function ketteWeiterleiten({ store, raum, mandantId, ketteId, grund
     const mFrisch = (mitFrischemStand.bestand.mandanten || []).find((x) => gleich(x.id, mandantId));
     let weiter = zustandWechseln({ ...kette, offeneAnfragen: [] }, Z.WEITERLEITUNG, { jetzt, grund });
     weiter = zustandWechseln(weiter, Z.ANFRAGE_AUSSTEHEND, { jetzt, grund: "naechste_runde" });
-    return await rundeAusfuehren({ store, raum, mandantId, kette: weiter, mit: mitFrischemStand, m: mFrisch, konfig, jetzt, opt });
+    return await rundeAusfuehren({ store, raum, mandantId, kette: weiter, mit: mitFrischemStand, m: mFrisch, konfig, jetzt, opt, ereignisse, protokollZeilen });
   });
+  await nachEreignisseMelden(opt, ereignisse, protokollZeilen);
+  return ergebnis;
 }
 
 /**
  * Atomare Annahme eines System-Angebots innerhalb einer Ausfallkette (Tests F, H, K!).
  * Unter `unterRaumsperre` + `erwarteterStand`: Live-Nachprüfung (Regeln, Ruhezeit, Nicht-Domino, Lücke offen).
- * Bei `notfall_parallel`: First-Commit-Wins — genau eine Zusage besetzt, alle anderen verfallen atomar!
+ * Bei `notfall_parallel` und `fehlt === 1`: First-Commit-Wins — genau eine Zusage besetzt, Geschwister verfallen atomar.
+ * Bei `fehlt > 1`: Geschwisterangebote bleiben offen und Kette läuft weiter, bis `!lueckeOffen` gilt (analog `schliesstLuecke`).
  * @param {{ store: any, sitzung: any, ketteId: string, anfrageId: string, jetzt?: Date, opt?: Record<string, any> }} args
  */
 export async function angebotZusagenInKette({ store, sitzung, ketteId, anfrageId, jetzt = new Date(), opt = {} }) {
   const masterAn = opt.an === undefined ? AUSFALLKETTE_AN : opt.an;
   const raum = String(sitzung.bestand);
   const heute = betriebstag(jetzt);
-  return await unterRaumsperre(raum, async () => {
+  const ereignisse = [];
+  const protokollZeilen = [];
+  const ergebnis = await unterRaumsperre(raum, async () => {
     const mit = await bestandLesenStreng(store, raum);
     const m = eigenerBetrieb(mit, sitzung);
     if (!m || !istAusfallketteAktiv(m, masterAn)) return { status: 404, daten: { ok: false, code: "angebot-unbekannt" } };
@@ -687,7 +837,7 @@ export async function angebotZusagenInKette({ store, sitzung, ketteId, anfrageId
 
     // Lücke zwischenzeitlich geschlossen (Test K / Test L / C-13: bereits genehmigtes Angebot rekonstruiert BESETZT).
     if (!lueckeOffen(m, a.von, a.dienstId)) {
-      const zu = await schliesseWennLueckeZu({ store, raum, mandantId: m.id, kette, mit, m, jetzt });
+      const zu = await schliesseWennLueckeZu({ store, raum, mandantId: m.id, kette, mit, m, jetzt, ereignisse, protokollZeilen });
       return { status: 409, daten: { ok: false, code: "luecke-geschlossen" }, kette: zu };
     }
 
@@ -720,15 +870,19 @@ export async function angebotZusagenInKette({ store, sitzung, ketteId, anfrageId
         Z.ANFRAGE_AUSSTEHEND, { jetzt, grund: "naechste_runde" });
       const mitNeu = await bestandLesenStreng(store, raum);
       const mNeu = (mitNeu.bestand.mandanten || []).find((x) => gleich(x.id, m.id));
-      const r = await rundeAusfuehren({ store, raum, mandantId: m.id, kette: weiter, mit: mitNeu, m: mNeu, konfig: ausfallketteKonfig(mNeu), jetzt, opt });
+      const r = await rundeAusfuehren({ store, raum, mandantId: m.id, kette: weiter, mit: mitNeu, m: mNeu, konfig: ausfallketteKonfig(mNeu), jetzt, opt, ereignisse, protokollZeilen });
       return { status: 409, daten: { ok: false, code: "befund-sperrt", regel: dominoRegel }, kette: r.kette };
     }
 
     const kZelle = `${ich.id}|${a.von}`;
     const altAbw = istObj(m.abweichungen) ? m.abweichungen : {};
+    const abweichungenNach = { ...altAbw, [kZelle]: a.dienstId };
+    const besNachPruef = besetzung({ ...m, abweichungen: abweichungenNach }, a.von)[a.dienstId];
+    const schliesstLuecke = !besNachPruef || besNachPruef.bedarfOffen === true
+      || !Number.isFinite(besNachPruef.soll) || besNachPruef.diff >= 0;
     const anfragenNach = m.anfragen.map((x) => {
       if (x.id === a.id) return { ...x, status: "genehmigt" };
-      if (istSystemAngebot(x) && x.ketteId === ketteId && x.status === "offen") {
+      if (schliesstLuecke && istSystemAngebot(x) && x.ketteId === ketteId && x.status === "offen") {
         return { ...x, status: "abgelehnt", antwort: "anderweitig besetzt" };
       }
       return x;
@@ -740,7 +894,7 @@ export async function angebotZusagenInKette({ store, sitzung, ketteId, anfrageId
       dienstId: a.dienstId,
       zeit: jetzt.toLocaleString("de-DE", { timeZone: "Europe/Berlin" }),
     }, ...(Array.isArray(m.einspruenge) ? m.einspruenge : [])];
-    const kandidat = { ...m, anfragen: anfragenNach, einspruenge, abweichungen: { ...altAbw, [kZelle]: a.dienstId } };
+    const kandidat = { ...m, anfragen: anfragenNach, einspruenge, abweichungen: abweichungenNach };
 
     const f = await fachlich(m, kandidat, {}, sitzung, heute, { pruefmodus: false, imBereich: (pid) => gleich(pid, ich.id) });
     if (f.absage && f.absage.daten.code === "bestaetigung-noetig") {
@@ -759,6 +913,8 @@ export async function angebotZusagenInKette({ store, sitzung, ketteId, anfrageId
       });
       await schreibJSON(store, ketteSchluessel(raum, m.id, ketteId), konflikt);
       await loeschSchluessel(store, warteSchluessel(raum, m.id, ketteId));
+      ereignisse.push({ kette: konflikt, alt: null });
+      protokollZeilen.push(protokollKurz("uebergang", konflikt, "warnung_planung_entscheidet"));
       return { status: 409, daten: { ok: false, code: "planung-entscheidet" }, kette: konflikt };
     }
     if (f.absage) {
@@ -786,7 +942,7 @@ export async function angebotZusagenInKette({ store, sitzung, ketteId, anfrageId
         Z.ANFRAGE_AUSSTEHEND, { jetzt, grund: "naechste_runde" });
       const mitNeu = await bestandLesenStreng(store, raum);
       const mNeu = (mitNeu.bestand.mandanten || []).find((x) => gleich(x.id, m.id));
-      const r = await rundeAusfuehren({ store, raum, mandantId: m.id, kette: weiter, mit: mitNeu, m: mNeu, konfig: ausfallketteKonfig(mNeu), jetzt, opt });
+      const r = await rundeAusfuehren({ store, raum, mandantId: m.id, kette: weiter, mit: mitNeu, m: mNeu, konfig: ausfallketteKonfig(mNeu), jetzt, opt, ereignisse, protokollZeilen });
       return { ...f.absage, kette: r.kette };
     }
 
@@ -795,24 +951,76 @@ export async function angebotZusagenInKette({ store, sitzung, ketteId, anfrageId
     if (!pruefeGestalt(neuBestand, { vorher: mit.bestand }).ok) {
       return { status: 422, daten: { ok: false, code: "bestand-grenze" } };
     }
-    const erg = await bestandSchreiben(store, raum, neuBestand, { erwarteterStand: mit.stand, durch: "Einsatz zugesagt (Ausfallkette)" });
+    const erg = await bestandSchreiben(store, raum, neuBestand, { erwarteterStand: mit.stand, durch: SYSTEM_AKTEUR_VON });
     if (!erg.ok) return { status: 409, daten: { ok: false, code: "konflikt" } };
 
-    const besetzt = zustandWechseln(kettePruef, Z.BESETZT, {
-      jetzt,
-      grund: "zugesagt",
-      extra: { besetztDurch: String(ich.id), offeneAnfragen: [] },
+    const nachLueckeZu = !lueckeOffen(mt.mandant, a.von, a.dienstId);
+    if (nachLueckeZu) {
+      const besetzt = zustandWechseln(kettePruef, Z.BESETZT, {
+        jetzt,
+        grund: "zugesagt",
+        extra: { besetztDurch: String(ich.id), offeneAnfragen: [], fehlt: 0 },
+      });
+      await schreibJSON(store, ketteSchluessel(raum, m.id, ketteId), besetzt);
+      await loeschSchluessel(store, warteSchluessel(raum, m.id, ketteId));
+      await bereinigeKettenClaims(store, raum, m.id, ketteId, besetzt.version, true);
+      protokollZeilen.push(protokollKurz("uebergang", besetzt, "zugesagt"));
+      return {
+        status: 200,
+        daten: { ok: true, geschrieben: true, ketteId, status: Z.BESETZT, mitteilungen: mt.ids.length },
+        zustellen: mt.ids,
+        kette: besetzt,
+      };
+    }
+
+    const besNachReal = besetzung(mt.mandant, a.von)[a.dienstId];
+    const restFehlt = besNachReal && Number.isFinite(besNachReal.diff) ? Math.abs(besNachReal.diff) : Math.max(1, (kettePruef.fehlt || 2) - 1);
+    const bisherListe = Array.isArray(kettePruef.besetztDurchListe)
+      ? kettePruef.besetztDurchListe
+      : (kettePruef.besetztDurch ? [kettePruef.besetztDurch] : []);
+    const besetztDurchListe = [...new Set([...bisherListe, String(ich.id)])];
+    const offenIds = offeneAnfrageIdsDerKette(mt.mandant, ketteId);
+    const verbleibend = (kettePruef.offeneAnfragen || []).filter((oa) => oa.anfrageId !== a.id && offenIds.has(oa.anfrageId));
+    if (verbleibend.length > 0) {
+      const teil = zustandWechseln(kettePruef, Z.WARTET_ANTWORT, {
+        jetzt,
+        grund: "teilbesetzt_wartet_rest",
+        extra: { fehlt: restFehlt, besetztDurch: String(ich.id), besetztDurchListe, offeneAnfragen: verbleibend },
+      });
+      await schreibJSON(store, ketteSchluessel(raum, m.id, ketteId), teil);
+      if (teil.fristBis) await warteSetzen(store, teil, teil.fristBis, "frist");
+      protokollZeilen.push(protokollKurz("uebergang", teil, "teilbesetzt_wartet_rest"));
+      return {
+        status: 200,
+        daten: { ok: true, geschrieben: true, ketteId, status: Z.WARTET_ANTWORT, fehlt: restFehlt, mitteilungen: mt.ids.length },
+        zustellen: mt.ids,
+        kette: teil,
+      };
+    }
+    const weiter = zustandWechseln(
+      zustandWechseln(
+        { ...kettePruef, fehlt: restFehlt, besetztDurch: String(ich.id), besetztDurchListe, offeneAnfragen: [] },
+        Z.WEITERLEITUNG,
+        { jetzt, grund: "teilbesetzt_naechste_runde" },
+      ),
+      Z.ANFRAGE_AUSSTEHEND,
+      { jetzt, grund: "naechste_runde" },
+    );
+    const mitNeu = await bestandLesenStreng(store, raum);
+    const mNeu = (mitNeu.bestand.mandanten || []).find((x) => gleich(x.id, m.id));
+    const r = await rundeAusfuehren({
+      store, raum, mandantId: m.id, kette: weiter, mit: mitNeu, m: mNeu, konfig: ausfallketteKonfig(mNeu), jetzt, opt, ereignisse, protokollZeilen,
     });
-    await schreibJSON(store, ketteSchluessel(raum, m.id, ketteId), besetzt);
-    await loeschSchluessel(store, warteSchluessel(raum, m.id, ketteId));
-    await bereinigeKettenClaims(store, raum, m.id, ketteId, besetzt.version, true);
+    protokollZeilen.push(protokollKurz("uebergang", r.kette, "teilbesetzt_naechste_runde"));
     return {
       status: 200,
-      daten: { ok: true, geschrieben: true, ketteId, status: Z.BESETZT, mitteilungen: mt.ids.length },
+      daten: { ok: true, geschrieben: true, ketteId, status: r.kette.status, fehlt: restFehlt, mitteilungen: mt.ids.length },
       zustellen: mt.ids,
-      kette: besetzt,
+      kette: r.kette,
     };
   });
+  await nachEreignisseMelden(opt, ereignisse, protokollZeilen);
+  return ergebnis;
 }
 
 /**
@@ -872,7 +1080,9 @@ const darfKetteSteuern = (s) => istObj(s) && s.demo !== true && s.nurSicherung !
 export async function ketteSteuernAktion({ store, sitzung, ketteId, aktion, jetzt = new Date(), opt = {} }) {
   if (!darfKetteSteuern(sitzung)) return { status: 403, daten: { ok: false, code: "keine-berechtigung" } };
   const raum = String(sitzung.bestand);
-  return await unterRaumsperre(raum, async () => {
+  const ereignisse = [];
+  const protokollZeilen = [];
+  const ergebnis = await unterRaumsperre(raum, async () => {
     const mit = await bestandLesenStreng(store, raum);
     const m = eigenerBetrieb(mit, sitzung);
     if (!m) return { status: 404, daten: { ok: false, code: "betrieb-unbekannt" } };
@@ -902,16 +1112,22 @@ export async function ketteSteuernAktion({ store, sitzung, ketteId, aktion, jetz
         await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: String(sitzung.person || sitzung.rolle) });
       }
       await loeschSchluessel(store, warteSchluessel(raum, m.id, ketteId));
+      if (aktion === "abbrechen") ereignisse.push({ kette: neuKette, alt: null });
     } else if (aktion === "pause") {
       await loeschSchluessel(store, warteSchluessel(raum, m.id, ketteId));
     } else if (aktion === "fortsetzen" && neuKette.status === Z.WARTET_ANTWORT && neuKette.fristBis) {
       await warteSetzen(store, neuKette, neuKette.fristBis, "frist");
     } else if (aktion === "notfall_oeffnen" && neuKette.status === Z.ANFRAGE_AUSSTEHEND) {
-      return { status: 200, daten: { ok: true }, ...(await rundeAusfuehren({ store, raum, mandantId: m.id, kette: neuKette, mit, m, konfig, jetzt, opt })) };
+      const r = await rundeAusfuehren({ store, raum, mandantId: m.id, kette: neuKette, mit, m, konfig, jetzt, opt, ereignisse, protokollZeilen });
+      protokollZeilen.push(protokollKurz("steuern", r.kette, aktion));
+      return { status: 200, daten: { ok: true }, ...r };
     }
     await schreibJSON(store, ketteSchluessel(raum, m.id, ketteId), neuKette);
+    protokollZeilen.push(protokollKurz("steuern", neuKette, aktion));
     return { status: 200, daten: { ok: true, status: neuKette.status }, kette: neuKette };
   });
+  await nachEreignisseMelden(opt, ereignisse, protokollZeilen);
+  return ergebnis;
 }
 
 /**

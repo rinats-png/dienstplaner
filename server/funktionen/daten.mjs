@@ -188,7 +188,7 @@ import { sofortAktion } from "../lib/plan-sofort.mjs";
 import { aufgabeEntscheidenAktion } from "../lib/plan-vorlaeufig-aktion.mjs";
 import { zusagenAktion, absagenAktion } from "../lib/einsatz-zusagen.mjs";
 import { AUSFALLKETTE_AN, erkenneUnterbesetzungen, istAusfallketteAktiv, sichtbareKetteFuerApi } from "../lib/ausfallkette.mjs";
-import { ladeBetriebsketten, ketteSteuernAktion, ketteStartenOderAktualisieren, angebotZusagenInKette } from "../lib/ausfallkette-takt.mjs";
+import { ladeBetriebsketten, ketteSteuernAktion, ketteStartenOderAktualisieren, angebotZusagenInKette, ausfallStatusPlanungBenachrichtigen } from "../lib/ausfallkette-takt.mjs";
 import { istSystemAngebot } from "../lib/einsatzangebot.mjs";
 import { nachweisAktion, aktivierungAktion } from "../lib/entwurfsmodell-aktivierung.mjs";
 import { migrationAktion, migrationRueckwegAktion } from "../lib/entwurfsmodell-migration.mjs";
@@ -4897,15 +4897,28 @@ async function behandeln(req, context, ctx) {
                   mandantId: mD.id,
                   datum: fund.datum,
                   dienstId: fund.dienstId,
+                  einheitId: fund.einheitId,
                   ausloeser: "krankmeldung_endgueltig",
                   ausfallPersonId: x.fallK.personId,
                   jetzt: new Date(),
-                  opt: { notfallParallel: rumpf && rumpf.notfallParallel === true, versandAktiv: AUSFALLKETTE_AN === true },
+                  opt: {
+                    notfallParallel: rumpf && rumpf.notfallParallel === true,
+                    versandAktiv: AUSFALLKETTE_AN === true,
+                    beiEskalation: (kette) => ausfallStatusPlanungBenachrichtigen(store, {
+                      raum: s.bestand,
+                      mandantId: mD.id,
+                      kette,
+                      jetzt: new Date(),
+                      masterAn: AUSFALLKETTE_AN,
+                      versandAktiv: AUSFALLKETTE_AN === true,
+                    }),
+                    protokoll: (zeile) => protokoll("schreiben", kK, "ausfallkette", zeile, wer),
+                  },
                 });
               }
             }
-          } catch (e) {
-            await protokoll("fehler", kK, "ausfallkette", String(e && e.message || e).slice(0, 200)).catch(() => {});
+          } catch {
+            await protokoll("fehler", kK, "ausfallkette", "Ausfallkette-Start fehlgeschlagen").catch(() => {});
           }
         }
         return x.antwortK;
@@ -6998,7 +7011,18 @@ async function behandeln(req, context, ctx) {
               ketteId: anfVor.ketteId,
               anfrageId: anfVor.id,
               jetzt: new Date(),
-              opt: { versandAktiv: AUSFALLKETTE_AN === true },
+              opt: {
+                versandAktiv: AUSFALLKETTE_AN === true,
+                beiEskalation: (kette) => ausfallStatusPlanungBenachrichtigen(store, {
+                  raum: s.bestand,
+                  mandantId: mVor.id,
+                  kette,
+                  jetzt: new Date(),
+                  masterAn: AUSFALLKETTE_AN,
+                  versandAktiv: AUSFALLKETTE_AN === true,
+                }),
+                protokoll: (zeile) => protokoll("schreiben", kZ, "ausfallkette", zeile, wer),
+              },
             });
             eZ = {
               ...eAK,
@@ -7074,7 +7098,18 @@ async function behandeln(req, context, ctx) {
         ketteId,
         aktion,
         jetzt: new Date(),
-        opt: { versandAktiv: AUSFALLKETTE_AN === true },
+        opt: {
+          versandAktiv: AUSFALLKETTE_AN === true,
+          beiEskalation: (kette) => ausfallStatusPlanungBenachrichtigen(store, {
+            raum: s.bestand,
+            mandantId: kette.mandantId,
+            kette,
+            jetzt: new Date(),
+            masterAn: AUSFALLKETTE_AN,
+            versandAktiv: AUSFALLKETTE_AN === true,
+          }),
+          protokoll: (zeile) => protokoll("schreiben", kAK, "ausfallkette", zeile, wer),
+        },
       });
       await protokoll("schreiben", kAK, eAK.status === 200 ? "erfolg" : "abgewiesen",
         `Ausfallkette steuern · ${aktion || "?"} · Rolle ${s.rolle} · ${eAK.status}`, wer);

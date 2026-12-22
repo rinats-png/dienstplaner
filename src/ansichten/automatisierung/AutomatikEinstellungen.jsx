@@ -61,14 +61,22 @@ function leseGespeichert(m) {
     }
   }
   const freigabeRef = typeof ak.freigabeRef === "string" ? ak.freigabeRef.trim() : "";
+  const zustellpruefungOk = ak.zustellpruefungOk === true;
+  const zustellpruefungRef = typeof ak.zustellpruefungRef === "string" ? ak.zustellpruefungRef.trim() : "";
+  const zustellpruefungAm = typeof ak.zustellpruefungAm === "string" ? ak.zustellpruefungAm.trim() : "";
+  const zustellpruefungVollstaendig = zustellpruefungOk && zustellpruefungRef.length > 0 && zustellpruefungAm.length > 0;
   const ausfallketteGespeichertAn = ak.an === true;
-  const ausfallketteAn = ausfallketteGespeichertAn && freigabeRef.length > 0;
+  const ausfallketteAn = ausfallketteGespeichertAn && freigabeRef.length > 0 && zustellpruefungVollstaendig;
   return {
     modus,
     notfallParallel: ak.notfallParallel === true,
     ausfallketteAn,
     ausfallketteGespeichertAn,
     freigabeRef,
+    zustellpruefungOk,
+    zustellpruefungRef,
+    zustellpruefungAm,
+    zustellpruefungVollstaendig,
     unlesbar,
     sperrGruende,
   };
@@ -86,6 +94,9 @@ export function AutomatikEinstellungen({ sitz, akt, gehZu = null }) {
   const [notfallParallel, setNotfallParallel] = useState(stand.notfallParallel);
   const [ausfallketteAn, setAusfallketteAn] = useState(stand.ausfallketteAn);
   const [freigabeRef, setFreigabeRef] = useState(stand.freigabeRef);
+  const [zustellpruefungOk, setZustellpruefungOk] = useState(stand.zustellpruefungOk);
+  const [zustellpruefungRef, setZustellpruefungRef] = useState(stand.zustellpruefungRef);
+  const [zustellpruefungAm, setZustellpruefungAm] = useState(stand.zustellpruefungAm);
   const [hinweis, setHinweis] = useState("");
   const [laeuft, setLaeuft] = useState(false);
 
@@ -102,7 +113,11 @@ export function AutomatikEinstellungen({ sitz, akt, gehZu = null }) {
     setNotfallParallel(stand.notfallParallel);
     setAusfallketteAn(stand.ausfallketteAn);
     setFreigabeRef(stand.freigabeRef);
-  }, [stand.modus, stand.notfallParallel, stand.ausfallketteAn, stand.freigabeRef]);
+    setZustellpruefungOk(stand.zustellpruefungOk);
+    setZustellpruefungRef(stand.zustellpruefungRef);
+    setZustellpruefungAm(stand.zustellpruefungAm);
+  }, [stand.modus, stand.notfallParallel, stand.ausfallketteAn, stand.freigabeRef,
+    stand.zustellpruefungOk, stand.zustellpruefungRef, stand.zustellpruefungAm]);
 
   if (!m || !darfLesen) return null;
 
@@ -147,6 +162,9 @@ export function AutomatikEinstellungen({ sitz, akt, gehZu = null }) {
   const kontrollenGesperrt = !darfBearbeiten || laeuft;
   const planerGesperrt = stand.sperrGruende.length > 0;
   const refSauber = freigabeRef.trim();
+  const zpRefSauber = zustellpruefungRef.trim();
+  const zpAmSauber = zustellpruefungAm.trim();
+  const zpOkBereit = zustellpruefungOk && zpRefSauber.length > 0 && zpAmSauber.length > 0;
 
   return (
     <CrystalKarte className="p0-karte" aria-label="Automatisierungseinstellungen">
@@ -213,7 +231,11 @@ export function AutomatikEinstellungen({ sitz, akt, gehZu = null }) {
           <div className="p0-zeile-text">
             <b>Automatische Ausfallkette (Betriebs-Opt-in)</b>
             <small>
-              Betriebs-Opt-in: {stand.ausfallketteAn ? "aktiv" : stand.ausfallketteGespeichertAn ? "aus (Freigabereferenz fehlt)" : "aus"}.
+              Betriebs-Opt-in: {stand.ausfallketteAn
+                ? "aktiv"
+                : stand.ausfallketteGespeichertAn
+                  ? (!stand.freigabeRef ? "aus (Freigabereferenz fehlt)" : "aus (Zustellprüfung offen)")
+                  : "aus"}.
               {" "}Der Server-Master-Schalter <code>CENTRIC_AUSFALLKETTE_AN</code> bleibt zusätzlich durch den Betreiber gesteuert.
             </small>
           </div>
@@ -230,9 +252,19 @@ export function AutomatikEinstellungen({ sitz, akt, gehZu = null }) {
                   setHinweis("Aktivierung abgelehnt: Bitte zuerst eine nicht-leere Freigabereferenz (freigabeRef) eintragen.");
                   return;
                 }
+                if (!zpOkBereit) {
+                  setHinweis("Aktivierung abgelehnt: Bitte zuerst die technische Zustellprüfung (Bestätigung, Datum und Referenz) dokumentieren.");
+                  return;
+                }
                 setAusfallketteAn(true);
                 speichern(
-                  { ausfallketteAn: true, freigabeRef: refSauber },
+                  {
+                    ausfallketteAn: true,
+                    freigabeRef: refSauber,
+                    zustellpruefungOk: true,
+                    zustellpruefungRef: zpRefSauber,
+                    zustellpruefungAm: zpAmSauber,
+                  },
                   () => setAusfallketteAn(vorher),
                   "Ausfallkette-Opt-in gespeichert. Wirksam nur, wenn auch der Server-Master-Schalter CENTRIC_AUSFALLKETTE_AN durch den Betreiber aktiviert ist.",
                 );
@@ -260,7 +292,56 @@ export function AutomatikEinstellungen({ sitz, akt, gehZu = null }) {
             onChange={(e) => setFreigabeRef(e.target.value)}
           />
         </Field>
-        {darfBearbeiten && ausfallketteAn && refSauber !== stand.freigabeRef && (
+        <div className="p0-einlass" style={{ marginTop: 10 }} data-testid="automatik-zustellpruefung">
+          <div className="p0-kopf" style={{ marginBottom: 8 }}>
+            <div className="p0-zeile-text">
+              <b>Technische Zustellprüfung (Pflicht vor Opt-in)</b>
+              <small>
+                Status: {stand.zustellpruefungVollstaendig ? "dokumentiert" : "offen"}.
+                {" "}Ohne bestätigte Zustellprüfung (E-Mail/Push) mit Datum und Referenz bleibt die Ausfallkette gesperrt.
+              </small>
+            </div>
+            <Schalter
+              an={zustellpruefungOk}
+              disabled={kontrollenGesperrt}
+              label="Technische Zustellprüfung bestanden"
+              onChange={() => {
+                if (kontrollenGesperrt) return;
+                const naechst = !zustellpruefungOk;
+                setZustellpruefungOk(naechst);
+                if (naechst && !zpAmSauber) setZustellpruefungAm(heuteTag());
+              }}
+            />
+          </div>
+          <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}>
+            <Field label="Prüfdatum (JJJJ-MM-TT oder ISO)" hint="Zeitpunkt der letzten erfolgreichen Zustellprüfung.">
+              <Inp
+                id="ausfallkette-zp-am"
+                type="text"
+                value={zustellpruefungAm}
+                disabled={kontrollenGesperrt}
+                placeholder="z. B. 2026-12-22"
+                onChange={(e) => setZustellpruefungAm(e.target.value)}
+              />
+            </Field>
+            <Field label="Prüfreferenz (Pflicht)" hint="Beleg- oder Ticketnummer der Zustellprüfung.">
+              <Inp
+                id="ausfallkette-zp-ref"
+                type="text"
+                value={zustellpruefungRef}
+                disabled={kontrollenGesperrt}
+                placeholder="z. B. ZP-2026-01"
+                onChange={(e) => setZustellpruefungRef(e.target.value)}
+              />
+            </Field>
+          </div>
+        </div>
+        {darfBearbeiten && ausfallketteAn && (
+          refSauber !== stand.freigabeRef
+          || zpRefSauber !== stand.zustellpruefungRef
+          || zpAmSauber !== stand.zustellpruefungAm
+          || zustellpruefungOk !== stand.zustellpruefungOk
+        ) && (
           <div style={{ marginTop: 8 }}>
             <Btn
               size="sm"
@@ -271,10 +352,20 @@ export function AutomatikEinstellungen({ sitz, akt, gehZu = null }) {
                   setHinweis("Die Freigabereferenz darf im aktiven Zustand nicht leer sein. Bitte zuerst die Ausfallkette deaktivieren.");
                   return;
                 }
+                if (!zpOkBereit) {
+                  setHinweis("Im aktiven Zustand muss die technische Zustellprüfung dokumentiert bleiben.");
+                  return;
+                }
                 speichern(
-                  { ausfallketteAn: true, freigabeRef: refSauber },
+                  {
+                    ausfallketteAn: true,
+                    freigabeRef: refSauber,
+                    zustellpruefungOk: true,
+                    zustellpruefungRef: zpRefSauber,
+                    zustellpruefungAm: zpAmSauber,
+                  },
                   null,
-                  "Freigabereferenz aktualisiert.",
+                  "Freigabe- und Prüfdaten aktualisiert.",
                 );
               }}
             >

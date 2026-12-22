@@ -258,6 +258,36 @@ const pilotHistorie = (pg) => (istObjekt(pg) && Array.isArray(pg.pilotHistorie) 
 
 export const pilotAktiv = (m) => pilotEintragGueltig(m && m.preisgestaltung && m.preisgestaltung.pilot);
 
+/** Zulässige Pilot-Onboarding-Modi (§ 18): führender Betrieb vs. Parallelbetrieb zum Altverfahren. */
+export const PILOT_MODI = Object.freeze(["fuehrend", "parallelbetrieb"]);
+
+/** Ist der Wert ein zulässiger Pilot-Onboarding-Modus? */
+export const pilotModusGueltig = (v) => v === "fuehrend" || v === "parallelbetrieb";
+
+/** Der gültige Pilot-Onboarding-Modus eines aktiven Pilots, sonst null. */
+export const pilotModusVon = (m) => {
+  const pg = m && m.preisgestaltung;
+  return pilotAktiv(m) && istObjekt(pg) && pilotModusGueltig(pg.pilotModus) ? pg.pilotModus : null;
+};
+
+/**
+ * Validierung für `preisgestaltung.pilotModus` im Betreiber-PUT (fail-closed bei ungültigem Wert).
+ * @returns {string|null} Fehlermeldung oder null
+ */
+export function pilotModusFehler(m, alt) {
+  const pg = istObjekt(m) && istObjekt(m.preisgestaltung) ? m.preisgestaltung : null;
+  if (!pg || !Object.hasOwn(pg, "pilotModus") || pg.pilotModus === undefined || pg.pilotModus === null) return null;
+  const apg = istObjekt(alt) && istObjekt(alt.preisgestaltung) ? alt.preisgestaltung : {};
+  if (Object.hasOwn(apg, "pilotModus") && apg.pilotModus === pg.pilotModus) return null;
+  if (!pilotModusGueltig(pg.pilotModus)) {
+    return "Pilotmodus: Erlaubt sind nur „fuehrend“ oder „parallelbetrieb“.";
+  }
+  if (!pilotAktiv(m)) {
+    return "Pilotmodus: Kann nur bei aktivem Pilotbetrieb gesetzt werden.";
+  }
+  return null;
+}
+
 /** Erster Tag des Folgemonats zu einem Tag JJJJ-MM-TT. */
 export function folgemonatsanfang(tag) {
   const [j, m] = String(tag).slice(0, 7).split("-").map(Number);
@@ -295,9 +325,11 @@ export function pilotNachServerregel(neuPg0, altPg, heute = paketTag()) {
   const aus = { ...neuPg };
   delete aus.pilot;
   delete aus.pilotHistorie;
+  delete aus.pilotModus;
   if (altP && neuP) aus.pilot = { seit: altP.seit, von: altP.von, grund: altP.grund };
   else if (neuP) aus.pilot = { seit: heute, von: neuP.von.trim(), grund: neuP.grund.trim() };
   else if (altP) hist.push({ seit: altP.seit, bis: heute, von: altP.von, grund: altP.grund });
+  if (aus.pilot && pilotModusGueltig(neuPg.pilotModus)) aus.pilotModus = neuPg.pilotModus;
   if (hist.length) aus.pilotHistorie = hist;
   return aus;
 }
@@ -581,6 +613,9 @@ export function paketAenderungen(alt, neu) {
     }
     if (laeuft(m) && !laeuft(a)) zeilen.push(`${m.id}: Pilot gesetzt`);
     if (!laeuft(m) && laeuft(a)) zeilen.push(`${m.id}: Pilot beendet`);
+    const pmNeu = pilotModusVon(m);
+    const pmAlt = pilotModusVon(a);
+    if (pmNeu !== pmAlt) zeilen.push(pmNeu ? `${m.id}: Pilotmodus auf ${pmNeu} gesetzt` : `${m.id}: Pilotmodus entfernt`);
   }
   return zeilen;
 }
@@ -597,6 +632,9 @@ export function preisgestaltungFuerKunde(pg) {
   if (istObjekt(aus.pilot)) aus.pilot = { seit: aus.pilot.seit, ...rest };
   if (Array.isArray(aus.pilotHistorie))
     aus.pilotHistorie = aus.pilotHistorie.filter(istObjekt).map((h) => ({ seit: h.seit, bis: h.bis, ...rest }));
+  if (Object.hasOwn(aus, "pilotModus") && (!pilotAktiv({ preisgestaltung: aus }) || !pilotModusGueltig(aus.pilotModus))) {
+    delete aus.pilotModus;
+  }
   return aus;
 }
 

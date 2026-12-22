@@ -35,9 +35,21 @@ export function aktionenEinstellungen(k) {
         const hatNotfall = typeof eingabe.notfallParallel === "boolean";
         const hatAusfallAn = typeof eingabe.ausfallketteAn === "boolean";
         const hatFreigabeRef = eingabe.freigabeRef !== undefined;
+        const hatZpOk = typeof eingabe.zustellpruefungOk === "boolean";
+        const hatZpRef = eingabe.zustellpruefungRef !== undefined;
+        const hatZpAm = eingabe.zustellpruefungAm !== undefined;
         if (hatFreigabeRef && typeof eingabe.freigabeRef !== "string") {
           return { ok: false, text: "Ungültige Freigabereferenz (erwartet wird Text)." };
         }
+        if (hatZpRef && typeof eingabe.zustellpruefungRef !== "string") {
+          return { ok: false, text: "Ungültige Referenz der Zustellprüfung (erwartet wird Text)." };
+        }
+        if (hatZpAm && typeof eingabe.zustellpruefungAm !== "string") {
+          return { ok: false, text: "Ungültiger Zeitstempel der Zustellprüfung (erwartet wird Text)." };
+        }
+        const zpAmGueltig = (v) => typeof v === "string"
+          && /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})?)?$/.test(v.trim())
+          && Number.isFinite(Date.parse(v.trim()));
         if (hatAusfallAn && eingabe.ausfallketteAn === true) {
           const refRoh = typeof eingabe.freigabeRef === "string" ? eingabe.freigabeRef.trim() : "";
           const aktuellerMandant = ref && ref.current && Array.isArray(ref.current.mandanten)
@@ -51,6 +63,16 @@ export function aktionenEinstellungen(k) {
           const wirksameRef = hatFreigabeRef ? refRoh : gespeicherteRef;
           if (!wirksameRef) {
             return { ok: false, text: "Bitte zuerst eine nicht-leere Freigabereferenz (freigabeRef) eintragen, bevor die Ausfallkette aktiviert wird." };
+          }
+          const wirksamZpOk = hatZpOk ? eingabe.zustellpruefungOk === true : aktuellAk.zustellpruefungOk === true;
+          const wirksamZpRef = hatZpRef
+            ? eingabe.zustellpruefungRef.trim()
+            : (typeof aktuellAk.zustellpruefungRef === "string" ? aktuellAk.zustellpruefungRef.trim() : "");
+          const wirksamZpAm = hatZpAm
+            ? eingabe.zustellpruefungAm.trim()
+            : (typeof aktuellAk.zustellpruefungAm === "string" ? aktuellAk.zustellpruefungAm.trim() : "");
+          if (!wirksamZpOk || !wirksamZpRef || !zpAmGueltig(wirksamZpAm)) {
+            return { ok: false, text: "Aktivierung abgelehnt: Bitte zuerst die technische Zustellprüfung dokumentieren (zustellpruefungOk, zustellpruefungAm, zustellpruefungRef)." };
           }
         }
         const absicht = {};
@@ -71,8 +93,10 @@ export function aktionenEinstellungen(k) {
           const erg = await planer.setzePlanerSteuerung(absicht);
           if (erg && erg.ok === false) return erg;
         }
-        if (hatAusfallAn || hatNotfall || hatFreigabeRef) {
+        if (hatAusfallAn || hatNotfall || hatFreigabeRef || hatZpOk || hatZpRef || hatZpAm) {
           const refRoh = typeof eingabe.freigabeRef === "string" ? eingabe.freigabeRef.trim() : "";
+          const zpRefRoh = typeof eingabe.zustellpruefungRef === "string" ? eingabe.zustellpruefungRef.trim() : "";
+          const zpAmRoh = typeof eingabe.zustellpruefungAm === "string" ? eingabe.zustellpruefungAm.trim() : "";
           let meldungAk = "Ausfallkette-Einstellung gespeichert.";
           if (hatAusfallAn) {
             meldungAk = eingabe.ausfallketteAn
@@ -86,19 +110,30 @@ export function aktionenEinstellungen(k) {
             const altAk = altE.ausfallkette && typeof altE.ausfallkette === "object" ? altE.ausfallkette : {};
             const altRef = typeof altAk.freigabeRef === "string" ? altAk.freigabeRef.trim() : "";
             const naechsteRef = hatFreigabeRef ? refRoh : altRef;
-            let naechstAn = altAk.an === true && altRef.length > 0;
+            const naechstZpOk = hatZpOk ? eingabe.zustellpruefungOk : altAk.zustellpruefungOk === true;
+            const altZpRef = typeof altAk.zustellpruefungRef === "string" ? altAk.zustellpruefungRef.trim() : "";
+            const altZpAm = typeof altAk.zustellpruefungAm === "string" ? altAk.zustellpruefungAm.trim() : "";
+            const naechstZpRef = hatZpRef ? zpRefRoh : altZpRef;
+            const naechstZpAm = hatZpAm ? zpAmRoh : altZpAm;
+            const zpVollstaendig = naechstZpOk === true && naechstZpRef.length > 0 && zpAmGueltig(naechstZpAm);
+            let naechstAn = altAk.an === true && altRef.length > 0 && zpVollstaendig;
             if (hatAusfallAn) {
-              naechstAn = eingabe.ausfallketteAn === true && naechsteRef.length > 0;
-            } else if (hatFreigabeRef && !naechsteRef) {
+              naechstAn = eingabe.ausfallketteAn === true && naechsteRef.length > 0 && zpVollstaendig;
+            } else if ((hatFreigabeRef && !naechsteRef) || !zpVollstaendig) {
               naechstAn = false;
             }
             const naechstAk = {
               ...altAk,
               an: naechstAn,
               notfallParallel: hatNotfall ? eingabe.notfallParallel : altAk.notfallParallel === true,
+              ...(hatZpOk || altAk.zustellpruefungOk !== undefined ? { zustellpruefungOk: naechstZpOk } : {}),
             };
             if (naechsteRef) naechstAk.freigabeRef = naechsteRef;
             else delete naechstAk.freigabeRef;
+            if (naechstZpRef) naechstAk.zustellpruefungRef = naechstZpRef;
+            else delete naechstAk.zustellpruefungRef;
+            if (zpAmGueltig(naechstZpAm)) naechstAk.zustellpruefungAm = naechstZpAm;
+            else delete naechstAk.zustellpruefungAm;
             return {
               ...m,
               einstellungen: {

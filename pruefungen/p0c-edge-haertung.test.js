@@ -693,10 +693,13 @@ describe("P0-C Edge- & Sicherheits-Härtung (C-01..C-08, C-12)", () => {
     const neuFremd = { ...altM, einstellungen: { ...altM.einstellungen, ausfallkette: { an: false, extra: 1 } } };
     expect(ausfallketteZusammen(altM, neuFremd, { person: "lt1" }, "leitung").grund).toMatch(/unbekannt/);
 
-    const neuMax = { ...altM, einstellungen: { ...altM.einstellungen, ausfallkette: { an: true, freigabeRef: "FG-1", notfallParallelMax: 1 } } };
+    const neuMax = { ...altM, einstellungen: { ...altM.einstellungen, ausfallkette: { an: true, freigabeRef: "FG-1", zustellpruefungOk: true, zustellpruefungAm: "2026-12-22T09:00:00.000Z", zustellpruefungRef: "ZP-1", notfallParallelMax: 1 } } };
     expect(ausfallketteZusammen(altM, neuMax, { person: "lt1" }, "leitung").grund).toMatch(/notfallParallelMax/);
 
-    const neuOk = { ...altM, einstellungen: { ...altM.einstellungen, ausfallkette: { an: true, freigabeRef: "FG-1", notfallParallel: true, notfallParallelMax: 4, fristNormalMin: 120 } } };
+    const neuOhneZp = { ...altM, einstellungen: { ...altM.einstellungen, ausfallkette: { an: true, freigabeRef: "FG-1" } } };
+    expect(ausfallketteZusammen(altM, neuOhneZp, { person: "lt1" }, "leitung").grund).toMatch(/Zustellprüfung/);
+
+    const neuOk = { ...altM, einstellungen: { ...altM.einstellungen, ausfallkette: { an: true, freigabeRef: "FG-1", zustellpruefungOk: true, zustellpruefungAm: "2026-12-22T09:00:00.000Z", zustellpruefungRef: "ZP-1", notfallParallel: true, notfallParallelMax: 4, fristNormalMin: 120 } } };
     // Nicht-org.edit (Planung) darf nicht aktivieren.
     const vonPlaner = ausfallketteZusammen(altM, neuOk, { person: "p1" }, "planer");
     expect(vonPlaner.mandant.einstellungen.ausfallkette).toBeUndefined();
@@ -704,7 +707,8 @@ describe("P0-C Edge- & Sicherheits-Härtung (C-01..C-08, C-12)", () => {
     const vonLeitung = ausfallketteZusammen(altM, neuOk, { person: "lt1" }, "leitung");
     expect(vonLeitung.grund).toBeUndefined();
     expect(vonLeitung.mandant.einstellungen.ausfallkette).toMatchObject({
-      an: true, freigabeRef: "FG-1", notfallParallel: true, notfallParallelMax: 4, fristNormalMin: 120, geaendertVon: "lt1",
+      an: true, freigabeRef: "FG-1", zustellpruefungOk: true, zustellpruefungAm: "2026-12-22T09:00:00.000Z", zustellpruefungRef: "ZP-1",
+      notfallParallel: true, notfallParallelMax: 4, fristNormalMin: 120, geaendertVon: "lt1",
     });
     expect(typeof vonLeitung.mandant.einstellungen.ausfallkette.geaendertAm).toBe("string");
 
