@@ -83,6 +83,6 @@ Fairness- und Diskriminierungsprüfung (Abschnitt 4 Nr. 6): kein Nachweis. Laufz
 
 Im aktuellen Quellstand bleibt externe KI deaktiviert (`apiBudget: null`, kein Live-Transport verdrahtet). Für die geplante V1-Integration sind als verbindliche Leitplanken vorgesehen (Umsetzung, Anbieter-/ZDR-Prüfung und anwaltliche Freigabe stehen aus):
 
-- **Namenspolitik:** Bevorzugt Klarnamen gekoppelt mit eindeutiger interner Mitarbeiter-ID unter striktem Ausschluss von Gesundheits-, Diagnose- und Bankdaten (`namenspolitik.mjs`).
+- **Namenspolitik:** Geplantes V1-Ziel: Klarnamen gekoppelt mit eindeutiger interner Mitarbeiter-ID unter striktem Ausschluss von Gesundheits-, Diagnose- und Bankdaten. Der heutige Quellstand (`server/lib/intelligence/gateway/namenspolitik.mjs`, Zeilen 30–36) erzwingt jedoch derzeit eine fail-closed Sperrpolitik (`sperrliste: "betrieb"`, `kurznamen: "sperren"`, `doppelgaenger: "sperren"`, `fremdeSchrift: "sperren"`, `freigabe: "produktverantwortung"`); eine Klarnamen+ID-Politik erfordert eine bewusste, geprüfte Änderung von `namenspolitik.mjs` im Review.
 - **Maximale anbieterseitige Speicherfrist:** höchstens **7 Tage** (bevorzugt Zero Data Retention mit `0 Tagen`), begleitet von Tag-6-Erinnerung und automatischer Tag-7-Pause bei fehlender Bestätigung.
 - **Freigabevorbehalt:** Die rechtliche Bewertung (Art. 28/44 ff. DSGVO, Art. 22 DSGVO, EU-KI-Verordnung) bleibt vollständig offen.
