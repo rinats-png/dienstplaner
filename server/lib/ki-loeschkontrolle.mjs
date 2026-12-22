@@ -37,6 +37,7 @@ export const LOESCH_PRAEFIX_VORGANG = "ki:lk:v:";
 export const LOESCH_PRAEFIX_SPERRE = "ki:lk:sperre:";
 export const LOESCH_PRAEFIX_LOG = "ki:lk:log:";
 export const LOESCH_LOG_KOPF_SCHLUESSEL = "ki:lk:log-kopf";
+export const KI_LOESCHKONTROLLE_SPERRE = "@ki-loeschkontrolle";
 
 export const LOESCH_HINWEIS = "Gesendete Löschanfrage gilt NICHT als Löschbestätigung.";
 
@@ -190,6 +191,7 @@ const SPERRE_ERLAUBTE_KEYS = new Set([
   "geprueftVonRolle",
   "nachweisRef",
 ]);
+const KOPF_ERLAUBTE_KEYS = new Set(["version", "hash", "seq"]);
 const LOG_ID_SEQ_RE = /^\d+-(\d+)-[0-9a-f]+$/;
 
 function seqAusLogId(id) {
@@ -201,11 +203,21 @@ function seqAusLogId(id) {
 function logKeySort(a, b) {
   const seqA = seqAusLogId(a.slice(LOESCH_PRAEFIX_LOG.length));
   const seqB = seqAusLogId(b.slice(LOESCH_PRAEFIX_LOG.length));
-  if (seqA !== null && seqB !== null) {
-    if (seqA < seqB) return -1;
-    if (seqA > seqB) return 1;
-  }
-  return a.localeCompare(b);
+  const rangA = seqA !== null ? 0 : 1;
+  const rangB = seqB !== null ? 0 : 1;
+  if (rangA !== rangB) return rangA - rangB;
+  if (seqA !== null && seqB !== null && seqA !== seqB) return seqA < seqB ? -1 : 1;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function kopfGueltig(kopf) {
+  return einfachesObjekt(kopf)
+    && nurErlaubteKeys(kopf, KOPF_ERLAUBTE_KEYS)
+    && kopf.version === 1
+    && typeof kopf.hash === "string"
+    && HASH_RE.test(kopf.hash)
+    && Number.isInteger(kopf.seq)
+    && kopf.seq >= 1;
 }
 
 function nurErlaubteKeys(obj, erlaubtSet) {
@@ -217,9 +229,14 @@ function nurErlaubteKeys(obj, erlaubtSet) {
   return true;
 }
 
-function blobsAusListe(res, kontext) {
+function blobsAusListe(res, kontext, erwartetesPraefix) {
   if (!res || typeof res !== "object" || !Array.isArray(res.blobs)) {
     throw new LoeschkontrolleFehler("KI_LK_SPEICHER", `${kontext}: Ungültige Listenantwort.`);
+  }
+  for (const b of res.blobs) {
+    if (!b || typeof b.key !== "string" || !b.key.startsWith(erwartetesPraefix)) {
+      throw new LoeschkontrolleFehler("KI_LK_SPEICHER", `${kontext}: Beschädigter Listeneintrag.`);
+    }
   }
   return res.blobs;
 }
@@ -486,6 +503,7 @@ const ERLAUBT_EXPORT = new Set(["format", "raumRef", "betriebHash"]);
  * Erzeugt den KI-Löschkontroll-Dienst auf Basis eines injizierten Stores.
  * @param {{
  *   store: { get: Function, setJSON: Function, list: Function },
+ *   unterSperre?: (raum: string, arbeit: () => Promise<any>) => Promise<any>,
  *   jetzt?: () => number,
  *   zufallId?: () => string,
  *   hashKette?: boolean,
@@ -499,6 +517,10 @@ export function erzeugeKiLoeschkontrolle(o) {
       throw new LoeschkontrolleFehler("KI_LK_KONFIG", `Löschkontrolle: store.${m} fehlt.`);
     }
   }
+  if (o && o.unterSperre !== undefined && typeof o.unterSperre !== "function") {
+    throw new LoeschkontrolleFehler("KI_LK_KONFIG", "Löschkontrolle: unterSperre muss eine Funktion sein.");
+  }
+  const unterSperre = o && typeof o.unterSperre === "function" ? o.unterSperre : null;
   const jetzt = o && typeof o.jetzt === "function" ? o.jetzt : () => Date.now();
   const zufallId = o && typeof o.zufallId === "function" ? o.zufallId : () => randomBytes(12).toString("base64url");
   const hashKette = !o || o.hashKette !== false;
@@ -514,11 +536,11 @@ export function erzeugeKiLoeschkontrolle(o) {
       let hashVorher = null;
       if (hashKette) {
         const kopf = await store.get(LOESCH_LOG_KOPF_SCHLUESSEL, { type: "json" });
-        if (kopf && einfachesObjekt(kopf) && typeof kopf.hash === "string" && HASH_RE.test(kopf.hash)) {
-          hashVorher = kopf.hash;
-          if (Number.isInteger(kopf.seq) && kopf.seq >= seq) seq = kopf.seq + 1;
-        } else if (kopf === null || kopf === undefined) {
+        if (kopf === null || kopf === undefined) {
           hashVorher = NULL_HASH;
+        } else if (kopfGueltig(kopf)) {
+          hashVorher = kopf.hash;
+          if (kopf.seq >= seq) seq = kopf.seq + 1;
         } else {
           throw new LoeschkontrolleFehler("KI_LK_SPEICHER", "Prüfprotokoll-Kopf beschädigt.");
         }
@@ -550,6 +572,9 @@ export function erzeugeKiLoeschkontrolle(o) {
       }
       return tief({ ...eintrag });
     };
+    if (unterSperre) {
+      return unterSperre(KI_LOESCHKONTROLLE_SPERRE, arbeit);
+    }
     const p = logReihe.then(arbeit, arbeit);
     logReihe = p.then(() => undefined, () => undefined);
     return p;
@@ -566,10 +591,9 @@ export function erzeugeKiLoeschkontrolle(o) {
 
   async function alleVorgaengeLesen(scopeHashFilter = null) {
     const res = await store.list({ prefix: LOESCH_PRAEFIX_VORGANG });
-    const blobs = blobsAusListe(res, "alleVorgaengeLesen");
+    const blobs = blobsAusListe(res, "alleVorgaengeLesen", LOESCH_PRAEFIX_VORGANG);
     const liste = [];
     for (const b of blobs) {
-      if (!b || typeof b.key !== "string" || !b.key.startsWith(LOESCH_PRAEFIX_VORGANG)) continue;
       const roh = await store.get(b.key, { type: "json" });
       if (roh === null || roh === undefined) continue;
       if (!vorgangGueltig(roh) || vorgangSchluessel(roh.id) !== b.key) {
@@ -1152,9 +1176,8 @@ export function erzeugeKiLoeschkontrolle(o) {
 
     try {
       const res = await store.list({ prefix: LOESCH_PRAEFIX_SPERRE });
-      const blobs = blobsAusListe(res, "uebersicht");
+      const blobs = blobsAusListe(res, "uebersicht", LOESCH_PRAEFIX_SPERRE);
       for (const b of blobs) {
-        if (!b || typeof b.key !== "string" || !b.key.startsWith(LOESCH_PRAEFIX_SPERRE)) continue;
         const hash = b.key.slice(LOESCH_PRAEFIX_SPERRE.length);
         if (scopeFilter && hash !== scopeFilter) continue;
         const s = await store.get(b.key, { type: "json" });
@@ -1241,11 +1264,8 @@ export function erzeugeKiLoeschkontrolle(o) {
     }
 
     const res = await store.list({ prefix: LOESCH_PRAEFIX_LOG });
-    const blobs = blobsAusListe(res, "exportiereProtokoll");
-    const schluessel = blobs
-      .map((b) => (b && typeof b.key === "string" ? b.key : ""))
-      .filter((k) => k.startsWith(LOESCH_PRAEFIX_LOG))
-      .sort(logKeySort);
+    const blobs = blobsAusListe(res, "exportiereProtokoll", LOESCH_PRAEFIX_LOG);
+    const schluessel = blobs.map((b) => b.key).sort(logKeySort);
 
     const erlaubteLogKeys = hashKette ? LOG_ERLAUBTE_KEYS_MIT_HASH : LOG_ERLAUBTE_KEYS_OHNE_HASH;
     const alleEintraege = [];
@@ -1265,8 +1285,7 @@ export function erzeugeKiLoeschkontrolle(o) {
       const kopf = await store.get(LOESCH_LOG_KOPF_SCHLUESSEL, { type: "json" });
       if (kopf === null || kopf === undefined) {
         if (alleEintraege.length > 0) kette = { ok: false, fehlerIndex: alleEintraege.length - 1 };
-      } else if (!einfachesObjekt(kopf) || kopf.version !== 1 || typeof kopf.hash !== "string"
-        || !HASH_RE.test(kopf.hash) || !Number.isInteger(kopf.seq) || kopf.seq < 1) {
+      } else if (!kopfGueltig(kopf)) {
         kette = { ok: false, fehlerIndex: alleEintraege.length };
       } else if (alleEintraege.length === 0) {
         kette = { ok: false, fehlerIndex: 0 };

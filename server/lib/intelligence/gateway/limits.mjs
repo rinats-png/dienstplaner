@@ -118,15 +118,19 @@ export class Limits {
       throw new GatewayFehler("KI_KONTINGENT", "Limits ohne gültigen Kostendeckel.");
     if (k.betriebJeStundeCredits !== undefined && !pos(k.betriebJeStundeCredits))
       throw new GatewayFehler("KI_KONTINGENT", "Ungültige Stundenobergrenze je Betrieb.");
-    if (k.gesamtHartTagesKostenMikroEuro !== undefined && (!pos(k.gesamtHartTagesKostenMikroEuro) || !Number.isInteger(k.gesamtHartTagesKostenMikroEuro)))
+    if (k.gesamtHartTagesKostenMikroEuro !== undefined
+      && (!Number.isSafeInteger(k.gesamtHartTagesKostenMikroEuro) || k.gesamtHartTagesKostenMikroEuro <= 0 || k.gesamtHartTagesKostenMikroEuro > 1e13))
       throw new GatewayFehler("KI_KONTINGENT", "Ungültiges internes Tages-Kostendach.");
+    const normWarnstufen = Array.isArray(k.warnstufen)
+      ? [...new Set(k.warnstufen.filter((x) => typeof x === "number" && Number.isFinite(x) && x > 0))].sort((a, b) => a - b)
+      : [];
     this.k = {
       jetzt: k.jetzt || (() => Date.now()),
       tarifFuer: k.tarifFuer,
       grenzenFuer: typeof k.grenzenFuer === "function" ? k.grenzenFuer : null,
       gesamtTagesCredits: k.gesamtTagesCredits,
       gesamtHartTagesCredits: k.gesamtHartTagesCredits,
-      gesamtHartTagesKostenMikroEuro: k.gesamtHartTagesKostenMikroEuro,
+      gesamtHartTagesKostenMikroEuro: k.gesamtHartTagesKostenMikroEuro === undefined ? null : k.gesamtHartTagesKostenMikroEuro,
       /* Startwerte Spez. 7.3. Nur Rollen mit Eintrag dürfen überhaupt. */
       personJeStunde: { leitung: 30, planer: 30, ...(k.personJeStunde || {}) },
       personJeTag: { leitung: 200, planer: 200, ...(k.personJeTag || {}) },
@@ -136,7 +140,7 @@ export class Limits {
       gleicheAnfrageJe10Min: k.gleicheAnfrageJe10Min ?? 5,
       haltenMaxMs: k.haltenMaxMs ?? 300_000,
       betriebJeStundeCredits: k.betriebJeStundeCredits,
-      warnstufen: Array.isArray(k.warnstufen) && k.warnstufen.length ? k.warnstufen : WARNSTUFEN,
+      warnstufen: normWarnstufen.length ? normWarnstufen : WARNSTUFEN,
       senke: typeof k.senke === "function" ? k.senke : null,
     };
     this.person = new Map();
@@ -275,7 +279,7 @@ export class Limits {
     if (!tarif) return nein("KI_KONTINGENT", "kein_tarif");
     const gesamtNach = this.gesamt.credits + credits;
     if (gesamtNach > this.k.gesamtHartTagesCredits) return nein("KI_KONTINGENT", "gesamt_hart");
-    if (this.k.gesamtHartTagesKostenMikroEuro !== undefined
+    if (this.k.gesamtHartTagesKostenMikroEuro !== null
       && this.gesamt.kostenTag + kosten > this.k.gesamtHartTagesKostenMikroEuro) {
       return nein("KI_KONTINGENT", "gesamt_hart_kosten");
     }
@@ -447,7 +451,8 @@ export class Limits {
       this.betrieb.set(key, s);
     }
     const g = stand && stand.gesamt;
-    if (g && typeof g.tag === "string" && ok(g.credits)) this.gesamt = { tag: g.tag, credits: g.credits, kostenTag: ok(g.kostenTag) ? g.kostenTag : 0 };
+    const okK = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 1e13;
+    if (g && typeof g.tag === "string" && ok(g.credits)) this.gesamt = { tag: g.tag, credits: g.credits, kostenTag: okK(g.kostenTag) ? g.kostenTag : 0 };
     this.geladen = true;
   }
 
@@ -459,7 +464,7 @@ export class Limits {
     return {
       tagesCredits: this.k.gesamtTagesCredits,
       hartTagesCredits: this.k.gesamtHartTagesCredits,
-      hartTagesKostenMikroEuro: this.k.gesamtHartTagesKostenMikroEuro ?? null,
+      hartTagesKostenMikroEuro: this.k.gesamtHartTagesKostenMikroEuro,
     };
   }
 

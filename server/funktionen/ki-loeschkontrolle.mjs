@@ -24,6 +24,7 @@ import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { herkunftErlaubt, bremse, kennungPerson, zuVielAntwort } from "../lib/schutz.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { unterRaumsperre } from "../lib/raumsperre.mjs";
 import { erzeugeKiLoeschkontrolle, LoeschkontrolleFehler } from "../lib/ki-loeschkontrolle.mjs";
 
 export const KI_LOESCHKONTROLLE_BASIS = "/api/betreiber/ki-loeschkontrolle";
@@ -57,6 +58,7 @@ function dienstAus(deps) {
   const store = (deps && deps.store) || standardStore();
   return erzeugeKiLoeschkontrolle({
     store,
+    unterSperre: (deps && deps.unterSperre) || unterRaumsperre,
     jetzt: deps && deps.jetzt,
     zufallId: deps && deps.zufallId,
     hashKette: deps && deps.hashKette,
@@ -75,7 +77,16 @@ async function betreiberPruefen(req, deps) {
     return { antwort: jsonAntwort({ fehler: "Keine Berechtigung." }, 403) };
   }
   if (s.zweifaktor !== true) {
-    await beenden(merkmalAus(req));
+    try {
+      await beenden(merkmalAus(req));
+    } catch {
+      return {
+        antwort: jsonAntwort(
+          { fehler: "Sitzung konnte nicht beendet werden. Bitte erneut anmelden." },
+          503,
+        ),
+      };
+    }
     return {
       antwort: jsonAntwort(
         { fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" },

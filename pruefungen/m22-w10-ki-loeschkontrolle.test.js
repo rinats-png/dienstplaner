@@ -34,6 +34,7 @@ import {
   vorgangGueltig,
   sperreGueltig,
 } from "../server/lib/ki-loeschkontrolle.mjs";
+import { unterRaumsperre } from "../server/lib/raumsperre.mjs";
 import { erzeugeGateway } from "../server/lib/intelligence/gateway/gateway.mjs";
 import { erzeugeAttrappe } from "../server/lib/intelligence/gateway/attrappe.mjs";
 import { erzeugeAudit, betriebKennung } from "../server/lib/intelligence/gateway/audit.mjs";
@@ -659,5 +660,53 @@ describe("Review-Fixes d0f4da09 (Blocker #2, Medium #3-#7, Minors)", () => {
     expect(r.fehler.length).toBeGreaterThanOrEqual(1);
     expect(r.pausierteScopes).toContain(b.scopeHash);
     expect(r.pausierteScopes).toContain(a.scopeHash);
+  });
+
+  it("M2 & Minors: zwei parallele Instanzen mit unterRaumsperre → ketteOk: true; beschädigte blobs/kopf erkannt; beenden()-Fehler → 503", async () => {
+    const sharedStore = mkStore();
+    const origGet = sharedStore.get.bind(sharedStore);
+    sharedStore.get = async (k) => {
+      await new Promise((r) => setTimeout(r, 5));
+      return origGet(k);
+    };
+    const d1 = erzeugeKiLoeschkontrolle({ store: sharedStore, unterSperre: unterRaumsperre, jetzt: () => T0 });
+    const d2 = erzeugeKiLoeschkontrolle({ store: sharedStore, unterSperre: unterRaumsperre, jetzt: () => T0 });
+    await Promise.all([
+      d1.erfasseUebermittlung(basisUebermittlung({ id: "lk-par-0001", vorgangsRef: "vg-par-1" })),
+      d2.erfasseUebermittlung(basisUebermittlung({ id: "lk-par-0002", vorgangsRef: "vg-par-2" })),
+      d1.erfasseUebermittlung(basisUebermittlung({ id: "lk-par-0003", vorgangsRef: "vg-par-3" })),
+      d2.erfasseUebermittlung(basisUebermittlung({ id: "lk-par-0004", vorgangsRef: "vg-par-4" })),
+    ]);
+    const exp = await d1.exportiereProtokoll({ format: "json" });
+    expect(exp.ketteOk).toBe(true);
+    expect(JSON.parse(exp.daten).eintraege).toHaveLength(4);
+
+    /* kopf mit unerlaubtem Zusatzfeld / falscher version → ketteOk: false */
+    const kopf = sharedStore.m.get(LOESCH_LOG_KOPF_SCHLUESSEL);
+    sharedStore.m.set(LOESCH_LOG_KOPF_SCHLUESSEL, { ...kopf, extra: 1 });
+    expect((await d1.exportiereProtokoll({ format: "json" })).ketteOk).toBe(false);
+    sharedStore.m.set(LOESCH_LOG_KOPF_SCHLUESSEL, { ...kopf, version: 2 });
+    expect((await d1.exportiereProtokoll({ format: "json" })).ketteOk).toBe(false);
+
+    /* Beschädigter Listeneintrag ohne gültigen key → KI_LK_SPEICHER */
+    const badListStore = mkStore();
+    badListStore.list = async () => ({ blobs: [{ key: null }] });
+    const dBad = erzeugeKiLoeschkontrolle({ store: badListStore, unterSperre: unterRaumsperre });
+    expect(await fehlerCode(dBad.exportiereProtokoll({ format: "json" }))).toBe("KI_LK_SPEICHER");
+    expect(await dBad.pruefeFreigabe({ raumRef: RAUM_REF, betriebHash: BETRIEB_HASH }))
+      .toMatchObject({ erlaubt: false, lesefehler: true });
+
+    /* Fehler beim Beenden einer Nicht-2FA-Sitzung → sauber 503 */
+    const r503 = await kiLoeschkontrolleBehandeln(
+      new Request(`http://127.0.0.1:3000${KI_LOESCHKONTROLLE_BASIS}`, { headers: { host: "127.0.0.1:3000" } }),
+      {
+        store: sharedStore,
+        dienst: d1,
+        bremsePruefen: false,
+        sitzungLesen: async () => ({ sitzung: { rolle: "betreiber", zweifaktor: false } }),
+        sitzungBeendenFn: async () => { throw new Error("Store down"); },
+      },
+    );
+    expect(r503.status).toBe(503);
   });
 });

@@ -55,6 +55,7 @@ function bauen(o = {}) {
     tarifFuer: () => "intelligence",
     gesamtTagesCredits: 10000,
     gesamtHartTagesCredits: 20000,
+    gesamtHartTagesKostenMikroEuro: 100_000_000,
     tageslimitAnteil: 1,
     ...(o.limitKonfig || {}),
   });
@@ -353,5 +354,31 @@ describe("§ 4 Begleitfixes: limits.abschliessen-Reihenfolge, vorab/alarme Warns
     };
     const g = intelligenceImMonat("2026-12-21", m, "2027-01");
     expect(g).toMatchObject({ creditsGesamt: 1000, budgetMikroEuro: null });
+  });
+
+  it("M1: offener Live-Adapter bzw. requireHartTagesKosten startet nicht ohne gesamtHartTagesKostenMikroEuro", () => {
+    const limitsOhneDach = testLimits({
+      jetzt: () => T0,
+      tarifFuer: () => "intelligence",
+      gesamtTagesCredits: 1000,
+      gesamtHartTagesCredits: 2000,
+    });
+    expect(() => bauen({ limits: limitsOhneDach, extra: { requireHartTagesKosten: true } })).toThrow(/Tages-Kostendach|gesamtHartTagesKostenMikroEuro/);
+    expect(() => bauen({
+      limits: limitsOhneDach,
+      anbieter: LIVE.erzeugeLiveAnbieter({ env: ENV_LIVE(), konfig: KONF_LIVE(), transport: async () => ({ status: 200, daten: { ausgabe: { text: "ok" } } }) }),
+    })).toThrow(/Tages-Kostendach|gesamtHartTagesKostenMikroEuro/);
+  });
+
+  it("M1/Minor: idempotenz-Key kollidiert nicht bei unterschiedlichem Payload", async () => {
+    const zaehler = vi.fn(async () => ({ ausgabe: { text: "Es liegen keine Fakten vor." }, nutzung: { eingabeToken: 10, ausgabeToken: 5 } }));
+    const t = bauen({ anbieter: { id: "dup", modellOrt: "extern", erzeuge: zaehler } });
+    const [r1, r2] = await Promise.all([
+      t.gw.ausfuehren(S.leitung, anf({ idempotenz: "req-same", eingabe: { zeitraum: { von: "2026-11-01", bis: "2026-11-10" } } })),
+      t.gw.ausfuehren(S.leitung, anf({ idempotenz: "req-same", eingabe: { zeitraum: { von: "2026-11-02", bis: "2026-11-11" } } })),
+    ]);
+    expect(r1.status).toBe("fertig");
+    expect(r2.status).toBe("fertig");
+    expect(zaehler).toHaveBeenCalledTimes(2);
   });
 });

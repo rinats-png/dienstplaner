@@ -136,6 +136,7 @@ const fingerprint = (a) => createHash("sha256").update(kanonisch([a.funktion, a.
  *   ergebnisSpeicher?: ReturnType<typeof import("./ergebnis.mjs").erzeugeErgebnisSpeicher>,
  *   kiVersionen?: { prompt: string, pruefer: string, bausteinKatalog: string, routerRegistry: string },
  *   alarmHaken?: (alarme: { ebene: string, code: string, stufe: string }[]) => void,
+ *   requireHartTagesKosten?: boolean,
  *   kostenMaxJeStufe: (stufe: number) => number,    // Pflicht (I-a), B9: konservativer Höchstwert in Mikroeuro je Aufruf
  *   kostenIst: (stufe: number, nutzung: { eingabeToken: number|null, ausgabeToken: number|null }) => number|null,   // Pflicht (I-a): Istkosten in Mikroeuro
  * }} o
@@ -145,6 +146,13 @@ export function erzeugeGateway(o) {
   if (!(o.limits instanceof Limits)) throw new GatewayFehler("KI_LIMIT", "Gateway ohne Limits.");
   /* I-b (Review W10): ohne Zählersenke und geladenen Zählerstand (Rollup lesbar) startet kein Gateway. */
   if (!o.limits.bereit()) throw new KiFehler("KI_INTERN", "Gateway ohne dauerhaften Zählerstand.");
+  /* M1 (fail closed): Ein offener Live-Adapter oder `requireHartTagesKosten: true` erfordert ein internes Tages-Kostendach. */
+  const liveAdapterOffen = anbieter.id === "live" && !(typeof anbieter.toJSON === "function" && anbieter.toJSON()?.freigegeben === false);
+  const tagesKostenDach = o.limits.konfig().hartTagesKostenMikroEuro;
+  if ((o.requireHartTagesKosten === true || liveAdapterOffen)
+    && (!Number.isSafeInteger(tagesKostenDach) || tagesKostenDach <= 0)) {
+    throw new GatewayFehler("KI_KONTINGENT", "Gateway ohne internes Tages-Kostendach (gesamtHartTagesKostenMikroEuro).");
+  }
   /* I-a (Review W10): Kostenhöchstwert je Stufe und Istkostenrechner sind Pflicht (Kostenrechner aus dem Anbieterkatalog, außerhalb des Gateways). */
   if (typeof o.kostenMaxJeStufe !== "function" || typeof o.kostenIst !== "function") throw new KiFehler("KI_INTERN", "Gateway ohne Kostenrechner.");
   if (!o.audit || typeof o.audit.pflicht !== "function" || typeof o.audit.melden !== "function")
@@ -285,7 +293,16 @@ export function erzeugeGateway(o) {
     const { start: startCredits, kette } = creditsPlanen(sitzung, anfrage, volleKette);
 
     const idemKey = typeof anfrage.idempotenz === "string"
-      ? `${sitzung.bestand}\u0000${String(sitzung.betrieb ?? "")}\u0000${sitzung.person}\u0000${anfrage.funktion}\u0000${anfrage.idempotenz}`
+      ? JSON.stringify([
+        sitzung.bestand,
+        String(sitzung.betrieb ?? ""),
+        sitzung.person,
+        anfrage.funktion,
+        anfrage.idempotenz,
+        fingerprint(anfrage),
+        anfrage.creditsFreigabe ?? null,
+        sitzung.rolle ?? null,
+      ])
       : null;
     if (idemKey && laufendeIdempotenz.has(idemKey)) {
       return laufendeIdempotenz.get(idemKey);

@@ -45,7 +45,12 @@ let nr = 0;
 function bauen(o = {}) {
   const ereignisse = [];
   const anbieter = o.anbieter || erzeugeAttrappe({ modus: o.modus || "ok", skript: o.skript });
-  const limits = testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 });
+  const limits = testLimits({
+    tarifFuer: () => "intelligence",
+    gesamtTagesCredits: 1000,
+    gesamtHartTagesCredits: 2000,
+    gesamtHartTagesKostenMikroEuro: 100_000_000,
+  });
   const opts = {
     ...KOSTEN_TEST, anbieter, ladeBestand: () => bestand(), versionen: VERSIONEN, limits, audit: erzeugeAudit({ senke: (e) => ereignisse.push(e) }),
     schalter: AN, betriebAktiv: () => true, funktionenFreigegeben: ["F1", "F2", "F3"], faktenquelle: vollQuelle,

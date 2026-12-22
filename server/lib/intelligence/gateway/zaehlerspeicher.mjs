@@ -57,7 +57,8 @@ const datumOk = (b) => MUSTER_MONAT.test(b.monat) && MUSTER_TAG.test(b.tag) && b
 function rollupGueltig(r) {
   if (!rollupGrundform(r, 2)) return false;
   const g = r.gesamt;
-  if (!nurSchluessel(g, ["tag", "cr"]) || !(g.tag === "" || MUSTER_TAG.test(g.tag)) || !ganzCR(g.cr)) return false;
+  if (!nurSchluessel(g, ["tag", "cr", "kTag"]) || !(g.tag === "" || MUSTER_TAG.test(g.tag)) || !ganzCR(g.cr)
+    || (g.kTag !== undefined && !ganzK(g.kTag))) return false;
   return Object.entries(r.betriebe).every(([k, b]) => MUSTER_B.test(k) && nurSchluessel(b, ["monat", "tag", "crMonat", "crTag", "kMonat"])
     && datumOk(b) && ganzCR(b.crMonat) && ganzCR(b.crTag) && ganzK(b.kMonat));
 }
@@ -74,9 +75,9 @@ function rollupAusV1(r) {
   const betriebe = {};
   for (const [k, b] of Object.entries(r.betriebe))
     betriebe[k] = { monat: b.monat, tag: b.tag, crMonat: b.ieMonat * IE_ZU_CREDITS, crTag: b.ieTag * IE_ZU_CREDITS, kMonat: 0 };
-  return { v: 2, betriebe, gesamt: { tag: r.gesamt.tag, cr: r.gesamt.ie * IE_ZU_CREDITS }, gefaltet: [...r.gefaltet] };
+  return { v: 2, betriebe, gesamt: { tag: r.gesamt.tag, cr: r.gesamt.ie * IE_ZU_CREDITS, kTag: 0 }, gefaltet: [...r.gefaltet] };
 }
-const leer = () => ({ v: 2, betriebe: {}, gesamt: { tag: "", cr: 0 }, gefaltet: [] });
+const leer = () => ({ v: 2, betriebe: {}, gesamt: { tag: "", cr: 0, kTag: 0 }, gefaltet: [] });
 
 const kopfOk = (e) => e && typeof e === "object" && Number.isFinite(e.t) && typeof e.b === "string" && MUSTER_B.test(e.b)
   && (e.n === undefined || (Number.isInteger(e.n) && e.n >= 0 && e.n < 1e6)) && typeof e.tag === "string" && MUSTER_TAG.test(e.tag)
@@ -115,7 +116,7 @@ export function erzeugeZaehlerSpeicher(o) {
       const roh = await store.get(ROLLUP_SCHLUESSEL, { type: "json" });
       let roll;
       if (roh === null || roh === undefined) roll = leer();
-      else if (rollupGueltig(roh)) roll = roh;
+      else if (rollupGueltig(roh)) roll = { ...roh, gesamt: { tag: roh.gesamt.tag, cr: roh.gesamt.cr, kTag: roh.gesamt.kTag ?? 0 } };
       else if (rollupV1Gueltig(roh)) roll = rollupAusV1(roh);
       else throw new Error("Zähler: Rollup beschädigt — keine Änderung");
       const liste = await store.list({ prefix: EV });
@@ -137,8 +138,8 @@ export function erzeugeZaehlerSpeicher(o) {
         if (e.tag > b.tag) { b.tag = e.tag; b.crTag = 0; }
         if (e.monat === b.monat) { b.crMonat += e.cr; b.kMonat += e.k; }
         if (e.tag === b.tag) b.crTag += e.cr;
-        if (e.tag > roll.gesamt.tag) roll.gesamt = { tag: e.tag, cr: 0 };
-        if (e.tag === roll.gesamt.tag) roll.gesamt.cr += e.cr;
+        if (e.tag > roll.gesamt.tag) roll.gesamt = { tag: e.tag, cr: 0, kTag: 0 };
+        if (e.tag === roll.gesamt.tag) { roll.gesamt.cr += e.cr; roll.gesamt.kTag += e.k; }
         neu.push(key);
       }
       for (const key of ungueltig) await store.delete(key).catch(() => {});
@@ -157,7 +158,7 @@ export function erzeugeZaehlerSpeicher(o) {
     const betriebe = {};
     for (const [k, b] of Object.entries(r.betriebe))
       betriebe[k] = { monat: b.monat, tag: b.tag, creditsMonat: Math.max(0, b.crMonat), creditsTag: Math.max(0, b.crTag), kostenMonat: Math.max(0, b.kMonat) };
-    return { betriebe, gesamt: { tag: r.gesamt.tag, credits: Math.max(0, r.gesamt.cr) } };
+    return { betriebe, gesamt: { tag: r.gesamt.tag, credits: Math.max(0, r.gesamt.cr), kostenTag: Math.max(0, r.gesamt.kTag ?? 0) } };
   }
 
   return Object.freeze({ senke, zusammenfassen, laden });

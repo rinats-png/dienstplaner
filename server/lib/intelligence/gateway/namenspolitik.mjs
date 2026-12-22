@@ -95,7 +95,7 @@ const GESUNDHEIT_FELDER = new Set([
   "medikament",
 ]);
 
-const GESUNDHEIT_TEXT_MUSTER = /\b(?:diagnose|icd[-\s]?10|arbeitsunfaehig|arbeitsunfähig|krankheitsgrund|krankgeschrieben|krankmeldung|krankheit|krank|fehlzeit(?:en)?|attest|krankschreibung|schwanger(?:schaft)?|mutterschutz|schwerbehinder|chemotherap|depression|grippe|rueckenschmerz|rückenschmerz)\b/i;
+const GESUNDHEIT_TEXT_MUSTER = /\b(?:diagnose|icd[-\s]?10|arbeitsunfaehig|arbeitsunfähig|krankheitsgrund|krankheitsbedingt|krankgeschrieben|krankmeldung|krankheit|erkrankung(?:en)?|krank|fehlzeit(?:en)?|attest|krankschreibung|schwanger(?:schaft)?|mutterschutz|schwerbehinder(?:t(?:e|en|er|ung)?|ung)?|chemotherap|depression|grippe|rueckenschmerz|rückenschmerz)\b/i;
 
 function einfachesObjekt(x) {
   return !!x && typeof x === "object" && !Array.isArray(x) && Object.getPrototypeOf(x) === Object.prototype;
@@ -149,9 +149,9 @@ function enthaeltGesundheit(wert, gesehen = new WeakSet(), tiefe = 0) {
     }
     return false;
   }
-  for (const k of Object.getOwnPropertyNames(wert)) {
+  for (const k of Reflect.ownKeys(wert)) {
     const v = wert[k];
-    if (GESUNDHEIT_FELDER.has(k.toLowerCase())) {
+    if (typeof k === "string" && GESUNDHEIT_FELDER.has(k.toLowerCase())) {
       if (v !== undefined && v !== null && v !== false && v !== "") return true;
     }
     if (enthaeltGesundheit(v, gesehen, tiefe + 1)) return true;

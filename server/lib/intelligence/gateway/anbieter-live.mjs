@@ -26,6 +26,7 @@
    Abbildung auf Fehlerklassen (anbieter.mjs; im Gateway jede → fester Rückfall, G22):
      Abbruchsignal / Frist                 → zeit
      429                                   → begrenzt
+     4xx (außer 429), SyntaxError           → ungueltig (nicht wiederholbar)
      5xx, Transportfehler, sonstiger Status → nicht_verfuegbar
      daten fehlt / kein Objekt              → ungueltig
      ausgabe verletzt das Schema            → schema

@@ -184,6 +184,10 @@ describe("klarnamenZuordnungPruefen — Identitäts-, Mandanten- und Gesundheits
       { ...basis, meta: { hinweis: "Schwangerschaft gemeldet" } },
       { ...basis, meta: { hinweis: "krank wegen Erkältung" } },
       { ...basis, meta: { liste: [{ text: "Fehlzeiten im März" }] } },
+      { ...basis, meta: { hinweis: "schwerbehinderte Person" } },
+      { ...basis, meta: { hinweis: "chronische Erkrankungen" } },
+      { ...basis, meta: { hinweis: "krankheitsbedingt ausgefallen" } },
+      { ...basis, [Symbol("meta")]: { diagnose: "J11" } },
     ]) {
       expect(klarnamenZuordnungPruefen([bad], []), JSON.stringify(bad))
         .toMatchObject({ ok: false, grund: "gesundheit_gesperrt" });

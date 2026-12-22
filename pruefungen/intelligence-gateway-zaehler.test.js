@@ -66,7 +66,7 @@ describe("Zähler-Speicher: append-only + Rollup", () => {
     await z.senke(ev({ cr: 3, t: T0 })); await z.senke(ev({ cr: 7, t: T0 + 1 })); await z.senke(ev({ cr: -3, t: T0 + 2 }));
     const r = await z.zusammenfassen();
     expect(r.betriebe[B]).toMatchObject({ monat: "2026-11", tag: "2026-11-15", crMonat: 7, crTag: 7 });
-    expect(r.gesamt).toEqual({ tag: "2026-11-15", cr: 7 });
+    expect(r.gesamt).toEqual({ tag: "2026-11-15", cr: 7, kTag: 0 });
     expect([...store.m.keys()]).toEqual([ROLLUP_SCHLUESSEL]);
     const r2 = await z.zusammenfassen();
     expect(r2.betriebe[B].crMonat).toBe(7);
@@ -116,6 +116,30 @@ describe("Zähler-Speicher: append-only + Rollup", () => {
   it("Konstruktor verlangt Store und Sperre", () => {
     expect(() => erzeugeZaehlerSpeicher({ store: speicherStore() })).toThrow();
     expect(() => erzeugeZaehlerSpeicher({ unterSperre: ohneSperre })).toThrow();
+  });
+  it("M1: gesamt.kTag überlebt Neustart (laden → Limits.ladeStand); Alt-Rollup v2 ohne kTag lädt als 0", async () => {
+    const store = speicherStore();
+    const z = erzeugeZaehlerSpeicher({ store, unterSperre: ohneSperre });
+    await z.senke(ev({ cr: 0, k: 500_000, t: T0 }));
+    await z.senke(ev({ cr: 1, k: 250_000, t: T0 + 1 }));
+    await z.senke(ev({ cr: -1, k: 0, t: T0 + 2 }));
+    const stand = await z.laden();
+    expect(stand.gesamt).toEqual({ tag: "2026-11-15", credits: 0, kostenTag: 750_000 });
+    const l2 = new Limits({
+      jetzt: () => T0 + 10,
+      tarifFuer: () => "intelligence",
+      gesamtTagesCredits: 100,
+      gesamtHartTagesCredits: 200,
+      gesamtHartTagesKostenMikroEuro: 1_000_000,
+      senke: z.senke,
+    });
+    l2.ladeStand(stand);
+    expect(l2.gesamtStand()).toEqual({ creditsTag: 0, kostenTagMikroEuro: 750_000 });
+    /* Alt-Rollup v2 ohne kTag bleibt lesbar und setzt kostenTag = 0 */
+    const legacyStore = speicherStore();
+    legacyStore.m.set(ROLLUP_SCHLUESSEL, { v: 2, betriebe: {}, gesamt: { tag: "2026-11-15", cr: 3 }, gefaltet: [] });
+    const zLegacy = erzeugeZaehlerSpeicher({ store: legacyStore, unterSperre: ohneSperre });
+    expect((await zLegacy.laden()).gesamt).toEqual({ tag: "2026-11-15", credits: 3, kostenTag: 0 });
   });
 });
 
