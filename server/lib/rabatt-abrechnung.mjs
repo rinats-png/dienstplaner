@@ -61,7 +61,10 @@ const paketAnzeigename = (id) => ({
  * @param {{ anteil?: number, sonderpreis?: { bezeichnung?: string, betrag?: number } | null }} [optionen]
  */
 export function postenAusPreisRechnung(rechnung, { anteil = 1, sonderpreis = null } = {}) {
-  if (!rechnung || typeof rechnung !== "object" || rechnung.testbetrieb === true) return [];
+  if (!rechnung || typeof rechnung !== "object") return [];
+  const tp = rechnung.testphase && typeof rechnung.testphase === "object" ? rechnung.testphase : null;
+  /* Legacy-Testbetrieb (ohne § 11 D-07 `testphase`): vollständig 0 €, unverändert rückwärtskompatibel. */
+  if (rechnung.testbetrieb === true && !tp) return [];
   const rohPosten = Array.isArray(rechnung.posten) ? rechnung.posten : [];
   const aus = [];
 
@@ -84,11 +87,16 @@ export function postenAusPreisRechnung(rechnung, { anteil = 1, sonderpreis = nul
 
   for (const p of rohPosten) {
     if (!p || typeof p !== "object") continue;
+    /* § 11 D-07: In Testphase/Pilot auf 0 gesetzte oder nicht automatisch umgewandelte Posten nicht fakturieren. */
+    if (tp && (p.kostenlosDurchTestphase || p.nichtAutomatischUmgewandelt)) continue;
     if (p.art === "grund") {
       aus.push({ text: String(p.text || "Grundtarif"), art: "grundtarif", betragEuro: anteiligEuro(p.betrag, anteil) });
     } else if (p.art === "planer") {
       const label = p.menge ? `${p.text || "Zusätzliche Planer"} (${p.menge}×)` : String(p.text || "Zusätzliche Planer");
       aus.push({ text: label, art: "planer", betragEuro: anteiligEuro(p.betrag, anteil) });
+    } else if (p.art === "betriebsleiter") {
+      const label = p.menge ? `${p.text || "Zusätzliche Betriebsleiter"} (${p.menge}×)` : String(p.text || "Zusätzliche Betriebsleiter");
+      aus.push({ text: label, art: "betriebsleiter", betragEuro: anteiligEuro(p.betrag, anteil) });
     } else if (p.art === "standort") {
       aus.push({ text: String(p.text || "Zusätzlicher Standort"), art: "standort", betragEuro: anteiligEuro(p.betrag, anteil) });
     } else if (p.art === "paket") {
@@ -96,9 +104,11 @@ export function postenAusPreisRechnung(rechnung, { anteil = 1, sonderpreis = nul
       const inkl = p.status === "inklusive" || String(p.status || "").startsWith("in ");
       const zusatz = p.status === "inklusive"
         ? " (Inklusivplatz)"
-        : String(p.status || "").startsWith("in ")
-          ? ` (${p.status})`
-          : "";
+        : p.status === "angerechnet"
+          ? ` (Anrechnung ${p.anrechnung || 0} €)`
+          : String(p.status || "").startsWith("in ")
+            ? ` (${p.status})`
+            : "";
       aus.push({
         text: `Branchenpaket ${paketAnzeigename(p.id)}${zusatz}`,
         art: "paket",
@@ -106,11 +116,25 @@ export function postenAusPreisRechnung(rechnung, { anteil = 1, sonderpreis = nul
         ...(inkl ? { inklusiv: true } : {}),
         betragEuro: inkl ? 0 : anteiligEuro(p.betrag, anteil),
       });
+    } else if (p.art === "addon" || p.art === "support") {
+      aus.push({ text: String(p.text || p.art), art: p.art, betragEuro: anteiligEuro(p.betrag, anteil) });
     } else if (p.art === "intelligence" || p.art === "creditZusatzpaket") {
       aus.push({
         text: p.art === "intelligence" ? String(p.text || "Intelligence") : `Zusatzcredits (${p.credits || 0} Credits)`,
         art: p.art,
         betragEuro: anteiligEuro(p.betrag, anteil),
+      });
+    } else if (p.art === "creditNachbuchung") {
+      aus.push({
+        text: String(p.text || `KI-Nachbuchung (${p.credits || 0} Credits)`),
+        art: "creditNachbuchung",
+        betragEuro: anteiligEuro(p.betrag, 1),
+      });
+    } else if (p.art === "einrichtung" || p.art === "migration" || p.art === "services" || p.art === "sonderposition") {
+      aus.push({
+        text: String(p.text || p.art),
+        art: p.art,
+        betragEuro: anteiligEuro(p.betrag, p.einmalig === true ? 1 : anteil),
       });
     }
   }

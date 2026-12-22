@@ -44,7 +44,7 @@
 import { addDays } from "./schutzpruefung.mjs";
 import { tagGueltig, paketBekannt, paketBuchbar, abrechnungsGrund, pilotImZeitraum, paketGekuendigtZum, PAKET_FREIGABEN } from "./paketstand.mjs";
 import { BRANCHENMODULE } from "./branchenmodule.mjs";
-import { preisversion, preisversionImMonat, tarifImMonat, enthaltendePaketeImMonat, inklusivPaketeVon } from "./preise.mjs";
+import { preisversion, preisversionFuer, preisversionImMonat, tarifImMonat, enthaltendePaketeImMonat, inklusivPaketeVon, istHistorischePreisversion } from "./preise.mjs";
 
 export const RECHNUNG_CODE = Object.freeze({
   FORM: "RECHNUNG_FORM",
@@ -221,8 +221,17 @@ function paketeImMonat(mandant, monat, o) {
   });
 }
 
-/** Paketpositionen (G9): nur buchbar, mit Abrechnungsgrund, ohne Pilot im Monat. */
+const GRUNDTARIF_TEXT_RE = /^(?:grundtarif\b|grundpreis\b|tarif\s)/i;
+const INTELLIGENCE_TEXT_RE = /^intelligence\b/i;
+
+/** Paket- und § 11 D-07-Positionsprüfung: nur buchbar, mit Abrechnungsgrund, ohne Pilot/Test-Grundtarif. */
 function paketFehler(r, feld, mandant, o) {
+  const istStorno = r.art === "storno";
+  const pvId = r.monat !== undefined ? preisversionImMonat(mandant, r.monat) : preisversionFuer(mandant);
+  const d07Aktiv = !istStorno && !istHistorischePreisversion(pvId);
+  const stichtagAllgemein = r.monat !== undefined ? `${r.monat}-01` : undefined;
+  const pilotD07 = d07Aktiv && pilotImZeitraum(mandant, stichtagAllgemein);
+  const regulaerTestD07 = d07Aktiv && !pilotD07 && mandant.status === "test";
   let posIndex = null;
   let enthaelt = null;
   let enthaltend = null;
@@ -233,6 +242,15 @@ function paketFehler(r, feld, mandant, o) {
     const pf = `${feld}.positionen[${j}]`;
     if (p.paketId === undefined) {
       if (/branchenpaket/i.test(p.text)) return fehler(RECHNUNG_CODE.PAKET, "Eine Paketposition braucht die Paketkennung.", pf);
+      if ((pilotD07 || regulaerTestD07) && !ohneBetrag(p.betrag)) {
+        const bereinigt = String(p.text || "").trim();
+        if (pilotD07 && (GRUNDTARIF_TEXT_RE.test(bereinigt) || INTELLIGENCE_TEXT_RE.test(bereinigt))) {
+          return fehler(RECHNUNG_CODE.PAKET, "Im Pilotzeitraum wird kein Grundtarif und kein Intelligence-Paket berechnet.", pf);
+        }
+        if (regulaerTestD07 && GRUNDTARIF_TEXT_RE.test(bereinigt)) {
+          return fehler(RECHNUNG_CODE.PAKET, "In der regulären Testphase wird kein Grundtarif berechnet.", pf);
+        }
+      }
       continue;
     }
     if (p.paketId === "kern" || !paketBuchbar(p.paketId, o.liste, o.freigaben))
