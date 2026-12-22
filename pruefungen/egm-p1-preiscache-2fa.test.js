@@ -71,6 +71,7 @@ async function kaltstartLaden() {
     oeffentlich: true, buchbarInStandard: true,
   });
   dynDaten.pakete.pflege = 55;
+  dynDaten.pakete.egm_nur_dynamisch = 61;
   await store().setJSON(PV.PREISVERWALTUNG_VERSIONEN_KEY, {
     [DYN_ID]: { status: "aktiv", gueltigAb: "2027-07-01", daten: dynDaten },
   });
@@ -150,7 +151,7 @@ async function kaltstartLaden() {
   });
   const PILOT = { seit: "2026-11-03", von: "Betreiber", grund: "Pilotkunde (synthetisch)" };
 
-  return { store, P, B, PS, TD, VERSION, anfrage, betrieb, betreiberMitFaktor, z, PILOT };
+  return { store, P, PV, B, PS, TD, VERSION, anfrage, betrieb, betreiberMitFaktor, z, PILOT };
 }
 
 beforeEach(async () => {
@@ -316,5 +317,53 @@ describe("EGM P1 — Cold-Start-Preiscache auf Live-Routen", { timeout: 120000 }
     expect(m2.preisversion).toBe(DYN_ID);
     expect(m2.tarif).toBe("studio");
     expect(g.bestand.mandanten.find((x) => x.id === "m1").paketZustimmungen[0].preis).toBe(55);
+  });
+  it("POST /api/bestand-anlegen akzeptiert einen nur dynamisch vorhandenen Paketschlüssel erst nach Cache-Laden", async () => {
+    const { store, B, P, VERSION, anfrage, betrieb, betreiberMitFaktor, z, PILOT } = await kaltstartLaden();
+    expect(P.preisversion(P.PREISVERSION_2027).pakete.egm_nur_dynamisch).toBeUndefined();
+    const b = await betreiberMitFaktor(RAUM);
+    const r = await anfrage("/api/bestand-anlegen", {
+      token: b.token,
+      rumpf: {
+        bestand: "r-egm-p1-dynpaket",
+        inhalt: {
+          version: VERSION,
+          mandanten: [betrieb("m1", {
+            preisversion: P.PREISVERSION_2027,
+            pakete: ["egm_nur_dynamisch"],
+            preisgestaltung: { pilot: PILOT },
+            paketZustimmungen: [z("egm_nur_dynamisch", 61)],
+          })],
+        },
+      },
+    });
+    expect(r.status, r.roh).toBe(200);
+    const g = await B.bestandLesen(store(), "r-egm-p1-dynpaket");
+    expect(g.bestand.mandanten[0].preisversion).toBe(DYN_ID);
+  });
+
+  it("preisCacheInvalidieren() erzwingt Neuladen auf demselben wiederverwendeten Store-Objekt", async () => {
+    const { store, P, PV } = await kaltstartLaden();
+    const s = store();
+    const erst = await PV.preisCacheAusStoreLaden(s);
+    expect(erst.aktivVersionId).toBe(DYN_ID);
+    expect(P.aktivePreisversionId()).toBe(DYN_ID);
+    // Innerhalb der TTL wird nicht neu geladen.
+    expect((await PV.preisCacheAusStoreLaden(s)).quelle).toBe("cache");
+
+    // Store-Stand ändern; ohne Invalidierung bleibt der TTL-Cache maßgeblich.
+    await s.setJSON(PV.PREISVERWALTUNG_AKTIV_KEY, { versionId: P.AKTUELLE_PREISVERSION, aktiviertAm: JETZT });
+    expect((await PV.preisCacheAusStoreLaden(s)).quelle).toBe("cache");
+
+    const epocheVor = P.preisCacheEpoche();
+    P.preisCacheInvalidieren();
+    expect(P.preisCacheEpoche()).toBe(epocheVor + 1);
+    expect(P.aktivePreisversionId()).toBe(P.AKTUELLE_PREISVERSION);
+    const neu = await PV.preisCacheAusStoreLaden(s);
+    expect(neu.quelle).not.toBe("cache");
+    expect(neu.quelle).not.toBe("stale_verworfen");
+    expect(P.preisCacheStand().dynamischeIds).toContain(DYN_ID);
+    // Der neu geladene Stand ist wieder TTL-gecacht.
+    expect((await PV.preisCacheAusStoreLaden(s)).quelle).toBe("cache");
   });
 });

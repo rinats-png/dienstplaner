@@ -573,8 +573,16 @@ export function preisCacheAktualisieren({ versionen = null, aktivVersionId = nul
   };
 }
 
+let PREISCACHE_EPOCHE = 0;
+
+/** Monotoner Zähler, der bei jedem `preisCacheInvalidieren()` steigt (abgeleitete TTL-Caches prüfen ihn, ohne Zirkelimport). */
+export function preisCacheEpoche() {
+  return PREISCACHE_EPOCHE;
+}
+
 /** Verwirft den In-Memory-Preiscache explizit (z. B. nach Schreibzugriff / Rollback). */
 export function preisCacheInvalidieren() {
+  PREISCACHE_EPOCHE += 1;
   DYNAMISCHE_PREISVERSIONEN.clear();
   DYNAMISCHE_AKTIVE_VERSION = null;
   DYNAMISCHER_CACHE_STAND = { aktualisiertAm: null, quelle: "code", anzahl: 0 };

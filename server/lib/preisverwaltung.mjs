@@ -28,6 +28,7 @@ import {
   overrideImZeitraum,
   preisCacheAktualisieren,
   preisCacheInvalidieren,
+  preisCacheEpoche,
   preisRechnen,
   preisversionBekannt,
   websitePreise,
@@ -169,6 +170,17 @@ let storeCacheSeq = 0;
 let letzterCacheKey = null;
 let letzterCacheZeit = 0;
 let cacheGeneration = 0;
+let gesehenePreisEpoche = 0;
+
+/** Externes `preisCacheInvalidieren()` (andere Aufrufer) macht TTL-Stand und laufende Ladevorgänge ungültig. */
+function epocheAbgleichen() {
+  const e = preisCacheEpoche();
+  if (e === gesehenePreisEpoche) return;
+  gesehenePreisEpoche = e;
+  cacheGeneration += 1;
+  letzterCacheKey = null;
+  letzterCacheZeit = 0;
+}
 
 function storeCacheKey(store) {
   if (store && typeof store === "object") {
@@ -187,6 +199,7 @@ function storeCacheKey(store) {
 function cacheZuruecksetzen() {
   cacheGeneration += 1;
   preisCacheInvalidieren();
+  gesehenePreisEpoche = preisCacheEpoche();
   letzterCacheKey = null;
   letzterCacheZeit = 0;
 }
@@ -201,6 +214,7 @@ export async function preisCacheAusStoreLaden(store, { force = false, jetztMs = 
     cacheZuruecksetzen();
     return { ok: true, quelle: "code", aktivVersionId: AKTUELLE_PREISVERSION, anzahl: 0 };
   }
+  epocheAbgleichen();
   const key = storeCacheKey(store);
   if (!force && letzterCacheKey === key && jetztMs >= letzterCacheZeit && (jetztMs - letzterCacheZeit) < PREISCACHE_TTL_MS) {
     return { ok: true, quelle: "cache", aktivVersionId: aktivePreisversionId() };
@@ -209,6 +223,7 @@ export async function preisCacheAusStoreLaden(store, { force = false, jetztMs = 
   try {
     const versionen = await store.get(PREISVERWALTUNG_VERSIONEN_KEY, { type: "json" });
     const aktivInfo = await store.get(PREISVERWALTUNG_AKTIV_KEY, { type: "json" });
+    epocheAbgleichen();
     /* Race-Schutz: Wenn zwischenzeitlich invalidiert oder neu geladen wurde, veraltetes Ergebnis verwerfen. */
     if (cacheGeneration !== myGen) {
       return { ok: true, quelle: "stale_verworfen", aktivVersionId: aktivePreisversionId() };

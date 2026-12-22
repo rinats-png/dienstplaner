@@ -218,7 +218,7 @@ export function preisgestaltungVertragFehler(m, alt) {
   }
   if (neu("pilotrabatt")) {
     const p = pg.pilotrabatt;
-    const hoechst = (preisversion(AKTUELLE_PREISVERSION).rabatte.pilot || {}).hoechstKunden;
+    const hoechst = (preisversion(preisversionFuer(m)).rabatte.pilot || preisversion(AKTUELLE_PREISVERSION).rabatte.pilot || {}).hoechstKunden;
     if (!istObjekt(p)) return "Pilotrabatt: Die Angabe ist ungültig.";
     if (!Number.isInteger(p.nummer) || p.nummer < 1 || p.nummer > hoechst) return `Pilotrabatt: Die Pilotnummer muss eine ganze Zahl von 1 bis ${hoechst} sein.`;
     if (!datumGueltig(p.seit)) return "Pilotrabatt: Der Beginn (seit) muss ein gültiges Datum JJJJ-MM-TT sein.";
