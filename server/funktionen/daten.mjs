@@ -69,8 +69,8 @@ import { demoAn, teilwegAn, teilputInkrementellAn, abschlussSegmentweiseAn, absc
 import { importRolleErlaubt } from "../lib/import-recht.mjs";
 import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht, KARENZ_TAGE, LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
-import { vertragAnlegen, statusWechseln, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
-import { vertragSchluessel, vertragLesen, vertragSchreiben, vertraegeAuflisten } from "../lib/vertragsstatus-ablage.mjs";
+import { vertragAnlegen, statusWechseln, kennungenAktualisieren, gruendungSetzen, abrechnungPruefen, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
+import { vertragSchluessel, vertragLesen, vertragSchreiben, vertraegeAuflisten, vertragsKennungenPruefen } from "../lib/vertragsstatus-ablage.mjs";
 import { laufzeitAm, kuendigungZum, LAUFZEIT_HINWEIS } from "../lib/vertragslaufzeit.mjs";
 import { vertragsendeFristen } from "../lib/vertragsfristen.mjs";
 import { preisankuendigungVorschau, unterauftragAnkuendigungen, UNTERAUFTRAG_ANKUENDIGUNGEN, UNTERAUFTRAG_HINWEIS } from "../lib/vertragsankuendigung.mjs";
@@ -6280,7 +6280,9 @@ async function behandeln(req, context, ctx) {
         const vS = await vertragLesen(store, s.bestand, betriebS, { mitAnker: true });
         const hS = await historieLesen(store, s.bestand, betriebS);
         if (!vS.ok || !hS.ok) return antwort({ fehler: "Die gespeicherten Vertragsdaten sind nicht lesbar. Nichts geändert.", code: "VERTRAG_UNGUELTIG" }, 503);
-        if (mS.status !== "aktiv" || !vS.vertrag || vS.vertrag.status !== "aktiv")
+        const abS = abrechnungPruefen(vS.vertrag);
+        if (!abS.ok) return antwort({ fehler: abS.grund, code: abS.code }, abS.status);
+        if (mS.status !== "aktiv")
           return antwort({ fehler: "Für diesen Betrieb ist kein laufender Vertrag erfasst.", code: "KEIN_LAUFENDER_VERTRAG" }, 409);
         await preisCacheAusStoreLaden(store);
         let kundenOverrideS = null;
@@ -6385,26 +6387,67 @@ async function behandeln(req, context, ctx) {
         /* Nr. 67: Buchungen und offene Anfragen der Leitung (Sonderfall-Freigabe), ohne Personenkennung. */
         const hV = await historieLesen(store, raumV, mandantV);
         const buchungen = hV.ok ? hV.kette.map(({ nr, art, am, zu, ab, preisNeu }) => ({ nr, art, am, zu, ab, preisNeu })) : null;
-        return antwort({ buchungen, vertrag: eV.vertrag, folge: vertragFolge(eV.vertrag), erklaerungen, laufzeit, preisankuendigung, zahlung, fristen: vertragsendeFristen(eV.vertrag.vertragsendeAm, heuteV) });
+        return antwort({ buchungen, vertrag: eV.vertrag, folge: vertragFolge(eV.vertrag), abrechnung: abrechnungPruefen(eV.vertrag), erklaerungen, laufzeit, preisankuendigung, zahlung, fristen: vertragsendeFristen(eV.vertrag.vertragsendeAm, heuteV) });
       }
       const { aktion: aktionV, raum: raumV, mandantId: mandantV, zweifaktor: codeV, ...restV } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
-      const ERLAUBT_V = ["nach", "am", "vertragsbeginn", "vertragsendeAm", "vermerk", "kaufmaennischeRef"];
-      if ((aktionV !== "anlegen" && aktionV !== "wechseln") || Object.keys(restV).some((k) => !ERLAUBT_V.includes(k))
-        || (aktionV === "anlegen" && Object.keys(restV).some((k) => k !== "kaufmaennischeRef")) || !kennungV(raumV) || !kennungV(mandantV))
-        return antwort({ fehler: "Angaben: aktion (anlegen oder wechseln), raum, mandantId, beim Übergang nach, am, Vermerk und je nach Übergang vertragsbeginn oder vertragsendeAm, dazu ein frischer Code (zweifaktor)." }, 400);
+      const ERLAUBT_JE_AKTION_V = Object.freeze({
+        anlegen: ["kaufmaennischeRef", "kundenId", "vertragsId", "gruendungInVorbereitung", "startStatus"],
+        wechseln: ["nach", "am", "vertragsbeginn", "vertragsendeAm", "vermerk"],
+        kennungen: ["kaufmaennischeRef", "kundenId", "vertragsId", "am", "vermerk"],
+        gruendung: ["gruendungInVorbereitung", "am", "vermerk"],
+      });
+      if (!Object.hasOwn(ERLAUBT_JE_AKTION_V, aktionV)
+        || Object.keys(restV).some((k) => !ERLAUBT_JE_AKTION_V[aktionV].includes(k))
+        || !kennungV(raumV) || !kennungV(mandantV))
+        return antwort({ fehler: "Angaben: aktion (anlegen, wechseln, kennungen oder gruendung), raum, mandantId, aktionsspezifische Felder und ein frischer Code (zweifaktor)." }, 400);
       /* Erst die Angaben (trocken gerechnet), dann der Code — eine Absage hier kostet keinen Code (wie W62, W210). */
       const vorabV = await vertragLesen(store, raumV, mandantV, ankerOptV);
       if (!vorabV.ok) return antwort({ fehler: "Der Vertragsdatensatz ist nicht unversehrt. Nichts geändert.", code: "VERTRAG_UNGUELTIG" }, 503);
-      const rechnenV = (alt, durch) => (aktionV === "anlegen"
-        ? (alt ? { ok: false, code: "VERTRAG_VORHANDEN", grund: "Für diesen Betrieb gibt es schon einen Vertragsdatensatz.", status: 409 }
-          : vertragAnlegen({ raum: raumV, mandantId: mandantV, heute: heuteV, durch, kaufmaennischeRef: restV.kaufmaennischeRef }))
-        : (!alt ? { ok: false, code: "KEIN_VERTRAG", grund: "Es gibt noch keinen Vertragsdatensatz; zuerst anlegen.", status: 404 }
-          : !(typeof restV.vermerk === "string" && restV.vermerk.trim()) ? { ok: false, code: "VERMERK", grund: "Der Übergang verlangt einen Vermerk (5 bis 200 Zeichen, keine Personenangaben).", status: 422 }
-          : statusWechseln(alt, { nach: restV.nach, am: restV.am, heute: heuteV, durch, vertragsbeginn: restV.vertragsbeginn, vertragsendeAm: restV.vertragsendeAm, vermerk: restV.vermerk })));
+      const rechnenV = (alt, durch) => {
+        if (aktionV === "anlegen") {
+          return alt
+            ? { ok: false, code: "VERTRAG_VORHANDEN", grund: "Für diesen Betrieb gibt es schon einen Vertragsdatensatz.", status: 409 }
+            : vertragAnlegen({
+              raum: raumV, mandantId: mandantV, heute: heuteV, durch,
+              kaufmaennischeRef: restV.kaufmaennischeRef, kundenId: restV.kundenId, vertragsId: restV.vertragsId,
+              gruendungInVorbereitung: restV.gruendungInVorbereitung, startStatus: restV.startStatus,
+            });
+        }
+        if (!alt) return { ok: false, code: "KEIN_VERTRAG", grund: "Es gibt noch keinen Vertragsdatensatz; zuerst anlegen.", status: 404 };
+        if (!(typeof restV.vermerk === "string" && restV.vermerk.trim()))
+          return { ok: false, code: "VERMERK", grund: "Die Änderung verlangt einen Vermerk (5 bis 200 Zeichen, keine Personenangaben).", status: 422 };
+        if (aktionV === "wechseln") {
+          return statusWechseln(alt, { nach: restV.nach, am: restV.am, heute: heuteV, durch, vertragsbeginn: restV.vertragsbeginn, vertragsendeAm: restV.vertragsendeAm, vermerk: restV.vermerk });
+        }
+        if (aktionV === "kennungen") {
+          return kennungenAktualisieren(alt, {
+            ...(Object.hasOwn(restV, "kaufmaennischeRef") ? { kaufmaennischeRef: restV.kaufmaennischeRef } : {}),
+            ...(Object.hasOwn(restV, "kundenId") ? { kundenId: restV.kundenId } : {}),
+            ...(Object.hasOwn(restV, "vertragsId") ? { vertragsId: restV.vertragsId } : {}),
+            am: restV.am === undefined ? heuteV : restV.am, heute: heuteV, durch, vermerk: restV.vermerk,
+          });
+        }
+        return gruendungSetzen(alt, {
+          gruendungInVorbereitung: restV.gruendungInVorbereitung,
+          am: restV.am === undefined ? heuteV : restV.am, heute: heuteV, durch, vermerk: restV.vermerk,
+        });
+      };
+      const pruefeEindeutigV = async (vertragV) => {
+        if (aktionV !== "anlegen" && aktionV !== "kennungen") return { ok: true };
+        const prKunde = (aktionV === "anlegen" || Object.hasOwn(restV, "kundenId")) ? (vertragV.kundenId ?? null) : null;
+        const prVertrag = (aktionV === "anlegen" || Object.hasOwn(restV, "vertragsId")) ? (vertragV.vertragsId ?? null) : null;
+        if (!prKunde && !prVertrag) return { ok: true };
+        return vertragsKennungenPruefen(store, { raum: raumV, mandantId: mandantV, kundenId: prKunde, vertragsId: prVertrag }, ankerOptV);
+      };
       const trockenV = rechnenV(vorabV.vertrag, "betreiber-vorab");
       if (trockenV.ok !== true) {
         await protokoll("schreiben", kV, "abgewiesen", `Vertragsdaten ${aktionV}: ${trockenV.code}`, wer);
         return antwort({ fehler: trockenV.grund, code: trockenV.code }, trockenV.status);
+      }
+      const eindeutigVorabV = await pruefeEindeutigV(trockenV.vertrag);
+      if (eindeutigVorabV.ok !== true) {
+        await protokoll("schreiben", kV, "abgewiesen", `Vertragsdaten ${aktionV}: ${eindeutigVorabV.code}`, wer);
+        return antwort({ fehler: eindeutigVorabV.grund, code: eindeutigVorabV.code, ...(eindeutigVorabV.feld ? { feld: eindeutigVorabV.feld } : {}) }, eindeutigVorabV.status);
       }
       const faktorV = await betreiberFaktorFrisch({ store, k: kV, sitzung: s0, code: codeV });
       if (faktorV.antwort) return faktorV.antwort;
@@ -6431,12 +6474,22 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", kV, "abgewiesen", `Vertragsdaten ${aktionV}: ${ergV.code}`, wer);
           return antwort({ fehler: ergV.grund, code: ergV.code }, ergV.status);
         }
+        const eindeutigV = await pruefeEindeutigV(ergV.vertrag);
+        if (eindeutigV.ok !== true) {
+          await protokoll("schreiben", kV, "abgewiesen", `Vertragsdaten ${aktionV}: ${eindeutigV.code}`, wer);
+          return antwort({ fehler: eindeutigV.grund, code: eindeutigV.code, ...(eindeutigV.feld ? { feld: eindeutigV.feld } : {}) }, eindeutigV.status);
+        }
         try { await vertragSchreiben(store, ergV.vertrag, ankerOptV); } catch {
           await protokoll("schreiben", kV, "fehler", `Vertragsdaten ${aktionV}: nicht schreibbar`, wer);
           return antwort({ fehler: "Der Vertragsdatensatz ließ sich nicht schreiben. Nichts geändert." }, 503);
         }
-        await protokoll("schreiben", kV, "erfolg", `Vertragsdaten ${aktionV} · Status ${ergV.vertrag.status}`, wer);
-        return antwort({ ok: true, vertrag: ergV.vertrag, folge: vertragFolge(ergV.vertrag) });
+        const spurV = aktionV === "kennungen"
+          ? `Vertragsdaten kennungen · Felder ${Array.isArray(ergV.geaendert) ? ergV.geaendert.join(",") : ""}`
+          : aktionV === "gruendung"
+            ? `Vertragsdaten gruendung · aktiv=${ergV.vertrag.gruendungInVorbereitung === true}`
+            : `Vertragsdaten ${aktionV} · Status ${ergV.vertrag.status}`;
+        await protokoll("schreiben", kV, "erfolg", spurV, wer);
+        return antwort({ ok: true, vertrag: ergV.vertrag, folge: vertragFolge(ergV.vertrag), abrechnung: abrechnungPruefen(ergV.vertrag) });
       });
     }
 
