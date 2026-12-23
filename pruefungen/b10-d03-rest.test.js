@@ -22,7 +22,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { erzeugeGateway } from "../server/lib/intelligence/gateway/gateway.mjs";
-import { AnbieterFehler } from "../server/lib/intelligence/gateway/anbieter.mjs";
+import { AnbieterFehler, aufrufen } from "../server/lib/intelligence/gateway/anbieter.mjs";
 import * as LIVE from "../server/lib/intelligence/gateway/anbieter-live.mjs";
 import * as LIMITS from "../server/lib/intelligence/gateway/limits.mjs";
 import { erzeugeAudit } from "../server/lib/intelligence/gateway/audit.mjs";
@@ -318,6 +318,7 @@ describe("B-10 / D-03 Restlücken — fail-closed Härtung (0 externe Calls)", (
     expect(limitsMap).toBeTruthy();
     expect(Object.isFrozen(limitsMap)).toBe(true);
     const erwartet = [...Object.keys(FUNKTIONEN), "F7B"];
+    expect(Object.keys(limitsMap).sort()).toEqual([...erwartet].sort());
     for (const id of erwartet) {
       const eintrag = LIMITS.funktionsTokenLimit(id);
       expect(eintrag, id).not.toBeNull();
@@ -331,7 +332,10 @@ describe("B-10 / D-03 Restlücken — fail-closed Härtung (0 externe Calls)", (
     }
     const leicht = ["F4", "F5", "F6", "F9", "F11", "F12", "F15", "F16", "F17", "F18"];
     const mittel = ["F3", "F7A", "F7B", "F8", "F10", "F14"];
-    const gross = ["F1", "F2"];
+    const gross = ["F1", "F2", "F13"];
+    const alleGruppen = [...leicht, ...mittel, ...gross];
+    expect(new Set(alleGruppen).size).toBe(alleGruppen.length);
+    expect([...alleGruppen].sort()).toEqual([...erwartet].sort());
     for (const id of leicht) {
       expect(LIMITS.funktionsTokenLimit(id).maxEingabeTokens, id).toBeLessThan(LIMITS.funktionsTokenLimit("F3").maxEingabeTokens);
       expect(LIMITS.funktionsTokenLimit(id).maxAusgabeTokens, id).toBeLessThan(LIMITS.funktionsTokenLimit("F3").maxAusgabeTokens);
@@ -382,13 +386,27 @@ describe("B-10 / D-03 Restlücken — fail-closed Härtung (0 externe Calls)", (
       kostenIst: () => 100_000,
     });
     /* F5 hat maxEingabeTokens = 20000 und erlaubt fremdtext; 4 × 3500 Byte + 8000 Zuschlag > 20000 (aber < 150000). */
+    const resSpy = vi.spyOn(limits, "reservieren");
     const zuGrossEingabe = { funktion: "F5", eingabe: { zeitraum: ZR, fremdtext: Array.from({ length: 4 }, () => "x".repeat(3500)) } };
     await expect(gw.ausfuehren(S.leitung, zuGrossEingabe)).rejects.toMatchObject({ code: "KI_GROESSE" });
+    expect(resSpy).not.toHaveBeenCalled();
     expect(attrappe.aufrufe).toHaveLength(0);
     expect(senkeEvents).toHaveLength(0);
     expect(limits.stand("raum-a|0").credits.verbraucht).toBe(0);
     expect(limits.stand("raum-a|0").budget.verbrauchtMikroEuro).toBe(0);
     expect(limits.gesamtStand().kostenTagMikroEuro).toBe(0);
+    expect(ereignisse.some((e) => e.art === "ki.abgelehnt" && e.ergebnis === "KI_GROESSE")).toBe(true);
+    expect(ereignisse.some((e) => e.art === "ki.start")).toBe(false);
+
+    /* T-2: eingabe: undefined (kein KI_GROESSE), zirkuläre und BigInt-Eingaben (fail-closed, 0 Calls). */
+    await expect(gw.ausfuehren(S.leitung, { funktion: "F4", eingabe: undefined })).rejects.toMatchObject({ code: "KI_EINGABE" });
+    const zyklisch = {};
+    zyklisch.self = zyklisch;
+    expect(LIMITS.eingabeTokenObergrenze(zyklisch)).toBe(Number.POSITIVE_INFINITY);
+    expect(LIMITS.eingabeTokenObergrenze({ n: 1n })).toBe(Number.POSITIVE_INFINITY);
+    await expect(gw.ausfuehren(S.leitung, { funktion: "F4", eingabe: zyklisch })).rejects.toMatchObject({ code: "KI_EINGABE" });
+    await expect(gw.ausfuehren(S.leitung, { funktion: "F4", eingabe: { n: 1n } })).rejects.toMatchObject({ code: "KI_EINGABE" });
+    expect(attrappe.aufrufe).toHaveLength(0);
 
     /* Über ausfuehrenDegradiert: schema-gültiger Rückfall KI_GROESSE ohne Aufruf. */
     const degr = await gw.ausfuehrenDegradiert(S.leitung, zuGrossEingabe);
@@ -402,6 +420,7 @@ describe("B-10 / D-03 Restlücken — fail-closed Härtung (0 externe Calls)", (
       ref: `kennzahl.bereich.${String(i).padStart(3, "0")}.auswertung.wert`,
     }));
     const attrappePaket = erzeugeAttrappe({ modus: "ok" });
+    const ereignissePaket = [];
     const limitsPaket = testLimits({
       jetzt: () => T0,
       tarifFuer: () => "intelligence",
@@ -417,7 +436,7 @@ describe("B-10 / D-03 Restlücken — fail-closed Härtung (0 externe Calls)", (
       registry: registryTest(),
       versionen: VERSIONEN,
       limits: limitsPaket,
-      audit: erzeugeAudit({ senke: () => {}, jetzt: () => T0 }),
+      audit: erzeugeAudit({ senke: (e) => ereignissePaket.push(e), jetzt: () => T0 }),
       schalter: AN,
       betriebAktiv: () => true,
       funktionenFreigegeben: ["F4", "F5"],
@@ -433,6 +452,9 @@ describe("B-10 / D-03 Restlücken — fail-closed Härtung (0 externe Calls)", (
     expect(attrappePaket.aufrufe).toHaveLength(0);
     expect(limitsPaket.stand("raum-a|0").credits.verbraucht).toBe(0);
     expect(limitsPaket.stand("raum-a|0").budget.verbrauchtMikroEuro).toBe(0);
+    expect(limitsPaket.stand("raum-a|0").laufend).toBe(0);
+    expect(ereignissePaket.some((e) => e.art === "ki.abgelehnt" && e.ergebnis === "KI_GROESSE")).toBe(true);
+    expect(ereignissePaket.some((e) => e.art === "ki.start")).toBe(false);
 
     /* Normalgroßes F4: maxAusgabeTokens wird auf F4-Limit (2000) gedeckelt, auch bei globaler Vorgabe 8000. */
     const f4Ok = await gw.ausfuehren(S.leitung, { funktion: "F4", eingabe: { zeitraum: ZR } });
@@ -440,41 +462,74 @@ describe("B-10 / D-03 Restlücken — fail-closed Härtung (0 externe Calls)", (
     expect(attrappe.aufrufe).toHaveLength(1);
     expect(attrappe.aufrufe[0].maxAusgabeTokens).toBe(LIMITS.funktionsTokenLimit("F4").maxAusgabeTokens);
 
+    /* Ausgabe exakt an der Grenze (2000) und ohne Nutzungsangabe (kurz vs. zu lang). */
+    const bauF4 = (skript) => {
+      const a = erzeugeAttrappe({ modus: "skript", skript });
+      const l = testLimits({
+        jetzt: () => T0,
+        tarifFuer: () => "intelligence",
+        gesamtTagesCredits: 10000,
+        gesamtHartTagesCredits: 20000,
+        gesamtHartTagesKostenMikroEuro: 100_000_000,
+        tageslimitAnteil: 1,
+      });
+      const g = erzeugeGateway({
+        anbieter: a,
+        ladeBestand: () => bestand(),
+        schluesselbund: schluesselbundTest(),
+        registry: registryTest(),
+        versionen: VERSIONEN,
+        limits: l,
+        audit: erzeugeAudit({ senke: () => {}, jetzt: () => T0 }),
+        schalter: AN,
+        betriebAktiv: () => true,
+        funktionenFreigegeben: ["F4", "F5"],
+        faktenquelle: vollQuelle,
+        namenspolitik: NAMENSPOLITIK_TEST,
+        zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0 },
+        schlafen: () => Promise.resolve(),
+        zufallId: () => `B10OutAuftrag${String(++seq).padStart(6, "0")}`,
+        kostenMaxJeStufe: () => KOSTEN_JE_STUFE,
+        kostenIst: () => 100_000,
+      });
+      return { a, l, g };
+    };
+    const t2000 = bauF4(() => ({ ausgabe: { text: "Es liegen keine Fakten vor." }, nutzung: { eingabeToken: 10, ausgabeToken: 2000 } }));
+    expect((await t2000.g.ausfuehren(S.leitung, { funktion: "F4", eingabe: { zeitraum: ZR } })).status).toBe("fertig");
+    expect(t2000.a.aufrufe[0].maxAusgabeTokens).toBe(2000);
+    expect(t2000.l.stand("raum-a|0").credits.verbraucht).toBe(1);
+
+    const tNullKurz = bauF4(() => ({ ausgabe: { text: "Es liegen keine Fakten vor." }, nutzung: { eingabeToken: 10, ausgabeToken: null } }));
+    expect((await tNullKurz.g.ausfuehren(S.leitung, { funktion: "F4", eingabe: { zeitraum: ZR } })).status).toBe("fertig");
+
+    const tNullLang = bauF4(() => ({ ausgabe: { text: "x".repeat(2001) }, nutzung: { eingabeToken: 10, ausgabeToken: null } }));
+    expect(await tNullLang.g.ausfuehren(S.leitung, { funktion: "F4", eingabe: { zeitraum: ZR } }))
+      .toMatchObject({ status: "rueckfall", rueckfall: { code: "KI_GROESSE" } });
+    expect(tNullLang.l.stand("raum-a|0").credits.verbraucht).toBe(0);
+
     /* Ausgabe knapp über F4-Limit (2001 > 2000) wird trotz globaler Vorgabe 8000 verworfen (KI_GROESSE, 0 Cr). */
-    const attrappeLang = erzeugeAttrappe({
-      modus: "skript",
-      skript: () => ({ ausgabe: { text: "Es liegen keine Fakten vor." }, nutzung: { eingabeToken: 10, ausgabeToken: 2001 } }),
-    });
-    const limitsLang = testLimits({
-      jetzt: () => T0,
-      tarifFuer: () => "intelligence",
-      gesamtTagesCredits: 10000,
-      gesamtHartTagesCredits: 20000,
-      gesamtHartTagesKostenMikroEuro: 100_000_000,
-      tageslimitAnteil: 1,
-    });
-    const gwLang = erzeugeGateway({
-      anbieter: attrappeLang,
-      ladeBestand: () => bestand(),
-      schluesselbund: schluesselbundTest(),
-      registry: registryTest(),
-      versionen: VERSIONEN,
-      limits: limitsLang,
-      audit: erzeugeAudit({ senke: () => {}, jetzt: () => T0 }),
-      schalter: AN,
-      betriebAktiv: () => true,
-      funktionenFreigegeben: ["F4", "F5"],
-      faktenquelle: vollQuelle,
-      namenspolitik: NAMENSPOLITIK_TEST,
-      zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0 },
-      schlafen: () => Promise.resolve(),
-      zufallId: () => `B10OutAuftrag${String(++seq).padStart(6, "0")}`,
-      kostenMaxJeStufe: () => KOSTEN_JE_STUFE,
-      kostenIst: () => 100_000,
-    });
-    const rLang = await gwLang.ausfuehren(S.leitung, { funktion: "F4", eingabe: { zeitraum: ZR } });
+    const tLang = bauF4(() => ({ ausgabe: { text: "Es liegen keine Fakten vor." }, nutzung: { eingabeToken: 10, ausgabeToken: 2001 } }));
+    const rLang = await tLang.g.ausfuehren(S.leitung, { funktion: "F4", eingabe: { zeitraum: ZR } });
     expect(rLang).toMatchObject({ status: "rueckfall", rueckfall: { code: "KI_GROESSE" } });
-    expect(limitsLang.stand("raum-a|0").credits.verbraucht).toBe(0);
+    expect(tLang.a.aufrufe[0].maxAusgabeTokens).toBe(2000);
+    expect(tLang.l.stand("raum-a|0").credits.verbraucht).toBe(0);
+
+    /* Adapter-Rahmen anbieter.mjs blockiert ausgabeToken: 2001 bei maxAusgabeTokens: 2000 ohne Retry. */
+    const spyAnbieter = {
+      id: "probe",
+      modellOrt: "extern",
+      erzeuge: vi.fn(async () => ({ ausgabe: { text: "Es liegen keine Fakten vor." }, nutzung: { eingabeToken: 10, ausgabeToken: 2001 } })),
+    };
+    await expect(aufrufen({
+      anbieter: spyAnbieter,
+      eingabe: { funktion: "F4", stufe: 1, schemaVersion: "1.0", paket: { fakten: [] }, fremdtext: null, modellKennung: "platzhalter-stufe-1", maxAusgabeTokens: 2000 },
+      zeitJeVersuchMs: 1000,
+      maxWiederholungen: 2,
+      deadline: T0 + 5000,
+      jetzt: () => T0,
+      schlafen: () => Promise.resolve(),
+    })).rejects.toMatchObject({ klasse: "zu_gross" });
+    expect(spyAnbieter.erzeuge).toHaveBeenCalledTimes(1);
   });
 
   it("9. tageslimitCredits & Limits({ tageslimitMinCredits }): Default 0 unverändert, Assist-Floor 150 erlaubt 150 E bei 500 Cr, deckelt bei Monatslimit & weist ungültige Werte ab", () => {
@@ -528,6 +583,32 @@ describe("B-10 / D-03 Restlücken — fail-closed Härtung (0 externe Calls)", (
       .toMatchObject({ ok: false, code: "KI_KONTINGENT", grund: "credits" });
     expect(assist.reservieren({ betrieb: "b-assist", person: "p1", rolle: "leitung", klasse: "B", tokens: 0, fingerprint: "ass-6", credits: 50 }).ok).toBe(true);
 
+    /* T-4: Deckelung bei credits=100 & tageslimitMinCredits=150 in stand() und reservieren(), Randwerte -0 / MAX_SAFE_INTEGER / 2**53. */
+    const klein = testLimits({
+      ...basis,
+      grenzenFuer: () => ({ credits: 100, budgetMikroEuro: 10_000_000 }),
+      tageslimitMinCredits: LIMITS.ASSIST_TAGESLIMIT_MIN_CREDITS,
+    });
+    expect(klein.stand("b-klein").tagesRest).toBe(100);
+    expect(klein.reservieren({ betrieb: "b-klein", person: "p1", rolle: "leitung", klasse: "B", tokens: 0, fingerprint: "kl-1", credits: 101 }))
+      .toMatchObject({ ok: false, code: "KI_KONTINGENT", grund: "credits" });
+    expect(klein.reservieren({ betrieb: "b-klein", person: "p1", rolle: "leitung", klasse: "B", tokens: 0, fingerprint: "kl-2", credits: 100 }).ok).toBe(true);
+
+    expect(LIMITS.tageslimitCredits(-0, 0.25, 0)).toBe(0);
+    expect(LIMITS.tageslimitCredits(500, 0.25, -0)).toBe(125);
+    expect(LIMITS.tageslimitCredits(Number.MAX_SAFE_INTEGER, 0.25, 0)).toBe(Math.floor(Number.MAX_SAFE_INTEGER * 0.25));
+    expect(LIMITS.tageslimitCredits(Number.MAX_SAFE_INTEGER, 1, 0)).toBe(Number.MAX_SAFE_INTEGER);
+    expect(() => LIMITS.tageslimitCredits(2 ** 53, 0.25, 0)).toThrow(expect.objectContaining({ code: "KI_LIMIT" }));
+    expect(() => LIMITS.tageslimitCredits(500, 0.25, 2 ** 53)).toThrow(expect.objectContaining({ code: "KI_LIMIT" }));
+    expect(() => testLimits({ ...basis, tageslimitMinCredits: 2 ** 53 })).toThrow(expect.objectContaining({ code: "KI_LIMIT" }));
+
+    /* Ungültiges tarif.credits → kein Wurf in reservieren() ({ ok: false, code: "KI_LIMIT", grund: "tageslimit" }) und tagesRest=0 in stand(). */
+    const defektTarif = testLimits({ ...basis, tageslimitMinCredits: LIMITS.ASSIST_TAGESLIMIT_MIN_CREDITS });
+    vi.spyOn(defektTarif, "_tarif").mockReturnValue({ credits: 2 ** 53, budgetMikroEuro: 10_000_000 });
+    expect(defektTarif.stand("b-defekt").tagesRest).toBe(0);
+    expect(defektTarif.reservieren({ betrieb: "b-defekt", person: "p1", rolle: "leitung", klasse: "B", tokens: 0, fingerprint: "def-1", credits: 1 }))
+      .toMatchObject({ ok: false, code: "KI_LIMIT", grund: "tageslimit" });
+
     /* Fail-closed Validierung: NaN, < 0, 1.5, Infinity, String, null. */
     for (const bad of [Number.NaN, -1, 1.5, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, "150", null]) {
       expect(() => testLimits({ ...basis, tageslimitMinCredits: bad }), String(bad)).toThrow(expect.objectContaining({ code: "KI_LIMIT" }));
@@ -541,11 +622,11 @@ describe("B-10 / D-03 Restlücken — fail-closed Härtung (0 externe Calls)", (
     }
   });
 
-  it("10. TARIFE_2027 bleibt unverändert (assist=500 Cr, apiBudget/budgetMikroEuro strikt null)", () => {
+  it("10. TARIFE_2027 bleibt unverändert (assist=500 Cr, apiBudget nicht gesetzt, budgetMikroEuro strikt null)", () => {
     expect(TARIFE_2027.assist.credits).toBe(500);
     for (const tarif of Object.values(TARIFE_2027)) {
       expect(tarif.budgetMikroEuro).toBeNull();
-      expect(tarif.apiBudget ?? null).toBeNull();
+      expect(Object.hasOwn(tarif, "apiBudget")).toBe(false);
     }
   });
 });

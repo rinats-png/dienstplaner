@@ -373,12 +373,13 @@ export function erzeugeGateway(o) {
     try { await klarnamenPruefen(); } catch (e) { abgelehnt(sitzung, anfrage.funktion, "KI_PAUSIERT", "klarnamen_pause"); throw e; }
 
     /* 6 — Limits (reservieren, bevor Daten gelesen werden). Alles, was werfen kann, vorher (G7). */
-    const eingabeTokensVorab = eingabeTokenObergrenze(anfrage.eingabe);
-    if (eingabeTokensVorab > fLimit.maxEingabeTokens) {
+    if (anfrage.eingabe !== undefined && eingabeTokenObergrenze(anfrage.eingabe) > fLimit.maxEingabeTokens) {
       abgelehnt(sitzung, anfrage.funktion, "KI_GROESSE", "eingabe_zu_gross");
       throw new GatewayFehler("KI_GROESSE", "Limit erreicht.");
     }
-    const effektiveAusgabeTokenMax = Math.min(ausgabeTokenMax, fLimit.maxAusgabeTokens);
+    const effektiveAusgabeTokenMax = Number.isSafeInteger(ausgabeTokenMax) && ausgabeTokenMax > 0
+      ? Math.min(ausgabeTokenMax, fLimit.maxAusgabeTokens)
+      : fLimit.maxAusgabeTokens;
     const auftragId = zufallId();
     const betriebId = betriebKennung(sitzung.bestand, String(sitzung.betrieb ?? ""));
     const betriebKey = `${sitzung.bestand}|${String(sitzung.betrieb ?? "")}`;

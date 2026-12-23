@@ -50,11 +50,18 @@ import { TARIFE, tarifGueltig, warnstufe, vorabanzeige, WARNSTUFEN, BESTAETIGUNG
 /** Eingabegrenzen je Vorgang in Token (Spez. 7.2): Sicherheitsgrenze der Eingabe, kein Preis mehr. */
 export const EINGABE_GRENZEN = Object.freeze({ klein: 20000, mittel: 60000, gross: 150000 });
 
+const TAGESLIMIT_ANTEIL_DEFAULT = 0.25;
 const LIMIT_LEICHT = Object.freeze({ maxEingabeTokens: EINGABE_GRENZEN.klein, maxAusgabeTokens: 2000 });
 const LIMIT_MITTEL = Object.freeze({ maxEingabeTokens: EINGABE_GRENZEN.mittel, maxAusgabeTokens: 4000 });
 const LIMIT_GROSS = Object.freeze({ maxEingabeTokens: EINGABE_GRENZEN.gross, maxAusgabeTokens: 8000 });
 
-/** Funktionsspezifische Eingabe- und Ausgabe-Tokenobergrenzen (B-10, fail closed). */
+/**
+ * Funktionsspezifische Eingabe- und Ausgabe-Tokenobergrenzen (B-10, fail closed).
+ * `maxEingabeTokens` nutzt bewusst die konservative Byte+8000-Obergrenze aus `EINGABE_GRENZEN`
+ * (`klein`/`mittel`/`gross`, Spez. 7.2) ohne blindes Anheben.
+ * `F7B` ist hier dokumentiert für die separate Dokument-/Upload-Strecke (WP-I27) reserviert
+ * und bleibt bewusst außerhalb von `FUNKTIONEN`, `FUNKTIONEN_IDS` und `STARTSTUFE`.
+ */
 export const FUNKTIONS_TOKEN_LIMITS = Object.freeze({
   F1: LIMIT_GROSS,
   F2: LIMIT_GROSS,
@@ -134,14 +141,14 @@ export function groesseAusTokens(tokens) {
  * @param {number} [mindestCredits]
  * @returns {number}
  */
-export function tageslimitCredits(creditsMonat, anteil = 0.25, mindestCredits = 0) {
+export function tageslimitCredits(creditsMonat, anteil = TAGESLIMIT_ANTEIL_DEFAULT, mindestCredits = 0) {
   if (!Number.isSafeInteger(creditsMonat) || creditsMonat < 0)
     throw new GatewayFehler("KI_LIMIT", "Ungültiges Monatskontingent.");
   if (!pos(anteil) || anteil > 1)
     throw new GatewayFehler("KI_LIMIT", "Ungültiger Tageslimit-Anteil.");
   if (!Number.isSafeInteger(mindestCredits) || mindestCredits < 0)
     throw new GatewayFehler("KI_LIMIT", "Ungültiges Tageslimit-Minimum.");
-  return Math.min(creditsMonat, Math.max(Math.floor(creditsMonat * anteil), mindestCredits));
+  return Math.min(creditsMonat, Math.max(Math.floor(creditsMonat * anteil), mindestCredits)) || 0;
 }
 
 const ALTE_SCHLUESSEL = ["betriebKontingentIE", "gesamtTagesIE", "gesamtHartTagesIE", "betriebJeStundeIE"];
@@ -206,7 +213,7 @@ export class Limits {
       personJeStunde: { leitung: 30, planer: 30, ...(k.personJeStunde || {}) },
       personJeTag: { leitung: 200, planer: 200, ...(k.personJeTag || {}) },
       klasseAJeStunde: k.klasseAJeStunde ?? 60,
-      tageslimitAnteil: k.tageslimitAnteil ?? 0.25,
+      tageslimitAnteil: k.tageslimitAnteil ?? TAGESLIMIT_ANTEIL_DEFAULT,
       tageslimitMinCredits: k.tageslimitMinCredits ?? 0,
       parallelJeBetrieb: k.parallelJeBetrieb ?? 2,
       gleicheAnfrageJe10Min: k.gleicheAnfrageJe10Min ?? 5,
@@ -357,9 +364,16 @@ export class Limits {
     }
     if (bs.creditsMonat + credits > tarif.credits) return nein("KI_KONTINGENT", "credits");
     if (bs.kostenMonat + kosten > tarif.budgetMikroEuro) return nein("KI_KONTINGENT", "budget");
-    const tagesGrenze = this.k.tageslimitMinCredits > 0
-      ? tageslimitCredits(tarif.credits, this.k.tageslimitAnteil, this.k.tageslimitMinCredits)
-      : tarif.credits * this.k.tageslimitAnteil;
+    let tagesGrenze;
+    if (this.k.tageslimitMinCredits > 0) {
+      try {
+        tagesGrenze = tageslimitCredits(tarif.credits, this.k.tageslimitAnteil, this.k.tageslimitMinCredits);
+      } catch {
+        return nein("KI_LIMIT", "tageslimit");
+      }
+    } else {
+      tagesGrenze = tarif.credits * this.k.tageslimitAnteil;
+    }
     if (bs.creditsTag + credits > tagesGrenze) return nein("KI_KONTINGENT", "betrieb_tag");
     if (this.k.betriebJeStundeCredits !== undefined) {
       if (!Number.isFinite(t)) return nein("KI_LIMIT", "zeit");
@@ -563,9 +577,18 @@ export class Limits {
     const budget = tarif ? tarif.budgetMikroEuro : 0;
     const anteilCredits = gesamt ? l.creditsMonat / gesamt : (l.creditsMonat ? 1 : 0);
     const anteilBudget = budget ? l.kostenMonat / budget : (l.kostenMonat ? 1 : 0);
-    const tagesGrenze = this.k.tageslimitMinCredits > 0
-      ? tageslimitCredits(gesamt, this.k.tageslimitAnteil, this.k.tageslimitMinCredits)
-      : Math.floor(gesamt * this.k.tageslimitAnteil);
+    let tagesGrenze = 0;
+    if (this.k.tageslimitMinCredits > 0) {
+      try {
+        tagesGrenze = Number.isSafeInteger(gesamt) && gesamt >= 0
+          ? tageslimitCredits(gesamt, this.k.tageslimitAnteil, this.k.tageslimitMinCredits)
+          : 0;
+      } catch {
+        tagesGrenze = 0;
+      }
+    } else {
+      tagesGrenze = Number.isFinite(gesamt) && gesamt >= 0 ? Math.floor(gesamt * this.k.tageslimitAnteil) : 0;
+    }
     return {
       credits: { verbraucht: l.creditsMonat, gesamt, rest: Math.max(0, gesamt - l.creditsMonat), anteil: anteilCredits },
       budget: { verbrauchtMikroEuro: l.kostenMonat, gesamtMikroEuro: budget, restMikroEuro: Math.max(0, budget - l.kostenMonat), anteil: anteilBudget },
