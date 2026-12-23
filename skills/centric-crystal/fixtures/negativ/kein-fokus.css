@@ -1,0 +1,4 @@
+/* Negativ-Fixture CC-M08: Fokusindikator ersatzlos entfernt */
+.schaltflaeche:focus {
+  outline: none;
+}
