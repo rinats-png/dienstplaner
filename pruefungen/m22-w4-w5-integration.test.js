@@ -736,12 +736,63 @@ describe("daten.mjs & planer-auto.mjs — Shadow-Mode (protokoll) vs. strikt (40
         const res503 = await TW.tarifZugriffPruefen({
           store,
           s: { bestand: RAUM, rolle: "leitung" },
-          betrieb: { id: "m1", tarif: "pro", preisversion: PREISVERSION_2027 },
+          betrieb: { id: "m1", tarif: "basis", preisversion: PREISVERSION_2027 },
           funktionsNr: "S4",
           stichtag: HEUTE,
         });
         expect(res503.status).toBe(503);
         expect(TW.tarifAntwortAus(res503).status).toBe(503);
+
+        // P2-2: Bei erlaubtem Tarif, gesetzlicher Pflichtfunktion, entfernen, betriebsrat und betreiber KEIN 503
+        const resPro = await TW.tarifZugriffPruefen({
+          store,
+          s: { bestand: RAUM, rolle: "leitung" },
+          betrieb: { id: "m1", tarif: "pro", preisversion: PREISVERSION_2027 },
+          funktionsNr: "S4",
+          stichtag: HEUTE,
+        });
+        expect(resPro.status).toBe(200);
+        expect(resPro.erlaubt).toBe(true);
+
+        const resGesetz = await TW.tarifZugriffPruefen({
+          store,
+          s: { bestand: RAUM, rolle: "leitung" },
+          betrieb: { id: "m1", tarif: "basis", preisversion: PREISVERSION_2027 },
+          funktionsNr: "arbzg",
+          stichtag: HEUTE,
+        });
+        expect(resGesetz.status).toBe(200);
+
+        const resEntfernen = await TW.tarifZugriffPruefen({
+          store,
+          s: { bestand: RAUM, rolle: "leitung" },
+          betrieb: { id: "m1", tarif: "basis", preisversion: PREISVERSION_2027 },
+          funktionsNr: "S4",
+          modus: "entfernen",
+          stichtag: HEUTE,
+        });
+        expect(resEntfernen.status).toBe(200);
+
+        const resBR = await TW.tarifZugriffPruefen({
+          store,
+          s: { bestand: RAUM, rolle: "betriebsrat" },
+          betrieb: { id: "m1", tarif: "basis", preisversion: PREISVERSION_2027 },
+          funktionsNr: "R6",
+          stichtag: HEUTE,
+        });
+        expect(resBR.status).toBe(200);
+
+        const spyBetreiber = vi.spyOn(store, "get");
+        spyBetreiber.mockClear();
+        const resBetreiber = await TW.tarifZugriffPruefen({
+          store,
+          s: { bestand: RAUM, rolle: "betreiber" },
+          betrieb: { id: "m1", tarif: "basis", preisversion: PREISVERSION_2027 },
+          funktionsNr: "S4",
+          stichtag: HEUTE,
+        });
+        expect(resBetreiber.status).not.toBe(503);
+        expect(spyBetreiber).not.toHaveBeenCalledWith(key, expect.anything());
       } finally {
         spy.mockRestore();
       }
@@ -751,5 +802,81 @@ describe("daten.mjs & planer-auto.mjs — Shadow-Mode (protokoll) vs. strikt (40
       if (origSeg === undefined) delete process.env.CENTRIC_ABSCHLUSS_SEGMENTWEISE;
       else process.env.CENTRIC_ABSCHLUSS_SEGMENTWEISE = origSeg;
     }
+
+    // P1-2, P2-3, P2-4 & P3: feste Kennung "tarif-shadow", Stundendedup, begrenzte Schlüssel, Cache-Fehler in protokoll/strikt
+    TW.tarifShadowZuruecksetzen();
+    const logEintraege = [];
+    const mockProtokoll = async (...args) => { logEintraege.push(args); };
+    const shadowErg = pruefeTarifZugriff({
+      betrieb: { id: "m1", tarif: "basis", preisversion: PREISVERSION_2027 },
+      funktionsNr: "M2",
+      stichtag: HEUTE,
+      durchsetzung: "protokoll",
+    });
+    await TW.tarifShadowErfassen(shadowErg, {
+      art: "schreiben",
+      k: "GEHEIME-PERSONENKENNUNG-999",
+      pfad: "/api/wachbuch",
+      rolle: "leitung",
+      protokollFn: mockProtokoll,
+      jetztMs: 1_800_000_000_000,
+    });
+    await TW.tarifShadowErfassen(shadowErg, {
+      art: "schreiben",
+      k: "GEHEIME-PERSONENKENNUNG-999",
+      pfad: "/api/wachbuch",
+      rolle: "leitung",
+      protokollFn: mockProtokoll,
+      jetztMs: 1_800_000_060_000, // innerhalb 1 Stunde -> nur Zähler, keine 2. Logzeile
+    });
+    await TW.tarifShadowErfassen(shadowErg, {
+      art: "schreiben",
+      k: "GEHEIME-PERSONENKENNUNG-999",
+      pfad: "/api/wachbuch",
+      rolle: "leitung",
+      protokollFn: mockProtokoll,
+      jetztMs: 1_800_003_600_001, // nach > 1 Stunde -> wieder protokolliert
+    });
+    expect(TW.tarifShadowZaehler()["M2|PAKET_NICHT_GEBUCHT|basis"]).toBe(3);
+    expect(logEintraege).toHaveLength(2);
+    expect(logEintraege[0][1]).toBe("tarif-shadow");
+    expect(JSON.stringify(logEintraege)).not.toContain("GEHEIME-PERSONENKENNUNG-999");
+
+    // P3: unbekannter Tarif/Code im Zählerschlüssel wird auf bekannte/begrenzte Werte normalisiert
+    await TW.tarifShadowErfassen({
+      waereBlockiert: true,
+      blockiert: false,
+      funktionsNr: "bad\nkey\t" + "x".repeat(50),
+      code: "FREITEXT_GEHEIM",
+      tarif: "mandant-geheim-tarif",
+      stufe: 7,
+      durchsetzung: "protokoll",
+    }, { protokollFn: null });
+    expect(TW.tarifShadowZaehler()["unbekannt|SONSTIGER_CODE|unbekannt"]).toBe(1);
+
+    // P2-3: kaputter Preis-Cache-Store wird in protokoll geschluckt und liefert in strikt (wenn gesperrt wäre) 503
+    const kaputterCacheStore = { get: async () => { throw new Error("cache-io"); }, list: async () => { throw new Error("cache-io"); } };
+    delete process.env.CENTRIC_TARIFDURCHSETZUNG;
+    const cacheShadow = await TW.tarifZugriffPruefen({
+      store: kaputterCacheStore,
+      s: { bestand: RAUM, rolle: "leitung" },
+      betrieb: { id: "m1", tarif: "basis", preisversion: PREISVERSION_2027 },
+      funktionsNr: "S4",
+      stichtag: HEUTE,
+      protokollFn: null,
+    });
+    expect(cacheShadow.erlaubt).toBe(true);
+    expect(cacheShadow.waereBlockiert).toBe(true);
+    process.env.CENTRIC_TARIFDURCHSETZUNG = "strikt";
+    const cacheStrikt = await TW.tarifZugriffPruefen({
+      store: kaputterCacheStore,
+      s: { bestand: RAUM, rolle: "leitung" },
+      betrieb: { id: "m1", tarif: "basis", preisversion: PREISVERSION_2027 },
+      funktionsNr: "S4",
+      stichtag: HEUTE,
+      protokollFn: null,
+    });
+    expect(cacheStrikt.status).toBe(503);
+    delete process.env.CENTRIC_TARIFDURCHSETZUNG;
   });
 });

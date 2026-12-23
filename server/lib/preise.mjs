@@ -1825,7 +1825,24 @@ export function funktionErlaubtFuerBetrieb(versionId, betrieb, funktionsNr, opts
   if (GESETZLICHE_PFLICHTFUNKTIONEN.has(funktionsNr)) return true;
   const v = preisversion(versionId);
   if (!betrieb || typeof betrieb !== "object" || typeof betrieb.tarif !== "string") return false;
+  const neu = istVersionAb2027(versionId, v);
   const pruefTag = opts.stichtag || paketTag();
+
+  if (!neu) {
+    if (!tarifVon(v, betrieb.tarif)) return false;
+    if (tarifHatFunktion(versionId, betrieb.tarif, funktionsNr)) return true;
+    const paketeAlt = Array.isArray(betrieb.pakete) ? betrieb.pakete : [];
+    for (const pid of paketeAlt) {
+      if (typeof pid !== "string" || PROTOTYP_SCHLUESSEL.has(pid)) continue;
+      if (!Object.hasOwn(v.pakete, pid)) continue;
+      if (paketIstGekuendigt(betrieb, pid, v, pruefTag)) continue;
+      if (Object.hasOwn(PAKET_BENOETIGTE_FUNKTIONEN, pid) && PAKET_BENOETIGTE_FUNKTIONEN[pid].includes(funktionsNr)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   let effTarif = betrieb.tarif;
   if (Array.isArray(betrieb.tarifVerlauf) && betrieb.tarifVerlauf.length && datumGueltig(pruefTag)) {
     try {
@@ -1843,11 +1860,17 @@ export function funktionErlaubtFuerBetrieb(versionId, betrieb, funktionsNr, opts
     if (typeof pid !== "string" || PROTOTYP_SCHLUESSEL.has(pid)) continue;
     const kanonPid = kanonischesPaket(pid);
     if (!Object.hasOwn(v.pakete, pid) && !Object.hasOwn(v.pakete, kanonPid)) continue;
-    if (paketIstGekuendigt(betrieb, pid, v, pruefTag)) continue;
+    if (paketIstGekuendigt(betrieb, pid, v, pruefTag) || paketIstGekuendigt(betrieb, kanonPid, v, pruefTag)) continue;
+    const aliasZiel = Object.hasOwn(aliase, pid) && typeof aliase[pid] === "string" && !PROTOTYP_SCHLUESSEL.has(aliase[pid])
+      ? aliase[pid]
+      : null;
+    if (aliasZiel && (paketIstGekuendigt(betrieb, aliasZiel, v, pruefTag) || paketIstGekuendigt(betrieb, kanonischesPaket(aliasZiel), v, pruefTag))) {
+      continue;
+    }
     const kandidaten = new Set([pid, kanonPid]);
-    if (Object.hasOwn(aliase, pid) && typeof aliase[pid] === "string" && !PROTOTYP_SCHLUESSEL.has(aliase[pid])) {
-      kandidaten.add(aliase[pid]);
-      kandidaten.add(kanonischesPaket(aliase[pid]));
+    if (aliasZiel) {
+      kandidaten.add(aliasZiel);
+      kandidaten.add(kanonischesPaket(aliasZiel));
     }
     const unter = Object.hasOwn(enthaelt, pid) && Array.isArray(enthaelt[pid])
       ? enthaelt[pid]
@@ -1859,7 +1882,7 @@ export function funktionErlaubtFuerBetrieb(versionId, betrieb, funktionsNr, opts
       }
     }
     for (const k of kandidaten) {
-      if (PROTOTYP_SCHLUESSEL.has(k)) continue;
+      if (PROTOTYP_SCHLUESSEL.has(k) || paketIstGekuendigt(betrieb, k, v, pruefTag)) continue;
       if (Object.hasOwn(PAKET_BENOETIGTE_FUNKTIONEN, k) && PAKET_BENOETIGTE_FUNKTIONEN[k].includes(funktionsNr)) {
         return true;
       }

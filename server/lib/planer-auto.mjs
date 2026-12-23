@@ -306,7 +306,7 @@ function standFuerAutoPruefen(roh, ym, heute, { kundenOverride = null, durchsetz
     return { ok: false, zustand: "pausiert", code: tarifPruef.code || "TARIF_FUNKTION_NICHT_ENTHALTEN" };
   }
   if (tarifPruef.waereBlockiert) {
-    void tarifShadowErfassen(tarifPruef, { art: "schreiben", pfad: "planer-auto" });
+    void tarifShadowErfassen(tarifPruef, { art: "schreiben", pfad: "planer-auto", protokollFn: null });
   }
 
   const ziel = entwurfsziel(roh, ym);

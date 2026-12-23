@@ -839,4 +839,67 @@ describe("W-OP-48 (D-08) — 2026-12-21-Parität: tarifHatFunktion, funktionErla
     const strikt = pruefeTarifZugriff({ betrieb: basis, funktionsNr: "M2", stichtag: "2027-01-15", durchsetzung: "strikt" });
     expect(tarifShadowEreignis(strikt, { pfad: "/api/wachbuch", rolle: "leitung" })).toBeNull();
   });
+
+  it("Review P1-1 & P2-1: Golden-Test <= 2026-12-19 bewahrt Altverhalten; gekündigtes kanonisches Paket bleibt über Alias gesperrt", () => {
+    // P1-1: Alle historischen Versionen <= 2026-12-19 nutzen ausschließlich betrieb.tarif + pid + PAKET_BENOETIGTE_FUNKTIONEN
+    const histDowngrade = {
+      tarif: "basis",
+      tarifVerlauf: [{
+        ab: "2026-12",
+        von_tarif: "pro",
+        zu_tarif: "basis",
+        datum: "2026-11-25",
+        von: "Betreiber",
+        zustimmung: "AZ-HIST",
+      }],
+      pakete: ["pflegeeinrichtungen", "sicherheit"],
+    };
+    for (const vId of [ALTE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1211, PREISVERSION_1219]) {
+      // tarifVerlauf darf in historischen Versionen NICHT eingreifen
+      expect(funktionErlaubtFuerBetrieb(vId, histDowngrade, "T6", { stichtag: "2026-11-28" }), `${vId}/T6-verlauf`).toBe(false);
+      // Alias pflegeeinrichtungen und PAKET_MODUL_FUNKTIONEN (M1) dürfen in historischen Versionen NICHT greifen
+      expect(funktionErlaubtFuerBetrieb(vId, histDowngrade, "fachkraftquote", { stichtag: "2026-11-28" }), `${vId}/alias`).toBe(false);
+      expect(funktionErlaubtFuerBetrieb(vId, histDowngrade, "M1", { stichtag: "2026-11-28" }), `${vId}/M1`).toBe(false);
+      // Bisheriges Altverhalten: direktes Paket "pflege" schaltet fachkraftquote frei
+      expect(funktionErlaubtFuerBetrieb(vId, { tarif: "basis", pakete: ["pflege"] }, "fachkraftquote", { stichtag: "2026-11-28" }), `${vId}/pflege`).toBe(true);
+    }
+
+    // P2-1: Gekündigtes kanonisches Paket darf über Alias (oder paketEnthaelt) ohne Tarif nicht freigeschaltet bleiben
+    const aliasGekuendigt = basisBetrieb({
+      tarif: "basis",
+      pakete: ["pflegeeinrichtungen"],
+      preisgestaltung: {
+        paketKuendigungen: {
+          pflege: { bis: "2026-12", zum: "2027-01", von: "Betreiber", datum: "2026-12-10" },
+        },
+      },
+    });
+    expect(funktionErlaubtFuerBetrieb(PREISVERSION_2027, aliasGekuendigt, "M4", { stichtag: "2026-12-31" })).toBe(true);
+    expect(funktionErlaubtFuerBetrieb(PREISVERSION_2027, aliasGekuendigt, "M4", { stichtag: "2027-01-01" })).toBe(false);
+    expect(funktionErlaubtFuerBetrieb(PREISVERSION_2027, aliasGekuendigt, "fachkraftquote", { stichtag: "2027-01-01" })).toBe(false);
+
+    // Dynamische Version mit paketEnthaelt: gekündigtes Unterpaket darf nicht durch ein fremdes Bündel entsperrt werden
+    const dynId = "2027-09-01";
+    const dynDaten = kopie(PREISVERSIONEN[PREISVERSION_2027]);
+    dynDaten.id = dynId;
+    dynDaten.gueltigAb = dynId;
+    dynDaten.pakete = { ...dynDaten.pakete, sicherheit_bundle: 129 };
+    dynDaten.paketEnthaelt = { ...dynDaten.paketEnthaelt, sicherheit_bundle: ["sicherheit"] };
+    preisCacheAktualisieren({
+      versionen: { [dynId]: { status: "aktiv", gueltigAb: dynId, daten: dynDaten } },
+      aktivVersionId: dynId,
+    });
+    const bundleMitGekuendigt = basisBetrieb({
+      preisversion: dynId,
+      tarif: "basis",
+      pakete: ["sicherheit_bundle"],
+      preisgestaltung: {
+        paketKuendigungen: {
+          sicherheit: { bis: "2027-09", zum: "2027-10", von: "Betreiber", datum: "2027-09-10" },
+        },
+      },
+    });
+    expect(funktionErlaubtFuerBetrieb(dynId, bundleMitGekuendigt, "M2", { stichtag: "2027-09-30" })).toBe(true);
+    expect(funktionErlaubtFuerBetrieb(dynId, bundleMitGekuendigt, "M2", { stichtag: "2027-10-01" })).toBe(false);
+  });
 });

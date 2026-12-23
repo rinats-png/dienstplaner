@@ -18,12 +18,38 @@ import {
   tarifShadowEreignis,
 } from "./tarifzugriff.mjs";
 import { kundenOverrideFuerTarifpruefung, preisCacheAusStoreLaden } from "./preisverwaltung.mjs";
+import { TARIF_RANG_VOLL } from "./preise.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { protokoll } from "./schutz.mjs";
 
 const SHADOW_ZAEHLER_MAX = 500;
+const SHADOW_LOG_MAX = 500;
+const SHADOW_LOG_FENSTER_MS = 60 * 60 * 1000;
+const BEKANNTE_CODES = new Set(Object.values(TARIF_FEHLERCODES));
+const BEKANNTE_TARIFE = new Set(TARIF_RANG_VOLL);
+const FUNKTIONS_KEY_FORM = /^[A-Za-z0-9_:-]{1,32}$/;
 /** @type {Map<string, number>} */
 const shadowZaehler = new Map();
+/** @type {Map<string, number>} */
+const shadowLogZuletzt = new Map();
+
+const block503 = (durchsetzung, funktionsNr) => ({
+  erlaubt: false,
+  blockiert: true,
+  waereBlockiert: true,
+  status: 503,
+  code: "TARIFPRUEFUNG_NICHT_VERFUEGBAR",
+  grund: "Die Tarifprüfung ist derzeit nicht verfügbar.",
+  durchsetzung,
+  funktionsNr: typeof funktionsNr === "string" ? funktionsNr : null,
+});
+
+const shadowSchluessel = (ev) => {
+  const fn = typeof ev.funktionsNr === "string" && FUNKTIONS_KEY_FORM.test(ev.funktionsNr) ? ev.funktionsNr : "unbekannt";
+  const code = typeof ev.code === "string" && BEKANNTE_CODES.has(ev.code) ? ev.code : "SONSTIGER_CODE";
+  const tarif = typeof ev.tarif === "string" && BEKANNTE_TARIFE.has(ev.tarif) ? ev.tarif : "unbekannt";
+  return `${fn}|${code}|${tarif}`;
+};
 
 const jsonAntwort = (daten, status = 200) => new Response(JSON.stringify(daten), {
   status,
@@ -68,46 +94,58 @@ export function tarifShadowZaehler() {
   return Object.fromEntries(shadowZaehler);
 }
 
-/** Leert den In-Memory-Shadow-Zähler (nur für Tests). */
+/** Leert den In-Memory-Shadow-Zähler und das Log-Dedup-Fenster (nur für Tests). */
 export function tarifShadowZuruecksetzen() {
   shadowZaehler.clear();
+  shadowLogZuletzt.clear();
 }
 
 /**
  * Erfasst einen Shadow-Treffer (ohne Personen-/Mandantendaten) im begrenzten
- * In-Memory-Zähler und optional über `protokollFn`.
+ * In-Memory-Zähler und protokolliert höchstens einmal je Schlüssel und Stunde
+ * unter der festen Kennung `"tarif-shadow"`.
  */
 export async function tarifShadowErfassen(erg, {
   art = "lesen",
-  k = "",
   pfad = null,
   rolle = null,
   verfahren = null,
   protokollFn = protokoll,
+  jetztMs = Date.now(),
 } = {}) {
   const ev = tarifShadowEreignis(erg, { pfad, rolle });
   if (!ev) return null;
-  const schluessel = `${ev.funktionsNr || "unbekannt"}|${ev.code}|${ev.tarif || "unbekannt"}`;
+  const schluessel = shadowSchluessel(ev);
   if (shadowZaehler.has(schluessel) || shadowZaehler.size < SHADOW_ZAEHLER_MAX) {
     shadowZaehler.set(schluessel, (shadowZaehler.get(schluessel) || 0) + 1);
   }
   if (typeof protokollFn === "function") {
-    const werShadow = {
-      ...(ev.rolle ? { rolle: ev.rolle } : {}),
-      ...(ev.pfad ? { weg: ev.pfad } : {}),
-      ...(typeof verfahren === "string" && verfahren ? { verfahren } : {}),
-    };
-    const zusatz = `Tarifzugriff ${ev.funktionsNr || "?"} (${ev.code}) [shadow]`;
-    try {
-      await protokollFn(art, k || "", "waere-blockiert", zusatz, werShadow);
-    } catch { /* Shadow-Telemetrie darf niemals eine Anfrage scheitern lassen */ }
+    const zuletzt = shadowLogZuletzt.get(schluessel);
+    if (zuletzt === undefined || jetztMs - zuletzt >= SHADOW_LOG_FENSTER_MS) {
+      if (!shadowLogZuletzt.has(schluessel) && shadowLogZuletzt.size >= SHADOW_LOG_MAX) {
+        const aeltester = shadowLogZuletzt.keys().next().value;
+        if (aeltester !== undefined) shadowLogZuletzt.delete(aeltester);
+      }
+      shadowLogZuletzt.set(schluessel, jetztMs);
+      const werShadow = {
+        ...(ev.rolle ? { rolle: ev.rolle } : {}),
+        ...(ev.pfad ? { weg: ev.pfad } : {}),
+        ...(typeof verfahren === "string" && verfahren ? { verfahren } : {}),
+      };
+      const zusatz = `Tarifzugriff ${ev.funktionsNr || "?"} (${ev.code}) [shadow]`;
+      try {
+        await protokollFn(art, "tarif-shadow", "waere-blockiert", zusatz, werShadow);
+      } catch { /* Shadow-Telemetrie darf niemals eine Anfrage scheitern lassen */ }
+    }
   }
   return ev;
 }
 
 /**
- * Prüft eine Liste von Tarifprüfungen für einen Betrieb inkl. Override-Laden,
- * fail-closed 503 bei Store-Fehler in `strikt` und PII-freier Shadow-Telemetrie.
+ * Prüft eine Liste von Tarifprüfungen für einen Betrieb inkl. vorgezogener
+ * Ausnahmeprüfung (kein 503 für Pflicht-/DSGVO-/Entfernen-/BR-/Betreiber-Wege),
+ * gekapseltem Preis-Cache-Load, fail-closed 503 bei Store-Fehler in `strikt`
+ * (nur wenn ohne Override gesperrt wäre) und PII-freier Shadow-Telemetrie.
  */
 export async function tarifZugriffListePruefen({
   store,
@@ -117,7 +155,6 @@ export async function tarifZugriffListePruefen({
   stichtag = betriebstag(new Date()),
   pfad = null,
   art = "schreiben",
-  k = "",
   wer = null,
   protokollFn = protokoll,
 }) {
@@ -127,25 +164,64 @@ export async function tarifZugriffListePruefen({
     const erste = pruefungen[0] || { funktionsNr: "", modus: "nutzen" };
     return pruefeTarifZugriff({ betrieb, funktionsNr: erste.funktionsNr, stichtag, modus: erste.modus, durchsetzung: "aus", rolle });
   }
-  await preisCacheAusStoreLaden(store);
+  /* Vor jedem Store-Zugriff: reine Stufe-1-Ausnahmen (Pflichtfunktionen, DSGVO, entfernen, BR-Governance) beantworten. */
+  const offen = [];
+  let letztesAusnahme = null;
+  for (const p of pruefungen) {
+    const stufe1 = pruefeTarifZugriff({
+      betrieb: null,
+      funktionsNr: p.funktionsNr,
+      stichtag,
+      modus: p.modus || "nutzen",
+      durchsetzung,
+      rolle,
+    });
+    if (stufe1.stufe === 1 && stufe1.erlaubt && !stufe1.waereBlockiert) {
+      letztesAusnahme = stufe1;
+      continue;
+    }
+    offen.push(p);
+  }
+  if (!offen.length) return letztesAusnahme;
+
+  let cacheFehler = false;
+  try {
+    await preisCacheAusStoreLaden(store);
+  } catch {
+    cacheFehler = true;
+  }
+
+  /* Erst ohne Override bewerten, damit 503 bei Store-Fehler nur entsteht, wenn ohne Override wirklich gesperrt wäre. */
+  let ohneOvWaereBlockiert = false;
+  for (const p of offen) {
+    const vorab = pruefeTarifZugriff({
+      betrieb,
+      funktionsNr: p.funktionsNr,
+      stichtag,
+      kundenOverride: null,
+      modus: p.modus || "nutzen",
+      durchsetzung,
+      rolle,
+    });
+    if (vorab.waereBlockiert) {
+      ohneOvWaereBlockiert = true;
+      break;
+    }
+  }
+
+  if (cacheFehler && durchsetzung === "strikt" && rolle !== "betreiber" && ohneOvWaereBlockiert) {
+    return block503(durchsetzung, offen[0] ? offen[0].funktionsNr : null);
+  }
+
   let kundenOverride = null;
-  if (betrieb && betrieb.id !== undefined && betrieb.id !== null && rolle !== "betriebsrat") {
+  if (betrieb && betrieb.id !== undefined && betrieb.id !== null && rolle !== "betriebsrat" && rolle !== "betreiber") {
     const ovErg = await kundenOverrideFuerTarifpruefung(store, {
       raum: s.bestand,
       mandantId: String(betrieb.id),
     });
     if (!ovErg.ok) {
-      if (durchsetzung === "strikt") {
-        return {
-          erlaubt: false,
-          blockiert: true,
-          waereBlockiert: true,
-          status: 503,
-          code: "TARIFPRUEFUNG_NICHT_VERFUEGBAR",
-          grund: "Die Tarifprüfung ist derzeit nicht verfügbar.",
-          durchsetzung,
-          funktionsNr: pruefungen[0] ? pruefungen[0].funktionsNr : null,
-        };
+      if (durchsetzung === "strikt" && ohneOvWaereBlockiert) {
+        return block503(durchsetzung, offen[0] ? offen[0].funktionsNr : null);
       }
     } else if (ovErg.vertrag && ovErg.vertrag.aktuell && typeof ovErg.vertrag.aktuell === "object") {
       const akt = ovErg.vertrag.aktuell;
@@ -157,8 +233,8 @@ export async function tarifZugriffListePruefen({
     }
   }
   let hinweisErg = null;
-  let letztes = null;
-  for (const p of pruefungen) {
+  let letztes = letztesAusnahme;
+  for (const p of offen) {
     const erg = pruefeTarifZugriff({
       betrieb,
       funktionsNr: p.funktionsNr,
@@ -175,7 +251,6 @@ export async function tarifZugriffListePruefen({
   if (hinweisErg) {
     await tarifShadowErfassen(hinweisErg, {
       art,
-      k,
       pfad: pfad || (wer && wer.weg ? wer.weg : null),
       rolle,
       verfahren: wer && wer.verfahren ? wer.verfahren : null,
@@ -195,7 +270,6 @@ export async function tarifZugriffPruefen({
   modus = "nutzen",
   pfad = null,
   art = "schreiben",
-  k = "",
   wer = null,
   protokollFn = protokoll,
 }) {
@@ -207,7 +281,6 @@ export async function tarifZugriffPruefen({
     stichtag,
     pfad,
     art,
-    k,
     wer,
     protokollFn,
   });
@@ -239,7 +312,6 @@ export async function tarifWegPruefen({
     modus,
     pfad,
     art,
-    k,
     wer,
     protokollFn,
   });
