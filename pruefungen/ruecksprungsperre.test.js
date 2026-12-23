@@ -1126,7 +1126,19 @@ describe("(g) Dokumentation nennt Rücksprungschutz und Sperrliste und behauptet
     const rs = doc("deploy/ruecksprung.sh");
     expect(rs).toMatch(/Dieselbe Prüfung nutzt deploy\.sh vor jeder Auslieferung/);
     expect(rs).toMatch(/sp_pruefen\(\)/);
-    expect(doc("deploy/deploy.sh")).not.toMatch(/sp_pruefen|sp_zustand|zugangRuht|widerrufstand-sperre|hoechststand/);
+    const DS_SPERR_VERBOT = /sp_pruefen|sp_zustand|zugangRuht|widerrufstand-sperre|hoechststand/;
+    // Ausschließlich die zwei Delegations-/Ausschlusszeilen in neu_geschrieben() (deploy.sh:360,380) ausnehmen;
+    // jede echte sp_pruefen-/hoechststand-Logik in deploy.sh schlägt weiter fehl.
+    const DS_DELEGATION_ZEILEN = [
+      /^# schreibhalt\/ zählen nicht\. widerrufstand-hoechststand\.json allein bleibt an ruecksprung\.sh \(S3-Rücksprungsperre\)$/,
+      /^\s*! -path "\$z_such\/widerrufstand-hoechststand\.json" -print -quit 2>\/dev\/null\)" \|\| rc=\$\?$/,
+    ];
+    const dsZeilen = doc("deploy/deploy.sh").split("\n");
+    expect(dsZeilen.filter((z) => DS_DELEGATION_ZEILEN.some((r) => r.test(z)))).toHaveLength(2);
+    const dsOhneDelegation = dsZeilen.filter((z) => !DS_DELEGATION_ZEILEN.some((r) => r.test(z))).join("\n");
+    expect(dsOhneDelegation).not.toMatch(DS_SPERR_VERBOT);
+    expect(`${dsOhneDelegation}\nsp_pruefen`).toMatch(DS_SPERR_VERBOT);
+    expect(`${dsOhneDelegation}\nwiderrufstand-hoechststand`).toMatch(DS_SPERR_VERBOT);
     expect(doc("deploy/freigabe-lib.sh")).not.toMatch(/zugangRuht|widerrufstand|RS_GESPERRT/);
     expect(doc("deploy/digest-pruefen.sh")).not.toMatch(/zugangRuht|widerrufstand|RS_GESPERRT/);
   });
