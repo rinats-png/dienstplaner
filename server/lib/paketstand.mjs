@@ -518,7 +518,7 @@ export function paketAnzeige(paketId, { pilot = false, zustimmungFehlt = false, 
   const z = paketZustand(paketId, liste, freigaben);
   if (z === 5 && !pilot) return zustimmungFehlt ? "Zustimmung erforderlich – nicht berechnet." : "";
   const offen = merkmaleInVorbereitung(paketId, liste);
-  if (pilot) {
+  if (pilot && paketBekannt(paketId)) {
     const nutzbar = merkmaleVon(paketId).filter((x) => !offen.includes(x)).map((x) => merkmalName(x, liste));
     const namen = offen.map((x) => merkmalName(x, liste));
     /* E-6 E6-2: „eingeschränkter Umfang“ nur, wenn wirklich etwas in Vorbereitung ist. */
