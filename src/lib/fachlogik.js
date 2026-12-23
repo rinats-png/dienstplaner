@@ -5078,10 +5078,20 @@ export function rangGruende(m, x, datum, dienstId) {
 export function vollExport(m0) {
   /* W5 (Exportwege): Optionale Listen können im Bestand fehlen (Altbestand, Sicht einer Rolle) — die Datenmitnahme
      bricht daran nicht ab, sie gibt eine leere Tabelle aus. Nur eine Kopie wird ergänzt, der Bestand bleibt unberührt. */
+  const roh = m0 && typeof m0 === "object" && !Array.isArray(m0) ? m0 : {};
+  const istObj = (e) => !!e && typeof e === "object" && !Array.isArray(e);
+  const uebersprungen = [];
+  const objekte = (feld, x) => {
+    if (!Array.isArray(x)) return [];
+    const gueltig = x.filter(istObj);
+    const diff = x.length - gueltig.length;
+    if (diff > 0) uebersprungen.push(`${feld}: ${diff}`);
+    return gueltig;
+  };
   const liste = (x) => (Array.isArray(x) ? x : []);
-  const m = { ...m0, personen: liste(m0.personen).map((p) => ({ ...p, qualifikationen: liste(p.qualifikationen) })),
-    einheiten: liste(m0.einheiten), dienstarten: liste(m0.dienstarten), qualifikationen: liste(m0.qualifikationen),
-    abwesenheiten: liste(m0.abwesenheiten), anfragen: liste(m0.anfragen) };
+  const m = { ...roh, personen: objekte("personen", roh.personen).map((p) => ({ ...p, qualifikationen: liste(p.qualifikationen) })),
+    einheiten: objekte("einheiten", roh.einheiten), dienstarten: objekte("dienstarten", roh.dienstarten), qualifikationen: objekte("qualifikationen", roh.qualifikationen),
+    abwesenheiten: objekte("abwesenheiten", roh.abwesenheiten), anfragen: objekte("anfragen", roh.anfragen) };
   const ym = heute().slice(0, 7);
   const jahr = Number(ym.slice(0, 4));
   const tabellen = {};
@@ -5123,8 +5133,11 @@ export function vollExport(m0) {
   });
 
   /* Geteilter Dienst: eigene Spalten für den zweiten Abschnitt der Ist-Zeit — nur wenn es einen gibt, sonst wie bisher. */
-  const geteilt = Object.values(m.erfassung || {}).some((v) => zweiterZeiten(v));
-  tabellen.erfassung = Object.entries(m.erfassung || {}).map(([k, v]) => {
+  const erfassungAlle = istObj(m.erfassung) ? Object.entries(m.erfassung) : [];
+  const erfassung = erfassungAlle.filter(([, v]) => istObj(v));
+  if (erfassungAlle.length > erfassung.length) uebersprungen.push(`erfassung: ${erfassungAlle.length - erfassung.length}`);
+  const geteilt = erfassung.some(([, v]) => zweiterZeiten(v));
+  tabellen.erfassung = erfassung.map(([k, v]) => {
     const [pid, datum] = k.split("|");
     const p = m.personen.find((x) => x.id === pid);
     return { personId: pid, nachname: p ? p.nachname : "", datum,
@@ -5155,8 +5168,15 @@ export function vollExport(m0) {
         stand: s.stand };
     }));
 
-  tabellen.protokoll = (m.protokoll || []).map((x) => ({
+  tabellen.protokoll = objekte("protokoll", m.protokoll).map((x) => ({
     zeit: x.zeit, wer: x.wer || "", was: x.text || x.was || "" }));
+  if (uebersprungen.length) {
+    tabellen.protokoll.push({
+      zeit: "",
+      wer: "Export-Hinweis",
+      was: `Übersprungene Nicht-Objekt-Einträge: ${uebersprungen.join(", ")}`,
+    });
+  }
 
   return tabellen;
 }

@@ -153,7 +153,7 @@ export function alsText(erg, heute, regeln = LOESCHREGELN) {
     const teile = Object.entries(c.teile).filter(([, v]) => v > 0);
     if (teile.length) zeilen.push(`    davon ${teile.map(([k, v]) => `${k} ${v}`).join(", ")}`);
   }
-  if (erg.bestaetigungen) zeilen.push("", `Bestätigungsprotokoll (A32, ohne freigegebene Frist, löscht nichts): ${erg.bestaetigungen} Einträge lägen vor dem Plandaten-Stichtag.`);
+  if (erg.bestaetigungen) zeilen.push("", `Bestätigungsprotokoll (A32, ohne freigegebene Frist, löscht nichts): ${erg.bestaetigungen === 1 ? "1 Eintrag läge" : `${erg.bestaetigungen} Einträge lägen`} vor dem Plandaten-Stichtag.`);
   zeilen.push("", "Vorläufige Regeln löschen nichts. Vor dem Einschalten (CENTRIC_DATENSCHUTZLAUF=an): Sicherung ziehen und",
     "Restore-Probe (docs/RESTORE-ANLEITUNG.md); erste produktive Löschvorschau mit Empfehlung an den Betreiber.",
     "Nichts gelöscht (nur gezählt, Eingabe unverändert).", "");
