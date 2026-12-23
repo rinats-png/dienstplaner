@@ -1,0 +1,11 @@
+/* Positiv-Fixture: Token-basierte Crystal-1.5-Karte */
+.crystal-karte {
+  font-family: var(--v4-schrift);
+  color: var(--v4-text);
+  background-color: var(--v4-flaeche);
+  background-image: var(--c15-glas-stark);
+  border: var(--c15-kantenbreite) solid var(--c15-licht);
+  border-radius: var(--v4-r-kachel);
+  box-shadow: var(--c15-kante), var(--c15-tiefe);
+  transition: border-color 0.14s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.14s ease;
+}

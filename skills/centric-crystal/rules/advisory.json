@@ -1,0 +1,230 @@
+{
+  "version": "1.0.0",
+  "skill_version": "1.0.0",
+  "rules": [
+    {
+      "id": "CC-A01",
+      "description": "Rohe Hex-Farben außerhalb von src/v4/tokens.js, Schicht-/Nutzerdaten-Paletten und gepinnten Allowlists vermeiden; stattdessen --v4-*- oder --c15-*-Tokens verwenden.",
+      "scope": [
+        "src/crystal15/crystal.css",
+        "src/app/rahmen-stil.js",
+        "src/app/start-stil.js",
+        "src/ansichten/",
+        "src/komponenten/"
+      ],
+      "priority": "P1",
+      "severity": "WARNING",
+      "source": "DESIGN.md:877-878",
+      "implementation_ref": "src/v4/tokens.js",
+      "check_method": "regex-diff-warning",
+      "allowed_exceptions": [
+        "src/v4/tokens.js",
+        "src/lib/aushang.js:23-24",
+        "src/pruefung.jsx:5043,5049"
+      ],
+      "version": "1.0.0",
+      "status": "advisory",
+      "patterns": [
+        "#[0-9a-fA-F]{3,8}\\b"
+      ],
+      "tags": ["colors", "tokens"]
+    },
+    {
+      "id": "CC-A02",
+      "description": "Rohe border-radius-/borderRadius-Werte außerhalb der V4-Radiusskala (--v4-r-mikro 4px, --v4-r-klein 8px, --v4-r-mittel 12px, --v4-r-gross 18px, --v4-r-kachel 24px, --v4-r-pille 999px, 50%) vermeiden; 6 Mikro-Visualisierungsstellen sind Baseline.",
+      "scope": [
+        "src/",
+        "website/quelle/"
+      ],
+      "priority": "P2",
+      "severity": "WARNING",
+      "source": "src/v4/tokens.js:163-174",
+      "implementation_ref": "src/v4/stil.js",
+      "check_method": "regex-diff-warning",
+      "allowed_exceptions": [
+        "src/gestalt/bausteine.jsx:62,76,151",
+        "src/ui/diagramme.jsx:128",
+        "src/ansichten/monatsplan.jsx:280",
+        "src/ansichten/jahresansicht.jsx:150"
+      ],
+      "version": "1.0.0",
+      "status": "advisory",
+      "patterns": [
+        "(?:border-radius|borderRadius)\\s*:\\s*(?!var\\(--(?:v4|c15|tc|tmp)-)(?!0(?:px)?\\b|50%|999px|4px|8px|12px|18px|24px)\\d+"
+      ],
+      "tags": ["spacing", "radii"]
+    },
+    {
+      "id": "CC-A03",
+      "description": "Neue rohe box-shadow-Literale vermeiden; bestehende Ebenen --v4-schatten-* oder --c15-kante/--c15-tiefe verwenden.",
+      "scope": [
+        "src/",
+        "website/quelle/"
+      ],
+      "priority": "P2",
+      "severity": "WARNING",
+      "source": "src/v4/tokens.js:120-129",
+      "implementation_ref": "src/v4/tokens.js:120-129",
+      "check_method": "regex-diff-warning",
+      "allowed_exceptions": [
+        "src/v4/tokens.js"
+      ],
+      "version": "1.0.0",
+      "status": "advisory",
+      "patterns": [
+        "box-shadow\\s*:\\s*(?!none\\b|var\\()"
+      ],
+      "tags": ["elevation", "shadows"]
+    },
+    {
+      "id": "CC-A04",
+      "description": "In mobilen und dialogischen Vollhöhen 100dvh (und env(safe-area-inset-*)) statt 100vh verwenden.",
+      "scope": [
+        "src/",
+        "website/quelle/"
+      ],
+      "priority": "P1",
+      "severity": "WARNING",
+      "source": "DESIGN.md:702,847",
+      "implementation_ref": "src/crystal15/crystal.css",
+      "check_method": "regex-diff-warning",
+      "allowed_exceptions": [],
+      "version": "1.0.0",
+      "status": "advisory",
+      "patterns": [
+        "\\b100vh\\b"
+      ],
+      "tags": ["responsive", "mobile"]
+    },
+    {
+      "id": "CC-A05",
+      "description": "Neues prophylaktisches will-change vermeiden (Bestand hat 0 Treffer; nur bei nachgewiesenem Composite-Shift temporär einsetzen).",
+      "scope": [
+        "src/",
+        "website/"
+      ],
+      "priority": "P1",
+      "severity": "WARNING",
+      "source": "skills/centric-crystal/references/performance.md",
+      "implementation_ref": "src/crystal15/crystal.css",
+      "check_method": "regex-diff-warning",
+      "allowed_exceptions": [],
+      "version": "1.0.0",
+      "status": "advisory",
+      "patterns": [
+        "will-change\\s*:"
+      ],
+      "tags": ["performance", "compositing"]
+    },
+    {
+      "id": "CC-A06",
+      "description": "Keine React-State-Setter (set*) innerhalb von requestAnimationFrame-Loops aufrufen; stattdessen DOM-Refs oder CSS-Custom-Properties direkt aktualisieren (CrystalFormen.jsx:266-289 als Baseline dokumentiert).",
+      "scope": [
+        "src/"
+      ],
+      "priority": "P1",
+      "severity": "WARNING",
+      "source": "skills/centric-crystal/references/performance.md",
+      "implementation_ref": "src/crystal15/CrystalFormen.jsx:266-289",
+      "check_method": "semantic-diff-review",
+      "allowed_exceptions": [
+        "src/crystal15/CrystalFormen.jsx:266-289"
+      ],
+      "version": "1.0.0",
+      "status": "advisory",
+      "tags": ["performance", "react", "motion"]
+    },
+    {
+      "id": "CC-A07",
+      "description": "Keine klickbaren nicht-interaktiven Elemente (<div onClick>, <span onClick>) ohne role und Tastaturhandler (onKeyDown/onKeyUp); native <button> oder <a> bevorzugen.",
+      "scope": [
+        "src/"
+      ],
+      "priority": "P1",
+      "severity": "WARNING",
+      "source": "skills/centric-crystal/references/accessibility.md",
+      "implementation_ref": "src/ui/bausteine.jsx",
+      "check_method": "regex-diff-warning",
+      "allowed_exceptions": [],
+      "version": "1.0.0",
+      "status": "advisory",
+      "patterns": [
+        "<(?:div|span)\\b[^>]*onClick="
+      ],
+      "tags": ["accessibility", "semantics"]
+    },
+    {
+      "id": "CC-A08",
+      "description": "Überlaufrisiko vermeiden: white-space: nowrap in engen Containern mit overflow/text-overflow absichern und in Flex/Grid-Kindern min-width: 0 bzw. minmax(0, 1fr) setzen.",
+      "scope": [
+        "src/",
+        "website/quelle/"
+      ],
+      "priority": "P2",
+      "severity": "WARNING",
+      "source": "skills/centric-crystal/references/responsive.md",
+      "implementation_ref": "src/crystal15/crystal.css",
+      "check_method": "semantic-diff-review",
+      "allowed_exceptions": [],
+      "version": "1.0.0",
+      "status": "advisory",
+      "patterns": [
+        "white-space\\s*:\\s*nowrap"
+      ],
+      "tags": ["layout", "responsive", "overflow"]
+    },
+    {
+      "id": "CC-A09",
+      "description": "Neue Layout-Animationen auf width, height, top, left, margin oder padding vermeiden; transform und opacity bevorzugen.",
+      "scope": [
+        "src/",
+        "website/quelle/"
+      ],
+      "priority": "P1",
+      "severity": "WARNING",
+      "source": "skills/centric-crystal/references/motion.md",
+      "implementation_ref": "src/app/rahmen-stil.js:182",
+      "check_method": "regex-diff-warning",
+      "allowed_exceptions": [
+        "src/app/rahmen-stil.js:182",
+        "src/tablet/tablet-crystal.css:324"
+      ],
+      "version": "1.0.0",
+      "status": "advisory",
+      "patterns": [
+        "transition\\s*:[^;\\n]*\\b(?:width|height|top|left|margin|padding)\\b"
+      ],
+      "tags": ["motion", "performance"]
+    },
+    {
+      "id": "CC-A10",
+      "description": "Offene Designkonflikte E1 bis E7 bleiben bis zur expliziten Betreiberentscheidung und Pin-Synchronisation im Status ungeklaert und dürfen nicht eigenmächtig geändert werden.",
+      "scope": [
+        "src/App.jsx",
+        "src/ansichten/AutomatikEinstellungen.jsx",
+        "src/app/aktionen/einstellungen.js",
+        "src/crystal15/betreiber-mobil.css",
+        "src/v4/komponenten.jsx",
+        "src/v4/tokens.js",
+        "DESIGN.md"
+      ],
+      "priority": "P2",
+      "severity": "INFO",
+      "source": "skills/centric-crystal/references/approved-exceptions.md",
+      "implementation_ref": "skills/centric-crystal/rules/baseline-existing.json",
+      "check_method": "manual-conflict-awareness",
+      "allowed_exceptions": [
+        "E1",
+        "E2",
+        "E3",
+        "E4",
+        "E5",
+        "E6",
+        "E7"
+      ],
+      "version": "1.0.0",
+      "status": "ungeklaert",
+      "tags": ["conflicts", "governance"]
+    }
+  ]
+}
