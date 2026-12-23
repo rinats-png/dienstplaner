@@ -126,6 +126,8 @@ Immer gilt: **erst proben, dann zurückspielen** (`wiederherstellung-probe.sh --
 Lokal und synthetisch geübt ([acc45/hostverlust-trockenuebung.md](acc45/hostverlust-trockenuebung.md)). Docker, Caddy, DNS und der Abruf
 der Kopie außerhalb des Hosts sind dort nicht Teil.
 
+> **Ergänzung 2026-12-23 (`D-23` / `BE-05`):** Die vollständige isolierte `data/` + `zustand/`-Wiederherstellungsprobe (`P27-E5`) und die 7-Schritte-Kurzreihenfolge bei Hostverlust stehen konsolidiert in [D23-BE05-WARTUNGSPLAN-RUNBOOK.md](betrieb/D23-BE05-WARTUNGSPLAN-RUNBOOK.md) (Abschnitte 4 und 5).
+
 1. Neuer Host, Bild, `.env` mit **demselben** `CENTRIC_PFEFFER` aus der getrennten Verwahrung, leere Verzeichnisse `data/` und `zustand/`.
    Den Satz aus der Kopie außerhalb holen und mit `ablage-sicherung.mjs pruefen` prüfen.
 2. **Mit Kopie der Widerrufbücher** (Widerrufbuch-Sicherung, BETRIEB-SICHERUNG §7): ein Schritt mit
@@ -194,7 +196,7 @@ Probe-Temp-Ordner (`/zustand`, `CENTRIC_ZUSTAND=/zustand`), das mit dem Temp-Ord
 keine Schlüsselepoche und keine Widerrufbücher findet (Warnungen im Log, kein Zugang), ist gewollt; healthy wird er
 trotzdem. Fehlt diese Einbindung, scheitert die Probe in `probe-container` (`KRITISCH Zustandsverzeichnis`, `/gesund` 503).
 
-Schlägt eine Probe fehl: [BETRIEB-SICHERUNG.md](BETRIEB-SICHERUNG.md) §3 (Tabelle nach `schritt`).
+Schlägt eine Probe fehl: [BETRIEB-SICHERUNG.md](BETRIEB-SICHERUNG.md) §3 (Tabelle nach `schritt`). Hinweis zu `B-13` / `BE-05`: Für die externe Host-Sicherung (`IONOS Cloud Backup` / Acronis) bleibt zusätzlich die erste dokumentierte Wiederherstellungsprobe in der Provider-Konsole offen ([D23-BE05-WARTUNGSPLAN-RUNBOOK.md](betrieb/D23-BE05-WARTUNGSPLAN-RUNBOOK.md) Abschnitt 2).
 
 ## 5. Lokale Wiederherstellungsprobe der Widerrufbuch-Kette (Entwicklung, synthetisch)
 

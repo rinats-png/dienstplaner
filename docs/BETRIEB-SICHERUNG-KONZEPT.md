@@ -254,3 +254,11 @@ keine Namen oder Kennungen.
 Sicherung; erste produktive Löschvorschau mit Empfehlung an den Betreiber; nach seiner Freigabe
 `CENTRIC_DATENSCHUTZLAUF=an` — danach läuft der Lauf regelmäßig ohne Einzelfreigabe. Bis dahin bleibt der Lauf auf
 „vorschau“.
+
+---
+
+## 7. Nachtrag 2026-12-23 (`D-14` / `B-13` / `BE-05` Option A)
+
+- **Kein zusätzlicher Object-Storage-Kauf (`D-14` / `BE-05` Option A):** Nach Betreiberbeschluss vom `11.12.2026` (`D-14`, bestätigt `22.12.2026` § 3 und § 12) bleibt die bestehende IONOS-Infrastruktur (IONOS Cloud Backup / Acronis + lokales/bestehendes `restic`) ohne kostenpflichtige Zusatzbeauftragung maßgeblich (`docs/betrieb/D23-BE05-WARTUNGSPLAN-RUNBOOK.md`).
+- **AVV- und Speicherregions-Stand:** Laut Betreiberangabe vom `09.12.2026` besteht der IONOS-AVV (Version `1.4`, Anhang 2 Version `4.6` mit Unterauftragnehmer `Acronis Germany GmbH`); die Acronis-Speicherregion ist laut Betreiberangabe vom `11.12.2026` **Spanien (EU)**.
+- **Weiter offen in `B-12` / `B-13` / `BE-05`:** Anbieternachweis zu Region, konkretem Aufbewahrungsplan, Verschlüsselung, ausnehmbaren Pfaden (`deploy-sicherungen/`) und erste externe Acronis-Wiederherstellungsprobe in der Provider-Konsole.

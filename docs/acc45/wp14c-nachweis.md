@@ -94,3 +94,8 @@ Korrektur- und Antragskette durchgesehen (Rechte, Mandant, eigene Zeit, überhol
 Ende, die nicht als Text ankamen, führten in `korrekturAnhaengen` und `antragStellen` zu einer Ausnahme (Serverfehler) statt zu 422; gespeichert wurde
 dabei nichts. Test in `wp14c-folgebefunde.test.js` (rot ohne, grün mit Änderung). `wp14c-folgebefunde`, `wp14c-nachbesserung` und die Korrekturprüfungen
 (`pruefungen/*korrektur*`) grün, `npm run lint` ohne Fehler. Status unverändert.
+
+## Nachtrag 2026-12-23 (`E-01` / `B-05` Doku-Sync)
+
+- **`docs/acc45/wp16c-fragen.md` nachgezogen:** `F6a`, `F6b` und `F2` führen nun den verbindlichen Betreiberbeschluss vom `29.11.2026` (`E-01`, ex `E-WP14C-F6`: `F6a` keine Sonderfunktion in V4.0, `F6b` Option A `DAUER_NULL`, `F2` Option A vorläufig).
+- **UI-Ist-Stand `A3`:** `src/ansichten/meineschichten.jsx` zeigt eigene `pauseAnwesenheitFaelle` (`data-hinweis="pause-anwesenheit"`, `pruefungen/wp14c-nachbesserung.test.js`) bereits an; `src/ansichten/personalakte.jsx` zeigt `pruefHinweis`, `vormonateMitPruefung` und `UngeprueftHinweis`, jedoch weiter ohne `pauseAnwesenheitFaelle`. `A1/A2`, `A3` (`personalakte.jsx`), `A4` und Staging bleiben damit für `WP-14c` (`REVIEW`) nachvollziehbar dokumentiert.

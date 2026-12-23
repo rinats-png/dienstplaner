@@ -1577,10 +1577,10 @@
       "abhaengigkeiten": ["WP-14","WP-16"],
       "status": "REVIEW",
       "stufen": {
-        "implementiert": {"wert":"teilweise","beleg":"50bbe0b0, Direkt-Merge 594f32c3: F2, F4, F5, F7 umgesetzt, F8 festgenagelt; F6 nicht umgesetzt (Fachfrage F6a/F6b)"},
+        "implementiert": {"wert":"teilweise","beleg":"50bbe0b0, Direkt-Merge 594f32c3: F2, F4, F5, F7 umgesetzt, F8 festgenagelt; F6 nach Entscheidung 2026-11-29 (E-01) kein Codeauftrag in V4.0 (F6b Option A DAUER_NULL, Test F6); offen A1/A2, A3-Teil (personalakte.jsx), A4"},
         "lokalGetestet": {"wert":true,"beleg":"Lauf 2026-11-12 auf 6c195b66: wp14c-folgebefunde 18/18; CI-Schritt pruefung:wp-nachtraege"},
-        "reviewt": {"wert":"teilweise","beleg":"Unabhängiges Nachholreview 2026-11-13 auf ca25fea9 (docs/acc45/NACHHOLREVIEW-STEMPELKETTE-2026-11-13.md, Abschnitt 4): F4/F5/F7/F8 bestätigt, F2 Lücke M-14c-1 (Pause = Anwesenheit in Altdaten nicht gekennzeichnet), F6 nicht umgesetzt; wp14c-folgebefunde 18/18. Delta-Review 2026-11-22 M-14c-1 (#268) FREIGABE auf 39e0b436, Beleg docs/acc45/REVIEW-NACHWEIS-2026-11-23.md; Wert bleibt teilweise (Grundcode per Direkt-Merge, F6 offen)"},
-        "integriert": {"wert":"teilweise","beleg":"Code per Direkt-Merge 594f32c3 und Nachbesserung PR #368 (Merge 9fd6045f, 2026-11-19); F6 nicht umgesetzt (Fachfrage F6a/F6b), daher nicht INTEGRATED | Statusnachführung 2026-12-11 (Zweig s2/status-1011; Vorfahr-Prüfung gegen acc45 3605605e, Koordinatorprüfung gezielte Tests grün): PR #368 (9fd6045f) und Direkt-Merge 594f32c3 sind Vorfahren von acc45; Integration ist nur teilweise, da F6 (F6a/F6b) offen ist"},
+        "reviewt": {"wert":"teilweise","beleg":"Unabhängiges Nachholreview 2026-11-13 auf ca25fea9 (docs/acc45/NACHHOLREVIEW-STEMPELKETTE-2026-11-13.md, Abschnitt 4): F4/F5/F7/F8 bestätigt, F2 Lücke M-14c-1 (Pause = Anwesenheit in Altdaten nicht gekennzeichnet); wp14c-folgebefunde 18/18. Delta-Review 2026-11-22 M-14c-1 (#268) FREIGABE auf 39e0b436, Beleg docs/acc45/REVIEW-NACHWEIS-2026-11-23.md; Wert bleibt teilweise (Grundcode per Direkt-Merge, E-01 29.11.2026 dokumentiert, Restpunkte A1–A4 offen)"},
+        "integriert": {"wert":"teilweise","beleg":"Code per Direkt-Merge 594f32c3 und Nachbesserung PR #368 (Merge 9fd6045f, 2026-11-19); Statusnachführung 2026-12-11 (Zweig s2/status-1011; Vorfahr-Prüfung gegen acc45 3605605e); Doku-Sync 2026-12-23 (E-01 Beschluss 2026-11-29 in wp16c-fragen.md/wp14c-nachweis.md nachgezogen, Status REVIEW bleibt wegen A1/A2, A3 personalakte.jsx, A4 und Staging)"},
         "stagingGeprueft": {"wert":false,"beleg":null},
         "fachlichFreigegeben": {"wert":false,"beleg":null},
         "produktiv": {"wert":false,"beleg":null}
