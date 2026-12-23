@@ -50,6 +50,7 @@ afterEach(async () => {
   vi.setSystemTime(new Date(JETZT));
   for (const praefix of ["vertrag", "selbstbuchung:"])
     for (const b of (await laden().list({ prefix: praefix })).blobs) await laden().delete(b.key);
+  await rm(path.join(zustand, VA.VERTRAG_ANKER_DATEI), { force: true });
 });
 
 let nr = 0;
@@ -80,7 +81,7 @@ const haus = async (raum, aendern = {}, { vertrag = true } = {}) => {
   if (vertrag) {
     let v = VS.vertragAnlegen({ raum, mandantId: "m1", heute: "2026-11-01", durch: "betreiber-x" }).vertrag;
     v = VS.statusWechseln(v, { nach: "aktiv", am: "2026-11-01", heute: "2026-11-01", durch: "betreiber-x", vertragsbeginn: "2026-11-01" }).vertrag;
-    await VA.vertragSchreiben(laden(), v);
+    await VA.vertragSchreiben(laden(), v, { mitAnker: true });
   }
 };
 const gespeichert = async (raum) => (await B.bestandLesenStreng(laden(), raum)).bestand.mandanten[0];

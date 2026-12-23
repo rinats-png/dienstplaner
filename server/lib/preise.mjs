@@ -541,16 +541,20 @@ function dynamischeVersionValidieren(versionId, daten, gueltigAb = null) {
 /** Aktualisiert den validierten In-Memory-Preiscache atomar aus Store-Daten (nur Status "aktiv" oder "abgeloest"). */
 export function preisCacheAktualisieren({ versionen = null, aktivVersionId = null, aktualisiertAm = null } = {}) {
   const neueMap = new Map();
+  const aktivIds = new Set();
   if (versionen && typeof versionen === "object" && !Array.isArray(versionen)) {
     for (const [vid, eintrag] of Object.entries(versionen)) {
       if (!eintrag || typeof eintrag !== "object" || Array.isArray(eintrag)) continue;
       if (eintrag.status !== "aktiv" && eintrag.status !== "abgeloest") continue;
       const validiert = dynamischeVersionValidieren(vid, eintrag.daten, eintrag.gueltigAb);
-      if (validiert) neueMap.set(vid, validiert);
+      if (validiert) {
+        neueMap.set(vid, validiert);
+        if (eintrag.status === "aktiv") aktivIds.add(vid);
+      }
     }
   }
   const aktivKandidat = typeof aktivVersionId === "string" && aktivVersionId.trim() ? aktivVersionId.trim() : null;
-  const aktivGueltig = aktivKandidat && (Object.hasOwn(PREISVERSIONEN, aktivKandidat) || neueMap.has(aktivKandidat))
+  const aktivGueltig = aktivKandidat && aktivIds.has(aktivKandidat)
     ? aktivKandidat
     : null;
   DYNAMISCHE_PREISVERSIONEN.clear();
@@ -569,8 +573,16 @@ export function preisCacheAktualisieren({ versionen = null, aktivVersionId = nul
   };
 }
 
+let PREISCACHE_EPOCHE = 0;
+
+/** Monotoner Zähler, der bei jedem `preisCacheInvalidieren()` steigt (abgeleitete TTL-Caches prüfen ihn, ohne Zirkelimport). */
+export function preisCacheEpoche() {
+  return PREISCACHE_EPOCHE;
+}
+
 /** Verwirft den In-Memory-Preiscache explizit (z. B. nach Schreibzugriff / Rollback). */
 export function preisCacheInvalidieren() {
+  PREISCACHE_EPOCHE += 1;
   DYNAMISCHE_PREISVERSIONEN.clear();
   DYNAMISCHE_AKTIVE_VERSION = null;
   DYNAMISCHER_CACHE_STAND = { aktualisiertAm: null, quelle: "code", anzahl: 0 };
@@ -663,11 +675,12 @@ export function versionWechseln(m, von, heute) {
   const wer = typeof von === "string" ? von.trim() : "";
   if (!wer || wer.length > 200) return { ok: false, grund: "Es fehlt, wer dem Wechsel der Preisversion zugestimmt hat." };
   if (!datumGueltig(heute)) return { ok: false, grund: "Ungültiges Datum." };
+  const aktivId = aktivePreisversionId();
   const alt = preisversionFuer(m);
-  if (alt === AKTUELLE_PREISVERSION) return { ok: false, grund: "Der Vertrag hat schon die aktuelle Preisversion." };
+  if (alt === aktivId) return { ok: false, grund: "Der Vertrag hat schon die aktuelle Preisversion." };
   const liste = (m && Array.isArray(m.preisversionZustimmungen) ? m.preisversionZustimmungen : []).filter(zustimmungGueltig);
-  return { ok: true, felder: { preisversion: AKTUELLE_PREISVERSION,
-    preisversionZustimmungen: [...liste, { von: wer, datum: heute, von_version: alt, zu_version: AKTUELLE_PREISVERSION }] } };
+  return { ok: true, felder: { preisversion: aktivId,
+    preisversionZustimmungen: [...liste, { von: wer, datum: heute, von_version: alt, zu_version: aktivId }] } };
 }
 
 /** Die beiden Serverfelder der Preisversion. */
@@ -688,7 +701,7 @@ export function preisfelderNeu(m) {
   if (!m || typeof m !== "object" || Array.isArray(m)) return m;
   /* W85 F2: auch kein Tarifverlauf aus dem Client — ein neuer Vertrag hat seinen Tarif „seit jeher“. */
   const { [TARIF_VERLAUF_FELD]: _weg, ...ohne } = m; // eslint-disable-line no-unused-vars
-  return { ...ohne, preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [] };
+  return { ...ohne, preisversion: aktivePreisversionId(), preisversionZustimmungen: [] };
 }
 
 /* --------------------------------------------------------------------------
@@ -727,18 +740,19 @@ export function buchungPreisversionPruefen(neuM, altM, heute = paketTag()) {
   const tarifWechsel = !!altM && typeof altM === "object" && Object.hasOwn(altM, "tarif") && neuM.tarif !== altM.tarif;
   if (!neue.length && !tarifWechsel) return null;
   const ab = folgemonatVon(heute);
+  const aktivId = aktivePreisversionId();
   const v = preisversionFuer(neuM, ab);
-  if (v !== AKTUELLE_PREISVERSION && tarifWechsel)
-    return { code: PREISVERSION_CODE, grund: `Tarifwechsel nur unter der aktuell freigegebenen Preisversion ${AKTUELLE_PREISVERSION}. `
+  if (v !== aktivId && tarifWechsel)
+    return { code: PREISVERSION_CODE, grund: `Tarifwechsel nur unter der aktuell freigegebenen Preisversion ${aktivId}. `
       + `Dieser Vertrag rechnet ab ${ab} mit der Preisversion ${v}; zuerst den Vertrag umstellen (Preisversion wechseln), dann den Tarif ändern.` };
-  if (v !== AKTUELLE_PREISVERSION)
-    return { code: PREISVERSION_CODE, grund: `Neue Buchungen nur unter der aktuell freigegebenen Preisversion ${AKTUELLE_PREISVERSION}. `
+  if (v !== aktivId)
+    return { code: PREISVERSION_CODE, grund: `Neue Buchungen nur unter der aktuell freigegebenen Preisversion ${aktivId}. `
       + `Dieser Vertrag rechnet ab ${ab} mit der Preisversion ${v}; zuerst den Vertrag umstellen (Preisversion wechseln), dann buchen.` };
-  const preise = PREISVERSIONEN[AKTUELLE_PREISVERSION].pakete;
+  const preise = preisversion(aktivId).pakete;
   const falsch = neue.find((e) => e.preis !== preise[e.paket]);
   if (falsch)
     return { code: PREISVERSION_CODE, grund: `Paket ${falsch.paket}: Der Preis ${falsch.preis} € gehört nicht zur aktuell freigegebenen `
-      + `Preisversion ${AKTUELLE_PREISVERSION} (${preise[falsch.paket]} €). Neue Buchungen nur zu deren Preisen.` };
+      + `Preisversion ${aktivId} (${preise[falsch.paket]} €). Neue Buchungen nur zu deren Preisen.` };
   return null;
 }
 
@@ -781,13 +795,12 @@ const verlaufVon = (m) => (Array.isArray(m && m[TARIF_VERLAUF_FELD]) ? m[TARIF_V
 /** Der Tarif eines Vertrags im Monat JJJJ-MM (Monat Pflicht, wie preisversionImMonat). */
 export function tarifImMonat(m, monat) {
   if (!monatGueltig(monat)) throw new Error(`Tarif: Monat JJJJ-MM fehlt oder ist ungültig (${String(monat)})`);
-  const vereinbart = m && typeof m === "object" ? m.tarif : undefined;
   const v = verlaufVon(m);
-  if (!v.length) return vereinbart;
+  if (!v.length) return m && typeof m === "object" ? m.tarif : undefined;
   if (monat < v[0].ab) return v[0].von_tarif;
   let i = 0;
   while (i + 1 < v.length && v[i + 1].ab <= monat) i++;
-  return i === v.length - 1 ? vereinbart : v[i].zu_tarif;
+  return v[i].zu_tarif; /* C08f: der Zieltarif des wirksamen Übergangs, nicht der (ggf. später geänderte) Vertragstarif */
 }
 
 /** @param {number} status @param {string} code @param {string} grund @returns {{ ok: false, status: number, code: string, grund: string }} */
@@ -806,8 +819,9 @@ export function tarifwechselAngabenFehler(r, heute) {
   if (!textGueltig(r.zustimmung, ZUSTIMMUNG_LAENGE))
     return absage(422, TARIFWECHSEL_CODE.ANGABEN, `Ein Tarifwechsel braucht den Bezug auf die Zustimmung des Kunden (Freitext oder Aktenzeichen, `
       + `höchstens ${ZUSTIMMUNG_LAENGE} Zeichen, ohne Steuerzeichen und spitze Klammern).`);
-  if (!tarifVon(PREISVERSIONEN[AKTUELLE_PREISVERSION], r.zu))
-    return absage(422, TARIFWECHSEL_CODE.UNBEKANNT, `Unbekannter Tarif. Möglich sind: ${PREISVERSIONEN[AKTUELLE_PREISVERSION].tarife.map((t) => t.id).join(", ")}.`);
+  const aktiveVersion = preisversion(aktivePreisversionId());
+  if (!tarifVon(aktiveVersion, r.zu))
+    return absage(422, TARIFWECHSEL_CODE.UNBEKANNT, `Unbekannter Tarif. Möglich sind: ${aktiveVersion.tarife.map((t) => t.id).join(", ")}.`);
   if (!datumGueltig(heute)) return absage(422, TARIFWECHSEL_CODE.ANGABEN, "Ungültiges Datum.");
   const frueh = folgemonatVon(heute);
   if (r.ab !== undefined && (!monatGueltig(r.ab) || r.ab < frueh || r.ab > monatPlus(frueh, TARIFWECHSEL_VORLAUF_MONATE)))
@@ -837,12 +851,13 @@ export function tarifWechseln(m, r, { heute, von }) {
     return absage(409, TARIFWECHSEL_CODE.VORGEMERKT, "Für diesen Vertrag ist schon ein Tarifwechsel vorgemerkt. Er muss erst wirksam sein.");
   if (r.zu === m.tarif) return absage(422, TARIFWECHSEL_CODE.UNVERAENDERT, "Der Vertrag hat diesen Tarif schon.");
   const ab = r.ab === undefined ? folgemonatVon(heute) : r.ab;
+  const aktivId = aktivePreisversionId();
   const pv = preisversionFuer(m, ab);
-  if (pv !== AKTUELLE_PREISVERSION)
-    return absage(422, PREISVERSION_CODE, `Tarifwechsel nur unter der aktuell freigegebenen Preisversion ${AKTUELLE_PREISVERSION}. `
+  if (pv !== aktivId)
+    return absage(422, PREISVERSION_CODE, `Tarifwechsel nur unter der aktuell freigegebenen Preisversion ${aktivId}. `
       + `Dieser Vertrag rechnet ab ${ab} mit der Preisversion ${pv}; zuerst den Vertrag umstellen (Preisversion wechseln), dann den Tarif ändern.`);
   const eintrag = { ab, von_tarif: tarifImMonat(m, monatPlus(ab, -1)), zu_tarif: r.zu, datum: heute, von: von.trim(),
-    zustimmung: r.zustimmung.trim(), preisversion: AKTUELLE_PREISVERSION, zweiterFaktor: true };
+    zustimmung: r.zustimmung.trim(), preisversion: aktivId, zweiterFaktor: true };
   return { ok: true, eintrag, felder: { tarif: r.zu, [TARIF_VERLAUF_FELD]: [...(Array.isArray(roh) ? roh : []), eintrag] } };
 }
 
@@ -859,7 +874,7 @@ export function tarifPutPruefen(neuM, altM) {
     return { code: TARIFWECHSEL_CODE.EIGENER_WEG, grund: "Ein Tarifwechsel geht nur über den eigenen Weg mit dokumentierter Zustimmung "
       + "und zweitem Faktor (Tarifwechsel); er wirkt frühestens ab dem Folgemonat." };
   }
-  if (neuM.tarif !== undefined && !tarifVon(PREISVERSIONEN[AKTUELLE_PREISVERSION], neuM.tarif))
+  if (neuM.tarif !== undefined && !tarifVon(preisversion(aktivePreisversionId()), neuM.tarif))
     return { code: TARIFWECHSEL_CODE.UNBEKANNT, grund: "Unbekannter Tarif." };
   return null;
 }
@@ -1173,10 +1188,12 @@ function rabattKandidaten(v, e, ovAktiv = null) {
   }
   const ind = Number(e.individuellerRabattProzent);
   if (Number.isFinite(ind) && ind > 0) k.push({ art: "individuell", prozent: Math.min(100, runde(ind)) });
-  const ovR = ovAktiv
-    ? Number(ovAktiv.rabattProzent ?? ovAktiv.sonderrabattProzent)
-    : NaN;
-  if (Number.isFinite(ovR) && ovR > 0) k.push({ art: "individuell", prozent: Math.min(100, runde(ovR)) });
+  if (ovAktiv) {
+    const ovRabatt = Number(ovAktiv.rabattProzent);
+    if (Number.isFinite(ovRabatt) && ovRabatt > 0) k.push({ art: "individuell", prozent: Math.min(100, runde(ovRabatt)) });
+    const ovSonder = Number(ovAktiv.sonderrabattProzent);
+    if (Number.isFinite(ovSonder) && ovSonder > 0) k.push({ art: "individuell", prozent: Math.min(100, runde(ovSonder)) });
+  }
   return k;
 }
 
@@ -1196,7 +1213,9 @@ function rabattKandidaten(v, e, ovAktiv = null) {
  *   testphase?: { istPilot?: boolean, modus?: "pilot"|"regulaer", tagNr?: number, startDatum?: string, stichtag?: string, ausdruecklicheUmwandlung?: boolean }|null,
  *   ausdruecklicheUmwandlung?: boolean, bestandsschutz?: boolean, override?: Record<string, any>|null }} e
  *   berechenbar: ob für ein gebuchtes Paket ein Abrechnungsgrund vorliegt (Zustand 5, ausdrückliche Zustimmung, kein
- *   Pilot). Vorgabe für ein Angebot ohne Betrieb: ja. testbetrieb: alles 0 (P-6).
+ *   Pilot). Vorgabe für ein Angebot ohne Betrieb: ja. testbetrieb: bis zur Preisversion 2026-12-19 alles 0 (P-6); danach gilt
+ *   die Testphasenregel (§ 11 D-07: 30 Tage nur Grundtarif, Pilot 60 Tage komplett) und nur MIT Tag (`testphaseTag`) oder
+ *   `testphaseStartDatum` + `stichtag` — ohne beides ist keine Gratisphase aktiv (fail-closed).
  *   creditPakete: Zahl der in diesem Monat ausdrücklich gebuchten Zusatzpakete (500 Credits); nur mit Intelligence-Tarif,
  *   nie rabattfähig. individuellerRabattProzent: vom Betreiber vereinbarter Nachlass; er konkurriert mit den
  *   Standardrabatten (der höchste gilt), wirkt nur auf rabattfähige Posten.
@@ -1460,7 +1479,13 @@ export function preisRechnen(versionId, e) {
             ...(e.testphaseStartDatum !== undefined ? { startDatum: e.testphaseStartDatum } : {}),
             ...(e.stichtag !== undefined ? { stichtag: e.stichtag } : {}),
           }
-        : { istPilot: false, tagNr: Number.isInteger(e.testphaseTag) ? e.testphaseTag : 1 });
+        : {
+            /* C08c fail-closed: Ohne Tag (`testphaseTag`) oder Start-/Stichtag gibt es KEINE Gratisphase (früher stillschweigend Tag 1). */
+            istPilot: false,
+            ...(Number.isInteger(e.testphaseTag) ? { tagNr: e.testphaseTag } : {}),
+            ...(e.testphaseStartDatum !== undefined ? { startDatum: e.testphaseStartDatum } : {}),
+            ...(e.stichtag !== undefined ? { stichtag: e.stichtag } : {}),
+          });
     tpErgebnis = testphaseZustand(tpEingabe);
     ausdruecklicheUmwandlung = Boolean(
       (hatTestphaseEingabe && e.testphase.ausdruecklicheUmwandlung === true)
@@ -1524,8 +1549,9 @@ export function preisRechnen(versionId, e) {
   const festbetrag = festbetragCent / 100;
   const festpreisGesetzt = Boolean(ov && typeof ov.festpreis === "number" && Number.isFinite(ov.festpreis) && ov.festpreis >= 0);
   const kostenlosesKonto = Boolean(ov && ov.kostenlosesKonto === true);
-  /* Bewusste Regel (P27-5): Im vereinbarten Freimonat (`istFreimonat === true` oder `vertragsmonat <= freimonate`)
-     wird der gesamte Monatsbetrag (`gesamtCent`) auf 0 gesetzt; `festbetrag` bleibt im Ergebnis transparent ausgewiesen. */
+  /* Bewusste Regel (P27-5, C08e: kein Fehler, durch p27-5-dynamic-pricing.test.js festgeschrieben): Im vereinbarten Freimonat
+     (`istFreimonat === true` oder `1 <= vertragsmonat <= freimonate`) ist der GESAMTE Monatsbetrag 0 — auch die nicht rabattfähigen
+     Festbeträge (Intelligence, Credits, Einmaliges). Posten und `festbetrag` bleiben im Ergebnis transparent ausgewiesen. */
   const freimonatAngewendet = Boolean(
     ov && typeof ov.freimonate === "number" && Number.isInteger(ov.freimonate) && ov.freimonate > 0
     && (e.istFreimonat === true || (Number.isInteger(e.vertragsmonat) && e.vertragsmonat >= 1 && e.vertragsmonat <= ov.freimonate)),
@@ -1940,15 +1966,22 @@ export function passenderTarif(versionId = AKTUELLE_PREISVERSION, eingabe = {}) 
   const ueberPlaner = typeof v.individuellAb.planer === "number" && refPlaner >= v.individuellAb.planer;
   const ueberStandorte = typeof v.individuellAb.standorte === "number" && anzahlStandorte >= v.individuellAb.standorte;
   const ueberMA = typeof v.individuellAb.aktiveMitarbeiter === "number" && gesamtMA >= v.individuellAb.aktiveMitarbeiter;
-  const ist2027 = versionId === PREISVERSION_2027;
-  const bestandsschutzAktiv = ist2027 && eingabe.bestandsschutz === true && gesamtMA <= 550;
+  const ist2027 = versionId === PREISVERSION_2027 || v.tarife.some((t) => t.id === "individual");
+  const maxBestandsschutzMA = v.tarife.reduce(
+    (max, t) => (t.id !== "individual" && typeof t.wachstumsschutzMaxMitarbeiter === "number" ? Math.max(max, t.wachstumsschutzMaxMitarbeiter) : max),
+    0,
+  );
+  const bestandsschutzAktiv = eingabe.bestandsschutz === true && maxBestandsschutzMA > 0 && gesamtMA <= maxBestandsschutzMA;
   if (!bestandsschutzAktiv && (ueberPlaner || ueberStandorte || ueberMA)) {
     return { tarif: ist2027 ? "individual" : "individuell", individuellesAngebot: true, gezaehltePlaner: refPlaner, anzahlStandorte, aktiveMitarbeiter: gesamtMA };
   }
 
   for (const t of v.tarife) {
     if (t.id === "individual") continue;
-    const maOk = t.maxMitarbeiter === null || t.maxMitarbeiter === undefined || gesamtMA <= t.maxMitarbeiter;
+    const grenzeMA = eingabe.bestandsschutz === true && typeof t.wachstumsschutzMaxMitarbeiter === "number"
+      ? t.wachstumsschutzMaxMitarbeiter
+      : t.maxMitarbeiter;
+    const maOk = grenzeMA === null || grenzeMA === undefined || gesamtMA <= grenzeMA;
     const standorteOk = typeof v.zusatzStandort === "number" || anzahlStandorte <= t.standorteInklusive;
     const jeStandortOk = !(anzahlStandorte >= 2 && typeof t.maxMitarbeiterProStandort === "number")
       || maxEinzelStandort <= t.maxMitarbeiterProStandort;
@@ -2161,7 +2194,9 @@ export function rueckgangUnterGrenze(mandant, kennzahlen, stichtag, options = {}
 
 /**
  * Berechnet die Jahresvorauszahlung (12 Monate netto) mit explizit konfigurierbarem Rabattsatz.
- * Default ist der verbindliche Satz der Preisversion 2026-12-19 (10 %).
+ * Default ist der historische Satz der Preisversion 2026-12-19 (10 %) — bewusst NICHT der Satz der aktiven Version (C08g):
+ * Verträge und Vertragstests (hl06, w62, p27) hängen daran. Aktuelle Aufrufer übergeben den Satz ihrer Preisversion
+ * ausdrücklich (`preisversion(id).rabatte.jahresvorauszahlungProzent`).
  *
  * @param {number} monatsNetto Monatlicher Nettobetrag (>= 0)
  * @param {number} [rabattProzent] Rabattsatz in Prozent (0..100)
@@ -2202,7 +2237,7 @@ export function jahresVorauszahlungBerechnen(
  * @param {number} altMonatsNetto Bisheriger Monatsnettobetrag (>= 0)
  * @param {number} neuMonatsNetto Neuer Monatsnettobetrag (>= 0)
  * @param {number} restmonate Volle verbleibende Monate (0..12)
- * @param {number} [rabattProzent] Rabattsatz in Prozent (Default: 10 % aus 2026-12-19)
+ * @param {number} [rabattProzent] Rabattsatz in Prozent (Default: historisch 10 % aus 2026-12-19, siehe C08g; Aufrufer mit aktueller Version übergeben ihn)
  */
 export function jahresUpgradeDifferenzBerechnen(
   altMonatsNetto,

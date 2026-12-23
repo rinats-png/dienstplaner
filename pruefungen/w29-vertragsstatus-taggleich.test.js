@@ -173,16 +173,13 @@ describe("W29 Tagesgranularität bei Kündigung und Rücknahme am selben Tag", (
       historie: [{ nr: 4, von: "gekuendigt", nach: "aktiv", am }],
     });
 
-    // Rücknahme früher am selben Tag (auch über Zeitzone: 11:30+02:00 == 09:30Z < 10:00Z) → bleibt wirksam
-    expect(kuend(kette, `${TAG}T12:00:00.000Z`, mitIso(`${TAG}T09:00:00.000Z`)))
-      .toMatchObject({ ok: false, code: "SCHON_GEKUENDIGT" });
-    expect(kuend(kette, `${TAG}T12:00:00.000Z`, mitIso(`${TAG}T11:30:00+02:00`)))
-      .toMatchObject({ ok: false, code: "SCHON_GEKUENDIGT" });
-    // Exakt gleicher Zeitpunkt bei Alt-Eintrag ohne nachRuecknahmeNr → fail-closed
-    expect(kuend(kette, `${TAG}T12:00:00.000Z`, mitIso(`${TAG}T10:00:00.000Z`)))
-      .toMatchObject({ ok: false, code: "SCHON_GEKUENDIGT" });
-    // Rücknahme echt später am selben Tag → neue Kündigung erlaubt
-    expect(kuend(kette, `${TAG}T12:00:00.000Z`, mitIso(`${TAG}T10:00:01.000Z`)).ok).toBe(true);
+    // Rücknahme früher am selben Tag (auch über Zeitzone: 11:30+02:00 == 09:30Z < 10:00Z) → bleibt offen
+    expect(VA.offeneKuendigung(kette, mitIso(`${TAG}T09:00:00.000Z`), TAG)).not.toBeNull();
+    expect(VA.offeneKuendigung(kette, mitIso(`${TAG}T11:30:00+02:00`), TAG)).not.toBeNull();
+    // Exakt gleicher Zeitpunkt bei Alt-Eintrag ohne nachRuecknahmeNr → fail-closed (bleibt offen)
+    expect(VA.offeneKuendigung(kette, mitIso(`${TAG}T10:00:00.000Z`), TAG)).not.toBeNull();
+    // Rücknahme echt später am selben Tag → nicht mehr offen
+    expect(VA.offeneKuendigung(kette, mitIso(`${TAG}T10:00:01.000Z`), TAG)).toBeNull();
   });
 
   it("Hashkette erkennt Manipulation, Entfernen und Hinzufügen von nachRuecknahmeNr", () => {

@@ -340,7 +340,7 @@ describe("4. POST /api/selbstbuchung Komplettzyklus (selbstbuchungFuerPruefungen
     const { vertragSchreiben } = await import("../server/lib/vertragsstatus-ablage.mjs");
     const v1 = VS.vertragAnlegen({ raum: RAUM, mandantId: "m1", heute: "2026-10-01", durch: "betreiber-1" }).vertrag;
     const vAktiv = VS.statusWechseln(v1, { nach: "aktiv", am: "2026-10-01", heute: HEUTE, durch: "betreiber-1", vertragsbeginn: "2026-10-01" }).vertrag;
-    await vertragSchreiben(s, vAktiv);
+    await vertragSchreiben(s, vAktiv, { mitAnker: true });
     await s.delete(`selbstbuchung:${RAUM}:m1`).catch(() => {});
 
     const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");

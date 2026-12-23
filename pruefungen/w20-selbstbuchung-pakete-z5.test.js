@@ -240,7 +240,7 @@ describe("Server-Endpunkt /api/selbstbuchung akzeptiert Bereich „paket“", ()
     await B.bestandSchreiben(laden(), "sbp-1", { version: VERSION, mandanten: [m] }, { durch: "Pruefung" });
     let v = VS.vertragAnlegen({ raum: "sbp-1", mandantId: "m1", heute: "2026-11-01", durch: "betreiber-x" }).vertrag;
     v = VS.statusWechseln(v, { nach: "aktiv", am: "2026-11-01", heute: "2026-11-01", durch: "betreiber-x", vertragsbeginn: "2026-11-01" }).vertrag;
-    await VA.vertragSchreiben(laden(), v);
+    await VA.vertragSchreiben(laden(), v, { mitAnker: true });
     const token = (await sitzungAnlegen({ bestand: "sbp-1", name: "Lena Leitung", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1", einheit: null, konto: "k-sbp-1", zweifaktor: true }, 3600000)).token;
 
     expect((await senden(token, { bereich: "paket", zu: "klinik", aktion: "buchen", gesamtpreis: 238, zugestimmt: true })).status).toBe(200);
