@@ -133,6 +133,7 @@ test.describe("WP-48.8 Lesefenster gegen den echten Server (Schalter AN)", () =>
         await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
         await page.waitForLoadState("networkidle").catch(() => {});
       };
+      const normalisiereRechenzeit = (t) => t.replace(/Berechnet am (\d{2}\.\d{2}\.\d{4}), \d{2}:\d{2}:\d{2}/g, "Berechnet am $1, [ZEIT]");
       /** Text der Ansicht (ohne flüchtige Meldungsstreifen). */
       const ansicht = async (page, name) => {
         await geheZu(page, name);
@@ -171,7 +172,14 @@ test.describe("WP-48.8 Lesefenster gegen den echten Server (Schalter AN)", () =>
         const fensterAbrufe = s.abrufe.slice(ab).filter((q) => q.includes("von="));
         if (MIT_FENSTER.includes(rolle)) expect(fensterAbrufe.length, `${rolle}: Fenster und Restbereiche (${s.abrufe.join(" ")})`).toBeGreaterThanOrEqual(2);
         else expect(fensterAbrufe, `${rolle}: ohne Teilweg kein Fenster`).toEqual([]);
-        for (const name of ANSICHTEN[rolle]) expect(await ansicht(s.page, name), `${rolle}/${name}: wie ohne Fenster`).toBe(aus[rolle][name]);
+        for (const name of ANSICHTEN[rolle]) {
+          const ist = await ansicht(s.page, name);
+          const soll = aus[rolle][name];
+          if (/Berechnet am \d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}:\d{2}/.test(soll)) {
+            expect(ist, `${rolle}/${name}: Zeitstempel vorhanden`).toMatch(/Berechnet am \d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}:\d{2}/);
+          }
+          expect(normalisiereRechenzeit(ist), `${rolle}/${name}: wie ohne Fenster`).toBe(normalisiereRechenzeit(soll));
+        }
         await expect(s.page.locator(".lesefenster-stand")).toHaveCount(0);
         expect(s.fehler, `${rolle}: keine Fehler in der Seite`).toEqual([]);
         await s.context.close();
