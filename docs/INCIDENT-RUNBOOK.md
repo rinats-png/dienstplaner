@@ -255,9 +255,13 @@ keinen Weg über das Netz, keinen zweiten Betreiberzugang „für den Notfall“
   nicht weitermachen: erst klären, woher der zusätzliche Code stammt (Raum, Kennung, Anlagezeit).
 - **Behebung:** Offline-Rücksetzung mit `werkzeug/betreiber-2fa-zuruecksetzen.mjs`, Ablauf
   [BETREIBER-ZUGAENGE-ERNEUERN.md](BETREIBER-ZUGAENGE-ERNEUERN.md) „Notfall: Authenticator verloren“: Server stoppen,
-  Betreibercode verdeckt eingeben (`read -rs C`, dann per Pipe an das Werkzeug, nie als Argument), Server starten, das
-  neue Geheimnis in der App eintragen und mit dem ersten Code bestätigen. Alle Sitzungen des Codes enden; neue
-  Wiederherstellungscodes erscheinen bei der Bestätigung. Die Anwendung ist während der Rücksetzung kurz nicht erreichbar.
+  Betreibercode verdeckt eingeben (`read -rs C`, Zeile 1) sowie WR-4-Einmal-Token verdeckt eingeben (`read -rs T`,
+  Zeile 2) und beides per Pipe an das Werkzeug mit `--ja --fall W-…` und `CENTRIC_BETREIBER_WR4_FREIGABE=1` übergeben
+  (nie als Argument), Server starten, das neue Geheimnis in der App eintragen und mit dem ersten Code bestätigen.
+  **Fail-Closed-Regel (WR-4):** Ohne aktivierten Schalter und ohne vorab hinterlegte, aktive zweite Vertrauensperson
+  (ausstehende Personenbenennung `BE-06`) bricht das Werkzeug ab; es gibt keinen Mastercode, keinen E-Mail-only-Reset
+  und keinen Ein-Personen-Rückweg. Alle Sitzungen des Codes enden; neue Wiederherstellungscodes erscheinen bei der
+  Bestätigung. Die Anwendung ist während der Rücksetzung kurz nicht erreichbar.
   Fehlt auch der Betreibercode selbst, gilt der Ablauf der Zugangserneuerung (E-8), nicht dieser Weg.
 - **Nachbereitung:** Kontrolle erneut ausführen (`Betreibercodes aktiv 1`, mit Faktor 1), `/gesund` ohne „kritisch“.
   Vorgang festhalten (Datum, Anlass, wer den Server bedient hat); keine Codes, Geheimnisse oder Wiederherstellungscodes
