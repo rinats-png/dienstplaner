@@ -603,6 +603,7 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       await page.getByLabel("Gültig ab").fill(ab);
       await page.getByLabel("Gültig bis").fill(bis);
       await page.getByLabel("Begründung").fill("W3B Testnachlass 20 Prozent");
+      await page.getByLabel("Zweiter Faktor für Anlage").fill(await frischerTotp("bt1", hauptEnv.zugaenge.bt1));
       const rab1P = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/rabatte" && r.request().method() === "POST");
       await page.getByRole("button", { name: "Kondition anlegen" }).click();
       expect((await rab1P).status()).toBe(201);
@@ -614,6 +615,7 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       await page.getByLabel("Anzahl Freimonate").fill("1");
       await page.getByLabel("Startmonat").fill(hauptEnv.heuteMonat);
       await page.getByLabel("Begründung").fill("W3B Freimonat 0-Euro-Schutz");
+      await page.getByLabel("Zweiter Faktor für Anlage").fill(await frischerTotp("bt1", hauptEnv.zugaenge.bt1));
       const rab2P = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/rabatte" && r.request().method() === "POST");
       await page.getByRole("button", { name: "Kondition anlegen" }).click();
       expect((await rab2P).status()).toBe(201);
@@ -739,6 +741,7 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
   });
 
   test("3. FB6-18/FB2-20: Preisversion wechseln, Lohn-Standard (einführen/zurücknehmen), Tarifwechsel (2FA) & 403-Sperren", async ({ browser }) => {
+    test.setTimeout(180_000);
     const ip = naechsteIp();
     const kdLogin = await apiJson(hauptEnv.basis, "/api/anmelden", {
       methode: "POST",
@@ -766,6 +769,7 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       await page.getByRole("button", { name: "Preisversion wechseln" }).click();
       const pvSec = page.getByRole("region", { name: "Preisversion wechseln" });
       await pvSec.getByLabel("Zustimmung durch (Pflicht)").fill("Leitung W3B AKZ-1");
+      await pvSec.getByPlaceholder("6-stelliger Code").fill(await frischerTotp("bt3", hauptEnv.zugaenge.bt3));
       await pvSec.locator('input[type="checkbox"]').check();
       const pvP = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/preisversion" && r.request().method() === "POST");
       await pvSec.getByRole("button", { name: "Wechsel bestätigen" }).click();
@@ -777,6 +781,7 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       await page.getByRole("button", { name: "Lohn-Standard einführen" }).click();
       const lsEinSec = page.getByRole("region", { name: "Lohn-Standard einführen" });
       await lsEinSec.getByLabel("Wirkungsmonat (JJJJ-MM)").fill(hauptEnv.lohnStart);
+      await lsEinSec.getByPlaceholder("6-stelliger Code").fill(await frischerTotp("bt3", hauptEnv.zugaenge.bt3));
       await lsEinSec.locator('input[type="checkbox"]').check();
       const lsEinP = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/lohnfreigabe-standard" && r.request().method() === "POST");
       await lsEinSec.getByRole("button", { name: "Einführung bestätigen" }).click();
@@ -815,6 +820,7 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       // Lohn-Standard zurücknehmen
       await page.getByRole("button", { name: "Einführung zurücknehmen" }).click();
       const lsZurSec = page.getByRole("region", { name: "Lohn-Standard zurücknehmen" });
+      await lsZurSec.getByPlaceholder("6-stelliger Code").fill(await frischerTotp("bt3", hauptEnv.zugaenge.bt3));
       await lsZurSec.locator('input[type="checkbox"]').check();
       const lsZurP = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/lohnfreigabe-standard" && r.request().method() === "POST");
       await lsZurSec.getByRole("button", { name: "Rücknahme bestätigen" }).click();

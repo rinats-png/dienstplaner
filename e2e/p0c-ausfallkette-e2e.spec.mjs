@@ -294,7 +294,15 @@ async function starteP0cServer(profilId, { ausfallketteEnv = undefined, betriebO
       maxFolge: 6,
       maxNachtFolge: 4,
       ausfallkette: betriebOptIn
-        ? { an: true, freigabeRef: "E2E-P0C-FREIGABE-1", notfallParallel: true, notfallParallelMax: 3 }
+        ? {
+          an: true,
+          freigabeRef: "E2E-P0C-FREIGABE-1",
+          zustellpruefungOk: true,
+          zustellpruefungAm: `${heuteTag}T09:00:00.000Z`,
+          zustellpruefungRef: "ZP-E2E-P0C-1",
+          notfallParallel: true,
+          notfallParallelMax: 3,
+        }
         : { an: false, notfallParallel: false },
     };
 
