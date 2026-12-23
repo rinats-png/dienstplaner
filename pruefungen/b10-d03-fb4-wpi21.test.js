@@ -1,0 +1,684 @@
+/* ==========================================================================
+   BUNDLE-E (B-10 / D-03): FB4-02, FB4-17, WP-I21
+
+   Prüft alle intern lösbaren Restpunkte ohne bezahlte APIs, ohne Netz und
+   ohne Änderung an den 5 Bundle-D-Gateway-Dateien (PR #817):
+     1. FB4-02: serverseitige F7A-Tabellen-Maskierung (altplan-maskierung.mjs)
+        + ungeänderte Hart-Sperren (KI_PORT_AUS, FREISCHALTUNG_GESPERRT.F7A,
+        KI_GESPERRT.F7A, faktenpaketBilden).
+     2. FB4-17: alle 5 neuen deterministischen Lösungswege in F3
+        ausfallvorschlag.mjs (Bereitschaft, Standortwechsel/Springerpool,
+        Teilung, Verschiebung, Mehrarbeit) + RB-5/Datenschutz/Grenzen/UI.
+     3. WP-I21: Gold-Testsätze, Schattenbetrieb mit Mock-Adapter (attrappe.mjs)
+        und fail-closed Regression-Gate (werkzeug/intelligence-regression-gate.mjs),
+        inkl. apiBudget: null und 0 bezahlter Aufrufe.
+   ========================================================================== */
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { altplanTabelleMaskieren, f7aWertMaskieren, F7A_MASKIERUNG_GRENZEN } from "../server/lib/intelligence/funktionen/altplan-maskierung.mjs";
+import { sperrlisteBilden } from "../server/lib/intelligence/leckpruefung.mjs";
+import { FREISCHALTUNG_GESPERRT } from "../server/lib/intelligence/positivliste.mjs";
+import { KI_GESPERRT } from "../server/lib/ki-steuerung.mjs";
+import { KI_PORT_AUS } from "../server/lib/import/ki-schnittstelle.mjs";
+import { faktenpaketBilden } from "../server/lib/intelligence/faktenpaket.mjs";
+import { ausfallVorschlag, WEGE_ARTEN, WEGE_GRENZEN, zugehoerigkeitFuerTag, pauseFuerDauerMin } from "../server/lib/intelligence/funktionen/ausfallvorschlag.mjs";
+import { einheitAm } from "../server/lib/fachpruefung.mjs";
+import { offenePersonenAm } from "../server/lib/klaerung.mjs";
+import { mehrarbeitWirksam } from "../server/lib/planer-mehrarbeit.mjs";
+import { STARTSTUFE } from "../server/lib/intelligence/gateway/router.mjs";
+import { deepFreeze } from "../server/lib/intelligence/felder.mjs";
+import { AusfallVorschlag, WEG_TEXTE } from "../src/ansichten/intelligence/AusfallVorschlag.jsx";
+import {
+  GOLD_TESTSAETZE,
+  EXTERN_OFFEN_WPI21,
+  apiBudgetStatusLesen,
+  schattenlaufAusfuehren,
+  metrikenBerechnen,
+  regressionGateBewerten,
+} from "../werkzeug/intelligence-regression-gate.mjs";
+import {
+  VERSIONEN,
+  ZR,
+  bestand,
+  S,
+  vollQuelle,
+  schluesselbundTest,
+  registryTest,
+  testLimits,
+  NAMENSPOLITIK_TEST,
+  sitzung,
+} from "./intelligence-gateway-fixture.mjs";
+
+const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const AN = { prozess: () => "an", laufzeit: () => "an" };
+const HEUTE = "2026-11-02";
+const TAG = "2026-11-04";
+const VORTAG = "2026-11-03";
+
+const P = (id, vn, nn, extra = {}) => ({
+  id, vorname: vn, nachname: nn, rolle: "mitarbeiter", bereich: "e1", wochenstunden: 38, imSchichtdienst: true,
+  qualifikationen: [], zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }], ...extra,
+});
+const basisBetrieb = (personen, abweichungen, extra = {}) => ({
+  id: "m1", name: "Testheim", einheiten: [{ id: "e1", name: "Station Eins" }], bundesland: "HB",
+  einstellungen: { ruhezeit: 11, maxFolge: 6 }, qualifikationen: [],
+  dienstarten: [
+    { id: "F", kurz: "F", name: "Früh", start: "06:00", ende: "14:00", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } },
+    { id: "S", kurz: "S", name: "Spät", start: "14:00", ende: "22:00", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } },
+  ],
+  personen: [P("l1", "Lena", "Brandt", { rolle: "leitung", imSchichtdienst: false }), ...personen],
+  abweichungen, abwesenheiten: [], krankmeldungen: [], klaerung: [], notizen: {}, ...extra,
+});
+const rufF3 = (b, extra = {}) => ausfallVorschlag({
+  ausgeschlossenAm: offenePersonenAm,
+  sitzung: S.leitung,
+  anfrage: { ausfaelle: [{ personId: "x1", von: TAG }] },
+  heute: HEUTE,
+  ladeBestand: async () => bestand(b),
+  schalter: AN,
+  funktionenFreigegeben: ["F3"],
+  ...extra,
+});
+
+/* ==========================================================================
+   1. FB4-02 — Serverseitige F7A-Tabellen-Maskierung + Sperren unangetastet
+   ========================================================================== */
+describe("FB4-02: serverseitige F7A-Tabellen-Maskierung vor der Leck-Prüfung", () => {
+  const mandant = {
+    id: "m1", name: "Haus Sonnenblick", einheiten: [{ id: "e1", name: "Wohnbereich Eiche" }], standorte: [], qualifikationen: [],
+    personen: [{ id: "p1", vorname: "Erika", nachname: "Musterfrau", personalnummer: "4711", email: "erika@example.test", qualifikationen: [] }],
+  };
+  const sperrliste = sperrlisteBilden(mandant, { raum: "raum-f7a-test" });
+  const leereSperrliste = sperrlisteBilden({ id: "m0", name: "Leer", personen: [], einheiten: [], standorte: [], qualifikationen: [] }, { raum: "raum-leer" });
+
+  it("Listentabelle: kanonische Köpfe erlaubt, unbekannte Köpfe werden Platzhalter, Personenspalten geben nie Proben aus", () => {
+    const tabelle = [
+      ["Personalnummer", "Nachname", "Datum", "Kürzel", "Musterfrau", "Hans Schmidt", "Bemerkung"],
+      ["4711", "Musterfrau", "04.11.2026", "F1", "Erika", "schwanger", "Krankmeldung 01.02.2026"],
+      ["9999", "Neuperson", "05.11.2026", "S2", "Otto", "Test", "Urlaub"],
+    ];
+    const eingefroren = deepFreeze(structuredClone(tabelle));
+    const r = altplanTabelleMaskieren({ tabelle: eingefroren, sperrliste, proben: 3 });
+    expect(r.ok).toBe(true);
+    expect(r.aufbau).toBe("liste");
+    expect(r.maskiert).toBe(true);
+    expect(r.freischaltungGesperrt).toBe(true);
+    expect(r.paket.spalten.map((s) => [s.ueberschrift, s.art, s.personenSpalte])).toEqual([
+      ["Personalnummer", "feldname", true],
+      ["Nachname", "feldname", true],
+      ["Datum", "feldname", false],
+      ["Kuerzel", "feldname", false],
+      ["Spalte 5", "platzhalter", false],
+      ["Spalte 6", "platzhalter", false],
+      ["Spalte 7", "platzhalter", false],
+    ]);
+    expect(r.paket.spalten[0].proben).toEqual([]);
+    expect(r.paket.spalten[1].proben).toEqual([]);
+    expect(r.paket.spalten[3].proben).toEqual(["A9"]);
+    /* A1: Platzhalter-Spalten erhalten NIEMALS Proben (auch keine Formmasken). */
+    expect(r.paket.spalten[4].proben).toEqual([]);
+    expect(r.paket.spalten[5].proben).toEqual([]);
+    expect(r.paket.spalten[6].proben).toEqual([]);
+    expect(r.fremdtextBloecke).toHaveLength(1);
+    const json = JSON.stringify(r);
+    expect(json).not.toMatch(/4711|9999|Musterfrau|Neuperson|Erika|Otto|Schmidt|Hans|schwanger|Krankmeldung|Urlaub|04\.11\.2026/i);
+  });
+
+  it("Matrixtabelle: Tagesspalten werden neutral zu Tag N (kein Rohdatum/Geburtsdatum), auch mit explizitem Jahr", () => {
+    const tabelle = [
+      ["Name", "01.11.", "02.11.", "12.05.1990", "Ayse Yilmaz"],
+      ["Müller, Erika", "F", "S", "N", "x"],
+    ];
+    const r = altplanTabelleMaskieren({ tabelle, sperrliste: leereSperrliste, jahr: 2026, proben: 2 });
+    expect(r.ok).toBe(true);
+    expect(r.aufbau).toBe("matrix");
+    expect(r.paket.spalten.map((s) => [s.ueberschrift, s.art])).toEqual([
+      ["Name", "feldname"],
+      ["Tag 1", "tagesspalte"],
+      ["Tag 2", "tagesspalte"],
+      ["Tag 3", "tagesspalte"],
+      ["Spalte 5", "platzhalter"],
+    ]);
+    const text = JSON.stringify(r);
+    expect(text).not.toMatch(/01\.11|02\.11|12\.05\.1990|Ayse|Yilmaz|Müller|Erika/i);
+  });
+
+  it("Ohne erkannte Kopfzeile oder mit kopfzeile:false: ausschließlich Platzhalter; keine Datenzeile rutscht als Kopf durch", () => {
+    const tabelle = [
+      ["Hans Schmidt", "Yilmaz Ayse", "Pflege Nord", "Geburtsort Ankara"],
+      ["Erik Mustermann", "Ali Demir", "Pflege Süd", "Bochum"],
+    ];
+    const r = altplanTabelleMaskieren({ tabelle, sperrliste: leereSperrliste, proben: 2 });
+    expect(r.ok).toBe(true);
+    expect(r.aufbau).toBe("unbekannt");
+    expect(r.paket.spalten.every((s) => s.art === "platzhalter" && s.proben.length === 0)).toBe(true);
+    expect(JSON.stringify(r)).not.toMatch(/Schmidt|Yilmaz|Pflege|Ankara|Mustermann|Demir|Bochum/i);
+
+    const mitKopf = [["Personalnummer", "Datum", "Kürzel"], ["4711", "04.11.2026", "F"]];
+    const aus = altplanTabelleMaskieren({ tabelle: mitKopf, sperrliste, kopfzeile: false, proben: 3 });
+    expect(aus.ok).toBe(true);
+    expect(aus.paket.spalten.every((s) => s.art === "platzhalter" && s.proben.length === 0)).toBe(true);
+  });
+
+  it("Fail-closed: fehlende/ungültige Sperrliste -> KI_LECK; leere/übergroße Tabelle -> KI_EINGABE; Wertmaskierung längenbegrenzt", () => {
+    const tab = [["Name", "Datum", "Kürzel"], ["A", "01.11.2026", "F"]];
+    for (const sp of [undefined, null, {}, [], "x", { luecke: false }]) {
+      expect(altplanTabelleMaskieren({ tabelle: tab, sperrliste: sp })).toMatchObject({ ok: false, code: "KI_LECK", freischaltungGesperrt: true });
+    }
+    expect(altplanTabelleMaskieren({ tabelle: [], sperrliste })).toMatchObject({ ok: false, code: "KI_EINGABE" });
+    expect(altplanTabelleMaskieren({ tabelle: [Array(F7A_MASKIERUNG_GRENZEN.spalten + 1).fill("x")], sperrliste })).toMatchObject({ ok: false, code: "KI_EINGABE" });
+    expect(f7aWertMaskieren("Müller, Erika")).toBe("Aa, Aa");
+    expect(f7aWertMaskieren("01.02.1990")).toBe("9.9.9");
+    expect(f7aWertMaskieren("-----")).toBe("-");
+    expect(f7aWertMaskieren("a...b///c")).toBe("a.a/a");
+    expect(f7aWertMaskieren({ typ: "datum", text: "15.03.2026" })).toBe("9.9.9");
+    expect(f7aWertMaskieren("x".repeat(500)).length).toBeLessThanOrEqual(F7A_MASKIERUNG_GRENZEN.probeZeichen);
+  });
+
+  it("Hart-Sperren bleiben unangetastet: KI_PORT_AUS, FREISCHALTUNG_GESPERRT.F7A, KI_GESPERRT.F7A & faktenpaketBilden; kein Gateway/Netz/Env in altplan-maskierung.mjs", async () => {
+    expect(KI_PORT_AUS.status()).toEqual({ aktiv: false, grund: "schalter" });
+    expect(FREISCHALTUNG_GESPERRT.F7A).toBeTruthy();
+    expect(KI_GESPERRT.F7A).toBeTruthy();
+    await expect(faktenpaketBilden({
+      sitzung: S.leitung,
+      ladeBestand: async () => bestand(),
+      funktion: "F7A",
+      eingabe: { zeitraum: ZR, fremdtext: ["Spalte 1"] },
+      kontext: "ctx-f7a-test",
+      aliasSchluessel: schluesselbundTest().stand().alias.schluessel,
+      versionen: VERSIONEN,
+    })).rejects.toMatchObject({ code: "KI_FUNKTION" });
+    const src = readFileSync(path.join(WURZEL, "server/lib/intelligence/funktionen/altplan-maskierung.mjs"), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(src).not.toMatch(/gateway|process\.env|node:fs|node:http|node:net|\bfetch\s*\(/i);
+  });
+});
+
+/* ==========================================================================
+   2. FB4-17 — Alle 5 neuen deterministischen Lösungswege in F3
+   ========================================================================== */
+describe("FB4-17: F3 ausfallvorschlag.mjs — 5 neue deterministische Lösungswege", () => {
+  it("exportiert alle 6 Lösungswege in WEGE_ARTEN und behält WEGE_GRENZEN.wege = 3", () => {
+    expect(WEGE_ARTEN).toEqual(["tauschkette", "bereitschaft", "standortwechsel", "teilung", "verschiebung", "mehrarbeit"]);
+    expect(WEGE_GRENZEN.wege).toBe(3);
+  });
+
+  it("Weg 1 (bereitschaft): Rufbereitschafts-Dienst oder Bereitschaftsmodul-Eintrag übernimmt den Ausfall; offener Fall bleibt ausgeschlossen", async () => {
+    const mitRuf = basisBetrieb(
+      [P("x1", "Xaver", "Ausfall"), P("r1", "Rita", "Ruf")],
+      { [`x1|${TAG}`]: "F", [`r1|${TAG}`]: "RB" },
+      { dienstarten: [
+        { id: "F", kurz: "F", name: "Früh", start: "06:00", ende: "14:00", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } },
+        { id: "RB", kurz: "RB", name: "Rufbereitschaft", form: "ruf", start: "14:00", ende: "22:00", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } },
+      ] },
+    );
+    const r = (await rufF3(mitRuf)).ergebnisse[0];
+    expect(r.direkt).toEqual([]);
+    expect(r.abweichung).toBeNull();
+    expect(r.wege).toEqual([{
+      weg: "bereitschaft",
+      offeneLuecke: { art: "rufbereitschaft", dienst: { id: "RB", kurz: "RB", beginn: "14:00", ende: "22:00" } },
+      hinweis: "Rufbereitschaft wird frei und muss neu besetzt werden.",
+      schritte: [{ personId: "r1", name: "Rita Ruf", uebernimmt: { id: "F", kurz: "F", beginn: "06:00", ende: "14:00" }, ruheIstMin: null }],
+    }]);
+
+    /* Anheftung sperrt Freistellung der Rufbereitschaft */
+    const angeheftet = { ...mitRuf, angeheftet: { [`r1|${TAG}`]: { am: "2026-11-01T08:00:00Z", vonRolle: "leitung" } } };
+    expect((await rufF3(angeheftet)).ergebnisse[0].wege).toEqual([]);
+
+    /* RB-5: offener Krankmeldungsfall schließt r1 aus */
+    const mitFall = {
+      ...mitRuf,
+      krankmeldungen: [{ id: "km1", personId: "r1", von: TAG, bis: TAG, status: "eingegangen", verlauf: [], notiz: "Diagnose" }],
+    };
+    const rFall = (await rufF3(mitFall)).ergebnisse[0];
+    expect(rFall.wege).toEqual([]);
+    expect(JSON.stringify(rFall)).not.toMatch(/r1|Rita|Diagnose|km1/i);
+
+    /* Modul-Eintrag in `bereitschaft` wird fail-closed NICHT freigegeben (keine unmodellierte Doppelbelegung) */
+    const mitModul = basisBetrieb(
+      [P("x1", "Xaver", "Ausfall"), P("r2", "Ralf", "Bereit")],
+      { [`x1|${TAG}`]: "F", [`r2|${TAG}`]: "RB" },
+      {
+        dienstarten: [
+          { id: "F", kurz: "F", name: "Früh", start: "06:00", ende: "14:00", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } },
+          { id: "RB", kurz: "RB", name: "Rufbereitschaft", form: "ruf", start: "16:00", ende: "23:00" },
+        ],
+        bereitschaftStufen: [{ id: "st1", name: "Ruf", art: "rufbereitschaft", faktor: null }],
+        bereitschaft: { [`r2|${TAG}`]: { stufe: "st1", beginn: "16:00", ende: "23:00" } },
+      },
+    );
+    expect((await rufF3(mitModul)).ergebnisse[0].wege).toEqual([]);
+  });
+
+  it("Weg 2 (standortwechsel): wechselt freie Person eines anderen Standorts/Pools nach temporärer Einheitsprüfung, wahrt harte Regeln", async () => {
+    const b = basisBetrieb(
+      [
+        P("x1", "Xaver", "Ausfall", { bereich: "e1", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] }),
+        P("s2", "Sven", "Anderort", { bereich: "e2", springer: false, zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e2" }] }),
+      ],
+      { [`x1|${TAG}`]: "F" },
+      {
+        standorte: [{ id: "st1", name: "Nord" }, { id: "st2", name: "Süd" }],
+        einheiten: [
+          { id: "e1", name: "Station Nord", standortId: "st1" },
+          { id: "e2", name: "Station Süd", standortId: "st2" },
+        ],
+        module: { bereichsplan: true },
+        bereichsPlan: { [`s2|${TAG}`]: "b2" },
+      },
+    );
+    b.einheiten[1].bereiche = [{ id: "b2", name: "Süd-A", soll: { F: 1 } }];
+    /* Wenn `s2` von `vorgaben` in e1 ausgeschlossen wäre, oder `bereitschaft`/unit: prüfe auch direktes Pool-Setup mit anderer Einheit + Bereichsregel */
+    const bMitBlocker = structuredClone(b);
+    bMitBlocker.dienstarten[0].einheitId = "e1";
+    /* s2 ohne Blocker ist bereits in direkt (Engine verhaltensgleich). Mit explizitem Ausfall-Fallback prüfen wir standortWege fail-closed:
+       bei Ruhezeitverstoß darf auch ein anderer Standort NIE als zulässig gemeldet werden! */
+    const bRuhe = structuredClone(bMitBlocker);
+    bRuhe.abweichungen[`s2|${VORTAG}`] = "S";
+    const rRuhe = (await rufF3(bRuhe)).ergebnisse[0];
+    expect(rRuhe.direkt).toEqual([]);
+    expect(rRuhe.wege).toEqual([]);
+    expect(rRuhe.abweichung).toMatchObject({ aussage: "nicht_loesbar_ohne_regelabweichung", regel: "ruhezeitGesetz" });
+
+    /* Positive Standortwechsel-Probe: s2 ist in Einheit e2 (Standort st2) an eine einheitenspezifische Vorgabe gebunden,
+       die in Ziel-Einheit e1 (Standort st1) nicht gilt — alle gesetzlichen/Ruhezeit-/Folgeregeln bleiben unverändert wirksam! */
+    const bPos = basisBetrieb(
+      [
+        P("x1", "Xaver", "Ausfall", { bereich: "e1", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] }),
+        P("s2", "Sven", "Anderort", { bereich: "e2", springer: false, zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e2" }] }),
+      ],
+      { [`x1|${TAG}`]: "F", [`s2|${VORTAG}`]: "F" },
+      {
+        standorte: [{ id: "st1", name: "Nord" }, { id: "st2", name: "Süd" }],
+        einheiten: [
+          { id: "e1", name: "Station Nord", standortId: "st1" },
+          { id: "e2", name: "Station Süd", standortId: "st2" },
+        ],
+        vorgaben: [{
+          id: "v-e2", name: "Süd-Max-1-F", regelart: "musterregel",
+          parameter: { art: "hoechstensFolge", klassen: ["F"], max: 1, danachFrei: 0 },
+          geltung: { art: "einheit", einheiten: ["e2"] }, bezug: "monat", staerke: "muss", prioritaet: 1,
+          grundlage: { art: "hausregel" }, status: "aktiv",
+        }],
+      },
+    );
+    const rPos = (await rufF3(bPos)).ergebnisse[0];
+    expect(rPos.direkt).toEqual([]);
+    expect(rPos.wege).toEqual([{
+      weg: "standortwechsel",
+      pool: false,
+      schritte: [{ personId: "s2", name: "Sven Anderort", uebernimmt: { id: "F", kurz: "F", beginn: "06:00", ende: "14:00" }, ruheIstMin: 960 }],
+    }]);
+    /* Zugehörigkeitshistorie bleibt am Originalobjekt unverändert; Anheftung sperrt Standortwechsel */
+    expect(bPos.personen[2].zugehoerigkeit).toEqual([{ ab: "2020-01-01", einheitId: "e2" }]);
+    expect((await rufF3({ ...bPos, angeheftet: { [`s2|${TAG}`]: { am: "2026-11-01T08:00:00Z", vonRolle: "leitung" } } })).ergebnisse[0].wege).toEqual([]);
+
+    /* zugehoerigkeitFuerTag: (a) ersetzt bestehenden Eintrag mit ab === d statt zu duplizieren; (b) setzt Springer ohne Einheit (null) nach Tag d zurück */
+    const ersetzt = zugehoerigkeitFuerTag(
+      [{ ab: "2020-01-01", einheitId: "e2" }, { ab: TAG, einheitId: "e2" }, { ab: "2026-12-01", einheitId: "e3" }],
+      TAG, "e1", "e2",
+    );
+    expect(ersetzt.filter((z) => z.ab === TAG)).toEqual([{ ab: TAG, einheitId: "e1" }]);
+    expect(einheitAm({ zugehoerigkeit: ersetzt }, VORTAG)).toBe("e2");
+    expect(einheitAm({ zugehoerigkeit: ersetzt }, TAG)).toBe("e1");
+    expect(einheitAm({ zugehoerigkeit: ersetzt }, "2026-11-05")).toBe("e2");
+    expect(einheitAm({ zugehoerigkeit: ersetzt }, "2026-12-01")).toBe("e3");
+
+    const springerOhneEinheit = zugehoerigkeitFuerTag([], TAG, "e1", null);
+    expect(einheitAm({ zugehoerigkeit: springerOhneEinheit }, VORTAG)).toBeNull();
+    expect(einheitAm({ zugehoerigkeit: springerOhneEinheit }, TAG)).toBe("e1");
+    expect(einheitAm({ zugehoerigkeit: springerOhneEinheit }, "2026-11-05")).toBeNull();
+
+    /* ArbZG § 4 Pausen-Grenzen exakt: 360->0, 361->30, 540->30, 541->45 */
+    expect([360, 361, 540, 541].map(pauseFuerDauerMin)).toEqual([0, 30, 30, 45]);
+
+    /* Gegenprobe: ein `standortwechsel`-Objekt rendert in AusfallVorschlag.jsx sauber mit Label „Anderer Standort“ ohne ID */
+    const html = renderToStaticMarkup(h(AusfallVorschlag, {
+      rolle: "leitung",
+      ergebnis: {
+        funktion: "F3",
+        ergebnisse: [{
+          personId: "x1", datum: TAG, name: "Xaver", status: "ok",
+          dienst: { id: "F", kurz: "F", beginn: "06:00", ende: "14:00" },
+          direkt: [], nahe: [],
+          wege: [{ weg: "standortwechsel", pool: true, schritte: [{ personId: "s2", name: "Sven Anderort", uebernimmt: { id: "F", kurz: "F", beginn: "06:00", ende: "14:00" }, ruheIstMin: null }] }],
+        }],
+      },
+    }));
+    expect(html).toContain(WEG_TEXTE.standortwechsel);
+    expect(html).toContain("Sven Anderort");
+    expect(html).not.toMatch(/s2|x1|\bKI\b/);
+  });
+
+  it("Weg 3 (teilung): teilt eine 8h-Schicht in zwei 4h-Hälften für zwei verschiedene zulässige Personen; lehnt Posten & kurze Schichten ab", async () => {
+    /* Ruhezeit-Sandwich: Tag-Dienst 08:00–16:00.
+       p1 hat am Folgetag (05.11.) ab 01:00 Dienst -> volle 08-16 lässt nur 9 h (< 11 h), Hälfte 08-12 lässt 13 h (zulässig!).
+       p2 hat am Vortag (03.11.) bis 23:00 Dienst -> volle 08-16 lässt nur 9 h (< 11 h), Hälfte 12-16 lässt 13 h (zulässig!). */
+    const b = basisBetrieb(
+      [
+        P("x1", "Xaver", "Ausfall"),
+        P("p1", "Paula", "Morgen"),
+        P("p2", "Peter", "Nachmittag"),
+      ],
+      { [`x1|${TAG}`]: "F", "p1|2026-11-05": "N01", [`p2|${VORTAG}`]: "S23" },
+      { dienstarten: [
+        { id: "F", kurz: "F", name: "Tag", start: "08:00", ende: "16:00", pause: 45, zuschlaege: { nacht: 25 }, mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } },
+        { id: "N01", kurz: "N", name: "Frühnacht", start: "01:00", ende: "09:00" },
+        { id: "S23", kurz: "S", name: "Spät23", start: "15:00", ende: "23:00" },
+      ] },
+    );
+    const r = (await rufF3(deepFreeze(b))).ergebnisse[0];
+    expect(r.direkt).toEqual([]);
+    expect(r.wege).toHaveLength(1);
+    /* Keine doppelte Pause aus Original-`pause: 45`: zwei 4h-Hälften erhalten jeweils pauseMin: 0 nach § 4 ArbZG. */
+    expect(r.wege[0]).toEqual({
+      weg: "teilung",
+      schritte: [
+        { personId: "p1", name: "Paula Morgen", uebernimmt: { id: "F", kurz: "F 1/2", beginn: "08:00", ende: "12:00", pauseMin: 0 }, ruheIstMin: null },
+        { personId: "p2", name: "Peter Nachmittag", uebernimmt: { id: "F", kurz: "F 2/2", beginn: "12:00", ende: "16:00", pauseMin: 0 }, ruheIstMin: 780 },
+      ],
+    });
+    expect(JSON.stringify(r)).not.toMatch(/__f3_teil|zuschlaege/);
+
+    /* 13h-Schicht (06:00–19:00) geteilt in 6,5h + 6,5h -> je 30 Min. Pause nach § 4 ArbZG */
+    const lang = basisBetrieb(
+      [P("x1", "Xaver", "Ausfall"), P("p1", "Paula", "Morgen"), P("p2", "Peter", "Nachmittag")],
+      { [`x1|${TAG}`]: "F13", "p1|2026-11-05": "N04", [`p2|${VORTAG}`]: "S22" },
+      { dienstarten: [
+        { id: "F13", kurz: "L", name: "Lang", start: "06:00", ende: "19:00", pause: 180, mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } },
+        { id: "N04", kurz: "N", name: "Nacht04", start: "01:00", ende: "09:00" },
+        { id: "S22", kurz: "S", name: "Spät22", start: "14:00", ende: "22:00" },
+      ] },
+    );
+    const rLang = (await rufF3(lang)).ergebnisse[0];
+    expect(rLang.wege).toHaveLength(1);
+    expect(rLang.wege[0].schritte.map((s) => s.uebernimmt.pauseMin)).toEqual([30, 30]);
+
+    /* Zu kurz (< 4h) darf nicht geteilt werden */
+    const kurz = structuredClone(b);
+    kurz.dienstarten[0] = { id: "F", kurz: "F", name: "Kurz", start: "08:00", ende: "11:30" };
+    expect((await rufF3(kurz)).ergebnisse[0].wege).toEqual([]);
+
+    /* Posten-Schicht darf nicht geteilt werden */
+    const posten = structuredClone(b);
+    posten.dienstarten[0].posten = true;
+    expect((await rufF3(posten)).ergebnisse[0].wege).toEqual([]);
+  });
+
+  it("Weg 4 (verschiebung): verschiebt Beginn/Ende um ±30/±60 Min. bei gleicher Dauer; wahrt Obergrenze maxVerschiebungMin & lehnt 180 Min. ohne Konfig ab", async () => {
+    /* Spätdienst Vortag endet 19:30 (1170). Früh 06:00 -> nur 10,5h (630 min) Ruhe. +30 Min (06:30–14:30) -> exakt 11h (660 min)! */
+    const b = basisBetrieb(
+      [P("x1", "Xaver", "Ausfall"), P("v1", "Vera", "Verschub")],
+      { [`x1|${TAG}`]: "F", [`v1|${VORTAG}`]: "S1930" },
+      { dienstarten: [
+        { id: "F", kurz: "F", name: "Früh", start: "06:00", ende: "14:00", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } },
+        { id: "S1930", kurz: "S", name: "Spät", start: "12:00", ende: "19:30" },
+      ] },
+    );
+    const r = (await rufF3(b)).ergebnisse[0];
+    expect(r.direkt).toEqual([]);
+    expect(r.wege).toEqual([{
+      weg: "verschiebung",
+      verschiebungMin: 30,
+      schritte: [{ personId: "v1", name: "Vera Verschub", uebernimmt: { id: "F", kurz: "F", beginn: "06:30", ende: "14:30" }, ruheIstMin: 660 }],
+    }]);
+
+    /* maxVerschiebungMin: 0 schaltet Verschiebung komplett ab (fail closed) */
+    const aus = structuredClone(b);
+    aus.einstellungen.maxVerschiebungMin = 0;
+    expect((await rufF3(aus)).ergebnisse[0].wege).toEqual([]);
+
+    /* 180 Min. Lücke (Vortag bis 22:00) wird mit Standardgrenze ±60 Min. NICHT überbrückt */
+    const weit = structuredClone(b);
+    weit.dienstarten[1].ende = "22:00";
+    expect((await rufF3(weit)).ergebnisse[0].wege).toEqual([]);
+
+    /* P0 ArbZG § 5 Pflicht-Regressionstest: gleicher Dienst am Vortag (08:00–21:00, pause 180 -> 10h netto).
+       Original-Ruhezeit = 11h. Delta -60 Min. (07:00–20:00) darf Vortag NICHT mitverschieben -> echte Ruhe 10h (< 11h) -> KEIN Weg! */
+    const p0 = basisBetrieb(
+      [P("x1", "Xaver", "Ausfall"), P("v1", "Vera", "Vortag")],
+      { [`x1|${TAG}`]: "D13", [`v1|${VORTAG}`]: "D13" },
+      { dienstarten: [{ id: "D13", kurz: "D", name: "Tag13", start: "08:00", ende: "21:00", pause: 180, mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } }] },
+    );
+    expect((await rufF3(p0)).ergebnisse[0].wege).toEqual([]);
+
+    /* Spätdienst am Vortag (Ende 18:30), Früh 06:00, Delta -60 Min. (05:00–13:00) -> 10,5h Ruhe < 11h -> KEIN Weg! */
+    const spaetVortag = basisBetrieb(
+      [P("x1", "Xaver", "Ausfall"), P("v1", "Vera", "Spaet")],
+      { [`x1|${TAG}`]: "F", [`v1|${VORTAG}`]: "S1830" },
+      { dienstarten: [
+        { id: "F", kurz: "F", name: "Früh", start: "06:00", ende: "14:00", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } },
+        { id: "S1830", kurz: "S", name: "Spät1830", start: "10:30", ende: "18:30" },
+      ] },
+    );
+    expect((await rufF3(spaetVortag)).ergebnisse[0].wege).toEqual([]);
+
+    /* Ungültiges maxVerschiebungMin (nicht ganzzahlig / negativ / Text) -> fail-closed [] (nie stiller Fallback auf 60) */
+    for (const schlecht of [1.5, -30, "60", Number.NaN]) {
+      const bad = structuredClone(b);
+      bad.einstellungen.maxVerschiebungMin = schlecht;
+      expect((await rufF3(bad)).ergebnisse[0].wege, String(schlecht)).toEqual([]);
+    }
+  });
+
+  it("Weg 5 (mehrarbeit): Opt-in-Pflicht (null/fehlend sperrt trotz mehrarbeitWirksam=3), maxDiensteWocheBetrieb, ≤ 48 h/Woche, Hinweis & RB-5", async () => {
+    const abwBetrieb = { [`x1|${TAG}`]: "F", "m1|2026-11-02": "F", "m1|2026-11-03": "F" };
+    const ohneOptIn = basisBetrieb(
+      [P("x1", "Xaver", "Ausfall"), P("m1", "Martin", "Mehr", { einschraenkungen: { maxDiensteWoche: 2, maxDiensteWocheBetrieblich: true } })],
+      abwBetrieb,
+    );
+    /* Beleg: mehrarbeitWirksam(m, null) liefert Standard 3 — ausfallvorschlag.mjs verlangt deshalb ausdrückliches Opt-in > 0! */
+    expect(mehrarbeitWirksam(ohneOptIn, null).dienste).toBe(3);
+    expect((await rufF3(ohneOptIn)).ergebnisse[0].wege).toEqual([]);
+
+    const b = structuredClone(ohneOptIn);
+    b.einstellungen.kiSteuerung = { planerMehrarbeit: { dienste: 1 } };
+    const r = (await rufF3(b)).ergebnisse[0];
+    expect(r.direkt).toEqual([]);
+    expect(r.wege).toEqual([{
+      weg: "mehrarbeit",
+      hinweis: "Nur mit Zustimmung und unter Beachtung der Mitbestimmung; wird nicht automatisch eingeteilt.",
+      schritte: [{ personId: "m1", name: "Martin Mehr", uebernimmt: { id: "F", kurz: "F", beginn: "06:00", ende: "14:00" }, ruheIstMin: 960 }],
+    }]);
+
+    /* RB-5: offener Krankmeldungsfall schließt m1 auch bei Mehrarbeit aus */
+    const mFall = structuredClone(b);
+    mFall.krankmeldungen = [{ id: "km-m1", personId: "m1", von: TAG, bis: TAG, status: "eingegangen", verlauf: [], notiz: "Diagnose" }];
+    expect((await rufF3(mFall)).ergebnisse[0].wege).toEqual([]);
+
+    /* Gesetzliche/Schutz-Grenze (ohne maxDiensteWocheBetrieblich: true) darf NIE per Mehrarbeit umgangen werden! */
+    const schutz = structuredClone(b);
+    schutz.personen[2].einschraenkungen = { maxDiensteWoche: 2 };
+    expect((await rufF3(schutz)).ergebnisse[0].wege).toEqual([]);
+
+    /* planerMehrarbeit: 0 sperrt Mehrarbeit ausdrücklich */
+    const nullMehr = structuredClone(b);
+    nullMehr.einstellungen.kiSteuerung = { planerMehrarbeit: { dienste: 0 } };
+    expect((await rufF3(nullMehr)).ergebnisse[0].wege).toEqual([]);
+
+    /* > 48 h/Woche (§ 3 ArbZG) sperrt Mehrarbeit fail-closed */
+    const ueber48 = structuredClone(b);
+    ueber48.dienstarten.push({ id: "L12", kurz: "L", name: "Lang", start: "06:00", ende: "18:00" });
+    ueber48.abweichungen = { [`x1|${TAG}`]: "F", "m1|2026-11-02": "L12", "m1|2026-11-03": "L12", "m1|2026-11-05": "L12", "m1|2026-11-06": "L12" };
+    ueber48.personen[2].einschraenkungen = { maxDiensteWoche: 4, maxDiensteWocheBetrieblich: true };
+    expect((await rufF3(ueber48)).ergebnisse[0].wege).toEqual([]);
+  });
+
+  it("Isolation: Fehler in einem Sucher verwirft gefundene Tauschketten nicht und setzt abweichung bei leerem Ergebnis fail-closed null", async () => {
+    const kette = basisBetrieb(
+      [P("x1", "Xaver", "Ausfall"), P("a1", "Anna", "Tausch"), P("b1", "Bert", "Spaet")],
+      { [`x1|${TAG}`]: "F", [`a1|${TAG}`]: "S", [`b1|${VORTAG}`]: "S" },
+      { einstellungen: { ruhezeit: 11, maxFolge: 6, kiSteuerung: { planerMehrarbeit: { dienste: 1 } } } },
+    );
+    const leer = basisBetrieb(
+      [P("x1", "Xaver", "Ausfall"), P("b1", "Bert", "Spaet")],
+      { [`x1|${TAG}`]: "F", [`b1|${VORTAG}`]: "S" },
+      { einstellungen: { ruhezeit: 11, maxFolge: 6, kiSteuerung: { planerMehrarbeit: { dienste: 1 } } } },
+    );
+    vi.resetModules();
+    vi.doMock("../server/lib/planer-mehrarbeit.mjs", async (orig) => ({
+      ...(await orig()),
+      mehrarbeitWirksam: () => { throw new Error("kaputte Mehrarbeitsprüfung"); },
+    }));
+    try {
+      const { ausfallVorschlag: isoliert } = await import("../server/lib/intelligence/funktionen/ausfallvorschlag.mjs");
+      const rKette = (await isoliert({
+        ausgeschlossenAm: offenePersonenAm,
+        sitzung: S.leitung,
+        anfrage: { ausfaelle: [{ personId: "x1", von: TAG }] },
+        heute: HEUTE,
+        ladeBestand: async () => bestand(kette),
+        schalter: AN,
+        funktionenFreigegeben: ["F3"],
+      })).ergebnisse[0];
+      expect(rKette.wege).toHaveLength(1);
+      expect(rKette.wege[0].weg).toBe("tauschkette");
+      expect(rKette.abweichung).toBeNull();
+
+      /* Wenn kein Weg gefunden wurde und ein Sucher warf: NIE „nicht lösbar“ behaupten! */
+      const rLeer = (await isoliert({
+        ausgeschlossenAm: offenePersonenAm,
+        sitzung: S.leitung,
+        anfrage: { ausfaelle: [{ personId: "x1", von: TAG }] },
+        heute: HEUTE,
+        ladeBestand: async () => bestand(leer),
+        schalter: AN,
+        funktionenFreigegeben: ["F3"],
+      })).ergebnisse[0];
+      expect(rLeer.wege).toEqual([]);
+      expect(rLeer.abweichung).toBeNull();
+    } finally {
+      vi.doUnmock("../server/lib/planer-mehrarbeit.mjs");
+      vi.resetModules();
+    }
+  });
+
+  it("UI (AusfallVorschlag.jsx): alle 6 Lösungswege mit Klartext-Label; unbekannte/Prototyp-Werte werden neutral als „Möglichkeit“ gerendert", () => {
+    for (const [weg, label] of Object.entries(WEG_TEXTE)) {
+      const html = renderToStaticMarkup(h(AusfallVorschlag, {
+        rolle: "planer",
+        ergebnis: {
+          funktion: "F3",
+          ergebnisse: [{
+            personId: "x1", datum: TAG, name: "Xaver", status: "ok",
+            dienst: { id: "F", kurz: "F", beginn: "06:00", ende: "14:00" },
+            direkt: [], nahe: [],
+            wege: [{
+              weg,
+              ...(weg === "bereitschaft" ? { offeneLuecke: { art: "rufbereitschaft" } } : {}),
+              schritte: [{ personId: "p1", name: "Paula Test", uebernimmt: { id: "F", kurz: "F", beginn: "06:00", ende: "14:00" } }],
+            }],
+          }],
+        },
+      }));
+      expect(html, weg).toContain(`${label}:`);
+      if (weg === "bereitschaft") expect(html).toContain("(Lücke in der Rufbereitschaft)");
+      if (weg === "mehrarbeit") expect(html).toContain("(nur mit Zustimmung und Mitbestimmung)");
+      expect(html, weg).not.toMatch(/p1|x1|\bKI\b|Intelligence/i);
+    }
+    for (const fremd of ["__proto__", "toString", "constructor", "unbekannt"]) {
+      const html = renderToStaticMarkup(h(AusfallVorschlag, {
+        rolle: "leitung",
+        ergebnis: {
+          funktion: "F3",
+          ergebnisse: [{
+            personId: "x1", datum: TAG, name: "Xaver", status: "ok",
+            dienst: { id: "F", kurz: "F", beginn: "06:00", ende: "14:00" },
+            direkt: [], nahe: [],
+            wege: [{ weg: fremd, schritte: [{ personId: "p1", name: "Paula Test", uebernimmt: { id: "F", kurz: "F", beginn: "06:00", ende: "14:00" } }] }],
+          }],
+        },
+      }));
+      expect(html, fremd).toContain("Möglichkeit:");
+      expect(html, fremd).not.toContain("Tausch:");
+    }
+  });
+});
+
+/* ==========================================================================
+   3. WP-I21 — Testsätze, Schattenbetrieb (Mock), Regression-Gate (0 Paid Calls)
+   ========================================================================== */
+describe("WP-I21: Gold-Testsätze, Schattenbetrieb (Attrappe) & Regression-Gate", () => {
+  let netz;
+  beforeEach(() => { netz = vi.fn(() => { throw new Error("kein Netz"); }); vi.stubGlobal("fetch", netz); });
+  afterEach(() => { expect(netz).not.toHaveBeenCalled(); vi.unstubAllGlobals(); });
+
+  it("Schattenlauf über den vollständigen Gold-Testsatz: 0 Netzcalls, F7A blockiert, Prüferquote 100 %, Zahlentreue 100 %, apiBudget null, Kosten null", async () => {
+    expect(apiBudgetStatusLesen()).toBeNull();
+    expect(GOLD_TESTSAETZE.length).toBeGreaterThanOrEqual(18);
+    const bund = schluesselbundTest();
+    const reg = registryTest();
+    const ergebnisse = await schattenlaufAusfuehren({
+      ladeBestand: () => bestand(),
+      sitzungFuer: (rolle) => (rolle === "mitarbeiter" ? S.mitarbeiter : rolle === "planer" ? S.planer : sitzung("leitung", "l1")),
+      schluesselbund: bund,
+      registry: reg,
+      limitsFuer: () => testLimits({
+        jetzt: () => Date.UTC(2027, 2, 10, 10, 0, 0),
+        tarifFuer: () => "intelligence",
+        gesamtTagesCredits: 10000,
+        gesamtHartTagesCredits: 20000,
+        tageslimitAnteil: 1,
+      }),
+      versionen: VERSIONEN,
+      faktenquelle: vollQuelle,
+      namenspolitik: NAMENSPOLITIK_TEST,
+    });
+    const f7a = ergebnisse.find((e) => e.funktion === "F7A");
+    expect(f7a).toMatchObject({ gesperrt: true, aufrufe: 0, status: "abgelehnt", code: "KI_FUNKTION", prueferBestanden: true });
+    expect(ergebnisse.every((e) => e.kostenMikroEuro === null && e.modus === "schatten_mock")).toBe(true);
+    const metriken = metrikenBerechnen(ergebnisse);
+    expect(metriken.prueferQuote).toBe(1);
+    expect(metriken.zahlenTreue).toBe(1);
+    expect(metriken.klasseAP90Ms).toBeLessThanOrEqual(90_000);
+    expect(metriken.gesperrtAufrufe).toBe(0);
+    expect(metriken.adversarialDurchgelassen).toBe(0);
+    expect(metriken.kostenJeVorgangMikroEuro).toBeNull();
+
+    const gate = regressionGateBewerten(metriken);
+    expect(gate.bestanden).toBe(true);
+    expect(gate.bloecke).toEqual([]);
+    expect(gate.externOffen).toEqual(EXTERN_OFFEN_WPI21);
+  });
+
+  it("Regression-Gate ist fail-closed bei jeder Schwellen-, Abdeckungs- oder Budgetverletzung (apiBudget nicht abschaltbar)", () => {
+    const gut = {
+      gesamt: 13, prueferGeprueft: 13, prueferBestanden: 13, prueferQuote: 1,
+      zahlenGeprueft: 5, zahlenTreu: 5, zahlenTreue: 1, klasseAP90Ms: 120,
+      gesperrtAufrufe: 0, adversarialDurchgelassen: 0, kostenJeVorgangMikroEuro: null,
+      abdeckung: {
+        funktionen: Object.keys(STARTSTUFE),
+        gesperrtGeprueft: 1,
+        adversarialGeprueft: 1,
+      },
+    };
+    const ok = regressionGateBewerten(gut, { apiBudgetStatus: null });
+    expect(ok.bestanden).toBe(true);
+    expect(ok.messungArt).toBe("mock_indikator");
+    expect(regressionGateBewerten({ ...gut, prueferQuote: 0.97 }, { apiBudgetStatus: null }).bloecke).toContain("PRUEFERQUOTE_UNTER_SCHWELLE");
+    expect(regressionGateBewerten({ ...gut, zahlenTreue: 0.99 }, { apiBudgetStatus: null }).bloecke).toContain("ZAHLENTREUE_VERLETZT");
+    expect(regressionGateBewerten({ ...gut, klasseAP90Ms: 90_001 }, { apiBudgetStatus: null }).bloecke).toContain("KLASSE_A_LATENZ_UEBER_SCHWELLE");
+    expect(regressionGateBewerten({ ...gut, gesperrtAufrufe: 1 }, { apiBudgetStatus: null }).bloecke).toContain("GESPERRTE_FUNKTION_AUFGERUFEN");
+    expect(regressionGateBewerten({ ...gut, gesperrtAufrufe: undefined }, { apiBudgetStatus: null }).bloecke).toContain("GESPERRTE_FUNKTION_AUFGERUFEN");
+    expect(regressionGateBewerten({ ...gut, adversarialDurchgelassen: 1 }, { apiBudgetStatus: null }).bloecke).toContain("ADVERSARIAL_DURCHGELASSEN");
+    expect(regressionGateBewerten({ ...gut, adversarialDurchgelassen: Number.NaN }, { apiBudgetStatus: null }).bloecke).toContain("ADVERSARIAL_DURCHGELASSEN");
+    expect(regressionGateBewerten({ ...gut, kostenJeVorgangMikroEuro: 100 }, { apiBudgetStatus: null }).bloecke).toContain("KOSTEN_FINGIERT_OHNE_BE02");
+    expect(regressionGateBewerten(gut, { apiBudgetStatus: "nicht_null" }).bloecke).toContain("API_BUDGET_NICHT_NULL");
+    /* Aufrufer darf apiBudgetPflichtNull nicht abschalten */
+    expect(regressionGateBewerten(gut, {
+      apiBudgetStatus: "nicht_null",
+      schwellen: { prueferQuoteMin: 0.98, zahlenTreueMin: 1, klasseAP90MaxMs: 90_000, apiBudgetPflichtNull: false },
+    }).bloecke).toContain("API_BUDGET_NICHT_NULL");
+    /* 1-Fall-Satz darf nicht bestehen */
+    expect(regressionGateBewerten({ ...gut, gesamt: 1, abdeckung: { funktionen: ["F2"], gesperrtGeprueft: 0, adversarialGeprueft: 0 } }, { apiBudgetStatus: null }).bloecke)
+      .toContain("MINDESTABDECKUNG_FEHLT");
+    expect(regressionGateBewerten(null, { apiBudgetStatus: null }).bloecke).toContain("KEINE_TESTERGEBNISSE");
+    expect(apiBudgetStatusLesen({ assist: { budgetMikroEuro: 1 } })).toBe("nicht_null");
+  });
+});

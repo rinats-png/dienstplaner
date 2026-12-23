@@ -26,6 +26,7 @@ const SYN = Object.freeze({
   beginn: ["beginn", "von", "start", "dienstbeginn"],
   ende: ["ende", "bis", "dienstende"],
 });
+export const ALTPLAN_SYN = SYN;
 const PERSONENFELDER = ["personalnummer", "vorname", "nachname", "name"];
 const TAG_OHNE_JAHR = /^(\d{1,2})\.(\d{1,2})\.$/;
 const nichtErkannt = (grund) => ({ status: "nicht_erkannt", grund });
