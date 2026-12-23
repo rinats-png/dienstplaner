@@ -38,7 +38,8 @@ import {
 import { rechnungenPruefen, RECHNUNG_CODE } from "../server/lib/rechnungsausgang.mjs";
 import { rabatteAufPostenAnwenden } from "../server/funktionen/rabatte.mjs";
 import * as SP from "../src/speicher.js";
-import { aktionenBetreiber, vorschauRumpfFuer } from "../src/app/aktionen/betreiber.js";
+import { aktionenBetreiber } from "../src/app/aktionen/betreiber.js";
+import { vorschauRumpfFuer } from "../src/lib/vorschau-rumpf.js";
 import { PreisversionSteuerung } from "../src/ansichten/betreiberdetail.jsx";
 
 const JETZT = "2027-03-10T10:00:00.000Z";

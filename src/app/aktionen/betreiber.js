@@ -1,64 +1,26 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { heute } from "../../lib/datum.js";
-import { stat, baueRechnung, preisAnteilig, rechnungPDF, rechnungHTML } from "../../lib/fachlogik.js";
+import { stat, baueRechnung, rechnungPDF, rechnungHTML } from "../../lib/fachlogik.js";
 import { baueAusAnlage, anlageRuhezeitFehler } from "../../lib/mandant-anlage.js";
 import { mehrzahl } from "../../lib/rollen.js";
 import { pilotSetzen, pilotModusSetzen, paketTag, zustimmungErfassen, grundlageErfassen, paketSchalten, grundEntziehen, paketKuendigungEntfernen, inklusivPaketEntfernen } from "../../paketlogik.js";
 import { paketVon } from "../../stufen.js";
 import * as SP from "../../speicher.js";
 import { loeschFrage } from "../../lib/raumloeschfrage.js";
-import { gestaltung, rechnungFaellig } from "../../preisgestaltung.js";
+import { rechnungFaellig } from "../../preisgestaltung.js";
+import { vorschauRumpfFuer } from "../../lib/vorschau-rumpf.js";
 import {
-  postenAusPreisRechnung,
-  basisKonditionenAusPreis,
-  abgeschlosseneMonateFuerMandant,
   istNullEuroRechnung,
 } from "../../../server/lib/rabatt-abrechnung.mjs";
 import { eur } from "../../lib/format.js";
 import { tagGueltig, paketKuendigung, paketGekuendigtZum, folgemonatsanfang } from "../../../server/lib/paketstand.mjs";
-import { istHistorischePreisversion } from "../../../server/lib/preise.mjs";
 import { lade } from "../../lib/download.js";
 import { eingabeDialog, mitBestaetigung, mitEingabe } from "../../ui/rueckfrage.jsx";
 
 /* Doppelklick: je Datenraum läuft höchstens eine Löschung, je Rechnung/Lauf höchstens eine Erstellung. */
 const loeschtGerade = new Set();
 const rechnungLaeuft = new Set();
-
-const PILOT_D07_FREI_RECHNUNGSARTEN = new Set(["grundtarif", "planer", "betriebsleiter", "standort", "paket", "intelligence"]);
-
-export function vorschauRumpfFuer(s, m, monat, optionen = {}) {
-  const p = preisAnteilig(s, m, monat, optionen);
-  const g = p.gestaltung || {};
-  const sonderpreis = g.herkunft === "sonderpreis" ? gestaltung(m).sonderpreis : null;
-  const freiDurchOverride = g.herkunft === "kunden_override"
-    && Boolean(p.rechnung && (p.rechnung.kostenlosesKonto || p.rechnung.freimonatAngewendet));
-  /* § 11 D-07: Pilotfreie Posten (ab 2026-12-21) und freiDurchOverride nicht in die Server-Rabattvorschau geben,
-     damit extRabatt.endsummeEuro centgenau zu baueRechnung() und server/lib/rechnungsausgang.mjs passt. */
-  if (freiDurchOverride) {
-    return {
-      mandantId: m.id,
-      abrechnungsMonat: monat,
-      posten: [],
-      basisKonditionen: [],
-      abgeschlosseneMonate: abgeschlosseneMonateFuerMandant(s.rechnungen, m.id),
-    };
-  }
-  const pilotD07 = !istHistorischePreisversion(p.preisversion) && Boolean(p.pilot);
-  const pilotTarif = pilotD07 && g.herkunft !== "sonderpreis" && g.herkunft !== "kunden_override";
-  const postenRoh = postenAusPreisRechnung(p.rechnung, { anteil: p.anteil, sonderpreis });
-  const posten = pilotD07
-    ? postenRoh.filter((z) => !z || (z.art !== "intelligence" && (!pilotTarif || !PILOT_D07_FREI_RECHNUNGSARTEN.has(z.art))))
-    : postenRoh;
-  return {
-    mandantId: m.id,
-    abrechnungsMonat: monat,
-    ...(p.preisversion ? { preisversion: p.preisversion } : {}),
-    posten,
-    basisKonditionen: pilotTarif && posten.length === 0 ? [] : basisKonditionenAusPreis(p, monat),
-    abgeschlosseneMonate: abgeschlosseneMonateFuerMandant(s.rechnungen, m.id),
-  };
-}
 
 /* Bestandsrechnungen (altes Format YYYYMM-XXXX, ggf. ohne Feld monat) werden ebenso erkannt wie neue Hash-Nummern. */
 const rechnungVorhanden = (liste, rg) => liste.some((r) => r && (
