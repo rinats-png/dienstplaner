@@ -1068,7 +1068,7 @@ async function sitzungAufloesen(req, store) {
     return { fehler: antwort({ fehler: "Keine Berechtigung." }, 403) };
   }
   const gelesen = await bestandLesen(store, s.bestand);
-  const bestand = gelesen && gelesen.bestand;
+  const bestand = gelesen && gelesen.bestand ? gelesen.bestand : null;
   const rolle = wirksameRolle(s, bestand);
   if (rollenSitzungOhneFaktor(s, rolle)) {
     await sitzungBeenden(merkmalAus(req));
@@ -1077,7 +1077,7 @@ async function sitzungAufloesen(req, store) {
   if (!KUNDEN_LESEROLLEN.has(rolle) || !s.mandantId) {
     return { fehler: antwort({ fehler: "Keine Berechtigung." }, 403) };
   }
-  return { sitzung: s, istBetreiber: false, mandantId: s.mandantId, rolle, bestand };
+  return { sitzung: s, istBetreiber: false, mandantId: s.mandantId, rolle };
 }
 
 const FRISCH = 20 * 60 * 1000;
@@ -1527,16 +1527,13 @@ export async function rabatteBehandeln(req, optionen = {}) {
       const aktive = depot.konditionen.filter((k) => k.mandantId === mandantId && k.status === "aktiv");
       const basisRes = basisKonditionenValidieren(r.daten.basisKonditionen, monat);
       if (!basisRes.ok) return antwort({ fehler: basisRes.fehler }, 422);
-      let effektiveVersion;
       if (r.daten.preisversion !== undefined && r.daten.preisversion !== null) {
         if (typeof r.daten.preisversion !== "string" || !preisversionBekannt(r.daten.preisversion)) {
           return antwort({ fehler: "Unbekannte Preisversion." }, 422);
         }
-        effektiveVersion = r.daten.preisversion;
       }
-      const bestandDaten = auth.bestand !== undefined
-        ? auth.bestand
-        : (s.bestand ? ((await bestandLesen(store, s.bestand)) || {}).bestand : null);
+      let effektiveVersion;
+      const bestandDaten = s.bestand ? ((await bestandLesen(store, s.bestand)) || {}).bestand : null;
       if (bestandDaten && Array.isArray(bestandDaten.mandanten)) {
         const mandant = bestandDaten.mandanten.find((m) => m && m.id === mandantId);
         if (mandant) effektiveVersion = preisversionImMonat(mandant, monat);
