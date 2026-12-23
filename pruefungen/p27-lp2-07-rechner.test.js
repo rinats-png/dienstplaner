@@ -158,6 +158,8 @@ describe("L-P2-07 / L-P3-01 / L-P3-04: App-Mandantenrechner & geschlossene Gates
     expect(html).toContain("Zentrale Preisquelle");
     expect(html).not.toContain("server/lib/preise.mjs");
     expect(html).toContain("Kostenpflichtige Online-Buchung ist deaktiviert");
+    expect(html).toContain('data-testid="tarifempfehlung-karte"');
+    expect(html).toContain("Unverbindliche Empfehlung — keine automatische Buchung");
     expect(html).toContain("249,00");
     expect(html).toContain("599,00");
     expect(html).toContain("999,00");

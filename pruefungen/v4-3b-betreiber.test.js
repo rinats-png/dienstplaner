@@ -198,11 +198,12 @@ const NACHTRAG_PREISQUELLE = {
    Nachtrag P27-3 (22.12.2026): dynamisch aus preisversion(AKTUELLE_PREISVERSION) (2026-12-21), Individual-null-Guards,
    Mengensumme bei zuschlagspflichtigen Standorten (0 Farb-/Formliterale).
    Nachtrag L-P2-07 / L-P3-01 / L-P3-04 (22.12.2026): volle preisRechnen("2026-12-21")-Anbindung (BL, Pakete, Add-ons,
-   Intelligence, Support, Einrichtung, Zahlweise), neutraler Quellenhinweis (0 Farb-/Formliterale). */
+   Intelligence, Support, Einrichtung, Zahlweise), neutraler Quellenhinweis (0 Farb-/Formliterale).
+   Nachtrag W-OP-52 (23.12.2026): TarifempfehlungKarte eingebunden (0 Farb-/Formliterale, 0 Preislogik-Änderung). */
 const NACHTRAG_RECHNER_1219 = {
   datei: "src/ansichten/mandantenrechner.jsx",
   basis: "350fd310a62aee0ed3bad1506ebb70fcff67444c70793dae93d91b958eaa8c83",
-  neu: "9a14526aa80135a6a82c72a4d196b5516eb39843d5b533b14caeaec5a6331e02",
+  neu: "0700dd827fae961e2d9591062bbdf1846ecb48cb6b4eec73173a574739d375b6",
 };
 /* Nachtrag CRYSTAL-R8 R2a/W12 (20.12.2026): selbststarts.jsx A11y & 320px-Reflow (0 Farb-/Formliterale). */
 const NACHTRAG_SELBSTSTARTS_W12 = {
