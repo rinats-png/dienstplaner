@@ -53,7 +53,7 @@ export function zuschlagsregelnFehler(liste) {
     if (z.prozent === null) {
       if (z.aktiv === true) return `Regel „${z.id}“: aktiv ohne festgelegten Prozentsatz (null) ist nicht zulässig.`;
     } else if (typeof z.prozent !== "number" || !Number.isFinite(z.prozent) || z.prozent < 0 || z.prozent > 1000) {
-      return `Regel „${z.id}“: Prozent muss eine Zahl von 0 bis 1000 oder bei inaktiver Regel null sein.`;
+      return `Regel „${z.id}“: Prozent muss eine Zahl von 0 bis 1000 sein (oder bei inaktiver Regel null).`;
     }
     if (hat(z, "quelle") && z.quelle !== undefined && z.quelle !== null
       && (typeof z.quelle !== "string" || z.quelle.length > ZR_QUELLE_MAX)) return `Regel „${z.id}“: Quelle höchstens ${ZR_QUELLE_MAX} Zeichen.`;

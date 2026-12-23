@@ -448,6 +448,100 @@ describe("B-09 Validierter Konfigurations- & Audit-Weg (tarifvorlageParameterEin
       einstellungenVorlage: { ...synthetischGepruefteVorlage({}).einstellungenVorlage, zusatzurlaub: -1 },
     }, { heute: HEUTE }).ok).toBe(false);
   });
+
+  it("erzwingt heute, lehnt undefined/null+geprueftAm/Steuerzeichen/Prototype-Schlüssel/ArbZG/Historien-Mismatch fail-closed ab", () => {
+    const bdsw = TARIFVORLAGEN_GERUESTE.find((v) => v.familie === "bdsw");
+    const avr = TARIFVORLAGEN_GERUESTE.find((v) => v.familie === "avr-diakonie");
+
+    // P1-3: heute ist Pflicht
+    expect(tarifvorlageParameterEintragen(bdsw, [], basisAngaben).code).toBe("DATUM_UNGUELTIG");
+    expect(tarifvorlageParameterEintragen(bdsw, [], basisAngaben, { heute: null }).code).toBe("DATUM_UNGUELTIG");
+    expect(tarifvorlageParameterEintragen(bdsw, [], basisAngaben, { heute: "2026-02-31" }).code).toBe("DATUM_UNGUELTIG");
+
+    // P2-1: undefined in einstellungenVorlage & pausenVorlage abgewiesen
+    expect(tarifvorlageParameterEintragen(bdsw, [], {
+      ...basisAngaben,
+      bereich: "einstellungenVorlage",
+      schluessel: "wochenstunden",
+      wert: undefined,
+    }, { heute: HEUTE }).code).toBe("WERT_UNGUELTIG");
+    expect(tarifvorlageParameterEintragen(bdsw, [], {
+      ...basisAngaben,
+      bereich: "pausenVorlage",
+      schluessel: "ab6h",
+      wert: undefined,
+    }, { heute: HEUTE }).code).toBe("WERT_UNGUELTIG");
+
+    // P2-2: wert: null darf niemals geprueftAm oder pruefstatus "geprueft" tragen
+    expect(tarifvorlageParameterEintragen(bdsw, [], {
+      ...basisAngaben,
+      berechnungsart: "unbekannt",
+      wert: null,
+      aktiv: false,
+      geprueftAm: "2026-12-23",
+    }, { heute: HEUTE }).code).toBe("PROVENIENZ_UNGUELTIG");
+    const nullOffen = tarifvorlageParameterEintragen(bdsw, [], {
+      ...basisAngaben,
+      berechnungsart: "unbekannt",
+      wert: null,
+      aktiv: false,
+      geprueftAm: null,
+    }, { heute: HEUTE });
+    expect(nullOffen.ok).toBe(true);
+    expect(nullOffen.vorlage.zuschlagssaetze.find((z) => z.art === "nacht").pruefstatus).toBe("vorlaeufig");
+
+    // P2-3: Historienbindung (vorlageId & letzter snapshotHash) + erfolgreiche Verkettung
+    const schritt1 = tarifvorlageParameterEintragen(bdsw, [], basisAngaben, { heute: HEUTE });
+    expect(schritt1.ok).toBe(true);
+    expect(tarifvorlageParameterEintragen(avr, schritt1.historie, basisAngaben, { heute: HEUTE }).code).toBe("HISTORIE_UNGUELTIG");
+    expect(tarifvorlageParameterEintragen(bdsw, schritt1.historie, { ...basisAngaben, schluessel: "sonntag" }, { heute: HEUTE }).code).toBe("HISTORIE_UNGUELTIG");
+    const schritt2 = tarifvorlageParameterEintragen(schritt1.vorlage, schritt1.historie, {
+      ...basisAngaben,
+      schluessel: "sonntag",
+      wert: 25,
+    }, { heute: HEUTE });
+    expect(schritt2.ok).toBe(true);
+    expect(schritt2.historie).toHaveLength(2);
+    expect(pruefeTarifvorlagenHistorie(schritt2.historie).ok).toBe(true);
+
+    // P3-1: Steuerzeichen/Bidi/Zeilentrenner & Längenlimit > 500
+    for (const schlecht of ["Gute Quelle\nInject", "Null\u0000Byte", "Bidi\u202EMarke", "Sep\u2028Zeile"]) {
+      expect(tarifvorlageParameterEintragen(bdsw, [], { ...basisAngaben, begruendung: schlecht }, { heute: HEUTE }).code).toBe("BEGRUENDUNG_UNGUELTIG");
+    }
+    expect(tarifvorlageParameterEintragen(bdsw, [], { ...basisAngaben, quelle: "Q".repeat(501) }, { heute: HEUTE }).code).toBe("PROVENIENZ_FEHLT");
+    expect(tarifvorlageParameterEintragen(bdsw, [], { ...basisAngaben, fundstelle: "F".repeat(501) }, { heute: HEUTE }).code).toBe("PROVENIENZ_FEHLT");
+    expect(tarifvorlageParameterEintragen(bdsw, [], { ...basisAngaben, durch: "D".repeat(501) }, { heute: HEUTE }).code).toBe("HERKUNFT_FEHLT");
+
+    // P3-2: Prototype-Schlüssel & ArbZG §§ 3–4
+    for (const bereich of ["zuschlagssaetze", "einstellungenVorlage", "pausenVorlage", "geltung"]) {
+      for (const protoKey of ["__proto__", "constructor"]) {
+        expect(tarifvorlageParameterEintragen(bdsw, [], {
+          ...basisAngaben,
+          bereich,
+          schluessel: protoKey,
+          wert: 10,
+        }, { heute: HEUTE }).code).toBe("SCHLUESSEL_UNBEKANNT");
+      }
+    }
+    expect(tarifvorlageParameterEintragen(bdsw, [], {
+      ...basisAngaben,
+      bereich: "pausenVorlage",
+      schluessel: "ab6h",
+      wert: 20,
+    }, { heute: HEUTE }).code).toBe("ARBZG_UNTERGRENZE");
+    expect(tarifvorlageParameterEintragen(bdsw, [], {
+      ...basisAngaben,
+      bereich: "pausenVorlage",
+      schluessel: "ab9h",
+      wert: 30,
+    }, { heute: HEUTE }).code).toBe("ARBZG_UNTERGRENZE");
+    expect(tarifvorlageParameterEintragen(bdsw, [], {
+      ...basisAngaben,
+      bereich: "einstellungenVorlage",
+      schluessel: "maxTagesstunden",
+      wert: 11,
+    }, { heute: HEUTE }).code).toBe("ARBZG_UNTERGRENZE");
+  });
 });
 
 describe("B-09 Kein stilles 0 / null % in Zuschlagsregeln, Abrechnungsdaten & CSV-Export", () => {
@@ -460,8 +554,8 @@ describe("B-09 Kein stilles 0 / null % in Zuschlagsregeln, Abrechnungsdaten & CS
     expect(zuschlagsregelnFehler([inaktivNull])).toBeNull();
     expect(Object.is(zrKern(inaktivNull).prozent, null)).toBe(true);
     expect(zuschlagsregelnFehler([aktivNull])).toMatch(/aktiv/i);
-    expect(zuschlagsregelnFehler([{ ...inaktivNull, prozent: undefined }])).toMatch(/Prozent/);
-    expect(zuschlagsregelnFehler([{ ...inaktivNull, prozent: Number.NaN }])).toMatch(/Prozent/);
+    expect(zuschlagsregelnFehler([{ ...inaktivNull, prozent: undefined }])).toMatch(/Prozent muss eine Zahl von 0 bis 1000 sein/);
+    expect(zuschlagsregelnFehler([{ ...inaktivNull, prozent: Number.NaN }])).toMatch(/Prozent muss eine Zahl von 0 bis 1000 sein/);
 
     const erg = zuschlagsregelnSetzen({ id: "m1", zuschlaege: [] }, { zuschlaege: [inaktivNull] }, WER, new Date("2026-12-23T10:00:00Z"));
     expect(erg.mandant.zuschlaege).toEqual([inaktivNull]);
@@ -499,12 +593,17 @@ describe("B-09 Kein stilles 0 / null % in Zuschlagsregeln, Abrechnungsdaten & CS
     const sitz = { rolle: "kunde", mandant: m, person: m.personen[0] };
     const html = renderToStaticMarkup(h(Abrechnungsdaten, { sitz, ym: "2027-01", setYm: () => {}, akt: {} }));
     expect(html).toContain(UNBESTIMMT_WERT_LABEL);
+    expect(html).toContain(`<td data-label="Zuschlagswert" style="text-align:right;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;font-feature-settings:&#x27;tnum&#x27;">${UNBESTIMMT_WERT_LABEL}</td>`);
+    expect(html.split(`<span class="zuschlag-pille">${UNBESTIMMT_WERT_LABEL}</span>`).length - 1).toBe(2);
     expect(html).not.toMatch(/> %<|>null %<|>NaN %</);
   });
 
-  it("schreibt im CSV-Export-Kopf exportZuschlaege niemals '(null%)' oder '(NaN%)'", () => {
+  it("schreibt im CSV-Export exportZuschlaege niemals '(null%)' oder '(NaN%)' und weist Datenzeile & Gesamtspalte als unbestimmt aus", () => {
     const m = mandantBasis({
-      zuschlaege: [{ id: "z-null", name: "Nacht offen", art: "nacht", prozent: null, aktiv: true }],
+      zuschlaege: [
+        { id: "z-null", name: "Nacht offen", art: "nacht", prozent: null, aktiv: true },
+        { id: "z-inaktiv", name: "Samstag offen", art: "samstag", prozent: null, aktiv: false },
+      ],
     });
     let ausgabe = null;
     const akt = aktionenAusgaben({
@@ -515,7 +614,13 @@ describe("B-09 Kein stilles 0 / null % in Zuschlagsregeln, Abrechnungsdaten & CS
       setAusgabe: (x) => { ausgabe = x; },
     });
     akt.exportZuschlaege("2027-01");
-    expect(ausgabe?.inhalt || "").toContain(`Nacht offen (${UNBESTIMMT_WERT_LABEL})`);
-    expect(ausgabe?.inhalt || "").not.toMatch(/\(null%\)|\(NaN%\)/);
+    const zeilen = String(ausgabe?.inhalt || "").replace(/^\uFEFF/, "").trim().split(/\r?\n/);
+    expect(zeilen.length).toBe(2);
+    expect(zeilen[0]).toContain(`Nacht offen (${UNBESTIMMT_WERT_LABEL})`);
+    expect(zeilen[0]).not.toContain("Samstag offen");
+    expect(zeilen[0]).not.toMatch(/\(null%\)|\(NaN%\)/);
+    const spalten = zeilen[1].split(";");
+    expect(spalten[spalten.length - 2]).toBe(UNBESTIMMT_WERT_LABEL);
+    expect(spalten[spalten.length - 1]).toBe(UNBESTIMMT_WERT_LABEL);
   });
 });

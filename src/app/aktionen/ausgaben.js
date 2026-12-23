@@ -245,7 +245,7 @@ export function aktionenAusgaben(k) {
         }
         return erstelle();
         function erstelle() {
-          const regeln = (m.zuschlaege || []).filter((z) => z.aktiv);
+          const regeln = (m.zuschlaege || []).filter((z) => z && z.aktiv);
           const kopf = ["Nachname", "Vorname", "Personalnummer", plan ? "Gearbeitet und geplant" : "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag",
             ...regeln.map((z) => `${z.name} (${typeof z.prozent === "number" && Number.isFinite(z.prozent) ? `${z.prozent}%` : UNBESTIMMT_WERT_LABEL})`), "Zuschlagswert gesamt"];
           const z = [kopf.map(csvText).join(";")];   // Freitext gegen Formel-Injection (SI-02)
@@ -256,8 +256,11 @@ export function aktionenAusgaben(k) {
           for (const p of m.personen.filter((x) => imDienst(x, `${ym2}-28`) && kontoSichtbar(k.sitz, x))) {
             if (!p.personalnummer) ohneNummer += 1;
             const w = zuschlagWert(m, p, ym2);
+            const hatUnbestimmt = w.zeilen.some((l) => l.unbestimmt);
             z.push([csvText(p.nachname), csvText(p.vorname), csvText(p.personalnummer || ""), n1Ist(w.std.gesamt), n1Ist(w.std.nacht), n1Ist(w.std.sonntag),
-              n1Ist(w.std.feiertag), n1Ist(w.std.samstag), ...w.zeilen.map((l) => n1Ist(l.wert)), n1Ist(w.summe)].join(";"));
+              n1Ist(w.std.feiertag), n1Ist(w.std.samstag),
+              ...w.zeilen.map((l) => (l.unbestimmt ? csvText(UNBESTIMMT_WERT_LABEL) : n1Ist(l.wert))),
+              hatUnbestimmt ? csvText(UNBESTIMMT_WERT_LABEL) : n1Ist(w.summe)].join(";"));
             genannt.set(String(p.id), { personalnummer: p.personalnummer || "", nachname: p.nachname, vorname: p.vorname });
           }
           const inhalt = csvDatei(z);

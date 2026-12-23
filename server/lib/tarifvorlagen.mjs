@@ -1796,7 +1796,8 @@ export function tarifvorlageHistorieAnhaengen(historie, angaben) {
 
 const PARAMETER_BEREICHE = Object.freeze(["zuschlagssaetze", "einstellungenVorlage", "pausenVorlage", "geltung"]);
 const PAUSEN_FELDER = Object.freeze(["ab6h", "ab9h"]);
-const steuerzeichen = (w) => [...w].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
+const steuerzeichen = (w) => /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(w);
+const textFeldOk = (w, max = 500) => typeof w === "string" && !steuerzeichen(w) && w.trim().length > 0 && w.trim().length <= max;
 
 /**
  * Validierter, unveränderlicher Konfigurations- und Audit-Weg zum Eintragen eines offenen
@@ -1830,23 +1831,29 @@ export function tarifvorlageParameterEintragen(vorlage, historie, angaben, { heu
   if (!Array.isArray(historie)) return { ok: false, code: "HISTORIE_UNGUELTIG", grund: "Historie muss eine Liste sein." };
   const hPr = pruefeTarifvorlagenHistorie(historie);
   if (hPr.ok === false) return { ok: false, code: "HISTORIE_UNGUELTIG", grund: hPr.grund };
-  if (heute !== undefined && heute !== null && !tagGueltig(heute)) {
-    return { ok: false, code: "DATUM_UNGUELTIG", grund: "heute ist kein gültiges Datum (JJJJ-MM-TT)." };
+  if (historie.length > 0) {
+    const letzter = historie[historie.length - 1];
+    if (letzter.vorlageId !== vorlage.id || letzter.snapshotHash !== tarifvorlageSnapshotHash(vorlage)) {
+      return { ok: false, code: "HISTORIE_UNGUELTIG", grund: "Historie passt nicht zur Ausgangsvorlage (vorlageId oder letzter snapshotHash weicht ab)." };
+    }
+  }
+  if (!tagGueltig(heute)) {
+    return { ok: false, code: "DATUM_UNGUELTIG", grund: "heute ist Pflicht (JJJJ-MM-TT)." };
   }
   if (!istObjekt(angaben)) return { ok: false, code: "ANGABEN_UNGUELTIG", grund: "Angaben fehlen." };
   if (!PARAMETER_BEREICHE.includes(angaben.bereich)) {
     return { ok: false, code: "BEREICH_UNGUELTIG", grund: `Unbekannter Bereich (erwartet: ${PARAMETER_BEREICHE.join(", ")}).` };
   }
   if (!voll(angaben.schluessel)) return { ok: false, code: "SCHLUESSEL_FEHLT", grund: "schluessel fehlt." };
-  if (!voll(angaben.durch) || !voll(angaben.am)) {
-    return { ok: false, code: "HERKUNFT_FEHLT", grund: "Zeitpunkt (am) und Person/Stelle (durch) sind Pflicht." };
+  if (!textFeldOk(angaben.durch, 500) || !textFeldOk(angaben.am, 100)) {
+    return { ok: false, code: "HERKUNFT_FEHLT", grund: "Zeitpunkt (am) und Person/Stelle (durch, höchstens 500 Zeichen, ohne Steuerzeichen) sind Pflicht." };
   }
   if (typeof angaben.begruendung !== "string" || steuerzeichen(angaben.begruendung)
     || angaben.begruendung.trim().length < 10 || angaben.begruendung.trim().length > 500) {
     return { ok: false, code: "BEGRUENDUNG_UNGUELTIG", grund: "Begründung ist Pflicht (10 bis 500 Zeichen, ohne Steuerzeichen)." };
   }
-  if (!voll(angaben.quelle) || !voll(angaben.fundstelle)) {
-    return { ok: false, code: "PROVENIENZ_FEHLT", grund: "Quelle und Fundstelle sind Pflicht." };
+  if (!textFeldOk(angaben.quelle, 500) || !textFeldOk(angaben.fundstelle, 500)) {
+    return { ok: false, code: "PROVENIENZ_FEHLT", grund: "Quelle und Fundstelle sind Pflicht (höchstens 500 Zeichen, ohne Steuerzeichen)." };
   }
   const quellenUrl = angaben.quellenUrl === undefined ? null : angaben.quellenUrl;
   if (!urlOk(quellenUrl)) return { ok: false, code: "PROVENIENZ_UNGUELTIG", grund: "quellenUrl muss eine https://-URL oder null sein." };
@@ -1864,20 +1871,20 @@ export function tarifvorlageParameterEintragen(vorlage, historie, angaben, { heu
   if (geprueftAm !== null) {
     const iso = zeitpunktIso(geprueftAm);
     if (!iso) return { ok: false, code: "PROVENIENZ_UNGUELTIG", grund: "geprueftAm ist kein gültiges Datum (JJJJ-MM-TT oder ISO-Zeitstempel)." };
-    if (tagGueltig(heute) && iso.slice(0, 10) > heute) {
+    if (iso.slice(0, 10) > heute) {
       return { ok: false, code: "PROVENIENZ_UNGUELTIG", grund: "geprueftAm darf nicht in der Zukunft liegen." };
     }
   }
 
   const schluessel = angaben.schluessel.trim();
-  const teilProv = {
+  const baueTeilProv = (istNullWert) => ({
     quelle: angaben.quelle.trim(),
     fundstelle: angaben.fundstelle.trim(),
     quellenUrl,
     gueltigAb: angaben.gueltigAb,
     gueltigBis,
     geprueftAm,
-    pruefstatus: kanonischerStatus({
+    pruefstatus: istNullWert ? "vorlaeufig" : kanonischerStatus({
       pruefstatus: geprueftAm !== null ? "geprueft" : "vorlaeufig",
       quelle: angaben.quelle.trim(),
       fundstelle: angaben.fundstelle.trim(),
@@ -1886,7 +1893,7 @@ export function tarifvorlageParameterEintragen(vorlage, historie, angaben, { heu
       gueltigBis,
       geprueftAm,
     }, { herkunft: "kanonisch", heute }),
-  };
+  });
 
   let kandidat = null;
   let altWert = null;
@@ -1908,7 +1915,10 @@ export function tarifvorlageParameterEintragen(vorlage, historie, angaben, { heu
     const berechnungsart = angaben.berechnungsart !== undefined ? angaben.berechnungsart : alt.berechnungsart;
     const wert = angaben.wert !== undefined ? angaben.wert : alt.wert;
     const aktiv = angaben.aktiv !== undefined ? angaben.aktiv : alt.aktiv;
-    const neuEintrag = { ...alt, berechnungsart, wert, aktiv, ...teilProv };
+    if (wert === null && geprueftAm !== null) {
+      return { ok: false, code: "PROVENIENZ_UNGUELTIG", grund: "geprueftAm ist bei wert: null nicht zulässig — offene Werte bleiben vorlaeufig." };
+    }
+    const neuEintrag = { ...alt, berechnungsart, wert, aktiv, ...baueTeilProv(wert === null) };
     altWert = alt;
     neuWert = neuEintrag;
     kandidat = {
@@ -1919,6 +1929,12 @@ export function tarifvorlageParameterEintragen(vorlage, historie, angaben, { heu
     if (!istObjekt(vorlage.einstellungenVorlage) || !Object.prototype.hasOwnProperty.call(vorlage.einstellungenVorlage, schluessel)) {
       return { ok: false, code: "SCHLUESSEL_UNBEKANNT", grund: `Einstellungsfeld „${schluessel}“ existiert nicht.` };
     }
+    if (angaben.wert === undefined) {
+      return { ok: false, code: "WERT_UNGUELTIG", grund: `einstellungenVorlage.${schluessel}: wert darf nicht undefined sein.` };
+    }
+    if (angaben.wert === null && geprueftAm !== null) {
+      return { ok: false, code: "PROVENIENZ_UNGUELTIG", grund: "geprueftAm ist bei wert: null nicht zulässig — offene Werte bleiben vorlaeufig." };
+    }
     altWert = vorlage.einstellungenVorlage[schluessel];
     neuWert = angaben.wert;
     kandidat = {
@@ -1926,12 +1942,18 @@ export function tarifvorlageParameterEintragen(vorlage, historie, angaben, { heu
       einstellungenVorlage: { ...vorlage.einstellungenVorlage, [schluessel]: angaben.wert },
       einstellungsProvenienz: {
         ...(istObjekt(vorlage.einstellungsProvenienz) ? vorlage.einstellungsProvenienz : {}),
-        [schluessel]: teilProv,
+        [schluessel]: baueTeilProv(angaben.wert === null),
       },
     };
   } else if (angaben.bereich === "pausenVorlage") {
     if (!PAUSEN_FELDER.includes(schluessel) || !istObjekt(vorlage.pausenVorlage)) {
       return { ok: false, code: "SCHLUESSEL_UNBEKANNT", grund: `Pausenfeld „${schluessel}“ existiert nicht.` };
+    }
+    if (angaben.wert === undefined) {
+      return { ok: false, code: "WERT_UNGUELTIG", grund: `pausenVorlage.${schluessel}: wert darf nicht undefined sein.` };
+    }
+    if (angaben.wert === null && geprueftAm !== null) {
+      return { ok: false, code: "PROVENIENZ_UNGUELTIG", grund: "geprueftAm ist bei wert: null nicht zulässig — offene Werte bleiben vorlaeufig." };
     }
     altWert = vorlage.pausenVorlage[schluessel];
     neuWert = angaben.wert;
@@ -1940,7 +1962,7 @@ export function tarifvorlageParameterEintragen(vorlage, historie, angaben, { heu
       pausenVorlage: { ...vorlage.pausenVorlage, [schluessel]: angaben.wert },
       einstellungsProvenienz: {
         ...(istObjekt(vorlage.einstellungsProvenienz) ? vorlage.einstellungsProvenienz : {}),
-        [`pausen.${schluessel}`]: teilProv,
+        [`pausen.${schluessel}`]: baueTeilProv(angaben.wert === null),
       },
     };
   } else {
