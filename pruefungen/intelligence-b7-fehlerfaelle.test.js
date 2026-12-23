@@ -382,3 +382,137 @@ describe("§ 4 Begleitfixes: limits.abschliessen-Reihenfolge, vorab/alarme Warns
     expect(zaehler).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("E22-B7-AUDIT: Lückenfixes für alle 9 Fehlerfälle, ZDR/Klarnamen-Pause & Null-Budget", () => {
+  const KN_POLITIK = Object.freeze({
+    version: "np-kn-1",
+    modus: "klarnamen_mit_id",
+    identitaet: "interne_id_pflicht",
+    namensgleichheit: "nur_id_aufloesung",
+    mandantentrennung: "raum_und_betrieb",
+    gesundheit: "strikt_sperren",
+    training: "verboten",
+    loeschfristTageMax: 7,
+  });
+  let netz;
+  beforeEach(() => { netz = vi.fn(() => { throw new Error("kein Netz"); }); vi.stubGlobal("fetch", netz); });
+  afterEach(() => { expect(netz).not.toHaveBeenCalled(); vi.unstubAllGlobals(); });
+
+  it("Timeout-Abarten (AbortError, TimeoutError, HTTP 408) → 1 Versuch (kein Retry), KI_ZEIT, 0 Cr, kein Leak", async () => {
+    const abortErr = Object.assign(new Error("aborted Anna Weberknecht"), { name: "AbortError" });
+    const timeoutErr = Object.assign(new Error("timed out Anna Weberknecht"), { name: "TimeoutError" });
+    for (const trFn of [
+      async () => { throw abortErr; },
+      async () => { throw timeoutErr; },
+      async () => ({ status: 408, daten: { fehler: "Anna Weberknecht" } }),
+    ]) {
+      const tr = vi.fn(trFn);
+      const t = bauen({ anbieter: LIVE.erzeugeLiveAnbieter({ env: ENV_LIVE(), konfig: KONF_LIVE(), transport: tr }) });
+      const r = await t.gw.ausfuehren(S.leitung, anf());
+      expect(r).toMatchObject({ status: "rueckfall", rueckfall: { code: "KI_ZEIT" } });
+      expect(tr).toHaveBeenCalledTimes(1);
+      expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
+      expect(JSON.stringify(r) + JSON.stringify(t.ereignisse)).not.toMatch(/Weberknecht|Anna/);
+    }
+  });
+
+  it("HTTP 413 (Größenlimit) → 1 Versuch, KI_GROESSE, 0 Cr; 502/504 → KI_ANBIETER, 0 Cr, kein Leak", async () => {
+    const tr413 = vi.fn(async () => ({ status: 413, daten: { fehler: "Anna Weberknecht" } }));
+    const t413 = bauen({ anbieter: LIVE.erzeugeLiveAnbieter({ env: ENV_LIVE(), konfig: KONF_LIVE(), transport: tr413 }) });
+    const r413 = await t413.gw.ausfuehren(S.leitung, anf());
+    expect(r413).toMatchObject({ status: "rueckfall", rueckfall: { code: "KI_GROESSE" } });
+    expect(tr413).toHaveBeenCalledTimes(1);
+    expect(t413.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
+    expect(JSON.stringify(r413) + JSON.stringify(t413.ereignisse)).not.toMatch(/Weberknecht|Anna/);
+
+    for (const status of [502, 504]) {
+      const tr = vi.fn(async () => ({ status, daten: { fehler: "Anna Weberknecht" } }));
+      const t = bauen({ anbieter: LIVE.erzeugeLiveAnbieter({ env: ENV_LIVE(), konfig: KONF_LIVE(), transport: tr }) });
+      const r = await t.gw.ausfuehren(S.leitung, anf());
+      expect(r, String(status)).toMatchObject({ status: "rueckfall", rueckfall: { code: "KI_ANBIETER" } });
+      expect(tr, String(status)).toHaveBeenCalledTimes(3);
+      expect(t.limits.stand("raum-a|0").credits.verbraucht, String(status)).toBe(0);
+      expect(JSON.stringify(r) + JSON.stringify(t.ereignisse)).not.toMatch(/Weberknecht|Anna/);
+    }
+  });
+
+  it("Leere/ungültige Schema-Antworten ({ text: '   ' }, { bausteine: [] }, { bausteine: [null] }, { bausteine: [{ id: 1 }] }) → 1 Versuch, keine Eskalation, 0 Cr", async () => {
+    for (const ausgabe of [{ text: "" }, { text: "   \n\t " }, { bausteine: [] }, { bausteine: [null] }, { bausteine: [{ id: 1 }] }]) {
+      const tr = vi.fn(async () => ({ status: 200, daten: { ausgabe, nutzung: { eingabeToken: 10, ausgabeToken: 5 } } }));
+      const t = bauen({ anbieter: LIVE.erzeugeLiveAnbieter({ env: ENV_LIVE(), konfig: KONF_LIVE(), transport: tr }) });
+      const r = await t.gw.ausfuehren(S.leitung, anf({ creditsFreigabe: 40 }));
+      expect(r, JSON.stringify(ausgabe)).toMatchObject({ status: "rueckfall", rueckfall: { code: "KI_ANBIETER" } });
+      expect(tr, JSON.stringify(ausgabe)).toHaveBeenCalledTimes(1);
+      expect(t.limits.stand("raum-a|0").credits.verbraucht, JSON.stringify(ausgabe)).toBe(0);
+    }
+  });
+
+  it("Auth-Fehler (statisch geschlossener Live-Adapter ohne gültigen Schlüssel) → 0 Cr, 0 € Budgetverbrauch, kein Transportaufruf", async () => {
+    const tr = vi.fn(async () => ({ status: 200, daten: { ausgabe: { text: "Es liegen keine Fakten vor." } } }));
+    const a = LIVE.erzeugeLiveAnbieter({ env: { [LIVE.LIVE_SCHALTER_NAME]: "ja", [LIVE.LIVE_SCHLUESSEL_NAME]: "kurz" }, konfig: KONF_LIVE(), transport: tr });
+    const t = bauen({ anbieter: a });
+    const r = await t.gw.ausfuehren(S.leitung, anf());
+    expect(r).toMatchObject({ status: "rueckfall", rueckfall: { code: "KI_NICHT_FREIGEGEBEN" } });
+    expect(tr).not.toHaveBeenCalled();
+    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
+    expect(t.limits.stand("raum-a|0").budget.verbrauchtMikroEuro).toBe(0);
+    expect(t.limits.gesamtStand().kostenTagMikroEuro).toBe(0);
+  });
+
+  it("Budget-/Abo-Erschöpfung (kein Tarif, Monatsbudget erschöpft, ausfuehrenDegradiert) → 0 Cr, 0 €, kein Aufruf", async () => {
+    const ohneAbo = bauen({ limitKonfig: { tarifFuer: () => null } });
+    const rOhne = await ohneAbo.gw.ausfuehrenDegradiert(S.leitung, anf());
+    expect(rOhne).toMatchObject({ status: "rueckfall", rueckfall: { code: "KI_KONTINGENT" } });
+    expect(ohneAbo.anbieter.aufrufe).toHaveLength(0);
+    expect(ohneAbo.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
+    expect(ohneAbo.limits.stand("raum-a|0").budget.verbrauchtMikroEuro).toBe(0);
+
+    const budgetVoll = bauen({
+      limitKonfig: { grenzenFuer: () => ({ credits: 1000, budgetMikroEuro: KOSTEN_JE_STUFE - 1 }) },
+    });
+    const rVoll = await budgetVoll.gw.ausfuehrenDegradiert(S.leitung, anf());
+    expect(rVoll).toMatchObject({ status: "rueckfall", rueckfall: { code: "KI_KONTINGENT" } });
+    expect(budgetVoll.anbieter.aufrufe).toHaveLength(0);
+    expect(budgetVoll.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
+    expect(budgetVoll.limits.stand("raum-a|0").budget.verbrauchtMikroEuro).toBe(0);
+  });
+
+  it("Abbruch während klarnamenGate.pruefeFreigabe im Live-Adapter verhindert Transportaufruf; laufender Call wird bei Klarnamen-Pause abgebrochen", async () => {
+    const ctrl = new AbortController();
+    const tr = vi.fn(async () => ({ status: 200, daten: { ausgabe: { text: "Es liegen keine Fakten vor." } } }));
+    const live = LIVE.erzeugeLiveAnbieter({
+      env: ENV_LIVE(),
+      konfig: KONF_LIVE(),
+      transport: tr,
+      klarnamenGate: {
+        zeroTraining: true,
+        loeschfristTage: 7,
+        pruefeFreigabe: async () => { ctrl.abort(); return true; },
+      },
+    });
+    await expect(live.erzeuge({
+      funktion: "F2",
+      stufe: 1,
+      schemaVersion: "1.0",
+      paket: { fakten: [] },
+      fremdtext: null,
+      modellKennung: "platzhalter-stufe-1",
+      maxAusgabeTokens: 800,
+      signal: ctrl.signal,
+    })).rejects.toMatchObject({ klasse: "zeit" });
+    expect(tr).not.toHaveBeenCalled();
+
+    let gateFrei = true;
+    const t = bauen({
+      modus: "zeitueberschreitung",
+      zeiten: { stufeMs: 5000, deadlineMs: 5000, schalterTaktMs: 15, maxWiederholungen: 0 },
+      extra: {
+        klarnamenPolitik: KN_POLITIK,
+        klarnamenGate: async () => ({ erlaubt: gateFrei }),
+      },
+    });
+    setTimeout(() => { gateFrei = false; }, 20);
+    expect(await code(t.gw.ausfuehren(S.leitung, anf()))).toBe("KI_PAUSIERT");
+    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
+  });
+});

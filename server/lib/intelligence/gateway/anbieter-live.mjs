@@ -24,9 +24,10 @@
      transport({ modell, maxAusgabeTokens, funktion, stufe, schemaVersion, paket, fremdtext, schluessel, signal })
        → { status: number, daten?: { ausgabe, nutzung?: { eingabeToken, ausgabeToken }, abbruch?: "laenge" } }
    Abbildung auf Fehlerklassen (anbieter.mjs; im Gateway jede → fester Rückfall, G22):
-     Abbruchsignal / Frist                 → zeit
+     Abbruchsignal / Frist / AbortError / TimeoutError / 408 → zeit
+     413                                   → zu_gross
      429                                   → begrenzt
-     4xx (außer 429), SyntaxError           → ungueltig (nicht wiederholbar)
+     4xx (außer 408/413/429), SyntaxError  → ungueltig (nicht wiederholbar)
      5xx, Transportfehler, sonstiger Status → nicht_verfuegbar
      daten fehlt / kein Objekt              → ungueltig
      ausgabe verletzt das Schema            → schema
@@ -115,13 +116,17 @@ export function klarnamenLiveGate(konfig) {
   });
 }
 
-/** Formprüfung der Ausgabe (Schema): nur text (Zeichenkette) und/oder bausteine (Liste), nichts sonst. */
+/** Formprüfung der Ausgabe (Schema): nur text (nicht leer, Zeichenkette) und/oder bausteine (Liste gültiger Baustein-Objekte), nichts sonst. */
 function ausgabeSchemaOk(a) {
   if (!a || typeof a !== "object" || Array.isArray(a) || Object.getPrototypeOf(a) !== Object.prototype) return false;
   const k = Object.keys(a);
   if (!k.length || !k.every((x) => x === "text" || x === "bausteine")) return false;
-  if ("text" in a && (typeof a.text !== "string" || a.text.length > TEXT_MAX)) return false;
-  if ("bausteine" in a && !Array.isArray(a.bausteine)) return false;
+  if ("text" in a && (typeof a.text !== "string" || a.text.trim().length === 0 || a.text.length > TEXT_MAX)) return false;
+  if ("bausteine" in a) {
+    if (!Array.isArray(a.bausteine)) return false;
+    if (!("text" in a) && a.bausteine.length === 0) return false;
+    if (a.bausteine.some((b) => !b || typeof b !== "object" || Array.isArray(b) || typeof b.id !== "string" || !b.id)) return false;
+  }
   return true;
 }
 
@@ -164,6 +169,7 @@ export function erzeugeLiveAnbieter(o = {}) {
       if (typeof e.modellKennung !== "string" || !KENNUNG.test(e.modellKennung) || !Number.isInteger(e.maxAusgabeTokens) || e.maxAusgabeTokens <= 0)
         throw new AnbieterFehler("ungueltig", "Eingabe unvollständig");
       const signal = e.signal;
+      if (signal && signal.aborted) throw new AnbieterFehler("zeit", "abgebrochen");
       let r;
       try {
         const transportEingabe = {
@@ -176,12 +182,15 @@ export function erzeugeLiveAnbieter(o = {}) {
         }
         r = await transport(transportEingabe);
       } catch (err) {
-        if (signal && signal.aborted) throw new AnbieterFehler("zeit", "abgebrochen");
+        if ((signal && signal.aborted) || (err && typeof err === "object" && (err.name === "AbortError" || err.name === "TimeoutError")))
+          throw new AnbieterFehler("zeit", "abgebrochen");
         if (err instanceof SyntaxError) throw new AnbieterFehler("ungueltig", "Antwort nicht lesbar");
         throw new AnbieterFehler("nicht_verfuegbar", "Transportfehler");
       }
       if (signal && signal.aborted) throw new AnbieterFehler("zeit", "abgebrochen");
       const status = r && typeof r === "object" ? r.status : undefined;
+      if (status === 408) throw new AnbieterFehler("zeit", "Zeitüberschreitung");
+      if (status === 413) throw new AnbieterFehler("zu_gross", "Eingabegrenze");
       if (status === 429) throw new AnbieterFehler("begrenzt", "Ratenbegrenzung");
       if (Number.isInteger(status) && status >= 400 && status < 500) throw new AnbieterFehler("ungueltig", "Status");
       if (!Number.isInteger(status) || status < 200 || status > 299) throw new AnbieterFehler("nicht_verfuegbar", "Status");

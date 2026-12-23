@@ -149,6 +149,15 @@ describe("Anzeige", () => {
     expect((k.match(/checked=""/g) || []).length).toBe(2);
     expect(k).toContain("(2 fällig)");
     expect(k).not.toContain("style=");
+    const kMitZusatz = renderToStaticMarkup(h(LoeschKategorien, {
+      v: { ...v, planNachtraege: 3 },
+      wahl: ["plan", "grund"],
+      setWahl: () => {},
+      standortServer: 1,
+    }));
+    expect(kMitZusatz).toContain("(5 fällig)");
+    expect(kMitZusatz).toContain("(1 fällig; 1 Standort-Ergebnis im Server-Löschschritt)");
+    expect(kMitZusatz).not.toContain("style=");
     expect(renderToStaticMarkup(h(LoeschProtokoll, { m: { protokoll: [{ id: "x", zeit: "t", text: "Anderes" }] } }))).toBe("");
     const p = renderToStaticMarkup(h(LoeschProtokoll, { m: { protokoll: [{ id: "x", zeit: "18.12.2026, 09:00:00", text: "Löschlauf: 2 Einträge. Nur gewählt: plan." }] } }));
     expect(p).toContain("Löschprotokoll");

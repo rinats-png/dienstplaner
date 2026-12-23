@@ -360,6 +360,13 @@ describe("FB6-06 Steuersatz 0 % (Reverse-Charge / Kleinunternehmer) & Validierun
     });
     expect(summen0).toMatchObject({ nettoEuro: 79, steuersatz: 0, steuerEuro: 0, bruttoEuro: 79 });
 
+    // B-04: Exakte ganzzahlige USt.-Rundung auch bei Dezimalsteuersätzen (kein IEEE-754-Drift wie 34,49999999999999)
+    const summenDezimal = testrechnungSummenBerechnen({
+      positionen: [{ text: "Basis", art: "grundtarif", betragEuro: 30 }],
+      steuersatz: 1.15,
+    });
+    expect(summenDezimal).toMatchObject({ nettoEuro: 30, steuersatz: 1.15, steuerEuro: 0.35, bruttoEuro: 30.35 });
+
     const quelle = await readFile(path.join(import.meta.dirname, "..", "src/komponenten/zahlungsstatus-karte.jsx"), "utf8");
     expect(quelle).not.toContain("|| 19");
     expect(quelle).toContain("steuersatz: steuerPruefung.wert");

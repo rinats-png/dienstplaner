@@ -179,9 +179,9 @@ export function ausfallketteKonfig(m) {
       ? k.notfallParallelMax
       : 3,
     fristenMin: {
-      normal: k && Number.isFinite(k.fristNormalMin) && k.fristNormalMin >= 5 ? k.fristNormalMin : DRINGLICHKEIT_VORGABEN.normal.fristMin,
-      dringend: k && Number.isFinite(k.fristDringendMin) && k.fristDringendMin >= 5 ? k.fristDringendMin : DRINGLICHKEIT_VORGABEN.dringend.fristMin,
-      kritisch: k && Number.isFinite(k.fristKritischMin) && k.fristKritischMin >= 5 ? k.fristKritischMin : DRINGLICHKEIT_VORGABEN.kritisch.fristMin,
+      normal: k && Number.isFinite(k.fristNormalMin) && k.fristNormalMin >= 5 && k.fristNormalMin <= 10080 ? k.fristNormalMin : DRINGLICHKEIT_VORGABEN.normal.fristMin,
+      dringend: k && Number.isFinite(k.fristDringendMin) && k.fristDringendMin >= 5 && k.fristDringendMin <= 10080 ? k.fristDringendMin : DRINGLICHKEIT_VORGABEN.dringend.fristMin,
+      kritisch: k && Number.isFinite(k.fristKritischMin) && k.fristKritischMin >= 5 && k.fristKritischMin <= 10080 ? k.fristKritischMin : DRINGLICHKEIT_VORGABEN.kritisch.fristMin,
     },
   };
 }
@@ -339,7 +339,7 @@ export function kandidatPasstZurEinheit(m, p, datum, einheitId) {
  * @param {{ heute?: string, tage?: number, ausloeser?: string, personId?: string | null, einheitId?: string | null }} [opt]
  */
 export function erkenneUnterbesetzungen(m, { heute, tage = 14, ausloeser = "planaenderung", personId = null, einheitId = null } = {}) {
-  if (!istObj(m) || !heute) return [];
+  if (!istObj(m) || !heute || !tagGueltig(heute)) return [];
   const dauerTage = Math.max(1, Math.min(366, Number.isInteger(tage) ? tage : 14));
   const zielPerson = personId !== null && personId !== undefined
     ? (Array.isArray(m.personen) ? m.personen : []).find((p) => p && gleich(p.id, personId)) || null
@@ -565,8 +565,11 @@ export function sichtbareKetteFuerApi(k, { voll = true, eigene = null, imBereich
       ? { ...e, grund: neutralisiereApiGrund(e.grund) }
       : e));
   }
-  if (!voll && typeof imBereich === "function") {
-    const erlaubt = (pid) => pid !== null && pid !== undefined && imBereich(pid, sichtbar.datum);
+  if (!voll) {
+    // Fail-closed: ohne Bereichsprüfer (`imBereich`) niemals fremde Personenkennungen ausliefern.
+    const erlaubt = typeof imBereich === "function"
+      ? (pid) => pid !== null && pid !== undefined && imBereich(pid, sichtbar.datum)
+      : () => false;
     if (Array.isArray(sichtbar.rangliste)) {
       sichtbar.rangliste = sichtbar.rangliste.filter((r) => istObj(r) && erlaubt(r.personId));
     }
@@ -588,10 +591,13 @@ export function sichtbareKetteFuerApi(k, { voll = true, eigene = null, imBereich
   if (istObj(sichtbar.eskalation)) {
     const esk = { ...sichtbar.eskalation };
     if (typeof esk.grund === "string") esk.grund = neutralisiereApiGrund(esk.grund);
-    if (!voll && typeof imBereich === "function" && istObj(esk.alternativen) && Array.isArray(esk.alternativen.nearMiss)) {
+    if (!voll && istObj(esk.alternativen) && Array.isArray(esk.alternativen.nearMiss)) {
+      const erlaubtNear = typeof imBereich === "function"
+        ? (pid) => pid !== null && pid !== undefined && imBereich(pid, sichtbar.datum)
+        : () => false;
       esk.alternativen = {
         ...esk.alternativen,
-        nearMiss: esk.alternativen.nearMiss.filter((n) => istObj(n) && n.personId !== null && n.personId !== undefined && imBereich(n.personId, sichtbar.datum)),
+        nearMiss: esk.alternativen.nearMiss.filter((n) => istObj(n) && erlaubtNear(n.personId)),
       };
     }
     sichtbar.eskalation = esk;
@@ -632,11 +638,14 @@ export function ketteSteuern(kette, aktion, { durch, jetzt, konfig } = {}) {
     }
     const ziel = kette.status === Z.ESKALIERT ? Z.ANFRAGE_AUSSTEHEND : kette.status;
     if (ziel === kette.status) {
+      const zeit = (jetzt instanceof Date ? jetzt : new Date(jetzt || Date.now())).toISOString();
+      const eintrag = { von: kette.status, nach: kette.status, zeit, durch: String(durch), grund: "notfall_parallel" };
       return {
         ...kette,
         modus: "notfall_parallel",
         version: kette.version + 1,
-        aktualisiertAm: (jetzt instanceof Date ? jetzt : new Date(jetzt || Date.now())).toISOString(),
+        aktualisiertAm: zeit,
+        verlauf: [...(Array.isArray(kette.verlauf) ? kette.verlauf : []), eintrag],
       };
     }
     return zustandWechseln(kette, ziel, { jetzt, durch, grund: "notfall_parallel", extra: { modus: "notfall_parallel" } });
