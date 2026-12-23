@@ -27,12 +27,23 @@ const rechnungLaeuft = new Set();
 
 const PILOT_D07_FREI_RECHNUNGSARTEN = new Set(["grundtarif", "planer", "betriebsleiter", "standort", "paket", "intelligence"]);
 
-function vorschauRumpfFuer(s, m, monat) {
-  const p = preisAnteilig(s, m, monat);
+export function vorschauRumpfFuer(s, m, monat, optionen = {}) {
+  const p = preisAnteilig(s, m, monat, optionen);
   const g = p.gestaltung || {};
   const sonderpreis = g.herkunft === "sonderpreis" ? gestaltung(m).sonderpreis : null;
-  /* § 11 D-07: Pilotfreie Posten (ab 2026-12-21) nicht in die Server-Rabattvorschau geben, damit
-     extRabatt.endsummeEuro centgenau zu baueRechnung() und server/lib/rechnungsausgang.mjs passt. */
+  const freiDurchOverride = g.herkunft === "kunden_override"
+    && Boolean(p.rechnung && (p.rechnung.kostenlosesKonto || p.rechnung.freimonatAngewendet));
+  /* § 11 D-07: Pilotfreie Posten (ab 2026-12-21) und freiDurchOverride nicht in die Server-Rabattvorschau geben,
+     damit extRabatt.endsummeEuro centgenau zu baueRechnung() und server/lib/rechnungsausgang.mjs passt. */
+  if (freiDurchOverride) {
+    return {
+      mandantId: m.id,
+      abrechnungsMonat: monat,
+      posten: [],
+      basisKonditionen: [],
+      abgeschlosseneMonate: abgeschlosseneMonateFuerMandant(s.rechnungen, m.id),
+    };
+  }
   const pilotD07 = !istHistorischePreisversion(p.preisversion) && Boolean(p.pilot);
   const pilotTarif = pilotD07 && g.herkunft !== "sonderpreis" && g.herkunft !== "kunden_override";
   const postenRoh = postenAusPreisRechnung(p.rechnung, { anteil: p.anteil, sonderpreis });
@@ -43,7 +54,7 @@ function vorschauRumpfFuer(s, m, monat) {
     mandantId: m.id,
     abrechnungsMonat: monat,
     posten,
-    basisKonditionen: basisKonditionenAusPreis(p, monat),
+    basisKonditionen: pilotTarif && posten.length === 0 ? [] : basisKonditionenAusPreis(p, monat),
     abgeschlosseneMonate: abgeschlosseneMonateFuerMandant(s.rechnungen, m.id),
   };
 }

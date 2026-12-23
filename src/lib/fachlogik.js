@@ -1627,11 +1627,18 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
   let d07EntfaelltCent = 0;
   let rabattfaehigEntfaelltCent = 0;
   if (d07Arten && !extRabatt) {
+    let grundGefunden = false;
     for (const y of rechnungPosten) {
       if (!y || !d07Arten.has(y.art)) continue;
+      if (y.art === "grund") grundGefunden = true;
       const c = Math.round((Number(y.betrag) || 0) * 100);
       d07EntfaelltCent += c;
       if (pvObj && rabattfaehig(pvObj, y.art)) rabattfaehigEntfaelltCent += c;
+    }
+    if (regulaerTestD07 && !grundGefunden) {
+      const grundFallbackCent = Math.round((Number(p.grund) || 0) * 100);
+      d07EntfaelltCent += grundFallbackCent;
+      if (pvObj && rabattfaehig(pvObj, "grund")) rabattfaehigEntfaelltCent += grundFallbackCent;
     }
   }
   const intelEntfaelltPilotCent = pilotD07 && istSonderOderOverride && !freiDurchOverride
@@ -1641,7 +1648,7 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
   const rabattProzentD07 = d07Arten && !extRabatt
     ? (p.rechnung && p.rechnung.rabatt
       ? (Number(p.rechnung.rabatt.prozent) || 0)
-      : (Number(g.rabatt) || 0) * 100)
+      : Math.round((Number(g.rabatt) || 0) * 100 * 1e6) / 1e6)
     : 0;
   const rabattBasisOhneD07Cent = d07Arten && !extRabatt
     ? (p.rechnung && p.rechnung.rabatt
@@ -1658,7 +1665,8 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
        irreführend: Sie summiert sich auf einen Betrag, der nicht in
        Rechnung gestellt wird. Stattdessen eine Zeile mit dem, was
        vereinbart wurde — und darunter, wofür sie gilt. */
-    const sonderBasis = freiDurchOverride
+    const zeilenNullDurchFrei = freiDurchOverride || Boolean(g.frei) || Boolean(g.ausgesetzt);
+    const sonderBasis = zeilenNullDurchFrei
       ? 0
       : (g.herkunft === "sonderpreis" && sonderKonfig && (extRabatt || g.rabatt > 0)
         ? sonderKonfig.betrag
@@ -1670,12 +1678,16 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
         + `und ${zahl(p.personen)} ${p.personen === 1 ? "Person" : "Personen"}`,
       menge: "", einzel: "", betrag: "" });
     /* Intelligence, Zusatzcredits, Nachbuchungen und Einmal-/Sonderleistungen ersetzt der Sonder-/Vertragspreis nicht: eigene Zeilen, nie rabattiert.
-       Bei kostenlosesKonto/freimonatAngewendet werden Zusatzzeilen konsistent mit 0,00 € ausgewiesen (keine negative Ausgleichszeile). */
-    const freiLabel = p.rechnung && p.rechnung.kostenlosesKonto ? "kostenloses Konto" : "Freimonat";
-    const zusatzNull = (liste) => (freiDurchOverride
+       Bei kostenlosesKonto/freimonatAngewendet/freiBis/ausgesetzt werden Zusatzzeilen konsistent mit 0,00 € ausgewiesen (keine negative Ausgleichszeile). */
+    const freiLabel = p.rechnung && p.rechnung.kostenlosesKonto
+      ? "kostenloses Konto"
+      : (p.rechnung && p.rechnung.freimonatAngewendet
+        ? "Freimonat"
+        : (g.ausgesetzt ? "ausgesetzt" : "kostenlos"));
+    const zusatzNull = (liste) => (zeilenNullDurchFrei
       ? liste.map((pos) => ({ ...pos, text: `${pos.text} (${freiLabel})`, einzel: eur(0), betrag: eur(0) }))
       : liste);
-    positionen.push(...zusatzNull(intelligencePositionen(p, pilotD07 && !freiDurchOverride)));
+    positionen.push(...zusatzNull(intelligencePositionen(p, pilotD07 && !zeilenNullDurchFrei)));
     positionen.push(...zusatzNull(zusatzPositionenOhneRabatt(p)));
   } else {
     const planerInklText = typeof p.stufe.planerInklusive === "number"
@@ -1714,8 +1726,8 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
     }
     /* Die in der Stufe enthaltenen Pakete stehen mit auf der Rechnung,
        aber mit null — sonst fragt jemand, wo sein Paket geblieben ist. */
-    /* G9: nicht berechnete Pakete (Zustand < 5, Pilot) erzeugen keine Position (paketlogik.js). */
-    positionen.push(...paketPositionen(p, eur));
+    /* G9: nicht berechnete Pakete (Zustand < 5, Pilot) erzeugen keine Position (paketlogik.js); unter pilotTarifD07 zusätzlich explizit gesperrt. */
+    if (!pilotTarifD07) positionen.push(...paketPositionen(p, eur));
     for (const ap of (p.rechnung ? p.rechnung.posten : []).filter((y) => y.art === "addon" || y.art === "support"))
       positionen.push({ text: ap.text || (ap.art === "support" ? "Support" : "Zusatzleistung"),
         menge: ap.menge ? `${zahl(ap.menge)}×` : "",

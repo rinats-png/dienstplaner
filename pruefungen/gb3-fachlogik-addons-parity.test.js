@@ -38,7 +38,7 @@ import {
 import { rechnungenPruefen, RECHNUNG_CODE } from "../server/lib/rechnungsausgang.mjs";
 import { rabatteAufPostenAnwenden } from "../server/funktionen/rabatte.mjs";
 import * as SP from "../src/speicher.js";
-import { aktionenBetreiber } from "../src/app/aktionen/betreiber.js";
+import { aktionenBetreiber, vorschauRumpfFuer } from "../src/app/aktionen/betreiber.js";
 import { PreisversionSteuerung } from "../src/ansichten/betreiberdetail.jsx";
 
 const JETZT = "2027-03-10T10:00:00.000Z";
@@ -523,8 +523,65 @@ describe("W-GB3: fachlogik.preis() <-> monatsRechnung() <-> preisRechnen() Parit
     });
     const rgAnteil = baueRechnung(dbMit(mAnteilig), mAnteilig, MONAT);
     expect(rgAnteil.netto).toBe(222.71);
-    expect(positionSummenCent(rgAnteil)).toBe(22271);
+    expect(rgAnteil.rabattBetrag).toBe(0);
+    expect(rgAnteil.steuer).toBe(42.31);
+    expect(rgAnteil.brutto).toBe(265.02);
+    expect(positionSummenCent(rgAnteil) - Math.round(rgAnteil.rabattBetrag * 100)).toBe(Math.round(rgAnteil.netto * 100));
     expect("fehler" in rechnungenPruefen([rgAnteil], [], { mandanten: [mAnteilig], heute: HEUTE, jetzt: JETZT })).toBe(false);
+
+    // Anteiliger Pilotmonat mit Jahresrabatt (10 % auf 49 € Addon) + Einmalig (199 € ungekürzt)
+    const mAnteiligRab = {
+      ...mAnteilig,
+      id: "m-pilot-27-anteil-rab",
+      preisgestaltung: { ...mAnteilig.preisgestaltung, jahresvorauszahlung: { ab: "2027-01-01" } },
+    };
+    const rgAnteilRab = baueRechnung(dbMit(mAnteiligRab), mAnteiligRab, MONAT);
+    // Laufend 49 -> 10 % = 4.90 -> 44.10 * 15/31 = 21.34; vor Rabatt: 49 * 15/31 = 23.71; Einmalig 199.00
+    expect(rgAnteilRab.netto).toBe(220.34);
+    expect(rgAnteilRab.rabattBetrag).toBe(2.37);
+    expect(rgAnteilRab.steuer).toBe(41.86);
+    expect(rgAnteilRab.brutto).toBe(262.2);
+    expect(positionSummenCent(rgAnteilRab) - Math.round(rgAnteilRab.rabattBetrag * 100)).toBe(Math.round(rgAnteilRab.netto * 100));
+    expect("fehler" in rechnungenPruefen([rgAnteilRab], [], { mandanten: [mAnteiligRab], heute: HEUTE, jetzt: JETZT })).toBe(false);
+
+    // P1-1/P1-2 Parität: Enterprise-Pilot mit Inklusiv-, Specialized- und enthaltenem Paket (klinik, sicherheit, pflege)
+    const mEntPakete = betrieb({
+      id: "m-pilot-27-ent-pakete",
+      tarif: "enterprise",
+      version: PREISVERSION_2027,
+      preisgestaltung: { pilot },
+      extra: {
+        pakete: ["klinik", "sicherheit", "pflege"],
+        paketZustimmungen: [
+          { paket: "klinik", datum: "2027-01-05", preis: 149, intervall: "monatlich", von: "Leitung" },
+          { paket: "sicherheit", datum: "2027-01-05", preis: 99, intervall: "monatlich", von: "Leitung" },
+          { paket: "pflege", datum: "2027-01-05", preis: 49, intervall: "monatlich", von: "Leitung" },
+        ],
+      },
+    });
+    const rgEntPakete = baueRechnung(dbMit(mEntPakete), mEntPakete, MONAT);
+    expect(rgEntPakete.netto).toBe(0);
+    expect(rgEntPakete.positionen.some((pos) => pos.paketId)).toBe(false);
+    expect(vorschauRumpfFuer(dbMit(mEntPakete), mEntPakete, MONAT).posten).toEqual([]);
+    expect("fehler" in rechnungenPruefen([rgEntPakete], [], { mandanten: [mEntPakete], heute: HEUTE, jetzt: JETZT })).toBe(false);
+
+    // P3-1: Gleitkomma-Rundung bei rabattGrund = 0.07 (0.07 * 100 === 7.000000000000001 in IEEE 754)
+    const mRabatt07 = betrieb({
+      id: "m-pilot-27-rab07",
+      tarif: "basis",
+      version: PREISVERSION_2027,
+      rabattGrund: 0.07,
+      preisgestaltung: {
+        pilot,
+        addons: ["branding"], // 49 € * 7 % = 3.43 € -> 45.57 €
+        intelligence: { tarif: "assist", ab: "2027-03", zustimmung: ZU },
+      },
+    });
+    const rgRab07 = baueRechnung(dbMit(mRabatt07), mRabatt07, MONAT);
+    expect(rgRab07.rabattBetrag).toBe(3.43);
+    expect(rgRab07.netto).toBe(45.57);
+    expect(positionSummenCent(rgRab07) - Math.round(rgRab07.rabattBetrag * 100)).toBe(4557);
+    expect("fehler" in rechnungenPruefen([rgRab07], [], { mandanten: [mRabatt07], heute: HEUTE, jetzt: JETZT })).toBe(false);
 
     // Reiner Pilot (auch > 60 Tage, solange pilot aktiv) + pilotHistorie + Jahresrabatt: 0,00 € ohne Rabattzeile
     const mLeer = betrieb({
@@ -601,7 +658,159 @@ describe("W-GB3: fachlogik.preis() <-> monatsRechnung() <-> preisRechnen() Parit
     expect(positionSummenCent(rgOv)).toBe(33400);
     expect(rgOv.positionen.find((pos) => /^Intelligence Smart/.test(pos.text))).toMatchObject({ einzel: "0,00\u00a0€", betrag: "0,00\u00a0€" });
     expect(rgOv.positionen.some((pos) => /Zusatzcredits \(250 Credits\)/.test(pos.text))).toBe(true);
+    expect(rgOv.rabattBetrag).toBe(0);
+    expect(positionSummenCent(rgOv) - Math.round(rgOv.rabattBetrag * 100)).toBe(Math.round(rgOv.netto * 100));
+    expect(rgOv.positionen.every((pos) => !pos.betrag || !/^[−-]/.test(pos.betrag))).toBe(true);
     expect("fehler" in rechnungenPruefen([rgOv], [], { mandanten: [mSonder], heute: HEUTE, jetzt: JETZT })).toBe(false);
+
+    // P1-4: sonderpreis + rabattGrund (10 %) + pilot + intelligence: kein Doppelabzug von Intelligence als „Vereinbarter Nachlass“
+    const mSonderRab = {
+      ...mSonder,
+      id: "m-pilot-27-sonder-rab",
+      rabattGrund: 0.1,
+    };
+    // Sonderpreis 100 (Rabatt 10 -> 90) + Intelligence 0 (Pilot) + Nachbuchung 15 + Einrichtung 199 = 304.00 €
+    const rgSonderRab = baueRechnung(dbMit(mSonderRab), mSonderRab, MONAT);
+    expect(rgSonderRab.rabattBetrag).toBe(10);
+    expect(rgSonderRab.rabattText).toBe("Vereinbarter Nachlass");
+    expect(rgSonderRab.netto).toBe(304);
+    expect(positionSummenCent(rgSonderRab) - Math.round(rgSonderRab.rabattBetrag * 100)).toBe(30400);
+    expect(rgSonderRab.positionen.every((pos) => !pos.betrag || !/^[−-]/.test(pos.betrag))).toBe(true);
+    expect("fehler" in rechnungenPruefen([rgSonderRab], [], { mandanten: [mSonderRab], heute: HEUTE, jetzt: JETZT })).toBe(false);
+
+    // P2-1: g.frei (freiBis) & g.ausgesetzt (aussetzungen) + sonderpreis + rabattGrund + pilot + intelligence -> alles 0,00 €
+    for (const [label, extraPg] of [
+      ["frei", { freiBis: "2027-03-31", freiGrund: "Kulanz" }],
+      ["ausgesetzt", { aussetzungen: [{ von: "2027-03", bis: "2027-03", grund: "Pause" }] }],
+    ]) {
+      const mFreiSonder = {
+        ...mSonderRab,
+        id: `m-pilot-27-sonder-${label}`,
+        preisgestaltung: { ...mSonderRab.preisgestaltung, ...extraPg },
+      };
+      const rgFrei = baueRechnung(dbMit(mFreiSonder), mFreiSonder, MONAT);
+      expect(rgFrei.netto, label).toBe(0);
+      expect(rgFrei.rabattBetrag, label).toBe(0);
+      expect(rgFrei.steuer, label).toBe(0);
+      expect(rgFrei.brutto, label).toBe(0);
+      expect(positionSummenCent(rgFrei), label).toBe(0);
+      expect(rgFrei.positionen.every((pos) => !pos.betrag || !/^[−-]/.test(pos.betrag)), label).toBe(true);
+      expect("fehler" in rechnungenPruefen([rgFrei], [], { mandanten: [mFreiSonder], heute: HEUTE, jetzt: JETZT }), label).toBe(false);
+    }
+
+    // P2-4: freiDurchOverride (kostenlosesKonto & freimonate) + pilot konsistent in vorschauRumpfFuer() & baueRechnung()
+    for (const [label, opts] of [
+      ["kostenlosesKonto", { kundenOverride: { kostenlosesKonto: true } }],
+      ["freimonate", { kundenOverride: { freimonate: 1 }, vertragsmonat: 1 }],
+    ]) {
+      const rumpf = vorschauRumpfFuer(dbMit(mSonder), mSonder, MONAT, opts);
+      expect(rumpf.posten, label).toEqual([]);
+      expect(rumpf.basisKonditionen, label).toEqual([]);
+      const rgFreiOv = baueRechnung(dbMit(mSonder), mSonder, MONAT, opts);
+      expect(rgFreiOv.netto, label).toBe(0);
+      expect(positionSummenCent(rgFreiOv), label).toBe(0);
+      expect("fehler" in rechnungenPruefen([rgFreiOv], [], { mandanten: [mSonder], heute: HEUTE, jetzt: JETZT }), label).toBe(false);
+    }
+  });
+
+  it("P2-2/P2-3 & P1-3: vorschauRumpfFuer über alle 11 Rechnungsarten im Pilot & regulaerTestD07 mit Aktionspaket", () => {
+    const mAlleArten = betrieb({
+      id: "m-pilot-alle-arten",
+      tarif: "basis",
+      version: PREISVERSION_2027,
+      preisgestaltung: {
+        pilot: { seit: "2027-01-01", von: "Betreiber", grund: "Alle Arten" },
+        jahresvorauszahlung: { ab: "2027-01-01" },
+        addons: ["branding"],
+        support: "premium",
+        intelligence: {
+          tarif: "assist",
+          ab: "2027-03",
+          zustimmung: ZU,
+          nachbuchungen: [{ monat: "2027-03", paketId: "nach_500", anzahl: 1, zustimmung: { von: "Leitung", datum: "2027-03-02" } }],
+        },
+        einmalig: [{ art: "einrichtung", id: "setup", text: "Einrichtung", betrag: 199, monat: "2027-03" }],
+      },
+      extra: {
+        pakete: ["pflege"],
+        paketZustimmungen: [{ paket: "pflege", datum: "2027-01-05", preis: 49, intervall: "monatlich", von: "Leitung" }],
+        standorte: [{ id: "s1", name: "S1" }, { id: "s2", name: "S2" }],
+        einheiten: [{ id: "e1", name: "E1", standortId: "s1" }, { id: "e2", name: "E2", standortId: "s2" }],
+        personen: [
+          { id: "l1", rolle: "leitung", status: "aktiv", eintritt: "2025-01-01", zugehoerigkeit: [{ einheitId: "e1", ab: "2025-01-01" }] },
+          { id: "l2", rolle: "leitung", status: "aktiv", eintritt: "2025-01-01", zugehoerigkeit: [{ einheitId: "e1", ab: "2025-01-01" }] },
+          { id: "pl1", rolle: "planer", status: "aktiv", eintritt: "2025-01-01", zugehoerigkeit: [{ einheitId: "e1", ab: "2025-01-01" }] },
+          { id: "pl2", rolle: "planer", status: "aktiv", eintritt: "2025-01-01", zugehoerigkeit: [{ einheitId: "e1", ab: "2025-01-01" }] },
+          { id: "pl3", rolle: "planer", status: "aktiv", eintritt: "2025-01-01", zugehoerigkeit: [{ einheitId: "e1", ab: "2025-01-01" }] },
+        ],
+      },
+    });
+    // Alle 6 pilotfreien Arten (grundtarif, planer, betriebsleiter, standort, paket, intelligence) werden entfernt;
+    // alle 5 separaten Arten (addon, support, creditZusatzpaket, creditNachbuchung, einrichtung) bleiben erhalten.
+    const rumpfPilot = vorschauRumpfFuer(dbMit(mAlleArten), mAlleArten, MONAT, {
+      kundenOverride: { kostenfreieKiEinheiten: 100 },
+    });
+    expect(rumpfPilot.posten.map((z) => z.art).sort()).toEqual([
+      "addon", "creditNachbuchung", "creditZusatzpaket", "einrichtung", "support",
+    ]);
+    // Gegenprobe 2026-12-21 OHNE Pilot: alle 11 Arten sind vorhanden (belegt, dass genau die 6 pilotfreien Arten entfernt wurden)
+    const mOhnePilotAlle = {
+      ...mAlleArten,
+      id: "m-2027-ohne-pilot-alle",
+      preisgestaltung: { ...mAlleArten.preisgestaltung, pilot: undefined },
+    };
+    expect(vorschauRumpfFuer(dbMit(mOhnePilotAlle), mOhnePilotAlle, MONAT, {
+      kundenOverride: { kostenfreieKiEinheiten: 100 },
+    }).posten.map((z) => z.art).sort()).toEqual([
+      "addon", "betriebsleiter", "creditNachbuchung", "creditZusatzpaket", "einrichtung",
+      "grundtarif", "intelligence", "paket", "planer", "standort", "support",
+    ]);
+    // Historische Preisversion 2026-12-19 mit Pilot (kennt keine addons/support/betriebsleiter): pilotD07 greift nicht
+    const mHistAlle = {
+      ...mAlleArten,
+      id: "m-hist-alle-arten",
+      preisversion: PREISVERSION_1219,
+      preisgestaltung: {
+        ...mAlleArten.preisgestaltung,
+        intelligence: { tarif: "intelligence", ab: "2027-03", zustimmung: ZU },
+      },
+    };
+    expect(vorschauRumpfFuer(dbMit(mHistAlle), mHistAlle, MONAT).posten.map((z) => z.art).sort()).toEqual([
+      "einrichtung", "grundtarif", "intelligence", "planer",
+    ]);
+    // Reiner Pilot mit Jahresvorauszahlung: leere basisKonditionen (kein Scheinrabatt an /api/rabatte/vorschau)
+    const mPilotPurJahr = betrieb({
+      id: "m-pilot-pur-jahr",
+      tarif: "basis",
+      version: PREISVERSION_2027,
+      preisgestaltung: { pilot: { seit: "2027-01-01", von: "Betreiber", grund: "Pur" }, jahresvorauszahlung: { ab: "2027-01-01" } },
+    });
+    expect(vorschauRumpfFuer(dbMit(mPilotPurJahr), mPilotPurJahr, MONAT)).toMatchObject({ posten: [], basisKonditionen: [] });
+
+    // P1-3: regulaerTestD07 + Aktionspaket (extRabatt): paketId wird als frei: true genullt, Zeilensumme === netto
+    const mTestAkt = betrieb({
+      id: "m-reg-test-aktionspaket",
+      tarif: "basis",
+      version: PREISVERSION_2027,
+      extra: {
+        status: "test",
+        pakete: ["pflege"],
+        paketZustimmungen: [{ paket: "pflege", datum: "2027-01-05", preis: 49, intervall: "monatlich", von: "Leitung" }],
+      },
+    });
+    const ergAkt = rabatteAufPostenAnwenden(
+      [
+        { text: "Grundtarif Basis", art: "grundtarif", betragEuro: 89 },
+        { text: "Branchenpaket Pflege", art: "paket", paketId: "pflege", betragEuro: 49 },
+      ],
+      [{ id: "rk_akt_pfl", art: "aktionspaket", status: "aktiv", paketId: "pflege", gueltigAb: "2027-01-01", gueltigBis: "2027-12-31" }],
+      MONAT,
+    );
+    const rgTestAkt = baueRechnung(dbMit(mTestAkt), mTestAkt, MONAT, { rabattErgebnis: ergAkt });
+    expect(rgTestAkt.positionen.find((pos) => pos.paketId === "pflege")).toMatchObject({ frei: true, einzel: "0,00\u00a0€", betrag: "0,00\u00a0€" });
+    expect(rgTestAkt.rabattBetrag).toBe(0);
+    expect(rgTestAkt.netto).toBe(89);
+    expect(positionSummenCent(rgTestAkt)).toBe(Math.round(rgTestAkt.netto * 100));
   });
 
   it("§ 11 D-07 pilotD07: rechnungslauf mit aktiver Sitzung (extRabatt-Pfad wie e2e/w14-lauf.mjs)", async () => {
