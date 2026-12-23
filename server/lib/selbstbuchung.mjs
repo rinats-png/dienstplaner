@@ -231,19 +231,26 @@ export function buchungRechnen(m, auftrag, { heute, von, tarifwechsel, freigaben
         if (hatGrundAb) {
           felder = { preisgestaltung: pgNeu };
         } else {
-          const eintrag = { paket: paketId, datum: heute, preis: v.pakete[paketId], intervall: ZUSTIMMUNG_INTERVALL, von: von.trim() };
-          const altZust = Array.isArray(m.paketZustimmungen) ? m.paketZustimmungen.filter((e) => !(objekt(e) && e.paket === paketId)) : [];
+          const zielId = gebuchtAlias[0];
+          const eintrag = { paket: zielId, datum: heute, preis: v.pakete[zielId], intervall: ZUSTIMMUNG_INTERVALL, von: von.trim() };
+          const altZust = Array.isArray(m.paketZustimmungen)
+            ? m.paketZustimmungen.filter((e) => !(objekt(e) && kanonischesPaket(e.paket) === paketId))
+            : [];
           felder = {
             paketZustimmungen: zustimmungenBereinigen([...altZust, eintrag], { pakete: gebucht }),
             preisgestaltung: pgNeu,
           };
         }
       } else {
-        /* Neu buchen oder nach bereits wirksamer Kündigung neu starten (keine Rückwirkung). */
-        const neuPakete = [...new Set([...gebucht, paketId])];
+        /* Neu buchen oder nach bereits wirksamer Kündigung neu starten (keine Rückwirkung, keine Alias-Duplikate). */
+        const neuPakete = [...new Set([...gebucht.filter((id) => kanonischesPaket(id) !== paketId), paketId])];
         const eintrag = { paket: paketId, datum: heute, preis: v.pakete[paketId], intervall: ZUSTIMMUNG_INTERVALL, von: von.trim() };
-        const altZust = Array.isArray(m.paketZustimmungen) ? m.paketZustimmungen.filter((e) => !(objekt(e) && e.paket === paketId)) : [];
-        const altGrund = Array.isArray(m.paketGrundlage) ? m.paketGrundlage.filter((e) => !(objekt(e) && e.paket === paketId)) : null;
+        const altZust = Array.isArray(m.paketZustimmungen)
+          ? m.paketZustimmungen.filter((e) => !(objekt(e) && kanonischesPaket(e.paket) === paketId))
+          : [];
+        const altGrund = Array.isArray(m.paketGrundlage)
+          ? m.paketGrundlage.filter((e) => !(objekt(e) && kanonischesPaket(e.paket) === paketId))
+          : null;
         felder = {
           pakete: neuPakete,
           paketZustimmungen: zustimmungenBereinigen([...altZust, eintrag], { pakete: neuPakete }),
@@ -297,15 +304,22 @@ export function buchungsAngebot(m, k) {
   const gekuendigt = Object.fromEntries(gebucht.filter((id) => paketBekannt(id) && id !== "kern")
     .map((id) => [id, kuendigungFuer(id)]).filter(([, e]) => e !== null));
   const gekuendigtKanonisch = new Set(Object.keys(gekuendigt).map((id) => kanonischesPaket(id)));
+  const abbestellGruppen = new Set();
+  const abbestellOptionen = [];
+  for (const id of gebucht) {
+    if (id === "kern" || !paketBekannt(id) || !Object.hasOwn(v.pakete, id)) continue;
+    const kId = kanonischesPaket(id);
+    if (gekuendigtKanonisch.has(kId) || abbestellGruppen.has(kId)) continue;
+    abbestellGruppen.add(kId);
+    abbestellOptionen.push(option("paket", id, `Branchenpaket ${paketAnzeige(id)} abbestellen`, "abbestellen"));
+  }
   const paketOptionen = [
     ...Object.keys(v.pakete)
       .filter((id) => id !== "kern" && paketBekannt(id) && !istPaketAlias(id)
         && (!gebucht.some((g) => kanonischesPaket(g) === id) || gekuendigtKanonisch.has(id))
         && paketBuchbar(id, registry, freigaben))
       .map((id) => option("paket", id, `Branchenpaket ${paketAnzeige(id)} buchen`, "buchen")),
-    ...gebucht
-      .filter((id) => id !== "kern" && paketBekannt(id) && Object.hasOwn(v.pakete, id) && !Object.hasOwn(gekuendigt, id))
-      .map((id) => option("paket", id, `Branchenpaket ${paketAnzeige(id)} abbestellen`, "abbestellen")),
+    ...abbestellOptionen,
   ];
   const optionen = [
     ...(k.tarifwechsel ? v.tarife.filter((t) => t.id !== "individual" && t.id !== tarifImMonat(m, monatNach(jetzt))).map((t) => option("tarif", t.id, `Tarif ${t.name}`)) : []),

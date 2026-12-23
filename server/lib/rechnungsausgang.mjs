@@ -292,9 +292,18 @@ function paketFehler(r, feld, mandant, o) {
       return fehler(RECHNUNG_CODE.PAKET, "Dieses Paket steht mehrfach in der Rechnung und wird nicht doppelt berechnet.", pf);
     /* P-4 serverseitig (W14 M-1, Review L1): ein Paket, das ein anderes Paket nach der Version im Monat enthält (Klinik
        enthält Pflege), wird nicht zusätzlich berechnet — geprüft gegen die Pakete derselben Rechnung UND gegen die Pakete
-       des Betriebs im Monat (in der Stufe frei enthalten oder mit Abrechnungsgrund), nicht nur gegen diese Rechnung. */
+       des Betriebs im Monat (in der Stufe frei enthalten oder mit Abrechnungsgrund), nicht nur gegen diese Rechnung.
+       Alias-Schlüssel in `enthaelt` werden wie in `preise.mjs:paketPosten` bidirektional aufgelöst. */
+    const enthaeltListe = (g) => {
+      const gk = kanonischesPaket(g);
+      const out = [];
+      for (const [ek, liste] of Object.entries(enthaelt)) {
+        if (Array.isArray(liste) && kanonischesPaket(ek) === gk) out.push(...liste);
+      }
+      return out;
+    };
     if (enthaltend.some((g) => typeof g === "string" && kanonischesPaket(g) !== pKanon
-      && Array.isArray(enthaelt[g]) && enthaelt[g].some((u) => u === p.paketId || kanonischesPaket(u) === pKanon)))
+      && enthaeltListe(g).some((u) => u === p.paketId || kanonischesPaket(u) === pKanon)))
       return fehler(RECHNUNG_CODE.PAKET, "Dieses Paket ist in einem anderen Paket des Betriebs enthalten und wird nicht zusätzlich berechnet.", pf);
     /* Preis aus der Preisversion des Vertrags im Rechnungsmonat (P-7, W14 L-4); eine übergebene Liste (Prüfung) geht vor. */
     const preis = oPaketeMap ? oPaketeMap.get(p.paketId) : preisversion(preisversionImMonat(mandant, r.monat)).pakete[p.paketId];

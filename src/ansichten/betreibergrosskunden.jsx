@@ -757,6 +757,14 @@ function AngeboteTab({
         gewaehltePakete.push(p);
       }
       const ausMandant = inklusivPaketeVon(m);
+      const hatKlinikVorlage = gewaehltePakete.some((p) => kanonischesPaket(p) === "klinik");
+      const inklNorm = [];
+      for (const p of (Array.isArray(ausMandant) ? ausMandant : [])) {
+        const kp = kanonischesPaket(p);
+        if (hatKlinikVorlage && kp === "pflege") continue;
+        const treffer = gewaehltePakete.find((g) => kanonischesPaket(g) === kp);
+        if (treffer && !inklNorm.includes(treffer)) inklNorm.push(treffer);
+      }
       setKonfig({
         ...leereKonfiguration(),
         tarif: pv.tarife.some((t) => t.id === m.tarif) ? m.tarif : "enterprise",
@@ -764,7 +772,7 @@ function AngeboteTab({
         betriebsleiter: Math.max(0, m.betriebsleiter || 0),
         standortPersonen: Array.isArray(m.standortPersonen) && m.standortPersonen.length ? m.standortPersonen : [25],
         pakete: gewaehltePakete,
-        inklusivPakete: Array.isArray(ausMandant) ? ausMandant.filter((p) => gewaehltePakete.some((g) => kanonischesPaket(g) === kanonischesPaket(p))) : [],
+        inklusivPakete: inklNorm,
       });
     } else if (vorlage.art === "preisliste" && vorlage.item) {
       const it = vorlage.item;
@@ -1119,7 +1127,9 @@ function AngeboteTab({
                 const hatKlinik = konfig.pakete.some((pid) => kanonischesPaket(pid) === "klinik");
                 const eigenstaendig = konfig.pakete.filter((pid) => !(hatKlinik && kanonischesPaket(pid) === "pflege"));
                 if (inklMax <= 0 || eigenstaendig.length === 0) return null;
-                const gewaehlt = Array.isArray(konfig.inklusivPakete) ? konfig.inklusivPakete : [];
+                const gewaehlt = (Array.isArray(konfig.inklusivPakete) ? konfig.inklusivPakete : [])
+                  .map((x) => eigenstaendig.find((pid) => kanonischesPaket(pid) === kanonischesPaket(x)) || "")
+                  .filter(Boolean);
                 return (
                   <div className="c15-gk-inkl-grid">
                     {Array.from({ length: inklMax }, (_, idx) => (
@@ -1129,7 +1139,7 @@ function AngeboteTab({
                           onChange={(e) => {
                             const val = e.target.value;
                             setKonfig((k) => {
-                              const slots = Array.from({ length: inklMax }, (_, j) => (Array.isArray(k.inklusivPakete) ? k.inklusivPakete[j] || "" : ""));
+                              const slots = Array.from({ length: inklMax }, (_, j) => gewaehlt[j] || "");
                               slots[idx] = val;
                               const neu = [...new Set(slots.filter((x) => x && k.pakete.some((p) => kanonischesPaket(p) === kanonischesPaket(x))))];
                               return { ...k, inklusivPaket: "", inklusivPakete: neu };

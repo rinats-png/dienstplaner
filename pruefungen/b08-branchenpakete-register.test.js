@@ -9,7 +9,7 @@ import path from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { PREISVERSION_2027, preisversion } from "../server/lib/preise.mjs";
+import { PREISVERSION_1219, PREISVERSION_2027, preisversion } from "../server/lib/preise.mjs";
 import {
   PAKET_FREIGABEN,
   PAKET_MERKMALE,
@@ -217,14 +217,65 @@ describe("B-08 / M22-NEW-D09: Branchenpaket-Register 2027 (4 Z5 + 2 Aliase + 17 
     for (const z1 of Z1_2027_PAKETE) expect(buchenZu).not.toContain(z1);
     expect(ang.optionen.some((o) => o.bereich === "paket" && o.aktion === "abbestellen" && o.name === "Branchenpaket Pflegeeinrichtungen abbestellen")).toBe(true);
 
-    /* Rücknahme über Alias-Kündigung zeigt lesbaren Namen in SelbstbuchungKarte */
+    /* Rücknahme über Alias-Kündigung zeigt lesbaren Namen & Button „Kündigung zurücknehmen“ (P2),
+       und blendet Z1-Einträge in paketKuendigungen aus. */
+    const angRueck = buchungsAngebot(mAliasGek, k);
     const htmlKarte = renderToStaticMarkup(h(SelbstbuchungKarte, {
       vorgabe: {
-        ...buchungsAngebot(mAliasGek, k),
+        ...angRueck,
+        stand: {
+          ...angRueck.stand,
+          paketKuendigungen: {
+            ...angRueck.stand.paketKuendigungen,
+            ambulante_pflege: { bis: "2027-01", zum: "2027-02", von: "X", datum: "2027-01-10" },
+          },
+        },
         historie: [],
       },
     }));
     expect(htmlKarte).toContain("Pflegeeinrichtungen (gekündigt zum 2027-02, aktiv bis 2027-01)");
+    expect(htmlKarte).toContain("Kündigung zurücknehmen");
+    expect(htmlKarte).not.toContain("Ambulante Pflege (gekündigt");
+
+    /* P1: Rücknahme einer vorgemerkten Kündigung bei Alias-Bestand ohne gültigen Abrechnungsgrund
+       behält die Alias-ID in paketZustimmungen und berechnet +49 € statt 0 €. */
+    const mAliasOhneGrund = basisMandant({
+      pakete: ["pflegeeinrichtungen"],
+      paketZustimmungen: [],
+      preisgestaltung: {
+        paketKuendigungen: { pflegeeinrichtungen: { bis: "2027-01", zum: "2027-02", von: "Leitung", datum: "2027-01-10" } },
+      },
+    });
+    const rueckOhneGrund = buchungRechnen(mAliasOhneGrund, { bereich: "paket", zu: "pflege", aktion: "buchen" }, k);
+    expect(rueckOhneGrund.ok).toBe(true);
+    expect(rueckOhneGrund.felder.paketZustimmungen).toEqual([
+      { paket: "pflegeeinrichtungen", datum: "2027-01-15", preis: 49, intervall: "monatlich", von: "Leitung B08" },
+    ]);
+    expect(rueckOhneGrund.preisNeu).toBe(rueckOhneGrund.preisAlt + 49);
+
+    /* P2: Neubuchung nach wirksamer Alias-Kündigung (zum <= jetzt) dedupliziert m.pakete,
+       und buchungsAngebot zeigt höchstens eine Abbestellen-Option je kanonischer Gruppe. */
+    const mAliasAbgelaufen = basisMandant({
+      pakete: ["pflegeeinrichtungen"],
+      paketZustimmungen: [],
+      preisgestaltung: {
+        paketKuendigungen: { pflegeeinrichtungen: { bis: "2026-12", zum: "2027-01", von: "Leitung", datum: "2026-12-10" } },
+      },
+    });
+    const neuStart = buchungRechnen(mAliasAbgelaufen, { bereich: "paket", zu: "pflege", aktion: "buchen" }, k);
+    expect(neuStart.ok).toBe(true);
+    expect(neuStart.felder.pakete).toEqual(["pflege"]);
+    expect(neuStart.felder.paketZustimmungen).toEqual([
+      { paket: "pflege", datum: "2027-01-15", preis: 49, intervall: "monatlich", von: "Leitung B08" },
+    ]);
+    expect(neuStart.preisNeu).toBe(neuStart.preisAlt + 49);
+
+    const mDoppelBestand = basisMandant({
+      pakete: ["pflegeeinrichtungen", "pflege"],
+      paketZustimmungen: [zust("pflegeeinrichtungen", 49)],
+    });
+    const angDoppel = buchungsAngebot(mDoppelBestand, k);
+    expect(angDoppel.optionen.filter((o) => o.bereich === "paket" && o.aktion === "abbestellen")).toHaveLength(1);
   });
 
   it("rechnungsausgang.mjs sperrt Z1-Pakete, Alias-Duplikate, Alias-Enthaltensein und Alias-Kündigungen fail-closed", () => {
@@ -266,6 +317,18 @@ describe("B-08 / M22-NEW-D09: Branchenpaket-Register 2027 (4 Z5 + 2 Aliase + 17 
       { text: "Branchenpaket Pflegeeinrichtungen", einzel: "49,00 €", betrag: "49,00 €", paketId: "pflegeeinrichtungen" },
     ])], [], { ...baseOpts, mandanten: [mGekuendigt] });
     expect(ergGek.fehler?.code).toBe(RECHNUNG_CODE.PAKET);
+
+    /* P1: 2026-12-19 kennt nur paketEnthaelt.klinik=["pflege"] — {krankenhaus,frei} + {pflege,39€} wird trotzdem gesperrt. */
+    const m1219 = basisMandant({
+      preisversion: PREISVERSION_1219,
+      pakete: ["klinik", "pflege"],
+      paketZustimmungen: [zust("pflege", 39, "2026-12-15")],
+    });
+    const erg1219Alias = rechnungenPruefen([rechnungBasis([
+      { text: "Branchenpaket Krankenhaus", einzel: "0,00 €", betrag: "0,00 €", paketId: "krankenhaus", frei: true },
+      { text: "Branchenpaket Pflege", einzel: "39,00 €", betrag: "39,00 €", paketId: "pflege" },
+    ])], [], { ...baseOpts, mandanten: [m1219] });
+    expect(erg1219Alias.fehler?.code).toBe(RECHNUNG_CODE.PAKET);
   });
 
   it("UI-Konsistenz: KaufmaennischKonsole zeigt 4 Z5 + 17 Z1 Statusbadges; Grosskunden/Rabatte ohne Alias-Drift", () => {
@@ -282,6 +345,8 @@ describe("B-08 / M22-NEW-D09: Branchenpaket-Register 2027 (4 Z5 + 2 Aliase + 17 
     expect(gkSrc).toContain("PAKET_ANZEIGENAMEN");
     expect(gkSrc).toContain("pv.paketAliase");
     expect(gkSrc).toContain("in Vorbereitung");
+    expect(gkSrc).toContain("hatKlinikVorlage");
+    expect(gkSrc).toContain("eigenstaendig.find((pid) => kanonischesPaket(pid) === kanonischesPaket(x))");
 
     const rabSrc = readFileSync(path.join(WURZEL, "src/ansichten/betreiberrabatte.jsx"), "utf8");
     expect(rabSrc).toContain("PAKET_ANZEIGENAMEN");
