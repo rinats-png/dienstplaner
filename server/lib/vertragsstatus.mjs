@@ -204,7 +204,7 @@ export function statusWechseln(v, a) {
   if (a.nach === "aktiv" && gruendungGesperrt)
     return absage("GRUENDUNG_IN_VORBEREITUNG", "Gründung in Vorbereitung: Produktiv-Aktivierung ist gesperrt.", 409);
   let beginn = null, ende = null;
-  if (a.nach === "aktiv" && (v.status === "entwurf" || v.status === "testbetrieb" || (v.status === "pausiert" && !v.vertragsbeginn))) {
+  if (a.nach === "aktiv" && !v.vertragsbeginn) {
     if (!tagGueltig(a.vertragsbeginn)) return absage("ANGABEN", "Der Vertragsbeginn fehlt.");
     if (!plausibel(a.vertragsbeginn, a.heute)) return absage("DATUM_UNPLAUSIBEL", "Der Vertragsbeginn liegt vor 2000 oder mehr als ein Jahr in der Zukunft.");
     beginn = a.vertragsbeginn;

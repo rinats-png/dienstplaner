@@ -297,6 +297,10 @@ export async function vertragSchreiben(store, vertrag, opt = {}) {
  */
 export async function vertragsKennungenPruefen(store, { raum, mandantId, kundenId = null, vertragsId = null }, opt = {}) {
   vertragSchluessel(raum, mandantId);
+  if (kundenId !== null && kundenId !== undefined && (typeof kundenId !== "string" || !kennungNormalisieren(kundenId)))
+    return { ok: false, code: "ANGABEN", grund: "kundenId darf nicht leer sein.", status: 400 };
+  if (vertragsId !== null && vertragsId !== undefined && (typeof vertragsId !== "string" || !kennungNormalisieren(vertragsId)))
+    return { ok: false, code: "ANGABEN", grund: "vertragsId darf nicht leer sein.", status: 400 };
   const zielKunde = typeof kundenId === "string" ? kennungNormalisieren(kundenId) : null;
   const zielVertrag = typeof vertragsId === "string" ? kennungNormalisieren(vertragsId) : null;
   if (!zielKunde && !zielVertrag) return { ok: true };

@@ -18,7 +18,7 @@ const JETZT = `${T0}T09:00:00Z`;
 const PFEFFER = "pfeffer-v4-kata-gruendung-id-0123456789";
 const VERMERK = "Fachlich geprüft und dokumentiert.";
 
-let wurzel, zustand, laden, daten, B, sitzungAnlegen, A, K, ZF, BZ, VS, VA, SB;
+let wurzel, zustand, laden, spurLaden, daten, B, sitzungAnlegen, A, K, ZF, BZ, VS, VA, SB;
 
 beforeAll(async () => {
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-v4-kata-"));
@@ -29,6 +29,7 @@ beforeAll(async () => {
   process.env.CENTRIC_PFEFFER = PFEFFER;
   const { getStore } = await import("../server/lib/ablage.mjs");
   laden = () => getStore({ name: "centric", consistency: "strong" });
+  spurLaden = () => getStore({ name: "centric-spur", consistency: "strong" });
   const schutz = await import("../server/lib/schutz.mjs");
   for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 100000 };
   daten = (await import("../server/funktionen/daten.mjs")).default;
@@ -261,6 +262,20 @@ describe("V4-03-A: Zustandsautomat „entwurf“ und „pausiert“", () => {
     expect(schritt(ok(neu({ startStatus: "entwurf" })), "abwicklung").ok).toBe(true);
     expect(schritt(ok(neu({ startStatus: "entwurf" })), "aktiv", { vertragsbeginn: T0 }).ok).toBe(true);
     expect(schritt(ok(schritt(ok(neu()), "pausiert")), "abwicklung").ok).toBe(true);
+
+    // P2: testbetrieb -> pausiert -> gekuendigt -> aktiv verlangt weiterhin vertragsbeginn
+    let tg = ok(neu());
+    tg = ok(schritt(tg, "pausiert"));
+    tg = ok(schritt(tg, "gekuendigt", { vertragsendeAm: T0 }));
+    expect(tg.vertragsbeginn).toBeNull();
+    expect(schritt(tg, "aktiv")).toMatchObject({ ok: false, code: "ANGABEN", status: 422 });
+    expect(schritt(tg, "aktiv", { vertragsbeginn: "1999-12-31" })).toMatchObject({ ok: false, code: "DATUM_UNPLAUSIBEL", status: 422 });
+    const tgAktiv = ok(schritt(tg, "aktiv", { vertragsbeginn: T0 }));
+    expect(tgAktiv.vertragsbeginn).toBe(T0);
+    expect(tgAktiv.kuendigungAm).toBeNull();
+    expect(tgAktiv.vertragsendeAm).toBeNull();
+    expect(tgAktiv.pausiertAm).toBeNull();
+    expect(VS.vertragPruefen(tgAktiv)).toEqual({ ok: true });
   });
 
   it("weist unerlaubte Übergänge rund um entwurf und pausiert fail-closed ab", () => {
@@ -413,13 +428,42 @@ describe("V4-03-A: Validierte Kennungen (kaufmaennischeRef, kundenId, vertragsId
     expect(blockKaputt.code).toBe("BESTAND_UNLESBAR");
     await laden().delete("vertrag:kata-r1:kaputt");
 
-    // Audit-Protokoll nennt weder rohe Kennungen noch Raum/Betrieb/Vermerk
-    const spur = await laden().list({ prefix: "protokoll:" });
+    // P3: Whitespace/leere oder nicht-stringige Kennungen werden bei vertragsKennungenPruefen fail-closed abgewiesen
+    for (const leer of ["", "   ", "\t\n", 123, {}]) {
+      expect(await VA.vertragsKennungenPruefen(laden(), { raum: "kata-r1", mandantId: "m1", kundenId: leer }))
+        .toMatchObject({ ok: false, code: "ANGABEN", status: 400 });
+      expect(await VA.vertragsKennungenPruefen(laden(), { raum: "kata-r1", mandantId: "m1", vertragsId: leer }))
+        .toMatchObject({ ok: false, code: "ANGABEN", status: 400 });
+    }
+
+    // Audit-Protokoll im Store „centric-spur“: nicht leer, enthält erwartete Aktionsspuren, keine Rohwerte/PII/raum/mandantId/vermerk
+    const spurStore = spurLaden();
+    const spur = await spurStore.list();
+    expect(spur.blobs.length).toBeGreaterThan(0);
+    const eintraege = [];
     let spurText = "";
     for (const blob of spur.blobs) {
-      spurText += JSON.stringify(await laden().get(blob.key, { type: "json" }));
+      const e = await spurStore.get(blob.key, { type: "json" });
+      eintraege.push(e);
+      spurText += JSON.stringify(e);
     }
-    for (const geheim of ["REF-GEHEIM-1", "KD-1001", "VT-2026-0001", "kata-r1", "Gründung abgeschlossen."]) {
+    const vertragsSpur = eintraege.filter((e) => e && typeof e.zusatz === "string" && e.zusatz.startsWith("Vertragsdaten "));
+    expect(vertragsSpur.length).toBeGreaterThan(0);
+    const zusatzText = vertragsSpur.map((e) => e.zusatz).join("\n");
+    expect(zusatzText).toContain("Vertragsdaten anlegen · Status entwurf");
+    expect(zusatzText).toContain("Vertragsdaten kennungen · Felder kundenId");
+    expect(zusatzText).toContain("Vertragsdaten gruendung · aktiv=false");
+    expect(zusatzText).toContain("Vertragsdaten wechseln · Status aktiv");
+    expect(zusatzText).toContain("Vertragsdaten anlegen: VERTRAGS_ID_VERGEBEN");
+    expect(zusatzText).toContain("Vertragsdaten anlegen: KUNDEN_ID_VERGEBEN");
+    for (const e of vertragsSpur) {
+      expect(e.mandantId).toBeUndefined();
+      expect(e.zusatz).not.toMatch(/\bm[12]\b/);
+    }
+    for (const geheim of [
+      "REF-GEHEIM-1", "KD-1001", "KD-1002", "kd-1002", "VT-2026-0001", "VT-2026-0002",
+      "kata-r1", "Gründung abgeschlossen.", "Schreibweise vereinheitlicht.", "Produktiv geschaltet.", VERMERK,
+    ]) {
       expect(spurText).not.toContain(geheim);
     }
   });
