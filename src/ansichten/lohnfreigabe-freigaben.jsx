@@ -260,8 +260,11 @@ const erklaerungText = (e) => (e.art === "kuendigung"
     ? `${e.am.slice(0, 10)}: Kündigung zurückgenommen`
     : `${e.am.slice(0, 10)}: Zustimmung zu AGB und AVV, Fassung ${e.fassung}`);
 
+import { PAKET_ANZEIGENAMEN } from "../../server/lib/tarifempfehlung.mjs";
+import { kanonischesPaket, paketBekannt } from "../../server/lib/paketstand.mjs";
+
 /* ---- Nr. 67 / WP-I35: Selbstbuchung (Leitung), dunkel ---- */
-const PAKET_NAMEN = { sicherheit: "Sicherheit", pflege: "Pflege", klinik: "Klinik", industrie: "Industrie" };
+const PAKET_NAMEN = PAKET_ANZEIGENAMEN;
 const BUCHUNGSART = { tarif: "Tarifwechsel", intelligence: "Intelligence", credits: "Zusatzcredits", paket: "Branchenpaket",
   "anfrage-tarif": "Anfrage Tarif", "anfrage-intelligence": "Anfrage Intelligence", "anfrage-credits": "Anfrage Zusatzcredits", "anfrage-paket": "Anfrage Branchenpaket" };
 const euroNetto = (n) => `${Number(n).toFixed(2).replace(".", ",")} € netto`;
@@ -313,12 +316,19 @@ export function SelbstbuchungKarte({ vorgabe } = {}) {
   const pakete = Array.isArray(stand.pakete) ? stand.pakete : [];
   const paketKuendigungen = stand.paketKuendigungen && typeof stand.paketKuendigungen === "object" && !Array.isArray(stand.paketKuendigungen)
     ? stand.paketKuendigungen : {};
-  const kuendigungEintrag = (id) => (typeof id === "string" && Object.hasOwn(PAKET_NAMEN, id) && Object.hasOwn(paketKuendigungen, id) && paketKuendigungen[id] && typeof paketKuendigungen[id] === "object"
+  const istZ5Paket = (id) => typeof id === "string" && id !== "kern" && paketBekannt(id);
+  const kuendigungEintrag = (id) => (istZ5Paket(id) && Object.hasOwn(paketKuendigungen, id) && paketKuendigungen[id] && typeof paketKuendigungen[id] === "object"
     ? paketKuendigungen[id] : null);
   const gekuendigtePakete = Object.keys(paketKuendigungen).filter((id) => kuendigungEintrag(id));
+  const kuendigungFuerAlias = (id) => {
+    if (!istZ5Paket(id)) return null;
+    const kId = kanonischesPaket(id);
+    const key = gekuendigtePakete.find((k) => kanonischesPaket(k) === kId);
+    return key ? kuendigungEintrag(key) : null;
+  };
   const istRuecknahme = (o) => {
     if (!o || o.bereich !== "paket" || o.aktion !== "buchen") return false;
-    const k = kuendigungEintrag(o.zu);
+    const k = kuendigungFuerAlias(o.zu);
     return k !== null && typeof k.zum === "string" && typeof stand.monat === "string" && k.zum > stand.monat;
   };
   const waehlen = (o) => { setWahl(o); setZugestimmt(false); setFehler(null); setMeldung(null); };

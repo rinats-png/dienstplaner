@@ -1382,13 +1382,20 @@ export const lageNachSpeichern = (lage) => (lage && (lage.art === "regel"
 
 /** Nimmt den letzten gescheiterten Versuch noch einmal auf. */
 export async function nochmalSchreiben() {
+  /* Läuft schon ein neuerer Schreibvorgang, zuerst auf dessen Ende warten — sonst ginge der ältere gescheiterte Auftrag
+     dahinter hinaus (zwei PUTs, der ältere Stand überschriebe den neueren). */
+  if (laufend) await laufend.catch(() => {});
   if (vorgaengerVerworfen && !gescheitert) { vorgaengerVerworfen = false; return { ok: false, fremd: true }; }
   if (!gescheitert) return { ok: true, nichts: true };
   /* Review #350 H1: Ein Auftrag von vor einem Löschlauf geht nie mehr hinaus (er enthielte Gelöschtes). */
   if (neuLadenPflicht || gescheitert.gesperrt) return { ok: false, gesperrt: true };
   const a = gescheitert;
   gescheitert = null;
-  offen = a.auftrag;
+  /* Ein neuerer wartender Auftrag (offen) enthält die gescheiterte Änderung bereits — nie durch den älteren ersetzen. */
+  if (offen) {
+    Object.assign(offen, vorgabenAus(offen, a.auftrag));
+    if (uhr) { clearTimeout(uhr); uhr = null; }
+  } else offen = a.auftrag;
   vorgaengerVerworfen = false;
   await jetztSchreiben();
   /* B-L4c: Angemeldet hat sich eine andere Sitzung (anderer Inhaber) — die Eingaben der vorherigen sind verworfen. */

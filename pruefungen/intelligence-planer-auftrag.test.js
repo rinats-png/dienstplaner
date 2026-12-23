@@ -18,7 +18,7 @@
    Aufruf: TZ=UTC npx vitest run pruefungen/intelligence-planer-auftrag.test.js --maxWorkers=1
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from "vitest";
-import { mkdtemp, rm, readFile, readdir } from "node:fs/promises";
+import { mkdtemp, rm, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -287,20 +287,31 @@ describe("4. Abbruch, Ausfall, Laufzeitgrenze (Testfaden)", { timeout: 300000 },
 
 describe("5./6. Veraltete Grundlage, Neustart", { timeout: 300000 }, () => {
   it("der Bestand ändert sich während der Berechnung ⇒ veraltet, kein Vorschlag gehalten", async () => {
+    /* Deterministisch per Freigabedatei im Testfaden: der schnelle Planer (n=40 < 100 ms seit W16C-PL-01) darf den Abschluss nicht vor bestandSchreiben erreichen. */
+    const losDatei = path.join(wurzel, `b4s2-veraltet-${++nr}`);
+    const fadenShim = path.join(wurzel, `b4s2-faden-${nr}.mjs`);
+    await writeFile(fadenShim, `globalThis.__losDatei = ${JSON.stringify(losDatei)};\nawait import(${JSON.stringify(FADEN.href)});\n`);
+    globalThis.__fadenDatei = pathToFileURL(fadenShim);
     const r = await raum({ n: 40 });
     frei(true);
     const n0 = S.A._vorschlaege.anzahl();
     const s = await starten("planer-vorschlag", r.t.l1);
-    const vor = await abrufen(s.auftragId, r.t.l1);
-    expect(["wartet", "laeuft"]).toContain(vor.zustand);
-    expect(vor.fortschritt === null || vor.fortschritt.phase !== "pruefen").toBe(true);   // der Abschluss hat noch nicht gelesen
-    const l = await S.B.bestandLesenStreng(S.laden(), r.name);
-    const m = l.bestand.mandanten[0];
-    m.abweichungen = { ...m.abweichungen, "tp-1000|2026-12-30": "-" };
-    expect((await S.B.bestandSchreiben(S.laden(), r.name, l.bestand, { erwarteterStand: l.stand, durch: "Pruefung" })).ok).toBe(true);
-    const a = await bis(s.auftragId, r.t.l1, ENDE);
-    expect([a.zustand, a.code, a.ergebnis]).toEqual(["veraltet", "seit-vorschlag-geaendert", null]);
-    expect(S.A._vorschlaege.anzahl()).toBe(n0);
+    try {
+      const vor = await bis(s.auftragId, r.t.l1, ["laeuft"]);
+      expect(["wartet", "laeuft"]).toContain(vor.zustand);
+      expect(vor.fortschritt === null || vor.fortschritt.phase !== "pruefen").toBe(true);   // der Abschluss hat noch nicht gelesen
+      const l = await S.B.bestandLesenStreng(S.laden(), r.name);
+      const m = l.bestand.mandanten[0];
+      m.abweichungen = { ...m.abweichungen, "tp-1000|2026-12-30": "-" };
+      expect((await S.B.bestandSchreiben(S.laden(), r.name, l.bestand, { erwarteterStand: l.stand, durch: "Pruefung" })).ok).toBe(true);
+      await writeFile(losDatei, "1");
+      const a = await bis(s.auftragId, r.t.l1, ENDE);
+      expect([a.zustand, a.code, a.ergebnis]).toEqual(["veraltet", "seit-vorschlag-geaendert", null]);
+      expect(S.A._vorschlaege.anzahl()).toBe(n0);
+    } finally {
+      await writeFile(losDatei, "1").catch(() => {});
+      await rm(losDatei, { force: true }).catch(() => {});
+    }
   });
   it("Verbessern: der Bestand ändert sich während der Berechnung ⇒ veraltet, keine Liste gehalten oder an den neuen Stand gebunden (Testfaden, 2 s)", async () => {
     globalThis.__fadenDatei = FADEN;

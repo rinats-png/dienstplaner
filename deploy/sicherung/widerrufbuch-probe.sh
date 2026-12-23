@@ -244,11 +244,19 @@ if [[ -f "$JOB_STATUS" ]]; then
       exit 1
     fi
     [[ -d "$JOB_STUFE" ]] || { log "Stufe des letzten Jobs fehlt ($JOB_STUFE)"; exit 1; }
+    STUFE_VERGLICHEN=0
     for b in "${BUECHER[@]}"; do
-      [[ -f "$JOB_STUFE/$b" ]] || continue
-      cmp -s -- "$JOB_STUFE/$b" "$NEU_ORDNER/$b" || { log "Zurückgeholte Kopie von $b weicht von der Stufe des letzten Jobs ab"; exit 1; }
+      if [[ -f "$JOB_STUFE/$b" && ! -f "$NEU_ORDNER/$b" ]]; then
+        log "$b liegt in der Stufe des letzten Jobs, fehlt aber im neuesten Snapshot"; exit 1
+      elif [[ ! -f "$JOB_STUFE/$b" && -f "$NEU_ORDNER/$b" ]]; then
+        log "$b liegt im neuesten Snapshot, fehlt aber in der Stufe des letzten Jobs"; exit 1
+      elif [[ -f "$JOB_STUFE/$b" ]]; then
+        cmp -s -- "$JOB_STUFE/$b" "$NEU_ORDNER/$b" || { log "Zurückgeholte Kopie von $b weicht von der Stufe des letzten Jobs ab"; exit 1; }
+        STUFE_VERGLICHEN=$((STUFE_VERGLICHEN + 1))
+      fi
     done
-    log "Neuester Snapshot bytegleich mit der Stufe des letzten erfolgreichen Jobs"
+    ((STUFE_VERGLICHEN > 0)) || { log "Stufe des letzten Jobs enthält kein Widerrufbuch ($JOB_STUFE)"; exit 1; }
+    log "Neuester Snapshot bytegleich mit der Stufe des letzten erfolgreichen Jobs ($STUFE_VERGLICHEN Bücher)"
   fi
 fi
 

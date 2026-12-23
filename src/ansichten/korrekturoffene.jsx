@@ -5,7 +5,7 @@ import { istUngeplant } from "../istdaten.js";
 import { personTag } from "../lib/fachlogik.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
-import { fKurz } from "../lib/datum.js";
+import { fKurz, uhrzeitText } from "../lib/datum.js";
 import { Pill, Btn } from "../ui/bausteine.jsx";
 import { MARKIERUNG_TEXT, endeFehlt } from "../stempelvorgang.js";
 import { zweitesPaarFehltPruefer, konfliktUngeklaert } from "../../server/lib/modul-stempelabschnitt.mjs";
@@ -76,10 +76,10 @@ export function KorrekturOffene({ sitz, ym, akt, offenStart = null }) {
       <div key={kennung} style={{ padding: "6px 0", borderTop: `1px solid ${C.lineSoft}` }}>
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
           <span style={{ minWidth: 200, ...NUM }}>{name(pid)} · {fKurz(datum)}</span>
-          <span style={{ ...NUM }}>Stempel {e.start || "–"}–{e.ende || "–"}{e.abschnitt2 ? ` · ${e.abschnitt2.start || "–"}–${e.abschnitt2.ende || "–"}` : ""}</span>
+          <span style={{ ...NUM }}>Stempel {uhrzeitText(e.start)}–{uhrzeitText(e.ende)}{e.abschnitt2 ? ` · ${uhrzeitText(e.abschnitt2.start)}–${uhrzeitText(e.abschnitt2.ende)}` : ""}</span>
           {ist && ist.bestaetigt !== true && String(ist.grund || "").startsWith("GETEILT_PRUEFEN") && <Pill size="sm" tone="warn">{MARKIERUNG_TEXT.GETEILT_PRUEFEN}</Pill>}
           {fehlt2 && <Pill size="sm" tone="warn">zweites Stempelpaar fehlt</Pill>}
-          {ist && ist.bestaetigt && <span style={{ color: C.dim, ...NUM }}>gilt {ist.start}–{ist.ende}</span>}
+          {ist && ist.bestaetigt && <span style={{ color: C.dim, ...NUM }}>gilt {uhrzeitText(ist.start)}–{uhrzeitText(ist.ende)}</span>}
           {(e.markierungen || []).map((x) => <Pill key={x} size="sm" tone="warn">{MARKIERUNG_TEXT[x] || x}</Pill>)}
           {art === "altbestand" && <Pill size="sm" tone="warn">früher ohne Prüfung bestätigt — zählt nicht</Pill>}
           {darfKorrigieren && akt && offen !== kennung &&
@@ -177,8 +177,8 @@ export function ZweiterAbschnittOffen({ sitz, akt, start = [] }) {
         return (
           <div key={kennung}>
             <div className="zeilenkachel">
-              <span>{person ? `${person.vorname} ${person.nachname}` : f.personId} · {fKurz(f.datum)} · erfasst {f.start}–{f.ende}
-                {" "}· zweiter Abschnitt laut Plan {f.plan.start}–{f.plan.ende}</span>
+              <span>{person ? `${person.vorname} ${person.nachname}` : f.personId} · {fKurz(f.datum)} · erfasst {uhrzeitText(f.start)}–{uhrzeitText(f.ende)}
+                {" "}· zweiter Abschnitt laut Plan {uhrzeitText(f.plan.start)}–{uhrzeitText(f.plan.ende)}</span>
               {zu ? <Pill size="sm" tone="neutral">Monat abgeschlossen — Korrektur nur nach Wiederöffnen durch die Leitung</Pill>
                 : eigen ? <Pill size="sm" tone="neutral">Eigene Zeit — korrigiert eine andere Person</Pill>
                   : offen !== kennung && <Btn size="sm" onClick={() => setOffen(kennung)}>Korrigieren</Btn>}

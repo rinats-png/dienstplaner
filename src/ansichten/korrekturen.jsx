@@ -4,7 +4,7 @@ import { ENDE_ZUKUNFT, endeInZukunft } from "../../server/lib/korrekturworkflow.
 import { useState, useId, useRef } from "react";
 import { C } from "../farben.js";
 import { Inp, Btn, Card, Rubrik, Pill, CardHead, Lab } from "../ui/bausteine.jsx";
-import { heute, fKurz } from "../lib/datum.js";
+import { heute, fKurz, uhrzeitText } from "../lib/datum.js";
 import { zweiterZeiten } from "../lib/format.js";
 import { addDays } from "../regelwerk.js";
 import { endeFehlt, MARKIERUNG_TEXT, geoAnzeige } from "../stempelvorgang.js";
@@ -184,8 +184,8 @@ export function KorrekturKarte({ sitz, akt }) {
           <div key={datum} style={{ padding: "8px 0", borderTop: `1px solid ${C.lineSoft}` }}>
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
               <span style={{ minWidth: 90, ...NUM }}>{fKurz(datum)}</span>
-              <span style={{ ...NUM }}>Stempel {e.ende ? `${e.start || "–"}–${e.ende}` : `${e.start || "–"} bis offen`}</span>
-              {ist && ist.bestaetigt && <span style={{ color: C.dim, ...NUM }}>gilt {ist.start}–{ist.ende}{zweiterZeiten(ist)}{ist.pause !== undefined ? ` · Pause ${ist.pause} min` : ""}{istAutomatisch(ist) ? ` · ${AUTOMATISCH_TEXT}` : ""}</span>}
+              <span style={{ ...NUM }}>Stempel {e.ende ? `${uhrzeitText(e.start)}–${uhrzeitText(e.ende)}` : `${uhrzeitText(e.start)} bis offen`}</span>
+              {ist && ist.bestaetigt && <span style={{ color: C.dim, ...NUM }}>gilt {uhrzeitText(ist.start)}–{uhrzeitText(ist.ende)}{zweiterZeiten(ist)}{ist.pause !== undefined ? ` · Pause ${ist.pause} min` : ""}{istAutomatisch(ist) ? ` · ${AUTOMATISCH_TEXT}` : ""}</span>}
               {marken.map((x) => <Pill key={x} size="sm" tone="warn">{MARKIERUNG_TEXT[x] || x}</Pill>)}
               {letzter && <Pill size="sm" tone={letzter.status === "genehmigt" ? "ok" : letzter.status === "abgelehnt" ? "danger" : "accent"}>
                 Antrag {ANTRAG_STATUS_TEXT[letzter.status] || letzter.status}</Pill>}
@@ -197,7 +197,7 @@ export function KorrekturKarte({ sitz, akt }) {
             </div>
             {letzter && letzter.status === "offen" && (
               <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4, ...NUM }}>
-                Beantragt: {letzter.vorschlag.start}–{letzter.vorschlag.ende}{letzter.vorschlag.pause !== undefined ? ` · Pause ${letzter.vorschlag.pause} min` : ""} — {letzter.grund}</div>)}
+                Beantragt: {uhrzeitText(letzter.vorschlag.start)}–{uhrzeitText(letzter.vorschlag.ende)}{letzter.vorschlag.pause !== undefined ? ` · Pause ${letzter.vorschlag.pause} min` : ""} — {letzter.grund}</div>)}
             {letzter && letzter.status === "abgelehnt" && letzter.entschieden && (
               <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4 }}>Abgelehnt: {letzter.entschieden.begruendung}</div>)}
             {offen === datum && (
@@ -254,7 +254,7 @@ export function StempelBefunde({ sitz, ym, akt }) {
             Der Export (Zuschläge) und die Lohnausgabe fragen vor dem Download noch einmal nach.</div>
           {pruef.map(({ personId, datum, erfassung }) => (
             <div key={`${personId}|${datum}`} style={{ display: "flex", gap: 12, alignItems: "center", padding: "5px 0", flexWrap: "wrap" }}>
-              <span style={{ flex: 1, minWidth: 180, ...NUM }}>{name(personId)} · {fKurz(datum)} · {erfassung.start || "–"}–{erfassung.ende || "–"}{erfassung.zweiterAbschnitt ? ` · ${erfassung.zweiterAbschnitt.start}–${erfassung.zweiterAbschnitt.ende}` : ""}</span>
+              <span style={{ flex: 1, minWidth: 180, ...NUM }}>{name(personId)} · {fKurz(datum)} · {uhrzeitText(erfassung.start)}–{uhrzeitText(erfassung.ende)}{erfassung.zweiterAbschnitt ? ` · ${uhrzeitText(erfassung.zweiterAbschnitt.start)}–${uhrzeitText(erfassung.zweiterAbschnitt.ende)}` : ""}</span>
               <Pill size="sm" tone="warn">{String(erfassung.grund || "").startsWith("DAUER_NULL") ? MARKIERUNG_TEXT.DAUER_NULL
                 : String(erfassung.grund || "").startsWith("ZEITUMSTELLUNG") ? MARKIERUNG_TEXT.ZEITUMSTELLUNG
                 : String(erfassung.grund || "").startsWith("PAUSE_ZU_LANG") ? MARKIERUNG_TEXT.PAUSE_ZU_LANG
@@ -295,9 +295,9 @@ export function StempelBefunde({ sitz, ym, akt }) {
             return (<tr key={`${pid}|${datum}`} className="row">
               <td>{name(pid)}</td>
               <td data-label="Tag" style={NUM}>{fKurz(datum)}</td>
-              <td data-label="Start" style={NUM}>{e.start || "–"}</td>
+              <td data-label="Start" style={NUM}>{uhrzeitText(e.start)}</td>
               <td data-label="Befund Start"><Befund e={e} phase="Start" /></td>
-              <td data-label="Ende" style={NUM}>{e.ende || "–"}</td>
+              <td data-label="Ende" style={NUM}>{uhrzeitText(e.ende)}</td>
               <td data-label="Befund Ende"><Befund e={e} phase="Ende" /></td>
               <td data-label="Standort">{ref && ref.name ? ref.name : "–"}</td>
               <td data-label="Kennzeichen">{[...(e.markierungen || []), ...(ohneEnde(datum, e, (m.erfassung || {})[`${pid}|${datum}`]) ? ["ENDE_FEHLT"] : [])].map((x) => (
@@ -308,8 +308,8 @@ export function StempelBefunde({ sitz, ym, akt }) {
                     gültige Ist-Zeit nach der letzten Korrektur hier. */}
                 {Array.isArray(e.korrekturen) && e.korrekturen.length > 0 && (() => {
                   const z = e.korrekturen[e.korrekturen.length - 1];
-                  return (<span title={e.korrekturen.map((x) => `${x.wann ? new Date(x.wann).toLocaleString("de-DE", { timeZone: "Europe/Berlin" }) : ""} · ${werName(m, x.wer) || "–"}: ${x.vorher ? `${x.vorher.start || "–"}–${x.vorher.ende || "–"}${zweiterZeiten(x.vorher)}` : "ohne Ist-Zeit"} → ${x.nachher.start}–${x.nachher.ende}${zweiterZeiten(x.nachher)} (${x.grund})${Array.isArray(x.hinweise) && x.hinweise.length ? ` · Hinweise: ${x.hinweise.map((h) => h.text).join(" ")}` : ""}`).join("\n")}><Pill size="sm" tone="accent">
-                    {`korrigiert${e.korrekturen.length > 1 ? ` (${e.korrekturen.length}×)` : ""}: ${z.nachher.start}–${z.nachher.ende}${zweiterZeiten(z.nachher)}`}</Pill></span>);
+                  return (<span title={e.korrekturen.map((x) => `${x.wann ? new Date(x.wann).toLocaleString("de-DE", { timeZone: "Europe/Berlin" }) : ""} · ${werName(m, x.wer) || "–"}: ${x.vorher ? `${uhrzeitText(x.vorher.start)}–${uhrzeitText(x.vorher.ende)}${zweiterZeiten(x.vorher)}` : "ohne Ist-Zeit"} → ${uhrzeitText(x.nachher.start)}–${uhrzeitText(x.nachher.ende)}${zweiterZeiten(x.nachher)} (${x.grund})${Array.isArray(x.hinweise) && x.hinweise.length ? ` · Hinweise: ${x.hinweise.map((h) => h.text).join(" ")}` : ""}`).join("\n")}><Pill size="sm" tone="accent">
+                    {`korrigiert${e.korrekturen.length > 1 ? ` (${e.korrekturen.length}×)` : ""}: ${uhrzeitText(z.nachher.start)}–${uhrzeitText(z.nachher.ende)}${zweiterZeiten(z.nachher)}`}</Pill></span>);
                 })()}</td>
             </tr>);
           })}</tbody>

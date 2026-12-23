@@ -19,6 +19,8 @@ import {
   preisRechnen,
 } from "../../server/lib/preise.mjs";
 import { WACHSTUMSSCHUTZ_STANDARD, TOLERANZ_GRENZEN_2027 } from "../../server/lib/wachstumsschutz.mjs";
+import { paketZustand } from "../../server/lib/paketstand.mjs";
+import { PAKET_ANZEIGENAMEN } from "../../server/lib/tarifempfehlung.mjs";
 import { IntelligenceKontingentVorschau } from "./intelligence-kontingent.jsx";
 import "../crystal15/kaufmaennisch.css";
 
@@ -581,17 +583,26 @@ export function KaufmaennischKonsole({
             </div>
             <div className="c15-km-table-wrap">
               <table className="c15-km-table">
-                <thead><tr><th>Kategorie</th><th>Paket</th><th className="c15-km-num">Monatspreis</th><th className="c15-km-num">Mit Inklusivplatz</th></tr></thead>
+                <thead><tr><th>Kategorie</th><th>Paket</th><th>Status</th><th className="c15-km-num">Monatspreis</th><th className="c15-km-num">Mit Inklusivplatz</th></tr></thead>
                 <tbody>
-                  {v2027.paketKategorien.standard.ids.map((id) => (
-                    <tr key={id}><td>Standard</td><td>{paketLabel(id)}</td><td className="c15-km-num">{eur(v2027.pakete[id])}</td><td className="c15-km-num">{eur(0)}</td></tr>
-                  ))}
-                  {v2027.paketKategorien.professional.ids.map((id) => (
-                    <tr key={id}><td>Professional</td><td>{paketLabel(id)}</td><td className="c15-km-num">{eur(v2027.pakete[id])}</td><td className="c15-km-num">{eur(0)}</td></tr>
-                  ))}
-                  {Object.entries(v2027.paketKategorien.specialized.preise).map(([id, preis]) => (
-                    <tr key={id}><td>Specialized</td><td>{paketLabel(id)}</td><td className="c15-km-num">{eur(preis)}</td><td className="c15-km-num">{eur(Math.max(0, preis - v2027.inklusivAnrechnung))}</td></tr>
-                  ))}
+                  {v2027.paketKategorien.standard.ids.map((id) => {
+                    const z = paketZustand(id);
+                    return (
+                      <tr key={id}><td>Standard</td><td>{Object.hasOwn(PAKET_ANZEIGENAMEN, id) ? PAKET_ANZEIGENAMEN[id] : paketLabel(id)}</td><td><Pill size="sm" tone={z === 5 ? "ok" : "warn"}>{z === 5 ? "Z5 · buchbar" : `Z${z} · in Vorbereitung`}</Pill></td><td className="c15-km-num">{eur(v2027.pakete[id])}</td><td className="c15-km-num">{eur(0)}</td></tr>
+                    );
+                  })}
+                  {v2027.paketKategorien.professional.ids.map((id) => {
+                    const z = paketZustand(id);
+                    return (
+                      <tr key={id}><td>Professional</td><td>{Object.hasOwn(PAKET_ANZEIGENAMEN, id) ? PAKET_ANZEIGENAMEN[id] : paketLabel(id)}</td><td><Pill size="sm" tone={z === 5 ? "ok" : "warn"}>{z === 5 ? "Z5 · buchbar" : `Z${z} · in Vorbereitung`}</Pill></td><td className="c15-km-num">{eur(v2027.pakete[id])}</td><td className="c15-km-num">{eur(0)}</td></tr>
+                    );
+                  })}
+                  {Object.entries(v2027.paketKategorien.specialized.preise).map(([id, preis]) => {
+                    const z = paketZustand(id);
+                    return (
+                      <tr key={id}><td>Specialized</td><td>{Object.hasOwn(PAKET_ANZEIGENAMEN, id) ? PAKET_ANZEIGENAMEN[id] : paketLabel(id)}</td><td><Pill size="sm" tone={z === 5 ? "ok" : "warn"}>{z === 5 ? "Z5 · buchbar" : `Z${z} · in Vorbereitung`}</Pill></td><td className="c15-km-num">{eur(preis)}</td><td className="c15-km-num">{eur(Math.max(0, preis - v2027.inklusivAnrechnung))}</td></tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

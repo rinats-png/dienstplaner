@@ -1,5 +1,6 @@
 /* Datums-Hilfen der Oberfläche (aus src/App.jsx herausgelöst, WP-39; unverändert). */
 import { pISO, dow } from "../regelwerk.js";
+import { uhrzeitBerlin } from "../../server/lib/zeiterfassung.mjs";
 
 export { DOW } from "../../server/lib/engine/textformat.mjs";
 import { DOW } from "../../server/lib/engine/textformat.mjs";
@@ -13,3 +14,11 @@ export { fKurz } from "../../server/lib/engine/textformat.mjs";
 export const fDatum = (s) => (s ? s.split("-").reverse().join(".") : "—");
 export const zeitpunktText = (iso) => { const d = new Date(iso); return Number.isFinite(d.getTime())
   ? d.toLocaleString("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "–"; };
+export const uhrzeitText = (wert) => {
+  if (typeof wert !== "string") return "–";
+  const s = wert.trim();
+  if (!s) return "–";
+  if (!/^\d{4}-\d{2}-\d{2}T/.test(s)) return s;
+  const d = new Date(s);
+  return Number.isFinite(d.getTime()) ? uhrzeitBerlin(d) : "–";
+};

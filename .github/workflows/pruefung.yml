@@ -616,6 +616,8 @@ jobs:
         run: npm run pruefung:gb2-put-tarif
       - name: V4-03-A Gründungs-Gate, Status entwurf/pausiert und Vertragskennungen
         run: npm run pruefung:v4-kata-gruendung-id
+      - name: QA-Abnahme-Matrix-Lücken (Abschnitt 10)
+        run: npm run pruefung:qa-abnahme-luecken
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail

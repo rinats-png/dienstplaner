@@ -8,6 +8,7 @@ import { preisAnteilig } from "../lib/fachlogik.js";
 import { gestaltung } from "../preisgestaltung.js";
 import { AKTUELLE_PREISVERSION } from "../../server/lib/preise.mjs";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
+import { PAKET_ANZEIGENAMEN } from "../../server/lib/tarifempfehlung.mjs";
 import {
   vorschauPostenFuerMandant,
   basisKonditionenAusPreis,
@@ -62,7 +63,8 @@ function konditionKurzbeschreibung(k) {
     return `${k.anzahlMonate} Monat${k.anzahlMonate === 1 ? "" : "e"} ab ${k.startMonat} (verbleibend: ${k.verbleibend ?? k.anzahlMonate})`;
   }
   if (k.art === "aktionspaket") {
-    return `Paket ${PAKET_LABEL[k.paketId] || k.paketId} kostenlos (verdrängt keinen Inklusivplatz)`;
+    const label = Object.hasOwn(PAKET_ANZEIGENAMEN, k.paketId) ? PAKET_ANZEIGENAMEN[k.paketId] : k.paketId;
+    return `Paket ${label} kostenlos (verdrängt keinen Inklusivplatz)`;
   }
   if (k.art === "kiGuthaben") {
     const rest = k.verbleibend ?? Math.max(0, (k.kontingent || 0) - (k.verbraucht || 0));

@@ -99,7 +99,13 @@ case "$1" in
         if [[ -f "$z/health_nach_up" && "$dg" == "$(cat "$z/neues_digest" 2>/dev/null)" ]]; then cp "$z/health_nach_up" "$c/health"; else echo healthy >"$c/health"; fi
         if [[ -f "$z/schreibt_nach_up" ]]; then mkdir -p "$proj/data/centric"; echo neu >"$proj/data/centric/neu.json"; fi
         # S3: das neue Bild hinterlässt nur im Zustandsverzeichnis eine Spur des P0-Schutzes (data/ bleibt unberührt)
-        if [[ -f "$z/schreibt_zustand_nach_up" && "$dg" == "$(cat "$z/neues_digest" 2>/dev/null)" ]]; then mkdir -p "$proj/zustand"; echo '{}' >"$proj/zustand/widerrufstand-hoechststand.json"; fi ;;
+        if [[ -f "$z/schreibt_zustand_nach_up" && "$dg" == "$(cat "$z/neues_digest" 2>/dev/null)" ]]; then mkdir -p "$proj/zustand"; echo '{}' >"$proj/zustand/widerrufstand-hoechststand.json"; fi
+        if [[ -f "$z/schreibt_zustand_datei_nach_up" && "$dg" == "$(cat "$z/neues_digest" 2>/dev/null)" ]]; then
+          ziel_rel="$(cat "$z/schreibt_zustand_datei_nach_up")"
+          mkdir -p "$(dirname "$proj/zustand/$ziel_rel")"
+          echo '{}' >"$proj/zustand/$ziel_rel"
+        fi
+        if [[ -f "$z/entfernt_zustand_nach_up" && "$dg" == "$(cat "$z/neues_digest" 2>/dev/null)" ]]; then rm -rf "$proj/zustand"; fi ;;
       stop) echo exited >"$c/status" ;;
       config)
         if [[ -f "$z/haertung_abweichung" ]]; then ro=false; else ro=true; fi
@@ -986,6 +992,53 @@ describe.skipIf(!BASH)("Review-Auflagen WP-31", { timeout: 180000 }, () => {
     expect(containerBild()).toBe(ID_B);
     expect(aufrufe()).not.toMatch(new RegExp("--entrypoint test [^\\n]*" + "b".repeat(64)));   // das Rücksprungziel wird ohne Spur nicht geprüft
     expect(r.alles).toMatch(/Rücksprungsperre: keine Spur/);
+  });
+
+  it("M22-SPLIT-D23-DEPLOYSH: schrieb das neue Bild eine Datei in zustand/ (z. B. loeschungen.json oder regelregister-anker.json), wird der Rücksprung auch bei P0-Ziel verweigert → R0", () => {
+    setze("schreibt_zustand_datei_nach_up", "loeschungen.json");
+    setze("smoke_fehler");
+    setze("ziel_geschuetzt");
+    const r = lauf([A, "--bei-fehler=ruecksprung"]);
+    expect(r.code, r.alles).toBe(1);
+    expect(r.alles).toMatch(/bereits Daten geschrieben \(data\/ oder zustand\/\)/);
+    expect(aufrufe()).not.toMatch(new RegExp("--entrypoint test [^\\n]*" + "b".repeat(64)));
+    expect(containerStatus()).toBe("exited");
+    expect(protokoll()).toMatch(/ruecksprung verweigert/);
+    expect(protokoll()).toMatch(/fehlgeschlagen, R0 erreicht/);
+  });
+
+  it("M22-SPLIT-D23-DEPLOYSH: schrieb das neue Bild einen Anker oder eine Sperrdatei in zustand/ (widerrufstand-sperre.json), wird der Rücksprung ebenfalls verweigert → R0", () => {
+    setze("schreibt_zustand_datei_nach_up", "widerrufstand-sperre.json");
+    setze("smoke_fehler");
+    setze("ziel_geschuetzt");
+    const r = lauf([A, "--bei-fehler=ruecksprung"]);
+    expect(r.code, r.alles).toBe(1);
+    expect(r.alles).toMatch(/bereits Daten geschrieben \(data\/ oder zustand\/\)/);
+    expect(containerStatus()).toBe("exited");
+    expect(protokoll()).toMatch(/ruecksprung verweigert/);
+  });
+
+  it("M22-SPLIT-D23-DEPLOYSH: neue Host-Projektion unter zustand/sicherung-status/ blockiert den Rücksprung nicht", () => {
+    setze("schreibt_zustand_datei_nach_up", "sicherung-status/widerrufbuch-status.json");
+    setze("smoke_fehler");
+    setze("ziel_geschuetzt");
+    const r = lauf([A, "--bei-fehler=ruecksprung"]);
+    expect(r.code, r.alles).toBe(1);
+    expect(r.alles).not.toMatch(/bereits Daten geschrieben/);
+    expect(containerStatus()).toBe("running");
+    expect(containerBild()).toBe(ID_B);
+    expect(protokoll()).toMatch(/ruecksprung erfolgreich/);
+  });
+
+  it("M22-SPLIT-D23-DEPLOYSH: fehlt zustand/ nach dem Start (fail-closed), wird der Rücksprung verweigert → R0", () => {
+    setze("entfernt_zustand_nach_up");
+    setze("smoke_fehler");
+    setze("ziel_geschuetzt");
+    const r = lauf([A, "--bei-fehler=ruecksprung"]);
+    expect(r.code, r.alles).toBe(1);
+    expect(r.alles).toMatch(/bereits Daten geschrieben \(data\/ oder zustand\/\)/);
+    expect(containerStatus()).toBe("exited");
+    expect(protokoll()).toMatch(/ruecksprung verweigert/);
   });
 
   it("M3: Treffer am Anfang eines großen Logs wird gefunden → R0", () => {

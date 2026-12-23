@@ -4,6 +4,8 @@
 
 ## 1. Atomare `P0-E1`-Bereinigung (doppelte `.env`-Zeile)
 
+> **Nachtrag 2026-12-23 (`D-23` Option A / `BE-05`):** Laut `server/lib/schalter.mjs:444` gilt `process.env.CENTRIC_SCHICHTMODELL_WIRKUNG !== "aus"` — der historische Wert `=false` ist daher **unwirksam**. Vor Klärung von `P2-29` empfiehlt das konsolidierte Wartungs-Runbook [`D23-BE05-WARTUNGSPLAN-RUNBOOK.md`](D23-BE05-WARTUNGSPLAN-RUNBOOK.md) **`CENTRIC_SCHICHTMODELL_WIRKUNG=aus`** (Option A, eindeutig aus); **`=an`** (bzw. das unten gezeigte `=true`) ist die ausdrückliche Alternative, die `schichtmodellWirkungAn() === true` unverändert hält (Planrechnung bleibt jeweils fail-closed aus, solange `_AB` und `_BETRIEBE` fehlen).
+
 **Ausgangslage:** In der produktiven `<ENV_DATEI>` steht `CENTRIC_SCHICHTMODELL_WIRKUNG` doppelt (zuerst `false`, später `true`). Der effektive Stand ist `true` (fail-closed über `CENTRIC_SCHICHTMODELL_WIRKUNG_AB >= 2027-01-01` und `CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE`).
 
 1. **Prüfen (nur lesend, keine Werte von Geheimnissen ausgeben):**

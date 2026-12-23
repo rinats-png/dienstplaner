@@ -585,7 +585,8 @@ button.th-k{cursor:pointer;}
   .ja-kompakt [data-jahresuebersicht] .scrollbereich,
   :is(.sp-kompakt, .ug-kompakt, .bb-kompakt, .nw-kompakt, .ps-kompakt) .scrollbereich,
   :is(.lz-kompakt, .pr-kompakt) .scrollbereich{
-    max-height:none !important; height:auto !important; overflow:visible !important;
+    max-height:none !important; height:auto !important; overflow:visible !important; min-height:0 !important;
   }
+  .mk-raster{break-inside:auto;}
 }
 `;
