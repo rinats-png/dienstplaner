@@ -66,12 +66,14 @@ const bauprobe = MODUS === "lauf" ? it
    24 Monate für Plan- und Zeitdaten und 3 Monate für Abwesenheitsgründe“ (erfüllt website-fristen.test.js:70).
    Pin-Nachzug 2026-12-22 (L-P2-07): preise.html ergänzt optionale Add-ons (Branding, Spezialberichte, SSO).
    Pin-Neubasierung 2026-12-22 (W3-Sync): datenschutz.html, agb.html (§§ 1–13, 30 T. Test vs. 60 T. Pilot),
-   kontakt.html (DSGVO-Hinweistext, IONOS-AVV), sicherheit.html (IONOS-AVV/restic/Acronis), preise.html & faq.html (Pilot 60 T.). */
+   kontakt.html (DSGVO-Hinweistext, IONOS-AVV), sicherheit.html (IONOS-AVV/restic/Acronis), preise.html & faq.html (Pilot 60 T.).
+   Pin-Nachzug 2026-12-23 (W-OP-19): barrierefreiheit.html V3/V4-Kontrasttext (1,1:1 Weiß auf Grundfläche) auf Crystal 1.5
+   (Soft Apricot und Midnight Amber) aktualisiert. */
 const Z5_TEXT_SHA = {
   "impressum.html": "17215ba765144131b44cddc900b50cbbfe4aa8171f59a2b97105c4b2066b5296",
   "datenschutz.html": "23ded86e3e46bccc4b6cf84eb1d5cb75b2be45741b85ce1b6c35b96f38b5195e",
   "agb.html": "558d086fe36770204650a5b1fadcce58d79af6870b75c95ec74cd60c0dd8091f",
-  "barrierefreiheit.html": "bd59c584a6e2b64cddc550b5f3ac738c4abc537bbbdd106a542e036dde6a6c76",
+  "barrierefreiheit.html": "dd27e341a16fff334317bf09ed078527a60ecaeb49ba63865839a392ec2151f5",
   "kontakt.html": "f9bc57100aed5e633a9406d2bb6ccf56240ddd57b3e4383e9ef344652f28d157",
   "sicherheit.html": "739e9ddd6d3a62146a5c44279191c373b8da01f7d820d4631e7e1f81cbc85a40",
   "wissen.html": "5780608a0abcc53d605af1a415ea234fbfde48bf982bf1728cbe34779da9ba15",
@@ -98,12 +100,13 @@ const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrier
    Pin-Neubasierung 2026-12-20 (EXT-W4-TEXTE-WIDERSPRUECHE): agb.html und barrierefreiheit.html.
    Pin-Neubasierung 2026-12-20 (W-PREWORK-B23): Footer „Vorführung buchen“ -> „Vorführung anfragen“ (FC-WEB-11) auf allen 4 Seiten
    sowie datenschutz.html CENTRIC_LOHN_FREIGABE_PERSON=true (FC-WEB-04).
-   Pin-Neubasierung 2026-12-22 (W3-Sync): datenschutz.html und agb.html. */
+   Pin-Neubasierung 2026-12-22 (W3-Sync): datenschutz.html und agb.html.
+   Pin-Nachzug 2026-12-23 (W-OP-19): barrierefreiheit.html Crystal-1.5-Text (Soft Apricot / Midnight Amber). */
 const RECHTS_TEXT_SHA_OHNE_BANNER = {
   "impressum.html": "e651c3b045069cd5c7e56eefb716de8066c569e45f3dadfdeb73f1a2cf6c02b7",
   "datenschutz.html": "0185867addc1ba6361e7d3ce05e9e11ce5d9b375a5f72dc75c375bca6b5c98fc",
   "agb.html": "76cd6a00ca87782faed09b2f21f00f8e677a6db51d9f2b72b5ee8686b4769e4c",
-  "barrierefreiheit.html": "b06c7d01e6f36f937c976beec5374326e3528aed5056e6df1a36d14f3b21f318",
+  "barrierefreiheit.html": "7ab414e7e85dde8955ea9871d7a353fc17105d01c9bb2c6a0160b900ba174c21",
 };
 const ohneHinweisBand = (html) => html.replace(/<aside\b[^>]*class="hinweis-band"[^>]*>[\s\S]*?<\/aside>/gi, "");
 /* Diese Seiten sind umgestaltet UND inhaltlich ergänzt (Beispielansichten, Wochenplan, Zyklusleiste); alle anderen behalten
@@ -664,5 +667,23 @@ describe("website-crystal: Wächter (Zeitgeber, Speicher, Fokus, Lesefläche, er
       expect(html).toContain("kostenpflichtige Online-Buchung ist deaktiviert");
       expect(html).toContain("Ab 501 aktiven Mitarbeitenden");
     } finally { rmSync(out, { recursive: true, force: true }); }
+  });
+
+  bauprobe("W-OP-19 (FC-WEB-13 / Typografie / Crystal-1.5-Text): Mobil-Stepper mit Einheit, .zelle h2, barrierefreiheit.html ohne V3/V4-Alttext", () => {
+    const w = websiteBauen(pythonFinden());
+    try {
+      const css = lesen(w, "assets/style.css");
+      const js = lesen(w, "assets/site.js");
+      expect(js).toContain('scheibe.setAttribute("aria-valuetext"');
+      expect(js).toContain('scheibe.setAttribute("data-einheit"');
+      expect(css).toContain(".rr-scheibe::before{content:attr(aria-valuenow)");
+      expect(css).toContain(".rr-scheibe[data-einheit]::after{content:attr(data-einheit)");
+      expect(css).toContain("h3,.artikel-eintrag h2,h2.tf-name,.zelle h2{font-size:1.1875rem");
+      const bf = lesen(w, "barrierefreiheit.html");
+      expect(bf).toContain("Soft Apricot");
+      expect(bf).toContain("Midnight Amber");
+      expect(bf).not.toContain("1,1:1");
+      expect(bf).not.toContain("Weiß auf der Grundfläche");
+    } finally { rmSync(w, { recursive: true, force: true }); }
   });
 });

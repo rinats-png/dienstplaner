@@ -2886,8 +2886,9 @@ Konformitätsstufe AA, aus.</p>
 <ul class="tick gross">
 <li>Der Akzentton ist auf hellen Flächen eigens abgedunkelt, damit Text und Bedienelemente
 das Kontrastverhältnis 4,5:1 erreichen</li>
-<li>Karten haben einen sichtbaren Rand, weil Weiß auf der Grundfläche allein nur rund
-1,1:1 Unterschied ergibt</li>
+<li>Karten und Bedienflächen grenzen sich in Crystal 1.5 (Soft Apricot und Midnight Amber)
+durch sichtbare Kanten vom Hintergrund ab und schalten bei reduziertem Transparenzbedarf oder
+erhöhtem Kontrast auf opake Flächen um</li>
 <li>Bedienbarkeit über die Tastatur, sichtbare Fokusanzeige, Sprungmarke zum Inhalt</li>
 <li>Semantische Struktur mit Überschriftenhierarchie, Bereichsauszeichnungen und
 beschrifteten Formularfeldern</li>
@@ -3027,7 +3028,7 @@ h1,h2,h3{font-family:var(--schrift); font-weight:600; line-height:1.15; letter-s
   text-wrap:balance; margin:0 0 .4em; overflow-wrap:break-word; hyphens:manual; color:var(--text)}
 h1{font-size:clamp(2.25rem,1.5rem + 3.2vw,4rem); letter-spacing:-.03em; line-height:1.05}
 h2{font-size:clamp(1.625rem,1.3rem + 1.4vw,2.5rem)}
-h3,.artikel-eintrag h2,h2.tf-name{font-size:1.1875rem; line-height:1.3; letter-spacing:-.01em; margin-bottom:.4em}
+h3,.artikel-eintrag h2,h2.tf-name,.zelle h2{font-size:1.1875rem; line-height:1.3; letter-spacing:-.01em; margin-bottom:.4em}
 .recht-kopf h1,.sect-titel h1{overflow-wrap:anywhere}
 code{overflow-wrap:anywhere}
 
@@ -3480,17 +3481,18 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
   .hero-akt .btn{width:100%}
   /* Rechner: je Wert eine Zeile, Bezeichnung links, Stepper rechts */
   .rechner-ein{padding:8px 0 24px; gap:0}
-  .ringfeld{grid-template-columns:minmax(0,1fr) var(--ziel) 56px var(--ziel); align-items:center; gap:0 4px;
+  .ringfeld{grid-column:1/-1; grid-template-columns:minmax(0,1fr) var(--ziel) 84px var(--ziel); align-items:center; gap:0 4px;
     min-height:56px; padding:8px 0; border-bottom:1px solid var(--linie)}
   .ringfeld .ring{display:contents}
   .ring-lab{grid-column:1; grid-row:1; min-height:0}
   .rr-tasten span{grid-column:1; grid-row:2; text-align:left}
   .rr-tasten button:first-child{grid-column:2; grid-row:1/3}
   .rr-tasten button:last-child{grid-column:4; grid-row:1/3}
-  .rr-scheibe{grid-column:3; grid-row:1/3; width:56px; height:var(--ziel); aspect-ratio:auto; border-radius:var(--r-mittel);
-    display:flex; align-items:center; justify-content:center; pointer-events:none}
+  .rr-scheibe{grid-column:3; grid-row:1/3; width:84px; min-height:var(--ziel); height:auto; aspect-ratio:auto; border-radius:var(--r-mittel);
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; pointer-events:none}
   .rr-scheibe .ring-svg-regler{display:none}
-  .rr-scheibe::after{content:attr(aria-valuenow); font-size:1.25rem; font-weight:600; font-variant-numeric:tabular-nums}
+  .rr-scheibe::before{content:attr(aria-valuenow); font-size:1.125rem; font-weight:600; line-height:1.1; font-variant-numeric:tabular-nums}
+  .rr-scheibe[data-einheit]::after{content:attr(data-einheit); font-size:.75rem; font-weight:400; line-height:1.15; color:var(--text); text-align:center}
   .feld-voll{padding-top:16px}
   .rechner-aus{padding:20px 16px; margin-top:0}
   .ra-summe{font-size:2.5rem; margin-bottom:16px}
@@ -3839,6 +3841,8 @@ __DEMO_JS__
       zahl.textContent = wert().toLocaleString("de-DE");
       scheibe.setAttribute("aria-valuenow", wert());
       scheibe.setAttribute("aria-valuetext", wert() + (eTxt ? " " + eTxt : ""));
+      if (eTxt) scheibe.setAttribute("data-einheit", eTxt);
+      else scheibe.removeAttribute("data-einheit");
       weniger.disabled = index <= 0; mehr.disabled = index >= stufen - 1;
     }
     function setze(i) {
