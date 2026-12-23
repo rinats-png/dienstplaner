@@ -50,6 +50,46 @@ import { TARIFE, tarifGueltig, warnstufe, vorabanzeige, WARNSTUFEN, BESTAETIGUNG
 /** Eingabegrenzen je Vorgang in Token (Spez. 7.2): Sicherheitsgrenze der Eingabe, kein Preis mehr. */
 export const EINGABE_GRENZEN = Object.freeze({ klein: 20000, mittel: 60000, gross: 150000 });
 
+const LIMIT_LEICHT = Object.freeze({ maxEingabeTokens: EINGABE_GRENZEN.klein, maxAusgabeTokens: 2000 });
+const LIMIT_MITTEL = Object.freeze({ maxEingabeTokens: EINGABE_GRENZEN.mittel, maxAusgabeTokens: 4000 });
+const LIMIT_GROSS = Object.freeze({ maxEingabeTokens: EINGABE_GRENZEN.gross, maxAusgabeTokens: 8000 });
+
+/** Funktionsspezifische Eingabe- und Ausgabe-Tokenobergrenzen (B-10, fail closed). */
+export const FUNKTIONS_TOKEN_LIMITS = Object.freeze({
+  F1: LIMIT_GROSS,
+  F2: LIMIT_GROSS,
+  F3: LIMIT_MITTEL,
+  F4: LIMIT_LEICHT,
+  F5: LIMIT_LEICHT,
+  F6: LIMIT_LEICHT,
+  F7A: LIMIT_MITTEL,
+  F7B: LIMIT_MITTEL,
+  F8: LIMIT_MITTEL,
+  F9: LIMIT_LEICHT,
+  F10: LIMIT_MITTEL,
+  F11: LIMIT_LEICHT,
+  F12: LIMIT_LEICHT,
+  F13: LIMIT_GROSS,
+  F14: LIMIT_MITTEL,
+  F15: LIMIT_LEICHT,
+  F16: LIMIT_LEICHT,
+  F17: LIMIT_LEICHT,
+  F18: LIMIT_LEICHT,
+});
+
+/**
+ * Funktionsspezifisches Tokenlimit — oder null für unbekannte / Nicht-String- / Prototyp-Schlüssel (fail closed).
+ * @param {unknown} funktion
+ * @returns {Readonly<{ maxEingabeTokens: number, maxAusgabeTokens: number }> | null}
+ */
+export function funktionsTokenLimit(funktion) {
+  if (typeof funktion !== "string" || !Object.hasOwn(FUNKTIONS_TOKEN_LIMITS, funktion)) return null;
+  return FUNKTIONS_TOKEN_LIMITS[funktion];
+}
+
+/** Expliziter Assist-Tageslimit-Floor (150 Credits bei 500 Cr/Monat; ändert TARIFE_2027 und Default 0 nicht). */
+export const ASSIST_TAGESLIMIT_MIN_CREDITS = 150;
+
 const STUNDE = 3600_000;
 const STUNDE_RESERVE = 16;
 const TAG = 24 * STUNDE;
@@ -87,6 +127,23 @@ export function groesseAusTokens(tokens) {
   return null;
 }
 
+/**
+ * Tageslimit in Credits mit optionaler Mindestgrenze, gedeckelt auf das Monatskontingent (fail closed).
+ * @param {number} creditsMonat
+ * @param {number} [anteil]
+ * @param {number} [mindestCredits]
+ * @returns {number}
+ */
+export function tageslimitCredits(creditsMonat, anteil = 0.25, mindestCredits = 0) {
+  if (!Number.isSafeInteger(creditsMonat) || creditsMonat < 0)
+    throw new GatewayFehler("KI_LIMIT", "Ungültiges Monatskontingent.");
+  if (!pos(anteil) || anteil > 1)
+    throw new GatewayFehler("KI_LIMIT", "Ungültiger Tageslimit-Anteil.");
+  if (!Number.isSafeInteger(mindestCredits) || mindestCredits < 0)
+    throw new GatewayFehler("KI_LIMIT", "Ungültiges Tageslimit-Minimum.");
+  return Math.min(creditsMonat, Math.max(Math.floor(creditsMonat * anteil), mindestCredits));
+}
+
 const ALTE_SCHLUESSEL = ["betriebKontingentIE", "gesamtTagesIE", "gesamtHartTagesIE", "betriebJeStundeIE"];
 
 export class Limits {
@@ -102,6 +159,7 @@ export class Limits {
    *   personJeTag?: Record<string, number>,
    *   klasseAJeStunde?: number,
    *   tageslimitAnteil?: number,
+   *   tageslimitMinCredits?: number,
    *   parallelJeBetrieb?: number,
    *   gleicheAnfrageJe10Min?: number,
    *   haltenMaxMs?: number,
@@ -124,6 +182,8 @@ export class Limits {
     /* Fail-open-Schutz: NaN, <= 0 oder > 1 würden Tages-, Parallelitäts- und Wiederholungsgrenzen still umgehen. */
     if (k.tageslimitAnteil !== undefined && (!pos(k.tageslimitAnteil) || k.tageslimitAnteil > 1))
       throw new GatewayFehler("KI_KONTINGENT", "Ungültiger Tageslimit-Anteil.");
+    if (k.tageslimitMinCredits !== undefined && (!Number.isSafeInteger(k.tageslimitMinCredits) || k.tageslimitMinCredits < 0))
+      throw new GatewayFehler("KI_LIMIT", "Ungültiges Tageslimit-Minimum.");
     if (k.parallelJeBetrieb !== undefined && (!Number.isSafeInteger(k.parallelJeBetrieb) || k.parallelJeBetrieb < 1 || k.parallelJeBetrieb > 1_000_000))
       throw new GatewayFehler("KI_KONTINGENT", "Ungültige Parallelitätsgrenze.");
     if (k.gleicheAnfrageJe10Min !== undefined && (!Number.isSafeInteger(k.gleicheAnfrageJe10Min) || k.gleicheAnfrageJe10Min < 1 || k.gleicheAnfrageJe10Min > 1_000_000))
@@ -147,6 +207,7 @@ export class Limits {
       personJeTag: { leitung: 200, planer: 200, ...(k.personJeTag || {}) },
       klasseAJeStunde: k.klasseAJeStunde ?? 60,
       tageslimitAnteil: k.tageslimitAnteil ?? 0.25,
+      tageslimitMinCredits: k.tageslimitMinCredits ?? 0,
       parallelJeBetrieb: k.parallelJeBetrieb ?? 2,
       gleicheAnfrageJe10Min: k.gleicheAnfrageJe10Min ?? 5,
       haltenMaxMs: k.haltenMaxMs ?? 300_000,
@@ -296,7 +357,10 @@ export class Limits {
     }
     if (bs.creditsMonat + credits > tarif.credits) return nein("KI_KONTINGENT", "credits");
     if (bs.kostenMonat + kosten > tarif.budgetMikroEuro) return nein("KI_KONTINGENT", "budget");
-    if (bs.creditsTag + credits > tarif.credits * this.k.tageslimitAnteil) return nein("KI_KONTINGENT", "betrieb_tag");
+    const tagesGrenze = this.k.tageslimitMinCredits > 0
+      ? tageslimitCredits(tarif.credits, this.k.tageslimitAnteil, this.k.tageslimitMinCredits)
+      : tarif.credits * this.k.tageslimitAnteil;
+    if (bs.creditsTag + credits > tagesGrenze) return nein("KI_KONTINGENT", "betrieb_tag");
     if (this.k.betriebJeStundeCredits !== undefined) {
       if (!Number.isFinite(t)) return nein("KI_LIMIT", "zeit");
       while (bs.stunde.length && bs.stunde[0].t <= t - STUNDE) bs.stunde.shift();
@@ -499,13 +563,16 @@ export class Limits {
     const budget = tarif ? tarif.budgetMikroEuro : 0;
     const anteilCredits = gesamt ? l.creditsMonat / gesamt : (l.creditsMonat ? 1 : 0);
     const anteilBudget = budget ? l.kostenMonat / budget : (l.kostenMonat ? 1 : 0);
+    const tagesGrenze = this.k.tageslimitMinCredits > 0
+      ? tageslimitCredits(gesamt, this.k.tageslimitAnteil, this.k.tageslimitMinCredits)
+      : Math.floor(gesamt * this.k.tageslimitAnteil);
     return {
       credits: { verbraucht: l.creditsMonat, gesamt, rest: Math.max(0, gesamt - l.creditsMonat), anteil: anteilCredits },
       budget: { verbrauchtMikroEuro: l.kostenMonat, gesamtMikroEuro: budget, restMikroEuro: Math.max(0, budget - l.kostenMonat), anteil: anteilBudget },
       warnstufe: warnstufe(Math.max(anteilCredits, anteilBudget), this.k.warnstufen),
       creditsTag: l.creditsTag,
-      /** Rest des Tagesanteils je Betrieb (B4: creditsTag + credits ≤ Tarif-Credits × tageslimitAnteil). */
-      tagesRest: Math.max(0, Math.floor(gesamt * this.k.tageslimitAnteil) - l.creditsTag),
+      /** Rest des Tageslimits je Betrieb (B4: ggf. mit explizitem tageslimitMinCredits, gedeckelt auf Monatskontingent). */
+      tagesRest: Math.max(0, tagesGrenze - l.creditsTag),
       laufend: l.laufend,
     };
   }

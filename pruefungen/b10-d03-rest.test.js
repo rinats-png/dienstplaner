@@ -24,9 +24,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { erzeugeGateway } from "../server/lib/intelligence/gateway/gateway.mjs";
 import { AnbieterFehler } from "../server/lib/intelligence/gateway/anbieter.mjs";
 import * as LIVE from "../server/lib/intelligence/gateway/anbieter-live.mjs";
+import * as LIMITS from "../server/lib/intelligence/gateway/limits.mjs";
 import { erzeugeAudit } from "../server/lib/intelligence/gateway/audit.mjs";
 import { alarmeBerechnen } from "../server/lib/intelligence/gateway/alarme.mjs";
 import { TARIFE_2027 } from "../server/lib/intelligence/gateway/credits.mjs";
+import { FUNKTIONEN } from "../server/lib/intelligence/positivliste.mjs";
+import { erzeugeAttrappe } from "../server/lib/intelligence/gateway/attrappe.mjs";
 import {
   VERSIONEN,
   ZR,
@@ -307,6 +310,242 @@ describe("B-10 / D-03 Restlücken — fail-closed Härtung (0 externe Calls)", (
     expect(werte.length).toBeGreaterThan(0);
     for (const tarif of werte) {
       expect(tarif.budgetMikroEuro).toBeNull();
+    }
+  });
+
+  it("7. FUNKTIONS_TOKEN_LIMITS deckt F1..F18, F7A und F7B tiefgefroren & gestaffelt ab; unbekannte/Prototyp-Schlüssel → null", () => {
+    const limitsMap = LIMITS.FUNKTIONS_TOKEN_LIMITS;
+    expect(limitsMap).toBeTruthy();
+    expect(Object.isFrozen(limitsMap)).toBe(true);
+    const erwartet = [...Object.keys(FUNKTIONEN), "F7B"];
+    for (const id of erwartet) {
+      const eintrag = LIMITS.funktionsTokenLimit(id);
+      expect(eintrag, id).not.toBeNull();
+      expect(Object.isFrozen(eintrag), id).toBe(true);
+      expect(Number.isSafeInteger(eintrag.maxEingabeTokens), id).toBe(true);
+      expect(Number.isSafeInteger(eintrag.maxAusgabeTokens), id).toBe(true);
+      expect(eintrag.maxEingabeTokens, id).toBeGreaterThan(0);
+      expect(eintrag.maxEingabeTokens, id).toBeLessThanOrEqual(LIMITS.EINGABE_GRENZEN.gross);
+      expect(eintrag.maxAusgabeTokens, id).toBeGreaterThan(0);
+      expect(eintrag.maxAusgabeTokens, id).toBeLessThanOrEqual(8000);
+    }
+    const leicht = ["F4", "F5", "F6", "F9", "F11", "F12", "F15", "F16", "F17", "F18"];
+    const mittel = ["F3", "F7A", "F7B", "F8", "F10", "F14"];
+    const gross = ["F1", "F2"];
+    for (const id of leicht) {
+      expect(LIMITS.funktionsTokenLimit(id).maxEingabeTokens, id).toBeLessThan(LIMITS.funktionsTokenLimit("F3").maxEingabeTokens);
+      expect(LIMITS.funktionsTokenLimit(id).maxAusgabeTokens, id).toBeLessThan(LIMITS.funktionsTokenLimit("F3").maxAusgabeTokens);
+    }
+    for (const id of mittel) {
+      expect(LIMITS.funktionsTokenLimit(id).maxEingabeTokens, id).toBeLessThan(LIMITS.funktionsTokenLimit("F2").maxEingabeTokens);
+      expect(LIMITS.funktionsTokenLimit(id).maxAusgabeTokens, id).toBeLessThan(LIMITS.funktionsTokenLimit("F2").maxAusgabeTokens);
+    }
+    for (const id of gross) {
+      expect(LIMITS.funktionsTokenLimit(id).maxEingabeTokens, id).toBe(LIMITS.EINGABE_GRENZEN.gross);
+      expect(LIMITS.funktionsTokenLimit(id).maxAusgabeTokens, id).toBe(8000);
+    }
+    for (const bad of ["F99", "F7", "__proto__", "constructor", "toString", "hasOwnProperty", null, undefined, "", 42, {}]) {
+      expect(LIMITS.funktionsTokenLimit(bad), String(bad)).toBeNull();
+    }
+  });
+
+  it("8. Gateway lehnt zu große funktionsspezifische Eingaben vor Reservierung/Aufruf ab (0 Cr, 0 €, 0 Calls) und deckelt maxAusgabeTokens", async () => {
+    const attrappe = erzeugeAttrappe({ modus: "ok" });
+    const senkeEvents = [];
+    const limits = testLimits({
+      jetzt: () => T0,
+      tarifFuer: () => "intelligence",
+      gesamtTagesCredits: 10000,
+      gesamtHartTagesCredits: 20000,
+      gesamtHartTagesKostenMikroEuro: 100_000_000,
+      tageslimitAnteil: 1,
+      senke: (e) => { senkeEvents.push(e); },
+    });
+    const ereignisse = [];
+    const gw = erzeugeGateway({
+      anbieter: attrappe,
+      ladeBestand: () => bestand(),
+      schluesselbund: schluesselbundTest(),
+      registry: registryTest(),
+      versionen: VERSIONEN,
+      limits,
+      audit: erzeugeAudit({ senke: (e) => ereignisse.push(e), jetzt: () => T0 }),
+      schalter: AN,
+      betriebAktiv: () => true,
+      funktionenFreigegeben: ["F4", "F5"],
+      faktenquelle: vollQuelle,
+      namenspolitik: NAMENSPOLITIK_TEST,
+      zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0 },
+      schlafen: () => Promise.resolve(),
+      zufallId: () => `B10TokAuftrag${String(++seq).padStart(6, "0")}`,
+      kostenMaxJeStufe: () => KOSTEN_JE_STUFE,
+      kostenIst: () => 100_000,
+    });
+    /* F5 hat maxEingabeTokens = 20000 und erlaubt fremdtext; 4 × 3500 Byte + 8000 Zuschlag > 20000 (aber < 150000). */
+    const zuGrossEingabe = { funktion: "F5", eingabe: { zeitraum: ZR, fremdtext: Array.from({ length: 4 }, () => "x".repeat(3500)) } };
+    await expect(gw.ausfuehren(S.leitung, zuGrossEingabe)).rejects.toMatchObject({ code: "KI_GROESSE" });
+    expect(attrappe.aufrufe).toHaveLength(0);
+    expect(senkeEvents).toHaveLength(0);
+    expect(limits.stand("raum-a|0").credits.verbraucht).toBe(0);
+    expect(limits.stand("raum-a|0").budget.verbrauchtMikroEuro).toBe(0);
+    expect(limits.gesamtStand().kostenTagMikroEuro).toBe(0);
+
+    /* Über ausfuehrenDegradiert: schema-gültiger Rückfall KI_GROESSE ohne Aufruf. */
+    const degr = await gw.ausfuehrenDegradiert(S.leitung, zuGrossEingabe);
+    expect(degr).toMatchObject({ status: "rueckfall", rueckfall: { code: "KI_GROESSE" } });
+    expect(attrappe.aufrufe).toHaveLength(0);
+
+    /* Zusammengebautes Faktenpaket > F4.maxEingabeTokens (20000), aber <= EINGABE_GRENZEN.gross (150000) → 0 Cr, 0 €, 0 Calls. */
+    const grosseQuelle = () => Array.from({ length: 220 }, (_, i) => ({
+      feld: "kennzahl.wert",
+      wert: i,
+      ref: `kennzahl.bereich.${String(i).padStart(3, "0")}.auswertung.wert`,
+    }));
+    const attrappePaket = erzeugeAttrappe({ modus: "ok" });
+    const limitsPaket = testLimits({
+      jetzt: () => T0,
+      tarifFuer: () => "intelligence",
+      gesamtTagesCredits: 10000,
+      gesamtHartTagesCredits: 20000,
+      gesamtHartTagesKostenMikroEuro: 100_000_000,
+      tageslimitAnteil: 1,
+    });
+    const gwPaket = erzeugeGateway({
+      anbieter: attrappePaket,
+      ladeBestand: () => bestand(),
+      schluesselbund: schluesselbundTest(),
+      registry: registryTest(),
+      versionen: VERSIONEN,
+      limits: limitsPaket,
+      audit: erzeugeAudit({ senke: () => {}, jetzt: () => T0 }),
+      schalter: AN,
+      betriebAktiv: () => true,
+      funktionenFreigegeben: ["F4", "F5"],
+      faktenquelle: grosseQuelle,
+      namenspolitik: NAMENSPOLITIK_TEST,
+      zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0 },
+      schlafen: () => Promise.resolve(),
+      zufallId: () => `B10PkgAuftrag${String(++seq).padStart(6, "0")}`,
+      kostenMaxJeStufe: () => KOSTEN_JE_STUFE,
+      kostenIst: () => 100_000,
+    });
+    await expect(gwPaket.ausfuehren(S.leitung, { funktion: "F4", eingabe: { zeitraum: ZR } })).rejects.toMatchObject({ code: "KI_GROESSE" });
+    expect(attrappePaket.aufrufe).toHaveLength(0);
+    expect(limitsPaket.stand("raum-a|0").credits.verbraucht).toBe(0);
+    expect(limitsPaket.stand("raum-a|0").budget.verbrauchtMikroEuro).toBe(0);
+
+    /* Normalgroßes F4: maxAusgabeTokens wird auf F4-Limit (2000) gedeckelt, auch bei globaler Vorgabe 8000. */
+    const f4Ok = await gw.ausfuehren(S.leitung, { funktion: "F4", eingabe: { zeitraum: ZR } });
+    expect(f4Ok.status).toBe("fertig");
+    expect(attrappe.aufrufe).toHaveLength(1);
+    expect(attrappe.aufrufe[0].maxAusgabeTokens).toBe(LIMITS.funktionsTokenLimit("F4").maxAusgabeTokens);
+
+    /* Ausgabe knapp über F4-Limit (2001 > 2000) wird trotz globaler Vorgabe 8000 verworfen (KI_GROESSE, 0 Cr). */
+    const attrappeLang = erzeugeAttrappe({
+      modus: "skript",
+      skript: () => ({ ausgabe: { text: "Es liegen keine Fakten vor." }, nutzung: { eingabeToken: 10, ausgabeToken: 2001 } }),
+    });
+    const limitsLang = testLimits({
+      jetzt: () => T0,
+      tarifFuer: () => "intelligence",
+      gesamtTagesCredits: 10000,
+      gesamtHartTagesCredits: 20000,
+      gesamtHartTagesKostenMikroEuro: 100_000_000,
+      tageslimitAnteil: 1,
+    });
+    const gwLang = erzeugeGateway({
+      anbieter: attrappeLang,
+      ladeBestand: () => bestand(),
+      schluesselbund: schluesselbundTest(),
+      registry: registryTest(),
+      versionen: VERSIONEN,
+      limits: limitsLang,
+      audit: erzeugeAudit({ senke: () => {}, jetzt: () => T0 }),
+      schalter: AN,
+      betriebAktiv: () => true,
+      funktionenFreigegeben: ["F4", "F5"],
+      faktenquelle: vollQuelle,
+      namenspolitik: NAMENSPOLITIK_TEST,
+      zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0 },
+      schlafen: () => Promise.resolve(),
+      zufallId: () => `B10OutAuftrag${String(++seq).padStart(6, "0")}`,
+      kostenMaxJeStufe: () => KOSTEN_JE_STUFE,
+      kostenIst: () => 100_000,
+    });
+    const rLang = await gwLang.ausfuehren(S.leitung, { funktion: "F4", eingabe: { zeitraum: ZR } });
+    expect(rLang).toMatchObject({ status: "rueckfall", rueckfall: { code: "KI_GROESSE" } });
+    expect(limitsLang.stand("raum-a|0").credits.verbraucht).toBe(0);
+  });
+
+  it("9. tageslimitCredits & Limits({ tageslimitMinCredits }): Default 0 unverändert, Assist-Floor 150 erlaubt 150 E bei 500 Cr, deckelt bei Monatslimit & weist ungültige Werte ab", () => {
+    expect(LIMITS.ASSIST_TAGESLIMIT_MIN_CREDITS).toBe(150);
+    expect(LIMITS.tageslimitCredits(500)).toBe(125);
+    expect(LIMITS.tageslimitCredits(500, 0.25, 0)).toBe(125);
+    expect(LIMITS.tageslimitCredits(500, 0.25, LIMITS.ASSIST_TAGESLIMIT_MIN_CREDITS)).toBe(150);
+    expect(LIMITS.tageslimitCredits(100, 0.25, 150)).toBe(100);
+    expect(LIMITS.tageslimitCredits(0, 0.25, 150)).toBe(0);
+    expect(LIMITS.tageslimitCredits(1000, 0.25, 150)).toBe(250);
+
+    let zeit = T0;
+    const basis = {
+      jetzt: () => zeit,
+      tarifFuer: () => "intelligence",
+      grenzenFuer: () => ({ credits: 500, budgetMikroEuro: 10_000_000 }),
+      gesamtTagesCredits: 10000,
+      gesamtHartTagesCredits: 20000,
+      parallelJeBetrieb: 10,
+      personJeStunde: { leitung: 100 },
+      personJeTag: { leitung: 100 },
+    };
+
+    /* Default tageslimitMinCredits = 0 → 500 * 0.25 = 125 sperrt 150. */
+    const legacy = testLimits(basis);
+    expect(legacy.stand("b-assist").tagesRest).toBe(125);
+    expect(legacy.reservieren({ betrieb: "b-assist", person: "p1", rolle: "leitung", klasse: "B", tokens: 0, fingerprint: "leg-1", credits: 150 }))
+      .toMatchObject({ ok: false, code: "KI_KONTINGENT", grund: "betrieb_tag" });
+
+    /* Explizit konfiguriert: ASSIST_TAGESLIMIT_MIN_CREDITS (150) erlaubt 150 E bei 500 Cr, sperrt danach am selben Tag, und > 500 monatlich. */
+    const assist = testLimits({ ...basis, tageslimitMinCredits: LIMITS.ASSIST_TAGESLIMIT_MIN_CREDITS });
+    expect(assist.stand("b-assist").tagesRest).toBe(150);
+    const r1 = assist.reservieren({ betrieb: "b-assist", person: "p1", rolle: "leitung", klasse: "B", tokens: 0, fingerprint: "ass-1", credits: 150 });
+    expect(r1.ok).toBe(true);
+    assist.abschliessen(r1.beleg, { verbraucht: true });
+    expect(assist.stand("b-assist").tagesRest).toBe(0);
+    expect(assist.reservieren({ betrieb: "b-assist", person: "p1", rolle: "leitung", klasse: "B", tokens: 0, fingerprint: "ass-2", credits: 1 }))
+      .toMatchObject({ ok: false, code: "KI_KONTINGENT", grund: "betrieb_tag" });
+
+    zeit += 24 * 3600_000;
+    const r2 = assist.reservieren({ betrieb: "b-assist", person: "p1", rolle: "leitung", klasse: "B", tokens: 0, fingerprint: "ass-3", credits: 150 });
+    expect(r2.ok).toBe(true);
+    assist.abschliessen(r2.beleg, { verbraucht: true });
+    zeit += 24 * 3600_000;
+    const r3 = assist.reservieren({ betrieb: "b-assist", person: "p1", rolle: "leitung", klasse: "B", tokens: 0, fingerprint: "ass-4", credits: 150 });
+    expect(r3.ok).toBe(true);
+    assist.abschliessen(r3.beleg, { verbraucht: true });
+    zeit += 24 * 3600_000;
+    /* 450 verbraucht, 50 übrig im Monat → 51 scheitert am Monatslimit (nie > 500). */
+    expect(assist.reservieren({ betrieb: "b-assist", person: "p1", rolle: "leitung", klasse: "B", tokens: 0, fingerprint: "ass-5", credits: 51 }))
+      .toMatchObject({ ok: false, code: "KI_KONTINGENT", grund: "credits" });
+    expect(assist.reservieren({ betrieb: "b-assist", person: "p1", rolle: "leitung", klasse: "B", tokens: 0, fingerprint: "ass-6", credits: 50 }).ok).toBe(true);
+
+    /* Fail-closed Validierung: NaN, < 0, 1.5, Infinity, String, null. */
+    for (const bad of [Number.NaN, -1, 1.5, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, "150", null]) {
+      expect(() => testLimits({ ...basis, tageslimitMinCredits: bad }), String(bad)).toThrow(expect.objectContaining({ code: "KI_LIMIT" }));
+      expect(() => LIMITS.tageslimitCredits(500, 0.25, bad), String(bad)).toThrow(expect.objectContaining({ code: "KI_LIMIT" }));
+    }
+    for (const badMonat of [Number.NaN, -1, 1.5, Number.POSITIVE_INFINITY, "500", null, undefined]) {
+      expect(() => LIMITS.tageslimitCredits(badMonat, 0.25, 0), String(badMonat)).toThrow(expect.objectContaining({ code: "KI_LIMIT" }));
+    }
+    for (const badAnteil of [Number.NaN, 0, -0.1, 1.1, Number.POSITIVE_INFINITY, "0.25", null]) {
+      expect(() => LIMITS.tageslimitCredits(500, badAnteil, 0), String(badAnteil)).toThrow(expect.objectContaining({ code: "KI_LIMIT" }));
+    }
+  });
+
+  it("10. TARIFE_2027 bleibt unverändert (assist=500 Cr, apiBudget/budgetMikroEuro strikt null)", () => {
+    expect(TARIFE_2027.assist.credits).toBe(500);
+    for (const tarif of Object.values(TARIFE_2027)) {
+      expect(tarif.budgetMikroEuro).toBeNull();
+      expect(tarif.apiBudget ?? null).toBeNull();
     }
   });
 });
