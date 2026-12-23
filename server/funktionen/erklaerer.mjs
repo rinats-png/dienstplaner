@@ -11,6 +11,7 @@ import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
 import { erklaeren } from "../lib/intelligence/funktionen/erklaerer.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { mitTarifHinweis, tarifWegPruefen, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
 
 /* ==========================================================================
    ERKLÄRER (WP-I22, F1 Plan-Erklärer, F2 Regel-Erklärer)
@@ -81,8 +82,18 @@ export async function erklaererBehandeln(req, an = ERKLAERER_AN) {
     /* Zweite Ebene: der Betrieb. Nicht freigegeben, pausiert oder unlesbar: für die Oberfläche „nicht vorhanden“. */
     const mandant = eigenerMandant(bestand, s);
     const funktionen = ["F1", "F2"].filter((f) => mandant && !kiNotschalterGreift(s.bestand, mandant.id) && kiBetriebsEntscheidung(mandant.einstellungen, f) === "OK");
-    if (istStatus) return antwort({ verfuegbar: funktionen.length > 0, funktionen });
+    if (istStatus) {
+      if (!funktionen.length) return antwort({ verfuegbar: false, funktionen });
+      const tarifStatus = await tarifZugriffPruefen({ store: store(), s: { ...s, rolle: rolleWirksam }, betrieb: mandant, funktionsNr: "R16", pfad, art: "lesen", k: kennungPerson(s) });
+      if (tarifStatus.blockiert) return antwort({ verfuegbar: false, funktionen: [] });
+      return mitTarifHinweis(antwort({ verfuegbar: true, funktionen }), tarifStatus);
+    }
     if (!funktionen.length) return antwort({ fehler: "Gibt es nicht." }, 404);
+    const tarifER = await tarifWegPruefen({
+      store: store(), s: { ...s, rolle: rolleWirksam }, betrieb: mandant, funktionsNr: "R16",
+      pfad, art: "lesen", k: kennungPerson(s), wer: { rolle: rolleWirksam, weg: pfad, verfahren: req.method },
+    });
+    if (!tarifER.ok) return tarifER.response;
 
     const bz = await bremse("erklaerer", kennungPerson(s));
     if (!bz.frei) return zuVielAntwort(bz.wartet);
@@ -95,7 +106,7 @@ export async function erklaererBehandeln(req, an = ERKLAERER_AN) {
       schalter: { prozess: () => "an", laufzeit: () => "an" },
       funktionenFreigegeben: funktionen,
     });
-    return antwort(r);
+    return mitTarifHinweis(antwort(r), tarifER.erg);
   } catch (e) {
     const k = kernFehler(e);
     if (k) return k;

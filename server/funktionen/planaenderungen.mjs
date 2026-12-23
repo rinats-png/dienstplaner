@@ -13,6 +13,7 @@ import { laufenderTag } from "../lib/planfreigabe.mjs";
 import { standLesen, standSchreiben } from "../lib/aenderungsstand.mjs";
 import { aenderungsuebersicht, meineAenderungen, aenderungsstandErzeugen } from "../lib/intelligence/funktionen/aenderungsuebersicht.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { mitTarifHinweis, tarifWegPruefen, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
 
 /* ==========================================================================
    ÄNDERUNGSÜBERSICHT (WP-I24, F15) — „Was hat sich im Plan geändert, seit ich zuletzt nachgesehen habe?“
@@ -99,8 +100,18 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN) {
     /* Zweite Ebene: der Betrieb. Nicht freigegeben, pausiert oder unlesbar: für die Oberfläche „nicht vorhanden“. */
     const mandant = eigenerMandant(bestand, s);
     const betriebOk = !!mandant && kiBetriebsEntscheidung(mandant.einstellungen, "F15") === "OK" && !kiNotschalterGreift(s.bestand, mandant.id);
-    if (istStatus) return antwort({ verfuegbar: betriebOk, art: betriebOk ? art : null });
+    if (istStatus) {
+      if (!betriebOk) return antwort({ verfuegbar: false, art: null });
+      const tarifStatus = await tarifZugriffPruefen({ store: store(), s: { ...s, rolle: rolleWirksam }, betrieb: mandant, funktionsNr: "R16", pfad, art: "lesen", k: kennungPerson(s) });
+      if (tarifStatus.blockiert) return antwort({ verfuegbar: false, art: null });
+      return mitTarifHinweis(antwort({ verfuegbar: true, art }), tarifStatus);
+    }
     if (!betriebOk) return antwort({ fehler: "Gibt es nicht." }, 404);
+    const tarifPA = await tarifWegPruefen({
+      store: store(), s: { ...s, rolle: rolleWirksam }, betrieb: mandant, funktionsNr: "R16",
+      pfad, art: istGesehen ? "schreiben" : "lesen", k: kennungPerson(s), wer: { rolle: rolleWirksam, weg: pfad, verfahren: req.method },
+    });
+    if (!tarifPA.ok) return tarifPA.response;
 
     const bz = await bremse("planaenderungen", kennungPerson(s));
     if (!bz.frei) return zuVielAntwort(bz.wartet);
@@ -143,7 +154,7 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN) {
         if (abdruck(e.zellen) !== rumpf.stand) return antwort({ fehler: "Der Plan hat sich geändert.", text: "Der Plan hat sich seit der Anzeige geändert. Bitte neu laden." }, 409);
         const ok = await standSchreiben(store(), { raum: s.bestand, person: sitzung.person, betrieb: e.betrieb, art: e.art }, e.zellen);
         if (!ok) return antwort({ fehler: "Nicht abgelegt.", text: "Der Stand ist zu groß, um ihn abzulegen." }, 422);
-        return antwort({ ok: true, art: PLANUNG.has(frischRolle) ? "planung" : "eigene" });
+        return mitTarifHinweis(antwort({ ok: true, art: PLANUNG.has(frischRolle) ? "planung" : "eigene" }), tarifPA.erg);
       });
     }
 
@@ -153,7 +164,7 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN) {
       : await meineAenderungen({ ...gemeinsam, ladeStand });
     /* Abdruck des Plans, auf dem diese Liste beruht (für „gesehen“). */
     const jetzt = await aenderungsstandErzeugen(gemeinsam);
-    return antwort({ ...r, stand: abdruck(jetzt.zellen) });
+    return mitTarifHinweis(antwort({ ...r, stand: abdruck(jetzt.zellen) }), tarifPA.erg);
   } catch (e) {
     const k = kernFehler(e);
     if (k) return k;

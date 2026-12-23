@@ -1,0 +1,256 @@
+/* ==========================================================================
+   TARIF-WEG — Gemeinsame Routen-Verdrahtung & Shadow-Telemetrie (§ 12 D-08)
+
+   Zentraler Adapter für Server-Routen über dem reinen Kern `tarifzugriff.mjs`:
+     - lädt Preis-Cache und minimalen Kunden-Override fail-closed (503 in `strikt`)
+     - setzt im Shadow-Mode (`CENTRIC_TARIFDURCHSETZUNG="protokoll"`, Default)
+       den Header `x-centric-tarif-pruefung: waere-blockiert`
+     - erfasst PII-freie, mandantenfreie Shadow-Telemetrie (begrenzter
+       In-Memory-Zähler + Spurzeile ohne Personen-/Mandantenkennung)
+     - erzeugt neutrale HTTP-403-/503-Antworten ohne interne oder fremde Daten
+   ========================================================================== */
+
+import {
+  TARIF_FEHLERCODES,
+  pruefeTarifZugriff,
+  tarifDurchsetzungModus,
+  tarifFehlerAntwort,
+  tarifShadowEreignis,
+} from "./tarifzugriff.mjs";
+import { kundenOverrideFuerTarifpruefung, preisCacheAusStoreLaden } from "./preisverwaltung.mjs";
+import { betriebstag } from "./betriebszeit.mjs";
+import { protokoll } from "./schutz.mjs";
+
+const SHADOW_ZAEHLER_MAX = 500;
+/** @type {Map<string, number>} */
+const shadowZaehler = new Map();
+
+const jsonAntwort = (daten, status = 200) => new Response(JSON.stringify(daten), {
+  status,
+  headers: {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+  },
+});
+
+/** Wandelt ein blockiertes Tarifprüfungsergebnis sicher in HTTP 503 oder neutrales HTTP 403 um. */
+export function tarifAntwortAus(erg) {
+  if (erg && erg.status === 503) {
+    return {
+      status: 503,
+      koerper: {
+        ok: false,
+        code: erg.code || "TARIFPRUEFUNG_NICHT_VERFUEGBAR",
+        fehler: erg.grund || "Die Tarifprüfung ist derzeit nicht verfügbar.",
+      },
+    };
+  }
+  return tarifFehlerAntwort(erg);
+}
+
+/** Markiert Shadow-Mode-Antworten mit `x-centric-tarif-pruefung: waere-blockiert`. */
+export function mitTarifHinweis(res, erg) {
+  if (res && erg && erg.waereBlockiert && !erg.blockiert) {
+    try {
+      const kopf = new Headers(res.headers);
+      kopf.set("x-centric-tarif-pruefung", "waere-blockiert");
+      return new Response(res.body, { status: res.status, statusText: res.statusText, headers: kopf });
+    } catch {
+      try { res.headers.set("x-centric-tarif-pruefung", "waere-blockiert"); } catch { /* unveränderliche Response */ }
+    }
+  }
+  return res;
+}
+
+/** Liefert eine Kopie des aktuellen PII-freien Shadow-Zählers (für Diagnose/Tests). */
+export function tarifShadowZaehler() {
+  return Object.fromEntries(shadowZaehler);
+}
+
+/** Leert den In-Memory-Shadow-Zähler (nur für Tests). */
+export function tarifShadowZuruecksetzen() {
+  shadowZaehler.clear();
+}
+
+/**
+ * Erfasst einen Shadow-Treffer (ohne Personen-/Mandantendaten) im begrenzten
+ * In-Memory-Zähler und optional über `protokollFn`.
+ */
+export async function tarifShadowErfassen(erg, {
+  art = "lesen",
+  k = "",
+  pfad = null,
+  rolle = null,
+  verfahren = null,
+  protokollFn = protokoll,
+} = {}) {
+  const ev = tarifShadowEreignis(erg, { pfad, rolle });
+  if (!ev) return null;
+  const schluessel = `${ev.funktionsNr || "unbekannt"}|${ev.code}|${ev.tarif || "unbekannt"}`;
+  if (shadowZaehler.has(schluessel) || shadowZaehler.size < SHADOW_ZAEHLER_MAX) {
+    shadowZaehler.set(schluessel, (shadowZaehler.get(schluessel) || 0) + 1);
+  }
+  if (typeof protokollFn === "function") {
+    const werShadow = {
+      ...(ev.rolle ? { rolle: ev.rolle } : {}),
+      ...(ev.pfad ? { weg: ev.pfad } : {}),
+      ...(typeof verfahren === "string" && verfahren ? { verfahren } : {}),
+    };
+    const zusatz = `Tarifzugriff ${ev.funktionsNr || "?"} (${ev.code}) [shadow]`;
+    try {
+      await protokollFn(art, k || "", "waere-blockiert", zusatz, werShadow);
+    } catch { /* Shadow-Telemetrie darf niemals eine Anfrage scheitern lassen */ }
+  }
+  return ev;
+}
+
+/**
+ * Prüft eine Liste von Tarifprüfungen für einen Betrieb inkl. Override-Laden,
+ * fail-closed 503 bei Store-Fehler in `strikt` und PII-freier Shadow-Telemetrie.
+ */
+export async function tarifZugriffListePruefen({
+  store,
+  s,
+  betrieb,
+  pruefungen,
+  stichtag = betriebstag(new Date()),
+  pfad = null,
+  art = "schreiben",
+  k = "",
+  wer = null,
+  protokollFn = protokoll,
+}) {
+  const durchsetzung = tarifDurchsetzungModus();
+  const rolle = s && s.rolle ? s.rolle : null;
+  if (durchsetzung === "aus") {
+    const erste = pruefungen[0] || { funktionsNr: "", modus: "nutzen" };
+    return pruefeTarifZugriff({ betrieb, funktionsNr: erste.funktionsNr, stichtag, modus: erste.modus, durchsetzung: "aus", rolle });
+  }
+  await preisCacheAusStoreLaden(store);
+  let kundenOverride = null;
+  if (betrieb && betrieb.id !== undefined && betrieb.id !== null && rolle !== "betriebsrat") {
+    const ovErg = await kundenOverrideFuerTarifpruefung(store, {
+      raum: s.bestand,
+      mandantId: String(betrieb.id),
+    });
+    if (!ovErg.ok) {
+      if (durchsetzung === "strikt") {
+        return {
+          erlaubt: false,
+          blockiert: true,
+          waereBlockiert: true,
+          status: 503,
+          code: "TARIFPRUEFUNG_NICHT_VERFUEGBAR",
+          grund: "Die Tarifprüfung ist derzeit nicht verfügbar.",
+          durchsetzung,
+          funktionsNr: pruefungen[0] ? pruefungen[0].funktionsNr : null,
+        };
+      }
+    } else if (ovErg.vertrag && ovErg.vertrag.aktuell && typeof ovErg.vertrag.aktuell === "object") {
+      const akt = ovErg.vertrag.aktuell;
+      kundenOverride = {
+        ...(akt.gueltigAb !== undefined ? { gueltigAb: akt.gueltigAb } : {}),
+        ...(akt.gueltigBis !== undefined ? { gueltigBis: akt.gueltigBis } : {}),
+        ...(akt.funktionsumfang !== undefined ? { funktionsumfang: akt.funktionsumfang } : {}),
+      };
+    }
+  }
+  let hinweisErg = null;
+  let letztes = null;
+  for (const p of pruefungen) {
+    const erg = pruefeTarifZugriff({
+      betrieb,
+      funktionsNr: p.funktionsNr,
+      stichtag,
+      kundenOverride,
+      modus: p.modus || "nutzen",
+      durchsetzung,
+      rolle,
+    });
+    if (erg.blockiert) return erg;
+    if (erg.waereBlockiert && !hinweisErg) hinweisErg = erg;
+    letztes = erg;
+  }
+  if (hinweisErg) {
+    await tarifShadowErfassen(hinweisErg, {
+      art,
+      k,
+      pfad: pfad || (wer && wer.weg ? wer.weg : null),
+      rolle,
+      verfahren: wer && wer.verfahren ? wer.verfahren : null,
+      protokollFn,
+    });
+  }
+  return hinweisErg || letztes;
+}
+
+/** Prüft eine einzelne Funktionskennung inkl. Override-Laden und Shadow-Telemetrie. */
+export async function tarifZugriffPruefen({
+  store,
+  s,
+  betrieb,
+  funktionsNr,
+  stichtag = betriebstag(new Date()),
+  modus = "nutzen",
+  pfad = null,
+  art = "schreiben",
+  k = "",
+  wer = null,
+  protokollFn = protokoll,
+}) {
+  return tarifZugriffListePruefen({
+    store,
+    s,
+    betrieb,
+    pruefungen: [{ funktionsNr, modus }],
+    stichtag,
+    pfad,
+    art,
+    k,
+    wer,
+    protokollFn,
+  });
+}
+
+/**
+ * Komfort-Gate für Feature-Routen: gibt bei Sperre (nur im `strikt`-Modus oder
+ * bei Store-Fehler 503) direkt eine fertige HTTP-`Response` zurück.
+ */
+export async function tarifWegPruefen({
+  store,
+  s,
+  betrieb,
+  funktionsNr,
+  modus = "nutzen",
+  stichtag = betriebstag(new Date()),
+  pfad = null,
+  art = "lesen",
+  k = "",
+  wer = null,
+  protokollFn = protokoll,
+}) {
+  const erg = await tarifZugriffPruefen({
+    store,
+    s,
+    betrieb,
+    funktionsNr,
+    stichtag,
+    modus,
+    pfad,
+    art,
+    k,
+    wer,
+    protokollFn,
+  });
+  if (erg && erg.blockiert) {
+    if (typeof protokollFn === "function") {
+      try {
+        await protokollFn(art, k || "", "abgewiesen", `Tarifzugriff ${funktionsNr} (${erg.code || erg.status || TARIF_FEHLERCODES.NICHT_ENTHALTEN})`, wer);
+      } catch { /* Protokollieren darf die Fehlerantwort nicht verdecken */ }
+    }
+    const f = tarifAntwortAus(erg);
+    return { ok: false, erg, response: jsonAntwort(f.koerper, f.status) };
+  }
+  return { ok: true, erg };
+}

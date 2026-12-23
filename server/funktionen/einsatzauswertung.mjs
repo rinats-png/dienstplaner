@@ -9,6 +9,7 @@ import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rech
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { einsatzAuswertungAn } from "../lib/schalter.mjs";
+import { mitTarifHinweis, tarifWegPruefen } from "../lib/tarif-weg.mjs";
 import { einsatzUebersicht } from "../lib/einsatz-uebersicht.mjs";
 import { unterRaumsperre } from "../lib/raumsperre.mjs";
 import { verknuepfteImBetrieb } from "../lib/personenverknuepfung.mjs";
@@ -55,6 +56,18 @@ async function nachweise(req, s, rumpf) {
     const m = eigenerMandant(frisch, s);
     const jetzt = new Date();
     if (!m || !aktivePerson(m, wer, betriebstag(jetzt))) return verboten();
+    const tarifNW = await tarifWegPruefen({
+      store: store(),
+      s: { ...s, rolle: rolleFrisch },
+      betrieb: m,
+      funktionsNr: "S11",
+      stichtag: betriebstag(jetzt),
+      pfad: "/api/einsatzauswertung",
+      art: rumpf ? "schreiben" : "lesen",
+      k: kennung(req, s),
+      wer: { rolle: rolleFrisch, weg: "/api/einsatzauswertung", verfahren: req.method },
+    });
+    if (!tarifNW.ok) return tarifNW.response;
     const leitung = rolleFrisch === "leitung";
     const schluessel = nachweisSchluessel(s.bestand, m.id);
     const alt = await store().get(schluessel, { type: "json" });
@@ -73,7 +86,7 @@ async function nachweise(req, s, rumpf) {
       await protokoll("lesen", kennung(req, s), "einsatznachweis", `Liste, ${eigene.length} Einträge`, { rolle: rolleFrisch, person: s.person, mandantId: m.id });
       /* Für die Löschlauf-Vorschau der Leitung: was davon heute fällig ist. */
       const f = leitung ? await nachweiseFaellig(store(), s.bestand, m, betriebstag(jetzt)) : null;
-      return antwort({ nachweise: eigene.map(sicht), ...(f && (f.entfernt || f.geleert) ? { faellig: f } : {}) });
+      return mitTarifHinweis(antwort({ nachweise: eigene.map(sicht), ...(f && (f.entfernt || f.geleert) ? { faellig: f } : {}) }), tarifNW.erg);
     }
     const r = rumpf.aktion === "erfassen" ? nachweisErfassen(liste, m, { wer, leitung, rumpf, jetzt, id: randomUUID() })
       : rumpf.aktion === "entscheiden" && leitung ? nachweisEntscheiden(liste, m, { wer, rumpf, jetzt, gleich })
@@ -88,7 +101,7 @@ async function nachweise(req, s, rumpf) {
     const was = r.eintrag.status + (r.eintrag.selbstbestaetigt ? " (Selbstbestätigung)" : "")
       + (nachweisBefunde(m, r.eintrag).some((b) => b.art === "schwerwiegend") ? " · schwerwiegender Befund" : "");
     await protokoll("schreiben", kennung(req, s), "einsatznachweis", `${was} · Person ${String(r.eintrag.personId).slice(0, 40)}`, spur);
-    return antwort({ ok: true, nachweis: sicht(r.eintrag) });
+    return mitTarifHinweis(antwort({ ok: true, nachweis: sicht(r.eintrag) }), tarifNW.erg);
   });
 }
 
@@ -138,11 +151,22 @@ export default async function einsatzauswertung(req) {
     const person = url.searchParams.get("person");
     const p = m && Array.isArray(m.personen) ? m.personen.find((x) => x && String(x.id) === person) : null;
     if (!p) return antwort({ fehler: "Person nicht gefunden." }, 404);
+    const tarifEA = await tarifWegPruefen({
+      store: store(),
+      s: { ...s, rolle },
+      betrieb: m,
+      funktionsNr: "S11",
+      pfad: "/api/einsatzauswertung",
+      art: "lesen",
+      k: kennung(req, s),
+      wer: { rolle, weg: "/api/einsatzauswertung", verfahren: req.method },
+    });
+    if (!tarifEA.ok) return tarifEA.response;
 
     const uebersicht = einsatzUebersicht(m, p, monat);
     await protokoll("lesen", kennung(req, s), "einsatzauswertung", `Person ${String(p.id).slice(0, 40)}, Monat ${monat}`,
       { rolle, person: s.person, mandantId: m.id });
-    return antwort(uebersicht);
+    return mitTarifHinweis(antwort(uebersicht), tarifEA.erg);
   } catch (e) {
     if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht möglich. Bitte gleich noch einmal versuchen." }, 503);
     throw e;

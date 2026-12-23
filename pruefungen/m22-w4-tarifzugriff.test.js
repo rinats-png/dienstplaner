@@ -31,6 +31,8 @@ import {
   PREISVERSION_2027,
   PREISVERSIONEN,
   funktionErlaubtFuerBetrieb,
+  tarifHatFunktion,
+  funktionenDerVersion,
   preisCacheAktualisieren,
   preisCacheInvalidieren,
 } from "../server/lib/preise.mjs";
@@ -42,6 +44,7 @@ import {
   pruefeTarifZugriff,
   tarifDurchsetzungModus,
   tarifFehlerAntwort,
+  tarifShadowEreignis,
 } from "../server/lib/tarifzugriff.mjs";
 import { modulAktiv, modulGebucht, modulNurLesen, modulZustand } from "../server/lib/branchenmodule.mjs";
 import { f8ImTarif } from "../server/lib/schichtmodell-analyse.mjs";
@@ -720,5 +723,120 @@ describe("Szenario 12 — Mandantentrennung & Intelligence-Buchung", () => {
     expect(json).not.toContain("m-geheim-A");
     expect(json).not.toContain("Geheimfirma Alpha");
     expect(json).not.toContain("Alpha GF");
+  });
+});
+
+describe("W-OP-48 (D-08) — 2026-12-21-Parität: tarifHatFunktion, funktionErlaubtFuerBetrieb & Shadow-Telemetrie", () => {
+  it("tarifHatFunktion deckt 2026-12-21-Mindesttarife inkl. semantischer Schlüssel und Plattformfunktionen ab, ohne funktionenDerVersion zu ändern", () => {
+    expect(funktionenDerVersion(PREISVERSION_2027)).toEqual({ T6: "pro", R7: "basis", R8: "basis" });
+
+    // Basis vs. Business (pro) vs. Enterprise/Corporate/Individual
+    for (const nr of ["T6", "betriebsmittel", "lohnvorbereitung", "lohnexport", "belastungsanalyse", "monatsabschluss_erweitert", "qualifikationsmanagement", "qualifikation_ablauf", "fachkraftquote", "P6", "P9", "P10", "P21", "T3", "T4", "T5", "T7", "R4", "R6", "R12", "R13", "S4", "S5", "S6", "S7", "S8"]) {
+      expect(tarifHatFunktion(PREISVERSION_2027, "basis", nr), `basis/${nr}`).toBe(false);
+      expect(tarifHatFunktion(PREISVERSION_2027, "pro", nr), `pro/${nr}`).toBe(true);
+      expect(tarifHatFunktion(PREISVERSION_2027, "enterprise", nr), `enterprise/${nr}`).toBe(true);
+      expect(tarifHatFunktion(PREISVERSION_2027, "corporate", nr), `corporate/${nr}`).toBe(true);
+      expect(tarifHatFunktion(PREISVERSION_2027, "individual", nr), `individual/${nr}`).toBe(true);
+    }
+    for (const nr of ["R14", "S11", "F8"]) {
+      expect(tarifHatFunktion(PREISVERSION_2027, "basis", nr), `basis/${nr}`).toBe(false);
+      expect(tarifHatFunktion(PREISVERSION_2027, "pro", nr), `pro/${nr}`).toBe(false);
+      expect(tarifHatFunktion(PREISVERSION_2027, "enterprise", nr), `enterprise/${nr}`).toBe(true);
+      expect(tarifHatFunktion(PREISVERSION_2027, "corporate", nr), `corporate/${nr}`).toBe(true);
+      expect(tarifHatFunktion(PREISVERSION_2027, "individual", nr), `individual/${nr}`).toBe(true);
+    }
+    // Paket- und Intelligence-Funktionen sowie Unbekanntes bleiben in tarifHatFunktion false
+    for (const nr of ["M1", "M2", "M3", "K1", "R15", "R16", "X99", "__proto__"]) {
+      expect(tarifHatFunktion(PREISVERSION_2027, "individual", nr), `individual/${nr}`).toBe(false);
+    }
+    // Historische Version 2026-12-19 bleibt unverändert
+    expect(tarifHatFunktion(PREISVERSION_1219, "pro", "lohnvorbereitung")).toBe(false);
+    expect(tarifHatFunktion(PREISVERSION_1219, "enterprise", "F8")).toBe(false);
+  });
+
+  it("respektiert explizite Alias-Verschärfung in dynamischer Folgeversion gleichermaßen in tarifHatFunktion und funktionErlaubtFuerBetrieb", () => {
+    const versionId = "2027-08-01";
+    const daten = kopie(PREISVERSIONEN[PREISVERSION_2027]);
+    daten.id = versionId;
+    daten.gueltigAb = versionId;
+    daten.funktionen = { T6: "enterprise", S6: "enterprise" };
+    preisCacheAktualisieren({
+      versionen: { [versionId]: { status: "aktiv", gueltigAb: versionId, daten } },
+      aktivVersionId: versionId,
+    });
+
+    const pro = basisBetrieb({ preisversion: versionId, tarif: "pro" });
+    const ent = basisBetrieb({ preisversion: versionId, tarif: "enterprise" });
+    expect(tarifHatFunktion(versionId, "pro", "betriebsmittel")).toBe(false);
+    expect(tarifHatFunktion(versionId, "enterprise", "betriebsmittel")).toBe(true);
+    expect(tarifHatFunktion(versionId, "pro", "lohnvorbereitung")).toBe(false);
+    expect(tarifHatFunktion(versionId, "enterprise", "lohnexport")).toBe(true);
+    expect(funktionErlaubtFuerBetrieb(versionId, pro, "betriebsmittel", { stichtag: "2027-08-15" })).toBe(false);
+    expect(funktionErlaubtFuerBetrieb(versionId, ent, "betriebsmittel", { stichtag: "2027-08-15" })).toBe(true);
+    expect(funktionErlaubtFuerBetrieb(versionId, pro, "lohnvorbereitung", { stichtag: "2027-08-15" })).toBe(false);
+    expect(funktionErlaubtFuerBetrieb(versionId, ent, "lohnvorbereitung", { stichtag: "2027-08-15" })).toBe(true);
+  });
+
+  it("funktionErlaubtFuerBetrieb ist paritätisch zu pruefeTarifZugriff bei tarifVerlauf, Paketmodulen (M1..M12/K1..K4) und Aliasen", () => {
+    const downgrade = basisBetrieb({
+      tarif: "basis",
+      tarifVerlauf: [{
+        ab: "2027-02",
+        von_tarif: "enterprise",
+        zu_tarif: "basis",
+        datum: "2027-01-10",
+        von: "Betreiber",
+        zustimmung: "AZ-PAR",
+      }],
+    });
+    expect(funktionErlaubtFuerBetrieb(PREISVERSION_2027, downgrade, "F8", { stichtag: "2027-01-20" })).toBe(true);
+    expect(funktionErlaubtFuerBetrieb(PREISVERSION_2027, downgrade, "F8", { stichtag: "2027-02-01" })).toBe(false);
+
+    const paketeListe = [[], ["sicherheit"], ["pflege"], ["pflegeeinrichtungen"], ["klinik"], ["krankenhaus"], ["industrie"]];
+    const module = ["M1", "M2", "M3", "K1", "M4", "M5", "K2", "M6", "M7", "M8", "M9", "K3", "M10", "M11", "M12", "K4"];
+    for (const pakete of paketeListe) {
+      const m = basisBetrieb({ tarif: "basis", pakete });
+      for (const nr of module) {
+        const erwartet = pruefeTarifZugriff({ betrieb: m, funktionsNr: nr, stichtag: "2027-01-15", durchsetzung: "strikt" }).erlaubt;
+        const ist = funktionErlaubtFuerBetrieb(PREISVERSION_2027, m, nr, { stichtag: "2027-01-15" });
+        expect(ist, `${pakete.join(",") || "ohne"}/${nr}`).toBe(erwartet);
+      }
+    }
+    // Betriebsrat darf R15 auch über Alias intelligence-steuerung nutzen
+    const brAlias = pruefeTarifZugriff({
+      betrieb: basisBetrieb(),
+      funktionsNr: "intelligence-steuerung",
+      stichtag: "2027-01-15",
+      rolle: "betriebsrat",
+      durchsetzung: "strikt",
+    });
+    expect(brAlias.erlaubt).toBe(true);
+    expect(brAlias.status).toBe(200);
+  });
+
+  it("tarifShadowEreignis erzeugt ein rein PII-freies Shadow-Telemetrie-Ereignis nur bei waereBlockiert", () => {
+    const basis = basisBetrieb({ id: "m-geheim-99", name: "Geheim GmbH" });
+    const erlaubt = pruefeTarifZugriff({ betrieb: basis, funktionsNr: "R7", stichtag: "2027-01-15", durchsetzung: "protokoll" });
+    expect(tarifShadowEreignis(erlaubt, { pfad: "/api/stempeln", rolle: "leitung" })).toBeNull();
+
+    const shadow = pruefeTarifZugriff({ betrieb: basis, funktionsNr: "M2", stichtag: "2027-01-15", durchsetzung: "protokoll" });
+    const ev = tarifShadowEreignis(shadow, { pfad: "/api/wachbuch", rolle: "leitung" });
+    expect(ev).toEqual({
+      ereignis: "tarif-shadow-waere-blockiert",
+      funktionsNr: "M2",
+      code: TARIF_FEHLERCODES.PAKET_NICHT_GEBUCHT,
+      stufe: 7,
+      versionId: PREISVERSION_2027,
+      tarif: "basis",
+      durchsetzung: "protokoll",
+      pfad: "/api/wachbuch",
+      rolle: "leitung",
+    });
+    expect(Object.isFrozen(ev)).toBe(true);
+    expect(JSON.stringify(ev)).not.toContain("m-geheim-99");
+    expect(JSON.stringify(ev)).not.toContain("Geheim GmbH");
+
+    const strikt = pruefeTarifZugriff({ betrieb: basis, funktionsNr: "M2", stichtag: "2027-01-15", durchsetzung: "strikt" });
+    expect(tarifShadowEreignis(strikt, { pfad: "/api/wachbuch", rolle: "leitung" })).toBeNull();
   });
 });

@@ -12,6 +12,7 @@ import { laufenderTag } from "../lib/planfreigabe.mjs";
 import { begutachten, verbesserungZaehlen } from "../lib/intelligence/funktionen/gutachten.mjs";
 import { verbessernZaehlAuftrag } from "../lib/planer-verbessern-aktion.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { mitTarifHinweis, tarifWegPruefen, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
 
 /* ==========================================================================
    PLAN-GUTACHTEN (WP-I34, F18)
@@ -84,9 +85,20 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN) {
     if (!PLANUNG.has(rolleWirksam)) return antwort({ fehler: "Keine Berechtigung." }, 403);
 
     /* Zweite Ebene: der Betrieb. Nicht freigegeben, pausiert oder unlesbar: für die Oberfläche „nicht vorhanden“. */
-    const frei = betriebFrei(s, eigenerMandant(bestand, s));
-    if (istStatus) return antwort({ verfuegbar: frei });
+    const mandant = eigenerMandant(bestand, s);
+    const frei = betriebFrei(s, mandant);
+    if (istStatus) {
+      if (!frei) return antwort({ verfuegbar: false });
+      const tarifStatus = await tarifZugriffPruefen({ store: store(), s: { ...s, rolle: rolleWirksam }, betrieb: mandant, funktionsNr: "R16", pfad, art: "lesen", k: kennungPerson(s) });
+      if (tarifStatus.blockiert) return antwort({ verfuegbar: false });
+      return mitTarifHinweis(antwort({ verfuegbar: true }), tarifStatus);
+    }
     if (!frei) return antwort({ fehler: "Gibt es nicht." }, 404);
+    const tarifGU = await tarifWegPruefen({
+      store: store(), s: { ...s, rolle: rolleWirksam }, betrieb: mandant, funktionsNr: "R16",
+      pfad, art: "lesen", k: kennungPerson(s), wer: { rolle: rolleWirksam, weg: pfad, verfahren: req.method },
+    });
+    if (!tarifGU.ok) return tarifGU.response;
 
     const bz = await bremse("gutachten", kennungPerson(s));
     if (!bz.frei) return zuVielAntwort(bz.wartet);
@@ -108,7 +120,7 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN) {
         } });
       } catch { auftragId = null; }
     }
-    return antwort({ ...r, verbesserung: auftragId ? { auftragId } : null });
+    return mitTarifHinweis(antwort({ ...r, verbesserung: auftragId ? { auftragId } : null }), tarifGU.erg);
   } catch (e) {
     const k = kernFehler(e);
     if (k) return k;

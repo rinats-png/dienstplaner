@@ -12,6 +12,7 @@ import { laufenderTag } from "../lib/planfreigabe.mjs";
 import { nachrichtenEntwurf, NACHRICHTEN_VORLAGEN, FREITEXT_VORLAGE, NACHRICHTEN_SPRACHEN, F5_STICHWORTE } from "../lib/intelligence/funktionen/nachrichten-werkstatt.mjs";
 import { herkunftKennzeichnung, herkunftAusAntwort } from "../lib/intelligence/herkunft.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { mitTarifHinweis, tarifWegPruefen, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
 
 /* ==========================================================================
    NACHRICHTEN-WERKSTATT (WP-I30 Rest, F5) — Entwurf einer Mitteilung an Beschäftigte
@@ -92,9 +93,17 @@ export async function nachrichtenwerkstattBehandeln(req, an = NACHRICHTENWERKSTA
     const mandant = eigenerMandant(bestand, s);
     const betriebOk = !!mandant && kiBetriebsEntscheidung(mandant.einstellungen, "F5") === "OK" && !kiNotschalterGreift(s.bestand, mandant.id);
     if (istStatus) {
-      return antwort(betriebOk ? { verfuegbar: true, vorlagen: katalog(), sprachen: [...NACHRICHTEN_SPRACHEN], stichworte: { ...F5_STICHWORTE } } : { verfuegbar: false });
+      if (!betriebOk) return antwort({ verfuegbar: false });
+      const tarifStatus = await tarifZugriffPruefen({ store: store(), s: { ...s, rolle: rolleWirksam }, betrieb: mandant, funktionsNr: "R16", pfad, art: "lesen", k: kennungPerson(s) });
+      if (tarifStatus.blockiert) return antwort({ verfuegbar: false });
+      return mitTarifHinweis(antwort({ verfuegbar: true, vorlagen: katalog(), sprachen: [...NACHRICHTEN_SPRACHEN], stichworte: { ...F5_STICHWORTE } }), tarifStatus);
     }
     if (!betriebOk) return antwort({ fehler: "Gibt es nicht." }, 404);
+    const tarifNW = await tarifWegPruefen({
+      store: store(), s: { ...s, rolle: rolleWirksam }, betrieb: mandant, funktionsNr: "R16",
+      pfad, art: "lesen", k: kennungPerson(s), wer: { rolle: rolleWirksam, weg: pfad, verfahren: req.method },
+    });
+    if (!tarifNW.ok) return tarifNW.response;
 
     const bz = await bremse("nachrichtenwerkstatt", kennungPerson(s));
     if (!bz.frei) return zuVielAntwort(bz.wartet);
@@ -110,7 +119,7 @@ export async function nachrichtenwerkstattBehandeln(req, an = NACHRICHTENWERKSTA
       funktionenFreigegeben: ["F5"],
     });
     /* Herkunft: nur für ein tatsächlich gezeigtes Ergebnis (nicht bei Ablehnung). */
-    return antwort(r.status === "ok" ? { ...r, herkunft: herkunftKennzeichnung({ herkunft: herkunftAusAntwort(r) }) } : r);
+    return mitTarifHinweis(antwort(r.status === "ok" ? { ...r, herkunft: herkunftKennzeichnung({ herkunft: herkunftAusAntwort(r) }) } : r), tarifNW.erg);
   } catch (e) {
     const k = kernFehler(e);
     if (k) return k;

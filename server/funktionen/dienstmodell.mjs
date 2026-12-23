@@ -36,6 +36,7 @@ import { STANDARD_SEED, parseSeed, berechneGruppenVersatz, personenVerteilen, si
 import { vergleicheKandidaten } from "../lib/engine/dienstmodell-bewertung.mjs";
 import { gueltigesDatum, modellVerzeichnis } from "../lib/schichtmodell-kern.mjs";
 import { SCHICHTMODELL_GRENZEN, pruefeModelle, pruefeZuordnungen } from "../lib/schichtzuordnung.mjs";
+import { mitTarifHinweis, tarifWegPruefen } from "../lib/tarif-weg.mjs";
 
 const RUMPF_MAX = 65536;
 const PFADE = new Set([
@@ -299,7 +300,6 @@ export async function dienstmodellBehandeln(req, deps = {}) {
 
     const rohB = await lesenFn(store, raum);
     const bestand = rohB && typeof rohB === "object" && "bestand" in rohB ? rohB.bestand : rohB;
-    const stand = rohB && typeof rohB === "object" && "stand" in rohB ? rohB.stand : undefined;
     const rolle = wirksameRolle(s, bestand);
     if (rollenSitzungOhneFaktor(s, rolle)) {
       await sitzungBeenden(merkmalAus(req));
@@ -319,8 +319,24 @@ export async function dienstmodellBehandeln(req, deps = {}) {
       return antwort({ fehler: "Zugriff auf fremden Betrieb verweigert." }, 403);
     }
 
+    const pruefeTarifDM = async (zielM, r, artDM) => (r === "betreiber"
+      ? { ok: true, erg: null }
+      : tarifWegPruefen({
+        store,
+        s: { ...s, rolle: r, bestand: raum },
+        betrieb: zielM,
+        funktionsNr: "F8",
+        stichtag: heute,
+        pfad: url.pathname,
+        art: artDM,
+        k: kennungPerson(s),
+        wer: { rolle: r, weg: url.pathname, verfahren: "POST" },
+      }));
+
     // 1. POST /api/dienstmodell/vergleichen
     if (url.pathname === "/api/dienstmodell/vergleichen") {
+      const tarifDM = await pruefeTarifDM(m, rolle, "lesen");
+      if (!tarifDM.ok) return tarifDM.response;
       const t0 = Date.now();
       const seed = parseSeed(body.seed, STANDARD_SEED);
       const horizont = typeof body.horizont === "string" ? body.horizont : "vollzyklus";
@@ -348,7 +364,7 @@ export async function dienstmodellBehandeln(req, deps = {}) {
         dienstMapping: body.dienstMapping || null,
       }));
       const rangfolge = vergleicheKandidaten(simulationen, body.gewichte || null);
-      return antwort({
+      return mitTarifHinweis(antwort({
         ok: true,
         mandantId: m.id,
         rangfolge,
@@ -359,14 +375,16 @@ export async function dienstmodellBehandeln(req, deps = {}) {
           anzahlKandidaten: rangfolge.length,
           dauerMs: Date.now() - t0,
         },
-      });
+      }), tarifDM.erg);
     }
 
     // 2. POST /api/dienstmodell/uebernehmen-vorschau
     if (url.pathname === "/api/dienstmodell/uebernehmen-vorschau") {
+      const tarifDM = await pruefeTarifDM(m, rolle, "lesen");
+      if (!tarifDM.ok) return tarifDM.response;
       const res = baueVorschau(m, body, heute);
-      if (res.status !== 200) return antwort({ fehler: res.fehler, code: res.code, fruehestens: res.fruehestens }, res.status);
-      return antwort({ ok: true, vorschau: res.vorschau });
+      if (res.status !== 200) return mitTarifHinweis(antwort({ fehler: res.fehler, code: res.code, fruehestens: res.fruehestens }, res.status), tarifDM.erg);
+      return mitTarifHinweis(antwort({ ok: true, vorschau: res.vorschau }), tarifDM.erg);
     }
 
     // 3. POST /api/dienstmodell/uebernehmen (serialisiert unter Raumsperre)
@@ -390,6 +408,8 @@ export async function dienstmodellBehandeln(req, deps = {}) {
       if (rolleG !== "betreiber" && (!eigenerG || eigenerG.id !== mG.id)) {
         return antwort({ fehler: "Zugriff auf fremden Betrieb verweigert." }, 403);
       }
+      const tarifDM = await pruefeTarifDM(mG, rolleG, "schreiben");
+      if (!tarifDM.ok) return tarifDM.response;
 
       const res = baueVorschau(mG, body, heute);
       if (res.status !== 200) return antwort({ fehler: res.fehler, code: res.code, fruehestens: res.fruehestens }, res.status);
@@ -625,13 +645,13 @@ export async function dienstmodellBehandeln(req, deps = {}) {
         `modell=${modell.id},id=${neuId},ab=${vorschau.abDatum},hash=${vorschau.vorschauHash}`,
       ).catch(() => {});
 
-      return antwort({
+      return mitTarifHinweis(antwort({
         ok: true,
         uebernommen: uebernommenAntwort,
         vorschau,
         rueckweg,
         entwurfHinweis: "Änderung wirkt frühestens ab dem gewählten Startdatum; bestehende Abweichungen, Abwesenheiten und vergangene Monate bleiben unberührt.",
-      });
+      }), tarifDM.erg);
     });
   } catch (e) {
     if (voruebergehend(e)) {
