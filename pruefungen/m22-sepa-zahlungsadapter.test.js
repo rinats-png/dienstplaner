@@ -172,6 +172,8 @@ describe("M22 / BE-01 Zahlungsadapter (anbieterunabhängige Schnittstelle)", () 
       expect(ibanNormalisieren("DE893704004405320130")).toBeNull(); // falsche DE-Länge
       expect(ibanNormalisieren("AT6119043002345732010")).toBeNull(); // falsche AT-Länge
       expect(ibanNormalisieren("NL91ABNA0417164300")).toBe("NL91ABNA0417164300");
+      expect(ibanNormalisieren("DE99120300000000202051")).toBeNull(); // ISO 13616 Prüfziffer 99 unzulässig (trotz MOD-97 === 1)
+      expect(ibanNormalisieren("DE02120300000000202051")).toBe("DE02120300000000202051");
       expect(ibanNormalisieren("nicht-eine-iban")).toBeNull();
       expect(ibanMaskieren(IBAN_UNGUELTIG)).toBeNull();
     });
@@ -258,10 +260,10 @@ describe("M22 / BE-01 Zahlungsadapter (anbieterunabhängige Schnittstelle)", () 
       expect(m1.mandat.ibanPruefsumme).toBeUndefined();
       expect(m1.mandat.bic).toBeUndefined();
 
-      // Duplikat abgelehnt
+      // Duplikat abgelehnt (auch Groß-/Kleinschreibung)
       const dup = await adapter.mandatErstellen({
         mandantId: "m-alpha",
-        mandatReferenz: "MND-CORE-01",
+        mandatReferenz: "mnd-core-01",
         zeichnungsDatum: "2026-12-10",
         kontoinhaber: "Doppelt",
         iban: IBAN_DE_B,
@@ -597,6 +599,111 @@ describe("M22 / BE-01 Zahlungsadapter (anbieterunabhängige Schnittstelle)", () 
         endeZuEndeId: "e2e-re-2027-001",
       });
       expect(doppelE2e.code).toBe(ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT);
+
+      // B-04: Auch mit neuer Vorabankündigung UND neuer E2E-ID keine doppelte aktive Abbuchung derselben Rechnung (auch Groß-/Kleinschreibung)
+      const doppelRechnung = await adapter.einzugAnstossen({
+        ...einzugEingabe,
+        idempotenzSchluessel: "idem-anderer-rg-003",
+        vorabankuenigungId: "PN-001-B",
+        endeZuEndeId: "E2E-RE-2027-001-NEU2",
+      });
+      expect(doppelRechnung.code).toBe(ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT);
+
+      const pnCase = await adapter.vorabankuenigungErstellen({
+        vorabankuenigungId: "PN-001-C",
+        mandatReferenz: "CENTRIC-M-0001",
+        mandantId: "m-alpha",
+        rechnungsNummer: "re-2027-001",
+        betragCent: 29631,
+        versandDatum: "2026-12-22",
+        faelligkeitsDatum: "2027-01-05",
+        jetztIso: JETZT,
+      });
+      expect(pnCase.ok).toBe(true);
+      const doppelRechnungCase = await adapter.einzugAnstossen({
+        ...einzugEingabe,
+        idempotenzSchluessel: "idem-anderer-rg-004",
+        vorabankuenigungId: "PN-001-C",
+        rechnungsNummer: "re-2027-001",
+        endeZuEndeId: "E2E-RE-2027-001-NEU3",
+      });
+      expect(doppelRechnungCase.code).toBe(ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT);
+    });
+
+    it("bleibt bei parallelen Aufrufen von vorabankuenigungErstellen und einzugAnstossen atomar ohne TOCTOU-Rennen", async () => {
+      const adapter = adapterNeu();
+      await aktivesMandatEinrichten(adapter);
+
+      const pnEingabe = {
+        vorabankuenigungId: "PN-PAR-1",
+        mandatReferenz: "CENTRIC-M-0001",
+        mandantId: "m-alpha",
+        rechnungsNummer: "RE-2027-PAR-1",
+        betragCent: 19900,
+        versandDatum: "2026-12-22",
+        faelligkeitsDatum: "2027-01-05",
+        jetztIso: JETZT,
+      };
+      const [pnA, pnB] = await Promise.all([
+        adapter.vorabankuenigungErstellen(pnEingabe),
+        adapter.vorabankuenigungErstellen(pnEingabe),
+      ]);
+      expect(pnA.ok && pnB.ok).toBe(true);
+      expect([pnA.duplikat, pnB.duplikat].sort()).toEqual([false, true]);
+      expect(adapter.auditLesen().filter((a) => a.aktion === "vorabankuenigung_erstellt")).toHaveLength(1);
+
+      const eEingabe = {
+        idempotenzSchluessel: "idem-parallel-001",
+        mandantId: "m-alpha",
+        mandatReferenz: "CENTRIC-M-0001",
+        vorabankuenigungId: "PN-PAR-1",
+        rechnungsNummer: "RE-2027-PAR-1",
+        endeZuEndeId: "E2E-PAR-1",
+        betragCent: 19900,
+        faelligkeitsDatum: "2027-01-05",
+        einreichungsDatum: "2026-12-28",
+        jetztIso: JETZT,
+      };
+      const [eA, eB] = await Promise.all([
+        adapter.einzugAnstossen(eEingabe),
+        adapter.einzugAnstossen(eEingabe),
+      ]);
+      expect(eA.ok && eB.ok).toBe(true);
+      expect([eA.idempotent, eB.idempotent].sort()).toEqual([false, true]);
+      expect(eA.einzug.einzugId).toBe(eB.einzug.einzugId);
+      expect(adapter.statusLesen().anzahlEinzuege).toBe(1);
+
+      // Nach Rücklastschrift ist eine neue Einreichung mit frischer Vorabankündigung und E2E-ID zulässig
+      expect((await adapter.ereignisVerarbeiten({
+        ereignisId: "EV-PAR-RL-BAD",
+        typ: "ruecklastschrift",
+        einzugId: eA.einzug.einzugId,
+        datum: "2027-01-06",
+        grundcode: "AM04",
+        betragCent: 100,
+      })).code).toBe(ADAPTER_FEHLERCODES.EREIGNIS_UNGUELTIG);
+
+      expect((await adapter.ereignisVerarbeiten({
+        ereignisId: "EV-PAR-RL-OK",
+        typ: "ruecklastschrift",
+        einzugId: eA.einzug.einzugId,
+        datum: "2027-01-06",
+        grundcode: "AM04",
+        betragCent: 19900,
+      })).ok).toBe(true);
+
+      const pnNeu = await adapter.vorabankuenigungErstellen({
+        ...pnEingabe,
+        vorabankuenigungId: "PN-PAR-2",
+      });
+      expect(pnNeu.ok).toBe(true);
+      const reEinzug = await adapter.einzugAnstossen({
+        ...eEingabe,
+        idempotenzSchluessel: "idem-parallel-002",
+        vorabankuenigungId: "PN-PAR-2",
+        endeZuEndeId: "E2E-PAR-2",
+      });
+      expect(reEinzug).toMatchObject({ ok: true, idempotent: false });
     });
 
     it("blockiert Vorabankündigung & Einzug, wenn Mandat vor Fälligkeit abläuft (MEDIUM #5) und erlaubt Retry nach fehlgeschlagen", async () => {
@@ -987,6 +1094,14 @@ describe("M22 / BE-01 Zahlungsadapter (anbieterunabhängige Schnittstelle)", () 
         zahlung: { rechnungsNummer: "RE-BADPAID", betragCent: 1000 },
         offeneRechnungen: [{ rechnungsNummer: "RE-BADPAID", mandantId: "m-alpha", bruttoCent: 1000, bereitsGezahltCent: -500 }],
       })).toMatchObject({ ok: true, zugeordnet: false, art: "unzugeordnet" });
+
+      // Widersprüchliche E2E-ID und Rechnungsnummer -> fail-closed mehrdeutig (kein falscher Treffer)
+      const widerspruch = zahlungZuordnen({
+        zahlung: { endeZuEndeId: "E2E-A1", rechnungsNummer: "RE-2027-010", betragCent: 29631 },
+        offeneRechnungen: offene,
+      });
+      expect(widerspruch).toMatchObject({ ok: true, zugeordnet: false, art: "mehrdeutig", trefferGrund: "konflikt" });
+      expect(widerspruch.kandidaten).toHaveLength(2);
 
       // Minor: Token-Grenze berücksichtigt Unterstrich und Umlaute
       expect(zahlungZuordnen({

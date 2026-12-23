@@ -147,7 +147,8 @@ export function erzeugeGateway(o) {
   /* I-b (Review W10): ohne Zählersenke und geladenen Zählerstand (Rollup lesbar) startet kein Gateway. */
   if (!o.limits.bereit()) throw new KiFehler("KI_INTERN", "Gateway ohne dauerhaften Zählerstand.");
   /* M1 (fail closed): Ein offener Live-Adapter oder `requireHartTagesKosten: true` erfordert ein internes Tages-Kostendach. */
-  const liveAdapterOffen = anbieter.id === "live" && !(typeof anbieter.toJSON === "function" && anbieter.toJSON()?.freigegeben === false);
+  const liveStatischZu = anbieter.id === "live" && typeof anbieter.toJSON === "function" && anbieter.toJSON()?.freigegeben === false;
+  const liveAdapterOffen = anbieter.id === "live" && !liveStatischZu;
   const tagesKostenDach = o.limits.konfig().hartTagesKostenMikroEuro;
   if ((o.requireHartTagesKosten === true || liveAdapterOffen)
     && (!Number.isSafeInteger(tagesKostenDach) || tagesKostenDach <= 0)) {
@@ -332,8 +333,8 @@ export function erzeugeGateway(o) {
     };
     /* G12: Notschalter und Pausierung gelten auch WÄHREND eines Vorgangs — vor jeder Stufe, jedem
        Anbieterversuch und vor der Rückgabe wird neu geprüft; „aus“ bricht mit KI_AUS/KI_PAUSIERT ab. */
-    const klarnamenPruefen = async () => {
-      if (!klarnamenGate) return;
+    const klarnamenFrei = async () => {
+      if (!klarnamenGate) return true;
       let frei = false;
       let frist;
       const raumRef = betriebKennung(sitzung.bestand, "__raum__");
@@ -345,7 +346,10 @@ export function erzeugeGateway(o) {
           new Promise((r) => { frist = setTimeout(() => r(false), Math.max(10, zeiten.schalterFristMs)); if (frist.unref) frist.unref(); }),
         ]);
       } catch { frei = false; } finally { clearTimeout(frist); }
-      if (!frei) throw new GatewayFehler("KI_PAUSIERT", "Klarnamen-Übermittlung ist pausiert.");
+      return frei;
+    };
+    const klarnamenPruefen = async () => {
+      if (!(await klarnamenFrei())) throw new GatewayFehler("KI_PAUSIERT", "Klarnamen-Übermittlung ist pausiert.");
     };
     const weiterDarf = async () => {
       if (!gatewayAn(schalter)) throw new GatewayFehler("KI_AUS", "Intelligence ist ausgeschaltet.");
@@ -453,8 +457,9 @@ export function erzeugeGateway(o) {
         try {
           if (!gatewayAn(schalter)) { stopp.abort(); return; }
           /* eigene Frist: antwortet betriebAktiv nicht rechtzeitig, gilt der Betrieb als pausiert (fail closed) */
-          const ok = await Promise.race([Promise.resolve(betriebAktiv(sitzung)).then((v) => v === true),
+          let ok = await Promise.race([Promise.resolve(betriebAktiv(sitzung)).then((v) => v === true),
             new Promise((r) => { frist = setTimeout(() => r(false), Math.max(10, zeiten.schalterFristMs)); if (frist.unref) frist.unref(); })]);
+          if (ok && klarnamenGate) ok = await klarnamenFrei();
           if (!ok) stopp.abort();
         } catch { stopp.abort(); } finally { clearTimeout(frist); prueft = false; }
       }, Math.max(10, zeiten.schalterTaktMs));
@@ -510,6 +515,10 @@ export function erzeugeGateway(o) {
           }
           if (e instanceof GatewayFehler) throw e;
           const f = e instanceof AnbieterFehler ? e : alsAnbieterFehler(e);
+          if (liveStatischZu && f.klasse === "nicht_freigegeben" && aufrufeGesamt === 1) {
+            verbraucht = false;
+            kostenUnbekannt = false;
+          }
           /* I15 (#158): Ausgabe über der Grenze (zu_gross, auch aus der Nachprüfung im Adapter-Rahmen) → KI_GROESSE. */
           letzterCode = f.klasse === "zeit" ? "KI_ZEIT" : f.klasse === "nicht_freigegeben" ? "KI_NICHT_FREIGEGEBEN"
             : f.klasse === "zu_gross" ? "KI_GROESSE" : "KI_ANBIETER";

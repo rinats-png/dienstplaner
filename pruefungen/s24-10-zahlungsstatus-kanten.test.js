@@ -419,10 +419,58 @@ describe("S24-10 Zahlungsstatus & Abrechnungskanten", () => {
       }), { store, jetztIso: JETZT });
       expect(httpNeg.status).toBe(422);
 
-      for (const rabattBetragEuro of [-0.01, -100, Number.NaN, Number.POSITIVE_INFINITY, "10"]) {
+      for (const rabattBetragEuro of [-0.01, -100, Number.NaN, Number.POSITIVE_INFINITY, "10", 1e307, 10000000.01, 10.005]) {
         const v = rechnungValidieren({ mandantId: "m-a", rabattBetragEuro }, { jetztIso: JETZT });
-        expect(v.ok).toBe(false);
+        expect(v.ok, String(rabattBetragEuro)).toBe(false);
       }
+
+      // B-04: Overflow, >2 Nachkommastellen, verschachteltes __proto__ und ungültige Textfelder fail-closed abweisen
+      for (const badPos of [
+        [{ text: "Overflow", betragEuro: 1e307 }],
+        [{ text: "Zu hoch", betragEuro: 10000000.01 }],
+        [{ text: "Sub-Cent", betragEuro: 10.005 }],
+        [JSON.parse('{"text":"Proto","betragEuro":10,"__proto__":{"x":1}}')],
+      ]) {
+        expect(rechnungValidieren({ mandantId: "m-a", positionen: badPos }, { jetztIso: JETZT }).ok).toBe(false);
+      }
+      expect(rechnungValidieren({ mandantId: "m-a", zahlungsreferenz: "x".repeat(121) }, { jetztIso: JETZT }).ok).toBe(false);
+      expect(rechnungValidieren({ mandantId: "m-a", zahlungsreferenz: "bad\u0000ref" }, { jetztIso: JETZT }).ok).toBe(false);
+      expect(rechnungValidieren({ mandantId: "m-a", rabattText: "r".repeat(161) }, { jetztIso: JETZT }).ok).toBe(false);
+      expect(rechnungValidieren({ mandantId: "m-a", mandantAnschrift: "a".repeat(501) }, { jetztIso: JETZT }).ok).toBe(false);
+    });
+
+    it("serialisiert parallele HTTP-Schreibzugriffe über getStore() ohne verlorene Updates oder doppelte Nummern", async () => {
+      const ergebnisse = await Promise.all(
+        Array.from({ length: 8 }, (_, i) => zahlungsstatusBehandeln(req("/api/zahlungsstatus", {
+          method: "POST",
+          token: betreiberToken,
+          body: {
+            aktion: "anlegen",
+            mandantId: "m-a",
+            rechnungsNummer: `RE-S24-RACE-${i}`,
+            positionen: [{ text: "Basis", betragEuro: 79 }],
+          },
+        }), { jetztIso: JETZT })),
+      );
+      expect(ergebnisse.every((res) => res.status === 201)).toBe(true);
+      const depot = await zahlungLesen(store);
+      for (let i = 0; i < 8; i++) {
+        expect(depot.rechnungen.some((x) => x.rechnungsNummer === `RE-S24-RACE-${i}`)).toBe(true);
+      }
+
+      const dupRace = await Promise.all(
+        Array.from({ length: 5 }, () => zahlungsstatusBehandeln(req("/api/zahlungsstatus", {
+          method: "POST",
+          token: betreiberToken,
+          body: {
+            aktion: "anlegen",
+            mandantId: "m-a",
+            rechnungsNummer: "RE-S24-RACE-DUP",
+            positionen: [{ text: "Basis", betragEuro: 79 }],
+          },
+        }), { jetztIso: JETZT })),
+      );
+      expect(dupRace.map((res) => res.status).sort()).toEqual([201, 409, 409, 409, 409]);
     });
 
     it("deckelt Überrabattierung auf 0,00 € und prüft USt.- sowie Positionsgrenzen", () => {

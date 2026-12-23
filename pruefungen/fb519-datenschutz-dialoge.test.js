@@ -116,8 +116,36 @@ describe("FB5-19: Löschvorschau berücksichtigt gesperrte und vorläufige Kateg
     auswertungSchalterSetzen({ loeschlaufKategorien: true });
     const htmlMitTeil = renderToStaticMarkup(h(Datenschutz, { sitz: sitzVon(m), akt: aktLeer }));
     expect(klartext(htmlMitTeil)).toContain("2 fällig");
+    expect(klartext(htmlMitTeil)).toContain("Im kontrollierten Server-Löschschritt berücksichtigt: 1 Standort-Ergebnis (STEMPEL_UNVERAENDERLICH");
+    expect(klartext(htmlMitTeil)).toContain("(0 fällig; 1 Standort-Ergebnis im Server-Löschschritt)");
     expect(klartext(htmlMitTeil)).toContain("Das Übrige bleibt ausführbar.");
     expect(htmlMitTeil).not.toMatch(/<button[^>]*disabled=""[^>]*>Löschlauf ausführen<\/button>/);
+  });
+
+  it("M22-SPLIT-S3-UX: nur Standort-Altlast mit loeschlaufKategorien bleibt über den Server-Löschweg ausführbar", () => {
+    const m = basisBetrieb({
+      einstempeln: {
+        "p1|2026-08-01": { start: "06:00", ende: "14:00", quelle: "app", ortStart: "Werk", geprueftStart: true, innerhalbStart: true },
+      },
+    });
+    auswertungSchalterSetzen({ loeschlaufKategorien: true });
+    const html = renderToStaticMarkup(h(Datenschutz, { sitz: sitzVon(m), akt: aktLeer }));
+    const text = klartext(html);
+    expect(text).toContain("Im kontrollierten Server-Löschschritt berücksichtigt: 1 Standort-Ergebnis (STEMPEL_UNVERAENDERLICH");
+    expect(text).toContain("(0 fällig; 1 Standort-Ergebnis im Server-Löschschritt)");
+    expect(text).not.toContain("Zurückgehalten (gesperrt, nicht fällig): Standort-Ergebnisse");
+    expect(text).not.toContain("Alle Aufbewahrungsfristen sind eingehalten.");
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Löschlauf ausführen<\/button>/);
+  });
+
+  it("vorläufig zurückgehaltene Übergaben bei 0 fällig: Prüfhinweis sichtbar, kein falscher Entwarnungstext", () => {
+    const m = basisBetrieb({
+      uebergaben: [{ id: "u1", datum: "2022-01-10", text: "Synthetischer Eintrag" }],
+    });
+    const text = klartext(renderToStaticMarkup(h(Datenschutz, { sitz: sitzVon(m), akt: aktLeer })));
+    expect(text).toContain("AUFB-UEBERGABE-01");
+    expect(text).toContain("Keine ausführbaren Löschungen fällig. Zurückgehaltene Einträge sind oben aufgeführt.");
+    expect(text).not.toContain("Alle Aufbewahrungsfristen sind eingehalten.");
   });
 
   it("ausgeschiedene Person mit eingefrorenem Ist im abgeschlossenen Monat steht unter gesperrt, nicht löschbar", () => {
