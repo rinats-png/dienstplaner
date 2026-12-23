@@ -522,8 +522,8 @@ export function erzeugeGateway(o) {
           }
           if (e instanceof GatewayFehler) throw e;
           const f = e instanceof AnbieterFehler ? e : alsAnbieterFehler(e);
-          /* Vor transport() geworfen (statisch geschlossen oder Laufzeit-Pause im Klarnamen-Gate): kein Anbieteraufruf, keine Kosten. */
-          if (anbieter.id === "live" && f.klasse === "nicht_freigegeben" && aufrufeGesamt === 1) {
+          /* Explizites Marker-Flag vorTransport === true (nur vor echtem transport()-Aufruf): kein Anbieteraufruf, keine Kosten (fail closed). */
+          if (f.klasse === "nicht_freigegeben" && f.vorTransport === true && aufrufeGesamt === 1) {
             verbraucht = false;
             kostenUnbekannt = false;
           }

@@ -61,7 +61,7 @@ export function alarmeBerechnen(d) {
     /* Nach B7 verbrauchen fehlgeschlagene Aufrufe 0 Kundencredits: separates internes Tages-Kostendach alarmiert eigenständig. */
     if (zahl(g.kostenTagMikroEuro) && zahl(g.hartTagesKostenMikroEuro) && g.hartTagesKostenMikroEuro > 0) {
       if (g.kostenTagMikroEuro >= g.hartTagesKostenMikroEuro) aus.push({ ebene: "gesamt", code: "GESAMT_KOSTEN_HART", stufe: "sperre" });
-      else if (g.kostenTagMikroEuro >= 0.8 * g.hartTagesKostenMikroEuro) aus.push({ ebene: "gesamt", code: "GESAMT_KOSTEN_80", stufe: "warnung" });
+      else if (g.kostenTagMikroEuro >= 0.8 * g.hartTagesKostenMikroEuro) aus.push({ ebene: "gesamt", code: "GESAMT_KOSTEN_80", stufe: "dringlich" });
     }
   }
   return aus;
