@@ -115,17 +115,21 @@ async function loeschlaufSchritte({ melde, serverstandNachladen, zeige, bestaeti
     return unklar();
   }
   if (!a.status || a.status >= 500) return unklar();
+  const standortHinweisText = (daten) => {
+    const n = Number(daten && daten.standortZurueckgehalten);
+    if (!(n > 0)) return "";
+    return ` ${daten.standortHinweis || `Standort-Ergebnisse an ${n === 1 ? "1 Stempel" : `${n} Stempeln`} nicht gelöscht (Prüfsumme oder Korrektur des Monats).`}`;
+  };
   if (a.status === 200 && a.daten.ausgefuehrt) {
     SP.neuLadenPflichtSetzen();
     /* Gespeicherten Stand nachladen, damit die Ansicht stimmt; gesendet wird bis zum Neuladen nichts mehr. */
     await serverstandNachladen((s) => s);
-    const standortZurueck = Number(a.daten.standortZurueckgehalten) > 0
-      ? ` ${a.daten.standortHinweis || `Standort-Ergebnisse an ${a.daten.standortZurueckgehalten === 1 ? "1 Stempel" : `${a.daten.standortZurueckgehalten} Stempeln`} nicht gelöscht (Prüfsumme oder Korrektur des Monats).`}`
-      : "";
-    melde(`${String(a.daten.bericht || "Löschlauf ausgeführt.")}${nurText}${standortZurueck} Das Protokoll steht unter Verwaltung > Datenschutz. Bitte die Seite neu laden, bevor du weiterarbeitest.`);
+    melde(`${String(a.daten.bericht || "Löschlauf ausgeführt.")}${nurText}${standortHinweisText(a.daten)} Das Protokoll steht unter Verwaltung > Datenschutz. Bitte die Seite neu laden, bevor du weiterarbeitest.`);
     return { ergebnis: "ausgefuehrt" };
   }
-  melde(String(a.daten.text || a.daten.fehler || "Es wurde nichts gelöscht."));
+  const basisMeldung = String(a.daten.text || a.daten.fehler || "Es wurde nichts gelöscht.");
+  const zusatz = a.status === 200 ? standortHinweisText(a.daten) : "";
+  melde(zusatz && !basisMeldung.includes(zusatz.trim()) ? `${basisMeldung}${zusatz}` : basisMeldung);
   return { ergebnis: a.status === 200 ? "ohneWirkung" : "fehler", status: a.status };
 }
 

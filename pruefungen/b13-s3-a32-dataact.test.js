@@ -340,6 +340,31 @@ describe("2. FN:S3 — POST /api/loeschlauf, standortZurueckgehalten & Client-Ak
     expect(erg).toEqual({ ergebnis: "ausgefuehrt" });
     expect(meldungen.at(-1)).toContain("Standort-Ergebnisse an 1 Stempel nicht gelöscht (Prüfsumme oder Korrektur des Monats).");
 
+    /* Zweiter Lauf (nach Neuladen): nur gesperrte Standort-Altlast bleibt fällig -> ohneWirkung meldet ebenfalls standortHinweis. */
+    vi.resetModules();
+    vi.stubGlobal("window", undefined);
+    vi.stubGlobal("sessionStorage", speicherAttrappe({ "centric:token": leitungToken }));
+    vi.stubGlobal("localStorage", speicherAttrappe());
+    const SP2 = await import("../src/speicher.js");
+    const { aktionenAusgaben: aktionenAusgaben2 } = await import("../src/app/aktionen/ausgaben.js");
+    const g2 = await SP2.lies();
+    SP2.teilwegUebernehmen(g2.teilAntwort);
+    const meldungen2 = [];
+    const ref2 = { current: { ...g2.bestand, session: { mandantId: "m1", personId: "l1" } } };
+    const akt2 = aktionenAusgaben2({
+      melde: (t) => meldungen2.push(t),
+      ref: ref2,
+      setAusgabe: () => {},
+      ym: HEUTE.slice(0, 7),
+      mUpd: () => {},
+      serverstandNachladen: async () => {},
+    });
+    vi.stubGlobal("window", { confirm: () => true });
+    const erg2 = await akt2.loeschlauf(["plan", "stamm", "grund"], { bestaetigen: async () => true });
+    expect(erg2).toEqual({ ergebnis: "ohneWirkung", status: 200 });
+    expect(meldungen2.at(-1)).toContain("Über diesen Weg ist nichts mehr zu löschen.");
+    expect(meldungen2.at(-1)).toContain("Standort-Ergebnisse an 1 Stempel nicht gelöscht (Prüfsumme oder Korrektur des Monats).");
+
     const nach = await gespeichert(raum);
     expect(nach.abweichungen["a1|2023-05-01"]).toBeUndefined();
     expect(nach.personen.find((p) => p.id === "alt1").anonym).toBe(true);
@@ -534,21 +559,30 @@ describe("4. Data Act — Portabilität (Vollausgabe & Datenmitnahme) und Lösch
     expect(pA1.kalenderGeheim).toBeUndefined();
   });
 
-  it("vollExport (Datenmitnahme CSV) übersteht null-Einträge robust und entschärft CSV-Formelpräfixe", () => {
-    const korrupt = {
+  it("vollExport (Datenmitnahme CSV) übersteht Mischlisten ([obj, null, \"string\", []]) transparent ohne stilles Verwerfen und entschärft CSV-Formelpräfixe", () => {
+    const misch = {
       ...basisBetrieb(),
-      personen: [null, person("a1", "mitarbeiter", "e1", { nachname: "=CMD|calc", vorname: "+Eva" })],
-      abwesenheiten: [null, { id: "ab1", personId: "a1", art: "urlaub", von: "2027-02-01", bis: "2027-02-02", notiz: "@test" }],
-      erfassung: { "a1|2027-02-01": null, "a1|2027-02-02": { start: "06:00", ende: "14:00", bestaetigt: true, notiz: "-minus" } },
-      anfragen: [null, { id: "q1", personId: "a1", typ: "urlaub", von: "2027-02-05", bis: "2027-02-05", status: "offen", antwort: "=1+1" }],
-      protokoll: [null, { id: "p1", zeit: "2027-02-01", wer: "l1", text: "+ok" }],
+      einheiten: [{ id: "e1", name: "Bereich 1" }, null, "alt-einheit", ["nested"]],
+      dienstarten: [{ id: "F", name: "Früh", kurz: "F", start: "06:00", ende: "14:00", pause: 30 }, "F-string"],
+      qualifikationen: [{ id: "q1", name: "Pflege" }, null, "q-str"],
+      personen: [null, "alt-person", ["arr"], person("a1", "mitarbeiter", "e1", { nachname: "=CMD|calc", vorname: "+Eva", qualifikationen: ["q1"] })],
+      abwesenheiten: [null, "alt-abw", { id: "ab1", personId: "a1", art: "urlaub", von: "2027-02-01", bis: "2027-02-02", notiz: "@test" }],
+      erfassung: { "a1|2027-02-01": null, "a1|2027-02-03": "alt-erfassung", "a1|2027-02-02": { start: "06:00", ende: "14:00", bestaetigt: true, notiz: "-minus" } },
+      anfragen: [null, "alt-anfrage", { id: "q1", personId: "a1", typ: "urlaub", von: "2027-02-05", bis: "2027-02-05", status: "offen", antwort: "=1+1" }],
+      protokoll: [null, "alt-protokoll", { id: "p1", zeit: "2027-02-01", wer: "l1", text: "+ok" }],
     };
-    const tabellen = FL.vollExport(korrupt);
+    const tabellen = FL.vollExport(misch);
     expect(tabellen.personen).toHaveLength(1);
+    expect(tabellen.personen[0].qualifikationen).toBe("Pflege");
     expect(tabellen.abwesenheiten).toHaveLength(1);
     expect(tabellen.erfassung).toHaveLength(1);
     expect(tabellen.anfragen).toHaveLength(1);
-    expect(tabellen.protokoll).toHaveLength(1);
+    expect(tabellen.protokoll).toHaveLength(2);
+    expect(tabellen.protokoll[1]).toEqual({
+      zeit: "",
+      wer: "Export-Hinweis",
+      was: "Übersprungene Nicht-Objekt-Einträge: personen: 3, einheiten: 3, dienstarten: 1, qualifikationen: 2, abwesenheiten: 2, anfragen: 2, erfassung: 2, protokoll: 2",
+    });
 
     for (const [name, zeilen] of Object.entries(tabellen)) {
       const csv = FL.tabelleCSV(zeilen);
@@ -556,7 +590,11 @@ describe("4. Data Act — Portabilität (Vollausgabe & Datenmitnahme) und Lösch
       expect(csv.startsWith("\uFEFF"), name).toBe(true);
       expect(csv, name).not.toMatch(/(^|;)[=+@-]/m);
     }
+    /* Gegenprobe: saubere Listen erzeugen keinen Export-Hinweis-Eintrag. */
+    const sauber = FL.vollExport(basisBetrieb());
+    expect(sauber.protokoll.some((z) => z.wer === "Export-Hinweis")).toBe(false);
     expect(FL.vollExport(null).personen).toEqual([]);
+    expect(FL.vollExport([]).personen).toEqual([]);
   });
 
   it("Löschlauf-Nachweise (Löschbuch HMAC-Kette, Abschlussverlauf & Restore-Replay) sind manipulationssicher, datensparsam und erhalten A32", async () => {
