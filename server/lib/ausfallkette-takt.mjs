@@ -844,6 +844,13 @@ export async function ketteWeiterleiten({ store, raum, mandantId, ketteId, grund
         (!zielSet || !zielSet.has(oa.anfrageId)) && offenIds.has(oa.anfrageId));
       if (verbleibend.length > 0) {
         if (neuM === m && verbleibend.length === altOffen.length) {
+          /* R61-1 / C-01: aktiven sofortigen Zustellungs-Warteauftrag schützen, sonst Frist-Timer sicherstellen. */
+          const altWarte = await liesJSON(store, warteSchluessel(raum, mandantId, kette.id));
+          const altFaelligMs = altWarte && altWarte.faelligAt ? Date.parse(altWarte.faelligAt) : NaN;
+          const zustellungAktiv = istObj(altWarte) && altWarte.grund === "zustellung"
+            && altWarte.erwarteteVersion === kette.version
+            && Number.isFinite(altFaelligMs) && altFaelligMs <= jetzt.getTime();
+          if (!zustellungAktiv && kette.fristBis) await warteSetzen(store, kette, kette.fristBis, "frist");
           return { kette, wartetAufRest: true };
         }
         const halb = { ...kette, offeneAnfragen: verbleibend, version: kette.version + 1, aktualisiertAm: jetzt.toISOString() };
@@ -858,6 +865,13 @@ export async function ketteWeiterleiten({ store, raum, mandantId, ketteId, grund
         (!zielSet || !zielSet.has(oa.anfrageId)) && offenIds.has(oa.anfrageId));
       if (verbleibend.length > 0) {
         if (verbleibend.length === altOffen.length) {
+          /* R61-1 / C-01: aktiven sofortigen Zustellungs-Warteauftrag schützen, sonst Frist-Timer zwingend wiederherstellen. */
+          const altWarte = await liesJSON(store, warteSchluessel(raum, mandantId, kette.id));
+          const altFaelligMs = altWarte && altWarte.faelligAt ? Date.parse(altWarte.faelligAt) : NaN;
+          const zustellungAktiv = istObj(altWarte) && altWarte.grund === "zustellung"
+            && altWarte.erwarteteVersion === kette.version
+            && Number.isFinite(altFaelligMs) && altFaelligMs <= jetzt.getTime();
+          if (!zustellungAktiv && kette.fristBis) await warteSetzen(store, kette, kette.fristBis, "frist");
           return { kette, wartetAufRest: true };
         }
         const halb = { ...kette, offeneAnfragen: verbleibend, version: kette.version + 1, aktualisiertAm: jetzt.toISOString() };

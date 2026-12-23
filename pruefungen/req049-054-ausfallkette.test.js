@@ -648,6 +648,51 @@ describe("REQ-051 — Eskalation, Ablehnung, Idempotenz, parallele Absage-Race &
     expect((await lies(warteSchluessel(raum, "m1", start.kette.id))).grund).toBe("zustellung");
   });
 
+  it("R61-1: stellt Frist-Timer bei Race-Absage bereits entfernter Parallel-Anfrage wieder her und eskaliert bei Fristablauf", async () => {
+    const m = basisBetrieb({
+      personen: [
+        person("x1", "e1"),
+        person("k1", "e1"),
+        person("k2", "e1"),
+        person("p1", "e1", "planer", { imSchichtdienst: false }),
+      ],
+      abweichungen: { [`x1|${DATUM}`]: "F" },
+      abwesenheiten: [{ id: "ab1", personId: "x1", art: "krank", von: DATUM, bis: DATUM }],
+      akKonfig: { ...AK_AKTIV, notfallParallel: true, notfallParallelMax: 2 },
+    });
+    const raum = await neuerRaum(m);
+    const start = await ketteStartenOderAktualisieren({
+      store: laden(), raum, mandantId: "m1", datum: DATUM, dienstId: "F", einheitId: "e1",
+      ausloeser: "abwesenheit", ausfallPersonId: "x1", jetzt: JETZT, opt: { an: true, notfallParallel: true },
+    });
+    const kStand = await lies(ketteSchluessel(raum, "m1", start.kette.id));
+    expect(kStand.offeneAnfragen).toHaveLength(2);
+
+    // Simuliert Race: "ablehnung"-Warteauftrag hat den einzigen Frist-Timer überschrieben,
+    // obwohl die anfrageId nicht mehr in offeneAnfragen steht (bereits entfernt).
+    await laden().setJSON(warteSchluessel(raum, "m1", start.kette.id), {
+      raum, mandantId: "m1", ketteId: start.kette.id,
+      grund: "ablehnung", erwarteteVersion: kStand.version,
+      faelligAt: JETZT.toISOString(), anfrageId: "ak-bereits-entfernt",
+    });
+
+    const raceErg = await ketteWeiterleiten({
+      store: laden(), raum, mandantId: "m1", ketteId: start.kette.id,
+      grund: "ablehnung", anfrageId: "ak-bereits-entfernt", jetzt: JETZT, opt: { an: true },
+    });
+    expect(raceErg.wartetAufRest).toBe(true);
+    expect(raceErg.kette.version).toBe(kStand.version);
+    const wRestored = await lies(warteSchluessel(raum, "m1", start.kette.id));
+    expect(wRestored).toMatchObject({ grund: "frist", faelligAt: kStand.fristBis, erwarteteVersion: kStand.version });
+
+    // Nach Fristablauf läuft die Kette über ausfallNachfassen sauber weiter (kein dauerhaftes Hängen / C-01).
+    const nachFrist = new Date(Date.parse(kStand.fristBis) + 1000);
+    const nf = await ausfallNachfassen(laden(), { jetzt: nachFrist, opt: { an: true } });
+    expect(nf.bearbeitet).toBe(1);
+    const kEnde = await lies(ketteSchluessel(raum, "m1", start.kette.id));
+    expect(kEnde.status).toBe(Z.ESKALIERT);
+  });
+
   it("stoppt Weiterleitung nach Besetzung, Abbruch, externer Lösung sowie Tageswechsel/Monatsabschluss", async () => {
     const m = basisBetrieb({
       personen: [person("x1", "e1"), person("k1", "e1"), person("k2", "e1"), person("p1", "e1", "planer", { imSchichtdienst: false })],
