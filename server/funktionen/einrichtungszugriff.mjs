@@ -45,7 +45,7 @@ import { merkmalAus, sitzungBeenden } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { qaBetreiberRaum } from "../lib/qa-raum.mjs";
 import {
-  AKTUELLE_PREISVERSION,
+  aktivePreisversionId,
   TARIF_RANG,
   passenderTarif,
   preisversion,
@@ -56,6 +56,7 @@ import {
   inklusivPaketeVon,
   tarifVon,
 } from "../lib/preise.mjs";
+import { preisCacheAusStoreLaden } from "../lib/preisverwaltung.mjs";
 import { PAKET_FREIGABEN, abrechnungsGrund, paketBuchbar, paketGekuendigtZum, pilotImZeitraum } from "../lib/paketstand.mjs";
 import { BRANCHENMODULE } from "../lib/branchenmodule.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
@@ -700,11 +701,12 @@ export function preisAuswirkungBerechnen(vorgang, mandant, ms = jetztMs()) {
   const stichtag = `${monat}-01`;
   const personenStichtag = abrechnungsStichtag(monat, heute);
   const m = mandant && typeof mandant === "object" ? mandant : { tarif: "basis", personen: [], einheiten: [], standorte: [] };
-  let versionId = AKTUELLE_PREISVERSION;
+  const aktivVersionId = aktivePreisversionId();
+  let versionId = aktivVersionId;
   try {
     versionId = preisversionImMonat(m, monat);
   } catch {
-    versionId = AKTUELLE_PREISVERSION;
+    versionId = aktivVersionId;
   }
   const v = preisversion(versionId);
   let tarifAktuell = "basis";
@@ -1421,7 +1423,7 @@ export default async function handler(req) {
       schichtplanQuelle: null,
       rollenEntwurf: {},
       konflikte: [],
-      preisVorschau: preisAuswirkungBerechnen({ personal: [], rollenEntwurf: {} }, mandant),
+      preisVorschau: (await preisCacheAusStoreLaden(store), preisAuswirkungBerechnen({ personal: [], rollenEntwurf: {} }, mandant)),
       aktualisiertAm: jetztIso(),
     };
     await vorgangSpeichern(store, vorgang);
@@ -1461,6 +1463,7 @@ export default async function handler(req) {
       v = await ablaufPruefen(store, v);
       const { mandant } = await mandantAusRaum(store, v.raum, v.mandantId);
       if (mandant && v.status !== "uebernommen" && !v.piiBereinigtAm) {
+        await preisCacheAusStoreLaden(store);
         v.konflikte = konflikteErkennen(v, mandant);
         v.preisVorschau = preisAuswirkungBerechnen(v, mandant);
       }
@@ -1488,7 +1491,7 @@ export default async function handler(req) {
         ? null
         : v.status === "uebernommen" && v.preisVorschau
           ? v.preisVorschau
-          : preisAuswirkungBerechnen(v, mandant);
+          : (await preisCacheAusStoreLaden(store), preisAuswirkungBerechnen(v, mandant));
       return jsonAntwort({
         ok: true,
         preisVorschau,
@@ -1611,6 +1614,7 @@ export default async function handler(req) {
       v.rollenEntwurf = rollen;
 
       const { mandant } = await mandantAusRaum(store, v.raum, v.mandantId);
+      await preisCacheAusStoreLaden(store);
       v.konflikte = konflikteErkennen(v, mandant);
       v.preisVorschau = preisAuswirkungBerechnen(v, mandant);
       await vorgangSpeichern(store, v);
@@ -1662,6 +1666,7 @@ export default async function handler(req) {
         sha256: upload.sha256,
       };
       const { mandant } = await mandantAusRaum(store, v.raum, v.mandantId);
+      await preisCacheAusStoreLaden(store);
       v.konflikte = konflikteErkennen(v, mandant);
       v.preisVorschau = preisAuswirkungBerechnen(v, mandant);
       await vorgangSpeichern(store, v);
@@ -1708,6 +1713,7 @@ export default async function handler(req) {
       }
       v.rollenEntwurf = neu;
       const { mandant } = await mandantAusRaum(store, v.raum, v.mandantId);
+      await preisCacheAusStoreLaden(store);
       v.konflikte = konflikteErkennen(v, mandant);
       v.preisVorschau = preisAuswirkungBerechnen(v, mandant);
       await vorgangSpeichern(store, v);
@@ -1741,6 +1747,7 @@ export default async function handler(req) {
 
       const ms = jetztMs();
       const { mandant } = await mandantAusRaum(store, v.raum, v.mandantId);
+      await preisCacheAusStoreLaden(store);
       v.konflikte = konflikteErkennen(v, mandant);
       v.preisVorschau = preisAuswirkungBerechnen(v, mandant);
       /* Atomarer Zugriffsstopp bei Übergabe */
@@ -1829,6 +1836,7 @@ export default async function handler(req) {
         }
       }
 
+      await preisCacheAusStoreLaden(store);
       v.konflikte = konflikteErkennen(v, mandant);
       v.preisVorschau = preisAuswirkungBerechnen(v, mandant);
       await vorgangSpeichern(store, v);
@@ -1911,6 +1919,7 @@ export default async function handler(req) {
 
         /* Hash-Bindung: fehlende oder veraltete Entwurfs-/Vorschau-Hashes fail-closed abweisen */
         const msPruef = jetztMs();
+        await preisCacheAusStoreLaden(store);
         const aktuellerEntwurfsHash = entwurfsHashBerechnen(v);
         const aktuelleVorschau = preisAuswirkungBerechnen(v, mandant, msPruef);
         const aktuellerVorschauHash = vorschauHashBerechnen(aktuelleVorschau);

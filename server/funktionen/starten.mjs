@@ -5,7 +5,8 @@ import { ablageSchluessel, erstanmeldefrist } from "../lib/codes.mjs";
 import { kontoSchreiben } from "../lib/konten.mjs";
 import { testbetriebAnlegen, selbststartVermerken, selbststartPersonen, selbststartTagReservieren } from "../lib/provisionierung.mjs";
 import { einwilligungPruefen, freigegebenerStand, EINWILLIGUNG_HINWEISE } from "../lib/einwilligung.mjs";
-import { AKTUELLE_PREISVERSION, PREISVERSION_CODE } from "../lib/preise.mjs";
+import { aktivePreisversionId, PREISVERSION_CODE } from "../lib/preise.mjs";
+import { preisCacheAusStoreLaden } from "../lib/preisverwaltung.mjs";
 import { TESTTAGE } from "../lib/aufraeumen.mjs";
 import { erstleitungMarkeSchluessel } from "../lib/erstleitung.mjs";
 import { ersteinrichtungAbschliessen } from "../lib/widerrufbuch.mjs";
@@ -123,9 +124,13 @@ export default async (req) => {
     const { name, branche, email, rollen, land } = rumpf;
     /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): ein Selbststart beginnt immer unter der aktuell freigegebenen Preisversion;
        wer ausdrücklich eine andere verlangt, bekommt eine klare Absage statt stillschweigend einer anderen Version. */
-    if (Object.hasOwn(rumpf, "preisversion") && rumpf.preisversion !== AKTUELLE_PREISVERSION)
-      return antwort({ fehler: `Neue Buchungen nur unter der aktuell freigegebenen Preisversion ${AKTUELLE_PREISVERSION}.`,
-        code: PREISVERSION_CODE }, 422);
+    if (Object.hasOwn(rumpf, "preisversion")) {
+      await preisCacheAusStoreLaden(store());
+      const aktivPv = aktivePreisversionId();
+      if (rumpf.preisversion !== aktivPv)
+        return antwort({ fehler: `Neue Buchungen nur unter der aktuell freigegebenen Preisversion ${aktivPv}.`,
+          code: PREISVERSION_CODE }, 422);
+    }
     /* W28: Nur echte Zeichenketten; keine Arrays/Objekte via String() und keine Steuerzeichen in der E-Mail. */
     if (typeof name !== "string" || name.trim().length < 3)
       return antwort({ fehler: "Bitte einen Betriebsnamen mit mindestens drei Zeichen." }, 400);
