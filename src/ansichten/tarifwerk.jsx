@@ -4,6 +4,7 @@ import { vorlagenFuer as tarifVorlagen, tarifwerk, FELDNAME as TARIF_FELD, wertT
 import {
   TARIFVORLAGEN_GERUESTE,
   GRUNDGERUEST_LABEL,
+  UNBESTIMMT_WERT_LABEL,
   tarifvorlagenFiltern,
   pruefeTarifvorlage,
   tarifvorlageAnwendenVorschau,
@@ -39,16 +40,19 @@ const STATUS_PILLE = {
   zurueckgezogen: { label: "zurückgezogen", tone: undefined },
 };
 
-function vorlageWertText(v) {
-  if (v === null || v === undefined) return "nicht festgelegt";
+export function vorlageWertText(v) {
+  if (v === null || v === undefined) return UNBESTIMMT_WERT_LABEL;
   if (typeof v === "object") {
     if ("berechnungsart" in v) {
-      if (v.wert === null || v.wert === undefined) return "nicht festgelegt";
+      if (typeof v.wert !== "number" || !Number.isFinite(v.wert)) return UNBESTIMMT_WERT_LABEL;
       return `${v.wert} (${v.berechnungsart})`;
     }
     if ("prozent" in v) {
       const name = v.name || v.art || "Zuschlag";
       const zustand = v.aktiv === false ? " (inaktiv)" : "";
+      if (typeof v.prozent !== "number" || !Number.isFinite(v.prozent)) {
+        return `${name}: ${UNBESTIMMT_WERT_LABEL}${zustand}`;
+      }
       return `${name}: ${v.prozent} %${zustand}`;
     }
     return tarifWert(v);
@@ -56,7 +60,7 @@ function vorlageWertText(v) {
   return String(v);
 }
 
-function GeruestVorschau({ m, geruest, heuteTag }) {
+export function GeruestVorschau({ m, geruest, heuteTag }) {
   const pruefung = useMemo(() => pruefeTarifvorlage(geruest, { heute: heuteTag }), [geruest, heuteTag]);
   const vorschau = useMemo(
     () => tarifvorlageAnwendenVorschau(m, geruest, { heute: heuteTag }),
@@ -103,7 +107,7 @@ function GeruestVorschau({ m, geruest, heuteTag }) {
               <span aria-hidden="true" style={{ color: C.dimmer, display: "flex" }}>
                 <Icon n="pfeil-rechts" size={14} /></span>
               <span style={{ fontSize: 12.5, fontWeight: 600, ...NUM }}>
-                {d.aktion === "uebersprungen_null" ? "unverändert (nicht festgelegt)" : vorlageWertText(d.nach)}
+                {d.aktion === "uebersprungen_null" ? `unverändert (${UNBESTIMMT_WERT_LABEL})` : vorlageWertText(d.nach)}
               </span>
             </div>
           ))}
@@ -184,6 +188,7 @@ function TarifvorlagenGerueste({ m }) {
             {gefiltert.map((v) => {
               const pr = pruefeTarifvorlage(v, { heute: heuteTag });
               const pille = STATUS_PILLE[pr.pruefstatus] || STATUS_PILLE.vorlaeufig;
+              const offeneWerte = v.zuschlagssaetze.filter((z) => z.wert === null).length;
               return (
                 <div key={v.id} className="tarif-zeile"
                   style={{ padding: "12px 14px", display: "flex", gap: 12, alignItems: "flex-start",
@@ -197,6 +202,7 @@ function TarifvorlagenGerueste({ m }) {
                     </div>
                     <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4, lineHeight: 1.5 }}>
                       {v.quelle || "Quelle offen"} · {v.offeneFreigaben.length} offene Freigaben
+                      {offeneWerte > 0 ? ` · ${offeneWerte} Zuschlagswert${offeneWerte === 1 ? "" : "e"} ${UNBESTIMMT_WERT_LABEL}` : ""}
                       {pr.grundgeruest ? ` · ${GRUNDGERUEST_LABEL}` : ""}
                     </div>
                   </div>
