@@ -8,6 +8,7 @@ import { useState } from "react";
 import { lohnartenWirksam, LOHNART_SCHLUESSEL, STARTWERT_TEXT } from "../../server/lib/lohnarten.mjs";
 import { lohnSchalter } from "../lib/lohn-schalter.js";
 import { zuschlagsbasisWirksam, ZUSCHLAGSARTEN, PAUSE_ANNAHME } from "../../server/lib/zuschlagsbasis.mjs";
+import { UNBESTIMMT_WERT_LABEL } from "../../server/lib/tarifvorlagen.mjs";
 import { Card, CardHead, Inp, Btn, Sel, Pill } from "../ui/bausteine.jsx";
 import { heute } from "../lib/datum.js";
 import { C } from "../farben.js";
@@ -151,12 +152,12 @@ export function ZuschlagsbasisEditor({ m, akt, darf }) {
    Gespeichert über POST /api/zuschlagsregeln (akt.zuschlagsregelnSpeichern); den Verlauf (wer, wann, alt → neu) schreibt
    der Server. Neue und geänderte Regeln brauchen eine Quelle. */
 const ZR_ANLASS = { nacht: "Nachtarbeit", sonntag: "Sonntag", feiertag: "Feiertag", samstag: "Samstag" };
-const zrEntwurfVon = (m) => (Array.isArray(m && m.zuschlaege) ? m.zuschlaege : []).map((z) => ({ id: z.id, name: z.name || "",
-  art: z.art, prozent: typeof z.prozent === "number" ? z.prozent : 0, aktiv: z.aktiv === true,
+export const zrEntwurfVon = (m) => (Array.isArray(m && m.zuschlaege) ? m.zuschlaege : []).map((z) => ({ id: z.id, name: z.name || "",
+  art: z.art, prozent: typeof z.prozent === "number" && Number.isFinite(z.prozent) ? z.prozent : null, aktiv: z.aktiv === true,
   quelle: typeof z.quelle === "string" ? z.quelle : "", gueltigAb: typeof z.gueltigAb === "string" ? z.gueltigAb : "" }));
 const zrSenden = (liste) => liste.map(({ quelle, gueltigAb, ...z }) => ({ ...z, ...(quelle.trim() ? { quelle: quelle.trim() } : {}),
   ...(gueltigAb ? { gueltigAb } : {}) }));
-const zrKurz = (z) => (z ? `${z.name} ${z.prozent} %${z.aktiv ? "" : " (aus)"}` : "—");
+export const zrKurz = (z) => (z ? `${z.name} ${typeof z.prozent === "number" && Number.isFinite(z.prozent) ? `${z.prozent} %` : UNBESTIMMT_WERT_LABEL}${z.aktiv ? "" : " (aus)"}` : "—");
 let zrZaehler = 0;
 
 export function ZuschlagsregelnEditor({ m, akt, darf }) {
@@ -180,7 +181,7 @@ export function ZuschlagsregelnEditor({ m, akt, darf }) {
     <Card style={{ marginTop: 18 }}>
       <CardHead right={<div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <Btn size="sm" onClick={() => setEntwurf((e) => [...e, { id: `z-${Date.now().toString(36)}-${(zrZaehler += 1)}`, name: "Neue Regel",
-          art: "nacht", prozent: 0, aktiv: false, quelle: "", gueltigAb: "" }])}>Regel hinzufügen</Btn>
+          art: "nacht", prozent: null, aktiv: false, quelle: "", gueltigAb: "" }])}>Regel hinzufügen</Btn>
         <Btn size="sm" kind="primary" disabled={laeuft} onClick={speichern}>Zuschlagsregeln speichern</Btn></div>}>Zuschlagsregeln mit Quelle</CardHead>
       <div style={{ padding: "10px 20px 0", fontSize: 12.5, color: C.dim, lineHeight: 1.55 }}>
         Je Regel die Quelle (woher Anlass und Prozentsatz stammen, etwa Tarifvertrag mit Paragraf). Neue und geänderte Regeln
@@ -209,10 +210,20 @@ export function ZuschlagsregelnEditor({ m, akt, darf }) {
               </div>
               <div style={{ flex: "0 0 84px", minWidth: 76 }}>
                 <div style={{ fontSize: 11.5, fontWeight: 600, color: C.dim, marginBottom: 4 }}>Prozent</div>
-                <Inp type="number" value={z.prozent} style={{ width: "100%" }} aria-label={`Zuschlag ${z.name} in Prozent`}
-                  onChange={(ev) => setze(i, "prozent", Number(ev.target.value))} />
+                <Inp type="number" value={typeof z.prozent === "number" && Number.isFinite(z.prozent) ? z.prozent : ""}
+                  placeholder={UNBESTIMMT_WERT_LABEL} style={{ width: "100%" }} aria-label={`Zuschlag ${z.name} in Prozent`}
+                  onChange={(ev) => {
+                    const roh = String(ev.target.value).trim();
+                    if (roh === "") setze(i, "prozent", null);
+                    else if (Number.isFinite(Number(roh))) setze(i, "prozent", Number(roh));
+                  }} />
               </div>
             </div>
+            {z.prozent === null && (
+              <div style={{ fontSize: 12, color: C.warn }}>
+                {UNBESTIMMT_WERT_LABEL} — erst nach Festlegung des Prozentsatzes aktivierbar.
+              </div>
+            )}
             <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
               <div style={{ flex: "1 1 180px", minWidth: 160 }}>
                 <div style={{ fontSize: 11.5, fontWeight: 600, color: C.dim, marginBottom: 4 }}>Quelle</div>

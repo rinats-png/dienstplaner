@@ -49,9 +49,12 @@ export function zuschlagsregelnFehler(liste) {
     ids.add(z.id);
     if (typeof z.name !== "string" || !z.name.trim() || z.name.length > 80) return `Regel „${z.id}“: Bezeichnung fehlt oder ist zu lang (höchstens 80 Zeichen).`;
     if (!ZUSCHLAGSARTEN.includes(z.art)) return `Regel „${z.id}“: Anlass muss ${ZUSCHLAGSARTEN.join(", ")} sein.`;
-    if (typeof z.prozent !== "number" || !Number.isFinite(z.prozent) || z.prozent < 0 || z.prozent > 1000)
-      return `Regel „${z.id}“: Prozent muss eine Zahl von 0 bis 1000 sein.`;
     if (typeof z.aktiv !== "boolean") return `Regel „${z.id}“: aktiv muss ja oder nein sein.`;
+    if (z.prozent === null) {
+      if (z.aktiv === true) return `Regel „${z.id}“: aktiv ohne festgelegten Prozentsatz (null) ist nicht zulässig.`;
+    } else if (typeof z.prozent !== "number" || !Number.isFinite(z.prozent) || z.prozent < 0 || z.prozent > 1000) {
+      return `Regel „${z.id}“: Prozent muss eine Zahl von 0 bis 1000 oder bei inaktiver Regel null sein.`;
+    }
     if (hat(z, "quelle") && z.quelle !== undefined && z.quelle !== null
       && (typeof z.quelle !== "string" || z.quelle.length > ZR_QUELLE_MAX)) return `Regel „${z.id}“: Quelle höchstens ${ZR_QUELLE_MAX} Zeichen.`;
     if (hat(z, "gueltigAb") && z.gueltigAb !== undefined && z.gueltigAb !== null && z.gueltigAb !== ""

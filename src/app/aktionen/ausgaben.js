@@ -19,6 +19,7 @@ import { dim_, pad } from "../../regelwerk.js";
 import { kontoVerlaufZeilen, zeitkontenZeilen, grenzeVon, kontoVerlaufCSV, zeitkontenCSV, verlaufDateiname, uebersichtDateiname } from "../../lib/zeitkonten.js";
 import { zeitnachweisZeilen, zeitnachweisSichtbar, zeitnachweisCSV, nachweisDateiname } from "../../lib/zeitnachweis.js";
 import { mitBestaetigung } from "../../ui/rueckfrage.jsx";
+import { UNBESTIMMT_WERT_LABEL } from "../../../server/lib/tarifvorlagen.mjs";
 
 /** Die Zuschlags-CSV ist eine Auswertung; die Zuschlagsbasis ist vorläufig (Betreiberanweisung 2026-11-29, WP16C-Q10 extern offen). */
 const ZUSCHLAG_HINWEIS = "Auswertung der Zuschläge – Zuschlagsbasis vorläufig: Prüfung durch das Lohnbüro steht aus";
@@ -246,7 +247,7 @@ export function aktionenAusgaben(k) {
         function erstelle() {
           const regeln = (m.zuschlaege || []).filter((z) => z.aktiv);
           const kopf = ["Nachname", "Vorname", "Personalnummer", plan ? "Gearbeitet und geplant" : "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag",
-            ...regeln.map((z) => `${z.name} (${z.prozent}%)`), "Zuschlagswert gesamt"];
+            ...regeln.map((z) => `${z.name} (${typeof z.prozent === "number" && Number.isFinite(z.prozent) ? `${z.prozent}%` : UNBESTIMMT_WERT_LABEL})`), "Zuschlagswert gesamt"];
           const z = [kopf.map(csvText).join(";")];   // Freitext gegen Formel-Injection (SI-02)
           /* ANW-T03-10: Die Spalte trägt die Personalnummer des Betriebs, nie die interne Kennung; ohne Nummer bleibt sie
              leer (die Rückmeldung nennt die Anzahl). */
