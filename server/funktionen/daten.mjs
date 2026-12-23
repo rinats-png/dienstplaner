@@ -407,6 +407,37 @@ const pilotNrGeaendert = (altBestand, neuBestand) => {
     return altNr !== neuNr;
   });
 };
+/** Prüft raumübergreifend, ob Pilotnummern (1..10) eindeutig sind (fail-closed 503 bei unlesbaren Räumen, 400 bei Duplikat). */
+async function pilotNummernGlobalPruefen({ store, raum, mandanten, bereich, ks, wer, protokollFn = protokoll, verb = "gespeichert" }) {
+  const raeumeP = [{ raum, mandanten: Array.isArray(mandanten) ? mandanten : [] }];
+  try {
+    const eintraegeP = await store.list({ prefix: "kern:" });
+    for (const bP of eintraegeP.blobs) {
+      const raumP = bP.key.slice("kern:".length);
+      if (raumP === raum) continue;
+      const gP = await bestandKernLesenStreng(store, raumP);
+      if (!gP || !gP.bestand || !Array.isArray(gP.bestand.mandanten)) throw new Error("Raum nicht lesbar");
+      raeumeP.push({ raum: raumP, mandanten: gP.bestand.mandanten });
+    }
+  } catch {
+    await protokollFn(bereich, ks, "fehler", "Preisgestaltung: andere Räume für Pilotnummernprüfung nicht lesbar", wer);
+    return antwort({
+      fehler: "Die Pilotnummer lässt sich derzeit nicht raumübergreifend prüfen.",
+      text: `Es wurde nichts ${verb}. Bitte später erneut versuchen.`,
+      code: "PILOTNUMMERN_NICHT_PRUEFBAR",
+    }, 503);
+  }
+  const doppeltGlobal = pilotNummernDoppeltGlobal(raeumeP);
+  if (doppeltGlobal !== null) {
+    await protokollFn(bereich, ks, "abgewiesen", "Preisgestaltung: Pilotnummer raumübergreifend doppelt", wer);
+    return antwort({
+      fehler: "Die Vertragsangaben sind ungültig.",
+      text: `Die Pilotnummer ${doppeltGlobal.nummer} ist bereits vergeben.`,
+      code: PREISGESTALTUNG_UNGUELTIG_CODE,
+    }, 400);
+  }
+  return null;
+}
 
 function tarifAntwortAus(erg) {
   if (erg && erg.status === 503) {
@@ -1954,23 +1985,27 @@ async function behandeln(req, context, ctx) {
          als schnelle Absage; hier wird sie unter der Sperre wiederholt. */
       const anlageLauf = () => unterRaumsperre(ziel, async () => {
         if (await raumBelegt(store, ziel)) return { art: "belegt" };
-        /* Raumübergreifende Pilotnummern-Eindeutigkeit (fail-closed) auch bei der Neuanlage mit eigenem Inhalt. */
+        /* Raumübergreifende Pilotnummern-Eindeutigkeit (fail-closed) auch bei der Neuanlage. */
         if (bestandHatPilotNr(neuerBestand)) {
-          const raeumeP = [{ raum: ziel, mandanten: Array.isArray(neuerBestand.mandanten) ? neuerBestand.mandanten : [] }];
-          try {
-            const eintraegeP = await store.list({ prefix: "kern:" });
-            for (const bP of eintraegeP.blobs) {
-              const raumP = bP.key.slice("kern:".length);
-              if (raumP === ziel) continue;
-              const gP = await bestandKernLesenStreng(store, raumP);
-              if (!gP || !gP.bestand || !Array.isArray(gP.bestand.mandanten)) throw new Error("Raum nicht lesbar");
-              raeumeP.push({ raum: raumP, mandanten: gP.bestand.mandanten });
-            }
-          } catch {
-            return { art: "pilotNichtPruefbar" };
-          }
-          const doppeltGlobal = pilotNummernDoppeltGlobal(raeumeP);
-          if (doppeltGlobal !== null) return { art: "pilotDoppelt", nummer: doppeltGlobal.nummer };
+          const werB = {
+            rolle: sB.rolle,
+            person: sB.person ?? null,
+            weg: pfad,
+            verfahren: req.method,
+            herkunft: herkunft(req),
+            mandantId: null,
+          };
+          const pilotFehler = await pilotNummernGlobalPruefen({
+            store,
+            raum: ziel,
+            mandanten: neuerBestand.mandanten,
+            bereich: "zugaenge",
+            ks: kennung(req, sB),
+            wer: werB,
+            protokollFn: protokoll,
+            verb: "angelegt",
+          });
+          if (pilotFehler) return { antwort: pilotFehler };
         }
         /* Delta-Review e8b9b93d, Punkt 1 (lib/erstleitung.mjs, Regime-Marke): Ein hier angelegter Betrieb ist NEU — für
            ihn gilt das strenge Regime ab jetzt (E-D1/F-0, E-D2), unabhängig von CENTRIC_ERSTLEITUNG_STRENG. Vor dem
@@ -1980,28 +2015,14 @@ async function behandeln(req, context, ctx) {
           if (m && typeof m.id === "string" && m.id) await erstleitungRegimeVermerken(store, ziel, m.id, { durch: "Betreiber" });
         vorgangR.beginnen();
         await bestandSchreiben(store, ziel, neuerBestand, { durch: "Betreiber" });
-        return { art: "ok" };
+        return { ok: true };
       });
       const anlageErg = bestandHatPilotNr(neuerBestand)
         ? await unterRaumsperre(PILOTNUMMERN_SPERRE, anlageLauf)
         : await anlageLauf();
-      if (anlageErg.art === "belegt") return antwort({ fehler: "Dieser Raum ist bereits belegt." }, 409);
-      if (anlageErg.art === "pilotNichtPruefbar") {
-        await protokoll("zugaenge", kennung(req, sB), "fehler", "Preisgestaltung: andere Räume für Pilotnummernprüfung nicht lesbar");
-        return antwort({
-          fehler: "Die Pilotnummer lässt sich derzeit nicht raumübergreifend prüfen.",
-          text: "Es wurde nichts angelegt. Bitte später erneut versuchen.",
-          code: "PILOTNUMMERN_NICHT_PRUEFBAR",
-        }, 503);
-      }
-      if (anlageErg.art === "pilotDoppelt") {
-        await protokoll("zugaenge", kennung(req, sB), "abgewiesen", "Preisgestaltung: Pilotnummer raumübergreifend doppelt");
-        return antwort({
-          fehler: "Die Vertragsangaben sind ungültig.",
-          text: `Die Pilotnummer ${anlageErg.nummer} ist bereits vergeben.`,
-          code: PREISGESTALTUNG_UNGUELTIG_CODE,
-        }, 400);
-      }
+      if (anlageErg && anlageErg.antwort) return anlageErg.antwort;
+      if (anlageErg && anlageErg.art === "belegt") return antwort({ fehler: "Dieser Raum ist bereits belegt." }, 409);
+      if (!(anlageErg && anlageErg.ok)) return antwort({ fehler: "Dieser Raum ist bereits belegt." }, 409);
       await protokoll("zugaenge", kennung(req, sB), "erfolg",
         `Raum ${ziel} eingerichtet (${vorlage || "eigener Inhalt"}, ${neuerBestand.mandanten.length} Betrieb(e))`);
       const angelegtB = { ok: true, bestand: ziel, vorlage: vorlage || null,
@@ -3457,33 +3478,10 @@ async function behandeln(req, context, ctx) {
         }
         /* W-C09-UI-2FA: Raumübergreifende Pilotnummern-Eindeutigkeit (fail-closed) bei neuen oder geänderten Pilotnummern. */
         if (s.rolle === "betreiber" && !teilweg && !loeschweg && pilotNrGeaendert(jetzt ? jetzt.bestand : null, zuSchreiben)) {
-          const raeumeP = [{ raum: s.bestand, mandanten: Array.isArray(zuSchreiben.mandanten) ? zuSchreiben.mandanten : [] }];
-          try {
-            const eintraegeP = await store.list({ prefix: "kern:" });
-            for (const bP of eintraegeP.blobs) {
-              const raumP = bP.key.slice("kern:".length);
-              if (raumP === s.bestand) continue;
-              const gP = await bestandKernLesenStreng(store, raumP);
-              if (!gP || !gP.bestand || !Array.isArray(gP.bestand.mandanten)) throw new Error("Raum nicht lesbar");
-              raeumeP.push({ raum: raumP, mandanten: gP.bestand.mandanten });
-            }
-          } catch {
-            await protokoll("schreiben", ks, "fehler", "Preisgestaltung: andere Räume für Pilotnummernprüfung nicht lesbar", wer);
-            return antwort({
-              fehler: "Die Pilotnummer lässt sich derzeit nicht raumübergreifend prüfen.",
-              text: "Es wurde nichts gespeichert. Bitte später erneut versuchen.",
-              code: "PILOTNUMMERN_NICHT_PRUEFBAR",
-            }, 503);
-          }
-          const doppeltGlobal = pilotNummernDoppeltGlobal(raeumeP);
-          if (doppeltGlobal !== null) {
-            await protokoll("schreiben", ks, "abgewiesen", "Preisgestaltung: Pilotnummer raumübergreifend doppelt", wer);
-            return antwort({
-              fehler: "Die Vertragsangaben sind ungültig.",
-              text: `Die Pilotnummer ${doppeltGlobal.nummer} ist bereits vergeben.`,
-              code: PREISGESTALTUNG_UNGUELTIG_CODE,
-            }, 400);
-          }
+          const pilotFehler = await pilotNummernGlobalPruefen({
+            store, raum: s.bestand, mandanten: zuSchreiben.mandanten, bereich: "schreiben", ks, wer, protokollFn: protokoll,
+          });
+          if (pilotFehler) return pilotFehler;
         }
         if (zuSchreiben.verweigert && (zuSchreiben.code === TARIFWECHSEL_CODE.EIGENER_WEG || zuSchreiben.code === TARIFWECHSEL_CODE.UNBEKANNT)) {
           /* W85 F2 (dunkel): kein Rechtefall — der Tarif ändert sich nur über POST /api/tarifwechsel; 422 mit Code. */
