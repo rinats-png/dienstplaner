@@ -172,16 +172,26 @@ export async function absagenAktion({ store, sitzung, rumpf, jetzt, ausfallAn = 
         const kette = typeof store.get === "function"
           ? await store.get(kKey, { type: "json" })
           : (typeof store.getJSON === "function" ? await store.getJSON(kKey) : null);
-        if (kette && typeof kette === "object" && !["BESETZT", "UEBERNOMMEN", "GELOEST_EXTERN", "ABGEBROCHEN"].includes(kette.status)) {
-          await store.setJSON(`ausfallwarte:${raum}:${m.id}:${a.ketteId}`, {
-            raum,
-            mandantId: String(m.id),
-            ketteId: a.ketteId,
-            faelligAt: am,
-            erwarteteVersion: Number.isInteger(kette.version) ? kette.version : 0,
-            grund: "ablehnung",
-            anfrageId: a.id,
-          });
+        if (kette && typeof kette === "object" && !["BESETZT", "UEBERNOMMEN", "GELOEST_EXTERN", "ABGEBROCHEN", "PAUSIERT"].includes(kette.status)) {
+          const wKey = `ausfallwarte:${raum}:${m.id}:${a.ketteId}`;
+          const altWarte = typeof store.get === "function"
+            ? await store.get(wKey, { type: "json" })
+            : (typeof store.getJSON === "function" ? await store.getJSON(wKey) : null);
+          const altFaelligMs = altWarte && altWarte.faelligAt ? Date.parse(altWarte.faelligAt) : NaN;
+          const zustellungLaeuft = altWarte && typeof altWarte === "object" && altWarte.grund === "zustellung"
+            && altWarte.erwarteteVersion === (Number.isInteger(kette.version) ? kette.version : 0)
+            && Number.isFinite(altFaelligMs) && altFaelligMs <= jetzt.getTime();
+          if (!zustellungLaeuft) {
+            await store.setJSON(wKey, {
+              raum,
+              mandantId: String(m.id),
+              ketteId: a.ketteId,
+              faelligAt: am,
+              erwarteteVersion: Number.isInteger(kette.version) ? kette.version : 0,
+              grund: "ablehnung",
+              anfrageId: a.id,
+            });
+          }
         }
       } catch { /* Weiterleitungsauftrag wird beim nächsten Fristablauf spätestens nachgeholt */ }
     }
