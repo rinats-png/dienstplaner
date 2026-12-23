@@ -502,6 +502,7 @@ async function anmelden(page, basis, code, thema, system) {
   await page.goto(basis, { waitUntil: "load" });
   const feld = page.locator("input").first();
   await expect(feld).toBeVisible();
+  await expect(page.locator('[aria-label="CENTRIC wird gestartet"]')).toHaveCount(0);
   await feld.fill(code);
   await page.getByRole("button", { name: /anmelden/i }).first().click();
   await expect(page.locator("main")).toBeVisible();
@@ -571,6 +572,7 @@ test.describe("S24-23: A11y, Tastatur, Fokus-Trap, Kontrast & prefers-reduced-mo
       }, thema);
       await page.goto(server.basis, { waitUntil: "load" });
       await expect(page.getByRole("button", { name: /anmelden/i }).first()).toBeVisible();
+      await expect(page.locator('[aria-label="CENTRIC wird gestartet"]')).toHaveCount(0);
       await page.evaluate(() => Promise.all(document.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))));
 
       await pruefeTabReihenfolge(page, ort, 4);
