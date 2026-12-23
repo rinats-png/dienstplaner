@@ -87,6 +87,45 @@ export { MONAT, ABSCHLUSS_FELD, monatVon, abschlussEintrag, monatAbgeschlossen }
 const dieselbe = (m, a, b, opt) => String(a) === String(b)
   || (!!opt && typeof opt.selbeIdentitaet === "function" && opt.selbeIdentitaet(m, a, b) === true);
 
+/* Drift-Wächter (intelligence-planer-projektion): personalnummer.mjs bleibt außerhalb des Importbaums der Rechenkette;
+   deshalb lokal dieselbe Normalisierung wie personalnummerNorm/fruehereNummern. */
+const pnrNorm = (x) => (typeof x === "string" || typeof x === "number" ? String(x).trim().toLowerCase() : "");
+const frueherePnr = (p) => {
+  const l = objekt(p) && Array.isArray(p.frueherePersonalnummern) ? p.frueherePersonalnummern : [];
+  return [...new Set(l.map(pnrNorm).filter(Boolean))];
+};
+
+/** Prüft, ob eine Lohnzeile der handelnden Person gehört — inklusive normalisierter/früherer Personalnummer,
+    ID-Fallback aus älterem Freeze (ohne Fehlalarm bei Kollision mit fremder aktueller Personalnummer) sowie
+    Zweitidentität, sofern opt.selbeIdentitaet gesetzt ist. */
+function eigeneLohnzeile(m, ich, zeilen, opt) {
+  const personen = Array.isArray(m && m.personen) ? m.personen : [];
+  const eigene = personen.filter((x) => objekt(x) && dieselbe(m, x.id, ich, opt));
+  const eigeneIds = new Set(eigene.map((x) => String(x.id)));
+  const fremdeAktuell = new Set(
+    personen
+      .filter((x) => objekt(x) && !eigeneIds.has(String(x.id)))
+      .map((x) => pnrNorm(x.personalnummer))
+      .filter(Boolean),
+  );
+  const nummern = new Set();
+  if (!eigene.length) {
+    const fallback = pnrNorm(ich);
+    if (fallback) nummern.add(fallback);
+  }
+  for (const p of eigene) {
+    const aktuell = pnrNorm(p.personalnummer);
+    const pid = pnrNorm(p.id);
+    if (aktuell) nummern.add(aktuell);
+    for (const altNr of frueherePnr(p)) nummern.add(altNr);
+    if (pid && (!aktuell || !fremdeAktuell.has(pid))) nummern.add(pid);
+  }
+  return (Array.isArray(zeilen) ? zeilen : []).some((z) => {
+    const nr = pnrNorm(z && z.personalnummer);
+    return nr !== "" && nummern.has(nr);
+  });
+}
+
 export { abschlussPersonenRaeumen };
 
 /* LOHNEXPORT_AN — harte Konstante nach dem Muster von PLANER_AN (engine/planer.mjs), ausdrücklich NICHT über die Umgebung
@@ -178,6 +217,8 @@ export const MONAT_ABGESCHLOSSEN = "MONAT_ABGESCHLOSSEN";
 export const KORREKTUR_ERFORDERLICH = "KORREKTUR_ERFORDERLICH";
 /** Lohnexport bestätigen ohne den Stand der ausgegebenen Datei (Prüfsumme, Abschluss, Revision, Zeilen). */
 export const EXPORTSTAND_FEHLT = "EXPORTSTAND_FEHLT";
+/** Lohnexport für diesen Monat wurde bereits bestätigt (auch Altbestand mit lohnexportiert: true). */
+export const LOHNEXPORT_BEREITS_BESTAETIGT = "LOHNEXPORT_BEREITS_BESTAETIGT";
 /** Die ausgegebene Datei gehört zu einem anderen Abschlussstand (Rennen: wiederöffnet, geändert, neu abgeschlossen). */
 export const EXPORTSTAND_ABWEICHEND = "EXPORTSTAND_ABWEICHEND";
 /** Der Abschluss ist nicht reproduzierbar (Schema < 3 oder unbekannt): erst erneut abschließen. */
@@ -626,8 +667,7 @@ export function* abschliessenSchritte(m, r, wer, jetzt, id, heute, opt = {}) {
           return { status: 403, code: "KORREKTUR_AUTOR_UNBEKANNT",
             grund: "An dieser Korrektur hat ein Zugang ohne erkennbare Person mitgewirkt — der Ausnahmeweg ist nicht möglich." };
         /* Review-Befund 2: wessen Lohnzeilen die Korrektur ändert, schließt sie nicht allein ab (wie korrekturFreigeben). */
-        const eigenePnr = (() => { const p = (Array.isArray(m.personen) ? m.personen : []).find((x) => x && String(x.id) === ich); return p ? String(p.personalnummer || p.id) : ich; })();
-        if (ex.zeilen.some((z) => String(z.personalnummer) === eigenePnr))
+        if (eigeneLohnzeile(m, ich, ex.zeilen, opt))
           return { status: 409, code: AUSNAHME_EIGENE_ZEILEN,
             grund: "Die Korrektur ändert eigene Lohnzeilen — ohne zweite Freigabe ist das nicht möglich. Bitte eine zweite Person freigeben lassen." };
         const g = typeof r.ohneZweiteFreigabeGrund === "string" ? r.ohneZweiteFreigabeGrund.trim() : "";
@@ -800,8 +840,11 @@ export function wiederoeffnen(m, r, wer, jetzt, id) {
   const alt = abschlussEintrag(m, monat);
   if (!alt || alt.abgeschlossen !== true) return { status: 409, grund: `Der Monat ${monatText(monat)} ist nicht abgeschlossen.` };
   /* Nach bestätigtem Lohnexport (Betreiberentscheidung 2026-11-03): Der Originalabschluss wird nicht mehr still
-     verändert — Korrekturen laufen als neue Revision (WP-16c), nicht über das Wiederöffnen. */
-  if (objekt(alt.lohnexport))
+     verändert — Korrekturen laufen als neue Revision (WP-16c), nicht über das Wiederöffnen.
+     Altbestand mit `lohnexportiert: true` ohne `lohnexport`-Objekt ist bewusst fail-closed gesperrt (kein
+     bestätigter Export-Abdruck vorhanden: Wiederöffnen → KORREKTUR_ERFORDERLICH, erneuter Export →
+     LOHNEXPORT_BEREITS_BESTAETIGT, Korrekturbeginn → KORREKTUR_BASIS_ABWEICHEND; Klärung nur über den Betreiber). */
+  if (objekt(alt.lohnexport) || alt.lohnexportiert === true)
     return { status: 409, code: KORREKTUR_ERFORDERLICH,
       grund: `Der Lohnexport für ${monatText(monat)} ist bestätigt. Korrekturprozess erforderlich — einfaches Wiederöffnen ist nicht mehr möglich. `
         + "Die Leitung beginnt eine Korrekturrevision (aktion korrektur-beginnen); die exportierte Revision bleibt als Revision erhalten." };
@@ -859,7 +902,8 @@ function exportStandGeprueft(m, r) {
   const alt = abschlussEintrag(m, monat);
   if (!alt || alt.abgeschlossen !== true)
     return { status: 409, grund: `Der Monat ${monatText(monat)} ist nicht abgeschlossen — den Lohnexport bestätigt man erst nach dem Abschluss.` };
-  if (objekt(alt.lohnexport)) return { status: 409, grund: `Der Lohnexport für ${monatText(monat)} ist schon bestätigt.` };
+  if (objekt(alt.lohnexport) || alt.lohnexportiert === true)
+    return { status: 409, code: LOHNEXPORT_BEREITS_BESTAETIGT, grund: `Der Lohnexport für ${monatText(monat)} ist schon bestätigt.` };
   const verlauf = Array.isArray(alt.verlauf) ? alt.verlauf : [];
   if (verlauf.length >= ABSCHLUSS_VERLAUF_MAX)
     return { status: 409, grund: "Dieser Monat wurde so oft abgeschlossen und wiedergeöffnet, dass der Server keinen weiteren Schritt annimmt. Bitte mit der Betriebsleitung klären." };
@@ -908,12 +952,8 @@ export function lohnexportFreigeben(m, r, wer, jetzt, id, opt = {}) {
   if (ich === null)
     return { status: 403, code: ZWEITE_FREIGABE_SELBST, grund: "Die Freigabe gibt eine erkennbare Person — dieser Zugang hat keine Personenkennung." };
   /* W52-Review (NIEDRIG): Wer das Einzelrecht nutzt, gibt keinen Export frei, der eigene Lohnzeilen enthält. */
-  if (wer && wer.einzelrecht === true) {
-    const p = (Array.isArray(m.personen) ? m.personen : []).find((x) => x && String(x.id) === ich);
-    const eigenePnr = p ? String(p.personalnummer || p.id) : ich;
-    if (zeilen.some((z) => String(z.personalnummer) === eigenePnr))
-      return { status: 403, code: "FREIGABE_EIGENE_ZEILEN", grund: "Der Export enthält eigene Lohnzeilen — die Freigabe gibt eine andere Person." };
-  }
+  if (wer && wer.einzelrecht === true && eigeneLohnzeile(m, ich, zeilen, opt))
+    return { status: 403, code: "FREIGABE_EIGENE_ZEILEN", grund: "Der Export enthält eigene Lohnzeilen — die Freigabe gibt eine andere Person." };
   const fg = objekt(alt.exportFreigabe) ? alt.exportFreigabe : null;
   if (fg && fg.abdruck === abdruck && String(fg.stand) === String(alt.stand) && fg.zeilen === zeilenAbdruck && freigabeTraegtNoch(fg.wer, opt))
     return { status: 409, grund: `Der Lohnexport für ${monatText(monat)} ist schon freigegeben — bestätigen muss eine andere Person.` };
@@ -1172,7 +1212,10 @@ export function korrekturBeginnen(m, r, wer, jetzt, id, opt = {}) {
   if (!alt || alt.abgeschlossen !== true)
     return { status: 409, grund: alt && laeuft(alt.korrektur)
       ? `Für ${monatText(monat)} läuft schon eine Korrekturrevision.` : `Der Monat ${monatText(monat)} ist nicht abgeschlossen.` };
-  if (!objekt(alt.lohnexport))
+  /* Altbestand mit `lohnexportiert: true` ohne `lohnexport`-Objekt passiert diese Prüfung bewusst und fällt unten
+     bei `lohnexportVergleich(m, monat) === null` fail-closed auf KORREKTUR_BASIS_ABWEICHEND (kein ungeprüfter
+     Korrekturexport ohne bestätigten Export-Abdruck; Auflösung nur über den Betreiber). */
+  if (!objekt(alt.lohnexport) && alt.lohnexportiert !== true)
     return { status: 409, code: "KORREKTUR_NICHT_NOETIG",
       grund: `Der Lohnexport für ${monatText(monat)} ist noch nicht bestätigt — der Monat lässt sich einfach wiederöffnen.` };
   const revisionen = Array.isArray(alt.revisionen) ? alt.revisionen : [];
@@ -1302,8 +1345,7 @@ export function korrekturFreigeben(m, r, wer, jetzt, id, heute, opt = {}) {
   const differenz = vor.differenz ? { ...vor.differenz, zeilen: (vor.differenzZeilen || []).map((z) => ({
     personalnummer: z.personalnummer, lohnart: z.lohnart, bezeichnung: z.bezeichnung, stunden: z.stunden })) } : null;
   /* Wessen Lohnzeilen die Korrektur ändert, gibt sie nicht frei. */
-  const eigenePnr = (() => { const p = (Array.isArray(m.personen) ? m.personen : []).find((x) => x && String(x.id) === ich); return p ? String(p.personalnummer || p.id) : ich; })();
-  if (differenz && differenz.zeilen.some((z) => String(z.personalnummer) === eigenePnr))
+  if (differenz && eigeneLohnzeile(m, ich, differenz.zeilen, opt))
     return { status: 403, code: "KORREKTUR_ZWEITE_PERSON", grund: "Die Korrektur ändert eigene Lohnzeilen — die Freigabe gibt eine andere Person." };
   if (!differenz || differenz.n === 0)
     return { status: 409, code: "KORREKTUR_KEINE_DIFFERENZ", grund: "Die Korrektur ändert keine Lohnzeile — eine Freigabe ist nicht nötig." };
