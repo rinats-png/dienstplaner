@@ -20,7 +20,7 @@
      D6  axe WCAG 2.2 AA auf den Schritten „Prüfen“ und „Vorschau“ des Dateiimports.
      D7  Mandantentrennung: Die Leitung des Demo-Betriebs sieht keine der über die Datei importierten Personen.
    Nur Projekt 1024x768 (schreibt Daten). zeit-ok: kein eigener Uhrbezug, Laufkennung nur als eindeutiger Raumname. */
-import { test, expect, geheZu, schreibvorgaengeVerfolgen, axePruefen } from "./hilfen.mjs";
+import { test, expect, geheZu, schreibvorgaengeVerfolgen, axePruefen, tourZu } from "./hilfen.mjs";
 import { BASIS, BETREIBER_IMPORT_VAR, ZUGAENGE_VAR } from "./umgebung.mjs";
 import { mappe } from "../pruefungen/import-parser-hilfen.mjs";
 import { png, leer } from "../pruefungen/import-fixtures/erzeuge.mjs";
@@ -52,10 +52,7 @@ async function anmeldenBrowser(page, code) {
   await page.getByRole("button", { name: /anmelden/i }).first().click();
   await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
-  for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
-    const t = page.locator(zu).first();
-    if (await t.count()) await t.click().catch(() => {});
-  }
+  await tourZu(page);
 }
 async function seiteZu(page, verfolgung) {
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});

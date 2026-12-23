@@ -3,7 +3,7 @@
      M2  „Neu einrichten“: Rückfrage mit Umfang der Planabweichungen und Sicherung.
      M3  Weist der Server die Einrichtung ab (§ 34a), bleiben die Eingaben, der Grund und der Weg stehen, nichts ist geändert.
    Start: werkzeug/isoliert.sh -- npx playwright test e2e/meldung-einrichten-1213.spec.mjs --project=1024x768 --trace off */
-import { test, expect, geheZu, schreibvorgaengeVerfolgen } from "./hilfen.mjs";
+import { test, expect, geheZu, schreibvorgaengeVerfolgen, tourZu } from "./hilfen.mjs";
 import { BASIS, BETREIBER_VAR } from "./umgebung.mjs";
 import { abnahmeHeute, tagPlus, versatzMs } from "./zeitbasis.mjs";
 
@@ -69,10 +69,8 @@ test.describe.serial("Meldung und Einrichtung", () => {
 
     await page.goto("/", { waitUntil: "load" });
     await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
-    for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
-      const k = page.locator(zu).first();
-      if (await k.count()) await k.click().catch(() => {});
-    }
+    await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+    await tourZu(page);
 
     /* M1: erst eine angenommene Änderung (Knopf da), dann eine abgewiesene (kein Knopf). */
     await geheZu(page, "Personal");

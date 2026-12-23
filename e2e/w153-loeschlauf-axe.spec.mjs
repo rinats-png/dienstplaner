@@ -9,7 +9,7 @@
    (window.confirm ersetzt), es wird also nie gelöscht und die Räume bleiben für alle Läufe gleich. Kein Schreibvorgang der Seite.
    axe wie in der wcag-matrix (WCAG 2.2 AA, serious/critical rot) auf der Ansicht Datenschutz und auf dem offenen Fenster, bei 390
    und 1024 px, hell und dunkel. Gegen einen fremden Container (Staging-Gate) gibt es die Testumgebung nicht: dann übersprungen. */
-import { test, expect, anmeldenMitCode, geheZu, axePruefen, startbildAbwarten } from "./hilfen.mjs";
+import { test, expect, anmeldenMitCode, geheZu, axePruefen, startbildAbwarten, tourZu } from "./hilfen.mjs";
 import { loeschlaufUmgebung, LOESCHLAUF_PROJEKT } from "./loeschlauf-testumgebung.mjs";
 import { zugangEintragen } from "./echtserver.mjs";
 
@@ -114,8 +114,5 @@ async function anmeldenKunde(page, code) {
   await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
   await startbildAbwarten(page);
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
-  for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
-    const z = page.locator(zu).first();
-    if (await z.count()) await z.click().catch(() => {});
-  }
+  await tourZu(page);
 }

@@ -18,6 +18,7 @@
    Aufruf:
      npx playwright test --config=playwright.eigenserver.config.mjs e2e/w69-p3-betreiber-vollweg.spec.mjs --workers=1 */
 import { test, expect } from "@playwright/test";
+import { tourLeisteSchliessen } from "./tour-helfer.mjs";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
@@ -579,10 +580,7 @@ async function pruefeKeinUeberlauf(page, label) {
 }
 
 async function schliesseTour(page) {
-  for (const sel of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
-    const el = page.locator(sel).first();
-    if (await el.isVisible().catch(() => false)) await el.click().catch(() => {});
-  }
+  await tourLeisteSchliessen(page);
 }
 
 async function navigiereZu(page, labelText) {
