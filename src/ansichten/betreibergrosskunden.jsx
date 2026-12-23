@@ -22,6 +22,8 @@ import { fDatum, heute } from "../lib/datum.js";
 import { NUM } from "../ui/thema.js";
 import { useDialogFokus } from "../ui/dialogfokus.js";
 import { AKTUELLE_PREISVERSION, preisversion, inklusivPaketeVon } from "../../server/lib/preise.mjs";
+import { kanonischesPaket, paketZustand } from "../../server/lib/paketstand.mjs";
+import { PAKET_ANZEIGENAMEN } from "../../server/lib/tarifempfehlung.mjs";
 import { KaufmaennischKonsole } from "../komponenten/kaufmaennisch-konsole.jsx";
 import { KaufmaennischAngebote } from "../komponenten/kaufmaennisch-angebote.jsx";
 import "../crystal15/betreiber-mobil.css";
@@ -61,12 +63,9 @@ const PRIO_META = {
   hoch: { label: "Hoch", tone: "danger" },
 };
 
-const PAKET_LABELS = {
-  sicherheit: "Sicherheit",
-  pflege: "Pflege",
-  klinik: "Klinik",
-  industrie: "Industrie",
-};
+const paketTitel = (id) => (typeof id === "string" && Object.hasOwn(PAKET_ANZEIGENAMEN, id)
+  ? PAKET_ANZEIGENAMEN[id]
+  : (id ? id.charAt(0).toUpperCase() + id.slice(1) : ""));
 
 const plusTage = (isoTag, tage) => {
   const [j, m, t] = String(isoTag || heute()).split("-").map(Number);
@@ -120,8 +119,6 @@ const leereWiedervorlage = (heuteTag) => ({
 });
 
 const anzahlText = (n, einzahl, mehrzahl) => `${zahl(n)} ${n === 1 ? einzahl : mehrzahl}`;
-
-const paketTitel = (id) => PAKET_LABELS[id] || (id ? id.charAt(0).toUpperCase() + id.slice(1) : "");
 
 const gridForm = {
   display: "grid",
@@ -750,7 +747,15 @@ function AngeboteTab({
       setMandantName(m.name);
       setMandantRaum(m.raum || "");
       setTitel(`Großkundenangebot ${m.name}`);
-      const gewaehltePakete = Array.isArray(m.pakete) ? m.pakete.filter((p) => Object.hasOwn(pv.pakete, p)) : [];
+      const gewaehltePakete = [];
+      const geseheneGruppen = new Set();
+      for (const p of (Array.isArray(m.pakete) ? m.pakete : [])) {
+        if (!Object.hasOwn(pv.pakete, p)) continue;
+        const g = kanonischesPaket(p);
+        if (geseheneGruppen.has(g)) continue;
+        geseheneGruppen.add(g);
+        gewaehltePakete.push(p);
+      }
       const ausMandant = inklusivPaketeVon(m);
       setKonfig({
         ...leereKonfiguration(),
@@ -759,7 +764,7 @@ function AngeboteTab({
         betriebsleiter: Math.max(0, m.betriebsleiter || 0),
         standortPersonen: Array.isArray(m.standortPersonen) && m.standortPersonen.length ? m.standortPersonen : [25],
         pakete: gewaehltePakete,
-        inklusivPakete: Array.isArray(ausMandant) ? ausMandant.filter((p) => gewaehltePakete.includes(p)) : [],
+        inklusivPakete: Array.isArray(ausMandant) ? ausMandant.filter((p) => gewaehltePakete.some((g) => kanonischesPaket(g) === kanonischesPaket(p))) : [],
       });
     } else if (vorlage.art === "preisliste" && vorlage.item) {
       const it = vorlage.item;
@@ -816,9 +821,12 @@ function AngeboteTab({
 
   const paketUmschalten = (paketId) => {
     setKonfig((k) => {
-      const vorhanden = k.pakete.includes(paketId);
-      const neuPakete = vorhanden ? k.pakete.filter((x) => x !== paketId) : [...k.pakete, paketId];
-      const neuInkl = Array.isArray(k.inklusivPakete) ? k.inklusivPakete.filter((x) => neuPakete.includes(x)) : [];
+      const gruppe = kanonischesPaket(paketId);
+      const vorhanden = k.pakete.some((x) => kanonischesPaket(x) === gruppe);
+      const neuPakete = vorhanden ? k.pakete.filter((x) => kanonischesPaket(x) !== gruppe) : [...k.pakete, paketId];
+      const neuInkl = Array.isArray(k.inklusivPakete)
+        ? k.inklusivPakete.filter((x) => neuPakete.some((n) => kanonischesPaket(n) === kanonischesPaket(x)))
+        : [];
       return { ...k, pakete: neuPakete, inklusivPakete: neuInkl };
     });
   };
@@ -1090,21 +1098,26 @@ function AngeboteTab({
             <div>
               <Lab style={{ marginBottom: 8 }}>Branchenpakete (Klinik enthält Pflege ohne Doppelberechnung)</Lab>
               <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
-                {Object.keys(pv.pakete).map((pid) => (
-                  <label key={pid} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13.5, cursor: "pointer" }}>
-                    <input
-                      type="checkbox"
-                      checked={konfig.pakete.includes(pid)}
-                      onChange={() => paketUmschalten(pid)}
-                    />
-                    {PAKET_LABELS[pid] || pid} ({eur(pv.pakete[pid])})
-                  </label>
-                ))}
+                {Object.keys(pv.pakete).filter((pid) => !(pv.paketAliase && Object.hasOwn(pv.paketAliase, pid))).map((pid) => {
+                  const zustand = paketZustand(pid);
+                  return (
+                    <label key={pid} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13.5, cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={konfig.pakete.some((x) => kanonischesPaket(x) === kanonischesPaket(pid))}
+                        onChange={() => paketUmschalten(pid)}
+                      />
+                      {paketTitel(pid)} ({eur(pv.pakete[pid])})
+                      {zustand < 5 && <Pill size="sm" tone="warn">{`Z${zustand} · in Vorbereitung`}</Pill>}
+                    </label>
+                  );
+                })}
               </div>
               {(() => {
                 const tarifCfg = pv.tarife.find((t) => t.id === konfig.tarif);
                 const inklMax = tarifCfg ? tarifCfg.paketeInklusive || 0 : 0;
-                const eigenstaendig = konfig.pakete.filter((pid) => !(konfig.pakete.includes("klinik") && pid === "pflege"));
+                const hatKlinik = konfig.pakete.some((pid) => kanonischesPaket(pid) === "klinik");
+                const eigenstaendig = konfig.pakete.filter((pid) => !(hatKlinik && kanonischesPaket(pid) === "pflege"));
                 if (inklMax <= 0 || eigenstaendig.length === 0) return null;
                 const gewaehlt = Array.isArray(konfig.inklusivPakete) ? konfig.inklusivPakete : [];
                 return (
@@ -1118,15 +1131,15 @@ function AngeboteTab({
                             setKonfig((k) => {
                               const slots = Array.from({ length: inklMax }, (_, j) => (Array.isArray(k.inklusivPakete) ? k.inklusivPakete[j] || "" : ""));
                               slots[idx] = val;
-                              const neu = [...new Set(slots.filter((x) => x && k.pakete.includes(x)))];
+                              const neu = [...new Set(slots.filter((x) => x && k.pakete.some((p) => kanonischesPaket(p) === kanonischesPaket(x))))];
                               return { ...k, inklusivPaket: "", inklusivPakete: neu };
                             });
                           }}
                         >
                           <option value="">Automatisch (teuerstes berechenbares Paket)</option>
                           {eigenstaendig.map((pid) => (
-                            <option key={pid} value={pid} disabled={gewaehlt.some((g, j) => j !== idx && g === pid)}>
-                              {PAKET_LABELS[pid] || pid} ({eur(pv.pakete[pid])})
+                            <option key={pid} value={pid} disabled={gewaehlt.some((g, j) => j !== idx && kanonischesPaket(g) === kanonischesPaket(pid))}>
+                              {paketTitel(pid)} ({eur(pv.pakete[pid])})
                             </option>
                           ))}
                         </Sel>
@@ -1313,7 +1326,7 @@ function AngeboteTab({
                   <div style={{ fontSize: 12.5, color: C.ok, paddingTop: 4 }}>
                     Doppelberechnungsschutz aktiv:{" "}
                     {berechnung.doppelberechnungSchutz
-                      .map((d) => `${PAKET_LABELS[d.paket] || d.paket} in ${PAKET_LABELS[d.enthaltenIn] || d.enthaltenIn} enthalten (${eur(d.ersparnis)} Ersparnis)`)
+                      .map((d) => `${paketTitel(d.paket)} in ${paketTitel(d.enthaltenIn)} enthalten (${eur(d.ersparnis)} Ersparnis)`)
                       .join(" · ")}
                   </div>
                 )}

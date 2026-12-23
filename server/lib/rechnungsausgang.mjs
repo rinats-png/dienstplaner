@@ -42,9 +42,9 @@
    `jetzt` kommen vom Aufrufer.
    ========================================================================== */
 import { addDays } from "./schutzpruefung.mjs";
-import { tagGueltig, paketBekannt, paketBuchbar, abrechnungsGrund, pilotImZeitraum, paketGekuendigtZum, PAKET_FREIGABEN } from "./paketstand.mjs";
+import { tagGueltig, kanonischesPaket, paketBekannt, paketBuchbar, abrechnungsGrund, pilotImZeitraum, PAKET_FREIGABEN } from "./paketstand.mjs";
 import { BRANCHENMODULE } from "./branchenmodule.mjs";
-import { preisversion, preisversionFuer, preisversionImMonat, tarifImMonat, enthaltendePaketeImMonat, inklusivPaketeVon, istHistorischePreisversion } from "./preise.mjs";
+import { preisversion, preisversionFuer, preisversionImMonat, tarifImMonat, enthaltendePaketeImMonat, inklusivPaketeVon, istHistorischePreisversion, paketIstGekuendigt } from "./preise.mjs";
 
 export const RECHNUNG_CODE = Object.freeze({
   FORM: "RECHNUNG_FORM",
@@ -210,7 +210,7 @@ function paketeImMonat(mandant, monat, o) {
   const stichtag = `${monat}-01`;
   const gebucht = [...new Set((Array.isArray(mandant.pakete) ? mandant.pakete : [])
     .filter((id) => typeof id === "string" && id !== "kern" && Object.hasOwn(v.pakete, id)
-      && paketBuchbar(id, o.liste, o.freigaben) && !paketGekuendigtZum(mandant, id, stichtag)))];
+      && paketBuchbar(id, o.liste, o.freigaben) && !paketIstGekuendigt(mandant, id, v, stichtag)))];
   /* W85 F2: der Tarif des Rechnungsmonats aus dem Tarifverlauf (ohne Verlauf der vereinbarte, wie bisher). */
   const tarif = v.tarife.find((t) => t.id === tarifImMonat(mandant, monat));
   const inklusivPakete = inklusivPaketeVon(mandant);
@@ -259,7 +259,8 @@ function paketFehler(r, feld, mandant, o) {
     if (r.monat === undefined) return fehler(RECHNUNG_CODE.PAKET, "Eine Paketposition braucht den Monat der Rechnung.", `${feld}.monat`);
     const stichtag = `${r.monat}-01`;
     if (pilotImZeitraum(mandant, stichtag)) return fehler(RECHNUNG_CODE.PAKET, "Im Pilotzeitraum wird kein Paket berechnet.", pf);
-    if (paketGekuendigtZum(mandant, p.paketId, stichtag))
+    if (!pvMonat) pvMonat = preisversion(preisversionImMonat(mandant, r.monat));
+    if (paketIstGekuendigt(mandant, p.paketId, pvMonat, stichtag))
       return fehler(RECHNUNG_CODE.PAKET, "Dieses Paket ist zum Rechnungsmonat gekündigt und wird nicht berechnet.", pf);
     if (p.frei === true) {   // in der Stufe enthalten: buchbar und ohne Pilot genügt, kein Preis
       if (!ohneBetrag(p.einzel) || !ohneBetrag(p.betrag))
@@ -271,28 +272,29 @@ function paketFehler(r, feld, mandant, o) {
       for (let k = 0; k < r.positionen.length; k++) {
         const q = r.positionen[k];
         if (!q || q.paketId === undefined) continue;
-        let info = posIndex.get(q.paketId);
-        if (!info) { info = { ersteNichtFrei: Infinity, hatFrei: false }; posIndex.set(q.paketId, info); }
+        const kId = kanonischesPaket(q.paketId);
+        let info = posIndex.get(kId);
+        if (!info) { info = { ersteNichtFrei: Infinity, hatFrei: false }; posIndex.set(kId, info); }
         if (q.frei === true) info.hatFrei = true;
         else if (k < info.ersteNichtFrei) info.ersteNichtFrei = k;
       }
-      pvMonat = preisversion(preisversionImMonat(mandant, r.monat));
       enthaelt = pvMonat.paketEnthaelt || {};
-      enthaltend = [...new Set([...posIndex.keys(), ...paketeImMonat(mandant, r.monat, o)])];
+      enthaltend = [...new Set([...r.positionen.filter((q) => q && q.paketId !== undefined).map((q) => q.paketId), ...paketeImMonat(mandant, r.monat, o)])];
       if (Array.isArray(o.pakete)) {
         oPaketeMap = new Map();
         for (const x of o.pakete) if (x && !oPaketeMap.has(x.id)) oPaketeMap.set(x.id, x.aufpreis);
       }
     }
-    /* Doppelte Paketposition in derselben Rechnung (nicht-frei gegen früheres nicht-frei oder beliebiges frei). */
-    const info = posIndex.get(p.paketId);
+    /* Doppelte Paketposition in derselben Rechnung (inkl. Alias-Paare; nicht-frei gegen früheres nicht-frei oder beliebiges frei). */
+    const pKanon = kanonischesPaket(p.paketId);
+    const info = posIndex.get(pKanon);
     if (info && (info.hatFrei || info.ersteNichtFrei < j))
       return fehler(RECHNUNG_CODE.PAKET, "Dieses Paket steht mehrfach in der Rechnung und wird nicht doppelt berechnet.", pf);
     /* P-4 serverseitig (W14 M-1, Review L1): ein Paket, das ein anderes Paket nach der Version im Monat enthält (Klinik
        enthält Pflege), wird nicht zusätzlich berechnet — geprüft gegen die Pakete derselben Rechnung UND gegen die Pakete
        des Betriebs im Monat (in der Stufe frei enthalten oder mit Abrechnungsgrund), nicht nur gegen diese Rechnung. */
-    if (enthaltend.some((g) => typeof g === "string" && g !== p.paketId
-      && Array.isArray(enthaelt[g]) && enthaelt[g].includes(p.paketId)))
+    if (enthaltend.some((g) => typeof g === "string" && kanonischesPaket(g) !== pKanon
+      && Array.isArray(enthaelt[g]) && enthaelt[g].some((u) => u === p.paketId || kanonischesPaket(u) === pKanon)))
       return fehler(RECHNUNG_CODE.PAKET, "Dieses Paket ist in einem anderen Paket des Betriebs enthalten und wird nicht zusätzlich berechnet.", pf);
     /* Preis aus der Preisversion des Vertrags im Rechnungsmonat (P-7, W14 L-4); eine übergebene Liste (Prüfung) geht vor. */
     const preis = oPaketeMap ? oPaketeMap.get(p.paketId) : preisversion(preisversionImMonat(mandant, r.monat)).pakete[p.paketId];

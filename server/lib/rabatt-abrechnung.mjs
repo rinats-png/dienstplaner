@@ -25,6 +25,7 @@ import {
   preisRechnen,
 } from "./preise.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
+import { PAKET_ANZEIGENAMEN } from "./tarifempfehlung.mjs";
 
 const MONAT_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const BASIS_ID_RE = /^preismodell:[A-Za-z0-9_-]{1,48}$/;
@@ -45,12 +46,9 @@ const anteiligEuro = (betrag, anteil) => {
 
 const monatGueltig = (m) => typeof m === "string" && MONAT_RE.test(m);
 
-const paketAnzeigename = (id) => ({
-  sicherheit: "Sicherheit",
-  pflege: "Pflege",
-  klinik: "Klinik",
-  industrie: "Industrie",
-})[id] || id;
+const paketAnzeigename = (id) => (typeof id === "string" && Object.hasOwn(PAKET_ANZEIGENAMEN, id)
+  ? PAKET_ANZEIGENAMEN[id]
+  : id);
 
 /**
  * Übersetzt ein `preisRechnen(...)`-Ergebnis in die kanonische Positionsliste

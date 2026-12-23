@@ -260,8 +260,10 @@ const erklaerungText = (e) => (e.art === "kuendigung"
     ? `${e.am.slice(0, 10)}: Kündigung zurückgenommen`
     : `${e.am.slice(0, 10)}: Zustimmung zu AGB und AVV, Fassung ${e.fassung}`);
 
+import { PAKET_ANZEIGENAMEN } from "../../server/lib/tarifempfehlung.mjs";
+
 /* ---- Nr. 67 / WP-I35: Selbstbuchung (Leitung), dunkel ---- */
-const PAKET_NAMEN = { sicherheit: "Sicherheit", pflege: "Pflege", klinik: "Klinik", industrie: "Industrie" };
+const PAKET_NAMEN = PAKET_ANZEIGENAMEN;
 const BUCHUNGSART = { tarif: "Tarifwechsel", intelligence: "Intelligence", credits: "Zusatzcredits", paket: "Branchenpaket",
   "anfrage-tarif": "Anfrage Tarif", "anfrage-intelligence": "Anfrage Intelligence", "anfrage-credits": "Anfrage Zusatzcredits", "anfrage-paket": "Anfrage Branchenpaket" };
 const euroNetto = (n) => `${Number(n).toFixed(2).replace(".", ",")} € netto`;
