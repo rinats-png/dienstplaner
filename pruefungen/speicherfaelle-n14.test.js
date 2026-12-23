@@ -184,4 +184,43 @@ describe("Konto-Anmeldung nach dem Sitzungsende", () => {
     expect(SP.ausstehend().art).toBe("abgemeldet");
     expect(SP.angemeldet()).toBe(false);
   });
+  it("neuerer wartender Auftrag nach 401: nochmalSchreiben sendet genau einmal den neueren Stand", async () => {
+    await sitzungen("i-1");
+    SP.schreib(stand(9), { onFehler: () => {} });
+    expect(await SP.kontoSitzungUebernehmen("neu")).toBe("ok");
+    expect(await SP.nochmalSchreiben()).toEqual({ ok: true });
+    expect(puts()).toHaveLength(1);
+    expect(JSON.parse(puts()[0].opt.body).bestand.mandanten[0].notiz).toHaveLength(9);
+  });
+  it("neuerer laufender Auftrag nach 401: nochmalSchreiben wartet ab und sendet den älteren nicht hinterher", async () => {
+    let putLos;
+    let putNr = 0;
+    let tot = false;
+    globalThis.fetch.mockImplementation(async (url, opt = {}) => {
+      aufrufe.push({ url, opt });
+      if (url === "/api/anmelden") return antwort(200, { token: "alt", rolle: "leitung", person: "p1" });
+      if (url === "/api/abmelden") return antwort(200, {});
+      if (opt.method === "PUT") {
+        if (tot) return antwort(401, {});
+        putNr += 1;
+        return new Promise((res) => { putLos = () => res(antwort(200, { etag: "8" })); });
+      }
+      return antwort(200, { etag: "7", bestand: stand(), inhaber: "i-1", rolle: "leitung", person: "p1" });
+    });
+    await SP.anmelden("CODE", false);
+    await SP.lies();
+    tot = true;
+    await SP.schreib(stand(1), { sofort: true, onFehler: () => {} });
+    expect(SP.ausstehend().art).toBe("abgemeldet");
+    tot = false; aufrufe.length = 0;
+    expect(await SP.kontoSitzungUebernehmen("neu")).toBe("ok");
+    const laufendNeu = SP.schreib(stand(9), { sofort: true, onFehler: () => {} });
+    await vi.waitFor(() => expect(putNr).toBe(1));
+    const wiederholung = SP.nochmalSchreiben();
+    putLos();
+    await laufendNeu;
+    expect(await wiederholung).toEqual({ ok: true, nichts: true });
+    expect(puts()).toHaveLength(1);
+    expect(JSON.parse(puts()[0].opt.body).bestand.mandanten[0].notiz).toHaveLength(9);
+  });
 });
