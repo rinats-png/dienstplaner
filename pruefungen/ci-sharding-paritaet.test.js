@@ -21,6 +21,7 @@ import {
   WCAG_MATRIX_ROLLEN,
   WCAG_MATRIX_SPEC,
 } from "../werkzeug/ci/playwright-shards.mjs";
+import { EINZELCONFIG_DATEIEN, EINZELCONFIG_EINTRAEGE } from "../e2e/eigenserver.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CLI_PFAD = path.join(WURZEL, "werkzeug", "ci", "playwright-shards.mjs");
@@ -61,18 +62,30 @@ describe("CI-2: Playwright-Sharding-Parität & Vollständigkeitsprüfer", () => 
     const browser = await inventarisiereSpecs(WURZEL, { suite: "browser-abnahme" });
     const wcag = await inventarisiereSpecs(WURZEL, { suite: "wcag-matrix" });
     const eigen = await inventarisiereSpecs(WURZEL, { suite: "eigenserver" });
+    const einzel = await inventarisiereSpecs(WURZEL, { suite: "einzelconfig" });
 
     expect(alle.specs.length).toBeGreaterThan(100);
     expect(alle.konfig.viewports).toHaveLength(8);
     expect(alle.konfig.zonenProjekte).toHaveLength(4);
     expect(wcag.specs.map((s) => s.file)).toEqual([WCAG_MATRIX_SPEC]);
-    expect(browser.specs.length + wcag.specs.length + eigen.specs.length).toBe(alle.specs.length);
+    expect(einzel.specs.map((s) => s.file).sort()).toEqual([...EINZELCONFIG_DATEIEN].sort());
+    expect(einzel.specs).toHaveLength(8);
+    for (const s of einzel.specs) {
+      const soll = EINZELCONFIG_EINTRAEGE.find((e) => e.datei === s.file);
+      expect(s.category, s.file).toBe("einzelconfig");
+      expect(s.projects, s.file).toEqual([...soll.projekte]);
+      expect(s.viewports, s.file).toEqual([...soll.viewports]);
+    }
+    expect(browser.specs.filter((s) => EINZELCONFIG_DATEIEN.includes(s.file))).toEqual([]);
+    expect(eigen.specs.filter((s) => EINZELCONFIG_DATEIEN.includes(s.file))).toEqual([]);
+    expect(browser.specs.length + wcag.specs.length + eigen.specs.length + einzel.specs.length).toBe(alle.specs.length);
 
-    // Disjunkte Vereinigung browser-abnahme ∪ wcag-matrix ∪ eigenserver = alle realen Specs
+    // Disjunkte Vereinigung browser-abnahme ∪ wcag-matrix ∪ eigenserver ∪ einzelconfig = alle realen Specs
     const vereint = new Set([
       ...browser.specs.map((s) => s.id),
       ...wcag.specs.map((s) => s.id),
       ...eigen.specs.map((s) => s.id),
+      ...einzel.specs.map((s) => s.id),
     ]);
     expect(vereint.size).toBe(alle.specs.length);
   });

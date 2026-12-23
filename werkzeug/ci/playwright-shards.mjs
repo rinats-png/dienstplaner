@@ -36,21 +36,31 @@ export const STANDARD_SUITEN = Object.freeze({
   "browser-abnahme": {
     exclude: [WCAG_MATRIX_SPEC],
     includeEigenserver: false,
+    includeEinzelconfig: false,
     mode: "spec",
   },
   "wcag-matrix": {
     only: [WCAG_MATRIX_SPEC],
     includeEigenserver: false,
+    includeEinzelconfig: false,
     mode: "role",
   },
   eigenserver: {
     onlyEigenserver: true,
     includeEigenserver: true,
+    includeEinzelconfig: false,
+    mode: "spec",
+  },
+  einzelconfig: {
+    onlyEinzelconfig: true,
+    includeEigenserver: false,
+    includeEinzelconfig: true,
     mode: "spec",
   },
   all: {
     exclude: [],
     includeEigenserver: true,
+    includeEinzelconfig: true,
     mode: "spec",
   },
 });
@@ -100,6 +110,9 @@ export async function ladeRepoKonfig(wurzel = STANDARD_WURZEL) {
     eigenserverSpecs: eigenserver.EIGENSERVER_SPECS,
     hl07Spec: eigenserver.HL07_SPEC,
     eigenserverDateien: [...eigenserver.EIGENSERVER_DATEIEN],
+    einzelconfigSpecs: eigenserver.EINZELCONFIG_SPECS,
+    einzelconfigDateien: [...eigenserver.EINZELCONFIG_DATEIEN],
+    einzelconfigEintraege: [...eigenserver.EINZELCONFIG_EINTRAEGE],
     alleProjektePlaywright: [...viewports, ...zonenProjekte, "website", "v4-visuell"],
     eigenserverProjekte: ["1024x768", "390x844"],
   };
@@ -139,6 +152,8 @@ export async function inventarisiereSpecs(wurzel = STANDARD_WURZEL, optionen = {
   const only = optionen.only ? new Set(optionen.only.map((p) => path.basename(p))) : (suiteVorgabe.only ? new Set(suiteVorgabe.only) : null);
   const includeEigenserver = optionen.includeEigenserver ?? suiteVorgabe.includeEigenserver ?? false;
   const onlyEigenserver = optionen.onlyEigenserver ?? suiteVorgabe.onlyEigenserver ?? false;
+  const includeEinzelconfig = optionen.includeEinzelconfig ?? suiteVorgabe.includeEinzelconfig ?? false;
+  const onlyEinzelconfig = optionen.onlyEinzelconfig ?? suiteVorgabe.onlyEinzelconfig ?? false;
 
   const dateien = readdirSync(konfig.e2eDir)
     .filter((f) => f.endsWith(".spec.mjs"))
@@ -173,10 +188,17 @@ export async function inventarisiereSpecs(wurzel = STANDARD_WURZEL, optionen = {
       kategorie = "hl07";
       projekte = ["1280x800", "390x844"];
       viewports = ["1280x800", "390x844"];
+    } else if (konfig.einzelconfigSpecs.test(datei)) {
+      const eintrag = konfig.einzelconfigEintraege.find((e) => e.datei === datei);
+      kategorie = "einzelconfig";
+      projekte = eintrag ? [...eintrag.projekte] : [];
+      viewports = eintrag ? [...eintrag.viewports] : [];
     }
 
     if (onlyEigenserver && kategorie !== "eigenserver" && kategorie !== "hl07") continue;
     if (!includeEigenserver && (kategorie === "eigenserver" || kategorie === "hl07")) continue;
+    if (onlyEinzelconfig && kategorie !== "einzelconfig") continue;
+    if (!includeEinzelconfig && kategorie === "einzelconfig") continue;
 
     const vollpfad = path.join(konfig.e2eDir, datei);
     const stat = statSync(vollpfad);
@@ -985,6 +1007,7 @@ async function main(argv = process.argv.slice(2)) {
       ...konfig.zonenProjekte.map((z) => [z, konfig.zonenViewport]),
       ["website", "1280x800"],
       ["v4-visuell", "1280x800"],
+      ...konfig.einzelconfigEintraege.flatMap((e) => e.projekte.map((p, i) => [p, e.viewports[i]])),
     ]);
     const manifest = erstelleShardManifest({ plan, shardIndex: Number(flags.shard), report, projektZuViewport });
     schreibeAusgabe(manifest, flags.out);
