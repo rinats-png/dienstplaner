@@ -62,8 +62,9 @@ import { einzelrechtGueltig, lohnfreigabeAusGespeichert, lohnfreigabeVerwerfen }
 import { paketfelderGeprueft, preisgestaltungFuerKunde, pilotModusFehler } from "./paketstand.mjs";
 import { istZustellpruefungAmGueltig } from "./ausfallkette.mjs";
 import { preisgestaltungVertragFehler, pilotNummernDoppelt, PREISGESTALTUNG_UNGUELTIG_CODE } from "./intelligence-buchung.mjs";
-import { preisfelderNeu, preisfelderAusGespeichert, buchungPreisversionPruefen, tarifPutPruefen, TARIF_RANG_VOLL, TARIF_VERLAUF_FELD }
+import { preisfelderNeu, preisfelderAusGespeichert, buchungPreisversionPruefen, tarifPutPruefen, TARIFWECHSEL_CODE, TARIF_RANG_VOLL, TARIF_VERLAUF_FELD }
   from "./preise.mjs";
+import { mandantStatusFehler } from "./gestalt.mjs";
 import { modulSchreibwegeAnwenden, bereichsprotokollPseudonymisieren, anonymeKennungen } from "./modulschreibwege.mjs";
 import { vorgabenZusammen, vorgabenTarifHeute } from "./vorgaben.mjs";
 import { vorgabeWirksamFuerGrenze } from "./vorgabenwirkung.mjs";
@@ -792,7 +793,9 @@ export const VERTRAGSFELDER = ["status", "tarif", "seit", "bis", "stichtag",
   "inklusivPaket", "inklusivPakete", "laeuftAb", "selbstAngelegt",
   /* EXT-SEC-LOCK: Inhaberschaft und Übernahme-Quittungen (Idempotenz) dürfen nie über einen fremden Client-PUT
      gesetzt oder überschrieben werden; `einrichtungsUebernahmen` auch nicht vom Betreiber (SCHREIBEN_BETREIBER). */
-  "inhaberId", "einrichtungsUebernahmen"];
+  "inhaberId", "einrichtungsUebernahmen",
+  /* W-GB2: Tarifverlauf gehört ausschließlich dem Server (POST /api/tarifwechsel). */
+  TARIF_VERLAUF_FELD];
 
 /* --------------------------------------------------------------------------
    LESEN — was verlässt den Server?
@@ -3258,13 +3261,37 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       if (Object.prototype.hasOwnProperty.call(uebermittelt, feld)) aus[feld] = uebermittelt[feld];
     }
 
-    const alteNachId = new Map((gespeichert.mandanten || [])
-      .filter(Boolean).map((m) => [m.id, m]));
-    const rohUebermittelt = Array.isArray(uebermittelt.mandanten) ? uebermittelt.mandanten.filter(Boolean) : [];
-    /* W12 (§ 18): pilotModus vor paketeGeprueft/pilotNachServerregel fail-closed prüfen,
-       damit ein ungültiger Wert nicht stillschweigend verworfen wird, sondern 400 liefert. */
+    const istMandantObj = (m) => !!m && typeof m === "object" && !Array.isArray(m);
+    const gespeicherteMandanten = Array.isArray(gespeichert.mandanten) ? gespeichert.mandanten.filter(istMandantObj) : [];
+    const alteNachId = new Map(gespeicherteMandanten.map((m) => [m.id, m]));
+    const alteNachTrim = new Map();
+    for (const m of gespeicherteMandanten) {
+      if (typeof m.id === "string") alteNachTrim.set(m.id.trim(), m);
+    }
+    const rohUebermittelt = Array.isArray(uebermittelt.mandanten) ? uebermittelt.mandanten : [];
+    if (rohUebermittelt.some((m) => !istMandantObj(m))) {
+      return { verweigert: "Ein Betrieb ist kein Objekt.", code: PREISGESTALTUNG_UNGUELTIG_CODE, status: 400 };
+    }
+    /* W-GB2: Kennungen (kein Leerraum-Bypass, keine Doppelungen), Status-Enum und W12 pilotModus vor paketeGeprueft fail-closed prüfen. */
+    const geseheneIds = new Set();
     for (const geschickt of rohUebermittelt) {
+      if (typeof geschickt.id === "string") {
+        const trimId = geschickt.id.trim();
+        if (!trimId) {
+          return { verweigert: "Einem Betrieb fehlt eine gültige Kennung.", code: PREISGESTALTUNG_UNGUELTIG_CODE, status: 400 };
+        }
+        if (geseheneIds.has(trimId)) {
+          return { verweigert: "Zwei Betriebe tragen dieselbe Kennung.", code: PREISGESTALTUNG_UNGUELTIG_CODE, status: 400 };
+        }
+        geseheneIds.add(trimId);
+        if (!alteNachId.has(geschickt.id) && alteNachTrim.has(trimId)) {
+          return { verweigert: "Die Betriebskennung stimmt ohne Rand-Leerraum mit einem gespeicherten Betrieb überein.",
+            code: PREISGESTALTUNG_UNGUELTIG_CODE, status: 400 };
+        }
+      }
       const alt = alteNachId.get(geschickt.id) || null;
+      const sf = mandantStatusFehler(geschickt, alt);
+      if (sf) return { verweigert: sf, code: PREISGESTALTUNG_UNGUELTIG_CODE, status: 400 };
       const pmf = pilotModusFehler(geschickt, alt);
       if (pmf) return { verweigert: pmf, code: PREISGESTALTUNG_UNGUELTIG_CODE, status: 400 };
     }
@@ -3334,14 +3361,22 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       });
     /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): neue Buchungen nur unter der aktuell freigegebenen Preisversion. */
     for (const m of aus.mandanten) {
+      const altM = (m && alteNachId.get(m.id)) || null;
       /* W85 F2 (dunkel, CENTRIC_TARIFWECHSEL_ZUSTIMMUNG): der Tarif eines gespeicherten Vertrags nur über POST /api/tarifwechsel;
          ein neuer Betrieb nur mit einem Tarif der aktuellen Preisversion. */
-      const t = tarifwechselAn() ? tarifPutPruefen(m, (m && alteNachId.get(m.id)) || null) : null;
+      const t = tarifwechselAn() ? tarifPutPruefen(m, altM) : null;
       if (t) return { verweigert: t.grund, code: t.code, status: 422 };
-      const b = buchungPreisversionPruefen(m, (m && alteNachId.get(m.id)) || null);
+      const b = buchungPreisversionPruefen(m, altM);
       if (b) return { verweigert: b.grund, code: b.code, status: 422 };
+      /* W-GB2: Auch bei ausgeschaltetem Zustimmungsschalter keinen unbekannten Tarif für neue oder geänderte Verträge speichern. */
+      if (!tarifwechselAn() && (!altM || m.tarif !== altM.tarif)) {
+        const tu = altM && m.tarif === undefined
+          ? { code: TARIFWECHSEL_CODE.UNBEKANNT, grund: "Unbekannter Tarif." }
+          : tarifPutPruefen(m, null);
+        if (tu) return { verweigert: tu.grund, code: tu.code, status: 422 };
+      }
       /* Review C-3: Form der Vertragsangaben (Jahresvorauszahlung, Pilotrabatt, Intelligence) vor dem Speichern. */
-      const pf = preisgestaltungVertragFehler(m, (m && alteNachId.get(m.id)) || null);
+      const pf = preisgestaltungVertragFehler(m, altM);
       if (pf) return { verweigert: pf, code: PREISGESTALTUNG_UNGUELTIG_CODE, status: 400 };
     }
     const doppelt = pilotNummernDoppelt(aus.mandanten);

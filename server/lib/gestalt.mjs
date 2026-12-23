@@ -526,6 +526,33 @@ export function pruefeGestalt(bestand, { vorher = null } = {}) {
   return synchron(pruefeGestaltSchritte(bestand, { vorher }));
 }
 
+/** Zulässige Vertragsstatuswerte eines Mandanten (`mandanten[].status`, gleichlautend zu `src/lib/fachlogik.js` `STATUS`). */
+export const MANDANT_STATUS = Object.freeze(["test", "aktiv", "gekuendigt", "gesperrt"]);
+const MANDANT_STATUS_SET = new Set(MANDANT_STATUS);
+
+/**
+ * Validiert `mandanten[].status` fail-closed bei neuen oder geänderten Werten.
+ * Ein unveränderter gespeicherter Altwert blockiert keine Änderung anderer Felder.
+ * @param {any} m
+ * @param {any} alt
+ * @returns {string|null}
+ */
+export function mandantStatusFehler(m, alt) {
+  if (!m || typeof m !== "object" || Array.isArray(m)) return "Ungültiger Mandanteneintrag.";
+  const hatNeu = Object.prototype.hasOwnProperty.call(m, "status");
+  if (alt && typeof alt === "object" && !Array.isArray(alt)) {
+    const hatAlt = Object.prototype.hasOwnProperty.call(alt, "status");
+    if (hatNeu === hatAlt && m.status === alt.status) return null;
+    if (!hatNeu) return null;
+  } else if (!hatNeu) {
+    return null;
+  }
+  if (!MANDANT_STATUS_SET.has(m.status)) {
+    return `Ungültiger Mandantenstatus. Erlaubt sind: ${MANDANT_STATUS.join(", ")}.`;
+  }
+  return null;
+}
+
 /** Dieselbe Prüfung als Schritte (W131): für inHaeppchen (lib/nachgeben.mjs). */
 export function* pruefeGestaltSchritte(bestand, { vorher = null } = {}) {
   if (!bestand || typeof bestand !== "object" || Array.isArray(bestand))
@@ -547,8 +574,12 @@ export function* pruefeGestaltSchritte(bestand, { vorher = null } = {}) {
   const ids = mandantenKennungenGeprueft(bestand.mandanten);
   if (ids) return ids;
   const geaendert = aufbewahrungGeaendert(vorher);
+  const altNachId = new Map((vorher && Array.isArray(vorher.mandanten) ? vorher.mandanten : [])
+    .filter((x) => !!x && typeof x === "object" && !Array.isArray(x)).map((x) => [x.id, x]));
 
   for (const m of bestand.mandanten) {
+    const statusErr = mandantStatusFehler(m, altNachId.get(m.id) || null);
+    if (statusErr) return { ok: false, grund: statusErr, feld: "status" };
     for (const liste of LISTEN) {
       if (liste in m && !Array.isArray(m[liste]))
         return { ok: false, grund: `${m.id}.${liste} ist keine Liste.`, feld: liste };

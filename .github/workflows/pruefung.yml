@@ -610,6 +610,8 @@ jobs:
         run: npm run pruefung:w17a-cr-niedrig-doku
       - name: W20 Defensive Integrity (NIGHT-E2/D2)
         run: npm run pruefung:w20-defensive-integrity
+      - name: W-GB2 Sicherheit PUT /api/bestand & Tarifdurchsetzung
+        run: npm run pruefung:gb2-put-tarif
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail

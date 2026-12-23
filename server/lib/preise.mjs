@@ -877,12 +877,15 @@ export function tarifWechseln(m, r, { heute, von }) {
  * @returns {null | { grund: string, code: string }}
  */
 export function tarifPutPruefen(neuM, altM) {
-  if (!neuM || typeof neuM !== "object") return null;
-  if (altM && typeof altM === "object") {
-    if (neuM.tarif === altM.tarif) return null;
-    return { code: TARIFWECHSEL_CODE.EIGENER_WEG, grund: "Ein Tarifwechsel geht nur über den eigenen Weg mit dokumentierter Zustimmung "
-      + "und zweitem Faktor (Tarifwechsel); er wirkt frühestens ab dem Folgemonat." };
+  const istObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+  if (istObj(altM)) {
+    if (!istObj(neuM) || neuM.tarif !== altM.tarif) {
+      return { code: TARIFWECHSEL_CODE.EIGENER_WEG, grund: "Ein Tarifwechsel geht nur über den eigenen Weg mit dokumentierter Zustimmung "
+        + "und zweitem Faktor (Tarifwechsel); er wirkt frühestens ab dem Folgemonat." };
+    }
+    return null;
   }
+  if (!istObj(neuM)) return null;
   if (neuM.tarif !== undefined && !tarifVon(preisversion(aktivePreisversionId()), neuM.tarif))
     return { code: TARIFWECHSEL_CODE.UNBEKANNT, grund: "Unbekannter Tarif." };
   return null;
