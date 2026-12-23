@@ -340,7 +340,7 @@ describe("Freigabevorlage", () => {
   it("die Summe von SHA256SUMS in der Vorlage muss zum Kit passen (fehlend, falsch, doppelt)", () => {
     const text = grundgeruest();
     expect(abgleichen(text.replace(/<!-- sha256sums: [0-9a-f]{64} -->/, "")).join("\n")).toMatch(/Marke .*fehlt/);
-    expect(abgleichen(text.replace(/sha256sums: [0-9a-f]/, "sha256sums: 0")).join("\n")).toMatch(/weicht vom Kit ab/);
+    expect(abgleichen(text.replace(/sha256sums: ([0-9a-f])/, (_, z) => `sha256sums: ${z === "0" ? "1" : "0"}`)).join("\n")).toMatch(/weicht vom Kit ab/);
     expect(abgleichen(`${text}\n${shaMarke()}\n`).join("\n")).toMatch(/mehrfach/);
   });
   /* K2-Nachbesserung A3: Das Überspringen der Prüfung der echten Vorlage muss SICHTBAR sein (Meldung im Lauf, Zustand „skipped“ mit Begründung),
