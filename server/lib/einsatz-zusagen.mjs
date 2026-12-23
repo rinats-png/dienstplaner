@@ -65,7 +65,7 @@ const nein = (code, mehr = {}) => ({ status: ZUSAGE_STATUS[code] || 409, daten: 
 
 /** Darf diese Sitzung überhaupt zusagen (vor jedem Lesen)? Eine Person; nie Sicherung, Demo, Intelligence. */
 export function sitzungKannZusagen(s) {
-  return istObjekt(s) && s.nurSicherung !== true && s.demo !== true && s.intelligence !== true
+  return istObjekt(s) && s.nurSicherung !== true && s.demo !== true && s.intelligence !== true && s.platzhalter !== true
     && typeof s.rolle === "string" && typeof s.person === "string" && KENNUNG.test(s.person);
 }
 

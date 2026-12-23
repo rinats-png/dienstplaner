@@ -43,7 +43,7 @@ import {
   ketteSteuernAktion,
   ausfallNachfassen,
 } from "../server/lib/ausfallkette-takt.mjs";
-import { absagenAktion } from "../server/lib/einsatz-zusagen.mjs";
+import { absagenAktion, zusagenAktion, sitzungKannZusagen } from "../server/lib/einsatz-zusagen.mjs";
 import { besetzung } from "../server/lib/engine/plan.mjs";
 
 const DATUM = "2099-08-15";
@@ -253,8 +253,17 @@ describe("B-06 Rest — Ausfallkette Edge-Cases, Recovery & Negativtests", () =>
       store: laden(), sitzung: MA(raum, oa1.personId), ketteId: start.kette.id, anfrageId: oa1.anfrageId, jetzt: JETZT, opt: { an: true },
     });
     expect(rKrank.status).toBe(409);
-    expect(rKrank.daten).toMatchObject({ ok: false, code: "befund-sperrt", regel: "offene_krankmeldung" });
+    expect(rKrank.daten).toMatchObject({ ok: false, code: "befund-sperrt", regel: "abwesenheit_offen" });
     expect(rKrank.kette.offeneAnfragen[0].personId).toBe("k2");
+    expect(JSON.stringify(rKrank).toLowerCase()).not.toContain("krank");
+    const mNachKrank = (await B.bestandLesen(laden(), raum)).bestand.mandanten[0];
+    expect(JSON.stringify(mNachKrank.anfragen).toLowerCase()).not.toContain("krank");
+    expect(mNachKrank.anfragen.find((a) => a.id === oa1.anfrageId).antwort).toBe("Regelprüfung: abwesenheit_offen");
+
+    // P3: sitzungKannZusagen / zusagenAktion / absagenAktion sperren platzhalter: true fail-closed.
+    expect(sitzungKannZusagen(MA(raum, oa1.personId, { platzhalter: true }))).toBe(false);
+    expect((await zusagenAktion({ store: laden(), sitzung: MA(raum, oa1.personId, { platzhalter: true }), rumpf: { anfrage: oa1.anfrageId }, jetzt: JETZT })).status).toBe(403);
+    expect((await absagenAktion({ store: laden(), sitzung: MA(raum, oa1.personId, { platzhalter: true }), rumpf: { anfrage: oa1.anfrageId }, jetzt: JETZT })).status).toBe(403);
 
     // k2 wird zwischen Anfrage und Zusage auf Spät am DATUM eingeteilt -> Zusage gesperrt, Spät nicht überschrieben.
     const oa2 = rKrank.kette.offeneAnfragen[0];
@@ -348,6 +357,28 @@ describe("B-06 Rest — Ausfallkette Edge-Cases, Recovery & Negativtests", () =>
     expect(wHealed).toMatchObject({ erwarteteVersion: neuVer, faelligAt: sStale.kette.fristBis, grund: "frist" });
     expect(await lies(claimSchluessel(raumStale, "m1", sStale.kette.id, sStale.kette.version))).toBeNull();
 
+    // 4a-2. Veraltete ausfallwarte:* bei ESKALIERT und KONFLIKT_MANUELL wird bereinigt (kein Endlos-Retry).
+    for (const zielStatus of [Z.ESKALIERT, Z.KONFLIKT_MANUELL]) {
+      const raumEnd = await neuerRaum(m);
+      const sEnd = await ketteStartenOderAktualisieren({
+        store: laden(), raum: raumEnd, mandantId: "m1", datum: DATUM, dienstId: "F", einheitId: "e1",
+        ausloeser: "abwesenheit", ausfallPersonId: "x1", jetzt: JETZT, opt: { an: true },
+      });
+      const verNeu = sEnd.kette.version + 1;
+      await laden().setJSON(ketteSchluessel(raumEnd, "m1", sEnd.kette.id), { ...sEnd.kette, status: zielStatus, version: verNeu });
+      await laden().setJSON(warteSchluessel(raumEnd, "m1", sEnd.kette.id), {
+        raum: raumEnd,
+        mandantId: "m1",
+        ketteId: sEnd.kette.id,
+        faelligAt: JETZT.toISOString(),
+        erwarteteVersion: sEnd.kette.version,
+        grund: "frist",
+      });
+      await ausfallNachfassen(laden(), { jetzt: new Date(JETZT.getTime() + 1000), opt: { an: true } });
+      expect(await lies(warteSchluessel(raumEnd, "m1", sEnd.kette.id)), zielStatus).toBeNull();
+      expect(await lies(claimSchluessel(raumEnd, "m1", sEnd.kette.id, sEnd.kette.version)), zielStatus).toBeNull();
+    }
+
     // 4b. Konflikt beim Schließen von Altrunden-Angeboten -> keine Doppelrunde, Claim frei, Warteauftrag erhalten.
     const raumKonfl = await neuerRaum(m);
     const sKonfl = await ketteStartenOderAktualisieren({
@@ -358,24 +389,31 @@ describe("B-06 Rest — Ausfallkette Edge-Cases, Recovery & Negativtests", () =>
     const konfliktStore = {
       get: (k, o) => basisStore.get(k, o),
       getMetadata: (k) => basisStore.getMetadata(k),
-      getWithMetadata: (k, o) => basisStore.getWithMetadata(k, o),
+      getWithMetadata: async (k, o) => {
+        const res = await basisStore.getWithMetadata(k, o);
+        if (k.startsWith("kern:") && k.includes(raumKonfl) && res && res.metadata) {
+          return { ...res, metadata: { ...res.metadata, stand: 0, epoche: "stale-epoche" } };
+        }
+        return res;
+      },
       list: (o) => basisStore.list(o),
       delete: (k) => basisStore.delete(k),
       setJSONWennNeu: (k, v, o) => basisStore.setJSONWennNeu(k, v, o),
-      setJSON: async (k, v, o) => {
-        if (k.includes(raumKonfl) && !k.startsWith("ausfall") && !k.startsWith("zustell")) {
-          const e = new Error("precondition failed");
-          e.code = "PRECONDITION_FAILED";
-          throw e;
-        }
-        return basisStore.setJSON(k, v, o);
-      },
+      setJSON: (k, v, o) => basisStore.setJSON(k, v, o),
     };
     const nachFrist = new Date(Date.parse(sKonfl.kette.fristBis) + 1000);
-    // Direkter Abbruch bei fehlschlagendem bestandSchreiben -> 409 konflikt oder Throw, Kette bleibt WARTET_ANTWORT.
-    const rAbb = await ketteSteuernAktion({ store: konfliktStore, sitzung: PL(raumKonfl), ketteId: sKonfl.kette.id, aktion: "abbrechen", jetzt: JETZT }).catch(() => ({ status: 409 }));
+    // Direkter Abbruch bei echtem erwarteterStand-Konflikt -> sauberes 409 konflikt ohne Throw, Kette bleibt WARTET_ANTWORT.
+    const rAbb = await ketteSteuernAktion({ store: konfliktStore, sitzung: PL(raumKonfl), ketteId: sKonfl.kette.id, aktion: "abbrechen", jetzt: JETZT });
     expect(rAbb.status).toBe(409);
+    expect(rAbb.daten.code).toBe("konflikt");
     expect((await lies(ketteSchluessel(raumKonfl, "m1", sKonfl.kette.id))).status).toBe(Z.WARTET_ANTWORT);
+    // Auch ketteWeiterleiten liefert bei echtem Schreibkonflikt sauber konflikt: true (ohne Doppelrunde).
+    const rKWeiter = await ketteWeiterleiten({
+      store: konfliktStore, raum: raumKonfl, mandantId: "m1", ketteId: sKonfl.kette.id,
+      grund: "frist", jetzt: nachFrist, opt: { an: true },
+    });
+    expect(rKWeiter).toMatchObject({ uebersprungen: true, konflikt: true });
+    expect((await lies(ketteSchluessel(raumKonfl, "m1", sKonfl.kette.id))).runden).toHaveLength(1);
 
     // Ausnahme während ausfallNachfassen auf Raum 1 darf Raum 2 nicht blockieren und muss Claim freigeben.
     const raumOk = await neuerRaum(m);
@@ -474,6 +512,43 @@ describe("B-06 Rest — Ausfallkette Edge-Cases, Recovery & Negativtests", () =>
     });
     expect(rAbsPause.status).toBe(200);
     expect(await lies(warteSchluessel(raum, "m1", start.kette.id))).toBeNull();
+
+    // P2: angebotAbsagenInKette mit Standard sofortWeiterleiten überschreibt laufenden zustellung-Auftrag NICHT.
+    const raumZust = await neuerRaum(m);
+    let zIdx = 0;
+    let fehlZustId = null;
+    const sZust = await ketteStartenOderAktualisieren({
+      store: laden(), raum: raumZust, mandantId: "m1", datum: DATUM, dienstId: "F", einheitId: "e1",
+      ausloeser: "abwesenheit", ausfallPersonId: "x1", jetzt: JETZT,
+      opt: {
+        an: true,
+        notfallParallel: true,
+        sendePush: async (p) => {
+          zIdx++;
+          if (zIdx === 1) {
+            fehlZustId = p.anfrageId;
+            return { ok: false, endgueltig: true, fehler: "keinWeg" };
+          }
+          return { ok: true };
+        },
+      },
+    });
+    const restZust = sZust.kette.offeneAnfragen.filter((oa) => oa.anfrageId !== fehlZustId);
+    const rAbsSofort = await angebotAbsagenInKette({
+      store: laden(), sitzung: MA(raumZust, restZust[0].personId), ketteId: sZust.kette.id,
+      anfrageId: restZust[0].anfrageId, jetzt: new Date(JETZT.getTime() + 1000), opt: { an: true },
+    });
+    expect(rAbsSofort.status).toBe(200);
+    expect(rAbsSofort.zustellungLaeuft).toBe(true);
+    const wZust = await lies(warteSchluessel(raumZust, "m1", sZust.kette.id));
+    expect(wZust).toMatchObject({ grund: "zustellung", anfrageId: fehlZustId });
+    await ausfallNachfassen(laden(), { jetzt: new Date(JETZT.getTime() + 2000), opt: { an: true } });
+    const kZustNach = await lies(ketteSchluessel(raumZust, "m1", sZust.kette.id));
+    expect(kZustNach.offeneAnfragen.map((oa) => oa.anfrageId)).toEqual([restZust[1].anfrageId]);
+    const mZustNach = (await B.bestandLesen(laden(), raumZust)).bestand.mandanten[0];
+    expect(mZustNach.anfragen.find((a) => a.id === fehlZustId)).toMatchObject({ status: "abgelehnt", antwort: "Nicht zustellbar" });
+    expect(mZustNach.anfragen.find((a) => a.id === restZust[0].anfrageId).status).toBe("abgelehnt");
+    expect(mZustNach.anfragen.find((a) => a.id === restZust[1].anfrageId).status).toBe("offen");
   });
 
   it("6. fehlt > 1 besetztDurchListe, unbekannter Grund, ungültiges Datum, Frist-Cap, Unit-Fail-Closed & Verlauf", async () => {

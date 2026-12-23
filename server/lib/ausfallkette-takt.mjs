@@ -653,7 +653,7 @@ async function rundeAusfuehren({ store, raum, mandantId, kette, mit, m, konfig, 
   }
   if (!erg.ok) {
     await rueckrollen();
-    throw new Error("Konflikt beim Schreiben der Einsatzanfrage.");
+    return { kette: vorKette || kette, konflikt: true, uebersprungen: true, pushNachrichten: [] };
   }
 
   await merkeRotation(store, raum, mandantId, rundenPersonen, am);
@@ -768,6 +768,7 @@ export async function ketteStartenOderAktualisieren({
     }
     kette = zustandWechseln(kette, Z.ANFRAGE_AUSSTEHEND, { jetzt, grund: "erste_runde" });
     const erg = await rundeAusfuehren({ store, raum, mandantId, kette, mit, m, konfig, jetzt, opt, ereignisse, protokollZeilen });
+    if (erg.konflikt) return null;
     protokollZeilen.unshift(protokollKurz("start", erg.kette, "gestartet"));
     return { kette: erg.kette, pushNachrichten: erg.pushNachrichten, neu: true };
   });
@@ -943,7 +944,7 @@ export async function angebotZusagenInKette({ store, sitzung, ketteId, anfrageId
       try { return personTag(m, ich, a.von).dienstId || null; } catch { return "nichtPruefbar"; }
     })();
     const dominoRegel = offenePersonenAm(m, a.von).map(String).includes(String(ich.id))
-      ? "offene_krankmeldung"
+      ? "abwesenheit_offen"
       : (eigenerDienst ? "bereits_eingeteilt" : folgeHinderung(m, ich, a.von, da));
     if (dominoRegel) {
       const neuM = {
@@ -1161,19 +1162,20 @@ export async function angebotAbsagenInKette({ store, sitzung, ketteId, anfrageId
     if (!erg.ok) return { status: 409, daten: { ok: false, code: "konflikt" } };
 
     const kette = await liesJSON(store, ketteSchluessel(raum, m.id, ketteId));
+    let zustellungLaeuft = false;
     if (kette && !ENDZUSTAENDE.has(kette.status) && kette.status !== Z.PAUSIERT) {
       const altWarte = await liesJSON(store, warteSchluessel(raum, m.id, ketteId));
       const altFaelligMs = altWarte && altWarte.faelligAt ? Date.parse(altWarte.faelligAt) : NaN;
-      const zustellungLaeuft = istObj(altWarte) && altWarte.grund === "zustellung"
+      zustellungLaeuft = istObj(altWarte) && altWarte.grund === "zustellung"
         && altWarte.erwarteteVersion === kette.version
         && Number.isFinite(altFaelligMs) && altFaelligMs <= jetzt.getTime();
       if (!zustellungLaeuft) {
         await warteSetzen(store, kette, jetzt.toISOString(), "ablehnung", { anfrageId: a.id });
       }
     }
-    return { status: 200, daten: { ok: true, geschrieben: true }, mandantId: m.id };
+    return { status: 200, daten: { ok: true, geschrieben: true }, mandantId: m.id, zustellungLaeuft };
   });
-  if (ergebnis.status === 200 && opt.sofortWeiterleiten !== false) {
+  if (ergebnis.status === 200 && opt.sofortWeiterleiten !== false && !ergebnis.zustellungLaeuft) {
     await ketteWeiterleiten({ store, raum, mandantId: ergebnis.mandantId, ketteId, grund: "ablehnung", anfrageId, jetzt, opt });
   }
   return ergebnis;
@@ -1338,7 +1340,8 @@ export async function ausfallNachfassen(store, { jetzt = new Date(), bis = Date.
         if (istObj(wAkt) && wAkt.erwarteteVersion === eintrag.erwarteteVersion) {
           if (kAkt && kAkt.status === Z.WARTET_ANTWORT && Number.isInteger(kAkt.version) && kAkt.version > eintrag.erwarteteVersion && kAkt.fristBis) {
             await warteSetzen(store, kAkt, kAkt.fristBis, "frist");
-          } else if (!kAkt || ENDZUSTAENDE.has(kAkt.status) || kAkt.status === Z.PAUSIERT) {
+          } else if (!kAkt || ENDZUSTAENDE.has(kAkt.status) || kAkt.status === Z.PAUSIERT
+            || kAkt.status === Z.ESKALIERT || kAkt.status === Z.KONFLIKT_MANUELL) {
             await loeschSchluessel(store, key);
           }
         }
