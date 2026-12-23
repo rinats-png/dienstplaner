@@ -439,7 +439,8 @@ export function uebernahmePruefen(m, ym, vorschlag, auswahl, kontext) {
       a.eintraege.forEach((e, index) => {
         const p = m.personen.find((x) => x && x.id === e.personId);
         const da = m.dienstarten.find((x) => x && x.id === e.dienstId);
-        const weg = (grund, regeln) => abgelehnt.push({ index, grund, ...(regeln ? { regeln } : {}) });
+        let abgelehntJetzt = false;
+        const weg = (grund, regeln) => { abgelehntJetzt = true; abgelehnt.push({ index, grund, ...(regeln ? { regeln } : {}) }); };
         if (vergangen(e.datum, kontext)) return weg("vergangen");
         if (!da) return weg("dienst-unbekannt");
         if (!p) return weg("person-unbekannt");
@@ -452,7 +453,9 @@ export function uebernahmePruefen(m, ym, vorschlag, auswahl, kontext) {
         vorwerte[e.schluessel] = hat(ab, e.schluessel) ? ab[e.schluessel] : null;
         /* Stand ohne diesen Eintrag (übrige Auswahl bleibt): Lücke muss noch bestehen, keine harte Regel. */
         /* Eine gemeinsame Tabelle statt einer Kopie je Eintrag (bei rund 12 000 Schlüsseln 3 bis 9 ms je Kopie); nur dieser Schlüssel wird
-           zurückgesetzt und am Ende der Runde wieder auf die Auswahl gestellt. Das Standobjekt ist je Eintrag neu (eigener Zwischenspeicher). */
+           zurückgesetzt und am Ende der Runde nur dann wieder auf die Auswahl gestellt, wenn der Eintrag nicht abgelehnt wurde. Sonst würden
+           zwei gegenseitig überflüssige Einträge auf demselben Dienst beide zugleich als „keine-luecke“ verworfen und eine echte Unterbesetzung
+           zurücklassen (PR #809). Das Standobjekt ist je Eintrag neu (eigener Zwischenspeicher). */
         if (hat(ab, e.schluessel)) ohneAb[e.schluessel] = ab[e.schluessel]; else delete ohneAb[e.schluessel];
         try {
           const ohne = { ...mZ, abweichungen: ohneAb };
@@ -465,7 +468,7 @@ export function uebernahmePruefen(m, ym, vorschlag, auswahl, kontext) {
           if (!b || !(b.diff < 0 || b.qualFehlt || (quoteInfo.size > 0 && fachkraftQuoteLuecke(ohne, b, quoteInfo.get(da.id)) > 0) || einheitLuecke(ohne, p, e.datum, da))) return weg("keine-luecke");
           const harte = hindernisBefunde(ohne, p, e.datum, da, opt).filter((x) => x.sperrt || stufeRang(x.stufe) >= 2);
           if (harte.length) return weg("regel", [...new Set(harte.map((x) => String(x.regel)))].sort());
-        } finally { ohneAb[e.schluessel] = e.dienstId; }
+        } finally { if (!abgelehntJetzt) ohneAb[e.schluessel] = e.dienstId; }
       });
       if (abgelehnt.length) return nein("eintrag-abgelehnt", { abgelehnt });
       /* Nachprüfung des Planers über die ganze Auswahl (Bestandspersonen/Posten, Vorwärts, Planbefunde, Anheften). */

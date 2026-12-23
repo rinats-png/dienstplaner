@@ -536,7 +536,7 @@ jobs:
         run: npm run pruefung:post
   vitest-8:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -600,6 +600,8 @@ jobs:
         run: npm run pruefung:regeln
       - name: W66 Performance 499 MA
         run: npm run pruefung:w66-perf-499ma
+      - name: PR #809 Abschnittsplanung (> 2.000 Einteilungen)
+        run: npm run pruefung:pr809-abschnittsplanung
       - name: W68 QA-Testausgang-Karte
         run: npm run pruefung:w68-qa-testausgang-karte
       - name: W6 Funktionale Abnahmenachweise (16 Master-Restlisten-IDs)

@@ -122,8 +122,16 @@ describe("W71: Planwirkung als Daten an den Planer-Faden", () => {
       expect(b.auftragId).not.toBe(a.auftragId);
       const [ea, eb] = await Promise.all([pool.warten(a.auftragId, besitz), pool.warten(b.auftragId, besitz)]);
       expect(ea.zustand).toBe("fertig"); expect(eb.zustand).toBe("fertig");
-      expect({ ok: true, ergebnis: ea.ergebnis }).toEqual(vorschlag(m, frei));
-      expect({ ok: true, ergebnis: eb.ergebnis }).toEqual(vorschlag(m, undefined));
+      const ohneAbw = (res) => {
+        expect("abweichungen" in res.ergebnis.planer).toBe(true);
+        const { abweichungen: _ab, ...planer } = res.ergebnis.planer;
+        void _ab;
+        return { ...res.ergebnis, planer };
+      };
+      expect("abweichungen" in ea.ergebnis.planer).toBe(false);
+      expect("abweichungen" in eb.ergebnis.planer).toBe(false);
+      expect(ea.ergebnis).toEqual(ohneAbw(vorschlag(m, frei)));
+      expect(eb.ergebnis).toEqual(ohneAbw(vorschlag(m, undefined)));
       /* Ungültiger Zustand: abgewiesen, nicht still AUS. */
       expect(pool.einreihen({ art: "vorschlag", besitz, bestand: m, ym: YM, heute: HEUTE, wirkung: { an: true, stichtag: 5 } }))
         .toMatchObject({ ok: false, code: "planer-auftrag-ungueltig" });
@@ -142,8 +150,16 @@ describe("W71: Planwirkung als Daten an den Planer-Faden", () => {
       if (!st.ok) fehl(new Error(JSON.stringify(st)));
     });
     const [frei, fremd] = await Promise.all([lauf("raum-a"), lauf("raum-b")]);
-    expect({ ok: true, ergebnis: frei }).toEqual(vorschlag(m, { an: true, raum: "raum-a", betrieb: m.id, stichtag: "2027-01-01" }));
-    expect({ ok: true, ergebnis: fremd }).toEqual(vorschlag(m, undefined));
+    const ohneAbw = (res) => {
+      expect("abweichungen" in res.ergebnis.planer).toBe(true);
+      const { abweichungen: _ab, ...planer } = res.ergebnis.planer;
+      void _ab;
+      return { ...res.ergebnis, planer };
+    };
+    expect("abweichungen" in frei.planer).toBe(false);
+    expect("abweichungen" in fremd.planer).toBe(false);
+    expect(frei).toEqual(ohneAbw(vorschlag(m, { an: true, raum: "raum-a", betrieb: m.id, stichtag: "2027-01-01" })));
+    expect(fremd).toEqual(ohneAbw(vorschlag(m, undefined)));
   });
 
   it("P6 der Faden liest keinen Schalter der Planwirkung und lädt schichtmodell-wirkung.mjs nicht; die Umgebung des Fadens bleibt ohne sie", async () => {

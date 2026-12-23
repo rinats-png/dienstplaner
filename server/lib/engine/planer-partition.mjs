@@ -342,7 +342,7 @@ export function einheitenPartitionPruefen(m, ym, tage, opt, angeboten, standardG
 }
 
 /** Baut den isolierten Teil-Betrieb für Einheit `idx`. */
-function teilBetriebBauen(m, part, idx) {
+export function teilBetriebBauen(m, part, idx) {
   const t = part.teile[idx];
   const pIds = new Set(t.personen.map((p) => String(p.id)));
   const daMap = part.dienstartenJeTeil[idx];
@@ -392,11 +392,25 @@ function teilBetriebBauen(m, part, idx) {
  * @param {number} grenze
  * @param {((s: { phase: string, erledigt: number, gesamt: number }) => void) | null} melder
  * @param {(mTeil: any, optTeil: any) => any} runTeil
+ * @param {number | null} [maxEinteilungen] optionale globale Obergrenze eigener Einteilungen über alle Partitionen
+ *
+ * Abschnittsweise Planung (PR #809, verlustfrei): Mit aktiver Obergrenze wird nie mitten in einer Einheit abgeschnitten, solange die
+ * Einheit allein hineinpasst. Würde Einheit `i` die Obergrenze überschreiten und ist schon etwas gesetzt, endet der Abschnitt VOR
+ * Einheit `i` (ihr Ergebnis wird verworfen, nichts davon zählt) — der nächste Vorschlag auf dem übernommenen Stand plant sie ganz.
+ * Nur wenn eine Einheit allein mehr als die Obergrenze bräuchte, wird sie im Kern bei der Obergrenze geschnitten. Beides kennzeichnet
+ * das Ergebnis ausdrücklich (`teilvorschlag`, `fortsetzungMoeglich`, `abschnitt`), nie still.
  */
-export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwert, grenze, melder, runTeil) {
+export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwert, grenze, melder, runTeil, maxEinteilungen = null) {
   const n = part.teile.length;
   const gesamtGrenze = n * grenze;
   const daIndex = new Map(m.dienstarten.map((da, idx) => [da.id, idx]));
+  const capAktiv = typeof maxEinteilungen === "number" && Number.isInteger(maxEinteilungen) && maxEinteilungen >= 0;
+  let teileAusgefuehrt = 0;
+  let gekapptGlobal = false;
+  /* Abschnitt: vollständig aufgenommene Einheiten, ob eine Einheit im Kern geschnitten wurde, Einheit vor der der Abschnitt endet. */
+  let einheitenGeplant = 0;
+  let zerschnitten = false;
+  let endeVor = null;
 
   /* W18B-B3: Teilergebnisse sofort streamend aggregieren, damit keine n großen r-Objekte (inkl. r.abweichungen) im Heap verbleiben. */
   const gesetzt = [];
@@ -438,7 +452,10 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
           try { melder({ phase: s.phase, erledigt: basisErledigt + Math.min(grenze, Number(s.erledigt) || 0), gesamt: gesamtGrenze }); } catch { /* nur Anzeige */ }
         }
       : undefined;
-    const r = runTeil(mTeil, { ...opt, _ohnePartition: true, einheitenPartition: false, aufwand: grenze, ...(teilMelder ? { fortschritt: teilMelder } : {}) });
+    /* Jede Einheit rechnet mit der vollen Obergrenze (nie mit einem Rest): so steht fest, ob sie ganz in diesen Abschnitt passt. */
+    const optTeil = { ...opt, _ohnePartition: true, einheitenPartition: false, aufwand: grenze, ...(capAktiv ? { _maxEinteilungen: maxEinteilungen } : {}), ...(teilMelder ? { fortschritt: teilMelder } : {}) };
+    delete optTeil.maxEinteilungen;
+    const r = runTeil(mTeil, optTeil);
     if (!r || r.status !== "ok") {
       const basisErgebnis = r && typeof r === "object"
         ? r
@@ -461,6 +478,19 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
         partition: { art: "einheiten", teile: n, personen: m.personen.length, abgebrochenBei: i },
       };
     }
+    const anzahlTeil = Array.isArray(r.gesetzt) ? r.gesetzt.length : 0;
+    /* Abschnittsgrenze VOR Einheit i: sie passt nicht mehr ganz hinein — ihr Ergebnis zählt nirgends (weder Einteilungen noch Rang,
+       Aufwand, offene Stellen), der nächste Vorschlag plant sie ganz. */
+    if (capAktiv && gesetzt.length > 0 && gesetzt.length + anzahlTeil > maxEinteilungen) {
+      endeVor = i;
+      gekapptGlobal = true;
+      ausgeschoepftIrg = true;
+      break;
+    }
+    teileAusgefuehrt++;
+    /* Einheit allein über der Obergrenze: im Kern bei der Obergrenze geschnitten (Teilvorschlag der Einheit). */
+    const teilGeschnitten = r.teilvorschlag === true;
+    if (teilGeschnitten) { zerschnitten = true; gekapptGlobal = true; } else einheitenGeplant++;
     if (r.aufwand) {
       verbrauchtGes += Number(r.aufwand.verbraucht) || 0;
       if (r.aufwand.ausgeschoepft) ausgeschoepftIrg = true;
@@ -477,6 +507,13 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
     ursachenUnvollstGes += Number(r.ursachenUnvollstaendig) || 0;
 
     for (const g of r.gesetzt || []) {
+      /* Fail-closed: mehr als die Obergrenze nimmt keine Übernahme an (der Kern hält sie bereits ein). */
+      if (capAktiv && gesetzt.length >= maxEinteilungen) {
+        gekapptGlobal = true;
+        zerschnitten = true;
+        ausgeschoepftIrg = true;
+        break;
+      }
       gesetzt.push(g);
       abweichungen[`${g.personId}|${g.datum}`] = g.dienstId;
     }
@@ -561,7 +598,16 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
     }
 
     for (const x of r.vorgabenNichtImPlan || []) if (!nipMap.has(x.vorgabeId)) nipMap.set(x.vorgabeId, x);
+    /* Eine geschnittene Einheit beendet den Abschnitt (der Rest der Einheit folgt im nächsten Vorschlag). Bei genau erreichter
+       Obergrenze laufen weitere Einheiten weiter: ohne eigene Einteilung (schon vollständig) zählen sie als geplant, die erste mit
+       Einteilungen beendet den Abschnitt oben vor sich. */
+    if (zerschnitten) {
+      ausgeschoepftIrg = true;
+      break;
+    }
   }
+  const teilvorschlag = zerschnitten || endeVor !== null;
+  const abschnitt = { einheitenGeplant, einheitenGesamt: n, einheitenOffen: n - einheitenGeplant, einteilungen: gesetzt.length };
 
   /* Rangvektor-Fail-Closed erst nach dem vollständigen Lauf, damit spätere status !== "ok"-Abbrüche Vorrang behalten. */
   if (ungueltigRang) {
@@ -576,7 +622,7 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
       rang: null,
       nichtBewertet: ["verteilung", "wunsch"],
       verteilung: null,
-      partition: { art: "einheiten", teile: n, personen: m.personen.length },
+      partition: { art: "einheiten", teile: n, personen: m.personen.length, ...(gekapptGlobal ? { gekappt: true } : {}) },
       aufwand: {
         grenze: gesamtGrenze,
         jeEinheit: grenze,
@@ -585,6 +631,7 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
         planbefund: { grenze: pbGrenzeGes, verbraucht: pbVerbrauchtGes, ausgeschoepft: pbAusgeschoepftIrg },
       },
       verbessert: 0,
+      ...(capAktiv ? { teilvorschlag: false, fortsetzungMoeglich: false, abschnitt: { ...abschnitt, einteilungen: 0 } } : {}),
     };
   }
 
@@ -624,8 +671,8 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
   if (rang.verteilung === null) nb.add("verteilung");
   if (rang.wunsch === null) nb.add("wunsch");
 
-  /* Kapazität aggregieren (nur wenn in jeder Teilplanung berechnet). */
-  const kapazitaet = kapAlle && n > 0
+  /* Kapazität aggregieren (nur wenn in jeder ausgeführten Teilplanung berechnet). */
+  const kapazitaet = kapAlle && teileAusgefuehrt > 0
     ? { fehltVorher: kapFehltVorher, bisSoll: kapBisSoll, hoechstens: kapHoechstens }
     : (n === 0 ? { fehltVorher: 0, bisSoll: 0, hoechstens: 0 } : null);
 
@@ -681,7 +728,7 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
     ...(mehrarbeit ? { mehrarbeit } : {}),
     ...(einheiten ? { einheiten } : {}),
     ...(gewichte ? { gewichte } : {}),
-    partition: { art: "einheiten", teile: n, personen: m.personen.length },
+    partition: { art: "einheiten", teile: n, personen: m.personen.length, ...(gekapptGlobal ? { gekappt: true } : {}), ...(endeVor !== null ? { abschnittEndeVor: endeVor } : {}) },
     aufwand: {
       grenze: gesamtGrenze,
       jeEinheit: grenze,
@@ -690,5 +737,8 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
       planbefund: { grenze: pbGrenzeGes, verbraucht: pbVerbrauchtGes, ausgeschoepft: pbAusgeschoepftIrg },
     },
     verbessert: verbessertGes,
+    /* Abschnittsweise Planung: ausdrücklich, nie still. `fortsetzungMoeglich`: nach der Übernahme plant der nächste Vorschlag den Rest. */
+    /* Ohne Obergrenze (direkter Aufruf) fehlen die Felder: das Ergebnis bleibt byteweise wie bisher (goldene Prüfsummen). */
+    ...(capAktiv || teilvorschlag ? { teilvorschlag, fortsetzungMoeglich: teilvorschlag, abschnitt } : {}),
   };
 }

@@ -48,7 +48,9 @@ import { besetzung } from "./plan.mjs";
 import { fachkraftQuoteDienste, fachkraftQuoteLuecke } from "./befunde.mjs";
 import { dim_, maxFolgeLage } from "../regelwerk.mjs";
 import { lueckenUrsache, budgetNeu, LUECKEN_MAX } from "./luckenursache.mjs";
-import { nachpruefen, PLANER_GRENZE } from "./planer.mjs";
+import { nachpruefen, PLANER_GRENZE, PLANER_STANDARD } from "./planer.mjs";
+import { einheitenPartitionPruefen, teilBetriebBauen } from "./planer-partition.mjs";
+import { anheftungenLesen } from "./anheften.mjs";
 import { planbefundAufwandMonat, PLANBEFUND_GRENZE } from "./einsatz.mjs";
 import { verteilungAufwand, verteilungVorbereiten, verteilungBewerten, nachtZaehlen } from "./verteilung.mjs";
 import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
@@ -260,18 +262,56 @@ function berichtRechnen(m, e, mitWunsch) {
   const P = Math.max(1, m.personen.length);
   /* Aufwand vorab: Besetzung je Tag liest jede Person einmal (Personentage), Stellen = Tage × Dienste. */
   if (P * nTage > BERICHT_GRENZE.personenTage || m.dienstarten.length * nTage > BERICHT_GRENZE.stellen) return nein("aufwand");
+  const tage = [];
+  for (let t = 1; t <= nTage; t++) tage.push(`${e.ym}-${pad2(t)}`);
+  /* P1: Ist der Betrieb unabhängig nach Einheiten zerlegbar (nie blind auf e.partition vertrauen), gilt die exakte
+     Summe der disjunkten Teil-Nachprüfungen gegen dieselbe Obergrenze BERICHT_GRENZE.nachpruefung. */
+  const angeboten = m.dienstarten.filter((x) => !(x && x.archiviert === true));
+  const part = istObjekt(e.partition) && e.partition.art === "einheiten" && anheftungenLesen(m).ok
+    ? einheitenPartitionPruefen(m, e.ym, tage, { einheitenPartition: true }, angeboten, PLANER_STANDARD.aufwand)
+    : null;
+  /** @type {any[][] | null} */
+  let gesetztJeTeil = null;
+  if (part) {
+    /* Review P2: Schlüssel als Zeichenkette (wie teilBetriebBauen: String(p.id)) — eine Zahl- und eine Text-Kennung derselben Person
+       fallen sonst auseinander; verschachtelte Schleifen statt `break` in forEach (endet sofort bei der ersten Doppelung). */
+    const personZuTeil = new Map();
+    let eindeutig = true;
+    teileSchleife: for (let idx = 0; idx < part.teile.length; idx++) {
+      for (const p of part.teile[idx].personen) {
+        const pid = String(p.id);
+        if (personZuTeil.has(pid)) { eindeutig = false; break teileSchleife; }
+        personZuTeil.set(pid, idx);
+      }
+    }
+    if (eindeutig) {
+      gesetztJeTeil = part.teile.map(() => []);
+      for (const g of e.gesetzt) {
+        const idx = istObjekt(g) && g.personId !== undefined && g.personId !== null ? personZuTeil.get(String(g.personId)) : undefined;
+        if (idx === undefined) { gesetztJeTeil = null; break; }
+        gesetztJeTeil[idx].push(g);
+      }
+    }
+  }
   /* … Nachprüfung der eigenen Einteilungen: je Einteilung eine Einsatzprüfung (P + 1) und die Vorwärtsprüfung (2 je Folgetag), je Tag
-     die Bestandspersonen (2 P) — dieselbe Rechnung wie die Reserve des Planers. */
+     die Bestandspersonen (2 P) — dieselbe Rechnung wie die Reserve des Planers (bei entkoppelten Einheiten je Teilbetrieb summiert). */
   const n = e.gesetzt.length;
   const mfLage = maxFolgeLage(m.einstellungen.maxFolge);
   const W = mfLage.gueltig ? /** @type {number} */ (mfLage.wert) : 0;
-  if (n * (P + 1 + 2 * W) + 2 * nTage * P > BERICHT_GRENZE.nachpruefung) return nein("aufwand");
+  if (gesetztJeTeil && part) {
+    let npAufwand = 0;
+    for (let i = 0; i < part.teile.length; i++) {
+      const ni = gesetztJeTeil[i].length;
+      if (!ni) continue;
+      const Pi = Math.max(1, part.teile[i].personen.length);
+      npAufwand += ni * (Pi + 1 + 2 * W) + 2 * nTage * Pi;
+    }
+    if (npAufwand > BERICHT_GRENZE.nachpruefung) return nein("aufwand");
+  } else if (n * (P + 1 + 2 * W) + 2 * nTage * P > BERICHT_GRENZE.nachpruefung) return nein("aufwand");
   /* Planbefunde: die Nachprüfung rechnet den fertigen Plan je Person einmal (Zwischenergebnisse, planer.mjs nachpruefen) — je Einteilung
      der Teil ohne sie, je Person der Teil des Plans, genau für diesen Monat (planbefundAufwandMonat; nie über planbefundAufwandHoechst). */
   const pb = planbefundAufwandMonat(m, e.ym);
   if (n * pb.jeEinteilung + Math.min(n, P) * pb.jePerson > BERICHT_GRENZE.planbefund) return nein("aufwand");
-  const tage = [];
-  for (let t = 1; t <= nTage; t++) tage.push(`${e.ym}-${pad2(t)}`);
 
   /* Abgleich Bestand ↔ Vorschlag (O(|Abweichungen|)): Jede eigene Einteilung einmal, bekannte Person und bekannter Dienst, im Monat,
      im Stand gesetzt und dort anders als im Bestand; jeder Schlüssel, in dem sich Vorschlag und Bestand unterscheiden (Wert oder
@@ -363,7 +403,27 @@ function berichtRechnen(m, e, mitWunsch) {
      (auch nach dem Planen ergänzte Vorgaben), eigenes Budget der Vorgaben, Automatik. Nicht bestanden oder andere Zahlen als der
      Rang ⇒ kein Bericht. Soll: hat der Planer null (Budget der Vorgaben im Lauf geteilt), gilt die eigene Zahl; ist die eigene null,
      ist Soll nicht bewertbar. */
-  const np = nachpruefen(m, stand, e.gesetzt, neuesVorgabenBudget());
+  /** @type {any} */
+  let np;
+  if (gesetztJeTeil && part) {
+    np = { durch: true, gesetz: 0, muss: 0, soll: 0, offenV: 0, verdraengte: 0 };
+    for (let i = 0; i < part.teile.length; i++) {
+      const gTeil = gesetztJeTeil[i];
+      if (!gTeil.length) continue;
+      const mTeil = teilBetriebBauen(m, part, i);
+      const abwTeil = { ...(mTeil.abweichungen || {}) };
+      for (const g of gTeil) abwTeil[`${g.personId}|${g.datum}`] = g.dienstId;
+      const rTeil = nachpruefen(mTeil, { ...mTeil, abweichungen: abwTeil }, gTeil, neuesVorgabenBudget());
+      if (!rTeil.durch) { np.durch = false; break; }
+      np.gesetz += rTeil.gesetz;
+      np.muss += rTeil.muss;
+      np.soll += rTeil.soll;
+      np.offenV += rTeil.offenV;
+      np.verdraengte += rTeil.verdraengte;
+    }
+  } else {
+    np = nachpruefen(m, stand, e.gesetzt, neuesVorgabenBudget());
+  }
   if (!np.durch) return passtNicht("nachpruefung");
   const sollNeu = np.offenV ? null : np.soll;
   if (np.gesetz !== e.rang.gesetz || np.muss !== e.rang.muss || (sollNeu !== null && e.rang.soll !== null && sollNeu !== e.rang.soll)) return passtNicht("nachpruefung");

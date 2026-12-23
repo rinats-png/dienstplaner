@@ -32,6 +32,13 @@ const ZUSCHLAG_HINWEIS = "Auswertung der Zuschläge – Zuschlagsbasis vorläufi
 /* Keine eigene Ausfuhr: Jede Ausfuhr dieser Datei zählt als Aktionsfabrik (WP-39, pruefungen/wp39-app-aufbau.test.js). */
 /* Review #350 N: ein Lauf zur Zeit (Doppelklick: sonst zwei Läufe, zwei Rückfragen, vertauschte Meldungen). */
 let loeschlaufLaeuft = false;
+/** PR #809 Review P1: Teilweg aktiv ODER nach einem einmaligen 413-Rückfall wieder aufnehmbar (speicher.js teilwegFuerLoeschlauf).
+    Fehlt die Ausfuhr (ältere Prüf-Attrappen von speicher.js), gilt wie bisher allein teilwegAktiv(). */
+function teilwegFuerLoeschlauf(sp) {
+  let f = null;
+  try { f = sp.teilwegFuerLoeschlauf; } catch { f = null; }
+  return typeof f === "function" ? f() === true : sp.teilwegAktiv();
+}
 async function loeschlaufUeberServer(o) {
   if (loeschlaufLaeuft) { o.melde("Der Löschlauf läuft bereits."); return { ergebnis: "laeuft" }; }
   loeschlaufLaeuft = true;
@@ -147,7 +154,9 @@ export function aktionenAusgaben(k) {
         const wahl = Array.isArray(kategorien) && kategorien.length && kategorien.length < 3 ? kategorien : null;
         /* WP-48.5 (3): Mit aktivem Teilweg löst die Leitung den Löschlauf über den eigenen Weg aus. Ohne Teilweg
            (Schalter aus) und für alle anderen Rollen (Kundenrolle) bleibt es beim heutigen Weg unten. */
-        if (SP.teilwegAktiv() && (SP.zugangsdaten() || {}).rolle === "leitung")
+        /* PR #809 Review P1: auch nach einem einmaligen 413-Rückfall mit ausstehender Wiederaufnahme (teilwegFuerLoeschlauf) —
+           sonst nähme das nächste Speichern den Teilweg wieder auf und die Löschung nur-serverseitiger Felder ginge verloren. */
+        if (teilwegFuerLoeschlauf(SP) && (SP.zugangsdaten() || {}).rolle === "leitung")
           return loeschlaufUeberServer({ melde, serverstandNachladen: k.serverstandNachladen, zeige: setAusgabe,
             ...(dlgBestaetigen ? { bestaetigen: dlgBestaetigen } : {}), ...(wahl ? { kategorien: wahl } : {}) });
         if (wahl) { melde("Die Auswahl einzelner Kategorien ist hier nicht möglich. Es wurde nichts gelöscht."); return; }
@@ -183,7 +192,7 @@ export function aktionenAusgaben(k) {
           let text = "";
           /* WP-48.5 (3): Bei aktivem Teilweg (Kundenrolle) geht dieser Schreibvorgang als Voll-PUT — Stempel stehen nie im
              Delta, ihr Löschen braucht den ganzen Bestand wie heute. Ohne Teilweg wirkungslos. */
-          if (SP.teilwegAktiv()) SP.naechstesSpeichernVoll({ loeschlauf: true });
+          if (teilwegFuerLoeschlauf(SP)) SP.naechstesSpeichernVoll({ loeschlauf: true });
           mUpd((m) => {
             const { mandant, bericht } = loeschlaufAusfuehren(m, tagAkt, { gesperrt: sperrenAkt });
             text = loeschBericht(bericht);

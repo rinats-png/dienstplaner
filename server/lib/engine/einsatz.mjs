@@ -850,13 +850,13 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
   const heuteTag = (opt && istIsoTagGueltig(opt.heuteTag) ? opt.heuteTag : null) || (ctx && istIsoTagGueltig(ctx.heuteTag) ? ctx.heuteTag : null) || heute();
   const out = [];
   const branchenVorab = (opt && opt.branchenVorab) || (ctx && ctx.branchenVorab) || {
-    bdIndexByM: bdIndex ? new Map([[m, bdIndex]]) : new Map(),
-    rotationByM: new Map(),
-    pflegeIdxByM: new Map(),
-    anlagenIdxByM: new Map(),
-    anlagenBedarfByMD: new Map(),
-    maschinenIdxByM: new Map(),
-    aktivByM: new Map(),
+    bdIndexByM: bdIndex ? new WeakMap([[m, bdIndex]]) : new WeakMap(),
+    rotationByM: new WeakMap(),
+    pflegeIdxByM: new WeakMap(),
+    anlagenIdxByM: new WeakMap(),
+    anlagenBedarfByMD: new WeakMap(),
+    maschinenIdxByM: new WeakMap(),
+    aktivByM: new WeakMap(),
   };
   if (bdIndex && branchenVorab.bdIndexByM && !branchenVorab.bdIndexByM.has(m)) branchenVorab.bdIndexByM.set(m, bdIndex);
   /** @type {any} */

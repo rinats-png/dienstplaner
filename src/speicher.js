@@ -815,6 +815,12 @@ export const teilwegLage = () => teil;
 export const teilwegGenutzt = () => teilGenutzt;
 /** WP-48.5: Bietet der Server den Teilweg an (Fähigkeit `teile` übernommen)? */
 export const teilwegAktiv = () => !!teil || !!teilRoh;
+/** PR #809 Review P1: Nach einem einmaligen Größen-/Ausnahme-Rückfall (413) ist der Teilweg aus (teilwegAktiv() false), soll aber beim
+    nächsten sauberen GET wieder aufgenommen werden. Für den Löschlauf (Art. 17) zählt das wie ein aktiver Teilweg: sonst nähme das
+    nächste Speichern den Teilweg (Delta ohne Stempel/eingefrorenes Ist/Monatsabschluss) wieder auf und die Löschung ginge verloren. */
+export const teilwegWiederaufnahmeAusstehend = () => !teil && !teilRoh && !!nachRueckfall && nachRueckfall.wiederaufnehmen === true;
+/** Teilweg aktiv ODER nach einem Rückfall wieder aufnehmbar — nur für die Wahl des Löschlauf-Wegs (src/app/aktionen/ausgaben.js). */
+export const teilwegFuerLoeschlauf = () => teilwegAktiv() || teilwegWiederaufnahmeAusstehend();
 
 /**
  * WP-48.5: Die Fragen des Konfliktfensters entscheiden („fremd" | „meins" je Frage). Gibt den neuen lokalen
@@ -1023,7 +1029,7 @@ let vollEinmal = false;
 let loeschlaufEinmal = false;
 /** @param {{ loeschlauf?: boolean }} [o]  loeschlauf: dieser Auftrag ist ein Löschlauf per Speichern (danach neu laden) */
 export function naechstesSpeichernVoll({ loeschlauf = false } = {}) {
-  if (!teil && !teilRoh) return;
+  if (!teil && !teilRoh && !teilwegWiederaufnahmeAusstehend()) return;
   vollEinmal = true;
   if (loeschlauf) loeschlaufEinmal = true;
 }
@@ -1786,6 +1792,7 @@ async function teilwegSchreiben(auftrag, beimSchliessen, vollGewuenscht, abbruch
     case "voll": case "aus":
       if (r.bestand) auftrag.bestand = r.bestand;
       auftrag.teilRueckfall = true;
+      auftrag.teilRueckfallGrund = r.ergebnis === "aus" ? "aus" : r.grund || "voll";
       if (r.ergebnis === "aus") teil = null;
       return { weiter: true, status: null };
     default: break;
@@ -1939,11 +1946,12 @@ async function schreibenAusfuehren(beimSchliessen) {
     /* Nach einem Rückfall auf den Voll-PUT: erst den Serverstand frisch lesen und abgleichen (vollAbgleichen). Nur wenn alles glatt geht,
        gehen die zusammengeführten Stände und der frische ETag hinaus; bei jedem Zweifel (Fehler, Frage, Fenster, andere Epoche, Angabe
        mit Ausnahme) bleibt es beim bisherigen Weg — der Server weist einen veralteten Stand mit 409 ab. */
+    let frischTeil = null;
     if (nachRueckfall && nachRueckfall.token === token && !teil && !teilRoh && !beimSchliessen && !vollSperre && !auftrag.ausnahme
         && !(einmalig && !angabenUnterwegs.has(einmalig))) {
       try {
         const g = await ruf("bestand", abbruch ? { signal: abbruch.signal } : {});
-        if (token === nachRueckfall.token && g.status === 200 && !g.ausSpeicher && g.daten) {
+        if (nachRueckfall && token === nachRueckfall.token && g.status === 200 && !g.ausSpeicher && g.daten) {
           const lokalM = mandantAus(auftrag.bestand, nachRueckfall.mandantId);
           const v = vollAbgleichen(nachRueckfall, lokalM, g.daten, etag);
           if (v.ergebnis === "abgeglichen") {
@@ -1951,8 +1959,30 @@ async function schreibenAusfuehren(beimSchliessen) {
             auftrag.bestand = merged; letzterBestand = merged; etag = v.etag;
             if (auftrag.onTeilLokal) { try { auftrag.onTeilLokal(merged); } catch { /* Anzeige */ } }
           }
+          /* P1: Nach einem einmaligen Größen-/Ausnahme-Rückfall (nie bei „aus“ oder unversioniertem Feld) den Teilweg
+             beim nächsten sauberen Lesevorgang mit derselben Epoche und Fähigkeit `teile` wieder aufnehmen.
+             Review P2: onTeilLokal läuft synchron und kann einen gelesenen Stand übernehmen (teilwegUebernehmen → nachRueckfall = null)
+             oder die Anmeldung kann gewechselt haben — deshalb hier erneut prüfen. Nie bei einem Löschlauf per Speichern. */
+          if (nachRueckfall && token === nachRueckfall.token
+              && nachRueckfall.wiederaufnehmen && !auftrag.vollGewuenscht && !auftrag.loeschlaufSpeichern
+              && (v.ergebnis === "abgeglichen" || v.ergebnis === "unveraendert")
+              && g.daten.teile && g.daten.teile.epoche === nachRueckfall.epoche
+              && !g.daten.fenster && !String(g.daten.etag).endsWith("-fenster")) {
+            frischTeil = teilwegStart(g.daten, nachRueckfall.mandantId, zugang && zugang.rolle);
+          } else if (nachRueckfall && token === nachRueckfall.token && nachRueckfall.wiederaufnehmen && v.ergebnis === "zurueck" && v.grund === "ohne-faehigkeit") {
+            nachRueckfall = { ...nachRueckfall, wiederaufnehmen: false };
+          }
         }
       } catch { /* der bisherige Weg */ }
+    }
+    if (frischTeil) {
+      teil = frischTeil;
+      nachRueckfall = null;
+      const t = await teilwegSchreiben(auftrag, beimSchliessen, false, abbruch);
+      status = t.status;
+      if (t.fehler) throw t.fehler;
+      if (!t.weiter) return;
+      if (neuLadenPflicht) { pflichtAufnehmen(auftrag); return; }
     }
     const angabe = auftrag.ausnahme || (einmalig && !angabenUnterwegs.has(einmalig) ? einmalig : null);
     const mit = mitEinmaligerAngabe(ohneServerFelder({ ...auftrag.bestand, session: null }), angabe);
@@ -2072,12 +2102,18 @@ async function schreibenAusfuehren(beimSchliessen) {
     /* WP-48.5: Rückfall vom Teilweg auf den Voll-PUT gelungen — dessen Basis und Versionen sind damit veraltet. Für den
        Rest der Sitzung bleibt es beim Voll-PUT, bis die Oberfläche wieder einen gelesenen Stand übernimmt. */
     if (auftrag.teilRueckfall) {
-      /* Basis für den Abgleich vor dem nächsten Voll-PUT (vollAbgleichen): was jetzt auf dem Server steht, ist das, was gesendet wurde. */
+      /* Basis für den Abgleich vor dem nächsten Voll-PUT (vollAbgleichen): was jetzt auf dem Server steht, ist das, was gesendet wurde.
+         Ein einmaliger Größen- („zu-gross“ / 413) oder Ausnahme-Rückfall darf sich nach dem nächsten sauberen GET wieder erholen;
+         „aus“ (Server ohne Fähigkeit / anderer Betrieb) und nicht darstellbare Felder bleiben bis teilwegUebernehmen beim Voll-PUT. */
+      const wiederaufnehmen = (auftrag.teilRueckfallGrund === "zu-gross" || auftrag.teilRueckfallGrund === "ausnahme")
+        && !auftrag.loeschlaufSpeichern;
       nachRueckfall = teil && teil.epoche ? { mandantId: teil.mandantId, epoche: teil.epoche, basis: mandantAus(auftrag.bestand, teil.mandantId),
-        rolle: zugang && zugang.rolle, token } : null;
+        rolle: zugang && zugang.rolle, token, ...(wiederaufnehmen ? { wiederaufnehmen: true } : {}) } : null;
       teil = null; teilRoh = null;
     } else if (nachRueckfall && nachRueckfall.token === token) {
-      nachRueckfall = { ...nachRueckfall, basis: mandantAus(auftrag.bestand, nachRueckfall.mandantId) };
+      /* Ein Löschlauf per Speichern (Voll-PUT) beendet jede Wiederaufnahme: danach gilt ohnehin „neu laden“. */
+      nachRueckfall = { ...nachRueckfall, basis: mandantAus(auftrag.bestand, nachRueckfall.mandantId),
+        ...(auftrag.loeschlaufSpeichern ? { wiederaufnehmen: false } : {}) };
     }
     /* Angenommen: erst jetzt ist die Angabe verbraucht. */
     if (auftrag.ausnahme) angenommeneAngaben.add(auftrag.ausnahme);

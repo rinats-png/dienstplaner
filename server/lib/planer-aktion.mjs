@@ -522,6 +522,8 @@ function vorschlagEintragen({ m, ym, jetztMs, heute, besitz, basis, entwurf = nu
   if (imRaum.reduce((s, v) => s + groesse(v), 0) + gesetzt.length > G.jeRaumEintraege) return nein("zu-viele-vorschlaege");   // Größe je Raum
   if (bleibt.reduce((s, v) => s + groesse(v), 0) + gesetzt.length > G.gesamtEintraege) return nein("zu-viele-vorschlaege");
   const offenAnzahl = Array.isArray(r.offen) ? r.offen.length : 0;
+  /* Abschnittsweise Planung (PR #809): ausdrücklich und nie vom Client — nur aus dem Planergebnis, nur Zahlen und Wahrheitswerte. */
+  const abschnittsAngaben = abschnittAus(r);
   /* Erfüllungsbericht (WP-I8) zum selben Ergebnis, kein zweiter Planlauf: gerechnet im Faden (B-4), hier nur gegen das Schema geprüft und kopiert.
      Er steht nur in der Antwort (am Server wird er nicht gehalten) und kommt nie vom Client. Kein Bericht verwirft den Vorschlag nicht. */
   const { bericht, berichtGrund } = mitTagesdatum(heute, () => berichtFuerAntwort(m, r, haken().bericht || berichtAusFaden));
@@ -531,14 +533,34 @@ function vorschlagEintragen({ m, ym, jetztMs, heute, besitz, basis, entwurf = nu
   if (ersetzt) VORSCHLAEGE.delete(ersetzt.id);
   if (gesetzt.length) for (const v of weg) VORSCHLAEGE.delete(v.id);   // nur wenn wirklich ein neuer Vorschlag eingetragen wird
   if (!gesetzt.length) return { status: 200, ausgang: "erfolg", spur: "Planvorschlag erzeugt: 0 Einteilungen",
-    daten: { ok: true, vorschlag: null, ym, modus: r.modus, eintraege: [], offen: offenAnzahl, bericht, berichtGrund, ...erklaert } };
+    daten: { ok: true, vorschlag: null, ym, modus: r.modus, eintraege: [], offen: offenAnzahl, bericht, berichtGrund, ...abschnittsAngaben, ...erklaert } };
   const id = `pv-${randomBytes(16).toString("hex")}`;
   const gueltigBisMs = jetztMs + VORSCHLAG_FRIST.hoechstMs;
   VORSCHLAEGE.set(id, { id, besitz, ym, angelegt: jetztMs, gueltigBisMs, zustand: "offen", laeuft: false, entwurf, nachtraege,
     vorschlag: Object.freeze({ status: "ok", ym, gesetzt: Object.freeze(gesetzt), basis, ...(tageszuordnungen.length ? { tageszuordnungen: Object.freeze(tageszuordnungen) } : {}) }) });
   return { status: 201, ausgang: "erfolg", spur: `Planvorschlag erzeugt: ${gesetzt.length} Einteilungen`,
     daten: { ok: true, vorschlag: id, ym, modus: r.modus, gueltigBis: new Date(gueltigBisMs).toISOString(),
-      eintraege: gesetzt.map((g, index) => ({ index, personId: g.personId, datum: g.datum, dienstId: g.dienstId, art: g.art, ...mitEinheit(g) })), offen: offenAnzahl, bericht, berichtGrund, ...erklaert } };
+      eintraege: gesetzt.map((g, index) => ({ index, personId: g.personId, datum: g.datum, dienstId: g.dienstId, art: g.art, ...mitEinheit(g) })), offen: offenAnzahl, bericht, berichtGrund, ...abschnittsAngaben, ...erklaert } };
+}
+
+/** Nicht-negative ganze Zahl oder 0 (nie ein Wert vom Client; nur aus dem Planergebnis). */
+const zahl0 = (x) => (Number.isInteger(x) && x >= 0 ? x : 0);
+/**
+ * Abschnittsweise Planung (PR #809): `teilvorschlag` (auch bei `partition.gekappt`), `fortsetzungMoeglich` und `abschnitt` (nur Zahlen).
+ * Nur bei einem echten Teilvorschlag (`teilvorschlag === true`) ausgegeben; im normalen Ein-Abschnitt-Lauf fehlen die drei Felder
+ * vollständig (100 % abwärtskompatibler API-Vertrag; fehlendes `teilvorschlag` heißt `false`).
+ * @param {any} r Planergebnis
+ */
+export function abschnittAus(r) {
+  const teilvorschlag = !!r && (r.teilvorschlag === true || (istObjekt(r.partition) && r.partition.gekappt === true));
+  if (!teilvorschlag) return {};
+  const fortsetzungMoeglich = r.fortsetzungMoeglich !== false;
+  const a = istObjekt(r) && istObjekt(r.abschnitt) ? r.abschnitt : null;
+  const anzahl = Array.isArray(r && r.gesetzt) ? r.gesetzt.length : 0;
+  const einheitenGesamt = a ? zahl0(a.einheitenGesamt) : 1;
+  const einheitenGeplant = a ? Math.min(zahl0(a.einheitenGeplant), einheitenGesamt) : 0;
+  return { teilvorschlag: true, fortsetzungMoeglich,
+    abschnitt: { einheitenGeplant, einheitenGesamt, einheitenOffen: Math.max(0, einheitenGesamt - einheitenGeplant), einteilungen: anzahl } };
 }
 
 /** Auswahl aus dem Rumpf: Indizes in den gehaltenen Vorschlag (ganze Zahlen, eindeutig). { auswahl } oder { code }. */

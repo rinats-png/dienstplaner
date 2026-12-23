@@ -32,7 +32,7 @@
    ========================================================================== */
 import { parentPort, workerData } from "node:worker_threads";
 import { getHeapStatistics } from "node:v8";
-import { planerEinstieg } from "./engine/planer.mjs";
+import { planerEinstieg, PLANER_EINTEILUNGEN_HOECHST } from "./engine/planer.mjs";
 import { planVerbessern } from "./engine/planer-verbessern.mjs";
 import { erfuellungsbericht } from "./engine/erfuellungsbericht.mjs";
 import { mitTagesdatum } from "./engine/zeit.mjs";
@@ -81,7 +81,13 @@ function rechnenOhneRahmen(a, melden) {
     if (a.art === "vorschlag") {
       const { bericht: mitBericht, berichtWunsch, ...planerOpt } = opt;
       /* P0-A: knopf explizit übergeben (default true für bestehende Aufrufer); autonome Systemläufe senden knopf: false. */
-      const r = mitTagesdatum(a.heute, () => planerEinstieg(m, a.ym, { ...planerOpt, knopf: planerOpt.knopf !== false, heute: a.heute, fortschritt: melden }));
+      const r = mitTagesdatum(a.heute, () => planerEinstieg(m, a.ym, {
+        ...planerOpt,
+        maxEinteilungen: planerOpt.maxEinteilungen !== undefined ? planerOpt.maxEinteilungen : PLANER_EINTEILUNGEN_HOECHST,
+        knopf: planerOpt.knopf !== false,
+        heute: a.heute,
+        fortschritt: melden,
+      }));
       let bericht = null, berichtFehler = false;
       if (r && (r.status === "ok" || r.status === "teilplan") && mitBericht !== false) {
         melden({ phase: "bericht", erledigt: 0, gesamt: 1 });
@@ -119,8 +125,16 @@ if (parentPort && workerData && workerData.marke === RECHENWORKER_MARKE) {
     };
     melden({ phase: "gestartet", erledigt: 0, gesamt: 1 });
     const r = /** @type {any} */ (rechnen({ ...n, bestand: tiefEinfrieren(n.bestand) }, melden));
+    /* `r.abweichungen` wird nach dem Erfüllungsbericht (in rechnenOhneRahmen) auf dem Worker-Rückkanal nicht benötigt und sprengt sonst
+       bei großen Betrieben die Ergebnisgrenze (`ergebnisMb`). Direkte `rechnen()`-Aufrufe behalten ihr vollständiges Ergebnis. */
+    const ergebnis = r.ok && n.art === "vorschlag" && r.ergebnis && r.ergebnis.planer && typeof r.ergebnis.planer === "object"
+      ? { ...r.ergebnis, planer: { ...r.ergebnis.planer } }
+      : r.ergebnis;
+    if (r.ok && n.art === "vorschlag" && ergebnis && ergebnis.planer && typeof ergebnis.planer === "object") {
+      delete ergebnis.planer.abweichungen;
+    }
     try {
-      port.postMessage(r.ok ? { typ: "fertig", id, ergebnis: r.ergebnis } : { typ: "fehler", id, code: r.code });
+      port.postMessage(r.ok ? { typ: "fertig", id, ergebnis } : { typ: "fehler", id, code: r.code });
     } catch {
       port.postMessage({ typ: "fehler", id, code: "planer-rechenfehler" });   // Ergebnis nicht übertragbar (etwa eine Funktion darin)
     }
