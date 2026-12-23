@@ -572,7 +572,6 @@ describe("Schwärzungs-Geometrie-Validator (schwaerzung.mjs)", () => {
     const proxyArray = new Proxy([{ x: 0.1, y: 0.1, breite: 0.2, hoehe: 0.2 }], {
       get() { throw new Error("Array-Proxy-Falle"); },
     });
-    // eslint-disable-next-line no-sparse-arrays
     const sparse = [,];
 
     expect(schwaerzungsBoxenPruefen(null)).toMatchObject({ ok: false, grund: "SCHWAERZUNG_EINGABE_UNGUELTIG" });
