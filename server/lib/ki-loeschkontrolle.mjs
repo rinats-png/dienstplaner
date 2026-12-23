@@ -290,7 +290,7 @@ function weisslistePruefen(eingabe, erlaubtSet, kontext) {
       throw new LoeschkontrolleFehler("KI_LK_EINGABE", `${kontext}: verbotenes Feld „${k}“.`);
     }
     if (!erlaubtSet.has(k)) {
-      throw new LoeschkontrolleFehler("KI_LK_EINGABE", `${kontext}: unbekanntes Feld „${k}“.`);
+      throw new LoeschkontrolleFehler("KI_LK_EINGABE", `${kontext}: unbekanntes Feld.`);
     }
     const d = Object.getOwnPropertyDescriptor(eingabe, k);
     if (!d || !("value" in d) || !d.enumerable) {
@@ -644,7 +644,19 @@ export function erzeugeKiLoeschkontrolle(o) {
       throw new LoeschkontrolleFehler("KI_LK_EINGABE", "enthaeltKlarnamen muss boolean sein.");
     }
     const scopeHash = loeschScopeHash(eingabe.raumRef, eingabe.betriebHash);
-    const now = jetzt();
+    let now;
+    try { now = jetzt(); } catch { now = NaN; }
+    if (typeof now !== "number" || !Number.isSafeInteger(now) || now < 0) {
+      return tief({
+        erlaubt: false,
+        klarnamenPausiert: true,
+        grund: "uhr_ungueltig",
+        scopeHash,
+        sperre: null,
+        ueberfaelligIds: [],
+        lesefehler: true,
+      });
+    }
 
     let sperre = null;
     try {
@@ -825,7 +837,18 @@ export function erzeugeKiLoeschkontrolle(o) {
     if (eingabe.raumRef !== undefined || eingabe.betriebHash !== undefined) {
       scopeFilter = loeschScopeHash(eingabe.raumRef, eingabe.betriebHash);
     }
-    const now = jetzt();
+    let now;
+    try { now = jetzt(); } catch { now = NaN; }
+    if (typeof now !== "number" || !Number.isSafeInteger(now) || now < 0) {
+      return tief({
+        geprueft: 0,
+        tag6Warnungen: 0,
+        tag7Pausen: 0,
+        pausierteScopes: scopeFilter ? [scopeFilter] : [],
+        alarme: [],
+        fehler: [{ scopeHash: scopeFilter, grund: "uhr_ungueltig" }],
+      });
+    }
     const alarme = [];
     const fehler = [];
     const pausierteScopes = new Set();
