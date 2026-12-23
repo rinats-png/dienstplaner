@@ -2,7 +2,7 @@
    B-11 / Crystal 1.5 Mobile & Landscape Rest — Regressionstests
    Ohne Live-Uhr, ohne Netz, ohne Browser.
    ========================================================================== */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement as h } from "react";
@@ -39,6 +39,9 @@ describe("B-11 Rest — P1-4 Uhrzeitformatierung in Stempel- und Korrekturansich
   });
 
   it("KorrekturOffene, StempelBefunde, KorrekturAntraege, KorrekturKarte und Stempeluhr rendern keine rohen ISO-Zeitstempel", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+    vi.setSystemTime(new Date("2026-12-19T12:00:00.000Z"));
     const d = "2026-12-19";
     const ym = d.slice(0, 7);
     const m = {
@@ -110,7 +113,11 @@ describe("B-11 Rest — P1-4 Uhrzeitformatierung in Stempel- und Korrekturansich
         start: [{ personId: "p1", datum: d, start: `${d}T05:10:00.000Z`, ende: `${d}T09:00:00.000Z`, plan: { start: `${d}T14:00:00.000Z`, ende: `${d}T17:00:00.000Z` } }],
       }))),
     ]) {
+      expect(html.length).toBeGreaterThan(0);
       expect(html).not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/);
+    }
+    } finally {
+      vi.useRealTimers();
     }
   });
 });
