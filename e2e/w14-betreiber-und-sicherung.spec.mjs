@@ -427,7 +427,8 @@ test("5. bt-rechnungen: Rechnungslauf starten, Rechnungsangaben ändern, nach Re
   expect(rechnungPut.status()).toBe(200);
   const zeilen = page.locator("table tbody tr");
   expect(await zeilen.count()).toBeGreaterThanOrEqual(2);
-  await expect(page.locator("table tbody")).toContainText("W14 Pflegebetrieb Alpha");
+  // § 11 D-07 (§ 147 Abs. 3 AO): reiner Pilotbetrieb m-a hat 0,00 € und wird im Rechnungslauf übersprungen (m-b + m-c erzeugen >= 2 Zeilen).
+  await expect(page.locator("table tbody")).not.toContainText("W14 Pflegebetrieb Alpha");
   await expect(page.locator("table tbody")).toContainText("W14 Statusbetrieb Gamma");
 
   // Rabatt → Rechnung (10 % Nachlass auf Gamma aus Test 1) und USt./Brutto-Parität im gespeicherten Bestand prüfen.
