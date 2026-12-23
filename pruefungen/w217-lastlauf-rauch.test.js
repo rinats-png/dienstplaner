@@ -1,7 +1,7 @@
 /* W217 (WP-48.9, Teil 2 und 3): Rauchtest der Lastlauf-Werkzeuge (werkzeug/wp48-lastlauf.mjs, wp48-gleichwertig.mjs und
    der B-/Bremsen-Optionen in wp48-messung.mjs). Klein (20 × 12), synthetisch, Wegwerfablage, über den echten Handler.
    Die Messung selbst läuft von Hand; Werte sind lokal und kein Produktionsnachweis. */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 
 const M = await import("../werkzeug/wp48-messung.mjs");
 const L = await import("../werkzeug/wp48-lastlauf.mjs");
@@ -87,6 +87,20 @@ describe("W217 Messoptionen über den echten Handler (20 × 12)", { timeout: 300
       expect(z.bFehlerProben[0].antwort).toMatch(/zu viele Anfragen/);
       expect(z.bAnfragen["Teil-PUT"]).toBeGreaterThan(2);
     } finally { GRENZEN.teile = alt; }
+  });
+  it("R9 vollPut crasht nicht bei 429 vom vorangestellten GET, sondern zählt den Status (künstlich: Lesebremse eng gestellt)", async () => {
+    vi.resetModules();
+    const { GRENZEN: g } = await import("../server/lib/schutz.mjs");
+    const { teilputMessen } = await import("../werkzeug/wp48-messung.mjs");
+    const alt = g.bestandlesen;
+    g.bestandlesen = { ...alt, versuche: 3 };
+    try {
+      const z = await teilputMessen(20, 12, { wiederholungen: 3, bModus: "oberflaeche", bTaktMs: 500, bremsen: "an", ohneAbschluss: true });
+      expect(z.getStatus).toBe(200);
+      expect(z.teilPutStatus).toBe(200);
+      expect(z.vollPutLaeufe).toBe(3);
+      expect(z.vollPutStatus).toBe(429);
+    } finally { g.bestandlesen = alt; }
   });
 });
 
