@@ -80,7 +80,7 @@ const KETTE = Object.freeze({
   anfrageMerken: "A", anfragePruefen: "A", bestandLesenStreng: "A", bestandSchreiben: "A", erstleitungRegimeVermerken: "A",
   platzhalterPersonen: "A", sicherungAnlegen: "A", unveraenderteScherben: "A", istNachfolger: "A", schreibvorgangMerken: "A",
   /* A, C2: Auswahl lesen und über den Segmentschreiber mit Parität schreiben */
-  teilwegAuswahl: "A", bestandLesenAuswahlStreng: "A", teilwegTeile: "A", teileSchreiben: "A",
+  teilwegAuswahl: "A", bestandLesenAuswahlStreng: "A", bestandKernLesenStreng: "A", teilwegTeile: "A", teileSchreiben: "A",
   /* K */
   archivAngleichen: "K", archivFehler: "K", archivGeaendert: "K", aufgabenOhnePlatzhalter: "K", austrittFehler: "K",
   austrittProtokollZeilen: "K", letzteLeitungFehler: "K", bestandDienstartOrtFehler: "K", bestandEinsatzortAmFehler: "K", bestandFachkraftquoteFehler: "K", bestandKontoregelnFehler: "K", bestandGrenzenFehler: "K", bestandKleingruppeFehler: "K",
@@ -90,7 +90,7 @@ const KETTE = Object.freeze({
   einwilligungsAenderungen: "K", freigabeRuecknahmen: "K", gleicheIdentitaet: "K", eigenIdentitaeten: "K", jugendschutzProtokollZeilen: "K",
   kiSteuerungProtokollZeilen: "K", kontobeginnProtokollZeilen: "K", kontobuchungProtokollZeilen: "K", krankBenachrichtigungZeilen: "K",
   krankProtokollZeilen: "K", modellKuerzungFehlerBestand: "K", modelleMitDienstartBetrieb: "K", modulProtokollZeilen: "K",
-  neueBetriebsKennungen: "K", personalnummerFristNeu: "K", personalnummerKonflikt: "K", personalnummerVerlaufVoll: "K", paketKuendigungenFehler: "K",
+  neueBetriebsKennungen: "K", personalnummerFristNeu: "K", personalnummerKonflikt: "K", personalnummerVerlaufVoll: "K", paketKuendigungenFehler: "K", pilotNummernDoppeltGlobal: "K",
   rechnungenPruefen: "K", schichtzuordnungProtokollZeilen: "K", startsaldoEintragProtokollZeilen: "K", startsaldoProtokollZeilen: "K",
   uebertragProtokollZeilen: "K", vertretungArtProtokollZeilen: "K",
   /* M */
@@ -110,7 +110,7 @@ const KETTE = Object.freeze({
   loeschlaufVorbereiten: "L", nachweiseFaellig: "L", ohneWirkung: "L", standortLoeschen: "L", stichtage: "L",
   /* Helfer aus daten.mjs selbst (oberste Ebene und Hüllen im Handler); Inhalt transitiv NICHT verfolgt */
   altZu: "K", antwort: "R", entscheidetKorrekturen: "L", entscheidetL: "L", entscheidetSE: "L", finde: "L", gestaltVorab: "K",
-  groesseMerken: "R", kiSteuerungNurEntfernt: "K", listeNurEntfernt: "K", sicherungenAusduennen: "A", sichtbarIn: "M",
+  groesseMerken: "R", kiSteuerungNurEntfernt: "K", listeNurEntfernt: "K", pilotNrGeaendert: "K", sicherungenAusduennen: "A", sichtbarIn: "M",
   sitzungEntscheidetAlt: "L", tarifAntwortAus: "R", tarifZugriffListePruefen: "K",
 });
 
