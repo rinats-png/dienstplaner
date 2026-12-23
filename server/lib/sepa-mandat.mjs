@@ -102,7 +102,10 @@ const BIC_RE = /^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}(?:[A-Z0-9]{3})?$/;
 const GLAEUBIGER_ID_RE = /^[A-Z]{2}(\d{2})[A-Z0-9]{3}([A-Za-z0-9]{1,28})$/;
 const MASKIERTE_IBAN_RE = /[A-Z]{2}\*\*\.\.\.[A-Z0-9]{4}/;
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
-const STATUS_MIT_ZUKUNFTSSPERRE = new Set(["angefragt", "aktiv", "widerrufen"]);
+/* Statusübergänge bilden eingetretene Ereignisse ab (auch `abgelaufen` ist
+   strikt terminal — ein geplantes künftiges Ablaufdatum gehört in `gueltigBis`
+   am aktiven Mandat, nicht als vordatierter terminaler Statuswechsel). */
+const STATUS_MIT_ZUKUNFTSSPERRE = new Set(["angefragt", "aktiv", "widerrufen", "abgelaufen"]);
 
 /* ---------- Allgemeine Hilfsfunktionen (rein, fail-closed) ---------- */
 
@@ -366,6 +369,9 @@ export function idempotenzSchluesselPruefen(roh) {
 /**
  * Erzeugt einen deterministischen, datensparsamen Idempotenz-Schlüssel
  * (SHA-256-Präfix, keine IBAN/PII im Schlüssel).
+ * `mandatReferenz` und `rechnungsNummer` werden EPC-konform case-sensitiv
+ * eingerechnet, um Schlüsselkollisionen bei reiner Groß-/Kleinschreibungs-
+ * Abweichung auszuschließen.
  * @param {any} eingabe
  */
 export function idempotenzSchluesselErzeugen(eingabe) {
@@ -410,10 +416,10 @@ export function idempotenzSchluesselErzeugen(eingabe) {
   }
   const hash = stabileSignatur({
     mandantId,
-    mandatReferenz: refPruef.mandatReferenz.toLowerCase(),
+    mandatReferenz: refPruef.mandatReferenz,
     aktion,
     zielStatus,
-    rechnungsNummer: rechnungsNummer ? rechnungsNummer.toLowerCase() : null,
+    rechnungsNummer,
     faelligkeitsDatum,
     betragCent,
   });
@@ -566,6 +572,9 @@ export function sepaMandatValidieren(eingabe, optionen = {}) {
  *   - Standard: 14 Kalendertage vor Fälligkeit (CORE & B2B).
  *   - Verkürzung (COR1): ausschließlich bei explizitem `cor1: true` (striktes Boolean)
  *     und nur für Schema `CORE` (mind. 1 Kalendertag vor Fälligkeit).
+ *     Hinweis: COR1 ist ein historisches deutsches Sonderverfahren (seit 11/2016
+ *     in SEPA CORE mit D-1 TARGET-Bankarbeitstag aufgegangen). Hier wird die
+ *     Vorlaufzeit rein synthetisch in Kalendertagen geprüft (kein TARGET-Feiertagskalender).
  * @param {any} eingabe
  */
 export function preNotificationBerechnen(eingabe) {
@@ -779,7 +788,7 @@ export function erzeugeSepaMandatVorbereitung(optionen = {}) {
     const m = val.mandat;
     const signatur = stabileSignatur({
       mandantId: m.mandantId,
-      mandatReferenz: m.mandatReferenz.toLowerCase(),
+      mandatReferenz: m.mandatReferenz,
       schema: m.schema,
       sequenzTyp: m.sequenzTyp,
       unterschriftsDatum: m.unterschriftsDatum,
@@ -902,7 +911,7 @@ export function erzeugeSepaMandatVorbereitung(optionen = {}) {
     const pruefungBestaetigt = eingabe.pruefungBestaetigt === true;
 
     const signatur = stabileSignatur({
-      mandatReferenz: refPruef.mandatReferenz.toLowerCase(),
+      mandatReferenz: refPruef.mandatReferenz,
       mandantId,
       zielStatus,
       ereignisDatum,
@@ -1037,8 +1046,8 @@ export function erzeugeSepaMandatVorbereitung(optionen = {}) {
 
     const signatur = stabileSignatur({
       mandantId: pn.mandantId,
-      mandatReferenz: pn.mandatReferenz.toLowerCase(),
-      rechnungsNummer: pn.rechnungsNummer.toLowerCase(),
+      mandatReferenz: pn.mandatReferenz,
+      rechnungsNummer: pn.rechnungsNummer,
       betragCent: pn.betragCent,
       waehrung: pn.waehrung,
       versandDatum: pn.versandDatum,

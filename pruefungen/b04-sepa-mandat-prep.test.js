@@ -28,6 +28,8 @@ import {
   SEPA_MANDAT_UEBERGAENGE,
   SEPA_PRE_NOTIFICATION_STANDARD_TAGE,
   SEPA_COR1_MIN_VORLAUF_TAGE,
+  SEPA_PRE_NOTIFICATION_MAX_TAGE,
+  SEPA_MANDAT_INAKTIV_ABLAUF_MONATE,
   SYNTHETISCHE_TEST_IBANS,
   SEPA_FEHLERCODES,
   istSynthetischeTestIban,
@@ -189,6 +191,7 @@ describe("B-04 SEPA-Mandat & Pre-Notification Prep", () => {
       expect(mandatsReferenzPruefen("UMLAUT-Ä").code).toBe(SEPA_FEHLERCODES.MANDATSREF_UNGUELTIG);
       expect(mandatsReferenzPruefen("TAB\tREF").code).toBe(SEPA_FEHLERCODES.MANDATSREF_UNGUELTIG);
       expect(mandatsReferenzPruefen(IBAN_SYNTH_DE).code).toBe(SEPA_FEHLERCODES.MANDATSREF_UNGUELTIG);
+      expect(mandatsReferenzPruefen(IBAN_SYNTH_DE_KOMPAKT).code).toBe(SEPA_FEHLERCODES.MANDATSREF_UNGUELTIG);
       expect(mandatsReferenzPruefen(12345).code).toBe(SEPA_FEHLERCODES.MANDATSREF_UNGUELTIG);
     });
 
@@ -359,14 +362,25 @@ describe("B-04 SEPA-Mandat & Pre-Notification Prep", () => {
       expect(widerrufen.mandat.widerrufsGrund).toContain("DE**...3000");
       expect(widerrufen.mandat.widerrufsGrund).not.toContain(IBAN_SYNTH_DE_KOMPAKT);
 
-      // widerrufen -> abgelaufen (terminal)
+      // Zukunftsdatum für terminalen Übergang `abgelaufen` -> fail-closed
+      // (geplantes künftiges Ablaufdatum gehört in `gueltigBis` am aktiven Mandat)
+      expect(prep.mandatStatusWechseln({
+        mandatReferenz: "CENTRIC-SEPA-0001",
+        mandantId: "m-alpha",
+        zielStatus: "abgelaufen",
+        ereignisDatum: "2028-01-01",
+        idempotenzSchluessel: "idem-step-ablauf-zukunft",
+        jetztIso: JETZT,
+      }).code).toBe(SEPA_FEHLERCODES.DATUM_MONOTONIE_VERLETZT);
+
+      // widerrufen -> abgelaufen zum eingetretenen Ablaufdatum (terminal)
       const abgelaufen = prep.mandatStatusWechseln({
         mandatReferenz: "CENTRIC-SEPA-0001",
         mandantId: "m-alpha",
         zielStatus: "abgelaufen",
         ereignisDatum: "2028-01-01",
         idempotenzSchluessel: "idem-step-ablauf-ok",
-        jetztIso: JETZT,
+        jetztIso: "2028-01-01T12:00:00.000Z",
       });
       expect(abgelaufen.ok).toBe(true);
       expect(abgelaufen.mandat.status).toBe("abgelaufen");
@@ -386,7 +400,7 @@ describe("B-04 SEPA-Mandat & Pre-Notification Prep", () => {
         ereignisDatum: "2028-01-02",
         pruefungBestaetigt: true,
         idempotenzSchluessel: "idem-step-after-end",
-        jetztIso: JETZT,
+        jetztIso: "2028-01-02T12:00:00.000Z",
       }).code).toBe(SEPA_FEHLERCODES.MANDAT_STATUS_UNGUELTIG);
 
       // Cross-Tenant Lesen gesperrt
@@ -405,6 +419,18 @@ describe("B-04 SEPA-Mandat & Pre-Notification Prep", () => {
     it("berechnet standardmäßig 14 Kalendertage inkl. Jahreswechsel, Schaltjahr und DST", () => {
       expect(SEPA_PRE_NOTIFICATION_STANDARD_TAGE).toBe(14);
       expect(SEPA_COR1_MIN_VORLAUF_TAGE).toBe(1);
+      expect(SEPA_PRE_NOTIFICATION_MAX_TAGE).toBe(90);
+      expect(SEPA_MANDAT_INAKTIV_ABLAUF_MONATE).toBe(36);
+
+      // Obergrenze mindestVorlaufTage: 90 erlaubt, 91 fail-closed
+      expect(preNotificationBerechnen({
+        faelligkeitsDatum: "2027-06-01",
+        mindestVorlaufTage: 90,
+      }).ok).toBe(true);
+      expect(preNotificationBerechnen({
+        faelligkeitsDatum: "2027-06-01",
+        mindestVorlaufTage: 91,
+      }).code).toBe(SEPA_FEHLERCODES.VORANKUENDIGUNG_UNGUELTIG);
 
       const standard = preNotificationBerechnen({ faelligkeitsDatum: "2027-01-05" });
       expect(standard).toMatchObject({
@@ -575,11 +601,36 @@ describe("B-04 SEPA-Mandat & Pre-Notification Prep", () => {
         faelligkeitsDatum: "2027-01-05",
         betragCent: 19900,
       });
-      const k2 = idempotenzSchluesselErzeugen({
+      const kIdentisch = idempotenzSchluesselErzeugen({
+        mandantId: "m-alpha",
+        mandatReferenz: "CENTRIC-SEPA-0001",
+        aktion: "pre_notification",
+        rechnungsNummer: "RE-2027-001",
+        faelligkeitsDatum: "2027-01-05",
+        betragCent: 19900,
+      });
+      // EPC case-sensitiv: abweichende Groß-/Kleinschreibung ergibt eigenen Schlüssel
+      const kRefCase = idempotenzSchluesselErzeugen({
         mandantId: "m-alpha",
         mandatReferenz: "centric-sepa-0001",
         aktion: "pre_notification",
+        rechnungsNummer: "RE-2027-001",
+        faelligkeitsDatum: "2027-01-05",
+        betragCent: 19900,
+      });
+      const kRechCase = idempotenzSchluesselErzeugen({
+        mandantId: "m-alpha",
+        mandatReferenz: "CENTRIC-SEPA-0001",
+        aktion: "pre_notification",
         rechnungsNummer: "re-2027-001",
+        faelligkeitsDatum: "2027-01-05",
+        betragCent: 19900,
+      });
+      const kMandant = idempotenzSchluesselErzeugen({
+        mandantId: "m-beta",
+        mandatReferenz: "CENTRIC-SEPA-0001",
+        aktion: "pre_notification",
+        rechnungsNummer: "RE-2027-001",
         faelligkeitsDatum: "2027-01-05",
         betragCent: 19900,
       });
@@ -593,8 +644,76 @@ describe("B-04 SEPA-Mandat & Pre-Notification Prep", () => {
       });
       expect(k1.ok).toBe(true);
       expect(k1.idempotenzSchluessel).toMatch(/^sepa_[a-f0-9]{32}$/);
-      expect(k1.idempotenzSchluessel).toBe(k2.idempotenzSchluessel);
+      expect(k1.idempotenzSchluessel).toBe(kIdentisch.idempotenzSchluessel);
+      expect(k1.idempotenzSchluessel).not.toBe(kRefCase.idempotenzSchluessel);
+      expect(k1.idempotenzSchluessel).not.toBe(kRechCase.idempotenzSchluessel);
+      expect(k1.idempotenzSchluessel).not.toBe(kMandant.idempotenzSchluessel);
       expect(k1.idempotenzSchluessel).not.toBe(k3.idempotenzSchluessel);
+
+      // Gleicher Idempotenz-Schlüssel bei unterschiedlichem mandantId oder Case-Abweichung -> IDEMPOTENZ_KONFLIKT
+      const prep = erzeugeSepaMandatVorbereitung({ jetzt: () => JETZT });
+      expect(prep.mandatAnlegen(basisMandat()).ok).toBe(true);
+      expect(prep.mandatAnlegen(basisMandat({ mandantId: "m-beta" })).code)
+        .toBe(SEPA_FEHLERCODES.IDEMPOTENZ_KONFLIKT);
+      expect(prep.mandatAnlegen(basisMandat({ mandatReferenz: "centric-sepa-0001" })).code)
+        .toBe(SEPA_FEHLERCODES.IDEMPOTENZ_KONFLIKT);
+
+      expect(prep.mandatStatusWechseln({
+        mandatReferenz: "CENTRIC-SEPA-0001",
+        mandantId: "m-alpha",
+        zielStatus: "angefragt",
+        ereignisDatum: "2026-12-11",
+        idempotenzSchluessel: "idem-shared-status-1",
+        jetztIso: JETZT,
+      }).ok).toBe(true);
+      expect(prep.mandatStatusWechseln({
+        mandatReferenz: "CENTRIC-SEPA-0001",
+        mandantId: "m-beta",
+        zielStatus: "angefragt",
+        ereignisDatum: "2026-12-11",
+        idempotenzSchluessel: "idem-shared-status-1",
+        jetztIso: JETZT,
+      }).code).toBe(SEPA_FEHLERCODES.IDEMPOTENZ_KONFLIKT);
+
+      expect(prep.mandatStatusWechseln({
+        mandatReferenz: "CENTRIC-SEPA-0001",
+        mandantId: "m-alpha",
+        zielStatus: "aktiv",
+        ereignisDatum: "2026-12-12",
+        pruefungBestaetigt: true,
+        idempotenzSchluessel: "idem-shared-aktiv-1",
+        jetztIso: JETZT,
+      }).ok).toBe(true);
+      expect(prep.preNotificationVorbereiten({
+        idempotenzSchluessel: "idem-shared-pn-0001",
+        mandantId: "m-alpha",
+        mandatReferenz: "CENTRIC-SEPA-0001",
+        rechnungsNummer: "RE-2027-001",
+        betragCent: 19900,
+        versandDatum: "2026-12-22",
+        faelligkeitsDatum: "2027-01-05",
+        jetztIso: JETZT,
+      }).ok).toBe(true);
+      expect(prep.preNotificationVorbereiten({
+        idempotenzSchluessel: "idem-shared-pn-0001",
+        mandantId: "m-beta",
+        mandatReferenz: "CENTRIC-SEPA-0001",
+        rechnungsNummer: "RE-2027-001",
+        betragCent: 19900,
+        versandDatum: "2026-12-22",
+        faelligkeitsDatum: "2027-01-05",
+        jetztIso: JETZT,
+      }).code).toBe(SEPA_FEHLERCODES.IDEMPOTENZ_KONFLIKT);
+      expect(prep.preNotificationVorbereiten({
+        idempotenzSchluessel: "idem-shared-pn-0001",
+        mandantId: "m-alpha",
+        mandatReferenz: "CENTRIC-SEPA-0001",
+        rechnungsNummer: "re-2027-001",
+        betragCent: 19900,
+        versandDatum: "2026-12-22",
+        faelligkeitsDatum: "2027-01-05",
+        jetztIso: JETZT,
+      }).code).toBe(SEPA_FEHLERCODES.IDEMPOTENZ_KONFLIKT);
     });
   });
 });
