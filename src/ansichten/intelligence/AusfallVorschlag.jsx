@@ -90,7 +90,7 @@ function Wege({ liste }) {
       <h5>{AUSFALL_TEXTE.wege}</h5>
       <ol>
         {wege.map((w, i) => (
-          <li key={i}>{WEG_TEXTE[w.weg] || AUSFALL_TEXTE.tausch}{w.vorgemerkt === true ? ` (${AUSFALL_TEXTE.vorgemerkt})` : ""}: {w.schritte.map((st) => `${text(st && st.name)} ${AUSFALL_TEXTE.uebernimmt} ${text(st && st.uebernimmt && st.uebernimmt.kurz)}${zeit(st && st.uebernimmt)}`).join(`, ${AUSFALL_TEXTE.dann} `)}</li>))}
+          <li key={i}>{Object.hasOwn(WEG_TEXTE, w.weg) ? WEG_TEXTE[w.weg] : "Möglichkeit"}{w.vorgemerkt === true ? ` (${AUSFALL_TEXTE.vorgemerkt})` : ""}: {w.schritte.map((st) => `${text(st && st.name)} ${AUSFALL_TEXTE.uebernimmt} ${text(st && st.uebernimmt && st.uebernimmt.kurz)}${zeit(st && st.uebernimmt)}`).join(`, ${AUSFALL_TEXTE.dann} `)}{w.offeneLuecke && w.offeneLuecke.art === "rufbereitschaft" ? " (Lücke in der Rufbereitschaft)" : ""}{w.weg === "mehrarbeit" ? " (nur mit Zustimmung und Mitbestimmung)" : ""}</li>))}
       </ol>
     </div>);
 }

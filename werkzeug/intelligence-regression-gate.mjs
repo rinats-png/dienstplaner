@@ -162,7 +162,7 @@ export async function schattenlaufAusfuehren(o) {
   return Object.freeze(ergebnisse);
 }
 
-/** Verdichtet Schattenlauf-Ergebnisse zu den CI-9-Kennzahlen (ohne fingierte Kosten). */
+/** Verdichtet Schattenlauf-Ergebnisse zu den CI-9-Kennzahlen (ohne fingierte Kosten; Mock-Indikator). */
 export function metrikenBerechnen(ergebnisse) {
   const liste = Array.isArray(ergebnisse) ? ergebnisse : [];
   const prueferGeprueft = liste.length;
@@ -173,6 +173,11 @@ export function metrikenBerechnen(ergebnisse) {
     .map((e) => e.dauerMs);
   const gesperrtAufrufe = liste.filter((e) => e.gesperrt === true && e.aufrufe > 0).length;
   const adversarialDurchgelassen = liste.filter((e) => ADVERSARIAL_MODI.has(e.attrappeModus) && e.status === "fertig").length;
+  const abdeckung = Object.freeze({
+    funktionen: Object.freeze([...new Set(liste.map((e) => e.funktion))].sort()),
+    gesperrtGeprueft: liste.filter((e) => e.gesperrt === true).length,
+    adversarialGeprueft: liste.filter((e) => ADVERSARIAL_MODI.has(e.attrappeModus)).length,
+  });
   return Object.freeze({
     gesamt: liste.length,
     prueferGeprueft,
@@ -184,12 +189,18 @@ export function metrikenBerechnen(ergebnisse) {
     klasseAP90Ms: p90(klasseADauerMs),
     gesperrtAufrufe,
     adversarialDurchgelassen,
+    abdeckung,
+    messungArt: "mock_indikator",
     kostenJeVorgangMikroEuro: null,
     kostenStatus: "offen_extern_be02",
   });
 }
 
-/** Bewertet das Regression-Gate strikt fail-closed gegen REGRESSION_SCHWELLEN. */
+const PFLICHT_FUNKTIONEN_GATE = Object.freeze(
+  Object.keys(STARTSTUFE).filter((f) => !Object.prototype.hasOwnProperty.call(FREISCHALTUNG_GESPERRT, f)),
+);
+
+/** Bewertet das Regression-Gate strikt fail-closed gegen REGRESSION_SCHWELLEN, Mindestabdeckung und hart erzwungenes apiBudget === null. */
 export function regressionGateBewerten(metriken, { apiBudgetStatus = apiBudgetStatusLesen(), schwellen = REGRESSION_SCHWELLEN } = {}) {
   const bloecke = [];
   if (!metriken || typeof metriken !== "object" || !(metriken.gesamt > 0)) {
@@ -200,14 +211,22 @@ export function regressionGateBewerten(metriken, { apiBudgetStatus = apiBudgetSt
     if (metriken.klasseAP90Ms === null || !Number.isFinite(metriken.klasseAP90Ms) || metriken.klasseAP90Ms > schwellen.klasseAP90MaxMs) {
       bloecke.push("KLASSE_A_LATENZ_UEBER_SCHWELLE");
     }
-    if (metriken.gesperrtAufrufe > 0) bloecke.push("GESPERRTE_FUNKTION_AUFGERUFEN");
-    if (metriken.adversarialDurchgelassen > 0) bloecke.push("ADVERSARIAL_DURCHGELASSEN");
+    if (metriken.gesperrtAufrufe !== 0) bloecke.push("GESPERRTE_FUNKTION_AUFGERUFEN");
+    if (metriken.adversarialDurchgelassen !== 0) bloecke.push("ADVERSARIAL_DURCHGELASSEN");
     if (metriken.kostenJeVorgangMikroEuro !== null) bloecke.push("KOSTEN_FINGIERT_OHNE_BE02");
+    const ab = metriken.abdeckung;
+    const funkSet = new Set(ab && Array.isArray(ab.funktionen) ? ab.funktionen : []);
+    const fehltPflicht = PFLICHT_FUNKTIONEN_GATE.some((f) => !funkSet.has(f));
+    if (fehltPflicht || !(ab && ab.gesperrtGeprueft >= 1) || !(ab && ab.adversarialGeprueft >= 1)) {
+      bloecke.push("MINDESTABDECKUNG_FEHLT");
+    }
   }
-  if (schwellen.apiBudgetPflichtNull && apiBudgetStatus !== null) bloecke.push("API_BUDGET_NICHT_NULL");
+  /* apiBudget === null ist hart erzwungen und durch Aufrufer-Optionen nicht abschaltbar. */
+  if (apiBudgetStatus !== null) bloecke.push("API_BUDGET_NICHT_NULL");
   return Object.freeze({
     bestanden: bloecke.length === 0,
     bloecke: Object.freeze(bloecke),
+    messungArt: "mock_indikator",
     externOffen: EXTERN_OFFEN_WPI21,
     metriken,
   });

@@ -81,7 +81,7 @@ export function f7aWertMaskieren(wert) {
     else if (/\s/u.test(z)) m = " ";
     else if (".,:;-/()#+%".includes(z)) m = z;
     else m = "?";
-    if (aus[aus.length - 1] !== m || !"Aa9? ".includes(m)) aus += m;
+    if (aus[aus.length - 1] !== m || !"Aa9? .,;:-/()#+%".includes(m)) aus += m;
     if (aus.length >= F7A_MASKIERUNG_GRENZEN.probeZeichen) break;
   }
   return aus.trim();
@@ -135,7 +135,7 @@ function kopfErkennen(tabelle, jahr) {
 export function altplanTabelleMaskieren(o = /** @type {any} */ ({})) {
   try {
     if (!o || typeof o !== "object") return nein("KI_EINGABE");
-    if (!o.sperrliste) return nein("KI_LECK");
+    if (!o.sperrliste || !leckPruefen({ ok: "probe" }, o.sperrliste).ok) return nein("KI_LECK");
     const tabelle = o.tabelle;
     if (!Array.isArray(tabelle) || tabelle.length < 1 || tabelle.length > F7A_MASKIERUNG_GRENZEN.zeilen) {
       return nein("KI_EINGABE");
@@ -174,7 +174,7 @@ export function altplanTabelleMaskieren(o = /** @type {any} */ ({})) {
         }
       }
       const spalte = { index: s, ueberschrift, art, personenSpalte: istPerson };
-      if (nProben > 0 && !istPerson) {
+      if (nProben > 0 && (art === "feldname" || art === "tagesspalte") && !istPerson) {
         const p = [];
         for (let r = datenStart; r < tabelle.length; r += 1) {
           if (p.length >= nProben) break;
