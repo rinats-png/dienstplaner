@@ -50,6 +50,7 @@ import { ohneP2027W1Start } from "./p2027-w1-start-nachtrag.mjs";   // P2027-W1:
 import { ohneW73Nachtrag } from "./w73-nachtrag.mjs";   // W73: Landmarks, h1, value={m.id}, 320px-Schutz, Leerzustand in anmeldung.jsx
 import { ohneW19PinFixes } from "./w19-pin-fixes-nachtrag.mjs";   // W19-PIN-FIXES: Fußlink Betreiberkonsole nur außerhalb des Betreibermodus
 import { ohneW20bCrystalD1 } from "./w20b-crystal-d1-nachtrag.mjs";   // W20B-CRYSTAL-D1: ZBtn:disabled in betreiber-2fa.jsx auf neutrale Crystal-Tokens
+import { ohneWOp53Wp40A11y } from "./w-op-53-wp40-a11y-nachtrag.mjs";   // W-OP-53: WP-40 B6 Zugänge-Gruppe in main.jsx
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -481,7 +482,7 @@ function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORD
   const stellen = tabelle[datei] || [];
   let i = 0;
   if (datei === MARKE) return { text: lies(datei), ersetzt: 0 };
-  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, ohneFb518(datei, ohneS2423A11y(datei, ohneCr12LegacyCss(datei, ohneCr04Login(datei, ohneWCrystalB(datei, ohneVisFix1(datei, ohneW19PinFixes(datei, ohneW20bCrystalD1(datei, lies(datei))))))))))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
+  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, ohneFb518(datei, ohneS2423A11y(datei, ohneCr12LegacyCss(datei, ohneCr04Login(datei, ohneWCrystalB(datei, ohneVisFix1(datei, ohneW19PinFixes(datei, ohneW20bCrystalD1(datei, ohneWOp53Wp40A11y(datei, lies(datei)))))))))))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
       return a && b && a.stufe === oben && b.stufe === unten ? `borderRadius: "0 ${a.alt}px ${b.alt}px 0"` : m;
@@ -603,7 +604,7 @@ describe("V4-3b Einstieg: Messung", () => {
        autoCapitalize, inputMode, role, aria-*, placeholder, disabled, required, pattern, maxLength, minLength,
        tabIndex, onSubmit, onKeyDown), auf der Basis b9ab081a mit git show gemessen und hier fest eingetragen. */
     for (const [d, [n, summe]] of Object.entries(ATTRIBUTE_BASIS)) {
-      const a = attributeIn(ohneImeNachtrag(d, ohneZugangstoer(d, ohneW7bVerlustweg(d, ohneW70Nachtrag(d, ohneW73Nachtrag(d, ohneFb518(d, ohneW19PinFixes(d, ohneW20bCrystalD1(d, lies(d))))))))));   // IME-sicheres Enter (W3), W7-B-, W70-, W73-, FB5-18-, W19- und W20B-Nachtrag genau einmal zurück
+      const a = attributeIn(ohneImeNachtrag(d, ohneZugangstoer(d, ohneW7bVerlustweg(d, ohneW70Nachtrag(d, ohneW73Nachtrag(d, ohneFb518(d, ohneW19PinFixes(d, ohneW20bCrystalD1(d, ohneWOp53Wp40A11y(d, lies(d)))))))))));   // IME-sicheres Enter (W3), W7-B-, W70-, W73-, FB5-18-, W19-, W20B- und W-OP-53-Nachtrag genau einmal zurück
       expect(a, d).toHaveLength(n);
       expect(sha256(JSON.stringify(a)), `${d}: Attribute gleich der Basis`).toBe(summe);
     }

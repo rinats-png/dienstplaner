@@ -12,7 +12,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { verdecktDurchFest, verdecktAnteil, fehlerAmFormular, zulaessigerRollbereich } from "./browser/wcag-kern.mjs";
 import { zielgroessenBefunde, reflowOk, fehlertextOk } from "./browser/abnahme-kern.mjs";
-import { Field, Inp, Planzelle } from "../src/ui/bausteine.jsx";
+import { Field, Feldfehler, Inp, Planzelle, Seg } from "../src/ui/bausteine.jsx";
 import { Fehlerband } from "../src/gestalt/ansichten.jsx";
 
 const LIES = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -284,6 +284,77 @@ describe("WP-40 1.4.10 bei 320 px: Überschrift bricht zu lange Wörter, Browser
     expect(spec).toContain("2.4.11");
     expect(spec).toMatch(/dok\.scrollWidth - vw/);
     expect(spec).toContain('closest(".seitenleiste")');
+  });
+});
+
+describe("WP-40 B4/B5/B6: Feldfehler/Field, Seg-Gruppe und Zugänge-Gruppe", () => {
+  it("B4: Feldfehler übernimmt optionale id ohne leeres id-Attribut", () => {
+    const mit = renderToStaticMarkup(h(Feldfehler, { id: "f-1", text: "Pflichtfeld fehlt." }));
+    expect(mit).toContain('id="f-1"');
+    expect(mit).toContain('role="alert"');
+    const ohne = renderToStaticMarkup(h(Feldfehler, { text: "Pflichtfeld fehlt." }));
+    expect(ohne).not.toContain("id=");
+    expect(renderToStaticMarkup(h(Feldfehler, { id: "f-1", text: "" }))).toBe("");
+  });
+
+  it("B4: Field verknüpft fehler per stabiler useId-id mit aria-describedby und aria-invalid", () => {
+    const html = renderToStaticMarkup(h(Field, { label: "Bis", hint: "Letzter Tag", fehler: "Bitte Zeitraum prüfen." },
+      h(Inp, { type: "date", "aria-describedby": "extern-1" })));
+    const alertId = html.match(/<div id="([^"]+)" role="alert"/);
+    const input = html.match(/<input[^>]*>/);
+    expect(alertId).not.toBeNull();
+    expect(input).not.toBeNull();
+    expect(input[0]).toContain('aria-invalid="true"');
+    const desc = input[0].match(/aria-describedby="([^"]*)"/)?.[1].split(/\s+/) || [];
+    expect(desc).toContain("extern-1");
+    expect(desc).toContain(alertId[1]);
+    expect(desc.length).toBe(3);
+    expect(fehlerAmFormular([{ id: alertId[1], text: "Bitte Zeitraum prüfen." }],
+      [{ beschreibt: desc.join(" "), ungueltig: true }])).toEqual({ ok: true, art: "ok" });
+  });
+
+  it("B4: Field ohne fehler setzt weder aria-invalid noch alert und erhält aria-invalid vom Kind", () => {
+    const leer = renderToStaticMarkup(h(Field, { label: "Name" }, h(Inp, {})));
+    expect(leer).not.toContain("aria-invalid=");
+    expect(leer).not.toContain('role="alert"');
+    const kind = renderToStaticMarkup(h(Field, { label: "Name" }, h(Inp, { "aria-invalid": "true" })));
+    expect(kind).toContain('aria-invalid="true"');
+    expect(kind).not.toContain('role="alert"');
+  });
+
+  it("B5: Seg mit gruppe=true rendert role=group + aria-pressed statt tablist/tab; Standard bleibt tablist", () => {
+    const gruppeHtml = renderToStaticMarkup(h(Seg, {
+      value: "b",
+      onChange: () => {},
+      gruppe: true,
+      label: "Ansicht wählen",
+      panelId: "panel-x",
+      options: [{ id: "a", label: "A" }, { id: "b", label: "B", controls: "panel-b" }],
+    }));
+    expect(gruppeHtml).toContain('<div class="seg" role="group" aria-label="Ansicht wählen">');
+    expect(gruppeHtml).toContain('aria-pressed="false"');
+    expect(gruppeHtml).toContain('aria-pressed="true"');
+    expect(gruppeHtml).not.toContain('role="tab"');
+    expect(gruppeHtml).not.toContain("aria-selected");
+    expect(gruppeHtml).not.toContain("aria-controls");
+    expect(gruppeHtml).not.toContain('tabindex="-1"');
+
+    const standardHtml = renderToStaticMarkup(h(Seg, {
+      value: "b",
+      onChange: () => {},
+      options: [{ id: "a", label: "A" }, { id: "b", label: "B" }],
+    }));
+    expect(standardHtml).toContain('<div class="seg" role="tablist">');
+    expect(standardHtml).toContain('role="tab"');
+    expect(standardHtml).toContain('aria-selected="true"');
+  });
+
+  it("B6: main.jsx „Welche Zugänge brauchst du?“ ist role=group mit aria-labelledby und aria-describedby", () => {
+    const main = LIES("src/main.jsx");
+    expect(main).toContain('<div id="zugaenge-titel"');
+    expect(main).toContain('<div id="zugaenge-hinweis"');
+    expect(main).toContain('role="group" aria-labelledby="zugaenge-titel" aria-describedby="zugaenge-hinweis"');
+    expect(main).not.toMatch(/<label[^>]*>Welche Zugänge brauchst du\?<\/label>/);
   });
 });
 
