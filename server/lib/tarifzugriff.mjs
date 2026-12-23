@@ -41,6 +41,7 @@ import {
   datumGueltig,
   funktionErlaubtFuerBetrieb,
   istPrioritySupportId,
+  normalisiereTarifSchluessel,
   overrideImZeitraum,
   paketIstGekuendigt,
   preisversion,
@@ -64,7 +65,7 @@ export const TARIF_FEHLERCODES = Object.freeze({
   INTELLIGENCE_NICHT_GEBUCHT: "INTELLIGENCE_NICHT_GEBUCHT",
 });
 
-/** Sicherheits-, Identitäts- und Prototypschlüssel, die ein Override niemals beeinflussen darf. */
+/** Sicherheits-, Identitäts- und Prototypschlüssel, die ein Override niemals beeinflussen darf (normalisiert). */
 const VERBOTENE_OVERRIDE_SCHLUESSEL = new Set([
   "rolle", "rollen", "matrix", "sperreGesetz", "arbzg", "ruhezeit",
   "SELBSTBUCHUNG_FREIGEGEBEN", "buchungAktiv", "buchung_aktiv", "prioritySupportAktiv",
@@ -72,12 +73,12 @@ const VERBOTENE_OVERRIDE_SCHLUESSEL = new Set([
   "mandantId", "raum",
   "zweifaktor", "overrideDarfSicherheitUmgehen",
   "__proto__", "constructor", "prototype",
-]);
-const GESPERRTE_PRIORITY_FUNKTIONEN = Object.freeze(new Set([
-  "support:priority", "support.priority", "priority_support", "priority-support", "prioritysupport",
-]));
-const istGesperrtePriorityFunktion = (nr) => typeof nr === "string"
-  && (istPrioritySupportId(nr) || GESPERRTE_PRIORITY_FUNKTIONEN.has(nr.trim().toLowerCase()));
+].map(normalisiereTarifSchluessel));
+const istVerbotenerOverrideSchluessel = (k) => (typeof k === "string"
+  && (PROTOTYP_SCHLUESSEL.has(k)
+    || VERBOTENE_OVERRIDE_SCHLUESSEL.has(normalisiereTarifSchluessel(k))
+    || istPrioritySupportId(k)));
+const istGesperrtePriorityFunktion = (nr) => istPrioritySupportId(nr);
 const PROTOTYP_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
 
 /** Unbedingt freie DSGVO-, Art. 15–20-, Sicherheits- und Betriebsgrundfunktionen (Step 1). */
@@ -346,12 +347,12 @@ function overrideFlagPruefen(kundenOverride, stichtag, nr, e) {
   if (!istObjekt(fu)) return null;
 
   /* Sicherheits- und Identitätsschlüssel sowie gesperrter Priority-Support darf ein Override niemals setzen oder umgehen. */
-  if (VERBOTENE_OVERRIDE_SCHLUESSEL.has(nr) || istGesperrtePriorityFunktion(nr)) return null;
+  if (istVerbotenerOverrideSchluessel(nr)) return null;
 
   const kandidaten = [...new Set([nr, ...(e ? [e.nr, ...e.aliase] : [])])];
   let hatTrue = false;
   for (const k of kandidaten) {
-    if (VERBOTENE_OVERRIDE_SCHLUESSEL.has(k) || istGesperrtePriorityFunktion(k) || !Object.hasOwn(fu, k)) continue;
+    if (istVerbotenerOverrideSchluessel(k) || !Object.hasOwn(fu, k)) continue;
     const val = fu[k];
     if (val === false) return false; // fail-closed: false gewinnt immer über alle Aliase
     if (val === true) hatTrue = true;

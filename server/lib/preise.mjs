@@ -48,8 +48,21 @@ const HISTORISCHE_PREISVERSIONEN = new Set([ALTE_PREISVERSION, PREISVERSION_1203
 /** Prüft, ob eine Preisversion historisch/unveränderlich eingefroren ist (`2026-12-19` und älter). */
 export const istHistorischePreisversion = (versionId) => HISTORISCHE_PREISVERSIONEN.has(versionId);
 
-/** Erkennt Priority-Support-IDs case- und whitespace-unabhängig (fail-closed Gate gem. § 19 / D-10). */
-export const istPrioritySupportId = (id) => typeof id === "string" && id.trim().toLowerCase() === "priority";
+const normalizeSupportSchluessel = (id) => (typeof id === "string"
+  ? id.toLowerCase().replace(/[\s\u200b-\u200d\ufeff:._-]+/g, "")
+  : "");
+
+const GESPERRTE_PRIORITY_NORMALISIERT = Object.freeze(new Set([
+  "priority",
+  "prioritysupport",
+  "supportpriority",
+]));
+
+/** Normalisiert Schlüssel case-, whitespace- und trennerunabhängig (gemeinsam genutzt von preise.mjs & tarifzugriff.mjs). */
+export const normalisiereTarifSchluessel = normalizeSupportSchluessel;
+
+/** Erkennt Priority-Support-IDs und -Aliase case-, whitespace- und trennerunabhängig (fail-closed Gate gem. § 19 / D-10). */
+export const istPrioritySupportId = (id) => GESPERRTE_PRIORITY_NORMALISIERT.has(normalizeSupportSchluessel(id));
 
 /** Liefert den schreibgeschützten Priority-Support-Status einer Preisversion (immer `aktiv: false`, `buchung_aktiv: false`; null falls nicht definiert). */
 export function prioritySupportStatus(versionId = AKTUELLE_PREISVERSION) {

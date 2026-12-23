@@ -121,6 +121,14 @@ function paketLabel(id) {
   return String(id || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+function zahlOderUndef(roh, ganz = false) {
+  const txt = String(roh ?? "").trim();
+  if (txt === "") return undefined;
+  const n = Number(txt);
+  if (!Number.isFinite(n)) return undefined;
+  return ganz ? Math.round(n) : n;
+}
+
 /**
  * Zentrale Kaufmännisch-Hub-Komponente mit allen 13 Bereichen nach § 24.
  * Bestehende Großkunden-Tabs & Angebotskonfigurator werden nahtlos eingehängt.
@@ -334,6 +342,14 @@ export function KaufmaennischKonsole({
       if (neueVersionBis && neueVersionBis < neueVersionAb) {
         return fehlerNeu(new Error("Gültig bis darf nicht vor Gültig ab liegen."));
       }
+      if (datenSenden && datenSenden.rabatte && datenSenden.rabatte.pilot !== undefined && datenSenden.rabatte.pilot !== null) {
+        const p = datenSenden.rabatte.pilot;
+        if (typeof p !== "object" || Array.isArray(p)
+          || typeof p.prozent !== "number" || !Number.isFinite(p.prozent) || p.prozent < 0 || p.prozent > 100
+          || !Number.isInteger(p.monate) || p.monate < 1 || p.monate > 120) {
+          return fehlerNeu(new Error("Pilotrabatt erfordert Prozent (0–100) und Monate (1–120)."));
+        }
+      }
       if (bearbeiteVersionId) {
         await SP.preisverwaltungEntwurfAktualisieren({
           versionId: bearbeiteVersionId,
@@ -389,6 +405,35 @@ export function KaufmaennischKonsole({
       meldungNeu(`Version ${versionId} ist jetzt „${res.status}“ (ab ${fDatum(res.gueltigAb)}). Bestehende Verträge bleiben unverändert.`);
       await laden();
     } catch (e) { fehlerNeu(e); }
+  };
+
+  const hatPilot = Boolean(entwurfDaten.rabatte && entwurfDaten.rabatte.pilot && typeof entwurfDaten.rabatte.pilot === "object");
+  const setzeEntwurfZahl = (bereichKey, feld, roh, ganz = false) => {
+    const wert = zahlOderUndef(roh, ganz);
+    setEntwurfDaten((prev) => {
+      if (!bereichKey) {
+        const neu = { ...prev };
+        if (wert === undefined) delete neu[feld];
+        else neu[feld] = wert;
+        return neu;
+      }
+      const alt = prev[bereichKey] && typeof prev[bereichKey] === "object" ? prev[bereichKey] : {};
+      const neuBereich = { ...alt };
+      if (wert === undefined) delete neuBereich[feld];
+      else neuBereich[feld] = wert;
+      return { ...prev, [bereichKey]: neuBereich };
+    });
+  };
+  const setzePilotZahl = (feld, roh, ganz = false) => {
+    const wert = zahlOderUndef(roh, ganz);
+    setEntwurfDaten((prev) => {
+      const altPilot = prev.rabatte && prev.rabatte.pilot && typeof prev.rabatte.pilot === "object" ? prev.rabatte.pilot : null;
+      if (!altPilot) return prev;
+      const neuPilot = { ...altPilot };
+      if (wert === undefined) delete neuPilot[feld];
+      else neuPilot[feld] = wert;
+      return { ...prev, rabatte: { ...(prev.rabatte || {}), pilot: neuPilot } };
+    });
   };
 
   const setOvFeld = (k, val) => setOvFelder((prev) => ({ ...prev, [k]: val }));
@@ -1042,7 +1087,7 @@ export function KaufmaennischKonsole({
                           min={0}
                           step="0.01"
                           value={entwurfDaten.inklusivAnrechnung ?? ""}
-                          onChange={(e) => setEntwurfDaten((prev) => ({ ...prev, inklusivAnrechnung: Number(e.target.value) }))}
+                          onChange={(e) => setzeEntwurfZahl(null, "inklusivAnrechnung", e.target.value)}
                         />
                       </Field>
                       <Field label="Pilotrabatt (%)">
@@ -1050,8 +1095,9 @@ export function KaufmaennischKonsole({
                           type="number"
                           min={0}
                           max={100}
-                          value={entwurfDaten.rabatte?.pilot?.prozent ?? ""}
-                          onChange={(e) => setEntwurfDaten((prev) => ({ ...prev, rabatte: { ...(prev.rabatte || {}), pilot: { ...(prev.rabatte?.pilot || {}), prozent: Number(e.target.value) } } }))}
+                          disabled={!hatPilot}
+                          value={hatPilot ? (entwurfDaten.rabatte.pilot.prozent ?? "") : ""}
+                          onChange={(e) => setzePilotZahl("prozent", e.target.value)}
                         />
                       </Field>
                       <Field label="Pilotrabatt (Monate)">
@@ -1059,24 +1105,27 @@ export function KaufmaennischKonsole({
                           type="number"
                           min={1}
                           max={120}
-                          value={entwurfDaten.rabatte?.pilot?.monate ?? ""}
-                          onChange={(e) => setEntwurfDaten((prev) => ({ ...prev, rabatte: { ...(prev.rabatte || {}), pilot: { ...(prev.rabatte?.pilot || {}), monate: Math.round(Number(e.target.value)) } } }))}
+                          disabled={!hatPilot}
+                          value={hatPilot ? (entwurfDaten.rabatte.pilot.monate ?? "") : ""}
+                          onChange={(e) => setzePilotZahl("monate", e.target.value, true)}
                         />
                       </Field>
                       <Field label="Max. Pilotkunden">
                         <Inp
                           type="number"
                           min={0}
-                          value={entwurfDaten.rabatte?.pilot?.hoechstKunden ?? ""}
-                          onChange={(e) => setEntwurfDaten((prev) => ({ ...prev, rabatte: { ...(prev.rabatte || {}), pilot: { ...(prev.rabatte?.pilot || {}), hoechstKunden: Math.round(Number(e.target.value)) } } }))}
+                          disabled={!hatPilot}
+                          value={hatPilot ? (entwurfDaten.rabatte.pilot.hoechstKunden ?? "") : ""}
+                          onChange={(e) => setzePilotZahl("hoechstKunden", e.target.value, true)}
                         />
                       </Field>
                       <Field label="Pilot-Freitage">
                         <Inp
                           type="number"
                           min={0}
-                          value={entwurfDaten.rabatte?.pilot?.kostenloseTage ?? ""}
-                          onChange={(e) => setEntwurfDaten((prev) => ({ ...prev, rabatte: { ...(prev.rabatte || {}), pilot: { ...(prev.rabatte?.pilot || {}), kostenloseTage: Math.round(Number(e.target.value)) } } }))}
+                          disabled={!hatPilot}
+                          value={hatPilot ? (entwurfDaten.rabatte.pilot.kostenloseTage ?? "") : ""}
+                          onChange={(e) => setzePilotZahl("kostenloseTage", e.target.value, true)}
                         />
                       </Field>
                       <Field label="Testtage regulär">
@@ -1084,7 +1133,7 @@ export function KaufmaennischKonsole({
                           type="number"
                           min={0}
                           value={entwurfDaten.testbetrieb?.tage ?? ""}
-                          onChange={(e) => setEntwurfDaten((prev) => ({ ...prev, testbetrieb: { ...(prev.testbetrieb || {}), tage: Math.round(Number(e.target.value)) } }))}
+                          onChange={(e) => setzeEntwurfZahl("testbetrieb", "tage", e.target.value, true)}
                         />
                       </Field>
                       <Field label="Wachstumsschutz (Tage)">
@@ -1092,7 +1141,7 @@ export function KaufmaennischKonsole({
                           type="number"
                           min={0}
                           value={entwurfDaten.wachstumsschutz?.tage ?? ""}
-                          onChange={(e) => setEntwurfDaten((prev) => ({ ...prev, wachstumsschutz: { ...(prev.wachstumsschutz || {}), tage: Math.round(Number(e.target.value)) } }))}
+                          onChange={(e) => setzeEntwurfZahl("wachstumsschutz", "tage", e.target.value, true)}
                         />
                       </Field>
                       <Field label="Wachstumsschutz-Toleranz (%)">
@@ -1101,7 +1150,7 @@ export function KaufmaennischKonsole({
                           min={0}
                           max={100}
                           value={entwurfDaten.wachstumsschutz?.toleranzProzent ?? ""}
-                          onChange={(e) => setEntwurfDaten((prev) => ({ ...prev, wachstumsschutz: { ...(prev.wachstumsschutz || {}), toleranzProzent: Number(e.target.value) } }))}
+                          onChange={(e) => setzeEntwurfZahl("wachstumsschutz", "toleranzProzent", e.target.value)}
                         />
                       </Field>
                     </div>

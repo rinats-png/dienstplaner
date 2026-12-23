@@ -9,13 +9,13 @@ import path from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
-  AKTUELLE_PREISVERSION,
   ALTE_PREISVERSION,
   PREISVERSIONEN,
   PREISVERSION_1203,
   PREISVERSION_1211,
   PREISVERSION_1219,
   PREISVERSION_2027,
+  aktivePreisversionId,
   istPrioritySupportId,
   preisCacheAktualisieren,
   preisCacheInvalidieren,
@@ -57,10 +57,27 @@ describe("B-03 / M22-NEW-D10: Priority-Support fail-closed & Bestandsschutz", ()
   });
 
   it("istPrioritySupportId und prioritySupportStatus bleiben fail-closed (aktiv: false, buchung_aktiv: false)", () => {
-    for (const id of ["priority", "Priority", "PRIORITY", " priority ", "\tPrIoRiTy\n"]) {
+    for (const id of [
+      "priority",
+      "Priority",
+      "PRIORITY",
+      " priority ",
+      "\tPrIoRiTy\n",
+      "priority_support",
+      "priority-support",
+      "prioritySupport",
+      "priority support",
+      "support:priority",
+      "support: priority",
+      "support_priority",
+      "support-priority",
+      "support.priority",
+      "supportPriority",
+      "SUPPORT: PRIORITY",
+    ]) {
       expect(istPrioritySupportId(id), String(id)).toBe(true);
     }
-    for (const id of ["standard", "premium", "", "   ", null, undefined, 123, "priority_extra"]) {
+    for (const id of ["standard", "premium", "", "   ", null, undefined, 123, "priority_extra", "priority_support_extra", "D10"]) {
       expect(istPrioritySupportId(id), String(id)).toBe(false);
     }
 
@@ -98,6 +115,13 @@ describe("B-03 / M22-NEW-D10: Priority-Support fail-closed & Bestandsschutz", ()
     const ungueltige = {
       "2027-prio-case": mitSupport((l) => l.map((s) => (s.id === "priority" ? { ...s, id: "Priority", aktiv: true } : s))),
       "2027-prio-ws": mitSupport((l) => l.map((s) => (s.id === "priority" ? { ...s, id: " priority ", aktiv: true } : s))),
+      "2027-prio-alias-us": mitSupport((l) => l.map((s) => (s.id === "priority" ? { ...s, id: "priority_support", aktiv: true } : s))),
+      "2027-prio-alias-colon": mitSupport((l) => l.map((s) => (s.id === "priority" ? { ...s, id: "support:priority", aktiv: true } : s))),
+      "2027-prio-alias-colon-ws": mitSupport((l) => l.map((s) => (s.id === "priority" ? { ...s, id: "support: priority", aktiv: true } : s))),
+      "2027-prio-alias-dash": mitSupport((l) => l.map((s) => (s.id === "priority" ? { ...s, id: "priority-support", aktiv: true } : s))),
+      "2027-prio-alias-camel": mitSupport((l) => l.map((s) => (s.id === "priority" ? { ...s, id: "prioritySupport", aktiv: true } : s))),
+      "2027-prio-alias-sup-us": mitSupport((l) => l.map((s) => (s.id === "priority" ? { ...s, id: "support_priority", aktiv: true } : s))),
+      "2027-prio-alias-sup-dash": mitSupport((l) => l.map((s) => (s.id === "priority" ? { ...s, id: "support-priority", aktiv: true } : s))),
       "2027-prio-undef": mitSupport((l) => l.map((s) => {
         if (s.id !== "priority") return s;
         const { aktiv: _weg, ...ohneAktiv } = s;
@@ -111,19 +135,20 @@ describe("B-03 / M22-NEW-D10: Priority-Support fail-closed & Bestandsschutz", ()
     const versionen = Object.fromEntries(
       Object.entries(ungueltige).map(([id, daten]) => [id, { status: "aktiv", gueltigAb: "2027-03-01", daten }]),
     );
-    preisCacheAktualisieren({ versionen, aktivVersionId: "2027-prio-case" });
+    preisCacheAktualisieren({ versionen, aktivVersionId: "2027-prio-alias-us" });
     expect(preisCacheStand().dynamischeIds).toEqual([]);
-    expect(AKTUELLE_PREISVERSION).toBe(PREISVERSION_2027);
+    expect(aktivePreisversionId()).toBe(PREISVERSION_2027);
 
-    const gueltig = mitSupport((l) => l.map((s) => (s.id === "priority" ? { ...s, id: "Priority", aktiv: false } : s)));
+    const gueltig = mitSupport((l) => l.map((s) => (s.id === "priority" ? { ...s, id: "priority_support", aktiv: false } : s)));
     preisCacheAktualisieren({
       versionen: { "2027-prio-ok": { status: "aktiv", gueltigAb: "2027-03-01", daten: gueltig } },
       aktivVersionId: "2027-prio-ok",
     });
     expect(preisCacheStand().dynamischeIds).toEqual(["2027-prio-ok"]);
+    expect(aktivePreisversionId()).toBe("2027-prio-ok");
     expect(prioritySupportStatus("2027-prio-ok")).toMatchObject({ aktiv: false, buchung_aktiv: false });
     expect(websitePreise("2027-prio-ok").support.liste.find((s) => istPrioritySupportId(s.id)).aktiv).toBe(false);
-    expect(preisRechnen("2027-prio-ok", { tarif: "basis", planer: 1, support: "Priority", override: { supportPreis: 349 } }).gesamt).toBe(89);
+    expect(preisRechnen("2027-prio-ok", { tarif: "basis", planer: 1, support: "priority_support", override: { supportPreis: 349 } }).gesamt).toBe(89);
   });
 
   it("preisRechnen bepreist Priority-Support nie und behandelt Premium-Support rabatt-/testphasenkonform", () => {
@@ -197,8 +222,12 @@ describe("B-03 / M22-NEW-D10: Priority-Support fail-closed & Bestandsschutz", ()
     });
     for (const key of [
       "support:priority",
+      "support: priority",
       "SUPPORT:PRIORITY",
+      "SUPPORT: PRIORITY",
       "support.priority",
+      "support_priority",
+      "support-priority",
       "priority_support",
       "priority-support",
       "prioritySupport",
@@ -221,6 +250,34 @@ describe("B-03 / M22-NEW-D10: Priority-Support fail-closed & Bestandsschutz", ()
       expect(res.status, key).toBe(403);
       expect(res.code, key).toBe(TARIF_FEHLERCODES.NICHT_ENTHALTEN);
       expect(res.grund, key).toMatch(/Priority-Support/i);
+    }
+
+    /* Case-/Whitespace-/Trenner-Varianten verbotener Override-Schlüssel dürfen nie HTTP 200 liefern */
+    for (const verboten of [
+      "buchung_aktiv",
+      "BUCHUNG_AKTIV",
+      "buchungAktiv",
+      "BUCHUNGAKTIV",
+      "buchung aktiv",
+      "prioritySupportAktiv",
+      "prioritysupportaktiv",
+      "PRIORITY_SUPPORT_AKTIV",
+    ]) {
+      const res = pruefeTarifZugriff({
+        betrieb: pilotBetrieb,
+        funktionsNr: verboten,
+        stichtag: "2027-02-01",
+        durchsetzung: "strikt",
+        kundenOverride: {
+          gueltigAb: "2027-01-01",
+          gueltigBis: "2027-12-31",
+          funktionsumfang: { [verboten]: true },
+        },
+      });
+      expect(res.erlaubt, verboten).toBe(false);
+      expect(res.blockiert, verboten).toBe(true);
+      expect(res.status, verboten).toBe(403);
+      expect(res.code, verboten).toBe(TARIF_FEHLERCODES.NICHT_ENTHALTEN);
     }
 
     /* Fachfunktion D10 (Einstellungen inkl. persönliche Wirkung) bleibt Basis-frei */
@@ -256,6 +313,10 @@ describe("B-03 / M22-NEW-S16: 43 Override-Felder & Konsole-Vollständigkeit", ()
     /* Designbestandsschutz: keine Hex-Farbliterale, kein individual-staffeln Import */
     expect(src).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(src).not.toMatch(/individual-staffeln\.mjs/);
+    /* Kein stilles Number("") -> 0 oder Erzeugen eines unvollständigen Pilot-Objekts */
+    expect(src).toContain("function zahlOderUndef(");
+    expect(src).toContain("if (!altPilot) return prev;");
+    expect(src).not.toContain("pilot: { ...(prev.rabatte?.pilot || {})");
   });
 
   it("rendert Support-Gate, 43-Felder-Badge, rabattGueltigBis, Entwurfs-Parameter & dynamischen Jahresrabatt", () => {
