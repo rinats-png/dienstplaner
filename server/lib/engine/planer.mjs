@@ -922,6 +922,29 @@ export function planeVorschlag(m, ym, opt = {}) {
       ctx.konten.set(p.id, (ist - soll) * fk + vor);
     }
     { const w = [...ctx.konten.values()].filter((x) => x !== null).sort((a, b) => a - b); ctx.median = w.length ? w[Math.floor(w.length / 2)] : 0; }
+    /* PR #809 (abschnittsweise Planung): Nur Stunden, die über Abweichungen des Monats (etwa aus einem übernommenen früheren Abschnitt oder
+       einem früheren Vorschlag) über Soll und Grundzyklus hinausgehen, zählen gegen die Monats-Mehrarbeit — reguläre Zyklusstunden über dem
+       Soll (z. B. 31-Tage-Monat) kürzen `ueber` nie. Ohne Abweichungen im Monat wird `mOhneAbw` gar nicht erzeugt. */
+    const abwBasis = m.abweichungen && typeof m.abweichungen === "object" ? m.abweichungen : {};
+    const abwPersonen = new Set();
+    for (const k of Object.keys(abwBasis)) {
+      const sep = k.lastIndexOf("|");
+      if (sep <= 0 || k.length - sep !== 11 || k.slice(sep + 1, sep + 8) !== ym) continue;
+      const v = abwBasis[k];
+      if (v && v !== "-") abwPersonen.add(k.slice(0, sep));
+    }
+    let mOhneAbw = null;
+    const mOhneAbwFuer = () => {
+      if (mOhneAbw) return mOhneAbw;
+      const kopie = {};
+      for (const k of Object.keys(abwBasis)) {
+        const sep = k.lastIndexOf("|");
+        if (sep > 0 && k.length - sep === 11 && k.slice(sep + 1, sep + 8) === ym) continue;
+        kopie[k] = abwBasis[k];
+      }
+      mOhneAbw = { ...m, abweichungen: kopie };
+      return mOhneAbw;
+    };
     for (const { p, soll, ist, anteil, konto } of werteP) {
       const vor = new Array(nTage);
       let da = 0;
@@ -929,10 +952,12 @@ export function planeVorschlag(m, ym, opt = {}) {
       const rest = Math.max(0, Math.min(soll - ist, soll * da / nTage));
       const bisSoll = Math.min(PLANER_GRENZE.maxProPerson, Math.floor(rest / mittel + 1e-9));
       let ueber = mehr <= 0 ? 0 : anteilMax > 0 ? Math.max(1, Math.round(mehr * anteil / anteilMax)) : mehr;
-      /* PR #809 (abschnittsweise Planung, globale Abhängigkeit über Abschnittsgrenzen): Die Mehrarbeit gilt je Monat. Was der Bestand des
-         Monats schon über dem Soll trägt (etwa aus einem übernommenen früheren Abschnitt oder einem früheren Vorschlag), zählt dagegen —
-         sonst bekäme jede Person mit jedem neuen Vorschlag die Mehrarbeit des Monats noch einmal. Nur eine Kürzung, nie eine Lockerung. */
-      if (ueber > 0 && ist > soll) ueber = Math.max(0, ueber - Math.ceil((ist - soll) / mittel - 1e-9));
+      if (ueber > 0 && ist > soll && abwPersonen.has(String(p.id))) {
+        let istBasis = ist;
+        try { istBasis = /** @type {any} */ (istStunden(mOhneAbwFuer(), p, ym)).gesamt; } catch { istBasis = ist; }
+        const ueberAusAbw = ist - Math.max(soll, Number.isFinite(istBasis) ? istBasis : ist);
+        if (ueberAusAbw > 0) ueber = Math.max(0, ueber - Math.ceil(ueberAusAbw / mittel - 1e-9));
+      }
       /* Ausgleichsgrenze des Stundenkontos (Kopf): nur so viel Mehrarbeit, wie das Konto am Monatsende unter der Grenze lässt. */
       if (kontoGrenze !== null && ueber > 0 && typeof konto === "number" && Number.isFinite(konto)) {
         const frei = kontoHart ? Math.max(0, diensteBisHart(grenzenKonto, konto, laengste) - bisSoll)

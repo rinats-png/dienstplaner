@@ -600,6 +600,8 @@ jobs:
         run: npm run pruefung:regeln
       - name: W66 Performance 499 MA
         run: npm run pruefung:w66-perf-499ma
+      - name: PR #809 Abschnittsplanung (> 2.000 Einteilungen)
+        run: npm run pruefung:pr809-abschnittsplanung
       - name: W68 QA-Testausgang-Karte
         run: npm run pruefung:w68-qa-testausgang-karte
       - name: W6 Funktionale Abnahmenachweise (16 Master-Restlisten-IDs)

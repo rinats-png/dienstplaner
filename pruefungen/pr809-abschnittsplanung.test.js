@@ -150,11 +150,12 @@ describe("A. Kern: einheitenbündige, verlustfreie Abschnitte", () => {
     expect(voll75.teilvorschlag).toBeUndefined();
   });
 
-  it("Server: abschnittAus setzt die Felder immer ausdrücklich (auch partition.gekappt), nur Zahlen; Oberfläche: Text nie „vollständig“", () => {
-    expect(abschnittAus({ gesetzt: [1, 2] })).toEqual({ teilvorschlag: false, fortsetzungMoeglich: false, abschnitt: { einheitenGeplant: 1, einheitenGesamt: 1, einheitenOffen: 0, einteilungen: 2 } });
+  it("Server: abschnittAus lässt die drei Felder im vollständigen Lauf weg (abwärtskompatibel) und setzt sie bei Teilvorschlag (auch partition.gekappt), nur Zahlen; Oberfläche: Text nie „vollständig“", () => {
+    expect(abschnittAus({ gesetzt: [1, 2] })).toEqual({});
     expect(abschnittAus({ gesetzt: [], partition: { gekappt: true } })).toMatchObject({ teilvorschlag: true, fortsetzungMoeglich: true });
     expect(abschnittAus({ gesetzt: [1], teilvorschlag: true, fortsetzungMoeglich: true, abschnitt: { einheitenGeplant: 7, einheitenGesamt: 30, einheitenOffen: 99, einteilungen: "x", fremd: "y" } }))
       .toEqual({ teilvorschlag: true, fortsetzungMoeglich: true, abschnitt: { einheitenGeplant: 7, einheitenGesamt: 30, einheitenOffen: 23, einteilungen: 1 } });
+    expect(abschnittAnzeige({})).toBeNull();
     expect(abschnittAnzeige({ teilvorschlag: false })).toBeNull();
     const a = abschnittAnzeige({ teilvorschlag: true, fortsetzungMoeglich: true, eintraege: new Array(1895).fill({}), abschnitt: { einheitenGeplant: 7, einheitenGesamt: 30 } });
     expect(a).toMatchObject({ einheitenGeplant: 7, einheitenGesamt: 30, einheitenOffen: 23, einteilungen: 1895, fortsetzungMoeglich: true });
@@ -213,12 +214,18 @@ async function abschnittsweise(raum, token) {
     vi.setSystemTime(new Date(T0 + k * 60000));   // „neueste zuerst“ der Rücknahme-Liste ist dann eindeutig
     const v = await nachAuftrag((p, o) => anfrage(p, { ...o, methode: "GET" }), await anfrage("/api/planer-vorschlag", { rumpf: { ym: YM }, token }), token, { hoechstMs: 1800000 });
     expect([200, 201], v.roh).toContain(v.status);
-    expect(typeof v.teilvorschlag).toBe("boolean");
-    expect(typeof v.fortsetzungMoeglich).toBe("boolean");
-    expect(Object.keys(v.abschnitt).sort()).toEqual(["einheitenGeplant", "einheitenGesamt", "einheitenOffen", "einteilungen"]);
+    const tv = v.teilvorschlag === true;
+    if (tv) {
+      expect(typeof v.fortsetzungMoeglich).toBe("boolean");
+      expect(Object.keys(v.abschnitt).sort()).toEqual(["einheitenGeplant", "einheitenGesamt", "einheitenOffen", "einteilungen"]);
+      expect(v.abschnitt.einteilungen).toBe(v.eintraege.length);
+    } else {
+      expect(v.teilvorschlag).toBeUndefined();
+      expect(v.fortsetzungMoeglich).toBeUndefined();
+      expect(v.abschnitt).toBeUndefined();
+    }
     expect(v.eintraege.length).toBeLessThanOrEqual(UEBERNAHME_GRENZE.eintraege);
-    expect(v.abschnitt.einteilungen).toBe(v.eintraege.length);
-    const a = { k, eintraege: v.eintraege.length, teilvorschlag: v.teilvorschlag, abschnitt: v.abschnitt, abgelehnt: 0, uebernommen: 0, uebernahme: null };
+    const a = { k, eintraege: v.eintraege.length, teilvorschlag: tv, abschnitt: v.abschnitt || null, abgelehnt: 0, uebernommen: 0, uebernahme: null };
     abschnitte.push(a);
     if (!v.vorschlag) break;
     let auswahl = v.eintraege.map((e) => e.index);
@@ -245,7 +252,7 @@ async function abschnittsweise(raum, token) {
       expect(angewandt.has(schl(e)), `Doppelbelegung über Abschnitte: ${schl(e)}`).toBe(false);
       angewandt.set(schl(e), e.dienstId);
     }
-    if (!v.teilvorschlag) break;
+    if (!tv) break;
   }
   return { abschnitte, angewandt };
 }
@@ -270,9 +277,9 @@ describe("B. Ende zu Ende über den echten Handler", () => {
       expect(letzter.teilvorschlag, JSON.stringify(abschnitte)).toBe(false);
       expect(abschnitte.length).toBeGreaterThanOrEqual(mind);
       expect(abschnitte.filter((a) => a.uebernahme).length).toBeLessThanOrEqual(RUECKGAENGIG_GRENZE.saetze);
-      for (let i = 1; i < abschnitte.length; i++) if (abschnitte[i - 1].teilvorschlag)
+      for (let i = 1; i < abschnitte.length; i++) if (abschnitte[i - 1].teilvorschlag && abschnitte[i].abschnitt)
         expect(abschnitte[i].abschnitt.einheitenGeplant, "Fortschritt je Abschnitt").toBeGreaterThan(abschnitte[i - 1].abschnitt.einheitenGeplant);
-      expect(letzter.abschnitt.einheitenOffen).toBe(0);
+      expect(letzter.abschnitt).toBeNull();
       if (ma >= 150) expect(angewandt.size).toBeGreaterThan(UEBERNAHME_GRENZE.eintraege);   // wirklich mehr als eine Übernahme fasst
 
       /* Gespeichert, auch nach dem Neuladen (frisch gelesen und über GET /api/bestand). */
@@ -328,7 +335,7 @@ describe("B. Ende zu Ende über den echten Handler", () => {
       expect(zurueck.angeheftet).toEqual(vorher.angeheftet);
       expect((await anfrage("/api/planer-rueckgaengig-liste", { rumpf: { ym: YM }, token })).eintraege).toEqual([]);
       // Kennzahlen für den Bericht (nur Zahlen)
-      console.log(`[PR809-E2E] ${ma} MA: ${JSON.stringify({ abschnitte: abschnitte.map((a) => ({ k: a.k, n: a.eintraege, tv: a.teilvorschlag, geplant: a.abschnitt.einheitenGeplant, gesamt: a.abschnitt.einheitenGesamt, abgelehnt: a.abgelehnt, uebernommen: a.uebernommen })), gesamt: angewandt.size })}`);
+      console.log(`[PR809-E2E] ${ma} MA: ${JSON.stringify({ abschnitte: abschnitte.map((a) => ({ k: a.k, n: a.eintraege, tv: a.teilvorschlag, geplant: a.abschnitt ? a.abschnitt.einheitenGeplant : null, gesamt: a.abschnitt ? a.abschnitt.einheitenGesamt : null, abgelehnt: a.abgelehnt, uebernommen: a.uebernommen })), gesamt: angewandt.size })}`);
     });
   }
 });

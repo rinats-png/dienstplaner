@@ -21,21 +21,16 @@
    Bestätigung (Übernahme, Rücknahme) bekommt die Ergebnisüberschrift den Fokus, weil der Knopf mit der Bestätigung verschwindet.
    Monatswechsel: ein Ergebnis gilt nur für den Monat, in dem die Anfrage gestartet wurde (ymRef); es wird nie in einen anderen Monat
    geschrieben. Eine bestätigte Übernahme oder Rücknahme, die erst nach dem Wechsel antwortet, wird ehrlich als solche gemeldet.
-   Erfüllungsbericht (WP-I8): Die Antwort des Servers trägt zum Vorschlag einen Bericht (Zählwerte je Kategorie, offene Stellen mit Wo, Warum,
-   Wegen; src/lib/planer-bericht.js). Er steht über der Liste, gehört zum Vorschlag und wird mit ihm verworfen (auch beim Monatswechsel); ohne
-   Bericht steht der Grund da. „Erfüllt“ bei Gesetz, Muss und Soll heißt nur: keine Befunde in den vorgeschlagenen Einteilungen.
-   Abschnittsweise Planung (PR #809): Eine Übernahme nimmt höchstens 2.000 Einteilungen an. Braucht der Monat mehr, liefert der Server einen
-   Teilvorschlag (`teilvorschlag`, `abschnitt`): er steht unübersehbar als „Teilvorschlag – nicht vollständig“ mit Einteilungen und noch nicht
-   geplanten Einheiten über der Liste. Erst nach der ausdrücklich bestätigten Übernahme erscheint „Nächsten Abschnitt planen“ (ein neuer
-   Vorschlag auf dem übernommenen Stand, wieder einzeln prüfen und bestätigen; nie automatisch). Jeder Abschnitt ist eine eigene Übernahme mit
-   eigenem Rücknahme-Datensatz.
+   Erfüllungsbericht (WP-I8): Die Antwort trägt zum Vorschlag einen Bericht (Zählwerte, offene Stellen; src/lib/planer-bericht.js). Er steht über der Liste,
+   gehört zum Vorschlag und wird mit ihm verworfen (auch beim Monatswechsel); ohne Bericht steht der Grund da. „Erfüllt“ heißt: keine Befunde in den Einteilungen.
    ========================================================================== */
 import { useState, useMemo, useEffect, useRef } from "react";
 import { Card, Btn, Feldfehler } from "../ui/bausteine.jsx";
 import { fKurz, DOW } from "../lib/datum.js";
 import { dow } from "../regelwerk.js";
-import { planerRechte, planerZustand, vorschlagErstellenGrund, vorschlagZeilen, ablehnungen, unterbesetztAnzeige, andererMonatHinweis, planerLaufText, VORSCHLAG_SPRINGER_IN, abschnittAnzeige, ABSCHNITT_TEXTE } from "../lib/planer-oberflaeche.js";
+import { planerRechte, planerZustand, vorschlagErstellenGrund, vorschlagZeilen, ablehnungen, unterbesetztAnzeige, andererMonatHinweis, planerLaufText, VORSCHLAG_SPRINGER_IN } from "../lib/planer-oberflaeche.js";
 import { berichtAnzeige, BERICHT_TEXTE } from "../lib/planer-bericht.js";
+import { PlanerAbschnittHinweis, PlanerAbschnittFortsetzung, abschnittAusAntwort, abschnittVorschlagText, abschnittFortsetzungText } from "../komponenten/planer-abschnitt-hinweis.jsx";
 import * as SP from "../speicher.js";
 
 export const VORSCHLAG_TEXTE = Object.freeze({
@@ -156,15 +151,12 @@ function Erfuellungsbericht({ b }) {
  * `bericht`: null oder die Anzeigeform des Erfüllungsberichts (berichtAnzeige; gehört zum Vorschlag).
  * `ansageArt`: was die Ansage-Region gerade sagt ("vorschlag" | "geprueft" | "ergebnis" | "rueckPruefung" | "rueckErgebnis" | "status" | null);
  * `ergebnisRef` / `rueckRef`: Referenzen auf die Ergebnisüberschriften (Fokus nach der Bestätigung).
- * `abschnitt`: null oder abschnittAnzeige(...) zum angezeigten Vorschlag (Teilvorschlag, PR #809); `fortsetzung`: true, wenn nach der
- * bestätigten Übernahme eines Teilvorschlags „Nächsten Abschnitt planen“ angeboten wird (nie automatisch).
  */
 export function PlanerVorschlagAnsicht({ m, ym, offen = false, onOffen = () => {}, erstellenGrund = null, beschaeftigt = false,
   vorschlag = null, bericht = null, auswahl = [], geprueft = null, abgelehnt = [], ergebnis = null, rueckErgebnis = null,
   liste = { zustand: "laden", eintraege: [], text: "" }, rueck = null, status = null, ansageArt = null, ergebnisRef = null, rueckRef = null,
   onErstellen = () => {}, onToggle = () => {}, onAlle = () => {}, onKeine = () => {}, onPruefen = () => {}, onBestaetigen = () => {}, onVerwerfen = () => {},
-  onListeNeu = () => {}, onRueckPruefen = () => {}, onRueckBestaetigen = () => {}, onRueckAbbrechen = () => {}, lauf = null, onBerechnungAbbrechen = () => {},
-  abschnitt = null, fortsetzung = false, onNaechsterAbschnitt = () => {} }) {
+  onListeNeu = () => {}, onRueckPruefen = () => {}, onRueckBestaetigen = () => {}, onRueckAbbrechen = () => {}, lauf = null, onBerechnungAbbrechen = () => {} }) {
   const T = VORSCHLAG_TEXTE;
   const monat = `${ym.slice(5, 7)}/${ym.slice(0, 4)}`;
   const gewaehlt = new Set(auswahl);
@@ -178,7 +170,7 @@ export function PlanerVorschlagAnsicht({ m, ym, offen = false, onOffen = () => {
   const fristSatz = ergebnis && ergebnis.rueckgaengigBis ? `Zurücknehmen ist möglich bis ${datumLang(ergebnis.rueckgaengigBis)}.` : "";
   const rueckPSatz = rueck ? `${T.rueckPruefung}: ${einteilungen(rueck.anzahl)} werden auf den Stand vor der Übernahme zurückgesetzt. Bisher wurde nichts geändert.` : "";
   const rueckESatz = rueckErgebnis ? `${T.rueckErgebnisTitel}: ${einteilungen(rueckErgebnis.anzahl)}${zeitraumText(rueckErgebnis.zeitraum) ? ` (${zeitraumText(rueckErgebnis.zeitraum)})` : ""}.` : "";
-  const ansage = ({ vorschlag: `${abschnitt ? `${ABSCHNITT_TEXTE.titel}. ${abschnitt.text} ` : ""}${vorSatz} ${offenSatz}`, geprueft: gepSatz, ergebnis: `${fristSatz} ${mitteilung}${fortsetzung ? ` ${ABSCHNITT_TEXTE.naechsterHinweis}` : ""}`, status: status && status.ok ? status.text : "",
+  const ansage = ({ vorschlag: `${abschnittVorschlagText(vorschlag && vorschlag.abschnitt)}${vorSatz} ${offenSatz}`, geprueft: gepSatz, ergebnis: `${fristSatz} ${mitteilung}${abschnittFortsetzungText(ergebnis)}`, status: status && status.ok ? status.text : "",
     rueckPruefung: `${rueckPSatz} ${rueck ? besetzungSatz(rueck.unterbesetzt, m) : ""}`,
     rueckErgebnis: `Beschäftigte wurden dabei nicht benachrichtigt. ${rueckErgebnis ? besetzungSatz(rueckErgebnis.unterbesetzt, m) : ""}` })[ansageArt] || "";
   return (
@@ -196,12 +188,7 @@ export function PlanerVorschlagAnsicht({ m, ym, offen = false, onOffen = () => {
 
         {bericht && <Erfuellungsbericht b={bericht} />}
 
-        {vorschlag && <section aria-label={T.liste}>
-          {abschnitt && <div className="hinweisfeld warn" role="note" data-testid="planer-teilvorschlag">
-            <p><strong>{ABSCHNITT_TEXTE.titel}</strong></p>
-            <p>{abschnitt.text}</p>
-            <p>{ABSCHNITT_TEXTE.rueckgaengig}</p>
-          </div>}
+        {vorschlag && <section aria-label={T.liste}><PlanerAbschnittHinweis abschnitt={vorschlag.abschnitt} />
           <p><strong>{vorSatz}</strong>{" "}{offenSatz}</p>
           <p>{T.verfall}</p>
           <p><Btn size="sm" kind="quiet" disabled={beschaeftigt} onClick={onAlle}>{T.alle}</Btn>{" "}
@@ -231,11 +218,7 @@ export function PlanerVorschlagAnsicht({ m, ym, offen = false, onOffen = () => {
           <p>{fristSatz}</p>
           <p>{mitteilung}</p>
           {ergebnis.planFreigegeben === true && <p>{T.monatFreigegeben}</p>}
-          {ergebnis.verdraengt > 0 && <p>{T.verdraengt}</p>}
-          {fortsetzung && <div data-testid="planer-naechster-abschnitt">
-            <p className="hinweisfeld warn" role="note">{ABSCHNITT_TEXTE.naechsterHinweis}</p>
-            <Btn kind="primary" disabled={beschaeftigt || !!erstellenGrund} onClick={onNaechsterAbschnitt}>{ABSCHNITT_TEXTE.naechster}</Btn>
-          </div>}
+          {ergebnis.verdraengt > 0 && <p>{T.verdraengt}</p>}<PlanerAbschnittFortsetzung ergebnis={ergebnis} disabled={beschaeftigt || !!erstellenGrund} onNaechster={onErstellen} />
         </section>}
 
         {status && (status.ok ? <p>{status.text}</p> : <Feldfehler text={status.text} />)}
@@ -298,7 +281,6 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
   const [beschaeftigt, setBeschaeftigt] = useState(false);
   const [lauf, setLauf] = useState(null);   // Stand der Berechnung im Hintergrund (Text), nur während des Erstellens
   const [ansageArt, setAnsageArt] = useState(null);   // was die eine Ansage-Region gerade sagt
-  const [fortsetzung, setFortsetzung] = useState(false);   // PR #809: nach Übernahme eines Teilvorschlags „Nächsten Abschnitt planen“ anbieten
   const sperre = useRef(false);        // Mehrfachklick: steht vor dem ersten await, anders als der Zustand
   const zaehler = useRef(0);           // veraltete Antworten der Liste verwerfen
   const aktRef = useRef(akt);
@@ -315,7 +297,7 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
   /* Übernehmen und Zurücknehmen dürfen dieselben Rollen wie Anheften (Leitung, Planung, nie Demo; die Prüfung vergleicht beide Listen). */
   const zeigen = !!m && rechte.sehen && rechte.anheften && !!akt && typeof akt.planerVorschlagErzeugen === "function";
 
-  const alleZurueck = () => { setVorschlag(null); setAuswahl([]); setGeprueft(null); setAbgelehnt([]); setErgebnis(null); setRueckErgebnis(null); setRueck(null); setStatus(null); setAnsageArt(null); setFortsetzung(false);
+  const alleZurueck = () => { setVorschlag(null); setAuswahl([]); setGeprueft(null); setAbgelehnt([]); setErgebnis(null); setRueckErgebnis(null); setRueck(null); setStatus(null); setAnsageArt(null);
     setListe({ zustand: "laden", eintraege: [], text: "" }); };
   useEffect(() => { epoche.current += 1; alleZurueck(); return abbrechenHier; }, [ym]);   // ein Vorschlag gilt für genau einen Monat; Monatswechsel und Verlassen beenden die eigene Berechnung
   useEffect(() => { if (ergebnis && ergebnisKopf.current) ergebnisKopf.current.focus(); }, [ergebnis]);
@@ -335,7 +317,6 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
   useEffect(() => { if (zeigen && offen) ladeListe(ym); }, [zeigen, offen, ym]); // laden beim Öffnen und beim Monatswechsel
 
   const zeilen = useMemo(() => (vorschlag ? vorschlagZeilen(m, vorschlag.eintraege) : []), [vorschlag, m]);
-  const abschnitt = vorschlag ? vorschlag.abschnitt : null;
   const berichtRoh = vorschlag ? vorschlag.bericht : (status && status.bericht) || null;   // Bericht und Vorschlag haben dieselbe Lebensdauer
   const berichtModell = useMemo(() => (berichtRoh ? berichtAnzeige(berichtRoh.bericht, berichtRoh.grund, m, ym, vorschlag ? vorschlag.eintraege : null) : null), [berichtRoh, m, ym, vorschlag]);
   if (!zeigen) return null;
@@ -358,7 +339,7 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
   const planerAktion = () => aktRef.current;
 
   const erstellen = () => ausfuehren(async (monat, gilt) => {
-    setErgebnis(null); setRueckErgebnis(null); setGeprueft(null); setAbgelehnt([]); setRueck(null); setFortsetzung(false);
+    setErgebnis(null); setRueckErgebnis(null); setGeprueft(null); setAbgelehnt([]); setRueck(null);
     rechnetHier.current = true;
     let r;
     try { r = await planerAktion().planerVorschlagErzeugen(monat, { fortschritt: (f) => { if (gilt()) setLauf(planerLaufText(f)); } }); }
@@ -368,14 +349,13 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
     const d = r.daten;
     const n = Array.isArray(d.eintraege) ? d.eintraege.length : 0;
     const bericht = { bericht: d.bericht, grund: d.berichtGrund, erklaerung: d.erklaerung };   // gehört zu diesem Vorschlag und fällt mit ihm weg
-    const abschnittD = abschnittAnzeige(d);   // PR #809: Teilvorschlag ausdrücklich (nie still als vollständig)
     if (!d.vorschlag || n === 0) {
       setVorschlag(null); setAuswahl([]);
       setAnsageArt("status");
-      setStatus({ ok: true, text: `${abschnittD ? `${ABSCHNITT_TEXTE.titel}. ${abschnittD.text} ` : ""}${VORSCHLAG_TEXTE.keiner} ${Number.isInteger(d.offen) ? `${VORSCHLAG_TEXTE.offeneLuecken}: ${d.offen}.` : VORSCHLAG_TEXTE.offeneLueckenUnbekannt + "."}`, bericht });
+      setStatus({ ok: true, text: `${abschnittVorschlagText(abschnittAusAntwort(d))}${VORSCHLAG_TEXTE.keiner} ${Number.isInteger(d.offen) ? `${VORSCHLAG_TEXTE.offeneLuecken}: ${d.offen}.` : VORSCHLAG_TEXTE.offeneLueckenUnbekannt + "."}`, bericht });
       return;
     }
-    setVorschlag({ id: d.vorschlag, eintraege: d.eintraege, offen: Number.isInteger(d.offen) ? d.offen : null, bericht, abschnitt: abschnittD });
+    setVorschlag({ id: d.vorschlag, eintraege: d.eintraege, offen: Number.isInteger(d.offen) ? d.offen : null, bericht, abschnitt: abschnittAusAntwort(d) });
     setAuswahl([]); setAnsageArt("vorschlag");
   });
   const waehle = (neu) => { setAuswahl(neu); setGeprueft(null); setAbgelehnt([]); setStatus(null); setAnsageArt(null); };
@@ -397,9 +377,7 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
     if (r.ok) {
       const d = r.daten, mt = d.mitteilungen && typeof d.mitteilungen === "object" ? d.mitteilungen : {};
       setErgebnis({ anzahl: Number.isInteger(d.anzahl) ? d.anzahl : sortiert.length, zeitraum: d.zeitraum, rueckgaengigBis: typeof d.rueckgaengigBis === "string" ? d.rueckgaengigBis : null,
-        verdraengt: Number.isInteger(d.rueckgaengigVerdraengt) ? d.rueckgaengigVerdraengt : 0, versandt: mt.versandt, planFreigegeben: mt.planFreigegeben === true });
-      /* PR #809: nur nach der ausdrücklich bestätigten Übernahme eines Teilvorschlags den nächsten Abschnitt anbieten (ein Klick, nie automatisch). */
-      setFortsetzung(!!(vorschlag.abschnitt && vorschlag.abschnitt.fortsetzungMoeglich));
+        verdraengt: Number.isInteger(d.rueckgaengigVerdraengt) ? d.rueckgaengigVerdraengt : 0, versandt: mt.versandt, planFreigegeben: mt.planFreigegeben === true, fortsetzung: !!(vorschlag.abschnitt && vorschlag.abschnitt.fortsetzungMoeglich) });
       setVorschlag(null); setAuswahl([]); setGeprueft(null); setAbgelehnt([]); setRueckErgebnis(null); setAnsageArt("ergebnis");
     } else {
       if (r.code !== "schreiben-fehlgeschlagen") setGeprueft(null);   // nur nach „nichts geschrieben, später noch einmal“ bleibt die Prüfung stehen
@@ -424,7 +402,7 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
     if (r.ok) {
       const d = r.daten;
       setRueckErgebnis({ anzahl: Number.isInteger(d.anzahl) ? d.anzahl : rueck.anzahl, zeitraum: d.zeitraum, unterbesetzt: Object.hasOwn(d, "unterbesetzt") ? d.unterbesetzt : null });
-      setErgebnis(null); setFortsetzung(false); setAnsageArt("rueckErgebnis");
+      setErgebnis(null); setAnsageArt("rueckErgebnis");
     } else setStatus(statusAus(r));
     setRueck(null);
     await ladeListe(monat);
@@ -432,11 +410,10 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
 
   const z = planerZustand(m.einstellungen, { freigegeben });
   return <PlanerVorschlagAnsicht m={m} ym={ym} offen={offen} onOffen={() => setOffen((o) => !o)} erstellenGrund={vorschlagErstellenGrund(z)} beschaeftigt={beschaeftigt}
-    vorschlag={vorschlag ? { zeilen, offen: vorschlag.offen } : null} bericht={berichtModell && { ...berichtModell, erklaerung: berichtRoh.erklaerung }} auswahl={auswahl} geprueft={geprueft && geprueft.schluessel === schluessel ? geprueft : null}
+    vorschlag={vorschlag ? { zeilen, offen: vorschlag.offen, abschnitt: vorschlag.abschnitt } : null} bericht={berichtModell && { ...berichtModell, erklaerung: berichtRoh.erklaerung }} auswahl={auswahl} geprueft={geprueft && geprueft.schluessel === schluessel ? geprueft : null}
     abgelehnt={abgelehnt} ergebnis={ergebnis} rueckErgebnis={rueckErgebnis} liste={liste} rueck={rueck} status={status}
     ansageArt={ansageArt} ergebnisRef={ergebnisKopf} rueckRef={rueckKopf} lauf={lauf} onBerechnungAbbrechen={abbrechenHier}
     onErstellen={erstellen} onToggle={umschalten} onAlle={() => waehle(zeilen.map((x) => x.index))} onKeine={() => waehle([])} onPruefen={pruefen}
     onBestaetigen={bestaetigen} onVerwerfen={() => { setVorschlag(null); setAuswahl([]); setGeprueft(null); setAbgelehnt([]); setStatus(null); setAnsageArt(null); }}
-    onListeNeu={() => ladeListe(ym)} onRueckPruefen={rueckPruefen} onRueckBestaetigen={rueckBestaetigen} onRueckAbbrechen={() => setRueck(null)}
-    abschnitt={abschnitt} fortsetzung={fortsetzung && !!ergebnis} onNaechsterAbschnitt={erstellen} />;
+    onListeNeu={() => ladeListe(ym)} onRueckPruefen={rueckPruefen} onRueckBestaetigen={rueckBestaetigen} onRueckAbbrechen={() => setRueck(null)} />;
 }

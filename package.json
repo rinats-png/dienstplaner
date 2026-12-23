@@ -77,6 +77,7 @@
     "pruefung:pilot-seeds": "vitest run pruefungen/pilot-seeds.test.js",
     "pruefung:w62-qa-seed": "vitest run pruefungen/w62-qa-seed.test.js",
     "pruefung:w66-perf-499ma": "vitest run pruefungen/w66-perf-499ma.test.js",
+    "pruefung:pr809-abschnittsplanung": "vitest run pruefungen/pr809-abschnittsplanung.test.js",
     "pruefung:w67-perf-enterprise-start": "vitest run pruefungen/w67-perf-enterprise-start.test.js",
     "pruefung:wiederherstellen-ui": "vitest run pruefungen/wiederherstellen-ui.test.js pruefungen/betreiber-stoerungen.test.js pruefungen/konsole-durchgang-1213.test.js pruefungen/sicherung-anlegen-ui.test.js",
     "pruefung:sicherung-alarm": "vitest run pruefungen/sicherung-alarm.test.js pruefungen/sicherung-alarm-skripte.test.js pruefungen/sicherung-alarm-schluessel.test.js",

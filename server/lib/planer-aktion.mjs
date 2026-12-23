@@ -547,17 +547,19 @@ function vorschlagEintragen({ m, ym, jetztMs, heute, besitz, basis, entwurf = nu
 const zahl0 = (x) => (Number.isInteger(x) && x >= 0 ? x : 0);
 /**
  * Abschnittsweise Planung (PR #809): `teilvorschlag` (auch bei `partition.gekappt`), `fortsetzungMoeglich` und `abschnitt` (nur Zahlen).
- * Immer ausdrücklich gesetzt (false/false bei einem vollständigen Vorschlag), damit die Oberfläche nie Vollständigkeit vermutet.
+ * Nur bei einem echten Teilvorschlag (`teilvorschlag === true`) ausgegeben; im normalen Ein-Abschnitt-Lauf fehlen die drei Felder
+ * vollständig (100 % abwärtskompatibler API-Vertrag; fehlendes `teilvorschlag` heißt `false`).
  * @param {any} r Planergebnis
  */
 export function abschnittAus(r) {
   const teilvorschlag = !!r && (r.teilvorschlag === true || (istObjekt(r.partition) && r.partition.gekappt === true));
-  const fortsetzungMoeglich = teilvorschlag && r.fortsetzungMoeglich !== false;
+  if (!teilvorschlag) return {};
+  const fortsetzungMoeglich = r.fortsetzungMoeglich !== false;
   const a = istObjekt(r) && istObjekt(r.abschnitt) ? r.abschnitt : null;
   const anzahl = Array.isArray(r && r.gesetzt) ? r.gesetzt.length : 0;
   const einheitenGesamt = a ? zahl0(a.einheitenGesamt) : 1;
-  const einheitenGeplant = a ? Math.min(zahl0(a.einheitenGeplant), einheitenGesamt) : (teilvorschlag ? 0 : 1);
-  return { teilvorschlag, fortsetzungMoeglich,
+  const einheitenGeplant = a ? Math.min(zahl0(a.einheitenGeplant), einheitenGesamt) : 0;
+  return { teilvorschlag: true, fortsetzungMoeglich,
     abschnitt: { einheitenGeplant, einheitenGesamt, einheitenOffen: Math.max(0, einheitenGesamt - einheitenGeplant), einteilungen: anzahl } };
 }
 
