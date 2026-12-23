@@ -322,6 +322,8 @@ jobs:
         run: npm run pruefung:tarife
       - name: W73-W09 Backend-Performance & Parität
         run: npm run pruefung:w73-w09-backend-perf
+      - name: EGM-P1b Cold-Start-Preiscache (starten, zahlungsstatus, einrichtungszugriff)
+        run: npm run pruefung:egm-p1b-rest-routes
   vitest-5:
     runs-on: ubuntu-latest
     timeout-minutes: 15
