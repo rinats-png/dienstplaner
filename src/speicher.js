@@ -1646,7 +1646,7 @@ function jetztSchreiben(beimSchliessen) {
   }
   const lauf = vorher ? vorher.catch(() => {}).then(() => ausfuehren(beimSchliessen)) : ausfuehren(beimSchliessen);
   laufend = lauf;
-  lauf.finally(() => { if (laufend === lauf) laufend = null; });
+  lauf.finally(() => { if (laufend === lauf) laufend = null; }).catch(() => {});
   return lauf;
 }
 

@@ -13,8 +13,6 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -27,7 +25,6 @@ import { rechnungValidieren } from "../server/funktionen/zahlungsstatus.mjs";
 import { bestaetigungTag } from "../server/lib/aufbewahrung.mjs";
 import { VertragsdatenKarte, VertragsunterlagenKarte } from "../src/ansichten/lohnfreigabe-freigaben.jsx";
 
-const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const T0 = Date.UTC(2026, 11, 1, 8, 0, 0);
 const RAUM_REF = "raum-p2-0001";
 const BETRIEB_HASH = "c".repeat(32);
@@ -155,6 +152,32 @@ describe("1. ki-loeschkontrolle: fail-closed Uhrprüfung", () => {
     }
 
     const store = mkMemStore();
+    let fail = true;
+    const recoveryDienst = erzeugeKiLoeschkontrolle({
+      store,
+      jetzt: () => (fail ? NaN : T0),
+      zufallId: () => "p2-lk-rec-0001",
+    });
+    await expect(recoveryDienst.erfasseUebermittlung({
+      anbieter: "anbieter-a",
+      modell: "modell-1",
+      betriebHash: BETRIEB_HASH,
+      raumRef: RAUM_REF,
+      vorgangsRef: "vorgang-rec-fail",
+      enthaeltKlarnamen: false,
+    })).rejects.toMatchObject({ code: "KI_LK_UHR_UNGUELTIG" });
+    fail = false;
+    const nachFehler = await recoveryDienst.erfasseUebermittlung({
+      anbieter: "anbieter-a",
+      modell: "modell-1",
+      betriebHash: BETRIEB_HASH,
+      raumRef: RAUM_REF,
+      vorgangsRef: "vorgang-rec-ok",
+      enthaeltKlarnamen: false,
+    });
+    expect(nachFehler.id).toBe("p2-lk-rec-0001");
+    expect(await store.list({ prefix: "ki:lk:log:" })).toMatchObject({ blobs: [expect.anything()] });
+
     const defektDienst = erzeugeKiLoeschkontrolle({
       store,
       jetzt: () => { throw new Error("Uhr defekt"); },
@@ -393,10 +416,103 @@ describe("4. daten.mjs: Pilotnummern-Eindeutigkeit bei bestand-anlegen & !teilwe
     }
   });
 
-  it("wahrt !teilweg-Parität bei der Pilotnummernprüfung in daten.mjs", () => {
-    const quelle = readFileSync(path.join(WURZEL, "server/funktionen/daten.mjs"), "utf8");
-    expect(quelle).toContain('if (s.rolle === "betreiber" && !teilweg && !loeschweg && pilotNrGeaendert(jetzt ? jetzt.bestand : null, zuSchreiben))');
-    expect(quelle).toContain('const gesperrt = s.rolle === "betreiber" && !teilweg && !loeschweg && bestandHatPilotNr(bestand)');
+  it("verwehrt teilweg (betreiber 403, leitung preisgestaltung 422) und prüft Pilotnummern nur im Voll-PUT (Verhaltenstest)", async () => {
+    const vorher = process.env.CENTRIC_TEILSPEICHERUNG;
+    process.env.CENTRIC_TEILSPEICHERUNG = "true";
+    const api = async (pfad, { method = "GET", body, token = betreiberToken } = {}) => {
+      seq += 1;
+      const req = new Request(`http://${WIRT}/api/${pfad}`, {
+        method,
+        headers: {
+          host: WIRT,
+          origin: `http://${WIRT}`,
+          authorization: `Bearer ${token}`,
+          ...(method === "GET" ? {} : { "content-type": "application/json" }),
+          "x-forwarded-for": `10.89.${Math.floor(seq / 250) % 250}.${(seq % 250) + 1}`,
+        },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      });
+      const res = await daten(req);
+      const json = await res.json().catch(() => ({}));
+      return { status: res.status, ...json };
+    };
+    try {
+      const leitungToken = (await sitzungAnlegen({
+        bestand: RAUM_ALT, name: "Lena Leitung", rolle: "leitung", person: "l-m-alt", betrieb: 0, mandantId: "m-alt",
+      }, 24 * 3600 * 1000)).token;
+
+      const betreiberTeil = await api("bestand/teile", {
+        method: "POST",
+        token: betreiberToken,
+        body: { format: 1, epoche: "0".repeat(32), anfrage: "p2-teil-bt-0001" },
+      });
+      expect(betreiberTeil.status).toBe(403);
+      expect(betreiberTeil.code).toBe("TEILWEG_ROLLE");
+
+      const getLeitung = await api("bestand", { token: leitungToken });
+      expect(getLeitung.status).toBe(200);
+      expect(getLeitung.teile && typeof getLeitung.teile.epoche === "string").toBe(true);
+
+      const angriffTeil = await api("bestand/teile", {
+        method: "POST",
+        token: leitungToken,
+        body: {
+          format: 1,
+          epoche: getLeitung.teile.epoche,
+          anfrage: "p2-teil-pilot-0001",
+          kern: {
+            preisgestaltung: {
+              basis: "0".repeat(32),
+              wert: { pilotrabatt: { nummer: 9, seit: "2026-12-01" } },
+            },
+          },
+        },
+      });
+      expect(angriffTeil.status).toBe(422);
+      expect(angriffTeil.code).toBe("TEILE_UNGUELTIG");
+
+      await store.setJSON("kern:p2-kaputter-raum", { kaputt: true });
+      const getVorBenign = await api("bestand", { token: leitungToken });
+      const basisEin = getVorBenign.teile.versionen["kern:einstellungen"];
+      expect(typeof basisEin).toBe("string");
+      const benignTeil = await api("bestand/teile", {
+        method: "POST",
+        token: leitungToken,
+        body: {
+          format: 1,
+          epoche: getVorBenign.teile.epoche,
+          anfrage: "p2-teil-benign-0002",
+          kern: { einstellungen: { basis: basisEin, wert: { ruhezeit: 12 } } },
+        },
+      });
+      expect(benignTeil.status).toBe(200);
+
+      const getNachBenign = await api("bestand", { token: betreiberToken });
+      const putPilotGeaendert = structuredClone(getNachBenign.bestand);
+      putPilotGeaendert.mandanten[0].preisgestaltung = { pilotrabatt: { nummer: 9, seit: "2026-12-01" } };
+      const putMitKaputt = await api("bestand", {
+        method: "PUT",
+        token: betreiberToken,
+        body: { bestand: putPilotGeaendert, etag: getNachBenign.etag, durch: "Betreiber" },
+      });
+      expect(putMitKaputt.status).toBe(503);
+      expect(putMitKaputt.code).toBe("PILOTNUMMERN_NICHT_PRUEFBAR");
+
+      await store.delete("kern:p2-kaputter-raum");
+      const putPilotDoppelt = structuredClone(getNachBenign.bestand);
+      putPilotDoppelt.mandanten[0].preisgestaltung = { pilotrabatt: { nummer: 2, seit: "2026-12-01" } };
+      const putDup = await api("bestand", {
+        method: "PUT",
+        token: betreiberToken,
+        body: { bestand: putPilotDoppelt, etag: getNachBenign.etag, durch: "Betreiber" },
+      });
+      expect(putDup.status).toBe(400);
+      expect(putDup.code).toBe("PREISGESTALTUNG_UNGUELTIG");
+    } finally {
+      await store.delete("kern:p2-kaputter-raum").catch(() => {});
+      if (vorher === undefined) delete process.env.CENTRIC_TEILSPEICHERUNG;
+      else process.env.CENTRIC_TEILSPEICHERUNG = vorher;
+    }
   });
 });
 
@@ -499,6 +615,44 @@ describe("5. speicher.js: parallele nochmalSchreiben()-Aufrufe ohne verlorene Ä
     expect(puts).toHaveLength(2);
     expect(puts[0].bestand.mandanten[0].notiz).toBe("alt");
     expect(puts[1].bestand.mandanten[0].notiz).toBe("neu");
+  });
+
+  it("räumt nochmalLauf im finally auch nach Reject/Throw von laufend und Retry sauber ab", async () => {
+    await ladeSpeicher();
+    let fehlerAufruf = 0;
+    const onFehler = () => {
+      fehlerAufruf += 1;
+      if (fehlerAufruf === 1 || fehlerAufruf === 2) {
+        throw new Error(`ui-fehler-${fehlerAufruf}`);
+      }
+    };
+
+    let los1;
+    antworten.push(new Promise((r) => { los1 = r; }));
+    antworten.push(antwort(500, { fehler: "retry-fail" }));
+    antworten.push(antwort(200, { etag: "3" }));
+
+    const lauf1 = SP.schreib(stand("A"), { sofort: true, onFehler });
+    const p1 = SP.nochmalSchreiben();
+    const p2 = SP.nochmalSchreiben();
+
+    los1(antwort(500, { fehler: "first-fail" }));
+    const [rLauf1, rP1, rP2] = await Promise.allSettled([lauf1, p1, p2]);
+    expect(rLauf1.status).toBe("rejected");
+    expect(rLauf1.reason?.message).toBe("ui-fehler-1");
+    expect(rP1.status).toBe("rejected");
+    expect(rP1.reason?.message).toBe("ui-fehler-2");
+    expect(rP2.status).toBe("rejected");
+    expect(rP2.reason?.message).toBe("ui-fehler-2");
+    expect(puts).toHaveLength(2);
+    expect(SP.ausstehend()).not.toBeNull();
+
+    /* Nach dem Reject darf nochmalLauf nicht vergiftet hängen — nächster Aufruf startet frisch und gelingt. */
+    const erholt = await SP.nochmalSchreiben();
+    expect(erholt).toEqual({ ok: true });
+    expect(puts).toHaveLength(3);
+    expect(puts[2].bestand.mandanten[0].notiz).toBe("A");
+    expect(SP.ausstehend()).toBeNull();
   });
 });
 
