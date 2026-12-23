@@ -241,13 +241,15 @@ describe("W8 Hash-Drift, Fristfiktion, Rollentrennung & Geltungsbereich", () => 
   });
 
   it("erweitert Rollentrennung, Snapshot-Pflicht, Einmal-Erfüllung & Verlauf-Rollenprüfung (B-09)", () => {
-    // 1. Fehlendes snapshot (undefined) wird abgewiesen
-    const ohneSnap = vorgangErstellen({
-      id: "v-nosnap", gegenstand: "tarifvorlage", titel: "Ohne Snapshot", geltungsbereich: "ALLE",
-      snapshot: undefined, am: "2026-12-10T08:00:00.000Z", akteur: LEITUNG,
-    }, AN);
-    expect(ohneSnap.ok).toBe(false);
-    expect(ohneSnap.code).toBe("SNAPSHOT_FEHLT");
+    // 1. Fehlendes snapshot (undefined / null) wird abgewiesen
+    for (const snap of [undefined, null]) {
+      const ohneSnap = vorgangErstellen({
+        id: "v-nosnap", gegenstand: "tarifvorlage", titel: "Ohne Snapshot", geltungsbereich: "ALLE",
+        snapshot: snap, am: "2026-12-10T08:00:00.000Z", akteur: LEITUNG,
+      }, AN);
+      expect(ohneSnap.ok, String(snap)).toBe(false);
+      expect(ohneSnap.code, String(snap)).toBe("SNAPSHOT_FEHLT");
+    }
 
     // 2. Zusätzliche Schreib-/Genehmigungsrechte sowie Whitespace/Großschreibung auf Vertretungsrollen werden abgewiesen
     let v = erstelleVorgang();
@@ -310,6 +312,28 @@ describe("W8 Hash-Drift, Fristfiktion, Rollentrennung & Geltungsbereich", () => 
       auflagenHash: e3.auflagenHash, begruendung: null, vorher: e3.hash,
     });
     expect(pruefeWorkflowVerlauf({ ...v, status: "wirksam", verlauf: [e0, e1, e2, e3, fakeWirksamOffen] }).ok).toBe(false);
+
+    // 5. Review P2: Austausch der Auflagen im status-Übergang mit_auflagen -> wirksam, sowie fehlende/Vertretungs-Rolle bei erstellt/vorgelegt
+    const gefaelschteAuflagen = [{ id: "a1", text: "Nachweis 1", erfuellt: true, erfuellung: { nachweis: "fake", am: "2026-12-13T09:00:00.000Z", durch: "l1", rolle: "leitung" } }];
+    const fakeWirksamTausch = mitHash({
+      nr: 5, art: "status", vorgangId: v.id, gegenstand: v.gegenstand, fristBis: v.fristBis,
+      vonStatus: "mit_auflagen", nachStatus: "wirksam", am: "2026-12-13T10:00:00.000Z",
+      durch: "mav1", rolle: "mav", geltungsbereich: v.geltungsbereich, snapshotHash: HASH,
+      auflagenHash: sha256Hex(kanon(gefaelschteAuflagen)), begruendung: null, vorher: e3.hash,
+    });
+    expect(pruefeWorkflowVerlauf({ ...v, status: "wirksam", auflagen: gefaelschteAuflagen, verlauf: [e0, e1, e2, e3, fakeWirksamTausch] }).ok).toBe(false);
+
+    const { hash: _h0, ...e0Rest } = e0;
+    void _h0;
+    const e0Vertretung = mitHash({ ...e0Rest, rolle: "betriebsrat" });
+    expect(pruefeWorkflowVerlauf({ ...v, status: "entwurf", auflagen: [], verlauf: [e0Vertretung] }).ok).toBe(false);
+    const e1OhneRolle = mitHash({
+      nr: 2, art: "status", vorgangId: v.id, gegenstand: v.gegenstand, fristBis: v.fristBis,
+      vonStatus: "entwurf", nachStatus: "vorgelegt", am: "2026-12-10T09:00:00.000Z",
+      durch: "l1", rolle: "", geltungsbereich: v.geltungsbereich, snapshotHash: HASH,
+      auflagenHash: e0.auflagenHash, begruendung: null, vorher: e0.hash,
+    });
+    expect(pruefeWorkflowVerlauf({ ...v, status: "vorgelegt", auflagen: [], verlauf: [e0, e1OhneRolle] }).ok).toBe(false);
   });
 });
 

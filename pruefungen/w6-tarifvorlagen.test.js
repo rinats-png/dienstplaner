@@ -721,5 +721,32 @@ describe("W6 Regionale Entwürfe (BDSW & AVR.DD): Provenienz, Null-Disziplin & v
     expect(kaputt.ok).toBe(true);
     expect(pruefeTarifvorlagenHistorie([{ ...kaputt.historie[0], pruefstatus: "verified" }]).ok).toBe(false);
     expect(pruefeTarifvorlagenHistorie([{ ...kaputt.historie[0], diffAnzahl: -1 }]).ok).toBe(false);
+
+    // 4. Review-Fixes: gueltigVon/gueltigAb-Konflikt, grundgeruest-String und getrimmte z.id beim Diff
+    const konflikt = { ...geprueft, gueltigVon: null, gueltigAb: "2026-01-01" };
+    expect(pruefeTarifvorlage(konflikt, { heute: HEUTE }).ok).toBe(false);
+    expect(istGrundgeruest(konflikt, { heute: HEUTE })).toBe(true);
+    expect(tarifvorlageHistorieAnhaengen([], {
+      vorlage: konflikt, am: "2026-12-22T10:00:00.000Z", durch: "l1", heute: HEUTE,
+    }).eintrag.pruefstatus).toBe("vorlaeufig");
+    const konflikt2 = { ...geprueft, gueltigVon: "2026-01-01", gueltigAb: "2026-02-01" };
+    expect(pruefeTarifvorlage(konflikt2, { heute: HEUTE }).ok).toBe(false);
+    expect(istGrundgeruest(konflikt2, { heute: HEUTE })).toBe(true);
+    expect(istGrundgeruest({ ...geprueft, grundgeruest: "true" }, { heute: HEUTE })).toBe(true);
+    expect(istGrundgeruest({ ...geprueft, grundgeruest: "false" }, { heute: HEUTE })).toBe(true);
+
+    const mitWhitespaceId = {
+      ...geprueft,
+      zuschlagssaetze: [{ ...geprueft.zuschlagssaetze[0], id: " nacht " }],
+    };
+    const diffTrim = tarifvorlageAnwendenVorschau(
+      mandantBasis({ zuschlaege: [{ id: "nacht", name: "Nacht", art: "nacht", berechnungsart: "prozent", wert: 20, aktiv: true }] }),
+      mitWhitespaceId,
+      { heute: HEUTE, wirksamAb: "2026-12-01" },
+    );
+    expect(diffTrim.ok).toBe(true);
+    const zDiff = diffTrim.diff.find((d) => d.bereich === "zuschlagssaetze");
+    expect(zDiff.feld).toBe("zuschlag.nacht");
+    expect(zDiff.von?.id).toBe("nacht");
   });
 });

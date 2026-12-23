@@ -238,7 +238,23 @@ describe("W7 § 113c SGB XI (PeBeM): Rechtsquellen & Versorgungstrennung", () =>
     expect(objUnbekannt.sperrt).toBe(false);
     expect(objUnbekannt.fehler.join(" ")).toMatch(/Unbekannte Qualifikations-ID/);
 
-    // 2. Inline-Betreuungsobjekt in pflegeNiveaus wird ebenfalls abgewiesen
+    // Review P1: unbekannte ID auch mit name/grundlage/merkmal sowie leeres Objekt abweisen
+    const objUnbekanntMitName = bewertePebemEinheit(
+      { versorgungsform: "vollstationaer", fachkraefte: 1, pflegekraefte: 2, qualifikationenInZaehlung: [{ id: "q-unknown", name: "Pflegehilfe" }] },
+      { qualifikationen: [qualBetreuung, qualPflege], heute: HEUTE },
+    );
+    expect(objUnbekanntMitName.ok).toBe(false);
+    expect(objUnbekanntMitName.sperrt).toBe(false);
+    expect(objUnbekanntMitName.fehler.join(" ")).toMatch(/Unbekannte Qualifikations-ID/);
+
+    const objLeer = bewertePebemEinheit(
+      { versorgungsform: "vollstationaer", fachkraefte: 1, pflegekraefte: 2, qualifikationenInZaehlung: [{}] },
+      { qualifikationen: [qualBetreuung, qualPflege], heute: HEUTE },
+    );
+    expect(objLeer.ok).toBe(false);
+    expect(objLeer.sperrt).toBe(false);
+
+    // 2. Inline-Betreuungsobjekt und { id: "q-43b" }-Ref / unbekannte ID in pflegeNiveaus werden abgewiesen
     const inlineNiveau = bewertePebemEinheit(
       { versorgungsform: "vollstationaer", fachkraefte: 1, pflegekraefte: 2 },
       { pflegeNiveaus: [{ id: "n1", name: "Mix", gruppe: "assistenz", qualifikationen: [qualBetreuung] }], heute: HEUTE },
@@ -246,7 +262,31 @@ describe("W7 § 113c SGB XI (PeBeM): Rechtsquellen & Versorgungstrennung", () =>
     expect(inlineNiveau.ok).toBe(false);
     expect(inlineNiveau.sperrt).toBe(false);
 
-    // 3. fachkraefte + assistenten > pflegekraefte ist widersprüchlich
+    const niveauRefBypass = bewertePebemEinheit(
+      { versorgungsform: "vollstationaer", fachkraefte: 1, pflegekraefte: 2 },
+      {
+        qualifikationen: [qualBetreuung, qualPflege],
+        pflegeNiveaus: [{ id: "n1", name: "Bypass", gruppe: "assistenz", qualifikationen: [{ id: "q-43b" }] }],
+        heute: HEUTE,
+      },
+    );
+    expect(niveauRefBypass.ok).toBe(false);
+    expect(niveauRefBypass.sperrt).toBe(false);
+    expect(niveauRefBypass.fehler.join(" ")).toMatch(/43b SGB XI/);
+
+    const niveauUnbekanntObj = bewertePebemEinheit(
+      { versorgungsform: "vollstationaer", fachkraefte: 1, pflegekraefte: 2 },
+      {
+        qualifikationen: [qualBetreuung, qualPflege],
+        pflegeNiveaus: [{ id: "n1", name: "Unbekannt", gruppe: "assistenz", qualifikationen: [{ id: "q-gibtsnicht", name: "Hilfe" }] }],
+        heute: HEUTE,
+      },
+    );
+    expect(niveauUnbekanntObj.ok).toBe(false);
+    expect(niveauUnbekanntObj.sperrt).toBe(false);
+    expect(niveauUnbekanntObj.fehler.join(" ")).toMatch(/unbekannte Qualifikations-ID/);
+
+    // 3. fachkraefte + assistenten > pflegekraefte sowie assistenten > pflegekraefte (ohne fachkraefte) sind widersprüchlich
     const widerspruch = bewertePebemEinheit(
       { versorgungsform: "vollstationaer", fachkraefte: 2, assistenten: 3, pflegekraefte: 4 },
       { heute: HEUTE },
@@ -254,6 +294,14 @@ describe("W7 § 113c SGB XI (PeBeM): Rechtsquellen & Versorgungstrennung", () =>
     expect(widerspruch.ok).toBe(false);
     expect(widerspruch.sperrt).toBe(false);
     expect(widerspruch.fehler.join(" ")).toMatch(/fachkraefte \+ assistenten/);
+
+    const assistWiderspruch = bewertePebemEinheit(
+      { versorgungsform: "vollstationaer", assistenten: 5, pflegekraefte: 4 },
+      { heute: HEUTE },
+    );
+    expect(assistWiderspruch.ok).toBe(false);
+    expect(assistWiderspruch.sperrt).toBe(false);
+    expect(assistWiderspruch.fehler.join(" ")).toMatch(/assistenten darf nicht größer/);
 
     // 4. Ungültiges heute und ungültiges geprueftAm werden fail-closed abgewiesen
     expect(pruefePebemFassung(PEBEM_STANDARD_VERSIONEN[0], { heute: "2026-02-31" }).ok).toBe(false);

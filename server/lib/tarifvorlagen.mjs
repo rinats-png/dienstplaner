@@ -63,6 +63,14 @@ function hatEigeneProvenienz(obj) {
   return istObjekt(obj) && PROVENIENZ_FELDER.some((k) => Object.prototype.hasOwnProperty.call(obj, k));
 }
 
+function vorlageGueltigAb(vorlage) {
+  if (!istObjekt(vorlage)) return null;
+  const hatVon = vorlage.gueltigVon !== undefined;
+  const hatAb = vorlage.gueltigAb !== undefined;
+  if (hatVon && hatAb && vorlage.gueltigVon !== vorlage.gueltigAb) return null;
+  return hatVon ? (vorlage.gueltigVon ?? null) : (vorlage.gueltigAb ?? null);
+}
+
 function effektiverVorlagenStatus(vorlage, heute) {
   if (!istObjekt(vorlage)) return "vorlaeufig";
   if (heute !== undefined && heute !== null && !tagGueltig(heute)) return "vorlaeufig";
@@ -71,7 +79,7 @@ function effektiverVorlagenStatus(vorlage, heute) {
     quelle: vorlage.quelle,
     fundstelle: vorlage.fundstelle,
     version: vorlage.version,
-    gueltigAb: vorlage.gueltigVon ?? vorlage.gueltigAb,
+    gueltigAb: vorlageGueltigAb(vorlage),
     gueltigBis: vorlage.gueltigBis,
     geprueftAm: vorlage.geprueftAm,
   }, { herkunft: "kanonisch", heute });
@@ -111,6 +119,7 @@ function effektiverTeilStatus(teil, vorlage, heute) {
 export function istGrundgeruest(vorlage, { heute } = {}) {
   if (!istObjekt(vorlage)) return true;
   if (vorlage.grundgeruest === true) return true;
+  if (vorlage.grundgeruest !== undefined && typeof vorlage.grundgeruest !== "boolean") return true;
   if (effektiverVorlagenStatus(vorlage, heute) !== "geprueft") return true;
   if (!istObjekt(vorlage.geltung)) return true;
   if (vorlage.familie === "bdsw" && (!voll(vorlage.geltung.bundesland) || !voll(vorlage.geltung.tarifgebiet))) return true;
@@ -1236,7 +1245,11 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
 
   if (heute !== undefined && heute !== null && !tagGueltig(heute))
     fehler.push("heute ist kein gültiges Datum (JJJJ-MM-TT).");
-  const gueltigAbWert = vorlage.gueltigVon !== undefined ? vorlage.gueltigVon : vorlage.gueltigAb;
+  const gueltigKonflikt = vorlage.gueltigVon !== undefined && vorlage.gueltigAb !== undefined
+    && vorlage.gueltigVon !== vorlage.gueltigAb;
+  if (gueltigKonflikt)
+    fehler.push("gueltigVon und gueltigAb widersprechen sich.");
+  const gueltigAbWert = vorlageGueltigAb(vorlage);
   if (vorlage.gueltigVon !== null && vorlage.gueltigVon !== undefined && !tagGueltig(vorlage.gueltigVon))
     fehler.push("gueltigVon ist kein gültiges Datum (JJJJ-MM-TT).");
   if (vorlage.gueltigAb !== null && vorlage.gueltigAb !== undefined && !tagGueltig(vorlage.gueltigAb))
@@ -1570,7 +1583,7 @@ export function tarifvorlageAnwendenVorschau(mandant, vorlage, { wirksamAb, heut
   }
 
   // Monatsabschluss-Schutz: fehlender Stichtag fail-closed abweisen!
-  const zielRoh = wirksamAb ?? vorlage.gueltigVon ?? vorlage.gueltigAb ?? heute ?? null;
+  const zielRoh = wirksamAb ?? vorlageGueltigAb(vorlage) ?? heute ?? null;
   const zielMonat = zielRoh && monatOderTagGueltig(zielRoh) ? monatVon(zielRoh) : null;
   if (!zielMonat) {
     return {
@@ -1641,14 +1654,17 @@ export function tarifvorlageAnwendenVorschau(mandant, vorlage, { wirksamAb, heut
   const altZ = Array.isArray(m.zuschlaege) ? m.zuschlaege : [];
   const artAnzahl = new Map();
   for (const z of vorlage.zuschlagssaetze) {
-    artAnzahl.set(z.art, (artAnzahl.get(z.art) || 0) + 1);
+    const artKey = z.art.trim();
+    artAnzahl.set(artKey, (artAnzahl.get(artKey) || 0) + 1);
   }
   for (const z of vorlage.zuschlagssaetze) {
-    const feldKey = `zuschlag.${z.id || z.art}`;
+    const zId = voll(z.id) ? z.id.trim() : null;
+    const zArt = z.art.trim();
+    const feldKey = `zuschlag.${zId || zArt}`;
     const teilStatus = effektiverTeilStatus(z, vorlage, heute);
     const teilNurHinweis = teilStatus !== "geprueft" || pr.pruefstatus !== "geprueft" || pr.grundgeruest;
-    const bisher = (voll(z.id) ? altZ.find((x) => istObjekt(x) && x.id === z.id) : null)
-      || (artAnzahl.get(z.art) === 1 ? altZ.find((x) => istObjekt(x) && x.art === z.art) : null)
+    const bisher = (zId ? altZ.find((x) => istObjekt(x) && typeof x.id === "string" && x.id.trim() === zId) : null)
+      || (artAnzahl.get(zArt) === 1 ? altZ.find((x) => istObjekt(x) && x.art === zArt) : null)
       || null;
     if (z.wert === null) {
       diff.push({ bereich: "zuschlagssaetze", feld: feldKey, von: bisher, nach: { ...z }, aktion: "uebersprungen_null", pruefstatus: teilStatus, nurHinweis: teilNurHinweis });
@@ -1671,7 +1687,7 @@ export function tarifvorlageAnwendenVorschau(mandant, vorlage, { wirksamAb, heut
     });
   }
 
-  const gueltigAbZiel = vorlage.gueltigVon ?? vorlage.gueltigAb ?? null;
+  const gueltigAbZiel = vorlageGueltigAb(vorlage);
   const zielTag = typeof zielRoh === "string" && tagGueltig(zielRoh) ? zielRoh : `${zielMonat}-01`;
   const ausserhalbGueltigkeit = (tagGueltig(gueltigAbZiel) && zielTag < gueltigAbZiel)
     || (tagGueltig(vorlage.gueltigBis) && zielTag > vorlage.gueltigBis);

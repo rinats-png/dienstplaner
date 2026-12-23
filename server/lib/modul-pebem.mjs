@@ -300,13 +300,16 @@ export function bewertePebemEinheit(einheit, {
   const inZaehlung = Array.isArray(einheit.qualifikationenInZaehlung) ? einheit.qualifikationenInZaehlung : [];
   for (const eintrag of inZaehlung) {
     if (istObjekt(eintrag)) {
-      const qRef = voll(eintrag.id) ? qMap.get(eintrag.id) : null;
+      const qId = voll(eintrag.id) ? eintrag.id : null;
+      const qRef = qId ? qMap.get(qId) : null;
       if (istBetreuungsQualifikation(eintrag)) {
-        fehler.push(`Betreuungsqualifikation „${String(eintrag.name || eintrag.id || "§ 43b").slice(0, 50)}“ (§ 43b SGB XI) darf nicht als Pflege- oder Fachkraft in § 113c gezählt werden.`);
+        fehler.push(`Betreuungsqualifikation „${String(eintrag.name || qId || "§ 43b").slice(0, 50)}“ (§ 43b SGB XI) darf nicht als Pflege- oder Fachkraft in § 113c gezählt werden.`);
       } else if (qRef && istBetreuungsQualifikation(qRef)) {
         fehler.push(`Betreuungsqualifikation „${String(qRef.name || qRef.id || "§ 43b").slice(0, 50)}“ (§ 43b SGB XI) darf nicht als Pflege- oder Fachkraft in § 113c gezählt werden.`);
-      } else if (voll(eintrag.id) && !qRef && !voll(eintrag.name) && !voll(eintrag.grundlage) && !voll(eintrag.merkmal)) {
-        fehler.push(`Unbekannte Qualifikations-ID „${eintrag.id.slice(0, 40)}“ in qualifikationenInZaehlung.`);
+      } else if (qId && !qRef) {
+        fehler.push(`Unbekannte Qualifikations-ID „${qId.slice(0, 40)}“ in qualifikationenInZaehlung.`);
+      } else if (!qId && !voll(eintrag.name) && !voll(eintrag.grundlage) && !voll(eintrag.merkmal)) {
+        fehler.push("qualifikationenInZaehlung enthält einen ungültigen Eintrag.");
       }
       continue;
     }
@@ -328,7 +331,21 @@ export function bewertePebemEinheit(einheit, {
     if (!istObjekt(n) || n.gruppe === "betreuung") continue;
     const nQuals = Array.isArray(n.qualifikationen) ? n.qualifikationen : [];
     for (const qId of nQuals) {
-      const qObj = istObjekt(qId) ? qId : qMap.get(qId);
+      if (istObjekt(qId)) {
+        const refId = voll(qId.id) ? qId.id : null;
+        const qRef = refId ? qMap.get(refId) : null;
+        if (istBetreuungsQualifikation(qId)) {
+          fehler.push(`Niveau „${String(n.name || n.id || "").slice(0, 40)}“ (Gruppe ${String(n.gruppe)}) enthält Betreuungsqualifikation (§ 43b SGB XI) „${String(qId.name || refId || "§ 43b").slice(0, 40)}“ — unzulässige Vermischung.`);
+        } else if (qRef && istBetreuungsQualifikation(qRef)) {
+          fehler.push(`Niveau „${String(n.name || n.id || "").slice(0, 40)}“ (Gruppe ${String(n.gruppe)}) enthält Betreuungsqualifikation (§ 43b SGB XI) „${String(qRef.name || qRef.id || "§ 43b").slice(0, 40)}“ — unzulässige Vermischung.`);
+        } else if (refId && !qRef) {
+          fehler.push(`Niveau „${String(n.name || n.id || "").slice(0, 40)}“ enthält unbekannte Qualifikations-ID „${refId.slice(0, 40)}“.`);
+        } else if (!refId && !voll(qId.name) && !voll(qId.grundlage) && !voll(qId.merkmal)) {
+          fehler.push(`Niveau „${String(n.name || n.id || "").slice(0, 40)}“ enthält einen ungültigen Qualifikationseintrag.`);
+        }
+        continue;
+      }
+      const qObj = qMap.get(qId);
       if (qObj && istBetreuungsQualifikation(qObj)) {
         fehler.push(`Niveau „${String(n.name || n.id || "").slice(0, 40)}“ (Gruppe ${String(n.gruppe)}) enthält Betreuungsqualifikation (§ 43b SGB XI) „${String(qObj.name || qObj.id || qId).slice(0, 40)}“ — unzulässige Vermischung.`);
       }
@@ -346,6 +363,9 @@ export function bewertePebemEinheit(einheit, {
 
   if (typeof fachkraefte === "number" && typeof pflegekraefte === "number" && fachkraefte > pflegekraefte) {
     fehler.push("fachkraefte darf nicht größer als pflegekraefte sein.");
+  }
+  if (typeof assistenten === "number" && typeof pflegekraefte === "number" && assistenten > pflegekraefte) {
+    fehler.push("assistenten darf nicht größer als pflegekraefte sein.");
   }
   if (typeof fachkraefte === "number" && typeof assistenten === "number" && typeof pflegekraefte === "number"
     && fachkraefte + assistenten > pflegekraefte) {

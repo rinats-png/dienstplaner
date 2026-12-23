@@ -293,8 +293,8 @@ export function pruefeWorkflowVerlauf(vorgang) {
       return { ok: false, grund: `Verlaufseintrag ${i + 1}: geltungsbereich weicht vom Vorgang ab.` };
     }
     if (i === 0) {
-      if (e.art !== "erstellt" || e.vonStatus !== null || e.nachStatus !== "entwurf") {
-        return { ok: false, grund: "Verlaufseintrag 1 muss Erstellung im Status „entwurf“ sein." };
+      if (e.art !== "erstellt" || e.vonStatus !== null || e.nachStatus !== "entwurf" || !voll(e.rolle) || VERTRETUNGS_ROLLEN.includes(e.rolle)) {
+        return { ok: false, grund: "Verlaufseintrag 1 muss Erstellung im Status „entwurf“ durch eine nicht-vertretende Rolle sein." };
       }
     } else {
       if (e.vonStatus !== prev.nachStatus) {
@@ -312,8 +312,8 @@ export function pruefeWorkflowVerlauf(vorgang) {
         if (!erlaubt.includes(e.nachStatus)) {
           return { ok: false, grund: `Verlaufseintrag ${i + 1}: unzulässiger Übergang (${String(e.vonStatus)} → ${String(e.nachStatus)}).` };
         }
-        if (e.nachStatus === "vorgelegt" && VERTRETUNGS_ROLLEN.includes(e.rolle)) {
-          return { ok: false, grund: `Verlaufseintrag ${i + 1}: Vertretungsrolle darf nicht vorlegen.` };
+        if (e.nachStatus === "vorgelegt" && (!voll(e.rolle) || VERTRETUNGS_ROLLEN.includes(e.rolle))) {
+          return { ok: false, grund: `Verlaufseintrag ${i + 1}: Vorlage verlangt eine nicht-vertretende Rolle.` };
         }
         if (VERTRETUNG_PFLICHT_ZIELE.includes(e.nachStatus) && !VERTRETUNGS_ROLLEN.includes(e.rolle)) {
           return { ok: false, grund: `Verlaufseintrag ${i + 1}: Status „${e.nachStatus}“ verlangt eine Vertretungsrolle.` };
@@ -323,6 +323,9 @@ export function pruefeWorkflowVerlauf(vorgang) {
         }
         if (e.nachStatus === "mit_auflagen" && e.auflagenHash === LEERE_AUFLAGEN_HASH) {
           return { ok: false, grund: `Verlaufseintrag ${i + 1}: Status „mit_auflagen“ verlangt mindestens eine Auflage.` };
+        }
+        if (e.nachStatus !== "mit_auflagen" && e.auflagenHash !== prev.auflagenHash) {
+          return { ok: false, grund: `Verlaufseintrag ${i + 1}: auflagenHash darf sich beim Übergang „${e.vonStatus}“ → „${e.nachStatus}“ nicht ändern.` };
         }
       } else {
         return { ok: false, grund: `Verlaufseintrag ${i + 1}: unbekannte Art „${String(e.art)}“.` };
@@ -374,8 +377,8 @@ export function vorgangErstellen(angaben, { aktiviert = mitbestimmungWorkflowAkt
   if (!voll(angaben.id) || !voll(angaben.titel) || !voll(angaben.am)) {
     return absage("ANGABEN", "id, titel und am sind Pflicht.");
   }
-  if (angaben.snapshot === undefined) {
-    return absage("SNAPSHOT_FEHLT", "snapshot darf nicht fehlen (undefined).");
+  if (angaben.snapshot === undefined || angaben.snapshot === null) {
+    return absage("SNAPSHOT_FEHLT", "snapshot darf nicht fehlen (undefined/null).");
   }
   if (!WORKFLOW_GEGENSTAENDE.includes(angaben.gegenstand)) {
     return absage("GEGENSTAND_UNGUELTIG", `Unbekannter Gegenstand (erwartet: ${WORKFLOW_GEGENSTAENDE.join(", ")}).`);
