@@ -26,7 +26,8 @@ import { FREISCHALTUNG_GESPERRT } from "../server/lib/intelligence/positivliste.
 import { KI_GESPERRT } from "../server/lib/ki-steuerung.mjs";
 import { KI_PORT_AUS } from "../server/lib/import/ki-schnittstelle.mjs";
 import { faktenpaketBilden } from "../server/lib/intelligence/faktenpaket.mjs";
-import { ausfallVorschlag, WEGE_ARTEN, WEGE_GRENZEN } from "../server/lib/intelligence/funktionen/ausfallvorschlag.mjs";
+import { ausfallVorschlag, WEGE_ARTEN, WEGE_GRENZEN, zugehoerigkeitFuerTag, pauseFuerDauerMin } from "../server/lib/intelligence/funktionen/ausfallvorschlag.mjs";
+import { einheitAm } from "../server/lib/fachpruefung.mjs";
 import { offenePersonenAm } from "../server/lib/klaerung.mjs";
 import { mehrarbeitWirksam } from "../server/lib/planer-mehrarbeit.mjs";
 import { STARTSTUFE } from "../server/lib/intelligence/gateway/router.mjs";
@@ -317,6 +318,25 @@ describe("FB4-17: F3 ausfallvorschlag.mjs — 5 neue deterministische Lösungswe
     /* Zugehörigkeitshistorie bleibt am Originalobjekt unverändert; Anheftung sperrt Standortwechsel */
     expect(bPos.personen[2].zugehoerigkeit).toEqual([{ ab: "2020-01-01", einheitId: "e2" }]);
     expect((await rufF3({ ...bPos, angeheftet: { [`s2|${TAG}`]: { am: "2026-11-01T08:00:00Z", vonRolle: "leitung" } } })).ergebnisse[0].wege).toEqual([]);
+
+    /* zugehoerigkeitFuerTag: (a) ersetzt bestehenden Eintrag mit ab === d statt zu duplizieren; (b) setzt Springer ohne Einheit (null) nach Tag d zurück */
+    const ersetzt = zugehoerigkeitFuerTag(
+      [{ ab: "2020-01-01", einheitId: "e2" }, { ab: TAG, einheitId: "e2" }, { ab: "2026-12-01", einheitId: "e3" }],
+      TAG, "e1", "e2",
+    );
+    expect(ersetzt.filter((z) => z.ab === TAG)).toEqual([{ ab: TAG, einheitId: "e1" }]);
+    expect(einheitAm({ zugehoerigkeit: ersetzt }, VORTAG)).toBe("e2");
+    expect(einheitAm({ zugehoerigkeit: ersetzt }, TAG)).toBe("e1");
+    expect(einheitAm({ zugehoerigkeit: ersetzt }, "2026-11-05")).toBe("e2");
+    expect(einheitAm({ zugehoerigkeit: ersetzt }, "2026-12-01")).toBe("e3");
+
+    const springerOhneEinheit = zugehoerigkeitFuerTag([], TAG, "e1", null);
+    expect(einheitAm({ zugehoerigkeit: springerOhneEinheit }, VORTAG)).toBeNull();
+    expect(einheitAm({ zugehoerigkeit: springerOhneEinheit }, TAG)).toBe("e1");
+    expect(einheitAm({ zugehoerigkeit: springerOhneEinheit }, "2026-11-05")).toBeNull();
+
+    /* ArbZG § 4 Pausen-Grenzen exakt: 360->0, 361->30, 540->30, 541->45 */
+    expect([360, 361, 540, 541].map(pauseFuerDauerMin)).toEqual([0, 30, 30, 45]);
 
     /* Gegenprobe: ein `standortwechsel`-Objekt rendert in AusfallVorschlag.jsx sauber mit Label „Anderer Standort“ ohne ID */
     const html = renderToStaticMarkup(h(AusfallVorschlag, {

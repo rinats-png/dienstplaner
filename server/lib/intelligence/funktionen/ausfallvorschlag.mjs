@@ -234,17 +234,18 @@ function bereitschaftWege(gedacht, ausfallP, d, da, opt, vergeben, maxWege) {
 }
 
 /** Fügt einen eintägigen Einheitswechsel in die Zugehörigkeitshistorie ein, ohne Vergangenheit oder Zukunft zu überschreiben. */
-function zugehoerigkeitFuerTag(historie, d, zielEinheitId, rueckEinheitId) {
+export function zugehoerigkeitFuerTag(historie, d, zielEinheitId, rueckEinheitId) {
   const folge = addDays(d, 1);
   const quelle = Array.isArray(historie) ? historie.filter((z) => istObj(z)) : [];
   const hatFolgeEintrag = quelle.some((z) => z.ab === folge);
   const vor = [], nach = [];
   for (const z of quelle) {
-    if (!z.ab || z.ab <= d) vor.push(z);
+    if (z.ab === d) continue;
+    if (!z.ab || z.ab < d) vor.push(z);
     else nach.push(z);
   }
   const aus = [...vor, { ab: d, einheitId: zielEinheitId }];
-  if (rueckEinheitId !== null && !hatFolgeEintrag) aus.push({ ab: folge, einheitId: rueckEinheitId });
+  if (!hatFolgeEintrag) aus.push({ ab: folge, einheitId: rueckEinheitId ?? null });
   aus.push(...nach);
   return aus;
 }
@@ -293,7 +294,7 @@ function standortWege(gedacht, ausfallP, d, da, opt, vergeben, maxWege) {
   return wege;
 }
 
-const pauseFuerDauerMin = (min) => (min > 540 ? 45 : min > 360 ? 30 : 0);
+export const pauseFuerDauerMin = (min) => (min > 540 ? 45 : min > 360 ? 30 : 0);
 /** Explizite Positivliste für synthetische Teil-/Verschub-Dienstarten (keine doppelten Pausen, Zuschläge oder Pauschalen). */
 function dienstHaelfte(da, id, kurz, start, ende, minuten) {
   return {

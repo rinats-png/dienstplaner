@@ -81,7 +81,7 @@ export function f7aWertMaskieren(wert) {
     else if (/\s/u.test(z)) m = " ";
     else if (".,:;-/()#+%".includes(z)) m = z;
     else m = "?";
-    if (aus[aus.length - 1] !== m || !"Aa9? .,;:-/()#+%".includes(m)) aus += m;
+    if (aus[aus.length - 1] !== m) aus += m;
     if (aus.length >= F7A_MASKIERUNG_GRENZEN.probeZeichen) break;
   }
   return aus.trim();
