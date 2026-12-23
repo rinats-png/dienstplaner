@@ -29,7 +29,7 @@ import { betriebErzeugen, istEinfrierenSchema1 } from "../werkzeug/wp16-messung.
 const OKT = "2026-10";
 const HEUTE = "2026-11-19";
 const WER = { personId: "p1", name: "L", rolle: "leitung" };
-let FL, Monatsabschluss, Abrechnungsdaten, MeineSchichten;
+let FL, Monatsabschluss, Abrechnungsdaten, MeineSchichten, Personalakte;
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(`${HEUTE}T09:00:00Z`));
@@ -37,6 +37,7 @@ beforeAll(async () => {
   ({ Monatsabschluss } = await import("../src/ansichten/monatsabschluss.jsx"));
   ({ Abrechnungsdaten } = await import("../src/ansichten/abrechnungsdaten.jsx"));
   ({ MeineSchichten } = await import("../src/ansichten/meineschichten.jsx"));
+  ({ Personalakte } = await import("../src/ansichten/personalakte.jsx"));
 }, 120000);
 afterAll(() => { vi.useRealTimers(); });
 
@@ -176,6 +177,28 @@ describe("K: bestätigte Ist-Zeit mit Pause ≥ Anwesenheit wird sichtbar gekenn
     expect(eigen).toContain(PAUSE_ANWESENHEIT_TEXT);
     expect(eigen).toContain(datumKurz);
     expect(eigen).not.toContain(fremdKurz);
+  });
+  it("WP-14c A3 Parität: Personalakte zeigt bestätigte Pause ≥ Anwesenheit der Person, nie fremde, und respektiert kontoSichtbar", () => {
+    const { m, tag, datum } = grund();
+    const basis = { qualifikationen: [], ...m };
+    const fr = istEinfrieren(basis, OKT);
+    const fremdTag = Object.keys(fr).find((k) => k.startsWith("p3|") && fr[k].d !== undefined && k.split("|")[1] !== datum);
+    const fremdDatum = fremdTag.split("|")[1];
+    const akt = new Proxy({}, { get: () => () => {} });
+    const datumKurz = `${datum.slice(8, 10)}.${datum.slice(5, 7)}.`;
+    const fremdKurz = `${fremdDatum.slice(8, 10)}.${fremdDatum.slice(5, 7)}.`;
+    const paBild = (x, s = sitz(x)) => text(h(Personalakte, { sitz: s, personId: "p2", ym: OKT, onClose: () => {}, akt }));
+    expect(paBild({ ...basis, erfassung: { [tag]: NORMAL } })).not.toContain(PAUSE_ANWESENHEIT_TEXT);
+    const fremd = paBild({ ...basis, erfassung: { [fremdTag]: PAUSE_LAENGER } });
+    expect(fremd).not.toContain(PAUSE_ANWESENHEIT_TEXT);
+    expect(fremd).not.toContain(fremdKurz);
+    const eigen = paBild({ ...basis, erfassung: { [tag]: PAUSE_LAENGER, [fremdTag]: PAUSE_LAENGER } });
+    expect(eigen).toContain(PAUSE_ANWESENHEIT_TEXT);
+    expect(eigen).toContain(datumKurz);
+    expect(eigen).not.toContain(fremdKurz);
+    const fremdSitz = (x) => ({ rolle: "kunde", zugangRolle: "mitarbeiter", mandant: x,
+      person: { ...x.personen.find((q) => q.id === "p3"), rolle: "mitarbeiter", bereich: "ALLE" } });
+    expect(paBild({ ...basis, erfassung: { [tag]: PAUSE_LAENGER } }, fremdSitz({ ...basis, erfassung: { [tag]: PAUSE_LAENGER } }))).not.toContain(PAUSE_ANWESENHEIT_TEXT);
   });
 });
 

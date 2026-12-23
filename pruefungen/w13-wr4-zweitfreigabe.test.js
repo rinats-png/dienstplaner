@@ -361,4 +361,183 @@ describe("W13 § 20 WR-4: Zweitfreigabe Betreiber-Wiederherstellung", () => {
       await rm(sepVerz, { recursive: true, force: true });
     }
   });
+
+  it("erzwingt Übereinstimmung zwischen bestaetigung.verfahren und vp.verifikationsArt (fail-closed, ohne Zustandsänderung)", async () => {
+    const sepVerz = await mkdtemp(path.join(tmpdir(), "centric-w13-wr4-verfahren-"));
+    try {
+      const traeger = { id: "t-verf", personId: "op-verf", zugangKennung: "op-verf-z", faktorKennung: "op-verf-f" };
+      const arten = ["persoenlich", "rueckruf", "hardware_token"];
+
+      for (const art of arten) {
+        const vp = await WR4.wr4VertrauenspersonHinterlegen({
+          store,
+          personId: `vp-verf-${art}`,
+          zugangKennung: `vp-verf-z-${art}`,
+          faktorId: `vp-verf-f-${art}`,
+          verifikationsArt: art,
+          hinterlegtVon: "admin",
+          traeger,
+          ms: T0,
+          env: envAn(),
+          verz: sepVerz,
+        });
+        expect(vp.ok, JSON.stringify(vp)).toBe(true);
+
+        /* Alle 6 abweichenden Paare: abgelehnt ohne Fall- oder Buchänderung */
+        for (const falsch of arten.filter((a) => a !== art)) {
+          const fall = await WR4.wr4FallEroeffnen({ store, traeger, ms: T0 + 10_000, env: envAn(), verz: sepVerz });
+          expect(fall.ok).toBe(true);
+          const fallVorher = await store.get(`betreiber-wr4:fall:${fall.fallId}`, { type: "json" });
+          const buchVorher = await WR4.wr4BuchLesen({ verz: sepVerz });
+          expect(buchVorher.ok).toBe(true);
+
+          const res = await WR4.wr4FallFreigeben({
+            store,
+            fallId: fall.fallId,
+            vpId: vp.id,
+            bestaetigung: {
+              zugangKennung: `vp-verf-z-${art}`,
+              faktorId: `vp-verf-f-${art}`,
+              verfahren: falsch,
+              aktenzeichen: "AZ-MISMATCH",
+            },
+            ms: T0 + 20_000,
+            env: envAn(),
+            verz: sepVerz,
+          });
+          expect(res.ok, `${art} vs ${falsch}`).toBe(false);
+          expect(await store.get(`betreiber-wr4:fall:${fall.fallId}`, { type: "json" })).toEqual(fallVorher);
+          const buchNachher = await WR4.wr4BuchLesen({ verz: sepVerz });
+          expect(buchNachher.ok).toBe(true);
+          expect(buchNachher.eintraege.length, `${art} vs ${falsch} buch`).toBe(buchVorher.eintraege.length);
+        }
+
+        /* Passendes Paar: weiterhin erfolgreich */
+        const fallOk = await WR4.wr4FallEroeffnen({ store, traeger, ms: T0 + 10_000, env: envAn(), verz: sepVerz });
+        expect(fallOk.ok).toBe(true);
+        const resOk = await WR4.wr4FallFreigeben({
+          store,
+          fallId: fallOk.fallId,
+          vpId: vp.id,
+          bestaetigung: {
+            zugangKennung: `vp-verf-z-${art}`,
+            faktorId: `vp-verf-f-${art}`,
+            verfahren: art,
+            aktenzeichen: "AZ-MATCH",
+          },
+          ms: T0 + 20_000,
+          env: envAn(),
+          verz: sepVerz,
+        });
+        expect(resOk.ok, `${art} match: ${JSON.stringify(resOk)}`).toBe(true);
+        expect(typeof resOk.token).toBe("string");
+        const fallNachOk = await store.get(`betreiber-wr4:fall:${fallOk.fallId}`, { type: "json" });
+        expect(fallNachOk.stand).toBe("freigegeben");
+        expect(fallNachOk.freigabe.verfahren).toBe(art);
+      }
+
+      /* Fehlende / ungültige / unkanonische vp.verifikationsArt im Register -> fail-closed ohne Zustandsänderung */
+      const regKey = "betreiber-wr4:register";
+      const regOrig = await store.get(regKey, { type: "json" });
+      const vpRef = await WR4.wr4VertrauenspersonHinterlegen({
+        store,
+        personId: "vp-verf-kaputt",
+        zugangKennung: "vp-verf-z-kaputt",
+        faktorId: "vp-verf-f-kaputt",
+        verifikationsArt: "persoenlich",
+        hinterlegtVon: "admin",
+        traeger,
+        ms: T0,
+        env: envAn(),
+        verz: sepVerz,
+      });
+      expect(vpRef.ok).toBe(true);
+      const regMitVp = await store.get(regKey, { type: "json" });
+      try {
+        for (const kaputt of [undefined, null, "", "email", "unbekannt", "PERSOENLICH"]) {
+          const eintraege = regMitVp.eintraege.map((e) => {
+            if (e.id !== vpRef.id) return e;
+            if (kaputt === undefined) {
+              const ohne = { ...e };
+              delete ohne.verifikationsArt;
+              return ohne;
+            }
+            return { ...e, verifikationsArt: kaputt };
+          });
+          await store.setJSON(regKey, { ...regMitVp, eintraege });
+          const fall = await WR4.wr4FallEroeffnen({ store, traeger, ms: T0 + 10_000, env: envAn(), verz: sepVerz });
+          expect(fall.ok).toBe(true);
+          const fallVorher = await store.get(`betreiber-wr4:fall:${fall.fallId}`, { type: "json" });
+          const buchVorher = await WR4.wr4BuchLesen({ verz: sepVerz });
+
+          const res = await WR4.wr4FallFreigeben({
+            store,
+            fallId: fall.fallId,
+            vpId: vpRef.id,
+            bestaetigung: {
+              zugangKennung: "vp-verf-z-kaputt",
+              faktorId: "vp-verf-f-kaputt",
+              verfahren: "persoenlich",
+              aktenzeichen: "AZ-KAPUTT",
+            },
+            ms: T0 + 20_000,
+            env: envAn(),
+            verz: sepVerz,
+          });
+          expect(res.ok, String(kaputt)).toBe(false);
+          expect(await store.get(`betreiber-wr4:fall:${fall.fallId}`, { type: "json" })).toEqual(fallVorher);
+          const buchNachher = await WR4.wr4BuchLesen({ verz: sepVerz });
+          expect(buchNachher.eintraege.length, `${String(kaputt)} buch`).toBe(buchVorher.eintraege.length);
+        }
+      } finally {
+        await store.setJSON(regKey, regOrig);
+      }
+
+      /* Defense-in-depth: wr4FreigabePruefenUndVormerken weist abweichendes/unkanonisches fall.freigabe.verfahren ab. */
+      const vpDef = await WR4.wr4VertrauenspersonHinterlegen({
+        store,
+        personId: "vp-def-p",
+        zugangKennung: "vp-def-z",
+        faktorId: "vp-def-f",
+        verifikationsArt: "persoenlich",
+        hinterlegtVon: "admin",
+        traeger,
+        ms: T0,
+        env: envAn(),
+        verz: sepVerz,
+      });
+      expect(vpDef.ok).toBe(true);
+      const fallDef = await WR4.wr4FallEroeffnen({ store, traeger, ms: T0 + 10_000, env: envAn(), verz: sepVerz });
+      const frDef = await WR4.wr4FallFreigeben({
+        store,
+        fallId: fallDef.fallId,
+        vpId: vpDef.id,
+        bestaetigung: { zugangKennung: "vp-def-z", faktorId: "vp-def-f", verfahren: "persoenlich", aktenzeichen: "AZ-DEF" },
+        ms: T0 + 20_000,
+        env: envAn(),
+        verz: sepVerz,
+      });
+      expect(frDef.ok).toBe(true);
+      const fallKeyDef = `betreiber-wr4:fall:${fallDef.fallId}`;
+      const fallDefGespeichert = await store.get(fallKeyDef, { type: "json" });
+      for (const abweichend of ["rueckruf", "hardware_token", "PERSOENLICH"]) {
+        await store.setJSON(fallKeyDef, {
+          ...fallDefGespeichert,
+          freigabe: { ...fallDefGespeichert.freigabe, verfahren: abweichend },
+        });
+        const ergDef = await WR4.wr4FreigabePruefenUndVormerken({
+          store, fallId: fallDef.fallId, token: frDef.token, traeger, ms: T0 + 25_000, env: envAn(), verz: sepVerz,
+        });
+        expect(ergDef.ok, `vormerken ${abweichend}`).toBe(false);
+        const buchDef = await WR4.wr4BuchLesen({ verz: sepVerz });
+        expect(buchDef.eintraege.some((e) => e.fallId === fallDef.fallId && e.ereignis === "fall-eingeloest-beginn")).toBe(false);
+      }
+      await store.setJSON(fallKeyDef, fallDefGespeichert);
+      expect((await WR4.wr4FreigabePruefenUndVormerken({
+        store, fallId: fallDef.fallId, token: frDef.token, traeger, ms: T0 + 25_000, env: envAn(), verz: sepVerz,
+      })).ok).toBe(true);
+    } finally {
+      await rm(sepVerz, { recursive: true, force: true });
+    }
+  });
 });
