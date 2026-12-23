@@ -39,7 +39,7 @@ describe("B-11 Rest — P1-4 Uhrzeitformatierung in Stempel- und Korrekturansich
   });
 
   it("KorrekturOffene, StempelBefunde, KorrekturAntraege, KorrekturKarte und Stempeluhr rendern keine rohen ISO-Zeitstempel", () => {
-    const d = new Date().toISOString().slice(0, 10);
+    const d = "2026-12-19";
     const ym = d.slice(0, 7);
     const m = {
       id: "m1",
