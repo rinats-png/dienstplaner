@@ -13,9 +13,14 @@
    - `FREIGEGEBENE_UNTERLAGEN` bleibt `null`, `SELBSTBUCHUNG_FREIGEGEBEN` bleibt `false`.
    - In der Ankerdatei stehen nur HMAC-Kennungen (kein Klartext-Raum-/Betriebsname,
      keine Personenkennung, kein Pfeffer).
+   - Restrisiko: Ein gleichzeitiger Rollback von Store und lokaler Ankerdatei
+     (bzw. Vollzugriff auf beide samt `CENTRIC_PFEFFER`) wird nur durch einen
+     getrennten externen Anker (z. B. separates Backup/WORM- oder Remote-Zeuge)
+     abgefangen.
    ========================================================================== */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { constants } from "node:fs";
+import { mkdir, open, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { kettePruefen, annahmeLesen, annahmeSchreiben } from "./vertragsannahme.mjs";
 import { vertragSchluessel } from "./vertragsstatus-ablage.mjs";
@@ -250,12 +255,24 @@ export function annahmeAnkerSiegel(anker, pfeffer) {
 export function annahmeAnkerValidieren(o, { pfeffer } = {}) {
   const p = pfefferPruefen(pfeffer);
   const kaputt = (w) => new VertragsannahmeAnkerFehler(`Vertragsannahme-Anker ${ANNAHME_ANKER_DATEI} ${w}.`);
-  if (!objekt(o) || !genauFelder(o, ANKER_FELDER)
+  // Siegel per timingSafeEqual vor jeder Auswertung des Inhalts prüfen.
+  if (!objekt(o) || typeof o.siegel !== "string" || !HEX64.test(o.siegel)) {
+    throw kaputt("ist beschädigt");
+  }
+  let soll;
+  try {
+    soll = Buffer.from(annahmeAnkerSiegel(o, p), "hex");
+  } catch {
+    throw kaputt("ist beschädigt");
+  }
+  if (!timingSafeEqual(soll, Buffer.from(o.siegel, "hex"))) {
+    throw kaputt("trägt ein falsches Siegel (verändert oder anderer Pfeffer)");
+  }
+  if (!genauFelder(o, ANKER_FELDER)
     || o.fassung !== ANNAHME_ANKER_FORMAT || !ID_FORM.test(o.id) || !Array.isArray(o.ids)
     || !o.ids.every((i) => ID_FORM.test(i)) || !o.ids.includes(o.id)
     || !objekt(o.annahmen)
-    || (o.aktualisiert !== null && !isoKanonischGueltig(o.aktualisiert))
-    || typeof o.siegel !== "string" || !HEX64.test(o.siegel)) {
+    || (o.aktualisiert !== null && !isoKanonischGueltig(o.aktualisiert))) {
     throw kaputt("ist beschädigt");
   }
   for (const [k, e] of Object.entries(o.annahmen)) {
@@ -271,10 +288,6 @@ export function annahmeAnkerValidieren(o, { pfeffer } = {}) {
       || kanonisch(e.hashes) !== kanonisch(letzter.hashes)) {
       throw kaputt("ist inkonsistent");
     }
-  }
-  const soll = Buffer.from(annahmeAnkerSiegel(o, p), "hex");
-  if (!timingSafeEqual(soll, Buffer.from(o.siegel, "hex"))) {
-    throw kaputt("trägt ein falsches Siegel (verändert oder anderer Pfeffer)");
   }
   return o;
 }
@@ -327,10 +340,23 @@ export async function annahmeAnkerLesen(opt = {}) {
   const ziel = await annahmeAnkerPfad(opt);
   if (!ziel) return null;
   let roh;
-  try { roh = await readFile(ziel, "utf8"); }
-  catch (e) {
+  let fh;
+  try {
+    fh = await open(ziel, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const st = await fh.stat();
+    if (!st.isFile()) {
+      throw new VertragsannahmeAnkerFehler(`Vertragsannahme-Anker ${ANNAHME_ANKER_DATEI} ist keine reguläre Datei.`);
+    }
+    if (process.platform !== "win32" && (st.mode & 0o077) !== 0) {
+      throw new VertragsannahmeAnkerFehler(`Vertragsannahme-Anker ${ANNAHME_ANKER_DATEI} hat zu lockere Dateirechte (erwartet 0600).`);
+    }
+    roh = await fh.readFile("utf8");
+  } catch (e) {
+    if (e instanceof VertragsannahmeAnkerFehler) throw e;
     if (/** @type {any} */ (e).code === "ENOENT") return null;
     throw new VertragsannahmeAnkerFehler(`Vertragsannahme-Anker nicht lesbar (${/** @type {any} */ (e).code || e}).`);
+  } finally {
+    if (fh) await fh.close();
   }
   let o = null;
   try { o = JSON.parse(roh); } catch { /* unten */ }

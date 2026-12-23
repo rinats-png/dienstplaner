@@ -8,7 +8,7 @@
    ========================================================================== */
 // zeit-ok: Uhr fest (fake timers, nur Date).
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
-import { mkdtemp, rm, readFile, writeFile, readdir, stat, symlink } from "node:fs/promises";
+import { mkdtemp, rm, readFile, writeFile, readdir, stat, symlink, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -316,6 +316,52 @@ describe("V4-09-A: Leerzustand, Dateianker (HMAC-Siegel, kein Klartext) und Rüc
     await writeFile(ankerDatei, "{kaputt");
     expect((await ANKER.annahmeLesenVerankert(store, raum, mandant, { zustandVerz: zustand, pfeffer: PFEFFER })).ok).toBe(false);
     expect(await readFile(ankerDatei, "utf8")).toBe("{kaputt");
+  });
+
+  it("weist vorhandene Ankerdatei mit lockeren Rechten (0644) fail-closed ab", async () => {
+    const zustand = await neuesVerz("mode");
+    const store = speicherAttrappe();
+    const k1 = ketteAnnahme([], "2026-12-23T10:00:00.000Z");
+    const ankerDatei = path.join(zustand, ANKER.ANNAHME_ANKER_DATEI);
+
+    await ANKER.annahmeSchreibenVerankert(store, "r-mode", "m1", k1, { zustandVerz: zustand, pfeffer: PFEFFER });
+    expect((await ANKER.annahmeLesenVerankert(store, "r-mode", "m1", { zustandVerz: zustand, pfeffer: PFEFFER })).ok).toBe(true);
+
+    if (process.platform !== "win32") {
+      await chmod(ankerDatei, 0o644);
+      const vor = await readFile(ankerDatei, "utf8");
+      await expect(ANKER.annahmeAnkerLesen({ zustandVerz: zustand, pfeffer: PFEFFER })).rejects.toThrow(/Dateirechte/);
+      const lesen = await ANKER.annahmeLesenVerankert(store, "r-mode", "m1", { zustandVerz: zustand, pfeffer: PFEFFER });
+      expect(lesen.ok).toBe(false);
+      expect(lesen.grund).toMatch(/Dateirechte/);
+      await expect(ANKER.annahmeAnkerSchreiben("r-mode", "m1", k1, { zustandVerz: zustand, pfeffer: PFEFFER })).rejects.toThrow(/Dateirechte/);
+      expect(await readFile(ankerDatei, "utf8")).toBe(vor);
+    }
+  });
+
+  it("weist neu gültig gesiegelte, aber inhaltlich inkonsistente Ankerdatei ab und prüft Siegel vor Inhalt", async () => {
+    const zustand = await neuesVerz("resigned");
+    const store = speicherAttrappe();
+    const k1 = ketteAnnahme([], "2026-12-23T10:00:00.000Z");
+    const ankerDatei = path.join(zustand, ANKER.ANNAHME_ANKER_DATEI);
+
+    await ANKER.annahmeSchreibenVerankert(store, "r-resign", "m1", k1, { zustandVerz: zustand, pfeffer: PFEFFER });
+    const k = ANKER.annahmeAnkerKennung("r-resign", "m1", PFEFFER);
+    const manipuliert = JSON.parse(await readFile(ankerDatei, "utf8"));
+    manipuliert.annahmen[k].kopfHash = "f".repeat(64);
+    manipuliert.siegel = ANKER.annahmeAnkerSiegel(manipuliert, PFEFFER);
+
+    // Gültiges HMAC-Siegel, aber inkonsistenter kopfHash -> fail-closed
+    expect(() => ANKER.annahmeAnkerValidieren(manipuliert, { pfeffer: PFEFFER })).toThrow(/inkonsistent/);
+    await writeFile(ankerDatei, JSON.stringify(manipuliert), { mode: 0o600 });
+    await expect(ANKER.annahmeAnkerLesen({ zustandVerz: zustand, pfeffer: PFEFFER })).rejects.toThrow(/inkonsistent/);
+    const erg = await ANKER.annahmeLesenVerankert(store, "r-resign", "m1", { zustandVerz: zustand, pfeffer: PFEFFER });
+    expect(erg.ok).toBe(false);
+    expect(erg.grund).toMatch(/inkonsistent/);
+
+    // Falsches Siegel bei kaputtem Inhalt -> Siegelprüfung feuert VOR der Inhaltsprüfung
+    const fremdInhalt = { fassung: 999, kaputt: true, siegel: "0".repeat(64) };
+    expect(() => ANKER.annahmeAnkerValidieren(fremdInhalt, { pfeffer: PFEFFER })).toThrow(/Siegel/);
   });
 
   it("verweigert fehlenden Pfeffer, überlappende Verzeichnisse (inkl. Symlink) und rollt Store bei Ankerfehler zurück", async () => {
