@@ -1986,8 +1986,22 @@ async function behandeln(req, context, ctx) {
       const anlegenLauf = () => unterRaumsperre(ziel, async () => {
         if (await raumBelegt(store, ziel)) return { belegt: true };
         if (vorlage === undefined && bestandHatPilotNr(neuerBestand)) {
+          const werB = {
+            rolle: sB.rolle,
+            person: sB.person ?? null,
+            weg: pfad,
+            verfahren: req.method,
+            herkunft: herkunft(req),
+            mandantId: null,
+          };
           const pilotFehler = await pilotNummernGlobalPruefen({
-            store, raum: ziel, mandanten: neuerBestand.mandanten, bereich: "zugaenge", ks: kennung(req, sB),
+            store,
+            raum: ziel,
+            mandanten: neuerBestand.mandanten,
+            bereich: "zugaenge",
+            ks: kennung(req, sB),
+            wer: werB,
+            protokollFn: protokoll,
           });
           if (pilotFehler) return { antwort: pilotFehler };
         }

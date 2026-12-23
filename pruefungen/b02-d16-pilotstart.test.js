@@ -648,6 +648,65 @@ describe("B-02 / D-16 (3): Ramp 1 → 3 → 5 → 10 ohne 60-Tage-Wartefrist vor
     expect(anlFailClosed.status, anlFailClosed.roh).toBe(503);
     expect(anlFailClosed.code).toBe("PILOTNUMMERN_NICHT_PRUEFBAR");
     expect(await B.bestandLesen(laden(), r2)).toBeNull();
+    await laden().delete("kern:r-kaputt");
+
+    // 2x parallele POST /api/bestand-anlegen mit derselben Pilotnummer (6) -> genau 1x 200, 1x 400
+    const rPostA = "r-d16-race-post-a";
+    const rPostB = "r-d16-race-post-b";
+    const [tokPostA, tokPostB] = await Promise.all([betreiberMit2FA(rPostA), betreiberMit2FA(rPostB)]);
+    const [resPostA, resPostB] = await Promise.all([
+      anfrage(daten, "/api/bestand-anlegen", {
+        token: tokPostA.t,
+        rumpf: {
+          bestand: rPostA,
+          inhalt: gesamtBestand(basisMandant("m1", { status: "aktiv", preisgestaltung: { pilotrabatt: { nummer: 6, seit: T0_TAG } } })),
+        },
+      }),
+      anfrage(daten, "/api/bestand-anlegen", {
+        token: tokPostB.t,
+        rumpf: {
+          bestand: rPostB,
+          inhalt: gesamtBestand(basisMandant("m1", { status: "aktiv", preisgestaltung: { pilotrabatt: { nummer: 6, seit: T0_TAG } } })),
+        },
+      }),
+    ]);
+    expect([resPostA.status, resPostB.status].sort((a, b) => a - b)).toEqual([200, 400]);
+    const postVerlierer = resPostA.status === 400 ? resPostA : resPostB;
+    const postVerliererRaum = resPostA.status === 400 ? rPostA : rPostB;
+    expect(postVerlierer.code).toBe("PREISGESTALTUNG_UNGUELTIG");
+    expect(await B.bestandLesen(laden(), postVerliererRaum)).toBeNull();
+
+    // PUT /api/bestand + POST /api/bestand-anlegen parallel mit derselben Pilotnummer (7) -> genau 1x 200, 1x 400
+    const rPutRace = "r-d16-race-put";
+    const rPostRace = "r-d16-race-post-c";
+    await B.bestandSchreiben(laden(), rPutRace, gesamtBestand(basisMandant("m1", { status: "aktiv" })), { durch: "Pruefung" });
+    const betPutRace = await betreiberMit2FA(rPutRace);
+    const betPostRace = await betreiberMit2FA(rPostRace);
+    const gPutRace = await anfrage(daten, "/api/bestand", { methode: "GET", token: betPutRace.t });
+    expect(gPutRace.status).toBe(200);
+    const putBodyRace = kopie(gPutRace.bestand);
+    putBodyRace.mandanten[0].preisgestaltung = { pilotrabatt: { nummer: 7, seit: T0_TAG } };
+
+    const [resPutRace, resPostRace] = await Promise.all([
+      anfrage(daten, "/api/bestand", {
+        methode: "PUT",
+        token: betPutRace.t,
+        rumpf: { bestand: putBodyRace, etag: gPutRace.etag },
+      }),
+      anfrage(daten, "/api/bestand-anlegen", {
+        token: betPostRace.t,
+        rumpf: {
+          bestand: rPostRace,
+          inhalt: gesamtBestand(basisMandant("m1", { status: "aktiv", preisgestaltung: { pilotrabatt: { nummer: 7, seit: T0_TAG } } })),
+        },
+      }),
+    ]);
+    expect([resPutRace.status, resPostRace.status].sort((a, b) => a - b)).toEqual([200, 400]);
+    const siegerNr7 = [
+      await B.bestandLesen(laden(), rPutRace),
+      await B.bestandLesen(laden(), rPostRace),
+    ].filter((x) => x && x.bestand && x.bestand.mandanten?.[0]?.preisgestaltung?.pilotrabatt?.nummer === 7);
+    expect(siegerNr7).toHaveLength(1);
   });
 
   it("Keine pauschale 60-Tage-Wartefrist: regulärer zahlender Kunde kann parallel zu laufendem Tag-15-Pilot starten", () => {
