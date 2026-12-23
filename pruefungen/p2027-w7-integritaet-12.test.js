@@ -112,9 +112,18 @@ async function raumMitToken(raum, preisversion = "2026-12-11") {
   const p1 = await sitzungAnlegen({ bestand: raum, name: "p1", rolle: "mitarbeiter", person: "p1", betrieb: 0, mandantId: "m1", einheit: null }, 3600_000);
   const p2 = await sitzungAnlegen({ bestand: raum, name: "p2", rolle: "mitarbeiter", person: "p2", betrieb: 0, mandantId: "m1", einheit: null }, 3600_000);
   const p3 = await sitzungAnlegen({ bestand: raum, name: "p3", rolle: "mitarbeiter", person: "p3", betrieb: 0, mandantId: "m1", einheit: null }, 3600_000);
-  const betreiber = await sitzungAnlegen({ bestand: raum, name: "Betreiber", rolle: "betreiber", person: null, betrieb: null, mandantId: null, einheit: null, zweifaktor: true }, 3600_000);
+  const ZF = await import("../server/lib/zweifaktor.mjs");
+  const BZ = await import("../server/lib/betreiber-zweifaktor.mjs");
+  const btSchluessel = `pruef-p2027-${raum}-bt`;
+  await K.kontoSchreiben(store, btSchluessel, { bestand: raum, rolle: "betreiber", person: null, betrieb: 0, mandantId: null, name: "Betreiber", angelegt: "2026-01-01T00:00:00.000Z" });
+  const btFid = BZ.betreiberZweifaktorId(btSchluessel);
+  const btEin = await ZF.zweifaktorBeginnen(store, btFid, { name: "Betreiber" });
+  const btGeheim = ZF.base32Dekodieren(btEin.geheimnis);
+  await ZF.zweifaktorBestaetigen(store, btFid, ZF.hotp(btGeheim, ZF.schrittZu(Date.now() - 60_000)), Date.now() - 60_000);
+  const betreiberCode = () => ZF.hotp(btGeheim, ZF.schrittZu(Date.now()));
+  const betreiber = await sitzungAnlegen({ bestand: raum, name: "Betreiber", rolle: "betreiber", person: null, betrieb: null, mandantId: null, einheit: null, konto: btSchluessel, zweifaktor: true }, 3600_000);
   await K.kontoSchreiben(store, `k-${raum}-l1`, { bestand: raum, rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1" });
-  return { leitung: leitung.token, planer: planer.token, p1: p1.token, p2: p2.token, p3: p3.token, betreiber: betreiber.token };
+  return { leitung: leitung.token, planer: planer.token, p1: p1.token, p2: p2.token, p3: p3.token, betreiber: betreiber.token, betreiberCode };
 }
 
 async function etagUndBestand(token) {
@@ -371,6 +380,7 @@ describe("P2027 W7 — 12 konkurrierende Konflikt- & Integritätsszenarien (§ 1
         begruendung: "P2027 Atomiktest",
         gueltigAb: "2026-12-01",
         gueltigBis: "2026-12-31",
+        zweifaktor: t.betreiberCode(),
       }),
     }), { store, jetztIso: "2026-12-19T12:00:00.000Z" });
     expect(createRes.status).toBe(201);

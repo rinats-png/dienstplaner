@@ -108,7 +108,7 @@ function tiefesJson(ebenen) {
 
 describe("W69 P3 Sicherheitshärtung (4 Handler)", () => {
   beforeEach(() => {
-    mockSitzung = { rolle: "betreiber", bestand: "raum-a", personId: "bt-1", name: "Admin", demo: false };
+    mockSitzung = { rolle: "betreiber", bestand: "raum-a", personId: "bt-1", name: "Admin", demo: false, zweifaktor: true, seit: Date.now() };
     mock2faPflicht = false;
     sitzungBeendet.mockClear();
     bremseAufrufe.length = 0;
@@ -197,7 +197,7 @@ describe("W69 P3 Sicherheitshärtung (4 Handler)", () => {
       }
 
       /* Mit bestandenem zweitem Faktor bleibt der Zugriff unter Pflicht erlaubt */
-      mockSitzung = { rolle: "betreiber", bestand: "raum-a", personId: "bt-1", name: "Admin", demo: false, zweifaktor: true };
+      mockSitzung = { rolle: "betreiber", bestand: "raum-a", personId: "bt-1", name: "Admin", demo: false, zweifaktor: true, seit: Date.now() };
       for (const h of HANDLER) {
         sitzungBeendet.mockClear();
         const res = await h.fn(req(h.pfad, { body: "{}", extraHeaders: { authorization: "Bearer test-bt-2fa" } }));
@@ -215,7 +215,7 @@ describe("W69 P3 Sicherheitshärtung (4 Handler)", () => {
   it("weist Sonderflags (demo, nurSicherung, intelligence, platzhalter) auf allen 4 Handlern mit 403 ab", async () => {
     for (const flag of ["demo", "nurSicherung", "intelligence", "platzhalter"]) {
       for (const basis of [
-        { rolle: "betreiber", bestand: "raum-a", personId: "bt-1", name: "Admin", zweifaktor: true },
+        { rolle: "betreiber", bestand: "raum-a", personId: "bt-1", name: "Admin", zweifaktor: true, seit: Date.now() },
         { rolle: "leitung", bestand: "raum-a", mandantId: "m-a", person: "p-1", zweifaktor: true },
       ]) {
         mockSitzung = { ...basis, [flag]: true };

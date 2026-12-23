@@ -248,9 +248,11 @@ describe("FB6-05 (1): Gemeinsame Berechnungsbrücke server/lib/rabatt-abrechnung
 });
 
 describe("FB6-05 (2): POST /api/rabatte/vorschau mit basisKonditionen", () => {
-  let wurzel, store, betreiberToken;
+  let wurzel, store, betreiberToken, betreiberCode;
 
   beforeAll(async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(JETZT));
     wurzel = await mkdtemp(path.join(tmpdir(), "centric-fb605-"));
     process.env.CENTRIC_DATEN = wurzel;
     process.env.CENTRIC_ABLAGE = "dateien";
@@ -258,23 +260,39 @@ describe("FB6-05 (2): POST /api/rabatte/vorschau mit basisKonditionen", () => {
     const { getStore } = await import("../server/lib/ablage.mjs");
     const B = await import("../server/lib/bestand.mjs");
     const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+    const K = await import("../server/lib/konten.mjs");
+    const ZF = await import("../server/lib/zweifaktor.mjs");
+    const BZ = await import("../server/lib/betreiber-zweifaktor.mjs");
     store = getStore({ name: "centric", consistency: "strong" });
     await B.bestandSchreiben(store, "fb605-raum", {
       version: 9,
       mandanten: [mandantBasis({ id: "m-std" }), mandantBasis({ id: "m-ers" }), mandantBasis({ id: "m-zus" }), mandantBasis({ id: "m-null" })],
     }, { durch: "FB605-Test" });
+    const btSchluessel = "pruef-fb605-bt";
+    await K.kontoSchreiben(store, btSchluessel, {
+      bestand: "fb605-raum", name: "Betreiber-FB605", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
+      angelegt: "2026-01-01T00:00:00.000Z",
+    });
+    const btFid = BZ.betreiberZweifaktorId(btSchluessel);
+    const btEin = await ZF.zweifaktorBeginnen(store, btFid, { name: "Betreiber-FB605" });
+    const btGeheim = ZF.base32Dekodieren(btEin.geheimnis);
+    let btMs = Date.now();
+    await ZF.zweifaktorBestaetigen(store, btFid, ZF.hotp(btGeheim, ZF.schrittZu(btMs)), btMs);
+    betreiberCode = () => { btMs += 30_000; vi.setSystemTime(new Date(btMs)); return ZF.hotp(btGeheim, ZF.schrittZu(btMs)); };
     betreiberToken = (await sitzungAnlegen({
       bestand: "fb605-raum", name: "Betreiber-FB605", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
-    })).token;
+      konto: btSchluessel, zweifaktor: true,
+    }, 24 * 3600 * 1000)).token;
   });
 
   afterAll(async () => {
+    vi.useRealTimers();
     await rm(wurzel, { recursive: true, force: true });
   });
 
   it("verhindert Doppelrabattierung (10 % Basis vs. 20 % Standard -> 20 %), respektiert ersetzen/zusaetzlich & weist Manipulation ab (422)", async () => {
     const anlegen = async (body) => {
-      const res = await rabatteBehandeln(req("/api/rabatte", { method: "POST", token: betreiberToken, body }), { store, jetztIso: JETZT });
+      const res = await rabatteBehandeln(req("/api/rabatte", { method: "POST", token: betreiberToken, body: { ...body, zweifaktor: betreiberCode() } }), { store, jetztIso: JETZT });
       expect(res.status).toBe(201);
     };
     await anlegen({ mandantId: "m-std", art: "prozentnachlass", prozent: 20, anwendungsbereich: "gesamt", gueltigAb: "2027-01-01", gueltigBis: "2027-06-30", begruendung: "Standard 20%" });

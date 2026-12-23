@@ -30,7 +30,7 @@ import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt } from "../lib/rechte.mjs";
-import { betreiberPflicht, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { betreiberPflicht, betreiberFaktorFrisch, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -1035,6 +1035,42 @@ async function sitzungAufloesen(req, store) {
   return { sitzung: s, istBetreiber: false, mandantId: s.mandantId, rolle };
 }
 
+const FRISCH = 20 * 60 * 1000;
+const frisch = (s) => !!(s && s.seit && Date.now() - s.seit < FRISCH);
+const neuAnmelden = () => antwort(
+  { fehler: "Bitte neu anmelden.", code: "SITZUNG_NICHT_FRISCH", neuAnmelden: true },
+  401,
+);
+
+function betreiberSitzungSchreibBereit(s) {
+  if (s.zweifaktor !== true) {
+    return antwort({
+      fehler: "Diese Aktion erfordert eine Anmeldung mit zweitem Faktor und einen frischen Code aus der App.",
+      zweifaktor: "einrichten",
+    }, 403);
+  }
+  if (!frisch(s)) return neuAnmelden();
+  return null;
+}
+
+async function betreiberSchreibFaktorPruefen({ store, s, k, code, aktion }) {
+  const sitzungFehler = betreiberSitzungSchreibBereit(s);
+  if (sitzungFehler) {
+    await protokoll("zweifaktor", k, "abgewiesen", `${aktion}: Sitzung ohne zweiten Faktor oder nicht frisch`);
+    return sitzungFehler;
+  }
+  const faktor = await betreiberFaktorFrisch({ store, k, sitzung: s, code });
+  if (faktor && faktor.antwort) return faktor.antwort;
+  if (!faktor || faktor.aktiv !== true) {
+    await protokoll("zweifaktor", k, "abgewiesen", `${aktion}: kein zweiter Faktor eingerichtet`);
+    return antwort({
+      fehler: "Diese Aktion erfordert einen eingerichteten zweiten Faktor und einen frischen Code aus der App.",
+      zweifaktor: "einrichten",
+    }, 403);
+  }
+  return null;
+}
+
 function benutzerBezeichner(s) {
   if (s.rolle === "betreiber") return s.name ? `betreiber:${s.name}` : "betreiber";
   return `${s.mandantId}:${s.person || s.rolle}`;
@@ -1119,6 +1155,10 @@ export async function rabatteBehandeln(req, optionen = {}) {
     if (pfad === "/api/rabatte/ki-verbrauch") {
       if (req.method !== "POST") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
       if (s.demo === true) return antwort({ fehler: "In der Demo nicht möglich." }, 403);
+      if (istBetreiber) {
+        const bereit = betreiberSitzungSchreibBereit(s);
+        if (bereit) return bereit;
+      }
       const r = await rumpfLesen(req);
       if (r.fehlerAntwort) return r.fehlerAntwort;
       if (r.zuGross) return antwort({ fehler: "Anfrage zu groß." }, 413);
@@ -1129,6 +1169,18 @@ export async function rabatteBehandeln(req, optionen = {}) {
       }
       if (istBetreiber && qaMandanten && (!zielMandant || !qaMandanten.has(zielMandant))) {
         return antwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
+      }
+      if (istBetreiber) {
+        if (!textSauber(zielMandant, MANDANT_ID_MAX)) {
+          return antwort({ fehler: "Mandant-ID fehlt oder ist ungültig." }, 400);
+        }
+        if (!Number.isInteger(r.daten.einheiten) || r.daten.einheiten <= 0) {
+          return antwort({ fehler: "Einheiten müssen eine positive ganze Zahl sein." }, 400);
+        }
+        const faktorFehler = await betreiberSchreibFaktorPruefen({
+          store, s, k: kennungPerson(s), code: r.daten.zweifaktor, aktion: "Rabatte KI-Verbrauch",
+        });
+        if (faktorFehler) return faktorFehler;
       }
       const erg = await kiGuthabenVerbrauchen(store, {
         mandantId: zielMandant,
@@ -1147,6 +1199,8 @@ export async function rabatteBehandeln(req, optionen = {}) {
 
     /* ---------- POST /api/rabatte (Anlage) ---------- */
     if (pfad === "/api/rabatte" && req.method === "POST") {
+      const bereit = betreiberSitzungSchreibBereit(s);
+      if (bereit) return bereit;
       const r = await rumpfLesen(req);
       if (r.fehlerAntwort) return r.fehlerAntwort;
       if (r.zuGross) return antwort({ fehler: "Anfrage zu groß." }, 413);
@@ -1154,11 +1208,16 @@ export async function rabatteBehandeln(req, optionen = {}) {
       if (qaMandanten && typeof r.daten.mandantId === "string" && r.daten.mandantId.trim() && !qaMandanten.has(r.daten.mandantId.trim())) {
         return antwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
       }
-      const v = konditionValidieren(r.daten, { urheber, jetztIso });
+      const { zweifaktor: code, ...konditionEingabe } = r.daten;
+      const v = konditionValidieren(konditionEingabe, { urheber, jetztIso });
       if (!v.ok) return antwort({ fehler: v.fehler }, 422);
       if (qaMandanten && !qaMandanten.has(v.kondition.mandantId)) {
         return antwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
       }
+      const faktorFehler = await betreiberSchreibFaktorPruefen({
+        store, s, k: kennungPerson(s), code, aktion: "Rabatt anlegen",
+      });
+      if (faktorFehler) return faktorFehler;
       const neu = await rabatteAendern(store, (depot) => {
         depot.konditionen.unshift(v.kondition);
         auditAnhaengen(depot, {
@@ -1176,12 +1235,18 @@ export async function rabatteBehandeln(req, optionen = {}) {
 
     /* ---------- PATCH /api/rabatte (Änderung / KI-Nachbuchung) ---------- */
     if (pfad === "/api/rabatte" && req.method === "PATCH") {
+      const bereit = betreiberSitzungSchreibBereit(s);
+      if (bereit) return bereit;
       const r = await rumpfLesen(req);
       if (r.fehlerAntwort) return r.fehlerAntwort;
       if (r.zuGross) return antwort({ fehler: "Anfrage zu groß." }, 413);
       if (r.fehler) return antwort({ fehler: r.fehler }, 400);
       const id = textSauber(r.daten.id, 80);
       if (!id) return antwort({ fehler: "Konditions-ID fehlt." }, 400);
+      const faktorFehler = await betreiberSchreibFaktorPruefen({
+        store, s, k: kennungPerson(s), code: r.daten.zweifaktor, aktion: "Rabatt ändern",
+      });
+      if (faktorFehler) return faktorFehler;
       const erg = await rabatteAendern(store, (depot) => {
         const ziel = depot.konditionen.find((k) => k.id === id);
         if (!ziel) return { ok: false, status: 404, fehler: "Kondition nicht gefunden." };
@@ -1331,6 +1396,8 @@ export async function rabatteBehandeln(req, optionen = {}) {
     /* ---------- POST /api/rabatte/beenden ---------- */
     if (pfad === "/api/rabatte/beenden") {
       if (req.method !== "POST") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
+      const bereit = betreiberSitzungSchreibBereit(s);
+      if (bereit) return bereit;
       const r = await rumpfLesen(req);
       if (r.fehlerAntwort) return r.fehlerAntwort;
       if (r.zuGross) return antwort({ fehler: "Anfrage zu groß." }, 413);
@@ -1341,6 +1408,10 @@ export async function rabatteBehandeln(req, optionen = {}) {
         ? textSauber(String(r.daten.begruendung), BEGRUENDUNG_MAX)
         : "Manuell durch Betreiber beendet";
       if (!grund) return antwort({ fehler: "Begründung ist ungültig." }, 422);
+      const faktorFehler = await betreiberSchreibFaktorPruefen({
+        store, s, k: kennungPerson(s), code: r.daten.zweifaktor, aktion: "Rabatt beenden",
+      });
+      if (faktorFehler) return faktorFehler;
 
       const erg = await rabatteAendern(store, (depot) => {
         const ziel = depot.konditionen.find((k) => k.id === id);
@@ -1371,10 +1442,16 @@ export async function rabatteBehandeln(req, optionen = {}) {
     /* ---------- POST /api/rabatte/ablauf-pruefen ---------- */
     if (pfad === "/api/rabatte/ablauf-pruefen") {
       if (req.method !== "POST") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
+      const bereit = betreiberSitzungSchreibBereit(s);
+      if (bereit) return bereit;
       const r = await rumpfLesen(req);
       if (r.fehlerAntwort) return r.fehlerAntwort;
       if (r.zuGross) return antwort({ fehler: "Anfrage zu groß." }, 413);
       if (r.fehler) return antwort({ fehler: r.fehler }, 400);
+      const faktorFehler = await betreiberSchreibFaktorPruefen({
+        store, s, k: kennungPerson(s), code: r.daten.zweifaktor, aktion: "Rabatt Ablauf prüfen",
+      });
+      if (faktorFehler) return faktorFehler;
       const pruefIso = typeof r.daten.jetztIso === "string" && datumGueltig(r.daten.jetztIso.slice(0, 10))
         ? r.daten.jetztIso
         : jetztIso;

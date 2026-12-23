@@ -7081,7 +7081,26 @@ async function behandeln(req, context, ctx) {
       if (!frisch(s)) return neuAnmelden();
       const bS = await bremse("schreiben", kS);
       if (!bS.frei) return zuVielAntwort(bS.wartet);
-      const { mandantId: zielS, ...rumpfS } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      const { mandantId: zielS, zweifaktor: codeS, ...rumpfS } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      /* Erst die Grundform prüfen, dann den Code — eine 400 kostet keinen Code. */
+      const wiederS = Object.prototype.hasOwnProperty.call(rumpfS, "wiederherstellen");
+      const zurueckS = rumpfS.zuruecknehmen === true;
+      const formOkS = wiederS
+        ? Object.keys(rumpfS).every((k) => k === "wiederherstellen" || k === "bestaetigt")
+        : zurueckS
+          ? Object.keys(rumpfS).every((k) => k === "zuruecknehmen")
+          : Object.keys(rumpfS).every((k) => k === "ab") && typeof rumpfS.ab === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(rumpfS.ab);
+      if (!formOkS) {
+        await protokoll("schreiben", kS, "abgewiesen", "Lohn-Standard: 400", wer);
+        return antwort({ fehler: "Angaben: ab (Wirkungsmonat JJJJ-MM) oder zuruecknehmen: true." }, 400);
+      }
+      const faktorS = await betreiberFaktorFrisch({ store, k: kS, sitzung: s0, code: codeS });
+      if (faktorS.antwort) return faktorS.antwort;
+      if (faktorS.aktiv !== true) {
+        await protokoll("schreiben", kS, "abgewiesen", "Lohn-Standard: kein zweiter Faktor eingerichtet", wer);
+        return antwort({ fehler: "Den Lohn-Standard führt nur der Betreiber mit eingerichtetem zweitem Faktor und frischem Code aus der App ein.",
+          zweifaktor: "einrichten" }, 403);
+      }
       await widerrufbuchLaden();
       return await unterRaumsperre(s.bestand, async () => {
         const mitS = await bestandLesenStreng(store, s.bestand);
@@ -7089,7 +7108,6 @@ async function behandeln(req, context, ctx) {
         const liste = Array.isArray(mitS.bestand.mandanten) ? mitS.bestand.mandanten : [];
         const mS = typeof zielS === "string" ? liste.find((x) => x && typeof x === "object" && x.id === zielS) : null;
         if (!mS) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-        const wiederS = Object.prototype.hasOwnProperty.call(rumpfS, "wiederherstellen");
         const r = wiederS ? standardWiederherstellen(mS, rumpfS, s.bestand, new Date(), heuteBerlin())
           : standardEinfuehren(mS, rumpfS, new Date(), heuteBerlin());
         if ("status" in r) {
@@ -7133,10 +7151,25 @@ async function behandeln(req, context, ctx) {
         await protokoll("zweifaktor", kP, "abgewiesen", "Preisversion wechseln: Pflicht ohne zweiten Faktor", wer);
         return antwort({ fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
       }
+      if (s0.zweifaktor !== true) {
+        await protokoll("schreiben", kP, "abgewiesen", `Preisversion wechseln · ohne zweiten Faktor`, wer);
+        return antwort({ fehler: "Die Preisversion ändert nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
+      }
       if (!frisch(s)) return neuAnmelden();
       const bP = await bremse("schreiben", kP);
       if (!bP.frei) return zuVielAntwort(bP.wartet);
-      const { mandantId: zielP, von: vonP } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      const { mandantId: zielP, von: vonP, zweifaktor: codeP } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      if (typeof vonP !== "string" || !vonP.trim()) {
+        await protokoll("schreiben", kP, "abgewiesen", "Preisversion wechseln: ungültig", wer);
+        return antwort({ fehler: "Bitte angeben, wer dem Wechsel auf die aktuellen Preise zugestimmt hat." }, 400);
+      }
+      const faktorP = await betreiberFaktorFrisch({ store, k: kP, sitzung: s0, code: codeP });
+      if (faktorP.antwort) return faktorP.antwort;
+      if (faktorP.aktiv !== true) {
+        await protokoll("schreiben", kP, "abgewiesen", "Preisversion wechseln: kein zweiter Faktor eingerichtet", wer);
+        return antwort({ fehler: "Die Preisversion ändert nur der Betreiber mit eingerichtetem zweitem Faktor und frischem Code aus der App.",
+          zweifaktor: "einrichten" }, 403);
+      }
       return await unterRaumsperre(s.bestand, async () => {
         const mitP = await bestandLesenStreng(store, s.bestand);
         if (!mitP) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);

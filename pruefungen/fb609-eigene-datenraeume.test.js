@@ -158,7 +158,7 @@ describe("FB6-09 Server-Durchgriff & QA-Raum-Isolation", () => {
   const WIRT = "127.0.0.1:3000";
   const JETZT = "2026-12-20T12:00:00.000Z";
   const altEnv = {};
-  let wurzel, store, rabatteBehandeln, zahlungsstatusBehandeln, ezHandler, btFrei, btQa;
+  let wurzel, store, rabatteBehandeln, zahlungsstatusBehandeln, ezHandler, btFrei, btFreiCode, btQa;
 
   const rufen = (pfad, { method = "GET", token, body } = {}) => {
     const headers = {
@@ -205,7 +205,20 @@ describe("FB6-09 Server-Durchgriff & QA-Raum-Isolation", () => {
       session: null,
     }, { durch: "Test" });
 
-    btFrei = (await sitzungAnlegen({ bestand: "r-betreiber-fb609", name: "BT", rolle: "betreiber", person: null, betrieb: 0, zweifaktor: true }, 600000)).token;
+    const K = await import("../server/lib/konten.mjs");
+    const ZF = await import("../server/lib/zweifaktor.mjs");
+    const BZ = await import("../server/lib/betreiber-zweifaktor.mjs");
+    const btSchluessel = "pruef-fb609-bt-frei";
+    await K.kontoSchreiben(store(), btSchluessel, {
+      bestand: "r-betreiber-fb609", name: "BT", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
+      angelegt: "2026-01-01T00:00:00.000Z",
+    });
+    const btFid = BZ.betreiberZweifaktorId(btSchluessel);
+    const btEin = await ZF.zweifaktorBeginnen(store(), btFid, { name: "BT" });
+    const btGeheim = ZF.base32Dekodieren(btEin.geheimnis);
+    await ZF.zweifaktorBestaetigen(store(), btFid, ZF.hotp(btGeheim, ZF.schrittZu(Date.now() - 60_000)), Date.now() - 60_000);
+    btFreiCode = () => ZF.hotp(btGeheim, ZF.schrittZu(Date.now()));
+    btFrei = (await sitzungAnlegen({ bestand: "r-betreiber-fb609", name: "BT", rolle: "betreiber", person: null, betrieb: 0, konto: btSchluessel, zweifaktor: true }, 600000)).token;
     btQa = (await sitzungAnlegen({ bestand: "qa-raum-fb609", name: "BT-QA", rolle: "betreiber", person: null, betrieb: 0, zweifaktor: true }, 600000)).token;
   }, 60000);
 
@@ -230,6 +243,7 @@ describe("FB6-09 Server-Durchgriff & QA-Raum-Isolation", () => {
         prozent: 10,
         anwendungsbereich: "grundtarif",
         begruendung: "Startnachlass FB6-09",
+        zweifaktor: btFreiCode(),
       },
     }), { store: store(), jetztIso: JETZT });
     expect(rRab.status).toBe(201);

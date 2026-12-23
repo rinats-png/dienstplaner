@@ -122,8 +122,33 @@ const vergeben = async (raum, id, tage = 20) => {
     ? { ...p, lohnfreigabe: { am: new Date(Date.now() - tage * 86400000).toISOString(), von: "l1", rolle: p.rolle,
       kennung: `lf-${randomBytes(12).toString("hex")}`, buch: LB.buchStand().generation } } : p)) });
 };
-const betreiber = async (raum, { zf = true } = {}) => (await sitzungAnlegen({ bestand: raum, name: "Betreiber", rolle: "betreiber", person: null,
-  betrieb: 0, mandantId: null, einheit: null, ...(zf ? { zweifaktor: true } : {}) }, 3600 * 1000)).token;
+const BT_CODES = new Map();
+const betreiber = async (raum, { zf = true } = {}) => {
+  if (!zf) {
+    return (await sitzungAnlegen({ bestand: raum, name: "Betreiber", rolle: "betreiber", person: null,
+      betrieb: 0, mandantId: null, einheit: null }, 3600 * 1000)).token;
+  }
+  nr += 1;
+  const schluessel = `pruef-s7-bt-${raum}-${nr}`;
+  await K.kontoSchreiben(laden(), schluessel, { bestand: raum, rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
+    name: "Betreiber", angelegt: new Date(Date.now() - 60 * 86400000).toISOString() });
+  const fid = BZ.betreiberZweifaktorId(schluessel);
+  const ein = await ZF.zweifaktorBeginnen(laden(), fid, { name: "Betreiber" });
+  const geheim = ZF.base32Dekodieren(ein.geheimnis);
+  let letzter = ZF.schrittZu(Date.now() - 60_000);
+  await ZF.zweifaktorBestaetigen(laden(), fid, ZF.hotp(geheim, letzter), Date.now() - 60_000);
+  const token = (await sitzungAnlegen({ bestand: raum, name: "Betreiber", rolle: "betreiber", person: null,
+    betrieb: 0, mandantId: null, einheit: null, konto: schluessel, zweifaktor: true }, 3600 * 1000)).token;
+  BT_CODES.set(token, () => {
+    const jetztSchritt = ZF.schrittZu(Date.now());
+    const naechster = Math.max(letzter + 1, jetztSchritt);
+    if (naechster > jetztSchritt + 1) vi.setSystemTime(new Date(naechster * 30_000));
+    letzter = naechster;
+    return ZF.hotp(geheim, naechster);
+  });
+  return token;
+};
+const btCode = (t) => (BT_CODES.has(t) ? BT_CODES.get(t)() : undefined);
 const mandant = async (raum) => (await B.bestandLesen(laden(), raum)).bestand.mandanten[0];
 const schreiben = async (raum, m) => { await B.bestandSchreiben(laden(), raum, { version: VERSION, mandanten: [m] }, { durch: "Pruefung" }); };
 const TROTZ = { trotzVormonat: true, vormonatKategorie: "vor_inbetriebnahme", vormonatGrund: "Vormonate ohne Zeitdaten vor dem Start" };
@@ -432,7 +457,7 @@ describe("Nr. 1: Stichtag je Betrieb — keine globale Aktivierung, Einführung 
     const m = betrieb();
     await schreiben(raum, { ...m, personen: [...m.personen, { ...m.personen.find((p) => p.id === "l1"), id: "l2", nachname: "L2", personalnummer: "P8" },
       { ...m.personen.find((p) => p.id === "l1"), id: "l3", nachname: "L3", personalnummer: "P7", austritt: "2027-01-31" }] });
-    const ein = (t, rumpf) => anfrage("/api/lohnfreigabe-standard", { token: t, rumpf: { mandantId: "m1", ...rumpf } });
+    const ein = (t, rumpf) => anfrage("/api/lohnfreigabe-standard", { token: t, rumpf: { mandantId: "m1", ...(BT_CODES.has(t) ? { zweifaktor: btCode(t) } : {}), ...rumpf } });
     const [tB, tBohne, tL1] = [await betreiber(raum), await betreiber(raum, { zf: false }), await token("l1", raum)];
     /* Ohne Umgebungswert: kein Weg. */
     expect((await ein(tB, { ab: "2027-06" })).status).toBe(404);
@@ -440,13 +465,17 @@ describe("Nr. 1: Stichtag je Betrieb — keine globale Aktivierung, Einführung 
     expect((await ein(tL1, { ab: "2027-06" })).status).toBe(403);
     expect((await ein(tBohne, { ab: "2027-06" })).status).toBe(403);
     for (const ab of ["2027-6", "2027-13", 202706, undefined]) expect((await ein(tB, { ab })).status, String(ab)).toBe(400);
-    expect((await anfrage("/api/lohnfreigabe-standard", { token: tB, rumpf: { mandantId: "m9", ab: "2027-06" } })).status).toBe(404);
+    const tBm9 = await betreiber(raum);
+    expect((await anfrage("/api/lohnfreigabe-standard", { token: tBm9, rumpf: { mandantId: "m9", ab: "2027-06", zweifaktor: btCode(tBm9) } })).status).toBe(404);
     for (const ab of ["2027-03", "2027-04", "2027-05"]) {
-      const r = await ein(tB, { ab });
+      const tVor = await betreiber(raum);
+      const r = await ein(tVor, { ab });
       expect([r.status, r.code], ab).toEqual([409, "STANDARD_VORANKUENDIGUNG"]);
     }
     expect((await mandant(raum)).einstellungen.lohnFreigabeStandard).toBeUndefined();
-    const ok = await ein(tB, { ab: "2027-06" });
+    vi.setSystemTime(new Date(JETZT));
+    const tBein = await betreiber(raum);
+    const ok = await ein(tBein, { ab: "2027-06" });
     expect(ok.status, ok.roh).toBe(200);
     const nach = await mandant(raum);
     expect(nach.einstellungen.lohnFreigabeStandard).toMatchObject({ ab: "2027-06", eingefuehrtAm: new Date(JETZT).toISOString(), von: "betreiber" });
@@ -763,7 +792,10 @@ describe("W52 Nacharbeit 2: Zugangsalter bei der Vergabe, Personenstempel, Hostv
     const raum2 = "s7n-hostverlust-quittung";
     await schreiben(raum2, betrieb());
     const vorher2 = await mandant(raum2);
-    const ein = async (rumpf) => anfrage("/api/lohnfreigabe-standard", { token: await betreiber(raum2), rumpf: { mandantId: "m1", ...rumpf } });
+    const ein = async (rumpf) => {
+      const t = await betreiber(raum2);
+      return anfrage("/api/lohnfreigabe-standard", { token: t, rumpf: { mandantId: "m1", zweifaktor: btCode(t), ...rumpf } });
+    };
     const e = await ein({ ab: "2027-06" });
     expect(e.status, e.roh).toBe(200);
     /* Einen Tag später: der Zustand ist weg (neuer Host); der Datenbestand kommt aus der Sicherung. */
@@ -859,7 +891,10 @@ describe("W52-Review MITTEL: Entzug nach der Freigabe, Rücksicherung des Datenb
     const raum = "s7r-quittung";
     await schreiben(raum, betrieb());
     const vorher = await mandant(raum);
-    const ein = async (rumpf) => anfrage("/api/lohnfreigabe-standard", { token: await betreiber(raum), rumpf: { mandantId: "m1", ...rumpf } });
+    const ein = async (rumpf) => {
+      const t = await betreiber(raum);
+      return anfrage("/api/lohnfreigabe-standard", { token: t, rumpf: { mandantId: "m1", zweifaktor: btCode(t), ...rumpf } });
+    };
     const e = await ein({ ab: "2027-06" });
     expect(e.status, e.roh).toBe(200);
     expect(e.quittung).toMatchObject({ mandantId: "m1", raum, ab: "2027-06", eingefuehrtAm: new Date(JETZT).toISOString() });
@@ -885,7 +920,10 @@ describe("W52-Review MITTEL: Entzug nach der Freigabe, Rücksicherung des Datenb
     const raum = "s7r-quittung-zurueck";
     await schreiben(raum, betrieb());
     const vorher = await mandant(raum);
-    const ein = async (rumpf) => anfrage("/api/lohnfreigabe-standard", { token: await betreiber(raum), rumpf: { mandantId: "m1", ...rumpf } });
+    const ein = async (rumpf) => {
+      const t = await betreiber(raum);
+      return anfrage("/api/lohnfreigabe-standard", { token: t, rumpf: { mandantId: "m1", zweifaktor: btCode(t), ...rumpf } });
+    };
     const e = await ein({ ab: "2027-06" });
     expect((await ein({ zuruecknehmen: true })).status).toBe(200);
     await schreiben(raum, vorher);
@@ -933,7 +971,8 @@ describe("W52-Review NIEDRIG", { timeout: 240000 }, () => {
     expect(sich.status, sich.roh).toBe(200);
     expect((await recht(tL1, "p1", false)).status).toBe(200);
     await vergeben(raum, "p2");
-    const ein = await anfrage("/api/lohnfreigabe-standard", { token: await betreiber(raum), rumpf: { mandantId: "m1", ab: "2027-06" } });
+    const tBein = await betreiber(raum);
+    const ein = await anfrage("/api/lohnfreigabe-standard", { token: tBein, rumpf: { mandantId: "m1", ab: "2027-06", zweifaktor: btCode(tBein) } });
     expect(ein.status, ein.roh).toBe(200);
     const heute = await mandant(raum);
     const g = await anfrage("bestand", { methode: "GET", token: tL1 });

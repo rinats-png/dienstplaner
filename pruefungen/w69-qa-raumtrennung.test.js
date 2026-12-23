@@ -16,7 +16,7 @@
      Betreiberverhalten über alle Räume und Mandanten zu 100 % unverändert.
    ========================================================================== */
 
-import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -27,7 +27,7 @@ const RAUM_B = "qa-w69-b";
 
 let wurzel, zustand, store, B, sitzungAnlegen, qaRaum;
 let ezHandler, twHandler, rabHandler, zahHandler, gkHandler, qaHandler;
-let tokenBetreiberA;
+let tokenBetreiberA, codeBetreiberA;
 let nr = 0;
 
 function mandant(id, name, personen = []) {
@@ -96,6 +96,21 @@ beforeAll(async () => {
   await B.bestandSchreiben(store, RAUM_B, { mandanten: [mandant("m-b", "Fremdbetrieb B")] }, { durch: "Setup" });
   await store.setJSON("selbststarts", [{ raum: RAUM_B, name: "Fremdbetrieb B" }]);
 
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const K = await import("../server/lib/konten.mjs");
+  const ZF = await import("../server/lib/zweifaktor.mjs");
+  const BZ = await import("../server/lib/betreiber-zweifaktor.mjs");
+  const btSchluessel = "pruef-w69-qa-bt-a";
+  await K.kontoSchreiben(store, btSchluessel, {
+    bestand: RAUM_A, name: "QA Testbetreiber A", rolle: "betreiber", person: null, betrieb: null, mandantId: null,
+    angelegt: "2026-01-01T00:00:00.000Z",
+  });
+  const btFid = BZ.betreiberZweifaktorId(btSchluessel);
+  const btEin = await ZF.zweifaktorBeginnen(store, btFid, { name: "QA Testbetreiber A" });
+  const btGeheim = ZF.base32Dekodieren(btEin.geheimnis);
+  let btMs = Date.now();
+  await ZF.zweifaktorBestaetigen(store, btFid, ZF.hotp(btGeheim, ZF.schrittZu(btMs)), btMs);
+  codeBetreiberA = () => { btMs += 30_000; vi.setSystemTime(new Date(btMs)); return ZF.hotp(btGeheim, ZF.schrittZu(btMs)); };
   const s = await sitzungAnlegen(
     {
       bestand: RAUM_A,
@@ -105,6 +120,7 @@ beforeAll(async () => {
       betrieb: null,
       mandantId: null,
       einheit: null,
+      konto: btSchluessel,
       zweifaktor: true,
     },
     24 * 3600 * 1000
@@ -117,6 +133,7 @@ afterEach(() => {
 });
 
 afterAll(async () => {
+  vi.useRealTimers();
   delete process.env.CENTRIC_QA_MODUS;
   if (wurzel) await rm(wurzel, { recursive: true, force: true });
   if (zustand) await rm(zustand, { recursive: true, force: true });
@@ -156,7 +173,7 @@ describe("W69 Fail-Closed Raumtrennung (CENTRIC_QA_MODUS=1 vs. Produktion)", () 
     const rabB = await aufruf(rabHandler, "/api/rabatte", {
       methode: "POST",
       token: tokenBetreiberA,
-      rumpf: { mandantId: "m-b", art: "prozentnachlass", anwendungsbereich: "grundtarif", prozent: 10, begruendung: "Regulärer Betreiber" },
+      rumpf: { mandantId: "m-b", art: "prozentnachlass", anwendungsbereich: "grundtarif", prozent: 10, begruendung: "Regulärer Betreiber", zweifaktor: codeBetreiberA() },
     });
     expect(rabB.status).toBe(201);
 
@@ -256,7 +273,7 @@ describe("W69 Fail-Closed Raumtrennung (CENTRIC_QA_MODUS=1 vs. Produktion)", () 
     const rabA = await aufruf(rabHandler, "/api/rabatte", {
       methode: "POST",
       token: tokenBetreiberA,
-      rumpf: { mandantId: "m-a", art: "prozentnachlass", anwendungsbereich: "grundtarif", prozent: 5, begruendung: "Eigener Mandant OK" },
+      rumpf: { mandantId: "m-a", art: "prozentnachlass", anwendungsbereich: "grundtarif", prozent: 5, begruendung: "Eigener Mandant OK", zweifaktor: codeBetreiberA() },
     });
     expect(rabA.status).toBe(201);
 

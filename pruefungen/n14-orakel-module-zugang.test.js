@@ -278,7 +278,7 @@ const WEGE = {
     await recht(r); const kennung = await rechtKennung(r);
     return (z) => api("lohnfreigabe-freigabeansicht", z.token, { mandantId: "m1", kennung, zweifaktor: z.code() }); },
   "lohnfreigabe-wartend": lese("lohnfreigabe-wartend"),
-  "lohnfreigabe-standard": sende("lohnfreigabe-standard", { mandantId: "m1", ab: "2027-03" }),
+  "lohnfreigabe-standard": async () => (z) => api("lohnfreigabe-standard", z.token, { mandantId: "m1", ab: "2027-03", zweifaktor: z.code() }),
 };
 
 /* ------------------------------------------------------------ Erwartung
@@ -587,8 +587,8 @@ describe("N14 Module: fachliche 409-Konflikte schreiben nichts", () => {
   }
   it("Wiederholung nach verlorenem Schreiben: Rücknahme des Lohn-Standards", async () => {
     const r = await raumNeu(ohneL2), z = await zugang(r.raum, "BT", "code");
-    await ok(api("lohnfreigabe-standard", z.token, { mandantId: "m1", ab: "2027-03" }));
-    const zurueck = () => api("lohnfreigabe-standard", z.token, { mandantId: "m1", zuruecknehmen: true });
+    await ok(api("lohnfreigabe-standard", z.token, { mandantId: "m1", ab: "2027-03", zweifaktor: z.code() }));
+    const zurueck = () => api("lohnfreigabe-standard", z.token, { mandantId: "m1", zuruecknehmen: true, zweifaktor: z.code() });
     stoer.konflikt = true;
     expect((await zurueck()).status).toBe(409);
     stoer.konflikt = false;
