@@ -4,7 +4,7 @@
    Ausgelagert aus lib/loeschlauf.mjs, damit auch die Oberfläche (Weg ohne Teilweg, src/app/aktionen/ausgaben.js)
    dieselbe Prüfung nutzt: ohne node:crypto, browsertauglich. Nur geprüft, nichts geändert.
    ========================================================================== */
-import { STANDORT_FELDER, raeumen, vorschau } from "./aufbewahrung.mjs";
+import { STANDORT_FELDER, berichtstext, raeumen, vorschau } from "./aufbewahrung.mjs";
 import { stempelWiderspruch, selbstErfassungWiderspruch } from "./stempelintegritaet.mjs";
 import { abschlussWiderspruch, IST_FELDER } from "./monatsabschluss.mjs";
 
@@ -105,15 +105,18 @@ function gesperrtText(gesperrt, bericht, plan) {
  * W151: Bericht und Warnung, wenn die Bestätigung abgewiesen würde — erst die Stempelprüfung (W149), dann die übrigen
  * Absagen der Schreibkette (wenn `kette.roh` gegeben). null: ausführbar.
  * @param {any} m Betrieb (Sicht) @param {any} geraeumt derselbe nach raeumen @param {string} heute
- * @param {{ stichtage: { standort: string } }} plan @param {string} bericht Bericht der Vorschau
+ * @param {{ stichtage: { standort: string }, personen?: Array<any> }} plan Berichtsgrundlage der Vorschau
+ * @param {string} bericht Bericht der Vorschau
  * @param {{ roh?: any, eigen?: (pid: string) => boolean, entscheidend?: ((pid: string) => boolean) | null, entscheidetAlt?: boolean }} [kette]
  * @returns {{ bericht: string, warnung: string, gesperrt: number } | null}
  */
 export function loeschlaufSperre(m, geraeumt, heute, plan, bericht, kette = {}) {
+  /* S3: Im Sperrtext ist nichts entfernt/gelöscht — vollständige Vorschau-Pläne als fällig („zu entfernen“) formulieren. */
+  const faelligBericht = plan && Array.isArray(plan.personen) ? berichtstext(/** @type {any} */ (plan), { faellig: true }) : bericht;
   const gesperrt = loeschlaufGesperrt(m, geraeumt, heute);
-  if (gesperrt.length) return { ...gesperrtText(gesperrt, bericht, plan), gesperrt: gesperrt.length };
+  if (gesperrt.length) return { ...gesperrtText(gesperrt, faelligBericht, plan), gesperrt: gesperrt.length };
   const sperre = kette && kette.roh ? loeschlaufKettenSperre(kette.roh, geraeumt, heute, kette) : null;
-  if (sperre) return { ...kettenText(sperre, bericht), gesperrt: 1 };
+  if (sperre) return { ...kettenText(sperre, faelligBericht), gesperrt: 1 };
   return null;
 }
 

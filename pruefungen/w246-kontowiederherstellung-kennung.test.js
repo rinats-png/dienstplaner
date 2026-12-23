@@ -232,6 +232,23 @@ describe("W246 fail-closed", () => {
       .toMatchObject({ ok: true });
   });
 
+  it("E7-W nach Umsortieren: Gegenzeichnen und Widersprechen ordnen allein über mandantId zu", async () => {
+    const r = await raum();
+    const w = await V.rueckrufwegHinterlegen(laden(), { raum: r.name, mandantId: "m1", betrieb: 0, art: "telefon",
+      bezug: "VERTRAG-E7W-UM", person: "vertragspartner-gf", von: "betreiber:b1", ms: jetzt - 9 * 24 * H });
+    await V.rueckrufwegBestaetigen(laden(), { id: w.id, von: "leitung-extern", ms: jetzt - 8 * 24 * H });
+    const b = await V.benennungAnlegen(laden(), { raum: r.name, mandantId: "m1", betrieb: 0, kennung: "k-um-gw", von: "l1", ms: jetzt });
+    expect(b.ok).toBe(true);
+    await schreiben(r.name, [m2(), m1()]);
+    weiter();
+    expect(await V.benennungRueckrufVormerken(laden(), { id: b.id, rueckrufweg: w.id, von: "betreiber:b1", ms: jetzt }))
+      .toMatchObject({ ok: true });
+    expect(await V.benennungGegenzeichnen(laden(), { id: b.id, von: "l2", ms: jetzt + 1000 }))
+      .toMatchObject({ ok: true });
+    expect(await V.benennungWidersprechen(laden(), { raum: r.name, mandantId: "m1", betrieb: 1, id: b.id, von: "l2", ms: jetzt + 2000 }))
+      .toMatchObject({ ok: true, widersprochen: 1 });
+  });
+
   it("eine gespeicherte Benennung ohne Kennung wird nicht aufgewertet", async () => {
     const r = await raum();
     await laden().setJSON("vertretung:B-AAAAAAAAAAAAAAAA", { v: 2, id: "B-AAAAAAAAAAAAAAAA", raum: r.name, betrieb: 0,

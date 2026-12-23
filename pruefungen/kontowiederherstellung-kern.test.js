@@ -522,4 +522,31 @@ describe("WR-3 Kern: W6-H1 — nur Faktoren, die vor der Eröffnung aktiviert wu
     expect((await frei(s2, mit.fall, leitung(1), T0 + MIN)).traegerBenachrichtigt).toBe(true);
     expect(await frei(s2, mit.fall, leitung(2), T0 + 2 * MIN)).toMatchObject({ stand: "freigegeben", traegerBenachrichtigt: true });
   });
+
+  it("WR7-2: fallAblehnen() verwirft Ablehnungen aus fremder Schlüsselepoche und ohne Person", async () => {
+    let epoche = "epoche-b";
+    ZF.wiederherstellungEpocheQuelle(async () => epoche);
+    const s = speicher();
+    const fallNeu1 = await eroeffnet(s, T0 + 2 * MIN);
+    /* Nach dem Eröffnen liegen am Träger-Verweis Alt-/Rest-Einträge (fremde Epoche und ohne person);
+       fallAblehnen() selbst muss denselben Filter wie juengereAblehnungen() anwenden. */
+    const z0 = JSON.parse(s.m.get(`verlustfall-traeger:${TRAEGER.id}`));
+    z0.ablehnungen = [
+      { person: "l1", kennung: "k-l1", zeitMs: T0 + MIN, epoche: "epoche-a" },
+      { person: "", kennung: "k-leer", zeitMs: T0 + MIN, epoche: "epoche-b" },
+    ];
+    s.m.set(`verlustfall-traeger:${TRAEGER.id}`, JSON.stringify(z0));
+
+    expect(await KW.fallAblehnen(s, { fall: fallNeu1, freigebender: leitung(2), grund: "sonstiges",
+      ms: T0 + 3 * MIN, identitaetPassend: passt })).toEqual({ ok: true, stand: "abgelehnt" });
+    const z1 = JSON.parse(s.m.get(`verlustfall-traeger:${TRAEGER.id}`));
+    expect(z1.ablehnungen).toEqual([{ person: "l2", kennung: "k-l2", zeitMs: T0 + 3 * MIN, epoche: "epoche-b" }]);
+
+    /* Gegenprobe: Ablehnung derselben Epoche im Zeitfenster bleibt erhalten. */
+    const fallNeu2 = await eroeffnet(s, T0 + 4 * MIN);
+    expect(await KW.fallAblehnen(s, { fall: fallNeu2, freigebender: leitung(3), grund: "sonstiges",
+      ms: T0 + 5 * MIN, identitaetPassend: passt })).toEqual({ ok: true, stand: "abgelehnt" });
+    const z2 = JSON.parse(s.m.get(`verlustfall-traeger:${TRAEGER.id}`));
+    expect(z2.ablehnungen.map((a) => `${a.person}:${a.epoche}`)).toEqual(["l2:epoche-b", "l3:epoche-b"]);
+  });
 });

@@ -18,6 +18,7 @@ import { BRANCHENMODULE, MODULDATEN_AUFBEWAHRUNG, BEWACHV_FRISTTYPEN, BEWACHV_FR
 import { LOESCHREGELN, gesperrteArten, vorlaeufigeRegeln, regelStatus } from "../server/lib/loeschregeln.mjs";
 import { LOESCHWIRKUNG_FREIGEGEBEN, REGELREGISTER_WIRKSAM, wirksameRegeln } from "../server/lib/regelregister.mjs";
 import { FREIGEGEBENER_STAND } from "../server/lib/einwilligung.mjs";
+import { loeschlaufSperre } from "../server/lib/loeschlauf-sperre.mjs";
 
 const HEUTE = "2026-08-14";
 
@@ -448,5 +449,24 @@ describe("B-13 / S3: Datenschutz-Gates, 9 vorläufige Regeln, Art.-9-Freitext un
     expect(vGepr.uebergaben).toBe(2);
     expect(raeumen(m, HEUTE, { regeln: { uebergaben: geprueft } }).mandant.uebergaben.map((e) => e.id))
       .toEqual(["u-kaputt1", "u-kaputt2", "u-suffix"]);
+  });
+
+  it("S3: loeschlaufSperre formuliert gesperrte Standort-Ergebnisse als fällig statt bereits entfernt", () => {
+    const m = {
+      id: "m-s3",
+      personen: [],
+      einstempeln: {
+        "p1|2026-04-01": { start: "06:00", ende: "14:00", quelle: "app", ortStart: "Werk", geprueftStart: true, innerhalbStart: true },
+      },
+      aufbewahrung: { plandatenMonate: 24, stammdatenMonate: 6, gruendeMonate: 3 },
+    };
+    const plan = vorschau(m, HEUTE);
+    expect(plan.standort).toBe(1);
+    expect(berichtstext(plan, { faellig: true })).toBe("1 Standort-Ergebnis zu entfernen.");
+    const sp = loeschlaufSperre(m, raeumen(m, HEUTE).mandant, HEUTE, plan, berichtstext(plan));
+    expect(sp).not.toBeNull();
+    expect(sp.bericht).toContain("1 Standort-Ergebnis zu entfernen.");
+    expect(sp.bericht).not.toContain("1 Standort-Ergebnis entfernt");
+    expect(sp.warnung).toContain("Stempel-Unveränderlichkeit");
   });
 });
