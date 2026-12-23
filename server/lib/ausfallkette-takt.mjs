@@ -839,9 +839,13 @@ export async function ketteWeiterleiten({ store, raum, mandantId, ketteId, grund
         if (!erg.ok) return { kette, uebersprungen: true, konflikt: true };
       }
       const offenIds = offeneAnfrageIdsDerKette(neuM, kette.id);
-      const verbleibend = (kette.offeneAnfragen || []).filter((oa) =>
+      const altOffen = Array.isArray(kette.offeneAnfragen) ? kette.offeneAnfragen : [];
+      const verbleibend = altOffen.filter((oa) =>
         (!zielSet || !zielSet.has(oa.anfrageId)) && offenIds.has(oa.anfrageId));
       if (verbleibend.length > 0) {
+        if (neuM === m && verbleibend.length === altOffen.length) {
+          return { kette, wartetAufRest: true };
+        }
         const halb = { ...kette, offeneAnfragen: verbleibend, version: kette.version + 1, aktualisiertAm: jetzt.toISOString() };
         await schreibJSON(store, ketteSchluessel(raum, mandantId, kette.id), halb);
         if (halb.fristBis) await warteSetzen(store, halb, halb.fristBis, "frist");
@@ -849,9 +853,13 @@ export async function ketteWeiterleiten({ store, raum, mandantId, ketteId, grund
       }
     } else if (grund === "ablehnung") {
       const offenIds = offeneAnfrageIdsDerKette(m, kette.id);
-      const verbleibend = (kette.offeneAnfragen || []).filter((oa) =>
+      const altOffen = Array.isArray(kette.offeneAnfragen) ? kette.offeneAnfragen : [];
+      const verbleibend = altOffen.filter((oa) =>
         (!zielSet || !zielSet.has(oa.anfrageId)) && offenIds.has(oa.anfrageId));
       if (verbleibend.length > 0) {
+        if (verbleibend.length === altOffen.length) {
+          return { kette, wartetAufRest: true };
+        }
         const halb = { ...kette, offeneAnfragen: verbleibend, version: kette.version + 1, aktualisiertAm: jetzt.toISOString() };
         await schreibJSON(store, ketteSchluessel(raum, mandantId, kette.id), halb);
         // C-01: Frist-Timer zwingend mit neuer Version wiederherstellen, sonst hängt die Kette dauerhaft.
@@ -1163,7 +1171,10 @@ export async function angebotAbsagenInKette({ store, sitzung, ketteId, anfrageId
 
     const kette = await liesJSON(store, ketteSchluessel(raum, m.id, ketteId));
     let zustellungLaeuft = false;
+    let weiterleiten = false;
+    let erwarteteVersion = null;
     if (kette && !ENDZUSTAENDE.has(kette.status) && kette.status !== Z.PAUSIERT) {
+      erwarteteVersion = Number.isInteger(kette.version) ? kette.version : null;
       const altWarte = await liesJSON(store, warteSchluessel(raum, m.id, ketteId));
       const altFaelligMs = altWarte && altWarte.faelligAt ? Date.parse(altWarte.faelligAt) : NaN;
       zustellungLaeuft = istObj(altWarte) && altWarte.grund === "zustellung"
@@ -1171,12 +1182,16 @@ export async function angebotAbsagenInKette({ store, sitzung, ketteId, anfrageId
         && Number.isFinite(altFaelligMs) && altFaelligMs <= jetzt.getTime();
       if (!zustellungLaeuft) {
         await warteSetzen(store, kette, jetzt.toISOString(), "ablehnung", { anfrageId: a.id });
+        weiterleiten = true;
       }
     }
-    return { status: 200, daten: { ok: true, geschrieben: true }, mandantId: m.id, zustellungLaeuft };
+    return { status: 200, daten: { ok: true, geschrieben: true }, mandantId: m.id, zustellungLaeuft, weiterleiten, erwarteteVersion };
   });
-  if (ergebnis.status === 200 && opt.sofortWeiterleiten !== false && !ergebnis.zustellungLaeuft) {
-    await ketteWeiterleiten({ store, raum, mandantId: ergebnis.mandantId, ketteId, grund: "ablehnung", anfrageId, jetzt, opt });
+  if (ergebnis.status === 200 && opt.sofortWeiterleiten !== false && ergebnis.weiterleiten) {
+    await ketteWeiterleiten({
+      store, raum, mandantId: ergebnis.mandantId, ketteId, grund: "ablehnung", anfrageId,
+      erwarteteVersion: ergebnis.erwarteteVersion, jetzt, opt,
+    });
   }
   return ergebnis;
 }
@@ -1191,7 +1206,10 @@ const darfKetteSteuern = (s) => istObj(s) && s.demo !== true && s.nurSicherung !
   && s.intelligence !== true && s.platzhalter !== true
   && (darf(s.rolle, "plan.edit.all") || darf(s.rolle, "plan.edit.unit"));
 
-/** Autorisierte Steuer-API für Planung/Leitung (§ 6.8: pause, fortsetzen, uebernehmen, abbrechen, notfall_oeffnen). */
+/**
+ * Autorisierte Steuer-API für Planung/Leitung (§ 6.8: pause, fortsetzen, uebernehmen, abbrechen, notfall_oeffnen).
+ * @param {{ store: any, sitzung: any, ketteId: string, aktion: string, jetzt?: Date, opt?: Record<string, any> }} args
+ */
 export async function ketteSteuernAktion({ store, sitzung, ketteId, aktion, jetzt = new Date(), opt = {} }) {
   if (!darfKetteSteuern(sitzung)) return { status: 403, daten: { ok: false, code: "keine-berechtigung" } };
   const raum = String(sitzung.bestand);
@@ -1213,6 +1231,9 @@ export async function ketteSteuernAktion({ store, sitzung, ketteId, aktion, jetz
       }
     }
     const konfig = ausfallketteKonfig(m);
+    if ((aktion === "fortsetzen" || aktion === "notfall_oeffnen") && (!konfig.an || opt.an === false)) {
+      return { status: 409, daten: { ok: false, code: "ausfallkette-inaktiv" } };
+    }
     let neuKette;
     try {
       neuKette = ketteSteuern(kette, aktion, { durch: String(sitzung.person || sitzung.rolle), jetzt, konfig });
