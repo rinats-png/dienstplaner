@@ -185,7 +185,7 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
                 <Inp type="number" value={typeof z.prozent === "number" && Number.isFinite(z.prozent) ? z.prozent : ""}
                   placeholder={UNBESTIMMT_WERT_LABEL} disabled={!darf(sitz, "org.edit")} style={{ width: 96 }}
                   aria-label={`Zuschlag ${z.name} in Prozent`}
-                  onChange={(e) => { if (Number.isFinite(Number(e.target.value))) akt.setzeZuschlag(z.id, "prozent", Number(e.target.value)); }} />
+                  onChange={(e) => { const roh = String(e.target.value).trim(); if (roh === "") akt.setzeZuschlag(z.id, "prozent", null); else if (Number.isFinite(Number(roh))) akt.setzeZuschlag(z.id, "prozent", Number(roh)); }} />
                 <span style={{ fontSize: 13, color: C.dimmer }}>%</span>
                 {darf(sitz, "org.edit") && <Btn size="sm" kind="danger" onClick={() => akt.loescheZuschlag(z.id)} aria-label="Entfernen" title="Entfernen"><Icon n="x" size={14} strokeWidth={2.2} /></Btn>}
               </div>))}
