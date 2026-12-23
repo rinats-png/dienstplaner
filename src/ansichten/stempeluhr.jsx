@@ -6,7 +6,7 @@ import { C } from "../farben.js";
 import { Inp, Btn, Pill } from "../ui/bausteine.jsx";
 import { stempelVorgang, geoPruefungAn, positionHolen, koordMitGrund, MARKIERUNG_TEXT, vorlaeufigText, mitVorlaeufigen } from "../stempelvorgang.js";
 import { vorlaeufige } from "../stempelpuffer.js";
-import { heute } from "../lib/datum.js";
+import { heute, uhrzeitText } from "../lib/datum.js";
 import { useEffect, useRef, useState } from "react";
 import { NUM } from "../ui/thema.js";
 
@@ -112,14 +112,14 @@ export function Stempeluhr({ sitz, akt, vorgang }) {
   if (!st.ende && veraltet) return (
     <div style={{ textAlign: "right", maxWidth: 280 }}>
       <div role="status" style={{ fontSize: 13, color: C.warn, marginBottom: 8, lineHeight: 1.4, ...NUM }}>
-        {MARKIERUNG_TEXT.START_VERALTET} (Beginn {st.start}). Die Arbeitszeit ergänzt die Leitung.</div>
+        {MARKIERUNG_TEXT.START_VERALTET} (Beginn {uhrzeitText(st.start)}). Die Arbeitszeit ergänzt die Leitung.</div>
       <Btn kind="quiet" disabled={laeuft} onClick={() => stempeln("ende")}>
         {laeuft ? wartet : "Ende trotzdem erfassen"}</Btn>
     </div>);
   if (!st.ende) return (
     <div style={{ textAlign: "right" }}>
       <div role="status" style={{ fontSize: 13, color: C.dim, marginBottom: 8, ...NUM }}>
-        Eingestempelt {vortag ? "gestern " : ""}{st.start}{st.ortStart ? ` · ${st.ortStart}` : ""}{st.vorlaeufig ? ` · ${vorlaeufigText(st)}` : ""}</div>
+        Eingestempelt {vortag ? "gestern " : ""}{uhrzeitText(st.start)}{st.ortStart ? ` · ${st.ortStart}` : ""}{st.vorlaeufig ? ` · ${vorlaeufigText(st)}` : ""}</div>
       <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap" }}>
         <PauseFeld wert={pause} setWert={setPause} tag={abschnitt === 2} />
         <Btn kind="ok" disabled={laeuft} onClick={() => stempeln("ende")}>
@@ -130,7 +130,7 @@ export function Stempeluhr({ sitz, akt, vorgang }) {
     <div role="status" style={{ textAlign: "right" }}>
       {st.vorlaeufig ? <Pill tone="warn">{vorlaeufigText(st)}</Pill> : <Pill tone="ok">Dienst erfasst</Pill>}
       <div style={{ fontSize: 12.5, color: C.dim, marginTop: 7, ...NUM }}>
-        {st.start || "–"} – {st.ende}{st.ortStart ? ` · ${st.ortStart}` : ""}</div>
+        {uhrzeitText(st.start)} – {uhrzeitText(st.ende)}{st.ortStart ? ` · ${st.ortStart}` : ""}</div>
     </div>);
 }
 

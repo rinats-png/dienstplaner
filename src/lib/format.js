@@ -1,5 +1,6 @@
 /* Zahlenformate und Kennungen der Oberfläche (aus src/App.jsx herausgelöst, WP-39; unverändert). */
 import { stundenText } from "../istdaten.js";
+import { uhrzeitText } from "./datum.js";
 
 /* Zahlenformate fallen bei fehlendem Wert auf „–" zurück statt mit einem
    TypeError die ganze Ansicht abzureißen (Browserprobe: „Anliegen" in der
@@ -30,7 +31,7 @@ export const zeitText = (da) => (ohneUhrzeit(da) ? "ohne Uhrzeit" : dienstZeiten
     Dienstes ohne zweiten Abschnitt bleibt damit unverändert. `strich`: wie beim ersten Abschnitt. */
 export const zweiterZeiten = (x, strich = "–") => {
   const z = x && x.zweiterAbschnitt && typeof x.zweiterAbschnitt === "object" ? x.zweiterAbschnitt : null;
-  return z && z.start && z.ende ? ` · ${z.start}${strich}${z.ende}` : "";
+  return z && z.start && z.ende ? ` · ${uhrzeitText(z.start)}${strich}${uhrzeitText(z.ende)}` : "";
 };
 /** Person, die nur einen Zugang trägt und noch keinen Namen hat („Zugang 2“, „Planung (bitte umbenennen)“). Nur für die
     Anzeige des Einrichtungsstands — Rechte und Schutzregeln hängen am Zugang, nie am Namen. */

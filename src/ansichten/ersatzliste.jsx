@@ -33,7 +33,7 @@ export function Ersatzliste({ sitz, datum, dienstId, akt, onFertig }) {
         <Zelle da={da} size={38} />
         <div style={{ flex: 1, minWidth: 160 }}>
           <div style={{ fontSize: 15, fontWeight: 600 }}>{da.name} · {fKurz(datum)}</div>
-          <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>{da.start}–{da.ende}{zweiterZeiten(da)} · {da.ort}</div>
+          <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>{da.start}–{da.ende}{zweiterZeiten(da)}{da.ort ? ` · ${da.ort}` : ""}</div>
         </div>
         <div style={{ textAlign: "right" }}>
           <div style={{ fontSize: 22, fontWeight: 650, color: b.bedarfOffen ? C.dim : b.diff < 0 ? C.danger : C.ok, ...NUM }}>

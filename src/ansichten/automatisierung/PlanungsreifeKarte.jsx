@@ -231,11 +231,11 @@ export function AutoEntwurfBereich({
     >
       <div className="p0-auto-kopf">
         <div className="p0-titelgruppe">
-          <h3 className="p0-auto-titel">Auto-Entwurf · {entwurf.ym}</h3>
+          <h3 className="p0-auto-titel">Auto-Entwurf{entwurf.ym ? ` · ${entwurf.ym}` : ""}</h3>
           <p className="p0-unter">
-            Zeitraum: <b>{zeitraumText}</b>
-            {erzeugtText ? ` · Erstellt: ${erzeugtText}` : ""}
-            {` · Ziel: ${zielText}`}
+            {zeitraumText ? <>Zeitraum: <b>{zeitraumText}</b>{" · "}</> : null}
+            {erzeugtText ? `Erstellt: ${erzeugtText} · ` : ""}
+            {`Ziel: ${zielText}`}
           </p>
         </div>
         <div className="p0-auto-pills">
