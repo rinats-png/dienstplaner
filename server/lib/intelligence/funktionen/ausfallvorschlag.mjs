@@ -216,8 +216,16 @@ function bereitschaftWege(gedacht, ausfallP, d, da, opt, vergeben, maxWege) {
     if (wege.length >= maxWege) break;
     if (gleich(q.id, ausfallP.id) || vergeben.has(String(q.id)) || q.imSchichtdienst === false) continue;
     if (anheftungSperrt(anh, q.id, d)) continue;
-    const hatModul = (bdIdx.nachPerson.get(q.id) || bdIdx.nachPerson.get(String(q.id)) || []).some((e) => e && (e.tag === d
-      || (e.tag === vortag && istObj(e.eintrag) && typeof e.eintrag.beginn === "string" && typeof e.eintrag.ende === "string" && e.eintrag.ende <= e.eintrag.beginn)));
+    const hatModul = (bdIdx.nachPerson.get(q.id) || bdIdx.nachPerson.get(String(q.id)) || []).some((e) => {
+      if (!e) return false;
+      if (e.tag === d) return true;
+      if (e.tag !== vortag) return false;
+      /* Vor `toMin` auf String prüfen, da `toMin(undefined)` 0 liefert; nicht-normierte/fehlende Zeiten blocken fail-closed. */
+      if (!istObj(e.eintrag) || typeof e.eintrag.beginn !== "string" || typeof e.eintrag.ende !== "string") return true;
+      const b = toMin(e.eintrag.beginn);
+      const en = toMin(e.eintrag.ende);
+      return !Number.isFinite(b) || !Number.isFinite(en) || en <= b;
+    });
     if (hatModul) continue;
     const curId = dienstOhneTag(gedacht, q, d);
     const curDa = curId ? gedacht.dienstarten.find((x) => gleich(x.id, curId)) : null;
@@ -422,9 +430,9 @@ function mehrarbeitWege(gedacht, ausfallP, d, da, opt, vergeben, maxWege, imFall
     if (abwesenheitAm(gedacht, q.id, d) || dienstOhneTag(gedacht, q, d) || anheftungSperrt(anh, q.id, d)) continue;
     const ernst = hindernisBefunde(gedacht, q, d, da, opt).filter((b) => stufeRang(b.stufe) >= 2);
     if (!ernst.length || !ernst.every((b) => b.regel === "maxDiensteWocheBetrieb")) continue;
-    /* Geteilte Nachbardienste wie in ersatzfakten.mjs gegen die volle Ruhezeit prüfen (§ 5 ArbZG). */
+    /* Geteilte Nachbardienste wie in ersatzfakten.mjs gegen die volle Ruhezeit (Minuten) prüfen (§ 5 ArbZG, fail-closed). */
     const rn = ruheZuNachbarn(gedacht, q, d, da);
-    if (rn.kuerzeste !== null && rn.kuerzeste < ruheGrenzeMin) continue;
+    if (!Number.isFinite(rn.kuerzeste) ? rn.kuerzeste !== null : rn.kuerzeste < ruheGrenzeMin) continue;
     if (wochenStundenGeplant(gedacht, q, d) + daDauer > MEHRARBEIT.gesetzWoche + 1e-9) continue;
     const kto = kontoPrognose(gedacht, q, ym);
     if (typeof kto !== "number" || !Number.isFinite(kto)) continue;

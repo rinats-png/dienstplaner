@@ -42,6 +42,27 @@ const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligenc
 /** Darf F18 in diesem Betrieb jetzt antworten (Notschalter, Steuerung des Betriebs)? */
 const betriebFrei = (s, mandant) => !!mandant && !kiNotschalterGreift(s.bestand, mandant.id) && kiBetriebsEntscheidung(mandant.einstellungen, "F18") === "OK";
 
+/** Frische Prüfung von Killswitch, Raumtor, streng gelesenem Bestand, wirksamer Rolle und Betriebsfreigabe (fail-closed). */
+async function frischFrei(s, an) {
+  if (an !== true || !gutachtenSchalterAn()) return { ok: false, status: 404, daten: { fehler: "Gibt es nicht." } };
+  try {
+    const tor = await sitzungsRaumTor(store(), s);
+    if (tor) return { ok: false, response: tor };
+  } catch {
+    return { ok: false, status: 503, daten: { fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." } };
+  }
+  let neu = null;
+  try { neu = await bestandLesenStreng(store(), s.bestand); } catch (e) {
+    if (voruebergehend(e)) return { ok: false, status: 503, daten: { fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." } };
+    return { ok: false, status: 500, daten: { fehler: "Serverfehler", text: "Das hat nicht geklappt. Versuch es noch einmal." } };
+  }
+  if (!neu) return { ok: false, status: 404, daten: { fehler: "Gibt es nicht." } };
+  const rolleWirksam = wirksameRolle(s, neu.bestand);
+  if (!PLANUNG.has(rolleWirksam)) return { ok: false, status: 403, daten: { fehler: "Keine Berechtigung." } };
+  if (!betriebFrei(s, eigenerMandant(neu.bestand, s))) return { ok: false, status: 404, daten: { fehler: "Gibt es nicht." } };
+  return { ok: true, bestand: neu.bestand, rolleWirksam };
+}
+
 /** Fehlercode des Kerns → Antwort. Nie ein Text aus dem Kern (er könnte Daten nennen). */
 function kernFehler(e) {
   const c = e && typeof e.code === "string" ? e.code : "";
@@ -105,10 +126,11 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN) {
 
     const rumpf = await req.json().catch(() => null);
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
-    /* Nach asynchronen Schritten vor der Rechnung erneut gegen Killswitch prüfen. */
-    if (an !== true || !gutachtenSchalterAn()) return antwort({ fehler: "Gibt es nicht." }, 404);
-    const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
-    const r = await begutachten({ sitzung, anfrage: rumpf, heute: laufenderTag(), ladeBestand: async () => bestand, freigegeben: frei });
+    /* Nach asynchronen Schritten (Bremse, req.json) Killswitch, Raumtor, Bestand, Rolle und Betrieb erneut prüfen. */
+    const frisch = await frischFrei(s, an);
+    if (!frisch.ok) return frisch.response || antwort(frisch.daten, frisch.status);
+    const sitzung = { ...s, rolle: frisch.rolleWirksam, person: String(s.person) };
+    const r = await begutachten({ sitzung, anfrage: rumpf, heute: laufenderTag(), ladeBestand: async () => frisch.bestand, freigegeben: true });
     /* Verbessern-Modus (Plan 7.5): gerechnet im Planer-Faden, die Zahlen holt die Oberfläche über den Planer-Auftrag. Ohne Recht,
        Freigabe oder bei voller Warteschlange bleibt das Gutachten ohne diesen Teil. */
     let auftragId = null;
@@ -116,12 +138,9 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN) {
       try {
         auftragId = await verbessernZaehlAuftrag({ store: store(), sitzung, ym: r.ym, jetzt: new Date(), auswerten: async (ergebnis) => {
           /* Killswitch, Raumtor, Rolle oder Betriebssperre, während der Auftrag wartete oder rechnete: keine Zahlen. */
-          if (an !== true || !gutachtenSchalterAn()) return null;
-          if (await sitzungsRaumTor(store(), s)) return null;
-          let neu = null;
-          try { neu = await bestandLesenStreng(store(), s.bestand); } catch { return null; }
-          if (!neu || !PLANUNG.has(wirksameRolle(s, neu.bestand)) || !betriebFrei(s, eigenerMandant(neu.bestand, s))) return null;
-          return verbesserungZaehlen({ sitzung, bestand: neu.bestand, ym: r.ym, heute: laufenderTag(), ergebnis });
+          const aktuell = await frischFrei(s, an);
+          if (!aktuell.ok) return null;
+          return verbesserungZaehlen({ sitzung: { ...s, rolle: aktuell.rolleWirksam, person: String(s.person) }, bestand: aktuell.bestand, ym: r.ym, heute: laufenderTag(), ergebnis });
         } });
       } catch { auftragId = null; }
     }

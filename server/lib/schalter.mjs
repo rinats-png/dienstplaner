@@ -751,6 +751,7 @@ export function kiNotschalterGreift(raum, betrieb) {
   if (roh === "" || roh === "false") return false;
   const liste = roh.split(/[\s,]+/).filter(Boolean);
   if (!liste.length || !liste.every((e) => /^[^/=]+\/[^/=]+$/.test(e))) return true;
-  if (typeof raum !== "string" || !raum || (typeof betrieb !== "string" && typeof betrieb !== "number") || betrieb === "") return true;
+  if (typeof raum !== "string" || !raum.trim()
+    || (typeof betrieb === "string" ? !betrieb.trim() : !(typeof betrieb === "number" && Number.isFinite(betrieb)))) return true;
   return liste.includes(`${raum}/${betrieb}`);
 }

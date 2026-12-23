@@ -260,12 +260,20 @@ describe("FB4-17: F3 ausfallvorschlag.mjs — 5 neue deterministische Lösungswe
     );
     expect((await rufF3(mitModul)).ergebnisse[0].wege).toEqual([]);
 
-    /* Übernacht-Modul-Eintrag vom Vortag (22:00–06:00) ragt in den Ausfalltag hinein -> fail-closed [] */
-    const mitVorNachtModul = {
-      ...mitModul,
-      bereitschaft: { [`r2|${VORTAG}`]: { stufe: "st1", beginn: "22:00", ende: "06:00" } },
-    };
-    expect((await rufF3(mitVorNachtModul)).ergebnisse[0].wege).toEqual([]);
+/* Übernacht-Modul-Eintrag vom Vortag (22:00–06:00), nicht-normiert (22:00–6:00) sowie fehlende Zeiten -> fail-closed [] */
+    for (const [label, eintrag] of [
+      ["22:00–06:00", { stufe: "st1", beginn: "22:00", ende: "06:00" }],
+      ["22:00–6:00", { stufe: "st1", beginn: "22:00", ende: "6:00" }],
+      ["ohne Zeiten", { stufe: "st1" }],
+      ["ohne Beginn", { stufe: "st1", ende: "14:00" }],
+      ["ohne Ende", { stufe: "st1", beginn: "06:00" }],
+    ]) {
+      const mitVorNachtModul = { ...mitModul, bereitschaft: { [`r2|${VORTAG}`]: eintrag } };
+      expect((await rufF3(mitVorNachtModul)).ergebnisse[0].wege, label).toEqual([]);
+    }
+    /* Gegenprobe: abgeschlossener Tages-Modul-Eintrag vom Vortag (06:00–14:00) blockiert den Ausfalltag nicht */
+    const mitVorTagModul = { ...mitModul, bereitschaft: { [`r2|${VORTAG}`]: { stufe: "st1", beginn: "06:00", ende: "14:00" } } };
+    expect((await rufF3(mitVorTagModul)).ergebnisse[0].wege.map((w) => w.weg)).toEqual(["bereitschaft"]);
   });
 
   it("Weg 2 (standortwechsel): wechselt freie Person eines anderen Standorts/Pools nach temporärer Einheitsprüfung, wahrt harte Regeln", async () => {
@@ -438,6 +446,29 @@ describe("FB4-17: F3 ausfallvorschlag.mjs — 5 neue deterministische Lösungswe
       },
     );
     expect((await rufF3(nacht)).ergebnisse[0].wege).toEqual([]);
+
+    /* 18:00–02:00 (2. Hälfte 22:00–02:00 beginnt noch am Ausfalltag): erlaubt, prüft aber Ruhezeit gegen Folgetag 06:00 (4 h < 11 h). */
+    const abendNacht = basisBetrieb(
+      [P("x1", "Xaver", "Ausfall"), P("p1", "Paula", "Erste"), P("p2", "Peter", "Kurzruhe"), P("p3", "Petra", "Zweite")],
+      { [`x1|${TAG}`]: "AN", "p1|2026-11-05": "A09", "p2|2026-11-05": "F", [`p3|${VORTAG}`]: "N23" },
+      {
+        einstellungen: { ruhezeit: 11, maxFolge: 6, maxNachtFolge: 4 },
+        dienstarten: [
+          { id: "AN", kurz: "AN", name: "Abendnacht", start: "18:00", ende: "02:00", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } },
+          { id: "A09", kurz: "A", name: "Tag09", start: "09:00", ende: "13:00" },
+          { id: "F", kurz: "F", name: "Früh", start: "06:00", ende: "14:00", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } },
+          { id: "N23", kurz: "NV", name: "Vornacht", start: "23:00", ende: "08:00" },
+        ],
+      },
+    );
+    const rAbendNacht = (await rufF3(abendNacht)).ergebnisse[0];
+    const teilungen = rAbendNacht.wege.filter((w) => w.weg === "teilung");
+    expect(teilungen).toHaveLength(1);
+    expect(teilungen[0].schritte.map((s) => [s.personId, s.uebernimmt.beginn, s.uebernimmt.ende])).toEqual([
+      ["p1", "18:00", "22:00"],
+      ["p3", "22:00", "02:00"],
+    ]);
+    expect(rAbendNacht.wege.flatMap((w) => w.schritte.map((s) => s.personId))).not.toContain("p2");
   });
 
   it("Weg 4 (verschiebung): verschiebt Beginn/Ende um ±30/±60 Min. bei gleicher Dauer; wahrt Obergrenze maxVerschiebungMin & lehnt 180 Min. ohne Konfig ab", async () => {

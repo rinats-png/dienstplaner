@@ -31,6 +31,20 @@ vi.mock("../server/lib/planer-rechenpool.mjs", async (original) => {
   const o = /** @type {any} */ (await original());
   return { ...o, rechenpoolErzeugen: (e) => o.rechenpoolErzeugen({ ...e, ...(faden.datei ? { workerDatei: faden.datei } : {}) }) };
 });
+/* Hülle um das echte Raumtor: nur wenn `raumtor.modus` gesetzt ist, sperrt oder wirft es gezielt. */
+const raumtor = vi.hoisted(() => ({ modus: null, aufrufe: 0 }));
+vi.mock("../server/lib/loeschbuch.mjs", async (original) => {
+  const o = /** @type {any} */ (await original());
+  return {
+    ...o,
+    sitzungsRaumTor: (...args) => {
+      raumtor.aufrufe += 1;
+      if (raumtor.modus === "werfen") throw new Error("Raumtor-Fehler");
+      if (raumtor.modus === "sperren") return Promise.resolve(o.raumGesperrtAntwort(300));
+      return o.sitzungsRaumTor(...args);
+    },
+  };
+});
 const BELEGT = pathToFileURL(path.resolve("pruefungen/hilfen/planer-faden-belegt.mjs"));
 
 vi.setConfig({ testTimeout: 30000 });
@@ -142,8 +156,8 @@ beforeAll(async () => {
   T.lt_c = await sitzung("AUSC-LLLL-0012", "leitung", "lt", "m-c", "aus3");
 }, 180000);
 afterAll(async () => { await auftraege.planerAuftraegeSchliessen(); await rm(wurzel, { recursive: true, force: true }); });
-beforeEach(() => { an = true; });
-afterEach(() => { an = true; delete process.env.CENTRIC_KI_MODUS; });
+beforeEach(() => { an = true; raumtor.modus = null; });
+afterEach(() => { an = true; raumtor.modus = null; delete process.env.CENTRIC_KI_MODUS; });
 
 describe("G1 Konstante (Sollwert an seit 17.12.2026)", () => {
   it("steht auf true, PLANERTEXT_AN bleibt false; Standard-Handler bedient den Weg (ohne Sitzung 401, Leitung 200); jeder Prüfwert außer true: 404", async () => {
@@ -190,7 +204,10 @@ describe("G2 Betrieb und Rollen", () => {
       }
       process.env.CENTRIC_KI_NOTSCHALTER = "aus/m-a";
       expect(kiNotschalterGreift(undefined, "m-a")).toBe(true);
+      expect(kiNotschalterGreift("   ", "m-a")).toBe(true);
       expect(kiNotschalterGreift("aus", "")).toBe(true);
+      expect(kiNotschalterGreift("aus", "   ")).toBe(true);
+      expect(kiNotschalterGreift("aus", Number.NaN)).toBe(true);
       expect(kiNotschalterGreift("aus", undefined)).toBe(true);
       expect((await status(T.lt_b)).verfuegbar).toBe(true);
     } finally { delete process.env.CENTRIC_KI_NOTSCHALTER; }
@@ -307,13 +324,17 @@ describe("G3 Inhalt", () => {
       await entfernen(`k2|${TAG}`);
     }
   });
-  it("Notschalter, CENTRIC_GUTACHTEN_AN=aus, BR-Pause oder F18 aus, während der Zählauftrag wartet oder rechnet: keine Zahlen", async () => {
+  it("Notschalter, CENTRIC_GUTACHTEN_AN=aus, BR-Pause, Rollenentzug, Raumtor oder F18 aus, während der Zählauftrag wartet oder rechnet: keine Zahlen", async () => {
     await aendern("aus", "m-a", (b) => { b.abweichungen = { ...b.abweichungen, [`k2|${TAG}`]: "F" }; });
     const faelle = [
       ["Notschalter", async () => { process.env.CENTRIC_KI_NOTSCHALTER = "aus/m-a"; }, async () => { delete process.env.CENTRIC_KI_NOTSCHALTER; }],
       ["CENTRIC_GUTACHTEN_AN=aus", async () => { process.env.CENTRIC_GUTACHTEN_AN = "aus"; }, async () => { delete process.env.CENTRIC_GUTACHTEN_AN; }],
       ["BR-Pause", () => aendern("aus", "m-a", (b) => { b.einstellungen.kiSteuerung.pause = { aktiv: true, am: AM, nr: 1, vonRolle: "betriebsrat" }; }),
         () => aendern("aus", "m-a", (b) => { delete b.einstellungen.kiSteuerung.pause; })],
+      ["Rollenentzug", () => aendern("aus", "m-a", (b) => { b.personen.find((p) => p.id === "lt").rolle = "mitarbeiter"; }),
+        () => aendern("aus", "m-a", (b) => { b.personen.find((p) => p.id === "lt").rolle = "leitung"; })],
+      ["Raumtor gesperrt", async () => { raumtor.modus = "sperren"; }, async () => { raumtor.modus = null; }],
+      ["Raumtor wirft", async () => { raumtor.modus = "werfen"; }, async () => { raumtor.modus = null; }],
       ["F18 aus", () => aendern("aus", "m-a", (b) => { b.einstellungen.kiSteuerung.funktionen.F18.an = false; }),
         () => aendern("aus", "m-a", (b) => { b.einstellungen.kiSteuerung.funktionen.F18.an = true; })],
     ];
@@ -324,15 +345,42 @@ describe("G3 Inhalt", () => {
         const id = r.verbesserung && r.verbesserung.auftragId;
         expect(id, `${name}: ${r.text}`).toMatch(/^pa-/);
         try {
-          await sperren();
-          expect(["wartet", "laeuft"], name).toContain((await auftragStand(id, T.lt)).daten.zustand);
-          expect(await auftragZahlen(id, T.lt), name).toBeNull();
+          if (name.startsWith("Raumtor")) {
+            expect(["wartet", "laeuft"], name).toContain((await auftragStand(id, T.lt)).daten.zustand);
+            raumtor.aufrufe = 0;
+            await sperren();
+            /* Warten, bis der `auswerten`-Callback tatsächlich das Raumtor getroffen hat (kein Polling-Rennen). */
+            for (let i = 0; i < 250 && raumtor.aufrufe === 0; i += 1) await new Promise((f) => setTimeout(f, 20));
+            expect(raumtor.aufrufe, name).toBeGreaterThan(0);
+            raumtor.modus = null;
+            expect(await auftragZahlen(id, T.lt), name).toBeNull();
+          } else if (name === "Rollenentzug") {
+            expect(["wartet", "laeuft"], name).toContain((await auftragStand(id, T.lt)).daten.zustand);
+            await sperren();
+            expect((await auftragStand(id, T.lt)).status, name).toBe(403);
+            /* Warten, bis der Auftrag im Hintergrund unter entzogener Rolle abgeschlossen wurde. */
+            for (let i = 0; i < 250 && (auftraege.planerPoolStatus().laufend > 0 || auftraege.planerPoolStatus().wartend > 0); i += 1) {
+              await new Promise((f) => setTimeout(f, 20));
+            }
+            await new Promise((f) => setTimeout(f, 100));
+            await freigeben();
+            expect(await auftragZahlen(id, T.lt), name).toBeNull();
+          } else {
+            await sperren();
+            expect(["wartet", "laeuft"], name).toContain((await auftragStand(id, T.lt)).daten.zustand);
+            expect(await auftragZahlen(id, T.lt), name).toBeNull();
+          }
         } finally { await freigeben(); }
       }
     } finally {
+      raumtor.modus = null;
       delete process.env.CENTRIC_KI_NOTSCHALTER;
       delete process.env.CENTRIC_GUTACHTEN_AN;
-      await aendern("aus", "m-a", (b) => { delete b.abweichungen[`k2|${TAG}`]; delete b.einstellungen.kiSteuerung.pause; });
+      await aendern("aus", "m-a", (b) => {
+        delete b.abweichungen[`k2|${TAG}`];
+        delete b.einstellungen.kiSteuerung.pause;
+        b.personen.find((p) => p.id === "lt").rolle = "leitung";
+      });
     }
   });
   it("„alle gelöst“ nur nachgerechnet; bleibt etwas offen, wird es genannt", () => {
