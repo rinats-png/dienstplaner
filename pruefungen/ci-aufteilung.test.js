@@ -39,7 +39,9 @@ export const WORKER_JOBS = [...EXEC_JOBS, "browser-shards", "wcag-matrix-lauf"];
 const ERWARTETE_ZEITLIMITS = {
   "gruppe-a-fastfail": 10,
   "vitest-1": 15, "vitest-2": 15, "vitest-3": 15, "vitest-4": 15,
-  "vitest-5": 15, "vitest-6": 15, "vitest-7": 15, "vitest-8": 15,
+  "vitest-5": 15, "vitest-6": 15, "vitest-7": 15,
+  /* PR #809: 15 → 25 Min. Puffer für pruefung:pr809-abschnittsplanung (~5 Min. lokal, 1.000-MA-Stresstest). */
+  "vitest-8": 25,
   "pruefen-c-container": 20,
   "browser-shards": 20,
   "wcag-matrix-lauf": 15,

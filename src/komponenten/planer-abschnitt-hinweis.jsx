@@ -25,9 +25,11 @@ export function PlanerAbschnittHinweis({ abschnitt }) {
   if (!abschnitt) return null;
   return (
     <div className="hinweisfeld warn" role="note" data-testid="planer-teilvorschlag">
-      <p><strong>{ABSCHNITT_TEXTE.titel}</strong></p>
-      <p>{abschnitt.text}</p>
-      <p>{ABSCHNITT_TEXTE.rueckgaengig}</p>
+      <div>
+        <p><strong>{ABSCHNITT_TEXTE.titel}</strong></p>
+        <p>{abschnitt.text}</p>
+        <p>{ABSCHNITT_TEXTE.rueckgaengig}</p>
+      </div>
     </div>
   );
 }
