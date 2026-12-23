@@ -28,6 +28,7 @@ export const BERECHNUNGSARTEN = Object.freeze(["prozent", "festbetrag_je_std", "
 export const BEZUGSBASEN = Object.freeze(["stundenlohn", "anlage9_104pct", "lg1_stundenlohn", "unbekannt"]);
 export const GELTUNG_FELDER = Object.freeze(["bundesland", "tarifgebiet", "traeger", "anlage", "regionalverband"]);
 export const GRUNDGERUEST_LABEL = "Grundgerüst (Tarifwerte kundenspezifisch / nach Verifizierung einzutragen)";
+export const UNBESTIMMT_WERT_LABEL = "unbestimmt / amtliche Fassung ausstehend";
 
 const PFLICHT_EINSTELLUNGEN = Object.freeze(["wochenstunden", "urlaubsanspruch", "ruhezeit", "maxTagesstunden", "ausgleichWochen", "nachtVon", "nachtBis"]);
 const PROVENIENZ_FELDER = Object.freeze(["pruefstatus", "quelle", "fundstelle", "quellenUrl", "gueltigAb", "gueltigBis", "geprueftAm"]);
@@ -1445,7 +1446,7 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
       }
       if (hatEigeneProvenienz(z)) pruefeTeilProvenienz(z, wo);
       if (z.wert === null) {
-        warnungen.push(`${wo} (${z.name}): Wert ist nicht festgelegt (null).`);
+        warnungen.push(`${wo} (${z.name}): Wert ist ${UNBESTIMMT_WERT_LABEL} (null).`);
       }
     });
   }
@@ -1490,9 +1491,10 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
   const grundgeruest = istGrundgeruest(vorlage, { heute });
   const grundgeruestHinweis = grundgeruest ? GRUNDGERUEST_LABEL : null;
   if (grundgeruest) warnungen.push(GRUNDGERUEST_LABEL);
+  const wirkungEffektiv = grundgeruest && wirkung === "voll" ? "hinweis" : wirkung;
 
   fehler.push(...arbzgVerstoesse);
-  return { ok: fehler.length === 0, fehler, warnungen, arbzgVerstoesse, pruefstatus, wirkung, grundgeruest, grundgeruestHinweis };
+  return { ok: fehler.length === 0, fehler, warnungen, arbzgVerstoesse, pruefstatus, wirkung: wirkungEffektiv, grundgeruest, grundgeruestHinweis };
 }
 
 /** Liste aller abgeschlossenen Monate (JJJJ-MM) am Betrieb. */

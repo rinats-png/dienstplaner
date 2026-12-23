@@ -40,6 +40,8 @@ import {
   TARIF_RANG_VOLL,
   datumGueltig,
   funktionErlaubtFuerBetrieb,
+  istPrioritySupportId,
+  normalisiereTarifSchluessel,
   overrideImZeitraum,
   paketIstGekuendigt,
   preisversion,
@@ -63,13 +65,20 @@ export const TARIF_FEHLERCODES = Object.freeze({
   INTELLIGENCE_NICHT_GEBUCHT: "INTELLIGENCE_NICHT_GEBUCHT",
 });
 
-/** Sicherheits-, Identitäts- und Prototypschlüssel, die ein Override niemals beeinflussen darf. */
+/** Sicherheits-, Identitäts- und Prototypschlüssel, die ein Override niemals beeinflussen darf (normalisiert). */
 const VERBOTENE_OVERRIDE_SCHLUESSEL = new Set([
   "rolle", "rollen", "matrix", "sperreGesetz", "arbzg", "ruhezeit",
-  "SELBSTBUCHUNG_FREIGEGEBEN", "buchungAktiv", "mandantId", "raum",
+  "SELBSTBUCHUNG_FREIGEGEBEN", "buchungAktiv", "buchung_aktiv", "prioritySupportAktiv",
+  "support:priority", "support.priority", "priority_support", "priority-support", "prioritySupport",
+  "mandantId", "raum",
   "zweifaktor", "overrideDarfSicherheitUmgehen",
   "__proto__", "constructor", "prototype",
-]);
+].map(normalisiereTarifSchluessel));
+const istVerbotenerOverrideSchluessel = (k) => (typeof k === "string"
+  && (PROTOTYP_SCHLUESSEL.has(k)
+    || VERBOTENE_OVERRIDE_SCHLUESSEL.has(normalisiereTarifSchluessel(k))
+    || istPrioritySupportId(k)));
+const istGesperrtePriorityFunktion = (nr) => istPrioritySupportId(nr);
 const PROTOTYP_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
 
 /** Unbedingt freie DSGVO-, Art. 15–20-, Sicherheits- und Betriebsgrundfunktionen (Step 1). */
@@ -337,13 +346,13 @@ function overrideFlagPruefen(kundenOverride, stichtag, nr, e) {
   const fu = kundenOverride.funktionsumfang;
   if (!istObjekt(fu)) return null;
 
-  /* Sicherheits- und Identitätsschlüssel darf ein Override niemals setzen oder umgehen. */
-  if (VERBOTENE_OVERRIDE_SCHLUESSEL.has(nr)) return null;
+  /* Sicherheits- und Identitätsschlüssel sowie gesperrter Priority-Support darf ein Override niemals setzen oder umgehen. */
+  if (istVerbotenerOverrideSchluessel(nr)) return null;
 
   const kandidaten = [...new Set([nr, ...(e ? [e.nr, ...e.aliase] : [])])];
   let hatTrue = false;
   for (const k of kandidaten) {
-    if (VERBOTENE_OVERRIDE_SCHLUESSEL.has(k) || !Object.hasOwn(fu, k)) continue;
+    if (istVerbotenerOverrideSchluessel(k) || !Object.hasOwn(fu, k)) continue;
     const val = fu[k];
     if (val === false) return false; // fail-closed: false gewinnt immer über alle Aliase
     if (val === true) hatTrue = true;
@@ -443,6 +452,16 @@ export function pruefeTarifZugriff({
       code: TARIF_FEHLERCODES.NICHT_ENTHALTEN,
       grund: "Unbekannte oder fehlende Funktionskennung.",
       funktionsNr: null,
+    });
+  }
+  /* D-10 (fail-closed): Priority-Support bleibt bis zur Bestätigung der Leistungsfähigkeit hart gesperrt. */
+  if (istGesperrtePriorityFunktion(nr)) {
+    return nein({
+      durchsetzung: effDurchsetzung,
+      stufe: 1,
+      code: TARIF_FEHLERCODES.NICHT_ENTHALTEN,
+      grund: "Priority-Support ist derzeit nicht freigegeben (Gate geschlossen).",
+      funktionsNr: nr,
     });
   }
   if (DSGVO_UND_PFLICHT_AUSNAHMEN.has(nr)) {

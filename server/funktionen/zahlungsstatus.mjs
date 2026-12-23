@@ -90,9 +90,12 @@ const jsonAntwort = (d, status = 200) => new Response(JSON.stringify(d), {
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
 function hatVerbotenenSchluessel(wert) {
   if (!wert || typeof wert !== "object") return false;
+  const gesehen = new WeakSet();
   const stapel = [wert];
   while (stapel.length) {
     const x = stapel.pop();
+    if (gesehen.has(x)) continue;
+    gesehen.add(x);
     if (Array.isArray(x)) {
       for (const k of x) if (k && typeof k === "object") stapel.push(k);
     } else {

@@ -121,6 +121,17 @@ export class Limits {
     if (k.gesamtHartTagesKostenMikroEuro !== undefined
       && (!Number.isSafeInteger(k.gesamtHartTagesKostenMikroEuro) || k.gesamtHartTagesKostenMikroEuro <= 0 || k.gesamtHartTagesKostenMikroEuro > 1e13))
       throw new GatewayFehler("KI_KONTINGENT", "Ungültiges internes Tages-Kostendach.");
+    /* Fail-open-Schutz: NaN, <= 0 oder > 1 würden Tages-, Parallelitäts- und Wiederholungsgrenzen still umgehen. */
+    if (k.tageslimitAnteil !== undefined && (!pos(k.tageslimitAnteil) || k.tageslimitAnteil > 1))
+      throw new GatewayFehler("KI_KONTINGENT", "Ungültiger Tageslimit-Anteil.");
+    if (k.parallelJeBetrieb !== undefined && (!Number.isSafeInteger(k.parallelJeBetrieb) || k.parallelJeBetrieb < 1 || k.parallelJeBetrieb > 1_000_000))
+      throw new GatewayFehler("KI_KONTINGENT", "Ungültige Parallelitätsgrenze.");
+    if (k.gleicheAnfrageJe10Min !== undefined && (!Number.isSafeInteger(k.gleicheAnfrageJe10Min) || k.gleicheAnfrageJe10Min < 1 || k.gleicheAnfrageJe10Min > 1_000_000))
+      throw new GatewayFehler("KI_KONTINGENT", "Ungültige Wiederholungsgrenze.");
+    if (k.haltenMaxMs !== undefined && (!Number.isSafeInteger(k.haltenMaxMs) || k.haltenMaxMs < 1 || k.haltenMaxMs > 3_600_000))
+      throw new GatewayFehler("KI_KONTINGENT", "Ungültige Haltefrist.");
+    if (k.klasseAJeStunde !== undefined && (!Number.isSafeInteger(k.klasseAJeStunde) || k.klasseAJeStunde < 1 || k.klasseAJeStunde > 1_000_000))
+      throw new GatewayFehler("KI_KONTINGENT", "Ungültige Klasse-A-Stundengrenze.");
     const normWarnstufen = Array.isArray(k.warnstufen)
       ? [...new Set(k.warnstufen.filter((x) => typeof x === "number" && Number.isFinite(x) && x > 0))].sort((a, b) => a - b)
       : [];

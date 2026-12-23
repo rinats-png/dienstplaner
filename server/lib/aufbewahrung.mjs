@@ -339,13 +339,13 @@ export function kalenderTagGueltig(s) {
 }
 
 /**
- * Extrahiert einen echten Kalendertag `JJJJ-MM-TT` aus einem reinen Datum oder ISO-Zeitstempel (`JJJJ-MM-TTTHH:MM...`),
- * sonst null. Nachsatz bei reinem Datum (z. B. `"2023-01-01abc"`) wird abgewiesen.
+ * Extrahiert einen echten Kalendertag `JJJJ-MM-TT` aus einem reinen Datum oder strengem ISO-Zeitstempel
+ * (`JJJJ-MM-TTTHH:MM[:SS[.s{1,9}]][Z|±HH:MM]`), sonst null. Nachsatz (z. B. `"2023-01-01abc"`, `"2023-01-01T12:00abc"`) wird abgewiesen.
  * @param {any} x @returns {string | null}
  */
 const kalenderTagAus = (x) => {
   if (typeof x !== "string") return null;
-  const t = /^(\d{4}-\d{2}-\d{2})(?:$|T(?:[01]\d|2[0-3]):[0-5]\d)/.exec(x);
+  const t = /^(\d{4}-\d{2}-\d{2})(?:$|T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?)$/.exec(x);
   return t && kalenderTagGueltig(t[1]) ? t[1] : null;
 };
 

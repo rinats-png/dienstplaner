@@ -29,7 +29,7 @@
          kein waagrechtes Scrollen bei 390 und 320 px, Server unverändert.
    Nur ein Projekt (1024x768, Telefonschritte auf 390x844 umgestellt): Die Abläufe schreiben Daten.
    zeit-ok: kein eigener Uhrbezug — Tage relativ zum festen Abnahmetag (abnahmeHeute), Laufkennung nur als eindeutiger Raumname. */
-import { test, expect, geheZu, schreibvorgaengeVerfolgen } from "./hilfen.mjs";
+import { test, expect, geheZu, schreibvorgaengeVerfolgen, tourZu } from "./hilfen.mjs";
 import { dialogBestaetigen } from "./dialog-helfer.mjs";
 import { abnahmeBasis, BETREIBER_ABNAHME_VAR } from "./umgebung.mjs";
 import { abnahmeHeute, tagPlus } from "./zeitbasis.mjs";
@@ -78,10 +78,7 @@ async function anmeldenBrowser(page, code) {
   await page.getByRole("button", { name: /anmelden/i }).first().click();
   await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
-  for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
-    const t = page.locator(zu).first();
-    if (await t.count()) await t.click().catch(() => {});
-  }
+  await tourZu(page);
 }
 const seitenText = (page) => page.evaluate(() => document.body.innerText);
 /** Seite schließen, erst wenn jeder PUT der Seite beantwortet ist — danach darf die API schreiben (wie abnahme-a). */
@@ -300,10 +297,8 @@ test.describe.serial("Lokale E2E-Abnahme 2026-11-19: Urlaub, Konflikt, Sitzung, 
     await page.locator("#code").fill(C.p1);
     await page.getByRole("button", { name: /anmelden/i }).first().click();
     await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
-    for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
-      const t = page.locator(zu).first();
-      if (await t.count()) await t.click().catch(() => {});
-    }
+    await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+    await tourZu(page);
     await geheZu(page, "Personal");
     await expect(page.getByText(`Mitarbeiterin-${MK}`).first()).toBeVisible({ timeout: 15000 });
     const neu = await page.evaluate(() => sessionStorage.getItem("centric:token"));

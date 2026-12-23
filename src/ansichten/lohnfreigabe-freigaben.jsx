@@ -157,7 +157,7 @@ export function LohnfreigabeFreigaben({ vorgabe, offenVorgabe, fehlerVorgabe } =
 /* ---- W215: Vertragsdaten und Aufbewahrungsregister ---- */
 const FOLGE = { testbetrieb: ["aktiv", "abwicklung"], aktiv: ["gekuendigt"], gekuendigt: ["vertragsende", "aktiv"], vertragsende: ["abwicklung"],
   abwicklung: ["pruefung"], pruefung: ["abgeschlossen"], abgeschlossen: [] };
-const STATUS_TEXT = { testbetrieb: "Testbetrieb", aktiv: "Aktiv", gekuendigt: "Gekündigt", vertragsende: "Vertragsende", abwicklung: "Abwicklung",
+const STATUS_TEXT = { entwurf: "Entwurf", testbetrieb: "Testbetrieb", aktiv: "Aktiv", pausiert: "Pausiert", gekuendigt: "Gekündigt", vertragsende: "Vertragsende", abwicklung: "Abwicklung",
   pruefung: "Prüfung", abgeschlossen: "Abgeschlossen" };
 const S9 = "Das Vertragsende löst keine Löschung aus. Welche Frist danach gilt (S-9), ist eine rechtliche Prüfung und wird hier nicht festgelegt.";
 const heute = () => betriebstag();

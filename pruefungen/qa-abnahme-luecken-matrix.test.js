@@ -551,15 +551,26 @@ describe("Bereiche 12 & 15 — Änderungsverfolgung & Jahreswechsel (Urlaub/Stun
     expect(p26Nach.verfallReif).toEqual([{ frist: "2027-03-31", tage: 10, regel: "regel" }]);
     expect(verfallPruefen(amFristTag, { jahr: 2026, art: "vertrag", fristEnde: "2027-03-31", tage: 10 }, "2027-03-31")).toMatch(/nicht abgelaufen/);
 
-    /* Stundenkonto am 31.12.2026 stimmt mit dem Stand im neuen Jahr (02.01.2027) überein. */
+    /* Stundenkonto am 31.12.2026: 2026 in HE hat 253 Werktage à 8 h = 2024 h Soll, 0 h Ist, +5 h Übertrag => -2019 h;
+       derselbe Stand gilt auch am 02.01.2027 (Neujahr + Samstag ohne weiteres Soll) inklusive Übertrag ins neue Jahr. */
     const mKto = mehrstandortBetrieb();
     mKto.personen = [personBasis("pHE", "e-he", { stundenuebertrag: 5 })];
     mKto.abweichungen = {};
     mKto.erfassung = {};
+    const mKtoOhne = { ...mKto, personen: [personBasis("pHE", "e-he", { stundenuebertrag: 0 })] };
     vi.setSystemTime(new Date("2026-12-31T10:00:00Z"));
+    const jahresSoll2026 = Array.from({ length: 12 }, (_, i) =>
+      sollStunden(mKto, mKto.personen[0], `2026-${String(i + 1).padStart(2, "0")}`),
+    ).reduce((sum, x) => sum + x, 0);
+    expect(jahresSoll2026).toBe(2024);
     const dez = stundenkonto(mKto, mKto.personen[0], "2026-12");
+    const dezOhne = stundenkonto(mKtoOhne, mKtoOhne.personen[0], "2026-12");
+    expect(dez).toBe(Math.round((5 - jahresSoll2026) * 10) / 10);
+    expect(dez).toBe(-2019);
+    expect(dez - dezOhne).toBe(5);
     vi.setSystemTime(new Date("2027-01-02T10:00:00Z"));
-    expect(stundenkonto(mKto, mKto.personen[0], "2026-12")).toBe(dez);
+    expect(stundenkonto(mKto, mKto.personen[0], "2026-12")).toBe(-2019);
+    expect(stundenkonto(mKto, mKto.personen[0], "2027-01")).toBe(-2019);
   });
 });
 

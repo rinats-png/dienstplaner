@@ -1380,27 +1380,38 @@ export const ausstehend = () => (gescheitert ? { ...gescheitert.lage } : null);
 export const lageNachSpeichern = (lage) => (lage && (lage.art === "regel"
   || (["netz", "server", "unbekannt", "abgewiesen", "zuViel", "zuGross", "sperre"].includes(lage.art) && !gescheitert)) ? null : lage);
 
+let nochmalLauf = null;
 /** Nimmt den letzten gescheiterten Versuch noch einmal auf. */
 export async function nochmalSchreiben() {
-  /* Läuft schon ein neuerer Schreibvorgang, zuerst auf dessen Ende warten — sonst ginge der ältere gescheiterte Auftrag
-     dahinter hinaus (zwei PUTs, der ältere Stand überschriebe den neueren). */
-  if (laufend) await laufend.catch(() => {});
-  if (vorgaengerVerworfen && !gescheitert) { vorgaengerVerworfen = false; return { ok: false, fremd: true }; }
-  if (!gescheitert) return { ok: true, nichts: true };
-  /* Review #350 H1: Ein Auftrag von vor einem Löschlauf geht nie mehr hinaus (er enthielte Gelöschtes). */
-  if (neuLadenPflicht || gescheitert.gesperrt) return { ok: false, gesperrt: true };
-  const a = gescheitert;
-  gescheitert = null;
-  /* Ein neuerer wartender Auftrag (offen) enthält die gescheiterte Änderung bereits — nie durch den älteren ersetzen. */
-  if (offen) {
-    Object.assign(offen, vorgabenAus(offen, a.auftrag));
-    if (uhr) { clearTimeout(uhr); uhr = null; }
-  } else offen = a.auftrag;
-  vorgaengerVerworfen = false;
-  await jetztSchreiben();
-  /* B-L4c: Angemeldet hat sich eine andere Sitzung (anderer Inhaber) — die Eingaben der vorherigen sind verworfen. */
-  if (vorgaengerVerworfen) { vorgaengerVerworfen = false; return { ok: false, fremd: true }; }
-  return { ok: !gescheitert };
+  /* Parallele Aufrufe teilen sich denselben Wiederholungslauf, damit weder doppelt gesendet noch vorschnell `nichts: true` gemeldet wird. */
+  if (nochmalLauf) return nochmalLauf;
+  const lauf = (async () => {
+    /* Läuft schon ein neuerer Schreibvorgang, zuerst auf dessen Ende warten — sonst ginge der ältere gescheiterte Auftrag
+       dahinter hinaus (zwei PUTs, der ältere Stand überschriebe den neueren). */
+    while (laufend) await laufend.catch(() => {});
+    if (vorgaengerVerworfen && !gescheitert) { vorgaengerVerworfen = false; return { ok: false, fremd: true }; }
+    if (!gescheitert) return { ok: true, nichts: true };
+    /* Review #350 H1: Ein Auftrag von vor einem Löschlauf geht nie mehr hinaus (er enthielte Gelöschtes). */
+    if (neuLadenPflicht || gescheitert.gesperrt) return { ok: false, gesperrt: true };
+    const a = gescheitert;
+    gescheitert = null;
+    /* Ein neuerer wartender Auftrag (offen) enthält die gescheiterte Änderung bereits — nie durch den älteren ersetzen. */
+    if (offen) {
+      Object.assign(offen, vorgabenAus(offen, a.auftrag));
+      if (uhr) { clearTimeout(uhr); uhr = null; }
+    } else offen = a.auftrag;
+    vorgaengerVerworfen = false;
+    await jetztSchreiben();
+    /* B-L4c: Angemeldet hat sich eine andere Sitzung (anderer Inhaber) — die Eingaben der vorherigen sind verworfen. */
+    if (vorgaengerVerworfen) { vorgaengerVerworfen = false; return { ok: false, fremd: true }; }
+    return { ok: !gescheitert };
+  })();
+  nochmalLauf = lauf;
+  try {
+    return await lauf;
+  } finally {
+    if (nochmalLauf === lauf) nochmalLauf = null;
+  }
 }
 
 /* W196 (F31 b, Oberfläche): Gründe des Plan-Nachtrags je Zelle („<person>|<tag>“ → Grund). Gesetzt nur über nachtragSenden,
@@ -1635,7 +1646,7 @@ function jetztSchreiben(beimSchliessen) {
   }
   const lauf = vorher ? vorher.catch(() => {}).then(() => ausfuehren(beimSchliessen)) : ausfuehren(beimSchliessen);
   laufend = lauf;
-  lauf.finally(() => { if (laufend === lauf) laufend = null; });
+  lauf.finally(() => { if (laufend === lauf) laufend = null; }).catch(() => {});
   return lauf;
 }
 

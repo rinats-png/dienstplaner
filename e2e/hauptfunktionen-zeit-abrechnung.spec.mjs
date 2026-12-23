@@ -23,7 +23,7 @@
    Nur Projekt 1024x768 (schreibt Daten). zeit-ok: kein eigener Uhrbezug — Tage relativ zum festen Abnahmetag (abnahmeHeute),
    Laufkennung nur als eindeutiger Raumname. */
 import { readFile } from "node:fs/promises";
-import { test, expect, geheZu, schreibvorgaengeVerfolgen } from "./hilfen.mjs";
+import { test, expect, geheZu, schreibvorgaengeVerfolgen, tourZu } from "./hilfen.mjs";
 import { dialogAbbrechen, dialogBestaetigen } from "./dialog-helfer.mjs";
 import { BASIS, BETREIBER_VAR } from "./umgebung.mjs";
 import { abnahmeHeute, versatzMs } from "./zeitbasis.mjs";
@@ -65,10 +65,7 @@ async function anmeldenBrowser(page, code) {
   await page.getByRole("button", { name: /anmelden/i }).first().click();
   await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
-  for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
-    const t = page.locator(zu).first();
-    if (await t.count()) await t.click().catch(() => {});
-  }
+  await tourZu(page);
 }
 async function seiteZu(page, verfolgung) {
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});

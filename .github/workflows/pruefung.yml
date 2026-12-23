@@ -620,6 +620,16 @@ jobs:
         run: npm run pruefung:v4-kata-gruendung-id
       - name: QA-Abnahme-Matrix-Lücken (Abschnitt 10)
         run: npm run pruefung:qa-abnahme-luecken
+      - name: B-10 D-03 KI-Lücken Härtung
+        run: npm run pruefung:b10-d03-rest
+      - name: P2/P3 Härtung 13-Uhr-Funde
+        run: npm run pruefung:p2-haertung-13uhr
+      - name: V4-09-A Vertragsannahme Hash-Anker
+        run: npm run pruefung:v4-09a-vertragsanker
+      - name: Fachliche Abnahmen 1-6 (synthetisch)
+        run: npm run pruefung:fachabnahme-1-6
+      - name: Fachliche Abnahmen 7-12 (synthetisch)
+        run: npm run pruefung:fachabnahme-7-12
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail

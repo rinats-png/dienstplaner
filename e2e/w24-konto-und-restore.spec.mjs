@@ -17,6 +17,7 @@
    Aufruf:
      E2E_W15_SPEC=w24-konto-und-restore.spec.mjs node e2e/w15-lauf.mjs */
 import { test, expect } from "@playwright/test";
+import { tourKnopfMitSchreibenKlicken } from "./tour-helfer.mjs";
 import { readFileSync } from "node:fs";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
 import { istStunden } from "../src/lib/fachlogik.js";
@@ -53,7 +54,7 @@ async function neueHerkunft(page) {
 async function tourWeg(page) {
   const tour = page.getByRole("dialog", { name: "Geführte Tour" });
   if (await tour.count()) {
-    await tour.getByRole("button", { name: "Später fortsetzen" }).click().catch(() => {});
+    await tourKnopfMitSchreibenKlicken(page, tour.getByRole("button", { name: "Später fortsetzen" }));
     await expect(tour).toBeHidden({ timeout: 5_000 }).catch(() => {});
     await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
   }
