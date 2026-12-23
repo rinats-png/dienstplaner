@@ -136,7 +136,10 @@ export function testrechnungSummenBerechnen(rechnung) {
     }
   }
   const steuersatz = Math.max(0, Math.min(100, Math.round(rohSteuer * 100) / 100));
-  const steuerCent = Math.round((nettoCent * steuersatz) / 100);
+  const satzHundertstel = Math.round(steuersatz * 100);
+  const steuerCent = Number.isSafeInteger(nettoCent)
+    ? Number((BigInt(nettoCent) * BigInt(satzHundertstel) + 5000n) / 10000n)
+    : Math.round((nettoCent * steuersatz) / 100);
   const bruttoCent = nettoCent + steuerCent;
 
   return {
