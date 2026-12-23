@@ -110,7 +110,7 @@ const vormonatVon = (tag) => {
 try {
   const { getStore } = await import("../server/lib/ablage.mjs");
   const { baueLeerenBetrieb } = await import("../server/lib/leerbetrieb.mjs");
-  const { AKTUELLE_PREISVERSION } = await import("../server/lib/preise.mjs");
+  const { AKTUELLE_PREISVERSION, preisversion } = await import("../server/lib/preise.mjs");
   const B = await import("../server/lib/bestand.mjs");
   const G = await import("../server/lib/gestalt.mjs");
   const K = await import("../server/lib/konten.mjs");
@@ -251,7 +251,7 @@ try {
           mZ.abweichungen = {};
           mZ.protokoll = [];
           if (mitZustimmung) {
-            const preise = { industrie: 59, pflege: 39, sicherheit: 79, klinik: 129 };
+            const preise = preisversion(AKTUELLE_PREISVERSION).pakete;
             mZ.paketZustimmungen = pakete.map((p) => ({
               paket: p, datum: zDatum, preis: preise[p], intervall: "monatlich", von: "Kunde (W24-Z5 Test)",
             }));

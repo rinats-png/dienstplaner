@@ -15,6 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
+import { AKTUELLE_PREISVERSION, preisversion, preisRechnen } from "../server/lib/preise.mjs";
 
 const execFileP = promisify(execFile);
 
@@ -471,10 +472,12 @@ test("6. bt-tarife: Tarife nur lesbar & Tarifwechsel mit 2FA + Kundenzustimmung 
   await anmelden(page, "btTarif");
   await geheZu(page, "Tarife");
   await expect(page.getByRole("heading", { name: "Tarife" })).toBeVisible();
-  await expect(page.getByText(/Preisversion 2026-12-19/)).toBeVisible();
+  await expect(page.getByText(new RegExp(`Preisversion ${AKTUELLE_PREISVERSION}`))).toBeVisible();
   await expect(page.getByText("Basis", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Business", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Enterprise", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Corporate", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Individual", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Zusatz-Planer, Standorte & Konditionen")).toBeVisible();
 
   // Tarifwechsel mit Zustimmung & 2FA in Mandantenliste durchführen.
@@ -512,22 +515,30 @@ test("7. bt-rechner: Mandantenrechner bedienen & Berechnungsergebnis prüfen", a
   await geheZu(page, "Rechner");
   await expect(page.getByRole("heading", { name: "Mandantenrechner" })).toBeVisible();
 
-  // Ausgangswert für Basis (79 €, Preisversion 2026-12-19) prüfen, dann Stufe wechseln & Zusatzstandorte hinzufügen.
+  const pv = preisversion(AKTUELLE_PREISVERSION);
+  const basisTarif = pv.tarife.find((t) => t.id === "basis");
+  const basisMitStandorten = preisRechnen(AKTUELLE_PREISVERSION, { tarif: "basis", planer: 1, betriebsleiter: 1, standortPersonen: [25, 30, 60] });
+  const entMitStandorten = preisRechnen(AKTUELLE_PREISVERSION, { tarif: "enterprise", planer: 1, betriebsleiter: 1, standortPersonen: [25, 30, 60] });
+  const basisZusatzAnzahl = basisMitStandorten.posten.filter((p) => p.art === "standort").reduce((s, p) => s + (p.menge ?? 1), 0);
+  const entZusatzAnzahl = entMitStandorten.posten.filter((p) => p.art === "standort").reduce((s, p) => s + (p.menge ?? 1), 0);
+
+  // Ausgangswert für Basis (Preisversion 2026-12-21: 89 €) prüfen, dann Stufe wechseln & Zusatzstandorte hinzufügen.
   const basisKarte = page.locator(".karte").filter({ hasText: "Basis" }).filter({ hasText: "je Monat, netto" }).first();
-  await expect(basisKarte).toContainText("79");
+  await expect(basisKarte).toContainText(String(basisTarif.grund));
 
   await page.getByRole("tab", { name: "Enterprise" }).click();
   await page.getByText("Standorte einzeln angeben").click();
   const addBtn = page.getByRole("button", { name: "Standort hinzufügen" });
   await addBtn.click();
   await addBtn.click();
-  // 3 Standorte: in Preisversion 2026-12-19 gibt es keine zusätzlichen Standortpauschalen innerhalb der Standardtarife (standortStaffel: []).
+  // 3 Standorte: in Preisversion 2026-12-21 gilt zusatzStandort (49 €/Monat, standortStaffel: []) über dem Kontingent (Basis: 1 inkl. -> 2×49 € = 98 €; Enterprise: 4 inkl. -> 0 €).
   await page.getByLabel("Personen an Standort 2").fill("30");
   await page.getByLabel("Personen an Standort 3").fill("60");
-  await expect(basisKarte).toContainText("0 zuschlagspflichtige Standorte");
+  await expect(basisKarte).toContainText(`${basisZusatzAnzahl} zuschlagspflichtige Standorte`);
+  await expect(basisKarte).toContainText(String(basisMitStandorten.gesamt));
   const entKarte = page.locator(".karte").filter({ hasText: "Enterprise" }).filter({ hasText: "je Monat, netto" }).first();
-  await expect(entKarte).toContainText("379");
-  await expect(entKarte).toContainText("0 zuschlagspflichtige Standorte");
+  await expect(entKarte).toContainText(String(entMitStandorten.gesamt));
+  await expect(entKarte).toContainText(`${entZusatzAnzahl} zuschlagspflichtige Standorte`);
   pruefeFehler();
 });
 

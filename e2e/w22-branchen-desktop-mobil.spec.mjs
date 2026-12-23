@@ -246,16 +246,29 @@ function morgenVon(heuteTag) {
       + Preisrechner 2026-12-11 (Desktop 1280x800 & Mobil 390x844)
    ========================================================================== */
 test("1. Industrie (Desktop + Mobil): anlagen, maschinenqual, kontimodelle, KontiGruppenZuordnung & Preisrechner 2026-12-11", async ({ browser }) => {
-  // Aktuelle Preisversion 2026-12-19 (server/lib/preise.mjs) + historischer Vertragstest 2026-12-11
-  expect(AKTUELLE_PREISVERSION).toBe("2026-12-19");
+  // Aktuelle Preisversion 2026-12-21 (server/lib/preise.mjs) + historischer Vertragstest 2026-12-11
+  expect(AKTUELLE_PREISVERSION).toBe("2026-12-21");
   const pv = preisversion(AKTUELLE_PREISVERSION);
-  expect(pv.tarife.find((t) => t.id === "basis")?.grund).toBe(79);
-  expect(pv.tarife.find((t) => t.id === "pro")?.grund).toBe(199);
+  expect(pv.tarife.find((t) => t.id === "basis")?.grund).toBe(89);
+  expect(pv.tarife.find((t) => t.id === "pro")?.grund).toBe(249);
   const ent = pv.tarife.find((t) => t.id === "enterprise");
-  expect(ent?.grund).toBe(379);
+  expect(ent?.grund).toBe(599);
   expect(ent?.paketeInklusive).toBe(2);
-  expect(pv.pakete).toEqual({ sicherheit: 79, pflege: 39, klinik: 129, industrie: 59 });
-  expect(pv.paketEnthaelt).toEqual({ klinik: ["pflege"] });
+  const corp = pv.tarife.find((t) => t.id === "corporate");
+  expect(corp?.grund).toBe(999);
+  expect(corp?.paketeInklusive).toBe(3);
+  const ind = pv.tarife.find((t) => t.id === "individual");
+  expect(ind?.grund).toBe(1299);
+  expect(ind?.abPreis).toBe(true);
+  expect(pv.pakete).toMatchObject({ sicherheit: 99, pflege: 49, klinik: 149, industrie: 99 });
+  expect(pv.inklusivAnrechnung).toBe(99);
+  expect(pv.zusatzStandort).toBe(49);
+  expect(pv.zusatzPlaner).toBe(29);
+  expect(pv.zusatzBetriebsleiter).toBe(39);
+  expect(pv.paketEnthaelt).toEqual({
+    krankenhaus: ["pflegeeinrichtungen", "pflege"],
+    klinik: ["pflegeeinrichtungen", "pflege"],
+  });
   const rEnt = preisRechnen("2026-12-11", { tarif: "enterprise", planer: 8, standortPersonen: [20], pakete: ["klinik", "pflege"] });
   expect(rEnt.gesamt).toBe(299);
 
@@ -348,11 +361,14 @@ test("1. Industrie (Desktop + Mobil): anlagen, maschinenqual, kontimodelle, Kont
   const btFehler = fehlerSammler(btPage);
   await anmelden(btPage, "bt");
   await geheZu(btPage, "Tarife");
-  await expect(btPage.locator("main")).toContainText("Preisversion 2026-12-19");
-  await expect(btPage.locator("main")).toContainText("79");
-  await expect(btPage.locator("main")).toContainText("199");
-  await expect(btPage.locator("main")).toContainText("379");
+  await expect(btPage.locator("main")).toContainText(`Preisversion ${AKTUELLE_PREISVERSION}`);
+  await expect(btPage.locator("main")).toContainText("89");
+  await expect(btPage.locator("main")).toContainText("249");
+  await expect(btPage.locator("main")).toContainText("599");
+  await expect(btPage.locator("main")).toContainText("999");
+  await expect(btPage.locator("main")).toContainText("1.299");
   await expect(btPage.locator("main")).toContainText("2 Branchenpakete nach Wahl inklusive");
+  await expect(btPage.locator("main")).toContainText("3 Branchenpakete nach Wahl inklusive");
   await keinUeberlauf(btPage, "Betreiber Tarife Desktop");
   await btPage.setViewportSize(MOBIL);
   await btPage.waitForTimeout(250);
