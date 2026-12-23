@@ -205,8 +205,11 @@ describe("1. Freigabe-Konstante (Betreiberauftrag 29./30.11.2026)", () => {
   });
   it("W-1 Mutationsproben (dieselbe Regel): registerHooks, --loader, fremder Vorlauf, zweiter Haken, Planer-Austausch", () => {
     const d = ladewegeDateien();
-    const mit = (n, t) => ladewegeFunde([...d.filter(([x]) => x !== n), [n, t]]);
+    /* jede Datei wird in ladewegeFunde unabhängig geprüft; Einzelproben sparen 22× wiederholtes Parsen aller e2e-Dateien */
+    const mit = (n, t) => ladewegeFunde([[n, t]]);
     const datei = (n) => d.find(([x]) => x === n)[1];
+    /* Gegenprobe im vollen Dateibestand (kein früher Abbruch, kein Zustandsleck zwischen Dateien) */
+    expect(ladewegeFunde([...d.filter(([x]) => x !== "x-probe.mjs"), ["x-probe.mjs", 'spawn(process.execPath, ["--loader", "./x.mjs", "server.mjs"]);\n']])).toContain("x-probe.mjs: --loader");
     /* M3: weiterer Haken über module.registerHooks */
     expect(mit("x-probe.mjs", 'import { registerHooks } from "node:module";\nregisterHooks({ load(u, c, n) { return n(u, c); } });\n').length).toBeGreaterThan(0);
     expect(mit("x-probe.mjs", 'import * as m from "node:module";\nm.registerHooks({});\n').length).toBeGreaterThan(0);
