@@ -1,18 +1,16 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { heute } from "../../lib/datum.js";
-import { stat, baueRechnung, preisAnteilig, rechnungPDF, rechnungHTML } from "../../lib/fachlogik.js";
+import { stat, baueRechnung, rechnungPDF, rechnungHTML } from "../../lib/fachlogik.js";
 import { baueAusAnlage, anlageRuhezeitFehler } from "../../lib/mandant-anlage.js";
 import { mehrzahl } from "../../lib/rollen.js";
 import { pilotSetzen, pilotModusSetzen, paketTag, zustimmungErfassen, grundlageErfassen, paketSchalten, grundEntziehen, paketKuendigungEntfernen, inklusivPaketEntfernen } from "../../paketlogik.js";
 import { paketVon } from "../../stufen.js";
 import * as SP from "../../speicher.js";
 import { loeschFrage } from "../../lib/raumloeschfrage.js";
-import { gestaltung, rechnungFaellig } from "../../preisgestaltung.js";
+import { rechnungFaellig } from "../../preisgestaltung.js";
+import { vorschauRumpfFuer } from "../../lib/vorschau-rumpf.js";
 import {
-  postenAusPreisRechnung,
-  basisKonditionenAusPreis,
-  abgeschlosseneMonateFuerMandant,
   istNullEuroRechnung,
 } from "../../../server/lib/rabatt-abrechnung.mjs";
 import { eur } from "../../lib/format.js";
@@ -23,19 +21,6 @@ import { eingabeDialog, mitBestaetigung, mitEingabe } from "../../ui/rueckfrage.
 /* Doppelklick: je Datenraum läuft höchstens eine Löschung, je Rechnung/Lauf höchstens eine Erstellung. */
 const loeschtGerade = new Set();
 const rechnungLaeuft = new Set();
-
-function vorschauRumpfFuer(s, m, monat) {
-  const p = preisAnteilig(s, m, monat);
-  const g = p.gestaltung || {};
-  const sonderpreis = g.herkunft === "sonderpreis" ? gestaltung(m).sonderpreis : null;
-  return {
-    mandantId: m.id,
-    abrechnungsMonat: monat,
-    posten: postenAusPreisRechnung(p.rechnung, { anteil: p.anteil, sonderpreis }),
-    basisKonditionen: basisKonditionenAusPreis(p, monat),
-    abgeschlosseneMonate: abgeschlosseneMonateFuerMandant(s.rechnungen, m.id),
-  };
-}
 
 /* Bestandsrechnungen (altes Format YYYYMM-XXXX, ggf. ohne Feld monat) werden ebenso erkannt wie neue Hash-Nummern. */
 const rechnungVorhanden = (liste, rg) => liste.some((r) => r && (

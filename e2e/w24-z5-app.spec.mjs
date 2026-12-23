@@ -1,5 +1,5 @@
 /* W24-Z5-E2E: Echte Chromium-Playwright Browser-E2E für Zustand 5 (alle 4 Branchenpakete:
-   industrie +59 €, pflege +39 €, sicherheit +79 €, klinik +129 €) im Betreiberbereich
+   Preisversion 2026-12-21 — industrie +99 €, pflege +49 €, sicherheit +99 €, klinik +149 €) im Betreiberbereich
    (bt-pakete, bt-rechner, Mandanten-Detail/Abrechnung, vertragsdaten) auf Desktop (1280x800)
    UND Mobil (390x844).
 
@@ -9,6 +9,23 @@ import { test, expect } from "@playwright/test";
 import { dialogBestaetigen } from "./dialog-helfer.mjs";
 import { readFileSync } from "node:fs";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
+import { AKTUELLE_PREISVERSION, preisversion, preisRechnen } from "../server/lib/preise.mjs";
+
+const PV = preisversion(AKTUELLE_PREISVERSION);
+const P = PV.pakete;
+const BASIS_GRUND = PV.tarife.find((t) => t.id === "basis").grund;
+const ENT_GRUND = PV.tarife.find((t) => t.id === "enterprise").grund;
+const DE2 = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const de2 = (n) => DE2.format(n);
+const paketSumme = (r) => r.posten.filter((x) => x.art === "paket").reduce((s, x) => s + x.betrag, 0);
+const paketZusatzRe = (betrag) => new RegExp(`\\+\\s*${de2(betrag).replace(/\./g, "\\.")}\\s*€\\s*Paket`);
+const rechne = (tarif, pakete) => preisRechnen(AKTUELLE_PREISVERSION, { tarif, planer: 1, standortPersonen: [], pakete });
+const R_BASIS_IND = rechne("basis", ["industrie"]);
+const R_BASIS_PFL = rechne("basis", ["pflege"]);
+const R_BASIS_SICH = rechne("basis", ["sicherheit"]);
+const R_BASIS_KLIN_PFL = rechne("basis", ["klinik", "pflege"]);
+const R_ENT_OK = rechne("enterprise", ["industrie", "pflege"]);
+const R_ENT_SK = rechne("enterprise", ["klinik", "sicherheit"]);
 
 const META_PFAD = process.env.E2E_W15_META;
 const META = META_PFAD ? JSON.parse(readFileSync(META_PFAD, "utf8")) : null;
@@ -192,20 +209,21 @@ async function pruefeMandantenPaketzeile(page, label, { basisRegulaerOhnePaket =
   const kSich = mandantKarte(page, "W32 Basis Sicherheit OK");
   const kKlinPfl = mandantKarte(page, "W32 Basis Klinik+Pflege OK");
   const kEntSk = mandantKarte(page, "W32 Enterprise Klinik+Sicherheit OK");
-  await expect(kInd).toContainText("138,00 €");
-  await expect(kInd).toContainText(/\+\s*59,00\s*€\s*Paket/);
-  await expect(kPfl).toContainText("118,00 €");
-  await expect(kPfl).toContainText(/\+\s*39,00\s*€\s*Paket/);
-  await expect(kSich).toContainText("158,00 €");
-  await expect(kSich).toContainText(/\+\s*79,00\s*€\s*Paket/);
-  await expect(kKlinPfl).toContainText("208,00 €");
-  await expect(kKlinPfl).toContainText(/\+\s*129,00\s*€\s*Paket/);
-  // Preisversion 2026-12-19: Enterprise 379 € inkl. 2 Branchenpakete (beide Pakete = 0 € Aufpreis).
-  await expect(kEnt).toContainText("379,00 €");
+  await expect(kInd).toContainText(`${de2(R_BASIS_IND.gesamt)} €`);
+  await expect(kInd).toContainText(paketZusatzRe(paketSumme(R_BASIS_IND)));
+  await expect(kPfl).toContainText(`${de2(R_BASIS_PFL.gesamt)} €`);
+  await expect(kPfl).toContainText(paketZusatzRe(paketSumme(R_BASIS_PFL)));
+  await expect(kSich).toContainText(`${de2(R_BASIS_SICH.gesamt)} €`);
+  await expect(kSich).toContainText(paketZusatzRe(paketSumme(R_BASIS_SICH)));
+  await expect(kKlinPfl).toContainText(`${de2(R_BASIS_KLIN_PFL.gesamt)} €`);
+  await expect(kKlinPfl).toContainText(paketZusatzRe(paketSumme(R_BASIS_KLIN_PFL)));
+  // Preisversion 2026-12-21: Enterprise 599 € inkl. 2 Branchenpakete mit je 99 € Anrechnung
+  // (Industrie 99 € + Pflege 49 € = 0 € Aufpreis; Klinik 149 € + Sicherheit 99 € = 50 € Aufpreis).
+  await expect(kEnt).toContainText(`${de2(R_ENT_OK.gesamt)} €`);
   await expect(kEnt).not.toContainText(/\+\s*[\d.,]+\s*€\s*Paket/);
-  await expect(kEntSk).toContainText("379,00 €");
-  await expect(kEntSk).not.toContainText(/\+\s*[\d.,]+\s*€\s*Paket/);
-  await expect(kPil).toContainText("379,00 €");
+  await expect(kEntSk).toContainText(`${de2(R_ENT_SK.gesamt)} €`);
+  await expect(kEntSk).toContainText(paketZusatzRe(paketSumme(R_ENT_SK)));
+  await expect(kPil).toContainText(`${de2(ENT_GRUND)} €`);
   await expect(kPil).not.toContainText(/\+\s*[\d.,]+\s*€\s*Paket/);
   if (basisRegulaerOhnePaket) {
     const kBasis = mandantKarte(page, "W24 Basis Regulär");
@@ -237,10 +255,10 @@ test("1. Desktop 1280x800: Alle 4 Pakete Z5 regulär zubuchbar (ohne Pilot), Zus
   const kPfl = paketKarte(page, "Pflege und Rettungsdienst");
   const kSich = paketKarte(page, "Sicherheitsdienst");
   const kKlin = paketKarte(page, "Klinik");
-  await expect(kInd).toContainText("+59");
-  await expect(kPfl).toContainText("+39");
-  await expect(kSich).toContainText("+79");
-  await expect(kKlin).toContainText("+129");
+  await expect(kInd).toContainText(`+${P.industrie}`);
+  await expect(kPfl).toContainText(`+${P.pflege}`);
+  await expect(kSich).toContainText(`+${P.sicherheit}`);
+  await expect(kKlin).toContainText(`+${P.klinik}`);
   await expect(kInd.getByRole("switch", { name: "Paket Industrie, Technik und Anlagen" })).toBeEnabled();
   await expect(kPfl.getByRole("switch", { name: "Paket Pflege und Rettungsdienst" })).toBeEnabled();
   await expect(kSich.getByRole("switch", { name: "Paket Sicherheitsdienst" })).toBeEnabled();
@@ -266,7 +284,7 @@ test("1. Desktop 1280x800: Alle 4 Pakete Z5 regulär zubuchbar (ohne Pilot), Zus
     await dialogBestaetigen(page, {
       titel: "Zustimmung festhalten",
       knopf: "Zustimmung festhalten",
-      text: ["Industrie, Technik und Anlagen", "59 €"],
+      text: ["Industrie, Technik und Anlagen", `${P.industrie} €`],
     });
   });
   await expect(aufpreisWert(page)).toContainText(/Monatlicher Aufpreis\s*0\s*€/);
@@ -274,7 +292,7 @@ test("1. Desktop 1280x800: Alle 4 Pakete Z5 regulär zubuchbar (ohne Pilot), Zus
   expect(mBasisSrv.pakete.sort()).toEqual(["industrie", "pflege"]);
   expect(mBasisSrv.paketZustimmungen).toHaveLength(1);
   expect(mBasisSrv.paketZustimmungen[0]).toMatchObject({
-    paket: "industrie", preis: 59, intervall: "monatlich", datum: META.heuteTag,
+    paket: "industrie", preis: P.industrie, intervall: "monatlich", datum: META.heuteTag,
   });
 
   // Reload bestätigt Persistenz.
@@ -287,46 +305,47 @@ test("1. Desktop 1280x800: Alle 4 Pakete Z5 regulär zubuchbar (ohne Pilot), Zus
 
   // ── B) bt-pakete: Gültige Zustimmung (Datum vor Stichtag) & Pilotbetrieb ──
   await page.getByRole("button", { name: /W24 Basis Industrie OK/ }).click();
-  await expect(aufpreisWert(page)).toContainText(/Monatlicher Aufpreis\s*59\s*€/);
+  await expect(aufpreisWert(page)).toContainText(new RegExp(`Monatlicher Aufpreis\\s*${P.industrie}\\s*€`));
   await expect(page.getByText("Zustimmung erforderlich")).toHaveCount(0);
 
   await page.getByRole("button", { name: /W24 Basis Pflege OK/ }).click();
-  await expect(aufpreisWert(page)).toContainText(/Monatlicher Aufpreis\s*39\s*€/);
+  await expect(aufpreisWert(page)).toContainText(new RegExp(`Monatlicher Aufpreis\\s*${P.pflege}\\s*€`));
   await expect(page.getByText("Zustimmung erforderlich")).toHaveCount(0);
 
   await page.getByRole("button", { name: /W15 Pilotbetrieb Beta/ }).click();
   await expect(aufpreisWert(page)).toContainText(/Monatlicher Aufpreis\s*0\s*€/);
 
-  // ── B2) BetreiberMandanten-Übersicht (W25-COMM): + 59,00 € Paket / + 39,00 € Paket ──
+  // ── B2) BetreiberMandanten-Übersicht (W25-COMM): + 99,00 € Paket / + 49,00 € Paket ──
   await pruefeMandantenPaketzeile(page, "Desktop BetreiberMandanten", { basisRegulaerOhnePaket: true });
 
-  // ── C) Mandanten-Detail (Aktuelle Abrechnung): Basis +59 / +39, Enterprise 2 inkl. (0 €), Pilot = 0 € ──
+  // ── C) Mandanten-Detail (Aktuelle Abrechnung): Basis +99 / +49, Enterprise 2 inkl. (0 €), Pilot = 0 € ──
   await oeffneMandantDetail(page, "W24 Basis Industrie OK");
   await pruefeKeinUeberlauf(page, "Desktop Detail Basis Industrie");
   const abrInd = page.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first();
-  await expect(abrInd).toContainText("138,00 €");
-  await expect(abrInd).toContainText("59,00 €");
+  await expect(abrInd).toContainText(`${de2(R_BASIS_IND.gesamt)} €`);
+  await expect(abrInd).toContainText(`${de2(paketSumme(R_BASIS_IND))} €`);
 
   await oeffneMandantDetail(page, "W24 Basis Pflege OK");
   const abrPfl = page.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first();
-  await expect(abrPfl).toContainText("118,00 €");
-  await expect(abrPfl).toContainText("39,00 €");
+  await expect(abrPfl).toContainText(`${de2(R_BASIS_PFL.gesamt)} €`);
+  await expect(abrPfl).toContainText(`${de2(paketSumme(R_BASIS_PFL))} €`);
 
   // W25-COMM: BetreiberMandanten-Übersicht auf Mobil (390x844) ohne Überlauf
   await pruefeMandantenPaketzeile(page, "Mobil BetreiberMandanten", { basisRegulaerOhnePaket: true });
 
   await oeffneMandantDetail(page, "W24 Enterprise Beide OK");
   const abrEnt = page.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first();
-  // Enterprise 379 (2026-12-19: 2 Inklusivpakete) + Industrie (0 €) + Pflege (0 €) = 379,00 €
-  await expect(abrEnt).toContainText("379,00 €");
+  // Enterprise 599 (2026-12-21: 2 Inklusivpakete à max. 99 € Anrechnung) + Industrie (0 €) + Pflege (0 €) = 599,00 €
+  await expect(abrEnt).toContainText(`${de2(R_ENT_OK.gesamt)} €`);
   const zeileEntInd = abrEnt.locator("div").filter({ hasText: /Paket Industrie, Technik und Anlagen/ }).last();
   await expect(zeileEntInd).toContainText("0,00 €");
   await expect(zeileEntInd).toContainText(/enthalten|inklusive/i);
 
   await oeffneMandantDetail(page, "W15 Pilotbetrieb Beta");
   const abrPil = page.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first();
-  await expect(abrPil).toContainText("379,00 €");
-  await expect(abrPil).toContainText("Nicht berechnet.");
+  await expect(abrPil).toContainText(`${de2(ENT_GRUND)} €`);
+  await expect(abrPil).toContainText(/Pilot – freigeschaltet, nicht berechnet/i);
+  await expect(abrPil).toContainText("Keine Zahlungsaufforderung.");
 
   // ── D) bt-rechner ──
   await geheZu(page, "Rechner");
@@ -334,8 +353,8 @@ test("1. Desktop 1280x800: Alle 4 Pakete Z5 regulär zubuchbar (ohne Pilot), Zus
   await pruefeKeinUeberlauf(page, "Desktop bt-rechner");
   const basisR = page.locator(".karte").filter({ hasText: "Basis" }).filter({ hasText: "je Monat, netto" }).first();
   const entR = page.locator(".karte").filter({ hasText: "Enterprise" }).filter({ hasText: "je Monat, netto" }).first();
-  await expect(basisR).toContainText("79");
-  await expect(entR).toContainText("379");
+  await expect(basisR).toContainText(String(BASIS_GRUND));
+  await expect(entR).toContainText(String(ENT_GRUND));
 
   // ── E) vertragsdaten (Selbststarts) ──
   await geheZu(page, "Selbststarts");
@@ -353,10 +372,10 @@ test("2. Mobil 390x844: bt-pakete, Mandanten-Detail, bt-rechner und vertragsdate
   await geheZu(page, "Pakete");
   await expect(page.getByRole("heading", { name: "Branchenpakete" })).toBeVisible();
   await page.getByRole("button", { name: /W24 Basis Regulär/ }).click();
-  await expect(paketKarte(page, "Industrie, Technik und Anlagen")).toContainText("+59");
-  await expect(paketKarte(page, "Pflege und Rettungsdienst")).toContainText("+39");
-  await expect(paketKarte(page, "Sicherheitsdienst")).toContainText("+79");
-  await expect(paketKarte(page, "Klinik")).toContainText("+129");
+  await expect(paketKarte(page, "Industrie, Technik und Anlagen")).toContainText(`+${P.industrie}`);
+  await expect(paketKarte(page, "Pflege und Rettungsdienst")).toContainText(`+${P.pflege}`);
+  await expect(paketKarte(page, "Sicherheitsdienst")).toContainText(`+${P.sicherheit}`);
+  await expect(paketKarte(page, "Klinik")).toContainText(`+${P.klinik}`);
   await pruefeKeinUeberlauf(page, "Mobil bt-pakete");
 
   // W25-COMM: BetreiberMandanten-Übersicht auf Mobil (390x844) ohne Überlauf
@@ -364,7 +383,7 @@ test("2. Mobil 390x844: bt-pakete, Mandanten-Detail, bt-rechner und vertragsdate
 
   await oeffneMandantDetail(page, "W24 Enterprise Beide OK");
   const abrEnt = page.locator(".karte").filter({ hasText: "Aktuelle Abrechnung" }).first();
-  await expect(abrEnt).toContainText("379,00 €");
+  await expect(abrEnt).toContainText(`${de2(R_ENT_OK.gesamt)} €`);
   await pruefeKeinUeberlauf(page, "Mobil Mandanten-Detail");
 
   await geheZu(page, "Rechner");

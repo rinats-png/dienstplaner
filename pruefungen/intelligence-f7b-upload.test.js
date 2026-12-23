@@ -430,7 +430,7 @@ describe("Grenzen des Moduls (statisch): dunkel, ohne Netz, ohne Datei, ohne Anb
   const ordner = ["upload", "quarantaene"].map((d) => path.join(WURZEL, "server/lib/intelligence", d));
   const dateien = ordner.flatMap((d) => readdirSync(d).filter((f) => f.endsWith(".mjs")).map((f) => path.join(d, f)));
   const ohneKommentare = (q) => q.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/([^:\\])\/\/.*$/gm, "$1");
-  it("es gibt die erwarteten Dateien", () => { expect(dateien.map((f) => path.basename(f)).sort()).toEqual(["dienst.mjs", "grenzen.mjs", "scan-attrappe.mjs", "scan.mjs", "speicher.mjs", "zustand.mjs"]); });
+  it("es gibt die erwarteten Dateien", () => { expect(dateien.map((f) => path.basename(f)).sort()).toEqual(["dienst.mjs", "grenzen.mjs", "metadaten.mjs", "scan-attrappe.mjs", "scan.mjs", "schwaerzung.mjs", "speicher.mjs", "zustand.mjs"]); });
   it("kein Netz, keine Umgebung, kein Dateizugriff, kein Kindprozess, kein dynamischer Code", () => {
     for (const f of dateien) expect(ohneKommentare(readFileSync(f, "utf8")), f).not.toMatch(/\bfetch\s*\(|node:(https?|net|tls|dgram|dns|fs|child_process|vm|worker_threads)|process\.env|process\s*\[|\bimport\s*\(|\brequire\s*\(|\beval\s*\(|new\s+Function|\.constructor\b|XMLHttpRequest|WebSocket/);
   });

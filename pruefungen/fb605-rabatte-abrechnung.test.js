@@ -38,6 +38,7 @@ import {
 import {
   PREISVERSION_1211,
   PREISVERSION_1219,
+  PREISVERSION_2027,
   preisRechnen,
 } from "../server/lib/preise.mjs";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
@@ -46,6 +47,7 @@ import { SELBSTBUCHUNG_FREIGEGEBEN } from "../server/lib/selbstbuchung.mjs";
 import {
   rabatteBehandeln,
   rabatteAufPostenAnwenden,
+  rabattfaehigeArtenFuerPreisversion,
 } from "../server/funktionen/rabatte.mjs";
 import {
   baueRechnung,
@@ -248,7 +250,7 @@ describe("FB6-05 (1): Gemeinsame Berechnungsbrücke server/lib/rabatt-abrechnung
 });
 
 describe("FB6-05 (2): POST /api/rabatte/vorschau mit basisKonditionen", () => {
-  let wurzel, store, betreiberToken, betreiberCode;
+  let wurzel, store, betreiberToken, betreiberCode, leitung27Token, leitung26Token;
 
   beforeAll(async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -266,7 +268,14 @@ describe("FB6-05 (2): POST /api/rabatte/vorschau mit basisKonditionen", () => {
     store = getStore({ name: "centric", consistency: "strong" });
     await B.bestandSchreiben(store, "fb605-raum", {
       version: 9,
-      mandanten: [mandantBasis({ id: "m-std" }), mandantBasis({ id: "m-ers" }), mandantBasis({ id: "m-zus" }), mandantBasis({ id: "m-null" })],
+      mandanten: [
+        mandantBasis({ id: "m-std" }),
+        mandantBasis({ id: "m-ers" }),
+        mandantBasis({ id: "m-zus" }),
+        mandantBasis({ id: "m-null" }),
+        mandantBasis({ id: "m-2027", preisversion: PREISVERSION_2027 }),
+        mandantBasis({ id: "m-2026", preisversion: PREISVERSION_1219 }),
+      ],
     }, { durch: "FB605-Test" });
     const btSchluessel = "pruef-fb605-bt";
     await K.kontoSchreiben(store, btSchluessel, {
@@ -282,6 +291,12 @@ describe("FB6-05 (2): POST /api/rabatte/vorschau mit basisKonditionen", () => {
     betreiberToken = (await sitzungAnlegen({
       bestand: "fb605-raum", name: "Betreiber-FB605", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
       konto: btSchluessel, zweifaktor: true,
+    }, 24 * 3600 * 1000)).token;
+    leitung27Token = (await sitzungAnlegen({
+      bestand: "fb605-raum", name: "Leitung 2027", rolle: "leitung", person: "l1", betrieb: 4, mandantId: "m-2027",
+    }, 24 * 3600 * 1000)).token;
+    leitung26Token = (await sitzungAnlegen({
+      bestand: "fb605-raum", name: "Leitung 2026", rolle: "leitung", person: "l1", betrieb: 5, mandantId: "m-2026",
     }, 24 * 3600 * 1000)).token;
   });
 
@@ -328,6 +343,325 @@ describe("FB6-05 (2): POST /api/rabatte/vorschau mit basisKonditionen", () => {
       },
     }), { store, jetztIso: JETZT });
     expect(vBad.status).toBe(422);
+  });
+
+  it("W-OP-46: /api/rabatte/vorschau löst preisversion aus Bestand autoritativ auf (2027 vs. 2026-12-19, 422 bei unbekannt)", async () => {
+    const anlegen = async (body) => {
+      const res = await rabatteBehandeln(req("/api/rabatte", { method: "POST", token: betreiberToken, body: { ...body, zweifaktor: betreiberCode() } }), { store, jetztIso: JETZT });
+      expect(res.status).toBe(201);
+    };
+    await anlegen({ mandantId: "m-2027", art: "prozentnachlass", prozent: 20, anwendungsbereich: "gesamt", gueltigAb: "2027-01-01", gueltigBis: "2027-12-31", begruendung: "Pilot 2027" });
+    await anlegen({ mandantId: "m-2026", art: "prozentnachlass", prozent: 20, anwendungsbereich: "gesamt", gueltigAb: "2027-01-01", gueltigBis: "2027-12-31", begruendung: "Pilot 2026" });
+
+    const posten326 = [
+      { text: "Grundtarif Basis", art: "grundtarif", betragEuro: 89 },
+      { text: "Zusätzliche Betriebsleiter (1×)", art: "betriebsleiter", betragEuro: 39 },
+      { text: "Eigenes Branding", art: "addon", betragEuro: 49 },
+      { text: "Support Premium", art: "support", betragEuro: 149 },
+    ];
+
+    /* 2027 mit expliziter Preisversion -> 326 - 65,20 = 260,80 € */
+    const v27Explizit = await (await rabatteBehandeln(req("/api/rabatte/vorschau", {
+      method: "POST",
+      token: betreiberToken,
+      body: { mandantId: "m-2027", abrechnungsMonat: "2027-02", preisversion: PREISVERSION_2027, posten: posten326 },
+    }), { store, jetztIso: JETZT })).json();
+    expect(v27Explizit.rabattBetragEuro).toBe(65.2);
+    expect(v27Explizit.endsummeEuro).toBe(260.8);
+
+    /* 2027 ohne preisversion im Body -> Server löst m-2027 aus Bestand auf -> ebenfalls 260,80 € */
+    const v27AusBestand = await (await rabatteBehandeln(req("/api/rabatte/vorschau", {
+      method: "POST",
+      token: betreiberToken,
+      body: { mandantId: "m-2027", abrechnungsMonat: "2027-02", posten: posten326 },
+    }), { store, jetztIso: JETZT })).json();
+    expect(v27AusBestand.rabattBetragEuro).toBe(65.2);
+    expect(v27AusBestand.endsummeEuro).toBe(260.8);
+
+    /* 2026-12-19 trotz gesendeter preisversion 2026-12-21 -> Altvertrag bleibt geschützt (nur 89 € rabattfähig: 17,80 € Rabatt, 308,20 € netto) */
+    const v26Geschuetzt = await (await rabatteBehandeln(req("/api/rabatte/vorschau", {
+      method: "POST",
+      token: betreiberToken,
+      body: { mandantId: "m-2026", abrechnungsMonat: "2027-02", preisversion: PREISVERSION_2027, posten: posten326 },
+    }), { store, jetztIso: JETZT })).json();
+    expect(v26Geschuetzt.rabattBetragEuro).toBe(17.8);
+    expect(v26Geschuetzt.endsummeEuro).toBe(308.2);
+
+    /* Unbekannte Preisversion sowie Prototyp-Strings -> 422 */
+    for (const badVersion of ["2099-01-01", "constructor", "__proto__"]) {
+      const vUnbekannt = await rabatteBehandeln(req("/api/rabatte/vorschau", {
+        method: "POST",
+        token: betreiberToken,
+        body: { mandantId: "m-2027", abrechnungsMonat: "2027-02", preisversion: badVersion, posten: posten326 },
+      }), { store, jetztIso: JETZT });
+      expect(vUnbekannt.status, badVersion).toBe(422);
+    }
+
+    /* Anti-Spoofing ohne Bestandstreffer: Client-preisversion 2026-12-21 darf niemals greifen */
+    await anlegen({ mandantId: "m-nicht-im-bestand", art: "prozentnachlass", prozent: 20, anwendungsbereich: "gesamt", gueltigAb: "2027-01-01", gueltigBis: "2027-12-31", begruendung: "Ohne Bestand" });
+    const vSpoof = await (await rabatteBehandeln(req("/api/rabatte/vorschau", {
+      method: "POST",
+      token: betreiberToken,
+      body: { mandantId: "m-nicht-im-bestand", abrechnungsMonat: "2027-02", preisversion: PREISVERSION_2027, posten: posten326 },
+    }), { store, jetztIso: JETZT })).json();
+    expect(vSpoof.rabattBetragEuro).toBe(17.8);
+    expect(vSpoof.endsummeEuro).toBe(308.2);
+  });
+
+  it("W-OP-46: Kunden-Sitzung wird auf POST /api/rabatte/vorschau mit 403 abgewiesen (Betreiber-only)", async () => {
+    const posten326 = [
+      { text: "Grundtarif Basis", art: "grundtarif", betragEuro: 89 },
+      { text: "Zusätzliche Betriebsleiter (1×)", art: "betriebsleiter", betragEuro: 39 },
+      { text: "Eigenes Branding", art: "addon", betragEuro: 49 },
+      { text: "Support Premium", art: "support", betragEuro: 149 },
+    ];
+    for (const token of [leitung27Token, leitung26Token]) {
+      const res = await rabatteBehandeln(req("/api/rabatte/vorschau", {
+        method: "POST",
+        token,
+        body: { mandantId: "m-2027", abrechnungsMonat: "2027-02", preisversion: PREISVERSION_2027, posten: posten326 },
+      }), { store, jetztIso: JETZT });
+      expect(res.status).toBe(403);
+    }
+  });
+});
+
+describe("W-OP-46: Versionsabhängige RABATTFAEHIGE_ARTEN (2026-12-21 vs. historisch <= 2026-12-19)", () => {
+  const posten326 = [
+    { text: "Grundtarif Basis", art: "grundtarif", betragEuro: 89 },
+    { text: "Zusätzliche Betriebsleiter (1×)", art: "betriebsleiter", betragEuro: 39 },
+    { text: "Eigenes Branding", art: "addon", betragEuro: 49 },
+    { text: "Support Premium", art: "support", betragEuro: 149 },
+  ];
+  const pilot20 = [{
+    id: "rk_pilot20",
+    art: "prozentnachlass",
+    status: "aktiv",
+    prozent: 20,
+    anwendungsbereich: "gesamt",
+    gueltigAb: "2027-01-01",
+    gueltigBis: "2027-12-31",
+  }];
+  const freimonat = [{
+    id: "rk_fm",
+    art: "freimonate",
+    status: "aktiv",
+    anzahlMonate: 1,
+    startMonat: "2027-02",
+    gueltigAb: "2027-02-01",
+    gueltigBis: "2027-02-28",
+  }];
+
+  it("2026-12-21: exakte Menge rabattfähiger Arten (alle 7) und Parität Vorschau == Rechnung == preisRechnen", () => {
+    expect([...rabattfaehigeArtenFuerPreisversion(PREISVERSION_2027)].sort()).toEqual([
+      "addon",
+      "betriebsleiter",
+      "grundtarif",
+      "paket",
+      "planer",
+      "standort",
+      "support",
+    ]);
+    expect([...rabattfaehigeArtenFuerPreisversion(PREISVERSION_1219)].sort()).toEqual([
+      "grundtarif",
+      "paket",
+      "planer",
+      "standort",
+    ]);
+    expect([...rabattfaehigeArtenFuerPreisversion(undefined)].sort()).toEqual([
+      "grundtarif",
+      "paket",
+      "planer",
+      "standort",
+    ]);
+
+    const erg = rabatteAufPostenAnwenden(posten326, pilot20, "2027-02", { preisversion: PREISVERSION_2027 });
+    expect(erg.zwischensummeEuro).toBe(326);
+    expect(erg.rabattBetragEuro).toBe(65.2);
+    expect(erg.endsummeEuro).toBe(260.8);
+    expect(erg.posten.map((p) => p.endbetragEuro)).toEqual([71.2, 31.2, 39.2, 119.2]);
+
+    /* Vollparität über alle 7 rabattfähigen Arten: grundtarif, planer, betriebsleiter, standort, paket, addon, support */
+    const pr = preisRechnen(PREISVERSION_2027, {
+      tarif: "basis",
+      planer: 3,
+      standortPersonen: [10, 10],
+      betriebsleiter: 2,
+      pakete: ["sicherheit"],
+      addons: ["branding"],
+      support: "premium",
+      pilotrabatt: { seit: "2027-02-01", nummer: 1 },
+      stichtag: "2027-02-01",
+    });
+    const postenAusPreis = postenAusPreisRechnung(pr);
+    expect(postenAusPreis.map((p) => p.art).sort()).toEqual([
+      "addon",
+      "betriebsleiter",
+      "grundtarif",
+      "paket",
+      "planer",
+      "standort",
+      "support",
+    ]);
+    const basis = basisKonditionenAusPreis({ rechnung: pr, gestaltung: { herkunft: "tarif" } }, "2027-02");
+    const ergPreis = rabatteAufPostenAnwenden(postenAusPreis, basis, "2027-02", { preisversion: PREISVERSION_2027 });
+    expect(Math.round(ergPreis.rabattBetragEuro * 100)).toBe(Math.round(pr.rabatt.betrag * 100));
+    expect(Math.round(ergPreis.endsummeEuro * 100)).toBe(Math.round(pr.gesamt * 100));
+
+    /* Vorschau == Rechnung == preisRechnen für 2026-12-21 inkl. betriebsleiter, addon, support */
+    const m27 = mandantBasis({
+      id: "m-par-27",
+      tarif: "basis",
+      preisversion: PREISVERSION_2027,
+      standorte: [{ id: "s1", name: "Hauptsitz" }, { id: "s2", name: "Filiale" }],
+      einheiten: [
+        { id: "e1", name: "E1", standortId: "s1", versatzTage: 0 },
+        { id: "e2", name: "E2", standortId: "s2", versatzTage: 0 },
+      ],
+      personen: [
+        person("l1", "leitung"),
+        person("p1", "planer"),
+        person("p2", "planer"),
+        person("p3", "planer"),
+        person("bl1", "betriebsleiter"),
+        person("bl2", "betriebsleiter"),
+      ],
+      pakete: ["sicherheit"],
+      paketZustimmungen: [zustimmung("sicherheit", 79, "2027-01-10")],
+      preisgestaltung: {
+        addons: ["branding"],
+        support: "premium",
+        pilotrabatt: { seit: "2027-02-01", nummer: 1 },
+      },
+    });
+    const db27 = dbMit(m27);
+    const p27 = preisAnteilig(db27, m27, "2027-02");
+    const posten27 = postenAusPreisRechnung(p27.rechnung, { anteil: p27.anteil });
+    const basis27 = basisKonditionenAusPreis(p27, "2027-02");
+    const erg27 = rabatteAufPostenAnwenden(posten27, basis27, "2027-02", { preisversion: p27.preisversion });
+    const rg27 = baueRechnung(db27, m27, "2027-02", { rabattErgebnis: erg27 });
+    const rgDirekt = baueRechnung(db27, m27, "2027-02");
+    expect(Math.round(erg27.rabattBetragEuro * 100)).toBe(Math.round(p27.rechnung.rabatt.betrag * 100));
+    expect(Math.round(erg27.endsummeEuro * 100)).toBe(Math.round(p27.rechnung.gesamt * 100));
+    expect(Math.round(rg27.rabattBetrag * 100)).toBe(Math.round(erg27.rabattBetragEuro * 100));
+    expect(Math.round(rg27.netto * 100)).toBe(Math.round(erg27.endsummeEuro * 100));
+    expect(Math.round(rg27.netto * 100)).toBe(Math.round(rgDirekt.netto * 100));
+  });
+
+  it("2026-12-21: Rundungsparität mit krummen Centbeträgen (33,33 € bei 10 / 15 / 20 %)", () => {
+    const krummePosten = [
+      { text: "Grundtarif", art: "grundtarif", betragEuro: 33.33 },
+      { text: "Zusatz-BL", art: "betriebsleiter", betragEuro: 33.33 },
+      { text: "Branding", art: "addon", betragEuro: 33.33 },
+      { text: "Support", art: "support", betragEuro: 33.33 },
+    ];
+    for (const prozent of [10, 15, 20]) {
+      const kond = [{
+        id: `rk_rund_${prozent}`,
+        art: "prozentnachlass",
+        status: "aktiv",
+        prozent,
+        anwendungsbereich: "gesamt",
+        gueltigAb: "2027-01-01",
+        gueltigBis: "2027-12-31",
+      }];
+      const erg = rabatteAufPostenAnwenden(krummePosten, kond, "2027-02", { preisversion: PREISVERSION_2027 });
+      const erwarteterZeilenRabattCent = Math.round((3333 * prozent) / 100);
+      const erwartetGesamtRabattCent = erwarteterZeilenRabattCent * 4;
+      const erwartetZwischenCent = 3333 * 4;
+      const erwartetEndCent = erwartetZwischenCent - erwartetGesamtRabattCent;
+      expect(Math.round(erg.zwischensummeEuro * 100), `${prozent}% zwischen`).toBe(erwartetZwischenCent);
+      expect(Math.round(erg.rabattBetragEuro * 100), `${prozent}% rabatt`).toBe(erwartetGesamtRabattCent);
+      expect(Math.round(erg.endsummeEuro * 100), `${prozent}% end`).toBe(erwartetEndCent);
+      for (const z of erg.posten) {
+        expect(Math.round(z.rabattEuro * 100), `${prozent}% ${z.art}`).toBe(erwarteterZeilenRabattCent);
+        expect(Math.round(z.endbetragEuro * 100), `${prozent}% ${z.art} end`).toBe(3333 - erwarteterZeilenRabattCent);
+      }
+    }
+  });
+
+  it("2026-12-21: freimonate nullt alle 4 rabattfähigen Positionen auf 0,00 €", () => {
+    const erg = rabatteAufPostenAnwenden(posten326, freimonat, "2027-02", { preisversion: PREISVERSION_2027 });
+    expect(erg.zwischensummeEuro).toBe(326);
+    expect(erg.rabattBetragEuro).toBe(326);
+    expect(erg.endsummeEuro).toBe(0);
+    expect(erg.posten.every((p) => p.endbetragEuro === 0)).toBe(true);
+  });
+
+  it("2026-12-21: intelligence, creditZusatzpaket, creditNachbuchung, einrichtung, migration, services, sonderposition bleiben unrabattiert", () => {
+    const nichtRabattfaehig = [
+      { text: "Intelligence Assist", art: "intelligence", betragEuro: 19 },
+      { text: "Zusatzcredits", art: "creditZusatzpaket", betragEuro: 15 },
+      { text: "KI-Nachbuchung", art: "creditNachbuchung", betragEuro: 29 },
+      { text: "Einrichtung", art: "einrichtung", betragEuro: 199 },
+      { text: "Migration", art: "migration", betragEuro: 799 },
+      { text: "Schulung", art: "services", betragEuro: 249 },
+      { text: "Sonderposition", art: "sonderposition", betragEuro: 100 },
+    ];
+    const gemischt = [...posten326, ...nichtRabattfaehig];
+    const erwartetNichtRabattiert = 19 + 15 + 29 + 199 + 799 + 249 + 100;
+
+    const ergProzent = rabatteAufPostenAnwenden(gemischt, pilot20, "2027-02", { preisversion: PREISVERSION_2027 });
+    expect(ergProzent.rabattBetragEuro).toBe(65.2);
+    expect(ergProzent.endsummeEuro).toBe(260.8 + erwartetNichtRabattiert);
+    for (const art of nichtRabattfaehig.map((p) => p.art)) {
+      expect(ergProzent.posten.find((p) => p.art === art).rabattEuro).toBe(0);
+    }
+
+    const ergFm = rabatteAufPostenAnwenden(gemischt, freimonat, "2027-02", { preisversion: PREISVERSION_2027 });
+    expect(ergFm.rabattBetragEuro).toBe(326);
+    expect(ergFm.endsummeEuro).toBe(erwartetNichtRabattiert);
+    for (const art of nichtRabattfaehig.map((p) => p.art)) {
+      expect(ergFm.posten.find((p) => p.art === art).rabattEuro).toBe(0);
+    }
+  });
+
+  it("2026-12-19 historisch & ohne preisversion: betriebsleiter, addon, support bleiben unrabattiert (100 % Bestandsschutz)", () => {
+    for (const opt of [{ preisversion: PREISVERSION_1219 }, { preisversion: PREISVERSION_1211 }, {}]) {
+      const ergP = rabatteAufPostenAnwenden(posten326, pilot20, "2027-02", opt);
+      expect(ergP.rabattBetragEuro).toBe(17.8);
+      expect(ergP.endsummeEuro).toBe(308.2);
+      expect(ergP.posten.find((p) => p.art === "betriebsleiter").rabattEuro).toBe(0);
+      expect(ergP.posten.find((p) => p.art === "addon").rabattEuro).toBe(0);
+      expect(ergP.posten.find((p) => p.art === "support").rabattEuro).toBe(0);
+
+      const ergFm = rabatteAufPostenAnwenden(posten326, freimonat, "2027-02", opt);
+      expect(ergFm.rabattBetragEuro).toBe(89);
+      expect(ergFm.endsummeEuro).toBe(237);
+      expect(ergFm.posten.find((p) => p.art === "betriebsleiter").rabattEuro).toBe(0);
+      expect(ergFm.posten.find((p) => p.art === "addon").rabattEuro).toBe(0);
+      expect(ergFm.posten.find((p) => p.art === "support").rabattEuro).toBe(0);
+    }
+  });
+
+  it("vorschauRumpfFuer in aktionenBetreiber übermittelt preisversion 2026-12-21 an SP.rabatteVorschau", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2027-02-15T10:00:00Z"));
+      vi.spyOn(SP, "angemeldet").mockReturnValue(true);
+
+      const m27 = mandantBasis({ id: "m-akt-27", name: "Neu 2027 GmbH", preisversion: PREISVERSION_2027, tarif: "basis" });
+      const geseheneVersionen = [];
+      const spy = vi.spyOn(SP, "rabatteVorschau").mockImplementation(async (rumpf) => {
+        geseheneVersionen.push(rumpf.preisversion);
+        return rabatteAufPostenAnwenden(rumpf.posten, [...pilot20, ...(rumpf.basisKonditionen || [])], rumpf.abrechnungsMonat, {
+          abgeschlosseneMonate: rumpf.abgeschlosseneMonate || [],
+          preisversion: rumpf.preisversion,
+        });
+      });
+
+      let s = dbMit([m27]);
+      const akt = aktionenBetreiber({
+        db: s, ym: "2027-02", melde() {}, setAusgabe() {}, setDetail() {}, bLog: (x) => x,
+        upd: (f) => { s = f(s); },
+      });
+      await akt.rechnungStellen("m-akt-27");
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(geseheneVersionen).toEqual([PREISVERSION_2027]);
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
   });
 });
 

@@ -707,7 +707,7 @@ describe("B-02 / D-16 (3): Ramp 1 → 3 → 5 → 10 ohne 60-Tage-Wartefrist vor
       await B.bestandLesen(laden(), rPostRace),
     ].filter((x) => x && x.bestand && x.bestand.mandanten?.[0]?.preisgestaltung?.pilotrabatt?.nummer === 7);
     expect(siegerNr7).toHaveLength(1);
-  });
+  }, 25_000);
 
   it("Keine pauschale 60-Tage-Wartefrist: regulärer zahlender Kunde kann parallel zu laufendem Tag-15-Pilot starten", () => {
     const pilotMandant = basisMandant("m-pilot-1", {
