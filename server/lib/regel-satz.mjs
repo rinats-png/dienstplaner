@@ -15,6 +15,26 @@ import { pruefeVorgabe, vorgabeTestlauf } from "./vorgaben.mjs";
 export const SATZ_MAX = 200;
 
 const MERKMAL = /krank|gesund|fehlzeit|leistung|zuverl|unzuverl|verhalten|diagnos|schwanger|behinder|disziplin|attest|\barzt|ärzt|reha\b|rückenleid|psych|therap|chronisch|allerg|medikament|mutterschutz|stillzeit|religi|gewerkschaft/i;
+/* Normalisierte Merkmalssonden (wie nachrichten-werkstatt.mjs: unsichtbare Zeichen, NFKC, Doppelgänger, getrennte Buchstaben). */
+const MERKMAL_NORM = /krank|erkrank|gesund|fehlzeit|arbeitsunfaehig|leistung|zuverl|unzuverl|verhalten|diagnos|schwanger|behinder|disziplin|attest|\barzt|aerzt|\breha\b|\bau\b|rueckenleid|psych|therap|chronisch|allerg|medikament|mutterschutz|stillzeit|religi|gewerkschaft|grippe|covid|corona|fieber|quarant|infekt|erkaelt/;
+const HOMOGLYPH = new Map(Object.entries({
+  "а": "a", "е": "e", "і": "i", "о": "o", "р": "p", "с": "c", "х": "x", "у": "y", "к": "k", "м": "m", "н": "h", "т": "t", "в": "b", "ѕ": "s",
+  "А": "A", "Е": "E", "І": "I", "О": "O", "Р": "P", "С": "C", "Х": "X", "У": "Y", "К": "K", "М": "M", "Н": "H", "Т": "T", "В": "B", "Ѕ": "S",
+  "α": "a", "ε": "e", "ι": "i", "ο": "o", "ρ": "p", "υ": "u", "ν": "v", "κ": "k", "μ": "m", "τ": "t", "χ": "x",
+  "Α": "A", "Ε": "E", "Ι": "I", "Ο": "O", "Ρ": "P", "Υ": "Y", "Ν": "N", "Κ": "K", "Μ": "M", "Τ": "T", "Χ": "X",
+}));
+const grundForm = (s) => [...String(s).replace(/\p{Cf}+/gu, "").normalize("NFKC")].map((c) => HOMOGLYPH.get(c) ?? c).join("").toLowerCase();
+const umlautFalten = (s) => s.replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").normalize("NFKD").replace(/\p{M}+/gu, "");
+/* Auseinandergezogene Buchstaben („K r a n k“, „K-r-a-n-k“, „A U“): vor der Umlautdehnung, damit „Ä r z t“ zusammenbleibt. */
+const zusammengezogen = (n) => n.split(" ").reduce((a, w) => { if (w.length === 1 && a.length && a[a.length - 1].einzel) a[a.length - 1].w += w; else a.push({ w, einzel: w.length === 1 }); return a; }, []).map((x) => x.w).join(" ");
+function merkmalEntdeckt(satz) {
+  if (MERKMAL.test(satz)) return true;
+  const basis = grundForm(satz);
+  const woerter = basis.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const intra = basis.replace(/[^\p{L}\p{N}\s]+/gu, "");
+  const intraWoerter = intra.replace(/\s+/g, " ").trim();
+  return [woerter, zusammengezogen(woerter), intra, zusammengezogen(intraWoerter)].some((t) => MERKMAL_NORM.test(umlautFalten(t)));
+}
 const ANREDE = /(^|\s)([Ff]rau|[Hh]errn?)\s+\p{Lu}/u;
 
 const klein = (s) => String(s ?? "").trim().toLowerCase();
@@ -121,7 +141,7 @@ const HILFE = "Verstanden werden zum Beispiel: „nach Nachtdienst kein Frühdie
 export function satzUebersetzen(satz, m, id) {
   if (typeof satz !== "string" || !satz.trim()) return rueckfrage(HILFE);
   if (satz.length > SATZ_MAX) return rueckfrage(`Bitte höchstens ${SATZ_MAX} Zeichen.`);
-  if (MERKMAL.test(satz))
+  if (merkmalEntdeckt(satz))
     return { status: "abgelehnt", grund: "Bitte ohne Angaben zu Gesundheit, Leistung, Verhalten oder anderen Personenmerkmalen formulieren. Die Regel braucht keinen Grund." };
   const woerter = new Set(klein(satz).split(/[^\p{L}-]+/u));
   const betrieb = m && typeof m === "object" ? m : {};
