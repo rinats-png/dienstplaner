@@ -173,14 +173,18 @@ export async function widerrufbuchLaden() {
     if (!roh || typeof roh !== "object" || Array.isArray(roh) || !Array.isArray(roh.eintraege)
       || !roh.eintraege.every((x) => typeof x === "string"))
       throw new Error("Widerrufbuch beschädigt");
-    buch = new Set(roh.eintraege);
+    const altFassung = roh.fassung === undefined || roh.fassung === 1;
     const genGueltig = typeof roh.generation === "string" && /^g-[0-9a-f]{16}$/.test(roh.generation);
-    if (!genGueltig && (roh.generation !== undefined || roh.fassung === 2))
+    if (!genGueltig && !(altFassung && roh.generation === undefined))
       throw new Error("Widerrufbuch beschädigt");
-    generation = genGueltig ? roh.generation : null;
-    angelegt = typeof roh.angelegt === "string" ? roh.angelegt : null;
+    const geleseneEintraege = new Set(roh.eintraege);
+    const geleseneGeneration = genGueltig ? roh.generation : null;
+    const gelesenAngelegt = typeof roh.angelegt === "string" ? roh.angelegt : null;
+    buch = geleseneEintraege;
+    generation = geleseneGeneration;
+    angelegt = gelesenAngelegt;
     buchFehler = false;
-    if (!generation) {   // Fassung 1 (ohne Generation): eine anlegen, Einträge bleiben
+    if (!generation) {   // Echte Fassung 1 (ohne Generation): eine anlegen, Einträge bleiben
       generation = `g-${randomBytes(8).toString("hex")}`; angelegt = new Date().toISOString();
       await buchSchreiben(buch);
     }

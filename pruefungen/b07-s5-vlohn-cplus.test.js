@@ -494,11 +494,16 @@ describe("B-07 / 2: E22-VLOHN-CPLUS — fail-closed Freigaben, Identität & Wide
     const beschaedigteFaelle = [
       // (a) ungültiges JSON
       "{ kaputt",
-      // (b) ungültige bzw. bei Fassung 2 fehlende Generation
+      // (b) ungültige bzw. fehlende Generation außerhalb echter Fassung 1 (undefined | 1)
       JSON.stringify({ fassung: 2, generation: "ungueltig", angelegt: "2026-11-01T00:00:00.000Z", eintraege: [gueltigerHash] }),
       JSON.stringify({ fassung: 2, generation: null, angelegt: "2026-11-01T00:00:00.000Z", eintraege: [gueltigerHash] }),
       JSON.stringify({ fassung: 2, generation: "", angelegt: "2026-11-01T00:00:00.000Z", eintraege: [gueltigerHash] }),
       JSON.stringify({ fassung: 2, angelegt: "2026-11-01T00:00:00.000Z", eintraege: [gueltigerHash] }),
+      JSON.stringify({ fassung: 3, angelegt: "2026-11-01T00:00:00.000Z", eintraege: [gueltigerHash] }),
+      JSON.stringify({ fassung: "2", angelegt: "2026-11-01T00:00:00.000Z", eintraege: [gueltigerHash] }),
+      JSON.stringify({ fassung: null, angelegt: "2026-11-01T00:00:00.000Z", eintraege: [gueltigerHash] }),
+      JSON.stringify({ fassung: 0, eintraege: [gueltigerHash] }),
+      JSON.stringify({ fassung: true, eintraege: [gueltigerHash] }),
       JSON.stringify({ fassung: 1, generation: "g-xyz", eintraege: [gueltigerHash] }),
       // (c) gemischte gültige/ungültige Einträge
       JSON.stringify({ fassung: 2, generation: gen, angelegt: "2026-11-01T00:00:00.000Z", eintraege: [gueltigerHash, 123] }),
@@ -519,6 +524,11 @@ describe("B-07 / 2: E22-VLOHN-CPLUS — fail-closed Freigaben, Identität & Wide
         expect(LZ.widerrufen(gueltigerHash), inhalt).toBe(true);
         expect(LZ.widerrufen("beliebig"), inhalt).toBe(true);
         expect(imBuch({}, { lohnfreigabe: { buch: gen, am: "2026-01-01T00:00:00.000Z" } }), inhalt).toBe(true);
+        // Zweiter Aufruf ohne widerrufbuchVergessen() bleibt fail-closed (kein späteres Fail-open durch gesetztes buch).
+        await LZ.widerrufbuchLaden();
+        expect(LZ.buchStand(), `2. Aufruf: ${inhalt}`).toBeNull();
+        expect(LZ.widerrufen("beliebig"), `2. Aufruf: ${inhalt}`).toBe(true);
+        expect(imBuch({}, { lohnfreigabe: { buch: gen, am: "2026-01-01T00:00:00.000Z" } }), `2. Aufruf: ${inhalt}`).toBe(true);
         expect(await readFile(buchPfad, "utf8")).toBe(inhalt);
       });
     }
