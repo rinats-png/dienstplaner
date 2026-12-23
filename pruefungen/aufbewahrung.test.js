@@ -12,9 +12,12 @@
 import { describe, it, expect } from "vitest";
 import {
   minusMonate, fristen, stichtage, vorschau, raeumen, anonymisiere,
-  berichtstext, VORGABE, PLANDATEN_MINDEST,
+  berichtstext, VORGABE, PLANDATEN_MINDEST, UEBERGABEN_AUFBEWAHRUNG,
 } from "../src/aufbewahrung.js";
 import { BRANCHENMODULE, MODULDATEN_AUFBEWAHRUNG, BEWACHV_FRISTTYPEN, BEWACHV_FRISTTYPEN_BERECHENBAR } from "../server/lib/branchenmodule.mjs";
+import { LOESCHREGELN, gesperrteArten, vorlaeufigeRegeln, regelStatus } from "../server/lib/loeschregeln.mjs";
+import { LOESCHWIRKUNG_FREIGEGEBEN, REGELREGISTER_WIRKSAM, wirksameRegeln } from "../server/lib/regelregister.mjs";
+import { FREIGEGEBENER_STAND } from "../server/lib/einwilligung.mjs";
 
 const HEUTE = "2026-08-14";
 
@@ -345,5 +348,105 @@ describe("T-08: BewachV-Fristtyp vor Löschung von Wachbuch-/Objektberichtsdaten
     expect(v.bewachvZurueckgehalten).toBe(0);
     expect(v.pruefhinweis).toMatch(/nicht geprüft/);
     expect(raeumen(m0(), HEUTE_T8).mandant.wachbuch).toEqual(m0().wachbuch);
+  });
+});
+
+describe("B-13 / S3: Datenschutz-Gates, 9 vorläufige Regeln, Art.-9-Freitext und Datumsprüfung", () => {
+  it("hält alle 3 Datenschutz-Gates strikt geschlossen und alle 9 vorläufigen Regeln wirkungslos", () => {
+    expect(LOESCHWIRKUNG_FREIGEGEBEN).toBe(false);
+    expect(REGELREGISTER_WIRKSAM).toBe(false);
+    expect(FREIGEGEBENER_STAND).toBeNull();
+    expect(wirksameRegeln(LOESCHREGELN, null, HEUTE)).toBe(LOESCHREGELN);
+
+    const vorlaeufig = vorlaeufigeRegeln(LOESCHREGELN, HEUTE);
+    expect(vorlaeufig).toEqual([
+      "inAppSicherungen", "lohnunterlagen", "moduldaten", "modulprotokoll",
+      "planerRueckgaengig", "selbststartHerkunft", "spur", "testanspruch", "uebergaben",
+    ]);
+    for (const name of vorlaeufig) expect(regelStatus(LOESCHREGELN[name], HEUTE), name).toBe("vorlaeufig");
+
+    const m = betrieb({
+      abwesenheiten: [],
+      abweichungen: {},
+      erfassung: {},
+      einstempeln: {},
+      aenderungen: [],
+      personen: [],
+      planerRueckgaengig: [{ id: `pu-${"c".repeat(32)}`, ym: "2024-01", daten: {} }],
+      uebergaben: [{ id: "u-alt", datum: "2022-01-01", text: "Synthetische Übergabe" }],
+      dienstbuch: [{ id: "d-alt", datum: "2022-01-02", text: "Synthetischer Eintrag" }],
+      istEingefroren: { "p1|2022-01": { std: 8 } },
+      monatsabschluss: { "2022-01": { abgeschlossen: true, lohnexportiert: true } },
+    });
+    const gesperrt = gesperrteArten(LOESCHREGELN, HEUTE);
+    const v = vorschau(m, HEUTE, { gesperrt });
+    expect(v.gesamt).toBe(0);
+    expect(v.planerRueckgaengig).toBe(0);
+    expect(v.uebergaben).toBe(0);
+    expect(v.uebergabenZurueckgehalten).toBe(2);
+    expect(v.lohnunterlagenZurueckgehalten).toBe(1);
+    expect(v.pruefhinweis).toContain("AUFB-UEBERGABE-01");
+    expect(berichtstext(v)).toContain("AUFB-UEBERGABE-01");
+    expect(berichtstext(v)).not.toBe("Nichts fällig — alle Fristen eingehalten.");
+
+    const r = raeumen(m, HEUTE, { gesperrt });
+    expect(r.mandant.planerRueckgaengig).toEqual(m.planerRueckgaengig);
+    expect(r.mandant.uebergaben).toEqual(m.uebergaben);
+    expect(r.mandant.dienstbuch).toEqual(m.dienstbuch);
+    expect(r.mandant.istEingefroren).toEqual(m.istEingefroren);
+  });
+
+  it("zählt und entfernt abgelaufenes grund auch dann, wenn notiz nur Leerzeichen enthält", () => {
+    const m = {
+      id: "m-grund",
+      personen: [],
+      abwesenheiten: [
+        { id: "a-ws", personId: "p1", art: "krank", von: "2026-01-05", bis: "2026-01-06", notiz: "   ", grund: "Synthetische Diagnose" },
+        { id: "a-leer", personId: "p1", art: "krank", von: "2026-01-05", bis: "2026-01-06", notiz: "   ", grund: "  " },
+      ],
+      aufbewahrung: { plandatenMonate: 24, stammdatenMonate: 6, gruendeMonate: 3 },
+    };
+    const v = vorschau(m, HEUTE);
+    expect(v.gruende).toBe(1);
+    const { mandant } = raeumen(m, HEUTE);
+    const ws = mandant.abwesenheiten.find((a) => a.id === "a-ws");
+    const leer = mandant.abwesenheiten.find((a) => a.id === "a-leer");
+    expect(ws).toMatchObject({ notiz: "", grund: "", grundGeloescht: HEUTE });
+    expect(leer.grundGeloescht).toBeUndefined();
+  });
+
+  it("weist ungültige Übergabe-/Dienstbuchdaten fail-closed ab und meldet vorläufige Rückhaltung im Berichtstext", () => {
+    const geprueft = {
+      ...UEBERGABEN_AUFBEWAHRUNG,
+      pruefstatus: "geprueft",
+      quelle: "Testquelle (synthetisch)",
+      fundstelle: "§ 0",
+      fassung: "1",
+      gueltigAb: "2026-01-01",
+      geprueftAm: "2026-08-01T00:00:00.000Z",
+    };
+    const m = {
+      id: "m-ueb",
+      personen: [],
+      uebergaben: [
+        { id: "u-ok", datum: "2023-05-10", text: "gültig alt" },
+        { id: "u-kaputt1", datum: "2023-99-99", text: "ungültig" },
+        { id: "u-kaputt2", datum: "2023-02-31", text: "ungültig" },
+        { id: "u-suffix", datum: "2023-01-01abc", text: "ungültig" },
+        { id: "u-ts", datum: "2023-05-10T08:30:00.000Z", text: "Zeitstempel alt" },
+      ],
+      dienstbuch: [{ id: "d-jung", datum: "2026-08-01", text: "jung" }],
+    };
+    const vVorl = vorschau(m, HEUTE);
+    expect(vVorl.uebergaben).toBe(0);
+    expect(vVorl.uebergabenZurueckgehalten).toBe(2);
+    expect(vVorl.pruefhinweis).toContain("AUFB-UEBERGABE-01");
+    expect(berichtstext(vVorl)).toContain("AUFB-UEBERGABE-01");
+    expect(raeumen(m, HEUTE).mandant.uebergaben).toHaveLength(5);
+
+    const vGepr = vorschau(m, HEUTE, { regeln: { uebergaben: geprueft } });
+    expect(vGepr.uebergaben).toBe(2);
+    expect(raeumen(m, HEUTE, { regeln: { uebergaben: geprueft } }).mandant.uebergaben.map((e) => e.id))
+      .toEqual(["u-kaputt1", "u-kaputt2", "u-suffix"]);
   });
 });

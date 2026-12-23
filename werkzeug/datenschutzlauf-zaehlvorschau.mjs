@@ -64,8 +64,9 @@ export async function zaehlen(wurzel, { heute, jetzt, regeln = LOESCHREGELN }) {
       bestaetigungen += bestaetigungenFaellig(m, heute);   // A32: nur gezählt, in keiner Regel und nie gelöscht
       const f = vorschau(m, heute);
       const w = vorschau(m, heute, { gesperrt });
-      add("plandaten", f.planSumme + f.aenderungen, w.planSumme + w.aenderungen,
-        { "Plan-, Zeit- und Stempeldaten": f.planSumme, "Änderungsvermerke": f.aenderungen });
+      add("plandaten", f.planSumme + f.aenderungen + (f.planNachtraege || 0), w.planSumme + w.aenderungen + (w.planNachtraege || 0),
+        { "Plan-, Zeit- und Stempeldaten": f.planSumme, "Änderungsvermerke": f.aenderungen,
+          ...(f.planNachtraege ? { "Nachtragsprotokoll": f.planNachtraege } : {}) });
       add("stammdaten", f.personen.length, w.personen.length);
       add("gruende", f.gruende + f.standort + f.krankmeldungen + f.abgewiesen, w.gruende + w.standort + w.krankmeldungen + w.abgewiesen,
         { "Abwesenheitsgründe": f.gruende, "Standort-Ergebnisse": f.standort, "Krankmeldungsfälle": f.krankmeldungen, "abgewiesene Stempel/Lohnzeilen": f.abgewiesen });

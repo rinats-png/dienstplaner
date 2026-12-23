@@ -114,10 +114,13 @@ export const UEBERGABEN_AUFBEWAHRUNG = Object.freeze({ regelId: "AUFB-UEBERGABE-
   umfang: "Schichtübergaben (uebergaben) und Dienstbuch (dienstbuch)", quelle: null, fundstelle: null, fassung: null,
   stand: "Frist zu bestätigen — Vorschlag: Frist der Plandaten nach dem Tag des Eintrags; bis zur Bestätigung löscht kein Lauf" });
 const UEBERGABE_FELDER = Object.freeze(["uebergaben", "dienstbuch"]);
-const UEBERGABE_TAG = /^\d{4}-\d{2}-\d{2}/;
-/** Fällige Einträge je Feld (Tag vor dem Stichtag), ohne zu ändern. */
+/** Fällige Einträge je Feld (echter Kalendertag vor dem Stichtag), ohne zu ändern. */
 const uebergabenFaellig = (m, stichtag) => Object.fromEntries(UEBERGABE_FELDER.map((f) => [f, (Array.isArray(m[f]) ? m[f] : [])
-  .filter((e) => e && typeof e === "object" && typeof e.datum === "string" && UEBERGABE_TAG.test(e.datum) && e.datum.slice(0, 10) < stichtag)]));
+  .filter((e) => {
+    if (!e || typeof e !== "object") return false;
+    const tag = kalenderTagAus(e.datum);
+    return tag !== null && tag < stichtag;
+  })]));
 
 /** Hinweis, wenn Lohnunterlagen jenseits der Plandatenfrist liegen und deshalb zurückgehalten werden. */
 /* Kurz gehalten: der Bericht steht gekürzt (400 Zeichen) im Serverprotokoll. W14 I-1: nennt die Mindestfrist. */
@@ -447,6 +450,11 @@ const PRUEFHINWEIS = "Prüfung/Freigabe erforderlich: Die Aufbewahrungsregel fü
 /** Hinweis, wenn Wachbuch-/Objektberichtsfelder mangels BewachV-Fristtyp zurückgehalten sind (T-08). */
 const BEWACHV_HINWEIS = "Prüfung/Freigabe erforderlich: Für Wachbuch- und Objektberichtsdaten ist kein BewachV-Fristtyp "
   + "(Anknüpfung an Ereignis, Vertrags- oder Beschäftigungsende) hinterlegt. Bis dahin wird daraus nichts gelöscht.";
+/** Hinweis, wenn Übergaben/Dienstbuch wegen vorläufiger Regel AUFB-UEBERGABE-01 zurückgehalten sind (W200, A-8). */
+const UEBERGABEN_HINWEIS = "Prüfung/Freigabe erforderlich: Die Aufbewahrungsregel für Übergaben und Dienstbuch "
+  + "(AUFB-UEBERGABE-01) ist vorläufig. Bis zur Bestätigung wird daraus nichts gelöscht.";
+/** Mindestens ein nichtleerer Freitext (notiz oder grund); vermeidet, dass Leerzeichen in notiz grund verdecken. */
+const hatAbwesenheitsText = (a) => !!(a && (String(a.notiz || "").trim() || String(a.grund || "").trim()));
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
@@ -652,9 +660,7 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ge
 
   /* Ein Grund zählt nur, wenn es ihn gibt und die Abwesenheit vorbei ist. */
   const gruende = (m.abwesenheiten || []).filter((a) => {
-    if (!a) return false;
-    const text = a.notiz || a.grund || "";
-    if (!String(text).trim()) return false;
+    if (!hatAbwesenheitsText(a)) return false;
     const ende = String(a.bis || a.von || "").slice(0, 10);
     return ende && ende < st.grund;
   }).length + (Array.isArray(m.anfragen) ? m.anfragen.filter((a) => antragsTextFaellig(a, st.grund)).length : 0);
@@ -717,7 +723,8 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ge
     lohnStichtag: lohn.stichtag,
     ...(ueFaellig ? (ueGeprueft ? { uebergaben } : { uebergaben: 0, uebergabenZurueckgehalten: ueFaellig }) : {}),
     pruefhinweis: [(md.zurueckgehalten > md.bewachvZurueckgehalten) || mp.zurueckgehalten ? PRUEFHINWEIS : null,
-      md.bewachvZurueckgehalten ? BEWACHV_HINWEIS : null, lohnZurueck ? LOHN_HINWEIS : null].filter(Boolean).join(" ") || null,
+      md.bewachvZurueckgehalten ? BEWACHV_HINWEIS : null, lohnZurueck ? LOHN_HINWEIS : null,
+      ueFaellig && !ueGeprueft ? UEBERGABEN_HINWEIS : null].filter(Boolean).join(" ") || null,
     gesamt: personen.length + planSumme + aenderungen + gruende + standort + abgewiesen + krankmeldungen + md.anzahl + modulprotokoll + planerRueckgaengig
       + planNachtraege + uebergaben,
     warnung,
@@ -886,7 +893,7 @@ function raeumenKern(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesper
         if (!a) return a;
         const ende = String(a.bis || a.von || "").slice(0, 10);
         if (!ende || ende >= st.grund) return a;
-        if (!String(a.notiz || a.grund || "").trim()) return a;
+        if (!hatAbwesenheitsText(a)) return a;
         /* Nur der Text geht. Art und Zeitraum bleiben — ohne sie stimmt
            keine Fehlzeitenstatistik mehr. */
         return { ...a, notiz: "", grund: "", grundGeloescht: heuteIso };
@@ -924,7 +931,7 @@ export function berichtstext(b, { faellig = false } = {}) {
     teile.push(`${zahlwort(b.aenderungen, "Änderungsvermerk", "Änderungsvermerke")} ${tat("gelöscht", "zu löschen")}`);
   if (b.planNachtraege)
     teile.push(`${zahlwort(b.planNachtraege, "Eintrag", "Einträge")} im Nachtragsprotokoll ${tat("gelöscht oder geleert", "zu löschen oder zu leeren")}`);
-  /* FN:S3 / W13-Befund (nur Hinweis, Verhalten unverändert): bei STEMPEL_UNVERAENDERLICH ggf. Textabgleich „0 fällig“ vs. „1 Standort-Ergebnis entfernt“. */
+  /* FN:S3 / M22-SPLIT-S3-UX: STEMPEL_UNVERAENDERLICH wird in der Datenschutz-Ansicht (datenschutz.jsx / LoeschKategorien) mit dem kontrollierten Server-Löschschritt abgeglichen. */
   if (b.standort)
     teile.push(`${zahlwort(b.standort, "Standort-Ergebnis", "Standort-Ergebnisse")} ${tat("entfernt", "zu entfernen")}`);
   if (b.gruende)
