@@ -536,6 +536,10 @@ function dynamischeVersionValidieren(versionId, daten, gueltigAb = null) {
   if (!klon.paketEnthaelt || typeof klon.paketEnthaelt !== "object" || Array.isArray(klon.paketEnthaelt)) klon.paketEnthaelt = {};
   if (!Array.isArray(klon.standortStaffel)) klon.standortStaffel = [];
   if (!Array.isArray(klon.intelligence)) klon.intelligence = [];
+  else klon.intelligence = klon.intelligence.map((it) => ({ ...it, apiBudget: null }));
+  if (klon.creditZusatzpaket && typeof klon.creditZusatzpaket === "object") {
+    klon.creditZusatzpaket = { ...klon.creditZusatzpaket, apiBudgetErhoehung: null };
+  }
   if (!klon.individuellAb || typeof klon.individuellAb !== "object" || Array.isArray(klon.individuellAb)) klon.individuellAb = {};
   if (!klon.rabatte || typeof klon.rabatte !== "object" || Array.isArray(klon.rabatte)) {
     klon.rabatte = { jahresvorauszahlungProzent: 0, pilot: null, kumulierbar: false };
@@ -841,13 +845,16 @@ export function tarifwechselAngabenFehler(r, heute) {
 
 /**
  * Tarifwechsel eines gespeicherten Vertrags. Rein; Datum und wer kommen vom Server.
+ * Aufrufer müssen den zweiten Faktor vorab prüfen und dürfen `zweiterFaktor` nicht auf `false` setzen (N01, fail-closed;
+ * Default `true` bleibt rückwärtskompatibel für bestehende Aufrufer, bis `daten.mjs` ihn explizit durchreicht).
  * @param {any} m gespeicherter Betrieb @param {any} r Angaben { zu, zustimmung, ab? }
- * @param {{ heute: string, von: string }} k
+ * @param {{ heute: string, von: string, zweiterFaktor?: boolean }} k
  * @returns {{ ok: false, status: number, code: string, grund: string } | { ok: true, felder: { tarif: string, tarifVerlauf: any[] }, eintrag: any }}
  */
-export function tarifWechseln(m, r, { heute, von }) {
+export function tarifWechseln(m, r, { heute, von, zweiterFaktor = true }) {
   const f = tarifwechselAngabenFehler(r, heute);
   if (f) return f;
+  if (zweiterFaktor !== true) return absage(403, "ZWEITER_FAKTOR", "Ein Tarifwechsel verlangt einen geprüften zweiten Faktor.");
   if (!textGueltig(von, 200)) return absage(422, TARIFWECHSEL_CODE.ANGABEN, "Es fehlt, wer den Tarifwechsel erfasst.");
   if (!m || typeof m !== "object") return absage(404, TARIFWECHSEL_CODE.ANGABEN, "Kein Betrieb vorhanden.");
   const roh = m[TARIF_VERLAUF_FELD];
@@ -866,7 +873,7 @@ export function tarifWechseln(m, r, { heute, von }) {
     return absage(422, PREISVERSION_CODE, `Tarifwechsel nur unter der aktuell freigegebenen Preisversion ${aktivId}. `
       + `Dieser Vertrag rechnet ab ${ab} mit der Preisversion ${pv}; zuerst den Vertrag umstellen (Preisversion wechseln), dann den Tarif ändern.`);
   const eintrag = { ab, von_tarif: tarifImMonat(m, monatPlus(ab, -1)), zu_tarif: r.zu, datum: heute, von: von.trim(),
-    zustimmung: r.zustimmung.trim(), preisversion: aktivId, zweiterFaktor: true };
+    zustimmung: r.zustimmung.trim(), preisversion: aktivId, zweiterFaktor };
   return { ok: true, eintrag, felder: { tarif: r.zu, [TARIF_VERLAUF_FELD]: [...(Array.isArray(roh) ? roh : []), eintrag] } };
 }
 

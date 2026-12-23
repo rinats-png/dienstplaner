@@ -24,7 +24,7 @@
      Gateways (limits.mjs), nie in einer neuen Buchung.
    - Tarif und Zusatzpaket sind nicht rabattfähig (preise.mjs rabattfaehig).
    ========================================================================== */
-import { preisversion, preisversionFuer, datumGueltig, AKTUELLE_PREISVERSION } from "./preise.mjs";
+import { preisversion, preisversionFuer, datumGueltig, aktivePreisversionId } from "./preise.mjs";
 
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
 const MIKRO_JE_EURO = 1_000_000;
@@ -218,7 +218,7 @@ export function preisgestaltungVertragFehler(m, alt) {
   }
   if (neu("pilotrabatt")) {
     const p = pg.pilotrabatt;
-    const hoechst = (preisversion(preisversionFuer(m)).rabatte.pilot || preisversion(AKTUELLE_PREISVERSION).rabatte.pilot || {}).hoechstKunden;
+    const hoechst = (preisversion(preisversionFuer(m)).rabatte.pilot || preisversion(aktivePreisversionId()).rabatte.pilot || {}).hoechstKunden;
     if (!istObjekt(p)) return "Pilotrabatt: Die Angabe ist ungültig.";
     if (!Number.isInteger(p.nummer) || p.nummer < 1 || p.nummer > hoechst) return `Pilotrabatt: Die Pilotnummer muss eine ganze Zahl von 1 bis ${hoechst} sein.`;
     if (!datumGueltig(p.seit)) return "Pilotrabatt: Der Beginn (seit) muss ein gültiges Datum JJJJ-MM-TT sein.";

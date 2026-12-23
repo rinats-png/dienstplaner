@@ -185,7 +185,13 @@ export function vertragAnlegen(a) {
 }
 
 /**
- * Statuswechsel. Prüft Übergang, Gründungs-Gate (fail-closed), Datum, Pflichtangaben je Übergang.
+ * Statuswechsel. Prüfreihenfolge (N04, fail-closed):
+ *   1. Integrität des Bestandsdatensatzes (`vertragPruefen` → 503 `VERTRAG_UNGUELTIG` vor jeder Eingabeprüfung).
+ *   2. Zielstatus (`400 STATUS`), erlaubter Übergang aus `UEBERGAENGE[v.status]` (`409 UEBERGANG`), Betreiberkennung (`400 DURCH`).
+ *   3. Wahrheitswert `gruendungInVorbereitung`, Datum als strenger UTC-Kalendertag (`am <= heute`, taggleiche Übergänge
+ *      `am >= letzte.am` zulässig), Vermerk (`abgeschlossen` erzwingt Vermerk) und Gründungs-Gate (`409 GRUENDUNG_IN_VORBEREITUNG`).
+ *   4. Übergangsspezifische Pflichtdaten (`vertragsbeginn`, `vertragsendeAm`, nicht vor Vertragsende).
+ * Abgeleitete Kopffelder stammen ausschließlich aus `historie` (`ableitenV1`/`ableitenV2`); kein Wechsel löscht Daten.
  * @param {any} v
  * @param {{nach: any, am: string, heute: string, durch: string, vertragsbeginn?: string, vertragsendeAm?: string, vermerk?: string, gruendungInVorbereitung?: boolean}} a
  */
