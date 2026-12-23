@@ -448,13 +448,17 @@ function traegerPruefen(traeger) {
 function vierAugenVerstoss(vp, traeger, bestaetigung = null) {
   if (!vp || !traeger) return "Daten fehlen.";
   if (vp.status !== "aktiv") return "Vertrauensperson ist nicht aktiv.";
-  if (!verfahrenGueltig(vp.verifikationsArt)) return "Unzulässige Verifikationsart der Vertrauensperson.";
+  const vpVerfahren = verfahrenGueltig(vp.verifikationsArt);
+  if (!vpVerfahren || vp.verifikationsArt !== vpVerfahren) return "Unzulässige Verifikationsart der Vertrauensperson.";
   if (String(vp.personId) === String(traeger.personId)) return "Vier-Augen-Verstoß: Träger darf nicht eigene Vertrauensperson sein.";
   if (gleichFest(String(vp.zugangKennung), String(traeger.zugangKennung))) return "Vier-Augen-Verstoß: Zugänge müssen verschieden sein.";
   if (gleichFest(String(vp.faktorId), String(traeger.faktorKennung))) return "Vier-Augen-Verstoß: Faktoren müssen verschieden sein.";
   if (bestaetigung) {
     if (!gleichFest(String(bestaetigung.zugangKennung || ""), String(vp.zugangKennung))) return "Zugang der Vertrauensperson stimmt nicht.";
     if (!gleichFest(String(bestaetigung.faktorId || ""), String(vp.faktorId))) return "Zweiter Faktor der Vertrauensperson stimmt nicht.";
+    if (verfahrenGueltig(bestaetigung.verfahren) !== vpVerfahren) {
+      return "Bestätigungsverfahren stimmt nicht mit der hinterlegten Verifikationsart der Vertrauensperson überein.";
+    }
     if (gleichFest(String(bestaetigung.zugangKennung || ""), String(traeger.zugangKennung))) return "Vier-Augen-Verstoß: Zugänge müssen verschieden sein.";
     if (gleichFest(String(bestaetigung.faktorId || ""), String(traeger.faktorKennung))) return "Vier-Augen-Verstoß: Faktoren müssen verschieden sein.";
   }
