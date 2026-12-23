@@ -15,6 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AXE_GATE, AXE_TAGS, ZUGAENGE_VAR, ZUGANG_POOL, E2E_MODUS, BASIS, e2eAxeDir } from "./umgebung.mjs";
 import { uhrVersetzen, versatzMs } from "./zeitbasis.mjs";
+import { tourLeisteSchliessen } from "./tour-helfer.mjs";
 
 const HIER = path.dirname(fileURLToPath(import.meta.url));
 const AXE_QUELLE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
@@ -125,15 +126,7 @@ export function zugangscode(rolle) {
 const code = zugangscode;
 
 export async function tourZu(page) {
-  let geklickt = false;
-  for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
-    const t = page.locator(zu).first();
-    if (await t.count()) { await t.click().catch(() => {}); geklickt = true; }
-  }
-  if (geklickt) {
-    await page.locator(".tourleiste").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
-    await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
-  }
+  await tourLeisteSchliessen(page);
 }
 
 /** Wartet darauf, dass ein aktiver Startbildschirm endet; ist keiner vorhanden, sofort fertig; hängt er fest, harter Fehler. */

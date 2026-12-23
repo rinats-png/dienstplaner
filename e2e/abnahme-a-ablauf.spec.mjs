@@ -11,7 +11,7 @@
      5  Leitung Süd sieht in Personal und Monatsplan nichts aus Nord.
    Nur ein Viewport (1024x768; Schritt 2/4 auf 390x844 umgestellt): Der Ablauf schreibt Daten, die Rasterprüfung je Viewport
    macht barrierefreiheit.spec.mjs. Nur erfundene Daten; Codes nie ausgegeben. */
-import { test, expect, geheZu, axePruefen, schreibvorgaengeVerfolgen } from "./hilfen.mjs";
+import { test, expect, geheZu, axePruefen, schreibvorgaengeVerfolgen, tourZu } from "./hilfen.mjs";
 import { abnahmeBasis, BETREIBER_ABNAHME_VAR } from "./umgebung.mjs";
 import { abnahmeHeute } from "./zeitbasis.mjs";
 
@@ -67,10 +67,7 @@ async function anmeldenBrowser(page, code) {
   await page.getByRole("button", { name: /anmelden/i }).first().click();
   await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
   await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
-  for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
-    const t = page.locator(zu).first();
-    if (await t.count()) await t.click().catch(() => {});
-  }
+  await tourZu(page);
 }
 const seitenText = (page) => page.evaluate(() => document.body.innerText);
 

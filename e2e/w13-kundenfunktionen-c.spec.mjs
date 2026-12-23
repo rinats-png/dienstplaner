@@ -2,6 +2,7 @@
    Aufruf: node e2e/w13-lauf.mjs (startet den Wegwerf-Server mit allen W13-Schaltern auf 127.0.0.1:3247). */
 import { test, expect } from "@playwright/test";
 import { dialogBestaetigen } from "./dialog-helfer.mjs";
+import { tourKnopfMitSchreibenKlicken } from "./tour-helfer.mjs";
 import { readFileSync } from "node:fs";
 import http from "node:http";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
@@ -39,7 +40,7 @@ async function tourWeg(page, wartenMs = 0) {
   }
   if (await tour.count()) {
     const knopf = tour.first().getByRole("button", { name: /^(Später fortsetzen|Für heute genug|Tour schließen)$/ }).first();
-    await knopf.click().catch(() => {});
+    await tourKnopfMitSchreibenKlicken(page, knopf);
     await expect(tour).toBeHidden({ timeout: 5_000 }).catch(() => {});
     await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
   }

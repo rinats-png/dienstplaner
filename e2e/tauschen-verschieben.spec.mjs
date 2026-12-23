@@ -12,6 +12,7 @@ import { planerUmgebung } from "./planer-testumgebung.mjs";
 import { PLANER_YM } from "./planer-seed.mjs";
 import { TAUSCH_PLAN_TAG, BOERSE_TAG, BOERSE_TAG_RUHE } from "./tausch-seed.mjs";
 import { uhrVersetzen, versatzMs, tagPlus } from "./zeitbasis.mjs";
+import { istBestandSchreiben } from "./tour-helfer.mjs";
 
 const U = planerUmgebung();
 test.use({ baseURL: U ? U.basis : undefined });
@@ -135,7 +136,7 @@ test.describe("Tauschen und Verschieben (Testumgebung)", () => {
       return s;
     };
     const gespeichert = async (s, bedienen) => {
-      const [a] = await Promise.all([s.waitForResponse((r) => r.request().method() === "PUT" && r.url().includes("/api/"), { timeout: 30000 }), bedienen()]);
+      const [a] = await Promise.all([s.waitForResponse((r) => istBestandSchreiben(r.request()), { timeout: 30000 }), bedienen()]);
       expect(a.status(), "Speichern").toBe(200);
     };
     /* Beschäftigte arbeiten in der Telefonschale: Gesuch aus „Mein Plan“, Meldung unter „Anliegen“. `tage`: 0 = erster eigener Dienst. */

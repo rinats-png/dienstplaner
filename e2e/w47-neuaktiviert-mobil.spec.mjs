@@ -30,6 +30,7 @@ import * as K from "../server/lib/konten.mjs";
 import * as CODES from "../server/lib/codes.mjs";
 import { heuteBerlin } from "../server/lib/zeiterfassung.mjs";
 import { freierPort } from "./freie-ports.mjs";
+import { tourLeisteSchliessen } from "./tour-helfer.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = path.resolve(process.env.E2E_DIST || path.join(WURZEL, "dist"));
@@ -367,12 +368,7 @@ for (const profil of PROFILE) {
       extraHTTPHeaders: { "x-forwarded-for": `10.247.${profil.id === "desktop" ? 1 : 2}.${(++ipNr % 240) + 1}` },
     });
 
-    const schliesseTour = async (page) => {
-      for (const sel of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
-        const el = page.locator(sel).first();
-        if (await el.isVisible().catch(() => false)) await el.click().catch(() => {});
-      }
-    };
+    const schliesseTour = (page) => tourLeisteSchliessen(page);
 
     const anmelden = async (page, rolle) => {
       await page.goto("/", { waitUntil: "load" });

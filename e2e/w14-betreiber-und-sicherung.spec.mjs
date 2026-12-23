@@ -4,6 +4,7 @@
    Aufruf: node e2e/w14-lauf.mjs (startet den Wegwerf-Server mit allen W14-Schaltern auf 127.0.0.1:3248). */
 import { test, expect } from "@playwright/test";
 import { dialogEingeben } from "./dialog-helfer.mjs";
+import { tourKnopfMitSchreibenKlicken } from "./tour-helfer.mjs";
 import { spawn, execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -47,7 +48,7 @@ async function neueHerkunft(page) {
 async function tourWeg(page) {
   const tour = page.getByRole("dialog", { name: "Geführte Tour" });
   if (await tour.count()) {
-    await tour.getByRole("button", { name: "Später fortsetzen" }).click().catch(() => {});
+    await tourKnopfMitSchreibenKlicken(page, tour.getByRole("button", { name: "Später fortsetzen" }));
     await expect(tour).toBeHidden({ timeout: 5_000 }).catch(() => {});
     await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
   }

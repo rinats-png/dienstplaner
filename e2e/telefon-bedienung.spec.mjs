@@ -6,6 +6,7 @@
      - Benachrichtigungen ohne VAPID-Schlüssel: kein „Einschalten“.
    Bremsen-Bilanz: 1 Anmeldung je Lauf. Das angelegte Gesuch wird im selben Test zurückgenommen. */
 import { test, expect, anmelden, geheZu, axePruefen } from "./hilfen.mjs";
+import { istBestandSchreiben } from "./tour-helfer.mjs";
 
 test("Telefon: Rückfrage und Zurücknehmen beim Tausch, Sprungziele, Mitteilungsknopf", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "390x844", "nur Telefon");
@@ -48,7 +49,7 @@ test("Telefon: Rückfrage und Zurücknehmen beim Tausch, Sprungziele, Mitteilung
 
   await geheZu(page, "Anliegen");
   await axePruefen(page, testInfo, "telefon-anliegen-zuruecknehmen");
-  const gespeichert = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().includes("/api/"), { timeout: 30000 });
+  const gespeichert = page.waitForResponse((r) => istBestandSchreiben(r.request()), { timeout: 30000 });
   await zurueck.first().click();
   expect((await gespeichert).status()).toBe(200);
   await expect(zurueck).toHaveCount(vorher);
