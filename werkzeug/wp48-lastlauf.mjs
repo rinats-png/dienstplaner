@@ -8,6 +8,7 @@
 
      node werkzeug/wp48-lastlauf.mjs --aus <Verzeichnis> [--personen 60] [--monate 36] [--durchlaeufe 3]
                                      [--wiederholungen 20] [--b-takt 1000] [--ohne gleichwertig,stempel,dauerlast]
+                                     [--inkrementell]
      node werkzeug/wp48-lastlauf.mjs --bericht <ergebnis.json>      nur den Bericht neu aus dem Ergebnis erzeugen
 
    Je Zelle und Durchlauf (nacheinander, nie parallel):
@@ -44,25 +45,46 @@ export function nebenbetriebAus(t) {
   return aus;
 }
 
+/** Parst CLI-Argumente des Lastlaufs; CENTRIC_TEILPUT_INKREMENTELL wirkt im Produkt nur bei genau "true" (schalter.mjs). */
+export function parameterAusArgs(arg = [], env = process.env) {
+  const wert = (n) => { const i = arg.indexOf(n); return i >= 0 ? arg[i + 1] : null; };
+  return {
+    durchlaeufe: Number(wert("--durchlaeufe") || 3),
+    wiederholungen: Number(wert("--wiederholungen") || 20),
+    bTaktMs: Number(wert("--b-takt") || 1000),
+    ohne: (wert("--ohne") || "").split(",").filter(Boolean),
+    inkrementell: arg.includes("--inkrementell") || env.CENTRIC_TEILPUT_INKREMENTELL === "true",
+  };
+}
+
 /** Ein Durchlauf einer Zelle (alle vier Teile nacheinander). */
 export async function durchlaufMessen(personen, monate, o = {}) {
-  const wdh = o.wiederholungen || 20;
-  const lauf = { nr: o.nr || 1 };
-  const ohne = new Set(o.ohne || []);
-  const t = await teilputMessen(personen, monate, { wiederholungen: wdh, bModus: "oberflaeche", bTaktMs: o.bTaktMs || 1000, bremsen: "an", ohneAbschluss: true });
-  const a = await abschlussMessen(personen, monate);
-  lauf.teilput = { ...t }; delete lauf.teilput.bFehlerProben;
-  lauf.abschluss = a;
-  lauf.abnahme = abnahmeBewerten({ ...t, ...a });
-  lauf.nebenbetriebOberflaeche = nebenbetriebAus(t);
-  if (!ohne.has("dauerlast")) {
-    const d = await teilputMessen(personen, monate, { wiederholungen: Math.min(wdh, 20), bModus: "dauer", bremsen: "an", ohneAbschluss: false });
-    lauf.nebenbetriebDauerlast = nebenbetriebAus(d);
-    lauf.nebenbetriebDauerlast.teilPutP95Ms = d.teilPutP95Ms;
+  const inkrAlt = process.env.CENTRIC_TEILPUT_INKREMENTELL;
+  const inkrementell = typeof o.inkrementell === "boolean" ? o.inkrementell : inkrAlt === "true";
+  if (o.inkrementell === true) process.env.CENTRIC_TEILPUT_INKREMENTELL = "true";
+  else if (o.inkrementell === false) delete process.env.CENTRIC_TEILPUT_INKREMENTELL;
+  try {
+    const wdh = o.wiederholungen || 20;
+    const lauf = { nr: o.nr || 1, inkrementell };
+    const ohne = new Set(o.ohne || []);
+    const t = await teilputMessen(personen, monate, { wiederholungen: wdh, bModus: "oberflaeche", bTaktMs: o.bTaktMs || 1000, bremsen: "an", ohneAbschluss: true, inkrementell });
+    const a = await abschlussMessen(personen, monate);
+    lauf.teilput = { ...t }; delete lauf.teilput.bFehlerProben;
+    lauf.abschluss = a;
+    lauf.abnahme = abnahmeBewerten({ ...t, ...a });
+    lauf.nebenbetriebOberflaeche = nebenbetriebAus(t);
+    if (!ohne.has("dauerlast")) {
+      const d = await teilputMessen(personen, monate, { wiederholungen: Math.min(wdh, 20), bModus: "dauer", bremsen: "an", ohneAbschluss: false, inkrementell });
+      lauf.nebenbetriebDauerlast = nebenbetriebAus(d);
+      lauf.nebenbetriebDauerlast.teilPutP95Ms = d.teilPutP95Ms;
+    }
+    if (!ohne.has("stempel")) lauf.stempel = await stempelMessen(personen, monate, { parallel: 50, runden: 2 });
+    if (!ohne.has("gleichwertig")) lauf.gleichwertig = await gleichwertigMessen(personen, monate);
+    return lauf;
+  } finally {
+    if (inkrAlt === undefined) delete process.env.CENTRIC_TEILPUT_INKREMENTELL;
+    else process.env.CENTRIC_TEILPUT_INKREMENTELL = inkrAlt;
   }
-  if (!ohne.has("stempel")) lauf.stempel = await stempelMessen(personen, monate, { parallel: 50, runden: 2 });
-  if (!ohne.has("gleichwertig")) lauf.gleichwertig = await gleichwertigMessen(personen, monate);
-  return lauf;
 }
 
 /** Verdichtet die Durchläufe einer Zelle und bewertet sie nach 4.4 (jeder Durchlauf muss das Ziel erfüllen). */
@@ -117,9 +139,10 @@ export function umgebung() {
 /** Kurzer Auswertungsbericht (Markdown) aus dem Ergebnis. */
 export function berichtMarkdown(e) {
   const z = [];
+  const inkr = e.inkrementell === true || e.parameter?.inkrementell === true;
   z.push(`# Lastabnahme WP-48.9, Auswertung (${e.erzeugtAm.slice(0, 10)})`, "", `**${e.kennzeichnung}**`, "",
     `Umgebung: Node ${e.umgebung.node}, ${e.umgebung.cpu || "?"}, ${e.umgebung.kerne} Kerne, ${e.umgebung.ramGB} GB; Startwert ${e.seed}; Stichtag-Monat ${e.laufenderMonat}; `
-    + `${e.parameter.durchlaeufe} Durchläufe je Zelle, ${e.parameter.wiederholungen} Wiederholungen je Teil-PUT, B-Takt ${e.parameter.bTaktMs} ms.`, "");
+    + `${e.parameter.durchlaeufe} Durchläufe je Zelle, ${e.parameter.wiederholungen} Wiederholungen je Teil-PUT, B-Takt ${e.parameter.bTaktMs} ms, inkrementell: ${inkr}.`, "");
   z.push("## Ergebnis je Zelle (schlechtester der Durchläufe)", "",
     "| Zelle | Nr. 3 Teil-PUT p95 ms | Nr. 4 Halt a / b ms | Nr. 4 Stempel max ms | Nr. 5 Schleife ms | Nr. 5 /gesund | Nr. 6 gleichwertig | Nr. 7 Vermerk KB | B Fehler (Oberfl. / Dauer) | alle Ziele |",
     "|---|---|---|---|---|---|---|---|---|---|");
@@ -159,13 +182,12 @@ async function main() {
   if (!aus) throw new Error("--aus <Verzeichnis> fehlt");
   await mkdir(aus, { recursive: true });
   const zellenWahl = alleZellen().filter((c) => (!wert("--personen") || c.personen === Number(wert("--personen"))) && (!wert("--monate") || c.monate === Number(wert("--monate"))));
-  const parameter = { durchlaeufe: Number(wert("--durchlaeufe") || 3), wiederholungen: Number(wert("--wiederholungen") || 20), bTaktMs: Number(wert("--b-takt") || 1000),
-    ohne: (wert("--ohne") || "").split(",").filter(Boolean) };
-  const e = { schema: SCHEMA, kennzeichnung: KENNZEICHNUNG, erzeugtAm: new Date().toISOString(), umgebung: umgebung(), seed: SEED, laufenderMonat: LAUFEND, parameter, zellen: [] };
+  const parameter = parameterAusArgs(arg);
+  const e = { schema: SCHEMA, kennzeichnung: KENNZEICHNUNG, erzeugtAm: new Date().toISOString(), umgebung: umgebung(), seed: SEED, laufenderMonat: LAUFEND, inkrementell: parameter.inkrementell, parameter, zellen: [] };
   for (const c of zellenWahl) {
     const durchlaeufe = [];
     for (let nr = 1; nr <= parameter.durchlaeufe; nr++) {
-      durchlaeufe.push(await durchlaufMessen(c.personen, c.monate, { nr, wiederholungen: parameter.wiederholungen, bTaktMs: parameter.bTaktMs, ohne: parameter.ohne }));
+      durchlaeufe.push(await durchlaufMessen(c.personen, c.monate, { nr, wiederholungen: parameter.wiederholungen, bTaktMs: parameter.bTaktMs, ohne: parameter.ohne, inkrementell: parameter.inkrementell }));
       process.stderr.write(`gemessen ${c.personen} × ${c.monate} Durchlauf ${nr}/${parameter.durchlaeufe}\n`);
     }
     e.zellen.push({ personen: c.personen, monate: c.monate, bestandHash: bestandHash(lastBestand(c.personen, c.monate)), durchlaeufe, auswertung: zelleAuswerten(durchlaeufe) });
