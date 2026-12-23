@@ -2143,11 +2143,18 @@ export function zuschlagWert(m, p, ym, stichtag = null) {
   if (st && (st.unbekannt || (st.schema >= 2 && !(fb && Array.isArray(fb.zs)))))
     return { std, zeilen: [], summe: null, nichtVerfuegbar: true };
   const regeln = fb && Array.isArray(fb.zs) ? fb.zs : m.zuschlaege;
-  const zeilen = (regeln || []).filter((z) => z.aktiv).map((z) => {
+  const zeilen = (regeln || []).filter((z) => z && z.aktiv).map((z) => {
     const h = std[z.art] || 0;
+    const satz = typeof z.prozent === "number" && Number.isFinite(z.prozent) ? z.prozent : null;
+    if (satz === null) {
+      return { regel: z, stunden: Math.round(h * 100) / 100, wert: null, unbestimmt: true };
+    }
     return { regel: z, stunden: Math.round(h * 100) / 100,
-      wert: Math.round(h * z.prozent / 100 * 100) / 100 };
+      wert: Math.round(h * satz / 100 * 100) / 100 };
   });
+  if (zeilen.some((l) => l.wert === null)) {
+    return { std, zeilen, summe: null, nichtVerfuegbar: true };
+  }
   return { std, zeilen, summe: Math.round(zeilen.reduce((a, l) => a + l.wert, 0) * 100) / 100 };
 }
 
