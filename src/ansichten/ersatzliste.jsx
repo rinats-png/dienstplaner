@@ -7,6 +7,7 @@ import { fKurz } from "../lib/datum.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { Pill, Lab, Btn } from "../ui/bausteine.jsx";
+import { Icon } from "../gestalt/icons.jsx";
 
 /* ==========================================================================
    KRANKMELDUNG UND ERSATZSUCHE
@@ -70,7 +71,7 @@ export function Ersatzliste({ sitz, datum, dienstId, akt, onFertig }) {
             onClick={() => setBegruendung(begruendung === x.person.id ? null : x.person.id)}
             aria-label="Warum steht diese Person hier?"
             style={{ border: "none", background: "transparent", color: C.dim, cursor: "pointer",
-              fontSize: 13, padding: "0 6px" }}>{begruendung === x.person.id ? "▴" : "warum?"}</button>
+              fontSize: 13, padding: "0 6px", display: "inline-flex", alignItems: "center" }}>{begruendung === x.person.id ? <Icon n="chevron-oben" size={14} /> : "warum?"}</button>
         </div>
         {begruendung === x.person.id && (
           <div style={{ padding: "0 14px 14px", borderTop: `1px solid ${C.lineSoft}`, marginTop: 2 }}>

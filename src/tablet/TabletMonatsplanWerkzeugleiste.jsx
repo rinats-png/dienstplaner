@@ -351,7 +351,7 @@ export function TabletMonatsplanWerkzeugleiste({
             aria-label={undoTitel ? `Rückgängig: ${undoTitel}` : "Rückgängig"}
             title={undoTitel ? `Rückgängig: ${undoTitel}` : "Rückgängig"}
           >
-            <Symbol>↶</Symbol>
+            <Symbol><CentricIcon name="arrow-back-up" size={16} strokeWidth={1.7} /></Symbol>
           </button>
           <button
             type="button"
@@ -361,7 +361,7 @@ export function TabletMonatsplanWerkzeugleiste({
             aria-label={redoTitel ? `Wiederholen: ${redoTitel}` : "Wiederholen"}
             title={redoTitel ? `Wiederholen: ${redoTitel}` : "Wiederholen"}
           >
-            <Symbol>↷</Symbol>
+            <Symbol><CentricIcon name="arrow-forward-up" size={16} strokeWidth={1.7} /></Symbol>
           </button>
         </div>
 

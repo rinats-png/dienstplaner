@@ -75,6 +75,7 @@ export const ICON_REGISTER = Object.freeze({
   "stern": { tabler: "star", kategorie: "planung", groesse: 18, strich: 1.7, zweck: "Sondereinsatz / Hervorhebung" },
   "x": { tabler: "x", kategorie: "aktion", groesse: 18, strich: 1.8, zweck: "Schließen / Abbrechen" },
   "rueckgaengig": { tabler: "arrow-back-up", kategorie: "aktion", groesse: 18, strich: 1.7, zweck: "Rückgängig" },
+  "wiederholen": { tabler: "arrow-forward-up", kategorie: "aktion", groesse: 18, strich: 1.7, zweck: "Wiederholen" },
   "euro": { tabler: "currency-euro", kategorie: "auswertung", groesse: 18, strich: 1.7, zweck: "Abrechnung / Rechnungen" },
   "rechner": { tabler: "calculator", kategorie: "auswertung", groesse: 18, strich: 1.7, zweck: "Preisrechner" },
   "tarif": { tabler: "diamond", kategorie: "auswertung", groesse: 18, strich: 1.7, zweck: "Tarif / Rabatte" },

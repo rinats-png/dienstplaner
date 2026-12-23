@@ -6,6 +6,7 @@
    ========================================================================== */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CrystalKarte } from "../crystal15/CrystalFormen.jsx";
+import { CentricIcon } from "../icons/index.js";
 import { Btn, Inp, Pill, Seg, Sel, klickbar } from "../ui/bausteine.jsx";
 import {
   ALLE_STANDORTE,
@@ -297,7 +298,7 @@ export function TabletPersonalSplit({ sitz, ym, oeffnePerson, initialStandortId 
     return (
       <div className="tps-detail-scroll" aria-label={`Details für ${p.vorname} ${p.nachname}`}>
         <button type="button" className="btn btn-quiet tps-zurueck" onClick={zurueckZurListe}>
-          ← Zurück zur Liste
+          <CentricIcon name="arrow-left" size={16} strokeWidth={1.7} /> Zurück zur Liste
         </button>
 
         <div className="tps-detail-kopf">
