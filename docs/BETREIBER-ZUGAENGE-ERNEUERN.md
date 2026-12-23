@@ -167,15 +167,25 @@ erscheinen nur in den oben genannten Momenten.
 
 1. Zuerst einen Wiederherstellungscode probieren. Das Skript nimmt ihn statt des 6-stelligen Codes an.
 2. Sonst den Faktor offline zurücksetzen. Dabei ist die Anwendung kurz nicht erreichbar.
+   Seit WR-4 (`server/lib/betreiber-wiederherstellung.mjs`) ist dafür zusätzlich eine
+   **bestätigte Vier-Augen-Zweitfreigabe** durch eine vorab ausdrücklich hinterlegte,
+   aktive Vertrauensperson Pflicht (`CENTRIC_BETREIBER_WR4_FREIGABE=1`, `--fall W-…`,
+   Einmal-Token auf Zeile 2 der Standardeingabe). Ohne aktivierten WR-4-Schalter und
+   ohne benannte Vertrauensperson (ausstehende Betreiberentscheidung `BE-06`) bricht das
+   Werkzeug **absichtlich fail-closed** ab — es gibt keinen Mastercode, keinen
+   E-Mail-only-Reset und keinen Ein-Personen-Rückweg.
 
    ```
    cd /opt/apps/centric-dienstplanung
    docker compose stop centric-dp-web
    read -rs C   # Betreibercode einfügen, Enter (nichts erscheint)
-   printf '%s\n' "$C" | docker compose run --rm -T \
+   read -rs T   # WR-4-Einmal-Token einfügen, Enter (nichts erscheint)
+   printf '%s\n%s\n' "$C" "$T" | docker compose run --rm -T \
+     -e CENTRIC_BETREIBER_WR4_FREIGABE=1 \
+     -e CENTRIC_ZUSTAND=/zustand \
      --entrypoint node centric-dp-web \
-     werkzeug/betreiber-2fa-zuruecksetzen.mjs --ja
-   unset C
+     werkzeug/betreiber-2fa-zuruecksetzen.mjs --ja --fall W-XXXXXXXXXXXXXXXX
+   unset C T
    docker compose start centric-dp-web
    ```
 

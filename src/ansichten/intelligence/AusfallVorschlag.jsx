@@ -17,6 +17,14 @@ import { heute } from "../../lib/datum.js";
 import { ausfallStatus, ausfallLaden } from "../../speicher.js";
 
 export const AUSFALL_ROLLEN = Object.freeze(["leitung", "planer"]);
+export const WEG_TEXTE = Object.freeze({
+  tauschkette: "Tausch",
+  bereitschaft: "Bereitschaft",
+  standortwechsel: "Anderer Standort",
+  teilung: "Teilung",
+  verschiebung: "Verschiebung",
+  mehrarbeit: "Mehrarbeit",
+});
 export const AUSFALL_TEXTE = Object.freeze({
   titel: "Wer kann einspringen?",
   einfuehrung: "Wähle die Person und den Tag, an dem sie ausfällt. Du siehst, wer den Dienst übernehmen könnte. Es wird nichts eingeteilt.",
@@ -82,7 +90,7 @@ function Wege({ liste }) {
       <h5>{AUSFALL_TEXTE.wege}</h5>
       <ol>
         {wege.map((w, i) => (
-          <li key={i}>{AUSFALL_TEXTE.tausch}{w.vorgemerkt === true ? ` (${AUSFALL_TEXTE.vorgemerkt})` : ""}: {w.schritte.map((st) => `${text(st && st.name)} ${AUSFALL_TEXTE.uebernimmt} ${text(st && st.uebernimmt && st.uebernimmt.kurz)}${zeit(st && st.uebernimmt)}`).join(`, ${AUSFALL_TEXTE.dann} `)}</li>))}
+          <li key={i}>{Object.hasOwn(WEG_TEXTE, w.weg) ? WEG_TEXTE[w.weg] : "Möglichkeit"}{w.vorgemerkt === true ? ` (${AUSFALL_TEXTE.vorgemerkt})` : ""}: {w.schritte.map((st) => `${text(st && st.name)} ${AUSFALL_TEXTE.uebernimmt} ${text(st && st.uebernimmt && st.uebernimmt.kurz)}${zeit(st && st.uebernimmt)}`).join(`, ${AUSFALL_TEXTE.dann} `)}{w.offeneLuecke && w.offeneLuecke.art === "rufbereitschaft" ? " (Lücke in der Rufbereitschaft)" : ""}{w.weg === "mehrarbeit" ? " (nur mit Zustimmung und Mitbestimmung)" : ""}</li>))}
       </ol>
     </div>);
 }

@@ -2,6 +2,14 @@
 
 Alle nennenswerten Änderungen an diesem Skill werden hier gemäß Semantic Versioning dokumentiert.
 
+## [1.0.1] — 2026-12-23
+
+### Geändert (Doku- & Regel-Nachschliff)
+- `references/approved-exceptions.md`: Bereits in `rules/baseline-existing.json` geführte Altlasten `src/pruefung.jsx:1390` (`Calibri`) und `src/App.jsx:617` (`CC-M08`) ergänzt.
+- `rules/mandatory.json`: `CC-M04`-Beschreibung um Prüfung jeder fremden Primärschrift vor/ohne `Geist` (inkl. `Calibri`) und `src/pruefung.jsx:1390` präzisiert; `CC-M13`-Beschreibung auf „12 Altlasten + Node-Fallback `src/ui/rueckfrage.jsx` = 13 Einträge“ korrigiert; `CC-M09` (`source`) auf den bestehenden Test-Pin `pruefungen/centric-crystal-skill.test.js:251` (WCAG 2.2 SC 3.3.8) umgestellt.
+- `provenance/SOURCES.md`: Formulierung „Clean-Room“ sachlich durch „eigenständige Prinzipien-Ableitung ohne Textübernahme“ ersetzt und Tabellenzeile als „Upstream-Verbot von `Geist` + `Instrument Sans`“ klargestellt.
+- `SKILL.md`: Abschnittsüberschrift `## 4. Dienstplan-Dichteschutz` auf `(§ 4; Kernprinzip § 7)` harmonisiert. (`VERSION` bleibt wegen bestehendem Test-Pin in `pruefungen/centric-crystal-skill.test.js:149` unverändert auf `1.0.0`.)
+
 ## [1.0.0] — 2026-12-23
 
 ### Hinzugefügt

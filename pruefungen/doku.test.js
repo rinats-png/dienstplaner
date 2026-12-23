@@ -122,3 +122,72 @@ describe("K4-P7: Vorlage Neustart-Nachweis", () => {
     expect(t).not.toMatch(/-----BEGIN|ssh-ed25519 AAAA/);
   });
 });
+
+describe("Doku-Sync: E-01 (WP-14c F6) und D-14 (Monitoring/Runbooks)", () => {
+  const SYNC_DOKS = [
+    "docs/acc45/wp16c-fragen.md",
+    "docs/acc45/wp14c-nachweis.md",
+    "docs/BETRIEB-UEBERWACHUNG.md",
+    "docs/BETRIEB-ALARMIERUNG.md",
+    "docs/BETRIEB-SICHERUNG-KONZEPT.md",
+    "docs/betrieb/D23-BE05-WARTUNGSPLAN-RUNBOOK.md",
+    "docs/betrieb/D24-BETREIBERSITZUNG-TESTPLAN.md",
+  ];
+
+  it("E-01 (WP-14c F6a/F6b/F2) bildet den Betreiberbeschluss 29.11.2026 und den UI-Stand A3 ab", () => {
+    const fragen = lies("docs/acc45/wp16c-fragen.md");
+    const nachweis = lies("docs/acc45/wp14c-nachweis.md");
+    const wp = JSON.parse(lies("docs/acc45/work-packages.json")).pakete.find((p) => p.id === "WP-14c");
+    expect(fragen).toContain("Entschieden `29.11.2026` (`E-01`)");
+    expect(fragen).toContain("Option A");
+    expect(fragen).toContain("meineschichten.jsx");
+    expect(fragen).toContain("personalakte.jsx");
+    expect(nachweis).toContain("E-01");
+    expect(nachweis).toContain("29.11.2026");
+    expect(wp?.status).toBe("REVIEW");
+    expect(wp?.stufen?.implementiert?.beleg).toContain("2026-11-29");
+    expect(wp?.stufen?.integriert?.beleg).toContain("2026-12-23");
+  });
+
+  it("D-14 Monitoring & Alarmierung führen 0 EUR, 0 PII, kostenfreie Dienste und Resend-Abgrenzung einheitlich", () => {
+    const ueberwachung = lies("docs/BETRIEB-UEBERWACHUNG.md");
+    const alarmierung = lies("docs/BETRIEB-ALARMIERUNG.md");
+    const konzept = lies("docs/BETRIEB-SICHERUNG-KONZEPT.md");
+    const handbuch = lies("docs/BETRIEBSHANDBUCH.md");
+
+    for (const d of [ueberwachung, alarmierung]) {
+      expect(d).toContain("D-14");
+      expect(d).toContain("0 €");
+      expect(d).toContain("UptimeRobot");
+      expect(d).toContain("HetrixTools");
+      expect(d).toContain("Healthchecks.io");
+    }
+    expect(ueberwachung).toContain("anmeldebremse");
+    expect(ueberwachung).toContain("haertung-soll.json");
+    expect(alarmierung).toContain("nicht eingesetzt und nicht genehmigt");
+    expect(konzept).toContain("Spanien (EU)");
+    expect(konzept).toContain("BE-05");
+    for (const ziel of ["BETRIEB-ALARMIERUNG.md", "BETRIEB-SICHERUNGSALARM.md", "betrieb/D23-BE05-WARTUNGSPLAN-RUNBOOK.md", "betrieb/D24-BETREIBERSITZUNG-TESTPLAN.md"]) {
+      expect(handbuch).toContain(ziel);
+    }
+  });
+
+  it("alle aktualisierten Doku-Sync-Dateien haben gültige relative Verweise und keine Geheimnisse/IPs", () => {
+    const kaputt = [];
+    for (const d of SYNC_DOKS) {
+      const t = lies(d);
+      for (const [, ziel] of t.matchAll(/\]\(([^)\s]+)\)/g)) {
+        if (/^(https?:|mailto:|#)/.test(ziel)) continue;
+        const datei = ziel.split("#")[0];
+        if (!existsSync(path.join(WURZEL, path.dirname(d), datei))) kaputt.push(`${d} → ${ziel}`);
+      }
+      const ips = [...t.matchAll(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/g)].map((m) => m[0]).filter((ip) => ip !== "127.0.0.1");
+      expect(ips, d).toEqual([]);
+      expect(t, d).not.toMatch(/sha256:[0-9a-f]{64}/);
+      expect(t, d).not.toMatch(/\b[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}\b/);
+      expect(t, d).not.toMatch(/\bV-[A-Z0-9]{5}-[A-Z0-9]{5}/);
+      expect(t, d).not.toMatch(/-----BEGIN|ssh-ed25519 AAAA[A-Za-z0-9+/]{20}/);
+    }
+    expect(kaputt).toEqual([]);
+  });
+});

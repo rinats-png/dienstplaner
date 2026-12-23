@@ -516,7 +516,7 @@ describe("N14 Module: fachliche 409-Konflikte schreiben nichts", () => {
   for (const [weg, code] of [["lohnarten", null], ["zuschlagsbasis", null], ["zuschlagsregeln", null], ["modul-berichtigung", "BERICHTIGUNG_UNVERAENDERT"],
     ["bereichsprotokoll-antrag", "archiv-antrag-offen"], ["bereichsprotokoll-zurueckziehen", "archiv-antrag-fehlt"], ["lohnfreigabe-erteilen", "EINZELRECHT_SCHON"],
     ["lohnfreigabe-entziehen", "EINZELRECHT_FEHLT"], ["lohnfreigabe-standard", "STANDARD_SCHON_EINGEFUEHRT"],
-    ["monat-abschliessen", null], ["monat-wiederoeffnen", null], ["lohnexport", null], ["klaerung-oeffnen", null], ["klaerung-schliessen", null],
+    ["monat-abschliessen", null], ["monat-wiederoeffnen", null], ["lohnexport", "LOHNEXPORT_BEREITS_BESTAETIGT"], ["klaerung-oeffnen", null], ["klaerung-schliessen", null],
     ["korrektur-verwerfen", null], ["datenrettungsauftrag", "DATENRETTUNG_AUFTRAG_SCHON"]]) {
     it(`Wiederholung: ${weg}`, async () => {
       const r = await raumNeu(), anfrage = await WEGE[weg](r);

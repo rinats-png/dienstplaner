@@ -82,7 +82,7 @@
     },
     {
       "id": "CC-M04",
-      "description": "Verbot von font-family-/fontFamily-Deklarationen mit Instrument Sans vor oder ohne Geist (außer @font-face und SCHRIFT_AUSNAHMEN in src/pruefung.jsx:56).",
+      "description": "Verbot von CSS-font-family-Deklarationen mit fremder Primärschrift vor oder ohne Geist (inkl. Calibri und Instrument Sans, außer @font-face und Bestandsschutz in src/pruefung.jsx:56,1390) sowie JS-fontFamily mit Instrument Sans vor/ohne Geist.",
       "scope": [
         "src/",
         "server/lib/crystal-druckmarke.mjs",
@@ -95,7 +95,8 @@
       "implementation_ref": "src/v4/tokens.js:182",
       "check_method": "font-order-check",
       "allowed_exceptions": [
-        "src/pruefung.jsx:56"
+        "src/pruefung.jsx:56",
+        "src/pruefung.jsx:1390"
       ],
       "version": "1.0.0",
       "status": "active",
@@ -205,7 +206,7 @@
       ],
       "priority": "P0",
       "severity": "BLOCKER",
-      "source": "skills/centric-crystal/references/forms.md",
+      "source": "pruefungen/centric-crystal-skill.test.js:251 (Fixture paste-blockiert.jsx; WCAG 2.2 SC 3.3.8)",
       "implementation_ref": "src/ui/bausteine.jsx",
       "check_method": "regex-scan",
       "allowed_exceptions": [],
@@ -290,7 +291,7 @@
     },
     {
       "id": "CC-M13",
-      "description": "Verbot neuer window.confirm(- oder window.prompt(-Aufrufe in src/ außerhalb der 12 dokumentierten Baseline-Dateien (stattdessen Rueckfrage / zugänglichen Dialog verwenden).",
+      "description": "Verbot neuer window.confirm(- oder window.prompt(-Aufrufe in src/ außerhalb der 13 dokumentierten Baseline-Einträge (12 Altlasten + Node-Fallback src/ui/rueckfrage.jsx = 13 Einträge; stattdessen Rueckfrage / zugänglichen Dialog verwenden).",
       "scope": [
         "src/"
       ],

@@ -13,6 +13,8 @@ Alle Einträge hier entsprechen dem verifizierten Ausgangsstand (`3ed7528e25d40e
 
 ## 2. Dokumentierte Altlasten in `rules/baseline-existing.json`
 
+- **Schrift-Altlast (`schrift_ausnahmen`):** `src/pruefung.jsx:1390` (interne Selbsttest-Kopie: eingebetteter Word/HTML-Export mit `Calibri,Arial,sans-serif`, Bestandsschutz — zusätzlich zu `SCHRIFT_AUSNAHMEN` `src/pruefung.jsx:56`).
+- **Fokus-Altlast (`fokus_altlasten`, `CC-M08`):** `src/App.jsx:617` (vorbestehende Modal-Container-Regel `.sheet-back > .blatt { outline: none }`, Bestandsschutz, Fokus auf Dialog-Inhalt).
 - **12 Bestandsdateien mit `window.confirm` / `window.prompt` (neue Aufrufe via `CC-M13` verboten):**
   `src/ansichten/{demozugaenge,einladungen,entwurfsmodell-steuerung,freigabeleiste,monatskorrektur,personalakte,selbststarts}.jsx`, `src/komponenten/{entwurfsansicht,raum-zugaenge}.jsx`, `src/app/abmelden.js`, `src/app/aktionen/stammdaten.js`, `src/lib/veraltet.js` (plus Node-Test-Fallback in `src/ui/rueckfrage.jsx`).
 - **11 Dateien mit `--c-ueberlagerung`:** `src/App.jsx:614`, `src/gestalt/stil.js:428`, `src/ui/geraete.js:111`, `src/rechtstexte.jsx:376`, `src/komponenten/demo-registrierung.jsx:52`, `src/ansichten/{ablauf,bestaetigungsfrage,fenster,kommandoleiste,speicherlage,teilkonflikt}.jsx`.
