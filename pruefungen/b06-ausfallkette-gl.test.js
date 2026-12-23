@@ -341,7 +341,7 @@ describe("B-06 / W-OP-20 — Ausfallkette Abnahmesuite TESTS G–L (REQ-049..REQ
     for (const ziel of [gesendetePushes[0], nachricht, anfrage]) {
       const text = sammleTexte(ziel).join(" ").toLowerCase();
       for (const wort of verboten) expect(text).not.toContain(wort);
-      expect(text).not.toContain("x1");
+      expect(text).not.toMatch(/\bx1\b/); // kollision-ok: feste Test-Personen-ID mit Wortgrenze
     }
     for (const apiObj of [apiVoll, apiUnit]) {
       expect(apiObj.ausfallPersonId).toBeUndefined();
@@ -573,7 +573,7 @@ describe("B-06 / W-OP-20 — Ausfallkette Abnahmesuite TESTS G–L (REQ-049..REQ
     expect(mt.ids).toHaveLength(1); // nur p1, nicht fremde SV p2
     expect(mt.ids[0]).toContain("p1");
     const protText = protokollZeilen.join(" ").toLowerCase();
-    expect(protText).not.toContain("x1");
+    expect(protText).not.toMatch(/\bx1\b/); // kollision-ok: feste Test-Personen-ID mit Wortgrenze
     expect(protText).not.toContain("krank");
 
     // Rücknahme der Abwesenheit schließt offene Kette extern -> GELOEST_EXTERN.
