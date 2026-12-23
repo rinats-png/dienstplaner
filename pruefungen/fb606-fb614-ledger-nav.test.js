@@ -546,7 +546,7 @@ describe("FB6-14: Betreiber-Navigation (Sicherungen / Datenschutz / Löschbuch) 
         { url: "/api/betreiber/ki-loeschkontrolle/export?format=csv", method: "GET", cache: "no-store", body: null },
       ]);
       expect(exp.dateiname).toBe("ki-loeschkontrolle-protokoll.csv");
-      expect(exp.dateiname).not.toContain("..");
+      expect(exp.dateiname).not.toContain(".."); // kollision-ok: Pfadtraversal-Pruefung gegen doppelten Punkt
       expect(exp.contentType).toContain("text/csv");
       expect(await exp.blob.text()).toBe("id,ereignis\n1,test");
 

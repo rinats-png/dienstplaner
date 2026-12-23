@@ -18,6 +18,7 @@ import {
   CardHead,
   Feldfehler,
   Field,
+  Filterleiste,
   H1,
   Inp,
   Kpi,
@@ -196,24 +197,20 @@ export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false 
   const leseZugriffe = audit.filter((a) => a.ereignis === "zugriff").length;
 
   return (
-    <section aria-label="Zeitbegrenzter Support-Lesezugriff" style={eingebettet ? { marginTop: 24 } : undefined}>
+    <section aria-label="Zeitbegrenzter Support-Lesezugriff">
       {eingebettet ? (
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 16, flexWrap: "wrap", marginBottom: 16 }}>
-          <div style={{ minWidth: 0, flex: "1 1 260px" }}>
-            <div style={{ fontSize: 11.5, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase", color: C.dimmer, marginBottom: 4 }}>
-              Transparenz &amp; Datenschutz (§ 19)
-            </div>
-            <h2 style={{ margin: 0, fontSize: 20, fontWeight: 650, lineHeight: 1.25, color: C.text }}>
-              Support-Lesezugriff
-            </h2>
-            <p style={{ margin: "4px 0 0", fontSize: 13.5, lineHeight: 1.5, color: C.dim }}>
-              Ohne Ihre ausdrückliche Freigabe hat der Support keinen Lesezugriff. Gesundheits-, Lohn- und Bankdaten sind technisch dauerhaft ausgeschlossen.
-            </p>
-          </div>
-          <Btn kind="plain" size="sm" onClick={laden} disabled={laedt || aktionLaeuft}>
-            Aktualisieren
-          </Btn>
-        </div>
+        <>
+          <Abschnitt sub="Ohne Ihre ausdrückliche Freigabe hat der Support keinen Lesezugriff. Gesundheits-, Lohn- und Bankdaten sind technisch dauerhaft ausgeschlossen.">
+            Support-Lesezugriff
+          </Abschnitt>
+          <Filterleiste
+            rechts={
+              <Btn kind="plain" size="sm" onClick={laden} disabled={laedt || aktionLaeuft}>
+                Aktualisieren
+              </Btn>
+            }
+          />
+        </>
       ) : (
         <H1
           rubrik="Transparenz & Datenschutz (§ 19)"

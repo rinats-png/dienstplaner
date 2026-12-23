@@ -468,7 +468,7 @@ describe("FB4-17: F3 ausfallvorschlag.mjs — 5 neue deterministische Lösungswe
       ["p1", "18:00", "22:00"],
       ["p3", "22:00", "02:00"],
     ]);
-    expect(rAbendNacht.wege.flatMap((w) => w.schritte.map((s) => s.personId))).not.toContain("p2");
+    expect(rAbendNacht.wege.flatMap((w) => w.schritte.map((s) => s.personId))).not.toContain("p2"); // kollision-ok: feste Test-Personen-ID p2 aus dem lokalen Fixture
   });
 
   it("Weg 4 (verschiebung): verschiebt Beginn/Ende um ±30/±60 Min. bei gleicher Dauer; wahrt Obergrenze maxVerschiebungMin & lehnt 180 Min. ohne Konfig ab", async () => {
