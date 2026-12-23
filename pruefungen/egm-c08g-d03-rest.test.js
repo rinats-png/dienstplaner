@@ -8,8 +8,9 @@
      - N02: `dynamischeVersionValidieren` normalisiert weggelassenes `apiBudget` /
        `apiBudgetErhoehung` auf striktes `null`
      - N03: zurückgestellte Nacharbeit (Konflikt mit W-OP-02: erfordert
-       Änderung in gesperrter `server/funktionen/daten.mjs:6253` i. V. m.
-       `server/lib/vertragsannahme.mjs:174`)
+       Änderung an Route `/api/vertragsunterlagen` in gesperrter
+       `server/funktionen/daten.mjs` i. V. m. `schluessel` in
+       `server/lib/vertragsannahme.mjs`)
      - D03: Basis-Konsistenzprüfung `vertrag:*` / `vertragsstatus-anker.json` /
        `CENTRIC_PFEFFER` in `deploy/sicherung/hilfen/bestaende-zaehlen.mjs`
        (inkl. Fallback `"nicht-pruefbar"` für ältere `$ALT_BILD`-Container)
@@ -184,6 +185,17 @@ describe("C15: unterscheidende Pilotgrenze je Vertragsversion bei abweichender a
       aktivVersionId: nullMaxId,
     });
     expect(preisgestaltungVertragFehler(pilotM(nullMaxId, 1), null)).toMatch(/kein gültiges Pilotkontingent/);
+
+    const ohneRabatteId = "2027-08-egm-c15-ohne-rabatte";
+    const ohneRabatteDaten = dynamischeBasis();
+    delete ohneRabatteDaten.rabatte;
+    preisCacheAktualisieren({
+      versionen: { [ohneRabatteId]: { status: "aktiv", gueltigAb: "2027-08-01", daten: ohneRabatteDaten } },
+      aktivVersionId: ohneRabatteId,
+    });
+    expect(preisversion(ohneRabatteId).rabatte.pilot).toBeNull();
+    expect(preisgestaltungVertragFehler(pilotM(ohneRabatteId, 1), null)).toMatch(/kein gültiges Pilotkontingent/);
+    expect(preisgestaltungVertragFehler(pilotM("2026-11-24", 1), null)).toMatch(/kein gültiges Pilotkontingent/);
   });
 });
 
@@ -363,5 +375,22 @@ describe("D03: Basis-Konsistenzprüfung vertragsstatus-anker.json / CENTRIC_PFEF
     expect(nurAnker.code, nurAnker.log).toBe(1);
     expect(nurAnker.json, nurAnker.log).toMatchObject({ vertragsstatusAnker: "nicht-pruefbar" });
     expect(nurAnker.json.fehler).toBeGreaterThan(0);
+
+    // Nur fehlendes vertragsstatus-ablage.mjs ist "nicht-pruefbar": fehlt vertragsstatus.mjs trotz vorhandener Ablage, bricht node hart ab.
+    const kopieVerz = await tempVerz("zaehler-transitiv");
+    const kopie = path.join(kopieVerz, "bestaende-zaehlen.mjs");
+    const nurAblageDa = ZAEHLEN_SRC
+      .replaceAll('"/app/server/lib/ablage.mjs"', `"${path.join(WURZEL, "server", "lib", "ablage.mjs")}"`)
+      .replaceAll('"/app/server/lib/bestand.mjs"', `"${path.join(WURZEL, "server", "lib", "bestand.mjs")}"`)
+      .replaceAll('"/app/server/lib/konten.mjs"', `"${path.join(WURZEL, "server", "lib", "konten.mjs")}"`)
+      .replaceAll('"/app/server/lib/vertragsstatus-ablage.mjs"', `"${path.join(WURZEL, "server", "lib", "vertragsstatus-ablage.mjs")}"`);
+    await writeFile(kopie, nurAblageDa);
+    const transitiv = spawnSync(process.execPath, [kopie], {
+      env: { ...process.env, CENTRIC_DATEN: leerDaten, CENTRIC_ZUSTAND: leerZustand, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER, NODE_OPTIONS: "" },
+      encoding: "utf8",
+      timeout: 60000,
+    });
+    expect(transitiv.status).not.toBe(0);
+    expect(transitiv.stdout).not.toContain("nicht-pruefbar");
   });
 });

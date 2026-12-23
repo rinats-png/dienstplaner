@@ -39,16 +39,21 @@ let vertragAnkerLesen = null;
 let vertragAnkerPruefen = null;
 let vertragSchluessel = null;
 let vertragModuleVorhanden = true;
+const istFehlendeVertragsAblage = (e) => {
+  if (!e || (e.code !== "ERR_MODULE_NOT_FOUND" && e.code !== "MODULE_NOT_FOUND")) return false;
+  const msg = String(e.message || "");
+  return /Cannot find module '[^']*[\\/]server[\\/]lib[\\/]vertragsstatus-ablage\.mjs'(?: imported from |$)/.test(msg);
+};
 try {
-  ({ vertragPruefen } = await import("/app/server/lib/vertragsstatus.mjs"));
   ({
     vertragAnkerKennung,
     vertragAnkerLesen,
     vertragAnkerPruefen,
     vertragSchluessel,
   } = await import("/app/server/lib/vertragsstatus-ablage.mjs"));
+  ({ vertragPruefen } = await import("/app/server/lib/vertragsstatus.mjs"));
 } catch (e) {
-  if (e && (e.code === "ERR_MODULE_NOT_FOUND" || e.code === "MODULE_NOT_FOUND")) {
+  if (istFehlendeVertragsAblage(e)) {
     vertragModuleVorhanden = false;
   } else {
     throw e;
