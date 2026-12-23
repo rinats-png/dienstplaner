@@ -3794,7 +3794,8 @@ async function behandeln(req, context, ctx) {
           if (ohneWirkung(vorherL, finde(zuSchreiben))) {
             await protokoll("loeschlauf", ks, "ohne-wirkung", "nichts löschbar über diesen Weg", wer);
             return antwort({ ok: true, ausgefuehrt: false, faellig: true, ohneWirkung: true, bericht: loeschBericht,
-              ...(loeschStandortZurueck ? { standortZurueckgehalten: loeschStandortZurueck } : {}),
+              ...(loeschStandortZurueck ? { standortZurueckgehalten: loeschStandortZurueck,
+          standortHinweis: `Standort-Ergebnisse an ${loeschStandortZurueck === 1 ? "1 Stempel" : `${loeschStandortZurueck} Stempeln`} nicht gelöscht (Prüfsumme oder Korrektur des Monats).` } : {}),
               text: "Über diesen Weg ist nichts mehr zu löschen. Eingefrorenes Ist jenseits der Frist entfernt nur der tägliche Datenschutzlauf im Modus „an“. Es wurde nichts geändert." });
           }
         }
@@ -4244,7 +4245,8 @@ async function behandeln(req, context, ctx) {
       if (loeschweg) return antwort({ ok: true, ausgefuehrt: true, etag: erg.stand, bericht: loeschBericht,
         ...(loeschGesperrt ? { gesperrt: loeschGesperrt } : {}),
         ...(loeschGewaehlt ? { gewaehlt: loeschGewaehlt } : {}),
-        ...(loeschStandortZurueck ? { standortZurueckgehalten: loeschStandortZurueck } : {}),
+        ...(loeschStandortZurueck ? { standortZurueckgehalten: loeschStandortZurueck,
+          standortHinweis: `Standort-Ergebnisse an ${loeschStandortZurueck === 1 ? "1 Stempel" : `${loeschStandortZurueck} Stempeln`} nicht gelöscht (Prüfsumme oder Korrektur des Monats).` } : {}),
         ...(stempelVerworfen ? { fristVerworfen: stempelVerworfen, hinweis: `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist waren schon gelöscht.` } : {}) });
       return mitTarifHinweis(antwort({ ok: true, etag: erg.stand,
         /* Review N-A: der Betreiber bekommt den gespeicherten Vertragsstand der Pakete zurück. */

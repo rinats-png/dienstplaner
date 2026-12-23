@@ -119,7 +119,10 @@ async function loeschlaufSchritte({ melde, serverstandNachladen, zeige, bestaeti
     SP.neuLadenPflichtSetzen();
     /* Gespeicherten Stand nachladen, damit die Ansicht stimmt; gesendet wird bis zum Neuladen nichts mehr. */
     await serverstandNachladen((s) => s);
-    melde(`${String(a.daten.bericht || "Löschlauf ausgeführt.")}${nurText} Das Protokoll steht unter Verwaltung > Datenschutz. Bitte die Seite neu laden, bevor du weiterarbeitest.`);
+    const standortZurueck = Number(a.daten.standortZurueckgehalten) > 0
+      ? ` ${a.daten.standortHinweis || `Standort-Ergebnisse an ${a.daten.standortZurueckgehalten === 1 ? "1 Stempel" : `${a.daten.standortZurueckgehalten} Stempeln`} nicht gelöscht (Prüfsumme oder Korrektur des Monats).`}`
+      : "";
+    melde(`${String(a.daten.bericht || "Löschlauf ausgeführt.")}${nurText}${standortZurueck} Das Protokoll steht unter Verwaltung > Datenschutz. Bitte die Seite neu laden, bevor du weiterarbeitest.`);
     return { ergebnis: "ausgefuehrt" };
   }
   melde(String(a.daten.text || a.daten.fehler || "Es wurde nichts gelöscht."));

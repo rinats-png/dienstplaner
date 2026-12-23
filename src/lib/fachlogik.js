@@ -5071,10 +5071,12 @@ export function rangGruende(m, x, datum, dienstId) {
 export function vollExport(m0) {
   /* W5 (Exportwege): Optionale Listen können im Bestand fehlen (Altbestand, Sicht einer Rolle) — die Datenmitnahme
      bricht daran nicht ab, sie gibt eine leere Tabelle aus. Nur eine Kopie wird ergänzt, der Bestand bleibt unberührt. */
+  const roh = m0 && typeof m0 === "object" ? m0 : {};
+  const objekte = (x) => (Array.isArray(x) ? x.filter((e) => e && typeof e === "object") : []);
   const liste = (x) => (Array.isArray(x) ? x : []);
-  const m = { ...m0, personen: liste(m0.personen).map((p) => ({ ...p, qualifikationen: liste(p.qualifikationen) })),
-    einheiten: liste(m0.einheiten), dienstarten: liste(m0.dienstarten), qualifikationen: liste(m0.qualifikationen),
-    abwesenheiten: liste(m0.abwesenheiten), anfragen: liste(m0.anfragen) };
+  const m = { ...roh, personen: objekte(roh.personen).map((p) => ({ ...p, qualifikationen: liste(p.qualifikationen) })),
+    einheiten: objekte(roh.einheiten), dienstarten: objekte(roh.dienstarten), qualifikationen: objekte(roh.qualifikationen),
+    abwesenheiten: objekte(roh.abwesenheiten), anfragen: objekte(roh.anfragen) };
   const ym = heute().slice(0, 7);
   const jahr = Number(ym.slice(0, 4));
   const tabellen = {};
@@ -5116,8 +5118,11 @@ export function vollExport(m0) {
   });
 
   /* Geteilter Dienst: eigene Spalten für den zweiten Abschnitt der Ist-Zeit — nur wenn es einen gibt, sonst wie bisher. */
-  const geteilt = Object.values(m.erfassung || {}).some((v) => zweiterZeiten(v));
-  tabellen.erfassung = Object.entries(m.erfassung || {}).map(([k, v]) => {
+  const erfassung = m.erfassung && typeof m.erfassung === "object" && !Array.isArray(m.erfassung)
+    ? Object.entries(m.erfassung).filter(([, v]) => v && typeof v === "object")
+    : [];
+  const geteilt = erfassung.some(([, v]) => zweiterZeiten(v));
+  tabellen.erfassung = erfassung.map(([k, v]) => {
     const [pid, datum] = k.split("|");
     const p = m.personen.find((x) => x.id === pid);
     return { personId: pid, nachname: p ? p.nachname : "", datum,
@@ -5148,7 +5153,7 @@ export function vollExport(m0) {
         stand: s.stand };
     }));
 
-  tabellen.protokoll = (m.protokoll || []).map((x) => ({
+  tabellen.protokoll = objekte(m.protokoll).map((x) => ({
     zeit: x.zeit, wer: x.wer || "", was: x.text || x.was || "" }));
 
   return tabellen;
