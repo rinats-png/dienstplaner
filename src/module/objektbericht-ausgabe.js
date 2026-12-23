@@ -118,6 +118,14 @@ function zeitraumFehler(von, bis) {
   return null;
 }
 
+const OBJEKT_ID_MAX = 100;
+function objektIdFehler(objektId) {
+  if (typeof objektId !== "string" || !objektId || objektId.length > OBJEKT_ID_MAX) {
+    return "Angabe objekt (Kennung des Objekts) fehlt oder ist ungültig.";
+  }
+  return null;
+}
+
 /**
  * Vorschau über GET /api/objektbericht mit sauberem Rückfall auf die lokale
  * Rechnung im Offline- oder Demo-Fall. Server-Absagen (401/403/400/404/422/429/5xx)
@@ -129,6 +137,9 @@ function zeitraumFehler(von, bis) {
 export async function objektberichtVorschauServer(k, wahl, { lesen = objektberichtLesen } = {}) {
   if (!k || k.berichtZugriff !== "voll") return { grund: T.keinZugriff };
   if (!modulAktiv(k.m, "objektbericht")) return { grund: T.modulAus };
+  if (!wahl || typeof wahl !== "object") return { grund: "Angabe objekt (Kennung des Objekts) fehlt oder ist ungültig." };
+  const of = objektIdFehler(wahl.objektId);
+  if (of) return { grund: of };
   const zf = zeitraumFehler(wahl.von, wahl.bis);
   if (zf) return { grund: zf };
   const lokal = (hinweis) => {
@@ -141,7 +152,9 @@ export async function objektberichtVorschauServer(k, wahl, { lesen = objektberic
   try {
     const d = await lesen({ objektId: wahl.objektId, von: wahl.von, bis: wahl.bis, format: "json" });
     if (!d || typeof d !== "object" || !d.bericht || typeof d.bericht !== "object"
-      || !d.verdichtung || typeof d.verdichtung !== "object" || !Array.isArray(d.verdichtung.posten)) {
+      || typeof d.bericht.objekt !== "string" || typeof d.bericht.von !== "string" || typeof d.bericht.bis !== "string"
+      || !d.verdichtung || typeof d.verdichtung !== "object" || !Array.isArray(d.verdichtung.posten)
+      || !Number.isInteger(d.verdichtung.zeilen) || !Number.isInteger(d.verdichtung.ungeklaert)) {
       return { grund: T.serverUnvollstaendig };
     }
     const b = d.bericht;
@@ -173,6 +186,9 @@ export async function objektberichtVorschauServer(k, wahl, { lesen = objektberic
 export async function objektberichtAusgabeServer(k, wahl, { lesen = objektberichtLesen, laden = lade } = {}) {
   if (!k || k.berichtZugriff !== "voll") return { fehler: T.keinZugriff };
   if (!modulAktiv(k.m, "objektbericht")) return { fehler: T.modulAus };
+  if (!wahl || typeof wahl !== "object") return { fehler: "Angabe objekt (Kennung des Objekts) fehlt oder ist ungültig." };
+  const of = objektIdFehler(wahl.objektId);
+  if (of) return { fehler: of };
   const zf = zeitraumFehler(wahl.von, wahl.bis);
   if (zf) return { fehler: zf };
   const lokal = () => {

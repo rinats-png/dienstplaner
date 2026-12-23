@@ -90,6 +90,11 @@ import { addDays, between, dauer, dauerAm, dow, ruhezeitStunden, uhrversatz } fr
 export const KONTI_AUSGLEICH_TAGE_MAX = 1461;
 
 const ISO_DATUM_RE = /^\d{4}-\d{2}-\d{2}$/;
+const UHR_START_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const UHR_ENDE_RE = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
+const dienstzeitOk = (x) => !!x && typeof x === "object"
+  && typeof x.start === "string" && UHR_START_RE.test(x.start)
+  && typeof x.ende === "string" && UHR_ENDE_RE.test(x.ende);
 const echtesIsoDatum = (s) => {
   if (typeof s !== "string" || !ISO_DATUM_RE.test(s)) return false;
   const j = Number(s.slice(0, 4));
@@ -187,6 +192,8 @@ export function ausgleichsZeitraum(opt) {
 export function kontiZeitraumStunden(modell, dienstzeiten, { von, bis }) {
   const zr = ausgleichsZeitraum({ von, bis });
   if (!zr || "fehler" in zr) return zr || { fehler: "Ausgleichszeitraum fehlt." };
+  if (!modell || !Array.isArray(modell.tage) || !modell.tage.length)
+    return { fehler: "Schichtmodell fehlt oder hat keine Tage." };
   const len = modell.tage.length;
   const da = (k) => (dienstzeiten && Object.prototype.hasOwnProperty.call(dienstzeiten, k) ? dienstzeiten[k] : null);
   let istStunden = 0;
@@ -196,6 +203,8 @@ export function kontiZeitraumStunden(modell, dienstzeiten, { von, bis }) {
     const tag = addDays(zr.von, i);
     const c = modell.tage[mod(i, len)];
     const x = !FREI(c) ? da(c) : null;
+    if (!FREI(c) && !dienstzeitOk(x))
+      return { fehler: `Dienstart „${String(c).slice(0, 12)}“ hat keine gültigen Zeiten (HH:MM) — Ausgleichszeitraum nicht bewertbar.` };
     if (x) {
       istStunden += dauerAm(tag, x);
       ohneDstStunden += dauer(x);
@@ -203,7 +212,7 @@ export function kontiZeitraumStunden(modell, dienstzeiten, { von, bis }) {
     if (i + 1 < zr.tage) {
       const nx = modell.tage[mod(i + 1, len)];
       const y = !FREI(nx) ? da(nx) : null;
-      if (x && y && ruhezeitStunden(tag, x, y) < 11) ruheUnter11++;
+      if (x && dienstzeitOk(y) && ruhezeitStunden(tag, x, y) < 11) ruheUnter11++;
     }
   }
   return {
@@ -388,7 +397,7 @@ export function jahresabgleich(kennzahlen, sollWochenstunden, stundenJeFreischic
   } else {
     differenzJahr = r2((kennzahlen.wochenstunden - sollWochenstunden) * wochenFaktor);
   }
-  const freischichtenVorschlag = differenzJahr > 0 && stundenJeFreischicht > 0
+  const freischichtenVorschlag = differenzJahr > 0 && Number.isFinite(stundenJeFreischicht) && stundenJeFreischicht > 0
     ? Math.floor(differenzJahr / stundenJeFreischicht + 1e-9) : 0;
   return {
     offen: false,
