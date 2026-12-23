@@ -774,7 +774,7 @@ describe("REQ-052 — Fairness, FIFO-Rotation & Einheiten-/Pool-Abgleich", () =>
     }).map((k) => k.personId);
 
     expect(r1).toEqual(r2);
-    expect(r1).not.toContain("x1");
+    expect(r1).not.toContain("x1"); // kollision-ok: feste Test-Personen-ID x1 aus dem lokalen Fixture
     expect(r1).not.toContain("kFremd");
     expect(r1).not.toContain("kSpringerSued");
     expect(r1).toContain("kPool");

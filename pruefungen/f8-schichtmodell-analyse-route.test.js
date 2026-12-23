@@ -7,6 +7,7 @@
    (JSON, Größe, Tiefe, Schlüssel, Stichtag), Rate-Limit, Determinismus,
    Freiheit von PII und Schreibvorgängen sowie sichere Fehlerantworten.
    ========================================================================== */
+// zeit-ok: Session-Ablauf und aktuelle Betriebstag-Pruefung der HTTP-Route gegen echte Server-Zeit
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createHash } from "node:crypto";
