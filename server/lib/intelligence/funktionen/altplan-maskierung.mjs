@@ -69,9 +69,16 @@ const nein = (code) => Object.freeze({ ok: false, code, text: TEXTE[code], maski
  */
 export function f7aWertMaskieren(wert) {
   let t = "";
-  if (typeof wert === "string") t = wert;
-  else if (typeof wert === "number" && Number.isFinite(wert)) t = String(wert);
-  else if (wert && typeof wert === "object" && wert.typ === "datum") t = String(wert.text ?? "");
+  try {
+    if (typeof wert === "string") t = wert;
+    else if (typeof wert === "number" && Number.isFinite(wert)) t = String(wert);
+    else if (wert && typeof wert === "object" && wert.typ === "datum") {
+      const text = wert.text;
+      if (typeof text === "string") t = text;
+    }
+  } catch {
+    return "";
+  }
   let aus = "";
   for (const z of t.normalize("NFC").slice(0, 200)) {
     let m;
@@ -95,12 +102,14 @@ function feldVon(zelle) {
   return { feld: SYN_ZU_FELD.get(norm), norm };
 }
 
-function istTagKopf(zelle, jahr) {
+function tagVon(zelle, jahr) {
   const d = datumAusZelle(zelle);
-  if (d.wert) return true;
+  if (d.wert) return { datum: d.wert };
   const m = TAG_OHNE_JAHR.exec(zellText(zelle));
-  if (!m || !jahr) return false;
-  return !!datumAusZelle(`${m[1]}.${m[2]}.${jahr}`).wert;
+  if (!m) return null;
+  if (!jahr) return { ohneJahr: true };
+  const w = datumAusZelle(`${m[1]}.${m[2]}.${jahr}`);
+  return w.wert ? { datum: w.wert } : null;
 }
 
 function kopfErkennen(tabelle, jahr) {
@@ -109,20 +118,35 @@ function kopfErkennen(tabelle, jahr) {
     const z = tabelle[i];
     if (!Array.isArray(z) || !z.length || z.length > F7A_MASKIERUNG_GRENZEN.spalten) continue;
     const felder = new Set();
+    const spaltenFelder = new Map();
     const tage = new Set();
+    const tagDaten = new Set();
     let doppelt = false;
+    let ohneJahr = false;
     for (let s = 0; s < z.length; s += 1) {
-      const f = feldVon(z[s]);
+      const zelle = z[s];
+      const f = feldVon(zelle);
       if (f) {
         if (felder.has(f.feld)) doppelt = true;
-        else felder.add(f.feld);
-      } else if (istTagKopf(z[s], jahr)) {
-        tage.add(s);
+        else {
+          felder.add(f.feld);
+          spaltenFelder.set(s, f);
+        }
+      } else {
+        const t = tagVon(zelle, jahr);
+        if (t && t.ohneJahr) ohneJahr = true;
+        else if (t) {
+          tage.add(s);
+          tagDaten.add(t.datum);
+        }
       }
     }
-    if (doppelt || !PERSONENFELDER.some((pf) => felder.has(pf))) continue;
-    if (felder.has("datum") && felder.has("kuerzel")) return { aufbau: "liste", zeile: i, tage };
-    if (!felder.has("datum") && !felder.has("kuerzel") && tage.size > 0) return { aufbau: "matrix", zeile: i, tage };
+    if (!PERSONENFELDER.some((pf) => felder.has(pf))) continue;
+    const liste = felder.has("datum") && felder.has("kuerzel");
+    const matrix = !felder.has("datum") && !felder.has("kuerzel") && (tage.size > 0 || ohneJahr);
+    if (!liste && !matrix) continue;
+    if (doppelt || (matrix && (ohneJahr || tagDaten.size !== tage.size))) return null;
+    return { aufbau: liste ? "liste" : "matrix", zeile: i, felder: spaltenFelder, tage: liste ? new Set() : tage };
   }
   return null;
 }
@@ -140,10 +164,12 @@ export function altplanTabelleMaskieren(o = /** @type {any} */ ({})) {
     if (!Array.isArray(tabelle) || tabelle.length < 1 || tabelle.length > F7A_MASKIERUNG_GRENZEN.zeilen) {
       return nein("KI_EINGABE");
     }
-    if (tabelle.some((z) => !Array.isArray(z) || z.length > F7A_MASKIERUNG_GRENZEN.spalten)) {
-      return nein("KI_EINGABE");
+    let maxSpalten = 0;
+    for (let r = 0; r < tabelle.length; r += 1) {
+      const z = tabelle[r];
+      if (!Array.isArray(z) || z.length > F7A_MASKIERUNG_GRENZEN.spalten) return nein("KI_EINGABE");
+      if (z.length > maxSpalten) maxSpalten = z.length;
     }
-    const maxSpalten = tabelle.reduce((n, z) => Math.max(n, z.length), 0);
     if (maxSpalten < 1) return nein("KI_EINGABE");
 
     const jahr = Number.isInteger(o.jahr) && o.jahr >= 2000 && o.jahr <= 2199 ? o.jahr : null;
@@ -151,7 +177,6 @@ export function altplanTabelleMaskieren(o = /** @type {any} */ ({})) {
       ? Math.min(Math.max(o.proben, 0), F7A_MASKIERUNG_GRENZEN.proben)
       : 0;
     const kopf = o.kopfzeile === false ? null : kopfErkennen(tabelle, jahr);
-    const kopfZeile = kopf ? tabelle[kopf.zeile] : null;
     const datenStart = kopf ? kopf.zeile + 1 : 0;
 
     const spalten = [];
@@ -161,8 +186,8 @@ export function altplanTabelleMaskieren(o = /** @type {any} */ ({})) {
       let ueberschrift = `Spalte ${s + 1}`;
       let art = "platzhalter";
       let istPerson = false;
-      if (kopf && kopfZeile) {
-        const f = feldVon(kopfZeile[s]);
+      if (kopf) {
+        const f = kopf.felder.get(s);
         if (f) {
           ueberschrift = kanonisch(f.norm);
           art = "feldname";
@@ -178,7 +203,9 @@ export function altplanTabelleMaskieren(o = /** @type {any} */ ({})) {
         const p = [];
         for (let r = datenStart; r < tabelle.length; r += 1) {
           if (p.length >= nProben) break;
-          const m = f7aWertMaskieren(tabelle[r][s]);
+          const zeile = tabelle[r];
+          if (!Array.isArray(zeile) || s >= zeile.length) continue;
+          const m = f7aWertMaskieren(zeile[s]);
           if (m && !p.includes(m)) p.push(m);
         }
         spalte.proben = p;
