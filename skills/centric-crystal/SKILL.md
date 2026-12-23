@@ -34,7 +34,7 @@ description: Schutz-, Referenz- und Qualitätssystem für CENTRIC Crystal 1.5 (L
 | `GUARD` | Reine Regelprüfung auf Diff/Dateien | `rules/mandatory.json`, `advisory.json` | `crystal:guard --mode GUARD` |
 | `REFERENCE` | Faktenabfrage ohne Codeänderung | Nur abgefragte `references/*.md` | optional / `NOT_APPLICABLE` |
 
-## 4. Dienstplan-Dichteschutz (§ 7)
+## 4. Dienstplan-Dichteschutz (§ 4; Kernprinzip § 7)
 
 Externe UI-Heuristiken treten hinter CENTRICs Fachanforderungen zurück:
 
