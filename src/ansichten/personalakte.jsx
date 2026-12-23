@@ -6,7 +6,7 @@ import { einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { kontoStandText, kontoVerlaufImJahr } from "../lib/kontostand.js";
 import { neuVergebenText, NEU_VERGEBEN_LEITUNG } from "../lib/zugangstexte.js";
 import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
-import { kontoZeitraum, urlaubskonto, istStunden, sollStunden, stundenkonto, nachtJahr, darfEinheit, kontoSichtbar, abwArt, teilzeitProfil, kontoVerlauf, ABW, eintrittUebernehmen } from "../lib/fachlogik.js";
+import { kontoZeitraum, urlaubskonto, istStunden, sollStunden, stundenkonto, nachtJahr, darfEinheit, kontoSichtbar, abwArt, teilzeitProfil, kontoVerlauf, pauseAnwesenheitFaelle, ABW, eintrittUebernehmen } from "../lib/fachlogik.js";
 import { darf, krankRolle } from "../lib/berechtigung.js";
 import { pad, alterAm, addDays } from "../regelwerk.js";
 import { Sheet } from "../ui/leisten.jsx";
@@ -18,7 +18,7 @@ import { KontoVerlaufTabelle } from "../komponenten/zeitkonten.jsx";
 import { ZeitnachweisKarte } from "../komponenten/zeitnachweis.jsx";
 import { PersonStammdaten } from "../komponenten/stammdaten-person.jsx";
 import { PersonZugang } from "../komponenten/person-zugang.jsx";
-import { ISTDATEN_TEXT, stundenText, pruefHinweis, pruefFallText, vormonateMitPruefung } from "../istdaten.js";
+import { ISTDATEN_TEXT, stundenText, pruefHinweis, pruefFallText, vormonateMitPruefung, PAUSE_ANWESENHEIT_TEXT } from "../istdaten.js";
 import { C } from "../farben.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { BESCHAEFTIGUNGSMODELLE, modellVon } from "../beschaeftigung.js";
@@ -345,6 +345,12 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
         {zeigt && (() => { const v = vormonateMitPruefung(m, ym, p.id); return v.length > 0 && (
           <Hinweisband ton="warn" titel="Vormonate mit offenen Prüffällen" style={{ marginBottom: 14 }}>
             {v.map((x) => `${x.monat} (${x.anzahl})`).join(", ")} — dort zählt im Stundenkonto vorläufig die Planzeit, soweit ein Dienst geplant ist.
+          </Hinweisband>); })()}
+        {zeigt && (() => { const pa = pauseAnwesenheitFaelle(m, ym); const eigene = pa ? pa.faelle.filter((f) => f.personId === p.id) : []; return eigene.length > 0 && (
+          <Hinweisband ton="warn" titel={`${eigene.length} Ist-Zeit${eigene.length === 1 ? "" : "en"} mit zu langer Pause · ${pa.monat}`} style={{ marginBottom: 14 }}>
+            <span data-hinweis="pause-anwesenheit">
+              {eigene.map((f) => fKurz(f.datum)).join(", ")} ({PAUSE_ANWESENHEIT_TEXT}). Bitte prüfen und über die Korrektur berichtigen.
+            </span>
           </Hinweisband>); })()}
         <UngeprueftHinweis m={m} ym={ym} personId={p.id} style={{ marginBottom: 14 }} />
       <Card style={{ padding: 22, marginBottom: 22 }}>
