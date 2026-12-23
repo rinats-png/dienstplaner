@@ -28,7 +28,7 @@ const zahl = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
 /**
  * @param {{
  *   betrieb?: { anteilCredits?: number, anteilBudget?: number },
- *   gesamt?: { creditsTag: number, tagesCredits: number, hartTagesCredits?: number },
+ *   gesamt?: { creditsTag: number, tagesCredits: number, hartTagesCredits?: number, kostenTagMikroEuro?: number, hartTagesKostenMikroEuro?: number },
  *   tageswerte7?: number[],     // Verbrauch (Credits) der letzten sieben Tage der Plattform, ohne heute
  *   warnstufen?: readonly number[],
  * }} d
@@ -47,14 +47,21 @@ export function alarmeBerechnen(d) {
     }
   }
   const g = d.gesamt;
-  if (g && zahl(g.creditsTag) && zahl(g.tagesCredits) && g.tagesCredits > 0) {
-    if (zahl(g.hartTagesCredits) && g.hartTagesCredits > 0 && g.creditsTag >= g.hartTagesCredits) aus.push({ ebene: "gesamt", code: "GESAMT_HART", stufe: "sperre" });
-    else if (g.creditsTag >= g.tagesCredits) aus.push({ ebene: "gesamt", code: "GESAMT_100", stufe: "sperre" });
-    else if (g.creditsTag >= 0.8 * g.tagesCredits) aus.push({ ebene: "gesamt", code: "GESAMT_80", stufe: "klasse_c_verschieben" });
-    const w = Array.isArray(d.tageswerte7) ? d.tageswerte7.filter(zahl) : [];
-    if (w.length >= 3) {
-      const mittel = w.reduce((s, x) => s + x, 0) / w.length;
-      if (mittel > 0 && g.creditsTag > 3 * mittel) aus.push({ ebene: "gesamt", code: "KOSTEN_DREIFACH", stufe: "sofort" });
+  if (g && typeof g === "object") {
+    if (zahl(g.creditsTag) && zahl(g.tagesCredits) && g.tagesCredits > 0) {
+      if (zahl(g.hartTagesCredits) && g.hartTagesCredits > 0 && g.creditsTag >= g.hartTagesCredits) aus.push({ ebene: "gesamt", code: "GESAMT_HART", stufe: "sperre" });
+      else if (g.creditsTag >= g.tagesCredits) aus.push({ ebene: "gesamt", code: "GESAMT_100", stufe: "sperre" });
+      else if (g.creditsTag >= 0.8 * g.tagesCredits) aus.push({ ebene: "gesamt", code: "GESAMT_80", stufe: "klasse_c_verschieben" });
+      const w = Array.isArray(d.tageswerte7) ? d.tageswerte7.filter(zahl) : [];
+      if (w.length >= 3) {
+        const mittel = w.reduce((s, x) => s + x, 0) / w.length;
+        if (mittel > 0 && g.creditsTag > 3 * mittel) aus.push({ ebene: "gesamt", code: "KOSTEN_DREIFACH", stufe: "sofort" });
+      }
+    }
+    /* Nach B7 verbrauchen fehlgeschlagene Aufrufe 0 Kundencredits: separates internes Tages-Kostendach alarmiert eigenständig. */
+    if (zahl(g.kostenTagMikroEuro) && zahl(g.hartTagesKostenMikroEuro) && g.hartTagesKostenMikroEuro > 0) {
+      if (g.kostenTagMikroEuro >= g.hartTagesKostenMikroEuro) aus.push({ ebene: "gesamt", code: "GESAMT_KOSTEN_HART", stufe: "sperre" });
+      else if (g.kostenTagMikroEuro >= 0.8 * g.hartTagesKostenMikroEuro) aus.push({ ebene: "gesamt", code: "GESAMT_KOSTEN_80", stufe: "dringlich" });
     }
   }
   return aus;

@@ -55,6 +55,7 @@ export const LIVE_SCHLUESSEL_NAME = "CENTRIC" + "_KI_ANBIETER_SCHLUESSEL";
 
 const DATUM = /^(\d{4})-(\d{2})-(\d{2})$/;
 const KENNUNG = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const BAUSTEIN_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 const TEXT_MAX = 20_000;
 
 const eigen = (o, n) => (o && typeof o === "object" && Object.hasOwn(o, n) ? o[n] : undefined);   // nie über die Prototypkette
@@ -125,7 +126,9 @@ function ausgabeSchemaOk(a) {
   if ("bausteine" in a) {
     if (!Array.isArray(a.bausteine)) return false;
     if (!("text" in a) && a.bausteine.length === 0) return false;
-    if (a.bausteine.some((b) => !b || typeof b !== "object" || Array.isArray(b) || typeof b.id !== "string" || !b.id)) return false;
+    if (a.bausteine.some((b) => !b || typeof b !== "object" || Array.isArray(b) || typeof b.id !== "string" || !BAUSTEIN_ID.test(b.id)
+      || (b.parameter !== undefined && (!Array.isArray(b.parameter)
+        || b.parameter.some((p) => !p || typeof p !== "object" || Array.isArray(p) || typeof p.name !== "string" || !p.name || !Object.hasOwn(p, "wert")))))) return false;
   }
   return true;
 }
@@ -146,30 +149,56 @@ export function erzeugeLiveAnbieter(o = {}) {
   const knPruefe = mitKlarnamenGate && typeof eigen(o.klarnamenGate, "pruefeFreigabe") === "function"
     ? eigen(o.klarnamenGate, "pruefeFreigabe")
     : null;
+  const knFristRoh = mitKlarnamenGate ? eigen(o.klarnamenGate, "fristMs") : undefined;
+  const knFristOk = knFristRoh === undefined || (Number.isInteger(knFristRoh) && knFristRoh >= 1 && knFristRoh <= 30_000);
+  const knFristMs = knFristRoh === undefined ? 1_000 : knFristRoh;
   const transport = o && typeof o.transport === "function" ? o.transport : null;
-  const offen = schlussDa && schalterAn && gate.offen && transport !== null && (!mitKlarnamenGate || knGate.offen);
+  const offen = schlussDa && schalterAn && gate.offen && transport !== null && (!mitKlarnamenGate || (knGate.offen && knFristOk));
 
   return Object.freeze({
     id: "live",
     modellOrt: /** @type {const} */ ("extern"),
     async erzeuge(eingabe) {
       /* Zwei Meldungen ohne Inhalt: Umgebung nicht gesetzt — oder gesetzt, aber Freigabe-Gate/Transport fehlt. */
-      if (!(schlussDa && schalterAn)) throw new AnbieterFehler("nicht_freigegeben", "nicht freigegeben");
-      if (!offen) throw new AnbieterFehler("nicht_freigegeben", "nicht freigegeben (Freigabe-Gate WP-I18 geschlossen)");
-      if (knPruefe) {
-        let erlaubt = false;
-        try {
-          const erg = await knPruefe({ funktion: eingabe && eingabe.funktion, enthaeltKlarnamen: true });
-          erlaubt = erg === true || (!!erg && typeof erg === "object" && erg.erlaubt === true);
-        } catch { erlaubt = false; }
-        if (!erlaubt) throw new AnbieterFehler("nicht_freigegeben", "nicht freigegeben (Klarnamen-Gate pausiert)");
-      }
+      if (!(schlussDa && schalterAn)) throw new AnbieterFehler("nicht_freigegeben", "nicht freigegeben", { vorTransport: true });
+      if (!offen) throw new AnbieterFehler("nicht_freigegeben", "nicht freigegeben (Freigabe-Gate WP-I18 geschlossen)", { vorTransport: true });
       const e = eingabe && typeof eingabe === "object" ? eingabe : {};
       /* L5: Modell und Ausgabegrenze nur aus der Gateway-Eingabe. */
       if (typeof e.modellKennung !== "string" || !KENNUNG.test(e.modellKennung) || !Number.isInteger(e.maxAusgabeTokens) || e.maxAusgabeTokens <= 0)
         throw new AnbieterFehler("ungueltig", "Eingabe unvollständig");
       const signal = e.signal;
       if (signal && signal.aborted) throw new AnbieterFehler("zeit", "abgebrochen");
+      if (knPruefe) {
+        let erlaubt = false;
+        let frist;
+        let abhoeren;
+        try {
+          const abbruch = new Promise((r) => {
+            if (!signal) return;
+            const ab = () => r("__aborted__");
+            if (signal.aborted) ab();
+            else {
+              signal.addEventListener("abort", ab, { once: true });
+              abhoeren = () => signal.removeEventListener("abort", ab);
+            }
+          });
+          const erg = await Promise.race([
+            Promise.resolve().then(() => knPruefe({ funktion: e.funktion, enthaeltKlarnamen: true })),
+            new Promise((r) => { frist = setTimeout(() => r(false), knFristMs); if (frist.unref) frist.unref(); }),
+            abbruch,
+          ]);
+          if (erg === "__aborted__" || (signal && signal.aborted)) throw new AnbieterFehler("zeit", "abgebrochen");
+          erlaubt = erg === true || (!!erg && typeof erg === "object" && erg.erlaubt === true);
+        } catch (err) {
+          if (err instanceof AnbieterFehler && err.klasse === "zeit") throw err;
+          erlaubt = false;
+        } finally {
+          clearTimeout(frist);
+          if (abhoeren) abhoeren();
+        }
+        if (signal && signal.aborted) throw new AnbieterFehler("zeit", "abgebrochen");
+        if (!erlaubt) throw new AnbieterFehler("nicht_freigegeben", "nicht freigegeben (Klarnamen-Gate pausiert)", { vorTransport: true });
+      }
       let r;
       try {
         const transportEingabe = {
@@ -197,6 +226,8 @@ export function erzeugeLiveAnbieter(o = {}) {
       const d = r.daten;
       if (!d || typeof d !== "object" || Array.isArray(d)) throw new AnbieterFehler("ungueltig", "leer");
       if (d.abbruch === "laenge") throw new AnbieterFehler("zu_gross", "Ausgabegrenze");
+      if (d.abbruch !== undefined && d.abbruch !== null && d.abbruch !== "ende" && d.abbruch !== "stop")
+        throw new AnbieterFehler("ungueltig", "Abbruch");
       if (!ausgabeSchemaOk(d.ausgabe)) throw new AnbieterFehler("schema", "Schema");
       const n = d.nutzung && typeof d.nutzung === "object" ? d.nutzung : {};
       return { ausgabe: d.ausgabe, nutzung: { eingabeToken: n.eingabeToken, ausgabeToken: n.ausgabeToken } };

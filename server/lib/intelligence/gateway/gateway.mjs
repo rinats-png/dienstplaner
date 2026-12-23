@@ -224,7 +224,14 @@ export function erzeugeGateway(o) {
       const neu = limits.warnungen(sitzungBetriebKey).map((w) => ({ ebene: "betrieb",
         code: `${st.credits.anteil * 100 >= w - 1e-9 ? "CREDITS" : "BUDGET"}_${w}`,
         stufe: ALARMSTUFE[w] || (w >= 100 ? "erreicht" : w >= 90 ? "dringlich" : "hinweis") }));
-      const plattform = alarmeBerechnen({ gesamt: { creditsTag: limits.gesamtStand().creditsTag, tagesCredits: k.tagesCredits, hartTagesCredits: k.hartTagesCredits } });
+      const ges = limits.gesamtStand();
+      const plattform = alarmeBerechnen({ gesamt: {
+        creditsTag: ges.creditsTag,
+        tagesCredits: k.tagesCredits,
+        hartTagesCredits: k.hartTagesCredits,
+        kostenTagMikroEuro: ges.kostenTagMikroEuro,
+        ...(k.hartTagesKostenMikroEuro !== null ? { hartTagesKostenMikroEuro: k.hartTagesKostenMikroEuro } : {}),
+      } });
       const alarme = [...neu, ...plattform];
       if (alarme.length) o.alarmHaken(alarme);
     } catch { /* ein Alarmhaken stört nie */ }
@@ -515,7 +522,8 @@ export function erzeugeGateway(o) {
           }
           if (e instanceof GatewayFehler) throw e;
           const f = e instanceof AnbieterFehler ? e : alsAnbieterFehler(e);
-          if (liveStatischZu && f.klasse === "nicht_freigegeben" && aufrufeGesamt === 1) {
+          /* Explizites Marker-Flag vorTransport === true (nur vor echtem transport()-Aufruf): kein Anbieteraufruf, keine Kosten (fail closed). */
+          if (f.klasse === "nicht_freigegeben" && f.vorTransport === true && aufrufeGesamt === 1) {
             verbraucht = false;
             kostenUnbekannt = false;
           }
