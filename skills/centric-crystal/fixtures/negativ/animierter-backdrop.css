@@ -1,0 +1,15 @@
+/* Negativ-Fixture CC-M10: Animierter backdrop-filter */
+@keyframes glasPuls {
+  from {
+    backdrop-filter: blur(4px);
+  }
+  to {
+    backdrop-filter: blur(18px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glas {
+    animation: none;
+  }
+}

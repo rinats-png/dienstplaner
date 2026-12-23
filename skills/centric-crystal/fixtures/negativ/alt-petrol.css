@@ -1,0 +1,5 @@
+/* Negativ-Fixture CC-M01: Alt-Petrol-Farbwert */
+.alt-karte {
+  background: #017070;
+  color: var(--v4-text);
+}

@@ -124,6 +124,8 @@ jobs:
         run: npm run pruefung:scherben
       - name: Zugangscodes
         run: npm run pruefung:codes
+      - name: Skill centric-crystal (Designbestandsschutz & Guard)
+        run: npm run pruefung:centric-crystal
   vitest-2:
     runs-on: ubuntu-latest
     timeout-minutes: 15
