@@ -687,13 +687,40 @@ describe("HL06-3: kombinationsModus (zusaetzlich 72 € vs. ersetzen 90 € vs. 
     const vorherPfeffer = process.env.CENTRIC_PFEFFER;
     const wurzel = await mkdtemp(path.join(tmpdir(), "centric-hl06-rabatte-"));
     try {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(JETZT));
       process.env.CENTRIC_DATEN = wurzel;
       process.env.CENTRIC_ABLAGE = "dateien";
       process.env.CENTRIC_PFEFFER = "pfeffer-hl06-nur-fuer-pruefung-0123456789";
 
       const { getStore } = await import("../server/lib/ablage.mjs");
       const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+      const K = await import("../server/lib/konten.mjs");
+      const ZF = await import("../server/lib/zweifaktor.mjs");
+      const BZ = await import("../server/lib/betreiber-zweifaktor.mjs");
       const store = getStore({ name: "centric", consistency: "strong" });
+      const btSchluessel = "pruef-hl06-bt";
+      await K.kontoSchreiben(store, btSchluessel, {
+        bestand: "hl06-raum",
+        name: "Betreiber-HL06",
+        rolle: "betreiber",
+        person: null,
+        betrieb: 0,
+        mandantId: null,
+        angelegt: "2026-01-01T00:00:00.000Z",
+      });
+      const btFid = BZ.betreiberZweifaktorId(btSchluessel);
+      const btEin = await ZF.zweifaktorBeginnen(store, btFid, { name: "Betreiber-HL06" });
+      const btGeheim = ZF.base32Dekodieren(btEin.geheimnis);
+      const startMs = JETZT_MS - 120_000;
+      let letzterSchritt = ZF.schrittZu(startMs);
+      await ZF.zweifaktorBestaetigen(store, btFid, ZF.hotp(btGeheim, letzterSchritt), startMs);
+      const code = () => {
+        const next = Math.max(letzterSchritt + 1, ZF.schrittZu(Date.now()));
+        vi.setSystemTime(new Date(next * 30_000));
+        letzterSchritt = next;
+        return ZF.hotp(btGeheim, next);
+      };
       const betreiberToken = (await sitzungAnlegen({
         bestand: "hl06-raum",
         name: "Betreiber-HL06",
@@ -701,6 +728,8 @@ describe("HL06-3: kombinationsModus (zusaetzlich 72 € vs. ersetzen 90 € vs. 
         person: null,
         betrieb: 0,
         mandantId: null,
+        konto: btSchluessel,
+        zweifaktor: true,
       })).token;
 
       const req = (pfad, method, body) => new Request(`http://127.0.0.1:3000${pfad}`, {
@@ -723,6 +752,7 @@ describe("HL06-3: kombinationsModus (zusaetzlich 72 € vs. ersetzen 90 € vs. 
         gueltigAb: "2026-12-01",
         gueltigBis: "2027-03-31",
         begruendung: "Standard 20 %",
+        zweifaktor: code(),
       }), { store, jetztIso: JETZT });
       expect(std.status).toBe(201);
 
@@ -736,6 +766,7 @@ describe("HL06-3: kombinationsModus (zusaetzlich 72 € vs. ersetzen 90 € vs. 
         gueltigAb: "2026-12-01",
         gueltigBis: "2027-01-31",
         begruendung: "Einzelvereinbarung 10 %",
+        zweifaktor: code(),
       }), { store, jetztIso: JETZT });
       expect(ind.status).toBe(201);
       const indId = (await ind.json()).kondition.id;
@@ -746,7 +777,7 @@ describe("HL06-3: kombinationsModus (zusaetzlich 72 € vs. ersetzen 90 € vs. 
       expect(reloaded.kombinationsModus).toBe("zusaetzlich");
 
       // PATCH ohne gueltigBis auf Einzelvereinbarung -> 422
-      const patchBad = await rabatteBehandeln(req("/api/rabatte", "PATCH", { id: indId, gueltigBis: null }), { store, jetztIso: JETZT });
+      const patchBad = await rabatteBehandeln(req("/api/rabatte", "PATCH", { id: indId, gueltigBis: null, zweifaktor: code() }), { store, jetztIso: JETZT });
       expect(patchBad.status).toBe(422);
 
       const posten = [{ text: "Grundtarif", art: "grundtarif", betragEuro: 100 }];
@@ -754,12 +785,13 @@ describe("HL06-3: kombinationsModus (zusaetzlich 72 € vs. ersetzen 90 € vs. 
       expect(dezZus.endsummeEuro).toBe(72);
 
       // Wechsel auf "ersetzen" -> 90 €, Feb 2027 Wiederaufleben -> 80 €, Apr 2027 -> 100 €
-      const patchErs = await rabatteBehandeln(req("/api/rabatte", "PATCH", { id: indId, kombinationsModus: "ersetzen" }), { store, jetztIso: JETZT });
+      const patchErs = await rabatteBehandeln(req("/api/rabatte", "PATCH", { id: indId, kombinationsModus: "ersetzen", zweifaktor: code() }), { store, jetztIso: JETZT });
       expect(patchErs.status).toBe(200);
       expect((await (await rabatteBehandeln(req("/api/rabatte/vorschau", "POST", { mandantId: "m-hl06", abrechnungsMonat: "2026-12", posten }), { store, jetztIso: JETZT })).json()).endsummeEuro).toBe(90);
       expect((await (await rabatteBehandeln(req("/api/rabatte/vorschau", "POST", { mandantId: "m-hl06", abrechnungsMonat: "2027-02", posten }), { store, jetztIso: JETZT })).json()).endsummeEuro).toBe(80);
       expect((await (await rabatteBehandeln(req("/api/rabatte/vorschau", "POST", { mandantId: "m-hl06", abrechnungsMonat: "2027-04", posten }), { store, jetztIso: JETZT })).json()).endsummeEuro).toBe(100);
     } finally {
+      vi.useRealTimers();
       if (vorherDaten === undefined) delete process.env.CENTRIC_DATEN; else process.env.CENTRIC_DATEN = vorherDaten;
       if (vorherAblage === undefined) delete process.env.CENTRIC_ABLAGE; else process.env.CENTRIC_ABLAGE = vorherAblage;
       if (vorherPfeffer === undefined) delete process.env.CENTRIC_PFEFFER; else process.env.CENTRIC_PFEFFER = vorherPfeffer;

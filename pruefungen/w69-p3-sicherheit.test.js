@@ -108,7 +108,7 @@ function tiefesJson(ebenen) {
 
 describe("W69 P3 Sicherheitshärtung (4 Handler)", () => {
   beforeEach(() => {
-    mockSitzung = { rolle: "betreiber", bestand: "raum-a", personId: "bt-1", name: "Admin", demo: false, zweifaktor: true, seit: Date.now() };
+    mockSitzung = { rolle: "betreiber", bestand: "raum-a", personId: "bt-1", name: "Admin", demo: false, zweifaktor: true, seit: Date.now() }; // zeit-ok: aktuelles Re-Auth-Fenster (< 20 min) für frisch(s)
     mock2faPflicht = false;
     sitzungBeendet.mockClear();
     bremseAufrufe.length = 0;
@@ -197,7 +197,7 @@ describe("W69 P3 Sicherheitshärtung (4 Handler)", () => {
       }
 
       /* Mit bestandenem zweitem Faktor bleibt der Zugriff unter Pflicht erlaubt */
-      mockSitzung = { rolle: "betreiber", bestand: "raum-a", personId: "bt-1", name: "Admin", demo: false, zweifaktor: true, seit: Date.now() };
+      mockSitzung = { rolle: "betreiber", bestand: "raum-a", personId: "bt-1", name: "Admin", demo: false, zweifaktor: true, seit: Date.now() }; // zeit-ok: aktuelles Re-Auth-Fenster (< 20 min) für frisch(s)
       for (const h of HANDLER) {
         sitzungBeendet.mockClear();
         const res = await h.fn(req(h.pfad, { body: "{}", extraHeaders: { authorization: "Bearer test-bt-2fa" } }));

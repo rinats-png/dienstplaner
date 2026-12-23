@@ -381,13 +381,13 @@ describe("V4-03-A: Validierte Kennungen (kaufmaennischeRef, kundenId, vertragsId
     expect(dupV.status).toBe(409);
     expect(dupV.code).toBe("VERTRAGS_ID_VERGEBEN");
     expect(dupV.feld).toBe("vertragsId");
-    expect(dupV.roh).not.toContain("m1");
+    expect(dupV.roh).not.toContain("m1"); // kollision-ok: deterministische Fehlermeldung ohne Fremdmandanten-ID
 
     const dupK = await aendern(b, { aktion: "anlegen", mandantId: "m2", kundenId: "kd-1001" }, cFrei);
     expect(dupK.status).toBe(409);
     expect(dupK.code).toBe("KUNDEN_ID_VERGEBEN");
     expect(dupK.feld).toBe("kundenId");
-    expect(dupK.roh).not.toContain("m1");
+    expect(dupK.roh).not.toContain("m1"); // kollision-ok: deterministische Fehlermeldung ohne Fremdmandanten-ID
 
     // Unerlaubte Feld-/Aktionskombinationen -> 400
     expect((await aendern(b, { aktion: "wechseln", nach: "testbetrieb", am: T0, vermerk: VERMERK, kundenId: "KD-9999" }, cFrei)).status).toBe(400);

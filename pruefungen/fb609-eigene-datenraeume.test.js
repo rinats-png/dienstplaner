@@ -216,7 +216,7 @@ describe("FB6-09 Server-Durchgriff & QA-Raum-Isolation", () => {
     const btFid = BZ.betreiberZweifaktorId(btSchluessel);
     const btEin = await ZF.zweifaktorBeginnen(store(), btFid, { name: "BT" });
     const btGeheim = ZF.base32Dekodieren(btEin.geheimnis);
-    await ZF.zweifaktorBestaetigen(store(), btFid, ZF.hotp(btGeheim, ZF.schrittZu(Date.now() - 60_000)), Date.now() - 60_000);
+    await ZF.zweifaktorBestaetigen(store(), btFid, ZF.hotp(btGeheim, ZF.schrittZu(Date.now() - 60_000)), Date.now() - 60_000); // zeit-ok: aktueller TOTP-Zeitschritt (betreiberFaktorFrisch prüft gegen echte Wanduhr)
     btFreiCode = () => ZF.hotp(btGeheim, ZF.schrittZu(Date.now()));
     btFrei = (await sitzungAnlegen({ bestand: "r-betreiber-fb609", name: "BT", rolle: "betreiber", person: null, betrieb: 0, konto: btSchluessel, zweifaktor: true }, 600000)).token;
     btQa = (await sitzungAnlegen({ bestand: "qa-raum-fb609", name: "BT-QA", rolle: "betreiber", person: null, betrieb: 0, zweifaktor: true }, 600000)).token;
