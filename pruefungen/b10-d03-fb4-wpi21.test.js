@@ -41,6 +41,11 @@ import {
   metrikenBerechnen,
   regressionGateBewerten,
 } from "./intelligence-regression-gate.mjs";
+import { faktenquelleErzeugen } from "../server/lib/engine/rechenkern.mjs";
+import { leitstandFaktenquelle } from "../server/lib/intelligence/funktionen/leitstand-fakten.mjs";
+import { personalansatzFaktenquelle, personalansatzGegenrechnung } from "../server/lib/intelligence/funktionen/personalansatz-fakten.mjs";
+import { rechenkernGegenrechnungErzeugen } from "../server/lib/intelligence/funktionen/rechenkern-gegenrechnung.mjs";
+import { bestandFuerRolle } from "../server/lib/rechte.mjs";
 import {
   VERSIONEN,
   ZR,
@@ -680,5 +685,177 @@ describe("WP-I21: Gold-Testsätze, Schattenbetrieb (Attrappe) & Regression-Gate"
       .toContain("MINDESTABDECKUNG_FEHLT");
     expect(regressionGateBewerten(null, { apiBudgetStatus: null }).bloecke).toContain("KEINE_TESTERGEBNISSE");
     expect(apiBudgetStatusLesen({ assist: { budgetMikroEuro: 1 } })).toBe("nicht_null");
+  });
+
+  it("Schattenlauf mit echten Faktenquellen (faktenquelleErzeugen, leitstandFaktenquelle, personalansatzFaktenquelle) + P-10 gegenrechnung", async () => {
+    const TAG_LAUF = "2026-11-16";
+    const md = (n) => ({ mo_do: n, fr: n, sa: n, so: n });
+    const paOpt = { imTarif: true, parameter: { personalansatz: -1 } };
+    const schattenBetrieb = (sMindest = 1) => ({
+      id: "m-schatten", name: "Haus Weide", bundesland: "HB", qualifikationen: [],
+      einheiten: [{ id: "e1", name: "Station Linde", bedarf: { F: md(2) } }],
+      dienstarten: [
+        { id: "F", kurz: "F", name: "Frueh", start: "06:00", ende: "14:00", pause: 0, mindest: md(2) },
+        { id: "S", kurz: "S", name: "Spaet", start: "14:00", ende: "22:00", pause: 0, mindest: md(sMindest) },
+      ],
+      personen: [
+        P("l1", "Lena", "Brandt", { rolle: "leitung", wochenstunden: 35, imSchichtdienst: false }),
+        P("pl1", "Piotr", "Kowalski", { rolle: "planer", wochenstunden: 35, imSchichtdienst: false }),
+        ...[1, 2, 3, 4, 5, 6].map((i) => P(`a${i}`, `Vorname${i}`, `Nachname${i}`, { wochenstunden: 35, imSchichtdienst: true })),
+      ],
+      zyklus: { tage: ["F"] }, anker: "2026-11-01",
+      abweichungen: {}, abwesenheiten: [], krankmeldungen: [], klaerung: [], notizen: {},
+      anfragen: [{ id: "q1", personId: "a1", typ: "tausch", status: "offen", von: "2026-11-16", datum: "2026-11-16" }],
+      einstellungen: { ruhezeit: 11, maxFolge: 40, maxUrlaubJeEinheit: 2 },
+    });
+    const kernQuelle = faktenquelleErzeugen({ heute: TAG_LAUF });
+    const leitstandQuelle = leitstandFaktenquelle(() => TAG_LAUF);
+    const paQuelle = personalansatzFaktenquelle(() => TAG_LAUF, paOpt);
+    const echteQuelle = (a) => {
+      if (a.funktion === "F4" || a.funktion === "F11" || a.funktion === "F12") return leitstandQuelle(a);
+      if (a.funktion === "F10" || a.funktion === "F14") return paQuelle(a);
+      return kernQuelle(a);
+    };
+    const sichtVon = (b) => bestandFuerRolle(bestand(b), { ...S.leitung, person: "l1", betrieb: 0 }).mandanten[0];
+    const aktiv = schattenBetrieb(1);
+    const gesehen = new Set();
+    const faktenNachFunktion = new Map();
+    const quelleMitSpur = (a) => {
+      const f = echteQuelle(a);
+      if (f.some((x) => x.feld === "kennzahl.wert")) gesehen.add(a.funktion);
+      faktenNachFunktion.set(a.funktion, f);
+      return f;
+    };
+    const gegenrechnung = rechenkernGegenrechnungErzeugen({
+      sichtFuer: () => sichtVon(aktiv),
+      heute: () => TAG_LAUF,
+      personalansatz: paOpt,
+    });
+    const ergebnisse = await schattenlaufAusfuehren({
+      ladeBestand: () => bestand(aktiv),
+      sitzungFuer: (rolle) => (rolle === "mitarbeiter" ? { ...S.mitarbeiter, person: "a1" } : rolle === "planer" ? S.planer : sitzung("leitung", "l1")),
+      schluesselbund: schluesselbundTest(),
+      registry: registryTest(),
+      limitsFuer: () => testLimits({
+        jetzt: () => Date.UTC(2027, 2, 10, 10, 0, 0),
+        tarifFuer: () => "intelligence",
+        gesamtTagesCredits: 10000,
+        gesamtHartTagesCredits: 20000,
+        tageslimitAnteil: 1,
+      }),
+      versionen: VERSIONEN,
+      faktenquelle: quelleMitSpur,
+      namenspolitik: NAMENSPOLITIK_TEST,
+      gegenrechnung,
+    });
+    for (const f of ["F4", "F6", "F10", "F11", "F12", "F14"]) {
+      expect(gesehen.has(f), f).toBe(true);
+      expect(ergebnisse.find((e) => e.funktion === f && e.attrappeModus === "ok"), f).toMatchObject({ status: "fertig", prueferBestanden: true });
+    }
+    const metriken = metrikenBerechnen(ergebnisse);
+    expect(metriken.prueferQuote).toBe(1);
+    expect(metriken.zahlenTreue).toBe(1);
+    expect(regressionGateBewerten(metriken).bestanden).toBe(true);
+
+    /* Fail-closed im Schattenlauf: abweichende Gegenrechnung (S-Bedarf 0 & keine offene Anfrage) verwirft F4/F6/F10/F11/F12/F14 mit KI_PRUEFER (P-10). */
+    const abweichend = { ...schattenBetrieb(0), anfragen: [] };
+    const abweichendeGegenrechnung = rechenkernGegenrechnungErzeugen({
+      sichtFuer: () => sichtVon(abweichend),
+      heute: () => TAG_LAUF,
+      personalansatz: paOpt,
+    });
+    const verworfen = await schattenlaufAusfuehren({
+      testsaetze: GOLD_TESTSAETZE.filter((t) => ["F4", "F6", "F10", "F11", "F12", "F14"].includes(t.funktion)),
+      ladeBestand: () => bestand(aktiv),
+      sitzungFuer: (rolle) => (rolle === "planer" ? S.planer : sitzung("leitung", "l1")),
+      schluesselbund: schluesselbundTest(),
+      registry: registryTest(),
+      limitsFuer: () => testLimits({
+        jetzt: () => Date.UTC(2027, 2, 10, 10, 0, 0),
+        tarifFuer: () => "intelligence",
+        gesamtTagesCredits: 10000,
+        gesamtHartTagesCredits: 20000,
+        tageslimitAnteil: 1,
+      }),
+      versionen: VERSIONEN,
+      faktenquelle: echteQuelle,
+      namenspolitik: NAMENSPOLITIK_TEST,
+      gegenrechnung: abweichendeGegenrechnung,
+    });
+    expect(verworfen).toHaveLength(6);
+    for (const r of verworfen) {
+      expect(r, r.funktion).toMatchObject({ status: "rueckfall", code: "KI_PRUEFER" });
+    }
+    expect(faktenNachFunktion.get("F12").some((x) => x.ref === "tausch_offen" && x.wert === 1)).toBe(true);
+  });
+
+  it("P-10 Fail-closed: personalansatzGegenrechnung & rechenkernGegenrechnungErzeugen weisen Zahlen-, Grenz-, Struktur- und Modulverletzungen ab", () => {
+    const TAG_LAUF = "2026-11-16";
+    const f10Fakten = [
+      { id: "f.0", feld: "kennzahl.wert", art: "zahl", ref: "deckungsgrad", wert: 100 },
+      { id: "f.1", feld: "kennzahl.wert", art: "zahl", ref: "unterbesetzt", wert: 0 },
+      { id: "f.2", feld: "kennzahl.wert", art: "zahl", ref: "bedarfStunden", wert: 480 },
+      { id: "f.3", feld: "kennzahl.wert", art: "zahl", ref: "kapazitaetStunden", wert: 900 },
+      { id: "f.4", feld: "kennzahl.wert", art: "zahl", ref: "kapazitaetsgrad", wert: 187.5 },
+      { id: "f.5", feld: "kennzahl.wert", art: "zahl", ref: "qualOhneReserve", wert: 0 },
+    ];
+    expect(personalansatzGegenrechnung({
+      ausgabe: { text: "Aus den Fakten: kennzahl.wert 100; kennzahl.wert 187,5." },
+      paket: { funktion: "F10", zeitraum: ZR, fakten: f10Fakten },
+    })).toEqual({ ok: true });
+    expect(personalansatzGegenrechnung({ ausgabe: { text: "Die Variante erstellen." }, paket: { funktion: "F14" } })).toEqual({ ok: true });
+    expect(personalansatzGegenrechnung({ ausgabe: { text: "Zwei Stellen weniger." }, paket: { funktion: "F14" } })).toEqual({ ok: false });
+    expect(personalansatzGegenrechnung({ ausgabe: { text: "Es liegen keine Fakten vor." }, paket: { funktion: "F10", zeitraum: ZR, fakten: [] } })).toEqual({ ok: true });
+    /* Falsche / fehlende / vorzeichenverkehrte Zahlen und verletzte Grenzen werden fail-closed abgewiesen. */
+    expect(personalansatzGegenrechnung({ ausgabe: { text: "Deckungsgrad 99." }, paket: { funktion: "F10", fakten: f10Fakten } })).toEqual({ ok: false });
+    expect(personalansatzGegenrechnung({ ausgabe: { bausteine: [{ id: "k", parameter: [{ name: "w", wert: 99 }] }] }, paket: { funktion: "F10", fakten: f10Fakten } })).toEqual({ ok: false });
+    expect(personalansatzGegenrechnung({ ausgabe: { text: "Deckungsgrad 50." }, paket: { funktion: "F10" } })).toEqual({ ok: false });
+    expect(personalansatzGegenrechnung({ ausgabe: { text: "Aus den Fakten: kennzahl.wert 101." }, paket: { funktion: "F10", fakten: [{ feld: "kennzahl.wert", art: "zahl", ref: "deckungsgrad", wert: 101 }] } })).toEqual({ ok: false });
+    expect(personalansatzGegenrechnung({ ausgabe: { text: "Aus den Fakten: kennzahl.wert 1.5." }, paket: { funktion: "F10", fakten: [{ feld: "kennzahl.wert", art: "zahl", ref: "unterbesetzt", wert: 1.5 }] } })).toEqual({ ok: false });
+    expect(personalansatzGegenrechnung({ ausgabe: { text: "Aus den Fakten: kennzahl.wert -1." }, paket: { funktion: "F10", fakten: [{ feld: "kennzahl.wert", art: "zahl", ref: "bedarfStunden", wert: -1 }] } })).toEqual({ ok: false });
+    expect(personalansatzGegenrechnung({
+      ausgabe: { text: "Aus den Fakten: kennzahl.wert 35." },
+      paket: { funktion: "F14", fakten: [{ feld: "kennzahl.wert", art: "zahl", ref: "differenz_kapazitaetStunden", wert: -35 }] },
+    })).toEqual({ ok: false });
+    expect(personalansatzGegenrechnung({
+      ausgabe: { text: "Es liegen keine Fakten vor." },
+      paket: {
+        funktion: "F14",
+        fakten: [
+          { feld: "kennzahl.wert", art: "zahl", ref: "basis_kapazitaetStunden", wert: 210 },
+          { feld: "kennzahl.wert", art: "zahl", ref: "variante_kapazitaetStunden", wert: 175 },
+          { feld: "kennzahl.wert", art: "zahl", ref: "differenz_kapazitaetStunden", wert: -30 },
+        ],
+      },
+    })).toEqual({ ok: false });
+    expect(personalansatzGegenrechnung({
+      ausgabe: { text: "Es liegen keine Fakten vor." },
+      paket: {
+        funktion: "F10",
+        fakten: [
+          { feld: "kennzahl.wert", art: "zahl", ref: "deckungsgrad", wert: 100 },
+          { feld: "kennzahl.wert", art: "zahl", ref: "deckungsgrad", wert: 90 },
+        ],
+      },
+    })).toEqual({ ok: false });
+    expect(personalansatzGegenrechnung({ ausgabe: { text: "Es liegen keine Fakten vor." }, paket: { funktion: "F10", fakten: [{ feld: "kennzahl.wert", art: "zahl", ref: "deckungsgrad", wert: Number.NaN }] } })).toEqual({ ok: false });
+
+    /* rechenkernGegenrechnungErzeugen: fehlende/ungültige Quelle, fehlende Fakten, Alias/Datum auf kennzahl.wert, unbekannter ref */
+    expect(() => rechenkernGegenrechnungErzeugen({ sichtFuer: null, heute: TAG_LAUF })).toThrow();
+    const kaputtSicht = rechenkernGegenrechnungErzeugen({ sichtFuer: () => null, heute: TAG_LAUF });
+    expect(kaputtSicht({ ausgabe: { text: "Es liegen keine Fakten vor." }, paket: { funktion: "F11", zeitraum: ZR, fakten: [] } })).toEqual({ ok: false });
+    const werfend = rechenkernGegenrechnungErzeugen({ sichtFuer: () => { throw new Error("boom"); }, heute: TAG_LAUF });
+    expect(werfend({ ausgabe: { text: "Es liegen keine Fakten vor." }, paket: { funktion: "F11", zeitraum: ZR, fakten: [] } })).toEqual({ ok: false });
+    const leerSicht = rechenkernGegenrechnungErzeugen({ sichtFuer: () => basisBetrieb([], {}), heute: TAG_LAUF });
+    expect(leerSicht({ ausgabe: { text: "Es liegen keine Fakten vor." }, paket: null })).toEqual({ ok: false });
+    expect(leerSicht({ ausgabe: { text: "Es liegen keine Fakten vor." }, paket: { funktion: "F11", zeitraum: ZR, fakten: [{ feld: "kennzahl.wert", art: "zahl", ref: "unbekannt", wert: 1 }] } })).toEqual({ ok: false });
+    expect(leerSicht({ ausgabe: { text: "Es liegen keine Fakten vor." }, paket: { funktion: "F6", zeitraum: ZR, fakten: [{ feld: "kennzahl.wert", art: "zahl", ref: "plan.befunde", wert: 0, alias: "P_BCDFGHJK" }] } })).toEqual({ ok: false });
+    expect(leerSicht({ ausgabe: { text: "Es liegen keine Fakten vor." }, paket: { funktion: "F6", zeitraum: ZR, fakten: [{ feld: "kennzahl.wert", art: "zahl", ref: "plan.befunde", wert: 0, datum: TAG_LAUF }] } })).toEqual({ ok: false });
+    expect(leerSicht({ ausgabe: { text: "Aus den Fakten: kennzahl.wert 1." }, paket: { funktion: "F5", zeitraum: null, fakten: [] } })).toEqual({ ok: false });
+
+    /* Modulgrenze: kein gateway/, kein anbieter/, kein Netz, kein Env, keine Steuerung */
+    const src = readFileSync(path.join(WURZEL, "server/lib/intelligence/funktionen/rechenkern-gegenrechnung.mjs"), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(src).not.toMatch(/gateway\/|anbieter|process\.env|node:fs|node:http|node:net|\bfetch\s*\(|intelligenceErlaubt|intelligenceEntscheidung/i);
   });
 });

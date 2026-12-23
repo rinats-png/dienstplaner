@@ -1,0 +1,151 @@
+/* ==========================================================================
+   INTELLIGENCE — P-10 GEGENRECHNUNG FÜR UNPERSÖNLICHE KENNZAHLEN (WP-I12 / WP-I21)
+
+   Reines Modul außerhalb von gateway/: keine Importe aus gateway/ oder anbieter/,
+   kein Netz, kein Dateizugriff, keine Umgebungsvariable. Bildet `gegenrechnungErzeugen`
+   (engine/rechenkern.mjs) auf unpersönliche `kennzahl.wert`-Fakten (plan.*, F4, F10,
+   F11, F12, F14) sowie aliasfreie Prüfzahlen ab — strikt fail closed bei fehlenden,
+   ungültigen, widersprüchlichen oder abweichenden Fakten und Zahlen.
+   ========================================================================== */
+import { gegenrechnungErzeugen, KENNZAHLEN } from "../../engine/rechenkern.mjs";
+import { leitstandFaktenquelle } from "./leitstand-fakten.mjs";
+import { personalansatzFaktenquelle, personalansatzGegenrechnung, ausgabeZahlenInMenge } from "./personalansatz-fakten.mjs";
+
+const LEITSTAND_FUNKTIONEN = new Set(["F4", "F11", "F12"]);
+const PERSONALANSATZ_FUNKTIONEN = new Set(["F10", "F14"]);
+const KENNZAHL_FUNKTIONEN = new Set([...LEITSTAND_FUNKTIONEN, ...PERSONALANSATZ_FUNKTIONEN]);
+const STRENGE_AUSGABE_ZAHLEN = new Set([...KENNZAHL_FUNKTIONEN, "F6"]);
+const WERT_BETRAG_MAX = 1_000_000;
+const TAG = /^\d{4}-\d{2}-\d{2}$/;
+
+const istObj = (w) => !!w && typeof w === "object" && !Array.isArray(w);
+const normNull = (n) => (Object.is(n, -0) ? 0 : n);
+const istDatum = (s) => typeof s === "string" && TAG.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
+  && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+const istZeitraum = (z) => istObj(z) && istDatum(z.von) && istDatum(z.bis) && z.bis >= z.von;
+
+/**
+ * Validiert und indexiert unpersönliche `kennzahl.wert`-Fakten nach `ref`.
+ * @param {any} liste
+ * @returns {Map<string, number> | null}
+ */
+function kennzahlMap(liste) {
+  if (!Array.isArray(liste)) return null;
+  /** @type {Map<string, number>} */
+  const map = new Map();
+  for (const f of liste) {
+    if (!istObj(f) || f.feld !== "kennzahl.wert") return null;
+    if (f.art !== undefined && f.art !== "zahl") return null;
+    if (f.alias !== undefined || f.person !== undefined || f.datum !== undefined || f.bezugAlias !== undefined) return null;
+    if (typeof f.ref !== "string" || f.ref.length === 0) return null;
+    if (typeof f.wert !== "number" || !Number.isFinite(f.wert) || Math.abs(f.wert) > WERT_BETRAG_MAX) return null;
+    if (map.has(f.ref)) return null;
+    map.set(f.ref, normNull(f.wert));
+  }
+  return map;
+}
+
+/** @param {Map<string, number>} a @param {Map<string, number>} b */
+function mapsGleich(a, b) {
+  if (a.size !== b.size) return false;
+  for (const [k, v] of a) if (!b.has(k) || !Object.is(b.get(k), v)) return false;
+  return true;
+}
+
+const wertVon = (x, a) => (typeof x === "function" ? x(a) : x);
+
+/**
+ * Erzeugt einen synchronen P-10-Gegenrechnungshaken (`{ ausgabe, paket } => { ok }`).
+ * `sichtFuer` liefert die Rollensicht des Betriebs; `heute` das Tagesdatum (JJJJ-MM-TT).
+ * @param {{
+ *   sichtFuer: (a: { ausgabe: any, paket: any }) => any,
+ *   heute: string | (() => string),
+ *   merkmale?: string[] | ((a: { ausgabe: any, paket: any }) => string[]),
+ *   ausfaelle?: any[] | ((a: { ausgabe: any, paket: any }) => any[]),
+ *   vergleich?: any | ((a: { ausgabe: any, paket: any }) => any),
+ *   personalansatz?: { parameter?: any, imTarif?: boolean } | ((a: { ausgabe: any, paket: any }) => { parameter?: any, imTarif?: boolean }),
+ * }} o
+ */
+export function rechenkernGegenrechnungErzeugen(o) {
+  if (!istObj(o) || typeof o.sichtFuer !== "function" || !(typeof o.heute === "function" || istDatum(o.heute))) {
+    throw new TypeError("Optionen für Gegenrechnung ungültig.");
+  }
+  const tagLesen = () => (typeof o.heute === "function" ? o.heute() : o.heute);
+
+  return (a) => {
+    try {
+      if (!istObj(a) || !istObj(a.ausgabe) || !istObj(a.paket)) return { ok: false };
+      const { ausgabe, paket } = a;
+      if (typeof paket.funktion !== "string" || !Array.isArray(paket.fakten)) return { ok: false };
+      const funktion = paket.funktion;
+      const zeitraum = paket.zeitraum;
+
+      const roheKennzahlen = [];
+      for (const f of paket.fakten) {
+        if (!istObj(f)) return { ok: false };
+        if (f.feld === "kennzahl.wert") roheKennzahlen.push(f);
+      }
+      const alleKennzahlen = kennzahlMap(roheKennzahlen);
+      if (!alleKennzahlen) return { ok: false };
+
+      const planFakten = [];
+      const domainFakten = [];
+      for (const [ref, wert] of alleKennzahlen) {
+        const eintrag = { feld: "kennzahl.wert", ref, wert };
+        if (Object.hasOwn(KENNZAHLEN, ref)) planFakten.push(eintrag);
+        else domainFakten.push(eintrag);
+      }
+
+      if (zeitraum === null) {
+        if (planFakten.length > 0 || domainFakten.length > 0) return { ok: false };
+        return { ok: ausgabeZahlenInMenge(ausgabe, new Set()) };
+      }
+      if (!istZeitraum(zeitraum)) return { ok: false };
+      const tag = tagLesen();
+      if (!istDatum(tag)) return { ok: false };
+
+      if (PERSONALANSATZ_FUNKTIONEN.has(funktion) && personalansatzGegenrechnung({ ausgabe, paket }).ok !== true) {
+        return { ok: false };
+      }
+
+      const brauchtSicht = planFakten.length > 0 || domainFakten.length > 0 || KENNZAHL_FUNKTIONEN.has(funktion);
+      if (!brauchtSicht) return { ok: true };
+      const sicht = o.sichtFuer(a);
+      if (!istObj(sicht)) return { ok: false };
+
+      if (planFakten.length > 0) {
+        const merkmale = wertVon(o.merkmale, a);
+        const ausfaelle = wertVon(o.ausfaelle, a);
+        const vergleich = wertVon(o.vergleich, a);
+        const optionen = {
+          zeitraum,
+          heute: tag,
+          ...(merkmale !== undefined ? { merkmale } : {}),
+          ...(ausfaelle !== undefined ? { ausfaelle } : {}),
+          ...(vergleich !== undefined ? { vergleich } : {}),
+        };
+        const kernPruefer = gegenrechnungErzeugen(() => ({ sicht, fakten: planFakten, optionen }));
+        if (kernPruefer(a).ok !== true) return { ok: false };
+      }
+
+      if (LEITSTAND_FUNKTIONEN.has(funktion) && (domainFakten.length > 0 || planFakten.length === 0)) {
+        const soll = kennzahlMap(leitstandFaktenquelle(() => tag)({ funktion, sicht, zeitraum }));
+        const ist = kennzahlMap(domainFakten);
+        if (!soll || !ist || !mapsGleich(soll, ist)) return { ok: false };
+      } else if (PERSONALANSATZ_FUNKTIONEN.has(funktion) && (domainFakten.length > 0 || planFakten.length === 0)) {
+        const paOpt = wertVon(o.personalansatz, a) || {};
+        const soll = kennzahlMap(personalansatzFaktenquelle(() => tag, paOpt)({ funktion, sicht, zeitraum }));
+        const ist = kennzahlMap(domainFakten);
+        if (!soll || !ist || !mapsGleich(soll, ist)) return { ok: false };
+      } else if (domainFakten.length > 0) {
+        return { ok: false };
+      }
+
+      if (STRENGE_AUSGABE_ZAHLEN.has(funktion)) {
+        const erlaubteWerte = new Set(alleKennzahlen.values());
+        if (!ausgabeZahlenInMenge(ausgabe, erlaubteWerte)) return { ok: false };
+      }
+      return { ok: true };
+    } catch { return { ok: false }; }
+  };
+}

@@ -79,7 +79,7 @@ const p90 = (werte) => {
 
 /**
  * Führt den Gold-Testsatz im Schattenbetrieb gegen die Attrappe aus (0 bezahlte Aufrufe).
- * Der Aufrufer stellt Test-Fixtures (`ladeBestand`, `sitzungFuer`, `schluesselbund`, `registry`, `limits`, `versionen`, `faktenquelle`, `namenspolitik`) bereit.
+ * Der Aufrufer stellt Test-Fixtures (`ladeBestand`, `sitzungFuer`, `schluesselbund`, `registry`, `limits`, `versionen`, `faktenquelle`, `namenspolitik`, optional `gegenrechnung`) bereit.
  */
 export async function schattenlaufAusfuehren(o) {
   const testsaetze = Array.isArray(o.testsaetze) ? o.testsaetze : GOLD_TESTSAETZE;
@@ -108,6 +108,7 @@ export async function schattenlaufAusfuehren(o) {
       funktionenFreigegeben: o.funktionenFreigegeben || [...funktionenListe, "F7A"],
       faktenquelle: o.faktenquelle,
       namenspolitik: o.namenspolitik,
+      ...(o.gegenrechnung !== undefined ? { gegenrechnung: o.gegenrechnung } : {}),
       zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0 },
       schlafen: () => Promise.resolve(),
       zufallId: () => `Wpi21Schatten${String(++seq).padStart(6, "0")}`,
