@@ -540,4 +540,42 @@ describe("W13 § 20 WR-4: Zweitfreigabe Betreiber-Wiederherstellung", () => {
       await rm(sepVerz, { recursive: true, force: true });
     }
   });
+
+  it("reicht EpochenFehler (z. B. überlappendes CENTRIC_ZUSTAND) fail-closed mit sicherer Ursache weiter ohne Pfade oder Geheimnisse zu leaken", async () => {
+    const vorherZustand = process.env.CENTRIC_ZUSTAND;
+    const ueberlappend = path.join(wurzel, "zustand-innen");
+    process.env.CENTRIC_ZUSTAND = ueberlappend;
+    try {
+      const lesen = await WR4.wr4BuchLesen();
+      expect(lesen.ok).toBe(false);
+      expect(lesen.grund).toContain("CENTRIC_ZUSTAND liegt in der Ablage");
+      expect(lesen.grund).not.toBe("WR-4-Vorgangsbuch ist nicht lesbar.");
+      expect(lesen.grund).not.toContain(wurzel);
+      expect(lesen.grund).not.toContain(ueberlappend);
+      expect(lesen.grund).not.toContain(PFEFFER);
+
+      const schreiben = await WR4.wr4BuchSchreiben({ zeitMs: T0, ereignis: "probe" });
+      expect(schreiben.ok).toBe(false);
+      expect(schreiben.grund).toContain("CENTRIC_ZUSTAND liegt in der Ablage");
+      expect(schreiben.grund).not.toContain(wurzel);
+      expect(schreiben.grund).not.toContain(ueberlappend);
+      expect(schreiben.grund).not.toContain(PFEFFER);
+
+      const vormerk = await WR4.wr4FreigabePruefenUndVormerken({
+        store,
+        fallId: "W-AAAAAAAAAAAAAAAA",
+        token: "tok-probe",
+        traeger: { id: "t-ep", personId: "op-ep", zugangKennung: "op-ep-z", faktorKennung: "op-ep-f" },
+        ms: T0 + 10_000,
+        env: envAn(),
+      });
+      expect(vormerk.ok).toBe(false);
+      expect(vormerk.grund).toContain("CENTRIC_ZUSTAND liegt in der Ablage");
+      expect(vormerk.grund).not.toContain(wurzel);
+      expect(vormerk.grund).not.toContain(ueberlappend);
+      expect(vormerk.grund).not.toContain(PFEFFER);
+    } finally {
+      process.env.CENTRIC_ZUSTAND = vorherZustand;
+    }
+  });
 });

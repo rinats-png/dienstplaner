@@ -38,7 +38,30 @@ describe("W217 Auswertung (ohne Messung)", () => {
     const md = L.berichtMarkdown(e);
     expect(md).toMatch(/kein Produktionsnachweis/);
     expect(md).toMatch(/Teil-PUT 429/);
+    expect(md).toMatch(/inkrementell: false/);
     expect(L.KENNZEICHNUNG).toMatch(/kein Produktionsnachweis/);
+  });
+  it("R8 --inkrementell: Default bleibt false, Flag aktiviert, Env wirkt nur bei genau true, Bericht weist inkrementell aus, Env wird wiederhergestellt", async () => {
+    expect(L.parameterAusArgs(["--aus", "/tmp/x"], {}).inkrementell).toBe(false);
+    expect(L.parameterAusArgs(["--aus", "/tmp/x", "--inkrementell"], {}).inkrementell).toBe(true);
+    expect(L.parameterAusArgs(["--aus", "/tmp/x"], { CENTRIC_TEILPUT_INKREMENTELL: "true" }).inkrementell).toBe(true);
+    expect(L.parameterAusArgs(["--aus", "/tmp/x"], { CENTRIC_TEILPUT_INKREMENTELL: "an" }).inkrementell).toBe(false);
+    const basis = { schema: L.SCHEMA, kennzeichnung: L.KENNZEICHNUNG, erzeugtAm: "2026-12-23T18:00:00Z", umgebung: L.umgebung(), seed: 1, laufenderMonat: "2026-11",
+      parameter: { durchlaeufe: 1, wiederholungen: 3, bTaktMs: 1000, inkrementell: true }, inkrementell: true, zellen: [] };
+    expect(L.berichtMarkdown(basis)).toMatch(/inkrementell: true/);
+    expect(L.berichtMarkdown({ ...basis, inkrementell: false, parameter: { ...basis.parameter, inkrementell: false } })).toMatch(/inkrementell: false/);
+    const vorher = process.env.CENTRIC_TEILPUT_INKREMENTELL;
+    try {
+      delete process.env.CENTRIC_TEILPUT_INKREMENTELL;
+      await expect(M.teilputMessen(20, 12, { bremsen: "irgendwas", inkrementell: true, ohneAbschluss: true })).rejects.toThrow(/unbekannter Wert/);
+      expect(process.env.CENTRIC_TEILPUT_INKREMENTELL).toBeUndefined();
+      process.env.CENTRIC_TEILPUT_INKREMENTELL = "true";
+      await expect(M.teilputMessen(20, 12, { bremsen: "irgendwas", inkrementell: false, ohneAbschluss: true })).rejects.toThrow(/unbekannter Wert/);
+      expect(process.env.CENTRIC_TEILPUT_INKREMENTELL).toBe("true");
+    } finally {
+      if (vorher === undefined) delete process.env.CENTRIC_TEILPUT_INKREMENTELL;
+      else process.env.CENTRIC_TEILPUT_INKREMENTELL = vorher;
+    }
   });
 });
 

@@ -78,7 +78,7 @@ import { kapselnFuerPrompt } from "../kapsel.mjs";
 import { rueckuebersetzen, betriebIndexAusSitzung } from "../alias.mjs";
 import { anbieterPruefen, aufrufen, AnbieterFehler, alsAnbieterFehler } from "./anbieter.mjs";
 import { gatewayAn, SCHALTER_AUS } from "./schalter.mjs";
-import { Limits, eingabeTokenObergrenze } from "./limits.mjs";
+import { Limits, eingabeTokenObergrenze, funktionsTokenLimit } from "./limits.mjs";
 import { betriebKennung } from "./audit.mjs";
 import { ausgabePruefen } from "./pruefer.mjs";
 import { stufenKette } from "./router.mjs";
@@ -277,7 +277,12 @@ export function erzeugeGateway(o) {
       abgelehnt(sitzung, anfrage.funktion, "KI_FUNKTION", "namenspolitik");
       throw new KiFehler("KI_FUNKTION", "Diese Funktion ist nicht freigeschaltet.");
     }
-    return { eintrag, kette };
+    const fLimit = funktionsTokenLimit(anfrage.funktion);
+    if (!fLimit) {
+      abgelehnt(sitzung, anfrage.funktion, "KI_FUNKTION", "token_limit");
+      throw new KiFehler("KI_FUNKTION", "Diese Funktion ist nicht freigeschaltet.");
+    }
+    return { eintrag, kette, fLimit };
   }
 
   /** Credits der Startstufe und Freigabe (G23). Wirft KI_BESTAETIGUNG, wenn die Freigabe fehlt oder zu klein ist. */
@@ -297,7 +302,7 @@ export function erzeugeGateway(o) {
 
   async function ausfuehren(sitzung, anfrage) {
     const t0 = jetzt();
-    const { eintrag, kette: volleKette } = vorpruefen(sitzung, anfrage);
+    const { eintrag, kette: volleKette, fLimit } = vorpruefen(sitzung, anfrage);
     const { start: startCredits, kette } = creditsPlanen(sitzung, anfrage, volleKette);
 
     const idemKey = typeof anfrage.idempotenz === "string"
@@ -316,7 +321,7 @@ export function erzeugeGateway(o) {
       return laufendeIdempotenz.get(idemKey);
     }
 
-    const lauf = ausfuehrenIntern(sitzung, anfrage, t0, eintrag, startCredits, kette);
+    const lauf = ausfuehrenIntern(sitzung, anfrage, t0, eintrag, startCredits, kette, fLimit);
     if (idemKey && laufendeIdempotenz.size < 5000) {
       laufendeIdempotenz.set(idemKey, lauf);
       const aufraeumen = () => { laufendeIdempotenz.delete(idemKey); };
@@ -325,7 +330,7 @@ export function erzeugeGateway(o) {
     return lauf;
   }
 
-  async function ausfuehrenIntern(sitzung, anfrage, t0, eintrag, startCredits, kette) {
+  async function ausfuehrenIntern(sitzung, anfrage, t0, eintrag, startCredits, kette, fLimit) {
 
     /* 5 — Pausierung (Betriebsrat-Frage, Mitbestimmung): Haken für WP-I16, Vorgabe: gesperrt. */
     const betriebPruefen = async () => {
@@ -368,6 +373,13 @@ export function erzeugeGateway(o) {
     try { await klarnamenPruefen(); } catch (e) { abgelehnt(sitzung, anfrage.funktion, "KI_PAUSIERT", "klarnamen_pause"); throw e; }
 
     /* 6 — Limits (reservieren, bevor Daten gelesen werden). Alles, was werfen kann, vorher (G7). */
+    if (anfrage.eingabe !== undefined && eingabeTokenObergrenze(anfrage.eingabe) > fLimit.maxEingabeTokens) {
+      abgelehnt(sitzung, anfrage.funktion, "KI_GROESSE", "eingabe_zu_gross");
+      throw new GatewayFehler("KI_GROESSE", "Limit erreicht.");
+    }
+    const effektiveAusgabeTokenMax = Number.isSafeInteger(ausgabeTokenMax) && ausgabeTokenMax > 0
+      ? Math.min(ausgabeTokenMax, fLimit.maxAusgabeTokens)
+      : fLimit.maxAusgabeTokens;
     const auftragId = zufallId();
     const betriebId = betriebKennung(sitzung.bestand, String(sitzung.betrieb ?? ""));
     const betriebKey = `${sitzung.bestand}|${String(sitzung.betrieb ?? "")}`;
@@ -409,6 +421,11 @@ export function erzeugeGateway(o) {
       /* 8 — Größe: Kontingent auf die wirkliche Klasse anheben. */
       /* L-30b: echte Obergrenze (UTF-8-Bytes des Pakets samt Fremdtext + fester Zuschlag für System/Schema), keine Schätzung. */
       const tokens = eingabeTokenObergrenze(paket);
+      if (tokens > fLimit.maxEingabeTokens) {
+        gemeldet = true;
+        abgelehnt(sitzung, anfrage.funktion, "KI_GROESSE", "eingabe_zu_gross");
+        throw new GatewayFehler("KI_GROESSE", "Limit erreicht.");
+      }
       const erw = limits.erweitern(beleg, tokens);
       if (!erw.ok) {
         gemeldet = true;
@@ -504,7 +521,7 @@ export function erzeugeGateway(o) {
           break;
         }
         const eingabe = { funktion: anfrage.funktion, stufe, schemaVersion: SCHEMA_VERSION, paket,
-          fremdtext: kapsel ? { trenner: kapsel.trenner, text: kapsel.text } : null, modellKennung, maxAusgabeTokens: ausgabeTokenMax };
+          fremdtext: kapsel ? { trenner: kapsel.trenner, text: kapsel.text } : null, modellKennung, maxAusgabeTokens: effektiveAusgabeTokenMax };
         let antwort;
         let versucheStufe = 0;
         try {
@@ -546,7 +563,7 @@ export function erzeugeGateway(o) {
         }
         /* I15: zu lange Ausgabe wird nie gekürzt oder teilweise ausgegeben — verworfen, Rückfall. Unbekannte Nutzung (null):
            der Adapter-Rahmen (anbieter.mjs) prüft dann die Antwortlänge nach; die harten Größengrenzen des Prüfers gelten trotzdem. */
-        if (Number.isFinite(tokensAus) && tokensAus > ausgabeTokenMax) {
+        if (Number.isFinite(tokensAus) && tokensAus > effektiveAusgabeTokenMax) {
           audit.melden({ art: "ki.stufe", funktion: anfrage.funktion, auftrag: auftragId, stufe, ergebnis: "KI_GROESSE",
             dauerMs: Math.max(0, jetzt() - sStart), versuche: antwort.versuche });
           letzterCode = "KI_GROESSE";

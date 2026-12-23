@@ -21,7 +21,7 @@
                                                           W122 (WP-48.9): je Zelle Teil-PUT mit p95 und Abschluss,
                                                           bewertet nach Abschnitt 4.4 (ABNAHME_ZIELE), JSON je Zeile
      node werkzeug/wp48-messung.mjs --teilput|--abnahme [--b-modus dauer|oberflaeche] [--b-takt <ms>]
-                                                          [--bremsen an|ohne-lesen|ohne-schreiben|ohne-alle]
+                                                          [--bremsen an|ohne-lesen|ohne-schreiben|ohne-alle] [--inkrementell]
                                                           W217: Nebenbetrieb B ununterbrochen oder auf Oberflächenrate; Lese-/
                                                           Schreibbremse des Produkts für den Messlauf aus; Fehlerstatus und
                                                           Antwortkörper von B (bFehlerStatus, bFehlerProben)
@@ -474,15 +474,19 @@ export async function teilputMessen(n, anzahlMonate, o = {}) {
   const { AsyncLocalStorage } = await import("node:async_hooks");
   const wurzel = await mkdtemp(path.join(tmpdir(), "wp48-teilput-"));
   const schalterAlt = process.env.CENTRIC_TEILSPEICHERUNG;
+  const inkrAlt = process.env.CENTRIC_TEILPUT_INKREMENTELL;
   process.env.CENTRIC_DATEN = wurzel;
   process.env.CENTRIC_ABLAGE = "dateien";
   process.env.CENTRIC_PFEFFER = process.env.CENTRIC_PFEFFER || "pfeffer-nur-zum-pruefen-messung-0123456789";
   process.env.CENTRIC_TEILSPEICHERUNG = "true";
+  if (o.inkrementell === true) process.env.CENTRIC_TEILPUT_INKREMENTELL = "true";
+  else if (o.inkrementell === false) delete process.env.CENTRIC_TEILPUT_INKREMENTELL;
+  const inkrementell = process.env.CENTRIC_TEILPUT_INKREMENTELL === "true";
   const marken = new AsyncLocalStorage();
   globalThis.__wp48Marke = (name) => { const st = marken.getStore(); if (st) st.push([name, performance.now()]); };
   const logAlt = console.log; const warnAlt = console.warn;
   console.log = () => {}; console.warn = () => {};
-  const aus = { personen: n, monate: anzahlMonate, bModus: o.bModus || "dauer", bremsen: o.bremsen || "an" };
+  const aus = { personen: n, monate: anzahlMonate, bModus: o.bModus || "dauer", bremsen: o.bremsen || "an", inkrementell };
   const wiederholungen = o.wiederholungen || 3;
   const bTaktMs = o.bModus === "oberflaeche" ? (o.bTaktMs || 1000) : 0;
   const grenzenAlt = new Map();
@@ -662,6 +666,7 @@ export async function teilputMessen(n, anzahlMonate, o = {}) {
   } finally {
     if (grenzen) for (const [art, g] of grenzenAlt) grenzen[art] = g;
     if (schalterAlt === undefined) delete process.env.CENTRIC_TEILSPEICHERUNG; else process.env.CENTRIC_TEILSPEICHERUNG = schalterAlt;
+    if (inkrAlt === undefined) delete process.env.CENTRIC_TEILPUT_INKREMENTELL; else process.env.CENTRIC_TEILPUT_INKREMENTELL = inkrAlt;
     delete globalThis.__wp48Marke;
     console.log = logAlt; console.warn = warnAlt;
     await rm(wurzel, { recursive: true, force: true }).catch(() => {});
@@ -1113,7 +1118,8 @@ async function main() {
   const monate = wert("--monate") ? [wert("--monate")] : [12, 24, 36];
   const text = (n) => { const i = arg.indexOf(n); return i >= 0 ? arg[i + 1] : undefined; };
   /* W217: Nebenbetrieb B und Bremsen (nur --teilput und --abnahme). */
-  const bOpt = { bModus: text("--b-modus"), bTaktMs: wert("--b-takt") || undefined, bremsen: text("--bremsen") };
+  const bOpt = { bModus: text("--b-modus"), bTaktMs: wert("--b-takt") || undefined, bremsen: text("--bremsen"),
+    ...(arg.includes("--inkrementell") ? { inkrementell: true } : {}) };
   if (arg.includes("--server")) {
     if (wert("--heap")) MESS_HEAP_MB = Number(wert("--heap"));
     MESS_NEUSTART = arg.includes("--neustart");

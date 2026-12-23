@@ -30,7 +30,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir, open, readFile } from "node:fs/promises";
 import path from "node:path";
-import { zustandsVerzeichnis } from "./schluesselepoche.mjs";
+import { EpochenFehler, zustandsVerzeichnis } from "./schluesselepoche.mjs";
 import { vorgang } from "./schreibhalt.mjs";
 import { faktorEpoche, WIEDERHERSTELLUNG_ALPHABET } from "./zweifaktor.mjs";
 
@@ -145,6 +145,9 @@ const buchSchluessel = () =>
 const buchSiegel = (rest) =>
   createHmac("sha256", buchSchluessel()).update(JSON.stringify(rest)).digest("hex");
 
+const epochenFehlerGrund = (e) =>
+  textKurz(e && e.message, 120) || "Zustandsverzeichnis ist ungültig.";
+
 async function buchVerzeichnis(verz) {
   return verz || zustandsVerzeichnis();
 }
@@ -155,6 +158,7 @@ async function wr4BuchLesenIntern({ verz = undefined } = {}) {
     const d = await buchVerzeichnis(verz);
     roh = await readFile(path.join(d, WR4_VORGANGSBUCH), "utf8");
   } catch (e) {
+    if (e instanceof EpochenFehler) return { ok: false, grund: epochenFehlerGrund(e) };
     if (/** @type {any} */ (e).code === "ENOENT") return { ok: true, eintraege: [] };
     return { ok: false, grund: "WR-4-Vorgangsbuch ist nicht lesbar." };
   }
@@ -192,7 +196,13 @@ export function wr4BuchLesen({ verz = undefined } = {}) {
 }
 
 async function wr4BuchSchreibenIntern(eintrag, { verz = undefined } = {}) {
-  const d = await buchVerzeichnis(verz);
+  let d;
+  try {
+    d = await buchVerzeichnis(verz);
+  } catch (e) {
+    if (e instanceof EpochenFehler) return { ok: false, grund: epochenFehlerGrund(e) };
+    return { ok: false, grund: "WR-4-Vorgangsbuch ist nicht schreibbar." };
+  }
   const lesen = await wr4BuchLesenIntern({ verz: d });
   if (!lesen.ok) return { ok: false, grund: lesen.grund };
   const bisher = lesen.eintraege;
