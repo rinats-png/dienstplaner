@@ -9,9 +9,8 @@
         -> preisCacheAusStoreLaden vor synchronem rechte.mjs:zusammenfuehren
         (preisfelderNeu, tarifPutPruefen, buchungPreisversionPruefen)
 
-   Hinweis zu betreiberFaktorFrisch auf POST /api/preisversion: bewusst nicht
-   geändert (bestehender API-/UI-Vertrag, siehe preise-wechselweg.test.js,
-   w59-preisversion-buchung.test.js, fb610-preisversion-lohnstandard.test.js).
+   Hinweis zu betreiberFaktorFrisch auf POST /api/preisversion: durch C09 jetzt
+   ebenfalls fail-closed mit frischem TOTP-Code im Rumpf abgesichert.
 
    Rein synthetische Testdaten, Wegwerfablage, echter Cold-Start per
    vi.resetModules() ohne direkten Aufruf von preisCacheAktualisieren().
@@ -187,10 +186,16 @@ describe("EGM P1 — Cold-Start-Preiscache auf Live-Routen", { timeout: 120000 }
     }, { durch: "Pruefung" });
     const b = await betreiberMitFaktor(RAUM);
 
-    // Bewahrt bestehenden Vertrag: kein frischer TOTP-Code im Rumpf nötig.
-    const r = await anfrage("/api/preisversion", {
+    // C09: Ohne frischen TOTP-Code im Rumpf fail-closed abgewiesen (401).
+    const ohneCode = await anfrage("/api/preisversion", {
       token: b.token,
       rumpf: { mandantId: "m1", von: "Leitung Haus (synthetisch)" },
+    });
+    expect(ohneCode.status, ohneCode.roh).toBe(401);
+
+    const r = await anfrage("/api/preisversion", {
+      token: b.token,
+      rumpf: { mandantId: "m1", von: "Leitung Haus (synthetisch)", zweifaktor: b.code() },
     });
     expect(r.status, r.roh).toBe(200);
     expect(r.preisversion).toBe(DYN_ID);

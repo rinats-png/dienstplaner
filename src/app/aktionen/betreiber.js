@@ -87,8 +87,12 @@ export function aktionenBetreiber(k) {
         return d;
       },
       /* FB6-10: Preisversion über POST /api/preisversion wechseln; keine lokale Vorab-Änderung (fail-closed). */
-      preisversionWechseln: async (id, von) => {
-        const d = await SP.preisversionWechseln({ mandantId: id, von });
+      preisversionWechseln: async (id, von, zweifaktor) => {
+        const d = await SP.preisversionWechseln({
+          mandantId: id,
+          von,
+          ...(typeof zweifaktor === "string" && zweifaktor.trim() ? { zweifaktor: zweifaktor.trim() } : {}),
+        });
         const spiegeln = (s) => ({ ...s, mandanten: s.mandanten.map((x) => (x.id === id
           ? { ...x, preisversion: d.preisversion, preisversionZustimmungen: d.preisversionZustimmungen } : x)) });
         let nachgeladen = true;

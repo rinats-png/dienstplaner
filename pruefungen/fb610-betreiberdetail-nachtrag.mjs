@@ -6,29 +6,40 @@
    Kein Radius-Literal, kein Farbliteral, kein Alt-Petrol, kein Übergang.
    Prüfung: pruefungen/fb610-preisversion-lohnstandard.test.js.
    ========================================================================== */
-const BLOCK = `const LOHN_MONAT = /^\\d{4}-(0[1-9]|1[0-2])$/;
+const BLOCK = `function faktorFehlerText(e, fallback) {
+  const status = e && e.status;
+  const msg = e && typeof e.message === "string" ? e.message.trim() : "";
+  if (msg && msg !== "Das hat nicht geklappt.") return msg;
+  if (status === 401) return "Einmalcode ungültig, abgelaufen oder Anmeldung nicht mehr frisch (401). Bitte aktuellen Code aus der App prüfen oder neu anmelden.";
+  if (status === 403) return "Aktion nicht erlaubt (403). Bitte Betreiberrolle und eingerichteten zweiten Faktor prüfen.";
+  return msg || fallback;
+}
 
 /* FB6-10: Crystal-1.5-Steuerung für POST /api/preisversion (nur mit Zustimmung, Servertag, ab Folgemonat). */
 export function PreisversionSteuerung({ m, akt, offenVorgabe = false }) {
   const vertragsVersion = preisversionFuer(m);
+  const aktiveVersion = aktivePreisversionId();
   const [offen, setOffen] = useState(offenVorgabe);
   const [von, setVon] = useState("");
+  const [code, setCode] = useState("");
   const [bestaetigt, setBestaetigt] = useState(false);
   const [fehler, setFehler] = useState(null);
   const [bestaetigung, setBestaetigung] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
   const sperreRef = useRef(false);
   const aktionVorhanden = typeof akt?.preisversionWechseln === "function";
-  if (vertragsVersion === AKTUELLE_PREISVERSION) return null;
+  if (vertragsVersion === aktiveVersion) return null;
   const abbrechen = () => {
     setOffen(false);
     setVon("");
+    setCode("");
     setBestaetigt(false);
     setFehler(null);
   };
   const senden = async () => {
     if (sperreRef.current) return;
     const zustimmung = von.trim();
+    const faktor = code.trim();
     if (!aktionVorhanden) {
       setFehler("Der Wechsel der Preisversion ist gerade nicht verfügbar.");
       return;
@@ -37,19 +48,24 @@ export function PreisversionSteuerung({ m, akt, offenVorgabe = false }) {
       setFehler("Bitte angeben, wer zugestimmt hat, und die Bestätigung ankreuzen.");
       return;
     }
+    if (!faktor) {
+      setFehler("Bitte den aktuellen Code aus der Authenticator-App eingeben.");
+      return;
+    }
     sperreRef.current = true;
     setFehler(null);
     setBestaetigung(null);
     setLaeuft(true);
     try {
-      const d = await akt.preisversionWechseln(m.id, zustimmung);
+      const d = await akt.preisversionWechseln(m.id, zustimmung, faktor);
       setOffen(false);
       setVon("");
       setBestaetigt(false);
       setBestaetigung(\`Preisversion auf \${d.preisversion} umgestellt (wirkt ab dem Folgemonat, keine Rückwirkung).\`);
     } catch (e) {
-      setFehler(e && e.message ? e.message : "Die Preisversion ließ sich nicht wechseln.");
+      setFehler(faktorFehlerText(e, "Die Preisversion ließ sich nicht wechseln."));
     } finally {
+      setCode("");
       sperreRef.current = false;
       setLaeuft(false);
     }
@@ -59,15 +75,17 @@ export function PreisversionSteuerung({ m, akt, offenVorgabe = false }) {
       {bestaetigung && <div role="status" style={{ fontSize: 12.5, color: C.ok, lineHeight: 1.5, marginBottom: 8 }}>{bestaetigung}</div>}
       {!offen ? (
         <div style={{ display: "grid", gap: 6, justifyItems: "start" }}>
-          <Btn size="sm" disabled={!aktionVorhanden} onClick={() => { setFehler(null); setBestaetigung(null); setOffen(true); }}>
+          <Btn size="sm" disabled={!aktionVorhanden} onClick={() => { setFehler(null); setBestaetigung(null); setCode(""); setOffen(true); }}>
             Preisversion wechseln</Btn>
           {fehler && <div role="alert" style={{ fontSize: 12.5, color: C.danger, lineHeight: 1.5 }}>{fehler}</div>}
         </div>
       ) : (
         <section aria-label="Preisversion wechseln" style={{ display: "grid", gap: 10, paddingTop: 12, borderTop: \`1px solid \${C.lineSoft}\` }}>
           <Field label="Zustimmung durch (Pflicht)"
-            hint={\`Wechsel von \${vertragsVersion} auf \${AKTUELLE_PREISVERSION}. Das Datum setzt der Server; wirksam ab dem Folgemonat, keine Rückwirkung.\`}>
+            hint={\`Wechsel von \${vertragsVersion} auf \${aktiveVersion}. Das Datum setzt der Server; wirksam ab dem Folgemonat, keine Rückwirkung.\`}>
             <Inp value={von} maxLength={200} onChange={(e) => setVon(e.target.value)} placeholder="z. B. Leitung / Aktenzeichen" /></Field>
+          <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Jeder Code gilt nur einmal.">
+            <Inp {...CODEFELD} value={code} maxLength={16} onChange={(e) => setCode(e.target.value)} placeholder="6-stelliger Code" /></Field>
           <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12.5, color: C.dim, lineHeight: 1.45 }}>
             <input type="checkbox" checked={bestaetigt} onChange={(e) => setBestaetigt(e.target.checked)} />
             <span>Ausdrückliche Zustimmung des Kunden liegt vor. Bestehende Rechnungen bleiben unverändert.</span>
@@ -75,7 +93,7 @@ export function PreisversionSteuerung({ m, akt, offenVorgabe = false }) {
           {fehler && <div role="alert" style={{ fontSize: 12.5, color: C.danger, lineHeight: 1.5 }}>{fehler}</div>}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
             <Btn size="sm" kind="quiet" disabled={laeuft} onClick={abbrechen}>Abbrechen</Btn>
-            <Btn size="sm" kind="primary" disabled={laeuft || !aktionVorhanden || !von.trim() || !bestaetigt} onClick={senden}>
+            <Btn size="sm" kind="primary" disabled={laeuft || !aktionVorhanden || !von.trim() || !bestaetigt || !code.trim()} onClick={senden}>
               Wechsel bestätigen</Btn>
           </div>
         </section>
@@ -93,6 +111,7 @@ export function LohnfreigabeStandardSteuerung({ m, akt, offenVorgabe = null }) {
   const ruecknehmbar = aktiv && laufend < std.ab;
   const [offen, setOffen] = useState(offenVorgabe);
   const [ab, setAb] = useState(frueh || "");
+  const [code, setCode] = useState("");
   const [bestaetigt, setBestaetigt] = useState(false);
   const [fehler, setFehler] = useState(null);
   const [bestaetigung, setBestaetigung] = useState(null);
@@ -104,11 +123,13 @@ export function LohnfreigabeStandardSteuerung({ m, akt, offenVorgabe = null }) {
   const abbrechen = () => {
     setOffen(null);
     setAb(frueh || "");
+    setCode("");
     setBestaetigt(false);
     setFehler(null);
   };
   const einfuehren = async () => {
     if (sperreRef.current) return;
+    const faktor = code.trim();
     if (!aktionVorhanden) {
       setFehler("Die Änderung des Lohn-Standards ist gerade nicht verfügbar.");
       return;
@@ -117,26 +138,32 @@ export function LohnfreigabeStandardSteuerung({ m, akt, offenVorgabe = null }) {
       setFehler(\`Bitte einen gültigen Wirkungsmonat (frühestens \${frueh || "—"}) wählen und bestätigen.\`);
       return;
     }
+    if (!faktor) {
+      setFehler("Bitte den aktuellen Code aus der Authenticator-App eingeben.");
+      return;
+    }
     sperreRef.current = true;
     setFehler(null);
     setBestaetigung(null);
     setQuittung(null);
     setLaeuft(true);
     try {
-      const d = await akt.lohnfreigabeStandardSetzen(m.id, { ab });
+      const d = await akt.lohnfreigabeStandardSetzen(m.id, { ab, zweifaktor: faktor });
       setOffen(null);
       setBestaetigt(false);
       setBestaetigung(\`Lohn-Standard ab \${d.ereignis.ab} eingeführt. Vorankündigung in der App wurde erzeugt.\`);
       if (d.quittung) setQuittung(JSON.stringify(d.quittung));
     } catch (e) {
-      setFehler(e && e.message ? e.message : "Der Lohn-Standard ließ sich nicht einführen.");
+      setFehler(faktorFehlerText(e, "Der Lohn-Standard ließ sich nicht einführen."));
     } finally {
+      setCode("");
       sperreRef.current = false;
       setLaeuft(false);
     }
   };
   const zuruecknehmen = async () => {
     if (sperreRef.current) return;
+    const faktor = code.trim();
     if (!aktionVorhanden || !ruecknehmbar) {
       setFehler("Eine Rücknahme ist nur vor dem Wirkungsmonat möglich.");
       return;
@@ -145,19 +172,24 @@ export function LohnfreigabeStandardSteuerung({ m, akt, offenVorgabe = null }) {
       setFehler("Bitte die Rücknahme ausdrücklich bestätigen.");
       return;
     }
+    if (!faktor) {
+      setFehler("Bitte den aktuellen Code aus der Authenticator-App eingeben.");
+      return;
+    }
     sperreRef.current = true;
     setFehler(null);
     setBestaetigung(null);
     setQuittung(null);
     setLaeuft(true);
     try {
-      const d = await akt.lohnfreigabeStandardSetzen(m.id, { zuruecknehmen: true });
+      const d = await akt.lohnfreigabeStandardSetzen(m.id, { zuruecknehmen: true, zweifaktor: faktor });
       setOffen(null);
       setBestaetigt(false);
       setBestaetigung(\`Einführung ab \${d.ereignis.ab} wurde zurückgenommen.\`);
     } catch (e) {
-      setFehler(e && e.message ? e.message : "Die Rücknahme ließ sich nicht speichern.");
+      setFehler(faktorFehlerText(e, "Die Rücknahme ließ sich nicht speichern."));
     } finally {
+      setCode("");
       sperreRef.current = false;
       setLaeuft(false);
     }
@@ -171,11 +203,11 @@ export function LohnfreigabeStandardSteuerung({ m, akt, offenVorgabe = null }) {
           {aktiv ? (ruecknehmbar ? "angekündigt" : "aktiv") : "aus"}</Pill>
         {!aktiv && !offen && (
           <Btn size="sm" disabled={!frueh || !aktionVorhanden}
-            onClick={() => { setFehler(null); setBestaetigung(null); setBestaetigt(false); setAb(frueh || ""); setOffen("einfuehren"); }}>
+            onClick={() => { setFehler(null); setBestaetigung(null); setCode(""); setBestaetigt(false); setAb(frueh || ""); setOffen("einfuehren"); }}>
             Lohn-Standard einführen</Btn>)}
         {ruecknehmbar && !offen && (
           <Btn size="sm" kind="quiet" disabled={!aktionVorhanden}
-            onClick={() => { setFehler(null); setBestaetigung(null); setBestaetigt(false); setOffen("zuruecknehmen"); }}>
+            onClick={() => { setFehler(null); setBestaetigung(null); setCode(""); setBestaetigt(false); setOffen("zuruecknehmen"); }}>
             Einführung zurücknehmen</Btn>)}
       </div>
       {aktiv && !ruecknehmbar && (
@@ -195,6 +227,8 @@ export function LohnfreigabeStandardSteuerung({ m, akt, offenVorgabe = null }) {
           <Field label="Wirkungsmonat (JJJJ-MM)"
             hint={\`Frühestens \${frueh || "—"} (mindestens ein voller Monat Vorankündigung, keine Rückwirkung).\`}>
             <Inp type="month" value={ab} min={frueh || undefined} onChange={(e) => setAb(e.target.value)} /></Field>
+          <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Jeder Code gilt nur einmal.">
+            <Inp {...CODEFELD} value={code} maxLength={16} onChange={(e) => setCode(e.target.value)} placeholder="6-stelliger Code" /></Field>
           <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12.5, color: C.dim, lineHeight: 1.45 }}>
             <input type="checkbox" checked={bestaetigt} onChange={(e) => setBestaetigt(e.target.checked)} />
             <span>Einführung mit mindestens einem Monat Vorankündigung bestätigen. Frühere Monate bleiben unverändert; Leitungen erhalten einen Hinweis in der App.</span>
@@ -203,7 +237,7 @@ export function LohnfreigabeStandardSteuerung({ m, akt, offenVorgabe = null }) {
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
             <Btn size="sm" kind="quiet" disabled={laeuft} onClick={abbrechen}>Abbrechen</Btn>
             <Btn size="sm" kind="primary"
-              disabled={laeuft || !aktionVorhanden || !LOHN_MONAT.test(ab) || (!!frueh && ab < frueh) || !bestaetigt}
+              disabled={laeuft || !aktionVorhanden || !LOHN_MONAT.test(ab) || (!!frueh && ab < frueh) || !bestaetigt || !code.trim()}
               onClick={einfuehren}>Einführung bestätigen</Btn>
           </div>
         </section>)}
@@ -211,6 +245,8 @@ export function LohnfreigabeStandardSteuerung({ m, akt, offenVorgabe = null }) {
         <section aria-label="Lohn-Standard zurücknehmen" style={{ display: "grid", gap: 10 }}>
           <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5 }}>
             Die angekündigte Einführung ab {std.ab} wird zurückgenommen. Eine spätere Einführung erfordert erneut mindestens einen Monat Vorankündigung.</div>
+          <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Jeder Code gilt nur einmal.">
+            <Inp {...CODEFELD} value={code} maxLength={16} onChange={(e) => setCode(e.target.value)} placeholder="6-stelliger Code" /></Field>
           <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12.5, color: C.dim, lineHeight: 1.45 }}>
             <input type="checkbox" checked={bestaetigt} onChange={(e) => setBestaetigt(e.target.checked)} />
             <span>Rücknahme der Einführung ab {std.ab} ausdrücklich bestätigen.</span>
@@ -218,7 +254,7 @@ export function LohnfreigabeStandardSteuerung({ m, akt, offenVorgabe = null }) {
           {fehler && <div role="alert" style={{ fontSize: 12.5, color: C.danger, lineHeight: 1.5 }}>{fehler}</div>}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
             <Btn size="sm" kind="quiet" disabled={laeuft} onClick={abbrechen}>Abbrechen</Btn>
-            <Btn size="sm" kind="danger" disabled={laeuft || !aktionVorhanden || !bestaetigt} onClick={zuruecknehmen}>
+            <Btn size="sm" kind="danger" disabled={laeuft || !aktionVorhanden || !bestaetigt || !code.trim()} onClick={zuruecknehmen}>
               Rücknahme bestätigen</Btn>
           </div>
         </section>)}
@@ -231,8 +267,9 @@ const STELLEN = Object.freeze([
   ["import { useState, useRef } from \"react\";\n", ""],
   ["import { Btn, H1, Card, Kpi, CardHead, Lab, Pill, Field, Inp } from \"../ui/bausteine.jsx\";\n",
     "import { Btn, H1, Card, Kpi, CardHead, Lab, Pill, Field } from \"../ui/bausteine.jsx\";\n"],
-  ["import { AKTUELLE_PREISVERSION, preisversion, preisversionFuer } from \"../../server/lib/preise.mjs\";\n",
+  ["import { aktivePreisversionId, preisversion, preisversionFuer } from \"../../server/lib/preise.mjs\";\n",
     "import { preisversionFuer } from \"../../server/lib/preise.mjs\";\n"],
+  ["import { CODEFELD } from \"../lib/eingabefelder.js\";\n\nconst LOHN_MONAT = /^\\d{4}-(0[1-9]|1[0-2])$/;\n\n", "\n"],
   [BLOCK, ""],
   ["                {/* Preisquelle (P-1, P-7): Version des Vertrags; Wechsel nur über POST /api/preisversion (mit Zustimmung, ab Folgemonat). */}\n",
     "                {/* Preisquelle (P-1, P-7): Version des Vertrags, nur lesbar — gewechselt wird nur über POST /api/preisversion. */}\n"],

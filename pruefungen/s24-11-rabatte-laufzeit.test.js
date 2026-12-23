@@ -14,7 +14,7 @@
      6. Monats-/Jahreswechsel & abgeschlossene Monate
      7. Persistenz, Normalisierung korrupter Altstände & Schreibvermeidung bei No-Op
    ========================================================================== */
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -452,9 +452,11 @@ describe("S24-11 — 5. 10 %-Jahresrabatt vs. 20 %-Pilot-Ausschluss", () => {
 });
 
 describe("S24-11 — 6. Persistenz, Normalisierung & HTTP-Lebenszyklus", () => {
-  let wurzel, store, betreiberToken;
+  let wurzel, store, betreiberToken, betreiberCode;
 
   beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(JETZT));
     wurzel = await mkdtemp(path.join(tmpdir(), "centric-s24-11-"));
     process.env.CENTRIC_DATEN = wurzel;
     process.env.CENTRIC_ABLAGE = "dateien";
@@ -462,12 +464,28 @@ describe("S24-11 — 6. Persistenz, Normalisierung & HTTP-Lebenszyklus", () => {
 
     const { getStore } = await import("../server/lib/ablage.mjs");
     const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+    const K = await import("../server/lib/konten.mjs");
+    const ZF = await import("../server/lib/zweifaktor.mjs");
+    const BZ = await import("../server/lib/betreiber-zweifaktor.mjs");
     store = getStore({ name: "centric", consistency: "strong" });
+    const btSchluessel = "pruef-s24-11-bt";
+    await K.kontoSchreiben(store, btSchluessel, {
+      bestand: "s24-11-raum", name: "Betreiber-S24", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
+      angelegt: "2026-01-01T00:00:00.000Z",
+    });
+    const btFid = BZ.betreiberZweifaktorId(btSchluessel);
+    const btEin = await ZF.zweifaktorBeginnen(store, btFid, { name: "Betreiber-S24" });
+    const btGeheim = ZF.base32Dekodieren(btEin.geheimnis);
+    let btMs = Date.now();
+    await ZF.zweifaktorBestaetigen(store, btFid, ZF.hotp(btGeheim, ZF.schrittZu(btMs)), btMs);
+    betreiberCode = () => { btMs += 30_000; vi.setSystemTime(new Date(btMs)); return ZF.hotp(btGeheim, ZF.schrittZu(btMs)); };
     betreiberToken = (await sitzungAnlegen({
       bestand: "s24-11-raum", name: "Betreiber-S24", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
-    })).token;
+      konto: btSchluessel, zweifaktor: true,
+    }, 24 * 3600 * 1000)).token;
 
     return async () => {
+      vi.useRealTimers();
       await rm(wurzel, { recursive: true, force: true });
     };
   });
@@ -503,7 +521,7 @@ describe("S24-11 — 6. Persistenz, Normalisierung & HTTP-Lebenszyklus", () => {
       method: "POST",
       token: betreiberToken,
       body: {
-        mandantId: "m-p", art: "freimonate", anzahlMonate: 2, startMonat: "2027-01", begruendung: "Start",
+        mandantId: "m-p", art: "freimonate", anzahlMonate: 2, startMonat: "2027-01", begruendung: "Start", zweifaktor: betreiberCode(),
       },
     }), { store, jetztIso: JETZT });
     expect(createFm.status).toBe(201);
@@ -513,7 +531,7 @@ describe("S24-11 — 6. Persistenz, Normalisierung & HTTP-Lebenszyklus", () => {
     const patchFm = await rabatteBehandeln(req("/api/rabatte", {
       method: "PATCH",
       token: betreiberToken,
-      body: { id: fmId, gueltigAb: "2027-02-01" },
+      body: { id: fmId, gueltigAb: "2027-02-01", zweifaktor: betreiberCode() },
     }), { store, jetztIso: JETZT });
     expect(patchFm.status).toBe(200);
 
@@ -534,30 +552,30 @@ describe("S24-11 — 6. Persistenz, Normalisierung & HTTP-Lebenszyklus", () => {
       method: "POST",
       token: betreiberToken,
       body: {
-        mandantId: "m-p", art: "kiGuthaben", kontingent: 40, gueltigAb: "2026-12-01", gueltigBis: "2027-01-03", begruendung: "KI-Test",
+        mandantId: "m-p", art: "kiGuthaben", kontingent: 40, gueltigAb: "2026-12-01", gueltigBis: "2027-01-03", begruendung: "KI-Test", zweifaktor: betreiberCode(),
       },
     }), { store: frisch, jetztIso: JETZT });
     expect(createKi.status).toBe(201);
     const kiId = (await createKi.json()).kondition.id;
 
     expect((await rabatteBehandeln(req("/api/rabatte/ki-verbrauch", {
-      method: "POST", token: betreiberToken, body: { mandantId: "m-p", einheiten: 25 },
+      method: "POST", token: betreiberToken, body: { mandantId: "m-p", einheiten: 25, zweifaktor: betreiberCode() },
     }), { store: frisch, jetztIso: JETZT })).status).toBe(200);
 
     expect((await rabatteBehandeln(req("/api/rabatte", {
-      method: "PATCH", token: betreiberToken, body: { id: kiId, nachbuchen: 10 },
+      method: "PATCH", token: betreiberToken, body: { id: kiId, nachbuchen: 10, zweifaktor: betreiberCode() },
     }), { store: frisch, jetztIso: JETZT })).status).toBe(200);
 
     const endRes = await rabatteBehandeln(req("/api/rabatte/beenden", {
-      method: "POST", token: betreiberToken, body: { id: kiId, begruendung: "Abschluss" },
+      method: "POST", token: betreiberToken, body: { id: kiId, begruendung: "Abschluss", zweifaktor: betreiberCode() },
     }), { store: frisch, jetztIso: JETZT });
     expect(endRes.status).toBe(200);
     /* Zweites Beenden und PATCH auf beendeter Kondition -> 409 */
     expect((await rabatteBehandeln(req("/api/rabatte/beenden", {
-      method: "POST", token: betreiberToken, body: { id: kiId },
+      method: "POST", token: betreiberToken, body: { id: kiId, zweifaktor: betreiberCode() },
     }), { store: frisch, jetztIso: JETZT })).status).toBe(409);
     expect((await rabatteBehandeln(req("/api/rabatte", {
-      method: "PATCH", token: betreiberToken, body: { id: kiId, nachbuchen: 5 },
+      method: "PATCH", token: betreiberToken, body: { id: kiId, nachbuchen: 5, zweifaktor: betreiberCode() },
     }), { store: frisch, jetztIso: JETZT })).status).toBe(409);
 
     const reload = await rabatteLesen(getStore({ name: "centric", consistency: "strong" }));

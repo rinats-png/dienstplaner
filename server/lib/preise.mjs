@@ -516,6 +516,15 @@ function dynamischeVersionValidieren(versionId, daten, gueltigAb = null) {
       if (sv.preis !== null && sv.preis !== undefined && (typeof sv.preis !== "number" || !Number.isFinite(sv.preis) || sv.preis < 0)) return null;
     }
   }
+  if (daten.rabatte !== undefined && daten.rabatte !== null) {
+    if (typeof daten.rabatte !== "object" || Array.isArray(daten.rabatte)) return null;
+    if (daten.rabatte.pilot !== undefined && daten.rabatte.pilot !== null) {
+      const p = daten.rabatte.pilot;
+      if (typeof p !== "object" || Array.isArray(p)) return null;
+      if (typeof p.prozent !== "number" || !Number.isFinite(p.prozent) || p.prozent < 0 || p.prozent > 100) return null;
+      if (!Number.isInteger(p.monate) || p.monate < 1 || p.monate > 120) return null;
+    }
+  }
   let klon;
   try {
     klon = JSON.parse(JSON.stringify(daten));
@@ -868,12 +877,15 @@ export function tarifWechseln(m, r, { heute, von }) {
  * @returns {null | { grund: string, code: string }}
  */
 export function tarifPutPruefen(neuM, altM) {
-  if (!neuM || typeof neuM !== "object") return null;
-  if (altM && typeof altM === "object") {
-    if (neuM.tarif === altM.tarif) return null;
-    return { code: TARIFWECHSEL_CODE.EIGENER_WEG, grund: "Ein Tarifwechsel geht nur über den eigenen Weg mit dokumentierter Zustimmung "
-      + "und zweitem Faktor (Tarifwechsel); er wirkt frühestens ab dem Folgemonat." };
+  const istObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+  if (istObj(altM)) {
+    if (!istObj(neuM) || neuM.tarif !== altM.tarif) {
+      return { code: TARIFWECHSEL_CODE.EIGENER_WEG, grund: "Ein Tarifwechsel geht nur über den eigenen Weg mit dokumentierter Zustimmung "
+        + "und zweitem Faktor (Tarifwechsel); er wirkt frühestens ab dem Folgemonat." };
+    }
+    return null;
   }
+  if (!istObj(neuM)) return null;
   if (neuM.tarif !== undefined && !tarifVon(preisversion(aktivePreisversionId()), neuM.tarif))
     return { code: TARIFWECHSEL_CODE.UNBEKANNT, grund: "Unbekannter Tarif." };
   return null;
@@ -1161,6 +1173,23 @@ export function overrideImZeitraum(override, stichtag) {
 }
 
 /**
+ * Prüft fail-closed, ob befristete Override-Rabatte (`sonderrabattProzent`/`rabattProzent`)
+ * zum angegebenen Stichtag gelten. Ohne `rabattGueltigBis` bleibt das allgemeine Override-Fenster
+ * maßgeblich; mit `rabattGueltigBis` gelten nur gültige Stichtage `<= rabattGueltigBis` (und `>= gueltigAb`).
+ */
+export function overrideRabattImZeitraum(override, stichtag) {
+  if (!override || typeof override !== "object" || Array.isArray(override)) return false;
+  const bis = override.rabattGueltigBis;
+  if (bis === undefined || bis === null) return true;
+  if (!datumGueltig(stichtag) || !datumGueltig(bis)) return false;
+  if (override.gueltigAb !== undefined && override.gueltigAb !== null) {
+    if (!datumGueltig(override.gueltigAb) || bis < override.gueltigAb) return false;
+    if (stichtag < override.gueltigAb) return false;
+  }
+  return stichtag <= bis;
+}
+
+/**
  * Die zulässigen Rabatte eines Monats (Betreiberbeschluss 11.12.2026 Nr. 58): Jahresvorauszahlung, Pilotrabatt und ein
  * individuell vereinbarter Nachlass. Sie werden NIE kombiniert; der Aufrufer nimmt den höchsten.
  */
@@ -1188,7 +1217,7 @@ function rabattKandidaten(v, e, ovAktiv = null) {
   }
   const ind = Number(e.individuellerRabattProzent);
   if (Number.isFinite(ind) && ind > 0) k.push({ art: "individuell", prozent: Math.min(100, runde(ind)) });
-  if (ovAktiv) {
+  if (ovAktiv && overrideRabattImZeitraum(ovAktiv, e.stichtag)) {
     const ovRabatt = Number(ovAktiv.rabattProzent);
     if (Number.isFinite(ovRabatt) && ovRabatt > 0) k.push({ art: "individuell", prozent: Math.min(100, runde(ovRabatt)) });
     const ovSonder = Number(ovAktiv.sonderrabattProzent);

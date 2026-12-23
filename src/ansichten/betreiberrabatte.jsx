@@ -15,7 +15,17 @@ import {
   abgeschlosseneMonateFuerMandant,
 } from "../../server/lib/rabatt-abrechnung.mjs";
 import { betreiberMandantenAuswahl } from "../lib/eigene-datenraeume.js";
+import { CODEFELD } from "../lib/eingabefelder.js";
 import "../crystal15/rabatte.css";
+
+function faktorFehlerText(e, fallback) {
+  const status = e && e.status;
+  const msg = e && typeof e.message === "string" ? e.message.trim() : "";
+  if (msg && msg !== "Das hat nicht geklappt.") return msg;
+  if (status === 401) return "Einmalcode ungültig, abgelaufen oder Anmeldung nicht mehr frisch (401). Bitte aktuellen Code aus der App prüfen oder neu anmelden.";
+  if (status === 403) return "Aktion nicht erlaubt (403). Bitte Betreiberrolle und eingerichteten zweiten Faktor prüfen.";
+  return msg || fallback;
+}
 
 const ART_LABEL = {
   prozentnachlass: "Prozentnachlass",
@@ -92,6 +102,12 @@ export function BetreiberRabatte({ db }) {
   const [filterMandant, setFilterMandant] = useState("");
   const [vorschau, setVorschau] = useState(null);
   const [vorschauMonat, setVorschauMonat] = useState(aktuellerMonat);
+  const [codeAnlegen, setCodeAnlegen] = useState("");
+  const [codeAblauf, setCodeAblauf] = useState("");
+  const [offeneAktion, setOffeneAktion] = useState(null);
+  const [aktionForm, setAktionForm] = useState({ begruendung: "", gueltigBis: "", prozent: "", nachbuchen: "", einheiten: "1" });
+  const [codeAktion, setCodeAktion] = useState("");
+  const sperreRef = useRef(false);
 
   const [form, setForm] = useState({
     mandantId: mandantenListe[0] ? mandantenListe[0].id : "",
@@ -146,8 +162,34 @@ export function BetreiberRabatte({ db }) {
     meldungTimerRef.current = setTimeout(() => { meldungTimerRef.current = null; setMeldung(null); }, 4000);
   };
 
+  const aktionSchliessen = () => {
+    setOffeneAktion(null);
+    setCodeAktion("");
+    setAktionForm({ begruendung: "", gueltigBis: "", prozent: "", nachbuchen: "", einheiten: "1" });
+  };
+
+  const aktionOeffnen = (k, typ) => {
+    setFehler(null);
+    setCodeAktion("");
+    setOffeneAktion({ id: k.id, typ });
+    setAktionForm({
+      begruendung: typ === "beenden" ? "In der Betreiberkonsole beendet" : (k.begruendung || ""),
+      gueltigBis: k.gueltigBis || "",
+      prozent: k.prozent !== undefined && k.prozent !== null ? String(k.prozent) : "",
+      nachbuchen: "",
+      einheiten: "1",
+    });
+  };
+
   const anlegen = async (ev) => {
     ev.preventDefault();
+    if (sperreRef.current) return;
+    const faktor = codeAnlegen.trim();
+    if (!faktor) {
+      setFehler("Bitte den aktuellen Code aus der Authenticator-App eingeben.");
+      return;
+    }
+    sperreRef.current = true;
     setFehler(null);
     setLaeuft(true);
     try {
@@ -159,6 +201,7 @@ export function BetreiberRabatte({ db }) {
         gueltigAb: form.gueltigAb || undefined,
         gueltigBis: form.gueltigBis || undefined,
         begruendung: form.begruendung.trim(),
+        zweifaktor: faktor,
       };
       if (form.art === "prozentnachlass") {
         rumpf.prozent = Number(form.prozent);
@@ -179,38 +222,130 @@ export function BetreiberRabatte({ db }) {
       zeigeMeldung("Kondition gespeichert.");
       await laden();
     } catch (e) {
-      setFehler(e.message || "Kondition konnte nicht angelegt werden.");
+      setFehler(faktorFehlerText(e, "Kondition konnte nicht angelegt werden."));
     } finally {
+      setCodeAnlegen("");
+      sperreRef.current = false;
       setLaeuft(false);
     }
   };
 
-  const beenden = async (id) => {
+  const aendern = async (ev, k) => {
+    ev.preventDefault();
+    if (sperreRef.current) return;
+    const faktor = codeAktion.trim();
+    if (!faktor) {
+      setFehler("Bitte den aktuellen Code aus der Authenticator-App eingeben.");
+      return;
+    }
+    const rumpf = { id: k.id, zweifaktor: faktor };
+    if (aktionForm.begruendung.trim()) rumpf.begruendung = aktionForm.begruendung.trim();
+    if (aktionForm.gueltigBis !== (k.gueltigBis || "")) {
+      rumpf.gueltigBis = aktionForm.gueltigBis || null;
+    }
+    if (k.art === "prozentnachlass" && aktionForm.prozent !== "") {
+      rumpf.prozent = Number(aktionForm.prozent);
+    }
+    if (k.art === "kiGuthaben" && aktionForm.nachbuchen !== "") {
+      rumpf.nachbuchen = Number.parseInt(aktionForm.nachbuchen, 10);
+    }
+    sperreRef.current = true;
     setFehler(null);
     setLaeuft(true);
     try {
-      await SP.rabattBeenden({ id, begruendung: "In der Betreiberkonsole beendet" });
+      await SP.rabattAendern(rumpf);
+      aktionSchliessen();
+      zeigeMeldung("Kondition geändert.");
+      await laden();
+    } catch (e) {
+      setFehler(faktorFehlerText(e, "Änderung fehlgeschlagen."));
+    } finally {
+      setCodeAktion("");
+      sperreRef.current = false;
+      setLaeuft(false);
+    }
+  };
+
+  const kiVerbrauchBuchen = async (ev, k) => {
+    ev.preventDefault();
+    if (sperreRef.current) return;
+    const faktor = codeAktion.trim();
+    if (!faktor) {
+      setFehler("Bitte den aktuellen Code aus der Authenticator-App eingeben.");
+      return;
+    }
+    const einheiten = Number.parseInt(aktionForm.einheiten, 10);
+    if (!Number.isInteger(einheiten) || einheiten <= 0) {
+      setFehler("Bitte eine positive ganze Zahl an Einheiten eingeben.");
+      return;
+    }
+    sperreRef.current = true;
+    setFehler(null);
+    setLaeuft(true);
+    try {
+      await SP.rabattKiVerbrauch({ mandantId: k.mandantId, konditionId: k.id, einheiten, zweifaktor: faktor });
+      aktionSchliessen();
+      zeigeMeldung("KI-Verbrauch verbucht.");
+      await laden();
+    } catch (e) {
+      setFehler(faktorFehlerText(e, "KI-Verbrauch konnte nicht verbucht werden."));
+    } finally {
+      setCodeAktion("");
+      sperreRef.current = false;
+      setLaeuft(false);
+    }
+  };
+
+  const beenden = async (ev, id) => {
+    ev.preventDefault();
+    if (sperreRef.current) return;
+    const faktor = codeAktion.trim();
+    if (!faktor) {
+      setFehler("Bitte den aktuellen Code aus der Authenticator-App eingeben.");
+      return;
+    }
+    sperreRef.current = true;
+    setFehler(null);
+    setLaeuft(true);
+    try {
+      await SP.rabattBeenden({
+        id,
+        begruendung: aktionForm.begruendung.trim() || "In der Betreiberkonsole beendet",
+        zweifaktor: faktor,
+      });
+      aktionSchliessen();
       zeigeMeldung("Kondition beendet. Historische Rechnungen bleiben unverändert.");
       await laden();
     } catch (e) {
-      setFehler(e.message || "Beenden fehlgeschlagen.");
+      setFehler(faktorFehlerText(e, "Beenden fehlgeschlagen."));
     } finally {
+      setCodeAktion("");
+      sperreRef.current = false;
       setLaeuft(false);
     }
   };
 
   const ablaufPruefen = async () => {
+    if (sperreRef.current) return;
+    const faktor = codeAblauf.trim();
+    if (!faktor) {
+      setFehler("Bitte den aktuellen Code aus der Authenticator-App für die Ablaufprüfung eingeben.");
+      return;
+    }
+    sperreRef.current = true;
     setFehler(null);
     setLaeuft(true);
     try {
-      const res = await SP.rabatteAblaufPruefen();
+      const res = await SP.rabatteAblaufPruefen({ zweifaktor: faktor });
       zeigeMeldung(res.neuErzeugt > 0
         ? `${res.neuErzeugt} neue Ablaufbenachrichtigung${res.neuErzeugt === 1 ? "" : "en"} erzeugt.`
         : "Keine neuen Ablaufbenachrichtigungen fällig.");
       await laden();
     } catch (e) {
-      setFehler(e.message || "Ablaufprüfung fehlgeschlagen.");
+      setFehler(faktorFehlerText(e, "Ablaufprüfung fehlgeschlagen."));
     } finally {
+      setCodeAblauf("");
+      sperreRef.current = false;
       setLaeuft(false);
     }
   };
@@ -262,7 +397,11 @@ export function BetreiberRabatte({ db }) {
               ))}
             </Sel>
           </Field>
-          <Btn size="sm" disabled={laeuft} onClick={ablaufPruefen}>Jetzt prüfen</Btn>
+          <Field label="Code aus der Authenticator-App (2FA)">
+            <Inp {...CODEFELD} className="c15-rab-code" aria-label="Zweiter Faktor für Ablaufprüfung"
+              value={codeAblauf} maxLength={16} onChange={(e) => setCodeAblauf(e.target.value)} placeholder="6-stelliger Code" />
+          </Field>
+          <Btn size="sm" disabled={laeuft || !codeAblauf.trim()} onClick={ablaufPruefen}>Jetzt prüfen</Btn>
         </div>
       </div>
 
@@ -374,8 +513,13 @@ export function BetreiberRabatte({ db }) {
                 value={form.begruendung} onChange={(e) => setForm({ ...form, begruendung: e.target.value })} required />
             </Field>
 
+            <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Jeder Code gilt nur einmal.">
+              <Inp {...CODEFELD} aria-label="Zweiter Faktor für Anlage" maxLength={16}
+                value={codeAnlegen} onChange={(e) => setCodeAnlegen(e.target.value)} placeholder="6-stelliger Code" required />
+            </Field>
+
             <div className="c15-rab-aktionen">
-              <Btn kind="primary" type="submit" disabled={laeuft || !form.mandantId || !form.begruendung.trim()}>
+              <Btn kind="primary" type="submit" disabled={laeuft || !form.mandantId || !form.begruendung.trim() || !codeAnlegen.trim()}>
                 Kondition anlegen
               </Btn>
             </div>
@@ -437,7 +581,7 @@ export function BetreiberRabatte({ db }) {
 
       {/* Ablaufbenachrichtigungen */}
       <Card className="c15-glas" data-c15-reflex="3">
-        <CardHead right={<Btn size="sm" disabled={laeuft} onClick={ablaufPruefen}>Jetzt prüfen</Btn>}>
+        <CardHead right={<Btn size="sm" disabled={laeuft || !codeAblauf.trim()} onClick={ablaufPruefen}>Jetzt prüfen</Btn>}>
           Ablaufbenachrichtigungen (14 / 7 / 1 Tag &amp; Ablauf)
         </CardHead>
         {meldungen.length === 0 ? (
@@ -469,7 +613,9 @@ export function BetreiberRabatte({ db }) {
           <div className="c15-rab-leer">Keine aktiven Rabatte oder Aktionen hinterlegt.</div>
         ) : (
           <div className="c15-rab-liste">
-            {aktive.map((k) => (
+            {aktive.map((k) => {
+              const offenTyp = offeneAktion && offeneAktion.id === k.id ? offeneAktion.typ : null;
+              return (
               <div key={k.id} className="c15-rab-zeile">
                 <div className="c15-rab-zeile-info">
                   <div className="c15-rab-zeile-kopf">
@@ -481,9 +627,88 @@ export function BetreiberRabatte({ db }) {
                     Gültig {k.gueltigAb}{k.gueltigBis ? ` bis ${k.gueltigBis}` : " (unbefristet)"} · {k.begruendung}
                   </span>
                 </div>
-                <Btn size="sm" disabled={laeuft} onClick={() => beenden(k.id)}>Beenden</Btn>
+                {!offenTyp && (
+                  <div className="c15-rab-aktionen">
+                    <Btn size="sm" kind="quiet" disabled={laeuft} onClick={() => aktionOeffnen(k, "aendern")}>Ändern</Btn>
+                    {k.art === "kiGuthaben" && (
+                      <Btn size="sm" kind="quiet" disabled={laeuft} onClick={() => aktionOeffnen(k, "kiVerbrauch")}>KI-Verbrauch</Btn>
+                    )}
+                    <Btn size="sm" disabled={laeuft} onClick={() => aktionOeffnen(k, "beenden")}>Beenden</Btn>
+                  </div>
+                )}
+                {offenTyp === "aendern" && (
+                  <form className="c15-rab-inline-form" onSubmit={(ev) => aendern(ev, k)}>
+                    <div className="c15-rab-form-reihe">
+                      <Field label="Begründung">
+                        <Inp aria-label="Änderung Begründung" maxLength={500} value={aktionForm.begruendung}
+                          onChange={(e) => setAktionForm((f) => ({ ...f, begruendung: e.target.value }))} />
+                      </Field>
+                      <Field label="Gültig bis">
+                        <Inp type="date" aria-label="Änderung Gültig bis" value={aktionForm.gueltigBis}
+                          onChange={(e) => setAktionForm((f) => ({ ...f, gueltigBis: e.target.value }))} />
+                      </Field>
+                      {k.art === "prozentnachlass" && (
+                        <Field label="Nachlass (%)">
+                          <Inp type="number" min="0" max="100" step="0.01" aria-label="Änderung Prozentnachlass"
+                            value={aktionForm.prozent} onChange={(e) => setAktionForm((f) => ({ ...f, prozent: e.target.value }))} />
+                        </Field>
+                      )}
+                      {k.art === "kiGuthaben" && (
+                        <Field label="Einheiten nachbuchen">
+                          <Inp type="number" min="1" max="1000000" step="1" aria-label="KI-Einheiten nachbuchen"
+                            value={aktionForm.nachbuchen} onChange={(e) => setAktionForm((f) => ({ ...f, nachbuchen: e.target.value }))} />
+                        </Field>
+                      )}
+                    </div>
+                    <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Jeder Code gilt nur einmal.">
+                      <Inp {...CODEFELD} aria-label="Zweiter Faktor für Änderung" maxLength={16}
+                        value={codeAktion} onChange={(e) => setCodeAktion(e.target.value)} placeholder="6-stelliger Code" required />
+                    </Field>
+                    <div className="c15-rab-aktionen">
+                      <Btn size="sm" kind="quiet" disabled={laeuft} onClick={aktionSchliessen}>Abbrechen</Btn>
+                      <Btn size="sm" kind="primary" type="submit" disabled={laeuft || !codeAktion.trim()}>Änderung speichern</Btn>
+                    </div>
+                  </form>
+                )}
+                {offenTyp === "kiVerbrauch" && (
+                  <form className="c15-rab-inline-form" onSubmit={(ev) => kiVerbrauchBuchen(ev, k)}>
+                    <div className="c15-rab-form-reihe">
+                      <Field label="Einheiten">
+                        <Inp type="number" min="1" max="1000000" step="1" aria-label="KI-Verbrauch Einheiten"
+                          value={aktionForm.einheiten} onChange={(e) => setAktionForm((f) => ({ ...f, einheiten: e.target.value }))} required />
+                      </Field>
+                      <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Jeder Code gilt nur einmal.">
+                        <Inp {...CODEFELD} aria-label="Zweiter Faktor für KI-Verbrauch" maxLength={16}
+                          value={codeAktion} onChange={(e) => setCodeAktion(e.target.value)} placeholder="6-stelliger Code" required />
+                      </Field>
+                    </div>
+                    <div className="c15-rab-aktionen">
+                      <Btn size="sm" kind="quiet" disabled={laeuft} onClick={aktionSchliessen}>Abbrechen</Btn>
+                      <Btn size="sm" kind="primary" type="submit" disabled={laeuft || !codeAktion.trim()}>Verbrauch buchen</Btn>
+                    </div>
+                  </form>
+                )}
+                {offenTyp === "beenden" && (
+                  <form className="c15-rab-inline-form" onSubmit={(ev) => beenden(ev, k.id)}>
+                    <div className="c15-rab-form-reihe">
+                      <Field label="Begründung">
+                        <Inp aria-label="Beendigungsgrund" maxLength={500} value={aktionForm.begruendung}
+                          onChange={(e) => setAktionForm((f) => ({ ...f, begruendung: e.target.value }))} />
+                      </Field>
+                      <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Jeder Code gilt nur einmal.">
+                        <Inp {...CODEFELD} aria-label="Zweiter Faktor für Beenden" maxLength={16}
+                          value={codeAktion} onChange={(e) => setCodeAktion(e.target.value)} placeholder="6-stelliger Code" required />
+                      </Field>
+                    </div>
+                    <div className="c15-rab-aktionen">
+                      <Btn size="sm" kind="quiet" disabled={laeuft} onClick={aktionSchliessen}>Abbrechen</Btn>
+                      <Btn size="sm" kind="danger" type="submit" disabled={laeuft || !codeAktion.trim()}>Beenden bestätigen</Btn>
+                    </div>
+                  </form>
+                )}
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </Card>

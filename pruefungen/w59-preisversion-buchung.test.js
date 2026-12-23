@@ -7,7 +7,7 @@
    Wege: Betreiber-PUT (Paketbuchung und Betreiber-Buchungsweg: paketZustimmungen, paketGrundlage), eigener Inhalt bei
    POST /api/bestand-anlegen, Selbststart (/starten). Echte Handler, Wegwerfablage, synthetische Daten.
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
@@ -19,7 +19,7 @@ const RAUM = "w59-preis";
 const ALT_SHA256 = "5cfe8706e98aec680abfcdb5614077aba6acbb50daac1b9356389771a9ded60e";
 const ALT_BYTES = 1122;
 let wurzel, laden, daten, starten, B, P, PS, R;
-let TB;
+let TB, tbCode;
 let nr = 0;
 const umgebung = {};
 
@@ -66,21 +66,32 @@ beforeAll(async () => {
   for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 100000 };
   daten = (await import("../server/funktionen/daten.mjs")).default;
   starten = (await import("../server/funktionen/starten.mjs")).default;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  let ms = Date.now();
   const { kontoSchreiben } = await import("../server/lib/konten.mjs");
   const { ablageSchluessel } = await import("../server/lib/codes.mjs");
+  const ZF = await import("../server/lib/zweifaktor.mjs");
+  const BZ = await import("../server/lib/betreiber-zweifaktor.mjs");
   B = await import("../server/lib/bestand.mjs");
   P = await import("../server/lib/preise.mjs");
   PS = await import("../server/lib/paketstand.mjs");
   R = await import("../server/lib/rechte.mjs");
   await B.bestandSchreiben(laden(), RAUM, { version: 9, mandanten: [betrieb()] }, { durch: "Pruefung" });
   const code = "W59P-0001-0001";
-  await kontoSchreiben(laden(), ablageSchluessel(code), { name: "BE", bestand: RAUM, rolle: "betreiber", person: null, betrieb: 0,
+  const schl = ablageSchluessel(code);
+  await kontoSchreiben(laden(), schl, { name: "BE", bestand: RAUM, rolle: "betreiber", person: null, betrieb: 0,
     mandantId: null, angelegt: "2026-01-01T00:00:00.000Z" });
-  const a = await anfrage("/api/anmelden", { rumpf: { zugangscode: code } });
+  const fid = BZ.betreiberZweifaktorId(schl);
+  const ein = await ZF.zweifaktorBeginnen(laden(), fid, { name: "BE" });
+  const geheim = ZF.base32Dekodieren(ein.geheimnis);
+  await ZF.zweifaktorBestaetigen(laden(), fid, ZF.hotp(geheim, ZF.schrittZu(ms)), ms);
+  tbCode = () => { ms += 30_000; vi.setSystemTime(new Date(ms)); return ZF.hotp(geheim, ZF.schrittZu(ms)); };
+  const a = await anfrage("/api/anmelden", { rumpf: { zugangscode: code, zweifaktor: tbCode() } });
   expect(a.token, a.roh).toBeTruthy();
   TB = a.token;
 }, 120000);
 afterAll(async () => {
+  vi.useRealTimers();
   for (const [k, v] of Object.entries(umgebung)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   if (wurzel) await rm(wurzel, { recursive: true, force: true });
 });
@@ -180,7 +191,7 @@ describe("W59 Nr. 2: Wege — Betreiber-PUT, Raumanlage mit eigenem Inhalt, Selb
   });
 
   it("nach dem Wechsel auf die aktuelle Version: Buchung zum aktuellen Preis 200, zum alten Preis 422", async () => {
-    const w = await anfrage("/api/preisversion", { token: TB, rumpf: { mandantId: "m1", von: "Leitung Haus (synthetisch)" } });
+    const w = await anfrage("/api/preisversion", { token: TB, rumpf: { mandantId: "m1", von: "Leitung Haus (synthetisch)", zweifaktor: tbCode() } });
     expect(w.status, w.roh).toBe(200);
     const alt = await putMit((m) => { m.paketZustimmungen = [ALTBUCHUNG, Z("industrie", 59)]; });
     expect(alt.status, alt.roh).toBe(422);

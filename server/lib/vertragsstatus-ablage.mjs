@@ -9,7 +9,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
-import { vertragPruefen } from "./vertragsstatus.mjs";
+import { vertragPruefen, kennungNormalisieren } from "./vertragsstatus.mjs";
 
 const TEIL = /^[A-Za-z0-9._-]{1,120}$/;
 const PRAEFIX = "vertrag:";
@@ -285,6 +285,63 @@ export async function vertragSchreiben(store, vertrag, opt = {}) {
       throw e;
     }
   }
+}
+
+/**
+ * Prüft fail-closed, ob `kundenId` oder `vertragsId` bereits an einem anderen Vertrag vergeben sind (Groß-/Kleinschreibung ignoriert).
+ * Unlesbare, manipulierte oder ankerabweichende Datensätze sperren die Vergabe (503 BESTAND_UNLESBAR).
+ * @param {any} store
+ * @param {{raum: string, mandantId: string, kundenId?: string|null, vertragsId?: string|null}} a
+ * @param {{mitAnker?: boolean, ankerPfad?: string, zustandVerz?: string, pfeffer?: string}} [opt]
+ * @returns {Promise<{ok: true} | {ok: false, code: string, grund: string, status: number, feld?: string}>}
+ */
+export async function vertragsKennungenPruefen(store, { raum, mandantId, kundenId = null, vertragsId = null }, opt = {}) {
+  vertragSchluessel(raum, mandantId);
+  if (kundenId !== null && kundenId !== undefined && (typeof kundenId !== "string" || !kennungNormalisieren(kundenId)))
+    return { ok: false, code: "ANGABEN", grund: "kundenId darf nicht leer sein.", status: 400 };
+  if (vertragsId !== null && vertragsId !== undefined && (typeof vertragsId !== "string" || !kennungNormalisieren(vertragsId)))
+    return { ok: false, code: "ANGABEN", grund: "vertragsId darf nicht leer sein.", status: 400 };
+  const zielKunde = typeof kundenId === "string" ? kennungNormalisieren(kundenId) : null;
+  const zielVertrag = typeof vertragsId === "string" ? kennungNormalisieren(vertragsId) : null;
+  if (!zielKunde && !zielVertrag) return { ok: true };
+  const pruefeAnker = ankerGewuenscht(opt);
+  let ziel = null;
+  let anker = null;
+  if (pruefeAnker) {
+    try {
+      ziel = await vertragAnkerPfad(opt);
+      if (ziel) anker = await vertragAnkerLesen({ ...opt, ankerPfad: ziel });
+    } catch {
+      return { ok: false, code: "BESTAND_UNLESBAR", grund: "Eindeutigkeit der Kennung lässt sich nicht prüfen (Anker nicht lesbar).", status: 503 };
+    }
+  }
+  let liste;
+  try {
+    liste = await store.list({ prefix: PRAEFIX });
+  } catch {
+    return { ok: false, code: "BESTAND_UNLESBAR", grund: "Eindeutigkeit der Kennung lässt sich nicht prüfen (Ablage nicht lesbar).", status: 503 };
+  }
+  for (const b of liste.blobs) {
+    let roh = null;
+    try { roh = await store.get(b.key, { type: "json" }); } catch {
+      return { ok: false, code: "BESTAND_UNLESBAR", grund: "Eindeutigkeit der Kennung lässt sich nicht prüfen (Datensatz nicht lesbar).", status: 503 };
+    }
+    const g = roh && vertragPruefen(roh).ok === true && b.key === vertragSchluessel(roh.raum, roh.mandantId);
+    if (!g) {
+      return { ok: false, code: "BESTAND_UNLESBAR", grund: "Eindeutigkeit der Kennung lässt sich nicht prüfen (Datensatz nicht unversehrt).", status: 503 };
+    }
+    if (pruefeAnker && ziel && !vertragAnkerPruefen(roh, anker, { pfeffer: opt.pfeffer }).ok) {
+      return { ok: false, code: "BESTAND_UNLESBAR", grund: "Eindeutigkeit der Kennung lässt sich nicht prüfen (Anker weicht ab).", status: 503 };
+    }
+    if (roh.raum === raum && roh.mandantId === mandantId) continue;
+    if (zielVertrag && typeof roh.vertragsId === "string" && kennungNormalisieren(roh.vertragsId) === zielVertrag) {
+      return { ok: false, code: "VERTRAGS_ID_VERGEBEN", feld: "vertragsId", grund: "Diese vertragsId ist bereits einem anderen Vertrag zugeordnet.", status: 409 };
+    }
+    if (zielKunde && typeof roh.kundenId === "string" && kennungNormalisieren(roh.kundenId) === zielKunde) {
+      return { ok: false, code: "KUNDEN_ID_VERGEBEN", feld: "kundenId", grund: "Diese kundenId ist bereits einem anderen Vertrag zugeordnet.", status: 409 };
+    }
+  }
+  return { ok: true };
 }
 
 /**

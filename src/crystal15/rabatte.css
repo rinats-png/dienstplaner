@@ -77,6 +77,20 @@
   align-items: center;
 }
 
+.c15-rab-code {
+  width: 150px;
+  font-variant-numeric: tabular-nums;
+}
+
+.c15-rab-inline-form {
+  flex: 1 1 100%;
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--v4-line);
+  min-width: 0;
+}
+
 .c15-rab-liste {
   display: grid;
 }

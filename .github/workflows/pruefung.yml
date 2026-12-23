@@ -612,6 +612,10 @@ jobs:
         run: npm run pruefung:w17a-cr-niedrig-doku
       - name: W20 Defensive Integrity (NIGHT-E2/D2)
         run: npm run pruefung:w20-defensive-integrity
+      - name: W-GB2 Sicherheit PUT /api/bestand & Tarifdurchsetzung
+        run: npm run pruefung:gb2-put-tarif
+      - name: V4-03-A Gründungs-Gate, Status entwurf/pausiert und Vertragskennungen
+        run: npm run pruefung:v4-kata-gruendung-id
       - name: QA-Abnahme-Matrix-Lücken (Abschnitt 10)
         run: npm run pruefung:qa-abnahme-luecken
   pruefen-c-container:

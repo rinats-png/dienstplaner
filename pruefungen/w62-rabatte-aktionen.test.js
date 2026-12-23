@@ -12,7 +12,7 @@
      - Keine rückwirkende Rechnungsänderung auf abgeschlossene Monate
      - Crystal 1.5 CSS (0 Farb-Literale in src/crystal15/rabatte.css)
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -361,9 +361,11 @@ describe("EXT-P0-05 — Property Tests (fast-check, fester Seed)", () => {
 });
 
 describe("W62 Rabatte — Persistenz, KI-Atomik, Ablaufbenachrichtigungen, Mandantentrennung & Rollen", () => {
-  let wurzel, store, betreiberToken, leitungAToken, leitungBToken, mitarbeiterAToken;
+  let wurzel, store, betreiberToken, betreiberCode, leitungAToken, leitungBToken, mitarbeiterAToken;
 
   beforeAll(async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(JETZT));
     wurzel = await mkdtemp(path.join(tmpdir(), "centric-w62-rabatte-"));
     process.env.CENTRIC_DATEN = wurzel;
     process.env.CENTRIC_ABLAGE = "dateien";
@@ -372,6 +374,9 @@ describe("W62 Rabatte — Persistenz, KI-Atomik, Ablaufbenachrichtigungen, Manda
     const { getStore } = await import("../server/lib/ablage.mjs");
     const B = await import("../server/lib/bestand.mjs");
     const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+    const K = await import("../server/lib/konten.mjs");
+    const ZF = await import("../server/lib/zweifaktor.mjs");
+    const BZ = await import("../server/lib/betreiber-zweifaktor.mjs");
 
     store = getStore({ name: "centric", consistency: "strong" });
 
@@ -404,9 +409,21 @@ describe("W62 Rabatte — Persistenz, KI-Atomik, Ablaufbenachrichtigungen, Manda
       ],
     }, { durch: "W62-Test" });
 
+    const btSchluessel = "pruef-w62-rabatte-bt";
+    await K.kontoSchreiben(store, btSchluessel, {
+      bestand: "w62-raum", name: "Betreiber-Test", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
+      angelegt: "2026-01-01T00:00:00.000Z",
+    });
+    const btFid = BZ.betreiberZweifaktorId(btSchluessel);
+    const btEin = await ZF.zweifaktorBeginnen(store, btFid, { name: "Betreiber-Test" });
+    const btGeheim = ZF.base32Dekodieren(btEin.geheimnis);
+    let btMs = Date.now();
+    await ZF.zweifaktorBestaetigen(store, btFid, ZF.hotp(btGeheim, ZF.schrittZu(btMs)), btMs);
+    betreiberCode = () => { btMs += 30_000; vi.setSystemTime(new Date(btMs)); return ZF.hotp(btGeheim, ZF.schrittZu(btMs)); };
     betreiberToken = (await sitzungAnlegen({
       bestand: "w62-raum", name: "Betreiber-Test", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
-    })).token;
+      konto: btSchluessel, zweifaktor: true,
+    }, 24 * 3600 * 1000)).token;
     leitungAToken = (await sitzungAnlegen({
       bestand: "w62-raum", name: "Anna Alpha", rolle: "leitung", person: "la", betrieb: 0, mandantId: "m-a",
     })).token;
@@ -419,6 +436,7 @@ describe("W62 Rabatte — Persistenz, KI-Atomik, Ablaufbenachrichtigungen, Manda
   });
 
   afterAll(async () => {
+    vi.useRealTimers();
     await rm(wurzel, { recursive: true, force: true });
   });
 
@@ -464,6 +482,7 @@ describe("W62 Rabatte — Persistenz, KI-Atomik, Ablaufbenachrichtigungen, Manda
         gueltigAb: "2026-12-01",
         gueltigBis: "2027-01-02", // 14 Tage nach JETZT (2026-12-19)
         begruendung: "Alpha Pilot",
+        zweifaktor: betreiberCode(),
       },
     }), { store, jetztIso: JETZT });
     expect(resA.status).toBe(201);
@@ -481,6 +500,7 @@ describe("W62 Rabatte — Persistenz, KI-Atomik, Ablaufbenachrichtigungen, Manda
         gueltigBis: "2026-12-26", // 7 Tage nach JETZT
         verdrängtInklusivplatz: true,
         begruendung: "Beta Aktion",
+        zweifaktor: betreiberCode(),
       },
     }), { store, jetztIso: JETZT });
     expect(resB.status).toBe(201);
@@ -520,6 +540,7 @@ describe("W62 Rabatte — Persistenz, KI-Atomik, Ablaufbenachrichtigungen, Manda
         gueltigAb: "2026-12-01",
         gueltigBis: "2027-03-31",
         begruendung: "Start-KI-Kontingent",
+        zweifaktor: betreiberCode(),
       },
     }), { store, jetztIso: JETZT });
     expect(create.status).toBe(201);
@@ -551,7 +572,7 @@ describe("W62 Rabatte — Persistenz, KI-Atomik, Ablaufbenachrichtigungen, Manda
     const nach = await rabatteBehandeln(req("/api/rabatte", {
       method: "PATCH",
       token: betreiberToken,
-      body: { id: kiId, nachbuchen: 50 },
+      body: { id: kiId, nachbuchen: 50, zweifaktor: betreiberCode() },
     }), { store, jetztIso: JETZT });
     expect(nach.status).toBe(200);
     const nachDaten = await nach.json();
@@ -572,6 +593,7 @@ describe("W62 Rabatte — Persistenz, KI-Atomik, Ablaufbenachrichtigungen, Manda
           gueltigAb: "2026-12-01",
           gueltigBis: bis,
           begruendung: label,
+          zweifaktor: betreiberCode(),
         },
       }), { store, jetztIso: "2026-12-19T12:00:00.000Z" });
       expect(r.status).toBe(201);
@@ -614,6 +636,7 @@ describe("W62 Rabatte — Persistenz, KI-Atomik, Ablaufbenachrichtigungen, Manda
         gueltigAb: "2026-12-01",
         gueltigBis: "2027-06-30",
         begruendung: "Projektspitze",
+        zweifaktor: betreiberCode(),
       },
     }), { store, jetztIso: JETZT });
     const id = (await c.json()).kondition.id;
@@ -621,7 +644,7 @@ describe("W62 Rabatte — Persistenz, KI-Atomik, Ablaufbenachrichtigungen, Manda
     const end = await rabatteBehandeln(req("/api/rabatte/beenden", {
       method: "POST",
       token: betreiberToken,
-      body: { id, begruendung: "Vorzeitig abgeschlossen" },
+      body: { id, begruendung: "Vorzeitig abgeschlossen", zweifaktor: betreiberCode() },
     }), { store, jetztIso: JETZT });
     expect(end.status).toBe(200);
     const body = await end.json();
@@ -661,6 +684,7 @@ describe("W62 Rabatte — Persistenz, KI-Atomik, Ablaufbenachrichtigungen, Manda
         gueltigAb: "2026-12-01",
         gueltigBis: "2027-03-31",
         begruendung: "Standard 20%",
+        zweifaktor: betreiberCode(),
       },
     }), { store, jetztIso: JETZT });
     expect(stdRes.status).toBe(201);
@@ -678,6 +702,7 @@ describe("W62 Rabatte — Persistenz, KI-Atomik, Ablaufbenachrichtigungen, Manda
         gueltigAb: "2026-12-01",
         gueltigBis: "2027-01-31",
         begruendung: "Befristeter Zusatzrabatt",
+        zweifaktor: betreiberCode(),
       },
     }), { store, jetztIso: JETZT });
     expect(indRes.status).toBe(201);
@@ -687,7 +712,7 @@ describe("W62 Rabatte — Persistenz, KI-Atomik, Ablaufbenachrichtigungen, Manda
     const patchBad = await rabatteBehandeln(req("/api/rabatte", {
       method: "PATCH",
       token: betreiberToken,
-      body: { id: indId, gueltigBis: null },
+      body: { id: indId, gueltigBis: null, zweifaktor: betreiberCode() },
     }), { store, jetztIso: JETZT });
     expect(patchBad.status).toBe(422);
 
@@ -708,7 +733,7 @@ describe("W62 Rabatte — Persistenz, KI-Atomik, Ablaufbenachrichtigungen, Manda
     const patchErs = await rabatteBehandeln(req("/api/rabatte", {
       method: "PATCH",
       token: betreiberToken,
-      body: { id: indId, kombinationsModus: "ersetzen" },
+      body: { id: indId, kombinationsModus: "ersetzen", zweifaktor: betreiberCode() },
     }), { store, jetztIso: JETZT });
     expect(patchErs.status).toBe(200);
     expect((await patchErs.json()).kondition.kombinationsModus).toBe("ersetzen");
@@ -742,7 +767,7 @@ describe("W62 Rabatte — Persistenz, KI-Atomik, Ablaufbenachrichtigungen, Manda
       { mandantId: "m-ext2", art: "kiGuthaben", kontingent: 20, gueltigAb: "2026-12-01", gueltigBis: "2026-12-31", begruendung: "Gratis-KI" },
       { mandantId: "m-ext2", art: "erweiterung", zusatzPlaner: 2, zusatzStandorte: 1, gueltigAb: "2026-12-01", gueltigBis: "2026-12-31", begruendung: "Gratis-Erweiterung" },
     ]) {
-      const r = await rabatteBehandeln(req("/api/rabatte", { method: "POST", token: betreiberToken, body: payload }), { store, jetztIso: JETZT });
+      const r = await rabatteBehandeln(req("/api/rabatte", { method: "POST", token: betreiberToken, body: { ...payload, zweifaktor: betreiberCode() } }), { store, jetztIso: JETZT });
       expect(r.status).toBe(201);
       extraIds.push((await r.json()).kondition.id);
     }
@@ -778,5 +803,48 @@ describe("W62 Crystal 1.5 CSS", () => {
     expect([...ohne.matchAll(/\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color-mix|color|light-dark)\(/gi)]).toEqual([]);
     const farbnamen = /\b(black|white|red|green|blue|yellow|orange|purple|pink|gray|grey|silver|gold|cyan|magenta|navy|teal|olive|maroon|lime|aqua|fuchsia|coral|crimson|amber)\b/i;
     expect(farbnamen.test(ohne)).toBe(false);
+  });
+
+  it("BetreiberRabatte UI & speicher.js: 2FA-CODEFELD für POST/PATCH /api/rabatte, /beenden, /ablauf-pruefen & /ki-verbrauch ohne Persistenz", async () => {
+    const { createElement: h } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { BetreiberRabatte } = await import("../src/ansichten/betreiberrabatte.jsx");
+    const SP = await import("../src/speicher.js");
+
+    const html = renderToStaticMarkup(h(BetreiberRabatte, { db: { mandanten: [] } }));
+    expect(html).toContain('aria-label="Zweiter Faktor für Ablaufprüfung"');
+    expect(html).toContain('aria-label="Zweiter Faktor für Anlage"');
+    expect(html).toContain('autoComplete="one-time-code"');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Jetzt prüfen<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Kondition anlegen<\/button>/);
+
+    const src = await readFile(path.join(import.meta.dirname, "..", "src/ansichten/betreiberrabatte.jsx"), "utf8");
+    expect(src).not.toMatch(/style=/);
+    expect(src).not.toMatch(/localStorage|sessionStorage/);
+    expect(src).toContain("setCodeAnlegen(\"\")");
+    expect(src).toContain("setCodeAblauf(\"\")");
+    expect(src).toContain("setCodeAktion(\"\")");
+    expect(src).toContain("SP.rabattAendern(");
+    expect(src).toContain("SP.rabattKiVerbrauch(");
+    expect(src).toContain("SP.rabattBeenden(");
+    expect(src).toContain("SP.rabatteAblaufPruefen({ zweifaktor: faktor })");
+    expect(src).toContain("status === 401");
+    expect(src).toContain("status === 403");
+
+    const gesendet = [];
+    vi.stubGlobal("fetch", vi.fn(async (url, init) => {
+      gesendet.push([url, JSON.parse(init.body)]);
+      return new Response(JSON.stringify({ ok: true, neuErzeugt: 0 }), { status: 200 });
+    }));
+    try {
+      await SP.rabatteAblaufPruefen({ zweifaktor: " 123456 " });
+      await SP.rabatteAblaufPruefen("2026-12-20T10:00:00.000Z");
+      expect(gesendet).toEqual([
+        ["/api/rabatte/ablauf-pruefen", { zweifaktor: "123456" }],
+        ["/api/rabatte/ablauf-pruefen", { jetztIso: "2026-12-20T10:00:00.000Z" }],
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

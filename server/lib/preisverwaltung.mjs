@@ -125,13 +125,14 @@ export const KUNDEN_OVERRIDE_FELDER = Object.freeze([
   "festpreis",
   "gueltigAb",
   "gueltigBis",
+  "rabattGueltigBis",
   "begruendung",
   "rabattProzent",
 ]);
 
 /**
- * Klassifizierung aller 42 `KUNDEN_OVERRIDE_FELDER` (L-P2-03 — keine toten Felder):
- *   - RECHEN: direkt in `preisRechnen()` angewendet (gated durch `gueltigAb`/`gueltigBis` vs. `stichtag`)
+ * Klassifizierung aller 43 `KUNDEN_OVERRIDE_FELDER` (L-P2-03 — keine toten Felder):
+ *   - RECHEN: direkt in `preisRechnen()` angewendet (gated durch `gueltigAb`/`gueltigBis` bzw. `rabattGueltigBis` vs. `stichtag`)
  *   - BEDINGT: greifen nur im passenden Kontext (`einrichtung`/`migration`/`services`-Position, Freimonat)
  *   - METADATEN: reine Vertrags-/Steuerungs-/Audit-Angaben (Wachstumsschutz, Laufzeit, Anzeige, Begründung)
  */
@@ -142,7 +143,7 @@ export const KUNDEN_OVERRIDE_RECHEN_FELDER = Object.freeze([
   "kiKontingent", "kiNachbuchungPreise", "kostenfreieKiEinheiten", "supportPaket",
   "supportPreis", "jahresrabattProzent", "sonderrabattProzent", "rabattProzent",
   "kostenloseLeistungen", "kostenlosesKonto", "wiederkehrendeLeistungen",
-  "festpreis", "gueltigAb", "gueltigBis",
+  "festpreis", "gueltigAb", "gueltigBis", "rabattGueltigBis",
 ]);
 export const KUNDEN_OVERRIDE_BEDINGT_FELDER = Object.freeze([
   "einrichtungsgebuehr",    // wirkt auf `einmalig`-Posten mit art === "einrichtung"
@@ -416,11 +417,11 @@ export function kundenOverrideValidieren(override) {
     if (!KUNDEN_OVERRIDE_SET.has(k)) {
       return { ok: false, grund: `Unbekanntes Override-Feld: ${k.slice(0, 40)}.` };
     }
-    if ((k === "gueltigAb" || k === "gueltigBis") && v !== null && !datumGueltig(v)) {
+    if ((k === "gueltigAb" || k === "gueltigBis" || k === "rabattGueltigBis") && v !== null && !datumGueltig(v)) {
       return { ok: false, grund: `${k} muss ein gültiges Datum JJJJ-MM-TT sein.` };
     }
-    if (k === "gueltigBis" && v !== null && datumGueltig(override.gueltigAb) && v < override.gueltigAb) {
-      return { ok: false, grund: "gueltigBis darf nicht vor gueltigAb liegen." };
+    if ((k === "gueltigBis" || k === "rabattGueltigBis") && v !== null && datumGueltig(override.gueltigAb) && v < override.gueltigAb) {
+      return { ok: false, grund: `${k} darf nicht vor gueltigAb liegen.` };
     }
     if (k === "kostenlosesKonto" && typeof v !== "boolean") {
       return { ok: false, grund: "kostenlosesKonto muss ein Boolean sein." };

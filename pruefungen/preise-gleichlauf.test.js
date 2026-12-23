@@ -195,7 +195,7 @@ describe("Rabattfälle über preis(), preisAnteilig() und baueRechnung()", () =>
 describe("keine zweite Rechnung im Quelltext", () => {
   it("preis() und preisFuer() rechnen nicht selbst: kein Grundpreis + Planer + Standorte im Code, nur preisRechnen", () => {
     const f = lies("src/lib/fachlogik.js");
-    const preisQuelle = f.slice(f.indexOf("export function preis(db, m, ym = null)"), f.indexOf("export function betreiberSicht"));
+    const preisQuelle = f.slice(f.indexOf("export function preis(db, m, ym = null, optionen = {})"), f.indexOf("export function betreiberSicht"));
     expect(preisQuelle).toMatch(/preisRechnen\(versionId/);
     expect(preisQuelle).not.toMatch(/zusatzPlaner\s*\*|standortzuschlaege\(|gewaehlt\.grund \+/);
     const s = lies("src/stufen.js");

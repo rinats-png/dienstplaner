@@ -69,8 +69,8 @@ import { demoAn, teilwegAn, teilputInkrementellAn, abschlussSegmentweiseAn, absc
 import { importRolleErlaubt } from "../lib/import-recht.mjs";
 import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht, KARENZ_TAGE, LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
-import { vertragAnlegen, statusWechseln, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
-import { vertragSchluessel, vertragLesen, vertragSchreiben, vertraegeAuflisten } from "../lib/vertragsstatus-ablage.mjs";
+import { vertragAnlegen, statusWechseln, kennungenAktualisieren, gruendungSetzen, abrechnungPruefen, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
+import { vertragSchluessel, vertragLesen, vertragSchreiben, vertraegeAuflisten, vertragsKennungenPruefen } from "../lib/vertragsstatus-ablage.mjs";
 import { laufzeitAm, kuendigungZum, LAUFZEIT_HINWEIS } from "../lib/vertragslaufzeit.mjs";
 import { vertragsendeFristen } from "../lib/vertragsfristen.mjs";
 import { preisankuendigungVorschau, unterauftragAnkuendigungen, UNTERAUFTRAG_ANKUENDIGUNGEN, UNTERAUFTRAG_HINWEIS } from "../lib/vertragsankuendigung.mjs";
@@ -135,7 +135,7 @@ import { SK_HOECHST_TAGE, SK_HOECHSTZAHL, SK_STANDARD_TAGE, SK_WARNUNG_PASSWORT,
 import { pexportMeldet, pexportMitteilungen } from "../lib/sk-exportmeldung.mjs";
 import { paketfelderGeprueft } from "../lib/paketstand.mjs";
 import { paketTag } from "../lib/paketstand.mjs";
-import { PREISGESTALTUNG_UNGUELTIG_CODE, preisgestaltungVertragFehler } from "../lib/intelligence-buchung.mjs";
+import { PREISGESTALTUNG_UNGUELTIG_CODE, pilotNummernDoppeltGlobal, preisgestaltungVertragFehler } from "../lib/intelligence-buchung.mjs";
 import { preisfelderNeu, versionWechseln, buchungPreisversionPruefen, PREISVERSION_CODE, tarifWechseln, tarifwechselAngabenFehler,
   TARIFWECHSEL_CODE } from "../lib/preise.mjs";
 import { rechnungenPruefen, rechnungAltform, altformFehler } from "../lib/rechnungsausgang.mjs";
@@ -386,6 +386,28 @@ function kiSteuerungNurEntfernt(altKi, neuKi) {
   if (Object.hasOwn(neuKi, "protokoll") && !Array.isArray(neuKi.protokoll)) return false;
   return true;
 }
+const PILOTNUMMERN_SPERRE = "@pilotnummern";
+const pilotNrVon = (m) => {
+  const p = m && typeof m === "object" && m.preisgestaltung && typeof m.preisgestaltung === "object"
+    ? m.preisgestaltung.pilotrabatt : null;
+  return p && typeof p === "object" && Number.isInteger(p.nummer) ? p.nummer : null;
+};
+const bestandHatPilotNr = (b) => !!(b && Array.isArray(b.mandanten) && b.mandanten.some((m) => pilotNrVon(m) !== null));
+const pilotNrGeaendert = (altBestand, neuBestand) => {
+  const neuListe = neuBestand && Array.isArray(neuBestand.mandanten) ? neuBestand.mandanten : [];
+  if (!neuListe.length) return false;
+  const altNachId = new Map();
+  for (const a of altBestand && Array.isArray(altBestand.mandanten) ? altBestand.mandanten : []) {
+    if (a && typeof a === "object" && typeof a.id === "string") altNachId.set(a.id, pilotNrVon(a));
+  }
+  return neuListe.some((m) => {
+    const neuNr = pilotNrVon(m);
+    if (neuNr === null) return false;
+    const altNr = m && typeof m === "object" && typeof m.id === "string" && altNachId.has(m.id) ? altNachId.get(m.id) : null;
+    return altNr !== neuNr;
+  });
+};
+
 function tarifAntwortAus(erg) {
   if (erg && erg.status === 503) {
     return {
@@ -3396,6 +3418,36 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", ks, "abgewiesen", "Preisgestaltung: ungültige Vertragsangabe", wer);
           return antwort({ fehler: "Die Vertragsangaben sind ungültig.", text: zuSchreiben.verweigert, code: PREISGESTALTUNG_UNGUELTIG_CODE }, 400);
         }
+        /* W-C09-UI-2FA: Raumübergreifende Pilotnummern-Eindeutigkeit (fail-closed) bei neuen oder geänderten Pilotnummern. */
+        if (s.rolle === "betreiber" && !loeschweg && pilotNrGeaendert(jetzt ? jetzt.bestand : null, zuSchreiben)) {
+          const raeumeP = [{ raum: s.bestand, mandanten: Array.isArray(zuSchreiben.mandanten) ? zuSchreiben.mandanten : [] }];
+          try {
+            const eintraegeP = await store.list({ prefix: "kern:" });
+            for (const bP of eintraegeP.blobs) {
+              const raumP = bP.key.slice("kern:".length);
+              if (raumP === s.bestand) continue;
+              const gP = await bestandKernLesenStreng(store, raumP);
+              if (!gP || !gP.bestand || !Array.isArray(gP.bestand.mandanten)) throw new Error("Raum nicht lesbar");
+              raeumeP.push({ raum: raumP, mandanten: gP.bestand.mandanten });
+            }
+          } catch {
+            await protokoll("schreiben", ks, "fehler", "Preisgestaltung: andere Räume für Pilotnummernprüfung nicht lesbar", wer);
+            return antwort({
+              fehler: "Die Pilotnummer lässt sich derzeit nicht raumübergreifend prüfen.",
+              text: "Es wurde nichts gespeichert. Bitte später erneut versuchen.",
+              code: "PILOTNUMMERN_NICHT_PRUEFBAR",
+            }, 503);
+          }
+          const doppeltGlobal = pilotNummernDoppeltGlobal(raeumeP);
+          if (doppeltGlobal !== null) {
+            await protokoll("schreiben", ks, "abgewiesen", "Preisgestaltung: Pilotnummer raumübergreifend doppelt", wer);
+            return antwort({
+              fehler: "Die Vertragsangaben sind ungültig.",
+              text: `Die Pilotnummer ${doppeltGlobal.nummer} ist bereits vergeben.`,
+              code: PREISGESTALTUNG_UNGUELTIG_CODE,
+            }, 400);
+          }
+        }
         if (zuSchreiben.verweigert && (zuSchreiben.code === TARIFWECHSEL_CODE.EIGENER_WEG || zuSchreiben.code === TARIFWECHSEL_CODE.UNBEKANNT)) {
           /* W85 F2 (dunkel): kein Rechtefall — der Tarif ändert sich nur über POST /api/tarifwechsel; 422 mit Code. */
           await protokoll("schreiben", ks, "abgewiesen", `Tarif: ${zuSchreiben.code}`, wer);
@@ -4059,7 +4111,7 @@ async function behandeln(req, context, ctx) {
         }
         return { erg, jetzt, zuSchreiben, stempelVerworfen, teilAntwort };
       };
-      const gesperrt = await unterRaumsperre(s.bestand, async () => {
+      const raumLauf = () => unterRaumsperre(s.bestand, async () => {
         if (!cAn) return kette(null);
         const c = { puffern: true, zeilen: [] };
         const r = await kette(c);
@@ -4068,6 +4120,9 @@ async function behandeln(req, context, ctx) {
         bestand = null; etag = null; teilBeruehrt = null; teilMandant = null; teilEpoche = null; serverAnonym = null;
         return kette(null);
       });
+      const gesperrt = s.rolle === "betreiber" && !teilweg && !loeschweg && bestandHatPilotNr(bestand)
+        ? await unterRaumsperre(PILOTNUMMERN_SPERRE, raumLauf)
+        : await raumLauf();
       if (gesperrt instanceof Response) {
         /* Teilweg: Eine Absage der Kette bringt nie den ganzen Bestand und nie einen Stand mit (2.3 Schritt 5) —
            die Oberfläche hält ihre Basis je Segment, ein neuerer ETag ohne Inhalt wäre dort nur irreführend. */
@@ -6280,7 +6335,9 @@ async function behandeln(req, context, ctx) {
         const vS = await vertragLesen(store, s.bestand, betriebS, { mitAnker: true });
         const hS = await historieLesen(store, s.bestand, betriebS);
         if (!vS.ok || !hS.ok) return antwort({ fehler: "Die gespeicherten Vertragsdaten sind nicht lesbar. Nichts geändert.", code: "VERTRAG_UNGUELTIG" }, 503);
-        if (mS.status !== "aktiv" || !vS.vertrag || vS.vertrag.status !== "aktiv")
+        const abS = abrechnungPruefen(vS.vertrag);
+        if (!abS.ok) return antwort({ fehler: abS.grund, code: abS.code }, abS.status);
+        if (mS.status !== "aktiv")
           return antwort({ fehler: "Für diesen Betrieb ist kein laufender Vertrag erfasst.", code: "KEIN_LAUFENDER_VERTRAG" }, 409);
         await preisCacheAusStoreLaden(store);
         let kundenOverrideS = null;
@@ -6385,26 +6442,67 @@ async function behandeln(req, context, ctx) {
         /* Nr. 67: Buchungen und offene Anfragen der Leitung (Sonderfall-Freigabe), ohne Personenkennung. */
         const hV = await historieLesen(store, raumV, mandantV);
         const buchungen = hV.ok ? hV.kette.map(({ nr, art, am, zu, ab, preisNeu }) => ({ nr, art, am, zu, ab, preisNeu })) : null;
-        return antwort({ buchungen, vertrag: eV.vertrag, folge: vertragFolge(eV.vertrag), erklaerungen, laufzeit, preisankuendigung, zahlung, fristen: vertragsendeFristen(eV.vertrag.vertragsendeAm, heuteV) });
+        return antwort({ buchungen, vertrag: eV.vertrag, folge: vertragFolge(eV.vertrag), abrechnung: abrechnungPruefen(eV.vertrag), erklaerungen, laufzeit, preisankuendigung, zahlung, fristen: vertragsendeFristen(eV.vertrag.vertragsendeAm, heuteV) });
       }
       const { aktion: aktionV, raum: raumV, mandantId: mandantV, zweifaktor: codeV, ...restV } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
-      const ERLAUBT_V = ["nach", "am", "vertragsbeginn", "vertragsendeAm", "vermerk", "kaufmaennischeRef"];
-      if ((aktionV !== "anlegen" && aktionV !== "wechseln") || Object.keys(restV).some((k) => !ERLAUBT_V.includes(k))
-        || (aktionV === "anlegen" && Object.keys(restV).some((k) => k !== "kaufmaennischeRef")) || !kennungV(raumV) || !kennungV(mandantV))
-        return antwort({ fehler: "Angaben: aktion (anlegen oder wechseln), raum, mandantId, beim Übergang nach, am, Vermerk und je nach Übergang vertragsbeginn oder vertragsendeAm, dazu ein frischer Code (zweifaktor)." }, 400);
+      const ERLAUBT_JE_AKTION_V = Object.freeze({
+        anlegen: ["kaufmaennischeRef", "kundenId", "vertragsId", "gruendungInVorbereitung", "startStatus"],
+        wechseln: ["nach", "am", "vertragsbeginn", "vertragsendeAm", "vermerk"],
+        kennungen: ["kaufmaennischeRef", "kundenId", "vertragsId", "am", "vermerk"],
+        gruendung: ["gruendungInVorbereitung", "am", "vermerk"],
+      });
+      if (!Object.hasOwn(ERLAUBT_JE_AKTION_V, aktionV)
+        || Object.keys(restV).some((k) => !ERLAUBT_JE_AKTION_V[aktionV].includes(k))
+        || !kennungV(raumV) || !kennungV(mandantV))
+        return antwort({ fehler: "Angaben: aktion (anlegen, wechseln, kennungen oder gruendung), raum, mandantId, aktionsspezifische Felder und ein frischer Code (zweifaktor)." }, 400);
       /* Erst die Angaben (trocken gerechnet), dann der Code — eine Absage hier kostet keinen Code (wie W62, W210). */
       const vorabV = await vertragLesen(store, raumV, mandantV, ankerOptV);
       if (!vorabV.ok) return antwort({ fehler: "Der Vertragsdatensatz ist nicht unversehrt. Nichts geändert.", code: "VERTRAG_UNGUELTIG" }, 503);
-      const rechnenV = (alt, durch) => (aktionV === "anlegen"
-        ? (alt ? { ok: false, code: "VERTRAG_VORHANDEN", grund: "Für diesen Betrieb gibt es schon einen Vertragsdatensatz.", status: 409 }
-          : vertragAnlegen({ raum: raumV, mandantId: mandantV, heute: heuteV, durch, kaufmaennischeRef: restV.kaufmaennischeRef }))
-        : (!alt ? { ok: false, code: "KEIN_VERTRAG", grund: "Es gibt noch keinen Vertragsdatensatz; zuerst anlegen.", status: 404 }
-          : !(typeof restV.vermerk === "string" && restV.vermerk.trim()) ? { ok: false, code: "VERMERK", grund: "Der Übergang verlangt einen Vermerk (5 bis 200 Zeichen, keine Personenangaben).", status: 422 }
-          : statusWechseln(alt, { nach: restV.nach, am: restV.am, heute: heuteV, durch, vertragsbeginn: restV.vertragsbeginn, vertragsendeAm: restV.vertragsendeAm, vermerk: restV.vermerk })));
+      const rechnenV = (alt, durch) => {
+        if (aktionV === "anlegen") {
+          return alt
+            ? { ok: false, code: "VERTRAG_VORHANDEN", grund: "Für diesen Betrieb gibt es schon einen Vertragsdatensatz.", status: 409 }
+            : vertragAnlegen({
+              raum: raumV, mandantId: mandantV, heute: heuteV, durch,
+              kaufmaennischeRef: restV.kaufmaennischeRef, kundenId: restV.kundenId, vertragsId: restV.vertragsId,
+              gruendungInVorbereitung: restV.gruendungInVorbereitung, startStatus: restV.startStatus,
+            });
+        }
+        if (!alt) return { ok: false, code: "KEIN_VERTRAG", grund: "Es gibt noch keinen Vertragsdatensatz; zuerst anlegen.", status: 404 };
+        if (!(typeof restV.vermerk === "string" && restV.vermerk.trim()))
+          return { ok: false, code: "VERMERK", grund: "Die Änderung verlangt einen Vermerk (5 bis 200 Zeichen, keine Personenangaben).", status: 422 };
+        if (aktionV === "wechseln") {
+          return statusWechseln(alt, { nach: restV.nach, am: restV.am, heute: heuteV, durch, vertragsbeginn: restV.vertragsbeginn, vertragsendeAm: restV.vertragsendeAm, vermerk: restV.vermerk });
+        }
+        if (aktionV === "kennungen") {
+          return kennungenAktualisieren(alt, {
+            ...(Object.hasOwn(restV, "kaufmaennischeRef") ? { kaufmaennischeRef: restV.kaufmaennischeRef } : {}),
+            ...(Object.hasOwn(restV, "kundenId") ? { kundenId: restV.kundenId } : {}),
+            ...(Object.hasOwn(restV, "vertragsId") ? { vertragsId: restV.vertragsId } : {}),
+            am: restV.am === undefined ? heuteV : restV.am, heute: heuteV, durch, vermerk: restV.vermerk,
+          });
+        }
+        return gruendungSetzen(alt, {
+          gruendungInVorbereitung: restV.gruendungInVorbereitung,
+          am: restV.am === undefined ? heuteV : restV.am, heute: heuteV, durch, vermerk: restV.vermerk,
+        });
+      };
+      const pruefeEindeutigV = async (vertragV) => {
+        if (aktionV !== "anlegen" && aktionV !== "kennungen") return { ok: true };
+        const prKunde = (aktionV === "anlegen" || Object.hasOwn(restV, "kundenId")) ? (vertragV.kundenId ?? null) : null;
+        const prVertrag = (aktionV === "anlegen" || Object.hasOwn(restV, "vertragsId")) ? (vertragV.vertragsId ?? null) : null;
+        if (!prKunde && !prVertrag) return { ok: true };
+        return vertragsKennungenPruefen(store, { raum: raumV, mandantId: mandantV, kundenId: prKunde, vertragsId: prVertrag }, ankerOptV);
+      };
       const trockenV = rechnenV(vorabV.vertrag, "betreiber-vorab");
       if (trockenV.ok !== true) {
         await protokoll("schreiben", kV, "abgewiesen", `Vertragsdaten ${aktionV}: ${trockenV.code}`, wer);
         return antwort({ fehler: trockenV.grund, code: trockenV.code }, trockenV.status);
+      }
+      const eindeutigVorabV = await pruefeEindeutigV(trockenV.vertrag);
+      if (eindeutigVorabV.ok !== true) {
+        await protokoll("schreiben", kV, "abgewiesen", `Vertragsdaten ${aktionV}: ${eindeutigVorabV.code}`, wer);
+        return antwort({ fehler: eindeutigVorabV.grund, code: eindeutigVorabV.code, ...(eindeutigVorabV.feld ? { feld: eindeutigVorabV.feld } : {}) }, eindeutigVorabV.status);
       }
       const faktorV = await betreiberFaktorFrisch({ store, k: kV, sitzung: s0, code: codeV });
       if (faktorV.antwort) return faktorV.antwort;
@@ -6431,12 +6529,22 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", kV, "abgewiesen", `Vertragsdaten ${aktionV}: ${ergV.code}`, wer);
           return antwort({ fehler: ergV.grund, code: ergV.code }, ergV.status);
         }
+        const eindeutigV = await pruefeEindeutigV(ergV.vertrag);
+        if (eindeutigV.ok !== true) {
+          await protokoll("schreiben", kV, "abgewiesen", `Vertragsdaten ${aktionV}: ${eindeutigV.code}`, wer);
+          return antwort({ fehler: eindeutigV.grund, code: eindeutigV.code, ...(eindeutigV.feld ? { feld: eindeutigV.feld } : {}) }, eindeutigV.status);
+        }
         try { await vertragSchreiben(store, ergV.vertrag, ankerOptV); } catch {
           await protokoll("schreiben", kV, "fehler", `Vertragsdaten ${aktionV}: nicht schreibbar`, wer);
           return antwort({ fehler: "Der Vertragsdatensatz ließ sich nicht schreiben. Nichts geändert." }, 503);
         }
-        await protokoll("schreiben", kV, "erfolg", `Vertragsdaten ${aktionV} · Status ${ergV.vertrag.status}`, wer);
-        return antwort({ ok: true, vertrag: ergV.vertrag, folge: vertragFolge(ergV.vertrag) });
+        const spurV = aktionV === "kennungen"
+          ? `Vertragsdaten kennungen · Felder ${Array.isArray(ergV.geaendert) ? ergV.geaendert.join(",") : ""}`
+          : aktionV === "gruendung"
+            ? `Vertragsdaten gruendung · aktiv=${ergV.vertrag.gruendungInVorbereitung === true}`
+            : `Vertragsdaten ${aktionV} · Status ${ergV.vertrag.status}`;
+        await protokoll("schreiben", kV, "erfolg", spurV, wer);
+        return antwort({ ok: true, vertrag: ergV.vertrag, folge: vertragFolge(ergV.vertrag), abrechnung: abrechnungPruefen(ergV.vertrag) });
       });
     }
 
@@ -7028,7 +7136,26 @@ async function behandeln(req, context, ctx) {
       if (!frisch(s)) return neuAnmelden();
       const bS = await bremse("schreiben", kS);
       if (!bS.frei) return zuVielAntwort(bS.wartet);
-      const { mandantId: zielS, ...rumpfS } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      const { mandantId: zielS, zweifaktor: codeS, ...rumpfS } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      /* Erst die Grundform prüfen, dann den Code — eine 400 kostet keinen Code. */
+      const wiederS = Object.prototype.hasOwnProperty.call(rumpfS, "wiederherstellen");
+      const zurueckS = rumpfS.zuruecknehmen === true;
+      const formOkS = wiederS
+        ? Object.keys(rumpfS).every((k) => k === "wiederherstellen" || k === "bestaetigt")
+        : zurueckS
+          ? Object.keys(rumpfS).every((k) => k === "zuruecknehmen")
+          : Object.keys(rumpfS).every((k) => k === "ab") && typeof rumpfS.ab === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(rumpfS.ab);
+      if (!formOkS) {
+        await protokoll("schreiben", kS, "abgewiesen", "Lohn-Standard: 400", wer);
+        return antwort({ fehler: "Angaben: ab (Wirkungsmonat JJJJ-MM) oder zuruecknehmen: true." }, 400);
+      }
+      const faktorS = await betreiberFaktorFrisch({ store, k: kS, sitzung: s0, code: codeS });
+      if (faktorS.antwort) return faktorS.antwort;
+      if (faktorS.aktiv !== true) {
+        await protokoll("schreiben", kS, "abgewiesen", "Lohn-Standard: kein zweiter Faktor eingerichtet", wer);
+        return antwort({ fehler: "Den Lohn-Standard führt nur der Betreiber mit eingerichtetem zweitem Faktor und frischem Code aus der App ein.",
+          zweifaktor: "einrichten" }, 403);
+      }
       await widerrufbuchLaden();
       return await unterRaumsperre(s.bestand, async () => {
         const mitS = await bestandLesenStreng(store, s.bestand);
@@ -7036,7 +7163,6 @@ async function behandeln(req, context, ctx) {
         const liste = Array.isArray(mitS.bestand.mandanten) ? mitS.bestand.mandanten : [];
         const mS = typeof zielS === "string" ? liste.find((x) => x && typeof x === "object" && x.id === zielS) : null;
         if (!mS) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-        const wiederS = Object.prototype.hasOwnProperty.call(rumpfS, "wiederherstellen");
         const r = wiederS ? standardWiederherstellen(mS, rumpfS, s.bestand, new Date(), heuteBerlin())
           : standardEinfuehren(mS, rumpfS, new Date(), heuteBerlin());
         if ("status" in r) {
@@ -7080,10 +7206,25 @@ async function behandeln(req, context, ctx) {
         await protokoll("zweifaktor", kP, "abgewiesen", "Preisversion wechseln: Pflicht ohne zweiten Faktor", wer);
         return antwort({ fehler: "Für Betreiber ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
       }
+      if (s0.zweifaktor !== true) {
+        await protokoll("schreiben", kP, "abgewiesen", `Preisversion wechseln · ohne zweiten Faktor`, wer);
+        return antwort({ fehler: "Die Preisversion ändert nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
+      }
       if (!frisch(s)) return neuAnmelden();
       const bP = await bremse("schreiben", kP);
       if (!bP.frei) return zuVielAntwort(bP.wartet);
-      const { mandantId: zielP, von: vonP } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      const { mandantId: zielP, von: vonP, zweifaktor: codeP } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      if (typeof vonP !== "string" || !vonP.trim()) {
+        await protokoll("schreiben", kP, "abgewiesen", "Preisversion wechseln: ungültig", wer);
+        return antwort({ fehler: "Bitte angeben, wer dem Wechsel auf die aktuellen Preise zugestimmt hat." }, 400);
+      }
+      const faktorP = await betreiberFaktorFrisch({ store, k: kP, sitzung: s0, code: codeP });
+      if (faktorP.antwort) return faktorP.antwort;
+      if (faktorP.aktiv !== true) {
+        await protokoll("schreiben", kP, "abgewiesen", "Preisversion wechseln: kein zweiter Faktor eingerichtet", wer);
+        return antwort({ fehler: "Die Preisversion ändert nur der Betreiber mit eingerichtetem zweitem Faktor und frischem Code aus der App.",
+          zweifaktor: "einrichten" }, 403);
+      }
       return await unterRaumsperre(s.bestand, async () => {
         const mitP = await bestandLesenStreng(store, s.bestand);
         if (!mitP) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);

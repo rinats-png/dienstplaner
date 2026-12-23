@@ -20,7 +20,7 @@ import { preisversion, preisversionImMonat, tarifImMonat, tarifVon, tarifWechsel
 import { PAKET_ANZEIGENAMEN } from "./tarifempfehlung.mjs";
 import { effektiverPreisAufloesen } from "./preisverwaltung.mjs";
 import { abrechnungsStichtag, personAktivAm, planerEingabenFuerTarif } from "./planer-zaehlung.mjs";
-import { intelligenceBuchung, intelligenceImMonat, intelligenceRechnungsEingaben, intelligenceBuchungFehler } from "./intelligence-buchung.mjs";
+import { intelligenceBuchung, intelligenceImMonat, intelligenceRechnungsEingaben, intelligenceBuchungFehler, zustimmungGueltig } from "./intelligence-buchung.mjs";
 import { PAKET_FREIGABEN, ZUSTIMMUNG_INTERVALL, istPaketAlias, kanonischesPaket, paketBekannt, paketBuchbar, pilotImZeitraum, abrechnungsGrund,
   zustimmungenBereinigen, grundlageBereinigen, paketKuendigung } from "./paketstand.mjs";
 import { BRANCHENMODULE } from "./branchenmodule.mjs";
@@ -50,9 +50,23 @@ const paketAnzeige = (id) => (typeof id === "string" && Object.hasOwn(PAKET_ANZE
  * Monatsgesamtpreis (netto) eines Betriebs einschließlich regulärer Zustand-5-Branchenpakete mit Abrechnungsgrund
  * (dieselbe Arithmetik wie src/lib/fachlogik.js preis() und src/paketlogik.js mandantPaketkosten()).
  * @param {any} m @param {string} monat @param {string} heute
- * @param {{ freigaben?: any, registry?: readonly any[], kundenOverride?: Record<string, any>|null }} [o]
+ * @param {{ freigaben?: any, registry?: readonly any[], kundenOverride?: Record<string, any>|null,
+ *   addons?: string[], support?: string|null, creditNachbuchungen?: Array<{ id: string, menge: number, zustimmung?: any }>,
+ *   einmalig?: Array<{ art?: string, id?: string, text?: string, betrag: number, menge?: number, einheit?: string, monat?: string|null }>,
+ *   istFreimonat?: boolean, vertragsmonat?: number }} [o]
+ *   `creditNachbuchungen` und `kundenOverride` sind rein serververtraute/vorvalidierte Eingaben; nie ungeprüft aus Client-Daten übernehmen.
  */
-export function monatsRechnung(m, monat, heute, { freigaben = PAKET_FREIGABEN, registry = BRANCHENMODULE, kundenOverride = null } = {}) {
+export function monatsRechnung(m, monat, heute, {
+  freigaben = PAKET_FREIGABEN,
+  registry = BRANCHENMODULE,
+  kundenOverride = null,
+  addons,
+  support,
+  creditNachbuchungen,
+  einmalig,
+  istFreimonat,
+  vertragsmonat,
+} = {}) {
   const versionId = preisversionImMonat(m, monat);
   const v = preisversion(versionId);
   const stichtag = `${monat}-01`;
@@ -72,9 +86,24 @@ export function monatsRechnung(m, monat, heute, { freigaben = PAKET_FREIGABEN, r
   });
   const planerEingabe = planerEingabenFuerTarif(m, tarifObj, personenStichtag);
   const inklusivPakete = inklusivPaketeVon(m);
+  const pg = objekt(m.preisgestaltung) ? m.preisgestaltung : {};
+  const effAddons = Array.isArray(addons) ? addons : (Array.isArray(pg.addons) ? pg.addons : undefined);
+  const effSupport = support !== undefined ? support : (pg.support !== undefined ? pg.support : undefined);
+  const einmaligRoh = Array.isArray(einmalig) ? einmalig : (Array.isArray(pg.einmalig) ? pg.einmalig : undefined);
+  const effEinmalig = einmaligRoh
+    ? einmaligRoh.filter((x) => objekt(x) && (x.monat === undefined || x.monat === null || x.monat === monat))
+    : undefined;
+  /* Serververtrauter Override-Kanal: `creditNachbuchungen` darf nur vorvalidiert vom Server übergeben werden;
+     trägt ein Eintrag ein Feld `zustimmung`, wird es fail-closed geprüft. Bestandsdaten laufen nur über
+     `intelligenceRechnungsEingaben` (strenge Zustimmungsprüfung). */
+  const effNachbuchungen = Array.isArray(creditNachbuchungen)
+    ? creditNachbuchungen.filter((x) => objekt(x) && (!Object.hasOwn(x, "zustimmung") || zustimmungGueltig(x.zustimmung, monat)))
+    : undefined;
+  const effOverride = objekt(kundenOverride) ? kundenOverride : null;
+  const intelEingaben = intelligenceRechnungsEingaben(versionId, m, monat);
   return effektiverPreisAufloesen({
     versionId,
-    kundenOverride,
+    kundenOverride: effOverride,
     eingabe: {
       tarif: tarifId,
       planer: planerEingabe.planer,
@@ -82,8 +111,15 @@ export function monatsRechnung(m, monat, heute, { freigaben = PAKET_FREIGABEN, r
       standortPersonen,
       pakete,
       ...(inklusivPakete !== null ? { inklusivPakete } : {}),
+      ...(effAddons !== undefined ? { addons: effAddons } : {}),
+      ...(effSupport !== undefined ? { support: effSupport } : {}),
+      ...(effEinmalig !== undefined ? { einmalig: effEinmalig } : {}),
       berechenbar: (id) => !pilot && paketBuchbar(id, registry, freigaben) && abrechnungsGrund(m, id, stichtag, v.pakete[id]) !== null,
-      ...rabattEingaben(versionId, m, monat), ...intelligenceRechnungsEingaben(versionId, m, monat),
+      ...rabattEingaben(versionId, m, monat),
+      ...intelEingaben,
+      ...(effNachbuchungen !== undefined ? { creditNachbuchungen: effNachbuchungen } : {}),
+      ...(istFreimonat === true ? { istFreimonat: true } : {}),
+      ...(Number.isInteger(vertragsmonat) && vertragsmonat >= 1 ? { vertragsmonat } : {}),
     },
   });
 }

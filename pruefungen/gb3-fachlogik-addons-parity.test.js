@@ -1,0 +1,515 @@
+/* ==========================================================================
+   W-GB3-FACHLOGIK-ADDONS-PARITY — Regression & Parität:
+     1. src/lib/fachlogik.js (preis, preisAnteilig, baueRechnung) <->
+        server/lib/selbstbuchung.mjs (monatsRechnung) <-> server/lib/preise.mjs
+        (preisRechnen): addons, support, creditNachbuchungen, einmalig,
+        kundenOverride (Euro-Exaktheit, Rabatte, Zeitfenster, Negativfälle,
+        kein Override aus Client-/Bestandsdaten m.override / m.preisgestaltung.override).
+     2. src/ansichten/betreiberdetail.jsx (PreisversionSteuerung): nutzt
+        aktivePreisversionId() statt statischer AKTUELLE_PREISVERSION.
+     3. server/lib/intelligence-buchung.mjs (pilotNummernDoppelt &
+        pilotNummernDoppeltGlobal): mandanten- und raumübergreifende Prüfung
+        ohne Doppelnutzung von Pilotnummern.
+   ========================================================================== */
+// zeit-ok: Uhr fest (fake timers, nur Date).
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  AKTUELLE_PREISVERSION,
+  PREISVERSION_1219,
+  PREISVERSION_2027,
+  preisRechnen,
+  preisversion,
+  preisCacheAktualisieren,
+  preisCacheInvalidieren,
+} from "../server/lib/preise.mjs";
+import {
+  pilotNummernDoppelt,
+  pilotNummernDoppeltGlobal,
+} from "../server/lib/intelligence-buchung.mjs";
+import { monatsRechnung } from "../server/lib/selbstbuchung.mjs";
+import {
+  BETREIBER_LEER,
+  preis,
+  preisAnteilig,
+  baueRechnung,
+} from "../src/lib/fachlogik.js";
+import { PreisversionSteuerung } from "../src/ansichten/betreiberdetail.jsx";
+
+const JETZT = "2027-03-10T10:00:00.000Z";
+const HEUTE = "2027-03-10";
+const MONAT = "2027-03";
+const ZU = { von: "Leitung (synthetisch)", datum: "2027-02-20" };
+
+const betreiber = {
+  ...BETREIBER_LEER,
+  firma: "CENTRIC Prüfbetreiber GmbH",
+  anschrift: "Teststraße 1\n12345 Prüfstadt",
+  ustId: "DE123456789",
+  iban: "DE89370400440532013000",
+  steuersatz: 19,
+  zahlungsziel: 14,
+};
+
+const dbMit = (m) => ({
+  version: 9,
+  stand: 1,
+  betreiber,
+  tarife: [],
+  protokoll: [],
+  rechnungen: [],
+  mandanten: [m],
+});
+
+function betrieb({
+  id = "m-gb3",
+  tarif = "basis",
+  version = PREISVERSION_2027,
+  seit = "2027-01-01",
+  rabattGrund = 0,
+  preisgestaltung = {},
+  extra = {},
+} = {}) {
+  return {
+    id,
+    name: "GB3 Synthetik GmbH",
+    branche: "gastronomie",
+    status: "aktiv",
+    seit,
+    kontakt: "kunde@example.invalid",
+    anschrift: "Musterweg 1\n12345 Teststadt",
+    tarif,
+    preisversion: version,
+    preisversionZustimmungen: [],
+    rabattGrund,
+    pakete: [],
+    paketZustimmungen: [],
+    paketGrundlage: [],
+    preisgestaltung,
+    standorte: [{ id: "s1", name: "Standort 1" }],
+    einheiten: [{ id: "e1", name: "Einheit 1", standortId: "s1" }],
+    dienstarten: [],
+    personen: [
+      {
+        id: "p1",
+        rolle: "leitung",
+        status: "aktiv",
+        eintritt: "2025-01-01",
+        zugehoerigkeit: [{ einheitId: "e1", ab: "2025-01-01" }],
+      },
+    ],
+    abweichungen: {},
+    abwesenheiten: [],
+    erfassung: {},
+    einstempeln: {},
+    anfragen: [],
+    nachrichten: [],
+    bestaetigungen: [],
+    protokoll: [],
+    ...extra,
+  };
+}
+
+function positionSummenCent(rg) {
+  let sum = 0;
+  for (const pos of rg.positionen) {
+    if (!pos.betrag || pos.betrag.startsWith("−") || pos.betrag.startsWith("-")) continue;
+    const norm = pos.betrag.replace(/\s|€|\./g, "").replace(",", ".");
+    const val = Number(norm);
+    if (Number.isFinite(val)) sum += Math.round(val * 100);
+  }
+  return sum;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(JETZT));
+});
+
+afterEach(() => {
+  preisCacheInvalidieren();
+  vi.useRealTimers();
+});
+
+describe("W-GB3: fachlogik.preis() <-> monatsRechnung() <-> preisRechnen() Parität", () => {
+  it("übergibt addons, support, creditNachbuchungen & einmalig centgenau (aus m.preisgestaltung und aus optionen)", () => {
+    const intel = {
+      tarif: "assist",
+      ab: "2027-03",
+      zustimmung: ZU,
+      nachbuchungen: [
+        { monat: "2027-03", paketId: "nach_500", anzahl: 2, zustimmung: { von: "Leitung", datum: "2027-03-02" } },
+        { monat: "2027-04", paketId: "nach_1000", anzahl: 1, zustimmung: { von: "Leitung", datum: "2027-04-01" } },
+      ],
+    };
+    const mPg = betrieb({
+      tarif: "basis",
+      preisgestaltung: {
+        addons: ["branding", "spezialberichte", "branding", "dediziert", "unbekannt", "__proto__"],
+        support: "premium",
+        intelligence: intel,
+        einmalig: [
+          { art: "einrichtung", id: "setup", text: "Einrichtung Basis", betrag: 199, monat: "2027-03" },
+          { art: "services", id: "schulung", text: "Schulung April", betrag: 249, monat: "2027-04" },
+          { art: "services", id: "beratung", text: "Beratung ohne Monat", betrag: 119.5 },
+          { art: "services", id: "negativ", text: "Negativ", betrag: -50 },
+        ],
+      },
+    });
+    // Basis 89 + branding 49 + spezialberichte 49 + premium 149 = 336 (rabattfähig)
+    // Intelligence assist 19 + 2× nach_500 (30) + einrichtung 199 + beratung 119.50 = 367.50 (nicht rabattfähig)
+    // Gesamt = 703.50 €
+    const p = preis(dbMit(mPg), mPg, MONAT);
+    const mr = monatsRechnung(mPg, MONAT, HEUTE);
+    const ref = preisRechnen(PREISVERSION_2027, {
+      tarif: "basis",
+      planer: 0,
+      betriebsleiter: 1,
+      standortPersonen: [1],
+      addons: ["branding", "spezialberichte"],
+      support: "premium",
+      intelligence: "assist",
+      creditNachbuchungen: [{ id: "nach_500", menge: 2 }],
+      einmalig: [
+        { art: "einrichtung", id: "setup", text: "Einrichtung Basis", betrag: 199 },
+        { art: "services", id: "beratung", text: "Beratung ohne Monat", betrag: 119.5 },
+      ],
+      stichtag: `${MONAT}-01`,
+    });
+    expect(ref.gesamt).toBe(703.5);
+    expect(p.gesamt).toBe(703.5);
+    expect(p.tarifwert).toBe(703.5);
+    expect(mr.gesamt).toBe(703.5);
+    expect(p.rechnung.festbetrag).toBe(367.5);
+    expect(mr.festbetrag).toBe(367.5);
+
+    const rg = baueRechnung(dbMit(mPg), mPg, MONAT);
+    expect(rg.netto).toBe(703.5);
+    expect(rg.steuer).toBe(133.67);
+    expect(rg.brutto).toBe(837.17);
+    expect(positionSummenCent(rg)).toBe(70350);
+
+    // Folgemonat: April-Einmalposten (249) + Beratung (119.50) + nach_1000 (25), kein März-Setup (199), keine März-Nachbuchung (30)
+    // 336 + 19 + 25 + 249 + 119.50 = 748.50 €
+    expect(preis(dbMit(mPg), mPg, "2027-04").gesamt).toBe(748.5);
+    expect(monatsRechnung(mPg, "2027-04", "2027-04-10").gesamt).toBe(748.5);
+
+    // Explizite optionen überschreiben m.preisgestaltung-Werte
+    const mLeer = betrieb({ tarif: "basis", preisgestaltung: { intelligence: { tarif: "assist", ab: "2027-03", zustimmung: ZU } } });
+    const opt = {
+      addons: ["branding"],
+      support: "premium",
+      creditNachbuchungen: [{ id: "nach_1000", menge: 1 }],
+      einmalig: [{ art: "migration", id: "mig", text: "Datenmigration", betrag: 799 }],
+    };
+    // 89 + 49 + 149 + 19 + 25 + 799 = 1130.00 €
+    expect(preis(dbMit(mLeer), mLeer, MONAT, opt).gesamt).toBe(1130);
+    expect(monatsRechnung(mLeer, MONAT, HEUTE, opt).gesamt).toBe(1130);
+    expect(baueRechnung(dbMit(mLeer), mLeer, MONAT, opt).netto).toBe(1130);
+  });
+
+  it("Jahresrabatt 10 % rabattiert addons & support, nie intelligence, creditNachbuchungen oder einmalig", () => {
+    const m = betrieb({
+      tarif: "basis",
+      preisgestaltung: {
+        jahresvorauszahlung: { ab: "2027-01-01" },
+        addons: ["branding"],
+        support: "premium",
+        intelligence: {
+          tarif: "assist",
+          ab: "2027-03",
+          zustimmung: ZU,
+          nachbuchungen: [{ monat: "2027-03", paketId: "nach_500", anzahl: 1, zustimmung: { von: "GF", datum: "2027-03-01" } }],
+        },
+        einmalig: [{ art: "einrichtung", id: "setup", text: "Einrichtung", betrag: 199, monat: "2027-03" }],
+      },
+    });
+    // Rabattfähig: 89 + 49 + 149 = 287 € -> 10 % = 28.70 € -> 258.30 €
+    // Fest: 19 + 15 + 199 = 233.00 €
+    // Gesamt: 491.30 €
+    const p = preis(dbMit(m), m, MONAT);
+    const mr = monatsRechnung(m, MONAT, HEUTE);
+    expect(p.rechnung.rabatt).toMatchObject({ art: "jahresvorauszahlung", prozent: 10, basis: 287, betrag: 28.7 });
+    expect(p.gesamt).toBe(491.3);
+    expect(mr.gesamt).toBe(491.3);
+    const rg = baueRechnung(dbMit(m), m, MONAT);
+    expect(rg.netto).toBe(491.3);
+    expect(rg.rabattBetrag).toBe(28.7);
+    expect(rg.steuer).toBe(93.35);
+    expect(rg.brutto).toBe(584.65);
+  });
+
+  it("anteiliger Monat: einmalig bleibt ungekürzt, laufende Posten werden tagesgenau geteilt", () => {
+    const m = betrieb({
+      tarif: "basis",
+      seit: "2027-03-17", // 15 von 31 Tagen im März
+      preisgestaltung: {
+        addons: ["branding"],
+        einmalig: [{ art: "einrichtung", id: "setup", text: "Einrichtung", betrag: 199, monat: "2027-03" }],
+      },
+    });
+    // Laufend: 89 + 49 = 138 € -> 138 * 15 / 31 = 66.77419... -> 66.77 €
+    // Einmalig: 199.00 € (unprorated)
+    // Gesamt: 265.77 €
+    const pa = preisAnteilig(dbMit(m), m, MONAT);
+    expect(pa.tage).toBe(15);
+    expect(pa.gesamtTage).toBe(31);
+    expect(pa.gesamt).toBe(265.77);
+    const rg = baueRechnung(dbMit(m), m, MONAT);
+    expect(rg.netto).toBe(265.77);
+    expect(positionSummenCent(rg)).toBe(26577);
+  });
+
+  it("kundenOverride über optionen wirkt centgenau inkl. Zeitfenster, Rabatt-Vorrang und Negativschutz", () => {
+    const m = betrieb({
+      tarif: "basis",
+      preisgestaltung: {
+        sonderpreis: { betrag: 200, bezeichnung: "Alter Sonderpreis" },
+        addons: ["branding"],
+        intelligence: {
+          tarif: "assist",
+          ab: "2027-03",
+          zustimmung: ZU,
+          nachbuchungen: [{ monat: "2027-03", paketId: "nach_500", anzahl: 2, zustimmung: { von: "GF", datum: "2027-03-01" } }],
+        },
+        einmalig: [{ art: "einrichtung", id: "setup", text: "Einrichtung", betrag: 199, monat: "2027-03" }],
+      },
+    });
+    const ov = {
+      festpreis: 120,
+      supportPaket: "premium",
+      supportPreis: 99,
+      kiNachbuchungPreise: { nach_500: 10 },
+      einrichtungsgebuehr: 149,
+      gueltigAb: "2027-03-01",
+      gueltigBis: "2027-03-31",
+    };
+    // festpreis 120 + festbetrag (intel 19 + 2×10 nachbuchung + 149 einrichtung = 188) = 308.00 €
+    const p = preis(dbMit(m), m, MONAT, { kundenOverride: ov });
+    const mr = monatsRechnung(m, MONAT, HEUTE, { kundenOverride: ov });
+    expect(p.rechnung.festpreisAngewendet).toBe(true);
+    expect(p.gesamt).toBe(308);
+    expect(mr.gesamt).toBe(308);
+    expect(p.gestaltung.herkunft).toBe("kunden_override");
+
+    const rg = baueRechnung(dbMit(m), m, MONAT, { kundenOverride: ov });
+    expect(rg.netto).toBe(308);
+    expect(positionSummenCent(rg)).toBe(30800);
+
+    // Außerhalb des Zeitfensters (April): Override wird ignoriert (fail-closed)
+    const pApril = preis(dbMit(m), m, "2027-04", { kundenOverride: ov });
+    expect(pApril.rechnung.overrideIgnoriert).toBe(true);
+    expect(pApril.rechnung.festpreisAngewendet).toBeUndefined();
+
+    // Negativfall: Override darf NIEMALS aus m.override oder m.preisgestaltung.override gelesen werden
+    const mSpoof = betrieb({
+      tarif: "basis",
+      preisgestaltung: {
+        override: { festpreis: 1, kostenlosesKonto: true },
+        kundenOverride: { festpreis: 1, kostenlosesKonto: true },
+      },
+      extra: {
+        override: { festpreis: 1, kostenlosesKonto: true },
+        kundenOverride: { festpreis: 1, kostenlosesKonto: true },
+      },
+    });
+    expect(preis(dbMit(mSpoof), mSpoof, MONAT).gesamt).toBe(89);
+    expect(monatsRechnung(mSpoof, MONAT, HEUTE).gesamt).toBe(89);
+  });
+
+  it("Negativfälle: priority-Support gesperrt, Nachbuchung ohne Zustimmung = 0, Nachbuchung ohne Intelligence wirft", () => {
+    const mPriority = betrieb({
+      tarif: "basis",
+      preisgestaltung: { support: "priority" },
+    });
+    expect(preis(dbMit(mPriority), mPriority, MONAT).gesamt).toBe(89);
+    expect(preis(dbMit(mPriority), mPriority, MONAT, { kundenOverride: { supportPaket: "priority", supportPreis: 349 } }).gesamt).toBe(89);
+    expect(monatsRechnung(mPriority, MONAT, HEUTE, { kundenOverride: { supportPaket: "priority", supportPreis: 349 } }).gesamt).toBe(89);
+
+    const mOhneZust = betrieb({
+      tarif: "basis",
+      preisgestaltung: {
+        intelligence: {
+          tarif: "assist",
+          ab: "2027-03",
+          zustimmung: ZU,
+          nachbuchungen: [{ monat: "2027-03", paketId: "nach_500", anzahl: 2 }],
+        },
+      },
+    });
+    expect(preis(dbMit(mOhneZust), mOhneZust, MONAT).gesamt).toBe(89 + 19);
+    expect(monatsRechnung(mOhneZust, MONAT, HEUTE).gesamt).toBe(89 + 19);
+
+    const mOhneIntel = betrieb({ tarif: "basis" });
+    expect(() => preis(dbMit(mOhneIntel), mOhneIntel, MONAT, { creditNachbuchungen: [{ id: "nach_500", menge: 1 }] }))
+      .toThrow(/Intelligence-Tarif/);
+    expect(() => monatsRechnung(mOhneIntel, MONAT, HEUTE, { creditNachbuchungen: [{ id: "nach_500", menge: 1 }] }))
+      .toThrow(/Intelligence-Tarif/);
+
+    // P2: explizite optionen.creditNachbuchungen mit ungültiger Zustimmung werden fail-closed verworfen
+    const mMitIntel = betrieb({ tarif: "basis", preisgestaltung: { intelligence: { tarif: "assist", ab: "2027-03", zustimmung: ZU } } });
+    const badNb = [{ id: "nach_500", menge: 2, zustimmung: { von: "", datum: "2027-03-01" } }];
+    expect(preis(dbMit(mMitIntel), mMitIntel, MONAT, { creditNachbuchungen: badNb }).gesamt).toBe(89 + 19);
+    expect(monatsRechnung(mMitIntel, MONAT, HEUTE, { creditNachbuchungen: badNb }).gesamt).toBe(89 + 19);
+
+    // P2: einmalig mit monat: "" oder Array wird verworfen (nicht "jeden Monat")
+    const mBadEinmal = betrieb({
+      tarif: "basis",
+      preisgestaltung: {
+        einmalig: [
+          { art: "services", id: "leer", text: "Leerer Monat", betrag: 50, monat: "" },
+          ["ungueltig"],
+        ],
+      },
+    });
+    expect(preis(dbMit(mBadEinmal), mBadEinmal, MONAT).gesamt).toBe(89);
+    expect(monatsRechnung(mBadEinmal, MONAT, HEUTE).gesamt).toBe(89);
+
+    // P3: nicht-Objekt kundenOverride (z. B. Array/String) wird in monatsRechnung sicher verworfen
+    expect(monatsRechnung(mOhneIntel, MONAT, HEUTE, { kundenOverride: /** @type {any} */ ([{ festpreis: 1 }]) }).gesamt).toBe(89);
+    expect(monatsRechnung(mOhneIntel, MONAT, HEUTE, { kundenOverride: /** @type {any} */ ("ungueltig") }).gesamt).toBe(89);
+  });
+
+  it("Review P1-Fixes: kostenlosesKonto/freimonat ohne negative Zeile, regulaerTestD07 & rabattBetrag bei anteil < 1 + einmalig", () => {
+    // P1-1: kostenlosesKonto / freimonatAngewendet erzeugt keine negative Ausgleichszeile
+    const mFrei = betrieb({
+      tarif: "basis",
+      preisgestaltung: {
+        intelligence: { tarif: "assist", ab: "2027-03", zustimmung: ZU },
+        einmalig: [{ art: "einrichtung", id: "setup", text: "Einrichtung", betrag: 199, monat: "2027-03" }],
+      },
+    });
+    for (const [label, opts] of [
+      ["kostenlosesKonto", { kundenOverride: { kostenlosesKonto: true } }],
+      ["freimonatAngewendet", { kundenOverride: { freimonate: 1 }, vertragsmonat: 1 }],
+    ]) {
+      const rgFrei = baueRechnung(dbMit(mFrei), mFrei, MONAT, opts);
+      expect(preis(dbMit(mFrei), mFrei, MONAT, opts).gesamt, label).toBe(0);
+      expect(monatsRechnung(mFrei, MONAT, HEUTE, opts).gesamt, label).toBe(0);
+      expect(rgFrei.netto, label).toBe(0);
+      expect(rgFrei.brutto, label).toBe(0);
+      expect(rgFrei.steuer, label).toBe(0);
+      expect(positionSummenCent(rgFrei), label).toBe(0);
+      for (const pos of rgFrei.positionen) {
+        expect(pos.betrag, `${label}: ${pos.text}`).not.toMatch(/−|-/);
+      }
+    }
+
+    // P1-2: regulaerTestD07 schließt kunden_override aus und kürzt einmalig nicht mit p.anteil
+    const mTest = betrieb({
+      tarif: "basis",
+      seit: "2027-03-17", // 15/31 Tage
+      preisgestaltung: {
+        addons: ["branding"],
+        einmalig: [{ art: "einrichtung", id: "setup", text: "Einrichtung", betrag: 199, monat: "2027-03" }],
+      },
+      extra: { status: "test" },
+    });
+    const rgTest = baueRechnung(dbMit(mTest), mTest, MONAT);
+    // Grund 0 + Branding 49 * 15/31 (23.71) + Setup 199.00 (ungekürzt) = 222.71 €
+    expect(rgTest.netto).toBe(222.71);
+    expect(positionSummenCent(rgTest)).toBe(22271);
+
+    const rgTestOv = baueRechnung(dbMit(mTest), mTest, MONAT, { kundenOverride: { festpreis: 77 } });
+    // Override 77 * 15/31 (37.26) + Setup 199.00 (ungekürzt) = 236.26 €
+    expect(rgTestOv.netto).toBe(236.26);
+    expect(positionSummenCent(rgTestOv)).toBe(23626);
+
+    // P1-3: rabattBetrag bei anteil < 1 + einmalig ist konsistent (> 0 bei −10 %-Zeile)
+    const mRabattAnteil = betrieb({
+      tarif: "basis",
+      seit: "2027-03-17", // 15/31 Tage
+      preisgestaltung: {
+        jahresvorauszahlung: { ab: "2027-01-01" },
+        addons: ["branding"],
+        einmalig: [{ art: "einrichtung", id: "setup", text: "Einrichtung", betrag: 199, monat: "2027-03" }],
+      },
+    });
+    const rgRabatt = baueRechnung(dbMit(mRabattAnteil), mRabattAnteil, MONAT);
+    // Laufend vor Rabatt: 138 * 15/31 = 66.77; nach 10 %: 124.20 * 15/31 = 60.10; Setup: 199.00
+    // netto = 259.10, zwischen = 265.77, rabattBetrag = 6.67
+    expect(rgRabatt.netto).toBe(259.1);
+    expect(rgRabatt.rabattBetrag).toBe(6.67);
+    expect(rgRabatt.rabattText).toBe("Jahresvorauszahlung");
+  });
+});
+
+describe("W-GB3: BetreiberDetail PreisversionSteuerung nutzt aktivePreisversionId()", () => {
+  const DYN_ID = "2027-07-01-gb3";
+
+  it("ohne dynamischen Cache: verborgen bei AKTUELLE_PREISVERSION, sichtbar mit Hinweis bei Altversion", () => {
+    const mAktuell = { id: "m1", preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [] };
+    expect(renderToStaticMarkup(h(PreisversionSteuerung, { m: mAktuell, akt: { preisversionWechseln: () => {} } }))).toBe("");
+
+    const mAlt = { id: "m1", preisversion: PREISVERSION_1219, preisversionZustimmungen: [] };
+    const html = renderToStaticMarkup(h(PreisversionSteuerung, { m: mAlt, akt: { preisversionWechseln: () => {} }, offenVorgabe: true }));
+    expect(html).toContain(`Wechsel von ${PREISVERSION_1219} auf ${AKTUELLE_PREISVERSION}.`);
+  });
+
+  it("mit dynamischer aktiver Version im Preiscache: zeigt Wechsel von AKTUELLE_PREISVERSION auf dynamische ID und verbirgt bei Gleichstand", () => {
+    const dynDaten = JSON.parse(JSON.stringify(preisversion(PREISVERSION_2027)));
+    preisCacheAktualisieren({
+      versionen: { [DYN_ID]: { status: "aktiv", gueltigAb: "2027-07-01", daten: dynDaten } },
+      aktivVersionId: DYN_ID,
+      aktualisiertAm: JETZT,
+    });
+
+    const mCodeAktuell = { id: "m1", preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [] };
+    const html = renderToStaticMarkup(h(PreisversionSteuerung, { m: mCodeAktuell, akt: { preisversionWechseln: () => {} }, offenVorgabe: true }));
+    expect(html).toContain(`Wechsel von ${AKTUELLE_PREISVERSION} auf ${DYN_ID}.`);
+
+    const mDynAktuell = { id: "m1", preisversion: DYN_ID, preisversionZustimmungen: [] };
+    expect(renderToStaticMarkup(h(PreisversionSteuerung, { m: mDynAktuell, akt: { preisversionWechseln: () => {} } }))).toBe("");
+  });
+});
+
+describe("W-GB3: pilotNummernDoppelt & pilotNummernDoppeltGlobal (mandanten-/raumübergreifend)", () => {
+  const mMit = (id, nummer) => ({ id, preisgestaltung: { pilotrabatt: { nummer, seit: "2027-01-01" } } });
+
+  it("erkennt Doppelnutzung innerhalb einer Liste (inkl. Pilotnummer 0) und bei unterschiedlichen Nummern null", () => {
+    expect(pilotNummernDoppelt([mMit("a", 1), mMit("b", 2), {}])).toBeNull();
+    expect(pilotNummernDoppelt([mMit("a", 3), mMit("b", 3)])).toBe(3);
+    expect(pilotNummernDoppelt([mMit("a", 0), mMit("b", 0)])).toBe(0);
+    // Ungültige Typen werden ignoriert (Formprüfung erfolgt in preisgestaltungVertragFehler)
+    expect(pilotNummernDoppelt([mMit("a", "3"), mMit("b", "3"), mMit("c", 2.5), mMit("d", 2.5)])).toBeNull();
+  });
+
+  it("erkennt Doppelnutzung raumübergreifend gegen bereitsVergeben (Array, Set, Map) auch bei gleicher mandantId", () => {
+    const raumA = [mMit("m1", 3)];
+    const raumBKonflikt = [mMit("m1", 3)]; // identische mandantId in anderem Raum!
+    const raumBOk = [mMit("m1", 4)];
+
+    expect(pilotNummernDoppelt(raumBKonflikt, raumA)).toBe(3);
+    expect(pilotNummernDoppelt(raumBOk, raumA)).toBeNull();
+    expect(pilotNummernDoppelt(raumBKonflikt, new Set([3]))).toBe(3);
+    expect(pilotNummernDoppelt(raumBOk, new Set([3]))).toBeNull();
+    expect(pilotNummernDoppelt(raumBKonflikt, new Map([[3, { raum: "a", mandantId: "m1" }]]))).toBe(3);
+    expect(pilotNummernDoppelt(raumBKonflikt, [3])).toBe(3);
+  });
+
+  it("pilotNummernDoppeltGlobal prüft mehrere Räume (Objekt-Map und Array) und nennt beide Fundstellen", () => {
+    const mapOk = { raumA: [mMit("m1", 1)], raumB: [mMit("m1", 2), { id: "m2" }] };
+    expect(pilotNummernDoppeltGlobal(mapOk)).toBeNull();
+
+    const mapKonflikt = { raumA: [mMit("m1", 5)], raumB: [mMit("m1", 5)] };
+    expect(pilotNummernDoppeltGlobal(mapKonflikt)).toEqual({
+      nummer: 5,
+      erst: { raum: "raumA", mandantId: "m1" },
+      zweit: { raum: "raumB", mandantId: "m1" },
+    });
+
+    const arrKonflikt = [
+      { raum: "r1", mandanten: [mMit("a", 7)] },
+      { raum: "r2", mandanten: [mMit("b", 7)] },
+    ];
+    expect(pilotNummernDoppeltGlobal(arrKonflikt)).toEqual({
+      nummer: 7,
+      erst: { raum: "r1", mandantId: "a" },
+      zweit: { raum: "r2", mandantId: "b" },
+    });
+
+    expect(pilotNummernDoppeltGlobal(null)).toBeNull();
+    expect(pilotNummernDoppeltGlobal([])).toBeNull();
+  });
+});

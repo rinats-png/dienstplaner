@@ -104,6 +104,7 @@ const ERLAUBTE_OVERRIDE_FELDER = new Set([
   "einmaligeLeistungen",
   "gueltigAb",
   "gueltigBis",
+  "rabattGueltigBis",
   "testTage",
   "tarifErzwungen",
   "begruendung",

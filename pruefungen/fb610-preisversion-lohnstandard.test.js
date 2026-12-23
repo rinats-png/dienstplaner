@@ -33,7 +33,7 @@ const WIRT = "127.0.0.1:3000";
 const RAUM = "fb610-raum";
 const RECHNUNG_ALT = { nummer: "202611-FB610", mandantId: "m1", monat: "2026-11", brutto: 117.81, netto: 99 };
 
-let wurzel, laden, daten, B, S, BZ, PS, anlegen;
+let wurzel, laden, daten, B, S, BZ, K, ZF, PS, anlegen, betreiberMitFaktor;
 let nr = 0;
 
 const anfrage = async (pfad, { methode = "POST", rumpf, token } = {}) => {
@@ -102,8 +102,26 @@ beforeAll(async () => {
   B = await import("../server/lib/bestand.mjs");
   S = await import("../server/lib/sitzungen.mjs");
   BZ = await import("../server/lib/betreiber-zweifaktor.mjs");
+  K = await import("../server/lib/konten.mjs");
+  ZF = await import("../server/lib/zweifaktor.mjs");
   PS = await import("../server/lib/paketstand.mjs");
   anlegen = async (extra = {}) => (await S.sitzungAnlegen({ rolle: "betreiber", bestand: RAUM, name: "BT", mandantId: null, person: null, ...extra })).token;
+  betreiberMitFaktor = async () => {
+    nr += 1;
+    const schluessel = `pruef-fb610-bt-${nr}`;
+    await K.kontoSchreiben(laden(), schluessel, {
+      bestand: RAUM, rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
+      name: "BT", angelegt: "2026-01-01T00:00:00.000Z",
+    });
+    const id = BZ.betreiberZweifaktorId(schluessel);
+    const ein = await ZF.zweifaktorBeginnen(laden(), id, { name: "BT" });
+    const geheim = ZF.base32Dekodieren(ein.geheimnis);
+    let ms = Date.now();
+    await ZF.zweifaktorBestaetigen(laden(), id, ZF.hotp(geheim, ZF.schrittZu(ms)), ms);
+    const code = () => { ms += 30_000; vi.setSystemTime(new Date(ms)); return ZF.hotp(geheim, ZF.schrittZu(ms)); };
+    const token = await anlegen({ konto: schluessel, zweifaktor: true });
+    return { token, code };
+  };
   await B.bestandSchreiben(laden(), RAUM, grundstand(), { durch: "Pruefung" });
 }, 120000);
 
@@ -188,14 +206,14 @@ describe("FB6-10 Server: 2FA-Flag-Gate und Sonderflags", () => {
     expect(r403.status, r403.roh).toBe(403);
   });
 
-  it("POST /api/preisversion & POST /api/lohnfreigabe-standard: mit zweifaktor: true unter Pflicht 200, Rechnungen unberührt", async () => {
+  it("POST /api/preisversion & POST /api/lohnfreigabe-standard: mit zweifaktor: true und frischem TOTP unter Pflicht 200, Rechnungen unberührt", async () => {
     process.env.NODE_ENV = "production";
     process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = "2027-02";
-    const tMit = await anlegen({ zweifaktor: true });
+    const bMit = await betreiberMitFaktor();
 
     const pv = await anfrage("/api/preisversion", {
-      token: tMit,
-      rumpf: { mandantId: "m1", von: "Leitung FB610", datum: "1999-01-01" },
+      token: bMit.token,
+      rumpf: { mandantId: "m1", von: "Leitung FB610", datum: "1999-01-01", zweifaktor: bMit.code() },
     });
     expect(pv.status, pv.roh).toBe(200);
     expect(pv.preisversion).toBe(AKTUELLE_PREISVERSION);
@@ -206,12 +224,12 @@ describe("FB6-10 Server: 2FA-Flag-Gate und Sonderflags", () => {
       zu_version: AKTUELLE_PREISVERSION,
     }]);
 
-    const ls = await anfrage("/api/lohnfreigabe-standard", { token: tMit, rumpf: { mandantId: "m1", ab: "2027-03" } });
+    const ls = await anfrage("/api/lohnfreigabe-standard", { token: bMit.token, rumpf: { mandantId: "m1", ab: "2027-03", zweifaktor: bMit.code() } });
     expect(ls.status, ls.roh).toBe(200);
     expect(ls.ereignis).toMatchObject({ aktion: "eingefuehrt", ab: "2027-03" });
     expect(ls.quittung).toBeTruthy();
 
-    const zur = await anfrage("/api/lohnfreigabe-standard", { token: tMit, rumpf: { mandantId: "m1", zuruecknehmen: true } });
+    const zur = await anfrage("/api/lohnfreigabe-standard", { token: bMit.token, rumpf: { mandantId: "m1", zuruecknehmen: true, zweifaktor: bMit.code() } });
     expect(zur.status, zur.roh).toBe(200);
     expect(zur.ereignis).toMatchObject({ aktion: "zurueckgenommen", ab: "2027-03" });
 
@@ -281,13 +299,15 @@ describe("FB6-10 Client-Transport & Aktionen (fail-closed)", () => {
       serverstandNachladen: async (f) => { nachgeladen = f(db); } });
     await a.preisversionWechseln("m1", "Leitung");
     expect(nachgeladen.mandanten[0].preisversion).toBe(AKTUELLE_PREISVERSION);
-    await a.lohnfreigabeStandardSetzen("m1", { ab: "2027-03" });
+    await a.preisversionWechseln("m1", "Leitung", "123456");
+    await a.lohnfreigabeStandardSetzen("m1", { ab: "2027-03", zweifaktor: "654321" });
     expect(nachgeladen.mandanten[0].lohnFreigabeStandard).toMatchObject({ aktiv: true, ab: "2027-03" });
     expect(gesendet).toEqual([
       ["/api/preisversion", { mandantId: "m1", von: "Leitung" }],
-      ["/api/lohnfreigabe-standard", { ab: "2027-03", mandantId: "m1" }],
+      ["/api/preisversion", { mandantId: "m1", von: "Leitung", zweifaktor: "123456" }],
+      ["/api/lohnfreigabe-standard", { ab: "2027-03", zweifaktor: "654321", mandantId: "m1" }],
     ]);
-    expect(meldungen).toHaveLength(2);
+    expect(meldungen).toHaveLength(3);
 
     let gespiegelt = false;
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ fehler: "Vorankündigung fehlt.", code: "STANDARD_VORANKUENDIGUNG" }), { status: 409 })));
@@ -319,6 +339,8 @@ describe("FB6-10 UI: BetreiberDetail Crystal 1.5 & Zustände", () => {
 
     const offen = renderToStaticMarkup(h(PreisversionSteuerung, { m: mAlt, akt: { preisversionWechseln: () => {} }, offenVorgabe: true }));
     expect(offen).toContain("Zustimmung durch (Pflicht)");
+    expect(offen).toContain("Code aus der Authenticator-App (zweiter Faktor)");
+    expect(offen).toContain('autoComplete="one-time-code"');
     expect(offen).toContain('type="checkbox"');
     expect(offen).toContain("Bestehende Rechnungen bleiben unverändert.");
     expect(offen).toMatch(/<button[^>]*disabled=""[^>]*>Wechsel bestätigen<\/button>/);
@@ -336,6 +358,7 @@ describe("FB6-10 UI: BetreiberDetail Crystal 1.5 & Zustände", () => {
     const htmlEinOffen = renderToStaticMarkup(h(LohnfreigabeStandardSteuerung, { m: mAus, akt: { lohnfreigabeStandardSetzen: () => {} }, offenVorgabe: "einfuehren" }));
     expect(htmlEinOffen).toContain('type="month"');
     expect(htmlEinOffen).toContain('min="2027-02"');
+    expect(htmlEinOffen).toContain("Code aus der Authenticator-App (zweiter Faktor)");
     expect(htmlEinOffen).toMatch(/<button[^>]*disabled=""[^>]*>Einführung bestätigen<\/button>/);
 
     const mAngek = { id: "m1", lohnFreigabeStandard: { fruehesterMonat: "2027-02", aktiv: true, ab: "2027-03", eingefuehrtAm: "2026-12-20T10:00:00.000Z", zurueckgenommenAm: null } };
@@ -343,6 +366,7 @@ describe("FB6-10 UI: BetreiberDetail Crystal 1.5 & Zustände", () => {
     expect(htmlAngek).toContain("angekündigt");
     expect(htmlAngek).toContain("Einführung zurücknehmen");
     const htmlZurOffen = renderToStaticMarkup(h(LohnfreigabeStandardSteuerung, { m: mAngek, akt: { lohnfreigabeStandardSetzen: () => {} }, offenVorgabe: "zuruecknehmen" }));
+    expect(htmlZurOffen).toContain("Code aus der Authenticator-App (zweiter Faktor)");
     expect(htmlZurOffen).toMatch(/<button[^>]*disabled=""[^>]*>Rücknahme bestätigen<\/button>/);
 
     const mAktiv = { id: "m1", lohnFreigabeStandard: { fruehesterMonat: "2027-02", aktiv: true, ab: "2026-12", eingefuehrtAm: "2026-10-01T10:00:00.000Z", zurueckgenommenAm: null } };

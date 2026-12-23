@@ -56,9 +56,23 @@ async function anmeldenBrowser(page, code) {
   let tourGeklickt = false;
   for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
     const t = page.locator(zu).first();
-    if (await t.count()) { await t.click().catch(() => {}); tourGeklickt = true; }
+    if (await t.count()) {
+      /* tourSchliessen speichert entprellt (WARTE = 1200 ms); auf die echte Speicherantwort warten, sonst
+         läuft das Schreiben nach networkidle (500 ms) in den nächsten Snapshot (Z4: „nichts übernommen“). */
+      const speicherAntwort = page.waitForResponse(
+        (r) => (r.request().method() === "PUT" && new URL(r.url()).pathname === "/api/bestand")
+          || (r.request().method() === "POST" && new URL(r.url()).pathname === "/api/bestand/teile"),
+        { timeout: 10000 },
+      ).catch(() => null);
+      await t.click().catch(() => {});
+      tourGeklickt = true;
+      await speicherAntwort;
+    }
   }
-  if (tourGeklickt) await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+  if (tourGeklickt) {
+    await page.locator(".tourleiste").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+    await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+  }
 }
 const upload = (token, datei) => api("/api/import/upload?art=schichtzyklus", { methode: "POST", token, typ: "application/octet-stream", roh: datei });
 const GEHEIM = [MODELL, "SZ-4711", `Probe-${MK}`];
@@ -302,9 +316,23 @@ async function dialogOeffnen(page, _code, token = C.lT) {
   let tourGeklickt = false;
   for (const zu of ['[aria-label="Tour schließen"]', 'button:has-text("Später")', 'button:has-text("Tour überspringen")']) {
     const t = page.locator(zu).first();
-    if (await t.count()) { await t.click().catch(() => {}); tourGeklickt = true; }
+    if (await t.count()) {
+      /* tourSchliessen speichert entprellt (WARTE = 1200 ms); auf die echte Speicherantwort warten, sonst
+         läuft das Schreiben nach networkidle (500 ms) in den nächsten Snapshot (Z4: „nichts übernommen“). */
+      const speicherAntwort = page.waitForResponse(
+        (r) => (r.request().method() === "PUT" && new URL(r.url()).pathname === "/api/bestand")
+          || (r.request().method() === "POST" && new URL(r.url()).pathname === "/api/bestand/teile"),
+        { timeout: 10000 },
+      ).catch(() => null);
+      await t.click().catch(() => {});
+      tourGeklickt = true;
+      await speicherAntwort;
+    }
   }
-  if (tourGeklickt) await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+  if (tourGeklickt) {
+    await page.locator(".tourleiste").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+    await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+  }
   await geheZu(page, "Personal");
   await page.locator("main").getByRole("button", { name: "Importieren", exact: true }).first().click();
   await expect(page.getByRole("dialog", { name: "Personal importieren" })).toBeVisible();

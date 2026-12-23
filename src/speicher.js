@@ -3645,9 +3645,15 @@ export async function rabattBeenden(rumpf) {
 export async function rabattKiVerbrauch(rumpf) {
   return lohnfreigabeAntwort(await fetch("/api/rabatte/ki-verbrauch", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
 }
-export async function rabatteAblaufPruefen(jetztIso) {
+export async function rabatteAblaufPruefen(eingabe) {
+  const rumpf = eingabe && typeof eingabe === "object"
+    ? {
+      ...(eingabe.jetztIso ? { jetztIso: eingabe.jetztIso } : {}),
+      ...(typeof eingabe.zweifaktor === "string" && eingabe.zweifaktor.trim() ? { zweifaktor: eingabe.zweifaktor.trim() } : {}),
+    }
+    : (eingabe ? { jetztIso: eingabe } : {});
   return lohnfreigabeAntwort(await fetch("/api/rabatte/ablauf-pruefen", {
-    method: "POST", headers: kopf(), body: JSON.stringify(jetztIso ? { jetztIso } : {}),
+    method: "POST", headers: kopf(), body: JSON.stringify(rumpf),
   }));
 }
 export async function rabatteVorschau(rumpf) {

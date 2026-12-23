@@ -14,7 +14,19 @@ import path from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { AKTUELLE_PREISVERSION, PREISVERSION_1219, PREISVERSION_2027, preisversion } from "../server/lib/preise.mjs";
+import {
+  AKTUELLE_PREISVERSION,
+  ALTE_PREISVERSION,
+  PREISVERSION_1219,
+  PREISVERSION_2027,
+  overrideImZeitraum,
+  overrideRabattImZeitraum,
+  preisCacheAktualisieren,
+  preisCacheInvalidieren,
+  preisRechnen,
+  preisversion,
+  preisversionBekannt,
+} from "../server/lib/preise.mjs";
 import { NAV_BETREIBER } from "../src/app/navigation.js";
 import { KAUFMAENNISCH_BEREICHE, KaufmaennischKonsole } from "../src/komponenten/kaufmaennisch-konsole.jsx";
 import { KaufmaennischAngebote } from "../src/komponenten/kaufmaennisch-angebote.jsx";
@@ -25,6 +37,7 @@ import {
   PREISVERWALTUNG_VERSIONEN_KEY,
   PREISVERWALTUNG_HISTORIE_KEY,
   kundenOverrideSpeichern,
+  kundenOverrideValidieren,
   preisverwaltungEntwuerfeLesen,
   preisverwaltungHistoriePruefen,
   preisverwaltungVertragKey,
@@ -32,7 +45,12 @@ import {
 import { getStore } from "../server/lib/ablage.mjs";
 import { bestandSchreiben } from "../server/lib/bestand.mjs";
 import { individualStaffelnLaden } from "../server/lib/individual-staffeln.mjs";
-import { angebotRechnen, angebotHtmlRendern, grosskundenBehandeln as grosskundenHandler } from "../server/funktionen/grosskunden.mjs";
+import {
+  angebotRechnen,
+  angebotHtmlRendern,
+  grosskundenBehandeln as grosskundenHandler,
+  pilotOverrideGueltigBis,
+} from "../server/funktionen/grosskunden.mjs";
 import { preisverwaltungBehandeln } from "../server/funktionen/preisverwaltung.mjs";
 
 const WURZEL = path.resolve(import.meta.dirname, "..");
@@ -687,8 +705,32 @@ describe("P27-2 Angebotskonfigurator (§ 28), Crystal-PDF & Vertragsübernahme",
     expect(j1.ab).toMatch(/^\d{4}-\d{2}-01$/);
     expect(j1.vorgemerktAb).toBe(j1.ab);
     expect(j1.buchungAktiv).toBe(false);
+    expect(j1.vertrag.aktuell.gueltigAb).toBe("2027-01-01");
+    expect(j1.vertrag.aktuell.gueltigBis).toBeUndefined();
+    expect(j1.vertrag.aktuell.rabattGueltigBis).toBe("2027-12-31");
     expect(j1.vertrag.aktuell.sonderrabattProzent).toBe(20);
     expect(j1.vertrag.aktuell.rabattProzent).toBe(20);
+    expect(overrideImZeitraum(j1.vertrag.aktuell, "2026-12-31")).toBe(false);
+    expect(overrideImZeitraum(j1.vertrag.aktuell, "2027-01-01")).toBe(true);
+    expect(overrideImZeitraum(j1.vertrag.aktuell, "2027-12-31")).toBe(true);
+    expect(overrideImZeitraum(j1.vertrag.aktuell, "2028-01-01")).toBe(true);
+    expect(overrideRabattImZeitraum(j1.vertrag.aktuell, "2026-12-31")).toBe(false);
+    expect(overrideRabattImZeitraum(j1.vertrag.aktuell, "2027-01-01")).toBe(true);
+    expect(overrideRabattImZeitraum(j1.vertrag.aktuell, "2027-12-31")).toBe(true);
+    expect(overrideRabattImZeitraum(j1.vertrag.aktuell, "2028-01-01")).toBe(false);
+    const pilotBasis = { tarif: "corporate", planer: 5, betriebsleiter: 1, standortPersonen: [100, 100], override: j1.vertrag.aktuell };
+    const m1 = preisRechnen(PREISVERSION_2027, { ...pilotBasis, stichtag: "2027-01-01" });
+    const m12 = preisRechnen(PREISVERSION_2027, { ...pilotBasis, stichtag: "2027-12-31" });
+    const m13 = preisRechnen(PREISVERSION_2027, { ...pilotBasis, stichtag: "2028-01-01" });
+    expect(m1.rabatt).toMatchObject({ prozent: 20 });
+    expect(m1.gesamt).toBe(873.2);
+    expect(m12.rabatt).toMatchObject({ prozent: 20 });
+    expect(m12.gesamt).toBe(873.2);
+    expect(m13.rabatt).toBeNull();
+    expect(m13.overrideIgnoriert).toBeUndefined();
+    expect(m13.posten.some((p) => p.text === "Sonderleistung" && p.betrag === 25)).toBe(true);
+    expect(m13.posten.some((p) => p.id === "branding" && p.betrag === 49)).toBe(true);
+    expect(m13.gesamt).toBe(1073);
     /* L-P1-05: Ist-Belegung des Angebots verkürzt NICHT die Corporate-Tarifgrenzen (nur explizite Overrides). */
     expect(j1.vertrag.aktuell.maxMitarbeiter).toBeUndefined();
     expect(j1.vertrag.aktuell.planerInklusive).toBeUndefined();
@@ -933,5 +975,209 @@ describe("P27-2 UI-Rendering: Kaufmännisch, WP-I35 Mount, Wachstumsschutz-UI & 
     }));
     expect(taHtml).toContain("90 Tage");
     expect(taHtml).not.toContain("es geht nichts verloren");
+  });
+
+  it("V4-A1 Ab-M13-Schutz: pilotOverrideGueltigBis (Kanten, kürzeres Ende, Fail-Closed) & uebernehmen-Laufzeit", async () => {
+    /* Kalenderkanten: Jahreswechsel, 30-/31-Tage-Monat, Schaltjahr 2028, Nicht-Schaltjahr 2029 */
+    expect(pilotOverrideGueltigBis({ ab: "2027-01-01", pilotMonate: 12 })).toBe("2027-12-31");
+    expect(pilotOverrideGueltigBis({ ab: "2026-12-01", pilotMonate: 12 })).toBe("2027-11-30");
+    expect(pilotOverrideGueltigBis({ ab: "2027-02-01", pilotMonate: 12 })).toBe("2028-01-31");
+    expect(pilotOverrideGueltigBis({ ab: "2027-03-01", pilotMonate: 12 })).toBe("2028-02-29");
+    expect(pilotOverrideGueltigBis({ ab: "2028-03-01", pilotMonate: 12 })).toBe("2029-02-28");
+
+    /* Kürzeres explizites Ende oder kürzere Vertragsdauer bleibt erhalten; längeres wird auf M12 gedeckelt */
+    expect(pilotOverrideGueltigBis({ ab: "2027-01-01", pilotMonate: 12, vertragsdauerMonate: 6 })).toBe("2027-06-30");
+    expect(pilotOverrideGueltigBis({ ab: "2027-01-01", pilotMonate: 12, vertragsdauerMonate: 24 })).toBe("2027-12-31");
+    expect(pilotOverrideGueltigBis({ ab: "2027-01-01", pilotMonate: 12, gueltigBis: "2027-04-30" })).toBe("2027-04-30");
+    expect(pilotOverrideGueltigBis({ ab: "2027-01-01", pilotMonate: 12, gueltigBis: "2028-06-30" })).toBe("2027-12-31");
+
+    /* Fail-closed bei fehlender/ungültiger/überlaufender Dauer oder ungültigen Daten */
+    for (const bad of [undefined, null, 0, -3, 1.5, "12", 121, 1e9]) {
+      expect(pilotOverrideGueltigBis({ ab: "2027-01-01", pilotMonate: bad }), String(bad)).toBeNull();
+    }
+    expect(pilotOverrideGueltigBis({ ab: "2027-01-15", pilotMonate: 12 })).toBeNull();
+    expect(pilotOverrideGueltigBis({ ab: "2027-02-30", pilotMonate: 12 })).toBeNull();
+    for (const badDauer of [0, 121, 1e9]) {
+      expect(pilotOverrideGueltigBis({ ab: "2027-01-01", pilotMonate: 12, vertragsdauerMonate: badDauer }), String(badDauer)).toBeNull();
+    }
+    expect(pilotOverrideGueltigBis({ ab: "2027-01-01", pilotMonate: 12, gueltigBis: "2026-12-31" })).toBeNull();
+    expect(pilotOverrideGueltigBis({ ab: "2027-01-01", pilotMonate: 12, gueltigBis: "2027-02-30" })).toBeNull();
+
+    /* overrideRabattImZeitraum & kundenOverrideValidieren fail-closed */
+    expect(overrideRabattImZeitraum({ sonderrabattProzent: 20 }, undefined)).toBe(true);
+    expect(overrideRabattImZeitraum({ gueltigAb: "2027-01-01", rabattGueltigBis: "2027-12-31" }, undefined)).toBe(false);
+    expect(overrideRabattImZeitraum({ gueltigAb: "2027-01-01", rabattGueltigBis: "2027-12-31" }, "2027-02-30")).toBe(false);
+    expect(overrideRabattImZeitraum({ gueltigAb: "2027-01-01", rabattGueltigBis: "2027-02-30" }, "2027-01-15")).toBe(false);
+    expect(overrideRabattImZeitraum({ gueltigAb: "2028-01-01", rabattGueltigBis: "2027-12-31" }, "2027-12-31")).toBe(false);
+    expect(kundenOverrideValidieren({ gueltigAb: "2027-01-01", rabattGueltigBis: "2027-12-31" }).ok).toBe(true);
+    expect(kundenOverrideValidieren({ rabattGueltigBis: "2026-12-31", gueltigAb: "2027-01-01" }).ok).toBe(false);
+    expect(kundenOverrideValidieren({ gueltigAb: "2027-01-01", rabattGueltigBis: "2027-02-30" }).ok).toBe(false);
+
+    /* Sonderleistung (25 €/M) bleibt ab M13 erhalten -> 1024 € statt 999 € */
+    const sonderOv = {
+      gueltigAb: "2027-01-01",
+      rabattGueltigBis: "2027-12-31",
+      sonderrabattProzent: 20,
+      rabattProzent: 20,
+      wiederkehrendeLeistungen: [{ text: "Sonderleistung", betrag: 25, einheit: "Monat", menge: 1 }],
+    };
+    const sonderM13 = preisRechnen(PREISVERSION_2027, { tarif: "corporate", planer: 5, betriebsleiter: 1, standortPersonen: [100, 100], override: sonderOv, stichtag: "2028-01-01" });
+    expect(sonderM13.rabatt).toBeNull();
+    expect(sonderM13.overrideIgnoriert).toBeUndefined();
+    expect(sonderM13.gesamt).toBe(1024);
+
+    const auth = { authorization: `Bearer ${betreiberToken}` };
+    const faktorOk = async () => ({ aktiv: true });
+    const anlegenUndAnnehmen = async (mandantId, konfig) => {
+      const c = await grosskundenHandler(reqJson("/api/grosskunden/angebote", {
+        methode: "POST",
+        headers: auth,
+        rumpf: { mandantId, mandantName: `Pilot ${mandantId}`, titel: `Pilot ${mandantId}`, gueltigBis: "2027-01-31", konfiguration: konfig },
+      }));
+      expect(c.status).toBe(201);
+      const id = (await c.json()).angebot.id;
+      expect((await grosskundenHandler(reqJson("/api/grosskunden/angebote", {
+        methode: "PUT", headers: auth, rumpf: { id, aktion: "status", status: "gesendet" },
+      }))).status).toBe(200);
+      expect((await grosskundenHandler(reqJson("/api/grosskunden/angebote", {
+        methode: "PUT", headers: auth, rumpf: { id, aktion: "status", status: "angenommen" },
+      }))).status).toBe(200);
+      return id;
+    };
+
+    /* 6-Monats-Pilotvertrag: kürzeres Ende 2027-06-30 wird nicht auf 2027-12-31 verlängert */
+    const idKurz = await anlegenUndAnnehmen("m-pilot-6", {
+      preisversion: PREISVERSION_2027,
+      tarif: "basis",
+      planer: 1,
+      standortPersonen: [20],
+      rabattArt: "pilot",
+      vertragsdauerMonate: 6,
+    });
+    const uebKurz = await grosskundenHandler(reqJson("/api/grosskunden/angebote/uebernehmen", {
+      methode: "POST", headers: auth, rumpf: { id: idKurz, zweifaktor: "111222" },
+    }), { betreiberFaktorFrischFn: faktorOk });
+    expect(uebKurz.status).toBe(200);
+    const jKurz = await uebKurz.json();
+    expect(jKurz.vertrag.aktuell.gueltigAb).toBe("2027-01-01");
+    expect(jKurz.vertrag.aktuell.gueltigBis).toBeUndefined();
+    expect(jKurz.vertrag.aktuell.rabattGueltigBis).toBe("2027-06-30");
+    expect(preisRechnen(PREISVERSION_2027, { tarif: "basis", planer: 1, override: jKurz.vertrag.aktuell, stichtag: "2027-06-30" }).rabatt?.prozent).toBe(20);
+    expect(preisRechnen(PREISVERSION_2027, { tarif: "basis", planer: 1, override: jKurz.vertrag.aktuell, stichtag: "2027-07-01" }).rabatt).toBeNull();
+
+    /* 24-Monats-Pilotvertrag: Pilotrabatt endet nach M12 (2027-12-31), Kapazität/Support/Sonderleistung bleiben ab M13 erhalten */
+    const idLang = await anlegenUndAnnehmen("m-pilot-24", {
+      preisversion: PREISVERSION_2027,
+      tarif: "corporate",
+      planer: 5,
+      betriebsleiter: 1,
+      standortPersonen: [100, 100],
+      rabattArt: "pilot",
+      vertragsdauerMonate: 24,
+      maxMitarbeiterOverride: 450,
+      support: "premium",
+      positionen: [{ bezeichnung: "Sonderleistung", einheit: "Monat", menge: 1, einzelpreis: 25, einmalig: false }],
+    });
+    const uebLang = await grosskundenHandler(reqJson("/api/grosskunden/angebote/uebernehmen", {
+      methode: "POST", headers: auth, rumpf: { id: idLang, zweifaktor: "333444" },
+    }), { betreiberFaktorFrischFn: faktorOk });
+    expect(uebLang.status).toBe(200);
+    const jLang = await uebLang.json();
+    expect(jLang.vertrag.aktuell.gueltigBis).toBeUndefined();
+    expect(jLang.vertrag.aktuell.rabattGueltigBis).toBe("2027-12-31");
+    const langM12 = preisRechnen(PREISVERSION_2027, { tarif: "corporate", planer: 5, betriebsleiter: 1, standortPersonen: [100, 100], override: jLang.vertrag.aktuell, stichtag: "2027-12-31" });
+    const langM13 = preisRechnen(PREISVERSION_2027, { tarif: "corporate", planer: 5, betriebsleiter: 1, standortPersonen: [100, 100], override: jLang.vertrag.aktuell, stichtag: "2028-01-01" });
+    expect(langM12.rabatt?.prozent).toBe(20);
+    expect(langM12.effektiveMaxMitarbeiter).toBe(450);
+    expect(langM13.rabatt).toBeNull();
+    expect(langM13.overrideIgnoriert).toBeUndefined();
+    expect(langM13.effektiveMaxMitarbeiter).toBe(450);
+    expect(langM13.posten.some((p) => p.art === "support" && p.id === "premium" && p.betrag === 149)).toBe(true);
+    expect(langM13.posten.some((p) => p.text === "Sonderleistung" && p.betrag === 25)).toBe(true);
+    expect(langM13.gesamt).toBe(1173);
+
+    /* zahlweise: "jahr" + Pilot: M1..M12 gilt 20 % Pilot; ab M13 bleibt 10 % Jahresrabatt + Sonderleistung 25 € */
+    const idJahr = await anlegenUndAnnehmen("m-pilot-jahr", {
+      preisversion: PREISVERSION_2027,
+      tarif: "corporate",
+      planer: 5,
+      betriebsleiter: 1,
+      standortPersonen: [100, 100],
+      rabattArt: "pilot",
+      zahlweise: "jahr",
+      positionen: [{ bezeichnung: "Sonderleistung", einheit: "Monat", menge: 1, einzelpreis: 25, einmalig: false }],
+    });
+    const uebJahr = await grosskundenHandler(reqJson("/api/grosskunden/angebote/uebernehmen", {
+      methode: "POST", headers: auth, rumpf: { id: idJahr, zweifaktor: "444555" },
+    }), { betreiberFaktorFrischFn: faktorOk });
+    expect(uebJahr.status).toBe(200);
+    const jJahr = await uebJahr.json();
+    expect(jJahr.vertrag.aktuell.gueltigBis).toBeUndefined();
+    expect(jJahr.vertrag.aktuell.rabattGueltigBis).toBe("2027-12-31");
+    expect(jJahr.vertrag.aktuell.jahresrabattProzent).toBe(10);
+    const jahrM12 = preisRechnen(PREISVERSION_2027, { tarif: "corporate", planer: 5, betriebsleiter: 1, standortPersonen: [100, 100], zahlweise: "jahr", override: jJahr.vertrag.aktuell, stichtag: "2027-12-31" });
+    const jahrM13 = preisRechnen(PREISVERSION_2027, { tarif: "corporate", planer: 5, betriebsleiter: 1, standortPersonen: [100, 100], zahlweise: "jahr", override: jJahr.vertrag.aktuell, stichtag: "2028-01-01" });
+    expect(jahrM12.rabatt).toMatchObject({ prozent: 20 });
+    expect(jahrM12.gesamt).toBe(824.2);
+    expect(jahrM13.rabatt).toMatchObject({ art: "jahresvorauszahlung", prozent: 10 });
+    expect(jahrM13.gesamt).toBe(924.1);
+
+    /* Preisversion mit pilot: null (2026-11-24) -> fail-closed 422 PILOT_DAUER_FEHLT ohne Schreibwirkung */
+    const realStore = getStore({ name: "centric", consistency: "strong" });
+    const vorAngebotDaten = await realStore.get("grosskunden:angebote", { type: "json" });
+    try {
+      const idPilotNull = await anlegenUndAnnehmen("m-pilot-null", {
+        preisversion: ALTE_PREISVERSION,
+        tarif: "basis",
+        planer: 1,
+        standortPersonen: [20],
+        rabattArt: "pilot",
+        individuellerRabattProzent: 15,
+      });
+      const uebPilotNull = await grosskundenHandler(reqJson("/api/grosskunden/angebote/uebernehmen", {
+        methode: "POST", headers: auth, rumpf: { id: idPilotNull, zweifaktor: "555666" },
+      }), { store: realStore, betreiberFaktorFrischFn: faktorOk });
+      expect(uebPilotNull.status).toBe(422);
+      expect((await uebPilotNull.json()).code).toBe("PILOT_DAUER_FEHLT");
+      expect(await realStore.get(preisverwaltungVertragKey("haupt", "m-pilot-null"), { type: "json" })).toBeNull();
+      const angeboteDanach = await realStore.get("grosskunden:angebote", { type: "json" });
+      expect(angeboteDanach.items.find((x) => x.id === idPilotNull).uebernommenAm).toBeUndefined();
+
+      /* Dynamische Preisversion ohne/mit ungültigem oder überlaufendem pilot.monate wird im Cache fail-closed abgewiesen */
+      for (const [suffix, pilotCfg] of [
+        ["ohne", { prozent: 20 }],
+        ["null-mon", { prozent: 20, monate: 0 }],
+        ["zu-hoch", { prozent: 20, monate: 121 }],
+        ["overflow", { prozent: 20, monate: 1e9 }],
+      ]) {
+        const dynId = `2027-02-01-pilot-${suffix}`;
+        const basisDaten = structuredClone(preisversion(PREISVERSION_2027));
+        delete basisDaten.id;
+        basisDaten.rabatte.pilot = pilotCfg;
+        preisCacheAktualisieren({
+          versionen: { [dynId]: { status: "abgeloest", gueltigAb: "2027-02-01", daten: basisDaten } },
+        });
+        expect(preisversionBekannt(dynId), dynId).toBe(false);
+        const abgelehnt = await grosskundenHandler(reqJson("/api/grosskunden/angebote", {
+          methode: "POST",
+          headers: auth,
+          rumpf: {
+            mandantId: `m-dyn-${suffix}`,
+            mandantName: "Dyn Pilot",
+            titel: "Dyn Pilot",
+            gueltigBis: "2027-01-31",
+            konfiguration: { preisversion: dynId, tarif: "basis", planer: 1, standortPersonen: [20], rabattArt: "pilot" },
+          },
+        }), { store: realStore });
+        expect(abgelehnt.status, dynId).toBe(422);
+      }
+    } finally {
+      if (vorAngebotDaten !== null && vorAngebotDaten !== undefined) {
+        await realStore.setJSON("grosskunden:angebote", vorAngebotDaten);
+      } else {
+        await realStore.delete("grosskunden:angebote");
+      }
+      preisCacheInvalidieren();
+    }
   });
 });
