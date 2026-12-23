@@ -112,9 +112,19 @@ export async function schichtmodellAnalyseBehandeln(req) {
 
     /* Tarifprüfung auch gegen den heutigen Betriebstag: verhindert Umgehung nach einem Downgrade über einen historischen Stichtag. */
     const heute = new Date();
+    if (hatStichtag) {
+      const jahr = Number(rumpf.stichtag.slice(0, 4));
+      const heuteJahr = heute.getUTCFullYear();
+      if (!Number.isInteger(jahr) || jahr < heuteJahr - 5 || jahr > heuteJahr + 5) {
+        return antwort({ fehler: "Ungültig.", text: "Bitte einen Stichtag innerhalb von ±5 Jahren senden." }, 400);
+      }
+    }
     if (!f8ImTarif(mandant, betriebstag(heute))) return tarifAbweisung();
 
     const jetzt = hatStichtag ? new Date(zeitpunktAusWanduhr(rumpf.stichtag, 12 * 60)) : heute;
+    if (!Number.isFinite(jetzt.getTime())) {
+      return antwort({ fehler: "Ungültig.", text: "Bitte einen gültigen Stichtag (JJJJ-MM-TT) senden." }, 400);
+    }
     const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
     const ergebnis = schichtmodellAnalyseFuer({ m: mandant, sitzung, jetzt });
     if (!ergebnis || ergebnis.ok !== true) {

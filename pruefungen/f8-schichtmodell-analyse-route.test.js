@@ -330,7 +330,7 @@ describe("54-F8 Rumpfvalidierung und Rate-Limit", () => {
   });
 
   it("weist ungültige stichtag-Werte mit 400 ab", async () => {
-    for (const stichtag of ["2026-02-30", "2026-13-01", "kaputt", "2026-11-16T10:00:00Z", 123, null]) {
+    for (const stichtag of ["2026-02-30", "2026-13-01", "kaputt", "2026-11-16T10:00:00Z", "0001-01-01", "9999-12-31", 123, null]) {
       const r = await aufruf(T.lt, { stichtag });
       expect(r.status, JSON.stringify(stichtag)).toBe(400);
     }
