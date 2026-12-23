@@ -245,14 +245,63 @@ export function preisgestaltungVertragFehler(m, alt) {
   return null;
 }
 
-/** Pilotnummern dürfen innerhalb der übermittelten Betriebe nicht doppelt vergeben sein (über Räume hinweg prüft der Schreibweg nicht: Mandantentrennung). */
-export function pilotNummernDoppelt(mandanten) {
+/**
+ * Prüft mandanten- und optional raumübergreifend, ob Pilotnummern doppelt vergeben sind.
+ * Ohne `bereitsVergeben` prüft die Funktion nur `mandanten` (abwärtskompatibel);
+ * mit `bereitsVergeben` (Betriebe anderer Räume, Nummernliste, `Set<number>` oder `Map<number, unknown>`)
+ * wird jede Überschneidung über Mandanten- und Raumgrenzen hinweg erkannt.
+ * @param {any[]} mandanten
+ * @param {Set<number>|Map<number, unknown>|any[]|null} [bereitsVergeben]
+ * @returns {number|null}
+ */
+export function pilotNummernDoppelt(mandanten, bereitsVergeben = null) {
   const gesehen = new Set();
+  if (bereitsVergeben instanceof Set || bereitsVergeben instanceof Map) {
+    for (const nr of bereitsVergeben.keys()) {
+      if (Number.isInteger(nr)) gesehen.add(nr);
+    }
+  } else if (Array.isArray(bereitsVergeben)) {
+    for (const m of bereitsVergeben) {
+      if (Number.isInteger(m)) {
+        gesehen.add(m);
+        continue;
+      }
+      const p = istObjekt(m) && istObjekt(m.preisgestaltung) ? m.preisgestaltung.pilotrabatt : null;
+      if (istObjekt(p) && Number.isInteger(p.nummer)) gesehen.add(p.nummer);
+    }
+  }
   for (const m of Array.isArray(mandanten) ? mandanten : []) {
     const p = istObjekt(m) && istObjekt(m.preisgestaltung) ? m.preisgestaltung.pilotrabatt : null;
     if (!istObjekt(p) || !Number.isInteger(p.nummer)) continue;
     if (gesehen.has(p.nummer)) return p.nummer;
     gesehen.add(p.nummer);
+  }
+  return null;
+}
+
+/**
+ * Prüft mehrere Räume global (`{ [raumId]: mandanten[] }` oder `Array<{ raum?: string, mandanten: any[] }>`)
+ * auf doppelt vergebene Pilotnummern — unabhängig von identischen `mandantId`-Werten in verschiedenen Räumen.
+ * @param {Record<string, any[]> | Array<{ raum?: string, mandanten: any[] }> | null | undefined} raeume
+ * @returns {null | { nummer: number, erst: { raum: string, mandantId: string|null }, zweit: { raum: string, mandantId: string|null } }}
+ */
+export function pilotNummernDoppeltGlobal(raeume) {
+  const gesehen = new Map();
+  /** @type {Array<[string, any[]]>} */
+  const eintraege = Array.isArray(raeume)
+    ? raeume.map((e) => [
+      istObjekt(e) && typeof e.raum === "string" ? e.raum : "",
+      istObjekt(e) && Array.isArray(e.mandanten) ? e.mandanten : [],
+    ])
+    : (istObjekt(raeume) ? Object.entries(raeume).filter(([, liste]) => Array.isArray(liste)) : []);
+  for (const [raum, liste] of eintraege) {
+    for (const m of liste) {
+      const p = istObjekt(m) && istObjekt(m.preisgestaltung) ? m.preisgestaltung.pilotrabatt : null;
+      if (!istObjekt(p) || !Number.isInteger(p.nummer)) continue;
+      const fund = { raum, mandantId: istObjekt(m) && typeof m.id === "string" ? m.id : null };
+      if (gesehen.has(p.nummer)) return { nummer: p.nummer, erst: gesehen.get(p.nummer), zweit: fund };
+      gesehen.set(p.nummer, fund);
+    }
   }
   return null;
 }

@@ -49,9 +49,19 @@ const PAKET_NAMEN = Object.freeze({ sicherheit: "Sicherheit", pflege: "Pflege", 
  * Monatsgesamtpreis (netto) eines Betriebs einschließlich regulärer Zustand-5-Branchenpakete mit Abrechnungsgrund
  * (dieselbe Arithmetik wie src/lib/fachlogik.js preis() und src/paketlogik.js mandantPaketkosten()).
  * @param {any} m @param {string} monat @param {string} heute
- * @param {{ freigaben?: any, registry?: readonly any[], kundenOverride?: Record<string, any>|null }} [o]
+ * @param {{ freigaben?: any, registry?: readonly any[], kundenOverride?: Record<string, any>|null,
+ *   addons?: string[], support?: string|null, creditNachbuchungen?: Array<{ id: string, menge: number }>,
+ *   einmalig?: Array<{ art?: string, id?: string, text?: string, betrag: number, menge?: number, einheit?: string, monat?: string }> }} [o]
  */
-export function monatsRechnung(m, monat, heute, { freigaben = PAKET_FREIGABEN, registry = BRANCHENMODULE, kundenOverride = null } = {}) {
+export function monatsRechnung(m, monat, heute, {
+  freigaben = PAKET_FREIGABEN,
+  registry = BRANCHENMODULE,
+  kundenOverride = null,
+  addons,
+  support,
+  creditNachbuchungen,
+  einmalig,
+} = {}) {
   const versionId = preisversionImMonat(m, monat);
   const v = preisversion(versionId);
   const stichtag = `${monat}-01`;
@@ -71,6 +81,15 @@ export function monatsRechnung(m, monat, heute, { freigaben = PAKET_FREIGABEN, r
   });
   const planerEingabe = planerEingabenFuerTarif(m, tarifObj, personenStichtag);
   const inklusivPakete = inklusivPaketeVon(m);
+  const pg = objekt(m.preisgestaltung) ? m.preisgestaltung : {};
+  const effAddons = Array.isArray(addons) ? addons : (Array.isArray(pg.addons) ? pg.addons : undefined);
+  const effSupport = support !== undefined ? support : (pg.support !== undefined ? pg.support : undefined);
+  const einmaligRoh = Array.isArray(einmalig) ? einmalig : (Array.isArray(pg.einmalig) ? pg.einmalig : undefined);
+  const effEinmalig = einmaligRoh
+    ? einmaligRoh.filter((x) => objekt(x) && (!x.monat || x.monat === monat))
+    : undefined;
+  const effNachbuchungen = Array.isArray(creditNachbuchungen) ? creditNachbuchungen : undefined;
+  const intelEingaben = intelligenceRechnungsEingaben(versionId, m, monat);
   return effektiverPreisAufloesen({
     versionId,
     kundenOverride,
@@ -81,8 +100,13 @@ export function monatsRechnung(m, monat, heute, { freigaben = PAKET_FREIGABEN, r
       standortPersonen,
       pakete,
       ...(inklusivPakete !== null ? { inklusivPakete } : {}),
+      ...(effAddons !== undefined ? { addons: effAddons } : {}),
+      ...(effSupport !== undefined ? { support: effSupport } : {}),
+      ...(effEinmalig !== undefined ? { einmalig: effEinmalig } : {}),
       berechenbar: (id) => !pilot && paketBuchbar(id, registry, freigaben) && abrechnungsGrund(m, id, stichtag, v.pakete[id]) !== null,
-      ...rabattEingaben(versionId, m, monat), ...intelligenceRechnungsEingaben(versionId, m, monat),
+      ...rabattEingaben(versionId, m, monat),
+      ...intelEingaben,
+      ...(effNachbuchungen !== undefined ? { creditNachbuchungen: effNachbuchungen } : {}),
     },
   });
 }

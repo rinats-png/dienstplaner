@@ -1083,7 +1083,44 @@ export function planerZugaenge(m, stichtag = heute()) {
  * zusätzlichen Standorts, nicht nach der Personenzahl des Betriebs.
  * Näher begründet in `standorte.js`.
  */
-export function preis(db, m, ym = null) {
+function zusatzRechnungsEingaben(m, monat, optionen) {
+  const o = optionen && typeof optionen === "object" && !Array.isArray(optionen) ? optionen : {};
+  const pg = m && typeof m === "object" && m.preisgestaltung && typeof m.preisgestaltung === "object" && !Array.isArray(m.preisgestaltung)
+    ? m.preisgestaltung : {};
+  const addons = Array.isArray(o.addons) ? o.addons : (Array.isArray(pg.addons) ? pg.addons : undefined);
+  const support = o.support !== undefined ? o.support : (pg.support !== undefined ? pg.support : undefined);
+  const einmaligRoh = Array.isArray(o.einmalig) ? o.einmalig : (Array.isArray(pg.einmalig) ? pg.einmalig : undefined);
+  const einmalig = einmaligRoh
+    ? einmaligRoh.filter((x) => x && typeof x === "object" && (!x.monat || x.monat === monat))
+    : undefined;
+  const creditNachbuchungen = Array.isArray(o.creditNachbuchungen) ? o.creditNachbuchungen : undefined;
+  /* Override darf ausschließlich vom vertrauenswürdigen Aufrufer (optionen.kundenOverride) kommen,
+     niemals aus m / m.preisgestaltung (Vertraulichkeitstrennung § 27). */
+  const kundenOverride = o.kundenOverride && typeof o.kundenOverride === "object" && !Array.isArray(o.kundenOverride)
+    ? o.kundenOverride : null;
+  return { addons, support, einmalig, creditNachbuchungen, kundenOverride };
+}
+
+function gestaltungMitOverride(m, tarifwert, monat, heuteD, rechnung) {
+  const gBasis = monatspreis(m, tarifwert, monat, heuteD, rechnung.gesamt, rechnung.rabatt && rechnung.rabatt.art,
+    rechnung.rabatt ? rechnung.rabatt.prozent : 0, rechnung.festbetrag);
+  const overrideAktiv = Boolean(rechnung && (rechnung.festpreisAngewendet || rechnung.kostenlosesKonto || rechnung.freimonatAngewendet));
+  if (!overrideAktiv || gBasis.frei || gBasis.ausgesetzt) return gBasis;
+  return {
+    ...gBasis,
+    netto: rechnung.gesamt,
+    festbetrag: rechnung.festbetrag,
+    herkunft: "kunden_override",
+    rabatt: 0,
+    rabattArt: null,
+    text: rechnung.kostenlosesKonto
+      ? "Kostenloses Konto (Vertrag)"
+      : (rechnung.freimonatAngewendet ? "Freimonat (Vertrag)" : "Individueller Vertragspreis"),
+    abweichung: Math.round((rechnung.gesamt - gBasis.tarifwert) * 100) / 100,
+  };
+}
+
+export function preis(db, m, ym = null, optionen = {}) {
   /* Preisquelle (P-1, P-7): Zahlen nur aus server/lib/preise.mjs, in der Version des Vertrags für den berechneten
      Monat (W14 L-4: Monat Pflicht; im Wechselmonat noch die alte). Die db.tarife-Kopie bestimmt keinen Preis mehr
      (nur lesbar, Migrationshinweis in der Betreiberkonsole). */
@@ -1114,9 +1151,12 @@ export function preis(db, m, ym = null) {
   const pakete = paketkosten_.gewaehlt;
   const nichtBerechnet = new Set(paketkosten_.nichtBerechnet.map((p) => p.id));
 
-  /* EINE Rechnung: Grundtarif, Planer, Standortstaffel, Pakete, Intelligence und die Rabatte (Jahres-, Pilot-, vereinbarter
-     Nachlass; nie kombiniert, nur auf rabattfähige Posten) kommen aus preisRechnen der Version des Vertrags im Monat. */
+  /* EINE Rechnung: Grundtarif, Planer, Standortstaffel, Pakete, Add-ons, Support, Intelligence, Nachbuchungen,
+     Einmaliges, optionaler Kunden-Override und die Rabatte (Jahres-, Pilot-, vereinbarter Nachlass; nie kombiniert,
+     nur auf rabattfähige Posten) kommen aus preisRechnen der Version des Vertrags im Monat. */
   const inklusivPakete = inklusivPaketeVon(m);
+  const zusatz = zusatzRechnungsEingaben(m, monat, optionen);
+  const intelEingaben = intelligenceRechnungsEingaben(versionId, m, monat);
   const rechnung = preisRechnen(versionId, {
     tarif: st.id,
     planer: planerEingabe.planer,
@@ -1125,9 +1165,14 @@ export function preis(db, m, ym = null) {
     pakete: pakete.map((p) => p.id),
     berechenbar: (id) => !nichtBerechnet.has(id),
     ...(inklusivPakete !== null ? { inklusivPakete } : {}),
+    ...(zusatz.addons !== undefined ? { addons: zusatz.addons } : {}),
+    ...(zusatz.support !== undefined ? { support: zusatz.support } : {}),
+    ...(zusatz.einmalig !== undefined ? { einmalig: zusatz.einmalig } : {}),
     individuellerRabattProzent: Math.min(1, Math.max(0, Number(m.rabattGrund) || 0)) * 100,
     ...rabattEingaben(versionId, m, monat),
-    ...intelligenceRechnungsEingaben(versionId, m, monat),
+    ...intelEingaben,
+    ...(zusatz.creditNachbuchungen !== undefined ? { creditNachbuchungen: zusatz.creditNachbuchungen } : {}),
+    ...(zusatz.kundenOverride ? { override: zusatz.kundenOverride } : {}),
   });
   const posten = (art) => rechnung.posten.filter((x) => x.art === art);
   const planerPosten = posten("planer")[0];
@@ -1148,9 +1193,8 @@ export function preis(db, m, ym = null) {
 
   /* Was der Betreiber vereinbart hat, gilt vor dem, was die Tabelle rechnet.
      Sonderpreis, kostenlose Zeit, ausgesetzter Monat — die Reihenfolge steht in preisgestaltung.js und ist dort begründet.
-     Der Tarifwert nach Rabatt kommt aus der Preisquelle. */
-  const g = monatspreis(m, tarifwert, monat, heuteD, rechnung.gesamt, rechnung.rabatt && rechnung.rabatt.art,
-    rechnung.rabatt ? rechnung.rabatt.prozent : 0, rechnung.festbetrag);
+     Der Tarifwert nach Rabatt kommt aus der Preisquelle; ein aktiver Kunden-Override hat Vorrang vor sonderpreis. */
+  const g = gestaltungMitOverride(m, tarifwert, monat, heuteD, rechnung);
   const gesamt = g.netto;
 
   const zahlt = stat(m.status).zahlt;
@@ -1480,6 +1524,21 @@ function intelligencePositionen(p) {
     }));
 }
 
+/** Rechnungszeilen für Einmal- und Sonderleistungen (einrichtung, migration, services, sonderposition). */
+function zusatzPositionenOhneRabatt(p) {
+  return (p.rechnung ? p.rechnung.posten : [])
+    .filter((y) => y.art === "einrichtung" || y.art === "migration" || y.art === "services" || y.art === "sonderposition")
+    .map((ep) => {
+      const faktor = ep.einmalig === true ? 1 : p.anteil;
+      return {
+        text: ep.text || ep.art,
+        menge: ep.menge ? `${zahl(ep.menge)}×` : "",
+        einzel: eur(ep.einzel ?? ep.betrag),
+        betrag: eur(Math.round(ep.betrag * faktor * 100) / 100),
+      };
+    });
+}
+
 /** Deterministische 48-Bit-Kurzkennung (12 Hex-Zeichen) aus der vollen Mandanten-ID für eindeutige Rechnungsnummern. */
 export function rechnungsIdHash(id) {
   const s = String(id ?? "");
@@ -1497,7 +1556,7 @@ export function rechnungsIdHash(id) {
 
 /** Stellt die Rechnungsdaten aus dem aktuellen Bestand zusammen. */
 export function baueRechnung(db, m, monatISO, optionen = {}) {
-  const p = preisAnteilig(db, m, monatISO);
+  const p = preisAnteilig(db, m, monatISO, optionen);
   const nr = `${monatISO.replace("-", "")}-${rechnungsIdHash(m.id)}`;
   const positionen = [];
   const g = p.gestaltung || {};
@@ -1523,12 +1582,12 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
     : 0;
   const zeigtRabatt = regulaerTestD07 ? rabattBetragMonatOhneGrund > 0 : g.rabatt > 0;
 
-  if (g.herkunft === "sonderpreis") {
+  if (g.herkunft === "sonderpreis" || g.herkunft === "kunden_override") {
     /* Bei einer individuellen Vereinbarung ist die Aufschlüsselung
        irreführend: Sie summiert sich auf einen Betrag, der nicht in
        Rechnung gestellt wird. Stattdessen eine Zeile mit dem, was
        vereinbart wurde — und darunter, wofür sie gilt. */
-    const sonderBasis = sonderKonfig && (extRabatt || g.rabatt > 0)
+    const sonderBasis = g.herkunft === "sonderpreis" && sonderKonfig && (extRabatt || g.rabatt > 0)
       ? sonderKonfig.betrag
       : Math.round((g.netto - (g.festbetrag || 0)) * 100) / 100;
     positionen.push({ text: g.text, menge: "monatlich",
@@ -1537,8 +1596,9 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
       text: `Umfasst ${zahl(p.standorte)} ${p.standorte === 1 ? "Standort" : "Standorte"} `
         + `und ${zahl(p.personen)} ${p.personen === 1 ? "Person" : "Personen"}`,
       menge: "", einzel: "", betrag: "" });
-    /* Intelligence und Zusatzcredits ersetzt der Sonderpreis nicht (Beschluss Nr. 56/60): eigene Zeilen, nie rabattiert. */
+    /* Intelligence, Zusatzcredits, Nachbuchungen und Einmal-/Sonderleistungen ersetzt der Sonder-/Vertragspreis nicht: eigene Zeilen, nie rabattiert. */
     positionen.push(...intelligencePositionen(p));
+    positionen.push(...zusatzPositionenOhneRabatt(p));
   } else {
     const planerInklText = typeof p.stufe.planerInklusive === "number"
       ? `${zahl(p.stufe.planerInklusive)} Planer`
@@ -1580,8 +1640,9 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
         menge: ap.menge ? `${zahl(ap.menge)}×` : "",
         einzel: eur(ap.einzel ?? ap.betrag),
         betrag: eur(Math.round(ap.betrag * p.anteil * 100) / 100) });
-    /* Intelligence, Zusatzcredits und Nachbuchungen (nur mit ausdrücklicher Zustimmung gebucht, nie rabattfähig). */
+    /* Intelligence, Zusatzcredits, Nachbuchungen und Einmal-/Sonderleistungen (nur mit ausdrücklicher Zustimmung gebucht, nie rabattfähig). */
     positionen.push(...intelligencePositionen(p));
+    positionen.push(...zusatzPositionenOhneRabatt(p));
     if (!extRabatt && zeigtRabatt)
       positionen.push({ text: { jahresvorauszahlung: "Jahresvorauszahlung", pilot: "Pilotrabatt" }[g.rabattArt] || "Vereinbarter Nachlass",
         menge: "", einzel: "", betrag: `−${nachlassProzentText(g.rabatt)}` });
@@ -1847,11 +1908,11 @@ export function zugaengeAnteilig(m, ym) {
   for (const k of Object.keys(summe)) out[k] = Math.round(summe[k] * 1000) / 1000;
   return out;
 }
-export function preisAnteilig(db, m, ym) {
+export function preisAnteilig(db, m, ym, optionen = {}) {
   /* Anteilige Berechnung für unterjährig begonnene oder beendete Verträge.
      Standortpreise werden tagesgenau geteilt — wer am 15. dazukommt, zahlt
-     den halben Monat. */
-  const p = preis(db, m, ym);
+     den halben Monat. Einmalposten (einmalig === true) bleiben ungekürzt. */
+  const p = preis(db, m, ym, optionen);
   const [y, mo] = ym.split("-").map(Number);
   const tage = dim_(y, mo - 1);
   const von = `${ym}-01`, bis = `${ym}-${pad(tage)}`;
@@ -1866,14 +1927,19 @@ export function preisAnteilig(db, m, ym) {
      übernommen. Ein Betrieb kann im August kostenlos sein und im September
      zahlen — der Rechnungslauf im Oktober darf dann nicht die Augustlage
      verwenden. */
-  const g = monatspreis(m, p.tarifwert, ym, heute(), p.rechnung.gesamt, p.rechnung.rabatt && p.rechnung.rabatt.art,
-    p.rechnung.rabatt ? p.rechnung.rabatt.prozent : 0, p.rechnung.festbetrag);
+  const g = gestaltungMitOverride(m, p.tarifwert, ym, heute(), p.rechnung);
   const grund = g.netto;
+  const nichtAnteilig = !g.frei && !g.ausgesetzt && p.rechnung && Array.isArray(p.rechnung.posten) && g.netto > 0
+    ? Math.round(p.rechnung.posten.filter((x) => x && x.einmalig === true)
+      .reduce((a, x) => a + Math.max(0, Number(x.betrag) || 0), 0) * 100) / 100
+    : 0;
+  const laufend = Math.max(0, Math.round((grund - nichtAnteilig) * 100) / 100);
+  const gesamtAnteilig = Math.round(Math.round(laufend * anteil * 100) + Math.round(nichtAnteilig * 100)) / 100;
   const zahlt = p.zahlt && !g.frei && !g.ausgesetzt;
 
   return { ...p, anteil, tage: genutzt, gesamtTage: tage, gestaltung: g,
-    gesamt: Math.round(grund * anteil * 100) / 100,
-    wirksam: zahlt ? Math.round(grund * anteil * 100) / 100 : 0 };
+    gesamt: gesamtAnteilig,
+    wirksam: zahlt ? gesamtAnteilig : 0 };
 }
 
 /* ==========================================================================

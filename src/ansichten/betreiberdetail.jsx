@@ -10,7 +10,7 @@ import { LinienDiagramm } from "../ui/diagramme.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { paketAnzeige, leistungenAnzeige } from "../stufen.js";
-import { AKTUELLE_PREISVERSION, preisversion, preisversionFuer } from "../../server/lib/preise.mjs";
+import { aktivePreisversionId, preisversion, preisversionFuer } from "../../server/lib/preise.mjs";
 import { nachlassProzentText } from "../preisgestaltung.js";
 import { StandorteSpiegel } from "../ansichten/standortespiegel.jsx";
 import { Balken } from "../ui/leisten.jsx";
@@ -23,6 +23,7 @@ const LOHN_MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
 /* FB6-10: Crystal-1.5-Steuerung für POST /api/preisversion (nur mit Zustimmung, Servertag, ab Folgemonat). */
 export function PreisversionSteuerung({ m, akt, offenVorgabe = false }) {
   const vertragsVersion = preisversionFuer(m);
+  const aktiveVersion = aktivePreisversionId();
   const [offen, setOffen] = useState(offenVorgabe);
   const [von, setVon] = useState("");
   const [bestaetigt, setBestaetigt] = useState(false);
@@ -31,7 +32,7 @@ export function PreisversionSteuerung({ m, akt, offenVorgabe = false }) {
   const [laeuft, setLaeuft] = useState(false);
   const sperreRef = useRef(false);
   const aktionVorhanden = typeof akt?.preisversionWechseln === "function";
-  if (vertragsVersion === AKTUELLE_PREISVERSION) return null;
+  if (vertragsVersion === aktiveVersion) return null;
   const abbrechen = () => {
     setOffen(false);
     setVon("");
@@ -78,7 +79,7 @@ export function PreisversionSteuerung({ m, akt, offenVorgabe = false }) {
       ) : (
         <section aria-label="Preisversion wechseln" style={{ display: "grid", gap: 10, paddingTop: 12, borderTop: `1px solid ${C.lineSoft}` }}>
           <Field label="Zustimmung durch (Pflicht)"
-            hint={`Wechsel von ${vertragsVersion} auf ${AKTUELLE_PREISVERSION}. Das Datum setzt der Server; wirksam ab dem Folgemonat, keine Rückwirkung.`}>
+            hint={`Wechsel von ${vertragsVersion} auf ${aktiveVersion}. Das Datum setzt der Server; wirksam ab dem Folgemonat, keine Rückwirkung.`}>
             <Inp value={von} maxLength={200} onChange={(e) => setVon(e.target.value)} placeholder="z. B. Leitung / Aktenzeichen" /></Field>
           <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12.5, color: C.dim, lineHeight: 1.45 }}>
             <input type="checkbox" checked={bestaetigt} onChange={(e) => setBestaetigt(e.target.checked)} />
