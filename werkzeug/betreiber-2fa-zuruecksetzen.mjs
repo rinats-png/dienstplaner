@@ -94,7 +94,7 @@ async function main() {
       wiederherstellungFallId: fallId,
       wiederherstellungToken: token,
     });
-    if (!r.ok) ab(`${r.grund}. Nichts geändert.`);
+    if (!r.ok) ab(`${String(r.grund || "Unbekannter Fehler").replace(/\.+$/, "")}. Nichts geändert.`);
     process.stdout.write([
       "Der zweite Faktor dieses Betreibercodes wurde zurückgesetzt.",
       `WR-4-Fall: ${r.fallId}`,
