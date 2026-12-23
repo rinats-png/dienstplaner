@@ -180,6 +180,31 @@ const folgemonatErster = (tag) => {
   return m === 12 ? `${j + 1}-01-01` : `${j}-${String(m + 1).padStart(2, "0")}-01`;
 };
 
+/**
+ * Berechnet das inklusive Ablaufdatum (`JJJJ-MM-TT`) eines Pilotrabatt-Overrides ab Monatserstem `ab`.
+ * Nutzt `pilotMonate` aus der Preisversion (fail-closed `null`, falls keine positive Ganzzahl vorliegt),
+ * verkürzt auf `vertragsdauerMonate`, falls kürzer, und überschreibt ein kürzeres gültiges `gueltigBis` nie.
+ */
+export function pilotOverrideGueltigBis({ ab, pilotMonate, vertragsdauerMonate = null, gueltigBis = null } = {}) {
+  if (!datumGueltig(ab) || ab.slice(8, 10) !== "01") return null;
+  if (!Number.isInteger(pilotMonate) || pilotMonate < 1) return null;
+  if (vertragsdauerMonate !== null && vertragsdauerMonate !== undefined) {
+    if (!Number.isInteger(vertragsdauerMonate) || vertragsdauerMonate < 1) return null;
+  }
+  const effMonate = Number.isInteger(vertragsdauerMonate) && vertragsdauerMonate < pilotMonate
+    ? vertragsdauerMonate
+    : pilotMonate;
+  const j = Number(ab.slice(0, 4));
+  const m = Number(ab.slice(5, 7));
+  const pilotEnde = new Date(Date.UTC(j, m - 1 + effMonate, 0)).toISOString().slice(0, 10);
+  if (!datumGueltig(pilotEnde) || pilotEnde < ab) return null;
+  if (gueltigBis !== null && gueltigBis !== undefined && gueltigBis !== "") {
+    if (!datumGueltig(gueltigBis) || gueltigBis < ab) return null;
+    return gueltigBis < pilotEnde ? gueltigBis : pilotEnde;
+  }
+  return pilotEnde;
+}
+
 const store = () => getStore({ name: "centric", consistency: "strong" });
 
 const runde = (x) => Math.round((Number(x) || 0) * 100) / 100;
@@ -2445,11 +2470,28 @@ export async function grosskundenBehandeln(req, deps = {}) {
           return fehler(422, "ZU_VIELE_POSITIONEN", "Maximal 50 wiederkehrende bzw. 50 einmalige Leistungen je Vertragsübernahme.");
         }
 
+        let pilotGueltigBis = null;
+        if (pilotProzent !== null) {
+          pilotGueltigBis = pilotOverrideGueltigBis({
+            ab,
+            pilotMonate: vKat.rabatte && vKat.rabatte.pilot ? vKat.rabatte.pilot.monate : null,
+            vertragsdauerMonate: k.vertragsdauerMonate,
+          });
+          if (!pilotGueltigBis) {
+            return fehler(
+              422,
+              "PILOT_DAUER_FEHLT",
+              "Pilotrabatt kann nicht ohne explizite, gültige Laufzeit in Monaten übernommen werden."
+            );
+          }
+        }
+
         /* L-P1-05: Ist-Belegung des Angebots (aktiveMitarbeiter, planer, betriebsleiter, standortPersonen)
            verkürzt NICHT die Tarifgrenzen — Overrides greifen nur bei expliziter Abweichung. */
         const overrideDaten = {
           begruendung: ohneSpitz(`Vertragsübernahme Angebot ${ang.nummer} (ab ${ab})`, 500),
           gueltigAb: ab,
+          ...(pilotGueltigBis ? { gueltigBis: pilotGueltigBis } : {}),
           abrechnungsintervall: k.zahlweise === "jahr" ? "jährlich" : "monatlich",
           ...(hatFestpreis ? { festpreis: k.manuellerFestpreis } : {}),
           ...(typeof k.maxMitarbeiterOverride === "number" ? { maxMitarbeiter: k.maxMitarbeiterOverride } : {}),
