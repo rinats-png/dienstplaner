@@ -476,7 +476,7 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null, p
       {typeof lage.grund === "string" && lage.grund && <p style={{ fontSize: 13.5, lineHeight: 1.6, margin: "0 0 14px",
         maxWidth: "72ch", overflowWrap: "anywhere" }}>Begründung: {lage.grund}</p>}
       {l.verwerfen && (lage.bereich || lage.text) && <p style={{ fontSize: 13.5, lineHeight: 1.6, margin: "0 0 14px", maxWidth: "72ch" }}>
-        {lage.bereich ? <>Bereich: <strong>{lage.bereich}</strong>. </> : null}{isoDatumDeutsch(absageAnzeige(lage.text, lage.ziel, personen))}</p>}
+        {lage.bereich ? <>Bereich: <strong>{lage.bereich}</strong>. </> : null}{lage.art === "kalendertag" ? absageAnzeige(lage.text, lage.ziel, personen) : isoDatumDeutsch(absageAnzeige(lage.text, lage.ziel, personen))}</p>}
       <div style={{ display: "flex", gap: 9, flexWrap: "wrap", alignItems: "center" }}>
         {l.konflikt && onKonflikt && !ohneAbsage && <Btn kind="primary" size="sm" onClick={onKonflikt}>Konflikt entscheiden</Btn>}
         {/* Review #382 A-a: ohne gültige Absage nichts zu entscheiden — sichern, dann verwerfen und neu laden. */}

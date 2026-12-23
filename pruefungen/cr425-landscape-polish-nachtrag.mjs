@@ -6,10 +6,14 @@
         RAUM_GESPERRT, SPEICHERN_BELEGT, LESEN_BELEGT) und ISO-Daten für die
         sichtbare Anzeige; der Rohwert bleibt im Support-Link erhalten.
      2) P1-4.2: isoDatumDeutsch() formatiert ISO-Daten (JJJJ-MM-TT) an der
-        Anzeigestelle der Absage auf TT.MM.JJJJ (absageAnzeige() selbst bleibt
+        Anzeigestelle der Absage auf TT.MM.JJJJ — außer bei lage.art === "kalendertag"
+        (Server-/Fehlertext-Vertrag bleibt exakt erhalten; absageAnzeige() selbst bleibt
         für bestehende Unit-Verträge unverändert).
      3) P1-8.4: fremdVerworfen(melde, still) unterdrückt den doppelten Toast,
         wenn die Inline-Fehlerkarte mit lage.art === "fremd" bereits sichtbar ist.
+   - src/ansichten/monatsabschluss.jsx:
+     1) P1-5: „(Revision ${x.revision})“ nur anzeigen, wenn x.revision eine
+        gültige Zahl ist (vermeidet „(Revision undefined)“).
      (0 neue Inline-Stile, 0 neue Farb-/Formliterale, 0 neue ARIA-/Feldattribute.)
    Nimmt exakt diese Stellen wörtlich zurück (jeweils genau einmal, sonst Fehler).
    ========================================================================== */
@@ -65,7 +69,7 @@ const NACHTRAG = Object.freeze({
     ]),
     Object.freeze([
       '      {l.verwerfen && (lage.bereich || lage.text) && <p style={{ fontSize: 13.5, lineHeight: 1.6, margin: "0 0 14px", maxWidth: "72ch" }}>\n'
-      + '        {lage.bereich ? <>Bereich: <strong>{lage.bereich}</strong>. </> : null}{isoDatumDeutsch(absageAnzeige(lage.text, lage.ziel, personen))}</p>}',
+      + '        {lage.bereich ? <>Bereich: <strong>{lage.bereich}</strong>. </> : null}{lage.art === "kalendertag" ? absageAnzeige(lage.text, lage.ziel, personen) : isoDatumDeutsch(absageAnzeige(lage.text, lage.ziel, personen))}</p>}',
       '      {l.verwerfen && (lage.bereich || lage.text) && <p style={{ fontSize: 13.5, lineHeight: 1.6, margin: "0 0 14px", maxWidth: "72ch" }}>\n'
       + '        {lage.bereich ? <>Bereich: <strong>{lage.bereich}</strong>. </> : null}{absageAnzeige(lage.text, lage.ziel, personen)}</p>}',
     ]),
@@ -80,6 +84,12 @@ const NACHTRAG = Object.freeze({
       + '          {lageTextAnzeige(lage.text)}</span>}',
       '        {!l.verwerfen && lage.text && lage.text !== lage.grund && <span style={{ fontSize: 11.5, color: C.dimmer, marginLeft: "auto", ...NUM }}>\n'
       + '          {lage.text}</span>}',
+    ]),
+  ]),
+  "src/ansichten/monatsabschluss.jsx": Object.freeze([
+    Object.freeze([
+      '          {KONTO_VERALTET_TEXT}: {e.kontoVeraltet.map((x) => `${monatText(x.durch)} korrigiert${x.revision != null && typeof x.revision !== "boolean" && String(x.revision).trim() !== "" && Number.isFinite(Number(x.revision)) ? ` (Revision ${x.revision})` : ""}`).join(", ")} — bitte Korrektur dieses Monats beginnen</span>}',
+      '          {KONTO_VERALTET_TEXT}: {e.kontoVeraltet.map((x) => `${monatText(x.durch)} korrigiert (Revision ${x.revision})`).join(", ")} — bitte Korrektur dieses Monats beginnen</span>}',
     ]),
   ]),
 });

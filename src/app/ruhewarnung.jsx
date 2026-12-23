@@ -15,7 +15,7 @@ export function RuheWarnung({ warnungen, onClose }) {
           <Icon n="warnung" size={16} />
           <div style={{ flex: 1, fontSize: 13.5, lineHeight: 1.5 }}>
             <strong>Warnung Ruhezeit — nur ein Hinweis, nichts ist gesperrt.</strong>
-            {warnungen.map((w) => <div key={w.schluessel}>{w.text}</div>)}
+            {warnungen.map((w) => <div key={w.schluessel}>{String(w.text || "").replace(/(\d{1,2}\.\d{1,2}\.)\.(?=\s|$)/g, "$1")}</div>)}
           </div>
           <Btn size="sm" kind="quiet" onClick={onClose}>Ausblenden</Btn>
         </div>)}

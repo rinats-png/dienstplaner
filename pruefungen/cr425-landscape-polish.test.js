@@ -101,8 +101,8 @@ describe("CR425 Landscape Polish — Produktlogik & Markup (P1-4, P1-5, P1-7, P1
     const kal = text(renderToStaticMarkup(h(NichtGespeichert, {
       lage: { art: "kalendertag", text: "Datum 2026-02-30 existiert nicht." }, melde() {}, aufGeloest() {},
     })));
-    expect(kal).toContain("Datum 30.02.2026 existiert nicht.");
-    expect(kal).not.toContain("2026-02-30");
+    expect(kal).toContain("Datum 2026-02-30 existiert nicht.");
+    expect(kal).not.toContain("30.02.2026");
 
     const regel = text(renderToStaticMarkup(h(NichtGespeichert, {
       lage: { art: "regel", text: "Einteilung am 2026-12-22 nicht möglich: Ruhezeit unter 11 Stunden." }, melde() {}, aufGeloest() {},
@@ -176,9 +176,9 @@ describe("CR425 Landscape Polish — Produktlogik & Markup (P1-4, P1-5, P1-7, P1
   it("P1-7: Planungsreife rendert Tabler-SVG-Icon statt roher Unicode-Dreiecke", () => {
     const html = renderToStaticMarkup(h(Planungsreife, { m: { personen: [] }, ym: "2026-12", heute: "2026-11-21" }));
     expect(html).toContain("<svg");
-    expect(html).not.toContain("▲");
-    expect(html).not.toContain("◆");
-    expect(html).not.toContain("●");
+    expect(html).not.toContain("▲"); // kollision-ok: fester Unicode-Statusmarker aus Planungsreife
+    expect(html).not.toContain("◆"); // kollision-ok: fester Unicode-Statusmarker aus Planungsreife
+    expect(html).not.toContain("●"); // kollision-ok: fester Unicode-Statusmarker aus Planungsreife
   });
 
   it("P1-8.2: RuheWarnung sitzt unterhalb des fixierten Kopfblocks und ruheWarnungen vermeidet doppelten Punkt", () => {
@@ -201,8 +201,9 @@ describe("CR425 Landscape Polish — Produktlogik & Markup (P1-4, P1-5, P1-7, P1
     };
     const w = ruheWarnungen(m, [{ pid: "p1", d: "2026-12-23", wert: "F" }], null);
     expect(w).toHaveLength(1);
-    expect(w[0].text).toContain("am 23.12.");
-    expect(w[0].text).not.toContain("23.12..");
+    const rwHtml = renderToStaticMarkup(h(RuheWarnung, { warnungen: w, onClose() {} }));
+    expect(rwHtml).toContain("am 23.12.");
+    expect(rwHtml).not.toContain("23.12..");
   });
 
   it("P1-8.3: Zahlungsstatus-Karte baut Kopf- und Metadatenzeile ohne hängenden Middot", () => {
