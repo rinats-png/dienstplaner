@@ -64,7 +64,7 @@ body:not(.start) .horizont::after{background:var(--web-scrim-unter)}
 .faq details{border-bottom-color:var(--haarlinie)}
 .faq details:last-child{border-bottom:0}
 .rechner{border-top:0; gap:24px var(--spalt)}
-.rechner-ein{padding:24px 0}
+@media (min-width:601px){.rechner-ein{padding:24px 0}}
 .rechner-aus{padding:28px 26px; margin-top:24px; background:var(--web-glas-stark)}
 .k-form{padding:28px 26px; align-self:start; align-content:start}
 .k-hinweis:empty{display:none}
