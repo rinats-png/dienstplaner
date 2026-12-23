@@ -26,6 +26,9 @@ import {
   korrekturFreigeben,
   datevZeilenAbdruck,
   exportZeilenFuer,
+  istAbdruck,
+  lohnexportVergleich,
+  LOHNEXPORT_BEREITS_BESTAETIGT,
   KORREKTUR_ERFORDERLICH,
   KORREKTUR_BASIS_ABWEICHEND,
   ZWEITE_FREIGABE_FEHLT,
@@ -33,6 +36,8 @@ import {
   AUSNAHME_NUR_GESETZLICH,
   AUSNAHME_EIGENE_ZEILEN,
 } from "../server/lib/monatsabschluss.mjs";
+import { freezeStatus } from "../server/lib/isteinfrieren.mjs";
+import { ablageSchluessel } from "../server/lib/codes.mjs";
 import { selbeIdentitaet, betreiberFreigabeRumpf } from "../server/lib/lohnfreigabe-vergabe.mjs";
 import { widerrufeSetzen, imBuch } from "../server/lib/lohnfreigabe-person.mjs";
 import { standardEinfuehren, standardWiederherstellen, quittungAusstellen } from "../server/lib/lohn-standard.mjs";
@@ -77,6 +82,28 @@ async function mitEnv(werte, fn) {
       else process.env[k] = v;
     }
   }
+}
+
+async function mitEigenemZustand(fn) {
+  const dir = await mkdtemp(path.join(tmpdir(), "centric-b07-wb-"));
+  const alt = process.env.CENTRIC_ZUSTAND;
+  process.env.CENTRIC_ZUSTAND = dir;
+  LZ.widerrufbuchVergessen();
+  widerrufeSetzen(null, null);
+  try { return await fn(dir); }
+  finally {
+    LZ.widerrufbuchVergessen();
+    widerrufeSetzen(null, null);
+    if (alt === undefined) delete process.env.CENTRIC_ZUSTAND;
+    else process.env.CENTRIC_ZUSTAND = alt;
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+function istFreezeFuerMonat(mandant, monat) {
+  return Object.fromEntries(
+    Object.entries(mandant.istEingefroren || {}).filter(([k]) => k.endsWith(`|${monat}`)),
+  );
 }
 
 async function http(pfad, { method = "GET", body, token } = {}) {
@@ -227,8 +254,10 @@ describe("B-07 / 1: FN:S5 segmentweiser Abschluss, Rückfallpfade und S5-Protoko
     const p1 = (await S.sitzungAnlegen({ bestand: raum, rolle: "planer", person: "p1", mandantId: "m1", betrieb: 0 })).token;
     const a1 = (await S.sitzungAnlegen({ bestand: raum, rolle: "mitarbeiter", person: "a1", mandantId: "m1", betrieb: 0 })).token;
     const platzhalterCode = "B07P-PLAN-0001";
-    const platzhalterSchluessel = await CODES.codeSchluessel?.(platzhalterCode);
-    await CODES.kontoSchreiben(store, platzhalterSchluessel || platzhalterCode, {
+    const platzhalterSchluessel = ablageSchluessel(platzhalterCode);
+    expect(typeof platzhalterSchluessel).toBe("string");
+    expect(platzhalterSchluessel.length).toBeGreaterThan(0);
+    await CODES.kontoSchreiben(store, platzhalterSchluessel, {
       bestand: raum, rolle: "planer", person: "p1", selbstAngelegt: true,
     });
     const ohnePerson = (await S.sitzungAnlegen({ bestand: raum, rolle: "leitung", person: null, mandantId: "m1", betrieb: 0 })).token;
@@ -243,7 +272,7 @@ describe("B-07 / 1: FN:S5 segmentweiser Abschluss, Rückfallpfade und S5-Protoko
     // Platzhalterzugang auch ohne Sitzungs-Flag fail-closed über den gespeicherten Zugang
     const platzhalterKonto = (await S.sitzungAnlegen({
       bestand: raum, rolle: "planer", person: "p1", mandantId: "m1", betrieb: 0,
-      konto: platzhalterSchluessel || platzhalterCode,
+      konto: platzhalterSchluessel,
     })).token;
     expect((await http("/api/monatsabschluss", { method: "POST", token: platzhalterKonto, body: { aktion: "abschliessen", monat: "2026-10" } })).status).toBe(403);
 
@@ -255,7 +284,9 @@ describe("B-07 / 1: FN:S5 segmentweiser Abschluss, Rückfallpfade und S5-Protoko
     });
     expect(voll.status, voll.text).toBe(200);
     const nachVoll = (await B.bestandLesen(store, raum)).bestand.mandanten[0];
-    const abdruckVoll = nachVoll.monatsabschluss["2026-10"].abdruck;
+    const abschlussVoll = nachVoll.monatsabschluss["2026-10"];
+    const ereignisVoll = abschlussVoll.verlauf.at(-1);
+    const freezeVoll = istFreezeFuerMonat(nachVoll, "2026-10");
 
     // Segmentweg + ohne Sperre (AN): wiederöffnen, erneut abschließen und exportieren
     await mitEnv({ CENTRIC_ABSCHLUSS_SEGMENTWEISE: "true", CENTRIC_ABSCHLUSS_OHNE_SPERRE: "true" }, async () => {
@@ -269,7 +300,20 @@ describe("B-07 / 1: FN:S5 segmentweiser Abschluss, Rückfallpfade und S5-Protoko
       });
       expect(zu.status, zu.text).toBe(200);
       const nachSeg = (await B.bestandLesen(store, raum)).bestand.mandanten[0];
-      expect(nachSeg.monatsabschluss["2026-10"].abdruck).toBe(abdruckVoll);
+      const abschlussSeg = nachSeg.monatsabschluss["2026-10"];
+      const ereignisSeg = abschlussSeg.verlauf.at(-1);
+      expect(abschlussSeg.abgeschlossen).toBe(true);
+      expect(abschlussSeg.abdruck).toBe(abschlussVoll.abdruck);
+      expect(abschlussSeg.wer).toEqual(abschlussVoll.wer);
+      expect(abschlussSeg.schema).toBe(abschlussVoll.schema);
+      expect(abschlussSeg.revision).toBe(abschlussVoll.revision);
+      expect(abschlussSeg.kb).toEqual(abschlussVoll.kb);
+      expect(ereignisSeg.art).toBe(ereignisVoll.art);
+      expect(ereignisSeg.abdruck).toBe(ereignisVoll.abdruck);
+      expect(ereignisSeg.wer).toEqual(ereignisVoll.wer);
+      expect(ereignisSeg.offen).toEqual(ereignisVoll.offen);
+      expect(ereignisSeg.selbstfreigaben).toEqual(ereignisVoll.selbstfreigaben);
+      expect(istFreezeFuerMonat(nachSeg, "2026-10")).toEqual(freezeVoll);
 
       // Export ohne Stand-Prüfsummen fail-closed (409 EXPORTSTAND_FEHLT)
       const exOhne = await http("/api/monatsabschluss", {
@@ -406,48 +450,90 @@ describe("B-07 / 2: E22-VLOHN-CPLUS — fail-closed Freigaben, Identität & Wide
     expect("status" in fgColl).toBe(false);
   });
 
+  /* Bewusster Fail-Closed-Altbestands-Deadlock:
+     `lohnexportiert: true` ohne `lohnexport`-Objekt besitzt keinen bestätigten Export-Abdruck.
+     Deshalb sind Wiederöffnen (KORREKTUR_ERFORDERLICH), erneutes Bestätigen/Freigeben
+     (LOHNEXPORT_BEREITS_BESTAETIGT) und automatische Korrektur (KORREKTUR_BASIS_ABWEICHEND)
+     bewusst alle gesperrt — Auflösung nur nach Betreiberklärung (keine eigenmächtige Öffnung). */
   it("GAP 2: Altbestand lohnexportiert: true ohne lohnexport-Objekt bleibt über alle Wege fail-closed gesperrt", () => {
     const m0 = basisMandant("m-legacy");
     const closed = abschliessen(m0, { monat: "2026-10", trotzPrueffaellen: true }, { personId: "l1", rolle: "leitung" }, JETZT, "ma-l", HEUTE);
+    const basisOhneExport = exportBasis(closed.mandant, "2026-10");
+    // Gegenprobe ohne Altbestands-Flag: identischer Monat meldet KORREKTUR_NICHT_NOETIG.
+    const kbOhneFlag = korrekturBeginnen(closed.mandant, { monat: "2026-10", anlass: "fehler", grund: "Gegenprobe ohne Altbestands-Flag" }, { personId: "l1", rolle: "leitung" }, JETZT, "ma-k0");
+    expect([kbOhneFlag.status, kbOhneFlag.code]).toEqual([409, "KORREKTUR_NICHT_NOETIG"]);
+
     const mLegacy = structuredClone(closed.mandant);
     mLegacy.monatsabschluss["2026-10"].lohnexportiert = true;
+    const eintragLegacy = mLegacy.monatsabschluss["2026-10"];
+    expect(eintragLegacy.lohnexport).toBeUndefined();
+    expect(freezeStatus(mLegacy, "2026-10")?.reproduzierbar).toBe(true);
+    expect(istAbdruck(mLegacy, "2026-10")).toBe(eintragLegacy.abdruck);
+    expect(lohnexportVergleich(mLegacy, "2026-10")).toBeNull();
     const basis = exportBasis(mLegacy, "2026-10");
+    expect(basis).toEqual(basisOhneExport);
 
     expect(abschlussSperre(mLegacy, "2026-10-05")?.lohnexportiert).toBe(true);
 
     const w = wiederoeffnen(mLegacy, { monat: "2026-10", grund: "Versuch Altbestand zu öffnen" }, { personId: "l1", rolle: "leitung" }, JETZT, "ma-w");
-    expect(w.status).toBe(409);
-    expect(w.code).toBe(KORREKTUR_ERFORDERLICH);
+    expect([w.status, w.code]).toEqual([409, KORREKTUR_ERFORDERLICH]);
 
     const ex = lohnexportBestaetigen(mLegacy, basis, { personId: "l1", rolle: "leitung" }, JETZT, "ma-e2");
-    expect(ex.status).toBe(409);
+    expect([ex.status, ex.code]).toEqual([409, LOHNEXPORT_BEREITS_BESTAETIGT]);
 
     const fg = lohnexportFreigeben(mLegacy, basis, { personId: "l1", rolle: "leitung" }, JETZT, "ma-f2");
-    expect(fg.status).toBe(409);
+    expect([fg.status, fg.code]).toEqual([409, LOHNEXPORT_BEREITS_BESTAETIGT]);
 
     const kb = korrekturBeginnen(mLegacy, { monat: "2026-10", anlass: "fehler", grund: "Altbestand prüfen vor Korrektur" }, { personId: "l1", rolle: "leitung" }, JETZT, "ma-k2");
-    expect(kb.status).toBe(409);
-    expect(kb.code).toBe(KORREKTUR_BASIS_ABWEICHEND);
+    expect([kb.status, kb.code]).toEqual([409, KORREKTUR_BASIS_ABWEICHEND]);
   });
 
-  it("GAP 3: beschädigtes Widerrufbuch mit gültiger Generation sperrt fail-closed und wird nicht überschrieben", async () => {
-    const buchPfad = path.join(zustand, "lohnfreigabe-widerruf.json");
+  it("GAP 3: beschädigtes Widerrufbuch (ungültiges JSON, ungültige Generation, gemischte/ungültige Einträge) sperrt fail-closed", async () => {
     const gen = "g-0123456789abcdef";
+    const gueltigerHash = "a".repeat(64);
     const beschaedigteFaelle = [
+      // (a) ungültiges JSON
+      "{ kaputt",
+      // (b) ungültige bzw. bei Fassung 2 fehlende Generation
+      JSON.stringify({ fassung: 2, generation: "ungueltig", angelegt: "2026-11-01T00:00:00.000Z", eintraege: [gueltigerHash] }),
+      JSON.stringify({ fassung: 2, generation: null, angelegt: "2026-11-01T00:00:00.000Z", eintraege: [gueltigerHash] }),
+      JSON.stringify({ fassung: 2, generation: "", angelegt: "2026-11-01T00:00:00.000Z", eintraege: [gueltigerHash] }),
+      JSON.stringify({ fassung: 2, angelegt: "2026-11-01T00:00:00.000Z", eintraege: [gueltigerHash] }),
+      JSON.stringify({ fassung: 1, generation: "g-xyz", eintraege: [gueltigerHash] }),
+      // (c) gemischte gültige/ungültige Einträge
+      JSON.stringify({ fassung: 2, generation: gen, angelegt: "2026-11-01T00:00:00.000Z", eintraege: [gueltigerHash, 123] }),
+      JSON.stringify({ fassung: 2, generation: gen, angelegt: "2026-11-01T00:00:00.000Z", eintraege: [gueltigerHash, null] }),
+      JSON.stringify({ fassung: 2, generation: gen, angelegt: "2026-11-01T00:00:00.000Z", eintraege: [gueltigerHash, { x: 1 }] }),
+      // (d) gültige Generation mit fehlendem / nicht-Array-`eintraege`
       JSON.stringify({ fassung: 2, generation: gen, angelegt: "2026-11-01T00:00:00.000Z", eintraege: "kaputt" }),
       JSON.stringify({ fassung: 2, generation: gen, angelegt: "2026-11-01T00:00:00.000Z", eintraege: null }),
-      JSON.stringify({ fassung: 2, generation: gen, angelegt: "2026-11-01T00:00:00.000Z", eintraege: [123] }),
       JSON.stringify({ fassung: 2, generation: gen, angelegt: "2026-11-01T00:00:00.000Z" }),
     ];
     for (const inhalt of beschaedigteFaelle) {
-      await writeFile(buchPfad, inhalt, "utf8");
+      await mitEigenemZustand(async (dir) => {
+        const buchPfad = path.join(dir, "lohnfreigabe-widerruf.json");
+        await writeFile(buchPfad, inhalt, "utf8");
+        LZ.widerrufbuchVergessen();
+        await LZ.widerrufbuchLaden();
+        expect(LZ.buchStand(), inhalt).toBeNull();
+        expect(LZ.widerrufen(gueltigerHash), inhalt).toBe(true);
+        expect(LZ.widerrufen("beliebig"), inhalt).toBe(true);
+        expect(imBuch({}, { lohnfreigabe: { buch: gen, am: "2026-01-01T00:00:00.000Z" } }), inhalt).toBe(true);
+        expect(await readFile(buchPfad, "utf8")).toBe(inhalt);
+      });
+    }
+
+    // Fassung 1 ohne Generation: Migration behält Einträge und vergibt eine neue Generation (alte Rechte fail-closed).
+    await mitEigenemZustand(async (dir) => {
+      const buchPfad = path.join(dir, "lohnfreigabe-widerruf.json");
+      await writeFile(buchPfad, JSON.stringify({ fassung: 1, eintraege: [gueltigerHash] }), "utf8");
       LZ.widerrufbuchVergessen();
       await LZ.widerrufbuchLaden();
-      expect(LZ.buchStand()).toBeNull();
-      expect(LZ.widerrufen("beliebig")).toBe(true);
+      expect(LZ.buchStand()?.generation).toMatch(/^g-[0-9a-f]{16}$/);
+      expect(LZ.widerrufen(gueltigerHash)).toBe(true);
+      expect(LZ.widerrufen("nicht-widerrufen")).toBe(false);
       expect(imBuch({}, { lohnfreigabe: { buch: gen, am: "2026-01-01T00:00:00.000Z" } })).toBe(true);
-      expect(await readFile(buchPfad, "utf8")).toBe(inhalt);
-    }
+    });
   });
 
   it("Standard-Freigabetore, Eigenkontakt-IBAN-Schutz und Quittungsprüfung fail-closed", async () => {
@@ -497,16 +583,18 @@ describe("B-07 / 2: E22-VLOHN-CPLUS — fail-closed Freigaben, Identität & Wide
     });
     expect(ibanRumpf?.status).toBe(422);
 
-    // Manipulierte Quittung & jüngeres Widerrufbuch fail-closed
-    const buchPfad = path.join(zustand, "lohnfreigabe-widerruf.json");
-    await writeFile(buchPfad, JSON.stringify({ fassung: 2, generation: "g-1111111111111111", angelegt: "2026-11-15T10:00:00.000Z", eintraege: [] }), "utf8");
-    LZ.widerrufbuchVergessen();
-    await LZ.widerrufbuchLaden();
-    const ein = standardEinfuehren(m0, { ab: "2027-03" }, JETZT, HEUTE);
-    expect("status" in ein).toBe(false);
-    const q = quittungAusstellen({ mandantId: "m-gate", raum: "r1", ab: "2027-03", eingefuehrtAm: "2026-11-15T09:00:00.000Z" });
-    expect(standardWiederherstellen(m0, { wiederherstellen: { ...q, ab: "2027-02" } }, "r1", JETZT, HEUTE).code).toBe("STANDARD_QUITTUNG");
-    expect(standardWiederherstellen(m0, { wiederherstellen: q }, "r1", JETZT, HEUTE).code).toBe("STANDARD_BUCH_NEU");
+    // Manipulierte Quittung & jüngeres Widerrufbuch fail-closed (isolierter Zustand)
+    await mitEigenemZustand(async (dir) => {
+      const buchPfad = path.join(dir, "lohnfreigabe-widerruf.json");
+      await writeFile(buchPfad, JSON.stringify({ fassung: 2, generation: "g-1111111111111111", angelegt: "2026-11-15T10:00:00.000Z", eintraege: [] }), "utf8");
+      LZ.widerrufbuchVergessen();
+      await LZ.widerrufbuchLaden();
+      const ein = standardEinfuehren(m0, { ab: "2027-03" }, JETZT, HEUTE);
+      expect("status" in ein).toBe(false);
+      const q = quittungAusstellen({ mandantId: "m-gate", raum: "r1", ab: "2027-03", eingefuehrtAm: "2026-11-15T09:00:00.000Z" });
+      expect(standardWiederherstellen(m0, { wiederherstellen: { ...q, ab: "2027-02" } }, "r1", JETZT, HEUTE).code).toBe("STANDARD_QUITTUNG");
+      expect(standardWiederherstellen(m0, { wiederherstellen: q }, "r1", JETZT, HEUTE).code).toBe("STANDARD_BUCH_NEU");
+    });
   });
 });
 

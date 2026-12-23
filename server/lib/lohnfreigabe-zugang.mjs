@@ -174,7 +174,10 @@ export async function widerrufbuchLaden() {
       || !roh.eintraege.every((x) => typeof x === "string"))
       throw new Error("Widerrufbuch beschädigt");
     buch = new Set(roh.eintraege);
-    generation = typeof roh.generation === "string" && /^g-[0-9a-f]{16}$/.test(roh.generation) ? roh.generation : null;
+    const genGueltig = typeof roh.generation === "string" && /^g-[0-9a-f]{16}$/.test(roh.generation);
+    if (!genGueltig && (roh.generation !== undefined || roh.fassung === 2))
+      throw new Error("Widerrufbuch beschädigt");
+    generation = genGueltig ? roh.generation : null;
     angelegt = typeof roh.angelegt === "string" ? roh.angelegt : null;
     buchFehler = false;
     if (!generation) {   // Fassung 1 (ohne Generation): eine anlegen, Einträge bleiben

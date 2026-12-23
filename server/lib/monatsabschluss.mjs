@@ -217,6 +217,8 @@ export const MONAT_ABGESCHLOSSEN = "MONAT_ABGESCHLOSSEN";
 export const KORREKTUR_ERFORDERLICH = "KORREKTUR_ERFORDERLICH";
 /** Lohnexport bestätigen ohne den Stand der ausgegebenen Datei (Prüfsumme, Abschluss, Revision, Zeilen). */
 export const EXPORTSTAND_FEHLT = "EXPORTSTAND_FEHLT";
+/** Lohnexport für diesen Monat wurde bereits bestätigt (auch Altbestand mit lohnexportiert: true). */
+export const LOHNEXPORT_BEREITS_BESTAETIGT = "LOHNEXPORT_BEREITS_BESTAETIGT";
 /** Die ausgegebene Datei gehört zu einem anderen Abschlussstand (Rennen: wiederöffnet, geändert, neu abgeschlossen). */
 export const EXPORTSTAND_ABWEICHEND = "EXPORTSTAND_ABWEICHEND";
 /** Der Abschluss ist nicht reproduzierbar (Schema < 3 oder unbekannt): erst erneut abschließen. */
@@ -838,7 +840,10 @@ export function wiederoeffnen(m, r, wer, jetzt, id) {
   const alt = abschlussEintrag(m, monat);
   if (!alt || alt.abgeschlossen !== true) return { status: 409, grund: `Der Monat ${monatText(monat)} ist nicht abgeschlossen.` };
   /* Nach bestätigtem Lohnexport (Betreiberentscheidung 2026-11-03): Der Originalabschluss wird nicht mehr still
-     verändert — Korrekturen laufen als neue Revision (WP-16c), nicht über das Wiederöffnen. */
+     verändert — Korrekturen laufen als neue Revision (WP-16c), nicht über das Wiederöffnen.
+     Altbestand mit `lohnexportiert: true` ohne `lohnexport`-Objekt ist bewusst fail-closed gesperrt (kein
+     bestätigter Export-Abdruck vorhanden: Wiederöffnen → KORREKTUR_ERFORDERLICH, erneuter Export →
+     LOHNEXPORT_BEREITS_BESTAETIGT, Korrekturbeginn → KORREKTUR_BASIS_ABWEICHEND; Klärung nur über den Betreiber). */
   if (objekt(alt.lohnexport) || alt.lohnexportiert === true)
     return { status: 409, code: KORREKTUR_ERFORDERLICH,
       grund: `Der Lohnexport für ${monatText(monat)} ist bestätigt. Korrekturprozess erforderlich — einfaches Wiederöffnen ist nicht mehr möglich. `
@@ -897,7 +902,8 @@ function exportStandGeprueft(m, r) {
   const alt = abschlussEintrag(m, monat);
   if (!alt || alt.abgeschlossen !== true)
     return { status: 409, grund: `Der Monat ${monatText(monat)} ist nicht abgeschlossen — den Lohnexport bestätigt man erst nach dem Abschluss.` };
-  if (objekt(alt.lohnexport) || alt.lohnexportiert === true) return { status: 409, grund: `Der Lohnexport für ${monatText(monat)} ist schon bestätigt.` };
+  if (objekt(alt.lohnexport) || alt.lohnexportiert === true)
+    return { status: 409, code: LOHNEXPORT_BEREITS_BESTAETIGT, grund: `Der Lohnexport für ${monatText(monat)} ist schon bestätigt.` };
   const verlauf = Array.isArray(alt.verlauf) ? alt.verlauf : [];
   if (verlauf.length >= ABSCHLUSS_VERLAUF_MAX)
     return { status: 409, grund: "Dieser Monat wurde so oft abgeschlossen und wiedergeöffnet, dass der Server keinen weiteren Schritt annimmt. Bitte mit der Betriebsleitung klären." };
@@ -1206,6 +1212,9 @@ export function korrekturBeginnen(m, r, wer, jetzt, id, opt = {}) {
   if (!alt || alt.abgeschlossen !== true)
     return { status: 409, grund: alt && laeuft(alt.korrektur)
       ? `Für ${monatText(monat)} läuft schon eine Korrekturrevision.` : `Der Monat ${monatText(monat)} ist nicht abgeschlossen.` };
+  /* Altbestand mit `lohnexportiert: true` ohne `lohnexport`-Objekt passiert diese Prüfung bewusst und fällt unten
+     bei `lohnexportVergleich(m, monat) === null` fail-closed auf KORREKTUR_BASIS_ABWEICHEND (kein ungeprüfter
+     Korrekturexport ohne bestätigten Export-Abdruck; Auflösung nur über den Betreiber). */
   if (!objekt(alt.lohnexport) && alt.lohnexportiert !== true)
     return { status: 409, code: "KORREKTUR_NICHT_NOETIG",
       grund: `Der Lohnexport für ${monatText(monat)} ist noch nicht bestätigt — der Monat lässt sich einfach wiederöffnen.` };
