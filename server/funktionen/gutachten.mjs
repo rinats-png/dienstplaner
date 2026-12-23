@@ -1,6 +1,6 @@
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
-import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
@@ -75,7 +75,7 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN) {
     if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle) || FREMD(s)) return antwort({ fehler: "Keine Berechtigung." }, 403);
     if (typeof s.person !== "string" && typeof s.person !== "number") return antwort({ fehler: "Keine Berechtigung." }, 403);
 
-    const gelesen = await bestandLesen(store(), s.bestand);
+    const gelesen = await bestandLesenStreng(store(), s.bestand);
     const bestand = gelesen && gelesen.bestand;
     const rolleWirksam = wirksameRolle(s, bestand);
     if (rollenSitzungOhneFaktor(s, rolleWirksam)) {
@@ -105,6 +105,8 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN) {
 
     const rumpf = await req.json().catch(() => null);
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
+    /* Nach asynchronen Schritten vor der Rechnung erneut gegen Killswitch prüfen. */
+    if (an !== true || !gutachtenSchalterAn()) return antwort({ fehler: "Gibt es nicht." }, 404);
     const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
     const r = await begutachten({ sitzung, anfrage: rumpf, heute: laufenderTag(), ladeBestand: async () => bestand, freigegeben: frei });
     /* Verbessern-Modus (Plan 7.5): gerechnet im Planer-Faden, die Zahlen holt die Oberfläche über den Planer-Auftrag. Ohne Recht,
@@ -113,10 +115,13 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN) {
     if (!r.leer) {
       try {
         auftragId = await verbessernZaehlAuftrag({ store: store(), sitzung, ym: r.ym, jetzt: new Date(), auswerten: async (ergebnis) => {
-          const neu = await bestandLesen(store(), s.bestand);
-          /* Gesperrt, während der Auftrag wartete oder rechnete: keine Zahlen. */
-          if (!betriebFrei(s, eigenerMandant(neu && neu.bestand, s))) return null;
-          return verbesserungZaehlen({ sitzung, bestand: neu && neu.bestand, ym: r.ym, heute: laufenderTag(), ergebnis });
+          /* Killswitch, Raumtor, Rolle oder Betriebssperre, während der Auftrag wartete oder rechnete: keine Zahlen. */
+          if (an !== true || !gutachtenSchalterAn()) return null;
+          if (await sitzungsRaumTor(store(), s)) return null;
+          let neu = null;
+          try { neu = await bestandLesenStreng(store(), s.bestand); } catch { return null; }
+          if (!neu || !PLANUNG.has(wirksameRolle(s, neu.bestand)) || !betriebFrei(s, eigenerMandant(neu.bestand, s))) return null;
+          return verbesserungZaehlen({ sitzung, bestand: neu.bestand, ym: r.ym, heute: laufenderTag(), ergebnis });
         } });
       } catch { auftragId = null; }
     }

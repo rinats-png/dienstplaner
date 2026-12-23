@@ -259,6 +259,13 @@ describe("FB4-17: F3 ausfallvorschlag.mjs — 5 neue deterministische Lösungswe
       },
     );
     expect((await rufF3(mitModul)).ergebnisse[0].wege).toEqual([]);
+
+    /* Übernacht-Modul-Eintrag vom Vortag (22:00–06:00) ragt in den Ausfalltag hinein -> fail-closed [] */
+    const mitVorNachtModul = {
+      ...mitModul,
+      bereitschaft: { [`r2|${VORTAG}`]: { stufe: "st1", beginn: "22:00", ende: "06:00" } },
+    };
+    expect((await rufF3(mitVorNachtModul)).ergebnisse[0].wege).toEqual([]);
   });
 
   it("Weg 2 (standortwechsel): wechselt freie Person eines anderen Standorts/Pools nach temporärer Einheitsprüfung, wahrt harte Regeln", async () => {
@@ -414,6 +421,23 @@ describe("FB4-17: F3 ausfallvorschlag.mjs — 5 neue deterministische Lösungswe
     const posten = structuredClone(b);
     posten.dienstarten[0].posten = true;
     expect((await rufF3(posten)).ergebnisse[0].wege).toEqual([]);
+
+    /* FB4-17 / § 5 ArbZG: Nachtschicht (22:00–06:00) darf nicht so geteilt werden, dass die 2. Hälfte (02:00–06:00)
+       fälschlich am Morgen des Ausfalltags statt am Folgetag geprüft wird: p1 hat am 05.11. ab 13:00 (volle Nacht 7 h,
+       Hälfte 22–02 11 h), p2 hat am 05.11. Früh 06:00 (volle Nacht und echte 2. Hälfte 02–06 am 05.11. lassen 0 h Ruhe!). */
+    const nacht = basisBetrieb(
+      [P("x1", "Xaver", "Ausfall"), P("p1", "Paula", "Erste"), P("p2", "Peter", "Zweite")],
+      { [`x1|${TAG}`]: "N", "p1|2026-11-05": "A13", "p2|2026-11-05": "F" },
+      {
+        einstellungen: { ruhezeit: 11, maxFolge: 6, maxNachtFolge: 4 },
+        dienstarten: [
+          { id: "N", kurz: "N", name: "Nacht", start: "22:00", ende: "06:00", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } },
+          { id: "A13", kurz: "A", name: "Abend13", start: "13:00", ende: "18:00" },
+          { id: "F", kurz: "F", name: "Früh", start: "06:00", ende: "14:00", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } },
+        ],
+      },
+    );
+    expect((await rufF3(nacht)).ergebnisse[0].wege).toEqual([]);
   });
 
   it("Weg 4 (verschiebung): verschiebt Beginn/Ende um ±30/±60 Min. bei gleicher Dauer; wahrt Obergrenze maxVerschiebungMin & lehnt 180 Min. ohne Konfig ab", async () => {
@@ -470,6 +494,41 @@ describe("FB4-17: F3 ausfallvorschlag.mjs — 5 neue deterministische Lösungswe
       bad.einstellungen.maxVerschiebungMin = schlecht;
       expect((await rufF3(bad)).ergebnisse[0].wege, String(schlecht)).toEqual([]);
     }
+
+    /* FB4-17 / § 5 ArbZG: Nachtschicht über Mitternacht darf bei Verschiebung nie auf 00:00 des Ausfalltags
+       zurückspringen (23:30–07:30 +30 Min. → 00:00–08:00 würde 24 h zu früh geprüft; erlaubt ist nur -30 → 23:00–07:00). */
+    const nacht2330 = basisBetrieb(
+      [P("x1", "Xaver", "Ausfall"), P("v1", "Vera", "Nacht")],
+      { [`x1|${TAG}`]: "N2330", "v1|2026-11-05": "A18" },
+      {
+        einstellungen: { ruhezeit: 11, maxFolge: 6, maxNachtFolge: 4 },
+        dienstarten: [
+          { id: "N2330", kurz: "N", name: "Nacht2330", start: "23:30", ende: "07:30", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } },
+          { id: "A18", kurz: "A", name: "Abend18", start: "18:00", ende: "20:00" },
+        ],
+      },
+    );
+    const rN2330 = (await rufF3(nacht2330)).ergebnisse[0];
+    expect(rN2330.wege.some((w) => w.verschiebungMin > 0)).toBe(false);
+    expect(rN2330.wege).toEqual([{
+      weg: "verschiebung",
+      verschiebungMin: -30,
+      schritte: [{ personId: "v1", name: "Vera Nacht", uebernimmt: { id: "N2330", kurz: "N", beginn: "23:00", ende: "07:00" }, ruheIstMin: null }],
+    }]);
+
+    /* 22:00–06:00 mit maxVerschiebungMin: 120 und Folgetag 14:00 (selbst -120 lässt nur 10 h Ruhe): +120 darf nicht auf 00:00 zurückspringen. */
+    const nacht22 = basisBetrieb(
+      [P("x1", "Xaver", "Ausfall"), P("v1", "Vera", "Nacht")],
+      { [`x1|${TAG}`]: "N22", "v1|2026-11-05": "A14" },
+      {
+        einstellungen: { ruhezeit: 11, maxFolge: 6, maxNachtFolge: 4, maxVerschiebungMin: 120 },
+        dienstarten: [
+          { id: "N22", kurz: "N", name: "Nacht22", start: "22:00", ende: "06:00", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } },
+          { id: "A14", kurz: "A", name: "Tag14", start: "14:00", ende: "16:00" },
+        ],
+      },
+    );
+    expect((await rufF3(nacht22)).ergebnisse[0].wege).toEqual([]);
   });
 
   it("Weg 5 (mehrarbeit): Opt-in-Pflicht (null/fehlend sperrt trotz mehrarbeitWirksam=3), maxDiensteWocheBetrieb, ≤ 48 h/Woche, Hinweis & RB-5", async () => {
@@ -513,6 +572,12 @@ describe("FB4-17: F3 ausfallvorschlag.mjs — 5 neue deterministische Lösungswe
     ueber48.abweichungen = { [`x1|${TAG}`]: "F", "m1|2026-11-02": "L12", "m1|2026-11-03": "L12", "m1|2026-11-05": "L12", "m1|2026-11-06": "L12" };
     ueber48.personen[2].einschraenkungen = { maxDiensteWoche: 4, maxDiensteWocheBetrieblich: true };
     expect((await rufF3(ueber48)).ergebnisse[0].wege).toEqual([]);
+
+    /* FB4-17 / § 5 ArbZG: geteilter Dienst am Vortag (06:00–10:00 + 16:00–20:00) lässt bis Früh 06:00 nur 10 h Ruhe (< 11 h) -> kein Mehrarbeitsweg! */
+    const geteiltRuhe = structuredClone(b);
+    geteiltRuhe.dienstarten.push({ id: "GT", kurz: "G", name: "Geteilt", start: "06:00", ende: "10:00", zweiterAbschnitt: { start: "16:00", ende: "20:00" } });
+    geteiltRuhe.abweichungen = { [`x1|${TAG}`]: "F", "m1|2026-11-02": "F", [`m1|${VORTAG}`]: "GT" };
+    expect((await rufF3(geteiltRuhe)).ergebnisse[0].wege).toEqual([]);
   });
 
   it("Isolation: Fehler in einem Sucher verwirft gefundene Tauschketten nicht und setzt abweichung bei leerem Ergebnis fail-closed null", async () => {

@@ -44,7 +44,7 @@
    ========================================================================== */
 import { bestandFuerRolle } from "../../rechte.mjs";
 import { addDays, toMin, pad, dauer, dauerAm } from "../../regelwerk.mjs";
-import { rufbereitschaft, einheitAm } from "../../fachpruefung.mjs";
+import { rufbereitschaft, einheitAm, ruhezeitWirksam } from "../../fachpruefung.mjs";
 import { bereitschaftIndex } from "../../modul-bereitschaftsdienst.mjs";
 import { mehrarbeitWirksam, MEHRARBEIT } from "../../planer-mehrarbeit.mjs";
 import { kontoGrenzen } from "../../kontogrenzen.mjs";
@@ -52,7 +52,7 @@ import { anheftungenLesen, anheftungSperrt } from "../../engine/anheften.mjs";
 import { personTag, kontoPrognose, personenSpeicherUebernehmen, abwesenheitAm } from "../../engine/plan.mjs";
 import { mitTagesdatum } from "../../engine/zeit.mjs";
 import { mitMerkmalen } from "../../engine/befunde.mjs";
-import { ersatzKandidaten, ruheIst, KANDIDATEN_MAX } from "../../engine/ersatzfakten.mjs";
+import { ersatzKandidaten, ruheIst, ruheZuNachbarn, KANDIDATEN_MAX } from "../../engine/ersatzfakten.mjs";
 import { nachtJahr, folgeHinderung, hindernisBefunde, stufeRang, wochenStundenGeplant } from "../../engine/einsatz.mjs";
 import { neuesVorgabenBudget, vorgabenBefunde } from "../../vorgabenwirkung.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
@@ -211,11 +211,13 @@ function bereitschaftWege(gedacht, ausfallP, d, da, opt, vergeben, maxWege) {
   if (maxWege <= 0) return wege;
   const anh = anheftungenLesen(gedacht);
   const bdIdx = bereitschaftIndex(gedacht);
+  const vortag = addDays(d, -1);
   for (const q of gedacht.personen) {
     if (wege.length >= maxWege) break;
     if (gleich(q.id, ausfallP.id) || vergeben.has(String(q.id)) || q.imSchichtdienst === false) continue;
     if (anheftungSperrt(anh, q.id, d)) continue;
-    const hatModul = (bdIdx.nachPerson.get(q.id) || bdIdx.nachPerson.get(String(q.id)) || []).some((e) => e && e.tag === d);
+    const hatModul = (bdIdx.nachPerson.get(q.id) || bdIdx.nachPerson.get(String(q.id)) || []).some((e) => e && (e.tag === d
+      || (e.tag === vortag && istObj(e.eintrag) && typeof e.eintrag.beginn === "string" && typeof e.eintrag.ende === "string" && e.eintrag.ende <= e.eintrag.beginn)));
     if (hatModul) continue;
     const curId = dienstOhneTag(gedacht, q, d);
     const curDa = curId ? gedacht.dienstarten.find((x) => gleich(x.id, curId)) : null;
@@ -314,12 +316,14 @@ function teilungsWege(gedacht, ausfallP, d, da, opt, vergeben, maxWege) {
   const wege = [];
   if (maxWege <= 0 || da.posten || da.zweiterAbschnitt || rufbereitschaft(da) || !da.start || !da.ende) return wege;
   const startMin = toMin(da.start), endRaw = toMin(da.ende);
-  if (!Number.isFinite(startMin) || !Number.isFinite(endRaw)) return wege;
+  if (!Number.isFinite(startMin) || !Number.isFinite(endRaw) || endRaw === startMin) return wege;
   const gesamtMin = endRaw > startMin ? endRaw - startMin : (endRaw + 1440) - startMin;
   if (gesamtMin < TEILUNG_GRENZEN.dienstMin) return wege;
   const halbMin = Math.round(gesamtMin / 60) * 30;
   const restMin = gesamtMin - halbMin;
   if (halbMin < TEILUNG_GRENZEN.haelfteMin || restMin < TEILUNG_GRENZEN.haelfteMin) return wege;
+  /* Fail closed: Begänne die zweite Hälfte erst am Folgetag (≥ 24:00), prüfte fenster(d, daB) sie 24 h zu früh (§ 5 ArbZG). */
+  if (startMin + halbMin >= 1440) return wege;
   const mitte = uhrText(startMin + halbMin);
   const idA = eindeutigeKennung(gedacht.dienstarten, "__f3_teil_a__");
   const idB = eindeutigeKennung([...gedacht.dienstarten, { id: idA }], "__f3_teil_b__");
@@ -358,7 +362,7 @@ function verschiebungsWege(gedacht, ausfallP, d, da, opt, vergeben, maxWege) {
   if (rohMax <= 0) return wege;
   const maxMin = Math.min(rohMax, VERSCHIEBUNG_GRENZEN.absolutMaxMin);
   const startMin = toMin(da.start), endMin = toMin(da.ende);
-  if (!Number.isFinite(startMin) || !Number.isFinite(endMin)) return wege;
+  if (!Number.isFinite(startMin) || !Number.isFinite(endMin) || endMin === startMin) return wege;
   const gleicherTag = endMin > startMin;
   const origDauer = dauer(da);
   const deltas = [];
@@ -369,7 +373,9 @@ function verschiebungsWege(gedacht, ausfallP, d, da, opt, vergeben, maxWege) {
   const idV = eindeutigeKennung(gedacht.dienstarten, "__f3_verschub__");
   for (const delta of deltas) {
     if (wege.length >= maxWege) break;
-    if (gleicherTag && (startMin + delta < 0 || endMin + delta > 1440)) continue;
+    /* Fail closed: Ein Überlauf über Mitternacht ließe fenster(d, daV) den Dienst 24 h zu früh prüfen (§ 5 ArbZG). */
+    if (gleicherTag ? (startMin + delta < 0 || endMin + delta > 1440)
+      : (startMin + delta < 0 || startMin + delta >= 1440 || endMin + delta <= 0 || endMin + delta > 1440)) continue;
     const daV = { ...da, id: idV, start: uhrText(startMin + delta), ende: uhrText(endMin + delta) };
     if (dauer(daV) !== origDauer) continue;
     const mitV = { ...gedacht, dienstarten: [...gedacht.dienstarten, daV] };
@@ -409,12 +415,16 @@ function mehrarbeitWege(gedacht, ausfallP, d, da, opt, vergeben, maxWege, imFall
   if (obergrenze === null) return wege;
   const ym = d.slice(0, 7);
   const anh = anheftungenLesen(gedacht);
+  const ruheGrenzeMin = ruhezeitWirksam((gedacht.einstellungen || {}).ruhezeit) * 60;
   for (const q of gedacht.personen) {
     if (wege.length >= maxWege) break;
     if (gleich(q.id, ausfallP.id) || vergeben.has(String(q.id)) || imFall.has(String(q.id)) || q.imSchichtdienst === false) continue;
     if (abwesenheitAm(gedacht, q.id, d) || dienstOhneTag(gedacht, q, d) || anheftungSperrt(anh, q.id, d)) continue;
     const ernst = hindernisBefunde(gedacht, q, d, da, opt).filter((b) => stufeRang(b.stufe) >= 2);
     if (!ernst.length || !ernst.every((b) => b.regel === "maxDiensteWocheBetrieb")) continue;
+    /* Geteilte Nachbardienste wie in ersatzfakten.mjs gegen die volle Ruhezeit prüfen (§ 5 ArbZG). */
+    const rn = ruheZuNachbarn(gedacht, q, d, da);
+    if (rn.kuerzeste !== null && rn.kuerzeste < ruheGrenzeMin) continue;
     if (wochenStundenGeplant(gedacht, q, d) + daDauer > MEHRARBEIT.gesetzWoche + 1e-9) continue;
     const kto = kontoPrognose(gedacht, q, ym);
     if (typeof kto !== "number" || !Number.isFinite(kto)) continue;
