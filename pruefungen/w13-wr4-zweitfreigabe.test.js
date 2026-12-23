@@ -492,6 +492,50 @@ describe("W13 § 20 WR-4: Zweitfreigabe Betreiber-Wiederherstellung", () => {
       } finally {
         await store.setJSON(regKey, regOrig);
       }
+
+      /* Defense-in-depth: wr4FreigabePruefenUndVormerken weist abweichendes/unkanonisches fall.freigabe.verfahren ab. */
+      const vpDef = await WR4.wr4VertrauenspersonHinterlegen({
+        store,
+        personId: "vp-def-p",
+        zugangKennung: "vp-def-z",
+        faktorId: "vp-def-f",
+        verifikationsArt: "persoenlich",
+        hinterlegtVon: "admin",
+        traeger,
+        ms: T0,
+        env: envAn(),
+        verz: sepVerz,
+      });
+      expect(vpDef.ok).toBe(true);
+      const fallDef = await WR4.wr4FallEroeffnen({ store, traeger, ms: T0 + 10_000, env: envAn(), verz: sepVerz });
+      const frDef = await WR4.wr4FallFreigeben({
+        store,
+        fallId: fallDef.fallId,
+        vpId: vpDef.id,
+        bestaetigung: { zugangKennung: "vp-def-z", faktorId: "vp-def-f", verfahren: "persoenlich", aktenzeichen: "AZ-DEF" },
+        ms: T0 + 20_000,
+        env: envAn(),
+        verz: sepVerz,
+      });
+      expect(frDef.ok).toBe(true);
+      const fallKeyDef = `betreiber-wr4:fall:${fallDef.fallId}`;
+      const fallDefGespeichert = await store.get(fallKeyDef, { type: "json" });
+      for (const abweichend of ["rueckruf", "hardware_token", "PERSOENLICH"]) {
+        await store.setJSON(fallKeyDef, {
+          ...fallDefGespeichert,
+          freigabe: { ...fallDefGespeichert.freigabe, verfahren: abweichend },
+        });
+        const ergDef = await WR4.wr4FreigabePruefenUndVormerken({
+          store, fallId: fallDef.fallId, token: frDef.token, traeger, ms: T0 + 25_000, env: envAn(), verz: sepVerz,
+        });
+        expect(ergDef.ok, `vormerken ${abweichend}`).toBe(false);
+        const buchDef = await WR4.wr4BuchLesen({ verz: sepVerz });
+        expect(buchDef.eintraege.some((e) => e.fallId === fallDef.fallId && e.ereignis === "fall-eingeloest-beginn")).toBe(false);
+      }
+      await store.setJSON(fallKeyDef, fallDefGespeichert);
+      expect((await WR4.wr4FreigabePruefenUndVormerken({
+        store, fallId: fallDef.fallId, token: frDef.token, traeger, ms: T0 + 25_000, env: envAn(), verz: sepVerz,
+      })).ok).toBe(true);
     } finally {
       await rm(sepVerz, { recursive: true, force: true });
     }

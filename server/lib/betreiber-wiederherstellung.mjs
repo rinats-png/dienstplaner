@@ -737,13 +737,19 @@ export async function wr4FreigabePruefenUndVormerken({
     if (!Number.isFinite(vp.wirksamAbMs) || vp.wirksamAbMs >= fall.eroeffnetMs) {
       return { ok: false, grund: "Vertrauensperson war bei Falleröffnung noch nicht wirksam" };
     }
-    if (!verfahrenGueltig(fall.freigabe.verfahren)) {
+    const freigabeVerfahren = verfahrenGueltig(fall.freigabe.verfahren);
+    const vpVerfahren = verfahrenGueltig(vp.verifikationsArt);
+    if (!freigabeVerfahren) {
       return { ok: false, grund: "Unzulässiges Freigabeverfahren" };
     }
     const verstoss = vierAugenVerstoss(vp, t);
     if (verstoss) {
       await wr4BuchSchreibenIntern({ zeitMs: ms, ereignis: "fall-abgewiesen", fallId: fKey, vpId, grund: "vier-augen-verstoss" }, { verz });
       return { ok: false, grund: verstoss };
+    }
+    if (fall.freigabe.verfahren !== freigabeVerfahren || freigabeVerfahren !== vpVerfahren) {
+      await wr4BuchSchreibenIntern({ zeitMs: ms, ereignis: "fall-abgewiesen", fallId: fKey, vpId, grund: "verfahren-abweichung" }, { verz });
+      return { ok: false, grund: "Freigabeverfahren stimmt nicht mit der hinterlegten Verifikationsart der Vertrauensperson überein." };
     }
     const erwarteterHash = wr4TokenHash(fKey, t.id, t.faktorKennung, tok);
     if (!hashBytesGleich(fall.token.hash, erwarteterHash)) {
