@@ -858,4 +858,78 @@ describe("WP-I21: Gold-Testsätze, Schattenbetrieb (Attrappe) & Regression-Gate"
       .replace(/\/\*[\s\S]*?\*\//g, "");
     expect(src).not.toMatch(/gateway\/|anbieter|process\.env|node:fs|node:http|node:net|\bfetch\s*\(|intelligenceErlaubt|intelligenceEntscheidung/i);
   });
+
+  it("Review-Härtung (P1-1..P1-5, P2-6..P2-9): Zahlen-Parser, Allowlist, Typprüfung, Thenable, zeitraum:null, F6-Datumsmaskierung, ref-Bindung & normalisierte Sperrwörter", () => {
+    const TAG_LAUF = "2026-11-16";
+    const f10Fakten = [
+      { id: "f.0", feld: "kennzahl.wert", art: "zahl", ref: "deckungsgrad", wert: 100 },
+      { id: "f.1", feld: "kennzahl.wert", art: "zahl", ref: "bedarfStunden", wert: 480 },
+      { id: "f.2", feld: "kennzahl.wert", art: "zahl", ref: "differenz_kapazitaetStunden", wert: -5 },
+    ];
+    const f10MitFakt = (text) => personalansatzGegenrechnung({ ausgabe: { text }, paket: { funktion: "F10", zeitraum: ZR, fakten: f10Fakten } }).ok;
+
+    /* P1-2: Umgehungsvektoren im Zahlen-Parser werden fail-closed abgewiesen; Funktions-IDs und negative Kennzahlen bleiben gültig. */
+    for (const schlecht of ["ca.40", "Std.12", ".5", ",75", "1e5", "0x1F", "0xFF", "0b10", "0o17", "1 000", "1\u00A0000", "1'000", "1_000", "4\u200B0", "4\u00070", "٣٠", "‐9", "—9", "Differenz-9"]) {
+      expect(f10MitFakt(schlecht), schlecht).toBe(false);
+    }
+    expect(f10MitFakt("F10: kennzahl.wert 100.")).toBe(true);
+    expect(f10MitFakt("F7A und F7B: kennzahl.wert 100.")).toBe(true);
+    expect(f10MitFakt("F99: kennzahl.wert 100.")).toBe(false);
+    /* P1-2: negative Kennzahl (-5) mit Unicode-Bindestrich / Gedankenstrich / Wortanschluss wird als -5 erkannt. */
+    const f14Neg = [{ id: "f.0", feld: "kennzahl.wert", art: "zahl", ref: "differenz_kapazitaetStunden", wert: -5 }];
+    for (const gueltig of ["‐5", "—5", "Differenz-5"]) {
+      expect(personalansatzGegenrechnung({ ausgabe: { text: gueltig }, paket: { funktion: "F14", zeitraum: ZR, fakten: f14Neg } }).ok, gueltig).toBe(true);
+    }
+
+    /* P1-3: Extra-Schlüssel außerhalb der strengen Allowlist (auch mit Zahl/Text) werden abgelehnt. */
+    expect(personalansatzGegenrechnung({ ausgabe: { text: "Es liegen keine Fakten vor.", extra: 99 }, paket: { funktion: "F10", zeitraum: ZR, fakten: f10Fakten } })).toEqual({ ok: false });
+    expect(personalansatzGegenrechnung({ ausgabe: { bausteine: [{ id: "k", zusatz: "99" }] }, paket: { funktion: "F10", zeitraum: ZR, fakten: f10Fakten } })).toEqual({ ok: false });
+    expect(personalansatzGegenrechnung({ ausgabe: { bausteine: [{ id: "k", parameter: [{ name: "w", wert: 100, extra: 99 }] }] }, paket: { funktion: "F10", zeitraum: ZR, fakten: f10Fakten } })).toEqual({ ok: false });
+
+    /* P1-4: Nicht-numerische / Nicht-String parameter.wert ([99], {a:99}, true, null, undefined) werden abgelehnt. */
+    for (const wert of [[99], { a: 99 }, true, false, null, undefined]) {
+      expect(personalansatzGegenrechnung({
+        ausgabe: { bausteine: [{ id: "k", parameter: [{ name: "w", wert }] }] },
+        paket: { funktion: "F10", zeitraum: ZR, fakten: f10Fakten },
+      }).ok, JSON.stringify(wert)).toBe(false);
+    }
+
+    /* P2-8: parameter mit ref/kennzahl oder passendem name wird exakt an fakt[ref] gebunden (480 ist nicht deckungsgrad=100). */
+    expect(personalansatzGegenrechnung({ ausgabe: { bausteine: [{ id: "k", parameter: [{ name: "w", ref: "deckungsgrad", wert: 100 }] }] }, paket: { funktion: "F10", zeitraum: ZR, fakten: f10Fakten } })).toEqual({ ok: true });
+    expect(personalansatzGegenrechnung({ ausgabe: { bausteine: [{ id: "k", parameter: [{ name: "w", ref: "deckungsgrad", wert: 480 }] }] }, paket: { funktion: "F10", zeitraum: ZR, fakten: f10Fakten } })).toEqual({ ok: false });
+    expect(personalansatzGegenrechnung({ ausgabe: { bausteine: [{ id: "k", parameter: [{ name: "w", kennzahl: "deckungsgrad", wert: 480 }] }] }, paket: { funktion: "F10", zeitraum: ZR, fakten: f10Fakten } })).toEqual({ ok: false });
+    expect(personalansatzGegenrechnung({ ausgabe: { bausteine: [{ id: "k", parameter: [{ name: "deckungsgrad", wert: 480 }] }] }, paket: { funktion: "F10", zeitraum: ZR, fakten: f10Fakten } })).toEqual({ ok: false });
+    expect(personalansatzGegenrechnung({ ausgabe: { bausteine: [{ id: "k", parameter: [{ name: "w", ref: "unbekannt", wert: 100 }] }] }, paket: { funktion: "F10", zeitraum: ZR, fakten: f10Fakten } })).toEqual({ ok: false });
+
+    /* P2-9: Sperrwörter werden nach NFKC + Entfernen von \p{Cf} + NFC erkannt (ZWSP, SHY, Fullwidth, NFD). */
+    for (const sperr of ["über\u200Bflüssig", "ab\u00ADbau", "u\u0308berflu\u0308ssig", "ａｂｂａｕ", "ein\u200Csparung"]) {
+      expect(personalansatzGegenrechnung({ ausgabe: { text: sperr }, paket: { funktion: "F14", zeitraum: ZR, fakten: [] } }).ok, sperr).toBe(false);
+    }
+
+    /* P1-1: Sperrwort in F10/F14 wird auch bei zeitraum: null verworfen. */
+    const leerKern = rechenkernGegenrechnungErzeugen({ sichtFuer: () => basisBetrieb([], {}), heute: TAG_LAUF });
+    expect(leerKern({ ausgabe: { text: "Zwei Stellen abbauen." }, paket: { funktion: "F10", zeitraum: null, fakten: [] } })).toEqual({ ok: false });
+    expect(leerKern({ ausgabe: { text: "über\u200Bflüssig" }, paket: { funktion: "F14", zeitraum: null, fakten: [] } })).toEqual({ ok: false });
+
+    /* P1-5: Async/Thenable-Rückgaben von sichtFuer und Options-Callbacks werden fail-closed abgewiesen. */
+    const asyncSicht = rechenkernGegenrechnungErzeugen({ sichtFuer: () => Promise.resolve(basisBetrieb([], {})), heute: TAG_LAUF });
+    expect(asyncSicht({ ausgabe: { text: "Es liegen keine Fakten vor." }, paket: { funktion: "F11", zeitraum: ZR, fakten: [] } })).toEqual({ ok: false });
+    const f6Betrieb = basisBetrieb([], {});
+    const f6Fakten = faktenquelleErzeugen({ heute: TAG_LAUF })({ funktion: "F6", sicht: f6Betrieb, zeitraum: ZR }).filter((f) => f.feld === "kennzahl.wert");
+    const asyncMerk = rechenkernGegenrechnungErzeugen({ sichtFuer: () => f6Betrieb, heute: TAG_LAUF, merkmale: () => ({ then: () => {} }) });
+    expect(asyncMerk({ ausgabe: { text: "Es liegen keine Fakten vor." }, paket: { funktion: "F6", zeitraum: ZR, fakten: f6Fakten } })).toEqual({ ok: false });
+
+    /* P2-6: Funktionen außerhalb F4/F6/F10/F11/F12/F14 ohne kennzahl.wert lassen ohne sichtFuer-Aufruf durch. */
+    const unbenutzt = vi.fn(() => { throw new Error("darf nicht aufgerufen werden"); });
+    const aussen = rechenkernGegenrechnungErzeugen({ sichtFuer: unbenutzt, heute: TAG_LAUF });
+    expect(aussen({ ausgabe: { text: "Beginn 06:00." }, paket: { funktion: "F1", zeitraum: ZR, fakten: [] } })).toEqual({ ok: true });
+    expect(unbenutzt).not.toHaveBeenCalled();
+
+    /* P2-7: F6 maskiert exakt zeitraum.von, zeitraum.bis und heute; fremde Daten/Uhrzeiten bleiben fail-closed abgelehnt. */
+    const f6Pruefer = rechenkernGegenrechnungErzeugen({ sichtFuer: () => f6Betrieb, heute: TAG_LAUF });
+    const f6Wert = f6Fakten.find((f) => f.ref === "plan.befunde").wert;
+    expect(f6Pruefer({ ausgabe: { text: `Zeitraum ${ZR.von} bis ${ZR.bis} (Stand ${TAG_LAUF}): kennzahl.wert ${f6Wert}.` }, paket: { funktion: "F6", zeitraum: ZR, fakten: f6Fakten } })).toEqual({ ok: true });
+    expect(f6Pruefer({ ausgabe: { text: `Datum 2026-11-02: kennzahl.wert ${f6Wert}.` }, paket: { funktion: "F6", zeitraum: ZR, fakten: f6Fakten } })).toEqual({ ok: false });
+    expect(f6Pruefer({ ausgabe: { text: `Uhrzeit 08:30: kennzahl.wert ${f6Wert}.` }, paket: { funktion: "F6", zeitraum: ZR, fakten: f6Fakten } })).toEqual({ ok: false });
+  });
 });

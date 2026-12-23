@@ -34,8 +34,19 @@ export const personalansatzFaktenquelle = (heute, opt = {}) => ({ funktion, sich
 /* Sperrwörter F10/F14 (Spezifikation: kein Personalabbau-Vokabular, keine Euro-Beträge). */
 const SPERRWOERTER = /zu viel|überflüssig|überbesetz|einspar|abbau|\bstellen\b|planstelle|euro|€/i;
 const WERT_BETRAG_MAX = 1_000_000;
-const ZAHL_MUSTER = /(?<![\p{L}\d.,])([-−–+]?)(\d+(?:[.,]\d+)*)/gu;
+const STEUER_OHNE_WS = /(?![\t\n\r])\p{Cc}/u;
+const FORMATZEICHEN = /\p{Cf}/u;
+const NICHT_ASCII_ZIFFER = /(?![0-9])\p{Nd}/u;
+const ZAHL_NOTATION = /\d[eExXbBoO][+-]?\d|\b0[xX][0-9A-Fa-f]+\b/;
+const TAUSENDER_TRENNER = /\d[ \u00A0\u202F'’_]\d{3}(?!\d)/;
 const TAUSENDER_MUSTER = /^\d{1,3}(?:[.,]\d{3})+$/;
+const FUNKTIONS_ID_MUSTER = /\bF(?:1[0-8]|[1-9]|7[AB])\b/g;
+const ZAHL_MUSTER = /(?<!\d)([-+\u2212\p{Pd}]?)(\d+(?:[.,]\d+)*|[.,]\d+)/gu;
+const MINUS_ZEICHEN = /[-\u2212\p{Pd}]/u;
+const TAG = /^\d{4}-\d{2}-\d{2}$/;
+const AUSGABE_SCHLUESSEL = new Set(["text", "bausteine"]);
+const BAUSTEIN_SCHLUESSEL = new Set(["id", "parameter"]);
+const PARAM_SCHLUESSEL = new Set(["name", "wert", "ref", "kennzahl"]);
 const GANZZAHL_IDS = new Set(["unterbesetzt", "qualOhneReserve", "befundeSchwer", "befundeRuhezeit"]);
 const PROZENT_IDS = new Set(["deckungsgrad"]);
 const NICHT_NEGATIV_IDS = new Set(["bedarfStunden", "kapazitaetStunden", "kapazitaetsgrad"]);
@@ -43,8 +54,18 @@ const PERSONALANSATZ_IDS = new Set(PERSONALANSATZ_KENNZAHLEN.map((k) => k.id));
 const SZENARIO_IDS = new Set(SZENARIO_KENNZAHLEN.map((k) => k.id));
 
 const istObj = (w) => !!w && typeof w === "object" && !Array.isArray(w);
+const nurSchluessel = (obj, erlaubt) => {
+  const proto = Object.getPrototypeOf(obj);
+  if (proto !== Object.prototype && proto !== null) return false;
+  if (Object.getOwnPropertySymbols(obj).length > 0) return false;
+  return Object.getOwnPropertyNames(obj).every((k) => erlaubt.has(k));
+};
 const normNull = (n) => (Object.is(n, -0) ? 0 : n);
 const runden = (x) => normNull(Math.round(x * 10) / 10);
+const normSperrtext = (s) => s.normalize("NFKC").replace(/\p{Cf}/gu, "").normalize("NFC");
+const istIsoDatum = (s) => typeof s === "string" && TAG.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
+  && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 function grenzeOk(id, wert) {
   if (PROZENT_IDS.has(id)) return wert >= 0 && wert <= 100;
@@ -53,42 +74,90 @@ function grenzeOk(id, wert) {
   return true;
 }
 
-/** @param {unknown} text @param {ReadonlySet<number>} erlaubteWerte */
-function zahlenAusTextPruefen(text, erlaubteWerte) {
+/**
+ * Prüft einen String gegen den gehärteten Zahlen-Parser.
+ * Restgrenze (P2-8/P2-9): Zahlwörter („fünf“, „Dutzend“) prüft vorgeschaltet `gateway/pruefer.mjs` (P-02);
+ * im Freitext erfolgt hier Mengenabgleich gegen `erlaubteWerte` (keine Zuordnung zu einem Satzsubjekt).
+ * @param {unknown} text
+ * @param {ReadonlySet<number>} erlaubteWerte
+ * @param {readonly string[]} [erlaubteDaten]
+ * @param {boolean} [mindestensEineZahl]
+ */
+function zahlenAusTextPruefen(text, erlaubteWerte, erlaubteDaten = [], mindestensEineZahl = false) {
   if (typeof text !== "string") return false;
-  const mitVz = text.normalize("NFKC").replace(/\bminus\s+(?=\d)/gi, "-").replace(/\bplus\s+(?=\d)/gi, "+");
+  const s = text.normalize("NFKC");
+  if (FORMATZEICHEN.test(s) || STEUER_OHNE_WS.test(s) || NICHT_ASCII_ZIFFER.test(s)) return false;
+  let bereinigt = s;
+  for (const d of erlaubteDaten) {
+    if (istIsoDatum(d)) bereinigt = bereinigt.replace(new RegExp(`(?<![\\d-])${reEscape(d)}(?![\\d-])`, "g"), " ");
+  }
+  bereinigt = bereinigt.replace(FUNKTIONS_ID_MUSTER, " ");
+  if (ZAHL_NOTATION.test(bereinigt) || TAUSENDER_TRENNER.test(bereinigt)) return false;
+  const mitVz = bereinigt.replace(/\bminus\s+(?=\d|[.,]\d)/gi, "-").replace(/\bplus\s+(?=\d|[.,]\d)/gi, "+");
+  let treffer = 0;
   for (const m of mitVz.matchAll(ZAHL_MUSTER)) {
     const [, vz, ziffern] = m;
     if (TAUSENDER_MUSTER.test(ziffern)) return false;
     if ((ziffern.match(/[.,]/g) || []).length > 1) return false;
     const betrag = Number(ziffern.replace(",", "."));
     if (!Number.isFinite(betrag)) return false;
-    const wert = normNull(/[-−–]/.test(vz) ? -betrag : betrag);
+    const wert = normNull(MINUS_ZEICHEN.test(vz) ? -betrag : betrag);
     if (!erlaubteWerte.has(wert)) return false;
+    treffer++;
   }
-  return true;
+  return !mindestensEineZahl || treffer >= 1;
 }
 
 /**
- * Prüft fail-closed, dass jede Zahl in `ausgabe.text` und `ausgabe.bausteine[].parameter[].wert` exakt in `erlaubteWerte` liegt.
+ * Prüft fail-closed mit strikter Schlüssel- und Typ-Allowlist (`text`, `bausteine[].{id,parameter}`,
+ * `parameter[].{name?,ref?,kennzahl?,wert}` mit `wert` ∈ `number | string`), dass jede Zahl exakt in
+ * `erlaubteWerte` bzw. (bei `ref`/`kennzahl` oder passendem `name`) exakt an `jeRef` gebunden ist.
  * @param {any} ausgabe
  * @param {ReadonlySet<number>} erlaubteWerte
+ * @param {{ jeRef?: ReadonlyMap<string, number>, erlaubteDaten?: readonly string[] }} [opt]
  */
-export function ausgabeZahlenInMenge(ausgabe, erlaubteWerte) {
-  if (!istObj(ausgabe)) return false;
+export function ausgabeZahlenInMenge(ausgabe, erlaubteWerte, opt = {}) {
+  if (!istObj(ausgabe) || !nurSchluessel(ausgabe, AUSGABE_SCHLUESSEL)) return false;
   if (ausgabe.text === undefined && ausgabe.bausteine === undefined) return false;
-  if (ausgabe.text !== undefined && !zahlenAusTextPruefen(ausgabe.text, erlaubteWerte)) return false;
+  const erlaubteDaten = Array.isArray(opt.erlaubteDaten) ? opt.erlaubteDaten : [];
+  const jeRef = opt.jeRef instanceof Map ? opt.jeRef : null;
+  if (ausgabe.text !== undefined && !zahlenAusTextPruefen(ausgabe.text, erlaubteWerte, erlaubteDaten)) return false;
   if (ausgabe.bausteine !== undefined) {
     if (!Array.isArray(ausgabe.bausteine)) return false;
     for (const b of ausgabe.bausteine) {
-      if (!istObj(b)) return false;
+      if (!istObj(b) || !nurSchluessel(b, BAUSTEIN_SCHLUESSEL)) return false;
+      if (typeof b.id !== "string" || b.id.length === 0) return false;
       if (b.parameter === undefined) continue;
       if (!Array.isArray(b.parameter)) return false;
       for (const p of b.parameter) {
-        if (!istObj(p)) return false;
+        if (!istObj(p) || !nurSchluessel(p, PARAM_SCHLUESSEL)) return false;
+        const hatName = typeof p.name === "string" && p.name.length > 0;
+        if (p.name !== undefined && !hatName) return false;
+        const hatRef = p.ref !== undefined;
+        const hatKz = p.kennzahl !== undefined;
+        if (hatRef && (typeof p.ref !== "string" || p.ref.length === 0)) return false;
+        if (hatKz && (typeof p.kennzahl !== "string" || p.kennzahl.length === 0)) return false;
+        if (hatRef && hatKz && p.ref !== p.kennzahl) return false;
+        if (!hatName && !hatRef && !hatKz) return false;
+        const expliziterBezug = hatRef ? p.ref : hatKz ? p.kennzahl : null;
+        let zielWerte = erlaubteWerte;
+        let gebunden = false;
+        if (expliziterBezug !== null) {
+          if (!jeRef || !jeRef.has(expliziterBezug)) return false;
+          zielWerte = new Set([/** @type {number} */ (jeRef.get(expliziterBezug))]);
+          gebunden = true;
+        } else if (jeRef && hatName && jeRef.has(p.name)) {
+          zielWerte = new Set([/** @type {number} */ (jeRef.get(p.name))]);
+          gebunden = true;
+        }
+        /* Strikte Typ-Allowlist für Kennzahl-Parameter: nur endliche number oder string (kein boolean/null/Array/Objekt). */
         if (typeof p.wert === "number") {
-          if (!Number.isFinite(p.wert) || !erlaubteWerte.has(normNull(p.wert))) return false;
-        } else if (typeof p.wert === "string" && !zahlenAusTextPruefen(p.wert, erlaubteWerte)) return false;
+          if (!Number.isFinite(p.wert) || !zielWerte.has(normNull(p.wert))) return false;
+        } else if (typeof p.wert === "string") {
+          if (!zahlenAusTextPruefen(p.wert, zielWerte, erlaubteDaten, gebunden)) return false;
+        } else {
+          return false;
+        }
       }
     }
   }
@@ -96,8 +165,9 @@ export function ausgabeZahlenInMenge(ausgabe, erlaubteWerte) {
 }
 
 /**
- * Einhängbar als `gegenrechnung` des Gateways: verwirft zu F10/F14 Sperrwörter, verletzte Kennzahl-Grenzen,
- * inkonsistente F14-Differenzen sowie Zahlen in der Ausgabe, die nicht exakt als `kennzahl.wert` im Paket stehen.
+ * Einhängbar als `gegenrechnung` des Gateways: verwirft zu F10/F14 normalisierte Sperrwörter,
+ * verletzte Kennzahl-Grenzen, inkonsistente F14-Differenzen sowie Zahlen in der Ausgabe, die nicht
+ * exakt als `kennzahl.wert` im Paket stehen.
  * @param {{ ausgabe: any, paket: any }} eingabe
  */
 export const personalansatzGegenrechnung = (eingabe) => {
@@ -107,7 +177,7 @@ export const personalansatzGegenrechnung = (eingabe) => {
     if (paket.funktion !== "F10" && paket.funktion !== "F14") return { ok: true };
     if (!istObj(ausgabe)) return { ok: false };
     const roh = JSON.stringify(ausgabe);
-    if (typeof roh !== "string" || SPERRWOERTER.test(roh)) return { ok: false };
+    if (typeof roh !== "string" || SPERRWOERTER.test(normSperrtext(roh))) return { ok: false };
     if (paket.fakten !== undefined && !Array.isArray(paket.fakten)) return { ok: false };
     /** @type {Map<string, number>} */
     const jeRef = new Map();
@@ -143,6 +213,6 @@ export const personalansatzGegenrechnung = (eingabe) => {
         }
       }
     }
-    return { ok: ausgabeZahlenInMenge(ausgabe, erlaubteWerte) };
+    return { ok: ausgabeZahlenInMenge(ausgabe, erlaubteWerte, { jeRef }) };
   } catch { return { ok: false }; }
 };

@@ -19,6 +19,7 @@ const WERT_BETRAG_MAX = 1_000_000;
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 
 const istObj = (w) => !!w && typeof w === "object" && !Array.isArray(w);
+const istThenable = (w) => (typeof w === "object" || typeof w === "function") && w !== null && typeof w.then === "function";
 const normNull = (n) => (Object.is(n, -0) ? 0 : n);
 const istDatum = (s) => typeof s === "string" && TAG.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
   && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
@@ -57,6 +58,9 @@ const wertVon = (x, a) => (typeof x === "function" ? x(a) : x);
 /**
  * Erzeugt einen synchronen P-10-Gegenrechnungshaken (`{ ausgabe, paket } => { ok }`).
  * `sichtFuer` liefert die Rollensicht des Betriebs; `heute` das Tagesdatum (JJJJ-MM-TT).
+ * Abgrenzung (P2-6): Funktionen außerhalb von `F4`/`F6`/`F10`/`F11`/`F12`/`F14` ohne
+ * `kennzahl.wert`-Fakten werden hier (bei `zeitraum !== null`) ohne Sichtabruf durchgelassen
+ * und verbleiben bei den Prüfregeln P-01…P-09 in `gateway/pruefer.mjs`.
  * @param {{
  *   sichtFuer: (a: { ausgabe: any, paket: any }) => any,
  *   heute: string | (() => string),
@@ -80,6 +84,11 @@ export function rechenkernGegenrechnungErzeugen(o) {
       const funktion = paket.funktion;
       const zeitraum = paket.zeitraum;
 
+      /* P1-1: Sperrwort-, Struktur- und Grenzprüfungen für F10/F14 immer vor dem zeitraum:null-Ausstieg ausführen. */
+      if (PERSONALANSATZ_FUNKTIONEN.has(funktion) && personalansatzGegenrechnung({ ausgabe, paket }).ok !== true) {
+        return { ok: false };
+      }
+
       const roheKennzahlen = [];
       for (const f of paket.fakten) {
         if (!istObj(f)) return { ok: false };
@@ -98,25 +107,24 @@ export function rechenkernGegenrechnungErzeugen(o) {
 
       if (zeitraum === null) {
         if (planFakten.length > 0 || domainFakten.length > 0) return { ok: false };
-        return { ok: ausgabeZahlenInMenge(ausgabe, new Set()) };
+        return { ok: ausgabeZahlenInMenge(ausgabe, new Set(), { jeRef: alleKennzahlen }) };
+      }
+      /* P2-6: Funktionen außerhalb F4/F6/F10/F11/F12/F14 ohne kennzahl.wert-Fakten früh durchlassen. */
+      if (!STRENGE_AUSGABE_ZAHLEN.has(funktion) && planFakten.length === 0 && domainFakten.length === 0) {
+        return { ok: true };
       }
       if (!istZeitraum(zeitraum)) return { ok: false };
       const tag = tagLesen();
-      if (!istDatum(tag)) return { ok: false };
+      if (istThenable(tag) || !istDatum(tag)) return { ok: false };
 
-      if (PERSONALANSATZ_FUNKTIONEN.has(funktion) && personalansatzGegenrechnung({ ausgabe, paket }).ok !== true) {
-        return { ok: false };
-      }
-
-      const brauchtSicht = planFakten.length > 0 || domainFakten.length > 0 || KENNZAHL_FUNKTIONEN.has(funktion);
-      if (!brauchtSicht) return { ok: true };
       const sicht = o.sichtFuer(a);
-      if (!istObj(sicht)) return { ok: false };
+      if (istThenable(sicht) || !istObj(sicht)) return { ok: false };
 
       if (planFakten.length > 0) {
         const merkmale = wertVon(o.merkmale, a);
         const ausfaelle = wertVon(o.ausfaelle, a);
         const vergleich = wertVon(o.vergleich, a);
+        if (istThenable(merkmale) || istThenable(ausfaelle) || istThenable(vergleich)) return { ok: false };
         const optionen = {
           zeitraum,
           heute: tag,
@@ -133,7 +141,9 @@ export function rechenkernGegenrechnungErzeugen(o) {
         const ist = kennzahlMap(domainFakten);
         if (!soll || !ist || !mapsGleich(soll, ist)) return { ok: false };
       } else if (PERSONALANSATZ_FUNKTIONEN.has(funktion) && (domainFakten.length > 0 || planFakten.length === 0)) {
-        const paOpt = wertVon(o.personalansatz, a) || {};
+        const paRoh = wertVon(o.personalansatz, a);
+        if (istThenable(paRoh)) return { ok: false };
+        const paOpt = paRoh || {};
         const soll = kennzahlMap(personalansatzFaktenquelle(() => tag, paOpt)({ funktion, sicht, zeitraum }));
         const ist = kennzahlMap(domainFakten);
         if (!soll || !ist || !mapsGleich(soll, ist)) return { ok: false };
@@ -143,7 +153,9 @@ export function rechenkernGegenrechnungErzeugen(o) {
 
       if (STRENGE_AUSGABE_ZAHLEN.has(funktion)) {
         const erlaubteWerte = new Set(alleKennzahlen.values());
-        if (!ausgabeZahlenInMenge(ausgabe, erlaubteWerte)) return { ok: false };
+        /* P2-7: Nur für F6 werden exakte zeitraum.von, zeitraum.bis und heute vor dem Zahlenscan maskiert. */
+        const erlaubteDaten = funktion === "F6" ? [zeitraum.von, zeitraum.bis, tag] : [];
+        if (!ausgabeZahlenInMenge(ausgabe, erlaubteWerte, { jeRef: alleKennzahlen, erlaubteDaten })) return { ok: false };
       }
       return { ok: true };
     } catch { return { ok: false }; }
