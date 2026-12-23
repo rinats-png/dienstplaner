@@ -20,8 +20,14 @@ import { pruefeGestalt } from "./gestalt.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { aktivePerson } from "./personengueltig.mjs";
-import { besetzung } from "./engine/plan.mjs";
-import { folgeHinderung } from "./engine/einsatz.mjs";
+import { besetzung, personTag } from "./engine/plan.mjs";
+import { folgeHinderung, hindernisBefunde, stufeRang } from "./engine/einsatz.mjs";
+import { ruheZuNachbarn } from "./engine/ersatzfakten.mjs";
+import { ruhezeitWirksam } from "./fachpruefung.mjs";
+import { nachtraegeAmRand } from "./berichtigung-rand.mjs";
+import { neuesVorgabenBudget } from "./vorgabenwirkung.mjs";
+import { offenePersonenAm } from "./klaerung.mjs";
+import { tagGueltig } from "./paketstand.mjs";
 import { fachlich, eigenerBetrieb } from "./plan-veroeffentlichen.mjs";
 import { systemAngebotsmarke, istSystemAngebot } from "./einsatzangebot.mjs";
 import { darf, eigeneEinheit, einheitAm, schichtBereich } from "./rechte.mjs";
@@ -43,6 +49,7 @@ import {
   berechneFristBis,
   waehleRundenGroesse,
   berechneKandidatenRangliste,
+  kandidatPasstZurEinheit,
   baueNeutraleAnfrageMitteilung,
   berechneEskalationsAlternativen,
   ketteAnlegen,
@@ -233,22 +240,32 @@ const protokollKurz = (aktion, kette, grund = null) =>
 
 /** Schließt eine Kette bei bereits geschlossener Lücke: rekonstruiert `BESETZT`, falls ein System-Angebot bereits `genehmigt` wurde (C-13). */
 async function schliesseWennLueckeZu({ store, raum, mandantId, kette, mit, m, jetzt, ereignisse = null, protokollZeilen = null }) {
-  const genehmigt = (Array.isArray(m && m.anfragen) ? m.anfragen : [])
-    .find((a) => istSystemAngebot(a) && a.ketteId === kette.id && a.status === "genehmigt");
+  const genehmigte = (Array.isArray(m && m.anfragen) ? m.anfragen : [])
+    .filter((a) => istSystemAngebot(a) && a.ketteId === kette.id && a.status === "genehmigt");
+  const genehmigt = genehmigte[0] || null;
   const neuM = angeboteDerKetteSchliessen(m, kette.id, "anderweitig besetzt");
   if (neuM !== m) {
     const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? neuM : x)) };
-    await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: SYSTEM_AKTEUR_VON });
+    const erg = await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: SYSTEM_AKTEUR_VON });
+    if (!erg.ok) return null;
   }
   let zielKette;
   if (genehmigt && (kette.status === Z.ZUSAGE_NACHPRUEFUNG || (ERLAUBTE_UEBERGAENGE[kette.status] || []).includes(Z.ZUSAGE_NACHPRUEFUNG))) {
     const pruef = kette.status === Z.ZUSAGE_NACHPRUEFUNG
       ? kette
       : zustandWechseln(kette, Z.ZUSAGE_NACHPRUEFUNG, { jetzt, grund: "zusage_rekonstruiert" });
+    const bisherListe = Array.isArray(kette.besetztDurchListe)
+      ? kette.besetztDurchListe
+      : (kette.besetztDurch ? [kette.besetztDurch] : []);
+    const gesamtListe = [...new Set([...bisherListe, ...genehmigte.map((g) => String(g.personId))])];
     zielKette = zustandWechseln(pruef, Z.BESETZT, {
       jetzt,
       grund: "zugesagt_rekonstruiert",
-      extra: { besetztDurch: String(genehmigt.personId), offeneAnfragen: [] },
+      extra: {
+        besetztDurch: String(genehmigt.personId),
+        ...(gesamtListe.length > 1 ? { besetztDurchListe: gesamtListe } : {}),
+        offeneAnfragen: [],
+      },
     });
   } else {
     zielKette = zustandWechseln(kette, Z.GELOEST_EXTERN, { jetzt, grund: "luecke_geschlossen", extra: { offeneAnfragen: [] } });
@@ -465,66 +482,109 @@ async function rundeAusfuehren({ store, raum, mandantId, kette, mit, m, konfig, 
   }
   if (!lueckeOffen(m, kette.datum, kette.dienstId)) {
     const geschlossen = await schliesseWennLueckeZu({ store, raum, mandantId, kette, mit, m, jetzt, ereignisse, protokollZeilen });
+    if (!geschlossen) return { kette, uebersprungen: true, konflikt: true, pushNachrichten: [] };
     return { kette: geschlossen, pushNachrichten: [] };
   }
 
   const da = (Array.isArray(m.dienstarten) ? m.dienstarten : []).find((x) => gleich(x.id, kette.dienstId));
+  const personenMap = new Map((Array.isArray(m.personen) ? m.personen : []).filter(istObj).map((p) => [String(p.id), p]));
+  const offeneKrank = new Set(offenePersonenAm(m, kette.datum).map(String));
+  const geblocktTag = await geblockteAmTag(store, raum, mandantId, kette.datum, kette.id);
+  const bereitsAngefragt = new Set((Array.isArray(m.anfragen) ? m.anfragen : [])
+    .filter((a) => istSystemAngebot(a) && a.ketteId === kette.id && a.personId !== undefined && a.personId !== null)
+    .map((a) => String(a.personId)));
+  const vorgabenBudget = neuesVorgabenBudget();
+  const nachtraege = nachtraegeAmRand();
+  const ruheGrenzeMin = ruhezeitWirksam((m.einstellungen || {}).ruhezeit) * 60;
   const rundenGroesse = waehleRundenGroesse(kette, konfig);
-  const kandidaten = (kette.rangliste || []).slice(kette.cursor, kette.cursor + rundenGroesse);
-
-  if (kandidaten.length === 0) {
-    const alt = berechneEskalationsAlternativen(m, kette.datum, kette.dienstId);
-    const eskaliert = zustandWechseln(kette, Z.ESKALIERT, {
-      jetzt,
-      grund: "kandidaten_erschoepft",
-      extra: { offeneAnfragen: [], eskalation: { zeit: jetzt.toISOString(), grund: "kandidaten_erschoepft", alternativen: alt } },
-    });
-    await schreibJSON(store, ketteSchluessel(raum, mandantId, kette.id), eskaliert);
-    await loeschSchluessel(store, warteSchluessel(raum, mandantId, kette.id));
-    if (ereignisse) ereignisse.push({ kette: eskaliert, alt });
-    if (protokollZeilen) protokollZeilen.push(protokollKurz("eskaliert", eskaliert, "kandidaten_erschoepft"));
-    return { kette: eskaliert, pushNachrichten: [] };
-  }
-
-  const fristBis = berechneFristBis(kette.datum, da, kette.dringlichkeit, konfig, jetzt);
-  const am = jetzt.toISOString();
-  const neueAnfragen = [];
-  const neueNachrichten = [];
-  const pushNachrichten = [];
-  const offeneAnfragen = [];
-  const rundenPersonen = [];
-
   const systemAkteur = systemAkteurFuer(raum, mandantId, konfig.freigabeRef);
-  for (const k of kandidaten) {
-    if (!aktivePerson(m, k.personId, heute)) continue;
-    const anfrageId = `ak-${randomBytes(5).toString("hex")}`;
-    const marke = systemAngebotsmarke({ ketteId: kette.id, freigabeRef: systemAkteur.freigabeRef, am, fristBis });
-    neueAnfragen.push({
-      id: anfrageId,
-      personId: k.personId,
-      typ: "einsatz",
-      status: "offen",
-      erstellt: am,
-      antwort: "",
-      von: kette.datum,
-      bis: kette.datum,
-      dienstId: kette.dienstId,
-      text: "Einsatzanfrage",
-      ...marke,
-    });
-    const { nachricht, push } = baueNeutraleAnfrageMitteilung({ kette, personId: k.personId, da, fristBis, anfrageId });
-    neueNachrichten.push(nachricht);
-    pushNachrichten.push({ personId: k.personId, anfrageId, ...push });
-    offeneAnfragen.push({ anfrageId, personId: k.personId, fristBis });
-    rundenPersonen.push(k.personId);
-  }
+  const am = jetzt.toISOString();
+  const fristBis = berechneFristBis(kette.datum, da, kette.dringlichkeit, konfig, jetzt);
 
-  if (offeneAnfragen.length === 0) {
-    const vorgerueckt = { ...kette, cursor: kette.cursor + kandidaten.length };
-    const weiter = zustandWechseln(vorgerueckt, Z.WEITERLEITUNG, { jetzt, grund: "keine_aktive_person" });
-    const naechste = zustandWechseln(weiter, Z.ANFRAGE_AUSSTEHEND, { jetzt, grund: "naechste_runde" });
-    return rundeAusfuehren({ store, raum, mandantId, kette: naechste, mit, m, konfig, jetzt, opt, ereignisse, protokollZeilen });
+  let aktiveKette = kette;
+  let kandidaten = [];
+  let neueAnfragen = [];
+  let neueNachrichten = [];
+  let pushNachrichten = [];
+  let offeneAnfragen = [];
+  let rundenPersonen = [];
+
+  // Live-Nachprüfung in Runde 2+: überspringt inzwischen kranke (RB-5), anderweitig eingeteilte,
+  // in anderen Ketten angefragte, bereits gefragte, versetzte oder ruhezeitgesperrte Kandidaten.
+  while (true) {
+    kandidaten = (aktiveKette.rangliste || []).slice(aktiveKette.cursor, aktiveKette.cursor + rundenGroesse);
+    if (kandidaten.length === 0) {
+      const alt = berechneEskalationsAlternativen(m, aktiveKette.datum, aktiveKette.dienstId);
+      const eskaliert = zustandWechseln(aktiveKette, Z.ESKALIERT, {
+        jetzt,
+        grund: "kandidaten_erschoepft",
+        extra: { offeneAnfragen: [], eskalation: { zeit: am, grund: "kandidaten_erschoepft", alternativen: alt } },
+      });
+      await schreibJSON(store, ketteSchluessel(raum, mandantId, aktiveKette.id), eskaliert);
+      await loeschSchluessel(store, warteSchluessel(raum, mandantId, aktiveKette.id));
+      if (ereignisse) ereignisse.push({ kette: eskaliert, alt });
+      if (protokollZeilen) protokollZeilen.push(protokollKurz("eskaliert", eskaliert, "kandidaten_erschoepft"));
+      return { kette: eskaliert, pushNachrichten: [] };
+    }
+
+    neueAnfragen = [];
+    neueNachrichten = [];
+    pushNachrichten = [];
+    offeneAnfragen = [];
+    rundenPersonen = [];
+    let nurInaktiv = true;
+
+    for (const k of kandidaten) {
+      const pid = String(k.personId);
+      if (!aktivePerson(m, pid, heute)) continue;
+      nurInaktiv = false;
+      if (aktiveKette.ausfallPersonId && gleich(pid, aktiveKette.ausfallPersonId)) continue;
+      if (bereitsAngefragt.has(pid) || offeneKrank.has(pid) || geblocktTag.has(pid)) continue;
+      const p = personenMap.get(pid);
+      if (!p) continue;
+      if (aktiveKette.einheitId && aktiveKette.einheitId !== "ALLE" && !kandidatPasstZurEinheit(m, p, aktiveKette.datum, aktiveKette.einheitId)) continue;
+      let eigenerDienst = null;
+      try { eigenerDienst = personTag(m, p, aktiveKette.datum).dienstId || null; } catch { continue; }
+      if (eigenerDienst) continue;
+      if (da) {
+        const befunde = hindernisBefunde(m, p, aktiveKette.datum, da, { vorgabenBudget, nachtraege });
+        if (befunde.some((b) => stufeRang(b.stufe) >= 2)) continue;
+        const rn = ruheZuNachbarn(m, p, aktiveKette.datum, da);
+        if (rn.kuerzeste !== null && rn.kuerzeste < ruheGrenzeMin) continue;
+        if (folgeHinderung(m, p, aktiveKette.datum, da)) continue;
+      }
+
+      const anfrageId = `ak-${randomBytes(5).toString("hex")}`;
+      const marke = systemAngebotsmarke({ ketteId: aktiveKette.id, freigabeRef: systemAkteur.freigabeRef, am, fristBis });
+      neueAnfragen.push({
+        id: anfrageId,
+        personId: k.personId,
+        typ: "einsatz",
+        status: "offen",
+        erstellt: am,
+        antwort: "",
+        von: aktiveKette.datum,
+        bis: aktiveKette.datum,
+        dienstId: aktiveKette.dienstId,
+        text: "Einsatzanfrage",
+        ...marke,
+      });
+      const { nachricht, push } = baueNeutraleAnfrageMitteilung({ kette: aktiveKette, personId: k.personId, da, fristBis, anfrageId });
+      neueNachrichten.push(nachricht);
+      pushNachrichten.push({ personId: k.personId, anfrageId, ...push });
+      offeneAnfragen.push({ anfrageId, personId: k.personId, fristBis });
+      rundenPersonen.push(k.personId);
+    }
+
+    if (offeneAnfragen.length > 0) break;
+    const vorgerueckt = { ...aktiveKette, cursor: aktiveKette.cursor + kandidaten.length };
+    const weiter = zustandWechseln(vorgerueckt, Z.WEITERLEITUNG, {
+      jetzt,
+      grund: nurInaktiv ? "keine_aktive_person" : "kandidat_nicht_mehr_geeignet",
+    });
+    aktiveKette = zustandWechseln(weiter, Z.ANFRAGE_AUSSTEHEND, { jetzt, grund: "naechste_runde" });
   }
+  kette = aktiveKette;
 
   const neuM = {
     ...m,
@@ -593,7 +653,7 @@ async function rundeAusfuehren({ store, raum, mandantId, kette, mit, m, konfig, 
   }
   if (!erg.ok) {
     await rueckrollen();
-    throw new Error("Konflikt beim Schreiben der Einsatzanfrage.");
+    return { kette: vorKette || kette, konflikt: true, uebersprungen: true, pushNachrichten: [] };
   }
 
   await merkeRotation(store, raum, mandantId, rundenPersonen, am);
@@ -655,7 +715,7 @@ export async function ketteStartenOderAktualisieren({
     const m = (mit.bestand.mandanten || []).find((x) => gleich(x.id, mandantId));
     if (!m || !istAusfallketteAktiv(m, masterAn)) return null;
     const heute = betriebstag(jetzt);
-    if (datum < heute || monatAbgeschlossen(m, datum.slice(0, 7))) return null;
+    if (!tagGueltig(datum) || datum < heute || monatAbgeschlossen(m, datum.slice(0, 7))) return null;
     if (!lueckeOffen(m, datum, dienstId)) return null;
 
     const konfig = ausfallketteKonfig(m);
@@ -708,6 +768,7 @@ export async function ketteStartenOderAktualisieren({
     }
     kette = zustandWechseln(kette, Z.ANFRAGE_AUSSTEHEND, { jetzt, grund: "erste_runde" });
     const erg = await rundeAusfuehren({ store, raum, mandantId, kette, mit, m, konfig, jetzt, opt, ereignisse, protokollZeilen });
+    if (erg.konflikt) return null;
     protokollZeilen.unshift(protokollKurz("start", erg.kette, "gestartet"));
     return { kette: erg.kette, pushNachrichten: erg.pushNachrichten, neu: true };
   });
@@ -720,7 +781,7 @@ export async function ketteStartenOderAktualisieren({
  * Schließt offene Angebote der aktuellen Runde (falls alle abgelaufen/überholt) und prüft zuerst,
  * ob die Lücke inzwischen extern geschlossen bzw. die Abwesenheit zurückgenommen wurde (Test L).
  * @param {{ store: any, raum: string, mandantId: string, ketteId: string, grund: string, anfrageId?: string | null, anfrageIds?: string[] | null, erwarteteVersion?: number | null, jetzt?: Date, opt?: Record<string, any> }} args
- * @returns {Promise<{ kette: any, uebersprungen?: boolean, veraltet?: boolean, schalterAus?: boolean, wartetAufRest?: boolean, pushNachrichten?: any[] }>}
+ * @returns {Promise<{ kette: any, uebersprungen?: boolean, veraltet?: boolean, schalterAus?: boolean, konflikt?: boolean, wartetAufRest?: boolean, pushNachrichten?: any[] }>}
  */
 export async function ketteWeiterleiten({ store, raum, mandantId, ketteId, grund, anfrageId = null, anfrageIds = null, erwarteteVersion = null, jetzt = new Date(), opt = {} }) {
   const masterAn = opt.an === undefined ? AUSFALLKETTE_AN : opt.an;
@@ -747,6 +808,7 @@ export async function ketteWeiterleiten({ store, raum, mandantId, ketteId, grund
     // Lücke geschlossen (z. B. Abwesenheit zurückgenommen, Test L, oder C-13: Zusage vor Crash persistiert).
     if (!lueckeOffen(m, kette.datum, kette.dienstId)) {
       const zu = await schliesseWennLueckeZu({ store, raum, mandantId, kette, mit, m, jetzt, ereignisse, protokollZeilen });
+      if (!zu) return { kette, uebersprungen: true, konflikt: true };
       return { kette: zu };
     }
 
@@ -761,7 +823,8 @@ export async function ketteWeiterleiten({ store, raum, mandantId, ketteId, grund
       const neuM = angeboteDerKetteSchliessen(m, kette.id, antwortText);
       if (neuM !== m) {
         const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? neuM : x)) };
-        await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: SYSTEM_AKTEUR_VON });
+        const erg = await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: SYSTEM_AKTEUR_VON });
+        if (!erg.ok) return { kette, uebersprungen: true, konflikt: true };
       }
     } else if (grund === "zustellung") {
       // C-06 / C-15: Nur die fehlgeschlagene(n) anfrageId(s) schließen; gesunde Parallel-Anfragen offen lassen.
@@ -772,7 +835,8 @@ export async function ketteWeiterleiten({ store, raum, mandantId, ketteId, grund
       const neuM = angeboteDerKetteSchliessen(m, kette.id, antwortText, zielSet);
       if (neuM !== m) {
         const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? neuM : x)) };
-        await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: SYSTEM_AKTEUR_VON });
+        const erg = await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: SYSTEM_AKTEUR_VON });
+        if (!erg.ok) return { kette, uebersprungen: true, konflikt: true };
       }
       const offenIds = offeneAnfrageIdsDerKette(neuM, kette.id);
       const verbleibend = (kette.offeneAnfragen || []).filter((oa) =>
@@ -794,17 +858,42 @@ export async function ketteWeiterleiten({ store, raum, mandantId, ketteId, grund
         if (halb.fristBis) await warteSetzen(store, halb, halb.fristBis, "frist");
         return { kette: halb, wartetAufRest: true };
       }
+      if (zielSet) {
+        const neuM = angeboteDerKetteSchliessen(m, kette.id, antwortText, zielSet);
+        if (neuM !== m) {
+          const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? neuM : x)) };
+          const erg = await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: SYSTEM_AKTEUR_VON });
+          if (!erg.ok) return { kette, uebersprungen: true, konflikt: true };
+        }
+      }
+    } else {
+      const neuM = angeboteDerKetteSchliessen(m, kette.id, "Weitergeleitet");
+      if (neuM !== m) {
+        const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? neuM : x)) };
+        const erg = await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: SYSTEM_AKTEUR_VON });
+        if (!erg.ok) return { kette, uebersprungen: true, konflikt: true };
+      }
     }
 
     const mitFrischemStand = await bestandLesenStreng(store, String(raum));
     const mFrisch = (mitFrischemStand.bestand.mandanten || []).find((x) => gleich(x.id, mandantId));
-    let weiter = zustandWechseln({ ...kette, offeneAnfragen: [] }, Z.WEITERLEITUNG, { jetzt, grund });
+    const besFrisch = mFrisch ? besetzung(mFrisch, kette.datum)[kette.dienstId] : null;
+    const fehltFrisch = besFrisch && Number.isFinite(besFrisch.diff) && besFrisch.diff < 0
+      ? Math.abs(besFrisch.diff)
+      : kette.fehlt;
+    let weiter = zustandWechseln({ ...kette, fehlt: fehltFrisch, offeneAnfragen: [] }, Z.WEITERLEITUNG, { jetzt, grund });
     weiter = zustandWechseln(weiter, Z.ANFRAGE_AUSSTEHEND, { jetzt, grund: "naechste_runde" });
     return await rundeAusfuehren({ store, raum, mandantId, kette: weiter, mit: mitFrischemStand, m: mFrisch, konfig, jetzt, opt, ereignisse, protokollZeilen });
   });
   await nachEreignisseMelden(opt, ereignisse, protokollZeilen);
   return ergebnis;
 }
+
+const KENNUNG_RE = /^[A-Za-z0-9_.-]{1,64}$/;
+/** Nur aktive persönliche Sitzungen dürfen auf System-Angebote antworten (nie Demo/Sicherung/Intelligence/Platzhalter). */
+const sitzungKannAntworten = (s) => istObj(s) && s.demo !== true && s.nurSicherung !== true
+  && s.intelligence !== true && s.platzhalter !== true
+  && typeof s.rolle === "string" && typeof s.person === "string" && KENNUNG_RE.test(s.person);
 
 /**
  * Atomare Annahme eines System-Angebots innerhalb einer Ausfallkette (Tests F, H, K!).
@@ -814,6 +903,7 @@ export async function ketteWeiterleiten({ store, raum, mandantId, ketteId, grund
  * @param {{ store: any, sitzung: any, ketteId: string, anfrageId: string, jetzt?: Date, opt?: Record<string, any> }} args
  */
 export async function angebotZusagenInKette({ store, sitzung, ketteId, anfrageId, jetzt = new Date(), opt = {} }) {
+  if (!sitzungKannAntworten(sitzung)) return { status: 403, daten: { ok: false, code: "keine-berechtigung" } };
   const masterAn = opt.an === undefined ? AUSFALLKETTE_AN : opt.an;
   const raum = String(sitzung.bestand);
   const heute = betriebstag(jetzt);
@@ -841,14 +931,21 @@ export async function angebotZusagenInKette({ store, sitzung, ketteId, anfrageId
     // Lücke zwischenzeitlich geschlossen (Test K / Test L / C-13: bereits genehmigtes Angebot rekonstruiert BESETZT).
     if (!lueckeOffen(m, a.von, a.dienstId)) {
       const zu = await schliesseWennLueckeZu({ store, raum, mandantId: m.id, kette, mit, m, jetzt, ereignisse, protokollZeilen });
+      if (!zu) return { status: 409, daten: { ok: false, code: "konflikt" } };
       return { status: 409, daten: { ok: false, code: "luecke-geschlossen" }, kette: zu };
     }
 
     const da = (Array.isArray(m.dienstarten) ? m.dienstarten : []).find((x) => gleich(x.id, a.dienstId));
     let kettePruef = zustandWechseln(kette, Z.ZUSAGE_NACHPRUEFUNG, { jetzt, grund: "zusage_eingegangen" });
 
-    // Live-Nicht-Domino-Prüfung (Test H: neue Überschneidung/Ruhezeit zwischen Anfrage und Zusage!)
-    const dominoRegel = folgeHinderung(m, ich, a.von, da);
+    // Live-Nachprüfung (Test H + RB-5 + Eigendienst): offene Krankmeldung, eigener Dienst am selben Tag
+    // oder neue Überschneidung/Ruhezeit zwischen Anfrage und Zusage blockieren atomar.
+    const eigenerDienst = (() => {
+      try { return personTag(m, ich, a.von).dienstId || null; } catch { return "nichtPruefbar"; }
+    })();
+    const dominoRegel = offenePersonenAm(m, a.von).map(String).includes(String(ich.id))
+      ? "abwesenheit_offen"
+      : (eigenerDienst ? "bereits_eingeteilt" : folgeHinderung(m, ich, a.von, da));
     if (dominoRegel) {
       const neuM = {
         ...m,
@@ -959,10 +1056,16 @@ export async function angebotZusagenInKette({ store, sitzung, ketteId, anfrageId
 
     const nachLueckeZu = !lueckeOffen(mt.mandant, a.von, a.dienstId);
     if (nachLueckeZu) {
+      const bisherZu = Array.isArray(kettePruef.besetztDurchListe)
+        ? kettePruef.besetztDurchListe
+        : (kettePruef.besetztDurch ? [kettePruef.besetztDurch] : []);
+      const besetztExtra = bisherZu.length > 0
+        ? { besetztDurch: String(ich.id), besetztDurchListe: [...new Set([...bisherZu, String(ich.id)])], offeneAnfragen: [], fehlt: 0 }
+        : { besetztDurch: String(ich.id), offeneAnfragen: [], fehlt: 0 };
       const besetzt = zustandWechseln(kettePruef, Z.BESETZT, {
         jetzt,
         grund: "zugesagt",
-        extra: { besetztDurch: String(ich.id), offeneAnfragen: [], fehlt: 0 },
+        extra: besetztExtra,
       });
       await schreibJSON(store, ketteSchluessel(raum, m.id, ketteId), besetzt);
       await loeschSchluessel(store, warteSchluessel(raum, m.id, ketteId));
@@ -1032,6 +1135,7 @@ export async function angebotZusagenInKette({ store, sitzung, ketteId, anfrageId
  * @param {{ store: any, sitzung: any, ketteId: string, anfrageId: string, jetzt?: Date, opt?: Record<string, any> }} args
  */
 export async function angebotAbsagenInKette({ store, sitzung, ketteId, anfrageId, jetzt = new Date(), opt = {} }) {
+  if (!sitzungKannAntworten(sitzung)) return { status: 403, daten: { ok: false, code: "keine-berechtigung" } };
   const masterAn = opt.an === undefined ? AUSFALLKETTE_AN : opt.an;
   const raum = String(sitzung.bestand);
   const heute = betriebstag(jetzt);
@@ -1058,12 +1162,20 @@ export async function angebotAbsagenInKette({ store, sitzung, ketteId, anfrageId
     if (!erg.ok) return { status: 409, daten: { ok: false, code: "konflikt" } };
 
     const kette = await liesJSON(store, ketteSchluessel(raum, m.id, ketteId));
-    if (kette && !ENDZUSTAENDE.has(kette.status)) {
-      await warteSetzen(store, kette, jetzt.toISOString(), "ablehnung");
+    let zustellungLaeuft = false;
+    if (kette && !ENDZUSTAENDE.has(kette.status) && kette.status !== Z.PAUSIERT) {
+      const altWarte = await liesJSON(store, warteSchluessel(raum, m.id, ketteId));
+      const altFaelligMs = altWarte && altWarte.faelligAt ? Date.parse(altWarte.faelligAt) : NaN;
+      zustellungLaeuft = istObj(altWarte) && altWarte.grund === "zustellung"
+        && altWarte.erwarteteVersion === kette.version
+        && Number.isFinite(altFaelligMs) && altFaelligMs <= jetzt.getTime();
+      if (!zustellungLaeuft) {
+        await warteSetzen(store, kette, jetzt.toISOString(), "ablehnung", { anfrageId: a.id });
+      }
     }
-    return { status: 200, daten: { ok: true, geschrieben: true }, mandantId: m.id };
+    return { status: 200, daten: { ok: true, geschrieben: true }, mandantId: m.id, zustellungLaeuft };
   });
-  if (ergebnis.status === 200 && opt.sofortWeiterleiten !== false) {
+  if (ergebnis.status === 200 && opt.sofortWeiterleiten !== false && !ergebnis.zustellungLaeuft) {
     await ketteWeiterleiten({ store, raum, mandantId: ergebnis.mandantId, ketteId, grund: "ablehnung", anfrageId, jetzt, opt });
   }
   return ergebnis;
@@ -1112,16 +1224,29 @@ export async function ketteSteuernAktion({ store, sitzung, ketteId, aktion, jetz
       const neuM = angeboteDerKetteSchliessen(m, ketteId, aktion === "abbrechen" ? "Plan geändert" : "Manuell übernommen");
       if (neuM !== m) {
         const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? neuM : x)) };
-        await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: String(sitzung.person || sitzung.rolle) });
+        const erg = await bestandSchreiben(store, raum, neu, { erwarteterStand: mit.stand, durch: String(sitzung.person || sitzung.rolle) });
+        if (!erg.ok) return { status: 409, daten: { ok: false, code: "konflikt" } };
       }
       await loeschSchluessel(store, warteSchluessel(raum, m.id, ketteId));
       if (aktion === "abbrechen") ereignisse.push({ kette: neuKette, alt: null });
     } else if (aktion === "pause") {
       await loeschSchluessel(store, warteSchluessel(raum, m.id, ketteId));
-    } else if (aktion === "fortsetzen" && neuKette.status === Z.WARTET_ANTWORT && neuKette.fristBis) {
-      await warteSetzen(store, neuKette, neuKette.fristBis, "frist");
+    } else if (aktion === "fortsetzen" && neuKette.status === Z.WARTET_ANTWORT) {
+      const hatOffene = offeneAnfrageIdsDerKette(m, ketteId).size > 0;
+      if (!hatOffene) {
+        await warteSetzen(store, neuKette, jetzt.toISOString(), "frist");
+      } else if (neuKette.fristBis) {
+        await warteSetzen(store, neuKette, neuKette.fristBis, "frist");
+      }
+    } else if (aktion === "fortsetzen" && neuKette.status === Z.KANDIDATEN_GEPRUEFT) {
+      const weiter = zustandWechseln(neuKette, Z.ANFRAGE_AUSSTEHEND, { jetzt, durch: String(sitzung.person || sitzung.rolle), grund: "fortsetzen" });
+      const r = await rundeAusfuehren({ store, raum, mandantId: m.id, kette: weiter, mit, m, konfig, jetzt, opt, ereignisse, protokollZeilen });
+      if (r.konflikt) return { status: 409, daten: { ok: false, code: "konflikt" } };
+      protokollZeilen.push(protokollKurz("steuern", r.kette, aktion));
+      return { status: 200, daten: { ok: true, status: r.kette.status }, ...r };
     } else if (aktion === "notfall_oeffnen" && neuKette.status === Z.ANFRAGE_AUSSTEHEND) {
       const r = await rundeAusfuehren({ store, raum, mandantId: m.id, kette: neuKette, mit, m, konfig, jetzt, opt, ereignisse, protokollZeilen });
+      if (r.konflikt) return { status: 409, daten: { ok: false, code: "konflikt" } };
       protokollZeilen.push(protokollKurz("steuern", r.kette, aktion));
       return { status: 200, daten: { ok: true }, ...r };
     } else if (aktion === "notfall_oeffnen" && neuKette.status === Z.WARTET_ANTWORT && neuKette.fristBis) {
@@ -1181,21 +1306,49 @@ export async function ausfallNachfassen(store, { jetzt = new Date(), bis = Date.
     }
     if (!claimed) continue;
 
-    const erg = await ketteWeiterleiten({
-      store,
-      raum: eintrag.raum,
-      mandantId: eintrag.mandantId,
-      ketteId: eintrag.ketteId,
-      grund: eintrag.grund || "frist",
-      anfrageId: eintrag.anfrageId || null,
-      anfrageIds: Array.isArray(eintrag.anfrageIds) ? eintrag.anfrageIds : null,
-      erwarteteVersion: Number.isInteger(eintrag.erwarteteVersion) ? eintrag.erwarteteVersion : null,
-      jetzt,
-      opt,
-    });
-    if (erg && erg.schalterAus) {
-      // C-11: Bei vorübergehend abgeschaltetem Schalter Warteauftrag behalten und Claim freigeben.
+    let erg;
+    try {
+      erg = await ketteWeiterleiten({
+        store,
+        raum: eintrag.raum,
+        mandantId: eintrag.mandantId,
+        ketteId: eintrag.ketteId,
+        grund: eintrag.grund || "frist",
+        anfrageId: eintrag.anfrageId || null,
+        anfrageIds: Array.isArray(eintrag.anfrageIds) ? eintrag.anfrageIds : null,
+        erwarteteVersion: Number.isInteger(eintrag.erwarteteVersion) ? eintrag.erwarteteVersion : null,
+        jetzt,
+        opt,
+      });
+    } catch {
       await loeschSchluessel(store, cKey);
+      uebersprungen++;
+      continue;
+    }
+    if (erg && (erg.schalterAus || erg.konflikt)) {
+      // C-11: Bei vorübergehend abgeschaltetem Schalter oder Schreibkonflikt Warteauftrag behalten und Claim freigeben.
+      await loeschSchluessel(store, cKey);
+      uebersprungen++;
+      continue;
+    }
+    if (erg && erg.veraltet) {
+      // Veralteten Warteauftrag unter Raumsperre selbstheilen (Crash zwischen Kette und Warte) oder bereinigen,
+      // damit keine Endlosschleife alle AUSFALL_CLAIM_FRIST_MS entsteht.
+      await unterRaumsperre(String(eintrag.raum), async () => {
+        const wAkt = await liesJSON(store, key);
+        const kAkt = await liesJSON(store, ketteSchluessel(eintrag.raum, eintrag.mandantId, eintrag.ketteId));
+        if (istObj(wAkt) && wAkt.erwarteteVersion === eintrag.erwarteteVersion) {
+          if (kAkt && kAkt.status === Z.WARTET_ANTWORT && Number.isInteger(kAkt.version) && kAkt.version > eintrag.erwarteteVersion && kAkt.fristBis) {
+            await warteSetzen(store, kAkt, kAkt.fristBis, "frist");
+          } else if (!kAkt || ENDZUSTAENDE.has(kAkt.status) || kAkt.status === Z.PAUSIERT
+            || kAkt.status === Z.ESKALIERT || kAkt.status === Z.KONFLIKT_MANUELL) {
+            await loeschSchluessel(store, key);
+          }
+        }
+        if (!kAkt || (Number.isInteger(kAkt.version) && Number.isInteger(eintrag.erwarteteVersion) && eintrag.erwarteteVersion < kAkt.version)) {
+          await loeschSchluessel(store, cKey);
+        }
+      });
       uebersprungen++;
       continue;
     }

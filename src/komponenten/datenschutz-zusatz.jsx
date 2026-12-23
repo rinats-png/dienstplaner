@@ -22,21 +22,24 @@ import { FRIST_GRENZEN } from "../aufbewahrung.js";
 export const WAHL_KATEGORIEN = Object.freeze(["plan", "stamm", "grund"]);
 
 /** Löschlauf je Kategorie: Auswahl mit den Zahlen der Vorschau. Nur, wenn der Server das anbietet. */
-export function LoeschKategorien({ v, wahl, setWahl }) {
+export function LoeschKategorien({ v, wahl, setWahl, standortServer = 0 }) {
   if (!auswertungAn("loeschlaufKategorien")) return null;
   const n = (x) => (typeof x === "number" ? x : 0);
+  const standortHinweis = standortServer > 0
+    ? `; ${standortServer === 1 ? "1 Standort-Ergebnis" : `${standortServer} Standort-Ergebnisse`} im Server-Löschschritt`
+    : "";
   const zeilen = [
-    ["plan", "Plan-, Zeit- und Stempeldaten", n(v.planSumme) + n(v.aenderungen)],
+    ["plan", "Plan-, Zeit- und Stempeldaten", n(v.planSumme) + n(v.aenderungen) + n(v.planNachtraege)],
     ["stamm", "Ausgeschiedene Personen anonymisieren", Array.isArray(v.personen) ? v.personen.length : 0],
-    ["grund", "Abwesenheitsgründe und Standort-Ergebnisse", n(v.gruende) + n(v.standort) + n(v.krankmeldungen) + n(v.abgewiesen)],
+    ["grund", "Abwesenheitsgründe und Standort-Ergebnisse", n(v.gruende) + n(v.standort) + n(v.krankmeldungen) + n(v.abgewiesen), standortHinweis],
   ];
   const umschalten = (k) => setWahl(wahl.includes(k) ? wahl.filter((x) => x !== k) : WAHL_KATEGORIEN.filter((x) => x === k || wahl.includes(x)));
   return (
     <fieldset className="loesch-kategorien" aria-label="Kategorien des Löschlaufs">
       <legend>Der Löschlauf soll nur diese Kategorien löschen</legend>
-      {zeilen.map(([k, text, zahl]) => (
+      {zeilen.map(([k, text, zahl, zusatz = ""]) => (
         <div key={k}><label>
-          <input type="checkbox" checked={wahl.includes(k)} onChange={() => umschalten(k)} /> {text} ({zahl} fällig)
+          <input type="checkbox" checked={wahl.includes(k)} onChange={() => umschalten(k)} /> {text} ({zahl} fällig{zusatz})
         </label></div>))}
       <small>Die Vorschau im nächsten Schritt zählt nur die gewählten Kategorien; erst die Bestätigung löscht. Nicht gewählte bleiben
         unberührt, auch nach einer Wiederherstellung aus einer Sicherung.</small>

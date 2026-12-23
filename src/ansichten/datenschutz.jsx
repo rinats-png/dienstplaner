@@ -150,6 +150,32 @@ export function Datenschutz({ sitz, akt }) {
   const f = v.stichtage.fristen;
   const zurueckGesperrt = Math.max(0, vRoh.gesamt - vBasis.gesamt);
   const gesperrteKategorien = teilplan && !nichtZuordenbar ? teilplan.liste : [];
+  /* M22-SPLIT-S3-UX (FN:S3): Bei aktivem kontrolliertem Server-Löschweg (loeschlaufKategorien) entfernt POST /api/loeschlauf
+     Standort-Ergebnisse (STEMPEL_UNVERAENDERLICH) in seinem eigenen Server-Schritt (standortloeschung.mjs, W183). */
+  const standortServer = kategorien && !nichtZuordenbar
+    ? gesperrteKategorien
+      .filter((g) => g.kategorie === "standort" && g.code === "STEMPEL_UNVERAENDERLICH")
+      .reduce((summe, g) => summe + (typeof g.anzahl === "number" ? g.anzahl : 0), 0)
+    : 0;
+  const echteSperren = kategorien && !nichtZuordenbar
+    ? gesperrteKategorien.filter((g) => !(g.kategorie === "standort" && g.code === "STEMPEL_UNVERAENDERLICH"))
+    : gesperrteKategorien;
+  const hatZurueckgehalten = zurueckGesperrt > 0
+    || (v.moduldatenZurueckgehalten || 0) > 0
+    || (v.modulprotokollZurueckgehalten || 0) > 0
+    || (v.uebergabenZurueckgehalten || 0) > 0
+    || (v.lohnunterlagenZurueckgehalten || 0) > 0;
+  const sperrHinweis = gesperrteKategorien.length > 0 && kategorien && !nichtZuordenbar
+    ? [
+      echteSperren.length > 0
+        ? `Zurückgehalten (gesperrt, nicht fällig): ${echteSperren.map((g) => `${g.grund} (${g.code})`).join(" ")}`
+        : "",
+      standortServer > 0
+        ? `Im kontrollierten Server-Löschschritt berücksichtigt: ${standortServer === 1 ? "1 Standort-Ergebnis" : `${standortServer} Standort-Ergebnisse`} (STEMPEL_UNVERAENDERLICH; im Browser-Speicherweg gesperrt, serverseitig mit Prüfvermerk entfernt).`
+        : "",
+      echteSperren.length > 0 || v.gesamt > 0 ? "Das Übrige bleibt ausführbar." : "",
+    ].filter(Boolean).join(" ")
+    : sperre ? `${sperre.bericht} ${sperre.warnung}` : "";
   const gesperrtePersonen = useMemo(() => {
     if (!wirksameSperren.has("stamm")) return [];
     const freiIds = new Set(v.personen.map((p) => String(p.id)));
@@ -199,19 +225,19 @@ export function Datenschutz({ sitz, akt }) {
           <LoeschlaufNachweise sitz={sitz} stand={m} />
           {sperre && (
             <Hinweisband ton="warn" style={{ boxShadow: "none", marginBottom: 0 }}>
-              {gesperrteKategorien.length > 0 && kategorien && !nichtZuordenbar
-                ? `Zurückgehalten (gesperrt, nicht fällig): ${gesperrteKategorien.map((g) => `${g.grund} (${g.code})`).join(" ")} Das Übrige bleibt ausführbar.`
-                : `${sperre.bericht} ${sperre.warnung}`}
+              {sperrHinweis}
             </Hinweisband>)}
           {zurueckGesperrt > 0 && (
             <div role="note" style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5 }}>
               {`${zurueckGesperrt === 1 ? "1 Eintrag" : `${zurueckGesperrt} Einträge`} durch vorläufige Löschregel zurückgehalten (nicht fällig)`}
               {vRoh.planerRueckgaengig > 0 && regelSperren.has("planerRueckgaengig") ? " — darunter Rückgängig-Daten der Planvorschlag-Übernahme." : "."}
             </div>)}
+          {v.pruefhinweis && (
+            <div role="note" className="ds-notiz">{v.pruefhinweis}</div>)}
           <div>
-            {v.gesamt === 0
+            {v.gesamt === 0 && standortServer === 0
               ? <div role="status" style={{ fontSize: 13, color: C.dim }}>
-                  {sperre || zurueckGesperrt > 0
+                  {sperre || hatZurueckgehalten
                     ? "Keine ausführbaren Löschungen fällig. Zurückgehaltene Einträge sind oben aufgeführt."
                     : "Nichts über der Frist. Alle Aufbewahrungsfristen sind eingehalten."}</div>
               : (<div>
@@ -239,7 +265,7 @@ export function Datenschutz({ sitz, akt }) {
                   was="Übergabe- und Dienstbucheinträge werden gelöscht" />}
                 {v.planerRueckgaengig > 0 && <Posten zahl={v.planerRueckgaengig} ab={v.stichtage.plan}
                   was="Rückgängig-Datensätze der Planvorschlag-Übernahme werden entfernt" />}
-                <LoeschKategorien v={v} wahl={wahl} setWahl={setWahl} />
+                <LoeschKategorien v={v} wahl={wahl} setWahl={setWahl} standortServer={standortServer} />
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 14 }}>
                   <Btn kind="danger" disabled={blockiert || (kategorien && wahl.length === 0)}
                     onClick={() => akt.loeschlauf(kategorien ? wahl : undefined, { bestaetigen: fragBestaetigung })}>Löschlauf ausführen</Btn>

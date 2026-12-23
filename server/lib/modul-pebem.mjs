@@ -20,7 +20,7 @@
      - Historisierung: jedes Ergebnis trägt pebemVersion, stand, quelle und
        pruefstatus.
    ========================================================================== */
-import { kanonischerStatus, regelWirkung } from "./regelstatus.mjs";
+import { kanonischerStatus, regelWirkung, zeitpunktIso } from "./regelstatus.mjs";
 import { istBetreuungsQualifikation } from "./modul-pflegequal.mjs";
 
 export const PEBEM_VERSORGUNGSFORMEN = Object.freeze(["vollstationaer", "ambulant"]);
@@ -75,9 +75,12 @@ export function pruefePebemFassung(fassung, { heute } = {}) {
       pruefstatus: "vorlaeufig",
       wirkung: "hinweis",
       veraltet: true,
+      nochNichtGueltig: false,
     };
   }
 
+  if (heute !== undefined && heute !== null && !tagGueltig(heute))
+    fehler.push("heute ist kein gültiges Datum (JJJJ-MM-TT).");
   if (!voll(fassung.version)) fehler.push("version fehlt.");
   if (fassung.gueltigVon !== null && fassung.gueltigVon !== undefined && !tagGueltig(fassung.gueltigVon))
     fehler.push("gueltigVon ist kein gültiges Datum (JJJJ-MM-TT).");
@@ -85,6 +88,8 @@ export function pruefePebemFassung(fassung, { heute } = {}) {
     fehler.push("gueltigBis ist kein gültiges Datum (JJJJ-MM-TT).");
   if (tagGueltig(fassung.gueltigVon) && tagGueltig(fassung.gueltigBis) && fassung.gueltigBis < fassung.gueltigVon)
     fehler.push("gueltigBis liegt vor gueltigVon.");
+  if (fassung.geprueftAm !== null && fassung.geprueftAm !== undefined && zeitpunktIso(fassung.geprueftAm) === null)
+    fehler.push("geprueftAm ist kein gültiges Datum (JJJJ-MM-TT oder ISO-Zeitstempel).");
   if (fassung.bundesland !== null && fassung.bundesland !== undefined && typeof fassung.bundesland !== "string")
     fehler.push("bundesland muss Zeichenkette oder null sein.");
   if (fassung.quelle !== null && fassung.quelle !== undefined && typeof fassung.quelle !== "string")
@@ -119,17 +124,24 @@ export function pruefePebemFassung(fassung, { heute } = {}) {
     }
   }
 
-  const pruefstatus = kanonischerStatus({
-    pruefstatus: fassung.pruefstatus,
-    quelle: fassung.quelle,
-    fundstelle: fassung.fundstelle,
-    version: fassung.version,
-    gueltigAb: fassung.gueltigVon,
-    gueltigBis: fassung.gueltigBis,
-    geprueftAm: fassung.geprueftAm,
-  }, { herkunft: "kanonisch", heute });
-  const wirkung = regelWirkung(pruefstatus);
+  const heuteOk = heute === undefined || heute === null || tagGueltig(heute);
+  const pruefstatus = heuteOk
+    ? kanonischerStatus({
+      pruefstatus: fassung.pruefstatus,
+      quelle: fassung.quelle,
+      fundstelle: fassung.fundstelle,
+      version: fassung.version,
+      gueltigAb: fassung.gueltigVon,
+      gueltigBis: fassung.gueltigBis,
+      geprueftAm: fassung.geprueftAm,
+    }, { herkunft: "kanonisch", heute })
+    : "vorlaeufig";
+  const nochNichtGueltig = !!(heuteOk && tagGueltig(heute) && tagGueltig(fassung.gueltigVon) && heute < fassung.gueltigVon);
+  const wirkung = nochNichtGueltig && pruefstatus === "geprueft" ? "hinweis" : regelWirkung(pruefstatus);
 
+  if (nochNichtGueltig && pruefstatus === "geprueft") {
+    warnungen.push(`PeBeM-Fassung gilt erst ab ${fassung.gueltigVon} — am Stichtag ${heute} noch nicht gültig (höchstens Hinweis).`);
+  }
   if (fassung.pruefstatus === "geprueft" && pruefstatus !== "geprueft") {
     warnungen.push(pruefstatus === "abgelaufen"
       ? "PeBeM-Fassung ist abgelaufen (gueltigBis überschritten) — höchstens Hinweis."
@@ -140,12 +152,17 @@ export function pruefePebemFassung(fassung, { heute } = {}) {
   if (pruefstatus === "zurueckgezogen") warnungen.push("PeBeM-Fassung ist zurückgezogen — keine Wirkung.");
 
   let veraltet = false;
-  if (!tagGueltig(fassung.stand)) {
+  if (!tagGueltig(fassung.stand) || !heuteOk) {
     veraltet = true;
-    warnungen.push("Stand der PeBeM-Fassung fehlt — Aktualität nicht belegt.");
-  } else if (tagGueltig(heute) && tageZwischen(fassung.stand, heute) > PEBEM_STAND_WARN_TAGE) {
-    veraltet = true;
-    warnungen.push(`Stand der PeBeM-Fassung (${fassung.stand}) ist älter als ${PEBEM_STAND_WARN_TAGE} Tage.`);
+    if (!tagGueltig(fassung.stand)) warnungen.push("Stand der PeBeM-Fassung fehlt — Aktualität nicht belegt.");
+  } else if (tagGueltig(heute)) {
+    const alterTage = tageZwischen(fassung.stand, heute);
+    if (alterTage > PEBEM_STAND_WARN_TAGE) {
+      veraltet = true;
+      warnungen.push(`Stand der PeBeM-Fassung (${fassung.stand}) ist älter als ${PEBEM_STAND_WARN_TAGE} Tage.`);
+    } else if (alterTage < 0) {
+      warnungen.push(`Stand der PeBeM-Fassung (${fassung.stand}) liegt in der Zukunft — Aktualität prüfen.`);
+    }
   }
 
   if (fassung.anhaltswerte === null || fassung.anhaltswerte === undefined) {
@@ -155,7 +172,7 @@ export function pruefePebemFassung(fassung, { heute } = {}) {
     warnungen.push("Kein Fachkraft-Zielanteil hinterlegt (null) — kein Soll-Abgleich möglich.");
   }
 
-  return { ok: fehler.length === 0, fehler, warnungen, pruefstatus, wirkung, veraltet };
+  return { ok: fehler.length === 0, fehler, warnungen, pruefstatus, wirkung, veraltet, nochNichtGueltig };
 }
 
 /** Friert ein Objekt oder Array rekursiv ein (verhindert nachträgliche Mutation verschachtelter Felder). */
@@ -283,8 +300,16 @@ export function bewertePebemEinheit(einheit, {
   const inZaehlung = Array.isArray(einheit.qualifikationenInZaehlung) ? einheit.qualifikationenInZaehlung : [];
   for (const eintrag of inZaehlung) {
     if (istObjekt(eintrag)) {
+      const qId = voll(eintrag.id) ? eintrag.id : null;
+      const qRef = qId ? qMap.get(qId) : null;
       if (istBetreuungsQualifikation(eintrag)) {
-        fehler.push(`Betreuungsqualifikation „${String(eintrag.name || eintrag.id || "§ 43b").slice(0, 50)}“ (§ 43b SGB XI) darf nicht als Pflege- oder Fachkraft in § 113c gezählt werden.`);
+        fehler.push(`Betreuungsqualifikation „${String(eintrag.name || qId || "§ 43b").slice(0, 50)}“ (§ 43b SGB XI) darf nicht als Pflege- oder Fachkraft in § 113c gezählt werden.`);
+      } else if (qRef && istBetreuungsQualifikation(qRef)) {
+        fehler.push(`Betreuungsqualifikation „${String(qRef.name || qRef.id || "§ 43b").slice(0, 50)}“ (§ 43b SGB XI) darf nicht als Pflege- oder Fachkraft in § 113c gezählt werden.`);
+      } else if (qId && !qRef) {
+        fehler.push(`Unbekannte Qualifikations-ID „${qId.slice(0, 40)}“ in qualifikationenInZaehlung.`);
+      } else if (!qId && !voll(eintrag.name) && !voll(eintrag.grundlage) && !voll(eintrag.merkmal)) {
+        fehler.push("qualifikationenInZaehlung enthält einen ungültigen Eintrag.");
       }
       continue;
     }
@@ -306,9 +331,23 @@ export function bewertePebemEinheit(einheit, {
     if (!istObjekt(n) || n.gruppe === "betreuung") continue;
     const nQuals = Array.isArray(n.qualifikationen) ? n.qualifikationen : [];
     for (const qId of nQuals) {
+      if (istObjekt(qId)) {
+        const refId = voll(qId.id) ? qId.id : null;
+        const qRef = refId ? qMap.get(refId) : null;
+        if (istBetreuungsQualifikation(qId)) {
+          fehler.push(`Niveau „${String(n.name || n.id || "").slice(0, 40)}“ (Gruppe ${String(n.gruppe)}) enthält Betreuungsqualifikation (§ 43b SGB XI) „${String(qId.name || refId || "§ 43b").slice(0, 40)}“ — unzulässige Vermischung.`);
+        } else if (qRef && istBetreuungsQualifikation(qRef)) {
+          fehler.push(`Niveau „${String(n.name || n.id || "").slice(0, 40)}“ (Gruppe ${String(n.gruppe)}) enthält Betreuungsqualifikation (§ 43b SGB XI) „${String(qRef.name || qRef.id || "§ 43b").slice(0, 40)}“ — unzulässige Vermischung.`);
+        } else if (refId && !qRef) {
+          fehler.push(`Niveau „${String(n.name || n.id || "").slice(0, 40)}“ enthält unbekannte Qualifikations-ID „${refId.slice(0, 40)}“.`);
+        } else if (!refId && !voll(qId.name) && !voll(qId.grundlage) && !voll(qId.merkmal)) {
+          fehler.push(`Niveau „${String(n.name || n.id || "").slice(0, 40)}“ enthält einen ungültigen Qualifikationseintrag.`);
+        }
+        continue;
+      }
       const qObj = qMap.get(qId);
       if (qObj && istBetreuungsQualifikation(qObj)) {
-        fehler.push(`Niveau „${String(n.name || n.id || "").slice(0, 40)}“ (Gruppe ${String(n.gruppe)}) enthält Betreuungsqualifikation (§ 43b SGB XI) „${String(qObj.name || qId).slice(0, 40)}“ — unzulässige Vermischung.`);
+        fehler.push(`Niveau „${String(n.name || n.id || "").slice(0, 40)}“ (Gruppe ${String(n.gruppe)}) enthält Betreuungsqualifikation (§ 43b SGB XI) „${String(qObj.name || qObj.id || qId).slice(0, 40)}“ — unzulässige Vermischung.`);
       }
     }
     if (n.versorgung === "ambulant" || n.versorgung === "beides") {
@@ -324,6 +363,13 @@ export function bewertePebemEinheit(einheit, {
 
   if (typeof fachkraefte === "number" && typeof pflegekraefte === "number" && fachkraefte > pflegekraefte) {
     fehler.push("fachkraefte darf nicht größer als pflegekraefte sein.");
+  }
+  if (typeof assistenten === "number" && typeof pflegekraefte === "number" && assistenten > pflegekraefte) {
+    fehler.push("assistenten darf nicht größer als pflegekraefte sein.");
+  }
+  if (typeof fachkraefte === "number" && typeof assistenten === "number" && typeof pflegekraefte === "number"
+    && fachkraefte + assistenten > pflegekraefte) {
+    fehler.push("fachkraefte + assistenten darf nicht größer als pflegekraefte sein.");
   }
 
   // Bewohner nach Pflegegrad
@@ -380,15 +426,21 @@ export function bewertePebemEinheit(einheit, {
     ? fachkraefte / pflegeSumme
     : null;
   const ziel = fassung.fachkraftAnteilZiel;
-  const zielErreicht = (fPr.pruefstatus === "geprueft" && typeof ziel === "number" && typeof fachkraftAnteilIst === "number")
+  const aktivGeprueft = fPr.pruefstatus === "geprueft" && !fPr.nochNichtGueltig;
+  const zielErreicht = (aktivGeprueft && typeof ziel === "number" && typeof fachkraftAnteilIst === "number")
     ? fachkraftAnteilIst >= ziel
     : null;
 
+  const zustand = aktivGeprueft
+    ? "bewertet"
+    : (fPr.pruefstatus === "zurueckgezogen"
+      ? "zurueckgezogen"
+      : (fPr.pruefstatus === "abgelaufen" ? "abgelaufen" : "vorlaeufig"));
   const stufe = zielErreicht === false ? "achtung" : "hinweis";
   return {
     ...meta,
     ok: true,
-    zustand: fPr.pruefstatus === "geprueft" ? "bewertet" : "vorlaeufig",
+    zustand,
     stufe,
     versorgungsform: form,
     fehler: [],
@@ -403,7 +455,7 @@ export function bewertePebemEinheit(einheit, {
       fachkraftAnteilIst,
       fachkraftAnteilZiel: typeof ziel === "number" ? ziel : null,
       zielErreicht,
-      anhaltswerte: fassung.anhaltswerte ?? null,
+      anhaltswerte: istObjekt(fassung.anhaltswerte) ? { ...fassung.anhaltswerte } : null,
     },
   };
 }

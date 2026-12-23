@@ -358,6 +358,8 @@ export function ibanNormalisieren(roh) {
   if (!IBAN_GRUND_RE.test(kompakt)) return null;
   const land = kompakt.slice(0, 2);
   if (Object.hasOwn(IBAN_LAENGEN, land) && kompakt.length !== IBAN_LAENGEN[land]) return null;
+  const pruefziffer = Number(kompakt.slice(2, 4));
+  if (pruefziffer < 2 || pruefziffer > 98) return null;
   if (ibanMod97(kompakt) !== 1) return null;
   return kompakt;
 }
@@ -792,13 +794,34 @@ export function zahlungZuordnen(eingabe) {
   let treffer = [];
   let trefferGrund = null;
 
-  if (e2e) {
-    treffer = kandidaten.filter((r) => r.endeZuEndeId && r.endeZuEndeId.toLowerCase() === e2e);
-    if (treffer.length) trefferGrund = "endeZuEndeId";
-  }
-  if (!treffer.length && refNummer) {
-    treffer = kandidaten.filter((r) => r.nummer.toLowerCase() === refNummer);
-    if (treffer.length) trefferGrund = "rechnungsNummer";
+  const e2eTreffer = e2e
+    ? kandidaten.filter((r) => r.endeZuEndeId && r.endeZuEndeId.toLowerCase() === e2e)
+    : [];
+  const refTreffer = refNummer
+    ? kandidaten.filter((r) => r.nummer.toLowerCase() === refNummer)
+    : [];
+
+  if (e2eTreffer.length && refTreffer.length) {
+    const e2eKeys = new Set(e2eTreffer.map((r) => `${r.mandantId}::${r.nummer.toLowerCase()}`));
+    const alleGleich = refTreffer.length === e2eTreffer.length
+      && refTreffer.every((r) => e2eKeys.has(`${r.mandantId}::${r.nummer.toLowerCase()}`));
+    if (alleGleich) {
+      treffer = e2eTreffer;
+      trefferGrund = "endeZuEndeId";
+    } else {
+      const vereinigt = [...e2eTreffer];
+      for (const r of refTreffer) {
+        if (!e2eKeys.has(`${r.mandantId}::${r.nummer.toLowerCase()}`)) vereinigt.push(r);
+      }
+      treffer = vereinigt;
+      trefferGrund = "konflikt";
+    }
+  } else if (e2eTreffer.length) {
+    treffer = e2eTreffer;
+    trefferGrund = "endeZuEndeId";
+  } else if (refTreffer.length) {
+    treffer = refTreffer;
+    trefferGrund = "rechnungsNummer";
   }
   if (!treffer.length && verwendungszweck) {
     treffer = kandidaten.filter((r) => textEnthaeltToken(verwendungszweck, r.nummer));
@@ -1034,8 +1057,11 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     if (!mandatReferenz || !SEPA_REF_RE.test(mandatReferenz) || enthaeltIbanMuster(mandatReferenz)) {
       return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "mandatReferenz fehlt, entspricht nicht dem SEPA-Format (max. 35 Zeichen) oder enthält eine Klartext-IBAN.");
     }
-    if (mandate.has(mandatReferenz)) {
-      return fehler(ADAPTER_FEHLERCODES.MANDAT_BEREITS_VORHANDEN, "Mandatsreferenz existiert bereits.");
+    const mandatRefNorm = mandatReferenz.toLowerCase();
+    for (const bestehendeRef of mandate.keys()) {
+      if (bestehendeRef.toLowerCase() === mandatRefNorm) {
+        return fehler(ADAPTER_FEHLERCODES.MANDAT_BEREITS_VORHANDEN, "Mandatsreferenz existiert bereits.");
+      }
     }
     const schema = eingabe.schema === undefined ? "CORE" : eingabe.schema;
     if (!SEPA_SCHEMAS.includes(schema)) {
@@ -1221,7 +1247,7 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     return { ok: true, mandat: klon(mandat) };
   }
 
-  async function mandatPruefen(eingabe) {
+  function mandatPruefenSync(eingabe) {
     const err = eingabePruefen(eingabe);
     if (err) return err;
     const mandatReferenz = textSauber(eingabe.mandatReferenz, 35);
@@ -1253,6 +1279,10 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
       return { ok: true, gueltig: false, grund: "Mandat ist zum Stichtag abgelaufen.", mandat: klon(mandat) };
     }
     return { ok: true, gueltig: true, grund: null, mandat: klon(mandat) };
+  }
+
+  async function mandatPruefen(eingabe) {
+    return mandatPruefenSync(eingabe);
   }
 
   async function vorabankuenigungErstellen(eingabe) {
@@ -1313,7 +1343,7 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
       return fehler(ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT, "vorabankuenigungId wurde bereits mit abweichenden Daten verwendet.");
     }
 
-    const pruefung = await mandatPruefen({ mandatReferenz, mandantId, stichtag: versandDatum, jetztIso: eingabe.jetztIso });
+    const pruefung = mandatPruefenSync({ mandatReferenz, mandantId, stichtag: versandDatum, jetztIso: eingabe.jetztIso });
     if (!pruefung.ok) return pruefung;
     if (!pruefung.gueltig) {
       return fehler(ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, pruefung.grund || "Mandat ist nicht aktiv.");
@@ -1416,7 +1446,7 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
       auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, rechnungsNummer }, jetztIso);
       return fehler(ADAPTER_FEHLERCODES.MANDAT_NICHT_AKTIV, "Einzug ohne gültige Mandatsreferenz ist nicht zulässig.");
     }
-    const mandatPruef = await mandatPruefen({ mandatReferenz, mandantId, stichtag: einreichungsDatum, jetztIso });
+    const mandatPruef = mandatPruefenSync({ mandatReferenz, mandantId, stichtag: einreichungsDatum, jetztIso });
     if (!mandatPruef.ok) {
       auditAnhaengen("einzug_abgelehnt", mandantId, { grund: mandatPruef.code, mandatReferenz, rechnungsNummer }, jetztIso);
       return mandatPruef;
@@ -1461,7 +1491,15 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     }
 
     const e2eNorm = endeZuEndeId.toLowerCase();
+    const rechnungsNummerNorm = rechnungsNummer.toLowerCase();
     for (const bestehend of einzuege.values()) {
+      if ((bestehend.status === "eingereicht" || bestehend.status === "bezahlt")
+        && bestehend.mandantId === mandantId
+        && typeof bestehend.rechnungsNummer === "string"
+        && bestehend.rechnungsNummer.toLowerCase() === rechnungsNummerNorm) {
+        auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT, mandatReferenz, rechnungsNummer }, jetztIso);
+        return fehler(ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT, "Für diese Rechnung existiert bereits ein aktiver oder bezahlter Einzug.");
+      }
       if (bestehend.status === "fehlgeschlagen") continue;
       if (bestehend.vorabankuenigungId === vorabankuenigungId) {
         auditAnhaengen("einzug_abgelehnt", mandantId, { grund: ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT, mandatReferenz, vorabankuenigungId, rechnungsNummer }, jetztIso);
@@ -1604,8 +1642,9 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     if (!EINZUG_UEBERGAENGE[einzug.status].includes(typ)) {
       return fehler(ADAPTER_FEHLERCODES.EREIGNIS_UNGUELTIG, `Übergang von ${einzug.status} zu ${typ} ist nicht erlaubt.`);
     }
-    if (typ === "bezahlt" && betragCent !== null && betragCent !== einzug.betragCent) {
-      return fehler(ADAPTER_FEHLERCODES.EREIGNIS_UNGUELTIG, "Bezahlter Betrag weicht vom Einzugsbetrag ab (kein voller bezahlt-Übergang zulässig).");
+    if ((typ === "bezahlt" || typ === "ruecklastschrift" || typ === "widerrufen")
+      && betragCent !== null && betragCent !== einzug.betragCent) {
+      return fehler(ADAPTER_FEHLERCODES.EREIGNIS_UNGUELTIG, "Ereignisbetrag weicht vom Einzugsbetrag ab.");
     }
 
     const jetztIso = zeitAus(eingabe.jetztIso);

@@ -156,7 +156,7 @@ function schemaFehler(r, feld, heute) {
     return fehler(RECHNUNG_CODE.SERVERFELD, "Laufende Nummer und Erstellungszeit setzt der Server.", feld);
   if (unbekannt(r, RECHNUNG_FELDER) !== undefined)
     return fehler(RECHNUNG_CODE.FORM, "Die Rechnung enthält ein unbekanntes Feld.", feld);
-  if (stabil(r).length > RECHNUNG_GRENZEN.bytes) return fehler(RECHNUNG_CODE.FORM, "Die Rechnung ist zu groß.", feld);
+  if (Buffer.byteLength(stabil(r), "utf8") > RECHNUNG_GRENZEN.bytes) return fehler(RECHNUNG_CODE.FORM, "Die Rechnung ist zu groß.", feld);
   if (typeof r.nummer !== "string" || !NUMMER.test(r.nummer))
     return fehler(RECHNUNG_CODE.FORM, "Die Rechnungsnummer fehlt oder hat keine gültige Form.", `${feld}.nummer`);
   const art = r.art === undefined ? "rechnung" : r.art;
@@ -370,7 +370,7 @@ export function rechnungenPruefen(neu, alt, o) {
     const x = gespeichert[i];
     if (!istObjekt(x)) continue;
     if (typeof x.nummer === "string") {
-      nummern.add(x.nummer);
+      nummern.add(x.nummer.toLowerCase());
       nachNummer.set(x.nummer, x);
     }
     if (x.art === "storno") storniert.add(x.bezug);
@@ -391,7 +391,7 @@ export function rechnungenPruefen(neu, alt, o) {
     const feld = `rechnungen[${i}]`;
     const sf = schemaFehler(r, feld, opt.heute);
     if (sf) return { fehler: sf };
-    if (nummern.has(r.nummer)) return { fehler: fehler(RECHNUNG_CODE.UNVERAENDERLICH, "Diese Rechnungsnummer ist schon vergeben.", `${feld}.nummer`) };
+    if (nummern.has(r.nummer.toLowerCase())) return { fehler: fehler(RECHNUNG_CODE.UNVERAENDERLICH, "Diese Rechnungsnummer ist schon vergeben.", `${feld}.nummer`) };
     const mandant = betriebe.get(r.mandantId);
     if (!mandant) return { fehler: fehler(RECHNUNG_CODE.FORM, "Die Rechnung gehört zu keinem Betrieb dieses Raums.", `${feld}.mandantId`) };
     const pf = paketFehler(r, feld, mandant, opt);
@@ -404,7 +404,7 @@ export function rechnungenPruefen(neu, alt, o) {
         return { fehler: fehler(RECHNUNG_CODE.STORNO, "Ein Storno bezieht sich auf genau eine gespeicherte, nicht stornierte Rechnung desselben Betriebs und kehrt ihre Beträge genau um.", `${feld}.bezug`) };
       storniert.add(r.bezug);
     }
-    nummern.add(r.nummer);
+    nummern.add(r.nummer.toLowerCase());
     /* 3. Serverfelder: Tag und Fälligkeit vom Server (das Zahlungsziel des Clients bleibt erhalten, 0–365 Tage). */
     const ziel = tagGueltig(r.datum) && tagGueltig(r.faellig) ? tageZwischen(r.datum, r.faellig) : 0;
     const tage = ziel >= 0 && ziel <= RECHNUNG_GRENZEN.zahlungsziel ? ziel : 0;

@@ -709,4 +709,21 @@ describe("Review-Fixes d0f4da09 (Blocker #2, Medium #3-#7, Minors)", () => {
     );
     expect(r503.status).toBe(503);
   });
+
+  it("E22-B7-AUDIT: defekte Uhr sperrt fail-closed (kein Bypass von Tag 7) und unbekannte Keys spiegeln keinen Klarnamen", async () => {
+    const kaputtUhr = erzeugeKiLoeschkontrolle({ store: mkStore(), jetzt: () => NaN });
+    expect(await kaputtUhr.pruefeFreigabe({ raumRef: RAUM_REF, betriebHash: BETRIEB_HASH }))
+      .toMatchObject({ erlaubt: false, klarnamenPausiert: true, grund: "uhr_ungueltig", lesefehler: true });
+    expect(await kaputtUhr.pruefeFristen({ raumRef: RAUM_REF, betriebHash: BETRIEB_HASH }))
+      .toMatchObject({ fehler: [{ grund: "uhr_ungueltig" }] });
+
+    const s = setup();
+    let msg = "";
+    try {
+      await s.dienst.erfasseUebermittlung(basisUebermittlung({ "Anna Weberknecht": "x" }));
+    } catch (e) {
+      msg = e.message;
+    }
+    expect(msg).not.toMatch(/Weberknecht|Anna/);
+  });
 });

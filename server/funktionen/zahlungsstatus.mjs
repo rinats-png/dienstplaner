@@ -67,6 +67,11 @@ export const MAHNSTATUS = Object.freeze([
 export const ANBIETER = Object.freeze(["rechnung", "testausgang"]);
 export const AUDIT_MAX = 1000;
 export const RUMPF_MAX_BYTES = 64 * 1024;
+const BETRAG_MAX_EURO = 10000000;
+
+const betragEuroGueltig = (v) =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= BETRAG_MAX_EURO
+  && Math.abs(Math.round(v * 100) - v * 100) < 1e-6;
 
 const KUNDEN_LESEROLLEN = new Set(["leitung", "kunde"]);
 const TAG_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -151,11 +156,13 @@ function depotNormalisieren(roh) {
   };
 }
 
-/* Serialisierte Read-Modify-Write-Kette je Store (analog rabatte.mjs). */
-const ketten = new WeakMap();
-function mutexFuer(store) {
-  let k = ketten.get(store);
-  if (!k) { k = { p: Promise.resolve() }; ketten.set(store, k); }
+/* Serialisierte Read-Modify-Write-Kette (analog rabatte.mjs / grosskunden.mjs):
+   getStore() liefert je Aufruf ein neues Wrapper-Objekt; daher nach Ablage-Wurzel serialisieren. */
+const ketten = new Map();
+function mutexFuer() {
+  const schluessel = `centric::${process.env.CENTRIC_DATEN || "/data"}`;
+  let k = ketten.get(schluessel);
+  if (!k) { k = { p: Promise.resolve() }; ketten.set(schluessel, k); }
   return k;
 }
 
@@ -165,7 +172,7 @@ export async function zahlungLesen(store = storeStandard()) {
 }
 
 export function zahlungAendern(store, fn) {
-  const k = mutexFuer(store);
+  const k = mutexFuer();
   const lauf = k.p.then(async () => {
     const depot = await zahlungLesen(store);
     const vorher = JSON.stringify(depot);
@@ -229,7 +236,7 @@ function kundenRechnungBereinigen(r) {
 
 export function rechnungValidieren(eingabe, { urheber = "betreiber", jetztIso = jetztIsoStandard() } = {}) {
   if (!istObjekt(eingabe)) return { ok: false, fehler: "Ungültige Eingabe (Objekt erwartet)." };
-  if (Object.hasOwn(eingabe, "__proto__") || Object.hasOwn(eingabe, "constructor") || Object.hasOwn(eingabe, "prototype")) {
+  if (hatVerbotenenSchluessel(eingabe)) {
     return { ok: false, fehler: "Unzulässiges Feld." };
   }
   const mandantId = textSauber(eingabe.mandantId, 120);
@@ -268,8 +275,8 @@ export function rechnungValidieren(eingabe, { urheber = "betreiber", jetztIso = 
   for (const p of positionen) {
     if (!istObjekt(p)) return { ok: false, fehler: "Ungültige Rechnungsposition." };
     const rohBetrag = p.endbetragEuro !== undefined ? p.endbetragEuro : p.betragEuro;
-    if (rohBetrag !== undefined && (typeof rohBetrag !== "number" || !Number.isFinite(rohBetrag) || rohBetrag < 0)) {
-      return { ok: false, fehler: "Positionsbetrag muss eine nicht-negative Zahl sein." };
+    if (rohBetrag !== undefined && !betragEuroGueltig(rohBetrag)) {
+      return { ok: false, fehler: "Positionsbetrag muss eine nicht-negative Zahl bis 10.000.000 EUR mit höchstens zwei Nachkommastellen sein." };
     }
   }
 
@@ -279,13 +286,31 @@ export function rechnungValidieren(eingabe, { urheber = "betreiber", jetztIso = 
   }
 
   const rabattBetragEuro = eingabe.rabattBetragEuro === undefined ? 0 : eingabe.rabattBetragEuro;
-  if (typeof rabattBetragEuro !== "number" || !Number.isFinite(rabattBetragEuro) || rabattBetragEuro < 0) {
-    return { ok: false, fehler: "rabattBetragEuro muss eine nicht-negative Zahl sein." };
+  if (!betragEuroGueltig(rabattBetragEuro)) {
+    return { ok: false, fehler: "rabattBetragEuro muss eine nicht-negative Zahl bis 10.000.000 EUR mit höchstens zwei Nachkommastellen sein." };
   }
 
-  const rabattText = eingabe.rabattText ? textSauber(String(eingabe.rabattText), 160, true) : null;
-  const mandantAnschrift = eingabe.mandantAnschrift ? textSauber(String(eingabe.mandantAnschrift), 500, true) : null;
-  const zahlungsreferenz = eingabe.zahlungsreferenz ? textSauber(String(eingabe.zahlungsreferenz), 120, true) : null;
+  let rabattText = null;
+  if (eingabe.rabattText !== undefined && eingabe.rabattText !== null) {
+    if (typeof eingabe.rabattText !== "string") return { ok: false, fehler: "Rabatttext muss ein Text sein." };
+    rabattText = textSauber(eingabe.rabattText, 160, true);
+    if (rabattText === null) return { ok: false, fehler: "Rabatttext ist ungültig (max. 160 Zeichen)." };
+    if (rabattText === "") rabattText = null;
+  }
+  let mandantAnschrift = null;
+  if (eingabe.mandantAnschrift !== undefined && eingabe.mandantAnschrift !== null) {
+    if (typeof eingabe.mandantAnschrift !== "string") return { ok: false, fehler: "Mandantenanschrift muss ein Text sein." };
+    mandantAnschrift = textSauber(eingabe.mandantAnschrift, 500, true);
+    if (mandantAnschrift === null) return { ok: false, fehler: "Mandantenanschrift ist ungültig (max. 500 Zeichen)." };
+    if (mandantAnschrift === "") mandantAnschrift = null;
+  }
+  let zahlungsreferenz = null;
+  if (eingabe.zahlungsreferenz !== undefined && eingabe.zahlungsreferenz !== null) {
+    if (typeof eingabe.zahlungsreferenz !== "string") return { ok: false, fehler: "Zahlungsreferenz muss ein Text sein." };
+    zahlungsreferenz = textSauber(eingabe.zahlungsreferenz, 120, true);
+    if (zahlungsreferenz === null) return { ok: false, fehler: "Zahlungsreferenz ist ungültig (max. 120 Zeichen)." };
+    if (zahlungsreferenz === "") zahlungsreferenz = null;
+  }
   let preisversionId = null;
   if (eingabe.preisversion !== undefined && eingabe.preisversion !== null && String(eingabe.preisversion).trim() !== "") {
     const pv = textSauber(String(eingabe.preisversion), 40);
@@ -444,7 +469,7 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
       return jsonAntwort({
         rechnungen,
         erlaubteAnbieter: ANBIETER,
-        audit: depot.audit.filter((a) => !a.mandantId || mandantErlaubt(a.mandantId)).slice(-200).reverse(),
+        audit: depot.audit.filter((a) => (qaMandanten ? mandantErlaubt(a.mandantId) : (!a.mandantId || mandantErlaubt(a.mandantId)))).slice(-200).reverse(),
       });
     }
 
