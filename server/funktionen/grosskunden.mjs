@@ -180,16 +180,18 @@ const folgemonatErster = (tag) => {
   return m === 12 ? `${j + 1}-01-01` : `${j}-${String(m + 1).padStart(2, "0")}-01`;
 };
 
+const MAX_PILOT_MONATE = 120;
+
 /**
  * Berechnet das inklusive Ablaufdatum (`JJJJ-MM-TT`) eines Pilotrabatt-Overrides ab Monatserstem `ab`.
- * Nutzt `pilotMonate` aus der Preisversion (fail-closed `null`, falls keine positive Ganzzahl vorliegt),
+ * Nutzt `pilotMonate` aus der Preisversion (fail-closed `null`, falls keine Ganzzahl in `1..120` vorliegt),
  * verkürzt auf `vertragsdauerMonate`, falls kürzer, und überschreibt ein kürzeres gültiges `gueltigBis` nie.
  */
 export function pilotOverrideGueltigBis({ ab, pilotMonate, vertragsdauerMonate = null, gueltigBis = null } = {}) {
   if (!datumGueltig(ab) || ab.slice(8, 10) !== "01") return null;
-  if (!Number.isInteger(pilotMonate) || pilotMonate < 1) return null;
+  if (!Number.isInteger(pilotMonate) || pilotMonate < 1 || pilotMonate > MAX_PILOT_MONATE) return null;
   if (vertragsdauerMonate !== null && vertragsdauerMonate !== undefined) {
-    if (!Number.isInteger(vertragsdauerMonate) || vertragsdauerMonate < 1) return null;
+    if (!Number.isInteger(vertragsdauerMonate) || vertragsdauerMonate < 1 || vertragsdauerMonate > MAX_PILOT_MONATE) return null;
   }
   const effMonate = Number.isInteger(vertragsdauerMonate) && vertragsdauerMonate < pilotMonate
     ? vertragsdauerMonate
@@ -2471,10 +2473,17 @@ export async function grosskundenBehandeln(req, deps = {}) {
         }
 
         let pilotGueltigBis = null;
-        if (pilotProzent !== null) {
+        if (!hatFestpreis && k.rabattArt === "pilot") {
+          if (!vKat.rabatte || !vKat.rabatte.pilot || typeof vKat.rabatte.pilot !== "object") {
+            return fehler(
+              422,
+              "PILOT_DAUER_FEHLT",
+              "Pilotrabatt kann nicht ohne aktive Pilotregel und gültige Laufzeit in dieser Preisversion übernommen werden."
+            );
+          }
           pilotGueltigBis = pilotOverrideGueltigBis({
             ab,
-            pilotMonate: vKat.rabatte && vKat.rabatte.pilot ? vKat.rabatte.pilot.monate : null,
+            pilotMonate: vKat.rabatte.pilot.monate,
             vertragsdauerMonate: k.vertragsdauerMonate,
           });
           if (!pilotGueltigBis) {
@@ -2491,7 +2500,6 @@ export async function grosskundenBehandeln(req, deps = {}) {
         const overrideDaten = {
           begruendung: ohneSpitz(`Vertragsübernahme Angebot ${ang.nummer} (ab ${ab})`, 500),
           gueltigAb: ab,
-          ...(pilotGueltigBis ? { gueltigBis: pilotGueltigBis } : {}),
           abrechnungsintervall: k.zahlweise === "jahr" ? "jährlich" : "monatlich",
           ...(hatFestpreis ? { festpreis: k.manuellerFestpreis } : {}),
           ...(typeof k.maxMitarbeiterOverride === "number" ? { maxMitarbeiter: k.maxMitarbeiterOverride } : {}),
@@ -2506,6 +2514,7 @@ export async function grosskundenBehandeln(req, deps = {}) {
           ...(pilotProzent !== null ? { sonderrabattProzent: pilotProzent } : {}),
           ...(jahresProzent !== null ? { jahresrabattProzent: jahresProzent } : {}),
           ...(effRabattProzent > 0 ? { rabattProzent: effRabattProzent } : {}),
+          ...(pilotGueltigBis ? { rabattGueltigBis: pilotGueltigBis } : {}),
           ...(k.kuendigungsfrist ? { kuendigungsfrist: ohneSpitz(k.kuendigungsfrist, 160) } : {}),
           ...(k.vertragsdauerMonate ? { vertragslaufzeit: `${k.vertragsdauerMonate} Monate` } : {}),
           ...(Object.keys(paketPreise).length ? { paketPreise } : {}),
