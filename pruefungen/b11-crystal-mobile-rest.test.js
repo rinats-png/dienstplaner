@@ -8,8 +8,9 @@ import path from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { uhrzeitText } from "../src/lib/datum.js";
+import { zweiterZeiten } from "../src/lib/format.js";
 import { KorrekturKarte, StempelBefunde } from "../src/ansichten/korrekturen.jsx";
-import { KorrekturOffene } from "../src/ansichten/korrekturoffene.jsx";
+import { KorrekturOffene, ZweiterAbschnittOffen } from "../src/ansichten/korrekturoffene.jsx";
 import { KorrekturAntraege } from "../src/ansichten/korrekturantraege.jsx";
 import { Stempeluhr } from "../src/ansichten/stempeluhr.jsx";
 import { Schnellbesetzung } from "../src/ansichten/schnellbesetzung.jsx";
@@ -30,9 +31,11 @@ describe("B-11 Rest — P1-4 Uhrzeitformatierung in Stempel- und Korrekturansich
     expect(uhrzeitText("2026-12-21T13:05:00.000Z")).toBe("14:05");
     expect(uhrzeitText("2026-07-15T06:00:00.000Z")).toBe("08:00");
     expect(uhrzeitText("06:30")).toBe("06:30");
+    expect(uhrzeitText("2026-12-19T99:99:00.000Z")).toBe("–");
     expect(uhrzeitText("")).toBe("–");
     expect(uhrzeitText(null)).toBe("–");
     expect(uhrzeitText(undefined)).toBe("–");
+    expect(zweiterZeiten({ zweiterAbschnitt: { start: "2026-12-19T14:00:00.000Z", ende: "2026-12-19T18:30:00.000Z" } })).toBe(" · 15:00–19:30");
   });
 
   it("KorrekturOffene, StempelBefunde, KorrekturAntraege, KorrekturKarte und Stempeluhr rendern keine rohen ISO-Zeitstempel", () => {
@@ -90,6 +93,21 @@ describe("B-11 Rest — P1-4 Uhrzeitformatierung in Stempel- und Korrekturansich
         sitz: sitzMa,
         akt: { stempeln: async () => {} },
         vorgang: { datum: d, st: { start: `${d}T05:10:00.000Z` }, vortag: false, veraltet: true, nachtEnde: false, abschnitt: 1 },
+      }))),
+      text(renderToStaticMarkup(h(Stempeluhr, {
+        sitz: sitzMa,
+        akt: { stempeln: async () => {} },
+        vorgang: { datum: d, st: { start: `${d}T05:10:00.000Z` }, vortag: false, veraltet: false, nachtEnde: false, abschnitt: 1 },
+      }))),
+      text(renderToStaticMarkup(h(Stempeluhr, {
+        sitz: sitzMa,
+        akt: { stempeln: async () => {} },
+        vorgang: { datum: d, st: { start: `${d}T05:10:00.000Z`, ende: `${d}T13:05:00.000Z` }, vortag: false, veraltet: false, nachtEnde: false, abschnitt: 1 },
+      }))),
+      text(renderToStaticMarkup(h(ZweiterAbschnittOffen, {
+        sitz: { ...sitzLeitung, mandant: { ...m, erfassung: { [`p1|${d}`]: { start: `${d}T05:10:00.000Z`, ende: `${d}T09:00:00.000Z` } } } },
+        akt: { bestaetigeZeit: async () => true },
+        start: [{ personId: "p1", datum: d, start: `${d}T05:10:00.000Z`, ende: `${d}T09:00:00.000Z`, plan: { start: `${d}T14:00:00.000Z`, ende: `${d}T17:00:00.000Z` } }],
       }))),
     ]) {
       expect(html).not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/);
@@ -170,16 +188,19 @@ describe("B-11 Rest — Leerzustände & hängende Trennpunkte", () => {
 });
 
 describe("B-11 Rest — CSS Tablet-Tabellenbreite, Bereichsleiste, <details> & Print", () => {
-  it("tablet-module-betreiber.css behält volle Tabellenbreite für .scrollbereich > table.raster ohne Farbliterale", () => {
+  it("tablet-module-betreiber.css behält volle Tabellenbreite für .scrollbereich > table.raster außer .lohn-editor-tabelle ohne Farbliterale", () => {
     const css = lies("src/tablet/tablet-module-betreiber.css");
-    expect(css).toContain("html[data-v4-app] .scrollbereich > table.raster {\n    display: table;\n    width: 100%;\n  }");
+    expect(css).toContain("html[data-v4-app] .scrollbereich > table.raster:not(.lohn-editor-tabelle) {\n    display: table;\n    width: 100%;\n  }");
+    expect(css).not.toMatch(/html\[data-v4-app\] \.scrollbereich > table\.raster\s*\{/);
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\s*\(/i);
   });
 
-  it("crystal.css setzt Scroll-Auslauf für .st-bereich, globale .wunschtag:disabled-Deckkraft und vollständige <details>-Selektoren", () => {
+  it("crystal.css setzt Scroll-Auslauf für .st-bereich, gezielte .wunschtag:disabled-Deckkraft nur bei gedimmtem Stil und vollständige <details>-Selektoren", () => {
     const css = lies("src/crystal15/crystal.css");
     const block = css.slice(css.indexOf("/* === CR425-LANDSCAPE-POLISH === */"));
     expect(block).not.toMatch(/#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\s*\(/i);
+    expect(block).not.toContain('.wunschtag:disabled[style*="opacity"]');
+    expect(block).toContain('.wunschtag:disabled:is([style*="opacity: 0."], [style*="opacity: ."], [style*="opacity:0."], [style*="opacity:."])');
     expect(css).toContain("scrollbar-width: none;");
     expect(css).toContain("scroll-padding-inline: 12px 24px;");
     expect(css).toContain("details[data-urlaubsanspruch] > summary");

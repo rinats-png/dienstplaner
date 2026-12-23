@@ -20,5 +20,5 @@ export const uhrzeitText = (wert) => {
   if (!s) return "–";
   if (!/^\d{4}-\d{2}-\d{2}T/.test(s)) return s;
   const d = new Date(s);
-  return Number.isFinite(d.getTime()) ? uhrzeitBerlin(d) : s;
+  return Number.isFinite(d.getTime()) ? uhrzeitBerlin(d) : "–";
 };

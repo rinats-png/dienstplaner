@@ -177,8 +177,8 @@ export function ZweiterAbschnittOffen({ sitz, akt, start = [] }) {
         return (
           <div key={kennung}>
             <div className="zeilenkachel">
-              <span>{person ? `${person.vorname} ${person.nachname}` : f.personId} · {fKurz(f.datum)} · erfasst {f.start}–{f.ende}
-                {" "}· zweiter Abschnitt laut Plan {f.plan.start}–{f.plan.ende}</span>
+              <span>{person ? `${person.vorname} ${person.nachname}` : f.personId} · {fKurz(f.datum)} · erfasst {uhrzeitText(f.start)}–{uhrzeitText(f.ende)}
+                {" "}· zweiter Abschnitt laut Plan {uhrzeitText(f.plan.start)}–{uhrzeitText(f.plan.ende)}</span>
               {zu ? <Pill size="sm" tone="neutral">Monat abgeschlossen — Korrektur nur nach Wiederöffnen durch die Leitung</Pill>
                 : eigen ? <Pill size="sm" tone="neutral">Eigene Zeit — korrigiert eine andere Person</Pill>
                   : offen !== kennung && <Btn size="sm" onClick={() => setOffen(kennung)}>Korrigieren</Btn>}

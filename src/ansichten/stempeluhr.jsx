@@ -119,7 +119,7 @@ export function Stempeluhr({ sitz, akt, vorgang }) {
   if (!st.ende) return (
     <div style={{ textAlign: "right" }}>
       <div role="status" style={{ fontSize: 13, color: C.dim, marginBottom: 8, ...NUM }}>
-        Eingestempelt {vortag ? "gestern " : ""}{st.start}{st.ortStart ? ` · ${st.ortStart}` : ""}{st.vorlaeufig ? ` · ${vorlaeufigText(st)}` : ""}</div>
+        Eingestempelt {vortag ? "gestern " : ""}{uhrzeitText(st.start)}{st.ortStart ? ` · ${st.ortStart}` : ""}{st.vorlaeufig ? ` · ${vorlaeufigText(st)}` : ""}</div>
       <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap" }}>
         <PauseFeld wert={pause} setWert={setPause} tag={abschnitt === 2} />
         <Btn kind="ok" disabled={laeuft} onClick={() => stempeln("ende")}>
@@ -130,7 +130,7 @@ export function Stempeluhr({ sitz, akt, vorgang }) {
     <div role="status" style={{ textAlign: "right" }}>
       {st.vorlaeufig ? <Pill tone="warn">{vorlaeufigText(st)}</Pill> : <Pill tone="ok">Dienst erfasst</Pill>}
       <div style={{ fontSize: 12.5, color: C.dim, marginTop: 7, ...NUM }}>
-        {st.start || "–"} – {st.ende}{st.ortStart ? ` · ${st.ortStart}` : ""}</div>
+        {uhrzeitText(st.start)} – {uhrzeitText(st.ende)}{st.ortStart ? ` · ${st.ortStart}` : ""}</div>
     </div>);
 }
 

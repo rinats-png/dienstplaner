@@ -529,8 +529,9 @@
     overscroll-behavior-x: contain;
   }
 
-  /* Tabellen im Scrollbereich behalten table-Layout und 100 % Breite; der Container scrollt horizontal. */
-  html[data-v4-app] .scrollbereich > table.raster {
+  /* Tabellen im Scrollbereich behalten table-Layout und 100 % Breite; der Container scrollt horizontal.
+     lohn-editor-tabelle bleibt ausgenommen, da sie unter <= 1180 px zweispaltig stapelt (crystal.css). */
+  html[data-v4-app] .scrollbereich > table.raster:not(.lohn-editor-tabelle) {
     display: table;
     width: 100%;
   }

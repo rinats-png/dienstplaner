@@ -1120,7 +1120,7 @@ html[data-v4-aktiv] input[type="checkbox"],
     padding: 4px 6px;
     gap: 2px;
   }
-  :root[data-v4-app] .wunschtag:disabled[style*="opacity"] {
+  :root[data-v4-app] .wunschtag:disabled:is([style*="opacity: 0."], [style*="opacity: ."], [style*="opacity:0."], [style*="opacity:."]) {
     opacity: 0.72 !important;
   }
   :root[data-v4-app] div:has(> .wunschtag) {
@@ -1224,7 +1224,7 @@ html[data-v4-aktiv] input[type="checkbox"],
 }
 
 /* P1-7 & B-11 Rest: Native <details><summary>-Dreiecke durch dezenten CSS-Chevron ersetzen. */
-:root[data-v4-app] .wunschtag:disabled[style*="opacity"] {
+:root[data-v4-app] .wunschtag:disabled:is([style*="opacity: 0."], [style*="opacity: ."], [style*="opacity:0."], [style*="opacity:."]) {
   opacity: 0.72 !important;
 }
 :is(
