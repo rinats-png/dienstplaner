@@ -355,12 +355,31 @@ alt_wieder_starten() {
   r0 "abgebrochen vor wechsel, alter Stand startet nicht"
 }
 
-# Hat das neue Bild schon in die Ablage geschrieben? (M2) Spur, Takt und
-# Punktdateien (.prozess) zählen nicht.
+# Hat das neue Bild schon in die Ablage oder ins Zustandsverzeichnis geschrieben? (M2, M22-SPLIT-D23-DEPLOYSH)
+# Spur, Takt, Punktdateien (.prozess) sowie die Host-Projektion sicherung-status/ und der Schreib-Halt-Kanal
+# schreibhalt/ zählen nicht. widerrufstand-hoechststand.json allein bleibt an ruecksprung.sh (S3-Rücksprungsperre)
+# delegiert; jede andere Datei in zustand/ (Bücher, Löschbuch, Anker, Epoche, Sperre, Protokoll …) und jeder
+# Lesefehler verweigern den Rücksprung (fail-closed → R0).
 neu_geschrieben() {
+  local d_such z_such aus rc=0
   [[ -n "$marke" && -f "$marke" ]] || return 0
-  [[ -n "$(find "$DATEN_PFAD" -type f -newer "$marke" ! -name '.*' ! -path '*/.gesund/*' \
-      ! -path '*/centric-spur/*' ! -path '*/centric-takt/*' -print -quit 2>/dev/null)" ]]
+  d_such="${DATEN_PFAD%/}"
+  [[ -n "$d_such" ]] || d_such="/"
+  [[ "$d_such" == -* ]] && d_such="./$d_such"
+  [[ -d "$d_such" ]] || return 0
+  aus="$(find -H "$d_such" -type f -newer "$marke" ! -name '.*' ! -path '*/.gesund/*' \
+      ! -path '*/centric-spur/*' ! -path '*/centric-takt/*' -print -quit 2>/dev/null)" || rc=$?
+  ((rc == 0)) || return 0
+  [[ -z "$aus" ]] || return 0
+  z_such="${ZUSTAND_PFAD%/}"
+  [[ -n "$z_such" ]] || z_such="/"
+  [[ "$z_such" == -* ]] && z_such="./$z_such"
+  [[ -d "$z_such" ]] || return 0
+  aus="$(find -H "$z_such" -type f -newer "$marke" ! -name '.*' \
+      ! -path "$z_such/sicherung-status/*" ! -path "$z_such/schreibhalt/*" \
+      ! -path "$z_such/widerrufstand-hoechststand.json" -print -quit 2>/dev/null)" || rc=$?
+  ((rc == 0)) || return 0
+  [[ -n "$aus" ]]
 }
 
 fehlschlag() {
@@ -372,7 +391,7 @@ fehlschlag() {
     local ziel
     ziel="$(digests_mit_status vorherig | head -n1)"
     if neu_geschrieben; then
-      fehler "Das neue Bild hat bereits Daten geschrieben — ein Rücksprung könnte sie verlieren oder falsch lesen. R0."
+      fehler "Das neue Bild hat bereits Daten geschrieben (data/ oder zustand/) — ein Rücksprung könnte sie verlieren oder falsch lesen. R0."
       protokoll "ruecksprung verweigert: neues Bild hat geschrieben"
     elif [[ -n "$ziel" && "$ziel" != "$digest" ]] && ! gesperrt_grund "$ziel" >/dev/null; then
       hinweis "Rücksprung auf vorherig $ziel (--bei-fehler=ruecksprung)"

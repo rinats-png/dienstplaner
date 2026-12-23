@@ -15,9 +15,9 @@
 #  Sicherung an der Sperre scheitern; der Job verweigert ein Repository, das
 #  in der Konfiguration der Ablage steht), eigene Sperre, eigene Statusdatei.
 #  restic >= 0.16.0 (für --retry-lock). Gesichert werden
-#  NUR die beiden Widerrufbücher aus dem Zustandsverzeichnis —
-#  zugang-widerrufe.json (E-M6) und konto-widerrufe.json (BE-1/BE-2) —,
-#  nie die Schlüsselepoche (ENTSCHEIDUNG-BE1-BE3.md §3.3, Fußnote 1).
+#  NUR die Widerrufbücher und das Löschbuch aus dem Zustandsverzeichnis —
+#  zugang-widerrufe.json (E-M6), konto-widerrufe.json (BE-1/BE-2) und
+#  loeschungen.json (S-4, Löschbuch) —, nie die Schlüsselepoche (ENTSCHEIDUNG-BE1-BE3.md §3.3, Fußnote 1).
 #  Die Bücher enthalten nur HMAC-Kennungen und ein Siegel, keine Namen,
 #  keine Codes, keine Prüfwerte.
 #

@@ -28,7 +28,7 @@
 // zeit-ok: echte Serverprozesse und der Job laufen auf der echten Uhr (Status, Sitzungen); die Schwellen der Alterswarnung prüft Abschnitt 8 mit fester Uhr.
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
-import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { createServer } from "node:net";
 import { createHash, randomBytes } from "node:crypto";
@@ -417,6 +417,26 @@ describe.skipIf(!BASH)("BE-3: eigener Sicherungsjob (Stub-restic, lokales Reposi
     const rf = probe([], { STUB_RESTIC_FEHLER: "check", STUB_RESTIC_FEHLERCODE: "3" });
     expect(rf.code, rf.aus).toBe(4);
     expect(JSON.parse(await readFile(PROBE_STATUS(), "utf8"))).toMatchObject({ ergebnis: "fehler", schritt: "restic-check", code: 4 });
+    /* Fehlende oder geleerte Job-Stufe darf nie still als „bytegleich“ durchgehen (fail-closed). */
+    const stufeVerz = path.join(STATUSV, "widerrufbuch", "stufe");
+    const stufeBak = path.join(STATUSV, "widerrufbuch", "stufe.bak");
+    await rename(stufeVerz, stufeBak);
+    try {
+      await mkdir(stufeVerz, { recursive: true, mode: 0o700 });
+      const rLeer = probe();
+      expect(rLeer.code, rLeer.aus).toBe(1);
+      expect(rLeer.aus).toMatch(/zugang-widerrufe\.json liegt im neuesten Snapshot, fehlt aber in der Stufe des letzten Jobs/);
+      expect(rLeer.aus).not.toMatch(/bytegleich mit der Stufe/);
+      /* Nur ein Buch in der Stufe, obwohl der Snapshot mehrere trägt → ebenfalls Exit 1. */
+      await copyFile(path.join(stufeBak, "zugang-widerrufe.json"), path.join(stufeVerz, "zugang-widerrufe.json"));
+      const rTeil = probe();
+      expect(rTeil.code, rTeil.aus).toBe(1);
+      expect(rTeil.aus).toMatch(/konto-widerrufe\.json liegt im neuesten Snapshot, fehlt aber in der Stufe des letzten Jobs/);
+      expect(rTeil.aus).not.toMatch(/bytegleich mit der Stufe/);
+    } finally {
+      await rm(stufeVerz, { recursive: true, force: true });
+      await rename(stufeBak, stufeVerz);
+    }
   }, LIMIT);
 
   it("W51 (Z10-Nachweis): Job und Probe tragen dasselbe Repository (Prüfsumme, nicht der Wert); zusammen stimmig", async () => {
