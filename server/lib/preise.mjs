@@ -879,9 +879,9 @@ export function tarifwechselAngabenFehler(r, heute) {
 
 /**
  * Tarifwechsel eines gespeicherten Vertrags. Rein; Datum und wer kommen vom Server.
- * Aufrufer (`server/funktionen/daten.mjs`, `server/lib/selbstbuchung.mjs:176`) müssen den zweiten Faktor vorab prüfen
- * und dürfen `zweiterFaktor` nicht auf `false` setzen (N01, fail-closed; Default `true` erst nach Anpassung beider
- * Aufrufer entfernen).
+ * Aufrufer (`POST /api/tarifwechsel` in `server/funktionen/daten.mjs`, `buchungRechnen` in `server/lib/selbstbuchung.mjs`)
+ * müssen den zweiten Faktor vorab prüfen und dürfen `zweiterFaktor` nicht auf `false` setzen (N01, fail-closed; Default
+ * `true` erst nach Anpassung beider Aufrufer entfernen).
  * @param {any} m gespeicherter Betrieb @param {any} r Angaben { zu, zustimmung, ab? }
  * @param {{ heute: string, von: string, zweiterFaktor?: boolean }} k
  * @returns {{ ok: false, status: number, code: string, grund: string } | { ok: true, felder: { tarif: string, tarifVerlauf: any[] }, eintrag: any }}
