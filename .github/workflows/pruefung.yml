@@ -610,6 +610,8 @@ jobs:
         run: npm run pruefung:w17a-cr-niedrig-doku
       - name: W20 Defensive Integrity (NIGHT-E2/D2)
         run: npm run pruefung:w20-defensive-integrity
+      - name: QA-Abnahme-Matrix-Lücken (Abschnitt 10)
+        run: npm run pruefung:qa-abnahme-luecken
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail
