@@ -36,7 +36,7 @@ const nameGueltig = (x) => typeof x === "string" && x.trim() !== "" && x.length 
   && [...x].every((c) => c.charCodeAt(0) >= 32 && c.charCodeAt(0) !== 127 && c !== "<" && c !== ">");
 
 /** Zustimmung gültig: Name, echtes Kalenderdatum, nicht später als der Monat, für den sie gilt. */
-const zustimmungGueltig = (z, monat) => istObjekt(z) && nameGueltig(z.von) && datumGueltig(z.datum) && z.datum.slice(0, 7) <= monat;
+export const zustimmungGueltig = (z, monat) => istObjekt(z) && nameGueltig(z.von) && datumGueltig(z.datum) && z.datum.slice(0, 7) <= monat;
 
 /** Die rohe Buchung eines Betriebs (oder null). */
 export const intelligenceBuchung = (m) => {

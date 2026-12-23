@@ -346,6 +346,92 @@ describe("W-GB3: fachlogik.preis() <-> monatsRechnung() <-> preisRechnen() Parit
       .toThrow(/Intelligence-Tarif/);
     expect(() => monatsRechnung(mOhneIntel, MONAT, HEUTE, { creditNachbuchungen: [{ id: "nach_500", menge: 1 }] }))
       .toThrow(/Intelligence-Tarif/);
+
+    // P2: explizite optionen.creditNachbuchungen mit ungültiger Zustimmung werden fail-closed verworfen
+    const mMitIntel = betrieb({ tarif: "basis", preisgestaltung: { intelligence: { tarif: "assist", ab: "2027-03", zustimmung: ZU } } });
+    const badNb = [{ id: "nach_500", menge: 2, zustimmung: { von: "", datum: "2027-03-01" } }];
+    expect(preis(dbMit(mMitIntel), mMitIntel, MONAT, { creditNachbuchungen: badNb }).gesamt).toBe(89 + 19);
+    expect(monatsRechnung(mMitIntel, MONAT, HEUTE, { creditNachbuchungen: badNb }).gesamt).toBe(89 + 19);
+
+    // P2: einmalig mit monat: "" oder Array wird verworfen (nicht "jeden Monat")
+    const mBadEinmal = betrieb({
+      tarif: "basis",
+      preisgestaltung: {
+        einmalig: [
+          { art: "services", id: "leer", text: "Leerer Monat", betrag: 50, monat: "" },
+          ["ungueltig"],
+        ],
+      },
+    });
+    expect(preis(dbMit(mBadEinmal), mBadEinmal, MONAT).gesamt).toBe(89);
+    expect(monatsRechnung(mBadEinmal, MONAT, HEUTE).gesamt).toBe(89);
+
+    // P3: nicht-Objekt kundenOverride (z. B. Array/String) wird in monatsRechnung sicher verworfen
+    expect(monatsRechnung(mOhneIntel, MONAT, HEUTE, { kundenOverride: /** @type {any} */ ([{ festpreis: 1 }]) }).gesamt).toBe(89);
+    expect(monatsRechnung(mOhneIntel, MONAT, HEUTE, { kundenOverride: /** @type {any} */ ("ungueltig") }).gesamt).toBe(89);
+  });
+
+  it("Review P1-Fixes: kostenlosesKonto/freimonat ohne negative Zeile, regulaerTestD07 & rabattBetrag bei anteil < 1 + einmalig", () => {
+    // P1-1: kostenlosesKonto / freimonatAngewendet erzeugt keine negative Ausgleichszeile
+    const mFrei = betrieb({
+      tarif: "basis",
+      preisgestaltung: {
+        intelligence: { tarif: "assist", ab: "2027-03", zustimmung: ZU },
+        einmalig: [{ art: "einrichtung", id: "setup", text: "Einrichtung", betrag: 199, monat: "2027-03" }],
+      },
+    });
+    for (const [label, opts] of [
+      ["kostenlosesKonto", { kundenOverride: { kostenlosesKonto: true } }],
+      ["freimonatAngewendet", { kundenOverride: { freimonate: 1 }, vertragsmonat: 1 }],
+    ]) {
+      const rgFrei = baueRechnung(dbMit(mFrei), mFrei, MONAT, opts);
+      expect(preis(dbMit(mFrei), mFrei, MONAT, opts).gesamt, label).toBe(0);
+      expect(monatsRechnung(mFrei, MONAT, HEUTE, opts).gesamt, label).toBe(0);
+      expect(rgFrei.netto, label).toBe(0);
+      expect(rgFrei.brutto, label).toBe(0);
+      expect(rgFrei.steuer, label).toBe(0);
+      expect(positionSummenCent(rgFrei), label).toBe(0);
+      for (const pos of rgFrei.positionen) {
+        expect(pos.betrag, `${label}: ${pos.text}`).not.toMatch(/−|-/);
+      }
+    }
+
+    // P1-2: regulaerTestD07 schließt kunden_override aus und kürzt einmalig nicht mit p.anteil
+    const mTest = betrieb({
+      tarif: "basis",
+      seit: "2027-03-17", // 15/31 Tage
+      preisgestaltung: {
+        addons: ["branding"],
+        einmalig: [{ art: "einrichtung", id: "setup", text: "Einrichtung", betrag: 199, monat: "2027-03" }],
+      },
+      extra: { status: "test" },
+    });
+    const rgTest = baueRechnung(dbMit(mTest), mTest, MONAT);
+    // Grund 0 + Branding 49 * 15/31 (23.71) + Setup 199.00 (ungekürzt) = 222.71 €
+    expect(rgTest.netto).toBe(222.71);
+    expect(positionSummenCent(rgTest)).toBe(22271);
+
+    const rgTestOv = baueRechnung(dbMit(mTest), mTest, MONAT, { kundenOverride: { festpreis: 77 } });
+    // Override 77 * 15/31 (37.26) + Setup 199.00 (ungekürzt) = 236.26 €
+    expect(rgTestOv.netto).toBe(236.26);
+    expect(positionSummenCent(rgTestOv)).toBe(23626);
+
+    // P1-3: rabattBetrag bei anteil < 1 + einmalig ist konsistent (> 0 bei −10 %-Zeile)
+    const mRabattAnteil = betrieb({
+      tarif: "basis",
+      seit: "2027-03-17", // 15/31 Tage
+      preisgestaltung: {
+        jahresvorauszahlung: { ab: "2027-01-01" },
+        addons: ["branding"],
+        einmalig: [{ art: "einrichtung", id: "setup", text: "Einrichtung", betrag: 199, monat: "2027-03" }],
+      },
+    });
+    const rgRabatt = baueRechnung(dbMit(mRabattAnteil), mRabattAnteil, MONAT);
+    // Laufend vor Rabatt: 138 * 15/31 = 66.77; nach 10 %: 124.20 * 15/31 = 60.10; Setup: 199.00
+    // netto = 259.10, zwischen = 265.77, rabattBetrag = 6.67
+    expect(rgRabatt.netto).toBe(259.1);
+    expect(rgRabatt.rabattBetrag).toBe(6.67);
+    expect(rgRabatt.rabattText).toBe("Jahresvorauszahlung");
   });
 });
 
