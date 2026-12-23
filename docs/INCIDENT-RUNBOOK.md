@@ -1,8 +1,10 @@
 # Incident-Runbook
 
-Stand 2026-11-03 (WP-41). Je Symptom: **Erkennen → Sofortmaßnahme → Diagnose (zuerst nur lesend) → Behebung →
+Stand 2026-11-03 (WP-41) · Nachtrag 2026-12-23 (`D-14` / `D-23` / `D-24`). Je Symptom: **Erkennen → Sofortmaßnahme → Diagnose (zuerst nur lesend) → Behebung →
 Nachbereitung**. Befehle gelten im Verzeichnis der Anwendung auf dem VPS als Benutzer `admin`, ohne sudo. Keine
 Adressen, keine Zugangsdaten in diesem Dokument.
+
+> **Stand-Nachtrag 2026-12-23 (`D-14` & Betriebs-Runbooks):** Für externe Überwachung und kostenfreie Alarmierung (`0 €`, `0` PII: IONOS-Server-Monitoring, UptimeRobot Free / HetrixTools Free, Healthchecks.io Free, `CENTRIC_ALARM_WEBHOOK`, IONOS-SMTP-Sicherungsalarm — Resend in Produktion nicht eingesetzt) siehe [BETRIEB-UEBERWACHUNG.md](BETRIEB-UEBERWACHUNG.md), [BETRIEB-ALARMIERUNG.md](BETRIEB-ALARMIERUNG.md) und [BETRIEB-SICHERUNGSALARM.md](BETRIEB-SICHERUNGSALARM.md). Die noch ausstehenden Host-Wartungsschritte (`BE-05` Option A, `BE-3`, Kombi-Probe `P27-E5`, `P0-E1`) und die gebündelte Betreibersitzung stehen in [D23-BE05-WARTUNGSPLAN-RUNBOOK.md](betrieb/D23-BE05-WARTUNGSPLAN-RUNBOOK.md) und [D24-BETREIBERSITZUNG-TESTPLAN.md](betrieb/D24-BETREIBERSITZUNG-TESTPLAN.md).
 
 Grundregeln:
 
@@ -55,7 +57,7 @@ Die Detailansicht von /gesund ist nur per `docker exec` erreichbar; nach außen 
 
 ## 3. Sicherung zu alt (`sicherung`) oder Alarm der Sicherung außer Haus
 
-- **Erkennen:** Alarm `sicherung` (wenn eingerichtet) oder Totmannschalter der Sicherung.
+- **Erkennen:** Alarm `sicherung` (wenn eingerichtet; Mount `/sicherung-status:ro` in `deploy/compose.yml` bleibt wegen `deploy/haertung-soll.json` auskommentiert — Host-Prüfung über `alarm.sh`, `sicherung-alarm` und Healthchecks.io `ALARM_PING_URL`, sobald eingerichtet) oder Totmannschalter der Sicherung.
 - **Sofort:** nichts löschen; keine Auslieferung, bis eine Sicherung steht.
 - **Diagnose und Behebung:** [BETRIEB-SICHERUNG.md](BETRIEB-SICHERUNG.md) §3 — Feld `schritt` in `status.json` nennt die
   Stelle, die Tabelle dort die Abhilfe.

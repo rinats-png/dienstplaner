@@ -21,10 +21,12 @@ Keine arbeits-, tarif- oder steuerrechtliche Regel wurde erfunden. Wo etwas unkl
 
 | # | Frage | Festgelegtes Verhalten | Test |
 |---|---|---|---|
-| F6a | **Ungeplanter echter 24-h-Einsatz:** Soll es ein ausdrückliches Feld (`ganztag24`) mit Plausibilitätsprüfung geben? | Nicht umgesetzt. Beginn = Ende wird ohne geplanten 24-h-Dienst weiter mit 422 abgewiesen. Arbeitszeitrechtlich (ArbZG-Höchstgrenzen) braucht die Zulässigkeit eine Fachentscheidung. | `wp14c` F6 |
-| F6b | **Fehlstempel ohne Arbeit auf 0 h setzen („verwerfen“)** | Nicht umgesetzt (berührt jede Stelle, die `erfassung` liest). Der Fall bleibt Prüffall (`DAUER_NULL`), blockiert den Abschluss ohne „trotzdem“, wird nie still als 24 h oder 0 h bestätigt. | `wp14c` F6 |
-| F2 | Altdaten mit Pause über der Anwesenheit | Wert bleibt 0 h (vorhandene Prüfung), jetzt aber als Prüffall gekennzeichnet (`zurPruefung`). Ob stattdessen die Planzeit gelten soll, ist offen. | `wp14c` F2 |
+| F6a | **Ungeplanter echter 24-h-Einsatz:** Soll es ein ausdrückliches Feld (`ganztag24`) mit Plausibilitätsprüfung geben? | **Entschieden `29.11.2026` (`E-01`):** keine Sonderfunktion (`ganztag24`) in V4.0, keine pauschale Freigabe. Beginn = Ende wird ohne geplanten 24-h-Dienst weiter mit `422` abgewiesen. Grundsatz: tatsächlich geleistete Arbeit wird nie verloren oder verkürzt; geplant, tatsächlich, Bewertung und Genehmigung bleiben getrennt; arbeitszeitrechtliche Behandlung nach späterer externer Fachbestätigung (nicht für V4.0). | `wp14c` F6 |
+| F6b | **Fehlstempel ohne Arbeit auf 0 h setzen („verwerfen“)** | **Entschieden `29.11.2026` (`E-01`, Option A):** bleibt Prüffall (`DAUER_NULL`), keine Umwandlung in `0 h` (oder `24 h`); Klärung über den Korrekturweg (`wp14c-folgebefunde.test.js`). | `wp14c` F6 |
+| F2 | Altdaten mit Pause über der Anwesenheit | **Entschieden `29.11.2026` (Option A vorläufig):** Wert bleibt `0 h`, aber als Prüffall gekennzeichnet (`zurPruefung`), keine Übernahme der Planzeit als Ist, `0 h` gilt nicht als bestätigt; Klärung über den Korrekturweg. | `wp14c` F2 |
 | F5 | Beginn 22:00 mit Dauer 4:01–4:59 h nicht darstellbar | Unverändert (Datenmodell); die Sperre nennt jetzt die gestempelte Dauer, die Leitung verschiebt den Beginn. | — |
+
+> **Doku-Sync `23.12.2026` (`E-01`, ex `E-WP14C-F6`):** Die Fachfragen `F6a`/`F6b` und `F2` sind durch Betreiberbeschluss vom `29.11.2026` für V4.0 entschieden (`BETREIBERAUFGABEN.md` 3a–3c, `wp14c-nachweis.md`); offen bleibt nur die spätere externe Fachbestätigung für eine eventuelle Nachfolgeversion bei `F6a`. UI-Ist-Stand zu Restpunkt `A3`: `src/ansichten/meineschichten.jsx` zeigt `pauseAnwesenheitFaelle` (`data-hinweis="pause-anwesenheit"`, getestet in `pruefungen/wp14c-nachbesserung.test.js`), während `src/ansichten/personalakte.jsx` weiterhin `pruefHinweis`, `vormonateMitPruefung` und `UngeprueftHinweis` (ohne `pauseAnwesenheitFaelle`) anzeigt.
 
 ## WP-16b
 

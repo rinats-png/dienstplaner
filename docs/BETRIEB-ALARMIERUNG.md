@@ -1,7 +1,7 @@
 # Betrieb: Alarmierung (W227)
 
-Stand 07.12.2026. **Nur Code und Anleitung: nichts ist installiert, kein Konto angelegt, nichts versendet.**
-Ergänzt `docs/BETRIEB-UEBERWACHUNG.md` (/gesund, `CENTRIC_ALARM_WEBHOOK`). `deploy/alarm/alarm.sh` läuft auf dem Host
+Stand 07.12.2026 · D-14-Abgleich 23.12.2026. **Nur Code und Anleitung: nichts ist auf dem VPS installiert, kein externes Monitoring-/Totmann-Konto angelegt.**
+Ergänzt `docs/BETRIEB-UEBERWACHUNG.md` (`/gesund`, `CENTRIC_ALARM_WEBHOOK`, `D-14`-4-Ebenen-Konzept) und `docs/BETRIEB-SICHERUNGSALARM.md` (IONOS-SMTP). `deploy/alarm/alarm.sh` läuft auf dem Host
 (Benutzer `admin`, ohne sudo), unabhängig vom Anwendungscontainer. Benötigt: bash, curl, flock, docker, GNU date/df/stat.
 
 ## 1. Was gemeldet wird
@@ -44,9 +44,11 @@ Außenüberwachung an (nur wenn eingerichtet). Ein umschlossener Befehl läuft u
 Meldung bleibt vorgemerkt und geht beim ersten Lauf mit gültiger Konfiguration hinaus. Nach jeder Änderung einmal
 `alarm.sh pruefen` ausführen.
 
-## 2. Einrichtung (Betreiber)
+## 2. Einrichtung (Betreiber) & `D-14`-Hinweis zu Resend
 
-1. Entscheiden, ob Resend genutzt wird (neuer Auftragsverarbeiter: Vertrag zur Auftragsverarbeitung und Eintrag in `docs/legal/` prüfen).
+> **Produktionsstand & `D-14`-Leitplanke (`23.12.2026`):** In der Produktion ist der E-Mail-Versand über **IONOS-SMTP** (`CENTRIC_MAIL_WEG=smtp`) eingerichtet; **Resend** ist laut `rechtliches/auftragsverarbeitung.md` (Anlage 2) **nicht eingesetzt und nicht genehmigt**. `deploy/alarm/alarm.sh` sendet E-Mail-Meldungen im aktuellen Code ausschließlich an `https://api.resend.com/emails` (und `lebenszeichen()` pingt nur bei `ALARM_SENDEN=ja` ohne Versandfehler). Solange keine gesonderte AVV-/Drittlandprüfung für Resend (`BE-03`) freigegeben ist, darf kein produktiver Resend-Schlüssel eingesetzt werden. Der kostenfreie `0 €`-Pfad nach **`D-14`** nutzt ohne Resend: IONOS-Server-Monitoring + kostenlosen externen Uptime-/Keyword-Monitor + Healthchecks.io Free + in-App `CENTRIC_ALARM_WEBHOOK` (`docs/BETRIEB-UEBERWACHUNG.md`) sowie für Sicherungsalarme den IONOS-SMTP-Weg (`docs/BETRIEB-SICHERUNGSALARM.md`).
+
+1. **Nur falls Resend ausdrücklich freigegeben wird** (sonst Punkte 2, 4, 6 und `ALARM_SENDEN=ja` mit Resend überspringen): Vertrag zur Auftragsverarbeitung, Drittlandgrundlage und Eintrag in `rechtliches/auftragsverarbeitung.md` / `docs/legal/` vorher prüfen (`BE-03`).
 2. Bei Resend Konto anlegen, Absenderdomain bestätigen (DNS-Einträge), API-Schlüssel mit **nur Senderecht** („Sending access“),
    auf diese Domain beschränkt, erzeugen. Eigener Schlüssel, nicht mit der Anwendung geteilt.
 3. Auf dem Server: `mkdir -p -m 700 ~/centric-alarm`; `alarm.sh` (700), `alarm.env.beispiel` als `alarm.env` (600) dorthin.
@@ -55,36 +57,35 @@ Meldung bleibt vorgemerkt und geht beim ersten Lauf mit gültiger Konfiguration 
 5. `ALARM_VON`, `ALARM_AN` eintragen. `~/centric-alarm/alarm.sh pruefen` ausführen: Trockenlauf, zeigt nur, was gemeldet würde.
    Auch der Trockenlauf fragt die öffentliche Adresse `/gesund` ab und liest per `docker inspect`/`docker exec`; er sendet
    weder Mails noch Lebenszeichen. `alarm.env` muss dem Benutzer gehören und Rechte 600 haben, sonst wird sie verworfen.
-6. `ALARM_SENDEN=ja` setzen, `~/centric-alarm/alarm.sh ereignis probe`: genau eine Probemail muss ankommen.
+6. `ALARM_SENDEN=ja` setzen (nur mit freigegebenem Versandweg!), `~/centric-alarm/alarm.sh ereignis probe`: genau eine Probemail muss ankommen.
 7. Zeile aus `deploy/alarm/crontab.beispiel` in `crontab -e` übernehmen.
 8. Sicherung umschließen (in der bestehenden Crontab-Zeile):
-   `/home/admin/centric-alarm/alarm.sh umschliessen sicherung -- /home/admin/centric-sicherung/sicherung-ausser-haus.sh`
+   `~/centric-alarm/alarm.sh umschliessen sicherung -- ~/centric-sicherung/sicherung-ausser-haus.sh`
 9. Auslieferung umschließen: im Aufruf bzw. Forced Command vor `deploy.sh` setzen:
-   `/home/admin/centric-alarm/alarm.sh umschliessen deploy -- <bisheriger Pfad>/deploy.sh --ssh`.
+   `~/centric-alarm/alarm.sh umschliessen deploy -- <bisheriger Pfad>/deploy.sh --ssh`.
    Rückgabewert und Ausgabe bleiben unverändert. Änderung am Forced Command nur mit zweiter offener Sitzung.
 10. Externe Überwachung einrichten (3) und `ALARM_LEBENSZEICHEN_URL` eintragen (Takt 5 min, Karenz 15 min).
 
 Bei Schritt 8 kann ein Fehlschlag zwei Meldungen erzeugen (`sicherung-fehlgeschlagen` und `sicherung-letzter-lauf`). Das ist
 gewollt: Der Umschlag erfasst auch Abbrüche, bevor eine Statusdatei geschrieben wird.
 
-## 3. Externe Überwachung (unabhängig vom VPS)
+## 3. Externe Überwachung (unabhängig vom VPS, `D-14`-Abgleich `23.12.2026`)
 
-Zwei Dinge werden gebraucht: **Erreichbarkeit** (Abfrage von `https://app.centric-dienstplanung.de/gesund` von außen) und
-**Dead-man-Schalter** (Alarm, wenn das Lebenszeichen ausbleibt). Die Benachrichtigung läuft über den Dienst selbst, nicht über Resend.
+Zwei Dinge werden gebraucht: **Erreichbarkeit** (Abfrage von `https://centric-dienstplanung.de/`, `https://app.centric-dienstplanung.de/` und `https://app.centric-dienstplanung.de/gesund` inkl. Keyword `"status":"ok"` von außen) und
+**Dead-man-Schalter** (Alarm, wenn das Lebenszeichen ausbleibt). Die Benachrichtigung läuft über den Dienst selbst, nicht über Resend — **wichtig:** als Alarm-Empfängeradresse nicht ausschließlich ein Postfach auf derselben IONOS-Domain hinterlegen, falls die IONOS-Mailinfrastruktur selbst ausfällt.
 
-Angaben von den Preisseiten der Anbieter, abgerufen am 07.12.2026 als automatische Zusammenfassung; Nutzungsbedingungen
-**nicht** gelesen. Vor der Wahl selbst prüfen.
+Angaben von den Preisseiten der Anbieter (erstabgerufen 07.12.2026, gegengeprüft `22.12.2026` für `D-14`; vollständige Nutzungsbedingungen vor Kontoanlage prüfen, `0` Kundendaten / `0` Beschäftigtendaten übermitteln):
 
-| Dienst (kostenfreie Stufe) | Erreichbarkeit | Lebenszeichen | Gewerbliche Nutzung |
+| Dienst (kostenfreie Stufe) | Erreichbarkeit | Lebenszeichen | Gewerbliche Nutzung / Besonderheiten |
 |---|---|---|---|
-| UptimeRobot ([Preise](https://uptimerobot.com/pricing/)) | 50 Monitore, 5 min, Schlüsselwort, E-Mail | für die freie Stufe nicht erkennbar | laut Seite auch für gewerbliche Projekte; Bedingungen ungeprüft |
-| Healthchecks.io ([Preise](https://healthchecks.io/pricing/)) | nein (nur Eingang von Pings; ungeprüft) | 20 Prüfungen, 0 USD | keine Einschränkung auf der Preisseite; ungeprüft |
-| Better Stack ([Preise](https://betterstack.com/pricing)) | 10 Monitore, ab 30 s | 10 | Seite nennt „Free for personal use“: für CENTRIC voraussichtlich ungeeignet |
+| UptimeRobot ([Preise](https://uptimerobot.com/pricing/)) | 50 Monitore, 5 min, Schlüsselwort, E-Mail | nicht über diesen Weg | laut Preisseite auch für gewerbliche Projekte zulässig (`D-14`-Primärempfehlung) |
+| HetrixTools ([Preise](https://hetrixtools.com/pricing/)) | 15 Monitore, 1 min, Schlüsselwort, integrierter SSL-/TLS-Ablaufcheck | nicht über diesen Weg | kostenfreie Stufe; Hinweis: Login mindestens alle `90 Tage` nötig, sonst Pausierung |
+| Healthchecks.io ([Preise](https://healthchecks.io/pricing/)) | nein (nur Eingang anonymer Pings) | 20 Prüfungen, 0 USD (`ALARM_LEBENSZEICHEN_URL`, `ALARM_PING_URL`, `PROBE_PING_URL`, `widerrufbuch-sicherung.sh`) | keine Einschränkung auf der Preisseite (`D-14`-Totmannschalter) |
+| Better Stack ([Preise](https://betterstack.com/pricing)) | 10 Monitore, ab 30 s | 10 | Seite nennt „Free for personal use“: für CENTRIC **nicht** empfohlen |
 
-Resend, freie Stufe ([Preise](https://resend.com/pricing)): 100 Mails je Tag, 3000 je Monat, 3 Domains.
+Resend, freie Stufe ([Preise](https://resend.com/pricing)): 100 Mails je Tag, 3000 je Monat, 3 Domains — in Produktion nicht eingesetzt und nicht in Anlage 2 genehmigt (siehe Abschnitt 2).
 
-Vorschlag: UptimeRobot für die Erreichbarkeit, Healthchecks.io für das Lebenszeichen. Die Wahl, Konten und Datenschutzprüfung
-sind Entscheidungen des Betreibers.
+`D-14`-Empfehlung (`0 €` laufende Zusatzkosten): **UptimeRobot Free** (oder ergänzend **HetrixTools Free** für `1-min`-Takt und TLS-Ablaufcheck) für die Erreichbarkeit, **Healthchecks.io Free** für alle Totmann-Pings und **IONOS-Server-Monitoring** für die Host-Ebene. Auswahl, Konten, Datenschutzprüfung (`BE-03`, rein technische `0-PII`-Meldungen) und spätere Umschreibung auf die gegründete Gesellschaft (`D-13`) liegen beim Betreiber.
 
 ## 4. Grenzen und Lücken
 

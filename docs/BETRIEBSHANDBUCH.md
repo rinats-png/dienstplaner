@@ -9,7 +9,12 @@ verlinkte Dokument. Es enthält keine Adressen, Zugangsdaten, Codes oder Schlüs
 | Auslieferung von Hand, Umgebung, erste Einrichtung | [BEREITSTELLUNG.md](../BEREITSTELLUNG.md) |
 | Auslieferung automatisiert (deploy.sh, Freigabe) | [DEPLOY-AUTOMATISIERUNG.md](DEPLOY-AUTOMATISIERUNG.md) |
 | Sicherung außer Haus, Probe-Restore, Ernstfall | [BETRIEB-SICHERUNG.md](BETRIEB-SICHERUNG.md) |
-| Überwachung, /gesund, Alarm | [BETRIEB-UEBERWACHUNG.md](BETRIEB-UEBERWACHUNG.md) |
+| Überwachung, /gesund, Alarm (`D-14`) | [BETRIEB-UEBERWACHUNG.md](BETRIEB-UEBERWACHUNG.md) |
+| Host-Alarmierung (`alarm.sh`), externe Dienste (`D-14`) | [BETRIEB-ALARMIERUNG.md](BETRIEB-ALARMIERUNG.md) |
+| Sicherungsalarm (`sicherung-alarm.mjs`, IONOS-SMTP) | [BETRIEB-SICHERUNGSALARM.md](BETRIEB-SICHERUNGSALARM.md) |
+| Wartungsplan Option A (`D-23` / `BE-05`, `P0-E1`, `BE-3`, Kombi-Probe) | [D23-BE05-WARTUNGSPLAN-RUNBOOK.md](betrieb/D23-BE05-WARTUNGSPLAN-RUNBOOK.md) |
+| Gebündelte Betreibersitzung & Mail-/Push-Prüfplan (`D-24`) | [D24-BETREIBERSITZUNG-TESTPLAN.md](betrieb/D24-BETREIBERSITZUNG-TESTPLAN.md) |
+| P4-Betriebsmaßnahmen (Vorprüfung `erstleitung-streng`, Anker, A32) | [P4-BETRIEBSMASSNAHMEN-2026-12-19.md](betrieb/P4-BETRIEBSMASSNAHMEN-2026-12-19.md) |
 | Störungen Schritt für Schritt | [INCIDENT-RUNBOOK.md](INCIDENT-RUNBOOK.md) |
 | Welcher Wiederherstellungsweg wann | [RESTORE-ANLEITUNG.md](RESTORE-ANLEITUNG.md) |
 | Sicherheitsmaßnahmen und Restrisiken | [SICHERHEIT.md](../SICHERHEIT.md) |
