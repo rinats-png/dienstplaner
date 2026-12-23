@@ -170,7 +170,10 @@ export async function widerrufbuchLaden() {
   if (buch) return buch;
   try {
     const roh = JSON.parse(await readFile(zielPfad(), "utf8"));
-    buch = new Set(Array.isArray(roh && roh.eintraege) ? roh.eintraege.filter((x) => typeof x === "string") : []);
+    if (!roh || typeof roh !== "object" || Array.isArray(roh) || !Array.isArray(roh.eintraege)
+      || !roh.eintraege.every((x) => typeof x === "string"))
+      throw new Error("Widerrufbuch beschädigt");
+    buch = new Set(roh.eintraege);
     generation = typeof roh.generation === "string" && /^g-[0-9a-f]{16}$/.test(roh.generation) ? roh.generation : null;
     angelegt = typeof roh.angelegt === "string" ? roh.angelegt : null;
     buchFehler = false;
