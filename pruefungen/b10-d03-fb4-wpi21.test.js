@@ -10,7 +10,7 @@
         ausfallvorschlag.mjs (Bereitschaft, Standortwechsel/Springerpool,
         Teilung, Verschiebung, Mehrarbeit) + RB-5/Datenschutz/Grenzen/UI.
      3. WP-I21: Gold-Testsätze, Schattenbetrieb mit Mock-Adapter (attrappe.mjs)
-        und fail-closed Regression-Gate (werkzeug/intelligence-regression-gate.mjs),
+        und fail-closed Regression-Gate (pruefungen/intelligence-regression-gate.mjs),
         inkl. apiBudget: null und 0 bezahlter Aufrufe.
    ========================================================================== */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -40,7 +40,7 @@ import {
   schattenlaufAusfuehren,
   metrikenBerechnen,
   regressionGateBewerten,
-} from "../werkzeug/intelligence-regression-gate.mjs";
+} from "./intelligence-regression-gate.mjs";
 import {
   VERSIONEN,
   ZR,

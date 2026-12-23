@@ -372,7 +372,7 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
   `bestandLesenStreng` (→ `bestandLesenAuswahlStreng`), `bestandSchreiben` (→ `teileSchreiben` mit Parität),
   `erstleitungRegimeVermerken`, `platzhalterPersonen`, `sicherungAnlegen` (nur Stufe 1), `unveraenderteScherben`
   (auf die Auswahl beschränkt), `istNachfolger`, `schreibvorgangMerken` (Vermerk im Arbeitsspeicher, `put-vermerk.mjs`);
-  seit C2 `teilwegAuswahl`, `bestandLesenAuswahlStreng`, `teilwegTeile` und `teileSchreiben` (mit Parität); `bestandKernLesenStreng` (nur Betreiber-Vollweg bei geänderter Pilotnummer: liest fremde Raumkerne `kern:*` zur globalen Eindeutigkeitsprüfung, nie auf Teil-PUT).
+  seit C2 `teilwegAuswahl`, `bestandLesenAuswahlStreng`, `teilwegTeile` und `teileSchreiben` (mit Parität); `pilotNummernGlobalPruefen` (Helfer in `daten.mjs`, Klasse `A`, kapselt `bestandKernLesenStreng` + `pilotNummernDoppeltGlobal` auf fremden Raumkernen `kern:*` ausschließlich auf Betreiber-Vollweg bei geänderter Pilotnummer, nie auf Teil-PUT).
 - **K, nur Kern** (bleibt ganz): `archivAngleichen`, `archivFehler`, `archivGeaendert`, `aufgabenOhnePlatzhalter`,
   `austrittFehler`, `letzteLeitungFehler`, `austrittProtokollZeilen`, `bestandDienstartOrtFehler`, `bestandEinsatzortAmFehler` (ISSUE:12: prüft tages-/dienstbezogene Einsatzorte `einsatzortAm` auf dem Mandantenkern), `bestandFachkraftquoteFehler` (seit 17.12.2026: Mindestanteil Fachkräfte je Dienstart, 0 bis 100 %, `fachkraftquote.mjs`), `bestandKontoregelnFehler` (seit 17.12.2026: Kontogrenzen warn/hart, `kontogrenzen.mjs`), `bestandGrenzenFehler`,
   `bestandKleingruppeFehler`, `bestandRufmerkerFehler`, `bestandRuhezeitFehler`, `bestandStandorteFehler`,
@@ -382,7 +382,7 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
   `jugendschutzProtokollZeilen`, `kiSteuerungProtokollZeilen`, `kontobeginnProtokollZeilen`,
   `krankBenachrichtigungZeilen`, `krankProtokollZeilen`, `modellKuerzungFehlerBestand`, `modelleMitDienstartBetrieb`,
   `modulProtokollZeilen`, `neueBetriebsKennungen`, `personalnummerFristNeu`, `personalnummerKonflikt`,
-  `personalnummerVerlaufVoll`, `paketKuendigungenFehler` (W26-CANCEL: prüft `preisgestaltung.paketKuendigungen` auf dem Mandantenkern), `pilotNummernDoppeltGlobal` (W-C09-UI-2FA: prüft `preisgestaltung.pilotrabatt.nummer` raumübergreifend nur auf Mandantenkernen), `rechnungenPruefen`, `schichtzuordnungProtokollZeilen`, `startsaldoEintragProtokollZeilen` (nur Protokollzeilen aus
+  `personalnummerVerlaufVoll`, `paketKuendigungenFehler` (W26-CANCEL: prüft `preisgestaltung.paketKuendigungen` auf dem Mandantenkern), `rechnungenPruefen`, `schichtzuordnungProtokollZeilen`, `startsaldoEintragProtokollZeilen` (nur Protokollzeilen aus
   `personen[].startsaldo`, schreibt nichts in den Bestand), `startsaldoProtokollZeilen`,
   `uebertragProtokollZeilen`, `vertretungArtProtokollZeilen`, `kontobuchungProtokollZeilen`,
   `kiSteuerungNurEntfernt`, `listeNurEntfernt`, `tarifZugriffListePruefen` (M22 W4+W5: reine Kern-/Tarifprüfungen).
