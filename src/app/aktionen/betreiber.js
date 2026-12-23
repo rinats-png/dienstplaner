@@ -17,6 +17,7 @@ import {
 } from "../../../server/lib/rabatt-abrechnung.mjs";
 import { eur } from "../../lib/format.js";
 import { tagGueltig, paketKuendigung, paketGekuendigtZum, folgemonatsanfang } from "../../../server/lib/paketstand.mjs";
+import { istHistorischePreisversion } from "../../../server/lib/preise.mjs";
 import { lade } from "../../lib/download.js";
 import { eingabeDialog, mitBestaetigung, mitEingabe } from "../../ui/rueckfrage.jsx";
 
@@ -24,14 +25,24 @@ import { eingabeDialog, mitBestaetigung, mitEingabe } from "../../ui/rueckfrage.
 const loeschtGerade = new Set();
 const rechnungLaeuft = new Set();
 
+const PILOT_D07_FREI_RECHNUNGSARTEN = new Set(["grundtarif", "planer", "betriebsleiter", "standort", "paket", "intelligence"]);
+
 function vorschauRumpfFuer(s, m, monat) {
   const p = preisAnteilig(s, m, monat);
   const g = p.gestaltung || {};
   const sonderpreis = g.herkunft === "sonderpreis" ? gestaltung(m).sonderpreis : null;
+  /* § 11 D-07: Pilotfreie Posten (ab 2026-12-21) nicht in die Server-Rabattvorschau geben, damit
+     extRabatt.endsummeEuro centgenau zu baueRechnung() und server/lib/rechnungsausgang.mjs passt. */
+  const pilotD07 = !istHistorischePreisversion(p.preisversion) && Boolean(p.pilot);
+  const pilotTarif = pilotD07 && g.herkunft !== "sonderpreis" && g.herkunft !== "kunden_override";
+  const postenRoh = postenAusPreisRechnung(p.rechnung, { anteil: p.anteil, sonderpreis });
+  const posten = pilotD07
+    ? postenRoh.filter((z) => !z || (z.art !== "intelligence" && (!pilotTarif || !PILOT_D07_FREI_RECHNUNGSARTEN.has(z.art))))
+    : postenRoh;
   return {
     mandantId: m.id,
     abrechnungsMonat: monat,
-    posten: postenAusPreisRechnung(p.rechnung, { anteil: p.anteil, sonderpreis }),
+    posten,
     basisKonditionen: basisKonditionenAusPreis(p, monat),
     abgeschlosseneMonate: abgeschlosseneMonateFuerMandant(s.rechnungen, m.id),
   };

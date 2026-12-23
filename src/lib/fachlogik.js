@@ -20,7 +20,7 @@ import { vergebbareRollen, RANG as ROLLEN_RANG } from "../../server/lib/rollenve
 import { orgSchluessel, orgAnzeigeName, orgNameMerken, orgAnlegen } from "../../server/lib/import/org.mjs";
 import { VERSION as BESTAND_VERSION } from "../migration.js";
 import { STUFEN, stufenFuer as tarifstufenFuer } from "../stufen.js";
-import { preisversion, preisversionImMonat, tarifImMonat, tarifVon, preisRechnen, rabattEingaben, inklusivPaketeVon, istHistorischePreisversion } from "../../server/lib/preise.mjs";
+import { preisversion, preisversionImMonat, tarifImMonat, tarifVon, preisRechnen, rabattEingaben, inklusivPaketeVon, istHistorischePreisversion, rabattfaehig } from "../../server/lib/preise.mjs";
 import { abrechnungsStichtag, planerEingabenFuerTarif, planerZugaengeZaehlen } from "../../server/lib/planer-zaehlung.mjs";
 import { intelligenceRechnungsEingaben, zustimmungGueltig } from "../../server/lib/intelligence-buchung.mjs";
 import { eingefrorenerMonat, eingefrorenerTag, abschlussLuecke, freezeStatus, feiertagFuer, zuschlagTagNachGrundlage, zuschlagHerkunftLeer, zuschlagStand, eingefrorenerBetrieb, eingefrorenFuerPerson, datevAusFreeze, datevHinweise, abschlussLuecken, abschlussLueckeText,
@@ -1535,19 +1535,32 @@ Die Abrechnung erfolgt nach vergebenen Zugängen zum Stichtag der Rechnungsstell
 </body></html>`;
 }
 
+const PILOT_D07_FREI_ARTEN = new Set(["grund", "planer", "betriebsleiter", "standort", "paket", "intelligence"]);
+const REGULAER_D07_FREI_ARTEN = new Set(["grund"]);
+
 /** Rechnungszeilen der gebuchten Intelligence-Tarife, Zusatzcredits und Nachbuchungen aus der Preisquelle (nie rabattfähig). */
-function intelligencePositionen(p) {
+function intelligencePositionen(p, pilotD07 = false) {
   return (p.rechnung ? p.rechnung.posten : [])
     .filter((y) => y.art === "intelligence" || y.art === "creditZusatzpaket" || y.art === "creditNachbuchung")
-    .map((x) => ({
-      text: x.art === "intelligence"
-        ? x.text
-        : (x.art === "creditNachbuchung"
-          ? (x.text || `KI-Nachbuchung (${zahl(x.credits)} Credits)`)
-          : `Zusatzcredits (${zahl(x.credits)} Credits)`),
-      menge: x.menge ? `${zahl(x.menge)}×` : "", einzel: eur(x.einzel ?? x.betrag),
-      betrag: eur(Math.round(x.betrag * p.anteil * 100) / 100),
-    }));
+    .map((x) => {
+      if (pilotD07 && x.art === "intelligence") {
+        return {
+          text: `${x.text} (Pilotfreiphase)`,
+          menge: x.menge ? `${zahl(x.menge)}×` : "",
+          einzel: eur(0),
+          betrag: eur(0),
+        };
+      }
+      return {
+        text: x.art === "intelligence"
+          ? x.text
+          : (x.art === "creditNachbuchung"
+            ? (x.text || `KI-Nachbuchung (${zahl(x.credits)} Credits)`)
+            : `Zusatzcredits (${zahl(x.credits)} Credits)`),
+        menge: x.menge ? `${zahl(x.menge)}×` : "", einzel: eur(x.einzel ?? x.betrag),
+        betrag: eur(Math.round(x.betrag * p.anteil * 100) / 100),
+      };
+    });
 }
 
 /** Rechnungszeilen für Einmal- und Sonderleistungen (einrichtung, migration, services, sonderposition). */
@@ -1592,25 +1605,53 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
     ? optionen.rabattErgebnis
     : null;
   const sonderKonfig = g.herkunft === "sonderpreis" ? gestaltung(m).sonderpreis : null;
-  /* § 11 D-07: In der regulären Testphase (ab 2026-12-21, ohne Pilot) berechnet baueRechnung keinen Grundtarif —
-     synchron zur Serverprüfung in server/lib/rechnungsausgang.mjs. Ein aktiver Kunden-Override hat Vorrang. */
-  const regulaerTestD07 = g.herkunft !== "sonderpreis" && g.herkunft !== "kunden_override"
-    && !extRabatt && !istHistorischePreisversion(p.preisversion)
+  /* § 11 D-07: Für nicht-historische Preisversionen (ab 2026-12-21) synchron zur Serverprüfung in
+     server/lib/rechnungsausgang.mjs:
+     - Im Pilotzeitraum (p.pilot = pilotImZeitraum(m, `${monatISO}-01`)) werden Grundtarif, Zusatzplaner,
+       Zusatzbetriebsleiter, Zusatzstandorte, Pakete und Intelligence-Tarif auf 0,00 € gesetzt (Intelligence
+       auch bei sonderpreis/kunden_override; Tarifzeilen auch bei extRabatt). Separate Posten (addon, support,
+       creditZusatzpaket, creditNachbuchung, einrichtung, migration, services, sonderposition) bleiben unberührt.
+     - In der regulären Testphase (ohne Pilot) entfällt nur der Grundtarif; ein aktiver Kunden-Override hat Vorrang. */
+  const istHistorisch = istHistorischePreisversion(p.preisversion);
+  const pilotD07 = !istHistorisch && Boolean(p.pilot);
+  const istSonderOderOverride = g.herkunft === "sonderpreis" || g.herkunft === "kunden_override";
+  const pilotTarifD07 = pilotD07 && !istSonderOderOverride;
+  const regulaerTestD07 = !istSonderOderOverride && !extRabatt && !istHistorisch
     && !p.pilot && m.status === "test";
   const freiDurchOverride = g.herkunft === "kunden_override"
     && Boolean(p.rechnung && (p.rechnung.kostenlosesKonto || p.rechnung.freimonatAngewendet));
   const nichtAnteilig = !g.frei && !g.ausgesetzt && !freiDurchOverride ? einmaligSumme(p.rechnung) : 0;
-  const grundEntfaellt = regulaerTestD07 ? (Number(p.grund) || 0) : 0;
-  const rabattSatzD07 = regulaerTestD07 && p.rechnung && p.rechnung.rabatt
-    ? (Number(p.rechnung.rabatt.prozent) || 0) / 100
-    : (regulaerTestD07 ? (Number(g.rabatt) || 0) : 0);
-  const rabattBasisOhneGrund = regulaerTestD07 && p.rechnung && p.rechnung.rabatt
-    ? Math.max(0, (Number(p.rechnung.rabatt.basis) || 0) - grundEntfaellt)
-    : Math.max(0, (Number(p.tarifwert) || 0) - (Number(p.rechnung && p.rechnung.festbetrag) || 0) - grundEntfaellt);
-  const rabattBetragMonatOhneGrund = regulaerTestD07 && !g.frei && !g.ausgesetzt && rabattSatzD07 > 0
-    ? Math.round(rabattBasisOhneGrund * rabattSatzD07 * 100) / 100
+  const pvObj = (pilotD07 || regulaerTestD07) ? preisversion(p.preisversion) : null;
+  const rechnungPosten = p.rechnung && Array.isArray(p.rechnung.posten) ? p.rechnung.posten : [];
+  const d07Arten = pilotTarifD07 ? PILOT_D07_FREI_ARTEN : (regulaerTestD07 ? REGULAER_D07_FREI_ARTEN : null);
+  let d07EntfaelltCent = 0;
+  let rabattfaehigEntfaelltCent = 0;
+  if (d07Arten && !extRabatt) {
+    for (const y of rechnungPosten) {
+      if (!y || !d07Arten.has(y.art)) continue;
+      const c = Math.round((Number(y.betrag) || 0) * 100);
+      d07EntfaelltCent += c;
+      if (pvObj && rabattfaehig(pvObj, y.art)) rabattfaehigEntfaelltCent += c;
+    }
+  }
+  const intelEntfaelltPilotCent = pilotD07 && istSonderOderOverride && !freiDurchOverride
+    ? rechnungPosten.filter((y) => y && y.art === "intelligence")
+      .reduce((a, y) => a + Math.round((Number(y.betrag) || 0) * 100), 0)
     : 0;
-  const zeigtRabatt = regulaerTestD07 ? rabattBetragMonatOhneGrund > 0 : g.rabatt > 0;
+  const rabattProzentD07 = d07Arten && !extRabatt
+    ? (p.rechnung && p.rechnung.rabatt
+      ? (Number(p.rechnung.rabatt.prozent) || 0)
+      : (Number(g.rabatt) || 0) * 100)
+    : 0;
+  const rabattBasisOhneD07Cent = d07Arten && !extRabatt
+    ? (p.rechnung && p.rechnung.rabatt
+      ? Math.max(0, Math.round((Number(p.rechnung.rabatt.basis) || 0) * 100) - rabattfaehigEntfaelltCent)
+      : Math.max(0, Math.round((Number(p.tarifwert) || 0) * 100) - Math.round((Number(p.rechnung && p.rechnung.festbetrag) || 0) * 100) - rabattfaehigEntfaelltCent))
+    : 0;
+  const rabattBetragMonatOhneD07Cent = d07Arten && !extRabatt && !g.frei && !g.ausgesetzt && rabattProzentD07 > 0
+    ? Math.round(rabattBasisOhneD07Cent * rabattProzentD07 / 100)
+    : 0;
+  const zeigtRabatt = d07Arten && !extRabatt ? rabattBetragMonatOhneD07Cent > 0 : g.rabatt > 0;
 
   if (g.herkunft === "sonderpreis" || g.herkunft === "kunden_override") {
     /* Bei einer individuellen Vereinbarung ist die Aufschlüsselung
@@ -1634,7 +1675,7 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
     const zusatzNull = (liste) => (freiDurchOverride
       ? liste.map((pos) => ({ ...pos, text: `${pos.text} (${freiLabel})`, einzel: eur(0), betrag: eur(0) }))
       : liste);
-    positionen.push(...zusatzNull(intelligencePositionen(p)));
+    positionen.push(...zusatzNull(intelligencePositionen(p, pilotD07 && !freiDurchOverride)));
     positionen.push(...zusatzNull(zusatzPositionenOhneRabatt(p)));
   } else {
     const planerInklText = typeof p.stufe.planerInklusive === "number"
@@ -1643,29 +1684,32 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
     const standortInklText = typeof p.stufe.standorteInklusive === "number"
       ? `${zahl(p.stufe.standorteInklusive)} Standort${p.stufe.standorteInklusive === 1 ? "" : "e"} inklusive`
       : "Standorte individuell vereinbart";
-    positionen.push({ text: regulaerTestD07 ? `Grundgebühr ${p.stufe.name} (Testphase kostenlos)` : `Grundgebühr ${p.stufe.name}`,
+    const nullDurchD07 = pilotTarifD07 || regulaerTestD07;
+    const grundZusatz = pilotTarifD07 ? " (Pilotfreiphase)" : (regulaerTestD07 ? " (Testphase kostenlos)" : "");
+    positionen.push({ text: `Grundgebühr ${p.stufe.name}${grundZusatz}`,
       menge: `${planerInklText}, ${standortInklText}`,
-      einzel: eur(regulaerTestD07 ? 0 : p.grund),
-      betrag: eur(regulaerTestD07 ? 0 : Math.round(p.grund * p.anteil * 100) / 100) });
+      einzel: eur(nullDurchD07 ? 0 : p.grund),
+      betrag: eur(nullDurchD07 ? 0 : Math.round(p.grund * p.anteil * 100) / 100) });
     if (p.zusatzPlaner > 0)
-      positionen.push({ text: `${zahl(p.zusatzPlaner)} zusätzliche${p.zusatzPlaner === 1 ? "r" : ""} Planer-Zug${p.zusatzPlaner === 1 ? "ang" : "änge"}`,
-        menge: "", einzel: eur(p.zusatzPlanerPreis),
-        betrag: eur(Math.round(p.summePlaner * p.anteil * 100) / 100) });
+      positionen.push({ text: `${zahl(p.zusatzPlaner)} zusätzliche${p.zusatzPlaner === 1 ? "r" : ""} Planer-Zug${p.zusatzPlaner === 1 ? "ang" : "änge"}${pilotTarifD07 ? " (Pilotfreiphase)" : ""}`,
+        menge: "",
+        einzel: eur(pilotTarifD07 ? 0 : p.zusatzPlanerPreis),
+        betrag: eur(pilotTarifD07 ? 0 : Math.round(p.summePlaner * p.anteil * 100) / 100) });
     for (const bp of (p.rechnung ? p.rechnung.posten : []).filter((y) => y.art === "betriebsleiter"))
-      positionen.push({ text: bp.text || "Zusätzliche Betriebsleiter",
+      positionen.push({ text: `${bp.text || "Zusätzliche Betriebsleiter"}${pilotTarifD07 ? " (Pilotfreiphase)" : ""}`,
         menge: bp.menge ? `${zahl(bp.menge)}×` : "",
-        einzel: eur(bp.einzel ?? bp.betrag),
-        betrag: eur(Math.round(bp.betrag * p.anteil * 100) / 100) });
+        einzel: eur(pilotTarifD07 ? 0 : (bp.einzel ?? bp.betrag)),
+        betrag: eur(pilotTarifD07 ? 0 : Math.round(bp.betrag * p.anteil * 100) / 100) });
     /* Je zuschlagspflichtigem Standort (Altstaffel) bzw. als Pauschale (ab 2026-12-21) eine Zeile — der Kunde sieht,
        wofür er zahlt. Die kostenlosen, im Kontingent enthaltenen Standorte tauchen bewusst nicht auf: Eine Zeile mit
        dem Betrag „0,00 €" liest sich wie ein Fehler in der Abrechnung, nicht wie eine Vergünstigung. */
     for (const posten of p.standortzuschlaege.posten) {
       const istPauschale = typeof posten.menge === "number" && posten.personen === undefined;
       positionen.push({
-        text: istPauschale ? (posten.text || "Zusätzliche Standorte") : "Standort über dem Kontingent",
+        text: `${istPauschale ? (posten.text || "Zusätzliche Standorte") : "Standort über dem Kontingent"}${pilotTarifD07 ? " (Pilotfreiphase)" : ""}`,
         menge: istPauschale ? `${zahl(posten.menge)}×` : `${zahl(posten.personen)} Personen`,
-        einzel: eur(istPauschale && typeof posten.einzel === "number" ? posten.einzel : posten.zuschlag),
-        betrag: eur(Math.round(posten.zuschlag * p.anteil * 100) / 100),
+        einzel: eur(pilotTarifD07 ? 0 : (istPauschale && typeof posten.einzel === "number" ? posten.einzel : posten.zuschlag)),
+        betrag: eur(pilotTarifD07 ? 0 : Math.round(posten.zuschlag * p.anteil * 100) / 100),
       });
     }
     /* Die in der Stufe enthaltenen Pakete stehen mit auf der Rechnung,
@@ -1678,7 +1722,7 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
         einzel: eur(ap.einzel ?? ap.betrag),
         betrag: eur(Math.round(ap.betrag * p.anteil * 100) / 100) });
     /* Intelligence, Zusatzcredits, Nachbuchungen und Einmal-/Sonderleistungen (nur mit ausdrücklicher Zustimmung gebucht, nie rabattfähig). */
-    positionen.push(...intelligencePositionen(p));
+    positionen.push(...intelligencePositionen(p, pilotTarifD07));
     positionen.push(...zusatzPositionenOhneRabatt(p));
     if (!extRabatt && zeigtRabatt)
       positionen.push({ text: { jahresvorauszahlung: "Jahresvorauszahlung", pilot: "Pilotrabatt" }[g.rabattArt] || "Vereinbarter Nachlass",
@@ -1686,9 +1730,18 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
   }
 
   let netto;
-  if (regulaerTestD07 && !g.frei && !g.ausgesetzt) {
-    const laufendOhneGrund = Math.max(0, Math.round((Number(p.tarifwert) || 0) * 100 - Math.round(grundEntfaellt * 100) - Math.round(rabattBetragMonatOhneGrund * 100) - Math.round(nichtAnteilig * 100)) / 100);
-    netto = Math.round(Math.round(laufendOhneGrund * p.anteil * 100) + Math.round(nichtAnteilig * 100)) / 100;
+  if (d07Arten && !extRabatt && !g.frei && !g.ausgesetzt) {
+    const laufendOhneD07Cent = Math.max(
+      0,
+      Math.round((Number(p.tarifwert) || 0) * 100) - d07EntfaelltCent - rabattBetragMonatOhneD07Cent - Math.round(nichtAnteilig * 100),
+    );
+    netto = Math.round(Math.round(laufendOhneD07Cent * p.anteil) + Math.round(nichtAnteilig * 100)) / 100;
+  } else if (intelEntfaelltPilotCent > 0 && !extRabatt && !g.frei && !g.ausgesetzt) {
+    const laufendOhneIntelCent = Math.max(
+      0,
+      Math.round((Number(g.netto) || 0) * 100) - Math.round(nichtAnteilig * 100) - intelEntfaelltPilotCent,
+    );
+    netto = Math.round(Math.round(laufendOhneIntelCent * p.anteil) + Math.round(nichtAnteilig * 100)) / 100;
   } else {
     netto = p.gesamt;
   }
@@ -1728,8 +1781,11 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
       rabattBetrag = Math.max(0, Math.round((sonderPos - sonderRest) * 100) / 100);
       rabattText = "Vereinbarter Nachlass";
     } else {
-      const laufendZwischen = Math.max(0, Math.round((p.tarifwert - grundEntfaellt - nichtAnteilig) * 100) / 100);
-      const zwischen = Math.round(Math.round(laufendZwischen * p.anteil * 100) + Math.round(nichtAnteilig * 100)) / 100;
+      const laufendZwischenCent = Math.max(
+        0,
+        Math.round((Number(p.tarifwert) || 0) * 100) - d07EntfaelltCent - Math.round(nichtAnteilig * 100),
+      );
+      const zwischen = Math.round(Math.round(laufendZwischenCent * p.anteil) + Math.round(nichtAnteilig * 100)) / 100;
       rabattBetrag = Math.max(0, Math.round((zwischen - netto) * 100) / 100);
       rabattText = { jahresvorauszahlung: "Jahresvorauszahlung", pilot: "Pilotrabatt" }[g.rabattArt] || "Vereinbarter Nachlass";
     }
