@@ -6,7 +6,7 @@ import { einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { kontoStandText, kontoVerlaufImJahr } from "../lib/kontostand.js";
 import { neuVergebenText, NEU_VERGEBEN_LEITUNG } from "../lib/zugangstexte.js";
 import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
-import { kontoZeitraum, urlaubskonto, istStunden, sollStunden, stundenkonto, nachtJahr, darfEinheit, kontoSichtbar, abwArt, teilzeitProfil, kontoVerlauf, pauseAnwesenheitFaelle, ABW, eintrittUebernehmen } from "../lib/fachlogik.js";
+import { kontoZeitraum, urlaubskonto, istStunden, sollStunden, stundenkonto, nachtJahr, kontoSichtbar, abwArt, teilzeitProfil, kontoVerlauf, pauseAnwesenheitFaelle, ABW, eintrittUebernehmen } from "../lib/fachlogik.js";
 import { darf, krankRolle } from "../lib/berechtigung.js";
 import { pad, alterAm, addDays } from "../regelwerk.js";
 import { Sheet } from "../ui/leisten.jsx";
@@ -138,7 +138,8 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
   const e = m.einheiten.find((x) => x.id === einheitAm(p, st));
   const url = urlaubskonto(m, p, jahr), ist = istStunden(m, p, ym), soll = sollStunden(m, p, ym);
   const kto = stundenkonto(m, p, ym), nacht = nachtJahr(m, p, jahr);
-  const editierbar = darf(sitz, "staff.edit") || darfEinheit(sitz, einheitAm(p, st));
+  /* Schreibwege in der Personalakte entsprechen server/lib/rechte.mjs (einheitZusammen): nur mit staff.edit. */
+  const editierbar = darf(sitz, "staff.edit");
   const zeigt = kontoSichtbar(sitz, p);
   const nm = Array.from({ length: 12 }, (_, i) => istStunden(m, p, `${jahr}-${pad(i + 1)}`).nacht);
   const maxN = Math.max(1, ...nm);
@@ -210,6 +211,11 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
             {an && <Icon n="haken" size={13} strokeWidth={2.4} />}{q.name}</button>); })}
       </div>
 
+      {!editierbar && Array.isArray(p.planungsregeln) && (
+        <div className="karte" style={{ padding: 16, marginBottom: 22 }}>
+          <EinsatzregelListe regeln={p.planungsregeln} />
+        </div>)}
+
       {editierbar && (<>
         <Lab style={{ marginBottom: 11 }}>Beschäftigungsform</Lab>
         <div className="karte" style={{ padding: 16, marginBottom: 22 }}>
@@ -227,15 +233,11 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
                   <option value="springer">Springerpool · keine Rotation</option>
                 </Sel></Field>
             </div>
-            {/* Die Rohdaten pflegt, wer Personal bearbeitet (staff.edit). Die
-                Schichtverantwortung bekommt sie nicht mehr (Commit S1) und sieht
-                stattdessen die neutralen Einsatzregeln. */}
-            {!darf(sitz, "staff.edit") ? <EinsatzregelListe regeln={p.planungsregeln} /> : (<>
             {/* Das Modell ist optional. Fehlt es, leitet die Anwendung es aus der
                 Verteilung ab (Voll- oder Teilzeit); hinterlegt wird nur, was von
                 Regeln gebraucht wird — etwa Werkstudent. Nur mit staff.edit:
                 Die Schichtverantwortung bekommt beide Felder nicht
-                (RECHTEMATRIX.md ²³). */}
+                (RECHTEMATRIX.md ²³) und sieht oben nur die neutralen Einsatzregeln. */}
             {/* Datenreview PR #130 (2): Eintrittsdatum bearbeiten. Ein leeres Feld überschreibt kein bestehendes
                 Datum, ein gültiges wird übernommen, ein ungültiges ist ein Fehler (eintrittUebernehmen). Ohne
                 Eintritt ist die Person an keinem Tag im Dienst (kein Plan, kein Soll, keine Abrechnung). */}
@@ -302,7 +304,6 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
                 Die Prüfung meldet Verstöße unter „Schutzvorschriften".
               </div>)}
             {p.mutterschutz && <Einwilligungen p={p} akt={akt} entwurf={einw} setEntwurf={setEinw} />}
-            </>)}
 
             {p.teilzeit && p.teilzeit.aktiv && p.teilzeit.modus === "wochentage" && (
               <div>

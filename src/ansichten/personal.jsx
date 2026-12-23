@@ -342,7 +342,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
             <Btn size="sm" onClick={() => setF({ ...f, eintritt: heute() })}>Heute als Eintritt eintragen</Btn></div>}
           <Field label="Zugangsart" hint={`${rolle(f.rolle).text} — ${rolle(f.rolle).berechnet && preisWirkung(f.rolle) > 0 ? `kostet ${eur(preisWirkung(f.rolle))} je Monat` : "ohne Zusatzkosten"}.`}>
             <Sel value={f.rolle} onChange={(e) => setF({ ...f, rolle: e.target.value })}>
-              {ROLLEN.filter((x) => !x.extern).map((x) => <option key={x.id} value={x.id}>{rollenName(m, x.id)}</option>)}</Sel></Field>
+              {ROLLEN.filter((x) => meineVergebbaren.includes(x.id)).map((x) => <option key={x.id} value={x.id}>{rollenName(m, x.id)}</option>)}</Sel></Field>
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
             <Btn kind="quiet" onClick={() => setNeu(false)}>Abbrechen</Btn>
             <Btn kind="primary" onClick={() => {

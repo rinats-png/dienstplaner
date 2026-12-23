@@ -10,6 +10,7 @@ import { Personalakte } from "../src/ansichten/personalakte.jsx";
 import { Personal } from "../src/ansichten/personal.jsx";
 import { aktionenPlan } from "../src/app/aktionen/plan.js";
 import { HOECHSTZAHL_BETRIEB } from "../src/warnstufen.js";
+import { vergebbareRollen } from "../server/lib/rollenvergabe.mjs";
 
 const person = (id, rolle) => ({ id, rolle, vorname: "V", nachname: `N${id}`, status: "aktiv", eintritt: "2020-01-01", austritt: null,
   zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }], bereich: "ALLE", wochenstunden: 40, urlaubsanspruch: 30, qualifikationen: [],
@@ -52,6 +53,58 @@ describe("Personalakte: Kennzeichen „rein betrieblich“", () => {
     };
     expect(nach(sitz("planer"))).toEqual({ maxDiensteWoche: 2 });
     expect(nach(sitz("leitung"))).toEqual({ maxDiensteWoche: 2, maxDiensteWocheBetrieblich: true });
+  });
+});
+
+describe("Personalakte: W-OP-51 strikt an staff.edit gebunden", () => {
+  const mMitDaten = () => {
+    const m = betrieb();
+    m.qualifikationen = [{ id: "q1", name: "Erste Hilfe", kurz: "EH", farbe: "#0055aa" }];
+    m.abwesenheiten = [{ id: "ab1", personId: "a", art: "urlaub", von: "2026-11-10", bis: "2026-11-12" }];
+    const ma = m.personen.find((p) => p.id === "a");
+    ma.planungsregeln = [{ regel: "keinNachtdienst", hart: true }];
+    const sv = m.personen.find((p) => p.id === "s");
+    sv.bereich = "e1";
+    return m;
+  };
+  const renderAkte = (s) => renderToStaticMarkup(h(Personalakte, { sitz: s, personId: "a", ym: "2026-11", onClose: () => {}, akt: {} }));
+
+  it("Schichtverantwortung sieht fremde Person derselben Einheit nur lesend (inkl. neutraler Einsatzregeln)", () => {
+    const m = mMitDaten();
+    const html = renderAkte(sitz("subplaner", "subplaner", m));
+    expect(html).not.toContain("Beschäftigungsform");
+    expect(html).not.toContain("Einsatzeinschränkungen");
+    expect(html).not.toContain("Abwesenheit eintragen");
+    expect(html).not.toContain("Versetzung und Austritt");
+    expect(html).not.toContain("Austritt eintragen");
+    expect(html).not.toContain(">Löschen<");
+    expect(html).toContain("Einsatzregeln");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Erste Hilfe<\/button>/);
+    expect(html).not.toContain("Notiz zur Planung");
+  });
+
+  it("Planung (staff.edit) behält die Bearbeitungsfelder der Personalakte", () => {
+    const m = mMitDaten();
+    const html = renderAkte(sitz("planer", "planer", m));
+    expect(html).toContain("Beschäftigungsform");
+    expect(html).toContain("Abwesenheit eintragen");
+    expect(html).toContain("Versetzung und Austritt");
+    expect(html).toContain(">Löschen<");
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Erste Hilfe<\/button>/);
+    expect(html).toContain("Notiz zur Planung");
+    expect(html).not.toMatch(/<textarea[^>]*disabled=""[^>]*placeholder="z\. B\. neu im Nachtdienst/);
+  });
+});
+
+describe("Personal: W-OP-51 Rollenauswahl im Dialog „Person hinzufügen“", () => {
+  it("nutzt meineVergebbaren statt ROLLEN.filter(!extern)", () => {
+    const quelle = readFileSync(path.join(import.meta.dirname, "..", "src", "ansichten", "personal.jsx"), "utf8");
+    const teil = quelle.slice(quelle.indexOf('label="Zugangsart"'), quelle.indexOf('label="Zugangsart"') + 450);
+    expect(teil).toContain("meineVergebbaren.includes(x.id)");
+    expect(teil).not.toContain("ROLLEN.filter((x) => !x.extern)");
+    expect(vergebbareRollen("planer")).not.toContain("planer");
+    expect(vergebbareRollen("planer")).not.toContain("leitung");
+    expect(vergebbareRollen("leitung")).not.toContain("leitung");
   });
 });
 
