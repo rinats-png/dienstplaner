@@ -30,11 +30,12 @@
    8  Ausgabe: Kennungen, Name aus der Sicht, Dienstkürzel und -zeit, Punkte, Hinderung (Regelkennung),
       Spielraum und ruhezeit.ist in Minuten — nichts sonst. Deterministisch.
    9  Lösungswege (nur wenn es keinen direkten Kandidaten gibt; jeder vom Rechenkern einzeln durchgerechnet):
-      Tauschkette (A übernimmt den Dienst des Ausfalls, B übernimmt A's bisherigen Dienst; beide Schritte
-      „direkt zulässig“ nach der Engine) und, wenn weder ein Kandidat noch ein Weg bleibt, „nicht lösbar ohne
-      Regelabweichung“ mit der betroffenen Ruheregel und dem Spielraum in Minuten. Teilung, Verschiebung, Bereitschaft,
-      Mehrarbeit und der Weg über einen anderen Standort sind NICHT gebaut (Produktentscheidung offen, siehe
-      docs/acc45/wp-i20-nachweis.md). Nichts wird eingeteilt; ein Weg ist ein Vorschlag.
+      Tauschkette (Tiefe 2), Bereitschaft/Rufbereitschaft, Standortwechsel/Springerpool (nur innerhalb der
+      Rollensicht), Teilung der Schicht (2 Hälften ≥ 120 Min.), Verschiebung von Beginn/Ende (gedeckelt,
+      Standard ±60 Min. oder einstellungen.maxVerschiebungMin ≤ 180) und Mehrarbeit (nur bei ausdrücklich
+      rein betrieblicher Grenze maxDiensteWocheBetrieb, strikt innerhalb § 3 ArbZG ≤ 48 h/Woche und
+      Stundenkonto-Grenzen). Wenn weder ein Kandidat noch ein Weg bleibt: „nicht lösbar ohne Regelabweichung“
+      mit der betroffenen Ruheregel und dem Spielraum in Minuten. Nichts wird eingeteilt; ein Weg ist ein Vorschlag.
    10 Folgeprüfung (wie der Planer, engine/einsatz.mjs folgeVorwaerts und planbefundeNeu): „direkt zulässig“ prüft nur den Ausfalltag.
       Wer dort einspringt, kann an den Tagen DANACH eine Regel verletzen, die am Ausfalltag noch niemand sieht — Dienste in Folge mit
       den schon geplanten Diensten, Nachtdienste in Folge, freie Sonntage im Jahr und Ersatzruhe (§ 11 ArbZG, auch über den
@@ -42,12 +43,17 @@
       Minuten); dasselbe gilt für beide Schritte einer Tauschkette. Nicht prüfbar heißt: nicht direkt (fail closed).
    ========================================================================== */
 import { bestandFuerRolle } from "../../rechte.mjs";
-import { addDays } from "../../regelwerk.mjs";
+import { addDays, toMin, pad, dauer, dauerAm } from "../../regelwerk.mjs";
+import { rufbereitschaft, einheitAm } from "../../fachpruefung.mjs";
+import { bereitschaftIndex } from "../../modul-bereitschaftsdienst.mjs";
+import { mehrarbeitWirksam, MEHRARBEIT } from "../../planer-mehrarbeit.mjs";
+import { kontoGrenzen } from "../../kontogrenzen.mjs";
+import { anheftungenLesen, anheftungSperrt } from "../../engine/anheften.mjs";
 import { personTag, kontoPrognose, personenSpeicherUebernehmen } from "../../engine/plan.mjs";
 import { mitTagesdatum } from "../../engine/zeit.mjs";
 import { mitMerkmalen } from "../../engine/befunde.mjs";
 import { ersatzKandidaten, ruheIst, KANDIDATEN_MAX } from "../../engine/ersatzfakten.mjs";
-import { nachtJahr, folgeHinderung } from "../../engine/einsatz.mjs";
+import { nachtJahr, folgeHinderung, hindernisBefunde, stufeRang, wochenStundenGeplant } from "../../engine/einsatz.mjs";
 import { neuesVorgabenBudget } from "../../vorgabenwirkung.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
@@ -71,6 +77,9 @@ export const F3_HINWEIS = "Vorschlag, noch keine Änderung";
 export const AUSFALL_GRENZEN = Object.freeze({ ausfaelle: 30, tageJeAusfall: 14, tageGesamt: 100, personen: 400 });
 /** Obergrenzen der Wegesuche je Ausfalltag (zählend statt nach der Uhr: gleiche Eingabe, gleiche Ausgabe). */
 export const WEGE_GRENZEN = Object.freeze({ tauschpartner: 6, wege: 3 });
+export const WEGE_ARTEN = Object.freeze(["tauschkette", "bereitschaft", "standortwechsel", "teilung", "verschiebung", "mehrarbeit"]);
+export const VERSCHIEBUNG_GRENZEN = Object.freeze({ standardMaxMin: 60, absolutMaxMin: 180, schrittMin: 30 });
+export const TEILUNG_GRENZEN = Object.freeze({ dienstMin: 240, haelfteMin: 120 });
 
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const istObj = (w) => !!w && typeof w === "object" && !Array.isArray(w);
@@ -135,11 +144,11 @@ export { folgeHinderung };
  * `vergeben`: Personen, die für einen anderen Ausfall der Anfrage am Tag d schon vorgemerkt sind (nie als A; als B scheiden sie aus,
  * weil sie in `gedacht` bereits einen Dienst haben).
  */
-function tauschketten(gedacht, d, da, opt, vergeben = new Set()) {
+function tauschketten(gedacht, d, da, opt, vergeben = new Set(), maxWege = WEGE_GRENZEN.wege) {
   const wege = [];
   let geprueft = 0;
   for (const a of gedacht.personen) {
-    if (wege.length >= WEGE_GRENZEN.wege || geprueft >= WEGE_GRENZEN.tauschpartner) break;
+    if (wege.length >= maxWege || geprueft >= WEGE_GRENZEN.tauschpartner) break;
     if (vergeben.has(String(a.id))) continue;   // schon für einen anderen Ausfall dieser Anfrage vorgemerkt
     let xId = null;
     try { xId = personTag(gedacht, a, d).dienstId || null; } catch { xId = null; }
@@ -162,6 +171,213 @@ function tauschketten(gedacht, d, da, opt, vergeben = new Set()) {
     wege.push({ weg: "tauschkette", schritte: [
       { personId: String(a.id), name: name(a), uebernimmt: dienstInfo(da), ruheIstMin: ruheIst(ohneX, a, d, da) },
       { personId: String(pb.id), name: name(pb), uebernimmt: dienstInfo(xda), ruheIstMin: ruheIst(mitDa, pb, d, xda) }] });
+  }
+  return wege;
+}
+
+const uhrText = (min) => {
+  const m = ((min % 1440) + 1440) % 1440;
+  return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+};
+const eindeutigeKennung = (dienstarten, basis) => {
+  const belegt = new Set(dienstarten.map((x) => String(x.id)));
+  let id = basis;
+  let n = 0;
+  while (belegt.has(id)) { n += 1; id = `${basis}${n}`; }
+  return id;
+};
+const dienstOhneTag = (gedacht, p, d) => {
+  try { return personTag(gedacht, p, d).dienstId || null; } catch { return null; }
+};
+const direktUndFolgeOk = (stand, p, d, da, opt) => ersatzKandidaten(stand, d, String(da.id), opt).direkt
+  .some((c) => gleich(c.personId, p.id)) && !folgeHinderung(stand, p, d, da);
+
+/** Bereitschaft / Rufbereitschaft am Tag `d` (Dienstart mit rufbereitschaft() oder Modul-Eintrag in `bereitschaft`). */
+function bereitschaftWege(gedacht, ausfallP, d, da, opt, vergeben, maxWege) {
+  const wege = [];
+  if (maxWege <= 0) return wege;
+  const bdIdx = bereitschaftIndex(gedacht);
+  for (const q of gedacht.personen) {
+    if (wege.length >= maxWege) break;
+    if (gleich(q.id, ausfallP.id) || vergeben.has(String(q.id)) || q.imSchichtdienst === false) continue;
+    const curId = dienstOhneTag(gedacht, q, d);
+    const curDa = curId ? gedacht.dienstarten.find((x) => gleich(x.id, curId)) : null;
+    const hatRufDienst = !!(curDa && rufbereitschaft(curDa));
+    const hatModulEintrag = !curId && (bdIdx.nachPerson.get(q.id) || bdIdx.nachPerson.get(String(q.id)) || [])
+      .some((e) => e && e.tag === d);
+    if (!hatRufDienst && !hatModulEintrag) continue;
+    const frei = hatRufDienst
+      ? (() => {
+        const st = { ...gedacht, abweichungen: { ...gedacht.abweichungen, [`${q.id}|${d}`]: "-" } };
+        personenSpeicherUebernehmen(gedacht, st, new Set([String(q.id)]));
+        return st;
+      })()
+      : gedacht;
+    if (!direktUndFolgeOk(frei, q, d, da, opt)) continue;
+    wege.push({ weg: "bereitschaft", schritte: [
+      { personId: String(q.id), name: name(q), uebernimmt: dienstInfo(da), ruheIstMin: ruheIst(frei, q, d, da) }] });
+  }
+  return wege;
+}
+
+/** Anderer Standort oder Springerpool innerhalb der Rollensicht des eigenen Betriebs (nur mit voller Engine-Prüfung). */
+function standortWege(gedacht, ausfallP, d, da, opt, vergeben, maxWege) {
+  const wege = [];
+  if (maxWege <= 0) return wege;
+  const einheitById = new Map(gedacht.einheiten.map((e) => [String(e.id), e]));
+  const zielEinheitId = da.einheitId !== undefined && da.einheitId !== null ? String(da.einheitId)
+    : (() => { try { const e = einheitAm(ausfallP, d); return e !== null && e !== undefined ? String(e) : null; } catch { return null; } })();
+  if (!zielEinheitId) return wege;
+  const zielEinheit = einheitById.get(zielEinheitId) || null;
+  const zielStandort = zielEinheit && zielEinheit.standortId !== undefined && zielEinheit.standortId !== null
+    ? String(zielEinheit.standortId) : null;
+  for (const q of gedacht.personen) {
+    if (wege.length >= maxWege) break;
+    if (gleich(q.id, ausfallP.id) || vergeben.has(String(q.id)) || q.imSchichtdienst === false) continue;
+    if (dienstOhneTag(gedacht, q, d)) continue;
+    const qEinheitRaw = (() => { try { return einheitAm(q, d); } catch { return q.bereich ?? null; } })();
+    const qEinheitId = qEinheitRaw !== null && qEinheitRaw !== undefined ? String(qEinheitRaw) : null;
+    const qEinheit = qEinheitId ? einheitById.get(qEinheitId) || null : null;
+    const qStandort = qEinheit && qEinheit.standortId !== undefined && qEinheit.standortId !== null
+      ? String(qEinheit.standortId) : null;
+    const andererStandort = zielStandort !== null && qStandort !== null && qStandort !== zielStandort;
+    const istPool = !!(q.springer === true || (qEinheit && qEinheit.pool === true));
+    if (!andererStandort && !istPool) continue;
+    if (qEinheitId === zielEinheitId) continue;
+    const qKopie = { ...q, bereich: zielEinheitId, zugehoerigkeit: [{ ab: d, bis: d, einheitId: zielEinheitId }] };
+    const planOhne = istObj(gedacht.bereichsPlan) ? (() => {
+      const bp = { ...gedacht.bereichsPlan };
+      delete bp[`${q.id}|${d}`];
+      return bp;
+    })() : gedacht.bereichsPlan;
+    const mitZiel = {
+      ...gedacht,
+      personen: gedacht.personen.map((x) => (gleich(x.id, q.id) ? qKopie : x)),
+      ...(planOhne !== undefined ? { bereichsPlan: planOhne } : {}),
+    };
+    if (!direktUndFolgeOk(mitZiel, qKopie, d, da, opt)) continue;
+    wege.push({ weg: "standortwechsel", pool: istPool, schritte: [
+      { personId: String(q.id), name: name(q), uebernimmt: dienstInfo(da), ruheIstMin: ruheIst(mitZiel, qKopie, d, da) }] });
+  }
+  return wege;
+}
+
+/** Schichtteilung in zwei Hälften (je mindestens TEILUNG_GRENZEN.haelfteMin Minuten), beide einzeln von der Engine geprüft. */
+function teilungsWege(gedacht, ausfallP, d, da, opt, vergeben, maxWege) {
+  const wege = [];
+  if (maxWege <= 0 || da.posten || da.zweiterAbschnitt || rufbereitschaft(da) || !da.start || !da.ende) return wege;
+  const startMin = toMin(da.start), endRaw = toMin(da.ende);
+  if (!Number.isFinite(startMin) || !Number.isFinite(endRaw)) return wege;
+  const gesamtMin = endRaw > startMin ? endRaw - startMin : (endRaw + 1440) - startMin;
+  if (gesamtMin < TEILUNG_GRENZEN.dienstMin) return wege;
+  const halbMin = Math.round(gesamtMin / 60) * 30;
+  if (halbMin < TEILUNG_GRENZEN.haelfteMin || gesamtMin - halbMin < TEILUNG_GRENZEN.haelfteMin) return wege;
+  const mitte = uhrText(startMin + halbMin);
+  const idA = eindeutigeKennung(gedacht.dienstarten, "__f3_teil_a__");
+  const idB = eindeutigeKennung([...gedacht.dienstarten, { id: idA }], "__f3_teil_b__");
+  const basisKurz = typeof da.kurz === "string" ? da.kurz : (typeof da.name === "string" ? da.name : String(da.id));
+  const daA = { ...da, id: idA, kurz: `${basisKurz} 1/2`, start: da.start, ende: mitte, posten: false };
+  const daB = { ...da, id: idB, kurz: `${basisKurz} 2/2`, start: mitte, ende: da.ende, posten: false };
+  const mitTeilen = { ...gedacht, dienstarten: [...gedacht.dienstarten, daA, daB] };
+  const kandA = ersatzKandidaten(mitTeilen, d, idA, opt).direkt
+    .map((c) => gedacht.personen.find((x) => gleich(x.id, c.personId)))
+    .filter((q) => q && !gleich(q.id, ausfallP.id) && !vergeben.has(String(q.id)) && !folgeHinderung(mitTeilen, q, d, daA));
+  for (const p1 of kandA) {
+    if (wege.length >= maxWege) break;
+    const mitP1 = { ...mitTeilen, abweichungen: { ...mitTeilen.abweichungen, [`${p1.id}|${d}`]: idA } };
+    const p2 = ersatzKandidaten(mitP1, d, idB, opt).direkt
+      .map((c) => gedacht.personen.find((x) => gleich(x.id, c.personId)))
+      .find((q) => q && !gleich(q.id, ausfallP.id) && !gleich(q.id, p1.id) && !vergeben.has(String(q.id)) && !folgeHinderung(mitP1, q, d, daB));
+    if (!p2) continue;
+    wege.push({ weg: "teilung", schritte: [
+      { personId: String(p1.id), name: name(p1), uebernimmt: { id: String(da.id), kurz: daA.kurz, beginn: daA.start, ende: daA.ende }, ruheIstMin: ruheIst(mitTeilen, p1, d, daA) },
+      { personId: String(p2.id), name: name(p2), uebernimmt: { id: String(da.id), kurz: daB.kurz, beginn: daB.start, ende: daB.ende }, ruheIstMin: ruheIst(mitP1, p2, d, daB) }] });
+  }
+  return wege;
+}
+
+/** Verschiebung von Beginn und Ende bei gleicher Dauer (Standard ±60 Min., begrenzt durch VERSCHIEBUNG_GRENZEN). */
+function verschiebungsWege(gedacht, ausfallP, d, da, opt, vergeben, maxWege) {
+  const wege = [];
+  if (maxWege <= 0 || da.posten || da.zweiterAbschnitt || rufbereitschaft(da) || !da.start || !da.ende) return wege;
+  const rohMax = gedacht.einstellungen && Number.isInteger(gedacht.einstellungen.maxVerschiebungMin)
+    ? gedacht.einstellungen.maxVerschiebungMin : VERSCHIEBUNG_GRENZEN.standardMaxMin;
+  if (rohMax <= 0) return wege;
+  const maxMin = Math.min(rohMax, VERSCHIEBUNG_GRENZEN.absolutMaxMin);
+  const startMin = toMin(da.start), endMin = toMin(da.ende);
+  if (!Number.isFinite(startMin) || !Number.isFinite(endMin)) return wege;
+  const gleicherTag = endMin > startMin;
+  const origDauer = dauer(da);
+  const deltas = [];
+  for (let s = VERSCHIEBUNG_GRENZEN.schrittMin; s <= maxMin; s += VERSCHIEBUNG_GRENZEN.schrittMin) {
+    deltas.push(s, -s);
+  }
+  const gesehen = new Set();
+  for (const delta of deltas) {
+    if (wege.length >= maxWege) break;
+    if (gleicherTag && (startMin + delta < 0 || endMin + delta > 1440)) continue;
+    const daV = { ...da, start: uhrText(startMin + delta), ende: uhrText(endMin + delta) };
+    if (dauer(daV) !== origDauer) continue;
+    const mitV = { ...gedacht, dienstarten: gedacht.dienstarten.map((x) => (gleich(x.id, da.id) ? daV : x)) };
+    const kand = ersatzKandidaten(mitV, d, String(da.id), opt).direkt
+      .map((c) => gedacht.personen.find((x) => gleich(x.id, c.personId)))
+      .filter((q) => q && !gleich(q.id, ausfallP.id) && !vergeben.has(String(q.id)) && !gesehen.has(String(q.id)) && !folgeHinderung(mitV, q, d, daV))
+      .sort(nachKennung);
+    for (const q of kand) {
+      if (wege.length >= maxWege) break;
+      gesehen.add(String(q.id));
+      wege.push({ weg: "verschiebung", verschiebungMin: delta, schritte: [
+        { personId: String(q.id), name: name(q), uebernimmt: dienstInfo(daV), ruheIstMin: ruheIst(mitV, q, d, daV) }] });
+    }
+  }
+  return wege;
+}
+
+/** Mehrarbeit nur bei ausschließlich rein betrieblicher Grenze (maxDiensteWocheBetrieb), strikt innerhalb § 3 ArbZG (≤ 48 h/Woche) und Kontogrenzen. */
+function mehrarbeitWege(gedacht, ausfallP, d, da, opt, vergeben, maxWege) {
+  const wege = [];
+  if (maxWege <= 0) return wege;
+  const ki = gedacht.einstellungen && istObj(gedacht.einstellungen.kiSteuerung) ? gedacht.einstellungen.kiSteuerung : null;
+  const eingestellt = ki && istObj(ki.planerMehrarbeit) ? ki.planerMehrarbeit.dienste : null;
+  const wirksam = mehrarbeitWirksam(gedacht, eingestellt);
+  if (!(wirksam.dienste > 0)) return wege;
+  const daDauer = Number(dauerAm(d, da)) || 0;
+  if (!(daDauer > 0)) return wege;
+  const kg = kontoGrenzen(gedacht);
+  const ym = d.slice(0, 7);
+  const anh = anheftungenLesen(gedacht);
+  for (const q of gedacht.personen) {
+    if (wege.length >= maxWege) break;
+    if (gleich(q.id, ausfallP.id) || vergeben.has(String(q.id)) || q.imSchichtdienst === false) continue;
+    if (dienstOhneTag(gedacht, q, d) || anheftungSperrt(anh, q.id, d)) continue;
+    const ernst = hindernisBefunde(gedacht, q, d, da, opt).filter((b) => stufeRang(b.stufe) >= 2);
+    if (!ernst.length || !ernst.every((b) => b.regel === "maxDiensteWocheBetrieb")) continue;
+    if (wochenStundenGeplant(gedacht, q, d) + daDauer > MEHRARBEIT.gesetzWoche + 1e-9) continue;
+    const kto = kontoPrognose(gedacht, q, ym);
+    if (typeof kto === "number" && Number.isFinite(kto)) {
+      const obergrenze = kg.hart !== null ? kg.hart : wirksam.grenzen.ausgleichGrenze;
+      if (kto + daDauer > obergrenze + 1e-9) continue;
+    }
+    if (folgeHinderung(gedacht, q, d, da)) continue;
+    wege.push({ weg: "mehrarbeit", schritte: [
+      { personId: String(q.id), name: name(q), uebernimmt: dienstInfo(da), ruheIstMin: ruheIst(gedacht, q, d, da) }] });
+  }
+  return wege;
+}
+
+function loesungswege(gedacht, ausfallP, d, da, opt, vergeben = new Set()) {
+  const wege = [];
+  const sucher = [
+    () => tauschketten(gedacht, d, da, opt, vergeben, WEGE_GRENZEN.wege - wege.length),
+    () => bereitschaftWege(gedacht, ausfallP, d, da, opt, vergeben, WEGE_GRENZEN.wege - wege.length),
+    () => standortWege(gedacht, ausfallP, d, da, opt, vergeben, WEGE_GRENZEN.wege - wege.length),
+    () => teilungsWege(gedacht, ausfallP, d, da, opt, vergeben, WEGE_GRENZEN.wege - wege.length),
+    () => verschiebungsWege(gedacht, ausfallP, d, da, opt, vergeben, WEGE_GRENZEN.wege - wege.length),
+    () => mehrarbeitWege(gedacht, ausfallP, d, da, opt, vergeben, WEGE_GRENZEN.wege - wege.length),
+  ];
+  for (const s of sucher) {
+    if (wege.length >= WEGE_GRENZEN.wege) break;
+    wege.push(...s().slice(0, WEGE_GRENZEN.wege - wege.length));
   }
   return wege;
 }
@@ -265,7 +481,7 @@ export async function ausfallVorschlag(o) {
       let wege = [], wegeFehler = false;
       if (!direkt.length) {
         const vergeben = new Set(Object.keys(vorgemerkt).filter((x) => x.endsWith(`|${d}`)).map((x) => x.slice(0, -(d.length + 1))));
-        try { wege = tauschketten(gedacht, d, da, { vorgabenBudget, nachtraege: nachtraegeAmRand() }, vergeben); } catch { wege = []; wegeFehler = true; }
+        try { wege = loesungswege(gedacht, p, d, da, { vorgabenBudget, nachtraege: nachtraegeAmRand() }, vergeben); } catch { wege = []; wegeFehler = true; }
       }
       /* Ein Fehler der Wegesuche ist keine Aussage „nicht lösbar“: dann bleibt es bei Kandidaten und Near-Miss. */
       const abweichung = direkt.length || wege.length || wegeFehler ? null
