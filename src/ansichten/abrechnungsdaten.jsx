@@ -20,6 +20,7 @@ import { ZuschlagsregelnEditor } from "../komponenten/lohnvorbereitung.jsx";
 import { lohnSchalter } from "../lib/lohn-schalter.js";
 import { MonatsKnopf } from "../komponenten/monatsknopf.jsx";
 import { ZeitkontenUebersicht } from "../komponenten/zeitkonten.jsx";
+import { UNBESTIMMT_WERT_LABEL } from "../../server/lib/tarifvorlagen.mjs";
 
 const ZUSCHLAG_ANLASS = { nacht: "Nachtarbeit", sonntag: "Sonntag", feiertag: "Feiertag", samstag: "Samstag" };
 
@@ -58,6 +59,8 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
   const pauseFaelle = useMemo(() => pauseAnwesenheitFaelle(mk, ym), [mk, ym]);
 
   const ungeprueft = useMemo(() => ungepruefteIstZeiten(mk, ym), [mk, ym]);
+  const unbestimmteZuschlaege = useMemo(() => (m.zuschlaege || []).some((z) => z && z.aktiv && !(typeof z.prozent === "number" && Number.isFinite(z.prozent)))
+    || zeilen.some(({ z }) => z.zeilen.some((l) => l.unbestimmt)), [m.zuschlaege, zeilen]);
 
   return (
     <div>
@@ -103,6 +106,10 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
         </Hinweisband>)}
 
       {reiter === "zuschlaege" && (<>
+        {unbestimmteZuschlaege && (
+          <Hinweisband ton="warn" titel="Zuschlagsregeln unvollständig" style={{ marginBottom: 18 }}>
+            Mindestens eine aktive Zuschlagsregel ist {UNBESTIMMT_WERT_LABEL}. Der Zuschlagswert wird nicht durch 0 ersetzt.
+          </Hinweisband>)}
         <Kennzahlen min={170} kacheln={[
           { label: "Nachtstunden", wert: n1(summe("nacht")), einheit: "h", sub: "23 bis 6 Uhr" },
           { label: "Sonntagsstunden", wert: n1(summe("sonntag")), einheit: "h" },
@@ -132,7 +139,8 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
                 {[["gesamt", stundenKopf], ["nacht", "Nacht"], ["sonntag", "Sonntag"], ["feiertag", "Feiertag"], ["samstag", "Samstag"]].map(([f, kopf]) => (
                   <td key={f} data-label={kopf} style={{ textAlign: "right", fontSize: 13,
                     color: z.std[f] ? C.text : C.dim, ...NUM }}>{n1Ist(z.std[f])}</td>))}
-                <td data-label="Zuschlagswert" style={{ textAlign: "right", fontSize: 14, fontWeight: 600, ...NUM }}>{n1Ist(z.summe)} h</td>
+                <td data-label="Zuschlagswert" style={{ textAlign: "right", fontSize: 14, fontWeight: 600, ...NUM }}>
+                  {z.zeilen.some((l) => l.unbestimmt) ? UNBESTIMMT_WERT_LABEL : `${n1Ist(z.summe)} h`}</td>
               </tr>))}</tbody>
           </table>
           </Scrollbereich>
@@ -155,7 +163,7 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
                 <Icon n={z.aktiv ? "haken" : "x"} size={14} strokeWidth={2.2} />
                 <span style={{ flex: 1, minWidth: 120, fontSize: 13.5, fontWeight: 560 }}>{z.name}</span>
                 <span style={{ fontSize: 12.5, color: C.dim }}>{ZUSCHLAG_ANLASS[z.art] || z.art}{z.aktiv ? "" : " · nicht berücksichtigt"}</span>
-                <span className="zuschlag-pille">{z.prozent} %</span>
+                <span className="zuschlag-pille">{typeof z.prozent === "number" && Number.isFinite(z.prozent) ? `${z.prozent} %` : UNBESTIMMT_WERT_LABEL}</span>
               </div>))}
             {regelnBearbeiten && (m.zuschlaege || []).map((z) => (
               <div key={z.id} style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 11, flexWrap: "wrap" }}>
@@ -174,9 +182,10 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
                   aria-label={`Anlass des Zuschlags ${z.name}`}
                   onChange={(e) => akt.setzeZuschlag(z.id, "art", e.target.value)}>
                   {Object.entries(ZUSCHLAG_ANLASS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Sel>
-                <Inp type="number" value={z.prozent} disabled={!darf(sitz, "org.edit")} style={{ width: 96 }}
+                <Inp type="number" value={typeof z.prozent === "number" && Number.isFinite(z.prozent) ? z.prozent : ""}
+                  placeholder={UNBESTIMMT_WERT_LABEL} disabled={!darf(sitz, "org.edit")} style={{ width: 96 }}
                   aria-label={`Zuschlag ${z.name} in Prozent`}
-                  onChange={(e) => { if (Number.isFinite(Number(e.target.value))) akt.setzeZuschlag(z.id, "prozent", Number(e.target.value)); }} />
+                  onChange={(e) => { const roh = String(e.target.value).trim(); if (roh === "") akt.setzeZuschlag(z.id, "prozent", null); else if (Number.isFinite(Number(roh))) akt.setzeZuschlag(z.id, "prozent", Number(roh)); }} />
                 <span style={{ fontSize: 13, color: C.dimmer }}>%</span>
                 {darf(sitz, "org.edit") && <Btn size="sm" kind="danger" onClick={() => akt.loescheZuschlag(z.id)} aria-label="Entfernen" title="Entfernen"><Icon n="x" size={14} strokeWidth={2.2} /></Btn>}
               </div>))}

@@ -195,4 +195,32 @@ describe("FB1-14: Modellvergleich lädt Bestand nach erfolgreicher Übernahme ne
       u.unmount();
     }
   });
+
+  it("W-OP-52: nicht-abbildbares Modell springt über Button 'Dienstarten öffnen' zu 'dienste' (nur mit org.edit)", () => {
+    const unabbildbar = [{
+      ...RANGFOLGE[0],
+      modellId: "geteilter-dienst-flex",
+      modellName: "Geteilter Dienst",
+      simulation: {
+        ...RANGFOLGE[0].simulation,
+        abbildung: { aufBetriebAbbildbar: false, betriebsFehlend: ["G1"] },
+      },
+    }];
+    const setView = vi.fn();
+    RT.slots = [];
+    RT.wartend = [];
+    RT.aufraeumen = [];
+    RT.i = 0;
+    const baum = Modellvergleich({
+      sitz: SITZ,
+      akt: { entwurfKontext: () => ({ setView }) },
+      initialRangfolge: unabbildbar,
+    });
+    const knopf = finde(baum, (n) => n.props.onClick && textVon(n.props.children) === "Dienstarten öffnen")[0];
+    expect(knopf).toBeTruthy();
+    expect(knopf.props.disabled).toBeFalsy();
+    knopf.props.onClick();
+    expect(setView).toHaveBeenCalledTimes(1);
+    expect(setView).toHaveBeenCalledWith("dienste");
+  });
 });

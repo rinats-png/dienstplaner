@@ -185,6 +185,50 @@ describe("FB5-19: vorzeitiger Art.-17-Weg respektiert LOESCHWIRKUNG_FREIGEGEBEN=
     expect(text).toContain("Vorzeitigen Antrag prüfen");
     expect(html).not.toMatch(/>Anonymisieren<\/button>/);
   });
+
+  it("W-OP-57: Support-Lesezugriff nur für org.edit und nicht im Demo-Modus", () => {
+    const m = basisBetrieb({
+      personen: [
+        { id: "l1", vorname: "Lukas", nachname: "Leitung", rolle: "leitung", bereich: "ALLE" },
+        { id: "p1", vorname: "Mara", nachname: "Mitarbeit", rolle: "mitarbeiter", bereich: "e1" },
+        { id: "b1", vorname: "Berta", nachname: "Rat", rolle: "betriebsrat", bereich: "ALLE" },
+      ],
+    });
+    const leitungHtml = renderToStaticMarkup(h(Datenschutz, { sitz: sitzVon(m), akt: aktLeer }));
+    /* Die Seiten-h1 liefert App.jsx; Datenschutz samt eingebettetem Supportzugriff darf keine eigene h1 erzeugen. */
+    expect((leitungHtml.match(/<h1\b/gi) || []).length, "keine zusätzliche h1 in Datenschutz").toBe(0);
+    expect(leitungHtml).toContain("<h2");
+    const leitung = klartext(leitungHtml);
+    expect(leitung).toContain("Support-Lesezugriff");
+
+    const demo = klartext(renderToStaticMarkup(h(Datenschutz, { sitz: { ...sitzVon(m), demo: true }, akt: aktLeer })));
+    expect(demo).not.toContain("Support-Lesezugriff");
+
+    const mitarbeiter = klartext(renderToStaticMarkup(h(Datenschutz, {
+      sitz: { rolle: "mitarbeiter", mandant: m, person: m.personen.find((p) => p.id === "p1") },
+      akt: aktLeer,
+    })));
+    expect(mitarbeiter).not.toContain("Support-Lesezugriff");
+
+    const betriebsrat = klartext(renderToStaticMarkup(h(Datenschutz, {
+      sitz: { rolle: "betriebsrat", mandant: m, person: m.personen.find((p) => p.id === "b1") },
+      akt: aktLeer,
+    })));
+    expect(betriebsrat).not.toContain("Support-Lesezugriff");
+
+    for (const extra of [
+      { nurSicherung: true },
+      { intelligence: true },
+      { platzhalter: true },
+      { rolle: "betreiber" },
+    ]) {
+      const gesperrt = klartext(renderToStaticMarkup(h(Datenschutz, {
+        sitz: { ...sitzVon(m), ...extra },
+        akt: aktLeer,
+      })));
+      expect(gesperrt, JSON.stringify(extra)).not.toContain("Support-Lesezugriff");
+    }
+  });
 });
 
 describe("FB5-19: aktionenAusgaben nutzt übergebenes async bestaetigen ohne window.confirm()", () => {

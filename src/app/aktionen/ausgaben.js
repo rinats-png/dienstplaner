@@ -19,6 +19,7 @@ import { dim_, pad } from "../../regelwerk.js";
 import { kontoVerlaufZeilen, zeitkontenZeilen, grenzeVon, kontoVerlaufCSV, zeitkontenCSV, verlaufDateiname, uebersichtDateiname } from "../../lib/zeitkonten.js";
 import { zeitnachweisZeilen, zeitnachweisSichtbar, zeitnachweisCSV, nachweisDateiname } from "../../lib/zeitnachweis.js";
 import { mitBestaetigung } from "../../ui/rueckfrage.jsx";
+import { UNBESTIMMT_WERT_LABEL } from "../../../server/lib/tarifvorlagen.mjs";
 
 /** Die Zuschlags-CSV ist eine Auswertung; die Zuschlagsbasis ist vorläufig (Betreiberanweisung 2026-11-29, WP16C-Q10 extern offen). */
 const ZUSCHLAG_HINWEIS = "Auswertung der Zuschläge – Zuschlagsbasis vorläufig: Prüfung durch das Lohnbüro steht aus";
@@ -179,7 +180,7 @@ export function aktionenAusgaben(k) {
            (eigene Person; Zweitidentität und „Sitzung zu neu“ prüft nur der Server, er weist dann ab). */
         const ich = s2.session && s2.session.personId;
         const eigen = (pid) => ich !== null && ich !== undefined && String(pid) === String(ich);
-        const sp = loeschlaufSperre(m0, loeschlaufAusfuehren(m0, tagHeute, { gesperrt: regelSperren }).mandant, tagHeute, vor, loeschBericht(vor),
+        const sp = loeschlaufSperre(m0, loeschlaufAusfuehren(m0, tagHeute, { gesperrt: regelSperren }).mandant, tagHeute, vor, loeschBericht(vor, { faellig: true }),
           { roh: m0, eigen });
         if (sp) { nichtAusfuehrbar(setAusgabe, melde, sp.bericht, sp.warnung); return; }
         const namen = faelligeText(faelligePersonen(vor.personen));
@@ -193,7 +194,7 @@ export function aktionenAusgaben(k) {
           const vorAkt = loeschVorschau(mAkt, tagAkt, { gesperrt: sperrenAkt });
           if (vorAkt.gesamt === 0) { melde("Nichts fällig — alle Fristen eingehalten."); return; }
           const ichAkt = sAkt.session && sAkt.session.personId;
-          const spAkt = loeschlaufSperre(mAkt, loeschlaufAusfuehren(mAkt, tagAkt, { gesperrt: sperrenAkt }).mandant, tagAkt, vorAkt, loeschBericht(vorAkt),
+          const spAkt = loeschlaufSperre(mAkt, loeschlaufAusfuehren(mAkt, tagAkt, { gesperrt: sperrenAkt }).mandant, tagAkt, vorAkt, loeschBericht(vorAkt, { faellig: true }),
             { roh: mAkt, eigen: (pid) => ichAkt !== null && ichAkt !== undefined && String(pid) === String(ichAkt) });
           if (spAkt) { nichtAusfuehrbar(setAusgabe, melde, spAkt.bericht, spAkt.warnung); return; }
           let text = "";
@@ -244,9 +245,9 @@ export function aktionenAusgaben(k) {
         }
         return erstelle();
         function erstelle() {
-          const regeln = (m.zuschlaege || []).filter((z) => z.aktiv);
+          const regeln = (m.zuschlaege || []).filter((z) => z && z.aktiv);
           const kopf = ["Nachname", "Vorname", "Personalnummer", plan ? "Gearbeitet und geplant" : "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag",
-            ...regeln.map((z) => `${z.name} (${z.prozent}%)`), "Zuschlagswert gesamt"];
+            ...regeln.map((z) => `${z.name} (${typeof z.prozent === "number" && Number.isFinite(z.prozent) ? `${z.prozent}%` : UNBESTIMMT_WERT_LABEL})`), "Zuschlagswert gesamt"];
           const z = [kopf.map(csvText).join(";")];   // Freitext gegen Formel-Injection (SI-02)
           /* ANW-T03-10: Die Spalte trägt die Personalnummer des Betriebs, nie die interne Kennung; ohne Nummer bleibt sie
              leer (die Rückmeldung nennt die Anzahl). */
@@ -255,8 +256,11 @@ export function aktionenAusgaben(k) {
           for (const p of m.personen.filter((x) => imDienst(x, `${ym2}-28`) && kontoSichtbar(k.sitz, x))) {
             if (!p.personalnummer) ohneNummer += 1;
             const w = zuschlagWert(m, p, ym2);
+            const hatUnbestimmt = w.zeilen.some((l) => l.unbestimmt);
             z.push([csvText(p.nachname), csvText(p.vorname), csvText(p.personalnummer || ""), n1Ist(w.std.gesamt), n1Ist(w.std.nacht), n1Ist(w.std.sonntag),
-              n1Ist(w.std.feiertag), n1Ist(w.std.samstag), ...w.zeilen.map((l) => n1Ist(l.wert)), n1Ist(w.summe)].join(";"));
+              n1Ist(w.std.feiertag), n1Ist(w.std.samstag),
+              ...w.zeilen.map((l) => (l.unbestimmt ? csvText(UNBESTIMMT_WERT_LABEL) : n1Ist(l.wert))),
+              hatUnbestimmt ? csvText(UNBESTIMMT_WERT_LABEL) : n1Ist(w.summe)].join(";"));
             genannt.set(String(p.id), { personalnummer: p.personalnummer || "", nachname: p.nachname, vorname: p.vorname });
           }
           const inhalt = csvDatei(z);

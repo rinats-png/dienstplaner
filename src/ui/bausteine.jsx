@@ -30,8 +30,8 @@ export const Laden = ({ zeilen = 5, text }) => (
   </div>);
 
 /** Fehlerhinweis am Feld statt irgendwo im Formular. */
-export const Feldfehler = ({ text }) => text ? (
-  <div role="alert" style={{ display: "flex", alignItems: "flex-start", gap: 7, marginTop: 6,
+export const Feldfehler = ({ id, text }) => text ? (
+  <div id={id} role="alert" style={{ display: "flex", alignItems: "flex-start", gap: 7, marginTop: 6,
     fontSize: 12.5, color: C.danger, lineHeight: 1.45 }}>
     <span aria-hidden="true" style={{ fontWeight: 700 }}>!</span><span>{text}</span>
   </div>) : null;
@@ -194,15 +194,17 @@ export const Sel = ({ children, ...p }) => <select {...p} className={`sel ${p.cl
  * stehen, trägt sie nicht mehr. Die ausdrückliche Zuordnung über id hält
  * in beiden Fällen.
  */
-export const Field = ({ label, hint, children, style }) => {
+export const Field = ({ label, hint, fehler, children, style }) => {
   const eigen = useId();
   const istElement = React.isValidElement(children);
   const feldId = istElement ? (children.props.id || eigen) : undefined;
   const hinweisId = hint ? `${eigen}-hinweis` : undefined;
+  const fehlerId = fehler ? `${eigen}-fehler` : undefined;
   const feld = istElement
     ? React.cloneElement(children, {
       id: feldId,
-      "aria-describedby": [children.props["aria-describedby"], hinweisId]
+      ...(fehler ? { "aria-invalid": "true" } : {}),
+      "aria-describedby": [children.props["aria-describedby"], hinweisId, fehlerId]
         .filter(Boolean).join(" ") || undefined,
     })
     : children;
@@ -213,10 +215,11 @@ export const Field = ({ label, hint, children, style }) => {
       {feld}
       {hint && <span id={hinweisId} style={{ display: "block", fontSize: 12, color: C.dim,
         marginTop: 5, lineHeight: 1.45 }}>{hint}</span>}
+      {fehler && <Feldfehler id={fehlerId} text={fehler} />}
     </div>);
 };
 
-export const Seg = ({ value, onChange, options, disabled = false, panelId }) => {
+export const Seg = ({ value, onChange, options, disabled = false, panelId, gruppe = false, label }) => {
   const taste = (e, idx) => {
     if (disabled || !options.length) return;
     let ziel = null;
@@ -227,18 +230,21 @@ export const Seg = ({ value, onChange, options, disabled = false, panelId }) => 
     if (ziel === null) return;
     e.preventDefault();
     onChange(options[ziel].id);
-    const k = e.currentTarget.parentElement?.querySelectorAll('[role="tab"]')[ziel];
+    const k = e.currentTarget.parentElement?.querySelectorAll(gruppe ? "button" : '[role="tab"]')[ziel];
     if (k && typeof k.focus === "function") k.focus();
   };
   const hatAktiv = options.some((o) => o.id === value);
   return (
-    <div className="seg" role="tablist">
+    <div className="seg" role={gruppe ? "group" : "tablist"} aria-label={label || undefined}>
       {options.map((o, idx) => {
         const aktiv = value === o.id;
         const steuert = o.controls || panelId;
+        const rolleProps = gruppe
+          ? { "aria-pressed": aktiv }
+          : { role: "tab", "aria-selected": aktiv, "aria-controls": steuert || undefined,
+            tabIndex: aktiv || (!hatAktiv && idx === 0) ? 0 : -1 };
         return (
-          <button key={o.id} type="button" role="tab" aria-selected={aktiv}
-            aria-controls={steuert || undefined} tabIndex={aktiv || (!hatAktiv && idx === 0) ? 0 : -1} disabled={disabled}
+          <button key={o.id} type="button" {...rolleProps} disabled={disabled}
             className={aktiv ? "on" : ""} onKeyDown={(e) => taste(e, idx)}
             onClick={() => { if (!disabled) onChange(o.id); }}>{o.label}</button>);
       })}

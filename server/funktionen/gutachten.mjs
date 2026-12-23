@@ -1,6 +1,6 @@
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
-import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
@@ -12,6 +12,7 @@ import { laufenderTag } from "../lib/planfreigabe.mjs";
 import { begutachten, verbesserungZaehlen } from "../lib/intelligence/funktionen/gutachten.mjs";
 import { verbessernZaehlAuftrag } from "../lib/planer-verbessern-aktion.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { mitTarifHinweis, tarifWegPruefen, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
 
 /* ==========================================================================
    PLAN-GUTACHTEN (WP-I34, F18)
@@ -74,7 +75,7 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN) {
     if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle) || FREMD(s)) return antwort({ fehler: "Keine Berechtigung." }, 403);
     if (typeof s.person !== "string" && typeof s.person !== "number") return antwort({ fehler: "Keine Berechtigung." }, 403);
 
-    const gelesen = await bestandLesen(store(), s.bestand);
+    const gelesen = await bestandLesenStreng(store(), s.bestand);
     const bestand = gelesen && gelesen.bestand;
     const rolleWirksam = wirksameRolle(s, bestand);
     if (rollenSitzungOhneFaktor(s, rolleWirksam)) {
@@ -84,31 +85,45 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN) {
     if (!PLANUNG.has(rolleWirksam)) return antwort({ fehler: "Keine Berechtigung." }, 403);
 
     /* Zweite Ebene: der Betrieb. Nicht freigegeben, pausiert oder unlesbar: für die Oberfläche „nicht vorhanden“. */
-    const frei = betriebFrei(s, eigenerMandant(bestand, s));
-    if (istStatus) return antwort({ verfuegbar: frei });
+    const mandant = eigenerMandant(bestand, s);
+    const frei = betriebFrei(s, mandant);
+    if (istStatus) {
+      if (!frei) return antwort({ verfuegbar: false });
+      const tarifStatus = await tarifZugriffPruefen({ store: store(), s: { ...s, rolle: rolleWirksam }, betrieb: mandant, funktionsNr: "R16", pfad, art: "lesen", k: kennungPerson(s) });
+      if (tarifStatus.blockiert) return antwort({ verfuegbar: false });
+      return mitTarifHinweis(antwort({ verfuegbar: true }), tarifStatus);
+    }
     if (!frei) return antwort({ fehler: "Gibt es nicht." }, 404);
+    const tarifGU = await tarifWegPruefen({
+      store: store(), s: { ...s, rolle: rolleWirksam }, betrieb: mandant, funktionsNr: "R16",
+      pfad, art: "lesen", k: kennungPerson(s), wer: { rolle: rolleWirksam, weg: pfad, verfahren: req.method },
+    });
+    if (!tarifGU.ok) return tarifGU.response;
 
     const bz = await bremse("gutachten", kennungPerson(s));
     if (!bz.frei) return zuVielAntwort(bz.wartet);
 
     const rumpf = await req.json().catch(() => null);
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
-    const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
-    const r = await begutachten({ sitzung, anfrage: rumpf, heute: laufenderTag(), ladeBestand: async () => bestand, freigegeben: frei });
+    /* Nach asynchronen Schritten (Bremse, req.json) Killswitch, Raumtor, Bestand, Rolle und Betrieb erneut prüfen. */
+    const frisch = await frischFrei(s, an);
+    if (!frisch.ok) return frisch.response || antwort(frisch.daten, frisch.status);
+    const sitzung = { ...s, rolle: frisch.rolleWirksam, person: String(s.person) };
+    const r = await begutachten({ sitzung, anfrage: rumpf, heute: laufenderTag(), ladeBestand: async () => frisch.bestand, freigegeben: true });
     /* Verbessern-Modus (Plan 7.5): gerechnet im Planer-Faden, die Zahlen holt die Oberfläche über den Planer-Auftrag. Ohne Recht,
        Freigabe oder bei voller Warteschlange bleibt das Gutachten ohne diesen Teil. */
     let auftragId = null;
     if (!r.leer) {
       try {
         auftragId = await verbessernZaehlAuftrag({ store: store(), sitzung, ym: r.ym, jetzt: new Date(), auswerten: async (ergebnis) => {
-          const neu = await bestandLesen(store(), s.bestand);
-          /* Gesperrt, während der Auftrag wartete oder rechnete: keine Zahlen. */
-          if (!betriebFrei(s, eigenerMandant(neu && neu.bestand, s))) return null;
-          return verbesserungZaehlen({ sitzung, bestand: neu && neu.bestand, ym: r.ym, heute: laufenderTag(), ergebnis });
+          /* Killswitch, Raumtor, Rolle oder Betriebssperre, während der Auftrag wartete oder rechnete: keine Zahlen. */
+          const aktuell = await frischFrei(s, an);
+          if (!aktuell.ok) return null;
+          return verbesserungZaehlen({ sitzung: { ...s, rolle: aktuell.rolleWirksam, person: String(s.person) }, bestand: aktuell.bestand, ym: r.ym, heute: laufenderTag(), ergebnis });
         } });
       } catch { auftragId = null; }
     }
-    return antwort({ ...r, verbesserung: auftragId ? { auftragId } : null });
+    return mitTarifHinweis(antwort({ ...r, verbesserung: auftragId ? { auftragId } : null }), tarifGU.erg);
   } catch (e) {
     const k = kernFehler(e);
     if (k) return k;
@@ -125,3 +140,24 @@ export const config = {
   aktiv: () => GUTACHTEN_AN === true && gutachtenSchalterAn(),
   lesegrenze: true,
 };
+
+/** Frische Prüfung von Killswitch, Raumtor, streng gelesenem Bestand, wirksamer Rolle und Betriebsfreigabe (fail-closed). */
+async function frischFrei(s, an) {
+  if (an !== true || !gutachtenSchalterAn()) return { ok: false, status: 404, daten: { fehler: "Gibt es nicht." } };
+  try {
+    const tor = await sitzungsRaumTor(store(), s);
+    if (tor) return { ok: false, response: tor };
+  } catch {
+    return { ok: false, status: 503, daten: { fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." } };
+  }
+  let neu = null;
+  try { neu = await bestandLesenStreng(store(), s.bestand); } catch (e) {
+    if (voruebergehend(e)) return { ok: false, status: 503, daten: { fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." } };
+    return { ok: false, status: 500, daten: { fehler: "Serverfehler", text: "Das hat nicht geklappt. Versuch es noch einmal." } };
+  }
+  if (!neu) return { ok: false, status: 404, daten: { fehler: "Gibt es nicht." } };
+  const rolleWirksam = wirksameRolle(s, neu.bestand);
+  if (!PLANUNG.has(rolleWirksam)) return { ok: false, status: 403, daten: { fehler: "Keine Berechtigung." } };
+  if (!betriebFrei(s, eigenerMandant(neu.bestand, s))) return { ok: false, status: 404, daten: { fehler: "Gibt es nicht." } };
+  return { ok: true, bestand: neu.bestand, rolleWirksam };
+}

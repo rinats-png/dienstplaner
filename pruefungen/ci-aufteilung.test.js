@@ -1,14 +1,15 @@
-// CI-Phase-2 (parallele Zielarchitektur): die Prüfung läuft in 17 Jobs:
+// CI-Phase-2 (parallele Zielarchitektur): die Prüfung läuft in 18 Jobs:
 //   - Fast-Fail: `gruppe-a-fastfail` (lint, typen, verdrahtung, ci-abdeckung, sammelpruefung, actions-pins, build + dist/)
 //   - 8 balancierte Vitest-Shards: `vitest-1` .. `vitest-8`
 //   - Container-Lane: `pruefen-c-container` (needs gruppe-a-fastfail, lädt dist/, Docker-Bild + 26× container-neu.sh + HTTP)
 //   - Browser-Shards: `browser-shards` (Matrix 1..8, werkzeug/ci/playwright-shards.mjs, Chromium-Cache)
 //   - WCAG-Matrix: `wcag-matrix-lauf` (Chromium-Cache, e2e:wcag-matrix)
+//   - Einzel-Config-E2E: `einzelconfigs-e2e` (Matrix über die 8 Einzel-Config-Specs, max-parallel: 2, build, Chromium-Cache, --workers=1)
 //   - 5 stabile Pflichtcheck-Aggregatoren: `pruefen-a`, `pruefen-b`, `pruefen-c`, `browser-abnahme`, `wcag-matrix`
 //     (`if: always()`, fail-closed auf `needs.*.result == "success"`, KEIN `continue-on-error`).
 //
 // Diese Prüfung hält fest:
-//  1. Exakte Jobliste (17 Jobs), kein eigenes `name:` (Check-Run-Namen bleiben unverändert), alle Pflicht-Checks in G1;
+//  1. Exakte Jobliste (18 Jobs), kein eigenes `name:` (Check-Run-Namen bleiben unverändert), alle Pflicht-Checks in G1;
 //  2. Jeder Worker-Job hat denselben Einstieg (checkout ohne Token, setup-node 22 mit npm-Cache, npm ci);
 //  3. Jeder Ausführungs-Prüfschritt steht in genau einem Worker-Job (kein Duplikat, alle PFLICHT_AUSSERHALB_KETTE genau 1×);
 //  4. Reihenfolge und gemeinsamer Zustand der Container-Lane (`pruefen-c-container` + `dist-build` aus `gruppe-a-fastfail`);
@@ -19,6 +20,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { KONFIG_STANDARD } from "../werkzeug/release-pruefung.mjs";
+import { EIGENSERVER_DATEIEN, EINZELCONFIG_DATEIEN, EINZELCONFIG_EINTRAEGE } from "../e2e/eigenserver.mjs";
 
 const yaml = createRequire(import.meta.url)("js-yaml");
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -35,7 +37,7 @@ export const AGGREGATOREN = {
 };
 export const VITEST_SHARDS = ["vitest-1", "vitest-2", "vitest-3", "vitest-4", "vitest-5", "vitest-6", "vitest-7", "vitest-8"];
 export const EXEC_JOBS = ["gruppe-a-fastfail", ...VITEST_SHARDS, "pruefen-c-container"];
-export const WORKER_JOBS = [...EXEC_JOBS, "browser-shards", "wcag-matrix-lauf"];
+export const WORKER_JOBS = [...EXEC_JOBS, "browser-shards", "wcag-matrix-lauf", "einzelconfigs-e2e"];
 const ERWARTETE_ZEITLIMITS = {
   "gruppe-a-fastfail": 10,
   "vitest-1": 15, "vitest-2": 15, "vitest-3": 15, "vitest-4": 15,
@@ -45,6 +47,7 @@ const ERWARTETE_ZEITLIMITS = {
   "pruefen-c-container": 20,
   "browser-shards": 20,
   "wcag-matrix-lauf": 15,
+  "einzelconfigs-e2e": 15,
   "pruefen-a": 5, "pruefen-b": 5, "pruefen-c": 5, "browser-abnahme": 5, "wcag-matrix": 5,
 };
 const CONTAINER = "$RUNNER_TEMP/container-neu.sh";
@@ -169,7 +172,7 @@ export function aufteilungPruefen(wf) {
 
 const WF = lesen("pruefung.yml");
 
-describe("Aufteilung der Prüfung (CI-Phase-2: 17 Jobs mit Aggregatoren)", () => {
+describe("Aufteilung der Prüfung (CI-Phase-2: 18 Jobs mit Aggregatoren)", () => {
   it("Jobs, Aggregatoren (if: always, fail-closed), Einstieg, Eindeutigkeit und Container-Lane", () => {
     expect(aufteilungPruefen(WF)).toEqual([]);
   });
@@ -226,6 +229,58 @@ describe("WCAG-Matrix (Nr. 9) & Browser-Shards", () => {
     const leer = structuredClone(WF);
     leer.jobs["wcag-matrix-lauf"].steps = leer.jobs["wcag-matrix-lauf"].steps.filter((s) => lauf(s) !== "npm run e2e:wcag-matrix");
     expect(wcagMatrixPruefen(leer, skripte).join("\n")).toMatch(/fehlt/);
+  });
+});
+
+/* W15-CI-8SPECS: Die 8 Einzel-Config-Specs laufen im eigenen Matrix-Job einzelconfigs-e2e mit build + --workers=1. */
+export function einzelconfigsE2ePruefen(wf, skripte) {
+  const b = [];
+  const job = wf?.jobs?.["einzelconfigs-e2e"];
+  if (!job) return ["Job einzelconfigs-e2e fehlt"];
+  if (!einstiegOk(job.steps || [])) b.push("einzelconfigs-e2e: Einstieg nicht checkout/setup-node/npm ci");
+  if (job.strategy?.["fail-fast"] !== false) b.push("einzelconfigs-e2e: fail-fast muss false sein");
+  if (job.strategy?.["max-parallel"] !== 2) b.push("einzelconfigs-e2e: max-parallel muss 2 sein (Peak <= 20 Runner)");
+  const matrix = job.strategy?.matrix?.include;
+  const soll = EINZELCONFIG_EINTRAEGE.map((e) => `${e.id}:${e.skript}`).sort();
+  const ist = Array.isArray(matrix) ? matrix.map((e) => `${e?.id}:${e?.skript}`).sort() : [];
+  if (JSON.stringify(ist) !== JSON.stringify(soll)) {
+    b.push(`einzelconfigs-e2e: Matrix abweichend (${JSON.stringify(ist)} statt ${JSON.stringify(soll)})`);
+  }
+  const steps = job.steps || [];
+  if (!steps.some((s) => lauf(s) === "npm run build")) b.push("einzelconfigs-e2e: Schritt npm run build fehlt");
+  if (!steps.some((s) => String(s.uses).startsWith("actions/cache@") && s.with?.path === "~/.cache/ms-playwright")) {
+    b.push("einzelconfigs-e2e: Playwright-Chromium-Cache fehlt");
+  }
+  if (!steps.some((s) => lauf(s) === 'npm run "$SKRIPT"' && s.env?.SKRIPT === "${{ matrix.skript }}")) {
+    b.push('einzelconfigs-e2e: Ausführung npm run "$SKRIPT" mit env.SKRIPT fehlt');
+  }
+  for (const e of EINZELCONFIG_EINTRAEGE) {
+    const cmd = skripte[e.skript];
+    if (cmd !== `playwright test --config ${e.config} --workers=1`) {
+      b.push(`Skript ${e.skript} abweichend: ${JSON.stringify(cmd)}`);
+    }
+    if (EIGENSERVER_DATEIEN.includes(e.datei)) b.push(`${e.datei} darf nicht in EIGENSERVER_DATEIEN stehen`);
+  }
+  return b;
+}
+
+describe("Einzel-Config-E2E (W15-CI-8SPECS)", () => {
+  const skripte = JSON.parse(readFileSync(path.join(WURZEL, "package.json"), "utf8")).scripts;
+  it("Matrix-Job einzelconfigs-e2e deckt alle 8 Einzel-Config-Specs sauber mit build & --workers=1 ab", () => {
+    expect(EINZELCONFIG_DATEIEN).toHaveLength(8);
+    expect(einzelconfigsE2ePruefen(WF, skripte)).toEqual([]);
+  });
+  it("Mutationen: Job fehlt, Matrixeintrag fehlt, --workers=1 fehlt, build fehlt → rot", () => {
+    const ohneJob = structuredClone(WF); delete ohneJob.jobs["einzelconfigs-e2e"];
+    expect(einzelconfigsE2ePruefen(ohneJob, skripte)).not.toEqual([]);
+    const ohneEintrag = structuredClone(WF);
+    ohneEintrag.jobs["einzelconfigs-e2e"].strategy.matrix.include.pop();
+    expect(einzelconfigsE2ePruefen(ohneEintrag, skripte).join("\n")).toMatch(/Matrix abweichend/);
+    const ohneBuild = structuredClone(WF);
+    ohneBuild.jobs["einzelconfigs-e2e"].steps = ohneBuild.jobs["einzelconfigs-e2e"].steps.filter((s) => lauf(s) !== "npm run build");
+    expect(einzelconfigsE2ePruefen(ohneBuild, skripte).join("\n")).toMatch(/npm run build fehlt/);
+    const ohneWorkers = { ...skripte, "e2e:p0c": "playwright test --config playwright.p0c.config.mjs" };
+    expect(einzelconfigsE2ePruefen(WF, ohneWorkers).join("\n")).toMatch(/e2e:p0c abweichend/);
   });
 });
 

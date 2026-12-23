@@ -13,6 +13,7 @@ import { offenePersonenAm } from "../lib/klaerung.mjs";
 import { frageAnDaten, FRAGEN_KATALOG, FRAGEN_GRENZEN } from "../lib/intelligence/funktionen/fragen-an-daten.mjs";
 import { herkunftKennzeichnung, herkunftAusAntwort } from "../lib/intelligence/herkunft.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { mitTarifHinweis, tarifWegPruefen, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
 
 /* ==========================================================================
    FRAGEN AN DATEN (WP-I31 Rest, F6) — „Wie ist die Besetzung am Montag?“ in einem Satz, beantwortet aus einem geschlossenen Katalog
@@ -90,8 +91,18 @@ export async function fragendatenBehandeln(req, an = FRAGENDATEN_AN) {
     /* Zweite Ebene: der Betrieb. Nicht freigegeben, pausiert oder unlesbar: für die Oberfläche „nicht vorhanden“. */
     const mandant = eigenerMandant(bestand, s);
     const betriebOk = !!mandant && kiBetriebsEntscheidung(mandant.einstellungen, "F6") === "OK" && !kiNotschalterGreift(s.bestand, mandant.id);
-    if (istStatus) return antwort(betriebOk ? { verfuegbar: true, katalog: FRAGEN_KATALOG.map((a) => ({ id: a.id, titel: a.titel, beispiel: a.beispiel })), frageMax: FRAGEN_GRENZEN.frage } : { verfuegbar: false });
+    if (istStatus) {
+      if (!betriebOk) return antwort({ verfuegbar: false });
+      const tarifStatus = await tarifZugriffPruefen({ store: store(), s: { ...s, rolle: rolleWirksam }, betrieb: mandant, funktionsNr: "R16", pfad, art: "lesen", k: kennungPerson(s) });
+      if (tarifStatus.blockiert) return antwort({ verfuegbar: false });
+      return mitTarifHinweis(antwort({ verfuegbar: true, katalog: FRAGEN_KATALOG.map((a) => ({ id: a.id, titel: a.titel, beispiel: a.beispiel })), frageMax: FRAGEN_GRENZEN.frage }), tarifStatus);
+    }
     if (!betriebOk) return antwort({ fehler: "Gibt es nicht." }, 404);
+    const tarifFR = await tarifWegPruefen({
+      store: store(), s: { ...s, rolle: rolleWirksam }, betrieb: mandant, funktionsNr: "R16",
+      pfad, art: "lesen", k: kennungPerson(s), wer: { rolle: rolleWirksam, weg: pfad, verfahren: req.method },
+    });
+    if (!tarifFR.ok) return tarifFR.response;
 
     const rumpf = await req.json().catch(() => null);
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
@@ -112,9 +123,9 @@ export async function fragendatenBehandeln(req, an = FRAGENDATEN_AN) {
     }).catch((e) => { if (e && e.code === "KI_LIMIT") return { grenze: wartet }; throw e; });
     if (r.grenze !== undefined) return zuVielAntwort(r.grenze);
     /* Herkunft: die Rechnung ist systemgestützt; ein Text des Modells wäre KI-unterstützt (getrennt ausgewiesen). */
-    return antwort(r.status === "ok"
+    return mitTarifHinweis(antwort(r.status === "ok"
       ? { ...r, herkunft: { antwort: herkunftKennzeichnung({ herkunft: "systemgestuetzt" }), modellText: r.modell && r.modell.status === "fertig" ? herkunftKennzeichnung({ herkunft: herkunftAusAntwort(r) }) : null } }
-      : r);
+      : r), tarifFR.erg);
   } catch (e) {
     const k = kernFehler(e);
     if (k) return k;

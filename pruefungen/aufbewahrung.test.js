@@ -18,6 +18,7 @@ import { BRANCHENMODULE, MODULDATEN_AUFBEWAHRUNG, BEWACHV_FRISTTYPEN, BEWACHV_FR
 import { LOESCHREGELN, gesperrteArten, vorlaeufigeRegeln, regelStatus } from "../server/lib/loeschregeln.mjs";
 import { LOESCHWIRKUNG_FREIGEGEBEN, REGELREGISTER_WIRKSAM, wirksameRegeln } from "../server/lib/regelregister.mjs";
 import { FREIGEGEBENER_STAND } from "../server/lib/einwilligung.mjs";
+import { loeschlaufSperre } from "../server/lib/loeschlauf-sperre.mjs";
 
 const HEUTE = "2026-08-14";
 
@@ -448,5 +449,56 @@ describe("B-13 / S3: Datenschutz-Gates, 9 vorläufige Regeln, Art.-9-Freitext un
     expect(vGepr.uebergaben).toBe(2);
     expect(raeumen(m, HEUTE, { regeln: { uebergaben: geprueft } }).mandant.uebergaben.map((e) => e.id))
       .toEqual(["u-kaputt1", "u-kaputt2", "u-suffix"]);
+  });
+
+  it("S3: loeschlaufSperre formuliert gesperrte Standort-Ergebnisse als fällig statt bereits entfernt", () => {
+    const m = {
+      id: "m-s3",
+      personen: [],
+      einstempeln: {
+        "p1|2026-04-01": { start: "06:00", ende: "14:00", quelle: "app", ortStart: "Werk", geprueftStart: true, innerhalbStart: true },
+      },
+      aufbewahrung: { plandatenMonate: 24, stammdatenMonate: 6, gruendeMonate: 3 },
+    };
+    const plan = vorschau(m, HEUTE);
+    const geraeumt = raeumen(m, HEUTE).mandant;
+    expect(plan.standort).toBe(1);
+    expect(berichtstext(plan, { faellig: true })).toBe("1 Standort-Ergebnis zu entfernen.");
+
+    /* Fehlender Bericht → automatisch mit { faellig: true }. */
+    const spOhneBericht = loeschlaufSperre(m, geraeumt, HEUTE, plan, undefined);
+    expect(spOhneBericht).not.toBeNull();
+    expect(spOhneBericht.bericht).toContain("1 Standort-Ergebnis zu entfernen.");
+    expect(spOhneBericht.bericht).not.toContain("1 Standort-Ergebnis entfernt");
+    expect(spOhneBericht.warnung).toContain("Stempel-Unveränderlichkeit");
+
+    /* Ausdrückliches faellig: true überschreibt ebenfalls auf fällige Formulierung. */
+    const spFaelligOpt = loeschlaufSperre(m, geraeumt, HEUTE, plan, berichtstext(plan), { faellig: true });
+    expect(spFaelligOpt.bericht).toContain("1 Standort-Ergebnis zu entfernen.");
+
+    /* Ausdrücklich übergebener eigener Bericht wird NICHT still verworfen. */
+    const spEigen = loeschlaufSperre(m, geraeumt, HEUTE, plan, "Eigener Berichtstext.");
+    expect(spEigen.bericht).toContain("Eigener Berichtstext.");
+    expect(spEigen.bericht).not.toContain("1 Standort-Ergebnis zu entfernen.");
+
+    /* Fallback ohne plan.personen nutzt den übergebenen Bericht. */
+    const spFallback = loeschlaufSperre(m, geraeumt, HEUTE, { stichtage: plan.stichtage }, "Fallback-Bericht.");
+    expect(spFallback.bericht).toContain("Fallback-Bericht.");
+
+    /* Kettenzweig (kette.roh): abgeschlossener Monat sperrt ohne Stempeländerung. */
+    const mKette = {
+      id: "m-s3-kette",
+      personen: [{ id: "p1", vorname: "A", nachname: "B", austritt: "2020-01-15" }],
+      monatsabschluss: { "2020-01": { abgeschlossen: true, am: "2020-02-01T08:00:00.000Z", wer: "l1", lohnexportiert: true } },
+      istEingefroren: { "p1|2020-01": { d: "F", std: 7.5, e: 1, nm: ["p1", "B", "A"] } },
+      aufbewahrung: { plandatenMonate: 24, stammdatenMonate: 6, gruendeMonate: 3 },
+    };
+    const planKette = vorschau(mKette, HEUTE);
+    const spKette = loeschlaufSperre(mKette, raeumen(mKette, HEUTE).mandant, HEUTE, planKette, undefined, { roh: mKette });
+    expect(spKette).not.toBeNull();
+    expect(spKette.gesperrt).toBe(1);
+    expect(spKette.bericht).toContain("MONAT_ABGESCHLOSSEN");
+    expect(spKette.bericht).toContain("zu anonymisieren");
+    expect(spKette.bericht).not.toContain("anonymisiert.");
   });
 });

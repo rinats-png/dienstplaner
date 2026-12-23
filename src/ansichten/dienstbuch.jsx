@@ -8,7 +8,7 @@ import { addDays, dow } from "../regelwerk.js";
 import { Leitraster, Seitenkarte } from "../gestalt/ansichten.jsx";
 import { UebersichtStil, Saeulen } from "../komponenten/uebersichten.jsx";
 import { EinheitWahl } from "./einheitwahl.jsx";
-import { waehltEinheit, einheitName } from "../lib/fachlogik.js";
+import { waehltEinheit, eigeneEinheitVon, einheitName } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
 
 
@@ -29,7 +29,10 @@ export function Dienstbuch({ sitz, akt }) {
   /* W3-Abgleich (Referenz 21): „Einträge nach Art“ über die Woche (Mo–So) des gewählten Tags. */
   const mo = addDays(datum, -dow(datum)), so = addDays(mo, 6);
   const woche = (m.dienstbuch || []).filter((e) => e.datum >= mo && e.datum <= so);
-  const darfSchreiben = darf(sitz, "plan.view.unit");
+  /* Analog server/lib/rechte.mjs:4108: plan.edit.unit plus nutzbarer eigener Bereich (kein Pool), bzw. plan.edit.all. */
+  const eigene = waehltEinheit(sitz) ? null : eigeneEinheitVon(sitz);
+  const eigeneObj = eigene ? (m.einheiten || []).find((x) => x && String(x.id) === String(eigene)) : null;
+  const darfSchreiben = darf(sitz, "plan.edit.unit") && (waehltEinheit(sitz) || (!!eigeneObj && !eigeneObj.pool));
   const [einheitId, setEinheitId] = useState(null);
 
   return (

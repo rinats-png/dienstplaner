@@ -650,6 +650,7 @@ export async function teilputMessen(n, anzahlMonate, o = {}) {
     /* Voll-PUT: der eben gelesene Bestand (wie speicher.js) mit einer anderen Einteilung, frischer Stand je Lauf. */
     const kV = freieZelle(bA, 3);
     await vorgang("vollPut", (frisch) => {
+      if (frisch.status !== 200 || !frisch.daten || !frisch.daten.bestand || !Array.isArray(frisch.daten.bestand.mandanten) || !frisch.daten.bestand.mandanten[0]) return frisch;
       const best = frisch.daten.bestand;
       const ab = best.mandanten[0].abweichungen || (best.mandanten[0].abweichungen = {});
       if (ab[kV] === "F") delete ab[kV]; else ab[kV] = "F";

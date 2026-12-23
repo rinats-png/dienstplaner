@@ -184,7 +184,9 @@ describe("Ende zu Ende: Oberfläche → Aktion → PUT /api/bestand", () => {
     const o = await oberflaeche("r1");
     aktuell = o;
     o.akt.setzeKiPause(true);
-    await vi.waitFor(async () => expect(ki(await gespeichert()).pause).toMatchObject({ aktiv: true, vonRolle: "betriebsrat" }), { timeout: 20000 });
+    await vi.waitFor(() => expect(o.meldungen.length).toBeGreaterThan(0), { timeout: 20000 });
+    expect(o.meldungen[0]).toBe("Intelligence ist pausiert.");
+    expect(ki(await gespeichert()).pause).toMatchObject({ aktiv: true, vonRolle: "betriebsrat" });
     expect(ki(await gespeichert()).leitungPause).toEqual(LP);
   });
   it("nach der Bestätigung zeigt die Oberfläche den Stand des Servers mit Zeit und Person (nicht den vorläufigen ohne Stempel)", async () => {

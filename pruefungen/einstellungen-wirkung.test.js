@@ -13,6 +13,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { aktionenEinstellungen } from "../src/app/aktionen/einstellungen.js";
 import { Einstellungen } from "../src/ansichten/einstellungen.jsx";
+import { BEREICHE, ansichtErlaubt } from "../src/app/navigation.js";
 import { appQuelle } from "./app-quelle.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -132,5 +133,66 @@ describe("W46: Anmeldeadresse (#ein-mail) kontrolliert und erfolgsabhängig", ()
       sitz: sitzOk,
     });
     expect(aktGleich.setzeAnmeldeadresse("neu@example.invalid")).toBe(false);
+  });
+});
+
+describe("W-OP-51: Einstellungen Startansicht & Betriebsrat-Schreibgrenzen", () => {
+  const basisMandant = () => ({ id: "m1", name: "Test", personen: [], dienstarten: [], standorte: [], einheiten: [], abwesenheiten: [], einstellungen: {} });
+  const renderEinst = (person) => renderToStaticMarkup(h(Einstellungen, {
+    sitz: { rolle: "kunde", zugangRolle: person.rolle, mandant: basisMandant(), person },
+    akt: {},
+    gehZu: () => {},
+  }));
+
+  it("Startansicht listet alle per ansichtErlaubt freigegebenen Ansichten nach BEREICHE gruppiert (kein .slice(0, 12))", () => {
+    const leitung = { id: "l1", rolle: "leitung", vorname: "Lea", nachname: "Leitung", bereich: "ALLE", imSchichtdienst: true };
+    const htmlLeitung = renderEinst(leitung);
+    const startSel = htmlLeitung.match(/<select[^>]*aria-label="Startansicht"[^>]*>([\s\S]*?)<\/select>/);
+    expect(startSel).toBeTruthy();
+    const selHtml = startSel[1];
+    const sitzL = { rolle: "kunde", zugangRolle: "leitung", mandant: basisMandant(), person: leitung };
+    for (const bereich of BEREICHE) {
+      const erlaubte = bereich.views.filter((v) => ansichtErlaubt(sitzL, v[2]));
+      if (!erlaubte.length) continue;
+      expect(selHtml, `optgroup ${bereich.label}`).toContain(`<optgroup label="${bereich.label}">`);
+      for (const [id, label] of erlaubte) {
+        const labelEsc = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/&/g, "&amp;");
+        expect(selHtml, `option ${id}`).toMatch(new RegExp(`<option value="${id}"(?: selected="")?>${labelEsc}</option>`));
+      }
+    }
+    /* Default "start" ist als Option vorhanden und vorausgewählt. */
+    expect(selHtml).toContain('<option value="start" selected="">Start</option>');
+    /* Späte Einträge jenseits Index 12 sind wählbar. */
+    expect(selHtml).toContain('<option value="abrechnung">Abrechnungsdaten</option>');
+    expect(selHtml).toContain('<option value="einstellungen">Einstellungen</option>');
+    expect(selHtml).toContain('<option value="rechtliches">Rechtliches</option>');
+
+    /* Beschäftigte sehen nur ihre erlaubten Ansichten und keine leeren optgroups. */
+    const ma = { id: "m1", rolle: "mitarbeiter", vorname: "Max", nachname: "Muster", imSchichtdienst: true };
+    const selMa = renderEinst(ma).match(/<select[^>]*aria-label="Startansicht"[^>]*>([\s\S]*?)<\/select>/)[1];
+    expect(selMa).not.toContain('value="abrechnung"');
+    expect(selMa).not.toContain('value="datenschutz"');
+    expect(selMa).toContain('<option value="rechtliches">Rechtliches</option>');
+  });
+
+  it("Betriebsrat sieht keine Schreib-UI für Anmeldeadresse, Kalender/Weckruf oder Benachrichtigungen", () => {
+    const br = { id: "b1", rolle: "betriebsrat", vorname: "Bea", nachname: "Rat", imSchichtdienst: true, email: "br@example.invalid" };
+    const htmlBr = renderEinst(br);
+    expect(htmlBr).toContain("Darstellung");
+    expect(htmlBr).toContain('aria-label="Startansicht"');
+    expect(htmlBr).toContain("Rolle");
+    expect(htmlBr).not.toContain('id="ein-mail"');
+    expect(htmlBr).not.toContain("Anmeldeadresse");
+    expect(htmlBr).not.toContain("Kalender und Weckzeiten");
+    expect(htmlBr).not.toContain("Weckruf zur Schicht");
+    expect(htmlBr).not.toContain("Benachrichtigungen");
+    expect(htmlBr).not.toContain("E-Mail insgesamt");
+    expect(htmlBr).not.toContain("Gerätemitteilungen insgesamt");
+
+    const ma = { id: "m1", rolle: "mitarbeiter", vorname: "Max", nachname: "Muster", imSchichtdienst: true, email: "ma@example.invalid" };
+    const htmlMa = renderEinst(ma);
+    expect(htmlMa).toContain('id="ein-mail"');
+    expect(htmlMa).toContain("Kalender und Weckzeiten");
+    expect(htmlMa).toContain("Benachrichtigungen");
   });
 });

@@ -48,6 +48,7 @@ import { personDerSitzung } from "./platzhalter.mjs";
 import { RUECKGAENGIG_FELD, RUECKGAENGIG_GRENZE, aufbewahrenBis, rueckgaengigFaellig, rueckgaengigListe } from "./planer-rueckgaengig.mjs";
 import { kontextAus, planerAktionErlaubt, planerSchreiben, planerProtokoll, planerAenderungen, planerSichtbarGrund } from "./planer-aktion.mjs";
 import { pruefeTarifZugriff, tarifDurchsetzungModus, tarifFehlerAntwort } from "./tarifzugriff.mjs";
+import { tarifShadowErfassen } from "./tarif-weg.mjs";
 import { kundenOverrideFuerTarifpruefung, preisCacheAusStoreLaden } from "./preisverwaltung.mjs";
 
 export const AUTO_STATE_KEY = "planer-auto/aufgaben.json";
@@ -303,6 +304,9 @@ function standFuerAutoPruefen(roh, ym, heute, { kundenOverride = null, durchsetz
   });
   if (tarifPruef.blockiert) {
     return { ok: false, zustand: "pausiert", code: tarifPruef.code || "TARIF_FUNKTION_NICHT_ENTHALTEN" };
+  }
+  if (tarifPruef.waereBlockiert) {
+    void tarifShadowErfassen(tarifPruef, { art: "schreiben", pfad: "planer-auto", protokollFn: null });
   }
 
   const ziel = entwurfsziel(roh, ym);
@@ -949,6 +953,9 @@ export async function planerAutoUebernehmen({ store, sitzung, rumpf, jetzt = new
     if (tarifPruef.blockiert) {
       const f = tarifFehlerAntwort(tarifPruef);
       return { status: f.status, daten: f.koerper };
+    }
+    if (tarifPruef.waereBlockiert) {
+      await tarifShadowErfassen(tarifPruef, { art: "schreiben", pfad: "/api/planer-auto-uebernehmen", rolle: sitzung.rolle || null });
     }
 
     const ziel = entwurfsziel(m, ym);

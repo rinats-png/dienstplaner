@@ -196,8 +196,12 @@ describe("W71 Betreiber- & Abrechnungs-Fixes: semantisches Verhalten (Parallel-P
     expect(prozentFeld).toBeDefined();
     prozentFeld.props.onChange({ target: { value: "nicht-zahl" } });
     expect(setzeZuschlag).not.toHaveBeenCalled();
+    prozentFeld.props.onChange({ target: { value: "" } });
+    expect(setzeZuschlag).toHaveBeenLastCalledWith("z1", "prozent", null);
+    prozentFeld.props.onChange({ target: { value: "   " } });
+    expect(setzeZuschlag).toHaveBeenLastCalledWith("z1", "prozent", null);
     prozentFeld.props.onChange({ target: { value: "30" } });
-    expect(setzeZuschlag).toHaveBeenCalledWith("z1", "prozent", 30);
+    expect(setzeZuschlag).toHaveBeenLastCalledWith("z1", "prozent", 30);
   });
 
   it("Mandantenrechner & MandantAnlegen: 320px-Grids und aria-labels gerendert", () => {

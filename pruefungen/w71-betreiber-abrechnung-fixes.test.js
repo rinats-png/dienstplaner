@@ -47,10 +47,11 @@ describe("W71: Betreiber- und Abrechnungs-Härtungen", () => {
     expect(q).toContain('akt.setzeBetreiber("zahlungsziel", v)');
   });
 
-  it("abrechnungsdaten.jsx: Number.isFinite-Guard und scope=col", () => {
+  it("abrechnungsdaten.jsx: Leer-auf-null, Number.isFinite-Guard und scope=col", () => {
     const q = lies("src/ansichten/abrechnungsdaten.jsx");
     expect(q).toContain('scope="col"');
-    expect(q).toContain('if (Number.isFinite(Number(e.target.value))) akt.setzeZuschlag(z.id, "prozent", Number(e.target.value));');
+    expect(q).toContain('if (roh === "") akt.setzeZuschlag(z.id, "prozent", null);');
+    expect(q).toContain('else if (Number.isFinite(Number(roh))) akt.setzeZuschlag(z.id, "prozent", Number(roh));');
   });
 
   it("lohnausgabe.jsx: synchrone useRef-Sperre in Klaerungsbericht.laden und scope=col", () => {

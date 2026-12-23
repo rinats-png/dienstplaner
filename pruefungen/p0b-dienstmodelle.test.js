@@ -4,7 +4,7 @@
 
    ACHTUNG (W05 Step 1): Erst ab GO_TEST ausführen!
    ========================================================================== */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -118,7 +118,7 @@ describe("P0-B Dienstmodellbibliothek (SSOT)", () => {
     expect(unabbildbar.betriebsFehlend.length).toBeGreaterThan(0);
   });
 
-  it("Modellvergleich deaktiviert Übernahmeweg bei nicht-abbildbaren Modellen mit Hinweis und erhält abbildbare Modelle", () => {
+  it("Modellvergleich ersetzt deaktivierten Button bei nicht-abbildbaren Modellen durch Sprung zu Dienstarten (mit org.edit) und erhält abbildbare Modelle", () => {
     const m = testBMandant();
     const sAbb = simuliereDienstmodell(m, modellById("fuenf-schicht"), { stichtag: "2026-12-21", horizont: "monat" });
     const sUnabb = simuliereDienstmodell(m, modellById("geteilter-dienst-flex"), { stichtag: "2026-12-21", horizont: "monat" });
@@ -137,12 +137,38 @@ describe("P0-B Dienstmodellbibliothek (SSOT)", () => {
       zugangRolle: "leitung",
       person: { id: "p-leit", rolle: "leitung" },
     };
-    const html = renderToStaticMarkup(h(Modellvergleich, { sitz, initialRangfolge: [eUnabb, eAbb] }));
+    const setView = vi.fn();
+    const html = renderToStaticMarkup(h(Modellvergleich, {
+      sitz,
+      akt: { entwurfKontext: () => ({ setView }) },
+      initialRangfolge: [eUnabb, eAbb],
+    }));
     expect(html).toContain("Übernahme derzeit nicht direkt möglich");
     const knoepfe = [...html.matchAll(/<button\b([^>]*)>Auswirkung prüfen<\/button>/g)].map((x) => x[1]);
-    expect(knoepfe).toHaveLength(2);
-    expect(knoepfe[0]).toMatch(/\bdisabled=""/);
-    expect(knoepfe[1]).not.toMatch(/\bdisabled=/);
+    expect(knoepfe).toHaveLength(1);
+    expect(knoepfe[0]).not.toMatch(/\bdisabled=/);
+    const sprungKnoepfe = [...html.matchAll(/<button\b([^>]*)>Dienstarten öffnen<\/button>/g)].map((x) => x[1]);
+    expect(sprungKnoepfe).toHaveLength(1);
+    expect(sprungKnoepfe[0]).not.toMatch(/\bdisabled=/);
+
+    const htmlOhneNav = renderToStaticMarkup(h(Modellvergleich, { sitz, initialRangfolge: [eUnabb, eAbb] }));
+    expect(htmlOhneNav).not.toContain("Dienstarten öffnen");
+    expect([...htmlOhneNav.matchAll(/<button\b([^>]*)>Auswirkung prüfen<\/button>/g)]).toHaveLength(1);
+
+    const sitzOhneOrgEdit = {
+      mandant: { ...m, matrix: { ...(m.matrix || {}), leitung: ["pattern.edit"] } },
+      rolle: "leitung",
+      zugangRolle: "leitung",
+      person: { id: "p-leit", rolle: "leitung" },
+    };
+    const htmlOhneOrgEdit = renderToStaticMarkup(h(Modellvergleich, {
+      sitz: sitzOhneOrgEdit,
+      akt: { entwurfKontext: () => ({ setView }) },
+      initialRangfolge: [eUnabb, eAbb],
+    }));
+    expect(htmlOhneOrgEdit).not.toContain("Dienstarten öffnen");
+    expect(htmlOhneOrgEdit).toContain("Änderung durch die Organisationsleitung.");
+    expect([...htmlOhneOrgEdit.matchAll(/<button\b([^>]*)>Auswirkung prüfen<\/button>/g)]).toHaveLength(1);
   });
 });
 

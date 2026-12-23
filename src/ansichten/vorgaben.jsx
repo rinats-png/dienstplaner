@@ -2,8 +2,9 @@
    INTERNE VORGABEN — Verwaltung (WP-I4, Block K)
 
    Verwaltung → Betrieb → Interne Vorgaben. Die Leitung legt betriebliche Regeln
-   an, testet sie und aktiviert sie; die Planung liest sie nur (Entscheidung 2026-11-25); Schichtverantwortung, Beschäftigte und
-   Betriebsrat bekommen den Abschnitt nicht. Aktive Vorgaben werden deaktiviert, nicht gelöscht. Ohne KI: Jede Regelart
+   an, testet sie und aktiviert sie; die Planung und der Betriebsrat (ohne Personenbezug,
+   VORGABEN_BETRIEBSRAT_LESEN = true) lesen sie nur (Entscheidung 2026-11-25 / br-rechte=JA);
+   Schichtverantwortung und Beschäftigte bekommen den Abschnitt nicht. Aktive Vorgaben werden deaktiviert, nicht gelöscht. Ohne KI: Jede Regelart
    des Regelbaukastens hat Auswahlfelder. Der Server prüft Form, Recht (org.edit)
    und Stufengrenze und setzt Wann/Wer; hier steht nur die Bedienung.
 

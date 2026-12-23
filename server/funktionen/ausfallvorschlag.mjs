@@ -12,6 +12,7 @@ import { laufenderTag } from "../lib/planfreigabe.mjs";
 import { offenePersonenAm } from "../lib/klaerung.mjs";
 import { ausfallVorschlag, AUSFALL_GRENZEN } from "../lib/intelligence/funktionen/ausfallvorschlag.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { mitTarifHinweis, tarifWegPruefen, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
 
 /* ==========================================================================
    AUSFALL-VORSCHLAG (WP-I20 Rest, F3) — „Wer kann einspringen, wenn diese Person an diesem Tag ausfällt?“
@@ -92,8 +93,18 @@ export async function ausfallvorschlagBehandeln(req, an = AUSFALL_AN) {
     /* Zweite Ebene: der Betrieb. Nicht freigegeben, pausiert oder unlesbar: für die Oberfläche „nicht vorhanden“. */
     const mandant = eigenerMandant(bestand, s);
     const betriebOk = !!mandant && kiBetriebsEntscheidung(mandant.einstellungen, "F3") === "OK" && !kiNotschalterGreift(s.bestand, mandant.id);
-    if (istStatus) return antwort({ verfuegbar: betriebOk });
+    if (istStatus) {
+      if (!betriebOk) return antwort({ verfuegbar: false });
+      const tarifStatus = await tarifZugriffPruefen({ store: store(), s: { ...s, rolle: rolleWirksam }, betrieb: mandant, funktionsNr: "R16", pfad, art: "lesen", k: kennungPerson(s) });
+      if (tarifStatus.blockiert) return antwort({ verfuegbar: false });
+      return mitTarifHinweis(antwort({ verfuegbar: true }), tarifStatus);
+    }
     if (!betriebOk) return antwort({ fehler: "Gibt es nicht." }, 404);
+    const tarifAV = await tarifWegPruefen({
+      store: store(), s: { ...s, rolle: rolleWirksam }, betrieb: mandant, funktionsNr: "R16",
+      pfad, art: "lesen", k: kennungPerson(s), wer: { rolle: rolleWirksam, weg: pfad, verfahren: req.method },
+    });
+    if (!tarifAV.ok) return tarifAV.response;
 
     const bz = await bremse("ausfallvorschlag", kennungPerson(s));
     if (!bz.frei) return zuVielAntwort(bz.wartet);
@@ -112,7 +123,7 @@ export async function ausfallvorschlagBehandeln(req, an = AUSFALL_AN) {
       schalter: { prozess: () => "an", laufzeit: () => (betriebOk ? "an" : "aus") },
       funktionenFreigegeben: ["F3"],
     });
-    return antwort(r);
+    return mitTarifHinweis(antwort(r), tarifAV.erg);
   } catch (e) {
     const k = kernFehler(e);
     if (k) return k;

@@ -10,6 +10,7 @@ import { hilfeModus, kiNotschalterGreift } from "../lib/schalter.mjs";
 import { hilfeGateway } from "../lib/intelligence/hilfe/gateway.mjs";
 import { hilfeBeantworten, HILFE_ART } from "../lib/intelligence/hilfe/assistent.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { mitTarifHinweis, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
 
 /* ==========================================================================
    HILFE-ASSISTENT (WP-I23, F9)
@@ -58,7 +59,14 @@ export default async (req) => {
       const g = modus === "an" ? hilfeGateway() : null;
       if (!g) return antwort({ modus, modell: false, art: HILFE_ART });
       const gl = await bestandLesen(store(), s.bestand);
-      return antwort({ modus, modell: !notschalter(gl && gl.bestand), art: HILFE_ART });
+      const bSt = gl && gl.bestand;
+      const mSt = bSt ? eigenerMandant(bSt, s) : null;
+      const modellFrei = !notschalter(bSt);
+      if (!modellFrei || !mSt) return antwort({ modus, modell: modellFrei, art: HILFE_ART });
+      const rolleStatus = wirksameRolle(s, bSt);
+      const tarifStatus = await tarifZugriffPruefen({ store: store(), s: { ...s, rolle: rolleStatus }, betrieb: mSt, funktionsNr: "R16", pfad, art: "lesen", k: kennungPerson(s) });
+      if (tarifStatus.blockiert) return antwort({ modus, modell: false, art: HILFE_ART });
+      return mitTarifHinweis(antwort({ modus, modell: true, art: HILFE_ART }), tarifStatus);
     }
     if (modus === "aus") return antwort({ fehler: "Gibt es nicht." }, 404);
 
@@ -80,10 +88,17 @@ export default async (req) => {
     if (!rumpf || typeof rumpf !== "object" || Array.isArray(rumpf) || Object.keys(rumpf).some((k) => k !== "frage"))
       return antwort({ fehler: "Ungültig.", text: "Bitte nur eine Frage senden." }, 400);
 
-    const r = await hilfeBeantworten({ rolle: rolleWirksam, frage: rumpf.frage, modus,
-      gateway: notschalter(bestand) ? null : hilfeGateway(), sitzung: { ...s, rolle: rolleWirksam } });
-    if (!r.ok) return antwort({ fehler: "Ungültig.", code: r.code, text: r.text }, 400);
-    return antwort(r);
+    const mandantH = bestand ? eigenerMandant(bestand, s) : null;
+    let tarifH = null;
+    if (modus === "an" && !notschalter(bestand) && hilfeGateway() && mandantH) {
+      tarifH = await tarifZugriffPruefen({ store: store(), s: { ...s, rolle: rolleWirksam }, betrieb: mandantH, funktionsNr: "R16", pfad, art: "lesen", k: kennungPerson(s) });
+    }
+    const r = tarifH && tarifH.blockiert
+      ? await hilfeBeantworten({ rolle: rolleWirksam, frage: rumpf.frage, modus, gateway: null, sitzung: { ...s, rolle: rolleWirksam } })
+      : await hilfeBeantworten({ rolle: rolleWirksam, frage: rumpf.frage, modus,
+        gateway: notschalter(bestand) ? null : hilfeGateway(), sitzung: { ...s, rolle: rolleWirksam } });
+    if (!r.ok) return mitTarifHinweis(antwort({ fehler: "Ungültig.", code: r.code, text: r.text }, 400), tarifH);
+    return mitTarifHinweis(antwort(r), tarifH);
   } catch (e) {
     if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." }, 503);
     /* Nie der Text der Ausnahme: er könnte die Frage enthalten. */

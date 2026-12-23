@@ -129,7 +129,48 @@ export const FUNKTIONEN_2027_MINDESTTARIF = tief({
   T6: "pro",
   R7: "basis",
   R8: "basis",
+  P6: "pro",
+  P9: "pro",
+  P10: "pro",
+  P21: "pro",
+  T3: "pro",
+  T4: "pro",
+  T5: "pro",
+  T7: "pro",
+  R4: "pro",
+  R6: "pro",
+  R12: "pro",
+  R13: "pro",
+  S4: "pro",
+  S5: "pro",
+  S6: "pro",
+  S7: "pro",
+  S8: "pro",
+  R14: "enterprise",
+  S11: "enterprise",
+  F8: "enterprise",
 });
+/** Kanonische Funktionsnummern für semantische Schlüssel (damit explizite v.funktionen-Einträge nie über Aliase ausgehebelt werden). */
+const FUNKTIONS_NR_ALIAS = Object.freeze({
+  betriebsmittel: "T6",
+  belastungsanalyse: "R4",
+  lohnvorbereitung: "S6",
+  lohnexport: "S6",
+  monatsabschluss_erweitert: "S5",
+});
+/** Paketmodul-Funktionsnummern je kanonischem Branchenpaket für die 2026-12-21-Parität von funktionErlaubtFuerBetrieb. */
+const PAKET_MODUL_FUNKTIONEN = tief({
+  sicherheit: ["M1", "M2", "M3", "K1"],
+  pflege: ["M4", "M5", "K2"],
+  pflegeeinrichtungen: ["M4", "M5", "K2"],
+  klinik: ["M4", "M5", "M6", "M7", "M8", "M9", "K2", "K3"],
+  krankenhaus: ["M4", "M5", "M6", "M7", "M8", "M9", "K2", "K3"],
+  industrie: ["M10", "M11", "M12", "K4"],
+});
+function istVersionAb2027(versionId, vObj) {
+  if (vObj && typeof vObj.gueltigAb === "string" && TAG.test(vObj.gueltigAb)) return vObj.gueltigAb >= PREISVERSION_2027;
+  return typeof versionId === "string" && TAG.test(versionId) && versionId >= PREISVERSION_2027;
+}
 /** Zuordnung der Funktionen T6, R7, R8 (Nummern aus docs/kennzahlen/funktionen.json) in Versionen ohne eigenes Feld
  *  `funktionen`: die Koordinatorauslegung vom 03.12.2026 (Mindesttarif Business). */
 const FUNKTIONEN_BIS_1203 = Object.freeze({ T6: "pro", R7: "pro", R8: "pro" });
@@ -1716,12 +1757,33 @@ export function pilotVertragsbeginn(versionId, pilotBeginn) {
 /** @param {string} versionId @param {string} tarifId @param {string} nr Funktionsnummer aus docs/kennzahlen/funktionen.json */
 export function tarifHatFunktion(versionId, tarifId, nr) {
   const v = preisversion(versionId);
-  if (!tarifVon(v, tarifId)) return false;
-  const zuordnung = v.funktionen || FUNKTIONEN_BIS_1203;
-  if (!Object.hasOwn(zuordnung, nr)) return false;
+  if (typeof nr !== "string" || !nr || PROTOTYP_SCHLUESSEL.has(nr) || !tarifVon(v, tarifId)) return false;
+  const ab2027 = istVersionAb2027(versionId, v);
   const ist = TARIF_RANG_VOLL.indexOf(tarifId);
-  const soll = TARIF_RANG_VOLL.indexOf(zuordnung[nr]);
-  return ist >= 0 && soll >= 0 && ist >= soll;
+  if (ist < 0) return false;
+  const explizit = v.funktionen && typeof v.funktionen === "object" ? v.funktionen : null;
+  if (!ab2027) {
+    const zuordnung = explizit || FUNKTIONEN_BIS_1203;
+    if (!Object.hasOwn(zuordnung, nr)) return false;
+    const soll = TARIF_RANG_VOLL.indexOf(zuordnung[nr]);
+    return soll >= 0 && ist >= soll;
+  }
+  let sollTarif = null;
+  if (explizit && Object.hasOwn(explizit, nr)) {
+    sollTarif = explizit[nr];
+  } else {
+    const aliasNr = Object.hasOwn(FUNKTIONS_NR_ALIAS, nr) ? FUNKTIONS_NR_ALIAS[nr] : null;
+    if (aliasNr && explizit && Object.hasOwn(explizit, aliasNr)) {
+      sollTarif = explizit[aliasNr];
+    } else if (Object.hasOwn(FUNKTIONEN_2027_MINDESTTARIF, nr)) {
+      sollTarif = FUNKTIONEN_2027_MINDESTTARIF[nr];
+    } else if (aliasNr && Object.hasOwn(FUNKTIONEN_2027_MINDESTTARIF, aliasNr)) {
+      sollTarif = FUNKTIONEN_2027_MINDESTTARIF[aliasNr];
+    }
+  }
+  if (typeof sollTarif !== "string") return false;
+  const soll = TARIF_RANG_VOLL.indexOf(sollTarif);
+  return soll >= 0 && ist >= soll;
 }
 
 /**
@@ -1759,31 +1821,74 @@ export function paketIstGekuendigt(betrieb, pid, vObj, stichtag) {
 }
 
 export function funktionErlaubtFuerBetrieb(versionId, betrieb, funktionsNr, opts = {}) {
-  if (typeof funktionsNr !== "string" || !funktionsNr) return false;
+  if (typeof funktionsNr !== "string" || !funktionsNr || PROTOTYP_SCHLUESSEL.has(funktionsNr)) return false;
   if (GESETZLICHE_PFLICHTFUNKTIONEN.has(funktionsNr)) return true;
   const v = preisversion(versionId);
   if (!betrieb || typeof betrieb !== "object" || typeof betrieb.tarif !== "string") return false;
-  if (!tarifVon(v, betrieb.tarif)) return false;
-  if (tarifHatFunktion(versionId, betrieb.tarif, funktionsNr)) return true;
+  const neu = istVersionAb2027(versionId, v);
+  const pruefTag = opts.stichtag || paketTag();
 
-  const ab2027 = (typeof v.gueltigAb === "string" && TAG.test(v.gueltigAb))
-    ? v.gueltigAb >= PREISVERSION_2027
-    : (TAG.test(versionId) && versionId >= PREISVERSION_2027);
-  const explizitInVersion = !!(v.funktionen && Object.hasOwn(v.funktionen, funktionsNr));
-  if (ab2027 && !explizitInVersion && Object.hasOwn(FUNKTIONEN_2027_MINDESTTARIF, funktionsNr)) {
-    const ist = TARIF_RANG_VOLL.indexOf(betrieb.tarif);
-    const soll = TARIF_RANG_VOLL.indexOf(FUNKTIONEN_2027_MINDESTTARIF[funktionsNr]);
-    if (ist >= 0 && soll >= 0 && ist >= soll) return true;
+  if (!neu) {
+    if (!tarifVon(v, betrieb.tarif)) return false;
+    if (tarifHatFunktion(versionId, betrieb.tarif, funktionsNr)) return true;
+    const paketeAlt = Array.isArray(betrieb.pakete) ? betrieb.pakete : [];
+    for (const pid of paketeAlt) {
+      if (typeof pid !== "string" || PROTOTYP_SCHLUESSEL.has(pid)) continue;
+      if (!Object.hasOwn(v.pakete, pid)) continue;
+      if (paketIstGekuendigt(betrieb, pid, v, pruefTag)) continue;
+      if (Object.hasOwn(PAKET_BENOETIGTE_FUNKTIONEN, pid) && PAKET_BENOETIGTE_FUNKTIONEN[pid].includes(funktionsNr)) {
+        return true;
+      }
+    }
+    return false;
   }
 
+  let effTarif = betrieb.tarif;
+  if (Array.isArray(betrieb.tarifVerlauf) && betrieb.tarifVerlauf.length && datumGueltig(pruefTag)) {
+    try {
+      const tMonat = tarifImMonat(betrieb, pruefTag.slice(0, 7));
+      if (typeof tMonat === "string") effTarif = tMonat;
+    } catch { /* Rückfall auf betrieb.tarif */ }
+  }
+  if (!tarifVon(v, effTarif)) return false;
+  if (tarifHatFunktion(versionId, effTarif, funktionsNr)) return true;
+
   const pakete = Array.isArray(betrieb.pakete) ? betrieb.pakete : [];
-  const pruefTag = opts.stichtag || paketTag();
+  const aliase = v.paketAliase && typeof v.paketAliase === "object" ? v.paketAliase : {};
+  const enthaelt = v.paketEnthaelt && typeof v.paketEnthaelt === "object" ? v.paketEnthaelt : {};
   for (const pid of pakete) {
     if (typeof pid !== "string" || PROTOTYP_SCHLUESSEL.has(pid)) continue;
-    if (!Object.hasOwn(v.pakete, pid)) continue;
-    if (paketIstGekuendigt(betrieb, pid, v, pruefTag)) continue;
-    if (Object.hasOwn(PAKET_BENOETIGTE_FUNKTIONEN, pid) && PAKET_BENOETIGTE_FUNKTIONEN[pid].includes(funktionsNr)) {
-      return true;
+    const kanonPid = kanonischesPaket(pid);
+    if (!Object.hasOwn(v.pakete, pid) && !Object.hasOwn(v.pakete, kanonPid)) continue;
+    if (paketIstGekuendigt(betrieb, pid, v, pruefTag) || paketIstGekuendigt(betrieb, kanonPid, v, pruefTag)) continue;
+    const aliasZiel = Object.hasOwn(aliase, pid) && typeof aliase[pid] === "string" && !PROTOTYP_SCHLUESSEL.has(aliase[pid])
+      ? aliase[pid]
+      : null;
+    if (aliasZiel && (paketIstGekuendigt(betrieb, aliasZiel, v, pruefTag) || paketIstGekuendigt(betrieb, kanonischesPaket(aliasZiel), v, pruefTag))) {
+      continue;
+    }
+    const kandidaten = new Set([pid, kanonPid]);
+    if (aliasZiel) {
+      kandidaten.add(aliasZiel);
+      kandidaten.add(kanonischesPaket(aliasZiel));
+    }
+    const unter = Object.hasOwn(enthaelt, pid) && Array.isArray(enthaelt[pid])
+      ? enthaelt[pid]
+      : (Object.hasOwn(enthaelt, kanonPid) && Array.isArray(enthaelt[kanonPid]) ? enthaelt[kanonPid] : []);
+    for (const u of unter) {
+      if (typeof u === "string" && !PROTOTYP_SCHLUESSEL.has(u)) {
+        kandidaten.add(u);
+        kandidaten.add(kanonischesPaket(u));
+      }
+    }
+    for (const k of kandidaten) {
+      if (PROTOTYP_SCHLUESSEL.has(k) || paketIstGekuendigt(betrieb, k, v, pruefTag)) continue;
+      if (Object.hasOwn(PAKET_BENOETIGTE_FUNKTIONEN, k) && PAKET_BENOETIGTE_FUNKTIONEN[k].includes(funktionsNr)) {
+        return true;
+      }
+      if (Object.hasOwn(PAKET_MODUL_FUNKTIONEN, k) && PAKET_MODUL_FUNKTIONEN[k].includes(funktionsNr)) {
+        return true;
+      }
     }
   }
   return false;

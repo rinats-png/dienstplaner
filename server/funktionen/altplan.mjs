@@ -11,6 +11,7 @@ import { altplanVorschauAn, kiNotschalterGreift } from "../lib/schalter.mjs";
 import { altplanZeilenAusTabelle } from "../lib/intelligence/funktionen/altplan-tabelle.mjs";
 import { altplanVorschau, ALTPLAN_GRENZEN } from "../lib/intelligence/funktionen/altplan.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { mitTarifHinweis, tarifWegPruefen } from "../lib/tarif-weg.mjs";
 
 /* ==========================================================================
    ALTPLAN-TABELLE: NUR VORSCHAU (WP-I19 Teil 3, F7A ohne Modell)
@@ -61,6 +62,11 @@ export default async function altplanBehandeln(req) {
     if (rolleWirksam !== "leitung") return antwort({ fehler: "Keine Berechtigung." }, 403);
     const mandant = eigenerMandant(bestand, s);
     if (!mandant || kiNotschalterGreift(s.bestand, mandant.id)) return antwort({ fehler: "Gibt es nicht." }, 404);
+    const tarifAP = await tarifWegPruefen({
+      store: store(), s: { ...s, rolle: rolleWirksam }, betrieb: mandant, funktionsNr: "R16",
+      pfad: "/api/altplan-vorschau", art: "lesen", k: kennungPerson(s), wer: { rolle: rolleWirksam, weg: "/api/altplan-vorschau", verfahren: req.method },
+    });
+    if (!tarifAP.ok) return tarifAP.response;
 
     const bz = await bremse("altplanvorschau", kennungPerson(s));
     if (!bz.frei) return zuVielAntwort(bz.wartet);
@@ -79,7 +85,7 @@ export default async function altplanBehandeln(req) {
       /* Die Freigabe des Weges ist der Schalter oben; der Kern ruft kein Gateway und kein Modell. */
       schalter: { prozess: () => "an", laufzeit: () => "an" }, funktionenFreigegeben: ["F7A"],
     });
-    return antwort({ status: "ok", aufbau: t.aufbau, herkunft: t.herkunft, uebersprungen: t.uebersprungen.slice(0, ALTPLAN_GRENZEN.bericht), vorschau });
+    return mitTarifHinweis(antwort({ status: "ok", aufbau: t.aufbau, herkunft: t.herkunft, uebersprungen: t.uebersprungen.slice(0, ALTPLAN_GRENZEN.bericht), vorschau }), tarifAP.erg);
   } catch (e) {
     /* Nie ein Text aus dem Kern (er könnte Daten nennen). */
     const c = e && typeof e.code === "string" ? e.code : "";

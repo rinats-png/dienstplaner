@@ -8,7 +8,7 @@ import { fLang, fKurz, heute } from "../lib/datum.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { darfSicherungenSehen } from "../sicherungen-ui.js";
 import { SicherungenVerwalten } from "./sicherungenverwalten.jsx";
-import { darf } from "../lib/berechtigung.js";
+import { darf, nurPruefzugang } from "../lib/berechtigung.js";
 import { ROLLEN } from "../lib/rollen.js";
 import { ZUSTELLARTEN, zustellwege } from "../lib/zustellung.js";
 import { kommendeWeckzeiten } from "../lib/verfuegbarkeit.js";
@@ -17,7 +17,7 @@ import { tourKapitel, tourStand, ohnePersonenbezug } from "../lib/tour.js";
 /* W197 (B4): Zugang ohne Personenbezug — nichts, was sich der Schalter merken könnte. */
 export const TOUR_OHNE_PERSON_TEXT = "Dein Zugang ist keiner Person zugeordnet. Die Tour startet deshalb nicht von selbst; "
   + "mit „Starten“ läuft sie jederzeit für diese Sitzung.";
-import { NAV_KUNDE, ansichtErlaubt } from "../app/navigation.js";
+import { BEREICHE, ansichtErlaubt } from "../app/navigation.js";
 import { useTour } from "./tourleiste.jsx";
 import { InterneVorgaben } from "./vorgaben.jsx";
 import { RuhezeitAbs2Karte } from "../app/ruhezeit-abs2.jsx";
@@ -68,6 +68,8 @@ export function Einstellungen({ sitz, akt, gehZu }) {
   /* Sicherungen (WP-25): Was die Rolle darf, sagt der Server über den
      Zugang (rolle aus dem Zugangscode), nicht die Rolle der Person im Plan. */
   const serverRolle = (SP.zugangsdaten() || {}).rolle || null;
+  /* Analog Backend betriebsratSchreiben (server/lib/rechte.mjs): Prüfzugang schreibt nur BETRIEBSRAT_EIGENE_FELDER + kiPauseDurchBetriebsrat. */
+  const istBetriebsrat = nurPruefzugang(sitz) || serverRolle === "betriebsrat";
   const [sicherungsRunde, setSicherungsRunde] = useState(0);
   const [sichert, setSichert] = useState(false);
   const [wsStand, setWsStand] = useState(null);
@@ -173,9 +175,15 @@ export function Einstellungen({ sitz, akt, gehZu }) {
           <Sel value={p.startansicht || "start"} aria-label="Startansicht"
             onChange={(e) => { akt.setzeMeineEinstellung("startansicht", e.target.value);
               melde("Startansicht geändert."); }}>
-            {(sitz.mandant ? NAV_KUNDE.filter((v) => ansichtErlaubt(sitz, v[2])) : [])
-              .slice(0, 12).map(([id, label]) => (
-                <option key={id} value={id}>{label}</option>))}
+            {sitz.mandant && BEREICHE.map((b) => {
+              const erlaubte = b.views.filter((v) => ansichtErlaubt(sitz, v[2]));
+              if (!erlaubte.length) return null;
+              return (
+                <optgroup key={b.id} label={b.label}>
+                  {erlaubte.map(([id, label]) => (
+                    <option key={id} value={id}>{label}</option>))}
+                </optgroup>);
+            })}
           </Sel>
         </Zeile>
       </Card>
@@ -183,6 +191,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
       {/* --------------------------- Zugang ---------------------------- */}
       <Card aria-busy={laeuftAktion ? "true" : undefined}>
         <CardHead>Zugang</CardHead>
+        {!istBetriebsrat && (<>
         <Zeile titel="Anmeldeadresse"
           text="Unter dieser Adresse erreichen dich Mitteilungen. Eine Änderung wird dem Betreiber angezeigt.">
           <div style={{ display: "flex", gap: 9, alignItems: "center", flexWrap: "wrap", width: "100%", minWidth: 0 }}>
@@ -201,6 +210,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
             text={`Am ${fLang(String(p.emailGeaendert).slice(0, 10))} — der Betreiber wurde unterrichtet.`}>
             <Pill size="sm" tone="accent">vermerkt</Pill>
           </Zeile>)}
+        </>)}
         <Zeile titel="Rolle"
           text="Wird von der Organisationsleitung vergeben und lässt sich hier nicht ändern.">
           <Pill tone="accent">{ROLLEN.find((r) => r.id === p.rolle)?.label || sitz.rolle}</Pill>
@@ -267,7 +277,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
       {sitz.mandant && serverRolle === "leitung" && SP.angemeldet() && <SelbstbuchungKarte />}
 
       {/* ------------------- Kalender und Weckzeiten ------------------- */}
-      {sitz.mandant && sitz.person && sitz.person.imSchichtdienst !== false && (
+      {sitz.mandant && sitz.person && sitz.person.imSchichtdienst !== false && !istBetriebsrat && (
         <Card aria-busy={laeuftAktion ? "true" : undefined}>
           <CardHead>Kalender und Weckzeiten</CardHead>
 
@@ -381,7 +391,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
       </div>
       <div>
       {/* ---------------------- Benachrichtigungen --------------------- */}
-      {sitz.mandant && <Card>
+      {sitz.mandant && !istBetriebsrat && <Card>
         <CardHead>Benachrichtigungen</CardHead>
         <Zeile titel="Mitteilungen auf diesem Gerät"
           text={SP.pushMoeglich()

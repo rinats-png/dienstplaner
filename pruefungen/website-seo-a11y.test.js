@@ -76,6 +76,11 @@ function pruefeBau(dir, { vorschauErwartet = false } = {}) {
     expect(metaInhalt(html, "property", "og:site_name"), `${f}: og:site_name`).toBe("CENTRIC");
     expect(metaInhalt(html, "name", "twitter:card"), `${f}: twitter:card`).toBe("summary_large_image");
     expect(metaInhalt(html, "property", "og:image"), `${f}: og:image`).toBe(`${BASIS}/assets/vorschau.png`);
+    expect(metaInhalt(html, "property", "og:image:width"), `${f}: og:image:width`).toBe("1200");
+    expect(metaInhalt(html, "property", "og:image:height"), `${f}: og:image:height`).toBe("630");
+    if (f === "index.html") {
+      expect(metaInhalt(html, "property", "og:image:alt"), `${f}: og:image:alt`).toBe("CENTRIC — Dienstplanung für rotierende Schichtbetriebe");
+    }
     expect(metaInhalt(html, "name", "twitter:image"), `${f}: twitter:image`).toBe(`${BASIS}/assets/vorschau.png`);
     expect(metaInhalt(html, "name", "twitter:title"), `${f}: twitter:title`).toBe(title);
     expect(metaInhalt(html, "name", "twitter:description"), `${f}: twitter:description`).toBe(desc);
@@ -166,6 +171,9 @@ function pruefeBau(dir, { vorschauErwartet = false } = {}) {
 
   const preise = readFileSync(join(dir, "preise.html"), "utf8");
   expect(preise.includes('id="tarifstruktur-vorschau"')).toBe(vorschauErwartet);
+  const css = readFileSync(join(dir, "assets", "style.css"), "utf8");
+  expect(css).toContain("@media (min-width:601px){.rechner-ein{padding:24px 0}}");
+  expect(css).toContain(".ring-lab{grid-column:1;grid-row:1;min-height:0;min-width:0;overflow-wrap:break-word}");
 }
 
 describe("website-seo-a11y: Produktionsreife über alle 16 Seiten", () => {

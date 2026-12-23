@@ -799,6 +799,7 @@ test.describe("S24-21 Betreiberkonsole", () => {
     });
 
     test("4. Rabatte & Aktionen: Anlage, Vorschau, Ablaufprüfung, Kundensicht & Reload-Persistenz", async ({ browser }) => {
+      test.setTimeout(90_000);
       const btCtx = await neuerKontext(browser);
       const kdCtx = await neuerKontext(browser);
       const btPage = await btCtx.newPage();
@@ -817,12 +818,14 @@ test.describe("S24-21 Betreiberkonsole", () => {
         await btPage.getByLabel("Gültig ab").fill(env.heuteTag);
         await btPage.getByLabel("Gültig bis").fill(ablaufTag);
         await btPage.getByLabel("Begründung").fill("S24 Pilotrabatt Q1");
+        await btPage.getByLabel("Zweiter Faktor für Anlage").fill(await frischerCode("btRab"));
         await btPage.getByRole("button", { name: "Kondition anlegen" }).click();
         await expect(btPage.getByText(/15 % auf Grundtarif/).first()).toBeVisible();
 
         // Vorschau berechnen & Ablaufprüfung
         await btPage.getByRole("button", { name: "Auswirkung berechnen" }).click();
         await expect(btPage.getByText("Rabattabzug")).toBeVisible();
+        await btPage.getByLabel("Zweiter Faktor für Ablaufprüfung").fill(await frischerCode("btRab"));
         await btPage.getByRole("button", { name: "Jetzt prüfen" }).first().click();
         await expect(btPage.getByText(/läuft in 5 Tagen ab|noch 5 Tage|in 5 Tagen|7 Tage/i).first()).toBeVisible();
         await pruefeKeinUeberlauf(btPage, `rabatte-betreiber-${profil.id}`);
@@ -989,6 +992,7 @@ test.describe("S24-21 Betreiberkonsole", () => {
         await page.getByRole("button", { name: "Preisversion wechseln" }).click();
         const pvSec = page.getByRole("region", { name: "Preisversion wechseln" });
         await pvSec.getByLabel("Zustimmung durch (Pflicht)").fill("Leitung S24 AKZ-1");
+        await pvSec.getByPlaceholder("6-stelliger Code").fill(await frischerCode("btEigen"));
         await pvSec.locator('input[type="checkbox"]').check();
         const pvP = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/preisversion" && r.request().method() === "POST");
         await pvSec.getByRole("button", { name: "Wechsel bestätigen" }).click();
@@ -1009,6 +1013,7 @@ test.describe("S24-21 Betreiberkonsole", () => {
     });
 
     test("7. FB6-18/FB2-20: Lohn-Standard (einführen/zurücknehmen) & Tarifwechsel (2FA) mit aktivierten Schaltern", async ({ browser }) => {
+      test.setTimeout(180_000);
       const lohnStart = env.lohnStart;
       const folgemonat = monatPlus(env.heuteMonat, 1);
       schalterEnv = await starteProduktionsServer(profil.id, {
@@ -1044,6 +1049,7 @@ test.describe("S24-21 Betreiberkonsole", () => {
         await page.getByRole("button", { name: "Preisversion wechseln" }).click();
         const pvSec = page.getByRole("region", { name: "Preisversion wechseln" });
         await pvSec.getByLabel("Zustimmung durch (Pflicht)").fill("Leitung S24 TW-1");
+        await pvSec.getByPlaceholder("6-stelliger Code").fill(await frischerCode("btSchalter", schalterEnv));
         await pvSec.locator('input[type="checkbox"]').check();
         const pvP = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/preisversion" && r.request().method() === "POST");
         await pvSec.getByRole("button", { name: "Wechsel bestätigen" }).click();
@@ -1053,6 +1059,7 @@ test.describe("S24-21 Betreiberkonsole", () => {
         await page.getByRole("button", { name: "Lohn-Standard einführen" }).click();
         const lsEinSec = page.getByRole("region", { name: "Lohn-Standard einführen" });
         await lsEinSec.getByLabel("Wirkungsmonat (JJJJ-MM)").fill(lohnStart);
+        await lsEinSec.getByPlaceholder("6-stelliger Code").fill(await frischerCode("btSchalter", schalterEnv));
         await lsEinSec.locator('input[type="checkbox"]').check();
         const lsEinP = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/lohnfreigabe-standard" && r.request().method() === "POST");
         await lsEinSec.getByRole("button", { name: "Einführung bestätigen" }).click();
@@ -1088,6 +1095,7 @@ test.describe("S24-21 Betreiberkonsole", () => {
 
         await page.getByRole("button", { name: "Einführung zurücknehmen" }).click();
         const lsZurSec = page.getByRole("region", { name: "Lohn-Standard zurücknehmen" });
+        await lsZurSec.getByPlaceholder("6-stelliger Code").fill(await frischerCode("btSchalter", schalterEnv));
         await lsZurSec.locator('input[type="checkbox"]').check();
         const lsZurP = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/lohnfreigabe-standard" && r.request().method() === "POST");
         await lsZurSec.getByRole("button", { name: "Rücknahme bestätigen" }).click();

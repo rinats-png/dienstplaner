@@ -77,8 +77,13 @@ import { preisankuendigungVorschau, unterauftragAnkuendigungen, UNTERAUFTRAG_ANK
 import { zahlungsTermine } from "../lib/zahlungsverzug.mjs";
 import { ANNAHME_HINWEIS, freigegebeneUnterlagen, annehmen, kuendigen, kuendigungZuruecknehmen, offeneKuendigung, annahmeLesen, annahmeSchreiben } from "../lib/vertragsannahme.mjs";
 import { selbstbuchungFreigegeben, buchungRechnen, buchungsAngebot, historieAnhaengen, historieLesen, historieSchreiben } from "../lib/selbstbuchung.mjs";
-import { kundenOverrideLesen, kundenOverrideFuerTarifpruefung, preisCacheAusStoreLaden } from "../lib/preisverwaltung.mjs";
-import { pruefeTarifZugriff, tarifDurchsetzungModus, tarifFehlerAntwort } from "../lib/tarifzugriff.mjs";
+import { kundenOverrideLesen, preisCacheAusStoreLaden } from "../lib/preisverwaltung.mjs";
+import { tarifDurchsetzungModus } from "../lib/tarifzugriff.mjs";
+import {
+  mitTarifHinweis,
+  tarifAntwortAus,
+  tarifZugriffListePruefen as tarifZugriffListePruefenBasis,
+} from "../lib/tarif-weg.mjs";
 import { LOESCHREGELN, gesperrteArten } from "../lib/loeschregeln.mjs";
 import { planNachtragPruefen, nachtragFormFehler, nachtragsfeldSetzen, NACHTRAG_FELD } from "../lib/plan-nachtrag.mjs";
 import { nachtraegeKuerzen, anonymeKennungen } from "../lib/plan-nachtrag-daten.mjs";
@@ -262,18 +267,6 @@ const jsonKopf = (kopf) => ({ "content-type": "application/json; charset=utf-8",
   "cache-control": "no-store", "x-content-type-options": "nosniff", ...kopf });
 const antwort = (daten, status = 200, kopf = {}) =>
   new Response(JSON.stringify(daten), { status, headers: jsonKopf(kopf) });
-function mitTarifHinweis(res, erg) {
-  if (res && erg && erg.waereBlockiert && !erg.blockiert) {
-    try {
-      const kopf = new Headers(res.headers);
-      kopf.set("x-centric-tarif-pruefung", "waere-blockiert");
-      return new Response(res.body, { status: res.status, statusText: res.statusText, headers: kopf });
-    } catch {
-      try { res.headers.set("x-centric-tarif-pruefung", "waere-blockiert"); } catch { /* unveränderliche Response */ }
-    }
-  }
-  return res;
-}
 function listeNurEntfernt(altListe, neuListe) {
   if (neuListe === undefined || neuListe === null) return true;
   const alt = Array.isArray(altListe) ? altListe : null;
@@ -439,73 +432,13 @@ async function pilotNummernGlobalPruefen({ store, raum, mandanten, bereich, ks, 
   return null;
 }
 
-function tarifAntwortAus(erg) {
-  if (erg && erg.status === 503) {
-    return {
-      status: 503,
-      koerper: { ok: false, code: erg.code || "TARIFPRUEFUNG_NICHT_VERFUEGBAR", fehler: erg.grund || "Die Tarifprüfung ist derzeit nicht verfügbar." },
-    };
-  }
-  return tarifFehlerAntwort(erg);
+async function tarifZugriffListePruefen({ store, s, betrieb, pruefungen, stichtag = heuteBerlin(), pfad = null, art = "schreiben", k = "", wer = null, protokollFn = protokoll }) {
+  return tarifZugriffListePruefenBasis({ store, s, betrieb, pruefungen, stichtag, pfad, art, k, wer, protokollFn });
 }
-async function tarifZugriffListePruefen({ store, s, betrieb, pruefungen, stichtag = heuteBerlin() }) {
-  const durchsetzung = tarifDurchsetzungModus();
-  const rolle = s && s.rolle ? s.rolle : null;
-  if (durchsetzung === "aus") {
-    const erste = pruefungen[0] || { funktionsNr: "", modus: "nutzen" };
-    return pruefeTarifZugriff({ betrieb, funktionsNr: erste.funktionsNr, stichtag, modus: erste.modus, durchsetzung: "aus", rolle });
-  }
-  await preisCacheAusStoreLaden(store);
-  let kundenOverride = null;
-  if (betrieb && betrieb.id !== undefined && betrieb.id !== null && rolle !== "betriebsrat") {
-    const ovErg = await kundenOverrideFuerTarifpruefung(store, {
-      raum: s.bestand,
-      mandantId: String(betrieb.id),
-    });
-    if (!ovErg.ok) {
-      if (durchsetzung === "strikt") {
-        return {
-          erlaubt: false,
-          blockiert: true,
-          waereBlockiert: true,
-          status: 503,
-          code: "TARIFPRUEFUNG_NICHT_VERFUEGBAR",
-          grund: "Die Tarifprüfung ist derzeit nicht verfügbar.",
-          durchsetzung,
-          funktionsNr: pruefungen[0] ? pruefungen[0].funktionsNr : null,
-        };
-      }
-    } else if (ovErg.vertrag && ovErg.vertrag.aktuell && typeof ovErg.vertrag.aktuell === "object") {
-      const akt = ovErg.vertrag.aktuell;
-      kundenOverride = {
-        ...(akt.gueltigAb !== undefined ? { gueltigAb: akt.gueltigAb } : {}),
-        ...(akt.gueltigBis !== undefined ? { gueltigBis: akt.gueltigBis } : {}),
-        ...(akt.funktionsumfang !== undefined ? { funktionsumfang: akt.funktionsumfang } : {}),
-      };
-    }
-  }
-  let hinweisErg = null;
-  let letztes = null;
-  for (const p of pruefungen) {
-    const erg = pruefeTarifZugriff({
-      betrieb,
-      funktionsNr: p.funktionsNr,
-      stichtag,
-      kundenOverride,
-      modus: p.modus || "nutzen",
-      durchsetzung,
-      rolle,
-    });
-    if (erg.blockiert) return erg;
-    if (erg.waereBlockiert && !hinweisErg) hinweisErg = erg;
-    letztes = erg;
-  }
-  return hinweisErg || letztes;
+async function tarifZugriffPruefen({ store, s, betrieb, funktionsNr, stichtag = heuteBerlin(), modus = "nutzen", pfad = null, art = "schreiben", k = "", wer = null, protokollFn = protokoll }) {
+  return tarifZugriffListePruefen({ store, s, betrieb, pruefungen: [{ funktionsNr, modus }], stichtag, pfad, art, k, wer, protokollFn });
 }
-async function tarifZugriffPruefen({ store, s, betrieb, funktionsNr, stichtag = heuteBerlin(), modus = "nutzen" }) {
-  return tarifZugriffListePruefen({ store, s, betrieb, pruefungen: [{ funktionsNr, modus }], stichtag });
-}
-async function tarifVorabPruefen({ store, s, funktionsNr, modus = "nutzen", art = "schreiben", k, wer, protokollFn }) {
+async function tarifVorabPruefen({ store, s, funktionsNr, modus = "nutzen", art = "schreiben", pfad = null, k, wer, protokollFn }) {
   if (tarifDurchsetzungModus() === "aus") return { ok: true, erg: null };
   let g;
   try {
@@ -523,7 +456,7 @@ async function tarifVorabPruefen({ store, s, funktionsNr, modus = "nutzen", art 
   if (!m) {
     return { ok: false, response: antwort({ ok: false, code: "betrieb-unbekannt", fehler: "betrieb-unbekannt" }, 404) };
   }
-  const erg = await tarifZugriffPruefen({ store, s, betrieb: m, funktionsNr, modus });
+  const erg = await tarifZugriffPruefen({ store, s, betrieb: m, funktionsNr, modus, pfad: pfad || (wer && wer.weg ? wer.weg : null), art, k, wer, protokollFn });
   if (erg.blockiert) {
     await protokollFn(art, k, "abgewiesen", `Tarifzugriff ${funktionsNr} (${erg.code || erg.status})`, wer);
     const f = tarifAntwortAus(erg);
@@ -2969,10 +2902,10 @@ async function behandeln(req, context, ctx) {
       const mit = await bestandJetzt();
       const eigener = mit ? eigenerMandant(mit.bestand, s) : null;
       if (!mit || !eigener) return antwort({ fehler: "Keine Daten." }, 404);
-      const tarifBR = await tarifZugriffPruefen({ store, s, betrieb: eigener, funktionsNr: "R6" });
+      const tarifBR = await tarifZugriffPruefen({ store, s, betrieb: eigener, funktionsNr: "R6", pfad: "/api/br-auswertung", art: "lesen", k: kennung(req, s), wer });
       if (tarifBR.blockiert) {
-        await protokoll("lesen", kennung(req, s), "abgewiesen", `Tarifzugriff R6 (${tarifBR.code})`, wer);
-        const fBR = tarifFehlerAntwort(tarifBR);
+        await protokoll("lesen", kennung(req, s), "abgewiesen", `Tarifzugriff R6 (${tarifBR.code || tarifBR.status})`, wer);
+        const fBR = tarifAntwortAus(tarifBR);
         return antwort(fBR.koerper, fBR.status);
       }
       const r = auswertungHolen({ raum: s.bestand, heute: heuteBerlin(), mandant: eigener, ablage: store });
@@ -3522,7 +3455,7 @@ async function behandeln(req, context, ctx) {
               });
             }
             if (pruefungen.length) {
-              const ergT = await tarifZugriffListePruefen({ store, s, betrieb: altM || x, pruefungen });
+              const ergT = await tarifZugriffListePruefen({ store, s, betrieb: altM || x, pruefungen, pfad: teilweg ? "/api/bestand/teile" : "/api/bestand", art: "schreiben", k: ks, wer, protokollFn: protokoll });
               if (ergT.blockiert) {
                 await protokoll("schreiben", ks, "abgewiesen", `Tarifzugriff ${ergT.funktionsNr || "?"} (${ergT.code || ergT.status})`, wer);
                 const fT = tarifAntwortAus(ergT);
@@ -5313,22 +5246,28 @@ async function behandeln(req, context, ctx) {
         if (!mitW) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mW = eigenerMandant(mitW.bestand, s);
         if (!mW) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const tarifW = await tarifZugriffPruefen({ store, s, betrieb: mW, funktionsNr: "M2", pfad: "/api/wachbuch", art: "schreiben", k: kW, wer });
+        if (tarifW.blockiert) {
+          await protokoll("schreiben", kW, "abgewiesen", `Tarifzugriff M2 (${tarifW.code || tarifW.status})`, wer);
+          const fW = tarifAntwortAus(tarifW);
+          return antwort(fW.koerper, fW.status);
+        }
         const r = wachbuchAnhaengen(mW, { personId: s.person, rolle: s.rolle, demo: demoW }, rumpf,
           { jetzt: new Date().toISOString(), id: `wb-${randomBytes(9).toString("base64url")}`, heute: heuteBerlin(), liste: BRANCHENMODULE });
         if ("status" in r) {
           await protokoll("schreiben", kW, "abgewiesen", `Wachbuch: ${r.code}`, wer);
-          return antwort({ fehler: r.grund, code: r.code }, r.status);
+          return mitTarifHinweis(antwort({ fehler: r.grund, code: r.code }, r.status), tarifW);
         }
-        if (r.wiederholt) return antwort({ ok: true, wiederholt: true, eintrag: r.eintrag, schluessel: r.schluessel, etag: mitW.stand || null });
+        if (r.wiederholt) return mitTarifHinweis(antwort({ ok: true, wiederholt: true, eintrag: r.eintrag, schluessel: r.schluessel, etag: mitW.stand || null }), tarifW);
         const ergW = await bestandSchreiben(store, s.bestand,
           { ...mitW.bestand, mandanten: mitW.bestand.mandanten.map((x) => (x === mW ? r.mandant : x)) },
           { erwarteterStand: mitW.stand, durch: s.name || "Wachbuch" });
         if (!ergW.ok) {
           await protokoll("schreiben", kW, "konflikt", "Wachbuch", wer);
-          return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Bitte noch einmal versuchen." }, 409);
+          return mitTarifHinweis(antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Bitte noch einmal versuchen." }, 409), tarifW);
         }
         await protokoll("schreiben", kW, "erfolg", `Wachbuch ${r.eintrag.id}: angehängt · Rolle ${s.rolle}`, wer);
-        return antwort({ ok: true, eintrag: r.eintrag, schluessel: r.schluessel, etag: ergW.stand || null });
+        return mitTarifHinweis(antwort({ ok: true, eintrag: r.eintrag, schluessel: r.schluessel, etag: ergW.stand || null }), tarifW);
       });
     }
 
@@ -5354,15 +5293,23 @@ async function behandeln(req, context, ctx) {
       if (!mitO) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
       const angeglichenO = personenAngleichen(mitO.bestand);
       const rohO = eigenerMandant(angeglichenO, s);
+      const tarifO = rohO
+        ? await tarifZugriffPruefen({ store, s, betrieb: rohO, funktionsNr: "M3", pfad: "/api/objektbericht", art: "lesen", k: kO, wer })
+        : null;
+      if (tarifO && tarifO.blockiert) {
+        await protokoll("lesen", kO, "abgewiesen", `Tarifzugriff M3 (${tarifO.code || tarifO.status})`, wer);
+        const fO = tarifAntwortAus(tarifO);
+        return antwort(fO.koerper, fO.status);
+      }
       const sichtO = rohO ? sichtBetrieb(bestandFuerAntwort(angeglichenO, s), rohO.id) : null;
       const rO = objektberichtErzeugen({ rolle: s.rolle, roh: rohO, sicht: sichtO, abfrage: abO, liste: BRANCHENMODULE });
       if (rO.status !== 200) {
         await protokoll("lesen", kO, "abgewiesen", `Objektbericht: ${rO.code}`, wer);
-        return antwort({ fehler: rO.grund, code: rO.code }, rO.status);
+        return mitTarifHinweis(antwort({ fehler: rO.grund, code: rO.code }, rO.status), tarifO);
       }
       /* Keine Erfolgsspur mit Inhalt: weder Objekt noch Zeitraum noch Zahlen. */
       const { status: _ok, ...inhaltO } = rO;   // eslint-disable-line no-unused-vars
-      return antwort(inhaltO);
+      return mitTarifHinweis(antwort(inhaltO), tarifO);
     }
 
     /* ------------------------ Lohnarten je Betrieb (W9-Lohn 2) ------------------------
@@ -5385,7 +5332,7 @@ async function behandeln(req, context, ctx) {
         if (!mitL) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mL = eigenerMandant(mitL.bestand, s);
         if (!mL) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-        const tarifL = await tarifZugriffPruefen({ store, s, betrieb: mL, funktionsNr: "S6" });
+        const tarifL = await tarifZugriffPruefen({ store, s, betrieb: mL, funktionsNr: "S6", pfad: "/api/lohnarten", art: "schreiben", k: kL, wer });
         if (tarifL.blockiert) {
           await protokoll("schreiben", kL, "abgewiesen", `Tarifzugriff S6 (${tarifL.code || tarifL.status})`, wer);
           const fL = tarifAntwortAus(tarifL);
@@ -5428,7 +5375,7 @@ async function behandeln(req, context, ctx) {
         if (!mitZ) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mZ = eigenerMandant(mitZ.bestand, s);
         if (!mZ) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-        const tarifZ = await tarifZugriffPruefen({ store, s, betrieb: mZ, funktionsNr: "S6" });
+        const tarifZ = await tarifZugriffPruefen({ store, s, betrieb: mZ, funktionsNr: "S6", pfad: "/api/zuschlagsbasis", art: "schreiben", k: kZ, wer });
         if (tarifZ.blockiert) {
           await protokoll("schreiben", kZ, "abgewiesen", `Tarifzugriff S6 (${tarifZ.code || tarifZ.status})`, wer);
           const fZ = tarifAntwortAus(tarifZ);
@@ -5471,7 +5418,7 @@ async function behandeln(req, context, ctx) {
         if (!mitR) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mR = eigenerMandant(mitR.bestand, s);
         if (!mR) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-        const tarifR = await tarifZugriffPruefen({ store, s, betrieb: mR, funktionsNr: "S6" });
+        const tarifR = await tarifZugriffPruefen({ store, s, betrieb: mR, funktionsNr: "S6", pfad: "/api/zuschlagsregeln", art: "schreiben", k: kR, wer });
         if (tarifR.blockiert) {
           await protokoll("schreiben", kR, "abgewiesen", `Tarifzugriff S6 (${tarifR.code || tarifR.status})`, wer);
           const fR = tarifAntwortAus(tarifR);
@@ -5791,12 +5738,12 @@ async function behandeln(req, context, ctx) {
           if (!schnapp || schnapp.bestand.mandanten.some(hatLaufendeKorrektur)) break;
           const mS = eigenerMandant(schnapp.bestand, s);
           if (!mS) break;
-          const tarifS = await tarifZugriffListePruefen({ store, s, betrieb: mS, pruefungen: monatsabschlussTarifPruefungen });
+          const tarifS = await tarifZugriffListePruefen({ store, s, betrieb: mS, pruefungen: monatsabschlussTarifPruefungen, pfad: "/api/monatsabschluss", art: "schreiben", k: kM, wer });
           if (tarifS.blockiert) {
             const abw = await unterRaumsperre(s.bestand, async () => {
               if (!(await standUnveraendert(store, s.bestand, schnapp.stand, schnapp.epoche))) return WIEDERHOLEN;
-              await protokoll("schreiben", kM, "abgewiesen", `Tarifzugriff ${tarifS.funktionsNr || "?"} (${tarifS.code || "403"})`, wer);
-              const fS = tarifFehlerAntwort(tarifS);
+              await protokoll("schreiben", kM, "abgewiesen", `Tarifzugriff ${tarifS.funktionsNr || "?"} (${tarifS.code || tarifS.status || "403"})`, wer);
+              const fS = tarifAntwortAus(tarifS);
               return antwort(fS.koerper, fS.status);
             });
             if (abw !== WIEDERHOLEN) return abw;
@@ -5832,7 +5779,7 @@ async function behandeln(req, context, ctx) {
         if (!mitM) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         let mM = eigenerMandant(mitM.bestand, s);
         if (!mM) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-        let tarifM = await tarifZugriffListePruefen({ store, s, betrieb: mM, pruefungen: monatsabschlussTarifPruefungen });
+        let tarifM = await tarifZugriffListePruefen({ store, s, betrieb: mM, pruefungen: monatsabschlussTarifPruefungen, pfad: "/api/monatsabschluss", art: "schreiben", k: kM, wer });
         if (tarifM.blockiert) {
           await protokoll("schreiben", kM, "abgewiesen", `Tarifzugriff ${tarifM.funktionsNr || "?"} (${tarifM.code || tarifM.status})`, wer);
           const fM = tarifAntwortAus(tarifM);
@@ -5849,7 +5796,7 @@ async function behandeln(req, context, ctx) {
           if (!mitM) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
           mM = eigenerMandant(mitM.bestand, s);
           if (!mM) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-          tarifM = await tarifZugriffListePruefen({ store, s, betrieb: mM, pruefungen: monatsabschlussTarifPruefungen });
+          tarifM = await tarifZugriffListePruefen({ store, s, betrieb: mM, pruefungen: monatsabschlussTarifPruefungen, pfad: "/api/monatsabschluss", art: "schreiben", k: kM, wer });
           if (tarifM.blockiert) {
             await protokoll("schreiben", kM, "abgewiesen", `Tarifzugriff ${tarifM.funktionsNr || "?"} (${tarifM.code || tarifM.status})`, wer);
             const fM = tarifAntwortAus(tarifM);
@@ -6131,6 +6078,16 @@ async function behandeln(req, context, ctx) {
         if (!mitR) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mR0 = eigenerMandant(mitR.bestand, s);
         if (!mR0) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const tarifLR = await tarifZugriffPruefen({
+          store, s, betrieb: mR0, funktionsNr: "S6",
+          modus: rumpf && rumpf.erteilen === false ? "entfernen" : "nutzen",
+          pfad: "/api/lohnfreigabe-recht", art: "schreiben", k: kR, wer,
+        });
+        if (tarifLR.blockiert) {
+          await protokoll("lohnfreigabe", kR, "abgewiesen", `Tarifzugriff S6 (${tarifLR.code || tarifLR.status})`, wer);
+          const fLR = tarifAntwortAus(tarifLR);
+          return antwort(fLR.koerper, fLR.status);
+        }
         /* Nacharbeit 2 (Befund 2): Personen ohne Serverstempel bekommen ihn hier (gelten bis dahin als „jung“) — die Frist von
            30 Tagen beginnt mit diesem Schreibvorgang, auch wenn die Vergabe gleich abgewiesen wird. */
         const mR = lohnfreigabeAusGespeichert(mR0, mR0, { altStempeln: true });   // Altbestand ohne Stempel: ab jetzt
@@ -6139,7 +6096,7 @@ async function behandeln(req, context, ctx) {
         const absageR = async (r) => {
           if (stempelNeu) await bestandSchreiben(store, s.bestand, ersetzt(mR), { erwarteterStand: mitR.stand, durch: "Personenstempel" }).catch(() => null);
           await protokoll("lohnfreigabe", kR, "abgewiesen", `Lohnfreigaberecht: ${r.code || r.status}`, wer);
-          return antwort({ fehler: r.grund, ...(r.code ? { code: r.code } : {}) }, r.status);
+          return mitTarifHinweis(antwort({ fehler: r.grund, ...(r.code ? { code: r.code } : {}) }, r.status), tarifLR);
         };
         const r = einzelrechtAendern(mR, rumpf, { personId: s.person }, new Date(), heuteBerlin());
         if ("status" in r) return absageR(r);
@@ -6171,8 +6128,8 @@ async function behandeln(req, context, ctx) {
            der Betreiberfreigabe. */
         await protokoll("lohnfreigabe", kR, "erfolg", `Lohnfreigaberecht ${r.ereignis.aktion} · Betrieb ${mR.id}${r.ereignis.betreiberFreigabe === "ausstehend"
           ? ` · wartet auf Betreiberfreigabe ${r.ereignis.kennung}` : ""}`, wer);
-        return antwort({ ok: true, ereignis: r.ereignis, etag: ergR.stand || null,
-          ...(r.ereignis.betreiberFreigabe === "ausstehend" ? { hinweis: "Wartet auf Betreiberfreigabe." } : {}) });
+        return mitTarifHinweis(antwort({ ok: true, ereignis: r.ereignis, etag: ergR.stand || null,
+          ...(r.ereignis.betreiberFreigabe === "ausstehend" ? { hinweis: "Wartet auf Betreiberfreigabe." } : {}) }), tarifLR);
       });
     }
 

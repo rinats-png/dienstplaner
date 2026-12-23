@@ -96,7 +96,7 @@ const DSGVO_UND_PFLICHT_AUSNAHMEN = new Set([
 ]);
 
 /** Betriebsrat-Zugänge, die für `rolle === "betriebsrat"` in jedem Tarif frei bleiben (Step 1). */
-const BETRIEBSRAT_FREIE_FUNKTIONEN = new Set(["governance", "br-auswertung", "R6", "R15"]);
+const BETRIEBSRAT_FREIE_FUNKTIONEN = new Set(["governance", "br-auswertung", "R6", "R15", "intelligence-steuerung"]);
 
 const eintrag = (nr, mindesttarif, aliase = []) => Object.freeze({
   nr,
@@ -407,6 +407,27 @@ export function tarifFehlerAntwort(ergebnis) {
       fehler: (ergebnis && ergebnis.grund) || "Diese Funktion ist im aktuellen Tarif nicht enthalten.",
     },
   };
+}
+
+/**
+ * Erzeugt ein rein PII-freies, mandantenfreies Shadow-Telemetrie-Ereignis für den
+ * Modus `"protokoll"` (0 Sperren). Liefert `null`, wenn kein Shadow-Treffer vorliegt.
+ * @param {any} ergebnis
+ * @param {{ pfad?: string | null, rolle?: string | null }} [meta]
+ */
+export function tarifShadowEreignis(ergebnis, { pfad = null, rolle = null } = {}) {
+  if (!ergebnis || !ergebnis.waereBlockiert || ergebnis.blockiert) return null;
+  return Object.freeze({
+    ereignis: "tarif-shadow-waere-blockiert",
+    funktionsNr: typeof ergebnis.funktionsNr === "string" ? ergebnis.funktionsNr : null,
+    code: typeof ergebnis.code === "string" ? ergebnis.code : TARIF_FEHLERCODES.NICHT_ENTHALTEN,
+    stufe: typeof ergebnis.stufe === "number" ? ergebnis.stufe : null,
+    versionId: typeof ergebnis.versionId === "string" ? ergebnis.versionId : null,
+    tarif: typeof ergebnis.tarif === "string" ? ergebnis.tarif : null,
+    durchsetzung: typeof ergebnis.durchsetzung === "string" ? ergebnis.durchsetzung : "protokoll",
+    pfad: typeof pfad === "string" && pfad ? pfad.slice(0, 80) : null,
+    rolle: typeof rolle === "string" && rolle ? rolle.slice(0, 40) : null,
+  });
 }
 
 /**

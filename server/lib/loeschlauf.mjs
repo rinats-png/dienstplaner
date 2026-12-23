@@ -242,7 +242,7 @@ export function loeschlaufVorbereiten(sicht, mandantId, heute, auftrag, kette = 
     /* W149: Die Vorschau zeigt, was die Bestätigung tatsächlich tut. Würde die Schreibkette den Rumpf abweisen
        (Stempelprüfung), sagt sie das und nennt das Gesperrte. Kennung und Bestätigung bleiben unverändert. */
     /* W151: wie in der Ausführung — Stempelprüfung, dann eigene Ist-Zeit, entscheidende Person, abgeschlossener Monat. */
-    const sp = loeschlaufSperre(m, raeumen(m, heute).mandant, heute, plan, bericht, kette);
+    const sp = loeschlaufSperre(m, raeumen(m, heute).mandant, heute, plan, berichtstext(plan, { faellig: true }), kette);
     if (sp) return { vorschau: true, bericht: sp.bericht, zahlen: { ...zahlen, gesperrt: sp.gesperrt }, kennung,
       warnung: [sp.warnung, plan.warnung].filter(Boolean).join("\n\n") };
     return { vorschau: true, bericht, zahlen, kennung, warnung: plan.warnung || null, personen: faelligePersonen(plan.personen) };

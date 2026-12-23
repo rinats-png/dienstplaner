@@ -76,6 +76,8 @@ def schreibe(pfad, text):
 # ════════════════════════════════════════════════════════════════════════════
 with open(os.path.join(QUELLE, "preise.json"), encoding="utf-8") as _datei:
     PREISQUELLE = json.load(_datei)
+if any(k in PREISQUELLE and PREISQUELLE[k] is not False for k in ("buchungAktiv", "buchung_aktiv")):
+    raise SystemExit("preise.json: buchungAktiv/buchung_aktiv muss false bleiben (kostenpflichtige Online-Buchung ist deaktiviert)")
 
 STUFEN_NAMEN = ("geplant", "technisch verfügbar", "freigegeben", "buchbar")
 
@@ -1083,8 +1085,7 @@ def layout(slug, title, desc, body, hero_dark=False):
         f'<link rel="icon" href="assets/favicon-16.png" sizes="16x16" type="image/png">'
         f'<link rel="apple-touch-icon" href="assets/apple-touch-icon.png" sizes="180x180">'
         f'<link rel="manifest" href="manifest.webmanifest">'
-        f'<meta property="og:image:width" content="1200">'
-        f'<meta property="og:image:height" content="630">'
+        f'<meta property="og:image:alt" content="CENTRIC — Dienstplanung für rotierende Schichtbetriebe">'
         if slug == "index.html" else ""
     )
     return f"""<!doctype html>
@@ -1103,6 +1104,8 @@ def layout(slug, title, desc, body, hero_dark=False):
 <meta property="og:locale" content="de_DE">
 <meta property="og:site_name" content="CENTRIC">
 <meta property="og:image" content="{WEBSITE}/assets/vorschau.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{title}">
 <meta name="twitter:description" content="{desc}">
@@ -3484,7 +3487,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
   .ringfeld{grid-column:1/-1; grid-template-columns:minmax(0,1fr) var(--ziel) 84px var(--ziel); align-items:center; gap:0 4px;
     min-height:56px; padding:8px 0; border-bottom:1px solid var(--linie)}
   .ringfeld .ring{display:contents}
-  .ring-lab{grid-column:1; grid-row:1; min-height:0}
+  .ring-lab{grid-column:1; grid-row:1; min-height:0; min-width:0; overflow-wrap:break-word}
   .rr-tasten span{grid-column:1; grid-row:2; text-align:left}
   .rr-tasten button:first-child{grid-column:2; grid-row:1/3}
   .rr-tasten button:last-child{grid-column:4; grid-row:1/3}

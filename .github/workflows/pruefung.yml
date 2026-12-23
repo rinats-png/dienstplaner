@@ -1,12 +1,13 @@
 # Läuft bei jedem Push und jedem Pull Request (CI-Phase-2: parallele Zielarchitektur).
 #
-# Aufbau (17 Jobs, Peak <= 18 <= 20 Standard-Runner, 0 EUR Zusatzkosten):
+# Aufbau (18 Jobs, Peak <= 20 Standard-Runner, 0 EUR Zusatzkosten):
 #   - Fast-Fail Gruppe A: lint, typen, verdrahtung, ci-abdeckung, sammelpruefung,
 #     actions-pins, build (+ dist/-Artefakt)
 #   - 8 global balancierte Vitest-Shards (vitest-1..8, Worst-Case-LPT auf Basis PR #755 + Historie, Intelligence 3-Wege-Split)
 #   - 1 Container-Lane (pruefen-c-container, lädt dist/ aus gruppe-a-fastfail)
 #   - 8 Playwright-Shards (browser-shards, werkzeug/ci/playwright-shards.mjs, E2E_WORKERS=4, Chromium-Cache)
 #   - 1 WCAG-Matrix-Lane (wcag-matrix-lauf, Chromium-Cache)
+#   - 1 Einzel-Config-Matrix (einzelconfigs-e2e, 8 Specs mit eigener playwright.*.config.mjs, max-parallel: 2, --workers=1)
 #   - 5 stabile Aggregatoren (pruefen-a/b/c, browser-abnahme, wcag-matrix) mit if: always() fail-closed
 #
 # Alle fremden Actions sind per 40-stelligem Commit-SHA gepinnt (SI-P8).
@@ -1014,6 +1015,64 @@ jobs:
             e2e/ergebnisse/ergebnis.json
           retention-days: 14
           if-no-files-found: warn
+  einzelconfigs-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - id: s24-23
+            skript: e2e:s24-23
+          - id: s24-22
+            skript: e2e:s24-22
+          - id: s24-20
+            skript: e2e:s24-20
+          - id: s24-21
+            skript: e2e:s24-21
+          - id: p0c
+            skript: e2e:p0c
+          - id: intelligence-karten
+            skript: e2e:intelligence-karten
+          - id: w3b-e2e2-a11y
+            skript: e2e:w3b-e2e2-a11y
+          - id: w3b-e2e2
+            skript: e2e:w3b-e2e2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Playwright-Chromium-Cache
+        id: pw-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
+      - name: Chromium für Playwright installieren (mit System-Deps bei Cache-Hit)
+        run: if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then npx --no-install playwright install-deps chromium; else npx --no-install playwright install --with-deps chromium; fi
+      - name: Frontend für Einzel-Config-E2E übersetzen
+        run: npm run build
+      - name: Einzel-Config E2E ${{ matrix.id }} (${{ matrix.skript }})
+        env:
+          SKRIPT: ${{ matrix.skript }}
+        run: npm run "$SKRIPT"
+      - name: Befunde als Artefakt
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: einzelconfigs-e2e-${{ matrix.id }}
+          path: |
+            e2e/ergebnisse/ergebnis-${{ matrix.id }}-*.json
+          retention-days: 7
+          if-no-files-found: ignore
   pruefen-a:
     needs:
       - gruppe-a-fastfail

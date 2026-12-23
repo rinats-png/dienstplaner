@@ -287,12 +287,15 @@ async function fallDesTraegers(store, traegerId) {
   return f && f.traeger && f.traeger.id === traegerId ? f : null;
 }
 
+/** Zählt eine gespeicherte Ablehnung in dieser Epoche und innerhalb der Sperrfrist noch? Rein. */
+const ablehnungAktiv = (a, ms, ep) => !!a && !leer(a.person) && (!ep.gebunden || a.epoche === ep.epoche)
+  && innerhalb(a.zeitMs, SPERRE_NACH_ABLEHNUNG_MS, ms);
+
 /** Die Ablehnungen der letzten SPERRE_NACH_ABLEHNUNG_MS (gleiche Epoche) am Verweis des Trägers. */
 async function juengereAblehnungen(store, traegerId, ms, ep) {
   const z = await store.get(TRAEGER(traegerId), { type: "json" });
   const liste = z && Array.isArray(z.ablehnungen) ? z.ablehnungen : [];
-  return liste.filter((a) => a && !leer(a.person) && (!ep.gebunden || a.epoche === ep.epoche)
-    && innerhalb(a.zeitMs, SPERRE_NACH_ABLEHNUNG_MS, ms));
+  return liste.filter((a) => ablehnungAktiv(a, ms, ep));
 }
 
 /**
@@ -530,7 +533,7 @@ export async function fallAblehnen(store, { fall, freigebender, grund, ms = Date
   return fallAendern(store, fall, freigebender, ms, async (f, ep) => {
     /* M2: Ablehnung am Verweis des Trägers vermerken (für die Sperre nach zwei verschiedenen Personen). */
     const z = (await store.get(TRAEGER(f.traeger.id), { type: "json" })) || { fall: f.fall };
-    const alt = (Array.isArray(z.ablehnungen) ? z.ablehnungen : []).filter((a) => a && innerhalb(a.zeitMs, SPERRE_NACH_ABLEHNUNG_MS, ms));
+    const alt = (Array.isArray(z.ablehnungen) ? z.ablehnungen : []).filter((a) => ablehnungAktiv(a, ms, ep));
     /* Nachprüfung W46 (i): Lehnt eine Vertretung ab, zählt die Person, die sie benannt hat — eine Leitung und ihre
        Vertretung sind für die Sperre nach zwei Ablehnungen EINE Person. */
     const ablehnendePerson = benennerVon(freigebender) ?? String(freigebender.person);

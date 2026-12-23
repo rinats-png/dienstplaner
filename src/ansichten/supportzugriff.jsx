@@ -18,6 +18,7 @@ import {
   CardHead,
   Feldfehler,
   Field,
+  Filterleiste,
   H1,
   Inp,
   Kpi,
@@ -86,7 +87,7 @@ async function standardAbruf(pfad, init = {}) {
   return daten;
 }
 
-export function Supportzugriff({ apiAufruf = standardAbruf }) {
+export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false }) {
   const [grants, setGrants] = useState([]);
   const [audit, setAudit] = useState([]);
   const [laedt, setLaedt] = useState(true);
@@ -197,17 +198,32 @@ export function Supportzugriff({ apiAufruf = standardAbruf }) {
 
   return (
     <section aria-label="Zeitbegrenzter Support-Lesezugriff">
-      <H1
-        rubrik="Transparenz & Datenschutz (§ 19)"
-        sub="Ohne Ihre ausdrückliche Freigabe hat der Support keinen Lesezugriff. Gesundheits-, Lohn- und Bankdaten sind technisch dauerhaft ausgeschlossen."
-        right={
-          <Btn kind="plain" size="sm" onClick={laden} disabled={laedt || aktionLaeuft}>
-            Aktualisieren
-          </Btn>
-        }
-      >
-        Support-Lesezugriff
-      </H1>
+      {eingebettet ? (
+        <>
+          <Abschnitt sub="Ohne Ihre ausdrückliche Freigabe hat der Support keinen Lesezugriff. Gesundheits-, Lohn- und Bankdaten sind technisch dauerhaft ausgeschlossen.">
+            Support-Lesezugriff
+          </Abschnitt>
+          <Filterleiste
+            rechts={
+              <Btn kind="plain" size="sm" onClick={laden} disabled={laedt || aktionLaeuft}>
+                Aktualisieren
+              </Btn>
+            }
+          />
+        </>
+      ) : (
+        <H1
+          rubrik="Transparenz & Datenschutz (§ 19)"
+          sub="Ohne Ihre ausdrückliche Freigabe hat der Support keinen Lesezugriff. Gesundheits-, Lohn- und Bankdaten sind technisch dauerhaft ausgeschlossen."
+          right={
+            <Btn kind="plain" size="sm" onClick={laden} disabled={laedt || aktionLaeuft}>
+              Aktualisieren
+            </Btn>
+          }
+        >
+          Support-Lesezugriff
+        </H1>
+      )}
 
       <KpiRow min={180}>
         <Kpi label="Aktive Freigaben" value={aktiveGrants.length} tone={aktiveGrants.length ? "ok" : "text"} />

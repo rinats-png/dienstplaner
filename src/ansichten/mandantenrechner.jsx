@@ -5,6 +5,7 @@ import { H1, Card, Lab, Seg, Inp, Sel, Btn, Rubrik, Pill, Haken } from "../ui/ba
 import { C } from "../farben.js";
 import { zahl, eur0, eur } from "../lib/format.js";
 import Ringregler from "../ringregler.jsx";
+import { TarifempfehlungKarte } from "../komponenten/tarifempfehlung-karte.jsx";
 import { NUM } from "../ui/thema.js";
 import {
   AKTUELLE_PREISVERSION,
@@ -143,6 +144,20 @@ export function Mandantenrechner() {
     });
   }, [planer, betriebsleiter, standorte, pakete, addons, gewaehltesIntel, gewaehlterSupport, gewaehlteEinrichtung, zahlweise]);
   const p = alle.find((a) => a.stufe.id === stufe.id) || alle[0];
+
+  const empfehlungEingabe = useMemo(() => ({
+    standortPersonen: standorte,
+    mitarbeiter: standorte.reduce((a, n) => a + n, 0),
+    planer,
+    betriebsleitungen: betriebsleiter,
+    branchenpakete: pakete,
+    addons,
+    kiStufe: gewaehltesIntel ? gewaehltesIntel.id : null,
+    supportStufe: gewaehlterSupport ? gewaehlterSupport.id : "standard",
+    einrichtung: gewaehlteEinrichtung ? gewaehlteEinrichtung.id : "selbst",
+    zahlweise,
+    preisversion: AKTUELLE_PREISVERSION,
+  }), [standorte, planer, betriebsleiter, pakete, addons, gewaehltesIntel, gewaehlterSupport, gewaehlteEinrichtung, zahlweise]);
 
   const aendereStandort = (i, wert) => setStandorte((s) => s.map((x, ix) => (ix === i ? (Number.isFinite(wert) ? Math.max(0, Math.round(wert)) : 0) : x)));
   const togglePaket = (id) => {
@@ -400,6 +415,10 @@ export function Mandantenrechner() {
               </div>
             </Card>);
         })}
+      </div>
+
+      <div style={{ marginTop: 20 }}>
+        <TarifempfehlungKarte eingabe={empfehlungEingabe} />
       </div>
 
       <Card style={{ marginTop: 20, padding: 22 }}>

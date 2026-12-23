@@ -543,4 +543,340 @@ describe("daten.mjs & planer-auto.mjs — Shadow-Mode (protokoll) vs. strikt (40
       await store.delete(key);
     }
   });
+
+  it("W-OP-48: Shadow-Telemetrie, 503-Propagierung bei monatsabschluss-ohne-sperre sowie M2/M3/S6/S11/R16/F8-Routenabdeckung", async () => {
+    const TW = await import("../server/lib/tarif-weg.mjs");
+    TW.tarifShadowZuruecksetzen();
+
+    // 1. Default Shadow-Mode (protokoll) auf bisher unverdrahteten Routen: /api/objektbericht (M3) & /api/wachbuch (M2)
+    //    Hinweis: m1 hat das Modul objektbericht/wachbuch nicht aktiviert, daher liefert die nachgelagerte Modulprüfung 403
+    //    (aber NICHT den Tarifcode PAKET_NICHT_GEBUCHT), während der Shadow-Header `waere-blockiert` gesetzt ist.
+    const objShadow = await anfrage("/api/objektbericht?objekt=o1&von=2027-01-01&bis=2027-01-02", { methode: "GET", token: TL });
+    expect(objShadow.code).not.toBe(TARIF_FEHLERCODES.PAKET_NICHT_GEBUCHT);
+    expect(objShadow.headers.get("x-centric-tarif-pruefung")).toBe("waere-blockiert");
+    expect(TW.tarifShadowZaehler()["M3|PAKET_NICHT_GEBUCHT|basis"]).toBeGreaterThanOrEqual(1);
+
+    const wbShadow = await anfrage("/api/wachbuch", {
+      token: TL,
+      rumpf: { datum: HEUTE, uhrzeit: "08:00", objektId: "o1", art: "kontrollgang", text: "Test" },
+    });
+    expect(wbShadow.code).not.toBe(TARIF_FEHLERCODES.PAKET_NICHT_GEBUCHT);
+    expect(wbShadow.headers.get("x-centric-tarif-pruefung")).toBe("waere-blockiert");
+    expect(TW.tarifShadowZaehler()["M2|PAKET_NICHT_GEBUCHT|basis"]).toBeGreaterThanOrEqual(1);
+
+    // /api/lohnfreigabe-recht (S6): echte 2FA-Sitzung → Shadow-Mode erlaubt Durchlass + Header; strikt blockiert (nutzen=403, erteilen:false=entfernen erlaubt Durchlass)
+    const origLf = process.env.CENTRIC_LOHN_FREIGABE_PERSON;
+    process.env.CENTRIC_LOHN_FREIGABE_PERSON = "true";
+    try {
+      const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+      const { token: tl2fa } = await sitzungAnlegen({
+        bestand: RAUM, name: "Leitung", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1", zweifaktor: true,
+      }, 60 * 60 * 1000);
+      delete process.env.CENTRIC_TARIFDURCHSETZUNG;
+      const lrShadow = await anfrage("/api/lohnfreigabe-recht", { token: tl2fa, rumpf: { personId: "pl1", erteilen: true } });
+      expect(lrShadow.code).not.toBe(TARIF_FEHLERCODES.NICHT_ENTHALTEN);
+      expect(lrShadow.headers.get("x-centric-tarif-pruefung")).toBe("waere-blockiert");
+      expect(TW.tarifShadowZaehler()["S6|TARIF_FUNKTION_NICHT_ENTHALTEN|basis"]).toBeGreaterThanOrEqual(1);
+
+      process.env.CENTRIC_TARIFDURCHSETZUNG = "strikt";
+      const lrStrikt = await anfrage("/api/lohnfreigabe-recht", { token: tl2fa, rumpf: { personId: "pl1", erteilen: true } });
+      expect(lrStrikt.status, lrStrikt.roh).toBe(403);
+      expect(lrStrikt.code).toBe(TARIF_FEHLERCODES.NICHT_ENTHALTEN);
+
+      const lrEntziehen = await anfrage("/api/lohnfreigabe-recht", { token: tl2fa, rumpf: { personId: "pl1", erteilen: false } });
+      expect(lrEntziehen.code).not.toBe(TARIF_FEHLERCODES.NICHT_ENTHALTEN);
+    } finally {
+      if (origLf === undefined) delete process.env.CENTRIC_LOHN_FREIGABE_PERSON;
+      else process.env.CENTRIC_LOHN_FREIGABE_PERSON = origLf;
+    }
+
+    // /api/wachbuch (M2) im strikt-Modus -> 403 PAKET_NICHT_GEBUCHT
+    process.env.CENTRIC_TARIFDURCHSETZUNG = "strikt";
+    const objStrikt = await anfrage("/api/objektbericht?objekt=o1&von=2027-01-01&bis=2027-01-02", { methode: "GET", token: TL });
+    expect(objStrikt.status).toBe(403);
+    expect(objStrikt.code).toBe(TARIF_FEHLERCODES.PAKET_NICHT_GEBUCHT);
+
+    const wbStrikt = await anfrage("/api/wachbuch", {
+      token: TL,
+      rumpf: { datum: HEUTE, uhrzeit: "08:00", objektId: "o1", art: "kontrollgang", text: "Test" },
+    });
+    expect(wbStrikt.status, wbStrikt.roh).toBe(403);
+    expect(wbStrikt.code).toBe(TARIF_FEHLERCODES.PAKET_NICHT_GEBUCHT);
+
+    // /api/einsatzauswertung (S11, enterprise)
+    const origEA = process.env.CENTRIC_EINSATZ_AUSWERTUNG;
+    process.env.CENTRIC_EINSATZ_AUSWERTUNG = "true";
+    try {
+      const eaMod = (await import("../server/funktionen/einsatzauswertung.mjs")).default;
+      delete process.env.CENTRIC_TARIFDURCHSETZUNG;
+      const eaShadow = await eaMod(new Request(`http://${WIRT}/api/einsatzauswertung?person=l1&monat=2027-01`, {
+        method: "GET",
+        headers: { host: WIRT, origin: `http://${WIRT}`, authorization: `Bearer ${TL}`, "x-forwarded-for": "10.99.8.1" },
+      }));
+      expect(eaShadow.status).toBe(200);
+      expect(eaShadow.headers.get("x-centric-tarif-pruefung")).toBe("waere-blockiert");
+
+      process.env.CENTRIC_TARIFDURCHSETZUNG = "strikt";
+      const eaStrikt = await eaMod(new Request(`http://${WIRT}/api/einsatzauswertung?person=l1&monat=2027-01`, {
+        method: "GET",
+        headers: { host: WIRT, origin: `http://${WIRT}`, authorization: `Bearer ${TL}`, "x-forwarded-for": "10.99.8.2" },
+      }));
+      expect(eaStrikt.status).toBe(403);
+      expect((await eaStrikt.json()).code).toBe(TARIF_FEHLERCODES.NICHT_ENTHALTEN);
+    } finally {
+      if (origEA === undefined) delete process.env.CENTRIC_EINSATZ_AUSWERTUNG;
+      else process.env.CENTRIC_EINSATZ_AUSWERTUNG = origEA;
+    }
+
+    // R16-Feature-Routen (Ausfallvorschlag, Erklärer, Fragendaten, Gutachten, Nachrichtenwerkstatt, Planänderungen)
+    const ausfallMod = (await import("../server/funktionen/ausfallvorschlag.mjs")).ausfallvorschlagBehandeln;
+    const erklaerMod = (await import("../server/funktionen/erklaerer.mjs")).erklaererBehandeln;
+    const fragenMod = (await import("../server/funktionen/fragendaten.mjs")).fragendatenBehandeln;
+    const gutachtMod = (await import("../server/funktionen/gutachten.mjs")).gutachtenBehandeln;
+    const nachrMod = (await import("../server/funktionen/nachrichtenwerkstatt.mjs")).nachrichtenwerkstattBehandeln;
+    const aendMod = (await import("../server/funktionen/planaenderungen.mjs")).planaenderungenBehandeln;
+    const dmMod = (await import("../server/funktionen/dienstmodell.mjs")).dienstmodellBehandeln;
+
+    const postReq = (pfad, body = {}, ip = "10.99.8.10") => new Request(`http://${WIRT}${pfad}`, {
+      method: "POST",
+      headers: { host: WIRT, origin: `http://${WIRT}`, "content-type": "application/json", authorization: `Bearer ${TL}`, "x-forwarded-for": ip },
+      body: JSON.stringify(body),
+    });
+    const getReq = (pfad, ip = "10.99.8.11") => new Request(`http://${WIRT}${pfad}`, {
+      method: "GET",
+      headers: { host: WIRT, origin: `http://${WIRT}`, authorization: `Bearer ${TL}`, "x-forwarded-for": ip },
+    });
+
+    // Default Shadow-Mode: Header gesetzt, nicht blockiert
+    delete process.env.CENTRIC_TARIFDURCHSETZUNG;
+    const rDmShadow = await dmMod(postReq("/api/dienstmodell/vergleichen", { horizont: "vollzyklus" }, "10.99.8.20"));
+    expect(rDmShadow.status).toBe(200);
+    expect(rDmShadow.headers.get("x-centric-tarif-pruefung")).toBe("waere-blockiert");
+    expect(TW.tarifShadowZaehler()["F8|TARIF_FUNKTION_NICHT_ENTHALTEN|basis"]).toBeGreaterThanOrEqual(1);
+
+    // Strikt-Modus: R16 → 403 INTELLIGENCE_NICHT_GEBUCHT; /status → verfuegbar: false; F8 → 403 NICHT_ENTHALTEN
+    process.env.CENTRIC_TARIFDURCHSETZUNG = "strikt";
+    const rDmStrikt = await dmMod(postReq("/api/dienstmodell/vergleichen", { horizont: "vollzyklus" }, "10.99.8.21"));
+    expect(rDmStrikt.status).toBe(403);
+    expect((await rDmStrikt.json()).code).toBe(TARIF_FEHLERCODES.NICHT_ENTHALTEN);
+
+    // KI-Funktionen F1, F2, F3, F5, F6, F15, F18 temporär im Betrieb einschalten, um echtes R16-Tarifgate zu prüfen
+    const storeKi = laden();
+    const altBestandKi = await B.bestandLesen(storeKi, RAUM);
+    const altKiBackup = structuredClone(altBestandKi.bestand.mandanten[0].einstellungen.kiSteuerung);
+    const alleKiAn = {
+      ...altKiBackup,
+      betrieb: { an: true, am: "2026-12-10T09:00:00.000Z", vonRolle: "leitung", vonPerson: "l1" },
+      betriebsratFrage: { antwort: "nein", am: "2026-12-10T09:00:00.000Z", vonRolle: "leitung", vonPerson: "l1" },
+      funktionen: Object.fromEntries(["F1", "F2", "F3", "F5", "F6", "F13", "F15", "F18"].map((id) => [
+        id,
+        { an: true, am: "2026-12-10T09:00:00.000Z", vonRolle: "leitung", vonPerson: "l1" },
+      ])),
+    };
+    await B.bestandSchreiben(storeKi, RAUM, {
+      ...altBestandKi.bestand,
+      mandanten: [{
+        ...altBestandKi.bestand.mandanten[0],
+        einstellungen: { ...altBestandKi.bestand.mandanten[0].einstellungen, kiSteuerung: alleKiAn },
+      }],
+    }, { durch: "Pruefung", erwarteterStand: altBestandKi.stand });
+
+    const kiRouten = [
+      ["ausfallvorschlag", ausfallMod, "/api/ausfallvorschlag", "/api/ausfallvorschlag/status", { ausfaelle: [] }],
+      ["erklaerer", erklaerMod, "/api/erklaerer", "/api/erklaerer/status", {}],
+      ["fragendaten", fragenMod, "/api/fragendaten", "/api/fragendaten/status", { frage: "Besetzung heute?" }],
+      ["gutachten", gutachtMod, "/api/gutachten", "/api/gutachten/status", { ym: "2027-02" }],
+      ["nachrichtenwerkstatt", nachrMod, "/api/nachrichtenwerkstatt", "/api/nachrichtenwerkstatt/status", {}],
+      ["planaenderungen", aendMod, "/api/planaenderungen", "/api/planaenderungen/status", { zeitraum: { von: "2027-01-01", bis: "2027-01-07" } }],
+    ];
+    try {
+      let idx = 30;
+      for (const [name, fn, postPfad, statusPfad, body] of kiRouten) {
+        idx += 1;
+        delete process.env.CENTRIC_TARIFDURCHSETZUNG;
+        const rStatusShadow = await fn(getReq(statusPfad, `10.99.8.${idx + 40}`), true);
+        expect(rStatusShadow.status, `${name} status shadow`).toBe(200);
+        expect(rStatusShadow.headers.get("x-centric-tarif-pruefung"), `${name} shadow header`).toBe("waere-blockiert");
+        expect((await rStatusShadow.json()).verfuegbar, `${name} verfuegbar shadow`).toBe(true);
+
+        process.env.CENTRIC_TARIFDURCHSETZUNG = "strikt";
+        const rPost = await fn(postReq(postPfad, body, `10.99.8.${idx}`), true);
+        expect(rPost.status, `${name} POST strikt`).toBe(403);
+        expect((await rPost.json()).code, `${name} code`).toBe(TARIF_FEHLERCODES.INTELLIGENCE_NICHT_GEBUCHT);
+        const rStatus = await fn(getReq(statusPfad, `10.99.8.${idx + 20}`), true);
+        expect(rStatus.status, `${name} status strikt`).toBe(200);
+        expect((await rStatus.json()).verfuegbar, `${name} verfuegbar`).toBe(false);
+      }
+      expect(TW.tarifShadowZaehler()["R16|INTELLIGENCE_NICHT_GEBUCHT|basis"]).toBeGreaterThanOrEqual(kiRouten.length);
+    } finally {
+      const curKi = await B.bestandLesen(storeKi, RAUM);
+      await B.bestandSchreiben(storeKi, RAUM, {
+        ...curKi.bestand,
+        mandanten: [{
+          ...curKi.bestand.mandanten[0],
+          einstellungen: { ...curKi.bestand.mandanten[0].einstellungen, kiSteuerung: altKiBackup },
+        }],
+      }, { durch: "Pruefung", erwarteterStand: curKi.stand });
+    }
+
+    // Store-Fehler im strikt-Modus bei /api/monatsabschluss (ohne Sperre) liefert 503 statt 403
+    const origOhne = process.env.CENTRIC_ABSCHLUSS_OHNE_SPERRE;
+    const origSeg = process.env.CENTRIC_ABSCHLUSS_SEGMENTWEISE;
+    process.env.CENTRIC_ABSCHLUSS_OHNE_SPERRE = "true";
+    process.env.CENTRIC_ABSCHLUSS_SEGMENTWEISE = "true";
+    try {
+      const store = laden();
+      const origGet = store.get.bind(store);
+      const key = preisverwaltungVertragKey(RAUM, "m1");
+      const spy = vi.spyOn(store, "get").mockImplementation(async (k, opt) => {
+        if (k === key) throw new Error("io-fehler");
+        return origGet(k, opt);
+      });
+      try {
+        const res503 = await TW.tarifZugriffPruefen({
+          store,
+          s: { bestand: RAUM, rolle: "leitung" },
+          betrieb: { id: "m1", tarif: "basis", preisversion: PREISVERSION_2027 },
+          funktionsNr: "S4",
+          stichtag: HEUTE,
+        });
+        expect(res503.status).toBe(503);
+        expect(TW.tarifAntwortAus(res503).status).toBe(503);
+
+        // P2-2: Bei erlaubtem Tarif, gesetzlicher Pflichtfunktion, entfernen, betriebsrat und betreiber KEIN 503
+        const resPro = await TW.tarifZugriffPruefen({
+          store,
+          s: { bestand: RAUM, rolle: "leitung" },
+          betrieb: { id: "m1", tarif: "pro", preisversion: PREISVERSION_2027 },
+          funktionsNr: "S4",
+          stichtag: HEUTE,
+        });
+        expect(resPro.status).toBe(200);
+        expect(resPro.erlaubt).toBe(true);
+
+        const resGesetz = await TW.tarifZugriffPruefen({
+          store,
+          s: { bestand: RAUM, rolle: "leitung" },
+          betrieb: { id: "m1", tarif: "basis", preisversion: PREISVERSION_2027 },
+          funktionsNr: "arbzg",
+          stichtag: HEUTE,
+        });
+        expect(resGesetz.status).toBe(200);
+
+        const resEntfernen = await TW.tarifZugriffPruefen({
+          store,
+          s: { bestand: RAUM, rolle: "leitung" },
+          betrieb: { id: "m1", tarif: "basis", preisversion: PREISVERSION_2027 },
+          funktionsNr: "S4",
+          modus: "entfernen",
+          stichtag: HEUTE,
+        });
+        expect(resEntfernen.status).toBe(200);
+
+        const resBR = await TW.tarifZugriffPruefen({
+          store,
+          s: { bestand: RAUM, rolle: "betriebsrat" },
+          betrieb: { id: "m1", tarif: "basis", preisversion: PREISVERSION_2027 },
+          funktionsNr: "R6",
+          stichtag: HEUTE,
+        });
+        expect(resBR.status).toBe(200);
+
+        const spyBetreiber = vi.spyOn(store, "get");
+        spyBetreiber.mockClear();
+        const resBetreiber = await TW.tarifZugriffPruefen({
+          store,
+          s: { bestand: RAUM, rolle: "betreiber" },
+          betrieb: { id: "m1", tarif: "basis", preisversion: PREISVERSION_2027 },
+          funktionsNr: "S4",
+          stichtag: HEUTE,
+        });
+        expect(resBetreiber.status).not.toBe(503);
+        expect(spyBetreiber).not.toHaveBeenCalledWith(key, expect.anything());
+      } finally {
+        spy.mockRestore();
+      }
+    } finally {
+      if (origOhne === undefined) delete process.env.CENTRIC_ABSCHLUSS_OHNE_SPERRE;
+      else process.env.CENTRIC_ABSCHLUSS_OHNE_SPERRE = origOhne;
+      if (origSeg === undefined) delete process.env.CENTRIC_ABSCHLUSS_SEGMENTWEISE;
+      else process.env.CENTRIC_ABSCHLUSS_SEGMENTWEISE = origSeg;
+    }
+
+    // P1-2, P2-3, P2-4 & P3: feste Kennung "tarif-shadow", Stundendedup, begrenzte Schlüssel, Cache-Fehler in protokoll/strikt
+    TW.tarifShadowZuruecksetzen();
+    const logEintraege = [];
+    const mockProtokoll = async (...args) => { logEintraege.push(args); };
+    const shadowErg = pruefeTarifZugriff({
+      betrieb: { id: "m1", tarif: "basis", preisversion: PREISVERSION_2027 },
+      funktionsNr: "M2",
+      stichtag: HEUTE,
+      durchsetzung: "protokoll",
+    });
+    await TW.tarifShadowErfassen(shadowErg, {
+      art: "schreiben",
+      k: "GEHEIME-PERSONENKENNUNG-999",
+      pfad: "/api/wachbuch",
+      rolle: "leitung",
+      protokollFn: mockProtokoll,
+      jetztMs: 1_800_000_000_000,
+    });
+    await TW.tarifShadowErfassen(shadowErg, {
+      art: "schreiben",
+      k: "GEHEIME-PERSONENKENNUNG-999",
+      pfad: "/api/wachbuch",
+      rolle: "leitung",
+      protokollFn: mockProtokoll,
+      jetztMs: 1_800_000_060_000, // innerhalb 1 Stunde -> nur Zähler, keine 2. Logzeile
+    });
+    await TW.tarifShadowErfassen(shadowErg, {
+      art: "schreiben",
+      k: "GEHEIME-PERSONENKENNUNG-999",
+      pfad: "/api/wachbuch",
+      rolle: "leitung",
+      protokollFn: mockProtokoll,
+      jetztMs: 1_800_003_600_001, // nach > 1 Stunde -> wieder protokolliert
+    });
+    expect(TW.tarifShadowZaehler()["M2|PAKET_NICHT_GEBUCHT|basis"]).toBe(3);
+    expect(logEintraege).toHaveLength(2);
+    expect(logEintraege[0][1]).toBe("tarif-shadow");
+    expect(JSON.stringify(logEintraege)).not.toContain("GEHEIME-PERSONENKENNUNG-999");
+
+    // P3: unbekannter Tarif/Code im Zählerschlüssel wird auf bekannte/begrenzte Werte normalisiert
+    await TW.tarifShadowErfassen({
+      waereBlockiert: true,
+      blockiert: false,
+      funktionsNr: "bad\nkey\t" + "x".repeat(50),
+      code: "FREITEXT_GEHEIM",
+      tarif: "mandant-geheim-tarif",
+      stufe: 7,
+      durchsetzung: "protokoll",
+    }, { protokollFn: null });
+    expect(TW.tarifShadowZaehler()["unbekannt|SONSTIGER_CODE|unbekannt"]).toBe(1);
+
+    // P2-3: kaputter Preis-Cache-Store wird in protokoll geschluckt und liefert in strikt (wenn gesperrt wäre) 503
+    const kaputterCacheStore = { get: async () => { throw new Error("cache-io"); }, list: async () => { throw new Error("cache-io"); } };
+    delete process.env.CENTRIC_TARIFDURCHSETZUNG;
+    const cacheShadow = await TW.tarifZugriffPruefen({
+      store: kaputterCacheStore,
+      s: { bestand: RAUM, rolle: "leitung" },
+      betrieb: { id: "m1", tarif: "basis", preisversion: PREISVERSION_2027 },
+      funktionsNr: "S4",
+      stichtag: HEUTE,
+      protokollFn: null,
+    });
+    expect(cacheShadow.erlaubt).toBe(true);
+    expect(cacheShadow.waereBlockiert).toBe(true);
+    process.env.CENTRIC_TARIFDURCHSETZUNG = "strikt";
+    const cacheStrikt = await TW.tarifZugriffPruefen({
+      store: kaputterCacheStore,
+      s: { bestand: RAUM, rolle: "leitung" },
+      betrieb: { id: "m1", tarif: "basis", preisversion: PREISVERSION_2027 },
+      funktionsNr: "S4",
+      stichtag: HEUTE,
+      protokollFn: null,
+    });
+    expect(cacheStrikt.status).toBe(503);
+    delete process.env.CENTRIC_TARIFDURCHSETZUNG;
+  });
 });

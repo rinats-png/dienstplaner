@@ -687,13 +687,13 @@ function SelbstStarten({ onZurueck, onFertig }) {
 
         {!nurLeitung && (
         <div>
-          <label style={{ display: "block", fontSize: 12.5, fontWeight: 600,
-            color: C.dim, marginBottom: 9 }}>Welche Zugänge brauchst du?</label>
-          <div style={{ fontSize: 12.5, color: C.dim, marginBottom: 11, lineHeight: 1.5 }}>
+          <div id="zugaenge-titel" style={{ display: "block", fontSize: 12.5, fontWeight: 600,
+            color: C.dim, marginBottom: 9 }}>Welche Zugänge brauchst du?</div>
+          <div id="zugaenge-hinweis" style={{ fontSize: 12.5, color: C.dim, marginBottom: 11, lineHeight: 1.5 }}>
             Organisationsleitung und Planung entstehen immer. Weitere kannst du
             gleich mitnehmen, um die anderen Blickwinkel zu sehen.
           </div>
-          <div style={{ display: "grid", gap: 8 }}>
+          <div role="group" aria-labelledby="zugaenge-titel" aria-describedby="zugaenge-hinweis" style={{ display: "grid", gap: 8 }}>
             {[["subplaner", "Schichtverantwortung"], ["mitarbeiter", "Beschäftigte"],
               ["betriebsrat", "Betriebsrat"]].map(([id, label]) => (
               <label key={id} style={{ display: "flex", alignItems: "center", gap: 11,

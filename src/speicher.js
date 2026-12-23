@@ -3743,3 +3743,82 @@ export async function objektberichtLesen({ objektId, von, bis, format = "json" }
   }
   return d;
 }
+
+/* W-OP-57: Betreiber-API für KI-Löschkontrolle (5 Nur-Betreiber-Routen mit unbedingter 2FA-Pflicht). */
+async function kiLoeschkontrolleRuf(pfad, opt = {}) {
+  const gesendet = token;
+  let a;
+  try {
+    a = await fetch(pfad, { ...opt, headers: { ...kopf(), ...(opt.headers || {}) } });
+  } catch {
+    throw Object.assign(new Error(KEIN_NETZ), { status: 0 });
+  }
+  kontaktMerken(a);
+  if (a.status === 401) {
+    const d401 = await a.json().catch(() => ({}));
+    sitzungEndet(gesendet);
+    const f = new Error(d401.fehler || "Nicht angemeldet.");
+    /** @type {any} */ (f).status = 401;
+    if (d401.zweifaktor) /** @type {any} */ (f).zweifaktor = d401.zweifaktor;
+    throw f;
+  }
+  return a;
+}
+
+/** @param {{ filter?: string, raumRef?: string, betriebHash?: string, format?: string }} [eingabe] */
+function kiLoeschkontrolleQuery(eingabe = {}) {
+  const q = new URLSearchParams();
+  if (eingabe.format !== undefined && eingabe.format !== null && eingabe.format !== "") q.set("format", String(eingabe.format));
+  if (eingabe.filter !== undefined && eingabe.filter !== null && eingabe.filter !== "") q.set("filter", String(eingabe.filter));
+  if (eingabe.raumRef !== undefined && eingabe.raumRef !== null && eingabe.raumRef !== "") q.set("raumRef", String(eingabe.raumRef));
+  if (eingabe.betriebHash !== undefined && eingabe.betriebHash !== null && eingabe.betriebHash !== "") q.set("betriebHash", String(eingabe.betriebHash));
+  const s = q.toString();
+  return s ? `?${s}` : "";
+}
+
+/** @param {{ filter?: string, raumRef?: string, betriebHash?: string }} [eingabe] */
+export async function kiLoeschkontrolleUebersicht(eingabe = {}) {
+  const a = await kiLoeschkontrolleRuf(`/api/betreiber/ki-loeschkontrolle${kiLoeschkontrolleQuery(eingabe)}`);
+  return lohnfreigabeAntwort(a);
+}
+/** @param {{ vorgangId: string, erwarteteNr: number, notizCode?: string }} rumpf */
+export async function kiLoeschkontrolleAnfrage(rumpf) {
+  const a = await kiLoeschkontrolleRuf("/api/betreiber/ki-loeschkontrolle/anfrage-dokumentieren", {
+    method: "POST",
+    body: JSON.stringify(rumpf),
+  });
+  return lohnfreigabeAntwort(a);
+}
+/** @param {{ vorgangId: string, erwarteteNr: number, ergebnis: "geprueft_ok" | "abgelehnt", nachweisRef?: string, notizCode?: string, dsbEskalieren?: boolean }} rumpf */
+export async function kiLoeschkontrolleNachweis(rumpf) {
+  const a = await kiLoeschkontrolleRuf("/api/betreiber/ki-loeschkontrolle/nachweis-pruefen", {
+    method: "POST",
+    body: JSON.stringify(rumpf),
+  });
+  return lohnfreigabeAntwort(a);
+}
+/** @param {{ scopeHash?: string, raumRef?: string, betriebHash?: string, erwarteteNr: number, nachweisRef: string, bestaetigt: true }} rumpf */
+export async function kiLoeschkontrolleWiederfreigabe(rumpf) {
+  const a = await kiLoeschkontrolleRuf("/api/betreiber/ki-loeschkontrolle/wiederfreigabe", {
+    method: "POST",
+    body: JSON.stringify(rumpf),
+  });
+  return lohnfreigabeAntwort(a);
+}
+/** @param {{ format?: string, raumRef?: string, betriebHash?: string }} [eingabe] */
+export async function kiLoeschkontrolleExport(eingabe = {}) {
+  const format = eingabe && eingabe.format !== undefined ? eingabe.format : "json";
+  const fallbackFormat = format === "csv" ? "csv" : "json";
+  const a = await kiLoeschkontrolleRuf(`/api/betreiber/ki-loeschkontrolle/export${kiLoeschkontrolleQuery({ ...eingabe, format })}`, { cache: "no-store" });
+  if (!a.ok) return lohnfreigabeAntwort(a);
+  const cd = a.headers && typeof a.headers.get === "function" ? a.headers.get("content-disposition") || "" : "";
+  const m = /filename="([^"]+)"/.exec(cd);
+  const fallbackName = `ki-loeschkontrolle-protokoll.${fallbackFormat}`;
+  const dateinameRoh = m ? m[1] : fallbackName;
+  const bereinigt = dateinameRoh.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/\.{2,}/g, "-").replace(/^[.-]+/, "");
+  const dateiname = bereinigt && bereinigt !== "." ? bereinigt : fallbackName;
+  const contentType = (a.headers && typeof a.headers.get === "function" && a.headers.get("content-type"))
+    || (fallbackFormat === "csv" ? "text/csv; charset=utf-8" : "application/json; charset=utf-8");
+  const blob = await a.blob();
+  return { blob, dateiname, contentType };
+}

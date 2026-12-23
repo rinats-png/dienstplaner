@@ -95,7 +95,7 @@ export function modellAusServerEintrag(k, m) {
   };
 }
 
-export function Modellvergleich({ sitz, akt, initialRangfolge = null }) {
+export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = null }) {
   const m = sitz && sitz.mandant;
   const mId = m && m.id;
   const z = zugangsdaten();
@@ -114,6 +114,11 @@ export function Modellvergleich({ sitz, akt, initialRangfolge = null }) {
   const editierbar = !!(sitz && !istDemo && !istSicherung && !istSonder
     && ["leitung", "kunde", "betreiber"].includes(serverRolle)
     && (darf(sitz, "pattern.edit") || darf(sitz, "org.edit")));
+  const darfDienste = darf(sitz, "org.edit");
+  const entwurfKontext = akt && typeof akt.entwurfKontext === "function" ? akt.entwurfKontext() : null;
+  const zielSprung = typeof gehZu === "function"
+    ? gehZu
+    : (entwurfKontext && typeof entwurfKontext.setView === "function" ? entwurfKontext.setView : null);
   const [vorschauId, setVorschauId] = useState(null);
   const [serverVorschau, setServerVorschau] = useState(null);
   const [checklisteOk, setChecklisteOk] = useState(false);
@@ -305,11 +310,17 @@ export function Modellvergleich({ sitz, akt, initialRangfolge = null }) {
                     {item.betriebsFehlend.length > 0 ? ` (${item.betriebsFehlend.join(", ")})` : ""}.
                     Bitte zuerst die fehlenden Dienstarten unter „Dienste“ anlegen.
                   </p>
-                  <div>
-                    <Btn size="sm" kind="plain" disabled>
-                      Auswirkung prüfen
-                    </Btn>
-                  </div>
+                  {darfDienste && zielSprung ? (
+                    <div>
+                      <Btn size="sm" kind="plain" onClick={() => zielSprung("dienste")}>
+                        Dienstarten öffnen
+                      </Btn>
+                    </div>
+                  ) : !darfDienste ? (
+                    <p className="p0-hinweis" role="note">
+                      Änderung durch die Organisationsleitung.
+                    </p>
+                  ) : null}
                 </div>
               ) : (
                 <div className="p0-aktionen">
