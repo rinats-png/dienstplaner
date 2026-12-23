@@ -336,7 +336,8 @@
     "pruefung:fn-abnahme-belege": "vitest run pruefungen/fn-abnahme-belege.test.js --testTimeout=120000",
     "pruefung:w17a-cr-niedrig-doku": "vitest run pruefungen/w17a-cr-niedrig-doku.test.js",
     "pruefung:w20-defensive-integrity": "vitest run pruefungen/w20-defensive-integrity.test.js",
-    "pruefung:gb2-put-tarif": "vitest run pruefungen/w-gb2-put-tarif-durchsetzung.test.js"
+    "pruefung:gb2-put-tarif": "vitest run pruefungen/w-gb2-put-tarif-durchsetzung.test.js",
+    "pruefung:v4-kata-gruendung-id": "vitest run pruefungen/v4-kata-gruendung-id.test.js"
   },
   "dependencies": {
     "@tabler/icons-react": "3.61.0",
