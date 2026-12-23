@@ -216,6 +216,98 @@ describe("W7 § 113c SGB XI (PeBeM): Rechtsquellen & Versorgungstrennung", () =>
       anhaltswerte: null,
     });
   });
+
+  it("schließt Objekt-Bypass (§ 43b), Summen-Widerspruch, Stichtags- & Statusgrenzen fail-closed (B-09)", () => {
+    const qualBetreuung = { id: "q-43b", name: "Betreuungskraft § 43b SGB XI", fachkraft: false };
+    const qualPflege = { id: "q-pfk", name: "Pflegefachkraft", fachkraft: true };
+
+    // 1. Objekt-Eintrag nur mit { id: "q-43b" } darf § 43b-Sperre nicht umgehen
+    const objBypass = bewertePebemEinheit(
+      { versorgungsform: "vollstationaer", fachkraefte: 1, pflegekraefte: 2, qualifikationenInZaehlung: [{ id: "q-43b" }] },
+      { qualifikationen: [qualBetreuung, qualPflege], heute: HEUTE },
+    );
+    expect(objBypass.ok).toBe(false);
+    expect(objBypass.sperrt).toBe(false);
+    expect(objBypass.fehler.join(" ")).toMatch(/43b SGB XI/);
+
+    const objUnbekannt = bewertePebemEinheit(
+      { versorgungsform: "vollstationaer", fachkraefte: 1, pflegekraefte: 2, qualifikationenInZaehlung: [{ id: "q-unbekannt" }] },
+      { qualifikationen: [qualBetreuung, qualPflege], heute: HEUTE },
+    );
+    expect(objUnbekannt.ok).toBe(false);
+    expect(objUnbekannt.sperrt).toBe(false);
+    expect(objUnbekannt.fehler.join(" ")).toMatch(/Unbekannte Qualifikations-ID/);
+
+    // 2. Inline-Betreuungsobjekt in pflegeNiveaus wird ebenfalls abgewiesen
+    const inlineNiveau = bewertePebemEinheit(
+      { versorgungsform: "vollstationaer", fachkraefte: 1, pflegekraefte: 2 },
+      { pflegeNiveaus: [{ id: "n1", name: "Mix", gruppe: "assistenz", qualifikationen: [qualBetreuung] }], heute: HEUTE },
+    );
+    expect(inlineNiveau.ok).toBe(false);
+    expect(inlineNiveau.sperrt).toBe(false);
+
+    // 3. fachkraefte + assistenten > pflegekraefte ist widersprüchlich
+    const widerspruch = bewertePebemEinheit(
+      { versorgungsform: "vollstationaer", fachkraefte: 2, assistenten: 3, pflegekraefte: 4 },
+      { heute: HEUTE },
+    );
+    expect(widerspruch.ok).toBe(false);
+    expect(widerspruch.sperrt).toBe(false);
+    expect(widerspruch.fehler.join(" ")).toMatch(/fachkraefte \+ assistenten/);
+
+    // 4. Ungültiges heute und ungültiges geprueftAm werden fail-closed abgewiesen
+    expect(pruefePebemFassung(PEBEM_STANDARD_VERSIONEN[0], { heute: "2026-02-31" }).ok).toBe(false);
+    expect(pruefePebemFassung({ ...PEBEM_STANDARD_VERSIONEN[0], geprueftAm: "kaputt" }, { heute: HEUTE }).ok).toBe(false);
+
+    // 5. Zukunfts-Fassung (gueltigVon > heute) und zurückgezogene/abgelaufene Fassung
+    const basisGeprueft = {
+      version: "113c-zukunft",
+      gueltigVon: "2027-01-01",
+      gueltigBis: null,
+      bundesland: "BY",
+      quelle: "Synthetische Quelle",
+      fundstelle: "Test § 113c",
+      quellenUrl: "https://example.org/pebem",
+      stand: "2026-12-22",
+      pruefstatus: "geprueft",
+      geprueftAm: "2026-12-22",
+      mappingNiveaus: {},
+      anhaltswerte: { pg1: 0.1 },
+      fachkraftAnteilZiel: 0.5,
+    };
+    const prZuk = pruefePebemFassung(basisGeprueft, { heute: HEUTE });
+    expect(prZuk.ok).toBe(true);
+    expect(prZuk.nochNichtGueltig).toBe(true);
+    expect(prZuk.wirkung).toBe("hinweis");
+    const bewZuk = bewertePebemEinheit(
+      { versorgungsform: "vollstationaer", fachkraefte: 1, pflegekraefte: 4 },
+      { fassung: basisGeprueft, heute: HEUTE },
+    );
+    expect(bewZuk.zustand).toBe("vorlaeufig");
+    expect(bewZuk.kennzahlen.zielErreicht).toBeNull();
+    expect(bewZuk.sperrt).toBe(false);
+    // Anhaltswerte werden als Kopie zurückgegeben (keine Mutation der Fassung)
+    bewZuk.kennzahlen.anhaltswerte.pg1 = 99;
+    expect(basisGeprueft.anhaltswerte.pg1).toBe(0.1);
+
+    const zurueck = bewertePebemEinheit(
+      { versorgungsform: "vollstationaer", fachkraefte: 1, pflegekraefte: 4 },
+      { fassung: { ...basisGeprueft, gueltigVon: "2026-01-01", pruefstatus: "zurueckgezogen" }, heute: HEUTE },
+    );
+    expect(zurueck.zustand).toBe("zurueckgezogen");
+    expect(zurueck.wirkung).toBe("keine");
+    expect(zurueck.kennzahlen.zielErreicht).toBeNull();
+    expect(zurueck.sperrt).toBe(false);
+
+    const abgelaufen = bewertePebemEinheit(
+      { versorgungsform: "vollstationaer", fachkraefte: 1, pflegekraefte: 4 },
+      { fassung: { ...basisGeprueft, gueltigVon: "2025-01-01", gueltigBis: "2025-12-31" }, heute: HEUTE },
+    );
+    expect(abgelaufen.zustand).toBe("abgelaufen");
+    expect(abgelaufen.wirkung).toBe("hinweis");
+    expect(abgelaufen.kennzahlen.zielErreicht).toBeNull();
+    expect(abgelaufen.sperrt).toBe(false);
+  });
 });
 
 describe("W7 Bugfix server/lib/modul-qualscore.mjs:34 (pflegeNiveaus.gruppe)", () => {

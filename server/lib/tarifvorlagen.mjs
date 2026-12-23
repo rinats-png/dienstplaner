@@ -19,7 +19,7 @@
        Monate (`monatAbgeschlossen` / `monatsabschluss`).
      - Append-only `historie[]` mit SHA-256-Snapshot-Hash und Vorgängerlink.
    ========================================================================== */
-import { kanonischerStatus, regelWirkung } from "./regelstatus.mjs";
+import { kanonischerStatus, regelWirkung, zeitpunktIso } from "./regelstatus.mjs";
 import { monatAbgeschlossen, monatVon, ABSCHLUSS_FELD } from "./monatsabschluss-stand.mjs";
 import { sha256Hex } from "./monatsabschluss.mjs";
 
@@ -65,6 +65,7 @@ function hatEigeneProvenienz(obj) {
 
 function effektiverVorlagenStatus(vorlage, heute) {
   if (!istObjekt(vorlage)) return "vorlaeufig";
+  if (heute !== undefined && heute !== null && !tagGueltig(heute)) return "vorlaeufig";
   return kanonischerStatus({
     pruefstatus: vorlage.pruefstatus,
     quelle: vorlage.quelle,
@@ -77,6 +78,7 @@ function effektiverVorlagenStatus(vorlage, heute) {
 }
 
 function effektiverTeilStatus(teil, vorlage, heute) {
+  if (heute !== undefined && heute !== null && !tagGueltig(heute)) return "vorlaeufig";
   if (hatEigeneProvenienz(teil)) {
     const fassung = teil.version !== undefined
       ? teil.version
@@ -114,11 +116,21 @@ export function istGrundgeruest(vorlage, { heute } = {}) {
   if (vorlage.familie === "bdsw" && (!voll(vorlage.geltung.bundesland) || !voll(vorlage.geltung.tarifgebiet))) return true;
   if (vorlage.familie === "avr-diakonie" && (!voll(vorlage.geltung.regionalverband) || !voll(vorlage.geltung.anlage))) return true;
   const ev = istObjekt(vorlage.einstellungenVorlage) ? vorlage.einstellungenVorlage : {};
-  if (PFLICHT_EINSTELLUNGEN.some((k) => ev[k] === null || ev[k] === undefined)) return true;
+  for (const k of PFLICHT_EINSTELLUNGEN) {
+    const val = ev[k];
+    if (val === null || val === undefined) return true;
+    if (k === "nachtVon" || k === "nachtBis") {
+      if (typeof val !== "string" || !ZEIT.test(val)) return true;
+    } else if (typeof val !== "number" || !Number.isFinite(val)) {
+      return true;
+    }
+  }
   const pv = istObjekt(vorlage.pausenVorlage) ? vorlage.pausenVorlage : {};
-  if (pv.ab6h === null || pv.ab6h === undefined || pv.ab9h === null || pv.ab9h === undefined) return true;
-  if (Array.isArray(vorlage.zuschlagssaetze) && vorlage.zuschlagssaetze.some((z) => !istObjekt(z) || z.wert === null || z.wert === undefined || effektiverTeilStatus(z, vorlage, heute) !== "geprueft")) return true;
-  if (Array.isArray(vorlage.bereitschaftsVorlage) && vorlage.bereitschaftsVorlage.some((b) => !istObjekt(b) || b.faktor === null || b.faktor === undefined || effektiverTeilStatus(b, vorlage, heute) !== "geprueft")) return true;
+  if (typeof pv.ab6h !== "number" || !Number.isFinite(pv.ab6h) || typeof pv.ab9h !== "number" || !Number.isFinite(pv.ab9h)) return true;
+  if (!Array.isArray(vorlage.zuschlagssaetze)) return true;
+  if (vorlage.zuschlagssaetze.some((z) => !istObjekt(z) || z.berechnungsart === "unbekannt" || typeof z.wert !== "number" || !Number.isFinite(z.wert) || effektiverTeilStatus(z, vorlage, heute) !== "geprueft")) return true;
+  if (!Array.isArray(vorlage.bereitschaftsVorlage)) return true;
+  if (vorlage.bereitschaftsVorlage.some((b) => !istObjekt(b) || typeof b.faktor !== "number" || !Number.isFinite(b.faktor) || effektiverTeilStatus(b, vorlage, heute) !== "geprueft")) return true;
   if (istObjekt(vorlage.einstellungsProvenienz) && Object.values(vorlage.einstellungsProvenienz).some((p) => !istObjekt(p) || effektiverTeilStatus(p, vorlage, heute) !== "geprueft")) return true;
   if (istObjekt(vorlage.entgeltrunde) && effektiverTeilStatus(vorlage.entgeltrunde, vorlage, heute) !== "geprueft") return true;
   if (istObjekt(vorlage.arbeitszeitOeffnung) && effektiverTeilStatus(vorlage.arbeitszeitOeffnung, vorlage, heute) !== "geprueft") return true;
@@ -1222,11 +1234,16 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
     }
   }
 
+  if (heute !== undefined && heute !== null && !tagGueltig(heute))
+    fehler.push("heute ist kein gültiges Datum (JJJJ-MM-TT).");
+  const gueltigAbWert = vorlage.gueltigVon !== undefined ? vorlage.gueltigVon : vorlage.gueltigAb;
   if (vorlage.gueltigVon !== null && vorlage.gueltigVon !== undefined && !tagGueltig(vorlage.gueltigVon))
     fehler.push("gueltigVon ist kein gültiges Datum (JJJJ-MM-TT).");
+  if (vorlage.gueltigAb !== null && vorlage.gueltigAb !== undefined && !tagGueltig(vorlage.gueltigAb))
+    fehler.push("gueltigAb ist kein gültiges Datum (JJJJ-MM-TT).");
   if (vorlage.gueltigBis !== null && vorlage.gueltigBis !== undefined && !tagGueltig(vorlage.gueltigBis))
     fehler.push("gueltigBis ist kein gültiges Datum (JJJJ-MM-TT).");
-  if (tagGueltig(vorlage.gueltigVon) && tagGueltig(vorlage.gueltigBis) && vorlage.gueltigBis < vorlage.gueltigVon)
+  if (tagGueltig(gueltigAbWert) && tagGueltig(vorlage.gueltigBis) && vorlage.gueltigBis < gueltigAbWert)
     fehler.push("gueltigBis liegt vor gueltigVon.");
   if (vorlage.stand !== null && vorlage.stand !== undefined && !standGueltig(vorlage.stand))
     fehler.push("stand muss gültiges JJJJ-MM, JJJJ-MM-TT oder null sein.");
@@ -1236,18 +1253,23 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
     fehler.push("fundstelle muss Zeichenkette oder null sein.");
   if (!urlOk(vorlage.quellenUrl ?? null))
     fehler.push("quellenUrl muss eine https://-URL oder null sein.");
+  if (vorlage.geprueftAm !== null && vorlage.geprueftAm !== undefined && zeitpunktIso(vorlage.geprueftAm) === null)
+    fehler.push("geprueftAm ist kein gültiges Datum (JJJJ-MM-TT oder ISO-Zeitstempel).");
+  if (vorlage.grundgeruest !== undefined && typeof vorlage.grundgeruest !== "boolean")
+    fehler.push("grundgeruest muss boolean oder undefined sein.");
 
   // Kanonischer Prüfstatus (fail-closed über regelstatus.mjs)
+  const heuteOk = heute === undefined || heute === null || tagGueltig(heute);
   const statusEingabe = {
     pruefstatus: vorlage.pruefstatus,
     quelle: vorlage.quelle,
     fundstelle: vorlage.fundstelle,
     version: vorlage.version,
-    gueltigAb: vorlage.gueltigVon,
+    gueltigAb: gueltigAbWert,
     gueltigBis: vorlage.gueltigBis,
     geprueftAm: vorlage.geprueftAm,
   };
-  const pruefstatus = kanonischerStatus(statusEingabe, { herkunft: "kanonisch", heute });
+  const pruefstatus = heuteOk ? kanonischerStatus(statusEingabe, { herkunft: "kanonisch", heute }) : "vorlaeufig";
   const wirkung = regelWirkung(pruefstatus);
   if (vorlage.pruefstatus === "geprueft" && pruefstatus !== "geprueft") {
     warnungen.push(pruefstatus === "abgelaufen"
@@ -1324,8 +1346,8 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
       fehler.push(`${wo}.gueltigBis ist kein gültiges Datum (JJJJ-MM-TT).`);
     if (tagGueltig(ab) && tagGueltig(obj.gueltigBis) && obj.gueltigBis < ab)
       fehler.push(`${wo}.gueltigBis liegt vor gueltigAb.`);
-    if (obj.geprueftAm !== null && obj.geprueftAm !== undefined && !tagGueltig(obj.geprueftAm))
-      fehler.push(`${wo}.geprueftAm ist kein gültiges Datum (JJJJ-MM-TT).`);
+    if (obj.geprueftAm !== null && obj.geprueftAm !== undefined && zeitpunktIso(obj.geprueftAm) === null)
+      fehler.push(`${wo}.geprueftAm ist kein gültiges Datum (JJJJ-MM-TT oder ISO-Zeitstempel).`);
     if (hatEigeneProvenienz(obj) && obj.pruefstatus === "geprueft" && effektiverTeilStatus(obj, vorlage, heute) !== "geprueft") {
       warnungen.push(`${wo}: als „geprueft“ markiert, Metadaten unvollständig oder abgelaufen — fail-closed nicht freigegeben.`);
     }
@@ -1362,18 +1384,27 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
     fehler.push("zuschlagssaetze muss eine Liste sein.");
   } else {
     const geseheneIds = new Set();
+    const geseheneDiffKeys = new Set();
     vorlage.zuschlagssaetze.forEach((z, idx) => {
       const wo = `zuschlagssaetze[${idx}]`;
       if (!istObjekt(z)) { fehler.push(`${wo} muss ein Objekt sein.`); return; }
       if (z.id !== undefined) {
         if (!voll(z.id)) fehler.push(`${wo}.id muss eine nicht-leere Zeichenkette sein.`);
-        else if (geseheneIds.has(z.id)) fehler.push(`${wo}.id „${z.id}“ ist doppelt vergeben.`);
-        else geseheneIds.add(z.id);
+        else if (geseheneIds.has(z.id.trim())) fehler.push(`${wo}.id „${z.id.trim()}“ ist doppelt vergeben.`);
+        else geseheneIds.add(z.id.trim());
       }
       if (!voll(z.name)) fehler.push(`${wo}.name fehlt.`);
       if (!voll(z.art)) fehler.push(`${wo}.art fehlt.`);
+      const diffKey = voll(z.id) ? z.id.trim() : (voll(z.art) ? z.art.trim() : null);
+      if (diffKey) {
+        if (geseheneDiffKeys.has(diffKey)) fehler.push(`${wo}: doppelter Diff-Schlüssel „zuschlag.${diffKey}“ (bitte eindeutige id vergeben).`);
+        else geseheneDiffKeys.add(diffKey);
+      }
       if (!BERECHNUNGSARTEN.includes(z.berechnungsart)) {
         fehler.push(`${wo}.berechnungsart ungültig (erwartet: ${BERECHNUNGSARTEN.join(", ")}).`);
+      }
+      if (typeof z.aktiv !== "boolean") {
+        fehler.push(`${wo}.aktiv muss boolean sein.`);
       }
       if (z.wert !== null && (typeof z.wert !== "number" || !Number.isFinite(z.wert) || z.wert < 0)) {
         fehler.push(`${wo}.wert muss eine nicht-negative Zahl oder null sein.`);
@@ -1410,12 +1441,24 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
   if (!Array.isArray(vorlage.bereitschaftsVorlage)) {
     fehler.push("bereitschaftsVorlage muss eine Liste sein.");
   } else {
+    const geseheneStufen = new Set();
     vorlage.bereitschaftsVorlage.forEach((b, idx) => {
       const wo = `bereitschaftsVorlage[${idx}]`;
       if (!istObjekt(b)) { fehler.push(`${wo} muss ein Objekt sein.`); return; }
       if (!voll(b.stufe) || !voll(b.bezeichnung)) fehler.push(`${wo}: stufe und bezeichnung sind Pflicht.`);
+      else if (geseheneStufen.has(b.stufe.trim())) fehler.push(`${wo}.stufe „${b.stufe.trim()}“ ist doppelt vergeben.`);
+      else geseheneStufen.add(b.stufe.trim());
       if (b.faktor !== null && (typeof b.faktor !== "number" || !Number.isFinite(b.faktor) || b.faktor < 0 || b.faktor > 1)) {
         fehler.push(`${wo}.faktor muss zwischen 0 und 1 liegen oder null sein.`);
+      }
+      if (b.abProzent !== undefined && b.abProzent !== null && (typeof b.abProzent !== "number" || !Number.isFinite(b.abProzent) || b.abProzent < 0 || b.abProzent > 100)) {
+        fehler.push(`${wo}.abProzent muss zwischen 0 und 100 liegen oder null sein.`);
+      }
+      if (b.bisProzent !== undefined && b.bisProzent !== null && (typeof b.bisProzent !== "number" || !Number.isFinite(b.bisProzent) || b.bisProzent < 0 || b.bisProzent > 100)) {
+        fehler.push(`${wo}.bisProzent muss zwischen 0 und 100 liegen oder null sein.`);
+      }
+      if (typeof b.abProzent === "number" && Number.isFinite(b.abProzent) && typeof b.bisProzent === "number" && Number.isFinite(b.bisProzent) && b.abProzent > b.bisProzent) {
+        fehler.push(`${wo}: abProzent darf nicht größer als bisProzent sein.`);
       }
       if (hatEigeneProvenienz(b)) pruefeTeilProvenienz(b, wo);
     });
@@ -1456,6 +1499,40 @@ function abgeschlosseneMonateVon(mandant) {
  * @param {{ wirksamAb?: string, heute?: string }} [opt]
  */
 export function tarifvorlageAnwendenVorschau(mandant, vorlage, { wirksamAb, heute } = {}) {
+  if (heute !== undefined && heute !== null && !tagGueltig(heute)) {
+    return {
+      ok: false,
+      code: "DATUM_UNGUELTIG",
+      grund: "heute ist kein gültiges Kalenderdatum (JJJJ-MM-TT).",
+      fehler: ["heute ungültig."],
+      arbzgVerstoesse: [],
+      warnungen: [],
+      pruefstatus: "vorlaeufig",
+      wirkung: "hinweis",
+      grundgeruest: true,
+      grundgeruestHinweis: GRUNDGERUEST_LABEL,
+      diff: [],
+      ueberschreibtAktiveStufen: false,
+      snapshotHash: tarifvorlageSnapshotHash(vorlage),
+    };
+  }
+  if (wirksamAb !== undefined && wirksamAb !== null && !monatOderTagGueltig(wirksamAb)) {
+    return {
+      ok: false,
+      code: "DATUM_UNGUELTIG",
+      grund: "wirksamAb ist kein gültiges Kalenderdatum (JJJJ-MM oder JJJJ-MM-TT).",
+      fehler: ["wirksamAb ungültig."],
+      arbzgVerstoesse: [],
+      warnungen: [],
+      pruefstatus: "vorlaeufig",
+      wirkung: "hinweis",
+      grundgeruest: true,
+      grundgeruestHinweis: GRUNDGERUEST_LABEL,
+      diff: [],
+      ueberschreibtAktiveStufen: false,
+      snapshotHash: tarifvorlageSnapshotHash(vorlage),
+    };
+  }
   const pr = pruefeTarifvorlage(vorlage, { heute });
   if (pr.arbzgVerstoesse.length > 0) {
     return {
@@ -1492,42 +1569,8 @@ export function tarifvorlageAnwendenVorschau(mandant, vorlage, { wirksamAb, heut
     };
   }
 
-  // Monatsabschluss-Schutz: reale Kalenderdaten prüfen; fehlender Stichtag fail-closed abweisen!
-  if (heute !== undefined && heute !== null && !tagGueltig(heute)) {
-    return {
-      ok: false,
-      code: "DATUM_UNGUELTIG",
-      grund: "heute ist kein gültiges Kalenderdatum (JJJJ-MM-TT).",
-      fehler: ["heute ungültig."],
-      arbzgVerstoesse: [],
-      warnungen: pr.warnungen,
-      pruefstatus: pr.pruefstatus,
-      wirkung: pr.wirkung,
-      grundgeruest: pr.grundgeruest,
-      grundgeruestHinweis: pr.grundgeruestHinweis,
-      diff: [],
-      ueberschreibtAktiveStufen: false,
-      snapshotHash: tarifvorlageSnapshotHash(vorlage),
-    };
-  }
-  if (wirksamAb !== undefined && wirksamAb !== null && !monatOderTagGueltig(wirksamAb)) {
-    return {
-      ok: false,
-      code: "DATUM_UNGUELTIG",
-      grund: "wirksamAb ist kein gültiges Kalenderdatum (JJJJ-MM oder JJJJ-MM-TT).",
-      fehler: ["wirksamAb ungültig."],
-      arbzgVerstoesse: [],
-      warnungen: pr.warnungen,
-      pruefstatus: pr.pruefstatus,
-      wirkung: pr.wirkung,
-      grundgeruest: pr.grundgeruest,
-      grundgeruestHinweis: pr.grundgeruestHinweis,
-      diff: [],
-      ueberschreibtAktiveStufen: false,
-      snapshotHash: tarifvorlageSnapshotHash(vorlage),
-    };
-  }
-  const zielRoh = wirksamAb ?? vorlage.gueltigVon ?? heute ?? null;
+  // Monatsabschluss-Schutz: fehlender Stichtag fail-closed abweisen!
+  const zielRoh = wirksamAb ?? vorlage.gueltigVon ?? vorlage.gueltigAb ?? heute ?? null;
   const zielMonat = zielRoh && monatOderTagGueltig(zielRoh) ? monatVon(zielRoh) : null;
   if (!zielMonat) {
     return {
@@ -1628,6 +1671,14 @@ export function tarifvorlageAnwendenVorschau(mandant, vorlage, { wirksamAb, heut
     });
   }
 
+  const gueltigAbZiel = vorlage.gueltigVon ?? vorlage.gueltigAb ?? null;
+  const zielTag = typeof zielRoh === "string" && tagGueltig(zielRoh) ? zielRoh : `${zielMonat}-01`;
+  const ausserhalbGueltigkeit = (tagGueltig(gueltigAbZiel) && zielTag < gueltigAbZiel)
+    || (tagGueltig(vorlage.gueltigBis) && zielTag > vorlage.gueltigBis);
+  const warnungen = [...pr.warnungen];
+  if (ausserhalbGueltigkeit) {
+    warnungen.push(`Zielstichtag (${zielTag}) liegt außerhalb des Gültigkeitszeitraums (${gueltigAbZiel || "offen"} bis ${vorlage.gueltigBis || "offen"}) — nicht direkt anwendbar.`);
+  }
   const geaendert = diff.filter((d) => d.aktion === "aendern");
   const snapshotHash = tarifvorlageSnapshotHash(vorlage);
   const vorherHash = sha256Hex(kanonisch({
@@ -1635,7 +1686,7 @@ export function tarifvorlageAnwendenVorschau(mandant, vorlage, { wirksamAb, heut
     zuschlaege: altZ,
     bereitschaftStufen: aktiveStufen,
   }));
-  const freigabeOffen = pr.pruefstatus !== "geprueft" || vorlage.offeneFreigaben.length > 0;
+  const freigabeOffen = pr.pruefstatus !== "geprueft" || vorlage.offeneFreigaben.length > 0 || ausserhalbGueltigkeit;
 
   return {
     ok: true,
@@ -1643,13 +1694,13 @@ export function tarifvorlageAnwendenVorschau(mandant, vorlage, { wirksamAb, heut
     version: vorlage.version,
     wirksamAb: zielMonat,
     pruefstatus: pr.pruefstatus,
-    wirkung: pr.wirkung,
+    wirkung: ausserhalbGueltigkeit ? "hinweis" : pr.wirkung,
     grundgeruest: pr.grundgeruest,
     grundgeruestHinweis: pr.grundgeruestHinweis,
     freigabeOffen,
     anwendbar: !freigabeOffen && !pr.grundgeruest && pr.pruefstatus === "geprueft",
-    nurHinweis: pr.pruefstatus !== "geprueft" || pr.grundgeruest,
-    warnungen: pr.warnungen,
+    nurHinweis: pr.pruefstatus !== "geprueft" || pr.grundgeruest || ausserhalbGueltigkeit,
+    warnungen,
     fehler: [],
     arbzgVerstoesse: [],
     offeneFreigaben: [...vorlage.offeneFreigaben],
@@ -1683,17 +1734,18 @@ export function tarifvorlageHistorieAnhaengen(historie, angaben) {
   if (pr.ok === false) return { ok: false, code: "HISTORIE_UNGUELTIG", grund: pr.grund };
   if (!angaben || !istObjekt(angaben.vorlage)) return { ok: false, code: "VORLAGE_FEHLT", grund: "Vorlage fehlt." };
   if (!voll(angaben.am) || !voll(angaben.durch)) return { ok: false, code: "HERKUNFT_FEHLT", grund: "Zeitpunkt (am) und Person/Stelle (durch) sind Pflicht." };
+  if (angaben.heute !== undefined && angaben.heute !== null && !tagGueltig(angaben.heute)) {
+    return { ok: false, code: "DATUM_UNGUELTIG", grund: "heute ist kein gültiges Datum (JJJJ-MM-TT)." };
+  }
+  if (angaben.wirksamAb !== undefined && angaben.wirksamAb !== null && !monatOderTagGueltig(angaben.wirksamAb)) {
+    return { ok: false, code: "DATUM_UNGUELTIG", grund: "wirksamAb ist kein gültiges Datum (JJJJ-MM oder JJJJ-MM-TT)." };
+  }
 
   const v = angaben.vorlage;
-  const status = kanonischerStatus({
-    pruefstatus: v.pruefstatus,
-    quelle: v.quelle,
-    fundstelle: v.fundstelle,
-    version: v.version,
-    gueltigAb: v.gueltigVon,
-    gueltigBis: v.gueltigBis,
-    geprueftAm: v.geprueftAm,
-  }, { herkunft: "kanonisch", heute: angaben.heute });
+  if (!voll(v.id) || !TARIF_FAMILIEN.includes(v.familie) || !voll(v.version)) {
+    return { ok: false, code: "VORLAGE_UNGUELTIG", grund: "Vorlage benötigt gültige id, familie und version." };
+  }
+  const status = effektiverVorlagenStatus(v, angaben.heute);
 
   const vorher = historie.length ? historie[historie.length - 1].hash : NULL_HASH;
   const kern = {
@@ -1716,6 +1768,8 @@ export function tarifvorlageHistorieAnhaengen(historie, angaben) {
   return { ok: true, historie: Object.freeze([...historie, eintrag]), eintrag };
 }
 
+const ERLAUBTE_HISTORIE_STATUS = Object.freeze(["geprueft", "vorlaeufig", "abgelaufen", "zurueckgezogen"]);
+
 /**
  * Prüft Integrität der append-only Tarifvorlagen-Historie (Reihenfolge, Vorgängerlink, SHA-256).
  * @param {any} historie
@@ -1729,6 +1783,21 @@ export function pruefeTarifvorlagenHistorie(historie) {
     if (!istObjekt(e)) return { ok: false, grund: `Eintrag ${i + 1} ist kein Objekt.` };
     if (e.nr !== i + 1) return { ok: false, grund: `Eintrag ${i + 1}: unerwartete Nummer ${String(e.nr)}.` };
     if (e.vorher !== vorher) return { ok: false, grund: `Eintrag ${i + 1}: Vorgänger-Hash stimmt nicht.` };
+    if (!voll(e.aktion) || !voll(e.vorlageId) || !voll(e.version) || !voll(e.am) || !voll(e.durch)) {
+      return { ok: false, grund: `Eintrag ${i + 1}: Pflichtfelder fehlen (aktion, vorlageId, version, am, durch).` };
+    }
+    if (!TARIF_FAMILIEN.includes(e.familie)) {
+      return { ok: false, grund: `Eintrag ${i + 1}: unbekannte Familie.` };
+    }
+    if (!ERLAUBTE_HISTORIE_STATUS.includes(e.pruefstatus)) {
+      return { ok: false, grund: `Eintrag ${i + 1}: ungültiger pruefstatus.` };
+    }
+    if (e.wirksamAb !== null && e.wirksamAb !== undefined && !monatOderTagGueltig(e.wirksamAb)) {
+      return { ok: false, grund: `Eintrag ${i + 1}: wirksamAb ungültig.` };
+    }
+    if (!Number.isInteger(e.diffAnzahl) || e.diffAnzahl < 0) {
+      return { ok: false, grund: `Eintrag ${i + 1}: diffAnzahl ungültig.` };
+    }
     if (typeof e.snapshotHash !== "string" || !/^[0-9a-f]{64}$/.test(e.snapshotHash)) {
       return { ok: false, grund: `Eintrag ${i + 1}: snapshotHash ungültig.` };
     }

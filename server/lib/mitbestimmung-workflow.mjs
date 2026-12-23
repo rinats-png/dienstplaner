@@ -48,8 +48,21 @@ export const WORKFLOW_GEGENSTAENDE = Object.freeze([
 
 export const VERTRETUNGS_ROLLEN = Object.freeze(["betriebsrat", "personalrat", "mav"]);
 const LEITUNGS_ROLLEN = Object.freeze(["leitung", "planer"]);
-const LEITUNGS_RECHTE = Object.freeze(["org.edit", "plan.publish", "roles.assign", "plan.edit.all", "staff.edit"]);
+const LEITUNGS_RECHTE = Object.freeze([
+  "org.edit",
+  "plan.publish",
+  "roles.assign",
+  "plan.edit.all",
+  "plan.edit.unit",
+  "req.approve.all",
+  "req.approve.unit",
+  "shift.edit",
+  "pattern.edit",
+  "staff.edit",
+  "*",
+]);
 const VORLAGE_RECHTE = Object.freeze(["org.edit", "plan.publish"]);
+const VERTRETUNG_PFLICHT_ZIELE = Object.freeze(["stellungnahme", "zugestimmt", "mit_auflagen", "abgelehnt", "widerrufen"]);
 
 export const WORKFLOW_UEBERGAENGE = Object.freeze({
   entwurf: Object.freeze(["vorgelegt"]),
@@ -133,10 +146,12 @@ function rechteListeOk(akteur) {
   return Array.isArray(akteur.rechte) && akteur.rechte.every((r) => typeof r === "string");
 }
 
+const normRecht = (r) => r.trim().toLowerCase();
+
 /** Hat der Akteur Leitungs-/Freigaberechte (org.edit / plan.publish)? */
 function hatVorlageRecht(akteur) {
   if (!istObjekt(akteur) || !rechteListeOk(akteur)) return false;
-  if (Array.isArray(akteur.rechte) && akteur.rechte.some((r) => VORLAGE_RECHTE.includes(r))) return true;
+  if (Array.isArray(akteur.rechte) && akteur.rechte.some((r) => VORLAGE_RECHTE.includes(normRecht(r)))) return true;
   return LEITUNGS_ROLLEN.includes(akteur.rolle);
 }
 
@@ -144,7 +159,7 @@ function hatVorlageRecht(akteur) {
 export function istVertretungsAkteur(akteur) {
   if (!istObjekt(akteur) || !rechteListeOk(akteur)) return false;
   if (!VERTRETUNGS_ROLLEN.includes(akteur.rolle)) return false;
-  if (Array.isArray(akteur.rechte) && akteur.rechte.some((r) => LEITUNGS_RECHTE.includes(r))) return false;
+  if (Array.isArray(akteur.rechte) && akteur.rechte.some((r) => LEITUNGS_RECHTE.includes(normRecht(r)))) return false;
   return true;
 }
 
@@ -220,6 +235,10 @@ export function fristStatusPruefen(vorgang, { heute } = {}) {
 }
 
 const auflagenHashVon = (auflagen) => sha256Hex(kanonisch(auflagen));
+const LEERE_AUFLAGEN_HASH = auflagenHashVon([]);
+const auflagenAlleErfuellt = (auflagen) => Array.isArray(auflagen) && auflagen.length > 0
+  && auflagen.every((a) => istObjekt(a) && a.erfuellt === true && istObjekt(a.erfuellung)
+    && voll(a.erfuellung.nachweis) && voll(a.erfuellung.am) && voll(a.erfuellung.durch));
 
 /**
  * Prüft die Hash-Kette des append-only `verlauf[]` und dessen vollständige Bindung an den Vorgang
@@ -285,10 +304,25 @@ export function pruefeWorkflowVerlauf(vorgang) {
         if (e.vonStatus !== "mit_auflagen" || e.nachStatus !== "mit_auflagen") {
           return { ok: false, grund: `Verlaufseintrag ${i + 1}: auflage-erfuellt nur im Status „mit_auflagen“ zulässig.` };
         }
+        if (e.auflagenHash === prev.auflagenHash) {
+          return { ok: false, grund: `Verlaufseintrag ${i + 1}: auflage-erfuellt hat keine Auflage verändert.` };
+        }
       } else if (e.art === "status") {
         const erlaubt = Object.hasOwn(WORKFLOW_UEBERGAENGE, e.vonStatus) ? WORKFLOW_UEBERGAENGE[e.vonStatus] : [];
         if (!erlaubt.includes(e.nachStatus)) {
           return { ok: false, grund: `Verlaufseintrag ${i + 1}: unzulässiger Übergang (${String(e.vonStatus)} → ${String(e.nachStatus)}).` };
+        }
+        if (e.nachStatus === "vorgelegt" && VERTRETUNGS_ROLLEN.includes(e.rolle)) {
+          return { ok: false, grund: `Verlaufseintrag ${i + 1}: Vertretungsrolle darf nicht vorlegen.` };
+        }
+        if (VERTRETUNG_PFLICHT_ZIELE.includes(e.nachStatus) && !VERTRETUNGS_ROLLEN.includes(e.rolle)) {
+          return { ok: false, grund: `Verlaufseintrag ${i + 1}: Status „${e.nachStatus}“ verlangt eine Vertretungsrolle.` };
+        }
+        if (e.nachStatus === "wirksam" && e.vonStatus === "mit_auflagen" && !VERTRETUNGS_ROLLEN.includes(e.rolle)) {
+          return { ok: false, grund: `Verlaufseintrag ${i + 1}: Wirksamkeit nach „mit_auflagen“ verlangt eine Vertretungsrolle.` };
+        }
+        if (e.nachStatus === "mit_auflagen" && e.auflagenHash === LEERE_AUFLAGEN_HASH) {
+          return { ok: false, grund: `Verlaufseintrag ${i + 1}: Status „mit_auflagen“ verlangt mindestens eine Auflage.` };
         }
       } else {
         return { ok: false, grund: `Verlaufseintrag ${i + 1}: unbekannte Art „${String(e.art)}“.` };
@@ -317,6 +351,13 @@ export function pruefeWorkflowVerlauf(vorgang) {
   if (letzter.auflagenHash !== auflagenHashVon(vorgang.auflagen)) {
     return { ok: false, grund: "Verlauf-Auflagen-Hash weicht vom Vorgang ab." };
   }
+  if (vorgang.status === "mit_auflagen" && vorgang.auflagen.length === 0) {
+    return { ok: false, grund: "Status „mit_auflagen“ erfordert mindestens eine Auflage." };
+  }
+  const kamVonMitAuflagen = vorgang.verlauf.some((e) => e.art === "status" && e.vonStatus === "mit_auflagen" && e.nachStatus === "wirksam");
+  if (kamVonMitAuflagen && !auflagenAlleErfuellt(vorgang.auflagen)) {
+    return { ok: false, grund: "Wirksamkeit nach „mit_auflagen“ erfordert dokumentierte Erfüllung aller Auflagen." };
+  }
   return { ok: true };
 }
 
@@ -332,6 +373,9 @@ export function vorgangErstellen(angaben, { aktiviert = mitbestimmungWorkflowAkt
   if (!istObjekt(angaben)) return absage("ANGABEN", "Angaben fehlen.");
   if (!voll(angaben.id) || !voll(angaben.titel) || !voll(angaben.am)) {
     return absage("ANGABEN", "id, titel und am sind Pflicht.");
+  }
+  if (angaben.snapshot === undefined) {
+    return absage("SNAPSHOT_FEHLT", "snapshot darf nicht fehlen (undefined).");
   }
   if (!WORKFLOW_GEGENSTAENDE.includes(angaben.gegenstand)) {
     return absage("GEGENSTAND_UNGUELTIG", `Unbekannter Gegenstand (erwartet: ${WORKFLOW_GEGENSTAENDE.join(", ")}).`);
@@ -420,6 +464,9 @@ export function auflageErfuellen(vorgang, angaben, { aktiviert = mitbestimmungWo
 
   const idx = vorgang.auflagen.findIndex((a) => istObjekt(a) && a.id === angaben.auflageId.trim());
   if (idx < 0) return absage("AUFLAGE_UNBEKANNT", `Auflage „${angaben.auflageId}“ gibt es nicht.`);
+  if (vorgang.auflagen[idx].erfuellt === true) {
+    return absage("AUFLAGE_BEREITS_ERFUELLT", `Auflage „${angaben.auflageId.trim()}“ ist bereits dokumentiert erfüllt.`);
+  }
   const durch = voll(angaben.akteur.person) ? angaben.akteur.person.trim() : String(angaben.akteur.rolle);
   const neueAuflagen = Object.freeze(vorgang.auflagen.map((a, i) => (i === idx
     ? Object.freeze({
@@ -497,7 +544,7 @@ export function workflowUebergang(vorgang, angaben, { aktiviert = mitbestimmungW
     if (!istVorlageBerechtigt(angaben.akteur)) {
       return absage("ROLLENTRENNUNG", "Nur vorlageberechtigte Rollen (Leitung/Planung) dürfen vorlegen.");
     }
-  } else if (["stellungnahme", "zugestimmt", "mit_auflagen", "abgelehnt", "widerrufen"].includes(ziel)) {
+  } else if (VERTRETUNG_PFLICHT_ZIELE.includes(ziel)) {
     if (!istVertretungsAkteur(angaben.akteur)) {
       return absage("ROLLENTRENNUNG", `Status „${ziel}“ darf ausschließlich von der Vertretung (${VERTRETUNGS_ROLLEN.join("/")}) ohne Leitungsrechte (org.edit/plan.publish) gesetzt werden.`);
     }
