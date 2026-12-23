@@ -526,12 +526,25 @@ export function erzeugeKiLoeschkontrolle(o) {
   const hashKette = !o || o.hashKette !== false;
   const alarmHaken = o && typeof o.alarmHaken === "function" ? o.alarmHaken : null;
 
+  function jetztGueltigLesen() {
+    let wert;
+    try {
+      wert = jetzt();
+    } catch {
+      throw new LoeschkontrolleFehler("KI_LK_UHR_UNGUELTIG", "Systemzeit ist ungültig.");
+    }
+    if (typeof wert !== "number" || !Number.isSafeInteger(wert) || wert < 0) {
+      throw new LoeschkontrolleFehler("KI_LK_UHR_UNGUELTIG", "Systemzeit ist ungültig.");
+    }
+    return wert;
+  }
+
   let logReihe = Promise.resolve();
   let lokaleSeq = 0;
 
   async function protokollAnhaengen(eintragBasis) {
     const arbeit = async () => {
-      const now = jetzt();
+      const now = jetztGueltigLesen();
       let seq = ++lokaleSeq;
       let hashVorher = null;
       if (hashKette) {
@@ -730,7 +743,7 @@ export function erzeugeKiLoeschkontrolle(o) {
     if (typeof eingabe.enthaeltKlarnamen !== "boolean") {
       throw new LoeschkontrolleFehler("KI_LK_EINGABE", "enthaeltKlarnamen muss boolean sein.");
     }
-    const now = jetzt();
+    const now = jetztGueltigLesen();
     const uebermitteltAm = zeitstempelPruefen(eingabe.uebermitteltAm, now);
     const fristTage = fristTagePruefen(eingabe.fristTage);
     const loeschStatus = eingabe.loeschStatus === undefined ? "offen" : eingabe.loeschStatus;
@@ -994,7 +1007,7 @@ export function erzeugeKiLoeschkontrolle(o) {
     if (istVorgangAbgeschlossen(alt)) {
       throw new LoeschkontrolleFehler("KI_LK_KONFLIKT", "Vorgang ist bereits bestätigt abgeschlossen.");
     }
-    const now = jetzt();
+    const now = jetztGueltigLesen();
     const neu = {
       ...alt,
       loeschStatus: "angefragt",
@@ -1056,7 +1069,7 @@ export function erzeugeKiLoeschkontrolle(o) {
     if (alt.nr !== eingabe.erwarteteNr) {
       throw new LoeschkontrolleFehler("KI_LK_KONFLIKT", "Vorgang wurde inzwischen geändert.");
     }
-    const now = jetzt();
+    const now = jetztGueltigLesen();
     const istZdr = alt.loeschStatus === "zdr_vertraglich" && alt.fristTage === 0;
     const neu = ergebnis === "geprueft_ok"
       ? {
@@ -1139,7 +1152,7 @@ export function erzeugeKiLoeschkontrolle(o) {
       throw new LoeschkontrolleFehler("KI_LK_KONFLIKT", "Sperrzustand wurde inzwischen geändert.");
     }
 
-    const now = jetzt();
+    const now = jetztGueltigLesen();
     const vorgaenge = await alleVorgaengeLesen(scopeHash);
     const offenUeberfaellig = vorgaenge.filter(
       (v) => v.enthaeltKlarnamen === true && now >= v.fristAblaufAm && !istVorgangAbgeschlossen(v),
@@ -1186,7 +1199,7 @@ export function erzeugeKiLoeschkontrolle(o) {
     if (eingabe.raumRef !== undefined || eingabe.betriebHash !== undefined) {
       scopeFilter = loeschScopeHash(eingabe.raumRef, eingabe.betriebHash);
     }
-    const now = jetzt();
+    const now = jetztGueltigLesen();
     let lesefehler = false;
     let vorgaenge = [];
     const sperren = [];
