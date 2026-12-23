@@ -29,7 +29,7 @@ export function Schnellbesetzung({ sitz, datum, dienstId, akt, onClose }) {
     const url = weg === "whatsapp" ? `https://wa.me/?text=${t}`
       : weg === "sms" ? `sms:?body=${t}`
       : `mailto:?subject=${encodeURIComponent("Dienstanfrage " + fKurz(datum))}&body=${t}`;
-    try { window.open(url, "_blank", "noopener,noreferrer"); } catch (e) { setText(nachricht); }
+    try { window.open(url, "_blank", "noopener,noreferrer"); } catch { setText(nachricht); }
     akt.anfrageVermerken(datum, dienstId, weg);
   };
 
@@ -39,7 +39,7 @@ export function Schnellbesetzung({ sitz, datum, dienstId, akt, onClose }) {
         <Zelle da={da} size={40} />
         <div style={{ flex: 1, minWidth: 170 }}>
           <div style={{ fontSize: 15.5, fontWeight: 600 }}>{da.name}</div>
-          <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>{fLang(datum)} · {da.start}–{da.ende}{zweiterZeiten(da)} · {da.ort}</div>
+          <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>{fLang(datum)} · {da.start}–{da.ende}{zweiterZeiten(da)}{da.ort ? ` · ${da.ort}` : ""}</div>
         </div>
         <div style={{ textAlign: "right" }}>
           <div style={{ fontSize: 24, fontWeight: 650, color: b.bedarfOffen ? C.dim : b.diff < 0 ? C.danger : C.ok, ...NUM }}>
@@ -118,7 +118,7 @@ export function Schnellbesetzung({ sitz, datum, dienstId, akt, onClose }) {
           <Btn onClick={() => versenden("sms")}>Als SMS</Btn>
           <Btn onClick={() => versenden("mail")}>Per E-Mail</Btn>
           <Btn kind="quiet" onClick={async () => { try { await navigator.clipboard.writeText(nachricht); akt.melden("Text kopiert."); }
-            catch (e) { setText(nachricht); } }}>Text kopieren</Btn>
+            catch { setText(nachricht); } }}>Text kopieren</Btn>
         </div>
         <div style={{ fontSize: 12, color: C.dimmer, marginTop: 12, lineHeight: 1.5 }}>
           Die Nachricht wird im gewählten Dienst geöffnet, die Empfänger wählst du dort. Wer zusagt,

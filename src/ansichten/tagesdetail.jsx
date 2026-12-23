@@ -109,7 +109,7 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
         <div>
           <div style={{ fontSize: 18, fontWeight: 620 }}>{e.da.name}</div>
           <div style={{ fontSize: 13, color: C.dimmer, marginTop: 4, ...NUM }}>
-            {dienstZeiten(e.da)} · {n1(dauer(e.da))} h{e.da.pause ? ` (${e.da.pause} min Pause)` : ""} · {n1(nachtAnteil(e.da, m.einstellungen))} h Nachtanteil · {e.da.ort}</div>
+            {dienstZeiten(e.da)} · {n1(dauer(e.da))} h{e.da.pause ? ` (${e.da.pause} min Pause)` : ""} · {n1(nachtAnteil(e.da, m.einstellungen))} h Nachtanteil{e.da.ort ? ` · ${e.da.ort}` : ""}</div>
           {e.qual.length > 0 && <div style={{ display: "flex", gap: 7, marginTop: 11, flexWrap: "wrap" }}>
             {e.qual.map((q) => { const qn = (m.qualifikationen || []).find((x) => x.id === q.qid);
               return <Pill key={q.qid} size="sm" tone={q.ok ? "ok" : "danger"}>{qn ? qn.kurz : q.qid} {q.ist}/{q.noetig}</Pill>; })}</div>}

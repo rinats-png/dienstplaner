@@ -242,7 +242,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
                 <div style={{ fontSize: 15, fontWeight: 500, color: t.quelle === "entwurf" && !t.abwesenheit ? C.dimmer : undefined }}>
                   {t.abwesenheit ? abwArt(t.abwesenheit.art).label
                     : t.quelle === "entwurf" ? "noch nicht veröffentlicht" : da ? dienstartAnzeige(da) : "frei"}</div>
-                {da && <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>{zeitText(da)}{ohneUhrzeit(da) ? "" : ` · ${n1(dauer(da))} h`} · {da.ort}</div>}
+                {da && <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>{zeitText(da)}{ohneUhrzeit(da) ? "" : ` · ${n1(dauer(da))} h`}{da.ort ? ` · ${da.ort}` : ""}</div>}
               </div>
               {da && nachtAnteil(da, m.einstellungen) >= nachtschwelle(m.einstellungen)
                 && <Pill size="sm" tone="violet">Nacht</Pill>}

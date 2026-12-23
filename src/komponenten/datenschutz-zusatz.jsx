@@ -136,7 +136,7 @@ export function PlanhistorieVerwaltung({ m, akt, dienst = planhistorie, ausgeben
             : <><Btn disabled={laeuft} onClick={faelligeLoeschen}>{faellig.length} fällige Einträge endgültig löschen</Btn>{" "}
               <Btn kind="quiet" onClick={() => setSicher(false)}>Abbrechen</Btn></>)}
         </p>)}
-      {eintraege && <PlanhistorieListe eintraege={liste} personen={m.personen} laeuft={laeuft}
+      {eintraege && liste.length > 0 && <PlanhistorieListe eintraege={liste} personen={m.personen} laeuft={laeuft}
         onLoeschen={(was) => senden({ aktion: "loeschen", ...was }, (d) => `Gelöscht: ${d.entfernt} Tage.`)} />}
       </div>
     </Card>);

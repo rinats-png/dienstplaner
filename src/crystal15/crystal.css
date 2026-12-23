@@ -704,6 +704,13 @@ html[data-v4-aktiv] body {
   :root[data-v4-app] .st-bereich {
     flex-wrap: nowrap;
     overflow-x: auto;
+    scrollbar-width: none;
+    scroll-padding-inline: 12px 24px;
+    -webkit-mask-image: linear-gradient(90deg, var(--v4-text) calc(100% - 16px), transparent);
+    mask-image: linear-gradient(90deg, var(--v4-text) calc(100% - 16px), transparent);
+  }
+  :root[data-v4-app] .st-bereich::-webkit-scrollbar {
+    display: none;
   }
   :root[data-v4-app] .st-bereich-knopf {
     white-space: nowrap;
@@ -1144,6 +1151,9 @@ html[data-v4-aktiv] input[type="checkbox"],
   html[data-v4-aktiv] :is(#zweifaktor, #code, [data-verlustweg], [role="alertdialog"]) {
     scroll-margin-top: 40px;
   }
+  html[data-v4-aktiv] :is([data-faktor-schritt], .c15-hintergrund > main > div > div:has(> [data-marke-ziel])) {
+    scroll-margin-top: 64px;
+  }
   html[data-v4-aktiv] [role="alertdialog"] {
     max-height: calc(100dvh - 16px);
     overflow-y: auto;
@@ -1213,10 +1223,19 @@ html[data-v4-aktiv] input[type="checkbox"],
   }
 }
 
-/* P1-7: Native <details><summary>-Dreiecke durch dezenten CSS-Chevron ersetzen. */
+/* P1-7 & B-11 Rest: Native <details><summary>-Dreiecke durch dezenten CSS-Chevron ersetzen. */
+:root[data-v4-app] .wunschtag:disabled[style*="opacity"] {
+  opacity: 0.72 !important;
+}
 :is(
   details[data-urlaubsfristen] > summary,
-  :root[data-v4-app] .karte details:not(.mp-details) > summary,
+  details[data-urlaubsfristen] details > summary,
+  details[data-urlaubsanspruch] > summary,
+  details[data-historie] > summary,
+  :root[data-v4-app] .karte details:not(.mp-details):not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details) > summary,
+  :root[data-v4-app] .c15-kartenkoerper details:not(.mp-details):not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details) > summary,
+  :root[data-v4-app] .tourleiste details > summary,
+  html[data-v4-aktiv] details:not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details) > summary,
   [data-faktor-einfuehrung] details > summary,
   details[data-faktor-uhr] > summary,
   [data-faktor-code-hilfe] details > summary,
@@ -1229,7 +1248,13 @@ html[data-v4-aktiv] input[type="checkbox"],
 }
 :is(
   details[data-urlaubsfristen] > summary,
-  :root[data-v4-app] .karte details:not(.mp-details) > summary,
+  details[data-urlaubsfristen] details > summary,
+  details[data-urlaubsanspruch] > summary,
+  details[data-historie] > summary,
+  :root[data-v4-app] .karte details:not(.mp-details):not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details) > summary,
+  :root[data-v4-app] .c15-kartenkoerper details:not(.mp-details):not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details) > summary,
+  :root[data-v4-app] .tourleiste details > summary,
+  html[data-v4-aktiv] details:not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details) > summary,
   [data-faktor-einfuehrung] details > summary,
   details[data-faktor-uhr] > summary,
   [data-faktor-code-hilfe] details > summary,
@@ -1239,7 +1264,13 @@ html[data-v4-aktiv] input[type="checkbox"],
 }
 :is(
   details[data-urlaubsfristen] > summary,
-  :root[data-v4-app] .karte details:not(.mp-details) > summary,
+  details[data-urlaubsfristen] details > summary,
+  details[data-urlaubsanspruch] > summary,
+  details[data-historie] > summary,
+  :root[data-v4-app] .karte details:not(.mp-details):not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details) > summary,
+  :root[data-v4-app] .c15-kartenkoerper details:not(.mp-details):not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details) > summary,
+  :root[data-v4-app] .tourleiste details > summary,
+  html[data-v4-aktiv] details:not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details) > summary,
   [data-faktor-einfuehrung] details > summary,
   details[data-faktor-uhr] > summary,
   [data-faktor-code-hilfe] details > summary,
@@ -1256,7 +1287,13 @@ html[data-v4-aktiv] input[type="checkbox"],
 }
 :is(
   details[data-urlaubsfristen][open] > summary,
-  :root[data-v4-app] .karte details:not(.mp-details)[open] > summary,
+  details[data-urlaubsfristen] details[open] > summary,
+  details[data-urlaubsanspruch][open] > summary,
+  details[data-historie][open] > summary,
+  :root[data-v4-app] .karte details:not(.mp-details):not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details)[open] > summary,
+  :root[data-v4-app] .c15-kartenkoerper details:not(.mp-details):not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details)[open] > summary,
+  :root[data-v4-app] .tourleiste details[open] > summary,
+  html[data-v4-aktiv] details:not(.c15f-hinweis-details):not(.p0-details):not(.notweg-details)[open] > summary,
   [data-faktor-einfuehrung] details[open] > summary,
   details[data-faktor-uhr][open] > summary,
   [data-faktor-code-hilfe] details[open] > summary,
