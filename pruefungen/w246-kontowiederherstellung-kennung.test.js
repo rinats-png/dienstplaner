@@ -245,6 +245,9 @@ describe("W246 fail-closed", () => {
       .toMatchObject({ ok: true });
     expect(await V.benennungGegenzeichnen(laden(), { id: b.id, von: "l2", ms: jetzt + 1000 }))
       .toMatchObject({ ok: true });
+    /* Negativfall (F55-3): falsche mandantId mit passendem betrieb-Index darf nichts widersprechen. */
+    expect(await V.benennungWidersprechen(laden(), { raum: r.name, mandantId: "m2", betrieb: 1, id: b.id, von: "l2", ms: jetzt + 1500 }))
+      .toMatchObject({ ok: true, widersprochen: 0, kennungen: [], gesperrtSoll: [] });
     expect(await V.benennungWidersprechen(laden(), { raum: r.name, mandantId: "m1", betrieb: 1, id: b.id, von: "l2", ms: jetzt + 2000 }))
       .toMatchObject({ ok: true, widersprochen: 1 });
   });

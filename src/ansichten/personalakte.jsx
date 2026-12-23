@@ -6,7 +6,7 @@ import { einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { kontoStandText, kontoVerlaufImJahr } from "../lib/kontostand.js";
 import { neuVergebenText, NEU_VERGEBEN_LEITUNG } from "../lib/zugangstexte.js";
 import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
-import { kontoZeitraum, urlaubskonto, istStunden, sollStunden, stundenkonto, nachtJahr, kontoSichtbar, abwArt, teilzeitProfil, kontoVerlauf, pauseAnwesenheitFaelle, ABW, eintrittUebernehmen } from "../lib/fachlogik.js";
+import { kontoZeitraum, urlaubskonto, istStunden, sollStunden, stundenkonto, nachtJahr, darfEinheit, kontoSichtbar, abwArt, teilzeitProfil, kontoVerlauf, pauseAnwesenheitFaelle, ABW, eintrittUebernehmen } from "../lib/fachlogik.js";
 import { darf, krankRolle } from "../lib/berechtigung.js";
 import { pad, alterAm, addDays } from "../regelwerk.js";
 import { Sheet } from "../ui/leisten.jsx";
@@ -211,7 +211,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
             {an && <Icon n="haken" size={13} strokeWidth={2.4} />}{q.name}</button>); })}
       </div>
 
-      {!editierbar && Array.isArray(p.planungsregeln) && (
+      {!editierbar && darfEinheit(sitz, einheitAm(p, st)) && Array.isArray(p.planungsregeln) && (
         <div className="karte" style={{ padding: 16, marginBottom: 22 }}>
           <EinsatzregelListe regeln={p.planungsregeln} />
         </div>)}

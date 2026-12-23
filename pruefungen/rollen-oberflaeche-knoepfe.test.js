@@ -60,6 +60,37 @@ describe("Schichtverantwortung: keine Knöpfe ohne Schreibweg", () => {
     expect(html(V.Personal, sitz("planer"))).toContain('aria-label="Rolle von Test mitarbeiter"');
     for (const r of ["subplaner", "betriebsrat"]) expect(html(V.Personal, sitz(r))).not.toContain('aria-label="Rolle von');
   });
+  it("Personal: gerenderter Dialog „Person hinzufügen“ filtert externe und nicht vergebbare Rollen heraus", () => {
+    const renderNeu = (r) => renderToStaticMarkup(h(V.Personal, {
+      sitz: sitz(r), ym: "2026-11", akt, oeffnePerson: () => {}, initialNeu: true,
+    }));
+    const zugangsSelect = (out) => {
+      const dialogStart = out.indexOf('aria-label="Person hinzufügen"');
+      expect(dialogStart).toBeGreaterThan(-1);
+      const dialog = out.slice(dialogStart);
+      const feldStart = dialog.indexOf("Zugangsart");
+      expect(feldStart).toBeGreaterThan(-1);
+      const treffer = dialog.slice(feldStart).match(/<select[^>]*>([\s\S]*?)<\/select>/);
+      expect(treffer).toBeTruthy();
+      return treffer[1];
+    };
+    const selPlaner = zugangsSelect(renderNeu("planer"));
+    expect(selPlaner).toContain('<option value="mitarbeiter" selected="">');
+    expect(selPlaner).toContain('<option value="subplaner">');
+    expect(selPlaner).toContain('<option value="betriebsrat">');
+    for (const verboten of ["planer", "leitung", "betreiber"]) {
+      expect(selPlaner, `planer darf ${verboten} nicht vergeben`).not.toContain(`value="${verboten}"`);
+    }
+
+    const selLeitung = zugangsSelect(renderNeu("leitung"));
+    expect(selLeitung).toContain('<option value="planer">');
+    expect(selLeitung).toContain('<option value="subplaner">');
+    expect(selLeitung).toContain('<option value="mitarbeiter" selected="">');
+    expect(selLeitung).toContain('<option value="betriebsrat">');
+    for (const verboten of ["leitung", "betreiber"]) {
+      expect(selLeitung, `leitung darf ${verboten} nicht vergeben`).not.toContain(`value="${verboten}"`);
+    }
+  });
   it.each([["aushang", [{ id: "ah1", titel: "t", text: "x" }]], ["einarbeitung", [{ personId: "mitarbeiter", von: "2026-11-01" }]],
     ["fahrzeiten", { "mitarbeiter|2026-11-04": { lenkzeit: 60 } }], ["belegung", { "e|2026-11-04|F": { patienten: 3 } }]])(
     "der Server weist %s der Schichtverantwortung ab", (feld, wert) => {

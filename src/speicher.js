@@ -3809,12 +3809,14 @@ export async function kiLoeschkontrolleWiederfreigabe(rumpf) {
 export async function kiLoeschkontrolleExport(eingabe = {}) {
   const format = eingabe && eingabe.format !== undefined ? eingabe.format : "json";
   const fallbackFormat = format === "csv" ? "csv" : "json";
-  const a = await kiLoeschkontrolleRuf(`/api/betreiber/ki-loeschkontrolle/export${kiLoeschkontrolleQuery({ ...eingabe, format })}`);
+  const a = await kiLoeschkontrolleRuf(`/api/betreiber/ki-loeschkontrolle/export${kiLoeschkontrolleQuery({ ...eingabe, format })}`, { cache: "no-store" });
   if (!a.ok) return lohnfreigabeAntwort(a);
   const cd = a.headers && typeof a.headers.get === "function" ? a.headers.get("content-disposition") || "" : "";
   const m = /filename="([^"]+)"/.exec(cd);
-  const dateinameRoh = m ? m[1] : `ki-loeschkontrolle-protokoll.${fallbackFormat}`;
-  const dateiname = dateinameRoh.replace(/[^A-Za-z0-9._-]+/g, "-") || `ki-loeschkontrolle-protokoll.${fallbackFormat}`;
+  const fallbackName = `ki-loeschkontrolle-protokoll.${fallbackFormat}`;
+  const dateinameRoh = m ? m[1] : fallbackName;
+  const bereinigt = dateinameRoh.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/\.{2,}/g, "-").replace(/^[.-]+/, "");
+  const dateiname = bereinigt && bereinigt !== "." ? bereinigt : fallbackName;
   const contentType = (a.headers && typeof a.headers.get === "function" && a.headers.get("content-type"))
     || (fallbackFormat === "csv" ? "text/csv; charset=utf-8" : "application/json; charset=utf-8");
   const blob = await a.blob();

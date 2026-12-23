@@ -8,6 +8,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import * as SP from "../speicher.js";
+import { betreiberZugangPruefen } from "../lib/betreiber-zugang.js";
 import { H1, Btn, Card, CardHead, Leer, Pill, Field, Inp, Feldfehler } from "../ui/bausteine.jsx";
 import "../crystal15/betreiber-ki-loeschkontrolle.css";
 
@@ -61,38 +62,21 @@ function formatDatumZeit(ms) {
   }
 }
 
-function zugangPruefen(sitz) {
-  if (!sitz || sitz.rolle !== "betreiber"
-    || sitz.demo === true || sitz.nurSicherung === true
-    || sitz.intelligence === true || sitz.platzhalter === true) {
-    return {
-      ok: false,
-      grund: "rolle",
-      meldung: "Zugriff verweigert: Dieser Bereich ist ausschließlich für den regulären Betreiberzugang freigegeben.",
-    };
-  }
-  if (sitz.zweifaktor !== true) {
-    return {
-      ok: false,
-      grund: "zweifaktor",
-      meldung: "Für diesen Betreiber-Bereich ist ein zweiter Faktor (2FA) Pflicht. Bitte unter „Zwei-Faktor“ einrichten und neu anmelden.",
-    };
-  }
-  return { ok: true };
-}
-
 /** Lädt das Prüfprotokoll über den Server-Export und stößt im Browser den Dateidownload an. */
 export async function kiLoeschkontrolleHerunterladen(eingabe = {}) {
   const ergebnis = await SP.kiLoeschkontrolleExport(eingabe);
   if (typeof document !== "undefined" && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
     const url = URL.createObjectURL(ergebnis.blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = ergebnis.dateiname;
+    const body = document.body;
+    if (body && typeof body.appendChild === "function") body.appendChild(a);
     try {
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = ergebnis.dateiname;
       a.click();
     } finally {
-      URL.revokeObjectURL(url);
+      if (a.parentNode && typeof a.parentNode.removeChild === "function") a.parentNode.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
   }
   return ergebnis;
@@ -382,7 +366,7 @@ export function BetreiberKiLoeschkontrolle({
   exportiere = kiLoeschkontrolleHerunterladen,
   vorgabeDaten = undefined,
 } = {}) {
-  const zugang = zugangPruefen(sitz);
+  const zugang = betreiberZugangPruefen(sitz, { streng2fa: true });
   const [daten, setDaten] = useState(vorgabeDaten === undefined ? null : vorgabeDaten);
   const [filter, setFilter] = useState("alle");
   const [fehler, setFehler] = useState(null);

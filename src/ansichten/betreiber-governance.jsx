@@ -12,6 +12,7 @@ import {
   VertragsdatenKarte,
   RegelregisterKarte,
 } from "./lohnfreigabe-freigaben.jsx";
+import { betreiberZugangPruefen } from "../lib/betreiber-zugang.js";
 import { BetreiberKiLoeschkontrolle, kiLoeschkontrolleHerunterladen } from "./betreiber-ki-loeschkontrolle.jsx";
 import "../crystal15/betreiber-governance.css";
 
@@ -32,23 +33,7 @@ const VORFALL_STAND = {
  * @returns {{ ok: true } | { ok: false, grund: "rolle" | "zweifaktor", meldung: string }}
  */
 export function betreiberGovernanceZugang(sitz) {
-  if (!sitz || sitz.rolle !== "betreiber"
-    || sitz.demo === true || sitz.nurSicherung === true
-    || sitz.intelligence === true || sitz.platzhalter === true) {
-    return {
-      ok: false,
-      grund: "rolle",
-      meldung: "Zugriff verweigert: Dieser Bereich ist ausschließlich für den regulären Betreiberzugang freigegeben.",
-    };
-  }
-  if (sitz.zweifaktor === false) {
-    return {
-      ok: false,
-      grund: "zweifaktor",
-      meldung: "Für diesen Betreiber-Bereich ist ein zweiter Faktor (2FA) Pflicht. Bitte unter „Zwei-Faktor“ einrichten und neu anmelden.",
-    };
-  }
-  return { ok: true };
+  return betreiberZugangPruefen(sitz, { streng2fa: false });
 }
 
 function ZugangsSperre({ titel, sub, meldung }) {

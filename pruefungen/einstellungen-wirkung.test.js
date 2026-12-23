@@ -156,9 +156,12 @@ describe("W-OP-51: Einstellungen Startansicht & Betriebsrat-Schreibgrenzen", () 
       if (!erlaubte.length) continue;
       expect(selHtml, `optgroup ${bereich.label}`).toContain(`<optgroup label="${bereich.label}">`);
       for (const [id, label] of erlaubte) {
-        expect(selHtml, `option ${id}`).toMatch(new RegExp(`<option value="${id}"(?: selected="")?>${label}</option>`));
+        const labelEsc = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/&/g, "&amp;");
+        expect(selHtml, `option ${id}`).toMatch(new RegExp(`<option value="${id}"(?: selected="")?>${labelEsc}</option>`));
       }
     }
+    /* Default "start" ist als Option vorhanden und vorausgewählt. */
+    expect(selHtml).toContain('<option value="start" selected="">Start</option>');
     /* Späte Einträge jenseits Index 12 sind wählbar. */
     expect(selHtml).toContain('<option value="abrechnung">Abrechnungsdaten</option>');
     expect(selHtml).toContain('<option value="einstellungen">Einstellungen</option>');

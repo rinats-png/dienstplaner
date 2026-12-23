@@ -39,7 +39,13 @@ import { LOESCHWIRKUNG_FREIGEGEBEN } from "../server/lib/regelregister.mjs";
 import { SELBSTBUCHUNG_FREIGEGEBEN } from "../server/lib/selbstbuchung.mjs";
 import { ART17_VORZEITIG_FREIGEGEBEN } from "../src/ansichten/datenschutz.jsx";
 import * as SP from "../src/speicher.js";
-import { KI_LOESCHKONTROLLE_TITEL, KI_LOESCHKONTROLLE_HINWEIS } from "../src/ansichten/betreiber-ki-loeschkontrolle.jsx";
+import { betreiberZugangPruefen } from "../src/lib/betreiber-zugang.js";
+import {
+  BetreiberKiLoeschkontrolle,
+  kiLoeschkontrolleHerunterladen,
+  KI_LOESCHKONTROLLE_TITEL,
+  KI_LOESCHKONTROLLE_HINWEIS,
+} from "../src/ansichten/betreiber-ki-loeschkontrolle.jsx";
 
 const lies = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const WIRT = "127.0.0.1:3000";
@@ -413,6 +419,50 @@ describe("FB6-14: Betreiber-Navigation (Sicherungen / Datenschutz / Löschbuch) 
     }
   });
 
+  it("F57-1: gemeinsame betreiberZugangPruefen-Logik, Parität, Hooks-Reihenfolge & kein Laden bei !zugang.ok", () => {
+    expect(betreiberZugangPruefen({ rolle: "betreiber", zweifaktor: true })).toEqual({ ok: true });
+    expect(betreiberZugangPruefen({ rolle: "betreiber" }).ok).toBe(false);
+    expect(betreiberZugangPruefen({ rolle: "betreiber", zweifaktor: false }).ok).toBe(false);
+    for (const s of [
+      null,
+      { rolle: "leitung", zweifaktor: true },
+      { rolle: "betreiber", demo: true, zweifaktor: true },
+      { rolle: "betreiber", nurSicherung: true, zweifaktor: true },
+      { rolle: "betreiber", intelligence: true, zweifaktor: true },
+      { rolle: "betreiber", platzhalter: true, zweifaktor: true },
+      { rolle: "betreiber", zweifaktor: false },
+      { rolle: "betreiber", zweifaktor: true },
+      { rolle: "betreiber" },
+    ]) {
+      expect(betreiberGovernanceZugang(s)).toEqual(betreiberZugangPruefen(s, { streng2fa: false }));
+    }
+
+    const ladeDaten = vi.fn(() => { throw new Error("darf nicht aufgerufen werden"); });
+    const fetchMock = vi.fn(() => { throw new Error("fetch darf nicht aufgerufen werden"); });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const blocked = renderToStaticMarkup(h(BetreiberKiLoeschkontrolle, { sitz: { rolle: "betreiber" }, ladeDaten }));
+      expect(blocked).toContain("zweiter Faktor (2FA) Pflicht");
+      expect(ladeDaten).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const gov = lies("src/ansichten/betreiber-governance.jsx");
+    const ki = lies("src/ansichten/betreiber-ki-loeschkontrolle.jsx");
+    expect(gov).toContain('from "../lib/betreiber-zugang.js"');
+    expect(ki).toContain('from "../lib/betreiber-zugang.js"');
+    const kiBody = ki.slice(ki.indexOf("export function BetreiberKiLoeschkontrolle("));
+    const earlyIdx = kiBody.indexOf("if (!zugang.ok) {");
+    expect(earlyIdx).toBeGreaterThan(0);
+    for (const hook of ["useState(", "useCallback(", "useEffect("]) {
+      expect(kiBody.lastIndexOf(hook)).toBeLessThan(earlyIdx);
+    }
+    expect(kiBody).toContain("if (!zugang.ok) return;\n    setLaeuft(true);");
+    expect(kiBody).toContain("if (!zugang.ok || vorgabeDaten !== undefined) return;");
+  });
+
   it("SSR: Sicherungen, Datenschutz und Löschbuch zeigen Sperre ohne 2FA/Rolle und Daten für regulären Betreiber", () => {
     const verboten = { rolle: "betreiber", zweifaktor: false };
     for (const comp of [
@@ -462,13 +512,13 @@ describe("FB6-14: Betreiber-Navigation (Sicherungen / Datenschutz / Löschbuch) 
   it("W-OP-57: Client-API-Wrapper treffen exakt die 5 KI-Löschkontroll-Routen inkl. 2FA-Fehlerweitergabe und Export", async () => {
     const aufrufe = [];
     const fetchMock = vi.fn(async (url, init = {}) => {
-      aufrufe.push({ url, method: init.method || "GET", body: init.body ? JSON.parse(init.body) : null });
+      aufrufe.push({ url, method: init.method || "GET", cache: init.cache, body: init.body ? JSON.parse(init.body) : null });
       if (String(url).includes("/export")) {
         return new Response("id,ereignis\n1,test", {
           status: 200,
           headers: {
             "content-type": "text/csv; charset=utf-8",
-            "content-disposition": 'attachment; filename="ki-loeschkontrolle-protokoll.csv"',
+            "content-disposition": 'attachment; filename="..ki..loeschkontrolle-protokoll.csv"',
           },
         });
       }
@@ -489,13 +539,14 @@ describe("FB6-14: Betreiber-Navigation (Sicherungen / Datenschutz / Löschbuch) 
       const exp = await SP.kiLoeschkontrolleExport({ format: "csv" });
 
       expect(aufrufe).toEqual([
-        { url: "/api/betreiber/ki-loeschkontrolle?filter=offen&raumRef=raum-1&betriebHash=0123456789abcdef", method: "GET", body: null },
-        { url: "/api/betreiber/ki-loeschkontrolle/anfrage-dokumentieren", method: "POST", body: { vorgangId: "v-12345678", erwarteteNr: 1, notizCode: "anfrage_gesendet" } },
-        { url: "/api/betreiber/ki-loeschkontrolle/nachweis-pruefen", method: "POST", body: { vorgangId: "v-12345678", erwarteteNr: 2, ergebnis: "geprueft_ok", nachweisRef: "nw-001" } },
-        { url: "/api/betreiber/ki-loeschkontrolle/wiederfreigabe", method: "POST", body: { scopeHash: "a".repeat(64), erwarteteNr: 1, nachweisRef: "nw-001", bestaetigt: true } },
-        { url: "/api/betreiber/ki-loeschkontrolle/export?format=csv", method: "GET", body: null },
+        { url: "/api/betreiber/ki-loeschkontrolle?filter=offen&raumRef=raum-1&betriebHash=0123456789abcdef", method: "GET", cache: undefined, body: null },
+        { url: "/api/betreiber/ki-loeschkontrolle/anfrage-dokumentieren", method: "POST", cache: undefined, body: { vorgangId: "v-12345678", erwarteteNr: 1, notizCode: "anfrage_gesendet" } },
+        { url: "/api/betreiber/ki-loeschkontrolle/nachweis-pruefen", method: "POST", cache: undefined, body: { vorgangId: "v-12345678", erwarteteNr: 2, ergebnis: "geprueft_ok", nachweisRef: "nw-001" } },
+        { url: "/api/betreiber/ki-loeschkontrolle/wiederfreigabe", method: "POST", cache: undefined, body: { scopeHash: "a".repeat(64), erwarteteNr: 1, nachweisRef: "nw-001", bestaetigt: true } },
+        { url: "/api/betreiber/ki-loeschkontrolle/export?format=csv", method: "GET", cache: "no-store", body: null },
       ]);
       expect(exp.dateiname).toBe("ki-loeschkontrolle-protokoll.csv");
+      expect(exp.dateiname).not.toContain("..");
       expect(exp.contentType).toContain("text/csv");
       expect(await exp.blob.text()).toBe("id,ereignis\n1,test");
 
@@ -503,7 +554,58 @@ describe("FB6-14: Betreiber-Navigation (Sicherungen / Datenschutz / Löschbuch) 
         status: 401,
         zweifaktor: "neu-anmelden",
       });
+
+      fetchMock.mockResolvedValueOnce(new Response(
+        JSON.stringify({ fehler: "2FA fehlt.", zweifaktor: "neu-anmelden" }),
+        { status: 403, headers: { "content-type": "application/json" } },
+      ));
+      await expect(SP.kiLoeschkontrolleExport({ format: "json" })).rejects.toMatchObject({
+        status: 403,
+        zweifaktor: "neu-anmelden",
+      });
+
+      fetchMock.mockResolvedValueOnce(new Response(
+        JSON.stringify({ fehler: "Interner Fehler." }),
+        { status: 500, headers: { "content-type": "application/json" } },
+      ));
+      await expect(SP.kiLoeschkontrolleExport({ format: "json" })).rejects.toMatchObject({ status: 500 });
     } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("F57-3: kiLoeschkontrolleHerunterladen hängt Anker an document.body und widerruft Blob-URL verzögert", async () => {
+    vi.useFakeTimers();
+    const events = [];
+    const anker = {
+      href: "",
+      download: "",
+      parentNode: null,
+      click: () => { events.push("click"); },
+    };
+    const body = {
+      appendChild: (el) => { el.parentNode = body; events.push("append"); },
+      removeChild: (el) => { el.parentNode = null; events.push("remove"); },
+    };
+    const revoke = vi.fn(() => { events.push("revoke"); });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", {
+      status: 200,
+      headers: {
+        "content-type": "application/json",
+        "content-disposition": 'attachment; filename="protokoll.json"',
+      },
+    })));
+    vi.stubGlobal("document", { body, createElement: () => anker });
+    vi.stubGlobal("URL", { createObjectURL: () => "blob:test-url", revokeObjectURL: revoke });
+    try {
+      await kiLoeschkontrolleHerunterladen({ format: "json" });
+      expect(events).toEqual(["append", "click", "remove"]);
+      expect(revoke).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1000);
+      expect(revoke).toHaveBeenCalledWith("blob:test-url");
+      expect(events).toEqual(["append", "click", "remove", "revoke"]);
+    } finally {
+      vi.useRealTimers();
       vi.unstubAllGlobals();
     }
   });

@@ -11,6 +11,7 @@ import { Personal } from "../src/ansichten/personal.jsx";
 import { aktionenPlan } from "../src/app/aktionen/plan.js";
 import { HOECHSTZAHL_BETRIEB } from "../src/warnstufen.js";
 import { vergebbareRollen } from "../server/lib/rollenvergabe.mjs";
+import { bestandFuerRolle } from "../server/lib/rechte.mjs";
 
 const person = (id, rolle) => ({ id, rolle, vorname: "V", nachname: `N${id}`, status: "aktiv", eintritt: "2020-01-01", austritt: null,
   zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }], bereich: "ALLE", wochenstunden: 40, urlaubsanspruch: 30, qualifikationen: [],
@@ -93,6 +94,30 @@ describe("Personalakte: W-OP-51 strikt an staff.edit gebunden", () => {
     expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Erste Hilfe<\/button>/);
     expect(html).toContain("Notiz zur Planung");
     expect(html).not.toMatch(/<textarea[^>]*disabled=""[^>]*placeholder="z\. B\. neu im Nachtdienst/);
+  });
+
+  it("F51-2: mitarbeiter und betriebsrat sehen keine Einsatzregeln in UI und keine planungsregeln vom Server", () => {
+    const m = mMitDaten();
+    m.personen.push(person("b", "betriebsrat"));
+    const ma = m.personen.find((p) => p.id === "a");
+    ma.mutterschutz = true;
+    ma.schwerbehindert = true;
+    ma.planungsregeln = [{ regel: "keinNachtdienst", hart: true }];
+    const svHtml = renderAkte(sitz("subplaner", "subplaner", m));
+    expect(svHtml).toContain("Einsatzregeln");
+    expect(svHtml).not.toMatch(/Mutterschutz|Schwerbehinderung|Wiedereingliederung/i);
+
+    for (const r of ["mitarbeiter", "betriebsrat"]) {
+      const uiHtml = renderAkte(sitz(r, r, m));
+      expect(uiHtml, `${r} UI`).not.toContain("Einsatzregeln");
+      expect(uiHtml, `${r} UI`).not.toContain("Kein Nachtdienst");
+
+      const persId = r === "mitarbeiter" ? "a" : "b";
+      const srv = bestandFuerRolle({ version: 5, stand: 1, mandanten: [m] }, { rolle: r, person: persId, betrieb: 0 }).mandanten[0];
+      for (const p of srv.personen) {
+        expect(p.planungsregeln, `${r} Server für ${p.id}`).toBeUndefined();
+      }
+    }
   });
 });
 

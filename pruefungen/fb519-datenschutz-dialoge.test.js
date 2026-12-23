@@ -211,6 +211,19 @@ describe("FB5-19: vorzeitiger Art.-17-Weg respektiert LOESCHWIRKUNG_FREIGEGEBEN=
       akt: aktLeer,
     })));
     expect(betriebsrat).not.toContain("Support-Lesezugriff");
+
+    for (const extra of [
+      { nurSicherung: true },
+      { intelligence: true },
+      { platzhalter: true },
+      { rolle: "betreiber" },
+    ]) {
+      const gesperrt = klartext(renderToStaticMarkup(h(Datenschutz, {
+        sitz: { ...sitzVon(m), ...extra },
+        akt: aktLeer,
+      })));
+      expect(gesperrt, JSON.stringify(extra)).not.toContain("Support-Lesezugriff");
+    }
   });
 });
 

@@ -35,9 +35,9 @@ export const neuePersonFormular = (m) => ({ vorname: "", nachname: "", funktion:
   arbeitstage: [], anspruchGeaendert: false });
 
 /* ================================ PERSONAL =============================== */
-export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDORTE, setStandortId = () => {}, istTablet = false }) {
+export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDORTE, setStandortId = () => {}, istTablet = false, initialNeu = false }) {
   const m = sitz.mandant;
-  const [q, setQ] = useState(""), [such, setSuch] = useState(""), [filter, setFilter] = useState("alle"), [neu, setNeu] = useState(false);
+  const [q, setQ] = useState(""), [such, setSuch] = useState(""), [filter, setFilter] = useState("alle"), [neu, setNeu] = useState(initialNeu);
   /* Fehlermeldung des Dialogs „Person hinzufügen“: nie stumm abweisen. */
   const [neuFehler, setNeuFehler] = useState(null);
   /* Referenz 22: Liste (Tabelle mit Zugangsart) oder Karten (je Person eine Karte, nur Anzeige und Öffnen). */
@@ -73,6 +73,19 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
     () => (darfStaffEdit ? vergebbareRollen(krankRolle(sitz) === "kunde" ? "leitung" : krankRolle(sitz)) : []),
     [darfStaffEdit, sitz]
   );
+  const neuRollen = useMemo(
+    () => ROLLEN.filter((x) => !x.extern && meineVergebbaren.includes(x.id)),
+    [meineVergebbaren]
+  );
+  const gewaehlteRolle = neuRollen.some((x) => x.id === f.rolle)
+    ? f.rolle
+    : (neuRollen[0] ? neuRollen[0].id : "");
+  const oeffneNeu = () => {
+    if (neuRollen.length && !neuRollen.some((x) => x.id === f.rolle)) {
+      setF({ ...f, rolle: neuRollen[0].id });
+    }
+    setNeu(true);
+  };
 
   /* Bestandskennzahlen einmalig memoisieren (statt mehrfachem Filter auf 500–5000 MA je Render). */
   const anzahlImDienst = useMemo(() => m.personen.filter((p) => imDienst(p, d0)).length, [m.personen, d0]);
@@ -116,6 +129,9 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
      Kopf (P-1). Nur Planer-Zugänge über dem Kontingent des Tarifs kosten
      zusätzlich (P-5) — das rechnet preis() in fachlogik.js, nicht diese Ansicht. */
   const preisWirkung = () => 0;
+  const rolleHinweis = gewaehlteRolle
+    ? `${rolle(gewaehlteRolle).text} — ${rolle(gewaehlteRolle).berechnet && preisWirkung(gewaehlteRolle) > 0 ? `kostet ${eur(preisWirkung(gewaehlteRolle))} je Monat` : "ohne Zusatzkosten"}.`
+    : "Keine vergebbare Zugangsart verfügbar.";
 
   return (
     <div>
@@ -131,7 +147,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
           <Seg value={ansicht} onChange={setAnsicht} options={[{ id: "liste", label: "Liste" }, { id: "karten", label: "Karten" }]} />
           <Standortwahl m={m} wert={standortId} setWert={setStandortId} />
           {importErlaubt(sitz) && <Btn onClick={akt.oeffneImport}>Importieren</Btn>}
-          {darf(sitz, "staff.edit") && <Btn kind="primary" onClick={() => setNeu(true)}>Person hinzufügen</Btn>}</div>}>Personal</H1>
+          {darf(sitz, "staff.edit") && <Btn kind="primary" onClick={oeffneNeu}>Person hinzufügen</Btn>}</div>}>Personal</H1>
 
       {/* Ohne gewählten Standort steht hier, woraus der Betrieb besteht —
           und ein Klick führt hinein. */}
@@ -171,7 +187,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
               </div>
               <span className="btn btn-sm btn-primary">Importieren</span>
             </div>}
-            <div className="karte" {...klickbar(() => setNeu(true))}
+            <div className="karte" {...klickbar(oeffneNeu)}
               style={{ padding: 20, cursor: "pointer" }}>
               <div style={{ fontSize: 16, fontWeight: 650, marginBottom: 6 }}>Einzeln anlegen</div>
               <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.5, marginBottom: 14 }}>
@@ -296,7 +312,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
           <span style={{ fontSize: 13.5, color: C.dim, flex: 1, minWidth: 130 }}>
             {zeilen.length} von {gelistetePersonen.length} angezeigt</span>
           {importErlaubt(sitz) && <Btn onClick={akt.oeffneImport}>Importieren</Btn>}
-          <Btn kind="primary" onClick={() => setNeu(true)}>Person hinzufügen</Btn>
+          <Btn kind="primary" onClick={oeffneNeu}>Person hinzufügen</Btn>
         </Fussleiste>)}
 
       <Sheet open={neu} onClose={() => { setNeu(false); setNeuFehler(null); }} titel="Person hinzufügen" width={580}
@@ -340,9 +356,9 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
           {!f.eintritt && <div role="status" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 13, color: C.warn }}>
             <span style={{ flex: 1, minWidth: 220 }}>Ohne Eintritt wird die Person angelegt, aber noch nicht eingeplant.</span>
             <Btn size="sm" onClick={() => setF({ ...f, eintritt: heute() })}>Heute als Eintritt eintragen</Btn></div>}
-          <Field label="Zugangsart" hint={`${rolle(f.rolle).text} — ${rolle(f.rolle).berechnet && preisWirkung(f.rolle) > 0 ? `kostet ${eur(preisWirkung(f.rolle))} je Monat` : "ohne Zusatzkosten"}.`}>
-            <Sel value={f.rolle} onChange={(e) => setF({ ...f, rolle: e.target.value })}>
-              {ROLLEN.filter((x) => meineVergebbaren.includes(x.id)).map((x) => <option key={x.id} value={x.id}>{rollenName(m, x.id)}</option>)}</Sel></Field>
+          <Field label="Zugangsart" hint={rolleHinweis}>
+            <Sel value={gewaehlteRolle} onChange={(e) => setF({ ...f, rolle: e.target.value })}>
+              {ROLLEN.filter((x) => !x.extern && meineVergebbaren.includes(x.id)).map((x) => <option key={x.id} value={x.id}>{rollenName(m, x.id)}</option>)}</Sel></Field>
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
             <Btn kind="quiet" onClick={() => setNeu(false)}>Abbrechen</Btn>
             <Btn kind="primary" onClick={() => {
@@ -353,10 +369,14 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                 if (feld) feld.focus();
                 return;
               }
+              if (!gewaehlteRolle) {
+                setNeuFehler("Keine vergebbare Zugangsart verfügbar.");
+                return;
+              }
               /* Bei einer Absage (Eintritt, Personalnummer) bleibt das Blatt mit den Eingaben offen, statt sie zu verwerfen. */
-              const r = akt.neuePerson(f);
+              const r = akt.neuePerson({ ...f, rolle: gewaehlteRolle });
               if (r && r.fehler) { setNeuFehler(r.fehler); return; }
-              setNeu(false); setNeuFehler(null); setF({ ...f, vorname: "", nachname: "", funktion: "", eintritt: "", personalnummer: "", arbeitstage: [], anspruchGeaendert: false, urlaubsanspruch: urlaubsReferenz(m) });
+              setNeu(false); setNeuFehler(null); setF({ ...f, rolle: gewaehlteRolle, vorname: "", nachname: "", funktion: "", eintritt: "", personalnummer: "", arbeitstage: [], anspruchGeaendert: false, urlaubsanspruch: urlaubsReferenz(m) });
             }}>Hinzufügen</Btn>
           </div>
         </div>

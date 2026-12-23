@@ -180,7 +180,7 @@ export function aktionenAusgaben(k) {
            (eigene Person; Zweitidentität und „Sitzung zu neu“ prüft nur der Server, er weist dann ab). */
         const ich = s2.session && s2.session.personId;
         const eigen = (pid) => ich !== null && ich !== undefined && String(pid) === String(ich);
-        const sp = loeschlaufSperre(m0, loeschlaufAusfuehren(m0, tagHeute, { gesperrt: regelSperren }).mandant, tagHeute, vor, loeschBericht(vor),
+        const sp = loeschlaufSperre(m0, loeschlaufAusfuehren(m0, tagHeute, { gesperrt: regelSperren }).mandant, tagHeute, vor, loeschBericht(vor, { faellig: true }),
           { roh: m0, eigen });
         if (sp) { nichtAusfuehrbar(setAusgabe, melde, sp.bericht, sp.warnung); return; }
         const namen = faelligeText(faelligePersonen(vor.personen));
@@ -194,7 +194,7 @@ export function aktionenAusgaben(k) {
           const vorAkt = loeschVorschau(mAkt, tagAkt, { gesperrt: sperrenAkt });
           if (vorAkt.gesamt === 0) { melde("Nichts fällig — alle Fristen eingehalten."); return; }
           const ichAkt = sAkt.session && sAkt.session.personId;
-          const spAkt = loeschlaufSperre(mAkt, loeschlaufAusfuehren(mAkt, tagAkt, { gesperrt: sperrenAkt }).mandant, tagAkt, vorAkt, loeschBericht(vorAkt),
+          const spAkt = loeschlaufSperre(mAkt, loeschlaufAusfuehren(mAkt, tagAkt, { gesperrt: sperrenAkt }).mandant, tagAkt, vorAkt, loeschBericht(vorAkt, { faellig: true }),
             { roh: mAkt, eigen: (pid) => ichAkt !== null && ichAkt !== undefined && String(pid) === String(ichAkt) });
           if (spAkt) { nichtAusfuehrbar(setAusgabe, melde, spAkt.bericht, spAkt.warnung); return; }
           let text = "";
