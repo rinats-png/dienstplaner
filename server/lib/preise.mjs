@@ -48,6 +48,39 @@ const HISTORISCHE_PREISVERSIONEN = new Set([ALTE_PREISVERSION, PREISVERSION_1203
 /** Prüft, ob eine Preisversion historisch/unveränderlich eingefroren ist (`2026-12-19` und älter). */
 export const istHistorischePreisversion = (versionId) => HISTORISCHE_PREISVERSIONEN.has(versionId);
 
+const normalizeSupportSchluessel = (id) => (typeof id === "string"
+  ? id.toLowerCase().replace(/[\s\u200b-\u200d\ufeff:._-]+/g, "")
+  : "");
+
+const GESPERRTE_PRIORITY_NORMALISIERT = Object.freeze(new Set([
+  "priority",
+  "prioritysupport",
+  "supportpriority",
+]));
+
+/** Normalisiert Schlüssel case-, whitespace- und trennerunabhängig (gemeinsam genutzt von preise.mjs & tarifzugriff.mjs). */
+export const normalisiereTarifSchluessel = normalizeSupportSchluessel;
+
+/** Erkennt Priority-Support-IDs und -Aliase case-, whitespace- und trennerunabhängig (fail-closed Gate gem. § 19 / D-10). */
+export const istPrioritySupportId = (id) => GESPERRTE_PRIORITY_NORMALISIERT.has(normalizeSupportSchluessel(id));
+
+/** Liefert den schreibgeschützten Priority-Support-Status einer Preisversion (immer `aktiv: false`, `buchung_aktiv: false`; null falls nicht definiert). */
+export function prioritySupportStatus(versionId = AKTUELLE_PREISVERSION) {
+  const v = preisversion(versionId);
+  if (!Array.isArray(v.support)) return null;
+  const eintrag = v.support.find((s) => s && istPrioritySupportId(s.id));
+  if (!eintrag) return null;
+  return Object.freeze({
+    id: eintrag.id,
+    name: eintrag.name,
+    preis: eintrag.preis,
+    reaktionsziel: eintrag.reaktionsziel,
+    aktiv: false,
+    buchung_aktiv: false,
+    vorbehalt: eintrag.vorbehalt || "leistungsfaehigkeit_offen",
+  });
+}
+
 const PILOT_TESTPHASE_FREI_ARTEN = new Set(["grund", "planer", "betriebsleiter", "standort", "paket", "intelligence"]);
 const REGULAER_TESTPHASE_FREI_ARTEN = new Set(["grund"]);
 const TESTPHASE_SEPARAT_ARTEN = new Set(["creditNachbuchung", "creditZusatzpaket", "einrichtung", "migration", "services", "sonderposition", "addon", "support"]);
@@ -505,8 +538,9 @@ function dynamischeVersionValidieren(versionId, daten, gueltigAb = null) {
     for (const sp of daten.support) {
       if (!sp || typeof sp !== "object" || typeof sp.id !== "string" || !sp.id.trim()) return null;
       if (typeof sp.preis !== "number" || !Number.isFinite(sp.preis) || sp.preis < 0) return null;
-      /* Blocker 1: Priority-Support-Gate bleibt hart geschlossen. */
-      if (sp.id === "priority" && sp.aktiv !== false) return null;
+      /* Blocker 1 / D-10: Priority-Support-Gate bleibt hart geschlossen (inkl. Schreibvarianten & buchung_aktiv). */
+      if (istPrioritySupportId(sp.id) && (sp.aktiv !== false || sp.buchung_aktiv === true || sp.buchungAktiv === true)) return null;
+      if (sp.aktiv !== true && (sp.buchung_aktiv === true || sp.buchungAktiv === true)) return null;
     }
   }
   if (daten.services !== undefined) {
@@ -542,7 +576,7 @@ function dynamischeVersionValidieren(versionId, daten, gueltigAb = null) {
   }
   if (typeof klon.zusatzPlaner !== "number") klon.zusatzPlaner = PREISVERSIONEN[AKTUELLE_PREISVERSION].zusatzPlaner;
   if (Array.isArray(klon.support)) {
-    klon.support = klon.support.map((s) => (s.id === "priority" ? { ...s, aktiv: false } : s));
+    klon.support = klon.support.map((s) => (istPrioritySupportId(s.id) ? { ...s, aktiv: false, buchung_aktiv: false } : s));
   }
   return tief(klon);
 }
@@ -1367,9 +1401,16 @@ export function preisRechnen(versionId, e) {
     : (ov && typeof ov.supportPaket === "string" && ov.supportPaket ? ov.supportPaket : null);
   if (effSupportId && Array.isArray(v.support)) {
     const sup = v.support.find((s) => s.id === effSupportId);
-    /* Blocker 1 (fail-closed): Priority-Support sowie jedes nicht aktive Supportpaket dürfen NIE bepreist werden,
-       auch nicht über `override.supportPreis` oder direkte Eingabe. */
-    if (sup && sup.id !== "priority" && sup.aktiv === true) {
+    /* Blocker 1 / D-10 (fail-closed): Priority-Support (inkl. Schreibvarianten) sowie jedes nicht aktive
+       oder zur Buchung gesperrte Supportpaket dürfen NIE bepreist werden, auch nicht über `override.supportPreis`. */
+    if (
+      sup
+      && !istPrioritySupportId(effSupportId)
+      && !istPrioritySupportId(sup.id)
+      && sup.aktiv === true
+      && sup.buchung_aktiv !== false
+      && sup.buchungAktiv !== false
+    ) {
       const ovSupportPreis = ov && typeof ov.supportPreis === "number" && Number.isFinite(ov.supportPreis) && ov.supportPreis >= 0
         ? ov.supportPreis
         : null;
@@ -1870,7 +1911,7 @@ export function websitePreise(freigabeOrVersion = FREIGABE_STAND, maybeFreigabeO
       zusatzBetriebsleiter: block({ preis: v.zusatzBetriebsleiter }),
       standortStaffel: block({ liste: v.standortStaffel }),
       addons: block({ ...v.addons }),
-      support: block({ liste: v.support.map((s) => ({ id: s.id, name: s.name, preis: s.preis, reaktionsziel: s.reaktionsziel, aktiv: s.aktiv })) }),
+      support: block({ liste: v.support.map((s) => ({ id: s.id, name: s.name, preis: s.preis, reaktionsziel: s.reaktionsziel, aktiv: istPrioritySupportId(s.id) ? false : s.aktiv === true })) }),
       individuellAb: block({ ...v.individuellAb }),
       wachstumsschutz: block({ ...v.wachstumsschutz }),
       intelligence: mitStufe(stufeOder(freigabe.intelligence), {

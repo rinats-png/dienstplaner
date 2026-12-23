@@ -15,8 +15,10 @@ import {
   PREISVERSIONEN,
   PREISVERSION_1219,
   PREISVERSION_2027,
+  istPrioritySupportId,
   preisversion,
   preisRechnen,
+  prioritySupportStatus,
 } from "../../server/lib/preise.mjs";
 import { WACHSTUMSSCHUTZ_STANDARD, TOLERANZ_GRENZEN_2027 } from "../../server/lib/wachstumsschutz.mjs";
 import { paketZustand } from "../../server/lib/paketstand.mjs";
@@ -105,6 +107,7 @@ const LEER_OV = Object.freeze({
   migrationskosten: "",
   gueltigAb: "",
   gueltigBis: "",
+  rabattGueltigBis: "",
   abrechnungsintervall: "",
   vertragslaufzeit: "",
   kuendigungsfrist: "",
@@ -116,6 +119,14 @@ const LEER_OV = Object.freeze({
 
 function paketLabel(id) {
   return String(id || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function zahlOderUndef(roh, ganz = false) {
+  const txt = String(roh ?? "").trim();
+  if (txt === "") return undefined;
+  const n = Number(txt);
+  if (!Number.isFinite(n)) return undefined;
+  return ganz ? Math.round(n) : n;
 }
 
 /**
@@ -240,6 +251,7 @@ export function KaufmaennischKonsole({
             migrationskosten: wert("migrationskosten"),
             gueltigAb: wert("gueltigAb"),
             gueltigBis: wert("gueltigBis"),
+            rabattGueltigBis: wert("rabattGueltigBis"),
             abrechnungsintervall: wert("abrechnungsintervall"),
             vertragslaufzeit: wert("vertragslaufzeit"),
             kuendigungsfrist: wert("kuendigungsfrist"),
@@ -283,6 +295,7 @@ export function KaufmaennischKonsole({
 
   const v2027 = preisversion(PREISVERSION_2027);
   const vAktiv = preisversion(AKTUELLE_PREISVERSION);
+  const prioStatus = prioritySupportStatus(PREISVERSION_2027);
   const pvAktivEintrag = pvDaten && Array.isArray(pvDaten.versionen)
     ? pvDaten.versionen.find((v) => v.id === AKTUELLE_PREISVERSION)
     : null;
@@ -328,6 +341,14 @@ export function KaufmaennischKonsole({
       }
       if (neueVersionBis && neueVersionBis < neueVersionAb) {
         return fehlerNeu(new Error("Gültig bis darf nicht vor Gültig ab liegen."));
+      }
+      if (datenSenden && datenSenden.rabatte && datenSenden.rabatte.pilot !== undefined && datenSenden.rabatte.pilot !== null) {
+        const p = datenSenden.rabatte.pilot;
+        if (typeof p !== "object" || Array.isArray(p)
+          || typeof p.prozent !== "number" || !Number.isFinite(p.prozent) || p.prozent < 0 || p.prozent > 100
+          || !Number.isInteger(p.monate) || p.monate < 1 || p.monate > 120) {
+          return fehlerNeu(new Error("Pilotrabatt erfordert Prozent (0–100) und Monate (1–120)."));
+        }
       }
       if (bearbeiteVersionId) {
         await SP.preisverwaltungEntwurfAktualisieren({
@@ -386,6 +407,35 @@ export function KaufmaennischKonsole({
     } catch (e) { fehlerNeu(e); }
   };
 
+  const hatPilot = Boolean(entwurfDaten.rabatte && entwurfDaten.rabatte.pilot && typeof entwurfDaten.rabatte.pilot === "object");
+  const setzeEntwurfZahl = (bereichKey, feld, roh, ganz = false) => {
+    const wert = zahlOderUndef(roh, ganz);
+    setEntwurfDaten((prev) => {
+      if (!bereichKey) {
+        const neu = { ...prev };
+        if (wert === undefined) delete neu[feld];
+        else neu[feld] = wert;
+        return neu;
+      }
+      const alt = prev[bereichKey] && typeof prev[bereichKey] === "object" ? prev[bereichKey] : {};
+      const neuBereich = { ...alt };
+      if (wert === undefined) delete neuBereich[feld];
+      else neuBereich[feld] = wert;
+      return { ...prev, [bereichKey]: neuBereich };
+    });
+  };
+  const setzePilotZahl = (feld, roh, ganz = false) => {
+    const wert = zahlOderUndef(roh, ganz);
+    setEntwurfDaten((prev) => {
+      const altPilot = prev.rabatte && prev.rabatte.pilot && typeof prev.rabatte.pilot === "object" ? prev.rabatte.pilot : null;
+      if (!altPilot) return prev;
+      const neuPilot = { ...altPilot };
+      if (wert === undefined) delete neuPilot[feld];
+      else neuPilot[feld] = wert;
+      return { ...prev, rabatte: { ...(prev.rabatte || {}), pilot: neuPilot } };
+    });
+  };
+
   const setOvFeld = (k, val) => setOvFelder((prev) => ({ ...prev, [k]: val }));
 
   const overrideSpeichern = async () => {
@@ -393,6 +443,9 @@ export function KaufmaennischKonsole({
     if (!raum || !mandantId) return fehlerNeu(new Error("Bitte zuerst einen Mandanten wählen."));
     if (ovFelder.gueltigAb && ovFelder.gueltigBis && ovFelder.gueltigBis < ovFelder.gueltigAb) {
       return fehlerNeu(new Error("gueltigBis darf nicht vor gueltigAb liegen."));
+    }
+    if (ovFelder.gueltigAb && ovFelder.rabattGueltigBis && ovFelder.rabattGueltigBis < ovFelder.gueltigAb) {
+      return fehlerNeu(new Error("rabattGueltigBis darf nicht vor gueltigAb liegen."));
     }
     try {
       const ov = { begruendung: ovFelder.begruendung.trim() };
@@ -418,7 +471,7 @@ export function KaufmaennischKonsole({
       ];
       const textFelder = [
         "tarifName", "vertragsbezeichnung", "intelligenceUmfang", "supportPaket",
-        "gueltigAb", "gueltigBis", "abrechnungsintervall", "vertragslaufzeit", "kuendigungsfrist",
+        "gueltigAb", "gueltigBis", "rabattGueltigBis", "abrechnungsintervall", "vertragslaufzeit", "kuendigungsfrist",
       ];
       for (const k of numFelder) {
         if (ovFelder[k] !== "") ov[k] = Number(ovFelder[k]);
@@ -704,16 +757,23 @@ export function KaufmaennischKonsole({
           <CardHead>6. Supportpakete (§ 19)</CardHead>
           <div className="c15-km-pad">
             <div className="c15-km-grid">
-              {v2027.support.map((s) => (
-                <div key={s.id} className={`c15-km-box${s.aktiv ? "" : " c15-km-box--warn"}`}>
-                  <div className="c15-km-zeile">
-                    <strong>{s.name}</strong>
-                    <Pill size="sm" tone={s.aktiv ? "ok" : "warn"}>{s.aktiv ? "Vorbereitet" : "Gate geschlossen"}</Pill>
+              {v2027.support.map((s) => {
+                const istPrio = istPrioritySupportId(s.id);
+                const aktiv = !istPrio && s.aktiv === true;
+                return (
+                  <div key={s.id} className={`c15-km-box${aktiv ? "" : " c15-km-box--warn"}`}>
+                    <div className="c15-km-zeile">
+                      <strong>{s.name}</strong>
+                      <Pill size="sm" tone={aktiv ? "ok" : "warn"}>{aktiv ? "Vorbereitet" : "Gate geschlossen"}</Pill>
+                    </div>
+                    <div className="c15-km-preis">{eur(s.preis)}</div>
+                    <div className="c15-km-meta">
+                      Reaktionsziel: {s.reaktionsziel}
+                      {aktiv ? "" : ` · erst nach Leistungsfähigkeit aktivierbar${istPrio && prioStatus ? ` (aktiv: false, buchung_aktiv: ${String(prioStatus.buchung_aktiv)})` : ""}`}
+                    </div>
                   </div>
-                  <div className="c15-km-preis">{eur(s.preis)}</div>
-                  <div className="c15-km-meta">Reaktionsziel: {s.reaktionsziel}{s.aktiv ? "" : " · erst nach Leistungsfähigkeit aktivierbar"}</div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </Card>
@@ -745,7 +805,7 @@ export function KaufmaennischKonsole({
           <div className="c15-km-pad">
             <div className="c15-km-zeile">
               <div className="c15-km-meta">Vorrangfolge: <strong>Vertrag/Override &gt; Kunden-Rabatt &gt; Aktive Preisversion</strong>. Bestehende Altverträge bleiben unverändert geschützt.</div>
-              <Pill size="sm" tone="neutral">42 Validierte Felder (§ 25)</Pill>
+              <Pill size="sm" tone="neutral">43 Validierte Felder (§ 25)</Pill>
             </div>
             <div className="c15-km-grid">
               <Field label="Mandant">
@@ -799,7 +859,7 @@ export function KaufmaennischKonsole({
                 <Field label="Supportpaket">
                   <Sel value={ovFelder.supportPaket} onChange={(e) => setOvFeld("supportPaket", e.target.value)}>
                     <option value="">— Standard —</option>
-                    {v2027.support.filter((s) => s.aktiv === true).map((s) => (
+                    {v2027.support.filter((s) => !istPrioritySupportId(s.id) && s.aktiv === true).map((s) => (
                       <option key={s.id} value={s.id}>{s.name} ({eur(s.preis)})</option>
                     ))}
                   </Sel>
@@ -814,6 +874,7 @@ export function KaufmaennischKonsole({
               <div className="c15-km-grid">
                 <Field label="Gültig ab"><Inp type="date" value={ovFelder.gueltigAb} onChange={(e) => setOvFeld("gueltigAb", e.target.value)} /></Field>
                 <Field label="Gültig bis"><Inp type="date" value={ovFelder.gueltigBis} onChange={(e) => setOvFeld("gueltigBis", e.target.value)} /></Field>
+                <Field label="Rabatt gültig bis"><Inp type="date" value={ovFelder.rabattGueltigBis} onChange={(e) => setOvFeld("rabattGueltigBis", e.target.value)} /></Field>
                 <Field label="Abrechnungsintervall"><Inp value={ovFelder.abrechnungsintervall} placeholder="monatlich / jährlich" onChange={(e) => setOvFeld("abrechnungsintervall", e.target.value)} /></Field>
                 <Field label="Vertragslaufzeit"><Inp value={ovFelder.vertragslaufzeit} placeholder="z. B. 12 Monate" onChange={(e) => setOvFeld("vertragslaufzeit", e.target.value)} /></Field>
                 <Field label="Kündigungsfrist"><Inp value={ovFelder.kuendigungsfrist} placeholder="z. B. 3 Monate" onChange={(e) => setOvFeld("kuendigungsfrist", e.target.value)} /></Field>
@@ -837,6 +898,7 @@ export function KaufmaennischKonsole({
                   {ovGeladen.supportPaket ? <>Support: <strong>{ovGeladen.supportPaket}</strong> · </> : null}
                   {ovGeladen.gueltigAb ? <>Gültig ab: <strong>{fDatum(ovGeladen.gueltigAb)}</strong> · </> : null}
                   {ovGeladen.gueltigBis ? <>bis: <strong>{fDatum(ovGeladen.gueltigBis)}</strong> · </> : null}
+                  {ovGeladen.rabattGueltigBis ? <>Rabatt bis: <strong>{fDatum(ovGeladen.rabattGueltigBis)}</strong> · </> : null}
                   Begründung: <strong>{ovGeladen.begruendung || "—"}</strong>
                 </div>
               </div>
@@ -1018,7 +1080,81 @@ export function KaufmaennischKonsole({
                         />
                       </Field>
                     </div>
-                    <div className="c15-km-meta">Support-Gate Hinweis: Priority-Support bleibt im Entwurf gesperrt (<code>aktiv: false</code>).</div>
+                    <div className="c15-km-grid">
+                      <Field label="Inklusiv-Anrechnung (€)">
+                        <Inp
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={entwurfDaten.inklusivAnrechnung ?? ""}
+                          onChange={(e) => setzeEntwurfZahl(null, "inklusivAnrechnung", e.target.value)}
+                        />
+                      </Field>
+                      <Field label="Pilotrabatt (%)">
+                        <Inp
+                          type="number"
+                          min={0}
+                          max={100}
+                          disabled={!hatPilot}
+                          value={hatPilot ? (entwurfDaten.rabatte.pilot.prozent ?? "") : ""}
+                          onChange={(e) => setzePilotZahl("prozent", e.target.value)}
+                        />
+                      </Field>
+                      <Field label="Pilotrabatt (Monate)">
+                        <Inp
+                          type="number"
+                          min={1}
+                          max={120}
+                          disabled={!hatPilot}
+                          value={hatPilot ? (entwurfDaten.rabatte.pilot.monate ?? "") : ""}
+                          onChange={(e) => setzePilotZahl("monate", e.target.value, true)}
+                        />
+                      </Field>
+                      <Field label="Max. Pilotkunden">
+                        <Inp
+                          type="number"
+                          min={0}
+                          disabled={!hatPilot}
+                          value={hatPilot ? (entwurfDaten.rabatte.pilot.hoechstKunden ?? "") : ""}
+                          onChange={(e) => setzePilotZahl("hoechstKunden", e.target.value, true)}
+                        />
+                      </Field>
+                      <Field label="Pilot-Freitage">
+                        <Inp
+                          type="number"
+                          min={0}
+                          disabled={!hatPilot}
+                          value={hatPilot ? (entwurfDaten.rabatte.pilot.kostenloseTage ?? "") : ""}
+                          onChange={(e) => setzePilotZahl("kostenloseTage", e.target.value, true)}
+                        />
+                      </Field>
+                      <Field label="Testtage regulär">
+                        <Inp
+                          type="number"
+                          min={0}
+                          value={entwurfDaten.testbetrieb?.tage ?? ""}
+                          onChange={(e) => setzeEntwurfZahl("testbetrieb", "tage", e.target.value, true)}
+                        />
+                      </Field>
+                      <Field label="Wachstumsschutz (Tage)">
+                        <Inp
+                          type="number"
+                          min={0}
+                          value={entwurfDaten.wachstumsschutz?.tage ?? ""}
+                          onChange={(e) => setzeEntwurfZahl("wachstumsschutz", "tage", e.target.value, true)}
+                        />
+                      </Field>
+                      <Field label="Wachstumsschutz-Toleranz (%)">
+                        <Inp
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={entwurfDaten.wachstumsschutz?.toleranzProzent ?? ""}
+                          onChange={(e) => setzeEntwurfZahl("wachstumsschutz", "toleranzProzent", e.target.value)}
+                        />
+                      </Field>
+                    </div>
+                    <div className="c15-km-meta">Support-Gate Hinweis: Priority-Support bleibt im Entwurf gesperrt (<code>aktiv: false</code>, <code>buchung_aktiv: false</code>).</div>
                   </div>
                 )}
               </details>
@@ -1160,7 +1296,7 @@ export function KaufmaennischKonsole({
               </Field>
               <label className="c15-km-check">
                 <input type="checkbox" checked={kalkJahr} onChange={(e) => setKalkJahr(e.target.checked)} />
-                <span>Jahresvorauszahlung (10 %)</span>
+                <span>Jahresvorauszahlung ({vAktiv.rabatte.jahresvorauszahlungProzent} %)</span>
               </label>
             </div>
             <div className="c15-km-grid-wide">
