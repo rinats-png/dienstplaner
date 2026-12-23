@@ -1952,8 +1952,26 @@ async function behandeln(req, context, ctx) {
          gleichzeitige Anlagen desselben Raums sahen sonst beide einen freien
          Raum, und die zweite überschrieb die erste. Die Prüfung oben bleibt
          als schnelle Absage; hier wird sie unter der Sperre wiederholt. */
-      const angelegt = await unterRaumsperre(ziel, async () => {
-        if (await raumBelegt(store, ziel)) return false;
+      const anlageLauf = () => unterRaumsperre(ziel, async () => {
+        if (await raumBelegt(store, ziel)) return { art: "belegt" };
+        /* Raumübergreifende Pilotnummern-Eindeutigkeit (fail-closed) auch bei der Neuanlage mit eigenem Inhalt. */
+        if (bestandHatPilotNr(neuerBestand)) {
+          const raeumeP = [{ raum: ziel, mandanten: Array.isArray(neuerBestand.mandanten) ? neuerBestand.mandanten : [] }];
+          try {
+            const eintraegeP = await store.list({ prefix: "kern:" });
+            for (const bP of eintraegeP.blobs) {
+              const raumP = bP.key.slice("kern:".length);
+              if (raumP === ziel) continue;
+              const gP = await bestandKernLesenStreng(store, raumP);
+              if (!gP || !gP.bestand || !Array.isArray(gP.bestand.mandanten)) throw new Error("Raum nicht lesbar");
+              raeumeP.push({ raum: raumP, mandanten: gP.bestand.mandanten });
+            }
+          } catch {
+            return { art: "pilotNichtPruefbar" };
+          }
+          const doppeltGlobal = pilotNummernDoppeltGlobal(raeumeP);
+          if (doppeltGlobal !== null) return { art: "pilotDoppelt", nummer: doppeltGlobal.nummer };
+        }
         /* Delta-Review e8b9b93d, Punkt 1 (lib/erstleitung.mjs, Regime-Marke): Ein hier angelegter Betrieb ist NEU — für
            ihn gilt das strenge Regime ab jetzt (E-D1/F-0, E-D2), unabhängig von CENTRIC_ERSTLEITUNG_STRENG. Vor dem
            Bestand geschrieben: Es gibt keinen Augenblick, in dem der Betrieb ohne sie stünde. Scheitert sie, entsteht
@@ -1962,9 +1980,28 @@ async function behandeln(req, context, ctx) {
           if (m && typeof m.id === "string" && m.id) await erstleitungRegimeVermerken(store, ziel, m.id, { durch: "Betreiber" });
         vorgangR.beginnen();
         await bestandSchreiben(store, ziel, neuerBestand, { durch: "Betreiber" });
-        return true;
+        return { art: "ok" };
       });
-      if (!angelegt) return antwort({ fehler: "Dieser Raum ist bereits belegt." }, 409);
+      const anlageErg = bestandHatPilotNr(neuerBestand)
+        ? await unterRaumsperre(PILOTNUMMERN_SPERRE, anlageLauf)
+        : await anlageLauf();
+      if (anlageErg.art === "belegt") return antwort({ fehler: "Dieser Raum ist bereits belegt." }, 409);
+      if (anlageErg.art === "pilotNichtPruefbar") {
+        await protokoll("zugaenge", kennung(req, sB), "fehler", "Preisgestaltung: andere Räume für Pilotnummernprüfung nicht lesbar");
+        return antwort({
+          fehler: "Die Pilotnummer lässt sich derzeit nicht raumübergreifend prüfen.",
+          text: "Es wurde nichts angelegt. Bitte später erneut versuchen.",
+          code: "PILOTNUMMERN_NICHT_PRUEFBAR",
+        }, 503);
+      }
+      if (anlageErg.art === "pilotDoppelt") {
+        await protokoll("zugaenge", kennung(req, sB), "abgewiesen", "Preisgestaltung: Pilotnummer raumübergreifend doppelt");
+        return antwort({
+          fehler: "Die Vertragsangaben sind ungültig.",
+          text: `Die Pilotnummer ${anlageErg.nummer} ist bereits vergeben.`,
+          code: PREISGESTALTUNG_UNGUELTIG_CODE,
+        }, 400);
+      }
       await protokoll("zugaenge", kennung(req, sB), "erfolg",
         `Raum ${ziel} eingerichtet (${vorlage || "eigener Inhalt"}, ${neuerBestand.mandanten.length} Betrieb(e))`);
       const angelegtB = { ok: true, bestand: ziel, vorlage: vorlage || null,
@@ -3419,7 +3456,7 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "Die Vertragsangaben sind ungültig.", text: zuSchreiben.verweigert, code: PREISGESTALTUNG_UNGUELTIG_CODE }, 400);
         }
         /* W-C09-UI-2FA: Raumübergreifende Pilotnummern-Eindeutigkeit (fail-closed) bei neuen oder geänderten Pilotnummern. */
-        if (s.rolle === "betreiber" && !loeschweg && pilotNrGeaendert(jetzt ? jetzt.bestand : null, zuSchreiben)) {
+        if (s.rolle === "betreiber" && !teilweg && !loeschweg && pilotNrGeaendert(jetzt ? jetzt.bestand : null, zuSchreiben)) {
           const raeumeP = [{ raum: s.bestand, mandanten: Array.isArray(zuSchreiben.mandanten) ? zuSchreiben.mandanten : [] }];
           try {
             const eintraegeP = await store.list({ prefix: "kern:" });
