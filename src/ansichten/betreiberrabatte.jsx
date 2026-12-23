@@ -6,7 +6,7 @@ import { H1, Btn, Card, CardHead, Leer, Pill, Inp, Sel, Field } from "../ui/baus
 import { eur } from "../lib/format.js";
 import { preisAnteilig } from "../lib/fachlogik.js";
 import { gestaltung } from "../preisgestaltung.js";
-import { AKTUELLE_PREISVERSION } from "../../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, preisversionImMonat } from "../../server/lib/preise.mjs";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 import { PAKET_ANZEIGENAMEN } from "../../server/lib/tarifempfehlung.mjs";
 import {
@@ -85,7 +85,14 @@ function beispielPostenFuerMandant(db, mandant, monat) {
   const sonderpreis = vollstaendig && preisErgebnis && preisErgebnis.gestaltung && preisErgebnis.gestaltung.herkunft === "sonderpreis"
     ? gestaltung(mandant).sonderpreis
     : null;
+  const hatVersion = mandant && typeof mandant === "object"
+    && (Boolean(mandant.preisversion)
+      || (Array.isArray(mandant.preisversionZustimmungen) && mandant.preisversionZustimmungen.length > 0));
+  const versionId = preisErgebnis && preisErgebnis.preisversion
+    ? preisErgebnis.preisversion
+    : (hatVersion && /^\d{4}-(0[1-9]|1[0-2])$/.test(monat) ? preisversionImMonat(mandant, monat) : AKTUELLE_PREISVERSION);
   return {
+    preisversion: versionId,
     posten: vorschauPostenFuerMandant(mandant, monat, preisErgebnis, { sonderpreis }),
     basisKonditionen: preisErgebnis ? basisKonditionenAusPreis(preisErgebnis, monat) : [],
     abgeschlosseneMonate: abgeschlosseneMonateFuerMandant(db && db.rechnungen, mandant && mandant.id),
@@ -357,10 +364,11 @@ export function BetreiberRabatte({ db }) {
     setLaeuft(true);
     try {
       const m = alleMandanten.find((x) => x.id === zielId);
-      const { posten, basisKonditionen, abgeschlosseneMonate } = beispielPostenFuerMandant(db, m, vorschauMonat);
+      const { preisversion, posten, basisKonditionen, abgeschlosseneMonate } = beispielPostenFuerMandant(db, m, vorschauMonat);
       const res = await SP.rabatteVorschau({
         mandantId: zielId,
         abrechnungsMonat: vorschauMonat,
+        ...(preisversion ? { preisversion } : {}),
         posten,
         ...(basisKonditionen.length ? { basisKonditionen } : {}),
         ...(abgeschlosseneMonate.length ? { abgeschlosseneMonate } : {}),

@@ -53,6 +53,7 @@ export function vorschauRumpfFuer(s, m, monat, optionen = {}) {
   return {
     mandantId: m.id,
     abrechnungsMonat: monat,
+    ...(p.preisversion ? { preisversion: p.preisversion } : {}),
     posten,
     basisKonditionen: pilotTarif && posten.length === 0 ? [] : basisKonditionenAusPreis(p, monat),
     abgeschlosseneMonate: abgeschlosseneMonateFuerMandant(s.rechnungen, m.id),

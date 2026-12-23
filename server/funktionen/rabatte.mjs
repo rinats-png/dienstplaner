@@ -36,6 +36,13 @@ import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { qaBetreiberRaum, qaRaumMandanten } from "../lib/qa-raum.mjs";
 import { basisKonditionenValidieren } from "../lib/rabatt-abrechnung.mjs";
+import {
+  istHistorischePreisversion,
+  preisversion,
+  preisversionBekannt,
+  preisversionImMonat,
+  rabattfaehig,
+} from "../lib/preise.mjs";
 
 export const RABATTE_SCHLUESSEL = "rabatte:zustand";
 export const RABATTE_VERSION = 1;
@@ -58,7 +65,44 @@ export const BEGRUENDUNG_MAX = 500;
 export const MANDANT_ID_MAX = 120;
 export const RUMPF_MAX_BYTES = 32 * 1024;
 
-const RABATTFAEHIGE_ARTEN = new Set(["grundtarif", "paket", "planer", "standort"]);
+const HISTORISCHE_RABATTFAEHIGE_ARTEN = new Set(["grundtarif", "paket", "planer", "standort"]);
+const RABATT_ART_ZU_POSTEN_ART = Object.freeze({ grund: "grundtarif" });
+const NIE_RABATTFAEHIGE_ARTEN = new Set([
+  "intelligence",
+  "creditZusatzpaket",
+  "creditNachbuchung",
+  "einrichtung",
+  "migration",
+  "services",
+  "sonderposition",
+]);
+
+/**
+ * Leitet die rabattfähigen Positionsarten versionsabhängig aus `preise.mjs` ab
+ * (`rabatte.gilt` via `rabattfaehig`, Mapping `"grund"` -> `"grundtarif"`).
+ * Ohne bekannte oder übergebene `preisversion` gilt konservativ die historische
+ * Menge (`<= 2026-12-19`), damit Altverträge niemals rückwirkend zusätzlich
+ * rabattiert werden.
+ *
+ * @param {string | null | undefined} versionId
+ * @returns {Set<string>}
+ */
+export function rabattfaehigeArtenFuerPreisversion(versionId) {
+  if (typeof versionId !== "string" || !versionId || !preisversionBekannt(versionId) || istHistorischePreisversion(versionId)) {
+    return HISTORISCHE_RABATTFAEHIGE_ARTEN;
+  }
+  const v = preisversion(versionId);
+  const quelle = Array.isArray(v.rabatte && v.rabatte.gilt) ? v.rabatte.gilt : null;
+  if (!quelle) return HISTORISCHE_RABATTFAEHIGE_ARTEN;
+  const arten = new Set();
+  for (const art of quelle) {
+    if (typeof art !== "string" || !rabattfaehig(v, art)) continue;
+    const postenArt = Object.hasOwn(RABATT_ART_ZU_POSTEN_ART, art) ? RABATT_ART_ZU_POSTEN_ART[art] : art;
+    if (NIE_RABATTFAEHIGE_ARTEN.has(art) || NIE_RABATTFAEHIGE_ARTEN.has(postenArt)) continue;
+    arten.add(postenArt);
+  }
+  return arten.size > 0 ? arten : HISTORISCHE_RABATTFAEHIGE_ARTEN;
+}
 const KUNDEN_LESEROLLEN = new Set(["leitung", "kunde"]);
 const TAG_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MONAT_RE = /^(\d{4})-(\d{2})$/;
@@ -504,6 +548,7 @@ export function rabatteAufPostenAnwenden(posten, aktiveKonditionen, abrechnungsM
   const konditionen = Array.isArray(aktiveKonditionen) ? aktiveKonditionen : [];
   const abgeschlossene = new Set(Array.isArray(optionen.abgeschlosseneMonate) ? optionen.abgeschlosseneMonate : []);
   const istAbgeschlossen = optionen.rechnungAbgeschlossen === true || abgeschlossene.has(abrechnungsMonat);
+  const rabattfaehigeArten = rabattfaehigeArtenFuerPreisversion(optionen.preisversion);
 
   const zeilen = eingabePosten.map((p) => {
     const betragCent = euroZuCent(Number(p && p.betragEuro));
@@ -592,7 +637,7 @@ export function rabatteAufPostenAnwenden(posten, aktiveKonditionen, abrechnungsM
     const fm = aktiveFreimonate[0];
     let fmAbzug = 0;
     for (const z of zeilen) {
-      if (z.abgeschlossen || !RABATTFAEHIGE_ARTEN.has(z.art) || z.inklusiv === true || z.restCent <= 0) continue;
+      if (z.abgeschlossen || !rabattfaehigeArten.has(z.art) || z.inklusiv === true || z.restCent <= 0) continue;
       fmAbzug += z.restCent;
       z.rabattCent += z.restCent;
       z.restCent = 0;
@@ -668,7 +713,7 @@ export function rabatteAufPostenAnwenden(posten, aktiveKonditionen, abrechnungsM
     if (z.abgeschlossen || z.inklusiv === true || z.restCent <= 0) return false;
     if (bereich === "grundtarif") return z.art === "grundtarif";
     if (bereich === "paket") return z.art === "paket";
-    if (bereich === "gesamt") return RABATTFAEHIGE_ARTEN.has(z.art);
+    if (bereich === "gesamt") return rabattfaehigeArten.has(z.art);
     return false;
   };
   const prozentAufBereichAnwenden = (bereich, k, hinweisText) => {
@@ -1032,7 +1077,7 @@ async function sitzungAufloesen(req, store) {
   if (!KUNDEN_LESEROLLEN.has(rolle) || !s.mandantId) {
     return { fehler: antwort({ fehler: "Keine Berechtigung." }, 403) };
   }
-  return { sitzung: s, istBetreiber: false, mandantId: s.mandantId, rolle };
+  return { sitzung: s, istBetreiber: false, mandantId: s.mandantId, rolle, bestand };
 }
 
 const FRISCH = 20 * 60 * 1000;
@@ -1482,10 +1527,25 @@ export async function rabatteBehandeln(req, optionen = {}) {
       const aktive = depot.konditionen.filter((k) => k.mandantId === mandantId && k.status === "aktiv");
       const basisRes = basisKonditionenValidieren(r.daten.basisKonditionen, monat);
       if (!basisRes.ok) return antwort({ fehler: basisRes.fehler }, 422);
+      let effektiveVersion;
+      if (r.daten.preisversion !== undefined && r.daten.preisversion !== null) {
+        if (typeof r.daten.preisversion !== "string" || !preisversionBekannt(r.daten.preisversion)) {
+          return antwort({ fehler: "Unbekannte Preisversion." }, 422);
+        }
+        effektiveVersion = r.daten.preisversion;
+      }
+      const bestandDaten = auth.bestand !== undefined
+        ? auth.bestand
+        : (s.bestand ? ((await bestandLesen(store, s.bestand)) || {}).bestand : null);
+      if (bestandDaten && Array.isArray(bestandDaten.mandanten)) {
+        const mandant = bestandDaten.mandanten.find((m) => m && m.id === mandantId);
+        if (mandant) effektiveVersion = preisversionImMonat(mandant, monat);
+      }
       const posten = Array.isArray(r.daten.posten) ? r.daten.posten : [];
       const ergebnis = rabatteAufPostenAnwenden(posten, [...aktive, ...basisRes.konditionen], monat, {
         abgeschlosseneMonate: Array.isArray(r.daten.abgeschlosseneMonate) ? r.daten.abgeschlosseneMonate : [],
         rechnungAbgeschlossen: r.daten.rechnungAbgeschlossen === true,
+        ...(effektiveVersion ? { preisversion: effektiveVersion } : {}),
       });
       return antwort({ ok: true, mandantId, ...ergebnis }, 200);
     }
