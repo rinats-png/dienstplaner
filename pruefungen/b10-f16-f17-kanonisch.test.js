@@ -52,60 +52,83 @@ const konflikte = (vorgaben, m = M) => vorgabenKonflikte({ ...m, vorgaben });
 const ueber = (satz, m = M) => satzUebersetzen(satz, m, "vg-neu");
 
 describe("F17 vorgabenKonflikte — erweiterte Konfliktpaare", () => {
-  it("verbotenFolge vs. blockregel: direkte Kollision auf Blocktagen", () => {
-    const [k] = konflikte([VF("vf-nn", ["N"], ["Nachtdienst"]), BL("bl-we", [5, 6])]);
-    expect(k).toBeDefined();
-    expect(k.ids).toEqual(["vf-nn", "bl-we"]);
-    expect(k.ursache).toMatch(/Folge|Block/i);
-
-    const [kAbstand2] = konflikte([VF("vf-nn2", ["N"], ["N"], { abstandTage: 2 }), BL("bl-frso", [4, 6])]);
-    expect(kAbstand2?.ids).toEqual(["vf-nn2", "bl-frso"]);
-
-    // Negativfälle: kein Konflikt bei disjunkten Klassen oder anderem Abstand
+  it("Dreiermenge zaehlregel + verbotenFolge + blockregel: nur sicher unerfüllbar", () => {
+    // Optionale Blockklasse ohne Mindestzahl: frei / andere Tage bleiben möglich → kein Konflikt
+    expect(konflikte([VF("vf-nn", ["N"], ["N"]), BL("bl-we", [5, 6])])).toEqual([]);
+    expect(konflikte([Z("z-1", "N", "mindestens", 1), VF("vf-nn", ["N"], ["N"]), BL("bl-we", [5, 6])])).toEqual([]);
     expect(konflikte([VF("vf-nf", ["N"], ["F"]), BL("bl-we", [5, 6])])).toEqual([]);
     expect(konflikte([VF("vf-nn2", ["N"], ["N"], { abstandTage: 2 }), BL("bl-we", [5, 6])])).toEqual([]);
-    // Blockregel über Wochengrenze (Mo=0, So=6) betrifft nicht So→Mo derselben Woche
     expect(konflikte([VF("vf-nn", ["N"], ["N"], { abstandTage: 1 }), BL("bl-mo-so", [0, 6])])).toEqual([]);
+
+    // 35 Tage (5 Wochen), Block [0..4] sperrt mindestens 4×5 = 20 Tage → max 15 N;
+    // verbotenFolge allein erlaubt 18 N (16 <= 18), erst die Dreiermenge ist sicher unerfüllbar
+    const f35 = { art: "rollierend", laenge: 5, einheit: "wochen" };
+    expect(konflikte([Z("z-15", "N", "mindestens", 15, f35), VF("vf-nn", ["N"], ["N"]), BL("bl-wt", [0, 1, 2, 3, 4])])).toEqual([]);
+    const [k] = konflikte([Z("z-16", "N", "mindestens", 16, f35), VF("vf-nn", ["N"], ["Nachtdienst"]), BL("bl-wt", [0, 1, 2, 3, 4])]);
+    expect(k?.ids).toEqual(["z-16", "vf-nn", "bl-wt"]);
+    expect(k?.ursache).toMatch(/Blockregel|verbotene Folge/i);
+
+    // abstand 2 auf 31 Tagen (maxMitAbstand = 16); Block [0,2,3,4,5,6] sperrt mindestens 3×6 = 18 Tage → max 13 N
+    expect(konflikte([Z("z-13", "N", "mindestens", 13), VF("vf-nn2", ["N"], ["N"], { abstandTage: 2 }), BL("bl-6", [0, 2, 3, 4, 5, 6])])).toEqual([]);
+    const [k2] = konflikte([Z("z-14", "N", "mindestens", 14), VF("vf-nn2", ["N"], ["N"], { abstandTage: 2 }), BL("bl-6", [0, 2, 3, 4, 5, 6])]);
+    expect(k2?.ids).toEqual(["z-14", "vf-nn2", "bl-6"]);
   });
 
-  it("verbotenFolge vs. blockregel mit gruppen: Ausweichklasse verhindert Falschmeldung", () => {
+  it("P2-3: blockGruppeMitglieder nimmt die Freiklasse frei aus", () => {
+    const f35 = { art: "rollierend", laenge: 5, einheit: "wochen" };
     expect(konflikte([
+      Z("z-16", "frei", "mindestens", 16, f35),
+      VF("vf-ff", ["frei"], ["frei"]),
+      BL("bl-wt", [0, 1, 2, 3, 4]),
+    ])).toEqual([]);
+    expect(konflikte([VF("vf-ff", ["frei"], ["frei"]), BL("bl-we", [5, 6])])).toEqual([]);
+  });
+
+  it("Dreiermenge mit gruppen: Ausweichklasse verhindert Falschmeldung", () => {
+    const f35 = { art: "rollierend", laenge: 5, einheit: "wochen" };
+    expect(konflikte([
+      Z("z-16", "F", "mindestens", 16, f35),
       VF("vf-ff", ["F"], ["F"]),
-      BL("bl-tag", [5, 6], { gruppen: { F: "tag", S: "tag" } }),
+      BL("bl-tag", [0, 1, 2, 3, 4], { gruppen: { F: "tag", S: "tag" } }),
     ])).toEqual([]);
 
     const [k] = konflikte([
+      Z("z-16", "F", "mindestens", 16, f35),
       VF("vf-fs", ["F", "S"], ["F", "S"]),
-      BL("bl-tag", [5, 6], { gruppen: { F: "tag", S: "tag" } }),
+      BL("bl-tag", [0, 1, 2, 3, 4], { gruppen: { F: "tag", S: "tag" } }),
     ]);
-    expect(k?.ids).toEqual(["vf-fs", "bl-tag"]);
+    expect(k?.ids).toEqual(["z-16", "vf-fs", "bl-tag"]);
 
     // Existiert eine Dienstart namens „tag“, gilt sie als mögliche Ausweichklasse
     const mMitTag = { ...M, dienstarten: [...M.dienstarten, { id: "d-t", kurz: "tag", name: "Tagdienst" }] };
     expect(konflikte([
+      Z("z-16", "F", "mindestens", 16, f35),
       VF("vf-fs", ["F", "S"], ["F", "S"]),
-      BL("bl-tag", [5, 6], { gruppen: { F: "tag", S: "tag" } }),
+      BL("bl-tag", [0, 1, 2, 3, 4], { gruppen: { F: "tag", S: "tag" } }),
     ], mMitTag)).toEqual([]);
   });
 
-  it("hoechstensFolge vs. blockregel: Blocklänge größer als max", () => {
-    const [k1] = konflikte([HF("hf-1", ["N"], 1), BL("bl-we", [5, 6])]);
-    expect(k1?.ids).toEqual(["hf-1", "bl-we"]);
+  it("Dreiermenge zaehlregel + hoechstensFolge + blockregel: nur sicher unerfüllbar", () => {
+    // Optionale Blockklasse ohne Mindestzahl: kein Konflikt
+    expect(konflikte([HF("hf-1", ["N"], 1), BL("bl-we", [5, 6])])).toEqual([]);
 
-    const [k2] = konflikte([HF("hf-2", ["N"], 2), BL("bl-frso", [4, 5, 6])]);
-    expect(k2?.ids).toEqual(["hf-2", "bl-frso"]);
+    // 31 Tage: hoechstensFolge(max: 2) erlaubt allein 21 N; Block [4,5,6] sperrt mindestens 4×3 = 12 Tage → max 19 N
+    expect(konflikte([Z("z-19", "N", "mindestens", 19), HF("hf-2", ["N"], 2), BL("bl-frso", [4, 5, 6])])).toEqual([]);
+    const [k] = konflikte([Z("z-20", "N", "mindestens", 20), HF("hf-2", ["N"], 2), BL("bl-frso", [4, 5, 6])]);
+    expect(k?.ids).toEqual(["z-20", "hf-2", "bl-frso"]);
 
-    // Negativfälle: max >= Blocklänge oder Ausweichklasse in derselben Gruppe
-    expect(konflikte([HF("hf-2", ["N"], 2), BL("bl-we", [5, 6])])).toEqual([]);
+    // Ausweichklasse in derselben Gruppe verhindert Konflikt
     expect(konflikte([
-      HF("hf-1", ["F"], 1),
-      BL("bl-tag", [5, 6], { gruppen: { F: "tag", S: "tag" } }),
+      Z("z-20", "F", "mindestens", 20),
+      HF("hf-2", ["F"], 2),
+      BL("bl-tag", [4, 5, 6], { gruppen: { F: "tag", S: "tag" } }),
     ])).toEqual([]);
     const [kGruppe] = konflikte([
-      HF("hf-1", ["F", "S"], 1),
-      BL("bl-tag", [5, 6], { gruppen: { F: "tag", S: "tag" } }),
+      Z("z-20", "F", "mindestens", 20),
+      HF("hf-2", ["F", "S"], 2),
+      BL("bl-tag", [4, 5, 6], { gruppen: { F: "tag", S: "tag" } }),
     ]);
-    expect(kGruppe?.ids).toEqual(["hf-1", "bl-tag"]);
+    expect(kGruppe?.ids).toEqual(["z-20", "hf-2", "bl-tag"]);
   });
 
   it("verbotenFolge vs. zaehlregel: Obergrenze durch Selbstverbot", () => {
@@ -121,15 +144,17 @@ describe("F17 vorgabenKonflikte — erweiterte Konfliktpaare", () => {
     expect(k2?.ids).toEqual(["z-4", "vf-nn2"]);
   });
 
-  it("verbotenFolge vs. hoechstensFolge und montagFrei: direkte Folgekollision mit Freiklasse", () => {
-    const [kHf1] = konflikte([VF("vf-nfrei", ["N"], ["frei"]), HF("hf-n", ["N"], 2, { danachFrei: 1 })]);
+  it("verbotenFolge vs. hoechstensFolge (nur max === 1) und montagFrei (Abstand 1 und 2)", () => {
+    const [kHf1] = konflikte([VF("vf-nfrei", ["N"], ["frei"]), HF("hf-n", ["N"], 1, { danachFrei: 1 })]);
     expect(kHf1?.ids).toEqual(["vf-nfrei", "hf-n"]);
 
-    const [kHf2] = konflikte([VF("vf-nfrei2", ["N"], ["ruhe"], { abstandTage: 2 }), HF("hf-n", ["N"], 2, { danachFrei: 2, frei: "ruhe" })]);
+    const [kHf2] = konflikte([VF("vf-nfrei2", ["N"], ["ruhe"], { abstandTage: 2 }), HF("hf-n", ["N"], 1, { danachFrei: 2, frei: "ruhe" })]);
     expect(kHf2?.ids).toEqual(["vf-nfrei2", "hf-n"]);
 
-    expect(konflikte([VF("vf-nfrei2", ["N"], ["frei"], { abstandTage: 2 }), HF("hf-n", ["N"], 2, { danachFrei: 1 })])).toEqual([]);
-    expect(konflikte([VF("vf-nfrei", ["N"], ["frei"]), HF("hf-n", ["N"], 2, { danachFrei: 0 })])).toEqual([]);
+    // P1-2: bei max >= 2 ist ein kürzerer Lauf möglich → kein Konflikt
+    expect(konflikte([VF("vf-nfrei", ["N"], ["frei"]), HF("hf-n", ["N"], 2, { danachFrei: 1 })])).toEqual([]);
+    expect(konflikte([VF("vf-nfrei2", ["N"], ["frei"], { abstandTage: 2 }), HF("hf-n", ["N"], 1, { danachFrei: 1 })])).toEqual([]);
+    expect(konflikte([VF("vf-nfrei", ["N"], ["frei"]), HF("hf-n", ["N"], 1, { danachFrei: 0 })])).toEqual([]);
 
     const [kMf1] = konflikte([VF("vf-nfrei", ["N"], ["frei"], { abstandTage: 1 }), MF("mf-n", ["Nachtdienst"])]);
     expect(kMf1?.ids).toEqual(["vf-nfrei", "mf-n"]);
@@ -140,25 +165,31 @@ describe("F17 vorgabenKonflikte — erweiterte Konfliktpaare", () => {
     expect(konflikte([VF("vf-nf", ["N"], ["F"]), MF("mf-n", ["N"])])).toEqual([]);
   });
 
-  it("widersprüchliche doppelte hoechstensFolge- und montagFrei-Parameter", () => {
+  it("widersprüchliche doppelte hoechstensFolge- (gleiches max) und montagFrei-Parameter", () => {
     const [kHf] = konflikte([
       HF("hf-a", ["N"], 2, { danachFrei: 1, frei: "frei" }),
-      HF("hf-b", ["Nachtdienst", "S"], 3, { danachFrei: 2, frei: "ruhe" }),
+      HF("hf-b", ["Nachtdienst", "S"], 2, { danachFrei: 2, frei: "ruhe" }),
     ]);
     expect(kHf?.ids).toEqual(["hf-a", "hf-b"]);
+
+    // P1-1: unterschiedliches max (z. B. 3 vs. 5) wird nicht gemeldet
+    expect(konflikte([
+      HF("hf-a", ["N"], 3, { danachFrei: 1, frei: "frei" }),
+      HF("hf-b", ["N"], 5, { danachFrei: 1, frei: "urlaub" }),
+    ])).toEqual([]);
 
     // Kein Konflikt bei gleichem frei, danachFrei 0, disjunkten Klassen oder wenn frei Teil der anderen Klassen ist
     expect(konflikte([
       HF("hf-a", ["N"], 2, { danachFrei: 1, frei: "frei" }),
-      HF("hf-b", ["N"], 3, { danachFrei: 2, frei: "frei" }),
+      HF("hf-b", ["N"], 2, { danachFrei: 2, frei: "frei" }),
     ])).toEqual([]);
     expect(konflikte([
       HF("hf-a", ["N"], 2, { danachFrei: 0, frei: "frei" }),
-      HF("hf-b", ["N"], 3, { danachFrei: 1, frei: "ruhe" }),
+      HF("hf-b", ["N"], 2, { danachFrei: 1, frei: "ruhe" }),
     ])).toEqual([]);
     expect(konflikte([
       HF("hf-a", ["N"], 2, { danachFrei: 1, frei: "F" }),
-      HF("hf-b", ["N", "F"], 3, { danachFrei: 1, frei: "ruhe" }),
+      HF("hf-b", ["N", "F"], 2, { danachFrei: 1, frei: "ruhe" }),
     ])).toEqual([]);
 
     const [kMf] = konflikte([
@@ -169,14 +200,36 @@ describe("F17 vorgabenKonflikte — erweiterte Konfliktpaare", () => {
     expect(konflikte([MF("mf-a", ["N"], { frei: "frei" }), MF("mf-b", ["N"], { frei: "frei" })])).toEqual([]);
     expect(konflikte([MF("mf-a", ["N"], { frei: "frei" }), MF("mf-b", ["F"], { frei: "ruhe" })])).toEqual([]);
 
+    // P1-1: montagFrei vs. hoechstensFolge nur bei max === 1
     const [kKreuz] = konflikte([
-      HF("hf-a", ["N"], 2, { danachFrei: 1, frei: "ruhe" }),
+      HF("hf-a", ["N"], 1, { danachFrei: 1, frei: "ruhe" }),
       MF("mf-b", ["N"], { frei: "frei" }),
     ]);
     expect(kKreuz?.ids).toEqual(["hf-a", "mf-b"]);
     expect(konflikte([
-      HF("hf-a", ["N"], 2, { danachFrei: 1, frei: "frei" }),
+      HF("hf-a", ["N"], 2, { danachFrei: 1, frei: "ruhe" }),
       MF("mf-b", ["N"], { frei: "frei" }),
+    ])).toEqual([]);
+    expect(konflikte([
+      HF("hf-a", ["N"], 1, { danachFrei: 1, frei: "frei" }),
+      MF("mf-b", ["N"], { frei: "frei" }),
+    ])).toEqual([]);
+  });
+
+  it("P2-5: nicht-numerische abstandTage/danachFrei/wochentage werden strikt ignoriert", () => {
+    expect(konflikte([
+      Z("z-17", "N", "mindestens", 17),
+      VF("vf-str", ["N"], ["N"], { abstandTage: "1" }),
+      VF("vf-null", ["N"], ["N"], { abstandTage: null }),
+    ])).toEqual([]);
+    expect(konflikte([
+      HF("hf-a", ["N"], 2, { danachFrei: "1", frei: "frei" }),
+      HF("hf-b", ["N"], 2, { danachFrei: true, frei: "ruhe" }),
+    ])).toEqual([]);
+    expect(konflikte([
+      Z("z-20", "N", "mindestens", 20),
+      HF("hf-2", ["N"], 2),
+      BL("bl-bad", ["4", 5, 6]),
     ])).toEqual([]);
   });
 
@@ -242,6 +295,15 @@ describe("F16 regel-satz — verschleierte Merkmalssonden und Negativtests", () 
     ["G r i p p e nach Nachtdienst kein Frühdienst", "G r i p p e"],
     ["c-o-v-i-d höchstens 2 Nachtdienste im Monat", "c-o-v-i-d"],
     ["K\u202Fr\u202Fa\u202Fn\u202Fk nach Nachtdienst kein Frühdienst", "K\u202Fr\u202Fa\u202Fn\u202Fk"],
+    // P2-7: unbekannte kyrillische/griechische Buchstaben fail-closed ablehnen
+    ["г nach Nachtdienst kein Frühdienst", "г"],
+    ["п nach Nachtdienst kein Frühdienst", "п"],
+    ["η nach Nachtdienst kein Frühdienst", "η"],
+    ["Η Β Ζ nach Nachtdienst kein Frühdienst", "Η Β Ζ"],
+    ["ё й ї nach Nachtdienst kein Frühdienst", "ё й ї"],
+    // P2-8: Allowlist darf niemals Freitext-„krank“ freigeben
+    ["Mitarbeiter krank im Krankenhaus", "krank"],
+    ["Krankenhauskrank nach Nachtdienst kein Frühdienst", "Krankenhauskrank"],
   ])("lehnt verschleierte Sonde ab: %s", (satz, sonde) => {
     const r = ueber(satz);
     expect(r.status, JSON.stringify(r)).toBe("abgelehnt");
@@ -275,6 +337,16 @@ describe("F16 regel-satz — verschleierte Merkmalssonden und Negativtests", () 
       "Nach A-Dienst kein U-Dienst",
       "Lehre hat Vorrang vor Schaukasten",
       "Nach einem A und B zusammen",
+      // P2-6: „u.“ in „Gruppe A u. Gruppe B“ darf nicht zu „au“ zusammengezogen werden
+      "Gruppe A u. Gruppe B",
+      // P2-8: sichere Einrichtungs-/Berufsbezeichnungen (ganze Wörter) bleiben erlaubt
+      "Krankenhaus",
+      "Krankenpflege",
+      "Krankenpfleger",
+      "Psychiatrie",
+      "Physiotherapie",
+      "interdisziplinär",
+      "Infektionsstation",
     ]) {
       expect(ueber(satz).status, satz).not.toBe("abgelehnt");
     }
@@ -412,15 +484,15 @@ describe("vorgaben-hilfen.jsx — Render-Check mit F16/F17", () => {
 
   it("RegelKonflikte rendert neue Konfliktpaare und bleibt leer ohne Konflikt", () => {
     const mitKonflikt = renderToStaticMarkup(h(RegelKonflikte, {
-      sitz: sitz("planer", ki("F17"), [VF("vf-nn", ["N"], ["N"]), BL("bl-we", [5, 6])]),
+      sitz: sitz("planer", ki("F17"), [VF("vf-nfrei", ["N"], ["frei"]), MF("mf-n", ["N"])]),
     }));
     expect(mitKonflikt).toContain('role="alert"');
     expect(mitKonflikt).toContain('data-funktion="F17"');
-    expect(mitKonflikt).toContain("vf-nn");
-    expect(mitKonflikt).toContain("bl-we");
+    expect(mitKonflikt).toContain("vf-nfrei");
+    expect(mitKonflikt).toContain("mf-n");
 
     const ohneKonflikt = renderToStaticMarkup(h(RegelKonflikte, {
-      sitz: sitz("leitung", ki("F17"), [VF("vf-nf", ["N"], ["F"]), BL("bl-we", [5, 6])]),
+      sitz: sitz("leitung", ki("F17"), [VF("vf-nn", ["N"], ["N"]), BL("bl-we", [5, 6])]),
     }));
     expect(ohneKonflikt).toBe("");
   });
