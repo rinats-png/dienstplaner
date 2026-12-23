@@ -650,11 +650,14 @@ for (const profil of PROFILE) {
       }
       await pruefeKeinUeberlauf(page, `P0-B-Vergleich-${profil.id}`);
 
-      // Nicht-abbildbare Modelle (z. B. geteilter-dienst-flex) zeigen Hinweis und deaktivierten Aktionsknopf
+      // Nicht-abbildbare Modelle (z. B. geteilter-dienst-flex) zeigen Hinweis und direkten Sprung zu Dienstarten (W-OP-52)
       const unabbildbarKarte = vergleichBereich.locator(".p0-karte").filter({ hasText: "Geteilter Dienst (Mischmodell)" }).first();
       await expect(unabbildbarKarte).toBeVisible();
       await expect(unabbildbarKarte).toContainText("Übernahme derzeit nicht direkt möglich");
-      await expect(unabbildbarKarte.getByRole("button", { name: "Auswirkung prüfen" })).toBeDisabled();
+      await expect(unabbildbarKarte.getByRole("button", { name: "Auswirkung prüfen" })).toHaveCount(0);
+      const dienstartenBtn = unabbildbarKarte.getByRole("button", { name: "Dienstarten öffnen" });
+      await expect(dienstartenBtn).toBeVisible();
+      await expect(dienstartenBtn).toBeEnabled();
 
       // Auswirkung prüfen auf der ersten Karte mit real gemessener Simulation (nicht „bestand“, nicht „offen“)
       const bewertbareKarte = vergleichBereich.locator(".p0-karte").filter({ hasText: "● stabil" }).first();

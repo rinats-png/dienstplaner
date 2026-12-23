@@ -71,11 +71,12 @@ describe("36 Abrechnungsdaten: Zuschlagsregeln", () => {
     expect(text(html)).toContain("Regeln bearbeiten");
     const ma = renderToStaticMarkup(h(Abrechnungsdaten, { sitz: sitzVon(m, "mitarbeiter"), ym: "2026-11", akt }));
     expect(text(ma)).not.toContain("Regeln bearbeiten");
-    /* Die Felder bleiben dieselben Aufrufe. */
+    /* Die Felder bleiben dieselben Aufrufe (W-OP-44 / B-09 P1-1: leeres Prozentfeld schreibt null statt Number("") === 0). */
     const q = lies("src/ansichten/abrechnungsdaten.jsx");
-    for (const f of ['"aktiv", e.target.checked', '"name", e.target.value', '"art", e.target.value', '"prozent", Number(e.target.value)']) {
+    for (const f of ['"aktiv", e.target.checked', '"name", e.target.value', '"art", e.target.value']) {
       expect(q).toContain(`akt.setzeZuschlag(z.id, ${f})`);
     }
+    expect(q).toContain('if (roh === "") akt.setzeZuschlag(z.id, "prozent", null); else if (Number.isFinite(Number(roh))) akt.setzeZuschlag(z.id, "prozent", Number(roh));');
   });
 });
 

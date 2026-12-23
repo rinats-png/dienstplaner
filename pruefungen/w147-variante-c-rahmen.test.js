@@ -18,6 +18,8 @@
       Nachtrag W149: Referenz neu geschrieben. Geändert hat sich genau eine Prüfsumme, die Antwort der Löschlauf-Vorschau
       in „loeschrolle“ (sie sagt jetzt „Nicht ausführbar“, lib/loeschlauf.mjs). Alle Dateien, alle Status und die
       Bestätigung (403) sind unverändert.
+      Nachtrag W-OP-55 (23.12.2026): Referenz neu geschrieben. Geändert hat sich genau eine Prüfsumme, der Vorschautext
+      von POST /api/loeschlauf LT in „loeschrolle“ (S3 faellig: true in loeschlauf-sperre.mjs); alle übrigen Status/Dateien unverändert.
       Nachtrag 5B (Betreiberentscheidung 13.12., Rechenstand 5): Referenz neu geschrieben. Geändert hat sich nur die Folge
       „monatsabschluss“: die Antwort von POST /api/monatsabschluss und die Dateien, die den Freeze tragen (Scherbe 2026-10,
       Kern, Stände 2–4) — rv 5 und die Herkunft der Zuschläge (zh). Alle Status und alle übrigen Folgen sind unverändert.

@@ -370,7 +370,7 @@ export function Datenschutz({ sitz, akt }) {
         und alle drei sind hier nachrechenbar, bevor etwas geschieht. Was hier steht, ist nachgerechnet — die Vorschau
         benutzt denselben Code wie die Ausführung.
       </p>
-      {darf(sitz, "org.edit") && !sitz?.demo && !sitz?.nurSicherung && !sitz?.intelligence && !sitz?.platzhalter && !nurPruefzugang(sitz) && sitz?.rolle !== "betreiber" && <Supportzugriff />}
+      {darf(sitz, "org.edit") && !sitz?.demo && !sitz?.nurSicherung && !sitz?.intelligence && !sitz?.platzhalter && !nurPruefzugang(sitz) && sitz?.rolle !== "betreiber" && <Supportzugriff eingebettet />}
 
       {rueckfrage && (
         <Fenster titel={rueckfrage.titel} breit={520} onClose={() => schliesseRueckfrage(false)}>

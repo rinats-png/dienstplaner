@@ -42,27 +42,6 @@ const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligenc
 /** Darf F18 in diesem Betrieb jetzt antworten (Notschalter, Steuerung des Betriebs)? */
 const betriebFrei = (s, mandant) => !!mandant && !kiNotschalterGreift(s.bestand, mandant.id) && kiBetriebsEntscheidung(mandant.einstellungen, "F18") === "OK";
 
-/** Frische Prüfung von Killswitch, Raumtor, streng gelesenem Bestand, wirksamer Rolle und Betriebsfreigabe (fail-closed). */
-async function frischFrei(s, an) {
-  if (an !== true || !gutachtenSchalterAn()) return { ok: false, status: 404, daten: { fehler: "Gibt es nicht." } };
-  try {
-    const tor = await sitzungsRaumTor(store(), s);
-    if (tor) return { ok: false, response: tor };
-  } catch {
-    return { ok: false, status: 503, daten: { fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." } };
-  }
-  let neu = null;
-  try { neu = await bestandLesenStreng(store(), s.bestand); } catch (e) {
-    if (voruebergehend(e)) return { ok: false, status: 503, daten: { fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." } };
-    return { ok: false, status: 500, daten: { fehler: "Serverfehler", text: "Das hat nicht geklappt. Versuch es noch einmal." } };
-  }
-  if (!neu) return { ok: false, status: 404, daten: { fehler: "Gibt es nicht." } };
-  const rolleWirksam = wirksameRolle(s, neu.bestand);
-  if (!PLANUNG.has(rolleWirksam)) return { ok: false, status: 403, daten: { fehler: "Keine Berechtigung." } };
-  if (!betriebFrei(s, eigenerMandant(neu.bestand, s))) return { ok: false, status: 404, daten: { fehler: "Gibt es nicht." } };
-  return { ok: true, bestand: neu.bestand, rolleWirksam };
-}
-
 /** Fehlercode des Kerns → Antwort. Nie ein Text aus dem Kern (er könnte Daten nennen). */
 function kernFehler(e) {
   const c = e && typeof e.code === "string" ? e.code : "";
@@ -161,3 +140,24 @@ export const config = {
   aktiv: () => GUTACHTEN_AN === true && gutachtenSchalterAn(),
   lesegrenze: true,
 };
+
+/** Frische Prüfung von Killswitch, Raumtor, streng gelesenem Bestand, wirksamer Rolle und Betriebsfreigabe (fail-closed). */
+async function frischFrei(s, an) {
+  if (an !== true || !gutachtenSchalterAn()) return { ok: false, status: 404, daten: { fehler: "Gibt es nicht." } };
+  try {
+    const tor = await sitzungsRaumTor(store(), s);
+    if (tor) return { ok: false, response: tor };
+  } catch {
+    return { ok: false, status: 503, daten: { fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." } };
+  }
+  let neu = null;
+  try { neu = await bestandLesenStreng(store(), s.bestand); } catch (e) {
+    if (voruebergehend(e)) return { ok: false, status: 503, daten: { fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." } };
+    return { ok: false, status: 500, daten: { fehler: "Serverfehler", text: "Das hat nicht geklappt. Versuch es noch einmal." } };
+  }
+  if (!neu) return { ok: false, status: 404, daten: { fehler: "Gibt es nicht." } };
+  const rolleWirksam = wirksameRolle(s, neu.bestand);
+  if (!PLANUNG.has(rolleWirksam)) return { ok: false, status: 403, daten: { fehler: "Keine Berechtigung." } };
+  if (!betriebFrei(s, eigenerMandant(neu.bestand, s))) return { ok: false, status: 404, daten: { fehler: "Gibt es nicht." } };
+  return { ok: true, bestand: neu.bestand, rolleWirksam };
+}

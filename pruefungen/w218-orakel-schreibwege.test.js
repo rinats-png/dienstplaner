@@ -14,6 +14,8 @@
    orakel-nebenspuren-2026-12-07.json; neu nur mit W228_BASIS=1 (die W218-Basis bleibt dabei unberührt).
    Neue Basis: W218_BASIS=1 npx vitest run pruefungen/w218-orakel-schreibwege.test.js (schreibt nur diese eine Datei).
    Eine Abweichung ist ein Befund, keine Basis zum Nachziehen. Nur synthetische Daten.
+   Nachtrag W-OP-48 (23.12.2026): orakel-nebenspuren-2026-12-07.json um genau die 2 beabsichtigten
+   tarif-shadow-Protokollzeilen (S4 abschluss/abschliessen, S6 abschluss/lohnexport) ergänzt; orakel-schreibwege unverändert.
    ========================================================================== */
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";

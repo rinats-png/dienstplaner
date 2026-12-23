@@ -194,7 +194,11 @@ describe("FB5-19: vorzeitiger Art.-17-Weg respektiert LOESCHWIRKUNG_FREIGEGEBEN=
         { id: "b1", vorname: "Berta", nachname: "Rat", rolle: "betriebsrat", bereich: "ALLE" },
       ],
     });
-    const leitung = klartext(renderToStaticMarkup(h(Datenschutz, { sitz: sitzVon(m), akt: aktLeer })));
+    const leitungHtml = renderToStaticMarkup(h(Datenschutz, { sitz: sitzVon(m), akt: aktLeer }));
+    /* Die Seiten-h1 liefert App.jsx; Datenschutz samt eingebettetem Supportzugriff darf keine eigene h1 erzeugen. */
+    expect((leitungHtml.match(/<h1\b/gi) || []).length, "keine zusätzliche h1 in Datenschutz").toBe(0);
+    expect(leitungHtml).toContain("<h2");
+    const leitung = klartext(leitungHtml);
     expect(leitung).toContain("Support-Lesezugriff");
 
     const demo = klartext(renderToStaticMarkup(h(Datenschutz, { sitz: { ...sitzVon(m), demo: true }, akt: aktLeer })));

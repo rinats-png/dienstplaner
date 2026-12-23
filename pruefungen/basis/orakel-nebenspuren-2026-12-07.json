@@ -1001,6 +1001,20 @@
       "verfahren": "POST",
       "herkunft": "89e849f35fbb4a91"
      }
+    },
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "tarif-shadow",
+      "ausgang": "waere-blockiert",
+      "zusatz": "Tarifzugriff S4 (TARIF_FUNKTION_NICHT_ENTHALTEN) [shadow]",
+      "rolle": "leitung",
+      "weg": "/api/monatsabschluss",
+      "verfahren": "POST"
+     }
     }
    ],
    "stand": {
@@ -1141,6 +1155,20 @@
       "mandantId": "m1",
       "verfahren": "POST",
       "herkunft": "17b1fb6a0ebfce9c"
+     }
+    },
+    {
+     "wo": "2026-11-05/schreiben",
+     "art": "neu",
+     "zeile": {
+      "zeit": "2026-11-05T09:00:00.000Z",
+      "art": "schreiben",
+      "kennung": "tarif-shadow",
+      "ausgang": "waere-blockiert",
+      "zusatz": "Tarifzugriff S6 (TARIF_FUNKTION_NICHT_ENTHALTEN) [shadow]",
+      "rolle": "leitung",
+      "weg": "/api/monatsabschluss",
+      "verfahren": "POST"
      }
     }
    ],

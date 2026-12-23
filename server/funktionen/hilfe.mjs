@@ -89,14 +89,14 @@ export default async (req) => {
       return antwort({ fehler: "Ungültig.", text: "Bitte nur eine Frage senden." }, 400);
 
     const mandantH = bestand ? eigenerMandant(bestand, s) : null;
-    let gatewayH = notschalter(bestand) ? null : hilfeGateway();
     let tarifH = null;
-    if (modus === "an" && gatewayH && mandantH) {
+    if (modus === "an" && !notschalter(bestand) && hilfeGateway() && mandantH) {
       tarifH = await tarifZugriffPruefen({ store: store(), s: { ...s, rolle: rolleWirksam }, betrieb: mandantH, funktionsNr: "R16", pfad, art: "lesen", k: kennungPerson(s) });
-      if (tarifH.blockiert) gatewayH = null;
     }
-    const r = await hilfeBeantworten({ rolle: rolleWirksam, frage: rumpf.frage, modus,
-      gateway: gatewayH, sitzung: { ...s, rolle: rolleWirksam } });
+    const r = tarifH && tarifH.blockiert
+      ? await hilfeBeantworten({ rolle: rolleWirksam, frage: rumpf.frage, modus, gateway: null, sitzung: { ...s, rolle: rolleWirksam } })
+      : await hilfeBeantworten({ rolle: rolleWirksam, frage: rumpf.frage, modus,
+        gateway: notschalter(bestand) ? null : hilfeGateway(), sitzung: { ...s, rolle: rolleWirksam } });
     if (!r.ok) return mitTarifHinweis(antwort({ fehler: "Ungültig.", code: r.code, text: r.text }, 400), tarifH);
     return mitTarifHinweis(antwort(r), tarifH);
   } catch (e) {
