@@ -481,11 +481,17 @@ export function ZahlungsstatusKarte({
                       const ab = abgleich.nachZahlungId.get(r.id);
                       return <Pill size="sm" tone={ABGLEICH_TON[ab.zustand] || "neutral"}>{ABGLEICH_LABEL[ab.zustand] || ab.zustand}</Pill>;
                     })()}
-                    <span className="c15-zahl-titel">{r.rechnungsNummer} · {r.mandantName || r.mandantId}</span>
+                    <span className="c15-zahl-titel">{[r.rechnungsNummer, r.mandantName || r.mandantId].filter(Boolean).join(" · ")}</span>
                   </div>
                   <span className="c15-zahl-meta">
-                    Monat {r.abrechnungsMonat} · Datum {r.datum} · Fällig {r.faelligAm} · USt. {r.steuersatz} % · Weg: {r.anbieter}
-                    {r.preisversion ? ` · PV ${r.preisversion}` : ""}
+                    {[
+                      (r.abrechnungsMonat || r.monat) ? `Monat ${r.abrechnungsMonat || r.monat}` : "",
+                      r.datum ? `Datum ${r.datum}` : "",
+                      r.faelligAm ? `Fällig ${r.faelligAm}` : "",
+                      r.steuersatz != null && r.steuersatz !== "" ? `USt. ${r.steuersatz} %` : "",
+                      r.anbieter ? `Weg: ${r.anbieter}` : "",
+                      r.preisversion ? `PV ${r.preisversion}` : "",
+                    ].filter(Boolean).join(" · ")}
                   </span>
                   {rl && (
                     <div role="alert" className="c15-zahl-warnung">

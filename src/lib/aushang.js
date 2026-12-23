@@ -2,7 +2,7 @@
    src/app/aktionen/assistenz.js ausgelagert, Text und Verhalten unveraendert.
    Alle Bestandswerte gehen nur maskiert (h) bzw. ueber farbeSicher ins HTML. */
 import { dim_, dow, pad } from "../regelwerk.js";
-import { MON, DOW } from "./datum.js";
+import { MON, DOW, zeitpunktText } from "./datum.js";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { landFuerEinheit, einheitDienst, abweichendVomBetriebsmodell } from "../../server/lib/fachpruefung.mjs";
 import { schichtmodellHinweis } from "./schichtmodell-schalter.js";
@@ -43,6 +43,7 @@ export function aushangHtml({ m, e, ym2, einheitId, fg }) {
   const hinweis = schichtmodellHinweis(abweichendVomBetriebsmodell(m, einheitId, zellen.filter(Boolean)));
   /* Daten aus dem Bestand nur maskiert ins HTML (SI-03): Betriebs-,
      Einheiten- und Dienstartnamen sind Freitext anderer Rollen. */
+  const fgZeit = fg ? zeitpunktText(fg.zeit) : "";
   const html = `<!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${DRUCK_CSP}">
 <title>Dienstplan ${MON[mo - 1]} ${y}</title><style>
@@ -67,7 +68,7 @@ td{border:1px solid #d7cdc0;background:#ffffff;height:74px;vertical-align:top;pa
 <div class="kopf"><div><div class="marke-zeile">${crystalLogoImg(22)}<div class="rub">${h(m.name)}</div></div>
 <h1>${e ? h(e.name) : ""} — <b>${MON[mo - 1]} ${y}</b></h1></div>
 <div style="text-align:right"><div class="rub">${fg ? `Freigegeben · Stand ${h(fg.stand)}` : "Entwurf"}</div>
-<div style="font-size:8pt;color:#625950;margin-top:3px">${fg ? h(fg.zeit) : `erstellt ${new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" })}`}</div></div></div>
+<div style="font-size:8pt;color:#625950;margin-top:3px">${fg ? h(fgZeit !== "–" ? fgZeit : fg.zeit) : `erstellt ${new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" })}`}</div></div></div>
 ${hinweis ? `<div class="hinweis" style="font-size:9pt;color:#625950;margin:-6px 0 10px">${h(hinweis)}</div>\n` : ""}<table><thead><tr>${DOW.map((d) => `<th>${d}</th>`).join("")}</tr></thead><tbody>
 ${woch.map((w) => `<tr>${w.map((d) => {
   if (!d) return '<td style="border:none"></td>';

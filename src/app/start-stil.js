@@ -144,7 +144,7 @@ html[data-v4-app] .seg-umbruch .seg button{white-space:normal; overflow-wrap:any
 .st-intelligence .st-ava{margin-left:0; flex:none; background:var(--st-still); color:var(--st-text); box-shadow:none;}
 /* Betrieb (Referenz 37, src/komponenten/betrieb-ueberblick.jsx): links dunkle Betriebskarte und Einheiten, rechts Tarifwerk. */
 .bt-raster{display:grid; grid-template-columns:minmax(0,560px) minmax(0,1fr); gap:16px; align-items:start; margin-bottom:28px;}
-@media (max-width: 1024px){ .bt-raster{grid-template-columns:minmax(0,1fr);} }
+@media (max-width: 1200px){ .bt-raster{grid-template-columns:minmax(0,1fr);} }
 .bt-links{display:flex; flex-direction:column; gap:16px; min-width:0;}
 .bt-held{grid-column:auto; grid-row:auto;}
 .bt-held .st-kk b{display:block; font-size:16px; font-weight:600;}
@@ -155,6 +155,7 @@ html[data-v4-app] .seg-umbruch .seg button{white-space:normal; overflow-wrap:any
   box-shadow:var(--schatten); color:var(--st-text);}
 .bt-einheit b{display:block; font-weight:600;} .bt-einheit small{display:block; color:var(--st-dim); font-size:13px; margin-top:1px;}
 .bt-rechts{min-width:0;}
+.bt-rechts .tarif-zeile > div:first-child{min-width:0 !important;}
 .st-chip.gruen{background:var(--v4-ok-light, var(--c-ok-light)); color:var(--v4-ok, var(--c-ok));}
 .st-chip.violett{background:var(--v4-nacht-flaeche, var(--st-still)); color:var(--v4-nacht, var(--c-violet));}
 /* Monatsknopf im Seitenkopf (Referenz 34, src/komponenten/monatsknopf.jsx) */
@@ -575,4 +576,16 @@ button.th-k{cursor:pointer;}
 /* Telefon: Zahl ungelesener Mitteilungen am Reiter „Mehr“ (statt Postknopf in einer Kopfleiste, Referenz 43–46). */
 .m-tabs button{position:relative;}
 .m-tabs .m-zahl{top:4px; right:calc(50% - 26px);}
+
+/* CR425-LANDSCAPE-POLISH (P1-8.5): Beim Drucken keine abgeschnittenen Scrollcontainer. */
+@media print{
+  .scrollbereich,
+  .mp-kompakt .c15-plan > .karte .scrollbereich,
+  .ep-kompakt .scrollbereich,
+  .ja-kompakt [data-jahresuebersicht] .scrollbereich,
+  :is(.sp-kompakt, .ug-kompakt, .bb-kompakt, .nw-kompakt, .ps-kompakt) .scrollbereich,
+  :is(.lz-kompakt, .pr-kompakt) .scrollbereich{
+    max-height:none !important; height:auto !important; overflow:visible !important;
+  }
+}
 `;

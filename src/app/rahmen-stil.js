@@ -498,12 +498,13 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
   .kopfleiste .kopf-menue, .kopfleiste .ikn, .kopfleiste .suchknopf, .kopfleiste .avatarknopf{min-height:40px; min-width:40px;}
   html[data-v4-app] .unterleiste{height:auto; min-height:40px; padding-block:2px; overflow:hidden;}
   html[data-v4-app] .unterleiste nav{flex-wrap:nowrap !important; overflow-x:auto !important; overflow-y:hidden; gap:4px; align-items:center;
-    padding:2px max(28px, env(safe-area-inset-right)) 2px max(10px, env(safe-area-inset-left));
+    padding:2px max(34px, env(safe-area-inset-right)) 2px max(24px, env(safe-area-inset-left));
+    scroll-padding-inline:28px 36px;
     -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; scrollbar-width:none;
-    -webkit-mask-image:linear-gradient(90deg, var(--v4-text) calc(100% - 28px), transparent);
-    mask-image:linear-gradient(90deg, var(--v4-text) calc(100% - 28px), transparent);}
+    -webkit-mask-image:linear-gradient(90deg, transparent, var(--v4-text) 24px, var(--v4-text) calc(100% - 32px), transparent);
+    mask-image:linear-gradient(90deg, transparent, var(--v4-text) 24px, var(--v4-text) calc(100% - 32px), transparent);}
   html[data-v4-app] .unterleiste nav::-webkit-scrollbar{display:none;}
-  html[data-v4-app] .unterleiste .utab{height:34px; min-height:34px; padding:0 12px; font-size:12.5px; flex:0 0 auto; white-space:nowrap;
+  html[data-v4-app] .unterleiste .utab{height:34px; min-height:34px; padding:0 10px; font-size:12.5px; flex:0 0 auto; white-space:nowrap;
     border-radius:var(--v4-r-pille); border-bottom:0;}
   html[data-v4-app] .unterleiste .utab.on{border-bottom:0;}
   .seitenleiste .marke{padding:10px 16px 8px;}
@@ -545,6 +546,13 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
   main.bereich > [role="status"], main.bereich > [role="alert"]{scroll-margin-top:calc(96px + env(safe-area-inset-top));}
   html[data-v4-app]:has(.kopfblock){scroll-padding-top:calc(112px + env(safe-area-inset-top));}
   :root[data-v4-app] main.bereich > :is([role="status"], [role="alert"], section, h2, h3){scroll-margin-top:calc(112px + env(safe-area-inset-top));}
+  :root[data-v4-app] main.bereich :is([role="status"], [role="alert"], section, h2, h3, [data-vermerk], [data-befund], .karte > div, .karte > div > div){scroll-margin-top:calc(112px + env(safe-area-inset-top));}
+}
+@media (max-width: 1199px), (max-height: 500px) and (orientation: landscape){
+  .sw-root:has(.lesefenster-stand) > div.nur-breit:first-child,
+  .sw-root:has(> div.nur-breit:first-child + div > .pulsiert) > div.nur-breit:first-child{
+    width:64px !important; border-right:1px solid var(--v4-line-soft);
+  }
 }
 @media (max-width: 1024px) and (max-height: 500px) and (orientation: landscape){
   .tourleiste{bottom:calc(60px + env(safe-area-inset-bottom)) !important;}

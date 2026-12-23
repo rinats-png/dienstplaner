@@ -3,6 +3,7 @@
    Namen werden erst hier aus dem Bestand aufgeloest. */
 import { planungsreife } from "../engine/planungsreife.js";
 import { C } from "../farben.js";
+import { Icon } from "../gestalt/icons.jsx";
 import { Btn } from "../ui/bausteine.jsx";
 import { darf } from "../lib/berechtigung.js";
 import { reifePunkteFuerAnzeige, reifeUrteilMitKonfig, sprungAusfuehren } from "../lib/planungsreife-konfig.js";
@@ -19,9 +20,9 @@ export function reifeFuerMonat(m, ym, heute) {
 }
 
 const URTEIL = {
-  nicht_bereit: { text: "nicht bereit", zeichen: "▲", farbe: () => C.danger },
-  bereit_mit_hinweisen: { text: "bereit, mit Hinweisen", zeichen: "◆", farbe: () => C.warn },
-  bereit: { text: "bereit", zeichen: "●", farbe: () => C.ok },
+  nicht_bereit: { text: "nicht bereit", icon: "warnung", farbe: () => C.danger },
+  bereit_mit_hinweisen: { text: "bereit, mit Hinweisen", icon: "info", farbe: () => C.warn },
+  bereit: { text: "bereit", icon: "kreis-haken", farbe: () => C.ok },
 };
 
 const MAX_NAMEN = 8;
@@ -40,7 +41,7 @@ export function Planungsreife({ m, ym, heute, gehZu, sitz }) {
   return (
     <div role="region" aria-label="Planungsreife" style={{ border: `1px solid ${C.lineSoft}`, borderRadius: "var(--v4-r-mittel)", padding: "12px 14px", display: "grid", gap: 8 }}>
       <div style={{ fontSize: 14 }}>
-        <b>Planungsreife</b>{": "}<span style={{ color: u.farbe(), fontWeight: 700 }}><span aria-hidden="true">{u.zeichen} </span>{u.text}</span>
+        <b>Planungsreife</b>{": "}<span style={{ color: u.farbe(), fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 4 }}><Icon n={u.icon} size={15} />{u.text}</span>
       </div>
       {anzeige.eintraege.length > 0 && (
         <ul className="p0-reife-liste" aria-label="Offene Punkte der Planungsreife">
