@@ -106,7 +106,7 @@ describe("1. Titelzeilen vor versetzter Kopfzeile (kopf.zeile > 0, kopfSuche: 10
     expect(JSON.stringify(r)).not.toMatch(/Erika|Musterfrau|Station|Nord|4711|Krankmeldung|Weber|Hans|Schmidt|01\.02\.1990|Vertretung|privat|Notiz|geheim|04\.11\.2026/i);
   });
 
-  it("erkennt eine Kopfzeile exakt an der Grenze kopfSuche (Index 9) und ignoriert sie ab Index 10 komplett", () => {
+  it("verarbeitet die Kopfzeile bei kopfSuche (Index 9) und laesst sie ab Index 10 unberuecksichtigt", () => {
     const titel = Array.from({ length: F7A_MASKIERUNG_GRENZEN.kopfSuche - 1 }, (_, i) => [
       `Titelzeile ${i + 1} Klara Klarname`,
       "Personalnummer 998877",
