@@ -16,6 +16,8 @@ import { FristReihe, FristKachel, LoeschlaufRing } from "../komponenten/uebersic
 import { ModulBerichtigung } from "../komponenten/modul-berichtigung.jsx";
 import { LoeschKategorien, LoeschProtokoll, PlanhistorieVerwaltung, WAHL_KATEGORIEN } from "../komponenten/datenschutz-zusatz.jsx";
 import { auswertungAn } from "../lib/auswertung-schalter.js";
+import { darf } from "../lib/berechtigung.js";
+import { Supportzugriff } from "./supportzugriff.jsx";
 
 /* Kachel je Frist (Designreferenz 41): große Zahl, darunter der Knopf „Frist ändern“; er öffnet das Feld — derselbe
    Aufruf wie bisher. Außerhalb der Ansicht definiert, damit der offene Zustand ein Neuzeichnen übersteht. */
@@ -368,6 +370,7 @@ export function Datenschutz({ sitz, akt }) {
         und alle drei sind hier nachrechenbar, bevor etwas geschieht. Was hier steht, ist nachgerechnet — die Vorschau
         benutzt denselben Code wie die Ausführung.
       </p>
+      {darf(sitz, "org.edit") && !sitz?.demo && <Supportzugriff />}
 
       {rueckfrage && (
         <Fenster titel={rueckfrage.titel} breit={520} onClose={() => schliesseRueckfrage(false)}>

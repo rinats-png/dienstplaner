@@ -7,8 +7,8 @@
    ========================================================================== */
 
 import { useState, useEffect, useCallback } from "react";
+import * as SP from "../speicher.js";
 import { H1, Btn, Card, CardHead, Leer, Pill, Field, Inp, Feldfehler } from "../ui/bausteine.jsx";
-import { betreiberGovernanceZugang } from "./betreiber-governance.jsx";
 import "../crystal15/betreiber-ki-loeschkontrolle.css";
 
 export const KI_LOESCHKONTROLLE_TITEL = "DATENSCHUTZ UND KI-LÖSCHKONTROLLE";
@@ -62,8 +62,15 @@ function formatDatumZeit(ms) {
 }
 
 function zugangPruefen(sitz) {
-  const basis = betreiberGovernanceZugang(sitz);
-  if (!basis.ok) return basis;
+  if (!sitz || sitz.rolle !== "betreiber"
+    || sitz.demo === true || sitz.nurSicherung === true
+    || sitz.intelligence === true || sitz.platzhalter === true) {
+    return {
+      ok: false,
+      grund: "rolle",
+      meldung: "Zugriff verweigert: Dieser Bereich ist ausschließlich für den regulären Betreiberzugang freigegeben.",
+    };
+  }
   if (sitz.zweifaktor !== true) {
     return {
       ok: false,
@@ -72,6 +79,23 @@ function zugangPruefen(sitz) {
     };
   }
   return { ok: true };
+}
+
+/** Lädt das Prüfprotokoll über den Server-Export und stößt im Browser den Dateidownload an. */
+export async function kiLoeschkontrolleHerunterladen(eingabe = {}) {
+  const ergebnis = await SP.kiLoeschkontrolleExport(eingabe);
+  if (typeof document !== "undefined" && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+    const url = URL.createObjectURL(ergebnis.blob);
+    try {
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = ergebnis.dateiname;
+      a.click();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  return ergebnis;
 }
 
 function vorgangTon(v) {
@@ -348,14 +372,14 @@ export function BetreiberKiLoeschkontrolleAnsicht({
   );
 }
 
-/** Zustandsbehaftete Betreiber-Ansicht (Standard-Export-Name für spätere Verdrahtung). */
+/** Zustandsbehaftete Betreiber-Ansicht, direkt auf die Betreiber-API-Wrapper verdrahtet. */
 export function BetreiberKiLoeschkontrolle({
   sitz,
-  ladeDaten = async () => { throw new Error("Serverweg noch nicht verdrahtet."); },
-  sendeAnfrage = async () => { throw new Error("Serverweg noch nicht verdrahtet."); },
-  sendeNachweis = async () => { throw new Error("Serverweg noch nicht verdrahtet."); },
-  sendeWiederfreigabe = async () => { throw new Error("Serverweg noch nicht verdrahtet."); },
-  exportiere = async () => { throw new Error("Serverweg noch nicht verdrahtet."); },
+  ladeDaten = SP.kiLoeschkontrolleUebersicht,
+  sendeAnfrage = SP.kiLoeschkontrolleAnfrage,
+  sendeNachweis = SP.kiLoeschkontrolleNachweis,
+  sendeWiederfreigabe = SP.kiLoeschkontrolleWiederfreigabe,
+  exportiere = kiLoeschkontrolleHerunterladen,
   vorgabeDaten = undefined,
 } = {}) {
   const zugang = zugangPruefen(sitz);

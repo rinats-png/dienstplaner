@@ -12,6 +12,7 @@ import {
   VertragsdatenKarte,
   RegelregisterKarte,
 } from "./lohnfreigabe-freigaben.jsx";
+import { BetreiberKiLoeschkontrolle, kiLoeschkontrolleHerunterladen } from "./betreiber-ki-loeschkontrolle.jsx";
 import "../crystal15/betreiber-governance.css";
 
 const SICHERUNG_PRUEFUNGEN = new Set(["sicherung", "widerrufbuchsicherung", "ablage", "zustand", "schluessel"]);
@@ -241,6 +242,14 @@ export function BetreiberDatenschutz({
       <LohnfreigabeFreigaben />
       <VertragsdatenKarte />
       <RegelregisterKarte />
+      <BetreiberKiLoeschkontrolle
+        sitz={sitz}
+        ladeDaten={SP.kiLoeschkontrolleUebersicht}
+        sendeAnfrage={SP.kiLoeschkontrolleAnfrage}
+        sendeNachweis={SP.kiLoeschkontrolleNachweis}
+        sendeWiederfreigabe={SP.kiLoeschkontrolleWiederfreigabe}
+        exportiere={kiLoeschkontrolleHerunterladen}
+      />
     </div>
   );
 }
