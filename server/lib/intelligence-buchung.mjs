@@ -218,9 +218,13 @@ export function preisgestaltungVertragFehler(m, alt) {
   }
   if (neu("pilotrabatt")) {
     const p = pg.pilotrabatt;
-    const hoechst = (preisversion(preisversionFuer(m)).rabatte.pilot || preisversion(aktivePreisversionId()).rabatte.pilot || {}).hoechstKunden;
+    const vertragRabatte = preisversion(preisversionFuer(m)).rabatte;
+    const aktivRabatte = preisversion(aktivePreisversionId()).rabatte;
+    const pilotRegel = (vertragRabatte && vertragRabatte.pilot) || (aktivRabatte && aktivRabatte.pilot) || null;
+    const hoechst = pilotRegel ? pilotRegel.hoechstKunden : null;
     if (!istObjekt(p)) return "Pilotrabatt: Die Angabe ist ungültig.";
-    if (!Number.isInteger(p.nummer) || p.nummer < 1 || p.nummer > hoechst) return `Pilotrabatt: Die Pilotnummer muss eine ganze Zahl von 1 bis ${hoechst} sein.`;
+    if (!Number.isInteger(hoechst) || hoechst < 1) return "Pilotrabatt: Für diese Preisversion ist kein gültiges Pilotkontingent festgelegt.";
+    if (!Number.isInteger(p.nummer) || p.nummer < 1 || !(p.nummer <= hoechst)) return `Pilotrabatt: Die Pilotnummer muss eine ganze Zahl von 1 bis ${hoechst} sein.`;
     if (!datumGueltig(p.seit)) return "Pilotrabatt: Der Beginn (seit) muss ein gültiges Datum JJJJ-MM-TT sein.";
   }
   if (neu("intelligence")) {

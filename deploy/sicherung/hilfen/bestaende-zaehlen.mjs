@@ -21,19 +21,39 @@
    Probe-Zustandsverzeichnis, wird dies als `vertragsstatusAnker: "fehlt"`
    ausgewiesen (kein Abbruch), bei fehlendem/falschem Pfeffer oder defektem Anker
    scheitert die Prüfung fail-closed (Exit 1).
+   In älteren Bildern ohne Vertragsmodule (`werkzeug/k4-ablauf.sh`, `$ALT_BILD`)
+   meldet die Hilfe `"nicht-pruefbar"` — ohne Verträge/Anker Exit 0, sobald
+   `vertrag:*` oder `vertragsstatus-anker.json` vorliegen fail-closed Exit 1.
 
    Ausgabe: letzte Zeile ist JSON. Exit 0 nur ohne Lesefehler.
    ========================================================================== */
+import { access } from "node:fs/promises";
+import path from "node:path";
+
 const { getStore } = await import("/app/server/lib/ablage.mjs");
 const { bestandLesen } = await import("/app/server/lib/bestand.mjs");
 const { alleKontenStreng } = await import("/app/server/lib/konten.mjs");
-const { vertragPruefen } = await import("/app/server/lib/vertragsstatus.mjs");
-const {
-  vertragAnkerKennung,
-  vertragAnkerLesen,
-  vertragAnkerPruefen,
-  vertragSchluessel,
-} = await import("/app/server/lib/vertragsstatus-ablage.mjs");
+let vertragPruefen = null;
+let vertragAnkerKennung = null;
+let vertragAnkerLesen = null;
+let vertragAnkerPruefen = null;
+let vertragSchluessel = null;
+let vertragModuleVorhanden = true;
+try {
+  ({ vertragPruefen } = await import("/app/server/lib/vertragsstatus.mjs"));
+  ({
+    vertragAnkerKennung,
+    vertragAnkerLesen,
+    vertragAnkerPruefen,
+    vertragSchluessel,
+  } = await import("/app/server/lib/vertragsstatus-ablage.mjs"));
+} catch (e) {
+  if (e && (e.code === "ERR_MODULE_NOT_FOUND" || e.code === "MODULE_NOT_FOUND")) {
+    vertragModuleVorhanden = false;
+  } else {
+    throw e;
+  }
+}
 
 const store = getStore({ name: "centric", consistency: "strong" });
 const raeume = new Set();
@@ -70,47 +90,59 @@ let vertragsstatusAnker = "nicht-vorhanden";
 let anker = null;
 let ankerFehler = false;
 const vertragBlobs = (await store.list({ prefix: "vertrag:" })).blobs;
-const pfefferGesetzt = typeof process.env.CENTRIC_PFEFFER === "string" && process.env.CENTRIC_PFEFFER.trim() !== "";
-try {
-  anker = await vertragAnkerLesen();
-} catch {
-  ankerFehler = true;
-  fehler++;
-  vertragsstatusAnker = "fehler";
-}
-if (!ankerFehler && vertragBlobs.length > 0 && !pfefferGesetzt) {
-  ankerFehler = true;
-  fehler++;
-  vertragsstatusAnker = "pfeffer-fehlt";
-}
-const geseheneAnker = new Set();
-let vertragAbweichend = false;
-for (const b of vertragBlobs) {
-  let roh = null;
-  try { roh = await store.get(b.key, { type: "json" }); } catch { fehler++; continue; }
-  let schluesselOk = false;
-  if (roh && vertragPruefen(roh).ok === true) {
-    try { schluesselOk = b.key === vertragSchluessel(roh.raum, roh.mandantId); } catch { schluesselOk = false; }
+const zustandBasis = process.env.CENTRIC_ZUSTAND
+  || (process.env.CENTRIC_DATEN ? `${process.env.CENTRIC_DATEN}-zustand` : "");
+if (!vertragModuleVorhanden) {
+  vertragsstatusAnker = "nicht-pruefbar";
+  let ankerDateiVorhanden = false;
+  if (zustandBasis) {
+    try { await access(path.join(zustandBasis, "vertragsstatus-anker.json")); ankerDateiVorhanden = true; }
+    catch (e) { if (!e || e.code !== "ENOENT") ankerDateiVorhanden = true; }
   }
-  if (!schluesselOk) { fehler++; continue; }
-  vertraege++;
-  if (anker !== null) {
-    geseheneAnker.add(vertragAnkerKennung(roh.raum, roh.mandantId));
-    if (!vertragAnkerPruefen(roh, anker).ok) {
-      fehler++;
-      vertragAbweichend = true;
+  if (vertragBlobs.length > 0 || ankerDateiVorhanden) fehler++;
+} else {
+  const pfefferGesetzt = typeof process.env.CENTRIC_PFEFFER === "string" && process.env.CENTRIC_PFEFFER.trim() !== "";
+  try {
+    anker = await vertragAnkerLesen();
+  } catch {
+    ankerFehler = true;
+    fehler++;
+    vertragsstatusAnker = "fehler";
+  }
+  if (!ankerFehler && vertragBlobs.length > 0 && !pfefferGesetzt) {
+    ankerFehler = true;
+    fehler++;
+    vertragsstatusAnker = "pfeffer-fehlt";
+  }
+  const geseheneAnker = new Set();
+  let vertragAbweichend = false;
+  for (const b of vertragBlobs) {
+    let roh = null;
+    try { roh = await store.get(b.key, { type: "json" }); } catch { fehler++; continue; }
+    let schluesselOk = false;
+    if (roh && vertragPruefen(roh).ok === true) {
+      try { schluesselOk = b.key === vertragSchluessel(roh.raum, roh.mandantId); } catch { schluesselOk = false; }
+    }
+    if (!schluesselOk) { fehler++; continue; }
+    vertraege++;
+    if (anker !== null) {
+      geseheneAnker.add(vertragAnkerKennung(roh.raum, roh.mandantId));
+      if (!vertragAnkerPruefen(roh, anker).ok) {
+        fehler++;
+        vertragAbweichend = true;
+      }
     }
   }
-}
-if (!ankerFehler) {
-  if (anker !== null) {
-    if (Object.keys(anker.vertraege).some((k) => !geseheneAnker.has(k))) {
-      fehler++;
-      vertragAbweichend = true;
+  if (!ankerFehler) {
+    if (anker !== null) {
+      if (Object.keys(anker.vertraege).some((k) => !geseheneAnker.has(k))) {
+        fehler++;
+        vertragAbweichend = true;
+      }
+      vertragsstatusAnker = vertragAbweichend ? "abweichend" : "ok";
+    } else if (vertraege > 0) {
+      vertragsstatusAnker = "fehlt";
     }
-    vertragsstatusAnker = vertragAbweichend ? "abweichend" : "ok";
-  } else if (vertraege > 0) {
-    vertragsstatusAnker = "fehlt";
   }
 }
 

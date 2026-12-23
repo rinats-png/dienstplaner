@@ -7,8 +7,12 @@
      - N01: `tarifWechseln` lehnt explizit `zweiterFaktor !== true` fail-closed ab
      - N02: `dynamischeVersionValidieren` normalisiert weggelassenes `apiBudget` /
        `apiBudgetErhoehung` auf striktes `null`
+     - N03: zurückgestellte Nacharbeit (Konflikt mit W-OP-02: erfordert
+       Änderung in gesperrter `server/funktionen/daten.mjs:6253` i. V. m.
+       `server/lib/vertragsannahme.mjs:174`)
      - D03: Basis-Konsistenzprüfung `vertrag:*` / `vertragsstatus-anker.json` /
        `CENTRIC_PFEFFER` in `deploy/sicherung/hilfen/bestaende-zaehlen.mjs`
+       (inkl. Fallback `"nicht-pruefbar"` für ältere `$ALT_BILD`-Container)
    Rein synthetische Testdaten, Wegwerfverzeichnisse.
    ========================================================================== */
 import { describe, it, expect, afterEach } from "vitest";
@@ -144,6 +148,43 @@ describe("C15: unterscheidende Pilotgrenze je Vertragsversion bei abweichender a
     expect(preisgestaltungVertragFehler(pilotM("2026-11-24", 4), null)).toBeNull();
     expect(preisgestaltungVertragFehler(pilotM("2026-11-24", 5), null)).toMatch(/1 bis 4/);
   });
+
+  it("weist Pilotnummern fail-closed ab, wenn rabatte.pilot null ist oder hoechstKunden fehlt/ungültig ist", () => {
+    const pilotM = (version, nummer) => ({
+      id: "egm-mandant-c15-neg",
+      preisversion: version,
+      preisgestaltung: { pilotrabatt: { nummer, seit: "2027-01-01" } },
+    });
+
+    const nullId = "2027-08-egm-c15-null";
+    const nullDaten = dynamischeBasis();
+    nullDaten.rabatte.pilot = null;
+    preisCacheAktualisieren({
+      versionen: { [nullId]: { status: "aktiv", gueltigAb: "2027-08-01", daten: nullDaten } },
+      aktivVersionId: nullId,
+    });
+    expect(preisgestaltungVertragFehler(pilotM(nullId, 1), null)).toMatch(/kein gültiges Pilotkontingent/);
+    expect(preisgestaltungVertragFehler(pilotM("2026-11-24", 1), null)).toMatch(/kein gültiges Pilotkontingent/);
+
+    const ohneMaxId = "2027-08-egm-c15-ohne-max";
+    const ohneMaxDaten = dynamischeBasis();
+    ohneMaxDaten.rabatte.pilot = { prozent: 20, monate: 12 };
+    preisCacheAktualisieren({
+      versionen: { [ohneMaxId]: { status: "aktiv", gueltigAb: "2027-08-01", daten: ohneMaxDaten } },
+      aktivVersionId: ohneMaxId,
+    });
+    expect(preisgestaltungVertragFehler(pilotM(ohneMaxId, 1), null)).toMatch(/kein gültiges Pilotkontingent/);
+    expect(preisgestaltungVertragFehler(pilotM("2026-11-24", 1), null)).toMatch(/kein gültiges Pilotkontingent/);
+
+    const nullMaxId = "2027-08-egm-c15-max0";
+    const nullMaxDaten = dynamischeBasis();
+    nullMaxDaten.rabatte.pilot = { prozent: 20, monate: 12, hoechstKunden: 0 };
+    preisCacheAktualisieren({
+      versionen: { [nullMaxId]: { status: "aktiv", gueltigAb: "2027-08-01", daten: nullMaxDaten } },
+      aktivVersionId: nullMaxId,
+    });
+    expect(preisgestaltungVertragFehler(pilotM(nullMaxId, 1), null)).toMatch(/kein gültiges Pilotkontingent/);
+  });
 });
 
 describe("N01 & N02: tarifWechseln-Faktorwächter und Normalisierung geschlossener KI-Budgets", () => {
@@ -278,5 +319,49 @@ describe("D03: Basis-Konsistenzprüfung vertragsstatus-anker.json / CENTRIC_PFEF
     const kaputt = await zaehlen(daten, leeresZustand, PFEFFER);
     expect(kaputt.code, kaputt.log).toBe(1);
     expect(kaputt.json, kaputt.log).toMatchObject({ vertragsstatusAnker: "fehler" });
+  });
+
+  it("ältere Bilder ohne Vertragsmodule melden „nicht-pruefbar“: ohne Daten Exit 0, mit Vertrag/Anker fail-closed Exit 1", async () => {
+    const zaehlenOhneVertragsmodule = async (datenVerz, zustandVerz) => {
+      const kopieVerz = await tempVerz("zaehler-alt");
+      const kopie = path.join(kopieVerz, "bestaende-zaehlen.mjs");
+      const quelle = ZAEHLEN_SRC
+        .replaceAll('"/app/server/lib/ablage.mjs"', `"${path.join(WURZEL, "server", "lib", "ablage.mjs")}"`)
+        .replaceAll('"/app/server/lib/bestand.mjs"', `"${path.join(WURZEL, "server", "lib", "bestand.mjs")}"`)
+        .replaceAll('"/app/server/lib/konten.mjs"', `"${path.join(WURZEL, "server", "lib", "konten.mjs")}"`);
+      await writeFile(kopie, quelle);
+      const env = {
+        ...process.env,
+        CENTRIC_DATEN: datenVerz,
+        CENTRIC_ZUSTAND: zustandVerz,
+        CENTRIC_ABLAGE: "dateien",
+        CENTRIC_PFEFFER: PFEFFER,
+        NODE_OPTIONS: "",
+      };
+      const r = spawnSync(process.execPath, [kopie], { env, encoding: "utf8", timeout: 60000 });
+      const letzte = r.stdout.trim().split("\n").pop() || "";
+      let json = null;
+      try { json = JSON.parse(letzte); } catch { /* bleibt null */ }
+      return { code: r.status, json, log: `${r.stdout}\n${r.stderr}` };
+    };
+
+    const leerDaten = await tempVerz("alt-leer");
+    const leerZustand = await tempVerz("alt-zustand");
+    await mkdir(path.join(leerDaten, "centric"), { recursive: true });
+    const ok = await zaehlenOhneVertragsmodule(leerDaten, leerZustand);
+    expect(ok.code, ok.log).toBe(0);
+    expect(ok.json, ok.log).toMatchObject({ fehler: 0, vertragsstatusAnker: "nicht-pruefbar" });
+
+    const { daten, zustand } = await vertragAblageAnlegen({ mitAnker: true });
+    const mitVertrag = await zaehlenOhneVertragsmodule(daten, zustand);
+    expect(mitVertrag.code, mitVertrag.log).toBe(1);
+    expect(mitVertrag.json, mitVertrag.log).toMatchObject({ vertragsstatusAnker: "nicht-pruefbar" });
+    expect(mitVertrag.json.fehler).toBeGreaterThan(0);
+
+    await writeFile(path.join(leerZustand, VERTRAG_ANKER_DATEI), "{}");
+    const nurAnker = await zaehlenOhneVertragsmodule(leerDaten, leerZustand);
+    expect(nurAnker.code, nurAnker.log).toBe(1);
+    expect(nurAnker.json, nurAnker.log).toMatchObject({ vertragsstatusAnker: "nicht-pruefbar" });
+    expect(nurAnker.json.fehler).toBeGreaterThan(0);
   });
 });
