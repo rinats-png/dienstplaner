@@ -548,9 +548,11 @@ test.describe("S24-20 Mobile Kernablaeufe (Chromium-Touch-Emulation)", () => {
     await pruefeTouchZiele(page, `${vp} / Mitarbeiter Blatt Frei beantragen`);
     const [, am, ad] = srv.antragTag.split("-");
     const antragDatumKurz = `${ad}.${am}.`;
+    const antragPut = page.waitForResponse((r) => r.url().includes("/api/bestand") && r.request().method() === "PUT" && r.status() === 200);
     await blatt.getByRole("button", { name: "Antrag stellen" }).click();
     await expect(blatt).toHaveCount(0);
     await expect(page.getByRole("button", { name: `Zurücknehmen: Urlaub ${antragDatumKurz}` })).toBeVisible();
+    await antragPut;
 
     // Reload-Persistenz nach Antragstellung
     await page.reload({ waitUntil: "domcontentloaded" });
@@ -578,8 +580,10 @@ test.describe("S24-20 Mobile Kernablaeufe (Chromium-Touch-Emulation)", () => {
     await pruefeKeinUeberlauf(page, `${vp} / Leitung Antraege`);
     await pruefeTouchZiele(page, `${vp} / Leitung Antraege`);
 
+    const genehmigenPut = page.waitForResponse((r) => r.url().includes("/api/bestand") && r.request().method() === "PUT" && r.status() === 200);
     await page.getByRole("button", { name: "Genehmigen" }).click();
     await expect(page.getByText("S24-20 Urlaubstest")).toHaveCount(0);
+    await genehmigenPut;
 
     // Reload-Persistenz: Antrag steht unter "Genehmigt"
     await page.reload({ waitUntil: "domcontentloaded" });
