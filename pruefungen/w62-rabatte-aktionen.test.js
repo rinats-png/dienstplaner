@@ -804,4 +804,47 @@ describe("W62 Crystal 1.5 CSS", () => {
     const farbnamen = /\b(black|white|red|green|blue|yellow|orange|purple|pink|gray|grey|silver|gold|cyan|magenta|navy|teal|olive|maroon|lime|aqua|fuchsia|coral|crimson|amber)\b/i;
     expect(farbnamen.test(ohne)).toBe(false);
   });
+
+  it("BetreiberRabatte UI & speicher.js: 2FA-CODEFELD für POST/PATCH /api/rabatte, /beenden, /ablauf-pruefen & /ki-verbrauch ohne Persistenz", async () => {
+    const { createElement: h } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { BetreiberRabatte } = await import("../src/ansichten/betreiberrabatte.jsx");
+    const SP = await import("../src/speicher.js");
+
+    const html = renderToStaticMarkup(h(BetreiberRabatte, { db: { mandanten: [] } }));
+    expect(html).toContain('aria-label="Zweiter Faktor für Ablaufprüfung"');
+    expect(html).toContain('aria-label="Zweiter Faktor für Anlage"');
+    expect(html).toContain('autoComplete="one-time-code"');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Jetzt prüfen<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Kondition anlegen<\/button>/);
+
+    const src = await readFile(path.join(import.meta.dirname, "..", "src/ansichten/betreiberrabatte.jsx"), "utf8");
+    expect(src).not.toMatch(/style=/);
+    expect(src).not.toMatch(/localStorage|sessionStorage/);
+    expect(src).toContain("setCodeAnlegen(\"\")");
+    expect(src).toContain("setCodeAblauf(\"\")");
+    expect(src).toContain("setCodeAktion(\"\")");
+    expect(src).toContain("SP.rabattAendern(");
+    expect(src).toContain("SP.rabattKiVerbrauch(");
+    expect(src).toContain("SP.rabattBeenden(");
+    expect(src).toContain("SP.rabatteAblaufPruefen({ zweifaktor: faktor })");
+    expect(src).toContain("status === 401");
+    expect(src).toContain("status === 403");
+
+    const gesendet = [];
+    vi.stubGlobal("fetch", vi.fn(async (url, init) => {
+      gesendet.push([url, JSON.parse(init.body)]);
+      return new Response(JSON.stringify({ ok: true, neuErzeugt: 0 }), { status: 200 });
+    }));
+    try {
+      await SP.rabatteAblaufPruefen({ zweifaktor: " 123456 " });
+      await SP.rabatteAblaufPruefen("2026-12-20T10:00:00.000Z");
+      expect(gesendet).toEqual([
+        ["/api/rabatte/ablauf-pruefen", { zweifaktor: "123456" }],
+        ["/api/rabatte/ablauf-pruefen", { jetztIso: "2026-12-20T10:00:00.000Z" }],
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

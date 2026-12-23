@@ -137,4 +137,73 @@ describe("C-3: Betreiber-PUT prüft die Vertragsangaben der Preisgestaltung (Jah
     expect(preisgestaltungVertragFehler({}, null)).toBeNull();
     expect(preisgestaltungVertragFehler({ preisgestaltung: { pilotrabatt: null } }, null)).toBeNull();
   });
+
+  it("raumübergreifendes Pilotnummern-Duplikat im Live-PUT wird fail-closed abgelehnt (auch bei gleicher mandantId)", async () => {
+    const { kontoSchreiben } = await import("../server/lib/konten.mjs");
+    const { ablageSchluessel } = await import("../server/lib/codes.mjs");
+    const { writeFile } = await import("node:fs/promises");
+    const raumB = "pg-put-raum-b";
+    const raumC = "pg-put-raum-c";
+    await B.bestandSchreiben(laden(), raumB, { version: 9, mandanten: [betrieb({ preisversion: "2026-12-11" })] }, { durch: "Pruefung" });
+    await B.bestandSchreiben(laden(), raumC, { version: 9, mandanten: [betrieb({ preisversion: "2026-12-11" })] }, { durch: "Pruefung" });
+    const codeB = "PGPT-0002-0002";
+    const codeC = "PGPT-0003-0003";
+    await kontoSchreiben(laden(), ablageSchluessel(codeB), { name: "BEB", bestand: raumB, rolle: "betreiber", person: null, betrieb: 0,
+      mandantId: null, angelegt: "2026-01-01T00:00:00.000Z" });
+    await kontoSchreiben(laden(), ablageSchluessel(codeC), { name: "BEC", bestand: raumC, rolle: "betreiber", person: null, betrieb: 0,
+      mandantId: null, angelegt: "2026-01-01T00:00:00.000Z" });
+    const tokB = (await anfrage("/api/anmelden", { rumpf: { zugangscode: codeB } })).token;
+    const tokC = (await anfrage("/api/anmelden", { rumpf: { zugangscode: codeC } })).token;
+
+    // Raum A trägt bereits Pilotnummer 3 (mandantId m1). Raum B darf Pilotnummer 3 nicht erhalten (auch als m1!).
+    const gB = await anfrage("/api/bestand", { methode: "GET", token: tokB });
+    const bKonflikt = JSON.parse(JSON.stringify(gB.bestand));
+    bKonflikt.mandanten[0].preisgestaltung = { pilotrabatt: { nummer: 3, seit: "2027-01-05" } };
+    const rKonflikt = await anfrage("/api/bestand", { methode: "PUT", token: tokB, rumpf: { bestand: bKonflikt, etag: gB.etag, durch: "Pruefung" } });
+    expect(rKonflikt.status, rKonflikt.roh).toBe(400);
+    expect(rKonflikt.code).toBe("PREISGESTALTUNG_UNGUELTIG");
+    expect(rKonflikt.text).toMatch(/Pilotnummer 3/);
+    expect(rKonflikt.roh).not.toContain(RAUM);
+    expect((await gespeichert(raumB)).preisgestaltung.pilotrabatt).toBeUndefined();
+
+    // Eine freie Pilotnummer (5) darf gespeichert werden.
+    const bOk = JSON.parse(JSON.stringify(gB.bestand));
+    bOk.mandanten[0].preisgestaltung = { pilotrabatt: { nummer: 5, seit: "2027-01-05" } };
+    const rOk = await anfrage("/api/bestand", { methode: "PUT", token: tokB, rumpf: { bestand: bOk, etag: gB.etag, durch: "Pruefung" } });
+    expect(rOk.status, rOk.roh).toBe(200);
+    expect((await gespeichert(raumB)).preisgestaltung.pilotrabatt).toEqual({ nummer: 5, seit: "2027-01-05" });
+
+    // Gleichzeitige Vergabe derselben freien Pilotnummer (7) in Raum B und Raum C: genau einer gewinnt (200), einer verliert (400).
+    const [gB2, gC2] = await Promise.all([
+      anfrage("/api/bestand", { methode: "GET", token: tokB }),
+      anfrage("/api/bestand", { methode: "GET", token: tokC }),
+    ]);
+    const b7 = JSON.parse(JSON.stringify(gB2.bestand));
+    b7.mandanten[0].preisgestaltung = { pilotrabatt: { nummer: 7, seit: "2027-01-05" } };
+    const c7 = JSON.parse(JSON.stringify(gC2.bestand));
+    c7.mandanten[0].preisgestaltung = { pilotrabatt: { nummer: 7, seit: "2027-01-05" } };
+    const [rB7, rC7] = await Promise.all([
+      anfrage("/api/bestand", { methode: "PUT", token: tokB, rumpf: { bestand: b7, etag: gB2.etag, durch: "Pruefung" } }),
+      anfrage("/api/bestand", { methode: "PUT", token: tokC, rumpf: { bestand: c7, etag: gC2.etag, durch: "Pruefung" } }),
+    ]);
+    expect([rB7.status, rC7.status].sort()).toEqual([200, 400]);
+
+    // Unlesbarer fremder Raum (kern:-Blob kaputt) -> fail-closed 503, nichts gespeichert.
+    const { readdir } = await import("node:fs/promises");
+    const storeDir = path.join(wurzel, "centric");
+    const dateien = await readdir(storeDir);
+    const kaputtRaum = "pg-put-kaputt";
+    await B.bestandSchreiben(laden(), kaputtRaum, { version: 9, mandanten: [betrieb()] }, { durch: "Pruefung" });
+    const nachher = await readdir(storeDir);
+    const neuKern = nachher.find((n) => !dateien.includes(n) && n.includes("kern"));
+    expect(neuKern).toBeTruthy();
+    await writeFile(path.join(storeDir, neuKern), "{kaputt");
+    const gC3 = await anfrage("/api/bestand", { methode: "GET", token: tokC });
+    const c9 = JSON.parse(JSON.stringify(gC3.bestand));
+    c9.mandanten[0].preisgestaltung = { pilotrabatt: { nummer: 9, seit: "2027-01-05" } };
+    const r503 = await anfrage("/api/bestand", { methode: "PUT", token: tokC, rumpf: { bestand: c9, etag: gC3.etag, durch: "Pruefung" } });
+    expect(r503.status, r503.roh).toBe(503);
+    expect(r503.code).toBe("PILOTNUMMERN_NICHT_PRUEFBAR");
+    expect((await gespeichert(raumC)).preisgestaltung.pilotrabatt?.nummer).not.toBe(9);
+  });
 });

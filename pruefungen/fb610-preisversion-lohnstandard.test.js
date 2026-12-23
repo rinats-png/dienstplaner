@@ -299,13 +299,15 @@ describe("FB6-10 Client-Transport & Aktionen (fail-closed)", () => {
       serverstandNachladen: async (f) => { nachgeladen = f(db); } });
     await a.preisversionWechseln("m1", "Leitung");
     expect(nachgeladen.mandanten[0].preisversion).toBe(AKTUELLE_PREISVERSION);
-    await a.lohnfreigabeStandardSetzen("m1", { ab: "2027-03" });
+    await a.preisversionWechseln("m1", "Leitung", "123456");
+    await a.lohnfreigabeStandardSetzen("m1", { ab: "2027-03", zweifaktor: "654321" });
     expect(nachgeladen.mandanten[0].lohnFreigabeStandard).toMatchObject({ aktiv: true, ab: "2027-03" });
     expect(gesendet).toEqual([
       ["/api/preisversion", { mandantId: "m1", von: "Leitung" }],
-      ["/api/lohnfreigabe-standard", { ab: "2027-03", mandantId: "m1" }],
+      ["/api/preisversion", { mandantId: "m1", von: "Leitung", zweifaktor: "123456" }],
+      ["/api/lohnfreigabe-standard", { ab: "2027-03", zweifaktor: "654321", mandantId: "m1" }],
     ]);
-    expect(meldungen).toHaveLength(2);
+    expect(meldungen).toHaveLength(3);
 
     let gespiegelt = false;
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ fehler: "Vorankündigung fehlt.", code: "STANDARD_VORANKUENDIGUNG" }), { status: 409 })));
@@ -337,6 +339,8 @@ describe("FB6-10 UI: BetreiberDetail Crystal 1.5 & Zustände", () => {
 
     const offen = renderToStaticMarkup(h(PreisversionSteuerung, { m: mAlt, akt: { preisversionWechseln: () => {} }, offenVorgabe: true }));
     expect(offen).toContain("Zustimmung durch (Pflicht)");
+    expect(offen).toContain("Code aus der Authenticator-App (zweiter Faktor)");
+    expect(offen).toContain('autoComplete="one-time-code"');
     expect(offen).toContain('type="checkbox"');
     expect(offen).toContain("Bestehende Rechnungen bleiben unverändert.");
     expect(offen).toMatch(/<button[^>]*disabled=""[^>]*>Wechsel bestätigen<\/button>/);
@@ -354,6 +358,7 @@ describe("FB6-10 UI: BetreiberDetail Crystal 1.5 & Zustände", () => {
     const htmlEinOffen = renderToStaticMarkup(h(LohnfreigabeStandardSteuerung, { m: mAus, akt: { lohnfreigabeStandardSetzen: () => {} }, offenVorgabe: "einfuehren" }));
     expect(htmlEinOffen).toContain('type="month"');
     expect(htmlEinOffen).toContain('min="2027-02"');
+    expect(htmlEinOffen).toContain("Code aus der Authenticator-App (zweiter Faktor)");
     expect(htmlEinOffen).toMatch(/<button[^>]*disabled=""[^>]*>Einführung bestätigen<\/button>/);
 
     const mAngek = { id: "m1", lohnFreigabeStandard: { fruehesterMonat: "2027-02", aktiv: true, ab: "2027-03", eingefuehrtAm: "2026-12-20T10:00:00.000Z", zurueckgenommenAm: null } };
@@ -361,6 +366,7 @@ describe("FB6-10 UI: BetreiberDetail Crystal 1.5 & Zustände", () => {
     expect(htmlAngek).toContain("angekündigt");
     expect(htmlAngek).toContain("Einführung zurücknehmen");
     const htmlZurOffen = renderToStaticMarkup(h(LohnfreigabeStandardSteuerung, { m: mAngek, akt: { lohnfreigabeStandardSetzen: () => {} }, offenVorgabe: "zuruecknehmen" }));
+    expect(htmlZurOffen).toContain("Code aus der Authenticator-App (zweiter Faktor)");
     expect(htmlZurOffen).toMatch(/<button[^>]*disabled=""[^>]*>Rücknahme bestätigen<\/button>/);
 
     const mAktiv = { id: "m1", lohnFreigabeStandard: { fruehesterMonat: "2027-02", aktiv: true, ab: "2026-12", eingefuehrtAm: "2026-10-01T10:00:00.000Z", zurueckgenommenAm: null } };

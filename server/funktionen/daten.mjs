@@ -135,7 +135,7 @@ import { SK_HOECHST_TAGE, SK_HOECHSTZAHL, SK_STANDARD_TAGE, SK_WARNUNG_PASSWORT,
 import { pexportMeldet, pexportMitteilungen } from "../lib/sk-exportmeldung.mjs";
 import { paketfelderGeprueft } from "../lib/paketstand.mjs";
 import { paketTag } from "../lib/paketstand.mjs";
-import { PREISGESTALTUNG_UNGUELTIG_CODE, preisgestaltungVertragFehler } from "../lib/intelligence-buchung.mjs";
+import { PREISGESTALTUNG_UNGUELTIG_CODE, pilotNummernDoppeltGlobal, preisgestaltungVertragFehler } from "../lib/intelligence-buchung.mjs";
 import { preisfelderNeu, versionWechseln, buchungPreisversionPruefen, PREISVERSION_CODE, tarifWechseln, tarifwechselAngabenFehler,
   TARIFWECHSEL_CODE } from "../lib/preise.mjs";
 import { rechnungenPruefen, rechnungAltform, altformFehler } from "../lib/rechnungsausgang.mjs";
@@ -386,6 +386,28 @@ function kiSteuerungNurEntfernt(altKi, neuKi) {
   if (Object.hasOwn(neuKi, "protokoll") && !Array.isArray(neuKi.protokoll)) return false;
   return true;
 }
+const PILOTNUMMERN_SPERRE = "@pilotnummern";
+const pilotNrVon = (m) => {
+  const p = m && typeof m === "object" && m.preisgestaltung && typeof m.preisgestaltung === "object"
+    ? m.preisgestaltung.pilotrabatt : null;
+  return p && typeof p === "object" && Number.isInteger(p.nummer) ? p.nummer : null;
+};
+const bestandHatPilotNr = (b) => !!(b && Array.isArray(b.mandanten) && b.mandanten.some((m) => pilotNrVon(m) !== null));
+const pilotNrGeaendert = (altBestand, neuBestand) => {
+  const neuListe = neuBestand && Array.isArray(neuBestand.mandanten) ? neuBestand.mandanten : [];
+  if (!neuListe.length) return false;
+  const altNachId = new Map();
+  for (const a of altBestand && Array.isArray(altBestand.mandanten) ? altBestand.mandanten : []) {
+    if (a && typeof a === "object" && typeof a.id === "string") altNachId.set(a.id, pilotNrVon(a));
+  }
+  return neuListe.some((m) => {
+    const neuNr = pilotNrVon(m);
+    if (neuNr === null) return false;
+    const altNr = m && typeof m === "object" && typeof m.id === "string" && altNachId.has(m.id) ? altNachId.get(m.id) : null;
+    return altNr !== neuNr;
+  });
+};
+
 function tarifAntwortAus(erg) {
   if (erg && erg.status === 503) {
     return {
@@ -3396,6 +3418,36 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", ks, "abgewiesen", "Preisgestaltung: ungültige Vertragsangabe", wer);
           return antwort({ fehler: "Die Vertragsangaben sind ungültig.", text: zuSchreiben.verweigert, code: PREISGESTALTUNG_UNGUELTIG_CODE }, 400);
         }
+        /* W-C09-UI-2FA: Raumübergreifende Pilotnummern-Eindeutigkeit (fail-closed) bei neuen oder geänderten Pilotnummern. */
+        if (s.rolle === "betreiber" && !loeschweg && pilotNrGeaendert(jetzt ? jetzt.bestand : null, zuSchreiben)) {
+          const raeumeP = [{ raum: s.bestand, mandanten: Array.isArray(zuSchreiben.mandanten) ? zuSchreiben.mandanten : [] }];
+          try {
+            const eintraegeP = await store.list({ prefix: "kern:" });
+            for (const bP of eintraegeP.blobs) {
+              const raumP = bP.key.slice("kern:".length);
+              if (raumP === s.bestand) continue;
+              const gP = await bestandKernLesenStreng(store, raumP);
+              if (!gP || !gP.bestand || !Array.isArray(gP.bestand.mandanten)) throw new Error("Raum nicht lesbar");
+              raeumeP.push({ raum: raumP, mandanten: gP.bestand.mandanten });
+            }
+          } catch {
+            await protokoll("schreiben", ks, "fehler", "Preisgestaltung: andere Räume für Pilotnummernprüfung nicht lesbar", wer);
+            return antwort({
+              fehler: "Die Pilotnummer lässt sich derzeit nicht raumübergreifend prüfen.",
+              text: "Es wurde nichts gespeichert. Bitte später erneut versuchen.",
+              code: "PILOTNUMMERN_NICHT_PRUEFBAR",
+            }, 503);
+          }
+          const doppeltGlobal = pilotNummernDoppeltGlobal(raeumeP);
+          if (doppeltGlobal !== null) {
+            await protokoll("schreiben", ks, "abgewiesen", "Preisgestaltung: Pilotnummer raumübergreifend doppelt", wer);
+            return antwort({
+              fehler: "Die Vertragsangaben sind ungültig.",
+              text: `Die Pilotnummer ${doppeltGlobal.nummer} ist bereits vergeben.`,
+              code: PREISGESTALTUNG_UNGUELTIG_CODE,
+            }, 400);
+          }
+        }
         if (zuSchreiben.verweigert && (zuSchreiben.code === TARIFWECHSEL_CODE.EIGENER_WEG || zuSchreiben.code === TARIFWECHSEL_CODE.UNBEKANNT)) {
           /* W85 F2 (dunkel): kein Rechtefall — der Tarif ändert sich nur über POST /api/tarifwechsel; 422 mit Code. */
           await protokoll("schreiben", ks, "abgewiesen", `Tarif: ${zuSchreiben.code}`, wer);
@@ -4059,7 +4111,7 @@ async function behandeln(req, context, ctx) {
         }
         return { erg, jetzt, zuSchreiben, stempelVerworfen, teilAntwort };
       };
-      const gesperrt = await unterRaumsperre(s.bestand, async () => {
+      const raumLauf = () => unterRaumsperre(s.bestand, async () => {
         if (!cAn) return kette(null);
         const c = { puffern: true, zeilen: [] };
         const r = await kette(c);
@@ -4068,6 +4120,9 @@ async function behandeln(req, context, ctx) {
         bestand = null; etag = null; teilBeruehrt = null; teilMandant = null; teilEpoche = null; serverAnonym = null;
         return kette(null);
       });
+      const gesperrt = s.rolle === "betreiber" && !teilweg && !loeschweg && bestandHatPilotNr(bestand)
+        ? await unterRaumsperre(PILOTNUMMERN_SPERRE, raumLauf)
+        : await raumLauf();
       if (gesperrt instanceof Response) {
         /* Teilweg: Eine Absage der Kette bringt nie den ganzen Bestand und nie einen Stand mit (2.3 Schritt 5) —
            die Oberfläche hält ihre Basis je Segment, ein neuerer ETag ohne Inhalt wäre dort nur irreführend. */
