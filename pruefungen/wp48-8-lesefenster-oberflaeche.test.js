@@ -546,7 +546,7 @@ describe("src/speicher.js lies(): Schalter aus unverändert, an über das Fenste
       const ablage = new Map(alt ? [["bestand", new Response("{}", { headers: { "x-centric-sitzung": alt } })]] : []);
       const cache = { match: async (k) => ablage.get(k)?.clone(), put: async (k, a) => { ablage.set(k, a); }, delete: async (k) => ablage.delete(k) };
       vi.stubGlobal("caches", { keys: async () => ["centric-schale-x", "centric-daten-x"], open: async () => cache });
-      const { SP } = await oberflaeche(token.PL, { "centric.lesefenster": "1" });
+      const { SP } = await oberflaeche(token.PL, { "centric.lesefenster": "1", "centric:gemerkt": "ja" });
       await SP.lies();
       const liegt = ablage.get("bestand");
       if (!alt) { expect(liegt, "ohne abgelegten Stand nichts speichern").toBeUndefined(); continue; }
@@ -554,5 +554,13 @@ describe("src/speicher.js lies(): Schalter aus unverändert, an über das Fenste
       expect(JSON.stringify(inhalt.bestand) === JSON.stringify(voll.bestand), `Sitzung ${alt === marke ? "eigen" : "fremd"}`).toBe(erwartet);
       expect(liegt.headers.get("x-centric-sitzung")).toBe(alt);
     }
+    /* SI-P9: Ohne „Zugang merken“ wird auch ein vorhandener eigener Offline-Stand nicht fortgeschrieben. */
+    const ablageOhne = new Map([["bestand", new Response("{}", { headers: { "x-centric-sitzung": marke } })]]);
+    const cacheOhne = { match: async (k) => ablageOhne.get(k)?.clone(), put: async (k, a) => { ablageOhne.set(k, a); }, delete: async (k) => ablageOhne.delete(k) };
+    vi.stubGlobal("caches", { keys: async () => ["centric-schale-x", "centric-daten-x"], open: async () => cacheOhne });
+    const { SP: spOhne } = await oberflaeche(token.PL, { "centric.lesefenster": "1" });
+    await spOhne.lies();
+    const inhaltOhne = await ablageOhne.get("bestand").clone().json();
+    expect(inhaltOhne.bestand, "SI-P9: ohne centric:gemerkt bleibt bestand ungeschrieben").toBeUndefined();
   });
 });

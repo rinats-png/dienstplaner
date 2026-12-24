@@ -113,7 +113,7 @@ test.describe("WP-48.8 Lesefenster gegen den echten Server (Schalter AN)", () =>
       };
 
       /** Eigener „Rechner“ je Rolle; `abrufe` = alle GET /api/bestand der Seite (Abfrage-Teil). */
-      const oeffnen = async (rolle, { dienstarbeiter = "block" } = {}) => {
+      const oeffnen = async (rolle, { dienstarbeiter = "block", merken = false } = {}) => {
         const context = await browser.newContext({ baseURL: BASIS, viewport: { width: 1024, height: 768 }, locale: "de-DE", reducedMotion: "reduce",
           serviceWorkers: dienstarbeiter, extraHTTPHeaders: { "x-forwarded-for": herkunft() } });
         contexte.push(context);
@@ -125,7 +125,7 @@ test.describe("WP-48.8 Lesefenster gegen den echten Server (Schalter AN)", () =>
         const fehler = [];
         page.on("pageerror", (e) => fehler.push(e.message));
         page.on("request", (r) => { const u = new URL(r.url()); if (r.method() === "GET" && u.pathname === "/api/bestand") abrufe.push(u.search); });
-        await anmeldenMitCode(page, codes[rolle]);
+        await anmeldenMitCode(page, codes[rolle], { merken });
         return { context, page, abrufe, fehler };
       };
       const neuLaden = async (page) => {
@@ -235,15 +235,36 @@ test.describe("WP-48.8 Lesefenster gegen den echten Server (Schalter AN)", () =>
       const personal = await ansicht(s.page, "Personal");
       expect(personal).toContain("Nachschreiber");
 
-      /* Offline: Der Server ist weg; die Anwendung zeigt den zuletzt zusammengesetzten Stand (nicht den vom ersten Öffnen). */
-      await stoppen();
-      await s.page.reload({ waitUntil: "load" });
-      await s.page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
-      const offline = await ansicht(s.page, "Personal");
-      expect(offline, "offline: Stand des letzten Ladens").toContain("Nachschreiber");
-      expect(offline).toContain("Zwischenschreiber");
+      /* SI-P4 + SI-P9: Planung ohne zweiten Faktor wird nicht gemerkt und legt keinen Offline-Bestand ab. */
+      const planerImCache = await s.page.evaluate(async () => {
+        for (const n of await caches.keys()) if (n.startsWith("centric-daten-") && await (await caches.open(n)).match("bestand")) return true;
+        return false;
+      });
+      expect(planerImCache, "SI-P9: ungemerkte Planersitzung legt keinen Offline-Bestand ab").toBe(false);
       expect(puts, "kein Voll-PUT").toBe(0);
       expect(s.fehler).toEqual([]);
+
+      /* Offline mit gemerkter Mitarbeitersitzung (SI-P4 erlaubt Merken, SI-P9 erlaubt Offline-Cache):
+         Der Server ist weg; die Anwendung zeigt den zuletzt zusammengesetzten Stand (nicht den vom ersten Öffnen). */
+      const sm = await oeffnen("mitarbeiter", { dienstarbeiter: "allow", merken: true });
+      await sm.page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+      await neuLaden(sm.page);
+      expect(await ansicht(sm.page, "Mein Plan"), "vor Änderung: Di 10 frei").toMatch(/Di\s+10\s+frei/);
+      await teilPut(tL, { zellen: [{ feld: "abweichungen", k: "a1|2026-11-10", neu: "F" }],
+        kern: { personen: (l) => l.map((p) => (p.id === "a1" ? { ...p, nachname: "OfflineStandA1" } : p)) } });
+      const vorSm = sm.abrufe.length;
+      await neuLaden(sm.page);
+      expect(sm.abrufe.slice(vorSm).filter((q) => q.includes("von=")).length, "mitarbeiter über Fenster").toBeGreaterThanOrEqual(2);
+      const onlineSm = await ansicht(sm.page, "Mein Plan");
+      expect(onlineSm, "online: neuer Dienst sichtbar").toMatch(/Di\s+10\s+(?!frei\b)/);
+      await stoppen();
+      await sm.page.reload({ waitUntil: "load" });
+      await sm.page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
+      const offline = await ansicht(sm.page, "Mein Plan");
+      const diOnline = onlineSm.match(/Di\s+10\s+[^\n]+/)?.[0];
+      expect(diOnline, "online: Di 10 Eintrag extrahiert").toBeTruthy();
+      expect(offline, "offline: Stand des letzten Ladens").toContain(diOnline);
+      expect(sm.fehler).toEqual([]);
     } finally {
       for (const c of contexte) await c.close().catch(() => {});
       if (srv) srv.kill();
