@@ -254,7 +254,7 @@ export const config = {
     "/api/qa/testausgang/test-eintrag",
     "/api/qa/testausgang/leeren",
   ],
-  aktiv: qaModusAktiv,
+  aktiv: () => qaModusAktiv(),
   ohneSitzungMax: 16 * 1024,
   rumpfMax: 64 * 1024,
 };

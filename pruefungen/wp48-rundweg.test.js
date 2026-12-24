@@ -140,6 +140,7 @@ function reicherBestand() {
     einsatzbereiche: { [`b1|${p(2)}`]: "e1", [`a1|${p(-3)}`]: "e2", [`m0|${p(20)}`]: "e2", [`y1|${p(-1)}`]: "e1" },
     /* WP-19-Module (Positivkatalog sicht.mjs): im Prüfbestand belegt, damit ein neues Katalogfeld auffällt */
     wachbuch: {}, bereitschaftStufen: [], bereitschaft: {}, funktionsbereiche: [], funktionsPlan: {}, rotationen: {}, pflegeNiveaus: [],
+    touren: [], tourenPlan: {}, lagerbereiche: [], wellenPlan: {}, reviere: [], revierPlan: {}, wechselgruppen: [], wechselPlan: {},
     sondereinsaetze: [], aenderungen: [], bestaetigungen: [], dienstbuch: [], uebergaben: [], protokoll: [],
     notizen: {}, tagesnotizen: {}, adressAenderungen: [],
     tarif: "basis", seit: "2026-01-01", bis: null, testTage: 0, selbstAngelegt: false, preisgestaltung: {}, preisversion: "2026-12-03", preisversionZustimmungen: [],

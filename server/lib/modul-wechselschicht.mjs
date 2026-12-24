@@ -138,11 +138,11 @@ export const WECHSELSCHICHT_REGELN = Object.freeze([
   Object.freeze(branchenregel({
     id: "WECHSEL-ROTATION-01",
     modul: "wechselschicht",
-    typ: "paarregel",
+    typ: "musterregel",
     bezeichnung: "Rückwärtswechsel in einer Wechselschichtgruppe",
     ebene: "betrieb",
     scope: { branche: ["komplexe_wechselschicht", "produktion"] },
-    parameter: { verboten: [["N", "S"], ["N", "F"], ["S", "F"]] },
+    parameter: { art: "verbotenFolge", von: ["N"], dann: ["F", "S"], verboten: [["N", "S"], ["N", "F"], ["S", "F"]] },
     pruefhinweis: "Vorwärts wechselnde Folgen (Früh → Spät → Nacht) gelten als verträglicher; im Code steht keine feste gesetzliche Zahl. Nur vorläufiger Hinweis des Betriebs (nie Sperre).",
   })),
   Object.freeze(branchenregel({

@@ -582,7 +582,7 @@ describe("HTTP GET & POST /api/wechselschicht", () => {
 
   it("gibt bei internem Fehler keine Exception-Details oder Pfade zurück (500)", async () => {
     vi.spyOn(rechte, "eigenerMandant").mockImplementationOnce(() => {
-      throw new Error("GEHEIM /home/p15/secret.json VornameGeheim");
+      throw new Error("GEHEIM /home/beispiel/secret.json VornameGeheim");
     });
     const r = await anfrage(modul.wechselschichtBehandeln, PFAD, { token: T.lt });
     expect(r.status).toBe(500);

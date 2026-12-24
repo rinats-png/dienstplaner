@@ -176,7 +176,7 @@ export const REGELN_BRANCHEN = Object.freeze([
   branchenregel({ id: "TOUREN-WEGEZEIT-01", modul: "tourenplan", typ: "grenzregel",
     bezeichnung: "Zeitfenster-Überschneidung und Fahrzeitpuffer zwischen Touren", ebene: "betrieb",
     scope: { branche: ["ambulante_pflege", "pflege"] },
-    parameter: { groesse: "Fahrzeitpuffer in Minuten", bedarfAus: "touren.fahrzeitpufferMinuten" },
+    parameter: { groesse: "Fahrzeitpuffer in Minuten", grenzeAus: "touren.fahrzeitpufferMinuten" },
     pruefhinweis: "Den Fahrzeitpuffer je Tour in Minuten legt der Betrieb fest; keine gesetzlichen oder tariflichen Fahrzeitwerte im Code. Zeitfenster-Überschneidungen und zu knappe Übergänge werden ausschließlich als vorläufiger Hinweis gemeldet und sperren nie." }),
   /* Logistik — lagerwellen (W-BP-LOG, BE-12 P0.2). */
   branchenregel({ id: "LAGER-BESETZUNG-01", modul: "lagerwellen", typ: "besetzungsregel",
@@ -211,10 +211,10 @@ export const REGELN_BRANCHEN = Object.freeze([
     parameter: { groesse: "Kontrollintervall in Minuten", mindestens: 15, hoechstens: 1440, bedarfAus: "reviere.kontrollintervallMinuten" },
     pruefhinweis: "Kontrollintervalle und Pflicht-Kontrollpunkte legt der Betrieb nach Auftrag und Gefährdungsbeurteilung fest; keine Rechtsvorschrift mit festen Zahlen. Hinweise sperren nie." }),
   /* Komplexe Wechselschicht — wechselschicht (W-BP-WECHSEL, BE-12 P0.2). */
-  branchenregel({ id: "WECHSEL-ROTATION-01", modul: "wechselschicht", typ: "paarregel",
+  branchenregel({ id: "WECHSEL-ROTATION-01", modul: "wechselschicht", typ: "musterregel",
     bezeichnung: "Rückwärtswechsel in einer Wechselschichtgruppe", ebene: "betrieb",
     scope: { branche: ["komplexe_wechselschicht", "produktion"] },
-    parameter: { verboten: [["N", "S"], ["N", "F"], ["S", "F"]] },
+    parameter: { art: "verbotenFolge", von: ["N"], dann: ["F", "S"], verboten: [["N", "S"], ["N", "F"], ["S", "F"]] },
     pruefhinweis: "Vorwärts wechselnde Folgen (Früh → Spät → Nacht) gelten als verträglicher; im Code steht keine feste gesetzliche Zahl. Nur vorläufiger Hinweis des Betriebs (nie Sperre)." }),
   branchenregel({ id: "WECHSEL-GRUPPE-01", modul: "wechselschicht", typ: "besetzungsregel",
     bezeichnung: "Soll-Gruppenstärke und Wochenendverteilung", ebene: "betrieb",

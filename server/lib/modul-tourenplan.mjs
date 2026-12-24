@@ -202,7 +202,7 @@ export const TOURENPLAN_REGELN = Object.freeze([
     bezeichnung: "Zeitfenster-Überschneidung und Fahrzeitpuffer zwischen Touren",
     ebene: "betrieb",
     scope: { branche: ["ambulante_pflege", "pflege"] },
-    parameter: { groesse: "Fahrzeitpuffer in Minuten", bedarfAus: "touren.fahrzeitpufferMinuten" },
+    parameter: { groesse: "Fahrzeitpuffer in Minuten", grenzeAus: "touren.fahrzeitpufferMinuten" },
     pruefhinweis: "Den Fahrzeitpuffer je Tour in Minuten legt der Betrieb fest; keine gesetzlichen oder tariflichen Fahrzeitwerte im Code. Zeitfenster-Überschneidungen und zu knappe Übergänge werden ausschließlich als vorläufiger Hinweis gemeldet und sperren nie.",
   }),
 ]);

@@ -378,7 +378,7 @@ describe("T-13: Fundstelle und Belegfelder", () => {
       .toEqual([]);
   });
 
-  /* Die 25 Regeln, die (Stand 2026-12-20, inkl. PFLEGEQUAL-BESETZUNG-01 aus W21-P und BEREITSCHAFT-RUHE-01 aus FB3-03) keine Fundstelle tragen. Keine davon gilt auf Bundes-,
+  /* Die 37 Regeln, die (Stand 2026-12-24, inkl. PFLEGEQUAL-BESETZUNG-01 aus W21-P, BEREITSCHAFT-RUHE-01 aus FB3-03 und den 12 BE-12-Branchenregeln) keine Fundstelle tragen. Keine davon gilt auf Bundes-,
      Landes- oder Tarifebene als geprüft: betriebliche Festlegungen behaupten keine Rechtsquelle,
      alles andere ist provisional. Eine neue Regel ohne Fundstelle fällt hier auf. */
   const OHNE_FUNDSTELLE = {
@@ -396,6 +396,10 @@ describe("T-13: Fundstelle und Belegfelder", () => {
     "POSTEN-BESETZUNG-01": "provisional, betrieblich",
     "POSTEN-QUAL-01": "provisional, betrieblich", "BEREICH-BESETZUNG-01": "provisional, betrieblich",
     "PFLEGEQUAL-BESETZUNG-01": "provisional, betrieblich",
+    "TOUREN-BESETZUNG-01": "provisional, betrieblich", "TOUREN-QUAL-01": "provisional, betrieblich", "TOUREN-WEGEZEIT-01": "provisional, betrieblich",
+    "LAGER-BESETZUNG-01": "provisional, betrieblich", "LAGER-QUAL-01": "provisional, betrieblich", "LAGER-SPITZENLAST-01": "provisional, betrieblich",
+    "REVIER-BESETZUNG-01": "provisional, betrieblich", "REVIER-QUAL-01": "provisional, betrieblich", "REVIER-INTERVALL-01": "provisional, betrieblich",
+    "WECHSEL-ROTATION-01": "provisional, betrieblich", "WECHSEL-GRUPPE-01": "provisional, betrieblich", "WECHSEL-NACHTBLOCK-01": "provisional, betrieblich",
   };
 
   it("die Ausnahmeliste ohne Fundstelle ist vollständig, nichts davon ist stillschweigend als geprüft markiert", () => {
