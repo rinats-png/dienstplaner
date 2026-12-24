@@ -281,3 +281,71 @@ describe("Kette gegen die Attrappe (deterministisch; Bedingungen 3 und 4)", () =
     expect(JSON.stringify(r)).not.toContain("schreibe");
   });
 });
+
+describe("F18 Startstufe 2 — bleibt fail-closed hinter allen Gates", () => {
+  const f18Anfrage = (extra = {}) => ({ funktion: "F18", eingabe: { zeitraum: ZR }, ...extra });
+  const bauF18 = async (o = {}) => {
+    const { erzeugeLiveAnbieter } = await laden("anbieter-live");
+    const { SCHALTER_AUS } = await laden("schalter");
+    const anbieter = o.anbieter || erzeugeAttrappe({ modus: "ok" });
+    const limits = o.limits || testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000, tageslimitAnteil: 1 });
+    const gw = erzeugeGateway({ ...KOSTEN_TEST,
+      anbieter, ladeBestand: () => bestand(), schluesselbund: schluesselbundTest(), registry: registryTest(), versionen: VERSIONEN, limits,
+      audit: erzeugeAudit({ senke: () => {} }), schalter: "schalter" in o ? o.schalter : AN,
+      betriebAktiv: "betriebAktiv" in o ? o.betriebAktiv : () => true,
+      funktionenFreigegeben: "freigegeben" in o ? o.freigegeben : ["F18"],
+      faktenquelle: vollQuelle,
+      zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0 },
+      schlafen: () => Promise.resolve(), zufallId: () => `F18Test${String(++nr).padStart(6, "0")}`,
+    });
+    return { gw, anbieter, erzeugeLiveAnbieter, SCHALTER_AUS };
+  };
+
+  it("Schalter aus, nicht freigegeben, pausiert oder fehlende Credits-Freigabe (< 8) verweigern ohne Anbieteraufruf", async () => {
+    const { SCHALTER_AUS } = await laden("schalter");
+    const aus = await bauF18({ schalter: SCHALTER_AUS });
+    expect(await code(aus.gw.ausfuehren(S.leitung, f18Anfrage({ creditsFreigabe: 8 })))).toBe("KI_AUS");
+    expect(aus.anbieter.aufrufe).toHaveLength(0);
+
+    const ohneFreigabe = await bauF18({ freigegeben: [] });
+    expect(await code(ohneFreigabe.gw.ausfuehren(S.leitung, f18Anfrage({ creditsFreigabe: 8 })))).toBe("KI_FUNKTION");
+    expect(ohneFreigabe.anbieter.aufrufe).toHaveLength(0);
+
+    const pausiert = await bauF18({ betriebAktiv: () => false });
+    expect(await code(pausiert.gw.ausfuehren(S.leitung, f18Anfrage({ creditsFreigabe: 8 })))).toBe("KI_PAUSIERT");
+    expect(pausiert.anbieter.aufrufe).toHaveLength(0);
+
+    const ohneCredits = await bauF18();
+    expect(await code(ohneCredits.gw.ausfuehren(S.leitung, f18Anfrage()))).toBe("KI_BESTAETIGUNG");
+    expect(await code(ohneCredits.gw.ausfuehren(S.leitung, f18Anfrage({ creditsFreigabe: 7 })))).toBe("KI_BESTAETIGUNG");
+    expect(ohneCredits.anbieter.aufrufe).toHaveLength(0);
+  });
+
+  it("ohne BE-02 (Live-Gate geschlossen & TARIFE_2027 budgetMikroEuro === null) kein Transportaufruf", async () => {
+    const { erzeugeLiveAnbieter } = await laden("anbieter-live");
+    const { TARIFE_2027 } = await import("../server/lib/intelligence/credits-vorgaben.mjs");
+    let transportAufrufe = 0;
+    const live = erzeugeLiveAnbieter({
+      env: {},
+      konfig: { freigabe: false, monatsbudget: 0, avv: { status: "beantragt", datum: "2026-01-01" } },
+      transport: async () => { transportAufrufe++; return { status: 200, daten: { ausgabe: { text: "x" } } }; },
+    });
+    const limits = testLimits({
+      tarifFuer: () => null,
+      grenzenFuer: () => ({ credits: TARIFE_2027.assist.credits, budgetMikroEuro: TARIFE_2027.assist.budgetMikroEuro }),
+      gesamtTagesCredits: 1000,
+      gesamtHartTagesCredits: 2000,
+    });
+    const t = await bauF18({ anbieter: live, limits });
+    expect(await code(t.gw.ausfuehren(S.leitung, f18Anfrage({ creditsFreigabe: 8 })))).toBe("KI_KONTINGENT");
+    expect(transportAufrufe).toBe(0);
+  });
+
+  it("mit Attrappe und creditsFreigabe: 8 startet F18 auf Stufe 2 (nie Stufe 1)", async () => {
+    const t = await bauF18();
+    const r = await t.gw.ausfuehren(S.leitung, f18Anfrage({ creditsFreigabe: 8 }));
+    expect(r.status).toBe("fertig");
+    expect(t.anbieter.aufrufe).toHaveLength(1);
+    expect(t.anbieter.aufrufe[0].modellKennung).toBe("platzhalter-stufe-2");
+  });
+});
