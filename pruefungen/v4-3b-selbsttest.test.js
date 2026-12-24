@@ -127,9 +127,13 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  Zwanzigste bewusste Abweichung (W3-SYNC / D-18, 22.12.2026): Zwei veraltete DATEV-Hinweistexte in src/pruefung.jsx:3093,3709
  *  auf „CSV im DATEV-nahen Format (kein amtliches/herstellerzertifiziertes Importformat)“ angeglichen (0 neue Farb-/Formliterale,
  *  0 Attributänderungen, Zeilenzahl unverändert 7866, zeilenMehr 93 bleibt); Prüfsumme dbb29358… → 02dda394….
+ *  Einundzwanzigste bewusste Abweichung (SI-P13 / Bundle-V, 24.12.2026): pdfText in src/pruefung.jsx bereinigt
+ *  null/undefined, \r/\n/\t, \u202f und C0/DEL/C1-Steuerzeichen außerhalb von WINANSI; personenAus maskiert
+ *  RegExp-Metazeichen via escRe (Parität mit src/lib/fachlogik.js, 0 neue Farb-/Formliterale, 0 Attributänderungen).
+ *  +5 Zeilen (7866 → 7871), zeilenMehr 93 → 98; Prüfsumme 02dda394… → 31297764….
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "02dda3944dc39d34701bd2c4b1ccc5c34928684ba4abb676aa121bae1231a5d5", zeilenMehr: 93 } };
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "312977645fce4e0ed3e62a8b10b594ed91f0f56dbea032e722687672e238e984", zeilenMehr: 98 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */
