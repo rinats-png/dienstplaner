@@ -310,6 +310,8 @@ function mitMandant(bestand, mutator) {
 
 describe("W-OP-66 Echtserver-Abnahme: 5 PRODUKTIV_AUSGELIEFERT-Funktionen", () => {
   let workDir;
+  let datenDir;
+  let pfeffer;
   let zustandDir;
   let proc = null;
   let logs = [];
@@ -319,7 +321,7 @@ describe("W-OP-66 Echtserver-Abnahme: 5 PRODUKTIV_AUSGELIEFERT-Funktionen", () =
 
   beforeAll(async () => {
     workDir = mkdtempSync(path.join(tmpdir(), "centric-p1-abnahme-"));
-    const datenDir = path.join(workDir, "data");
+    datenDir = path.join(workDir, "data");
     zustandDir = path.join(workDir, "zustand");
     const statikDir = path.join(workDir, "statik");
     mkdirSync(datenDir, { recursive: true, mode: 0o700 });
@@ -327,7 +329,7 @@ describe("W-OP-66 Echtserver-Abnahme: 5 PRODUKTIV_AUSGELIEFERT-Funktionen", () =
     mkdirSync(statikDir, { recursive: true, mode: 0o700 });
     writeFileSync(path.join(statikDir, "index.html"), "<!doctype html><title>p1-abnahme</title>", "utf8");
 
-    const pfeffer = randomBytes(32).toString("base64");
+    pfeffer = randomBytes(32).toString("base64");
     const admin = randomBytes(24).toString("hex");
     const mandant = baueSynthetischenMandanten();
 
@@ -788,14 +790,46 @@ describe("W-OP-66 Echtserver-Abnahme: 5 PRODUKTIV_AUSGELIEFERT-Funktionen", () =
       body: { art: "fruehwarnungen" },
     });
     expect(verboten.status).toBe(403);
+
+    // Regression (befunde.mjs:652): Alt-/Minimalbestand ohne qualifikationen darf keinen TypeError (500) auslösen
+    const altD = process.env.CENTRIC_DATEN;
+    const altA = process.env.CENTRIC_ABLAGE;
+    const altP = process.env.CENTRIC_PFEFFER;
+    process.env.CENTRIC_DATEN = datenDir;
+    process.env.CENTRIC_ABLAGE = "dateien";
+    process.env.CENTRIC_PFEFFER = pfeffer;
+    try {
+      const { getStore } = await import("../server/lib/ablage.mjs");
+      const { bestandSchreiben } = await import("../server/lib/bestand.mjs");
+      const store = getStore({ name: "centric", consistency: "strong" });
+      const ohneQualis = mitMandant(nach.bestand, (m) => {
+        const kopie = { ...m };
+        delete kopie.qualifikationen;
+        return kopie;
+      });
+      await bestandSchreiben(store, RAUM, ohneQualis, { durch: "W-OP-66 Regression ohneQualis" });
+      const ohneQualisWarn = await api(basis, "/api/leitstand-hinweise", {
+        methode: "POST",
+        token: konten.leitung.token,
+        body: { art: "fruehwarnungen" },
+      });
+      expect(ohneQualisWarn.status, ohneQualisWarn.text).toBe(200);
+      expect(ohneQualisWarn.data.ok).toBe(true);
+      await bestandSchreiben(store, RAUM, nach.bestand, { durch: "W-OP-66 Restore nach ohneQualis" });
+    } finally {
+      if (altD === undefined) delete process.env.CENTRIC_DATEN;
+      else process.env.CENTRIC_DATEN = altD;
+      if (altA === undefined) delete process.env.CENTRIC_ABLAGE;
+      else process.env.CENTRIC_ABLAGE = altA;
+      if (altP === undefined) delete process.env.CENTRIC_PFEFFER;
+      else process.env.CENTRIC_PFEFFER = altP;
+    }
   }, 60000);
 
   it("5. 24.03 Urlaubsanspruch, Teilurlaub & SBV-Zusatzurlaub (§§ 3–6 BUrlG, § 208 SGB IX): Persistenz & exakte Rechnung", async () => {
     const geladen = await bestandLaden(basis, konten.leitung.token);
 
-    // Ungültiger SBV-Zeitraum (bis < ab) wird fail-closed abgelehnt.
-    // Bekannter Befund (gemeldet, nicht eigenmächtig umgebaut): server/lib/rechte.mjs:2674 setzt status: 422,
-    // aber server/funktionen/daten.mjs:3424 mappt URLAUB_UNGUELTIG_CODE im PUT-Pfad nicht auf 422 → aktuell 403.
+    // Ungültiger SBV-Zeitraum (bis < ab) wird fail-closed mit HTTP 422 abgewiesen (daten.mjs mappt URLAUB_UNGUELTIG_CODE).
     const abgewiesen = await bestandSpeichern(
       basis,
       konten.leitung.token,
@@ -809,7 +843,8 @@ describe("W-OP-66 Echtserver-Abnahme: 5 PRODUKTIV_AUSGELIEFERT-Funktionen", () =
       })),
       geladen.etag,
     );
-    expect(abgewiesen.status, abgewiesen.text).toBe(403);
+    expect(abgewiesen.status, abgewiesen.text).toBe(422);
+    expect(abgewiesen.data.fehler).toBe("Der Bestand ist ungültig.");
     expect(abgewiesen.data.code).toBe("URLAUBSANGABE_UNGUELTIG");
     const nachAbweisung = await bestandLaden(basis, konten.leitung.token);
     expect(nachAbweisung.mandant.personen.find((p) => p.id === "p-sbv-1")?.zusatzurlaubSbv).toBeUndefined();
