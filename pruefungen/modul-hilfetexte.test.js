@@ -59,8 +59,8 @@ describe("Hilfe-Korpus: Branchenmodule", () => {
   });
   it("Schalten: Mitbestimmung, Bestätigung ersetzt keine Betriebsvereinbarung, Löschlauf, Ausnahmeweg Art. 16–18", () => {
     const t = text("h-module-schalten");
-    expect(modulVon("wachbuch").mitbestimmung && modulVon("objektbericht").mitbestimmung).toBe(true);
-    expect(BRANCHENMODULE.filter((x) => x.mitbestimmung).map((x) => x.id)).toEqual(["wachbuch", "objektbericht"]);
+    expect(modulVon("wachbuch").mitbestimmung && modulVon("objektbericht").mitbestimmung && modulVon("revierkontrolle").mitbestimmung).toBe(true);
+    expect(BRANCHENMODULE.filter((x) => x.mitbestimmung).map((x) => x.id)).toEqual(["wachbuch", "objektbericht", "revierkontrolle"]);
     expect(t).toMatch(/Wachbuch und Objektbericht/);
     expect(t).toMatch(/§ 87 Abs\. 1 Nr\. 6 BetrVG/);
     expect(t).toMatch(/ersetzt keine Mitbestimmung/);
@@ -104,7 +104,7 @@ describe("Hilfe-Korpus: Branchenmodule", () => {
 describe("In-App-Handbuch: Kapitel Branchenmodule", () => {
   const k = HANDBUCH.find((x) => x.id === "branchenmodule");
   const alles = k ? [k.einleitung, ...k.abschnitte.flatMap((a) => [a.titel, a.text, ...(a.schritte || []), a.merke || ""])].join(" ") : "";
-  it("vorhanden, mit allen zwölf Modulen als Merkmal (erscheint, sobald ein Paket mit Modulen gebucht ist)", () => {
+  it("vorhanden, mit allen sechzehn Modulen als Merkmal (erscheint, sobald ein Paket mit Modulen gebucht ist)", () => {
     expect(k).toBeTruthy();
     expect([...k.merkmale].sort()).toEqual(BRANCHENMODULE.map((x) => x.id).sort());
     expect(k.titel && k.dauer && k.einleitung && k.abschnitte.length).toBeTruthy();

@@ -32,6 +32,8 @@ const BEZEICHNUNG = Object.freeze({
   dienstbuch: "Dienstbuch", uebergaben: "Übergaben", notizen: "Notizen", tagesnotizen: "Tagesnotizen",
   lohnarten: "Lohnarten", aufbewahrung: "Aufbewahrungsfristen", aushaenge: "Aushänge", checklisten: "Checklisten",
   listeneintraege: "Listeneinträge",
+  touren: "Touren", tourenPlan: "Tourenplan", lagerbereiche: "Lagerbereiche", wellenPlan: "Wellenplan",
+  reviere: "Reviere", revierPlan: "Revierplan", wechselgruppen: "Wechselgruppen", wechselPlan: "Wechselschichtplan",
 });
 
 /* Eigenschaften einer Person (Fragen je Person × Eigenschaft, docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md). Die

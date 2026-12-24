@@ -27,8 +27,10 @@ import { BEFUND_KATALOG, sperrtBefund } from "../server/lib/bestaetigungen.mjs";
 import { branchenbestand, schreibeAls } from "./hilfen/branchenbetrieb.mjs";
 
 /* Die zwölf verkauften Module (Leistungsbeschreibung der Pakete in src/stufen.js). */
-const ZWOELF = ["posten", "wachbuch", "objektbericht", "bereichsplan", "pflegequal", "bereitschaftsdienst",
-  "geteilterdienst", "funktionsdienst", "rotation", "anlagen", "maschinenqual", "kontimodelle"];
+const SECHZEHN = ["posten", "wachbuch", "objektbericht", "bereichsplan", "pflegequal", "bereitschaftsdienst",
+  "geteilterdienst", "funktionsdienst", "rotation", "anlagen", "maschinenqual", "kontimodelle",
+  "tourenplan", "lagerwellen", "revierkontrolle", "wechselschicht"];
+const BE12_MODULE = new Set(["tourenplan", "lagerwellen", "revierkontrolle", "wechselschicht"]);
 
 /** Die echte Registry mit Status „geplant" (Fixture für den fail-closed-Pfad; die echten Module stehen seit 2026-12-02 auf „vorlaeufig"). */
 const GEPLANT = BRANCHENMODULE.map((x) => Object.freeze({ ...x, status: "geplant" }));
@@ -48,7 +50,7 @@ const MIT_TEST = [...BRANCHENMODULE, TESTMODUL];
 
 describe("Modul-Registry", () => {
   it("führt genau die zwölf verkauften Module, je einmal", () => {
-    expect(BRANCHENMODULE.map((x) => x.id).sort()).toEqual([...ZWOELF].sort());
+    expect(BRANCHENMODULE.map((x) => x.id).sort()).toEqual([...SECHZEHN].sort());
   });
 
   it("jedes Modul hängt an den Paketen, die sein Merkmal verkaufen (src/stufen.js) — keine zweite Liste, die driftet", () => {
@@ -128,7 +130,7 @@ describe("Aktivierung je Betrieb", () => {
   it("die echten Module stehen auf „vorlaeufig“ mit Abnahme 2026-12-02 und bestehen pruefeModulStatus", () => {
     for (const x of BRANCHENMODULE) {
       expect(x.status, x.id).toBe("vorlaeufig");
-      expect(x.abnahme?.datum, x.id).toBe("2026-12-02");
+      expect(x.abnahme?.datum, x.id).toBe(BE12_MODULE.has(x.id) ? "2026-12-24" : "2026-12-02");
       expect(x.abnahme?.nachweis.trim().length, x.id).toBeGreaterThan(0);
     }
     expect(pruefeModulStatus()).toEqual([]);

@@ -4,7 +4,7 @@
  *
  * Deckt ab:
  *   - Betriebsgrößen: 10 / 50 / 100 / 250 / 500 / 1 000 / 5 000 MA
- *   - Alle 12 Branchenmodule aus server/lib/branchenmodule.mjs
+ *   - Alle 16 Branchenmodule aus server/lib/branchenmodule.mjs
  *   - WebGL contextlost / contextrestored Recovery-Prüfung (deterministischer Zustandsautomat + Browser-Sonde)
  *   - Explizite Kennzeichnung der Render-Umgebung:
  *       "SwiftShader" | "HW-GPU" | "echtes Smartphone" | "Dry-Run (ohne Chromium)"

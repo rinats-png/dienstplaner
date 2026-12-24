@@ -154,8 +154,15 @@ describe("1. Basis-Fingerprint", () => {
     expect(gesehen.size).toBeGreaterThan(30);
     /* Bekannte Namensgleichheiten ohne Personenbezug: „notfall“ ist dort ein Abweichungsgrund der Zeitbestätigung (ABWEICHUNG_GRUENDE);
        „anschrift“ in teilweg.mjs (NUR_SERVER) ist das gesperrte Betriebsfeld (wie „notiz“ in W20-R).
-       „zustellung“ in zustellregeln.mjs (transitiv via rechte.mjs -> ausfallkette.mjs) prüft nur Kanal-Opt-out für Benachrichtigungen. */
-    const KEIN_PERSONENFELD = new Set(["server/lib/bestaetigungen.mjs: notfall", "server/lib/teilweg.mjs: anschrift", "server/lib/zustellregeln.mjs: zustellung"]);
+       „zustellung“ in zustellregeln.mjs (transitiv via rechte.mjs -> ausfallkette.mjs) prüft nur Kanal-Opt-out für Benachrichtigungen.
+       „tour“ in branchenmodule.mjs/modul-tourenplan.mjs (BE-12 ambulante_pflege) bezeichnet eine Pflegetour/Versorgungstour, nicht person.tour. */
+    const KEIN_PERSONENFELD = new Set([
+      "server/lib/bestaetigungen.mjs: notfall",
+      "server/lib/teilweg.mjs: anschrift",
+      "server/lib/zustellregeln.mjs: zustellung",
+      "server/lib/branchenmodule.mjs: tour",
+      "server/lib/modul-tourenplan.mjs: tour",
+    ]);
     const treffer = [];
     for (const f of [...gesehen].filter((x) => !OHNE_REGEL.has(x))) {
       let t = readFileSync(new URL(f, wurzel), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");

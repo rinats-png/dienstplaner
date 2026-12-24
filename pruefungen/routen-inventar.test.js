@@ -196,6 +196,12 @@ export const INVENTAR = {
   "/api/hilfe/frage": ["hilfe-assistent-i23.test.js"],     // WP-I23: wie status, 404 bei Schalter aus; Frage nie gespeichert
   "/api/einsatzauswertung": ["einsatz-auswertung-n08c.test.js"],   // N08C: GET Auswertung nur Leitung persönlich, POST schreibt Nachweise/Bestätigungen; Schalter CENTRIC_EINSATZ_AUSWERTUNG aus: 404; protokolliert
   "/api/altplan-vorschau": ["intelligence-altplan-http.test.js"],   // WP-I19: nur Vorschau, nur Leitung; Schalter CENTRIC_ALTPLAN_VORSCHAU aus: 404
+  "/api/altplan-upload/status": ["w-p0a-f7b-upload-http.test.js"],  // F7B: nur Status-Booleans, org.edit/plan.edit.all
+  "/api/altplan-upload": ["w-p0a-f7b-upload-http.test.js"],         // F7B: ALTPLAN_UPLOAD_AN=false -> 404 vor Methodenpruefung
+  "/api/tourenplan": ["modul-tourenplan.test.js"],                  // BE-12 Z3: ambulante_pflege
+  "/api/lagerwellen": ["modul-lagerwellen.test.js"],                // BE-12 Z3: logistik
+  "/api/revierkontrolle": ["modul-revierkontrolle.test.js"],        // BE-12 Z3: werk_objektschutz
+  "/api/wechselschicht": ["modul-wechselschicht.test.js"],          // BE-12 Z3: komplexe_wechselschicht
   "/api/vorgaben-probelauf": ["intelligence-vorgaben-probelauf.test.js"],   // WP-I4: nur lesend, nur org.edit; Schalter CENTRIC_VORGABEN_PROBELAUF aus: 404
   "/api/leitstand-hinweise": ["intelligence-leitstand-hinweise.test.js"],   // WP-I29: nur lesend, Leitung/Planung (Briefing nur Leitung); Schalter CENTRIC_LEITSTAND_HINWEISE aus: 404
   "/api/planaenderungen/status": ["intelligence-aenderungen-http.test.js"],   // WP-I24: Leitung, Planung, Beschäftigte; Konstante AENDERUNGEN_AN aus: 404

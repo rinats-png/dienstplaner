@@ -1177,7 +1177,7 @@ async function behandeln(req, context, ctx) {
       }
       if (!frisch(sB)) return neuAnmelden();
       const kR = kennung(req, sB);
-      const bR = await bremse("zugaenge", kR);
+      const bR = await bremse("raum-loeschen", kR);
       if (!bR.frei) { await protokoll("loeschen", kR, "gebremst", bR.grund);
         return zuVielAntwort(bR.wartet); }
 

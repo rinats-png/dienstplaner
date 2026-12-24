@@ -24,7 +24,9 @@ const doc = () => readFileSync(new URL("../docs/acc45/WP-19-MODULABNAHME.md", im
 const lies = (n) => readFileSync(new URL(`../docs/acc45/${n}`, import.meta.url), "utf8");
 
 const IDS = ["posten", "wachbuch", "objektbericht", "bereichsplan", "pflegequal", "bereitschaftsdienst", "geteilterdienst", "funktionsdienst", "rotation",
-  "anlagen", "maschinenqual", "kontimodelle"];
+  "anlagen", "maschinenqual", "kontimodelle", "tourenplan", "lagerwellen", "revierkontrolle", "wechselschicht"];
+const BE12_Z3_IDS = new Set(["tourenplan", "lagerwellen", "revierkontrolle", "wechselschicht"]);
+const DEMO_GESPERRTE_FELDER = new Set(["touren", "tourenPlan", "reviere", "revierPlan", "wechselgruppen", "wechselPlan"]);
 const OHNE_WIRKUNG = ["wirkungslos", "abgewiesen"];
 
 /* Fixture „geplant“: dieselbe Registry mit Status „geplant“, alle Pakete gebucht, alle Schalter und Bestätigungen im Betrieb an —
@@ -35,7 +37,7 @@ function schreibenGeplant(f, k) {
   const r = ROLLEN.find((x) => x.k === k);
   const schalter = Object.fromEntries(BRANCHENMODULE.map((x) => [x.id, { an: true, ...(x.mitbestimmung
     ? { mitbestimmung: { grundlage: "BV (synthetisch)", bestaetigtAm: "2026-11-01T00:00:00.000Z", bestaetigtVon: "l1" } } : {}) }]));
-  const g = branchenbestand({ pakete: ["sicherheit", "pflege", "klinik", "industrie"], branchenmodule: schalter });
+  const g = branchenbestand({ pakete: ["sicherheit", "pflege", "klinik", "industrie", "ambulante_pflege", "logistik", "werk_objektschutz", "komplexe_wechselschicht"], branchenmodule: schalter });
   g.mandanten[0].einheiten = [{ id: "e1", versatzTage: 0 }, { id: "e2", versatzTage: 0 }];
   f.vorab(g.mandanten[0], r);
   const wert = f.wert(r, g.mandanten[0]);
@@ -49,7 +51,7 @@ describe("Umfang und Status: alle zwölf „vorlaeufig“ mit Abnahme; wirksam n
     expect(BRANCHENMODULE.map((x) => x.id)).toEqual(IDS);
     for (const x of BRANCHENMODULE) {
       expect(x.status, x.id).toBe("vorlaeufig");
-      expect(x.abnahme?.datum, x.id).toBe("2026-12-02");
+      expect(x.abnahme?.datum, x.id).toBe(BE12_Z3_IDS.has(x.id) ? "2026-12-24" : "2026-12-02");
       expect(x.abnahme?.nachweis.trim().length, x.id).toBeGreaterThan(0);
     }
     expect(pruefeModulStatus()).toEqual([]);
@@ -68,7 +70,7 @@ describe("Umfang und Status: alle zwölf „vorlaeufig“ mit Abnahme; wirksam n
     for (const f of felder) expect(zeilen.some((z) => z.feld === f), `Feld ${f}`).toBe(true);
     expect(ROLLEN.map((r) => r.k)).toEqual(["LT", "PL", "SV", "MA", "BR", "KD", "BT", "DL", "DP", "AB"]);
     for (const z of zeilen) expect(Object.keys(z.zellen)).toEqual(ROLLEN.map((r) => r.k));
-    expect(zeilen.length).toBe(13 * 3 + 1);
+    expect(zeilen.length).toBe(FELDER.filter((f) => f.feld).length * 3 + 1);
   });
 });
 
@@ -77,7 +79,8 @@ describe("(a) Echte Registry „vorlaeufig“: Schreiben wie im Prüfmodus, je R
   it("registergesteuerte Module (alle mit Betriebsfeld): die echte Registry schreibt genau wie der Prüfmodus — die Leitung speichert überall", () => {
     expect(echt.every((x) => x.register), "jede Zeile fragt das Register").toBe(true);
     for (const z of echt) expect(z.zellen, `${z.feld} echte Registry = Prüfmodus`).toEqual(zeile(z.feld, "schreiben-pruef").zellen);
-    for (const feld of ["bereitschaftStufen", "bereitschaft", "funktionsbereiche", "funktionsPlan", "rotationen", "pflegeNiveaus", "wachbuch"])
+    for (const feld of ["bereitschaftStufen", "bereitschaft", "funktionsbereiche", "funktionsPlan", "rotationen", "pflegeNiveaus", "wachbuch",
+      "touren", "tourenPlan", "lagerbereiche", "wellenPlan", "reviere", "revierPlan", "wechselgruppen", "wechselPlan"])
       expect(zelle(feld, "schreiben-geplant", "LT")).toBe("gespeichert");
   });
   it("Fixture „geplant“: kein Modulfeld wird gespeichert — keine Rolle, auch nicht Leitung, Kundenrolle oder Planung, obwohl Paket, Schalter und Bestätigung stehen", () => {
@@ -105,9 +108,10 @@ describe("(a) Echte Registry „vorlaeufig“: Schreiben wie im Prüfmodus, je R
 describe("(b) Prüfmodus: die dokumentierte vorläufige Rechtematrix (R-1, R-2, R-4, R-8)", () => {
   const P = "schreiben-pruef";
   it("R-1: Bereitschaft und Funktionsplan schreiben Planung und Leitung (und Kundenrolle, Demo); Stufen, Bereiche, Niveaus, Rotationen nur die Organisationsleitung (org.edit)", () => {
-    for (const feld of ["bereitschaft", "funktionsPlan"]) for (const k of ["LT", "PL", "KD", "DL", "DP"]) expect(zelle(feld, P, k), `${feld} ${k}`).toBe("gespeichert");
-    for (const feld of ["bereitschaftStufen", "funktionsbereiche", "pflegeNiveaus", "rotationen"]) {
-      for (const k of ["LT", "KD", "DL"]) expect(zelle(feld, P, k), `${feld} ${k}`).toBe("gespeichert");
+    for (const feld of ["bereitschaft", "funktionsPlan", "tourenPlan", "wellenPlan", "revierPlan", "wechselPlan"]) for (const k of ["LT", "PL", "KD", "DL", "DP"])
+      expect(zelle(feld, P, k), `${feld} ${k}`).toBe((k === "DL" || k === "DP") && DEMO_GESPERRTE_FELDER.has(feld) ? "abgewiesen" : "gespeichert");
+    for (const feld of ["bereitschaftStufen", "funktionsbereiche", "pflegeNiveaus", "rotationen", "touren", "lagerbereiche", "reviere", "wechselgruppen"]) {
+      for (const k of ["LT", "KD", "DL"]) expect(zelle(feld, P, k), `${feld} ${k}`).toBe(k === "DL" && DEMO_GESPERRTE_FELDER.has(feld) ? "abgewiesen" : "gespeichert");
       for (const k of ["PL", "DP"]) expect(zelle(feld, P, k), `${feld} ${k}`).toBe("abgewiesen");
     }
   });
@@ -123,8 +127,13 @@ describe("(b) Prüfmodus: die dokumentierte vorläufige Rechtematrix (R-1, R-2, 
     for (const k of ROLLEN.map((r) => r.k)) expect(zelle("wachbuch", "schreiben-pruef-ohne-bestaetigung", k), `ohne Bestätigung ${k}`).not.toBe("gespeichert");
     for (const k of ["LT", "PL", "KD", "DL", "DP", "SV", "BR", "AB"]) expect(zelle("wachbuch", "schreiben-pruef-ohne-bestaetigung", k), k).toBe("abgewiesen");
   });
-  it("R-4/R-12: die Kundenrolle verhält sich in jeder Zeile wie die Leitung; Demo-Konten wie ihre Rolle (kein Sonderrecht)", () => {
-    for (const z of zeilen) { expect(z.zellen.KD, `KD ${z.feld} ${z.art}`).toBe(z.zellen.LT); expect(z.zellen.DL, `DL ${z.feld} ${z.art}`).toBe(z.zellen.LT); expect(z.zellen.DP, `DP ${z.feld} ${z.art}`).toBe(z.zellen.PL); }
+  it("R-4/R-12: die Kundenrolle verhält sich in jeder Zeile wie die Leitung; Demo-Konten wie ihre Rolle (BE-12 Z3 Module weisen Demo beim Schreiben streng ab)", () => {
+    for (const z of zeilen) {
+      expect(z.zellen.KD, `KD ${z.feld} ${z.art}`).toBe(z.zellen.LT);
+      const demoGesperrt = z.art.startsWith("schreiben") && DEMO_GESPERRTE_FELDER.has(z.feld);
+      expect(z.zellen.DL, `DL ${z.feld} ${z.art}`).toBe(demoGesperrt ? "abgewiesen" : z.zellen.LT);
+      expect(z.zellen.DP, `DP ${z.feld} ${z.art}`).toBe(demoGesperrt ? "abgewiesen" : z.zellen.PL);
+    }
   });
   it("R-8: ein anderer Betrieb schreibt nichts in den Betrieb 0 (jede Zeile abgewiesen)", () => {
     for (const z of zeilen.filter((x) => x.art.startsWith("schreiben"))) expect(z.zellen.AB, `${z.feld} ${z.art}`).toBe("abgewiesen");

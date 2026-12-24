@@ -14,7 +14,9 @@ import { preisversion, preisversionImMonat, tarifImMonat, tarifVon } from "../..
 /** Welche Pakete schlägt eine Branche vor? */
 const paketeFuerBranche = (b) => ({
   sicherheit: ["sicherheit"], pflege: ["pflege"], klinik: ["klinik"],
-  produktion: ["industrie"], logistik: ["industrie"], rettung: ["pflege"],
+  produktion: ["industrie"], logistik: ["logistik"], rettung: ["pflege"],
+  ambulante_pflege: ["ambulante_pflege"], werk_objektschutz: ["werk_objektschutz"],
+  komplexe_wechselschicht: ["komplexe_wechselschicht"],
 }[b] || []);
 
 /* ==========================================================================

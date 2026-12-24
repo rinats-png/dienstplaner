@@ -35,7 +35,7 @@ const DIENST = (extra = {}) => ({ stufe: "B", beginn: "16:00", ende: "08:00", ..
 
 describe("Registry, Katalog und Felder", () => {
   it("Modul „vorlaeufig“ (Live-Aktivierung 2026-12-02) mit Klinik, Sach- und Personenfeld, Regel und Vorgabe 0 (aus)", () => {
-    expect(modulVon("bereitschaftsdienst")).toMatchObject({ pakete: ["klinik"], status: "vorlaeufig", abnahme: { datum: "2026-12-02" },
+    expect(modulVon("bereitschaftsdienst")).toMatchObject({ pakete: ["klinik", "komplexe_wechselschicht"], status: "vorlaeufig", abnahme: { datum: "2026-12-02" },
       datenfelder: ["bereitschaftStufen", "bereitschaft"], sachfelder: ["bereitschaftStufen"], personenfelder: ["bereitschaft"],
       regelIds: ["BEREIT-HOECHST-01", "BEREITSCHAFT-RUHE-01"] });
     expect(modulVon("bereitschaftsdienst").parameter.hoechstArbeitszeitStunden).toMatchObject({ standard: 0, min: 0 });

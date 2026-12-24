@@ -40,11 +40,12 @@ const REGISTRY = "https://registry.npmjs.org/";
 
 /* Fest hier hinterlegt, nicht aus dem Kandidaten gelesen: Fällt dort ein Modul oder eine Prüfung weg, ist das rot. */
 export const MODULE = Object.freeze(["posten", "wachbuch", "objektbericht", "bereichsplan", "pflegequal", "bereitschaftsdienst",
-  "geteilterdienst", "funktionsdienst", "rotation", "anlagen", "maschinenqual", "kontimodelle"]);
+  "geteilterdienst", "funktionsdienst", "rotation", "anlagen", "maschinenqual", "kontimodelle",
+  "tourenplan", "lagerwellen", "revierkontrolle", "wechselschicht"]);
 export const SPALTEN = Object.freeze(["Paket", "Aus vorher", "Rollen", "Einschalten", "Daten", "Sicht", "Isolation", "Ausschalten", "Maske"]);
 /** Die einzigen zulässigen „übersprungen“: Module ohne eigene Moduldaten. */
 export const OHNE_DATEN = Object.freeze(["objektbericht", "kontimodelle"]);
-export const VORBEREITUNG = 25;
+export const VORBEREITUNG = 41;
 export const PFLICHT = Object.freeze(["werkzeugstand", "kandidat", "abhaengigkeiten", "netzsperre", "bau", "serverstart", "ohne_anmeldung",
   "verwalter_falsch", "verwalter_ohne_faktor", "betreiber_ohne_faktor", "modulpruefung", "server_beendet", "aufgeraeumt"]);
 

@@ -32,7 +32,10 @@ const ST = "2027-01-01";   // Beginn des berechneten Zeitraums
 /* Zielpreise der Version 2026-11-24: Betriebe dieser Prüfung tragen keine Preisversion und rechnen damit (Live-Preise
    der Bestände bleiben, P-7). Das Angebot (PAKETE, Rechner) zeigt die Version 2026-12-03 (ANGEBOT). */
 const ZIEL = { sicherheit: 79, pflege: 89, klinik: 129, industrie: 59 };
-const ANGEBOT = { sicherheit: 99, pflege: 49, klinik: 149, industrie: 99 };   // PREISARCHITEKTUR 2027 (2026-12-21, Preisquelle server/lib/preise.mjs)
+const ANGEBOT = {
+  sicherheit: 99, pflege: 49, klinik: 149, industrie: 99,
+  ambulante_pflege: 49, logistik: 99, werk_objektschutz: 99, komplexe_wechselschicht: 99,
+};   // PREISARCHITEKTUR 2027 + BE-12 (2026-12-24, 4 Z5 + 4 Z3; Preisquelle server/lib/preise.mjs)
 /** Zustimmungen des Kunden (vor dem Stichtag) zu den genannten Paketen. */
 const zust = (ids, datum = "2026-12-20") => ({ paketZustimmungen: ids.map((paket) => ({ paket, datum, preis: ZIEL[paket], intervall: "monatlich", von: "Kunde" })) });
 const FG = (stufe) => ({ stufe, datum: "2026-12-15", von: "Betreiber", nachweis: "docs/acc45/freigabe-test.md" });
@@ -46,7 +49,7 @@ const z5 = (id) => ({ liste: lage([id]), freigaben: { [id]: FG("buchbar") } });
 describe("F1: heute nutzbare Merkmale (G10) — genaue Liste", () => {
   it("Stand 2026-12-02 (alle zwölf Module vorläufig aktiviert): alle Registry-Merkmale und alle Paketmerkmale sind nutzbar", () => {
     const alle = [...new Set(Object.values(PAKET_MERKMALE).flat())];
-    expect(BRANCHENMODULE.length).toBe(12);
+    expect(BRANCHENMODULE.length).toBe(16);
     expect(BRANCHENMODULE.every((m) => m.status === "vorlaeufig" && m.abnahme)).toBe(true);
     expect(alle.filter((m) => !merkmalNutzbar(m))).toEqual([]);
     expect(PAKET_MERKMALE.kern.every((m) => merkmalNutzbar(m))).toBe(true);
@@ -61,7 +64,7 @@ describe("F1: heute nutzbare Merkmale (G10) — genaue Liste", () => {
     expect(PAKET_MERKMALE.kern.every((m) => merkmalNutzbar(m, GEPLANT))).toBe(true);
     const geplant = alle.filter((m) => !merkmalNutzbar(m, GEPLANT)).sort();
     expect(geplant).toEqual(BRANCHENMODULE.map((m) => m.merkmal).sort());
-    expect(geplant.length).toBe(12);
+    expect(geplant.length).toBe(16);
   });
 });
 

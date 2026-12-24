@@ -51,11 +51,20 @@ const PRESSE = { id: "bm1", art: "anlage", name: "Presse 1", personId: null, min
   laufzeit: { wochentage: [true, true, true, true, true, false, false], ausnahmen: [] } };
 const KOMPETENZ = { id: "k-m1", personId: "a1", betriebsmittelId: "bm1", wiederholungMonate: 12, befaehigtePerson: true };
 const GETEILT = { id: "G", name: "Geteilt", start: "06:00", ende: "10:00", zweiterAbschnitt: { start: "15:00", ende: "19:00" } };
+const TOUREN = [{ id: "t1", name: "Frühtour Nord", gebiet: "Bezirk Nord", zeitfenster: { von: "07:00", bis: "10:00" },
+  fahrzeitpufferMinuten: 15, sollbesetzung: 1, pflichtqualifikationen: [] }];
+const LAGERBEREICHE = [{ id: "lb1", name: "Rampe Nord", rampen: 2, nachweise: [],
+  wellen: [{ id: "w1", name: "Frühwelle", von: "06:00", bis: "10:00", soll: 1, qualifikationen: [], spitzenlast: false }] }];
+const REVIERE = [{ id: "rev1", bezeichnung: "Werk Tor 1", kontrollintervallMinuten: 60, sollbesetzung: 1,
+  kontrollpunkte: [{ id: "kp1", bezeichnung: "Tor", pflicht: true }], qualifikationen: [] }];
+const WECHSELGRUPPEN = [{ id: "wg1", name: "Schichtgruppe Alpha", schichtsystem: "4-schicht", rotationsrichtung: "vorwaerts",
+  zyklusfolge: ["F", "S", "N", "FREI"], maxNachtschichtfolge: 2, sollGruppenstaerke: 1, zielWochenendquote: null, anker: "2026-01-01" }];
+const ALLE_AKTIVEN_PAKETE = ["sicherheit", "pflege", "klinik", "industrie", "ambulante_pflege", "logistik", "werk_objektschutz", "komplexe_wechselschicht"];
 const wachEintrag = (id, vonId, einheitId) => ({ id, datum: TAG, uhrzeit: "08:15", objektId: "o1", art: "vorkommnis", text: "Tor klemmt", einheitId, vonId, erfasst: "2026-11-02T08:20:00.000Z" });
 
-/** Ausgangsbestand: zwei Einheiten, vier Pakete, alle Module AN geschaltet (der Schalter im Betrieb ist an, die Registry ist es nicht). */
+/** Ausgangsbestand: zwei Einheiten, acht aktive Pakete, alle Module AN geschaltet (der Schalter im Betrieb ist an, die Registry ist es nicht). */
 function grund({ mitBestaetigung = true } = {}) {
-  const g = branchenbestand({ pakete: ["sicherheit", "pflege", "klinik", "industrie"] });
+  const g = branchenbestand({ pakete: ALLE_AKTIVEN_PAKETE });
   const m = g.mandanten[0];
   m.einheiten = [{ id: "e1", versatzTage: 0 }, { id: "e2", versatzTage: 0 }];
   const dazu = (id, rolle, einheit) => ({ id, vorname: "V", nachname: `N${id}`, rolle, bereich: einheit, status: "aktiv", geburtstag: "1980-01-01",
@@ -66,7 +75,7 @@ function grund({ mitBestaetigung = true } = {}) {
   m.einstellungen.branchenmodule = Object.fromEntries(BRANCHENMODULE.map((x) => [x.id,
     x.mitbestimmung && mitBestaetigung ? an({ mitbestimmung: { grundlage: "Betriebsvereinbarung Test", bestaetigtAm: "2026-11-01T00:00:00.000Z", bestaetigtVon: "l1" } }) : an()]));
   /* Ein zweiter Betrieb (für die Spalte „anderer Betrieb“): eigene Leitung, keine Moduldaten. */
-  g.mandanten.push({ id: "m2", name: "Zweiter Betrieb", branche: "sonstiges", pakete: ["sicherheit", "pflege", "klinik", "industrie"],
+  g.mandanten.push({ id: "m2", name: "Zweiter Betrieb", branche: "sonstiges", pakete: [...ALLE_AKTIVEN_PAKETE],
     einheiten: [{ id: "f1", versatzTage: 0 }], dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00" }],
     zyklus: { tage: ["F", "F", "F", "F", "F", "-", "-"] }, anker: "2026-01-05", qualifikationen: [], einstellungen: { ruhezeit: 11, maxFolge: 6, branchenmodule: {} },
     personen: [{ ...dazu("x1", "leitung", "f1"), bereich: "ALLE" }], abweichungen: {}, nachrichten: [], anfragen: [], abwesenheiten: [], bestaetigungen: [] });
@@ -110,6 +119,18 @@ export const FELDER = Object.freeze([
   { modul: "anlagen", feld: "betriebsmittel", wert: () => [kopie(PRESSE)], vorab: () => {}, register: true, alt: true, offen: ["A1", "FN-11"] },
   { modul: "maschinenqual", feld: "kompetenzen", wert: () => [kopie(KOMPETENZ)], vorab: (m) => { m.betriebsmittel = [kopie(PRESSE)]; }, register: true, alt: true, offen: ["M1", "M3", "FN-26", "FN-27"] },
   { modul: "kontimodelle", feld: null, offen: ["K1", "FN-28", "FN-29", "FN-30"] },
+  { modul: "tourenplan", feld: "touren", wert: () => kopie(TOUREN), vorab: () => {}, register: true, offen: ["R-1", "R-3"], lese: { touren: TOUREN } },
+  { modul: "tourenplan", feld: "tourenPlan", wert: () => ({ [`a1|${TAG}`]: "t1" }), vorab: (m) => { m.touren = kopie(TOUREN); }, register: true, offen: ["R-1", "R-3"],
+    lese: { tourenPlan: { [`a1|${TAG}`]: "t1", [`a2|${TAG}`]: "t1", [`a3|${TAG}`]: "t1" } } },
+  { modul: "lagerwellen", feld: "lagerbereiche", wert: () => kopie(LAGERBEREICHE), vorab: () => {}, register: true, offen: ["R-1", "R-3"], lese: { lagerbereiche: LAGERBEREICHE } },
+  { modul: "lagerwellen", feld: "wellenPlan", wert: () => ({ [`a1|${TAG}`]: [{ bereich: "lb1", welle: "w1" }] }), vorab: (m) => { m.lagerbereiche = kopie(LAGERBEREICHE); }, register: true, offen: ["R-1", "R-3"],
+    lese: { wellenPlan: { [`a1|${TAG}`]: [{ bereich: "lb1", welle: "w1" }], [`a2|${TAG}`]: [{ bereich: "lb1", welle: "w1" }], [`a3|${TAG}`]: [{ bereich: "lb1", welle: "w1" }] } } },
+  { modul: "revierkontrolle", feld: "reviere", wert: () => kopie(REVIERE), vorab: () => {}, register: true, offen: ["R-1", "R-3"], lese: { reviere: REVIERE } },
+  { modul: "revierkontrolle", feld: "revierPlan", wert: () => ({ [`a1|${TAG}`]: "rev1" }), vorab: (m) => { m.reviere = kopie(REVIERE); }, register: true, offen: ["R-1", "R-3"],
+    lese: { revierPlan: { [`a1|${TAG}`]: "rev1", [`a2|${TAG}`]: "rev1", [`a3|${TAG}`]: "rev1" } } },
+  { modul: "wechselschicht", feld: "wechselgruppen", wert: () => kopie(WECHSELGRUPPEN), vorab: () => {}, register: true, offen: ["R-1", "R-3"], lese: { wechselgruppen: WECHSELGRUPPEN } },
+  { modul: "wechselschicht", feld: "wechselPlan", wert: () => ({ [`a1|${TAG}`]: "wg1" }), vorab: (m) => { m.wechselgruppen = kopie(WECHSELGRUPPEN); }, register: true, offen: ["R-1", "R-3"],
+    lese: { wechselPlan: { [`a1|${TAG}`]: "wg1", [`a2|${TAG}`]: "wg1", [`a3|${TAG}`]: "wg1" } } },
 ]);
 /** Was gelesen wird: das Feld mit seiner Befüllung (Lesesicht). Für Felder ohne eigene Füllung zählt die Füllung des Schreibtests. */
 const LESE_ZUSAETZLICH = Object.freeze({
@@ -119,9 +140,14 @@ const LESE_ZUSAETZLICH = Object.freeze({
   kompetenzen: { betriebsmittel: [PRESSE], kompetenzen: [KOMPETENZ, { ...KOMPETENZ, id: "k-m2", personId: "a3" }] },
   funktionsbereiche: { funktionsbereiche: FBEREICHE },
   bereichsPlan: { bereichsPlan: { [`a1|${TAG}`]: "b1", [`a2|${TAG}`]: "b1", [`a3|${TAG}`]: "b2" } },
+  tourenPlan: { touren: TOUREN },
+  wellenPlan: { lagerbereiche: LAGERBEREICHE },
+  revierPlan: { reviere: REVIERE },
+  wechselPlan: { wechselgruppen: WECHSELGRUPPEN },
 });
 /** Eigenheiten des Betriebs 0, die in der Sicht eines anderen Betriebs nie vorkommen dürfen. */
-const FREMDMARKEN = Object.freeze(["Testbetrieb", "Objekt Nord", "Tor klemmt", "Presse 1", "Geteilt", "Stufe B", "Pflegefachkraft", "Bereich 1", "Pforte"]);
+const FREMDMARKEN = Object.freeze(["Testbetrieb", "Objekt Nord", "Tor klemmt", "Presse 1", "Geteilt", "Stufe B", "Pflegefachkraft", "Bereich 1", "Pforte",
+  "Frühtour Nord", "Rampe Nord", "Werk Tor 1", "Schichtgruppe Alpha"]);
 const zaehle = (feld, w) => {
   if (w === undefined || w === null) return 0;
   if (feld === "objekte") return (Array.isArray(w) ? w : []).reduce((n, o) => n + (o && Array.isArray(o.posten) ? o.posten.length : 0), 0);

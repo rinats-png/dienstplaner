@@ -30,6 +30,10 @@ import { bereitschaftZusammen } from "./modul-bereitschaftsdienst.mjs";
 import { funktionsZusammen } from "./modul-funktionsdienst.mjs";
 import { rotationZusammen } from "./modul-rotation.mjs";
 import { pflegeZusammen, pflegeQualAenderung } from "./modul-pflegequal.mjs";
+import { tourenplanZusammen } from "./modul-tourenplan.mjs";
+import { lagerwellenZusammen } from "./modul-lagerwellen.mjs";
+import { revierkontrolleZusammen } from "./modul-revierkontrolle.mjs";
+import { wechselschichtZusammen } from "./modul-wechselschicht.mjs";
 import { BRANCHENMODULE, modulAktiv, gleich } from "./branchenmodule.mjs";
 import { postenIdsVon } from "./modul-posten.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
@@ -141,5 +145,43 @@ const pflegeWeg = Object.freeze({
   },
 });
 
-/** Die Schreibwege der sechs Module (der Objektbericht hat keine Betriebsfelder). */
-export const MODULWEGE_WP19 = Object.freeze([wachbuchWeg, bereitschaftWeg, funktionsWeg, rotationWeg, pflegeWeg]);
+const tourenplanWeg = weg("tourenplan", { touren: "leitung", tourenPlan: "planung" }, (altM, neuM, ktx) => {
+  const r = tourenplanZusammen(altM, neuM, {
+    rolle: ktx.sitzung && ktx.sitzung.rolle,
+    demo: !!(ktx.sitzung && ktx.sitzung.demo),
+    darf: (recht) => (recht === "org.edit" ? leitung(ktx) : planung(ktx)),
+  }, { waisen: !loeschung(ktx, "tourenplan"), module: ktx.liste || BRANCHENMODULE });
+  if (!r.ok) return { grund: r.grund };
+  const mandant = { ...neuM };
+  if (r.touren !== undefined) mandant.touren = r.touren;
+  if (r.tourenPlan !== undefined) mandant.tourenPlan = r.tourenPlan;
+  return { mandant };
+});
+
+const lagerwellenWeg = weg("lagerwellen", { lagerbereiche: "leitung", wellenPlan: "planung" }, (altM, neuM, ktx) =>
+  lagerwellenZusammen(altM, neuM, { orgEdit: leitung(ktx), planEdit: planung(ktx) },
+    { waisen: !loeschung(ktx, "lagerwellen"), heute: betriebstag() }));
+
+const revierkontrolleWeg = weg("revierkontrolle", { reviere: "leitung", revierPlan: "planung" }, (altM, neuM, ktx) =>
+  revierkontrolleZusammen(altM, neuM, {
+    rolle: ktx.sitzung && ktx.sitzung.rolle,
+    darfOrgEdit: leitung(ktx),
+    umfang: ktx.umfang,
+    demo: !!(ktx.sitzung && ktx.sitzung.demo),
+  }, { waisen: !loeschung(ktx, "revierkontrolle"), module: ktx.liste || BRANCHENMODULE, ausnahme: ktx.ausnahme }));
+
+const wechselschichtWeg = weg("wechselschicht", { wechselgruppen: "leitung", wechselPlan: "planung" }, (altM, neuM, ktx) => {
+  const r = wechselschichtZusammen(altM, neuM, {
+    demo: !!(ktx.sitzung && ktx.sitzung.demo),
+    darfOrgEdit: leitung(ktx),
+    darfPlanEditAll: planung(ktx),
+  }, { waisen: !loeschung(ktx, "wechselschicht") });
+  if (r.ok) return { mandant: neuM };
+  return { grund: "grund" in r ? r.grund : "Änderung abgelehnt." };
+});
+
+/** Die Schreibwege der Module (Objektbericht hat keine Betriebsfelder). */
+export const MODULWEGE_WP19 = Object.freeze([
+  wachbuchWeg, bereitschaftWeg, funktionsWeg, rotationWeg, pflegeWeg,
+  tourenplanWeg, lagerwellenWeg, revierkontrolleWeg, wechselschichtWeg,
+]);

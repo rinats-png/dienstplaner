@@ -50,7 +50,11 @@ describe("E-6 Umfang: vier Pakete, zwölf Module, jedes Modul seinem Paket zugeo
       expect(BRANCHENMODULE.filter((x) => x.pakete.includes(p)).map((x) => x.id), p).toEqual(ERWARTET[p]);
       for (const id of ERWARTET[p]) expect(PAKET_MERKMALE[p], `${p}/${id}`).toContain(modulVon(id).merkmal);
     }
-    expect(BRANCHENMODULE).toHaveLength(12);
+    expect(BRANCHENMODULE).toHaveLength(16);
+    for (const id of ["ambulante_pflege", "logistik", "werk_objektschutz", "komplexe_wechselschicht"]) {
+      expect(paketZustand(id), `${id} Z3`).toBe(3);
+      expect(paketBuchbar(id), `${id} nicht buchbar`).toBe(false);
+    }
   });
   it("jedes Modul hat einen wirksamen Status und keinen Statusbefund", () => {
     for (const x of BRANCHENMODULE) expect(statusWirksam(x.status), x.id).toBe(true);

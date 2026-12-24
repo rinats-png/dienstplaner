@@ -1,0 +1,320 @@
+/* ==========================================================================
+   ALTPLAN-UPLOAD-KARTE (F7B, Crystal 1.5) — FAIL-CLOSED VORBEREITUNG
+
+   Zeigt den vom Server gemeldeten Bereitschaftsstatus (standardmäßig
+   deaktiviert — Scanner/DSFA/BE-02 ausstehend), klare Sicherheits- und
+   DSGVO-Hinweise sowie eine Drag-&-Drop-/Dateiauswahl-Vorbereitung, die
+   ausschließlich bei `status.bereit === true` aktiv geschaltet wird.
+
+   Design-Invarianten:
+   - Ausschließlich Crystal-1.5-Tokens (`--v4-*`, `--c15-*`) und bestehende
+     Bausteine (`Card`, `Btn`, `Field`, `Feldfehler`, `Icon`).
+   - 0 Hex-Farbliterale, keine Pauschalanimation, keine nativen Bestätigungsdialoge.
+   - Kein Import von Server-Upload- oder Quarantäne-Modulen.
+   ========================================================================== */
+import { useEffect, useId, useState } from "react";
+import { Btn, Card, Field, Feldfehler } from "../ui/bausteine.jsx";
+import { Icon } from "../gestalt/icons.jsx";
+
+const ERLAUBTE_TYPEN = Object.freeze(["application/pdf", "image/png", "image/jpeg"]);
+const MAX_BYTES = 10 * 1024 * 1024;
+
+const TOR_TEXTE = Object.freeze({
+  schalter_aus: "Server-Schalter aus",
+  ki_notschalter: "Intelligence-Notschalter aktiv",
+  scanner_daemon: "Schadsoftware-Scanner ausstehend",
+  "E-26": "DSFA E-26 ausstehend",
+  "BE-02": "BE-02 (Vision-AVV/ZDR/Budget) ausstehend",
+});
+
+const STANDARD_STATUS = Object.freeze({
+  aktiviert: false,
+  bereit: false,
+  uploadBereit: false,
+  ocrBereit: false,
+  offeneTore: Object.freeze(["scanner_daemon", "E-26", "BE-02"]),
+});
+
+async function standardStatusLaden() {
+  const res = await fetch("/api/altplan-upload/status", {
+    method: "GET",
+    credentials: "same-origin",
+    headers: { accept: "application/json" },
+  });
+  if (!res.ok) return null;
+  return res.json();
+}
+
+function formatiereTore(status) {
+  const liste = Array.isArray(status && status.offeneTore) ? status.offeneTore : [];
+  if (!liste.length) return "Scanner/DSFA/BE-02 ausstehend";
+  return liste.map((k) => TOR_TEXTE[k] || "Freigabe ausstehend").join(" · ");
+}
+
+/**
+ * Eigenständige Crystal-1.5-Karte für den fail-closed Altplan-Dokument-Upload (F7B).
+ * @param {{
+ *   initialStatus?: Record<string, any> | null,
+ *   statusLaden?: (() => Promise<Record<string, any> | null>) | null,
+ *   dateiHochladen?: ((datei: File) => Promise<Record<string, any>>) | null,
+ *   dateiVerwerfen?: ((id: string) => Promise<unknown>) | null,
+ * }} props
+ */
+export function AltplanUploadKarte({
+  initialStatus = null,
+  statusLaden = null,
+  dateiHochladen = null,
+  dateiVerwerfen = null,
+}) {
+  const titelId = useId();
+  const hinweisId = useId();
+  const fehlerId = useId();
+  const [status, setStatus] = useState(initialStatus || STANDARD_STATUS);
+  const [statusFehler, setStatusFehler] = useState(false);
+  const [statusLaedt, setStatusLaedt] = useState(initialStatus === null);
+  const [dragAktiv, setDragAktiv] = useState(false);
+  const [laeuft, setLaeuft] = useState(false);
+  const [fehler, setFehler] = useState("");
+  const [eintrag, setEintrag] = useState(null);
+
+  useEffect(() => {
+    if (initialStatus !== null) {
+      setStatus(initialStatus);
+      setStatusLaedt(false);
+      return undefined;
+    }
+    let aktiv = true;
+    const laden = typeof statusLaden === "function" ? statusLaden : standardStatusLaden;
+    setStatusLaedt(true);
+    Promise.resolve()
+      .then(() => laden())
+      .then((daten) => {
+        if (!aktiv) return;
+        if (daten && typeof daten === "object") {
+          setStatus(daten);
+          setStatusFehler(false);
+        } else {
+          setStatus(STANDARD_STATUS);
+          setStatusFehler(true);
+        }
+      })
+      .catch(() => {
+        if (!aktiv) return;
+        setStatus(STANDARD_STATUS);
+        setStatusFehler(true);
+      })
+      .finally(() => {
+        if (aktiv) setStatusLaedt(false);
+      });
+    return () => { aktiv = false; };
+  }, [initialStatus, statusLaden]);
+
+  const bereit = status && status.bereit === true;
+  const gesperrt = !bereit || laeuft;
+
+  const dateiVerarbeiten = async (datei) => {
+    if (!bereit || !datei || typeof dateiHochladen !== "function") return;
+    setFehler("");
+    if (!ERLAUBTE_TYPEN.includes(datei.type)) {
+      setFehler("Erlaubt sind ausschließlich PDF-, PNG- und JPEG-Dateien.");
+      return;
+    }
+    if (datei.size < 1 || datei.size > MAX_BYTES) {
+      setFehler("Die Datei muss zwischen 1 Byte und 10 MB groß sein.");
+      return;
+    }
+    setLaeuft(true);
+    try {
+      const erg = await dateiHochladen(datei);
+      setEintrag(erg && typeof erg === "object" ? erg : null);
+    } catch {
+      setFehler("Das Hochladen ist derzeit nicht möglich.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  const aufAuswahl = async (ev) => {
+    const feld = ev.target;
+    const datei = feld.files && feld.files[0];
+    if (datei) await dateiVerarbeiten(datei);
+    feld.value = "";
+  };
+
+  const aufDrop = async (ev) => {
+    ev.preventDefault();
+    setDragAktiv(false);
+    if (gesperrt) return;
+    const datei = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+    if (datei) await dateiVerarbeiten(datei);
+  };
+
+  const verwerfen = async () => {
+    if (!eintrag || !eintrag.id || typeof dateiVerwerfen !== "function" || laeuft) return;
+    setLaeuft(true);
+    setFehler("");
+    try {
+      await dateiVerwerfen(eintrag.id);
+      setEintrag(null);
+    } catch {
+      setFehler("Das Verwerfen ist fehlgeschlagen.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  const statusText = bereit
+    ? "Bereit — Prüfung und Freigabe aktiv"
+    : "Deaktiviert — Scanner/DSFA/BE-02 ausstehend";
+
+  return (
+    <section aria-labelledby={titelId} data-altplan-upload-karte>
+      <Card
+        className="kachel-karte"
+        style={{
+          padding: "var(--v4-abstand-5, 20px)",
+          display: "grid",
+          gap: "var(--v4-abstand-4, 16px)",
+          color: "var(--v4-text)",
+          borderRadius: "var(--v4-r-kachel, 24px)",
+        }}
+      >
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "var(--v4-abstand-3, 12px)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "var(--v4-abstand-2, 8px)" }}>
+            <Icon n={bereit ? "upload" : "schloss"} size={18} />
+            <h2 id={titelId} style={{ margin: 0, fontSize: "var(--v4-schrift-gross, 16px)", fontWeight: 620 }}>
+              Altplan-Dokument hochladen
+            </h2>
+          </div>
+          <span
+            role="status"
+            aria-live="polite"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "var(--v4-abstand-1, 6px)",
+              padding: "4px 10px",
+              borderRadius: "var(--v4-r-pille, 999px)",
+              fontSize: 12.5,
+              fontWeight: 600,
+              color: bereit ? "var(--v4-ok)" : "var(--v4-warn)",
+              background: bereit ? "var(--v4-ok-flaeche, var(--v4-flaeche-still))" : "var(--v4-warn-flaeche, var(--v4-flaeche-still))",
+              border: `1px solid ${bereit ? "var(--v4-ok)" : "var(--v4-warn)"}`,
+            }}
+          >
+            <Icon n={bereit ? "kreis-haken" : "warnung"} size={14} />
+            <span>{statusLaedt ? "Status wird geprüft …" : statusText}</span>
+          </span>
+        </div>
+
+        {!bereit && (
+          <div
+            role="note"
+            className="hinweisfeld warn"
+            style={{
+              padding: "var(--v4-abstand-3, 12px)",
+              borderRadius: "var(--v4-r-mittel, 12px)",
+              border: "1px solid var(--v4-warn)",
+              background: "var(--v4-flaeche-still)",
+              color: "var(--v4-text)",
+              fontSize: 13,
+              lineHeight: 1.5,
+            }}
+          >
+            <strong>Upload fail-closed gesperrt:</strong>{" "}
+            <span>{formatiereTore(status)}.</span>
+            {statusFehler && <span> Der Serverstatus konnte nicht abgerufen werden; die Funktion bleibt gesperrt.</span>}
+          </div>
+        )}
+
+        <div
+          id={hinweisId}
+          style={{
+            padding: "var(--v4-abstand-3, 12px)",
+            borderRadius: "var(--v4-r-mittel, 12px)",
+            border: "1px solid var(--v4-line)",
+            background: "var(--v4-flaeche)",
+            color: "var(--v4-dim)",
+            fontSize: 12.5,
+            lineHeight: 1.55,
+          }}
+        >
+          <strong>Datenschutz &amp; Sicherheit (DSGVO):</strong>{" "}
+          Zulässig sind ausschließlich PDF, PNG oder JPEG bis 10 MB ohne aktive PDF-Inhalte.
+          Dateinamen werden weder übernommen noch gespeichert. Hochgeladene Dokumente verbleiben in
+          Quarantäne (höchstens 7 Tage) und werden ohne Schadsoftware-Prüfung, DSFA E-26 sowie
+          BE-02-Freigabe (AVV, Zero-Data-Retention, Budget) nicht extern verarbeitet.
+        </div>
+
+        <div
+          role="region"
+          aria-label="Bereich zum Ablegen eines Altplan-Dokuments"
+          aria-disabled={gesperrt ? "true" : undefined}
+          onDragOver={(ev) => {
+            ev.preventDefault();
+            if (!gesperrt) setDragAktiv(true);
+          }}
+          onDragLeave={() => setDragAktiv(false)}
+          onDrop={aufDrop}
+          style={{
+            padding: "var(--v4-abstand-5, 20px)",
+            borderRadius: "var(--v4-r-mittel, 12px)",
+            border: `2px dashed ${dragAktiv && !gesperrt ? "var(--v4-accent)" : "var(--v4-steuer)"}`,
+            background: gesperrt ? "var(--v4-flaeche-still)" : "var(--v4-flaeche)",
+            color: gesperrt ? "var(--v4-dim)" : "var(--v4-text)",
+            cursor: gesperrt ? "not-allowed" : "default",
+            transitionProperty: "border-color, background-color",
+            transitionDuration: "var(--v4-kurz, 120ms)",
+          }}
+        >
+          <Field
+            label="Dokument auswählen (PDF, PNG oder JPEG, max. 10 MB)"
+            hint={bereit
+              ? "Datei hier ablegen oder über die Auswahl öffnen."
+              : "Auswahl und Drag-and-Drop sind erst aktiv, wenn der Serverstatus „bereit“ meldet."}
+          >
+            <input
+              type="file"
+              className="inp"
+              accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+              disabled={gesperrt}
+              aria-describedby={hinweisId}
+              aria-invalid={fehler ? "true" : undefined}
+              onChange={aufAuswahl}
+            />
+          </Field>
+        </div>
+
+        {fehler && <Feldfehler id={fehlerId} text={fehler} />}
+
+        {eintrag && eintrag.id && (
+          <div
+            role="status"
+            aria-live="polite"
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "var(--v4-abstand-3, 12px)",
+              padding: "var(--v4-abstand-3, 12px)",
+              borderRadius: "var(--v4-r-mittel, 12px)",
+              border: "1px solid var(--v4-line)",
+              background: "var(--v4-flaeche)",
+              fontSize: 13,
+            }}
+          >
+            <span>
+              In Quarantäne abgelegt (Zustand: <strong>{eintrag.zustand || "neu"}</strong>).
+            </span>
+            <Btn kind="quiet" size="sm" disabled={laeuft} onClick={verwerfen}>
+              Verwerfen
+            </Btn>
+          </div>
+        )}
+      </Card>
+    </section>
+  );
+}
+
+export default AltplanUploadKarte;

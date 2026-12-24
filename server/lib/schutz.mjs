@@ -442,6 +442,9 @@ export const GRENZEN = {
   demo:      { versuche: 20,  fenster: 300,  sperre: 300,  failClosed: true },
   einrichten: { versuche: 5,   fenster: 600,  sperre: 1800, steigend: true, max: 86400, failClosed: true },
   zugaenge:   { ...ZUGAENGE_ZAHLEN },
+  /* Eigener Zähler für Raumlöschungen (/api/raum-loeschen) mit identischen Zahlen wie `zugaenge`:
+     Das Aufräumen von Prüfräumen verbraucht damit nicht das Zugangs-/Sperrkontingent des Betreibers. */
+  "raum-loeschen": { ...ZUGAENGE_ZAHLEN },
   /* Bloßes Ansehen der Zugänge eines Raums (/api/zugaenge-uebersicht) zählt nicht in `zugaenge`: Dort bleiben nur
      ausstellende, zurückziehende und löschende Vorgänge. Die Übersicht liefert keine Codes und keine Prüfsummen. */
   "zugaenge-lesen": { versuche: 60, fenster: 600, sperre: 600, steigend: true, max: 86400, failClosed: true },
@@ -544,6 +547,8 @@ export const GRENZEN = {
   planaenderungen: { versuche: 30, fenster: 60, sperre: 60 },
   /* Altplan-Vorschau (WP-I19): je PERSON; eine Tabelle von Hand, jede Anfrage prüft den Plan, 20 je Minute reichen weit. */
   altplanvorschau: { versuche: 20, fenster: 60, sperre: 60 },
+  /* Altplan-Upload (F7B, W-P0A-F7B): je PERSON; Upload, Status und Löschen von Hand, fail-closed bei Störung der Bremse. */
+  altplanupload: { versuche: 20, fenster: 60, sperre: 60, failClosed: true },
   /* Einsatzauswertung (N08C): je PERSON; die Leitung ruft Person und Monat von Hand ab. */
   einsatzauswertung: { versuche: 60, fenster: 60, sperre: 60 },
   /* Ausfall-Vorschlag (WP-I20): je PERSON; jede Anfrage rechnet die Ersatzsuche, von Hand ausgelöst, 20 je Minute reichen weit. */
@@ -686,8 +691,9 @@ export const WEITERE = {
   "einladung-annehmen": { gesamt: EINLADUNG_ANNEHMEN_GESAMT },
   anmelden: { ziel: { versuche: 40, fenster: 300 }, gesamt: { versuche: 400, fenster: 300 } },
   einrichten: { gesamt: { versuche: 20, fenster: 600 } },
-  /* Seit R-A2-1 nur noch Betreiberwege (/api/zugaenge, Raumweg, Übersicht, Zurückziehen durch den Betreiber). */
+  /* Seit R-A2-1 nur noch Betreiberwege (/api/zugaenge, Zurückziehen durch den Betreiber); Raumlöschungen haben ihren eigenen Zähler `"raum-loeschen"`. */
   zugaenge: { gesamt: { versuche: 40, fenster: 600 } },
+  "raum-loeschen": { gesamt: { versuche: 40, fenster: 600 } },
   "zugaenge-lesen": { gesamt: { versuche: 200, fenster: 600 } },
   /* R-A2-1: installationsweite Rategrenze für Nachweise beim Ausstellen einer Einladung — derselbe Wert wie bisher
      (40 je 10 Minuten), aber ein eigener Zähler: Fehlversuche füllen ihn, gelungene Nachweise nehmen ihren Vermerk

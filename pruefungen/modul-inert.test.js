@@ -67,7 +67,9 @@ import { DEMO_KENNUNGEN } from "../server/lib/erstbefuellung.mjs";
 
 const WIRT = "127.0.0.1:3000";
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const PAKETE_ALLE = ["sicherheit", "pflege", "klinik", "industrie"];
+const PAKETE_Z5 = ["sicherheit", "pflege", "klinik", "industrie"];
+const PAKETE_ALLE = [...PAKETE_Z5, "ambulante_pflege", "logistik", "werk_objektschutz", "komplexe_wechselschicht"];
+const BE12_MODULE = new Set(["tourenplan", "lagerwellen", "revierkontrolle", "wechselschicht"]);
 const TAG = "2026-12-07";
 const TAG2 = "2026-12-08";
 const EIN = "2026-01-01T00:00:00.000Z";
@@ -296,17 +298,17 @@ afterAll(async () => {
 /* ======================================================================== */
 describe("Voraussetzung: die Registry — zwölf Module, jedes „vorlaeufig“ mit Abnahme; mit „geplant“ (Fixture) wirkt keines", () => {
   it("zwölf Module (Pflichtumfang WP-19), jedes „vorlaeufig“ mit Abnahme 2026-12-02 und wirksamem Status", () => {
-    expect(BRANCHENMODULE).toHaveLength(12);
+    expect(BRANCHENMODULE).toHaveLength(16);
     for (const x of BRANCHENMODULE) {
       expect(x.status, x.id).toBe("vorlaeufig");
-      expect(x.abnahme?.datum, x.id).toBe("2026-12-02");
+      expect(x.abnahme?.datum, x.id).toBe(BE12_MODULE.has(x.id) ? "2026-12-24" : "2026-12-02");
       expect(x.abnahme?.nachweis.trim().length, x.id).toBeGreaterThan(0);
       expect(statusWirksam(x.status), x.id).toBe(true);
     }
     expect(pruefeModulStatus()).toEqual([]);
   });
   it("Fixture „geplant“: kein Status wirksam; alle Module ruhen, auch im Betrieb mit allen Paketen, Schaltern und Bestätigungen", () => {
-    expect(GEPLANT).toHaveLength(12);
+    expect(GEPLANT).toHaveLength(16);
     for (const x of GEPLANT) expect(statusWirksam(x.status), x.id).toBe(false);
     const m = grundbestand({ daten: true }).mandanten[0];
     m.einstellungen.branchenmodule = Object.fromEntries(BRANCHENMODULE.map((x) => [x.id, { an: true, eingeschaltetAm: EIN,
@@ -426,7 +428,7 @@ describe("P2 — PUT: Schalter, Status und eingeschaltetAm lassen im Betrieb ohn
   const schalterSetzen = (ids, w) => (m) => {
     m.einstellungen = { ...(m.einstellungen || {}), branchenmodule: { ...((m.einstellungen && m.einstellungen.branchenmodule) || {}),
       ...Object.fromEntries(ids.map((id) => [id, { ...w(), parameter: {} }])) } };
-    m.pakete = [...PAKETE_ALLE];
+    m.pakete = [...PAKETE_Z5];
   };
   for (const variante of ["frisch", "daten"]) for (const k of ROLLEN_VOLL) {
     it(`Ausgangsstand „${variante}, ungebucht“, Rolle ${k}: alle Module zugleich × ${Object.keys(VARIANTEN).length} Varianten — nie wirksam, nichts gespeichert${MIT_ORGEDIT.includes(k) ? " (Leitung/Kunde: 403)" : ""}`, async () => {
@@ -439,7 +441,7 @@ describe("P2 — PUT: Schalter, Status und eingeschaltetAm lassen im Betrieb ohn
         if (variante === "frisch" && MIT_ORGEDIT.includes(k)) expect(r.status, wo).toBe(403);
         const nach = await gespeichertM(name);
         /* Betreiber (BT) darf alle 4 Zustand-5-Pakete buchen; Moduldaten und -schalter bleiben blockiert. */
-        const erwartet = k === "BT" ? { ...vorher, pakete: [...PAKETE_ALLE] } : vorher;
+        const erwartet = k === "BT" ? { ...vorher, pakete: [...PAKETE_Z5] } : vorher;
         expect(modulSicht(nach), wo).toEqual(erwartet);
         if (variante === "daten" && k === "BT") {
           /* Bei „daten“ sind Modulschalter bereits angelegt; nach Betreiber-Buchung von pflege/industrie bleiben alle Module der nicht gebuchten Pakete (sicherheit, klinik) inert. */
@@ -845,12 +847,12 @@ describe("P6/P7 — Betreiber: neu angelegter oder bestehender Betrieb bekommt k
     const vorher = modulSicht(await gespeichertM(name));
     const r = await putAendern(token, (m) => {
       Object.assign(m, mitModulen("m1"), { id: "m1" });
-      m.pakete = [...PAKETE_ALLE];
+      m.pakete = [...PAKETE_Z5];
     });
     expect(r.status, String(r.text || r.fehler)).toBeLessThan(500);
     const nach = await gespeichertM(name);
-    expect(modulSicht(nach)).toEqual({ ...vorher, pakete: [...PAKETE_ALLE] });
-    expect(nach.pakete).toEqual([...PAKETE_ALLE]);
+    expect(modulSicht(nach)).toEqual({ ...vorher, pakete: [...PAKETE_Z5] });
+    expect(nach.pakete).toEqual([...PAKETE_Z5]);
     nichtsWirkt(nach, "bestehend");
   });
   /* L-4 behoben (MODINERT-L4, server/lib/rechnungsausgang.mjs; volle Angriffsliste: rechnungsausgang-l4.test.js). */
@@ -983,7 +985,7 @@ describe("P11/P12 — Befunde und Oberflächen eines Betriebs mit allen Daten un
   const STILL = [["Fixture „geplant“", m, GEPLANT], ["ohne gebuchtes Paket", ungebucht, undefined]];
   it("Voraussetzung: der Betrieb hat Daten, Schalter und Pakete; mit „geplant“ (Fixture) wirkt kein Modul, ohne Paket auch nicht — mit der echten Registry und gebucht wirken die Module ohne Mitbestimmung", () => {
     expect(m.postenPlan).toBeTruthy();
-    expect(Object.keys(m.einstellungen.branchenmodule)).toHaveLength(12);
+    expect(Object.keys(m.einstellungen.branchenmodule)).toHaveLength(16);
     nichtsWirktGeplant(m, "Stand");
     nichtsWirkt(ungebucht, "ungebucht");
     for (const x of BRANCHENMODULE.filter((y) => !y.mitbestimmung && y.abhaengigVon.length === 0)) expect(modulAktiv(m, x.id), x.id).toBe(true);
@@ -1106,6 +1108,7 @@ describe("P15 — SSOT: WP-19.1 bis WP-19.12 gelten nicht als fertig, solange da
     const fertig = new Set(["INTEGRATED", "DONE"]);
     const falsch = [];
     BRANCHENMODULE.forEach((x, i) => {
+      if (i >= 12) return; // BE-12-Module (tourenplan, lagerwellen, revierkontrolle, wechselschicht) sind eigene Z3-Pakete außerhalb WP-19.1..12 / Sammelpaket WP-19.13
       const p = wp.get(`WP-19.${i + 1}`);
       if (!p) { falsch.push(`WP-19.${i + 1} fehlt`); return; }
       if (x.status === "geplant" && fertig.has(p.status)) falsch.push(`${p.id} (${x.id}): ${p.status}`);

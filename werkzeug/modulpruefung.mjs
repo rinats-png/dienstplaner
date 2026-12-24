@@ -57,7 +57,8 @@ const MARKE = "ZZ-MODULPRUEFUNG";
 const GRUND = "Autorisierter synthetischer Prüfbetrieb W64 (Entscheidung 04.12.2026 11:00 Nr. 3) – keine Buchung, keine Rechnung";
 const GRUNDLAGE = `${MARKE} Betriebsvereinbarung (synthetisch)`;
 const WURZEL = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-export const PAKETE = Object.freeze(["sicherheit", "pflege", "klinik", "industrie"]);
+export const PAKETE = Object.freeze(["sicherheit", "pflege", "klinik", "industrie",
+  "ambulante_pflege", "logistik", "werk_objektschutz", "komplexe_wechselschicht"]);
 export const PRUEFUNGEN = Object.freeze(["Paket", "Aus vorher", "Rollen", "Einschalten", "Daten", "Sicht", "Isolation", "Ausschalten", "Maske"]);
 
 /* ----------------------------- Geheimnisse ------------------------------ */
@@ -316,6 +317,23 @@ const PROBEN = {
     wiederholungMonate: 12, pflichtFuer: [], zugedacht: [] }]; },
   gespeichert: (m, p) => (m.kompetenzen || []).some((k) => k.name === MARKER(p, "maschinenqual")) },
   kontimodelle: null,
+  tourenplan: { setzen: (m, p, v) => { m.touren = [{ id: "t1", name: MARKER(p, "tourenplan") + (v ? "-neu" : ""), gebiet: "Nord",
+    zeitfenster: { von: "07:00", bis: "10:00" }, fahrzeitpufferMinuten: 15, sollbesetzung: 1, pflichtqualifikationen: [] }];
+    m.tourenPlan = { [`a1|${HEUTE}`]: "t1" }; },
+  gespeichert: (m, p) => Array.isArray(m.touren) && m.touren.some((t) => t.name === MARKER(p, "tourenplan")) },
+  lagerwellen: { setzen: (m, p, v) => { m.lagerbereiche = [{ id: "lb1", name: MARKER(p, "lagerwellen") + (v ? "-neu" : ""), rampen: 2, nachweise: [],
+    wellen: [{ id: "w1", name: "Frühwelle", von: "06:00", bis: "10:00", soll: 1, qualifikationen: [], spitzenlast: false }] }];
+    m.wellenPlan = { [`a1|${HEUTE}`]: [{ bereich: "lb1", welle: "w1" }] }; },
+  gespeichert: (m, p) => Array.isArray(m.lagerbereiche) && m.lagerbereiche.some((b) => b.name === MARKER(p, "lagerwellen")) },
+  revierkontrolle: { setzen: (m, p, v) => { m.reviere = [{ id: "rev1", bezeichnung: MARKER(p, "revierkontrolle") + (v ? "-neu" : ""),
+    kontrollintervallMinuten: 60, sollbesetzung: 1, kontrollpunkte: [{ id: "kp1", bezeichnung: "Tor", pflicht: true }], qualifikationen: [] }];
+    m.revierPlan = { [`a1|${HEUTE}`]: "rev1" }; },
+  gespeichert: (m, p) => Array.isArray(m.reviere) && m.reviere.some((r) => r.bezeichnung === MARKER(p, "revierkontrolle")) },
+  wechselschicht: { setzen: (m, p, v) => { m.wechselgruppen = [{ id: "wg1", name: MARKER(p, "wechselschicht") + (v ? "-neu" : ""),
+    schichtsystem: "4-schicht", rotationsrichtung: "vorwaerts", zyklusfolge: ["F", "S", "N", "FREI"], maxNachtschichtfolge: 2,
+    sollGruppenstaerke: 1, zielWochenendquote: null, anker: "2026-01-01" }];
+    m.wechselPlan = { [`a1|${HEUTE}`]: "wg1" }; },
+  gespeichert: (m, p) => Array.isArray(m.wechselgruppen) && m.wechselgruppen.some((g) => g.name === MARKER(p, "wechselschicht")) },
 };
 const modul = (id) => BRANCHENMODULE.find((x) => x.id === id);
 const mitb = (id) => !!modul(id).mitbestimmung;

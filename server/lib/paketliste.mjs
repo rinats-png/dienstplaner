@@ -48,6 +48,18 @@ export const PAKETE_ROH = [
   { id: "industrie", name: "Industrie, Technik und Anlagen", aufpreis: PREIS.industrie,
     verfuegbar: "",
     merkmale: PAKET_MERKMALE.industrie },
+  { id: "ambulante_pflege", name: "Ambulante Pflege", aufpreis: PREIS.ambulante_pflege,
+    verfuegbar: "Übergabeprotokoll.",
+    merkmale: PAKET_MERKMALE.ambulante_pflege },
+  { id: "logistik", name: "Logistik", aufpreis: PREIS.logistik,
+    verfuegbar: "",
+    merkmale: PAKET_MERKMALE.logistik },
+  { id: "werk_objektschutz", name: "Werk- & Objektschutz", aufpreis: PREIS.werk_objektschutz,
+    verfuegbar: "",
+    merkmale: PAKET_MERKMALE.werk_objektschutz },
+  { id: "komplexe_wechselschicht", name: "Komplexe Wechselschicht", aufpreis: PREIS.komplexe_wechselschicht,
+    verfuegbar: "",
+    merkmale: PAKET_MERKMALE.komplexe_wechselschicht },
 ];
 
 /* Was ein Paket bewirbt, folgt dem Stand der Branchenmodule (Entscheidung G9,

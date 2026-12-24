@@ -714,7 +714,7 @@ describe("TEST F (REQ-048) — Direkte Modellübernahme mit Stichtag-Auswirkungs
 describe("TEST M (REQ-055) — Alle 12 Branchenmodule als echte Constraints in P0-A/B/C", () => {
   it("prüft jedes der 12 Branchenmodule ehrlich auf Aktivierung, Befunde/Sperre in P0-A/C und Auswertung in P0-B", () => {
     const TAG = "2026-12-07";
-    expect(BRANCHENMODULE).toHaveLength(12);
+    expect(BRANCHENMODULE).toHaveLength(16);
     expect(QA_ALLE_MODULE).toHaveLength(12);
 
     // Paketgrenzen & Alle-12-Module-Gesamtbild (Klinik 499 MA)

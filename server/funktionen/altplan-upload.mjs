@@ -1,0 +1,310 @@
+/* ==========================================================================
+   ALTPLAN-UPLOAD (F7B, WP-I27 / W-P0A-F7B) — FAIL-CLOSED HTTP-ROUTEN
+
+     GET    /api/altplan-upload/status   Authentifiziert (org.edit / plan.edit.all),
+                                         mandantenisoliert; liefert nur Booleans und
+                                         feste Statuscodes (keine Pfade, Secrets, Fremddaten).
+     POST   /api/altplan-upload          Schalter-Gate (Vorgabe AUS → 404), Rolle,
+                                         Herkunft, Rate-Limit, 503 ohne Scanner/DSFA,
+                                         strikte Content-Length / Magic-Bytes / PDF-Aktiv-Sperre
+                                         über upload/dienst.mjs (0 Ausführung ohne Tore).
+     GET    /api/altplan-upload/:id      Nur eigene Mandanten-Quarantäne-ID (sonst 404),
+                                         nur Metadaten, niemals Dateibytes.
+     DELETE /api/altplan-upload/:id      Sicheres Verwerfen (Bytes sofort null, sonst 404).
+
+   Keine Aufhebung externer Tore:
+   - ALTPLAN_UPLOAD_AN bleibt fest `false` (Standard AUS, nicht per Umgebung aktivierbar).
+   - Schadsoftware-Scanner-Adapter ist standardmäßig `nicht_verbunden`.
+   - DSFA (E-26) ist fest `false`.
+   - OCR-/Vision-Pipeline bleibt `nicht_verbunden` und hart an BE-02 + Klarnamen-Gate gebunden.
+   - Kein Test-Adapter und keine Test-Attrappe werden hier importiert oder verdrahtet.
+   - Kein Dateisystem-Schreiben vor DSFA/E-26: Quarantäne bleibt im Prozessspeicher.
+   ========================================================================== */
+import { getStore } from "../lib/ablage.mjs";
+import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
+import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
+import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant, darf } from "../lib/rechte.mjs";
+import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
+import { kiNotschalterGreift } from "../lib/schalter.mjs";
+import { erzeugeUploadDienst, UPLOAD_ROLLEN, UploadFehler } from "../lib/intelligence/upload/dienst.mjs";
+import { UPLOAD_GRENZEN, DATEITYPEN } from "../lib/intelligence/upload/grenzen.mjs";
+import {
+  erzeugeStandardMalwareScannerAdapter,
+  istMalwareScannerBereit,
+  erzeugeOcrPipelineAdapter,
+  EXTERN_GATES_F7B,
+} from "../lib/intelligence/upload/adapter.mjs";
+import { erzeugeSpeicherAttrappe } from "../lib/intelligence/quarantaene/speicher.mjs";
+
+/** Harte Freigabekonstante: Vorgabe AUS (404 auf Upload-/Objektwegen). */
+export const ALTPLAN_UPLOAD_AN = false;
+
+const BASIS_PFAD = "/api/altplan-upload";
+const STATUS_PFAD = "/api/altplan-upload/status";
+const OBJEKT_PFAD_MUSTER = /^\/api\/altplan-upload\/([^/]+)$/;
+const OBJEKT_ID_MUSTER = /^[A-Za-z0-9_-]{16,64}$/;
+
+const ANTWORT_KOEPFE = Object.freeze({
+  "content-type": "application/json; charset=utf-8",
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+});
+
+const antwort = (daten, status = 200, extra = {}) =>
+  new Response(JSON.stringify(daten), { status, headers: { ...ANTWORT_KOEPFE, ...extra } });
+
+const NICHT_GEFUNDEN = (code = "UPLOAD_NICHT_GEFUNDEN") =>
+  antwort({ fehler: "Gibt es nicht.", code }, 404);
+
+const AUS = () => antwort({ fehler: "Gibt es nicht.", code: "UPLOAD_AUS" }, 404);
+
+const rolleErlaubt = (rolle) =>
+  UPLOAD_ROLLEN.includes(rolle) && (darf(rolle, "org.edit") || darf(rolle, "plan.edit.all"));
+
+function mimeAusHeader(req) {
+  const roh = req.headers.get("content-type");
+  if (typeof roh !== "string" || !roh.trim()) return "";
+  const basis = roh.split(";")[0].trim().toLowerCase();
+  return Object.hasOwn(DATEITYPEN, basis) ? basis : "";
+}
+
+function contentLengthPruefen(req, bytesMax) {
+  const roh = req.headers.get("content-length");
+  if (roh === null) return { ok: true, erwartet: null };
+  const sauber = roh.trim();
+  if (!/^[0-9]+$/.test(sauber)) return { ok: false, status: 400, code: "UPLOAD_EINGABE" };
+  const wert = Number(sauber);
+  if (!Number.isSafeInteger(wert) || wert < 1) return { ok: false, status: 400, code: "UPLOAD_GROESSE" };
+  if (wert > bytesMax) return { ok: false, status: 413, code: "UPLOAD_GROESSE" };
+  return { ok: true, erwartet: wert };
+}
+
+function uploadFehlerAntwort(e) {
+  const c = e instanceof UploadFehler || (e && typeof e.code === "string") ? e.code : "UPLOAD_INTERN";
+  switch (c) {
+    case "UPLOAD_AUS": return AUS();
+    case "UPLOAD_ROLLE": return antwort({ fehler: "Keine Berechtigung.", code: c }, 403);
+    case "UPLOAD_EINGABE": return antwort({ fehler: "Ungültige Eingabe.", code: c }, 400);
+    case "UPLOAD_GROESSE": return antwort({ fehler: "Datei ist zu groß oder leer.", code: c }, 413);
+    case "UPLOAD_TYP": return antwort({ fehler: "Dateityp wird nicht unterstützt.", code: c }, 415);
+    case "UPLOAD_AKTIV": return antwort({ fehler: "Aktive PDF-Inhalte sind gesperrt.", code: c }, 422);
+    case "UPLOAD_SEITEN": return antwort({ fehler: "PDF-Seitengrenze überschritten oder ungültig.", code: c }, 422);
+    case "UPLOAD_LIMIT": return antwort({ fehler: "Upload-Limit erreicht.", code: c }, 429);
+    case "UPLOAD_NICHT_GEFUNDEN": return NICHT_GEFUNDEN(c);
+    case "UPLOAD_ZUSTAND": return antwort({ fehler: "Übergang im aktuellen Zustand nicht erlaubt.", code: c }, 409);
+    case "SCANNER_NICHT_KONFIGURIERT":
+    case "SCHWAERZUNG_NICHT_KONFIGURIERT":
+    case "UPLOAD_AUDIT":
+      return antwort({ fehler: "Upload ist derzeit nicht verfügbar.", code: c }, 503);
+    default:
+      return antwort({ fehler: "Upload nicht möglich.", code: "UPLOAD_INTERN" }, 500);
+  }
+}
+
+const standardAudit = async (ereignis) => {
+  const art = typeof ereignis.art === "string" ? ereignis.art : "f7b.ereignis";
+  const zusatz = [ereignis.zustand, ereignis.typ, ereignis.code, ereignis.anlass]
+    .filter((x) => typeof x === "string" && x.length > 0)
+    .join(" ");
+  await protokoll("info", String(ereignis.betrieb || "unbekannt"), art, zusatz || "ok");
+};
+
+const standardStore = () => getStore({ name: "centric", consistency: "strong" });
+
+/**
+ * Erzeugt den HTTP-Handler für `/api/altplan-upload*`.
+ * Produktion nutzt ausschließlich die fail-closed Vorgaben (Schalter AUS, Scanner `nicht_verbunden`,
+ * OCR `nicht_verbunden` an BE-02/Klarnamen-Gate gebunden, DSFA `false`).
+ */
+export function erzeugeAltplanUploadHandler(o = {}) {
+  const storeHolen = typeof o.store === "function" ? o.store : standardStore;
+  const schalterFn = typeof o.schalter === "function" ? o.schalter : () => ALTPLAN_UPLOAD_AN === true;
+  const scannerAdapter = o.scannerAdapter || erzeugeStandardMalwareScannerAdapter();
+  const scannerBereit = istMalwareScannerBereit(scannerAdapter);
+  const dsfaFreigabe = o.dsfaFreigabe === true;
+  const ocrAdapter = o.ocrAdapter || erzeugeOcrPipelineAdapter({
+    dsfaFreigabe: false,
+  });
+  const speicher = o.speicher || erzeugeSpeicherAttrappe();
+  const auditFn = typeof o.audit === "function" ? o.audit : standardAudit;
+  const grenzen = o.grenzen ? { ...UPLOAD_GRENZEN, ...o.grenzen } : UPLOAD_GRENZEN;
+
+  const dienst = erzeugeUploadDienst({
+    schalter: schalterFn,
+    speicher,
+    scanner: scannerBereit ? scannerAdapter : null,
+    schwaerzer: o.schwaerzer || null,
+    audit: auditFn,
+    jetzt: o.jetzt,
+    zufallId: o.zufallId,
+    fristen: o.fristen,
+    grenzen,
+  });
+
+  const istSchalterAn = () => {
+    try { return schalterFn() === true; } catch { return false; }
+  };
+
+  async function sitzungPruefen(req, store) {
+    const lese = await arbeitssitzungLesen(req, { store });
+    const s = lese && lese.sitzung;
+    if (!s) return { fehlerAntwort: antwort({ fehler: "Nicht angemeldet." }, 401) };
+    const tor = await sitzungsRaumTor(store, s);
+    if (tor) return { fehlerAntwort: tor };
+    if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle)
+      || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true
+      || (typeof s.person !== "string" && typeof s.person !== "number")) {
+      return { fehlerAntwort: antwort({ fehler: "Keine Berechtigung.", code: "UPLOAD_ROLLE" }, 403) };
+    }
+    const gelesen = await bestandLesen(store, s.bestand);
+    const bestand = gelesen && gelesen.bestand;
+    const rolleWirksam = wirksameRolle(s, bestand);
+    if (rollenSitzungOhneFaktor(s, rolleWirksam)) {
+      await sitzungBeenden(merkmalAus(req));
+      return {
+        fehlerAntwort: antwort(
+          { fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" },
+          401,
+        ),
+      };
+    }
+    if (!rolleErlaubt(rolleWirksam)) {
+      return { fehlerAntwort: antwort({ fehler: "Keine Berechtigung.", code: "UPLOAD_ROLLE" }, 403) };
+    }
+    const mandant = eigenerMandant(bestand, s);
+    if (!mandant) return { fehlerAntwort: NICHT_GEFUNDEN() };
+    const notschalterAktiv = kiNotschalterGreift(s.bestand, mandant.id);
+    const sitzungKern = {
+      bestand: String(s.bestand),
+      betrieb: mandant.id,
+      person: String(s.person),
+      rolle: rolleWirksam,
+    };
+    return { s, sitzungKern, notschalterAktiv };
+  }
+
+  return async function altplanUploadBehandeln(req) {
+    const url = new URL(req.url);
+    const pfad = url.pathname;
+    const istStatus = pfad === STATUS_PFAD;
+    const istUpload = pfad === BASIS_PFAD;
+    const objektMatch = !istStatus && !istUpload ? OBJEKT_PFAD_MUSTER.exec(pfad) : null;
+    if (!istStatus && !istUpload && !objektMatch) return NICHT_GEFUNDEN();
+    if (!istStatus && !istSchalterAn()) return AUS();
+    if (objektMatch && !OBJEKT_ID_MUSTER.test(objektMatch[1])) return NICHT_GEFUNDEN();
+
+    const method = req.method.toUpperCase();
+    if (istStatus && method !== "GET") {
+      return antwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "GET" });
+    }
+    if (istUpload && method !== "POST") {
+      return antwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "POST" });
+    }
+    if (objektMatch && method !== "GET" && method !== "DELETE") {
+      return antwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "GET, DELETE" });
+    }
+
+    if ((method === "POST" || method === "DELETE") && !herkunftErlaubt(req)) {
+      return antwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
+    }
+
+    try {
+      const store = storeHolen();
+      const auth = await sitzungPruefen(req, store);
+      if (auth.fehlerAntwort) return auth.fehlerAntwort;
+      const { s, sitzungKern, notschalterAktiv } = auth;
+
+      const bz = await bremse("altplanupload", kennungPerson(s));
+      if (!bz.frei) return zuVielAntwort(bz.wartet);
+
+      if (istStatus) {
+        const dienstSt = dienst.statusFuerSitzung(sitzungKern);
+        const scanSt = scannerAdapter.pruefeStatus();
+        const ocrSt = ocrAdapter.pruefeStatus();
+        const aktiviert = dienstSt.schalterAn && !notschalterAktiv;
+        const uploadBereit = aktiviert && scannerBereit && dsfaFreigabe;
+        const ocrBereit = aktiviert && ocrSt.bereit === true;
+        const offeneTore = [];
+        if (!dienstSt.schalterAn) offeneTore.push("schalter_aus");
+        if (notschalterAktiv) offeneTore.push("ki_notschalter");
+        if (!scannerBereit) offeneTore.push(EXTERN_GATES_F7B.malwareScanner);
+        if (!dsfaFreigabe) offeneTore.push(EXTERN_GATES_F7B.dsfa);
+        if (ocrSt.bereit !== true) offeneTore.push(EXTERN_GATES_F7B.visionBe02);
+        return antwort({
+          aktiviert,
+          bereit: uploadBereit && ocrBereit,
+          uploadBereit,
+          ocrBereit,
+          schalterAn: dienstSt.schalterAn,
+          notschalterAktiv,
+          dsfaFreigabe,
+          scannerKonfiguriert: dienstSt.scannerKonfiguriert && scannerBereit,
+          scannerStatus: scanSt.zustand,
+          schwaerzerKonfiguriert: dienstSt.schwaerzerKonfiguriert,
+          schwaerzerStatus: dienstSt.schwaerzerStatus,
+          ocrStatus: ocrSt.zustand,
+          ocrGates: ocrSt.gates,
+          offeneTore,
+        });
+      }
+
+      if (notschalterAktiv) return AUS();
+
+      if (istUpload) {
+        if (!scannerBereit || !dsfaFreigabe) {
+          return antwort({
+            fehler: "Upload ist derzeit nicht freigegeben.",
+            code: !scannerBereit ? "SCANNER_NICHT_KONFIGURIERT" : "UPLOAD_DSFA_AUSSTEHEND",
+            scannerStatus: scannerAdapter.pruefeStatus().zustand,
+            dsfaFreigabe,
+          }, 503);
+        }
+        const mime = mimeAusHeader(req);
+        if (!mime) return antwort({ fehler: "Dateityp wird nicht unterstützt.", code: "UPLOAD_TYP" }, 415);
+        const laenge = contentLengthPruefen(req, grenzen.bytesMax);
+        if (!laenge.ok) {
+          return antwort({ fehler: laenge.status === 413 ? "Datei ist zu groß." : "Ungültige Inhaltslänge.", code: laenge.code }, laenge.status);
+        }
+        let ab;
+        try { ab = await req.arrayBuffer(); } catch { return antwort({ fehler: "Upload nicht lesbar.", code: "UPLOAD_EINGABE" }, 400); }
+        if (ab.byteLength < 1) return antwort({ fehler: "Leere Datei.", code: "UPLOAD_GROESSE" }, 400);
+        if (ab.byteLength > grenzen.bytesMax) return antwort({ fehler: "Datei ist zu groß.", code: "UPLOAD_GROESSE" }, 413);
+        if (laenge.erwartet !== null && ab.byteLength !== laenge.erwartet) {
+          return antwort({ fehler: "Ungültige Inhaltslänge.", code: "UPLOAD_EINGABE" }, 400);
+        }
+        const eintrag = await dienst.hochladen(sitzungKern, { mime, bytes: Buffer.from(ab) });
+        return antwort({ ...eintrag, scanStatus: "ausstehend" }, 201);
+      }
+
+      const id = objektMatch[1];
+      if (method === "GET") {
+        const eintrag = await dienst.lesen(sitzungKern, id);
+        return antwort(eintrag);
+      }
+      const verworfen = await dienst.verwerfen(sitzungKern, id);
+      return antwort(verworfen);
+    } catch (e) {
+      if (e instanceof UploadFehler) return uploadFehlerAntwort(e);
+      if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht möglich. Bitte gleich noch einmal." }, 503);
+      await protokoll("fehler", "altplanupload", "altplanupload", "Fehler im Altplan-Upload").catch(() => {});
+      return antwort({ fehler: "Serverfehler", text: "Das hat nicht geklappt. Versuch es noch einmal." }, 500);
+    }
+  };
+}
+
+export default erzeugeAltplanUploadHandler();
+
+export const config = {
+  path: ["/api/altplan-upload/status", "/api/altplan-upload", "/api/altplan-upload/*"],
+  rumpfMaxJeWeg: {
+    [STATUS_PFAD]: 4 * 1024,
+    [BASIS_PFAD]: UPLOAD_GRENZEN.bytesMax,
+    "/api/altplan-upload/*": 4 * 1024,
+  },
+  ohneSitzungMax: 4 * 1024,
+  lesegrenze: true,
+  aktiv: (pfad) => (pfad === STATUS_PFAD ? true : ALTPLAN_UPLOAD_AN === true),
+};

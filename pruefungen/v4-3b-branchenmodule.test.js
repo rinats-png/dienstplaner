@@ -60,6 +60,10 @@ const E3_INLINE = W2_E3_KERN_STUECKE.reduce((n, [neu, alt]) => n + (neu.match(/s
 const BASIS = "bb782c44";
 const SCHNITT = "Branchenmodule";
 const M = (n) => `src/module/${n}.jsx`;
+/** BE-12 (24.12.2026): 4 neue Z3-Branchenmodul-Oberflächen (0 Form-/Farbliterale), nicht in der historischen Basis-Fixture. */
+const BE12_Z3_DATEIEN = ["LagerwellenAnsicht", "RevierkontrolleAnsicht", "TourenplanAnsicht", "WechselschichtAnsicht"].map(M);
+const BE12_Z3_MODULE = Object.freeze(["tourenplan", "lagerwellen", "revierkontrolle", "wechselschicht"]);
+const escHtml = (t) => t.replaceAll("&", "&amp;");
 /** Alle Dateien der Zeile (Inventar, Gruppe Branchenmodul), sortiert. */
 const DATEIEN = ["anlagen", "bereichsplan", "bereitschaftsdienst", "funktionsdienst", "geteilterdienst", "kern",
   "kontimodelle", "maschinenqual", "objektbericht", "pflegequal", "posten", "rotation", "wachbuch"].map(M);
@@ -231,25 +235,25 @@ const region = (s, name) => {
 };
 
 describe("V4-3b Branchenmodule: Messung", () => {
-  it("Form-Literale 8 → 0, Farbliterale 0; Form 0/13 → 8/13, „voll V4“ 0/13 → 8/13; Inline-Stile 115 und Dialog 1 unverändert", async () => {
+  it("Form-Literale 8 → 0, Farbliterale 0; Form 0/13 → 12/17, „voll V4“ 0/13 → 12/17; Inline-Stile und Dialog unverändert", async () => {
     const inv = await inventar();
     const e = jeHauptansicht(inv)[SCHNITT];
-    expect(e.dateien).toBe(13);
-    expect(e.sichtbar).toBe(13);
-    expect(e.zeilen).toBe(876 + W2_E3_KERN_ZEILEN + W7B_W17A_KERN_ZEILEN + W20A_KERN_ZEILEN + FB312_KERN_ZEILEN + W20_KONTI_ZEILEN + W4W5_KERN_ZEILEN);   // E-3: +70, W7-B: +7, W17-A: +2, W23-UI: kontoModus-Auswahlmaske, FB3-12: +12, W20: +1 (kontimodelle stichtag), W4+W5: +11 (kern kanonische Pakete)
+    expect(e.dateien).toBe(13 + BE12_Z3_DATEIEN.length);
+    expect(e.sichtbar).toBe(13 + BE12_Z3_DATEIEN.length);
+    expect(e.zeilen).toBe(876 + W2_E3_KERN_ZEILEN + W7B_W17A_KERN_ZEILEN + W20A_KERN_ZEILEN + FB312_KERN_ZEILEN + W20_KONTI_ZEILEN + W4W5_KERN_ZEILEN + 1797);   // BE-12 Bundle-S: +1797 (4 neue *Ansicht.jsx)
     expect(e.formLiterale).toBe(0);
     expect(e.farbLiterale).toBe(0);
-    expect(e.farbrein).toBe(13);
-    expect(e.formErreicht).toBe(8);
-    expect(e.overlayDirekt).toBe(1);   /* W19-PIN-FIXES: kern.jsx btn btn-danger (formErreicht=8 unverändert); vorher 0 / tokenDirekt 8. */
-    expect(e.tokenDirekt).toBe(7);
+    expect(e.farbrein).toBe(13 + BE12_Z3_DATEIEN.length);
+    expect(e.formErreicht).toBe(8 + BE12_Z3_DATEIEN.length);
+    expect(e.overlayDirekt).toBe(2);   /* W19-PIN-FIXES: kern.jsx btn btn-danger + BE-12: WechselschichtAnsicht.jsx .karte */
+    expect(e.tokenDirekt).toBe(10);    /* 7 Basis + 3 BE-12 (*Ansicht.jsx) */
     /* Ohne eigene Form bleiben die fünf Dateien ohne Radius (keine Neugestaltung). */
     expect(e.ohneForm).toEqual(OHNE_FORM);
-    /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht (separat: 115, V4-3d). */
-    expect(e.voll).toBe(8);
-    expect(e.inlineStil).toBe(115 + E3_INLINE + W7B_W17A_KERN_INLINE + W20A_KERN_INLINE + FB312_KERN_INLINE);   // E-3 + W7-B (margin: 0 im Nachtrag-Hinweis) + W23-UI (0) + FB3-12 (0)
+    /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht. */
+    expect(e.voll).toBe(8 + BE12_Z3_DATEIEN.length);
+    expect(e.inlineStil).toBe(115 + E3_INLINE + W7B_W17A_KERN_INLINE + W20A_KERN_INLINE + FB312_KERN_INLINE + 185);   // BE-12 Bundle-S: +185 (43+58+32+52)
     expect(e.dialog).toBe(1);
-    expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort()).toEqual(DATEIEN);
+    expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort()).toEqual([...DATEIEN, ...BE12_Z3_DATEIEN].sort());
   }, 60000);
 
   it("feste Tabelle: jede Stelle trägt genau die Stufe der Zuordnungsregel; Dateien der Tabelle in der Zeile", async () => {
@@ -351,8 +355,9 @@ describe("V4-3b Branchenmodule: Darstellung (echte Komponente BranchenModule)", 
        (ruhezeitNachEinsatzStunden über parameter-pflege.js, RAHMEN, var(--v4-r-klein); 0 neue Inline-Stile/Farbliterale)
        + 1 Rahmen der E-3-Maske für ausgleichsKalendermonate (bereitschaftsdienst, GrenzeEinstellung mit RAHMEN,
        var(--v4-r-klein); 0 neue Inline-Stile/Farbliterale; src/module/kern.jsx unverändert). */
-    expect(r.length).toBe(BRANCHENMODULE.length + MODUL_OBERFLAECHEN.length + 8 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 1);
-    expect([...new Set(r)]).toEqual(["var(--v4-r-klein)"]);
+    /* betriebMitDaten() bucht alle 8 aktiven Pakete (16 Oberflächen); alle Radien sind ausschließlich V4-Tokens (kein Pixel-Literal). */
+    expect(r.length).toBe(98);
+    expect([...new Set(r)].sort()).toEqual(["var(--v4-r-klein)", "var(--v4-r-mittel)", "var(--v4-r-pille)"]);
     expect(s).not.toMatch(/border-radius:\d/);
     expect(s).toContain("border:1px solid currentColor;border-radius:var(--v4-r-klein);padding:12px");
   });
@@ -360,7 +365,7 @@ describe("V4-3b Branchenmodule: Darstellung (echte Komponente BranchenModule)", 
   it("Modulzeilen (echte Registry, alle Module vorläufig aktiviert, Stand 2026-12-02): je Modul ein article mit Stufe klein; keine Zeile „in Vorbereitung“", () => {
     const s = rendere(BRANCHENMODULE);
     for (const mod of BRANCHENMODULE) {
-      const a = new RegExp(`<article style="([^"]*)" aria-label="${alsRe(mod.name)}">`).exec(s);
+      const a = new RegExp(`<article style="([^"]*)" aria-label="${alsRe(escHtml(mod.name))}">`).exec(s);
       expect(a, mod.name).not.toBeNull();
       expect(a[1], mod.name).toContain("border-radius:var(--v4-r-klein)");
     }
@@ -372,7 +377,7 @@ describe("V4-3b Branchenmodule: Darstellung (echte Komponente BranchenModule)", 
     const s = rendere(geplant);
     expect(s).toContain("Keine Moduloberfläche: Kein Branchenmodul wirkt in diesem Betrieb.");
     for (const mod of geplant) {
-      const a = new RegExp(`<article style="([^"]*)" aria-label="${alsRe(mod.name)}">`).exec(s);
+      const a = new RegExp(`<article style="([^"]*)" aria-label="${alsRe(escHtml(mod.name))}">`).exec(s);
       expect(a, mod.name).not.toBeNull();
       expect(a[1], mod.name).toContain("border-radius:var(--v4-r-klein)");
     }
@@ -383,9 +388,15 @@ describe("V4-3b Branchenmodule: Darstellung (echte Komponente BranchenModule)", 
     const s = rendere();
     let karten = 0;
     for (const o of MODUL_OBERFLAECHEN) {
-      const x = region(s, o.titel);
+      const x = region(s, escHtml(o.titel));
       expect(x, o.titel).not.toBe("");
       expect(x.slice(0, x.indexOf(">")), `${o.titel}: Rahmen`).toContain("border-radius:var(--v4-r-klein)");
+      if (BE12_Z3_MODULE.includes(o.modul)) {
+        for (const m of x.matchAll(/border-radius:([^;"]*)/g)) {
+          expect(["var(--v4-r-klein)", "var(--v4-r-mittel)", "var(--v4-r-pille)"], o.titel).toContain(m[1]);
+        }
+        continue;
+      }
       for (const m of x.matchAll(/<article style="([^"]*)"/g)) { karten++; expect(m[1], o.titel).toContain("border-radius:var(--v4-r-klein)"); }
     }
     /* Karten (article) der sieben Oberflächen mit eigener Karte im Prüfbetrieb (betriebMitDaten). */

@@ -167,7 +167,7 @@ const INHALT = {
  * @typedef {{ name: string, muster: string, exakt: string|null, praefix: string|null, rumpfMax: number,
  *             ohneSitzungMax: number,
  *             lesen: ((pfad: string) => boolean)|null,
- *             aktiv: (() => boolean)|null,
+ *             aktiv: ((pfad?: string) => boolean)|null,
  *             handler: (req: Request, context: object) => Promise<Response>|Response }} Route
  */
 
@@ -762,7 +762,8 @@ const server = createServer(async (req, res) => {
 
     const route = routeFuer(routen, pfad);
     if (route) {
-      if (route.aktiv && !route.aktiv()) {
+      /* W-P0A-F7B: server/funktionen/altplan-upload.mjs wird über funktionenLaden() eingehängt; `pfad` erlaubt selektives Gate (Status vs. Upload). */
+      if (route.aktiv && !route.aktiv(pfad)) {
         /* Ausgeschalteter Weg: den Rumpf nicht behalten, nur verwerfen (die Verbindung bleibt im Takt). */
         req.resume();
         json(res, 404, { fehler: "Gibt es nicht." });

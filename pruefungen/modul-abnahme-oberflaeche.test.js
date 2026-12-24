@@ -83,11 +83,15 @@ const MIT_SCHALTEN = (r) => darfRolle(r.rolle)("org.edit");
 const GESUNDHEIT = /krankmeld|krankheit|diagnos|attest|gesundheitsdat|schwangerschaft|mutterschutz|arbeitsunf/i;
 const ENGLISCH = /\b(Submit|Cancel|Save|Delete|Loading|Enable|Disable|Settings|Please|Click here|Undefined|Error)\b/;
 /** Region (section) mit diesem Namen; die Modulzeile (article) heisst oft gleich und zaehlt nicht. */
-const hatFlaeche = (s, t) => s.includes(`aria-label="${t}"`) && s.split("<section").some((x) => x.startsWith(" ") && x.slice(0, x.indexOf(">")).includes(`aria-label="${t}"`));
+const hatFlaeche = (s, t) => {
+  const te = t.replaceAll("&", "&amp;");
+  return s.includes(`aria-label="${te}"`) && s.split("<section").some((x) => x.startsWith(" ") && x.slice(0, x.indexOf(">")).includes(`aria-label="${te}"`));
+};
 /** Welche Oberflaeche eine Rolle sieht: modulAktiv liest die Sicht der Rolle. Schichtverantwortung und Beschaeftigte haben die
-    Mitbestimmungsbestaetigung nicht in ihrer Sicht, also zeigt die Komponente ihnen Wachbuch und Objektbericht nicht (fail-closed,
+    Mitbestimmungsbestaetigung nicht in ihrer Sicht, also zeigt die Komponente ihnen Wachbuch, Objektbericht und Revierkontrolle nicht (fail-closed,
     Befund B3 im Dokument); der Betreiber hat keine Betriebssicht mit Moduleinstellungen und sieht keine. */
-const OHNE_FLAECHE = { SV: ["wachbuch", "objektbericht"], MA: ["wachbuch", "objektbericht"], BT: BRANCHENMODULE.map((x) => x.id) };
+const OHNE_FLAECHE = { SV: ["wachbuch", "objektbericht", "revierkontrolle"], MA: ["wachbuch", "objektbericht", "revierkontrolle"], BT: BRANCHENMODULE.map((x) => x.id) };
+const BE12_Z3_IDS = new Set(["tourenplan", "lagerwellen", "revierkontrolle", "wechselschicht"]);
 const flaecheDa = (r, modul) => !(OHNE_FLAECHE[r.k] || []).includes(modul);
 const MODULNAMEN = BRANCHENMODULE.map((x) => x.name);
 const TITEL = MODUL_OBERFLAECHEN.map((o) => o.titel);
@@ -96,7 +100,7 @@ describe("Registry-Stand und Pruefliste", () => {
   it("die echte Registry steht auf „vorlaeufig“ mit Abnahme 2026-12-02; die Pruefliste ist eine Kopie", () => {
     for (const x of BRANCHENMODULE) {
       expect(x.status, x.id).toBe("vorlaeufig");
-      expect(x.abnahme?.datum, x.id).toBe("2026-12-02");
+      expect(x.abnahme?.datum, x.id).toBe(BE12_Z3_IDS.has(x.id) ? "2026-12-24" : "2026-12-02");
       expect(x.abnahme?.nachweis.trim().length, x.id).toBeGreaterThan(0);
     }
     expect(PRUEF_LISTE.every((x) => x.status === "vorlaeufig")).toBe(true);

@@ -254,7 +254,10 @@ test.describe("Website-Prüfsatz: Links, Pflichtseiten, Preise", () => {
     const w = websitePreise(wurzel);
     const q = JSON.parse(readFileSync(path.join(HIER, "..", "website", "preise.json"), "utf8"));
     const ziele = Object.fromEntries(PAKETE_ROH.filter((p) => !p.pflicht).map((p) => [p.id, p.aufpreis]));
-    expect(ziele).toEqual({ industrie: 99, klinik: 149, pflege: 49, sicherheit: 99 });
+    expect(ziele).toEqual({
+      industrie: 99, klinik: 149, pflege: 49, sicherheit: 99,
+      ambulante_pflege: 49, logistik: 99, werk_objektschutz: 99, komplexe_wechselschicht: 99,
+    });
     const mitPreis = q.pakete.liste.filter((p) => ["industrie", "klinik", "pflege", "sicherheit"].includes(p.id) && Number.isFinite(p.preis)).map((p) => p.id);
     const buchbar = paketeAngebot().filter((p) => p.buchbar).map((p) => p.id);
     expect(w.pakete, "Paketpreise der Website = Preis der App").toEqual(Object.fromEntries(mitPreis.map((id) => [id, ziele[id]])));

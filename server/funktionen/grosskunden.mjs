@@ -1155,7 +1155,9 @@ export function angebotRechnen(konfiguration, preislisteItems = [], opts = {}) {
   const standardPostenMitStatus = standard.posten.map((p) => {
     if (p.art === "paket" && !paketBuchbar(p.id)) {
       const zustand = paketZustand(p.id);
-      const zLabel = `Z${zustand} · unverbindlicher Ausblick, in Vorbereitung`;
+      const zLabel = zustand === 3
+        ? "Z3 · unverbindlicher Ausblick, technisch verfügbar, noch nicht buchbar"
+        : `Z${zustand} · unverbindlicher Ausblick, in Vorbereitung`;
       return {
         ...p,
         zustand,
@@ -1316,7 +1318,7 @@ export function angebotRechnen(konfiguration, preislisteItems = [], opts = {}) {
       doppelberechnungSchutz,
       ...(geplantePakete.length ? {
         geplantePakete,
-        geplantePaketeHinweis: `Unverbindlicher Ausblick (Z1 · in Vorbereitung, noch nicht buchbar): ${geplantePakete.join(", ")}. Diese Pakete werden bei der Vertragsübernahme nicht als aktive Pakete freigeschaltet.`,
+        geplantePaketeHinweis: `Unverbindlicher Ausblick (${geplantePakete.map((pid) => `${pid}: ${paketZustand(pid) === 3 ? "Z3 · technisch verfügbar" : `Z${paketZustand(pid)} · in Vorbereitung`}`).join(", ")}; noch nicht buchbar). Diese Pakete werden bei der Vertragsübernahme nicht als aktive Pakete freigeschaltet.`,
       } : {}),
       standardZwischensumme: standard.zwischensumme,
       sonderSumme,
@@ -1435,7 +1437,15 @@ export function angebotHtmlRendern(angebot) {
     ],
   });
   const geplanteHinweis = geplanteIds.length > 0
-    ? `<p class="hinweis">Unverbindlicher Ausblick (Z1 · in Vorbereitung, noch nicht buchbar): ${geplanteIds.map((pid) => htmlEscape(pid)).join(", ")}. Diese Pakete werden bei der Vertragsübernahme nicht als aktive Pakete übernommen.</p>`
+    ? (() => {
+      const zustaende = [...new Set(geplanteIds.map((pid) => paketZustand(pid)))];
+      const titel = zustaende.length === 1 && zustaende[0] === 3
+        ? "Z3 · technisch verfügbar, noch nicht buchbar"
+        : zustaende.length === 1 && zustaende[0] === 1
+          ? "Z1 · in Vorbereitung, noch nicht buchbar"
+          : "Z1/Z3 · noch nicht buchbar";
+      return `<p class="hinweis">Unverbindlicher Ausblick (${titel}): ${geplanteIds.map((pid) => htmlEscape(pid)).join(", ")}. Diese Pakete werden bei der Vertragsübernahme nicht als aktive Pakete übernommen.</p>`;
+    })()
     : "";
 
   const notizBlock = angebot.notiz
@@ -2407,7 +2417,7 @@ export async function grosskundenBehandeln(req, deps = {}) {
           {
             ok: false,
             code: "GEPLANTE_PAKETE_NICHT_BUCHBAR",
-            fehler: `Folgende Branchenpakete sind noch in Vorbereitung (Z1) und dürfen nicht als aktive Pakete übernommen werden: ${geplanteVor.join(", ")}.`,
+            fehler: `Folgende Branchenpakete sind noch nicht buchbar (${[...new Set(geplanteVor.map((pid) => `Z${paketZustand(pid)}`))].join("/")}) und dürfen nicht als aktive Pakete übernommen werden: ${geplanteVor.join(", ")}.`,
             geplantePakete: geplanteVor,
           },
           409
@@ -2446,7 +2456,7 @@ export async function grosskundenBehandeln(req, deps = {}) {
             {
               ok: false,
               code: "GEPLANTE_PAKETE_NICHT_BUCHBAR",
-              fehler: `Folgende Branchenpakete sind noch in Vorbereitung (Z1) und dürfen nicht als aktive Pakete übernommen werden: ${geplanteInnen.join(", ")}.`,
+              fehler: `Folgende Branchenpakete sind noch nicht buchbar (${[...new Set(geplanteInnen.map((pid) => `Z${paketZustand(pid)}`))].join("/")}) und dürfen nicht als aktive Pakete übernommen werden: ${geplanteInnen.join(", ")}.`,
               geplantePakete: geplanteInnen,
             },
             409

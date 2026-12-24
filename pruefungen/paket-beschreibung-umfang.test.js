@@ -19,6 +19,8 @@ import { PAKET_MERKMALE, MERKMAL_NAMEN } from "../server/lib/paketstand.mjs";
 const WURZEL = new URL("..", import.meta.url).pathname;
 const lies = (p) => readFileSync(join(WURZEL, p), "utf8");
 const BRANCHENPAKETE = ["sicherheit", "pflege", "klinik", "industrie"];
+const Z3_BRANCHENPAKETE = ["ambulante_pflege", "logistik", "werk_objektschutz", "komplexe_wechselschicht"];
+const ALLE_APP_PAKETE = [...BRANCHENPAKETE, ...Z3_BRANCHENPAKETE];
 const klein = (s) => String(s).toLowerCase();
 
 /* Merkmale, die zwar in PAKET_MERKMALE eines Pakets stehen, deren Funktion aber jeder Betrieb hat:
@@ -77,7 +79,7 @@ const gebundenIn = (mm) => {
 };
 
 const STELLEN = {
-  "App (paketliste)": { texte: () => Object.fromEntries(PAKETE.filter((p) => !p.pflicht).map((p) => [p.id, p.beschreibung])) },
+  "App (paketliste)": { texte: () => Object.fromEntries(PAKETE.filter((p) => !p.pflicht && BRANCHENPAKETE.includes(p.id)).map((p) => [p.id, p.beschreibung])) },
   "App (Selbststart)": { texte: selbststart, kurz: true },
   "Website-Quelle (Kurztext)": { texte: websiteKurz },
 };
@@ -111,6 +113,23 @@ describe("Paketbeschreibung koppelt an die Modulzuordnung (Nr. 13)", () => {
     });
   }
 
+  it("App (paketliste): alle 4 neuen Z3-Pakete (BE-12) nennen exakt ihre Module ohne Fremdmodule oder Werbe-/Rechtsaussagen", () => {
+    const t = Object.fromEntries(PAKETE.filter((p) => !p.pflicht && Z3_BRANCHENPAKETE.includes(p.id)).map((p) => [p.id, p.beschreibung]));
+    expect(Object.keys(t).sort()).toEqual([...Z3_BRANCHENPAKETE].sort());
+    for (const p of Z3_BRANCHENPAKETE) {
+      for (const m of moduleVon(p))
+        expect(namen(m, false).some((n) => klein(t[p]).includes(n)), `${p}: ${m.name} fehlt in „${t[p]}“`).toBe(true);
+      for (const m of fremdeModule(p))
+        for (const n of namen(m, true)) expect(klein(t[p]), `${p} nennt ${n}`).not.toContain(n);
+      for (const [mm, name] of Object.entries(MERKMAL_NAMEN))
+        if (!PAKET_MERKMALE[p].includes(mm) && !PAKET_MERKMALE.kern.includes(mm))
+          expect(klein(t[p]), `${p} nennt ${name}`).not.toContain(klein(name));
+      for (const falsch of NICHT_BEHAUPTEN) expect(klein(t[p]), `${p} nennt ${falsch}`).not.toContain(klein(falsch));
+      expect(t[p], p).not.toMatch(WERBUNG_RECHT);
+      expect(t[p], p).toContain("fachliche Abnahme offen");
+    }
+  });
+
   it("die App-Beschreibung ist sachlich: Stand der Module (vorläufig = fachliche Abnahme offen) steht dabei", () => {
     for (const p of PAKETE.filter((x) => !x.pflicht))
       if (moduleVon(p.id).some((m) => m.status === "vorlaeufig")) expect(p.beschreibung, p.id).toContain("fachliche Abnahme offen");
@@ -124,15 +143,15 @@ describe("Paketbeschreibung koppelt an die Modulzuordnung (Nr. 13)", () => {
 });
 
 describe("PAKET_MERKMALE koppelt an die Registry (Nr. 13)", () => {
-  it("jedes Merkmal eines Branchenpakets ist ein Registry-Modul dieses Pakets oder im Code an ein Paket gebunden", () => {
-    for (const p of BRANCHENPAKETE)
+  it("jedes Merkmal eines Branchenpakets (Z5 + Z3) ist ein Registry-Modul dieses Pakets oder im Code an ein Paket gebunden", () => {
+    for (const p of ALLE_APP_PAKETE)
       for (const mm of PAKET_MERKMALE[p]) {
         const modul = BRANCHENMODULE.some((x) => x.merkmal === mm && x.pakete.includes(p));
         expect(modul || gebundenIn(mm).length > 0, `${p}: Merkmal ${mm} ohne Modul und ohne Paketbindung`).toBe(true);
       }
   });
-  it("die nicht paketgebundenen Merkmale stehen in keinem Branchenpaket", () => {
-    for (const p of BRANCHENPAKETE)
+  it("die nicht paketgebundenen Merkmale stehen in keinem Branchenpaket (Z5 + Z3)", () => {
+    for (const p of ALLE_APP_PAKETE)
       for (const mm of NICHT_PAKETGEBUNDEN) expect(PAKET_MERKMALE[p], `${p}: ${mm}`).not.toContain(mm);
   });
 });

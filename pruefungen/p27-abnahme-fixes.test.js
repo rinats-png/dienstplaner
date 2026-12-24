@@ -493,13 +493,15 @@ describe("L-P2-03, L-P2-05, L-P2-06, L-P2-08, L-P3-02 & Crystal-C", () => {
     expect(ausserhalb.gesamt).toBeGreaterThan(55);
   });
 
-  it("L-P2-05: Alias-Auflösung pflegeeinrichtungen→pflege & krankenhaus→klinik, ambulante_pflege bleibt Z1", () => {
+  it("L-P2-05: Alias-Auflösung pflegeeinrichtungen→pflege & krankenhaus→klinik, ambulante_pflege ist BE-12 Z3, gastronomie bleibt Z1", () => {
     expect(paketBekannt("pflegeeinrichtungen")).toBe(true);
     expect(paketBekannt("krankenhaus")).toBe(true);
     expect(paketZustand("pflegeeinrichtungen")).toBe(5);
     expect(paketBuchbar("krankenhaus")).toBe(true);
-    expect(paketZustand("ambulante_pflege")).toBe(1);
+    expect(paketZustand("ambulante_pflege")).toBe(3);
     expect(paketBuchbar("ambulante_pflege")).toBe(false);
+    expect(paketZustand("gastronomie")).toBe(1);
+    expect(paketBuchbar("gastronomie")).toBe(false);
     expect(pruefePaketFreigaben({
       krankenhaus: { stufe: "buchbar", datum: "2026-12-21", von: "T", nachweis: "N" },
     })).toEqual(["krankenhaus: unbekanntes Paket"]);

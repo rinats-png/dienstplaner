@@ -28,12 +28,13 @@ const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (p) => readFileSync(path.join(WURZEL, p), "utf8");
 const REGISTRY = lies("server/lib/branchenmodule.mjs");
 
+const BE12_Z3_MODULE = new Set(["tourenplan", "lagerwellen", "revierkontrolle", "wechselschicht"]);
 describe("A: Registry im Code: live aktiviert, von der Testumgebung unverändert", () => {
-  it("alle zwölf Module „vorlaeufig“ mit abnahme (2026-12-02), pruefeModulStatus ohne Meldung; dieselben zwölf Kennungen wie die Testumgebung", () => {
+  it("alle sechzehn Module „vorlaeufig“ mit abnahme (2026-12-02 bzw. 2026-12-24 für BE-12 Z3), pruefeModulStatus ohne Meldung; dieselben sechzehn Kennungen wie die Testumgebung", () => {
     expect(BRANCHENMODULE.map((x) => x.id)).toEqual([...MODULE_TEST]);
     for (const x of BRANCHENMODULE) {
       expect(x.status, x.id).toBe("vorlaeufig");
-      expect(x.abnahme?.datum, x.id).toBe("2026-12-02");
+      expect(x.abnahme?.datum, x.id).toBe(BE12_Z3_MODULE.has(x.id) ? "2026-12-24" : "2026-12-02");
       expect(pruefeModulStatus([x]), x.id).toEqual([]);
     }
     expect(REGISTRY).not.toContain("e2e/module-freigabe");

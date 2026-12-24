@@ -338,6 +338,20 @@ export function erzeugeUploadDienst(o) {
     });
   }
 
+  /**
+   * Authentifizierte Statusabfrage (Bundle-Q P3): prüft Rolle und Mandantensitzung, wirft bei
+   * deaktiviertem Schalter aber nicht `UPLOAD_AUS`, damit UI/API den fail-closed Zustand lesen können.
+   */
+  function statusFuerSitzung(sitzung) {
+    if (!sitzung || typeof sitzung !== "object" || typeof sitzung.bestand !== "string" || !sitzung.bestand
+      || typeof sitzung.person !== "string" || !sitzung.person || typeof sitzung.rolle !== "string"
+      || sitzung.demo === true || sitzung.nurSicherung === true || sitzung.platzhalter === true
+      || sitzung.intelligence === true || !UPLOAD_ROLLEN.includes(sitzung.rolle)) {
+      throw new UploadFehler("UPLOAD_ROLLE");
+    }
+    return status();
+  }
+
   /** Löschzeitgeber: alles Abgelaufene des Betriebs löschen; verworfene Einträge nach der Frist ganz entfernen. */
   async function aufraeumenFuer(k) {
     let n = 0;
@@ -351,5 +365,5 @@ export function erzeugeUploadDienst(o) {
   }
   async function aufraeumen(sitzung) { const k = sitzungPruefen(sitzung); return aufraeumenFuer(k); }
 
-  return Object.freeze({ hochladen, pruefen, freigeben, verwerfen, uebernommen, lesen, freigegebenenInhalt, bereinigtenInhalt, aufraeumen, status });
+  return Object.freeze({ hochladen, pruefen, freigeben, verwerfen, uebernommen, lesen, freigegebenenInhalt, bereinigtenInhalt, aufraeumen, status, statusFuerSitzung });
 }

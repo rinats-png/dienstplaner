@@ -121,7 +121,8 @@ const nimm = (o, felder) => {
    Oberfläche greift an vielen Stellen ungeprüft zu. */
 const OBJEKT_SAMMLUNGEN = new Set(["erfassung", "einstempeln", "fahrzeiten", "checks",
   "notizen", "tagesnotizen", "belegung", "therapie", "planstaende", "freigaben",
-  "abweichungen", "postenPlan", "bereichsPlan", "einsatzbereiche"]);
+  "abweichungen", "postenPlan", "bereichsPlan", "einsatzbereiche",
+  "tourenPlan", "wellenPlan", "revierPlan", "wechselPlan"]);
 
 /* ------------------------------------------------------------------------
    PERSONEN
@@ -949,6 +950,16 @@ export const BETRIEB = {
   rotationen: [R(rotationEigene), WEG],
   /* Pflegequalifikation (WP-19, modul-pflegequal.mjs): Niveaus je Betrieb (Konfiguration, keine Personendaten). Fail-closed. */
   pflegeNiveaus: [WEG, WEG],
+  /* BE-12 P0.2 (4 neue aktive Branchenpakete, Zustand 3): Sachfelder fail-closed (WEG),
+     Personenfelder nur eigene Einträge außerhalb Entwurf (wie postenPlan/bereichsPlan/funktionsPlan), Betriebsrat WEG. */
+  touren: [WEG, WEG],
+  tourenPlan: [R(eigenOhneEntwurf), WEG],
+  lagerbereiche: [WEG, WEG],
+  wellenPlan: [R(eigenOhneEntwurf), WEG],
+  reviere: [WEG, WEG],
+  revierPlan: [R(eigenOhneEntwurf), WEG],
+  wechselgruppen: [WEG, WEG],
+  wechselPlan: [R(eigenOhneEntwurf), WEG],
   /* Interne Vorgaben (WP-I4, vorgaben.mjs): Beschäftigte und Schichtverantwortung nichts. Planung und Leitung lesen den eigenen
      Betrieb (Betreiberentscheidung 2026-11-25, 1.1); ändern darf nur org.edit (Leitung, Kundenrolle). Betriebsrat: vorläufig nichts
      (Mitbestimmung nach § 87 BetrVG, rechtliche Rückmeldung offen); die Lesesicht ohne Personenbezug steht hinter
@@ -1578,6 +1589,10 @@ Object.assign(SCHICHT, {
   bereichsPlan: R(schichtSchluessel(["eigen", "bereich"])),
   /* Funktionsdienst (WP-19): wie bereichsPlan. */
   funktionsPlan: R(schichtSchluessel(["eigen", "bereich"])),
+  tourenPlan: R(schichtSchluessel(["eigen", "bereich"])),
+  wellenPlan: R(schichtSchluessel(["eigen", "bereich"])),
+  revierPlan: R(schichtSchluessel(["eigen", "bereich"])),
+  wechselPlan: R(schichtSchluessel(["eigen", "bereich"])),
   /* Wachbuch (WP-19, W4 a+b): nur Einträge der eigenen Einheit (nie Pool, nie ohne Einheit). */
   wachbuch: R((w, ctx) => objektFilter(w, (k, v) => (istObj(v) && eigeneEinheitNutzbar(ctx.eigene, ctx.pool) && eintragDerEinheit(v, ctx.eigene) ? v : undefined))),
   sondereinsaetze: R(schichtSondereinsaetze),

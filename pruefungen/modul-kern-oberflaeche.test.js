@@ -34,7 +34,7 @@ const APP = lies("src/App.jsx");
 const ZWOELF = BRANCHENMODULE.map((x) => x.id);
 /* Der inerte Fall: Registry-Kopie, in der alle zwölf „geplant“ stehen (echt sind sie seit 2026-12-02 „vorlaeufig“; der Codepfad bleibt fail-closed). */
 const ALLE_GEPLANT = BRANCHENMODULE.map((x) => ({ ...x, status: "geplant" }));
-const JSX_MODULE = ["posten", "wachbuch", "objektbericht", "bereitschaftsdienst", "funktionsdienst", "rotation", "pflegequal", "bereichsplan", "geteilterdienst", "anlagen", "maschinenqual", "kontimodelle"];
+const JSX_MODULE = ["posten", "wachbuch", "objektbericht", "bereitschaftsdienst", "funktionsdienst", "rotation", "pflegequal", "bereichsplan", "geteilterdienst", "anlagen", "maschinenqual", "kontimodelle", "tourenplan", "lagerwellen", "revierkontrolle", "wechselschicht"];
 
 /* Neue Dateien des Kerns — fehlen sie, ist jeder Fall damit rot, nicht die ganze Datei. */
 const IDX = await import("../src/module/index.js").catch(() => ({}));
@@ -48,7 +48,7 @@ beforeAll(async () => {
 }, 120000);
 afterAll(() => { vi.useRealTimers(); });
 
-const text = (el) => renderToStaticMarkup(el).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+const text = (el) => renderToStaticMarkup(el).replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const akt = new Proxy({}, { get: () => () => {} });
 function sitzFuer(m, rolle) {
   const mig = migriere({ version: 5, stand: 1, mandanten: [m] });
@@ -72,7 +72,8 @@ describe("G9 — Pakete werben nur mit Nutzbarem; Module „in Vorbereitung“",
   const STICHWORTE = { posten: /posten/i, wachbuch: /wachbuch/i, objektbericht: /objektbericht/i, bereichsplan: /bereichs|wachabteilung/i,
     pflegequal: /betreuungskr|pflegequal|qualifikationsniveau/i, bereitschaftsdienst: /bereitschaft|rufbereitschaft/i,
     geteilterdienst: /geteilte/i, funktionsdienst: /funktionsdienst/i, rotation: /rotation/i, anlagen: /anlage/i,
-    maschinenqual: /maschinen/i, kontimodelle: /konti/i };
+    maschinenqual: /maschinen/i, kontimodelle: /konti/i,
+    tourenplan: /touren/i, lagerwellen: /lager|welle/i, revierkontrolle: /revier/i, wechselschicht: /wechselschicht/i };
   it("jedes Paket nennt geplante Module nur im Teil „In Vorbereitung“", () => {
     for (const p of PAKETE.filter((x) => !x.pflicht)) {
       const geplant = BRANCHENMODULE.filter((x) => x.status === "geplant" && p.merkmale.includes(x.merkmal));
@@ -101,7 +102,8 @@ describe("G9 — Pakete werben nur mit Nutzbarem; Module „in Vorbereitung“",
     /* Nachtrag 04.12.2026 (Betreiberentscheidung Nr. 13): Sicherheit 5 → 3 Merkmale, ohne geofence/sperreEigen (kein Paketinhalt:
        Standortprüfung für jeden Betrieb, eigene Vorgaben in jeder Stufe). Preise unverändert. */
     expect(PAKETE.filter((p) => !p.pflicht).map((p) => [p.id, p.aufpreis, p.merkmale.length])).toEqual([
-      ["sicherheit", 99, 3], ["pflege", 49, 4], ["klinik", 149, 8], ["industrie", 99, 3]]);   // PREISARCHITEKTUR 2027 (2026-12-21, Preisquelle server/lib/preise.mjs)
+      ["sicherheit", 99, 3], ["pflege", 49, 4], ["klinik", 149, 8], ["industrie", 99, 3],
+      ["ambulante_pflege", 49, 5], ["logistik", 99, 4], ["werk_objektschutz", 99, 4], ["komplexe_wechselschicht", 99, 4]]);   // PREISARCHITEKTUR 2027 + BE-12 (2026-12-24)
   });
 });
 

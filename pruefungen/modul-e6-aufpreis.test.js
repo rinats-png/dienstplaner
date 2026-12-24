@@ -73,7 +73,8 @@ describe("aufpreis ist Platzhalter: keine Ausgabe als Preis vor Zustand 5", () =
     expect(k.zahlend).toEqual([]);
     const pos = paketPositionen({ pakete: k.gewaehlt, paketeFrei: k.frei, paketeNichtBerechnet: k.nichtBerechnet, anteil: 1 });
     expect(pos).toEqual([]);
-    for (const id of IDS) expect(zustimmungErfassen(m, id, "2026-12-03", "Kunde (synthetisch)").ok, id).toBe(true);
+    const Z5_IDS = new Set(["sicherheit", "pflege", "klinik", "industrie"]);
+    for (const id of IDS) expect(zustimmungErfassen(m, id, "2026-12-03", "Kunde (synthetisch)").ok, id).toBe(Z5_IDS.has(id));
     for (const id of IDS) expect(zustimmungErfassen(m, id, "2026-12-03", "Kunde (synthetisch)", BRANCHENMODULE, {}).ok, `${id} bei {}`).toBe(false);
   });
 

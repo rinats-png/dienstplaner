@@ -526,14 +526,14 @@ export function KaufmaennischAngebote({
                   <label key={pid} className="c15-km-check">
                     <input type="checkbox" checked={konfig.pakete.some((x) => kanonischesPaket(x) === kanonischesPaket(pid))} onChange={() => paketToggle(pid)} />
                     <span>{paketLabel(pid)} ({eur(pv.pakete[pid])})</span>
-                    {istGeplant && <Pill size="sm" tone="warn">{`Z${zustand} · in Vorbereitung`}</Pill>}
+                    {istGeplant && <Pill size="sm" tone="warn">{zustand === 3 ? "Z3 · technisch verfügbar" : `Z${zustand} · in Vorbereitung`}</Pill>}
                   </label>
                 );
               })}
             </div>
             {hatGeplantePakete && (
               <div className="c15-km-meta">
-                Mit Z1 · in Vorbereitung gekennzeichnete Pakete sind im Angebot ein unverbindlicher Ausblick und werden bei der Vertragsübernahme nicht als aktive Pakete übernommen.
+                Mit Z1 · in Vorbereitung oder Z3 · technisch verfügbar gekennzeichnete Pakete sind im Angebot ein unverbindlicher Ausblick und werden bei der Vertragsübernahme nicht als aktive Pakete übernommen.
               </div>
             )}
           </div>
@@ -764,6 +764,17 @@ export function KaufmaennischAngebote({
               ].filter((pid) => typeof pid === "string" && !paketBuchbar(pid))),
             ];
             const angebotHatGeplantePakete = geplanteImAngebot.length > 0;
+            const geplanteZustaende = [...new Set(geplanteImAngebot.map((pid) => paketZustand(pid)))];
+            const geplanteBadgeText = geplanteZustaende.length === 1 && geplanteZustaende[0] === 3
+              ? "Z3 · technisch verfügbar"
+              : geplanteZustaende.length === 1 && geplanteZustaende[0] === 1
+                ? "Z1 · in Vorbereitung"
+                : "Z1/Z3 · nicht buchbar";
+            const geplanteSperrLabel = geplanteZustaende.length === 1 && geplanteZustaende[0] === 3
+              ? "Übernahme gesperrt (Z3)"
+              : geplanteZustaende.length === 1 && geplanteZustaende[0] === 1
+                ? "Übernahme gesperrt (Z1)"
+                : "Übernahme gesperrt (Z1/Z3)";
             return (
               <div key={a.id} className="c15-km-list-item">
                 <div className="c15-km-zeile">
@@ -772,7 +783,7 @@ export function KaufmaennischAngebote({
                       <strong style={NUM}>{a.nummer}</strong>
                       <Pill size="sm" tone={meta.tone}>{meta.label}</Pill>
                       <Pill size="sm" tone="neutral">v{a.version || 1}</Pill>
-                      {angebotHatGeplantePakete && <Pill size="sm" tone="warn">Z1 · in Vorbereitung</Pill>}
+                      {angebotHatGeplantePakete && <Pill size="sm" tone="warn">{geplanteBadgeText}</Pill>}
                       {a.uebernommenAm && <Pill size="sm" tone="ok">Übernommen ab {fDatum(a.uebernommenAb)}</Pill>}
                     </div>
                     <div style={{ fontWeight: 600 }}>{a.titel}</div>
@@ -797,7 +808,7 @@ export function KaufmaennischAngebote({
                   ))}
                   {kannUebernehmen && (
                     <Btn size="sm" kind="primary" disabled={angebotHatGeplantePakete} onClick={() => { setUebernahmeId(a.id); setUebernahmeCode(""); }}>
-                      {angebotHatGeplantePakete ? "Übernahme gesperrt (Z1)" : "In Vertrag übernehmen"}
+                      {angebotHatGeplantePakete ? geplanteSperrLabel : "In Vertrag übernehmen"}
                     </Btn>
                   )}
                   <Btn size="sm" kind="quiet" onClick={() => onWiedervorlageStarten(a)}>+ Wiedervorlage</Btn>

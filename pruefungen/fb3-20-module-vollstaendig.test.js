@@ -411,11 +411,11 @@ describe("FB3-14: Notrufe Übernehme ich, Matrix-Grenzen und Server-Absicherung"
   });
 });
 
-describe("Alle 4 Branchenpakete / 12 Module: Vertrag, Abhängigkeit, Mitbestimmung, Rollen", () => {
-  it("deckt genau 4 Pakete und 12 Module ab inkl. klinik→pflege-Inklusivpaket und Moduloberflächen", () => {
-    expect(BRANCHENMODULE).toHaveLength(12);
+describe("Alle 8 aktiven Branchenpakete / 16 Module: Vertrag, Abhängigkeit, Mitbestimmung, Rollen", () => {
+  it("deckt genau 8 Pakete und 16 Module ab inkl. klinik→pflege-Inklusivpaket und Moduloberflächen", () => {
+    expect(BRANCHENMODULE).toHaveLength(16);
     const pakete = [...new Set(BRANCHENMODULE.flatMap((m) => m.pakete))].sort();
-    expect(pakete).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
+    expect(pakete).toEqual(["ambulante_pflege", "industrie", "klinik", "komplexe_wechselschicht", "logistik", "pflege", "sicherheit", "werk_objektschutz"]);
     expect(pruefeOberflaechen(MODUL_OBERFLAECHEN, BRANCHENMODULE)).toEqual([]);
     expect(new Set(MODUL_OBERFLAECHEN.map((o) => o.modul))).toEqual(new Set(BRANCHENMODULE.map((m) => m.id)));
 

@@ -261,7 +261,7 @@ const erklaerungText = (e) => (e.art === "kuendigung"
     : `${e.am.slice(0, 10)}: Zustimmung zu AGB und AVV, Fassung ${e.fassung}`);
 
 import { PAKET_ANZEIGENAMEN } from "../../server/lib/tarifempfehlung.mjs";
-import { kanonischesPaket, paketBekannt } from "../../server/lib/paketstand.mjs";
+import { kanonischesPaket, paketBuchbar } from "../../server/lib/paketstand.mjs";
 
 /* ---- Nr. 67 / WP-I35: Selbstbuchung (Leitung), dunkel ---- */
 const PAKET_NAMEN = PAKET_ANZEIGENAMEN;
@@ -316,7 +316,7 @@ export function SelbstbuchungKarte({ vorgabe } = {}) {
   const pakete = Array.isArray(stand.pakete) ? stand.pakete : [];
   const paketKuendigungen = stand.paketKuendigungen && typeof stand.paketKuendigungen === "object" && !Array.isArray(stand.paketKuendigungen)
     ? stand.paketKuendigungen : {};
-  const istZ5Paket = (id) => typeof id === "string" && id !== "kern" && paketBekannt(id);
+  const istZ5Paket = (id) => typeof id === "string" && id !== "kern" && paketBuchbar(id);
   const kuendigungEintrag = (id) => (istZ5Paket(id) && Object.hasOwn(paketKuendigungen, id) && paketKuendigungen[id] && typeof paketKuendigungen[id] === "object"
     ? paketKuendigungen[id] : null);
   const gekuendigtePakete = Object.keys(paketKuendigungen).filter((id) => kuendigungEintrag(id));

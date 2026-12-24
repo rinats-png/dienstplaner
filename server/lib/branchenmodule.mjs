@@ -159,6 +159,88 @@ const bekannterBereich = (w, m) => typeof w === "string" && kennungenVon(m && m.
 /** Berichtigung funktionsPlan: ein Funktionsbereich, den es im Betrieb gibt (funktionsbereiche[].id). */
 const bekannterFunktionsbereich = (w, m) => typeof w === "string" && Array.isArray(m && m.funktionsbereiche)
   && m.funktionsbereiche.some((b) => b && b.id === w);
+const UHRZEIT_REG = /^([01]\d|2[0-3]):[0-5]\d$/;
+const uhrMinReg = (s) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
+const schlichtReg = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const idReg = (s) => typeof s === "string" && s.length >= 1 && s.length <= 60 && s.trim() === s && !/[\s|]/.test(s)
+  && s !== "__proto__" && s !== "constructor" && s !== "prototype";
+/** Berichtigung tourenPlan: bekannte Tour-ID oder geordnete, überschneidungsfreie Abschnittsliste bekannter Touren (ohne Klardaten). */
+const bekannteTourOderAbschnittReg = (w, m) => {
+  const ix = new Map((Array.isArray(m && m.touren) ? m.touren : []).filter((t) => schlichtReg(t) && idReg(t.id)).map((t) => [t.id, t]));
+  if (typeof w === "string") return idReg(w) && ix.has(w);
+  if (!Array.isArray(w) || w.length < 1 || w.length > 12) return false;
+  let vorherBis = -1;
+  for (const a of w) {
+    if (!schlichtReg(a) || Object.keys(a).some((k) => k !== "tour" && k !== "von" && k !== "bis")) return false;
+    if (!ix.has(a.tour) || typeof a.von !== "string" || typeof a.bis !== "string" || !UHRZEIT_REG.test(a.von) || !UHRZEIT_REG.test(a.bis)) return false;
+    const v = uhrMinReg(a.von), b = uhrMinReg(a.bis);
+    if (b <= v || v < vorherBis) return false;
+    vorherBis = b;
+  }
+  return true;
+};
+/** Berichtigung wellenPlan: bekanntes { bereich, welle } oder eindeutige, überschneidungsfreie Liste bekannter Wellen. */
+const bekannteWelleOderListeReg = (w, m) => {
+  const aufloesen = (e) => {
+    if (!schlichtReg(e) || Object.keys(e).some((k) => k !== "bereich" && k !== "welle") || !idReg(e.bereich) || !idReg(e.welle)) return null;
+    const b = (Array.isArray(m && m.lagerbereiche) ? m.lagerbereiche : []).find((x) => schlichtReg(x) && x.id === e.bereich);
+    const wl = b && Array.isArray(b.wellen) ? b.wellen.find((x) => schlichtReg(x) && x.id === e.welle) : null;
+    if (!wl || typeof wl.von !== "string" || typeof wl.bis !== "string" || !UHRZEIT_REG.test(wl.von)
+      || !/^(([01]\d|2[0-3]):[0-5]\d|24:00)$/.test(wl.bis)) return null;
+    const v = uhrMinReg(wl.von), bi = uhrMinReg(wl.bis);
+    return bi > v ? { key: `${b.id}|${wl.id}`, v, bi } : null;
+  };
+  if (schlichtReg(w)) return aufloesen(w) !== null;
+  if (!Array.isArray(w) || w.length < 1 || w.length > 12) return false;
+  const seen = new Set();
+  const fenster = [];
+  for (const e of w) {
+    const r = aufloesen(e);
+    if (!r || seen.has(r.key) || fenster.some((f) => Math.max(f.v, r.v) < Math.min(f.bi, r.bi))) return false;
+    seen.add(r.key);
+    fenster.push(r);
+  }
+  return true;
+};
+/** Berichtigung revierPlan: bekannte Revier-ID oder überschneidungsfreie Abschnittsliste bekannter Reviere/Kontrollpunkte. */
+const bekanntesRevierOderAbschnittReg = (w, m) => {
+  const ix = new Map((Array.isArray(m && m.reviere) ? m.reviere : []).filter((r) => schlichtReg(r) && idReg(r.id)).map((r) => [r.id, r]));
+  if (typeof w === "string") return idReg(w) && ix.has(w);
+  if (!Array.isArray(w) || w.length < 1 || w.length > 24) return false;
+  const ivs = [];
+  for (const a of w) {
+    if (!schlichtReg(a) || Object.keys(a).some((k) => k !== "revier" && k !== "von" && k !== "bis" && k !== "kontrollpunkte")) return false;
+    const rev = ix.get(a.revier);
+    if (!rev || typeof a.von !== "string" || typeof a.bis !== "string" || !UHRZEIT_REG.test(a.von) || !UHRZEIT_REG.test(a.bis)) return false;
+    const s = uhrMinReg(a.von);
+    let e = uhrMinReg(a.bis);
+    if (e === s) return false;
+    if (e < s) e += 1440;
+    if (ivs.some((f) => Math.max(f.s, s) < Math.min(f.e, e) || Math.max(f.s + 1440, s) < Math.min(f.e + 1440, e) || Math.max(f.s, s + 1440) < Math.min(f.e, e + 1440))) return false;
+    if (!Array.isArray(a.kontrollpunkte) || a.kontrollpunkte.length > 100) return false;
+    const kpBek = new Set((Array.isArray(rev.kontrollpunkte) ? rev.kontrollpunkte : []).filter(schlichtReg).map((kp) => kp.id));
+    const kpSeen = new Set();
+    for (const kpid of a.kontrollpunkte) {
+      if (!idReg(kpid) || kpSeen.has(kpid) || !kpBek.has(kpid)) return false;
+      kpSeen.add(kpid);
+    }
+    ivs.push({ s, e });
+  }
+  return true;
+};
+/** Berichtigung wechselPlan: bekannte Gruppen-ID oder { gruppe, phase? } innerhalb der Zyklusfolge. */
+const bekannteWechselgruppeOderEintragReg = (w, m) => {
+  const gruppen = Array.isArray(m && m.wechselgruppen) ? m.wechselgruppen : [];
+  const finde = (id) => (idReg(id) ? gruppen.find((g) => schlichtReg(g) && g.id === id) : null);
+  if (typeof w === "string") return !!finde(w);
+  if (!schlichtReg(w)) return false;
+  const keys = Object.keys(w);
+  if (!keys.length || keys.some((k) => k !== "gruppe" && k !== "phase")) return false;
+  const g = finde(w.gruppe);
+  if (!g) return false;
+  if (w.phase === undefined || w.phase === null) return true;
+  return Number.isInteger(w.phase) && w.phase >= 0 && Array.isArray(g.zyklusfolge) && w.phase < g.zyklusfolge.length;
+};
 
 /**
  * Die gespeicherte Einstellung eines Moduls am Betrieb
@@ -186,7 +268,7 @@ const modul = (e) => Object.freeze({ status: "vorlaeufig", abnahme: ABNAHME_LIVE
 /** @type {readonly BranchenModul[]} */
 export const BRANCHENMODULE = Object.freeze([
   /* Sicherheit */
-  modul({ id: "posten", merkmal: "posten", name: "Objektbezogene Posten", pakete: ["sicherheit"],
+  modul({ id: "posten", merkmal: "posten", name: "Objektbezogene Posten", pakete: ["sicherheit", "werk_objektschutz"],
     beschreibung: "Objekte mit Posten, Sollbesetzung und Anforderungen je Posten; Einteilung auf Posten.",
     /* modul-posten.mjs: zwei Betriebsfelder (Positivkatalog sicht.mjs, RECHTEMATRIX); Posten-Dienstarten des Bestands unverändert (G10 a).
        ausnahmeUi (R2, Option A): Die Karte berichtigt auch Postenwechsel-Abschnittslisten (Textform postenWertText/postenWertAusText,
@@ -194,7 +276,7 @@ export const BRANCHENMODULE = Object.freeze([
        (wp19-modul-rest-nachweis §2a, pruefungen/modul-posten-berichtigung.test.js). Status bleibt „geplant“. */
     datenfelder: ["objekte", "postenPlan"], personenfelder: ["postenPlan"], sachfelder: ["objekte"], regelIds: ["POSTEN-BESETZUNG-01", "POSTEN-QUAL-01"],
     ausnahmeUi: true, berichtigungsWerte: Object.freeze({ postenPlan: bekannterPostenOderWechsel }) }),
-  modul({ id: "wachbuch", merkmal: "wachbuch", name: "Wachbuch", pakete: ["sicherheit"], mitbestimmung: true,
+  modul({ id: "wachbuch", merkmal: "wachbuch", name: "Wachbuch", pakete: ["sicherheit", "werk_objektschutz"], mitbestimmung: true,
     beschreibung: "Fortlaufende Einträge je Objekt mit Datum und Uhrzeit (Vorkommnisse, Kontrollgänge, Übergaben, Hinweise); gespeicherte Einträge bleiben unverändert.",
     /* server/lib/modul-wachbuch.mjs: eigenes Betriebsfeld `wachbuch`, Form „Kennung|Tag“ (W1 a); der Verfasser je
        Eintrag macht es zum Personenfeld. Berichtigung über den Ausnahmeweg gibt es nicht (W2 a): nur Löschung. */
@@ -204,7 +286,7 @@ export const BRANCHENMODULE = Object.freeze([
       kontrollIntervallMinuten: { typ: "zahl", standard: 0, min: 0, max: 1440, ganzzahl: true, vorlaeufig: true,
         text: "Längste erlaubte Zeit zwischen zwei Kontrollgängen; 0 = keine Meldung (standardmäßig aus)." },
     } }),
-  modul({ id: "objektbericht", merkmal: "objektbericht", name: "Objektbericht", pakete: ["sicherheit"], mitbestimmung: true,
+  modul({ id: "objektbericht", merkmal: "objektbericht", name: "Objektbericht", pakete: ["sicherheit", "werk_objektschutz"], mitbestimmung: true,
     abhaengigVon: ["posten"], bewachvFrist: true,
     /* server/lib/modul-objektbericht.mjs: nur Ausgabe (CSV), keine eigenen Betriebsfelder. */
     beschreibung: "Bericht je Objekt und Zeitraum für den Auftraggeber: Soll- und Ist-Besetzung der Posten und die Wachbuchereignisse mit Datum, Uhrzeit und Art (ohne Text, ohne Namen)." }),
@@ -215,7 +297,7 @@ export const BRANCHENMODULE = Object.freeze([
     /* server/lib/modul-bereichsplan.mjs: Bereiche je Einheit (einheiten[].bereiche) und das Betriebsfeld bereichsPlan. */
     datenfelder: ["bereichsPlan"], personenfelder: ["bereichsPlan"], ausnahmeUi: true, regelIds: ["BEREICH-BESETZUNG-01"],
     berichtigungsWerte: Object.freeze({ bereichsPlan: bekannterBereich }) }),
-  modul({ id: "pflegequal", merkmal: "pflegequal", name: "Pflegequalifikationen", pakete: ["pflege", "klinik"],
+  modul({ id: "pflegequal", merkmal: "pflegequal", name: "Pflegequalifikationen", pakete: ["pflege", "klinik", "ambulante_pflege"],
     beschreibung: "Qualifikationsniveaus und Betreuungskräfte nach § 43b SGB XI in der Besetzung je Dienst.",
     /* server/lib/modul-pflegequal.mjs: Niveaus als Sachfeld (Konfiguration, keine Personendaten). Betreuung wird getrennt
        gezählt (Q2 a). Q3 b (W21-P): Registerregel PFLEGEQUAL-BESETZUNG-01 mit Mindestwerten je Betrieb als Moduleinstellung;
@@ -229,7 +311,7 @@ export const BRANCHENMODULE = Object.freeze([
     } }),
   /* Klinik */
   modul({ id: "bereitschaftsdienst", merkmal: "bereitschaftsdienst", name: "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung",
-    pakete: ["klinik"],
+    pakete: ["klinik", "komplexe_wechselschicht"],
     beschreibung: "Bereitschaftsstufen mit Anrechnungsfaktor und Inanspruchnahme. Eine wöchentliche Höchstarbeitszeit einschließlich Bereitschaft stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein; sie wird in der Planprüfung als Hinweis geprüft. Die Anrechnung wird berechnet und neben dem Ist angezeigt; eine Anrechnung im Stundenkonto ist je Betrieb mit Grundlage konfigurierbar (Standard: aus).",
     /* server/lib/modul-bereitschaftsdienst.mjs: Stufen (Sachfeld, R1 a) und Dienste je Person und Tag (Personenfeld,
        Verfasser- und Zeitbezug; Berichtigung gibt es nicht, nur Löschung). Keine Opt-out-Daten (R3 offen). */
@@ -264,7 +346,7 @@ export const BRANCHENMODULE = Object.freeze([
       ruhezeitNachEinsatzStunden: { typ: "zahl", standard: 0, min: 0, max: 24, ganzzahl: false, vorlaeufig: true,
         text: "Ruhezeit nach dem Ende einer Inanspruchnahme bis zum Beginn eines regulären Dienstes (Hinweis, nie Sperre); 0 = keine Prüfung. Gesetzlicher Anhaltspunkt: 11 Stunden (§ 5 Abs. 1 ArbZG) — keine pauschale Tarifannahme, der Betrieb trägt seinen Wert ein." },
     } }),
-  modul({ id: "geteilterdienst", merkmal: "geteilterdienst", name: "Geteilte Dienste", pakete: ["klinik"],
+  modul({ id: "geteilterdienst", merkmal: "geteilterdienst", name: "Geteilte Dienste", pakete: ["klinik", "ambulante_pflege"],
     beschreibung: "Dienste mit zwei Abschnitten: zweiter Abschnitt je Dienstart, Ruhezeit ab Ende des zweiten Abschnitts (Hinweis). Eine Höchstspanne stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein.",
     /* server/lib/modul-geteilterdienst.mjs: Feld zweiterAbschnitt der Dienstart (Bestand) — keine neuen Betriebsfelder. */
     regelIds: ["GETEILT-RUHE-01", "GETEILT-SPANNE-01"],
@@ -281,7 +363,7 @@ export const BRANCHENMODULE = Object.freeze([
     datenfelder: ["funktionsbereiche", "funktionsPlan"], sachfelder: ["funktionsbereiche"], personenfelder: ["funktionsPlan"],
     ausnahmeUi: true, berichtigungsWerte: Object.freeze({ funktionsPlan: bekannterFunktionsbereich }),
     regelIds: ["FUNKTION-BESETZUNG-01", "FUNKTION-QUAL-01"] }),
-  modul({ id: "rotation", merkmal: "rotation", name: "Rotationen", pakete: ["klinik"],
+  modul({ id: "rotation", merkmal: "rotation", name: "Rotationen", pakete: ["klinik", "komplexe_wechselschicht"],
     beschreibung: "Geplante Wechsel von Personen zwischen Einheiten über Zeiträume (Einsatzrotation).",
     /* server/lib/modul-rotation.mjs: Einsätze und Zugehörigkeitswechsel, Form „Kennung|von“ (X2 a). Personenfeld;
        Berichtigung gibt es nicht (nur Löschung). Ein Dienstplaneintrag ändert die Zugehörigkeit nie (X2). */
@@ -289,17 +371,17 @@ export const BRANCHENMODULE = Object.freeze([
     berichtigungsWerte: Object.freeze({ rotationen: () => false }),
     regelIds: ["ROTATION-UEBERSCHNEIDUNG-01"] }),
   /* Industrie */
-  modul({ id: "anlagen", merkmal: "anlagen", name: "Anlagenbindung", pakete: ["industrie"],
+  modul({ id: "anlagen", merkmal: "anlagen", name: "Anlagenbindung", pakete: ["industrie", "logistik"],
     beschreibung: "Anlagen als Einsatzort mit Mindestbesetzung und Laufzeitkalender.",
     /* server/lib/modul-anlagen.mjs: Betriebsmittel der Art „anlage" (Matrix A1 a), Felder
        mindestBesetzung und laufzeit — keine neuen Betriebsfelder. */
     regelIds: ["ANLAGEN-BESETZUNG-01"] }),
-  modul({ id: "maschinenqual", merkmal: "maschinenqual", name: "Maschinenqualifikationen", pakete: ["industrie"],
+  modul({ id: "maschinenqual", merkmal: "maschinenqual", name: "Maschinenqualifikationen", pakete: ["industrie", "logistik"],
     abhaengigVon: ["anlagen"],
     beschreibung: "Qualifikationsmatrix Person × Anlage mit Ablauf und Unterweisung.",
     /* server/lib/modul-maschinenqual.mjs: bestehende Kompetenzen (Matrix M1 a), Feld befaehigtePerson (M3 a). */
     regelIds: ["MASCHQUAL-BESETZUNG-01"] }),
-  modul({ id: "kontimodelle", merkmal: "kontimodelle", name: "Kontischichtmodelle mit Stufenversatz", pakete: ["industrie"],
+  modul({ id: "kontimodelle", merkmal: "kontimodelle", name: "Kontischichtmodelle mit Stufenversatz", pakete: ["industrie", "logistik", "komplexe_wechselschicht"],
     beschreibung: "Assistent für Schichtgruppen, Versatz und Jahresarbeitszeit im kontinuierlichen Betrieb.",
     /* Rechnung: server/lib/modul-kontimodelle.mjs. Keine Registerregel (Matrix K1 a), keine neuen Daten —
        der Assistent setzt Schichtfolge und Einheiten über die bestehenden Felder (pattern.edit). */
@@ -309,6 +391,35 @@ export const BRANCHENMODULE = Object.freeze([
       stundenJeFreischicht: { typ: "zahl", standard: 8, min: 1, max: 24, ganzzahl: false, vorlaeufig: true,
         text: "Dauer einer Freischicht für den Ausgleichsvorschlag (Matrix K2 c)." },
     } }),
+  /* Ambulante Pflege (BE-12 P0.2, W-BP-AMB) — Zustand 3, Pilot ohne Abrechnung. */
+  modul({ id: "tourenplan", merkmal: "tourenplan", name: "Tourenplan (Ambulante Pflege)", pakete: ["ambulante_pflege"],
+    abnahme: Object.freeze({ datum: "2026-12-24", nachweis: "W-BP-AMB (BE-12 P0.2): Fachmodul tourenplan inkl. Validierung, Befunde, HTTP-Handler, UI und Stufe-3-Tests; Integration Bundle-S" }),
+    beschreibung: "Tourenplanung für ambulante Pflegedienste (ohne Patienten-Klardaten): Versorgungsgebiete, Zeitfenster, Fahrzeitpuffer, Sollbesetzung und Pflichtqualifikationen.",
+    datenfelder: ["touren", "tourenPlan"], personenfelder: ["tourenPlan"], sachfelder: ["touren"], ausnahmeUi: true,
+    regelIds: ["TOUREN-BESETZUNG-01", "TOUREN-QUAL-01", "TOUREN-WEGEZEIT-01"],
+    berichtigungsWerte: Object.freeze({ tourenPlan: bekannteTourOderAbschnittReg }) }),
+  /* Logistik (BE-12 P0.2, W-BP-LOG) — Zustand 3, Pilot ohne Abrechnung. */
+  modul({ id: "lagerwellen", merkmal: "lagerwellen", name: "Lager- und Verladewellenplanung", pakete: ["logistik"],
+    abnahme: Object.freeze({ datum: "2026-12-24", nachweis: "W-BP-LOG (BE-12 P0.2): Modulvertrag, HTTP-Handler, Crystal-1.5-UI und Vitest-Prüfung; Integration Bundle-S" }),
+    beschreibung: "Lagerbereiche mit Rampen-/Tore-Kapazität, Verladewellen mit Sollbesetzung und Nachweisen (z. B. Flurförderzeug, ADR Gefahrgut, Ladungssicherung) sowie nicht-überlappende Welleneinteilungen.",
+    datenfelder: ["lagerbereiche", "wellenPlan"], personenfelder: ["wellenPlan"], sachfelder: ["lagerbereiche"], ausnahmeUi: true,
+    regelIds: ["LAGER-BESETZUNG-01", "LAGER-QUAL-01", "LAGER-SPITZENLAST-01"],
+    berichtigungsWerte: Object.freeze({ wellenPlan: bekannteWelleOderListeReg }) }),
+  /* Werk- & Objektschutz (BE-12 P0.2, W-BP-WERK) — Zustand 3, Pilot ohne Abrechnung. */
+  modul({ id: "revierkontrolle", merkmal: "revierkontrolle", name: "Revierkontrolle & Werkschutz", pakete: ["werk_objektschutz"],
+    mitbestimmung: true, bewachvFrist: true,
+    abnahme: Object.freeze({ datum: "2026-12-24", nachweis: "Track C BE-12 P0.2 (W-BP-WERK); pruefungen/modul-revierkontrolle.test.js; Integration Bundle-S" }),
+    beschreibung: "Reviere mit Werk-/Tor-Bezeichnung, Pflicht-Kontrollpunkten, Kontrollintervall (15–1440 Min.), Sollbesetzung und Qualifikationen; Einteilung je Person und Tag oder in überschneidungsfreien Kontrollgang-Abschnitten.",
+    datenfelder: ["reviere", "revierPlan"], personenfelder: ["revierPlan"], sachfelder: ["reviere"], ausnahmeUi: true,
+    regelIds: ["REVIER-BESETZUNG-01", "REVIER-QUAL-01", "REVIER-INTERVALL-01"],
+    berichtigungsWerte: Object.freeze({ revierPlan: bekanntesRevierOderAbschnittReg }) }),
+  /* Komplexe Wechselschicht (BE-12 P0.2, W-BP-WECHSEL) — Zustand 3, Pilot ohne Abrechnung. */
+  modul({ id: "wechselschicht", merkmal: "wechselschicht", name: "Komplexe Wechselschichtmodelle", pakete: ["komplexe_wechselschicht"],
+    abnahme: Object.freeze({ datum: "2026-12-24", nachweis: "W-BP-WECHSEL: pruefungen/modul-wechselschicht.test.js; Integration Bundle-S" }),
+    beschreibung: "4-, 5-, 6-Schicht- und individuelle Wechselgruppen mit Rotationsprüfung, betrieblicher Nachtblock-Vorgabe, Gruppen-Besetzungshinweis und Wochenendquote.",
+    datenfelder: ["wechselgruppen", "wechselPlan"], personenfelder: ["wechselPlan"], sachfelder: ["wechselgruppen"], ausnahmeUi: true,
+    regelIds: ["WECHSEL-ROTATION-01", "WECHSEL-GRUPPE-01", "WECHSEL-NACHTBLOCK-01"],
+    berichtigungsWerte: Object.freeze({ wechselPlan: bekannteWechselgruppeOderEintragReg }) }),
 ]);
 
 const hat = (o, k) => !!o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k);

@@ -41,7 +41,7 @@ const opts = (extra = {}) => ({ auswerten: pruefeRegel, module: AKTIV, ...extra 
 
 describe("Registry und Katalog", () => {
   it("Modul registriert, Klinik, „vorlaeufig“ (Live-Aktivierung 2026-12-02), mit zwei vorläufigen Regeln", () => {
-    expect(modulVon("geteilterdienst")).toMatchObject({ pakete: ["klinik"], status: "vorlaeufig", abnahme: { datum: "2026-12-02" },
+    expect(modulVon("geteilterdienst")).toMatchObject({ pakete: ["klinik", "ambulante_pflege"], status: "vorlaeufig", abnahme: { datum: "2026-12-02" },
       regelIds: ["GETEILT-RUHE-01", "GETEILT-SPANNE-01"] });
     expect(modulVon("geteilterdienst").parameter.hoechstSpanneStunden).toMatchObject({ typ: "zahl", standard: 0, vorlaeufig: true });
     for (const id of ["GETEILT-RUHE-01", "GETEILT-SPANNE-01"])

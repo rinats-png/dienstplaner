@@ -506,7 +506,8 @@ export const HANDBUCH = [
   {
     id: "branchenmodule", titel: "Branchenmodule", dauer: "10 Minuten",
     merkmale: ["posten", "wachbuch", "objektbericht", "bereichsplan", "pflegequal", "bereitschaftsdienst", "geteilterdienst",
-      "funktionsdienst", "rotation", "anlagen", "maschinenqual", "kontimodelle"],
+      "funktionsdienst", "rotation", "anlagen", "maschinenqual", "kontimodelle",
+      "tourenplan", "lagerwellen", "revierkontrolle", "wechselschicht"],
     einleitung: "Was die Module der gebuchten Branchenpakete tun, wer sie ein- und ausschaltet und wer darin arbeitet.",
     abschnitte: [
       {
@@ -514,7 +515,7 @@ export const HANDBUCH = [
         text: "Die Module der gebuchten Pakete stehen unter „Verwaltung“ → „Betrieb“ im Abschnitt „Branchenmodule“. Jedes ist zunächst aus.",
         schritte: [
           "Ein- und ausschalten kann nur die Organisationsleitung. Die Planung sieht den Stand, schaltet aber nicht.",
-          "Wachbuch und Objektbericht sind mitbestimmungsrelevant (§ 87 Abs. 1 Nr. 6 BetrVG). Beide lassen sich nur mit einer dokumentierten Grundlage, etwa einer Betriebsvereinbarung, und einer Bestätigung einschalten.",
+          "Wachbuch, Objektbericht und Revierkontrolle sind mitbestimmungsrelevant (§ 87 Abs. 1 Nr. 6 BetrVG). Alle drei lassen sich nur mit einer dokumentierten Grundlage, etwa einer Betriebsvereinbarung, und einer Bestätigung einschalten.",
           "Der Objektbericht wirkt nur zusammen mit „Objektbezogene Posten“, die Maschinenqualifikationen nur zusammen mit der Anlagenbindung.",
           "Wann und von wem geschaltet und bestätigt wurde, setzt der Server und hält es im Modulprotokoll fest.",
         ],

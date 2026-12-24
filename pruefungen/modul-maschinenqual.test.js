@@ -46,7 +46,7 @@ const auswerten = (r, k) => pruefeRegel(r, k);
 
 describe("Registry und Katalog", () => {
   it("Modul registriert, hängt an anlagen, „vorlaeufig“ (Live-Aktivierung), mit vorläufiger Regel", () => {
-    expect(modulVon("maschinenqual")).toMatchObject({ pakete: ["industrie"], status: "vorlaeufig", abhaengigVon: ["anlagen"],
+    expect(modulVon("maschinenqual")).toMatchObject({ pakete: ["industrie", "logistik"], status: "vorlaeufig", abhaengigVon: ["anlagen"],
       regelIds: ["MASCHQUAL-BESETZUNG-01"] });
     expect(REGELN_BRANCHEN.find((r) => r.id === "MASCHQUAL-BESETZUNG-01"))
       .toMatchObject({ modul: "maschinenqual", pruefstatus: "provisional", hoechsteStufe: "hinweis" });

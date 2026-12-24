@@ -51,9 +51,10 @@ describe("Die Zahlen selbst", () => {
     expect(KONTAKT_AB_ZUSCHLAGSSTANDORTE).toBeNull();
   });
 
-  it("nennt vier zahlende Branchenpakete (Z5 Angebotspreise 2026-12-21)", () => {
+  it("nennt acht aktive nicht-Pflicht-Branchenpakete (4 Z5 + 4 BE-12 Z3, Angebotspreise 2026-12-21)", () => {
     expect(PAKETE.filter((p) => !p.pflicht).map((p) => [p.id, p.aufpreis])).toEqual([
       ["sicherheit", 99], ["pflege", 49], ["klinik", 149], ["industrie", 99],
+      ["ambulante_pflege", 49], ["logistik", 99], ["werk_objektschutz", 99], ["komplexe_wechselschicht", 99],
     ]);
   });
 

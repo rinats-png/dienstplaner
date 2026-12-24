@@ -42,7 +42,7 @@ const leute = (n) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, merkmal
 describe("Registry und Katalog", () => {
   it("Modul registriert, Industrie, „vorlaeufig“ (Live-Aktivierung 2026-12-02), mit seiner vorläufigen Registerregel", () => {
     const mod = modulVon("anlagen");
-    expect(mod).toMatchObject({ pakete: ["industrie"], status: "vorlaeufig", abnahme: { datum: "2026-12-02" }, regelIds: ["ANLAGEN-BESETZUNG-01"] });
+    expect(mod).toMatchObject({ pakete: ["industrie", "logistik"], status: "vorlaeufig", abnahme: { datum: "2026-12-02" }, regelIds: ["ANLAGEN-BESETZUNG-01"] });
     expect(pruefeModulRegistry()).toEqual([]);
     const r = REGELN_BRANCHEN.find((x) => x.id === "ANLAGEN-BESETZUNG-01");
     expect(r).toMatchObject({ modul: "anlagen", typ: "besetzungsregel", pruefstatus: "provisional", hoechsteStufe: "hinweis", regelstand: null });

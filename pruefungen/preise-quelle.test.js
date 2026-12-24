@@ -233,7 +233,8 @@ describe("Ableitung für die Website (W4)", () => {
     for (const p of w.pakete.liste.filter((x) => !x.aliasVon)) expect(p.stufe, p.id).toBe(preisstufe(paketZustand(p.id)));
     expect(w.pakete.liste.find((x) => x.id === "pflegeeinrichtungen").stufe).toBe("buchbar");
     expect(w.pakete.liste.find((x) => x.id === "krankenhaus").stufe).toBe("buchbar");
-    expect(w.pakete.liste.find((x) => x.id === "ambulante_pflege").stufe).toBe("geplant");
+    expect(w.pakete.liste.find((x) => x.id === "ambulante_pflege").stufe).toBe("technisch verfügbar");
+    expect(w.pakete.liste.find((x) => x.id === "gastronomie").stufe).toBe("geplant");
   });
   it("mit Freigabe der Grundtarife (AGB) wird die Stufe übernommen", () => {
     expect(websitePreise({ grundtarife: "freigegeben" }).tarife.stufe).toBe("freigegeben");

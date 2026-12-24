@@ -18,9 +18,10 @@
    .dockerignore schließt e2e/ aus dem Bau-Kontext aus), sein CMD ist `node server.mjs` ohne --import. */
 import path from "node:path";
 
-/** Die zwölf Module der Registry (Reihenfolge der Registry), deren Eintrag der Testserver prüft. */
+/** Die sechzehn Module der Registry (Reihenfolge der Registry), deren Eintrag der Testserver prüft (12 Z5 + 4 BE-12 Z3). */
 export const MODULE_TEST = Object.freeze(["posten", "wachbuch", "objektbericht", "bereichsplan", "pflegequal", "bereitschaftsdienst",
-  "geteilterdienst", "funktionsdienst", "rotation", "anlagen", "maschinenqual", "kontimodelle"]);
+  "geteilterdienst", "funktionsdienst", "rotation", "anlagen", "maschinenqual", "kontimodelle",
+  "tourenplan", "lagerwellen", "revierkontrolle", "wechselschicht"]);
 /** Die Vorgabe der Registry, die die Prüfung voraussetzt (genau einmal): ohne sie stimmt der Ausgangszustand nicht. */
 export const REGISTRY_VORGABE = 'const modul = (e) => Object.freeze({ status: "vorlaeufig", abnahme: ABNAHME_LIVE,';
 

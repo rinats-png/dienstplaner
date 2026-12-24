@@ -39,8 +39,10 @@ import { branchenbestand, schreibeAls, SITZUNGEN } from "./hilfen/branchenbetrie
 /* Neue Datei des Kerns — fehlt sie (Stand vor WP-19.0), ist jeder Fall damit rot, nicht die ganze Datei. */
 const MS = await import("../server/lib/modulschreibwege.mjs").catch(() => ({}));
 
-const ZWOELF = ["posten", "wachbuch", "objektbericht", "bereichsplan", "pflegequal", "bereitschaftsdienst",
-  "geteilterdienst", "funktionsdienst", "rotation", "anlagen", "maschinenqual", "kontimodelle"];
+const SECHZEHN = ["posten", "wachbuch", "objektbericht", "bereichsplan", "pflegequal", "bereitschaftsdienst",
+  "geteilterdienst", "funktionsdienst", "rotation", "anlagen", "maschinenqual", "kontimodelle",
+  "tourenplan", "lagerwellen", "revierkontrolle", "wechselschicht"];
+const BE12_MODULE = new Set(["tourenplan", "lagerwellen", "revierkontrolle", "wechselschicht"]);
 
 /* Zwei einschaltbare Testmodule: ohne und mit Mitbestimmungsbestätigung, je mit einem Datenfeld. */
 const TM = Object.freeze({ id: "testmodul", merkmal: "testmodul", name: "Testmodul", pakete: ["sicherheit"], status: "vorlaeufig",
@@ -63,16 +65,16 @@ const BEST = { bestaetigt: true, grundlage: GRUNDLAGE };
 /* ------------------------------------------------------------------------ */
 describe("G8 — Status ehrlich: alle zwölf vorlaeufig mit Abnahme (Betreiberentscheidung 2026-12-02); „geplant“ bleibt fail-closed", () => {
   it("alle zwölf Module bleiben Lieferumfang, keines gestrichen, alle vorlaeufig mit Abnahme 2026-12-02", () => {
-    expect(BRANCHENMODULE.map((x) => x.id).sort()).toEqual([...ZWOELF].sort());
+    expect(BRANCHENMODULE.map((x) => x.id).sort()).toEqual([...SECHZEHN].sort());
     for (const mod of BRANCHENMODULE) {
       expect(mod.status, mod.id).toBe("vorlaeufig");
-      expect(mod.abnahme, mod.id).toMatchObject({ datum: "2026-12-02" });
+      expect(mod.abnahme, mod.id).toMatchObject({ datum: BE12_MODULE.has(mod.id) ? "2026-12-24" : "2026-12-02" });
     }
   });
   it("„geplant“ (Fixture) ist nie wirksam: nicht einschaltbar, wirkt nicht, auch bei Paket und Schalter an", () => {
     expect([...BM.WIRKSAME_STATUS]).toEqual(["vorlaeufig", "freigegeben"]);
-    const m = betrieb(Object.fromEntries(ZWOELF.map((id) => [id, { an: true }])));
-    for (const id of ZWOELF) {
+    const m = betrieb(Object.fromEntries(SECHZEHN.map((id) => [id, { an: true }])));
+    for (const id of SECHZEHN) {
       expect(BM.modulAktiv(m, id, ALLE_GEPLANT), id).toBe(false);
       expect(BM.modulZustand(m, id, ALLE_GEPLANT), id).toBe("in-vorbereitung");
     }
@@ -89,7 +91,7 @@ describe("G8 — Status ehrlich: alle zwölf vorlaeufig mit Abnahme (Betreiberen
   it("Zustand je Modul für die Oberfläche: in Vorbereitung (nur geplant), nicht gebucht, aus, an", () => {
     expect(typeof BM.modulZustand).toBe("function");
     const m = betrieb(undefined);
-    for (const id of ZWOELF) expect(BM.modulZustand(m, id, ALLE_GEPLANT), id).toBe("in-vorbereitung");
+    for (const id of SECHZEHN) expect(BM.modulZustand(m, id, ALLE_GEPLANT), id).toBe("in-vorbereitung");
     /* Echte Registry (vorlaeufig): Paket sicherheit gebucht, nicht eingeschaltet → aus; andere Pakete → nicht gebucht. */
     for (const mod of BRANCHENMODULE) expect(BM.modulZustand(m, mod.id), mod.id).toBe(mod.pakete.includes("sicherheit") ? "aus" : "nicht-gebucht");
     expect(BM.modulZustand(betrieb({ posten: { an: true } }), "posten")).toBe("an");
@@ -107,7 +109,7 @@ describe("G1 — nach Buchung verfügbar, zunächst aus", () => {
     for (const branche of ["sicherheit", "pflege", "klinik", "produktion"]) {
       const b = baueLeerenBetrieb({ name: "Neu", branche, email: "x@y.de", land: "HE", raum: "r" });
       const m = b.mandanten[0];
-      for (const id of ZWOELF) expect(BM.modulAktiv(m, id), `${branche}/${id}`).toBe(false);
+      for (const id of SECHZEHN) expect(BM.modulAktiv(m, id), `${branche}/${id}`).toBe(false);
       expect(m.einstellungen.branchenmodule, branche).toBeUndefined();
       expect(m.einstellungen.regelwerte, branche).toBeUndefined();
       expect(m.einstellungen.modulprotokoll, branche).toBeUndefined();
@@ -261,7 +263,7 @@ describe("Fehlende oder ungültige Felder ändern nichts still (Lehre aus WP-23b
 /* ------------------------------------------------------------------------ */
 describe("G6 — Mitbestimmungsbestätigung beim Einschalten", () => {
   it("die Registry führt Wachbuch und Objektbericht als mitbestimmungsrelevant", () => {
-    expect(BRANCHENMODULE.filter((x) => x.mitbestimmung).map((x) => x.id).sort()).toEqual(["objektbericht", "wachbuch"]);
+    expect(BRANCHENMODULE.filter((x) => x.mitbestimmung).map((x) => x.id).sort()).toEqual(["objektbericht", "revierkontrolle", "wachbuch"]);
   });
   it("ohne Bestätigung, mit bestaetigt≠true oder ohne Grundlage: abgewiesen", () => {
     const a = betrieb(undefined);
@@ -460,7 +462,7 @@ describe("Rechte-Invariante: Modulaktivierung erweitert kein Rollenrecht", () =>
   it("Rechtematrix, darf und Schreibumfang sind mit und ohne eingeschaltete Module gleich", () => {
     const vorher = kopie(MATRIX);
     const g = branchenbestand({ pakete: ["sicherheit", "pflege", "klinik", "industrie"],
-      branchenmodule: Object.fromEntries(ZWOELF.map((id) => [id, { an: true }])) });
+      branchenmodule: Object.fromEntries(SECHZEHN.map((id) => [id, { an: true }])) });
     void bestandFuerRolle(g, SITZUNGEN.LT);
     expect(MATRIX).toEqual(vorher);
     expect(Object.fromEntries(Object.keys(MATRIX).map((r) => [r, schreibumfang(r)]))).toEqual({

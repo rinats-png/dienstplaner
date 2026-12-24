@@ -87,9 +87,16 @@ describe("Q-C: Preis sichtbar als „nicht festgelegt“, nicht buchbar", () => 
       expect(p.preisText, `${p.id} bei {}`).toBe("Preis nicht festgelegt");
       expect(p.buchbar, `${p.id} bei {}`).toBe(false);
     }
+    const Z5_IDS = new Set(PAKET_IDS);
     for (const p of paketeAngebot()) {
-      expect(p.buchbar, p.id).toBe(true);
-      expect(p.aufpreis, p.id).toBeGreaterThan(0);
+      if (Z5_IDS.has(p.id)) {
+        expect(p.buchbar, p.id).toBe(true);
+        expect(p.aufpreis, p.id).toBeGreaterThan(0);
+      } else {
+        expect(p.buchbar, p.id).toBe(false);
+        expect(p.aufpreis, p.id).toBeNull();
+        expect(p.preisText, p.id).toBe("Preis nicht festgelegt");
+      }
     }
   });
   it("Rechner (main.jsx) zeigt den Preistext statt eines Betrags, Selbststart nennt nichts Nutzbares als „in Vorbereitung“", () => {

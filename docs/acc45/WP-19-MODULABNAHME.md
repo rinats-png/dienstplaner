@@ -219,6 +219,50 @@ Kein Betriebsfeld und kein Schreibweg des Moduls (siehe Abschnitt „Module ohne
 
 Kein Betriebsfeld und kein Schreibweg des Moduls (siehe Abschnitt „Module ohne Betriebsfeld“). Offen: K1, FN-28, FN-29, FN-30.
 
+### tourenplan (Tourenplan (Ambulante Pflege)) — Registry: vorlaeufig
+
+| Feld | Fall | Register | LT | PL | SV | MA | BR | KD | BT | DL | DP | AB | offen |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| touren | lesen (Sicht der Rolle) | ja | alles | alles | nichts | nichts | nichts | alles | nichts | alles | alles | nichts | R-1, R-3 |
+| touren | schreiben, Registry „geplant“ (echt) | ja | GESPEICHERT | abgewiesen | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | abgewiesen | abgewiesen | abgewiesen | R-1, R-3 |
+| touren | schreiben, Prüfmodus „vorlaeufig“ (nur Test) | ja | GESPEICHERT | abgewiesen | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | abgewiesen | abgewiesen | abgewiesen | R-1, R-3 |
+| tourenPlan | lesen (Sicht der Rolle) | ja | alles | alles | teilweise 2/3 | teilweise 1/3 | nichts | alles | nichts | alles | alles | nichts | R-1, R-3 |
+| tourenPlan | schreiben, Registry „geplant“ (echt) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | abgewiesen | abgewiesen | abgewiesen | R-1, R-3 |
+| tourenPlan | schreiben, Prüfmodus „vorlaeufig“ (nur Test) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | abgewiesen | abgewiesen | abgewiesen | R-1, R-3 |
+
+### lagerwellen (Lager- und Verladewellenplanung) — Registry: vorlaeufig
+
+| Feld | Fall | Register | LT | PL | SV | MA | BR | KD | BT | DL | DP | AB | offen |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| lagerbereiche | lesen (Sicht der Rolle) | ja | alles | alles | nichts | nichts | nichts | alles | nichts | alles | alles | nichts | R-1, R-3 |
+| lagerbereiche | schreiben, Registry „geplant“ (echt) | ja | GESPEICHERT | abgewiesen | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | abgewiesen | abgewiesen | R-1, R-3 |
+| lagerbereiche | schreiben, Prüfmodus „vorlaeufig“ (nur Test) | ja | GESPEICHERT | abgewiesen | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | abgewiesen | abgewiesen | R-1, R-3 |
+| wellenPlan | lesen (Sicht der Rolle) | ja | alles | alles | teilweise 2/3 | teilweise 1/3 | nichts | alles | nichts | alles | alles | nichts | R-1, R-3 |
+| wellenPlan | schreiben, Registry „geplant“ (echt) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | GESPEICHERT | abgewiesen | R-1, R-3 |
+| wellenPlan | schreiben, Prüfmodus „vorlaeufig“ (nur Test) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | GESPEICHERT | GESPEICHERT | abgewiesen | R-1, R-3 |
+
+### revierkontrolle (Revierkontrolle & Werkschutz) — Registry: vorlaeufig
+
+| Feld | Fall | Register | LT | PL | SV | MA | BR | KD | BT | DL | DP | AB | offen |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| reviere | lesen (Sicht der Rolle) | ja | alles | alles | nichts | nichts | nichts | alles | nichts | alles | alles | nichts | R-1, R-3 |
+| reviere | schreiben, Registry „geplant“ (echt) | ja | GESPEICHERT | abgewiesen | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | abgewiesen | abgewiesen | abgewiesen | R-1, R-3 |
+| reviere | schreiben, Prüfmodus „vorlaeufig“ (nur Test) | ja | GESPEICHERT | abgewiesen | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | abgewiesen | abgewiesen | abgewiesen | R-1, R-3 |
+| revierPlan | lesen (Sicht der Rolle) | ja | alles | alles | teilweise 2/3 | teilweise 1/3 | nichts | alles | nichts | alles | alles | nichts | R-1, R-3 |
+| revierPlan | schreiben, Registry „geplant“ (echt) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | abgewiesen | abgewiesen | abgewiesen | R-1, R-3 |
+| revierPlan | schreiben, Prüfmodus „vorlaeufig“ (nur Test) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | abgewiesen | abgewiesen | abgewiesen | R-1, R-3 |
+
+### wechselschicht (Komplexe Wechselschichtmodelle) — Registry: vorlaeufig
+
+| Feld | Fall | Register | LT | PL | SV | MA | BR | KD | BT | DL | DP | AB | offen |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| wechselgruppen | lesen (Sicht der Rolle) | ja | alles | alles | nichts | nichts | nichts | alles | nichts | alles | alles | nichts | R-1, R-3 |
+| wechselgruppen | schreiben, Registry „geplant“ (echt) | ja | GESPEICHERT | abgewiesen | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | abgewiesen | abgewiesen | abgewiesen | R-1, R-3 |
+| wechselgruppen | schreiben, Prüfmodus „vorlaeufig“ (nur Test) | ja | GESPEICHERT | abgewiesen | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | abgewiesen | abgewiesen | abgewiesen | R-1, R-3 |
+| wechselPlan | lesen (Sicht der Rolle) | ja | alles | alles | teilweise 2/3 | teilweise 1/3 | nichts | alles | nichts | alles | alles | nichts | R-1, R-3 |
+| wechselPlan | schreiben, Registry „geplant“ (echt) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | abgewiesen | abgewiesen | abgewiesen | R-1, R-3 |
+| wechselPlan | schreiben, Prüfmodus „vorlaeufig“ (nur Test) | ja | GESPEICHERT | GESPEICHERT | abgewiesen | wirkungslos | abgewiesen | GESPEICHERT | wirkungslos | abgewiesen | abgewiesen | abgewiesen | R-1, R-3 |
+
 <!-- MATRIX-SERVER:END -->
 
 ## 5 Oberflächen je Rolle (360, 390, 768 px, echte Stilregeln)
@@ -239,6 +283,10 @@ Kein Betriebsfeld und kein Schreibweg des Moduls (siehe Abschnitt „Module ohne
 | anlagen | F+A | F | F | F | F | F+A | nicht gezeigt | F+A | F | Anlagen |
 | maschinenqual | F+A | F | F | F | F | F+A | nicht gezeigt | F+A | F | Qualifikationen je Anlage |
 | kontimodelle | F+A | F | F | F | F | F+A | nicht gezeigt | F+A | F | Kontischicht-Assistent |
+| tourenplan | F+A | F | F | F | F | F+A | nicht gezeigt | F+A | F | Tourenplan (Ambulante Pflege) |
+| lagerwellen | F+A | F | F | F | F | F+A | nicht gezeigt | F+A | F | Lager- und Verladewellen |
+| revierkontrolle | F+A | F | nicht gezeigt | nicht gezeigt | F | F+A | nicht gezeigt | F+A | F | Revierkontrolle & Werkschutz |
+| wechselschicht | F+A | F | F | F | F | F+A | nicht gezeigt | F+A | F | Komplexe Wechselschichtmodelle |
 
 F = Oberfläche gerendert (benannte Region, kein Absturz bei 360, 390 und 768 px); A = Aktion „Ausschalten“ in der Modulzeile (org.edit); „nicht gezeigt“ = Region fehlt in der Sicht dieser Rolle (Befund B3, Betreiber: keine Moduleinstellungen in der Sicht). „eingehängt: nein“ heißt: In App.jsx erreicht die Rolle die Betriebsverwaltung nicht; gerendert wurde trotzdem (Gegenprobe: keine Daten- oder Gesundheitsleckage).
 <!-- MATRIX-UI:END -->

@@ -48,7 +48,7 @@ const opts = (extra = {}) => ({ auswerten: pruefeRegel, module: AKTIV, qualGuelt
 
 describe("Registry und Katalog", () => {
   it("Modul registriert, Sicherheit, „vorlaeufig“ (Live-Aktivierung), mit vorläufigen Regeln und den Datenfeldern", () => {
-    expect(modulVon("posten")).toMatchObject({ pakete: ["sicherheit"], status: "vorlaeufig", datenfelder: ["objekte", "postenPlan"],
+    expect(modulVon("posten")).toMatchObject({ pakete: ["sicherheit", "werk_objektschutz"], status: "vorlaeufig", datenfelder: ["objekte", "postenPlan"],
       regelIds: ["POSTEN-BESETZUNG-01", "POSTEN-QUAL-01"] });
     for (const id of ["POSTEN-BESETZUNG-01", "POSTEN-QUAL-01"])
       expect(REGELN_BRANCHEN.find((r) => r.id === id)).toMatchObject({ modul: "posten", pruefstatus: "provisional", hoechsteStufe: "hinweis" });
