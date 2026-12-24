@@ -8,6 +8,7 @@ import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiSteuerungLesen } from "../lib/ki-steuerung.mjs";
 import { governanceBlaetter } from "../lib/intelligence/governance.mjs";
+import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-server.mjs";
 import { RANGFOLGE } from "../lib/engine/planer.mjs";
 
 /* ==========================================================================
@@ -60,7 +61,18 @@ export async function governanceBehandeln(req, an = GOVERNANCE_AN) {
 
     const bz = await bremse("governance", kennungPerson(s));
     if (!bz.frei) return zuVielAntwort(bz.wartet);
-    return antwort(blaetter);
+    const kiAnbieterBereit = geminiBetriebsStatus(process.env).bereit;
+    const buchung = mandant && mandant.intelligenceBuchung && typeof mandant.intelligenceBuchung === "object"
+      ? mandant.intelligenceBuchung
+      : null;
+    const credits = buchung
+      ? geminiKundenCreditStand({
+        tarifId: buchung.tarif,
+        zusatzpakete: Number.isInteger(buchung.zusatzpakete) ? buchung.zusatzpakete : 0,
+        verbrauchCredits: Number.isFinite(buchung.verbrauchCredits) ? buchung.verbrauchCredits : 0,
+      })
+      : null;
+    return antwort({ ...blaetter, kiAnbieterBereit, ...(credits ? { credits } : {}) });
   } catch (e) {
     if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." }, 503);
     await protokoll("fehler", kennungPerson(null), "governance", "Fehler im Erklär- und Änderungsblatt").catch(() => {});

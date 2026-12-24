@@ -1,0 +1,111 @@
+/* ==========================================================================
+   BETREIBER: GOOGLE GEMINI API LAUFZEITSTATUS (BE-02 § 10, Crystal 1.5)
+
+   Reine Darstellung ohne Geheimnisse, Projekt-IDs oder personenbezogene Prompts.
+   Ausschließlich --v4-* Tokens, 0 Farb-Literale, 0 Inline-Stile.
+   ========================================================================== */
+
+import { Card, CardHead, Pill } from "../ui/bausteine.jsx";
+import "../crystal15/ki-gemini-status.css";
+
+const euro = (v) => (typeof v === "number" && Number.isFinite(v)
+  ? `${v.toFixed(2).replace(".", ",")} €`
+  : "—");
+
+export function KiGeminiStatusKarte({ uebersicht = null }) {
+  if (!uebersicht || typeof uebersicht !== "object" || !uebersicht.status) return null;
+  const st = uebersicht.status;
+  const fehlend = Array.isArray(st.fehlend) ? st.fehlend : [];
+  const funktionen = Array.isArray(uebersicht.funktionen19) ? uebersicht.funktionen19 : [];
+  const deckel = uebersicht.tarifDeckel && typeof uebersicht.tarifDeckel === "object"
+    ? Object.entries(uebersicht.tarifDeckel)
+    : [];
+  const auslastung = uebersicht.auslastung || {};
+  const modelle = st.modelle || {};
+
+  return (
+    <Card data-testid="ki-gemini-status-karte">
+      <CardHead
+        right={
+          <Pill size="sm" tone={st.bereit ? "ok" : "warn"}>
+            {st.bereit ? "Bereit" : "Fail-closed (aus)"}
+          </Pill>
+        }
+      >
+        Google Gemini API (BE-02)
+      </CardHead>
+
+      <div className="c15-gem-raster">
+        <div className="c15-gem-kachel">
+          <span className="c15-gem-label">Protokoll</span>
+          <span className="c15-gem-wert">{st.protokoll || "—"}</span>
+        </div>
+        <div className="c15-gem-kachel">
+          <span className="c15-gem-label">Datenresidenz</span>
+          <span className="c15-gem-wert">
+            {st.euDatenresidenz ? `EU (${st.region})` : st.region || "global"}
+          </span>
+        </div>
+        <div className="c15-gem-kachel">
+          <span className="c15-gem-label">Funktionen (BE-02)</span>
+          <span className="c15-gem-wert">{funktionen.length} / 19</span>
+        </div>
+        <div className="c15-gem-kachel">
+          <span className="c15-gem-label">Aufrufe gesamt</span>
+          <span className="c15-gem-wert">{auslastung.aufrufeGesamt ?? 0}</span>
+        </div>
+      </div>
+
+      {uebersicht.euHinweis && <div className="c15-gem-hinweis">{uebersicht.euHinweis}</div>}
+
+      {fehlend.length > 0 && (
+        <div className="c15-gem-warn" role="note">
+          <strong>Aktivierungs-Voraussetzungen offen:</strong> {fehlend.join(", ")}
+        </div>
+      )}
+
+      <ul className="c15-gem-liste" aria-label="Gemini-Modellstufen">
+        <li className="c15-gem-zeile">
+          <span>Stufe 1 (schnell)</span>
+          <strong>{modelle.stufe1 || "—"}</strong>
+        </li>
+        <li className="c15-gem-zeile">
+          <span>Stufe 2 (Standard)</span>
+          <strong>{modelle.stufe2 || "—"}</strong>
+        </li>
+        <li className="c15-gem-zeile">
+          <span>Stufe 3 (komplex)</span>
+          <strong>{modelle.stufe3 || "—"}</strong>
+        </li>
+      </ul>
+
+      {deckel.length > 0 && (
+        <details className="c15-gem-details">
+          <summary className="c15-gem-summary">§-2-Tarifdeckel &amp; API-Budgets</summary>
+          <ul className="c15-gem-liste">
+            {deckel.map(([id, t]) => (
+              <li key={id} className="c15-gem-zeile">
+                <span>{id} ({t.credits} Credits)</span>
+                <strong>{euro(t.preisNettoEuro)} / Budget {euro(t.apiBudgetEuro)}</strong>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {funktionen.length > 0 && (
+        <details className="c15-gem-details">
+          <summary className="c15-gem-summary">Zugeordnete Funktionen ({funktionen.length})</summary>
+          <ul className="c15-gem-liste">
+            {funktionen.map((f) => (
+              <li key={f.id} className="c15-gem-zeile">
+                <span>{f.id} · {f.code} {f.titel}</span>
+                <span>Stufe {f.stufe} ({f.modell})</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </Card>
+  );
+}
