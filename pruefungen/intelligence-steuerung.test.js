@@ -103,14 +103,15 @@ describe("intelligenceErlaubt: fail closed", () => {
     expect(intelligenceErlaubt(b, "F3", "leitung", null)).toBe(false);
     expect(intelligenceEntscheidung(b, "F3", "leitung").code).toBe("KI_AUS");
   });
-  it("jede Funktion einzeln: nur die eingeschaltete; unbekannte, F7B, __proto__ nie; F7A bleibt gesperrt", () => {
+  it("jede Funktion einzeln: nur die eingeschaltete; unbekannte, F7B, __proto__ nie; F7A ist einschaltbar (Sperre aufgehoben)", () => {
     const b = bereit().mandanten[0];
     expect(intelligenceErlaubt(b, "F15", "leitung", AN)).toBe(true);
     expect(intelligenceErlaubt(b, "F6", "leitung", AN)).toBe(false);
     for (const f of ["F7B", "F99", "__proto__", "toString", "f3", ""]) expect(intelligenceErlaubt(b, f, "leitung", AN), f).toBe(false);
     expect(intelligenceEntscheidung(b, "F7B", "leitung", AN).code).toBe("KI_FUNKTION");
     const r = schreibe("leitung", setze({ funktionen: { F7A: { an: true } } }), bestand(betrieb()));
-    expect(r.abgewiesen).toBe(true);
+    expect(r.abgewiesen).toBeFalsy();
+    expect(r.m.einstellungen.kiSteuerung.funktionen.F7A.an).toBe(true);
   });
   it("kaputte gespeicherte Werte heißen aus (Hauptschalter, Funktion, Frage) — nie an", () => {
     const gut = bereit().mandanten[0];

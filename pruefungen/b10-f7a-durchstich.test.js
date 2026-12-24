@@ -393,9 +393,9 @@ describe("5. Gemeinsamer Durchstich altplanZeilenAusTabelle -> altplanVorschau +
     expect(JSON.stringify(m)).not.toMatch(/Miriam|Brandt|Anna|Albrecht|Berta|Bunt|04\.11|05\.11|06\.11/i);
   });
 
-  it("behält alle Hart-Sperren unverändert aktiv", () => {
+  it("hält den externen Weg zu (KI_PORT_AUS); die Funktionssperre ist durch die Maskierungspflicht ersetzt", () => {
     expect(KI_PORT_AUS.status()).toEqual({ aktiv: false, grund: "schalter" });
-    expect(FREISCHALTUNG_GESPERRT.F7A).toBeTruthy();
-    expect(KI_GESPERRT.F7A).toBeTruthy();
+    expect(FREISCHALTUNG_GESPERRT.F7A).toBeUndefined();
+    expect(KI_GESPERRT.F7A).toBeUndefined();
   });
 });

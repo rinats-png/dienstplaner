@@ -1,6 +1,6 @@
 /* ==========================================================================
    INTELLIGENCE — F7A: SERVERSEITIGE TABELLEN-MASKIERUNG VOR DER LECK-PRÜFUNG
-   (FB4-02 technische Vorarbeit; kein Entsperren von F7A / KI_PORT_AUS!)
+   (FB4-02; die Voraussetzung der früheren Entwicklungssperre FREISCHALTUNG_GESPERRT.F7A ist mit diesem Modul erfüllt)
 
    Zweck:
    Bereitet eine fremde Altplan-Tabelle (Liste oder Monatsmatrix) serverseitig
@@ -21,10 +21,16 @@
      5  Jede Spalte, das Gesamtpaket und der gekapselte Fremdtextblock laufen
         durch leckPruefen (fail closed).
 
+   6  f7aPaketPruefen: strenge Gegenprobe des maskierten Pakets. Der Faktenpaket-Bildner (faktenpaket.mjs)
+      lässt für F7A NUR noch Fremdtext zu, der diese Prüfung besteht — nie rohe Zellen, nie freie Überschriften.
+
    WICHTIG:
    - Kein Netz, kein Gateway, keine Umgebungsvariable, kein Dateizugriff.
-   - Hebt FREISCHALTUNG_GESPERRT.F7A, KI_GESPERRT.F7A oder KI_PORT_AUS NICHT auf
-     (produktive Freigabe bleibt bis E-25/E-26/BE-02 hart gesperrt).
+   - Die frühere Sperre FREISCHALTUNG_GESPERRT.F7A ist aufgehoben, weil dieser Maskierungsweg nun existiert und
+     erzwungen wird. Externe, bezahlte Modellaufrufe bleiben davon unberührt: ohne apiBudget (Gate WP-I18) und
+     ohne Freigabevermerk E-25/E-26 gibt es keinen Anbieteraufruf (KI_PORT_AUS, Live-Adapter fail closed).
+   - `freischaltungGesperrt` in den Ergebnissen bleibt als festes Feld der Antwortform erhalten (immer true =
+     „externer Weg nicht freigeschaltet“); der lokale Weg braucht es nicht.
    ========================================================================== */
 import { zellText, datumAusZelle, kopfNormalisieren } from "../../import/personen.mjs";
 import { ALTPLAN_SYN } from "./altplan-tabelle.mjs";
@@ -61,6 +67,61 @@ const TEXTE = Object.freeze({
   KI_GROESSE: "Die maskierte Tabellenbeschreibung ist zu groß und wird nicht weitergegeben.",
 });
 const nein = (code) => Object.freeze({ ok: false, code, text: TEXTE[code], maskiert: false, freischaltungGesperrt: true });
+
+/* Gegenprobe (f7aPaketPruefen): erlaubte Überschriften und Form-Alphabet der Proben. */
+const ERLAUBTE_FELDNAMEN = new Set([...SYN_ZU_FELD.keys()].map(kanonisch));
+const PLATZHALTER_MUSTER = /^Spalte ([1-9]\d{0,2})$/;
+const TAGESSPALTE_MUSTER = /^Tag ([1-9]\d{0,2})$/;
+const PROBE_MUSTER = /^[Aa9 .,:;\-/()#+%?]{1,24}$/;
+const PAKET_SCHLUESSEL = ["aufbau", "funktion", "schemaVersion", "spalten"];
+const SPALTEN_SCHLUESSEL = ["art", "index", "personenSpalte", "proben", "ueberschrift"];
+const gleicheSchluessel = (o, erlaubt, pflicht) => {
+  const k = Object.keys(o).sort();
+  return k.every((x) => erlaubt.includes(x)) && pflicht.every((x) => k.includes(x));
+};
+
+/**
+ * Strenge Gegenprobe: Ist `text` GENAU ein von altplanTabelleMaskieren erzeugtes, maskiertes Paket?
+ * Prüft Form, Schlüssel, Überschriften (nur kanonische Feldnamen, „Tag N“, „Spalte N“), Proben (nur Formmaske) und
+ * dass Personenspalten keine Proben tragen. Alles andere (rohe Zellen, freie Überschriften, Zusatzfelder) → false.
+ * @param {unknown} text
+ * @returns {boolean}
+ */
+export function f7aPaketPruefen(text) {
+  try {
+    if (typeof text !== "string" || text.length < 2 || text.length > F7A_MASKIERUNG_GRENZEN.paketBytes) return false;
+    const p = JSON.parse(text);
+    if (!p || typeof p !== "object" || Array.isArray(p) || !gleicheSchluessel(p, PAKET_SCHLUESSEL, PAKET_SCHLUESSEL)) return false;
+    if (p.schemaVersion !== F7A_MASKIERUNG_VERSION || p.funktion !== "F7A") return false;
+    if (!["liste", "matrix", "unbekannt"].includes(p.aufbau)) return false;
+    if (!Array.isArray(p.spalten) || p.spalten.length < 1 || p.spalten.length > F7A_MASKIERUNG_GRENZEN.spalten) return false;
+    let letzter = -1;
+    for (const s of p.spalten) {
+      if (!s || typeof s !== "object" || Array.isArray(s) || !gleicheSchluessel(s, SPALTEN_SCHLUESSEL, ["art", "index", "personenSpalte", "ueberschrift"])) return false;
+      if (!Number.isInteger(s.index) || s.index <= letzter || s.index >= F7A_MASKIERUNG_GRENZEN.spalten) return false;
+      letzter = s.index;
+      if (typeof s.personenSpalte !== "boolean" || typeof s.ueberschrift !== "string") return false;
+      if (s.art === "platzhalter") {
+        const m = PLATZHALTER_MUSTER.exec(s.ueberschrift);
+        if (!m || Number(m[1]) !== s.index + 1 || s.personenSpalte) return false;
+      } else if (s.art === "tagesspalte") {
+        if (!TAGESSPALTE_MUSTER.test(s.ueberschrift) || s.personenSpalte || p.aufbau !== "matrix") return false;
+      } else if (s.art === "feldname") {
+        if (!ERLAUBTE_FELDNAMEN.has(s.ueberschrift) || p.aufbau === "unbekannt") return false;
+        const feld = SYN_ZU_FELD.get(s.ueberschrift.charAt(0).toLowerCase() + s.ueberschrift.slice(1));
+        if (s.personenSpalte !== PERSONENFELDER.includes(feld)) return false;
+      } else return false;
+      if (s.proben !== undefined) {
+        if (!Array.isArray(s.proben) || s.proben.length > F7A_MASKIERUNG_GRENZEN.proben) return false;
+        if (s.personenSpalte || s.art === "platzhalter") { if (s.proben.length) return false; }
+        if (!s.proben.every((x) => typeof x === "string" && PROBE_MUSTER.test(x))) return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Reduziert einen Zellwert auf seine reine FORM (Gross -> A, Klein -> a,

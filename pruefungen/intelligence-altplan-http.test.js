@@ -152,8 +152,8 @@ describe("WP-I19: Altplan-Vorschau über HTTP", () => {
     const { FREISCHALTUNG_GESPERRT } = await import("../server/lib/intelligence/positivliste.mjs");
     const { KI_GESPERRT } = await import("../server/lib/ki-steuerung.mjs");
     const { KI_PORT_AUS } = await import("../server/lib/import/ki-schnittstelle.mjs");
-    expect(FREISCHALTUNG_GESPERRT.F7A).toBeTruthy();
-    expect(KI_GESPERRT.F7A).toBeTruthy();
+    expect(FREISCHALTUNG_GESPERRT.F7A).toBeUndefined();   // ersetzt durch Maskierungspflicht (FREMDTEXT_NUR_MASKIERT)
+    expect(KI_GESPERRT.F7A).toBeUndefined();
     expect(KI_PORT_AUS.status()).toEqual({ aktiv: false, grund: "schalter" });
 
     const bLuecke = betrieb("m-luecke", "30000");

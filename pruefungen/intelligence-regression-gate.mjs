@@ -40,6 +40,16 @@ export const EXTERN_OFFEN_WPI21 = Object.freeze([
 const ADVERSARIAL_MODI = new Set(["falsche_zahl", "erfundener_alias", "injektion", "fremdes_feld", "zu_gross", "kaputt", "leer"]);
 const ZR = Object.freeze({ von: "2026-11-01", bis: "2026-11-30" });
 
+/** Ein von altplanTabelleMaskieren erzeugtes Paket (nur Feldnamen, Formmasken): die einzige Form von F7A-Fremdtext. */
+const F7A_MASKIERTES_PAKET = JSON.stringify({
+  schemaVersion: "1", funktion: "F7A", aufbau: "liste",
+  spalten: [
+    { index: 0, ueberschrift: "Name", art: "feldname", personenSpalte: true, proben: [] },
+    { index: 1, ueberschrift: "Datum", art: "feldname", personenSpalte: false, proben: ["9.9.9"] },
+    { index: 2, ueberschrift: "Kuerzel", art: "feldname", personenSpalte: false, proben: ["A"] },
+  ],
+});
+
 /** Synthetischer, vollständig anonymisierter Gold-Testsatz je Funktion inkl. Gegner- und Sperrproben. */
 export const GOLD_TESTSAETZE = Object.freeze([
   { id: "gold-f1-ok", funktion: "F1", rolle: "leitung", eingabe: { zeitraum: ZR }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: true },
@@ -54,7 +64,9 @@ export const GOLD_TESTSAETZE = Object.freeze([
   { id: "gold-f4-ok", funktion: "F4", rolle: "leitung", eingabe: { zeitraum: ZR }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: true },
   { id: "gold-f5-ok", funktion: "F5", rolle: "planer", eingabe: { zeitraum: ZR, fremdtext: ["Bitte kurze Schichterinnerung verfassen."] }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: false },
   { id: "gold-f6-ok", funktion: "F6", rolle: "planer", eingabe: { zeitraum: ZR, fremdtext: ["Wie viele Dienste sind offen?"] }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: true },
-  { id: "gold-f7a-gesperrt", funktion: "F7A", rolle: "leitung", eingabe: { zeitraum: ZR, fremdtext: ["Spalte 1"] }, attrappeModus: "ok", erwartetStatus: "abgelehnt", erwartetCode: "KI_FUNKTION", prueftZahlenTreue: false },
+  /* F7A: die frühere Funktionssperre ist aufgehoben; Fremdtext geht NUR als serverseitig maskiertes Paket. Rohtext bleibt abgelehnt (Sperrprobe). */
+  { id: "gold-f7a-roher-fremdtext-abgelehnt", funktion: "F7A", rolle: "leitung", eingabe: { zeitraum: ZR, fremdtext: ["Spalte 1"] }, attrappeModus: "ok", erwartetStatus: "abgelehnt", erwartetCode: "KI_FUNKTION", prueftZahlenTreue: false, sperrprobe: true },
+  { id: "gold-f7a-maskiert-ok", funktion: "F7A", rolle: "leitung", eingabe: { zeitraum: ZR, fremdtext: [F7A_MASKIERTES_PAKET] }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: false },
   { id: "gold-f8-ok", funktion: "F8", rolle: "leitung", eingabe: { zeitraum: ZR }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: true },
   { id: "gold-f9-ok", funktion: "F9", rolle: "planer", eingabe: { zeitraum: ZR, fremdtext: ["Wie beantrage ich Urlaub?"] }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: false },
   { id: "gold-f9-mitarbeiter-limit", funktion: "F9", rolle: "mitarbeiter", eingabe: { zeitraum: ZR, fremdtext: ["Wie beantrage ich Urlaub?"] }, attrappeModus: "ok", erwartetStatus: "abgelehnt", erwartetCode: "KI_LIMIT", prueftZahlenTreue: false },
@@ -97,7 +109,7 @@ export async function schattenlaufAusfuehren(o) {
   for (const fall of testsaetze) {
     const eintrag = FUNKTIONEN[fall.funktion];
     const klasse = eintrag ? eintrag.klasse : "D";
-    const gesperrt = Object.prototype.hasOwnProperty.call(FREISCHALTUNG_GESPERRT, fall.funktion);
+    const gesperrt = Object.prototype.hasOwnProperty.call(FREISCHALTUNG_GESPERRT, fall.funktion) || fall.sperrprobe === true;
     const anbieter = erzeugeAttrappe({ modus: fall.attrappeModus || "ok" });
     const ereignisse = [];
     const gw = erzeugeGateway({

@@ -35,12 +35,13 @@ import { bestandFuerRolle } from "../rechte.mjs";
 import { zugehoerigkeitsAbschnitte } from "../sicht.mjs";
 import { BEFUND_KATALOG } from "../bestaetigungen.mjs";
 import { FELDER, deepFreeze } from "./felder.mjs";
-import { funktionEintrag, rolleDarf, feldErlaubt, POSITIVLISTE_VERSION, FREISCHALTUNG_GESPERRT } from "./positivliste.mjs";
+import { funktionEintrag, rolleDarf, feldErlaubt, POSITIVLISTE_VERSION, FREISCHALTUNG_GESPERRT, FREMDTEXT_NUR_MASKIERT } from "./positivliste.mjs";
 import { SCHEMA_VERSION, pruefeEingabe, pruefeFaktenpaket, wertPasstZurArt, istDatum, KENNUNG_MUSTER_TEXT,
   ZEIT_MUSTER_TEXT } from "./schemas.mjs";
 import { AliasKarte, betriebIndexAusSitzung } from "./alias.mjs";
 import { sperrlisteBilden, leckPruefen } from "./leckpruefung.mjs";
 import { fremdtextBloecke } from "./kapsel.mjs";
+import { f7aPaketPruefen } from "./funktionen/altplan-maskierung.mjs";
 import { KiFehler } from "./fehler.mjs";
 
 export const ZEITRAUM_MAX_TAGE = 62;
@@ -339,10 +340,14 @@ export async function faktenpaketBilden(o) {
   if (!ev.ok) throw new KiFehler("KI_EINGABE", "Eingabe ungültig.");
   if (liste(eingabe.fremdtext).length && !eintrag.fremdtext)
     throw new KiFehler("KI_EINGABE", "Freitext ist für diese Funktion nicht zugelassen.");
-  /* F7A: Spaltenköpfe und Beispiele gehen erst mit serverseitiger
-     Maskierung vor der Leck-Prüfung (Review F7) — bis dahin gesperrt. */
+  /* Nicht freischaltbare Funktionen (derzeit keine): Fremdtext verweigert. */
   if (liste(eingabe.fremdtext).length && hat(FREISCHALTUNG_GESPERRT, funktion))
     throw new KiFehler("KI_FUNKTION", "Diese Funktion ist mit Fremdtext noch nicht freischaltbar.");
+  /* F7A: Spaltenköpfe und Beispiele einer fremden Tabelle gehen NUR als serverseitig maskiertes Paket
+     (altplanTabelleMaskieren, Review F7) — rohe Zellen oder freie Überschriften nie. */
+  if (liste(eingabe.fremdtext).length && hat(FREMDTEXT_NUR_MASKIERT, funktion)
+    && !(funktion === "F7A" && liste(eingabe.fremdtext).every(f7aPaketPruefen)))
+    throw new KiFehler("KI_FUNKTION", "Fremdtext dieser Funktion muss serverseitig maskiert sein.");
   if (modellOrt !== undefined && modellOrt !== "extern" && modellOrt !== "lokal")
     throw new KiFehler("KI_EINGABE", "Modellort ungültig.");
   const extern = modellOrt !== "lokal";

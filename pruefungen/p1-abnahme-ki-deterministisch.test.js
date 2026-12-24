@@ -988,9 +988,9 @@ describe("W-OP-74 Phase-1 Echtserver- & UI-Integration: 54-F3, 54-F8, 54-F12, 54
   it("6. 55-F7A (Altplan-Vorschau): Echtserver-Roundtrip, Maskierung, harte Sperren unverändert geschlossen, Rollen/Mandanten & UI", async () => {
     const { basis, tokens, mandantA } = srvA;
 
-    // Harte Sperren bleiben unverändert strikt geschlossen
-    expect(FREISCHALTUNG_GESPERRT.F7A).toBeTruthy();
-    expect(KI_GESPERRT.F7A).toBeTruthy();
+    // Externer Weg bleibt strikt geschlossen (KI_PORT_AUS unten); die Funktionssperre F7A ist durch die Maskierungspflicht ersetzt
+    expect(FREISCHALTUNG_GESPERRT.F7A).toBeUndefined();
+    expect(KI_GESPERRT.F7A).toBeUndefined();
     const sperrliste = sperrlisteBilden(mandantA, { raum: RAUM_A });
     expect(await kiVorschlagEinholen({
       port: KI_PORT_AUS,
@@ -1009,7 +1009,8 @@ describe("W-OP-74 Phase-1 Echtserver- & UI-Integration: 54-F3, 54-F8, 54-F12, 54
       versionen: VERSIONEN,
     })).rejects.toMatchObject({ code: "KI_FUNKTION" });
 
-    // Auch über PUT /api/bestand darf die Leitung F7A in kiSteuerung.funktionen nicht einschalten
+    // Über PUT /api/bestand darf die Leitung F7A nun für den lokal maskierten Weg aktivieren;
+    // unmaskierter Fremdtext (oben: KI_FUNKTION) und externe Anbieteraufrufe (apiBudget=null) bleiben strikt gesperrt.
     const lad = await bestandLaden(basis, tokens.lt, MANDANT_A);
     const f7aAkt = await bestandSpeichern(
       basis,
@@ -1026,9 +1027,9 @@ describe("W-OP-74 Phase-1 Echtserver- & UI-Integration: 54-F3, 54-F8, 54-F12, 54
       })),
       lad.etag,
     );
-    expect([400, 403, 422]).toContain(f7aAkt.status);
+    expect(f7aAkt.status).toBe(200);
     const nachF7a = await bestandLaden(basis, tokens.lt, MANDANT_A);
-    expect(nachF7a.mandant.einstellungen.kiSteuerung.funktionen.F7A).toBeUndefined();
+    expect(nachF7a.mandant.einstellungen.kiSteuerung.funktionen.F7A?.an).toBe(true);
 
     // Serverseitige Tabellen-Maskierung (altplan-maskierung.mjs)
     const rohTabelle = deepFreeze([
