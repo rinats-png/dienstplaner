@@ -330,6 +330,7 @@ Schalter gelten nur bei genau `true`. Ausnahmen lesen eine andere Werteform. Die
 | `CENTRIC_ZUSTELL_TAKT` | an | aus (Vorgabe an; nur aus schaltet ab) |
 | `CENTRIC_PLANER_AUTO_SCHEDULER` | an | aus (Vorgabe an; nur aus schaltet ab) |
 | `CENTRIC_ZUGANG_ZWEITE_LEITUNG` | an | aus (Vorgabe an; nur aus schaltet ab) |
+| `CENTRIC_KI_ANBIETER_LIVE` | nur genau ja aktiviert externen Live-KI-Anbieter (Vorgabe aus) |
 | `CENTRIC_KI_BR_PAUSE` | an | aus (Vorgabe an; nur aus schaltet ab) |
 | `CENTRIC_GUTACHTEN_AN` | an | aus (Vorgabe an; nur aus schaltet ab) |
 | `CENTRIC_KORREKTUR_KLAERUNGSFRIST` | an | aus (Vorgabe an; nur aus schaltet ab) |

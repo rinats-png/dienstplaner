@@ -45,6 +45,7 @@ export const NICHT_BOOLESCHE_SCHALTER = Object.freeze({
   CENTRIC_PROBECONTAINER: "genau ja (sonst aus)",
   CENTRIC_ZUSTELL_SPERREN_AUFHEBEN: "ja (getrimmt, Kleinschreibung; sonst aus)",
   CENTRIC_KETTE_AUS: "genau 1 schaltet die Kette ab (sonst an)",
+  CENTRIC_KI_ANBIETER_LIVE: "nur genau ja aktiviert externen Live-KI-Anbieter (Vorgabe aus)",
   CENTRIC_ZEITMODELL: "genau 2 (ohne Leerzeichen; sonst Zeitmodell 1, Vorgabe aus)",
   CENTRIC_AUFRAEUMEN: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_BESTAND_FENSTER: "an | aus (Vorgabe an; nur aus schaltet ab)",

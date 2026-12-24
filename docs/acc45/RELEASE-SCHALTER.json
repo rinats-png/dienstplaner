@@ -543,38 +543,31 @@
     },
     "CENTRIC_GEMINI_ENDPUNKT": {
       "klasse": "konfiguration",
-      "werteform": "vertex_gemini (EU-Standard) | gemini_generate",
-      "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 Google Gemini API)"
+      "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 Google Gemini API: vertex_gemini [EU-Standard] | gemini_generate)"
     },
     "CENTRIC_GEMINI_BASIS_URL": {
       "klasse": "konfiguration",
-      "werteform": "optionale HTTPS-Basis-URL für Gemini/Vertex AI",
-      "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 Google Gemini API)"
+      "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 Google Gemini API: optionale HTTPS-Basis-URL für Gemini/Vertex AI)"
     },
     "CENTRIC_GEMINI_PROJEKT": {
       "klasse": "konfiguration",
-      "werteform": "Google-Cloud-Projektkennung für Vertex AI",
-      "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 Google Gemini API)"
+      "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 Google Gemini API: Google-Cloud-Projektkennung für Vertex AI)"
     },
     "CENTRIC_GEMINI_REGION": {
       "klasse": "konfiguration",
-      "werteform": "Vertex-AI-Region (Standard europe-west3)",
-      "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 Google Gemini API)"
+      "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 Google Gemini API: Vertex-AI-Region, Standard europe-west3)"
     },
     "CENTRIC_KI_AVV_DATUM": {
       "klasse": "konfiguration",
-      "werteform": "JJJJ-MM-TT (Annahmedatum Google Cloud CDPA/AVV)",
-      "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 Google Gemini API)"
+      "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 Google Gemini API: JJJJ-MM-TT Annahmedatum Google Cloud CDPA/AVV)"
     },
     "CENTRIC_KI_MONATSBUDGET_GESAMT": {
       "klasse": "konfiguration",
-      "werteform": "Plattform-Monatsbudget-Obergrenze in EUR",
-      "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 Google Gemini API)"
+      "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 Google Gemini API: Plattform-Monatsbudget-Obergrenze in EUR)"
     },
     "CENTRIC_KI_EUR_JE_USD": {
       "klasse": "konfiguration",
-      "werteform": "konservativer Wechselkurs EUR/USD (Standard 1.0)",
-      "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 Google Gemini API)"
+      "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 Google Gemini API: konservativer Wechselkurs EUR/USD, Standard 1.0)"
     },
     "CENTRIC_PUSH_ANMELDUNG_SPERRE": {
       "klasse": "standard-an",
