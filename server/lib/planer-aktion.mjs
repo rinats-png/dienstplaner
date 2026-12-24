@@ -290,6 +290,8 @@ export { schreiben as planerSchreiben, mitProtokoll as planerProtokoll, mitAende
 
 /* ------------------------------ Erfüllungsbericht (WP-I8) ------------------------------ */
 /** Die festen Kennungen, wenn es keinen Bericht gibt (die Oberfläche setzt den Text; nie ein Fehlertext des Kerns). */
+/** Erlaubte Schlüssel der Varianten neben dem Vorschlag selbst (Plan 7.4; planer.mjs VARIANTEN_SCHLUESSEL). */
+const VARIANTEN_ERLAUBT = Object.freeze(["wunschnah", "stabil"]);
 export const BERICHT_FEHLER = Object.freeze(["aufwand", "ergebnis_passt_nicht", "fehler", "bericht_ungueltig"]);
 
 /* Schema der Antwort: Typ JE SCHLÜSSEL (nicht nur Schlüsselliste). Zählwerte sind ganze Zahlen ≥ 0, nie Listen (der Kern hält Personen-Kennungen als Listen
@@ -407,8 +409,10 @@ export async function vorschlagErzeugen({ store, sitzung, rumpf, jetzt }) {
   const kontext = kontextAus(sitzung, jetzt);
   if (!planerAktionErlaubt(sitzung)) return nein("keine-berechtigung");
   if (!kontext.freigabe) return nein("planer-nicht-freigegeben");
-  if (!rumpfNur(rumpf, ["ym"])) return nein("anfrage-ungueltig");
+  if (!rumpfNur(rumpf, ["ym", "varianten"])) return nein("anfrage-ungueltig");
   if (typeof rumpf.ym !== "string" || !MONAT.test(rumpf.ym)) return nein("monat-ungueltig");
+  /* 54-F13: Variantenvergleich nur auf ausdrückliche Anfrage (ausdrücklich true oder false); es kostet zwei weitere Planläufe im Faden. */
+  if (rumpf.varianten !== undefined && typeof rumpf.varianten !== "boolean") return nein("anfrage-ungueltig");
   const ym = rumpf.ym;
   const heute = betriebstag(jetzt);
   if (ym < heute.slice(0, 7)) return nein("vergangen");
@@ -421,7 +425,7 @@ export async function vorschlagErzeugen({ store, sitzung, rumpf, jetzt }) {
   const st = auftragStarten({ art: "vorschlag", besitz: v.besitz, m: v.m, ym, heute, basis: v.basis,
     /* sollOrientiert (planer.mjs, Kopf): Höchstzahl je Person nach dem Monatssoll statt pauschal — der Vorschlag füllt auch einen Monat ohne
        Schichtfolge und schont Teilzeit; jede Einteilung besteht dieselbe Einsatzprüfung wie bisher. */
-    optionen: { freigabe: kontext.freigabe, sollOrientiert: true, ...(berichtWunschAn() ? { berichtWunsch: true } : {}) },   // CENTRIC_BERICHT_WUNSCH: der Faden liest keine Schalter
+    optionen: { freigabe: kontext.freigabe, sollOrientiert: true, ...(rumpf.varianten === true ? { alternativen: true } : {}), ...(berichtWunschAn() ? { berichtWunsch: true } : {}) },   // CENTRIC_BERICHT_WUNSCH: der Faden liest keine Schalter
     abschluss: (erg) => vorschlagAbschliessen({ store, sitzung: s, ym, heute, jetzt, basis: v.basis, entwurf: v.entwurf, nachtraege: v.nachtraege,
       startBesitz: v.besitz, ergebnis: erg }) });
   if (!st.ok) return nein(st.code, st.grund ? { grund: st.grund } : {});
@@ -493,11 +497,12 @@ async function vorschlagAbschliessen({ store, sitzung, ym, heute, jetzt, basis, 
   const { m, besitz, ersetzt, weg, bleibt, imRaum, G, jetztMs } = v;
   const r = istObjekt(ergebnis) ? ergebnis.planer : null;
   return fertig(vorschlagEintragen({ m, ym, heute, jetztMs, besitz, basis, entwurf, nachtraege, ersetzt, weg, bleibt, imRaum, G, r,
-    bericht: () => { if (ergebnis.berichtFehler === true) throw new Error("bericht"); return ergebnis.bericht; } }));
+    bericht: () => { if (ergebnis.berichtFehler === true) throw new Error("bericht"); return ergebnis.bericht; },
+    varianten: istObjekt(ergebnis) && Array.isArray(ergebnis.varianten) ? ergebnis.varianten : null }));
 }
 
 /** Der bisherige Datensatz zu einem gerechneten Vorschlag (synchron, ohne await: kein Wettlauf zwischen Prüfung der Grenzen und Eintragen). */
-function vorschlagEintragen({ m, ym, jetztMs, heute, besitz, basis, entwurf = null, nachtraege = null, ersetzt, weg, bleibt, imRaum, G, r, bericht: berichtAusFaden }) {
+function vorschlagEintragen({ m, ym, jetztMs, heute, besitz, basis, entwurf = null, nachtraege = null, ersetzt, weg, bleibt, imRaum, G, r, bericht: berichtAusFaden, varianten = null }) {
   if (!r || r.status !== "ok") {
     const st = r && r.status;
     if (st === "pausiert") return nein("planer-pausiert");
@@ -530,17 +535,24 @@ function vorschlagEintragen({ m, ym, jetztMs, heute, besitz, basis, entwurf = nu
   /* F13 (WP-I34): Erklärtext nur bei Konstante UND freigegebener Funktion des Betriebs; sonst fehlt das Feld ganz. */
   const erklaert = (PLANERTEXT_AN === true || haken().erklaerung === true) && !kiNotschalterGreift(besitz.raum, besitz.mandantId)
     && kiBetriebsEntscheidung(m.einstellungen, "F13") === "OK" ? { erklaerung: vorschlagText(bericht) } : {};
+  /* 54-F13 Variantenvergleich (nur auf Anfrage): je Variante der Bericht gegen dasselbe Schema, nur Kennung der Variante und Zählwerte. Die Varianten
+     werden nicht gehalten und nicht übernommen (nur der Vorschlag selbst); ein fehlender Bericht verwirft weder sie noch den Vorschlag. */
+  const variantenAntwort = Array.isArray(varianten)
+    ? { varianten: varianten.filter((v) => istObjekt(v) && VARIANTEN_ERLAUBT.includes(v.schluessel)).slice(0, VARIANTEN_ERLAUBT.length).map((v) => {
+      const e = mitTagesdatum(heute, () => berichtFuerAntwort(m, r, haken().bericht || (() => { if (v.berichtFehler === true) throw new Error("bericht"); return v.bericht; })));
+      return { schluessel: v.schluessel, bericht: e.bericht, berichtGrund: e.berichtGrund };
+    }) } : {};
   if (ersetzt) VORSCHLAEGE.delete(ersetzt.id);
   if (gesetzt.length) for (const v of weg) VORSCHLAEGE.delete(v.id);   // nur wenn wirklich ein neuer Vorschlag eingetragen wird
   if (!gesetzt.length) return { status: 200, ausgang: "erfolg", spur: "Planvorschlag erzeugt: 0 Einteilungen",
-    daten: { ok: true, vorschlag: null, ym, modus: r.modus, eintraege: [], offen: offenAnzahl, bericht, berichtGrund, ...abschnittsAngaben, ...erklaert } };
+    daten: { ok: true, vorschlag: null, ym, modus: r.modus, eintraege: [], offen: offenAnzahl, bericht, berichtGrund, ...variantenAntwort, ...abschnittsAngaben, ...erklaert } };
   const id = `pv-${randomBytes(16).toString("hex")}`;
   const gueltigBisMs = jetztMs + VORSCHLAG_FRIST.hoechstMs;
   VORSCHLAEGE.set(id, { id, besitz, ym, angelegt: jetztMs, gueltigBisMs, zustand: "offen", laeuft: false, entwurf, nachtraege,
     vorschlag: Object.freeze({ status: "ok", ym, gesetzt: Object.freeze(gesetzt), basis, ...(tageszuordnungen.length ? { tageszuordnungen: Object.freeze(tageszuordnungen) } : {}) }) });
   return { status: 201, ausgang: "erfolg", spur: `Planvorschlag erzeugt: ${gesetzt.length} Einteilungen`,
     daten: { ok: true, vorschlag: id, ym, modus: r.modus, gueltigBis: new Date(gueltigBisMs).toISOString(),
-      eintraege: gesetzt.map((g, index) => ({ index, personId: g.personId, datum: g.datum, dienstId: g.dienstId, art: g.art, ...mitEinheit(g) })), offen: offenAnzahl, bericht, berichtGrund, ...abschnittsAngaben, ...erklaert } };
+      eintraege: gesetzt.map((g, index) => ({ index, personId: g.personId, datum: g.datum, dienstId: g.dienstId, art: g.art, ...mitEinheit(g) })), offen: offenAnzahl, bericht, berichtGrund, ...variantenAntwort, ...abschnittsAngaben, ...erklaert } };
 }
 
 /** Nicht-negative ganze Zahl oder 0 (nie ein Wert vom Client; nur aus dem Planergebnis). */

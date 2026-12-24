@@ -18,6 +18,8 @@ import { pruefen, mitMerkmalen } from "../../engine/befunde.mjs";
 import { ersatzVorschlaege } from "../../engine/einsatz.mjs";
 import { neuesVorgabenBudget } from "../../vorgabenwirkung.mjs";
 import { verbesserungAnwenden } from "../../engine/planer-verbessern.mjs";
+import { verteilungAufwand, verteilungVorbereiten, verteilungBewerten, nachtZaehlen } from "../../engine/verteilung.mjs";
+import { KLEINGRUPPE_K } from "../../kleingruppe.mjs";
 import { dim_ } from "../../regelwerk.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
@@ -33,6 +35,9 @@ export const GUTACHTEN_HINWEIS = "Gegen die in CENTRIC hinterlegten Regeln gepr�
 const STUFEN = ["kritisch", "Warnung", "Hinweis"];
 const SONSTIGE = Object.freeze({ art: "weitere", thema: "Weitere Prüfungen zu einzelnen Einträgen. Art und Grund nennt das Gutachten nicht.",
   naechsterSchritt: "Die genannten Tage in der Prüfung öffnen." });
+/** Aufwandsgrenze der Verteilungsprüfung (Personentage × Vorgaben, wie die Vorbereitung im Planer-Bericht); darüber steht „nicht geprüft“, nie „eingehalten“. */
+export const GUTACHTEN_VERTEILUNG_AUFWAND = 1000000;
+
 const GUT = Object.freeze([["ruhezeit", "Keine Befunde zu Ruhezeiten."], ["tagesgrenze", "Keine Befunde zur täglichen Arbeitszeit."],
   ["pause", "Keine Befunde zu Pausen."], ["folge", "Keine Befunde zu Diensten in Folge."]]);
 
@@ -91,6 +96,33 @@ function belastbarkeitsProbe(m, tage, aufwand) {
       .map((g) => ({ dienst: g.dienst, anzahlTage: g.tage.size, ...tageTeil(g.tage) })) };
 }
 
+/**
+ * Verteilungsvorgaben (Regelbaukasten, Größe Nachtdienste) auf dem Plan, wie er ist: nur Zahlen je Status, nie Werte je Person.
+ * Gruppen unter der Mindestgröße (kleingruppe.mjs) und alles, was nicht vollständig bewertbar ist, zählen als „nicht bewertbar“ (nie als eingehalten).
+ * Wunsch-Vorgaben gehören nicht dazu. null: keine Verteilungsvorgabe. Wirft nie.
+ * @returns {null | { gesamt: number, eingehalten: number, verletzt: number, nichtBewertbar: number, nichtGeprueft: boolean }}
+ */
+function verteilungProbe(m, tage) {
+  try {
+    const aufwand = verteilungAufwand(m, tage);
+    if (!aufwand) return null;
+    const vt = verteilungVorbereiten(m, tage, aufwand <= GUTACHTEN_VERTEILUNG_AUFWAND);
+    if (!vt) return null;
+    const regeln = verteilungBewerten(vt, nachtZaehlen(m, vt)).regeln.filter((r) => r.staerke !== "wunsch");
+    if (!regeln.length) return null;
+    const z = { gesamt: regeln.length, eingehalten: 0, verletzt: 0, nichtBewertbar: 0, nichtGeprueft: aufwand > GUTACHTEN_VERTEILUNG_AUFWAND };
+    for (const r of regeln) {
+      const n = Array.isArray(r.personen) ? r.personen.length : 0;
+      const bekannt = !r.grund && !(Array.isArray(r.nichtBewertbar) && r.nichtBewertbar.length) && n >= KLEINGRUPPE_K;
+      if (bekannt && r.status === "erfuellt") z.eingehalten++;
+      else if (bekannt && r.status === "verletzt") z.verletzt++;
+      else z.nichtBewertbar++;
+    }
+    return z;
+  } catch { return { gesamt: 0, eingehalten: 0, verletzt: 0, nichtBewertbar: 0, nichtGeprueft: true }; }
+}
+const vorgabenWort = (n) => (n === 1 ? "1 Verteilungsvorgabe" : `${n} Verteilungsvorgaben`);
+
 /** Befunde je Stufe und Art: Anzahl und Tage, nie Text oder Person. */
 function gruppieren(m, befunde) {
   const gruppen = new Map();
@@ -129,10 +161,20 @@ export function gutachtenText(m, ym, probeAufwand = GUTACHTEN_PROBE_AUFWAND) {
   if (probe.unvollstaendig) eng.push("Nicht alle internen Vorgaben konnten in der Belastbarkeitsprobe bewertet werden. Die Reserve kann zu hoch erscheinen.");
   if (probe.geprueft && !probe.dienste.length && !probe.nichtGeprueft && !probe.unvollstaendig)
     gut.push("Für jeden geprüften Dienst gibt es bei einem Ausfall eine zusätzlich eingeteilte Person oder einen regelkonformen Ersatz.");
+  /* Verteilung (Plan 7.5 „Gut aufgebaut“ / „Wo es eng werden kann“): nur Zählwerte je Vorgabe, nie Werte je Person. */
+  const vt = verteilungProbe(m, tage);
+  if (vt && vt.gesamt) {
+    if (vt.eingehalten) gut.push(vt.eingehalten === vt.gesamt ? `Alle ${vorgabenWort(vt.gesamt)} zur Verteilung der Nachtdienste sind eingehalten.`
+      : `${vt.eingehalten} von ${vorgabenWort(vt.gesamt)} zur Verteilung der Nachtdienste ${vt.eingehalten === 1 ? "ist" : "sind"} eingehalten.`);
+    if (vt.verletzt) eng.push(`${vt.verletzt === 1 ? "1 Verteilungsvorgabe überschreitet" : `${vt.verletzt} Verteilungsvorgaben überschreiten`} die erlaubte Spannweite der Nachtdienste.`);
+    if (vt.nichtBewertbar) eng.push(`${vt.nichtBewertbar === 1 ? "1 Verteilungsvorgabe ist" : `${vt.nichtBewertbar} Verteilungsvorgaben sind`} nicht bewertbar (zu kleine Gruppe, fehlende Angaben oder zu großer Plan). Das zählt nicht als eingehalten.`);
+  } else if (vt) eng.push("Die Verteilungsvorgaben konnten nicht geprüft werden. Das zählt nicht als eingehalten.");
   const konflikte = gruppieren(m, befunde);
+  const verteilungOffen = !!vt && (vt.verletzt > 0);
   const empfehlung = konflikte.length || z.offen
-    ? "Die genannten Tage in der Prüfung öffnen. Ist der Planer freigeschaltet, zeigt „Plan verbessern“ einzelne Änderungen zur Auswahl."
-    : "Die Prüfung nennt für diesen Monat keine Konflikte.";
+    ? `Die genannten Tage in der Prüfung öffnen. Ist der Planer freigeschaltet, zeigt „Plan verbessern“ einzelne Änderungen zur Auswahl.${verteilungOffen ? " Zusätzlich die Verteilung der Nachtdienste über die Personen prüfen." : ""}`
+    : verteilungOffen ? "Die Prüfung nennt für diesen Monat keine Konflikte. Die Verteilung der Nachtdienste über die Personen prüfen."
+      : "Die Prüfung nennt für diesen Monat keine Konflikte.";
   return { gut, konflikte, eng, probe, empfehlung };
 }
 

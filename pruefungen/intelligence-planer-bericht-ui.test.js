@@ -430,3 +430,78 @@ describe("5. Der Bericht gehört zum Vorschlag", () => {
     expect(p.geprueft).toBeNull();
   });
 });
+
+/* ----------------------- 54-F13: Erfüllung je Vorgabe und Monat, Variantenvergleich ----------------------- */
+describe("6. Erfüllung je Vorgabe und Monat sowie Variantenvergleich (54-F13)", () => {
+  const variantenDaten = (bStabil = bericht(), grundStabil = null) => ({ varianten: [
+    { schluessel: "wunschnah", bericht: bericht({ konflikte: [] }), berichtGrund: null },
+    { schluessel: "stabil", bericht: bStabil, berichtGrund: grundStabil }] });
+  it("nach „Vorschlag erstellen“: Erfüllung je Vorgabe und Monat steht im Markup; ohne Anfrage kein Variantenvergleich und der Aufruf trägt kein `varianten`", async () => {
+    const a = aufbau();
+    const p = await mitVorschlag(a);
+    expect(p.vorgaben).toMatchObject({ verfuegbar: true, ym: DEZ });
+    expect(p.varianten).toBeNull();
+    const html = markup(p);
+    expect(html).toContain('data-testid="planer-bericht-vorgaben"');
+    expect(html).toContain("Erfüllung je Vorgabe und Monat");
+    expect(html).not.toContain("planer-bericht-varianten");
+    expect(a.akt.planerVorschlagErzeugen.mock.calls[0][1]).not.toHaveProperty("varianten");
+    expect(typeof p.onErstellenVarianten).toBe("function");
+  });
+  it("„Mit Variantenvergleich erstellen“: der Aufruf trägt `varianten: true`; drei Spalten (ausgewogen, wunschnah, stabil), nur Zählwerte, keine Note", async () => {
+    const a = aufbau({ planerVorschlagErzeugen: vi.fn(async () => vorschlagAntwort(variantenDaten())) });
+    await a.sicht();
+    await a.rendere().onErstellenVarianten();
+    const p = await a.sicht();
+    expect(a.akt.planerVorschlagErzeugen.mock.calls[0][1]).toMatchObject({ varianten: true });
+    expect(p.varianten).toMatchObject({ anzahl: 3, verfuegbarAnzahl: 3, vergleichbar: true });
+    expect(p.varianten.spalten.map((s) => s.name)).toEqual(["Ausgewogen", "Wunschnah", "Möglichst stabil"]);
+    const html = markup(p);
+    expect(html).toContain('data-testid="planer-bericht-varianten"');
+    for (const t of ["Variantenvergleich", "Ausgewogen", "Wunschnah", "Möglichst stabil", "Offene Stellen gesamt"]) expect(html, t).toContain(t);
+    const a0 = html.indexOf('data-testid="planer-bericht-varianten"');
+    const vergleich = html.slice(a0, html.indexOf("</section>", a0));   // nur dieser Abschnitt: die Einteilungsliste darf Namen tragen
+    expect(vergleich).not.toMatch(/Gesamtnote:|\d\s?%|Punkte/);
+    expect(vergleich).not.toMatch(/zq-person|zq-dienst|zq-vorgabe|Anna|Bert/);
+  });
+  it("eine Variante ohne Bericht ist „nicht verfügbar“, nie 0; bleibt nur eine vergleichbar, sagt der Hinweis das", async () => {
+    const a = aufbau({ planerVorschlagErzeugen: vi.fn(async () => vorschlagAntwort({ varianten: [
+      { schluessel: "wunschnah", bericht: null, berichtGrund: "aufwand" }, { schluessel: "stabil", bericht: null, berichtGrund: "fehler" }] })) });
+    await a.sicht();
+    await a.rendere().onErstellenVarianten();
+    const p = await a.sicht();
+    expect(p.varianten).toMatchObject({ anzahl: 3, verfuegbarAnzahl: 1, nichtVerfuegbarAnzahl: 2, vergleichbar: false });
+    expect(p.varianten.spalten.filter((s) => !s.verfuegbar).every((s) => s.kennzahlen === null)).toBe(true);
+    expect(markup(p)).toContain(BERICHT_TEXTE.variantenEineVariante);
+  });
+  it("unbekannter Schlüssel einer Variante: neutraler Name, nie der Rohtext; ein altes Format ohne `varianten` bleibt ohne Vergleich", async () => {
+    const a = aufbau({ planerVorschlagErzeugen: vi.fn(async () => vorschlagAntwort({ varianten: [{ schluessel: "x_geheim_y", bericht: bericht(), berichtGrund: null }] })) });
+    await a.sicht();
+    await a.rendere().onErstellenVarianten();
+    const p = await a.sicht();
+    expect(markup(p)).not.toContain("x_geheim_y");
+    const b = aufbau();
+    await b.sicht();
+    await b.rendere().onErstellenVarianten();
+    expect((await b.sicht()).varianten).toBeNull();
+  });
+  it("Lebensdauer: Verwerfen und Monatswechsel nehmen Vergleich und Erfüllung mit weg", async () => {
+    const a = aufbau({ planerVorschlagErzeugen: vi.fn(async () => vorschlagAntwort(variantenDaten())) });
+    await a.sicht();
+    await a.rendere().onErstellenVarianten();
+    let p = await a.sicht();
+    expect(p.varianten).not.toBeNull();
+    p.onVerwerfen(); p = a.rendere();
+    expect([p.varianten, p.vorgaben]).toEqual([null, null]);
+    await p.onErstellenVarianten(); p = await a.sicht();
+    expect(p.varianten).not.toBeNull();
+    p = a.rendere({ ym: JAN });
+    expect([p.varianten, p.vorgaben]).toEqual([null, null]);
+  });
+  it("Eigenschaften der Ansicht: ohne `onErstellenVarianten` kein zweiter Knopf (alte Aufrufer unverändert); mit ihm steht der Hinweis, dass nur der Vorschlag übernommen wird", () => {
+    expect(markup({})).not.toContain("Variantenvergleich erstellen");
+    const html = markup({ onErstellenVarianten: () => {} });
+    expect(html).toContain("Vorschlag mit Variantenvergleich erstellen");
+    expect(html).toContain("Übernommen wird immer der Vorschlag selbst");
+  });
+});

@@ -2418,6 +2418,12 @@ function teilplanVorbereiten(m, reife) {
   };
 }
 
+/** Schlüssel des nicht aufzählbaren Felds einer Alternative mit ihrem vollen Planer-Ergebnis (nur im selben Faden lesbar). */
+export const ALTERNATIVE_ERGEBNIS = Symbol.for("centric.planer.alternative.ergebnis");
+/** Anzeigeschlüssel der Varianten (Plan 7.4: ausgewogen = der Vorschlag selbst, wunschnah, möglichst stabil) je Gewichtungsprofil. */
+export const VARIANTEN_SCHLUESSEL = Object.freeze({ wunschfreundlich: "wunschnah", stabilitaet: "stabil" });
+export const VARIANTE_BASIS = "ausgewogen";
+
 /** Erzeugt bis zu 2 kompakte deterministische Alternativen mit alternativen weichen Gewichtungsprofilen (§ 4.6). */
 function alternativenErzeugen(m, ym, rest, basisErgebnis) {
   const basisG = basisErgebnis.gewichte || PLANER_GEWICHTE_STANDARD;
@@ -2430,7 +2436,7 @@ function alternativenErzeugen(m, ym, rest, basisErgebnis) {
   for (const p of profile) {
     const rAlt = planeVorschlag(m, ym, { ...rest, alternativen: false, teilplan: false, freigabe: true, startwert: p.startwert, aufwand: aufwandAlt, gewichte: p.gewichte });
     if (rAlt.status !== "ok") continue;
-    aus.push({
+    const eintrag = {
       profil: p.profil,
       startwert: rAlt.startwert,
       gesetztAnzahl: Array.isArray(rAlt.gesetzt) ? rAlt.gesetzt.length : 0,
@@ -2438,7 +2444,11 @@ function alternativenErzeugen(m, ym, rest, basisErgebnis) {
       rang: rAlt.rang,
       nichtBewertet: rAlt.nichtBewertet,
       gewichte: p.gewichte,
-    });
+    };
+    /* Das volle Ergebnis der Variante (für ihren Erfüllungsbericht, 54-F13 Variantenvergleich) hängt nicht sichtbar am Eintrag:
+       nicht aufzählbar, damit Vergleiche, JSON und die Übertragung aus dem Faden nur die Zählwerte sehen. */
+    Object.defineProperty(eintrag, ALTERNATIVE_ERGEBNIS, { value: rAlt, enumerable: false });
+    aus.push(eintrag);
   }
   return aus;
 }
