@@ -32,7 +32,7 @@
    ========================================================================== */
 import { parentPort, workerData } from "node:worker_threads";
 import { getHeapStatistics } from "node:v8";
-import { planerEinstieg, PLANER_EINTEILUNGEN_HOECHST } from "./engine/planer.mjs";
+import { planerEinstieg, PLANER_EINTEILUNGEN_HOECHST, ALTERNATIVE_ERGEBNIS, VARIANTEN_SCHLUESSEL } from "./engine/planer.mjs";
 import { planVerbessern } from "./engine/planer-verbessern.mjs";
 import { erfuellungsbericht } from "./engine/erfuellungsbericht.mjs";
 import { mitTagesdatum } from "./engine/zeit.mjs";
@@ -93,7 +93,20 @@ function rechnenOhneRahmen(a, melden) {
         melden({ phase: "bericht", erledigt: 0, gesamt: 1 });
         try { bericht = mitTagesdatum(a.heute, () => erfuellungsbericht(m, r, { wunsch: berichtWunsch === true })); } catch { berichtFehler = true; }
       }
-      return { ok: true, ergebnis: { planer: r, bericht, berichtFehler } };
+      /* 54-F13 Variantenvergleich: je Alternative (wunschnah, stabil) der Erfüllungsbericht auf demselben Bestand — nur auf ausdrückliche Anfrage
+         (`alternativen`), nur bei Status „ok“ (ein Teilplan rechnet auf einem Teilbestand), nie ein halber Bericht: ohne Bericht steht `berichtFehler`. */
+      let varianten = null;
+      if (r && r.status === "ok" && Array.isArray(r.alternativen) && r.alternativen.length && mitBericht !== false) {
+        melden({ phase: "bericht", erledigt: 0, gesamt: 1 });
+        varianten = r.alternativen.filter((x) => x && Object.hasOwn(VARIANTEN_SCHLUESSEL, x.profil)).map((x) => {
+          const e = x[ALTERNATIVE_ERGEBNIS];
+          let b = null, f = false;
+          if (!e) f = true;
+          else { try { b = mitTagesdatum(a.heute, () => erfuellungsbericht(m, e, { wunsch: berichtWunsch === true })); } catch { f = true; } }
+          return { schluessel: VARIANTEN_SCHLUESSEL[x.profil], bericht: b, berichtFehler: f };
+        });
+      }
+      return { ok: true, ergebnis: { planer: r, bericht, berichtFehler, ...(varianten ? { varianten } : {}) } };
     }
     if (a.art === "verbessern") {
       melden({ phase: "verbessern", erledigt: 0, gesamt: 1 });

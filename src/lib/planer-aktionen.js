@@ -181,7 +181,7 @@ export function planerAktionen(k) {
        { ok, text, daten, code?, unklar?, verbraucht? }; die Texte stammen aus der Kennungstabelle (planerWegFehler), nie vom Server. */
     /* B-4 Schritt 2: der Vorschlag rechnet im Hintergrund (das Verbessern nutzt denselben Abfrageweg, planerVerbessernErzeugen) (Antwort 202 { auftragId }); die Aktion fragt den Auftrag ab, bis er
        beendet ist. `o.fortschritt(stand)` meldet Warteschlange und Phase; planerBerechnungAbbrechen() bricht die laufende Berechnung ab. */
-    planerVorschlagErzeugen: (ym, o = {}) => planerWeg(k, "planer-vorschlag", { ym }, { auftrag: true, fortschritt: o.fortschritt, gut: (d) => Array.isArray(d.eintraege) }),
+    planerVorschlagErzeugen: (ym, o = {}) => planerWeg(k, "planer-vorschlag", o.varianten === true ? { ym, varianten: true } : { ym }, { auftrag: true, fortschritt: o.fortschritt, gut: (d) => Array.isArray(d.eintraege) }),
     planerBerechnungAbbrechen: () => berechnungAbbrechen(),
     planerAuswahlPruefen: (vorschlag, auswahl) => planerWeg(k, "planer-uebernahme", { vorschlag, auswahl }, { gut: (d) => d.geprueft === true && d.geschrieben === false }),
     planerUebernehmen: (vorschlag, auswahl) => planerWeg(k, "planer-uebernahme", { vorschlag, auswahl, bestaetigt: true }, { schreibend: true, gut: (d) => d.geschrieben === true }),

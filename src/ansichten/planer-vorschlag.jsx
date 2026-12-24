@@ -29,9 +29,9 @@ import { Card, Btn, Feldfehler } from "../ui/bausteine.jsx";
 import { fKurz, DOW } from "../lib/datum.js";
 import { dow } from "../regelwerk.js";
 import { planerRechte, planerZustand, vorschlagErstellenGrund, vorschlagZeilen, ablehnungen, unterbesetztAnzeige, andererMonatHinweis, planerLaufText, VORSCHLAG_SPRINGER_IN } from "../lib/planer-oberflaeche.js";
-import { berichtAnzeige, BERICHT_TEXTE } from "../lib/planer-bericht.js";
+import { berichtAnzeige, BERICHT_TEXTE, vorgabeErfuellungJeMonat, variantenVergleich } from "../lib/planer-bericht.js";
 import { PlanerAbschnittHinweis, PlanerAbschnittFortsetzung, abschnittAusAntwort, abschnittVorschlagText, abschnittFortsetzungText } from "../komponenten/planer-abschnitt-hinweis.jsx";
-import { PlanerBerichtKonflikte } from "../komponenten/planer-bericht-helfer.js";
+import { PlanerBerichtKonflikte, PlanerVorgabenMonat, PlanerVariantenVergleich } from "../komponenten/planer-bericht-helfer.js";
 import * as SP from "../speicher.js";
 
 export const VORSCHLAG_TEXTE = Object.freeze({
@@ -41,6 +41,8 @@ export const VORSCHLAG_TEXTE = Object.freeze({
   schliessen: "Planvorschlag ausblenden",
   erstellen: "Vorschlag erstellen",
   erstellenLaeuft: "Vorschlag wird erstellt …",
+  erstellenVarianten: "Vorschlag mit Variantenvergleich erstellen",
+  variantenHinweis: "Der Vergleich berechnet zwei weitere Varianten (wunschnah, möglichst stabil) nur zum Ansehen. Übernommen wird immer der Vorschlag selbst.",
   keiner: "Der Planer hat für diesen Monat keine Einteilung vorgeschlagen.",
   liste: "Vorgeschlagene Einteilungen",
   gesamt: "Einteilungen vorgeschlagen",
@@ -155,7 +157,7 @@ function Erfuellungsbericht({ b }) {
 export function PlanerVorschlagAnsicht({ m, ym, offen = false, onOffen = () => {}, erstellenGrund = null, beschaeftigt = false,
   vorschlag = null, bericht = null, auswahl = [], geprueft = null, abgelehnt = [], ergebnis = null, rueckErgebnis = null,
   liste = { zustand: "laden", eintraege: [], text: "" }, rueck = null, status = null, ansageArt = null, ergebnisRef = null, rueckRef = null,
-  onErstellen = () => {}, onToggle = () => {}, onAlle = () => {}, onKeine = () => {}, onPruefen = () => {}, onBestaetigen = () => {}, onVerwerfen = () => {},
+  onErstellen = () => {}, onErstellenVarianten = null, vorgaben = null, varianten = null, onToggle = () => {}, onAlle = () => {}, onKeine = () => {}, onPruefen = () => {}, onBestaetigen = () => {}, onVerwerfen = () => {},
   onListeNeu = () => {}, onRueckPruefen = () => {}, onRueckBestaetigen = () => {}, onRueckAbbrechen = () => {}, lauf = null, onBerechnungAbbrechen = () => {} }) {
   const T = VORSCHLAG_TEXTE;
   const monat = `${ym.slice(5, 7)}/${ym.slice(0, 4)}`;
@@ -182,11 +184,15 @@ export function PlanerVorschlagAnsicht({ m, ym, offen = false, onOffen = () => {
       {offen && <div id="planer-vorschlag-inhalt">
         <section aria-label={T.erstellen}>
           <Btn kind="primary" disabled={!!erstellenGrund || beschaeftigt} onClick={onErstellen}>{beschaeftigt ? T.laeuft : T.erstellen}</Btn>
+          {onErstellenVarianten && <>{" "}<Btn size="sm" kind="quiet" disabled={!!erstellenGrund || beschaeftigt} onClick={onErstellenVarianten}>{T.erstellenVarianten}</Btn></>}
+          {onErstellenVarianten && <p>{T.variantenHinweis}</p>}
           {erstellenGrund && <p>{erstellenGrund}</p>}
           {lauf && <p role="status" data-testid="planer-vorschlag-lauf">{lauf}{" "}<Btn size="sm" kind="quiet" onClick={onBerechnungAbbrechen}>{T.berechnungAbbrechen}</Btn></p>}
         </section>
 
         {bericht && <Erfuellungsbericht b={bericht} />}
+        {bericht && bericht.verfuegbar && vorgaben && <PlanerVorgabenMonat modell={vorgaben} />}
+        {varianten && <PlanerVariantenVergleich vergleich={varianten} />}
 
         {vorschlag && <section aria-label={T.liste}><PlanerAbschnittHinweis abschnitt={vorschlag.abschnitt} />
           <p><strong>{vorSatz}</strong>{" "}{offenSatz}</p>
@@ -319,6 +325,11 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
   const zeilen = useMemo(() => (vorschlag ? vorschlagZeilen(m, vorschlag.eintraege) : []), [vorschlag, m]);
   const berichtRoh = vorschlag ? vorschlag.bericht : (status && status.bericht) || null;   // Bericht und Vorschlag haben dieselbe Lebensdauer
   const berichtModell = useMemo(() => (berichtRoh ? berichtAnzeige(berichtRoh.bericht, berichtRoh.grund, m, ym, vorschlag ? vorschlag.eintraege : null) : null), [berichtRoh, m, ym, vorschlag]);
+  /* 54-F13: Erfüllung je Vorgabe und Monat sowie der Variantenvergleich — nur aus dem Bericht dieses Vorschlags (und seiner Varianten), nur Zählwerte. */
+  const vorgabenModell = useMemo(() => (berichtRoh && berichtRoh.bericht ? vorgabeErfuellungJeMonat(berichtRoh.bericht, m, ym) : null), [berichtRoh, m, ym]);
+  const variantenModell = useMemo(() => (berichtRoh && berichtRoh.bericht && Array.isArray(berichtRoh.varianten) && berichtRoh.varianten.length
+    ? variantenVergleich([{ schluessel: "ausgewogen", bericht: berichtRoh.bericht, grund: berichtRoh.grund },
+      ...berichtRoh.varianten.map((v) => ({ schluessel: v && v.schluessel, bericht: v && v.bericht, grund: v && v.berichtGrund }))], m, ym) : null), [berichtRoh, m, ym]);
   if (!zeigen) return null;
   const sortiert = [...auswahl].sort((a, b) => a - b);
   const schluessel = sortiert.join(",");
@@ -338,17 +349,17 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
   };
   const planerAktion = () => aktRef.current;
 
-  const erstellen = () => ausfuehren(async (monat, gilt) => {
+  const erstellen = (mitVarianten = false) => ausfuehren(async (monat, gilt) => {
     setErgebnis(null); setRueckErgebnis(null); setGeprueft(null); setAbgelehnt([]); setRueck(null);
     rechnetHier.current = true;
     let r;
-    try { r = await planerAktion().planerVorschlagErzeugen(monat, { fortschritt: (f) => { if (gilt()) setLauf(planerLaufText(f)); } }); }
+    try { r = await planerAktion().planerVorschlagErzeugen(monat, { fortschritt: (f) => { if (gilt()) setLauf(planerLaufText(f)); }, ...(mitVarianten === true ? { varianten: true } : {}) }); }
     finally { rechnetHier.current = false; setLauf(null); }
     if (!gilt()) return;   // anderer Monat: am Plan hat sich nichts geändert, der Vorschlag verfällt am Server
     if (!r.ok) { setVorschlag(null); setAuswahl([]); setStatus(statusAus(r)); return; }
     const d = r.daten;
     const n = Array.isArray(d.eintraege) ? d.eintraege.length : 0;
-    const bericht = { bericht: d.bericht, grund: d.berichtGrund, erklaerung: d.erklaerung };   // gehört zu diesem Vorschlag und fällt mit ihm weg
+    const bericht = { bericht: d.bericht, grund: d.berichtGrund, erklaerung: d.erklaerung, varianten: Array.isArray(d.varianten) ? d.varianten : null };   // gehört zu diesem Vorschlag und fällt mit ihm weg
     if (!d.vorschlag || n === 0) {
       setVorschlag(null); setAuswahl([]);
       setAnsageArt("status");
@@ -413,7 +424,7 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
     vorschlag={vorschlag ? { zeilen, offen: vorschlag.offen, abschnitt: vorschlag.abschnitt } : null} bericht={berichtModell && { ...berichtModell, erklaerung: berichtRoh.erklaerung }} auswahl={auswahl} geprueft={geprueft && geprueft.schluessel === schluessel ? geprueft : null}
     abgelehnt={abgelehnt} ergebnis={ergebnis} rueckErgebnis={rueckErgebnis} liste={liste} rueck={rueck} status={status}
     ansageArt={ansageArt} ergebnisRef={ergebnisKopf} rueckRef={rueckKopf} lauf={lauf} onBerechnungAbbrechen={abbrechenHier}
-    onErstellen={erstellen} onToggle={umschalten} onAlle={() => waehle(zeilen.map((x) => x.index))} onKeine={() => waehle([])} onPruefen={pruefen}
+    onErstellen={() => erstellen(false)} onErstellenVarianten={() => erstellen(true)} vorgaben={vorgabenModell} varianten={variantenModell} onToggle={umschalten} onAlle={() => waehle(zeilen.map((x) => x.index))} onKeine={() => waehle([])} onPruefen={pruefen}
     onBestaetigen={bestaetigen} onVerwerfen={() => { setVorschlag(null); setAuswahl([]); setGeprueft(null); setAbgelehnt([]); setStatus(null); setAnsageArt(null); }}
     onListeNeu={() => ladeListe(ym)} onRueckPruefen={rueckPruefen} onRueckBestaetigen={rueckBestaetigen} onRueckAbbrechen={() => setRueck(null)} />;
 }
