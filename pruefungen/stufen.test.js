@@ -47,7 +47,7 @@ describe("Die Zahlen selbst", () => {
 
   it("hält Pauschale und Kontaktschwellen fest", () => {
     expect(ZUSATZ_PLANER).toBe(29);
-    expect(KONTAKT_AB_PLANER).toBeNull();
+    expect(KONTAKT_AB_PLANER).toBe(16);
     expect(KONTAKT_AB_ZUSCHLAGSSTANDORTE).toBeNull();
   });
 

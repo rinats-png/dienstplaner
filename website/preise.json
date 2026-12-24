@@ -671,7 +671,7 @@
     "alsPreis": false,
     "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
     "aktiveMitarbeiter": 501,
-    "planer": null,
+    "planer": 16,
     "standorte": null,
     "zuschlagspflichtigeStandorte": null
   },

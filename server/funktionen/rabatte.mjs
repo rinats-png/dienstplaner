@@ -37,12 +37,17 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { qaBetreiberRaum, qaRaumMandanten } from "../lib/qa-raum.mjs";
 import { basisKonditionenValidieren } from "../lib/rabatt-abrechnung.mjs";
 import {
+  FREIMONATE_VARIANTEN,
+  RABATT_ABLAUF_HINWEIS_TAGE,
   istHistorischePreisversion,
   preisversion,
   preisversionBekannt,
   preisversionImMonat,
+  prozentKaskadeCent,
   rabattfaehig,
 } from "../lib/preise.mjs";
+
+export { FREIMONATE_VARIANTEN, RABATT_ABLAUF_HINWEIS_TAGE };
 
 export const RABATTE_SCHLUESSEL = "rabatte:zustand";
 export const RABATTE_VERSION = 1;
@@ -262,6 +267,9 @@ export function depotNormalisieren(roh) {
         copy.verbleibend = Number.isInteger(copy.verbleibend)
           ? Math.max(0, Math.min(anzahl, copy.verbleibend))
           : Math.max(0, anzahl - copy.verbrauchteMonate.length);
+        copy.freimonateVariante = FREIMONATE_VARIANTEN.includes(copy.freimonateVariante)
+          ? copy.freimonateVariante
+          : "preisreduzierung";
       }
       return copy;
     })
@@ -461,6 +469,16 @@ export function konditionValidieren(eingabe, { urheber = "betreiber", jetztIso =
     if (gueltigBis && gueltigBis < `${startMonat}-01`) {
       return { ok: false, fehler: "gueltigBis darf nicht vor dem Startmonat liegen." };
     }
+    const rohVariante = eingabe.freimonateVariante === undefined || eingabe.freimonateVariante === null || eingabe.freimonateVariante === ""
+      ? "preisreduzierung"
+      : (typeof eingabe.freimonateVariante === "string" ? eingabe.freimonateVariante.trim() : eingabe.freimonateVariante);
+    if (!FREIMONATE_VARIANTEN.includes(rohVariante)) {
+      return { ok: false, fehler: `freimonateVariante muss eines von ${FREIMONATE_VARIANTEN.join(", ")} sein.` };
+    }
+    if ((rohVariante === "preisreduzierung" && eingabe.laufzeitVerlaengert === true)
+      || (rohVariante === "laufzeitverlaengerung" && eingabe.preisReduziert === true)) {
+      return { ok: false, fehler: "Doppelte Vergünstigung ausgeschlossen: Preisreduzierung und Laufzeitverlängerung dürfen nicht kombiniert werden." };
+    }
     const endIdx = monatIndex(startMonat) + anzahl - 1;
     const endJahr = Math.floor(endIdx / 12);
     const endMonat = (endIdx % 12) + 1;
@@ -473,6 +491,7 @@ export function konditionValidieren(eingabe, { urheber = "betreiber", jetztIso =
         gueltigBis: gueltigBis || endTag,
         anzahlMonate: anzahl,
         startMonat,
+        freimonateVariante: rohVariante,
         verbrauchteMonate: [],
         verbleibend: anzahl,
       },
@@ -631,25 +650,57 @@ export function rabatteAufPostenAnwenden(posten, aktiveKonditionen, abrechnungsM
     }
   }
 
-  /* 2. Freimonate: setzt rabattfähige wiederkehrende Positionen auf 0 Cent */
+  /* 2. Freimonate (EX-02 Option C):
+        - "preisreduzierung" (Standard): setzt rabattfähige wiederkehrende Positionen auf 0 Cent.
+        - "laufzeitverlaengerung": regulärer Monat bleibt unverändert; 0 Cent erst bei `imVerlaengerungszeitraum: true`.
+        - Widersprüchliche Varianten oder doppelte Vergünstigung werden fail-closed abgewiesen. */
   const aktiveFreimonate = konditionen.filter((k) => freimonatGiltImMonat(k, abrechnungsMonat));
+  let doppelteVerguenstigungAbgelehnt = false;
+  const freimonateLaufzeitverlaengerungAktiv = [];
   if (aktiveFreimonate.length > 0) {
-    const fm = aktiveFreimonate[0];
-    let fmAbzug = 0;
-    for (const z of zeilen) {
-      if (z.abgeschlossen || !rabattfaehigeArten.has(z.art) || z.inklusiv === true || z.restCent <= 0) continue;
-      fmAbzug += z.restCent;
-      z.rabattCent += z.restCent;
-      z.restCent = 0;
-      z.hinweise.push(`Freimonat (${abrechnungsMonat})`);
-    }
-    if (fmAbzug > 0) {
-      angewendet.push({
-        konditionId: fm.id,
-        art: "freimonate",
-        startMonat: fm.startMonat,
-        abzugEuro: centZuEuro(fmAbzug),
-      });
+    const fmVarianten = new Set(aktiveFreimonate.map((k) => (
+      FREIMONATE_VARIANTEN.includes(k.freimonateVariante) ? k.freimonateVariante : "preisreduzierung"
+    )));
+    const konflikt = fmVarianten.size > 1
+      || (fmVarianten.has("preisreduzierung") && optionen.laufzeitVerlaengert === true)
+      || (fmVarianten.has("laufzeitverlaengerung") && optionen.bereitsPreisreduziert === true);
+    if (konflikt) {
+      doppelteVerguenstigungAbgelehnt = true;
+      for (const fm of aktiveFreimonate) {
+        ungueltigeKonditionen.push({
+          konditionId: fm.id ?? null,
+          grund: "Doppelte Vergünstigung ausgeschlossen: Preisreduzierung und Laufzeitverlängerung dürfen nicht kombiniert werden.",
+        });
+      }
+    } else {
+      const fm = aktiveFreimonate[0];
+      const variante = FREIMONATE_VARIANTEN.includes(fm.freimonateVariante) ? fm.freimonateVariante : "preisreduzierung";
+      if (variante === "laufzeitverlaengerung" && optionen.imVerlaengerungszeitraum !== true) {
+        freimonateLaufzeitverlaengerungAktiv.push({
+          id: fm.id,
+          anzahlMonate: fm.anzahlMonate,
+          startMonat: fm.startMonat,
+          freimonateVariante: "laufzeitverlaengerung",
+        });
+      } else {
+        let fmAbzug = 0;
+        for (const z of zeilen) {
+          if (z.abgeschlossen || !rabattfaehigeArten.has(z.art) || z.inklusiv === true || z.restCent <= 0) continue;
+          fmAbzug += z.restCent;
+          z.rabattCent += z.restCent;
+          z.restCent = 0;
+          z.hinweise.push(`Freimonat (${abrechnungsMonat})`);
+        }
+        if (fmAbzug > 0) {
+          angewendet.push({
+            konditionId: fm.id,
+            art: "freimonate",
+            startMonat: fm.startMonat,
+            freimonateVariante: variante,
+            abzugEuro: centZuEuro(fmAbzug),
+          });
+        }
+      }
     }
   }
 
@@ -720,7 +771,7 @@ export function rabatteAufPostenAnwenden(posten, aktiveKonditionen, abrechnungsM
     let abzugGesamt = 0;
     for (const z of zeilen) {
       if (!zeilePasstBereich(z, bereich)) continue;
-      const abzug = Math.min(z.restCent, Math.round((z.restCent * k.prozent) / 100));
+      const abzug = Math.min(z.restCent, prozentKaskadeCent(z.restCent, [k.prozent]).rabattCent);
       if (abzug <= 0) continue;
       z.rabattCent += abzug;
       z.restCent -= abzug;
@@ -745,7 +796,7 @@ export function rabatteAufPostenAnwenden(posten, aktiveKonditionen, abrechnungsM
         if (basisRabattierteZeilen.has(z)) continue;
         if (!zeilePasstBereich(z, bereich)) continue;
         basisRabattierteZeilen.add(z);
-        const abzug = Math.min(z.restCent, Math.round((z.restCent * ers.prozent) / 100));
+        const abzug = Math.min(z.restCent, prozentKaskadeCent(z.restCent, [ers.prozent]).rabattCent);
         if (abzug <= 0) continue;
         z.rabattCent += abzug;
         z.restCent -= abzug;
@@ -778,7 +829,7 @@ export function rabatteAufPostenAnwenden(posten, aktiveKonditionen, abrechnungsM
           if (basisRabattierteZeilen.has(z)) continue;
           if (!zeilePasstBereich(z, bereich)) continue;
           basisRabattierteZeilen.add(z);
-          const abzug = Math.min(z.restCent, Math.round((z.restCent * std.prozent) / 100));
+          const abzug = Math.min(z.restCent, prozentKaskadeCent(z.restCent, [std.prozent]).rabattCent);
           if (abzug <= 0) continue;
           z.rabattCent += abzug;
           z.restCent -= abzug;
@@ -866,6 +917,8 @@ export function rabatteAufPostenAnwenden(posten, aktiveKonditionen, abrechnungsM
     aktionspaketeAktiv,
     kiGuthabenAktiv,
     erweiterungenAktiv,
+    ...(doppelteVerguenstigungAbgelehnt ? { doppelteVerguenstigungAbgelehnt: true } : {}),
+    ...(freimonateLaufzeitverlaengerungAktiv.length ? { freimonateLaufzeitverlaengerungAktiv } : {}),
   };
 }
 
@@ -1022,7 +1075,15 @@ function kundenKonditionBereinigen(k) {
       kombinationsModus: k.kombinationsModus ?? null,
     };
   }
-  if (k.art === "freimonate") return { ...basis, anzahlMonate: k.anzahlMonate, startMonat: k.startMonat, verbleibend: k.verbleibend };
+  if (k.art === "freimonate") {
+    return {
+      ...basis,
+      anzahlMonate: k.anzahlMonate,
+      startMonat: k.startMonat,
+      verbleibend: k.verbleibend,
+      freimonateVariante: FREIMONATE_VARIANTEN.includes(k.freimonateVariante) ? k.freimonateVariante : "preisreduzierung",
+    };
+  }
   if (k.art === "aktionspaket") return { ...basis, paketId: k.paketId, verdrängtInklusivplatz: false };
   if (k.art === "kiGuthaben") return { ...basis, kontingent: k.kontingent, verbraucht: k.verbraucht, verbleibend: k.verbleibend };
   if (k.art === "erweiterung") return { ...basis, zusatzPlaner: k.zusatzPlaner, zusatzStandorte: k.zusatzStandorte };
@@ -1263,7 +1324,21 @@ export async function rabatteBehandeln(req, optionen = {}) {
         store, s, k: kennungPerson(s), code, aktion: "Rabatt anlegen",
       });
       if (faktorFehler) return faktorFehler;
-      const neu = await rabatteAendern(store, (depot) => {
+      const erg = await rabatteAendern(store, (depot) => {
+        if (v.kondition.art === "freimonate") {
+          const neueVariante = "freimonateVariante" in v.kondition && v.kondition.freimonateVariante
+            ? v.kondition.freimonateVariante
+            : "preisreduzierung";
+          const konflikt = depot.konditionen.find((k) => k.art === "freimonate"
+            && k.status === "aktiv"
+            && k.mandantId === v.kondition.mandantId
+            && (k.freimonateVariante || "preisreduzierung") !== neueVariante
+            && (!k.gueltigBis || k.gueltigBis >= v.kondition.gueltigAb)
+            && (!v.kondition.gueltigBis || k.gueltigAb <= v.kondition.gueltigBis));
+          if (konflikt) {
+            return { ok: false, status: 422, fehler: "Doppelte Vergünstigung ausgeschlossen: Überlappende Freimonats-Kondition mit abweichender Variante vorhanden." };
+          }
+        }
         depot.konditionen.unshift(v.kondition);
         auditAnhaengen(depot, {
           aktion: "anlage",
@@ -1273,9 +1348,10 @@ export async function rabatteBehandeln(req, optionen = {}) {
           zeit: jetztIso,
           details: { art: v.kondition.art, begruendung: v.kondition.begruendung },
         });
-        return v.kondition;
+        return { ok: true, kondition: v.kondition };
       });
-      return antwort({ ok: true, kondition: neu }, 201);
+      if (!erg.ok) return antwort({ fehler: erg.fehler }, erg.status);
+      return antwort({ ok: true, kondition: erg.kondition }, 201);
     }
 
     /* ---------- PATCH /api/rabatte (Änderung / KI-Nachbuchung) ---------- */
@@ -1393,6 +1469,27 @@ export async function rabatteBehandeln(req, optionen = {}) {
             if (evFehler) return { ok: false, status: 422, fehler: evFehler };
           }
         }
+        let neuFreimonateVariante = ziel.freimonateVariante || "preisreduzierung";
+        if (ziel.art === "freimonate") {
+          if (r.daten.freimonateVariante !== undefined) {
+            const fv = typeof r.daten.freimonateVariante === "string" ? r.daten.freimonateVariante.trim() : r.daten.freimonateVariante;
+            if (!FREIMONATE_VARIANTEN.includes(fv)) {
+              return { ok: false, status: 422, fehler: `freimonateVariante muss eines von ${FREIMONATE_VARIANTEN.join(", ")} sein.` };
+            }
+            neuFreimonateVariante = fv;
+            aenderungen.freimonateVariante = fv;
+          }
+          const konflikt = depot.konditionen.find((k) => k.id !== ziel.id
+            && k.art === "freimonate"
+            && k.status === "aktiv"
+            && k.mandantId === ziel.mandantId
+            && (k.freimonateVariante || "preisreduzierung") !== neuFreimonateVariante
+            && (!k.gueltigBis || k.gueltigBis >= neuGueltigAb)
+            && (!neuGueltigBis || k.gueltigAb <= neuGueltigBis));
+          if (konflikt) {
+            return { ok: false, status: 422, fehler: "Doppelte Vergünstigung ausgeschlossen: Überlappende Freimonats-Kondition mit abweichender Variante vorhanden." };
+          }
+        }
         let aktion = "aenderung";
         let kiNachbuchen = 0;
         if (ziel.art === "kiGuthaben" && r.daten.nachbuchen !== undefined) {
@@ -1412,6 +1509,9 @@ export async function rabatteBehandeln(req, optionen = {}) {
           ziel.anwendungsbereich = neuBereich;
           ziel.individuell = neuIndividuell;
           ziel.kombinationsModus = neuKombinationsModus;
+        }
+        if (ziel.art === "freimonate") {
+          ziel.freimonateVariante = neuFreimonateVariante;
         }
         if (ziel.art === "aktionspaket") {
           ziel["verdrängtInklusivplatz"] = false;
