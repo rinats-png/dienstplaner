@@ -39,9 +39,10 @@ describe("Einbindung im Quelltext", () => {
   /* P2027/Crystal 1.5: 250 → 338 Zeilen (Glasschichten, Aktionsleiste, kompakte Darstellung). */
   /* P0-A (e723794b8, e8052e1ea): +2 Zeilen — Import und Einhängung PlanungsreifeKarte (mit gehZu). */
   /* TAB / TAB-FIX-2: 340 → 463 Zeilen — Tablet-MonatsplanWerkzeugleiste + useTouchPlanung + abgeleitete Filter (Unit-Klick öffnet weiter Tagesdetail). */
-  it("Pins: monatsplan.jsx 463 (vorher 340; davor 338; davor 250; davor 241; davor 239; davor 237; davor 227, davor 225, vom Betreiber genehmigt), planer-vorschlag.jsx 419 unverändert", () => {
+  /* 54-F13: planer-vorschlag.jsx 419 → 430 Zeilen (+11) — optionale Variantenvergleichs-Schaltfläche, VorgabenMonat und PlanerVariantenVergleich. */
+  it("Pins: monatsplan.jsx 463 (vorher 340; davor 338; davor 250; davor 241; davor 239; davor 237; davor 227, davor 225, vom Betreiber genehmigt), planer-vorschlag.jsx 430 (vorher 419)", () => {
     expect(zeilen("src/ansichten/monatsplan.jsx")).toBe(463);
-    expect(zeilen("src/ansichten/planer-vorschlag.jsx")).toBe(419);
+    expect(zeilen("src/ansichten/planer-vorschlag.jsx")).toBe(430);
   });
   it("die Komponente liegt weiter unter src/komponenten/ und hat keine Inline-Stile und keine Farbwerte", () => {
     const k = lies("src/komponenten/planer-verbessern.jsx");
