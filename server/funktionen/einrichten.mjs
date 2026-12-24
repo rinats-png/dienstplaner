@@ -45,6 +45,11 @@ import { abloesebuchWirksam, zweifaktorStand, zweifaktorBeginnen, zweifaktorBest
 
 /* S-8 Nachtrag: in der Spur nur die Kennung des Verwalters (v:<8 Hex> oder „ursprung“), kein Name. */
 const verwalterKennung = (/** @type {any} */ wer) => (wer && wer.kennung ? `v:${wer.kennung}` : "v:unbekannt");
+/* W21: Eingegebene Verwalterkennung nur als Hex-Kennung (mind. 8 Zeichen) ins Protokoll — kein Klarname/Freitext. */
+const protokollVerwalterKennung = (/** @type {unknown} */ roh) => {
+  const s = typeof roh === "string" ? roh.trim() : "";
+  return /^[0-9a-f]{8,64}$/i.test(s) ? `v:${s.slice(0, 8).toLowerCase()}` : "v:ungueltig";
+};
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d, null, 2),
   { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
@@ -349,12 +354,13 @@ export default async (req) => {
       catch (e) {
         if (!(e instanceof VerwalterBuchFehler)) throw e;
         /* E-M6: Die Sperre wirkt (Ablage), nur das Widerrufbuch fehlt — laut melden, nie still. */
-        await protokoll("verwalter", k, "fehler", `Widerruf wirksam, Widerrufbuch nicht beschrieben: ${body.kennung} durch ${verwalterKennung(wer)}`);
+        await protokoll("verwalter", k, "fehler",
+          `Widerruf wirksam, Widerrufbuch nicht beschrieben: ${protokollVerwalterKennung(body.kennung)} durch ${verwalterKennung(wer)}`);
         return antwort({ fehler: "Widerruf wirksam, Widerrufbuch nicht beschrieben.", widerrufWirksam: true, gesperrt: e.gesperrt,
           text: "Der Schlüssel ist gesperrt. Dass er nach dem Zurückspielen einer älteren Sicherung gesperrt bleibt, holt der "
             + "nächste Serverstart nach (BEREITSTELLUNG.md §5.4)." }, 503);
       }
-      await protokoll("verwalter", k, "gesperrt", `${body.kennung} durch ${verwalterKennung(wer)}`);
+      await protokoll("verwalter", k, "gesperrt", `${protokollVerwalterKennung(body.kennung)} durch ${verwalterKennung(wer)}`);
       return antwort({ ok: true, gesperrt: n });
     }
     return antwort({ fehler: "Nur GET, POST oder DELETE." }, 405);
@@ -670,7 +676,7 @@ export default async (req) => {
     catch { return antwort({ fehler: "Der Raum lässt sich gerade nicht prüfen. Bitte später erneut versuchen." }, 503); }
     const kf = vorhanden ? null : expliziteKennungFehler(bestand, [name]);
     if (kf) {
-      await protokoll("einrichten", k, "abgewiesen", `${bestand}: Kennung (S-7)`);
+      await protokoll("einrichten", k, "abgewiesen", "Kennung abgewiesen (S-7)");
       return antwort({ fehler: kf }, 400);
     }
   }
@@ -687,7 +693,13 @@ export default async (req) => {
     const gelesenE = await bestandLesen(s0, bestand);
     const b2 = betriebFuerNeuenCode(gelesenE && gelesenE.bestand, betrieb);
     if (b2.grund) {
-      await protokoll("einrichten", k, "abgewiesen", `${bestand}: ${b2.grund}`);
+      const mandantenE = gelesenE && gelesenE.bestand && Array.isArray(gelesenE.bestand.mandanten)
+        ? gelesenE.bestand.mandanten : [];
+      const b2Idx = betrieb === undefined || betrieb === null ? 0 : Number(betrieb);
+      const b2Code = !mandantenE.length ? "raum-nicht-eingerichtet"
+        : (!Number.isInteger(b2Idx) || b2Idx < 0 || b2Idx >= mandantenE.length ? "betrieb-stelle-ungueltig"
+          : "betrieb-kennung-nicht-eindeutig");
+      await protokoll("einrichten", k, "abgewiesen", mandantenE.length ? `${bestand}: ${b2Code}` : b2Code);
       return antwort({ fehler: b2.grund }, 409);
     }
     bindungE = b2;
