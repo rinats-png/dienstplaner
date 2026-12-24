@@ -49,7 +49,37 @@ export const BERICHT_TEXTE = Object.freeze({
   kleineGruppe: `Gruppe kleiner als ${VERTEILUNG_MINDESTGRUPPE} Personen: Zahlen werden nicht genannt.`,
   zahlenNichtLesbar: "Zahlen nicht lesbar.",
   grundUnbekannt: "Grund nicht bewertbar",
+  vorgabenMonatTitel: "Erfüllung je Vorgabe und Monat",
+  vorgabenNichtImPlanHinweis: "Im Plan nicht berücksichtigt.",
+  variantenTitel: "Variantenvergleich",
+  variantenHinweis: "Vergleich nur anhand von Zählwerten in der Rangfolge – keine Gesamtnote, keine Prozente, keine Werte je Person.",
+  variantenEineVariante: "Für einen Variantenvergleich wird mindestens eine weitere berechnete Variante benötigt.",
 });
+
+/** Ab dieser Anzahl werden weitere offene Stellen im Erfüllungsbericht einklappbar dargestellt (WP-I8 / W-OP-30). */
+export const KONFLIKTE_SICHTBAR_MAX = 5;
+
+/** Feste Anzeigenamen für bekannte Planungsvarianten (keine Rohkennungen, keine Servertexte). */
+export const VARIANTEN_NAME = Object.freeze({
+  ausgewogen: "Ausgewogen",
+  wunschnah: "Wunschnah",
+  stabil: "Möglichst stabil",
+});
+
+/** Beschriftung des Aufklappbereichs für weitere offene Stellen. */
+export const weitereKonflikteTitel = (n) => `Weitere ${n} offene ${n === 1 ? "Stelle" : "Stellen"} anzeigen`;
+
+/**
+ * Teilt eine Konfliktliste in sofort sichtbare und aufklappbare Einträge (Standard: ab mehr als 5 Einträgen).
+ * @param {any} konflikte @param {number} [max]
+ * @returns {{ sichtbar: any[], weitere: any[], eingeklappt: boolean, gesamt: number }}
+ */
+export function konflikteAufteilen(konflikte, max = KONFLIKTE_SICHTBAR_MAX) {
+  const liste = Array.isArray(konflikte) ? konflikte : [];
+  const limit = Number.isInteger(max) && max > 0 ? max : KONFLIKTE_SICHTBAR_MAX;
+  if (liste.length <= limit) return { sichtbar: liste, weitere: [], eingeklappt: false, gesamt: liste.length };
+  return { sichtbar: liste.slice(0, limit), weitere: liste.slice(limit), eingeklappt: true, gesamt: liste.length };
+}
 
 /** Rangfolge der Kategorien mit Anzeigename (Reihenfolge = BERICHT_RANGFOLGE des Rechenkerns). */
 export const BERICHT_KATEGORIE_NAME = Object.freeze({
@@ -379,3 +409,213 @@ export function berichtAnzeige(bericht, grund, m, ym, eintraege = null) {
 
 /** Zur Prüfung: die Wertlisten des Rechenkerns, für die diese Datei Texte hat. */
 export const BERICHT_KENNUNGEN = Object.freeze({ ursachen: BERICHT_URSACHEN, gruende: BERICHT_GRUENDE, aussage: AUSSAGE_VORSCHLAG });
+
+const YM_RE = /^\d{4}-\d{2}$/;
+const monatLabel = (ym) => (typeof ym === "string" && YM_RE.test(ym) ? `${ym.slice(5, 7)}/${ym.slice(0, 4)}` : "");
+const statusVon = (s) => (hat(BERICHT_STATUS_TEXT, s) && s !== "erfuellt_im_vorschlag" ? s : "nicht-bewertbar");
+const istGueltigesYm = (ym) => typeof ym === "string" && YM_RE.test(ym) && Number(ym.slice(5, 7)) >= 1 && Number(ym.slice(5, 7)) <= 12;
+
+/**
+ * Aufbereitung der Erfüllung je Vorgabe und Monat aus einem Erfüllungsbericht (WP-I8).
+ * Keine Rohkennungen, keine Personennamen, keine Prozente, keine Gesamtnote. Kleine Gruppen nennen keine Zahlen.
+ * Muss- und Soll-Vorgaben werden nur als Kategoriesumme auf den eigenen Vorschlagseinteilungen geführt (nie je Vorgabe erfunden).
+ * @param {any} bericht @param {any} [m] @param {string | null} [ym]
+ */
+export function vorgabeErfuellungJeMonat(bericht, m = null, ym = null) {
+  try {
+    if (!istObjekt(bericht) || bericht.ok !== true || !Array.isArray(bericht.kategorien) || !istGueltigesYm(bericht.ym)) {
+      return { verfuegbar: false, ym: null, monatText: null, eintraege: [], kategorieSummen: [], zaehler: null, text: berichtNichtVerfuegbar("bericht_ungueltig").text };
+    }
+    if (typeof ym === "string" && bericht.ym !== ym) {
+      return { verfuegbar: false, ym: null, monatText: null, eintraege: [], kategorieSummen: [], zaehler: null, text: berichtNichtVerfuegbar("anderer_monat").text };
+    }
+    /** @type {any[]} */
+    const eintraege = [];
+    const zaehler = { erfuellt: 0, verletzt: 0, nichtBewertbar: 0, nichtImPlan: 0 };
+    const zaehlStatus = (s) => {
+      if (s === "erfuellt") zaehler.erfuellt++;
+      else if (s === "verletzt") zaehler.verletzt++;
+      else zaehler.nichtBewertbar++;
+    };
+
+    const vt = bericht.kategorien.find((k) => istObjekt(k) && k.kategorie === "verteilung");
+    if (vt && Array.isArray(vt.vorgaben)) {
+      vt.vorgaben.filter(istObjekt).forEach((x, idx) => {
+        const status = statusVon(x.status);
+        const klein = x.kleineGruppe === true;
+        const name = NAME(m && m.vorgaben, x.vorgabeId, "Verteilungsvorgabe");
+        let detail = "";
+        if (klein) detail = BERICHT_TEXTE.kleineGruppe;
+        else {
+          const sp = zahl(x.spannweite), mx = zahl(x.maxAbweichung);
+          if (sp !== null) detail = `Spannweite ${sp}${mx !== null ? `, erlaubt höchstens ${mx}` : ""}.`;
+          if (status === "nicht-bewertbar") detail = `${detail ? `${detail} ` : ""}${grundVorgabeText(x.grund)}`;
+        }
+        zaehlStatus(status);
+        eintraege.push({ key: `${bericht.ym}|vt|${idx}`, ym: bericht.ym, kategorie: "verteilung", kategorieName: BERICHT_KATEGORIE_NAME.verteilung,
+          name, status, statusText: BERICHT_STATUS_TEXT[status], kleineGruppe: klein, detail });
+      });
+    }
+
+    const wu = bericht.kategorien.find((k) => istObjekt(k) && k.kategorie === "wunsch");
+    if (wu && Array.isArray(wu.vorgaben)) {
+      wu.vorgaben.filter(istObjekt).forEach((x, idx) => {
+        const status = statusVon(x.status);
+        const klein = x.kleineGruppe === true;
+        const name = NAME(m && m.vorgaben, x.vorgabeId, "Wunschvorgabe");
+        let detail = "";
+        if (klein) detail = BERICHT_TEXTE.kleineGruppe;
+        else {
+          const e = zahl(x.erfuellt), ne = zahl(x.nichtErfuellt), u = zahl(x.unbekannt);
+          if (e !== null && ne !== null) detail = `${e} Wunschtage erfüllt, ${ne} nicht erfüllt${u ? `, ${u} nicht bewertbar` : ""}.`;
+          else if (status === "nicht-bewertbar" && x.grund) detail = hat(WUNSCH_GRUND_TEXT, x.grund) ? WUNSCH_GRUND_TEXT[x.grund] : BERICHT_TEXTE.grundUnbekannt;
+        }
+        zaehlStatus(status);
+        eintraege.push({ key: `${bericht.ym}|wu|${idx}`, ym: bericht.ym, kategorie: "wunsch", kategorieName: BERICHT_KATEGORIE_NAME.wunsch,
+          name, status, statusText: BERICHT_STATUS_TEXT[status], kleineGruppe: klein, detail });
+      });
+    }
+
+    const zf = istObjekt(bericht.zusammenfassung) ? bericht.zusammenfassung : {};
+    const nichtImPlan = Array.isArray(zf.vorgabenNichtImPlan) ? zf.vorgabenNichtImPlan.filter(istObjekt) : [];
+    nichtImPlan.forEach((x, idx) => {
+      const name = NAME(m && m.vorgaben, x.vorgabeId, "Vorgabe");
+      zaehler.nichtBewertbar++;
+      zaehler.nichtImPlan++;
+      eintraege.push({ key: `${bericht.ym}|nip|${idx}`, ym: bericht.ym, kategorie: "nicht-im-plan", kategorieName: "Nicht berücksichtigt",
+        name, status: "nicht-bewertbar", statusText: BERICHT_STATUS_TEXT["nicht-bewertbar"], kleineGruppe: false, detail: BERICHT_TEXTE.vorgabenNichtImPlanHinweis });
+    });
+
+    const kategorieSummen = ["muss", "soll"]
+      .map((katName) => bericht.kategorien.find((k) => istObjekt(k) && k.kategorie === katName))
+      .filter(Boolean)
+      .map((k) => {
+        const a = kategorieAnzeige(k, m);
+        return { kategorie: a.kategorie, name: a.name, status: a.status, statusText: a.statusText,
+          aktiveVorgaben: zahl(k.vorgaben), geprueft: zahl(k.geprueft), verletzt: zahl(k.verletzt), hinweis: a.hinweis, zeilen: a.zeilen };
+      });
+
+    return { verfuegbar: true, ym: bericht.ym, monatText: monatLabel(bericht.ym), eintraege, kategorieSummen, zaehler };
+  } catch {
+    return { verfuegbar: false, ym: null, monatText: null, eintraege: [], kategorieSummen: [], zaehler: null, text: berichtNichtVerfuegbar("fehler").text };
+  }
+}
+
+/**
+ * Aggregiert mehrere Monatsberichte (sortiert nach Monat aufsteigend). Ungültige Einträge werden ehrlich als nicht verfügbar gezählt.
+ * @param {any} berichte @param {any} [m]
+ */
+export function vorgabeErfuellungUeberMonate(berichte, m = null) {
+  const liste = Array.isArray(berichte) ? berichte : [];
+  const monate = [];
+  const gesamt = { monateVerfuegbar: 0, monateNichtVerfuegbar: 0, erfuellt: 0, verletzt: 0, nichtBewertbar: 0, nichtImPlan: 0 };
+  for (const b of liste) {
+    const e = vorgabeErfuellungJeMonat(b, m);
+    if (!e.verfuegbar || !e.zaehler) { gesamt.monateNichtVerfuegbar++; continue; }
+    gesamt.monateVerfuegbar++;
+    gesamt.erfuellt += e.zaehler.erfuellt;
+    gesamt.verletzt += e.zaehler.verletzt;
+    gesamt.nichtBewertbar += e.zaehler.nichtBewertbar;
+    gesamt.nichtImPlan += e.zaehler.nichtImPlan;
+    monate.push(e);
+  }
+  monate.sort((a, b) => (a.ym < b.ym ? -1 : a.ym > b.ym ? 1 : 0));
+  return { monate, gesamt };
+}
+
+const VARIANTEN_KENNZAHLEN = Object.freeze([
+  Object.freeze({ feld: "gesetzVerletzt", label: "Gesetzesbefunde (im Vorschlag)" }),
+  Object.freeze({ feld: "qualOffen", label: "Offene Qualifikationsstellen" }),
+  Object.freeze({ feld: "besetzungOffen", label: "Offene Besetzungsstellen" }),
+  Object.freeze({ feld: "fehltPersonen", label: "Fehlende Personenbesetzungen" }),
+  Object.freeze({ feld: "mussVerletzt", label: "Muss-Befunde (im Vorschlag)" }),
+  Object.freeze({ feld: "sollVerletzt", label: "Soll-Befunde (im Vorschlag)" }),
+  Object.freeze({ feld: "verteilungVerletzt", label: "Verletzte Verteilungsvorgaben" }),
+  Object.freeze({ feld: "wunschNichtErfuellt", label: "Nicht erfüllte Wunschtage" }),
+  Object.freeze({ feld: "konflikteGesamt", label: "Offene Stellen gesamt" }),
+]);
+
+/** Reiner Zählwert aus einer Kategorie; nicht bewertbar oder unlesbar liefert immer null (nie 0). */
+function kennzahlenAusBericht(roh, anzeige) {
+  const kat = (n) => (Array.isArray(roh.kategorien) ? roh.kategorien.find((k) => istObjekt(k) && k.kategorie === n) : null);
+  const katAnz = (n) => anzeige.kategorien.find((k) => k.kategorie === n) || null;
+  const wertBei = (n, feld) => {
+    const k = kat(n), ka = katAnz(n);
+    if (!k || !ka || ka.status === "nicht-bewertbar") return null;
+    return zahl(k[feld]);
+  };
+  const wu = kat("wunsch"), wuAnz = katAnz("wunsch");
+  const wuListe = wu && Array.isArray(wu.vorgaben) ? wu.vorgaben.filter(istObjekt) : [];
+  const wunschKleineGruppe = wuListe.some((x) => x.kleineGruppe === true);
+  let wunschNichtErfuellt = null;
+  if (wu && wuAnz && wuAnz.status !== "nicht-bewertbar" && wuListe.length > 0 && !wunschKleineGruppe) {
+    const werte = wuListe.map((x) => zahl(x.nichtErfuellt));
+    if (werte.every((v) => v !== null)) wunschNichtErfuellt = werte.reduce((s, v) => s + v, 0);
+  }
+  const zk = istObjekt(roh.zusammenfassung) && istObjekt(roh.zusammenfassung.konflikte) ? roh.zusammenfassung.konflikte : {};
+  const konflikteGesamt = zahl(zk.gesamt) !== null ? zahl(zk.gesamt) : anzeige.konflikte.length;
+  return {
+    gesetzVerletzt: wertBei("gesetz", "verletzt"),
+    qualOffen: wertBei("qualifikation", "offen"),
+    besetzungOffen: wertBei("besetzung", "offen"),
+    fehltPersonen: wertBei("besetzung", "fehlt"),
+    mussVerletzt: wertBei("muss", "verletzt"),
+    sollVerletzt: wertBei("soll", "verletzt"),
+    verteilungVerletzt: wertBei("verteilung", "verletzt"),
+    wunschNichtErfuellt,
+    wunschKleineGruppe,
+    konflikteGesamt,
+  };
+}
+
+/**
+ * Aufbereitung eines Variantenvergleichs anhand reiner Zählwerte in der Rangfolge (WP-I8).
+ * Keine Gesamtnote, keine Prozente, keine Werte je Person, keine Rohkennungen. „Nicht bewertbar“ wird nie als 0 gewertet.
+ * @param {any} varianten Liste von `{ schluessel, bericht, grund? }`
+ * @param {any} [m] @param {string | null} [ym]
+ */
+export function variantenVergleich(varianten, m = null, ym = null) {
+  try {
+    const liste = Array.isArray(varianten) ? varianten.filter(istObjekt) : [];
+    const spalten = liste.map((v, idx) => {
+      const schluessel = typeof v.schluessel === "string" && hat(VARIANTEN_NAME, v.schluessel) ? v.schluessel : null;
+      const name = schluessel ? VARIANTEN_NAME[schluessel] : `Variante ${NEUTRAL}`;
+      const anzeige = berichtAnzeige(v.bericht, v.grund, m, ym);
+      if (!anzeige.verfuegbar) {
+        return { key: `var-${idx}`, name, verfuegbar: false, hinweis: anzeige.text, massgeblich: null, erstesProblem: null, kennzahlen: null };
+      }
+      return {
+        key: `var-${idx}`,
+        name,
+        verfuegbar: true,
+        hinweis: null,
+        massgeblich: anzeige.massgeblich,
+        erstesProblem: anzeige.erstesProblem,
+        kennzahlen: kennzahlenAusBericht(v.bericht, anzeige),
+      };
+    });
+    const verfuegbare = spalten.filter((s) => s.verfuegbar && s.kennzahlen);
+    const vergleichbar = verfuegbare.length >= 2;
+    const unterschiede = VARIANTEN_KENNZAHLEN.map(({ feld, label }) => {
+      const werte = spalten.map((s) => ({ key: s.key, name: s.name, wert: s.verfuegbar && s.kennzahlen ? s.kennzahlen[feld] : null,
+        text: !s.verfuegbar || !s.kennzahlen || s.kennzahlen[feld] === null
+          ? (feld === "wunschNichtErfuellt" && s.kennzahlen && s.kennzahlen.wunschKleineGruppe ? BERICHT_TEXTE.kleineGruppe : BERICHT_STATUS_TEXT["nicht-bewertbar"])
+          : String(s.kennzahlen[feld]) }));
+      const pruefWerte = verfuegbare.map((s) => s.kennzahlen[feld]);
+      if (!vergleichbar || pruefWerte.some((x) => x === null)) return { feld, label, status: "nicht-vergleichbar", kleinsterWert: null, werte };
+      const gleich = pruefWerte.every((x) => x === pruefWerte[0]);
+      return { feld, label, status: gleich ? "gleich" : "unterschied", kleinsterWert: Math.min(...pruefWerte), werte };
+    });
+    return {
+      anzahl: spalten.length,
+      verfuegbarAnzahl: verfuegbare.length,
+      nichtVerfuegbarAnzahl: spalten.length - verfuegbare.length,
+      vergleichbar,
+      hinweis: vergleichbar ? BERICHT_TEXTE.variantenHinweis : BERICHT_TEXTE.variantenEineVariante,
+      spalten,
+      unterschiede,
+    };
+  } catch {
+    return { anzahl: 0, verfuegbarAnzahl: 0, nichtVerfuegbarAnzahl: 0, vergleichbar: false, hinweis: BERICHT_TEXTE.variantenEineVariante, spalten: [], unterschiede: [] };
+  }
+}
