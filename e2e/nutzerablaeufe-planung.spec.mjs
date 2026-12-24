@@ -57,13 +57,17 @@ test.describe.serial("Nutzerabläufe Planung: Kernansichten Ende zu Ende", () =>
     await geheZu(s, "Dienstbuch");
     await s.getByRole("button", { name: "Vorkommnis", exact: true }).click();
     await s.getByLabel("Eintrag ins Dienstbuch").fill("Aufzug im Haus B ausgefallen, Haustechnik verständigt.");
+    const put1 = s.waitForResponse((r) => new URL(r.url()).pathname === "/api/bestand" && r.request().method() === "PUT");
     await sichtbar(s, "Eintragen").click();
     await expect(s.getByText("Aufzug im Haus B ausgefallen, Haustechnik verständigt.")).toBeVisible();
+    expect((await put1).status(), "PUT Dienstbucheintrag").toBe(200);
     await warteAufServer(C.leiT, (m) => (m.dienstbuch || []).some((e) => e.art === "vorkommnis" && /Aufzug/.test(e.text)), true);
     await sichtbar(s, "Berichtigen").click();
     await s.getByLabel("Eintrag ins Dienstbuch").fill("Berichtigung: Haus A, nicht Haus B.");
+    const put2 = s.waitForResponse((r) => new URL(r.url()).pathname === "/api/bestand" && r.request().method() === "PUT");
     await sichtbar(s, "Berichtigung anhängen").click();
     await expect(s.getByText(/Berichtigt .*Haus A, nicht Haus B/)).toBeVisible();
+    expect((await put2).status(), "PUT Dienstbuchberichtigung").toBe(200);
     await warteAufServer(C.leiT, (m) => (m.dienstbuch || []).some((e) => e.art === "berichtigung" && /Haus A/.test(e.text)), true);
     expect(fehler).toEqual([]);
     await cx.close();

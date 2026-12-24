@@ -226,9 +226,9 @@ export function aktionenStammdaten(k) {
       }, "Personal importiert"),
       /* M-8: bezug = Kennung des berichtigten Eintrags (Art „berichtigung“); Wer und Wann setzt der Server. */
       dienstbuchEintrag: (datum, art, text, einheitId = null, bezug = null) => mUpd((m) => ({ ...m, dienstbuch: [
-        { id: uid("db"), datum, art, text, ...(bezug ? { bezug } : {}), zeit: new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" }),
+        { id: uid("db"), datum, art, text, zeit: new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" }),
           durch: sitz.person ? `${sitz.person.vorname} ${sitz.person.nachname}` : "", vonId: sitz.person ? sitz.person.id : null,
-          einheitId: waehltEinheit(sitz) ? einheitId : eigeneEinheitVon(sitz) }, ...(m.dienstbuch || [])] }), "Dienstbucheintrag"),
+          einheitId: waehltEinheit(sitz) ? einheitId : eigeneEinheitVon(sitz), ...(bezug ? { bezug: String(bezug) } : {}) }, ...(m.dienstbuch || [])] }), "Dienstbucheintrag"),
 
       melden: melde,
       /* --- Schichtübergabe --- */

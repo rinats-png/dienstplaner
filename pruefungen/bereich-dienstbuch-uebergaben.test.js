@@ -461,6 +461,61 @@ describe("M-8: Dienstbuch append-only auf dem Vollweg", () => {
       expect(fremd.e.verweigert, s.rolle).toMatch(/Dienstbuch/);
     }
   });
+  it("W-OP-65: Minutengrenze bei `zeit` (1,2 s Debounce) blockiert weder Berichtigung noch Folgespeichern; Server-`zeit` bleibt byte-gleich", async () => {
+    try {
+      /* 1. Client legt Eintrag um 10:00:59 an, Server speichert ihn um 10:01:00 (wie im Echtlauf mit WARTE=1200ms). */
+      vi.setSystemTime(new Date("2026-12-03T09:00:59.500Z")); // 10:00:59 Europe/Berlin
+      const clientEintrag = { id: "db-min", datum: H, art: "vorkommnis", text: "Aufzug B", zeit: "10:00", durch: "Vl1 Nl1", vonId: "l1", einheitId: "eA" };
+      vi.setSystemTime(new Date("2026-12-03T09:01:00.700Z")); // 10:01:00 Europe/Berlin
+      const put1 = schreibe(LT, (mm) => { mm.dienstbuch.unshift({ ...clientEintrag }); });
+      expect(put1.e.verweigert).toBeFalsy();
+      const gespeichert1 = finde(put1.m.dienstbuch, "db-min");
+      expect(gespeichert1.zeit).toBe("10:01");
+
+      /* 2. Browser hält weiter `zeit: "10:00"` und hängt Berichtigung an (PUT #2) — Vollweg. */
+      const clientStand = JSON.parse(JSON.stringify(put1.e));
+      finde(clientStand.mandanten[0].dienstbuch, "db-min").zeit = "10:00";
+      const berEintrag = { id: "db-min-ber", datum: H, art: "berichtigung", text: "Haus A", zeit: "10:01", durch: "Vl1 Nl1", vonId: "l1", einheitId: "eA", bezug: "db-min" };
+      const put2 = zusammenfuehren(put1.e, { ...clientStand, mandanten: [{ ...clientStand.mandanten[0], dienstbuch: [berEintrag, ...clientStand.mandanten[0].dienstbuch] }] }, LT);
+      expect(put2.verweigert).toBeFalsy();
+      expect(finde(put2.mandanten[0].dienstbuch, "db-min")).toEqual(gespeichert1);
+      expect(finde(put2.mandanten[0].dienstbuch, "db-min-ber")).toMatchObject({ art: "berichtigung", bezug: "db-min" });
+
+      /* 3. Auch ein Folgespeichern ohne neuen Eintrag (z. B. Planänderung) bleibt mit alter Client-`zeit` gültig, Server-`zeit` bleibt "10:01". */
+      const nurZeitAlt = zusammenfuehren(put1.e, { ...clientStand, mandanten: [{ ...clientStand.mandanten[0], abweichungen: { "a1|2026-12-03": "F" } }] }, LT);
+      expect(nurZeitAlt.verweigert).toBeFalsy();
+      expect(finde(nurZeitAlt.mandanten[0].dienstbuch, "db-min")).toEqual(gespeichert1);
+
+      /* 4. SV-Weg ebenso; andere Einheiten bleiben abgewiesen. */
+      vi.setSystemTime(new Date("2026-12-03T09:01:59.500Z"));
+      const svClient = { id: "db-sv-min", datum: H, art: "vorkommnis", text: "SV-Notiz", zeit: "10:01", durch: "Vs1 Ns1", vonId: "s1", einheitId: "eA" };
+      vi.setSystemTime(new Date("2026-12-03T09:02:00.800Z"));
+      const svPut1 = schreibe(SUB, (mm) => { mm.dienstbuch.unshift({ ...svClient }); });
+      expect(svPut1.e.verweigert).toBeFalsy();
+      const svStand = JSON.parse(JSON.stringify(bestandFuerRolle(svPut1.e, SUB)));
+      finde(svStand.mandanten[0].dienstbuch, "db-sv-min").zeit = "10:01";
+      const svBer = { id: "db-sv-ber", datum: H, art: "berichtigung", text: "Korrektur", zeit: "10:02", durch: "Vs1 Ns1", vonId: "s1", einheitId: "eA", bezug: "db-sv-min" };
+      const svPut2 = zusammenfuehren(svPut1.e, { ...svStand, mandanten: [{ ...svStand.mandanten[0], dienstbuch: [svBer, ...svStand.mandanten[0].dienstbuch] }] }, SUB);
+      expect(svPut2.verweigert).toBeFalsy();
+      expect(finde(svPut2.mandanten[0].dienstbuch, "db-sv-min").zeit).toBe("10:02");
+
+      /* 5. Ungültige `zeit` oder Änderungen an Inhalt/Autor/Datum bleiben abgewiesen. */
+      for (const patch of [{ zeit: "99:99" }, { zeit: undefined }, { text: "manipuliert" }, { durch: "Fremd" }, { vonId: "a1" }, { datum: tagBerlin(1) }, { extra: 1 }]) {
+        const b = JSON.parse(JSON.stringify(put1.e));
+        Object.assign(finde(b.mandanten[0].dienstbuch, "db-min"), patch);
+        if ("zeit" in patch && patch.zeit === undefined) delete finde(b.mandanten[0].dienstbuch, "db-min").zeit;
+        expect(zusammenfuehren(put1.e, b, LT).verweigert, JSON.stringify(patch)).toMatch(/Dienstbuch/);
+      }
+
+      /* 6. `bezug`-Schlüsselreihenfolge in stammdaten.js entspricht der des Servers (kein Folgespeicher-403 nach Berichtigung). */
+      const stammdatenQuelle = await readFile(path.resolve("src/app/aktionen/stammdaten.js"), "utf8");
+      const dbZeile = stammdatenQuelle.match(/dienstbuchEintrag:[\s\S]*?"Dienstbucheintrag"\)/);
+      expect(dbZeile && dbZeile[0]).toBeTruthy();
+      expect(dbZeile[0].indexOf("einheitId:")).toBeLessThan(dbZeile[0].indexOf("bezug:"));
+    } finally {
+      vi.setSystemTime(new Date("2026-12-03T10:00:00Z"));
+    }
+  });
   it("ein früherer Stand („Rückgängig“) ohne den neuesten Eintrag wird abgewiesen", () => {
     const g = bestand();
     const r = schreibe(PL, (mm) => { mm.dienstbuch = mm.dienstbuch.slice(1); }, g);
