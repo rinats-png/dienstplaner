@@ -559,6 +559,8 @@ export const GRENZEN = {
   altplanupload: { versuche: 20, fenster: 60, sperre: 60, failClosed: true },
   /* Einsatzauswertung (N08C): je PERSON; die Leitung ruft Person und Monat von Hand ab. */
   einsatzauswertung: { versuche: 60, fenster: 60, sperre: 60 },
+  /* Mitbestimmungs-Workflow (PB-29): je PERSON; Anlegen, Vorlegen und Entscheiden von Hand, 30 je Minute reichen weit. */
+  mitbestimmung: { versuche: 30, fenster: 60, sperre: 60 },
   /* Ausfall-Vorschlag (WP-I20): je PERSON; jede Anfrage rechnet die Ersatzsuche, von Hand ausgelöst, 20 je Minute reichen weit. */
   ausfallvorschlag: { versuche: 20, fenster: 60, sperre: 60 },
   erklaerer: { versuche: 30, fenster: 60, sperre: 60 },      // WP-I22: Erklären je Befund oder Planzelle, nur gerechnet

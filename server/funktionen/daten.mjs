@@ -2823,6 +2823,8 @@ async function behandeln(req, context, ctx) {
         /* Auswertungskarten der Oberfläche: nur Kennzeichen (Leitung; Hinweise auch Planung); Inhalt und Rechte beim jeweiligen Weg. */
         ...(s.rolle === "leitung" && s.demo !== true && vorgabenProbelaufAn() ? { vorgabenProbelauf: true } : {}),
         ...((s.rolle === "leitung" || s.rolle === "planer") && s.demo !== true && leitstandHinweiseAn() ? { leitstandHinweise: true } : {}),
+        /* 21.01: Server-Master der Ausfallkette (CENTRIC_AUSFALLKETTE_AN) — nur ein Kennzeichen für die Karte der Einstellungen; der Betriebs-Opt-in bleibt davon unabhängig. */
+        ...((s.rolle === "leitung" || s.rolle === "planer") && s.demo !== true && AUSFALLKETTE_AN === true ? { ausfallketteMaster: true } : {}),
         ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && einsatzAuswertungAn()
           ? { einsatzAuswertung: true } : {}),
         /* Nachweise verlängerter Einsätze (selber Schalter): auch für die eigene Person ohne Leitungsrolle. */

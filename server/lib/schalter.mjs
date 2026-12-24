@@ -740,6 +740,17 @@ export const vertretungArtAn = () => process.env.CENTRIC_VERTRETUNG_ART === "tru
 
 export const brZustaendigkeitVorbereitungAn = () => process.env.CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG === "true";
 
+/* --------------------------------------------------------------------------
+   MITBESTIMMUNGS-WORKFLOW (PB-29, M22 W8, § 9 D-04) — Vorgabe AUS
+
+   CENTRIC_MITBESTIMMUNG_WORKFLOW  Öffnet GET und POST /api/mitbestimmung (server/funktionen/mitbestimmung.mjs, lib/mitbestimmung-weg.mjs):
+                 formales Vorlage-, Zustimmungs- und Wirksamkeitsverfahren mit Hash-Kette; die Vertretung entscheidet, es gibt keine
+                 Zustimmung durch Fristablauf. Technisch betriebsbereit; eingeschaltet wird je Umgebung durch den Betreiber.
+                 Aus: der Weg antwortet 404, bevor ein Rumpf gelesen wird. Gelesen bei jeder Anfrage (lib/mitbestimmung-workflow.mjs).
+   Nur genau `true` schaltet ein.
+   -------------------------------------------------------------------------- */
+export const mitbestimmungWorkflowSchalterAn = () => process.env.CENTRIC_MITBESTIMMUNG_WORKFLOW === "true";
+
 /* WP-I16: Betreiber-Notschalter der Intelligence-Funktionen (F1/F2, F3, F5, F6, F15, F18, Altplan-Vorschau F7A;
    beim Hilfe-Assistenten F9 nur das Modell; server/funktionen), alle oder einzelne Betriebe.
    Er sperrt nur, er schaltet nie etwas ein: die Konstanten der Wege und die Steuerung des Betriebs (Pause, Hauptschalter, Funktion)
