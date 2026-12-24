@@ -2740,9 +2740,9 @@ mit Wirkung für die Zukunft über den Link „Datenschutzeinstellungen“ im Fo
 (Rechtsgrundlage: Art. 6 Abs. 1 lit. a DSGVO, § 25 Abs. 1 TDDDG).</p>
 <p>Wählen Sie über den Darstellungsschalter ausdrücklich eine helle oder dunkle
 Darstellung, legt der Browser diese Wahl im lokalen Speicher Ihres Geräts ab (Schlüssel
-„centric.thema“). Sie wird nicht an uns übertragen. Nach einer serverseitig bestätigten
-Formularanfrage speichert der Sitzungsspeicher kurzzeitig eine personenfreie Quittung
-(Schlüssel „centric_anfrage_quittung“, Gültigkeit fünf Minuten) zur Anzeige der
+„centric.thema“). Sie wird nicht an uns übertragen. Im Serverweg des Kontaktformulars
+speichert der Sitzungsspeicher nach einer serverseitig bestätigten Formularanfrage
+kurzzeitig eine personenfreie Quittung (Schlüssel „centric_anfrage_quittung“, Gültigkeit fünf Minuten) zur Anzeige der
 Bestätigungsseite sowie — nur bei aktiver und eingewilligter Erfolgsmessung — bereits
 gemeldete Quittungskennungen (Schlüssel „centric_ads_fired“). Eine Einwilligungsentscheidung
 wird datensparsam im lokalen Speicher unter „centric_consent_v1“ für 180 Tage gespeichert
@@ -4688,7 +4688,8 @@ der Server sie als E-Mail an unser Postfach bei unserem E-Mail-Anbieter (IONOS S
 weiter und speichert den Inhalt Ihrer Anfrage nicht. Ist keine E-Mail-Zustellung eingerichtet,
 speichert der Server die Anfrage in einer Ablage, die nur wir lesen können, und löscht sie
 spätestens nach 30 Tagen; die Bestätigung nach dem Senden nennt, welcher der beiden Wege galt.
-Die Website selbst speichert nichts.</p>
+Im Browser wird dazu lediglich kurzzeitig die personenfreie Quittung „centric_anfrage_quittung“
+im Sitzungsspeicher abgelegt (Gültigkeit fünf Minuten; siehe Abschnitt 3).</p>
 <p>Zum Schutz vor Missbrauch verarbeitet der Server kurzzeitig Ihre IP-Adresse: Sie wird zu
 einem gekürzten Prüfwert umgerechnet, mit dem wir zählen, wie oft von einer Adresse
 gesendet wird. Ein Protokolleintrag ohne Inhalt (Zeitpunkt, Prüfwert, Ergebnis) wird bei
