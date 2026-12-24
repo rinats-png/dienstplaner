@@ -150,3 +150,8 @@ Unverändert geschlossen (nicht verändert):
 - `REGELREGISTER_WIRKSAM = false`
 - `LOESCHWIRKUNG_FREIGEGEBEN = false`
 - `GENEHMIGT_DURCH_ZEITABLAUF = false`
+
+## Nachtrag (2026-12-24): Nachgezogene Commit-Referenzen (T11 / IMP-3 / IMP-6 / IMP-8)
+
+- Der in § 4 Nr. 3 genannte veraltete Kommentar in `server/lib/schalter.mjs:470` wurde in `7563e1f28` (2026-12-21, `W17A`) bereinigt; der E2E-Wartefix für `e2e/import-schichtzyklus.spec.mjs` landete in `25323cb84` (2026-12-23).
+- Die vollständigen, gegen Git geprüften Merge- und Folge-Commit-Referenzen für `IMP-3`, `IMP-6` und `IMP-8` stehen in [IMP-3-NACHWEIS.md](IMP-3-NACHWEIS.md), [IMP-6-NACHWEIS.md](IMP-6-NACHWEIS.md) und [IMP-8-TESTMATRIX.md](IMP-8-TESTMATRIX.md) (Nachträge 2026-12-24).

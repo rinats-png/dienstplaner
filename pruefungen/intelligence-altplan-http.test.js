@@ -126,6 +126,10 @@ describe("WP-I19: Altplan-Vorschau über HTTP", () => {
     expect(a.status).toBe("ok");
     expect(a.aufbau).toBe("liste");
     expect(a.herkunft).toEqual([{ zeile: 2 }, { zeile: 3 }, { zeile: 4 }]);
+    expect(a.maskierung).toEqual({
+      angewandt: true, version: "1", aufbau: "liste",
+      spaltenGeprueft: 3, spaltenZugelassen: 3, ausgeschlossen: 0, freischaltungGesperrt: true,
+    });
     expect(a.vorschau.hinweis).toBe("Vorschau, nichts übernommen");
     for (const leck of ["ZEBRAKUERZEL", "zebrakuerzel", "100001", "200002", "NZEBRA"]) expect(a.text.includes(leck), leck).toBe(false);
     expect(JSON.stringify((await B.bestandLesen(laden(), "alt")).bestand)).toBe(vorher);
@@ -138,7 +142,32 @@ describe("WP-I19: Altplan-Vorschau über HTTP", () => {
     expect(await vorschau(T.lt, { tabelle: [["Personalnummer", "Datum", "Dienst"], ["100001", "01.01.2099", "F"], ["100001", "01.12.2099", "F"]] }))
       .toMatchObject({ http: 400 });   // mehr als 93 Tage
     const m = await vorschau(T.lt, { tabelle: [["Personalnummer", "03.03."], ["100001", "F"]], jahr: 2099 });
-    expect(m).toMatchObject({ http: 200, status: "ok", aufbau: "matrix", herkunft: [{ zeile: 2, spalte: 2 }] });
+    expect(m).toMatchObject({ http: 200, status: "ok", aufbau: "matrix", herkunft: [{ zeile: 2, spalte: 2 }],
+      maskierung: { angewandt: true, version: "1", aufbau: "matrix", spaltenGeprueft: 2, spaltenZugelassen: 2, ausgeschlossen: 0, freischaltungGesperrt: true } });
+    expect((await vorschau(T.lt, { tabelle: [] })).http).toBe(400);
+  });
+
+  it("H4b Maskierungs-Vorstufe fail-closed bei Sperrlisten-Lücke (422 KI_LECK, 0 Rohwerte) und unveränderte Hart-Sperren", async () => {
+    an();
+    const { FREISCHALTUNG_GESPERRT } = await import("../server/lib/intelligence/positivliste.mjs");
+    const { KI_GESPERRT } = await import("../server/lib/ki-steuerung.mjs");
+    const { KI_PORT_AUS } = await import("../server/lib/import/ki-schnittstelle.mjs");
+    expect(FREISCHALTUNG_GESPERRT.F7A).toBeTruthy();
+    expect(KI_GESPERRT.F7A).toBeTruthy();
+    expect(KI_PORT_AUS.status()).toEqual({ aktiv: false, grund: "schalter" });
+
+    const bLuecke = betrieb("m-luecke", "30000");
+    bLuecke.personen[0].vorname = "!!!";
+    await schreiben("alt-luecke", bLuecke);
+    const tLuecke = await sitzung("ALT9-LLLL-0009", "leitung", "lt", "m-luecke", "alt-luecke");
+
+    const r = await vorschau(tLuecke);
+    expect(r.http).toBe(422);
+    expect(r.code).toBe("KI_LECK");
+    expect(r.maskierung).toEqual({
+      angewandt: false, version: "1", spaltenGeprueft: 0, spaltenZugelassen: 0, ausgeschlossen: 0, freischaltungGesperrt: true,
+    });
+    for (const leck of ["ZEBRAKUERZEL", "100001", "200002", "NZEBRA", "!!!"]) expect(r.text.includes(leck), leck).toBe(false);
   });
 
   it("H5 Rumpf, Methode, Herkunft, Häufigkeit", async () => {

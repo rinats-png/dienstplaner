@@ -112,3 +112,18 @@ Zweig `import/buendel-1112`. `e2e/import-schichtzyklus.spec.mjs` (Projekt 1024x7
 | E13 | S06 | (Nachtrag 2026-12-17) Oberfläche ohne Recht: Subplaner, Beschäftigte, Betriebsrat des Demo-Betriebs melden sich im Browser an; wo „Personal“ offensteht, fehlen „Importieren“, „Liste einlesen“, „Schichtmodelle aus Datei“ und jeder Importdialog |
 
 **Status (2026-12-17):** E9–E13 laufen im Browser grün (`werkzeug/isoliert.sh`, Projekt 1024x768, 1 Arbeiter, gesamte Spec 24 passed, 2,3 min); die Zellen in §7 sind „belegt“. Nicht im Browser abgedeckt bleibt die Personentrennung innerhalb eines Betriebs (nur HTTP); die Oberfläche für Rollen ohne Recht deckt E13 (Server-403 per API: E11). Wächter: `pruefungen/imp8-e2e-abdeckung.test.js` (jede in der Matrix genannte E2E-Kennung steht als Testtitel in der genannten Spec).
+
+## 11. Nachtrag (2026-12-24): Belegte Git-Commit-Referenzen (T11 / IMP-8)
+
+Nachzug der fehlenden Merge- und Folge-Commits (alle direkt aus der Git-Historie geprüft; die Tabellen §2 und §7 bleiben unverändert):
+
+- `80f99de3e` (2026-11-12): Merge PR #215 (`feature/imp-8-testmatrix`).
+- `241618265` (2026-11-20): Merge PR #409 (`test/imp8-testmatrix-rest`, HTTP-Rest geschlossen).
+- `4562d9013` (2026-12-09): Browser-E2E Dateiweg (`B8–B11`).
+- `75834be90` (2026-12-09): `B8–B11` grün, Matrix-Nachtrag (alle 20 Fälle im Browser).
+- `32c65dc0a` (2026-12-09): Matrix §2 E2E-Spalte, Mutations- und Vertragsnachweis.
+- `09e9501df` (2026-12-01): Merge PR #712 (`acc45/import-rest-inkrement`).
+- `a10b9d1e4` (2026-12-11): `S02`/`S06` (`E9–E12` ergänzt; anschließend in `a8455ef6d` im Browser ausgeführt) und Wächter `imp8-e2e-abdeckung.test.js`.
+- `a8455ef6d` (2026-12-17): `T2` Telefonbreite, `E9–E12` im Browser ausgeführt, `E13` Rollen ohne Importeinstieg.
+- `257e8fc8e` (2026-12-21): `W13` FN-Abnahme `T11` (`docs/acc45/fn-abnahme-w13-s3-s5-z10-t11.md`).
+- `25323cb84` (2026-12-23): E2E-Fix in `e2e/import-schichtzyklus.spec.mjs` (Warten auf entprellte Tour-Speicherung).

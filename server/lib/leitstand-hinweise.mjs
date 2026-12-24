@@ -13,6 +13,7 @@ import { pruefen } from "./engine/befunde.mjs";
 import { besetzung, stundenkonto } from "./engine/plan.mjs";
 import { nachweisStand, imDienst, imDienstZeitraum } from "./fachpruefung.mjs";
 import { ohneEintrittPrueffaelle } from "./isteinfrieren.mjs";
+import { offenePunkte } from "./monatsabschluss.mjs";
 import { addDays } from "./regelwerk.mjs";
 
 export const LEITSTAND_SCHWELLEN = Object.freeze({ unterdeckungTage: 21, nachweisTage: 21, briefingTage: 7 });
@@ -103,13 +104,20 @@ export function abschlussPruefliste(m, ym) {
     else if (k < 0) negativ++;
   }
   const tausch = liste(m.anfragen).filter((a) => a && a.typ === "tausch" && a.status === "offen" && typeof a.von === "string" && a.von <= bis).length;
+  const antraegeOffen = liste(m.anfragen).filter((a) => a && a.typ !== "tausch" && a.status === "offen" && typeof a.von === "string" && a.von <= bis).length;
   const ohneEintritt = ohneEintrittPrueffaelle(m, ym).length;
+  const offen = offenePunkte(m, ym, undefined);
   const punkte = [];
   const punkt = (art, anzahl, schwere, ziel, satz) => { if (anzahl) punkte.push({ id: `${art}|${ym}`, art, anzahl, schwere, ziel, satz }); };
   punkt("stempel_ohne_eintritt", ohneEintritt, "pruefen", "personal", `${personen(ohneEintritt)} mit Stempeln ohne Eintrittsdatum: Stunden nicht abgerechnet.`);
   punkt("tausch_offen", tausch, "pruefen", "tauschboerse", `${tausch === 1 ? "1 Tausch ist" : `${tausch} Tausche sind`} noch nicht bestätigt.`);
+  punkt("antrag_offen", antraegeOffen, "pruefen", "antraege", `${antraegeOffen === 1 ? "1 weiterer Antrag ist" : `${antraegeOffen} weitere Anträge sind`} noch offen.`);
+  punkt("korrektur_offen", offen.antraege, "pruefen", "zeiten", `${offen.antraege === 1 ? "1 Korrektur- oder Bestätigungsantrag ist" : `${offen.antraege} Korrektur- oder Bestätigungsanträge sind`} noch offen.`);
+  punkt("selbstklaerung_offen", offen.selbstKlaerungen || 0, "pruefen", "zeiten", `${offen.selbstKlaerungen === 1 ? "1 Korrekturantrag in eigener Sache ist" : `${offen.selbstKlaerungen} Korrekturanträge in eigener Sache sind`} offen (Klärung).`);
+  punkt("stempel_unvollstaendig", offen.offeneStempel, "pruefen", "zeiten", `${offen.offeneStempel === 1 ? "1 Stempel ist" : `${offen.offeneStempel} Stempel sind`} unvollständig oder mit Konflikt.`);
   punkt("konto_negativ", negativ, "hinweis", "konten", `${personen(negativ)} mit Stundenkonto im Minus.`);
   punkt("konto_nicht_verfuegbar", kontoUnbekannt, "hinweis", "konten", `Stundenkonto für ${personen(kontoUnbekannt)} nicht verfügbar.`);
+  punkt("erfassung_unbestaetigt", offen.zurPruefung, "hinweis", "zeiten", `${offen.zurPruefung === 1 ? "1 Zeiterfassung ist" : `${offen.zurPruefung} Zeiterfassungen sind`} noch nicht bestätigt.`);
   punkte.sort((a, b) => SCHWERE[a.schwere] - SCHWERE[b.schwere] || vergleich(a.art, b.art));
   return { ok: true, ym, punkte, nichtBewertet: ["zuschlagszuordnung", "vormonatsabweichung", "fehlende_zeiterfassung"] };
 }

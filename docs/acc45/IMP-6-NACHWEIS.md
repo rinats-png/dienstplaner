@@ -357,3 +357,27 @@ Läufe 2026-12-11 (`--maxWorkers=2`): 11 Dateien der Kette `pruefung:imp6-mehrfa
 
 **Offen, keine Technik:** (1) Review (Opus) und Abnahme der Planwirkung, Staging und fachliche Freigabe (Register: `reviewt`, `stagingGeprueft`, `fachlichFreigegeben` false); (2) Einschalten der Planwirkung (`CENTRIC_SCHICHTMODELL_WIRKUNG`, Stichtag, Prüfbetrieb A) nur mit Betreiberfreigabe; (3) Restkanal am Fensterrand der Teilrollen und Datenschutzbeauftragter vor dem Einschalten (P2-29); (4) Datenrettung (`/einrichten/datenrettung`): Freigabe durch Betreiber/Verwalter statt „Leitung, Grund, Protokoll“ ist zu bestätigen (`ABSCHLUSS-ABGLEICH.md`); (5) Entscheidung des Koordinators, ob IMP-6 danach `INTEGRATED` wird. IMP-7 (nur Analyse) hängt nicht davon ab, siehe `IMP-7-PLANHISTORIE.md`.
 
+## Nachtrag 2026-12-24: Belegte Git-Commit-Referenzen (T11 / IMP-6)
+
+Nachzug der fehlenden Merge- und Folge-Commits (alle direkt aus der Git-Historie geprüft; die datierten Abschnitte oben bleiben unverändert):
+
+- `2dd947c19` (2026-11-10): Merge PR #185 (`feature/imp-6-schichtmodelle`).
+- `0b3c3ab77` (2026-11-12): Merge PR #240 (`feature/imp-6-vorschau`).
+- `fef481b2d` (2026-11-12): Merge PR #251 (`fix/imp-6-analyse-cache`).
+- `ca25fea9c` (2026-11-13): Merge PR #263 (`feature/imp-6-mehrere-modelle`).
+- `8200976ae` (2026-11-19): Merge PR #369 (`feat/imp6-schichtmodelle-zyklen`).
+- `c581f9031` (2026-11-19): Merge PR #372 (`feat/imp6-eigenes-modell`).
+- `7c9d275f6` (2026-11-20): Merge PR #423 (`acc45/imp/imp-6-ui`).
+- `e0ffa6fa4` (2026-11-30): A2 Import-Schichtzyklus (Prüfung im Faden, Plan, Übernahme, Oberflächen-Schicht).
+- `36e39560f` (2026-11-30): Review #690 (Veraltet-Schutz der Schicht-Vorschau, `nurGeplant`).
+- `a90204c14` (2026-11-30): Merge PR #690 (`acc45/import-schichtzyklus`).
+- `2075b53bb` (2026-12-04): `W78 P6 (5)` Restore Variante B und Ausnahmeweg Datenrettung.
+- `de3d72e1f` (2026-12-05): `W189 (F31 a)` Archivieren gesperrt, solange ein Schichtmodell die Dienstart nennt.
+- `f9fa1a4c4` (2026-12-05): `W202` Doku Selbstauskunft und Fassungen.
+- `d569c60b2` (2026-12-11): `IMP-7` Analyse historischer Dienstpläne (`CENTRIC_IMPORT_PLANMUSTER`).
+- `a8455ef6d` (2026-12-17): Telefonbreite (`T2`), Schicht-Dialog `E9–E12` im Browser gelaufen, `E13`.
+- `1d9d24ac4` (2026-12-19): `schichtmodellWirkungAn()` auf `!== "aus"` (`standard-an`) umgestellt; die wirksame Planwirkung je Betrieb bleibt weiterhin fail-closed an `CENTRIC_SCHICHTMODELL_WIRKUNG_AB` und die Betriebsfreigabe gebunden.
+- `257e8fc8e` (2026-12-21): `W13` FN-Abnahme `S3`, `S5`, `Z10`, `T11` (`docs/acc45/fn-abnahme-w13-s3-s5-z10-t11.md`).
+- `7563e1f28` (2026-12-21): `W17A` Doku-Abgleich (inkl. Bereinigung Kommentar `server/lib/schalter.mjs:470`).
+- `25323cb84` (2026-12-23): E2E-Fix in `e2e/import-schichtzyklus.spec.mjs` (Warten auf entprellte Tour-Speicherung).
+
