@@ -694,10 +694,10 @@ for (const profil of PROFILE) {
       pruefeKeinApiLeak(await leitstand.innerText(), "DOM vor Verlauf");
 
       // Verlauf aufklappen und DOM erneut auf Datenschutzlecks prüfen
-      const verlaufSummary = leitstand.locator("details summary").first();
+      const verlaufSummary = leitstand.locator("details.p0-details summary").first();
       await expect(verlaufSummary).toContainText("Verlauf");
       await verlaufSummary.click();
-      await expect(leitstand.locator("details[open] li").first()).toBeVisible();
+      await expect(leitstand.locator("details.p0-details[open] li").first()).toBeVisible();
       pruefeKeinApiLeak(await leitstand.innerText(), "DOM mit aufgeklapptem Verlauf");
 
       await pruefeKeinUeberlauf(page, `${profil.label} Lagebild aktiv`);
@@ -728,9 +728,10 @@ for (const profil of PROFILE) {
       await ruhe(page);
       await geheZu(page, "Lagebild");
       const nachNotfall = page.getByLabel("Ausfallmanagement und laufende Nachbesetzungen");
+      await expect(nachNotfall.getByRole("button", { name: "Abbruch" })).toBeVisible();
       await expect(nachNotfall.getByRole("button", { name: "Notfall parallel öffnen" })).toHaveCount(0);
-      await nachNotfall.locator("details summary").first().click();
-      await expect(nachNotfall.locator("details[open] li").first()).toBeVisible();
+      await nachNotfall.locator("details.p0-details summary").first().click();
+      await expect(nachNotfall.locator("details.p0-details[open] li").first()).toBeVisible();
       pruefeKeinApiLeak(await nachNotfall.innerText(), "DOM nach notfall_oeffnen");
 
       const apiNachNotfall = await fetch(`${env.basis}/api/ausfallkette-status`, {
@@ -753,8 +754,8 @@ for (const profil of PROFILE) {
       const nachAbbruch = page.getByLabel("Ausfallmanagement und laufende Nachbesetzungen");
       await expect(nachAbbruch.locator('[data-stand="aktiv"]')).toContainText("4. Besetzt / Ende");
       await expect(nachAbbruch.getByRole("button", { name: "Notfall parallel öffnen" })).toHaveCount(0);
-      await nachAbbruch.locator("details summary").first().click();
-      await expect(nachAbbruch.locator("details[open] li").first()).toBeVisible();
+      await nachAbbruch.locator("details.p0-details summary").first().click();
+      await expect(nachAbbruch.locator("details.p0-details[open] li").first()).toBeVisible();
       pruefeKeinApiLeak(await nachAbbruch.innerText(), "DOM nach abbrechen");
 
       const apiNachAbbruch = await fetch(`${env.basis}/api/ausfallkette-status`, {
