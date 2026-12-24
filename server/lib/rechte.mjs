@@ -3576,6 +3576,16 @@ function eintragFestCode(grund) {
 }
 const tageZurueck = (heute, tag) => Math.round((Date.parse(`${heute}T00:00:00Z`) - Date.parse(`${tag}T00:00:00Z`)) / 864e5);
 const uhrzeitBerlin = () => new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
+/* Vom Server gesetzte Uhrzeit eines Dienstbucheintrags (wie UEBERGABE_SERVERFELDER): Der Browser hält nach dem Speichern
+   seine eigene Kopie; über eine Minutengrenze hinweg (1,2 s Debounce) weicht `zeit` ab. Alle übrigen Felder bleiben
+   streng gleich, und gespeichert bleibt weiter byte-gleich `vorher` (M-8). */
+const DIENSTBUCH_SERVER_ZEIT = ["zeit"];
+const DIENSTBUCH_ZEIT_FORM = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const dienstbuchGleichOhneZeit = (vorher, e) => (
+  typeof vorher.zeit === "string" && typeof e.zeit === "string" && DIENSTBUCH_ZEIT_FORM.test(e.zeit)
+  && gleich(ohne(vorher, DIENSTBUCH_SERVER_ZEIT), ohne(e, DIENSTBUCH_SERVER_ZEIT))
+    ? vorher : null
+);
 function dienstbuchVoll(altM, neu, sitzung) {
   const altL = (Array.isArray(altM.dienstbuch) ? altM.dienstbuch : []).filter((e) => e && typeof e === "object");
   if (!Array.isArray(neu)) return altL.length ? { grund: DIENSTBUCH_UNVERAENDERLICH } : { liste: neu };
@@ -3595,7 +3605,7 @@ function dienstbuchVoll(altM, neu, sitzung) {
     if (berichtigung && !(kennungGueltig(e.bezug) && bekannt.has(String(e.bezug)))) return null;
     return { id: e.id, datum: e.datum, art: e.art, text: e.text, zeit: uhrzeitBerlin(), durch: name, vonId: ich ? ich.id : null,
       einheitId: e.einheitId === undefined ? null : e.einheitId, ...(berichtigung ? { bezug: String(e.bezug) } : {}) };
-  } });
+  }, aenderung: dienstbuchGleichOhneZeit });
   if (!r.grund) return r;
   return { grund: dienstbuchGrund(r.grund) };
 }
@@ -4120,7 +4130,7 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
           return { id: e.id, datum: e.datum, art: e.art, text: e.text,
             zeit: new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" }),
             durch: meinName, vonId: ich.id, einheitId: eigene, ...(berichtigung ? { bezug: String(e.bezug) } : {}) };
-        } });
+        }, aenderung: (vorher, e) => (eintragDerEinheit(vorher, eigene) ? dienstbuchGleichOhneZeit(vorher, e) : null) });
         if (r.grund) return nein(dienstbuchGrund(r.grund));   // I-1: feste Codes auch auf dem SV-Weg
         aus.dienstbuch = r.liste;
         break;

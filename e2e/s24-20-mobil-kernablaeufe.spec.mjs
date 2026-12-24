@@ -436,6 +436,7 @@ async function pruefeTouchZiele(page, label) {
 
 async function geheZuTab(page, name) {
   const re = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s+\\d+(?:\\s+ungelesen)?)?\\s*$`);
+  await expect(page.locator(".m-tabs:visible, .tabbar:visible, .kopf-menue:visible, .seitenleiste .slink:visible").first()).toBeVisible();
   const mTabs = page.locator(".m-tabs:visible");
   if ((await mTabs.count()) > 0) {
     const btn = mTabs.getByRole("button", { name: re }).first();
@@ -456,6 +457,7 @@ async function geheZuTab(page, name) {
   const menue = page.locator(".kopf-menue:visible").first();
   if ((await menue.count()) > 0 && (await page.locator(".seitenleiste.offen").count()) === 0) {
     await menue.click();
+    await expect(page.locator(".seitenleiste.offen")).toBeVisible();
   }
   const eintrag = page.locator(".seitenleiste .slink", { hasText: name }).filter({ hasText: re }).first();
   await expect(eintrag, `Seitenleisten-Eintrag ${name}`).toBeVisible();
@@ -588,6 +590,7 @@ test.describe("S24-20 Mobile Kernablaeufe (Chromium-Touch-Emulation)", () => {
     // Reload-Persistenz: Antrag steht unter "Genehmigt"
     await page.reload({ waitUntil: "domcontentloaded" });
     await startbildWeg(page);
+    await expect(page.locator(".m-tabs, .tabbar, .kopfleiste").first()).toBeVisible();
     await geheZuTab(page, "Anträge");
     await page.getByRole("tab", { name: "Genehmigt" }).click();
     await expect(page.getByText("S24-20 Urlaubstest")).toBeVisible();

@@ -3398,6 +3398,10 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", ks, "abgewiesen", "arbeitszeitverteilung: ungültige Wertform", wer);
           return antwort({ fehler: "Der Bestand ist ungültig.", text: zuSchreiben.verweigert, code: AZV_UNGUELTIG_CODE }, 422);
         }
+        if (zuSchreiben.verweigert && zuSchreiben.code === URLAUB_UNGUELTIG_CODE) {
+          await protokoll("schreiben", ks, "abgewiesen", "urlaubsanspruch: ungültige Wertform", wer);
+          return antwort({ fehler: "Der Bestand ist ungültig.", text: zuSchreiben.verweigert, code: URLAUB_UNGUELTIG_CODE }, 422);
+        }
         if (zuSchreiben.verweigert && zuSchreiben.code === PREISVERSION_CODE) {
           /* W59 Nr. 2: keine Rechtefrage — klare Meldung, 422. */
           await protokoll("schreiben", ks, "abgewiesen", "Buchung unter nicht aktueller Preisversion", wer);

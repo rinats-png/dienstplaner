@@ -649,7 +649,7 @@ export function pruefen(m, von, bis) {
 
        Der Befund hängt am ersten Tag des Zeitraums: Er gilt für den Betrieb,
        nicht für einen Tag. */
-    for (const q of m.qualifikationen) {
+    for (const q of Array.isArray(m.qualifikationen) ? m.qualifikationen : []) {
       for (const mangel of regelMaengel(q)) {
         push({ art: "regelsatz", schwere: mangel.schwere, datum: von, ref: `q|${q.id}|${mangel.art}`,
           titel: `Regel prüfen: ${q.name}`, text: mangel.text });

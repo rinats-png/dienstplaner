@@ -667,10 +667,11 @@ describe("Jeder produktive Zugriffspfad prüft mit", () => {
     /* P27-2 (21.12.2026): preisverwaltung.mjs liest die Sitzung über arbeitssitzungLesen. */
     /* M22 W10+W13 (22.12.2026): ki-loeschkontrolle.mjs und supportzugriff.mjs lesen über arbeitssitzungLesen. */
     /* 54-F8 / W-OP-59 (23.12.2026): schichtmodell-analyse.mjs liest die Sitzung über arbeitssitzungLesen. */
+    /* 54-F16/F17 / W-OP-63 (24.12.2026): regel-erklaerer.mjs liest die Sitzung über arbeitssitzungLesen. */
     expect(leser.sort()).toEqual(["altplan.mjs", "ausfallvorschlag.mjs", "daten.mjs", "dienstmodell.mjs", "einladung-stapel.mjs", "einladung.mjs",
       "einrichtungszugriff.mjs", "einsatzauswertung.mjs", "erklaerer.mjs", "fragendaten.mjs", "governance.mjs", "grosskunden.mjs",
       "gutachten.mjs", "hilfe.mjs", "import.mjs", "kalender.mjs", "ki-loeschkontrolle.mjs", "lage.mjs", "nachrichtenwerkstatt.mjs", "planaenderungen.mjs",
-      "planhistorie.mjs", "preisverwaltung.mjs", "qa-testausgang.mjs", "rabatte.mjs", "rueckmeldung.mjs", "schichtmodell-analyse.mjs", "supportzugriff.mjs", "tarifwechsel.mjs", "vertretung.mjs",
+      "planhistorie.mjs", "preisverwaltung.mjs", "qa-testausgang.mjs", "rabatte.mjs", "regel-erklaerer.mjs", "rueckmeldung.mjs", "schichtmodell-analyse.mjs", "supportzugriff.mjs", "tarifwechsel.mjs", "vertretung.mjs",
       "zahlungsstatus.mjs", "zustellung.mjs"]);
     expect(roh, "Dateien, die eine Sitzung auf dem alten Weg lesen").toEqual([]);
     /* Und die Primitive gibt es genau einmal. */
