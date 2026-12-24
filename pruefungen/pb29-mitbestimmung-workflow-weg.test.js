@@ -148,10 +148,10 @@ describe("R Reiner Weg", () => {
     const r = ok(liste, ANLEGEN, LEITUNG);
     expect(liste).toEqual([]);
     expect(r.liste).toHaveLength(1);
-    const k = mitbestimmungSchluessel("raum-x", "m1");
+    const k = mitbestimmungSchluessel("raum-x", "mandant-geheim-42");
     expect(k.startsWith(`${MITBESTIMMUNG_PRAEFIX}raum-x:`)).toBe(true);
     expect(k).toMatch(/^mitbestimmung:raum-x:[0-9a-f]{64}$/);
-    expect(k).not.toContain("m1");
+    expect(k).not.toContain("mandant-geheim-42");
   });
 });
 
