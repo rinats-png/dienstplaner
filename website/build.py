@@ -540,7 +540,7 @@ PAKETE = [
     dict(id="reinigung", name="Reinigung", kurz="Geplantes Branchenpaket für Objekt- und Gebäudereinigung."),
     dict(id="veranstaltung", name="Veranstaltung", kurz="Geplantes Branchenpaket für Event- und Veranstaltungsdienstleister."),
     dict(id="freizeit_sport", name="Freizeit und Sport", kurz="Geplantes Branchenpaket für Freizeit-, Bäder- und Sportbetriebe."),
-    dict(id="ambulante_pflege", name="Ambulante Pflege", kurz="Geplantes Branchenpaket für ambulante Pflegedienste (eigenes Tourenmodul in Vorbereitung)."),
+    dict(id="ambulante_pflege", name="Ambulante Pflege", kurz="Geplantes Branchenpaket für ambulante Pflegedienste (Tourenplanung technisch im Pilotbetrieb; noch nicht regulär buchbar)."),
     dict(id="logistik", name="Logistik", kurz="Geplantes Branchenpaket für Lager- und Verteilzentren."),
     dict(id="transport_verkehr", name="Transport und Verkehr", kurz="Geplantes Branchenpaket für Transport- und Verkehrsbetriebe."),
     dict(id="werk_objektschutz", name="Werk- und Objektschutz", kurz="Geplantes Branchenpaket für Werk- und Objektschutz."),
@@ -2764,7 +2764,7 @@ der IP-Adresse. Diese Daten nutzen wir, um den Zugang
 bereitzustellen und bei Fragen erreichbar zu sein; Rechtsgrundlage ist Artikel 6 Absatz 1
 Buchstabe b DSGVO (vorvertragliche Maßnahme). Für diese Verarbeitung sind wir
 Verantwortlicher.</p>
-<p>Derzeit ist das Anlegen eines Testbetriebs über die Anwendung ausgeschaltet; Testbetriebe aus früherer Zeit sind noch gespeichert. Der öffentliche Demozugang der Anwendung führt in einen gemeinsamen Demobetrieb: Was dort eingegeben wird, speichert der Server, und andere Besucher können es sehen. Geben Sie dort keine echten Daten ein.</p>
+<p>Über die Anwendung sind derzeit die öffentliche Test- und Demo-Registrierung sowie der Demozugang freigeschaltet (<code>CENTRIC_PUBLIC_REGISTRATION=true</code>, <code>CENTRIC_DEMO_REGISTRIERUNG=true</code>, <code>CENTRIC_DEMO=true</code>); die kostenpflichtige Selbstbuchung (<code>CENTRIC_SELBSTSTART=false</code>) ist deaktiviert. Testbetriebe aus früherer Zeit können weiterhin gespeichert sein. Der öffentliche Demozugang der Anwendung führt in einen gemeinsamen Demobetrieb: Was dort eingegeben wird, speichert der Server, und andere Besucher können es sehen. Geben Sie dort keine echten Daten ein.</p>
 <p>Einen Testbetrieb nutzen Sie bitte ausschließlich mit erfundenen Daten. Echte
 Beschäftigtendaten gehören erst nach Abschluss der erforderlichen Vereinbarungen,
 insbesondere des Vertrags zur Auftragsverarbeitung, in die Anwendung. Die Anwendung prüft
