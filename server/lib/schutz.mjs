@@ -544,6 +544,8 @@ export const GRENZEN = {
   planaenderungen: { versuche: 30, fenster: 60, sperre: 60 },
   /* Altplan-Vorschau (WP-I19): je PERSON; eine Tabelle von Hand, jede Anfrage prüft den Plan, 20 je Minute reichen weit. */
   altplanvorschau: { versuche: 20, fenster: 60, sperre: 60 },
+  /* Altplan-Upload (F7B, W-P0A-F7B): je PERSON; Upload, Status und Löschen von Hand, fail-closed bei Störung der Bremse. */
+  altplanupload: { versuche: 20, fenster: 60, sperre: 60, failClosed: true },
   /* Einsatzauswertung (N08C): je PERSON; die Leitung ruft Person und Monat von Hand ab. */
   einsatzauswertung: { versuche: 60, fenster: 60, sperre: 60 },
   /* Ausfall-Vorschlag (WP-I20): je PERSON; jede Anfrage rechnet die Ersatzsuche, von Hand ausgelöst, 20 je Minute reichen weit. */

@@ -38,63 +38,84 @@ const MAGIC = Object.freeze([
 
 /** Namen, die in einem PDF aktiven Inhalt bedeuten. */
 const PDF_AKTIV = /\/(JavaScript|JS|Launch|EmbeddedFile|EmbeddedFiles|OpenAction|AA|RichMedia|XFA|SubmitForm|ImportData|GoToR|GoToE)(?![A-Za-z0-9])/;
-const PDF_PAGE_OBJ = /\/Type\s*\/Page(?![A-Za-z0-9])/g;
-const PDF_PAGES_MARKER = /\/Type\s*\/Pages(?![A-Za-z0-9])/g;
-const PDF_COUNT_KEY = /\/Count\s+(-?\d+)/g;
+const PDF_TYPE_PAGES_Y = /\/Type\s*\/Pages(?![A-Za-z0-9])/y;
+const PDF_TYPE_PAGE_Y = /\/Type\s*\/Page(?![A-Za-z0-9])/y;
+const PDF_COUNT_KEY_Y = /\/Count\s+(-?\d+)/y;
+export const PDF_PAGES_MARKER_MAX = 256;
+export const PDF_DICT_TIEFE_MAX = 64;
+export const PDF_DICT_FENSTER_MAX = 64 * 1024;
 
 /** #xx in PDF-Namen (/J#53 = /JS) vor dem Suchen auflösen. */
 const nameAufloesen = (s) => s.replace(/#([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
 
 /**
- * Findet das umgebende `<< ... >>`-Wörterbuch (linear, ohne verschachtelte Regex) und prüft Top-Level-`/Count`-Werte
- * in `/Type /Pages`-Objekten sowie die Gesamtzahl der `/Type /Page`-Objekte (fail-closed bei Überschreitung oder negativem Wert).
+ * Linearer Einmal-Scan (O(n)) mit explizitem Wörterbuch-Stapel sowie harten Limits für Marker-Anzahl, Verschachtelungstiefe
+ * und Wörterbuch-Fenster (fail-closed bei jeder Überschreitung, negativem oder ungültigem `/Count`).
  */
 function pdfSeitenOk(aufgeloest, seitenMax) {
+  const len = aufgeloest.length;
+  /** @type {Array<{ start: number, istPages: boolean, countUngueltig: boolean }>} */
+  const stapel = [];
   let pageAnzahl = 0;
-  PDF_PAGE_OBJ.lastIndex = 0;
-  while (PDF_PAGE_OBJ.exec(aufgeloest) !== null) {
-    pageAnzahl += 1;
-    if (pageAnzahl > seitenMax) return false;
+  let pagesMarkerAnzahl = 0;
+
+  for (let i = 0; i < len; i += 1) {
+    const ch = aufgeloest.charCodeAt(i);
+    if (ch === 0x3c && i + 1 < len && aufgeloest.charCodeAt(i + 1) === 0x3c) {
+      if (stapel.length >= PDF_DICT_TIEFE_MAX) return false;
+      stapel.push({ start: i, istPages: false, countUngueltig: false });
+      i += 1;
+      continue;
+    }
+    if (ch === 0x3e && i + 1 < len && aufgeloest.charCodeAt(i + 1) === 0x3e) {
+      if (stapel.length > 0) {
+        const rahmen = stapel.pop();
+        if (rahmen.istPages && (rahmen.countUngueltig || (i + 2 - rahmen.start) > PDF_DICT_FENSTER_MAX)) return false;
+      }
+      i += 1;
+      continue;
+    }
+    if (ch !== 0x2f) continue;
+
+    PDF_TYPE_PAGES_Y.lastIndex = i;
+    if (PDF_TYPE_PAGES_Y.test(aufgeloest)) {
+      pagesMarkerAnzahl += 1;
+      if (pagesMarkerAnzahl > PDF_PAGES_MARKER_MAX) return false;
+      if (stapel.length > 0) {
+        const rahmen = stapel[stapel.length - 1];
+        rahmen.istPages = true;
+        if (rahmen.countUngueltig || (i - rahmen.start) > PDF_DICT_FENSTER_MAX) return false;
+      }
+      i = PDF_TYPE_PAGES_Y.lastIndex - 1;
+      continue;
+    }
+
+    PDF_TYPE_PAGE_Y.lastIndex = i;
+    if (PDF_TYPE_PAGE_Y.test(aufgeloest)) {
+      pageAnzahl += 1;
+      if (pageAnzahl > seitenMax) return false;
+      i = PDF_TYPE_PAGE_Y.lastIndex - 1;
+      continue;
+    }
+
+    if (stapel.length > 0) {
+      PDF_COUNT_KEY_Y.lastIndex = i;
+      const cm = PDF_COUNT_KEY_Y.exec(aufgeloest);
+      if (cm !== null) {
+        const wert = Number(cm[1]);
+        if (!Number.isSafeInteger(wert) || wert < 0 || wert > seitenMax) {
+          const rahmen = stapel[stapel.length - 1];
+          rahmen.countUngueltig = true;
+          if (rahmen.istPages) return false;
+        }
+        i = PDF_COUNT_KEY_Y.lastIndex - 1;
+      }
+    }
   }
-  PDF_PAGES_MARKER.lastIndex = 0;
-  let m;
-  while ((m = PDF_PAGES_MARKER.exec(aufgeloest)) !== null) {
-    // Rückwärts zum öffnenden `<<` auf Ebene 0 dieses Wörterbuchs.
-    let tiefe = 0;
-    let start = -1;
-    for (let i = m.index - 1; i >= 1; i--) {
-      if (aufgeloest[i] === ">" && aufgeloest[i - 1] === ">") { tiefe += 1; i -= 1; }
-      else if (aufgeloest[i] === "<" && aufgeloest[i - 1] === "<") {
-        if (tiefe === 0) { start = i - 1; break; }
-        tiefe -= 1;
-        i -= 1;
-      }
-    }
-    if (start < 0) continue;
-    // Vorwärts bis zum zugehörigen schließenden `>>` und nur Ebene 1 nach `/Count` durchsuchen.
-    tiefe = 0;
-    let ende = aufgeloest.length;
-    for (let i = start; i < aufgeloest.length - 1; i++) {
-      if (aufgeloest[i] === "<" && aufgeloest[i + 1] === "<") { tiefe += 1; i += 1; }
-      else if (aufgeloest[i] === ">" && aufgeloest[i + 1] === ">") {
-        tiefe -= 1;
-        i += 1;
-        if (tiefe === 0) { ende = i + 1; break; }
-      }
-    }
-    let flach = "";
-    tiefe = 0;
-    for (let i = start + 2; i < ende - 2; i++) {
-      if (aufgeloest[i] === "<" && aufgeloest[i + 1] === "<") { tiefe += 1; i += 1; continue; }
-      if (aufgeloest[i] === ">" && aufgeloest[i + 1] === ">") { if (tiefe > 0) tiefe -= 1; i += 1; continue; }
-      if (tiefe === 0) flach += aufgeloest[i];
-    }
-    PDF_COUNT_KEY.lastIndex = 0;
-    let cm;
-    while ((cm = PDF_COUNT_KEY.exec(flach)) !== null) {
-      const wert = Number(cm[1]);
-      if (!Number.isSafeInteger(wert) || wert < 0 || wert > seitenMax) return false;
-    }
+
+  for (let s = 0; s < stapel.length; s += 1) {
+    const rahmen = stapel[s];
+    if (rahmen.istPages && (rahmen.countUngueltig || (len - rahmen.start) > PDF_DICT_FENSTER_MAX)) return false;
   }
   return true;
 }
