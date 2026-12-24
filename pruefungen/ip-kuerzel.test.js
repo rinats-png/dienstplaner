@@ -80,12 +80,19 @@ describe("IP-Kürzel mit Servergeheimnis", () => {
     expect(kennung(anfrage("203.0.113.7"), null)).toBe(`a:${sha("203.0.113.7")}`);
   });
 
-  it("ohne Pfeffer in Produktion: wirft fail-closed statt ungepfeffertem Hash", () => {
+  it("ohne Pfeffer in Produktion: prozesslokaler CSPRNG-HMAC statt ungesalzenem Hash", () => {
     delete process.env.CENTRIC_PFEFFER;
     process.env.NODE_ENV = "production";
-    expect(() => adressKuerzel("203.0.113.7")).toThrow(/CENTRIC_PFEFFER fehlt/);
+    const p1 = adressKuerzel("203.0.113.7");
+    expect(p1).toMatch(/^[0-9a-f]{16}$/);
+    expect(p1).not.toBe(sha("203.0.113.7"));
+    expect(adressKuerzel("203.0.113.7")).toBe(p1);
+    expect(adressKuerzel("203.0.113.8")).not.toBe(p1);
     process.env.CENTRIC_PFEFFER = "   ";
-    expect(() => adressKuerzel("203.0.113.7")).toThrow(/CENTRIC_PFEFFER fehlt/);
+    expect(adressKuerzel("203.0.113.7")).toBe(p1);
+    expect(kennung(anfrage("203.0.113.7"), null)).toBe(`a:${p1}`);
+    process.env.CENTRIC_PFEFFER = "pruef-pfeffer-eins";
+    expect(adressKuerzel("203.0.113.7")).not.toBe(p1);
   });
 
   it("Sitzungskennungen bleiben unverändert (persistente Vergleiche, raumKennung)", () => {

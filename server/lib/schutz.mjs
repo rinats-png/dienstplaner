@@ -56,6 +56,8 @@ const kurz = (s) => createHash("sha256").update(String(s)).digest("hex").slice(0
 
 /** @type {{ pfeffer: string, schluessel: Buffer } | null} */
 let ipSchluesselMerk = null;
+/** @type {Buffer | null} */
+let ipNotSchluessel = null;
 
 /** Der Schlüssel der Adresskürzel aus CENTRIC_PFEFFER, oder null ohne Pfeffer.
     @returns {Buffer | null} */
@@ -69,13 +71,14 @@ function ipSchluessel() {
   return schluessel;
 }
 
-/** Das Kürzel einer Adresse (16 Hex): mit Pfeffer HMAC; in Produktion ohne Pfeffer fail-closed, sonst der alte Hash.
+/** Das Kürzel einer Adresse (16 Hex): mit Pfeffer HMAC; in Produktion ohne Pfeffer prozesslokaler CSPRNG-HMAC (nie ungesalzener SHA-256), sonst der alte Hash.
     @param {string} adresse */
 export function adressKuerzel(adresse) {
   const k = ipSchluessel();
   if (!k) {
     if (String(process.env.NODE_ENV || "").trim().toLowerCase() === "production") {
-      throw new Error("CENTRIC_PFEFFER fehlt: ungepfeffertes Adresskürzel ist in Produktion unzulässig.");
+      if (!ipNotSchluessel) ipNotSchluessel = randomBytes(32);
+      return createHmac("sha256", ipNotSchluessel).update(String(adresse)).digest("hex").slice(0, 16);
     }
     return kurz(adresse);
   }
