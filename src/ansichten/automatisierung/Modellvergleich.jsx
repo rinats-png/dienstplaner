@@ -9,6 +9,7 @@ import { n2 } from "../../lib/format.js";
 import { heute as heuteTag } from "../../lib/datum.js";
 import { darf } from "../../lib/berechtigung.js";
 import { sitzungsKopf, zugangsdaten } from "../../speicher.js";
+import { kiBetriebsEntscheidung } from "../../../server/lib/ki-steuerung.mjs";
 import "../../crystal15/automatisierung-ui.css";
 
 function naechsterTagIso(iso) {
@@ -18,6 +19,26 @@ function naechsterTagIso(iso) {
 }
 
 const AUSFALL_STUFEN = [0, 5, 10, 20, 30];
+
+function istValideF8Antwort(d) {
+  return !!(d
+    && d.ok === true
+    && typeof d.stichtag === "string"
+    && typeof d.zyklusTage === "number"
+    && Array.isArray(d.zustaende)
+    && Array.isArray(d.bewertung)
+    && d.ebenen && typeof d.ebenen === "object"
+    && typeof d.hinweis === "string");
+}
+
+function f8ZustandTon(zustand) {
+  if (zustand === "regelkonform") return "ok";
+  if (zustand === "Regelbefunde") return "danger";
+  if (zustand === "rechnerisch unterdeckt" || zustand === "geringe Reserve" || zustand === "hohe Wechselbelastung") {
+    return "warn";
+  }
+  return "neutral";
+}
 
 export function modellAusServerEintrag(k, m) {
   const sim = k && k.simulation && typeof k.simulation === "object" ? k.simulation : {};
@@ -111,6 +132,12 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
   const darfVergleichen = !!(sitz && !istDemo && !istSicherung && !istSonder
     && ["leitung", "planer", "kunde", "betreiber"].includes(serverRolle)
     && (serverRolle === "betreiber" || !personenRolle || ["leitung", "planer"].includes(personenRolle)));
+  /* Exakter Abgleich mit server/lib/schichtmodell-analyse.mjs (F8_ROLLEN = ["leitung"]),
+     server/lib/intelligence/positivliste.mjs und server/funktionen/schichtmodell-analyse.mjs. */
+  const f8Aktiv = !!(sitz && !istDemo && !istSicherung && !istSonder
+    && serverRolle === "leitung"
+    && (!personenRolle || personenRolle === "leitung")
+    && kiBetriebsEntscheidung(m && m.einstellungen, "F8") === "OK");
   const editierbar = !!(sitz && !istDemo && !istSicherung && !istSonder
     && ["leitung", "kunde", "betreiber"].includes(serverRolle)
     && (darf(sitz, "pattern.edit") || darf(sitz, "org.edit")));
@@ -123,6 +150,8 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
   const [serverVorschau, setServerVorschau] = useState(null);
   const [checklisteOk, setChecklisteOk] = useState(false);
   const [serverRangfolge, setServerRangfolge] = useState(Array.isArray(initialRangfolge) ? initialRangfolge : null);
+  const [f8Zustand, setF8Zustand] = useState(null);
+  const [f8Rev, setF8Rev] = useState(0);
   const [ladeFehler, setLadeFehler] = useState("");
   const [meldung, setMeldung] = useState("");
   const [uebernimmt, setUebernimmt] = useState(false);
@@ -161,12 +190,36 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
     return () => { aktiv = false; };
   }, [mId, darfVergleichen, initialRangfolge]);
 
+  useEffect(() => {
+    if (!mId || !f8Aktiv || typeof fetch !== "function") {
+      setF8Zustand(null);
+      return;
+    }
+    let aktiv = true;
+    fetch("/api/schichtmodell-analyse", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: sitzungsKopf(),
+      body: JSON.stringify({}),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!aktiv) return;
+        setF8Zustand(istValideF8Antwort(d) ? { mandantId: mId, daten: d } : null);
+      })
+      .catch(() => {
+        if (aktiv) setF8Zustand(null);
+      });
+    return () => { aktiv = false; };
+  }, [mId, f8Aktiv, f8Rev]);
+
   const modelle = useMemo(() => {
     if (!m || !Array.isArray(serverRangfolge)) return [];
     return serverRangfolge.slice(0, 6).map((k) => modellAusServerEintrag(k, m));
   }, [m, serverRangfolge]);
 
   if (!m) return null;
+  const f8Analyse = f8Aktiv && f8Zustand && f8Zustand.mandantId === mId ? f8Zustand.daten : null;
   const gewaehlt = modelle.find((x) => x.id === vorschauId) || null;
 
   const vorschauPruefen = async (id) => {
@@ -233,6 +286,7 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
         if (aktivRef.current) {
           setServerVorschau(null);
           setChecklisteOk(false);
+          setF8Rev((n) => n + 1);
           setMeldung(
             nachgeladen
               ? `${gewaehlt.name} ab ${abDatum} übernommen.`
@@ -363,6 +417,80 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
           </div>
           {meldung && <p className="p0-hinweis" role="status" style={{ marginTop: 8 }}>{meldung}</p>}
         </CrystalAussparung>
+      )}
+
+      {f8Analyse && (
+        <section
+          className="karte-still p0-karte"
+          data-funktion="F8"
+          aria-label="Schichtmodell-Analyse (ohne KI)"
+        >
+          <div className="p0-kopf">
+            <div className="p0-titelgruppe">
+              <h3 className="p0-titel">Schichtmodell-Analyse (deterministisch, ohne KI)</h3>
+              <p className="p0-unter">
+                Stichtag {f8Analyse.stichtag} · Zyklus {f8Analyse.zyklusTage} Tage
+                {typeof f8Analyse.betrachteteTage === "number" ? ` · betrachtet: ${f8Analyse.betrachteteTage} Tage` : ""}
+              </p>
+            </div>
+            {f8Analyse.zustaende.length > 0 && (
+              <div className="p0-auto-pills">
+                {f8Analyse.zustaende.filter((z) => typeof z === "string" && z).map((z) => (
+                  <Pill key={z} tone={f8ZustandTon(z)} size="sm">{z}</Pill>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {f8Analyse.ebenen.legalitaet && (
+            <div className="p0-kennzahlen">
+              <div className="p0-wert">
+                <small>Wochenstunden (Mittel)</small>
+                <b>
+                  {typeof f8Analyse.ebenen.legalitaet.wochenstunden === "number"
+                    ? `${n2(f8Analyse.ebenen.legalitaet.wochenstunden)} h`
+                    : "nicht prüfbar"}
+                </b>
+              </div>
+              <div className="p0-wert">
+                <small>Ruhezeit-Verletzungen</small>
+                <b>
+                  {typeof f8Analyse.ebenen.legalitaet.ruhezeitVerletzungen === "number"
+                    ? String(f8Analyse.ebenen.legalitaet.ruhezeitVerletzungen)
+                    : "nicht prüfbar"}
+                </b>
+              </div>
+              <div className="p0-wert">
+                <small>Deckungsgrad</small>
+                <b>
+                  {!f8Analyse.ebenen.machbarkeit
+                    ? "nicht ausgewiesen"
+                    : (typeof f8Analyse.ebenen.machbarkeit.deckungsgrad === "number"
+                      ? `${n2(f8Analyse.ebenen.machbarkeit.deckungsgrad)} %`
+                      : "keine Vorgabe")}
+                </b>
+              </div>
+              <div className="p0-wert">
+                <small>Rückwärtswechsel / Zyklus</small>
+                <b>
+                  {f8Analyse.ebenen.wechselbelastung && typeof f8Analyse.ebenen.wechselbelastung.rueckwaertswechsel === "number"
+                    ? String(f8Analyse.ebenen.wechselbelastung.rueckwaertswechsel)
+                    : "nicht prüfbar"}
+                </b>
+              </div>
+            </div>
+          )}
+
+          {f8Analyse.bewertung.length > 0 && (
+            <ul className="p0-auto-eintraege">
+              {f8Analyse.bewertung.filter((s) => typeof s === "string" && s).map((satz, i) => (
+                <li key={i} className="p0-auto-eintrag"><span>{satz}</span></li>
+              ))}
+            </ul>
+          )}
+
+          <p className="p0-hinweis">{f8Analyse.hinweis}</p>
+        </section>
       )}
     </section>
   );
