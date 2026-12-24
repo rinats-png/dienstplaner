@@ -15,6 +15,7 @@ import {
   rechnungsausgangAbgleichen,
   rechnungsausgangPositionenFuerZahlung,
 } from "../lib/rechnungs-abgleich.js";
+import { BetreiberStammdatenKarte } from "./betreiber-stammdaten-karte.jsx";
 import "../crystal15/zahlungsstatus.css";
 
 export { steuersatzPruefen, testrechnungPositionenBauen };
@@ -118,6 +119,9 @@ export function ZahlungsstatusKarte({
 }) {
   const istBetreiber = modus === "betreiber";
   const [rechnungen, setRechnungen] = useState(null);
+  const [verzugStatus, setVerzugStatus] = useState(null);
+  const [verzugUebersicht, setVerzugUebersicht] = useState({});
+  const [betreiberdaten, setBetreiberdaten] = useState(null);
   const [filterStatus, setFilterStatus] = useState("");
   const [fehler, setFehler] = useState(null);
   const [meldung, setMeldung] = useState(null);
@@ -188,6 +192,9 @@ export function ZahlungsstatusKarte({
       const data = await res.json();
       if (!res.ok) throw new Error(data.fehler || "Zahlungsstatus konnte nicht geladen werden.");
       setRechnungen(Array.isArray(data.rechnungen) ? data.rechnungen : []);
+      setVerzugStatus(data.verzugStatus || null);
+      setVerzugUebersicht(data.verzugUebersicht && typeof data.verzugUebersicht === "object" ? data.verzugUebersicht : {});
+      if (data.betreiberdaten && typeof data.betreiberdaten === "object") setBetreiberdaten(data.betreiberdaten);
     } catch (e) {
       setFehler(e.message || "Zahlungsstatus konnte nicht geladen werden.");
     }
@@ -321,7 +328,30 @@ export function ZahlungsstatusKarte({
     }
   };
 
+  const verzugPruefen = async () => {
+    setLaeuft(true);
+    setFehler(null);
+    try {
+      const res = await fetch("/api/zahlungsstatus", {
+        method: "POST",
+        headers: standardKopf(headers),
+        credentials: "same-origin",
+        body: JSON.stringify({ aktion: "verzug_pruefen" }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.fehler || "Verzugsprüfung fehlgeschlagen.");
+      zeigeMeldung(`Verzug geprüft: ${data.geaendert || 0} aktualisiert, ${(data.gesperrteMandanten || []).length} auf Lese-/Exportzugriff.`);
+      await laden();
+    } catch (e) {
+      setFehler(e.message || "Verzugsprüfung fehlgeschlagen.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
   if (!istBetreiber && rechnungen && rechnungen.length === 0 && !filterStatus) return null;
+
+  const gesperrteListe = Object.values(verzugUebersicht || {}).filter((x) => x && x.leseUndExportNur);
 
   return (
     <Card className="c15-glas c15-zahl-karte" data-c15-reflex="7">
@@ -331,6 +361,16 @@ export function ZahlungsstatusKarte({
 
       {fehler && <div role="alert" className="c15-zahl-fehler">{fehler}</div>}
       {meldung && <div role="status" aria-live="polite" className="c15-zahl-ok">{meldung}</div>}
+      {!istBetreiber && verzugStatus && verzugStatus.leseUndExportNur && (
+        <div role="alert" className="c15-zahl-fehler">
+          Wegen Überschreitung der {verzugStatus.kulanzTage}-tägigen Kulanz gilt aktuell ausschließlich Lese- und Exportzugriff. Alle Daten und Exporte bleiben vollständig abrufbar; nach Zahlungseingang wird der Schreibzugriff automatisch wieder freigegeben.
+        </div>
+      )}
+      {istBetreiber && gesperrteListe.length > 0 && (
+        <div role="status" className="c15-zahl-fehler">
+          Lese- und Exportzugriff aktiv (Tag 14 nach Fälligkeit, B-16): {gesperrteListe.map((x) => x.mandantId).join(", ")}
+        </div>
+      )}
 
       <div className="c15-zahl-kopf">
         <div className="c15-zahl-filter">
@@ -341,8 +381,19 @@ export function ZahlungsstatusKarte({
             </Sel>
           </Field>
         </div>
-        <Btn size="sm" disabled={laeuft} onClick={laden}>Aktualisieren</Btn>
+        <div className="c15-zahl-steuern">
+          {istBetreiber && <Btn size="sm" disabled={laeuft} onClick={verzugPruefen}>Verzugsstufen prüfen</Btn>}
+          <Btn size="sm" disabled={laeuft} onClick={laden}>Aktualisieren</Btn>
+        </div>
       </div>
+
+      {istBetreiber && (
+        <BetreiberStammdatenKarte
+          daten={betreiberdaten}
+          headers={headers}
+          onGespeichert={(neu) => setBetreiberdaten(neu)}
+        />
+      )}
 
       {istBetreiber && (
         <form className="c15-zahl-form" onSubmit={testrechnungAnlegen}>
@@ -474,6 +525,11 @@ export function ZahlungsstatusKarte({
                   <div className="c15-zahl-zeile-kopf">
                     <Pill size="sm" tone={STATUS_TON[r.status] || "neutral"}>{STATUS_LABEL[r.status] || r.status}</Pill>
                     {r.istTestrechnung && <Pill size="sm" tone="warn">Testrechnung</Pill>}
+                    {r.verzug && r.verzug.aktuelleStufe !== null && (
+                      <Pill size="sm" tone={r.verzug.leseUndExportNur ? "danger" : "warn"}>
+                        {r.verzug.leseUndExportNur ? `Tag ${r.verzug.aktuelleStufe} · Nur Lesen/Export` : `Stufe Tag ${r.verzug.aktuelleStufe}`}
+                      </Pill>
+                    )}
                     {istBetreiber && abgleich.nachZahlungId.has(r.id) && (() => {
                       const ab = abgleich.nachZahlungId.get(r.id);
                       return <Pill size="sm" tone={ABGLEICH_TON[ab.zustand] || "neutral"}>{ABGLEICH_LABEL[ab.zustand] || ab.zustand}</Pill>;

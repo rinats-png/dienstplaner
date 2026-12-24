@@ -125,8 +125,10 @@ export function testrechnungSummenBerechnen(rechnung) {
   const zwischensummeCent = positionen.reduce((s, p) => s + euroZuCent(p.betragEuro), 0);
   const rabattCent = Math.min(zwischensummeCent, euroZuCent(Number(r.rabattBetragEuro || 0)));
   const nettoCent = Math.max(0, zwischensummeCent - rabattCent);
-  let rohSteuer = 19;
-  if (r.steuersatz !== undefined) {
+  let rohSteuer = r.betreiber && typeof r.betreiber === "object" && r.betreiber.kleinunternehmer === true ? 0 : 19;
+  if (r.betreiber && typeof r.betreiber === "object" && r.betreiber.kleinunternehmer === true) {
+    rohSteuer = 0;
+  } else if (r.steuersatz !== undefined) {
     if (typeof r.steuersatz === "number" && Number.isFinite(r.steuersatz)) {
       rohSteuer = r.steuersatz;
     } else if (typeof r.steuersatz === "string") {
@@ -164,7 +166,39 @@ export function testrechnungHtmlErzeugen(rechnung) {
   const nr = htmlEscape(r.rechnungsNummer || r.id || "ENTWURF");
   const mandant = htmlEscape(r.mandantName || r.mandantId || "—");
   const anschrift = r.mandantAnschrift ? `<div class="anschrift">${htmlEscape(r.mandantAnschrift).replaceAll("\n", "<br>")}</div>` : "";
-  const betreiberFirma = htmlEscape(r.betreiberFirma || "CENTRIC Dienstplanung (Platzhalter)");
+  const bt = r.betreiber && typeof r.betreiber === "object" ? r.betreiber : null;
+  const kleinunternehmer = bt && bt.kleinunternehmer === true;
+  const betreiberName = bt && bt.firma
+    ? `${bt.firma}${bt.rechtsform ? ` ${bt.rechtsform}` : ""}`
+    : (r.betreiberFirma || "CENTRIC Dienstplanung (Platzhalter)");
+  const betreiberFirma = htmlEscape(betreiberName);
+  const betreiberAnschriftHtml = bt && bt.anschrift
+    ? `<div class="meta">${htmlEscape(bt.anschrift).replaceAll("\n", "<br>")}</div>`
+    : "";
+  const betreiberZusatzTeile = bt ? [
+    bt.geschaeftsfuehrung ? `Geschäftsführung: ${bt.geschaeftsfuehrung}` : "",
+    bt.registergericht || bt.registernummer ? `Register: ${[bt.registergericht, bt.registernummer].filter(Boolean).join(" ")}` : "",
+    bt.ustId ? `USt-IdNr.: ${bt.ustId}` : "",
+    bt.steuernummer ? `St.-Nr.: ${bt.steuernummer}` : "",
+    bt.wirtschaftsIdNr ? `W-IdNr.: ${bt.wirtschaftsIdNr}` : "",
+    bt.email ? `E-Mail: ${bt.email}` : "",
+    bt.telefon ? `Tel.: ${bt.telefon}` : "",
+  ].filter(Boolean) : [];
+  const betreiberZusatzHtml = betreiberZusatzTeile.length
+    ? `<div class="meta">${betreiberZusatzTeile.map((x) => htmlEscape(x)).join(" · ")}</div>`
+    : "";
+  const bankTeile = bt ? [
+    bt.bankname ? `Bank: ${bt.bankname}` : "",
+    bt.iban ? `IBAN: ${bt.iban}` : "",
+    bt.bic ? `BIC: ${bt.bic}` : "",
+    bt.glaeubigerId ? `Gläubiger-ID: ${bt.glaeubigerId}` : "",
+  ].filter(Boolean) : [];
+  const bankHtml = bankTeile.length
+    ? `<p class="fuss">${bankTeile.map((x) => htmlEscape(x)).join(" · ")}</p>`
+    : "";
+  const kulanzHinweis = bt && Number.isInteger(bt.kulanzTage)
+    ? ` (Zahlungsziel ${bt.zahlungsziel ?? 14} Tage, Kulanz ${bt.kulanzTage} Tage)`
+    : "";
   const monat = htmlEscape(r.abrechnungsMonat || "—");
   const datum = htmlEscape(r.datum || "—");
   const faellig = htmlEscape(r.faelligAm || "—");
@@ -211,7 +245,9 @@ export function testrechnungHtmlErzeugen(rechnung) {
 
   const steuerHinweis = r.steuerHinweis
     ? `<p class="fuss">${htmlEscape(r.steuerHinweis)}</p>`
-    : `<p class="fuss">Hinweis: USt.-Satz (${htmlEscape(String(summen.steuersatz).replace(".", ","))} %) ist konfigurierbar und dient als Platzhalter bis zur finalen steuerlichen Prüfung.</p>`;
+    : kleinunternehmer
+      ? `<p class="fuss">Hinweis: Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung).</p>`
+      : `<p class="fuss">Hinweis: USt.-Satz (${htmlEscape(String(summen.steuersatz).replace(".", ","))} %) ist konfigurierbar und dient als Platzhalter bis zur finalen steuerlichen Prüfung.</p>`;
 
   return `<!doctype html>
 <html lang="de">
@@ -271,6 +307,8 @@ export function testrechnungHtmlErzeugen(rechnung) {
         <div class="marke">${crystalLogoImg(26)}</div>
         <h1>${istTest ? "Testrechnung" : "Rechnung"} ${nr}</h1>
         <div class="meta">Aussteller: ${betreiberFirma}</div>
+        ${betreiberAnschriftHtml}
+        ${betreiberZusatzHtml}
         <div class="meta">Zahlungsweg: ${anbieterText}</div>
       </div>
       <div class="meta">
@@ -309,7 +347,8 @@ export function testrechnungHtmlErzeugen(rechnung) {
       </table>
     </section>
     ${steuerHinweis}
-    <p class="fuss">Es wurde kein externer Zahlungsdienstleister aufgerufen. ${istTest ? "Dieses Dokument ist eine unverbindliche Testrechnung ohne Zahlungsforderung." : "Bitte überweisen Sie unter Angabe der Rechnungsnummer."}</p>
+    ${bankHtml}
+    <p class="fuss">Es wurde kein externer Zahlungsdienstleister aufgerufen. ${istTest ? "Dieses Dokument ist eine unverbindliche Testrechnung ohne Zahlungsforderung." : `Bitte überweisen Sie unter Angabe der Rechnungsnummer${htmlEscape(kulanzHinweis)}.`}</p>
   </main>
 </body>
 </html>`;

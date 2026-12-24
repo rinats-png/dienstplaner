@@ -34,6 +34,18 @@ import { preisversionBekannt } from "../lib/preise.mjs";
 import { preisCacheAusStoreLaden } from "../lib/preisverwaltung.mjs";
 import { CRYSTAL_DRUCK_CSP_STRENG } from "../lib/crystal-druckmarke.mjs";
 import { qaBetreiberRaum, qaRaumMandanten } from "../lib/qa-raum.mjs";
+import {
+  betreiberstammdatenPruefen,
+  betreiberstammdatenNormalisieren,
+  betreiberstammdatenFuerKunde,
+} from "../lib/betreiberstammdaten.mjs";
+import {
+  ZAHLUNGSZIEL_STANDARD_TAGE,
+  VERZUG_STUFEN,
+  faelligkeitAusDatum,
+  verzugTermine,
+  mandantVerzugAuswerten,
+} from "../lib/zahlungsverzug.mjs";
 
 export const ZAHLUNG_SCHLUESSEL = "zahlung:zustand";
 export const ZAHLUNG_VERSION = 1;
@@ -147,7 +159,7 @@ export function statusUebergangErlaubt(von, zu) {
 }
 
 function leeresDepot() {
-  return { version: ZAHLUNG_VERSION, rechnungen: [], audit: [] };
+  return { version: ZAHLUNG_VERSION, rechnungen: [], audit: [], betreiberdaten: null };
 }
 
 function depotNormalisieren(roh) {
@@ -156,6 +168,7 @@ function depotNormalisieren(roh) {
     version: ZAHLUNG_VERSION,
     rechnungen: Array.isArray(roh.rechnungen) ? roh.rechnungen.filter(istObjekt) : [],
     audit: Array.isArray(roh.audit) ? roh.audit.filter(istObjekt) : [],
+    betreiberdaten: istObjekt(roh.betreiberdaten) ? betreiberstammdatenNormalisieren(roh.betreiberdaten) : null,
   };
 }
 
@@ -233,11 +246,58 @@ function kundenRechnungBereinigen(r) {
     steuersatz: r.steuersatz,
     steuerEuro: r.steuerEuro,
     bruttoEuro: r.bruttoEuro,
+    ...(typeof r.kulanzVerlaengertBis === "string" ? { kulanzVerlaengertBis: r.kulanzVerlaengertBis } : {}),
     ...(typeof r.preisversion === "string" && r.preisversion ? { preisversion: r.preisversion } : {}),
   };
 }
 
-export function rechnungValidieren(eingabe, { urheber = "betreiber", jetztIso = jetztIsoStandard() } = {}) {
+const MAHN_RANG = Object.freeze({
+  keine: 0,
+  hinweis_entwurf: 1,
+  mahnung_1_entwurf: 2,
+  mahnung_2_entwurf: 3,
+  geklaert: 99,
+});
+
+function mahnstatusFuerStufe(stufe) {
+  if (stufe === null || stufe < 0) return null;
+  if (stufe >= 7) return "mahnung_2_entwurf";
+  if (stufe >= 3) return "mahnung_1_entwurf";
+  return "hinweis_entwurf";
+}
+
+function verzugUebersichtBauen(rechnungen, heute, kulanzTage) {
+  const mandanten = [...new Set(
+    rechnungen
+      .filter((r) => r && r.mandantId && ["offen", "ueberfaellig", "ruecklastschrift"].includes(r.status)
+        && r.istTestrechnung !== true && r.anbieter !== "testausgang")
+      .map((r) => String(r.mandantId)),
+  )];
+  const aus = {};
+  for (const mid of mandanten) {
+    const erg = mandantVerzugAuswerten(rechnungen, mid, heute, { kulanzTage });
+    if (erg.offeneUeberfaellige > 0) aus[mid] = erg;
+  }
+  return aus;
+}
+
+/**
+ * Liest den aktuellen Zahlungsverzug eines Kundenmandanten aus `zahlung:zustand`
+ * (für Schreibsperre ab Tag 14 gemäß Beschluss 11.12.2026 Nr. 63 / B-16).
+ */
+export async function mandantVerzugLesen(store, mandantId, heute) {
+  const s = store || storeStandard();
+  const depot = await zahlungLesen(s);
+  const bt = betreiberstammdatenNormalisieren(depot.betreiberdaten);
+  return mandantVerzugAuswerten(depot.rechnungen, mandantId, heute, { kulanzTage: bt.kulanzTage });
+}
+
+export function rechnungValidieren(eingabe, {
+  urheber = "betreiber",
+  jetztIso = jetztIsoStandard(),
+  zahlungszielTage = ZAHLUNGSZIEL_STANDARD_TAGE,
+  kleinunternehmer = false,
+} = {}) {
   if (!istObjekt(eingabe)) return { ok: false, fehler: "Ungültige Eingabe (Objekt erwartet)." };
   if (hatVerbotenenSchluessel(eingabe)) {
     return { ok: false, fehler: "Unzulässiges Feld." };
@@ -267,7 +327,8 @@ export function rechnungValidieren(eingabe, { urheber = "betreiber", jetztIso = 
 
   const datum = eingabe.datum ? String(eingabe.datum).trim() : jetztIso.slice(0, 10);
   if (!datumGueltig(datum)) return { ok: false, fehler: "Rechnungsdatum muss JJJJ-MM-TT sein." };
-  const faelligAm = eingabe.faelligAm ? String(eingabe.faelligAm).trim() : datum;
+  const faelligStandard = faelligkeitAusDatum(datum, zahlungszielTage) || datum;
+  const faelligAm = eingabe.faelligAm ? String(eingabe.faelligAm).trim() : faelligStandard;
   if (!datumGueltig(faelligAm)) return { ok: false, fehler: "Fälligkeitsdatum muss JJJJ-MM-TT sein." };
   if (faelligAm < datum) return { ok: false, fehler: "Fälligkeitsdatum darf nicht vor dem Rechnungsdatum liegen." };
   const abrechnungsMonat = eingabe.abrechnungsMonat ? String(eingabe.abrechnungsMonat).trim() : datum.slice(0, 7);
@@ -283,7 +344,7 @@ export function rechnungValidieren(eingabe, { urheber = "betreiber", jetztIso = 
     }
   }
 
-  const rohSteuer = eingabe.steuersatz === undefined ? 19 : eingabe.steuersatz;
+  const rohSteuer = eingabe.steuersatz === undefined ? (kleinunternehmer ? 0 : 19) : eingabe.steuersatz;
   if (typeof rohSteuer !== "number" || !Number.isFinite(rohSteuer) || rohSteuer < 0 || rohSteuer > 100) {
     return { ok: false, fehler: "Steuersatz muss zwischen 0 und 100 liegen." };
   }
@@ -450,6 +511,16 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
       }
 
       const depot = await zahlungLesen(store);
+      const heute = jetztIso.slice(0, 10);
+      const bt = betreiberstammdatenNormalisieren(depot.betreiberdaten);
+      const kulanzTage = bt.kulanzTage;
+      const mitVerzug = (r) => ({
+        ...r,
+        verzug: ["offen", "ueberfaellig", "ruecklastschrift"].includes(r.status)
+          && r.istTestrechnung !== true && r.anbieter !== "testausgang"
+          ? verzugTermine(r.faelligAm, heute, { kulanzTage })
+          : null,
+      });
 
       if (!istBetreiber) {
         if (filterMandant && filterMandant !== eigeneMandantId) {
@@ -458,20 +529,34 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
         const rechnungen = depot.rechnungen
           .filter((r) => r.mandantId === eigeneMandantId)
           .filter((r) => !filterStatus || r.status === filterStatus)
-          .map(kundenRechnungBereinigen);
-        return jsonAntwort({ mandantId: eigeneMandantId, rechnungen });
+          .map(kundenRechnungBereinigen)
+          .map(mitVerzug);
+        return jsonAntwort({
+          mandantId: eigeneMandantId,
+          rechnungen,
+          verzugStatus: mandantVerzugAuswerten(depot.rechnungen, eigeneMandantId, heute, { kulanzTage }),
+          betreiberdaten: betreiberstammdatenFuerKunde(bt),
+        });
       }
 
       if (filterMandant && qaMandanten && !qaMandanten.has(filterMandant)) {
         return jsonAntwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
       }
-      const rechnungen = depot.rechnungen
-        .filter((r) => mandantErlaubt(r.mandantId))
+      const sichtbareRechnungen = depot.rechnungen.filter((r) => mandantErlaubt(r.mandantId));
+      const rechnungen = sichtbareRechnungen
         .filter((r) => !filterMandant || r.mandantId === filterMandant)
-        .filter((r) => !filterStatus || r.status === filterStatus);
+        .filter((r) => !filterStatus || r.status === filterStatus)
+        .map(mitVerzug);
       return jsonAntwort({
         rechnungen,
         erlaubteAnbieter: ANBIETER,
+        betreiberdaten: bt,
+        verzugRegel: {
+          zahlungszielTage: bt.zahlungsziel,
+          kulanzTage,
+          stufen: VERZUG_STUFEN,
+        },
+        verzugUebersicht: verzugUebersichtBauen(sichtbareRechnungen, heute, kulanzTage),
         audit: depot.audit.filter((a) => (qaMandanten ? mandantErlaubt(a.mandantId) : (!a.mandantId || mandantErlaubt(a.mandantId)))).slice(-200).reverse(),
       });
     }
@@ -490,7 +575,10 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
       if (istBetreiber && qaMandanten && !qaMandanten.has(ziel.mandantId)) {
         return jsonAntwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
       }
-      const html = testrechnungHtmlErzeugen(ziel);
+      const html = testrechnungHtmlErzeugen({
+        ...ziel,
+        ...(depot.betreiberdaten ? { betreiber: depot.betreiberdaten } : {}),
+      });
       const datei = `${ziel.istTestrechnung ? "testrechnung" : "rechnung"}-${String(ziel.rechnungsNummer || ziel.id).replace(DATEINAME_SAFE_RE, "_")}.html`;
       return new Response(html, {
         status: 200,
@@ -572,6 +660,105 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
         return jsonAntwort(rest, status);
       }
 
+      if (aktion === "betreiberdaten") {
+        const pruef = betreiberstammdatenPruefen(r.daten.daten);
+        if (!pruef.ok) return jsonAntwort({ fehler: pruef.fehler, feld: pruef.feld }, 422);
+        const erg = await zahlungAendern(store, (depot) => {
+          depot.betreiberdaten = pruef.daten;
+          auditAnhaengen(depot, {
+            aktion: "betreiberdaten",
+            urheber,
+            zeit: jetztIso,
+            details: {
+              gruendungsstatus: pruef.daten.gruendungsstatus,
+              kleinunternehmer: pruef.daten.kleinunternehmer,
+              zahlungsziel: pruef.daten.zahlungsziel,
+              kulanzTage: pruef.daten.kulanzTage,
+            },
+          });
+          return { ok: true, status: 200, betreiberdaten: pruef.daten };
+        });
+        const { status, ...rest } = erg;
+        return jsonAntwort(rest, status);
+      }
+
+      if (aktion === "kulanz") {
+        const id = textSauber(r.daten.id, 80);
+        if (!id) return jsonAntwort({ fehler: "Rechnungs-ID fehlt." }, 400);
+        const rohBis = r.daten.kulanzVerlaengertBis;
+        const bis = rohBis === null || rohBis === "" ? null : String(rohBis).trim();
+        if (bis !== null && !datumGueltig(bis)) {
+          return jsonAntwort({ fehler: "kulanzVerlaengertBis muss JJJJ-MM-TT oder null sein." }, 422);
+        }
+        const erg = await zahlungAendern(store, (depot) => {
+          const ziel = depot.rechnungen.find((x) => x.id === id);
+          if (!ziel) return { ok: false, status: 404, fehler: "Rechnung nicht gefunden." };
+          if (qaMandanten && !qaMandanten.has(ziel.mandantId)) {
+            return { ok: false, status: 403, fehler: "Zugriff auf fremden Mandanten nicht erlaubt." };
+          }
+          ziel.kulanzVerlaengertBis = bis;
+          ziel.geaendertAm = jetztIso;
+          auditAnhaengen(depot, {
+            aktion: "kulanz",
+            rechnungId: ziel.id,
+            mandantId: ziel.mandantId,
+            urheber,
+            zeit: jetztIso,
+            details: { kulanzVerlaengertBis: bis },
+          });
+          return { ok: true, status: 200, rechnung: ziel };
+        });
+        const { status, ...rest } = erg;
+        return jsonAntwort(rest, status);
+      }
+
+      if (aktion === "verzug_pruefen") {
+        const heute = jetztIso.slice(0, 10);
+        const erg = await zahlungAendern(store, (depot) => {
+          const bt = betreiberstammdatenNormalisieren(depot.betreiberdaten);
+          let geaendert = 0;
+          for (const ziel of depot.rechnungen) {
+            if (!mandantErlaubt(ziel.mandantId)) continue;
+            if (!["offen", "ueberfaellig", "ruecklastschrift"].includes(ziel.status)) continue;
+            if (ziel.istTestrechnung === true || ziel.anbieter === "testausgang") continue;
+            const v = verzugTermine(ziel.faelligAm, heute, { kulanzTage: bt.kulanzTage });
+            if (!v || v.tageSeitFaellig < 0) continue;
+            let touched = false;
+            if (v.tageSeitFaellig > 0 && ziel.status === "offen") {
+              ziel.status = "ueberfaellig";
+              ziel.verlauf = Array.isArray(ziel.verlauf) ? ziel.verlauf : [];
+              ziel.verlauf.push({ status: "ueberfaellig", von: "offen", zeit: jetztIso, urheber, hinweis: `Zahlungsverzug Tag ${v.tageSeitFaellig} (B-16)` });
+              touched = true;
+            }
+            const sollMahn = mahnstatusFuerStufe(v.aktuelleStufe);
+            const aktRang = MAHN_RANG[ziel.mahnstatus || "keine"] ?? 0;
+            const sollRang = sollMahn ? (MAHN_RANG[sollMahn] ?? 0) : 0;
+            if (sollMahn && aktRang < sollRang && ziel.mahnstatus !== "geklaert") {
+              ziel.mahnstatus = sollMahn;
+              touched = true;
+            }
+            if (touched) {
+              ziel.geaendertAm = jetztIso;
+              geaendert += 1;
+              auditAnhaengen(depot, {
+                aktion: "verzug_pruefung",
+                rechnungId: ziel.id,
+                mandantId: ziel.mandantId,
+                urheber,
+                zeit: jetztIso,
+                details: { tageSeitFaellig: v.tageSeitFaellig, stufe: v.aktuelleStufe, mahnstatus: ziel.mahnstatus, status: ziel.status },
+              });
+            }
+          }
+          const sichtbare = depot.rechnungen.filter((x) => mandantErlaubt(x.mandantId));
+          const uebersicht = verzugUebersichtBauen(sichtbare, heute, bt.kulanzTage);
+          const gesperrteMandanten = Object.values(uebersicht).filter((x) => x.leseUndExportNur).map((x) => x.mandantId);
+          return { ok: true, status: 200, geaendert, gesperrteMandanten, verzugUebersicht: uebersicht };
+        });
+        const { status, ...rest } = erg;
+        return jsonAntwort(rest, status);
+      }
+
       if (aktion === "anlegen") {
         if (qaMandanten && typeof r.daten.mandantId === "string" && r.daten.mandantId.trim() && !qaMandanten.has(r.daten.mandantId.trim())) {
           return jsonAntwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);
@@ -579,7 +766,14 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
         if (r.daten.preisversion !== undefined && r.daten.preisversion !== null && String(r.daten.preisversion).trim() !== "") {
           await preisCacheAusStoreLaden(store);
         }
-        const v = rechnungValidieren(r.daten, { urheber, jetztIso });
+        const aktuellDepot = await zahlungLesen(store);
+        const bt = betreiberstammdatenNormalisieren(aktuellDepot.betreiberdaten);
+        const v = rechnungValidieren(r.daten, {
+          urheber,
+          jetztIso,
+          zahlungszielTage: bt.zahlungsziel,
+          kleinunternehmer: bt.kleinunternehmer,
+        });
         if (!v.ok) return jsonAntwort({ fehler: v.fehler }, 422);
         if (qaMandanten && !qaMandanten.has(v.rechnung.mandantId)) {
           return jsonAntwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);

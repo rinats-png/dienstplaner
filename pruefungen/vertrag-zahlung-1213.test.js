@@ -5,7 +5,12 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { verzugTermine, zahlungsTermine } from "../server/lib/zahlungsverzug.mjs";
+import {
+  faelligkeitAusDatum,
+  verzugTermine,
+  zahlungsTermine,
+  mandantVerzugAuswerten,
+} from "../server/lib/zahlungsverzug.mjs";
 import { BETREIBER_LEER } from "../src/lib/fachlogik.js";
 
 const rg = (nummer, faellig, mehr = {}) => ({ nummer, faellig, mandantId: "m1", brutto: 10, ...mehr });
@@ -26,10 +31,27 @@ describe("Nr. 63 Zahlungsziel und Stufen", () => {
     expect(JSON.stringify(z)).not.toMatch(/brutto/);
     expect(zahlungsTermine(undefined, "m1", "2027-04-02")).toBe(null);
   });
-  it("wirkt nirgends außer in der Anzeige: nur daten.mjs bindet das Modul ein", () => {
+  it("UB-04.2 (Nr. 63 / B-16): nur daten.mjs und zahlungsstatus.mjs binden zahlungsverzug.mjs ein", () => {
     const wurzel = path.join(import.meta.dirname, "..", "server");
     const treffer = readdirSync(wurzel, { recursive: true }).map(String).filter((p) => p.endsWith(".mjs") && !p.endsWith("zahlungsverzug.mjs")
-      && /zahlungsverzug\.mjs"/.test(readFileSync(path.join(wurzel, p), "utf8")));
-    expect(treffer).toEqual([path.join("funktionen", "daten.mjs")]);
+      && /zahlungsverzug\.mjs"/.test(readFileSync(path.join(wurzel, p), "utf8"))).sort();
+    expect(treffer).toEqual([
+      path.join("funktionen", "daten.mjs"),
+      path.join("funktionen", "zahlungsstatus.mjs"),
+    ]);
+  });
+  it("UB-04.2 (Nr. 63 / B-16): Tag 0/3/7/13/14, Kulanzverlängerung, Testrechnung & Bezahlt sperren nie", () => {
+    expect(faelligkeitAusDatum("2027-01-01")).toBe("2027-01-15");
+    expect(verzugTermine("2027-01-15", "2027-01-28")).toMatchObject({ tageSeitFaellig: 13, aktuelleStufe: 7, leseUndExportNur: false });
+    expect(verzugTermine("2027-01-15", "2027-01-29")).toMatchObject({ tageSeitFaellig: 14, aktuelleStufe: 14, leseUndExportNur: true });
+
+    const realOffen = { id: "z1", rechnungsNummer: "RE-1", mandantId: "m1", status: "offen", istTestrechnung: false, anbieter: "rechnung", faelligAm: "2027-01-01" };
+    expect(mandantVerzugAuswerten([realOffen], "m1", "2027-01-14").leseUndExportNur).toBe(false);
+    expect(mandantVerzugAuswerten([realOffen], "m1", "2027-01-15").leseUndExportNur).toBe(true);
+    expect(mandantVerzugAuswerten([{ ...realOffen, kulanzVerlaengertBis: "2027-01-20" }], "m1", "2027-01-15").leseUndExportNur).toBe(false);
+    expect(mandantVerzugAuswerten([{ ...realOffen, status: "bezahlt" }], "m1", "2027-01-20").leseUndExportNur).toBe(false);
+    expect(mandantVerzugAuswerten([{ ...realOffen, status: "storniert" }], "m1", "2027-01-20").leseUndExportNur).toBe(false);
+    expect(mandantVerzugAuswerten([{ ...realOffen, istTestrechnung: true }], "m1", "2027-01-20").leseUndExportNur).toBe(false);
+    expect(mandantVerzugAuswerten([{ ...realOffen, anbieter: "testausgang" }], "m1", "2027-01-20").leseUndExportNur).toBe(false);
   });
 });

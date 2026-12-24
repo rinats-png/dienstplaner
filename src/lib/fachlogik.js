@@ -89,7 +89,14 @@ export const gemeindeHinweis = (land) => GEMEINDE_FEIERTAGE[land] || null;
 /* Ein Bestand, der nicht aus dem Demo-Aufbau stammt (leerer Betrieb, Neuinstallation),
    hat keinen Betreiberblock: die Betreiberkonsole stürzte darauf mit
    „Cannot read properties of undefined (reading 'steuersatz')" ab. */
-export const BETREIBER_LEER = { firma: "", anschrift: "", ustId: "", iban: "", steuersatz: 19, zahlungsziel: 14 };
+export const BETREIBER_LEER = {
+  firma: "", anschrift: "", ustId: "", iban: "", steuersatz: 19, zahlungsziel: 14,
+  rechtsform: "", gruendungsstatus: "offen", geschaeftsfuehrung: "", registergericht: "", registernummer: "",
+  steuernummer: "", wirtschaftsIdNr: "", kleinunternehmer: false,
+  bankname: "", bic: "", glaeubigerId: "",
+  email: "", telefon: "", website: "", meldewegSicherheit: "", gerichtsstand: "",
+  kulanzTage: 14, kuendigungsfristTage: 30, kuendigungsfristText: "1 Monat zum Monatsende", waehrung: "EUR",
+};
 
 /* ------------------------ Feiertage aller Bundesländer -------------------- */
 export const LAENDER = [["BW","Baden-Württemberg"],["BY","Bayern"],["BE","Berlin"],["BB","Brandenburg"],["HB","Bremen"],
@@ -1483,8 +1490,22 @@ export function rechnungPDF(rg) {
   y += 12;
   T.push({ x: 20, y, text: `Zahlbar ohne Abzug bis ${fDatum(rg.faellig)} auf folgendes Konto:`, size: 9.5, farbe: "#302721" }); y += 5.5;
   T.push({ x: 20, y, text: `IBAN ${rg.betreiber.iban}`, size: 9.5, farbe: "#302721" }); y += 5.5;
+  if (rg.betreiber.bic) { T.push({ x: 20, y, text: `BIC ${rg.betreiber.bic}`, size: 9.5, farbe: "#302721" }); y += 5.5; }
+  if (rg.betreiber.bankname) { T.push({ x: 20, y, text: `Bank ${rg.betreiber.bankname}`, size: 9.5, farbe: "#302721" }); y += 5.5; }
+  if (rg.betreiber.glaeubigerId) { T.push({ x: 20, y, text: `Gläubiger-ID ${rg.betreiber.glaeubigerId}`, size: 9.5, farbe: "#302721" }); y += 5.5; }
   T.push({ x: 20, y, text: `Verwendungszweck ${rg.nummer}`, size: 9.5, farbe: "#302721" }); y += 10;
-  T.push({ x: 20, y, text: `Umsatzsteuer-Identifikationsnummer ${rg.betreiber.ustId}`, size: 8.5, farbe: "#625950" }); y += 4.5;
+  if (rg.betreiber.kleinunternehmer === true) {
+    T.push({ x: 20, y, text: "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.", size: 8.5, farbe: "#625950" }); y += 4.5;
+  } else {
+    T.push({ x: 20, y, text: `Umsatzsteuer-Identifikationsnummer ${rg.betreiber.ustId}`, size: 8.5, farbe: "#625950" }); y += 4.5;
+  }
+  const zusatzPdf = [
+    rg.betreiber.steuernummer ? `St.-Nr. ${rg.betreiber.steuernummer}` : "",
+    rg.betreiber.wirtschaftsIdNr ? `W-IdNr. ${rg.betreiber.wirtschaftsIdNr}` : "",
+    rg.betreiber.registergericht || rg.betreiber.registernummer ? `${[rg.betreiber.registergericht, rg.betreiber.registernummer].filter(Boolean).join(" ")}` : "",
+    rg.betreiber.geschaeftsfuehrung ? `Geschäftsführung: ${rg.betreiber.geschaeftsfuehrung}` : "",
+  ].filter(Boolean).join(" · ");
+  if (zusatzPdf) { T.push({ x: 20, y, text: zusatzPdf, size: 8, farbe: "#625950" }); y += 4.5; }
   T.push({ x: 20, y, text: "Die Abrechnung erfolgt nach vergebenen Zugängen zum Stichtag der Rechnungsstellung.", size: 8.5, farbe: "#625950" });
 
   seiten.push({ zeilen: T, linien: L, marken: M });
@@ -1519,7 +1540,7 @@ h1{font-size:20pt;margin:0 0 4pt}table{width:100%;border-collapse:collapse;margi
 th{text-align:left;font-size:9pt;color:#625950;border-bottom:1.5pt solid #8f412b;padding:4pt 0}
 td{padding:5pt 0;border-bottom:1px solid #e3dbd0}
 .s td{border:none;padding:3pt 0}.r{text-align:right}</style></head><body>
-<table style="margin:0"><tr><td><img src="${CRYSTAL_LOGO_DATA_URI}" alt="CENTRIC" height="24" style="display:block;height:24px;width:auto;margin-bottom:6pt"><h1>${escHtml(rg.betreiber.firma)}</h1>
+<table style="margin:0"><tr><td><img src="${CRYSTAL_LOGO_DATA_URI}" alt="CENTRIC" height="24" style="display:block;height:24px;width:auto;margin-bottom:6pt"><h1>${escHtml(rg.betreiber.firma)}${rg.betreiber.rechtsform ? ` ${escHtml(rg.betreiber.rechtsform)}` : ""}</h1>
 <div style="font-size:9pt;color:#625950">${escHtml(rg.betreiber.anschrift).replace(/\n/g, "<br>")}</div></td>
 <td class="r" style="vertical-align:top"><h1>RECHNUNG</h1>
 <div style="font-size:10pt">Nummer ${escHtml(rg.nummer)}<br>Datum ${escHtml(fDatum(rg.datum))}<br>Zeitraum ${escHtml(rg.zeitraum)}<br>Fällig ${escHtml(fDatum(rg.faellig))}</div>
@@ -1533,8 +1554,8 @@ ${rg.rabattBetrag > 0 ? `<tr><td></td><td class="r">${escHtml(rg.rabattText ? `R
 <tr><td></td><td class="r">Umsatzsteuer ${escHtml(rg.steuersatz)} %</td><td class="r">${escHtml(eur(rg.steuer))}</td></tr>
 <tr><td></td><td class="r"><b>Gesamtbetrag</b></td><td class="r"><b>${escHtml(eur(rg.brutto))}</b></td></tr></table>
 <p style="margin-top:20pt;font-size:10pt;color:#302721">Zahlbar ohne Abzug bis ${escHtml(fDatum(rg.faellig))}<br>
-IBAN ${escHtml(rg.betreiber.iban)}<br>Verwendungszweck ${escHtml(rg.nummer)}</p>
-<p style="font-size:8.5pt;color:#625950">Umsatzsteuer-Identifikationsnummer ${escHtml(rg.betreiber.ustId)}<br>
+IBAN ${escHtml(rg.betreiber.iban)}${rg.betreiber.bic ? `<br>BIC ${escHtml(rg.betreiber.bic)}` : ""}${rg.betreiber.bankname ? `<br>Bank ${escHtml(rg.betreiber.bankname)}` : ""}${rg.betreiber.glaeubigerId ? `<br>Gläubiger-ID ${escHtml(rg.betreiber.glaeubigerId)}` : ""}<br>Verwendungszweck ${escHtml(rg.nummer)}</p>
+<p style="font-size:8.5pt;color:#625950">${rg.betreiber.kleinunternehmer === true ? "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet." : `Umsatzsteuer-Identifikationsnummer ${escHtml(rg.betreiber.ustId)}`}${rg.betreiber.steuernummer ? `<br>Steuernummer ${escHtml(rg.betreiber.steuernummer)}` : ""}${rg.betreiber.wirtschaftsIdNr ? `<br>Wirtschafts-IdNr. ${escHtml(rg.betreiber.wirtschaftsIdNr)}` : ""}${rg.betreiber.registergericht || rg.betreiber.registernummer ? `<br>Register ${escHtml([rg.betreiber.registergericht, rg.betreiber.registernummer].filter(Boolean).join(" "))}` : ""}${rg.betreiber.geschaeftsfuehrung ? `<br>Geschäftsführung ${escHtml(rg.betreiber.geschaeftsfuehrung)}` : ""}${rg.betreiber.email || rg.betreiber.telefon ? `<br>${escHtml([rg.betreiber.email, rg.betreiber.telefon].filter(Boolean).join(" · "))}` : ""}<br>
 Die Abrechnung erfolgt nach vergebenen Zugängen zum Stichtag der Rechnungsstellung.</p>
 </body></html>`;
 }
@@ -1811,11 +1832,12 @@ export function baueRechnung(db, m, monatISO, optionen = {}) {
     positionen.push({ text: `Anteilig ${p.tage} von ${p.gesamtTage} Tagen`, menge: "",
       einzel: "", betrag: "" });
 
-  const steuersatz = (db.betreiber || BETREIBER_LEER).steuersatz;
-  const steuer = Math.round(netto * steuersatz) / 100;
-  return { nummer: nr, datum: heute(), faellig: addDays(heute(), (db.betreiber || BETREIBER_LEER).zahlungsziel),
+  const bt = { ...BETREIBER_LEER, ...(db.betreiber || {}) };
+  const steuersatz = bt.kleinunternehmer === true ? 0 : bt.steuersatz;
+  const steuer = bt.kleinunternehmer === true ? 0 : Math.round(netto * steuersatz) / 100;
+  return { nummer: nr, datum: heute(), faellig: addDays(heute(), bt.zahlungsziel),
     zeitraum: `${MON[Number(monatISO.slice(5, 7)) - 1]} ${monatISO.slice(0, 4)}`, monat: monatISO,
-    mandantId: m.id, mandant: m.name, anschrift: m.anschrift, betreiber: db.betreiber || BETREIBER_LEER,
+    mandantId: m.id, mandant: m.name, anschrift: m.anschrift, betreiber: bt,
     positionen, netto, rabattBetrag, rabattText, steuersatz,
     steuer, brutto: Math.round((netto + steuer) * 100) / 100,
     standorte: p.standorte, personen: p.personen, tarif: p.t.name };
