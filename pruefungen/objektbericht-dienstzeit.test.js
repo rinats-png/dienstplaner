@@ -222,7 +222,7 @@ describe("Modul „vorlaeufig“ (Live-Aktivierung 2026-12-02): Wirkung nur je B
   it("Registry: objektbericht „vorlaeufig“, ohne Datenfelder; Registry stimmig", () => {
     expect(modulVon("objektbericht")).toMatchObject({ status: "vorlaeufig", abhaengigVon: ["posten"], datenfelder: [], mitbestimmung: true });
     expect(pruefeModulRegistry()).toEqual([]);
-    expect(BRANCHENMODULE.length).toBe(12);
+    expect(BRANCHENMODULE.length).toBe(16);
   });
   it("eingeschaltet, aber ohne Mitbestimmungsbestätigung (G6) oder ohne Posten erscheint keine Oberfläche des Objektberichts", () => {
     expect(oberflaechen({ posten: { an: true }, objektbericht: { an: true } })).not.toContain("objektbericht");

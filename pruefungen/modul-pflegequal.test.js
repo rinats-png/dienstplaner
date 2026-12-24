@@ -34,7 +34,7 @@ const V = (personen, m = M) => pflegeVerteilung(m, personen, { qualGueltig: guel
 
 describe("Registry, Katalog und Felder", () => {
   it("Modul „vorlaeufig“ (Live-Aktivierung), Pflege, Sachfeld, Registerregel nur als Mechanik (Q3 b, W21-P)", () => {
-    expect(modulVon("pflegequal")).toMatchObject({ pakete: ["pflege", "klinik"], status: "vorlaeufig", datenfelder: ["pflegeNiveaus"], sachfelder: ["pflegeNiveaus"] });
+    expect(modulVon("pflegequal")).toMatchObject({ pakete: ["pflege", "klinik", "ambulante_pflege"], status: "vorlaeufig", datenfelder: ["pflegeNiveaus"], sachfelder: ["pflegeNiveaus"] });
     expect(modulVon("pflegequal").personenfelder ?? []).toEqual([]);
     expect(REGELN_BRANCHEN.filter((r) => r.modul === "pflegequal").map((r) => r.id)).toEqual(["PFLEGEQUAL-BESETZUNG-01"]);
     expect(pruefeModulRegistry()).toEqual([]);

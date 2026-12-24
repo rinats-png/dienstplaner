@@ -27,9 +27,11 @@ import {
   erzeugeMalwareScannerAdapter,
   istMalwareScannerBereit,
   erzeugeOcrPipelineAdapter,
+} from "../server/lib/intelligence/upload/adapter.mjs";
+import {
   erzeugeTestMalwareScannerAdapter,
   erzeugeTestOcrPipelineAdapter,
-} from "../server/lib/intelligence/upload/adapter.mjs";
+} from "../server/lib/intelligence/upload/scan-attrappe.mjs";
 import { erzeugeUploadDienst } from "../server/lib/intelligence/upload/dienst.mjs";
 import { erzeugeSpeicherAttrappe } from "../server/lib/intelligence/quarantaene/speicher.mjs";
 import { klarnamenLiveGate } from "../server/lib/intelligence/gateway/anbieter-live.mjs";

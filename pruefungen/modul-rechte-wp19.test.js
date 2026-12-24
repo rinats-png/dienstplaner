@@ -68,8 +68,8 @@ const vorab = (feld) => { const g = grund(); if (feld === "bereitschaft") g.mand
 const wirkt = (res, feld, wert) => !!res && !res.verweigert && gleich(res.mandanten[0][feld], wert);
 
 describe("Einhängung und Status", () => {
-  it("fünf Schreibwege eingehängt, Vertrag erfüllt; der Objektbericht hat kein Betriebsfeld", () => {
-    expect(MODUL_SCHREIBWEGE.map((w) => w.modul).sort()).toEqual(["bereitschaftsdienst", "funktionsdienst", "pflegequal", "rotation", "wachbuch"]);
+  it("neun Schreibwege eingehängt, Vertrag erfüllt; der Objektbericht hat kein Betriebsfeld", () => {
+    expect(MODUL_SCHREIBWEGE.map((w) => w.modul).sort()).toEqual(["bereitschaftsdienst", "funktionsdienst", "lagerwellen", "pflegequal", "revierkontrolle", "rotation", "tourenplan", "wachbuch", "wechselschicht"]);
     expect(pruefeModulSchreibwege(MODUL_SCHREIBWEGE, BRANCHENMODULE)).toEqual([]);
     expect(modulVon("objektbericht").datenfelder).toEqual([]);
   });

@@ -35,6 +35,7 @@ import { altmodulWache } from "../server/lib/modul-altwege.mjs";
 
 const ALT = ["posten", "bereichsplan", "geteilterdienst", "anlagen", "maschinenqual"];
 const NEU = ["wachbuch", "objektbericht", "pflegequal", "bereitschaftsdienst", "funktionsdienst", "rotation", "kontimodelle"];
+const BE12_NEU = ["tourenplan", "lagerwellen", "revierkontrolle", "wechselschicht"];
 const ALLE = BRANCHENMODULE.map((x) => x.id);
 const FEHLT = Symbol("fehlt");
 
@@ -76,15 +77,15 @@ describe("WP-19 B4 — Allowlist", () => {
     expect(statusWirksam("geplant")).toBe(false);
     for (const [, s] of UNSINN) expect(statusWirksam(s === FEHLT ? undefined : s)).toBe(false);
   });
-  it("die zwölf Module sind die erwarteten (sieben neuere, fünf ältere)", () => {
-    expect([...ALLE].sort()).toEqual([...NEU, ...ALT].sort());
+  it("die sechzehn Module sind die erwarteten (sieben neuere, fünf ältere, vier BE-12)", () => {
+    expect([...ALLE].sort()).toEqual([...NEU, ...ALT, ...BE12_NEU].sort());
   });
-  it("die echte Registry steht seit der Betreiberentscheidung 2026-12-02 auf „vorlaeufig“ mit Abnahme — wirkt nur je Betrieb (gebucht, eingeschaltet)", () => {
+  it("die echte Registry steht seit 2026-12-02 (BE-12: 2026-12-24) auf „vorlaeufig“ mit Abnahme — wirkt nur je Betrieb (gebucht, eingeschaltet)", () => {
     const m = betrieb();
     for (const id of ALLE) {
       const x = BRANCHENMODULE.find((y) => y.id === id);
       expect(x?.status).toBe("vorlaeufig");
-      expect(x?.abnahme?.datum).toBe("2026-12-02");
+      expect(x?.abnahme?.datum).toBe(BE12_NEU.includes(id) ? "2026-12-24" : "2026-12-02");
       expect(x?.abnahme?.nachweis.trim().length).toBeGreaterThan(0);
       /* Betrieb mit Paket, Schalter und Bestätigung: wirkt. */
       expect(modulAktiv(m, id)).toBe(true);

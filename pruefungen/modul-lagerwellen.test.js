@@ -42,7 +42,7 @@ const BEREICHE = [
 ];
 
 const PERSONEN = [
-  { id: "p1", vorname: "Anna", nachname: "Stapler", status: "aktiv", qualifikationen: ["flurfoerderzeug", "adr_gefahrgut", "ladungssicherung"] },
+  { id: "person-lager-01", vorname: "Anna", nachname: "Stapler", status: "aktiv", qualifikationen: ["flurfoerderzeug", "adr_gefahrgut", "ladungssicherung"] },
   { id: "p2", vorname: "Beno", nachname: "Rampe", status: "aktiv", qualifikationen: ["flurfoerderzeug", { id: "adr_gefahrgut", gueltigBis: "2027-06-30" }] },
   { id: "p3", vorname: "Cem", nachname: "Ohneschein", status: "aktiv", qualifikationen: [] },
 ];
@@ -188,7 +188,7 @@ describe("Validierung & Schreibweg (lagerwellenZusammen)", () => {
       res1.mandant,
       {
         wellenPlan: {
-          [`p1|${HEUTE}`]: [
+          [`person-lager-01|${HEUTE}`]: [
             { bereich: "wareneingang", welle: "w-frueh" },
             { bereich: "wareneingang", welle: "w-spitze" },
           ],
@@ -198,7 +198,7 @@ describe("Validierung & Schreibweg (lagerwellenZusammen)", () => {
       { heute: HEUTE },
     );
     expect(res2.grund).toBeUndefined();
-    expect(res2.mandant.wellenPlan[`p1|${HEUTE}`]).toHaveLength(2);
+    expect(res2.mandant.wellenPlan[`person-lager-01|${HEUTE}`]).toHaveLength(2);
   });
 
   it("Negativ: fail-closed ohne org.edit/plan.edit; plan.edit darf lagerbereiche nicht ändern", () => {
@@ -207,16 +207,16 @@ describe("Validierung & Schreibweg (lagerwellenZusammen)", () => {
     expect(lagerwellenZusammen(m, { lagerbereiche: BEREICHE }, {}, { heute: HEUTE }).code).toBe("BERECHTIGUNG_FEHLT");
     expect(lagerwellenZusammen(m, { lagerbereiche: BEREICHE }, ["staff.view"], { heute: HEUTE }).code).toBe("BERECHTIGUNG_FEHLT");
     expect(lagerwellenZusammen(m, { lagerbereiche: BEREICHE }, { planEdit: true }, { heute: HEUTE }).code).toBe("BERECHTIGUNG_FEHLT");
-    expect(lagerwellenZusammen(m, { wellenPlan: { [`p1|${HEUTE}`]: { bereich: "x", welle: "y" } } }, [], { heute: HEUTE }).code).toBe("BERECHTIGUNG_FEHLT");
+    expect(lagerwellenZusammen(m, { wellenPlan: { [`person-lager-01|${HEUTE}`]: { bereich: "x", welle: "y" } } }, [], { heute: HEUTE }).code).toBe("BERECHTIGUNG_FEHLT");
   });
 
   it("Negativ: Waisenschutz verhindert Entfernen einer belegten Welle oder eines Bereichs", () => {
-    const m = mandant({ plan: { [`p1|${HEUTE}`]: { bereich: "wareneingang", welle: "w-frueh" } } });
+    const m = mandant({ plan: { [`person-lager-01|${HEUTE}`]: { bereich: "wareneingang", welle: "w-frueh" } } });
     const ohneFrueh = [{ ...BEREICHE[0], wellen: [BEREICHE[0].wellen[1]] }];
     const r1 = lagerwellenZusammen(m, { lagerbereiche: ohneFrueh }, { orgEdit: true }, { heute: HEUTE });
     expect(r1.code).toBe("WAISEN_VERWEIS");
     expect(r1.grund).not.toContain("Anna");
-    expect(r1.grund).not.toContain("p1");
+    expect(r1.grund).not.toContain("person-lager-01");
 
     const r2 = lagerwellenZusammen(m, { lagerbereiche: [] }, { orgEdit: true }, { heute: HEUTE });
     expect(r2.code).toBe("WAISEN_VERWEIS");
@@ -239,7 +239,7 @@ describe("Validierung & Schreibweg (lagerwellenZusammen)", () => {
     expect(pruefeLagerbereiche([{ id: "b1", name: "B1", rampen: 2, wellen: [{ id: "w1", name: "W1", von: "06:00", bis: "10:00", soll: 0 }] }])).toMatch(/Sollbesetzung/);
     expect(pruefeLagerbereiche([{ id: "b1", name: "B1", rampen: 2, wellen: [{ id: "w1", name: "W1", von: "06:00", bis: "10:00", soll: 1, extra: 1 }] }])).toMatch(/unbekannte/);
     expect(pruefeLagerbereiche([{ id: "b1", name: "B1", rampen: 2 }, { id: "b1", name: "B2", rampen: 2 }])).toMatch(/doppelt/);
-    expect(pruefeWellenPlan({ [`p1|${HEUTE}`]: { bereich: "wareneingang", welle: "w-frueh", x: 1 } }, {}, { lagerbereiche: BEREICHE, heute: HEUTE })).toMatch(/unbekannte/);
+    expect(pruefeWellenPlan({ [`person-lager-01|${HEUTE}`]: { bereich: "wareneingang", welle: "w-frueh", x: 1 } }, {}, { lagerbereiche: BEREICHE, heute: HEUTE })).toMatch(/unbekannte/);
     expect(pruefeWellenPlan({ [`unbekannt|${HEUTE}`]: { bereich: "wareneingang", welle: "w-frueh" } }, {}, { lagerbereiche: BEREICHE, personen: PERSONEN, heute: HEUTE })).toMatch(/Person/);
     expect(lagerwellenZusammen(mandant(), JSON.parse('{"__proto__":{"polluted":true}}'), { orgEdit: true }, { heute: HEUTE }).code).toBe("UNBEKANNTES_FELD");
   });
@@ -266,7 +266,7 @@ describe("Befunde & Tageslage (nur vorläufige branche-Hinweise)", () => {
   it("Soll erfüllt + Staplerschein & ADR gültig → 0 Befunde", () => {
     const m = mandant({
       plan: {
-        [`p1|${HEUTE}`]: [
+        [`person-lager-01|${HEUTE}`]: [
           { bereich: "wareneingang", welle: "w-frueh" },
           { bereich: "wareneingang", welle: "w-spitze" },
         ],
@@ -366,7 +366,7 @@ describe("Befunde & Tageslage (nur vorläufige branche-Hinweise)", () => {
         ],
       }],
       plan: {
-        [`p1|${HEUTE}`]: [
+        [`person-lager-01|${HEUTE}`]: [
           { bereich: "ausgang", welle: "a" },
           { bereich: "ausgang", welle: "b" },
         ],
@@ -381,16 +381,16 @@ describe("Befunde & Tageslage (nur vorläufige branche-Hinweise)", () => {
     const dopp = lage.befunde.find((x) => /Doppelbuchung/.test(x.text));
     expect(dopp).toBeTruthy();
     expect(dopp.text).not.toContain("Anna");
-    expect(dopp.text).not.toContain("p1");
+    expect(dopp.text).not.toContain("person-lager-01");
   });
 });
 
 describe("HTTP-Handler (/api/lagerwellen)", () => {
-  const sLeitung = { rolle: "leitung", person: "p1", mandantId: "m-log-1", bestand: "raum-1" };
+  const sLeitung = { rolle: "leitung", person: "person-lager-01", mandantId: "m-log-1", bestand: "raum-1" };
   const sPlaner = { rolle: "planer", person: "p2", mandantId: "m-log-1", bestand: "raum-1" };
   const sMitarbeiter = { rolle: "mitarbeiter", person: "p3", mandantId: "m-log-1", bestand: "raum-1" };
   const sBetriebsrat = { rolle: "betriebsrat", person: "p3", mandantId: "m-log-1", bestand: "raum-1" };
-  const sDemo = { rolle: "leitung", person: "p1", mandantId: "m-log-1", bestand: "raum-1", demo: true };
+  const sDemo = { rolle: "leitung", person: "person-lager-01", mandantId: "m-log-1", bestand: "raum-1", demo: true };
 
   const basisBestand = () => ({ mandanten: [mandant({ bereiche: [], plan: {} })] });
 
@@ -411,7 +411,7 @@ describe("HTTP-Handler (/api/lagerwellen)", () => {
     const planerCtx = makeDeps({ bestand: ctx.getState(), sitzung: sPlaner });
     const post2 = await lagerwellenBehandeln(jsonReq("POST", "/api/lagerwellen", {
       tag: HEUTE,
-      wellenPlan: { [`p1|${HEUTE}`]: { bereich: "wareneingang", welle: "w-frueh" } },
+      wellenPlan: { [`person-lager-01|${HEUTE}`]: { bereich: "wareneingang", welle: "w-frueh" } },
     }), planerCtx.deps);
     expect(post2.status).toBe(200);
 
@@ -444,12 +444,12 @@ describe("HTTP-Handler (/api/lagerwellen)", () => {
     const m = {
       ...mandant({
         plan: {
-          [`p1|${HEUTE}`]: { bereich: "wareneingang", welle: "w-frueh" },
-          [`p1|${andererTag}`]: { bereich: "wareneingang", welle: "w-spitze" },
+          [`person-lager-01|${HEUTE}`]: { bereich: "wareneingang", welle: "w-frueh" },
+          [`person-lager-01|${andererTag}`]: { bereich: "wareneingang", welle: "w-spitze" },
         },
         personen: [
           {
-            id: "p1",
+            id: "person-lager-01",
             vorname: "Anna",
             nachname: "Stapler",
             status: "aktiv",
@@ -464,7 +464,7 @@ describe("HTTP-Handler (/api/lagerwellen)", () => {
     const res = await lagerwellenBehandeln(jsonReq("GET", `/api/lagerwellen?tag=${HEUTE}`), ctx.deps);
     expect(res.status).toBe(200);
     const daten = await res.json();
-    expect(Object.keys(daten.wellenPlan)).toEqual([`p1|${HEUTE}`]);
+    expect(Object.keys(daten.wellenPlan)).toEqual([`person-lager-01|${HEUTE}`]);
     expect(daten.befunde.some((x) => x.regelId === "LAGER-QUAL-01" && /Flurförderzeug/.test(x.text))).toBe(true);
 
     m.personen[0].qualNachweise = [{ qualId: "flurfoerderzeug", ablauf: "2027-06-30" }];
@@ -505,7 +505,7 @@ describe("HTTP-Handler (/api/lagerwellen)", () => {
 
   it("Negativ: 422 bei unbekannten Feldern, ungültigem Tag/Zeitfenster/Torezahl, Waisen-Welle und ohne Pfad-/PII-Lecks", async () => {
     const voll = makeDeps({
-      bestand: { mandanten: [mandant({ plan: { [`p1|${HEUTE}`]: { bereich: "wareneingang", welle: "w-frueh" } } })] },
+      bestand: { mandanten: [mandant({ plan: { [`person-lager-01|${HEUTE}`]: { bereich: "wareneingang", welle: "w-frueh" } } })] },
       sitzung: sLeitung,
     });
     const faelle = [

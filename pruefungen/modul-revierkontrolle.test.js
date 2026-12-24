@@ -459,6 +459,8 @@ describe("HTTP-Handler GET/POST /api/revierkontrolle", () => {
     zweifaktor = await import("../server/lib/betreiber-zweifaktor.mjs");
     ({ betriebstag: betriebstagFn } = await import("../server/lib/betriebszeit.mjs"));
 
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-24T10:00:00Z"));
     heuteTag = betriebstagFn(new Date());
     entwurfTag = betriebstagFn(new Date(Date.now() + 45 * 86400000));
     const entwurfMandant = basisMandant({
@@ -517,6 +519,7 @@ describe("HTTP-Handler GET/POST /api/revierkontrolle", () => {
       schutz.GRENZEN.schreiben = grenzeSchreiben;
     }
     if (wurzel) await rm(wurzel, { recursive: true, force: true });
+    vi.useRealTimers();
   });
 
   it("Positiv: POST speichert Revier & Plan, GET lädt neu; Mitarbeiter sieht nur eigene Einträge", async () => {

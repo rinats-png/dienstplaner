@@ -30,9 +30,9 @@ const bericht = (extra = {}) => objektberichtDaten(M, { objektId: "o1", von: TAG
 
 describe("Registry (keine eigenen Betriebsfelder)", () => {
   it("Modul „vorlaeufig“ (Live-Aktivierung), nach Posten abhängig, ohne Datenfelder; Registry stimmig", () => {
-    expect(modulVon("objektbericht")).toMatchObject({ pakete: ["sicherheit"], status: "vorlaeufig", abhaengigVon: ["posten"], datenfelder: [] });
+    expect(modulVon("objektbericht")).toMatchObject({ pakete: ["sicherheit", "werk_objektschutz"], status: "vorlaeufig", abhaengigVon: ["posten"], datenfelder: [] });
     expect(pruefeModulRegistry()).toEqual([]);
-    expect(BRANCHENMODULE.length).toBe(12);
+    expect(BRANCHENMODULE.length).toBe(16);
   });
 });
 

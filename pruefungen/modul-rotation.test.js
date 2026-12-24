@@ -34,7 +34,7 @@ const betrieb = ({ an = true, rot = [] } = {}) => ({
 
 describe("Registry, Katalog und Felder", () => {
   it("Modul „vorlaeufig“ (Live-Aktivierung), Klinik, Personenfeld, Regel; Registry stimmig", () => {
-    expect(modulVon("rotation")).toMatchObject({ pakete: ["klinik"], status: "vorlaeufig", datenfelder: ["rotationen"], personenfelder: ["rotationen"],
+    expect(modulVon("rotation")).toMatchObject({ pakete: ["klinik", "komplexe_wechselschicht"], status: "vorlaeufig", datenfelder: ["rotationen"], personenfelder: ["rotationen"],
       regelIds: ["ROTATION-UEBERSCHNEIDUNG-01"] });
     expect(pruefeModulRegistry()).toEqual([]);
     expect(pruefeBranchenkatalog()).toEqual([]);

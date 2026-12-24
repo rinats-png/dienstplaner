@@ -30,7 +30,7 @@ const ktx = (extra = {}) => ({ person: "p1", jetzt: JETZT, darfEintragen: () => 
 
 describe("Registry und Katalog", () => {
   it("Modul registriert, Sicherheit, „vorlaeufig“ (Live-Aktivierung), Personenfeld, Kontrollintervall-Vorgabe 0 (aus)", () => {
-    expect(modulVon("wachbuch")).toMatchObject({ pakete: ["sicherheit"], status: "vorlaeufig", datenfelder: ["wachbuch"],
+    expect(modulVon("wachbuch")).toMatchObject({ pakete: ["sicherheit", "werk_objektschutz"], status: "vorlaeufig", datenfelder: ["wachbuch"],
       personenfelder: ["wachbuch"], mitbestimmung: true });
     expect(modulVon("wachbuch").parameter.kontrollIntervallMinuten).toMatchObject({ standard: 0, min: 0 });
     expect(pruefeModulRegistry()).toEqual([]);

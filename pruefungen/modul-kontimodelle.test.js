@@ -34,7 +34,7 @@ const ZWEI_WOCHE = { gruppen: 2, versatzTage: 7, vollkonti: false, dienste: ["F"
 describe("Registry", () => {
   it("das Modul ist registriert, gehört zur Industrie und ist „vorlaeufig“ (Live-Aktivierung 2026-12-02)", () => {
     const mod = modulVon("kontimodelle");
-    expect(mod.pakete).toEqual(["industrie"]);
+    expect(mod.pakete).toEqual(["industrie", "logistik", "komplexe_wechselschicht"]);
     expect(mod.status).toBe("vorlaeufig");
     expect(mod.abnahme).toMatchObject({ datum: "2026-12-02" });
     expect(mod.regelIds).toEqual([]);        // K1 a: keine Registerregel

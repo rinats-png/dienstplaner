@@ -29,7 +29,6 @@
        werden.
    ========================================================================== */
 import { createHash } from "node:crypto";
-import { erzeugeScanAttrappe } from "./scan-attrappe.mjs";
 
 export const ADAPTER_STATUS = Object.freeze({
   NICHT_VERBUNDEN: "nicht_verbunden",
@@ -285,38 +284,5 @@ export function erzeugeOcrPipelineAdapter(o = {}) {
     status: () => statusObj,
     pruefeStatus: () => statusObj,
     auswerten,
-  });
-}
-
-/* ==========================================================================
-   NUR FÜR UNIT-/INTEGRATIONSTESTS — NIEMALS IN PRODUKTION VERDRAHTEN!
-   ========================================================================== */
-
-/** Deterministischer Test-Malware-Adapter über `scan-attrappe.mjs` (nur Tests). */
-export function erzeugeTestMalwareScannerAdapter({ modus = "erkennt" } = {}) {
-  const attrappe = erzeugeScanAttrappe(modus);
-  const adapter = erzeugeMalwareScannerAdapter({
-    name: "test_attrappe",
-    scanFn: (bytes, opts) => attrappe.pruefe(bytes, opts),
-  });
-  return Object.freeze({
-    ...adapter,
-    get aufrufe() { return attrappe.aufrufe; },
-  });
-}
-
-/** Deterministischer Test-OCR-Adapter (nur Tests; respektiert sämtliche Gates unverändert). */
-export function erzeugeTestOcrPipelineAdapter({ ergebnis = { zeilen: [] }, ...gates } = {}) {
-  const aufrufe = [];
-  const adapter = erzeugeOcrPipelineAdapter({
-    ...gates,
-    ocrFn: async (eingabe) => {
-      aufrufe.push({ mime: eingabe.mime, laenge: eingabe.bytes.length, mandant: eingabe.mandant, zeroTraining: eingabe.zeroTraining, loeschfristTage: eingabe.loeschfristTage });
-      return Object.freeze({ status: "ok", ausgabe: ergebnis });
-    },
-  });
-  return Object.freeze({
-    ...adapter,
-    get aufrufe() { return aufrufe; },
   });
 }
