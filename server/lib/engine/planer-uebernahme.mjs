@@ -152,7 +152,7 @@ export const PLANER_NIE_PERSONENFELDER = Object.freeze(["iban", "steuerId", "soz
  */
 export const PLANER_PERSONENFELDER = Object.freeze(["id", "vorname", "nachname", "funktion", "rolle", "bereich", "sichtbereich", "planungsregeln", "status",
   "anonym", "zugehoerigkeit", "eintritt", "austritt", "unterbrechungen", "imSchichtdienst", "schichtdienstAb", "springer", "teilzeit", "wochenstunden", "stundenuebertrag", "startsaldo", "kontobuchungen", "qualifikationen",
-  "qualNachweise", "kompetenzNachweise", "einschraenkungen", "verfuegbarkeit", "schutz", "mutterschutz", "mutterschutzEinwilligungen", "schwerbehindert",
+  "qualNachweise", "kompetenzNachweise", "einschraenkungen", "verfuegbarkeit", "schutz", "mutterschutz", "mutterschutzEinwilligungen", "bereitschaftOptOut", "schwerbehindert",
   "nachtvorsorge", "geburtstag", "geburtsdatum", "schichtmodellZuordnungen", "arbeitszeitverteilung"]);
 const PLANER_FELD = new Set(PLANER_PERSONENFELDER);
 /**

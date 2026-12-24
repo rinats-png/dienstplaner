@@ -57,7 +57,7 @@ const VOLL = Object.freeze({
   urlaubsuebertrag: 0, telefon: "0000", mobil: "0000", email: "person@example.invalid", anschrift: "Prüfweg 1", notfallkontakt: "Kontakt", notfall: "n",
   zustellung: { mail: true }, pushSchluessel: null, kalenderVerweis: "kv", kalenderGeheim: "kg", kalenderStand: 1, weckzeit: null, benachrichtigung: {},
   kontrastmodus: false, feldmodus: false, thema: "hell", dichte: "normal", tour: null, einfuehrung: null, handbuch: null, startansicht: null,
-  wenigerBewegung: false, beschaeftigungsmodell: "vollzeit", stundenGrenzeMonat: null, mutterschutzEinwilligungen: [], schichtmodellZuordnungen: [],
+  wenigerBewegung: false, beschaeftigungsmodell: "vollzeit", stundenGrenzeMonat: null, mutterschutzEinwilligungen: [], bereitschaftOptOut: null, schichtmodellZuordnungen: [],
   mutterschutz: false, schwerbehindert: false, notiz: "VERTRAULICH-NOTIZ", notizen: "VERTRAULICH-NOTIZEN", emailVorher: null, emailGeaendert: null,
   nachtvorsorge: null, rolleSeit: "2020-01-01", rolleVerlauf: [], urlaubshinweis: "", geburtsdatum: "1980-05-05", personalnummer: "PNR-4711",
   iban: "DE00VERTRAULICH", steuerId: "STEUER-VERTRAULICH", sozialversicherung: "SV-VERTRAULICH", lohn: 4711, gehalt: 4712, zuschlaege: [],

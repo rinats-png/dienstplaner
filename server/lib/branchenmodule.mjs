@@ -325,7 +325,16 @@ export const BRANCHENMODULE = Object.freeze([
            (schriftliche Einwilligung je Person) ist nicht abgebildet. */
         grundlage: { gesetzMax: 48, bezeichnung: "Höchstarbeitszeit je Woche einschließlich Bereitschaft",
           /* W20: angeschlossen — bereitschaftWochenBefunde in der Planprüfung (engine/befunde.mjs), Hinweis, nie Sperre. */
-          gesetzText: "höchstens 48 h je Woche (§ 7 Abs. 8 ArbZG; ein Opt-out nach § 7 Abs. 2a ArbZG ist nicht abgebildet)" } },
+          gesetzText: "höchstens 48 h je Woche (§ 7 Abs. 8 ArbZG; individuelles Opt-out nach § 7 Abs. 2a ArbZG über optOutHoechstArbeitszeitStunden)" } },
+      optOutHoechstArbeitszeitStunden: {
+        typ: "zahl", standard: 0, min: 0, max: 60, ganzzahl: false, vorlaeufig: true,
+        text: "Wöchentliche Höchstarbeitszeit mit Opt-out (§ 7 Abs. 2a ArbZG) ausschließlich für Beschäftigte mit dokumentierter schriftlicher Einwilligung; 0 = kein Opt-out (Vorgabe). Wirkt nur mit Tarifvertrag/Betriebsvereinbarung und unbefristeter bzw. nicht abgelaufener Einwilligung (6 Monate Widerrufsfrist gem. § 7 Abs. 7 ArbZG).",
+        grundlage: {
+          gesetzMax: 60,
+          bezeichnung: "Opt-out-Höchstarbeitszeit je Woche (§ 7 Abs. 2a ArbZG)",
+          gesetzText: "höchstens 60 h je Woche bei Tarifvertrag/Betriebsvereinbarung und schriftlicher Einwilligung (§ 7 Abs. 2a, Abs. 7 ArbZG)",
+        },
+      },
       ausgleichsWochen: { typ: "zahl", standard: 1, min: 1, max: 26, ganzzahl: true, vorlaeufig: true,
         text: "Ausgleichszeitraum in Wochen für den rollierenden Wochendurchschnitt der Höchstarbeitszeit einschließlich Bereitschaft (Hinweis, nie Sperre); 1 = Einzelwoche (Vorgabe). Eine Abweichung größer als 1 braucht eine Grundlage (Tarifvertrag oder Betriebsvereinbarung). Für volle Kalendermonate (z. B. 6 oder 12 Kalendermonate gem. § 7 Abs. 8 ArbZG) „Ausgleichszeitraum in Kalendermonaten“ nutzen — 52 Wochen sind nicht gleich 12 Kalendermonate.",
         grundlage: { bezeichnung: "Ausgleichszeitraum der wöchentlichen Höchstarbeitszeit", einheit: "Wochen" } },

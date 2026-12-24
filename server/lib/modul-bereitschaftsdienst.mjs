@@ -73,7 +73,73 @@ const minuten = (z) => Number(z.slice(0, 2)) * 60 + Number(z.slice(3, 5));
 
 export const BEREITSCHAFT_ARTEN = Object.freeze(["bereitschaft", "rufbereitschaft"]);
 export const BEREITSCHAFT_GRENZEN = Object.freeze({ stufen: 50, eintraege: 20_000, inanspruchnahmen: 20, quelleMax: 200, nameMax: 60 });
+export const OPT_OUT_WIDERRUFSFRIST_MONATE = 6;
+export const OPT_OUT_MAX_STUNDEN = 60;
+const OPT_OUT_FELDER = Object.freeze(["erteilt", "schriftlich", "seit", "widerrufenAm", "wirksamBis"]);
 const TAG_MIN = 1440;
+
+/** Addiert Kalendermonate auf ein Datum JJJJ-MM-TT mit Monatsende-Klemmung (rein UTC, ohne Uhr). */
+export function addKalenderMonate(tag, monate) {
+  const j = Number(tag.slice(0, 4)), mo = Number(tag.slice(5, 7)), t = Number(tag.slice(8, 10));
+  const gesamt = j * 12 + (mo - 1) + monate;
+  const nj = Math.floor(gesamt / 12);
+  const nm = (gesamt % 12) + 1;
+  const maxTag = new Date(Date.UTC(nj, nm, 0)).getUTCDate();
+  return `${nj}-${String(nm).padStart(2, "0")}-${String(Math.min(t, maxTag)).padStart(2, "0")}`;
+}
+
+/**
+ * Prüft das freitextfreie Opt-out-Objekt an einer Person (§ 7 Abs. 2a, Abs. 7 ArbZG).
+ * @param {any} o
+ * @returns {string | null}
+ */
+export function pruefeBereitschaftOptOut(o) {
+  if (o === undefined || o === null) return null;
+  if (!istObjekt(o)) return "Opt-out: erwartet wird ein Datensatz.";
+  if (Object.keys(o).some((k) => !OPT_OUT_FELDER.includes(k))) return "Opt-out: unbekannte Felder.";
+  if (typeof o.erteilt !== "boolean") return "Opt-out: Feld „erteilt“ erwartet (ja/nein).";
+  if (o.schriftlich !== undefined && typeof o.schriftlich !== "boolean") return "Opt-out: Feld „schriftlich“ muss ein Wahrheitswert sein.";
+  if (o.erteilt === true) {
+    if (o.schriftlich !== true) return "Opt-out: schriftliche Einwilligung erforderlich (§ 7 Abs. 2a ArbZG).";
+    if (!echterTag(o.seit)) return "Opt-out: gültiges Datum „seit“ erforderlich (JJJJ-MM-TT).";
+  } else if (o.seit !== undefined && o.seit !== null && !echterTag(o.seit)) {
+    return "Opt-out: Datum „seit“ im Format JJJJ-MM-TT.";
+  }
+  if (o.widerrufenAm !== undefined && o.widerrufenAm !== null) {
+    if (!echterTag(o.widerrufenAm)) return "Opt-out: Datum „widerrufenAm“ im Format JJJJ-MM-TT.";
+    if (echterTag(o.seit) && o.widerrufenAm < o.seit) return "Opt-out: „widerrufenAm“ darf nicht vor „seit“ liegen.";
+  }
+  if (o.wirksamBis !== undefined && o.wirksamBis !== null) {
+    if (!echterTag(o.wirksamBis)) return "Opt-out: Datum „wirksamBis“ im Format JJJJ-MM-TT.";
+    if (echterTag(o.seit) && o.wirksamBis < o.seit) return "Opt-out: „wirksamBis“ darf nicht vor „seit“ liegen.";
+  }
+  return null;
+}
+
+/**
+ * Prüft fail-closed, ob eine Person am Tag `tag` über ein wirksames Opt-out verfügt (§ 7 Abs. 2a, Abs. 7 ArbZG).
+ * @param {any} person
+ * @param {string} tag
+ * @returns {{ wirksam: boolean, grund: string, endetAm: string | null, seit?: string, widerrufenAm?: string | null }}
+ */
+export function optOutWirksamAm(person, tag) {
+  if (!istObjekt(person) || !istObjekt(person.bereitschaftOptOut) || !echterTag(tag)) {
+    return { wirksam: false, grund: "keine_einwilligung", endetAm: null };
+  }
+  const o = person.bereitschaftOptOut;
+  if (pruefeBereitschaftOptOut(o) !== null) return { wirksam: false, grund: "ungueltig", endetAm: null };
+  if (o.erteilt !== true || o.schriftlich !== true) return { wirksam: false, grund: "nicht_schriftlich_erteilt", endetAm: null };
+  if (tag < o.seit) return { wirksam: false, grund: "noch_nicht_gueltig", endetAm: null };
+  const widerrufEnde = o.widerrufenAm ? addKalenderMonate(o.widerrufenAm, OPT_OUT_WIDERRUFSFRIST_MONATE) : null;
+  const befristung = o.wirksamBis || null;
+  const endetAm = widerrufEnde && befristung ? (widerrufEnde < befristung ? widerrufEnde : befristung) : (widerrufEnde || befristung);
+  if (endetAm && tag > endetAm) {
+    const ablaufDurchWiderruf = !!widerrufEnde && (!befristung || widerrufEnde <= befristung);
+    return { wirksam: false, grund: ablaufDurchWiderruf ? "widerrufen_abgelaufen" : "befristung_abgelaufen", endetAm };
+  }
+  const widerrufWirksam = !!o.widerrufenAm && tag >= o.widerrufenAm;
+  return { wirksam: true, grund: widerrufWirksam ? "widerrufen_in_frist" : "aktiv", seit: o.seit, widerrufenAm: o.widerrufenAm || null, endetAm };
+}
 
 /** Dauer eines Fensters von beginn bis ende in Minuten (über Mitternacht erlaubt, nie 0). */
 export function fensterMinuten(beginn, ende) {
@@ -310,7 +376,29 @@ export function bereitschaftWochenBefunde(m, { module, personId, von, bis, regul
     return v;
   };
   const standAm = (tag) => standFuer("hoechstArbeitszeitStunden", tag);
+  const optOutStandAm = (tag) => standFuer("optOutHoechstArbeitszeitStunden", tag);
   if (standAm("2000-01-03").zustand === "keine") return [];
+  const personById = new Map();
+  if (Array.isArray(m && m.personen)) {
+    for (const p of m.personen) if (istObjekt(p) && p.id !== undefined) personById.set(String(p.id), p);
+  }
+  const effektiveGrenzeFuer = (pid, basisStand, vonTag, bisTag) => {
+    const basisGrenze = /** @type {number} */ (basisStand.wert);
+    if (basisStand.zustand === "wirksam") {
+      const oVon = optOutStandAm(vonTag);
+      const oBis = optOutStandAm(bisTag);
+      if (oVon.zustand === "wirksam" && oBis.zustand === "wirksam") {
+        const oWert = Math.min(OPT_OUT_MAX_STUNDEN, Number(oVon.wert), Number(oBis.wert));
+        if (oWert > basisGrenze) {
+          const p = personById.get(pid);
+          if (optOutWirksamAm(p, vonTag).wirksam && optOutWirksamAm(p, bisTag).wirksam) {
+            return { grenze: oWert, grundlage: oBis.grundlage, optOutAktiv: true };
+          }
+        }
+      }
+    }
+    return { grenze: basisGrenze, grundlage: basisStand.grundlage, optOutAktiv: false };
+  };
   const params = meta.params;
   const ausgleichStandAm = (tag) => standFuer("ausgleichsWochen", tag);
   const monateStandAm = (tag) => standFuer("ausgleichsKalendermonate", tag);
@@ -411,7 +499,6 @@ export function bereitschaftWochenBefunde(m, { module, personId, von, bis, regul
         rueckfallWochen.add(`${pid}|${ym}`);
         continue;
       }
-      const grenze = /** @type {number} */ (stand.wert);
       const M = monateStand.wert;
       const startYm = startMonatZurueck(ym, M);
       const vonTag = `${startYm}-01`;
@@ -451,14 +538,16 @@ export function bereitschaftWochenBefunde(m, { module, personId, von, bis, regul
         fensterMin += bMin + rMin;
         regGesamt += rMin;
       }
+      const eff = effektiveGrenzeFuer(pid, stand, vonTag, bisTag);
       /* Exakter ganzzahliger Grenzvergleich ohne Rundungsfehler: fensterMin / (tage / 7) > grenze * 60 ⇔ fensterMin * 7 > grenze * 60 * tage. */
-      if (fensterMin * 7 > grenze * 60 * tage) {
+      if (fensterMin * 7 > eff.grenze * 60 * tage) {
         const durchschnittMin = (fensterMin * 7) / tage;
-        const quelle = `${grenzeText(stand.grundlage)}; Ausgleichszeitraum: ${grenzeText(monateStand.grundlage)}`;
+        const optSuffix = eff.optOutAktiv ? " · Opt-out § 7 Abs. 2a ArbZG" : "";
+        const quelle = `${grenzeText(eff.grundlage)}${optSuffix}; Ausgleichszeitraum: ${grenzeText(monateStand.grundlage)}`;
         const b = alsEinteilungsBefund(regel, { zustand: "verletzt",
-          text: `Kalendermonat ${ym} (${M} ${M === 1 ? "Kalendermonat" : "Kalendermonate"}, ${vonTag} bis ${bisTag}, ${tage} Tage): ${Math.round(durchschnittMin / 60 * 10) / 10} Stunden je Woche (${regGesamt ? "Dienste und Bereitschaft" : "Bereitschaft"}), ${grenzeText(stand.grundlage)}: ${String(grenze).replace(".", ",")} Stunden (${grenzeText(monateStand.grundlage)})` });
+          text: `Kalendermonat ${ym} (${M} ${M === 1 ? "Kalendermonat" : "Kalendermonate"}, ${vonTag} bis ${bisTag}, ${tage} Tage): ${Math.round(durchschnittMin / 60 * 10) / 10} Stunden je Woche (${regGesamt ? "Dienste und Bereitschaft" : "Bereitschaft"}), ${grenzeText(eff.grundlage)}${optSuffix}: ${String(eff.grenze).replace(".", ",")} Stunden (${grenzeText(monateStand.grundlage)})` });
         if (b) aus.push({ personId: pid, montag: monatStart, monat: ym, vonTag, bisTag, tage, zustand: "verletzt",
-          minuten: Math.round(durchschnittMin), grenze, ausgleichsKalendermonate: M, befund: { ...b, quelle } });
+          minuten: Math.round(durchschnittMin), grenze: eff.grenze, ausgleichsKalendermonate: M, ...(eff.optOutAktiv ? { optOutAktiv: true } : {}), befund: { ...b, quelle } });
       }
     }
     if (!rueckfallWochen.size) return aus;
@@ -506,7 +595,7 @@ export function bereitschaftWochenBefunde(m, { module, personId, von, bis, regul
         if (b) aus.push({ personId: pid, montag, zustand: "offen", minuten: bereit, grenze: null, ausgleichsOffen: true, befund: b });
       }
     }
-    const grenze = /** @type {number} */ (stand.wert);
+    const sonntagW = addTage(montag, 6);
     if (wochen > 1) {
       let fensterMin = 0;
       let regGesamt = 0;
@@ -517,22 +606,27 @@ export function bereitschaftWochenBefunde(m, { module, personId, von, bis, regul
         fensterMin += bMin + rMin;
         regGesamt += rMin;
       }
-      if (fensterMin > grenze * 60 * wochen) {
+      const startMontag = addTage(montag, -(wochen - 1) * 7);
+      const eff = effektiveGrenzeFuer(pid, stand, startMontag, sonntagW);
+      if (fensterMin > eff.grenze * 60 * wochen) {
         const durchschnittMin = fensterMin / wochen;
-        const startMontag = addTage(montag, -(wochen - 1) * 7);
-        const quelle = `${grenzeText(stand.grundlage)}; Ausgleichszeitraum: ${grenzeText(ausgleichStand.grundlage)}`;
+        const optSuffix = eff.optOutAktiv ? " · Opt-out § 7 Abs. 2a ArbZG" : "";
+        const quelle = `${grenzeText(eff.grundlage)}${optSuffix}; Ausgleichszeitraum: ${grenzeText(ausgleichStand.grundlage)}`;
         const b = alsEinteilungsBefund(regel, { zustand: "verletzt",
-          text: `Woche ab ${montag} (${wochen}-Wochen-Durchschnitt ab ${startMontag}): ${Math.round(durchschnittMin / 60 * 10) / 10} Stunden je Woche (${regGesamt ? "Dienste und Bereitschaft" : "Bereitschaft"}), ${grenzeText(stand.grundlage)}: ${String(grenze).replace(".", ",")} Stunden (${grenzeText(ausgleichStand.grundlage)})` });
-        if (b) aus.push({ personId: pid, montag, zustand: "verletzt", minuten: Math.round(durchschnittMin), grenze, ausgleichsWochen: wochen, befund: { ...b, quelle } });
+          text: `Woche ab ${montag} (${wochen}-Wochen-Durchschnitt ab ${startMontag}): ${Math.round(durchschnittMin / 60 * 10) / 10} Stunden je Woche (${regGesamt ? "Dienste und Bereitschaft" : "Bereitschaft"}), ${grenzeText(eff.grundlage)}${optSuffix}: ${String(eff.grenze).replace(".", ",")} Stunden (${grenzeText(ausgleichStand.grundlage)})` });
+        if (b) aus.push({ personId: pid, montag, zustand: "verletzt", minuten: Math.round(durchschnittMin), grenze: eff.grenze, ausgleichsWochen: wochen, ...(eff.optOutAktiv ? { optOutAktiv: true } : {}), befund: { ...b, quelle } });
       }
       continue;
     }
     const reg = typeof regulaerMinuten === "function" ? Math.max(0, Number(regulaerMinuten(pid, montag)) || 0) : 0;
     const min = bereit + reg;
-    if (min > grenze * 60) {
+    const eff = effektiveGrenzeFuer(pid, stand, montag, sonntagW);
+    if (min > eff.grenze * 60) {
+      const optSuffix = eff.optOutAktiv ? " · Opt-out § 7 Abs. 2a ArbZG" : "";
+      const quelle = `${grenzeText(eff.grundlage)}${optSuffix}`;
       const b = alsEinteilungsBefund(regel, { zustand: "verletzt",
-        text: `Woche ab ${montag}: ${Math.round(min / 60 * 10) / 10} Stunden Arbeitszeit (${reg ? "Dienste und Bereitschaft" : "Bereitschaft"}), ${grenzeText(stand.grundlage)}: ${String(grenze).replace(".", ",")} Stunden` });
-      if (b) aus.push({ personId: pid, montag, zustand: "verletzt", minuten: min, grenze, befund: { ...b, quelle: grenzeText(stand.grundlage) } });
+        text: `Woche ab ${montag}: ${Math.round(min / 60 * 10) / 10} Stunden Arbeitszeit (${reg ? "Dienste und Bereitschaft" : "Bereitschaft"}), ${quelle}: ${String(eff.grenze).replace(".", ",")} Stunden` });
+      if (b) aus.push({ personId: pid, montag, zustand: "verletzt", minuten: min, grenze: eff.grenze, ...(eff.optOutAktiv ? { optOutAktiv: true } : {}), befund: { ...b, quelle } });
     }
   }
   return aus;
@@ -871,6 +965,21 @@ export function bereitschaftZusammen(neuM, altM, { heute } = {}) {
       if (!tagOk) return { grund: OHNE_PRUEFTAG };
       if (abstandMs(tag, /** @type {string} */ (heute)) > FENSTER_MS)
         return { grund: "Bereitschaft: der Tag liegt mehr als zwei Jahre von heute entfernt." };
+    }
+  }
+  if (Array.isArray(neuM.personen)) {
+    const altPersonMap = new Map();
+    if (mitAlt && Array.isArray(altM.personen)) {
+      for (const p0 of altM.personen) if (istObjekt(p0) && p0.id !== undefined) altPersonMap.set(String(p0.id), p0);
+    }
+    for (const p of neuM.personen) {
+      if (!istObjekt(p) || !hat(p, "bereitschaftOptOut") || p.bereitschaftOptOut === undefined || p.bereitschaftOptOut === null) continue;
+      if (mitAlt && p.id !== undefined) {
+        const p0 = altPersonMap.get(String(p.id));
+        if (p0 && hat(p0, "bereitschaftOptOut") && gleich(p0.bereitschaftOptOut, p.bereitschaftOptOut)) continue;
+      }
+      const f = pruefeBereitschaftOptOut(p.bereitschaftOptOut);
+      if (f) return { grund: f };
     }
   }
   return {};

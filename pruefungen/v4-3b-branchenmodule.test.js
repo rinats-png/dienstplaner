@@ -356,9 +356,11 @@ describe("V4-3b Branchenmodule: Darstellung (echte Komponente BranchenModule)", 
        + 1 Rahmen der E-3-Maske für ausgleichsKalendermonate (bereitschaftsdienst, GrenzeEinstellung mit RAHMEN,
        var(--v4-r-klein); 0 neue Inline-Stile/Farbliterale; src/module/kern.jsx unverändert).
        Nachtrag Bundle-W (2026-12-24): + 3 V4-Token-Radien (RevierkontrolleAnsicht/WechselschichtAnsicht Zuordnungsformulare;
-       0 Pixel-Literale, 0 neue Farb-/Formliterale, 0 neue Inline-Stile). */
+       0 Pixel-Literale, 0 neue Farb-/Formliterale, 0 neue Inline-Stile).
+       Nachtrag Bundle-Z (2026-12-24): + 1 Rahmen der E-3-Maske für optOutHoechstArbeitszeitStunden (bereitschaftsdienst,
+       GrenzeEinstellung mit RAHMEN, var(--v4-r-klein); 0 Pixel-Literale, 0 neue Farb-/Formliterale, 0 neue Inline-Stile). */
     /* betriebMitDaten() bucht alle 8 aktiven Pakete (16 Oberflächen); alle Radien sind ausschließlich V4-Tokens (kein Pixel-Literal). */
-    expect(r.length).toBe(101);
+    expect(r.length).toBe(102);
     expect([...new Set(r)].sort()).toEqual(["var(--v4-r-klein)", "var(--v4-r-mittel)", "var(--v4-r-pille)"]);
     expect(s).not.toMatch(/border-radius:\d/);
     expect(s).toContain("border:1px solid currentColor;border-radius:var(--v4-r-klein);padding:12px");
