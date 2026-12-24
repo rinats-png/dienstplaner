@@ -96,7 +96,7 @@ export function mitbestimmungAktion(liste, rumpf, { akteur, jetzt, id }) {
       id, gegenstand: rumpf.gegenstand, titel: rumpf.titel, geltungsbereich: rumpf.geltungsbereich,
       snapshot: rumpf.snapshot, fristBis: rumpf.fristBis, am, akteur, begruendung: rumpf.begruendung,
     });
-    if (r.ok === false) return ausAbsage(r);
+    if (r.ok === false || !("vorgang" in r)) return ausAbsage(r);
     return { ok: /** @type {const} */ (true), liste: [...liste, r.vorgang], vorgang: r.vorgang };
   }
   if (rumpf.aktion === "uebergang" || rumpf.aktion === "auflage") {
@@ -112,7 +112,7 @@ export function mitbestimmungAktion(liste, rumpf, { akteur, jetzt, id }) {
       : auflageErfuellen(liste[i], {
         auflageId: rumpf.auflageId, nachweis: rumpf.nachweis, am, akteur, aktuellerSnapshotHash: rumpf.aktuellerSnapshotHash,
       });
-    if (r.ok === false) return ausAbsage(r);
+    if (r.ok === false || !("vorgang" in r)) return ausAbsage(r);
     const neu = liste.slice();
     neu[i] = r.vorgang;
     return { ok: /** @type {const} */ (true), liste: neu, vorgang: r.vorgang };
