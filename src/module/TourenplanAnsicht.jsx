@@ -195,6 +195,9 @@ export function TourenplanAnsicht({
           setFehler(daten.fehler || "Speichern fehlgeschlagen.");
           return false;
         }
+      } else {
+        setFehler("Speicherweg ist derzeit nicht verfügbar.");
+        return false;
       }
       setStatus(erfolgsText);
       return true;

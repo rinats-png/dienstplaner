@@ -47,7 +47,7 @@ const WACHBUCH_ART_TEXT = Object.freeze({ vorkommnis: "Vorkommnis", kontrollgang
 const ROTATION_ART_TEXT = Object.freeze({ einsatz: "Einsatz", zugehoerigkeit: "Zugehörigkeit", ziel: "Ziel" });
 const TEXT_KURZ = 60;
 const kurz = (t) => (t.length > TEXT_KURZ ? `${t.slice(0, TEXT_KURZ - 1)}…` : t);
-const nameIn = (liste, id) => { const x = (Array.isArray(liste) ? liste : []).find((e) => istObjekt(e) && String(e.id) === String(id)); return x && x.name ? String(x.name) : ""; };
+const nameIn = (liste, id) => { const x = (Array.isArray(liste) ? liste : []).find((e) => istObjekt(e) && String(e.id) === String(id)); return x && (x.name || x.bezeichnung) ? String(x.name || x.bezeichnung) : ""; };
 
 /**
  * W7-1 (2026-12-03): Beschriftung eines Datensatzes mit Objektwert im Ausnahmeweg — Person, Tag und Inhalt statt der internen
@@ -74,6 +74,45 @@ export function datensatzObjektText(m, x, nameVon, datum) {
     const einheit = nameIn(m && m.einheiten, w.einheitId);
     return `${nameVon(m, w.personId) || String(w.personId)}: ${ROTATION_ART_TEXT[w.art] || "Rotation"}${einheit ? ` ${einheit}` : ""}`
       + `${w.von ? `, ${tag(w.von)}${w.bis ? `–${tag(w.bis)}` : ""}` : ""}`;
+  }
+  if (x.feld === "tourenPlan" || x.feld === "revierPlan" || x.feld === "wellenPlan" || x.feld === "wechselPlan") {
+    const [pid, t] = String(x.schluessel).split("|");
+    const wer = nameVon(m, pid) || pid;
+    const kopf = `${wer}${t ? `, ${tag(t)}` : ""}`;
+    const roh = x ? x.wert : null;
+    if (x.feld === "tourenPlan") {
+      if (typeof roh === "string") return `${kopf}: Tour ${nameIn(m && m.touren, roh) || roh}`;
+      if (Array.isArray(roh)) {
+        const teile = roh.map((a) => (istObjekt(a) ? `${nameIn(m && m.touren, a.tour) || a.tour}${a.von && a.bis ? ` ${a.von}–${a.bis}` : ""}` : String(a)));
+        return `${kopf}: Touren ${teile.join("; ") || "—"}`;
+      }
+    }
+    if (x.feld === "revierPlan") {
+      if (typeof roh === "string") return `${kopf}: Revier ${nameIn(m && m.reviere, roh) || roh}`;
+      if (Array.isArray(roh)) {
+        const teile = roh.map((a) => (istObjekt(a) ? `${nameIn(m && m.reviere, a.revier) || a.revier}${a.von && a.bis ? ` ${a.von}–${a.bis}` : ""}` : String(a)));
+        return `${kopf}: Reviere ${teile.join("; ") || "—"}`;
+      }
+    }
+    if (x.feld === "wellenPlan") {
+      const eintragText = (a) => {
+        if (!istObjekt(a)) return String(a);
+        const ber = (Array.isArray(m && m.lagerbereiche) ? m.lagerbereiche : []).find((b) => istObjekt(b) && String(b.id) === String(a.bereich));
+        const bName = ber && ber.name ? ber.name : a.bereich;
+        const wName = ber && Array.isArray(ber.wellen) ? (nameIn(ber.wellen, a.welle) || a.welle) : a.welle;
+        return `${bName || "?"} / ${wName || "?"}`;
+      };
+      if (istObjekt(roh)) return `${kopf}: Welle ${eintragText(roh)}`;
+      if (Array.isArray(roh)) return `${kopf}: Wellen ${roh.map(eintragText).join("; ") || "—"}`;
+    }
+    if (x.feld === "wechselPlan") {
+      if (typeof roh === "string") return `${kopf}: Wechselgruppe ${nameIn(m && m.wechselgruppen, roh) || roh}`;
+      if (istObjekt(roh) && roh.gruppe) {
+        const gName = nameIn(m && m.wechselgruppen, roh.gruppe) || roh.gruppe;
+        return `${kopf}: Wechselgruppe ${gName}${roh.phase !== undefined ? ` (Phase ${roh.phase})` : ""}`;
+      }
+    }
+    return kopf;
   }
   return String(x.schluessel);
 }

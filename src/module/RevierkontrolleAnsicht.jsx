@@ -26,6 +26,7 @@ import {
   revierkontrolleBefunde,
   revierIdsVon,
 } from "../../server/lib/modul-revierkontrolle.mjs";
+import { sitzungsKopf } from "../speicher.js";
 
 const QUAL_LABEL = Object.freeze({
   sachkunde_34a: "Sachkunde § 34a GewO (Einzelfallprüfung)",
@@ -87,7 +88,9 @@ const REVIER_KARTE = {
  *   m: any,
  *   datum: string,
  *   kannSchreiben?: boolean,
+ *   kannPlanSchreiben?: boolean,
  *   aufSpeichern?: ((reviere: any[]) => Promise<void> | void) | null,
+ *   aufSpeichernPlan?: ((revierPlan: Record<string, any>) => Promise<void> | void) | null,
  *   zugriff?: string,
  *   kontrollgaenge?: any[] | null,
  *   module?: readonly any[],
@@ -97,12 +100,15 @@ export function RevierkontrolleAnsicht({
   m,
   datum,
   kannSchreiben = false,
+  kannPlanSchreiben = kannSchreiben,
   aufSpeichern = null,
+  aufSpeichernPlan = null,
   zugriff = "voll",
   kontrollgaenge = null,
   module = REVIERKONTROLLE_MODULE_LISTE,
 }) {
   const formId = useId();
+  const personen = Array.isArray(m && m.personen) ? m.personen.filter((p) => p && p.id !== undefined && p.id !== null) : [];
   const [revierId, setRevierId] = useState("");
   const [bezeichnung, setBezeichnung] = useState("");
   const [intervall, setIntervall] = useState("60");
@@ -114,6 +120,11 @@ export function RevierkontrolleAnsicht({
   const [fehler, setFehler] = useState("");
   const [meldung, setMeldung] = useState("");
   const [speichert, setSpeichert] = useState(false);
+  const [planPersonId, setPlanPersonId] = useState("");
+  const [planRevierId, setPlanRevierId] = useState("");
+  const [planFehler, setPlanFehler] = useState("");
+  const [planMeldung, setPlanMeldung] = useState("");
+  const [planSpeichert, setPlanSpeichert] = useState(false);
 
   const aktiv = revierkontrolleAktiv(m, module);
   const reviere = Array.isArray(m && m.reviere) ? m.reviere : [];
@@ -180,6 +191,44 @@ export function RevierkontrolleAnsicht({
       setFehler((e && typeof e.message === "string" && e.message) || "Das Revier konnte nicht gespeichert werden.");
     } finally {
       setSpeichert(false);
+    }
+  };
+
+  const planAbsenden = async (ev) => {
+    ev.preventDefault();
+    setPlanFehler("");
+    setPlanMeldung("");
+    const pid = planPersonId.trim();
+    const rid = planRevierId.trim();
+    if (!pid || !rid) {
+      setPlanFehler("Bitte Person und Revier auswählen.");
+      return;
+    }
+    const naechsterPlan = { ...plan, [`${pid}|${datum}`]: rid };
+    setPlanSpeichert(true);
+    try {
+      if (typeof aufSpeichernPlan === "function") {
+        await aufSpeichernPlan(naechsterPlan);
+      } else if (typeof fetch === "function") {
+        const res = await fetch("/api/revierkontrolle", {
+          method: "POST",
+          headers: sitzungsKopf(),
+          body: JSON.stringify({ revierPlan: naechsterPlan, tag: datum }),
+        });
+        const daten = await res.json().catch(() => null);
+        if (!res.ok) {
+          setPlanFehler((daten && typeof daten.fehler === "string" && daten.fehler) || "Die Revier-Zuordnung konnte nicht gespeichert werden.");
+          return;
+        }
+      } else {
+        setPlanFehler("Speicherweg ist derzeit nicht verfügbar.");
+        return;
+      }
+      setPlanMeldung("Revier-Zuordnung wurde gespeichert.");
+    } catch (e) {
+      setPlanFehler((e && typeof e.message === "string" && e.message) || "Die Revier-Zuordnung konnte nicht gespeichert werden.");
+    } finally {
+      setPlanSpeichert(false);
     }
   };
 
@@ -411,6 +460,53 @@ export function RevierkontrolleAnsicht({
 
           {fehler ? <p role="alert" style={{ margin: 0 }}>{fehler}</p> : null}
           {meldung ? <p role="status" aria-live="polite" style={{ margin: 0 }}>{meldung}</p> : null}
+        </Glas>
+      )}
+
+      {kannPlanSchreiben && reviere.length > 0 && personen.length > 0 && (
+        <Glas als="form" stufe="normal" schluessel="revierkontrolle-plan-form" onSubmit={planAbsenden} style={REVIER_KARTE} aria-label="Revier-Zuordnung am Stichtag">
+          <h3 style={null}>Revier-Zuordnung am Stichtag</h3>
+          <div style={GRID_KARTE}>
+            <div style={FELD_STIL}>
+              <label htmlFor={`${formId}-plan-person`}>Person</label>
+              <select
+                id={`${formId}-plan-person`} aria-label="Person"
+                value={planPersonId}
+                onChange={(e) => setPlanPersonId(e.target.value)}
+                required
+                style={EINGABE_STIL}
+              >
+                <option value="">Bitte wählen …</option>
+                {personen.map((p) => (
+                  <option key={String(p.id)} value={String(p.id)}>
+                    {[p.vorname, p.nachname].filter(Boolean).join(" ") || String(p.id)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div style={FELD_STIL}>
+              <label htmlFor={`${formId}-plan-revier`}>Revier</label>
+              <select
+                id={`${formId}-plan-revier`} aria-label="Revier"
+                value={planRevierId}
+                onChange={(e) => setPlanRevierId(e.target.value)}
+                required
+                style={EINGABE_STIL}
+              >
+                <option value="">Bitte wählen …</option>
+                {reviere.map((r) => (
+                  <option key={String(r.id)} value={String(r.id)}>{r.bezeichnung || String(r.id)}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div>
+            <Knopf type="submit" disabled={planSpeichert || !aktiv}>
+              {planSpeichert ? "Wird gespeichert …" : "Zuordnung speichern"}
+            </Knopf>
+          </div>
+          {planFehler ? <p role="alert">{planFehler}</p> : null}
+          {planMeldung ? <p role="status" aria-live="polite">{planMeldung}</p> : null}
         </Glas>
       )}
     </section>

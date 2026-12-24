@@ -36,6 +36,29 @@ const RICHTUNG_LABEL = {
   flexibel: "Flexibel",
 };
 
+const FORM_BOX_STIL = {
+  display: "grid",
+  gap: "var(--v4-abstand-3)",
+  padding: "var(--v4-abstand-4)",
+  borderRadius: "var(--v4-r-klein)",
+  border: "1px solid var(--v4-line)",
+  background: "var(--v4-flaeche-still)",
+  minWidth: 0,
+};
+
+const FORM_GRID_STIL = {
+  display: "grid",
+  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))",
+  gap: "var(--v4-abstand-3)",
+  minWidth: 0,
+};
+
+const FORM_LABEL_STIL = { display: "grid", gap: 4, fontSize: 13 };
+const FORM_AKTION_STIL = { display: "flex", flexWrap: "wrap", gap: "var(--v4-abstand-2)" };
+const FORM_TITEL_STIL = { margin: 0, fontSize: 15, fontWeight: 620 };
+const MELDUNG_FEHLER_STIL = { margin: 0, fontSize: 13, color: "var(--v4-danger)" };
+const MELDUNG_OK_STIL = { margin: 0, fontSize: 13, color: "var(--v4-ok)" };
+
 const kurzDatum = (isoTag) => (typeof isoTag === "string" && isoTag.length === 10
   ? `${isoTag.slice(8, 10)}.${isoTag.slice(5, 7)}.`
   : isoTag);
@@ -110,6 +133,14 @@ export function WechselschichtAnsicht({
   const [weQuote, setWeQuote] = useState("");
   const [anker, setAnker] = useState("");
   const [meldung, setMeldung] = useState(null);
+  const [planPersonId, setPlanPersonId] = useState("");
+  const [planGruppeId, setPlanGruppeId] = useState("");
+  const [planPhase, setPlanPhase] = useState("0");
+  const [planMeldung, setPlanMeldung] = useState(null);
+  const personen = useMemo(
+    () => (Array.isArray(m && m.personen) ? m.personen.filter((p) => p && p.id !== undefined && p.id !== null) : []),
+    [m],
+  );
 
   const handleSpeichern = async (ev) => {
     ev.preventDefault();
@@ -155,6 +186,45 @@ export function WechselschichtAnsicht({
       setMeldung({ art: "ok", text: `Wechselgruppe „${eintrag.name}“ gespeichert.` });
     } catch (err) {
       setMeldung({ art: "fehler", text: (err && typeof err.message === "string" && err.message) || "Speichern fehlgeschlagen. Bitte Eingaben prüfen." });
+    }
+  };
+
+  const handlePlanSpeichern = async (ev) => {
+    ev.preventDefault();
+    setPlanMeldung(null);
+    const pid = planPersonId.trim();
+    const gid = planGruppeId.trim();
+    if (!pid || !gid) {
+      setPlanMeldung({ art: "fehler", text: "Bitte Person und Wechselgruppe auswählen." });
+      return;
+    }
+    const phaseNum = planPhase.trim() === "" ? 0 : Number(planPhase);
+    if (!Number.isInteger(phaseNum) || phaseNum < 0) {
+      setPlanMeldung({ art: "fehler", text: "Phase muss eine ganze Zahl ab 0 sein." });
+      return;
+    }
+    const naechsterPlan = { ...plan, [`${pid}|${tag}`]: { gruppe: gid, phase: phaseNum } };
+    try {
+      if (typeof onSpeichern === "function") {
+        await onSpeichern({ wechselgruppen: gruppen, wechselPlan: naechsterPlan });
+      } else if (typeof fetch === "function") {
+        const res = await fetch("/api/wechselschicht", {
+          method: "POST",
+          headers: sitzungsKopf(),
+          body: JSON.stringify({ wechselPlan: naechsterPlan, tag }),
+        });
+        const daten = await res.json().catch(() => null);
+        if (!res.ok) {
+          setPlanMeldung({ art: "fehler", text: (daten && typeof daten.fehler === "string" && daten.fehler) || "Zuordnung konnte nicht gespeichert werden." });
+          return;
+        }
+      } else {
+        setPlanMeldung({ art: "fehler", text: "Speicherweg ist derzeit nicht verfügbar." });
+        return;
+      }
+      setPlanMeldung({ art: "ok", text: "Wechselgruppen-Zuordnung gespeichert." });
+    } catch (err) {
+      setPlanMeldung({ art: "fehler", text: (err && typeof err.message === "string" && err.message) || "Zuordnung konnte nicht gespeichert werden." });
     }
   };
 
@@ -394,6 +464,50 @@ export function WechselschichtAnsicht({
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--v4-abstand-2)" }}>
             <button type="submit" className="btn btn-primary">
               Gruppe speichern
+            </button>
+          </div>
+        </form>
+      )}
+
+      {kannSchreiben && gruppen.length > 0 && personen.length > 0 && (
+        <form onSubmit={handlePlanSpeichern} aria-labelledby="wechsel-plan-titel" style={FORM_BOX_STIL}>
+          <h3 id="wechsel-plan-titel" style={FORM_TITEL_STIL}>
+            Person einer Wechselgruppe zuordnen
+          </h3>
+          <div style={FORM_GRID_STIL}>
+            <label htmlFor="ws-plan-person" style={FORM_LABEL_STIL}>
+              Person
+              <select id="ws-plan-person" className="sel" value={planPersonId} onChange={(e) => setPlanPersonId(e.target.value)} required>
+                <option value="">Bitte wählen …</option>
+                {personen.map((p) => (
+                  <option key={String(p.id)} value={String(p.id)}>
+                    {[p.vorname, p.nachname].filter(Boolean).join(" ") || String(p.id)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label htmlFor="ws-plan-gruppe" style={FORM_LABEL_STIL}>
+              Wechselgruppe
+              <select id="ws-plan-gruppe" className="sel" value={planGruppeId} onChange={(e) => setPlanGruppeId(e.target.value)} required>
+                <option value="">Bitte wählen …</option>
+                {gruppen.map((g) => (
+                  <option key={String(g.id)} value={String(g.id)}>{g.name || String(g.id)}</option>
+                ))}
+              </select>
+            </label>
+            <label htmlFor="ws-plan-phase" style={FORM_LABEL_STIL}>
+              Phase (ab 0)
+              <input id="ws-plan-phase" className="inp" type="number" min={0} max={365} step={1} value={planPhase} onChange={(e) => setPlanPhase(e.target.value)} />
+            </label>
+          </div>
+          {planMeldung && (
+            <p role={planMeldung.art === "fehler" ? "alert" : "status"} style={planMeldung.art === "fehler" ? MELDUNG_FEHLER_STIL : MELDUNG_OK_STIL}>
+              {planMeldung.text}
+            </p>
+          )}
+          <div style={FORM_AKTION_STIL}>
+            <button type="submit" className="btn btn-primary">
+              Zuordnung speichern
             </button>
           </div>
         </form>

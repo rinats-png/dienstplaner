@@ -612,10 +612,10 @@ const regelMap = new Map(REVIERKONTROLLE_REGELN.map((r) => [r.id, r]));
  *   fenster?: { von: string, bis: string } | null,
  *   stichtag?: string,
  * }} [opt]
- * @returns {import("./branchenkatalog.mjs").BranchenBefund[]}
+ * @returns {any[]}
  */
 export function revierkontrolleBefunde(m, tag, opt = {}) {
-  const module = Array.isArray(opt.module) ? opt.module : /** @type {readonly import("./branchenmodule.mjs").BranchenModul[]} */ (/** @type {unknown} */ (REVIERKONTROLLE_MODULE_LISTE));
+  const module = Array.isArray(opt.module) ? opt.module : /** @type {readonly any[]} */ (REVIERKONTROLLE_MODULE_LISTE);
   if (!istObjekt(m) || !echterTag(tag) || !modulAktiv(m, REVIERKONTROLLE_ID, module, undefined, opt.stichtag) || !revierkontrolleAktiv(m, module, opt.stichtag)) return [];
 
   const qualPruefen = typeof opt.qualGueltig === "function" ? opt.qualGueltig : standardQualGueltig;
@@ -631,7 +631,7 @@ export function revierkontrolleBefunde(m, tag, opt = {}) {
   const rQual = /** @type {any} */ (regelMap.get("REVIER-QUAL-01"));
   const rIntervall = /** @type {any} */ (regelMap.get("REVIER-INTERVALL-01"));
 
-  /** @type {import("./branchenkatalog.mjs").BranchenBefund[]} */
+  /** @type {any[]} */
   const befunde = [];
   const hinzu = (r, erg) => {
     const b = alsEinteilungsBefund(r, erg);
