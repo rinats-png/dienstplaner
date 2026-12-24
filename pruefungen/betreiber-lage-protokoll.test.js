@@ -8,6 +8,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { betriebZustand, protokollAuswahl, filterWert, protokollMenge, PROTOKOLL_HOECHST } from "../server/lib/betrieb-lage.mjs";
+import { tarifShadowAuswertung, tarifShadowErfassen, tarifShadowZuruecksetzen, tarifShadowZaehler } from "../server/lib/tarif-weg.mjs";
 import { BetriebszustandKarte, ProtokollInhalt, RegistrierungKarte, ZugangsinventurKarte, BetreiberLageInhalt, filterOptionen, pruefDetail, artName, pruefName } from "../src/komponenten/betreiber-lage.jsx";
 import { MeldungenInhalt } from "../src/ansichten/betreibermeldungen.jsx";
 
@@ -77,6 +78,59 @@ describe("Betrieb-Lage: reine Hilfen", () => {
     expect(protokollMenge("100000")).toBe(PROTOKOLL_HOECHST);
     expect(protokollMenge("-3")).toBe(100);
     expect(protokollMenge("abc")).toBe(100);
+  });
+
+  it("08.03 tarifShadowAuswertung aggregiert PII-/mandantenfrei mit Default protokoll", () => {
+    tarifShadowZuruecksetzen();
+    const leer = tarifShadowAuswertung([]);
+    expect(leer).toMatchObject({
+      durchsetzung: "protokoll",
+      befundeImFenster: false,
+      gesamt: 0,
+      nachFunktion: [],
+      nachCode: [],
+      nachWeg: [],
+      nachRolle: [],
+      letztesEreignis: null,
+      prozessZaehler: { gesamt: 0, nachFunktion: [], nachCode: [], nachTarif: [] },
+    });
+    expect(leer.hinweis).toContain("W170/F18");
+
+    const zeilen = [
+      { zeit: "2026-12-20T09:00:00.000Z", art: "schreiben", kennung: "tarif-shadow", ausgang: "waere-blockiert",
+        zusatz: "Tarifzugriff T6 (TARIF_FUNKTION_NICHT_ENTHALTEN) [shadow]", weg: "/api/bestand", rolle: "leitung",
+        person: "p-geheim", mandantId: "m-geheim" },
+      { zeit: "2026-12-20T10:00:00.000Z", art: "schreiben", kennung: "tarif-shadow", ausgang: "waere-blockiert",
+        zusatz: "Tarifzugriff T6 (TARIF_FUNKTION_NICHT_ENTHALTEN) [shadow]", weg: "/api/bestand?token=SECRET", rolle: "INVALID!",
+        person: "p-geheim-2", mandantId: "m-geheim-2" },
+      { zeit: "2026-12-20T11:00:00.000Z", art: "schreiben", kennung: "tarif-shadow", ausgang: "waere-blockiert",
+        zusatz: "Freitext geheim-kunde", weg: "/api/kalender/feed/AbCdEfGhIj123456", rolle: "planer" },
+      { zeit: "2026-12-20T12:00:00.000Z", art: "anmelden", kennung: "abcdef0123456789", ausgang: "erfolg", zusatz: "ignorieren" },
+    ];
+    const erg = tarifShadowAuswertung(zeilen, {
+      zaehler: {
+        "T6|TARIF_FUNKTION_NICHT_ENTHALTEN|basis": 4,
+        "M2|FREITEXT_SECRET|geheimtarif": 2,
+        "kaputt": 9,
+        "S4|PAKET_NICHT_GEBUCHT|pro": -1,
+      },
+    });
+    expect(erg.durchsetzung).toBe("protokoll");
+    expect(erg.befundeImFenster).toBe(true);
+    expect(erg.gesamt).toBe(3);
+    expect(erg.letztesEreignis).toBe("2026-12-20T11:00:00.000Z");
+    expect(erg.nachFunktion).toEqual([{ funktionsNr: "T6", anzahl: 2 }, { funktionsNr: "unbekannt", anzahl: 1 }]);
+    expect(erg.nachCode).toEqual([{ code: "TARIF_FUNKTION_NICHT_ENTHALTEN", anzahl: 2 }, { code: "SONSTIGER_CODE", anzahl: 1 }]);
+    expect(erg.nachWeg).toEqual([{ weg: "unbekannt", anzahl: 2 }, { weg: "/api/bestand", anzahl: 1 }]);
+    expect(erg.nachRolle).toEqual([{ rolle: "leitung", anzahl: 1 }, { rolle: "planer", anzahl: 1 }, { rolle: "unbekannt", anzahl: 1 }]);
+    expect(erg.prozessZaehler).toEqual({
+      gesamt: 15,
+      nachFunktion: [{ funktionsNr: "unbekannt", anzahl: 9 }, { funktionsNr: "T6", anzahl: 4 }, { funktionsNr: "M2", anzahl: 2 }],
+      nachCode: [{ code: "SONSTIGER_CODE", anzahl: 11 }, { code: "TARIF_FUNKTION_NICHT_ENTHALTEN", anzahl: 4 }],
+      nachTarif: [{ tarif: "unbekannt", anzahl: 11 }, { tarif: "basis", anzahl: 4 }],
+    });
+    const json = JSON.stringify(erg);
+    expect(json).not.toMatch(/p-geheim|m-geheim|SECRET|geheim-kunde|AbCdEfGhIj|geheimtarif/);
   });
 });
 
@@ -150,6 +204,45 @@ describe("GET /lage: Sicherungsstatus und Protokoll-Einsicht", { timeout: 120000
     expect(Array.isArray(g.zugangsinventur.betriebe)).toBe(true);
     expect(JSON.stringify(g.registrierung)).not.toMatch(/pfeffer-nur-zum-pruefen|"person"|"herkunft"|abcdef0123456789/);
     expect(JSON.stringify(g.zugangsinventur)).not.toMatch(/pfeffer-nur-zum-pruefen|"person"|"code"|"hash"/);
+  });
+
+  it("08.03 GET /lage liefert aggregierte, PII-/mandantenfreie tarifShadow-Auswertung", async () => {
+    tarifShadowZuruecksetzen();
+    const { protokoll } = await import("../server/lib/schutz.mjs");
+    await tarifShadowErfassen({
+      waereBlockiert: true,
+      blockiert: false,
+      funktionsNr: "T6",
+      code: "TARIF_FUNKTION_NICHT_ENTHALTEN",
+      tarif: "basis",
+      stufe: 5,
+      durchsetzung: "protokoll",
+    }, {
+      art: "schreiben",
+      pfad: "/api/bestand",
+      rolle: "leitung",
+      protokollFn: protokoll,
+    });
+    expect(tarifShadowZaehler()["T6|TARIF_FUNKTION_NICHT_ENTHALTEN|basis"]).toBe(1);
+    const g = await ruf(tokens.betreiber, "tage=1");
+    expect(g.status).toBe(200);
+    expect(g.tarifShadow).toMatchObject({
+      durchsetzung: "protokoll",
+      befundeImFenster: true,
+      gesamt: 1,
+      nachFunktion: [{ funktionsNr: "T6", anzahl: 1 }],
+      nachCode: [{ code: "TARIF_FUNKTION_NICHT_ENTHALTEN", anzahl: 1 }],
+      nachWeg: [{ weg: "/api/bestand", anzahl: 1 }],
+      nachRolle: [{ rolle: "leitung", anzahl: 1 }],
+      prozessZaehler: {
+        gesamt: 1,
+        nachFunktion: [{ funktionsNr: "T6", anzahl: 1 }],
+        nachCode: [{ code: "TARIF_FUNKTION_NICHT_ENTHALTEN", anzahl: 1 }],
+        nachTarif: [{ tarif: "basis", anzahl: 1 }],
+      },
+    });
+    expect(JSON.stringify(g.tarifShadow)).not.toMatch(/"person"|"mandantId"|p-geheim/);
+    tarifShadowZuruecksetzen();
   });
 });
 

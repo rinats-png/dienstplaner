@@ -18,7 +18,7 @@
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { readFileSync } from "node:fs";
-import { planVerbessern, verbesserungAbgleich, verbesserungNachrechnen, verbessernNeueBefunde, WARNUNG_GRENZE, verbessernRangVergleich, VERBESSERN_GRENZE, VERBESSERN_GRUENDE, VERBESSERN_RANGFOLGE, VERBESSERN_SCHLUESSEL,
+import { planVerbessern, verbesserungAbgleich, verbesserungNachrechnen, verbessernNeueBefunde, entfernenVorgaben, WARNUNG_GRENZE, verbessernRangVergleich, VERBESSERN_GRENZE, VERBESSERN_GRUENDE, VERBESSERN_RANGFOLGE, VERBESSERN_SCHLUESSEL,
   VERBESSERN_TYPEN } from "../server/lib/engine/planer-verbessern.mjs";
 import { PLANER_AN, PLANER_GRENZE } from "../server/lib/engine/planer.mjs";
 import { PLANBEFUND_GRENZE } from "../server/lib/engine/einsatz.mjs";
@@ -519,9 +519,55 @@ describe("A1: Vorgaben der entfernten Person", () => {
     expect(rs.aenderungen).toHaveLength(1);
     expect(rs.aenderungen[0].wirkung.nachher.soll).toBeNull();
     expect(rs.nichtBewertet).toContain("soll");
-    /* Blockregel (Muss): ebenfalls fail closed. */
+    /* Blockregel (Muss): ungültige/fehlende wochentage bleiben fail closed. */
     const block = { ...m, vorgaben: [{ ...Z("v-blk", "F", "muss", "mindestens", 0), regelart: "blockregel", parameter: {} }] };
     expect(lauf(block, "2026-12", "2026-12-01").aenderungen).toEqual([]);
+  });
+
+  it("WP-I9 Blockregel: Tage außerhalb gültiger wochentage frei, Blocktage und ungültige Parameter fail closed", () => {
+    const blkV = (wochentage, geltung = { art: "betrieb" }) => ({
+      ...Z("v-we", "F", "muss", "mindestens", 0),
+      regelart: "blockregel",
+      parameter: { wochentage },
+      geltung,
+    });
+    /* 2026-12-10 ist Donnerstag (dow=3) — außerhalb [5, 6] (Sa/So). */
+    const mDo = betrieb();
+    ruhezeit(mDo, 0, "2026-12-10");
+    const weDo = { ...mDo, vorgaben: [blkV([5, 6])] };
+    const rDo = lauf(weDo, "2026-12", "2026-12-01");
+    expect(rDo.aenderungen).toHaveLength(1);
+    expect(verbesserungAbgleich(weDo, "2026-12", rDo, { heute: "2026-12-01" })).toEqual({ ok: true });
+    expect(entfernenVorgaben(weDo, weDo.personen[0], "2026-12-10")).toEqual({ muss: false, soll: false });
+    expect(entfernenVorgaben(weDo, weDo.personen[0], "2026-12-12")).toEqual({ muss: true, soll: false });
+    expect(entfernenVorgaben(weDo, weDo.personen[0], "2026-12-13")).toEqual({ muss: true, soll: false });
+    expect(entfernenVorgaben(weDo, weDo.personen[0], "2026-13-45")).toEqual({ muss: true, soll: false });
+
+    /* 2026-12-12 ist Samstag (dow=5) — innerhalb [5, 6] ⇒ fail closed. */
+    const mSa = betrieb();
+    ruhezeit(mSa, 0, "2026-12-12");
+    const weSa = { ...mSa, vorgaben: [blkV([5, 6])] };
+    expect(lauf(weSa, "2026-12", "2026-12-01")).toMatchObject({ ok: true, aenderungen: [], blockiert: 1, unveraendert: 1 });
+
+    /* Ungültige wochentage bleiben immer fail closed (auch an Donnerstag). */
+    for (const schlecht of [[], [5], [5, 5], [5, 7], ["5", "6"], null]) {
+      const mBad = { ...mDo, vorgaben: [blkV(schlecht)] };
+      expect(lauf(mBad, "2026-12", "2026-12-01").aenderungen, JSON.stringify(schlecht)).toEqual([]);
+    }
+
+    /* Rücknahme-Warnung: Freiwerden am Donnerstag unter Sa/So-Blockregel nicht pauschal nichtBewertbar; am Samstag schon. */
+    const nur3 = { art: "personen", personen: ["tp-1003"] };
+    const wDo = betrieb(); setze(wDo, 3, "2026-12-10", "F"); setze(wDo, 0, "2026-12-10", "-");
+    const wDoVor = kopie(wDo); wDoVor.abweichungen["tp-1003|2026-12-10"] = "-"; wDoVor.abweichungen["tp-1000|2026-12-10"] = "F";
+    const wDoRes = verbessernNeueBefunde({ ...wDo, vorgaben: [blkV([5, 6], nur3)] }, { ...wDoVor, vorgaben: [blkV([5, 6], nur3)] },
+      [{ datum: "2026-12-10", dienstId: "F", wiederPersonId: "tp-1000", freiPersonId: "tp-1003" }], { heute: "2026-11-27" });
+    expect(wDoRes.nichtBewertbar).toBe(0);
+
+    const wSa = betrieb(); setze(wSa, 3, "2026-12-12", "F"); setze(wSa, 0, "2026-12-12", "-");
+    const wSaVor = kopie(wSa); wSaVor.abweichungen["tp-1003|2026-12-12"] = "-"; wSaVor.abweichungen["tp-1000|2026-12-12"] = "F";
+    const wSaRes = verbessernNeueBefunde({ ...wSa, vorgaben: [blkV([5, 6], nur3)] }, { ...wSaVor, vorgaben: [blkV([5, 6], nur3)] },
+      [{ datum: "2026-12-12", dienstId: "F", wiederPersonId: "tp-1000", freiPersonId: "tp-1003" }], { heute: "2026-11-27" });
+    expect(wSaRes.nichtBewertbar).toBeGreaterThanOrEqual(1);
   });
 });
 

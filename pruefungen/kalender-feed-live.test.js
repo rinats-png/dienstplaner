@@ -749,3 +749,74 @@ describe("Datumsgrenzen: Schaltjahr, Monatsgrenzen, Jahreswechsel, Mitternacht/T
     expect(heuteBerlin(new Date("2026-06-30T22:30:00Z"))).toBe("2026-07-01");
   });
 });
+
+describe("PB-41 (E-21): Passwortwechsel und Sicherheitsreset widerrufen Kalender-Feeds", () => {
+  it("feedHerkunftAus bindet gültige Epoche und weist fehlerhafte Epoche fail-closed ab", () => {
+    expect(feedHerkunftAus({ herkunft: { art: "account", accountId: "a", generation: 2, epoche: 3 } }))
+      .toEqual({ art: "account", accountId: "a", generation: 2, epoche: 3 });
+    expect(feedHerkunftAus({ herkunft: { art: "account", accountId: "a", generation: 2, epoche: 0 } })).toBeNull();
+    expect(feedHerkunftAus({ herkunft: { art: "account", accountId: "a", generation: 2, epoche: "3" } })).toBeNull();
+    expect(feedHerkunftAus({ herkunft: { art: "account", accountId: "a", generation: 2, epoche: null } })).toBeNull();
+  });
+
+  it("passwortSetzen (Änderung) widerruft eigenen Live-Feed und Indizes; fremder Code-Feed bleibt; Erstanlage widerruft nichts", async () => {
+    const ich = await aktiv("pw-wechsel", "leitung");
+    const g = await einrichten(ich.token);
+    const e = await Z.laden().get(`feed:${hash(g)}`, { type: "json" });
+    expect(e.herkunft.epoche).toBe(Number(ich.k.epoche) || 1);
+    await Z.laden().setJSON(`feeddaten:${hash(g)}`, { alt: true });
+
+    const code = "PB41-KOLLEGE-0001";
+    await codeAnlegen(ich.raum, code);
+    const gCode = await einrichten(await mitCode(code));
+    expect((await feed(g)).status).toBe(200);
+    expect((await feed(gCode)).status).toBe(200);
+
+    const { passwortAblegen } = await import("../server/lib/passwoerter.mjs");
+    const neuHash = await passwortAblegen("Neues-Sicheres-Passwort-2027!");
+    const erg = await Z.A.passwortSetzen(Z.laden(), ich.k.id, neuHash);
+    expect(erg.ok, JSON.stringify(erg)).toBe(true);
+    expect(erg.kalenderFeeds.widerrufen).toBe(1);
+    expect(await Z.laden().get(`feed:${hash(g)}`, { type: "json" })).toBeNull();
+    expect(await Z.laden().get(`feeddaten:${hash(g)}`, { type: "json" })).toBeNull();
+    expect(await Z.laden().get(`feedperson:${ich.raum}:m1:p_1`, { type: "json" })).toBeNull();
+    expect((await feed(g)).status).toBe(404);
+    expect((await feed(gCode)).status).toBe(200);
+
+    /* Erstanlage (vorher passwort: null) lässt bestehenden Feed unangetastet. */
+    const erst = await aktiv("pw-erst", "leitung");
+    const gErst = await einrichten(erst.token);
+    await Z.A.accountAendern(Z.laden(), erst.k.id, { passwort: null });
+    const erstErg = await Z.A.passwortSetzen(Z.laden(), erst.k.id, neuHash);
+    expect(erstErg.ok).toBe(true);
+    expect(erstErg.kalenderFeeds).toBeUndefined();
+    expect(await Z.laden().get(`feed:${hash(gErst)}`, { type: "json" })).toBeTruthy();
+  }, LIMIT);
+
+  it("epocheErhoehen widerruft Kontofeed und Altfeed; feedHerkunftGilt sperrt überholte oder defekte Epoche zusätzlich beim Abruf", async () => {
+    const ich = await aktiv("epoche-reset", "leitung");
+    const g = await einrichten(ich.token);
+    const altEintrag = await Z.laden().get(`feed:${hash(g)}`, { type: "json" });
+    expect((await feed(g)).status).toBe(200);
+
+    const erg = await Z.A.epocheErhoehen(Z.laden(), ich.k.id);
+    expect(erg.ok).toBe(true);
+    expect(erg.kalenderFeeds.widerrufen).toBe(1);
+    expect(await Z.laden().get(`feed:${hash(g)}`, { type: "json" })).toBeNull();
+    expect((await feed(g)).status).toBe(404);
+
+    /* Tiefenverteidigung: Selbst wenn ein zurückgespielter Feed-Eintrag noch liegt, weist feedHerkunftGilt die alte/kaputte Epoche ab. */
+    const { feedHerkunftGilt } = await import("../server/lib/feedherkunft.mjs");
+    expect(await feedHerkunftGilt(Z.laden(), altEintrag)).toEqual({ gilt: false, grund: "epoche" });
+    expect(await feedHerkunftGilt(Z.laden(), { ...altEintrag, herkunft: { ...altEintrag.herkunft, epoche: 0 } })).toEqual({ gilt: false, grund: "epoche" });
+
+    /* Altfeed ohne Herkunft der gebundenen Person wird bei epocheErhoehen ebenfalls widerrufen. */
+    const ichAlt = await aktiv("epoche-altfeed", "leitung");
+    const gAlt = await einrichten(ichAlt.token);
+    await zumAltfeed(gAlt);
+    const ergAlt = await Z.A.epocheErhoehen(Z.laden(), ichAlt.k.id);
+    expect(ergAlt.ok).toBe(true);
+    expect(ergAlt.kalenderFeeds.widerrufen).toBe(1);
+    expect((await feed(gAlt)).status).toBe(404);
+  }, LIMIT);
+});

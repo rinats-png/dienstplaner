@@ -25,6 +25,7 @@ import { protokoll } from "./schutz.mjs";
 const SHADOW_ZAEHLER_MAX = 500;
 const SHADOW_LOG_MAX = 500;
 const SHADOW_LOG_FENSTER_MS = 60 * 60 * 1000;
+/** @type {Set<string>} */
 const BEKANNTE_CODES = new Set(Object.values(TARIF_FEHLERCODES));
 const BEKANNTE_TARIFE = new Set(TARIF_RANG_VOLL);
 const FUNKTIONS_KEY_FORM = /^[A-Za-z0-9_:-]{1,32}$/;
@@ -92,6 +93,94 @@ export function mitTarifHinweis(res, erg) {
 /** Liefert eine Kopie des aktuellen PII-freien Shadow-Zählers (für Diagnose/Tests). */
 export function tarifShadowZaehler() {
   return Object.fromEntries(shadowZaehler);
+}
+
+const SHADOW_AUSWERTUNG_MAX = 50;
+const SHADOW_ZUSATZ_FORM = /^Tarifzugriff ([A-Za-z0-9_:-]{1,32}) \(([A-Z0-9_]{1,48})\) \[shadow\]$/;
+const SHADOW_WEG_FORM = /^\/?[a-z][a-z0-9_-]*(?:\/[a-z][a-z0-9_-]*){0,4}$/;
+const SHADOW_ROLLE_FORM = /^[a-z][a-z0-9_-]{0,23}$/;
+const SHADOW_ZEIT_FORM = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+
+const plusZaehl = (map, key, n = 1) => { map.set(key, (map.get(key) || 0) + n); };
+const zaehlListe = (map, feld) => [...map.entries()]
+  .sort((a, b) => (b[1] - a[1]) || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+  .slice(0, SHADOW_AUSWERTUNG_MAX)
+  .map(([wert, anzahl]) => ({ [feld]: wert, anzahl }));
+
+/**
+ * Aggregierte, PII- und mandantenfreie Auswertung der `tarif-shadow`-Ereignisse
+ * (`waere-blockiert`) für die Betreiberkonsole (§ 12 D-08 / 08.03).
+ *
+ * Bewertet ausschließlich die Spurzeilen mit `kennung === "tarif-shadow"` und
+ * `ausgang === "waere-blockiert"` sowie optional den aktuellen In-Memory-Zähler.
+ * Kopiert niemals Personen-, Mandanten- oder rohe Freitextfelder.
+ * @param {Array<any>} spurZeilen
+ * @param {{ zaehler?: Record<string, number> | null, durchsetzung?: string }} [opt]
+ */
+export function tarifShadowAuswertung(spurZeilen, {
+  zaehler = null,
+  durchsetzung = tarifDurchsetzungModus(),
+} = {}) {
+  const modus = durchsetzung === "strikt" || durchsetzung === "aus" ? durchsetzung : "protokoll";
+  const nachFunktion = new Map();
+  const nachCode = new Map();
+  const nachWeg = new Map();
+  const nachRolle = new Map();
+  let gesamt = 0;
+  let letztesEreignis = null;
+
+  for (const z of Array.isArray(spurZeilen) ? spurZeilen : []) {
+    if (!z || typeof z !== "object" || z.kennung !== "tarif-shadow" || z.ausgang !== "waere-blockiert") continue;
+    gesamt += 1;
+    const treffer = typeof z.zusatz === "string" ? SHADOW_ZUSATZ_FORM.exec(z.zusatz) : null;
+    const fn = treffer && FUNKTIONS_KEY_FORM.test(treffer[1]) ? treffer[1] : "unbekannt";
+    const code = treffer && BEKANNTE_CODES.has(treffer[2]) ? treffer[2] : "SONSTIGER_CODE";
+    const weg = typeof z.weg === "string" && z.weg.length <= 60 && SHADOW_WEG_FORM.test(z.weg) ? z.weg : "unbekannt";
+    const rolle = typeof z.rolle === "string" && SHADOW_ROLLE_FORM.test(z.rolle) ? z.rolle : "unbekannt";
+    plusZaehl(nachFunktion, fn);
+    plusZaehl(nachCode, code);
+    plusZaehl(nachWeg, weg);
+    plusZaehl(nachRolle, rolle);
+    if (typeof z.zeit === "string" && SHADOW_ZEIT_FORM.test(z.zeit) && (!letztesEreignis || z.zeit > letztesEreignis)) {
+      letztesEreignis = z.zeit;
+    }
+  }
+
+  const pFunktion = new Map();
+  const pCode = new Map();
+  const pTarif = new Map();
+  let prozessGesamt = 0;
+  if (zaehler && typeof zaehler === "object") {
+    for (const [schluessel, wert] of Object.entries(zaehler)) {
+      if (typeof wert !== "number" || !Number.isInteger(wert) || wert <= 0) continue;
+      const teile = schluessel.split("|");
+      const fn = teile.length === 3 && FUNKTIONS_KEY_FORM.test(teile[0]) ? teile[0] : "unbekannt";
+      const code = teile.length === 3 && BEKANNTE_CODES.has(teile[1]) ? teile[1] : "SONSTIGER_CODE";
+      const tarif = teile.length === 3 && BEKANNTE_TARIFE.has(teile[2]) ? teile[2] : "unbekannt";
+      prozessGesamt += wert;
+      plusZaehl(pFunktion, fn, wert);
+      plusZaehl(pCode, code, wert);
+      plusZaehl(pTarif, tarif, wert);
+    }
+  }
+
+  return {
+    durchsetzung: modus,
+    befundeImFenster: gesamt > 0 || prozessGesamt > 0,
+    gesamt,
+    nachFunktion: zaehlListe(nachFunktion, "funktionsNr"),
+    nachCode: zaehlListe(nachCode, "code"),
+    nachWeg: zaehlListe(nachWeg, "weg"),
+    nachRolle: zaehlListe(nachRolle, "rolle"),
+    letztesEreignis,
+    prozessZaehler: {
+      gesamt: prozessGesamt,
+      nachFunktion: zaehlListe(pFunktion, "funktionsNr"),
+      nachCode: zaehlListe(pCode, "code"),
+      nachTarif: zaehlListe(pTarif, "tarif"),
+    },
+    hinweis: "Nur aggregierte, personen- und mandantenfreie Shadow-Treffer (waere-blockiert). Lese-Pfade (W170/F18) erscheinen nicht in spurLesen; prozessZaehler gilt seit dem letzten Neustart.",
+  };
 }
 
 /** Leert den In-Memory-Shadow-Zähler und das Log-Dedup-Fenster (nur für Tests). */
