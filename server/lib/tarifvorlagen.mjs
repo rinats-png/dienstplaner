@@ -2395,13 +2395,13 @@ export function tarifMandantZustandFehler(zustand) {
     const pr = pruefeTarifvorlage(e.vorlage);
     if (!pr.ok) return `Tarifvorlage „${id}“: ${pr.fehler[0]}`;
     const h = pruefeTarifvorlagenHistorie(e.historie);
-    if (!h.ok) return `Tarifvorlage „${id}“: Historie: ${h.grund}`;
+    if (h.ok === false) return `Tarifvorlage „${id}“: Historie: ${h.grund}`;
     const letzter = e.historie[e.historie.length - 1];
     if (letzter.vorlageId !== id || letzter.snapshotHash !== tarifvorlageSnapshotHash(e.vorlage)) return `Tarifvorlage „${id}“: Historie passt nicht zum Stand der Vorlage.`;
     if (e.vorlage.grundgeruest === false && istGrundgeruest(e.vorlage)) return `Tarifvorlage „${id}“: als freigegeben geführt, aber nicht vollständig.`;
   }
   const hk = pruefeTarifvorlagenHistorie(zustand.aktivierungen);
-  if (!hk.ok) return `Tarifvorlagen: Aktivierungen: ${hk.grund}`;
+  if (hk.ok === false) return `Tarifvorlagen: Aktivierungen: ${hk.grund}`;
   if (zustand.aktiv === null || zustand.aktiv === undefined) return zustand.aktivierungen.length === 0 ? null : "Tarifvorlagen: Aktivierungen ohne aktive Vorlage.";
   const a = zustand.aktiv;
   if (!istObjekt(a) || !istObjekt(a.vorlage)) return "Tarifvorlagen: aktive Vorlage ungültig.";
