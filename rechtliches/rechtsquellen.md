@@ -37,6 +37,13 @@
 | PpUGV, PPP-RL | Gemeinsamer Bundesausschuss | Pflege, Klinik | nicht gegengeprüft |
 | BSIG (NIS2-Umsetzung) | https://www.gesetze-im-internet.de/bsig_2025/ | Betroffenheit offen | nicht gegengeprüft; keine Aussage zur Betroffenheit |
 | Listen der Aufsichtsbehörden zu Art. 35 Abs. 4, Leitlinien des EDSA | Behörden-Webseiten | DSFA-Screening | nicht abgerufen |
+| VO (EU) 2026/1744 (soweit einschlägig, Fundstelle noch zu verifizieren) | EUR-Lex (noch nicht abgerufen) | KI-VO / Änderungsrechtsakte (Prüfpunkt) | nicht gegengeprüft |
+| ADR (Gefahrgutrecht Straße) | BMDV / UNECE (noch nicht abgerufen) | Branchenpaket Logistik (Prüfpunkt) | nicht gegengeprüft |
+| BetrSichV | https://www.gesetze-im-internet.de/betrsichv_2015/ | Branchenpakete Industrie / Technik (Prüfpunkt) | nicht gegengeprüft |
+| § 43b SGB XI | https://www.gesetze-im-internet.de/sgb_11/__43b.html | Pflege / Betreuungskräfte (Prüfpunkt) | nicht gegengeprüft |
+| §§ 14b, 19 UStG | https://www.gesetze-im-internet.de/ustg_1980/ | AGB § 4, Abrechnung / Aufbewahrung (B-04) | nicht gegengeprüft |
+| § 312j BGB | https://www.gesetze-im-internet.de/bgb/__312j.html | Online-Buchung / Bestellfluss (derzeit deaktiviert) | nicht gegengeprüft |
+| § 393 SGB V | https://www.gesetze-im-internet.de/sgb_5/__393.html | Cloud-Nutzung im Gesundheitswesen (Klinik/Pflege, P-25) | nicht gegengeprüft |
 
 ## C. Bekannte Abweichungen zum Dossier
 

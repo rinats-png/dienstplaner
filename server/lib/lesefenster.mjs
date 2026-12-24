@@ -3,7 +3,7 @@
 
    GET /api/bestand?von=JJJJ-MM&bis=JJJJ-MM liefert den Kern und von den Monatsfeldern (scherben.mjs MONATSFELDER) nur
    die Einträge der Monate im Fenster; GET /api/bestand/monat/JJJJ-MM lädt einen Monat nach. Beides nur mit dem Schalter
-   CENTRIC_BESTAND_FENSTER (Vorgabe aus) und nur für Rollen, die den Teilweg nutzen (sie bekommen `teile.versionen`
+   CENTRIC_BESTAND_FENSTER (Vorgabe an; nur "aus" schaltet ab, siehe server/lib/schalter.mjs) und nur für Rollen, die den Teilweg nutzen (sie bekommen `teile.versionen`
    über ALLE Segmente, denn das Schreiben braucht von Zellen außerhalb des Fensters nichts).
 
    Dieses Modul ist rein (keine Ablage, keine Sitzung): Es schneidet eine schon berechnete Sicht zu. Die Sicht der

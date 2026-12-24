@@ -84,6 +84,8 @@ describe("Ausliefern", () => {
     expect(r.headers.get("x-frame-options")).toBe("SAMEORIGIN");
     expect(r.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
     expect(r.headers.get("permissions-policy")).toContain("camera=()");
+    expect(r.headers.get("cross-origin-opener-policy")).toBe("same-origin");
+    expect(r.headers.get("cross-origin-resource-policy")).toBe("same-origin");
     expect(await r.text()).toContain("CENTRIC Probe");
   });
 

@@ -319,6 +319,8 @@ describe("E — produktionsähnlicher Start", { timeout: 300_000 }, () => {
     "x-frame-options": /^SAMEORIGIN$/,
     "referrer-policy": /^strict-origin-when-cross-origin$/,
     "permissions-policy": /camera=\(\), microphone=\(\)/,
+    "cross-origin-opener-policy": /^same-origin$/,
+    "cross-origin-resource-policy": /^same-origin$/,
   };
   it("Sicherheitsköpfe auf /gesund, Oberfläche, 404, API-Antwort; kein x-powered-by", async () => {
     for (const p of ["/gesund", "/", "/irgendwo/tief", "/fehlt.js", "/api/bestand"]) {
