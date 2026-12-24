@@ -50,7 +50,15 @@ const BUNDESLAND = "HE";
 const JETZT_INIT = new Date();
 const STICHTAG = betriebstag(JETZT_INIT);
 const GESTERN = addDays(STICHTAG, -1);
-const D_PLAN_OK = addDays(STICHTAG, 2);
+function ersterSamstagAb(iso) {
+  let d = iso;
+  for (let i = 0; i < 7; i++) {
+    if (new Date(`${d}T12:00:00Z`).getUTCDay() === 6) return d;
+    d = addDays(d, 1);
+  }
+  return d;
+}
+const D_PLAN_OK = ersterSamstagAb(addDays(STICHTAG, 10));
 const D_BER = addDays(STICHTAG, 3);
 const D_BER_SV = addDays(STICHTAG, 4);
 const D_BD_ALT = GESTERN;

@@ -35,7 +35,15 @@ const JETZT_INIT = new Date();
 const STICHTAG = betriebstag(JETZT_INIT);
 const GESTERN = addDays(STICHTAG, -1);
 const MORGEN = addDays(STICHTAG, 1);
-const D_34A = addDays(STICHTAG, 2);
+function ersterSamstagAb(iso) {
+  let d = iso;
+  for (let i = 0; i < 7; i++) {
+    if (new Date(`${d}T12:00:00Z`).getUTCDay() === 6) return d;
+    d = addDays(d, 1);
+  }
+  return d;
+}
+const D_34A = ersterSamstagAb(addDays(STICHTAG, 10));
 const D_F3_VOR = addDays(STICHTAG, 4);
 const D_F3 = addDays(STICHTAG, 5);
 const MONAT_GESTERN = GESTERN.slice(0, 7);

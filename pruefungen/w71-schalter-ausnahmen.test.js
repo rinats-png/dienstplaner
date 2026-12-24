@@ -22,6 +22,7 @@ const GEPINNT = [
   "CENTRIC_KALENDER_UMSTELLUNG",             // § 7.4 (Entscheidung 19.12.2026): Vorgabe an, nur aus schaltet ab
   "CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE",   // W80 F6 (Entscheidung 04.12.2026 15:00): Stichtag der Altfeed-Sperre je Betrieb
   "CENTRIC_KETTE_AUS",
+  "CENTRIC_KI_ANBIETER_LIVE",                 // BE-02 (Entscheidung 24.12.2026): Live-KI-Anbieter nur bei genau ja (Vorgabe aus)
   "CENTRIC_KI_BR_PAUSE",                    // § 6.5 (Entscheidung 19.12.2026): Vorgabe an, nur aus schaltet ab
   "CENTRIC_KI_NOTSCHALTER",                 // WP-I16: Betreiber-Notschalter, sperrt nur
   "CENTRIC_KLAERUNGSBERICHT",               // § 6.6 (Entscheidung 19.12.2026): Vorgabe an, nur aus schaltet ab
