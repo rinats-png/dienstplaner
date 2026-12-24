@@ -116,9 +116,9 @@ describe("W113 (1) neue Schalter seit live", () => {
     expect(S.kalenderUmstellungAn(), "CENTRIC_KALENDER_UMSTELLUNG=aus").toBe(false);
   });
 
-  it("CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: leer, ungültig oder vor dem 01.02.2027 heißt kein Stichtag", async () => {
+  it("CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: leer, ungültig oder vor dem 25.12.2026 heißt kein Stichtag (NEU-3B)", async () => {
     const S = await import("../server/lib/schalter.mjs");
-    for (const w of [undefined, "", " ", "true", "raum-a/b1", "raum-a/b1=2027-01-31", "raum-a/b1=2027-02-30", "raum-a/*=2027-02-01",
+    for (const w of [undefined, "", " ", "true", "raum-a/b1", "raum-a/b1=2026-12-24", "raum-a/b1=2027-02-30", "raum-a/*=2027-02-01",
       "raum-a/b1=2027-02-01,raum-a/b1=2027-03-01"]) {
       if (w === undefined) delete process.env.CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE; else process.env.CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE = w;
       expect(S.kalenderUmstellungBetriebe().eintraege.size, String(w)).toBe(0);
