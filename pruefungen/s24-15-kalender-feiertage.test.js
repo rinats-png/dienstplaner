@@ -186,11 +186,11 @@ describe("S24-15 Schaltjahre 2024/2028 und Nicht-Schaltjahr 2100 im Kalender", (
     expect(ics).toContain("TZID:Europe/Berlin");
   });
 
-  it("kalenderUmstellungBetriebe akzeptiert 2028-02-29 und verwirft 2100-02-29 sowie Daten < 2027-02-01", () => {
+  it("kalenderUmstellungBetriebe akzeptiert 2028-02-29 und verwirft 2100-02-29 sowie Daten < 2026-12-25", () => {
     resetEnv = envMerken(["CENTRIC_KALENDER_UMSTELLUNG", "CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE"]);
     delete process.env.CENTRIC_KALENDER_UMSTELLUNG;
-    process.env.CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE = "raum1/b1=2027-01-31, raum1/b2=2027-02-01, raum1/b3=2028-02-29, raum1/b4=2100-02-29";
-    expect(KALENDER_UMSTELLUNG_FRUEHESTENS).toBe("2027-02-01");
+    process.env.CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE = "raum1/b1=2026-12-24, raum1/b2=2027-02-01, raum1/b3=2028-02-29, raum1/b4=2100-02-29";
+    expect(KALENDER_UMSTELLUNG_FRUEHESTENS).toBe("2026-12-25");
     const l = kalenderUmstellungBetriebe();
     expect([...l.eintraege.entries()]).toEqual([
       ["raum1/b2", "2027-02-01"],
