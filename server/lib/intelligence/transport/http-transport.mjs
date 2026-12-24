@@ -24,6 +24,7 @@ export const TRANSPORT_PROTOKOLLE = Object.freeze([
   "anthropic_messages",
   "openai_kompatibel",
   "gemini_generate",
+  "vertex_gemini",
 ]);
 
 export const TRANSPORT_STANDARD = Object.freeze({
@@ -135,7 +136,7 @@ function nutzlastBauen(protokoll, eingabe) {
       messages: [{ role: "user", content: nutzerInhalt }],
     };
   }
-  if (protokoll === "gemini_generate") {
+  if (protokoll === "gemini_generate" || protokoll === "vertex_gemini") {
     return {
       contents: [{ role: "user", parts: [{ text: nutzerInhalt }] }],
       generationConfig: { maxOutputTokens: eingabe.maxAusgabeTokens },
@@ -224,7 +225,7 @@ function antwortNormieren(protokoll, daten) {
     };
   }
 
-  if (protokoll === "gemini_generate") {
+  if (protokoll === "gemini_generate" || protokoll === "vertex_gemini") {
     const cand = Array.isArray(daten.candidates) ? daten.candidates[0] : null;
     const parts = cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts : [];
     const text = parts.filter((p) => p && typeof p === "object" && typeof p.text === "string").map((p) => p.text).join("\n");
@@ -233,11 +234,13 @@ function antwortNormieren(protokoll, daten) {
     const u = daten.usageMetadata && typeof daten.usageMetadata === "object" ? daten.usageMetadata : {};
     const basisEin = ganzeZahlOderNull(u.promptTokenCount) || 0;
     const cached = ganzeZahlOderNull(u.cachedContentTokenCount) || 0;
-    const ausgabeToken = ganzeZahlOderNull(u.candidatesTokenCount);
+    const basisAus = ganzeZahlOderNull(u.candidatesTokenCount);
+    const thoughts = ganzeZahlOderNull(u.thoughtsTokenCount) || 0;
+    const ausgabeToken = basisAus !== null ? basisAus + thoughts : (thoughts > 0 ? thoughts : undefined);
     const abbruch = abbruchNormieren(cand ? cand.finishReason : undefined);
     return {
       ausgabe,
-      nutzung: { eingabeToken: basisEin + cached, ausgabeToken: ausgabeToken ?? undefined },
+      nutzung: { eingabeToken: basisEin + cached, ausgabeToken },
       ...(abbruch ? { abbruch } : {}),
     };
   }
@@ -271,7 +274,9 @@ async function textBegrenztLesen(res, maxBytes) {
  * Erzeugt die anbieterneutrale Transportfunktion für `erzeugeLiveAnbieter`.
  * @param {{
  *   basisUrl: string,
- *   protokoll?: "anbieter_neutral" | "anthropic_messages" | "openai_kompatibel" | "gemini_generate",
+ *   protokoll?: "anbieter_neutral" | "anthropic_messages" | "openai_kompatibel" | "gemini_generate" | "vertex_gemini",
+ *   projekt?: string,
+ *   region?: string,
  *   authKopf?: string,
  *   fristMs?: number,
  *   eingabeBytesMax?: number,
@@ -285,6 +290,11 @@ export function erzeugeHttpTransport(o) {
   if (!urlPruef.ok) throw new Error("TRANSPORT_URL_UNGUELTIG");
   const protokoll = o && o.protokoll ? o.protokoll : "anbieter_neutral";
   if (!PROTOKOLL_SET.has(protokoll)) throw new Error("TRANSPORT_PROTOKOLL_UNGUELTIG");
+  const projekt = o && typeof o.projekt === "string" ? o.projekt.trim() : "";
+  const region = o && typeof o.region === "string" ? o.region.trim() : "europe-west3";
+  if (protokoll === "vertex_gemini" && (!/^[a-z][a-z0-9-]{4,62}$/.test(projekt) || !/^[a-z0-9-]{2,32}$/.test(region))) {
+    throw new Error("TRANSPORT_VERTEX_KONFIG_UNGUELTIG");
+  }
   const hatInjiziertesFetch = !!(o && typeof o.fetchFn === "function");
   if (!hatInjiziertesFetch && !(o && o.netzFreigabe === true)) {
     throw new Error("TRANSPORT_GESPERRT");
@@ -313,7 +323,9 @@ export function erzeugeHttpTransport(o) {
     }
     const zielUrl = protokoll === "gemini_generate"
       ? `${urlPruef.url}/models/${encodeURIComponent(String(eingabe.modell || ""))}:generateContent`
-      : urlPruef.url;
+      : protokoll === "vertex_gemini"
+        ? `${urlPruef.url}/projects/${encodeURIComponent(projekt)}/locations/${encodeURIComponent(region)}/publishers/google/models/${encodeURIComponent(String(eingabe.modell || ""))}:generateContent`
+        : urlPruef.url;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(new DOMException("Frist", "TimeoutError")), fristMs);
     if (timer.unref) timer.unref();
