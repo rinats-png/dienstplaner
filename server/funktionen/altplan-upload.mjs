@@ -20,6 +20,7 @@
    - Kein Test-Adapter und keine Test-Attrappe werden hier importiert oder verdrahtet.
    - Kein Dateisystem-Schreiben vor DSFA/E-26: Quarantäne bleibt im Prozessspeicher.
    ========================================================================== */
+import { createHash } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
@@ -37,7 +38,13 @@ import {
   erzeugeOcrPipelineAdapter,
   EXTERN_GATES_F7B,
 } from "../lib/intelligence/upload/adapter.mjs";
-import { erzeugeLokalenVerarbeitungsAdapter } from "../lib/intelligence/lokal-dokument/pipeline.mjs";
+import {
+  erzeugeLokalenVerarbeitungsAdapter,
+  erkenneTabellenStruktur,
+  zuordnenDienstplanEntwurf,
+  pruefeAltplanPlausibilitaet,
+  LokaleVerarbeitungFehler,
+} from "../lib/intelligence/lokal-dokument/pipeline.mjs";
 import { erzeugeSpeicherAttrappe } from "../lib/intelligence/quarantaene/speicher.mjs";
 
 /** Harte Freigabekonstante: Vorgabe AUS (404 auf Upload-/Objektwegen). */
@@ -134,6 +141,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     dsfaFreigabe: false,
     netzwerkIsoliert: false,
   });
+  const werkzeugProbe = typeof o.werkzeugProbe === "function" ? o.werkzeugProbe : null;
   const speicher = o.speicher || erzeugeSpeicherAttrappe();
   const auditFn = typeof o.audit === "function" ? o.audit : standardAudit;
   const grenzen = o.grenzen ? { ...UPLOAD_GRENZEN, ...o.grenzen } : UPLOAD_GRENZEN;
@@ -189,7 +197,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
       person: String(s.person),
       rolle: rolleWirksam,
     };
-    return { s, sitzungKern, notschalterAktiv };
+    return { s, mandant, sitzungKern, notschalterAktiv };
   }
 
   return async function altplanUploadBehandeln(req) {
@@ -221,7 +229,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
       const store = storeHolen();
       const auth = await sitzungPruefen(req, store);
       if (auth.fehlerAntwort) return auth.fehlerAntwort;
-      const { s, sitzungKern, notschalterAktiv } = auth;
+      const { s, mandant, sitzungKern, notschalterAktiv } = auth;
 
       const bz = await bremse("altplanupload", kennungPerson(s));
       if (!bz.frei) return zuVielAntwort(bz.wartet);
@@ -230,20 +238,39 @@ export function erzeugeAltplanUploadHandler(o = {}) {
         const dienstSt = dienst.statusFuerSitzung(sitzungKern);
         const scanSt = scannerAdapter.pruefeStatus();
         const ocrSt = ocrAdapter.pruefeStatus();
+        const lokalSt = lokalAdapter.pruefeStatus();
         const aktiviert = dienstSt.schalterAn && !notschalterAktiv;
         const uploadBereit = aktiviert && scannerBereit && dsfaFreigabe;
         const ocrBereit = aktiviert && ocrSt.bereit === true;
+        const lokalBereit = aktiviert && lokalSt.bereit === true;
+        let lokaleWerkzeuge = null;
+        if (werkzeugProbe) {
+          try {
+            const w = await werkzeugProbe();
+            if (w && typeof w === "object") {
+              lokaleWerkzeuge = {
+                uploadBereit: w.uploadBereit === true,
+                auswertungBereit: w.auswertungBereit === true,
+                fehlend: Array.isArray(w.fehlend) ? w.fehlend.filter((c) => typeof c === "string") : [],
+                meldungen: Array.isArray(w.meldungen) ? w.meldungen.filter((m) => typeof m === "string") : [],
+              };
+            }
+          } catch {
+            lokaleWerkzeuge = { uploadBereit: false, auswertungBereit: false, fehlend: ["SONDE_FEHLER"], meldungen: [] };
+          }
+        }
         const offeneTore = [];
         if (!dienstSt.schalterAn) offeneTore.push("schalter_aus");
         if (notschalterAktiv) offeneTore.push("ki_notschalter");
         if (!scannerBereit) offeneTore.push(EXTERN_GATES_F7B.malwareScanner);
         if (!dsfaFreigabe) offeneTore.push(EXTERN_GATES_F7B.dsfa);
-        if (ocrSt.bereit !== true) offeneTore.push(EXTERN_GATES_F7B.visionBe02);
+        if (!ocrBereit && !lokalBereit) offeneTore.push(EXTERN_GATES_F7B.visionBe02);
         return antwort({
           aktiviert,
-          bereit: uploadBereit && ocrBereit,
+          bereit: uploadBereit && (ocrBereit || lokalBereit),
           uploadBereit,
           ocrBereit,
+          lokalBereit,
           schalterAn: dienstSt.schalterAn,
           notschalterAktiv,
           dsfaFreigabe,
@@ -253,7 +280,8 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           schwaerzerStatus: dienstSt.schwaerzerStatus,
           ocrStatus: ocrSt.zustand,
           ocrGates: ocrSt.gates,
-          lokaleVerarbeitung: lokalAdapter.pruefeStatus(),
+          lokaleVerarbeitung: lokalSt,
+          lokaleWerkzeuge,
           offeneTore,
         });
       }
@@ -282,8 +310,43 @@ export function erzeugeAltplanUploadHandler(o = {}) {
         if (laenge.erwartet !== null && ab.byteLength !== laenge.erwartet) {
           return antwort({ fehler: "Ungültige Inhaltslänge.", code: "UPLOAD_EINGABE" }, 400);
         }
-        const eintrag = await dienst.hochladen(sitzungKern, { mime, bytes: Buffer.from(ab) });
-        return antwort({ ...eintrag, scanStatus: "ausstehend" }, 201);
+        const bytes = Buffer.from(ab);
+        const eintrag = await dienst.hochladen(sitzungKern, { mime, bytes });
+        const antwortDaten = { ...eintrag, scanStatus: "ausstehend" };
+        if (lokalAdapter && lokalAdapter.bereit === true) {
+          const lokalMandant = /^[0-9a-f]{12,64}$/.test(sitzungKern.betrieb)
+            ? sitzungKern.betrieb
+            : createHash("sha256").update(String(sitzungKern.betrieb)).digest("hex").slice(0, 24);
+          const monatHeader = (req.headers.get("x-altplan-monat") || "").trim();
+          const monat = /^\d{4}-(0[1-9]|1[0-2])$/.test(monatHeader) ? monatHeader : null;
+          let lokalErg;
+          try {
+            lokalErg = await lokalAdapter.auswerten({ mime, bytes, mandant: lokalMandant });
+          } catch (e) {
+            const code = e instanceof LokaleVerarbeitungFehler ? e.code : "LOKAL_FEHLER";
+            return antwort({
+              fehler: "Lokale Dokumentenverarbeitung derzeit nicht verfügbar.",
+              code,
+            }, 503);
+          }
+          const tabelle = erkenneTabellenStruktur(lokalErg);
+          const entwurf = zuordnenDienstplanEntwurf(tabelle, mandant, { monat });
+          const plausibilitaet = pruefeAltplanPlausibilitaet(entwurf, mandant);
+          antwortDaten.lokaleAuswertung = {
+            verarbeitungsweg: "lokal_0eur",
+            quelle: lokalErg && typeof lokalErg.quelle === "string" ? lokalErg.quelle : null,
+            format: tabelle.format,
+            spaltenAnzahl: tabelle.spaltenAnzahl,
+            vorschauHash: entwurf.vorschauHash,
+            zuordnungenAnzahl: entwurf.zuordnungen.length,
+            unbekanntePersonenAnzahl: entwurf.unbekanntePersonen.length,
+            unbekannteDiensteAnzahl: entwurf.unbekannteDienste.length,
+            plausibel: plausibilitaet.plausibel,
+            fehlerAnzahl: plausibilitaet.fehler.length,
+            warnungenAnzahl: plausibilitaet.warnungen.length,
+          };
+        }
+        return antwort(antwortDaten, 201);
       }
 
       const id = objektMatch[1];
