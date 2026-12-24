@@ -3496,6 +3496,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
   .rr-scheibe .ring-svg-regler{display:none}
   .rr-scheibe::before{content:attr(aria-valuenow); font-size:1.125rem; font-weight:600; line-height:1.1; font-variant-numeric:tabular-nums}
   .rr-scheibe[data-einheit]::after{content:attr(data-einheit); font-size:.75rem; font-weight:400; line-height:1.15; color:var(--text); text-align:center}
+  .rechner-ein>.feld:not(.ringfeld):not(.feld-voll){padding-top:16px}
   .feld-voll{padding-top:16px}
   .rechner-aus{padding:20px 16px; margin-top:0}
   .ra-summe{font-size:2.5rem; margin-bottom:16px}

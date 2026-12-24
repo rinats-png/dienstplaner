@@ -148,6 +148,7 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
     : (entwurfKontext && typeof entwurfKontext.setView === "function" ? entwurfKontext.setView : null);
   const [vorschauId, setVorschauId] = useState(null);
   const [serverVorschau, setServerVorschau] = useState(null);
+  const [vorschauLaedt, setVorschauLaedt] = useState(false);
   const [checklisteOk, setChecklisteOk] = useState(false);
   const [serverRangfolge, setServerRangfolge] = useState(Array.isArray(initialRangfolge) ? initialRangfolge : null);
   const [f8Zustand, setF8Zustand] = useState(null);
@@ -157,17 +158,38 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
   const [uebernimmt, setUebernimmt] = useState(false);
   const aktivRef = useRef(true);
   const uebernimmtRef = useRef(false);
+  const vorschauSeqRef = useRef(0);
+  const mandantRef = useRef(mId);
+  const vorherMandantRef = useRef(mId);
+  mandantRef.current = mId;
   const abDatum = useMemo(() => naechsterTagIso(heuteTag()), []);
 
   useEffect(() => {
     aktivRef.current = true;
-    return () => { aktivRef.current = false; };
+    return () => {
+      aktivRef.current = false;
+      vorschauSeqRef.current += 1;
+    };
   }, []);
+
+  useEffect(() => {
+    if (vorherMandantRef.current === mId) return;
+    vorherMandantRef.current = mId;
+    vorschauSeqRef.current += 1;
+    setVorschauId(null);
+    setServerVorschau(null);
+    setVorschauLaedt(false);
+    setChecklisteOk(false);
+    setMeldung("");
+    setLadeFehler("");
+    if (!Array.isArray(initialRangfolge)) setServerRangfolge(null);
+  }, [mId, initialRangfolge]);
 
   useEffect(() => {
     if (Array.isArray(initialRangfolge)) return;
     if (!mId || !darfVergleichen || typeof fetch !== "function") return;
     let aktiv = true;
+    setLadeFehler("");
     fetch("/api/dienstmodell/vergleichen", {
       method: "POST",
       credentials: "same-origin",
@@ -224,11 +246,16 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
 
   const vorschauPruefen = async (id) => {
     if (uebernimmtRef.current) return;
+    const seq = ++vorschauSeqRef.current;
     setVorschauId(id);
     setServerVorschau(null);
     setChecklisteOk(false);
     setMeldung("");
-    if (typeof fetch !== "function") return;
+    if (typeof fetch !== "function") {
+      setVorschauLaedt(false);
+      return;
+    }
+    setVorschauLaedt(true);
     try {
       const r = await fetch("/api/dienstmodell/uebernehmen-vorschau", {
         method: "POST",
@@ -237,10 +264,13 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
         body: JSON.stringify({ mandantId: m.id, modellId: id, abDatum }),
       });
       const d = await r.json().catch(() => ({}));
+      if (!aktivRef.current || seq !== vorschauSeqRef.current) return;
       if (r.ok && d.ok === true && d.vorschau) setServerVorschau(d.vorschau);
       else setMeldung(d.fehler || d.code || "Vorschau derzeit nicht verfügbar.");
     } catch {
-      setMeldung("Server derzeit nicht erreichbar.");
+      if (aktivRef.current && seq === vorschauSeqRef.current) setMeldung("Server derzeit nicht erreichbar.");
+    } finally {
+      if (aktivRef.current && seq === vorschauSeqRef.current) setVorschauLaedt(false);
     }
   };
 
@@ -254,6 +284,7 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
       setMeldung("Bitte zuerst die aktuelle Auswirkungsvorschau vom Server laden.");
       return;
     }
+    const reqMandant = m.id;
     uebernimmtRef.current = true;
     setUebernimmt(true);
     try {
@@ -262,7 +293,7 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
         credentials: "same-origin",
         headers: sitzungsKopf(),
         body: JSON.stringify({
-          mandantId: m.id,
+          mandantId: reqMandant,
           modellId: gewaehlt.id,
           abDatum,
           checklisteBestaetigt: true,
@@ -283,7 +314,7 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
             nachgeladen = false;
           }
         }
-        if (aktivRef.current) {
+        if (aktivRef.current && mandantRef.current === reqMandant) {
           setServerVorschau(null);
           setChecklisteOk(false);
           setF8Rev((n) => n + 1);
@@ -293,11 +324,11 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
               : `${gewaehlt.name} ab ${abDatum} übernommen. Die Ansicht konnte nicht automatisch aktualisiert werden — bitte neu laden.`,
           );
         }
-      } else if (aktivRef.current) {
+      } else if (aktivRef.current && mandantRef.current === reqMandant) {
         setMeldung(d.fehler || d.code || "Übernahme nicht möglich.");
       }
     } catch {
-      if (aktivRef.current) setMeldung("Server derzeit nicht erreichbar.");
+      if (aktivRef.current && mandantRef.current === reqMandant) setMeldung("Server derzeit nicht erreichbar.");
     } finally {
       uebernimmtRef.current = false;
       if (aktivRef.current) setUebernimmt(false);
@@ -378,7 +409,7 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
                 </div>
               ) : (
                 <div className="p0-aktionen">
-                  <Btn size="sm" kind={idx === 0 ? "primary" : "plain"} disabled={uebernimmt} onClick={() => vorschauPruefen(item.id)}>
+                  <Btn size="sm" kind={idx === 0 ? "primary" : "plain"} disabled={uebernimmt} aria-label={`Auswirkung prüfen: ${item.name}`} onClick={() => vorschauPruefen(item.id)}>
                     Auswirkung prüfen
                   </Btn>
                 </div>
@@ -406,15 +437,16 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
             {serverVorschau && serverVorschau.vorschauHash ? ` (Vorschau-ID ${serverVorschau.vorschauHash}, ab ${serverVorschau.abDatum})` : ""}
           </p>
           <label className="p0-hinweis" style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 10 }}>
-            <input type="checkbox" checked={checklisteOk} onChange={(e) => setChecklisteOk(e.target.checked)} />
+            <input type="checkbox" checked={checklisteOk} disabled={uebernimmt} onChange={(e) => setChecklisteOk(e.target.checked)} />
             Rechtliche Voraussetzungen und Startdatum ({abDatum}) geprüft
           </label>
           <div className="p0-aktionen">
-            <Btn kind="primary" size="sm" disabled={uebernimmt || !gewaehlt.abbildbar || !checklisteOk || !serverVorschau || !serverVorschau.vorschauHash} onClick={uebernehmen}>
+            <Btn kind="primary" size="sm" disabled={uebernimmt || vorschauLaedt || !gewaehlt.abbildbar || !checklisteOk || !serverVorschau || !serverVorschau.vorschauHash} onClick={uebernehmen}>
               {uebernimmt ? "Übernimmt …" : "Als Planungsgrundlage übernehmen"}
             </Btn>
-            <Btn kind="quiet" size="sm" disabled={uebernimmt} onClick={() => { setVorschauId(null); setServerVorschau(null); }}>Schließen</Btn>
+            <Btn kind="quiet" size="sm" disabled={uebernimmt} aria-label={`Auswirkungsvorschau schließen: ${gewaehlt.name}`} onClick={() => { vorschauSeqRef.current += 1; setVorschauId(null); setServerVorschau(null); setVorschauLaedt(false); setChecklisteOk(false); setMeldung(""); }}>Schließen</Btn>
           </div>
+          {vorschauLaedt && <p className="p0-hinweis" role="status" style={{ marginTop: 8 }}>Auswirkungsvorschau wird vom Server geladen …</p>}
           {meldung && <p className="p0-hinweis" role="status" style={{ marginTop: 8 }}>{meldung}</p>}
         </CrystalAussparung>
       )}
