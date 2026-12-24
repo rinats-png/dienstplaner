@@ -61,7 +61,7 @@ import { preisversionAktivierungLauf } from "./server/lib/preisverwaltung.mjs";
 import { einladungStapelAn } from "./server/lib/schalter.mjs";
 import { pushBetriebBeobachten } from "./server/lib/push-betrieb.mjs";
 import { ereignis } from "./server/lib/gesund-zaehler.mjs";
-import { voruebergehend } from "./server/lib/bestand.mjs";
+import { voruebergehend, VORUEBERGEHEND_CODES } from "./server/lib/bestand.mjs";
 import { bindungErneuern, zustandPruefen, zustandsVerzeichnis, zustandsVerzeichnisPruefen } from "./server/lib/schluesselepoche.mjs";
 import { widerrufbuchStart, buchGeprueft } from "./server/lib/widerrufbuch.mjs";
 import { kontobuchStart, kontobuchGeprueft, KONTOBUCH_ANKER } from "./server/lib/kontowiderrufbuch.mjs";
@@ -140,6 +140,8 @@ const SICHERHEIT = {
     + "img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; "
     + "frame-ancestors 'self'; base-uri 'none'; form-action 'self'; object-src 'none'",
   "permissions-policy": "geolocation=(self), camera=(), microphone=(), payment=(), usb=()",
+  "cross-origin-opener-policy": "same-origin",
+  "cross-origin-resource-policy": "same-origin",
 };
 
 const INHALT = {
@@ -862,8 +864,11 @@ const server = createServer(async (req, res) => {
        recht nicht „gibt es nicht". Für alle Funktionen, die solche Fehler
        nicht selbst beantworten (Kalender, Zustellung, Anmeldung …). */
     if (!res.headersSent && voruebergehend(e)) {
+      const sicherCode = typeof e?.code === "string" && VORUEBERGEHEND_CODES.includes(e.code)
+        ? e.code
+        : "VORUEBERGEHEND";
       json(res, 503, { fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen.",
-        code: e.code });
+        code: sicherCode });
       return;
     }
     if (!res.headersSent) json(res, 500, { fehler: "Interner Fehler." });

@@ -30,6 +30,8 @@ export default async (req) => {
   if (pfad === "/probe/wirft") throw new Error("probe-ausnahme-500");
   if (pfad === "/probe/voruebergehend")
     throw Object.assign(new Error("probe-ausnahme-503"), { code: BESTAND_UNLESBAR });
+  if (pfad === "/probe/os-fehler")
+    throw Object.assign(new Error("probe-os-fehler"), { code: "ENOENT" });
   if (pfad === "/probe/spaet") { await new Promise((w) => setTimeout(w, 500)); throw new Error("probe-ausnahme-spaet"); }
   if (pfad.startsWith("/kalender/feed/")) throw new Error("probe-ausnahme-feed");
   return new Response("?", { status: 404 });
@@ -93,6 +95,17 @@ describe("Ausnahme einer Funktion bei Anfrage mit Rumpf", () => {
     expect(a.status).toBe(503);
     expect((await a.json()).code).toBe("BESTAND_UNLESBAR");
     expect(ausgabe().slice(vorher)).toContain("probe-ausnahme-503");
+  });
+
+  it("POST mit Rumpf und OS-Fehlercode (ENOENT): 500 ohne Weitergabe des rohen Fehlercodes", async () => {
+    const vorher = ausgabe().length;
+    const a = await senden("/probe/os-fehler");
+    expect(a.status).toBe(500);
+    const rumpf = await a.json();
+    expect(rumpf.fehler).toBe("Interner Fehler.");
+    expect(rumpf.code).toBeUndefined();
+    expect(JSON.stringify(rumpf)).not.toContain("ENOENT");
+    expect(ausgabe().slice(vorher)).toContain("probe-os-fehler");
   });
 
   it("ohne Rumpf (GET) wie bisher 500", async () => {

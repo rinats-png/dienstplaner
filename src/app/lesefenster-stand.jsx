@@ -1,6 +1,6 @@
 /* WP-48.8 Lesefenster (src/app/lesefenster.js): sichtbarer Ladezustand, solange die Oberfläche ältere Monate nachlädt.
    Die Anwendung bekommt den Bestand erst vollständig; bis dahin steht im Ladegerüst, was geladen wird. Ohne Nachladen
-   (Vorgabe, Schalter CENTRIC_BESTAND_FENSTER aus) zeigt die Komponente nichts. */
+   (nur bei CENTRIC_BESTAND_FENSTER=aus; Vorgabe ist an) zeigt die Komponente nichts. */
 import { useEffect, useState } from "react";
 import * as SP from "../speicher.js";
 import { fensterText } from "./lesefenster.js";

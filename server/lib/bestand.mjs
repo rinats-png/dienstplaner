@@ -775,7 +775,7 @@ export async function bestandLesenGeteilt(store, raum) {
  * eine 503, und nichts wird auf Grund einer Lücke entschieden.
  */
 export function voruebergehend(e) {
-  return !!e && [BESTAND_UNLESBAR, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, LESEN_BELEGT, KORREKTUR_SPEICHER].includes(/** @type {any} */ (e).code);
+  return !!e && VORUEBERGEHEND_CODES.includes(/** @type {any} */ (e).code);
 }
 
 async function zusammenbauen({ kern, alt, scherben, etags }, raum, streng, segmente = false, ohneJournal = false) {
@@ -834,6 +834,8 @@ async function zusammenbauen({ kern, alt, scherben, etags }, raum, streng, segme
 
 /** Fehlercode: Der Speicher reicht für die Rechnung der Mitwirkenden nicht. Nichts geschrieben (→ 503). */
 export const KORREKTUR_SPEICHER = "KORREKTUR_SPEICHER";
+/** Zulässige Fehlercodes für vorübergehende 503-Antworten (Positivliste gegen Weitergabe roher Systemfehlercodes). */
+export const VORUEBERGEHEND_CODES = Object.freeze([BESTAND_UNLESBAR, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, LESEN_BELEGT, KORREKTUR_SPEICHER]);
 /** Was die Rechnung der Mitwirkenden an Heap noch braucht, je Byte Bestand auf der Platte (Schätzung aus Messungen). */
 export const MITWIRKENDE_FAKTOR = 0.4;
 

@@ -34,7 +34,7 @@ Zuständig für jeden Eintrag ist der Anbieter selbst (natürliche Person); dies
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. f DSGVO (Interessenabwägung zu dokumentieren) |
 | **Empfänger** | IONOS SE (Hosting, Produktionsserver in Spanien, EU); Unterauftragnehmer von IONOS nach AVV Anlage 2 (u. a. Arsys Internet S.L.U., Acronis Germany GmbH für Cloud Backup). Website ohne Reichweitenmessung und ohne eingebundene Drittdienste |
 | **Drittland** | keines belegt [ZU_KLAEREN: B-12 Support- und Konzernzugriffe von IONOS; B-13 Speicherregion der Acronis-Sicherung nicht bestätigt] |
-| **Löschfrist** | je Protokollart: Anwendungsprotokoll mit Hash der Herkunft 30 Tage laut Quelltext, wirksam im Löschmodus „an“; Container-Protokoll nach der Betriebsvorlage (`deploy/compose.yml`) größenbegrenzt auf drei Dateien zu je 10 MB, keine Zeitfrist; Proxy und Hoster [ZU_KLAEREN: B-13 Felder und Fristen] |
+| **Löschfrist** | je Protokollart: Anwendungsprotokoll mit Hash der Herkunft 30 Tage als vorläufige Regel (`AUFB-SPUR-01`, `server/lib/loeschregeln.mjs`; auch im Löschmodus „an“ noch keine automatische Bereinigung); Container-Protokoll nach der Betriebsvorlage (`deploy/compose.yml`) größenbegrenzt auf drei Dateien zu je 10 MB, keine Zeitfrist; Proxy und Hoster [ZU_KLAEREN: B-13 Felder und Fristen] |
 | **Maßnahmen** | `tom-register.md` |
 
 ## A2 Anmeldung, Sitzung, Missbrauchsabwehr
@@ -46,7 +46,7 @@ Zuständig für jeden Eintrag ist der Anbieter selbst (natürliche Person); dies
 | **Daten** | Code-HMAC oder Kontodaten (E-Mail, Passwort-Hash), Sitzungs-Hash, Zeit, Rolle, Betriebskennung, Hash der Herkunft |
 | **Rechtsgrundlage** | Art. 6 Abs. 1 lit. b (Vertragspartner) oder lit. f (Sicherheit); Art. 32 ist Pflicht, keine Rechtsgrundlage |
 | **Empfänger** | IONOS SE |
-| **Löschfrist** | Sitzung 12 h/30 min Untätigkeit (Betreiber 2 h); Protokoll 30 Tage laut Quelltext, wirksam nur im Löschmodus „an“ |
+| **Löschfrist** | Sitzung 12 h/30 min Untätigkeit (Betreiber 2 h); Protokoll 30 Tage als vorläufige Regel (`AUFB-SPUR-01`; auch im Löschmodus „an“ noch keine automatische Bereinigung) |
 
 ## A3 Anfragen und Support
 
@@ -148,7 +148,7 @@ Verantwortliche: die jeweiligen Kunden. Derzeit gibt es keine Kunden (kein Kunde
 
 | | |
 |---|---|
-| **Kategorien der Verarbeitung** | Zustellung von Hinweisen mit Link; Zustellprotokoll (30 Tage) |
+| **Kategorien der Verarbeitung** | Zustellung von Hinweisen mit Link; Zustellprotokoll (30 Tage, Löschung nur im Löschmodus „an“, `server.mjs`); Wünsche, Anträge, Mitteilungen, Notrufe und Aushänge haben keine automatische Frist (`server/lib/aufbewahrung.mjs`) |
 | **Unterauftrag, Drittland** | E-Mail über IONOS (SMTP, laut Betriebsunterlagen eingerichtet); Resend, Inc. (USA) nicht eingesetzt; Browser-Push-Dienste bei Aktivierung durch die Person (Push-Schlüssel laut Betriebsunterlagen gesetzt); Transfergrundlage je Push-Dienst nicht bewertet |
 
 ## B5 KI-gestützte Funktionen
