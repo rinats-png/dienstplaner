@@ -53,7 +53,7 @@ async function ausfuellen(page, { name = "Rina Probe", mail = "rina@example.org"
 
 test.describe.serial("Website und Kontaktweg", () => {
   test("W0 Seiten: Titel, Beschreibung, Canonical, Überschrift; Navigation ohne Querscroll und Fehler", async ({ page }) => {
-    const dateien = seitenDateien(wurzel).filter((f) => f !== "404.html" && f !== "demo.html");
+    const dateien = seitenDateien(wurzel).filter((f) => f !== "404.html" && f !== "demo.html" && f !== "danke.html");
     const fehler = [];
     page.on("console", (n) => { if (n.type() === "error" && !/^Failed to load resource/.test(n.text())) fehler.push(n.text()); });
     page.on("pageerror", (e) => fehler.push(String(e.message)));
@@ -129,8 +129,10 @@ test.describe.serial("Website und Kontaktweg", () => {
     await ausfuellen(page);
     /* Doppelklick: genau eine Anfrage, genau eine Mail */
     await page.getByRole("button", { name: "Anfrage senden" }).dblclick();
-    await expect(page.locator("#k-hinweis")).toHaveText(/Vielen Dank/, { timeout: 20000 });
-    await expect(page.locator("#k-name")).toHaveValue("");
+    await expect(page).toHaveURL(/\/danke\.html$/, { timeout: 20000 });
+    await expect(page.locator("#danke-titel")).toHaveText(/Vielen Dank/);
+    await expect(page.locator("#danke-ok")).toBeVisible();
+    await expect(page.locator("#danke-zustellung-weitergeleitet")).toBeVisible();
     expect(await querscroll(page), "Erfolgszustand ohne Querscroll").toBeLessThanOrEqual(0);
     const text = await (async () => { const m = await import("./registrierung-postfach.mjs"); return m.mailAn(POSTFACH, AN, vorher + 1); })();
     expect(text).toContain("Rina Probe");
@@ -138,11 +140,15 @@ test.describe.serial("Website und Kontaktweg", () => {
     expect(text).toContain("Wechseldienst");
     await page.waitForTimeout(1500);
     expect((await mails()).length, "Doppelklick: genau eine Mail").toBe(vorher + 1);
-    /* zweite Absendung unmittelbar danach: frische Marke, wieder genau eine Mail */
-    await page.waitForTimeout(3400);
+    /* zweite Absendung unmittelbar danach: frische Marke, wieder genau eine Mail oder Rate-Limit */
+    await formular(page);
     await ausfuellen(page, { name: "Rina Zwei", text: "Zweite Anfrage direkt hinterher, anderer Text." });
     await absenden(page);
-    await expect(page.locator("#k-hinweis")).toHaveText(/Vielen Dank|zu viele|später/i, { timeout: 20000 });
+    await expect.poll(async () => {
+      if (/\/danke\.html$/.test(page.url())) return await page.locator("#danke-ok").isVisible();
+      const hinweis = await page.locator("#k-hinweis").textContent();
+      return /Vielen Dank|zu viele|später/i.test(hinweis || "");
+    }, { timeout: 20000 }).toBe(true);
     await page.waitForTimeout(1500);
     const nach2 = (await mails()).length;
     expect(nach2 - vorher, "zweite Anfrage kommt an oder wird gebremst, nie doppelt").toBeLessThanOrEqual(2);
