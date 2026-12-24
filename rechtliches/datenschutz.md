@@ -52,7 +52,7 @@ Nach dem Quelltext können folgende Speicherungen auf Ihrem Gerät entstehen:
 - ein Sitzungsschlüssel im Browser-Speicher (nur für die Dauer des Reiters; dauerhaft nur, wenn die Option „merken“ gewählt wird),
 - ein Gerätepuffer für Stempelereignisse (IndexedDB oder lokaler Speicher), damit Stempeln ohne Netz nicht verloren geht,
 - Service Worker und Cache der Web-App sowie, bei Einschalten, die Push-Anmeldung,
-- Darstellungseinstellungen (z. B. hell/dunkel, Glasintensität, Seitenleistenzustand).
+- Darstellungseinstellungen und Bedienzustände im lokalen bzw. Sitzungsspeicher (`centric.thema`, `centric.glas`, `centric.seitenleiste`, `centric.lesefenster`, `centric.tablet.nav`, `centric:pushgeraet`, `centric:sitzungsende`, `centric:anmeldeweg`).
 
 Ob diese Zugriffe nach § 25 Abs. 2 TDDDG unbedingt erforderlich sind oder eine Einwilligung nach § 25 Abs. 1 TDDDG brauchen, ist nicht abschließend geprüft; das ist ein Prüfpunkt der externen Rechtsprüfung. Eine Aussage wie „kein Cookie-Hinweis nötig“ wird deshalb nicht getroffen. Im Quelltext der Anwendung sind keine Werbe- oder Reichweitenmessdienste und keine Schriften von Drittanbietern gefunden worden. Die Marketingwebsite setzt nach ihrem Quelltext keine Cookies und bindet keine externen Schriften, Karten, Videos oder Reichweitenmessung ein; sie legt nur auf ausdrückliche Wahl die Darstellung im lokalen Speicher ab (Schlüssel „centric.thema“).
 

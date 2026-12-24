@@ -1268,9 +1268,13 @@ export const WINANSI = { "€": 0x80, "‚": 0x82, "„": 0x84, "…": 0x85, "�
 const PDF_ERSATZ = { "→": "->", "≥": ">=", "≤": "<=" };
 export function pdfText(s) {
   let out = "";
-  for (const ch of String(s)) {
+  for (const ch of String(s ?? "")) {
     if (PDF_ERSATZ[ch] !== undefined) { out += PDF_ERSATZ[ch]; continue; }
-    const c = WINANSI[ch] !== undefined ? WINANSI[ch] : ch.charCodeAt(0);
+    if (ch === "\r" || ch === "\n" || ch === "\t") { out += " "; continue; }
+    if (ch === "\u202f") { out += "\u00a0"; continue; }
+    const code = ch.charCodeAt(0);
+    if (WINANSI[ch] === undefined && (code < 32 || (code >= 127 && code <= 159))) continue;
+    const c = WINANSI[ch] !== undefined ? WINANSI[ch] : code;
     if (ch === "(" || ch === ")" || ch === "\\") out += "\\" + ch;
     else if (c < 256) out += String.fromCharCode(c);
     else out += "?";
@@ -3638,8 +3642,9 @@ export function personenAus(m, text) {
     /* Beide Reihenfolgen: „Ines Sommer" und „Sommer Ines" meinen dieselbe
        Person. Ohne das bleibt bei drei Ines und zwei Sommers alles mehrdeutig. */
     const beide = t.includes(`${vor} ${nach}`) || t.includes(`${nach} ${vor}`);
-    /* Wortgrenzen prüfen — sonst steckt „ines" in „Steiner". */
-    const alsWort = (w) => new RegExp(`(^|[^a-zäöüß])${w}([^a-zäöüß]|$)`, "i").test(t);
+    /* Wortgrenzen prüfen — sonst steckt „ines" in „Steiner". Metazeichen maskieren (SI-P13). */
+    const escRe = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const alsWort = (w) => new RegExp(`(^|[^a-zäöüß])${escRe(w)}([^a-zäöüß]|$)`, "i").test(t);
     if (beide) treffer.push({ person: p, genauigkeit: 3 });
     else if (nach.length >= 3 && alsWort(nach)) treffer.push({ person: p, genauigkeit: 2 });
     else if (vor.length >= 3 && alsWort(vor)) treffer.push({ person: p, genauigkeit: 1 });

@@ -321,6 +321,18 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
   const funktionszuordnungen = Object.entries(m.funktionsPlan || {}).filter(([k]) => eigenerSchluessel(pid)(k))
     .map(([k, v]) => ({ datum: String(k).split("|")[1], funktion: v }))
     .sort((a, b) => String(a.datum).localeCompare(String(b.datum)));
+  const tourenzuordnungen = Object.entries(m.tourenPlan && typeof m.tourenPlan === "object" ? m.tourenPlan : {}).filter(([k]) => eigenerSchluessel(pid)(k))
+    .map(([k, v]) => ({ datum: String(k).split("|")[1], tour: v }))
+    .sort((a, b) => String(a.datum).localeCompare(String(b.datum)));
+  const wellenzuordnungen = Object.entries(m.wellenPlan && typeof m.wellenPlan === "object" ? m.wellenPlan : {}).filter(([k]) => eigenerSchluessel(pid)(k))
+    .map(([k, v]) => ({ datum: String(k).split("|")[1], welle: v }))
+    .sort((a, b) => String(a.datum).localeCompare(String(b.datum)));
+  const revierzuordnungen = Object.entries(m.revierPlan && typeof m.revierPlan === "object" ? m.revierPlan : {}).filter(([k]) => eigenerSchluessel(pid)(k))
+    .map(([k, v]) => ({ datum: String(k).split("|")[1], revier: v }))
+    .sort((a, b) => String(a.datum).localeCompare(String(b.datum)));
+  const wechselzuordnungen = Object.entries(m.wechselPlan && typeof m.wechselPlan === "object" ? m.wechselPlan : {}).filter(([k]) => eigenerSchluessel(pid)(k))
+    .map(([k, v]) => ({ datum: String(k).split("|")[1], wechselgruppe: v }))
+    .sort((a, b) => String(a.datum).localeCompare(String(b.datum)));
   const rotationen = modulEintraege(m.rotationen).filter((x) => gleich(x.personId, pid))
     .sort((a, b) => String(a.von).localeCompare(String(b.von)) || String(a.id).localeCompare(String(b.id)));
   /* Modulprotokoll (WP-19.0): was die Person selbst an Branchenmodulen geschaltet, bestätigt oder
@@ -418,6 +430,10 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
     ...(wachbucheintraege.length ? { wachbucheintraege, wachbuchHinweis: "Der Text der Wachbucheinträge ist nicht enthalten, weil er Angaben zu Dritten tragen kann (Art. 15 Abs. 4 DSGVO); die Leitung gibt ihn nach Prüfung heraus." } : {}),
     ...(bereitschaftsdienste.length ? { bereitschaftsdienste } : {}),
     ...(funktionszuordnungen.length ? { funktionszuordnungen } : {}),
+    ...(tourenzuordnungen.length ? { tourenzuordnungen } : {}),
+    ...(wellenzuordnungen.length ? { wellenzuordnungen } : {}),
+    ...(revierzuordnungen.length ? { revierzuordnungen } : {}),
+    ...(wechselzuordnungen.length ? { wechselzuordnungen } : {}),
     /* W81 F9 (CENTRIC_BERICHTIGUNG_NACHTRAG): Berichtigungen nach Art. 16 als Nachtrag — Original und Berichtigung; die Zuordnungen
        oben tragen schon den berichtigten Wert. Ohne Schalter fehlt der Abschnitt (daten.mjs übergibt dann nichts). */
     ...(Array.isArray(berichtigungen) && berichtigungen.length ? { modulberichtigungen: berichtigungen,

@@ -21,6 +21,7 @@ import {
   wechselPlanEintrag,
 } from "../../server/lib/modul-wechselschicht.mjs";
 import { addDays } from "../../server/lib/regelwerk.mjs";
+import { sitzungsKopf } from "../speicher.js";
 
 const SYSTEM_LABEL = {
   "4-schicht": "4-Schicht",
@@ -134,12 +135,26 @@ export function WechselschichtAnsicht({
       ? gruppen.map((g) => (g.id === eintrag.id ? eintrag : g))
       : [...gruppen, eintrag];
     try {
-      if (onSpeichern) {
+      if (typeof onSpeichern === "function") {
         await onSpeichern({ wechselgruppen: naechste, wechselPlan: plan });
+      } else if (typeof fetch === "function") {
+        const res = await fetch("/api/wechselschicht", {
+          method: "POST",
+          headers: sitzungsKopf(),
+          body: JSON.stringify({ wechselgruppen: naechste, wechselPlan: plan, tag }),
+        });
+        const daten = await res.json().catch(() => null);
+        if (!res.ok) {
+          setMeldung({ art: "fehler", text: (daten && typeof daten.fehler === "string" && daten.fehler) || "Speichern fehlgeschlagen. Bitte Eingaben prüfen." });
+          return;
+        }
+      } else {
+        setMeldung({ art: "fehler", text: "Speicherweg ist derzeit nicht verfügbar." });
+        return;
       }
       setMeldung({ art: "ok", text: `Wechselgruppe „${eintrag.name}“ gespeichert.` });
-    } catch {
-      setMeldung({ art: "fehler", text: "Speichern fehlgeschlagen. Bitte Eingaben prüfen." });
+    } catch (err) {
+      setMeldung({ art: "fehler", text: (err && typeof err.message === "string" && err.message) || "Speichern fehlgeschlagen. Bitte Eingaben prüfen." });
     }
   };
 

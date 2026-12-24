@@ -2698,10 +2698,6 @@ verantwortlich; zum Zeitpunkt der Verlinkung waren keine Rechtsverstöße erkenn
 rechtlich zu prüfen; die Angaben zur Gesellschaft ändern sich mit der Gründung.</p>
 </div>''', "sect-titel"))
 
-# TODO-PRODUKTION-LOGFRIST: Abschnitt 2 nennt bewusst keine Zahl. Sobald die
-# Zugriffsprotokolle der Website auf dem Server eingerichtet sind (Caddy,
-# Rotation), ist die tatsächliche Frist dort einzutragen — die Erklärung
-# beschreibt den Zustand, nicht das Vorhaben.
 seiten["datenschutz.html"] = dict(
     title="Datenschutzerklärung — CENTRIC",
     desc="Wie wir mit personenbezogenen Daten auf dieser Website und in der Anwendung umgehen.",
@@ -2715,8 +2711,10 @@ nicht), Berliner Straße 49, 64839 Münster, Deutschland,
 <p>Beim Aufruf dieser Website werden die technisch notwendigen Zugriffsdaten verarbeitet
 (IP-Adresse, Zeitpunkt, aufgerufene Seite, übermittelter Verweis, Browserkennung). Die
 Verarbeitung erfolgt zur Auslieferung der Seite und zur Abwehr von Angriffen auf Grundlage
-von Artikel 6 Absatz 1 Buchstabe f DSGVO. Diese Daten stehen in den Protokollen des
-Servers; die Dauer der Speicherung ist noch nicht festgelegt und wird ergänzt, sobald die Protokolle des Servers eingerichtet und geprüft sind.</p>
+von Artikel 6 Absatz 1 Buchstabe f DSGVO. Die Caddy-Vorlage der Website führt kein eigenes
+Zugriffsprotokoll; etwaige Zugriffs- oder Fehlerprotokolle der Server- bzw.
+Hosting-Infrastruktur unterliegen der Konfiguration des Hosters (eine feste Löschdauer
+wird derzeit nicht zugesagt).</p>
 
 <h2 id="cookies">3. Cookies, lokaler Speicher und optionale Erfolgsmessung</h2>
 <p>Die Anwendung CENTRIC (<code>app.centric-dienstplanung.de</code>) enthält keinerlei
@@ -2803,7 +2801,9 @@ Ansicht, damit sie ohne Verbindung lesbar bleibt (sie wird beim Abmelden gelösc
 die Sitzung ohne Abmelden, bleibt sie auf dem Gerät, bis eine neue Anmeldung sie ersetzt,
 und wird nur der Sitzung angezeigt, mit der sie geladen wurde); noch
 nicht übertragene Zeitstempel (offline ggf. samt Koordinate bis zur Server-Rückmeldung
-ohne Höchstdauer); Push-Adresse; gewählte Darstellung.</p>
+ohne Höchstdauer); Push-Adresse („centric:pushgeraet“); gewählte Darstellung und Bedienzustände
+im lokalen bzw. Sitzungsspeicher („centric.thema“, „centric.glas“, „centric.seitenleiste“,
+„centric.lesefenster“, „centric.tablet.nav“, „centric:sitzungsende“, „centric:anmeldeweg“).</p>
 <p>Die Betreibersicht ist der Zugang, mit dem wir als Anbieter die Plattform verwalten.
 Sie zeigt keine Namen, Dienstpläne, Arbeitszeiten oder Abwesenheiten der Beschäftigten.
 Sie enthält: die Vertrags- und Abrechnungsangaben der Betriebe mit Ansprechperson,
@@ -4684,7 +4684,7 @@ DATENSCHUTZ_KONTAKT_SERVER = """<h2 id="kontakt">4. Kontaktaufnahme und Kontaktf
 anfragen. Wir erhalten dabei Ihren Namen, Ihre E-Mail-Adresse und Ihre Nachricht, wahlweise
 auch Betrieb, Telefonnummer, Branche, Zahl der Standorte und einen Terminwunsch. Die Angaben
 werden verschlüsselt an unseren Server übertragen. Ist die E-Mail-Zustellung eingerichtet, leitet
-der Server sie als E-Mail an unser Postfach bei unserem E-Mail-Anbieter (IONOS SE, Montabaur)
+der Server sie als E-Mail an unser Postfach bei unserem E-Mail-Anbieter (IONOS SE, Montabaur; Unterauftragnehmer 1&1 Mail & Media GmbH gemäß IONOS-AVV Anhang 2)
 weiter und speichert den Inhalt Ihrer Anfrage nicht. Ist keine E-Mail-Zustellung eingerichtet,
 speichert der Server die Anfrage in einer Ablage, die nur wir lesen können, und löscht sie
 spätestens nach 30 Tagen; die Bestätigung nach dem Senden nennt, welcher der beiden Wege galt.

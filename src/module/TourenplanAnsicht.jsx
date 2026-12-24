@@ -11,6 +11,7 @@
 import { useId, useMemo, useState } from "react";
 import "../crystal15/crystal-formen.css";
 import { pruefeTouren, pruefeTourenPlan, TOUREN_GRENZEN } from "../../server/lib/modul-tourenplan.mjs";
+import { sitzungsKopf } from "../speicher.js";
 
 const RASTER_STIL = {
   display: "grid",
@@ -186,7 +187,7 @@ export function TourenplanAnsicht({
       } else if (typeof fetch === "function") {
         const res = await fetch("/api/tourenplan", {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: sitzungsKopf(),
           body: JSON.stringify({ ...pfadKoerper, tag }),
         });
         const daten = await res.json().catch(() => ({}));

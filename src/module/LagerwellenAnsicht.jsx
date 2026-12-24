@@ -12,6 +12,7 @@
 import { useId, useState } from "react";
 import { Glas, Titel, Zahl, Knopf } from "../crystal15/Glas.jsx";
 import { lagerwellenLage, LAGERWELLEN_STANDARD_NACHWEISE } from "../../server/lib/modul-lagerwellen.mjs";
+import { sitzungsKopf } from "../speicher.js";
 
 const NACHWEIS_OPTIONEN = Object.entries(LAGERWELLEN_STANDARD_NACHWEISE);
 
@@ -142,7 +143,7 @@ export function LagerwellenAnsicht({
       } else {
         const res = await fetch("/api/lagerwellen", {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: sitzungsKopf(),
           body: JSON.stringify({ tag, ...delta }),
         });
         const daten = await res.json().catch(() => null);
