@@ -37,6 +37,7 @@ import {
   erzeugeOcrPipelineAdapter,
   EXTERN_GATES_F7B,
 } from "../lib/intelligence/upload/adapter.mjs";
+import { erzeugeLokalenVerarbeitungsAdapter } from "../lib/intelligence/lokal-dokument/pipeline.mjs";
 import { erzeugeSpeicherAttrappe } from "../lib/intelligence/quarantaene/speicher.mjs";
 
 /** Harte Freigabekonstante: Vorgabe AUS (404 auf Upload-/Objektwegen). */
@@ -127,6 +128,11 @@ export function erzeugeAltplanUploadHandler(o = {}) {
   const dsfaFreigabe = o.dsfaFreigabe === true;
   const ocrAdapter = o.ocrAdapter || erzeugeOcrPipelineAdapter({
     dsfaFreigabe: false,
+  });
+  const lokalAdapter = o.lokalAdapter || erzeugeLokalenVerarbeitungsAdapter({
+    scannerBereit,
+    dsfaFreigabe: false,
+    netzwerkIsoliert: false,
   });
   const speicher = o.speicher || erzeugeSpeicherAttrappe();
   const auditFn = typeof o.audit === "function" ? o.audit : standardAudit;
@@ -247,6 +253,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           schwaerzerStatus: dienstSt.schwaerzerStatus,
           ocrStatus: ocrSt.zustand,
           ocrGates: ocrSt.gates,
+          lokaleVerarbeitung: lokalAdapter.pruefeStatus(),
           offeneTore,
         });
       }
