@@ -81,13 +81,13 @@ describe("Q-B: Paketbeschreibung aus der Registry — genau der Umfang, den es g
 });
 
 describe("Q-C: Preis sichtbar als „nicht festgelegt“, nicht buchbar", () => {
-  it("Angebot: alle 4 Pakete Zustand 5 buchbar; Gegenprobe {} ohne Preis, Preistext „Preis nicht festgelegt“", () => {
+  it("Angebot: alle 8 aktiven Pakete Zustand 5 buchbar; Gegenprobe {} ohne Preis, Preistext „Preis nicht festgelegt“", () => {
     for (const p of paketeAngebot(BRANCHENMODULE, {})) {
       expect(p.aufpreis, `${p.id} bei {}`).toBeNull();
       expect(p.preisText, `${p.id} bei {}`).toBe("Preis nicht festgelegt");
       expect(p.buchbar, `${p.id} bei {}`).toBe(false);
     }
-    const Z5_IDS = new Set(PAKET_IDS);
+    const Z5_IDS = new Set([...PAKET_IDS, "ambulante_pflege", "logistik", "werk_objektschutz", "komplexe_wechselschicht"]);
     for (const p of paketeAngebot()) {
       if (Z5_IDS.has(p.id)) {
         expect(p.buchbar, p.id).toBe(true);

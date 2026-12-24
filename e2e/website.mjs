@@ -135,8 +135,12 @@ export function websitePreise(wurzel) {
   ].filter(([, v]) => v !== null));
   const baender = [...text.matchAll(/(bis 14 Personen (?:kostenlos|0 €)|(\d+) – (\d+) Personen \+ (\d+) €|über 150 Personen \+ (\d+) €)/g)]
     .map((m) => (m[2] ? { bis: Number(m[3]), zuschlag: Number(m[4]) } : m[5] ? { bis: null, zuschlag: Number(m[5]) } : { bis: 14, zuschlag: 0 }));
-  /* Nur Pakete, bei denen die Website einen Preis nennt. */
-  const pakete = Object.fromEntries([["sicherheit", "Sicherheitsdienst"], ["pflege", "Pflege"], ["klinik", "Klinik"], ["industrie", "Industrie und Anlagen"]]
+  /* Nur Pakete, bei denen die Website einen Preis nennt (alle 8 aktiven Z5-Pakete). */
+  const pakete = Object.fromEntries([
+    ["sicherheit", "Sicherheitsdienst"], ["pflege", "Pflege"], ["klinik", "Klinik"], ["industrie", "Industrie und Anlagen"],
+    ["ambulante_pflege", "Ambulante Pflege"], ["logistik", "Logistik"],
+    ["werk_objektschutz", "Werk- und Objektschutz"], ["komplexe_wechselschicht", "Komplexe Wechselschicht"],
+  ]
     .map(([id, name]) => [id, new RegExp(`${name} \\+ ?(\\d+) €`).exec(text)])
     .filter(([, m]) => m).map(([id, m]) => [id, Number(m[1])]));
   const zusatzPlaner = zahl(/Zusätzlicher Planer-Zugang (\d+) € netto\/Monat/)
