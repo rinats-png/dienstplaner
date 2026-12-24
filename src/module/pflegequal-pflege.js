@@ -18,7 +18,7 @@ import { createElement as h } from "react";
 import { pruefePflegeNiveaus, pflegequalBefunde, PFLEGE_GRUPPEN, PFLEGE_VERSORGUNG, PFLEGE_GRENZEN } from "../../server/lib/modul-pflegequal.mjs";
 import { pruefeRegel } from "../../server/lib/regelbaukasten.mjs";
 import { PflegeVerteilung } from "./pflegequal.jsx";
-import { PebemHinweis } from "./pebem-hinweis.jsx";
+import { PebemHinweis } from "./pebem-hinweis.js";
 import { ModulParameterPflege } from "./parameter-pflege.js";
 import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, knopf, liste, neueKennung, meldungZeile, statusZeile, modulSchreibeVon, NUR_LEITUNG, useSpeicherStatus, useEntwurf, VERALTET } from "./modul-pflege.js";
 
@@ -86,7 +86,7 @@ export function PflegeQualErgaenzung({ k, register }) {
     : [];
   return h("div", { style: { display: "grid", gap: 10 } },
     h(PflegeVerteilung, { m: k.m, personenImDienst: personen, qualGueltig: k.qualGueltig, heute: k.heute }),
-    einheit && k && k.m && k.m.pebem ? h(PebemHinweis, { m: k.m, einheit, heute: k.heute || k.datum || "" }) : null,
+    einheit && k && k.m && k.m.pebem ? h(PebemHinweis, { m: k.m, einheit, heute: k.heute || k.datum || undefined }) : null,
     befunde.map((b, i) => h("p", { key: `${b.regelId || "pq"}-${i}`, role: "note", style: { margin: 0 } }, `Hinweis: ${b.text}`)),
     h(PflegeNiveausPflege, { m: k.m, schreibe: pflegeNiveausSchreibeVon(k, register) }),
     h(ModulParameterPflege, { k, modul: "pflegequal" }));

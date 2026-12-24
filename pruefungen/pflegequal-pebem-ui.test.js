@@ -13,7 +13,7 @@
 import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PebemHinweis } from "../src/module/pebem-hinweis.jsx";
+import { PebemHinweis } from "../src/module/pebem-hinweis.js";
 import { PflegeVerteilung } from "../src/module/pflegequal.jsx";
 import { PflegeQualErgaenzung } from "../src/module/pflegequal-pflege.js";
 
