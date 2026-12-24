@@ -18,6 +18,7 @@ import { createElement as h } from "react";
 import { pruefePflegeNiveaus, pflegequalBefunde, PFLEGE_GRUPPEN, PFLEGE_VERSORGUNG, PFLEGE_GRENZEN } from "../../server/lib/modul-pflegequal.mjs";
 import { pruefeRegel } from "../../server/lib/regelbaukasten.mjs";
 import { PflegeVerteilung } from "./pflegequal.jsx";
+import { PebemHinweis } from "./pebem-hinweis.jsx";
 import { ModulParameterPflege } from "./parameter-pflege.js";
 import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, knopf, liste, neueKennung, meldungZeile, statusZeile, modulSchreibeVon, NUR_LEITUNG, useSpeicherStatus, useEntwurf, VERALTET } from "./modul-pflege.js";
 
@@ -71,17 +72,21 @@ export function PflegeNiveausPflege({ m, schreibe }) {
       knopf("Niveaus verwerfen", () => { verwerfen(); setStatus(""); }, { disabled: !geaendert })));
 }
 
-/** Die eine Oberfläche des Moduls am Ort „tag“: Verteilung (pflegequal.jsx), Live-Hinweise (Q3 b), Pflege der Niveaus und Einstellungen (index.js). */
+/** Die eine Oberfläche des Moduls am Ort „tag“: Verteilung (pflegequal.jsx), Live-Hinweise (Q3 b), optionaler PeBeM-Hinweis (§ 113c SGB XI), Pflege der Niveaus und Einstellungen (index.js). */
 export function PflegeQualErgaenzung({ k, register }) {
   const personen = Array.isArray(k && k.personenImDienst) ? k.personenImDienst : [];
   const da = k && Array.isArray(k.m && k.m.dienstarten) ? k.m.dienstarten.find((x) => x && x.id === k.dienstId) : null;
   const daName = (da && da.name) || (k && k.dienstId) || "aktuell";
+  const einheit = (k && k.einheit)
+    || (k && k.einheitId && Array.isArray(k.m && k.m.einheiten) ? k.m.einheiten.find((e) => e && e.id === k.einheitId) : null)
+    || null;
   const befunde = k && typeof k.qualGueltig === "function" && personen.length > 0
     ? pflegequalBefunde(k.m, { id: k.dienstId || "dienst", name: daName }, k.datum || k.heute || "",
       personen[0], personen, { auswerten: pruefeRegel, qualGueltig: k.qualGueltig, heute: k.heute || k.datum || "" })
     : [];
   return h("div", { style: { display: "grid", gap: 10 } },
     h(PflegeVerteilung, { m: k.m, personenImDienst: personen, qualGueltig: k.qualGueltig, heute: k.heute }),
+    einheit && k && k.m && k.m.pebem ? h(PebemHinweis, { m: k.m, einheit, heute: k.heute || k.datum || "" }) : null,
     befunde.map((b, i) => h("p", { key: `${b.regelId || "pq"}-${i}`, role: "note", style: { margin: 0 } }, `Hinweis: ${b.text}`)),
     h(PflegeNiveausPflege, { m: k.m, schreibe: pflegeNiveausSchreibeVon(k, register) }),
     h(ModulParameterPflege, { k, modul: "pflegequal" }));
