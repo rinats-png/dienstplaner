@@ -1,5 +1,5 @@
 // W69-WEBSITE-SEO-UND-A11Y: Technische Produktionsreife (SEO, Social, Links, A11y, Kontaktformular, CSP)
-// auf allen 16 gebauten Seiten (Standard & --tarifvorschau) ohne Browser/Playwright.
+// auf allen 17 gebauten Seiten (Standard & --tarifvorschau) ohne Browser/Playwright.
 import { describe, it, expect } from "vitest";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
@@ -42,7 +42,7 @@ function metaInhalt(html, attr, key) {
 
 function pruefeBau(dir, { vorschauErwartet = false } = {}) {
   const seiten = htmlDateien(dir);
-  expect(seiten.length).toBe(16);
+  expect(seiten.length).toBe(17);
 
   const idsJeSeite = new Map();
   for (const f of seiten) {
@@ -58,7 +58,7 @@ function pruefeBau(dir, { vorschauErwartet = false } = {}) {
 
   for (const f of seiten) {
     const html = readFileSync(join(dir, f), "utf8");
-    const noindex = f === "404.html" || f === "demo.html";
+    const noindex = f === "404.html" || f === "demo.html" || f === "danke.html";
 
     // Sprache, Viewport, Titel, Beschreibung
     expect(html, `${f}: lang=de`).toContain('<html lang="de">');
@@ -88,7 +88,7 @@ function pruefeBau(dir, { vorschauErwartet = false } = {}) {
     // Canonical / Sitemap / noindex
     const sollUrl = f === "index.html" ? `${BASIS}/` : `${BASIS}/${f}`;
     if (noindex) {
-      expect(metaInhalt(html, "name", "robots"), `${f}: noindex`).toBe("noindex");
+      expect(metaInhalt(html, "name", "robots"), `${f}: noindex`).toBe(f === "danke.html" ? "noindex, follow" : "noindex");
       expect(sitemap, `${f}: nicht in sitemap`).not.toContain(f);
     } else {
       expect(html, `${f}: canonical`).toContain(`<link rel="canonical" href="${sollUrl}">`);
@@ -179,7 +179,7 @@ function pruefeBau(dir, { vorschauErwartet = false } = {}) {
   expect(optikCss).toContain("@media (min-width:601px) and (max-width:900px){.rechner-ein{");
 }
 
-describe("website-seo-a11y: Produktionsreife über alle 16 Seiten", () => {
+describe("website-seo-a11y: Produktionsreife über alle 17 Seiten", () => {
   bauprobe("Standard-Bau erfüllt SEO-, Social-, Link-, A11y- und strikte CSP-Regeln", () => {
     const dir = baue();
     try {

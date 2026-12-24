@@ -34,6 +34,51 @@ APP = os.environ.get("CENTRIC_APP", "https://app.centric-dienstplanung.de").rstr
 # CENTRIC_WEBSITE übersteuert die Vorgabe, ohne den Quelltext anzufassen.
 WEBSITE = os.environ.get("CENTRIC_WEBSITE", "https://centric-dienstplanung.de").rstrip("/")
 
+# Optionale Google-Ads-Conversion-Konfiguration (fail-closed, Vorgabe deaktiviert).
+ADS_ID_MUSTER = re.compile(r"^AW-\d{6,14}$")
+ADS_LABEL_MUSTER = re.compile(r"^[A-Za-z0-9_-]{8,40}$")
+ADS_LABEL_VARS = (
+    ("vorfuehrung", "GOOGLE_ADS_LABEL_DEMO"),
+    ("testzugang", "GOOGLE_ADS_LABEL_TEST"),
+    ("angebot", "GOOGLE_ADS_LABEL_ANGEBOT"),
+    ("kontakt", "GOOGLE_ADS_LABEL_KONTAKT"),
+    ("av", "GOOGLE_ADS_LABEL_AV"),
+)
+
+
+def ads_konfig_aus_env():
+    """Liest Google-Ads-Einstellungen aus env; bei Abweichung oder Luecken strikt fail-closed."""
+    leer = {
+        "enabled": False,
+        "id": "",
+        "labels": {k: "" for k, _ in ADS_LABEL_VARS},
+    }
+    if os.environ.get("GOOGLE_ADS_ENABLED", "false").strip().lower() != "true":
+        return leer
+    ads_id = os.environ.get("GOOGLE_ADS_ID", "").strip()
+    if not ADS_ID_MUSTER.fullmatch(ads_id):
+        return leer
+    labels = {}
+    for key, env_name in ADS_LABEL_VARS:
+        val = os.environ.get(env_name, "").strip()
+        if not ADS_LABEL_MUSTER.fullmatch(val):
+            return leer
+        labels[key] = val
+    return {"enabled": True, "id": ads_id, "labels": labels}
+
+
+def ads_config_js():
+    """Erzeugt assets/ads-config.js als eingefrorenes Objekt ohne Inline-Skript."""
+    cfg = ads_konfig_aus_env()
+    labels_json = json.dumps(cfg["labels"], ensure_ascii=True, separators=(",", ":"))
+    id_json = json.dumps(cfg["id"], ensure_ascii=True)
+    enabled_json = "true" if cfg["enabled"] else "false"
+    return (
+        "window.CENTRIC_ADS_CONFIG=Object.freeze({"
+        f'"enabled":{enabled_json},"id":{id_json},"labels":Object.freeze({labels_json})'
+        "});\n"
+    )
+
 # Gelesen wird aus der Quelle, geschrieben ins Ergebnis. Schrift und
 # Marken-SVGs werden beim Bau nach dist/assets/ kopiert.
 ASSETS_QUELLE = os.path.join(QUELLE, "assets")
@@ -1033,7 +1078,8 @@ def fuss_markup(cols):
     </div>
     <div class="fuss-unten">
       <p>© 2026 Rinat Schmidt</p>
-      <p>Ohne Tracker, ohne Werbe-Cookies, Server in der EU.</p>
+      <p>App ohne Tracker, Website derzeit ohne Werbe-Cookies (optional nur nach Einwilligung), Server in der EU.</p>
+      <a class="fuss-einstellungen" href="datenschutz.html#cookies" data-consent-open>Datenschutzeinstellungen</a>
     </div>
   </div>
 </footer>"""
@@ -1061,6 +1107,8 @@ def kopf_adressen(slug):
     Sprache — nur Angaben, die ohnehin auf der Seite stehen. Der Block ist
     reine Datenauszeichnung und wird nicht ausgeführt.
     """
+    if slug == "danke.html":
+        return '<meta name="robots" content="noindex, follow">\n<meta name="referrer" content="no-referrer">'
     if slug in ("404.html", "demo.html"):
         return '<meta name="robots" content="noindex">'
     adresse = seiten_adresse(slug)
@@ -1133,6 +1181,8 @@ def layout(slug, title, desc, body, hero_dark=False):
 
 <script src="assets/site.js" defer></script>
 <script src="assets/optik.js" defer></script>
+<script src="assets/ads-config.js" defer></script>
+<script src="assets/consent-ads.js" defer></script>
 </body>
 </html>
 """
@@ -2196,8 +2246,9 @@ seiten["sicherheit.html"] = dict(
 
 {sect(karten([
     dict(icon="schloss", h="Server in der EU",
-         t="Betrieb auf einem virtuellen Server der IONOS SE in Spanien (EU). Übertragung "
-           "ausschließlich über TLS."),
+         t="Betrieb der Anwendung und Website auf einem virtuellen Server der IONOS SE in Spanien (EU). "
+           "Übertragung ausschließlich über TLS. Eine optionale, derzeit deaktivierte Google-Ads-Erfolgsmessung "
+           "gilt nur für die Marketingwebsite nach Einwilligung."),
     dict(icon="auge", h="Gestaffelte Zugriffstiefe",
          t="Sechs Rollen mit getrennten Rechten. Ein Sub-Planer ändert Einsätze nur in der "
            "eigenen Einheit. Rechte sind je Betrieb anpassbar."),
@@ -2270,10 +2321,14 @@ seiten["sicherheit.html"] = dict(
            "Ein Verzeichnis der eingesetzten Dienstleister mit Sitz und Zweck ist Teil der "
            "AV-Unterlagen."),
           ("Nutzen Sie Tracker oder Werbe-Cookies?",
-           "Nein — weder auf dieser Website noch in der Anwendung. Die Anmeldung mit Zugangscode "
-           "setzt kein Cookie; ihr Sitzungsmerkmal behält der Browser nur auf Wunsch über das "
-           "Schließen hinaus. Die Anmeldung mit E-Mail-Konto nutzt ein technisch notwendiges "
-           "Sitzungs-Cookie."),
+           "Die Anwendung CENTRIC (app.centric-dienstplanung.de) arbeitet vollständig ohne Tracker "
+           "und ohne Werbe-Cookies. Die Anmeldung mit Zugangscode setzt kein Cookie; ihr "
+           "Sitzungsmerkmal behält der Browser nur auf Wunsch über das Schließen hinaus. Die "
+           "Anmeldung mit E-Mail-Konto nutzt ein technisch notwendiges Sitzungs-Cookie. Auf dieser "
+           "öffentlichen Marketingwebsite (centric-dienstplanung.de) ist derzeit ebenfalls kein "
+           "Tracking und kein Werbe-Cookie aktiv; eine optionale Google-Ads-Erfolgsmessung ist "
+           "technisch vorbereitet, wird jedoch ausschließlich nach ausdrücklicher Einwilligung "
+           "aktiviert und lädt vorher keine Dienste von Google."),
           ("Kann der Betriebsrat mitlesen?",
            "Ja, das ist vorgesehen. Der Zugang ist rein lesend und umfasst Pläne, Personalliste "
            "und Nachweise, je Modul den Aktivierungsstand, die Mitbestimmungsbestätigung und das "
@@ -2663,14 +2718,35 @@ Verarbeitung erfolgt zur Auslieferung der Seite und zur Abwehr von Angriffen auf
 von Artikel 6 Absatz 1 Buchstabe f DSGVO. Diese Daten stehen in den Protokollen des
 Servers; die Dauer der Speicherung ist noch nicht festgelegt und wird ergänzt, sobald die Protokolle des Servers eingerichtet und geprüft sind.</p>
 
-<h2 id="cookies">3. Cookies und Reichweitenmessung</h2>
-<p>Diese Website setzt keine Cookies, bindet keine externen Schriften, Karten oder Videos
-ein und verwendet keine Reichweitenmessung. Es findet kein Tracking statt, deshalb gibt es
-auch kein Einwilligungsbanner.</p>
+<h2 id="cookies">3. Cookies, lokaler Speicher und optionale Erfolgsmessung</h2>
+<p>Die Anwendung CENTRIC (<code>app.centric-dienstplanung.de</code>) enthält keinerlei
+Tracking-, Analyse- oder Werbeskripte und setzt keine Werbe-Cookies. Diese öffentliche
+Marketingwebsite (<code>centric-dienstplanung.de</code>) bindet keine externen Schriften,
+Karten oder Videos ein und verwendet keine allgemeine Reichweitenmessung. Derzeit ist kein
+optionales Tracking und kein Werbe-Cookie aktiv; daher wird beim Seitenaufruf kein
+Einwilligungsbanner angezeigt.</p>
+<p>Für eine optionale, derzeit deaktivierte Erfolgsmessung von Google-Ads-Anzeigen
+(Google Ads Conversion-Tracking im Basic Consent Mode V2) gilt: Erst wenn diese Funktion
+betreiberseitig aktiviert ist <em>und</em> Sie über das Einwilligungsbanner ausdrücklich
+einwilligen, wird das Google-Skript (<code>googletagmanager.com/gtag/js</code>) nachgeladen
+und eine anonyme Conversion-Meldung nach abgesendeter Anfrage auf der Bestätigungsseite
+ausgelöst (ohne Support-Anfragen, ohne Namen, E-Mail-Adressen oder Nachrichteninhalte;
+Cookie nur auf dem Host <code>centric-dienstplanung.de</code>, nicht auf
+<code>app.centric-dienstplanung.de</code>). Anbieter ist Google Ireland Limited (Irland)
+mit möglicher Übermittlung an Google LLC (USA; EU-US Data Privacy Framework /
+Standardvertragsklauseln). Vor Ihrer Einwilligung werden keinerlei Anfragen an Google
+gesendet und keine Werbe-Cookies gesetzt. Eine erteilte Einwilligung können Sie jederzeit
+mit Wirkung für die Zukunft über den Link „Datenschutzeinstellungen“ im Footer widerrufen
+(Rechtsgrundlage: Art. 6 Abs. 1 lit. a DSGVO, § 25 Abs. 1 TDDDG).</p>
 <p>Wählen Sie über den Darstellungsschalter ausdrücklich eine helle oder dunkle
 Darstellung, legt der Browser diese Wahl im lokalen Speicher Ihres Geräts ab (Schlüssel
-„centric.thema“). Sie wird nicht an uns übertragen. Ohne eine solche Wahl wird nichts
-gespeichert.</p>
+„centric.thema“). Sie wird nicht an uns übertragen. Nach einer serverseitig bestätigten
+Formularanfrage speichert der Sitzungsspeicher kurzzeitig eine personenfreie Quittung
+(Schlüssel „centric_anfrage_quittung“, Gültigkeit fünf Minuten) zur Anzeige der
+Bestätigungsseite sowie — nur bei aktiver und eingewilligter Erfolgsmessung — bereits
+gemeldete Quittungskennungen (Schlüssel „centric_ads_fired“). Eine Einwilligungsentscheidung
+wird datensparsam im lokalen Speicher unter „centric_consent_v1“ für 180 Tage gespeichert
+(ohne IP-Adresse oder Nutzerprofil).</p>
 
 <h2>4. Kontaktaufnahme</h2>
 <p>Das Kontaktformular überträgt keine Daten an uns. Es stellt aus Ihren Eingaben eine
@@ -2772,7 +2848,10 @@ Arsys Internet S.L.U., Spanien; Acronis Germany GmbH, Cloud Backup, Region unbes
 restic-Repository lag laut Prüfung 10.12.2026 auf dem Produktionsserver (kein externes Ziel
 belegt).</p>
 <p>E-Mail: IONOS SMTP (Anhang-1-Abgleich offen). Push: Browserhersteller (Abschnitt 6,
-Drittland möglich). Externe KI ist nicht angebunden (keine Übermittlung).</p>
+Drittland möglich). Google Ads (nur öffentliche Marketingwebsite, derzeit deaktiviert;
+ausschließlich nach Einwilligung gemäß Abschnitt 3): Google Ireland Limited / Google LLC
+(USA, Drittland möglich). Die Anwendung CENTRIC bleibt hiervon vollständig frei. Externe KI
+ist nicht angebunden (keine Übermittlung).</p>
 
 <h2>9. Ihre Rechte</h2>
 <p>Sie haben das Recht auf Auskunft (Artikel 15), Berichtigung (Artikel 16), Löschung
@@ -2952,6 +3031,42 @@ seiten["demo.html"] = dict(
 {sect('<p>Mehr zu den Funktionen: <a class="link-pfeil" href="funktionen.html">Funktionen im Detail</a> · '
       '<a class="link-pfeil" href="kontakt.html#demo">Vorführung anfragen</a></p>', "")}
 """)
+
+# ── Bestätigungsseite (danke.html) ──────────────────────────────────────────
+# Nicht in sitemap.xml, noindex/follow + no-referrer (kopf_adressen), nicht in Navigation/Footer.
+# Ohne gültige Quittung (< 5 min in sessionStorage) wird neutraler Zustand ohne vorgetäuschte Übermittlung gezeigt.
+seiten["danke.html"] = dict(
+    title="Anfragebestätigung — CENTRIC",
+    desc="Statusseite nach Übermittlung einer Anfrage über das CENTRIC-Kontaktformular.",
+    body=sect('''<div class="danke-karte" data-danke-seite="1">
+<h1 id="danke-titel">Keine aktuelle Anfrage übermittelt.</h1>
+<div id="danke-leer">
+  <p>Diese Seite zeigt die Bestätigung direkt nach dem Absenden unseres Kontaktformulars. Wenn Sie uns ein Anliegen senden möchten, nutzen Sie bitte das Formular.</p>
+  <div class="danke-akt">
+    <a class="btn btn-primary btn-gross" href="kontakt.html">Zum Kontaktformular</a>
+    <a class="link-pfeil" href="funktionen.html">Funktionen entdecken</a>
+    <a class="link-pfeil" href="preise.html">Preise ansehen</a>
+    <a class="link-pfeil" href="index.html">Zur Startseite</a>
+  </div>
+</div>
+<div id="danke-ok" hidden>
+  <p class="lead">Ihre Anfrage ist erfolgreich bei uns eingegangen.</p>
+  <p>Wir prüfen Ihr Anliegen und melden uns schnellstmöglich persönlich bei Ihnen. Ihre Anfrage ist unverbindlich. Es entstehen Ihnen dadurch keine Kosten oder vertraglichen Verpflichtungen.</p>
+  <p data-danke-art="vorfuehrung" hidden>Sie haben eine Produktvorführung angefragt. Wir stimmen einen passenden Termin persönlich mit Ihnen ab.</p>
+  <p data-danke-art="testzugang" hidden>Sie haben einen Testzugang angefragt. Ein Testzugang wird nicht automatisch angelegt; wir prüfen Ihre Anfrage und melden uns zum weiteren Vorgehen.</p>
+  <p data-danke-art="angebot" hidden>Sie haben ein Angebot angefragt. Wir prüfen Ihre Angaben und melden uns persönlich für die weiteren Details.</p>
+  <p data-danke-art="av" hidden>Sie haben AV-Unterlagen angefordert. Wir stellen Ihnen die angeforderten Unterlagen als Entwürfe zur Prüfung zusammen und melden uns bei Ihnen.</p>
+  <p data-danke-art="kontakt" hidden>Sie haben eine allgemeine Kontaktanfrage gesendet. Wir bearbeiten Ihr Anliegen und antworten Ihnen persönlich.</p>
+  <p data-danke-art="support" hidden>Sie haben eine Support-Anfrage gesendet. Wir sehen uns Ihr Anliegen an und melden uns persönlich bei Ihnen.</p>
+  <p class="danke-zustellung" id="danke-zustellung-weitergeleitet" hidden>Zustellhinweis: Ihre Anfrage wurde verschlüsselt über unseren Server an unser Postfach weitergeleitet.</p>
+  <p class="danke-zustellung" id="danke-zustellung-zwischengespeichert" hidden>Zustellhinweis: Da die direkte E-Mail-Weiterleitung derzeit nicht eingerichtet ist, wurde Ihre Anfrage sicher zwischengespeichert (nur für uns lesbar, höchstens 30 Tage).</p>
+  <div class="danke-akt">
+    <a class="btn btn-primary btn-gross" href="funktionen.html">Funktionen entdecken</a>
+    <a class="btn btn-ghost btn-gross" href="preise.html">Preise ansehen</a>
+    <a class="link-pfeil" href="index.html">Zur Startseite</a>
+  </div>
+</div>
+</div>''', "sect-titel"))
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -4578,7 +4693,10 @@ Die Website selbst speichert nichts.</p>
 einem gekürzten Prüfwert umgerechnet, mit dem wir zählen, wie oft von einer Adresse
 gesendet wird. Ein Protokolleintrag ohne Inhalt (Zeitpunkt, Prüfwert, Ergebnis) wird bei
 Bereinigungsläufen entfernt, sobald er älter als 30 Tage ist; diese Läufe finden derzeit
-nicht nach einem festen Zeitplan statt. Es werden keine Cookies gesetzt und keine Dienste Dritter eingebunden.</p>
+nicht nach einem festen Zeitplan statt. Im Rahmen des Kontaktformulars selbst werden keine Cookies
+gesetzt und keine Dienste Dritter eingebunden; eine optionale, derzeit deaktivierte
+Google-Ads-Erfolgsmessung auf der anschließenden Bestätigungsseite erfolgt ausschließlich nach
+gesonderter Einwilligung (siehe Abschnitt 3).</p>
 <p>Rechtsgrundlage ist Artikel 6 Absatz 1 Buchstabe b DSGVO, soweit Ihre Anfrage auf einen
 Vertrag zielt, sonst Artikel 6 Absatz 1 Buchstabe f DSGVO (unser Interesse, Anfragen zu
 beantworten und das Formular vor Missbrauch zu schützen). Die E-Mail mit Ihrer Anfrage
@@ -4613,7 +4731,7 @@ KONTAKT_JS_SERVER = r"""  /* ── Kontaktformular (E-10): prüft hier und am S
     var hinweis = document.getElementById("k-hinweis");
     var knopf = kform.querySelector("button[type=submit]");
     var POST = "info@centric-dienstplanung.de";
-    var marke = null, markeZeit = 0;
+    var marke = null, markeZeit = 0, sendet = false;
     var MINDEST = 3500;
     /* Unter MARKE_HOECHST_MS (server/lib/kontakt.mjs): Eine ältere Marke verwirft der Server still. */
     var HOECHST = 110 * 60 * 1000;
@@ -4705,6 +4823,7 @@ KONTAKT_JS_SERVER = r"""  /* ── Kontaktformular (E-10): prüft hier und am S
 
     kform.addEventListener("submit", function (ev) {
       ev.preventDefault();
+      if (sendet) return;
       var w = werte();
       var e = pruefen(w);
       var erstes = fehlerZeigen(e);
@@ -4716,6 +4835,7 @@ KONTAKT_JS_SERVER = r"""  /* ── Kontaktformular (E-10): prüft hier und am S
       var rumpf = { anliegen: w.anliegen, name: w.name, betrieb: w.betrieb, mail: w.mail, tel: w.tel,
         branche: w.branche, standorte: w.standorte ? +w.standorte : "", termin: w.termin,
         nachricht: w.nachricht, einwilligung: true, website: w.website };
+      sendet = true;
       besetzt(true);
       status("Ihre Anfrage wird gesendet …", false);
       if (Date.now() - markeZeit > HOECHST) marke = null;
@@ -4729,10 +4849,36 @@ KONTAKT_JS_SERVER = r"""  /* ── Kontaktformular (E-10): prüft hier und am S
         return fetch(ziel, { method: "POST", credentials: "omit", cache: "no-store",
           headers: { "content-type": "application/json" }, body: JSON.stringify(rumpf) });
       }).then(function (r) {
-        return r.json().catch(function () { return {}; }).then(function (d) { return { status: r.status, d: d || {} }; });
+        return r.json().catch(function () { return {}; }).then(function (d) { return { resOk: !!r.ok, status: r.status, d: d || {} }; });
       }).then(function (a) {
+        if (a.resOk && a.d.ok === true && typeof a.d.quittung === "string" && a.d.quittung.length >= 16 && /^[A-Za-z0-9._-]{16,128}$/.test(a.d.quittung)) {
+          var zRaw = a.d.zustellung;
+          var zNorm = (zRaw === "gespeichert" || zRaw === "zwischengespeichert" || zRaw === "ablage") ? "zwischengespeichert" : (zRaw === "weitergeleitet" || zRaw === "mail" ? "weitergeleitet" : "zugestellt");
+          var consentAtSubmit = !!(window.CENTRIC_CONSENT && typeof window.CENTRIC_CONSENT.hasAdsConsent === "function" && window.CENTRIC_CONSENT.hasAdsConsent() === true);
+          var gespeichert = false;
+          try {
+            window.sessionStorage.setItem("centric_anfrage_quittung", JSON.stringify({ q: a.d.quittung, a: w.anliegen, z: zNorm, ts: Date.now(), c: false, consentAtSubmit: consentAtSubmit }));
+            gespeichert = true;
+          } catch (err) {
+            gespeichert = false;
+          }
+          if (gespeichert) {
+            window.location.assign("danke.html");
+            return;
+          }
+          sendet = false;
+          besetzt(false);
+          kform.reset();
+          artZeigen();
+          marke = null;
+          markeHolen();
+          status(a.d.hinweis || "Vielen Dank. Ihre Anfrage ist bei uns angekommen.", false);
+          hinweis.focus();
+          return;
+        }
+        sendet = false;
         besetzt(false);
-        if (a.status === 200 && a.d.ok) {
+        if (a.resOk && a.d.ok === true) {
           kform.reset();
           artZeigen();
           marke = null;
@@ -4750,6 +4896,7 @@ KONTAKT_JS_SERVER = r"""  /* ── Kontaktformular (E-10): prüft hier und am S
         if (a.status === 429) { ausweichen(a.d.hinweis || "Bitte versuchen Sie es später erneut."); return; }
         ausweichen(a.d.hinweis || "Ihre Anfrage konnte gerade nicht gesendet werden.");
       }).catch(function () {
+        sendet = false;
         besetzt(false);
         ausweichen("Das Formular ist gerade nicht erreichbar. Bitte versuchen Sie es später erneut.");
       });
@@ -4910,6 +5057,9 @@ def main():
         optik_teile[idx] = t
     schreibe(os.path.join(ASSETS, "optik.js"), "".join(optik_teile) + "\n")
     schreibe(os.path.join(ASSETS, "thema.js"), _kuerze_js_einrueckung(_kompaktiere_js(THEMA_JS)))
+    schreibe(os.path.join(ASSETS, "ads-config.js"), ads_config_js())
+    schreibe(os.path.join(ASSETS, "consent-ads.js"),
+             _kompaktiere_js(open(os.path.join(QUELLE, "quelle", "consent-ads.js"), encoding="utf-8").read()))
 
     for slug, s in seiten.items():
         html = re.sub(r"\n{2,}", "\n", re.sub(r"\n[ \t]+", "\n", layout(slug, s["title"], s["desc"], s["body"])))
@@ -4924,7 +5074,7 @@ def main():
 
     # Sitemap und robots
     urls = "".join(f"  <url><loc>{seiten_adresse(s)}</loc></url>\n"
-                   for s in seiten if s not in ("404.html", "demo.html"))
+                   for s in seiten if s not in ("404.html", "demo.html", "danke.html"))
     schreibe(os.path.join(OUT, "sitemap.xml"),
              '<?xml version="1.0" encoding="UTF-8"?>\n'
              '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
