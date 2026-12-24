@@ -222,6 +222,12 @@ describe("Validierung & Schreibweg (lagerwellenZusammen)", () => {
     expect(r2.code).toBe("WAISEN_VERWEIS");
   });
 
+  it("Negativ: pruefeModul lehnt inaktives Modul mit MODUL_INAKTIV ab", () => {
+    const aus = mandant({ an: false, bereiche: [] });
+    expect(lagerwellenZusammen(aus, { lagerbereiche: BEREICHE }, { orgEdit: true }, { heute: HEUTE, pruefeModul: true, module: [LAGERWELLEN_MODUL_VERTRAG] }).code).toBe("MODUL_INAKTIV");
+    expect(lagerwellenZusammen(mandant({ bereiche: [] }), { lagerbereiche: BEREICHE }, { orgEdit: true }, { heute: HEUTE, module: [] }).code).toBe("MODUL_INAKTIV");
+  });
+
   it("Negativ: ungültige Rampen, Sollwerte, Zeitfenster, doppelte IDs, unbekannte Felder, Prototyp-Schlüssel", () => {
     expect(pruefeLagerbereiche([{ id: "b1", name: "B1", rampen: -1 }])).toMatch(/Rampen/);
     expect(pruefeLagerbereiche([{ id: "b1", name: "B1", rampen: LAGERWELLEN_GRENZEN.rampenMax + 1 }])).toMatch(/Rampen/);
@@ -306,6 +312,47 @@ describe("Befunde & Tageslage (nur vorläufige branche-Hinweise)", () => {
     expect(b.some((x) => x.regelId === "LAGER-QUAL-01" && x.offen === true)).toBe(true);
   });
 
+  it("Abgelaufene und fehlende qualNachweise (ablauf, vorhanden, nurStatus) werden nicht übersteuert", () => {
+    const mOhneKat = mandant({
+      personen: [
+        {
+          id: "p-abg",
+          vorname: "Eva",
+          nachname: "Ablauf",
+          status: "aktiv",
+          qualifikationen: ["flurfoerderzeug"],
+          qualNachweise: [{ qualId: "flurfoerderzeug", ablauf: "2026-12-01" }],
+        },
+      ],
+      plan: { [`p-abg|${HEUTE}`]: { bereich: "wareneingang", welle: "w-frueh" } },
+    });
+    expect(lagerwellenBefunde(mOhneKat, HEUTE, { module: [LAGERWELLEN_MODUL_VERTRAG] })
+      .some((x) => x.regelId === "LAGER-QUAL-01" && /Flurförderzeug/.test(x.text))).toBe(true);
+
+    const mMitKat = {
+      ...mandant({
+        personen: [
+          {
+            id: "p-nur",
+            vorname: "Kai",
+            nachname: "Status",
+            status: "aktiv",
+            qualifikationen: ["flurfoerderzeug"],
+            qualNachweise: [{ qualId: "flurfoerderzeug", vorhanden: false }],
+          },
+        ],
+        plan: { [`p-nur|${HEUTE}`]: { bereich: "wareneingang", welle: "w-frueh" } },
+      }),
+      qualifikationen: [{ id: "flurfoerderzeug", name: "Flurförderzeug", nurStatus: true }],
+    };
+    expect(lagerwellenBefunde(mMitKat, HEUTE, { module: [LAGERWELLEN_MODUL_VERTRAG] })
+      .some((x) => x.regelId === "LAGER-QUAL-01" && /Flurförderzeug/.test(x.text))).toBe(true);
+
+    mMitKat.personen[0].qualNachweise = [{ qualId: "flurfoerderzeug", vorhanden: true }];
+    expect(lagerwellenBefunde(mMitKat, HEUTE, { module: [LAGERWELLEN_MODUL_VERTRAG] })
+      .some((x) => x.regelId === "LAGER-QUAL-01")).toBe(false);
+  });
+
   it("Rampen-Überbelegung (3 parallele Wellen bei 2 Rampen) & Doppelbuchung einer Person (PII-frei)", () => {
     const m = mandant({
       bereiche: [{
@@ -372,8 +419,59 @@ describe("HTTP-Handler (/api/lagerwellen)", () => {
     const getBr = await lagerwellenBehandeln(jsonReq("GET", `/api/lagerwellen?tag=${HEUTE}`), brCtx.deps);
     expect(getBr.status).toBe(200);
     const gBr = await getBr.json();
+    expect(gBr.lagerbereiche).toEqual([]);
     expect(gBr.wellenPlan).toBeUndefined();
     expect(gBr.lage.bereiche[0].wellen[0].istAnzahl).toBe(1);
+  });
+
+  it("P1-2 Rate-Limiting nutzt gültige Arten lesen/schreiben und liefert 429 bei Sperre", async () => {
+    const aufrufe = [];
+    const ctx = makeDeps({ bestand: basisBestand(), sitzung: sLeitung });
+    ctx.deps.bremseFn = async (art, key) => {
+      aufrufe.push([art, key]);
+      return { frei: false, wartet: 30 };
+    };
+    const rGet = await lagerwellenBehandeln(jsonReq("GET", `/api/lagerwellen?tag=${HEUTE}`), ctx.deps);
+    expect(rGet.status).toBe(429);
+    const rPost = await lagerwellenBehandeln(jsonReq("POST", "/api/lagerwellen", { tag: HEUTE, lagerbereiche: BEREICHE }), ctx.deps);
+    expect(rPost.status).toBe(429);
+    expect(aufrufe.map((x) => x[0])).toEqual(["lesen", "schreiben"]);
+    expect(ctx.getWrites()).toBe(0);
+  });
+
+  it("P2-2 & P2-4: HTTP nutzt qualGueltig (abgelaufene qualNachweise) und filtert wellenPlan nach tag", async () => {
+    const andererTag = "2026-12-25";
+    const m = {
+      ...mandant({
+        plan: {
+          [`p1|${HEUTE}`]: { bereich: "wareneingang", welle: "w-frueh" },
+          [`p1|${andererTag}`]: { bereich: "wareneingang", welle: "w-spitze" },
+        },
+        personen: [
+          {
+            id: "p1",
+            vorname: "Anna",
+            nachname: "Stapler",
+            status: "aktiv",
+            qualifikationen: ["flurfoerderzeug"],
+            qualNachweise: [{ qualId: "flurfoerderzeug", ablauf: "2026-12-01" }],
+          },
+        ],
+      }),
+      qualifikationen: [{ id: "flurfoerderzeug", name: "Flurförderzeug", gueltigMonate: 24 }],
+    };
+    const ctx = makeDeps({ bestand: { mandanten: [m] }, sitzung: sLeitung });
+    const res = await lagerwellenBehandeln(jsonReq("GET", `/api/lagerwellen?tag=${HEUTE}`), ctx.deps);
+    expect(res.status).toBe(200);
+    const daten = await res.json();
+    expect(Object.keys(daten.wellenPlan)).toEqual([`p1|${HEUTE}`]);
+    expect(daten.befunde.some((x) => x.regelId === "LAGER-QUAL-01" && /Flurförderzeug/.test(x.text))).toBe(true);
+
+    m.personen[0].qualNachweise = [{ qualId: "flurfoerderzeug", ablauf: "2027-06-30" }];
+    const ctxOk = makeDeps({ bestand: { mandanten: [m] }, sitzung: sLeitung });
+    const resOk = await lagerwellenBehandeln(jsonReq("GET", `/api/lagerwellen?tag=${HEUTE}`), ctxOk.deps);
+    const datenOk = await resOk.json();
+    expect(datenOk.befunde.some((x) => x.regelId === "LAGER-QUAL-01")).toBe(false);
   });
 
   it("Negativ: 401 unauth, 403 falsche Rolle/Demo/Origin/Planer-Bereiche, 404 fremder Mandant/inaktives Modul, 405 Methode", async () => {

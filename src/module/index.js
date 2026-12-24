@@ -44,6 +44,7 @@ import { TourenplanAnsicht } from "./TourenplanAnsicht.jsx";
 import { LagerwellenAnsicht } from "./LagerwellenAnsicht.jsx";
 import { RevierkontrolleAnsicht } from "./RevierkontrolleAnsicht.jsx";
 import { WechselschichtAnsicht } from "./WechselschichtAnsicht.jsx";
+import { sitzungsKopf } from "../speicher.js";
 import { modulStilEinhaengen } from "./stil.js";
 
 /* W7-2: V4-Gestalt der Moduloberflächen (nur Region „Branchenmodule“, nur Tokens), einmal beim Laden. */
@@ -57,6 +58,22 @@ export const EINHAENGEORTE = Object.freeze(["betrieb", "tag", "dienstart"]);
 
 const dienstzeiten = (m) => Object.fromEntries((Array.isArray(m && m.dienstarten) ? m.dienstarten : [])
   .filter((d) => d && d.id && d.start && d.ende).map((d) => [d.id, { start: d.start, ende: d.ende }]));
+
+async function reviereSpeichern(reviere, tag) {
+  if (typeof fetch !== "function") {
+    throw new Error("Speicherweg ist derzeit nicht verfügbar.");
+  }
+  const res = await fetch("/api/revierkontrolle", {
+    method: "POST",
+    headers: sitzungsKopf(),
+    body: JSON.stringify({ reviere, tag }),
+  });
+  const daten = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error((daten && typeof daten.fehler === "string" && daten.fehler) || "Das Revier konnte nicht gespeichert werden.");
+  }
+  return daten;
+}
 
 /** @type {readonly ModulOberflaeche[]} */
 export const MODUL_OBERFLAECHEN = Object.freeze([
@@ -132,12 +149,17 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
       darfPlan: typeof k.darf === "function" && (k.darf("org.edit") || k.darf("plan.edit.all")),
     }) },
   { modul: "revierkontrolle", ort: "tag", titel: "Revierkontrolle & Werkschutz",
-    ansicht: (k) => h(RevierkontrolleAnsicht, {
-      m: k.m,
-      datum: k.datum,
-      kannSchreiben: typeof k.darf === "function" && (k.darf("org.edit") || k.darf("plan.edit.all")),
-      zugriff: typeof k.darf === "function" && (k.darf("org.edit") || k.darf("plan.edit.all")) ? "voll" : "eigen",
-    }) },
+    ansicht: (k) => {
+      const darfOrgEdit = typeof k.darf === "function" && k.darf("org.edit");
+      return h(RevierkontrolleAnsicht, {
+        m: k.m,
+        datum: k.datum,
+        module: BRANCHENMODULE,
+        kannSchreiben: darfOrgEdit,
+        aufSpeichern: darfOrgEdit ? (reviere) => reviereSpeichern(reviere, k.datum) : null,
+        zugriff: typeof k.darf === "function" && (darfOrgEdit || k.darf("plan.edit.all")) ? "voll" : "eigen",
+      });
+    } },
   { modul: "wechselschicht", ort: "tag", titel: "Komplexe Wechselschichtmodelle",
     ansicht: (k) => h(WechselschichtAnsicht, {
       m: k.m,

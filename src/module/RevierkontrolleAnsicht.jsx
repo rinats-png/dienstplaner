@@ -295,6 +295,7 @@ export function RevierkontrolleAnsicht({
               <label htmlFor={`${formId}-id`}>Revier-Kennung</label>
               <input
                 id={`${formId}-id`}
+                aria-label="Revier-Kennung"
                 type="text"
                 required
                 maxLength={REVIERKONTROLLE_GRENZEN.idMax}
@@ -307,6 +308,7 @@ export function RevierkontrolleAnsicht({
               <label htmlFor={`${formId}-bez`}>Werk-/Tor-Bezeichnung</label>
               <input
                 id={`${formId}-bez`}
+                aria-label="Werk-/Tor-Bezeichnung"
                 type="text"
                 required
                 maxLength={REVIERKONTROLLE_GRENZEN.textMax}
@@ -319,6 +321,7 @@ export function RevierkontrolleAnsicht({
               <label htmlFor={`${formId}-iv`}>Kontrollintervall (15–1440 Min.)</label>
               <input
                 id={`${formId}-iv`}
+                aria-label="Kontrollintervall (15–1440 Min.)"
                 type="number"
                 required
                 min={REVIERKONTROLLE_GRENZEN.intervallMin}
@@ -333,6 +336,7 @@ export function RevierkontrolleAnsicht({
               <label htmlFor={`${formId}-soll`}>Sollbesetzung (mind. 1)</label>
               <input
                 id={`${formId}-soll`}
+                aria-label="Sollbesetzung (mind. 1)"
                 type="number"
                 required
                 min={REVIERKONTROLLE_GRENZEN.sollMin}
@@ -352,6 +356,7 @@ export function RevierkontrolleAnsicht({
                 <label htmlFor={`${formId}-kpid`}>Kontrollpunkt-Kennung</label>
                 <input
                   id={`${formId}-kpid`}
+                  aria-label="Kontrollpunkt-Kennung"
                   type="text"
                   maxLength={REVIERKONTROLLE_GRENZEN.idMax}
                   value={kpId}
@@ -363,6 +368,7 @@ export function RevierkontrolleAnsicht({
                 <label htmlFor={`${formId}-kpbez`}>Bezeichnung</label>
                 <input
                   id={`${formId}-kpbez`}
+                  aria-label="Bezeichnung"
                   type="text"
                   maxLength={REVIERKONTROLLE_GRENZEN.textMax}
                   value={kpBezeichnung}

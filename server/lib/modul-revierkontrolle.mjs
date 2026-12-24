@@ -615,7 +615,7 @@ const regelMap = new Map(REVIERKONTROLLE_REGELN.map((r) => [r.id, r]));
  * @returns {import("./branchenkatalog.mjs").BranchenBefund[]}
  */
 export function revierkontrolleBefunde(m, tag, opt = {}) {
-  const module = Array.isArray(opt.module) ? opt.module : REVIERKONTROLLE_MODULE_LISTE;
+  const module = Array.isArray(opt.module) ? opt.module : /** @type {readonly import("./branchenmodule.mjs").BranchenModul[]} */ (/** @type {unknown} */ (REVIERKONTROLLE_MODULE_LISTE));
   if (!istObjekt(m) || !echterTag(tag) || !modulAktiv(m, REVIERKONTROLLE_ID, module, undefined, opt.stichtag) || !revierkontrolleAktiv(m, module, opt.stichtag)) return [];
 
   const qualPruefen = typeof opt.qualGueltig === "function" ? opt.qualGueltig : standardQualGueltig;

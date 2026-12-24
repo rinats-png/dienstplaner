@@ -61,10 +61,39 @@ function pdfSeitenOk(aufgeloest, seitenMax) {
 
   for (let i = 0; i < len; i += 1) {
     const ch = aufgeloest.charCodeAt(i);
+    // PDF-Kommentar (% bis Zeilenende) ueberspringen, damit ">>" keinen Stack-Rahmen schliesst (O(n))
+    if (ch === 0x25) {
+      while (i + 1 < len) {
+        const next = aufgeloest.charCodeAt(i + 1);
+        i += 1;
+        if (next === 0x0a || next === 0x0d) break;
+      }
+      continue;
+    }
+    // PDF-Literal-String (...) inkl. Escapes und verschachtelter Klammern ueberspringen (O(n))
+    if (ch === 0x28) {
+      let tiefe = 1;
+      while (i + 1 < len && tiefe > 0) {
+        i += 1;
+        const c2 = aufgeloest.charCodeAt(i);
+        if (c2 === 0x5c) { i += 1; continue; }
+        if (c2 === 0x28) tiefe += 1;
+        else if (c2 === 0x29) tiefe -= 1;
+      }
+      continue;
+    }
     if (ch === 0x3c && i + 1 < len && aufgeloest.charCodeAt(i + 1) === 0x3c) {
       if (stapel.length >= PDF_DICT_TIEFE_MAX) return false;
       stapel.push({ start: i, istPages: false, countUngueltig: false });
       i += 1;
+      continue;
+    }
+    // Einfachen PDF-Hex-String <...> (kein <<) ueberspringen (O(n))
+    if (ch === 0x3c) {
+      while (i + 1 < len) {
+        i += 1;
+        if (aufgeloest.charCodeAt(i) === 0x3e) break;
+      }
       continue;
     }
     if (ch === 0x3e && i + 1 < len && aufgeloest.charCodeAt(i + 1) === 0x3e) {

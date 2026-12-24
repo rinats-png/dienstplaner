@@ -146,7 +146,21 @@ describe("Fachlogik positiv & negativ", () => {
       },
     });
     expect(wechselschichtZusammen(mandantAktiv(), m, { rolle: "leitung" })).toEqual({ ok: true });
-    expect(wechselschichtZusammen(mandantAktiv(), m, { rolle: "planer" })).toEqual({ ok: true });
+    expect(wechselschichtZusammen(mandantAktiv(), m, { rolle: "kunde" })).toEqual({ ok: true });
+    expect(wechselschichtZusammen(mandantAktiv(), m, { rolle: "planer" })).toMatchObject({
+      ok: false, status: 403, code: "KEINE_BERECHTIGUNG",
+    });
+    expect(wechselschichtZusammen(mandantAktiv(), m, { rolle: "leitung", darfOrgEdit: false, darfPlanEditAll: true })).toMatchObject({
+      ok: false, status: 403, code: "KEINE_BERECHTIGUNG",
+    });
+    expect(wechselschichtZusammen(mandantAktiv(), m, { demo: false, schreiben: true })).toMatchObject({
+      ok: false, status: 403, code: "KEINE_BERECHTIGUNG",
+    });
+    const mitGruppen = mandantAktiv({ wechselgruppen: m.wechselgruppen });
+    expect(wechselschichtZusammen(mitGruppen, { ...mitGruppen, wechselPlan: m.wechselPlan }, { rolle: "planer" })).toEqual({ ok: true });
+    expect(wechselschichtZusammen(mitGruppen, { ...mitGruppen, wechselPlan: m.wechselPlan }, {
+      rolle: "planer", darfOrgEdit: false, darfPlanEditAll: true,
+    })).toEqual({ ok: true });
   });
 
   it("Vorwärtsrotation mit ausreichender Besetzung erzeugt keinen Befund", () => {
@@ -304,6 +318,14 @@ describe("Fachlogik positiv & negativ", () => {
     for (const verboten of [{ rolle: "mitarbeiter" }, { rolle: "betriebsrat" }, { rolle: "subplaner" }, { rolle: "leitung", demo: true }]) {
       expect(wechselschichtZusammen(mandantAktiv(), mandantAktiv(), verboten)).toMatchObject({ ok: false, status: 403 });
     }
+
+    const inaktiv = mandantAktiv({ einstellungen: { branchenmodule: { wechselschicht: { an: false } } } });
+    expect(wechselschichtZusammen(inaktiv, inaktiv, { rolle: "leitung" }, { module: REGISTRY })).toMatchObject({
+      ok: false, status: 404, code: "MODUL_INAKTIV",
+    });
+    expect(wechselschichtZusammen(inaktiv, inaktiv, { rolle: "leitung" }, { pruefeModul: true })).toMatchObject({
+      ok: false, status: 404, code: "MODUL_INAKTIV",
+    });
   });
 
   it("Art.-16-Wertschema positiv und negativ", () => {
@@ -458,9 +480,57 @@ describe("HTTP GET & POST /api/wechselschicht", () => {
 
     const getBr = await anfrage(modul.wechselschichtBehandeln, `${PFAD}?tag=${STICHTAG}`, { token: T.br });
     expect(getBr.status).toBe(200);
+    expect(getBr.json.wechselgruppen).toEqual([]);
     expect(getBr.json.wechselPlan).toEqual({});
     expect(getBr.json.zuordnungenAnzahl).toBe(2);
     expect(getBr.text).not.toMatch(/ma1|ma2|Emil|Frieda/);
+
+    /* P1-1: planer darf wechselgruppen nicht ändern (403), wohl aber wechselPlan (200). */
+    const plGruppen = await anfrage(modul.wechselschichtBehandeln, PFAD, {
+      methode: "POST",
+      token: T.pl,
+      rumpf: { tag: STICHTAG, wechselgruppen: [gruppe4()] },
+    });
+    expect(plGruppen.status).toBe(403);
+    const plPlan = await anfrage(modul.wechselschichtBehandeln, PFAD, {
+      methode: "POST",
+      token: T.pl,
+      rumpf: {
+        tag: STICHTAG,
+        wechselPlan: { ...payload.wechselPlan, [`ma1|${STICHTAG}`]: { gruppe: "grp-a", phase: 1 } },
+      },
+    });
+    expect(plPlan.status, plPlan.text).toBe(200);
+
+    /* P1-3: String-Stand aus GET/POST wird für optimistisches Locking akzeptiert und bei Abweichung mit 409 abgewiesen. */
+    const altStand = String(get.json.stand);
+    const aktuellerStand = String(plPlan.json.stand);
+    expect(typeof get.json.stand).toBe("string");
+    expect(typeof plPlan.json.stand).toBe("string");
+    expect(altStand).not.toBe(aktuellerStand);
+
+    const konfliktString = await anfrage(modul.wechselschichtBehandeln, PFAD, {
+      methode: "POST",
+      token: T.lt,
+      rumpf: { ...payload, erwarteterStand: altStand },
+    });
+    expect(konfliktString.status).toBe(409);
+
+    const okString = await anfrage(modul.wechselschichtBehandeln, PFAD, {
+      methode: "POST",
+      token: T.lt,
+      rumpf: { ...payload, erwarteterStand: aktuellerStand },
+    });
+    expect(okString.status, okString.text).toBe(200);
+
+    for (const badStand of ["abc", "", -1, 1.5]) {
+      const rBad = await anfrage(modul.wechselschichtBehandeln, PFAD, {
+        methode: "POST",
+        token: T.lt,
+        rumpf: { ...payload, erwarteterStand: badStand },
+      });
+      expect(rBad.status, String(badStand)).toBe(422);
+    }
 
     /* Konfliktprüfung bei veraltetem Stand */
     const konflikt = await anfrage(modul.wechselschichtBehandeln, PFAD, {
@@ -487,6 +557,7 @@ describe("HTTP GET & POST /api/wechselschicht", () => {
     expect((await anfrage(modul.wechselschichtBehandeln, PFAD, { token: T.nopkg })).status).toBe(404);
     expect((await anfrage(modul.wechselschichtBehandeln, `${PFAD}?mandantId=m-ws-1`, { token: T.fremd })).status).toBe(404);
     expect((await anfrage(modul.wechselschichtBehandeln, PFAD, { methode: "POST", token: T.fremd, rumpf: { mandantId: "m-ws-1", wechselgruppen: [] } })).status).toBe(404);
+    expect((await anfrage(modul.wechselschichtBehandeln, PFAD, { methode: "POST", token: T.lt, rumpf: { mandantId: "m-ws-1", wechselgruppen: [] } })).status).toBe(404);
 
     const put = await anfrage(modul.wechselschichtBehandeln, PFAD, { methode: "PUT", token: T.lt, rumpf: {} });
     expect(put.status).toBe(405);

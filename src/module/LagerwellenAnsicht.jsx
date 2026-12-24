@@ -175,22 +175,32 @@ export function LagerwellenAnsicht({
       setMeldung({ art: "fehler", text: "Bitte alle Pflichtfelder für Lagerbereich und Verladewelle gültig ausfüllen." });
       return;
     }
+    const neueWelle = {
+      id: wid,
+      name: wName,
+      von,
+      bis,
+      soll: sollZahl,
+      qualifikationen: gewaehlteNachweise,
+      spitzenlast,
+    };
+    const altBereich = bereicheRoh.find((b) => b && b.id === bid) || null;
+    const altWellen = altBereich && Array.isArray(altBereich.wellen) ? altBereich.wellen : [];
+    const welleIdx = altWellen.findIndex((w) => w && w.id === wid);
+    const nextWellen = welleIdx >= 0
+      ? altWellen.map((w, i) => (i === welleIdx ? neueWelle : w))
+      : [...altWellen, neueWelle];
     const neuBereich = {
       id: bid,
       name: bName,
       rampen: rampenZahl,
       nachweise: gewaehlteNachweise,
-      wellen: [{
-        id: wid,
-        name: wName,
-        von,
-        bis,
-        soll: sollZahl,
-        qualifikationen: gewaehlteNachweise,
-        spitzenlast,
-      }],
+      wellen: nextWellen,
     };
-    const nextBereiche = [...bereicheRoh.filter((b) => !b || b.id !== bid), neuBereich];
+    const bereichIdx = bereicheRoh.findIndex((b) => b && b.id === bid);
+    const nextBereiche = bereichIdx >= 0
+      ? bereicheRoh.map((b, i) => (i === bereichIdx ? neuBereich : b))
+      : [...bereicheRoh, neuBereich];
     await speichern({ lagerbereiche: nextBereiche }, "Lagerbereich und Verladewelle gespeichert.");
   }
 

@@ -559,6 +559,16 @@ const NACHTRAG_KONSOLE_1213 = [
 
 /* WP-19.R (13.12.2026): Branchenempfehlung Rettungsdienst wie der Server (branchen.mjs: Paket „pflege“); nur eine Zeichenkette. */
 const NACHTRAG_RETTUNG = { datei: "src/ansichten/pakete.jsx", stellen: [['rettung: ["pflege"],', 'rettung: ["klinik"],']] };
+/* BE-12 (24.12.2026): Branchenempfehlung für die 4 neuen aktiven Z3-Pakete (logistik, ambulante_pflege, werk_objektschutz, komplexe_wechselschicht); kein Stil, kein Radius, keine Farbe. */
+const NACHTRAG_BE12_PAKETE = {
+  datei: "src/ansichten/pakete.jsx",
+  stellen: [[
+    '  produktion: ["industrie"], logistik: ["logistik"], rettung: ["pflege"],\n'
+    + '  ambulante_pflege: ["ambulante_pflege"], werk_objektschutz: ["werk_objektschutz"],\n'
+    + '  komplexe_wechselschicht: ["komplexe_wechselschicht"],\n',
+    '  produktion: ["industrie"], logistik: ["industrie"], rettung: ["pflege"],\n',
+  ]],
+};
 
 /* W37-INKLUSIV-GUARD-UND-PAKETE-NETTO (19.12.2026): tarifangepasster monatlicher Paketaufpreis (inkl.
    Enterprise-Freiplatzabzug) und konkreter Inklusivpaket-Hinweis in pakete.jsx. Nur Logik und Text, kein Stil,
@@ -1229,7 +1239,7 @@ function rueckgerechnet(datei) {
     for (const [neu, alt] of NACHTRAG_W33_PAKETE.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [NACHTRAG_S24_28_ANLEGEN, ...NACHTRAG_P0_ABRECHNUNG, ...NACHTRAG_W69_AUDIT, ...NACHTRAG_W40_WCAG, NACHTRAG_W36_ANLEGEN, NACHTRAG_W66_MANDANTENRECHNER, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_FB615_RECHNUNGEN, NACHTRAG_W65_RECHNUNGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_W44_PERSONEN, NACHTRAG_W45_DETAIL_PERSONEN, NACHTRAG_RETTUNG]) if (datei === n.datei)
+  for (const n of [NACHTRAG_S24_28_ANLEGEN, ...NACHTRAG_P0_ABRECHNUNG, ...NACHTRAG_W69_AUDIT, ...NACHTRAG_W40_WCAG, NACHTRAG_W36_ANLEGEN, NACHTRAG_W66_MANDANTENRECHNER, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_FB615_RECHNUNGEN, NACHTRAG_W65_RECHNUNGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_W44_PERSONEN, NACHTRAG_W45_DETAIL_PERSONEN, NACHTRAG_BE12_PAKETE, NACHTRAG_RETTUNG]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };

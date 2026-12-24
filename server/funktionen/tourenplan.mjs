@@ -140,7 +140,7 @@ export default async function tourenplanBehandeln(req) {
     if (!bz.frei) return zuVielAntwort(bz.wartet);
 
     const roh = await req.text();
-    if (roh.length > RUMPF_MAX) {
+    if (Buffer.byteLength(roh, "utf8") > RUMPF_MAX) {
       return antwort({ fehler: "Anfrage zu groß.", code: "TOUREN_ZU_GROSS" }, 413);
     }
     /** @type {any} */

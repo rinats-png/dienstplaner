@@ -192,12 +192,14 @@ export function TourenplanAnsicht({
         const daten = await res.json().catch(() => ({}));
         if (!res.ok) {
           setFehler(daten.fehler || "Speichern fehlgeschlagen.");
-          return;
+          return false;
         }
       }
       setStatus(erfolgsText);
+      return true;
     } catch {
       setFehler("Verbindung fehlgeschlagen. Bitte noch einmal versuchen.");
+      return false;
     } finally {
       setLaedt(false);
     }
@@ -224,8 +226,8 @@ export function TourenplanAnsicht({
       setStatus("");
       return;
     }
-    await speichere({ touren: neuListe }, "Tour gespeichert.", onSpeichernTouren, neuListe);
-    setTourForm(LEERES_TOUR_FORM);
+    const ok = await speichere({ touren: neuListe }, "Tour gespeichert.", onSpeichernTouren, neuListe);
+    if (ok) setTourForm(LEERES_TOUR_FORM);
   };
 
   const planAbsenden = async (e) => {
@@ -244,8 +246,8 @@ export function TourenplanAnsicht({
       setStatus("");
       return;
     }
-    await speichere({ tourenPlan: neuPlan }, "Einteilung gespeichert.", onSpeichernPlan, neuPlan);
-    setPlanForm(LEERES_PLAN_FORM);
+    const ok = await speichere({ tourenPlan: neuPlan }, "Einteilung gespeichert.", onSpeichernPlan, neuPlan);
+    if (ok) setPlanForm(LEERES_PLAN_FORM);
   };
 
   return (
@@ -265,7 +267,7 @@ export function TourenplanAnsicht({
                 <p style={{ margin: 0 }}>
                   Im Tourenplan werden ausschließlich Touren, Versorgungsgebiete, Zeitfenster,
                   Fahrzeitpuffer, Sollbesetzung und Pflichtqualifikationen gespeichert — keine
-                  Patientennamen, Adressen oder Diagnosen. Alle Befunde sind vorläufige Hinweise
+                  Patientennamen, Adressen oder medizinische Angaben. Alle Befunde sind vorläufige Hinweise
                   und sperren nie.
                 </p>
               </div>
@@ -342,6 +344,7 @@ export function TourenplanAnsicht({
                 <label htmlFor={`tour-id-${uid}`}>Tour-ID</label>
                 <input
                   id={`tour-id-${uid}`}
+                  aria-label="Tour-ID"
                   type="text"
                   required
                   maxLength={TOUREN_GRENZEN.idMax}
@@ -355,6 +358,7 @@ export function TourenplanAnsicht({
                 <label htmlFor={`tour-name-${uid}`}>Name</label>
                 <input
                   id={`tour-name-${uid}`}
+                  aria-label="Name"
                   type="text"
                   required
                   maxLength={TOUREN_GRENZEN.textMax}
@@ -367,6 +371,7 @@ export function TourenplanAnsicht({
                 <label htmlFor={`tour-gebiet-${uid}`}>Versorgungsgebiet</label>
                 <input
                   id={`tour-gebiet-${uid}`}
+                  aria-label="Versorgungsgebiet"
                   type="text"
                   required
                   maxLength={TOUREN_GRENZEN.textMax}
@@ -379,6 +384,7 @@ export function TourenplanAnsicht({
                 <label htmlFor={`tour-von-${uid}`}>Beginn (HH:MM)</label>
                 <input
                   id={`tour-von-${uid}`}
+                  aria-label="Beginn (HH:MM)"
                   type="time"
                   required
                   value={tourForm.von}
@@ -390,6 +396,7 @@ export function TourenplanAnsicht({
                 <label htmlFor={`tour-bis-${uid}`}>Ende (HH:MM)</label>
                 <input
                   id={`tour-bis-${uid}`}
+                  aria-label="Ende (HH:MM)"
                   type="time"
                   required
                   value={tourForm.bis}
@@ -401,6 +408,7 @@ export function TourenplanAnsicht({
                 <label htmlFor={`tour-puffer-${uid}`}>Fahrzeitpuffer (Min., 0–{TOUREN_GRENZEN.pufferMax})</label>
                 <input
                   id={`tour-puffer-${uid}`}
+                  aria-label={`Fahrzeitpuffer (Min., 0–${TOUREN_GRENZEN.pufferMax})`}
                   type="number"
                   min={0}
                   max={TOUREN_GRENZEN.pufferMax}
@@ -415,6 +423,7 @@ export function TourenplanAnsicht({
                 <label htmlFor={`tour-soll-${uid}`}>Sollbesetzung (min. 1)</label>
                 <input
                   id={`tour-soll-${uid}`}
+                  aria-label="Sollbesetzung (min. 1)"
                   type="number"
                   min={1}
                   max={TOUREN_GRENZEN.sollMax}
@@ -429,6 +438,7 @@ export function TourenplanAnsicht({
                 <label htmlFor={`tour-qual-${uid}`}>Pflichtqualifikationen (Komma-getrennt)</label>
                 <input
                   id={`tour-qual-${uid}`}
+                  aria-label="Pflichtqualifikationen (Komma-getrennt)"
                   type="text"
                   value={tourForm.pflichtqualifikationen}
                   onChange={(e) => setTourForm({ ...tourForm, pflichtqualifikationen: e.target.value })}
@@ -453,6 +463,7 @@ export function TourenplanAnsicht({
                 <label htmlFor={`plan-person-${uid}`}>Person-ID</label>
                 <input
                   id={`plan-person-${uid}`}
+                  aria-label="Person-ID"
                   type="text"
                   required
                   maxLength={TOUREN_GRENZEN.idMax}
@@ -465,6 +476,7 @@ export function TourenplanAnsicht({
                 <label htmlFor={`plan-tour-${uid}`}>Tour</label>
                 <select
                   id={`plan-tour-${uid}`}
+                  aria-label="Tour"
                   required
                   value={planForm.tour}
                   onChange={(e) => setPlanForm({ ...planForm, tour: e.target.value })}
@@ -480,6 +492,7 @@ export function TourenplanAnsicht({
                 <label htmlFor={`plan-von-${uid}`}>Abschnitt von (optional, HH:MM)</label>
                 <input
                   id={`plan-von-${uid}`}
+                  aria-label="Abschnitt von (optional, HH:MM)"
                   type="time"
                   value={planForm.abschnittVon}
                   onChange={(e) => setPlanForm({ ...planForm, abschnittVon: e.target.value })}
@@ -490,6 +503,7 @@ export function TourenplanAnsicht({
                 <label htmlFor={`plan-bis-${uid}`}>Abschnitt bis (optional, HH:MM)</label>
                 <input
                   id={`plan-bis-${uid}`}
+                  aria-label="Abschnitt bis (optional, HH:MM)"
                   type="time"
                   value={planForm.abschnittBis}
                   onChange={(e) => setPlanForm({ ...planForm, abschnittBis: e.target.value })}

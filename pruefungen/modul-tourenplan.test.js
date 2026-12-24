@@ -408,6 +408,14 @@ describe("HTTP-Handler GET & POST /api/tourenplan", () => {
     expect(pWaise.json.code).toBe("TOUREN_WAISE");
 
     expect((await anfrage(handler, "/api/tourenplan?tag=2026-02-30", { token: T.lt })).status).toBe(422);
+
+    const pUtf8Gross = await anfrage(handler, "/api/tourenplan", {
+      methode: "POST",
+      token: T.lt,
+      rumpf: { tag: TAG, touren: [{ ...TOUREN[0], name: "ä".repeat(70_000) }] },
+    });
+    expect(pUtf8Gross.status).toBe(413);
+    expect(pUtf8Gross.json.code).toBe("TOUREN_ZU_GROSS");
   });
 });
 

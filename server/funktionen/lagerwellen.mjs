@@ -23,6 +23,7 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { betriebstag, kalendertagEcht } from "../lib/betriebszeit.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { qualGueltig } from "../lib/fachpruefung.mjs";
 import { lagerwellenAktiv, lagerwellenLage, lagerwellenZusammen } from "../lib/modul-lagerwellen.mjs";
 
 const PFAD = "/api/lagerwellen";
@@ -31,6 +32,17 @@ const LESE_ROLLEN = new Set(["leitung", "planer", "betriebsrat", "kunde"]);
 const ERLAUBTE_TOP_FELDER = new Set(["mandantId", "tag", "lagerbereiche", "wellenPlan"]);
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
 const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+
+const tagEintraegeVon = (plan, tag) => {
+  /** @type {Record<string, any>} */
+  const out = {};
+  if (!plan || typeof plan !== "object" || Array.isArray(plan)) return out;
+  const suffix = `|${tag}`;
+  for (const [k, v] of Object.entries(plan)) {
+    if (k.endsWith(suffix)) out[k] = v;
+  }
+  return out;
+};
 
 const antwort = (daten, status = 200, extraKopf = {}) => new Response(JSON.stringify(daten), {
   status,
@@ -137,6 +149,8 @@ export async function lagerwellenBehandeln(req, deps = {}) {
     if (!mandant) return antwort({ fehler: "Nicht gefunden." }, 404);
 
     if (req.method === "GET") {
+      const bz = await bremseFn("lesen", kennungPerson(s));
+      if (bz && bz.frei === false) return zuVielAntwort(bz.wartet);
       const fremdMandant = url.searchParams.get("mandantId");
       if (fremdMandant !== null && fremdMandant !== "" && fremdMandant !== mandant.id) {
         return antwort({ fehler: "Nicht gefunden." }, 404);
@@ -149,9 +163,10 @@ export async function lagerwellenBehandeln(req, deps = {}) {
       if (!kalendertagEcht(tag)) {
         return antwort({ fehler: "Ungültiger Tag (JJJJ-MM-TT).", code: "DATUM_UNGUELTIG" }, 422);
       }
+      const istBetriebsrat = rolleWirksam === "betriebsrat";
       const darfBereiche = darf(rolleWirksam, "org.edit");
       const darfPlan = darfBereiche || darf(rolleWirksam, "plan.edit.all");
-      const lage = lagerwellenLage(mandant, tag, { heute, module: deps.module });
+      const lage = lagerwellenLage(mandant, tag, { heute, module: deps.module, qualGueltig });
       return antwort({
         ok: true,
         modul: "lagerwellen",
@@ -159,8 +174,8 @@ export async function lagerwellenBehandeln(req, deps = {}) {
         tag,
         darfBereiche,
         darfPlan,
-        lagerbereiche: Array.isArray(mandant.lagerbereiche) ? mandant.lagerbereiche : [],
-        ...(darfPlan ? { wellenPlan: mandant.wellenPlan && typeof mandant.wellenPlan === "object" ? mandant.wellenPlan : {} } : {}),
+        lagerbereiche: istBetriebsrat ? [] : (Array.isArray(mandant.lagerbereiche) ? mandant.lagerbereiche : []),
+        ...(darfPlan ? { wellenPlan: tagEintraegeVon(mandant.wellenPlan, tag) } : {}),
         lage,
         befunde: lage.befunde,
       });
@@ -173,7 +188,7 @@ export async function lagerwellenBehandeln(req, deps = {}) {
       return antwort({ fehler: "Keine Berechtigung." }, 403);
     }
 
-    const bz = await bremseFn("lagerwellen", kennungPerson(s));
+    const bz = await bremseFn("schreiben", kennungPerson(s));
     if (bz && bz.frei === false) return zuVielAntwort(bz.wartet);
 
     const eingabe = await leseJson(req);
@@ -220,9 +235,14 @@ export async function lagerwellenBehandeln(req, deps = {}) {
       if (Object.prototype.hasOwnProperty.call(body, "lagerbereiche")) delta.lagerbereiche = body.lagerbereiche;
       if (Object.prototype.hasOwnProperty.call(body, "wellenPlan")) delta.wellenPlan = body.wellenPlan;
 
-      const erg = lagerwellenZusammen(mG, delta, { orgEdit: orgEditG, planEdit: planEditG }, { waisen: true, heute });
+      const erg = lagerwellenZusammen(
+        mG,
+        delta,
+        { orgEdit: orgEditG, planEdit: planEditG },
+        { waisen: true, heute, pruefeModul: true, module: deps.module },
+      );
       if (erg.grund) {
-        const status = erg.code === "BERECHTIGUNG_FEHLT" ? 403 : 422;
+        const status = erg.code === "BERECHTIGUNG_FEHLT" ? 403 : erg.code === "MODUL_INAKTIV" ? 404 : 422;
         return antwort({ ok: false, fehler: erg.grund, code: erg.code }, status);
       }
 
@@ -242,7 +262,7 @@ export async function lagerwellenBehandeln(req, deps = {}) {
       const planAnzahl = ziel.wellenPlan && typeof ziel.wellenPlan === "object" ? Object.keys(ziel.wellenPlan).length : 0;
       await auditFn("schreiben", kennungPerson(s), "lagerwellen", `bereiche=${bereicheAnzahl},plan=${planAnzahl}`).catch(() => {});
 
-      const lage = lagerwellenLage(ziel, tag, { heute, module: deps.module });
+      const lage = lagerwellenLage(ziel, tag, { heute, module: deps.module, qualGueltig });
       return antwort({
         ok: true,
         modul: "lagerwellen",
@@ -251,7 +271,7 @@ export async function lagerwellenBehandeln(req, deps = {}) {
         darfBereiche: orgEditG,
         darfPlan: planEditG,
         lagerbereiche: Array.isArray(ziel.lagerbereiche) ? ziel.lagerbereiche : [],
-        wellenPlan: ziel.wellenPlan && typeof ziel.wellenPlan === "object" ? ziel.wellenPlan : {},
+        wellenPlan: tagEintraegeVon(ziel.wellenPlan, tag),
         lage,
         befunde: lage.befunde,
       });
@@ -266,7 +286,7 @@ export async function lagerwellenBehandeln(req, deps = {}) {
 }
 
 export const config = {
-  path: [PFAD],
+  path: ["/api/lagerwellen"],
   rumpfMax: RUMPF_MAX,
   lesegrenze: true,
 };

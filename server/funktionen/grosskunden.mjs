@@ -1318,7 +1318,7 @@ export function angebotRechnen(konfiguration, preislisteItems = [], opts = {}) {
       doppelberechnungSchutz,
       ...(geplantePakete.length ? {
         geplantePakete,
-        geplantePaketeHinweis: `Unverbindlicher Ausblick (${geplantePakete.map((pid) => `${pid}: ${paketZustand(pid) === 3 ? "Z3 · technisch verfügbar" : `Z${paketZustand(pid)} · in Vorbereitung`}`).join(", ")}; noch nicht buchbar): ${geplantePakete.join(", ")}. Diese Pakete werden bei der Vertragsübernahme nicht als aktive Pakete freigeschaltet.`,
+        geplantePaketeHinweis: `Unverbindlicher Ausblick (${geplantePakete.map((pid) => `${pid}: ${paketZustand(pid) === 3 ? "Z3 · technisch verfügbar" : `Z${paketZustand(pid)} · in Vorbereitung`}`).join(", ")}; noch nicht buchbar). Diese Pakete werden bei der Vertragsübernahme nicht als aktive Pakete freigeschaltet.`,
       } : {}),
       standardZwischensumme: standard.zwischensumme,
       sonderSumme,
@@ -2417,7 +2417,7 @@ export async function grosskundenBehandeln(req, deps = {}) {
           {
             ok: false,
             code: "GEPLANTE_PAKETE_NICHT_BUCHBAR",
-            fehler: `Folgende Branchenpakete sind noch in Vorbereitung (Z1) und dürfen nicht als aktive Pakete übernommen werden: ${geplanteVor.join(", ")}.`,
+            fehler: `Folgende Branchenpakete sind noch nicht buchbar (${[...new Set(geplanteVor.map((pid) => `Z${paketZustand(pid)}`))].join("/")}) und dürfen nicht als aktive Pakete übernommen werden: ${geplanteVor.join(", ")}.`,
             geplantePakete: geplanteVor,
           },
           409
@@ -2456,7 +2456,7 @@ export async function grosskundenBehandeln(req, deps = {}) {
             {
               ok: false,
               code: "GEPLANTE_PAKETE_NICHT_BUCHBAR",
-              fehler: `Folgende Branchenpakete sind noch in Vorbereitung (Z1) und dürfen nicht als aktive Pakete übernommen werden: ${geplanteInnen.join(", ")}.`,
+              fehler: `Folgende Branchenpakete sind noch nicht buchbar (${[...new Set(geplanteInnen.map((pid) => `Z${paketZustand(pid)}`))].join("/")}) und dürfen nicht als aktive Pakete übernommen werden: ${geplanteInnen.join(", ")}.`,
               geplantePakete: geplanteInnen,
             },
             409

@@ -73,7 +73,7 @@ export function paketZustandText(zustand, { an = false, pilot = false } = {}) {
 /** Preisangabe unter Zustand 5 (E-6: fehlende Preise blockieren nicht, sie stehen sichtbar als nicht festgelegt). */
 export const PREIS_NICHT_FESTGELEGT = "Preis nicht festgelegt";
 
-/** Kanonische Alias-Auflösung für 2027-Paketnamen (nur für bereits freigegebene Pakete; ambulante_pflege bleibt geplant). */
+/** Kanonische Alias-Auflösung für 2027-Paketnamen (nur für bereits freigegebene Pakete; die 4 neuen BE-12-Pakete stehen auf Z3). */
 const PAKET_ALIASE = Object.freeze({
   pflegeeinrichtungen: "pflege",
   krankenhaus: "klinik",

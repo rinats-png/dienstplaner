@@ -230,6 +230,10 @@ describe("Produktions-Default (fail-closed AUS)", () => {
     const delId = await anfrage(uploadMod.default, "/api/altplan-upload/UploadObj0000000001", { methode: "DELETE", token: T.lt });
     expect(delId.http).toBe(404);
 
+    // Auch POST auf einen unbekannten Unterweg darf bei Schalter AUS kein 405-Orakel liefern
+    expect((await anfrage(uploadMod.default, "/api/altplan-upload/gibt-es-nicht-zz9", { methode: "POST", body: "{}" })).http).toBe(404);
+    expect((await anfrage(uploadMod.default, "/api/altplan-upload/gibt-es-nicht-zz9", { methode: "POST", token: T.lt, body: "{}" })).http).toBe(404);
+
     const st = await anfrage(uploadMod.default, "/api/altplan-upload/status", { token: T.lt });
     expect(st.http).toBe(200);
     expect(st.daten).toMatchObject({
@@ -596,5 +600,30 @@ describe("Crystal-1.5-Frontend-Komponente AltplanUploadKarte.jsx", () => {
     expect(code).not.toMatch(/window\.(confirm|alert|prompt)\s*\(/);
     expect(code).not.toMatch(/onPaste[^\n]*preventDefault/);
     expect(code).toMatch(/var\(--v4-/);
+  });
+});
+
+describe("PDF-Lexer-Haertung gegen >>-Bypass in Strings/Kommentaren (PR #832 P2-3)", () => {
+  it("lehnt PDF mit (>>) /Count 999 und % >>\\n/Count 999 als UPLOAD_SEITEN (422) ab", async () => {
+    const hTest = baueTestHarness();
+    const pdfStringBypass = Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Pages (>>) /Count 999 >>\nendobj\n%%EOF\n", "latin1");
+    const r1 = await anfrage(hTest.handler, "/api/altplan-upload", {
+      methode: "POST",
+      token: T.lt,
+      contentType: "application/pdf",
+      body: pdfStringBypass,
+    });
+    expect(r1.http).toBe(422);
+    expect(r1.daten.code).toBe("UPLOAD_SEITEN");
+
+    const pdfCommentBypass = Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Pages % >>\n/Count 999 >>\nendobj\n%%EOF\n", "latin1");
+    const r2 = await anfrage(hTest.handler, "/api/altplan-upload", {
+      methode: "POST",
+      token: T.lt,
+      contentType: "application/pdf",
+      body: pdfCommentBypass,
+    });
+    expect(r2.http).toBe(422);
+    expect(r2.daten.code).toBe("UPLOAD_SEITEN");
   });
 });

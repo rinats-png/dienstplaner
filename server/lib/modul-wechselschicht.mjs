@@ -72,8 +72,10 @@ const GRUPPEN_FELDER = Object.freeze([
 ]);
 
 const PLAN_FELDER = Object.freeze(["gruppe", "phase"]);
-const SCHREIBROLLEN = new Set(["leitung", "planer"]);
-const SCHREIBRECHTE = new Set(["leitung", "planer", "voll", "org.edit", "pattern.edit"]);
+const ORG_EDIT_ROLLEN = new Set(["leitung", "kunde"]);
+const PLAN_EDIT_ROLLEN = new Set(["leitung", "planer", "kunde"]);
+const ORG_EDIT_RECHTE = new Set(["leitung", "kunde", "org.edit"]);
+const PLAN_EDIT_RECHTE = new Set(["leitung", "planer", "kunde", "planung", "voll", "org.edit", "plan.edit", "plan.edit.all", "pattern.edit"]);
 const FREI_CODES = new Set(["-", "FREI", "F0", "OFF", "X", "RUHE"]);
 const TAG_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -380,53 +382,98 @@ export function wechselschichtSollDienstFuer(gruppe, tag, phase = 0, basisAnker 
   return typeof code === "string" ? code : null;
 }
 
-function schreibrechtErlaubt(berechtigung) {
-  if (berechtigung === undefined) return true;
-  if (typeof berechtigung === "string") return SCHREIBRECHTE.has(berechtigung);
-  if (istObjekt(berechtigung)) {
-    if (berechtigung.demo === true) return false;
-    if (typeof berechtigung.rolle === "string") return SCHREIBROLLEN.has(berechtigung.rolle);
-    if (berechtigung.schreiben === true || berechtigung.umfang === "voll") return true;
-    return false;
+function rechteAus(berechtigung) {
+  if (typeof berechtigung === "string") {
+    return {
+      darfGruppen: ORG_EDIT_RECHTE.has(berechtigung),
+      darfPlan: PLAN_EDIT_RECHTE.has(berechtigung),
+    };
   }
-  return false;
+  if (istObjekt(berechtigung) && berechtigung.demo !== true) {
+    if (typeof berechtigung.darf === "function") {
+      const darfGruppen = berechtigung.darf("org.edit") === true;
+      const darfPlan = darfGruppen
+        || berechtigung.darf("plan.edit.all") === true
+        || berechtigung.darf("plan.edit") === true;
+      return { darfGruppen, darfPlan };
+    }
+    const rolle = typeof berechtigung.rolle === "string" ? berechtigung.rolle : "";
+    const hatOrgFlag = berechtigung.darfOrgEdit !== undefined
+      || berechtigung.orgEdit !== undefined
+      || berechtigung["org.edit"] !== undefined;
+    const darfGruppen = hatOrgFlag
+      ? (berechtigung.darfOrgEdit === true || berechtigung.orgEdit === true || berechtigung["org.edit"] === true)
+      : ORG_EDIT_ROLLEN.has(rolle);
+    const darfPlan = darfGruppen
+      || berechtigung.darfPlanEditAll === true
+      || berechtigung.darfPlanEdit === true
+      || berechtigung.planEdit === true
+      || berechtigung["plan.edit.all"] === true
+      || berechtigung["plan.edit"] === true
+      || berechtigung.schreiben === true
+      || berechtigung.umfang === "voll"
+      || PLAN_EDIT_ROLLEN.has(rolle);
+    return { darfGruppen, darfPlan };
+  }
+  return { darfGruppen: false, darfPlan: false };
 }
 
 /**
  * Strenger Schreibweg für `wechselgruppen` und `wechselPlan` inkl. Waisenschutz,
- * Zyklus-/Schichtsystem-Prüfung und Referenzprüfung.
+ * Zyklus-/Schichtsystem-Prüfung, Referenzprüfung und optionalem Modul-Gate.
+ * - `wechselgruppen`: nur `org.edit` / `leitung` / `kunde` (nie `planer`, nie `demo`)
+ * - `wechselPlan`: `org.edit` oder `plan.edit.all` / `planer` (nie `demo`)
  * Liefert `{ ok: true }` oder `{ ok: false, status, code, grund }` (kompatibel mit `if (r.grund)`).
  * @param {any} alt gespeicherter Betrieb
  * @param {any} neu übermittelter Betrieb
- * @param {any} [berechtigung] Rolle, Recht oder `{ rolle, demo }`
- * @param {{ waisen?: boolean, bekannt?: boolean }} [kontext]
+ * @param {any} [berechtigung] Rolle, Recht oder `{ rolle, darfOrgEdit, darfPlanEditAll, darf, demo }`
+ * @param {{ waisen?: boolean, bekannt?: boolean, module?: readonly any[], pruefeModul?: boolean, modulAktiv?: boolean, stichtag?: string }} [kontext]
  * @returns {{ ok: true } | { ok: false, status: number, code: string, grund: string }}
  */
 export function wechselschichtZusammen(alt, neu, berechtigung, kontext = {}) {
-  if (!schreibrechtErlaubt(berechtigung)) {
+  const { darfGruppen, darfPlan } = rechteAus(berechtigung);
+  if (!darfGruppen && !darfPlan) {
     return { ok: false, status: 403, code: "KEINE_BERECHTIGUNG", grund: "Keine Berechtigung zum Ändern der Wechselschichtdaten." };
   }
   if (!istObjekt(neu)) {
     return { ok: false, status: 422, code: "UNGUELTIG", grund: "Wechselschichtdaten fehlen oder sind ungültig." };
   }
+  const altObj = istObjekt(alt) ? alt : null;
+  if (kontext && (kontext.pruefeModul === true || kontext.modulAktiv === true || Array.isArray(kontext.module))) {
+    const reg = Array.isArray(kontext.module) ? kontext.module : BRANCHENMODULE;
+    const zielM = altObj && Object.keys(altObj).length ? altObj : neu;
+    if (!wechselschichtAktiv(zielM, reg, kontext.stichtag)) {
+      return { ok: false, status: 404, code: "MODUL_INAKTIV", grund: "Das Modul wechselschicht ist in diesem Betrieb nicht aktiv." };
+    }
+  }
   const waisen = kontext.waisen !== false;
   const bekannt = kontext.bekannt !== false;
 
-  if (!(alt && gleich(neu.wechselgruppen, alt.wechselgruppen))) {
+  const gruppenGeaendert = hat(neu, "wechselgruppen") && !(altObj && gleich(neu.wechselgruppen, altObj.wechselgruppen));
+  const planGeaendert = hat(neu, "wechselPlan") && !(altObj && gleich(neu.wechselPlan, altObj.wechselPlan));
+
+  if (gruppenGeaendert && !darfGruppen) {
+    return { ok: false, status: 403, code: "KEINE_BERECHTIGUNG", grund: "Wechselgruppen darf nur die Leitung (org.edit) ändern." };
+  }
+  if (planGeaendert && !darfPlan) {
+    return { ok: false, status: 403, code: "KEINE_BERECHTIGUNG", grund: "Keine Berechtigung zum Ändern des Wechselplans." };
+  }
+
+  if (gruppenGeaendert) {
     const f = pruefeWechselgruppen(neu.wechselgruppen);
     if (f) return { ok: false, status: 422, code: "WECHSELGRUPPE_UNGUELTIG", grund: f };
   }
 
   /* Waisenschutz: entfernte Gruppe darf im effektiven Wechselplan nicht mehr vorkommen. */
-  if (waisen && alt && Array.isArray(alt.wechselgruppen) && neu.wechselgruppen !== undefined) {
+  if (waisen && altObj && Array.isArray(altObj.wechselgruppen) && neu.wechselgruppen !== undefined) {
     const bleibt = new Set((Array.isArray(neu.wechselgruppen) ? neu.wechselgruppen : []).filter(istObjekt).map((g) => g.id));
-    const plan = istObjekt(neu.wechselPlan) ? neu.wechselPlan : (istObjekt(alt.wechselPlan) ? alt.wechselPlan : {});
+    const plan = istObjekt(neu.wechselPlan) ? neu.wechselPlan : (istObjekt(altObj.wechselPlan) ? altObj.wechselPlan : {});
     const genutzt = new Set();
     for (const v of Object.values(plan)) {
       const e = wechselPlanEintrag(v);
       if (e) genutzt.add(e.gruppe);
     }
-    const verwaist = alt.wechselgruppen.find((g) => istObjekt(g) && !bleibt.has(g.id) && genutzt.has(g.id));
+    const verwaist = altObj.wechselgruppen.find((g) => istObjekt(g) && !bleibt.has(g.id) && genutzt.has(g.id));
     if (verwaist) {
       return {
         ok: false,
@@ -437,19 +484,21 @@ export function wechselschichtZusammen(alt, neu, berechtigung, kontext = {}) {
     }
   }
 
-  const f2 = pruefeWechselPlan(neu.wechselPlan, alt && alt.wechselPlan);
-  if (f2) return { ok: false, status: 422, code: "WECHSELPLAN_UNGUELTIG", grund: f2 };
+  if (planGeaendert) {
+    const f2 = pruefeWechselPlan(neu.wechselPlan, altObj && altObj.wechselPlan);
+    if (f2) return { ok: false, status: 422, code: "WECHSELPLAN_UNGUELTIG", grund: f2 };
+  }
 
-  if (bekannt && istObjekt(neu.wechselPlan)) {
+  if (bekannt && planGeaendert && istObjekt(neu.wechselPlan)) {
     const effektiveGruppen = neu.wechselgruppen !== undefined
       ? (Array.isArray(neu.wechselgruppen) ? neu.wechselgruppen : [])
-      : (alt && Array.isArray(alt.wechselgruppen) ? alt.wechselgruppen : []);
+      : (altObj && Array.isArray(altObj.wechselgruppen) ? altObj.wechselgruppen : []);
     const gruppenMap = new Map(effektiveGruppen.filter(istObjekt).map((g) => [g.id, g]));
     const personenRaw = Array.isArray(neu.personen)
       ? neu.personen
-      : (alt && Array.isArray(alt.personen) ? alt.personen : null);
+      : (altObj && Array.isArray(altObj.personen) ? altObj.personen : null);
     const personenIds = personenRaw ? new Set(personenRaw.filter(istObjekt).map((p) => String(p.id))) : null;
-    const vorher = istObjekt(alt && alt.wechselPlan) ? alt.wechselPlan : {};
+    const vorher = istObjekt(altObj && altObj.wechselPlan) ? altObj.wechselPlan : {};
     for (const [k, v] of Object.entries(neu.wechselPlan)) {
       if (hat(vorher, k) && gleich(vorher[k], v)) continue;
       const e = wechselPlanEintrag(v);

@@ -115,9 +115,11 @@ test.describe("E1: Bedienwege der Branchenmodule (Testserver mit Modulen „vorl
   test("Verwaltungsansicht: zwölf Module aus, je ein Schalter, keine Moduloberfläche", async ({ page }, testInfo) => {
     await zumBetrieb(page, testInfo);
     const zeilen = bereich(page).getByRole("article");
-    await expect(zeilen).toHaveCount(12);
-    for (const s of await bereich(page).locator("article p strong").allTextContents()) expect(s).toBe(ZUSTAND.aus);
-    /* Neun Module ohne Mitbestimmung: Knopf; Wachbuch und Objektbericht: Bestätigungsformular mit (gesperrtem) Knopf. */
+    await expect(zeilen).toHaveCount(16);
+    const staende = await bereich(page).locator("article p strong").allTextContents();
+    expect(staende.filter((s) => s === ZUSTAND.aus)).toHaveLength(12);
+    expect(staende.filter((s) => s === "Paket nicht gebucht")).toHaveLength(4);
+    /* 12 gebuchte Z5-Module: Einschalten-Schalter; 4 ungebuchte BE-12-Z3-Module: kein Schalter. */
     await expect(bereich(page).getByRole("button", { name: "Einschalten", exact: true })).toHaveCount(12);
     await expect(bereich(page).getByText("Keine Moduloberfläche: Kein Branchenmodul wirkt in diesem Betrieb.")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "kein waagrechtes Scrollen").toBe(true);

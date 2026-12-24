@@ -230,7 +230,7 @@ export function WechselschichtAnsicht({
           >
             <table
               className="c15-km-table"
-              style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5, minWidth: 520 }}
+              style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}
             >
               <caption style={{ textAlign: "left", paddingBottom: 8, color: "var(--v4-dim)", fontSize: 12 }}>
                 Geplante Schichtcodes ab {kurzDatum(tag)} (nur zur Ansicht; Vorlage für automatische Planung)
@@ -242,7 +242,7 @@ export function WechselschichtAnsicht({
                   <th scope="col" style={{ textAlign: "left", padding: "8px 10px", borderBottom: "1px solid var(--v4-line)" }}>Rotation</th>
                   <th scope="col" style={{ textAlign: "right", padding: "8px 10px", borderBottom: "1px solid var(--v4-line)" }}>Ist / Soll</th>
                   {tage.map((d) => (
-                    <th key={d} scope="col" style={{ textAlign: "center", padding: "8px 6px", borderBottom: "1px solid var(--v4-line)", whiteSpace: "nowrap" }}>
+                    <th key={d} scope="col" style={{ textAlign: "center", padding: "8px 6px", borderBottom: "1px solid var(--v4-line)" }}>
                       {kurzDatum(d)}
                     </th>
                   ))}
@@ -256,13 +256,13 @@ export function WechselschichtAnsicht({
                       <th scope="row" style={{ textAlign: "left", padding: "8px 10px", borderBottom: "1px solid var(--v4-line-soft)", overflowWrap: "anywhere" }}>
                         {g.name}
                       </th>
-                      <td style={{ padding: "8px 10px", borderBottom: "1px solid var(--v4-line-soft)", whiteSpace: "nowrap" }}>
+                      <td style={{ padding: "8px 10px", borderBottom: "1px solid var(--v4-line-soft)" }}>
                         {SYSTEM_LABEL[g.schichtsystem] || g.schichtsystem}
                       </td>
-                      <td style={{ padding: "8px 10px", borderBottom: "1px solid var(--v4-line-soft)", whiteSpace: "nowrap" }}>
+                      <td style={{ padding: "8px 10px", borderBottom: "1px solid var(--v4-line-soft)" }}>
                         {RICHTUNG_LABEL[g.rotationsrichtung] || g.rotationsrichtung}
                       </td>
-                      <td style={{ textAlign: "right", padding: "8px 10px", borderBottom: "1px solid var(--v4-line-soft)", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                      <td style={{ textAlign: "right", padding: "8px 10px", borderBottom: "1px solid var(--v4-line-soft)", fontVariantNumeric: "tabular-nums" }}>
                         {ist} / {g.sollGruppenstaerke}
                       </td>
                       {tage.map((d) => {
@@ -275,7 +275,6 @@ export function WechselschichtAnsicht({
                               padding: "8px 6px",
                               borderBottom: "1px solid var(--v4-line-soft)",
                               fontVariantNumeric: "tabular-nums",
-                              whiteSpace: "nowrap",
                             }}
                           >
                             {code}

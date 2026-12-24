@@ -4,7 +4,7 @@ import { bestandLesen, bestandLesenStreng, bestandSchreiben, voruebergehend } fr
 import { unterRaumsperre } from "../lib/raumsperre.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
-import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
+import { darf, wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { BRANCHENMODULE } from "../lib/branchenmodule.mjs";
@@ -64,6 +64,17 @@ const parsePeriode = (roh) => {
     return { ok: false, fehler: `Periode muss eine ganze Zahl zwischen ${WECHSELSCHICHT_GRENZEN.periodeTageMin} und ${WECHSELSCHICHT_GRENZEN.periodeTageMax} Tagen sein.` };
   }
   return { ok: true, wert: n };
+};
+
+const parseErwarteterStand = (roh) => {
+  if (roh === undefined || roh === null) return { ok: true, wert: null };
+  if (typeof roh === "number") {
+    return Number.isInteger(roh) && roh >= 0 ? { ok: true, wert: String(roh) } : { ok: false, wert: null };
+  }
+  if (typeof roh === "string" && /^(?:\d+|alt)$/.test(roh)) {
+    return { ok: true, wert: roh };
+  }
+  return { ok: false, wert: null };
 };
 
 export default (req) => wechselschichtBehandeln(req);
@@ -133,12 +144,14 @@ export async function wechselschichtBehandeln(req, opt = {}) {
       }
       const pErg = parsePeriode(url.searchParams.get("periodeTage"));
       if (!pErg.ok) return antwort({ fehler: pErg.fehler, code: "PERIODE_UNGUELTIG" }, 422);
-      const wechselgruppen = Array.isArray(mandant.wechselgruppen) ? mandant.wechselgruppen : [];
+      const istBr = rolleWirksam === "betriebsrat";
+      const wechselgruppen = istBr
+        ? []
+        : (Array.isArray(mandant.wechselgruppen) ? mandant.wechselgruppen : []);
       const wechselPlanRoh = mandant.wechselPlan && typeof mandant.wechselPlan === "object" && !Array.isArray(mandant.wechselPlan)
         ? mandant.wechselPlan
         : {};
       const befunde = wechselschichtBefunde(mandant, tag, { periodeTage: pErg.wert, module });
-      const istBr = rolleWirksam === "betriebsrat";
       return antwort({
         ok: true,
         modul: "wechselschicht",
@@ -171,7 +184,7 @@ export async function wechselschichtBehandeln(req, opt = {}) {
     }
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
 
-    if (hat(rumpf, "mandantId") && String(rumpf.mandantId) !== String(mandant.id)) {
+    if (hat(rumpf, "mandantId") || hat(rumpf, "raum") || hat(rumpf, "bestand")) {
       return antwort({ fehler: "Gibt es nicht." }, 404);
     }
     if (Object.keys(rumpf).some((k) => !ERLAUBTE_POST_FELDER.has(k))) {
@@ -188,8 +201,8 @@ export async function wechselschichtBehandeln(req, opt = {}) {
     }
     const pErg = parsePeriode(hat(rumpf, "periodeTage") ? rumpf.periodeTage : undefined);
     if (!pErg.ok) return antwort({ fehler: pErg.fehler, code: "PERIODE_UNGUELTIG" }, 422);
-    if (hat(rumpf, "erwarteterStand") && rumpf.erwarteterStand !== undefined && rumpf.erwarteterStand !== null
-      && (!Number.isInteger(rumpf.erwarteterStand) || rumpf.erwarteterStand < 0)) {
+    const standErg = parseErwarteterStand(hat(rumpf, "erwarteterStand") ? rumpf.erwarteterStand : undefined);
+    if (!standErg.ok) {
       return antwort({ fehler: "Ungültiger Erwartungsstand.", code: "STAND_UNGUELTIG" }, 422);
     }
 
@@ -205,6 +218,9 @@ export async function wechselschichtBehandeln(req, opt = {}) {
       const mFrisch = eigenerMandant(bestandFrisch, s);
       if (!mFrisch) return antwort({ fehler: "Gibt es nicht." }, 404);
       if (!wechselschichtAktiv(mFrisch, module)) return antwort({ fehler: "Gibt es nicht." }, 404);
+      if (standErg.wert !== null && String(frisch.stand) !== standErg.wert) {
+        return antwort({ fehler: "Speicherkonflikt. Bitte neu laden.", code: "KONFLIKT" }, 409);
+      }
 
       const mIdx = Array.isArray(bestandFrisch.mandanten)
         ? bestandFrisch.mandanten.findIndex((x) => x && x.id === mFrisch.id)
@@ -220,8 +236,13 @@ export async function wechselschichtBehandeln(req, opt = {}) {
       const erg = wechselschichtZusammen(
         mFrisch,
         neuM,
-        { rolle: rolleFrisch, demo: s.demo === true },
-        { waisen: true, bekannt: true },
+        {
+          rolle: rolleFrisch,
+          darfOrgEdit: darf(rolleFrisch, "org.edit"),
+          darfPlanEditAll: darf(rolleFrisch, "org.edit") || darf(rolleFrisch, "plan.edit.all"),
+          demo: s.demo === true,
+        },
+        { waisen: true, bekannt: true, module, pruefeModul: true },
       );
       if (!erg.ok) {
         return antwort({ fehler: erg.grund, code: erg.code }, erg.status || 422);
@@ -232,8 +253,8 @@ export async function wechselschichtBehandeln(req, opt = {}) {
       const bestandNeu = { ...bestandFrisch, mandanten: mandantenNeu };
       const schreibOpt = {
         durch: rolleFrisch,
-        ...(hat(rumpf, "erwarteterStand") && Number.isInteger(rumpf.erwarteterStand)
-          ? { erwarteterStand: rumpf.erwarteterStand }
+        ...(frisch.stand !== undefined && frisch.stand !== null && frisch.stand !== ""
+          ? { erwarteterStand: frisch.stand }
           : {}),
       };
       const gespeichert = await bestandSchreiben(store(), s.bestand, bestandNeu, schreibOpt);
@@ -277,7 +298,7 @@ export async function wechselschichtBehandeln(req, opt = {}) {
 }
 
 export const config = {
-  path: PFAD,
+  path: "/api/wechselschicht",
   rumpfMax: RUMPF_MAX,
   lesegrenze: true,
 };

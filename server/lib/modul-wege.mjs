@@ -173,9 +173,11 @@ const revierkontrolleWeg = weg("revierkontrolle", { reviere: "leitung", revierPl
 const wechselschichtWeg = weg("wechselschicht", { wechselgruppen: "leitung", wechselPlan: "planung" }, (altM, neuM, ktx) => {
   const r = wechselschichtZusammen(altM, neuM, {
     demo: !!(ktx.sitzung && ktx.sitzung.demo),
-    schreiben: planung(ktx),
+    darfOrgEdit: leitung(ktx),
+    darfPlanEditAll: planung(ktx),
   }, { waisen: !loeschung(ktx, "wechselschicht") });
-  return r.ok ? { mandant: neuM } : { grund: r.grund };
+  if (r.ok) return { mandant: neuM };
+  return { grund: "grund" in r ? r.grund : "Änderung abgelehnt." };
 });
 
 /** Die Schreibwege der Module (Objektbericht hat keine Betriebsfelder). */

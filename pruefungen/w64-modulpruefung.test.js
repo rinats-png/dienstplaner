@@ -16,6 +16,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { readFileSync } from "node:fs";
+import { GRENZEN, WEITERE, GLEICHZEITIG_DICHT } from "../server/lib/schutz.mjs";
 
 const WURZEL = path.resolve(import.meta.dirname, "..");
 const ADMIN = "w64-verwaltung-nur-pruefung-0123456789";
@@ -65,12 +66,13 @@ describe("W64 Modulprüfung gegen einen lokalen Server (synthetisch)", () => {
     const zeile = ergebnis.aus.split("\n").find((z) => z.startsWith("ERGEBNIS "));
     expect(zeile, ergebnis.aus.slice(-4000)).toBeTruthy();
     const e = JSON.parse(zeile.slice("ERGEBNIS ".length));
-    expect(e, ergebnis.aus.slice(-4000)).toEqual({ bestanden: 12 * 9 - 2, fehlgeschlagen: 0, uebersprungen: 2, vorbereitungFehlgeschlagen: 0 });
+    expect(e, ergebnis.aus.slice(-4000)).toEqual({ bestanden: 16 * 9 - 2, fehlgeschlagen: 0, uebersprungen: 2, vorbereitungFehlgeschlagen: 0 });
     expect(ergebnis.code).toBe(0);
     expect(ergebnis.aus).toMatch(/übersprungen: objektbericht · Daten/);
     expect(ergebnis.aus).toMatch(/übersprungen: kontimodelle · Daten/);
     for (const id of ["posten", "wachbuch", "objektbericht", "bereichsplan", "pflegequal", "bereitschaftsdienst", "geteilterdienst",
-      "funktionsdienst", "rotation", "anlagen", "maschinenqual", "kontimodelle"]) expect(ergebnis.aus).toMatch(new RegExp(`\\n${id} +bestanden`));
+      "funktionsdienst", "rotation", "anlagen", "maschinenqual", "kontimodelle",
+      "tourenplan", "lagerwellen", "revierkontrolle", "wechselschicht"]) expect(ergebnis.aus).toMatch(new RegExp(`\\n${id} +bestanden`));
   }, 600000);
 
   it("keine Zugangscodes, Token oder der Verwalterschlüssel in Ausgabe und Zustandsdatei; dort nur Raumkennungen", async () => {
@@ -78,7 +80,7 @@ describe("W64 Modulprüfung gegen einen lokalen Server (synthetisch)", () => {
     expect(ergebnis.aus).not.toMatch(/\b[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}\b/);
     const z = JSON.parse(await readFile(zustandsdatei, "utf8"));
     expect(Object.keys(z).sort()).toEqual(["angelegt", "basis", "eigenerRaum", "raeume"]);
-    /* Nach dem Lauf offen: nur der eigene Raum des Prüfbetreibers (die vier Paketräume hat der Lauf gelöscht). */
+    /* Nach dem Lauf offen: nur der eigene Raum des Prüfbetreibers (die acht Paketräume hat der Lauf gelöscht). */
     expect(z.raeume).toEqual([{ paket: "ohne", bestand: z.eigenerRaum }]);
     expect(z.eigenerRaum).toMatch(/^r-[a-z0-9]+$/);
     expect(JSON.stringify(z)).not.toMatch(/token|zugangscode|ZZ-MODULPRUEFUNG/i);
@@ -127,5 +129,11 @@ describe("W64 Werkzeug und Ablaufdokument", () => {
       /--aufraeumen/, /ZZ-MODULPRUEFUNG/, /Pilot/, /keine Buchung/i, /Preisversion/, /übersprungen/])
       expect(doku, String(muss)).toMatch(muss);
     expect(doku).not.toMatch(/\b[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}\b/);
+  });
+
+  it("eigener Ratenbegrenzer raum-loeschen mit identischen Schwellen wie zugaenge und nebenläufigkeitsdicht", () => {
+    expect(GRENZEN["raum-loeschen"]).toEqual(GRENZEN.zugaenge);
+    expect(WEITERE["raum-loeschen"].gesamt).toEqual(WEITERE.zugaenge.gesamt);
+    expect(GLEICHZEITIG_DICHT.has("raum-loeschen")).toBe(true);
   });
 });

@@ -222,7 +222,7 @@ describe("W191 ganzer Lauf wie beim Betreiber: Verwalterfaktor aktiv, Werte nur 
     const zeile = ergebnis.aus.split("\n").find((z) => z.startsWith("ERGEBNIS "));
     expect(zeile, ergebnis.aus.slice(-4000)).toBeTruthy();
     expect(JSON.parse(zeile.slice("ERGEBNIS ".length)), ergebnis.aus.slice(-4000))
-      .toEqual({ bestanden: 12 * 9 - 2, fehlgeschlagen: 0, uebersprungen: 2, vorbereitungFehlgeschlagen: 0 });
+      .toEqual({ bestanden: 16 * 9 - 2, fehlgeschlagen: 0, uebersprungen: 2, vorbereitungFehlgeschlagen: 0 });
     expect(ergebnis.code).toBe(0);
   }, 600000);
 

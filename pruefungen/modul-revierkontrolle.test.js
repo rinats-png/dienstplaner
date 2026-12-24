@@ -15,7 +15,7 @@
        Waisen-Revier / Doppelbelegung, Art.-16-Wertschema negativ
      - Crystal-1.5-UI: 0 Hex-Literale, Tokens, responsiv, barrierefrei, Formular-Gate
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -398,7 +398,8 @@ describe("Befunde (vorläufig, sperren nie)", () => {
    3. HTTP-HANDLER — GET & POST /api/revierkontrolle
    ========================================================================== */
 describe("HTTP-Handler GET/POST /api/revierkontrolle", () => {
-  let wurzel, laden, daten, handlerMod, kontoSchreiben, ablageSchluessel, B, schutz, grenzeLesen, grenzeSchreiben;
+  let wurzel, laden, daten, handlerMod, kontoSchreiben, ablageSchluessel, B, schutz, zweifaktor, betriebstagFn, grenzeLesen, grenzeSchreiben;
+  let heuteTag, entwurfTag;
   let nr = 0;
   /** @type {Record<string, string>} */
   const T = {};
@@ -455,8 +456,36 @@ describe("HTTP-Handler GET/POST /api/revierkontrolle", () => {
     ({ kontoSchreiben } = await import("../server/lib/konten.mjs"));
     ({ ablageSchluessel } = await import("../server/lib/codes.mjs"));
     B = await import("../server/lib/bestand.mjs");
+    zweifaktor = await import("../server/lib/betreiber-zweifaktor.mjs");
+    ({ betriebstag: betriebstagFn } = await import("../server/lib/betriebszeit.mjs"));
+
+    heuteTag = betriebstagFn(new Date());
+    entwurfTag = betriebstagFn(new Date(Date.now() + 45 * 86400000));
+    const entwurfMandant = basisMandant({
+      id: "werk-entwurf",
+      einstellungen: { ...structuredClone(EINSTELLUNG_AKTIV), planFreigabePflicht: true },
+      freigaben: {},
+      personen: [
+        ...basisMandant().personen,
+        {
+          id: "sv",
+          vorname: "Sven",
+          nachname: "SchichtGeheimName",
+          rolle: "subplaner",
+          bereich: "e1",
+          wochenstunden: 40,
+          qualifikationen: [],
+        },
+      ],
+      revierPlan: {
+        [`ma1|${heuteTag}`]: "rev-nord",
+        [`ma1|${entwurfTag}`]: "rev-nord",
+        [`ma2|${heuteTag}`]: "rev-nord",
+      },
+    });
 
     await B.bestandSchreiben(laden(), "werk-aktiv", { version: 9, mandanten: [basisMandant()] }, { durch: "Test" });
+    await B.bestandSchreiben(laden(), "werk-entwurf", { version: 9, mandanten: [entwurfMandant] }, { durch: "Test" });
     await B.bestandSchreiben(laden(), "werk-ohne-mb", {
       version: 9,
       mandanten: [basisMandant({ id: "werk-2", einstellungen: EINSTELLUNG_OHNE_MB })],
@@ -467,12 +496,19 @@ describe("HTTP-Handler GET/POST /api/revierkontrolle", () => {
     }, { durch: "Test" });
 
     T.lt = await sitzung("REV1-LT01-AAAA", "leitung", "lt", "werk-1", "werk-aktiv", { zweifaktorGeprueft: true });
+    T.lt2fa = await sitzung("REV4-LT02-HHHH", "leitung", "lt", "werk-1", "werk-aktiv", { zweifaktorGeprueft: true });
     T.pl = await sitzung("REV1-PL01-BBBB", "planer", "pl", "werk-1", "werk-aktiv");
     T.ma = await sitzung("REV1-MA01-CCCC", "mitarbeiter", "ma1", "werk-1", "werk-aktiv");
     T.br = await sitzung("REV1-BR01-DDDD", "betriebsrat", "br", "werk-1", "werk-aktiv");
     T.demo = await sitzung("REV1-DM01-EEEE", "leitung", "lt", "werk-1", "werk-aktiv", { demo: true });
+    T.maEntwurf = await sitzung("REV5-MA02-JJJJ", "mitarbeiter", "ma1", "werk-entwurf", "werk-entwurf");
+    T.svEntwurf = await sitzung("REV5-SV01-KKKK", "subplaner", "sv", "werk-entwurf", "werk-entwurf");
     T.ltOhneMb = await sitzung("REV2-LT01-FFFF", "leitung", "lt", "werk-2", "werk-ohne-mb", { zweifaktorGeprueft: true });
     T.ltOhnePaket = await sitzung("REV3-LT01-GGGG", "leitung", "lt", "werk-3", "werk-ohne-paket", { zweifaktorGeprueft: true });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -516,8 +552,34 @@ describe("HTTP-Handler GET/POST /api/revierkontrolle", () => {
 
     const getMa = await anfrage(handlerMod.default, `${PFAD}?tag=${TAG}`, { token: T.ma });
     expect(getMa.status).toBe(200);
+    expect(getMa.json.reviere).toEqual([]);
     expect(Object.keys(getMa.json.revierPlan)).toEqual([`ma1|${TAG}`]);
     expect(getMa.json.befunde).toEqual([]);
+
+    /* P2-4: subplaner und mitarbeiter erhalten keine reviere; mitarbeiter keine Entwurfsmonate. */
+    const getSv = await anfrage(handlerMod.default, `${PFAD}?tag=${heuteTag}`, { token: T.svEntwurf });
+    expect(getSv.status).toBe(200);
+    expect(getSv.json.reviere).toEqual([]);
+    expect(getSv.json.revierPlan).toEqual({});
+
+    const getMaEntwurf = await anfrage(handlerMod.default, `${PFAD}?tag=${heuteTag}`, { token: T.maEntwurf });
+    expect(getMaEntwurf.status).toBe(200);
+    expect(getMaEntwurf.json.reviere).toEqual([]);
+    expect(Object.keys(getMaEntwurf.json.revierPlan)).toEqual([`ma1|${heuteTag}`]);
+  });
+
+  it("P2-1: POST prüft 2FA erneut unter Raumsperre und beendet die Sitzung bei fehlendem Faktor (401)", async () => {
+    vi.spyOn(zweifaktor, "rollenSitzungOhneFaktor")
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    const res = await anfrage(handlerMod.default, PFAD, {
+      methode: "POST",
+      token: T.lt2fa,
+      rumpf: { tag: TAG, revierPlan: {} },
+    });
+    expect(res.status).toBe(401);
+    expect(res.json.zweifaktor).toBe("neu-anmelden");
+    expect((await anfrage(handlerMod.default, `${PFAD}?tag=${TAG}`, { token: T.lt2fa })).status).toBe(401);
   });
 
   it("Negativ: 401 unauth, 403 falsche Rolle/Demo/CSRF, 405 falsche Methode", async () => {

@@ -30,8 +30,12 @@ import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
 const quelle = (p) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const ABNAHME = { datum: "2026-12-01", nachweis: "docs/acc45/abnahme-test.md" };
 const PAKET_IDS = ["sicherheit", "pflege", "klinik", "industrie"];
-/* PREISARCHITEKTUR 2027 (2026-12-21, server/lib/preise.mjs): sicherheit 99, pflege 49, klinik 149 (Specialized: 99 € Anrechnung bei Enterprise/Corporate), industrie 99. */
-const ZIELPREISE = { sicherheit: 99, pflege: 49, klinik: 149, industrie: 99 };
+const BE12_Z3_IDS = ["ambulante_pflege", "logistik", "werk_objektschutz", "komplexe_wechselschicht"];
+/* PREISARCHITEKTUR 2027 + BE-12 (2026-12-24, server/lib/preise.mjs): 4 Z5 + 4 Z3 aktive Branchenpakete. */
+const ZIELPREISE = {
+  sicherheit: 99, pflege: 49, klinik: 149, industrie: 99,
+  ambulante_pflege: 49, logistik: 99, werk_objektschutz: 99, komplexe_wechselschicht: 99,
+};
 
 /** Fixture: alle zwölf Module „geplant“ (Registry-Stand vor der Betreiberentscheidung 2026-12-02; alle Pakete Zustand 1). */
 const GEPLANT = BRANCHENMODULE.map((m) => { const { abnahme, ...rest } = m; return { ...rest, status: "geplant" }; });
@@ -53,7 +57,7 @@ const ZUSTAND = (id) => ({
 
 describe("Zustandsmodell: fünf getrennte Paketzustände aus Registry und Betreiberfreigabe", () => {
   it("heute (2026-12-19: alle 4 Branchenpakete Zustand 5; alle zwölf Module vorläufig aktiviert)", () => {
-    expect(BRANCHENMODULE.length).toBe(12);
+    expect(BRANCHENMODULE.length).toBe(16);
     expect(BRANCHENMODULE.every((m) => m.status === "vorlaeufig" && m.abnahme)).toBe(true);
     expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
     for (const id of PAKET_IDS) {
@@ -65,7 +69,7 @@ describe("Zustandsmodell: fünf getrennte Paketzustände aus Registry und Betrei
   });
 
   it("Fixture: sind alle zwölf Module „geplant“ (Stand vor 2026-12-02), stehen alle vier Pakete auf Zustand 1", () => {
-    expect(GEPLANT.length).toBe(12);
+    expect(GEPLANT.length).toBe(16);
     expect(GEPLANT.every((m) => m.status === "geplant")).toBe(true);
     for (const id of PAKET_IDS) expect(paketZustand(id, GEPLANT, {}), id).toBe(1);
     /* E-6 E6-2 (Koordinatorentscheidung 2026-12-03): Zustand 3 täuscht keine fachliche Abnahme vor. */
@@ -139,7 +143,11 @@ describe("Preis > 0 € nur in Zustand 5 — Rechner und Summen", () => {
   it("Rechner heute (alle 4 Pakete Z5) und isolierte Gegenprobe mit {} (kein Paket wählbar)", () => {
     for (const a of paketeAngebot(BRANCHENMODULE, {})) expect(a, `${a.id} bei {}`).toMatchObject({ buchbar: false, aufpreis: null, zustand: 3 });
     for (const a of paketeAngebot()) {
-      expect(a, a.id).toMatchObject({ buchbar: true, aufpreis: ZIELPREISE[a.id], zustand: 5 });
+      if (BE12_Z3_IDS.includes(a.id)) {
+        expect(a, a.id).toMatchObject({ buchbar: false, aufpreis: null, zustand: 3 });
+      } else {
+        expect(a, a.id).toMatchObject({ buchbar: true, aufpreis: ZIELPREISE[a.id], zustand: 5 });
+      }
     }
     for (const a of paketeAngebot(GEPLANT)) expect(a, a.id).toMatchObject({ buchbar: false, aufpreis: null, zustand: 1 });
     expect(buchbareAuswahl(["industrie", "pflege", "klinik", "sicherheit", "kern", "x"], BRANCHENMODULE, {})).toEqual([]);

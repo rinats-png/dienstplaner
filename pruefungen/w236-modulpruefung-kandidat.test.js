@@ -23,7 +23,7 @@ const zeile = (id, aendern = {}) => `${id.padEnd(19)}  ${SPALTEN.map((s) =>
 const gut = () => [
   `${"Modul".padEnd(19)}  ${SPALTEN.map((s) => s.padEnd(14)).join("  ")}`, ...MODULE.map((id) => zeile(id)),
   `Vorbereitung: ${VORBEREITUNG} bestanden · 0 fehlgeschlagen`, "  Betreiberzugang der Prüfung gesperrt (samt den Zugängen seines Raums).",
-  `ERGEBNIS ${JSON.stringify({ bestanden: 106, fehlgeschlagen: 0, uebersprungen: 2, vorbereitungFehlgeschlagen: 0 })}`, ""].join("\n");
+  `ERGEBNIS ${JSON.stringify({ bestanden: 142, fehlgeschlagen: 0, uebersprungen: 2, vorbereitungFehlgeschlagen: 0 })}`, ""].join("\n");
 
 describe("W236 Auswertung ist fail-closed", () => {
   it("die fest hinterlegten Module sind die des Stands", () => {

@@ -507,7 +507,7 @@ function referenzierteWellen(plan) {
  * @param {any} altM gespeicherter Betrieb
  * @param {any} neuM übermittelter Betrieb / Änderungsnutzlast
  * @param {any} berechtigung `{ orgEdit, planEdit }`, `string[]` oder `Set<string>`
- * @param {{ waisen?: boolean, heute?: string, jetztMs?: number }} [kontext]
+ * @param {{ waisen?: boolean, heute?: string, jetztMs?: number, pruefeModul?: boolean, module?: readonly any[] }} [kontext]
  * @returns {{ mandant: any, grund?: undefined, code?: undefined } | { grund: string, code: string, mandant?: undefined }}
  */
 export function lagerwellenZusammen(altM, neuM, berechtigung, kontext = {}) {
@@ -515,6 +515,12 @@ export function lagerwellenZusammen(altM, neuM, berechtigung, kontext = {}) {
     return { grund: "Lagerwellen: ungültige Eingabedaten.", code: "UNBEKANNTES_FELD" };
   }
   const alt = istObjekt(altM) ? altM : {};
+  if (kontext && (kontext.pruefeModul === true || Array.isArray(kontext.module))) {
+    const zielM = Object.keys(alt).length ? alt : neuM;
+    if (!lagerwellenAktiv(zielM, kontext.module, kontext.heute)) {
+      return { grund: "Das Modul lagerwellen ist in diesem Betrieb nicht aktiv.", code: "MODUL_INAKTIV" };
+    }
+  }
   const rechte = rechteAus(berechtigung);
   const waisen = kontext.waisen !== false;
 
@@ -603,19 +609,53 @@ export function lagerwellenZusammen(altM, neuM, berechtigung, kontext = {}) {
 function standardQualGueltig(m, person, qid, stichtag) {
   if (!istObjekt(person)) return false;
   const hatQualFeld = hat(person, "qualifikationen") && Array.isArray(person.qualifikationen);
+  const hatQualNachweiseFeld = hat(person, "qualNachweise") && Array.isArray(person.qualNachweise);
   const hatNachweisFeld = hat(person, "nachweise") && Array.isArray(person.nachweise);
   const hatKompFeld = hat(person, "kompetenzNachweise") && Array.isArray(person.kompetenzNachweise);
-  if (!hatQualFeld && !hatNachweisFeld && !hatKompFeld) return null;
+  if (!hatQualFeld && !hatQualNachweiseFeld && !hatNachweisFeld && !hatKompFeld) return null;
+
+  const qDef = Array.isArray(m && m.qualifikationen)
+    ? m.qualifikationen.find((q) => istObjekt(q) && q.id === qid) || null
+    : null;
+  const qn = hatQualNachweiseFeld
+    ? person.qualNachweise.find((x) => istObjekt(x) && x.qualId === qid) || null
+    : null;
 
   const eintragPasst = (eintrag) => {
     if (typeof eintrag === "string") return eintrag === qid;
     if (!istObjekt(eintrag)) return false;
     const kennung = eintrag.id || eintrag.qualId || eintrag.qualifikationId || eintrag.nachweis || eintrag.art || eintrag.typ;
     if (kennung !== qid) return false;
+    if (eintrag.vorhanden === false) return false;
     if (eintrag.status === "abgelaufen" || eintrag.status === "fehlt") return false;
+    if (typeof eintrag.ablauf === "string" && echterTag(eintrag.ablauf) && eintrag.ablauf < stichtag) return false;
     if (typeof eintrag.gueltigBis === "string" && echterTag(eintrag.gueltigBis) && eintrag.gueltigBis < stichtag) return false;
     return true;
   };
+
+  /* Repo-Standard (server/lib/fachpruefung.mjs `nachweisStand`):
+     `qualNachweise` (`ablauf`, `vorhanden`) sowie Katalog-Flags (`nurStatus`, `gueltigMonate`)
+     vor bloßen String-Einträgen in `person.qualifikationen` prüfen. */
+  if (qDef && qDef.nurStatus) {
+    if (!qn || !qn.vorhanden) return false;
+    return hatQualFeld ? person.qualifikationen.some(eintragPasst) : true;
+  }
+  if (qDef && qDef.gueltigMonate) {
+    if (!qn || typeof qn.ablauf !== "string" || !echterTag(qn.ablauf)) return false;
+    if (qn.vorhanden === false || qn.status === "abgelaufen" || qn.status === "fehlt" || qn.ablauf < stichtag) return false;
+    if (typeof qn.gueltigBis === "string" && echterTag(qn.gueltigBis) && qn.gueltigBis < stichtag) return false;
+    return hatQualFeld ? person.qualifikationen.some(eintragPasst) : true;
+  }
+  if (qn) {
+    if (qn.vorhanden === false) return false;
+    if (qn.status === "abgelaufen" || qn.status === "fehlt") return false;
+    if (typeof qn.ablauf === "string" && echterTag(qn.ablauf) && qn.ablauf < stichtag) return false;
+    if (typeof qn.gueltigBis === "string" && echterTag(qn.gueltigBis) && qn.gueltigBis < stichtag) return false;
+    if (hatQualFeld) return person.qualifikationen.some(eintragPasst);
+    return qn.vorhanden === true
+      || (typeof qn.ablauf === "string" && echterTag(qn.ablauf) && qn.ablauf >= stichtag)
+      || (typeof qn.gueltigBis === "string" && echterTag(qn.gueltigBis) && qn.gueltigBis >= stichtag);
+  }
 
   if (hatQualFeld && person.qualifikationen.some(eintragPasst)) return true;
   if (hatNachweisFeld && person.nachweise.some(eintragPasst)) return true;

@@ -16,7 +16,7 @@
    - ALTPLAN_UPLOAD_AN bleibt fest `false` (Standard AUS, nicht per Umgebung aktivierbar).
    - Schadsoftware-Scanner-Adapter ist standardmäßig `nicht_verbunden`.
    - DSFA (E-26) ist fest `false`.
-   - OCR-/Vision-Pipeline bleibt `nicht_verbunden` und hart an `klarnamenLiveGate` + BE-02 gebunden.
+   - OCR-/Vision-Pipeline bleibt `nicht_verbunden` und hart an BE-02 + Klarnamen-Gate gebunden.
    - Kein Test-Adapter und keine Test-Attrappe werden hier importiert oder verdrahtet.
    - Kein Dateisystem-Schreiben vor DSFA/E-26: Quarantäne bleibt im Prozessspeicher.
    ========================================================================== */
@@ -29,7 +29,6 @@ import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant, darf } from "../li
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
-import { klarnamenLiveGate } from "../lib/intelligence/gateway/anbieter-live.mjs";
 import { erzeugeUploadDienst, UPLOAD_ROLLEN, UploadFehler } from "../lib/intelligence/upload/dienst.mjs";
 import { UPLOAD_GRENZEN, DATEITYPEN } from "../lib/intelligence/upload/grenzen.mjs";
 import {
@@ -46,6 +45,7 @@ export const ALTPLAN_UPLOAD_AN = false;
 const BASIS_PFAD = "/api/altplan-upload";
 const STATUS_PFAD = "/api/altplan-upload/status";
 const OBJEKT_PFAD_MUSTER = /^\/api\/altplan-upload\/([^/]+)$/;
+const OBJEKT_ID_MUSTER = /^[A-Za-z0-9_-]{16,64}$/;
 
 const ANTWORT_KOEPFE = Object.freeze({
   "content-type": "application/json; charset=utf-8",
@@ -117,7 +117,7 @@ const standardStore = () => getStore({ name: "centric", consistency: "strong" })
 /**
  * Erzeugt den HTTP-Handler für `/api/altplan-upload*`.
  * Produktion nutzt ausschließlich die fail-closed Vorgaben (Schalter AUS, Scanner `nicht_verbunden`,
- * OCR `nicht_verbunden` an `klarnamenLiveGate` gebunden, DSFA `false`).
+ * OCR `nicht_verbunden` an BE-02/Klarnamen-Gate gebunden, DSFA `false`).
  */
 export function erzeugeAltplanUploadHandler(o = {}) {
   const storeHolen = typeof o.store === "function" ? o.store : standardStore;
@@ -126,7 +126,6 @@ export function erzeugeAltplanUploadHandler(o = {}) {
   const scannerBereit = istMalwareScannerBereit(scannerAdapter);
   const dsfaFreigabe = o.dsfaFreigabe === true;
   const ocrAdapter = o.ocrAdapter || erzeugeOcrPipelineAdapter({
-    klarnamenGatePruefer: klarnamenLiveGate,
     dsfaFreigabe: false,
   });
   const speicher = o.speicher || erzeugeSpeicherAttrappe();
@@ -194,6 +193,8 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     const istUpload = pfad === BASIS_PFAD;
     const objektMatch = !istStatus && !istUpload ? OBJEKT_PFAD_MUSTER.exec(pfad) : null;
     if (!istStatus && !istUpload && !objektMatch) return NICHT_GEFUNDEN();
+    if (!istStatus && !istSchalterAn()) return AUS();
+    if (objektMatch && !OBJEKT_ID_MUSTER.test(objektMatch[1])) return NICHT_GEFUNDEN();
 
     const method = req.method.toUpperCase();
     if (istStatus && method !== "GET") {
@@ -206,7 +207,6 @@ export function erzeugeAltplanUploadHandler(o = {}) {
       return antwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "GET, DELETE" });
     }
 
-    if (!istStatus && !istSchalterAn()) return AUS();
     if ((method === "POST" || method === "DELETE") && !herkunftErlaubt(req)) {
       return antwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
     }
@@ -298,7 +298,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
 export default erzeugeAltplanUploadHandler();
 
 export const config = {
-  path: [STATUS_PFAD, BASIS_PFAD, "/api/altplan-upload/*"],
+  path: ["/api/altplan-upload/status", "/api/altplan-upload", "/api/altplan-upload/*"],
   rumpfMaxJeWeg: {
     [STATUS_PFAD]: 4 * 1024,
     [BASIS_PFAD]: UPLOAD_GRENZEN.bytesMax,

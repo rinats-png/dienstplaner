@@ -9,6 +9,7 @@ import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { unterRaumsperre } from "../lib/raumsperre.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
+import { entwurfVerbergenFuer, entwurfstagPruefer, laufenderTag } from "../lib/planfreigabe.mjs";
 import { qualGueltig } from "../lib/fachpruefung.mjs";
 import { BRANCHENMODULE, MITBESTIMMUNG_HINWEIS } from "../lib/branchenmodule.mjs";
 import {
@@ -83,13 +84,21 @@ const echterTag = (s) => {
  * @param {any} plan
  * @param {string} rolle
  * @param {string} personId
+ * @param {any} [mandant]
+ * @param {string} [heute]
  */
-function planNachRolle(plan, rolle, personId) {
+function planNachRolle(plan, rolle, personId, mandant = null, heute = laufenderTag()) {
   if (!istObjekt(plan)) return {};
   if (VOLL_ROLLEN.includes(rolle)) return plan;
   if (rolle === "mitarbeiter" && personId) {
     const praefix = `${personId}|`;
-    return Object.fromEntries(Object.entries(plan).filter(([k]) => k.startsWith(praefix)));
+    const verbergen = mandant ? entwurfVerbergenFuer(mandant, rolle) : false;
+    const regel = verbergen ? entwurfstagPruefer(mandant, heute) : null;
+    return Object.fromEntries(Object.entries(plan).filter(([k]) => {
+      if (!k.startsWith(praefix)) return false;
+      if (!regel) return true;
+      return !regel.istEntwurf(k.slice(praefix.length));
+    }));
   }
   return {};
 }
@@ -148,8 +157,10 @@ export async function revierkontrolleBehandeln(req, opt = {}) {
       const tag = tagParam !== null ? tagParam : betriebstag(new Date());
       if (!echterTag(tag)) return antwort({ fehler: "Bitte einen gültigen Tag (JJJJ-MM-TT) angeben." }, 422);
 
-      const reviere = Array.isArray(m.reviere) ? m.reviere : [];
-      const revierPlan = planNachRolle(m.revierPlan, rolleWirksam, String(s.person));
+      const reviere = VOLL_ROLLEN.includes(rolleWirksam)
+        ? (Array.isArray(m.reviere) ? m.reviere : [])
+        : [];
+      const revierPlan = planNachRolle(m.revierPlan, rolleWirksam, String(s.person), m, betriebstag(new Date()));
       const befunde = VOLL_ROLLEN.includes(rolleWirksam)
         ? revierkontrolleBefunde(m, tag, { module, qualGueltig })
         : [];
@@ -199,6 +210,10 @@ export async function revierkontrolleBehandeln(req, opt = {}) {
       if (!mitW) return gibtEsNicht();
 
       const rolleFrisch = wirksameRolle(s, mitW.bestand);
+      if (rollenSitzungOhneFaktor(s, rolleFrisch)) {
+        await sitzungBeenden(merkmalAus(req));
+        return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+      }
       if (!SCHREIB_ROLLEN.includes(rolleFrisch)) return verboten();
 
       const mFrisch = eigenerMandant(mitW.bestand, s);
@@ -267,7 +282,7 @@ export async function revierkontrolleBehandeln(req, opt = {}) {
 }
 
 export const config = {
-  path: PFAD,
+  path: "/api/revierkontrolle",
   aktiv: () => true,
   lesegrenze: true,
 };
