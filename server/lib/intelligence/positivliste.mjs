@@ -109,11 +109,19 @@ export const FUNKTIONEN = deepFreeze({
 /** Funktionen, die (mit Fremdtext) NICHT freigeschaltet werden dürfen, bis
     die genannte Voraussetzung gebaut ist. Der Bildner verweigert ihren
     Fremdtext mit KI_FUNKTION; die Freischaltung (I13/I16) darf sie nicht
-    anbieten. F7A: Spaltenköpfe und Beispiele einer fremden Tabelle tragen
-    Klarnamen in beliebiger Form — die Leck-Prüfung allein genügt nicht
-    (Review F7). */
-export const FREISCHALTUNG_GESPERRT = deepFreeze({
-  F7A: "serverseitige Maskierung der Tabelle vor der Leck-Prüfung fehlt",
+    anbieten. Aktuell leer: die frühere Sperre von F7A (Spaltenköpfe und
+    Beispiele einer fremden Tabelle tragen Klarnamen in beliebiger Form,
+    Review F7) ist aufgehoben, seit die serverseitige Maskierung
+    (funktionen/altplan-maskierung.mjs) existiert UND der Bildner für F7A
+    ausschließlich ihr Ergebnis annimmt (FREMDTEXT_NUR_MASKIERT). */
+export const FREISCHALTUNG_GESPERRT = deepFreeze({});
+
+/** Funktionen, deren Fremdtext nur in streng geprüfter, serverseitig maskierter Form zugelassen ist. Der
+    Faktenpaket-Bildner prüft jeden Block gegen den benannten Prüfer (faktenpaket.mjs); rohe Zellen, freie
+    Überschriften oder fremdes JSON werden mit KI_FUNKTION verweigert. Das hebt weder Leck-Prüfung noch
+    Rollen-, Namenspolitik- oder Budget-Tore auf. */
+export const FREMDTEXT_NUR_MASKIERT = deepFreeze({
+  F7A: "nur das serverseitig maskierte Tabellenpaket (altplan-maskierung.mjs, f7aPaketPruefen)",
 });
 
 /**

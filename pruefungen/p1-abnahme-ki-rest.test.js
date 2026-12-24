@@ -577,9 +577,9 @@ describe("W-OP-76 Zero-Mock-Echtserver-Integration: 11 restliche deterministisch
     await Promise.all([srvA?.aufraeumen(), srvB?.aufraeumen(), srvC?.aufraeumen()]);
   });
 
-  it("0. Sicherheits-Sperren bleiben unverändert geschlossen (kein Gateway, kein F7A)", () => {
-    expect(FREISCHALTUNG_GESPERRT.F7A).toBeTruthy();
-    expect(KI_GESPERRT.F7A).toBeTruthy();
+  it("0. Externe Sperren bleiben geschlossen (kein Gateway, Import-Port aus); F7A nur lokal/maskiert", () => {
+    expect(FREISCHALTUNG_GESPERRT.F7A).toBeUndefined();
+    expect(KI_GESPERRT.F7A).toBeUndefined();
     expect(KI_PORT_AUS).toBeTruthy();
     expect(hilfeGateway()).toBeNull();
   });

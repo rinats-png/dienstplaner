@@ -243,8 +243,8 @@ describe("F7: Musterlücken", () => {
       expect(kat(t), t).toContain("DRITTE");
     expect(kat("Frau und Herr der Lage bleiben")).not.toContain("DRITTE");
   });
-  it("F7A: Fremdtext ist ohne serverseitige Maskierung nicht freischaltbar", async () => {
-    expect(positivliste.FREISCHALTUNG_GESPERRT && positivliste.FREISCHALTUNG_GESPERRT.F7A).toBeTruthy();
+  it("F7A: Fremdtext ist ohne serverseitige Maskierung nicht zugelassen (nur maskiertes Paket)", async () => {
+    expect(positivliste.FREMDTEXT_NUR_MASKIERT && positivliste.FREMDTEXT_NUR_MASKIERT.F7A).toBeTruthy();
     expect(await code(bilden({ funktion: "F7A", eingabe: { zeitraum: ZR, fremdtext: ["Spalte Früh"] } }))).toBe("KI_FUNKTION");
   });
 });

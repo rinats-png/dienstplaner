@@ -185,10 +185,11 @@ describe("FB4-02: serverseitige F7A-Tabellen-Maskierung vor der Leck-Prüfung", 
     expect(f7aWertMaskieren("x".repeat(500)).length).toBeLessThanOrEqual(F7A_MASKIERUNG_GRENZEN.probeZeichen);
   });
 
-  it("Hart-Sperren bleiben unangetastet: KI_PORT_AUS, FREISCHALTUNG_GESPERRT.F7A, KI_GESPERRT.F7A & faktenpaketBilden; kein Gateway/Netz/Env in altplan-maskierung.mjs", async () => {
+  it("Externe Sperren bleiben unangetastet: KI_PORT_AUS zu; F7A-Fremdtext nur maskiert (rohe Zellen -> KI_FUNKTION); kein Gateway/Netz/Env in altplan-maskierung.mjs", async () => {
     expect(KI_PORT_AUS.status()).toEqual({ aktiv: false, grund: "schalter" });
-    expect(FREISCHALTUNG_GESPERRT.F7A).toBeTruthy();
-    expect(KI_GESPERRT.F7A).toBeTruthy();
+    /* Die frühere Funktionssperre ist aufgehoben (lokaler, maskierter Weg); sie ist durch die Maskierungspflicht ersetzt. */
+    expect(FREISCHALTUNG_GESPERRT.F7A).toBeUndefined();
+    expect(KI_GESPERRT.F7A).toBeUndefined();
     await expect(faktenpaketBilden({
       sitzung: S.leitung,
       ladeBestand: async () => bestand(),

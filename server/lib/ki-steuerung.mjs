@@ -59,8 +59,9 @@ export const KI_FUNKTIONEN = Object.freeze(["F1", "F2", "F3", "F4", "F5", "F6", 
   "F11", "F12", "F13", "F14", "F15", "F16", "F17", "F18"]);
 /** Rollen, die überhaupt auslösen dürfen (Spiegel von ROLLEN_ERLAUBT, per Test abgeglichen). */
 export const KI_ROLLEN_AUSLOESEN = Object.freeze(["leitung", "planer", "mitarbeiter"]);
-/** Funktionen, die nicht eingeschaltet werden dürfen (Spiegel von FREISCHALTUNG_GESPERRT, per Test abgeglichen). */
-export const KI_GESPERRT = Object.freeze({ F7A: "serverseitige Maskierung der Tabelle vor der Leck-Prüfung fehlt" });
+/** Funktionen, die nicht eingeschaltet werden dürfen (Spiegel von FREISCHALTUNG_GESPERRT, per Test abgeglichen). Derzeit keine:
+    F7A ist für den lokalen, serverseitig maskierten Weg freigegeben; externe Modellaufrufe bleiben am Budget-Tor (apiBudget) zu. */
+export const KI_GESPERRT = Object.freeze({});
 
 export const KI_FELD = "kiSteuerung";
 const KI_TEILE = Object.freeze(["betrieb", "funktion", "frage", "pauseAufheben", "pauseSetzen", "leitungPause", "planerModus", "planerSchalter", "planerMehrarbeit", "planerGewichte", "systemSperre",

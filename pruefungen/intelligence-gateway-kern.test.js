@@ -97,11 +97,12 @@ describe("Inert: ohne Schalter erreicht nichts den Anbieter", () => {
       expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
     }
   });
-  it("Funktion nicht freigegeben, gesperrt (F7A), ohne Gateway-Schema/Startstufe (F7B) oder Stufendeckel zu niedrig → kein Anbieteraufruf", async () => {
+  it("Funktion nicht freigegeben (auch F7A), ohne Gateway-Schema/Startstufe (F7B) oder Stufendeckel zu niedrig → kein Anbieteraufruf", async () => {
     const t = bauen({ freigegeben: ["F2"] });
     expect(await code(t.gw.ausfuehren(S.leitung, anfrage("F3")))).toBe("KI_FUNKTION");
-    const g = bauen({ freigegeben: ["F7A"] });
-    expect(await code(g.gw.ausfuehren(S.leitung, anfrage("F7A")))).toBe("KI_FUNKTION"); // G17: FREISCHALTUNG_GESPERRT
+    const g = bauen({ freigegeben: ["F2"] });
+    expect(await code(g.gw.ausfuehren(S.leitung, anfrage("F7A")))).toBe("KI_FUNKTION"); // F7A nicht in funktionenFreigegeben
+    expect(g.anbieter.aufrufe.length).toBe(0);
     const u = bauen({ freigegeben: ["F7B"] });
     expect(await code(u.gw.ausfuehren(S.leitung, anfrage("F7B")))).toBe("KI_EINGABE"); // F7B: außerhalb FUNKTIONEN_IDS & STARTSTUFE (lokale 0-€-Pipeline)
     const v = bauen({ hoechste: 1 });

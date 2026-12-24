@@ -170,13 +170,13 @@ describe("Prozessschalter an (nur im Test)", () => {
     expect(html).not.toContain('role="switch"');
     expect(html).toContain(KI_STEUERUNG_TEXTE.nurLesen);
   });
-  it("alle 18 Funktionen stehen da, Zustand als Text; F7A ist nicht freischaltbar", () => {
+  it("alle 18 Funktionen stehen da, Zustand als Text; F7A ist lokal maskiert schaltbar (externe Modelle bleiben am Budget-Tor zu)", () => {
     const html = rendere("leitung", "an");
     for (const id of FUNKTIONEN_IDS) expect(html, id).toContain(`${id} ${FUNKTIONEN[id].name}: `);
     expect(html).toContain("F3 Ausfall-Vorschlag: an");
     expect(html).toContain("F1 Plan-Erklärer: aus");
-    expect(html).toContain(KI_STEUERUNG_TEXTE.gesperrt);
-    expect(html.match(/role="switch"/g).length).toBe(1 + FUNKTIONEN_IDS.length - 1);   // Hauptschalter + alle außer F7A
+    expect(html).not.toContain(KI_STEUERUNG_TEXTE.gesperrt);
+    expect(html.match(/role="switch"/g).length).toBe(1 + FUNKTIONEN_IDS.length);   // Hauptschalter + alle 18 Funktionen
   });
   it("Wer/Wann nur als Rolle und Datum — keine Personenkennung in der Anzeige", () => {
     for (const rolle of TRANSPARENZ_ROLLEN) {

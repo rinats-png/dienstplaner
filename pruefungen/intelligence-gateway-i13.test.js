@@ -58,17 +58,17 @@ function bauen(o = {}) {
   return { gw, anbieter, limits, ereignisse };
 }
 
-describe("Bedingung 5: F7A bleibt gesperrt — auch ohne Fremdtext und auch, wenn sie freigegeben wäre", () => {
-  it("F7A freigegeben, ohne Fremdtext, mit gültiger Namenspolitik → KI_FUNKTION, kein Anbieteraufruf, kein Verbrauch", async () => {
+describe("Bedingung 5: F7A erlaubt nur freigegebene Aufrufe ohne unmaskierten Fremdtext (Maskierungspflicht)", () => {
+  it("F7A explizit freigegeben, ohne Fremdtext, mit gültiger Namenspolitik → ok gegen die Attrappe", async () => {
     const t = bauen({ namenspolitik: POLITIK, freigegeben: ["F7A"] });
-    expect(await code(t.gw.ausfuehren(S.leitung, anfrage("F7A")))).toBe("KI_FUNKTION");
-    expect(t.anbieter.aufrufe.length).toBe(0);
-    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
+    expect(await code(t.gw.ausfuehren(S.leitung, anfrage("F7A")))).toBe("ok");
+    expect(t.anbieter.aufrufe.length).toBe(1);
   });
-  it("Kontrolle: F7A mit Fremdtext bleibt KI_FUNKTION", async () => {
-    const t = bauen({ namenspolitik: POLITIK });
+  it("Kontrolle: F7A mit unmaskiertem Fremdtext bleibt strikt KI_FUNKTION (kein Anbieteraufruf)", async () => {
+    const t = bauen({ namenspolitik: POLITIK, freigegeben: ["F7A"] });
     expect(await code(t.gw.ausfuehren(S.leitung, anfrage("F7A", { fremdtext: ["Spalte Früh"] })))).toBe("KI_FUNKTION");
     expect(t.anbieter.aufrufe.length).toBe(0);
+    expect(t.limits.stand("raum-a|0").credits.verbraucht).toBe(0);
   });
 });
 
