@@ -273,8 +273,14 @@ self.addEventListener("fetch", (e) => {
   if (url.pathname === "/api/bestand") {
     e.respondWith((async () => {
       const sitzung = await sitzungsmarke(req);
+      const offlineGesperrt = !!(req.headers && req.headers.get("x-centric-offline-erlaubt") === "nein");
       try {
         const netz = await fetch(req);
+        /* SI-P9: Ohne „Zugang merken“ (geteilter Stationsrechner) keinen Bestand offline ablegen und Altbestand räumen. */
+        if (offlineGesperrt) {
+          caches.delete(DATEN).catch(() => {});
+          return netz;
+        }
         /* Nur eine erfolgreiche Antwort auf eine Anfrage mit Sitzung. WP-48.8: nie ein Abruf über das Lesefenster
            (von/bis) — er ist ein Ausschnitt und darf offline nie als Bestand erscheinen. */
         if (netz.ok && sitzung && !url.searchParams.has("von") && !url.searchParams.has("bis")) {
@@ -288,6 +294,7 @@ self.addEventListener("fetch", (e) => {
         }
         return netz;
       } catch (fehler) {
+        if (offlineGesperrt) throw fehler;
         const c = await caches.open(DATEN);
         const alt = await c.match("bestand");
         /* Der Stand gehört der Sitzung, mit der er geholt wurde. Wer sich mit

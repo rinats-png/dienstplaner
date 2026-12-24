@@ -1,14 +1,14 @@
 /* ==========================================================================
    LOHN-STANDARD JE BETRIEB (S7; Betreiberentscheidung 04.12.2026 09:00 Nr. 1, W52)
 
-   „Frühestmöglicher Stichtag: 01.02.2027. Keine automatische globale Aktivierung an diesem Datum. Einführung je Betrieb
+   „Frühestmöglicher Stichtag: 01.01.2027 (NEU-3B vorgezogen). Keine automatische globale Aktivierung an diesem Datum. Einführung je Betrieb
    nach erfolgreicher Prüfung und mindestens einem Monat Vorankündigung. Keine rückwirkenden Änderungen.“
 
    POST /api/lohnfreigabe-standard { mandantId, ab }            Einführung (nur Betreiber, zweiter Faktor, frische Sitzung)
    POST /api/lohnfreigabe-standard { mandantId, zuruecknehmen }  Rücknahme, nur solange der Wirkungsmonat nicht begonnen hat
 
    Der Wirkungsmonat `ab` liegt frühestens im ersten vollen Monat, der mindestens einen Kalendermonat nach dem Tag der
-   Einführung beginnt (fruehesterWirkungsmonat), nie vor CENTRIC_LOHN_FREIGABE_STANDARD_AB und nie vor 2027-02. Die
+   Einführung beginnt (fruehesterWirkungsmonat), nie vor CENTRIC_LOHN_FREIGABE_STANDARD_AB und nie vor 2027-01. Die
    Einführung steht als Serverfeld im Betrieb (einstellungen.lohnFreigabeStandard: ab, eingefuehrtAm, von, verlauf), dazu
    eine Mitteilung in der App an jede aktive Leitung des Betriebs (Art lohnStandardAngekuendigt, ohne Mail und Push: die
    Art steht nicht in ZUSTELLARTEN, gewuenscht() liefert für sie nie einen Weg).
@@ -38,7 +38,7 @@ const plus = (ym, n) => { const i = Number(ym.slice(0, 4)) * 12 + Number(ym.slic
 
 /**
  * Frühester Wirkungsmonat bei Einführung am Tag `heute` (Berlin): der erste Monat, dessen 1. mindestens einen
- * Kalendermonat nach `heute` liegt (31.01. → 28.02. → März), nie vor dem Umgebungswert und nie vor 2027-02.
+ * Kalendermonat nach `heute` liegt (31.01. → 28.02. → März), nie vor dem Umgebungswert und nie vor 2027-01.
  * @param {string} heute JJJJ-MM-TT
  */
 export function fruehesterWirkungsmonat(heute) {
