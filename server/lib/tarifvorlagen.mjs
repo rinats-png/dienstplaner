@@ -22,6 +22,8 @@
 import { kanonischerStatus, regelWirkung, zeitpunktIso } from "./regelstatus.mjs";
 import { monatAbgeschlossen, monatVon, ABSCHLUSS_FELD } from "./monatsabschluss-stand.mjs";
 import { sha256Hex } from "./monatsabschluss.mjs";
+import { ZUSCHLAGSARTEN } from "./zuschlagsbasis.mjs";
+import { zuschlagsregelnFehler } from "./zuschlagsregeln.mjs";
 
 export const TARIF_FAMILIEN = Object.freeze(["bdsw", "avr-diakonie", "tvoed", "avr-caritas", "gesetzlich"]);
 export const BERECHNUNGSARTEN = Object.freeze(["prozent", "festbetrag_je_std", "unbekannt"]);
@@ -1794,10 +1796,74 @@ export function tarifvorlageHistorieAnhaengen(historie, angaben) {
   return { ok: true, historie: Object.freeze([...historie, eintrag]), eintrag };
 }
 
-const PARAMETER_BEREICHE = Object.freeze(["zuschlagssaetze", "einstellungenVorlage", "pausenVorlage", "geltung"]);
+const PARAMETER_BEREICHE = Object.freeze(["zuschlagssaetze", "einstellungenVorlage", "pausenVorlage", "geltung", "bereitschaftsVorlage", "einstellungsProvenienz", "entgeltrunde", "arbeitszeitOeffnung"]);
 const PAUSEN_FELDER = Object.freeze(["ab6h", "ab9h"]);
 const steuerzeichen = (w) => /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(w);
 const textFeldOk = (w, max = 500) => typeof w === "string" && !steuerzeichen(w) && w.trim().length > 0 && w.trim().length <= max;
+
+/** Welche Werte ein Belegblock (einstellungsProvenienz) bestätigt — erst wenn sie gesetzt sind, ist eine Bestätigung zulässig. */
+const PROVENIENZ_ABHAENGIGKEIT = Object.freeze({
+  nachtfenster: Object.freeze([["einstellungenVorlage", "nachtVon"], ["einstellungenVorlage", "nachtBis"]]),
+  arbeitszeit: Object.freeze([["einstellungenVorlage", "wochenstunden"], ["einstellungenVorlage", "ruhezeit"], ["einstellungenVorlage", "maxTagesstunden"], ["einstellungenVorlage", "ausgleichWochen"]]),
+  urlaub: Object.freeze([["einstellungenVorlage", "urlaubsanspruch"]]),
+  pausen: Object.freeze([["pausenVorlage", "ab6h"], ["pausenVorlage", "ab9h"]]),
+});
+const feldGesetzt = (vorlage, bereich, feld) => istObjekt(vorlage[bereich]) && typeof vorlage[bereich][feld] === "number" && Number.isFinite(vorlage[bereich][feld])
+  || (istObjekt(vorlage[bereich]) && typeof vorlage[bereich][feld] === "string" && vorlage[bereich][feld].length > 0);
+
+/** Gemeinsame Vorprüfung aller Änderungswege: Vorlage, Historie (Kette + Bezug zur Vorlage) und Stichtag. */
+function vorpruefungAenderung(vorlage, historie, heute) {
+  if (!istObjekt(vorlage)) return { ok: false, code: "VORLAGE_UNGUELTIG", grund: "Vorlage muss ein Objekt sein." };
+  if (!Array.isArray(historie)) return { ok: false, code: "HISTORIE_UNGUELTIG", grund: "Historie muss eine Liste sein." };
+  const hPr = pruefeTarifvorlagenHistorie(historie);
+  if (hPr.ok === false) return { ok: false, code: "HISTORIE_UNGUELTIG", grund: hPr.grund };
+  if (historie.length > 0) {
+    const letzter = historie[historie.length - 1];
+    if (letzter.vorlageId !== vorlage.id || letzter.snapshotHash !== tarifvorlageSnapshotHash(vorlage)) {
+      return { ok: false, code: "HISTORIE_UNGUELTIG", grund: "Historie passt nicht zur Ausgangsvorlage (vorlageId oder letzter snapshotHash weicht ab)." };
+    }
+  }
+  if (!tagGueltig(heute)) return { ok: false, code: "DATUM_UNGUELTIG", grund: "heute ist Pflicht (JJJJ-MM-TT)." };
+  return null;
+}
+
+/** Gemeinsame Prüfung von Herkunft (durch/am), Begründung und Provenienz-Angaben. Liefert `{ fehler }` oder die normalisierten Werte. */
+function herkunftUndProvenienz(angaben, heute, { geprueftPflicht = false } = {}) {
+  if (!textFeldOk(angaben.durch, 500) || !textFeldOk(angaben.am, 100)) {
+    return { fehler: { code: "HERKUNFT_FEHLT", grund: "Zeitpunkt (am) und Person/Stelle (durch, höchstens 500 Zeichen, ohne Steuerzeichen) sind Pflicht." } };
+  }
+  if (typeof angaben.begruendung !== "string" || steuerzeichen(angaben.begruendung)
+    || angaben.begruendung.trim().length < 10 || angaben.begruendung.trim().length > 500) {
+    return { fehler: { code: "BEGRUENDUNG_UNGUELTIG", grund: "Begründung ist Pflicht (10 bis 500 Zeichen, ohne Steuerzeichen)." } };
+  }
+  if (!textFeldOk(angaben.quelle, 500) || !textFeldOk(angaben.fundstelle, 500)) {
+    return { fehler: { code: "PROVENIENZ_FEHLT", grund: "Quelle und Fundstelle sind Pflicht (höchstens 500 Zeichen, ohne Steuerzeichen)." } };
+  }
+  const quellenUrl = angaben.quellenUrl === undefined ? null : angaben.quellenUrl;
+  if (!urlOk(quellenUrl)) return { fehler: { code: "PROVENIENZ_UNGUELTIG", grund: "quellenUrl muss eine https://-URL oder null sein." } };
+  if (!tagGueltig(angaben.gueltigAb)) {
+    return { fehler: { code: "PROVENIENZ_UNGUELTIG", grund: "gueltigAb ist Pflicht (JJJJ-MM-TT)." } };
+  }
+  const gueltigBis = angaben.gueltigBis === undefined ? null : angaben.gueltigBis;
+  if (gueltigBis !== null && !tagGueltig(gueltigBis)) {
+    return { fehler: { code: "PROVENIENZ_UNGUELTIG", grund: "gueltigBis muss JJJJ-MM-TT oder null sein." } };
+  }
+  if (gueltigBis !== null && gueltigBis < angaben.gueltigAb) {
+    return { fehler: { code: "PROVENIENZ_UNGUELTIG", grund: "gueltigBis liegt vor gueltigAb." } };
+  }
+  const geprueftAm = angaben.geprueftAm === undefined ? null : angaben.geprueftAm;
+  if (geprueftAm === null && geprueftPflicht) {
+    return { fehler: { code: "PROVENIENZ_UNGUELTIG", grund: "geprueftAm ist für die Freigabe Pflicht." } };
+  }
+  if (geprueftAm !== null) {
+    const iso = zeitpunktIso(geprueftAm);
+    if (!iso) return { fehler: { code: "PROVENIENZ_UNGUELTIG", grund: "geprueftAm ist kein gültiges Datum (JJJJ-MM-TT oder ISO-Zeitstempel)." } };
+    if (iso.slice(0, 10) > heute) {
+      return { fehler: { code: "PROVENIENZ_UNGUELTIG", grund: "geprueftAm darf nicht in der Zukunft liegen." } };
+    }
+  }
+  return { quellenUrl, gueltigBis, geprueftAm };
+}
 
 /**
  * Validierter, unveränderlicher Konfigurations- und Audit-Weg zum Eintragen eines offenen
@@ -1827,54 +1893,16 @@ const textFeldOk = (w, max = 500) => typeof w === "string" && !steuerzeichen(w) 
  * @param {{ heute?: string }} [opt]
  */
 export function tarifvorlageParameterEintragen(vorlage, historie, angaben, { heute } = {}) {
-  if (!istObjekt(vorlage)) return { ok: false, code: "VORLAGE_UNGUELTIG", grund: "Vorlage muss ein Objekt sein." };
-  if (!Array.isArray(historie)) return { ok: false, code: "HISTORIE_UNGUELTIG", grund: "Historie muss eine Liste sein." };
-  const hPr = pruefeTarifvorlagenHistorie(historie);
-  if (hPr.ok === false) return { ok: false, code: "HISTORIE_UNGUELTIG", grund: hPr.grund };
-  if (historie.length > 0) {
-    const letzter = historie[historie.length - 1];
-    if (letzter.vorlageId !== vorlage.id || letzter.snapshotHash !== tarifvorlageSnapshotHash(vorlage)) {
-      return { ok: false, code: "HISTORIE_UNGUELTIG", grund: "Historie passt nicht zur Ausgangsvorlage (vorlageId oder letzter snapshotHash weicht ab)." };
-    }
-  }
-  if (!tagGueltig(heute)) {
-    return { ok: false, code: "DATUM_UNGUELTIG", grund: "heute ist Pflicht (JJJJ-MM-TT)." };
-  }
+  const vor = vorpruefungAenderung(vorlage, historie, heute);
+  if (vor) return vor;
   if (!istObjekt(angaben)) return { ok: false, code: "ANGABEN_UNGUELTIG", grund: "Angaben fehlen." };
   if (!PARAMETER_BEREICHE.includes(angaben.bereich)) {
     return { ok: false, code: "BEREICH_UNGUELTIG", grund: `Unbekannter Bereich (erwartet: ${PARAMETER_BEREICHE.join(", ")}).` };
   }
   if (!voll(angaben.schluessel)) return { ok: false, code: "SCHLUESSEL_FEHLT", grund: "schluessel fehlt." };
-  if (!textFeldOk(angaben.durch, 500) || !textFeldOk(angaben.am, 100)) {
-    return { ok: false, code: "HERKUNFT_FEHLT", grund: "Zeitpunkt (am) und Person/Stelle (durch, höchstens 500 Zeichen, ohne Steuerzeichen) sind Pflicht." };
-  }
-  if (typeof angaben.begruendung !== "string" || steuerzeichen(angaben.begruendung)
-    || angaben.begruendung.trim().length < 10 || angaben.begruendung.trim().length > 500) {
-    return { ok: false, code: "BEGRUENDUNG_UNGUELTIG", grund: "Begründung ist Pflicht (10 bis 500 Zeichen, ohne Steuerzeichen)." };
-  }
-  if (!textFeldOk(angaben.quelle, 500) || !textFeldOk(angaben.fundstelle, 500)) {
-    return { ok: false, code: "PROVENIENZ_FEHLT", grund: "Quelle und Fundstelle sind Pflicht (höchstens 500 Zeichen, ohne Steuerzeichen)." };
-  }
-  const quellenUrl = angaben.quellenUrl === undefined ? null : angaben.quellenUrl;
-  if (!urlOk(quellenUrl)) return { ok: false, code: "PROVENIENZ_UNGUELTIG", grund: "quellenUrl muss eine https://-URL oder null sein." };
-  if (!tagGueltig(angaben.gueltigAb)) {
-    return { ok: false, code: "PROVENIENZ_UNGUELTIG", grund: "gueltigAb ist Pflicht (JJJJ-MM-TT)." };
-  }
-  const gueltigBis = angaben.gueltigBis === undefined ? null : angaben.gueltigBis;
-  if (gueltigBis !== null && !tagGueltig(gueltigBis)) {
-    return { ok: false, code: "PROVENIENZ_UNGUELTIG", grund: "gueltigBis muss JJJJ-MM-TT oder null sein." };
-  }
-  if (gueltigBis !== null && gueltigBis < angaben.gueltigAb) {
-    return { ok: false, code: "PROVENIENZ_UNGUELTIG", grund: "gueltigBis liegt vor gueltigAb." };
-  }
-  const geprueftAm = angaben.geprueftAm === undefined ? null : angaben.geprueftAm;
-  if (geprueftAm !== null) {
-    const iso = zeitpunktIso(geprueftAm);
-    if (!iso) return { ok: false, code: "PROVENIENZ_UNGUELTIG", grund: "geprueftAm ist kein gültiges Datum (JJJJ-MM-TT oder ISO-Zeitstempel)." };
-    if (iso.slice(0, 10) > heute) {
-      return { ok: false, code: "PROVENIENZ_UNGUELTIG", grund: "geprueftAm darf nicht in der Zukunft liegen." };
-    }
-  }
+  const prov = herkunftUndProvenienz(angaben, heute);
+  if (prov.fehler) return { ok: false, ...prov.fehler };
+  const { quellenUrl, gueltigBis, geprueftAm } = prov;
 
   const schluessel = angaben.schluessel.trim();
   const baueTeilProv = (istNullWert) => ({
@@ -1965,6 +1993,74 @@ export function tarifvorlageParameterEintragen(vorlage, historie, angaben, { heu
         [`pausen.${schluessel}`]: baueTeilProv(angaben.wert === null),
       },
     };
+  } else if (angaben.bereich === "bereitschaftsVorlage") {
+    if (!Array.isArray(vorlage.bereitschaftsVorlage)) {
+      return { ok: false, code: "VORLAGE_UNGUELTIG", grund: "bereitschaftsVorlage muss eine Liste sein." };
+    }
+    const idx = vorlage.bereitschaftsVorlage.findIndex((b) => istObjekt(b) && voll(b.stufe) && b.stufe.trim() === schluessel);
+    if (idx < 0) return { ok: false, code: "SCHLUESSEL_UNBEKANNT", grund: `Bereitschaftsstufe „${schluessel}“ nicht gefunden.` };
+    if (angaben.wert === undefined) {
+      return { ok: false, code: "WERT_UNGUELTIG", grund: `bereitschaftsVorlage.${schluessel}: wert (Faktor) darf nicht undefined sein.` };
+    }
+    if (angaben.wert !== null && (typeof angaben.wert !== "number" || !Number.isFinite(angaben.wert) || angaben.wert < 0 || angaben.wert > 1)) {
+      return { ok: false, code: "WERT_UNGUELTIG", grund: `bereitschaftsVorlage.${schluessel}: Faktor muss zwischen 0 und 1 liegen oder null sein.` };
+    }
+    if (angaben.wert === null && geprueftAm !== null) {
+      return { ok: false, code: "PROVENIENZ_UNGUELTIG", grund: "geprueftAm ist bei wert: null nicht zulässig — offene Werte bleiben vorlaeufig." };
+    }
+    const alt = vorlage.bereitschaftsVorlage[idx];
+    altWert = alt;
+    neuWert = { ...alt, faktor: angaben.wert, ...baueTeilProv(angaben.wert === null) };
+    kandidat = {
+      ...vorlage,
+      bereitschaftsVorlage: vorlage.bereitschaftsVorlage.map((b, i) => (i === idx ? neuWert : b)),
+    };
+  } else if (angaben.bereich === "einstellungsProvenienz") {
+    const bloecke = istObjekt(vorlage.einstellungsProvenienz) ? vorlage.einstellungsProvenienz : null;
+    if (!bloecke || !Object.prototype.hasOwnProperty.call(bloecke, schluessel)) {
+      return { ok: false, code: "SCHLUESSEL_UNBEKANNT", grund: `Belegblock „${schluessel}“ existiert nicht.` };
+    }
+    if (angaben.wert !== undefined && angaben.wert !== null) {
+      return { ok: false, code: "WERT_UNGUELTIG", grund: "Ein Belegblock bestätigt nur Quelle und Fundstelle — Werte über den jeweiligen Bereich eintragen." };
+    }
+    if (geprueftAm !== null) {
+      const offen = (PROVENIENZ_ABHAENGIGKEIT[schluessel] || [])
+        .filter(([bereich, feld]) => !feldGesetzt(vorlage, bereich, feld)).map(([bereich, feld]) => `${bereich}.${feld}`);
+      if (offen.length > 0) {
+        return { ok: false, code: "WERT_OFFEN", grund: `Beleg „${schluessel}“ kann erst bestätigt werden, wenn die zugehörigen Werte eingetragen sind (offen: ${offen.join(", ")}).`, offen };
+      }
+    }
+    altWert = bloecke[schluessel];
+    neuWert = { ...(istObjekt(altWert) ? altWert : {}), ...baueTeilProv(false) };
+    kandidat = { ...vorlage, einstellungsProvenienz: { ...bloecke, [schluessel]: neuWert } };
+  } else if (angaben.bereich === "entgeltrunde" || angaben.bereich === "arbeitszeitOeffnung") {
+    const block = vorlage[angaben.bereich];
+    const erlaubt = angaben.bereich === "entgeltrunde" ? ["prozent", "wirksamAb", "beleg"] : ["beleg"];
+    if (!istObjekt(block) || !erlaubt.includes(schluessel)) {
+      return { ok: false, code: "SCHLUESSEL_UNBEKANNT", grund: `${angaben.bereich}.${schluessel} existiert nicht (erwartet: ${erlaubt.join(", ")}).` };
+    }
+    const istBeleg = schluessel === "beleg";
+    if (istBeleg ? (angaben.wert !== undefined && angaben.wert !== null) : angaben.wert === undefined) {
+      return { ok: false, code: "WERT_UNGUELTIG", grund: istBeleg ? "Ein Beleg trägt keinen Wert." : `${angaben.bereich}.${schluessel}: wert darf nicht undefined sein.` };
+    }
+    if (schluessel === "prozent" && angaben.wert !== null && (typeof angaben.wert !== "number" || !Number.isFinite(angaben.wert) || angaben.wert < 0 || angaben.wert > 1000)) {
+      return { ok: false, code: "WERT_UNGUELTIG", grund: "entgeltrunde.prozent muss eine Zahl von 0 bis 1000 oder null sein." };
+    }
+    if (schluessel === "wirksamAb" && angaben.wert !== null && !tagGueltig(angaben.wert)) {
+      return { ok: false, code: "WERT_UNGUELTIG", grund: "entgeltrunde.wirksamAb muss JJJJ-MM-TT oder null sein." };
+    }
+    const nullWert = !istBeleg && angaben.wert === null;
+    if (nullWert && geprueftAm !== null) {
+      return { ok: false, code: "PROVENIENZ_UNGUELTIG", grund: "geprueftAm ist bei wert: null nicht zulässig — offene Werte bleiben vorlaeufig." };
+    }
+    const mitWert = istBeleg ? block : { ...block, [schluessel]: angaben.wert };
+    if (geprueftAm !== null && angaben.bereich === "entgeltrunde"
+      && (typeof mitWert.prozent !== "number" || !tagGueltig(mitWert.wirksamAb))) {
+      return { ok: false, code: "WERT_OFFEN", grund: "Entgeltrunde kann erst bestätigt werden, wenn Prozentsatz und Wirksamkeitsdatum eingetragen sind.", offen: ["entgeltrunde.prozent", "entgeltrunde.wirksamAb"] };
+    }
+    altWert = istBeleg ? block : block[schluessel];
+    neuWert = { ...mitWert, ...baueTeilProv(nullWert) };
+    kandidat = { ...vorlage, [angaben.bereich]: neuWert };
   } else {
     if (!GELTUNG_FELDER.includes(schluessel) || !istObjekt(vorlage.geltung)) {
       return { ok: false, code: "SCHLUESSEL_UNBEKANNT", grund: `Geltungsfeld „${schluessel}“ existiert nicht.` };
@@ -2049,4 +2145,467 @@ export function pruefeTarifvorlagenHistorie(historie) {
     vorher = e.hash;
   }
   return { ok: true };
+}
+
+/* ==========================================================================
+   OFFENE PUNKTE, FREIGABE UND NEUE FASSUNG
+   ========================================================================== */
+
+/**
+ * Listet alle Punkte, die eine Vorlage noch als Grundgerüst halten (Spiegel von `istGrundgeruest`).
+ * Jeder Punkt nennt den Aufruf von `tarifvorlageParameterEintragen` (`korrektur`), der ihn schließt;
+ * `freigabe` schließt `tarifvorlageFreigeben`. Eine leere Liste bedeutet: `istGrundgeruest` ist `false`.
+ * @param {any} vorlage
+ * @param {{ heute?: string }} [opt]
+ * @returns {Array<{ bereich: string, schluessel: string, grund: "wert_offen"|"beleg_offen"|"freigabe_offen"|"vorlage_ungueltig", text: string, korrektur: { bereich: string, schluessel: string } }>}
+ */
+export function tarifvorlageOffenePunkte(vorlage, { heute } = {}) {
+  const punkte = [];
+  const add = (bereich, schluessel, grund, text, korrektur = { bereich, schluessel }) => punkte.push({ bereich, schluessel, grund, text, korrektur });
+  if (!istObjekt(vorlage)) {
+    add("vorlage", "vorlage", "vorlage_ungueltig", "Vorlage ist kein Objekt.", { bereich: "vorlage", schluessel: "vorlage" });
+    return punkte;
+  }
+  const geltung = istObjekt(vorlage.geltung) ? vorlage.geltung : null;
+  const geltungPflicht = vorlage.familie === "bdsw" ? ["bundesland", "tarifgebiet"]
+    : (vorlage.familie === "avr-diakonie" ? ["regionalverband", "anlage"] : []);
+  if (!geltung) add("geltung", "geltung", "wert_offen", "Geltungsbereich fehlt.");
+  else for (const k of geltungPflicht) if (!voll(geltung[k])) add("geltung", k, "wert_offen", `Geltungsbereich: ${k} fehlt.`);
+
+  const ev = istObjekt(vorlage.einstellungenVorlage) ? vorlage.einstellungenVorlage : {};
+  for (const k of PFLICHT_EINSTELLUNGEN) {
+    const val = ev[k];
+    const ok = k === "nachtVon" || k === "nachtBis" ? typeof val === "string" && ZEIT.test(val) : typeof val === "number" && Number.isFinite(val);
+    if (!ok) add("einstellungenVorlage", k, "wert_offen", `Einstellung ${k} ist offen.`);
+  }
+  const pv = istObjekt(vorlage.pausenVorlage) ? vorlage.pausenVorlage : {};
+  for (const k of PAUSEN_FELDER) {
+    if (typeof pv[k] !== "number" || !Number.isFinite(pv[k])) add("pausenVorlage", k, "wert_offen", `Pause ${k} ist offen.`);
+  }
+  if (!Array.isArray(vorlage.zuschlagssaetze)) add("zuschlagssaetze", "zuschlagssaetze", "wert_offen", "Zuschlagssätze fehlen.");
+  else {
+    vorlage.zuschlagssaetze.forEach((z, i) => {
+      const key = istObjekt(z) ? (voll(z.id) ? z.id.trim() : (voll(z.art) ? z.art.trim() : `#${i + 1}`)) : `#${i + 1}`;
+      if (!istObjekt(z) || z.berechnungsart === "unbekannt" || typeof z.wert !== "number" || !Number.isFinite(z.wert)) {
+        add("zuschlagssaetze", key, "wert_offen", `Zuschlagssatz ${key}: Berechnungsart und Wert sind offen.`);
+      } else if (effektiverTeilStatus(z, vorlage, heute) !== "geprueft") {
+        add("zuschlagssaetze", key, "beleg_offen", `Zuschlagssatz ${key}: Quelle, Fundstelle und Prüfdatum fehlen.`);
+      }
+    });
+  }
+  if (!Array.isArray(vorlage.bereitschaftsVorlage)) add("bereitschaftsVorlage", "bereitschaftsVorlage", "wert_offen", "Bereitschaftsstufen fehlen.");
+  else {
+    vorlage.bereitschaftsVorlage.forEach((b, i) => {
+      const key = istObjekt(b) && voll(b.stufe) ? b.stufe.trim() : `#${i + 1}`;
+      if (!istObjekt(b) || typeof b.faktor !== "number" || !Number.isFinite(b.faktor)) {
+        add("bereitschaftsVorlage", key, "wert_offen", `Bereitschaftsstufe ${key}: Faktor ist offen.`);
+      } else if (effektiverTeilStatus(b, vorlage, heute) !== "geprueft") {
+        add("bereitschaftsVorlage", key, "beleg_offen", `Bereitschaftsstufe ${key}: Beleg fehlt.`);
+      }
+    });
+  }
+  if (istObjekt(vorlage.einstellungsProvenienz)) {
+    for (const [k, p] of Object.entries(vorlage.einstellungsProvenienz)) {
+      if (istObjekt(p) && effektiverTeilStatus(p, vorlage, heute) === "geprueft") continue;
+      let korrektur = { bereich: "einstellungsProvenienz", schluessel: k };
+      if (Object.prototype.hasOwnProperty.call(ev, k)) korrektur = { bereich: "einstellungenVorlage", schluessel: k };
+      else if (k.startsWith("pausen.") && PAUSEN_FELDER.includes(k.slice(7))) korrektur = { bereich: "pausenVorlage", schluessel: k.slice(7) };
+      add("einstellungsProvenienz", k, "beleg_offen", `Beleg „${k}“: Quelle, Fundstelle und Prüfdatum fehlen.`, korrektur);
+    }
+  }
+  for (const bereich of ["entgeltrunde", "arbeitszeitOeffnung"]) {
+    const block = vorlage[bereich];
+    if (!istObjekt(block) || effektiverTeilStatus(block, vorlage, heute) === "geprueft") continue;
+    const wertOffen = bereich === "entgeltrunde" && (typeof block.prozent !== "number" || !tagGueltig(block.wirksamAb));
+    add(bereich, "beleg", wertOffen ? "wert_offen" : "beleg_offen", `${bereich}: Beleg fehlt.`, { bereich, schluessel: !wertOffen ? "beleg" : (typeof block.prozent !== "number" ? "prozent" : "wirksamAb") });
+  }
+  if (effektiverVorlagenStatus(vorlage, heute) !== "geprueft" || vorlage.grundgeruest === true
+    || (vorlage.grundgeruest !== undefined && typeof vorlage.grundgeruest !== "boolean")) {
+    add("freigabe", "vorlage", "freigabe_offen", "Freigabe der Vorlage (Quelle, Fundstelle, Prüfdatum) steht aus.", { bereich: "freigabe", schluessel: "vorlage" });
+  }
+  return punkte;
+}
+
+/**
+ * Gibt eine vollständig befüllte Vorlage frei (Leitung): setzt Quelle, Fundstelle, Gültigkeit und Prüfdatum der
+ * Vorlage, bestätigt alle offenen Freigabepunkte und hebt `grundgeruest` auf. Fail-closed: bleibt irgendein Wert
+ * oder Beleg offen, ein Freigabepunkt unbestätigt oder verletzt die Vorlage ArbZG §§ 3–5, geschieht nichts.
+ *
+ * @param {any} vorlage
+ * @param {readonly any[]} historie
+ * @param {{ quelle: string, fundstelle: string, quellenUrl?: string|null, gueltigAb: string, gueltigBis?: string|null,
+ *   geprueftAm: string, erledigteFreigaben: string[], begruendung: string, durch: string, am: string }} angaben
+ * @param {{ heute?: string }} [opt]
+ */
+export function tarifvorlageFreigeben(vorlage, historie, angaben, { heute } = {}) {
+  const vor = vorpruefungAenderung(vorlage, historie, heute);
+  if (vor) return vor;
+  if (!istObjekt(angaben)) return { ok: false, code: "ANGABEN_UNGUELTIG", grund: "Angaben fehlen." };
+  const prov = herkunftUndProvenienz(angaben, heute, { geprueftPflicht: true });
+  if (prov.fehler) return { ok: false, ...prov.fehler };
+  const { quellenUrl, gueltigBis, geprueftAm } = prov;
+  const erledigt = Array.isArray(angaben.erledigteFreigaben) ? angaben.erledigteFreigaben.filter((t) => typeof t === "string").map((t) => t.trim()) : [];
+  const offeneFreigaben = Array.isArray(vorlage.offeneFreigaben) ? vorlage.offeneFreigaben : [];
+  const unbestaetigt = offeneFreigaben.filter((t) => !erledigt.includes(String(t).trim()));
+  if (unbestaetigt.length > 0) {
+    return { ok: false, code: "FREIGABEPUNKTE_OFFEN", grund: `${unbestaetigt.length} Freigabepunkt(e) sind nicht bestätigt.`, offen: unbestaetigt };
+  }
+  const gueltigFeld = {};
+  if (vorlage.gueltigVon !== undefined) gueltigFeld.gueltigVon = angaben.gueltigAb;
+  if (vorlage.gueltigAb !== undefined || vorlage.gueltigVon === undefined) gueltigFeld.gueltigAb = angaben.gueltigAb;
+  const kandidat = {
+    ...vorlage,
+    ...gueltigFeld,
+    gueltigBis,
+    quelle: angaben.quelle.trim(),
+    fundstelle: angaben.fundstelle.trim(),
+    quellenUrl,
+    geprueftAm,
+    pruefstatus: "geprueft",
+    offeneFreigaben: [],
+    grundgeruest: false,
+    grundgeruestHinweis: null,
+  };
+  const pr = pruefeTarifvorlage(kandidat, { heute });
+  if (pr.arbzgVerstoesse.length > 0) {
+    return { ok: false, code: "ARBZG_UNTERGRENZE", grund: pr.arbzgVerstoesse[0], fehler: pr.fehler, arbzgVerstoesse: pr.arbzgVerstoesse };
+  }
+  if (!pr.ok) return { ok: false, code: "VORLAGE_UNGUELTIG", grund: pr.fehler[0] || "Freigabe ergibt keine gültige Tarifvorlage.", fehler: pr.fehler };
+  const offen = tarifvorlageOffenePunkte(kandidat, { heute });
+  if (offen.length > 0 || pr.grundgeruest || pr.pruefstatus !== "geprueft") {
+    return { ok: false, code: "VORLAGE_UNVOLLSTAENDIG", grund: `Freigabe nicht möglich: ${offen.length} Punkt(e) sind noch offen.`, offenePunkte: offen };
+  }
+  const endVorlage = tiefFrieren(kandidat);
+  const hist = tarifvorlageHistorieAnhaengen(historie, {
+    vorlage: endVorlage,
+    wirksamAb: angaben.gueltigAb,
+    am: angaben.am,
+    durch: angaben.durch,
+    aktion: "freigegeben",
+    diff: [{ bereich: "freigabe", feld: "vorlage", von: vorlage.pruefstatus ?? null, nach: "geprueft", aktion: "aendern" }],
+    heute,
+  });
+  if (hist.ok === false) return hist;
+  return { ok: true, vorlage: endVorlage, historie: hist.historie, eintrag: hist.eintrag, pruefung: pr };
+}
+
+/** Setzt die Prüfung eines Teilblocks mit eigener Provenienz zurück (Werte und Quellenangaben bleiben als Vorbelegung erhalten). */
+const teilZuruecksetzen = (t) => (hatEigeneProvenienz(t) ? { ...t, pruefstatus: "vorlaeufig", geprueftAm: null } : t);
+
+/**
+ * Legt eine neue Fassung einer Vorlage an (Versionierung): neue `version`, Vorlage wieder `vorlaeufig` und
+ * Grundgerüst, alle Teilbelege auf „nicht geprüft“ (Werte und Quellen bleiben als Vorbelegung). Eine zusätzliche
+ * Freigabeaufgabe verlangt die erneute Prüfung. Die bisherige Fassung bleibt in der Historie nachvollziehbar.
+ *
+ * @param {any} vorlage
+ * @param {readonly any[]} historie
+ * @param {{ version: string, begruendung: string, durch: string, am: string }} angaben
+ * @param {{ heute?: string }} [opt]
+ */
+export function tarifvorlageNeueVersion(vorlage, historie, angaben, { heute } = {}) {
+  const vor = vorpruefungAenderung(vorlage, historie, heute);
+  if (vor) return vor;
+  if (!istObjekt(angaben)) return { ok: false, code: "ANGABEN_UNGUELTIG", grund: "Angaben fehlen." };
+  if (!textFeldOk(angaben.durch, 500) || !textFeldOk(angaben.am, 100)) {
+    return { ok: false, code: "HERKUNFT_FEHLT", grund: "Zeitpunkt (am) und Person/Stelle (durch, höchstens 500 Zeichen, ohne Steuerzeichen) sind Pflicht." };
+  }
+  if (typeof angaben.begruendung !== "string" || steuerzeichen(angaben.begruendung)
+    || angaben.begruendung.trim().length < 10 || angaben.begruendung.trim().length > 500) {
+    return { ok: false, code: "BEGRUENDUNG_UNGUELTIG", grund: "Begründung ist Pflicht (10 bis 500 Zeichen, ohne Steuerzeichen)." };
+  }
+  if (!textFeldOk(angaben.version, 64)) return { ok: false, code: "VERSION_UNGUELTIG", grund: "version ist Pflicht (höchstens 64 Zeichen, ohne Steuerzeichen)." };
+  const version = angaben.version.trim();
+  if (version === vorlage.version || historie.some((e) => e.vorlageId === vorlage.id && e.version === version)) {
+    return { ok: false, code: "VERSION_VERGEBEN", grund: `Die Fassung „${version}“ gibt es für diese Vorlage bereits.` };
+  }
+  const hinweis = `Neue Fassung ${version}: alle Werte und Belege erneut gegen die Quelle prüfen`;
+  const kandidat = {
+    ...vorlage,
+    version,
+    pruefstatus: "vorlaeufig",
+    geprueftAm: null,
+    grundgeruest: true,
+    grundgeruestHinweis: GRUNDGERUEST_LABEL,
+    zuschlagssaetze: Array.isArray(vorlage.zuschlagssaetze) ? vorlage.zuschlagssaetze.map(teilZuruecksetzen) : vorlage.zuschlagssaetze,
+    bereitschaftsVorlage: Array.isArray(vorlage.bereitschaftsVorlage) ? vorlage.bereitschaftsVorlage.map(teilZuruecksetzen) : vorlage.bereitschaftsVorlage,
+    ...(istObjekt(vorlage.einstellungsProvenienz)
+      ? { einstellungsProvenienz: Object.fromEntries(Object.entries(vorlage.einstellungsProvenienz).map(([k, p]) => [k, teilZuruecksetzen(p)])) }
+      : {}),
+    ...(istObjekt(vorlage.entgeltrunde) ? { entgeltrunde: teilZuruecksetzen(vorlage.entgeltrunde) } : {}),
+    ...(istObjekt(vorlage.arbeitszeitOeffnung) ? { arbeitszeitOeffnung: teilZuruecksetzen(vorlage.arbeitszeitOeffnung) } : {}),
+    offeneFreigaben: [...(Array.isArray(vorlage.offeneFreigaben) ? vorlage.offeneFreigaben : []), hinweis],
+  };
+  const pr = pruefeTarifvorlage(kandidat, { heute });
+  if (!pr.ok) return { ok: false, code: "VORLAGE_UNGUELTIG", grund: pr.fehler[0] || "Neue Fassung ergibt keine gültige Tarifvorlage.", fehler: pr.fehler };
+  const endVorlage = tiefFrieren(kandidat);
+  const hist = tarifvorlageHistorieAnhaengen(historie, {
+    vorlage: endVorlage,
+    wirksamAb: null,
+    am: angaben.am,
+    durch: angaben.durch,
+    aktion: "neue-version",
+    diff: [{ bereich: "vorlage", feld: "version", von: vorlage.version, nach: version, aktion: "aendern" }],
+    heute,
+  });
+  if (hist.ok === false) return hist;
+  return { ok: true, vorlage: endVorlage, historie: hist.historie, eintrag: hist.eintrag, pruefung: pr };
+}
+
+/* ==========================================================================
+   TARIFEDITOR JE MANDANT: Arbeitskopien, Freigabe und Aktivierung
+   Zustand (am Betrieb unter `tarifvorlagen`, nur Leitung):
+     { version: 1,
+       vorlagen: { [id]: { vorlage, historie } },     // Arbeitskopien je Betrieb, jede mit eigener Hash-Kette
+       aktiv: null | { vorlageId, version, snapshotHash, wirksamAb, am, durch, vorlage },
+       aktivierungen: [] }                             // append-only Hash-Kette aller Aktivierungen
+   Alle Funktionen sind rein, liefern frische (nicht eingefrorene) Kopien und verweigern fail-closed.
+   ========================================================================== */
+export const TARIF_MANDANT_MAX_VORLAGEN = 50;
+export const TARIF_MANDANT_MAX_BYTES = 1_500_000;
+const MANDANT_VORLAGE_ID = /^[a-z0-9][a-z0-9._-]{1,62}$/;
+const klon = (x) => JSON.parse(JSON.stringify(x));
+
+/** Leerer Zustand eines Betriebs. */
+export function tarifMandantZustandNeu() {
+  return { version: 1, vorlagen: {}, aktiv: null, aktivierungen: [] };
+}
+
+/**
+ * Prüft die Wertform des Zustands (Server-Wertform beim Speichern und Vorbedingung aller Zustandsfunktionen):
+ * Ketten lückenlos, Prüfsummen stimmig, jede Vorlage schema- und ArbZG-konform, eine als freigegeben geführte
+ * Vorlage und die aktive Vorlage vollständig (kein offener Punkt). `null`/`undefined` ist „nicht vorhanden“ und gültig.
+ * @param {any} zustand
+ * @returns {string | null} Grund der Ablehnung oder null
+ */
+export function tarifMandantZustandFehler(zustand) {
+  if (zustand === undefined || zustand === null) return null;
+  if (!istObjekt(zustand) || zustand.version !== 1) return "Tarifvorlagen: unbekannte Form oder Version.";
+  if (!istObjekt(zustand.vorlagen)) return "Tarifvorlagen: vorlagen muss ein Objekt sein.";
+  if (!Array.isArray(zustand.aktivierungen)) return "Tarifvorlagen: aktivierungen muss eine Liste sein.";
+  let groesse = 0;
+  try { groesse = JSON.stringify(zustand).length; } catch { return "Tarifvorlagen: nicht serialisierbar."; }
+  if (groesse > TARIF_MANDANT_MAX_BYTES) return "Tarifvorlagen: zu umfangreich.";
+  const ids = Object.keys(zustand.vorlagen);
+  if (ids.length > TARIF_MANDANT_MAX_VORLAGEN) return `Tarifvorlagen: höchstens ${TARIF_MANDANT_MAX_VORLAGEN} Arbeitskopien je Betrieb.`;
+  for (const id of ids) {
+    const e = zustand.vorlagen[id];
+    if (!MANDANT_VORLAGE_ID.test(id)) return `Tarifvorlage „${id.slice(0, 40)}“: ungültige Kennung.`;
+    if (!istObjekt(e) || !istObjekt(e.vorlage) || !Array.isArray(e.historie) || e.historie.length === 0) return `Tarifvorlage „${id}“: Aufbau ungültig.`;
+    if (e.vorlage.id !== id) return `Tarifvorlage „${id}“: Kennung stimmt nicht mit dem Schlüssel überein.`;
+    const pr = pruefeTarifvorlage(e.vorlage);
+    if (!pr.ok) return `Tarifvorlage „${id}“: ${pr.fehler[0]}`;
+    const h = pruefeTarifvorlagenHistorie(e.historie);
+    if (!h.ok) return `Tarifvorlage „${id}“: Historie: ${h.grund}`;
+    const letzter = e.historie[e.historie.length - 1];
+    if (letzter.vorlageId !== id || letzter.snapshotHash !== tarifvorlageSnapshotHash(e.vorlage)) return `Tarifvorlage „${id}“: Historie passt nicht zum Stand der Vorlage.`;
+    if (e.vorlage.grundgeruest === false && istGrundgeruest(e.vorlage)) return `Tarifvorlage „${id}“: als freigegeben geführt, aber nicht vollständig.`;
+  }
+  const hk = pruefeTarifvorlagenHistorie(zustand.aktivierungen);
+  if (!hk.ok) return `Tarifvorlagen: Aktivierungen: ${hk.grund}`;
+  if (zustand.aktiv === null || zustand.aktiv === undefined) return zustand.aktivierungen.length === 0 ? null : "Tarifvorlagen: Aktivierungen ohne aktive Vorlage.";
+  const a = zustand.aktiv;
+  if (!istObjekt(a) || !istObjekt(a.vorlage)) return "Tarifvorlagen: aktive Vorlage ungültig.";
+  if (a.vorlageId !== a.vorlage.id || a.version !== a.vorlage.version) return "Tarifvorlagen: aktive Vorlage passt nicht zu Kennung oder Fassung.";
+  if (a.snapshotHash !== tarifvorlageSnapshotHash(a.vorlage)) return "Tarifvorlagen: Prüfsumme der aktiven Vorlage weicht ab.";
+  const pa = pruefeTarifvorlage(a.vorlage);
+  if (!pa.ok) return `Tarifvorlagen: aktive Vorlage: ${pa.fehler[0]}`;
+  if (istGrundgeruest(a.vorlage)) return "Tarifvorlagen: aktive Vorlage ist nicht vollständig geprüft.";
+  const lAkt = zustand.aktivierungen[zustand.aktivierungen.length - 1];
+  if (!lAkt || lAkt.snapshotHash !== a.snapshotHash || lAkt.vorlageId !== a.vorlageId) return "Tarifvorlagen: Aktivierungsverlauf passt nicht zur aktiven Vorlage.";
+  return null;
+}
+
+const zustandAblehnung = (zustand) => {
+  const f = tarifMandantZustandFehler(zustand === undefined || zustand === null ? tarifMandantZustandNeu() : zustand);
+  return f ? { ok: false, code: "ZUSTAND_UNGUELTIG", grund: f } : null;
+};
+const zustandKopie = (zustand) => (istObjekt(zustand) ? klon(zustand) : tarifMandantZustandNeu());
+
+/**
+ * Legt aus einem Gerüst oder regionalen Entwurf eine Arbeitskopie für den Betrieb an.
+ * @param {any} zustand
+ * @param {any} basis Vorlage aus `TARIFVORLAGEN_GERUESTE` / `TARIFVORLAGEN_REGIONAL_ENTWUERFE` oder eigene Vorlage
+ * @param {{ id?: string, durch: string, am: string }} angaben
+ * @param {{ heute?: string }} [opt]
+ */
+export function tarifMandantEntwurfAnlegen(zustand, basis, angaben, { heute } = {}) {
+  const ab = zustandAblehnung(zustand);
+  if (ab) return ab;
+  if (!tagGueltig(heute)) return { ok: false, code: "DATUM_UNGUELTIG", grund: "heute ist Pflicht (JJJJ-MM-TT)." };
+  if (!istObjekt(basis) || !istObjekt(angaben)) return { ok: false, code: "VORLAGE_UNGUELTIG", grund: "Basisvorlage und Angaben sind Pflicht." };
+  const id = voll(angaben.id) ? angaben.id.trim() : basis.id;
+  if (typeof id !== "string" || !MANDANT_VORLAGE_ID.test(id)) {
+    return { ok: false, code: "ID_UNGUELTIG", grund: "Kennung: 2–63 Zeichen aus a–z, 0–9, Punkt, Minus und Unterstrich (Beginn mit Buchstabe oder Ziffer)." };
+  }
+  const z = zustandKopie(zustand);
+  if (Object.prototype.hasOwnProperty.call(z.vorlagen, id)) return { ok: false, code: "ID_VERGEBEN", grund: `Die Kennung „${id}“ ist in diesem Betrieb bereits vergeben.` };
+  if (Object.keys(z.vorlagen).length >= TARIF_MANDANT_MAX_VORLAGEN) {
+    return { ok: false, code: "ZU_VIELE_VORLAGEN", grund: `Höchstens ${TARIF_MANDANT_MAX_VORLAGEN} Arbeitskopien je Betrieb.` };
+  }
+  const kopie = klon({ ...basis, id });
+  const pr = pruefeTarifvorlage(kopie, { heute });
+  if (!pr.ok) return { ok: false, code: pr.arbzgVerstoesse.length ? "ARBZG_UNTERGRENZE" : "VORLAGE_UNGUELTIG", grund: pr.fehler[0], fehler: pr.fehler };
+  const hist = tarifvorlageHistorieAnhaengen([], { vorlage: kopie, am: angaben.am, durch: angaben.durch, aktion: "entwurf-angelegt", heute });
+  if (hist.ok === false) return hist;
+  z.vorlagen[id] = { vorlage: kopie, historie: klon(hist.historie) };
+  return { ok: true, zustand: z, vorlage: klon(kopie), eintrag: klon(hist.eintrag), offenePunkte: tarifvorlageOffenePunkte(kopie, { heute }) };
+}
+
+/** Verwirft eine nicht aktive Arbeitskopie. */
+export function tarifMandantEntwurfVerwerfen(zustand, id) {
+  const ab = zustandAblehnung(zustand);
+  if (ab) return ab;
+  const z = zustandKopie(zustand);
+  if (typeof id !== "string" || !Object.prototype.hasOwnProperty.call(z.vorlagen, id)) return { ok: false, code: "VORLAGE_UNBEKANNT", grund: "Arbeitskopie nicht gefunden." };
+  if (z.aktiv && z.aktiv.vorlageId === id) return { ok: false, code: "VORLAGE_AKTIV", grund: "Die aktive Vorlage lässt sich nicht verwerfen — erst eine andere aktivieren." };
+  delete z.vorlagen[id];
+  return { ok: true, zustand: z };
+}
+
+const BEARBEITUNGEN = Object.freeze({
+  parameter: tarifvorlageParameterEintragen,
+  freigeben: tarifvorlageFreigeben,
+  neueVersion: tarifvorlageNeueVersion,
+});
+
+/**
+ * Bearbeitet eine Arbeitskopie über den validierten Weg.
+ * @param {any} zustand
+ * @param {string} id
+ * @param {"parameter"|"freigeben"|"neueVersion"} aktion
+ * @param {any} angaben Angaben der jeweiligen Funktion (`tarifvorlageParameterEintragen` / `Freigeben` / `NeueVersion`)
+ * @param {{ heute?: string }} [opt]
+ */
+export function tarifMandantBearbeiten(zustand, id, aktion, angaben, { heute } = {}) {
+  const ab = zustandAblehnung(zustand);
+  if (ab) return ab;
+  if (!Object.prototype.hasOwnProperty.call(BEARBEITUNGEN, aktion)) return { ok: false, code: "AKTION_UNBEKANNT", grund: "Unbekannte Aktion (erwartet: parameter, freigeben, neueVersion)." };
+  const z = zustandKopie(zustand);
+  if (typeof id !== "string" || !Object.prototype.hasOwnProperty.call(z.vorlagen, id)) return { ok: false, code: "VORLAGE_UNBEKANNT", grund: "Arbeitskopie nicht gefunden." };
+  const e = z.vorlagen[id];
+  const erg = BEARBEITUNGEN[aktion](e.vorlage, e.historie, angaben, { heute });
+  if (!erg.ok) return erg;
+  z.vorlagen[id] = { vorlage: klon(erg.vorlage), historie: klon(erg.historie) };
+  return { ok: true, zustand: z, vorlage: klon(erg.vorlage), eintrag: klon(erg.eintrag), pruefung: erg.pruefung, offenePunkte: tarifvorlageOffenePunkte(erg.vorlage, { heute }) };
+}
+
+/**
+ * Bildet die Zuschlagssätze einer vollständigen Vorlage auf die Zuschlagsregeln des Betriebs ab (nur Prozentsätze je
+ * Anlass nacht/sonntag/feiertag/samstag). Festbeträge je Stunde, weitere Anlässe und mehrfach vorkommende Anlässe werden
+ * NICHT übernommen und ausdrücklich benannt (keine stille Näherung).
+ * @param {any} vorlage
+ */
+export function tarifvorlageZuschlagsregeln(vorlage) {
+  const liste = istObjekt(vorlage) && Array.isArray(vorlage.zuschlagssaetze) ? vorlage.zuschlagssaetze : [];
+  const anzahl = new Map();
+  for (const z of liste) if (istObjekt(z) && z.berechnungsart === "prozent") anzahl.set(z.art, (anzahl.get(z.art) || 0) + 1);
+  const regeln = [];
+  const nichtUebernommen = [];
+  for (const z of liste) {
+    const bez = istObjekt(z) ? String(z.name ?? z.art ?? "?") : "?";
+    let grund = null;
+    if (!istObjekt(z) || z.berechnungsart !== "prozent") grund = "Berechnungsart ist kein Prozentsatz (Festbetrag je Stunde ist im Betriebsmodell nicht abbildbar)";
+    else if (!ZUSCHLAGSARTEN.includes(z.art)) grund = "Anlass ist im Betriebsmodell nicht vorgesehen";
+    else if ((anzahl.get(z.art) || 0) > 1) grund = "Der Anlass kommt mehrfach vor (zeit- oder bedingungsabhängige Regeln sind nicht abbildbar)";
+    if (grund) { nichtUebernommen.push({ art: istObjekt(z) ? (z.art ?? null) : null, name: bez, grund }); continue; }
+    const quelle = voll(z.quelle) ? z.quelle : vorlage.quelle;
+    const ab = tagGueltig(z.gueltigAb) ? z.gueltigAb : vorlageGueltigAb(vorlage);
+    regeln.push({
+      id: `z${regeln.length + 1}`,
+      art: z.art,
+      name: bez.trim().slice(0, 80),
+      prozent: z.wert,
+      aktiv: z.aktiv === true,
+      ...(voll(quelle) ? { quelle: quelle.trim().slice(0, 200) } : {}),
+      ...(tagGueltig(ab) ? { gueltigAb: ab } : {}),
+    });
+  }
+  return { regeln, nichtUebernommen };
+}
+
+/**
+ * Aktiviert eine vollständig geprüfte Arbeitskopie für den Betrieb: Vorschau (Monatsabschluss-Schutz, ArbZG,
+ * Gültigkeitszeitraum) muss `anwendbar` sein, sonst geschieht nichts. Setzt Arbeitszeit-, Urlaubs-, Nacht- und Pausenwerte
+ * und die Zuschlagsregeln (ersetzt die bisherigen; Nicht-Abbildbares wird benannt), vermerkt `tarifwerk` und hängt die
+ * Aktivierung an die Hash-Kette. Bereitschaftsstufen des Betriebs bleiben unberührt.
+ * @param {any} zustand
+ * @param {any} mandant
+ * @param {string} id
+ * @param {{ wirksamAb?: string, durch: string, am: string }} angaben
+ * @param {{ heute?: string }} [opt]
+ */
+export function tarifMandantAktivieren(zustand, mandant, id, angaben, { heute } = {}) {
+  const ab = zustandAblehnung(zustand);
+  if (ab) return ab;
+  if (!tagGueltig(heute)) return { ok: false, code: "DATUM_UNGUELTIG", grund: "heute ist Pflicht (JJJJ-MM-TT)." };
+  if (!istObjekt(mandant)) return { ok: false, code: "MANDANT_UNGUELTIG", grund: "Betrieb fehlt." };
+  if (!istObjekt(angaben)) return { ok: false, code: "ANGABEN_UNGUELTIG", grund: "Angaben fehlen." };
+  const z = zustandKopie(zustand);
+  if (typeof id !== "string" || !Object.prototype.hasOwnProperty.call(z.vorlagen, id)) return { ok: false, code: "VORLAGE_UNBEKANNT", grund: "Arbeitskopie nicht gefunden." };
+  const { vorlage } = z.vorlagen[id];
+  const vorschau = tarifvorlageAnwendenVorschau(mandant, vorlage, { wirksamAb: angaben.wirksamAb, heute });
+  if (!vorschau.ok) return { ok: false, code: vorschau.code, grund: vorschau.grund, vorschau };
+  const offen = tarifvorlageOffenePunkte(vorlage, { heute });
+  if (!vorschau.anwendbar || offen.length > 0) {
+    const grund = offen.length > 0 ? `Noch ${offen.length} offene(r) Punkt(e) — erst vollständig befüllen, belegen und freigeben.`
+      : (vorschau.pruefstatus !== "geprueft" ? "Vorlage ist nicht geprüft."
+        : (vorschau.offeneFreigaben.length > 0 ? "Es gibt unbestätigte Freigabepunkte."
+          : "Der Zielstichtag liegt außerhalb des Gültigkeitszeitraums der Vorlage."));
+    return { ok: false, code: "NICHT_ANWENDBAR", grund, offenePunkte: offen, vorschau };
+  }
+  const { regeln, nichtUebernommen } = tarifvorlageZuschlagsregeln(vorlage);
+  const fehlerRegeln = zuschlagsregelnFehler(regeln);
+  if (fehlerRegeln) return { ok: false, code: "ZUSCHLAG_UNGUELTIG", grund: fehlerRegeln, vorschau };
+
+  const altE = istObjekt(mandant.einstellungen) ? mandant.einstellungen : {};
+  const einstellungen = { ...altE };
+  for (const d of vorschau.diff) {
+    if (d.aktion !== "aendern") continue;
+    if (d.bereich === "einstellungen") {
+      einstellungen[d.feld] = d.nach;
+      if (d.feld === "wochenstunden") einstellungen.sollWochenstunden = d.nach;
+    } else if (d.bereich === "pausen") {
+      einstellungen.pausen = { ...(istObjekt(einstellungen.pausen) ? einstellungen.pausen : {}), [d.feld.replace(/^pausen\./, "")]: d.nach };
+    }
+  }
+  const wirksamAb = vorschau.wirksamAb;
+  const neuerMandant = {
+    ...mandant,
+    einstellungen,
+    zuschlaege: regeln,
+    tarifwerk: {
+      id: vorlage.id,
+      name: String(vorlage.name).slice(0, 120),
+      stand: vorlage.stand ?? vorschau.wirksamAb,
+      quelle: voll(vorlage.quellenUrl) ? vorlage.quellenUrl : null,
+      angewendet: heute,
+    },
+  };
+  const kopie = klon(vorlage);
+  const hist = tarifvorlageHistorieAnhaengen(z.aktivierungen, {
+    vorlage: kopie, wirksamAb, am: angaben.am, durch: angaben.durch, aktion: "aktiviert", diff: vorschau.diff, heute,
+  });
+  if (hist.ok === false) return hist;
+  z.aktivierungen = klon(hist.historie);
+  z.aktiv = { vorlageId: kopie.id, version: kopie.version, snapshotHash: hist.eintrag.snapshotHash, wirksamAb, am: hist.eintrag.am, durch: hist.eintrag.durch, vorlage: kopie };
+  return { ok: true, zustand: z, mandant: neuerMandant, vorschau, nichtUebernommen, ersetzteZuschlagsregeln: Array.isArray(mandant.zuschlaege) ? mandant.zuschlaege.length : 0, eintrag: klon(hist.eintrag) };
+}
+
+/**
+ * Wertform-Prüfung für den Schreibweg (wie `arbeitszeitverteilungWertFehler`): jeder übermittelte Betrieb mit
+ * `tarifvorlagen` muss gültig sein; ein unverändert zurückgeschriebener Altwert blockiert das Speichern anderer Daten nicht.
+ * @param {any} alt gespeicherter Bestand @param {any} neu übermittelter Bestand
+ * @returns {string | null}
+ */
+export function tarifvorlagenWertFehler(alt, neu) {
+  const liste = (x) => (x && Array.isArray(x.mandanten) ? x.mandanten : []).filter((m) => m && typeof m === "object");
+  for (const m of liste(neu)) {
+    if (!Object.prototype.hasOwnProperty.call(m, "tarifvorlagen")) continue;
+    const f = tarifMandantZustandFehler(m.tarifvorlagen);
+    if (!f) continue;
+    const wert = JSON.stringify(m.tarifvorlagen);
+    const unveraendert = liste(alt).some((a) => a.id === m.id && JSON.stringify(a.tarifvorlagen) === wert);
+    if (!unveraendert) return f;
+  }
+  return null;
 }
