@@ -63,12 +63,16 @@ describe("Wer liest das Arbeitsmerkmal aus dem Kopf?", () => {
          lib/sitzungen.mjs     die Primitive (merkmalAus)
          funktionen/einrichten.mjs   Verwaltungsschlüssel (kein Sitzungsmerkmal)
          lib/post.mjs, lib/schutz.mjs  ausgehende Aufrufe (Mailversand, Redis)
+         lib/intelligence/transport/http-transport.mjs  ausgehender KI-Transport (kein Sitzungszugriff)
+         lib/zahlungs-http-transport.mjs  ausgehender PSP-Transport (kein Sitzungszugriff)
          lib/zahlungsadapter.mjs       nur SECRET_FELD_RE zur Schwärzung/Sperrung von Geheimfeldern (kein Header-Lesen) */
     expect(dateienMit(/authorization/i)).toEqual([
       "server/funktionen/einrichten.mjs",
+      "server/lib/intelligence/transport/http-transport.mjs",
       "server/lib/post.mjs",
       "server/lib/schutz.mjs",
       "server/lib/sitzungen.mjs",
+      "server/lib/zahlungs-http-transport.mjs",
       "server/lib/zahlungsadapter.mjs",
     ]);
   });
