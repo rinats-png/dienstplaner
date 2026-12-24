@@ -38,7 +38,8 @@
      Vorwärtsprüfung, Planbefunde (Nachtfolge, § 11 ArbZG über alle betroffenen Monatsansichten);
    - Bestandspersonen des Tags unverändert (verdraengt);
    - entfernte Person: keine wirkende Vorgabe, die durch Entfernen verletzt werden kann (Zählregel
-     außer „höchstens“ × Dienst und „mindestens“ × frei, Block-, Musterregel; Muss ⇒ keine Änderung, Soll ⇒ Soll nicht bewertet) und keine neue
+     außer „höchstens“ × Dienst und „mindestens“ × frei, Blockregel für Tage in `wochentage` oder bei ungültigen Parametern,
+     Musterregel; Muss ⇒ keine Änderung, Soll ⇒ Soll nicht bewertet) und keine neue
      Ersatzruhe-Lücke in einer Monatsansicht um den Tag (Entfernen kann die Zuordnung verschieben);
    - Umgebung (Tag ± R, ganze Woche, alle Personen): kein Befund neu oder in höherer Stufe (auch Tagesgrenze
      über 10 h: ohne belegte § 7-Regelung nicht bewertbar ⇒ nie neu); Ist-Daten nicht bewertbar ⇒ nein;
@@ -97,7 +98,7 @@
    Rein: keine Uhr, kein Zufall, keine Ablage; Eingaben nie verändert; wirft nie ({ ok: false, grund }).
    Unabhängig vom Planer-Schalter (PLANER_AN, AN seit 30.11.2026): Schalter, Pause, Rechte prüft die Verdrahtung.
    ========================================================================== */
-import { dim_, pad, addDays, montag } from "../regelwerk.mjs";
+import { dim_, pad, addDays, dow, montag } from "../regelwerk.mjs";
 import { monatAbgeschlossen } from "../monatsabschluss.mjs";
 import { freigegebeneMonate } from "../planfreigabe.mjs";
 import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
@@ -328,18 +329,32 @@ function musterregelWirktBeimEntfernen(m, par) {
 }
 
 /**
+ * Kann das Entfernen einer Einteilung am Tag d eine Blockregel verletzen? Eine Blockregel (regelbaukasten-erweitert.mjs) prüft
+ * ausschließlich die in `wochentage` (0 = Montag … 6 = Sonntag, mindestens zwei verschiedene ganze Zahlen 0–6) genannten Wochentage
+ * jeder Woche. Liegt `dow(d)` sicher nicht darin, berührt das Entfernen keinen Block (nie verletzbar). Tage innerhalb von `wochentage`
+ * bleiben fail closed verletzbar (einseitiges Freisetzen kann den Block aufspalten; andere Blocktage könnten in derselben Runde geändert
+ * werden), ebenso fehlende/ungültige `wochentage` oder ein ungültiger Tag.
+ */
+function blockregelWirktBeimEntfernen(par, d) {
+  if (!tagOk(d)) return true;
+  const wt = par.wochentage;
+  if (!Array.isArray(wt) || wt.length < 2 || wt.some((x) => !Number.isInteger(x) || x < 0 || x > 6) || new Set(wt).size !== wt.length) return true;
+  return wt.includes(dow(d));
+}
+
+/**
  * Vorgaben, die das ENTFERNEN einer Einteilung der Person p am Tag d verletzen können (A1; vorgabenwirkung meldet nur, was eine Einteilung
- * herbeiführt): Zählregel (außer „höchstens“ × Dienst und „mindestens“ × frei), Blockregel, Musterregel (siehe
- * musterregelWirktBeimEntfernen). Übergangsweise fail closed: Fenster und Geltung werden nur ausgeschlossen,
+ * herbeiführt): Zählregel (außer „höchstens“ × Dienst und „mindestens“ × frei), Blockregel (siehe blockregelWirktBeimEntfernen),
+ * Musterregel (siehe musterregelWirktBeimEntfernen). Übergangsweise fail closed: Fenster und Geltung werden nur ausgeschlossen,
  * wenn sie d bzw. p sicher nicht treffen (gültig ab/bis, Ausnahmen, Geltung Personen/Einheit); sonst gilt die Vorgabe als wirkend.
  * @returns {{ muss: boolean, soll: boolean }}
  */
 export function entfernenVorgaben(m, p, d) {
-  /* Zählregel und Musterregel: siehe oben; Blockregel immer. */
   let muss = false, soll = false;
   for (const v of aktiveVorgaben(m.vorgaben)) {
     const par = istObjekt(v.parameter) ? v.parameter : {};
-    if (!(v.regelart === "blockregel" || (v.regelart === "musterregel" && musterregelWirktBeimEntfernen(m, par))
+    if (!((v.regelart === "blockregel" && blockregelWirktBeimEntfernen(par, d))
+      || (v.regelart === "musterregel" && musterregelWirktBeimEntfernen(m, par))
       || (v.regelart === "zaehlregel" && zaehlregelWirktBeimEntfernen(m, par)))) continue;
     if ((v.gueltigAb && d < v.gueltigAb) || (v.gueltigBis && d > v.gueltigBis)) continue;   // leer = unbegrenzt (vorgabenwirkung.mjs)
     const aus = istObjekt(v.ausnahmen) ? v.ausnahmen : {};

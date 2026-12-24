@@ -21,11 +21,15 @@
 /** @typedef {{ raum: string, mandantId: string, personId: string }} FeedBindung */
 
 /**
+ * Gemeinsamer Widerrufsweg über den Index `feedperson:<raum>:<mandantId>:<personId>`.
+ * Löscht `feed:`, `feeddaten:` und den Index nur, wenn der Eintrag sicher der Bindung
+ * gehört und `herkunftPasst(eintrag.herkunft)` wahr ist.
  * @param {any} store  Ablage „centric"
  * @param {FeedBindung[]} bindungen
+ * @param {(herkunft: any) => boolean} herkunftPasst
  * @returns {Promise<{ widerrufen: number, fehler: number }>}
  */
-export async function herkunftsloseFeedsWiderrufen(store, bindungen) {
+async function feedsWiderrufenWenn(store, bindungen, herkunftPasst) {
   let widerrufen = 0;
   let fehler = 0;
   const gesehen = new Set();
@@ -41,17 +45,41 @@ export async function herkunftsloseFeedsWiderrufen(store, bindungen) {
       if (!idx || typeof idx.hash !== "string" || !idx.hash) continue;
       const eintrag = await store.get(`feed:${idx.hash}`, { type: "json" });
       if (!eintrag) continue;
-      /* Nur ein Feed ohne Herkunft, und nur, wenn er sicher dieser Person in diesem Betrieb gehört. */
-      if (eintrag.herkunft !== undefined && eintrag.herkunft !== null) continue;
       if (eintrag.bestand !== b.raum || String(eintrag.personId) !== personId || eintrag.mandantId !== b.mandantId) continue;
+      if (!herkunftPasst(eintrag.herkunft)) continue;
       await store.delete(`feed:${idx.hash}`);
       await store.delete(`feeddaten:${idx.hash}`).catch(() => {});
       await store.delete(index).catch(() => {});
       widerrufen++;
     } catch {
-      /* Die Sperre selbst darf daran nicht scheitern; der Feed bleibt dann bis zur Prüfung der Person. */
+      /* Der auslösende Vorgang (Sperre / Passwortwechsel) darf daran nicht scheitern. */
       fehler++;
     }
   }
   return { widerrufen, fehler };
+}
+
+/**
+ * @param {any} store  Ablage „centric"
+ * @param {FeedBindung[]} bindungen
+ * @returns {Promise<{ widerrufen: number, fehler: number }>}
+ */
+export async function herkunftsloseFeedsWiderrufen(store, bindungen) {
+  /* Nur ein Feed ohne Herkunft, und nur, wenn er sicher dieser Person in diesem Betrieb gehört. */
+  return feedsWiderrufenWenn(store, bindungen, (h) => h === undefined || h === null);
+}
+
+/**
+ * PB-41 (E-21): Widerruft bei Passwortwechsel oder Sicherheitsreset alle über `feedperson:`
+ * erreichbaren Feeds, die diesem Konto gehören oder noch herkunftslos sind. Fremde Feeds
+ * (anderes Konto oder Zugangscode) bleiben unberührt.
+ * @param {any} store  Ablage „centric"
+ * @param {string} accountId
+ * @param {FeedBindung[]} bindungen
+ * @returns {Promise<{ widerrufen: number, fehler: number }>}
+ */
+export async function accountFeedsWiderrufen(store, accountId, bindungen) {
+  if (typeof accountId !== "string" || !accountId) return { widerrufen: 0, fehler: 0 };
+  return feedsWiderrufenWenn(store, bindungen, (h) =>
+    h === undefined || h === null || (!!h && typeof h === "object" && h.art === "account" && h.accountId === accountId));
 }

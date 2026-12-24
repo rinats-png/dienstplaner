@@ -56,7 +56,7 @@ import { randomBytes } from "node:crypto";
 import { mailNormieren, mailBrauchbar } from "./adressen.mjs";
 import { neuHash, altHash } from "./codes.mjs";
 import { RANG } from "./rollenvergabe.mjs";
-import { herkunftsloseFeedsWiderrufen } from "./feedwiderruf.mjs";
+import { accountFeedsWiderrufen, herkunftsloseFeedsWiderrufen } from "./feedwiderruf.mjs";
 import { schluesselDesKontos, schluesselWiderrufenWenn } from "./sicherungsschluessel.mjs";
 import { vorgang } from "./schreibhalt.mjs";
 import { kontoSperreVermerken, mitgliedEntzugVermerken, passwortAbloesungVermerken, passwortAbloesungVormerken,
@@ -662,6 +662,13 @@ export async function accountAendern(store, accountId, felder) {
   });
 }
 
+/** Personenbindungen eines Kontos über alle Mitgliedschaften (für den Feed-Widerruf). */
+async function accountFeedBindungen(store, accountId) {
+  return (await mitgliedschaftenDesAccounts(store, accountId))
+    .filter((m) => m && m.person !== null && m.person !== undefined && typeof m.mandantId === "string")
+    .map((m) => ({ raum: m.raum, mandantId: m.mandantId, personId: String(m.person) }));
+}
+
 /** Passwort setzen: Prüfwert ablegen, Zeitpunkt vermerken, Sitzungen der
     anderen Geräte durch eine neue Epoche entwerten. */
 export async function passwortSetzen(store, accountId, prueftext) {
@@ -674,11 +681,15 @@ export async function passwortSetzen(store, accountId, prueftext) {
     ...(a.status === "eingeladen" ? { status: "aktiv" } : {}),
   });
   /* SI-P1: Eine ÄNDERUNG des Passworts (es gab schon eins) beendet die Sicherungsschlüssel des Kontos dauerhaft.
-     Das erste Passwort ändert nichts: Es gibt noch keine Schlüssel. Vor der Änderung muss die Warnung erscheinen
+     PB-41 (E-21): Außerdem werden die eigenen Kalender-Feeds (und herkunftslose Altfeeds der gebundenen Personen)
+     widerrufen; das erste Passwort ändert nichts. Vor der Änderung muss die Warnung erscheinen
      (sicherungsschluessel.mjs, SK_WARNUNG_PASSWORT, schluesselDesKontosZaehlen). */
   if (erg && erg.ok && a.passwort) {
     const sk = await schluesselDesKontosWiderrufen(accountId, "passwort-geaendert");
-    return { ...erg, sicherungsschluessel: sk };
+    const kalenderFeeds = await accountFeedBindungen(store, accountId)
+      .then((bindungen) => accountFeedsWiderrufen(store, accountId, bindungen))
+      .catch(() => ({ widerrufen: 0, fehler: 1 }));
+    return { ...erg, sicherungsschluessel: sk, kalenderFeeds };
   }
   return erg;
 }
@@ -696,8 +707,14 @@ export async function epocheErhoehen(store, accountId) {
   const a = await accountLesenPerId(store, accountId);
   if (!a) return { ok: false, grund: "unbekannt" };
   const erg = await accountAendern(store, accountId, { epoche: (Number(a.epoche) || 1) + 1 });
-  /* SI-P1: Ein Sicherheitsreset beendet die Sicherungsschlüssel des Kontos dauerhaft (wie eine Passwortänderung). */
-  if (erg && erg.ok) return { ...erg, sicherungsschluessel: await schluesselDesKontosWiderrufen(accountId, "sicherheitsreset") };
+  /* SI-P1 / PB-41 (E-21): Ein Sicherheitsreset beendet die Sicherungsschlüssel und die eigenen Kalender-Feeds dauerhaft. */
+  if (erg && erg.ok) {
+    const sk = await schluesselDesKontosWiderrufen(accountId, "sicherheitsreset");
+    const kalenderFeeds = await accountFeedBindungen(store, accountId)
+      .then((bindungen) => accountFeedsWiderrufen(store, accountId, bindungen))
+      .catch(() => ({ widerrufen: 0, fehler: 1 }));
+    return { ...erg, sicherungsschluessel: sk, kalenderFeeds };
+  }
   return erg;
 }
 
@@ -776,10 +793,7 @@ export async function accountSperren(store, accountId) {
     /* SI-P1: Die Sperre beendet die Sicherungsschlüssel dieses Kontos dauerhaft; eine spätere Entsperrung belebt sie nicht. */
     sk = await schluesselDesKontosWiderrufen(accountId, "konto-gesperrt");
     try {
-      const bindungen = (await mitgliedschaftenDesAccounts(store, accountId))
-        .filter((m) => m && m.person !== null && m.person !== undefined && typeof m.mandantId === "string")
-        .map((m) => ({ raum: m.raum, mandantId: m.mandantId, personId: String(m.person) }));
-      await herkunftsloseFeedsWiderrufen(store, bindungen);
+      await herkunftsloseFeedsWiderrufen(store, await accountFeedBindungen(store, accountId));
     } catch { /* die Sperre gilt; der Altfeed bleibt bis zur Prüfung der Person */ }
     /* BE-1 (kontowiderrufbuch.mjs): ZUERST die Ablage (oben, wirkt sofort), DANN das Konto-Widerrufbuch, damit die
        Sperre jeden Rücksprung überlebt. Scheitert das Buch, bleibt die Sperre wirksam: `kontobuch.geschrieben: false`

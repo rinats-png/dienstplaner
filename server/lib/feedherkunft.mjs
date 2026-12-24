@@ -14,18 +14,22 @@ import { kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
    Darum trägt ein neuer Feed seine Herkunft aus der Sitzung, mit der er
    eingerichtet wurde:
 
-     { art: "account", accountId, generation }   Sitzung aus einem Konto
-     { art: "code", konto }                      Sitzung aus einem Zugangscode
-                                                 (konto = Prüfsumme des Codes)
+     { art: "account", accountId, generation, epoche? }   Sitzung aus einem Konto
+     { art: "code", konto }                               Sitzung aus einem Zugangscode
+                                                          (konto = Prüfsumme des Codes)
 
    Bei jedem Abruf gilt:
      account  Konto aktiv, Mitgliedschaft für genau diesen Raum aktiv, ihre
               Generation und die des Laufs stimmen mit der des Feeds überein.
               Ein Entzug zählt die Generation weiter — ein später neu
               ausgesprochener Zugang macht den alten Verweis nicht wieder
-              gültig. Die Epoche (Passwortwechsel) und die Anmeldesitzung
-              zählen hier nicht: Ein Kalender kann sich nicht erneut anmelden;
-              wer den Verweis zurückziehen will, tut das einzeln (loeschen).
+              gültig. PB-41 (E-21): Trägt der Feed eine Kontoepoche (`epoche`),
+              muss sie zusätzlich mit `konto.epoche` übereinstimmen; außerdem
+              widerrufen Passwortwechsel (nicht Erstanlage) und Sicherheitsreset
+              (`passwortSetzen`, `epocheErhoehen` in `accounts.mjs`) bestehende
+              Kontofeeds und herkunftslose Feeds der gebundenen Personen sofort.
+              Die einzelne Anmeldesitzung zählt weiter nicht (ein Kalender
+              abonnieren/abmelden läuft getrennt über `/kalender/loeschen`).
      code     Das Zugangskonto gibt es noch, ist nicht gesperrt und nicht
               abgelaufen (laeuftAb, Testräume); nach einer Umschlüsselung
               (ersetztDurch) gilt dasselbe für jeden Eintrag der Kette.
@@ -43,8 +47,13 @@ import { kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
 export function feedHerkunftAus(sitzung) {
   const h = sitzung && sitzung.herkunft;
   if (h && typeof h === "object" && h.art === "account" && typeof h.accountId === "string" && h.accountId
-    && Number.isInteger(h.generation) && h.generation >= 1)
+    && Number.isInteger(h.generation) && h.generation >= 1) {
+    if (h.epoche !== undefined) {
+      if (!Number.isInteger(h.epoche) || h.epoche < 1) return null;
+      return { art: "account", accountId: h.accountId, generation: h.generation, epoche: h.epoche };
+    }
     return { art: "account", accountId: h.accountId, generation: h.generation };
+  }
   if (sitzung && typeof sitzung.konto === "string" && sitzung.konto && !h)
     return { art: "code", konto: sitzung.konto };
   return null;
@@ -80,6 +89,8 @@ export async function feedHerkunftGilt(store, eintrag) {
     const konto = await lies(store, zeiger.schluessel);
     if (!konto || konto.id !== h.accountId) return { gilt: false, grund: "konto-fehlt" };
     if (konto.status !== "aktiv") return { gilt: false, grund: "konto-status" };
+    if (h.epoche !== undefined && (!Number.isInteger(h.epoche) || h.epoche < 1 || (Number(konto.epoche) || 1) !== h.epoche))
+      return { gilt: false, grund: "epoche" };
     const m = await lies(store, mitgliedSchluessel(h.accountId, raum));
     if (!m || m.accountId !== h.accountId || m.raum !== raum) return { gilt: false, grund: "mitglied-fehlt" };
     if (m.status !== "aktiv") return { gilt: false, grund: "mitglied-status" };
