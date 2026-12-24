@@ -262,27 +262,33 @@ describe("Notschalter", () => {
 });
 
 describe("Router: Funktion → Startstufe (nur aufwärts)", () => {
-  it("Tabelle nach Spez. 6.3 / 6.2: F3 und F18 beginnen bei 2, die formulierenden und berichtenden Funktionen bei 1; nicht genannte → null", () => {
+  it("Tabelle nach Spez. 6.3 / 6.2 + NEU-1: F3, F13 und F18 beginnen bei 2, die übrigen Positivlisten-Funktionen bei 1; F7B bleibt null", () => {
     expect(startstufe("F3")).toBe(2);
+    expect(startstufe("F13")).toBe(2);
     expect(startstufe("F18")).toBe(2);
     expect(STARTSTUFE.F18).toBe(2);
-    for (const f of ["F1", "F2", "F4", "F5", "F6", "F7A", "F9", "F10", "F11", "F12", "F14", "F15"]) expect(startstufe(f), f).toBe(1);
-    for (const f of ["F8", "F13", "F16", "F17", "F7B"]) expect(startstufe(f), f).toBeNull();
+    for (const f of ["F1", "F2", "F4", "F5", "F6", "F7A", "F8", "F9", "F10", "F11", "F12", "F14", "F15", "F16", "F17"]) expect(startstufe(f), f).toBe(1);
+    expect(startstufe("F7B")).toBeNull();
     for (const f of ["__proto__", "toString", "constructor", "F99", "", undefined, 3]) expect(startstufe(f), String(f)).toBeNull();
   });
-  it("jede Funktion der Positivliste ist entweder zugeordnet oder bewusst offen", () => {
+  it("jede Funktion der Positivliste ist zugeordnet (NEU-1)", () => {
     const offen = FUNKTIONEN_IDS.filter((f) => !(f in STARTSTUFE));
-    expect(offen.sort()).toEqual(["F13", "F16", "F17", "F8"].sort());
+    expect(offen).toEqual([]);
   });
   it("Kette: von der Startstufe aufwärts, nie darüber hinaus; Deckel schneidet ab", () => {
     expect(stufenKette("F2")).toEqual([1, 2, 3]);
     expect(stufenKette("F2", 2)).toEqual([1, 2]);
     expect(stufenKette("F3")).toEqual([2, 3]);
     expect(stufenKette("F3", 1)).toEqual([]);
+    expect(stufenKette("F13")).toEqual([2, 3]);
+    expect(stufenKette("F13", 1)).toEqual([]);
     expect(stufenKette("F18")).toEqual([2, 3]);
     expect(stufenKette("F18", 1)).toEqual([]);
     expect(stufenKette("F6")).toEqual([1, 2, 3]);
-    expect(stufenKette("F8")).toEqual([]);
+    expect(stufenKette("F8")).toEqual([1, 2, 3]);
+    expect(stufenKette("F16")).toEqual([1, 2, 3]);
+    expect(stufenKette("F17")).toEqual([1, 2, 3]);
+    expect(stufenKette("F7B")).toEqual([]);
     expect(stufenKette("F2", 9)).toEqual([1, 2, 3]);
     expect(stufenKette("F2", 0)).toEqual([]);
     expect(stufenKette("F2", 1.5)).toEqual([]);

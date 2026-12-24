@@ -1312,13 +1312,11 @@ describe("Fachabnahme #12 — Vertrags-/Tarifzuordnung & Durchsetzung", () => {
       durchsetzung: "strikt",
     }).erlaubt).toBe(true);
 
-    /* Paketstände: 4 Bestandspakete Z5 buchbar, ambulante_pflege BE-12 Z3 (nicht buchbar), gastronomie bleibt Z1 geplant. */
-    for (const pid of ["sicherheit", "pflege", "klinik", "industrie", "pflegeeinrichtungen", "krankenhaus"]) {
-      expect(paketZustand(pid)).toBe(5);
-      expect(paketBuchbar(pid)).toBe(true);
+    /* NEU-3A/§6: alle 8 aktiven Pakete Z5 buchbar, gastronomie bleibt Z1 geplant. */
+    for (const pid of ["sicherheit", "pflege", "klinik", "industrie", "pflegeeinrichtungen", "krankenhaus", "ambulante_pflege", "logistik", "werk_objektschutz", "komplexe_wechselschicht"]) {
+      expect(paketZustand(pid), pid).toBe(5);
+      expect(paketBuchbar(pid), pid).toBe(true);
     }
-    expect(paketZustand("ambulante_pflege")).toBe(3);
-    expect(paketBuchbar("ambulante_pflege")).toBe(false);
     expect(paketZustand("gastronomie")).toBe(1);
     expect(SELBSTSTART_BUCHT_PAKET).toBe(false);
 

@@ -73,7 +73,9 @@ const bauprobe = MODUS === "lauf" ? it
    (App vs. Website) auf allen Seiten; datenschutz.html (§ 3, § 8) und sicherheit.html (EU-Karte, Tracking-FAQ) angepasst.
    Pin-Nachzug 2026-12-24 (Bundle-T): datenschutz.html (§ 5 Testzugang an reale Laufzeitschalter angeglichen),
    branchen.html (ambulante_pflege: Tourenplanung technisch im Pilotbetrieb; noch nicht regulär buchbar).
-   Pin-Nachzug 2026-12-24 (Bundle-V): datenschutz.html (§ 2 Caddy-Vorlage/Hosting-Protokolle, § 6 reale Speicher-Schlüssel). */
+   Pin-Nachzug 2026-12-24 (Bundle-V): datenschutz.html (§ 2 Caddy-Vorlage/Hosting-Protokolle, § 6 reale Speicher-Schlüssel).
+   Pin-Nachzug 2026-12-24 (Bundle-Y): preise.html, branchen.html, faq.html (4 neue aktive Pakete ambulante_pflege, logistik,
+   werk_objektschutz, komplexe_wechselschicht von Z3 auf Z5 „buchbar“; alle 4 Rechtstexte unverändert). */
 const Z5_TEXT_SHA = {
   "impressum.html": "c0d3e079dfe009fc7edcf60fd747f527df9a42baa9501e839ec4ef07d0b3f7cf",
   "datenschutz.html": "81acf4e418abaf0edd183fdb3a35a1312c75a911a327761219509fa959a12f0f",
@@ -82,11 +84,10 @@ const Z5_TEXT_SHA = {
   "kontakt.html": "2be1e51c17d5f7c196cd87fe820b1396746ee2a2f74f9f987ca0683a507ef65d",
   "sicherheit.html": "82f5ec7c99ad64f095a51d841dc3fb092b73c280367b580510ad1af47f733feb",
   "wissen.html": "ff4228fca0dbcf467865b6c50e6ae93246fcabd5cb5e3ab91918cfec5faddab6",
-  "preise.html": "b4a06ca28acec3159bfde958784dcee49c27394ff6666e2597447106581c4850",
-  /* BE-12 (2026-12-24): 4 neue aktive Pakete (ambulante_pflege, logistik, werk_objektschutz, komplexe_wechselschicht) von Z1 „geplant“ auf Z3 „technisch verfügbar“ (alsPreis: false).
-     Bundle-T (2026-12-24): ambulante_pflege Kurztext an Pilotbetrieb ohne reguläre Buchung angeglichen. */
-  "branchen.html": "9586d4cebd11f186f334936861214155553f6d7f134ef8881809afd35991dff4",
-  "faq.html": "9f13f9bba1e1c37e09d296e599b8e6580abf9e8ea773c0a5585cf2c96afeaa07",
+  "preise.html": "903ca0650647eb9979ec0602d5710fdfaf6b421879c4817d6207763435e7f770",
+  /* NEU-3A/§6 (Bundle-Y, 2026-12-24): alle 8 aktiven Pakete auf Z5 „buchbar“ (13 zurückgestellte Z1-Pakete unverändert). */
+  "branchen.html": "a7d5df287cb874afc5f7089fec17aef7595bea661560a34f0dd673b91e568270",
+  "faq.html": "e0c1274ce7667693cfb91be73cacbbdafea449042d238c4a1928c7b0fe36b830",
   "404.html": "04cd37e5ad0799678c55ad2df3ed89669ee613fdd54f291e46c925246d97bdd5",
 };
 const RECHNER = {

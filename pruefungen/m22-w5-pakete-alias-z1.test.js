@@ -403,7 +403,7 @@ describe("W5-Impl: Z1-Schutz in Angeboten, Vertragsübernahme und KaufmaennischA
       ersparnis: 49,
     });
 
-    /* Z1 in inklusivPaket & inklusivPakete */
+    /* NEU-3A/§6: ambulante_pflege ist jetzt Z5 buchbar (nicht in geplantePakete) */
     const inklEinzel = angebotRechnen({
       preisversion: PREISVERSION_2027,
       tarif: "corporate",
@@ -414,7 +414,7 @@ describe("W5-Impl: Z1-Schutz in Angeboten, Vertragsübernahme und KaufmaennischA
       inklusivPaket: "ambulante_pflege",
     });
     expect(inklEinzel.ok).toBe(true);
-    expect(inklEinzel.berechnung.geplantePakete).toEqual(["ambulante_pflege"]);
+    expect(inklEinzel.berechnung.geplantePakete).toBeUndefined();
     expect(angebotHtmlRendern({
       nummer: "ANG-2026-0100",
       version: 1,
@@ -423,9 +423,9 @@ describe("W5-Impl: Z1-Schutz in Angeboten, Vertragsübernahme und KaufmaennischA
       status: "entwurf",
       gueltigBis: "2027-01-31",
       erstelltAm: "2026-12-22T10:00:00.000Z",
-      konfiguration: { preisversion: PREISVERSION_2027, pakete: ["pflege"], inklusivPaket: "ambulante_pflege" },
+      konfiguration: { preisversion: PREISVERSION_2027, pakete: ["pflege"], inklusivPaket: "gastronomie" },
       berechnung: { preisversion: PREISVERSION_2027, gesamtNetto: 999, mrr: 999 },
-    })).toContain("ambulante_pflege");
+    })).toContain("gastronomie");
 
     const inklListe = angebotRechnen({
       preisversion: PREISVERSION_2027,
@@ -451,14 +451,14 @@ describe("W5-Impl: Z1-Schutz in Angeboten, Vertragsübernahme und KaufmaennischA
     })).toContain("rettungsdienst");
   });
 
-  it("kennt exakt alle 13 Z1-Pakete + 4 Z3-Pakete, kennzeichnet sie in angebotRechnen & angebotHtmlRendern als unverbindlichen Ausblick", () => {
+  it("kennt exakt alle 13 Z1-Pakete + 0 Z3-Pakete (alle 8 aktiven Z5), kennzeichnet Z1 in angebotRechnen & angebotHtmlRendern als unverbindlichen Ausblick", () => {
     const Z3_PAKETE = Object.keys(v27.pakete).filter((id) => paketZustand(id) === 3);
     const NICHT_BUCHBAR = [...Z3_PAKETE, ...Z1_PAKETE];
-    expect(Z3_PAKETE).toHaveLength(4);
+    expect(Z3_PAKETE).toHaveLength(0);
     expect(Z1_PAKETE).toHaveLength(13);
     for (const id of ["ambulante_pflege", "logistik", "werk_objektschutz", "komplexe_wechselschicht"]) {
-      expect(Z3_PAKETE).toContain(id);
-      expect(paketBuchbar(id)).toBe(false);
+      expect(paketZustand(id)).toBe(5);
+      expect(paketBuchbar(id)).toBe(true);
     }
     for (const id of ["gastronomie", "komplexe_bos", "rettungsdienst", "krankentransport"]) {
       expect(Z1_PAKETE).toContain(id);
@@ -476,17 +476,8 @@ describe("W5-Impl: Z1-Schutz in Angeboten, Vertragsübernahme und KaufmaennischA
     expect(erg.ok).toBe(true);
     expect(erg.konfiguration.geplantePakete).toEqual(NICHT_BUCHBAR);
     expect(erg.berechnung.geplantePakete).toEqual(NICHT_BUCHBAR);
-    expect(erg.berechnung.geplantePaketeHinweis).toContain("Z3 · technisch verfügbar");
     expect(erg.berechnung.geplantePaketeHinweis).toContain("Z1 · in Vorbereitung");
 
-    for (const pid of Z3_PAKETE) {
-      const posten = erg.berechnung.standardPosten.find((p) => p.art === "paket" && p.id === pid);
-      expect(posten, pid).toBeTruthy();
-      expect(posten.zustand, pid).toBe(3);
-      expect(posten.buchbar, pid).toBe(false);
-      expect(posten.ausblick, pid).toBe(true);
-      expect(posten.status, pid).toContain("Z3 · unverbindlicher Ausblick, technisch verfügbar");
-    }
     for (const pid of Z1_PAKETE) {
       const posten = erg.berechnung.standardPosten.find((p) => p.art === "paket" && p.id === pid);
       expect(posten, pid).toBeTruthy();
@@ -511,8 +502,7 @@ describe("W5-Impl: Z1-Schutz in Angeboten, Vertragsübernahme und KaufmaennischA
       konfiguration: erg.konfiguration,
       berechnung: erg.berechnung,
     });
-    expect(html).toContain("Unverbindlicher Ausblick (Z1/Z3 · noch nicht buchbar)");
-    expect(html).toContain("ambulante_pflege");
+    expect(html).toContain("Unverbindlicher Ausblick (Z1 · in Vorbereitung, noch nicht buchbar)");
     expect(html).toContain("komplexe_bos");
   });
 
@@ -538,7 +528,7 @@ describe("W5-Impl: Z1-Schutz in Angeboten, Vertragsübernahme und KaufmaennischA
     }));
     expect(createRes.status).toBe(201);
     const { angebot } = await createRes.json();
-    expect(angebot.berechnung.geplantePakete).toEqual(["ambulante_pflege", "komplexe_bos"]);
+    expect(angebot.berechnung.geplantePakete).toEqual(["komplexe_bos"]);
 
     expect((await grosskundenBehandeln(reqJson("/api/grosskunden/angebote", {
       methode: "PUT", headers: auth, rumpf: { id: angebot.id, aktion: "status", status: "gesendet" },
@@ -555,7 +545,7 @@ describe("W5-Impl: Z1-Schutz in Angeboten, Vertragsübernahme und KaufmaennischA
     expect(faktorSpy).not.toHaveBeenCalled();
     const uebJson = await uebRes.json();
     expect(uebJson.code).toBe("GEPLANTE_PAKETE_NICHT_BUCHBAR");
-    expect(uebJson.geplantePakete).toEqual(["ambulante_pflege", "komplexe_bos"]);
+    expect(uebJson.geplantePakete).toEqual(["komplexe_bos"]);
 
     const realStore = getStore({ name: "centric", consistency: "strong" });
     const kern = await realStore.get("kern:haupt", { type: "json" });
@@ -567,8 +557,7 @@ describe("W5-Impl: Z1-Schutz in Angeboten, Vertragsübernahme und KaufmaennischA
     expect(listJson.items.find((x) => x.id === angebot.id).uebernommenAm).toBeUndefined();
   });
 
-  it("KaufmaennischAngebote-SSR: 4 Z3-Pakete & 13 Z1-Pakete tragen ihre Badges, 0 Hex-Farben & 0 Inline-Radius-Literale", () => {
-    const Z3_PAKETE = Object.keys(v27.pakete).filter((id) => paketZustand(id) === 3);
+  it("KaufmaennischAngebote-SSR: 0 Z3-Pakete & 13 Z1-Pakete tragen ihre Badges, 0 Hex-Farben & 0 Inline-Radius-Literale", () => {
     const html = renderToStaticMarkup(h(KaufmaennischAngebote, {
       heuteTag: "2026-12-22",
       uebersicht: { alleMandanten: [] },
@@ -584,8 +573,8 @@ describe("W5-Impl: Z1-Schutz in Angeboten, Vertragsübernahme und KaufmaennischA
             titel: "UI Z1 Offer",
             status: "angenommen",
             gueltigBis: "2027-01-31",
-            konfiguration: { preisversion: PREISVERSION_2027, pakete: ["ambulante_pflege"] },
-            berechnung: { preisversion: PREISVERSION_2027, gesamtNetto: 1048, mrr: 1048, geplantePakete: ["ambulante_pflege"] },
+            konfiguration: { preisversion: PREISVERSION_2027, pakete: ["gastronomie"] },
+            berechnung: { preisversion: PREISVERSION_2027, gesamtNetto: 1048, mrr: 1048, geplantePakete: ["gastronomie"] },
           },
         ],
         uebergaenge: {},
@@ -597,15 +586,9 @@ describe("W5-Impl: Z1-Schutz in Angeboten, Vertragsübernahme und KaufmaennischA
     const labelBloecke = [...html.matchAll(/<label class="c15-km-check">([\s\S]*?)<\/label>/g)].map((m) => m[1]);
     const z3Labels = labelBloecke.filter((b) => b.includes("Z3 · technisch verfügbar"));
     const z1Labels = labelBloecke.filter((b) => b.includes("Z1 · in Vorbereitung"));
-    expect(z3Labels).toHaveLength(4);
+    expect(z3Labels).toHaveLength(0);
     expect(z1Labels).toHaveLength(13);
 
-    for (const pid of Z3_PAKETE) {
-      const wort = pid.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-      const treffer = labelBloecke.find((b) => b.includes(`${wort} (`));
-      expect(treffer, pid).toBeTruthy();
-      expect(treffer, pid).toContain("Z3 · technisch verfügbar");
-    }
     for (const pid of Z1_PAKETE) {
       const wort = pid.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
       const treffer = labelBloecke.find((b) => b.includes(`${wort} (`));
@@ -613,14 +596,14 @@ describe("W5-Impl: Z1-Schutz in Angeboten, Vertragsübernahme und KaufmaennischA
       expect(treffer, pid).toContain("Z1 · in Vorbereitung");
     }
 
-    for (const z5Name of ["Pflegeeinrichtungen (", "Krankenhaus (", "Sicherheit (", "Industrie ("]) {
+    for (const z5Name of ["Pflegeeinrichtungen (", "Krankenhaus (", "Sicherheit (", "Industrie (", "Ambulante Pflege (", "Logistik (", "Werk Objektschutz (", "Komplexe Wechselschicht ("]) {
       const treffer = labelBloecke.find((b) => b.includes(z5Name));
       expect(treffer, z5Name).toBeTruthy();
       expect(treffer, z5Name).not.toContain("Z1 · in Vorbereitung");
       expect(treffer, z5Name).not.toContain("Z3 · technisch verfügbar");
     }
 
-    expect(html).toContain("Übernahme gesperrt (Z3)");
+    expect(html).toContain("Übernahme gesperrt (Z1)");
 
     const src = readFileSync(path.join(WURZEL, "src/komponenten/kaufmaennisch-angebote.jsx"), "utf8");
     expect(src).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);

@@ -59,7 +59,7 @@ describe("Zustandsmodell: fünf getrennte Paketzustände aus Registry und Betrei
   it("heute (2026-12-19: alle 4 Branchenpakete Zustand 5; alle zwölf Module vorläufig aktiviert)", () => {
     expect(BRANCHENMODULE.length).toBe(16);
     expect(BRANCHENMODULE.every((m) => m.status === "vorlaeufig" && m.abnahme)).toBe(true);
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual([...PAKET_IDS, ...BE12_Z3_IDS].sort());
     for (const id of PAKET_IDS) {
       expect(paketZustand(id), id).toBe(5);
       expect(paketBuchbar(id), id).toBe(true);
@@ -143,11 +143,7 @@ describe("Preis > 0 € nur in Zustand 5 — Rechner und Summen", () => {
   it("Rechner heute (alle 4 Pakete Z5) und isolierte Gegenprobe mit {} (kein Paket wählbar)", () => {
     for (const a of paketeAngebot(BRANCHENMODULE, {})) expect(a, `${a.id} bei {}`).toMatchObject({ buchbar: false, aufpreis: null, zustand: 3 });
     for (const a of paketeAngebot()) {
-      if (BE12_Z3_IDS.includes(a.id)) {
-        expect(a, a.id).toMatchObject({ buchbar: false, aufpreis: null, zustand: 3 });
-      } else {
-        expect(a, a.id).toMatchObject({ buchbar: true, aufpreis: ZIELPREISE[a.id], zustand: 5 });
-      }
+      expect(a, a.id).toMatchObject({ buchbar: true, aufpreis: ZIELPREISE[a.id], zustand: 5 });
     }
     for (const a of paketeAngebot(GEPLANT)) expect(a, a.id).toMatchObject({ buchbar: false, aufpreis: null, zustand: 1 });
     expect(buchbareAuswahl(["industrie", "pflege", "klinik", "sicherheit", "kern", "x"], BRANCHENMODULE, {})).toEqual([]);
@@ -312,7 +308,7 @@ describe("Negativtests: der Client kann Zustand, Preis und Freigabe nicht setzen
 
   it("Betreiberfreigaben liegen nicht in Betriebsdaten und nicht in der Übermittlung (nur im Code)", () => {
     expect(Object.isFrozen(PAKET_FREIGABEN)).toBe(true);
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual([...PAKET_IDS, ...BE12_Z3_IDS].sort());
     for (const f of Object.values(PAKET_FREIGABEN)) expect(Object.isFrozen(f)).toBe(true);
     const server = quelle("../server/lib/paketstand.mjs");
     expect(server).toMatch(/export const PAKET_FREIGABEN = Object\.freeze\(\{/);

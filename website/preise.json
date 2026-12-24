@@ -273,9 +273,8 @@
         }
       },
       {
-        "stufe": "technisch verfügbar",
-        "alsPreis": false,
-        "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+        "stufe": "buchbar",
+        "alsPreis": true,
         "id": "ambulante_pflege",
         "preis": 49,
         "kategorie": "standard",
@@ -397,9 +396,8 @@
         }
       },
       {
-        "stufe": "technisch verfügbar",
-        "alsPreis": false,
-        "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+        "stufe": "buchbar",
+        "alsPreis": true,
         "id": "logistik",
         "preis": 99,
         "kategorie": "professional",
@@ -446,9 +444,8 @@
         "enthaelt": []
       },
       {
-        "stufe": "technisch verfügbar",
-        "alsPreis": false,
-        "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+        "stufe": "buchbar",
+        "alsPreis": true,
         "id": "werk_objektschutz",
         "preis": 99,
         "kategorie": "professional",
@@ -485,9 +482,8 @@
         }
       },
       {
-        "stufe": "technisch verfügbar",
-        "alsPreis": false,
-        "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
+        "stufe": "buchbar",
+        "alsPreis": true,
         "id": "komplexe_wechselschicht",
         "preis": 99,
         "kategorie": "professional",
