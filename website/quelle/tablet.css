@@ -49,12 +49,14 @@
   .nav a{justify-content:flex-start;padding:10px 14px;white-space:normal}
   .tarif-tafel>.tf-sp:last-child:nth-child(4){grid-column:auto}
   .rechner{grid-template-columns:minmax(0,1fr)}
-  .rechner-ein{grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:24px 20px;padding:16px 0}
   .rechner-aus{position:static;margin-top:0}
   .checks{grid-template-columns:repeat(2,minmax(0,1fr))}
   .streifen{grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))}
   .fuss-spalten{grid-template-columns:repeat(2,minmax(0,1fr))}
   .k-wahl{flex-wrap:wrap;gap:8px}
+}
+@media (min-width:601px) and (max-width:900px){
+  .rechner-ein{grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:24px 20px;padding:16px 0}
 }
 
 /* Querformat (901–1200 px): Rechner 2-spaltig mit klebriger Ergebnisbox */

@@ -190,6 +190,8 @@ describe("2. Anzeige: Reihenfolge der Schritte, Pausen, Protokoll", () => {
     const an = ansicht({ kiSteuerung: { betriebsratFrage: { antwort: "nein", ...ST() }, betrieb: { an: true, ...ST() } } });
     expect(an).toContain(`aria-checked="true" aria-label="${T.haupt}"`);
     expect(an).toContain("eingerichtet");
+    const beschaeftigtAn = ansicht({ kiSteuerung: { betriebsratFrage: { antwort: "nein", ...ST() }, betrieb: { an: true, ...ST() } } }, { beschaeftigt: true });
+    expect(beschaeftigtAn).toMatch(new RegExp(`<button[^>]*disabled=""[^>]*role="switch"[^>]*aria-label="${T.haupt}"`));
   });
   it("„Nein“ nur im zweiten Schritt: der erste Klick sendet nichts, die Erklärung steht da; erst „Erklärung abgeben“ sendet", () => {
     const gesendet = [];

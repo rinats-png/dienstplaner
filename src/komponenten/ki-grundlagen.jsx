@@ -19,7 +19,7 @@
    Eingehängt in PlanerSteuerung (src/ansichten/planer-steuerung.jsx). Barrierefrei: Zustände als Text, echte Schalter und Knöpfe mit
    Namen, keine Inline-Stile und keine Farbwerte, Rückmeldung als role=status bzw. role=alert.
    ========================================================================== */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Card, CardHead, Pill, Btn, Schalter, Feldfehler } from "../ui/bausteine.jsx";
 import { fDatum } from "../lib/datum.js";
 import { vertretungText } from "../lib/rollen.js";
@@ -207,7 +207,7 @@ export function KiGrundlagenAnsicht({ z, m = null, steuern = false, sperreAufheb
 
       <section aria-label={T.haupt}>
         <p><strong>{T.haupt}: {z.betriebAn ? T.an : T.aus}</strong>
-          {bedienen && (z.betriebAn || z.frage) && <>{" "}<Schalter an={z.betriebAn} label={T.haupt} onChange={(v) => onHaupt(v)} /></>}</p>
+          {bedienen && (z.betriebAn || z.frage) && <>{" "}<Schalter an={z.betriebAn} label={T.haupt} disabled={beschaeftigt} onChange={(v) => onHaupt(v)} /></>}</p>
         <p>{stempelText(z.betriebStempel)}</p>
         <p>{T.hauptHinweis}</p>
         {bedienen && !z.betriebAn && !z.frage && <p>{T.hauptErstFrage}</p>}
@@ -293,10 +293,35 @@ export function kiGrundlagenSchritt(was, z) {
  * `akt.setzeKiGrundsteuerung(absicht)` kommt aus src/lib/planer-aktionen.js.
  */
 export function KiGrundlagen({ sitz, akt, demo = false }) {
+  const mId = sitz && sitz.mandant ? sitz.mandant.id : null;
   const [status, setStatus] = useState(null);
   const [beschaeftigt, setBeschaeftigt] = useState(false);
   const [bestaetigen, setBestaetigen] = useState(null);
   const [protokollOffen, setProtokollOffen] = useState(false);
+  const aktivRef = useRef(true);
+  const mandantRef = useRef(mId);
+  const vorherMandantRef = useRef(mId);
+  const seqRef = useRef(0);
+  mandantRef.current = mId;
+
+  useEffect(() => {
+    aktivRef.current = true;
+    return () => {
+      aktivRef.current = false;
+      seqRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (vorherMandantRef.current === mId) return;
+    vorherMandantRef.current = mId;
+    seqRef.current += 1;
+    setStatus(null);
+    setBeschaeftigt(false);
+    setBestaetigen(null);
+    setProtokollOffen(false);
+  }, [mId]);
+
   const rechte = kiGrundlagenRechte(sitz, { demo });
   if (!rechte.sehen) return null;
   const z = kiGrundlagenZustand(sitz.mandant ? sitz.mandant.einstellungen : null);
@@ -306,8 +331,19 @@ export function KiGrundlagen({ sitz, akt, demo = false }) {
     const { senden, bestaetigen: offen } = kiGrundlagenSchritt(was, z);
     setStatus(null); setBestaetigen(offen);
     if (!senden) return;
+    const seq = ++seqRef.current;
+    const reqMandant = mId;
     setBeschaeftigt(true);
-    try { setStatus(await akt.setzeKiGrundsteuerung(senden)); } catch { setStatus({ ok: false, text: "Die Änderung konnte nicht gespeichert werden." }); } finally { setBeschaeftigt(false); }
+    try {
+      const ergebnis = await akt.setzeKiGrundsteuerung(senden);
+      if (aktivRef.current && seq === seqRef.current && mandantRef.current === reqMandant) setStatus(ergebnis);
+    } catch {
+      if (aktivRef.current && seq === seqRef.current && mandantRef.current === reqMandant) {
+        setStatus({ ok: false, text: "Die Änderung konnte nicht gespeichert werden." });
+      }
+    } finally {
+      if (aktivRef.current && seq === seqRef.current) setBeschaeftigt(false);
+    }
   };
   return <KiGrundlagenAnsicht z={z} m={sitz.mandant || null} steuern={steuern} sperreAufheben={steuern && kiGrundlagenSperreAufheben(sitz, { demo })} demo={demo || sitz.demo === true} status={status} beschaeftigt={beschaeftigt} bestaetigen={bestaetigen}
     protokollOffen={protokollOffen} onProtokoll={() => setProtokollOffen((o) => !o)}
