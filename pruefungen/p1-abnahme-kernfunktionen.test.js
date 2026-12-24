@@ -936,10 +936,8 @@ describe("W-OP-70 Echtserver-Abnahme (Instanz B: CENTRIC_AUSFALLKETTE_AN=true)",
     expect(nachAbbr.status, nachAbbr.text).toBe(200);
     const ketteNach = nachAbbr.data.ketten.find((k) => k.id === kette.id);
     expect(ketteNach.status).toBe(Z.ABGEBROCHEN);
-    // BEFUND (nicht behoben gemäß Auftrag): ketteSteuern (server/lib/ausfallkette.mjs:639-641)
-    // setzt `offeneAnfragen` bei `abbrechen` (ebenso `uebernehmen`:636-638) nicht auf [],
-    // obwohl die zugehörige Anfrage in mandant.anfragen bereits geschlossen wird (IST: length 1).
-    expect(ketteNach.offeneAnfragen).toHaveLength(1);
+    // ketteSteuern leert offeneAnfragen bei abbrechen (ebenso bei uebernehmen) konsistent zu den übrigen Endübergängen.
+    expect(ketteNach.offeneAnfragen).toEqual([]);
 
     // Offene Einsatzanfrage wurde beim Abbruch geschlossen
     const bestandNach = await bestandLaden(basis, tLeitung, mandantId);

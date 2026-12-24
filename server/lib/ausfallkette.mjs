@@ -634,10 +634,10 @@ export function ketteSteuern(kette, aktion, { durch, jetzt, konfig } = {}) {
     return zustandWechseln(kette, ziel, { jetzt, durch, grund: "fortsetzen", extra: { pausiertVon: null } });
   }
   if (aktion === "uebernehmen") {
-    return zustandWechseln(kette, Z.UEBERNOMMEN, { jetzt, durch, grund: "uebernehmen", extra: { uebernommenVon: String(durch) } });
+    return zustandWechseln(kette, Z.UEBERNOMMEN, { jetzt, durch, grund: "uebernehmen", extra: { uebernommenVon: String(durch), offeneAnfragen: [] } });
   }
   if (aktion === "abbrechen") {
-    return zustandWechseln(kette, Z.ABGEBROCHEN, { jetzt, durch, grund: "abbrechen" });
+    return zustandWechseln(kette, Z.ABGEBROCHEN, { jetzt, durch, grund: "abbrechen", extra: { offeneAnfragen: [] } });
   }
   if (aktion === "notfall_oeffnen") {
     if (!konfig || !konfig.notfallParallel) {
