@@ -60,9 +60,13 @@ const DATENSCHUTZ = `# Datenschutz bei der Demo (vorläufig)
 - der Nachweis deiner Zustimmung: Stand dieses Textes und Zeitpunkt,
 - die Angaben, die du im Demo-Betrieb selbst einträgst.
 
-## Wofür
+## Wofür und auf welcher Grundlage
 
-Nur, um dir das Demo-Konto und den Demo-Betrieb bereitzustellen. An die angegebene E-Mail-Adresse geht eine Nachricht mit dem Bestätigungslink; dafür wird der eingerichtete E-Mail-Versand des Betreibers genutzt. Ist kein E-Mail-Versand eingerichtet, kann die Registrierung nicht abgeschlossen werden und die Seite sagt das.
+Nur, um dir das Demo-Konto und den Demo-Betrieb bereitzustellen. An die angegebene E-Mail-Adresse geht eine Nachricht mit dem Bestätigungslink; dafür wird der eingerichtete E-Mail-Versand des Betreibers genutzt. Ist kein E-Mail-Versand eingerichtet, kann die Registrierung nicht abgeschlossen werden und die Seite sagt das. Vorläufige Rechtsgrundlage: Art. 6 Abs. 1 lit. b DSGVO (vorvertragliche Maßnahme / Bereitstellung der angeforderten Demo) bzw. Art. 6 Abs. 1 lit. f DSGVO (Missbrauchsschutz und Betrieb).
+
+## Empfänger
+
+Der Betrieb und der E-Mail-Versand erfolgen über IONOS SE (EU-Hosting und SMTP-Postfach). Es werden keine Daten an Werbenetzwerke oder KI-Anbieter übermittelt.
 
 ## Wie lange
 
@@ -70,7 +74,7 @@ Unbestätigte Konten werden nach 7 Tagen gelöscht. Ein Demo-Betrieb ist 30 Tage
 
 ## Deine Rechte
 
-Du kannst Auskunft, Berichtigung und Löschung deiner Angaben verlangen: ${DEMO_KONTAKT}. Die vollständigen Datenschutzangaben (verantwortliche Stelle mit Anschrift, Rechtsgrundlagen, Empfänger, Beschwerderecht) folgen mit der finalen Fassung.
+Du hast Rechte auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit und Widerspruch (Art. 15, 16, 17, 18, 20 und 21 DSGVO): ${DEMO_KONTAKT}. Zudem besteht ein Beschwerderecht bei einer Datenschutz-Aufsichtsbehörde (Art. 77 DSGVO). Angaben zum Anbieter stehen im Impressum: https://centric-dienstplanung.de/impressum.html. Die vollständigen, finalen Datenschutzangaben folgen mit der endgültigen Fassung.
 `;
 
 /** Die Texte in der Reihenfolge der Prüfsumme. `text` ist Markdown wie in src/rechtstexte.jsx (markdown()). */
@@ -79,9 +83,9 @@ export const DEMO_TEXTE = Object.freeze([
   Object.freeze({ id: "demo-datenschutz", titel: "Datenschutz bei der Demo", text: DATENSCHUTZ }),
 ]);
 
-export const DEMO_REVISION = "DEMO-1";
+export const DEMO_REVISION = "DEMO-2";
 /** Die ersten acht Hexzeichen der SHA-256-Prüfsumme der zwei Texte. */
-export const DEMO_PRUEFSUMME = "d53abada";
+export const DEMO_PRUEFSUMME = "3ee5b2d3";
 /** Der Stand, dem die Oberfläche im Demo-Betrieb zustimmen lässt (Gleichlauf mit DEMO_STAND in server/lib/einwilligung.mjs). */
 export const DEMO_STAND = `${DEMO_REVISION}-${DEMO_PRUEFSUMME}`;
 /** Diese Texte müssen angenommen werden (Gleichlauf mit DEMO_RECHTSTEXTE_PFLICHT im Server). */

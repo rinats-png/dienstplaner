@@ -60,7 +60,7 @@ let ipSchluesselMerk = null;
 /** Der Schlüssel der Adresskürzel aus CENTRIC_PFEFFER, oder null ohne Pfeffer.
     @returns {Buffer | null} */
 function ipSchluessel() {
-  const p = process.env.CENTRIC_PFEFFER;
+  const p = String(process.env.CENTRIC_PFEFFER ?? "").trim();
   if (!p) return null;
   if (ipSchluesselMerk && ipSchluesselMerk.pfeffer === p) return ipSchluesselMerk.schluessel;
   const schluessel = Buffer.from(hkdfSync("sha256", Buffer.from(p), Buffer.from("centric-ip-kuerzel"),
@@ -69,11 +69,16 @@ function ipSchluessel() {
   return schluessel;
 }
 
-/** Das Kürzel einer Adresse (16 Hex): mit Pfeffer HMAC, sonst der alte Hash.
+/** Das Kürzel einer Adresse (16 Hex): mit Pfeffer HMAC; in Produktion ohne Pfeffer fail-closed, sonst der alte Hash.
     @param {string} adresse */
 export function adressKuerzel(adresse) {
   const k = ipSchluessel();
-  if (!k) return kurz(adresse);
+  if (!k) {
+    if (String(process.env.NODE_ENV || "").trim().toLowerCase() === "production") {
+      throw new Error("CENTRIC_PFEFFER fehlt: ungepfeffertes Adresskürzel ist in Produktion unzulässig.");
+    }
+    return kurz(adresse);
+  }
   return createHmac("sha256", k).update(String(adresse)).digest("hex").slice(0, 16);
 }
 

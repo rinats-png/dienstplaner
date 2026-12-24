@@ -34,6 +34,8 @@
 import { POSITION_GRUENDE } from "../server/lib/geo.mjs";
 
 export const BESTAETIGT_HALTEN_MS = 24 * 60 * 60 * 1000;
+/** Nach dieser Frist wird eine zwischengespeicherte Koordinate bei wartenden Einträgen beim Abmelden entfernt (der Stempel selbst bleibt). */
+export const KOORD_PUFFER_TTL_MS = 24 * 60 * 60 * 1000;
 export const WARTEN_MIN_MS = 2000;
 export const WARTEN_MAX_MS = 5 * 60 * 1000;
 /** Streuung auf Retry-After (wie STEMPEL_429_STREUUNG in speicher.js). */
@@ -244,12 +246,26 @@ export async function abarbeiten(speicher, inhaber, senden, { jetzt = () => Date
  * Abgelehntes ebenfalls (verschwindet nie still); beide tragen nach Quittung
  * oder Absage keinen Standort mehr. Gibt die Zahl der wartenden zurück.
  */
-export async function abmeldenAufraeumen(speicher, inhaber) {
+export async function abmeldenAufraeumen(
+  speicher,
+  inhaber,
+  { jetzt = () => Date.now(), koordTtlMs = KOORD_PUFFER_TTL_MS, koordEntfernen = false } = {},
+) {
   let wartend = 0;
+  const jetztMs = jetzt();
   for (const e of await ereignisseVon(speicher, inhaber)) {
     if (e.zustand === "bestaetigt") await speicher.entfernen(e.id);
-    else if (e.zustand === "wartet") wartend++;
-    else if (e.koord || e.positionGrund) await speicher.setzen({ ...e, koord: null, positionGrund: null });
+    else if (e.zustand === "wartet") {
+      wartend++;
+      const erfasstMs = e.erfasstAm ? Date.parse(e.erfasstAm) : NaN;
+      const ttlAbgelaufen = Number.isFinite(koordTtlMs) && koordTtlMs >= 0
+        && Number.isFinite(erfasstMs) && (jetztMs - erfasstMs) >= koordTtlMs;
+      if ((e.koord || e.positionGrund) && (koordEntfernen === true || ttlAbgelaufen)) {
+        await speicher.setzen({ ...e, koord: null, positionGrund: null });
+      }
+    } else if (e.koord || e.positionGrund) {
+      await speicher.setzen({ ...e, koord: null, positionGrund: null });
+    }
   }
   return wartend;
 }

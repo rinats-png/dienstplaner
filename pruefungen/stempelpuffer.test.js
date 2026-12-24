@@ -396,6 +396,24 @@ describe("Review A2: Standort und Bestätigtes nicht länger als nötig auf dem 
     expect(ids).toEqual([abg.id, wart.id, fremd.id].sort());
     expect(ids).not.toContain(best.id);
   });
+  it("Abmelden mit koordEntfernen oder abgelaufener KOORD_PUFFER_TTL_MS entfernt nur Koordinate/Grund, Stempel bleibt wartend", async () => {
+    const sp = PUF.speicherFluechtig();
+    const t0 = new Date("2026-12-20T08:00:00.000Z");
+    const alt = await PUF.erfassen(sp, { art: "start", inhaber: "i1", koord, jetzt: t0 });
+    const frisch = await PUF.erfassen(sp, { art: "ende", inhaber: "i1", koord, jetzt: new Date(t0.getTime() + 23 * 3600 * 1000) });
+    expect(PUF.KOORD_PUFFER_TTL_MS).toBe(24 * 60 * 60 * 1000);
+    /* Nach 24 h: nur der alte Eintrag verliert koord/positionGrund, der frische behält sie; beide Stempel bleiben wartend. */
+    const w1 = await PUF.abmeldenAufraeumen(sp, "i1", { jetzt: () => t0.getTime() + PUF.KOORD_PUFFER_TTL_MS });
+    expect(w1).toBe(2);
+    const nachTtl = await sp.alle();
+    expect(nachTtl.find((e) => e.id === alt.id)).toMatchObject({ zustand: "wartet", koord: null, positionGrund: null });
+    expect(nachTtl.find((e) => e.id === frisch.id).koord).toEqual(koord);
+    /* Explizites koordEntfernen (geteiltes Gerät): auch frische Koordinate weg, Stempel bleibt wartend. */
+    const w2 = await PUF.abmeldenAufraeumen(sp, "i1", { jetzt: () => t0.getTime() + PUF.KOORD_PUFFER_TTL_MS, koordEntfernen: true });
+    expect(w2).toBe(2);
+    const nachOpt = await sp.alle();
+    expect(nachOpt.find((e) => e.id === frisch.id)).toMatchObject({ zustand: "wartet", koord: null, positionGrund: null });
+  });
 });
 
 describe("Review L6/A2: Speicherschicht — Quittungen gesammelt, Abmelden räumt den Puffer auf", () => {

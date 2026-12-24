@@ -35,7 +35,8 @@ Es gibt keine Cookies, keine Dienste Dritter und keine Captcha-Anbieter. Die IP-
 > eingerichtet, leitet der Server sie als E-Mail an unser Postfach bei unserem E-Mail-Anbieter (IONOS SE, Montabaur) weiter
 > und speichert den Inhalt Ihrer Anfrage nicht. Ist keine E-Mail-Zustellung eingerichtet, speichert der Server die Anfrage
 > in einer Ablage, die nur wir lesen können, und löscht sie spätestens nach 30 Tagen; die Bestätigung nach dem Senden nennt,
-> welcher der beiden Wege galt. Die Website selbst speichert nichts.
+> welcher der beiden Wege galt. Im Browser wird dazu lediglich kurzzeitig die personenfreie Quittung
+> `centric_anfrage_quittung` im Sitzungsspeicher abgelegt (Gültigkeit fünf Minuten).
 >
 > Zum Schutz vor Missbrauch verarbeitet der Server kurzzeitig Ihre IP-Adresse: Sie wird zu einem gekürzten Prüfwert
 > umgerechnet, mit dem wir zählen, wie oft von einer Adresse gesendet wird. Ein Protokolleintrag ohne Inhalt (Zeitpunkt,

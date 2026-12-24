@@ -589,4 +589,43 @@ describe("W13 § 19: Zeitbegrenzter Support-Lesezugriff", () => {
     expect(jsx).not.toContain("/api/bestand");
     expect(jsx).toContain("/api/support-freigabe");
   });
+
+  it("Audit-Schlüssel ist ohne CENTRIC_PFEFFER fail-closed (503) und Aufbewahrung ist vorläufig ohne Auto-Löschlauf", async () => {
+    expect(S.SUPPORT_AUDIT_AUFBEWAHRUNG).toMatchObject({
+      status: "vorlaeufig",
+      loeschungAutomatisch: false,
+    });
+    const ohnePfefferVerz = await mkdtemp(path.join(tmpdir(), "centric-w13-no-pfeffer-"));
+    const alt = process.env.CENTRIC_PFEFFER;
+    try {
+      delete process.env.CENTRIC_PFEFFER;
+      await expect(S.supportAuditSchreiben({
+        zeitMs: Date.now(),
+        ereignis: "erteilt",
+        grantId: "sg-222222222222222222222222",
+        supportfallId: "SUP-NOPFEFFER-1",
+        raum: "raum-a",
+        mandantId: "mand-a1",
+        zweck: "Fail-closed Prüfung",
+        umfang: ["konfiguration"],
+        akteur: { art: "leitung", kennung: "abc" },
+      }, { verz: ohnePfefferVerz })).rejects.toMatchObject({ status: 503, code: "AUDIT_SCHLUESSEL_FEHLT" });
+      process.env.CENTRIC_PFEFFER = "   ";
+      await expect(S.supportAuditSchreiben({
+        zeitMs: Date.now(),
+        ereignis: "erteilt",
+        grantId: "sg-222222222222222222222223",
+        supportfallId: "SUP-NOPFEFFER-2",
+        raum: "raum-a",
+        mandantId: "mand-a1",
+        zweck: "Fail-closed Prüfung Leerzeichen",
+        umfang: ["konfiguration"],
+        akteur: { art: "leitung", kennung: "abc" },
+      }, { verz: ohnePfefferVerz })).rejects.toMatchObject({ status: 503, code: "AUDIT_SCHLUESSEL_FEHLT" });
+    } finally {
+      if (alt === undefined) delete process.env.CENTRIC_PFEFFER;
+      else process.env.CENTRIC_PFEFFER = alt;
+      await rm(ohnePfefferVerz, { recursive: true, force: true });
+    }
+  });
 });

@@ -43,7 +43,7 @@ export const FREIGEGEBENER_STAND = null;
 export const RECHTSTEXTE_PFLICHT = Object.freeze(["agb", "datenschutz"]);
 
 /** Vorläufiger Stand der Demo-Registrierung. Gleichlauf mit DEMO_STAND in src/lib/demo-rechtstexte.js (pruefungen/demo-registrierung.test.js). */
-export const DEMO_STAND = "DEMO-1-d53abada";
+export const DEMO_STAND = "DEMO-2-3ee5b2d3";
 /** Diese Demotexte müssen angenommen werden (Kennungen wie in src/lib/demo-rechtstexte.js). */
 export const DEMO_RECHTSTEXTE_PFLICHT = Object.freeze(["demo-nutzung", "demo-datenschutz"]);
 
