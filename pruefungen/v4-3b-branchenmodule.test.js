@@ -240,7 +240,7 @@ describe("V4-3b Branchenmodule: Messung", () => {
     const e = jeHauptansicht(inv)[SCHNITT];
     expect(e.dateien).toBe(13 + BE12_Z3_DATEIEN.length);
     expect(e.sichtbar).toBe(13 + BE12_Z3_DATEIEN.length);
-    expect(e.zeilen).toBe(876 + W2_E3_KERN_ZEILEN + W7B_W17A_KERN_ZEILEN + W20A_KERN_ZEILEN + FB312_KERN_ZEILEN + W20_KONTI_ZEILEN + W4W5_KERN_ZEILEN + 1814);   // BE-12 Bundle-S: +1797 (4 neue *Ansicht.jsx) + Bundle-V: +17 (sitzungsKopf/Auth-Save)
+    expect(e.zeilen).toBe(876 + W2_E3_KERN_ZEILEN + W7B_W17A_KERN_ZEILEN + W20A_KERN_ZEILEN + FB312_KERN_ZEILEN + W20_KONTI_ZEILEN + W4W5_KERN_ZEILEN + 2027);   // BE-12 Bundle-S: +1797 (4 neue *Ansicht.jsx) + Bundle-V: +17 + Bundle-W: +213 (revierPlan/wechselPlan-Masken & Tourenplan fail-closed)
     expect(e.formLiterale).toBe(0);
     expect(e.farbLiterale).toBe(0);
     expect(e.farbrein).toBe(13 + BE12_Z3_DATEIEN.length);
@@ -354,9 +354,11 @@ describe("V4-3b Branchenmodule: Darstellung (echte Komponente BranchenModule)", 
        Nachtrag W32-SK-Z5 (2026-12-19): + 1 Rahmen der Moduleinstellungen in der Oberfläche des Bereitschaftsdiensts
        (ruhezeitNachEinsatzStunden über parameter-pflege.js, RAHMEN, var(--v4-r-klein); 0 neue Inline-Stile/Farbliterale)
        + 1 Rahmen der E-3-Maske für ausgleichsKalendermonate (bereitschaftsdienst, GrenzeEinstellung mit RAHMEN,
-       var(--v4-r-klein); 0 neue Inline-Stile/Farbliterale; src/module/kern.jsx unverändert). */
+       var(--v4-r-klein); 0 neue Inline-Stile/Farbliterale; src/module/kern.jsx unverändert).
+       Nachtrag Bundle-W (2026-12-24): + 3 V4-Token-Radien (RevierkontrolleAnsicht/WechselschichtAnsicht Zuordnungsformulare;
+       0 Pixel-Literale, 0 neue Farb-/Formliterale, 0 neue Inline-Stile). */
     /* betriebMitDaten() bucht alle 8 aktiven Pakete (16 Oberflächen); alle Radien sind ausschließlich V4-Tokens (kein Pixel-Literal). */
-    expect(r.length).toBe(98);
+    expect(r.length).toBe(101);
     expect([...new Set(r)].sort()).toEqual(["var(--v4-r-klein)", "var(--v4-r-mittel)", "var(--v4-r-pille)"]);
     expect(s).not.toMatch(/border-radius:\d/);
     expect(s).toContain("border:1px solid currentColor;border-radius:var(--v4-r-klein);padding:12px");

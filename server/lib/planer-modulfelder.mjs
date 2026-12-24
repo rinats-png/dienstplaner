@@ -13,9 +13,15 @@
 export const MODUL_PLANFELDER = Object.freeze(["objekte", "postenPlan", "bereichsPlan", "funktionsbereiche"]);
 /** Zusätzliche plan-/regelrelevante Modulfelder (Anlagen, Maschinenqual, Pflegequal, Bereitschaft, Funktionsplan)
  *  für den Basis-Fingerabdruck, ohne FADEN_FELDER/MODUL_PLANFELDER-Drift (w99-pool-basis.test.js) zu brechen. */
-export const MODUL_ZUSATZFELDER = Object.freeze(["betriebsmittel", "kompetenzen", "pflegeNiveaus", "bereitschaftStufen", "bereitschaft", "funktionsPlan"]);
+export const MODUL_ZUSATZFELDER = Object.freeze([
+  "betriebsmittel", "kompetenzen", "pflegeNiveaus", "bereitschaftStufen", "bereitschaft", "funktionsPlan",
+  "touren", "tourenPlan", "lagerbereiche", "wellenPlan", "reviere", "revierPlan", "wechselgruppen", "wechselPlan",
+]);
 /** Felder mit Einträgen „Person|Tag“: nur im Fenster des Monats (wie `abweichungen`). */
-const MODUL_PLANFELDER_JE_TAG = new Set(["postenPlan", "bereichsPlan", "bereitschaft", "funktionsPlan"]);
+const MODUL_PLANFELDER_JE_TAG = new Set([
+  "postenPlan", "bereichsPlan", "bereitschaft", "funktionsPlan",
+  "tourenPlan", "wellenPlan", "revierPlan", "wechselPlan",
+]);
 const ALLE_MODUL_BASISFELDER = [...MODUL_PLANFELDER, ...MODUL_ZUSATZFELDER];
 const istObjekt = (/** @type {any} */ x) => !!x && typeof x === "object" && !Array.isArray(x);
 /** Schlüssel je Betriebsmittel, die weder an den Faden noch in den Basis-Hash gehen (`personId`, `kennung`); `grundlage` nur als Kennung. */

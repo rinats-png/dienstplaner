@@ -37,6 +37,10 @@ import { funktionsBefunde } from "./modul-funktionsdienst.mjs";
 import { pflegequalBefunde, pflegequalIndex } from "./modul-pflegequal.mjs";
 import { rotationBefunde } from "./modul-rotation.mjs";
 import { bereitschaftIndex, bereitschaftWochenBefunde, bereitschaftRuheBefunde } from "./modul-bereitschaftsdienst.mjs";
+import { tourenplanBefunde } from "./modul-tourenplan.mjs";
+import { lagerwellenBefunde } from "./modul-lagerwellen.mjs";
+import { revierkontrolleBefunde } from "./modul-revierkontrolle.mjs";
+import { wechselschichtBefunde } from "./modul-wechselschicht.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
@@ -89,6 +93,10 @@ export function modulAktivSatz(m, module = BRANCHENMODULE) {
     bdAn: modulAktiv(m, "bereitschaftsdienst", module),
     geteiltAn: modulAktiv(m, "geteilterdienst", module),
     rotationAn: modulAktiv(m, "rotation", module),
+    tourenAn: modulAktiv(m, "tourenplan", module),
+    lagerAn: modulAktiv(m, "lagerwellen", module),
+    revierAn: modulAktiv(m, "revierkontrolle", module),
+    wechselAn: modulAktiv(m, "wechselschicht", module),
   };
 }
 
@@ -117,9 +125,13 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
   } else {
     aktiv = modulAktivSatz(m, module);
   }
-  const { anlagenAn, maschinenAn, bereichsAn, postenAn, funktionAn, pflegeAn, bdAn, geteiltAn, rotationAn } = aktiv;
+  const {
+    anlagenAn, maschinenAn, bereichsAn, postenAn, funktionAn, pflegeAn, bdAn, geteiltAn, rotationAn,
+    tourenAn, lagerAn, revierAn, wechselAn,
+  } = aktiv;
   if (!anlagenAn && !maschinenAn && !bereichsAn && !postenAn && !funktionAn && !pflegeAn && !bdAn
-    && geteiltAn === false && rotationAn === false && !da.zweiterAbschnitt) {
+    && geteiltAn === false && rotationAn === false && !da.zweiterAbschnitt
+    && !tourenAn && !lagerAn && !revierAn && !wechselAn) {
     return [];
   }
   let anlagenIdx = null;
@@ -225,6 +237,29 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
   if (typeof qualGueltig === "function" && pflegeAn && typeof personenImDienstBasis === "function") {
     pflegePersonen = personenImDienstBasis(d, da.id) || [];
   }
+  const tagesModulBefunde = (istAktiv, cacheName, rechnen) => {
+    if (!istAktiv || typeof d !== "string" || !d) return [];
+    const norm = (liste) => (Array.isArray(liste) ? liste : [])
+      .filter((b) => b && typeof b === "object")
+      .map((b) => ({ ...b, art: "branche", regel: b.regel || "branche", stufe: "hinweis" }));
+    if (vorab && module === BRANCHENMODULE) {
+      let byM = vorab[cacheName];
+      if (!byM) { byM = new Map(); vorab[cacheName] = byM; }
+      let byD = byM.get(m);
+      if (!byD) { byD = new Map(); byM.set(m, byD); }
+      let cached = byD.get(d);
+      if (!cached) { cached = norm(rechnen()); byD.set(d, cached); }
+      return cached;
+    }
+    return norm(rechnen());
+  };
+  const z3Befunde = [
+    ...tagesModulBefunde(tourenAn, "tourenByM", () => tourenplanBefunde(m, d, { module, heute: tag })),
+    ...tagesModulBefunde(lagerAn, "lagerByM", () => lagerwellenBefunde(m, d, { module })),
+    ...tagesModulBefunde(revierAn, "revierByM", () => revierkontrolleBefunde(m, d, { module, qualGueltig })),
+    ...tagesModulBefunde(wechselAn, "wechselByM", () => wechselschichtBefunde(m, d, { module })),
+  ];
+
   const basisBefunde = [
     ...(anlagenNoetig ? anlagenBefunde(m, d, da.id, personen.map((p) => ({ id: p.id, merkmale: [] })), { auswerten, module, index: anlagenIdx }) : []),
     ...(maschinenNoetig ? maschinenqualBefunde(m, d, da.id, personen, { auswerten, stand: kompetenzStand, module, index: maschinenIdx }) : []),
@@ -237,6 +272,7 @@ export function branchenBefunde(m0, da, d, { personenImDienst, personenImDienstB
     ...(typeof qualGueltig === "function" && pflegeAn ? pflegequalBefunde(m, da, d, person, pflegePersonen, { auswerten, qualGueltig, heute: tag, module, index: pflegeIdx }) : []),
     ...bereitschaft,
     ...(rotationList || []),
+    ...z3Befunde,
   ];
 
   /* Betriebliche Regelwerte (WP-19.0, G4) heben Hinweise auf „Achtung“ — nur geprüft, gültig und je Regel

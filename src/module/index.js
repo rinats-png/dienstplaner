@@ -173,13 +173,18 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
     ansicht: (k) => {
       const offen = !modulNurLesen(k.m, "revierkontrolle");
       const darfOrgEdit = offen && typeof k.darf === "function" && k.darf("org.edit");
+      const darfPlanEdit = offen && typeof k.darf === "function" && (darfOrgEdit || k.darf("plan.edit.all"));
       return h(RevierkontrolleAnsicht, {
         m: k.m,
         datum: k.datum,
         module: BRANCHENMODULE,
         kannSchreiben: darfOrgEdit,
+        kannPlanSchreiben: darfPlanEdit,
         aufSpeichern: darfOrgEdit
           ? (reviere) => modulJsonSpeichern("/api/revierkontrolle", { reviere, tag: k.datum }, "Das Revier konnte nicht gespeichert werden.", k)
+          : null,
+        aufSpeichernPlan: darfPlanEdit
+          ? (revierPlan) => modulJsonSpeichern("/api/revierkontrolle", { revierPlan, tag: k.datum }, "Die Revier-Zuordnung konnte nicht gespeichert werden.", k)
           : null,
         zugriff: typeof k.darf === "function" && (k.darf("org.edit") || k.darf("plan.edit.all")) ? "voll" : "eigen",
       });

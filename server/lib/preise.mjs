@@ -207,6 +207,10 @@ const PAKET_MODUL_FUNKTIONEN = tief({
   klinik: ["M4", "M5", "M6", "M7", "M8", "M9", "K2", "K3"],
   krankenhaus: ["M4", "M5", "M6", "M7", "M8", "M9", "K2", "K3"],
   industrie: ["M10", "M11", "M12", "K4"],
+  ambulante_pflege: ["tourenplan"],
+  logistik: ["lagerwellen"],
+  werk_objektschutz: ["revierkontrolle"],
+  komplexe_wechselschicht: ["wechselschicht"],
 });
 function istVersionAb2027(versionId, vObj) {
   if (vObj && typeof vObj.gueltigAb === "string" && TAG.test(vObj.gueltigAb)) return vObj.gueltigAb >= PREISVERSION_2027;
