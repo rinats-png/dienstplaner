@@ -14,7 +14,8 @@ const bauprobe = MODUS === "lauf" ? it
   : MODUS === "fehler" ? (name) => it(name, () => { throw new Error(PYTHON_FEHLT_TEXT); })
     : it.skip;
 const KB = 1024;
-const GRENZE = { seite: 80 * KB, stil: 64 * KB, skript: 32 * KB, schrift: 40 * KB, startseiteGz: 16 * KB, gesamt: 400 * KB };
+/* W-WEB-03: +danke.html (~9 KB), Consent-UI in crystal.css (~4 KB) und Datenschutzabgleich; Grenzen eng über dem Ist (69 KB / 429 KB). */
+const GRENZE = { seite: 80 * KB, stil: 70 * KB, skript: 32 * KB, schrift: 40 * KB, startseiteGz: 16 * KB, gesamt: 432 * KB };
 
 describe("website-leistung: Gewicht und Kopfangaben im Bau", () => {
   bauprobe("Größen innerhalb der Grenzen; Startseite komprimiert klein", () => {

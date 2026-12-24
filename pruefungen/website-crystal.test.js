@@ -68,20 +68,22 @@ const bauprobe = MODUS === "lauf" ? it
    Pin-Neubasierung 2026-12-22 (W3-Sync): datenschutz.html, agb.html (§§ 1–13, 30 T. Test vs. 60 T. Pilot),
    kontakt.html (DSGVO-Hinweistext, IONOS-AVV), sicherheit.html (IONOS-AVV/restic/Acronis), preise.html & faq.html (Pilot 60 T.).
    Pin-Nachzug 2026-12-23 (W-OP-19): barrierefreiheit.html V3/V4-Kontrasttext (1,1:1 Weiß auf Grundfläche) auf Crystal 1.5
-   (Soft Apricot und Midnight Amber) aktualisiert. */
+   (Soft Apricot und Midnight Amber) aktualisiert.
+   Pin-Neubasierung 2026-12-24 (W-WEB-03): Footer-Link „Datenschutzeinstellungen“ & präzisierte Trackingfreiheit
+   (App vs. Website) auf allen Seiten; datenschutz.html (§ 3, § 8) und sicherheit.html (EU-Karte, Tracking-FAQ) angepasst. */
 const Z5_TEXT_SHA = {
-  "impressum.html": "17215ba765144131b44cddc900b50cbbfe4aa8171f59a2b97105c4b2066b5296",
-  "datenschutz.html": "23ded86e3e46bccc4b6cf84eb1d5cb75b2be45741b85ce1b6c35b96f38b5195e",
-  "agb.html": "558d086fe36770204650a5b1fadcce58d79af6870b75c95ec74cd60c0dd8091f",
-  "barrierefreiheit.html": "dd27e341a16fff334317bf09ed078527a60ecaeb49ba63865839a392ec2151f5",
-  "kontakt.html": "f9bc57100aed5e633a9406d2bb6ccf56240ddd57b3e4383e9ef344652f28d157",
-  "sicherheit.html": "739e9ddd6d3a62146a5c44279191c373b8da01f7d820d4631e7e1f81cbc85a40",
-  "wissen.html": "5780608a0abcc53d605af1a415ea234fbfde48bf982bf1728cbe34779da9ba15",
-  "preise.html": "10b761d97b21a24b31924ab88453bae19f346ad366208b2070505d5efcecb75f",
+  "impressum.html": "c0d3e079dfe009fc7edcf60fd747f527df9a42baa9501e839ec4ef07d0b3f7cf",
+  "datenschutz.html": "f0e3bda9754fed7031642f5662089425155b23d677ae03b82c8c3df325713dfd",
+  "agb.html": "9fe65d87855e57ad53655e4a98b0568e1032339ba8fd1b2f4e49b7228cf5a5d6",
+  "barrierefreiheit.html": "9f241ae7dfa673067ae4ba49b46ccbf04d579549136a26b9ad7c1c918c788ae6",
+  "kontakt.html": "2be1e51c17d5f7c196cd87fe820b1396746ee2a2f74f9f987ca0683a507ef65d",
+  "sicherheit.html": "82f5ec7c99ad64f095a51d841dc3fb092b73c280367b580510ad1af47f733feb",
+  "wissen.html": "ff4228fca0dbcf467865b6c50e6ae93246fcabd5cb5e3ab91918cfec5faddab6",
+  "preise.html": "b4a06ca28acec3159bfde958784dcee49c27394ff6666e2597447106581c4850",
   /* BE-12 (2026-12-24): 4 neue aktive Pakete (ambulante_pflege, logistik, werk_objektschutz, komplexe_wechselschicht) von Z1 „geplant“ auf Z3 „technisch verfügbar“ (alsPreis: false). */
-  "branchen.html": "46a6b0d979fcd4b5dd2bed4478cb834cfeb99c96d4d409edf8f5a26b6aacc51d",
-  "faq.html": "4dbc98f6504f6b070caef6e074dc7e027a0c4fee10ab72e790b8a1e8c0ad61b6",
-  "404.html": "90429db0b49fbb0923a4eb0e3d64a0d0f097b0d2223186a6eee91dbc9e57759e",
+  "branchen.html": "614b6a399ae84be3ff23f42cbcce44b3e9b32730dff4dff827c5f9061f2e36c4",
+  "faq.html": "9f13f9bba1e1c37e09d296e599b8e6580abf9e8ea773c0a5585cf2c96afeaa07",
+  "404.html": "04cd37e5ad0799678c55ad2df3ed89669ee613fdd54f291e46c925246d97bdd5",
 };
 const RECHNER = {
   anzahl: 144000,
@@ -102,12 +104,13 @@ const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrier
    Pin-Neubasierung 2026-12-20 (W-PREWORK-B23): Footer „Vorführung buchen“ -> „Vorführung anfragen“ (FC-WEB-11) auf allen 4 Seiten
    sowie datenschutz.html CENTRIC_LOHN_FREIGABE_PERSON=true (FC-WEB-04).
    Pin-Neubasierung 2026-12-22 (W3-Sync): datenschutz.html und agb.html.
-   Pin-Nachzug 2026-12-23 (W-OP-19): barrierefreiheit.html Crystal-1.5-Text (Soft Apricot / Midnight Amber). */
+   Pin-Nachzug 2026-12-23 (W-OP-19): barrierefreiheit.html Crystal-1.5-Text (Soft Apricot / Midnight Amber).
+   Pin-Neubasierung 2026-12-24 (W-WEB-03): Footer-Link „Datenschutzeinstellungen“ & datenschutz.html (§ 3, § 8). */
 const RECHTS_TEXT_SHA_OHNE_BANNER = {
-  "impressum.html": "e651c3b045069cd5c7e56eefb716de8066c569e45f3dadfdeb73f1a2cf6c02b7",
-  "datenschutz.html": "0185867addc1ba6361e7d3ce05e9e11ce5d9b375a5f72dc75c375bca6b5c98fc",
-  "agb.html": "76cd6a00ca87782faed09b2f21f00f8e677a6db51d9f2b72b5ee8686b4769e4c",
-  "barrierefreiheit.html": "7ab414e7e85dde8955ea9871d7a353fc17105d01c9bb2c6a0160b900ba174c21",
+  "impressum.html": "e764f3450a6cdbca618acee29455ccc77462df89a5da0543139e9c4a03ff9294",
+  "datenschutz.html": "d6e6c356823e7d72b0bba33ba9bbf729277b879a8d8b3b9cda4f928d5a165456",
+  "agb.html": "6e95052101b85ce36e32bd6c745d4bf3541c4452d9b09c0ae362dcf1fc754338",
+  "barrierefreiheit.html": "5184dd54bfd1f35ba5c00a1ffec8c9d9f1926d71d33ab038cdb6b1ed5f570043",
 };
 const ohneHinweisBand = (html) => html.replace(/<aside\b[^>]*class="hinweis-band"[^>]*>[\s\S]*?<\/aside>/gi, "");
 /* Diese Seiten sind umgestaltet UND inhaltlich ergänzt (Beispielansichten, Wochenplan, Zyklusleiste); alle anderen behalten
@@ -262,7 +265,7 @@ describe("website-crystal: SEO, Linkziele, Rechtstexte und Z5-Inhalt gleich wie 
     const w = websiteBauen(pythonFinden());
     try {
       const alle = seitenDateien(w).filter((f) => f.endsWith(".html")).sort();
-      const jetzt = alle.filter((f) => f !== "demo.html");
+      const jetzt = alle.filter((f) => f !== "demo.html" && f !== "danke.html");
       expect(jetzt).toEqual([...Object.keys(Z5_TEXT_SHA), ...ERGAENZT].sort());
       for (const [f, erwartSha] of Object.entries(Z5_TEXT_SHA)) {
         expect(seitenInventar(lesen(w, f)).textSha, `${f}: sichtbarer Text (Z5)`).toBe(erwartSha);
@@ -272,8 +275,8 @@ describe("website-crystal: SEO, Linkziele, Rechtstexte und Z5-Inhalt gleich wie 
         expect(seitenInventar(html).textSha, `${f}: Rechtstext unverändert (Z5)`).toBe(Z5_TEXT_SHA[f]);
         expect(seitenInventar(ohneHinweisBand(html)).textSha, `${f}: Rechtstextkörper ohne hinweis-band unverändert (e70b56474)`).toBe(RECHTS_TEXT_SHA_OHNE_BANNER[f]);
       }
-      /* Sitemap und Seitenzahl unverändert (demo.html ist noindex und nicht in sitemap.xml) */
-      expect(readdirSync(w).filter((x) => x.endsWith(".html")).length).toBe(16);
+      /* Sitemap unverändert (demo.html und danke.html sind noindex und nicht in sitemap.xml) */
+      expect(readdirSync(w).filter((x) => x.endsWith(".html")).length).toBe(17);
       const sm = lesen(w, "sitemap.xml");
       expect([...sm.matchAll(/<loc>([^<]+)<\/loc>/g)].length).toBe(14);
       /* Nicht-Regressions-Stichprobe PREISARCHITEKTUR 2027 (P27-3) */

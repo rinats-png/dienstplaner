@@ -95,7 +95,13 @@ describe("E-10 Kontakt: Schalter, Herkunft, CORS", () => {
     delete process.env.CENTRIC_KONTAKT_POSTFACH;
     const r = await senden(KONTAKT);
     expect(r.status).toBe(200);
-    expect(r.daten).toEqual({ ok: true, zustellung: "gespeichert", hinweis: K.HINWEIS_GESPEICHERT });
+    expect(r.daten).toEqual({
+      ok: true,
+      zustellung: "gespeichert",
+      anliegen: "kontakt",
+      quittung: expect.stringMatching(/^[0-9a-f]{32}$/),
+      hinweis: K.HINWEIS_GESPEICHERT,
+    });
     expect(r.daten.hinweis).toMatch(/E-Mail-Zustellung ist derzeit nicht eingerichtet/);
     expect(gesendet).toHaveLength(0);
   });
@@ -141,9 +147,23 @@ describe("E-10 Kontakt: Prüfung der Eingaben", () => {
   it("Kontaktanfrage und Vorführung gehen an das Postfach, Antwort ohne Inhalt", async () => {
     const r1 = await senden(KONTAKT);
     expect(r1.status).toBe(200);
-    expect(r1.daten).toEqual({ ok: true, hinweis: K.HINWEIS_ERFOLG });
+    expect(r1.daten).toEqual({
+      ok: true,
+      zustellung: "zugestellt",
+      anliegen: "kontakt",
+      quittung: expect.stringMatching(/^[0-9a-f]{32}$/),
+      hinweis: K.HINWEIS_ERFOLG,
+    });
     const r2 = await senden(VORFUEHRUNG);
     expect(r2.status).toBe(200);
+    expect(r2.daten).toEqual({
+      ok: true,
+      zustellung: "zugestellt",
+      anliegen: "vorfuehrung",
+      quittung: expect.stringMatching(/^[0-9a-f]{32}$/),
+      hinweis: K.HINWEIS_ERFOLG,
+    });
+    expect(r2.daten.quittung).not.toBe(r1.daten.quittung);
     expect(gesendet.map((g) => g.an)).toEqual([POSTFACH, POSTFACH]);
     expect(gesendet[0].betreff).toBe("Website: Kontaktanfrage von Rina Probe");
     expect(gesendet[1].betreff).toBe("Website: Produktvorführung für Wachdienst Probe");
@@ -225,7 +245,7 @@ describe("E-10 Kontakt: Missbrauchsschutz ohne Drittdienst", () => {
     for (const m of [marke(500), marke(K.MARKE_HOECHST_MS + 60_000), "123.abc", `${Date.now() - 10_000}.${"0".repeat(64)}`, undefined]) {
       const r = await anfrage({ ...KONTAKT, marke: m, website: "" });
       expect(r.status, String(m)).toBe(200);
-      expect(r.daten.ok).toBe(true);
+      expect(r.daten).toEqual({ ok: true, hinweis: K.HINWEIS_ERFOLG });
     }
     expect(gesendet).toHaveLength(0);
   });
@@ -381,5 +401,77 @@ describe("E-10 Kontakt: Datensparsamkeit", () => {
     await senden(KONTAKT);
     expect(gesendet[0].text).toMatch(/Kontaktformular der Website/);
     expect(gesendet[0].text).not.toMatch(/10\.7\./);
+  });
+});
+
+describe("E-10 Kontakt: Einmal-Quittung nur bei echter Annahme", () => {
+  it("echte Zustellung erzeugt eindeutige 32-Hex-quittung, anliegen und zustellung", async () => {
+    const r1 = await senden(KONTAKT);
+    const r2 = await senden({ ...KONTAKT, anliegen: "angebot" });
+    expect(r1.status).toBe(200);
+    expect(r2.status).toBe(200);
+    expect(r1.daten.quittung).toMatch(/^[0-9a-f]{32}$/);
+    expect(r2.daten.quittung).toMatch(/^[0-9a-f]{32}$/);
+    expect(r1.daten.quittung).not.toBe(r2.daten.quittung);
+    expect(r1.daten.zustellung).toBe("zugestellt");
+    expect(r1.daten.anliegen).toBe("kontakt");
+    expect(r2.daten.zustellung).toBe("zugestellt");
+    expect(r2.daten.anliegen).toBe("angebot");
+  });
+
+  it("echte Ablage (ohne Postfach) erzeugt eindeutige 32-Hex-quittung, anliegen und zustellung", async () => {
+    delete process.env.CENTRIC_KONTAKT_POSTFACH;
+    const r1 = await senden(KONTAKT);
+    const r2 = await senden(VORFUEHRUNG);
+    expect(r1.status).toBe(200);
+    expect(r2.status).toBe(200);
+    expect(r1.daten.quittung).toMatch(/^[0-9a-f]{32}$/);
+    expect(r2.daten.quittung).toMatch(/^[0-9a-f]{32}$/);
+    expect(r1.daten.quittung).not.toBe(r2.daten.quittung);
+    expect(r1.daten.zustellung).toBe("gespeichert");
+    expect(r1.daten.anliegen).toBe("kontakt");
+    expect(r2.daten.zustellung).toBe("gespeichert");
+    expect(r2.daten.anliegen).toBe("vorfuehrung");
+  });
+
+  it("Honigtopf, ungültige/verbrauchte Marke und Fehler (400/429/502/503) liefern niemals eine quittung", async () => {
+    const honig = await anfrage({ ...KONTAKT, marke: marke(), website: "https://spam.example" });
+    expect(honig.status).toBe(200);
+    expect(honig.daten).toEqual({ ok: true, hinweis: K.HINWEIS_ERFOLG });
+
+    const ungueltig = await anfrage({ ...KONTAKT, marke: "123.abc", website: "" });
+    expect(ungueltig.status).toBe(200);
+    expect(ungueltig.daten).toEqual({ ok: true, hinweis: K.HINWEIS_ERFOLG });
+
+    const m = marke();
+    const erst = await anfrage({ ...KONTAKT, marke: m, website: "" });
+    const replay = await anfrage({ ...KONTAKT, marke: m, website: "" });
+    expect(erst.daten.quittung).toMatch(/^[0-9a-f]{32}$/);
+    expect(replay.status).toBe(200);
+    expect(replay.daten).toEqual({ ok: true, hinweis: K.HINWEIS_ERFOLG });
+
+    const fehler400 = await senden({ ...KONTAKT, mail: "kein-at" });
+    expect(fehler400.status).toBe(400);
+    expect(fehler400.daten).not.toHaveProperty("quittung");
+
+    const herkunft = "10.9.10.10";
+    const S = await import("../server/lib/schutz.mjs");
+    for (let i = 0; i < S.GRENZEN.kontakt.versuche; i++) expect((await senden(KONTAKT, { herkunft })).status).toBe(200);
+    const fehler429 = await senden(KONTAKT, { herkunft });
+    expect(fehler429.status).toBe(429);
+    expect(fehler429.daten).not.toHaveProperty("quittung");
+
+    versandErgebnis = { ok: false, klasse: "temporaer" };
+    const fehler502 = await senden(KONTAKT);
+    expect(fehler502.status).toBe(502);
+    expect(fehler502.daten).not.toHaveProperty("quittung");
+    versandErgebnis = { ok: true, id: "pruef-1" };
+
+    const s = getStore({ name: "centric-takt", consistency: "strong" });
+    for (const b of (await s.list({})).blobs) await s.delete(b.key).catch(() => {});
+    for (let i = 0; i < S.WEITERE.kontakt.gesamt.versuche; i++) expect((await senden(KONTAKT)).status).toBe(200);
+    const fehler503 = await senden(KONTAKT);
+    expect(fehler503.status).toBe(503);
+    expect(fehler503.daten).not.toHaveProperty("quittung");
   });
 });

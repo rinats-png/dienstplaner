@@ -33,9 +33,9 @@ const SCROLL_AUSNAHMEN = scrollAusnahmenLaden();
 const PFLICHT = ["impressum.html", "datenschutz.html", "agb.html", "barrierefreiheit.html"];
 const ERLAUBTE_EXTERNE_HOSTS = new Set(["app.centric-dienstplanung.de", "centric-dienstplanung.de"]);
 
-/* Die Seitenliste ist fest (16 Seiten: 15 des Kandidaten und die Beispielseite demo.html, Crystal 1.5). Kommt eine Seite dazu oder fällt eine weg, schlägt "Dateiliste" fehl
+/* Die Seitenliste ist fest (17 Seiten: 15 des Kandidaten, die Beispielseite demo.html und die Bestätigungsseite danke.html, Crystal 1.5). Kommt eine Seite dazu oder fällt eine weg, schlägt "Dateiliste" fehl
    und die Liste wird bewusst angepasst; so braucht das Laden der Spec keinen Bau (Playwright lädt sie in jedem Prozess). */
-const SEITEN = ["404.html", "agb.html", "barrierefreiheit.html", "branchen.html", "datenschutz.html", "demo.html", "faq.html", "funktionen.html",
+const SEITEN = ["404.html", "agb.html", "barrierefreiheit.html", "branchen.html", "danke.html", "datenschutz.html", "demo.html", "faq.html", "funktionen.html",
   "impressum.html", "index.html", "kontakt.html", "preise.html", "sicherheit.html", "ueber-uns.html", "wissen-rotation.html", "wissen.html"];
 const PY = pythonFinden();
 const MODUS = bauModus(PY);
@@ -59,10 +59,10 @@ test.afterAll(async () => {
 });
 
 test.describe("Website-Prüfsatz: Bestand", () => {
-  test("Dateiliste und sitemap.xml stimmen überein (außer 404.html und der Beispielseite demo.html, beide noindex)", () => {
+  test("Dateiliste und sitemap.xml stimmen überein (außer 404.html, danke.html und der Beispielseite demo.html, alle noindex)", () => {
     const karte = sitemapSeiten(wurzel);
     expect(seitenDateien(wurzel), "Dateiliste des Baus = feste Liste der Spec").toEqual(SEITEN);
-    expect(SEITEN.filter((s) => !karte.includes(s)), "Seiten ohne Eintrag in sitemap.xml").toEqual(["404.html", "demo.html"]);
+    expect(SEITEN.filter((s) => !karte.includes(s)), "Seiten ohne Eintrag in sitemap.xml").toEqual(["404.html", "danke.html", "demo.html"]);
     expect(karte.filter((s) => !SEITEN.includes(s)), "sitemap.xml nennt fehlende Seiten").toEqual([]);
   });
 
@@ -501,6 +501,36 @@ test.describe("E-10 Kontaktformular (Serverweg)", () => {
     expect(gesendet[0]).toMatchObject({ anliegen: "kontakt", name: "Rina Probe", mail: "rina@example.org", website: "", einwilligung: true });
     expect(gesendet[0].marke).toMatch(/^\d+\.[0-9a-f]{16}\.[0-9a-f]{64}$/);
     await expect(page.locator("#k-name")).toHaveValue("");
+  });
+
+  test("Erfolg mit Quittung: Weiterleitung auf danke.html, personenfreie Quittung in sessionStorage, ohne Seitenscroll", async ({ page }) => {
+    const quittung = "0123456789abcdef0123456789abcdef";
+    const gesendet = await oeffnen(page, 1280, {
+      status: 200,
+      body: {
+        ok: true,
+        zustellung: "zugestellt",
+        anliegen: "kontakt",
+        quittung,
+        hinweis: "Vielen Dank. Ihre Anfrage ist bei uns angekommen.",
+      },
+    });
+    await ausfuellen(page);
+    await page.getByRole("button", { name: "Anfrage senden" }).click();
+    await expect(page).toHaveURL(/\/danke\.html$/, { timeout: 15000 });
+    await expect(page.locator("#danke-titel")).toHaveText("Vielen Dank für Ihre Anfrage.");
+    await expect(page.locator("#danke-ok")).toBeVisible();
+    await expect(page.locator("#danke-leer")).toBeHidden();
+    await expect(page.locator('[data-danke-art="kontakt"]')).toBeVisible();
+    await expect(page.locator("#danke-zustellung-weitergeleitet")).toBeVisible();
+    expect(gesendet).toHaveLength(1);
+    const gespeichert = await page.evaluate(() => window.sessionStorage.getItem("centric_anfrage_quittung"));
+    expect(gespeichert).toBeTruthy();
+    expect(gespeichert).not.toContain("Rina Probe");
+    expect(gespeichert).not.toContain("rina@example.org");
+    expect(gespeichert).not.toContain("Wechseldienst");
+    expect(JSON.parse(gespeichert)).toMatchObject({ q: quittung, a: "kontakt", z: "zugestellt" });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "Seitenscroll").toBe(true);
   });
 
   /* Der Server verwirft eine Marke über zwei Stunden still (Antwort wie Erfolg): Das Skript holt vorher eine neue. */

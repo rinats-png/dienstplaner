@@ -131,9 +131,9 @@ describe("website-tarif-aktualisieren: CLI, Dry-Run und build.py --tarifvorschau
     expect(r.status, r.stderr).toBe(0);
     const daten = JSON.parse(r.stdout);
     expect(daten.ok).toBe(true);
-    /* CR-03-WEB-FIX: 36 Dateien (+horizont.svg, +4 PNG-Icons/OG, +manifest.webmanifest). */
-    expect(daten.dateienStd).toBe(36);
-    expect(daten.dateienVor).toBe(36);
+    /* W-WEB-03: 39 Dateien (+danke.html, +assets/ads-config.js, +assets/consent-ads.js). */
+    expect(daten.dateienStd).toBe(39);
+    expect(daten.dateienVor).toBe(39);
     expect(daten.distShaStdGleich).toBe(true);
     expect(daten.vorschauAktivImHtml).toBe(true);
     expect(daten.buchungAktiv).toBe(false);
@@ -169,7 +169,7 @@ describe("website-tarif-aktualisieren: CLI, Dry-Run und build.py --tarifvorschau
       expect(apply.status, apply.stderr).toBe(0);
       const applyOut = JSON.parse(apply.stdout);
       expect(applyOut.ok).toBe(true);
-      expect(applyOut.dateien).toBe(36);
+      expect(applyOut.dateien).toBe(39);
 
       const nachherVorschau = JSON.parse(readFileSync(join(webKopie, "tarife-vorschau.json"), "utf8"));
       expect(nachherVorschau.status).toBe("bestaetigt");
@@ -178,7 +178,7 @@ describe("website-tarif-aktualisieren: CLI, Dry-Run und build.py --tarifvorschau
 
       const nachherSha = readFileSync(join(webKopie, "DIST-SHA256"), "utf8");
       expect(nachherSha.includes("\r")).toBe(false);
-      expect(nachherSha.trim().split("\n").length).toBe(36);
+      expect(nachherSha.trim().split("\n").length).toBe(39);
       expect(nachherSha).not.toBe(vorherSha);
 
       const check = spawnSync(

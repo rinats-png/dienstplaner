@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { bremse, gesamtGrenze, kennung, protokoll } from "../lib/schutz.mjs";
 import { sendeMail } from "../lib/post.mjs";
 import { mailBrauchbar } from "../lib/adressen.mjs";
@@ -175,7 +176,7 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
         return antwort({ ok: false, fehler: "versand", hinweis: HINWEIS_VERSAND }, 502, origin);
       }
       await protokoll("kontakt", k, "gespeichert", p.daten.anliegen);
-      return antwort({ ok: true, zustellung: "gespeichert", hinweis: HINWEIS_GESPEICHERT }, 200, origin);
+      return antwort({ ok: true, zustellung: "gespeichert", anliegen: p.daten.anliegen, quittung: randomBytes(16).toString("hex"), hinweis: HINWEIS_GESPEICHERT }, 200, origin);
     }
     if (!r || !r.ok) {
       markeFreigeben(d.marke);
@@ -183,7 +184,7 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
       return antwort({ ok: false, fehler: "versand", hinweis: HINWEIS_VERSAND }, 502, origin);
     }
     await protokoll("kontakt", k, "zugestellt", p.daten.anliegen);
-    return antwort({ ok: true, hinweis: HINWEIS_ERFOLG }, 200, origin);
+    return antwort({ ok: true, zustellung: "zugestellt", anliegen: p.daten.anliegen, quittung: randomBytes(16).toString("hex"), hinweis: HINWEIS_ERFOLG }, 200, origin);
   };
 }
 
