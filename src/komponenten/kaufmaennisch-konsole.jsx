@@ -655,19 +655,19 @@ export function KaufmaennischKonsole({
                   {v2027.paketKategorien.standard.ids.map((id) => {
                     const z = paketZustand(id);
                     return (
-                      <tr key={id}><td>Standard</td><td>{Object.hasOwn(PAKET_ANZEIGENAMEN, id) ? PAKET_ANZEIGENAMEN[id] : paketLabel(id)}</td><td><Pill size="sm" tone={z === 5 ? "ok" : "warn"}>{z === 5 ? "Z5 · buchbar" : `Z${z} · in Vorbereitung`}</Pill></td><td className="c15-km-num">{eur(v2027.pakete[id])}</td><td className="c15-km-num">{eur(0)}</td></tr>
+                      <tr key={id}><td>Standard</td><td>{Object.hasOwn(PAKET_ANZEIGENAMEN, id) ? PAKET_ANZEIGENAMEN[id] : paketLabel(id)}</td><td><Pill size="sm" tone={z === 5 ? "ok" : "warn"}>{z === 5 ? "Z5 · buchbar" : z === 3 ? "Z3 · technisch verfügbar" : `Z${z} · in Vorbereitung`}</Pill></td><td className="c15-km-num">{eur(v2027.pakete[id])}</td><td className="c15-km-num">{eur(0)}</td></tr>
                     );
                   })}
                   {v2027.paketKategorien.professional.ids.map((id) => {
                     const z = paketZustand(id);
                     return (
-                      <tr key={id}><td>Professional</td><td>{Object.hasOwn(PAKET_ANZEIGENAMEN, id) ? PAKET_ANZEIGENAMEN[id] : paketLabel(id)}</td><td><Pill size="sm" tone={z === 5 ? "ok" : "warn"}>{z === 5 ? "Z5 · buchbar" : `Z${z} · in Vorbereitung`}</Pill></td><td className="c15-km-num">{eur(v2027.pakete[id])}</td><td className="c15-km-num">{eur(0)}</td></tr>
+                      <tr key={id}><td>Professional</td><td>{Object.hasOwn(PAKET_ANZEIGENAMEN, id) ? PAKET_ANZEIGENAMEN[id] : paketLabel(id)}</td><td><Pill size="sm" tone={z === 5 ? "ok" : "warn"}>{z === 5 ? "Z5 · buchbar" : z === 3 ? "Z3 · technisch verfügbar" : `Z${z} · in Vorbereitung`}</Pill></td><td className="c15-km-num">{eur(v2027.pakete[id])}</td><td className="c15-km-num">{eur(0)}</td></tr>
                     );
                   })}
                   {Object.entries(v2027.paketKategorien.specialized.preise).map(([id, preis]) => {
                     const z = paketZustand(id);
                     return (
-                      <tr key={id}><td>Specialized</td><td>{Object.hasOwn(PAKET_ANZEIGENAMEN, id) ? PAKET_ANZEIGENAMEN[id] : paketLabel(id)}</td><td><Pill size="sm" tone={z === 5 ? "ok" : "warn"}>{z === 5 ? "Z5 · buchbar" : `Z${z} · in Vorbereitung`}</Pill></td><td className="c15-km-num">{eur(preis)}</td><td className="c15-km-num">{eur(Math.max(0, preis - v2027.inklusivAnrechnung))}</td></tr>
+                      <tr key={id}><td>Specialized</td><td>{Object.hasOwn(PAKET_ANZEIGENAMEN, id) ? PAKET_ANZEIGENAMEN[id] : paketLabel(id)}</td><td><Pill size="sm" tone={z === 5 ? "ok" : "warn"}>{z === 5 ? "Z5 · buchbar" : z === 3 ? "Z3 · technisch verfügbar" : `Z${z} · in Vorbereitung`}</Pill></td><td className="c15-km-num">{eur(preis)}</td><td className="c15-km-num">{eur(Math.max(0, preis - v2027.inklusivAnrechnung))}</td></tr>
                     );
                   })}
                 </tbody>

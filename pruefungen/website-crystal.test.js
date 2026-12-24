@@ -78,7 +78,8 @@ const Z5_TEXT_SHA = {
   "sicherheit.html": "739e9ddd6d3a62146a5c44279191c373b8da01f7d820d4631e7e1f81cbc85a40",
   "wissen.html": "5780608a0abcc53d605af1a415ea234fbfde48bf982bf1728cbe34779da9ba15",
   "preise.html": "10b761d97b21a24b31924ab88453bae19f346ad366208b2070505d5efcecb75f",
-  "branchen.html": "c8d5ef062338f0cf41d44a97214cb6ddd993bb942651add99bcbb44f3cb87ddc",
+  /* BE-12 (2026-12-24): 4 neue aktive Pakete (ambulante_pflege, logistik, werk_objektschutz, komplexe_wechselschicht) von Z1 „geplant“ auf Z3 „technisch verfügbar“ (alsPreis: false). */
+  "branchen.html": "46a6b0d979fcd4b5dd2bed4478cb834cfeb99c96d4d409edf8f5a26b6aacc51d",
   "faq.html": "4dbc98f6504f6b070caef6e074dc7e027a0c4fee10ab72e790b8a1e8c0ad61b6",
   "404.html": "90429db0b49fbb0923a4eb0e3d64a0d0f097b0d2223186a6eee91dbc9e57759e",
 };

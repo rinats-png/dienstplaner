@@ -273,14 +273,37 @@
         }
       },
       {
-        "stufe": "geplant",
+        "stufe": "technisch verfügbar",
         "alsPreis": false,
-        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
+        "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
         "id": "ambulante_pflege",
         "preis": 49,
         "kategorie": "standard",
         "anrechnung": null,
-        "enthaelt": []
+        "enthaelt": [],
+        "umfang": {
+          "verfuegbar": "Übergabeprotokoll.",
+          "module": [
+            {
+              "id": "pflegequal",
+              "name": "Pflegequalifikationen",
+              "beschreibung": "Qualifikationsniveaus und Betreuungskräfte nach § 43b SGB XI in der Besetzung je Dienst.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "geteilterdienst",
+              "name": "Geteilte Dienste",
+              "beschreibung": "Dienste mit zwei Abschnitten: zweiter Abschnitt je Dienstart, Ruhezeit ab Ende des zweiten Abschnitts (Hinweis). Eine Höchstspanne stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "tourenplan",
+              "name": "Tourenplan (Ambulante Pflege)",
+              "beschreibung": "Tourenplanung für ambulante Pflegedienste (ohne Patienten-Klardaten): Versorgungsgebiete, Zeitfenster, Fahrzeitpuffer, Sollbesetzung und Pflichtqualifikationen.",
+              "status": "vorlaeufig"
+            }
+          ]
+        }
       },
       {
         "stufe": "buchbar",
@@ -374,14 +397,43 @@
         }
       },
       {
-        "stufe": "geplant",
+        "stufe": "technisch verfügbar",
         "alsPreis": false,
-        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
+        "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
         "id": "logistik",
         "preis": 99,
         "kategorie": "professional",
         "anrechnung": null,
-        "enthaelt": []
+        "enthaelt": [],
+        "umfang": {
+          "verfuegbar": "",
+          "module": [
+            {
+              "id": "anlagen",
+              "name": "Anlagenbindung",
+              "beschreibung": "Anlagen als Einsatzort mit Mindestbesetzung und Laufzeitkalender.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "maschinenqual",
+              "name": "Maschinenqualifikationen",
+              "beschreibung": "Qualifikationsmatrix Person × Anlage mit Ablauf und Unterweisung.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "kontimodelle",
+              "name": "Kontischichtmodelle mit Stufenversatz",
+              "beschreibung": "Assistent für Schichtgruppen, Versatz und Jahresarbeitszeit im kontinuierlichen Betrieb.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "lagerwellen",
+              "name": "Lager- und Verladewellenplanung",
+              "beschreibung": "Lagerbereiche mit Rampen-/Tore-Kapazität, Verladewellen mit Sollbesetzung und Nachweisen (z. B. Flurförderzeug, ADR Gefahrgut, Ladungssicherung) sowie nicht-überlappende Welleneinteilungen.",
+              "status": "vorlaeufig"
+            }
+          ]
+        }
       },
       {
         "stufe": "geplant",
@@ -394,24 +446,82 @@
         "enthaelt": []
       },
       {
-        "stufe": "geplant",
+        "stufe": "technisch verfügbar",
         "alsPreis": false,
-        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
+        "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
         "id": "werk_objektschutz",
         "preis": 99,
         "kategorie": "professional",
         "anrechnung": null,
-        "enthaelt": []
+        "enthaelt": [],
+        "umfang": {
+          "verfuegbar": "",
+          "module": [
+            {
+              "id": "posten",
+              "name": "Objektbezogene Posten",
+              "beschreibung": "Objekte mit Posten, Sollbesetzung und Anforderungen je Posten; Einteilung auf Posten.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "wachbuch",
+              "name": "Wachbuch",
+              "beschreibung": "Fortlaufende Einträge je Objekt mit Datum und Uhrzeit (Vorkommnisse, Kontrollgänge, Übergaben, Hinweise); gespeicherte Einträge bleiben unverändert.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "objektbericht",
+              "name": "Objektbericht",
+              "beschreibung": "Bericht je Objekt und Zeitraum für den Auftraggeber: Soll- und Ist-Besetzung der Posten und die Wachbuchereignisse mit Datum, Uhrzeit und Art (ohne Text, ohne Namen).",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "revierkontrolle",
+              "name": "Revierkontrolle & Werkschutz",
+              "beschreibung": "Reviere mit Werk-/Tor-Bezeichnung, Pflicht-Kontrollpunkten, Kontrollintervall (15–1440 Min.), Sollbesetzung und Qualifikationen; Einteilung je Person und Tag oder in überschneidungsfreien Kontrollgang-Abschnitten.",
+              "status": "vorlaeufig"
+            }
+          ]
+        }
       },
       {
-        "stufe": "geplant",
+        "stufe": "technisch verfügbar",
         "alsPreis": false,
-        "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
+        "hinweis": "Technisch verfügbar, Preis noch nicht freigegeben — nicht buchbar.",
         "id": "komplexe_wechselschicht",
         "preis": 99,
         "kategorie": "professional",
         "anrechnung": null,
-        "enthaelt": []
+        "enthaelt": [],
+        "umfang": {
+          "verfuegbar": "",
+          "module": [
+            {
+              "id": "bereitschaftsdienst",
+              "name": "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung",
+              "beschreibung": "Bereitschaftsstufen mit Anrechnungsfaktor und Inanspruchnahme. Eine wöchentliche Höchstarbeitszeit einschließlich Bereitschaft stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein; sie wird in der Planprüfung als Hinweis geprüft. Die Anrechnung wird berechnet und neben dem Ist angezeigt; eine Anrechnung im Stundenkonto ist je Betrieb mit Grundlage konfigurierbar (Standard: aus).",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "rotation",
+              "name": "Rotationen",
+              "beschreibung": "Geplante Wechsel von Personen zwischen Einheiten über Zeiträume (Einsatzrotation).",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "kontimodelle",
+              "name": "Kontischichtmodelle mit Stufenversatz",
+              "beschreibung": "Assistent für Schichtgruppen, Versatz und Jahresarbeitszeit im kontinuierlichen Betrieb.",
+              "status": "vorlaeufig"
+            },
+            {
+              "id": "wechselschicht",
+              "name": "Komplexe Wechselschichtmodelle",
+              "beschreibung": "4-, 5-, 6-Schicht- und individuelle Wechselgruppen mit Rotationsprüfung, betrieblicher Nachtblock-Vorgabe, Gruppen-Besetzungshinweis und Wochenendquote.",
+              "status": "vorlaeufig"
+            }
+          ]
+        }
       },
       {
         "stufe": "buchbar",

@@ -1098,11 +1098,11 @@ describe("P27-1 Intelligence 2027, Migration § 32 & Preisverwaltung-Integrität
     expect(tv.tarife.map((t) => t.grund)).toEqual([89, 249, 599, 999]);
     expect(pjRoh).not.toMatch(/apiBudget|apiBudgetErhoehung|"gilt"|hoechstKunden|staffeln|individualStaffeln|bisMitarbeiter|kostenloseTage/i);
     expect(pjRoh + tvRoh).not.toMatch(/erweiterter[_ ]API[- ]Zugang|individuelle[_ ]Schnittstellen(?:entwicklung|betreuung)|kostenpflichtige[_ ]Mitarbeiterpakete|kostenpflichtige[_ ]KI[- ]Nutzer/i);
-    /* Alias-Fix: sowohl pflege/pflegeeinrichtungen als auch klinik/krankenhaus bleiben Z5 buchbar; ambulante_pflege bleibt Z1 geplant! */
+    /* Alias-Fix: pflege/pflegeeinrichtungen & klinik/krankenhaus bleiben Z5 buchbar; ambulante_pflege ist per BE-12 Z3 (alsPreis: false), luftrettung bleibt Z1 geplant! */
     for (const id of ["sicherheit", "pflege", "pflegeeinrichtungen", "klinik", "krankenhaus", "industrie"]) {
       expect(pj.pakete.liste.find((p) => p.id === id)?.stufe, id).toBe("buchbar");
     }
-    expect(pj.pakete.liste.find((p) => p.id === "ambulante_pflege")?.stufe).toBe("geplant");
-    expect(pj.pakete.liste.find((p) => p.id === "luftrettung")?.stufe).toBe("geplant");
+    expect(pj.pakete.liste.find((p) => p.id === "ambulante_pflege")).toMatchObject({ stufe: "technisch verfügbar", alsPreis: false });
+    expect(pj.pakete.liste.find((p) => p.id === "luftrettung")).toMatchObject({ stufe: "geplant", alsPreis: false });
   });
 });

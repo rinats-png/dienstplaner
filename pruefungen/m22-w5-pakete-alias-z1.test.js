@@ -451,9 +451,16 @@ describe("W5-Impl: Z1-Schutz in Angeboten, Vertragsübernahme und KaufmaennischA
     })).toContain("rettungsdienst");
   });
 
-  it("kennt exakt alle 17 Z1-Pakete, kennzeichnet sie in angebotRechnen & angebotHtmlRendern als unverbindlichen Ausblick", () => {
-    expect(Z1_PAKETE).toHaveLength(17);
-    for (const id of ["ambulante_pflege", "gastronomie", "komplexe_bos", "rettungsdienst", "krankentransport"]) {
+  it("kennt exakt alle 13 Z1-Pakete + 4 Z3-Pakete, kennzeichnet sie in angebotRechnen & angebotHtmlRendern als unverbindlichen Ausblick", () => {
+    const Z3_PAKETE = Object.keys(v27.pakete).filter((id) => paketZustand(id) === 3);
+    const NICHT_BUCHBAR = [...Z3_PAKETE, ...Z1_PAKETE];
+    expect(Z3_PAKETE).toHaveLength(4);
+    expect(Z1_PAKETE).toHaveLength(13);
+    for (const id of ["ambulante_pflege", "logistik", "werk_objektschutz", "komplexe_wechselschicht"]) {
+      expect(Z3_PAKETE).toContain(id);
+      expect(paketBuchbar(id)).toBe(false);
+    }
+    for (const id of ["gastronomie", "komplexe_bos", "rettungsdienst", "krankentransport"]) {
       expect(Z1_PAKETE).toContain(id);
       expect(paketBuchbar(id)).toBe(false);
     }
@@ -464,13 +471,22 @@ describe("W5-Impl: Z1-Schutz in Angeboten, Vertragsübernahme und KaufmaennischA
       planer: 5,
       betriebsleiter: 1,
       standortPersonen: [100],
-      pakete: ["pflege", ...Z1_PAKETE],
+      pakete: ["pflege", ...NICHT_BUCHBAR],
     });
     expect(erg.ok).toBe(true);
-    expect(erg.konfiguration.geplantePakete).toEqual(Z1_PAKETE);
-    expect(erg.berechnung.geplantePakete).toEqual(Z1_PAKETE);
+    expect(erg.konfiguration.geplantePakete).toEqual(NICHT_BUCHBAR);
+    expect(erg.berechnung.geplantePakete).toEqual(NICHT_BUCHBAR);
+    expect(erg.berechnung.geplantePaketeHinweis).toContain("Z3 · technisch verfügbar");
     expect(erg.berechnung.geplantePaketeHinweis).toContain("Z1 · in Vorbereitung");
 
+    for (const pid of Z3_PAKETE) {
+      const posten = erg.berechnung.standardPosten.find((p) => p.art === "paket" && p.id === pid);
+      expect(posten, pid).toBeTruthy();
+      expect(posten.zustand, pid).toBe(3);
+      expect(posten.buchbar, pid).toBe(false);
+      expect(posten.ausblick, pid).toBe(true);
+      expect(posten.status, pid).toContain("Z3 · unverbindlicher Ausblick, technisch verfügbar");
+    }
     for (const pid of Z1_PAKETE) {
       const posten = erg.berechnung.standardPosten.find((p) => p.art === "paket" && p.id === pid);
       expect(posten, pid).toBeTruthy();
@@ -495,7 +511,7 @@ describe("W5-Impl: Z1-Schutz in Angeboten, Vertragsübernahme und KaufmaennischA
       konfiguration: erg.konfiguration,
       berechnung: erg.berechnung,
     });
-    expect(html).toContain("Unverbindlicher Ausblick (Z1 · in Vorbereitung, noch nicht buchbar)");
+    expect(html).toContain("Unverbindlicher Ausblick (Z1/Z3 · noch nicht buchbar)");
     expect(html).toContain("ambulante_pflege");
     expect(html).toContain("komplexe_bos");
   });
@@ -551,7 +567,8 @@ describe("W5-Impl: Z1-Schutz in Angeboten, Vertragsübernahme und KaufmaennischA
     expect(listJson.items.find((x) => x.id === angebot.id).uebernommenAm).toBeUndefined();
   });
 
-  it("KaufmaennischAngebote-SSR: alle 17 Z1-Pakete tragen Badge 'Z1 · in Vorbereitung', 0 Hex-Farben & 0 Inline-Radius-Literale", () => {
+  it("KaufmaennischAngebote-SSR: 4 Z3-Pakete & 13 Z1-Pakete tragen ihre Badges, 0 Hex-Farben & 0 Inline-Radius-Literale", () => {
+    const Z3_PAKETE = Object.keys(v27.pakete).filter((id) => paketZustand(id) === 3);
     const html = renderToStaticMarkup(h(KaufmaennischAngebote, {
       heuteTag: "2026-12-22",
       uebersicht: { alleMandanten: [] },
@@ -578,9 +595,17 @@ describe("W5-Impl: Z1-Schutz in Angeboten, Vertragsübernahme und KaufmaennischA
     }));
 
     const labelBloecke = [...html.matchAll(/<label class="c15-km-check">([\s\S]*?)<\/label>/g)].map((m) => m[1]);
+    const z3Labels = labelBloecke.filter((b) => b.includes("Z3 · technisch verfügbar"));
     const z1Labels = labelBloecke.filter((b) => b.includes("Z1 · in Vorbereitung"));
-    expect(z1Labels).toHaveLength(17);
+    expect(z3Labels).toHaveLength(4);
+    expect(z1Labels).toHaveLength(13);
 
+    for (const pid of Z3_PAKETE) {
+      const wort = pid.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+      const treffer = labelBloecke.find((b) => b.includes(`${wort} (`));
+      expect(treffer, pid).toBeTruthy();
+      expect(treffer, pid).toContain("Z3 · technisch verfügbar");
+    }
     for (const pid of Z1_PAKETE) {
       const wort = pid.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
       const treffer = labelBloecke.find((b) => b.includes(`${wort} (`));
@@ -592,9 +617,10 @@ describe("W5-Impl: Z1-Schutz in Angeboten, Vertragsübernahme und KaufmaennischA
       const treffer = labelBloecke.find((b) => b.includes(z5Name));
       expect(treffer, z5Name).toBeTruthy();
       expect(treffer, z5Name).not.toContain("Z1 · in Vorbereitung");
+      expect(treffer, z5Name).not.toContain("Z3 · technisch verfügbar");
     }
 
-    expect(html).toContain("Übernahme gesperrt (Z1)");
+    expect(html).toContain("Übernahme gesperrt (Z3)");
 
     const src = readFileSync(path.join(WURZEL, "src/komponenten/kaufmaennisch-angebote.jsx"), "utf8");
     expect(src).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
