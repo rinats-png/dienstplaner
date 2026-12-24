@@ -302,7 +302,7 @@ describe("T-08: BewachV-Fristtyp vor Löschung von Wachbuch-/Objektberichtsdaten
 
   it("die Sicherheitsmodule sind als BewachV-gebunden markiert, andere nicht", () => {
     const markiert = BRANCHENMODULE.filter((x) => x.bewachvFrist).map((x) => x.id).sort();
-    expect(markiert).toEqual(["objektbericht", "wachbuch"]);
+    expect(markiert).toEqual(["objektbericht", "revierkontrolle", "wachbuch"]);
     expect(BEWACHV_FRISTTYPEN).toEqual(["ereignis", "vertragsende", "beschaeftigungsende"]);
   });
   it("RET-002: geprüfte Regel ohne Fristtyp löscht das Wachbuch nicht, zählt es als zurückgehalten", () => {

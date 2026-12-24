@@ -53,9 +53,9 @@ describe("W73-W10 Frontend-Perf & Speicher (Memoization/Lookups)", () => {
 });
 
 describe("W73-W10 werkzeug/crystal15-perf-matrix.mjs", () => {
-  it("deckt alle 7 MA-Größen (10..5000) und alle 12 Branchenmodule ab", () => {
+  it("deckt alle 7 MA-Größen (10..5000) und alle 16 Branchenmodule ab", () => {
     expect(MATRIX_GROESSEN).toEqual([10, 50, 100, 250, 500, 1000, 5000]);
-    expect(MATRIX_MODULE.length).toBe(12);
+    expect(MATRIX_MODULE.length).toBe(16);
   });
 
   it("kennzeichnet SwiftShader, HW-GPU, echtes Smartphone und Dry-Run eindeutig", () => {
@@ -79,7 +79,7 @@ describe("W73-W10 werkzeug/crystal15-perf-matrix.mjs", () => {
     const bericht = fuehrePerfMatrixAus({ dryRun: true });
     expect(bericht.ok).toBe(true);
     expect(bericht.stufen.length).toBe(7);
-    expect(bericht.stufen.every((s) => s.moduleAnzahl === 12 && s.lookupTreffer === s.maAnzahl && s.verwendetSumme === s.abweichungenAnzahl)).toBe(true);
+    expect(bericht.stufen.every((s) => s.moduleAnzahl === 16 && s.lookupTreffer === s.maAnzahl && s.verwendetSumme === s.abweichungenAnzahl)).toBe(true);
   });
 });
 
