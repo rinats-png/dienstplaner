@@ -138,19 +138,19 @@ describe("B-08 / M22-NEW-D09: Branchenpaket-Register 2027 (4 Z5 + 2 Aliase + 17 
     }
 
     expect(Object.keys(PAKET_MERKMALE).filter((k) => k !== "kern").sort()).toEqual([...Z5_KANONISCH, ...Z3_2027_PAKETE].sort());
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual([...Z5_KANONISCH].sort());
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual([...Z5_KANONISCH, ...Z3_2027_PAKETE].sort());
     expect(pruefePaketFreigaben(PAKET_FREIGABEN, BRANCHENMODULE)).toEqual([]);
   });
 
-  it("4 neue 2027-Pakete in Z3 (Pilot-only, nicht buchbar) + 13 zurückgestellte strikt Z1 (fail-closed ohne D-20)", () => {
+  it("4 neue 2027-Pakete in Z5 (NEU-3A/§6, buchbar) + 13 zurückgestellte strikt Z1 (fail-closed ohne D-20)", () => {
     for (const id of Z3_2027_PAKETE) {
       expect(paketBekannt(id), id).toBe(true);
-      expect(paketZustand(id), id).toBe(3);
-      expect(paketBuchbar(id), id).toBe(false);
-      expect(paketZubuchenErlaubt(id, false), `${id} ohne Pilot`).toBe(false);
+      expect(paketZustand(id), id).toBe(5);
+      expect(paketBuchbar(id), id).toBe(true);
+      expect(paketZubuchenErlaubt(id, false), `${id} ohne Pilot`).toBe(true);
       expect(paketZubuchenErlaubt(id, true), `${id} im Pilot`).toBe(true);
-      expect(web.pakete.liste.find((x) => x.id === id).stufe, `website ${id}`).toBe("technisch verfügbar");
-      expect(web.pakete.liste.find((x) => x.id === id).alsPreis, `website alsPreis ${id}`).toBe(false);
+      expect(web.pakete.liste.find((x) => x.id === id).stufe, `website ${id}`).toBe("buchbar");
+      expect(web.pakete.liste.find((x) => x.id === id).alsPreis, `website alsPreis ${id}`).toBe(true);
     }
     for (const id of Z1_2027_PAKETE) {
       expect(paketBekannt(id), id).toBe(false);
@@ -227,7 +227,8 @@ describe("B-08 / M22-NEW-D09: Branchenpaket-Register 2027 (4 Z5 + 2 Aliase + 17 
     const buchenZu = ang.optionen.filter((o) => o.bereich === "paket" && o.aktion === "buchen").map((o) => o.zu);
     expect(buchenZu).not.toContain("pflege");
     expect(buchenZu).not.toContain("pflegeeinrichtungen");
-    for (const pid of NICHT_BUCHBAR_2027) expect(buchenZu).not.toContain(pid);
+    for (const pid of Z1_2027_PAKETE) expect(buchenZu).not.toContain(pid);
+    for (const pid of Z3_2027_PAKETE) expect(buchenZu).toContain(pid);
     expect(ang.optionen.some((o) => o.bereich === "paket" && o.aktion === "abbestellen" && o.name === "Branchenpaket Pflegeeinrichtungen abbestellen")).toBe(true);
 
     /* Rücknahme über Alias-Kündigung zeigt lesbaren Namen & Button „Kündigung zurücknehmen“ (P2),
@@ -240,7 +241,7 @@ describe("B-08 / M22-NEW-D09: Branchenpaket-Register 2027 (4 Z5 + 2 Aliase + 17 
           ...angRueck.stand,
           paketKuendigungen: {
             ...angRueck.stand.paketKuendigungen,
-            ambulante_pflege: { bis: "2027-01", zum: "2027-02", von: "X", datum: "2027-01-10" },
+            gastronomie: { bis: "2027-01", zum: "2027-02", von: "X", datum: "2027-01-10" },
           },
         },
         historie: [],
@@ -248,7 +249,7 @@ describe("B-08 / M22-NEW-D09: Branchenpaket-Register 2027 (4 Z5 + 2 Aliase + 17 
     }));
     expect(htmlKarte).toContain("Pflegeeinrichtungen (gekündigt zum 2027-02, aktiv bis 2027-01)");
     expect(htmlKarte).toContain("Kündigung zurücknehmen");
-    expect(htmlKarte).not.toContain("Ambulante Pflege (gekündigt");
+    expect(htmlKarte).not.toContain("Gastronomie (gekündigt");
 
     /* P1: Rücknahme einer vorgemerkten Kündigung bei Alias-Bestand ohne gültigen Abrechnungsgrund
        behält die Alias-ID in paketZustimmungen und berechnet +49 € statt 0 €. */
@@ -294,7 +295,7 @@ describe("B-08 / M22-NEW-D09: Branchenpaket-Register 2027 (4 Z5 + 2 Aliase + 17 
   it("rechnungsausgang.mjs sperrt Z1-Pakete, Alias-Duplikate, Alias-Enthaltensein und Alias-Kündigungen fail-closed", () => {
     const baseOpts = { heute: "2027-01-20", jetzt: "2027-01-20T10:00:00.000Z" };
 
-    for (const pid of NICHT_BUCHBAR_2027) {
+    for (const pid of Z1_2027_PAKETE) {
       const m = basisMandant({ pakete: [pid] });
       const erg = rechnungenPruefen([rechnungBasis([{ text: `Branchenpaket ${pid}`, einzel: "0,00 €", betrag: "0,00 €", paketId: pid, frei: true }])], [], { ...baseOpts, mandanten: [m] });
       expect(erg.fehler?.code, pid).toBe(RECHNUNG_CODE.PAKET);
@@ -344,11 +345,11 @@ describe("B-08 / M22-NEW-D09: Branchenpaket-Register 2027 (4 Z5 + 2 Aliase + 17 
     expect(erg1219Alias.fehler?.code).toBe(RECHNUNG_CODE.PAKET);
   });
 
-  it("UI-Konsistenz: KaufmaennischKonsole zeigt 4 Z5 + 4 Z3 + 13 Z1 Statusbadges; Grosskunden/Rabatte ohne Alias-Drift", () => {
+  it("UI-Konsistenz: KaufmaennischKonsole zeigt 8 Z5 + 0 Z3 + 13 Z1 Statusbadges; Grosskunden/Rabatte ohne Alias-Drift", () => {
     const htmlKonsole = renderToStaticMarkup(h(KaufmaennischKonsole, { initialBereich: "branchenpakete" }));
     expect(htmlKonsole).toContain("<th>Status</th>");
-    expect((htmlKonsole.match(/Z5 · buchbar/g) || [])).toHaveLength(4);
-    expect((htmlKonsole.match(/Z3 · technisch verfügbar/g) || [])).toHaveLength(4);
+    expect((htmlKonsole.match(/Z5 · buchbar/g) || [])).toHaveLength(8);
+    expect((htmlKonsole.match(/Z3 · technisch verfügbar/g) || [])).toHaveLength(0);
     expect((htmlKonsole.match(/Z1 · in Vorbereitung/g) || [])).toHaveLength(13);
     expect(htmlKonsole).toContain("Reinigung &amp; Facility");
     expect(htmlKonsole).toContain("Werk- &amp; Objektschutz");

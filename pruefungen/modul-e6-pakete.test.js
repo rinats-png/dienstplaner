@@ -52,8 +52,8 @@ describe("E-6 Umfang: vier Pakete, zwölf Module, jedes Modul seinem Paket zugeo
     }
     expect(BRANCHENMODULE).toHaveLength(16);
     for (const id of ["ambulante_pflege", "logistik", "werk_objektschutz", "komplexe_wechselschicht"]) {
-      expect(paketZustand(id), `${id} Z3`).toBe(3);
-      expect(paketBuchbar(id), `${id} nicht buchbar`).toBe(false);
+      expect(paketZustand(id), `${id} Z5`).toBe(5);
+      expect(paketBuchbar(id), `${id} buchbar`).toBe(true);
     }
   });
   it("jedes Modul hat einen wirksamen Status und keinen Statusbefund", () => {
@@ -64,7 +64,7 @@ describe("E-6 Umfang: vier Pakete, zwölf Module, jedes Modul seinem Paket zugeo
 
 describe("E-6 Freischaltung getrennt von der Buchung", () => {
   it("alle 4 Branchenpakete auf Zustand 5 seit 2026-12-19; bei Gegenprobe {} kein Paket buchbar", () => {
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["ambulante_pflege", "industrie", "klinik", "komplexe_wechselschicht", "logistik", "pflege", "sicherheit", "werk_objektschutz"]);
     for (const p of ["industrie", "klinik", "pflege", "sicherheit"]) {
       expect(paketZustand(p), p).toBe(5);
       expect(paketBuchbar(p), p).toBe(true);

@@ -1102,7 +1102,7 @@ describe("P27-1 Intelligence 2027, Migration § 32 & Preisverwaltung-Integrität
     for (const id of ["sicherheit", "pflege", "pflegeeinrichtungen", "klinik", "krankenhaus", "industrie"]) {
       expect(pj.pakete.liste.find((p) => p.id === id)?.stufe, id).toBe("buchbar");
     }
-    expect(pj.pakete.liste.find((p) => p.id === "ambulante_pflege")).toMatchObject({ stufe: "technisch verfügbar", alsPreis: false });
+    expect(pj.pakete.liste.find((p) => p.id === "ambulante_pflege")).toMatchObject({ stufe: "buchbar", alsPreis: true });
     expect(pj.pakete.liste.find((p) => p.id === "luftrettung")).toMatchObject({ stufe: "geplant", alsPreis: false });
   });
 });

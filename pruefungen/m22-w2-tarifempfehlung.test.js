@@ -150,8 +150,7 @@ describe("M22 W2-Core Tarifempfehlung — Engine", () => {
 
     const amb = tarifEmpfehlen({ branche: "Ambulanter Pflegedienst", mitarbeiter: 30, standorte: 1, planer: 2 });
     const ambPaket = amb.empfehlung.inklusivPakete.find((p) => p.id === "ambulante_pflege");
-    expect(ambPaket).toMatchObject({ listenPreis: 49, restbetrag: 49, buchbar: false, stufe: "technisch verfügbar" });
-    expect(amb.empfehlung.hinweise.join(" ")).toMatch(/technisch verfügbar/i);
+    expect(ambPaket).toMatchObject({ listenPreis: 49, restbetrag: 49, buchbar: true, stufe: "buchbar" });
     const z1 = tarifEmpfehlen({ mitarbeiter: 30, standorte: 1, planer: 2, branchenpakete: ["gastronomie"] });
     const gastroPaket = z1.empfehlung.inklusivPakete.find((p) => p.id === "gastronomie");
     expect(gastroPaket).toMatchObject({ buchbar: false, stufe: "geplant" });

@@ -50,7 +50,7 @@ describe("1. src/main.jsx: BRANCHEN folgt dynamisch paketBuchbar (Z5 vs Z3)", ()
 
   it("ergibt für den heutigen Stand (alle 4 Pakete Z5 seit 2026-12-19) die ehrlichen Texte", () => {
     expect(SELBSTSTART_BUCHT_PAKET).toBe(false);
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["ambulante_pflege", "industrie", "klinik", "komplexe_wechselschicht", "logistik", "pflege", "sicherheit", "werk_objektschutz"]);
 
     const paketHinweis = (id) => (paketBuchbar(id)
       ? "– als Branchenpaket zubuchbar (im Selbststart nicht automatisch gebucht)"

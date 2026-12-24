@@ -250,7 +250,7 @@ test.describe("Website-Prüfsatz: Links, Pflichtseiten, Preise", () => {
   });
 
   /* WEBSITE-W4 (P2-39 Option A, G9): Schalter nur für buchbare Pakete; Betrag = Preis der App (2026-12-21), gekennzeichnet bis „buchbar“. */
-  test("Preise: Branchenpakete folgen Paketzustand und Preisstufe der App (4 Z5-Schalter, Z1-Pakete ohne Schalter)", () => {
+  test("Preise: Branchenpakete folgen Paketzustand und Preisstufe der App (8 Z5-Schalter, Z1-Pakete ohne Schalter)", () => {
     const w = websitePreise(wurzel);
     const q = JSON.parse(readFileSync(path.join(HIER, "..", "website", "preise.json"), "utf8"));
     const ziele = Object.fromEntries(PAKETE_ROH.filter((p) => !p.pflicht).map((p) => [p.id, p.aufpreis]));
@@ -258,11 +258,11 @@ test.describe("Website-Prüfsatz: Links, Pflichtseiten, Preise", () => {
       industrie: 99, klinik: 149, pflege: 49, sicherheit: 99,
       ambulante_pflege: 49, logistik: 99, werk_objektschutz: 99, komplexe_wechselschicht: 99,
     });
-    const mitPreis = q.pakete.liste.filter((p) => ["industrie", "klinik", "pflege", "sicherheit"].includes(p.id) && Number.isFinite(p.preis)).map((p) => p.id);
+    const mitPreis = q.pakete.liste.filter((p) => Object.hasOwn(ziele, p.id) && p.stufe === "buchbar" && Number.isFinite(p.preis)).map((p) => p.id);
     const buchbar = paketeAngebot().filter((p) => p.buchbar).map((p) => p.id);
     expect(w.pakete, "Paketpreise der Website = Preis der App").toEqual(Object.fromEntries(mitPreis.map((id) => [id, ziele[id]])));
     expect(w.paketSchalter, "Rechner-Schalter nur für buchbare Z5-Pakete").toEqual(Object.fromEntries(buchbar.map((id) => [id, ziele[id]])));
-    expect([...buchbar].sort(), "genau 4 Pakete sind Z5-buchbar").toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
+    expect([...buchbar].sort(), "genau 8 aktive Pakete sind Z5-buchbar").toEqual(["ambulante_pflege", "industrie", "klinik", "komplexe_wechselschicht", "logistik", "pflege", "sicherheit", "werk_objektschutz"]);
     const geplant = q.pakete.liste.filter((x) => x.stufe !== "buchbar");
     expect(geplant.length).toBeGreaterThan(0);
     for (const p of geplant) {
@@ -680,7 +680,7 @@ test.describe("Formular und Rechner: Vorgabebau", () => {
     expect(fehler, "0 pageerror / console.error").toEqual([]);
   });
 
-  test("Rechner Z5: alle 4 Paket-Schalter & Summen für Basis (89→188→237) und Enterprise (599 inkl. 2×99 € Anrechnung, Klinik Rest 50 €) (2026-12-21, Desktop & Mobil)", async ({ browser }) => {
+  test("Rechner Z5: alle 8 Paket-Schalter & Summen für Basis (89→188→237) und Enterprise (599 inkl. 2×99 € Anrechnung, Klinik Rest 50 €) (2026-12-21, Desktop & Mobil)", async ({ browser }) => {
     const fehler = [];
     for (const [label, vp] of [["Desktop", { width: 1280, height: 800 }], ["Mobil", { width: 390, height: 844 }]]) {
       const ctx = await browser.newContext({ viewport: vp });
@@ -689,17 +689,25 @@ test.describe("Formular und Rechner: Vorgabebau", () => {
       page.on("console", (m) => { if (m.type() === "error") fehler.push(`${label}: ${m.text()}`); });
       await page.goto(`${server.url}/preise.html`, { waitUntil: "load" });
 
-      // Genau die 4 Z5-Branchenpakete sind als Rechner-Schalter wählbar.
+      // Genau die 8 aktiven Z5-Branchenpakete sind als Rechner-Schalter wählbar.
       const schalter = page.locator('#preisrechner input[name="paket"]');
-      await expect(schalter).toHaveCount(4);
+      await expect(schalter).toHaveCount(8);
       const cbSich = page.locator('#preisrechner input[name="paket"][value="sicherheit"]');
       const cbKlin = page.locator('#preisrechner input[name="paket"][value="klinik"]');
       const cbInd = page.locator('#preisrechner input[name="paket"][value="industrie"]');
       const cbPfl = page.locator('#preisrechner input[name="paket"][value="pflege"]');
+      const cbAmb = page.locator('#preisrechner input[name="paket"][value="ambulante_pflege"]');
+      const cbLog = page.locator('#preisrechner input[name="paket"][value="logistik"]');
+      const cbWerk = page.locator('#preisrechner input[name="paket"][value="werk_objektschutz"]');
+      const cbWechsel = page.locator('#preisrechner input[name="paket"][value="komplexe_wechselschicht"]');
       await expect(cbSich).toHaveAttribute("data-preis", "99");
       await expect(cbKlin).toHaveAttribute("data-preis", "149");
       await expect(cbInd).toHaveAttribute("data-preis", "99");
       await expect(cbPfl).toHaveAttribute("data-preis", "49");
+      await expect(cbAmb).toHaveAttribute("data-preis", "49");
+      await expect(cbLog).toHaveAttribute("data-preis", "99");
+      await expect(cbWerk).toHaveAttribute("data-preis", "99");
+      await expect(cbWechsel).toHaveAttribute("data-preis", "99");
 
       // Basis (2026-12-21: 89 €, 2 Planer inkl., 1 Standort, bis 50 MA): + Industrie (99 €) = 188 € -> + Pflege (49 €) = 237 €
       await expect(page.locator("#stufe")).toHaveText("Basis");

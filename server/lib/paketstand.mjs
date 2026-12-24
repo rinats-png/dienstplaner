@@ -33,8 +33,9 @@ export const PAKET_MERKMALE = Object.freeze({
   klinik: Object.freeze(["bereitschaftsdienst", "geteilterdienst", "funktionsdienst", "rotation", "uebergabe", "fachkraftquote",
     "bereichsplan", "pflegequal"]),
   industrie: Object.freeze(["anlagen", "maschinenqual", "kontimodelle"]),
-  /* BE-12 P0.2 (2026-12-24): 4 neue aktive Branchenpakete — Zustand 3 (technisch fertig, Pilot ohne Abrechnung;
-     PAKET_FREIGABEN bleibt leer, keine reguläre Buchbarkeit ohne D-20 / Betreiberfreigabe). */
+  /* BE-12 P0.2 + NEU-3A/§ 6 (2026-12-24): 4 neue aktive Branchenpakete — Zustand 5 gemäß
+     Betreiberbeschluss 24.12.2026 (keine dauerhafte Pilot-Beschränkung; SELBSTBUCHUNG_FREIGEGEBEN=false,
+     buchung_aktiv=false & 13 zurückgestellte Z1-Pakete bleiben unverändert geschlossen). */
   ambulante_pflege: Object.freeze(["tourenplan", "fachkraftquote", "uebergabe", "pflegequal", "geteilterdienst"]),
   logistik: Object.freeze(["lagerwellen", "anlagen", "maschinenqual", "kontimodelle"]),
   werk_objektschutz: Object.freeze(["revierkontrolle", "posten", "wachbuch", "objektbericht"]),
@@ -156,7 +157,8 @@ export const PAKET_ZUSTAENDE = Object.freeze({
 
 /**
  * Betreiberfreigaben je Paket: { [paketId]: { stufe: "kunden"|"buchbar", datum, von, nachweis } }.
- * Alle 4 Branchenpakete auf Zustand 5 seit 2026-12-19: industrie, pflege, sicherheit und klinik.
+ * Alle 8 aktiven Branchenpakete auf Zustand 5: industrie, pflege, sicherheit, klinik (seit 2026-12-19)
+ * sowie ambulante_pflege, logistik, werk_objektschutz, komplexe_wechselschicht (NEU-3A & § 6, 2026-12-24).
  * @type {Readonly<Record<string, Readonly<{ stufe: "kunden"|"buchbar", datum: string, von: string, nachweis: string }>>>}
  */
 export const PAKET_FREIGABEN = Object.freeze({
@@ -183,6 +185,30 @@ export const PAKET_FREIGABEN = Object.freeze({
     datum: "2026-12-19",
     von: "Betreiber (Beschluss 2026-12-19)",
     nachweis: "Betreiberentscheidung 19.12.2026 01:01 & 04:19 CET (B-05 Zustand 5, Preise 2026-12-11) + W22–W32 Technik & E2E Desktop+Mobil",
+  }),
+  ambulante_pflege: Object.freeze({
+    stufe: "buchbar",
+    datum: "2026-12-24",
+    von: "Betreiber (Beschluss 2026-12-24 NEU-3A & § 6)",
+    nachweis: "Betreiberentscheidung 24.12.2026 NEU-3A/§6 + App #98 Bundle-W Vollabnahme & Preisarchitektur 2027",
+  }),
+  logistik: Object.freeze({
+    stufe: "buchbar",
+    datum: "2026-12-24",
+    von: "Betreiber (Beschluss 2026-12-24 NEU-3A & § 6)",
+    nachweis: "Betreiberentscheidung 24.12.2026 NEU-3A/§6 + App #98 Bundle-W Vollabnahme & Preisarchitektur 2027",
+  }),
+  werk_objektschutz: Object.freeze({
+    stufe: "buchbar",
+    datum: "2026-12-24",
+    von: "Betreiber (Beschluss 2026-12-24 NEU-3A & § 6)",
+    nachweis: "Betreiberentscheidung 24.12.2026 NEU-3A/§6 + App #98 Bundle-W Vollabnahme & Preisarchitektur 2027",
+  }),
+  komplexe_wechselschicht: Object.freeze({
+    stufe: "buchbar",
+    datum: "2026-12-24",
+    von: "Betreiber (Beschluss 2026-12-24 NEU-3A & § 6)",
+    nachweis: "Betreiberentscheidung 24.12.2026 NEU-3A/§6 + App #98 Bundle-W Vollabnahme & Preisarchitektur 2027",
   }),
 });
 

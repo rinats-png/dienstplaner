@@ -25,7 +25,7 @@ const FREI = Object.freeze({ sicherheit: { stufe: "buchbar", datum: "2026-12-01"
 
 describe("aufpreis ist Platzhalter: keine Ausgabe als Preis vor Zustand 5", () => {
   it("Zustand 5 setzt nur die Betreiberfreigabe im Code: PAKET_FREIGABEN ist tief eingefroren (alle 4 Branchenpakete buchbar seit 2026-12-19)", () => {
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["ambulante_pflege", "industrie", "klinik", "komplexe_wechselschicht", "logistik", "pflege", "sicherheit", "werk_objektschutz"]);
     expect(Object.isFrozen(PAKET_FREIGABEN)).toBe(true);
     for (const f of Object.values(PAKET_FREIGABEN)) expect(Object.isFrozen(f)).toBe(true);
     for (const id of ["industrie", "klinik", "pflege", "sicherheit"]) {
@@ -73,7 +73,7 @@ describe("aufpreis ist Platzhalter: keine Ausgabe als Preis vor Zustand 5", () =
     expect(k.zahlend).toEqual([]);
     const pos = paketPositionen({ pakete: k.gewaehlt, paketeFrei: k.frei, paketeNichtBerechnet: k.nichtBerechnet, anteil: 1 });
     expect(pos).toEqual([]);
-    const Z5_IDS = new Set(["sicherheit", "pflege", "klinik", "industrie"]);
+    const Z5_IDS = new Set(["sicherheit", "pflege", "klinik", "industrie", "ambulante_pflege", "logistik", "werk_objektschutz", "komplexe_wechselschicht"]);
     for (const id of IDS) expect(zustimmungErfassen(m, id, "2026-12-03", "Kunde (synthetisch)").ok, id).toBe(Z5_IDS.has(id));
     for (const id of IDS) expect(zustimmungErfassen(m, id, "2026-12-03", "Kunde (synthetisch)", BRANCHENMODULE, {}).ok, `${id} bei {}`).toBe(false);
   });

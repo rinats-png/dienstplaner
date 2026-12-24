@@ -90,7 +90,7 @@ describe("W31-PAKET-OPS: Live-Zustand 5 als Voraussetzung", () => {
     expect(PREIS("pflege")).toBe(39);
     expect(PREIS("sicherheit")).toBe(79);
     expect(PREIS("klinik")).toBe(129);
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["ambulante_pflege", "industrie", "klinik", "komplexe_wechselschicht", "logistik", "pflege", "sicherheit", "werk_objektschutz"]);
   });
 });
 

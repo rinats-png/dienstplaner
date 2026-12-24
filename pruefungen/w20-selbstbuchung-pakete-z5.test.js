@@ -48,7 +48,7 @@ describe("Schutzgrenzen bleiben unangetastet geschlossen", () => {
     expect(FREIGEGEBENE_UNTERLAGEN).toBeNull();
     expect(freigegebeneUnterlagen()).toBeNull();
     expect(FREIGEGEBENER_STAND).toBeNull();
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["ambulante_pflege", "industrie", "klinik", "komplexe_wechselschicht", "logistik", "pflege", "sicherheit", "werk_objektschutz"]);
     expect(Object.isFrozen(PAKET_FREIGABEN)).toBe(true);
   });
 });
@@ -179,7 +179,7 @@ describe("buchungRechnen & buchungsAngebot — Bereich „paket“", () => {
     expect(angebotZ5.stand.pakete).toEqual(["pflege"]);
 
     const angebotHeute = buchungsAngebot(vertrag(), k({ freigaben: PAKET_FREIGABEN }));
-    expect(angebotHeute.optionen.filter((o) => o.bereich === "paket" && o.aktion === "buchen").map((o) => o.zu).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
+    expect(angebotHeute.optionen.filter((o) => o.bereich === "paket" && o.aktion === "buchen").map((o) => o.zu).sort()).toEqual(["ambulante_pflege", "industrie", "klinik", "komplexe_wechselschicht", "logistik", "pflege", "sicherheit", "werk_objektschutz"]);
     const angebotLeer = buchungsAngebot(vertrag(), k({ freigaben: {} }));
     expect(angebotLeer.optionen.filter((o) => o.bereich === "paket")).toEqual([]);
   });

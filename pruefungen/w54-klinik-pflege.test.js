@@ -101,7 +101,7 @@ describe("W54 Preisberechnung: keine Doppelberechnung, kein Inklusivplatz für E
 
 describe("W54 Paketstatus Klinik und Pflege", () => {
   it("Pflege und Klinik seit 2026-12-19 beide auf Zustand 5 (buchbar); Gegenprobe {} = Zustand 3", () => {
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["ambulante_pflege", "industrie", "klinik", "komplexe_wechselschicht", "logistik", "pflege", "sicherheit", "werk_objektschutz"]);
     expect(paketBuchbar("pflege")).toBe(true);
     expect(paketZustand("pflege")).toBe(5);
     expect(paketBuchbar("klinik")).toBe(true);
