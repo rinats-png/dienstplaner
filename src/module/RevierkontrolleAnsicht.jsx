@@ -470,7 +470,7 @@ export function RevierkontrolleAnsicht({
             <div style={FELD_STIL}>
               <label htmlFor={`${formId}-plan-person`}>Person</label>
               <select
-                id={`${formId}-plan-person`}
+                id={`${formId}-plan-person`} aria-label="Person"
                 value={planPersonId}
                 onChange={(e) => setPlanPersonId(e.target.value)}
                 required
@@ -487,7 +487,7 @@ export function RevierkontrolleAnsicht({
             <div style={FELD_STIL}>
               <label htmlFor={`${formId}-plan-revier`}>Revier</label>
               <select
-                id={`${formId}-plan-revier`}
+                id={`${formId}-plan-revier`} aria-label="Revier"
                 value={planRevierId}
                 onChange={(e) => setPlanRevierId(e.target.value)}
                 required

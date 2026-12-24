@@ -28,7 +28,6 @@
    ========================================================================== */
 import { BRANCHENMODULE, modulAktiv, modulVon } from "./branchenmodule.mjs";
 import { alsEinteilungsBefund, branchenregel } from "./branchenkatalog.mjs";
-import { qualGueltig as fpQualGueltig } from "./fachpruefung.mjs";
 
 export const TOUREN_GRENZEN = Object.freeze({
   touren: 200,
@@ -574,6 +573,25 @@ export function tourenplanZusammen(alt, neu, berechtigung, kontext = {}) {
 }
 
 /**
+ * Lokaler Fallback für Qualifikationsgültigkeit (entspricht `fachpruefung.mjs` ohne Importzyklus).
+ * @param {any} m
+ * @param {any} person
+ * @param {string} qualId
+ * @param {string} heute
+ * @returns {boolean}
+ */
+function standardQualGueltig(m, person, qualId, heute) {
+  if (!person || !Array.isArray(person.qualifikationen) || !person.qualifikationen.includes(qualId)) return false;
+  const q = liste(m && m.qualifikationen).find((x) => x.id === qualId);
+  if (!q) return false;
+  const n = liste(person.qualNachweise).find((x) => x.qualId === qualId);
+  if (q.nurStatus) return !!(n && n.vorhanden);
+  if (!q.gueltigMonate) return true;
+  if (!n || typeof n.ablauf !== "string" || !echterTag(n.ablauf)) return false;
+  return n.ablauf >= heute;
+}
+
+/**
  * Prüft am Tag `tag` Sollbesetzung, Zeitfenster-Überschneidungen derselben Person,
  * unzureichenden Fahrzeitpuffer zwischen zwei Touren derselben Person und fehlende
  * Pflichtqualifikationen. Liefert ausschließlich vorläufige `branche`-Hinweise (sperrt nie).
@@ -581,7 +599,7 @@ export function tourenplanZusammen(alt, neu, berechtigung, kontext = {}) {
  * @param {any} m Mandant
  * @param {string} tag JJJJ-MM-TT
  * @param {{ module?: readonly any[], qualGueltig?: (m: any, p: any, qid: string, heute: string) => boolean, heute?: string }} [opt]
- * @returns {import("./branchenkatalog.mjs").BranchenBefund[]}
+ * @returns {any[]}
  */
 export function tourenplanBefunde(m, tag, opt = {}) {
   if (!m || !echterTag(tag)) return [];
@@ -600,7 +618,7 @@ export function tourenplanBefunde(m, tag, opt = {}) {
   const qualNameMap = new Map(liste(m.qualifikationen).map((q) => [q.id, typeof q.name === "string" && q.name.trim() ? q.name.trim() : q.id]));
   const hatCustomQual = typeof opt.qualGueltig === "function";
 
-  /** @type {import("./branchenkatalog.mjs").BranchenBefund[]} */
+  /** @type {any[]} */
   const befunde = [];
   /** @type {Map<string, Set<string>>} */
   const besetzungJeTour = new Map();
@@ -715,7 +733,7 @@ export function tourenplanBefunde(m, tag, opt = {}) {
               }
               const ok = hatCustomQual
                 ? !!opt.qualGueltig(m, person, qid, heute)
-                : !!fpQualGueltig(m, person, qid, heute);
+                : standardQualGueltig(m, person, qid, heute);
               if (!ok) {
                 const qName = qualNameMap.get(qid) || qid;
                 const b = alsEinteilungsBefund(rQual, {

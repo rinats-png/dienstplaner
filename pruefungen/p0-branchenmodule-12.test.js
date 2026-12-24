@@ -34,7 +34,7 @@ const geprueftesRegelwert = (quelle, fundstelle) => ({
 describe("W11 / TEST M — Solver-Cache-Fingerabdruck (alle 4 Branchen)", () => {
   it("MODUL_PLANFELDER unverändert (W99-Kompatibilität) und MODUL_ZUSATZFELDER deckt fehlende Modulfelder ab", () => {
     expect([...MODUL_PLANFELDER].sort()).toEqual(["bereichsPlan", "funktionsbereiche", "objekte", "postenPlan"]);
-    expect([...MODUL_ZUSATZFELDER].sort()).toEqual(["bereitschaft", "bereitschaftStufen", "betriebsmittel", "funktionsPlan", "kompetenzen", "pflegeNiveaus"]);
+    expect([...MODUL_ZUSATZFELDER].sort()).toEqual(["bereitschaft", "bereitschaftStufen", "betriebsmittel", "funktionsPlan", "kompetenzen", "lagerbereiche", "pflegeNiveaus", "revierPlan", "reviere", "touren", "tourenPlan", "wechselPlan", "wechselgruppen", "wellenPlan"]);
   });
 
   it("Änderungen an betriebsmittel/kompetenzen/pflegeNiveaus/bereitschaft/funktionsPlan ändern vorschlagBasis", () => {
