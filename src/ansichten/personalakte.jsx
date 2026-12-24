@@ -33,6 +33,106 @@ import { ArbeitszeitverteilungKarte, OhneGutschriftHinweis } from "./arbeitszeit
 import { UrlaubsanspruchKarte } from "./urlaubsanspruch.jsx";
 import { UrlaubsfristenKarte } from "./urlaubsfristen.jsx";
 import { darfHoechstzahlUeberschreiten } from "../warnstufen.js";
+import { pruefeBereitschaftOptOut, optOutWirksamAm, OPT_OUT_WIDERRUFSFRIST_MONATE, OPT_OUT_MAX_STUNDEN } from "../../server/lib/modul-bereitschaftsdienst.mjs";
+
+const OPT_OUT_STATUS_META = Object.freeze({
+  aktiv: { tone: "ok", text: "Wirksam" },
+  widerrufen_in_frist: { tone: "warn", text: "Widerrufen (Frist läuft)" },
+  widerrufen_abgelaufen: { tone: "neutral", text: "Widerrufen (abgelaufen)" },
+  befristung_abgelaufen: { tone: "neutral", text: "Befristung abgelaufen" },
+  noch_nicht_gueltig: { tone: "warn", text: "Noch nicht gültig" },
+  ungueltig: { tone: "danger", text: "Ungültiger Eintrag" },
+  keine_einwilligung: { tone: "neutral", text: "Kein Opt-out" },
+});
+
+/** PB-34 / FEHL-01: Freitextfreie Opt-out-Einwilligung für Bereitschaftsdienst (§ 7 Abs. 2a, Abs. 7 ArbZG). */
+export function BereitschaftOptOutKarte({ p, akt, darfBearbeiten = false }) {
+  const aktuell = p && p.bereitschaftOptOut && typeof p.bereitschaftOptOut === "object" ? p.bereitschaftOptOut : null;
+  const [erteilt, setErteilt] = useState(aktuell ? aktuell.erteilt === true : false);
+  const [schriftlich, setSchriftlich] = useState(aktuell ? aktuell.schriftlich === true : false);
+  const [seit, setSeit] = useState(aktuell && typeof aktuell.seit === "string" ? aktuell.seit : "");
+  const [widerrufenAm, setWiderrufenAm] = useState(aktuell && typeof aktuell.widerrufenAm === "string" ? aktuell.widerrufenAm : "");
+  const [wirksamBis, setWirksamBis] = useState(aktuell && typeof aktuell.wirksamBis === "string" ? aktuell.wirksamBis : "");
+  const [fehler, setFehler] = useState(/** @type {string | null} */ (null));
+
+  const stand = optOutWirksamAm(p, heute());
+  const meta = OPT_OUT_STATUS_META[stand.grund] || OPT_OUT_STATUS_META.keine_einwilligung;
+
+  const speichern = () => {
+    const kandidat = {
+      erteilt,
+      schriftlich,
+      ...(seit ? { seit } : {}),
+      ...(widerrufenAm ? { widerrufenAm } : {}),
+      ...(wirksamBis ? { wirksamBis } : {}),
+    };
+    const grund = pruefeBereitschaftOptOut(kandidat);
+    if (grund) { setFehler(grund); return; }
+    setFehler(null);
+    akt.setzePerson(p.id, "bereitschaftOptOut", kandidat);
+  };
+
+  const entfernen = () => {
+    setErteilt(false);
+    setSchriftlich(false);
+    setSeit("");
+    setWiderrufenAm("");
+    setWirksamBis("");
+    setFehler(null);
+    akt.setzePerson(p.id, "bereitschaftOptOut", null);
+  };
+
+  return (
+    <Card data-testid="bereitschaft-optout-karte" style={{ padding: "13px 15px", background: C.bg }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
+        <Lab>Bereitschafts-Opt-out (§ 7 Abs. 2a/7 ArbZG)</Lab>
+        <Pill size="sm" tone={meta.tone} data-testid="bereitschaft-optout-status">
+          {meta.text}{stand.endetAm ? ` (bis ${fDatum(stand.endetAm)})` : ""}
+        </Pill>
+      </div>
+      <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5, marginBottom: 10 }}>
+        Schriftliche Einwilligung für Bereitschaftsdienst über 48 h bis höchstens {OPT_OUT_MAX_STUNDEN} h/Woche.
+        Widerrufsfrist: {OPT_OUT_WIDERRUFSFRIST_MONATE} Monate (§ 7 Abs. 2a/7 ArbZG). Keine Freitextangaben.
+      </div>
+      {darfBearbeiten ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 9, cursor: "pointer" }}>
+              <Schalter an={erteilt} onChange={() => setErteilt((v) => !v)} />
+              <span style={{ fontSize: 13.5 }}>Einwilligung erteilt</span>
+            </label>
+            <label style={{ display: "flex", alignItems: "center", gap: 9, cursor: "pointer" }}>
+              <Schalter an={schriftlich} onChange={() => setSchriftlich((v) => !v)} />
+              <span style={{ fontSize: 13.5 }}>Schriftlich vorliegend</span>
+            </label>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 10 }}>
+            <Field label="Gültig seit">
+              <Inp type="date" value={seit} onChange={(e) => setSeit(e.target.value)} />
+            </Field>
+            <Field label="Widerrufen am">
+              <Inp type="date" value={widerrufenAm} onChange={(e) => setWiderrufenAm(e.target.value)} />
+            </Field>
+            <Field label="Befristet bis">
+              <Inp type="date" value={wirksamBis} onChange={(e) => setWirksamBis(e.target.value)} />
+            </Field>
+          </div>
+          {fehler && <div role="alert" style={{ fontSize: 12.5, color: C.danger }}>{fehler}</div>}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <Btn size="sm" kind="primary" onClick={speichern}>Opt-out speichern</Btn>
+            {aktuell && <Btn size="sm" kind="quiet" onClick={entfernen}>Opt-out entfernen</Btn>}
+          </div>
+        </div>
+      ) : (
+        <div style={{ fontSize: 12.5, color: C.dim, ...NUM }}>
+          {aktuell && aktuell.seit ? `Gültig seit ${fDatum(aktuell.seit)}` : "Kein Opt-out hinterlegt"}
+          {aktuell && aktuell.widerrufenAm ? ` · Widerrufen am ${fDatum(aktuell.widerrufenAm)}` : ""}
+          {aktuell && aktuell.wirksamBis ? ` · Befristet bis ${fDatum(aktuell.wirksamBis)}` : ""}
+        </div>
+      )}
+    </Card>
+  );
+}
 
 
 
@@ -304,6 +404,9 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
                 Die Prüfung meldet Verstöße unter „Schutzvorschriften".
               </div>)}
             {p.mutterschutz && <Einwilligungen p={p} akt={akt} entwurf={einw} setEntwurf={setEinw} />}
+            {(darf(sitz, "staff.edit") || p.bereitschaftOptOut) && (
+              <BereitschaftOptOutKarte p={p} akt={akt} darfBearbeiten={darf(sitz, "staff.edit")} />
+            )}
 
             {p.teilzeit && p.teilzeit.aktiv && p.teilzeit.modus === "wochentage" && (
               <div>
