@@ -7,6 +7,7 @@ import { CrystalKarte, CrystalHinweisKompakt } from "../../crystal15/CrystalForm
 import { Seg, Schalter, Pill, Btn, Field, Inp } from "../../ui/bausteine.jsx";
 import { darf } from "../../lib/berechtigung.js";
 import { zugangsdaten } from "../../speicher.js";
+import { auswertungAn } from "../../lib/auswertung-schalter.js";
 import { heute as heuteTag } from "../../lib/datum.js";
 import { reifeFuerMonat } from "../planungsreife.jsx";
 import { reifePunkteFuerAnzeige, sprungAusfuehren } from "../../lib/planungsreife-konfig.js";
@@ -90,6 +91,8 @@ export function AutomatikEinstellungen({ sitz, akt, gehZu = null }) {
     || (istDemo && darf(sitz, "org.edit"))
     || (sitz && sitz.person && sitz.person.rolle === "planer");
   const stand = leseGespeichert(m);
+  /* Vom Server gemeldet (GET /api/bestand `ausfallketteMaster`, nur Leitung/Planung); fehlt die Angabe, gilt der Master als aus. */
+  const ausfallketteMaster = auswertungAn("ausfallketteMaster");
   const [modus, setModus] = useState(stand.modus);
   const [notfallParallel, setNotfallParallel] = useState(stand.notfallParallel);
   const [ausfallketteAn, setAusfallketteAn] = useState(stand.ausfallketteAn);
@@ -236,7 +239,10 @@ export function AutomatikEinstellungen({ sitz, akt, gehZu = null }) {
                 : stand.ausfallketteGespeichertAn
                   ? (!stand.freigabeRef ? "aus (Freigabereferenz fehlt)" : "aus (Zustellprüfung offen)")
                   : "aus"}.
-              {" "}Der Server-Master-Schalter <code>CENTRIC_AUSFALLKETTE_AN</code> bleibt zusätzlich durch den Betreiber gesteuert.
+              {" "}Server-Master-Schalter <code>CENTRIC_AUSFALLKETTE_AN</code> (Betreiber): {ausfallketteMaster ? "an" : "aus"}.
+              {" "}{ausfallketteMaster
+                ? "Der Opt-in wirkt, sobald Freigabereferenz und Zustellprüfung dokumentiert sind."
+                : "Solange er aus ist, bleibt der Opt-in gespeichert, die Kette startet und versendet aber nichts."}
             </small>
           </div>
           <Schalter

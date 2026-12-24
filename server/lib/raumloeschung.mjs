@@ -286,6 +286,7 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
   await praefixWeg(`planhistorie:${raum}:`);    // 1B: historische Dienstpläne (lib/planhistorie.mjs)
   await praefixWeg(`rueckmeldung:${raum}:`);    // Pilot-Rückmeldungen und Supportanfragen (lib/rueckmeldung.mjs)
   await praefixWeg(`einsatznachweis:${raum}:`); // N08C: Nachweise verlängerter Einsätze (lib/einsatz-nachweis.mjs)
+  await praefixWeg(`mitbestimmung:${raum}:`);   // PB-29: Vorgänge des Mitbestimmungs-Workflows (lib/mitbestimmung-weg.mjs)
   await praefixWeg(`teilanfrage:${raum}:`);      // WP-48.3: Wiederholschutz der Teilspeicherung (lib/teilweg.mjs)
   await praefixWeg(`veroeffentlicht:${raum}:`);  // P18-4: Abbilder veröffentlichter Planversionen (lib/plan-veroeffentlichen.mjs)
 
