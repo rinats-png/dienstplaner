@@ -151,6 +151,7 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
   const [checklisteOk, setChecklisteOk] = useState(false);
   const [serverRangfolge, setServerRangfolge] = useState(Array.isArray(initialRangfolge) ? initialRangfolge : null);
   const [f8Zustand, setF8Zustand] = useState(null);
+  const [f8Rev, setF8Rev] = useState(0);
   const [ladeFehler, setLadeFehler] = useState("");
   const [meldung, setMeldung] = useState("");
   const [uebernimmt, setUebernimmt] = useState(false);
@@ -190,7 +191,10 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
   }, [mId, darfVergleichen, initialRangfolge]);
 
   useEffect(() => {
-    if (!mId || !f8Aktiv || typeof fetch !== "function") return;
+    if (!mId || !f8Aktiv || typeof fetch !== "function") {
+      setF8Zustand(null);
+      return;
+    }
     let aktiv = true;
     fetch("/api/schichtmodell-analyse", {
       method: "POST",
@@ -207,7 +211,7 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
         if (aktiv) setF8Zustand(null);
       });
     return () => { aktiv = false; };
-  }, [mId, f8Aktiv]);
+  }, [mId, f8Aktiv, f8Rev]);
 
   const modelle = useMemo(() => {
     if (!m || !Array.isArray(serverRangfolge)) return [];
@@ -282,6 +286,7 @@ export function Modellvergleich({ sitz, akt, gehZu = null, initialRangfolge = nu
         if (aktivRef.current) {
           setServerVorschau(null);
           setChecklisteOk(false);
+          setF8Rev((n) => n + 1);
           setMeldung(
             nachgeladen
               ? `${gewaehlt.name} ab ${abDatum} übernommen.`
