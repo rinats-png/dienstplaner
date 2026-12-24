@@ -170,7 +170,11 @@ const EIGENE_PERSON = [...PLAN, "bereich", "qualNachweise", "kompetenzNachweise"
      eigene Person sieht ihre eigenen, ändern kann sie sie nicht (nicht in
      SELBST_FELDER); fremd nur Planung, Leitung und Kundenrolle wie die
      Schutzmerkmale. */
-  "mutterschutzEinwilligungen"];
+  "mutterschutzEinwilligungen",
+  /* Opt-out-Einwilligung für Bereitschaftsdienst (§ 7 Abs. 2a, Abs. 7 ArbZG):
+     freitextfrei, eigene Person sieht sie lesend (nicht in SELBST_FELDER),
+     fremd nur Planung, Leitung und Kundenrolle wie die Schutzmerkmale. */
+  "bereitschaftOptOut"];
 
 /* Der Katalog der Personenfelder. Jedes Feld, das irgendwo an einer Person
    geschrieben wird, braucht hier eine Entscheidung — für die eigene Person

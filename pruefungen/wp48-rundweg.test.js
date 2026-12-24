@@ -81,6 +81,7 @@ const vollePerson = (id, einheit) => person(id, "mitarbeiter", einheit, {
   notiz: "vertraulich", notizen: "vertraulich", emailVorher: null, emailGeaendert: null, nachtvorsorge: null,
   rolleSeit: "2020-01-01", rolleVerlauf: [], urlaubshinweis: "", geburtsdatum: "1990-01-01", personalnummer: "4711", frueherePersonalnummern: ["4710"],
   iban: "DE00", steuerId: "1", sozialversicherung: "1", notfall: "n", lohn: 1, gehalt: 1, zuschlaege: [],
+  bereitschaftOptOut: { erteilt: true, schriftlich: true, seit: "2026-01-01", widerrufenAm: null, wirksamBis: null },
   einarbeitung: [], nachweise: [], neuerZugang: null, anonymSeit: null, schutz: null,
 });
 
