@@ -41,6 +41,47 @@ export const PREISVERSION_1211 = "2026-12-11";
 export const PREISVERSION_1219 = "2026-12-19";
 /** Neue Preisversion 2026-12-21 (PREISARCHITEKTUR 2027, P27-1/P27-3): aktiv seit P27-3. */
 export const PREISVERSION_2027 = "2026-12-21";
+/** Standard-Vorwarnfrist in Tagen vor Ablauf befristeter Rabatte / Zusatzvergünstigungen (EX-01). */
+export const RABATT_ABLAUF_HINWEIS_TAGE = 14;
+/** Verbindliche Freimonat-Varianten gemäß EX-02 Option C (24.12.2026). */
+export const FREIMONATE_VARIANTEN = Object.freeze(["preisreduzierung", "laufzeitverlaengerung"]);
+
+/**
+ * Wendet Prozentrabatte sequenziell-multiplikativ in Ganzzahl-Cent mit BigInt (half-up) an.
+ * Keine Addition von Prozentpunkten: z. B. 10000 ct -> -20 % = 8000 ct -> -10 % = 7200 ct.
+ * @param {number} basisCent
+ * @param {number[]} prozente
+ */
+export function prozentKaskadeCent(basisCent, prozente) {
+  const basisInt = Math.max(0, Math.round(Number(basisCent) || 0));
+  const basisBig = BigInt(basisInt);
+  let rest = basisBig;
+  /** @type {Array<{ prozent: number, basisCent: number, abzugCent: number, restCent: number }>} */
+  const schritte = [];
+  for (const roh of Array.isArray(prozente) ? prozente : []) {
+    const p = Number(roh);
+    if (!Number.isFinite(p) || p <= 0) continue;
+    const gekappt = Math.min(100, p);
+    const faktor = BigInt(Math.round(Number(gekappt.toPrecision(15)) * 10_000));
+    const abzug = (rest * faktor + 500_000n) / 1_000_000n;
+    const effAbzug = abzug > rest ? rest : abzug;
+    const neuRest = rest - effAbzug;
+    schritte.push({
+      prozent: gekappt,
+      basisCent: Number(rest),
+      abzugCent: Number(effAbzug),
+      restCent: Number(neuRest),
+    });
+    rest = neuRest;
+  }
+  return {
+    basisCent: basisInt,
+    rabattCent: Number(basisBig - rest),
+    restCent: Number(rest),
+    schritte,
+  };
+}
+
 /** Die aktuell gültige Preisversion für neue Verträge und neue Angebote (PREISARCHITEKTUR 2027). */
 export const AKTUELLE_PREISVERSION = "2026-12-21";
 
@@ -409,7 +450,7 @@ export const PREISVERSIONEN = tief({
     },
     individuellAb: {
       aktiveMitarbeiter: 501,
-      planer: null,
+      planer: 16,
       standorte: null,
       zuschlagspflichtigeStandorte: null,
     },
@@ -1318,9 +1359,12 @@ function rabattKandidaten(v, e, ovAktiv = null) {
  *   addons?: string[], support?: string|null, intelligence?: string|null, creditPakete?: number,
  *   creditNachbuchungen?: Array<{ id: string, menge: number }>, individuelleEinheiten?: number|null,
  *   einmalig?: Array<{ art?: string, id?: string, text?: string, betrag: number, menge?: number, einheit?: string }>,
- *   einmaligeOverrideEinbeziehen?: boolean, istFreimonat?: boolean, vertragsmonat?: number,
+ *   einmaligeOverrideEinbeziehen?: boolean, istFreimonat?: boolean, istVerlaengerungsFreimonat?: boolean,
+ *   vertragsmonat?: number, bezahlteMonate?: number,
  *   zahlweise?: "monat"|"jahr", pilotrabatt?: { seit: string, nummer: number }|null,
- *   individuellerRabattProzent?: number, stichtag?: string, berechenbar?: (paketId: string) => boolean,
+ *   individuellerRabattProzent?: number,
+ *   zusatzrabatt?: { prozent: number, gueltigAb?: string, gueltigBis: string, ablaufHinweisTage?: number }|null,
+ *   stichtag?: string, berechenbar?: (paketId: string) => boolean,
  *   testbetrieb?: boolean, istPilot?: boolean, testphaseTag?: number, testphaseStartDatum?: string,
  *   testphase?: { istPilot?: boolean, modus?: "pilot"|"regulaer", tagNr?: number, startDatum?: string, stichtag?: string, ausdruecklicheUmwandlung?: boolean }|null,
  *   ausdruecklicheUmwandlung?: boolean, bestandsschutz?: boolean, override?: Record<string, any>|null }} e
@@ -1642,12 +1686,79 @@ export function preisRechnen(versionId, e) {
   const zwischensummeCent = posten.reduce((a, p) => a + zuCent(p.betrag), 0);
   const zwischensumme = zwischensummeCent / 100;
 
-  /* Rabatte (P-6, Beschluss 11.12.2026 Nr. 58/59, PREISARCHITEKTUR 2027 § 23): nicht kumulierbar — es gilt der höchste; er wirkt nur auf rabattfähige Posten. */
+  /* Rabatte (P-6, Beschluss 11.12.2026 Nr. 58/59, PREISARCHITEKTUR 2027 § 23, EX-01 24.12.2026):
+     Standardrabatte (Jahresvorauszahlung vs. Pilot) bleiben strikt nicht kumulativ (höchster Einzelsatz).
+     NUR bei explizitem Zusatzrabatt mit festem Enddatum (gueltigBis/rabattGueltigBis) auf Versionen >= 2026-12-21
+     wird multiplikativ-centgenau kaskadiert (keine Addition der Prozentpunkte; keine automatische Weiterbuchung). */
   const kandidaten = rabattKandidaten(v, e, ov).sort((a, b) => b.prozent - a.prozent);
   const basisCent = posten.filter((p) => rabattfaehig(v, p.art)).reduce((a, p) => a + zuCent(p.betrag), 0);
   const basis = basisCent / 100;
-  const rabattCent = kandidaten.length ? Math.round(basisCent * kandidaten[0].prozent / 100) : 0;
-  const rabatt = kandidaten.length ? { ...kandidaten[0], basis, betrag: rabattCent / 100 } : null;
+  let zusatzAktiv = null;
+  if (!istHistorischePreisversion(v.id)) {
+    const stich = datumGueltig(e.stichtag) ? e.stichtag : null;
+    const ovZus = ov && typeof ov.zusatzrabattProzent === "number" && Number.isFinite(ov.zusatzrabattProzent)
+      && ov.zusatzrabattProzent > 0 && ov.zusatzrabattProzent <= 100
+      ? ov.zusatzrabattProzent
+      : null;
+    if (ovZus !== null) {
+      const hatEigenesEnde = ov.zusatzrabattGueltigBis !== undefined && ov.zusatzrabattGueltigBis !== null;
+      const ovEnd = hatEigenesEnde
+        ? (datumGueltig(ov.zusatzrabattGueltigBis) ? ov.zusatzrabattGueltigBis : null)
+        : (datumGueltig(ov.rabattGueltigBis) ? ov.rabattGueltigBis : (datumGueltig(ov.gueltigBis) ? ov.gueltigBis : null));
+      const ovStart = datumGueltig(ov.gueltigAb) ? ov.gueltigAb : null;
+      const fensterOk = hatEigenesEnde ? true : overrideRabattImZeitraum(ov, stich);
+      if (ovEnd && stich && (!ovStart || (ovEnd >= ovStart && stich >= ovStart)) && stich <= ovEnd && fensterOk) {
+        zusatzAktiv = {
+          prozent: Math.min(100, runde(ovZus)),
+          gueltigBis: ovEnd,
+          ablaufHinweisTage: Number.isInteger(ov.ablaufHinweisTage) && ov.ablaufHinweisTage >= 0
+            ? ov.ablaufHinweisTage
+            : RABATT_ABLAUF_HINWEIS_TAGE,
+        };
+      }
+    } else if (e.zusatzrabatt && typeof e.zusatzrabatt === "object" && !Array.isArray(e.zusatzrabatt)) {
+      const zp = Number(e.zusatzrabatt.prozent);
+      const zEnd = datumGueltig(e.zusatzrabatt.gueltigBis) ? e.zusatzrabatt.gueltigBis : null;
+      const zStart = e.zusatzrabatt.gueltigAb === undefined || e.zusatzrabatt.gueltigAb === null
+        ? null
+        : (datumGueltig(e.zusatzrabatt.gueltigAb) ? e.zusatzrabatt.gueltigAb : false);
+      if (Number.isFinite(zp) && zp > 0 && zp <= 100 && zEnd && zStart !== false && stich && (!zStart || (zEnd >= zStart && stich >= zStart)) && stich <= zEnd) {
+        zusatzAktiv = {
+          prozent: Math.min(100, runde(zp)),
+          gueltigBis: zEnd,
+          ablaufHinweisTage: Number.isInteger(e.zusatzrabatt.ablaufHinweisTage) && e.zusatzrabatt.ablaufHinweisTage >= 0
+            ? e.zusatzrabatt.ablaufHinweisTage
+            : RABATT_ABLAUF_HINWEIS_TAGE,
+        };
+      }
+    }
+  }
+  let rabattCent;
+  let rabatt;
+  if (zusatzAktiv) {
+    const basisRabatt = kandidaten.length ? kandidaten[0] : null;
+    const prozente = basisRabatt && basisRabatt.prozent > 0
+      ? [basisRabatt.prozent, zusatzAktiv.prozent]
+      : [zusatzAktiv.prozent];
+    const kaskade = prozentKaskadeCent(basisCent, prozente);
+    rabattCent = kaskade.rabattCent;
+    const effProzent = basisCent > 0 ? Math.round((rabattCent * 10_000) / basisCent) / 100 : 0;
+    rabatt = {
+      ...(basisRabatt ? basisRabatt : { art: "zusatzrabatt" }),
+      prozent: effProzent,
+      basis,
+      betrag: rabattCent / 100,
+      ...(basisRabatt && basisRabatt.prozent > 0 ? { kaskade: true, basisProzent: basisRabatt.prozent } : {}),
+      zusatzrabattProzent: zusatzAktiv.prozent,
+      schritte: kaskade.schritte,
+      gueltigBis: zusatzAktiv.gueltigBis,
+      ablaufHinweisTage: zusatzAktiv.ablaufHinweisTage,
+      automatischeWeiterbuchung: false,
+    };
+  } else {
+    rabattCent = kandidaten.length ? prozentKaskadeCent(basisCent, [kandidaten[0].prozent]).rabattCent : 0;
+    rabatt = kandidaten.length ? { ...kandidaten[0], basis, betrag: rabattCent / 100 } : null;
+  }
 
   const zuschlagspflichtig = posten.filter((p) => p.art === "standort" && p.betrag > 0).length;
   const gesamtMA = e.aktiveMitarbeiter !== undefined && e.aktiveMitarbeiter !== null
@@ -1668,13 +1779,45 @@ export function preisRechnen(versionId, e) {
   const festbetrag = festbetragCent / 100;
   const festpreisGesetzt = Boolean(ov && typeof ov.festpreis === "number" && Number.isFinite(ov.festpreis) && ov.festpreis >= 0);
   const kostenlosesKonto = Boolean(ov && ov.kostenlosesKonto === true);
-  /* Bewusste Regel (P27-5, C08e: kein Fehler, durch p27-5-dynamic-pricing.test.js festgeschrieben): Im vereinbarten Freimonat
-     (`istFreimonat === true` oder `1 <= vertragsmonat <= freimonate`) ist der GESAMTE Monatsbetrag 0 — auch die nicht rabattfähigen
-     Festbeträge (Intelligence, Credits, Einmaliges). Posten und `festbetrag` bleiben im Ergebnis transparent ausgewiesen. */
+  /* EX-02 Option C (24.12.2026): beide Freimonat-Varianten explizit unterstützt; doppelte Vergünstigung technisch ausgeschlossen.
+     Standard ("preisreduzierung"): im vereinbarten Freimonat (`istFreimonat === true` oder `1 <= vertragsmonat <= freimonate`)
+     ist der Monatsbetrag 0 € bei unveränderter Laufzeit (C08e / p27-5).
+     "laufzeitverlaengerung": reguläre bezahlte Monate bleiben voll berechnet; erst die Verlängerungsmonate nach der
+     bezahlten Vertragslaufzeit sind 0 € (`bezahlteMonate < vertragsmonat <= bezahlteMonate + freimonate` oder
+     `istVerlaengerungsFreimonat === true`). */
+  const ovFmAnzahl = ov && typeof ov.freimonate === "number" && Number.isInteger(ov.freimonate) && ov.freimonate > 0
+    ? ov.freimonate
+    : 0;
+  const rohFmVariante = ov && ov.freimonateVariante !== undefined && ov.freimonateVariante !== null && ov.freimonateVariante !== ""
+    ? ov.freimonateVariante
+    : "preisreduzierung";
+  if (!FREIMONATE_VARIANTEN.includes(rohFmVariante)) {
+    throw new Error(`Ungültige freimonateVariante: ${String(rohFmVariante)}`);
+  }
+  const laufzeitMatch = ov && typeof ov.vertragslaufzeit === "string" ? /^(\d+)\s*Monate?$/i.exec(ov.vertragslaufzeit.trim()) : null;
+  const bezahlteMonate = Number.isInteger(e.bezahlteMonate) && e.bezahlteMonate >= 1
+    ? e.bezahlteMonate
+    : (laufzeitMatch && Number(laufzeitMatch[1]) >= 1 ? Number(laufzeitMatch[1]) : null);
+  if (ovFmAnzahl > 0 && rohFmVariante === "laufzeitverlaengerung" && e.istFreimonat === true) {
+    throw new Error("Doppelte Vergünstigung ausgeschlossen: istFreimonat darf bei freimonateVariante 'laufzeitverlaengerung' nicht gesetzt werden.");
+  }
+  if (ovFmAnzahl > 0 && rohFmVariante === "preisreduzierung" && e.istVerlaengerungsFreimonat === true) {
+    throw new Error("Doppelte Vergünstigung ausgeschlossen: istVerlaengerungsFreimonat darf bei freimonateVariante 'preisreduzierung' nicht gesetzt werden.");
+  }
   const freimonatAngewendet = Boolean(
-    ov && typeof ov.freimonate === "number" && Number.isInteger(ov.freimonate) && ov.freimonate > 0
-    && (e.istFreimonat === true || (Number.isInteger(e.vertragsmonat) && e.vertragsmonat >= 1 && e.vertragsmonat <= ov.freimonate)),
+    ovFmAnzahl > 0 && (
+      rohFmVariante === "laufzeitverlaengerung"
+        ? (
+            e.istVerlaengerungsFreimonat === true
+            || (bezahlteMonate !== null && Number.isInteger(e.vertragsmonat)
+              && e.vertragsmonat > bezahlteMonate && e.vertragsmonat <= bezahlteMonate + ovFmAnzahl)
+          )
+        : (e.istFreimonat === true || (Number.isInteger(e.vertragsmonat) && e.vertragsmonat >= 1 && e.vertragsmonat <= ovFmAnzahl))
+    ),
   );
+  const leistungszeitraumMonate = ovFmAnzahl > 0 && bezahlteMonate !== null
+    ? (rohFmVariante === "laufzeitverlaengerung" ? bezahlteMonate + ovFmAnzahl : bezahlteMonate)
+    : null;
   const tpSchuetztPreis = Boolean(tpErgebnis && (tpErgebnis.aktiv || (tpErgebnis.abgelaufen && !ausdruecklicheUmwandlung)));
   let gesamtCent = Math.max(0, zwischensummeCent - rabattCent);
   if ((!tpModus && e.testbetrieb) || kostenlosesKonto || freimonatAngewendet) gesamtCent = 0;
@@ -1711,6 +1854,8 @@ export function preisRechnen(versionId, e) {
     ...(kostenlosesKonto ? { kostenlosesKonto: true } : {}),
     ...(freimonatAngewendet ? { freimonatAngewendet: true } : {}),
     ...(ov && typeof ov.freimonate === "number" ? { freimonate: ov.freimonate } : {}),
+    ...(ovFmAnzahl > 0 ? { freimonateVariante: rohFmVariante } : {}),
+    ...(leistungszeitraumMonate !== null ? { leistungszeitraumMonate } : {}),
     ...(ovIgnoriert ? { overrideIgnoriert: true } : {}),
     ...(ov && typeof ov.maxMitarbeiter === "number" ? { effektiveMaxMitarbeiter: ov.maxMitarbeiter } : {}),
   };

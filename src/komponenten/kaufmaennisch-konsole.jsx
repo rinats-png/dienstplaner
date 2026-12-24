@@ -87,8 +87,12 @@ const LEER_OV = Object.freeze({
   kostenlosesKonto: false,
   rabattProzent: "",
   sonderrabattProzent: "",
+  zusatzrabattProzent: "",
+  zusatzrabattGueltigBis: "",
   jahresrabattProzent: "",
+  ablaufHinweisTage: "",
   freimonate: "",
+  freimonateVariante: "",
   maxMitarbeiter: "",
   standorteInklusive: "",
   planerInklusive: "",
@@ -231,8 +235,12 @@ export function KaufmaennischKonsole({
             kostenlosesKonto: aktuell.kostenlosesKonto === true,
             rabattProzent: wert("rabattProzent"),
             sonderrabattProzent: wert("sonderrabattProzent"),
+            zusatzrabattProzent: wert("zusatzrabattProzent"),
+            zusatzrabattGueltigBis: wert("zusatzrabattGueltigBis"),
             jahresrabattProzent: wert("jahresrabattProzent"),
+            ablaufHinweisTage: wert("ablaufHinweisTage"),
             freimonate: wert("freimonate"),
+            freimonateVariante: wert("freimonateVariante"),
             maxMitarbeiter: wert("maxMitarbeiter"),
             standorteInklusive: wert("standorteInklusive"),
             planerInklusive: wert("planerInklusive"),
@@ -447,6 +455,12 @@ export function KaufmaennischKonsole({
     if (ovFelder.gueltigAb && ovFelder.rabattGueltigBis && ovFelder.rabattGueltigBis < ovFelder.gueltigAb) {
       return fehlerNeu(new Error("rabattGueltigBis darf nicht vor gueltigAb liegen."));
     }
+    if (ovFelder.gueltigAb && ovFelder.zusatzrabattGueltigBis && ovFelder.zusatzrabattGueltigBis < ovFelder.gueltigAb) {
+      return fehlerNeu(new Error("zusatzrabattGueltigBis darf nicht vor gueltigAb liegen."));
+    }
+    if (ovFelder.zusatzrabattProzent !== "" && Number(ovFelder.zusatzrabattProzent) > 0 && !ovFelder.zusatzrabattGueltigBis && !ovFelder.rabattGueltigBis && !ovFelder.gueltigBis) {
+      return fehlerNeu(new Error("zusatzrabattProzent > 0 erfordert zusatzrabattGueltigBis, rabattGueltigBis oder gueltigBis."));
+    }
     try {
       const ov = { begruendung: ovFelder.begruendung.trim() };
       /* Mittel 9: Nicht im Formular gerenderte strukturierte Felder aus `ovGeladen` erhalten (kein stiller Datenverlust). */
@@ -460,18 +474,18 @@ export function KaufmaennischKonsole({
         }
       }
       const numFelder = [
-        "grundpreis", "festpreis", "rabattProzent", "sonderrabattProzent", "jahresrabattProzent",
+        "grundpreis", "festpreis", "rabattProzent", "sonderrabattProzent", "zusatzrabattProzent", "jahresrabattProzent",
         "zusatzStandort", "zusatzPlaner", "zusatzBetriebsleiter",
         "intelligenceGrundpreis", "supportPreis", "einrichtungsgebuehr", "migrationskosten", "toleranzProzent",
       ];
       const intFelder = [
         "freimonate", "maxMitarbeiter", "standorteInklusive", "planerInklusive",
         "betriebsleiterInklusive", "paketeInklusive", "kiKontingent", "kostenfreieKiEinheiten",
-        "wachstumsschutzTage", "testTage",
+        "wachstumsschutzTage", "testTage", "ablaufHinweisTage",
       ];
       const textFelder = [
-        "tarifName", "vertragsbezeichnung", "intelligenceUmfang", "supportPaket",
-        "gueltigAb", "gueltigBis", "rabattGueltigBis", "abrechnungsintervall", "vertragslaufzeit", "kuendigungsfrist",
+        "tarifName", "vertragsbezeichnung", "intelligenceUmfang", "supportPaket", "freimonateVariante",
+        "gueltigAb", "gueltigBis", "rabattGueltigBis", "zusatzrabattGueltigBis", "abrechnungsintervall", "vertragslaufzeit", "kuendigungsfrist",
       ];
       for (const k of numFelder) {
         if (ovFelder[k] !== "") ov[k] = Number(ovFelder[k]);
@@ -805,7 +819,7 @@ export function KaufmaennischKonsole({
           <div className="c15-km-pad">
             <div className="c15-km-zeile">
               <div className="c15-km-meta">Vorrangfolge: <strong>Vertrag/Override &gt; Kunden-Rabatt &gt; Aktive Preisversion</strong>. Bestehende Altverträge bleiben unverändert geschützt.</div>
-              <Pill size="sm" tone="neutral">43 Validierte Felder (§ 25)</Pill>
+              <Pill size="sm" tone="neutral">47 Validierte Felder (§ 25)</Pill>
             </div>
             <div className="c15-km-grid">
               <Field label="Mandant">
@@ -828,8 +842,17 @@ export function KaufmaennischKonsole({
                 <Field label="Festpreis (€ netto/Mon.)"><Inp type="number" min={0} step="0.01" value={ovFelder.festpreis} onChange={(e) => setOvFeld("festpreis", e.target.value)} /></Field>
                 <Field label="Rabatt (%)"><Inp type="number" min={0} max={100} value={ovFelder.rabattProzent} onChange={(e) => setOvFeld("rabattProzent", e.target.value)} /></Field>
                 <Field label="Sonderrabatt (%)"><Inp type="number" min={0} max={100} value={ovFelder.sonderrabattProzent} onChange={(e) => setOvFeld("sonderrabattProzent", e.target.value)} /></Field>
+                <Field label="Zusatzrabatt kaskadiert (%)"><Inp type="number" min={0} max={100} value={ovFelder.zusatzrabattProzent} onChange={(e) => setOvFeld("zusatzrabattProzent", e.target.value)} /></Field>
                 <Field label="Jahresrabatt (%)"><Inp type="number" min={0} max={100} value={ovFelder.jahresrabattProzent} onChange={(e) => setOvFeld("jahresrabattProzent", e.target.value)} /></Field>
+                <Field label="Ablaufhinweis (Tage)"><Inp type="number" min={0} max={365} value={ovFelder.ablaufHinweisTage} placeholder="14" onChange={(e) => setOvFeld("ablaufHinweisTage", e.target.value)} /></Field>
                 <Field label="Freimonate"><Inp type="number" min={0} value={ovFelder.freimonate} onChange={(e) => setOvFeld("freimonate", e.target.value)} /></Field>
+                <Field label="Freimonat-Variante">
+                  <Sel value={ovFelder.freimonateVariante} onChange={(e) => setOvFeld("freimonateVariante", e.target.value)}>
+                    <option value="">— Standard (Preisreduzierung) —</option>
+                    <option value="preisreduzierung">Preisreduzierung (Laufzeit unverändert)</option>
+                    <option value="laufzeitverlaengerung">Laufzeitverlängerung (Betrag unverändert)</option>
+                  </Sel>
+                </Field>
                 <label className="c15-km-check">
                   <input type="checkbox" checked={ovFelder.kostenlosesKonto} onChange={(e) => setOvFeld("kostenlosesKonto", e.target.checked)} />
                   <span>Kostenloses Konto</span>
@@ -875,6 +898,7 @@ export function KaufmaennischKonsole({
                 <Field label="Gültig ab"><Inp type="date" value={ovFelder.gueltigAb} onChange={(e) => setOvFeld("gueltigAb", e.target.value)} /></Field>
                 <Field label="Gültig bis"><Inp type="date" value={ovFelder.gueltigBis} onChange={(e) => setOvFeld("gueltigBis", e.target.value)} /></Field>
                 <Field label="Rabatt gültig bis"><Inp type="date" value={ovFelder.rabattGueltigBis} onChange={(e) => setOvFeld("rabattGueltigBis", e.target.value)} /></Field>
+                <Field label="Zusatzrabatt gültig bis"><Inp type="date" value={ovFelder.zusatzrabattGueltigBis} onChange={(e) => setOvFeld("zusatzrabattGueltigBis", e.target.value)} /></Field>
                 <Field label="Abrechnungsintervall"><Inp value={ovFelder.abrechnungsintervall} placeholder="monatlich / jährlich" onChange={(e) => setOvFeld("abrechnungsintervall", e.target.value)} /></Field>
                 <Field label="Vertragslaufzeit"><Inp value={ovFelder.vertragslaufzeit} placeholder="z. B. 12 Monate" onChange={(e) => setOvFeld("vertragslaufzeit", e.target.value)} /></Field>
                 <Field label="Kündigungsfrist"><Inp value={ovFelder.kuendigungsfrist} placeholder="z. B. 3 Monate" onChange={(e) => setOvFeld("kuendigungsfrist", e.target.value)} /></Field>
@@ -899,6 +923,7 @@ export function KaufmaennischKonsole({
                   {ovGeladen.gueltigAb ? <>Gültig ab: <strong>{fDatum(ovGeladen.gueltigAb)}</strong> · </> : null}
                   {ovGeladen.gueltigBis ? <>bis: <strong>{fDatum(ovGeladen.gueltigBis)}</strong> · </> : null}
                   {ovGeladen.rabattGueltigBis ? <>Rabatt bis: <strong>{fDatum(ovGeladen.rabattGueltigBis)}</strong> · </> : null}
+                  {ovGeladen.zusatzrabattGueltigBis ? <>Zusatzrabatt bis: <strong>{fDatum(ovGeladen.zusatzrabattGueltigBis)}</strong> · </> : null}
                   Begründung: <strong>{ovGeladen.begruendung || "—"}</strong>
                 </div>
               </div>

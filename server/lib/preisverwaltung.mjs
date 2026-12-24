@@ -21,6 +21,7 @@ import { createHash } from "node:crypto";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import {
   AKTUELLE_PREISVERSION,
+  FREIMONATE_VARIANTEN,
   PREISVERSIONEN,
   PREISVERSION_2027,
   aktivePreisversionId,
@@ -113,7 +114,11 @@ export const KUNDEN_OVERRIDE_FELDER = Object.freeze([
   "toleranzProzent",
   "jahresrabattProzent",
   "sonderrabattProzent",
+  "zusatzrabattProzent",
+  "zusatzrabattGueltigBis",
+  "ablaufHinweisTage",
   "freimonate",
+  "freimonateVariante",
   "abrechnungsintervall",
   "vertragslaufzeit",
   "kuendigungsfrist",
@@ -131,8 +136,8 @@ export const KUNDEN_OVERRIDE_FELDER = Object.freeze([
 ]);
 
 /**
- * Klassifizierung aller 43 `KUNDEN_OVERRIDE_FELDER` (L-P2-03 — keine toten Felder):
- *   - RECHEN: direkt in `preisRechnen()` angewendet (gated durch `gueltigAb`/`gueltigBis` bzw. `rabattGueltigBis` vs. `stichtag`)
+ * Klassifizierung aller 47 `KUNDEN_OVERRIDE_FELDER` (L-P2-03 + EX-01/EX-02 — keine toten Felder):
+ *   - RECHEN: direkt in `preisRechnen()` angewendet (gated durch `gueltigAb`/`gueltigBis`, `rabattGueltigBis` bzw. `zusatzrabattGueltigBis` vs. `stichtag`)
  *   - BEDINGT: greifen nur im passenden Kontext (`einrichtung`/`migration`/`services`-Position, Freimonat)
  *   - METADATEN: reine Vertrags-/Steuerungs-/Audit-Angaben (Wachstumsschutz, Laufzeit, Anzeige, Begründung)
  */
@@ -141,7 +146,7 @@ export const KUNDEN_OVERRIDE_RECHEN_FELDER = Object.freeze([
   "betriebsleiterInklusive", "paketeInklusive", "inklusivAuswahl", "paketPreise",
   "zusatzStandort", "zusatzPlaner", "zusatzBetriebsleiter", "intelligenceGrundpreis",
   "kiKontingent", "kiNachbuchungPreise", "kostenfreieKiEinheiten", "supportPaket",
-  "supportPreis", "jahresrabattProzent", "sonderrabattProzent", "rabattProzent",
+  "supportPreis", "jahresrabattProzent", "sonderrabattProzent", "zusatzrabattProzent", "zusatzrabattGueltigBis", "rabattProzent",
   "kostenloseLeistungen", "kostenlosesKonto", "wiederkehrendeLeistungen",
   "festpreis", "gueltigAb", "gueltigBis", "rabattGueltigBis",
 ]);
@@ -149,7 +154,8 @@ export const KUNDEN_OVERRIDE_BEDINGT_FELDER = Object.freeze([
   "einrichtungsgebuehr",    // wirkt auf `einmalig`-Posten mit art === "einrichtung"
   "migrationskosten",       // wirkt auf `einmalig`-Posten mit art === "migration"
   "stundensaetze",          // wirkt auf `einmalig`-Posten mit art === "services" und passender id
-  "freimonate",             // wirkt bei istFreimonat === true oder vertragsmonat <= freimonate
+  "freimonate",             // wirkt bei istFreimonat === true oder vertragsmonat <= freimonate (bzw. Verlängerungsmonaten)
+  "freimonateVariante",     // EX-02 Option C: "preisreduzierung" | "laufzeitverlaengerung"
   "einmaligeLeistungen",    // wirkt nur bei einmaligeOverrideEinbeziehen === true (nie Monats-Wiederholung)
 ]);
 export const KUNDEN_OVERRIDE_METADATEN_FELDER = Object.freeze([
@@ -158,6 +164,7 @@ export const KUNDEN_OVERRIDE_METADATEN_FELDER = Object.freeze([
   "testTage",               // Onboarding-/Testphasendauer
   "wachstumsschutzTage",    // Wachstumsschutz-Steuerung (server/lib/wachstumsschutz.mjs)
   "toleranzProzent",        // Wachstumsschutz-Toleranz (server/lib/wachstumsschutz.mjs)
+  "ablaufHinweisTage",      // EX-01: Kundeninformation vor Rabatt-Ablauf (Standard: 14 Tage)
   "abrechnungsintervall",   // Fakturierungszyklus
   "vertragslaufzeit",       // Vertragsdauer-Angabe
   "kuendigungsfrist",       // Kündigungsfrist-Angabe
@@ -269,7 +276,7 @@ export const VERBOTENE_SNAPSHOT_SCHLUESSEL = new Set([
   "sondervertraege", "entwuerfe", "marge", "modellKosten",
   "entfernteOeffentlicheAngebote", "kundenOverride", "interneNotiz",
   "begruendung", "kostenloseTage", "mandantId", "mandanten", "raum",
-  "override", "preisgestaltung", "rabattProzent", "sonderrabattProzent",
+  "override", "preisgestaltung", "rabattProzent", "sonderrabattProzent", "zusatzrabattProzent", "zusatzrabattGueltigBis",
 ]);
 const VERBOTENE_ANGEBOT_BEGRIFFE = [
   "erweiterter_api_zugang",
@@ -417,10 +424,10 @@ export function kundenOverrideValidieren(override) {
     if (!KUNDEN_OVERRIDE_SET.has(k)) {
       return { ok: false, grund: `Unbekanntes Override-Feld: ${k.slice(0, 40)}.` };
     }
-    if ((k === "gueltigAb" || k === "gueltigBis" || k === "rabattGueltigBis") && v !== null && !datumGueltig(v)) {
+    if ((k === "gueltigAb" || k === "gueltigBis" || k === "rabattGueltigBis" || k === "zusatzrabattGueltigBis") && v !== null && !datumGueltig(v)) {
       return { ok: false, grund: `${k} muss ein gültiges Datum JJJJ-MM-TT sein.` };
     }
-    if ((k === "gueltigBis" || k === "rabattGueltigBis") && v !== null && datumGueltig(override.gueltigAb) && v < override.gueltigAb) {
+    if ((k === "gueltigBis" || k === "rabattGueltigBis" || k === "zusatzrabattGueltigBis") && v !== null && datumGueltig(override.gueltigAb) && v < override.gueltigAb) {
       return { ok: false, grund: `${k} darf nicht vor gueltigAb liegen.` };
     }
     if (k === "kostenlosesKonto" && typeof v !== "boolean") {
@@ -437,9 +444,21 @@ export function kundenOverrideValidieren(override) {
       && v !== null && (typeof v !== "number" || !Number.isInteger(v) || v < 0)) {
       return { ok: false, grund: `${k} muss eine ganze Zahl >= 0 sein.` };
     }
-    if (["toleranzProzent", "jahresrabattProzent", "sonderrabattProzent", "rabattProzent"].includes(k)
+    if (["toleranzProzent", "jahresrabattProzent", "sonderrabattProzent", "zusatzrabattProzent", "rabattProzent"].includes(k)
       && v !== null && (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 100)) {
       return { ok: false, grund: `${k} muss zwischen 0 und 100 liegen.` };
+    }
+    if (k === "zusatzrabattProzent" && typeof v === "number" && v > 0
+      && !datumGueltig(override.zusatzrabattGueltigBis) && !datumGueltig(override.rabattGueltigBis) && !datumGueltig(override.gueltigBis)) {
+      return { ok: false, grund: "zusatzrabattProzent > 0 erfordert ein gültiges Enddatum (zusatzrabattGueltigBis, rabattGueltigBis oder gueltigBis)." };
+    }
+    if (k === "ablaufHinweisTage" && v !== null
+      && (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > 365)) {
+      return { ok: false, grund: "ablaufHinweisTage muss eine ganze Zahl zwischen 0 und 365 sein." };
+    }
+    if (k === "freimonateVariante" && v !== null
+      && (typeof v !== "string" || !FREIMONATE_VARIANTEN.includes(v))) {
+      return { ok: false, grund: `freimonateVariante muss eines von ${FREIMONATE_VARIANTEN.join(", ")} sein.` };
     }
     if (k === "paketPreise" && v !== null) {
       if (!istObjekt(v) || hatVerbotenenSchluessel(v)) return { ok: false, grund: "paketPreise ungültig." };

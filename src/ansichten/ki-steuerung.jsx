@@ -23,7 +23,7 @@ import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { fDatum } from "../lib/datum.js";
 import { vertretungText } from "../lib/rollen.js";
-import { kiSteuerungLesen } from "../../server/lib/ki-steuerung.mjs";
+import { kiSteuerungLesen, kiSteuerungUnlesbar } from "../../server/lib/ki-steuerung.mjs";
 import { transparenz, TRANSPARENZ_ROLLEN } from "../../server/lib/intelligence/transparenz.mjs";
 
 /** Nur Anzeige: Der Server entscheidet (Absicht, Betriebsratsfrage und Pause je Betrieb; ohne Antwort lässt sich nichts einschalten).
@@ -105,7 +105,7 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS }) {
   const br = rolle === "betriebsrat";
   const frage = t.betriebsratFrage ? t.betriebsratFrage.antwort : null;
   const lp = t.leitungPause && t.leitungPause.aktiv ? t.leitungPause : null, eigen = t.pause.aktiv || !!lp; // Leitung-Pause, auch „ja“
-  const gelesen = kiSteuerungLesen(m.einstellungen), gesperrt = !!gelesen && (gelesen.systemSperreUngueltig === true || gelesen.systemSperre?.aktiv === true), pausiert = eigen || gesperrt; // #716-C4
+  const gelesen = kiSteuerungLesen(m.einstellungen), unlesbar = kiSteuerungUnlesbar(m.einstellungen), gesperrt = unlesbar || (!!gelesen && (gelesen.systemSperreUngueltig === true || gelesen.systemSperre?.aktiv === true)), pausiert = eigen || gesperrt; // #716-C4
   const brUnlesbar = !!gelesen && gelesen.pauseUngueltig === true, lpUnlesbar = !!gelesen && gelesen.leitungPauseUngueltig === true;
   const pv = gelesen && gelesen.pauseVerlangen ? gelesen.pauseVerlangen : null;   // A-6: Verlangen der Vertretung
   const pvOffen = !!pv && pv.status === "offen";

@@ -176,4 +176,40 @@ describe("Live-Anbieter: ohne Freigabe-Gate kein Transportaufruf", () => {
     expect((await t.frage("leitung")).modell.status).toBe("nicht_verfuegbar");
     expect(transport).not.toHaveBeenCalled();
   });
+  it("TARIFE_2027 mit budgetMikroEuro === null (BE-02 offen): kein Aufruf, Hilfe bleibt „nicht verfügbar“", async () => {
+    const { TARIFE_2027 } = await import("../server/lib/intelligence/credits-vorgaben.mjs");
+    expect(TARIFE_2027.assist.budgetMikroEuro).toBeNull();
+    const transport = vi.fn(async () => ({ status: 200, daten: { ausgabe: { text: "darf nicht" } } }));
+    const live = erzeugeLiveAnbieter({ env: ENV_OK, konfig: { freigabe: true, monatsbudget: 10, avv: { status: "bestaetigt", datum: "2026-01-01" } }, transport, jetzt: () => Date.UTC(2026, 11, 16) });
+    /* Ohne internes Tages-Kostendach startet das Gateway mit offenem Live-Adapter nicht einmal. */
+    expect(() => bauen({
+      anbieter: live,
+      extra: {
+        limits: testLimits({
+          tarifFuer: () => null,
+          grenzenFuer: () => ({ credits: TARIFE_2027.assist.credits, budgetMikroEuro: TARIFE_2027.assist.budgetMikroEuro }),
+          gesamtTagesCredits: 1000,
+          gesamtHartTagesCredits: 2000,
+        }),
+      },
+    })).toThrow();
+    /* Selbst mit gesetztem Tages-Kostendach sperrt budgetMikroEuro === null mit KI_KONTINGENT (0 Transportaufrufe). */
+    const t = bauen({
+      anbieter: live,
+      extra: {
+        limits: testLimits({
+          tarifFuer: () => null,
+          grenzenFuer: () => ({ credits: TARIFE_2027.assist.credits, budgetMikroEuro: TARIFE_2027.assist.budgetMikroEuro }),
+          gesamtTagesCredits: 1000,
+          gesamtHartTagesCredits: 2000,
+          gesamtHartTagesKostenMikroEuro: 1_000_000,
+        }),
+      },
+    });
+    const r = await t.frage("leitung");
+    expect(r.modell).toEqual({ status: "nicht_verfuegbar", text: "nicht verfügbar" });
+    expect(r.passagen.length).toBeGreaterThan(0);
+    expect(transport).not.toHaveBeenCalled();
+    expect(await code(t.e.gateway.ausfuehren(S.leitung, { funktion: "F9", eingabe: { fremdtext: ["Frage: x"] } }))).toBe("KI_KONTINGENT");
+  });
 });

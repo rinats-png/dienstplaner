@@ -260,7 +260,11 @@ export function angebotPDF(angebot) {
     k.vertragsdauerMonate ? `Laufzeit: ${k.vertragsdauerMonate} Mon.` : null,
     k.vertragsbeginn ? `Beginn: ${datumPdf(k.vertragsbeginn)}` : null,
     k.kuendigungsfrist ? `Kündigung: ${k.kuendigungsfrist}` : null,
-    k.freimonate > 0 ? `Freimonate: ${k.freimonate}` : null,
+    k.freimonate > 0
+      ? (k.freimonateVariante === "laufzeitverlaengerung"
+          ? `Freimonate: ${k.freimonate} (Laufzeitverlängerung, ${b.leistungszeitraumMonate ?? ((k.vertragsdauerMonate || 12) + k.freimonate)} Mon.)`
+          : `Freimonate: ${k.freimonate} (Preisreduzierung)`)
+      : null,
     typeof k.wachstumsschutzTage === "number" ? `Wachstumsschutz: ${k.wachstumsschutzTage} Tage` : null,
   ].filter(Boolean);
   if (kennDaten.length) {

@@ -174,7 +174,7 @@ describe("S24-13: Preisgestaltung, 2026-12-19-Parität & 15+1 / >=16-Regel", () 
     expect(preiseJson.zusatzStandort.preis).toBe(49);
     expect(preiseJson.zusatzBetriebsleiter.preis).toBe(39);
     expect(preiseJson.standortStaffel.liste).toEqual([]);
-    expect(preiseJson.individuellAb).toMatchObject({ planer: null, standorte: null, aktiveMitarbeiter: 501 });
+    expect(preiseJson.individuellAb).toMatchObject({ planer: 16, standorte: null, aktiveMitarbeiter: 501 });
     expect(preiseJson.rabatte.jahresvorauszahlungProzent).toBe(10);
     expect(preiseJson.rabatte.pilot.prozent).toBe(20);
     expect(preiseJson.rabatte.kumulierbar).toBe(false);

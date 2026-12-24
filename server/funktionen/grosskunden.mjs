@@ -11,12 +11,15 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { heuteBerlin } from "../lib/zeiterfassung.mjs";
 import {
   AKTUELLE_PREISVERSION,
+  FREIMONATE_VARIANTEN,
   PREISVERSION_2027,
+  RABATT_ABLAUF_HINWEIS_TAGE,
   datumGueltig,
   passenderTarif,
   preisversion,
   preisversionBekannt,
   preisversionImMonat,
+  prozentKaskadeCent,
   tarifImMonat,
   tarifVon,
   zuCent,
@@ -262,12 +265,12 @@ export function standorteAnzahl(mandant) {
 }
 
 /** Zählt gezählte Planer-Zugänge eines Mandanten kanonisch (inkl. 1. BL frei, 2.+ BL, SUB mit Planungsrecht). */
-function aktivePlanerAnzahl(mandant, heute) {
+function aktivePlanerAnzahl(mandant, heute, versionIdOverride = null) {
   if (!mandant || !Array.isArray(mandant.personen)) return 0;
   const monat = typeof heute === "string" && heute.length >= 7 ? heute.slice(0, 7) : "";
   let tarifObj = null;
   try {
-    const versionId = monat ? preisversionImMonat(mandant, monat) : AKTUELLE_PREISVERSION;
+    const versionId = versionIdOverride || (monat ? preisversionImMonat(mandant, monat) : AKTUELLE_PREISVERSION);
     const v = preisversion(versionId);
     const tarifId = monat ? tarifImMonat(mandant, monat) : mandant.tarif;
     tarifObj = tarifVon(v, tarifId) || tarifVon(v, "enterprise");
@@ -283,9 +286,6 @@ function aktivePlanerAnzahl(mandant, heute) {
  * ODER > GROSSKUNDE_PLANER_SCHWELLE (15) gezählte Planer.
  */
 export function mandantGrenzpruefung(mandant, heute, opts = {}) {
-  const aktiveMa = aktivePersonenAnzahl(mandant, heute);
-  const standorte = standorteAnzahl(mandant);
-  const planer = aktivePlanerAnzahl(mandant, heute);
   const monat = typeof heute === "string" && heute.length >= 7 ? heute.slice(0, 7) : "";
   let versionId = opts && typeof opts.versionId === "string" ? opts.versionId : null;
   if (!versionId) {
@@ -297,28 +297,47 @@ export function mandantGrenzpruefung(mandant, heute, opts = {}) {
       versionId = AKTUELLE_PREISVERSION;
     }
   }
+  const aktiveMa = aktivePersonenAnzahl(mandant, heute);
+  const standorte = standorteAnzahl(mandant);
+  const planer = aktivePlanerAnzahl(mandant, heute, versionId);
   const ist2027 = versionId === PREISVERSION_2027;
   if (ist2027) {
     const v = preisversion(versionId);
     const maSchwelle = typeof v.individuellAb.aktiveMitarbeiter === "number"
       ? v.individuellAb.aktiveMitarbeiter - 1
       : GROSSKUNDE_MA_SCHWELLE;
+    const planerSchwelle = typeof v.individuellAb.planer === "number"
+      ? v.individuellAb.planer - 1
+      : null;
+    const standortSchwelle = typeof v.individuellAb.standorte === "number"
+      ? v.individuellAb.standorte - 1
+      : null;
     const bestandsschutzAktiv = opts.istNeukunde !== true
       && opts.wachstumsschutzAbgelaufen !== true
       && mandant && mandant.tarif === "corporate"
       && aktiveMa <= 550;
     const maUeberschritten = aktiveMa > maSchwelle && !bestandsschutzAktiv;
-    const gruende = maUeberschritten
-      ? [`Mehr als ${maSchwelle} aktive Mitarbeitende (${aktiveMa})`]
-      : [];
+    const standorteUeberschritten = standortSchwelle !== null && standorte > standortSchwelle;
+    const planerUeberschritten = planerSchwelle !== null && planer > planerSchwelle;
+    /** @type {string[]} */
+    const gruende = [];
+    if (maUeberschritten) {
+      gruende.push(`Mehr als ${maSchwelle} aktive Mitarbeitende (${aktiveMa})`);
+    }
+    if (standorteUeberschritten) {
+      gruende.push(`Mehr als ${standortSchwelle} Standorte (${standorte})`);
+    }
+    if (planerUeberschritten) {
+      gruende.push(`Mehr als ${planerSchwelle} gezählte Planer (${planer})`);
+    }
     return {
       aktiveMa,
       standorte,
       planer,
       maUeberschritten,
-      standorteUeberschritten: false,
-      planerUeberschritten: false,
-      schwellenUeberschritten: maUeberschritten,
+      standorteUeberschritten,
+      planerUeberschritten,
+      schwellenUeberschritten: maUeberschritten || standorteUeberschritten || planerUeberschritten,
       gruende,
     };
   }
@@ -913,8 +932,45 @@ function konfigurationPruefen(eingabe, preislisteItems = []) {
   const rabattArt = ["keiner", "jahr", "pilot", "individuell"].includes(eingabe.rabattArt)
     ? eingabe.rabattArt
     : null;
+  const zusatzrabattProzent = zahlPruefen(eingabe.zusatzrabattProzent ?? 0, {
+    min: 0,
+    max: 100,
+    ganzzahl: false,
+  });
+  if (zusatzrabattProzent === null) {
+    return { ok: false, fehler: "zusatzrabattProzent muss zwischen 0 % und 100 % liegen." };
+  }
+  const zusatzrabattGueltigBis = typeof eingabe.zusatzrabattGueltigBis === "string" && eingabe.zusatzrabattGueltigBis.trim()
+    ? (datumGueltig(eingabe.zusatzrabattGueltigBis.trim()) ? eingabe.zusatzrabattGueltigBis.trim() : null)
+    : null;
+  if (typeof eingabe.zusatzrabattGueltigBis === "string" && eingabe.zusatzrabattGueltigBis.trim() && !zusatzrabattGueltigBis) {
+    return { ok: false, fehler: "zusatzrabattGueltigBis muss JJJJ-MM-TT sein." };
+  }
+  if (zusatzrabattProzent > 0 && !zusatzrabattGueltigBis) {
+    return { ok: false, fehler: "Ein zusätzlicher Rabatt (zusatzrabattProzent > 0) erfordert ein festes Enddatum (zusatzrabattGueltigBis)." };
+  }
+  const ablaufHinweisTage = eingabe.ablaufHinweisTage !== undefined && eingabe.ablaufHinweisTage !== null && eingabe.ablaufHinweisTage !== ""
+    ? zahlPruefen(eingabe.ablaufHinweisTage, { min: 0, max: 365, ganzzahl: true })
+    : (zusatzrabattProzent > 0 ? RABATT_ABLAUF_HINWEIS_TAGE : null);
+  if (eingabe.ablaufHinweisTage !== undefined && eingabe.ablaufHinweisTage !== null && eingabe.ablaufHinweisTage !== "" && ablaufHinweisTage === null) {
+    return { ok: false, fehler: "ablaufHinweisTage muss eine ganze Zahl zwischen 0 und 365 sein." };
+  }
   const freimonate = zahlPruefen(eingabe.freimonate ?? 0, { min: 0, max: 24, ganzzahl: true });
   if (freimonate === null) return { ok: false, fehler: "freimonate muss eine ganze Zahl zwischen 0 und 24 sein." };
+  const hatFreimonateVariante = eingabe.freimonateVariante !== undefined && eingabe.freimonateVariante !== null && eingabe.freimonateVariante !== "";
+  const freimonateVariante = hatFreimonateVariante
+    ? (typeof eingabe.freimonateVariante === "string" ? eingabe.freimonateVariante.trim() : eingabe.freimonateVariante)
+    : (freimonate > 0 ? "preisreduzierung" : null);
+  if (hatFreimonateVariante && !FREIMONATE_VARIANTEN.includes(freimonateVariante)) {
+    return { ok: false, fehler: `freimonateVariante muss eines von ${FREIMONATE_VARIANTEN.join(", ")} sein.` };
+  }
+  if (Array.isArray(eingabe.freimonateVarianten) && new Set(eingabe.freimonateVarianten).size > 1) {
+    return { ok: false, fehler: "Doppelte Vergünstigung ausgeschlossen: Es darf nur eine Freimonat-Variante gewählt werden." };
+  }
+  if (freimonate > 0 && ((freimonateVariante === "preisreduzierung" && eingabe.laufzeitVerlaengern === true)
+    || (freimonateVariante === "laufzeitverlaengerung" && eingabe.preisReduzieren === true))) {
+    return { ok: false, fehler: "Doppelte Vergünstigung ausgeschlossen: Preisreduzierung und Laufzeitverlängerung dürfen nicht kombiniert werden." };
+  }
   const vertragsdauerMonate = zahlPruefen(eingabe.vertragsdauerMonate ?? 12, { min: 1, max: 60, ganzzahl: true });
   if (vertragsdauerMonate === null) return { ok: false, fehler: "vertragsdauerMonate muss zwischen 1 und 60 liegen." };
   const vertragsbeginn = typeof eingabe.vertragsbeginn === "string" && eingabe.vertragsbeginn.trim()
@@ -989,7 +1045,8 @@ function konfigurationPruefen(eingabe, preislisteItems = []) {
       ...(individuelleEinheiten !== null ? { individuelleEinheiten } : {}),
       ...tarifOverrides,
       ...(rabattArt ? { rabattArt } : {}),
-      ...(freimonate > 0 ? { freimonate } : {}),
+      ...(zusatzrabattProzent > 0 ? { zusatzrabattProzent, zusatzrabattGueltigBis, ablaufHinweisTage: ablaufHinweisTage ?? RABATT_ABLAUF_HINWEIS_TAGE } : {}),
+      ...(freimonate > 0 ? { freimonate, freimonateVariante: freimonateVariante || "preisreduzierung" } : {}),
       ...(eingabe.vertragsdauerMonate !== undefined ? { vertragsdauerMonate } : {}),
       ...(vertragsbeginn ? { vertragsbeginn } : {}),
       ...(kuendigungsfrist ? { kuendigungsfrist } : {}),
@@ -1050,6 +1107,7 @@ export function angebotRechnen(konfiguration, preislisteItems = [], opts = {}) {
   const berechnungInklusiv = Array.isArray(k.inklusivPakete)
     ? paketeDeduplizierenFuerVersion(k.inklusivPakete, v)
     : k.inklusivPakete;
+  const stichtagEff = opts && typeof opts.stichtag === "string" ? opts.stichtag : heuteBerlin();
   const standard = effektiverPreisAufloesen({
     versionId: k.preisversion,
     kundenOverride: effOverride,
@@ -1072,7 +1130,19 @@ export function angebotRechnen(konfiguration, preislisteItems = [], opts = {}) {
       ...(einmaligeAusKatalog.length ? { einmalig: einmaligeAusKatalog } : {}),
       zahlweise: effZahlweise,
       individuellerRabattProzent: effRabattProzent,
-      stichtag: opts && typeof opts.stichtag === "string" ? opts.stichtag : heuteBerlin(),
+      ...(k.rabattArt === "pilot" && v.rabatte.pilot
+        ? { pilotrabatt: { seit: stichtagEff, nummer: 1 } }
+        : {}),
+      ...(k.zusatzrabattProzent > 0 && k.zusatzrabattGueltigBis
+        ? {
+            zusatzrabatt: {
+              prozent: k.zusatzrabattProzent,
+              gueltigBis: k.zusatzrabattGueltigBis,
+              ablaufHinweisTage: k.ablaufHinweisTage ?? RABATT_ABLAUF_HINWEIS_TAGE,
+            },
+          }
+        : {}),
+      stichtag: stichtagEff,
     },
   });
 
@@ -1139,17 +1209,42 @@ export function angebotRechnen(konfiguration, preislisteItems = [], opts = {}) {
   let rabatt = null;
   if (typeof k.manuellerFestpreis !== "number" && standard.rabatt && standard.rabatt.prozent > 0) {
     const basisCent = zuCent(standard.rabatt.basis) + sonderRabattBasisCent;
-    const betragCent = Math.round((basisCent * standard.rabatt.prozent) / 100);
-    const art = k.rabattArt === "pilot" && v.rabatte.pilot && standard.rabatt.prozent === v.rabatte.pilot.prozent
+    const art = k.rabattArt === "pilot" && v.rabatte.pilot
+      && (standard.rabatt.prozent === v.rabatte.pilot.prozent || standard.rabatt.basisProzent === v.rabatte.pilot.prozent)
       ? "pilot"
       : standard.rabatt.art;
-    rabatt = {
-      art,
-      prozent: standard.rabatt.prozent,
-      basis: basisCent / 100,
-      betrag: betragCent / 100,
-      hinweis: "Rabatte werden nicht kumuliert — es gilt der höchste Rabattsatz.",
-    };
+    if (standard.rabatt.kaskade === true && standard.rabatt.basisProzent > 0 && standard.rabatt.zusatzrabattProzent > 0) {
+      const kaskade = prozentKaskadeCent(basisCent, [standard.rabatt.basisProzent, standard.rabatt.zusatzrabattProzent]);
+      const effProzent = basisCent > 0 ? Math.round((kaskade.rabattCent * 10_000) / basisCent) / 100 : 0;
+      rabatt = {
+        art,
+        kaskade: true,
+        basisProzent: standard.rabatt.basisProzent,
+        zusatzrabattProzent: standard.rabatt.zusatzrabattProzent,
+        schritte: kaskade.schritte,
+        prozent: effProzent,
+        basis: basisCent / 100,
+        betrag: kaskade.rabattCent / 100,
+        gueltigBis: standard.rabatt.gueltigBis,
+        ablaufHinweisTage: standard.rabatt.ablaufHinweisTage,
+        automatischeWeiterbuchung: false,
+        hinweis: "Zusatzrabatt wird multiplikativ auf den bereits reduzierten Betrag angewendet (keine Addition der Prozentpunkte; keine automatische Weiterbuchung).",
+      };
+    } else {
+      const betragCent = prozentKaskadeCent(basisCent, [standard.rabatt.prozent]).rabattCent;
+      rabatt = {
+        art,
+        prozent: standard.rabatt.prozent,
+        basis: basisCent / 100,
+        betrag: betragCent / 100,
+        ...(standard.rabatt.gueltigBis ? {
+          gueltigBis: standard.rabatt.gueltigBis,
+          ablaufHinweisTage: standard.rabatt.ablaufHinweisTage,
+          automatischeWeiterbuchung: false,
+        } : {}),
+        hinweis: "Rabatte werden nicht kumuliert — es gilt der höchste Rabattsatz.",
+      };
+    }
   }
 
   const einmaligCent = standard.posten.filter((p) => p.einmalig).reduce((a, p) => a + zuCent(p.betrag), 0)
@@ -1170,9 +1265,13 @@ export function angebotRechnen(konfiguration, preislisteItems = [], opts = {}) {
   const mrr = mrrCent / 100;
   const arr = (mrrCent * 12) / 100;
   const freimonate = k.freimonate || 0;
+  const freimonateVariante = freimonate > 0 ? (k.freimonateVariante || "preisreduzierung") : null;
   const laufzeit = k.vertragsdauerMonate || 12;
-  const erstesJahrUmsatzNetto = (mrrCent * Math.max(0, 12 - freimonate) + einmaligCent) / 100;
-  const gesamtvertragswertNetto = (mrrCent * Math.max(0, laufzeit - freimonate) + einmaligCent) / 100;
+  const bezahlteLaufzeit = freimonateVariante === "laufzeitverlaengerung" ? laufzeit : Math.max(0, laufzeit - freimonate);
+  const bezahlteErstesJahr = freimonateVariante === "laufzeitverlaengerung" ? Math.min(12, bezahlteLaufzeit) : Math.max(0, 12 - freimonate);
+  const leistungszeitraumMonate = freimonateVariante === "laufzeitverlaengerung" ? laufzeit + freimonate : laufzeit;
+  const erstesJahrUmsatzNetto = (mrrCent * bezahlteErstesJahr + einmaligCent) / 100;
+  const gesamtvertragswertNetto = (mrrCent * bezahlteLaufzeit + einmaligCent) / 100;
   const jahreswertNetto = (gesamtNettoCent * 12) / 100;
   const jahreswertBrutto = (gesamtBruttoCent * 12) / 100;
 
@@ -1232,6 +1331,8 @@ export function angebotRechnen(konfiguration, preislisteItems = [], opts = {}) {
       arr,
       erstesJahrUmsatzNetto,
       gesamtvertragswertNetto,
+      leistungszeitraumMonate,
+      ...(freimonateVariante ? { freimonateVariante } : {}),
       vergleichListenpreis: {
         liste: listenpreisNetto,
         angebot: gesamtNetto,
@@ -1312,7 +1413,11 @@ export function angebotHtmlRendern(angebot) {
     k.ansprechpartner ? `Ansprechpartner: ${k.ansprechpartner}` : null,
     k.vertragsdauerMonate ? `Laufzeit: ${k.vertragsdauerMonate} Monate` : null,
     k.kuendigungsfrist ? `Kündigungsfrist: ${k.kuendigungsfrist}` : null,
-    k.freimonate > 0 ? `Freimonate: ${k.freimonate}` : null,
+    k.freimonate > 0
+      ? (k.freimonateVariante === "laufzeitverlaengerung"
+          ? `Freimonate: ${k.freimonate} (Laufzeitverlängerung, Leistungszeitraum ${b.leistungszeitraumMonate ?? ((k.vertragsdauerMonate || 12) + k.freimonate)} Monate)`
+          : `Freimonate: ${k.freimonate} (Preisreduzierung)`)
+      : null,
     typeof k.wachstumsschutzTage === "number" ? `Wachstumsschutz: ${k.wachstumsschutzTage} Tage` : null,
   ].filter(Boolean);
   const konditionsBlock = konditionsZeilen.length
@@ -2370,11 +2475,13 @@ export async function grosskundenBehandeln(req, deps = {}) {
           ? 0
           : (pilotProzent !== null
               ? pilotProzent
-              : (berechneterRabatt && typeof berechneterRabatt.prozent === "number" && berechneterRabatt.prozent > 0
-                  ? berechneterRabatt.prozent
-                  : (typeof k.individuellerRabattProzent === "number" && k.individuellerRabattProzent > 0
-                      ? k.individuellerRabattProzent
-                      : 0)));
+              : (berechneterRabatt && berechneterRabatt.kaskade === true
+                  ? (typeof berechneterRabatt.basisProzent === "number" && berechneterRabatt.basisProzent > 0 ? berechneterRabatt.basisProzent : 0)
+                  : (berechneterRabatt && typeof berechneterRabatt.prozent === "number" && berechneterRabatt.prozent > 0
+                      ? berechneterRabatt.prozent
+                      : (typeof k.individuellerRabattProzent === "number" && k.individuellerRabattProzent > 0
+                          ? k.individuellerRabattProzent
+                          : 0))));
 
         const paketPreise = {};
         if (Array.isArray(k.pakete)) {
@@ -2510,11 +2617,19 @@ export async function grosskundenBehandeln(req, deps = {}) {
             ? { kiKontingent: k.individuelleEinheiten }
             : {}),
           ...(typeof k.wachstumsschutzTage === "number" ? { wachstumsschutzTage: k.wachstumsschutzTage } : {}),
-          ...(typeof k.freimonate === "number" && k.freimonate > 0 ? { freimonate: k.freimonate } : {}),
+          ...(typeof k.freimonate === "number" && k.freimonate > 0 ? {
+            freimonate: k.freimonate,
+            freimonateVariante: k.freimonateVariante || "preisreduzierung",
+          } : {}),
           ...(pilotProzent !== null ? { sonderrabattProzent: pilotProzent } : {}),
           ...(jahresProzent !== null ? { jahresrabattProzent: jahresProzent } : {}),
           ...(effRabattProzent > 0 ? { rabattProzent: effRabattProzent } : {}),
           ...(pilotGueltigBis ? { rabattGueltigBis: pilotGueltigBis } : {}),
+          ...(!hatFestpreis && typeof k.zusatzrabattProzent === "number" && k.zusatzrabattProzent > 0 && k.zusatzrabattGueltigBis ? {
+            zusatzrabattProzent: k.zusatzrabattProzent,
+            zusatzrabattGueltigBis: k.zusatzrabattGueltigBis,
+            ablaufHinweisTage: k.ablaufHinweisTage ?? RABATT_ABLAUF_HINWEIS_TAGE,
+          } : {}),
           ...(k.kuendigungsfrist ? { kuendigungsfrist: ohneSpitz(k.kuendigungsfrist, 160) } : {}),
           ...(k.vertragsdauerMonate ? { vertragslaufzeit: `${k.vertragsdauerMonate} Monate` } : {}),
           ...(Object.keys(paketPreise).length ? { paketPreise } : {}),

@@ -4,15 +4,27 @@
    Aufruf: npx vitest run pruefungen/intelligence-batch-nachtlauf.test.js
    ========================================================================== */
 import { describe, it, expect, vi } from "vitest";
+import { mkdtempSync, rmSync, readdirSync as readdirSyncFs } from "node:fs";
 import { readFileSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { erzeugeBatchNachtlauf, NACHTLAUF_GRENZEN } from "../server/lib/intelligence/funktionen/batch-nachtlauf.mjs";
+import {
+  erzeugeBatchNachtlauf,
+  erzeugeNachtlaufSpeicher,
+  nachtlaufBetriebKey,
+  NACHTLAUF_GRENZEN,
+  NACHTLAUF_SPEICHER_MAX_TTL_MS,
+  NACHTLAUF_SPEICHER_PRAEFIX,
+} from "../server/lib/intelligence/funktionen/batch-nachtlauf.mjs";
 import { leitstandFaktenquelle } from "../server/lib/intelligence/funktionen/leitstand-fakten.mjs";
 import { erzeugeBatchLauf } from "../server/lib/intelligence/funktionen/batch-lauf.mjs";
 import { erzeugeGateway } from "../server/lib/intelligence/gateway/gateway.mjs";
 import { erzeugeAttrappe } from "../server/lib/intelligence/gateway/attrappe.mjs";
+import { erzeugeLiveAnbieter } from "../server/lib/intelligence/gateway/anbieter-live.mjs";
 import { erzeugeAudit } from "../server/lib/intelligence/gateway/audit.mjs";
+import { sperrlisteBilden } from "../server/lib/intelligence/leckpruefung.mjs";
+import { TARIFE_2027 } from "../server/lib/intelligence/credits-vorgaben.mjs";
 import { VERSIONEN, schluesselbundTest, registryTest, KOSTEN_TEST, testLimits } from "./intelligence-gateway-fixture.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -285,5 +297,211 @@ describe("Nicht verdrahtet", () => {
   it("kein process.env, kein Netz, keine Datei im Nachtlauf", () => {
     const q = readFileSync(path.join(WURZEL, "server/lib/intelligence/funktionen/batch-nachtlauf.mjs"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     expect(q).not.toMatch(/process\.|\bfetch\s*\(|node:(fs|https?|net|child_process)|\bimport\s*\(|setInterval|setTimeout/);
+  });
+});
+
+describe("Persistenter Store (ablage.mjs / getStore(\"centric-ki-lauf\"))", () => {
+  const mitTempAblage = async (fn) => {
+    const wurzel = mkdtempSync(path.join(tmpdir(), "centric-nachtlauf-"));
+    const vorherDaten = process.env.CENTRIC_DATEN;
+    const vorherAblage = process.env.CENTRIC_ABLAGE;
+    process.env.CENTRIC_DATEN = wurzel;
+    process.env.CENTRIC_ABLAGE = "dateien";
+    try {
+      const { getStore } = await import("../server/lib/ablage.mjs");
+      const store = getStore({ name: "centric-ki-lauf", consistency: "strong" });
+      await fn({ store, wurzel });
+    } finally {
+      if (vorherDaten === undefined) delete process.env.CENTRIC_DATEN; else process.env.CENTRIC_DATEN = vorherDaten;
+      if (vorherAblage === undefined) delete process.env.CENTRIC_ABLAGE; else process.env.CENTRIC_ABLAGE = vorherAblage;
+      rmSync(wurzel, { recursive: true, force: true });
+    }
+  };
+  const alleDateienText = (dir) => {
+    const aus = [];
+    for (const e of readdirSyncFs(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) aus.push(...alleDateienText(p));
+      else aus.push(e.name + "\n" + readFileSync(p, "utf8"));
+    }
+    return aus.join("\n");
+  };
+
+  it("Konfiguration: fehlende Store-Methoden, ungültige TTL oder gemischte Optionen werfen", () => {
+    const t = bauen();
+    expect(() => erzeugeNachtlaufSpeicher({})).toThrow();
+    expect(() => erzeugeNachtlaufSpeicher({ store: { get() {}, setJSON() {}, delete() {} } })).toThrow();
+    const okStore = { get: async () => null, setJSON: async () => {}, delete: async () => {}, list: async () => ({ blobs: [] }) };
+    const okSperr = () => ({ namen: [], betriebsnamen: [], raum: [] });
+    expect(() => erzeugeNachtlaufSpeicher({ store: okStore })).toThrow(/Sperrliste/);
+    expect(() => erzeugeNachtlaufSpeicher({ store: okStore, ttlMs: 0, sperrlisteFuer: okSperr })).toThrow();
+    expect(() => erzeugeNachtlaufSpeicher({ store: okStore, ttlMs: NACHTLAUF_SPEICHER_MAX_TTL_MS + 1, sperrlisteFuer: okSperr })).toThrow();
+    expect(() => erzeugeNachtlaufSpeicher({ store: okStore, jetzt: "nie", sperrlisteFuer: okSperr })).toThrow();
+    expect(() => erzeugeNachtlaufSpeicher({ store: okStore, sperrlisteFuer: 123 })).toThrow();
+    expect(() => erzeugeBatchNachtlauf({ batch: t.batch, store: okStore, hauptbuch: t.hauptbuch, sperrlisteFuer: okSperr })).toThrow();
+    expect(() => erzeugeBatchNachtlauf({ batch: t.batch, store: okStore, ablage: t.ablage, sperrlisteFuer: okSperr })).toThrow();
+  });
+
+  it("Rundweg über echte Dateiablage: Neustart-Idempotenz, Mandantentrennung, kein Klartext-PII auf Platte, Löschen & Aufräumen", async () => {
+    await mitTempAblage(async ({ store, wurzel }) => {
+      const betriebe = [
+        eintragBetrieb("m1", steuerung(), "raum-a"),
+        eintragBetrieb("m1", steuerung(), "raum-b"),
+      ];
+      const uhr = { t: Date.UTC(2026, 10, 16, 3, 0, 0) };
+      const sperrlisteFuer = (einheit) => {
+        const b = betriebe.find((x) => einheit.endsWith(`-${nachtlaufBetriebKey(x.bestand, x.betrieb)}`)) || betriebe[0];
+        return sperrlisteBilden(b.mandant, { raum: b.bestand });
+      };
+      const bauLauf = (bListe = betriebe) => {
+        const t = bauen({ betriebe: bListe });
+        const speicher = erzeugeNachtlaufSpeicher({ store, jetzt: () => uhr.t, sperrlisteFuer });
+        const nacht = erzeugeBatchNachtlauf({ batch: t.batch, store, jetzt: () => uhr.t, schalter: AN, prozessSchalter: "an", sperrlisteFuer });
+        return { t, speicher, nacht };
+      };
+
+      const l1 = bauLauf();
+      const r1 = await l1.nacht.laufen({ heute: HEUTE, betriebe: () => betriebe });
+      expect(r1).toMatchObject({ eingeplant: 6, fertig: 6, offen: 0, aufgegeben: 0, abbruch: null });
+      expect(l1.t.anbieter.aufrufe).toHaveLength(6);
+
+      /* Neustart mit frischem Batch und frischem Speicher auf derselben Dateiablage: nichts doppelt. */
+      const l2 = bauLauf();
+      const r2 = await l2.nacht.laufen({ heute: HEUTE, betriebe: () => betriebe });
+      expect(r2).toMatchObject({ eingeplant: 0, uebersprungen: 6, fertig: 0, offen: 0, abbruch: null });
+      expect(l2.t.anbieter.aufrufe).toHaveLength(0);
+
+      /* Mandantentrennung: raum-a und raum-b sehen nur ihre eigenen Ergebnisse; Querlesen liefert null. */
+      const ergA = await l2.speicher.listen({ bestand: "raum-a", betrieb: 0 });
+      const ergB = await l2.speicher.listen({ bestand: "raum-b", betrieb: 0 });
+      const ergC = await l2.speicher.listen({ bestand: "raum-a", betrieb: 1 });
+      expect(ergA).toHaveLength(3);
+      expect(ergB).toHaveLength(3);
+      expect(ergC).toHaveLength(0);
+      expect(new Set(ergA.map((e) => e.einheit)).intersection(new Set(ergB.map((e) => e.einheit))).size).toBe(0);
+      expect(await l2.speicher.lesen({ bestand: "raum-a", betrieb: 0, einheit: ergA[0].einheit })).toMatchObject({ einheit: ergA[0].einheit });
+      expect(await l2.speicher.lesen({ bestand: "raum-b", betrieb: 0, einheit: ergA[0].einheit })).toBeNull();
+      expect(await l2.speicher.lesen({ bestand: "raum-a", betrieb: 1, einheit: ergA[0].einheit })).toBeNull();
+
+      /* Kein Personenbezug und keine Klartext-Raum-/Betriebskennung in Dateinamen oder JSON-Inhalten. */
+      const platte = alleDateienText(wurzel);
+      for (const verboten of ["Vorname", "Nachname", "Haus m1", "Station Linde", "raum-a", "raum-b"]) {
+        expect(platte, verboten).not.toContain(verboten);
+      }
+
+      /* Löschen eines Betriebs lässt den anderen unberührt. */
+      const del = await l2.speicher.betriebLoeschen({ bestand: "raum-a", betrieb: 0 });
+      expect(del).toMatchObject({ geloescht: 6, fehler: [] });
+      expect(await l2.speicher.listen({ bestand: "raum-a", betrieb: 0 })).toHaveLength(0);
+      expect(await l2.speicher.listen({ bestand: "raum-b", betrieb: 0 })).toHaveLength(3);
+
+      /* Aufräumen entfernt abgelaufene und beschädigte Einträge, nicht aber aktive. */
+      expect(await l2.speicher.aufraeumen()).toEqual({ geprueft: 6, faellig: 0, geloescht: 0, fehler: 0 });
+      await store.setJSON(`${NACHTLAUF_SPEICHER_PRAEFIX}erg:kaputt:x`, { kaputt: true });
+      expect(await l2.speicher.aufraeumen()).toEqual({ geprueft: 7, faellig: 1, geloescht: 1, fehler: 0 });
+      uhr.t += NACHTLAUF_SPEICHER_MAX_TTL_MS + 1;
+      expect(await l2.speicher.aufraeumen()).toEqual({ geprueft: 6, faellig: 6, geloescht: 6, fehler: 0 });
+    });
+  });
+
+  it("Absturz nach Teilausführung: persistentes Hauptbuch führt nur offene Einheiten nach", async () => {
+    await mitTempAblage(async ({ store }) => {
+      const okSperr = () => sperrlisteBilden(betrieb("m1"), { raum: "raum-a" });
+      const t1 = bauen({ skript: (nr) => { if (nr === 2) throw new Error("Absturz"); return { text: "Aus den Fakten." }; } });
+      const nacht1 = erzeugeBatchNachtlauf({ batch: t1.batch, store, schalter: AN, prozessSchalter: "an", sperrlisteFuer: okSperr });
+      const r1 = await nacht1.laufen({ heute: HEUTE, betriebe: () => t1.betriebe });
+      expect(r1).toMatchObject({ fertig: 2, offen: 1 });
+
+      const t2 = bauen();
+      const nacht2 = erzeugeBatchNachtlauf({ batch: t2.batch, store, schalter: AN, prozessSchalter: "an", sperrlisteFuer: okSperr });
+      const r2 = await nacht2.laufen({ heute: HEUTE, betriebe: () => t2.betriebe });
+      expect(r2).toMatchObject({ uebersprungen: 2, eingeplant: 1, fertig: 1, offen: 0 });
+      expect(t2.anbieter.aufrufe).toHaveLength(1);
+    });
+  });
+
+  it("Negativtests: beschädigtes Hauptbuch, PII-Felder, ungültige Kennzeichnung, Sperrlisten-Leck und Lesefehler beim Aufräumen", async () => {
+    await mitTempAblage(async ({ store }) => {
+      const key = nachtlaufBetriebKey("raum-a", 0);
+      const einheit = `n${HEUTE}-F4-${key}`;
+      const mandant = betrieb("m1");
+      const sperrliste = sperrlisteBilden(mandant, { raum: "raum-a" });
+      const sp = erzeugeNachtlaufSpeicher({ store, sperrlisteFuer: () => sperrliste });
+
+      /* Zusätzliche Felder / PII in Hauptbuch und Ablage werden strikt abgewiesen. */
+      await expect(sp.hauptbuch.schreiben(einheit, { status: "fertig", versuche: 1, vorname: "Anna" })).rejects.toThrow();
+      await expect(sp.hauptbuch.schreiben("ungueltig", { status: "fertig", versuche: 1 })).rejects.toThrow();
+      await expect(sp.hauptbuch.schreiben(`n2026-02-30-F4-${key}`, { status: "fertig", versuche: 1 })).rejects.toThrow();
+      await expect(sp.ablage.speichern(einheit, { funktion: "F11", antwort: { text: "ok" }, kennzeichnung: { kiGestuetzt: true, entwurf: true } })).rejects.toThrow();
+      await expect(sp.ablage.speichern(einheit, { funktion: "F4", antwort: { text: "ok", vorname: "Anna" }, kennzeichnung: { kiGestuetzt: true, entwurf: true } })).rejects.toThrow();
+      await expect(sp.ablage.speichern(einheit, { funktion: "F4", antwort: { text: "ok" }, kennzeichnung: { kiGestuetzt: false, entwurf: true } })).rejects.toThrow();
+      await expect(sp.ablage.speichern(einheit, { funktion: "F4", antwort: { text: "ok" }, kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: true } })).rejects.toThrow();
+      await expect(sp.ablage.speichern(einheit, { funktion: "F4", antwort: { text: "Bericht für Haus m1" }, kennzeichnung: { kiGestuetzt: true, entwurf: true } })).rejects.toThrow();
+      expect(await sp.listen({ bestand: "raum-a", betrieb: 0 })).toHaveLength(0);
+
+      /* Beschädigtes Hauptbuch wirft: der Nachtlauf setzt versuche nicht zurück und ruft kein Gateway. */
+      await store.setJSON(`${NACHTLAUF_SPEICHER_PRAEFIX}hb:${key}:${einheit}`, { v: 1, manipuliert: true });
+      const t = bauen();
+      const nacht = erzeugeBatchNachtlauf({ batch: t.batch, store, schalter: AN, prozessSchalter: "an", funktionen: ["F4"], sperrlisteFuer: () => sperrliste });
+      const r = await nacht.laufen({ heute: HEUTE, betriebe: () => t.betriebe });
+      expect(r).toMatchObject({ eingeplant: 0, fertig: 0, offen: 1 });
+      expect(t.gateway.ausfuehren).not.toHaveBeenCalled();
+
+      /* E/A-Fehler beim Lesen im Löschlauf zählt als Fehler und löscht nichts. */
+      const del = vi.fn(async () => {});
+      const fehlerSp = erzeugeNachtlaufSpeicher({
+        store: {
+          get: async () => { throw new Error("io"); },
+          setJSON: async () => {},
+          delete: del,
+          list: async ({ prefix }) => ({ blobs: prefix.includes(":hb:") ? [{ key: `${prefix}${key}:${einheit}` }] : [] }),
+        },
+        sperrlisteFuer: () => sperrliste,
+      });
+      expect(await fehlerSp.aufraeumen()).toEqual({ geprueft: 1, faellig: 0, geloescht: 0, fehler: 1 });
+      expect(del).not.toHaveBeenCalled();
+    });
+  });
+
+  it("Fail-closed ohne BE-02 (Live-Gate geschlossen & TARIFE_2027 budgetMikroEuro === null): 0 Transportaufrufe, 0 fertig", async () => {
+    await mitTempAblage(async ({ store }) => {
+      const transport = vi.fn(async () => ({ status: 200, daten: { ausgabe: { text: "darf nicht" } } }));
+      const live = erzeugeLiveAnbieter({
+        env: {},
+        konfig: { freigabe: false, monatsbudget: 0, avv: { status: "beantragt", datum: "2026-01-01" } },
+        transport,
+      });
+      const limits = testLimits({
+        tarifFuer: () => null,
+        grenzenFuer: () => ({ credits: TARIFE_2027.assist.credits, budgetMikroEuro: TARIFE_2027.assist.budgetMikroEuro }),
+        gesamtTagesCredits: 1000,
+        gesamtHartTagesCredits: 2000,
+      });
+      const betriebe = [eintragBetrieb("m1")];
+      const gw = erzeugeGateway({
+        ...KOSTEN_TEST,
+        anbieter: live,
+        ladeBestand: () => ({ version: 9, mandanten: betriebe.map((b) => b.mandant) }),
+        schluesselbund: schluesselbundTest(),
+        registry: registryTest(),
+        versionen: VERSIONEN,
+        limits,
+        audit: erzeugeAudit({ senke: () => {} }),
+        schalter: AN,
+        betriebAktiv: () => true,
+        funktionenFreigegeben: ALLE,
+        faktenquelle: leitstandFaktenquelle(() => HEUTE),
+        zeiten: { stufeMs: 5000, deadlineMs: 20000, maxWiederholungen: 0, minRestMs: 0 },
+        schlafen: () => Promise.resolve(),
+      });
+      const batch = erzeugeBatchLauf({ gateway: gw, limits, schalter: AN, funktionenFreigegeben: ALLE, kostenMaxJeStufe: () => 0 });
+      const okSperr = () => sperrlisteBilden(betrieb("m1"), { raum: "raum-a" });
+      const nacht = erzeugeBatchNachtlauf({ batch, store, schalter: AN, prozessSchalter: "an", sperrlisteFuer: okSperr });
+      const r = await nacht.laufen({ heute: HEUTE, betriebe: () => betriebe });
+      expect(r.fertig).toBe(0);
+      expect(transport).not.toHaveBeenCalled();
+      const sp = erzeugeNachtlaufSpeicher({ store, sperrlisteFuer: okSperr });
+      expect(await sp.listen({ bestand: "raum-a", betrieb: 0 })).toHaveLength(0);
+    });
   });
 });

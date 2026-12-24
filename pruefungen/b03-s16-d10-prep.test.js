@@ -292,8 +292,8 @@ describe("B-03 / M22-NEW-D10: Priority-Support fail-closed & Bestandsschutz", ()
   });
 });
 
-describe("B-03 / M22-NEW-S16: 43 Override-Felder & Konsole-Vollständigkeit", () => {
-  it("deckt alle 43 KUNDEN_OVERRIDE_FELDER in KaufmaennischKonsole ab (inkl. rabattGueltigBis)", () => {
+describe("B-03 / M22-NEW-S16: 47 Override-Felder & Konsole-Vollständigkeit", () => {
+  it("deckt alle 47 KUNDEN_OVERRIDE_FELDER in KaufmaennischKonsole ab (inkl. EX-01/EX-02)", () => {
     const src = readFileSync(path.join(WURZEL, "src/komponenten/kaufmaennisch-konsole.jsx"), "utf8");
     const leerMatch = src.match(/const LEER_OV = Object\.freeze\(\{([\s\S]*?)\}\);/);
     const bewahrtMatch = src.match(/const bewahrteFelder = \[([\s\S]*?)\];/);
@@ -304,7 +304,7 @@ describe("B-03 / M22-NEW-S16: 43 Override-Felder & Konsole-Vollständigkeit", ()
     const bewahrtKeys = [...bewahrtMatch[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
     const abgedeckt = new Set([...leerKeys, ...bewahrtKeys]);
 
-    expect(KUNDEN_OVERRIDE_FELDER).toHaveLength(43);
+    expect(KUNDEN_OVERRIDE_FELDER).toHaveLength(47);
     expect(abgedeckt.size).toBe(KUNDEN_OVERRIDE_FELDER.length);
     for (const feld of KUNDEN_OVERRIDE_FELDER) {
       expect(abgedeckt.has(feld), `Feld fehlt in KaufmaennischKonsole: ${feld}`).toBe(true);
@@ -319,14 +319,14 @@ describe("B-03 / M22-NEW-S16: 43 Override-Felder & Konsole-Vollständigkeit", ()
     expect(src).not.toContain("pilot: { ...(prev.rabatte?.pilot || {})");
   });
 
-  it("rendert Support-Gate, 43-Felder-Badge, rabattGueltigBis, Entwurfs-Parameter & dynamischen Jahresrabatt", () => {
+  it("rendert Support-Gate, 47-Felder-Badge, rabattGueltigBis, Entwurfs-Parameter & dynamischen Jahresrabatt", () => {
     const htmlSupport = renderToStaticMarkup(h(KaufmaennischKonsole, { initialBereich: "supportpakete" }));
     expect(htmlSupport).toContain("Gate geschlossen");
     expect(htmlSupport).toContain("aktiv: false, buchung_aktiv: false");
 
     const htmlVertr = renderToStaticMarkup(h(KaufmaennischKonsole, { initialBereich: "vertraege" }));
-    expect(htmlVertr).toContain("43 Validierte Felder (§ 25)");
-    expect(htmlVertr).not.toContain("42 Validierte Felder");
+    expect(htmlVertr).toContain("47 Validierte Felder (§ 25)");
+    expect(htmlVertr).not.toContain("43 Validierte Felder");
     expect(htmlVertr).toContain("Rabatt gültig bis");
     expect(htmlVertr).not.toMatch(/<option[^>]*value="priority"/i);
 

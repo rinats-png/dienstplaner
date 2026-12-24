@@ -83,6 +83,31 @@ export function preisQuelleFuerMandant(mandant, monat) {
 }
 
 /**
+ * Baut die Positionsliste einer neuen Test-/Zahlungsstatus-Rechnung anhand von
+ * `preisQuelleFuerMandant` (ohne bestehende Preis-, Tarif- oder Klinik/Pflege-Logik zu ändern).
+ * @param {{ mandant?: any, monat?: string, tarif?: string, paketId?: string }} [eingabe]
+ */
+export function testrechnungPositionenBauen({ mandant = null, monat = undefined, tarif = undefined, paketId = "ohne" } = {}) {
+  const quelle = preisQuelleFuerMandant(mandant, monat);
+  const v = quelle.version;
+  const t = (typeof tarif === "string" && tarifVon(v, tarif)) || quelle.tarif || tarifVon(v, "pro") || v.tarife[0];
+  const positionen = [
+    { text: `Grundtarif (${t.name})`, art: "grundtarif", menge: "1", betragEuro: t.grund },
+  ];
+  if (paketId === "klinik") {
+    positionen.push({ text: "Branchenpaket Klinik", art: "paket", paketId: "klinik", menge: "1", betragEuro: v.pakete.klinik });
+    positionen.push({ text: "Branchenpaket Pflege (enthalten in Klinik)", art: "paket", paketId: "pflege", menge: "1", inklusiv: true, betragEuro: 0 });
+  } else if (paketId && paketId !== "ohne") {
+    positionen.push({ text: `Branchenpaket ${paketId}`, art: "paket", paketId, menge: "1", betragEuro: v.pakete[paketId] || 0 });
+  }
+  return {
+    preisversion: quelle.versionId,
+    eigenerDatenraumOhneVersion: !!(mandant && mandant.eigenerDatenraum === true && !mandant.preisversion),
+    positionen,
+  };
+}
+
+/**
  * Parst deutsche Euro-Strings (z. B. `"79,00 €"`, `"1.234,50\u00a0€"`, `"−10,00 €"`) oder Zahlen.
  * @param {unknown} roh
  * @returns {number | null}

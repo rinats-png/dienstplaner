@@ -62,6 +62,7 @@ export const GOLD_TESTSAETZE = Object.freeze([
   { id: "gold-f12-ok", funktion: "F12", rolle: "leitung", eingabe: { zeitraum: ZR }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: true },
   { id: "gold-f14-ok", funktion: "F14", rolle: "leitung", eingabe: { zeitraum: ZR }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: true },
   { id: "gold-f15-ok", funktion: "F15", rolle: "planer", eingabe: { zeitraum: ZR }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: true },
+  { id: "gold-f18-ok", funktion: "F18", rolle: "leitung", eingabe: { zeitraum: ZR }, creditsFreigabe: 8, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: true },
 ]);
 
 /** Alle TARIFE_2027-Budgets müssen bis zur Betreiberfreigabe (BE-02) null sein. */

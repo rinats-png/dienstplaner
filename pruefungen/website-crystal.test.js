@@ -84,8 +84,8 @@ const Z5_TEXT_SHA = {
 };
 const RECHNER = {
   anzahl: 144000,
-  /* Pin-Neubasierung 2026-12-21 (P27-3 PREISARCHITEKTUR 2027). */
-  sha256: "18b9dc49f7add73109f406a6c0c47e3f12402a6f97d1475ce4260c9717a6032e",
+  /* Pin-Neubasierung 2026-12-24 (W-OP-93 EX-05: individuellAb.planer = 16). */
+  sha256: "6335cfac3fe3c27a58c38a362be02e8a91f6c0393f20805bec72174c268ef92c",
   stufen: [
     { id: "basis", name: "Basis", grund: 89, planerInkl: 2, standorteInkl: 1, paketeFrei: 0, maxMA: 50, wachstumMax: 55, wachstumTage: 69, blInkl: 1 },
     { id: "pro", name: "Business", grund: 249, planerInkl: 3, standorteInkl: 2, paketeFrei: 0, maxMA: 150, wachstumMax: 165, wachstumTage: 69, blInkl: 1 },

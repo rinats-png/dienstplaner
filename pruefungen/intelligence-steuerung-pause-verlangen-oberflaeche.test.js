@@ -175,4 +175,21 @@ describe("#716-C4: Die Karte zeigt die Sperre durch das System", () => {
       expect(aufrufe).toEqual([0]);
     }
   });
+  it("FB4-13: bei ganz unlesbarem kiSteuerung-Stand (kiSteuerungUnlesbar) sperrt die Karte das BR-Verlangen ebenfalls ohne Aufheben-Knopf", () => {
+    for (const e of [{ kiSteuerung: "kaputt" }, { kiSteuerung: [] }, { kiSteuerung: null }, "kaputt"]) {
+      const html = rendere("betriebsrat", e);
+      expect(html, JSON.stringify(e)).toContain(T.systemSperre);
+      expect(html, JSON.stringify(e)).toContain(T.pauseAktiv);
+      expect(html, JSON.stringify(e)).toContain(T.verlangenGesperrtHinweis);
+      expect(html, JSON.stringify(e)).toMatch(/<button[^>]*disabled=""[^>]*aria-describedby="ki-verlangen-sperre"[^>]*>Pausierung bei der Leitung verlangen<\/button>/);
+      const aufrufe = [];
+      const knopf = finde(KiSteuerung({ sitz: sitz("betriebsrat", e), akt: { ...AKT, verlangeKiPause: (nr) => aufrufe.push(nr) }, prozess: "an" }), T.verlangen);
+      expect(knopf.props.disabled).toBe(true);
+      knopf.props.onClick();
+      expect(aufrufe).toEqual([]);
+      const leitungHtml = rendere("leitung", e);
+      expect(leitungHtml, JSON.stringify(e)).toContain(T.systemSperre);
+      expect(leitungHtml, JSON.stringify(e)).not.toContain(T.pauseAufheben);
+    }
+  });
 });
