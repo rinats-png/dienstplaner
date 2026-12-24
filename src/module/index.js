@@ -44,6 +44,7 @@ import { TourenplanAnsicht } from "./TourenplanAnsicht.jsx";
 import { LagerwellenAnsicht } from "./LagerwellenAnsicht.jsx";
 import { RevierkontrolleAnsicht } from "./RevierkontrolleAnsicht.jsx";
 import { WechselschichtAnsicht } from "./WechselschichtAnsicht.jsx";
+import { tourenplanBefunde } from "../../server/lib/modul-tourenplan.mjs";
 import { sitzungsKopf } from "../speicher.js";
 import { modulStilEinhaengen } from "./stil.js";
 
@@ -59,18 +60,21 @@ export const EINHAENGEORTE = Object.freeze(["betrieb", "tag", "dienstart"]);
 const dienstzeiten = (m) => Object.fromEntries((Array.isArray(m && m.dienstarten) ? m.dienstarten : [])
   .filter((d) => d && d.id && d.start && d.ende).map((d) => [d.id, { start: d.start, ende: d.ende }]));
 
-async function reviereSpeichern(reviere, tag) {
+async function modulJsonSpeichern(pfad, koerper, fehlertext, k) {
   if (typeof fetch !== "function") {
     throw new Error("Speicherweg ist derzeit nicht verfügbar.");
   }
-  const res = await fetch("/api/revierkontrolle", {
+  const res = await fetch(pfad, {
     method: "POST",
     headers: sitzungsKopf(),
-    body: JSON.stringify({ reviere, tag }),
+    body: JSON.stringify(koerper),
   });
   const daten = await res.json().catch(() => null);
   if (!res.ok) {
-    throw new Error((daten && typeof daten.fehler === "string" && daten.fehler) || "Das Revier konnte nicht gespeichert werden.");
+    throw new Error((daten && typeof daten.fehler === "string" && daten.fehler) || fehlertext);
+  }
+  if (k && k.akt && typeof k.akt.modulStandNachladen === "function") {
+    await k.akt.modulStandNachladen(null).catch(() => {});
   }
   return daten;
 }
@@ -132,40 +136,67 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
         h(KontiErgaenzung, { k, dienstarten: dienstzeiten(k.m) }));
     } },
   { modul: "tourenplan", ort: "tag", titel: "Tourenplan (Ambulante Pflege)",
-    ansicht: (k) => h(TourenplanAnsicht, {
-      tag: k.datum,
-      touren: Array.isArray(k.m && k.m.touren) ? k.m.touren : [],
-      tourenPlan: (k.m && k.m.tourenPlan && typeof k.m.tourenPlan === "object") ? k.m.tourenPlan : {},
-      schreibrecht: {
-        touren: typeof k.darf === "function" && k.darf("org.edit"),
-        tourenPlan: typeof k.darf === "function" && (k.darf("org.edit") || k.darf("plan.edit.all")),
-      },
-    }) },
+    ansicht: (k) => {
+      const offen = !modulNurLesen(k.m, "tourenplan");
+      const darfOrgEdit = offen && typeof k.darf === "function" && k.darf("org.edit");
+      const darfPlanEdit = offen && typeof k.darf === "function" && (darfOrgEdit || k.darf("plan.edit.all"));
+      return h(TourenplanAnsicht, {
+        tag: k.datum,
+        touren: Array.isArray(k.m && k.m.touren) ? k.m.touren : [],
+        tourenPlan: (k.m && k.m.tourenPlan && typeof k.m.tourenPlan === "object") ? k.m.tourenPlan : {},
+        befunde: tourenplanBefunde(k.m, k.datum, { module: BRANCHENMODULE }),
+        schreibrecht: { touren: darfOrgEdit, tourenPlan: darfPlanEdit },
+        onSpeichernTouren: darfOrgEdit
+          ? (neuTouren) => modulJsonSpeichern("/api/tourenplan", { touren: neuTouren, tag: k.datum }, "Die Tour konnte nicht gespeichert werden.", k)
+          : undefined,
+        onSpeichernPlan: darfPlanEdit
+          ? (neuPlan) => modulJsonSpeichern("/api/tourenplan", { tourenPlan: neuPlan, tag: k.datum }, "Die Einteilung konnte nicht gespeichert werden.", k)
+          : undefined,
+      });
+    } },
   { modul: "lagerwellen", ort: "tag", titel: "Lager- und Verladewellen",
-    ansicht: (k) => h(LagerwellenAnsicht, {
-      m: k.m,
-      tag: k.datum,
-      darfBereiche: typeof k.darf === "function" && k.darf("org.edit"),
-      darfPlan: typeof k.darf === "function" && (k.darf("org.edit") || k.darf("plan.edit.all")),
-    }) },
+    ansicht: (k) => {
+      const offen = !modulNurLesen(k.m, "lagerwellen");
+      const darfOrgEdit = offen && typeof k.darf === "function" && k.darf("org.edit");
+      const darfPlanEdit = offen && typeof k.darf === "function" && (darfOrgEdit || k.darf("plan.edit.all"));
+      return h(LagerwellenAnsicht, {
+        m: k.m,
+        tag: k.datum,
+        darfBereiche: darfOrgEdit,
+        darfPlan: darfPlanEdit,
+        onSpeichern: (darfOrgEdit || darfPlanEdit)
+          ? (delta) => modulJsonSpeichern("/api/lagerwellen", { tag: k.datum, ...delta }, "Lagerwellen konnten nicht gespeichert werden.", k)
+          : undefined,
+      });
+    } },
   { modul: "revierkontrolle", ort: "tag", titel: "Revierkontrolle & Werkschutz",
     ansicht: (k) => {
-      const darfOrgEdit = typeof k.darf === "function" && k.darf("org.edit");
+      const offen = !modulNurLesen(k.m, "revierkontrolle");
+      const darfOrgEdit = offen && typeof k.darf === "function" && k.darf("org.edit");
       return h(RevierkontrolleAnsicht, {
         m: k.m,
         datum: k.datum,
         module: BRANCHENMODULE,
         kannSchreiben: darfOrgEdit,
-        aufSpeichern: darfOrgEdit ? (reviere) => reviereSpeichern(reviere, k.datum) : null,
-        zugriff: typeof k.darf === "function" && (darfOrgEdit || k.darf("plan.edit.all")) ? "voll" : "eigen",
+        aufSpeichern: darfOrgEdit
+          ? (reviere) => modulJsonSpeichern("/api/revierkontrolle", { reviere, tag: k.datum }, "Das Revier konnte nicht gespeichert werden.", k)
+          : null,
+        zugriff: typeof k.darf === "function" && (k.darf("org.edit") || k.darf("plan.edit.all")) ? "voll" : "eigen",
       });
     } },
   { modul: "wechselschicht", ort: "tag", titel: "Komplexe Wechselschichtmodelle",
-    ansicht: (k) => h(WechselschichtAnsicht, {
-      m: k.m,
-      tag: k.datum,
-      kannSchreiben: typeof k.darf === "function" && (k.darf("org.edit") || k.darf("plan.edit.all")),
-    }) },
+    ansicht: (k) => {
+      const offen = !modulNurLesen(k.m, "wechselschicht");
+      const kannSchreiben = offen && typeof k.darf === "function" && (k.darf("org.edit") || k.darf("plan.edit.all"));
+      return h(WechselschichtAnsicht, {
+        m: k.m,
+        tag: k.datum,
+        kannSchreiben,
+        onSpeichern: kannSchreiben
+          ? (daten) => modulJsonSpeichern("/api/wechselschicht", { ...daten, tag: k.datum }, "Die Wechselgruppe konnte nicht gespeichert werden.", k)
+          : undefined,
+      });
+    } },
 ]);
 
 /**

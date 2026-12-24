@@ -136,4 +136,23 @@ describe("A5 Nachtrag: Protokoll und Herkunft", () => {
       expect(a.herkunft).toMatch(/Stempeluhr/);
     }
   });
+
+  it("Art. 15: tourenPlan, wellenPlan, revierPlan, wechselPlan liefern nur eigene Einträge", () => {
+    const m = {
+      ...betrieb(),
+      tourenPlan: { [`${ICH}|2027-01-10`]: "t1", [`${DRITT}|2027-01-10`]: "tour-fremd" },
+      wellenPlan: { [`${ICH}|2027-01-11`]: { bereich: "b1", welle: "w1" }, [`${DRITT}|2027-01-11`]: { bereich: "b2", welle: "welle-fremd" } },
+      revierPlan: { [`${ICH}|2027-01-12`]: "r1", [`${DRITT}|2027-01-12`]: "revier-fremd" },
+      wechselPlan: { [`${ICH}|2027-01-13`]: { gruppe: "g1", phase: 0 }, [`${DRITT}|2027-01-13`]: { gruppe: "gruppe-fremd", phase: 1 } },
+    };
+    const a = auskunftBauen(m, m.personen[0], { raum: "r1", erstellt: "2027-02-01T10:00:00Z", umfang: "selbst", eigeneSicht: m });
+    expect(a.tourenzuordnungen).toEqual([{ datum: "2027-01-10", tour: "t1" }]);
+    expect(a.wellenzuordnungen).toEqual([{ datum: "2027-01-11", welle: { bereich: "b1", welle: "w1" } }]);
+    expect(a.revierzuordnungen).toEqual([{ datum: "2027-01-12", revier: "r1" }]);
+    expect(a.wechselzuordnungen).toEqual([{ datum: "2027-01-13", wechselgruppe: { gruppe: "g1", phase: 0 } }]);
+    const json = JSON.stringify(a);
+    for (const fremd of ["tour-fremd", "welle-fremd", "revier-fremd", "gruppe-fremd"]) {
+      expect(json, fremd).not.toContain(fremd);
+    }
+  });
 });

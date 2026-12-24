@@ -22,6 +22,7 @@ import { describe, it, expect } from "vitest";
 import {
   WINANSI,
   pdfText,
+  personenAus,
   rechnungPDF,
   rechnungHTML,
   baueRechnung,
@@ -627,5 +628,38 @@ describe("W45-PARITAET-CLEANUP: Deduplizierung über (mandantId, monat) bei Altf
 
     a.akt.rechnungStellen(mA.id);
     expect(a.stand().rechnungen).toHaveLength(1);
+  });
+});
+
+describe("SI-P13: pdfText Steuerzeichen-Härtung & personenAus RegExp-Schutz", () => {
+  it("pdfText entfernt Steuerzeichen, ersetzt Umbrüche/Tab/NBSP, maskiert Klammern/Backslash und hält WinAnsi", () => {
+    const out = pdfText("A\r\nB\tC\x00D\x7fE\u202fF(G)\\H€−äöü");
+    expect(out).not.toMatch(/[\r\n\t\x00\x7f]/);
+    expect(out).toBe("A  B CDE\u00a0F\\(G\\)\\\\H\x80-äöü");
+    expect(pdfText(null)).toBe("");
+    expect(pdfText(undefined)).toBe("");
+  });
+
+  it("rechnungPDF injiziert keine rohen Steuerzeichen oder Operatorzeilen über Empfängername", () => {
+    const m = mandantBasis({ id: "mandant-inj-0001", name: "Test\r\n) Tj BT /F1 99 Tf (INJECT" });
+    const rg = baueRechnung({ mandanten: [m], einstellungen: { betreiber } }, m, "2026-11", "2026-11-15");
+    const bytes = rechnungPDF(rg);
+    const raw = Buffer.from(bytes).toString("latin1");
+    expect(raw).not.toContain("\r\n) Tj BT /F1 99 Tf (INJECT");
+    expect(raw).toContain("BT /F1 99 Tf \\(INJECT");
+  });
+
+  it("personenAus verarbeitet RegExp-Metazeichen in Namen ohne SyntaxError oder ReDoS", () => {
+    const m = {
+      personen: [
+        { id: "p1", vorname: "Anna", nachname: "Müller (Aushilfe)" },
+        { id: "p2", vorname: "A[1]+*", nachname: "Test" },
+        { id: "p3", vorname: "Ben", nachname: "(a+)+$" },
+      ],
+    };
+    expect(() => personenAus(m, "Bitte Müller (Aushilfe) prüfen")).not.toThrow();
+    expect(personenAus(m, "Bitte Müller (Aushilfe) prüfen").map((p) => p.id)).toEqual(["p1"]);
+    expect(personenAus(m, "Einsatz A[1]+* heute").map((p) => p.id)).toEqual(["p2"]);
+    expect(personenAus(m, "aaaaaaaaaaaaaaaaaaaaaaaaaaaa!").map((p) => p.id)).toEqual([]);
   });
 });

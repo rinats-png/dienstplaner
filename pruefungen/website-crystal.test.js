@@ -72,10 +72,11 @@ const bauprobe = MODUS === "lauf" ? it
    Pin-Neubasierung 2026-12-24 (W-WEB-03): Footer-Link „Datenschutzeinstellungen“ & präzisierte Trackingfreiheit
    (App vs. Website) auf allen Seiten; datenschutz.html (§ 3, § 8) und sicherheit.html (EU-Karte, Tracking-FAQ) angepasst.
    Pin-Nachzug 2026-12-24 (Bundle-T): datenschutz.html (§ 5 Testzugang an reale Laufzeitschalter angeglichen),
-   branchen.html (ambulante_pflege: Tourenplanung technisch im Pilotbetrieb; noch nicht regulär buchbar). */
+   branchen.html (ambulante_pflege: Tourenplanung technisch im Pilotbetrieb; noch nicht regulär buchbar).
+   Pin-Nachzug 2026-12-24 (Bundle-V): datenschutz.html (§ 2 Caddy-Vorlage/Hosting-Protokolle, § 6 reale Speicher-Schlüssel). */
 const Z5_TEXT_SHA = {
   "impressum.html": "c0d3e079dfe009fc7edcf60fd747f527df9a42baa9501e839ec4ef07d0b3f7cf",
-  "datenschutz.html": "437351cda3ac5a6a9cdcc52ea5579e9957b618e9d475c1c1d75c57559735fdbb",
+  "datenschutz.html": "81acf4e418abaf0edd183fdb3a35a1312c75a911a327761219509fa959a12f0f",
   "agb.html": "9fe65d87855e57ad53655e4a98b0568e1032339ba8fd1b2f4e49b7228cf5a5d6",
   "barrierefreiheit.html": "9f241ae7dfa673067ae4ba49b46ccbf04d579549136a26b9ad7c1c918c788ae6",
   "kontakt.html": "2be1e51c17d5f7c196cd87fe820b1396746ee2a2f74f9f987ca0683a507ef65d",
@@ -109,10 +110,11 @@ const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrier
    Pin-Neubasierung 2026-12-22 (W3-Sync): datenschutz.html und agb.html.
    Pin-Nachzug 2026-12-23 (W-OP-19): barrierefreiheit.html Crystal-1.5-Text (Soft Apricot / Midnight Amber).
    Pin-Neubasierung 2026-12-24 (W-WEB-03): Footer-Link „Datenschutzeinstellungen“ & datenschutz.html (§ 3, § 8).
-   Pin-Nachzug 2026-12-24 (Bundle-T): datenschutz.html (§ 5 Testzugang an reale Laufzeitschalter angeglichen). */
+   Pin-Nachzug 2026-12-24 (Bundle-T): datenschutz.html (§ 5 Testzugang an reale Laufzeitschalter angeglichen).
+   Pin-Nachzug 2026-12-24 (Bundle-V): datenschutz.html (§ 2 Caddy-Vorlage/Hosting-Protokolle, § 6 reale Speicher-Schlüssel). */
 const RECHTS_TEXT_SHA_OHNE_BANNER = {
   "impressum.html": "e764f3450a6cdbca618acee29455ccc77462df89a5da0543139e9c4a03ff9294",
-  "datenschutz.html": "d8a51393b356b6cbba44b4b008c0fa581a2bfbf263ddfe1b27f7f5ed3e03016c",
+  "datenschutz.html": "a8fa34a80cd2da4b0af97599620f118ccc04c9118536adb2be79ad1c68e719d4",
   "agb.html": "6e95052101b85ce36e32bd6c745d4bf3541c4452d9b09c0ae362dcf1fc754338",
   "barrierefreiheit.html": "5184dd54bfd1f35ba5c00a1ffec8c9d9f1926d71d33ab038cdb6b1ed5f570043",
 };

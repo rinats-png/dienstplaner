@@ -20,6 +20,11 @@ export function aktionenBranchen(k) {
         }
         return erg;
       },
+      /* Nach eigenem Modul-Schreibweg (/api/tourenplan, /api/lagerwellen, /api/revierkontrolle, /api/wechselschicht):
+         gespeicherten Stand samt ETag nachladen, damit Oberfläche und nächstes Speichern synchron bleiben. */
+      modulStandNachladen: async (spiegeln = null) => {
+        if (typeof serverstandNachladen === "function") await serverstandNachladen(spiegeln);
+      },
       /* --- PPP-RL: therapeutisches Personal je Woche --- */
       setzeTherapie: (einheitId, woche, feld, wert) => mUpd((m) => {
         const k = `${einheitId}|${woche}`;
