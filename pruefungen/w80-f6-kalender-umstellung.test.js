@@ -96,9 +96,9 @@ afterEach(() => { env(AUS); vi.useRealTimers(); });
 afterAll(async () => { env(AUS); await rm(wurzel, { recursive: true, force: true }); });
 
 describe("Stichtag je Betrieb: Werteform", () => {
-  it("gültig nur <raum>/<betrieb>=JJJJ-MM-TT ab 2027-02-01; Widersprüche und Ungültiges zählen nicht", () => {
-    expect(SCH.KALENDER_UMSTELLUNG_FRUEHESTENS).toBe("2027-02-01");
-    env({ CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: "raum1/m1=2027-02-01, raum1/m2=2027-01-31 raum1/m3=2027-02-30 raum2/m1=2027-03-15 raum3/m1=2027-04-01 raum3/m1=2027-05-01 kaputt" });
+  it("gültig nur <raum>/<betrieb>=JJJJ-MM-TT ab 2026-12-25; Widersprüche und Ungültiges zählen nicht", () => {
+    expect(SCH.KALENDER_UMSTELLUNG_FRUEHESTENS).toBe("2026-12-25");
+    env({ CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: "raum1/m1=2027-02-01, raum1/m2=2026-12-24 raum1/m3=2027-02-30 raum2/m1=2027-03-15 raum3/m1=2027-04-01 raum3/m1=2027-05-01 kaputt" });
     const l = SCH.kalenderUmstellungBetriebe();
     expect([...l.eintraege.entries()]).toEqual([["raum1/m1", "2027-02-01"], ["raum2/m1", "2027-03-15"]]);
     expect(l.ungueltig).toBe(5);
@@ -119,10 +119,10 @@ describe("Stichtag je Betrieb: Werteform", () => {
   it("Nacharbeit (1): Warnungen für /einrichten/umgebung — ungültig, zu früh, widersprüchlich getrennt; sonst keine", async () => {
     env({ CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: "raum1/m1=2027-02-01" });
     expect(SCH.kalenderUmstellungWarnungen()).toEqual([]);
-    env({ CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: "raum1/m2=2027-01-31 raum1/m3=2027-02-30 kaputt raum3/m1=2027-04-01 raum3/m1=2027-05-01" });
+    env({ CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: "raum1/m2=2026-12-24 raum1/m3=2027-02-30 kaputt raum3/m1=2027-04-01 raum3/m1=2027-05-01" });
     const w = SCH.kalenderUmstellungWarnungen().join(" ");
     expect(w).toMatch(/2 Einträge in CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE ungültig/);
-    expect(w).toMatch(/1 Eintrag in CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE vor dem 2027-02-01/);
+    expect(w).toMatch(/1 Eintrag in CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE vor dem 2026-12-25/);
     expect(w).toMatch(/widersprüchlich.*raum3\/m1/);
     const l = SCH.kalenderUmstellungBetriebe();
     expect([l.ungueltig, l.zuFrueh, [...l.widerspruch]]).toEqual([5, 1, ["raum3/m1"]]);
@@ -156,12 +156,12 @@ describe("Ablauf am Feed", () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-02-02T10:00:00Z") });
     expect((await feed(G.a1)).status).toBe(200);
   });
-  it("1b. Vorgabe an ohne Stichtagsliste: Statusweg aktiv (stichtag null, fruehestens 2027-02-01), Altfeeds liefern weiter", async () => {
+  it("1b. Vorgabe an ohne Stichtagsliste: Statusweg aktiv (stichtag null, fruehestens 2026-12-25), Altfeeds liefern weiter", async () => {
     env(AUS);
     for (const k of ["a1", "b1", "n1"]) expect((await feed(G[k])).status, k).toBe(200);
     const s = await status(await anmelden("a1"));
     expect(s.status, s.text).toBe(200);
-    expect(s).toMatchObject({ stichtag: null, fruehestens: "2027-02-01", eigeneAltLinks: 1, neuerLink: false, gesperrt: false });
+    expect(s).toMatchObject({ stichtag: null, fruehestens: "2026-12-25", eigeneAltLinks: 1, neuerLink: false, gesperrt: false });
   });
 
   it("2. Schalter an, vor dem Stichtag: Altfeed liefert; Status mit Stichtag und Zahlen, ohne Geheimnis", async () => {
@@ -169,7 +169,7 @@ describe("Ablauf am Feed", () => {
     expect((await feed(G.a1)).status).toBe(200);
     const s = await status(await anmelden("a1"));
     expect(s.status, s.text).toBe(200);
-    expect(s).toMatchObject({ stichtag: "2027-02-01", fruehestens: "2027-02-01", eigeneAltLinks: 1, neuerLink: false, gesperrt: false });
+    expect(s).toMatchObject({ stichtag: "2027-02-01", fruehestens: "2026-12-25", eigeneAltLinks: 1, neuerLink: false, gesperrt: false });
     expect(s).not.toHaveProperty("betriebAltLinks");
     for (const g of Object.values(G)) { expect(s.text).not.toContain(g); expect(s.text).not.toContain(hash(g)); }
     const l = await status(await anmelden("l1"));
@@ -212,9 +212,9 @@ describe("Ablauf am Feed", () => {
     expect((await feed(G.a1)).status).toBe(200);
   });
 
-  it("5. Stichtag vor dem 01.02.2027 oder ungültig: zählt nicht, Altfeed liefert", async () => {
+  it("5. Stichtag vor dem 25.12.2026 oder ungültig: zählt nicht, Altfeed liefert", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-01T08:00:00Z") });
-    for (const w of [`${RAUM}/m-a=2027-01-31`, `${RAUM}/m-a=2027-02-30`, `${RAUM}/m-a=01.02.2027`, `m-a=2027-02-01`]) {
+    for (const w of [`${RAUM}/m-a=2026-12-24`, `${RAUM}/m-a=2027-02-30`, `${RAUM}/m-a=01.02.2027`, `m-a=2027-02-01`]) {
       env({ CENTRIC_KALENDER_UMSTELLUNG: "true", CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: w });
       expect((await feed(G.a1)).status, w).toBe(200);
     }

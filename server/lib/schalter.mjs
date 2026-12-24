@@ -527,7 +527,7 @@ export const schichtmodellWirkungBetriebStichtag = (/** @type {any} */ raum, /**
    Ausnahmeweg überschreibt). Nur genau `true`; produktive Freigabe erst nach Datenschutzprüfung. */
 export const modulBerichtigungAn = () => process.env.CENTRIC_BERICHTIGUNG_NACHTRAG === "true";
 
-export const KALENDER_UMSTELLUNG_FRUEHESTENS = "2027-02-01";
+export const KALENDER_UMSTELLUNG_FRUEHESTENS = "2026-12-25"; /* NEU-3B (24.12.2026): rein org. Vorlauf vorgezogen; Altfeeds bleiben bis je-Betrieb-Eintrag aktiv. */
 export const kalenderUmstellungAn = () => process.env.CENTRIC_KALENDER_UMSTELLUNG !== "aus";
 const kalenderTagGueltig = (/** @type {string} */ v) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
@@ -623,8 +623,8 @@ export const klaerungAn = () => process.env.CENTRIC_LOHN_KLAERUNG === "true";
                  korrektur-freigeben) und zählt zu den Freigabeberechtigten. Nur genau `true`; aus: kein Weg, gespeicherte
                  Rechte wirken nicht.
    -------------------------------------------------------------------------- */
-/** Frühester zulässiger Wirkungsmonat (Entscheidung 04.12.2026 09:00 Nr. 1: frühestmöglicher Stichtag 01.02.2027). */
-export const LOHN_FREIGABE_STANDARD_FRUEHESTENS = "2027-02";
+/** Frühester zulässiger Wirkungsmonat (NEU-3B 24.12.2026: von 2027-02 auf 2027-01 vorgezogen; Vorankündigung & Nicht-Rückwirkung unverändert). */
+export const LOHN_FREIGABE_STANDARD_FRUEHESTENS = "2027-01";
 const MONAT_JJJJ_MM = /^\d{4}-(0[1-9]|1[0-2])$/;
 /** Der gesetzte früheste Monat aus der Umgebung, wenn der Form nach zulässig (JJJJ-MM, ab dem frühesten Wert), sonst null. */
 export const lohnStichtagRoh = () => {

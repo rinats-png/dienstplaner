@@ -413,9 +413,9 @@ describe("Nr. 1: Einzelrecht „Lohnfreigabe“ — nur durch die Leitung, nur e
 });
 
 describe("Nr. 1: Stichtag je Betrieb — keine globale Aktivierung, Einführung durch den Betreiber", { timeout: 240000 }, () => {
-  it("frühester Monat 2027-02; der Umgebungswert allein stellt keinen Betrieb um", async () => {
-    expect(S.LOHN_FREIGABE_STANDARD_FRUEHESTENS).toBe("2027-02");
-    for (const w of [undefined, "", "2027-01", "2026-12", "2027-13", "true"]) {
+  it("frühester Monat 2027-01; der Umgebungswert allein stellt keinen Betrieb um", async () => {
+    expect(S.LOHN_FREIGABE_STANDARD_FRUEHESTENS).toBe("2027-01");
+    for (const w of [undefined, "", "2026-12", "2026-11", "2027-13", "true"]) {
       if (w === undefined) delete process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB; else process.env.CENTRIC_LOHN_FREIGABE_STANDARD_AB = w;
       expect(S.lohnStichtagRoh(), String(w)).toBe(null);
       expect(S.zweiteFreigabeFuer(betrieb({ standard: M1 }), M1), String(w)).toBe(false);
