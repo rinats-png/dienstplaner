@@ -6,18 +6,18 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { Card, CardHead, Btn, Pill, Inp, Sel, Field, Leer } from "../ui/bausteine.jsx";
 import { euroFormat, testrechnungHtmlErzeugen } from "../lib/testrechnung-html.js";
 import { sitzungsKopf } from "../speicher.js";
-import { tarifVon } from "../../server/lib/preise.mjs";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 import {
   steuersatzPruefen,
   steuersatzEingabeWert,
   preisQuelleFuerMandant,
+  testrechnungPositionenBauen,
   rechnungsausgangAbgleichen,
   rechnungsausgangPositionenFuerZahlung,
 } from "../lib/rechnungs-abgleich.js";
 import "../crystal15/zahlungsstatus.css";
 
-export { steuersatzPruefen };
+export { steuersatzPruefen, testrechnungPositionenBauen };
 
 const STATUS_LABEL = {
   entwurf: "Entwurf",
@@ -215,18 +215,12 @@ export function ZahlungsstatusKarte({
     setFehler(null);
     try {
       const m = ausgewaehlterMandant;
-      const v = preisQuelle.version;
-      const t = tarifVon(v, neuForm.tarif) || preisQuelle.tarif || tarifVon(v, "pro") || v.tarife[0];
-      const grund = t.grund;
-      const positionen = [
-        { text: `Grundtarif (${t.name})`, art: "grundtarif", menge: "1", betragEuro: grund },
-      ];
-      if (neuForm.paketId === "klinik") {
-        positionen.push({ text: "Branchenpaket Klinik", art: "paket", paketId: "klinik", menge: "1", betragEuro: v.pakete.klinik });
-        positionen.push({ text: "Branchenpaket Pflege (enthalten in Klinik)", art: "paket", paketId: "pflege", menge: "1", inklusiv: true, betragEuro: 0 });
-      } else if (neuForm.paketId && neuForm.paketId !== "ohne") {
-        positionen.push({ text: `Branchenpaket ${neuForm.paketId}`, art: "paket", paketId: neuForm.paketId, menge: "1", betragEuro: v.pakete[neuForm.paketId] || 0 });
-      }
+      const { preisversion: preisversionId, positionen } = testrechnungPositionenBauen({
+        mandant: m,
+        monat: standardMonat,
+        tarif: neuForm.tarif,
+        paketId: neuForm.paketId,
+      });
       const res = await fetch("/api/zahlungsstatus", {
         method: "POST",
         headers: standardKopf(headers),
@@ -237,7 +231,7 @@ export function ZahlungsstatusKarte({
           mandantName: m ? (m.name || m.id) : neuForm.mandantId.trim(),
           ...(standardMonat ? { abrechnungsMonat: standardMonat } : {}),
           ...(betreiberFirma ? { betreiberFirma } : {}),
-          preisversion: preisQuelle.versionId,
+          preisversion: preisversionId,
           istTestrechnung: neuForm.istTestrechnung,
           anbieter: neuForm.istTestrechnung ? "testausgang" : neuForm.anbieter,
           positionen,
@@ -412,6 +406,9 @@ export function ZahlungsstatusKarte({
           </div>
           <span className="c15-zahl-hinweis">
             Neue Entwürfe nutzen Preisversion {preisQuelle.versionId} und den aktuellen USt.-Satz (0 % bleibt 0 %). Bestehende Rechnungen bleiben unverändert.
+          </span>
+          <span className="c15-zahl-hinweis">
+            Hinweis: Zahlungsstatus, Rücklastschrift und Testrechnungen werden getrennt vom oberen Rechnungsausgang gespeichert (zahlung:zustand); Einträge aus dem Rechnungsausgang werden nicht automatisch übernommen oder synchronisiert (Übernahme nur manuell über „In Zahlungsstatus übernehmen“).
           </span>
           <div className="c15-zahl-aktionen">
             <label className="c15-zahl-check">

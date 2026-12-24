@@ -19,13 +19,14 @@ import {
   steuersatzPruefen,
   steuersatzEingabeWert,
   preisQuelleFuerMandant,
+  testrechnungPositionenBauen,
   euroStringZuZahl,
   rechnungsausgangPositionenFuerZahlung,
   rechnungsausgangAbgleichen,
 } from "../src/lib/rechnungs-abgleich.js";
 import { testrechnungSummenBerechnen } from "../src/lib/testrechnung-html.js";
 import { BetreiberRechnungen } from "../src/ansichten/betreiberrechnungen.jsx";
-import { ZahlungsstatusKarte } from "../src/komponenten/zahlungsstatus-karte.jsx";
+import { ZahlungsstatusKarte, testrechnungPositionenBauen as testrechnungPositionenBauenAusKarte } from "../src/komponenten/zahlungsstatus-karte.jsx";
 import {
   betreiberGovernanceZugang,
   BetreiberSicherungen,
@@ -270,6 +271,49 @@ describe("FB6-06: Gemeinsame Steuersatz-/Preisversionsquelle & 0-%-Schutz", () =
       rechnungsausgang: db.rechnungen,
     }));
     expect(zahlDirect).toMatch(/aria-label="Umsatzsteuersatz"[^>]*value="0"/);
+    expect(zahlDirect).toContain("getrennt vom oberen Rechnungsausgang gespeichert (zahlung:zustand)");
+    expect(zahlDirect).toContain("nicht automatisch übernommen oder synchronisiert");
+    expect(zahlDirect).toContain("In Zahlungsstatus übernehmen");
+
+    const kundenHtml = renderToStaticMarkup(h(ZahlungsstatusKarte, { modus: "kunde" }));
+    expect(kundenHtml).not.toContain("getrennt vom oberen Rechnungsausgang");
+  });
+
+  it("Q1 (w5-fb606): testrechnungPositionenBauen respektiert Preisversion, Eigenraum-Hinweis und Klinik-inkl.-Pflege", () => {
+    expect(testrechnungPositionenBauenAusKarte).toBe(testrechnungPositionenBauen);
+
+    const alt = testrechnungPositionenBauen({
+      mandant: { id: "m-alt", tarif: "basis", preisversion: PREISVERSION_1211 },
+      monat: "2026-12",
+      tarif: "basis",
+      paketId: "klinik",
+    });
+    expect(alt).toMatchObject({ preisversion: PREISVERSION_1211, eigenerDatenraumOhneVersion: false });
+    expect(alt.positionen).toEqual([
+      { text: "Grundtarif (Basis)", art: "grundtarif", menge: "1", betragEuro: 69 },
+      { text: "Branchenpaket Klinik", art: "paket", paketId: "klinik", menge: "1", betragEuro: 129 },
+      { text: "Branchenpaket Pflege (enthalten in Klinik)", art: "paket", paketId: "pflege", menge: "1", inklusiv: true, betragEuro: 0 },
+    ]);
+
+    const eigen = testrechnungPositionenBauen({
+      mandant: { id: "m-eig", eigenerDatenraum: true },
+      monat: "2026-12",
+      tarif: "pro",
+      paketId: "ohne",
+    });
+    expect(eigen.preisversion).toBe(AKTUELLE_PREISVERSION);
+    expect(eigen.eigenerDatenraumOhneVersion).toBe(true);
+    expect(eigen.positionen).toHaveLength(1);
+    expect(eigen.positionen[0]).toMatchObject({ art: "grundtarif", betragEuro: expect.any(Number) });
+
+    const sicherheit = testrechnungPositionenBauen({
+      mandant: { id: "m-alt", tarif: "basis", preisversion: PREISVERSION_1211 },
+      monat: "2026-12",
+      tarif: "basis",
+      paketId: "sicherheit",
+    });
+    expect(sicherheit.positionen).toHaveLength(2);
+    expect(sicherheit.positionen[1]).toEqual({ text: "Branchenpaket sicherheit", art: "paket", paketId: "sicherheit", menge: "1", betragEuro: 79 });
   });
 });
 
