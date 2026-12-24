@@ -68,13 +68,20 @@ describe("Handler ohne Mailzustellung", () => {
   it("ohne Postfach: gespeichert, ehrliche Antwort, keine Mail, kein Versprechen einer Antwortfrist", async () => {
     const r = await senden(KONTAKT);
     expect(r.status).toBe(200);
-    expect(r.daten).toEqual({ ok: true, zustellung: "gespeichert", hinweis: K.HINWEIS_GESPEICHERT });
+    expect(r.daten).toEqual({
+      ok: true,
+      zustellung: "gespeichert",
+      anliegen: "kontakt",
+      quittung: expect.stringMatching(/^[0-9a-f]{32}$/),
+      hinweis: K.HINWEIS_GESPEICHERT,
+    });
     expect(K.HINWEIS_GESPEICHERT).toMatch(/gespeichert/);
     expect(K.HINWEIS_GESPEICHERT).toMatch(/E-Mail-Zustellung ist derzeit nicht eingerichtet/);
     expect(K.HINWEIS_GESPEICHERT).not.toMatch(/Stunden|Werktag|melden uns|antworten Sie|zugestellt|gesendet/i);
     expect(gesendet).toHaveLength(0);
     const l = await E.eingaengeLesen(laden());
     expect(l.eintraege).toHaveLength(1);
+    expect(r.daten.quittung).not.toBe(l.eintraege[0].id);
     expect(l.eintraege[0]).toMatchObject({ anliegen: "kontakt", name: "Rina Probe", mail: "rina@example.org", status: "neu",
       zustellung: "gespeichert-ohne-mail", am: "2026-12-18T10:00:00.000Z" });
     expect(Object.keys(l.eintraege[0]).sort()).toEqual(["am", "anliegen", "id", "mail", "nachricht", "name", "status", "zustellung"]);
@@ -85,15 +92,29 @@ describe("Handler ohne Mailzustellung", () => {
     versand = { ok: true, trocken: true };
     const r = await senden(KONTAKT);
     expect(r.status).toBe(200);
-    expect(r.daten.zustellung).toBe("gespeichert");
-    expect((await E.eingaengeLesen(laden())).eintraege).toHaveLength(1);
+    expect(r.daten).toEqual({
+      ok: true,
+      zustellung: "gespeichert",
+      anliegen: "kontakt",
+      quittung: expect.stringMatching(/^[0-9a-f]{32}$/),
+      hinweis: K.HINWEIS_GESPEICHERT,
+    });
+    const eintraege = (await E.eingaengeLesen(laden())).eintraege;
+    expect(eintraege).toHaveLength(1);
+    expect(r.daten.quittung).not.toBe(eintraege[0].id);
   });
 
   it("Postfach gesetzt und Mailweg arbeitet: Mail geht hinaus, nichts wird gespeichert, Antwort wie bisher", async () => {
     process.env.CENTRIC_KONTAKT_POSTFACH = "anfragen@example.org";
     const r = await senden(KONTAKT);
     expect(r.status).toBe(200);
-    expect(r.daten).toEqual({ ok: true, hinweis: K.HINWEIS_ERFOLG });
+    expect(r.daten).toEqual({
+      ok: true,
+      zustellung: "zugestellt",
+      anliegen: "kontakt",
+      quittung: expect.stringMatching(/^[0-9a-f]{32}$/),
+      hinweis: K.HINWEIS_ERFOLG,
+    });
     expect(gesendet).toHaveLength(1);
     expect((await E.eingaengeLesen(laden())).eintraege).toHaveLength(0);
   });
@@ -103,6 +124,7 @@ describe("Handler ohne Mailzustellung", () => {
     versand = { ok: false, klasse: "temporaer" };
     const r = await senden(KONTAKT);
     expect(r.status).toBe(502);
+    expect(r.daten).not.toHaveProperty("quittung");
     expect((await E.eingaengeLesen(laden())).eintraege).toHaveLength(0);
   });
 
@@ -118,6 +140,7 @@ describe("Handler ohne Mailzustellung", () => {
     const r = await senden(KONTAKT);
     expect(r.status).toBe(503);
     expect(r.daten.fehler).toBe("ausgelastet");
+    expect(r.daten).not.toHaveProperty("quittung");
     expect((await E.eingaengeLesen(laden())).eintraege).toHaveLength(E.EINGANG_MAX);
   });
 
@@ -126,6 +149,7 @@ describe("Handler ohne Mailzustellung", () => {
     const r = await senden(KONTAKT);
     expect(r.status).toBe(502);
     expect(r.daten.ok).toBe(false);
+    expect(r.daten).not.toHaveProperty("quittung");
     expect(r.daten.hinweis).toBe(K.HINWEIS_VERSAND);
   });
 
