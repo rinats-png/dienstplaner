@@ -370,7 +370,7 @@ describe("2. Parametermaske bereitschaftsdienst (ohne E-3-Duplikate, E-3-Erhalt)
 describe("3. Alle 4 Branchenpakete auf Zustand 5 + Preis- & Gegenproben", () => {
   it("PAKET_FREIGABEN ist tief eingefroren und umfasst alle 4 Pakete; {} sperrt alle 4", () => {
     expect(Object.isFrozen(PAKET_FREIGABEN)).toBe(true);
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["ambulante_pflege", "industrie", "klinik", "komplexe_wechselschicht", "logistik", "pflege", "sicherheit", "werk_objektschutz"]);
     expect(pruefePaketFreigaben(PAKET_FREIGABEN, BRANCHENMODULE)).toEqual([]);
     for (const id of ["industrie", "klinik", "pflege", "sicherheit"]) {
       expect(Object.isFrozen(PAKET_FREIGABEN[id]), id).toBe(true);

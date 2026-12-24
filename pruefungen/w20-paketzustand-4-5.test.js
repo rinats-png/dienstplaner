@@ -26,7 +26,7 @@ const PREIS = (id) => preisversion(AKTUELLE_PREISVERSION).pakete[id];
 
 describe("Ausgangslage: echte Freigaben (alle 4 Branchenpakete auf Zustand 5 seit 2026-12-19; harte Gates zu)", () => {
   it("PAKET_FREIGABEN umfasst alle 4 Branchenpakete, harte Gates zu", () => {
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["ambulante_pflege", "industrie", "klinik", "komplexe_wechselschicht", "logistik", "pflege", "sicherheit", "werk_objektschutz"]);
     expect(Object.isFrozen(PAKET_FREIGABEN)).toBe(true);
     expect(pruefePaketFreigaben(PAKET_FREIGABEN, BRANCHENMODULE)).toEqual([]);
     expect(SELBSTBUCHUNG_FREIGEGEBEN).toBe(false);
@@ -174,6 +174,6 @@ describe("Selbstbuchung: Sperre wegen Branchenpaketen nur für berechnete Pakete
     expect(selbstbuchungFreigegeben()).toBe(false);
     expect(FREIGEGEBENE_UNTERLAGEN).toBeNull();
     expect(FREIGEGEBENER_STAND).toBeNull();
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["ambulante_pflege", "industrie", "klinik", "komplexe_wechselschicht", "logistik", "pflege", "sicherheit", "werk_objektschutz"]);
   });
 });

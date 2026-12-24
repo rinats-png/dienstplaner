@@ -33,7 +33,7 @@ describe("Gleichlauf mit der Preisquelle", () => {
       status: "vorbereitet", buchbar: false });
   });
   it("PAKET_FREIGABEN enthält genau die 4 Branchenpakete (kein Intelligence)", () => {
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["ambulante_pflege", "industrie", "klinik", "komplexe_wechselschicht", "logistik", "pflege", "sicherheit", "werk_objektschutz"]);
     expect(Object.isFrozen(PAKET_FREIGABEN)).toBe(true);
   });
   it("Preisversion 2026-12-21 Intelligence bleibt fail-closed (apiBudget: null)", () => {

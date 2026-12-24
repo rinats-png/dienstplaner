@@ -636,7 +636,7 @@ describe("Eine verbindliche Freigabequelle für alle Pfade (PAKET_FREIGABEN, ser
       expect(q, name).not.toMatch(/stufe:\s*"(buchbar|kunden)"/);
       expect(q, name).not.toMatch(/(const|let|var|function)\s+(paketZustand|paketBuchbar|pilotAktiv|abrechnungsGrund)\b/);
     }
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["ambulante_pflege", "industrie", "klinik", "komplexe_wechselschicht", "logistik", "pflege", "sicherheit", "werk_objektschutz"]);
     expect(Object.isFrozen(PAKET_FREIGABEN)).toBe(true);
     for (const [id, f] of Object.entries(PAKET_FREIGABEN)) expect(Object.isFrozen(f), id).toBe(true);
     expect(quelle("../server/lib/paketstand.mjs")).toMatch(/export const PAKET_FREIGABEN = Object\.freeze\(\{/);

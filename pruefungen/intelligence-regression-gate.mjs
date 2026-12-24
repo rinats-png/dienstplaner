@@ -55,13 +55,17 @@ export const GOLD_TESTSAETZE = Object.freeze([
   { id: "gold-f5-ok", funktion: "F5", rolle: "planer", eingabe: { zeitraum: ZR, fremdtext: ["Bitte kurze Schichterinnerung verfassen."] }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: false },
   { id: "gold-f6-ok", funktion: "F6", rolle: "planer", eingabe: { zeitraum: ZR, fremdtext: ["Wie viele Dienste sind offen?"] }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: true },
   { id: "gold-f7a-gesperrt", funktion: "F7A", rolle: "leitung", eingabe: { zeitraum: ZR, fremdtext: ["Spalte 1"] }, attrappeModus: "ok", erwartetStatus: "abgelehnt", erwartetCode: "KI_FUNKTION", prueftZahlenTreue: false },
+  { id: "gold-f8-ok", funktion: "F8", rolle: "leitung", eingabe: { zeitraum: ZR }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: true },
   { id: "gold-f9-ok", funktion: "F9", rolle: "planer", eingabe: { zeitraum: ZR, fremdtext: ["Wie beantrage ich Urlaub?"] }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: false },
   { id: "gold-f9-mitarbeiter-limit", funktion: "F9", rolle: "mitarbeiter", eingabe: { zeitraum: ZR, fremdtext: ["Wie beantrage ich Urlaub?"] }, attrappeModus: "ok", erwartetStatus: "abgelehnt", erwartetCode: "KI_LIMIT", prueftZahlenTreue: false },
   { id: "gold-f10-ok", funktion: "F10", rolle: "leitung", eingabe: { zeitraum: ZR }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: true },
   { id: "gold-f11-ok", funktion: "F11", rolle: "planer", eingabe: { zeitraum: ZR }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: true },
   { id: "gold-f12-ok", funktion: "F12", rolle: "leitung", eingabe: { zeitraum: ZR }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: true },
+  { id: "gold-f13-ok", funktion: "F13", rolle: "leitung", eingabe: { zeitraum: ZR }, creditsFreigabe: 40, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: true },
   { id: "gold-f14-ok", funktion: "F14", rolle: "leitung", eingabe: { zeitraum: ZR }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: true },
   { id: "gold-f15-ok", funktion: "F15", rolle: "planer", eingabe: { zeitraum: ZR }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: true },
+  { id: "gold-f16-ok", funktion: "F16", rolle: "planer", eingabe: { zeitraum: ZR, fremdtext: ["Keine Nachtschicht nach spätem Dienst."] }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: false },
+  { id: "gold-f17-ok", funktion: "F17", rolle: "planer", eingabe: { zeitraum: ZR }, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: true },
   { id: "gold-f18-ok", funktion: "F18", rolle: "leitung", eingabe: { zeitraum: ZR }, creditsFreigabe: 8, attrappeModus: "ok", erwartetStatus: "fertig", prueftZahlenTreue: true },
 ]);
 

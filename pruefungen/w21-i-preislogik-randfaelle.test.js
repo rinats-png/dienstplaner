@@ -40,7 +40,7 @@ describe("W21-I Preise 2026-12-11 stimmen mit dem Betreiberbeschluss überein", 
     expect(PREISVERSIONEN["2026-12-03"].rabatte.jahresvorauszahlungProzent).toBe(10);
   });
   it("PAKET_FREIGABEN gibt alle 4 Branchenpakete frei (Zustand 5 seit 2026-12-19); Gegenprobe {} sperrt alle 4", () => {
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["industrie", "klinik", "pflege", "sicherheit"]);
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["ambulante_pflege", "industrie", "klinik", "komplexe_wechselschicht", "logistik", "pflege", "sicherheit", "werk_objektschutz"]);
     expect(Object.isFrozen(PAKET_FREIGABEN)).toBe(true);
     for (const id of ["industrie", "klinik", "pflege", "sicherheit"]) {
       expect(paketBuchbar(id, BRANCHENMODULE, PAKET_FREIGABEN), id).toBe(true);

@@ -149,8 +149,8 @@ describe("B-08 / M22-NEW-D09: 16+1 neue Branchenpakete 2027 (Z1 fail-closed, ohn
 
     for (const id of Z3_2027_PAKETE) {
       const webEintrag = web.pakete.liste.find((x) => x.id === id);
-      expect(webEintrag.stufe, `website stufe ${id}`).toBe("technisch verfügbar");
-      expect(webEintrag.alsPreis, `website alsPreis ${id}`).toBe(false);
+      expect(webEintrag.stufe, `website stufe ${id}`).toBe("buchbar");
+      expect(webEintrag.alsPreis, `website alsPreis ${id}`).toBe(true);
       expect(Object.hasOwn(v1219.pakete, id), `Altversion 1219 unverändert: ${id}`).toBe(false);
       expect(brancheZuPaket(id, PREISVERSION_1219), `1219 lookup ${id}`).toBeNull();
     }
@@ -271,13 +271,12 @@ describe("B-08 / M22-NEW-D09: 16+1 neue Branchenpakete 2027 (Z1 fail-closed, ohn
       expect(pruefePaketFreigaben(gefaelschteFreigabeFuer(aliasId), BRANCHENMODULE), aliasId).toEqual([`${aliasId}: unbekanntes Paket`]);
     }
     expect(Object.keys(PAKET_MERKMALE).filter((k) => k !== "kern").sort()).toEqual([...Z5_KANONISCH, ...Z3_2027_PAKETE].sort());
-    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual([...Z5_KANONISCH].sort());
+    expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual([...Z5_KANONISCH, ...Z3_2027_PAKETE].sort());
     expect(pruefePaketFreigaben(PAKET_FREIGABEN, BRANCHENMODULE)).toEqual([]);
   });
 
-  it("tarifempfehlung.mjs & UI-Parität: Z3/Z1-Pakete bleiben nicht buchbar (auch mit hostile Override)", () => {
-    for (const pid of NICHT_BUCHBAR_2027) {
-      const sollStufe = Z3_2027_PAKETE.includes(pid) ? "technisch verfügbar" : "geplant";
+  it("tarifempfehlung.mjs & UI-Parität: Z1-Pakete bleiben nicht buchbar, 4 neue Z5-Pakete sind buchbar (auch mit hostile Override)", () => {
+    for (const pid of Z1_2027_PAKETE) {
       const res = tarifEmpfehlen({
         mitarbeiter: 30,
         standorte: 1,
@@ -298,17 +297,17 @@ describe("B-08 / M22-NEW-D09: 16+1 neue Branchenpakete 2027 (Z1 fail-closed, ohn
         label: PAKET_ANZEIGENAMEN[pid],
         listenPreis: v27.pakete[pid],
         buchbar: false,
-        stufe: sollStufe,
+        stufe: "geplant",
       });
       expect(res.empfehlung.erforderlicheZusatzleistungen.find((p) => p.id === pid), `erf ${pid}`).toMatchObject({
         id: pid,
         buchbar: false,
-        stufe: sollStufe,
+        stufe: "geplant",
       });
       expect(res.empfehlung.hinweise.join(" "), pid).toContain("derzeit noch nicht buchbar");
     }
 
-    /* Individual-Pfad trägt ebenfalls buchbar: false (Z1 „geplant“, Z3 „technisch verfügbar“) */
+    /* Individual-Pfad: Z1 „geplant“ nicht buchbar, NEU-3A Z5 „buchbar“ */
     const ind = tarifEmpfehlen({ mitarbeiter: 501, standorte: 6, planer: 10, branchenpakete: ["komplexe_bos", "ambulante_pflege"] });
     expect(ind.empfehlung.optionaleZusatzleistungen.find((p) => p.id === "komplexe_bos")).toMatchObject({
       buchbar: false,
@@ -316,8 +315,8 @@ describe("B-08 / M22-NEW-D09: 16+1 neue Branchenpakete 2027 (Z1 fail-closed, ohn
       nachAngebot: true,
     });
     expect(ind.empfehlung.optionaleZusatzleistungen.find((p) => p.id === "ambulante_pflege")).toMatchObject({
-      buchbar: false,
-      stufe: "technisch verfügbar",
+      buchbar: true,
+      stufe: "buchbar",
       nachAngebot: true,
     });
 
@@ -327,11 +326,12 @@ describe("B-08 / M22-NEW-D09: 16+1 neue Branchenpakete 2027 (Z1 fail-closed, ohn
     }));
     expect(htmlEmpf).toContain("Unverbindliche Empfehlung — keine automatische Buchung");
     expect(htmlEmpf).toContain("Werk- &amp; Objektschutz");
-    expect(htmlEmpf).toContain("technisch verfügbar");
+    expect(htmlEmpf).not.toContain("technisch verfügbar");
+    expect(htmlEmpf).not.toContain("noch nicht buchbar");
 
     const htmlKonsole = renderToStaticMarkup(h(KaufmaennischKonsole, { initialBereich: "branchenpakete" }));
-    expect((htmlKonsole.match(/Z5 · buchbar/g) || [])).toHaveLength(4);
-    expect((htmlKonsole.match(/Z3 · technisch verfügbar/g) || [])).toHaveLength(4);
+    expect((htmlKonsole.match(/Z5 · buchbar/g) || [])).toHaveLength(8);
+    expect((htmlKonsole.match(/Z3 · technisch verfügbar/g) || [])).toHaveLength(0);
     expect((htmlKonsole.match(/Z1 · in Vorbereitung/g) || [])).toHaveLength(13);
     for (const pid of NICHT_BUCHBAR_2027) {
       const escapedLabel = PAKET_ANZEIGENAMEN[pid].replace(/&/g, "&amp;");

@@ -498,8 +498,8 @@ describe("L-P2-03, L-P2-05, L-P2-06, L-P2-08, L-P3-02 & Crystal-C", () => {
     expect(paketBekannt("krankenhaus")).toBe(true);
     expect(paketZustand("pflegeeinrichtungen")).toBe(5);
     expect(paketBuchbar("krankenhaus")).toBe(true);
-    expect(paketZustand("ambulante_pflege")).toBe(3);
-    expect(paketBuchbar("ambulante_pflege")).toBe(false);
+    expect(paketZustand("ambulante_pflege")).toBe(5);
+    expect(paketBuchbar("ambulante_pflege")).toBe(true);
     expect(paketZustand("gastronomie")).toBe(1);
     expect(paketBuchbar("gastronomie")).toBe(false);
     expect(pruefePaketFreigaben({
