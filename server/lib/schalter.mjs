@@ -35,7 +35,7 @@ export const NICHT_BOOLESCHE_SCHALTER = Object.freeze({
   CENTRIC_KONTOWIEDERHERSTELLUNG: "genau 1 (sonst aus)",
   CENTRIC_SCHICHTMODELL_WIRKUNG: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE: "Liste <raum>/<betrieb>=JJJJ-MM-01, getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Betrieb",
-  CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: "Liste <raum>/<betrieb>=JJJJ-MM-TT (frühestens 2027-02-01), getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Stichtag",
+  CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: "Liste <raum>/<betrieb>=JJJJ-MM-TT (frühestens 2026-12-25), getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Stichtag",
   CENTRIC_MAILBESTAETIGUNG: "aus | angebot | pflicht (Vorgabe aus)",
   CENTRIC_PLANER_AUTO_SCHEDULER: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_DATENSCHUTZLAUF: "aus | vorschau | an (Vorgabe vorschau)",
@@ -518,7 +518,7 @@ export const schichtmodellWirkungBetriebStichtag = (/** @type {any} */ raum, /**
                  Zahl der Altlinks — Hinweis in den Einstellungen mit Wechselweg) und die Sperre der Altfeeds (Feed ohne
                  Herkunft, vor WP-24) ab dem Stichtag ihres Betriebs. Aus: alles wie bisher.
    CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE  Einträge „<raum>/<betrieb>=JJJJ-MM-TT“, getrennt durch Komma oder Leerraum. Ein
-                 Stichtag vor KALENDER_UMSTELLUNG_FRUEHESTENS (01.02.2027), ein ungültiger Tag und widersprüchliche
+                 Stichtag vor KALENDER_UMSTELLUNG_FRUEHESTENS (25.12.2026), ein ungültiger Tag und widersprüchliche
                  Doppelnennungen zählen nicht. Ohne Eintrag hat der Betrieb keinen Stichtag (Altfeeds liefern weiter).
                  Die Sperre löscht nichts: Schalter aus oder Eintrag entfernt = wie vorher.
    -------------------------------------------------------------------------- */

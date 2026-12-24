@@ -660,16 +660,19 @@ let fensterBeobachter = null;
 export function beiLesefenster(fn) { fensterBeobachter = typeof fn === "function" ? fn : null; }
 const fensterMelden = (lage) => { if (fensterBeobachter) { try { fensterBeobachter(lage); } catch { /* Anzeige */ } } };
 const heuteLokal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const istGemerkt = () => { try { return localStorage.getItem(GEMERKT) === "ja"; } catch { return false; } };
+const bestandOfflineKopf = () => ({ headers: { "x-centric-offline-erlaubt": istGemerkt() ? "ja" : "nein" } });
 const bestandAbruf = () => (fensterGemerkt()
   /* Auch bei einem Fehler (Netz, Abmeldung) endet die Anzeige des Nachladens. */
-  ? vollUeberFenster({ holen: (q) => lesenMitWiederholung(() => ruf(q ? `bestand?${q}` : "bestand")), heute: heuteLokal(), melden: fensterMelden })
+  ? vollUeberFenster({ holen: (q) => lesenMitWiederholung(() => ruf(q ? `bestand?${q}` : "bestand", bestandOfflineKopf())), heute: heuteLokal(), melden: fensterMelden })
     .finally(() => fensterMelden(null))
-  : lesenMitWiederholung(() => ruf("bestand")));
+  : lesenMitWiederholung(() => ruf("bestand", bestandOfflineKopf())));
 
 /* WP-48.8 (7.14, Review 13.12. C): Der Dienstarbeiter legt Fensterabrufe nie ab; ohne Auffrischen zeigte „offline“ den Stand
    des ersten Öffnens. Die zusammengesetzte Sicht ersetzt deshalb den abgelegten Offline-Stand — nur, wenn schon einer für
    GENAU diese Sitzung liegt (nichts wird neu gespeichert; Form wie in public/sw.js). */
 async function offlineStandAuffrischen(daten, merkmal) {
+  if (!istGemerkt()) return;
   try {
     if (!merkmal || typeof caches === "undefined") return;
     const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`Bearer ${merkmal}`));

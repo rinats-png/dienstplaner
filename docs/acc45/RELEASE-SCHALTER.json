@@ -312,12 +312,12 @@
       "sicherWerte": [
         "an"
       ],
-      "quelle": "server/lib/schalter.mjs (W80 F6 [S], Entscheidung 04.12.2026 15:00 F6, Betreiberentscheidung 19.12.2026 § 7.4: Umstellung der Kalender-Altfeeds ohne Herkunft; GET /kalender/umstellung und Warnhinweis aktiv, Vorgabe an, nur aus schaltet ab; Sperre der Altfeeds erst ab dem Stichtag je Betrieb in CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE, frühestens 2027-02-01)"
+      "quelle": "server/lib/schalter.mjs (W80 F6 [S], Entscheidung 04.12.2026 15:00 F6, Betreiberentscheidung 19.12.2026 § 7.4: Umstellung der Kalender-Altfeeds ohne Herkunft; GET /kalender/umstellung und Warnhinweis aktiv, Vorgabe an, nur aus schaltet ab; Sperre der Altfeeds erst ab dem Stichtag je Betrieb in CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE, frühestens 2026-12-25)"
     },
     "CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE": {
       "klasse": "schalter-aus",
-      "werteform": "Liste <raum>/<betrieb>=JJJJ-MM-TT (frühestens 2027-02-01), getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Stichtag",
-      "quelle": "server/lib/schalter.mjs (W80 F6: Stichtag der Altfeed-Sperre je Betrieb, frühestens 01.02.2027; wirkt nur mit aktivem CENTRIC_KALENDER_UMSTELLUNG, Vorgabe an, nur aus schaltet ab)"
+      "werteform": "Liste <raum>/<betrieb>=JJJJ-MM-TT (frühestens 2026-12-25), getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Stichtag",
+      "quelle": "server/lib/schalter.mjs (W80 F6: Stichtag der Altfeed-Sperre je Betrieb, frühestens 25.12.2026; wirkt nur mit aktivem CENTRIC_KALENDER_UMSTELLUNG, Vorgabe an, nur aus schaltet ab)"
     },
     "CENTRIC_KI_BR_PAUSE": {
       "klasse": "standard-an",

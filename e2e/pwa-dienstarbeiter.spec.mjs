@@ -44,7 +44,7 @@ test.describe("PWA: Dienstarbeiter lokal (nur diese Datei erlaubt ihn)", () => {
 
   test("P1+P2 Registrierung, Zwischenspeicher, Offline-Start aus dem Gerüst (B-P2: mit Hinweis am Telefon), wieder online", async ({ page, context }) => {
     const v = await schreibvorgaengeVerfolgen(page);
-    await anmelden(page, "mitarbeiter");
+    await anmelden(page, "mitarbeiter", { merken: true });
     expect(await dienstarbeiterBereit(page)).toEqual({ scope: "/", skript: "/sw.js" });
     /* Einmal neu laden, damit der Bestand über den (jetzt steuernden) Dienstarbeiter geholt und abgelegt wird. */
     await page.reload({ waitUntil: "load" });
@@ -111,7 +111,7 @@ test.describe("PWA: Dienstarbeiter lokal (nur diese Datei erlaubt ihn)", () => {
 
   test("P3 Abmelden im Browser: altes Merkmal 401, Personaldaten aus dem Zwischenspeicher entfernt", async ({ page }) => {
     const v = await schreibvorgaengeVerfolgen(page);
-    await anmelden(page, "mitarbeiter");
+    await anmelden(page, "mitarbeiter", { merken: true });
     await dienstarbeiterBereit(page);
     await page.reload({ waitUntil: "load" });
     await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
@@ -133,6 +133,18 @@ test.describe("PWA: Dienstarbeiter lokal (nur diese Datei erlaubt ihn)", () => {
        darum eine Bedingung (Poll), keine feste Wartezeit. */
     try { await expect.poll(altStatus, { timeout: 15000, message: "altes Merkmal nach dem Abmelden" }).toBe(401); }
     catch (e) { throw new Error(`${e.message}\n/api/abmelden: ${abmeldung.join(" | ") || "keine Anfrage"}`); }
+    await page.goto("about:blank");
+    await v.abgeschlossen();
+  });
+
+  test("P4 SI-P9: ohne „Zugang merken“ wird kein Bestand im Zwischenspeicher abgelegt", async ({ page }) => {
+    const v = await schreibvorgaengeVerfolgen(page);
+    await anmelden(page, "mitarbeiter");
+    await dienstarbeiterBereit(page);
+    await page.reload({ waitUntil: "load" });
+    await page.waitForSelector(".m-tabs, .kopfleiste, .tc-kopf", { timeout: 30000 });
+    await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+    expect(await bestandGespeichert(page), "SI-P9: ungemerkte Sitzung darf keinen Bestand cachen").toBe(false);
     await page.goto("about:blank");
     await v.abgeschlossen();
   });

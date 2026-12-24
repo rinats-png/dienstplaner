@@ -296,7 +296,7 @@ Quellen: `server/lib/schalter.mjs` (exakte Laufzeitauswertung) und `docs/acc45/R
 | Standard-an (19.12.) | `CENTRIC_SCHICHTMODELL_WIRKUNG` | an (`!== "aus"`, Z. 437; fail-closed ohne `_AB`/`_BETRIEBE`) | `standard-an` | an (doppelter `.env`-Eintrag P0-E1 offen) |
 | Standard-an (19.12.) | `CENTRIC_KALENDER_UMSTELLUNG` | an (`!== "aus"`, Z. 524; fail-closed ohne `_BETRIEBE`) | `standard-an` | an |
 
-Hinweis: `CENTRIC_SCHICHTMODELL_WIRKUNG` und `CENTRIC_KALENDER_UMSTELLUNG` sind zwar global `standard-an`, bleiben aber ohne gültige betriebsbezogene Stichtage (`CENTRIC_SCHICHTMODELL_WIRKUNG_AB` ≥ `2027-01-01` plus `CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE` bzw. `CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE` ≥ `2027-02-01`) fail-closed wirkungslos.
+Hinweis: `CENTRIC_SCHICHTMODELL_WIRKUNG` und `CENTRIC_KALENDER_UMSTELLUNG` sind zwar global `standard-an`, bleiben aber ohne gültige betriebsbezogene Stichtage (`CENTRIC_SCHICHTMODELL_WIRKUNG_AB` ≥ `2027-01-01` plus `CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE` bzw. `CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE` ≥ `2026-12-25`) fail-closed wirkungslos.
 
 ### Schalter mit anderer Werteform
 
@@ -312,7 +312,7 @@ Schalter gelten nur bei genau `true`. Ausnahmen lesen eine andere Werteform. Die
 | `CENTRIC_SCHICHTMODELL_WIRKUNG` | an | aus (Vorgabe an; nur aus schaltet ab) |
 | `CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE` | Liste <raum>/<betrieb>=JJJJ-MM-01, getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Betrieb |
 | `CENTRIC_KALENDER_UMSTELLUNG` | an | aus (Vorgabe an; nur aus schaltet ab) |
-| `CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE` | Liste <raum>/<betrieb>=JJJJ-MM-TT (frühestens 2027-02-01), getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Stichtag |
+| `CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE` | Liste <raum>/<betrieb>=JJJJ-MM-TT (frühestens 2026-12-25), getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Stichtag |
 | `CENTRIC_MAILBESTAETIGUNG` | aus | angebot | pflicht (Vorgabe aus) |
 | `CENTRIC_DATENSCHUTZLAUF` | aus | vorschau | an (Vorgabe vorschau) |
 | `CENTRIC_PRUEFLINK` | genau ja (sonst aus) |

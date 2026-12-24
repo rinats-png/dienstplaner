@@ -144,8 +144,8 @@ async function ruhe(page) {
 }
 
 /** Anmeldung über die echte Anmeldeseite mit dem synthetischen Zugang der Rolle. */
-export async function anmelden(page, rolle) {
-  await anmeldenMitCode(page, code(rolle));
+export async function anmelden(page, rolle, opts = {}) {
+  await anmeldenMitCode(page, code(rolle), opts);
 }
 
 /** Selektor für die geladene Anwendungsschale über alle Geräteklassen (Telefon, Desktop, Tablet). */
@@ -157,9 +157,10 @@ export function warteAufAppSchale(page, opts = { timeout: 30000 }) {
 }
 
 /** Dieselbe Anmeldung mit einem gegebenen synthetischen Code (Testumgebung des Planers, e2e/planer-testumgebung.mjs). */
-export async function anmeldenMitCode(page, zugang) {
+export async function anmeldenMitCode(page, zugang, { merken = false } = {}) {
   await page.goto("/", { waitUntil: "load" });
   await zugangEintragen(page.locator("input").first(), zugang, { timeout: 30000 });  // ohne Wert in Fehlertexten (echtserver.mjs)
+  if (merken) await page.getByLabel(/Zugang auf diesem Gerät merken/i).check();
   await page.getByRole("button", { name: /anmelden/i }).first().click();
   await warteAufAppSchale(page, { timeout: 30000 });
   await startbildAbwarten(page);
