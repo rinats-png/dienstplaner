@@ -1332,11 +1332,9 @@ export async function rabatteBehandeln(req, optionen = {}) {
           const konflikt = depot.konditionen.find((k) => k.art === "freimonate"
             && k.status === "aktiv"
             && k.mandantId === v.kondition.mandantId
-            && (k.freimonateVariante || "preisreduzierung") !== neueVariante
-            && (!k.gueltigBis || k.gueltigBis >= v.kondition.gueltigAb)
-            && (!v.kondition.gueltigBis || k.gueltigAb <= v.kondition.gueltigBis));
+            && (k.freimonateVariante || "preisreduzierung") !== neueVariante);
           if (konflikt) {
-            return { ok: false, status: 422, fehler: "Doppelte Vergünstigung ausgeschlossen: Überlappende Freimonats-Kondition mit abweichender Variante vorhanden." };
+            return { ok: false, status: 422, fehler: "Doppelte Vergünstigung ausgeschlossen: Aktive Freimonats-Kondition mit abweichender Variante für diesen Mandanten vorhanden." };
           }
         }
         depot.konditionen.unshift(v.kondition);
@@ -1479,15 +1477,17 @@ export async function rabatteBehandeln(req, optionen = {}) {
             neuFreimonateVariante = fv;
             aenderungen.freimonateVariante = fv;
           }
+          if ((neuFreimonateVariante === "preisreduzierung" && r.daten.laufzeitVerlaengert === true)
+            || (neuFreimonateVariante === "laufzeitverlaengerung" && r.daten.preisReduziert === true)) {
+            return { ok: false, status: 422, fehler: "Doppelte Vergünstigung ausgeschlossen: Preisreduzierung und Laufzeitverlängerung dürfen nicht kombiniert werden." };
+          }
           const konflikt = depot.konditionen.find((k) => k.id !== ziel.id
             && k.art === "freimonate"
             && k.status === "aktiv"
             && k.mandantId === ziel.mandantId
-            && (k.freimonateVariante || "preisreduzierung") !== neuFreimonateVariante
-            && (!k.gueltigBis || k.gueltigBis >= neuGueltigAb)
-            && (!neuGueltigBis || k.gueltigAb <= neuGueltigBis));
+            && (k.freimonateVariante || "preisreduzierung") !== neuFreimonateVariante);
           if (konflikt) {
-            return { ok: false, status: 422, fehler: "Doppelte Vergünstigung ausgeschlossen: Überlappende Freimonats-Kondition mit abweichender Variante vorhanden." };
+            return { ok: false, status: 422, fehler: "Doppelte Vergünstigung ausgeschlossen: Aktive Freimonats-Kondition mit abweichender Variante für diesen Mandanten vorhanden." };
           }
         }
         let aktion = "aenderung";
@@ -1642,6 +1642,9 @@ export async function rabatteBehandeln(req, optionen = {}) {
       const ergebnis = rabatteAufPostenAnwenden(posten, [...aktive, ...basisRes.konditionen], monat, {
         abgeschlosseneMonate: Array.isArray(r.daten.abgeschlosseneMonate) ? r.daten.abgeschlosseneMonate : [],
         rechnungAbgeschlossen: r.daten.rechnungAbgeschlossen === true,
+        laufzeitVerlaengert: r.daten.laufzeitVerlaengert === true,
+        bereitsPreisreduziert: r.daten.bereitsPreisreduziert === true,
+        imVerlaengerungszeitraum: r.daten.imVerlaengerungszeitraum === true,
         ...(effektiveVersion ? { preisversion: effektiveVersion } : {}),
       });
       return antwort({ ok: true, mandantId, ...ergebnis }, 200);

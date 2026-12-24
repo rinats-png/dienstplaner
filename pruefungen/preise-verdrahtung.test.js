@@ -45,7 +45,7 @@ describe("Zahlen der Anwendung kommen aus der Preisquelle", () => {
   it("Zusatzplaner, Standortstaffel, Grenze individuelles Angebot", () => {
     expect(ZUSATZ_PLANER).toBe(V.zusatzPlaner);
     expect(STANDORT_BAENDER.map((b) => [b.bis === Infinity ? null : b.bis, b.zuschlag])).toEqual(V.standortStaffel.map((b) => [b.bis, b.zuschlag]));
-    expect([KONTAKT_AB_PLANER, KONTAKT_AB_ZUSCHLAGSSTANDORTE]).toEqual([null, null]);
+    expect([KONTAKT_AB_PLANER, KONTAKT_AB_ZUSCHLAGSSTANDORTE]).toEqual([V.individuellAb.planer ?? null, V.individuellAb.zuschlagspflichtigeStandorte ?? null]);
   });
   it("Angebotspreis der Pakete (PAKETE_ROH.aufpreis) aus der aktuellen Version", () => {
     for (const p of PAKETE_ROH.filter((x) => !x.pflicht)) expect(p.aufpreis, p.id).toBe(V.pakete[p.id]);

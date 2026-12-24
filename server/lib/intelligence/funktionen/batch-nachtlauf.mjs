@@ -116,7 +116,7 @@ function ergEintragGueltig(roh, einheit, p) {
  *   store: { get: Function, setJSON: Function, delete: Function, list: Function },
  *   jetzt?: () => number,
  *   ttlMs?: number,
- *   sperrlisteFuer?: (einheit: string) => any | Promise<any>,
+ *   sperrlisteFuer: (einheit: string) => any | Promise<any>,
  * }} o
  */
 export function erzeugeNachtlaufSpeicher(o) {
@@ -128,12 +128,12 @@ export function erzeugeNachtlaufSpeicher(o) {
   if (o.ttlMs !== undefined && (!Number.isInteger(o.ttlMs) || o.ttlMs < 1 || o.ttlMs > NACHTLAUF_SPEICHER_MAX_TTL_MS)) {
     throw new Error("Nachtlauf-Speicher: ungültige Aufbewahrungsfrist.");
   }
-  if (o.sperrlisteFuer !== undefined && typeof o.sperrlisteFuer !== "function") {
-    throw new Error("Nachtlauf-Speicher: ungültige Sperrliste.");
+  if (typeof o.sperrlisteFuer !== "function") {
+    throw new Error("Nachtlauf-Speicher: Sperrliste fehlt.");
   }
   const jetzt = o.jetzt || (() => Date.now());
   const ttlMs = o.ttlMs ?? NACHTLAUF_SPEICHER_MAX_TTL_MS;
-  const sperrlisteFuer = o.sperrlisteFuer || null;
+  const sperrlisteFuer = o.sperrlisteFuer;
   const zeitJetzt = () => {
     const t = jetzt();
     if (typeof t !== "number" || !Number.isFinite(t)) throw new Error("Nachtlauf-Speicher: Zeitgeber unbrauchbar.");
@@ -179,12 +179,10 @@ export function erzeugeNachtlaufSpeicher(o) {
       }
       const antwort = antwortBereinigen(daten.antwort);
       const kennzeichnung = kennzeichnungPruefen(daten.kennzeichnung);
-      if (sperrlisteFuer) {
-        const sperrliste = await sperrlisteFuer(einheit);
-        if (!sperrliste) throw new Error("Nachtlauf-Ablage: Sperrliste fehlt.");
-        const leck = leckPruefen(zeichenketten(antwort), sperrliste);
-        if (!leck || leck.ok !== true) throw new Error("Nachtlauf-Ablage: Leck-Prüfung nicht bestanden.");
-      }
+      const sperrliste = await sperrlisteFuer(einheit);
+      if (!sperrliste) throw new Error("Nachtlauf-Ablage: Sperrliste fehlt.");
+      const leck = leckPruefen(zeichenketten(antwort), sperrliste);
+      if (!leck || leck.ok !== true) throw new Error("Nachtlauf-Ablage: Leck-Prüfung nicht bestanden.");
       const t = zeitJetzt();
       await store.setJSON(ergSchluessel(p.betriebKey, einheit), {
         v: NACHTLAUF_SPEICHER_VERSION,

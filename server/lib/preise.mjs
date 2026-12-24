@@ -1701,9 +1701,13 @@ export function preisRechnen(versionId, e) {
       ? ov.zusatzrabattProzent
       : null;
     if (ovZus !== null) {
-      const ovEnd = datumGueltig(ov.rabattGueltigBis) ? ov.rabattGueltigBis : (datumGueltig(ov.gueltigBis) ? ov.gueltigBis : null);
+      const hatEigenesEnde = ov.zusatzrabattGueltigBis !== undefined && ov.zusatzrabattGueltigBis !== null;
+      const ovEnd = hatEigenesEnde
+        ? (datumGueltig(ov.zusatzrabattGueltigBis) ? ov.zusatzrabattGueltigBis : null)
+        : (datumGueltig(ov.rabattGueltigBis) ? ov.rabattGueltigBis : (datumGueltig(ov.gueltigBis) ? ov.gueltigBis : null));
       const ovStart = datumGueltig(ov.gueltigAb) ? ov.gueltigAb : null;
-      if (ovEnd && stich && (!ovStart || (ovEnd >= ovStart && stich >= ovStart)) && stich <= ovEnd && overrideRabattImZeitraum(ov, stich)) {
+      const fensterOk = hatEigenesEnde ? true : overrideRabattImZeitraum(ov, stich);
+      if (ovEnd && stich && (!ovStart || (ovEnd >= ovStart && stich >= ovStart)) && stich <= ovEnd && fensterOk) {
         zusatzAktiv = {
           prozent: Math.min(100, runde(ovZus)),
           gueltigBis: ovEnd,
@@ -1794,7 +1798,7 @@ export function preisRechnen(versionId, e) {
   const bezahlteMonate = Number.isInteger(e.bezahlteMonate) && e.bezahlteMonate >= 1
     ? e.bezahlteMonate
     : (laufzeitMatch && Number(laufzeitMatch[1]) >= 1 ? Number(laufzeitMatch[1]) : null);
-  if (ovFmAnzahl > 0 && rohFmVariante === "laufzeitverlaengerung" && e.istFreimonat === true && e.istVerlaengerungsFreimonat !== true) {
+  if (ovFmAnzahl > 0 && rohFmVariante === "laufzeitverlaengerung" && e.istFreimonat === true) {
     throw new Error("Doppelte Vergünstigung ausgeschlossen: istFreimonat darf bei freimonateVariante 'laufzeitverlaengerung' nicht gesetzt werden.");
   }
   if (ovFmAnzahl > 0 && rohFmVariante === "preisreduzierung" && e.istVerlaengerungsFreimonat === true) {

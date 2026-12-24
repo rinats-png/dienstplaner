@@ -449,4 +449,46 @@ describe("EX-02 (Option C): freimonateVariante preisreduzierung vs. laufzeitverl
     expect(neukunde.testphase).toMatchObject({ modus: "regulaer", tage: 30, aktiv: true });
     expect(neukunde.gesamt).toBe(99 + 19); // nur Grundtarif kostenlos
   });
+
+  it("Review-Härtung P2-1/P2-2/P3-2: getrenntes zusatzrabattGueltigBis, versionId in mandantGrenzpruefung & kombinierte Flags", () => {
+    // P2-1: kürzeres zusatzrabattGueltigBis schneidet Basis-/Pilotrabatt (rabattGueltigBis) nicht ab
+    const ov = {
+      begruendung: "Pilot + befristeter Zusatz",
+      gueltigAb: "2027-01-01",
+      rabattProzent: 20,
+      rabattGueltigBis: "2027-12-31",
+      zusatzrabattProzent: 10,
+      zusatzrabattGueltigBis: "2027-03-31",
+    };
+    const maerz = preisRechnen(PREISVERSION_2027, { tarif: "basis", planer: 1, stichtag: "2027-03-15", override: ov });
+    expect(maerz.rabatt).toMatchObject({ kaskade: true, basisProzent: 20, zusatzrabattProzent: 10 });
+    const april = preisRechnen(PREISVERSION_2027, { tarif: "basis", planer: 1, stichtag: "2027-04-15", override: ov });
+    expect(april.rabatt).toMatchObject({ art: "individuell", prozent: 20 });
+    expect(april.rabatt.kaskade).toBeUndefined();
+
+    // P3-2: beide Freimonats-Flags gleichzeitig abweisen
+    expect(() => preisRechnen(PREISVERSION_2027, {
+      tarif: "basis",
+      planer: 1,
+      istFreimonat: true,
+      istVerlaengerungsFreimonat: true,
+      override: { begruendung: "Verlängerung", freimonate: 2, freimonateVariante: "laufzeitverlaengerung" },
+    })).toThrow(/Doppelte Vergünstigung/i);
+
+    // P2-2: mandantGrenzpruefung nutzt opts.versionId auch bei aktivePlanerAnzahl
+    const mAlt = {
+      id: "m-alt-2027",
+      tarif: "enterprise",
+      preisversion: PREISVERSION_1211,
+      personen: [
+        { id: "bl1", rolle: "leitung", aktiv: true, zugang: true },
+        { id: "bl2", rolle: "leitung", aktiv: true, zugang: true },
+        ...Array.from({ length: 15 }, (_, i) => ({ id: `pl${i}`, rolle: "planer", aktiv: true, zugang: true })),
+      ],
+    };
+    const gr = mandantGrenzpruefung(mAlt, "2027-02-01", { versionId: PREISVERSION_2027 });
+    expect(gr.planer).toBe(16);
+    expect(gr.planerUeberschritten).toBe(true);
+    expect(gr.schwellenUeberschritten).toBe(true);
+  });
 });

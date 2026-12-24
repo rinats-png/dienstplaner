@@ -332,12 +332,14 @@ describe("Persistenter Store (ablage.mjs / getStore(\"centric-ki-lauf\"))", () =
     expect(() => erzeugeNachtlaufSpeicher({})).toThrow();
     expect(() => erzeugeNachtlaufSpeicher({ store: { get() {}, setJSON() {}, delete() {} } })).toThrow();
     const okStore = { get: async () => null, setJSON: async () => {}, delete: async () => {}, list: async () => ({ blobs: [] }) };
-    expect(() => erzeugeNachtlaufSpeicher({ store: okStore, ttlMs: 0 })).toThrow();
-    expect(() => erzeugeNachtlaufSpeicher({ store: okStore, ttlMs: NACHTLAUF_SPEICHER_MAX_TTL_MS + 1 })).toThrow();
-    expect(() => erzeugeNachtlaufSpeicher({ store: okStore, jetzt: "nie" })).toThrow();
+    const okSperr = () => ({ namen: [], betriebsnamen: [], raum: [] });
+    expect(() => erzeugeNachtlaufSpeicher({ store: okStore })).toThrow(/Sperrliste/);
+    expect(() => erzeugeNachtlaufSpeicher({ store: okStore, ttlMs: 0, sperrlisteFuer: okSperr })).toThrow();
+    expect(() => erzeugeNachtlaufSpeicher({ store: okStore, ttlMs: NACHTLAUF_SPEICHER_MAX_TTL_MS + 1, sperrlisteFuer: okSperr })).toThrow();
+    expect(() => erzeugeNachtlaufSpeicher({ store: okStore, jetzt: "nie", sperrlisteFuer: okSperr })).toThrow();
     expect(() => erzeugeNachtlaufSpeicher({ store: okStore, sperrlisteFuer: 123 })).toThrow();
-    expect(() => erzeugeBatchNachtlauf({ batch: t.batch, store: okStore, hauptbuch: t.hauptbuch })).toThrow();
-    expect(() => erzeugeBatchNachtlauf({ batch: t.batch, store: okStore, ablage: t.ablage })).toThrow();
+    expect(() => erzeugeBatchNachtlauf({ batch: t.batch, store: okStore, hauptbuch: t.hauptbuch, sperrlisteFuer: okSperr })).toThrow();
+    expect(() => erzeugeBatchNachtlauf({ batch: t.batch, store: okStore, ablage: t.ablage, sperrlisteFuer: okSperr })).toThrow();
   });
 
   it("Rundweg über echte Dateiablage: Neustart-Idempotenz, Mandantentrennung, kein Klartext-PII auf Platte, Löschen & Aufräumen", async () => {
@@ -347,10 +349,14 @@ describe("Persistenter Store (ablage.mjs / getStore(\"centric-ki-lauf\"))", () =
         eintragBetrieb("m1", steuerung(), "raum-b"),
       ];
       const uhr = { t: Date.UTC(2026, 10, 16, 3, 0, 0) };
+      const sperrlisteFuer = (einheit) => {
+        const b = betriebe.find((x) => einheit.endsWith(`-${nachtlaufBetriebKey(x.bestand, x.betrieb)}`)) || betriebe[0];
+        return sperrlisteBilden(b.mandant, { raum: b.bestand });
+      };
       const bauLauf = (bListe = betriebe) => {
         const t = bauen({ betriebe: bListe });
-        const speicher = erzeugeNachtlaufSpeicher({ store, jetzt: () => uhr.t });
-        const nacht = erzeugeBatchNachtlauf({ batch: t.batch, store, jetzt: () => uhr.t, schalter: AN, prozessSchalter: "an" });
+        const speicher = erzeugeNachtlaufSpeicher({ store, jetzt: () => uhr.t, sperrlisteFuer });
+        const nacht = erzeugeBatchNachtlauf({ batch: t.batch, store, jetzt: () => uhr.t, schalter: AN, prozessSchalter: "an", sperrlisteFuer });
         return { t, speicher, nacht };
       };
 
@@ -400,13 +406,14 @@ describe("Persistenter Store (ablage.mjs / getStore(\"centric-ki-lauf\"))", () =
 
   it("Absturz nach Teilausführung: persistentes Hauptbuch führt nur offene Einheiten nach", async () => {
     await mitTempAblage(async ({ store }) => {
+      const okSperr = () => sperrlisteBilden(betrieb("m1"), { raum: "raum-a" });
       const t1 = bauen({ skript: (nr) => { if (nr === 2) throw new Error("Absturz"); return { text: "Aus den Fakten." }; } });
-      const nacht1 = erzeugeBatchNachtlauf({ batch: t1.batch, store, schalter: AN, prozessSchalter: "an" });
+      const nacht1 = erzeugeBatchNachtlauf({ batch: t1.batch, store, schalter: AN, prozessSchalter: "an", sperrlisteFuer: okSperr });
       const r1 = await nacht1.laufen({ heute: HEUTE, betriebe: () => t1.betriebe });
       expect(r1).toMatchObject({ fertig: 2, offen: 1 });
 
       const t2 = bauen();
-      const nacht2 = erzeugeBatchNachtlauf({ batch: t2.batch, store, schalter: AN, prozessSchalter: "an" });
+      const nacht2 = erzeugeBatchNachtlauf({ batch: t2.batch, store, schalter: AN, prozessSchalter: "an", sperrlisteFuer: okSperr });
       const r2 = await nacht2.laufen({ heute: HEUTE, betriebe: () => t2.betriebe });
       expect(r2).toMatchObject({ uebersprungen: 2, eingeplant: 1, fertig: 1, offen: 0 });
       expect(t2.anbieter.aufrufe).toHaveLength(1);
@@ -435,7 +442,7 @@ describe("Persistenter Store (ablage.mjs / getStore(\"centric-ki-lauf\"))", () =
       /* Beschädigtes Hauptbuch wirft: der Nachtlauf setzt versuche nicht zurück und ruft kein Gateway. */
       await store.setJSON(`${NACHTLAUF_SPEICHER_PRAEFIX}hb:${key}:${einheit}`, { v: 1, manipuliert: true });
       const t = bauen();
-      const nacht = erzeugeBatchNachtlauf({ batch: t.batch, store, schalter: AN, prozessSchalter: "an", funktionen: ["F4"] });
+      const nacht = erzeugeBatchNachtlauf({ batch: t.batch, store, schalter: AN, prozessSchalter: "an", funktionen: ["F4"], sperrlisteFuer: () => sperrliste });
       const r = await nacht.laufen({ heute: HEUTE, betriebe: () => t.betriebe });
       expect(r).toMatchObject({ eingeplant: 0, fertig: 0, offen: 1 });
       expect(t.gateway.ausfuehren).not.toHaveBeenCalled();
@@ -449,6 +456,7 @@ describe("Persistenter Store (ablage.mjs / getStore(\"centric-ki-lauf\"))", () =
           delete: del,
           list: async ({ prefix }) => ({ blobs: prefix.includes(":hb:") ? [{ key: `${prefix}${key}:${einheit}` }] : [] }),
         },
+        sperrlisteFuer: () => sperrliste,
       });
       expect(await fehlerSp.aufraeumen()).toEqual({ geprueft: 1, faellig: 0, geloescht: 0, fehler: 1 });
       expect(del).not.toHaveBeenCalled();
@@ -487,11 +495,12 @@ describe("Persistenter Store (ablage.mjs / getStore(\"centric-ki-lauf\"))", () =
         schlafen: () => Promise.resolve(),
       });
       const batch = erzeugeBatchLauf({ gateway: gw, limits, schalter: AN, funktionenFreigegeben: ALLE, kostenMaxJeStufe: () => 0 });
-      const nacht = erzeugeBatchNachtlauf({ batch, store, schalter: AN, prozessSchalter: "an" });
+      const okSperr = () => sperrlisteBilden(betrieb("m1"), { raum: "raum-a" });
+      const nacht = erzeugeBatchNachtlauf({ batch, store, schalter: AN, prozessSchalter: "an", sperrlisteFuer: okSperr });
       const r = await nacht.laufen({ heute: HEUTE, betriebe: () => betriebe });
       expect(r.fertig).toBe(0);
       expect(transport).not.toHaveBeenCalled();
-      const sp = erzeugeNachtlaufSpeicher({ store });
+      const sp = erzeugeNachtlaufSpeicher({ store, sperrlisteFuer: okSperr });
       expect(await sp.listen({ bestand: "raum-a", betrieb: 0 })).toHaveLength(0);
     });
   });

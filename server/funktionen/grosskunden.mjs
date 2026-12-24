@@ -265,12 +265,12 @@ export function standorteAnzahl(mandant) {
 }
 
 /** Zählt gezählte Planer-Zugänge eines Mandanten kanonisch (inkl. 1. BL frei, 2.+ BL, SUB mit Planungsrecht). */
-function aktivePlanerAnzahl(mandant, heute) {
+function aktivePlanerAnzahl(mandant, heute, versionIdOverride = null) {
   if (!mandant || !Array.isArray(mandant.personen)) return 0;
   const monat = typeof heute === "string" && heute.length >= 7 ? heute.slice(0, 7) : "";
   let tarifObj = null;
   try {
-    const versionId = monat ? preisversionImMonat(mandant, monat) : AKTUELLE_PREISVERSION;
+    const versionId = versionIdOverride || (monat ? preisversionImMonat(mandant, monat) : AKTUELLE_PREISVERSION);
     const v = preisversion(versionId);
     const tarifId = monat ? tarifImMonat(mandant, monat) : mandant.tarif;
     tarifObj = tarifVon(v, tarifId) || tarifVon(v, "enterprise");
@@ -286,9 +286,6 @@ function aktivePlanerAnzahl(mandant, heute) {
  * ODER > GROSSKUNDE_PLANER_SCHWELLE (15) gezählte Planer.
  */
 export function mandantGrenzpruefung(mandant, heute, opts = {}) {
-  const aktiveMa = aktivePersonenAnzahl(mandant, heute);
-  const standorte = standorteAnzahl(mandant);
-  const planer = aktivePlanerAnzahl(mandant, heute);
   const monat = typeof heute === "string" && heute.length >= 7 ? heute.slice(0, 7) : "";
   let versionId = opts && typeof opts.versionId === "string" ? opts.versionId : null;
   if (!versionId) {
@@ -300,6 +297,9 @@ export function mandantGrenzpruefung(mandant, heute, opts = {}) {
       versionId = AKTUELLE_PREISVERSION;
     }
   }
+  const aktiveMa = aktivePersonenAnzahl(mandant, heute);
+  const standorte = standorteAnzahl(mandant);
+  const planer = aktivePlanerAnzahl(mandant, heute, versionId);
   const ist2027 = versionId === PREISVERSION_2027;
   if (ist2027) {
     const v = preisversion(versionId);
@@ -1268,7 +1268,7 @@ export function angebotRechnen(konfiguration, preislisteItems = [], opts = {}) {
   const freimonateVariante = freimonate > 0 ? (k.freimonateVariante || "preisreduzierung") : null;
   const laufzeit = k.vertragsdauerMonate || 12;
   const bezahlteLaufzeit = freimonateVariante === "laufzeitverlaengerung" ? laufzeit : Math.max(0, laufzeit - freimonate);
-  const bezahlteErstesJahr = freimonateVariante === "laufzeitverlaengerung" ? 12 : Math.max(0, 12 - freimonate);
+  const bezahlteErstesJahr = freimonateVariante === "laufzeitverlaengerung" ? Math.min(12, bezahlteLaufzeit) : Math.max(0, 12 - freimonate);
   const leistungszeitraumMonate = freimonateVariante === "laufzeitverlaengerung" ? laufzeit + freimonate : laufzeit;
   const erstesJahrUmsatzNetto = (mrrCent * bezahlteErstesJahr + einmaligCent) / 100;
   const gesamtvertragswertNetto = (mrrCent * bezahlteLaufzeit + einmaligCent) / 100;
@@ -2624,13 +2624,12 @@ export async function grosskundenBehandeln(req, deps = {}) {
           ...(pilotProzent !== null ? { sonderrabattProzent: pilotProzent } : {}),
           ...(jahresProzent !== null ? { jahresrabattProzent: jahresProzent } : {}),
           ...(effRabattProzent > 0 ? { rabattProzent: effRabattProzent } : {}),
+          ...(pilotGueltigBis ? { rabattGueltigBis: pilotGueltigBis } : {}),
           ...(!hatFestpreis && typeof k.zusatzrabattProzent === "number" && k.zusatzrabattProzent > 0 && k.zusatzrabattGueltigBis ? {
             zusatzrabattProzent: k.zusatzrabattProzent,
+            zusatzrabattGueltigBis: k.zusatzrabattGueltigBis,
             ablaufHinweisTage: k.ablaufHinweisTage ?? RABATT_ABLAUF_HINWEIS_TAGE,
-            rabattGueltigBis: pilotGueltigBis && pilotGueltigBis < k.zusatzrabattGueltigBis
-              ? pilotGueltigBis
-              : k.zusatzrabattGueltigBis,
-          } : (pilotGueltigBis ? { rabattGueltigBis: pilotGueltigBis } : {})),
+          } : {}),
           ...(k.kuendigungsfrist ? { kuendigungsfrist: ohneSpitz(k.kuendigungsfrist, 160) } : {}),
           ...(k.vertragsdauerMonate ? { vertragslaufzeit: `${k.vertragsdauerMonate} Monate` } : {}),
           ...(Object.keys(paketPreise).length ? { paketPreise } : {}),

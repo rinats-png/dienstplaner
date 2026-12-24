@@ -285,8 +285,10 @@ export function UebersichtTab({ uebersicht, onStatusGespeichert, onAngebotStarte
               <strong className="c15-gk-schwelle">{zahl(planerAb)}+ gezählten Planern (&gt; {zahl(planerSchwelle)})</strong>
             </>
           )}{" "}
-          {standortSchwelle === null && planerAb === null && uebersicht.altSchwellen
-            ? `(Altverträge ≤ 2026-12-19: > ${zahl(uebersicht.altSchwellen.standorte)} Standorte oder ${zahl(uebersicht.altSchwellen.planer + 1)}+ gezählte Planer inkl. 1. BL kostenlos). `
+          {uebersicht.altSchwellen
+            ? (standortSchwelle === null && planerAb === null
+              ? `(Altverträge ≤ 2026-12-19: > ${zahl(uebersicht.altSchwellen.standorte)} Standorte oder ${zahl(uebersicht.altSchwellen.planer + 1)}+ gezählte Planer inkl. 1. BL kostenlos). `
+              : `(in aktuellen Tarifen: 1. Betriebsleiter kostenlos und nicht mitgezählt; weitere Betriebsleiter sowie Sub-Planer mit Planungsrecht zählen mit; Altverträge ≤ 2026-12-19: > ${zahl(uebersicht.altSchwellen.standorte)} Standorte oder ${zahl(uebersicht.altSchwellen.planer + 1)}+ gezählte Planer). `)
             : "(in aktuellen Tarifen: 1. Betriebsleiter kostenlos und nicht mitgezählt; weitere Betriebsleiter sowie Sub-Planer mit Planungsrecht zählen mit). "}
           Es werden ausschließlich aggregierte Kennzahlen gezeigt — keine Personennamen oder E-Mail-Adressen.
         </div>

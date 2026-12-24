@@ -88,6 +88,7 @@ const LEER_OV = Object.freeze({
   rabattProzent: "",
   sonderrabattProzent: "",
   zusatzrabattProzent: "",
+  zusatzrabattGueltigBis: "",
   jahresrabattProzent: "",
   ablaufHinweisTage: "",
   freimonate: "",
@@ -235,6 +236,7 @@ export function KaufmaennischKonsole({
             rabattProzent: wert("rabattProzent"),
             sonderrabattProzent: wert("sonderrabattProzent"),
             zusatzrabattProzent: wert("zusatzrabattProzent"),
+            zusatzrabattGueltigBis: wert("zusatzrabattGueltigBis"),
             jahresrabattProzent: wert("jahresrabattProzent"),
             ablaufHinweisTage: wert("ablaufHinweisTage"),
             freimonate: wert("freimonate"),
@@ -453,8 +455,11 @@ export function KaufmaennischKonsole({
     if (ovFelder.gueltigAb && ovFelder.rabattGueltigBis && ovFelder.rabattGueltigBis < ovFelder.gueltigAb) {
       return fehlerNeu(new Error("rabattGueltigBis darf nicht vor gueltigAb liegen."));
     }
-    if (ovFelder.zusatzrabattProzent !== "" && Number(ovFelder.zusatzrabattProzent) > 0 && !ovFelder.rabattGueltigBis && !ovFelder.gueltigBis) {
-      return fehlerNeu(new Error("zusatzrabattProzent > 0 erfordert rabattGueltigBis oder gueltigBis."));
+    if (ovFelder.gueltigAb && ovFelder.zusatzrabattGueltigBis && ovFelder.zusatzrabattGueltigBis < ovFelder.gueltigAb) {
+      return fehlerNeu(new Error("zusatzrabattGueltigBis darf nicht vor gueltigAb liegen."));
+    }
+    if (ovFelder.zusatzrabattProzent !== "" && Number(ovFelder.zusatzrabattProzent) > 0 && !ovFelder.zusatzrabattGueltigBis && !ovFelder.rabattGueltigBis && !ovFelder.gueltigBis) {
+      return fehlerNeu(new Error("zusatzrabattProzent > 0 erfordert zusatzrabattGueltigBis, rabattGueltigBis oder gueltigBis."));
     }
     try {
       const ov = { begruendung: ovFelder.begruendung.trim() };
@@ -480,7 +485,7 @@ export function KaufmaennischKonsole({
       ];
       const textFelder = [
         "tarifName", "vertragsbezeichnung", "intelligenceUmfang", "supportPaket", "freimonateVariante",
-        "gueltigAb", "gueltigBis", "rabattGueltigBis", "abrechnungsintervall", "vertragslaufzeit", "kuendigungsfrist",
+        "gueltigAb", "gueltigBis", "rabattGueltigBis", "zusatzrabattGueltigBis", "abrechnungsintervall", "vertragslaufzeit", "kuendigungsfrist",
       ];
       for (const k of numFelder) {
         if (ovFelder[k] !== "") ov[k] = Number(ovFelder[k]);
@@ -814,7 +819,7 @@ export function KaufmaennischKonsole({
           <div className="c15-km-pad">
             <div className="c15-km-zeile">
               <div className="c15-km-meta">Vorrangfolge: <strong>Vertrag/Override &gt; Kunden-Rabatt &gt; Aktive Preisversion</strong>. Bestehende Altverträge bleiben unverändert geschützt.</div>
-              <Pill size="sm" tone="neutral">46 Validierte Felder (§ 25)</Pill>
+              <Pill size="sm" tone="neutral">47 Validierte Felder (§ 25)</Pill>
             </div>
             <div className="c15-km-grid">
               <Field label="Mandant">
@@ -893,6 +898,7 @@ export function KaufmaennischKonsole({
                 <Field label="Gültig ab"><Inp type="date" value={ovFelder.gueltigAb} onChange={(e) => setOvFeld("gueltigAb", e.target.value)} /></Field>
                 <Field label="Gültig bis"><Inp type="date" value={ovFelder.gueltigBis} onChange={(e) => setOvFeld("gueltigBis", e.target.value)} /></Field>
                 <Field label="Rabatt gültig bis"><Inp type="date" value={ovFelder.rabattGueltigBis} onChange={(e) => setOvFeld("rabattGueltigBis", e.target.value)} /></Field>
+                <Field label="Zusatzrabatt gültig bis"><Inp type="date" value={ovFelder.zusatzrabattGueltigBis} onChange={(e) => setOvFeld("zusatzrabattGueltigBis", e.target.value)} /></Field>
                 <Field label="Abrechnungsintervall"><Inp value={ovFelder.abrechnungsintervall} placeholder="monatlich / jährlich" onChange={(e) => setOvFeld("abrechnungsintervall", e.target.value)} /></Field>
                 <Field label="Vertragslaufzeit"><Inp value={ovFelder.vertragslaufzeit} placeholder="z. B. 12 Monate" onChange={(e) => setOvFeld("vertragslaufzeit", e.target.value)} /></Field>
                 <Field label="Kündigungsfrist"><Inp value={ovFelder.kuendigungsfrist} placeholder="z. B. 3 Monate" onChange={(e) => setOvFeld("kuendigungsfrist", e.target.value)} /></Field>
@@ -917,6 +923,7 @@ export function KaufmaennischKonsole({
                   {ovGeladen.gueltigAb ? <>Gültig ab: <strong>{fDatum(ovGeladen.gueltigAb)}</strong> · </> : null}
                   {ovGeladen.gueltigBis ? <>bis: <strong>{fDatum(ovGeladen.gueltigBis)}</strong> · </> : null}
                   {ovGeladen.rabattGueltigBis ? <>Rabatt bis: <strong>{fDatum(ovGeladen.rabattGueltigBis)}</strong> · </> : null}
+                  {ovGeladen.zusatzrabattGueltigBis ? <>Zusatzrabatt bis: <strong>{fDatum(ovGeladen.zusatzrabattGueltigBis)}</strong> · </> : null}
                   Begründung: <strong>{ovGeladen.begruendung || "—"}</strong>
                 </div>
               </div>

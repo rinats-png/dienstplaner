@@ -408,7 +408,7 @@ export function ZahlungsstatusKarte({
             Neue Entwürfe nutzen Preisversion {preisQuelle.versionId} und den aktuellen USt.-Satz (0 % bleibt 0 %). Bestehende Rechnungen bleiben unverändert.
           </span>
           <span className="c15-zahl-hinweis">
-            Hinweis: Zahlungsstatus, Rücklastschrift und Testrechnungen werden getrennt vom oberen Rechnungsausgang gespeichert (zahlung:zustand); Einträge aus dem Rechnungsausgang werden nicht automatisch übernommen oder synchronisiert (Übernahme nur manuell über „In Zahlungsstatus übernehmen“).
+            Hinweis: Zahlungsstatus, Rücklastschrift und Testrechnungen werden getrennt vom oberen Rechnungsausgang gespeichert (zahlung:zustand); Einträge aus dem Rechnungsausgang werden nicht automatisch übernommen oder synchronisiert (Übernahme nur manuell per Schaltfläche bei nicht stornierten Einträgen).
           </span>
           <div className="c15-zahl-aktionen">
             <label className="c15-zahl-check">
