@@ -80,6 +80,41 @@ describe("F12 Abschluss-Prüfliste", () => {
     expect(abschlussPruefliste(m, "2026-11", HEUTE)).toEqual(abschlussPruefliste(m, "2026-11", HEUTE));
     expect(abschlussPruefliste(m, "2026-13", HEUTE)).toEqual({ ok: false, grund: "monat-ungueltig" });
   });
+  it("additive reale Prüfpunkte aus einstempeln/erfassung/anfragen ohne nichtBewertet zu verfälschen und ohne Personen-/Diagnose-Lecks", () => {
+    const m = betrieb();
+    m.einstempeln = {
+      "p1|2026-11-05": { start: "06:00", ende: "14:00", antraege: [
+        { id: "k1", status: "offen" },
+        { id: "k2", status: "genehmigt" },
+      ] },
+      "p2|2026-11-06": { start: "06:00", ende: "14:00", antraege: [{ id: "k3", status: "offen", selbstKlaerung: true }] },
+      "p3|2026-11-07": { start: "06:00" }, // unvollständiger Stempel
+      "p1|2026-10-05": { start: "06:00", antraege: [{ id: "k-alt", status: "offen" }] }, // Vormonat: nicht gezählt
+    };
+    m.erfassung = {
+      "p1|2026-11-08": { start: "06:00", ende: "14:00", bestaetigt: false }, // unbestätigt
+      "p2|2026-11-09": { start: "06:00", ende: "14:00", bestaetigt: true }, // bestätigt
+      "p3|2026-11-10": { start: "06:00", ende: "14:00", bestaetigt: false, selbstauskunft: { status: "offen" } }, // Antrag, nicht unbestätigt
+    };
+    m.anfragen = [
+      { id: "r1", personId: "p1", typ: "tausch", status: "offen", von: "2026-11-05" },
+      { id: "r2", personId: "p2", typ: "abwesenheit", status: "offen", von: "2026-11-12", notiz: "Geheimdiagnose" },
+      { id: "r3", personId: "p3", typ: "abwesenheit", status: "genehmigt", von: "2026-11-12" },
+    ];
+    const r = abschlussPruefliste(m, "2026-11");
+    expect(r.ok).toBe(true);
+    expect(r.nichtBewertet).toEqual(["zuschlagszuordnung", "vormonatsabweichung", "fehlende_zeiterfassung"]);
+    expect(r.punkte.find((p) => p.art === "antrag_offen")).toMatchObject({ anzahl: 1, schwere: "pruefen", ziel: "antraege" });
+    expect(r.punkte.find((p) => p.art === "korrektur_offen")).toMatchObject({ anzahl: 2, schwere: "pruefen", ziel: "zeiten" });
+    expect(r.punkte.find((p) => p.art === "selbstklaerung_offen")).toMatchObject({ anzahl: 1, schwere: "pruefen", ziel: "zeiten" });
+    expect(r.punkte.find((p) => p.art === "stempel_unvollstaendig")).toMatchObject({ anzahl: 1, schwere: "pruefen", ziel: "zeiten" });
+    expect(r.punkte.find((p) => p.art === "erfassung_unbestaetigt")).toMatchObject({ anzahl: 1, schwere: "hinweis", ziel: "zeiten" });
+    expect(r.punkte.find((p) => p.art === "tausch_offen")).toMatchObject({ anzahl: 1, schwere: "pruefen", ziel: "tauschboerse" });
+    expect(JSON.stringify(r)).not.toMatch(/"p[123]"|Zuname|Geheimdiagnose|abwesenheit/i);
+    // Leerbetrieb ohne diese Felder erfindet keine neuen Prüfpunkte
+    const leer = abschlussPruefliste(betrieb(), "2026-11");
+    expect(leer.punkte.map((p) => p.art)).toEqual(["konto_negativ"]);
+  });
 });
 
 describe("F4 Wochenbriefing", () => {

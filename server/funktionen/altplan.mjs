@@ -9,6 +9,8 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
 import { altplanVorschauAn, kiNotschalterGreift } from "../lib/schalter.mjs";
 import { altplanZeilenAusTabelle } from "../lib/intelligence/funktionen/altplan-tabelle.mjs";
+import { altplanTabelleMaskieren, F7A_MASKIERUNG_VERSION } from "../lib/intelligence/funktionen/altplan-maskierung.mjs";
+import { sperrlisteBilden } from "../lib/intelligence/leckpruefung.mjs";
 import { altplanVorschau, ALTPLAN_GRENZEN } from "../lib/intelligence/funktionen/altplan.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { mitTarifHinweis, tarifWegPruefen } from "../lib/tarif-weg.mjs";
@@ -20,7 +22,9 @@ import { mitTarifHinweis, tarifWegPruefen } from "../lib/tarif-weg.mjs";
 
    Schalter CENTRIC_ALTPLAN_VORSCHAU, nur genau "true" (Vorgabe AUS: nicht eingehängt, 404). Nur die WIRKSAME Leitung; Raum und
    Betrieb stammen nur aus der Sitzung. Der Rumpf trägt die bereits gelesenen Zellen EINES Tabellenblatts — keine Datei, kein
-   Upload. Nichts wird gespeichert oder übernommen, kein Inhalt protokolliert (bei einem Fehler nur eine feste Zeile); kein Modell, kein Netz. Antworten nennen keine Zellinhalte.
+   Upload. Vor der Verarbeitung läuft eine serverseitige Maskierungs- und Leckprüfungs-Vorstufe (altplanTabelleMaskieren mit
+   sperrlisteBilden aus dem Betrieb, fail closed, proben: 0). Nichts wird gespeichert oder übernommen, kein Inhalt protokolliert
+   (bei einem Fehler nur eine feste Zeile bzw. Code); kein Modell, kein Netz. Antworten nennen keine Zellinhalte.
    Der Betreiber-Notschalter CENTRIC_KI_NOTSCHALTER sperrt auch diesen Weg (404 für den gesperrten Betrieb).
    ========================================================================== */
 
@@ -31,6 +35,10 @@ const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 const UNGUELTIG = () => antwort({ fehler: "Ungültig.", text: `Bitte eine Tabelle mit höchstens ${ALTPLAN_GRENZEN.zeilen} Diensten aus ${ALTPLAN_GRENZEN.tage} Tagen senden.` }, 400);
+const MASKIERUNG_TEXT = Object.freeze({
+  KI_GROESSE: "Die maskierte Tabellenbeschreibung ist zu groß und wird nicht weitergegeben.",
+  KI_LECK: "Die Tabellenangaben enthalten möglicherweise Personendaten und werden nicht weitergegeben.",
+});
 
 const zelleOk = (z) => z === null || (typeof z === "string" && z.length <= TABELLE_GRENZEN.zelle) || (typeof z === "number" && Number.isFinite(z));
 const rumpfOk = (r) => !!r && typeof r === "object" && !Array.isArray(r) && Object.keys(r).every((k) => k === "tabelle" || k === "jahr")
@@ -75,9 +83,32 @@ export default async function altplanBehandeln(req) {
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
     if (!rumpfOk(rumpf)) return UNGUELTIG();
 
+    const sperrliste = sperrlisteBilden(mandant, { raum: s.bestand });
+    const maskiert = altplanTabelleMaskieren({ tabelle: rumpf.tabelle, sperrliste, jahr: rumpf.jahr, proben: 0 });
+    if (!maskiert.ok) {
+      if (maskiert.code === "KI_EINGABE") return UNGUELTIG();
+      const code = maskiert.code === "KI_GROESSE" ? "KI_GROESSE" : "KI_LECK";
+      await protokoll("fehler", kennungPerson(s), "altplanvorschau", `Maskierung abgewiesen: ${code}`).catch(() => {});
+      return antwort({
+        fehler: "Nicht verarbeitet.",
+        code,
+        text: MASKIERUNG_TEXT[code],
+        maskierung: { angewandt: false, version: F7A_MASKIERUNG_VERSION, spaltenGeprueft: 0, spaltenZugelassen: 0, ausgeschlossen: 0, freischaltungGesperrt: true },
+      }, code === "KI_GROESSE" ? 413 : 422);
+    }
+    const maskierung = {
+      angewandt: true,
+      version: F7A_MASKIERUNG_VERSION,
+      aufbau: maskiert.aufbau,
+      spaltenGeprueft: maskiert.indizes.length + maskiert.ausgeschlossen,
+      spaltenZugelassen: maskiert.indizes.length,
+      ausgeschlossen: maskiert.ausgeschlossen,
+      freischaltungGesperrt: maskiert.freischaltungGesperrt === true,
+    };
+
     const t = altplanZeilenAusTabelle(rumpf.tabelle, { jahr: rumpf.jahr });
-    if (t.status !== "ok") return antwort({ status: "nicht_erkannt", grund: t.grund });
-    if (!t.zeilen.length) return antwort({ status: "nicht_erkannt", grund: "leer", uebersprungen: t.uebersprungen.slice(0, ALTPLAN_GRENZEN.bericht) });
+    if (t.status !== "ok") return antwort({ status: "nicht_erkannt", grund: t.grund, maskierung });
+    if (!t.zeilen.length) return antwort({ status: "nicht_erkannt", grund: "leer", uebersprungen: t.uebersprungen.slice(0, ALTPLAN_GRENZEN.bericht), maskierung });
 
     const vorschau = await altplanVorschau({
       sitzung: { ...s, rolle: rolleWirksam, person: String(s.person) }, anfrage: { zeilen: t.zeilen }, heute: laufenderTag(),
@@ -85,7 +116,7 @@ export default async function altplanBehandeln(req) {
       /* Die Freigabe des Weges ist der Schalter oben; der Kern ruft kein Gateway und kein Modell. */
       schalter: { prozess: () => "an", laufzeit: () => "an" }, funktionenFreigegeben: ["F7A"],
     });
-    return mitTarifHinweis(antwort({ status: "ok", aufbau: t.aufbau, herkunft: t.herkunft, uebersprungen: t.uebersprungen.slice(0, ALTPLAN_GRENZEN.bericht), vorschau }), tarifAP.erg);
+    return mitTarifHinweis(antwort({ status: "ok", aufbau: t.aufbau, herkunft: t.herkunft, uebersprungen: t.uebersprungen.slice(0, ALTPLAN_GRENZEN.bericht), maskierung, vorschau }), tarifAP.erg);
   } catch (e) {
     /* Nie ein Text aus dem Kern (er könnte Daten nennen). */
     const c = e && typeof e.code === "string" ? e.code : "";

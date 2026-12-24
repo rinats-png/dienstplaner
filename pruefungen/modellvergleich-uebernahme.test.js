@@ -223,4 +223,72 @@ describe("FB1-14: Modellvergleich lädt Bestand nach erfolgreicher Übernahme ne
     expect(setView).toHaveBeenCalledTimes(1);
     expect(setView).toHaveBeenCalledWith("dienste");
   });
+
+  it("W-OP-79: aria-label, Checkbox-Sperre während Übernahme, Vorschau-Race und Mandantenwechsel-Reset", async () => {
+    const zweites = {
+      ...RANGFOLGE[0],
+      modellId: "drei-schicht",
+      rang: 2,
+      modellName: "3-Schicht-Modell",
+    };
+    let loeseA;
+    let loeseUebernahme;
+    const fetchMock = vi.fn((url, init) => {
+      const rumpf = JSON.parse(init.body);
+      if (url === "/api/dienstmodell/uebernehmen-vorschau") {
+        if (rumpf.modellId === "fuenf-schicht") return new Promise((r) => { loeseA = r; });
+        return Promise.resolve(jsonAntwort({ ok: true, vorschau: { vorschauHash: "vh-b", abDatum: "2026-12-22" } }));
+      }
+      if (url === "/api/dienstmodell/uebernehmen") return new Promise((r) => { loeseUebernahme = r; });
+      throw new Error(`Unerwartete URL: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    let aktuellerSitz = SITZ;
+    RT.slots = [];
+    RT.wartend = [];
+    RT.aufraeumen = [];
+    const rendere = () => {
+      RT.i = 0;
+      const baum = Modellvergleich({ sitz: aktuellerSitz, akt: null, initialRangfolge: [RANGFOLGE[0], zweites] });
+      for (const fn of RT.wartend.splice(0)) {
+        const cleanup = fn();
+        if (typeof cleanup === "function") RT.aufraeumen.push(cleanup);
+      }
+      return baum;
+    };
+    const knopfNachLabel = (label) => finde(rendere(), (n) => n.props.onClick && n.props["aria-label"] === label)[0];
+    const checkbox = () => finde(rendere(), (n) => n.type === "input" && n.props.type === "checkbox")[0];
+    try {
+      rendere();
+      expect(knopfNachLabel("Auswirkung prüfen: 5-Schicht-Modell")).toBeTruthy();
+      expect(knopfNachLabel("Auswirkung prüfen: 3-Schicht-Modell")).toBeTruthy();
+
+      const pA = knopfNachLabel("Auswirkung prüfen: 5-Schicht-Modell").props.onClick();
+      expect(textVon(rendere())).toContain("Auswirkungsvorschau wird vom Server geladen …");
+      await knopfNachLabel("Auswirkung prüfen: 3-Schicht-Modell").props.onClick();
+      loeseA(jsonAntwort({ ok: true, vorschau: { vorschauHash: "vh-a-alt", abDatum: "2026-12-22" } }));
+      await pA;
+
+      const textNachRace = textVon(rendere());
+      expect(textNachRace).toContain("vh-b");
+      expect(textNachRace).not.toContain("vh-a-alt");
+      expect(knopfNachLabel("Auswirkungsvorschau schließen: 3-Schicht-Modell")).toBeTruthy();
+
+      checkbox().props.onChange({ target: { checked: true } });
+      const uebernahme = finde(rendere(), (n) => n.props.onClick && textVon(n.props.children) === "Als Planungsgrundlage übernehmen")[0].props.onClick();
+      expect(checkbox().props.disabled).toBe(true);
+      loeseUebernahme(jsonAntwort({ ok: false, fehler: "Abgebrochen" }, 422));
+      await uebernahme;
+      expect(checkbox().props.disabled).toBe(false);
+
+      aktuellerSitz = { ...SITZ, mandant: { ...SITZ.mandant, id: "m-2" } };
+      rendere();
+      const nachWechsel = textVon(rendere());
+      expect(nachWechsel).not.toContain("vh-b");
+      expect(nachWechsel).not.toContain("Abgebrochen");
+    } finally {
+      RT.aufraeumen.splice(0).forEach((fn) => fn());
+    }
+  });
 });

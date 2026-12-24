@@ -74,8 +74,12 @@ export const VERBESSERN_TEXTE = Object.freeze({
   trotzdemEntwurf: "Im Monat mit Entwurf heißt „freigeben“: den Entwurf über „Veröffentlichen …“ im Monatsplan veröffentlichen. Dort stehen die Änderungen mit ihrer Herkunft zur Prüfung.",
   ergebnisTitelEntwurf: "Übernahme im Entwurf gespeichert",
   ergebnisEntwurfText: "Der veröffentlichte Plan ist unverändert. Zum Veröffentlichen den Entwurf im Monatsplan prüfen.",
+  geprueftZielEntwurf: "Ziel dieser Prüfung: der Entwurf dieses Monats (der veröffentlichte Plan bleibt unverändert).",
+  geprueftZielPlan: "Ziel dieser Prüfung: der Plan dieses Monats, soweit Beschäftigte ihn noch nicht sehen.",
   imEntwurf: "im Entwurf",
   rueckBestaetigenHinweisEntwurf: "Mit der Bestätigung werden diese Änderungen im Entwurf auf den Stand vor der Übernahme zurückgesetzt. Der veröffentlichte Plan bleibt unverändert, Beschäftigte werden nicht benachrichtigt.",
+  rueckErgebnisTitelEntwurf: "Rücknahme im Entwurf gespeichert",
+  rueckErgebnisEntwurfText: "Der veröffentlichte Plan bleibt unverändert.",
   verwerfen: "Anzeige verwerfen",
   laeuft: "Wird ausgeführt …",
   ergebnisTitel: "Übernahme gespeichert",
@@ -138,8 +142,12 @@ export function verbessernLeerText(d) {
   if (offen) return `Die Prüfung wurde an der Rechengrenze beendet: ${offen} von ${konflikte} gefundenen Konflikten ${offen === 1 ? "wurde" : "wurden"} nicht vollständig geprüft. ${keine}`;
   if (zahl(d && d.nichtBewertbar) || (d && d.datenOffen === true)) return `Die Prüfung ist unvollständig: Ein Teil ließ sich nicht bewerten, weil Ist-Daten fehlen. ${keine}`;
   if (konflikte && d.aufwand && d.aufwand.ausgeschoepft === true) return `Die Prüfung ist an eine Rechengrenze gestoßen. ${keine}`;
-  const fest = zahl(d && d.blockiert);
-  if (art === "blockiert" && fest) return `Keine Änderung ist vorgeschlagen: Bei ${fest} von ${konflikte} gefundenen Konflikten darf der Planer die Einteilung nicht ändern (angeheftet oder durch eine Muss-Vorgabe geschützt).${fest < konflikte ? " Für die übrigen fand er in seinen Suchgrenzen keine Verbesserung." : ""} ${nichts}`;
+  const fest = zahl(d && d.blockiert), angeheftet = zahl(d && d.angeheftet);
+  if (art === "blockiert" && fest) {
+    const schutz = angeheftet >= fest ? "angeheftet" : angeheftet > 0 ? "angeheftet oder durch eine Muss-Vorgabe geschützt – etwa eine Block-, Muster- oder Zählregel"
+      : "durch eine Muss-Vorgabe geschützt – etwa eine Block-, Muster- oder Zählregel";
+    return `Keine Änderung ist vorgeschlagen: Bei ${fest} von ${konflikte} gefundenen Konflikten darf der Planer die Einteilung nicht ändern (${schutz}).${fest < konflikte ? " Für die übrigen fand er in seinen Suchgrenzen keine Verbesserung." : ""} ${nichts}`;
+  }
   if (art === "keine-zulaessige") return `${konflikte === 1 ? "Für den gefundenen Konflikt" : `Für keinen der ${konflikte} gefundenen Konflikte`} gibt es ${konflikte === 1 ? "keine" : "eine"} zulässige Änderung: Nach den Regeln des Planers ist niemand als Ersatz oder Tauschpartner einsetzbar und kein anderer Tag möglich. ${nichts}`;
   return VERBESSERN_TEXTE.keiner;
 }
@@ -190,7 +198,7 @@ function Warnung({ w }) {
  * Nur die Darstellung (Eigenschaften statt Zustand, damit sie ohne Browser prüfbar ist).
  * `liste`: null oder { zeilen: verbessernZeilen(...), zaehler: Text, grenze: boolean }; `auswahl`: Indizes der Liste; `geprueft`: null oder { anzahl, nichtBewertet: [Text] };
  * `nbBestaetigt`: das nicht Bewertete ist ausdrücklich bestätigt; `ergebnis`: Rückmeldung nach der Übernahme;
- * `rueckErgebnis`: nach der Rücknahme { anzahl, zeitraum, warnung }; `rueckListe`: { zustand: "laden" | "fertig" | "fehler", eintraege, text };
+ * `rueckErgebnis`: nach der Rücknahme { anzahl, zeitraum, warnung, ziel? }; `rueckListe`: { zustand: "laden" | "fertig" | "fehler", eintraege, text };
  * `rueck`: null oder { uebernahme, anzahl, warnung }; `status`: null oder { ok, text, code? }; `ansageArt`: was die Ansage-Region sagt.
  */
 export function PlanerVerbessernAnsicht({ ym, offen = false, onOffen = () => {}, erstellenGrund = null, beschaeftigt = false,
@@ -210,10 +218,10 @@ export function PlanerVerbessernAnsicht({ ym, offen = false, onOffen = () => {},
   const ergSatz = ergebnis ? `${ergebnis.ziel === "entwurf" ? T.ergebnisTitelEntwurf : T.ergebnisTitel}: ${aenderungen(ergebnis.anzahl)}${zeitraumText(ergebnis.zeitraum) ? ` (${zeitraumText(ergebnis.zeitraum)})` : ""}.` : "";
   const fristSatz = ergebnis && ergebnis.rueckgaengigBis ? `Zurücknehmen ist möglich bis ${datumLang(ergebnis.rueckgaengigBis)}.` : "";
   const rueckPSatz = rueck ? `${T.rueckPruefung}: ${aenderungen(rueck.anzahl)} werden auf den Stand vor der Übernahme zurückgesetzt. Bisher wurde nichts geändert.` : "";
-  const rueckESatz = rueckErgebnis ? `${T.rueckErgebnisTitel}: ${aenderungen(rueckErgebnis.anzahl)}${zeitraumText(rueckErgebnis.zeitraum) ? ` (${zeitraumText(rueckErgebnis.zeitraum)})` : ""}.` : "";
+  const rueckESatz = rueckErgebnis ? `${rueckErgebnis.ziel === "entwurf" ? T.rueckErgebnisTitelEntwurf : T.rueckErgebnisTitel}: ${aenderungen(rueckErgebnis.anzahl)}${zeitraumText(rueckErgebnis.zeitraum) ? ` (${zeitraumText(rueckErgebnis.zeitraum)})` : ""}.` : "";
   const ansage = warten ? status.text : ({ liste: listeSatz, geprueft: gepSatz, ergebnis: `${ergebnis && ergebnis.ziel === "entwurf" ? T.ergebnisEntwurfText : ""} ${fristSatz} ${mitteilung}`, status: status && status.ok ? `${status.text} ${status.zusatz || ""}` : "",
     rueckPruefung: `${rueckPSatz} ${rueck ? besetzungSatz(rueck.warnung.unterbesetzt) : ""}`,
-    rueckErgebnis: `Beschäftigte wurden dabei nicht benachrichtigt. ${rueckErgebnis ? besetzungSatz(rueckErgebnis.warnung.unterbesetzt) : ""}` })[ansageArt] || "";
+    rueckErgebnis: `${rueckErgebnis && rueckErgebnis.ziel === "entwurf" ? `${T.rueckErgebnisEntwurfText} ` : ""}Beschäftigte wurden dabei nicht benachrichtigt. ${rueckErgebnis ? besetzungSatz(rueckErgebnis.warnung.unterbesetzt) : ""}` })[ansageArt] || "";
   const bestaetigenFrei = !!geprueft && nbBestaetigt && !beschaeftigt;
   return (
     <Card still className="planer-panel" data-testid="planer-verbessern" role="region" aria-label={`${T.titel}, ${monat}`}>
@@ -262,6 +270,7 @@ export function PlanerVerbessernAnsicht({ ym, offen = false, onOffen = () => {},
           {auswahl.length === 0 && <p>{T.pruefenKeine}</p>}
           {geprueft && <>
             <p><strong>{gepSatz}</strong></p>
+            {(geprueft.ziel || liste.ziel) && <p data-testid="planer-verbessern-geprueft-ziel">{(geprueft.ziel || liste.ziel) === "entwurf" ? T.geprueftZielEntwurf : T.geprueftZielPlan}</p>}
             <section aria-label={T.nichtBewertetTitel}>
               <p><strong>{T.nichtBewertetTitel}</strong></p>
               <p>{T.nichtBewertetHinweis}</p>
@@ -309,6 +318,7 @@ export function PlanerVerbessernAnsicht({ ym, offen = false, onOffen = () => {},
           {rueckErgebnis && <div>
             <h4 tabIndex={-1} ref={rueckRef}>{rueckESatz}</h4>
             <p>Beschäftigte wurden dabei nicht benachrichtigt.</p>
+            {rueckErgebnis.ziel === "entwurf" && <p data-testid="planer-verbessern-rueck-ziel">{T.rueckErgebnisEntwurfText}</p>}
             <Warnung w={rueckErgebnis.warnung} />
           </div>}
         </section>
@@ -473,7 +483,7 @@ export function PlanerVerbessern({ m, ym, sitz, akt, startOffen = false, freigeg
     if (!gilt()) { fremderMonat("rueckgaengig", monat, r); return; }
     if (r.ok) {
       const d = r.daten;
-      setRueckErgebnis({ anzahl: Number.isInteger(d.anzahl) ? d.anzahl : rueck.anzahl, zeitraum: d.zeitraum, warnung: verbessernWarnungAnzeige(d.warnung, m) });
+      setRueckErgebnis({ anzahl: Number.isInteger(d.anzahl) ? d.anzahl : rueck.anzahl, zeitraum: d.zeitraum, ziel: zielVon(d.ziel), warnung: verbessernWarnungAnzeige(d.warnung, m) });
       setErgebnis(null); setAnsageArt("rueckErgebnis");
     } else setStatus(statusAus(r));
     setRueck(null);

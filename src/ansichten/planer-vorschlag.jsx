@@ -31,6 +31,7 @@ import { dow } from "../regelwerk.js";
 import { planerRechte, planerZustand, vorschlagErstellenGrund, vorschlagZeilen, ablehnungen, unterbesetztAnzeige, andererMonatHinweis, planerLaufText, VORSCHLAG_SPRINGER_IN } from "../lib/planer-oberflaeche.js";
 import { berichtAnzeige, BERICHT_TEXTE } from "../lib/planer-bericht.js";
 import { PlanerAbschnittHinweis, PlanerAbschnittFortsetzung, abschnittAusAntwort, abschnittVorschlagText, abschnittFortsetzungText } from "../komponenten/planer-abschnitt-hinweis.jsx";
+import { PlanerBerichtKonflikte } from "../komponenten/planer-bericht-helfer.js";
 import * as SP from "../speicher.js";
 
 export const VORSCHLAG_TEXTE = Object.freeze({
@@ -130,15 +131,14 @@ function Erfuellungsbericht({ b }) {
       </ol>
       <h4>{T.konflikteTitel}</h4>
       {b.notizen.map((n, i) => <p key={i}>{n}</p>)}
-      {b.konflikte.length === 0 ? <p>{T.keineKonflikte}</p> : <>
-        <p>{T.wegeHinweis}</p>
-        <ul aria-label={T.konflikteTitel}>
-          {b.konflikte.map((x) => <li key={x.key}>
-            <strong>{x.wo}</strong>{x.was ? `: ${x.was}` : ""}
-            <p>{T.warum}: {x.warum.join(" ")}</p>
-            {x.wege.length > 0 ? <><p>{T.wege}:</p><ul aria-label={`${T.wege}: ${x.wo}`}>{x.wege.map((w, i) => <li key={i}>{w}</li>)}</ul></> : <p>{T.wege}: {x.wegeText}</p>}
-          </li>)}
-        </ul></>}
+      {b.konflikte.length === 0 ? (
+        <p>{T.keineKonflikte}</p>
+      ) : (
+        <PlanerBerichtKonflikte
+          konflikte={b.konflikte}
+          texte={T}
+        />
+      )}
     </>}
   </section>;
 }

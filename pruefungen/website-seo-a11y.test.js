@@ -174,6 +174,9 @@ function pruefeBau(dir, { vorschauErwartet = false } = {}) {
   const css = readFileSync(join(dir, "assets", "style.css"), "utf8");
   expect(css).toContain("@media (min-width:601px){.rechner-ein{padding:24px 0}}");
   expect(css).toContain(".ring-lab{grid-column:1;grid-row:1;min-height:0;min-width:0;overflow-wrap:break-word}");
+  expect(css).toContain(".rechner-ein>.feld:not(.ringfeld):not(.feld-voll){padding-top:16px}");
+  const optikCss = readFileSync(join(dir, "assets", "optik.css"), "utf8");
+  expect(optikCss).toContain("@media (min-width:601px) and (max-width:900px){.rechner-ein{");
 }
 
 describe("website-seo-a11y: Produktionsreife über alle 16 Seiten", () => {
