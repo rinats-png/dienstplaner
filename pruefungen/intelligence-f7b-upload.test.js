@@ -8,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { erzeugeUploadDienst, UPLOAD_ROLLEN } from "../server/lib/intelligence/upload/dienst.mjs";
 import { dateiPruefen, UPLOAD_GRENZEN } from "../server/lib/intelligence/upload/grenzen.mjs";
-import { scanAusfuehren, sha256 } from "../server/lib/intelligence/upload/scan.mjs";
+import { scanAusfuehren, scanAusfuehrenMitBefund, scannerKonfiguriert, SCAN_CODES, sha256 } from "../server/lib/intelligence/upload/scan.mjs";
 import { erzeugeScanAttrappe, TESTBEFALL_KENNUNG } from "../server/lib/intelligence/upload/scan-attrappe.mjs";
 import { erzeugeSpeicherAttrappe } from "../server/lib/intelligence/quarantaene/speicher.mjs";
 import { uebergangErlaubt, ZUSTAENDE, ANLAESSE } from "../server/lib/intelligence/quarantaene/zustand.mjs";
@@ -29,7 +29,7 @@ function bauen(o = {}) {
   const speicher = o.speicher || erzeugeSpeicherAttrappe();
   const scanner = "scanner" in o ? o.scanner : erzeugeScanAttrappe(o.modus || "erkennt");
   const ereignisse = [];
-  const dienst = erzeugeUploadDienst({ schalter: "schalter" in o ? o.schalter : AN, speicher, scanner, jetzt: () => uhr.t,
+  const dienst = erzeugeUploadDienst({ schalter: "schalter" in o ? o.schalter : AN, speicher, scanner, schwaerzer: o.schwaerzer, jetzt: () => uhr.t,
     zufallId: () => `Objekt${String(++n).padStart(12, "0")}`, audit: o.audit || ((e) => { ereignisse.push(e); }),
     fristen: o.fristen, grenzen: o.grenzen });
   return { dienst, speicher, scanner, uhr, ereignisse };
@@ -455,5 +455,181 @@ describe("Grenzen des Moduls (statisch): dunkel, ohne Netz, ohne Datei, ohne Anb
     expect(Object.keys(FUNKTIONEN)).not.toContain("F7B");   // kollision-ok: Array-Element-Vergleich auf dem Schlüssel „F7B“, kein Teilstring-Vergleich
     expect(startstufe("F7B")).toBeNull();
     expect(existsSync(path.join(WURZEL, "server/funktionen/upload.mjs"))).toBe(false);
+  });
+});
+
+describe("W-OP-84: Seitengrenze, SCANNER_NICHT_KONFIGURIERT, TOCTOU-Schutz und Bild-Aufbereitungspipeline", () => {
+  const u8 = (arr) => Uint8Array.from(arr);
+  const ascii = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0));
+  const be16 = (n) => u8([(n >>> 8) & 0xff, n & 0xff]);
+  const be32 = (n) => u8([(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff]);
+  const le16 = (n) => u8([n & 0xff, (n >>> 8) & 0xff]);
+  const le32 = (n) => u8([n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff]);
+  const concat = (...teile) => Buffer.concat(teile.map((t) => Buffer.from(t)));
+  const jpegSeg = (marker, payload) => concat(u8([0xff, marker]), be16(payload.length + 2), payload);
+  const baueValidJpeg = ({ vorScan = [], exifOrientation = null } = {}) => {
+    const app0 = jpegSeg(0xe0, concat(ascii("JFIF\0"), u8([1, 1, 0, 0, 1, 0, 1, 0, 0])));
+    const exif = exifOrientation === null ? [] : [jpegSeg(0xe1, concat(
+      ascii("Exif\0\0II"), le16(42), le32(8), le16(1),
+      le16(0x0112), le16(3), le32(1), le16(exifOrientation), le16(0), le32(0),
+      ascii("GPS=52.52,13.40 Anna_Pruef"),
+    ))];
+    const dqt = jpegSeg(0xdb, concat(u8([0x00]), new Uint8Array(64).fill(1)));
+    const dht = jpegSeg(0xc4, u8([0x00, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x05]));
+    const sof = jpegSeg(0xc0, u8([8, 0, 1, 0, 1, 1, 1, 0x11, 0]));
+    const sos = concat(jpegSeg(0xda, u8([1, 1, 0, 0, 63, 0])), u8([0x12, 0x34]));
+    return concat(u8([0xff, 0xd8]), app0, ...exif, ...vorScan, dqt, dht, sof, sos, u8([0xff, 0xd9]));
+  };
+  const refCrc32 = (bytes) => {
+    let c = 0xffffffff;
+    for (const b of bytes) {
+      c ^= b;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    }
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const pngChunk = (typ, payload = new Uint8Array(0)) => {
+    const kern = concat(ascii(typ), payload);
+    return concat(be32(payload.length), kern, be32(refCrc32(kern)));
+  };
+  const baueValidPng = (extraChunks = []) => concat(
+    u8([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk("IHDR", concat(be32(1), be32(1), u8([8, 2, 0, 0, 0]))),
+    ...extraChunks,
+    pngChunk("IDAT", u8([0x78, 0x9c, 0x63, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01])),
+    pngChunk("IEND"),
+  );
+
+  it("begrenzt PDF-Seitenzahl (seitenMax) über /Type /Page, /Type /Pages /Count und #-Kodierung", () => {
+    expect(UPLOAD_GRENZEN.seitenMax).toBe(50);
+    const seiten = (k) => Array.from({ length: k }, (_, i) => `${i + 2} 0 obj<</Type /Page /Parent 1 0 R>>endobj`).join("\n");
+    expect(dateiPruefen(PDF(seiten(50))).ok).toBe(true);
+    expect(dateiPruefen(PDF(seiten(51))).code).toBe("UPLOAD_SEITEN");
+    expect(dateiPruefen(PDF("1 0 obj<</Type/Pages/Resources<<>>/Count 51>>endobj")).code).toBe("UPLOAD_SEITEN");
+    expect(dateiPruefen(PDF("1 0 obj<</Type/Pages/Count -1>>endobj")).code).toBe("UPLOAD_SEITEN");
+    expect(dateiPruefen(PDF("1 0 obj<</#54ype/#50ages/Count 99>>endobj")).code).toBe("UPLOAD_SEITEN");
+    expect(dateiPruefen(PDF("1 0 obj<</Type/Pages/Count 50>>endobj")).ok).toBe(true);
+    expect(dateiPruefen(PDF("1 0 obj<</Type/Pages/Count 10>>endobj"), { ...UPLOAD_GRENZEN, seitenMax: 5 }).code).toBe("UPLOAD_SEITEN");
+    expect(dateiPruefen(PDF(), { ...UPLOAD_GRENZEN, seitenMax: 0 }).code).toBe("UPLOAD_EINGABE");
+  });
+
+  it("scanAusfuehrenMitBefund meldet SCANNER_NICHT_KONFIGURIERT und differenziert Fehlercodes fail-closed", async () => {
+    const b = pdf();
+    expect(scannerKonfiguriert(null)).toBe(false);
+    expect(scannerKonfiguriert(undefined)).toBe(false);
+    expect(scannerKonfiguriert({})).toBe(false);
+    expect(scannerKonfiguriert(erzeugeScanAttrappe("sauber"))).toBe(true);
+
+    for (const s of [null, undefined, {}, { pruefe: 5 }, "x"]) {
+      expect(await scanAusfuehrenMitBefund(s, b)).toEqual({ urteil: "fehler", code: SCAN_CODES.NICHT_KONFIGURIERT });
+    }
+    expect(await scanAusfuehrenMitBefund(erzeugeScanAttrappe("sauber"), b)).toEqual({ urteil: "sauber", code: SCAN_CODES.SAUBER });
+    expect(await scanAusfuehrenMitBefund(erzeugeScanAttrappe("befall"), b)).toEqual({ urteil: "befall", code: SCAN_CODES.BEFALL });
+    expect(await scanAusfuehrenMitBefund(erzeugeScanAttrappe("fehler"), b)).toEqual({ urteil: "fehler", code: SCAN_CODES.FEHLER });
+    expect(await scanAusfuehrenMitBefund(erzeugeScanAttrappe("haengt"), b, { fristMs: 10 })).toEqual({ urteil: "fehler", code: SCAN_CODES.FRIST });
+    expect(await scanAusfuehrenMitBefund(erzeugeScanAttrappe("fremder_hash"), b)).toEqual({ urteil: "fehler", code: SCAN_CODES.HASH_ABWEICHUNG });
+    expect(await scanAusfuehrenMitBefund(erzeugeScanAttrappe("unbekanntes_urteil"), b)).toEqual({ urteil: "fehler", code: SCAN_CODES.URTEIL_UNGUELTIG });
+    expect(await scanAusfuehrenMitBefund(erzeugeScanAttrappe("kaputt"), b)).toEqual({ urteil: "fehler", code: SCAN_CODES.URTEIL_UNGUELTIG });
+    expect(await scanAusfuehrenMitBefund(erzeugeScanAttrappe("leer"), b)).toEqual({ urteil: "fehler", code: SCAN_CODES.URTEIL_UNGUELTIG });
+  });
+
+  it("status() und pruefen() weisen fehlenden Scanner fail-closed mit SCANNER_NICHT_KONFIGURIERT aus", async () => {
+    const t = bauen({ scanner: null });
+    expect(t.dienst.status()).toEqual({
+      schalterAn: true,
+      scannerKonfiguriert: false,
+      scannerStatus: "SCANNER_NICHT_KONFIGURIERT",
+      schwaerzerKonfiguriert: false,
+      schwaerzerStatus: "SCHWAERZUNG_NICHT_KONFIGURIERT",
+    });
+    const a = await t.dienst.hochladen(LT, PDF());
+    expect((await t.dienst.pruefen(LT, a.id)).zustand).toBe("neu");
+    expect(t.ereignisse.find((e) => e.art === "f7b.abgelehnt")).toMatchObject({
+      code: "SCANNER_NICHT_KONFIGURIERT",
+      anlass: "scanner_fehlt",
+    });
+    expect(await code(t.dienst.freigeben(LT, a.id))).toBe("UPLOAD_ZUSTAND");
+
+    const tAus = bauen({ schalter: () => { throw new Error("defekt"); }, scanner: erzeugeScanAttrappe("sauber") });
+    expect(tAus.dienst.status()).toMatchObject({ schalterAn: false, scannerKonfiguriert: true, scannerStatus: "konfiguriert" });
+  });
+
+  it("hochladen() schützt gegen asynchrone TOCTOU-Mutation am Aufrufer-Puffer", async () => {
+    const speicher = erzeugeSpeicherAttrappe();
+    const puffer = Buffer.from(pdf("sauber"));
+    const erwartet = Buffer.from(puffer);
+    const origSchluessel = speicher.schluessel.bind(speicher);
+    speicher.schluessel = async (p) => {
+      await Promise.resolve();
+      puffer.fill(0x58); // Mutation während des asynchronen Wartens
+      return origSchluessel(p);
+    };
+    const t = bauen({ speicher });
+    const a = await t.dienst.hochladen(LT, { mime: "application/pdf", bytes: puffer });
+    await t.dienst.pruefen(LT, a.id);
+    await t.dienst.freigeben(LT, a.id);
+    expect((await t.dienst.freigegebenenInhalt(LT, a.id)).bytes.equals(erwartet)).toBe(true);
+  });
+
+  it("bereinigtenInhalt() bereinigt JPEG/PNG-Metadaten, verlangt Schwärzer-Port bei Boxen und fail-closed bei PDF/EXIF!=1", async () => {
+    const t = bauen();
+    const jpegRoh = baueValidJpeg({ exifOrientation: 1, vorScan: [jpegSeg(0xfe, ascii("Kamera-Notiz"))] });
+    const j = await t.dienst.hochladen(LT, { mime: "image/jpeg", bytes: jpegRoh });
+    await expect(t.dienst.bereinigtenInhalt(LT, j.id)).rejects.toMatchObject({ code: "UPLOAD_ZUSTAND" });
+    await t.dienst.pruefen(LT, j.id);
+    await t.dienst.freigeben(LT, j.id);
+
+    const jSauber = await t.dienst.bereinigtenInhalt(LT, j.id);
+    expect(jSauber.entfernt).toEqual({ APP1: 1, COM: 1 });
+    expect(jSauber.bytes.includes(Buffer.from("GPS=52.52"))).toBe(false);
+    expect(jSauber.bytes.includes(Buffer.from("Kamera-Notiz"))).toBe(false);
+    expect(jSauber.sha256).toBe(sha256(jSauber.bytes));
+    expect(jSauber.schwaerzung).toEqual({ anzahl: 0, gesamtFlaeche: 0, angewandt: false });
+
+    // Ungültige Boxen oder nicht-leere Boxen ohne Schwärzer-Port -> fail-closed
+    expect(await code(t.dienst.bereinigtenInhalt(LT, j.id, { schwaerzungsBoxen: [{ x: 0.9, y: 0, breite: 0.5, hoehe: 0.2 }] }))).toBe("UPLOAD_EINGABE");
+    expect(await code(t.dienst.bereinigtenInhalt(LT, j.id, { schwaerzungsBoxen: [{ x: 0.1, y: 0.1, breite: 0.2, hoehe: 0.2 }] }))).toBe("SCHWAERZUNG_NICHT_KONFIGURIERT");
+
+    // EXIF Orientation !== 1 -> fail-closed
+    const jGedreht = await t.dienst.hochladen(LT, { mime: "image/jpeg", bytes: baueValidJpeg({ exifOrientation: 6 }) });
+    await t.dienst.pruefen(LT, jGedreht.id);
+    await t.dienst.freigeben(LT, jGedreht.id);
+    expect(await code(t.dienst.bereinigtenInhalt(LT, jGedreht.id))).toBe("UPLOAD_METADATEN");
+
+    // PDF -> fail-closed (kein PDF-Metadaten-Entferner)
+    const p = await t.dienst.hochladen(LT, PDF());
+    await t.dienst.pruefen(LT, p.id);
+    await t.dienst.freigeben(LT, p.id);
+    expect(await code(t.dienst.bereinigtenInhalt(LT, p.id))).toBe("UPLOAD_TYP");
+
+    // Mit Schwärzer-Port: Reihenfolge Schwärzen -> Metadaten bereinigen (auch nachgeschobener COM/tEXt fliegt raus)
+    const pngRoh = baueValidPng([pngChunk("tEXt", ascii("Author\0Erika")), pngChunk("caBX", ascii("C2PA"))]);
+    const reihenfolge = [];
+    const ts = bauen({
+      schwaerzer: {
+        schwaerzen: async (bytes, boxen) => {
+          reihenfolge.push({ anzahl: boxen.length, len: bytes.length });
+          return baueValidPng([pngChunk("tEXt", ascii("Nach-Schwaerzen"))]);
+        },
+      },
+    });
+    expect(ts.dienst.status().schwaerzerStatus).toBe("konfiguriert");
+    const pngObj = await ts.dienst.hochladen(LT, { mime: "image/png", bytes: pngRoh });
+    await ts.dienst.pruefen(LT, pngObj.id);
+    await ts.dienst.freigeben(LT, pngObj.id);
+    const pngSauber = await ts.dienst.bereinigtenInhalt(LT, pngObj.id, { schwaerzungsBoxen: [{ x: 0.1, y: 0.2, breite: 0.3, hoehe: 0.4 }] });
+    expect(reihenfolge).toEqual([{ anzahl: 1, len: pngRoh.length }]);
+    expect(pngSauber.entfernt).toEqual({ tEXt: 1 });
+    expect(pngSauber.bytes.includes(Buffer.from("Nach-Schwaerzen"))).toBe(false);
+    expect(pngSauber.bytes.includes(Buffer.from("Erika"))).toBe(false);
+    expect(pngSauber.schwaerzung.angewandt).toBe(true);
+    expect(pngSauber.schwaerzung.gesamtFlaeche).toBeCloseTo(0.12, 10);
+
+    // Defekter Schwärzer-Port -> fail-closed ohne Fehlertext-Leck
+    const tKaputt = bauen({ schwaerzer: { schwaerzen: async () => "unsinn" } });
+    const pngKap = await tKaputt.dienst.hochladen(LT, { mime: "image/png", bytes: baueValidPng() });
+    await tKaputt.dienst.pruefen(LT, pngKap.id);
+    await tKaputt.dienst.freigeben(LT, pngKap.id);
+    expect(await code(tKaputt.dienst.bereinigtenInhalt(LT, pngKap.id, { schwaerzungsBoxen: [{ x: 0.1, y: 0.1, breite: 0.2, hoehe: 0.2 }] }))).toBe("UPLOAD_METADATEN");
   });
 });

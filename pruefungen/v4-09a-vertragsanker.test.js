@@ -8,7 +8,7 @@
    ========================================================================== */
 // zeit-ok: Uhr fest (fake timers, nur Date).
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
-import { mkdtemp, rm, readFile, writeFile, readdir, stat, symlink, chmod } from "node:fs/promises";
+import { mkdtemp, rm, readFile, writeFile, readdir, stat, symlink, chmod, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -446,5 +446,167 @@ describe("V4-09-A: Parallelität (kein Lost-Update, deterministische Reihenfolge
     const keyM1 = ANKER.annahmeAnkerKennung("r-par", "m1", PFEFFER);
     expect(ANKER.annahmeNachweisKettePruefen(finalAnker.annahmen[keyM1].nachweise, { vertragsId: keyM1 })).toEqual({ ok: true });
     expect(finalAnker.annahmen[keyM1].nachweise).toHaveLength(2);
+  });
+});
+
+describe("V4-09-A: Operative Selbstprüfung (nur lesend, fail-closed, ohne Pfade/Secrets)", () => {
+  it("meldet unkonfiguriert, fehlenden Pfeffer, Überlappung (inkl. Symlink) und legt bei fehlender Datei nichts an", async () => {
+    const unkonf = await ANKER.annahmeAnkerSelbstpruefung();
+    expect(unkonf).toMatchObject({ ok: false, stufe: "warnung", konfiguriert: false, code: "ANKER_NICHT_KONFIGURIERT" });
+
+    const basis = await neuesVerz("selbst-basis");
+    const nichtDa = path.join(basis, "noch-nicht-da");
+    const keinPfeffer = await ANKER.annahmeAnkerSelbstpruefung({ zustandVerz: nichtDa });
+    expect(keinPfeffer).toMatchObject({ ok: false, stufe: "kritisch", konfiguriert: true, pfefferVorhanden: false, code: "ANKER_PFEFFER_FEHLT" });
+
+    const fehlend = await ANKER.annahmeAnkerSelbstpruefung({ zustandVerz: nichtDa, pfeffer: PFEFFER });
+    expect(fehlend).toMatchObject({ ok: true, stufe: "ok", vorhanden: false, verzeichnisSchreibbar: true, code: "ANKER_OK" });
+    expect(await readdir(basis)).toEqual([]); // rein lesend: nichts angelegt
+    expect(JSON.stringify(fehlend)).not.toContain(basis);
+    expect(JSON.stringify(fehlend)).not.toContain(PFEFFER);
+
+    const fehlendPflicht = await ANKER.annahmeAnkerSelbstpruefung({ zustandVerz: nichtDa, pfeffer: PFEFFER, erwarteDatei: true });
+    expect(fehlendPflicht).toMatchObject({ ok: false, stufe: "kritisch", vorhanden: false, code: "ANKER_DATEI_FEHLT" });
+
+    const daten = await neuesVerz("selbst-daten");
+    const link = path.join(basis, "daten-link");
+    await symlink(daten, link);
+    process.env.CENTRIC_DATEN = daten;
+    process.env.CENTRIC_ZUSTAND = link;
+    process.env.CENTRIC_PFEFFER = PFEFFER;
+    const ueberlapp = await ANKER.annahmeAnkerSelbstpruefung();
+    expect(ueberlapp).toMatchObject({ ok: false, stufe: "kritisch", code: "ANKER_UEBERLAPPUNG" });
+    expect(JSON.stringify(ueberlapp)).not.toContain(daten);
+    expect(JSON.stringify(ueberlapp)).not.toContain(link);
+    expect(JSON.stringify(ueberlapp)).not.toContain(PFEFFER);
+  });
+
+  it("prüft 0600-Dateirechte, Verzeichnisrechte, Symlink/Verzeichnis-Falle, Siegel, Nachweiskette und Store-Abgleich ohne Datenleck", async () => {
+    const zustand = await neuesVerz("selbst-ok");
+    const store = speicherAttrappe();
+    const raum = "raum-geheim-diag";
+    const mandant = "betrieb-geheim-99";
+    const v = aktiverVertrag(raum, mandant);
+    const k1 = ketteAnnahme([], "2026-12-23T10:00:00.000Z");
+    const k2 = ketteKuendigung(k1, v, "2026-12-23T11:00:00.000Z", "2026-12-23");
+    const opt = { zustandVerz: zustand, pfeffer: PFEFFER };
+    const ankerDatei = path.join(zustand, ANKER.ANNAHME_ANKER_DATEI);
+
+    await ANKER.annahmeSchreibenVerankert(store, raum, mandant, k1, opt);
+    const ok = await ANKER.annahmeAnkerSelbstpruefung({ ...opt, store });
+    expect(ok).toMatchObject({
+      ok: true,
+      stufe: "ok",
+      code: "ANKER_OK",
+      konfiguriert: true,
+      vorhanden: true,
+      pfefferVorhanden: true,
+      dateiTypOk: true,
+      dateiRechteOk: true,
+      dateiSchreibbar: true,
+      verzeichnisSchreibbar: true,
+      verzeichnisRechteOk: true,
+      siegelOk: true,
+      ketteOk: true,
+      eintraege: 1,
+      nachweise: 1,
+      aktualisiert: START_ZEIT,
+      abgleich: { synchron: 1, abweichend: 0, nurImSpeicher: 0, nurImAnker: 0, beschaedigt: 0 },
+    });
+    expect(Object.isFrozen(ok)).toBe(true);
+    expect(Object.isFrozen(ok.abgleich)).toBe(true);
+    const text = JSON.stringify(ok);
+    for (const geheim of [zustand, PFEFFER, raum, mandant, "leitung-synth-1", ANKER.annahmeAnkerKennung(raum, mandant, PFEFFER)]) {
+      expect(text).not.toContain(geheim);
+    }
+
+    // Store-Abgleich: Store weiter als Anker -> abweichend; zweiter Betrieb nur im Store -> nurImSpeicher; gelöscht -> nurImAnker; korrupt -> beschaedigt
+    await VA.annahmeSchreiben(store, raum, mandant, k2);
+    expect(await ANKER.annahmeAnkerSelbstpruefung({ ...opt, store })).toMatchObject({
+      ok: false, stufe: "kritisch", code: "ANKER_ABWEICHEND",
+      abgleich: { synchron: 0, abweichend: 1, nurImSpeicher: 0, nurImAnker: 0, beschaedigt: 0 },
+    });
+    await VA.annahmeSchreiben(store, raum, "m2-unverankert", k1);
+    expect(await ANKER.annahmeAnkerSelbstpruefung({ ...opt, store })).toMatchObject({
+      ok: false, stufe: "kritisch", code: "ANKER_ABWEICHEND",
+      abgleich: { synchron: 0, abweichend: 1, nurImSpeicher: 1, nurImAnker: 0, beschaedigt: 0 },
+    });
+    await store.delete(`vertragsannahme:${raum}:${mandant}`);
+    await store.delete(`vertragsannahme:${raum}:m2-unverankert`);
+    expect(await ANKER.annahmeAnkerSelbstpruefung({ ...opt, store })).toMatchObject({
+      ok: false, stufe: "kritisch", code: "ANKER_ABWEICHEND",
+      abgleich: { synchron: 0, abweichend: 0, nurImSpeicher: 0, nurImAnker: 1, beschaedigt: 0 },
+    });
+    await store.setJSON("vertragsannahme:kaputt:m1", { eintraege: [{ kaputt: true }] });
+    expect(await ANKER.annahmeAnkerSelbstpruefung({ ...opt, store })).toMatchObject({
+      ok: false, stufe: "kritisch", code: "ANKER_ABWEICHEND",
+      abgleich: { synchron: 0, abweichend: 0, nurImSpeicher: 0, nurImAnker: 1, beschaedigt: 1 },
+    });
+
+    // Falscher Pfeffer -> ANKER_SIEGEL_UNGUELTIG
+    expect(await ANKER.annahmeAnkerSelbstpruefung({ zustandVerz: zustand, pfeffer: ANDERER_PFEFFER })).toMatchObject({
+      ok: false, stufe: "kritisch", code: "ANKER_SIEGEL_UNGUELTIG", siegelOk: false,
+    });
+
+    // Neu gesiegelte inkonsistente Ankerdatei -> ANKER_INKONSISTENT; kaputte Nachweiskette -> ANKER_KETTE_UNGUELTIG
+    const k = ANKER.annahmeAnkerKennung(raum, mandant, PFEFFER);
+    const ink = JSON.parse(await readFile(ankerDatei, "utf8"));
+    ink.annahmen[k].kopfHash = "f".repeat(64);
+    ink.siegel = ANKER.annahmeAnkerSiegel(ink, PFEFFER);
+    await writeFile(ankerDatei, JSON.stringify(ink), { mode: 0o600 });
+    expect(await ANKER.annahmeAnkerSelbstpruefung(opt)).toMatchObject({
+      ok: false, stufe: "kritisch", code: "ANKER_INKONSISTENT", siegelOk: true, ketteOk: false,
+    });
+
+    const kapKette = JSON.parse(await readFile(ankerDatei, "utf8"));
+    kapKette.annahmen[k].kopfHash = kapKette.annahmen[k].nachweise[0].kopfHash;
+    kapKette.annahmen[k].nachweise[0].nr = 2;
+    kapKette.siegel = ANKER.annahmeAnkerSiegel(kapKette, PFEFFER);
+    await writeFile(ankerDatei, JSON.stringify(kapKette), { mode: 0o600 });
+    expect(await ANKER.annahmeAnkerSelbstpruefung(opt)).toMatchObject({
+      ok: false, stufe: "kritisch", code: "ANKER_KETTE_UNGUELTIG", siegelOk: true, ketteOk: false,
+    });
+
+    // Kaputtes JSON -> ANKER_BESCHAEDIGT
+    await writeFile(ankerDatei, "{kaputt", { mode: 0o600 });
+    expect(await ANKER.annahmeAnkerSelbstpruefung(opt)).toMatchObject({
+      ok: false, stufe: "kritisch", code: "ANKER_BESCHAEDIGT", siegelOk: false, ketteOk: false,
+    });
+
+    // Dateirechte (0644 / 0400 / 0700) und Verzeichnisrechte (0777)
+    if (process.platform !== "win32") {
+      await chmod(ankerDatei, 0o644);
+      expect(await ANKER.annahmeAnkerSelbstpruefung(opt)).toMatchObject({
+        ok: false, stufe: "kritisch", code: "ANKER_DATEIRECHTE_ZU_OFFEN", dateiRechteOk: false,
+      });
+      await chmod(ankerDatei, 0o400);
+      expect(await ANKER.annahmeAnkerSelbstpruefung(opt)).toMatchObject({
+        ok: false, stufe: "kritisch", code: "ANKER_DATEIRECHTE_UNGUELTIG", dateiRechteOk: false, dateiSchreibbar: false,
+      });
+      await chmod(ankerDatei, 0o700);
+      expect(await ANKER.annahmeAnkerSelbstpruefung(opt)).toMatchObject({
+        ok: false, stufe: "kritisch", code: "ANKER_DATEIRECHTE_UNGUELTIG", dateiRechteOk: false,
+      });
+      await chmod(ankerDatei, 0o600);
+      await chmod(zustand, 0o777);
+      expect(await ANKER.annahmeAnkerSelbstpruefung(opt)).toMatchObject({
+        ok: false, stufe: "kritisch", code: "ANKER_VERZEICHNIS_ZU_OFFEN", verzeichnisRechteOk: false,
+      });
+      await chmod(zustand, 0o700);
+    }
+
+    // Symlink und Verzeichnis am Ankerpfad
+    const symVerz = await neuesVerz("selbst-sym");
+    const symZiel = path.join(symVerz, ANKER.ANNAHME_ANKER_DATEI);
+    await symlink(ankerDatei, symZiel);
+    expect(await ANKER.annahmeAnkerSelbstpruefung({ zustandVerz: symVerz, pfeffer: PFEFFER })).toMatchObject({
+      ok: false, stufe: "kritisch", code: "ANKER_SYMLINK", dateiTypOk: false,
+    });
+
+    const dirVerz = await neuesVerz("selbst-dir");
+    await mkdir(path.join(dirVerz, ANKER.ANNAHME_ANKER_DATEI), { mode: 0o700 });
+    expect(await ANKER.annahmeAnkerSelbstpruefung({ zustandVerz: dirVerz, pfeffer: PFEFFER })).toMatchObject({
+      ok: false, stufe: "kritisch", code: "ANKER_KEINE_DATEI", dateiTypOk: false,
+    });
   });
 });
