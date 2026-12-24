@@ -51,6 +51,9 @@ import { ModulParameterPflege } from "../src/module/parameter-pflege.js";
 import { PostenEinteilung, PostenPflege } from "../src/module/posten-pflege.js";
 import { PostenWechsel } from "../src/module/posten-wechsel.js";
 import { BereichsZuordnung, BereichsPflege } from "../src/module/bereichsplan-pflege.js";
+import { AnlagenPflege } from "../src/module/anlagen-pflege.js";
+import { FunktionsEinteilung, FunktionsbereichePflege } from "../src/module/funktionsdienst-pflege.js";
+import { funktionsBefunde, funktionsdienstIndex } from "../server/lib/modul-funktionsdienst.mjs";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -114,7 +117,47 @@ describe("FB3-19: modul-anlagen — echte Kalenderdatumsprüfung", () => {
       expect(anlagenZusammen({ betriebsmittel: [basisAnlage([{ datum: falsch, laeuft: false }])] }).grund, falsch).toBeTruthy();
     }
     expect(pruefeAnlage(basisAnlage([{ datum: "2028-02-29", laeuft: true }]))).toBeNull();
+    expect(pruefeAnlage(basisAnlage([{ datum: "2024-02-29", laeuft: true }]))).toBeNull();
+    expect(pruefeAnlage(basisAnlage([{ datum: "2026-02-30", laeuft: false }]))).toBeTruthy();
     expect(pruefeAnlage(basisAnlage([{ datum: "2026-12-31", laeuft: false }]))).toBeNull();
+  });
+
+  it("weist doppelte Ausnahmetage ab und behandelt Altbestand mit nicht-booleschen/widersprüchlichen Laufzeitdaten fail-closed", () => {
+    const doppelt = basisAnlage([
+      { datum: "2026-05-01", laeuft: true },
+      { datum: "2026-05-01", laeuft: false },
+    ]);
+    expect(pruefeAnlage(doppelt)).toMatch(/doppelt/);
+    expect(anlagenZusammen({ betriebsmittel: [doppelt] }).grund).toMatch(/doppelt/);
+
+    expect(anlageLaeuft(doppelt, "2026-05-01")).toEqual({ laeuft: null, offen: true });
+    const doppeltM = { betriebsmittel: [doppelt] };
+    expect(anlagenBedarf(doppeltM, "2026-05-01", "F")).toMatchObject({ summe: 2, offen: true });
+    expect(anlagenBedarf(doppeltM, "2026-05-01", "F", anlagenIndex(doppeltM))).toMatchObject({ summe: 2, offen: true });
+
+    const kaputteWoche = {
+      id: "anl-w",
+      art: ANLAGE_ART,
+      name: "Presse W",
+      mindestBesetzung: { F: 2 },
+      laufzeit: { wochentage: [true, "ja", true, true, true, false, false] },
+    };
+    expect(anlageLaeuft(kaputteWoche, "2026-11-03")).toEqual({ laeuft: null, offen: true });
+    expect(anlagenBedarf({ betriebsmittel: [kaputteWoche] }, "2026-11-03", "F", anlagenIndex({ betriebsmittel: [kaputteWoche] })))
+      .toMatchObject({ summe: 2, offen: true });
+
+    const kaputteAusnahme = basisAnlage([{ datum: "2026-05-04", laeuft: "nein" }]);
+    expect(anlageLaeuft(kaputteAusnahme, "2026-05-04")).toEqual({ laeuft: null, offen: true });
+    expect(anlagenBedarf({ betriebsmittel: [kaputteAusnahme] }, "2026-05-04", "F", anlagenIndex({ betriebsmittel: [kaputteAusnahme] })))
+      .toMatchObject({ summe: 2, offen: true });
+
+    const gleichDoppelt = basisAnlage([
+      { datum: "2026-05-05", laeuft: false },
+      { datum: "2026-05-05", laeuft: false },
+    ]);
+    expect(anlageLaeuft(gleichDoppelt, "2026-05-05")).toEqual({ laeuft: false, offen: false });
+    expect(anlagenBedarf({ betriebsmittel: [gleichDoppelt] }, "2026-05-05", "F", anlagenIndex({ betriebsmittel: [gleichDoppelt] })))
+      .toMatchObject({ summe: 0, offen: false });
   });
 
   it("Altbestand mit unechtem Ausnahmedatum blockiert unverändert nicht; anlageLaeuft/anlagenBedarf sind fail-closed", () => {
@@ -256,6 +299,18 @@ describe("FB3-09: modul-kontimodelle — DST und echter Ausgleichszeitraum", () 
     expect(herbst).toMatchObject({ tage: 181, istStunden: 181 * 8 + 1, dstVersatzStunden: 1 });
     const jahr2026 = kontiZeitraumStunden(taeglichN, DA, { von: "2026-01-01", bis: "2026-12-31" });
     expect(jahr2026).toMatchObject({ tage: 365, istStunden: 365 * 8, dstVersatzStunden: 0 });
+    const jahr2024 = kontiZeitraumStunden(taeglichN, DA, { von: "2024-01-01", bis: "2024-12-31" });
+    expect(jahr2024).toMatchObject({ tage: 366, istStunden: 366 * 8, dstVersatzStunden: 0 });
+
+    // Leeres Modell, unbekannte Dienstart und ungültige Uhrzeit sind fail-closed statt still 0 h.
+    expect(kontiZeitraumStunden({ tage: [], gruppen: 1, versatzTage: 0 }, DA, { von: "2026-01-01", bis: "2026-01-02" })).toHaveProperty("fehler");
+    expect(kontiZeitraumStunden({ tage: ["UNBEKANNT"], gruppen: 1, versatzTage: 0 }, DA, { von: "2026-01-01", bis: "2026-01-02" })).toHaveProperty("fehler");
+    expect(kontiZeitraumStunden({ tage: ["X"], gruppen: 1, versatzTage: 0 }, { X: { start: "25:00", ende: "06:00" } }, { von: "2026-01-01", bis: "2026-01-02" })).toHaveProperty("fehler");
+    expect(jahresabgleich({ wochenstunden: 40 }, 40, 8, { jahr: 2026, modell: { tage: ["UNBEKANNT"], gruppen: 1, versatzTage: 0 }, dienstzeiten: DA }).offen).toBe(true);
+    expect(jahresabgleich({ wochenstunden: 48 }, 40, Number.POSITIVE_INFINITY, { jahr: 2026, modell: taeglichN, dienstzeiten: DA }).freischichtenVorschlag).toBe(0);
+    expect(jahresabgleich({ wochenstunden: 48 }, 40, Number.NaN, { jahr: 2026, modell: taeglichN, dienstzeiten: DA }).freischichtenVorschlag).toBe(0);
+    expect(kontiZeitraumStunden({ tage: ["NK"], gruppen: 1, versatzTage: 0 }, DA, { von: "2026-03-29", bis: "2026-03-29" })).toMatchObject({ tage: 1, istStunden: 1, dstVersatzStunden: -1 });
+    expect(kontiZeitraumStunden({ tage: ["NK"], gruppen: 1, versatzTage: 0 }, DA, { von: "2026-10-25", bis: "2026-10-25" })).toMatchObject({ tage: 1, istStunden: 3, dstVersatzStunden: 1 });
   });
 
   it("jahresabgleich extrapoliert keinen einzelnen DST-Sprung auf das ganze Jahr und erfindet keine Sollzeit", () => {
@@ -376,8 +431,16 @@ describe("FB3-11: objektbericht-ausgabe.js Server-Anbindung & Offline-/Demo-Fall
       expect(r, String(status)).toEqual({ fehler: `Server ${status}` });
     }
     expect(await objektberichtVorschauServer(kFuer(), WAHL, { lesen: async () => ({ ok: true }) })).toEqual({ grund: AUSGABE_TEXTE.serverUnvollstaendig });
+    expect(await objektberichtVorschauServer(kFuer(), WAHL, { lesen: async () => ({ bericht: { objekt: "O" }, verdichtung: { zeilen: "1", ungeklaert: 0, posten: [] } }) })).toEqual({ grund: AUSGABE_TEXTE.serverUnvollstaendig });
     expect(await objektberichtAusgabeServer(kFuer(), WAHL, { lesen: async () => ({ csv: {} }) })).toEqual({ fehler: AUSGABE_TEXTE.serverUnvollstaendig });
     expect(await objektberichtVorschauServer(kFuer("mitarbeiter"), WAHL)).toEqual({ grund: AUSGABE_TEXTE.keinZugriff });
+
+    const nieLesen = vi.fn(async () => { throw new Error("soll nicht aufgerufen werden"); });
+    for (const badId of ["", null, "x".repeat(101)]) {
+      expect(await objektberichtVorschauServer(kFuer(), { ...WAHL, objektId: badId }, { lesen: nieLesen })).toHaveProperty("grund");
+      expect(await objektberichtAusgabeServer(kFuer(), { ...WAHL, objektId: badId }, { lesen: nieLesen, laden: () => true })).toHaveProperty("fehler");
+    }
+    expect(nieLesen).not.toHaveBeenCalled();
   });
 
   it("ohne Sitzungstoken (online, kein Demo): fail-closed, kein lokaler Rückfall nach 401", async () => {
@@ -586,5 +649,76 @@ describe("FB3-18: Konflikt- (409 / veraltet) und Speicherstatus-Schutz", () => {
     const bereichBaum = rendern(() => BereichsPflege({ m: { id: "m1", einheiten: [{ id: "e1", name: "E1", bereiche: [] }] }, einheitId: "e1", schreibe: () => {} }));
     expect(bereichBaum.filter((e) => e.props.role === "alert").map(texte).join("|")).toContain(KONFLIKT_OFFEN);
     expect(bereichBaum.find((e) => e.type === "button" && texte(e) === "Änderungen übernehmen").props.disabled).toBe(true);
+  });
+
+  it("FunktionsEinteilung, FunktionsbereichePflege & AnlagenPflege zeigen Speicherstatus und blockieren bei 409", async () => {
+    const TAG = "2026-11-10";
+    vi.useFakeTimers();
+    let statusCode = 200;
+    vi.stubGlobal("fetch", async () => (statusCode === 200 ? antwort(200, { etag: "2" }) : antwort(409, { fehler: "Gleichzeitig bearbeitet.", etag: "9" })));
+    const lage = {
+      m: {
+        id: "m1",
+        dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00" }],
+        funktionsbereiche: [{ id: "fb1", name: "OP", soll: { F: 1 } }],
+        funktionsPlan: {},
+        betriebsmittel: [{ id: "an1", art: ANLAGE_ART, name: "Presse 1" }],
+      },
+    };
+    const schreibe = (feld, wert) => {
+      lage.m = { ...lage.m, [feld]: wert };
+      SP.schreib({ session: { mandantId: "m1" }, mandanten: [lage.m] }, { durch: "Test" });
+    };
+    const zeichneFE = () => rendern(() => FunktionsEinteilung({
+      m: lage.m,
+      datum: TAG,
+      personenImDienst: [{ id: "a1", vorname: "Ada", nachname: "Muster" }],
+      schreibe,
+    }));
+
+    let feBaum = zeichneFE();
+    feBaum.find((e) => e.type === "select").props.onChange({ target: { value: "fb1" } });
+    feBaum = zeichneFE();
+    expect(feBaum.filter((e) => e.props.role === "status").map(texte).join("|")).toContain("wird gespeichert");
+    await vi.advanceTimersByTimeAsync(2000);
+    feBaum = zeichneFE();
+    expect(feBaum.filter((e) => e.props.role === "status").map(texte).join("|")).toBe("Gespeichert.");
+
+    statusCode = 409;
+    feBaum.find((e) => e.type === "select").props.onChange({ target: { value: "" } });
+    await vi.advanceTimersByTimeAsync(2000);
+    feBaum = zeichneFE();
+    expect(feBaum.filter((e) => e.props.role === "status").map(texte).join("|")).toContain("Konflikt (409)");
+    expect(feBaum.filter((e) => e.props.role === "alert").map(texte).join("|")).toContain(KONFLIKT_OFFEN);
+    expect(feBaum.find((e) => e.type === "select").props.disabled).toBe(true);
+
+    haken.werte = [];
+    haken.stelle = 0;
+    const fpBaum = rendern(() => FunktionsbereichePflege({ m: lage.m, schreibe }));
+    expect(fpBaum.filter((e) => e.props.role === "alert").map(texte).join("|")).toContain(KONFLIKT_OFFEN);
+    expect(fpBaum.find((e) => e.type === "button" && texte(e) === "Funktionsbereiche übernehmen").props.disabled).toBe(true);
+
+    haken.werte = [];
+    haken.stelle = 0;
+    const anlBaum = rendern(() => AnlagenPflege({ m: lage.m, datum: TAG, schreibe }));
+    expect(anlBaum.filter((e) => e.props.role === "alert").map(texte).join("|")).toContain(KONFLIKT_OFFEN);
+    expect(anlBaum.find((e) => e.type === "button" && texte(e) === "Anlagen übernehmen").props.disabled).toBe(true);
+  });
+
+  it("funktionsBefunde weist unechtes Kalenderdatum fail-closed ab (kein Überlauf in den März)", () => {
+    const m = {
+      pakete: ["klinik"],
+      einstellungen: { branchenmodule: { funktionsdienst: { an: true }, bereitschaftsdienst: { an: true } } },
+      funktionsbereiche: [{ id: "fb1", name: "OP", soll: { F: 1 } }],
+      funktionsPlan: { "a1|2026-02-31": "fb1", "a1|2026-03-02": "fb1" },
+      bereitschaftStufen: [{ id: "s1", name: "BD", art: "bereitschaft" }],
+      bereitschaft: { "a1|2026-03-01": { stufe: "s1", beginn: "22:00", ende: "08:00" } },
+      personen: [{ id: "a1", vorname: "Ada", nachname: "Muster", status: "aktiv" }],
+    };
+    const da = { id: "F", start: "06:00", ende: "14:00" };
+    const opts = { auswerten: pruefeRegel, qualGueltig: () => false, heute: "2026-03-02", module: BRANCHENMODULE };
+    expect(funktionsBefunde(m, da, "2026-02-31", m.personen[0], m.personen, { ...opts, index: funktionsdienstIndex(m) })).toEqual([]);
+    expect(funktionsBefunde(m, da, "2026-02-31", m.personen[0], m.personen, opts)).toEqual([]);
+    expect(funktionsBefunde(m, da, "2026-03-02", m.personen[0], m.personen, { ...opts, index: funktionsdienstIndex(m) }).length).toBeGreaterThan(0);
   });
 });

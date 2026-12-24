@@ -84,9 +84,13 @@ export function pruefeAnlage(bm) {
     if (!Array.isArray(l.wochentage) || l.wochentage.length !== 7 || l.wochentage.some((x) => typeof x !== "boolean")) return form;
     if (l.ausnahmen !== undefined) {
       if (!Array.isArray(l.ausnahmen) || l.ausnahmen.length > ANLAGEN_GRENZEN.ausnahmenMax) return form;
-      for (const a of l.ausnahmen)
+      const gesehen = new Set();
+      for (const a of l.ausnahmen) {
         if (!istObjekt(a) || !echterTag(a.datum) || typeof a.laeuft !== "boolean"
           || Object.keys(a).some((k) => k !== "datum" && k !== "laeuft")) return form;
+        if (gesehen.has(a.datum)) return `Anlage ${name}: Ausnahmetag ${a.datum} kommt doppelt vor.`;
+        gesehen.add(a.datum);
+      }
     }
   }
   return null;
@@ -115,13 +119,17 @@ export function anlagenIndex(m) {
     const a = raw[i];
     if (!istAnlage(a) || !istObjekt(a.mindestBesetzung)) continue;
     const l = a.laufzeit;
-    const hatLaufzeit = istObjekt(l) && Array.isArray(l.wochentage) && l.wochentage.length === 7;
+    const hatLaufzeit = istObjekt(l) && Array.isArray(l.wochentage) && l.wochentage.length === 7
+      && l.wochentage.every((x) => typeof x === "boolean");
     let ausnahmenMap = null;
     if (hatLaufzeit && Array.isArray(l.ausnahmen) && l.ausnahmen.length > 0) {
       ausnahmenMap = new Map();
       for (let j = 0; j < l.ausnahmen.length; j += 1) {
         const x = l.ausnahmen[j];
-        if (x && echterTag(x.datum) && !ausnahmenMap.has(x.datum)) ausnahmenMap.set(x.datum, x.laeuft === true);
+        if (!x || !echterTag(x.datum)) continue;
+        const wert = typeof x.laeuft === "boolean" ? x.laeuft : null;
+        if (!ausnahmenMap.has(x.datum)) ausnahmenMap.set(x.datum, wert);
+        else if (ausnahmenMap.get(x.datum) !== wert) ausnahmenMap.set(x.datum, null);
       }
     }
     anlagen.push({
@@ -146,12 +154,18 @@ export function anlagenIndex(m) {
 export function anlageLaeuft(anlage, datum) {
   if (!echterTag(datum)) return { laeuft: null, offen: true };
   const l = anlage && anlage.laufzeit;
-  if (!istObjekt(l) || !Array.isArray(l.wochentage) || l.wochentage.length !== 7) return { laeuft: null, offen: true };
+  if (!istObjekt(l) || !Array.isArray(l.wochentage) || l.wochentage.length !== 7
+    || l.wochentage.some((x) => typeof x !== "boolean")) return { laeuft: null, offen: true };
   if (Array.isArray(l.ausnahmen)) {
+    let treffer = /** @type {boolean | null | undefined} */ (undefined);
     for (let i = 0; i < l.ausnahmen.length; i += 1) {
       const a = l.ausnahmen[i];
-      if (a && a.datum === datum) return { laeuft: a.laeuft === true, offen: false };
+      if (!a || a.datum !== datum) continue;
+      const wert = typeof a.laeuft === "boolean" ? a.laeuft : null;
+      if (treffer === undefined) treffer = wert;
+      else if (treffer !== wert) return { laeuft: null, offen: true };
     }
+    if (treffer !== undefined) return treffer === null ? { laeuft: null, offen: true } : { laeuft: treffer, offen: false };
   }
   return { laeuft: l.wochentage[wochentag(datum)] === true, offen: false };
 }
@@ -185,8 +199,9 @@ export function anlagenBedarf(m, datum, dienstId, index = null) {
         laeuft = null;
         aOffen = true;
       } else if (a.ausnahmenMap && a.ausnahmenMap.has(datum)) {
-        laeuft = a.ausnahmenMap.get(datum);
-        aOffen = false;
+        const v = a.ausnahmenMap.get(datum);
+        laeuft = v;
+        aOffen = v === null;
       } else {
         laeuft = a.wochentage[wt] === true;
         aOffen = false;

@@ -36,14 +36,16 @@ import { VERSION as BESTAND_VERSION } from "../server/lib/leerbetrieb.mjs";
 import { berechneKandidatenRangliste, AUSFALLKETTE_ZUSTAENDE as Z } from "../server/lib/ausfallkette.mjs";
 import { ketteSchluessel, warteSchluessel } from "../server/lib/ausfallkette-takt.mjs";
 import { besetzung } from "../server/lib/engine/plan.mjs";
+import { betriebstag } from "../server/lib/betriebszeit.mjs";
+import { addDays } from "../src/regelwerk.js";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const RAUM = "qa-referenz-75";
-const STICHTAG = "2026-12-20";
-const D1 = "2026-12-23";
-const D2 = "2026-12-25";
-const D3 = "2026-12-27";
-const D4 = "2026-12-29";
+const STICHTAG = betriebstag(new Date());
+const D1 = addDays(STICHTAG, 1);
+const D2 = addDays(STICHTAG, 3);
+const D3 = addDays(STICHTAG, 5);
+const D4 = addDays(STICHTAG, 7);
 const DIENST = "F9";
 
 const warte = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -138,9 +140,10 @@ function baueReferenz75FuerE2E() {
   m.qualifikationen = [...qualById.values()];
   m.abwesenheiten = (m.abwesenheiten || []).filter((a) => a.bis < D1);
   m.personen = m.personen.map((p) => {
-    const nachweise = new Map((p.qualNachweise || []).map((q) => [q.qualId, { ...q, ablauf: "2028-12-31" }]));
-    nachweise.set("zuv", { qualId: "zuv", vorhanden: true, ablauf: "2028-12-31" });
-    nachweise.set("sk", { qualId: "sk", vorhanden: true, ablauf: "2028-12-31" });
+    const ablaufDatum = addDays(STICHTAG, 730);
+    const nachweise = new Map((p.qualNachweise || []).map((q) => [q.qualId, { ...q, ablauf: ablaufDatum }]));
+    nachweise.set("zuv", { qualId: "zuv", vorhanden: true, ablauf: ablaufDatum });
+    nachweise.set("sk", { qualId: "sk", vorhanden: true, ablauf: ablaufDatum });
     return {
       ...p,
       qualifikationen: [...new Set([...(p.qualifikationen || []), "zuv", "sk"])],
@@ -168,7 +171,7 @@ function baueReferenz75FuerE2E() {
       an: true,
       freigabeRef: "FG-QA-REF75-E2E",
       zustellpruefungOk: true,
-      zustellpruefungAm: "2026-12-20T09:00:00.000Z",
+      zustellpruefungAm: `${STICHTAG}T09:00:00.000Z`,
       zustellpruefungRef: "ZP-QA-REF75-E2E",
       notfallParallel: true,
       notfallParallelMax: 10,
@@ -395,7 +398,7 @@ describe("P0-2 Echtserver-E2E: P0-C Ausfallkette auf qa-referenz-75 (75 MA, 5×1
     const [erstCand, zweitCand] = rang1.slice(0, 2);
     const mMitAltKrank = {
       ...mLive,
-      abwesenheiten: [...(mLive.abwesenheiten || []), { id: "ab-alt-fair", personId: erstCand.personId, art: "krank", von: "2026-10-01", bis: "2026-10-05" }],
+      abwesenheiten: [...(mLive.abwesenheiten || []), { id: "ab-alt-fair", personId: erstCand.personId, art: "krank", von: addDays(STICHTAG, -80), bis: addDays(STICHTAG, -76) }],
     };
     const rangAltKrank = berechneKandidatenRangliste(mMitAltKrank, D1, DIENST, { heute: STICHTAG, ausfallPersonId: "r-p010" });
     expect(rangAltKrank[0].personId).toBe(erstCand.personId);
@@ -411,7 +414,7 @@ describe("P0-2 Echtserver-E2E: P0-C Ausfallkette auf qa-referenz-75 (75 MA, 5×1
     const rangFifo = berechneKandidatenRangliste(mGleich, D1, DIENST, {
       heute: STICHTAG,
       ausfallPersonId: "r-p010",
-      letzteAnfrageJePerson: new Map([[erstCand.personId, "2026-12-19T08:00:00.000Z"], [zweitCand.personId, "2026-11-01T08:00:00.000Z"]]),
+      letzteAnfrageJePerson: new Map([[erstCand.personId, `${addDays(STICHTAG, -1)}T08:00:00.000Z`], [zweitCand.personId, `${addDays(STICHTAG, -50)}T08:00:00.000Z`]]),
     });
     const idxZweit = rangFifo.findIndex((x) => x.personId === zweitCand.personId);
     const idxErst = rangFifo.findIndex((x) => x.personId === erstCand.personId);

@@ -18,7 +18,7 @@
 import { createElement as h, useState } from "react";
 import { istAnlage, pruefeAnlage, ANLAGE_ART, ANLAGEN_GRENZEN, anlageVerweise } from "../../server/lib/modul-anlagen.mjs";
 import { AnlagenUebersicht } from "./anlagen.jsx";
-import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, knopf, liste, neueKennung, meldungZeile, statusZeile, modulSchreibeVon, NUR_PLANUNG, useSpeicherStatus, useEntwurf, VERALTET } from "./modul-pflege.js";
+import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, knopf, liste, neueKennung, meldungZeile, statusZeile, modulSchreibeVon, NUR_PLANUNG, useSpeicherStatus, useEntwurf, VERALTET, konfliktAktiv, konfliktZeile, KONFLIKT_OFFEN } from "./modul-pflege.js";
 
 const WOCHENTAGE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 const NAME_MAX = 80;
@@ -102,6 +102,7 @@ export function AnlagenPflege({ m, datum, schreibe }) {
   const [meldung, setMeldung] = useState("");
   const [status, setStatus, warte] = useSpeicherStatus();
   if (!schreibe) return h("p", null, `Anlagen: ${NUR_PLANUNG}`);
+  const konflikt = konfliktAktiv();
   const dienstarten = liste(m.dienstarten).filter((d) => d.id);
   const fehler = anlagenFehler(entwurf);
   const geaendert = JSON.stringify(entwurf) !== JSON.stringify(gespeichert);
@@ -125,10 +126,16 @@ export function AnlagenPflege({ m, datum, schreibe }) {
     h("div", { style: ZEILE },
       knopf("Anlage hinzufügen", () => setEntwurf([...entwurf, { id: neueKennung("anl", liste(m.betriebsmittel).map((x) => x.id)), art: ANLAGE_ART, name: "" }]))),
     meldungZeile(veraltet ? VERALTET : meldung || (geaendert ? fehler : "")),
+    konfliktZeile(konflikt),
     statusZeile(geaendert ? "" : status),
     h("div", { style: ZEILE },
-      knopf("Anlagen übernehmen", () => { const neu = betriebsmittelMitAnlagen(m.betriebsmittel, entwurf); schreibe("betriebsmittel", neu); setMeldung(""); warte("Anlagen übernommen — wird gespeichert.", m, "betriebsmittel", neu); },
-        { disabled: !geaendert || !!fehler || veraltet }),
+      knopf("Anlagen übernehmen", () => {
+        if (veraltet || konflikt) { setMeldung(konflikt ? KONFLIKT_OFFEN : VERALTET); return; }
+        const neu = betriebsmittelMitAnlagen(m.betriebsmittel, entwurf);
+        setMeldung("");
+        warte("Anlagen übernommen — wird gespeichert.", m, "betriebsmittel", neu);
+        schreibe("betriebsmittel", neu);
+      }, { disabled: !geaendert || !!fehler || veraltet || konflikt }),
       knopf("Anlagen verwerfen", () => { verwerfen(); setMeldung(""); setStatus(""); }, { disabled: !geaendert })));
 }
 

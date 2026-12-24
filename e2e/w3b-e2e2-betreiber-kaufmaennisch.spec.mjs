@@ -1053,9 +1053,9 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       ip,
     });
     expect(maLogin.status).toBe(200);
-    const vor10Ms = Date.now() - 10 * 60_000;
+    const jetztMs = Date.now();
+    const vor10Ms = jetztMs - 10 * 60_000;
     const vor10 = new Date(vor10Ms).toISOString();
-    const erwarteterStartTag = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date(vor10Ms));
     const stRes = await apiJson(zeitEnv.basis, "/api/stempeln", {
       methode: "POST",
       token: maLogin.json.token,
@@ -1063,6 +1063,9 @@ test.describe("W3B-E2E-2: Betreiberkonsole, Kaufmännisch & Zeitmodell 2", () =>
       rumpf: { art: "start", clientEventId: "0000003b-0000-4000-8000-000000000001", erfasstAm: vor10, gesendetAm: vor10 },
     });
     expect(stRes.status, stRes.text).toBe(200);
+    const serverEingang = stRes.json.eintrag?.zeitStart?.eingegangenAm;
+    expect(serverEingang).toBeTruthy();
+    const erwarteterStartTag = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date(serverEingang));
     expect(stRes.json.eintrag?.zeitmodell).toBe(2);
     expect(stRes.json.eintrag?.zeitzone).toBeTruthy();
     expect(stRes.json.eintrag?.startKalendertag).toBe(erwarteterStartTag);

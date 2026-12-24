@@ -383,7 +383,7 @@ export function funktionsBereitschaftBefunde(m, da, d, person, { module = BRANCH
  * @param {{ auswerten: (r: any, k: any) => any, qualGueltig: (m: any, p: any, qid: string, heute: string) => boolean, heute: string, module?: readonly any[], index?: ReturnType<typeof funktionsdienstIndex> | null }} o
  */
 export function funktionsBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute, module = BRANCHENMODULE, index = null }) {
-  if (!person || !da || !modulAktiv(m, "funktionsdienst", module)) return [];
+  if (!person || !da || !echterTag(d) || !modulAktiv(m, "funktionsdienst", module)) return [];
   const plan = index ? index.plan : (istObjekt(m && m.funktionsPlan) ? m.funktionsPlan : null);
   const bid = plan ? plan[`${person.id}|${d}`] : undefined;
   const b = bid ? (index ? index.bereiche.get(bid) : funktionsIndex(m).get(bid)) : null;

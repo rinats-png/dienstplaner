@@ -153,6 +153,11 @@ export const istZustellpruefungAmGueltig = (v) => typeof v === "string" && v.len
   && ZUSTELLPRUEFUNG_AM_RE.test(v.trim()) && tagGueltig(v.trim().slice(0, 10))
   && Number.isFinite(Date.parse(v.trim()));
 
+const FRIST_MIN_UNTER = 5;
+const FRIST_MIN_OBER = 10080;
+const gueltigeFristMin = (wert, vorgabe) => (Number.isFinite(wert) && wert >= FRIST_MIN_UNTER && wert <= FRIST_MIN_OBER ? wert : vorgabe);
+const hatDringlichkeit = (wert) => typeof wert === "string" && Object.prototype.hasOwnProperty.call(DRINGLICHKEIT_VORGABEN, wert);
+
 /** Prüft, ob die Ausfallkette für den Betrieb explizit freigeschaltet ist (Opt-in für Bestandskunden, fail-closed inkl. Zustellprüfung). */
 export function ausfallketteKonfig(m) {
   const k = istObj(m) && istObj(m.einstellungen) && istObj(m.einstellungen.ausfallkette)
@@ -179,9 +184,9 @@ export function ausfallketteKonfig(m) {
       ? k.notfallParallelMax
       : 3,
     fristenMin: {
-      normal: k && Number.isFinite(k.fristNormalMin) && k.fristNormalMin >= 5 && k.fristNormalMin <= 10080 ? k.fristNormalMin : DRINGLICHKEIT_VORGABEN.normal.fristMin,
-      dringend: k && Number.isFinite(k.fristDringendMin) && k.fristDringendMin >= 5 && k.fristDringendMin <= 10080 ? k.fristDringendMin : DRINGLICHKEIT_VORGABEN.dringend.fristMin,
-      kritisch: k && Number.isFinite(k.fristKritischMin) && k.fristKritischMin >= 5 && k.fristKritischMin <= 10080 ? k.fristKritischMin : DRINGLICHKEIT_VORGABEN.kritisch.fristMin,
+      normal: gueltigeFristMin(k && k.fristNormalMin, DRINGLICHKEIT_VORGABEN.normal.fristMin),
+      dringend: gueltigeFristMin(k && k.fristDringendMin, DRINGLICHKEIT_VORGABEN.dringend.fristMin),
+      kritisch: gueltigeFristMin(k && k.fristKritischMin, DRINGLICHKEIT_VORGABEN.kritisch.fristMin),
     },
   };
 }
@@ -282,8 +287,10 @@ export function bestimmeDringlichkeit(datum, da, jetzt) {
 
 /** Berechnet die Antwortfrist (`fristBis` ISO) unter Berücksichtigung des Dienstbeginns (DST-sicher). */
 export function berechneFristBis(datum, da, dringlichkeit, konfig, jetzt) {
-  const vorgabe = DRINGLICHKEIT_VORGABEN[dringlichkeit] || DRINGLICHKEIT_VORGABEN.normal;
-  const fristMin = (konfig && konfig.fristenMin && konfig.fristenMin[dringlichkeit]) || vorgabe.fristMin;
+  const stufe = hatDringlichkeit(dringlichkeit) ? dringlichkeit : "normal";
+  const vorgabe = DRINGLICHKEIT_VORGABEN[stufe];
+  const rohFrist = konfig && istObj(konfig.fristenMin) ? konfig.fristenMin[stufe] : undefined;
+  const fristMin = gueltigeFristMin(rohFrist, vorgabe.fristMin);
   const roh = jetzt.getTime() + fristMin * 60_000;
   const beginnMs = dienstBeginnMs(datum, da);
   if (Number.isFinite(beginnMs)) {
@@ -519,7 +526,7 @@ export function ketteAnlegen({ id, raum, mandantId, datum, dienstId, einheitId =
     ausloeser: ausloeserNorm,
     // Interner Ausschlussvermerk; wird niemals an Beschäftigte/Push/E-Mail ausgegeben.
     ausfallPersonId: ausfallPersonId ? String(ausfallPersonId) : null,
-    dringlichkeit: DRINGLICHKEIT_VORGABEN[dringlichkeit] ? dringlichkeit : "normal",
+    dringlichkeit: hatDringlichkeit(dringlichkeit) ? dringlichkeit : "normal",
     modus: "sequenziell",
     status: Z.ERKANNT,
     version: 1,

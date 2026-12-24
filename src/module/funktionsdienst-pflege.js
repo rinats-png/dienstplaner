@@ -21,7 +21,7 @@ import { createElement as h, useState } from "react";
 import { pruefeFunktionsbereiche, FUNKTION_GRENZEN } from "../../server/lib/modul-funktionsdienst.mjs";
 import { FunktionsUebersicht } from "./funktionsdienst.jsx";
 import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, knopf, liste, istObjekt, personName, neueKennung, meldungZeile, statusZeile,
-  modulSchreibeVon, NUR_LEITUNG, NUR_PLANUNG, useSpeicherStatus, useEntwurf, VERALTET } from "./modul-pflege.js";
+  modulSchreibeVon, NUR_LEITUNG, NUR_PLANUNG, useSpeicherStatus, useEntwurf, VERALTET, konfliktAktiv, konfliktZeile, KONFLIKT_OFFEN } from "./modul-pflege.js";
 
 /** Schreibweg der Einteilung: Leitung und Planung, nur funktionsPlan. @param {any} k @param {readonly any[]} [register] */
 export const funktionsPlanSchreibeVon = (k, register) => modulSchreibeVon(k, ["funktionsPlan"], { modul: "funktionsdienst", stufe: "planung", liste: register });
@@ -44,23 +44,37 @@ export const belegteFunktionsbereiche = (m) => new Set(Object.values(istObjekt(m
 
 /** @param {{ m: any, datum: string, personenImDienst: any[], schreibe: ((feld: string, wert: any) => void) | null }} props */
 export function FunktionsEinteilung({ m, datum, personenImDienst, schreibe }) {
+  const [fehler, setFehler] = useState("");
+  const [status, setStatus, warte] = useSpeicherStatus();
+  const konflikt = konfliktAktiv();
   const bereiche = liste(m && m.funktionsbereiche);
   const personen = Array.isArray(personenImDienst) ? personenImDienst : [];
   if (!schreibe) return h("p", { style: { margin: 0 } }, `Einteilung auf Funktionsbereiche: ${NUR_PLANUNG}`);
   if (!bereiche.length || !personen.length) return null;
   const plan = istObjekt(m.funktionsPlan) ? m.funktionsPlan : {};
+  const waehle = (p, wert) => {
+    if (konflikt) { setFehler(KONFLIKT_OFFEN); setStatus(""); return; }
+    const neu = funktionsEinteilungSetzen(m.funktionsPlan, p.id, datum, wert);
+    setFehler("");
+    warte("Einteilung übernommen — wird gespeichert.", m, "funktionsPlan", neu);
+    schreibe("funktionsPlan", neu);
+  };
   return h("div", { style: { ...RAHMEN, display: "grid", gap: 8 } },
     h("h4", { style: UEBERSCHRIFT }, `Einteilung auf Funktionsbereiche am ${datum}`),
     personen.map((p) => {
       const aktuell = plan[`${p.id}|${datum}`];
       const bekannt = bereiche.some((b) => b.id === aktuell);
       return h("label", { key: p.id, style: FELD }, personName(p),
-        h("select", { "aria-label": `Funktionsbereich für ${personName(p)} am ${datum}`, style: EINGABE, value: aktuell === undefined ? "" : aktuell,
-          onChange: (e) => schreibe("funktionsPlan", funktionsEinteilungSetzen(m.funktionsPlan, p.id, datum, e.target.value)) },
+        h("select", { "aria-label": `Funktionsbereich für ${personName(p)} am ${datum}`, style: EINGABE, disabled: konflikt,
+          value: aktuell === undefined ? "" : aktuell,
+          onChange: (e) => waehle(p, e.target.value) },
         h("option", { value: "" }, "— kein Funktionsbereich —"),
         aktuell !== undefined && !bekannt && h("option", { value: aktuell }, "unbekannter Bereich"),
         bereiche.map((b) => h("option", { key: b.id, value: b.id }, b.name))));
-    }));
+    }),
+    konfliktZeile(konflikt),
+    meldungZeile(fehler),
+    statusZeile(status));
 }
 
 /** @param {{ m: any, schreibe: ((feld: string, wert: any) => void) | null }} props */
@@ -70,6 +84,7 @@ export function FunktionsbereichePflege({ m, schreibe }) {
   const [meldung, setMeldung] = useState("");
   const [status, setStatus, warte] = useSpeicherStatus();
   if (!schreibe) return h("p", { style: { margin: 0 } }, `Funktionsbereiche: ${NUR_LEITUNG}`);
+  const konflikt = konfliktAktiv();
   const dienstarten = liste(m.dienstarten).filter((d) => d.id);
   const quals = liste(m.qualifikationen).filter((q) => q.id);
   const fehler = pruefeFunktionsbereiche(entwurf) || "";
@@ -109,10 +124,15 @@ export function FunktionsbereichePflege({ m, schreibe }) {
       knopf("Funktionsbereich hinzufügen", () => setEntwurf([...entwurf, { id: neueKennung("fb", entwurf.map((x) => x.id)), name: "" }]),
         { disabled: entwurf.length >= FUNKTION_GRENZEN.bereiche })),
     meldungZeile(veraltet ? VERALTET : meldung || (geaendert ? fehler : "")),
+    konfliktZeile(konflikt),
     statusZeile(geaendert ? "" : status),
     h("div", { style: ZEILE },
-      knopf("Funktionsbereiche übernehmen", () => { schreibe("funktionsbereiche", entwurf); setMeldung(""); warte("Funktionsbereiche übernommen — wird gespeichert.", m, "funktionsbereiche", entwurf); },
-        { disabled: !geaendert || !!fehler || veraltet }),
+      knopf("Funktionsbereiche übernehmen", () => {
+        if (veraltet || konflikt) { setMeldung(konflikt ? KONFLIKT_OFFEN : VERALTET); return; }
+        setMeldung("");
+        warte("Funktionsbereiche übernommen — wird gespeichert.", m, "funktionsbereiche", entwurf);
+        schreibe("funktionsbereiche", entwurf);
+      }, { disabled: !geaendert || !!fehler || veraltet || konflikt }),
       knopf("Funktionsbereiche verwerfen", () => { verwerfen(); setMeldung(""); setStatus(""); }, { disabled: !geaendert })));
 }
 

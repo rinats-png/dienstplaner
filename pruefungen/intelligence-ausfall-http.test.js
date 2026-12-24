@@ -440,6 +440,6 @@ describe("WP-I16: Betreiber-Notschalter CENTRIC_KI_NOTSCHALTER sperrt nur (alle 
         expect(z, f).toContain("!kiNotschalterGreift(s.bestand, mandant.id)");
       }
     }
-    expect(wege).toBe(6);   // 13.12.: +erklaerer.mjs (F1/F2), +gutachten.mjs (F18)
+    expect(wege).toBe(7);   // 13.12.: +erklaerer.mjs (F1/F2), +gutachten.mjs (F18); 23.12.: +schichtmodell-analyse.mjs (54-F8)
   });
 });
