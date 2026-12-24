@@ -35,6 +35,10 @@ const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 const UNGUELTIG = () => antwort({ fehler: "Ungültig.", text: `Bitte eine Tabelle mit höchstens ${ALTPLAN_GRENZEN.zeilen} Diensten aus ${ALTPLAN_GRENZEN.tage} Tagen senden.` }, 400);
+const MASKIERUNG_TEXT = Object.freeze({
+  KI_GROESSE: "Die maskierte Tabellenbeschreibung ist zu groß und wird nicht weitergegeben.",
+  KI_LECK: "Die Tabellenangaben enthalten möglicherweise Personendaten und werden nicht weitergegeben.",
+});
 
 const zelleOk = (z) => z === null || (typeof z === "string" && z.length <= TABELLE_GRENZEN.zelle) || (typeof z === "number" && Number.isFinite(z));
 const rumpfOk = (r) => !!r && typeof r === "object" && !Array.isArray(r) && Object.keys(r).every((k) => k === "tabelle" || k === "jahr")
@@ -88,7 +92,7 @@ export default async function altplanBehandeln(req) {
       return antwort({
         fehler: "Nicht verarbeitet.",
         code,
-        text: maskiert.text,
+        text: MASKIERUNG_TEXT[code],
         maskierung: { angewandt: false, version: F7A_MASKIERUNG_VERSION, spaltenGeprueft: 0, spaltenZugelassen: 0, ausgeschlossen: 0, freischaltungGesperrt: true },
       }, code === "KI_GROESSE" ? 413 : 422);
     }
