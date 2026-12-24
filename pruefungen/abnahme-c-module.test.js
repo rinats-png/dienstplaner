@@ -40,7 +40,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 const WIRT = "127.0.0.1:3000";
-const PAKETE_ALLE = ["sicherheit", "pflege", "klinik", "industrie"];
+const PAKETE_ALLE = ["sicherheit", "pflege", "klinik", "industrie", "ambulante_pflege", "logistik", "werk_objektschutz", "komplexe_wechselschicht"];
+const BE12_MODULE = new Set(["tourenplan", "lagerwellen", "revierkontrolle", "wechselschicht"]);
 const ROLLEN = {
   LT: { rolle: "leitung", person: "l1" }, KD: { rolle: "kunde", person: "k1" }, PL: { rolle: "planer", person: "p1" },
   SV: { rolle: "subplaner", person: "s1", einheit: "e1" }, MA: { rolle: "mitarbeiter", person: "a1" }, BR: { rolle: "betriebsrat", person: "b1" },
@@ -148,10 +149,10 @@ afterAll(async () => { if (wurzel) await rm(wurzel, { recursive: true, force: tr
 
 describe("Registry: alle zwölf Module „vorlaeufig“ mit Abnahme (Voraussetzung dieser Abnahme)", () => {
   it("zwölf Module, jedes „vorlaeufig“ mit Abnahme 2026-12-02 und wirksamem Status; „geplant“ (Fixture) ist nicht wirksam", () => {
-    expect(BM.BRANCHENMODULE).toHaveLength(12);
+    expect(BM.BRANCHENMODULE).toHaveLength(16);
     for (const x of BM.BRANCHENMODULE) {
       expect(x.status, x.id).toBe("vorlaeufig");
-      expect(x.abnahme?.datum, x.id).toBe("2026-12-02");
+      expect(x.abnahme?.datum, x.id).toBe(BE12_MODULE.has(x.id) ? "2026-12-24" : "2026-12-02");
       expect(x.abnahme?.nachweis.trim().length, x.id).toBeGreaterThan(0);
       expect(BM.statusWirksam(x.status), x.id).toBe(true);
     }

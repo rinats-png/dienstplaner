@@ -548,6 +548,11 @@ Geprüft in `pruefungen/branchenmodule.test.js`.
   ein (Abschnitt 2; ebenfalls nur mit Einteilung und nur bei wirkendem Modul, also heute noch geschlossen). Der Objektbericht hat kein Betriebsfeld (berechnet, nur Planung und Leitung, Zugriff `voll`; seit M-OB1 auch serverseitig über `GET /api/objektbericht`, Abschnitt 2).
   Die Selbstauskunft nach Art. 15 DSGVO nennt die eigenen Einträge (`wachbucheintraege` ohne Text wegen Rechten Dritter,
   `bereitschaftsdienste`, `funktionszuordnungen`, `rotationen`). Die Rolle „Kundenrolle“ gilt serverseitig wie die Leitung (Demo-Datenraum) — ausgenommen `plan.publish` und die endgültige Krankmeldungsbestätigung (RB-3, Abschnitt 2).
+- *BE-12-Branchenmodule (Zustand 3, technisch verfügbar, Pilot-only, nicht buchbar / nicht abgerechnet):*
+  - *Tourenplan (`server/lib/modul-tourenplan.mjs`, Paket `ambulante_pflege`):* Sachfeld `touren` (`org.edit`/Leitung), Personenfeld `tourenPlan` (`org.edit`/`plan.edit.all`, eigene Einträge über Art.-16-Ausnahmeweg, keine Patienten-Klardaten).
+  - *Lager- und Verladewellen (`server/lib/modul-lagerwellen.mjs`, Paket `logistik`):* Sachfeld `lagerbereiche` (`org.edit`/Leitung), Personenfeld `wellenPlan` (`org.edit`/`plan.edit.all`).
+  - *Revierkontrolle (`server/lib/modul-revierkontrolle.mjs`, Paket `werk_objektschutz`, mitbestimmungspflichtig & BewachV-Frist):* Sachfeld `reviere` (`org.edit`/Leitung), Personenfeld `revierPlan` (`org.edit`/`plan.edit.all`, Beschäftigte lesen nur eigene Einträge).
+  - *Komplexe Wechselschichtmodelle (`server/lib/modul-wechselschicht.mjs`, Paket `komplexe_wechselschicht`):* Sachfeld `wechselgruppen` (`org.edit`/Leitung), Personenfeld `wechselPlan` (`org.edit`/`plan.edit.all`, Betriebsrat liest datensparsam aggregiert).
 
 ²⁹ WP-19.0 (gemeinsamer Kern der Branchenmodule), drei neue Zeilen, keine neue Spalte. **Aktivierung, Mitbestimmung,
 Regelwerte.** Die Moduleinstellungen stehen in `einstellungen` (Zeile bisher ohne eigene Matrixzeile, für alle Rollen voll).

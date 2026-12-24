@@ -1,19 +1,20 @@
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
-import { bestandLesen, bestandSchreiben, voruebergehend } from "../lib/bestand.mjs";
+import { bestandLesen, bestandLesenStreng, bestandSchreiben, voruebergehend } from "../lib/bestand.mjs";
 import { unterRaumsperre } from "../lib/raumsperre.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
-import { modulAktiv, BRANCHENMODULE } from "../lib/branchenmodule.mjs";
+import { BRANCHENMODULE } from "../lib/branchenmodule.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import {
   WECHSELSCHICHT_GRENZEN,
   WECHSELSCHICHT_STANDARD_PERIODE,
   echterWechselschichtTag,
+  wechselschichtAktiv,
   wechselschichtZusammen,
   wechselschichtBefunde,
 } from "../lib/modul-wechselschicht.mjs";
@@ -29,7 +30,7 @@ import {
      - Wirksame Rolle (GET: leitung, planer, subplaner, betriebsrat;
        POST: ausschließlich leitung, planer; nie demo/fremd/betreiber/kunde/mitarbeiter)
      - Mandantenbindung aus Sitzung (fremde mandantId → 404)
-     - modulAktiv("wechselschicht") fail-closed → 404
+     - wechselschichtAktiv fail-closed → 404
      - CSRF/Origin-Prüfung auf POST → 403
      - Strenge Feld- und Fachprüfung → 422
      - Keine PII, Stacktraces oder Dateipfade in Fehlerantworten
@@ -117,7 +118,7 @@ export async function wechselschichtBehandeln(req, opt = {}) {
       return antwort({ fehler: "Gibt es nicht." }, 404);
     }
 
-    if (!modulAktiv(mandant, "wechselschicht", module)) {
+    if (!wechselschichtAktiv(mandant, module)) {
       return antwort({ fehler: "Gibt es nicht." }, 404);
     }
 
@@ -193,7 +194,7 @@ export async function wechselschichtBehandeln(req, opt = {}) {
     }
 
     return await unterRaumsperre(s.bestand, async () => {
-      const frisch = await bestandLesen(store(), s.bestand);
+      const frisch = await bestandLesenStreng(store(), s.bestand);
       const bestandFrisch = frisch && frisch.bestand;
       const rolleFrisch = wirksameRolle(s, bestandFrisch);
       if (rollenSitzungOhneFaktor(s, rolleFrisch)) {
@@ -203,7 +204,7 @@ export async function wechselschichtBehandeln(req, opt = {}) {
       if (!SCHREIB_ROLLEN.has(rolleFrisch)) return antwort({ fehler: "Keine Berechtigung." }, 403);
       const mFrisch = eigenerMandant(bestandFrisch, s);
       if (!mFrisch) return antwort({ fehler: "Gibt es nicht." }, 404);
-      if (!modulAktiv(mFrisch, "wechselschicht", module)) return antwort({ fehler: "Gibt es nicht." }, 404);
+      if (!wechselschichtAktiv(mFrisch, module)) return antwort({ fehler: "Gibt es nicht." }, 404);
 
       const mIdx = Array.isArray(bestandFrisch.mandanten)
         ? bestandFrisch.mandanten.findIndex((x) => x && x.id === mFrisch.id)

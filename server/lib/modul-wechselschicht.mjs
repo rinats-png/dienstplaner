@@ -226,6 +226,17 @@ export const WECHSELSCHICHT_MODUL_VERTRAG = Object.freeze({
 });
 
 /**
+ * Prüft fail-closed, ob `wechselschicht` für den Betrieb aktiv ist (kapselt `modulAktiv` im Modul).
+ * @param {any} m
+ * @param {readonly any[]} [module]
+ * @param {string} [stichtag]
+ */
+export function wechselschichtAktiv(m, module = BRANCHENMODULE, stichtag = undefined) {
+  const liste = Array.isArray(module) ? module : BRANCHENMODULE;
+  return Boolean(m && modulAktiv(m, "wechselschicht", liste, undefined, stichtag));
+}
+
+/**
  * Parst einen `wechselPlan`-Eintrag in `{ gruppe, phase }` oder `null` bei ungültiger Form.
  * @param {any} wert
  * @returns {{ gruppe: string, phase: number } | null}

@@ -925,5 +925,6 @@ export function lagerwellenLage(m, tag, opt = {}) {
  * @param {{ auswerten?: (r: any, k: any) => any, qualGueltig?: (m: any, p: any, qid: string, tag: string) => boolean | null, heute?: string, module?: readonly any[], personen?: any[] }} [opt]
  */
 export function lagerwellenBefunde(m, tag, opt = {}) {
+  if (!m || !echterTag(tag) || !modulAktiv(m, "lagerwellen", Array.isArray(opt.module) ? opt.module : BRANCHENMODULE, undefined, tag)) return [];
   return berechneLagerwellen(m, tag, opt).befunde;
 }

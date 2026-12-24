@@ -437,7 +437,7 @@ describe("N14 Module: echter Konflikt je Datenfeld", () => {
       Object.assign(process.env, umgebung);
       const { BRANCHENMODULE } = await import("../server/lib/branchenmodule.mjs");
       const felder = BRANCHENMODULE.flatMap((x) => x.datenfelder);
-      expect(BRANCHENMODULE).toHaveLength(12);
+      expect(BRANCHENMODULE).toHaveLength(16);
       const ist = {};
       for (const art of ["sitzung", "code"]) for (const kuerzel of ["LT", "PL", "SV", "MA", "BR", "KD", "BT"]) for (const feld of felder) {
         const wo = `${modus} ${feld} ${kuerzel} ${art}`;

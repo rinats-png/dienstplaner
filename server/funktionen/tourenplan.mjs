@@ -11,7 +11,7 @@
      - Wirksame Rolle (wirksameRolle) + 2FA-Prüfung (rollenSitzungOhneFaktor)
      - Lesen/Planen nur für `leitung` und `planer`; alle anderen 403
      - Mandantenbindung strikt aus der Sitzung (eigenerMandant); fremde mandantId → 404
-     - Modul-Gate (modulAktiv): ohne gebuchtes/aktives `tourenplan` → 404
+     - Modul-Gate (tourenplanAktiv): ohne gebuchtes/aktives `tourenplan` → 404
      - CSRF-Herkunftsprüfung bei POST (herkunftErlaubt → 403)
      - Strenge Rumpf- und Feldvalidierung (keine Patienten-Klardaten → 422)
      - Atomares Schreiben unter Raumsperre mit optimistischem Standvergleich (409)
@@ -24,11 +24,11 @@ import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { darf, eigenerMandant, sitzungsRolleBekannt, wirksameRolle } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { merkmalAus, sitzungBeenden } from "../lib/sitzungen.mjs";
-import { modulAktiv } from "../lib/branchenmodule.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import {
   echterTag,
+  tourenplanAktiv,
   tourenplanBefunde,
   tourenplanRegistry,
   tourenplanZusammen,
@@ -108,7 +108,7 @@ export default async function tourenplanBehandeln(req) {
         return antwort({ fehler: "Gibt es nicht." }, 404);
       }
 
-      if (!modulAktiv(mandant, "tourenplan", reg)) {
+      if (!tourenplanAktiv(mandant, reg)) {
         return antwort({ fehler: "Gibt es nicht.", code: "MODUL_INAKTIV" }, 404);
       }
 
@@ -181,7 +181,7 @@ export default async function tourenplanBehandeln(req) {
 
       const mandant = eigenerMandant(bestand, s);
       if (!mandant) return antwort({ fehler: "Gibt es nicht." }, 404);
-      if (!modulAktiv(mandant, "tourenplan", reg)) {
+      if (!tourenplanAktiv(mandant, reg)) {
         return antwort({ fehler: "Gibt es nicht.", code: "MODUL_INAKTIV" }, 404);
       }
 

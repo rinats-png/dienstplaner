@@ -243,6 +243,17 @@ export function tourenplanRegistry(basis = BRANCHENMODULE) {
   return modulVon("tourenplan", quelle) ? quelle : [...quelle, TOURENPLAN_MODUL_VERTRAG];
 }
 
+/**
+ * Prüft fail-closed, ob `tourenplan` für den Betrieb aktiv ist (kapselt `modulAktiv` im Modul).
+ * @param {any} m
+ * @param {readonly any[]} [module]
+ * @param {string} [stichtag]
+ */
+export function tourenplanAktiv(m, module = BRANCHENMODULE, stichtag = undefined) {
+  const liste = Array.isArray(module) ? module : BRANCHENMODULE;
+  return Boolean(m && modulAktiv(m, "tourenplan", liste, undefined, stichtag));
+}
+
 const regelNach = (id) => {
   const r = TOURENPLAN_REGELN.find((x) => x.id === id);
   if (!r) throw new Error(`${id} fehlt in TOURENPLAN_REGELN.`);

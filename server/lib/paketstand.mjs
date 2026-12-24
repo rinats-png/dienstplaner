@@ -33,6 +33,12 @@ export const PAKET_MERKMALE = Object.freeze({
   klinik: Object.freeze(["bereitschaftsdienst", "geteilterdienst", "funktionsdienst", "rotation", "uebergabe", "fachkraftquote",
     "bereichsplan", "pflegequal"]),
   industrie: Object.freeze(["anlagen", "maschinenqual", "kontimodelle"]),
+  /* BE-12 P0.2 (2026-12-24): 4 neue aktive Branchenpakete — Zustand 3 (technisch fertig, Pilot ohne Abrechnung;
+     PAKET_FREIGABEN bleibt leer, keine reguläre Buchbarkeit ohne D-20 / Betreiberfreigabe). */
+  ambulante_pflege: Object.freeze(["tourenplan", "fachkraftquote", "uebergabe", "pflegequal", "geteilterdienst"]),
+  logistik: Object.freeze(["lagerwellen", "anlagen", "maschinenqual", "kontimodelle"]),
+  werk_objektschutz: Object.freeze(["revierkontrolle", "posten", "wachbuch", "objektbericht"]),
+  komplexe_wechselschicht: Object.freeze(["wechselschicht", "kontimodelle", "bereitschaftsdienst", "rotation"]),
 });
 
 /** Namen der Merkmale, die kein Branchenmodul sind (Anzeige; Modul-Merkmale heißen wie ihr Modul in der Registry). */

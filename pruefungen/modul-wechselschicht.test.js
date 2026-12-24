@@ -416,12 +416,17 @@ describe("HTTP GET & POST /api/wechselschicht", () => {
     vi.restoreAllMocks();
   });
 
-  it("ist gegen die noch unverdrahtete Standard-Registry fail-closed (404)", async () => {
+  it("ist gegen eine leere Registry fail-closed (404) und gegen die verdrahtete Standard-Registry erreichbar (200)", async () => {
+    const resZu = await modul.wechselschichtBehandeln(new Request(`http://${WIRT}${PFAD}`, {
+      method: "GET",
+      headers: { host: WIRT, authorization: `Bearer ${T.lt}` },
+    }), { module: [] });
+    expect(resZu.status).toBe(404);
     const res = await modul.default(new Request(`http://${WIRT}${PFAD}`, {
       method: "GET",
       headers: { host: WIRT, authorization: `Bearer ${T.lt}` },
     }));
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(200);
   });
 
   it("POST legt 4-/5-/6-Schicht-Gruppen an, GET liest sie wieder ein (inkl. BR-Datensparsamkeit)", async () => {

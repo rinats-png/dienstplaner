@@ -40,6 +40,10 @@ import { AnlagenErgaenzung } from "./anlagen-pflege.js";
 import { MaschinenQualErgaenzung } from "./maschinenqual-pflege.js";
 import { KontiErgaenzung } from "./kontimodelle-uebernehmen.js";
 import { ModulParameterPflege } from "./parameter-pflege.js";
+import { TourenplanAnsicht } from "./TourenplanAnsicht.jsx";
+import { LagerwellenAnsicht } from "./LagerwellenAnsicht.jsx";
+import { RevierkontrolleAnsicht } from "./RevierkontrolleAnsicht.jsx";
+import { WechselschichtAnsicht } from "./WechselschichtAnsicht.jsx";
 import { modulStilEinhaengen } from "./stil.js";
 
 /* W7-2: V4-Gestalt der Moduloberflächen (nur Region „Branchenmodule“, nur Tokens), einmal beim Laden. */
@@ -110,6 +114,36 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
         h(ModulParameterPflege, { k, modul: "kontimodelle" }),
         h(KontiErgaenzung, { k, dienstarten: dienstzeiten(k.m) }));
     } },
+  { modul: "tourenplan", ort: "tag", titel: "Tourenplan (Ambulante Pflege)",
+    ansicht: (k) => h(TourenplanAnsicht, {
+      tag: k.datum,
+      touren: Array.isArray(k.m && k.m.touren) ? k.m.touren : [],
+      tourenPlan: (k.m && k.m.tourenPlan && typeof k.m.tourenPlan === "object") ? k.m.tourenPlan : {},
+      schreibrecht: {
+        touren: typeof k.darf === "function" && k.darf("org.edit"),
+        tourenPlan: typeof k.darf === "function" && (k.darf("org.edit") || k.darf("plan.edit.all")),
+      },
+    }) },
+  { modul: "lagerwellen", ort: "tag", titel: "Lager- und Verladewellen",
+    ansicht: (k) => h(LagerwellenAnsicht, {
+      m: k.m,
+      tag: k.datum,
+      darfBereiche: typeof k.darf === "function" && k.darf("org.edit"),
+      darfPlan: typeof k.darf === "function" && (k.darf("org.edit") || k.darf("plan.edit.all")),
+    }) },
+  { modul: "revierkontrolle", ort: "tag", titel: "Revierkontrolle & Werkschutz",
+    ansicht: (k) => h(RevierkontrolleAnsicht, {
+      m: k.m,
+      datum: k.datum,
+      kannSchreiben: typeof k.darf === "function" && (k.darf("org.edit") || k.darf("plan.edit.all")),
+      zugriff: typeof k.darf === "function" && (k.darf("org.edit") || k.darf("plan.edit.all")) ? "voll" : "eigen",
+    }) },
+  { modul: "wechselschicht", ort: "tag", titel: "Komplexe Wechselschichtmodelle",
+    ansicht: (k) => h(WechselschichtAnsicht, {
+      m: k.m,
+      tag: k.datum,
+      kannSchreiben: typeof k.darf === "function" && (k.darf("org.edit") || k.darf("plan.edit.all")),
+    }) },
 ]);
 
 /**

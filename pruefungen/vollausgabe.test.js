@@ -154,7 +154,8 @@ describe("Vollständigkeit: alle Felder aus VOLL_BETRIEB", () => {
    ------------------------------------------------------------------------ */
 describe("Schema-Drift-Wächter: docs/handbuch/EXPORT-VOLLAUSGABE-SCHEMA.md", () => {
   const MODULFELDER = ["objekte", "postenPlan", "bereichsPlan", "wachbuch", "bereitschaftStufen", "bereitschaft",
-    "funktionsbereiche", "funktionsPlan", "rotationen", "pflegeNiveaus", "betriebsmittel", "sondereinsaetze"];
+    "funktionsbereiche", "funktionsPlan", "rotationen", "pflegeNiveaus", "betriebsmittel", "sondereinsaetze",
+    "touren", "tourenPlan", "lagerbereiche", "wellenPlan", "reviere", "revierPlan", "wechselgruppen", "wechselPlan"];
   const wurzel = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const schemaText = readFileSync(path.join(wurzel, "docs/handbuch/EXPORT-VOLLAUSGABE-SCHEMA.md"), "utf8");
   const abschnitt = (ueberschrift) => {
@@ -174,9 +175,9 @@ describe("Schema-Drift-Wächter: docs/handbuch/EXPORT-VOLLAUSGABE-SCHEMA.md", ()
     expect(fehlend(VOLL_BETRIEB, bereich)).toEqual([]);
   });
 
-  it("dokumentiert alle 12 Branchenmodul-Felder im Modulabschnitt", () => {
-    expect(MODULFELDER).toHaveLength(12);
-    const bereich = abschnitt("### Branchenmodul-Sammlungen (12 Felder)");
+  it("dokumentiert alle 20 Branchenmodul-Felder im Modulabschnitt", () => {
+    expect(MODULFELDER).toHaveLength(20);
+    const bereich = abschnitt("### Branchenmodul-Sammlungen (20 Felder)");
     expect(fehlend(MODULFELDER, bereich)).toEqual([]);
   });
 

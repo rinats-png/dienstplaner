@@ -72,8 +72,9 @@ describe("A — Registry: bereichsplan und posten tragen das Merkmal; alle zwöl
   it("bereichsplan und posten tragen ausnahmeUi; alle zwölf vorlaeufig mit Abnahme 2026-12-02, eingefroren", () => {
     expect(BM.modulVon("bereichsplan").ausnahmeUi).toBe(true);
     expect(BM.modulVon("posten").ausnahmeUi).toBe(true);
-    for (const x of BM.BRANCHENMODULE) { expect(x.status, x.id).toBe("vorlaeufig"); expect(x.abnahme, x.id).toMatchObject({ datum: "2026-12-02" }); expect(Object.isFrozen(x), x.id).toBe(true); }
-    expect(BM.BRANCHENMODULE).toHaveLength(12);
+    const BE12_MODULE = new Set(["tourenplan", "lagerwellen", "revierkontrolle", "wechselschicht"]);
+    for (const x of BM.BRANCHENMODULE) { expect(x.status, x.id).toBe("vorlaeufig"); expect(x.abnahme, x.id).toMatchObject({ datum: BE12_MODULE.has(x.id) ? "2026-12-24" : "2026-12-02" }); expect(Object.isFrozen(x), x.id).toBe(true); }
+    expect(BM.BRANCHENMODULE).toHaveLength(16);
   });
   it("Prüfmodus (nur Testkopie): alle zwölf vorlaeufig + Abnahme → kein Blocker; ohne das Merkmal bei bereichsplan oder posten je dieses", () => {
     const abn = { datum: "2026-12-01", nachweis: "docs/acc45/x.md" };

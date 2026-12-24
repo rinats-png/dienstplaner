@@ -77,7 +77,7 @@ const gebundenIn = (mm) => {
 };
 
 const STELLEN = {
-  "App (paketliste)": { texte: () => Object.fromEntries(PAKETE.filter((p) => !p.pflicht).map((p) => [p.id, p.beschreibung])) },
+  "App (paketliste)": { texte: () => Object.fromEntries(PAKETE.filter((p) => !p.pflicht && BRANCHENPAKETE.includes(p.id)).map((p) => [p.id, p.beschreibung])) },
   "App (Selbststart)": { texte: selbststart, kurz: true },
   "Website-Quelle (Kurztext)": { texte: websiteKurz },
 };

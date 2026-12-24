@@ -244,7 +244,8 @@ describe("Befunde & Tageslage (nur vorläufige branche-Hinweise)", () => {
     expect(lagerwellenAktiv(mandant({ an: false }), [LAGERWELLEN_MODUL_VERTRAG])).toBe(false);
     expect(lagerwellenAktiv(mandant({ pakete: ["sicherheit"] }), [LAGERWELLEN_MODUL_VERTRAG])).toBe(false);
     expect(lagerwellenAktiv(mandant(), [])).toBe(false);
-    expect(lagerwellenAktiv(mandant(), BRANCHENMODULE)).toBe(false);
+    expect(lagerwellenAktiv(mandant({ pakete: [] }), BRANCHENMODULE)).toBe(false);
+    expect(lagerwellenAktiv(mandant(), BRANCHENMODULE)).toBe(true);
     expect(lagerwellenBefunde(mandant({ an: false }), HEUTE, { module: [LAGERWELLEN_MODUL_VERTRAG] })).toEqual([]);
     const kuendigung = { bis: "2026-11", zum: "2026-12", von: "Leitung", datum: "2026-11-01" };
     if (paketBekannt("logistik")) {

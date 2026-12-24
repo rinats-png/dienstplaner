@@ -60,9 +60,9 @@ Intern liefert `vollausgabeBetrieb(bestand, sitzung)` entweder `{ betrieb, modus
 
 `erfassung`, `einstempeln`, `monatsabschluss`, `urlaubskonten`, `istEingefroren`, `fahrzeiten`, `checks`, `ansichten`, `kompetenzen`, `einarbeitung`
 
-### Branchenmodul-Sammlungen (12 Felder)
+### Branchenmodul-Sammlungen (20 Felder)
 
-`objekte`, `postenPlan`, `bereichsPlan`, `wachbuch`, `bereitschaftStufen`, `bereitschaft`, `funktionsbereiche`, `funktionsPlan`, `rotationen`, `pflegeNiveaus`, `betriebsmittel`, `sondereinsaetze`
+`objekte`, `postenPlan`, `bereichsPlan`, `wachbuch`, `bereitschaftStufen`, `bereitschaft`, `funktionsbereiche`, `funktionsPlan`, `rotationen`, `pflegeNiveaus`, `betriebsmittel`, `sondereinsaetze`, `touren`, `tourenPlan`, `lagerbereiche`, `wellenPlan`, `reviere`, `revierPlan`, `wechselgruppen`, `wechselPlan`
 
 ### Weitere Planungs-, Vorgaben- und Modellfelder
 

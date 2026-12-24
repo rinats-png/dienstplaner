@@ -193,8 +193,10 @@ export const QA_BETRIEBE = Object.freeze({
   }),
 });
 
-export const QA_ALLE_MODULE = Object.freeze(BRANCHENMODULE.map((m) => m.id));
 export const QA_ALLE_PAKETE = Object.freeze(["sicherheit", "pflege", "klinik", "industrie"]);
+export const QA_ALLE_MODULE = Object.freeze(
+  BRANCHENMODULE.filter((m) => m.pakete.some((p) => QA_ALLE_PAKETE.includes(p))).map((m) => m.id),
+);
 
 const VERBOTENE_SYSTEMPFADE = new Set(["/", "/opt", "/opt/apps", "/etc", "/var", "/usr", "/bin", "/sbin", "/lib", "/root", "/home"]);
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -702,6 +704,7 @@ export function baueEnterpriseMandant({ stichtag = QA_STICHTAG_STANDARD, rnd = m
   roh.pakete = [...QA_ALLE_PAKETE];
   const modulEinstellungen = {};
   for (const mod of BRANCHENMODULE) {
+    if (!mod.pakete.some((p) => QA_ALLE_PAKETE.includes(p))) continue;
     const param = {};
     if (mod.id === "wachbuch") param.kontrollIntervallMinuten = 60;
     if (mod.id === "pflegequal") { param.mindestFachkraefte = 1; param.mindestPflegekraefte = 2; }

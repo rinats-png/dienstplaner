@@ -526,14 +526,14 @@ export function KaufmaennischAngebote({
                   <label key={pid} className="c15-km-check">
                     <input type="checkbox" checked={konfig.pakete.some((x) => kanonischesPaket(x) === kanonischesPaket(pid))} onChange={() => paketToggle(pid)} />
                     <span>{paketLabel(pid)} ({eur(pv.pakete[pid])})</span>
-                    {istGeplant && <Pill size="sm" tone="warn">{`Z${zustand} · in Vorbereitung`}</Pill>}
+                    {istGeplant && <Pill size="sm" tone="warn">{zustand === 3 ? "Z3 · technisch verfügbar" : `Z${zustand} · in Vorbereitung`}</Pill>}
                   </label>
                 );
               })}
             </div>
             {hatGeplantePakete && (
               <div className="c15-km-meta">
-                Mit Z1 · in Vorbereitung gekennzeichnete Pakete sind im Angebot ein unverbindlicher Ausblick und werden bei der Vertragsübernahme nicht als aktive Pakete übernommen.
+                Mit Z1 · in Vorbereitung oder Z3 · technisch verfügbar gekennzeichnete Pakete sind im Angebot ein unverbindlicher Ausblick und werden bei der Vertragsübernahme nicht als aktive Pakete übernommen.
               </div>
             )}
           </div>
