@@ -45,6 +45,37 @@ async function standardStatusLaden() {
   return res.json();
 }
 
+export async function standardDateiHochladen(datei) {
+  const res = await fetch("/api/altplan-upload", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+      "content-type": datei && datei.type ? datei.type : "application/octet-stream",
+      accept: "application/json",
+    },
+    body: datei,
+  });
+  if (!res.ok) {
+    throw new Error("Das Hochladen ist derzeit nicht möglich.");
+  }
+  return res.json();
+}
+
+export async function standardDateiVerwerfen(id) {
+  if (typeof id !== "string" || !id) {
+    throw new Error("Ungültige Kennung.");
+  }
+  const res = await fetch(`/api/altplan-upload/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    credentials: "same-origin",
+    headers: { accept: "application/json" },
+  });
+  if (!res.ok) {
+    throw new Error("Das Verwerfen ist fehlgeschlagen.");
+  }
+  return res.json();
+}
+
 function formatiereTore(status) {
   const liste = Array.isArray(status && status.offeneTore) ? status.offeneTore : [];
   if (!liste.length) return "Scanner/DSFA/BE-02 ausstehend";
@@ -113,7 +144,8 @@ export function AltplanUploadKarte({
   const gesperrt = !bereit || laeuft;
 
   const dateiVerarbeiten = async (datei) => {
-    if (!bereit || !datei || typeof dateiHochladen !== "function") return;
+    const hochladen = typeof dateiHochladen === "function" ? dateiHochladen : standardDateiHochladen;
+    if (!bereit || !datei) return;
     setFehler("");
     if (!ERLAUBTE_TYPEN.includes(datei.type)) {
       setFehler("Erlaubt sind ausschließlich PDF-, PNG- und JPEG-Dateien.");
@@ -125,7 +157,7 @@ export function AltplanUploadKarte({
     }
     setLaeuft(true);
     try {
-      const erg = await dateiHochladen(datei);
+      const erg = await hochladen(datei);
       setEintrag(erg && typeof erg === "object" ? erg : null);
     } catch {
       setFehler("Das Hochladen ist derzeit nicht möglich.");
@@ -150,11 +182,12 @@ export function AltplanUploadKarte({
   };
 
   const verwerfen = async () => {
-    if (!eintrag || !eintrag.id || typeof dateiVerwerfen !== "function" || laeuft) return;
+    const abbrechen = typeof dateiVerwerfen === "function" ? dateiVerwerfen : standardDateiVerwerfen;
+    if (!eintrag || !eintrag.id || laeuft) return;
     setLaeuft(true);
     setFehler("");
     try {
-      await dateiVerwerfen(eintrag.id);
+      await abbrechen(eintrag.id);
       setEintrag(null);
     } catch {
       setFehler("Das Verwerfen ist fehlgeschlagen.");
@@ -224,6 +257,13 @@ export function AltplanUploadKarte({
             <strong>Upload fail-closed gesperrt:</strong>{" "}
             <span>{formatiereTore(status)}.</span>
             {statusFehler && <span> Der Serverstatus konnte nicht abgerufen werden; die Funktion bleibt gesperrt.</span>}
+            {status && status.lokaleWerkzeuge && Array.isArray(status.lokaleWerkzeuge.meldungen) && status.lokaleWerkzeuge.meldungen.length > 0 && (
+              <ul style={{ margin: "var(--v4-abstand-2, 8px) 0 0", paddingLeft: "var(--v4-abstand-5, 20px)" }}>
+                {status.lokaleWerkzeuge.meldungen.map((m) => (
+                  <li key={m}>{m}</li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
 

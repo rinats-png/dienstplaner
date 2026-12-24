@@ -30,6 +30,7 @@ const BINAER_PFAD_MUSTER = /^\/[A-Za-z0-9_./-]+$/;
 const CLAM_NAMEN = new Set(["clamdscan", "clamscan"]);
 const POPPLER_NAMEN = new Set(["pdftotext", "pdftoppm"]);
 const TESSERACT_NAMEN = new Set(["tesseract"]);
+const ALLE_WERKZEUG_NAMEN = new Set([...CLAM_NAMEN, ...POPPLER_NAMEN, ...TESSERACT_NAMEN]);
 const ERLAUBTE_ROLLEN = new Set(["leitung", "planer"]);
 const ERLAUBTE_MIMES = new Set(["application/pdf", "image/png", "image/jpeg"]);
 
@@ -152,6 +153,21 @@ function standardExecFile(binaer, args, { input = null, fristMs = 30_000, maxByt
       child.stdin.end(input);
     }
   });
+}
+
+/**
+ * Exportierter Wrapper für `werkzeuge.mjs` und lokale Hilfsprozesse:
+ * erlaubt ausschließlich Namen/Pfade aus `ALLE_WERKZEUG_NAMEN`, strikt ohne Shell.
+ * @param {string} binaer
+ * @param {readonly string[]} args
+ * @param {{ input?: Buffer | string | null, fristMs?: number, maxBytes?: number, signal?: AbortSignal }} [opts]
+ * @returns {Promise<{ code: number, stdout: string, stderr: string }>}
+ */
+export function lokalAusfuehren(binaer, args, opts = {}) {
+  if (!binaerZulaessig(binaer, ALLE_WERKZEUG_NAMEN) || !Array.isArray(args) || !args.every((a) => typeof a === "string")) {
+    return Promise.reject(new LokaleVerarbeitungFehler(LOKAL_CODES.EINGABE_UNGUELTIG));
+  }
+  return standardExecFile(binaer, [...args], opts);
 }
 
 /**
