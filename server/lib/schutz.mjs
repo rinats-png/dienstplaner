@@ -56,11 +56,13 @@ const kurz = (s) => createHash("sha256").update(String(s)).digest("hex").slice(0
 
 /** @type {{ pfeffer: string, schluessel: Buffer } | null} */
 let ipSchluesselMerk = null;
+/** @type {Buffer | null} */
+let ipNotSchluessel = null;
 
 /** Der Schlüssel der Adresskürzel aus CENTRIC_PFEFFER, oder null ohne Pfeffer.
     @returns {Buffer | null} */
 function ipSchluessel() {
-  const p = process.env.CENTRIC_PFEFFER;
+  const p = String(process.env.CENTRIC_PFEFFER ?? "").trim();
   if (!p) return null;
   if (ipSchluesselMerk && ipSchluesselMerk.pfeffer === p) return ipSchluesselMerk.schluessel;
   const schluessel = Buffer.from(hkdfSync("sha256", Buffer.from(p), Buffer.from("centric-ip-kuerzel"),
@@ -69,11 +71,17 @@ function ipSchluessel() {
   return schluessel;
 }
 
-/** Das Kürzel einer Adresse (16 Hex): mit Pfeffer HMAC, sonst der alte Hash.
+/** Das Kürzel einer Adresse (16 Hex): mit Pfeffer HMAC; in Produktion ohne Pfeffer prozesslokaler CSPRNG-HMAC (nie ungesalzener SHA-256), sonst der alte Hash.
     @param {string} adresse */
 export function adressKuerzel(adresse) {
   const k = ipSchluessel();
-  if (!k) return kurz(adresse);
+  if (!k) {
+    if (String(process.env.NODE_ENV || "").trim().toLowerCase() === "production") {
+      if (!ipNotSchluessel) ipNotSchluessel = randomBytes(32);
+      return createHmac("sha256", ipNotSchluessel).update(String(adresse)).digest("hex").slice(0, 16);
+    }
+    return kurz(adresse);
+  }
   return createHmac("sha256", k).update(String(adresse)).digest("hex").slice(0, 16);
 }
 

@@ -70,18 +70,21 @@ const bauprobe = MODUS === "lauf" ? it
    Pin-Nachzug 2026-12-23 (W-OP-19): barrierefreiheit.html V3/V4-Kontrasttext (1,1:1 Weiß auf Grundfläche) auf Crystal 1.5
    (Soft Apricot und Midnight Amber) aktualisiert.
    Pin-Neubasierung 2026-12-24 (W-WEB-03): Footer-Link „Datenschutzeinstellungen“ & präzisierte Trackingfreiheit
-   (App vs. Website) auf allen Seiten; datenschutz.html (§ 3, § 8) und sicherheit.html (EU-Karte, Tracking-FAQ) angepasst. */
+   (App vs. Website) auf allen Seiten; datenschutz.html (§ 3, § 8) und sicherheit.html (EU-Karte, Tracking-FAQ) angepasst.
+   Pin-Nachzug 2026-12-24 (Bundle-T): datenschutz.html (§ 5 Testzugang an reale Laufzeitschalter angeglichen),
+   branchen.html (ambulante_pflege: Tourenplanung technisch im Pilotbetrieb; noch nicht regulär buchbar). */
 const Z5_TEXT_SHA = {
   "impressum.html": "c0d3e079dfe009fc7edcf60fd747f527df9a42baa9501e839ec4ef07d0b3f7cf",
-  "datenschutz.html": "f0e3bda9754fed7031642f5662089425155b23d677ae03b82c8c3df325713dfd",
+  "datenschutz.html": "437351cda3ac5a6a9cdcc52ea5579e9957b618e9d475c1c1d75c57559735fdbb",
   "agb.html": "9fe65d87855e57ad53655e4a98b0568e1032339ba8fd1b2f4e49b7228cf5a5d6",
   "barrierefreiheit.html": "9f241ae7dfa673067ae4ba49b46ccbf04d579549136a26b9ad7c1c918c788ae6",
   "kontakt.html": "2be1e51c17d5f7c196cd87fe820b1396746ee2a2f74f9f987ca0683a507ef65d",
   "sicherheit.html": "82f5ec7c99ad64f095a51d841dc3fb092b73c280367b580510ad1af47f733feb",
   "wissen.html": "ff4228fca0dbcf467865b6c50e6ae93246fcabd5cb5e3ab91918cfec5faddab6",
   "preise.html": "b4a06ca28acec3159bfde958784dcee49c27394ff6666e2597447106581c4850",
-  /* BE-12 (2026-12-24): 4 neue aktive Pakete (ambulante_pflege, logistik, werk_objektschutz, komplexe_wechselschicht) von Z1 „geplant“ auf Z3 „technisch verfügbar“ (alsPreis: false). */
-  "branchen.html": "614b6a399ae84be3ff23f42cbcce44b3e9b32730dff4dff827c5f9061f2e36c4",
+  /* BE-12 (2026-12-24): 4 neue aktive Pakete (ambulante_pflege, logistik, werk_objektschutz, komplexe_wechselschicht) von Z1 „geplant“ auf Z3 „technisch verfügbar“ (alsPreis: false).
+     Bundle-T (2026-12-24): ambulante_pflege Kurztext an Pilotbetrieb ohne reguläre Buchung angeglichen. */
+  "branchen.html": "9586d4cebd11f186f334936861214155553f6d7f134ef8881809afd35991dff4",
   "faq.html": "9f13f9bba1e1c37e09d296e599b8e6580abf9e8ea773c0a5585cf2c96afeaa07",
   "404.html": "04cd37e5ad0799678c55ad2df3ed89669ee613fdd54f291e46c925246d97bdd5",
 };
@@ -105,10 +108,11 @@ const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrier
    sowie datenschutz.html CENTRIC_LOHN_FREIGABE_PERSON=true (FC-WEB-04).
    Pin-Neubasierung 2026-12-22 (W3-Sync): datenschutz.html und agb.html.
    Pin-Nachzug 2026-12-23 (W-OP-19): barrierefreiheit.html Crystal-1.5-Text (Soft Apricot / Midnight Amber).
-   Pin-Neubasierung 2026-12-24 (W-WEB-03): Footer-Link „Datenschutzeinstellungen“ & datenschutz.html (§ 3, § 8). */
+   Pin-Neubasierung 2026-12-24 (W-WEB-03): Footer-Link „Datenschutzeinstellungen“ & datenschutz.html (§ 3, § 8).
+   Pin-Nachzug 2026-12-24 (Bundle-T): datenschutz.html (§ 5 Testzugang an reale Laufzeitschalter angeglichen). */
 const RECHTS_TEXT_SHA_OHNE_BANNER = {
   "impressum.html": "e764f3450a6cdbca618acee29455ccc77462df89a5da0543139e9c4a03ff9294",
-  "datenschutz.html": "d6e6c356823e7d72b0bba33ba9bbf729277b879a8d8b3b9cda4f928d5a165456",
+  "datenschutz.html": "d8a51393b356b6cbba44b4b008c0fa581a2bfbf263ddfe1b27f7f5ed3e03016c",
   "agb.html": "6e95052101b85ce36e32bd6c745d4bf3541c4452d9b09c0ae362dcf1fc754338",
   "barrierefreiheit.html": "5184dd54bfd1f35ba5c00a1ffec8c9d9f1926d71d33ab038cdb6b1ed5f570043",
 };

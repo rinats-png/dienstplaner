@@ -16,9 +16,12 @@ import { adressKuerzel, kennung } from "../server/lib/schutz.mjs";
 
 const sha = (s) => createHash("sha256").update(String(s)).digest("hex").slice(0, 16);
 const vorher = process.env.CENTRIC_PFEFFER;
+const vorherNodeEnv = process.env.NODE_ENV;
 afterEach(() => {
   if (vorher === undefined) delete process.env.CENTRIC_PFEFFER;
   else process.env.CENTRIC_PFEFFER = vorher;
+  if (vorherNodeEnv === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = vorherNodeEnv;
 });
 
 const anfrage = (ip) => ({ headers: new Headers({ "x-forwarded-for": ip }) });
@@ -75,6 +78,21 @@ describe("IP-Kürzel mit Servergeheimnis", () => {
     delete process.env.CENTRIC_PFEFFER;
     expect(adressKuerzel("203.0.113.7")).toBe(sha("203.0.113.7"));
     expect(kennung(anfrage("203.0.113.7"), null)).toBe(`a:${sha("203.0.113.7")}`);
+  });
+
+  it("ohne Pfeffer in Produktion: prozesslokaler CSPRNG-HMAC statt ungesalzenem Hash", () => {
+    delete process.env.CENTRIC_PFEFFER;
+    process.env.NODE_ENV = "production";
+    const p1 = adressKuerzel("203.0.113.7");
+    expect(p1).toMatch(/^[0-9a-f]{16}$/);
+    expect(p1).not.toBe(sha("203.0.113.7"));
+    expect(adressKuerzel("203.0.113.7")).toBe(p1);
+    expect(adressKuerzel("203.0.113.8")).not.toBe(p1);
+    process.env.CENTRIC_PFEFFER = "   ";
+    expect(adressKuerzel("203.0.113.7")).toBe(p1);
+    expect(kennung(anfrage("203.0.113.7"), null)).toBe(`a:${p1}`);
+    process.env.CENTRIC_PFEFFER = "pruef-pfeffer-eins";
+    expect(adressKuerzel("203.0.113.7")).not.toBe(p1);
   });
 
   it("Sitzungskennungen bleiben unverändert (persistente Vergleiche, raumKennung)", () => {

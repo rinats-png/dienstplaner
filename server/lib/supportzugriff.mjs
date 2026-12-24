@@ -38,6 +38,13 @@ import { heuteBerlin } from "./zeiterfassung.mjs";
 
 /** Name des externen Append-Only-Audit-Logs unter CENTRIC_ZUSTAND. */
 export const SUPPORT_AUDIT_DATEI = "supportzugriff-audit.jsonl";
+/** Vorläufiger Aufbewahrungsstatus für das Support-Audit-Protokoll (kein automatischer Löschlauf). */
+export const SUPPORT_AUDIT_AUFBEWAHRUNG = Object.freeze({
+  status: "vorlaeufig",
+  aufbewahrungTage: null,
+  loeschungAutomatisch: false,
+  hinweis: "Kein automatischer Löschlauf hinterlegt; Aufbewahrungs- und Löschfrist vor Produktivnutzung festlegen.",
+});
 /** Harte Maximaldauer eines Support-Grants: 24 Stunden. */
 export const MAX_SUPPORT_DAUER_MS = 24 * 60 * 60 * 1000;
 /** Standarddauer, falls keine explizite Dauer angegeben wurde: 4 Stunden. */
@@ -252,8 +259,17 @@ export function supportfallIdPruefen(roh) {
    Externes Append-Only-Audit-Log (HMAC-verkettet) unter CENTRIC_ZUSTAND
    -------------------------------------------------------------------------- */
 
-const auditSchluessel = () =>
-  createHash("sha256").update(`centric-supportzugriff-v1:${process.env.CENTRIC_PFEFFER || ""}`).digest();
+const auditSchluessel = () => {
+  const pfeffer = String(process.env.CENTRIC_PFEFFER ?? "").trim();
+  if (!pfeffer) {
+    throw new SupportzugriffFehler(
+      "CENTRIC_PFEFFER fehlt — Support-Audit-Schlüssel nicht verfügbar.",
+      503,
+      "AUDIT_SCHLUESSEL_FEHLT",
+    );
+  }
+  return createHash("sha256").update(`centric-supportzugriff-v1:${pfeffer}`).digest();
+};
 
 const auditSiegel = (obj) =>
   createHmac("sha256", auditSchluessel()).update(JSON.stringify(obj)).digest("hex");

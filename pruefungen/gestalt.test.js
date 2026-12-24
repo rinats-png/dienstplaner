@@ -49,7 +49,7 @@ describe("Keine externen Ressourcen", () => {
        Pfeil (data:-URI, lädt nichts) und der Teilen-Verweis auf wa.me, den
        nur ein Klick öffnet. Alles andere wäre eine Ressource, die die CSP
        ohnehin abweist. */
-    const ERLAUBT_DATEI = ["src/kontakt.js", "src/tarifwerke.js", "src/rechtstexte.jsx",
+    const ERLAUBT_DATEI = ["src/kontakt.js", "src/tarifwerke.js", "src/rechtstexte.jsx", "src/lib/demo-rechtstexte.js",
       "src/handbuch-inhalt.js", "src/tour-inhalt.js",
       /* Regelmodule nennen ihre Rechtsquellen im Kopfkommentar */
       "src/fahrzeit.js", "src/ppprl.js", "src/ppugv.js",
