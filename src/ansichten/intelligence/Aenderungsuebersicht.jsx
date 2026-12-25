@@ -212,6 +212,10 @@ export function Aenderungsuebersicht({ rolle, uebersicht, initialFilter, fuss = 
       <Vergleichshinweis u={u} />
       {u && u.zusammenfassung && u.zusammenfassung.verfuegbar === false && typeof u.zusammenfassung.text === "string"
         ? <p className="c15a-meta">{u.zusammenfassung.text}</p> : null}
+      {u && u.zusammenfassung && u.zusammenfassung.verfuegbar === true && typeof u.zusammenfassung.text === "string" && u.zusammenfassung.text.trim()
+        && u.zusammenfassung.kennzeichnung && u.zusammenfassung.kennzeichnung.kiGestuetzt === true
+        && u.zusammenfassung.kennzeichnung.entwurf === true
+        ? <section className="c15a-meta" aria-label="KI-Entwurf (nicht veröffentlicht)"><strong>KI-Entwurf (nicht veröffentlicht):</strong> {u.zusammenfassung.text}</section> : null}
       {fuss}
     </section>
   );

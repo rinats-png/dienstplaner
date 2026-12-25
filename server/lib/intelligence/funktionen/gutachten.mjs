@@ -32,6 +32,95 @@ export const GUTACHTEN_TAGE_MAX = 10;
 export const GUTACHTEN_PROBE_AUFWAND = 40000;
 export const GUTACHTEN_HINWEIS = "Gegen die in CENTRIC hinterlegten Regeln geprüft und aus Zählwerten berechnet. Rechtlich nicht geprüft; kein Nachweis, dass der Plan allen rechtlichen Anforderungen genügt. Am Plan wurde nichts geändert.";
 
+const tiefEinfrieren = (o) => {
+  if (!o || typeof o !== "object") return o;
+  for (const v of Object.values(o)) if (v && typeof v === "object") tiefEinfrieren(v);
+  return Object.freeze(o);
+};
+
+const s1Basis = (id, code, titel, stufe, modell) => {
+  const eintrag = funktionEintrag(code);
+  return {
+    id,
+    code,
+    titel,
+    stufe,
+    modell,
+    modus: "deterministisch_plus_llm",
+    klasse: eintrag ? eintrag.klasse : null,
+    rollen: eintrag ? [...eintrag.rollen] : [],
+    personenbezug: eintrag ? eintrag.personenbezug : false,
+    fremdtext: eintrag ? eintrag.fremdtext : false,
+    felder: eintrag ? [...eintrag.felder] : [],
+    pflichtKennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false },
+  };
+};
+
+/** S1-Spezifikation für 54-F13 (Planvorschlag-Erklärung; PLANERTEXT_AN bleibt bis E-17 aus). */
+export const F13_SPEZIFIKATION = tiefEinfrieren({
+  ...s1Basis("54-F13", "F13", "Planvorschlag-Erklärung", 2, "gemini-4-hydrogen"),
+  kernModul: "server/lib/engine/erfuellungsbericht.mjs",
+  erklaerModul: "server/lib/planer-erklaerung.mjs",
+  eingabe: { ym: "JJJJ-MM", bericht: "geprüfter Erfüllungsbericht (optional)" },
+  ausgabe: { text: "Entwurfstext (optional)", saetze: "Zählwert-Sätze", kennzeichnung: "Pflichtkennzeichnung" },
+  rechtlichGeprueft: false,
+  freigabeHinweis: "Externe Einordnung nach der KI-Verordnung (E-17) steht aus; PLANERTEXT_AN bleibt false.",
+  schutzregeln: [
+    "Kein autonomes Eintragen, Übernehmen oder Veröffentlichen.",
+    "Keine Punktzahl oder Bewertung je Person.",
+    "Gesetzesaussagen tragen stets „rechtlich nicht geprüft“.",
+  ],
+});
+
+/** S1-Spezifikation für 54-F16 (Regel-Übersetzer). */
+export const F16_SPEZIFIKATION = tiefEinfrieren({
+  ...s1Basis("54-F16", "F16", "Regel-Übersetzer", 1, "gemini-3.5-flash-lite"),
+  kernModul: "server/lib/regel-satz.mjs",
+  route: "/api/regel-uebersetzen",
+  eingabe: { satz: "string (max. 200 Zeichen)", id: "optional string" },
+  ausgabe: { status: "vorschlag|rueckfrage|abgelehnt", vorgabe: "Entwurf", fragen: "string[]", grund: "string", text: "Entwurfstext (optional)" },
+  schutzregeln: [
+    "Gesundheitsbegriffe, Personenmerkmale und Personennamen werden abgelehnt.",
+    "Nur Entwurf für das Formular; nichts wird automatisch gespeichert oder aktiviert.",
+  ],
+});
+
+/** S1-Spezifikation für 54-F17 (Regel-Konflikterklärung). */
+export const F17_SPEZIFIKATION = tiefEinfrieren({
+  ...s1Basis("54-F17", "F17", "Regel-Konflikterklärung", 1, "gemini-3.5-flash-lite"),
+  kernModul: "server/lib/vorgaben-konflikte.mjs",
+  route: "/api/regel-konflikte",
+  eingabe: {},
+  ausgabe: { konflikte: "Array<{ ids, namen, ursache, nachgeben, weg }>", text: "Entwurfstext (optional)" },
+  schutzregeln: [
+    "Keine Personen im Ergebnis.",
+    "Kleinste Konfliktmenge stammt ausschließlich aus dem deterministischen Kern.",
+    "Keine automatische Änderung oder Deaktivierung von Vorgaben.",
+  ],
+});
+
+/** S1-Spezifikation für 54-F18 (Plan-Gutachten). */
+export const F18_SPEZIFIKATION = tiefEinfrieren({
+  ...s1Basis("54-F18", "F18", "Plan-Gutachten", 2, "gemini-4-hydrogen"),
+  kernModul: "server/lib/intelligence/funktionen/gutachten.mjs",
+  route: "/api/gutachten",
+  eingabe: { ym: "JJJJ-MM" },
+  ausgabe: { gut: "string[]", konflikte: "Gruppen[]", eng: "string[]", probe: "Belastbarkeitsprobe", empfehlung: "string", hinweis: "GUTACHTEN_HINWEIS", zusammenfassung: "optional KI-Entwurf" },
+  rechtlichGeprueft: false,
+  schutzregeln: [
+    "Bewertet wird der Plan, nie eine Person (keine Kennung, kein Name, kein Befundtext).",
+    "Rechtlich nicht geprüft; am Plan wird nichts geändert.",
+  ],
+});
+
+/** Gebündelte S1-Verträge für 54-F13, 54-F16, 54-F17 und 54-F18. */
+export const S1_SPEZIFIKATIONEN_F13_F18 = tiefEinfrieren({
+  F13: F13_SPEZIFIKATION,
+  F16: F16_SPEZIFIKATION,
+  F17: F17_SPEZIFIKATION,
+  F18: F18_SPEZIFIKATION,
+});
+
 const STUFEN = ["kritisch", "Warnung", "Hinweis"];
 const SONSTIGE = Object.freeze({ art: "weitere", thema: "Weitere Prüfungen zu einzelnen Einträgen. Art und Grund nennt das Gutachten nicht.",
   naechsterSchritt: "Die genannten Tage in der Prüfung öffnen." });
@@ -239,9 +328,41 @@ export function verbesserungZaehlen({ sitzung, bestand, ym, heute, ergebnis }) {
   return mitTagesdatum(heute, () => mitMerkmalen(() => false, () => verbesserungText(m, ym, ergebnis)));
 }
 
+const istDispatcher = (d) => istObj(d) && typeof d.status === "function" && typeof d.ausfuehren === "function";
+const fremdeSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+
+/** Optionaler KI-Entwurf über den injizierten Dispatcher. Fail-closed: ohne offenes Gate, bei Fehler oder unvollständiger Kennzeichnung null. */
+async function gutachtenZusammenfassungHolen(dispatcher, sitzung, ym) {
+  try {
+    const st = dispatcher.status();
+    if (!st || st.bereit !== true) return null;
+    const [j, mo] = ym.split("-").map(Number);
+    const von = `${ym}-01`;
+    const bis = `${ym}-${String(dim_(j, mo - 1)).padStart(2, "0")}`;
+    const r = await dispatcher.ausfuehren({
+      funktion: "F18",
+      sitzung,
+      anfrage: { funktion: "F18", eingabe: { zeitraum: { von, bis } } },
+    });
+    if (!r || r.ok !== true || r.modus !== "gemini_gateway" || !istObj(r.ergebnis)) return null;
+    const e = r.ergebnis;
+    const text = e.status === "fertig" && istObj(e.ergebnis) && typeof e.ergebnis.text === "string" ? e.ergebnis.text.trim() : "";
+    const k = e.kennzeichnung;
+    if (!text || !istObj(k) || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) return null;
+    return {
+      verfuegbar: true,
+      text,
+      kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true },
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
- * @param {{ sitzung: { rolle: string, person: string, bestand: string, betrieb?: number|string }, anfrage: any, heute: string,
- *   ladeBestand: (raum: string) => any|Promise<any>, freigegeben: boolean }} o  Die Schalter prüft der Aufrufer (`freigegeben`).
+ * @param {{ sitzung: { rolle: string, person: string, bestand: string, betrieb?: number|string, demo?: boolean, nurSicherung?: boolean, intelligence?: boolean, platzhalter?: boolean }, anfrage: any, heute: string,
+ *   ladeBestand: (raum: string) => any|Promise<any>, freigegeben: boolean,
+ *   dispatcher?: { status: () => any, ausfuehren: Function } | null }} o  Die Schalter prüft der Aufrufer (`freigegeben`).
  */
 export async function begutachten(o) {
   const sitzung = o && o.sitzung;
@@ -253,6 +374,9 @@ export async function begutachten(o) {
   if (!istObj(a) || Object.keys(a).some((k) => k !== "ym") || typeof a.ym !== "string" || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(a.ym)) throw EINGABE();
 
   const m = gutachtenSicht(sitzung, await o.ladeBestand(sitzung.bestand));
-  return { funktion: "F18", quelle: "berechnet", ym: a.ym, hinweis: GUTACHTEN_HINWEIS,
+  const basis = { funktion: "F18", quelle: "berechnet", ym: a.ym, hinweis: GUTACHTEN_HINWEIS,
     ...mitTagesdatum(o.heute, () => mitMerkmalen(() => false, () => gutachtenText(m, a.ym))) };
+  if (basis.leer || fremdeSitzung(sitzung) || !istDispatcher(o.dispatcher)) return basis;
+  const zusammenfassung = await gutachtenZusammenfassungHolen(o.dispatcher, sitzung, a.ym);
+  return zusammenfassung ? { ...basis, zusammenfassung } : basis;
 }

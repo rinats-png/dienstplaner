@@ -48,3 +48,59 @@ export function leitstandStapel(sicht, heute, funktionen) {
   return funktionen.filter((f) => Object.hasOwn(RECHNEN, f) && zahlen(f, sicht, heute, ym).size > 0)
     .map((funktion) => ({ funktion, eingabe: { zeitraum: zeitraum[funktion] } }));
 }
+
+/**
+ * Rechnet F4, F11 oder F12 deterministisch und ergänzt optional einen Gemini-Entwurfstext über den Dispatcher.
+ * Ohne Ereignisse, bei geschlossenem Gate oder bei unvollständiger Kennzeichnung erfolgt kein Aufruf.
+ * @param {{
+ *   dispatcher?: { status: () => any, ausfuehren: Function } | null,
+ *   sitzung?: any,
+ *   funktion: "F4" | "F11" | "F12",
+ *   sicht: any,
+ *   zeitraum: { von: string, bis: string },
+ *   heute: string,
+ * }} o
+ */
+export async function leitstandMitDispatcher(o) {
+  if (!o || typeof o !== "object" || !Object.hasOwn(RECHNEN, o.funktion) || !o.zeitraum
+    || typeof o.zeitraum.von !== "string" || typeof o.zeitraum.bis !== "string"
+    || typeof o.heute !== "string") {
+    return { ok: false, grund: "eingabe", zusammenfassung: null };
+  }
+  const ym = o.zeitraum.von.slice(0, 7);
+  const basis = /** @type {any} */ (mitTagesdatum(o.heute, () => RECHNEN[o.funktion](o.sicht, o.heute, ym)));
+  if (!basis || basis.ok !== true) return { ...basis, zusammenfassung: null };
+  const eintraege = basis.ereignisse || basis.punkte || [];
+  const d = o.dispatcher;
+  if (!eintraege.length || !d || typeof d.status !== "function" || typeof d.ausfuehren !== "function") {
+    return { ...basis, zusammenfassung: null };
+  }
+  try {
+    const st = d.status();
+    if (!st || st.bereit !== true) return { ...basis, zusammenfassung: null };
+    const r = await d.ausfuehren({
+      funktion: o.funktion,
+      sitzung: o.sitzung,
+      anfrage: { funktion: o.funktion, eingabe: { zeitraum: o.zeitraum } },
+    });
+    if (!r || r.ok !== true || r.modus !== "gemini_gateway" || !r.ergebnis || typeof r.ergebnis !== "object") {
+      return { ...basis, zusammenfassung: null };
+    }
+    const e = r.ergebnis;
+    const text = e.status === "fertig" && e.ergebnis && typeof e.ergebnis.text === "string" ? e.ergebnis.text.trim() : "";
+    const k = e.kennzeichnung;
+    if (!text || !k || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) {
+      return { ...basis, zusammenfassung: null };
+    }
+    return {
+      ...basis,
+      zusammenfassung: {
+        verfuegbar: true,
+        text,
+        kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true },
+      },
+    };
+  } catch {
+    return { ...basis, zusammenfassung: null };
+  }
+}

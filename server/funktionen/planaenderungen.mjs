@@ -63,8 +63,24 @@ function kernFehler(e) {
 
 export default (req) => planaenderungenBehandeln(req);
 
-/** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe AENDERUNGEN_AN) */
-export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN) {
+/** Brückenadapter um einen injizierten Funktions-Dispatcher (nur Planung/Leitung; ohne offenes Gate null). */
+function dispatcherBruecke(d) {
+  if (!d || typeof d.status !== "function" || typeof d.ausfuehren !== "function") return null;
+  try { if (d.status().bereit !== true) return null; } catch { return null; }
+  return {
+    async ausfuehren(sitz, anfr) {
+      const r = await d.ausfuehren({ funktion: "F15", sitzung: sitz, anfrage: anfr });
+      if (r && r.ok === true && r.modus === "gemini_gateway" && r.ergebnis && typeof r.ergebnis === "object") {
+        const k = r.ergebnis.kennzeichnung;
+        if (k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false) return r.ergebnis;
+      }
+      return { status: "rueckfall", rueckfall: { code: (r && (r.grund || r.code)) || "KI_AUS" } };
+    },
+  };
+}
+
+/** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe AENDERUNGEN_AN) @param {{ dispatcher?: { status: () => any, ausfuehren: Function } | null }} [opt] */
+export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN, opt = {}) {
   const url = new URL(req.url);
   const pfad = url.pathname;
   const istStatus = pfad === "/api/planaenderungen/status";
@@ -159,9 +175,22 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN) {
     }
 
     const ladeStand = (raum, sitz, k) => standLesen(store(), { raum, person: sitz.person, betrieb: k.betrieb, art: k.art });
+    const bruecke = PLANUNG.has(rolleWirksam) ? dispatcherBruecke(opt && opt.dispatcher) : null;
     const r = PLANUNG.has(rolleWirksam)
-      ? await aenderungsuebersicht({ ...gemeinsam, ladeStand })
+      ? await aenderungsuebersicht({ ...gemeinsam, ladeStand, ...(bruecke ? { gateway: bruecke } : {}) })
       : await meineAenderungen({ ...gemeinsam, ladeStand });
+    /* Nach optionalem KI-Aufruf Raumtor, Rolle, Notschalter und Betriebssteuerung erneut prüfen (fail-closed). */
+    if (r.zusammenfassung && r.zusammenfassung.verfuegbar === true) {
+      const nachTor = await sitzungsRaumTor(store(), s);
+      if (nachTor) return nachTor;
+      const nachGelesen = await bestandLesenStreng(store(), s.bestand);
+      const nachBestand = nachGelesen && nachGelesen.bestand;
+      const nachRolle = wirksameRolle(s, nachBestand);
+      if (!PLANUNG.has(nachRolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
+      const nachMandant = eigenerMandant(nachBestand, s);
+      const nachOk = !!nachMandant && kiBetriebsEntscheidung(nachMandant.einstellungen, "F15") === "OK" && !kiNotschalterGreift(s.bestand, nachMandant.id);
+      if (!nachOk) return antwort({ fehler: "Gibt es nicht." }, 404);
+    }
     /* Abdruck des Plans, auf dem diese Liste beruht (für „gesehen“). */
     const jetzt = await aenderungsstandErzeugen(gemeinsam);
     return mitTarifHinweis(antwort({ ...r, stand: abdruck(jetzt.zellen) }), tarifPA.erg);

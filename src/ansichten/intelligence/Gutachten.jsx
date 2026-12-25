@@ -67,6 +67,16 @@ export function GutachtenText({ ergebnis, oeffneTag = null }) {
           {d.weitereTage > 0 ? ` und ${d.weitereTage} ${T.weitere}` : ""}</li>)}</ul>
       </>}
       <p><strong>{T.empfehlung}:</strong> {ergebnis.empfehlung}</p>
+      {ergebnis.zusammenfassung && ergebnis.zusammenfassung.verfuegbar === true
+        && typeof ergebnis.zusammenfassung.text === "string" && ergebnis.zusammenfassung.text.trim()
+        && ergebnis.zusammenfassung.kennzeichnung && ergebnis.zusammenfassung.kennzeichnung.kiGestuetzt === true
+        && ergebnis.zusammenfassung.kennzeichnung.entwurf === true
+        && ergebnis.zusammenfassung.kennzeichnung.veroeffentlicht === false && (
+        <section aria-label="KI-Entwurf (nicht veröffentlicht)">
+          <h3>KI-Entwurf (nicht veröffentlicht)</h3>
+          <p>{ergebnis.zusammenfassung.text}</p>
+        </section>
+      )}
       <p>{ergebnis.hinweis}</p>
     </div>);
 }
