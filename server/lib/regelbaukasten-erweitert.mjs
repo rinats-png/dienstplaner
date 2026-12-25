@@ -44,8 +44,17 @@ export const MAX_TAGE = 800;
 /* Wortstämme, die in Regelparametern nichts zu suchen haben (Plan 6.3). */
 const VERBOTEN = /krank|gesund|fehlzeit|leistung|zuverl|verhalten|diagnos|schwanger|behinder|disziplin/i;
 
+const istObjekt = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
+const strengGanzzahl = (x) => typeof x === "number" && Number.isInteger(x);
+const strengZahl = (x) => typeof x === "number" && Number.isFinite(x);
+
 function ohnePersonenbewertung(r) {
-  const text = JSON.stringify(r.parameter || {});
+  let text;
+  try {
+    text = JSON.stringify(r.parameter || {});
+  } catch {
+    throw new Error(`Regelbaukasten: ${r.id} hat unvollständige Parameter (parameter).`);
+  }
   if (VERBOTEN.test(text) || VERBOTEN.test(String(r.bezeichnung || "")))
     throw new Error(`Regelbaukasten: ${r.id} nennt ein Personenmerkmal; Regeln rechnen nur über Planfakten (Plan 6.3).`);
 }
@@ -54,8 +63,8 @@ function ohnePersonenbewertung(r) {
    Gemeinsames: Tage und Zeitraum
    -------------------------------------------------------------------------- */
 const hat = (o, k) => o != null && Object.prototype.hasOwnProperty.call(o, k);
-/** Klasse eines Tages oder undefined (unbekannt). */
-const klasseAn = (tage, d) => (tage && hat(tage, d) && typeof tage[d] === "string" && tage[d] !== "" ? tage[d] : undefined);
+/** Klasse eines Tages oder undefined (unbekannt). Whitespace/null/Objekte sind immer unbekannt. */
+const klasseAn = (tage, d) => (istObjekt(tage) && hat(tage, d) && typeof tage[d] === "string" && tage[d].trim() !== "" ? tage[d] : undefined);
 
 /** Alle Tage von..bis; null, wenn der Zeitraum fehlt/ungültig/zu lang ist. */
 function tageVonBis(von, bis) {
@@ -69,17 +78,26 @@ function tageVonBis(von, bis) {
 }
 
 const klassenListe = (x, r, name) => {
-  if (!Array.isArray(x) || !x.length || x.some((k) => typeof k !== "string" || !k))
+  if (!Array.isArray(x) || !x.length || x.some((k) => typeof k !== "string" || !k.trim()))
     throw new Error(`Regelbaukasten: ${r.id} hat unvollständige Parameter (${name}).`);
   return x;
+};
+
+const freiOpt = (p, r) => {
+  if (p.frei === undefined) return "frei";
+  if (typeof p.frei !== "string" || !p.frei.trim())
+    throw new Error(`Regelbaukasten: ${r.id} hat unvollständige Parameter (frei).`);
+  return p.frei;
 };
 
 /** Gemeinsamer Kopf: Regel holen, Wirkung/Gültigkeit prüfen, Zeitraum lesen. */
 function kopf(regelOderId, typ, kontext) {
   const r = holeRegel(regelOderId, typ);
-  const k = kontext || {};
+  const k = istObjekt(kontext) ? kontext : {};
   const nein = anwendung(r, k.stichtag || k.datum || k.bis);
   if (nein) return { nein };
+  if (r.parameter !== undefined && r.parameter !== null && !istObjekt(r.parameter))
+    throw new Error(`Regelbaukasten: ${r.id} hat unvollständige Parameter (parameter).`);
   ohnePersonenbewertung(r);
   return { r, p: r.parameter || {}, k };
 }
@@ -108,12 +126,12 @@ export function musterregel(regelOderId, kontext) {
   const h = kopf(regelOderId, "musterregel", kontext);
   if (h.nein) return h.nein;
   const { r, p, k } = h;
-  const frei = typeof p.frei === "string" && p.frei ? p.frei : "frei";
+  const frei = freiOpt(p, r);
   const tage = k.tage;
   if (p.art === "verbotenFolge") {
     const von = klassenListe(p.von, r, "von"), dann = klassenListe(p.dann, r, "dann");
-    const abstand = p.abstandTage === undefined ? 1 : Number(p.abstandTage);
-    if (!Number.isInteger(abstand) || abstand < 1) throw new Error(`Regelbaukasten: ${r.id} hat unvollständige Parameter (abstandTage).`);
+    const abstand = p.abstandTage === undefined ? 1 : p.abstandTage;
+    if (!strengGanzzahl(abstand) || abstand < 1) throw new Error(`Regelbaukasten: ${r.id} hat unvollständige Parameter (abstandTage).`);
     const liste = tageVonBis(k.von, k.bis);
     if (!liste) return zeitraumFehlt(r);
     const verstoesse = [];
@@ -134,8 +152,8 @@ export function musterregel(regelOderId, kontext) {
   }
   if (p.art === "hoechstensFolge") {
     const klassen = klassenListe(p.klassen, r, "klassen");
-    const max = Number(p.max), danach = p.danachFrei === undefined ? 0 : Number(p.danachFrei);
-    if (!Number.isInteger(max) || max < 1 || !Number.isInteger(danach) || danach < 0)
+    const max = p.max, danach = p.danachFrei === undefined ? 0 : p.danachFrei;
+    if (!strengGanzzahl(max) || max < 1 || !strengGanzzahl(danach) || danach < 0)
       throw new Error(`Regelbaukasten: ${r.id} hat unvollständige Parameter (max/danachFrei).`);
     const liste = tageVonBis(k.von, k.bis);
     if (!liste) return zeitraumFehlt(r);
@@ -172,6 +190,8 @@ export function musterregel(regelOderId, kontext) {
        nicht pauschal). Auslöser: Samstag UND Sonntag mit einer Klasse aus `klassen` (die Dienstarten wählt der Betrieb, z. B. Nacht).
        Dann ist der folgende Montag die Freiklasse. Stärke und Geltung kommen aus der Vorgabe (Muss/Soll, Betrieb/Einheit/Gruppe/Personen). */
     const klassen = klassenListe(p.klassen, r, "klassen");
+    if (klassen.some((kl) => kl.trim().toLowerCase() === frei.trim().toLowerCase()))
+      throw new Error(`Regelbaukasten: ${r.id} hat unvollständige Parameter (klassen).`);
     const liste = tageVonBis(k.von, k.bis);
     if (!liste) return zeitraumFehlt(r);
     const verstoesse = [];
@@ -216,8 +236,14 @@ export function blockregel(regelOderId, kontext) {
   if (!Array.isArray(wt) || wt.length < 2 || wt.some((x) => !Number.isInteger(x) || x < 0 || x > 6) || new Set(wt).size !== wt.length)
     throw new Error(`Regelbaukasten: ${r.id} hat unvollständige Parameter (wochentage).`);
   const tageImBlock = [...wt].sort((a, b) => a - b);
-  const gruppen = p.gruppen && typeof p.gruppen === "object" ? p.gruppen : {};
-  const frei = typeof p.frei === "string" && p.frei ? p.frei : "frei";
+  if (p.gruppen !== undefined && p.gruppen !== null && !istObjekt(p.gruppen))
+    throw new Error(`Regelbaukasten: ${r.id} hat unvollständige Parameter (gruppen).`);
+  const gruppen = istObjekt(p.gruppen) ? p.gruppen : {};
+  for (const schluessel of Object.keys(gruppen)) {
+    if (typeof gruppen[schluessel] !== "string" || !gruppen[schluessel].trim())
+      throw new Error(`Regelbaukasten: ${r.id} hat unvollständige Parameter (gruppen).`);
+  }
+  const frei = freiOpt(p, r);
   const bez = (c) => (hat(gruppen, c) ? gruppen[c] : c);
   const liste = tageVonBis(k.von, k.bis);
   if (!liste) return zeitraumFehlt(r);
@@ -261,12 +287,12 @@ export function verteilungsregel(regelOderId, kontext) {
   const h = kopf(regelOderId, "verteilungsregel", kontext);
   if (h.nein) return h.nein;
   const { r, p, k } = h;
-  const grenze = Number(p.maxAbweichung);
-  if (typeof p.groesse !== "string" || !p.groesse || !Number.isFinite(grenze) || grenze < 0)
+  if (typeof p.groesse !== "string" || !p.groesse.trim() || !strengZahl(p.maxAbweichung) || p.maxAbweichung < 0)
     throw new Error(`Regelbaukasten: ${r.id} hat unvollständige Parameter.`);
-  if (!k.werte || typeof k.werte !== "object" || Array.isArray(k.werte)) return offen(r, `Die Werte „${p.groesse}" sind nicht bekannt.`, null);
+  const grenze = p.maxAbweichung;
+  if (!istObjekt(k.werte)) return offen(r, `Die Werte „${p.groesse}" sind nicht bekannt.`, null);
   const ids = Object.keys(k.werte).sort();
-  const ok = (v) => typeof v === "number" && Number.isFinite(v);
+  const ok = (v) => strengZahl(v);
   const bekannt = ids.filter((id) => ok(k.werte[id]));
   const unbekannt = ids.length - bekannt.length;
   if (ids.length < 2) return nichtAnwendbar(r, "voraussetzung_fehlt", "Weniger als zwei Personen in der Verteilung.");
@@ -304,13 +330,17 @@ export function wunschregel(regelOderId, kontext) {
   if (h.nein) return h.nein;
   const { r, p, k } = h;
   if (!WUNSCH_ARTEN.includes(p.wunsch)) throw new Error(`Regelbaukasten: ${r.id} hat unvollständige Parameter (wunsch).`);
-  const frei = typeof p.frei === "string" && p.frei ? p.frei : "frei";
+  const frei = freiOpt(p, r);
   const klassen = p.wunsch === "frei" ? null : klassenListe(p.klassen, r, "klassen");
-  const prio = p.prioritaet === undefined ? 3 : Number(p.prioritaet);
-  if (!Number.isInteger(prio) || prio < 1 || prio > 5) throw new Error(`Regelbaukasten: ${r.id} hat unvollständige Parameter (prioritaet).`);
+  const prio = p.prioritaet === undefined ? 3 : p.prioritaet;
+  if (!strengGanzzahl(prio) || prio < 1 || prio > 5) throw new Error(`Regelbaukasten: ${r.id} hat unvollständige Parameter (prioritaet).`);
   const wt = p.wochentage, daten = p.daten;
-  const hatWt = Array.isArray(wt) && wt.length && wt.every((x) => Number.isInteger(x) && x >= 0 && x <= 6);
-  const hatDaten = Array.isArray(daten) && daten.length && daten.every(istTag);
+  if (wt !== undefined && wt !== null && (!Array.isArray(wt) || wt.some((x) => !strengGanzzahl(x) || x < 0 || x > 6)))
+    throw new Error(`Regelbaukasten: ${r.id} hat unvollständige Parameter (wochentage).`);
+  if (daten !== undefined && daten !== null && (!Array.isArray(daten) || daten.some((d) => !istTag(d))))
+    throw new Error(`Regelbaukasten: ${r.id} hat unvollständige Parameter (daten).`);
+  const hatWt = Array.isArray(wt) && wt.length > 0;
+  const hatDaten = Array.isArray(daten) && daten.length > 0;
   if (!hatWt && !hatDaten) throw new Error(`Regelbaukasten: ${r.id} hat unvollständige Parameter (wochentage/daten).`);
   const liste = tageVonBis(k.von, k.bis);
   if (!liste) return zeitraumFehlt(r);
@@ -341,9 +371,22 @@ export function wunschregel(regelOderId, kontext) {
  * @param {Array<any>} ergebnisse Ergebnisse von wunschregel()
  */
 export function wuenscheGeordnet(ergebnisse) {
-  const prio = (e) => (e && e.fakten && Number.isInteger(e.fakten.prioritaet) ? e.fakten.prioritaet : 3);
-  const rang = (e) => (e.status === "verletzt" ? 0 : e.status === "offen" ? 1 : 2);
-  return [...ergebnisse].sort((a, b) => prio(a) - prio(b) || rang(a) - rang(b) || String(a.regelId).localeCompare(String(b.regelId)));
+  if (!Array.isArray(ergebnisse)) return [];
+  const prio = (e) => {
+    const p = e && e.fakten && e.fakten.prioritaet;
+    return strengGanzzahl(p) && p >= 1 && p <= 5 ? p : 3;
+  };
+  const rang = (e) => {
+    const s = e && e.status;
+    return s === "verletzt" ? 0 : s === "offen" ? 1 : 2;
+  };
+  const id = (e) => String((e && e.regelId) ?? "");
+  return [...ergebnisse].sort((a, b) => (
+    Number(!istObjekt(a)) - Number(!istObjekt(b))
+    || prio(a) - prio(b)
+    || rang(a) - rang(b)
+    || id(a).localeCompare(id(b))
+  ));
 }
 
 /* --------------------------------------------------------------------------
@@ -366,10 +409,24 @@ export function wuenscheGeordnet(ergebnisse) {
    -------------------------------------------------------------------------- */
 /** @returns {{frei: string[], tag: string[], nacht: string[], gemischt: string[], offen: string[], rand: string[], vollstaendig: boolean}} */
 export function wochenendEreignisse(tage, von, bis, opt = {}) {
-  const wt = Array.isArray(opt.wochentage) && opt.wochentage.length ? [...opt.wochentage].sort((a, b) => a - b) : [5, 6];
-  const frei = opt.frei || "frei";
-  const tagK = opt.tagKlassen || [], nachtK = opt.nachtKlassen || [];
+  const o = istObjekt(opt) ? opt : {};
   const aus = { frei: [], tag: [], nacht: [], gemischt: [], offen: [], rand: [], vollstaendig: true };
+  if (o.wochentage !== undefined && o.wochentage !== null) {
+    if (!Array.isArray(o.wochentage) || !o.wochentage.length
+      || o.wochentage.some((w) => !strengGanzzahl(w) || w < 0 || w > 6)
+      || new Set(o.wochentage).size !== o.wochentage.length) {
+      aus.vollstaendig = false;
+      return aus;
+    }
+  }
+  const wt = Array.isArray(o.wochentage) ? [...o.wochentage].sort((a, b) => a - b) : [5, 6];
+  if (o.frei !== undefined && o.frei !== null && (typeof o.frei !== "string" || !o.frei.trim())) {
+    aus.vollstaendig = false;
+    return aus;
+  }
+  const frei = typeof o.frei === "string" ? o.frei : "frei";
+  const tagK = Array.isArray(o.tagKlassen) ? o.tagKlassen.filter((c) => typeof c === "string" && c.trim()) : [];
+  const nachtK = Array.isArray(o.nachtKlassen) ? o.nachtKlassen.filter((c) => typeof c === "string" && c.trim()) : [];
   const liste = tageVonBis(von, bis);
   if (!liste) { aus.vollstaendig = false; return aus; }
   for (let montag = addDays(von, -dow(von)); montag <= bis; montag = addDays(montag, 7)) {
@@ -399,9 +456,12 @@ export function wochenendEreignisse(tage, von, bis, opt = {}) {
  */
 export function wochenendZaehlregel(regelOderId, art, kontext) {
   if (!["frei", "tag", "nacht", "gemischt"].includes(art)) throw new Error(`Regelbaukasten: Wochenendart „${art}" unbekannt.`);
-  const k = /** @type {typeof kontext} */ (kontext || {});
+  const k = /** @type {typeof kontext} */ (istObjekt(kontext) ? kontext : {});
   const e = wochenendEreignisse(k.tage, k.von, k.bis, k);
   const z = zaehlregel(regelOderId, { ereignisse: e[art], stichtag: k.stichtag });
+  if (!e.vollstaendig && !e.offen.length && (z.status === "erfuellt" || z.status === "verletzt")) {
+    return offen(holeRegel(regelOderId, "zaehlregel"), "Der Zeitraum (von/bis) oder die Wochenend-Parameter fehlen oder sind ungültig.", { ...z.fakten, vollstaendig: false });
+  }
   if (e.offen.length && (z.status === "erfuellt" || z.status === "verletzt")) {
     const richtung = z.fakten && z.fakten.richtung;
     const sicher = (z.status === "verletzt" && richtung === "hoechstens") || (z.status === "erfuellt" && richtung === "mindestens");
@@ -421,10 +481,11 @@ export function wochenendZaehlregel(regelOderId, art, kontext) {
 /** @param {any} regelOderId @param {Array<{id:string, kontext:any}>} faelle */
 export function testlauf(regelOderId, faelle) {
   if (!Array.isArray(faelle)) throw new Error("Testlauf: Fälle fehlen.");
-  const sortiert = [...faelle].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  if (faelle.some((f) => !istObjekt(f))) throw new Error("Testlauf: Ungültiger Fall.");
+  const sortiert = [...faelle].sort((a, b) => String(a.id ?? "").localeCompare(String(b.id ?? "")));
   const zaehler = { erfuellt: 0, verletzt: 0, offen: 0, nicht_anwendbar: 0 };
   const ergebnisse = sortiert.map((f) => {
-    const e = pruefeRegel(regelOderId, f.kontext || {});
+    const e = pruefeRegel(regelOderId, istObjekt(f.kontext) ? f.kontext : {});
     zaehler[e.status]++;
     return { id: f.id, status: e.status, text: e.text, regelId: e.regelId };
   });
@@ -444,7 +505,7 @@ export function testlauf(regelOderId, faelle) {
  */
 export function pruefeRegel(regelOderId, kontext = {}) {
   const r = typeof regelOderId === "string" ? holeRegelLose(regelOderId) : regelOderId;
-  if (!r) throw new Error(`Regelbaukasten: Regel „${regelOderId}" ist nicht im Register.`);
+  if (!istObjekt(r)) throw new Error(`Regelbaukasten: Regel „${regelOderId}" ist nicht im Register.`);
   if (r.pruefstatus === "legacy_verified" || r.laufzeit === "bestand") throw new Error(`Regelbaukasten: ${r.id} ist eine Bestandsregel; sie wird vom Bestandscode gerechnet.`);
   switch (r.typ) {
     case "zaehlregel": return zaehlregel(r, kontext);

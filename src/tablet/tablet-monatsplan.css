@@ -1068,3 +1068,58 @@ html:has(.tmp-werkzeugleiste) {
     scroll-margin-bottom: 0;
   }
 }
+
+/* --- Tablet-Kompakt & Grober Zeiger: 44-px-Touch-Ziele im Monatsplan (PB-49/78/79) --- */
+/* Ausschließlich unter [data-geraet="tablet-kompakt"], [data-layout="kompakt"] oder
+   grober Zeiger innerhalb der Tablet-Shell aktiv; Desktop 1440×900 bleibt unverändert. */
+:root[data-v4-app] .sw-root:has(.tc-shell[data-geraet="tablet-kompakt"], .tc-shell[data-layout="kompakt"]) > .sprung {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+
+:root[data-v4-app] .sw-root .tc-shell:is([data-geraet="tablet-kompakt"], [data-layout="kompakt"]) .mp-kompakt > div:first-child :is(.btn, .sel, .seg button),
+:root[data-v4-app] .sw-root .tc-shell:is([data-geraet="tablet-kompakt"], [data-layout="kompakt"]) .mp-kompakt :is(.btn-sm, .zeitwahl button, .c15-wtag-kopf),
+:root[data-v4-app] .sw-root .tc-shell:is([data-geraet="tablet-kompakt"], [data-layout="kompakt"]) .tourleiste :is(button, input[type="checkbox"]) {
+  min-width: 44px;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+
+:root[data-v4-app] .sw-root .tc-shell:is([data-geraet="tablet-kompakt"], [data-layout="kompakt"]) .mp-kompakt .zeitwahl button {
+  height: auto;
+}
+
+:root[data-v4-app] .sw-root .tc-shell:is([data-geraet="tablet-kompakt"], [data-layout="kompakt"]) .tourleiste input[type="checkbox"] {
+  flex-shrink: 0;
+  margin: 0;
+}
+
+@media (pointer: coarse) {
+  :root[data-v4-app] .sw-root:has(.tc-shell) > .sprung {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+    box-sizing: border-box;
+  }
+
+  :root[data-v4-app] .sw-root .tc-shell .mp-kompakt > div:first-child :is(.btn, .sel, .seg button),
+  :root[data-v4-app] .sw-root .tc-shell .mp-kompakt :is(.btn-sm, .zeitwahl button, .c15-wtag-kopf),
+  :root[data-v4-app] .sw-root .tc-shell .tourleiste :is(button, input[type="checkbox"]) {
+    min-width: 44px;
+    min-height: 44px;
+    box-sizing: border-box;
+  }
+
+  :root[data-v4-app] .sw-root .tc-shell .mp-kompakt .zeitwahl button {
+    height: auto;
+  }
+
+  :root[data-v4-app] .sw-root .tc-shell .tourleiste input[type="checkbox"] {
+    flex-shrink: 0;
+    margin: 0;
+  }
+}

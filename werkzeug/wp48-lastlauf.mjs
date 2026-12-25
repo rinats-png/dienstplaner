@@ -23,7 +23,7 @@ import os from "node:os";
 import path from "node:path";
 import { teilputMessen, abschlussMessen, stempelMessen, abnahmeBewerten, ABNAHME_ZIELE, LAUFEND } from "./wp48-messung.mjs";
 import { gleichwertigMessen } from "./wp48-gleichwertig.mjs";
-import { zellen as alleZellen, bestandHash, lastBestand, SEED } from "./wp48-lastdaten.mjs";
+import { zellen as alleZellen, MATRIX, bestandHash, lastBestand, SEED } from "./wp48-lastdaten.mjs";
 
 export const SCHEMA = "centric-wp48-last/1";
 export const KENNZEICHNUNG = "LOKALE MESSUNG (Laptop, WSL2, Node " + process.versions.node
@@ -55,6 +55,23 @@ export function parameterAusArgs(arg = [], env = process.env) {
     ohne: (wert("--ohne") || "").split(",").filter(Boolean),
     inkrementell: arg.includes("--inkrementell") || env.CENTRIC_TEILPUT_INKREMENTELL === "true",
   };
+}
+
+/** Wählt die Zellen aus CLI-Argumenten; erlaubt auch explizite positive Ganzzahlen außerhalb der 3×3-Standardmatrix. */
+export function zellenAusArgs(arg = []) {
+  const wert = (n) => { const i = arg.indexOf(n); return i >= 0 ? arg[i + 1] : null; };
+  const posInt = (name) => {
+    const roh = wert(name);
+    if (roh === null) return null;
+    const n = Number(roh);
+    if (!Number.isInteger(n) || n <= 0) throw new Error(`${name}: positive ganze Zahl erwartet (${roh})`);
+    return n;
+  };
+  const p = posInt("--personen"), mo = posInt("--monate");
+  if (p === null && mo === null) return alleZellen();
+  const ps = p !== null ? [p] : MATRIX.personen;
+  const ms = mo !== null ? [mo] : MATRIX.monate;
+  return ps.flatMap((personen) => ms.map((monate) => ({ personen, monate })));
 }
 
 /** Ein Durchlauf einer Zelle (alle vier Teile nacheinander). */
@@ -181,7 +198,7 @@ async function main() {
   const aus = wert("--aus");
   if (!aus) throw new Error("--aus <Verzeichnis> fehlt");
   await mkdir(aus, { recursive: true });
-  const zellenWahl = alleZellen().filter((c) => (!wert("--personen") || c.personen === Number(wert("--personen"))) && (!wert("--monate") || c.monate === Number(wert("--monate"))));
+  const zellenWahl = zellenAusArgs(arg);
   const parameter = parameterAusArgs(arg);
   const e = { schema: SCHEMA, kennzeichnung: KENNZEICHNUNG, erzeugtAm: new Date().toISOString(), umgebung: umgebung(), seed: SEED, laufenderMonat: LAUFEND, inkrementell: parameter.inkrementell, parameter, zellen: [] };
   for (const c of zellenWahl) {

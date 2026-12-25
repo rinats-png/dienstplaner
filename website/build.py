@@ -1134,7 +1134,6 @@ def layout(slug, title, desc, body, hero_dark=False):
         f'<link rel="icon" href="assets/favicon-16.png" sizes="16x16" type="image/png">'
         f'<link rel="apple-touch-icon" href="assets/apple-touch-icon.png" sizes="180x180">'
         f'<link rel="manifest" href="manifest.webmanifest">'
-        f'<meta property="og:image:alt" content="CENTRIC — Dienstplanung für rotierende Schichtbetriebe">'
         if slug == "index.html" else ""
     )
     return f"""<!doctype html>
@@ -1155,6 +1154,7 @@ def layout(slug, title, desc, body, hero_dark=False):
 <meta property="og:image" content="{WEBSITE}/assets/vorschau.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="CENTRIC — Dienstplanung für rotierende Schichtbetriebe">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{title}">
 <meta name="twitter:description" content="{desc}">

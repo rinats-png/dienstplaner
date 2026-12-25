@@ -1007,7 +1007,8 @@ async function behandeln(req, context, ctx) {
       const aB = await ungueltigesMerkmal(req, lB);
       if (aB) return aB;
       const sB = lB.sitzung;
-      if (!sB || sB.rolle !== "betreiber") {
+      if (!sB || sB.rolle !== "betreiber"
+        || sB.demo === true || sB.nurSicherung === true || sB.intelligence === true || sB.platzhalter === true) {
         await protokoll("zugaenge", kennung(req, null), "abgewiesen", "keine Betreibersitzung");
         return antwort({ fehler: "Nur für den Betreiber." }, 403);
       }
@@ -1167,7 +1168,8 @@ async function behandeln(req, context, ctx) {
       const aB = await ungueltigesMerkmal(req, lB);
       if (aB) return aB;
       const sB = lB.sitzung;
-      if (!sB || sB.rolle !== "betreiber") {
+      if (!sB || sB.rolle !== "betreiber"
+        || sB.demo === true || sB.nurSicherung === true || sB.intelligence === true || sB.platzhalter === true) {
         await protokoll("loeschen", kennung(req, null), "abgewiesen", "Löschvorschau ohne Recht");
         return antwort({ fehler: "Nur für den Betreiber." }, 403);
       }
@@ -1191,7 +1193,8 @@ async function behandeln(req, context, ctx) {
       const aB = await ungueltigesMerkmal(req, lB);
       if (aB) return aB;
       const sB = lB.sitzung;
-      if (!sB || sB.rolle !== "betreiber") {
+      if (!sB || sB.rolle !== "betreiber"
+        || sB.demo === true || sB.nurSicherung === true || sB.intelligence === true || sB.platzhalter === true) {
         await protokoll("loeschen", kennung(req, null), "abgewiesen", "Raumlöschung ohne Recht");
         return antwort({ fehler: "Nur für den Betreiber." }, 403);
       }
@@ -1261,7 +1264,8 @@ async function behandeln(req, context, ctx) {
       if (aB) return aB;
       const sB = lB.sitzung;
       if (!sB) return antwort({ fehler: "Nicht angemeldet." }, 401);
-      if (sB.rolle !== "betreiber") {
+      if (sB.rolle !== "betreiber"
+        || sB.demo === true || sB.nurSicherung === true || sB.intelligence === true || sB.platzhalter === true) {
         await protokoll("zugaenge", kennung(req, sB), "abgewiesen", "Übersicht ohne Recht");
         return antwort({ fehler: "Nur für den Betreiber." }, 403);
       }
@@ -1757,7 +1761,8 @@ async function behandeln(req, context, ctx) {
       const aB = await ungueltigesMerkmal(req, lB);
       if (aB) return aB;
       const sB = lB.sitzung;
-      if (!sB || sB.rolle !== "betreiber") {
+      if (!sB || sB.rolle !== "betreiber"
+        || sB.demo === true || sB.nurSicherung === true || sB.intelligence === true || sB.platzhalter === true) {
         await protokoll("zugaenge", kennung(req, null), "abgewiesen", "Raumanlage ohne Recht");
         return antwort({ fehler: "Nur für den Betreiber." }, 403);
       }
