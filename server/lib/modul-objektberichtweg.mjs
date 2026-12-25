@@ -47,6 +47,7 @@ export const objektberichtRolle = (/** @type {any} */ rolle) => typeof rolle ===
 const SCHLUESSEL = Object.freeze(["objekt", "von", "bis", "format"]);
 const KENNUNG_MAX = 100;
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const idSchluessel = (id) => (typeof id === "string" ? (id.trim().length >= 1 ? id : null) : typeof id === "number" && Number.isFinite(id) ? String(id) : null);
 
 /**
  * Die Abfrage prüfen: genau die vier bekannten Schlüssel, je höchstens einmal; objekt, von, bis Pflicht;
@@ -61,7 +62,7 @@ export function objektberichtAbfrage(params) {
   if (schluessel.some((k) => !SCHLUESSEL.includes(k))) return nein("Unbekannte Angabe in der Abfrage.");
   if (new Set(schluessel).size !== schluessel.length) return nein("Jede Angabe nur einmal.");
   const objekt = params.get("objekt"), von = params.get("von"), bis = params.get("bis"), format = params.get("format") ?? "json";
-  if (typeof objekt !== "string" || !objekt || objekt.length > KENNUNG_MAX) return nein("Angabe objekt (Kennung des Objekts) fehlt oder ist ungültig.");
+  if (typeof objekt !== "string" || !objekt.trim() || objekt.length > KENNUNG_MAX) return nein("Angabe objekt (Kennung des Objekts) fehlt oder ist ungültig.");
   if (typeof von !== "string" || typeof bis !== "string" || !von || !bis) return nein("Zeitraum: Angaben von und bis (JJJJ-MM-TT) fehlen.");
   if (format !== "json" && format !== "csv") return nein("Angabe format: json oder csv.");
   return { objekt, von, bis, format };
@@ -78,6 +79,12 @@ export function objektberichtErzeugen({ rolle, roh, sicht, abfrage, liste = BRAN
   const nein = (/** @type {number} */ status, /** @type {string} */ code, /** @type {string} */ grund) => ({ status, code, grund });
   if (!objektberichtRolle(rolle)) return nein(403, OB.ROLLE, "Der Objektbericht ist nur für Planung und Leitung.");
   if (!istObjekt(roh) || !istObjekt(sicht)) return nein(404, OB.BETRIEB, "Kein Betrieb vorhanden.");
+  const rohId = idSchluessel(roh.id), sichtId = idSchluessel(sicht.id);
+  if (rohId !== null && sichtId !== null && rohId !== sichtId) return nein(403, OB.ROLLE, "Betrieb stimmt nicht mit der Sitzung überein.");
+  if (!istObjekt(abfrage) || typeof abfrage.objekt !== "string" || !abfrage.objekt.trim() || abfrage.objekt.length > KENNUNG_MAX)
+    return nein(400, OB.ANGABE, "Angabe objekt (Kennung des Objekts) fehlt oder ist ungültig.");
+  const format = abfrage.format === undefined ? "json" : abfrage.format;
+  if (format !== "json" && format !== "csv") return nein(400, OB.ANGABE, "Angabe format: json oder csv.");
   /* Maßgeblich ist der gespeicherte Betrieb, nicht die gekürzte Sicht. */
   if (!modulAktiv(roh, "objektbericht", liste))
     return nein(403, OB.MODUL, "Das Branchenmodul Objektbericht wirkt in diesem Betrieb nicht (nicht gebucht, aus, ohne bestätigte Mitbestimmung oder ohne Modul Posten).");
@@ -91,7 +98,7 @@ export function objektberichtErzeugen({ rolle, roh, sicht, abfrage, liste = BRAN
   const dateiteil = abfrage.objekt.replace(/[^A-Za-z0-9-]+/g, "_").replace(/^_+|_+$/g, "") || "objekt";
   /* Je Format eine Antwort, nicht beide: format=csv liefert die Datei (mit UTF-8-Kennung für Excel, wie die übrigen CSV-Ausgaben) und die
      Hinweise, ohne den Bericht noch einmal als JSON. */
-  if (abfrage.format === "csv")
+  if (format === "csv")
     return { status: 200, csv: { name: `objektbericht_${dateiteil}_${abfrage.von}_${abfrage.bis}.csv`, inhalt: "\uFEFF" + objektberichtCsv(d), typ: "text/csv;charset=utf-8" },
       hinweise: verdichtung.hinweise };
   return { status: 200, bericht: d, verdichtung };

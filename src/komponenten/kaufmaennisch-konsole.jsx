@@ -15,6 +15,7 @@ import {
   PREISVERSIONEN,
   PREISVERSION_1219,
   PREISVERSION_2027,
+  aktivePreisversionId,
   istPrioritySupportId,
   preisversion,
   preisRechnen,
@@ -144,6 +145,7 @@ export function KaufmaennischKonsole({
   angebote = null,
   initialBereich = "tarife",
   angeboteSlot = null,
+  preisversionId = null,
 }) {
   const [bereich, setBereich] = useState(initialBereich);
   const [pvDaten, setPvDaten] = useState(null);
@@ -301,11 +303,21 @@ export function KaufmaennischKonsole({
     }
   }, [wsZielKey, wsDaten]);
 
+  const aktivVersionId = preisversionId || aktivePreisversionId();
   const v2027 = preisversion(PREISVERSION_2027);
-  const vAktiv = preisversion(AKTUELLE_PREISVERSION);
-  const prioStatus = prioritySupportStatus(PREISVERSION_2027);
+  const vAktiv = preisversion(aktivVersionId);
+  const prioStatus = prioritySupportStatus(aktivVersionId);
   const pvAktivEintrag = pvDaten && Array.isArray(pvDaten.versionen)
-    ? pvDaten.versionen.find((v) => v.id === AKTUELLE_PREISVERSION)
+    ? pvDaten.versionen.find((v) => v.id === aktivVersionId)
+    : null;
+  const hatApiBudget = Array.isArray(vAktiv.intelligence)
+    && vAktiv.intelligence.some((it) => typeof it.apiBudget === "number" && Number.isFinite(it.apiBudget));
+  const aktivIntelWarnstufen = Array.isArray(vAktiv.intelligenceWarnstufen) && vAktiv.intelligenceWarnstufen.length > 0
+    ? vAktiv.intelligenceWarnstufen
+    : null;
+  const aktivNachbuchungen = Array.isArray(vAktiv.creditNachbuchungen) ? vAktiv.creditNachbuchungen : [];
+  const aktivZusatzpaket = vAktiv.creditZusatzpaket && typeof vAktiv.creditZusatzpaket === "object"
+    ? vAktiv.creditZusatzpaket
     : null;
   const aktivStatusLabel = pvAktivEintrag
     ? ((STATUS_LABELS[pvAktivEintrag.status] || {}).label || pvAktivEintrag.status)
@@ -550,7 +562,7 @@ export function KaufmaennischKonsole({
 
   const kalkNeu = (() => {
     try {
-      return preisRechnen(AKTUELLE_PREISVERSION, {
+      return preisRechnen(aktivVersionId, {
         tarif: kalkTarif,
         planer: kalkPlaner,
         aktiveMitarbeiter: kalkMa,
@@ -681,32 +693,79 @@ export function KaufmaennischKonsole({
       {bereich === "intelligence" && (
         <div className="c15-km-stack">
           <Card>
-            <CardHead right={<Pill size="sm" tone="warn">apiBudget: null (keine externe KI)</Pill>}>
+            <CardHead
+              right={
+                <Pill size="sm" tone={hatApiBudget ? "ok" : "warn"}>
+                  {hatApiBudget ? "API-Budget aktiv (Betreiberansicht)" : "apiBudget: null (keine externe KI)"}
+                </Pill>
+              }
+            >
               3. Intelligence-Tarife &amp; Nachbuchungen (§ 15–§ 16)
             </CardHead>
             <div className="c15-km-pad">
               <div className="c15-km-grid">
-                {v2027.intelligence.map((it) => (
-                  <div key={it.id} className="c15-km-box">
-                    <strong>{it.name}</strong>
-                    <div className="c15-km-preis">{it.abPreis ? `ab ${eur(it.preis)}` : eur(it.preis)}</div>
-                    <div className="c15-km-meta">
-                      {it.kurz ? `${it.kurz} · ` : ""}{it.einheiten ? `${zahl(it.einheiten)} Einheiten/Mon.` : "Individuelles Kontingent"}
+                {(Array.isArray(vAktiv.intelligence) ? vAktiv.intelligence : []).map((it) => {
+                  const kontingent = typeof it.credits === "number"
+                    ? it.credits
+                    : (typeof it.einheiten === "number" ? it.einheiten : null);
+                  const einheitLabel = typeof it.einheiten === "number" ? "Einheiten" : "Credits";
+                  return (
+                    <div key={it.id} className="c15-km-box">
+                      <strong>{it.name}</strong>
+                      <div className="c15-km-preis">{it.abPreis ? `ab ${eur(it.preis)}` : eur(it.preis)}</div>
+                      <div className="c15-km-meta">
+                        {it.kurz ? `${it.kurz} · ` : ""}
+                        {kontingent !== null ? `${zahl(kontingent)} ${einheitLabel}/Mon.` : "Individuelles Kontingent"}
+                        {typeof it.apiBudget === "number" && Number.isFinite(it.apiBudget)
+                          ? ` · API-Budget ${eur(it.apiBudget)}`
+                          : ""}
+                      </div>
                     </div>
+                  );
+                })}
+              </div>
+              {aktivZusatzpaket && (
+                <div className="c15-km-box">
+                  <Lab>
+                    Credit-Zusatzpaket
+                    {aktivIntelWarnstufen && aktivNachbuchungen.length === 0
+                      ? ` (Warnstufen ${aktivIntelWarnstufen.join(" / ")} %)`
+                      : ""}
+                  </Lab>
+                  <div className="c15-km-zeile-rechts">
+                    <Pill size="sm" tone="neutral">
+                      {zahl(aktivZusatzpaket.credits ?? aktivZusatzpaket.einheiten)} Credits: {eur(aktivZusatzpaket.preis)}
+                      {typeof aktivZusatzpaket.apiBudgetErhoehung === "number" && Number.isFinite(aktivZusatzpaket.apiBudgetErhoehung)
+                        ? ` · API-Budget +${eur(aktivZusatzpaket.apiBudgetErhoehung)}`
+                        : ""}
+                    </Pill>
                   </div>
-                ))}
-              </div>
-              <div className="c15-km-box">
-                <Lab>Nachbuchungspakete (keine automatische Nachbuchung, Warnstufen {v2027.intelligenceWarnstufen.join(" / ")} %)</Lab>
-                <div className="c15-km-zeile-rechts">
-                  {v2027.creditNachbuchungen.map((n) => (
-                    <Pill key={n.id} size="sm" tone="neutral">{zahl(n.einheiten)} Einh.: {eur(n.preis)}</Pill>
-                  ))}
                 </div>
-              </div>
+              )}
+              {aktivNachbuchungen.length > 0 && (
+                <div className="c15-km-box">
+                  <Lab>
+                    Nachbuchungspakete (keine automatische Nachbuchung
+                    {aktivIntelWarnstufen ? `, Warnstufen ${aktivIntelWarnstufen.join(" / ")} %` : ""}
+                    )
+                  </Lab>
+                  <div className="c15-km-zeile-rechts">
+                    {aktivNachbuchungen.map((n) => (
+                      <Pill key={n.id} size="sm" tone="neutral">
+                        {zahl(n.einheiten ?? n.credits)} Einh.: {eur(n.preis)}
+                      </Pill>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </Card>
-          <IntelligenceKontingentVorschau mandant={null} monat={monatKurz} preisversion={AKTUELLE_PREISVERSION} />
+          <IntelligenceKontingentVorschau
+            mandant={null}
+            monat={monatKurz}
+            preisversion={aktivVersionId}
+            mitInternBudget={hatApiBudget}
+          />
         </div>
       )}
 
@@ -1293,13 +1352,13 @@ export function KaufmaennischKonsole({
       {/* 12. Kalkulation & Vorschau */}
       {bereich === "kalkulation" && (
         <Card>
-          <CardHead>12. Kalkulation &amp; Vorschau: {kalkVergleichAlt} vs. {AKTUELLE_PREISVERSION}</CardHead>
+          <CardHead>12. Kalkulation &amp; Vorschau: {kalkVergleichAlt} vs. {aktivVersionId}</CardHead>
           <div className="c15-km-pad">
             <div className="c15-km-grid">
               <Field label="Vergleichsversion">
                 <Sel value={kalkVergleichAlt} onChange={(e) => setKalkVergleichAlt(e.target.value)}>
-                  {Object.keys(PREISVERSIONEN).sort().reverse().map((vid) => (
-                    <option key={vid} value={vid}>{vid}{vid === AKTUELLE_PREISVERSION ? " (aktiv)" : ""}</option>
+                  {[...new Set([aktivVersionId, AKTUELLE_PREISVERSION, ...Object.keys(PREISVERSIONEN).sort().reverse()])].map((vid) => (
+                    <option key={vid} value={vid}>{vid}{vid === aktivVersionId ? " (aktiv)" : ""}</option>
                   ))}
                 </Sel>
               </Field>
@@ -1313,10 +1372,17 @@ export function KaufmaennischKonsole({
               <Field label="Aktive Mitarbeitende"><Inp type="number" min={0} value={kalkMa} onChange={(e) => setKalkMa(Math.max(0, Math.round(Number(e.target.value) || 0)))} /></Field>
               <Field label="Standorte"><Inp type="number" min={1} value={kalkStandorte} onChange={(e) => setKalkStandorte(Math.max(1, Math.round(Number(e.target.value) || 1)))} /></Field>
               <Field label="Planer"><Inp type="number" min={0} value={kalkPlaner} onChange={(e) => setKalkPlaner(Math.max(0, Math.round(Number(e.target.value) || 0)))} /></Field>
-              <Field label="Intelligence (2027)">
+              <Field label={`Intelligence (${aktivVersionId})`}>
                 <Sel value={kalkIntel} onChange={(e) => setKalkIntel(e.target.value)}>
                   <option value="">Ohne KI</option>
-                  {vAktiv.intelligence.map((i) => <option key={i.id} value={i.id}>{i.name} ({eur(i.preis)})</option>)}
+                  {(Array.isArray(vAktiv.intelligence) ? vAktiv.intelligence : []).map((i) => {
+                    const cr = typeof i.credits === "number" ? i.credits : (typeof i.einheiten === "number" ? i.einheiten : null);
+                    return (
+                      <option key={i.id} value={i.id}>
+                        {i.name} ({i.abPreis ? "ab " : ""}{eur(i.preis)}{cr !== null ? ` · ${zahl(cr)} Cr.` : ""})
+                      </option>
+                    );
+                  })}
                 </Sel>
               </Field>
               <label className="c15-km-check">
@@ -1331,7 +1397,7 @@ export function KaufmaennischKonsole({
                 <div className="c15-km-meta">Tarif: {kalkAlt ? kalkAlt.tarif : "—"} · Bestandsschutz bleibt aktiv.</div>
               </div>
               <div className="c15-km-box c15-km-box--accent">
-                <Lab>Aktiv ({AKTUELLE_PREISVERSION})</Lab>
+                <Lab>Aktiv ({aktivVersionId})</Lab>
                 <div className="c15-km-preis">{kalkNeu ? eur(kalkNeu.gesamt) : "—"}</div>
                 <div className="c15-km-meta">
                   MRR-Differenz: {kalkAlt && kalkNeu ? eur(kalkNeu.gesamt - kalkAlt.gesamt) : "—"} · Jahreswert: {kalkNeu ? eur0(kalkNeu.gesamt * 12) : "—"}

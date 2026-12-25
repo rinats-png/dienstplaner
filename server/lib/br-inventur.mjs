@@ -16,7 +16,7 @@ import { brGeltungServerAn } from "./schalter.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
-const ohnePerson = (p) => p === null || p === undefined || p === "";
+const ohnePerson = (p) => p === null || p === undefined || (typeof p === "string" && p.trim() === "");
 const liste = (x) => (Array.isArray(x) ? x : []);
 
 /** Inhaltsprüfsumme eines Werts (Schlüsselreihenfolge unerheblich). */

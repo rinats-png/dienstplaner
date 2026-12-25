@@ -30,11 +30,13 @@ import { LOHNARTEN_STD } from "./lohnrechnung.mjs";
 export const LOHNART_SCHLUESSEL = Object.freeze(Object.keys(LOHNARTEN_STD));
 export const VERLAUF_MAX = 50;
 export const STARTWERT_TEXT = "Startwert, keine Vorgabe — übliche Hausnummer, nicht von DATEV oder einem Gesetz vorgegeben";
+export const MEHRARBEIT_ANNAHMEN_HINWEIS = "Unbestätigte Annahme: Lohnart 1200 (Mehrarbeit) rechnet als Startwert mit dem Stundenkonto zum Monatsende (wahlweise Monatszuwachs). Ob Auszahlung, Ausgleich, Überstundenzuschläge oder Steuerfreiheit (etwa § 3b EStG bei Zuschlagsarten) zutreffen, ist nicht hinterlegt und vor dem produktiven Lohnlauf mit Lohnbüro, Steuerberatung bzw. Tarifvertrag zu klären.";
 
 const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const TAG = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const tagGueltig = (t) => typeof t === "string" && TAG.test(t) && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
 const text = (w) => (typeof w === "string" ? w.trim() : "");
+const hatSteuerzeichen = (w) => [...text(w)].some((z) => z.charCodeAt(0) < 32 || z.charCodeAt(0) === 127);
 /** Die Felder, die eine Lohnart ausmachen (Vergleich, Verlauf). */
 const FELDER = ["nr", "text", "quelle", "gueltigAb", "gueltigBis"];
 /** Formen der Mehrarbeit: der Kontostand (Vorgabe, ohne Feld) oder der Zuwachs des Monats. */
@@ -51,8 +53,8 @@ export function lohnartenFehler(la) {
     const e = la[k];
     if (!objekt(e)) return `Lohnarten: „${k}“ fehlt.`;
     if (typeof e.nr !== "string" || !/^[0-9A-Za-z]{1,10}$/.test(e.nr)) return `Lohnart „${k}“: Nummer 1–10 Ziffern oder Buchstaben.`;
-    if (!text(e.text) || text(e.text).length > 80) return `Lohnart „${k}“: Bezeichnung 1–80 Zeichen.`;
-    if (text(e.quelle).length < 3 || text(e.quelle).length > 200) return `Lohnart „${k}“: Quelle 3–200 Zeichen (woher die Nummer stammt).`;
+    if (!text(e.text) || text(e.text).length > 80 || hatSteuerzeichen(e.text)) return `Lohnart „${k}“: Bezeichnung 1–80 Zeichen ohne Steuerzeichen.`;
+    if (text(e.quelle).length < 3 || text(e.quelle).length > 200 || hatSteuerzeichen(e.quelle)) return `Lohnart „${k}“: Quelle 3–200 Zeichen ohne Steuerzeichen (woher die Nummer stammt).`;
     if (e.form !== undefined && e.form !== null && e.form !== "") {
       if (k !== "mehrarbeit") return `Lohnart „${k}“: eine Form (Kontostand oder Zuwachs) hat nur die Mehrarbeit.`;
       if (!MEHRARBEIT_FORMEN.includes(e.form)) return "Lohnart „mehrarbeit“: Form ist Kontostand oder Zuwachs.";

@@ -46,7 +46,8 @@ const rotationBasisRegel = () => {
   }
   return ROTATION_BASIS_REGEL;
 };
-const idOk = (s) => typeof s === "string" && s.length >= 1 && s.length <= 60;
+const idOk = (s) => typeof s === "string" && s.trim().length >= 1 && s.length <= 60;
+const idSchluessel = (id) => (typeof id === "string" ? (id.trim().length >= 1 ? id : null) : typeof id === "number" && Number.isFinite(id) ? String(id) : null);
 
 export const ROTATION_ARTEN = Object.freeze(["einsatz", "zugehoerigkeit", "ziel"]);
 export const ROTATION_GRENZEN = Object.freeze({ eintraege: 20_000, spanneJahre: 5 });
@@ -70,15 +71,18 @@ export function rotationListe(w) {
 export function pruefeRotationEintrag(e, { einheiten = [] } = {}) {
   if (!istObjekt(e)) return "Rotation: erwartet wird ein Eintrag.";
   if (Object.keys(e).some((k) => !FELDER.includes(k))) return "Rotation: unbekannte Felder.";
-  if (!idOk(e.id)) return "Rotation: Kennung fehlt oder ist zu lang.";
+  if (!idOk(e.id) || e.id.includes("|")) return "Rotation: Kennung fehlt oder ist zu lang.";
   const wo = `Rotation ${String(e.id).slice(0, 20)}`;
   if (!idOk(e.personId)) return `${wo}: Person fehlt.`;
   if (!ROTATION_ARTEN.includes(e.art)) return `${wo}: Art ist „einsatz“, „zugehoerigkeit“ oder „ziel“.`;
-  if (!idOk(e.einheitId) || !einheiten.some((x) => istObjekt(x) && x.id === e.einheitId)) return `${wo}: Einheit unbekannt.`;
+  if (!idOk(e.einheitId) || !Array.isArray(einheiten) || !einheiten.some((x) => istObjekt(x) && x.id === e.einheitId)) return `${wo}: Einheit unbekannt.`;
   if (!echterTag(e.von)) return `${wo}: Beginn (von) im Format JJJJ-MM-TT.`;
+  const hatB = e.bestaetigt !== undefined && e.bestaetigt !== null;
+  const hatV = e.vermerk !== undefined && e.vermerk !== null;
   if (e.art === "ziel") {
     if (e.bis !== undefined && e.bis !== null) return `${wo}: ein Ziel hat kein Ende.`;
     if (e.pflicht !== undefined && typeof e.pflicht !== "boolean") return `${wo}: Pflicht ist ja oder nein.`;
+    if (hatB || hatV) return `${wo}: eine Bestätigung gibt es nur für den Wechsel der Zugehörigkeit.`;
     return null;
   }
   if (e.bis !== undefined && e.bis !== null && (!echterTag(e.bis) || e.bis < e.von)) return `${wo}: Ende (bis) liegt vor dem Beginn oder ist ungültig.`;
@@ -87,8 +91,6 @@ export function pruefeRotationEintrag(e, { einheiten = [] } = {}) {
   if (e.bis !== undefined && e.bis !== null && e.bis > spanneEnde(e.von)) return `${wo}: die Spanne ist auf ${ROTATION_GRENZEN.spanneJahre} Jahre begrenzt.`;
   if (e.pflicht !== undefined) return `${wo}: Pflicht gilt nur für Ziele.`;
   /* RO-3 / X2: Nur ein Wechsel der Zugehörigkeit trägt eine Bestätigung der Leitung (Tag der Bestätigung, Vermerk). */
-  const hatB = e.bestaetigt !== undefined && e.bestaetigt !== null;
-  const hatV = e.vermerk !== undefined && e.vermerk !== null;
   if ((hatB || hatV) && e.art !== "zugehoerigkeit") return `${wo}: eine Bestätigung gibt es nur für den Wechsel der Zugehörigkeit.`;
   if (hatB && !echterTag(e.bestaetigt)) return `${wo}: Bestätigung im Format JJJJ-MM-TT.`;
   if (hatV && !hatB) return `${wo}: ein Vermerk gehört zur Bestätigung.`;
@@ -104,9 +106,10 @@ export function pruefeRotationEintrag(e, { einheiten = [] } = {}) {
  * @param {any} e
  */
 export function rotationWirksam(e) {
-  if (!istObjekt(e)) return false;
-  if (e.art === "einsatz") return true;
-  return e.art === "zugehoerigkeit" && echterTag(e.bestaetigt);
+  if (!istObjekt(e) || !idOk(e.personId) || !idOk(e.einheitId) || !echterTag(e.von)) return false;
+  if (e.art === "einsatz") return echterTag(e.bis) && e.bis >= e.von;
+  return e.art === "zugehoerigkeit" && echterTag(e.bestaetigt)
+    && (e.bis === undefined || e.bis === null || (echterTag(e.bis) && e.bis >= e.von));
 }
 
 /**
@@ -121,7 +124,9 @@ export function rotationIndex(w) {
   const werte = Object.values(w);
   for (let i = 0; i < werte.length; i += 1) {
     const e = werte[i];
-    if (!istObjekt(e)) continue;
+    if (!istObjekt(e) || idSchluessel(e.personId) === null || !idOk(e.einheitId) || !echterTag(e.von)) continue;
+    if (e.art === "einsatz" && (!echterTag(e.bis) || e.bis < e.von)) continue;
+    if (e.art === "ziel" && !idOk(e.id)) continue;
     let entry = nachPerson.get(e.personId);
     if (!entry) {
       entry = { einsaetze: [], wirksamZug: [], ziele: [] };
@@ -142,16 +147,18 @@ export function rotationIndex(w) {
  */
 export function rotationUnbestaetigt(w, heute) {
   const aus = [];
+  if (!echterTag(heute)) return aus;
   if (istObjekt(w)) {
     const werte = Object.values(w);
     for (let i = 0; i < werte.length; i += 1) {
       const e = werte[i];
-      if (istObjekt(e) && e.art === "zugehoerigkeit" && !echterTag(e.bestaetigt) && typeof e.von === "string" && e.von <= heute) {
+      if (istObjekt(e) && e.art === "zugehoerigkeit" && idOk(e.id) && idOk(e.personId) && idOk(e.einheitId)
+        && !echterTag(e.bestaetigt) && echterTag(e.von) && e.von <= heute) {
         aus.push(e);
       }
     }
   }
-  return aus.sort((a, b) => (a.von + a.id < b.von + b.id ? -1 : 1));
+  return aus.sort((a, b) => (a.von < b.von ? -1 : a.von > b.von ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
 /**
@@ -166,13 +173,14 @@ export function rotationZusammen(neuM) {
   const keys = Object.keys(w);
   if (keys.length > ROTATION_GRENZEN.eintraege) return { grund: `Rotation: höchstens ${ROTATION_GRENZEN.eintraege} Einträge.` };
   const personenIds = Array.isArray(neuM.personen)
-    ? new Set(neuM.personen.filter(istObjekt).map((p) => String(p.id)))
+    ? new Set(neuM.personen.filter(istObjekt).map((p) => idSchluessel(p.id)).filter((x) => x !== null))
     : null;
   for (const k of keys) {
     const e = w[k];
     const f = pruefeRotationEintrag(e, { einheiten: neuM.einheiten });
     if (f) return { grund: f };
-    if (personenIds && !personenIds.has(e.personId)) return { grund: "Rotation: die Person gehört nicht zum Betrieb." };
+    const pidKey = idSchluessel(e.personId);
+    if (personenIds && (pidKey === null || !personenIds.has(pidKey))) return { grund: "Rotation: die Person gehört nicht zum Betrieb." };
     if (k !== `${e.id}|${e.von}`) return { grund: "Rotation: der Schlüssel passt nicht zu Kennung und Beginn." };
   }
   return {};
@@ -191,12 +199,13 @@ export function rotationZusammen(neuM) {
  */
 export function rotationEinheitenSchutz(neuM, altM) {
   if (!istObjekt(neuM) || !Array.isArray(neuM.einheiten) || !istObjekt(altM) || !Array.isArray(altM.einheiten)) return {};
-  const bleibt = new Set(neuM.einheiten.filter(istObjekt).map((e) => String(e.id)));
+  const bleibt = new Set(neuM.einheiten.filter(istObjekt).map((e) => idSchluessel(e.id)).filter((x) => x !== null));
   const eintraege = rotationListe(neuM.rotationen !== undefined ? neuM.rotationen : altM.rotationen);
   if (!eintraege.length) return {};
   for (const e of altM.einheiten.filter(istObjekt)) {
-    if (bleibt.has(String(e.id))) continue;
-    const n = rotationVerweise(eintraege, e.id);
+    const eid = idSchluessel(e.id);
+    if (eid === null || bleibt.has(eid)) continue;
+    const n = rotationVerweise(eintraege, eid);
     if (n) return { grund: `Einheit ${String(e.name || e.id).slice(0, 60)}: Es verweisen noch ${n === 1 ? "ein Rotationseintrag" : `${n} Rotationseinträge`} darauf — erst die Rotationen lösen.` };
   }
   return {};
@@ -209,8 +218,10 @@ export function rotationEinheitenSchutz(neuM, altM) {
  * @returns {number}
  */
 export function rotationVerweise(w, einheitId) {
+  const ziel = idSchluessel(einheitId);
+  if (ziel === null) return 0;
   const l = Array.isArray(w) ? w.filter(istObjekt) : rotationListe(w);
-  return l.filter((e) => e.einheitId !== undefined && e.einheitId !== null && String(e.einheitId) === String(einheitId)).length;
+  return l.filter((e) => idSchluessel(e.einheitId) === ziel).length;
 }
 
 /**
@@ -221,6 +232,7 @@ export function rotationVerweise(w, einheitId) {
  * @param {ReturnType<typeof rotationIndex> | null} [index]
  */
 export function einheitAm(w, personId, tag, index = null) {
+  if (idSchluessel(personId) === null || !echterTag(tag)) return null;
   let bestEinsatz = null;
   let bestZug = null;
   if (index) {
@@ -247,9 +259,9 @@ export function einheitAm(w, personId, tag, index = null) {
   const werte = Object.values(w);
   for (let i = 0; i < werte.length; i += 1) {
     const e = werte[i];
-    if (!istObjekt(e) || e.personId !== personId || e.art === "ziel" || !(e.von <= tag)) continue;
+    if (!istObjekt(e) || e.personId !== personId || e.art === "ziel" || !idOk(e.einheitId) || !echterTag(e.von) || !(e.von <= tag)) continue;
     if (e.art === "einsatz") {
-      if (e.bis >= tag && (!bestEinsatz || e.von >= bestEinsatz.von)) bestEinsatz = e;
+      if (echterTag(e.bis) && e.bis >= e.von && e.bis >= tag && (!bestEinsatz || e.von >= bestEinsatz.von)) bestEinsatz = e;
     } else if (!bestEinsatz && rotationWirksam(e) && (e.bis === undefined || e.bis === null || e.bis >= tag)) {
       if (!bestZug || e.von >= bestZug.von) bestZug = e;
     }
@@ -299,21 +311,23 @@ export function einsatzSegmente(m, { module = BRANCHENMODULE } = {}) {
  */
 function rotationUeberschneidungenIntern(w, { personId, tag } = {}) {
   if (!istObjekt(w)) return [];
-  if (personId === null) return [];
-  if (tag !== undefined && typeof tag !== "string") return [];
-  const pidFilter = personId !== undefined ? String(personId) : undefined;
-  /** @type {Map<any, any[]>} */
+  const pidFilter = personId !== undefined ? idSchluessel(personId) : undefined;
+  if (personId !== undefined && pidFilter === null) return [];
+  if (tag !== undefined && !echterTag(tag)) return [];
+  /** @type {Map<string, any[]>} */
   const jePerson = new Map();
   const werte = Object.values(w);
   for (let i = 0; i < werte.length; i += 1) {
     const e = werte[i];
     if (!istObjekt(e) || e.art !== "einsatz") continue;
-    if (pidFilter !== undefined && (e.personId === undefined || e.personId === null || String(e.personId) !== pidFilter)) continue;
-    if (tag !== undefined && ((typeof e.von === "string" && e.von > tag) || (typeof e.bis === "string" && e.bis < tag))) continue;
-    let l = jePerson.get(e.personId);
+    const pid = idSchluessel(e.personId);
+    if (pid === null || !idOk(e.einheitId) || !echterTag(e.von) || !echterTag(e.bis) || e.bis < e.von) continue;
+    if (pidFilter !== undefined && pid !== pidFilter) continue;
+    if (tag !== undefined && (e.von > tag || e.bis < tag)) continue;
+    let l = jePerson.get(pid);
     if (!l) {
       l = [];
-      jePerson.set(e.personId, l);
+      jePerson.set(pid, l);
     }
     l.push(e);
   }
@@ -325,7 +339,7 @@ function rotationUeberschneidungenIntern(w, { personId, tag } = {}) {
       const a = einsaetze[i];
       for (let j = i + 1; j < einsaetze.length; j += 1) {
         const b = einsaetze[j];
-        if (typeof a.bis === "string" && typeof b.von === "string" && b.von > a.bis) break;
+        if (b.von > a.bis) break;
         const von = a.von > b.von ? a.von : b.von;
         const bis = a.bis < b.bis ? a.bis : b.bis;
         if (von <= bis && (tag === undefined || (von <= tag && tag <= bis))) {
@@ -383,6 +397,7 @@ export function rotationBefunde(m, { module = BRANCHENMODULE, personId, tag } = 
  * @returns {{ id: string, einheitId: string, pflicht: boolean, erfuellt: boolean }[]}
  */
 export function rotationZiele(w, personId, heute, index = null) {
+  if (idSchluessel(personId) === null || !echterTag(heute)) return [];
   let einsaetze;
   let ziele;
   if (index) {
@@ -397,9 +412,9 @@ export function rotationZiele(w, personId, heute, index = null) {
       const werte = Object.values(w);
       for (let i = 0; i < werte.length; i += 1) {
         const e = werte[i];
-        if (!istObjekt(e) || e.personId !== personId) continue;
-        if (e.art === "einsatz") einsaetze.push(e);
-        else if (e.art === "ziel") ziele.push(e);
+        if (!istObjekt(e) || e.personId !== personId || !idOk(e.einheitId)) continue;
+        if (e.art === "einsatz" && echterTag(e.von) && echterTag(e.bis) && e.bis >= e.von) einsaetze.push(e);
+        else if (e.art === "ziel" && idOk(e.id)) ziele.push(e);
       }
     }
     if (!ziele.length) return [];
@@ -407,7 +422,7 @@ export function rotationZiele(w, personId, heute, index = null) {
   const erfuellteEinheiten = new Set();
   for (let i = 0; i < einsaetze.length; i += 1) {
     const e = einsaetze[i];
-    if (e.bis < heute) erfuellteEinheiten.add(e.einheitId);
+    if (echterTag(e.bis) && e.bis < heute) erfuellteEinheiten.add(e.einheitId);
   }
   return ziele
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))

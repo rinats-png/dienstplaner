@@ -6,7 +6,7 @@
    Gateway (Limits grenzenFuer), Gleichlauf der Zahlen mit der Preisquelle. Keine externe API, nichts wird aktiviert.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
-import { AKTUELLE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1219, PREISVERSION_2027, ALTE_PREISVERSION, preisversion, preisRechnen } from "../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1219, PREISVERSION_2027, PREISVERSION_BE02, ALTE_PREISVERSION, preisversion, preisRechnen } from "../server/lib/preise.mjs";
 import { intelligenceImMonat, intelligenceGrenzen, intelligenceRechnungsEingaben, intelligenceBuchungFehler, ZUSATZPAKETE_JE_EINTRAG_MAX }
   from "../server/lib/intelligence-buchung.mjs";
 import { TARIFE, ZUSATZPAKET, vorabanzeige } from "../server/lib/intelligence/gateway/credits.mjs";
@@ -36,8 +36,8 @@ describe("Gleichlauf mit der Preisquelle", () => {
     expect(Object.keys(PAKET_FREIGABEN).sort()).toEqual(["ambulante_pflege", "industrie", "klinik", "komplexe_wechselschicht", "logistik", "pflege", "sicherheit", "werk_objektschutz"]);
     expect(Object.isFrozen(PAKET_FREIGABEN)).toBe(true);
   });
-  it("Preisversion 2026-12-21 Intelligence bleibt fail-closed (apiBudget: null)", () => {
-    expect(AKTUELLE_PREISVERSION).toBe(PREISVERSION_2027);
+  it("Preisversion 2026-12-21 Intelligence bleibt historisch fail-closed (apiBudget: null); aktiv ist 2026-12-24 (BE-02)", () => {
+    expect(AKTUELLE_PREISVERSION).toBe(PREISVERSION_BE02);
     expect(preisversion(PREISVERSION_2027).intelligence.every((t) => t.apiBudget === null)).toBe(true);
     expect(preisversion(PREISVERSION_2027).creditNachbuchungen.map((n) => [n.einheiten, n.preis])).toEqual([
       [500, 15], [1000, 25], [2500, 49], [5000, 89], [10000, 159],

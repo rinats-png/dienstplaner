@@ -537,6 +537,12 @@ export function laufendAmMonatsletzten(m, monat) {
 /* --------------------------------------------------------------------------
    Abschließen und wiederöffnen
    -------------------------------------------------------------------------- */
+const personKennung = (w) => {
+  if (!w || w.personId === undefined || w.personId === null) return null;
+  const s = String(w.personId);
+  return s.trim() === "" ? null : s;
+};
+const sitzungGesperrt = (w) => !!w && (w.demo === true || w.platzhalter === true);
 const werForm = (w) => ({ personId: w && w.personId !== undefined ? w.personId : null,
   name: (w && w.name) || null, rolle: (w && w.rolle) || null,
   /* W52-Review (a): mit CENTRIC_LOHN_FREIGABE_PERSON setzt daten.mjs die Kennung des Zugangs (gekürzte HMAC, nie der Code)
@@ -655,7 +661,7 @@ export function* abschliessenSchritte(m, r, wer, jetzt, id, heute, opt = {}) {
         if (kor.anlass !== "gesetzlich")
           return { status: 409, code: AUSNAHME_NUR_GESETZLICH,
             grund: `Ohne zweite Freigabe geht es nur bei einer gesetzlich erforderlichen Berichtigung. Diese Korrektur wurde mit dem Anlass „${KORREKTUR_ANLAESSE[kor.anlass] || kor.anlass}“ begonnen — bitte von einer zweiten Person freigeben lassen.` };
-        const ich = wer && wer.personId !== undefined && wer.personId !== null ? String(wer.personId) : null;
+        const ich = sitzungGesperrt(wer) ? null : personKennung(wer);
         /* Review-Befund 1b: gezählt wird gegen die beim Korrekturbeginn festgehaltene Liste UND den heutigen Stand — ein
            späterer Austritt oder Rollenwechsel öffnet den Weg nicht; ohne festgehaltene Liste kein Ausnahmeweg. */
         const beiBeginn = Array.isArray(kor.freigabeBerechtigte) ? kor.freigabeBerechtigte.map(String) : [];
@@ -948,9 +954,9 @@ export function lohnexportFreigeben(m, r, wer, jetzt, id, opt = {}) {
   const { monat, alt, verlauf, abdruck, revision, zeilen, zeilenAbdruck } = g;
   if (revision !== 1)
     return { status: 409, grund: `Für ${monatText(monat)} läuft ein Korrekturexport — ihn gibt die zweite Person in der Korrektur frei.` };
-  const ich = wer && wer.personId !== undefined && wer.personId !== null ? String(wer.personId) : null;
-  if (ich === null)
-    return { status: 403, code: ZWEITE_FREIGABE_SELBST, grund: "Die Freigabe gibt eine erkennbare Person — dieser Zugang hat keine Personenkennung." };
+  const ich = personKennung(wer);
+  if (ich === null || sitzungGesperrt(wer))
+    return { status: 403, code: ZWEITE_FREIGABE_SELBST, grund: "Die Freigabe gibt eine erkennbare Person — Demo-, Platzhalter- oder anonyme Zugänge sind gesperrt." };
   /* W52-Review (NIEDRIG): Wer das Einzelrecht nutzt, gibt keinen Export frei, der eigene Lohnzeilen enthält. */
   if (wer && wer.einzelrecht === true && eigeneLohnzeile(m, ich, zeilen, opt))
     return { status: 403, code: "FREIGABE_EIGENE_ZEILEN", grund: "Der Export enthält eigene Lohnzeilen — die Freigabe gibt eine andere Person." };
@@ -981,8 +987,10 @@ export function lohnexportBestaetigen(m, r, wer, jetzt, id, opt = {}) {
   const { monat, alt, verlauf, abdruck, revision, ex, zeilen, zeilenAbdruck } = g;
   const x = r || {};
   let freigabe = null;
+  if (sitzungGesperrt(wer))
+    return { status: 403, code: ZWEITE_FREIGABE_SELBST, grund: "Demo- oder Platzhalterzugänge dürfen keinen Lohnexport bestätigen." };
   if (opt.zweiteFreigabe === true && revision === 1 && x.ohneZweiteFreigabe === true) {
-    const ich = wer && wer.personId !== undefined && wer.personId !== null ? String(wer.personId) : null;
+    const ich = personKennung(wer);
     /* W10 M-15: gezählt wird gegen die beim Abschluss festgehaltene Liste — ein Austritt oder eine Anonymisierung danach
        zählt nicht; ohne Liste (Abschluss vor dem Schalter) kein Ausnahmeweg. */
     const liste = Array.isArray(alt.freigabeBerechtigte) ? alt.freigabeBerechtigte.map(String) : [];
@@ -1001,8 +1009,8 @@ export function lohnexportBestaetigen(m, r, wer, jetzt, id, opt = {}) {
     if (!fg || fg.abdruck !== abdruck || String(fg.stand) !== String(alt.stand) || fg.zeilen !== zeilenAbdruck)
       return { status: 409, code: ZWEITE_FREIGABE_FEHLT,
         grund: `Den ersten Lohnexport für ${monatText(monat)} gibt zuerst eine Person frei, bestätigt wird er von einer zweiten (genau dieser Stand).` };
-    const ich = wer && wer.personId !== undefined && wer.personId !== null ? String(wer.personId) : null;
-    const erste = fg.wer && fg.wer.personId !== undefined && fg.wer.personId !== null ? String(fg.wer.personId) : null;
+    const ich = personKennung(wer);
+    const erste = personKennung(fg.wer);
     if (ich === null || erste === null || dieselbe(m, ich, erste, opt) || selberZugang(fg.wer, wer))
       return { status: 409, code: ZWEITE_FREIGABE_SELBST, grund: "Bestätigen muss eine andere Person als die, die freigegeben hat." };
     if (!freigabeTraegtNoch(fg.wer, opt))
@@ -1204,8 +1212,8 @@ export function korrekturBeginnen(m, r, wer, jetzt, id, opt = {}) {
   if (exportform === "storno" && opt.storno !== true)
     return { status: 422, grund: "Storno und Neubuchung sind in dieser Version nicht freigeschaltet. Bitte die Differenzkorrektur wählen." };
   /* Fail-closed wie bei der Freigabe: Wer beginnt, muss als Person erkennbar sein (sonst ließe sich die Zweitperson-Regel umgehen). */
-  if (!wer || wer.personId === undefined || wer.personId === null || String(wer.personId) === "")
-    return { status: 403, code: "KORREKTUR_PERSON_NOETIG", grund: "Eine Korrektur nach dem Lohnexport beginnt eine erkennbare Person — dieser Zugang ist keiner Person zugeordnet." };
+  if (personKennung(wer) === null || sitzungGesperrt(wer))
+    return { status: 403, code: "KORREKTUR_PERSON_NOETIG", grund: "Eine Korrektur nach dem Lohnexport beginnt eine erkennbare Person — Demo-, Platzhalter- oder anonyme Zugänge sind gesperrt." };
   const alt = abschlussEintrag(m, monat);
   if (alt && alt.abgeschlossen !== true && objekt(alt.korrektur) && alt.korrektur.verworfen === true && alt.korrektur.offen !== true)
     return korrekturNeuBeginnen(m, alt, { monat, grund, anlass, exportform }, wer, jetzt, id, opt);
@@ -1317,11 +1325,11 @@ export function korrekturFreigeben(m, r, wer, jetzt, id, heute, opt = {}) {
   const kor = alt && laeuft(alt.korrektur) ? alt.korrektur : null;
   if (!alt || alt.abgeschlossen === true || !kor)
     return { status: 409, grund: `Für ${monatText(monat)} läuft keine offene Korrekturrevision.` };
-  const ich = wer && wer.personId !== undefined && wer.personId !== null ? String(wer.personId) : null;
-  const beginn = kor.wer && kor.wer.personId !== undefined && kor.wer.personId !== null ? String(kor.wer.personId) : null;
-  if (ich === null || (beginn !== null && dieselbe(m, ich, beginn, opt)) || selberZugang(kor.wer, wer))
+  const ich = personKennung(wer);
+  const beginn = personKennung(kor.wer);
+  if (ich === null || sitzungGesperrt(wer) || beginn === null || dieselbe(m, ich, beginn, opt) || selberZugang(kor.wer, wer))
     return { status: 403, code: "KORREKTUR_ZWEITE_PERSON",
-      grund: "Die Freigabe gibt eine zweite Person — nicht die, die die Korrektur begonnen hat." };
+      grund: "Die Freigabe gibt eine zweite erkennbare Person — nicht die, die die Korrektur begonnen hat (Demo/Platzhalter gesperrt)." };
   /* Wer die Änderungen dieser Revision gemacht hat, gibt sie nicht frei: Autoren der Stempelkorrekturen seit Beginn und alle,
      die den Bestand seit Beginn gespeichert haben (korrekturAutorVermerken). */
   /* Hat ein Zugang ohne erkennbare Person (Code, Betreiber) Änderungen gemacht ("?"), ist nicht auszuschließen, dass dieselbe

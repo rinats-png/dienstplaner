@@ -1,7 +1,7 @@
 {
   "_hinweis": "Erzeugt mit node werkzeug/website-preise.mjs aus server/lib/preise.mjs (websitePreise, FREIGABE_STAND, Paketzustand, Leistungszeilen) und dem Paketumfang der Registry. Nicht von Hand ändern.",
-  "version": "2026-12-21",
-  "gueltigAb": "2026-12-21",
+  "version": "2026-12-24",
+  "gueltigAb": "2026-12-24",
   "tarife": {
     "stufe": "technisch verfügbar",
     "alsPreis": false,
@@ -805,46 +805,25 @@
     "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
     "liste": [
       {
-        "id": "assist",
-        "name": "Intelligence Assist",
-        "kurz": "Verstehen",
+        "id": "intelligence",
+        "name": "Intelligence",
         "preis": 19,
-        "einheiten": 500,
-        "credits": 500
+        "einheiten": 1000,
+        "credits": 1000
       },
       {
-        "id": "smart",
-        "name": "Intelligence Smart",
-        "kurz": "Analysieren",
-        "preis": 49,
-        "einheiten": 2000,
-        "credits": 2000
+        "id": "plus",
+        "name": "Intelligence Plus",
+        "preis": 39,
+        "einheiten": 2500,
+        "credits": 2500
       },
       {
-        "id": "intel_pro",
-        "name": "Intelligence Pro",
-        "kurz": "Optimieren",
-        "preis": 99,
+        "id": "max",
+        "name": "Intelligence Max",
+        "preis": 89,
         "einheiten": 5000,
         "credits": 5000
-      },
-      {
-        "id": "advanced",
-        "name": "Intelligence Advanced",
-        "kurz": "Prognostizieren",
-        "preis": 199,
-        "einheiten": 12000,
-        "credits": 12000
-      },
-      {
-        "id": "intel_enterprise",
-        "name": "Intelligence Enterprise",
-        "kurz": "Individuell",
-        "preis": 399,
-        "einheiten": null,
-        "credits": null,
-        "abPreis": true,
-        "aufAnfrage": true
       }
     ]
   },
@@ -852,6 +831,7 @@
     "stufe": "geplant",
     "alsPreis": false,
     "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
+    "id": "zusatz_500",
     "einheiten": 500,
     "credits": 500,
     "preis": 15
@@ -862,34 +842,10 @@
     "hinweis": "Geplanter Preis — noch nicht freigegeben und nicht buchbar.",
     "liste": [
       {
-        "id": "nach_500",
+        "id": "zusatz_500",
         "einheiten": 500,
         "credits": 500,
         "preis": 15
-      },
-      {
-        "id": "nach_1000",
-        "einheiten": 1000,
-        "credits": 1000,
-        "preis": 25
-      },
-      {
-        "id": "nach_2500",
-        "einheiten": 2500,
-        "credits": 2500,
-        "preis": 49
-      },
-      {
-        "id": "nach_5000",
-        "einheiten": 5000,
-        "credits": 5000,
-        "preis": 89
-      },
-      {
-        "id": "nach_10000",
-        "einheiten": 10000,
-        "credits": 10000,
-        "preis": 159
       }
     ]
   },

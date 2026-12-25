@@ -25,7 +25,7 @@ import {
   tarifEmpfehlen,
 } from "../server/lib/tarifempfehlung.mjs";
 import { TarifempfehlungKarte } from "../src/komponenten/tarifempfehlung-karte.jsx";
-import { AKTUELLE_PREISVERSION, PREISVERSION_2027 } from "../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, PREISVERSION_2027, PREISVERSION_BE02 } from "../server/lib/preise.mjs";
 
 const WURZEL = resolve(import.meta.dirname, "..");
 
@@ -36,7 +36,7 @@ describe("M22 W2-Core Tarifempfehlung — Engine", () => {
       standorte: 2,
       planer: 2,
     });
-    expect(res.preisversion).toBe(PREISVERSION_2027);
+    expect(res.preisversion).toBe(PREISVERSION_BE02);
     expect(res.preisversion).toBe(AKTUELLE_PREISVERSION);
     expect(res.keineAutoBuchung).toBe(true);
     expect(res.buchungAktiv).toBe(false);
@@ -183,7 +183,7 @@ describe("M22 W2-Core Tarifempfehlung — Engine", () => {
       mitarbeiter: 30,
       standorte: 1,
       planer: 1,
-      kiStufe: "assist",
+      kiStufe: "intelligence",
       einrichtung: "basis",
     };
 
@@ -211,7 +211,7 @@ describe("M22 W2-Core Tarifempfehlung — Engine", () => {
       mitarbeiter: 30,
       standorte: 1,
       planer: 1,
-      kiStufe: "assist",
+      kiStufe: "intelligence",
       zahlweise: "jahr",
       istPilot: false,
     });
@@ -225,7 +225,7 @@ describe("M22 W2-Core Tarifempfehlung — Engine", () => {
       mitarbeiter: 30,
       standorte: 1,
       planer: 1,
-      kiStufe: "assist",
+      kiStufe: "intelligence",
       zahlweise: "jahr",
       istPilot: true,
       pilotRabatt: true,
@@ -347,7 +347,7 @@ describe("M22 W2-Core Tarifempfehlung — Engine", () => {
     expect(paketSep.text).not.toMatch(/undefined/);
 
     /* 3. Äußeres kontaktEmpfohlen (priority / dediziert / intel_enterprise) hält Rabatt-/Jahresfelder konsistent */
-    for (const extra of [{ supportStufe: "priority" }, { addons: ["dediziert"] }, { kiStufe: "intel_enterprise" }]) {
+    for (const extra of [{ supportStufe: "priority" }, { addons: ["dediziert"] }, { kiStufe: "intel_enterprise", preisversion: PREISVERSION_2027 }]) {
       const r = tarifEmpfehlen({ mitarbeiter: 30, standorte: 1, planer: 1, zahlweise: "jahr", ...extra });
       expect(r.empfehlung.kontaktEmpfohlen).toBe(true);
       expect(r.empfehlung.rabattArt).toBeNull();
@@ -463,7 +463,7 @@ describe("M22 W2-Core TarifempfehlungKarte — SSR & Crystal 1.5", () => {
         mitarbeiter: 45,
         standorte: 2,
         planer: 2,
-        kiStufe: "assist",
+        kiStufe: "intelligence",
         einrichtung: "basis",
         zahlweise: "jahr",
         istPilot: false,

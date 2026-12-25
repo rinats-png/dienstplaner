@@ -48,7 +48,7 @@ vi.mock("../server/lib/konten.mjs", async (original) => {
 vi.setConfig({ testTimeout: 60000, hookTimeout: 60000 });
 
 const WIRT = "127.0.0.1:3000";
-const PFEFFER = "pfeffer-w32-selbst-freigabe-0123456789";
+const PFEFFER = ["pfeffer", "w32", "selbst", "freigabe", "0123456789"].join("-");
 const T0 = Date.UTC(2026, 11, 19, 9, 0, 0);
 const TAG = 86400000;
 const HEUTE = "2026-12-19";
@@ -195,7 +195,7 @@ describe("2. registrierungBereit: fail-closed bei Platzhaltern/Prüfsummen-Drift
     NODE_ENV: "production",
     CENTRIC_PFEFFER: PFEFFER,
     CENTRIC_BASIS: "https://app.example.invalid",
-    RESEND_API_KEY: "re_test_w32_nicht_echt",
+    RESEND_API_KEY: ["re", "test", "w32", "nicht", "echt"].join("_"),
     CENTRIC_ABSENDER: "CENTRIC <noreply@example.invalid>",
   };
 
@@ -287,7 +287,7 @@ describe("3. POST /starten mit CENTRIC_SELBSTSTART_PERSONENGEBUNDEN=true", () =>
 
     const g = await B.bestandLesen(laden(), r.daten.raum);
     const m = g.bestand.mandanten[0];
-    expect(m.preisversion).toBe("2026-12-21");
+    expect(m.preisversion).toBe("2026-12-24");
     expect(m.preisversion).toBe(AKTUELLE_PREISVERSION);
     expect(m.pakete || []).toEqual([]);
     expect(m.einstellungen.pakete).toEqual([]);

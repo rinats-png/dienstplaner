@@ -257,7 +257,8 @@ export async function ersteinrichtungFuerKonto(store, { code, accountId, jetzt =
   let gelesen;
   try { gelesen = await bestandLesenStreng(store, eintrag.bestand); } catch { return { ok: false, grund: "lesen" }; }
   const betrieb = gelesen?.bestand?.mandanten?.find((x) => x && x.id === eintrag.mandantId);
-  if (!aktivePerson(betrieb, eintrag.person, betriebstag())) return { ok: false, grund: "ungueltig" };
+  const p = aktivePerson(betrieb, eintrag.person, betriebstag());
+  if (!p || p.rolle !== eintrag.rolle) return { ok: false, grund: "ungueltig" };
   return { ok: true, schluessel, eintrag };
 }
 

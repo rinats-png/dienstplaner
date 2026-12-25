@@ -52,7 +52,9 @@ export function buchungFehler(m, p, b, heute) {
   if (b.art === "auszahlung" && b.stunden > 0) return "Eine Auszahlung mindert das Konto (negative Stunden).";
   if (typeof b.grund !== "string" || !b.grund.trim() || b.grund.trim().length > BUCHUNG_GRUND_MAX)
     return `Bitte einen Grund angeben (höchstens ${BUCHUNG_GRUND_MAX} Zeichen).`;
+  if (!objekt(p)) return "Die Person fehlt oder ist ungültig.";
   if (!istKalendertag(b.datum)) return "Der Tag der Buchung ist kein gültiger Kalendertag.";
+  if (!istKalendertag(heute)) return "Das Bezugsdatum ist kein gültiger Kalendertag.";
   if (b.datum > heute) return "Eine Buchung kann nicht in der Zukunft liegen.";
   if (p.anonym === true) return "Für eine anonymisierte Person wird nicht gebucht.";
   const ab = kontoAb(m, b.datum.slice(0, 4));

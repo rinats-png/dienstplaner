@@ -48,6 +48,7 @@
    ========================================================================== */
 
 import { luecken, lueckeUeber } from "./beschaeftigung.mjs";
+import { betriebstag } from "./betriebszeit.mjs";
 const TAG_DATUM = /^(\d{4})-(\d{2})-(\d{2})$/;
 function gueltigesDatum(s) {
   const t = typeof s === "string" ? TAG_DATUM.exec(s) : null;
@@ -79,7 +80,15 @@ const ms = (d) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Num
 const iso = (t) => new Date(t).toISOString().slice(0, 10);
 const tagDiff = (a, b) => Math.round((ms(b) - ms(a)) / 86400000);
 const plusTage = (d, n) => iso(ms(d) + n * 86400000);
-const tagVon = (zeit) => (typeof zeit === "string" && istTag(zeit.slice(0, 10)) ? zeit.slice(0, 10) : null);
+export const tagVon = (zeit) => {
+  if (typeof zeit !== "string" || !istTag(zeit.slice(0, 10))) return null;
+  if (zeit.length === 10) return zeit;
+  if (zeit[10] === "T") {
+    const t = Date.parse(zeit);
+    if (Number.isFinite(t)) return betriebstag(new Date(t));
+  }
+  return zeit.slice(0, 10);
+};
 /** Letzter Tag des Monats, der k Monate nach dem Dezember des Jahres j liegt (k = 0: 31.12.j, 3: 31.03.j+1). */
 export const monatsende = (j, k) => iso(Date.UTC(j, 12 + k, 0));
 export const de = (d) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
@@ -559,7 +568,7 @@ export function urlaubsfristenRechnen({ einstellung, stichtag, bisJahr, anspruec
           const vorBeginn = ganzesJahr ? null : (() => {   // erfüllter Hinweis vor Beginn der AU, gleich zu welcher Frist
             for (const h of hinweise) {
               const e = posten(h.posten).find((x) => x.jahr === p.jahr && (x.art === p.art || !x.art));
-              if (e && tagVon(h.am) < beginn) { const m = mitwirkung(p, e.fristEnde, rest, plusTage(beginn, -1)); if (m.erfuellt) return m; }
+              if (e && tagVon(h.am) && tagVon(h.am) < beginn) { const m = mitwirkung(p, e.fristEnde, rest, plusTage(beginn, -1)); if (m.erfuellt) return m; }
             }
             return null;
           })();
@@ -659,12 +668,13 @@ export function hinweisEntwurf(faellig, stichtag) {
 export function verfallPruefen(ergebnis, { jahr, art, fristEnde, tage }, stichtag) {
   const p = (ergebnis && ergebnis.posten || []).find((x) => x.jahr === jahr && x.art === art);
   if (!p) return "Diesen Posten gibt es nicht.";
+  if (!istTag(stichtag) || !istTag(fristEnde)) return "Datum der Frist oder des Stichtags ist ungültig.";
   if (!(fristEnde < stichtag)) return "Die Frist ist noch nicht abgelaufen.";
   if (p.pruefen.length || ergebnis.pruefen.length) return "Es sind Punkte zur Prüfung offen; der Anspruch bleibt erhalten.";
   const r = p.verfallReif.find((x) => x.frist === fristEnde);
   if (!r) return "Die Voraussetzungen für einen Verfall zu diesem Fristende sind nicht nachgewiesen.";
   if (r.regel === "arbeitsunfaehigkeit") return "Bei langandauernder Arbeitsunfähigkeit stellt CENTRIC keinen Verfall fest.";
-  if (!(tage > 0 && tage <= r.tage + 1e-9)) return `Höchstens ${tageText(r.tage)}.`;
+  if (!(Number.isFinite(tage) && tage > 0 && tage <= r.tage + 1e-9)) return `Höchstens ${tageText(r.tage)}.`;
   return null;
 }
 

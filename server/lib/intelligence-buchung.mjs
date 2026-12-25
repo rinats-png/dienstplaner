@@ -87,8 +87,9 @@ export function intelligenceImMonat(versionId, m, monat) {
       if (!kat) continue;
       nachbuchungEinheiten += e.anzahl * kat.einheiten;
       nachbuchungen.push({ id: kat.id, menge: e.anzahl });
-      if (typeof kat.apiBudgetErhoehung === "number" && Number.isFinite(kat.apiBudgetErhoehung) && kat.apiBudgetErhoehung > 0) {
-        nachbuchungBudget += e.anzahl * kat.apiBudgetErhoehung;
+      const katBudget = typeof kat.apiBudgetErhoehung === "number" ? kat.apiBudgetErhoehung : kat.apiBudget;
+      if (typeof katBudget === "number" && Number.isFinite(katBudget) && katBudget > 0) {
+        nachbuchungBudget += e.anzahl * katBudget;
       } else {
         nachbuchungBudgetFehlt = true;
       }

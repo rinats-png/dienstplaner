@@ -23,7 +23,8 @@
    Rein: keine Ablage, kein Netz.
    ========================================================================== */
 import { randomBytes } from "node:crypto";
-import { KONTEN_FELD, EINSTELLUNG_FELD, EREIGNIS_FORMEN, STORNIERBAR, einstellungFehler, einstellungVon, wirksameEreignisse, TILGUNG_STANDARD, verfallPruefen } from "./urlaubsfristen.mjs";
+import { KONTEN_FELD, EINSTELLUNG_FELD, EREIGNIS_FORMEN, STORNIERBAR, einstellungFehler, einstellungVon, wirksameEreignisse, TILGUNG_STANDARD, verfallPruefen, tagVon } from "./urlaubsfristen.mjs";
+import { inLuecke } from "./beschaeftigung.mjs";
 import { servermitteilung } from "./mitteilungen.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss-stand.mjs";
 import { resturlaubModus } from "./resturlaub-hinweise.mjs";
@@ -156,7 +157,8 @@ export function urlaubskontoAktion(m, rumpf, wer, darf, { jetzt, heute, fristen,
     return { mandant: { ...m, einstellungen: { ...(istObjekt(m.einstellungen) ? m.einstellungen : {}), [EINSTELLUNG_FELD]: neu } }, ereignisse: [] };
   }
 
-  if (!istObjekt(m.einstellungen) || !istObjekt(m.einstellungen[EINSTELLUNG_FELD])) return absage(409, "Der Betrieb führt noch keine Urlaubsfristen.");
+  const wirksamEinstellung = einstellungVon(m);
+  if (!wirksamEinstellung) return absage(409, "Der Betrieb führt noch keine Urlaubsfristen.");
   const personen = (Array.isArray(m.personen) ? m.personen : []).filter((p) => istObjekt(p) && p.anonym !== true);
 
   if (aktion === "jahreswechsel") {
@@ -167,7 +169,7 @@ export function urlaubskontoAktion(m, rumpf, wer, darf, { jetzt, heute, fristen,
     const neu = { ...konten };
     const angelegt = [];
     for (const p of personen) {
-      const k = istObjekt(konten[p.id]) ? konten[p.id] : { ereignisse: [] };
+      const k = Object.prototype.hasOwnProperty.call(konten, p.id) && istObjekt(konten[p.id]) ? konten[p.id] : { ereignisse: [] };
       const liste = Array.isArray(k.ereignisse) ? k.ereignisse : [];
       if (wirksameEreignisse(liste).some((e) => e.typ === "jahresstand" && e.jahr === jahr)) continue;   // höchstens einmal
       const r = fristen(m, p, `${jahr}-12-31`);
@@ -212,7 +214,7 @@ export function urlaubskontoAktion(m, rumpf, wer, darf, { jetzt, heute, fristen,
     if (nein) return absage(409, `${nein} Der Anspruch bleibt erhalten.`);
   }
 
-  const k = istObjekt(konten[person.id]) ? konten[person.id] : { ereignisse: [] };
+  const k = Object.prototype.hasOwnProperty.call(konten, person.id) && istObjekt(konten[person.id]) ? konten[person.id] : { ereignisse: [] };
   const liste = Array.isArray(k.ereignisse) ? k.ereignisse : [];
   const wirksam = wirksameEreignisse(liste);
 
@@ -222,15 +224,17 @@ export function urlaubskontoAktion(m, rumpf, wer, darf, { jetzt, heute, fristen,
     if (ev.weg === "app") { ev.datum = heute; delete ev.nachweis; }
     else {
       if (!ev.datum) ev.datum = heute;
-      if (ev.datum > heute || ev.datum < String(h.am).slice(0, 10)) return absage(422, "Das Datum liegt vor dem Hinweis oder in der Zukunft.");
+      const hTag = tagVon(h.am);
+      if (!hTag || ev.datum > heute || ev.datum < hTag) return absage(422, "Das Datum liegt vor dem Hinweis oder in der Zukunft.");
     }
     if (ev.weg === "app" && wirksam.some((x) => x.typ === "kenntnisnahme" && x.weg === "app" && String(x.hinweisId) === String(h.id)))
       return { mandant: m, ereignisse: [] };   // schon bestätigt: nichts doppelt
   }
   if (typ === "halbtag") {
-    if (!einstellungVon(m)?.halbeTage) return absage(409, "Halbe Urlaubstage sind für diesen Betrieb nicht eingeschaltet.");
-    if ((person.eintritt && ev.datum < person.eintritt) || (person.austritt && ev.datum > person.austritt)) return absage(422, "Das Datum liegt außerhalb der Beschäftigung.");
-    if (ev.datum < `${einstellungVon(m).ab}-01-01` || Number(ev.datum.slice(0, 4)) > Number(heute.slice(0, 4)) + 1) return absage(422, "Datum ab dem ersten Fristenjahr bis Ende des Folgejahres.");
+    if (!wirksamEinstellung.halbeTage) return absage(409, "Halbe Urlaubstage sind für diesen Betrieb nicht eingeschaltet.");
+    if ((person.eintritt && ev.datum < person.eintritt) || (person.austritt && ev.datum > person.austritt) || inLuecke(person, ev.datum))
+      return absage(422, "Das Datum liegt außerhalb der Beschäftigung.");
+    if (ev.datum < `${wirksamEinstellung.ab}-01-01` || Number(ev.datum.slice(0, 4)) > Number(heute.slice(0, 4)) + 1) return absage(422, "Datum ab dem ersten Fristenjahr bis Ende des Folgejahres.");
     if (monatAbgeschlossen(m, ev.datum)) return absage(409, `Der Monat ${ev.datum.slice(0, 7)} ist abgeschlossen. Ein halber Urlaubstag lässt sich dort nicht mehr eintragen.`);
     if (typeof fristen !== "function" || typeof arbeitstag !== "function") return absage(500, "Rechnung fehlt.");
     /* Nur an einem Tag, an dem sonst gearbeitet würde; nicht bestimmbar: Hinweis statt Abzug. */

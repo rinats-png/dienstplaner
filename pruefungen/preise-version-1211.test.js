@@ -12,7 +12,7 @@ import fc from "fast-check";
 import { stufenFuer } from "../src/stufen.js";
 import { IN_VORBEREITUNG } from "../server/lib/leistungen.mjs";
 import {
-  PREISVERSIONEN, AKTUELLE_PREISVERSION, ALTE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1211, PREISVERSION_1219, PREISVERSION_2027, preisversion, preisversionFuer, preisRechnen,
+  PREISVERSIONEN, AKTUELLE_PREISVERSION, ALTE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1211, PREISVERSION_1219, PREISVERSION_2027, PREISVERSION_BE02, preisversion, preisversionFuer, preisRechnen,
   rabattfaehig, tarifHatFunktion, funktionenDerVersion, versionWechseln, websitePreise, buchungPreisversionPruefen, PREISVERSION_CODE,
 } from "../server/lib/preise.mjs";
 
@@ -25,7 +25,7 @@ const PILOT = { seit: "2027-01-15", nummer: 4 };
 describe("Preisversion 2026-12-11: Inhalt", () => {
   it("ist als historische Version unverändert; Grundpreise, Planer, Standorte, Staffel, Pakete, Intelligence, Einrichtung wie 2026-12-03", () => {
     expect(PREISVERSION_1211).toBe("2026-12-11");
-    expect(AKTUELLE_PREISVERSION).toBe("2026-12-21");
+    expect(AKTUELLE_PREISVERSION).toBe("2026-12-24");
     const alt = preisversion(PREISVERSION_1203);
     for (const k of ["tarife", "pakete", "paketEnthaelt", "zusatzPlaner", "standortStaffel", "individuellAb", "intelligence", "einrichtung", "testbetrieb"])
       expect(V[k], k).toEqual(alt[k]);
@@ -46,7 +46,7 @@ describe("Preisversion 2026-12-11: Inhalt", () => {
   it("versioniert und eingefroren", () => {
     expect(Object.isFrozen(V)).toBe(true);
     expect(Object.isFrozen(V.rabatte.pilot)).toBe(true);
-    expect(Object.keys(PREISVERSIONEN)).toEqual([ALTE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1211, PREISVERSION_1219, PREISVERSION_2027]);
+    expect(Object.keys(PREISVERSIONEN)).toEqual([ALTE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1211, PREISVERSION_1219, PREISVERSION_2027, PREISVERSION_BE02]);
   });
 });
 

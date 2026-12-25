@@ -40,6 +40,8 @@ export const DIENSTZEIT_GRUND = Object.freeze({
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const UHR = /^([01]\d|2[0-3]):[0-5]\d$/;
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const idSchluessel = (id) => (typeof id === "string" ? (id.trim().length >= 1 ? id : null) : typeof id === "number" && Number.isFinite(id) ? String(id) : null);
 export const echterTag = (s) => { if (typeof s !== "string" || !TAG.test(s)) return false; const t = new Date(`${s}T12:00:00Z`); return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s; };
 const folgetag = (t) => new Date(Date.parse(`${t}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
 
@@ -55,17 +57,21 @@ export const kontext = () => ({ index: null, tage: new Map(), stand: new Map(), 
 function personIndex(m, ctx) {
   if (!ctx.index) {
     ctx.index = new Map();
-    for (const x of Array.isArray(m && m.personen) ? m.personen : [])
-      if (istObjekt(x) && x.id !== undefined && x.id !== null && !ctx.index.has(String(x.id))) ctx.index.set(String(x.id), x);
+    for (const x of Array.isArray(m && m.personen) ? m.personen : []) {
+      if (!istObjekt(x)) continue;
+      const pid = idSchluessel(x.id);
+      if (pid !== null && !ctx.index.has(pid)) ctx.index.set(pid, x);
+    }
   }
   return ctx.index;
 }
 
 /** Posten-Kennungen eines Objekts (null, wenn das Objekt im Betrieb unbekannt ist). */
 function objektPostenIds(m, objektId, ctx) {
+  if (idSchluessel(objektId) === null) return null;
   if (ctx.objekte.has(objektId)) return ctx.objekte.get(objektId);
   const o = (Array.isArray(m.objekte) ? m.objekte : []).find((x) => istObjekt(x) && x.id === objektId);
-  const ids = o ? new Set((Array.isArray(o.posten) ? o.posten : []).filter(istObjekt).map((p) => p.id)) : null;
+  const ids = o ? new Set((Array.isArray(o.posten) ? o.posten : []).filter((p) => istObjekt(p) && idSchluessel(p.id) !== null).map((p) => p.id)) : null;
   ctx.objekte.set(objektId, ids);
   return ids;
 }
@@ -111,16 +117,20 @@ function einteilungAm(m, datum, ctx, dienstId, postenIds = null) {
  */
 export function bestaetigteDienstzeit(m, personId, datum, ctx) {
   const nein = (grund) => ({ dienstzeit: null, grund });
+  if (!istObjekt(m)) return nein(DIENSTZEIT_GRUND.KEIN_ZUGRIFF);
   if (!echterTag(datum)) return nein(DIENSTZEIT_GRUND.TAG_UNGUELTIG);
-  const p = ctx ? personIndex(m, ctx).get(String(personId)) : (Array.isArray(m && m.personen) ? m.personen : [])
-    .find((x) => istObjekt(x) && x.id !== undefined && x.id !== null && personId !== undefined && personId !== null && String(x.id) === String(personId));
+  const pid = idSchluessel(personId);
+  if (pid === null) return nein(DIENSTZEIT_GRUND.PERSON_UNBEKANNT);
+  const p = ctx ? personIndex(m, ctx).get(pid) : (Array.isArray(m.personen) ? m.personen : [])
+    .find((x) => istObjekt(x) && idSchluessel(x.id) === pid);
   if (!p) return nein(DIENSTZEIT_GRUND.PERSON_UNBEKANNT);
   if (!istVerfuegbar(m, p, datum)) return nein(DIENSTZEIT_GRUND.IST_NICHT_VERFUEGBAR);
-  const e = istObjekt(m.erfassung) ? m.erfassung[`${p.id}|${datum}`] : null;
+  const ek = `${p.id}|${datum}`;
+  const e = istObjekt(m.erfassung) && hat(m.erfassung, ek) ? m.erfassung[ek] : null;
   if (!istObjekt(e)) return nein(DIENSTZEIT_GRUND.KEINE_ERFASSUNG);
   if (e.bestaetigt !== true) return nein(DIENSTZEIT_GRUND.NICHT_BESTAETIGT);
   /* Kein Rückfall auf die Dienstart (anders als istZeitFuer): ohne erfassten Beginn und Ende keine Dienstzeit. */
-  if (!UHR.test(String(e.start)) || !UHR.test(String(e.ende))) return nein(DIENSTZEIT_GRUND.ZEITEN_UNVOLLSTAENDIG);
+  if (typeof e.start !== "string" || typeof e.ende !== "string" || !UHR.test(e.start) || !UHR.test(e.ende)) return nein(DIENSTZEIT_GRUND.ZEITEN_UNVOLLSTAENDIG);
   const z = zweiterAbschnittLage({ start: e.start, ende: e.ende, zweiterAbschnitt: e.zweiterAbschnitt });
   if (!z) {
     const endeTag = e.ende <= e.start ? folgetag(datum) : datum;
@@ -151,8 +161,9 @@ export function dienstzeitImBetrieb(m, datum, dienstId, ctx = kontext(), objektI
   const nein = (grund) => ({ personen: null, grund });
   if (!istObjekt(m)) return nein(DIENSTZEIT_GRUND.KEIN_ZUGRIFF);
   if (!echterTag(datum)) return nein(DIENSTZEIT_GRUND.TAG_UNGUELTIG);
+  if (idSchluessel(dienstId) === null) return nein(DIENSTZEIT_GRUND.DIENST_UNBEKANNT);
   const da = (Array.isArray(m.dienstarten) ? m.dienstarten : []).find((d) => istObjekt(d) && d.id === dienstId);
-  if (!da || !UHR.test(String(da.start)) || !UHR.test(String(da.ende))) return nein(DIENSTZEIT_GRUND.DIENST_UNBEKANNT);
+  if (!da || typeof da.start !== "string" || typeof da.ende !== "string" || !UHR.test(da.start) || !UHR.test(da.ende)) return nein(DIENSTZEIT_GRUND.DIENST_UNBEKANNT);
   let postenIds = null;
   if (objektId !== undefined && objektId !== null) {
     postenIds = objektPostenIds(m, objektId, ctx);

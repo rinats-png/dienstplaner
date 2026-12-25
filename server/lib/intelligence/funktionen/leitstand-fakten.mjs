@@ -9,6 +9,7 @@
 import { fruehwarnungen, abschlussPruefliste, wochenbriefing } from "../../leitstand-hinweise.mjs";
 import { mitTagesdatum } from "../../engine/zeit.mjs";
 import { addDays } from "../../regelwerk.mjs";
+import { ausgabeZahlenInMenge } from "./personalansatz-fakten.mjs";
 
 const LEITSTAND_GEMINI_TEXT_MAX = 4000;
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
@@ -22,12 +23,26 @@ const RECHNEN = Object.freeze({
   F12: (m, heute, ym) => abschlussPruefliste(m, ym),
 });
 
-/** Zahl je Ereignisart (F12: betroffene Personen bzw. Vorgänge); nicht berechenbar → leer. */
-function zahlen(funktion, m, heute, ym) {
-  const r = /** @type {any} */ (mitTagesdatum(heute, () => RECHNEN[funktion](m, heute, ym)));
+/** Aggregiert Ereignisarten aus einem erfolgreichen Leitstand-Ergebnis. */
+function zaehlenAusErgebnis(funktion, eintraege) {
   const je = new Map();
-  if (r.ok) for (const p of r.ereignisse || r.punkte) je.set(p.art, (je.get(p.art) || 0) + (funktion === "F12" ? p.anzahl : 1));
+  for (const p of eintraege) je.set(p.art, (je.get(p.art) || 0) + (funktion === "F12" ? p.anzahl : 1));
   return je;
+}
+
+/**
+ * Rechnet unpersönliche Leitstand-Kennzahlen geprüft: gibt `null` bei Rechenfehler oder ungültiger Eingabe zurück
+ * (fail closed für P-10-Gegenrechnung, unterscheidet Fehler von „0 Ereignisse“).
+ * @param {string} funktion @param {any} sicht @param {string} heute @param {string} ym
+ * @returns {Array<{ feld: string, ref: string, wert: number }> | null}
+ */
+export function leitstandKennzahlenGeprueft(funktion, sicht, heute, ym) {
+  if (!Object.hasOwn(RECHNEN, funktion) || !istIsoDatum(heute)) return null;
+  const r = /** @type {any} */ (mitTagesdatum(heute, () => RECHNEN[funktion](sicht, heute, ym)));
+  if (!r || r.ok !== true) return null;
+  const eintraege = r.ereignisse || r.punkte;
+  if (!Array.isArray(eintraege)) return null;
+  return [...zaehlenAusErgebnis(funktion, eintraege)].map(([art, wert]) => ({ feld: "kennzahl.wert", ref: art, wert }));
 }
 
 /**
@@ -35,8 +50,10 @@ function zahlen(funktion, m, heute, ym) {
  * @param {() => string} heute JJJJ-MM-TT
  */
 export const leitstandFaktenquelle = (heute) => ({ funktion, sicht, zeitraum }) => {
-  if (!Object.hasOwn(RECHNEN, funktion) || !zeitraum) return [];
-  return [...zahlen(funktion, sicht, heute(), zeitraum.von.slice(0, 7))].map(([art, wert]) => ({ feld: "kennzahl.wert", ref: art, wert }));
+  if (!Object.hasOwn(RECHNEN, funktion) || !zeitraum || typeof zeitraum !== "object" || !istIsoDatum(zeitraum.von)) return [];
+  if (zeitraum.bis !== undefined && (!istIsoDatum(zeitraum.bis) || zeitraum.bis < zeitraum.von)) return [];
+  const tag = typeof heute === "function" ? heute() : heute;
+  return leitstandKennzahlenGeprueft(funktion, sicht, tag, zeitraum.von.slice(0, 7)) || [];
 };
 
 /**
@@ -51,7 +68,7 @@ export function leitstandStapel(sicht, heute, funktionen) {
     F11: { von: heute, bis: addDays(heute, 21) },
     F12: { von: `${ym}-01`, bis: addDays(`${addDays(`${ym}-01`, 32).slice(0, 7)}-01`, -1) },
   };
-  return funktionen.filter((f) => Object.hasOwn(RECHNEN, f) && zahlen(f, sicht, heute, ym).size > 0)
+  return funktionen.filter((f) => Object.hasOwn(RECHNEN, f) && (leitstandKennzahlenGeprueft(f, sicht, heute, ym) || []).length > 0)
     .map((funktion) => ({ funktion, eingabe: { zeitraum: zeitraum[funktion] } }));
 }
 
@@ -96,6 +113,10 @@ export async function leitstandMitDispatcher(o) {
     const text = e.status === "fertig" && e.ergebnis && typeof e.ergebnis.text === "string" ? e.ergebnis.text.trim() : "";
     const k = e.kennzeichnung;
     if (!text || [...text].length > LEITSTAND_GEMINI_TEXT_MAX || !k || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) {
+      return { ...basis, zusammenfassung: null };
+    }
+    const jeRef = zaehlenAusErgebnis(o.funktion, eintraege);
+    if (!ausgabeZahlenInMenge({ text }, new Set(jeRef.values()), { jeRef })) {
       return { ...basis, zusammenfassung: null };
     }
     return {

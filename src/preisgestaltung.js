@@ -39,9 +39,17 @@
    mitverarbeitet, damit das Feld hält, was es zeigt.
    ========================================================================== */
 
+import { PREISVERSIONEN, PREISVERSION_BE02 } from "../server/lib/preise.mjs";
+
 /** Voreinstellung: nichts Besonderes vereinbart. */
 export { jahresVorauszahlungBerechnen, tarifWechselVorschau, automatischeHochstufungZumFolgemonat,
-  rueckgangUnterGrenze, TODO_BETREIBERAUFTRAG_2026_12_19 } from "../server/lib/preise.mjs";
+  rueckgangUnterGrenze, TODO_BETREIBERAUFTRAG_2026_12_19,
+  AKTUELLE_PREISVERSION, PREISVERSION_2027, PREISVERSION_BE02 } from "../server/lib/preise.mjs";
+
+/** Verbindliche BE-02 Intelligence-Tarife (2026-12-24), direkt aus server/lib/preise.mjs gespiegelt. */
+export const BE02_INTELLIGENCE_STUFEN = PREISVERSIONEN[PREISVERSION_BE02].intelligence;
+/** Verbindliches BE-02 Zusatzpaket (zusatz_500: 15 € / 500 Credits / 4 € zusätzliches API-Budget). */
+export const BE02_CREDIT_ZUSATZPAKET = PREISVERSIONEN[PREISVERSION_BE02].creditZusatzpaket;
 
 export const LEER = {
   sonderpreis: null,      // { betrag, bezeichnung }

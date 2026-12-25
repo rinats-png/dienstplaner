@@ -79,15 +79,15 @@ const bauprobe = MODUS === "lauf" ? it
 const Z5_TEXT_SHA = {
   "impressum.html": "c0d3e079dfe009fc7edcf60fd747f527df9a42baa9501e839ec4ef07d0b3f7cf",
   "datenschutz.html": "81acf4e418abaf0edd183fdb3a35a1312c75a911a327761219509fa959a12f0f",
-  "agb.html": "9fe65d87855e57ad53655e4a98b0568e1032339ba8fd1b2f4e49b7228cf5a5d6",
+  "agb.html": "32b54f5638d44448fe4117dacf2b379b64fdda24ac7e91b73cd6aaf7d880f9cb",
   "barrierefreiheit.html": "9f241ae7dfa673067ae4ba49b46ccbf04d579549136a26b9ad7c1c918c788ae6",
   "kontakt.html": "2be1e51c17d5f7c196cd87fe820b1396746ee2a2f74f9f987ca0683a507ef65d",
   "sicherheit.html": "82f5ec7c99ad64f095a51d841dc3fb092b73c280367b580510ad1af47f733feb",
   "wissen.html": "ff4228fca0dbcf467865b6c50e6ae93246fcabd5cb5e3ab91918cfec5faddab6",
-  "preise.html": "903ca0650647eb9979ec0602d5710fdfaf6b421879c4817d6207763435e7f770",
+  "preise.html": "9789a0c0a9848113ae7fd255ce80247da9e02c6d57ae1876bad971a64fae403e",
   /* NEU-3A/§6 (Bundle-Y, 2026-12-24): alle 8 aktiven Pakete auf Z5 „buchbar“ (13 zurückgestellte Z1-Pakete unverändert). */
   "branchen.html": "a7d5df287cb874afc5f7089fec17aef7595bea661560a34f0dd673b91e568270",
-  "faq.html": "e0c1274ce7667693cfb91be73cacbbdafea449042d238c4a1928c7b0fe36b830",
+  "faq.html": "ac99120cfd1643b389edd6c815266cc929ba43c6ccbde533bccadcd45528aad7",
   "404.html": "04cd37e5ad0799678c55ad2df3ed89669ee613fdd54f291e46c925246d97bdd5",
 };
 const RECHNER = {
@@ -116,7 +116,7 @@ const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrier
 const RECHTS_TEXT_SHA_OHNE_BANNER = {
   "impressum.html": "e764f3450a6cdbca618acee29455ccc77462df89a5da0543139e9c4a03ff9294",
   "datenschutz.html": "a8fa34a80cd2da4b0af97599620f118ccc04c9118536adb2be79ad1c68e719d4",
-  "agb.html": "6e95052101b85ce36e32bd6c745d4bf3541c4452d9b09c0ae362dcf1fc754338",
+  "agb.html": "e3f1bd45e842e130cb1f62e3f5cfe459c3f14a762ad9231c07b7b1854f9c96c3",
   "barrierefreiheit.html": "5184dd54bfd1f35ba5c00a1ffec8c9d9f1926d71d33ab038cdb6b1ed5f570043",
 };
 const ohneHinweisBand = (html) => html.replace(/<aside\b[^>]*class="hinweis-band"[^>]*>[\s\S]*?<\/aside>/gi, "");

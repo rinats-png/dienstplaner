@@ -74,6 +74,7 @@ import {
   ruecklastschriftZuZahlungsstatus,
 } from "../server/lib/zahlungsadapter.mjs";
 import {
+  AKTUELLE_PREISVERSION,
   PREISVERSION_2027,
   preisRechnen,
   tarifPutPruefen,
@@ -1266,7 +1267,7 @@ describe("Fachabnahme #12 — Vertrags-/Tarifzuordnung & Durchsetzung", () => {
     expect(putSperre.code).toBe(TARIFWECHSEL_CODE.EIGENER_WEG);
 
     const wechsel = tarifWechseln(
-      { id: "m1", tarif: "basis", preisversion: PREISVERSION_2027 },
+      { id: "m1", tarif: "basis", preisversion: AKTUELLE_PREISVERSION },
       { zu: "pro", zustimmung: "Kundenfreigabe schriftlich" },
       { heute: HEUTE_ISO, von: "betreiber-1" },
     );

@@ -115,7 +115,7 @@ describe("S24-13: Preisgestaltung, 2026-12-19-Parität & 15+1 / >=16-Regel", () 
   const v1219 = preisversion(PREISVERSION_1219);
 
   it("TODO_BETREIBERAUFTRAG_2026_12_19 in src/preisgestaltung.js entspricht 2026-12-19 ohne offene Platzhalter", () => {
-    expect(AKTUELLE_PREISVERSION).toBe("2026-12-21");
+    expect(AKTUELLE_PREISVERSION).toBe("2026-12-24");
     expect(TODO_BETREIBERAUFTRAG_2026_12_19).toEqual({
       proNeupreisNetto: 199,
       proMaxMitarbeiter: 200,
@@ -132,8 +132,8 @@ describe("S24-13: Preisgestaltung, 2026-12-19-Parität & 15+1 / >=16-Regel", () 
   });
 
   it("website/preise.json & tarife-vorschau.json sind paritätisch mit server/lib/preise.mjs und src/stufen.js", () => {
-    expect(preiseJson.version).toBe("2026-12-21");
-    expect(preiseJson.gueltigAb).toBe("2026-12-21");
+    expect(preiseJson.version).toBe("2026-12-24");
+    expect(preiseJson.gueltigAb).toBe("2026-12-24");
     expect(preiseJson.tarife.alsPreis).toBe(false);
     expect(preiseJson.tarife.stufe).toBe("technisch verfügbar");
     expect(preiseJson.tarife.liste.map((t) => [t.id, t.grund])).toEqual([
@@ -156,7 +156,7 @@ describe("S24-13: Preisgestaltung, 2026-12-19-Parität & 15+1 / >=16-Regel", () 
       ["enterprise", 379],
     ]);
 
-    expect(vorschauJson.preisversion).toBe("2026-12-21");
+    expect(vorschauJson.preisversion).toBe("2026-12-24");
     expect(vorschauJson.buchungAktiv).toBe(false);
     expect(vorschauJson.tarife.map((t) => [t.id, t.grund])).toEqual([
       ["basis", 89],
@@ -232,12 +232,12 @@ describe("S24-13: website/dist/{agb,faq,barrierefreiheit,impressum}.html Konsist
         }
       }
 
-      for (const s of ["2026-12-21", "501 aktiven Beschäftigten", "29 €", "49 €", "39 €", "1.299 €", "Kostenpflichtige Online-Buchung ist derzeit deaktiviert"]) {
+      for (const s of ["2026-12-24", "501 aktiven Beschäftigten", "29 €", "49 €", "39 €", "1.299 €", "Kostenpflichtige Online-Buchung ist derzeit deaktiviert"]) {
         expect(seiten["agb.html"], `agb.html enthält ${s}`).toContain(s);
       }
       expect(seiten["agb.html"]).toContain("Der erste aktive, planungsberechtigte Betriebsleiter ist zusätzlich inklusive");
 
-      for (const s of ["2026-12-21", "89 €", "249 €", "599 €", "999 €", "1.299 €", "49 €", "99 €", "199 €", "10 %", "501 aktiven Mitarbeitenden", "Kostenpflichtige Online-Buchung ist derzeit deaktiviert"]) {
+      for (const s of ["2026-12-24", "89 €", "249 €", "599 €", "999 €", "1.299 €", "49 €", "99 €", "199 €", "10 %", "501 aktiven Mitarbeitenden", "Kostenpflichtige Online-Buchung ist derzeit deaktiviert"]) {
         expect(seiten["faq.html"], `faq.html enthält ${s}`).toContain(s);
       }
 

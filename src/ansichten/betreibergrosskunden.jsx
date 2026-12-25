@@ -1080,13 +1080,21 @@ function AngeboteTab({
                   }
                 >
                   <option value="">Kein Intelligence-Tarif</option>
-                  {pv.intelligence.map((i) => (
-                    <option key={i.id} value={i.id}>{i.name} ({eur(i.preis)} · {zahl(i.credits)} Credits)</option>
-                  ))}
+                  {(Array.isArray(pv.intelligence) ? pv.intelligence : []).map((i) => {
+                    const menge = typeof i.credits === "number"
+                      ? i.credits
+                      : (typeof i.einheiten === "number" ? i.einheiten : null);
+                    const zusatz = menge !== null ? `${zahl(menge)} Credits` : "auf Anfrage";
+                    return (
+                      <option key={i.id} value={i.id}>
+                        {i.name} ({i.abPreis ? "ab " : ""}{eur(i.preis)} · {zusatz})
+                      </option>
+                    );
+                  })}
                 </Sel>
               </Field>
-              {konfig.intelligence && (
-                <Field label="Credit-Zusatzpakete">
+              {konfig.intelligence && pv.creditZusatzpaket && (
+                <Field label={`Credit-Zusatzpakete (${zahl(pv.creditZusatzpaket.credits ?? pv.creditZusatzpaket.einheiten)} Cr. · ${eur(pv.creditZusatzpaket.preis)})`}>
                   <Inp
                     type="number"
                     min={0}

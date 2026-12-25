@@ -128,7 +128,7 @@ export function vorabanzeige(a) {
     : (tarifGueltig(a.tarif) ? TARIFE[a.tarif] : (ist2027Tarif ? TARIFE_2027[a.tarif] : null));
   const stufen = Array.isArray(a.warnstufen) && a.warnstufen.length
     ? a.warnstufen
-    : ((a.versionId === "2026-12-21" || (!tarifGueltig(a.tarif) && ist2027Tarif)) ? WARNSTUFEN_2027 : WARNSTUFEN);
+    : ((a.versionId === "2026-12-21" || a.versionId === "2026-12-24" || (!tarifGueltig(a.tarif) && ist2027Tarif)) ? WARNSTUFEN_2027 : WARNSTUFEN);
   const lokal = credits === 0 && kosten === 0;
   if (!tarif) {
     return { credits, rest: 0, restNach: 0, warnstufeNach: lokal ? 0 : 100, bestaetigen, moeglich: lokal, grund: lokal ? null : "kein_tarif" };

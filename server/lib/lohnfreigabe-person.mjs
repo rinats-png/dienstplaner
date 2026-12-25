@@ -53,7 +53,12 @@ let WIDERRUFE = /** @type {Set<string>|null} */ (null);
    Generation vergeben wurde (Feld `buch`); fehlt das Buch, entsteht eine neue — Rechte aus der verlorenen wirken nicht. */
 let GENERATION = /** @type {string|null} */ (null);
 /** @param {Set<string>|null} menge @param {string|null} [generation] */
-export function widerrufeSetzen(menge, generation = null) { WIDERRUFE = menge; GENERATION = menge ? generation : null; }
+export function widerrufeSetzen(menge, generation = null) {
+  if (!(menge instanceof Set) || typeof generation !== "string" || !generation.trim()) {
+    WIDERRUFE = null; GENERATION = null; return;
+  }
+  WIDERRUFE = menge; GENERATION = generation;
+}
 /** Die laufende Generation des Widerrufbuchs (null: nicht geladen oder nicht nutzbar). */
 export const buchGeneration = () => GENERATION;
 /** Prüfwert eines Buch-Eintrags (Kennungen ohne Personenbezug). @param {any[]} teile */
@@ -79,8 +84,9 @@ const STANDARD = "lohnFreigabeStandard";
 /** @param {any} m @param {any} id */
 export const personVon = (m, id) => (Array.isArray(m && m.personen) ? m.personen : []).find((p) => istObjekt(p) && String(p.id) === String(id)) || null;
 
-/** Aktiv: nicht anonymisiert, nicht vor `heute` ausgetreten. @param {any} p @param {string} heute */
-export const personAktiv = (p, heute) => istObjekt(p) && !p.anonym && !(typeof p.austritt === "string" && p.austritt && p.austritt.slice(0, 10) < heute);
+/** Aktiv: nicht anonymisiert, kein Demo-Eintrag, nicht vor `heute` ausgetreten. @param {any} p @param {string} heute */
+export const personAktiv = (p, heute) => istObjekt(p) && !p.anonym && p.demo !== true
+  && !(typeof p.austritt === "string" && p.austritt && p.austritt.slice(0, 10) < heute);
 
 
 /** W59: Zahl der aktiven Leitungen; unter zwei braucht eine Vergabe die Betreiberfreigabe. @param {any} m @param {string} heute */
@@ -89,7 +95,22 @@ export const leitungenAktiv = (m, heute) => (Array.isArray(m && m.personen) ? m.
 /** @param {any} m @param {string} heute */
 export const betreiberFreigabeNoetig = (m, heute) => leitungenAktiv(m, heute) < 2;
 
-const tagPlus = (iso, n) => new Date(Date.parse(String(iso).slice(0, 10) + "T00:00:00Z") + n * TAG_MS).toISOString().slice(0, 10);
+const TAG_ISO = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+/** Echter Kalendertag JJJJ-MM-TT (kein 30.02.). @param {any} t */
+export const tagGueltig = (t) => typeof t === "string" && TAG_ISO.test(t)
+  && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
+/** Gültiger Kalendertag am Anfang einer ISO-Zeitzeichenkette, sonst null (nie RangeError). @param {any} v */
+export const isoTag = (v) => {
+  if (typeof v !== "string" || v.length < 10 || !Number.isFinite(Date.parse(v))) return null;
+  const tag = v.slice(0, 10);
+  return tagGueltig(tag) ? tag : null;
+};
+/** Kalendertag `iso` plus `n` Tage, null bei ungültigem Datum. @param {any} iso @param {number} n */
+export const tagPlus = (iso, n) => {
+  const tag = isoTag(iso);
+  if (!tag || !Number.isFinite(n)) return null;
+  return new Date(Date.parse(`${tag}T00:00:00Z`) + n * TAG_MS).toISOString().slice(0, 10);
+};
 /** Ist das gespeicherte Recht einer Person im Widerrufbuch (oder das Buch nicht nutzbar)? */
 export const imBuch = (m, p) => WIDERRUFE === null || GENERATION === null || !istObjekt(p[FELD]) || p[FELD].buch !== GENERATION
   || WIDERRUFE.has(rechtPruefwert(m, p));
@@ -101,25 +122,29 @@ export const imBuch = (m, p) => WIDERRUFE === null || GENERATION === null || !is
  * @param {any} m @param {any} id @param {string} heute
  */
 export function einzelrechtStand(m, id, heute) {
+  if (!istObjekt(m) || m.demo === true || !tagGueltig(heute)) return "fehlt";
   const p = personVon(m, id);
   if (!p || !personAktiv(p, heute) || !EINZELRECHT_ROLLEN.includes(p.rolle) || !istObjekt(p[FELD]) || p[FELD].rolle !== p.rolle
-    || !Number.isFinite(Date.parse(p[FELD].am)) || imBuch(m, p)) return "fehlt";
+    || !isoTag(p[FELD].am) || imBuch(m, p)) return "fehlt";
   let ab = p[FELD].am;
   if (hat(p[FELD], BETREIBER_FELD)) {
     const bf = p[FELD][BETREIBER_FELD];
-    if (istObjekt(bf) && bf.status === "ausstehend")   // W62: ohne lesbares „seit“ verfallen (fail-closed)
-      return Number.isFinite(Date.parse(bf.seit)) && tagPlus(bf.seit, WARTEN_TAGE) > heute ? "wartet" : "verfallen";
-    if (!istObjekt(bf) || bf.status !== "freigegeben" || !Number.isFinite(Date.parse(bf.am))) return "fehlt";   // fail-closed
+    if (istObjekt(bf) && bf.status === "ausstehend") {   // W62: ohne lesbares „seit“ verfallen (fail-closed)
+      const grenze = tagPlus(bf.seit, WARTEN_TAGE);
+      return grenze !== null && grenze > heute ? "wartet" : "verfallen";
+    }
+    if (!istObjekt(bf) || bf.status !== "freigegeben" || !isoTag(bf.am)) return "fehlt";   // fail-closed
     ab = bf.am;   // die Karenz beginnt mit der Freigabe
   }
-  return tagPlus(ab, KARENZ_TAGE) <= heute ? "ok" : "karenz";
+  const abTag = tagPlus(ab, KARENZ_TAGE);
+  return abTag !== null && abTag <= heute ? "ok" : "karenz";
 }
 /** Hat die Person heute ein wirksames Einzelrecht? @param {any} m @param {any} id @param {string} heute */
 export const einzelrechtGueltig = (m, id, heute) => einzelrechtStand(m, id, heute) === "ok";
 /** Zeitpunkt der Vergabe (ms) des gespeicherten Rechts, sonst null. @param {any} m @param {any} id */
 export function einzelrechtVergabeMs(m, id) {
   const p = personVon(m, id);
-  const t = p && istObjekt(p[FELD]) ? Date.parse(p[FELD].am) : NaN;
+  const t = p && istObjekt(p[FELD]) && typeof p[FELD].am === "string" ? Date.parse(p[FELD].am) : NaN;
   return Number.isFinite(t) ? t : null;
 }
 /** Serverstempel der Person (ms) oder null (ohne Stempel — gilt als „jung“, fail-closed). @param {any} m @param {any} id */
@@ -149,7 +174,7 @@ export function lohnfreigabeAusGespeichert(altM, neuM, o = {}) {
   const aus = { ...neuM };
   const altVerlauf = Array.isArray(alt[VERLAUF]) ? alt[VERLAUF] : null;
   const entfallen = [];
-  const am = typeof o.am === "string" ? o.am : new Date().toISOString();
+  const am = typeof o.am === "string" && Number.isFinite(Date.parse(o.am)) ? o.am : new Date().toISOString();
   if (Array.isArray(neuM.personen)) {
     aus.personen = neuM.personen.map((p) => {
       if (!istObjekt(p)) return p;

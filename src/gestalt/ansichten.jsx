@@ -25,7 +25,7 @@ import { Pille, Fortschritt, Trend } from "./bausteine.jsx";
 export const NUM = { fontVariantNumeric: "tabular-nums", fontFeatureSettings: "'tnum'" };
 
 /** Tonname → Farbe. Unbekannt: neutral (Rand), damit nie eine Farbe „erfunden" wird. */
-export const tonFarbe = (ton) => ({ ok: C.ok, warn: C.warn, danger: C.danger, accent: C.accent,
+export const tonFarbe = (ton) => ({ ok: C.ok, warn: C.warn, danger: C.danger, info: "var(--v4-info)", accent: C.accent,
   violet: C.violet, text: C.text }[ton] || C.steuer);
 
 /** Ein kleines Quadrat in der Statusfarbe. Trägt nie allein: Der Text steht daneben. */

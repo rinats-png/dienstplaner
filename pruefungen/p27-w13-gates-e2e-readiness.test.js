@@ -18,6 +18,7 @@ import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { VERSION } from "../src/migration.js";
+import { AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
 
 const WIRT = "127.0.0.1:3000";
 const JETZT = "2026-12-20T09:00:00Z";
@@ -131,7 +132,7 @@ const betriebAnlegen = async (raum, { aendern = {}, mitVertrag = true } = {}) =>
     id: "m1",
     status: "aktiv",
     tarif: "basis",
-    preisversion: "2026-12-21",
+    preisversion: AKTUELLE_PREISVERSION,
     preisversionZustimmungen: [],
     pakete: [],
     einheiten: [{ id: "e1", name: "Bereich Nord" }],

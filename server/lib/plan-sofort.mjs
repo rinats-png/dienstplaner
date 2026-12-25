@@ -33,7 +33,7 @@ import { ENTWURFSMODELL_AN, verlaufBegrenzen, dienstzeitenFuerVersion, betriebMa
 import { umfangDer, aktivePerson } from "./plan-entwurf.mjs";
 import { fachlich, eigenerBetrieb, abbildSchluessel } from "./plan-veroeffentlichen.mjs";
 import { veroeffentlichungsMitteilungen, mitteilungenAnhaengen } from "./plan-mitteilungen.mjs";
-import { SCHREIBEN_EINHEIT, eigeneEinheit, einheitAm, schichtBereich, planMitteilungStufe, darfPlanFreigeben } from "./rechte.mjs";
+import { SCHREIBEN_EINHEIT, schichtBereich, planMitteilungStufe, darfPlanFreigeben } from "./rechte.mjs";
 import { alsVorlaeufig } from "./mitteilungen.mjs";
 import { vorlaeufigAufgaben } from "./plan-vorlaeufig.mjs";
 import { BESTAETIGUNGEN_JE_SPEICHERN } from "./bestaetigungen.mjs";
@@ -95,13 +95,12 @@ function berechnen(m, r, { sitzung, heute, am, jetzt, ohne = null }, an) {
   if (version < 1) return { absage: nein("keine-version") };
   if (r.basisVersion !== version) return { absage: nein("veroeffentlichung-geaendert") };
   if (pruefeEntwurfsmodell(m)) return { absage: nein("entwurf-unstimmig") };
-  const eigene = umfang === SCHREIBEN_EINHEIT ? eigeneEinheit(m, ich) : null;
-  const personen = new Map((Array.isArray(m.personen) ? m.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
-  for (const z of r.zellen) {
-    const p = personen.get(z.person);
-    if (!p) continue;   // der Kern sagt anfrage-ungueltig
-    if (umfang === SCHREIBEN_EINHEIT && z.person !== ich.id && !(eigene && einheitAm(p, z.tag) === eigene))
-      return { absage: nein("keine-berechtigung") };
+  /* Bereichsprüfung vor Existenzprüfung (wie plan-entwurf.mjs, Review W13 L-3): verhindert Existenzorakel über 400 vs. 403. */
+  const imBereich = umfang === SCHREIBEN_EINHEIT ? schichtBereich(m, sitzung) : null;
+  if (imBereich) {
+    for (const z of r.zellen) {
+      if (!imBereich(z.person, z.tag)) return { absage: nein("keine-berechtigung") };
+    }
   }
   /* E-13: verbindlich mitteilen nur mit Planfreigaberecht (rechte.mjs planMitteilungStufe, dieselbe Quelle wie der PUT). */
   return sofortKern(m, { ym, v, version, zellen: r.zellen, ich, rolle: sitzung.rolle, heute, am, jetzt,
@@ -181,7 +180,7 @@ export async function sofortSchreiben({ store, sitzung, raum, mit, m, neuM, b, a
   const schluessel = abbildSchluessel(raum, String(m.id), b.ym, b.inhalt);
   let neuAngelegt = false;
   try {
-    const da = await store.getMetadata(schluessel).catch(() => null);
+    const da = await store.getMetadata(schluessel);
     if (!da) {
       await store.setJSON(schluessel, { mandantId: String(m.id), ym: b.ym, version: b.version, inhalt: b.inhalt, plan: b.nachher });
       neuAngelegt = true;

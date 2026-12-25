@@ -159,7 +159,7 @@ export function krankmeldungMelden(m, akteur, angabe, jetzt, id) {
   if (!ich) return { status: 403, grund: "Diesem Zugang ist keine Person des Betriebs zugeordnet." };
   const pid = a.personId === undefined || a.personId === null || a.personId === "" ? ich.id : a.personId;
   const p = personen.find((x) => gleich(x.id, pid));
-  if (!p) return { status: 404, grund: "Person nicht gefunden." };
+  if (!p || p.anonym === true) return { status: 404, grund: "Person nicht gefunden." };
   if (!tagGueltig(a.von) || !tagGueltig(a.bis) || a.bis < a.von)
     return { status: 400, grund: "Zeitraum: erwartet werden gültige Tage, „bis“ nicht vor „von“." };
   if (a.notiz !== undefined && (typeof a.notiz !== "string" || a.notiz.length > NOTIZ_MAX))
@@ -250,7 +250,7 @@ export function krankmeldungSchritt(m, akteur, schritt, angabe, jetzt) {
   if (schritt === "zurueckziehen") return ersetzt({ ...fall, status: KRANK_STATUS.ZURUECKGEZOGEN, verlauf: verlaufNeu() });
 
   /* endgültig */
-  if (!personen.some((x) => gleich(x.id, fall.personId))) return { status: 404, grund: "Person nicht gefunden." };
+  if (!personen.some((x) => gleich(x.id, fall.personId) && x.anonym !== true)) return { status: 404, grund: "Person nicht gefunden." };
   if (!tagGueltig(fall.von) || !tagGueltig(fall.bis) || fall.bis < fall.von)
     return { status: 409, grund: "Der Zeitraum dieser Krankmeldung ist ungültig." };
   const abwId = `a-${fall.id}`;
@@ -258,10 +258,11 @@ export function krankmeldungSchritt(m, akteur, schritt, angabe, jetzt) {
   /* Überschneidung (Review RB-2, L1): Steht für die Person im Zeitraum schon eine Abwesenheit, wird nicht
      stumm eine zweite angelegt. Genau dieselbe Krankheit (Art, von, bis) wird zusammengeführt — der Fall zeigt
      auf die bestehende; jede andere Überschneidung meldet 409, die Planung klärt sie im Plan. */
-  const ueber = abw.filter((x) => x.id !== abwId && gleich(x.personId, fall.personId)
-    && typeof x.von === "string" && typeof x.bis === "string" && x.von <= fall.bis && x.bis >= fall.von);
+  const ueber = abw.filter((x) => (gleich(x.personId, fall.personId)
+    && typeof x.von === "string" && typeof x.bis === "string" && x.von <= fall.bis && x.bis >= fall.von)
+    || x.id === abwId);
   if (ueber.length) {
-    const gleiche = ueber.find((x) => x.art === "krank" && x.von === fall.von && x.bis === fall.bis);
+    const gleiche = ueber.find((x) => gleich(x.personId, fall.personId) && x.art === "krank" && x.von === fall.von && x.bis === fall.bis);
     if (gleiche && ueber.length === 1) {
       const neu = { ...fall, status: KRANK_STATUS.ENDGUELTIG, abwesenheitId: gleiche.id, verlauf: verlaufNeu({ zusammengefuehrt: true }) };
       return { ...ersetzt(neu), abwesenheit: gleiche, zusammengefuehrt: true };

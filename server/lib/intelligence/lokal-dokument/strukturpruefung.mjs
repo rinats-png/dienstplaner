@@ -54,7 +54,7 @@ const PDF_DICT_TIEFE_MAX = 64;
 const PDF_DICT_FENSTER_MAX = 64 * 1024;
 
 const SKRIPT_POLYGLOT_MUSTER = /<\s*script\b|<\?php\b|<!\s*ENTITY\b|javascript\s*:|vbscript\s*:|#!\s*\/(?:usr\/)?bin\//i;
-const CSV_AKTIV_MUSTER = /<\s*script\b|<\s*html\b|<!\s*doctype\s+html\b|<\s*svg\b|<\s*iframe\b|<\?php\b|#!\s*\/(?:usr\/)?bin\/|javascript\s*:|vbscript\s*:|\bon(?:error|load)\s*=|^[=+\-@]cmd\s*\|/im;
+const CSV_AKTIV_MUSTER = /<\s*script\b|<\s*html\b|<!\s*doctype\s+html\b|<\s*svg\b|<\s*iframe\b|<\?php\b|#!\s*\/(?:usr\/)?bin\/|javascript\s*:|vbscript\s*:|\bon(?:error|load)\s*=|(?:^|[;,\t])"?[=+\-@](?:cmd|powershell|mshta)\s*\|/im;
 const XLSX_MAKRO_PFAD_MUSTER = /(?:^|\/)(?:vbaproject\.bin|vbadata\.xml|activex\/|embeddings\/|externallinks\/|oleobject)/i;
 const XLSX_XXE_MUSTER = /<!\s*(?:DOCTYPE|ENTITY)\b/i;
 const XLSX_MAKRO_TYP_MUSTER = /macroenabled|vbaproject|activex|oleobject/i;
@@ -62,6 +62,18 @@ const XLSX_MAKRO_TYP_MUSTER = /macroenabled|vbaproject|activex|oleobject/i;
 const sha256Hex = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const nameAufloesen = (s) => s.replace(/#([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
 const hatPrefix = (buf, prefix) => buf.length >= prefix.length && buf.subarray(0, prefix.length).equals(prefix);
+
+const hatBinaereSteuerzeichen = (buf) => {
+  for (let i = 0; i < buf.length; i += 1) {
+    const b = buf[i];
+    if (b === 0x00 || (b >= 0x01 && b <= 0x08) || b === 0x0b || b === 0x0c || (b >= 0x0e && b <= 0x1f)) {
+      return true;
+    }
+  }
+  return false;
+};
+
+const grenzWertOk = (wert) => Number.isInteger(wert) && wert >= 1;
 
 function pdfSeitenOk(aufgeloest, seitenMax) {
   const len = aufgeloest.length;
@@ -177,6 +189,10 @@ export function leseZipArchivBegrenzt(buf) {
   const anzahlCd = buf.readUInt16LE(eocdPos + 10);
   const cdGroesse = buf.readUInt32LE(eocdPos + 12);
   const cdOffset = buf.readUInt32LE(eocdPos + 16);
+  const kommentarLen = buf.readUInt16LE(eocdPos + 20);
+  if (eocdPos + 22 + kommentarLen > buf.length) {
+    return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_EOCD_ABGESCHNITTEN" };
+  }
   if (datentraeger !== 0 || cdDatentraeger !== 0) {
     return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_MEHRTEILIG" };
   }
@@ -186,7 +202,7 @@ export function leseZipArchivBegrenzt(buf) {
   if (anzahlCd > LOKAL_ZIP_EINTRAEGE_MAX) {
     return { ok: false, code: "UPLOAD_GROESSE", grund: "XLSX_ZU_VIELE_EINTRAEGE" };
   }
-  if (cdOffset + cdGroesse > eocdPos) {
+  if (cdOffset > eocdPos || cdOffset + cdGroesse > eocdPos) {
     return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_VERZEICHNIS_UNGUELTIG" };
   }
 
@@ -217,11 +233,20 @@ export function leseZipArchivBegrenzt(buf) {
       return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_METHODE_UNBEKANNT" };
     }
     const name = buf.subarray(pos + 46, pos + 46 + nameLen).toString("utf8");
-    if (name.includes("..") || name.startsWith("/") || name.includes("\\")) {
+    if (name.includes("..") || name.startsWith("/") || name.includes("\\") || name.includes("\0")) {
       return { ok: false, code: "UPLOAD_AKTIV", grund: "XLSX_PFAD_UNGUELTIG" };
+    }
+    if (eintraege.has(name)) {
+      return { ok: false, code: "UPLOAD_AKTIV", grund: "XLSX_DOPPELTER_EINTRAG" };
     }
     if (unkomprimiert === 0xffffffff || komprimiert === 0xffffffff || lokalOffset === 0xffffffff) {
       return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_ZIP64_NICHT_UNTERSTUETZT" };
+    }
+    if (methode === 0 && komprimiert !== unkomprimiert) {
+      return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_GROESSE_ABWEICHUNG" };
+    }
+    if (methode === 8 && komprimiert === 0 && unkomprimiert > 0) {
+      return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_KOMPRESSIONSBOMBE" };
     }
     if (komprimiert > 0 && unkomprimiert / komprimiert > LOKAL_ZIP_VERHAELTNIS_MAX) {
       return { ok: false, code: "UPLOAD_GROESSE", grund: "XLSX_KOMPRESSIONSBOMBE" };
@@ -230,14 +255,14 @@ export function leseZipArchivBegrenzt(buf) {
     if (summeEntpackt > LOKAL_ZIP_ENTPACKT_MAX) {
       return { ok: false, code: "UPLOAD_GROESSE", grund: "XLSX_ENTPACKT_ZU_GROSS" };
     }
-    if (lokalOffset + 30 > buf.length || buf.readUInt32LE(lokalOffset) !== 0x04034b50) {
+    if (lokalOffset + 30 > buf.length || lokalOffset >= cdOffset || buf.readUInt32LE(lokalOffset) !== 0x04034b50) {
       return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_LOKAL_KOPF_UNGUELTIG" };
     }
     const lNameLen = buf.readUInt16LE(lokalOffset + 26);
     const lExtraLen = buf.readUInt16LE(lokalOffset + 28);
     const datenStart = lokalOffset + 30 + lNameLen + lExtraLen;
     const datenEnde = datenStart + komprimiert;
-    if (datenEnde > buf.length) {
+    if (datenEnde > cdOffset || datenEnde > buf.length) {
       return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_DATEN_ABGESCHNITTEN" };
     }
     const roh = buf.subarray(datenStart, datenEnde);
@@ -250,7 +275,7 @@ export function leseZipArchivBegrenzt(buf) {
         return Buffer.from(roh);
       }
       const entpackt = inflateRawSync(roh, { maxOutputLength: Math.min(LOKAL_ZIP_ENTPACKT_MAX, Math.max(erwarteteGroesse, 1) * 2) });
-      if (erwarteteGroesse > 0 && entpackt.length !== erwarteteGroesse) {
+      if (entpackt.length !== erwarteteGroesse) {
         throw new Error("ZIP_GROESSE_ABWEICHUNG");
       }
       return entpackt;
@@ -283,23 +308,29 @@ function pruefeCsvBytes(buf, maxBytes) {
   if (buf.length < 1 || buf.length > maxBytes) {
     return { ok: false, code: "UPLOAD_GROESSE", befundCodes: ["GROESSE_UNGUELTIG"] };
   }
-  if (istFremdeSignatur(buf) || buf.includes(0x00)) {
+  if (istFremdeSignatur(buf) || hatBinaereSteuerzeichen(buf)) {
     return { ok: false, code: "UPLOAD_TYP", befundCodes: ["CSV_BINAER_ODER_POLYGLOT"] };
   }
   const nutz = buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf
     ? buf.subarray(3)
     : buf;
+  if (nutz.length < 1) {
+    return { ok: false, code: "UPLOAD_GROESSE", befundCodes: ["CSV_LEER"] };
+  }
   let text;
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(nutz);
   } catch {
     return { ok: false, code: "UPLOAD_TYP", befundCodes: ["CSV_UTF8_UNGUELTIG"] };
   }
+  if (text.trim().length < 1) {
+    return { ok: false, code: "UPLOAD_GROESSE", befundCodes: ["CSV_LEER"] };
+  }
   if (CSV_AKTIV_MUSTER.test(text)) {
     return { ok: false, code: "UPLOAD_AKTIV", befundCodes: ["CSV_AKTIVER_INHALT"] };
   }
   const befundCodes = [];
-  if (/^[=@]|^[+-][A-Za-z(]/m.test(text)) {
+  if (/(?:^|[;,\t])"?(?:[=@]|[+-][A-Za-z(])/m.test(text)) {
     befundCodes.push("CSV_FORMEL_HINWEIS");
   }
   return { ok: true, mime: MIME_CSV, kurz: "csv", groesse: buf.length, befundCodes };
@@ -322,21 +353,27 @@ function pruefeXlsxBytes(buf, maxBytes) {
     }
   }
   try {
-    const ctXml = archiv.eintraege.get("[Content_Types].xml")().toString("utf8");
+    const utf8 = new TextDecoder("utf-8", { fatal: true });
+    const leseXml = (name) => {
+      const roh = archiv.eintraege.get(name)();
+      if (roh.includes(0x00)) throw new Error("XLSX_XML_NUL");
+      return utf8.decode(roh);
+    };
+    const ctXml = leseXml("[Content_Types].xml");
     if (XLSX_XXE_MUSTER.test(ctXml)) {
       return { ok: false, code: "UPLOAD_AKTIV", befundCodes: ["XLSX_XXE_VERDACHT"] };
     }
     if (XLSX_MAKRO_TYP_MUSTER.test(ctXml)) {
       return { ok: false, code: "UPLOAD_AKTIV", befundCodes: ["XLSX_MAKRO_TYP"] };
     }
-    const wbXml = archiv.eintraege.get("xl/workbook.xml")().toString("utf8");
+    const wbXml = leseXml("xl/workbook.xml");
     if (XLSX_XXE_MUSTER.test(wbXml)) {
       return { ok: false, code: "UPLOAD_AKTIV", befundCodes: ["XLSX_XXE_VERDACHT"] };
     }
     for (const name of archiv.namen) {
       if (!name.endsWith(".xml") && !name.endsWith(".rels")) continue;
       if (name === "[Content_Types].xml" || name === "xl/workbook.xml") continue;
-      const inhalt = archiv.eintraege.get(name)().toString("utf8");
+      const inhalt = leseXml(name);
       if (XLSX_XXE_MUSTER.test(inhalt)) {
         return { ok: false, code: "UPLOAD_AKTIV", befundCodes: ["XLSX_XXE_VERDACHT"] };
       }
@@ -354,18 +391,29 @@ function pruefeXlsxBytes(buf, maxBytes) {
  * @param {{ bytesMax?: number, seitenMax?: number }} [grenzen]
  */
 export function pruefeLokaleDokumentSicherheit(eingabe, grenzen = {}) {
-  const bytesMax = Number.isInteger(grenzen.bytesMax) && grenzen.bytesMax >= 1 ? grenzen.bytesMax : LOKAL_BYTES_MAX;
-  const seitenMax = Number.isInteger(grenzen.seitenMax) && grenzen.seitenMax >= 1 ? grenzen.seitenMax : LOKAL_PDF_SEITEN_MAX;
+  const g = grenzen && typeof grenzen === "object" ? grenzen : {};
+  const bytesMax = g.bytesMax === undefined ? LOKAL_BYTES_MAX : g.bytesMax;
+  const seitenMax = g.seitenMax === undefined ? LOKAL_PDF_SEITEN_MAX : g.seitenMax;
+  if (!grenzWertOk(bytesMax) || !grenzWertOk(seitenMax)) {
+    return Object.freeze({ ok: false, code: "UPLOAD_EINGABE", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["GRENZEN_UNGUELTIG"] });
+  }
   if (!eingabe || typeof eingabe !== "object" || !(eingabe.bytes instanceof Uint8Array)) {
-    return { ok: false, code: "UPLOAD_EINGABE", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["EINGABE_UNGUELTIG"] };
+    return Object.freeze({ ok: false, code: "UPLOAD_EINGABE", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["EINGABE_UNGUELTIG"] });
+  }
+  const rohLen = eingabe.bytes.length;
+  if (!Number.isSafeInteger(rohLen) || rohLen < 1 || rohLen > bytesMax) {
+    return Object.freeze({ ok: false, code: "UPLOAD_GROESSE", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["GROESSE_UNGUELTIG"] });
   }
   const buf = Buffer.from(eingabe.bytes);
   if (buf.length < 1 || buf.length > bytesMax) {
-    return { ok: false, code: "UPLOAD_GROESSE", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["GROESSE_UNGUELTIG"] };
+    return Object.freeze({ ok: false, code: "UPLOAD_GROESSE", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["GROESSE_UNGUELTIG"] });
   }
-  const mime = typeof eingabe.mime === "string" && eingabe.mime ? eingabe.mime : erkenneMimeAusBytes(buf);
+  if (eingabe.mime !== undefined && typeof eingabe.mime !== "string") {
+    return Object.freeze({ ok: false, code: "UPLOAD_TYP", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["MIME_UNZULAESSIG"] });
+  }
+  const mime = eingabe.mime === undefined ? erkenneMimeAusBytes(buf) : eingabe.mime;
   if (!Object.hasOwn(LOKAL_DATEITYPEN, mime)) {
-    return { ok: false, code: "UPLOAD_TYP", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["MIME_UNZULAESSIG"] };
+    return Object.freeze({ ok: false, code: "UPLOAD_TYP", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["MIME_UNZULAESSIG"] });
   }
 
   if (mime === MIME_CSV) {
@@ -385,7 +433,7 @@ export function pruefeLokaleDokumentSicherheit(eingabe, grenzen = {}) {
     if (PDF_AKTIV_MUSTER.test(aufgeloest)) {
       return Object.freeze({ ok: false, code: "UPLOAD_AKTIV", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["PDF_AKTIVER_INHALT"] });
     }
-    if (SKRIPT_POLYGLOT_MUSTER.test(rohLatin)) {
+    if (SKRIPT_POLYGLOT_MUSTER.test(rohLatin) || SKRIPT_POLYGLOT_MUSTER.test(aufgeloest)) {
       return Object.freeze({ ok: false, code: "UPLOAD_AKTIV", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["PDF_SKRIPT_POLYGLOT"] });
     }
     if (!pdfSeitenOk(aufgeloest, seitenMax)) {
@@ -437,8 +485,9 @@ export function pruefeLokaleTabelle(datei, grenzen = {}) {
  * @param {{ bytesMax?: number, seitenMax?: number }} [o]
  */
 export function erzeugeLokalenMalwarePruefer(o = {}) {
-  const bytesMax = Number.isInteger(o.bytesMax) && o.bytesMax >= 1 ? o.bytesMax : LOKAL_BYTES_MAX;
-  const seitenMax = Number.isInteger(o.seitenMax) && o.seitenMax >= 1 ? o.seitenMax : LOKAL_PDF_SEITEN_MAX;
+  const cfg = o && typeof o === "object" ? o : {};
+  const bytesMax = grenzWertOk(cfg.bytesMax) ? cfg.bytesMax : LOKAL_BYTES_MAX;
+  const seitenMax = grenzWertOk(cfg.seitenMax) ? cfg.seitenMax : LOKAL_PDF_SEITEN_MAX;
 
   const statusObj = Object.freeze({
     zustand: "bereit",
@@ -455,9 +504,19 @@ export function erzeugeLokalenMalwarePruefer(o = {}) {
     if (opts && typeof opts === "object" && opts.signal && opts.signal.aborted) {
       throw new Error("SCAN_FRIST");
     }
+    if (bytes.length > bytesMax) {
+      const befundHash = createHash("sha256").update(bytes.subarray(0, 0)).digest("hex");
+      return Object.freeze({
+        urteil: "befall",
+        sha256: befundHash,
+        pruefart: PRUEFART_LOKAL_STRUKTUR,
+        clamavAktiv: false,
+        befundCodes: Object.freeze(["GROESSE_UNGUELTIG"]),
+      });
+    }
     const kopie = Buffer.from(bytes);
     const sollHash = sha256Hex(kopie);
-    const mime = opts && typeof opts === "object" && typeof opts.mime === "string" ? opts.mime : undefined;
+    const mime = opts && typeof opts === "object" && opts.mime !== undefined ? opts.mime : undefined;
     const befund = pruefeLokaleDokumentSicherheit({ mime, bytes: kopie }, { bytesMax, seitenMax });
     const urteil = befund.ok ? "sauber" : "befall";
     return Object.freeze({

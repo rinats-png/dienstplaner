@@ -165,8 +165,8 @@ export function validiereTarifUebergabe(eingabe, { basisEnterpriseUeberschreiben
 
   if (!Array.isArray(eingabe.standortStaffel)) {
     fehler.push("standortStaffel: Array erforderlich (leeres Array [] = flacher Zusatzstandort ab 2026-12-21 / keine Standortpauschalen in 2026-12-19)");
-  } else if (eingabe.standortStaffel.length === 0 && !["2026-12-19", "2026-12-21"].includes(eingabe.preisversion)) {
-    fehler.push("standortStaffel: nicht-leeres Array erforderlich (außer in Preisversion 2026-12-19 oder 2026-12-21)");
+  } else if (eingabe.standortStaffel.length === 0 && !["2026-12-19", "2026-12-21", "2026-12-24"].includes(eingabe.preisversion)) {
+    fehler.push("standortStaffel: nicht-leeres Array erforderlich (außer in Preisversion 2026-12-19, 2026-12-21 oder 2026-12-24)");
   } else {
     let letztesBis = 0;
     for (let i = 0; i < eingabe.standortStaffel.length; i++) {
@@ -350,7 +350,7 @@ export function ermittleOffeneFelder(tarifeVorschau) {
     if (!pro || pro[f] === null || pro[f] === undefined) offen.push(`pro.${f}`);
   }
   if (!istPosZahl(tarifeVorschau?.zusatzPlanerNetto)) offen.push("zusatzPlanerNetto");
-  const ohneStaffelGueltig = ["2026-12-19", "2026-12-21"].includes(tarifeVorschau?.preisversion)
+  const ohneStaffelGueltig = ["2026-12-19", "2026-12-21", "2026-12-24"].includes(tarifeVorschau?.preisversion)
     && Array.isArray(tarifeVorschau?.standortStaffel) && tarifeVorschau.standortStaffel.length === 0;
   if (!Array.isArray(tarifeVorschau?.standortStaffel) || (tarifeVorschau.standortStaffel.length === 0 && !ohneStaffelGueltig)) {
     offen.push("standortStaffel");

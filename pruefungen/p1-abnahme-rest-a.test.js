@@ -29,7 +29,7 @@ import { einrichtungsAufbewahrungPruefen } from "../server/funktionen/einrichtun
 import { SELBSTBUCHUNG_FREIGEGEBEN } from "../server/lib/selbstbuchung.mjs";
 import { FREIGEGEBENE_UNTERLAGEN } from "../server/lib/vertragsannahme.mjs";
 import { VERTRAG_ANKER_DATEI } from "../server/lib/vertragsstatus-ablage.mjs";
-import { PREISVERSION_1219, PREISVERSION_2027 } from "../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, PREISVERSION_1219, PREISVERSION_2027 } from "../server/lib/preise.mjs";
 import { migrationTrockenlauf } from "../server/lib/preismigration-2027.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -966,7 +966,7 @@ describe("W-OP-71 Echtserver-Abnahme Rest A: 02.03, 02.04, 03.03, 04.04, 05.02",
       prioritySupportAktiv: false,
     });
     expect(uebersicht.data.zielVersion2027).toBe(PREISVERSION_2027);
-    expect(uebersicht.data.aktiveCodeVersion).toBe(PREISVERSION_2027);
+    expect(uebersicht.data.aktiveCodeVersion).toBe(AKTUELLE_PREISVERSION);
 
     // Betreiber-preisgestaltung-Roundtrip über PUT/GET /api/bestand
     const gelesen = await api(basis, "/api/bestand", { token: konten.betreiber5.token });
@@ -1063,7 +1063,7 @@ describe("W-OP-71 Echtserver-Abnahme Rest A: 02.03, 02.04, 03.03, 04.04, 05.02",
       const { bestandLesen } = await import("../server/lib/bestand.mjs");
       return bestandLesen(getStore({ name: "centric", consistency: "strong" }), neuRaum.data.bestand);
     });
-    expect(neuRaumBestand.bestand.mandanten[0].preisversion).toBe(PREISVERSION_2027);
+    expect(neuRaumBestand.bestand.mandanten[0].preisversion).toBe(AKTUELLE_PREISVERSION);
 
     // Auswirkungsübersicht & Trockenlauf verändern keinen Altvertrag und sind idempotent
     const ausw = await api(basis, "/api/preisverwaltung/versionen/auswirkung", {

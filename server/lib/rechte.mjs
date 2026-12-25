@@ -34,7 +34,7 @@ import { urlaubshinweiseSchuetzen, resturlaubEinstellungZusammen } from "./restu
 import { urlaubskontenAusGespeichert } from "./urlaubskonto.mjs";
 import { urlaubskontenBereinigen } from "./urlaubsfristen.mjs";
 import { ANONYM_ENTFERNEN } from "./aufbewahrung.mjs";
-import { betriebstag as betriebstagHeute } from "./betriebszeit.mjs";
+import { betriebstag as betriebstagHeute, kalendertagEcht } from "./betriebszeit.mjs";
 import { mitteilungenVorfiltern, mitteilungenErzeugen, NOTRUF_ARTEN as NOTRUF_NAMEN, TITEL_MAX,
   TEXT_MAX as MITTEILUNG_TEXT_MAX } from "./mitteilungen.mjs";
 import { ABWEICHUNG_GRUENDE, bestaetigungMitteilungen, BEFUND_KATALOG, sperrtBefund,
@@ -2737,12 +2737,13 @@ export function schichtBereich(altM, sitzung) {
   const personen = new Map((Array.isArray(altM.personen) ? altM.personen : []).filter(Boolean).map((p) => [String(p.id), p]));
   const ich = sitzung.person === null || sitzung.person === undefined ? null : personen.get(String(sitzung.person));
   const eigene = ich ? eigeneEinheit(altM, ich) : null;
+  const eigeneNutzbar = !!eigene && !(Array.isArray(altM.einheiten) && altM.einheiten.some((x) => x && x.pool && String(x.id) === eigene));
   /* Rotation (WP-19.9): Einsatz und bestätigter Wechsel gelten am Tag wie die Lesesicht (einsatz-ueberlagerung.mjs). */
   const amTag = new Map((betriebMitEinsatz(altM).personen || []).filter(Boolean).map((p) => [String(p.id), p]));
   return (pid, tag) => {
     if (ich && String(pid) === String(ich.id)) return true;
     const p = amTag.get(String(pid));
-    return !!p && !!eigene && einheitAm(p, tag) === eigene;
+    return !!p && eigeneNutzbar && einheitAm(p, tag) === eigene;
   };
 }
 
@@ -3494,12 +3495,24 @@ export function einheitAm(person, datum) {
 
 /** Der eigene Bereich einer Schichtverantwortung — aus der gespeicherten Person. */
 export function eigeneEinheit(altM, ich) {
-  if (!ich) return null;
-  const gueltig = new Set((altM.einheiten || []).filter(Boolean).map((e) => String(e.id)));
-  if (ich.bereich && ich.bereich !== "ALLE" && gueltig.has(String(ich.bereich))) return String(ich.bereich);
-  const heute = einheitAm(ich, heuteBerlin());
-  if (heute && heute !== "ALLE" && gueltig.has(String(heute))) return String(heute);
-  return null;
+  if (!ich || !altM || typeof altM !== "object" || !Array.isArray(altM.einheiten)) return null;
+  const gueltig = new Set();
+  for (const e of altM.einheiten) {
+    if (!e || typeof e !== "object" || e.id === undefined || e.id === null) continue;
+    const id = String(e.id);
+    if (!id.trim()) continue;
+    gueltig.add(id);
+  }
+  const eindeutig = (w) => {
+    if (typeof w !== "string" && typeof w !== "number") return null;
+    if (typeof w === "number" && !Number.isFinite(w)) return null;
+    const id = String(w);
+    if (!id.trim() || id === "ALLE" || !gueltig.has(id)) return null;
+    return id;
+  };
+  const b = eindeutig(ich.bereich);
+  if (b) return b;
+  return eindeutig(einheitAm(ich, heuteBerlin()));
 }
 
 /* --------------------------------------------------------------------------
@@ -3710,8 +3723,9 @@ export function imEigenenBereich(altM, ichId, pid) {
   const personen = (altM && Array.isArray(altM.personen) ? altM.personen : []).filter(Boolean);
   const ich = personen.find((p) => String(p.id) === String(ichId));
   const eigene = eigeneEinheit(altM, ich);
+  const eigeneNutzbar = !!eigene && !(altM && Array.isArray(altM.einheiten) && altM.einheiten.some((x) => x && x.pool && String(x.id) === eigene));
   const p = (betriebMitEinsatz(altM).personen || []).filter(Boolean).find((x) => String(x.id) === String(pid));
-  return !!(eigene && p && einheitAm(p, heuteBerlin()) === eigene);
+  return !!(eigeneNutzbar && p && einheitAm(p, heuteBerlin()) === eigene);
 }
 
 const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -4004,6 +4018,7 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
   /* Rotation (WP-19.9): Einsatz und bestätigter Wechsel gelten am Tag wie die Lesesicht (einsatz-ueberlagerung.mjs). */
   const personenAmTag = new Map((betriebMitEinsatz(altM).personen || []).filter(Boolean).map((p) => [String(p.id), p]));
   const imBereich = (pid, tag) => {
+    if (!eigeneNutzbar) return false;
     const p = personenAmTag.get(String(pid));
     if (!p) return false;
     return einheitAm(p, tag) === eigene;
@@ -4353,7 +4368,7 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
           }
         }
         const r = anhaengen(feld, a, nOhneKrank, { kuerzen: false, neuerEintrag: (e) => {
-          if (typeof e.von !== "string" || !TAG.test(e.von) || typeof e.bis !== "string" || !TAG.test(e.bis) || e.bis < e.von)
+          if (typeof e.von !== "string" || !kalendertagEcht(e.von) || typeof e.bis !== "string" || !kalendertagEcht(e.bis) || e.bis < e.von)
             return null;
           if (!textOderLeer(e.notiz)) return null;
           const meine = eigen(e.personId);

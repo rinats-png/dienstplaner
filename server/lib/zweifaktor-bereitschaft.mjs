@@ -35,11 +35,20 @@ import { bestandLesenStreng } from "./bestand.mjs";
 import { zweifaktorStand } from "./zweifaktor.mjs";
 import { rollenZweifaktorId, ZWEIFAKTOR_ROLLEN } from "./betreiber-zweifaktor.mjs";
 import { kontoFaktorStand } from "./kontofaktor.mjs";
-import { ersteinrichtungsZugang, ersteinrichtungOffen } from "./zugangscode-ersteinrichtung.mjs";
+import { ersteinrichtungsZugang, ersteinrichtungOffen, ersteinrichtungVerbraucht, ERSTEINRICHTUNG_ROLLEN }
+  from "./zugangscode-ersteinrichtung.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, VERTRETUNG_ROLLE } from "./rechte.mjs";
+import { aktivePerson } from "./personengueltig.mjs";
+import { heuteBerlin } from "./zeiterfassung.mjs";
+import { vergebbareRollen } from "./rollenvergabe.mjs";
 
 const leer = () => Object.fromEntries(ZWEIFAKTOR_ROLLEN.map((r) => [r, 0]));
 const pflichtig = (r) => ZWEIFAKTOR_ROLLEN.includes(r);
+const durchLeitungAusstellbar = new Set(vergebbareRollen("leitung"));
+const betriebAus = (b, mandantId) =>
+  (b && Array.isArray(b.mandanten) ? b.mandanten.find((x) => x && x.id === mandantId) : null);
+const codeKennung = (accountId, raum, mandantId, person, rolle) =>
+  `${accountId}\u0000${raum}\u0000${mandantId || ""}\u0000${String(person || "")}\u0000${rolle || ""}`;
 
 /**
  * @param {any} store  Ablage „centric" (getStore oder eine nur lesende Ablage mit get/list)
@@ -57,11 +66,12 @@ export async function zweifaktorBereitschaft(store, { jetzt = Date.now() } = {})
     return bestaende.get(raum);
   };
   const betriebsKennung = (raum, mandantId) => `${raum}\u0000${mandantId || ""}`;
+  const heute = heuteBerlin(new Date(jetzt));
   /** Betriebe, in denen eine Leitung MIT Faktor arbeitet (kann Codes für ihr Team ausstellen). */
   const leitungMitFaktor = new Set();
 
   const zugangscodes = { mitFaktor: leer(), ohneFaktor: leer() };
-  /** offene Ersteinrichtungscodes, die einem Konto den Weg geben: accountId|raum */
+  /** offene Ersteinrichtungscodes, die einem Konto den Weg geben: accountId|raum|mandantId|person|rolle */
   const offeneCodes = new Set();
   let unklar = 0;
 
@@ -70,8 +80,11 @@ export async function zweifaktorBereitschaft(store, { jetzt = Date.now() } = {})
     if (ersteinrichtungsZugang(e)) {
       const z = e.ersteinrichtung;
       const bis = z && typeof z.bis === "string" ? Date.parse(z.bis) : NaN;
-      if (ersteinrichtungOffen(e) && !e.gesperrt && Number.isFinite(bis) && jetzt < bis && typeof e.accountId === "string")
-        offeneCodes.add(`${e.accountId}\u0000${e.bestand}`);
+      if (ersteinrichtungOffen(e) && !ersteinrichtungVerbraucht(e) && !e.gesperrt
+        && z && typeof z.pruefwert === "string" && z.pruefwert.length > 0
+        && Number.isFinite(bis) && jetzt < bis
+        && typeof e.accountId === "string" && ERSTEINRICHTUNG_ROLLEN.includes(e.rolle))
+        offeneCodes.add(codeKennung(e.accountId, e.bestand, e.mandantId, e.person, e.rolle));
       continue;
     }
     if (e.gesperrt || e.demo === true || e.rolle === "betreiber" || e.rolle === VERTRETUNG_ROLLE || e.ersetztDurch) continue;
@@ -86,7 +99,8 @@ export async function zweifaktorBereitschaft(store, { jetzt = Date.now() } = {})
     try { aktiv = (await zweifaktorStand(store, rollenZweifaktorId(schluessel))).aktiv === true; }
     catch { unklar += 1; continue; }
     (aktiv ? zugangscodes.mitFaktor : zugangscodes.ohneFaktor)[rolle] += 1;
-    if (aktiv && rolle === "leitung") leitungMitFaktor.add(betriebsKennung(e.bestand, e.mandantId));
+    if (aktiv && rolle === "leitung" && (!e.person || !!aktivePerson(betriebAus(b, e.mandantId), e.person, heute)))
+      leitungMitFaktor.add(betriebsKennung(e.bestand, e.mandantId));
   }
 
   /* Konten: jede aktive Mitgliedschaft (mitglied:<accountId>:<raum>). */
@@ -113,8 +127,11 @@ export async function zweifaktorBereitschaft(store, { jetzt = Date.now() } = {})
     const st = await standVon(m.accountId);
     if (!st) { unklar += 1; continue; }
     const rolle = pflichtig(wirksam) ? wirksam : m.rolle;
-    if (st.aktiv && rolle === "leitung") leitungMitFaktor.add(betriebsKennung(m.raum, m.mandantId));
-    faelle.push({ m, rolle, aktiv: st.aktiv, abweichend: wirksam !== m.rolle });
+    const abweichend = wirksam !== m.rolle;
+    if (st.aktiv && !st.ruecksprungSperre && !abweichend && rolle === "leitung"
+      && !!aktivePerson(betriebAus(b, m.mandantId), m.person, heute))
+      leitungMitFaktor.add(betriebsKennung(m.raum, m.mandantId));
+    faelle.push({ m, rolle, aktiv: st.aktiv, abweichend });
   }
   const kontenZahl = { mitFaktor: leer(), ohneFaktor: leer() };
   const ohneWeg = { leitungOhneCode: 0, ohneLeitungMitFaktor: 0, rolleAbweichend: 0 };
@@ -123,10 +140,16 @@ export async function zweifaktorBereitschaft(store, { jetzt = Date.now() } = {})
   for (const f of faelle) {
     (f.aktiv ? kontenZahl.mitFaktor : kontenZahl.ohneFaktor)[f.rolle] += 1;
     if (f.aktiv) continue;
-    if (offeneCodes.has(`${f.m.accountId}\u0000${f.m.raum}`) && !f.abweichend) { mitOffenemCode += 1; continue; }
+    if (offeneCodes.has(codeKennung(f.m.accountId, f.m.raum, f.m.mandantId, f.m.person, f.m.rolle)) && !f.abweichend) {
+      mitOffenemCode += 1;
+      continue;
+    }
     if (f.abweichend) { ohneWeg.rolleAbweichend += 1; continue; }
     if (f.rolle === "leitung") { ohneWeg.leitungOhneCode += 1; continue; }
-    if (leitungMitFaktor.has(betriebsKennung(f.m.raum, f.m.mandantId))) { durchLeitung += 1; continue; }
+    if (durchLeitungAusstellbar.has(f.rolle) && leitungMitFaktor.has(betriebsKennung(f.m.raum, f.m.mandantId))) {
+      durchLeitung += 1;
+      continue;
+    }
     ohneWeg.ohneLeitungMitFaktor += 1;
   }
   const ohneWegSumme = ohneWeg.leitungOhneCode + ohneWeg.ohneLeitungMitFaktor + ohneWeg.rolleAbweichend;

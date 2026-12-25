@@ -48,12 +48,14 @@ const ausAbsage = (/** @type {any} */ a) => fehler(STATUS_JE_CODE[/** @type {key
 /**
  * Der Akteur der Fachprüfung aus der Sitzung. Nur Leitung (Vorlage, Erfüllungsvermerk) und Betriebsrat/Personalrat/MAV (Entscheidung)
  * sind schreibberechtigt; jeder andere Akteur trägt keinen Geltungsbereich und scheitert fail-closed.
- * @param {{ rolle: string, person?: any, einheit?: string | null }} p
+ * @param {{ rolle: string, person?: any, einheit?: string | null }} sitzung
  */
-export function akteurAusSitzung({ rolle, person, einheit }) {
+export function akteurAusSitzung(sitzung) {
+  if (!istObjekt(sitzung)) return Object.freeze({ rolle: "", person: undefined, einheit: undefined });
+  const { rolle, person, einheit } = sitzung;
   const durch = typeof person === "string" || typeof person === "number" ? String(person) : undefined;
   if (rolle === "leitung") return Object.freeze({ rolle, person: durch, einheit: "ALLE" });
-  if (rolle === "betriebsrat") return Object.freeze({ rolle, person: durch, einheit: typeof einheit === "string" && einheit ? einheit : undefined });
+  if (rolle === "betriebsrat") return Object.freeze({ rolle, person: durch, einheit: typeof einheit === "string" && einheit.trim() ? einheit : undefined });
   return Object.freeze({ rolle, person: durch, einheit: undefined });
 }
 

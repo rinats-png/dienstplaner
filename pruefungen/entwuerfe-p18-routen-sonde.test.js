@@ -225,7 +225,8 @@ describe("An (Schalterparameter): welche Rechte die Wege verlangen", () => {
     const q = readFileSync(path.join(WURZEL, "server/lib/plan-sofort.mjs"), "utf8");
     expect(q).toMatch(/import \{ umfangDer, aktivePerson \} from "\.\/plan-entwurf\.mjs";/);
     expect(q).toContain('if (!umfangDer(sitzung)) return ab(nein("keine-berechtigung"));');
-    expect(q).toContain("if (umfang === SCHREIBEN_EINHEIT && z.person !== ich.id && !(eigene && einheitAm(p, z.tag) === eigene))");
+    expect(q).toContain("const imBereich = umfang === SCHREIBEN_EINHEIT ? schichtBereich(m, sitzung) : null;");
+    expect(q).toContain('if (!imBereich(z.person, z.tag)) return { absage: nein("keine-berechtigung") };');
   });
 
   it("mit Schalterparameter false (Notaus): alle drei Aktionen sagen entwurfsmodell-aus, ohne zu lesen", async () => {

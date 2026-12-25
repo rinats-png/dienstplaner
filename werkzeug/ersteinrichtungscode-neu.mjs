@@ -77,8 +77,11 @@ export async function ausfuehren(argv, env = process.env) {
     const { getStore } = await imp("server/lib/ablage.mjs");
     const { accountLesenPerMail, mitgliedschaftenDesAccounts } = await imp("server/lib/accounts.mjs");
     const { kontoFaktorAktiv } = await imp("server/lib/kontofaktor.mjs");
+    const { kontoFaktorPflichtImBuch } = await imp("server/lib/kontowiderrufbuch.mjs");
     const { alleKontenStreng } = await imp("server/lib/konten.mjs");
     const { bestandLesenStreng } = await imp("server/lib/bestand.mjs");
+    const { aktivePerson, geltendePerson } = await imp("server/lib/personengueltig.mjs");
+    const { betriebstag } = await imp("server/lib/betriebszeit.mjs");
     const { widerrufen, istWiderrufen } = await imp("server/lib/widerrufbuch.mjs");
     const ZE = await imp("server/lib/zugangscode-ersteinrichtung.mjs");
     const store = getStore({ name: "centric", consistency: "strong" });
@@ -92,6 +95,11 @@ export async function ausfuehren(argv, env = process.env) {
     if (await kontoFaktorAktiv(store, konto.id))
       return nein("Der zweite Faktor dieses Kontos ist schon eingerichtet. Kein neuer Ersteinrichtungscode — "
         + "neue Wiederherstellungscodes gibt es in der Anwendung, bei Verlust gilt der Verlustweg.");
+    try {
+      if (await kontoFaktorPflichtImBuch(store, konto.id))
+        return nein("Für dieses Konto war bereits ein zweiter Faktor eingerichtet (Konto-Widerrufbuch, BE-2 A1). "
+          + "Kein Ersteinrichtungscode — bitte werkzeug/kontofaktor-uebergeben.mjs nutzen. Nichts geändert.");
+    } catch { return nein("Konto-Widerrufbuch nicht prüfbar (BEREITSTELLUNG.md §5.4). Nichts geändert."); }
 
     const leitung = (await mitgliedschaftenDesAccounts(store, konto.id, { nurAktive: true }))
       .filter((m) => m && m.rolle === "leitung" && (!raumWahl || m.raum === raumWahl));
@@ -99,19 +107,38 @@ export async function ausfuehren(argv, env = process.env) {
       + `${raumWahl ? ` im Raum ${raumWahl}` : ""}. Nichts ausgestellt.`);
     if (leitung.length > 1)
       return nein(`Mehrere Leitungs-Mitgliedschaften (${leitung.map((m) => m.raum).join(", ")}). Bitte --raum angeben.`);
+    if (konto.status !== "aktiv") return nein("Das Konto ist nicht aktiv (gesperrt oder gelöscht). Nichts ausgestellt.");
     const m = leitung[0];
 
     const gelesen = await bestandLesenStreng(store, m.raum);
     const mandant = gelesen && gelesen.bestand && Array.isArray(gelesen.bestand.mandanten)
       ? gelesen.bestand.mandanten[m.betrieb] : null;
     if (!mandant || mandant.id !== m.mandantId) return nein(`Betrieb im Raum ${m.raum} nicht lesbar. Nichts ausgestellt.`);
+    const personId = String(m.person || "");
+    const person = Array.isArray(mandant.personen) ? mandant.personen.find((x) => x && String(x.id) === personId) : null;
+    if (!person) return nein(`Die verknüpfte Person steht im Betrieb im Raum ${m.raum} nicht mehr. Nichts ausgestellt.`);
+    if (person.rolle !== "leitung")
+      return nein(`Die Mitgliedschaftsrolle („leitung“) weicht von der Personalrolle („${String(person.rolle || "leer").slice(0, 32)}“) ab. `
+        + "Bitte erst die Rolle angleichen (Mitgliedschaft neu aussprechen). Nichts ausgestellt.");
+    const heute = betriebstag();
+    if (!geltendePerson(mandant, personId, heute) || !aktivePerson(mandant, personId, heute)
+      || (person.status !== undefined && person.status !== "aktiv"))
+      return nein("Die Person ist im Betrieb nicht aktiv oder ihr Zugang ruht. Nichts ausgestellt.");
 
-    /* Frühere, noch offene Codes dieses Kontos: ins Widerrufbuch, bevor der neue entsteht. */
+    /* Frühere, noch offene Codes dieses Kontos: ins Widerrufbuch und in der Ablage verbrauchen, bevor der neue entsteht. */
     const alle = await alleKontenStreng(store);
     const alt = [];
-    for (const [s, e] of Object.entries(alle))
-      if (e && e.accountId === konto.id && ZE.ersteinrichtungOffen(e) && !(await istWiderrufen(store, [s]))) alt.push(s);
-    if (alt.length) await widerrufen(store, alt, "ersteinrichtung-ersetzt");
+    const altRaeume = new Set();
+    for (const [s, e] of Object.entries(alle)) {
+      if (e && e.accountId === konto.id && ZE.ersteinrichtungOffen(e) && !(await istWiderrufen(store, [s]))) {
+        alt.push(s);
+        if (typeof e.bestand === "string" && e.bestand) altRaeume.add(e.bestand);
+      }
+    }
+    if (alt.length) {
+      await widerrufen(store, alt, "ersteinrichtung-ersetzt");
+      for (const r of altRaeume) await ZE.ersteinrichtungscodesDesKontosWiderrufen(store, { accountId: konto.id, raum: r });
+    }
 
     const ec = await ZE.ersteinrichtungscodeAnlegen(store, {
       raum: m.raum, mandantId: m.mandantId, betrieb: m.betrieb, person: String(m.person || ""),

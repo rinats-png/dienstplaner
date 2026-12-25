@@ -950,8 +950,12 @@ export function rechtsquelleDirekt(b) {
   if (!b) return null;
   /* Einsatzregeln ohne Rohdaten (S1): keine Fundstelle — sie verriete den Grund. */
   if (b.neutral) return null;
-  if (b.art === "schutz")
+  if (b.art === "schutz") {
+    if (String(b.ref || "").includes("jarbschg13")) {
+      return { norm: "JArbSchG § 13", satz: "Planungshinweis ohne Sperre — ob die Regel hart sperrt, ist rechtlich noch offen." };
+    }
     return { norm: String(b.titel || "").split(" — ")[0], satz: null };
+  }
   /* Bei einer Sperre steht die Grundlage an der Qualifikation, nicht in
      der festen Tabelle — was dort gilt, hat der Betrieb hinterlegt, und
      es ist je nach Land, Tarif und Tätigkeit ein anderes. */

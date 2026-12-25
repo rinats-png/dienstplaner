@@ -272,7 +272,7 @@ export function pruefen(m, von, bis) {
           if (alter !== null && alter < 18)
             push({ art: "schutz", schwere: "info", datum: reihe[i].d, ref: `${p.id}|jarbschg13`, personId: p.id,
               titel: `Freizeit unter 12 h (Jugendliche, § 13 JArbSchG) — ${p.nachname}`,
-              text: `${n1(ruhe)} h zwischen ${reihe[i - 1].da.kurz} am ${fKurz(reihe[i - 1].d)} und ${reihe[i].da.kurz}. Hinweis: Jugendliche brauchen nach der täglichen Arbeitszeit mindestens ${JUGEND_FREIZEIT_STUNDEN} Stunden ununterbrochene Freizeit.` });
+              text: `${n1(ruhe)} h zwischen ${reihe[i - 1].da.kurz} am ${fKurz(reihe[i - 1].d)} und ${reihe[i].da.kurz}. Hinweis (keine Sperre): Jugendliche brauchen nach der täglichen Arbeitszeit mindestens ${JUGEND_FREIZEIT_STUNDEN} Stunden ununterbrochene Freizeit. Ob dies als harte Sperre gilt, ist rechtlich noch offen.` });
         }
       }
       /* Dienste in Folge; Nachtdienste in Folge über nachtfolgeBefunde (gemeinsame Quelle mit dem Planungsassistenten). */

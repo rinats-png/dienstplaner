@@ -7,8 +7,8 @@ import { C } from "../farben.js";
 import { leistungenAnzeige, stufenFuer } from "../stufen.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { NUM } from "../ui/thema.js";
-import { eur } from "../lib/format.js";
-import { AKTUELLE_PREISVERSION, ALTE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1211, PREISVERSION_1219, preisversion } from "../../server/lib/preise.mjs";
+import { eur, zahl } from "../lib/format.js";
+import { AKTUELLE_PREISVERSION, ALTE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1211, PREISVERSION_1219, PREISVERSION_2027, preisversion } from "../../server/lib/preise.mjs";
 
 /* W14 L-1: auch paketeFrei (Enterprise: Altversion 2, 2026-12-03/12-11: 1, 2026-12-19: 2) — gleiche Felder wie werkzeug/tarifkopie-pruefen.mjs. */
 const KOPIE_FELDER = ["grund", "planerInklusive", "standorteInklusive", "paketeFrei"];
@@ -141,7 +141,22 @@ export function BetreiberTarife({ db }) {
         <Card style={{ marginTop: 18 }}>
           <CardHead>Intelligence (freiwillig, 0 € KI-Nutzerlizenz) &amp; Support</CardHead>
           <div style={{ padding: "16px 22px", fontSize: 13, color: C.dim, lineHeight: 1.55 }}>
-            {v.intelligence.map((i) => `${i.name}: ${i.abPreis ? "ab " : ""}${eur(i.preis)}`).join(" · ")}.
+            {v.intelligence.map((i) => {
+              const teile = [`${i.abPreis ? "ab " : ""}${eur(i.preis)}`];
+              const cr = typeof i.credits === "number" ? i.credits : (typeof i.einheiten === "number" ? i.einheiten : null);
+              if (cr !== null) teile.push(`${zahl(cr)} Cr.`);
+              if (typeof i.apiBudget === "number" && Number.isFinite(i.apiBudget)) teile.push(`API-Budget ${eur(i.apiBudget)}`);
+              return `${i.name}: ${teile.join(" · ")}`;
+            }).join(" · ")}.
+            {v.creditZusatzpaket && (
+              <>
+                {" "}Zusatzpaket: {zahl(v.creditZusatzpaket.credits ?? v.creditZusatzpaket.einheiten)} Cr. ({eur(v.creditZusatzpaket.preis)}
+                {typeof v.creditZusatzpaket.apiBudgetErhoehung === "number" && Number.isFinite(v.creditZusatzpaket.apiBudgetErhoehung)
+                  ? `, API-Budget +${eur(v.creditZusatzpaket.apiBudgetErhoehung)}`
+                  : ""}
+                ).
+              </>
+            )}
             {Array.isArray(v.support) && v.support.length > 0 && (
               <>
                 {" "}Support: {v.support.map((s) => `${s.name} ${eur(s.preis)}${s.aktiv === false ? " (noch nicht aktiv)" : ""}`).join(" · ")}.
@@ -153,7 +168,7 @@ export function BetreiberTarife({ db }) {
       <Card style={{ marginTop: 18 }}>
         <CardHead>Historische Preisversionen (Bestandsschutz)</CardHead>
         <div style={{ padding: "16px 22px", fontSize: 13, color: C.dim, lineHeight: 1.55 }}>
-          Unverändert archiviert: {v1219.id} (Basis {eur(v1219.tarife[0].grund)}, Business {eur(v1219.tarife[1].grund)},
+          Unverändert archiviert: {v.id !== PREISVERSION_2027 ? `${PREISVERSION_2027}, ` : ""}{v1219.id} (Basis {eur(v1219.tarife[0].grund)}, Business {eur(v1219.tarife[1].grund)},
           {" "}Enterprise {eur(v1219.tarife[2].grund)}), {v1211.id} (Basis {eur(v1211.tarife[0].grund)}, Business {eur(v1211.tarife[1].grund)},
           {" "}Enterprise {eur(v1211.tarife[2].grund)}, Jahresrabatt {v1211.rabatte.jahresvorauszahlungProzent} %),
           {" "}{PREISVERSION_1203} und {ALTE_PREISVERSION}. Bestehende Verträge und Rechnungen bleiben unberührt.

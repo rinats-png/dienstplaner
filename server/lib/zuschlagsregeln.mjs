@@ -22,6 +22,7 @@ const KENNUNG = /^[A-Za-z0-9_-]{1,40}$/;
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const hatSteuerzeichen = (w) => typeof w === "string" && [...w].some((z) => z.charCodeAt(0) < 32 || z.charCodeAt(0) === 127);
 const tagGueltig = (t) => {
   if (typeof t !== "string" || !TAG.test(t)) return false;
   const d = new Date(`${t}T00:00:00Z`);
@@ -47,7 +48,7 @@ export function zuschlagsregelnFehler(liste) {
     if (typeof z.id !== "string" || !KENNUNG.test(z.id)) return "Kennung der Regel ungültig (Buchstaben, Ziffern, - und _).";
     if (ids.has(z.id)) return `Kennung „${z.id}“ doppelt.`;
     ids.add(z.id);
-    if (typeof z.name !== "string" || !z.name.trim() || z.name.length > 80) return `Regel „${z.id}“: Bezeichnung fehlt oder ist zu lang (höchstens 80 Zeichen).`;
+    if (typeof z.name !== "string" || !z.name.trim() || z.name.length > 80 || hatSteuerzeichen(z.name)) return `Regel „${z.id}“: Bezeichnung fehlt, ist zu lang (höchstens 80 Zeichen) oder enthält Steuerzeichen.`;
     if (!ZUSCHLAGSARTEN.includes(z.art)) return `Regel „${z.id}“: Anlass muss ${ZUSCHLAGSARTEN.join(", ")} sein.`;
     if (typeof z.aktiv !== "boolean") return `Regel „${z.id}“: aktiv muss ja oder nein sein.`;
     if (z.prozent === null) {
@@ -56,7 +57,7 @@ export function zuschlagsregelnFehler(liste) {
       return `Regel „${z.id}“: Prozent muss eine Zahl von 0 bis 1000 sein (oder bei inaktiver Regel null).`;
     }
     if (hat(z, "quelle") && z.quelle !== undefined && z.quelle !== null
-      && (typeof z.quelle !== "string" || z.quelle.length > ZR_QUELLE_MAX)) return `Regel „${z.id}“: Quelle höchstens ${ZR_QUELLE_MAX} Zeichen.`;
+      && (typeof z.quelle !== "string" || z.quelle.length > ZR_QUELLE_MAX || hatSteuerzeichen(z.quelle))) return `Regel „${z.id}“: Quelle höchstens ${ZR_QUELLE_MAX} Zeichen ohne Steuerzeichen.`;
     if (hat(z, "gueltigAb") && z.gueltigAb !== undefined && z.gueltigAb !== null && z.gueltigAb !== ""
       && !tagGueltig(z.gueltigAb)) return `Regel „${z.id}“: gültig ab ist kein Kalendertag (JJJJ-MM-TT).`;
   }
@@ -71,6 +72,8 @@ export function zuschlagsregelnSetzen(m, r, wer, jetzt) {
   const ein = r && r.zuschlaege;
   const fehler = zuschlagsregelnFehler(ein);
   if (fehler) return { status: 422, grund: fehler };
+  if (!(jetzt instanceof Date) || !Number.isFinite(jetzt.getTime()))
+    return { status: 400, grund: "Ungültiger Zeitpunkt." };
   const neuListe = ein.map(kern);
   const altListe = (Array.isArray(m && m.zuschlaege) ? m.zuschlaege : []).filter(objekt).map(kern);
   const altNach = new Map(altListe.map((z) => [z.id, z]));

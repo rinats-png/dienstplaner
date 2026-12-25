@@ -90,18 +90,18 @@ function formatiereGroesse(bytes) {
   if (!Number.isFinite(n) || n < 0) return "0 B";
   if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
   if (n >= 1024) return `${Math.round(n / 1024)} KB`;
-  return `${n} B`;
+  return `${Math.round(n)} B`;
 }
 
 function formatierePruefart(pruefart, clamavAktiv) {
-  if (clamavAktiv === true) return "ClamAV-Dienst aktiv";
   if (pruefart === "lokal_struktur") return "Lokale Strukturprüfung (kein ClamAV-Dienst)";
+  if (clamavAktiv === true) return "ClamAV-Dienst aktiv";
   return "Prüfmodul nicht verbunden";
 }
 
 function formatiereTore(status) {
   const liste = Array.isArray(status && status.offeneTore) ? status.offeneTore : [];
-  if (!liste.length) return "Keine offenen Tore gemeldet";
+  if (!liste.length) return status && status.aktiviert === false ? TOR_TEXTE.schalter_aus : "Freigabe ausstehend";
   return liste.map((k) => TOR_TEXTE[k] || "Freigabe ausstehend").join(" · ");
 }
 
@@ -118,15 +118,14 @@ export async function standardStatusLaden() {
     headers: authKopf({ accept: "application/json" }),
   });
   if (!res.ok) return null;
-  return res.json();
+  try { const d = await res.json(); return d && typeof d === "object" ? d : null; } catch { return null; }
 }
 
 export async function standardDateiHochladen(datei, opt = {}) {
   const mime = mimeFuerDatei(datei);
-  const kopf = authKopf({
-    "content-type": mime || "application/octet-stream",
-    accept: "application/json",
-  });
+  if (!mime) throw new Error(`Erlaubt sind ausschließlich ${DATEITYP_LABEL}.`);
+  if (!Number.isSafeInteger(datei.size) || datei.size < 1 || datei.size > MAX_BYTES) throw new Error("Die Datei muss zwischen 1 Byte und 10 MB groß sein.");
+  const kopf = authKopf({ "content-type": mime, accept: "application/json" });
   if (opt && typeof opt.monat === "string" && MONAT_MUSTER.test(opt.monat)) {
     kopf["x-altplan-monat"] = opt.monat;
   }
@@ -146,11 +145,11 @@ export async function standardDateiHochladen(datei, opt = {}) {
     err.code = daten && typeof daten.code === "string" ? daten.code : "UPLOAD_FEHLER";
     throw err;
   }
-  return res.json();
+  try { const d = await res.json(); if (d && typeof d === "object") return d; } catch { /* s. u. */ } throw new Error("Die Serverantwort konnte nicht verarbeitet werden.");
 }
 
 export async function standardDateiVerwerfen(id) {
-  if (typeof id !== "string" || !id) {
+  if (typeof id !== "string" || !id.trim()) {
     throw new Error("Ungültige Kennung.");
   }
   const res = await fetch(`/api/altplan-upload/${encodeURIComponent(id)}`, {
@@ -243,7 +242,7 @@ export function AltplanUploadPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialStatus, statusLaden]);
 
-  const lokalBereit = !!(status && (status.lokalBereit === true || status.bereit === true));
+  const lokalBereit = !!(status && status.aktiviert !== false && status.notschalterAktiv !== true && (status.lokalBereit === true || status.bereit === true));
   const gesperrt = !lokalBereit || laeuft;
   const auswertung = ergebnis && ergebnis.lokaleAuswertung ? ergebnis.lokaleAuswertung : null;
   const schwaerzung = auswertung && auswertung.schwaerzung ? auswertung.schwaerzung : null;
@@ -259,7 +258,7 @@ export function AltplanUploadPanel({
       setFehler(`Erlaubt sind ausschließlich ${DATEITYP_LABEL}.`);
       return;
     }
-    if (datei.size < 1 || datei.size > MAX_BYTES) {
+    if (!Number.isSafeInteger(datei.size) || datei.size < 1 || datei.size > MAX_BYTES) {
       setFehler("Die Datei muss zwischen 1 Byte und 10 MB groß sein.");
       return;
     }
@@ -268,7 +267,7 @@ export function AltplanUploadPanel({
     setLaeuft(true);
     try {
       const antwort = await hochladen(datei, { monat: monatOpt });
-      setErgebnis(antwort && typeof antwort === "object" ? antwort : null);
+      if (antwort && typeof antwort === "object" && typeof antwort.id === "string" && antwort.id) setErgebnis(antwort); else { setErgebnis(null); setFehler("Die Serverantwort ist unvollständig."); }
     } catch (err) {
       setFehler(err && typeof err.message === "string" && err.message
         ? err.message
@@ -314,7 +313,7 @@ export function AltplanUploadPanel({
 
   const aufZuordnungBestaetigen = () => {
     if (!ergebnis || !ergebnis.id || !zuordnungGeprueft || laeuft) return;
-    const hash = auswertung && typeof auswertung.vorschauHash === "string"
+    const hash = auswertung && typeof auswertung.vorschauHash === "string" && /^[0-9a-f]{64}$/.test(auswertung.vorschauHash)
       ? auswertung.vorschauHash
       : null;
     setBestaetigt(true);
@@ -327,10 +326,10 @@ export function AltplanUploadPanel({
     ? "Status wird geprüft …"
     : lokalBereit
       ? "Lokal bereit — kein externer Dienst"
-      : "Deaktiviert — Freigabe ausstehend";
+      : statusFehler ? "Deaktiviert — Status nicht geladen" : "Deaktiviert — Freigabe ausstehend";
 
-  const kategorienListe = schwaerzung && schwaerzung.kategorien
-    ? Object.entries(schwaerzung.kategorien).filter(([, wert]) => Number(wert) > 0)
+  const kategorienListe = schwaerzung && schwaerzung.kategorien && typeof schwaerzung.kategorien === "object" && !Array.isArray(schwaerzung.kategorien)
+    ? Object.entries(schwaerzung.kategorien).filter(([, wert]) => Number.isInteger(Number(wert)) && Number(wert) > 0)
     : [];
 
   return (
@@ -463,6 +462,7 @@ export function AltplanUploadPanel({
             <Btn
               kind="quiet"
               size="sm"
+              disabled={statusLaedt}
               style={TOUCH_STYLE}
               aria-label="Upload-Status erneut prüfen"
               onClick={() => ladeStatus()}
@@ -541,7 +541,7 @@ export function AltplanUploadPanel({
         {fehler && <Feldfehler id={fehlerId} text={fehler} />}
 
         {/* Ergebnis, Schwärzungsvorschau & Zuordnungsbestätigung */}
-        {ergebnis && ergebnis.id && (
+        {ergebnis && typeof ergebnis.id === "string" && ergebnis.id && (
           <div
             data-altplan-ergebnis
             style={{
@@ -568,13 +568,13 @@ export function AltplanUploadPanel({
             >
               <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--v4-abstand-3, 12px)" }}>
                 <span>
-                  Typ: <strong>{String(ergebnis.typ || "—").toUpperCase()}</strong>
+                  Typ: <strong>{typeof ergebnis.typ === "string" && ergebnis.typ ? ergebnis.typ.toUpperCase() : "—"}</strong>
                 </span>
                 <span>
                   Größe: <strong>{formatiereGroesse(ergebnis.groesse)}</strong>
                 </span>
                 <span>
-                  Zustand: <strong>{ergebnis.zustand || "geprueft"}</strong>
+                  Zustand: <strong>{typeof ergebnis.zustand === "string" && ergebnis.zustand ? ergebnis.zustand : "unbekannt"}</strong>
                 </span>
                 <span>
                   Prüfart: <strong>{formatierePruefart(ergebnis.pruefart, ergebnis.clamavAktiv)}</strong>
@@ -608,8 +608,8 @@ export function AltplanUploadPanel({
                   lineHeight: 1.5,
                 }}
               >
-                {auswertung.hinweise.map((h) => (
-                  <li key={h}>{h}</li>
+                {auswertung.hinweise.filter((h) => typeof h === "string" && h).map((h, i) => (
+                  <li key={`${i}-${h}`}>{h}</li>
                 ))}
               </ul>
             )}
@@ -617,9 +617,9 @@ export function AltplanUploadPanel({
             {/* XLSX-Hinweise */}
             {auswertung && auswertung.xlsxHinweise && (
               <div style={{ fontSize: 12.5, color: "var(--v4-dim)", lineHeight: 1.5 }}>
-                Arbeitsmappe: <strong>{auswertung.xlsxHinweise.blattAnzahl}</strong> Blatt/Blätter ·{" "}
-                <strong>{auswertung.xlsxHinweise.zeilenGesamt}</strong> Zeile(n) ·{" "}
-                <strong>{auswertung.xlsxHinweise.formelAnzahl}</strong> Formel(n) (nicht ausgeführt)
+                Arbeitsmappe: <strong>{Number.isInteger(auswertung.xlsxHinweise.blattAnzahl) && auswertung.xlsxHinweise.blattAnzahl >= 0 ? auswertung.xlsxHinweise.blattAnzahl : 0}</strong> Blatt/Blätter ·{" "}
+                <strong>{Number.isInteger(auswertung.xlsxHinweise.zeilenGesamt) && auswertung.xlsxHinweise.zeilenGesamt >= 0 ? auswertung.xlsxHinweise.zeilenGesamt : 0}</strong> Zeile(n) ·{" "}
+                <strong>{Number.isInteger(auswertung.xlsxHinweise.formelAnzahl) && auswertung.xlsxHinweise.formelAnzahl >= 0 ? auswertung.xlsxHinweise.formelAnzahl : 0}</strong> Formel(n) (nicht ausgeführt)
               </div>
             )}
 
@@ -641,7 +641,7 @@ export function AltplanUploadPanel({
                 <div style={{ display: "flex", alignItems: "center", gap: "var(--v4-abstand-2, 8px)", fontSize: 13 }}>
                   <Icon n="schloss" size={16} />
                   <strong>
-                    Schwärzungsvorschau ({schwaerzung.ersatzAnzahl || 0} Ersetzung(en))
+                    Schwärzungsvorschau ({Number.isInteger(schwaerzung.ersatzAnzahl) && schwaerzung.ersatzAnzahl >= 0 ? schwaerzung.ersatzAnzahl : 0} Ersetzung(en))
                   </strong>
                 </div>
                 {kategorienListe.length > 0 && (
@@ -656,7 +656,7 @@ export function AltplanUploadPanel({
                           background: "var(--v4-flaeche)",
                         }}
                       >
-                        {KATEGORIE_LABEL[k] || k}: {anzahl}
+                        {KATEGORIE_LABEL[k] || k}: {Number.isInteger(Number(anzahl)) && Number(anzahl) >= 0 ? Number(anzahl) : 0}
                       </span>
                     ))}
                   </div>
@@ -676,7 +676,7 @@ export function AltplanUploadPanel({
                       whiteSpace: "pre-wrap",
                     }}
                   >
-                    {schwaerzung.vorschauZeilen.join("\n")}
+                    {schwaerzung.vorschauZeilen.filter((z) => typeof z === "string").join("\n")}
                   </pre>
                 ) : (
                   <p style={{ margin: 0, fontSize: 12.5, color: "var(--v4-dim)" }}>
@@ -707,15 +707,15 @@ export function AltplanUploadPanel({
                     <strong>{auswertung.plausibel ? "Keine Fehler" : "Prüfung erforderlich"}</strong>
                   </span>
                   <span>
-                    Zuordnungen: <strong>{auswertung.zuordnungenAnzahl || 0}</strong>
+                    Zuordnungen: <strong>{Number.isInteger(auswertung.zuordnungenAnzahl) && auswertung.zuordnungenAnzahl >= 0 ? auswertung.zuordnungenAnzahl : 0}</strong>
                   </span>
                   <span>
-                    Unbekannte Personen: <strong>{auswertung.unbekanntePersonenAnzahl || 0}</strong>
+                    Unbekannte Personen: <strong>{Number.isInteger(auswertung.unbekanntePersonenAnzahl) && auswertung.unbekanntePersonenAnzahl >= 0 ? auswertung.unbekanntePersonenAnzahl : 0}</strong>
                   </span>
                   <span>
-                    Unbekannte Dienste: <strong>{auswertung.unbekannteDiensteAnzahl || 0}</strong>
+                    Unbekannte Dienste: <strong>{Number.isInteger(auswertung.unbekannteDiensteAnzahl) && auswertung.unbekannteDiensteAnzahl >= 0 ? auswertung.unbekannteDiensteAnzahl : 0}</strong>
                   </span>
-                  {auswertung.vorschauHash && (
+                  {typeof auswertung.vorschauHash === "string" && auswertung.vorschauHash && (
                     <span style={{ color: "var(--v4-dim)", fontSize: 12 }}>
                       Prüfsumme: <code>{String(auswertung.vorschauHash).slice(0, 12)}</code>
                     </span>
@@ -724,7 +724,7 @@ export function AltplanUploadPanel({
 
                 {plausibilitaet && Array.isArray(plausibilitaet.fehlerCodes) && plausibilitaet.fehlerCodes.length > 0 && (
                   <ul style={{ margin: 0, paddingLeft: 20, fontSize: 12.5, color: "var(--v4-warn)" }}>
-                    {plausibilitaet.fehlerCodes.map((code) => (
+                    {plausibilitaet.fehlerCodes.filter((code) => typeof code === "string" && code).map((code) => (
                       <li key={code}>{FEHLERCODE_TEXTE[code] || code}</li>
                     ))}
                   </ul>

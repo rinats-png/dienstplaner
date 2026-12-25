@@ -1364,7 +1364,8 @@ def intelligence_optionen():
         pr = zahl(t.get("preis"))
         if pr is None:
             continue
-        lab = f'{t.get("name", t["id"])} — {t.get("kurz", "")} ({"ab " if t.get("abPreis") else ""}{euro_de(pr)}/Mon.'
+        kurz = f' — {t["kurz"]}' if t.get("kurz") else ""
+        lab = f'{t.get("name", t["id"])}{kurz} ({"ab " if t.get("abPreis") else ""}{euro_de(pr)}/Mon.'
         if zahl(t.get("einheiten")) is not None:
             lab += ", " + f'{int(t["einheiten"]):,}'.replace(",", ".") + " Einh."
         lab += ")"
@@ -1868,8 +1869,8 @@ def intelligence_abschnitt():
     kz = kennzeichnung(INTEL_BLOCK)
     karten = "".join(
         f'<article class="karte"><h3>{t["name"]}</h3>'
-        f'<p class="klein">{t.get("kurz", "")}</p>'
-        f'<p class="tf-preis klein-preis"><b>{"ab " if t.get("abPreis") else ""}{euro_de(t["preis"])}</b>'
+        + (f'<p class="klein">{t["kurz"]}</p>' if t.get("kurz") else "")
+        + f'<p class="tf-preis klein-preis"><b>{"ab " if t.get("abPreis") else ""}{euro_de(t["preis"])}</b>'
         f' <span>netto/Monat</span></p>'
         + (f'<p class="klein">{int(t["einheiten"]):,} KI-Einheiten/Monat</p>'.replace(",", ".")
            if zahl(t.get("einheiten")) is not None else '<p class="klein">Individuelles Kontingent auf Anfrage</p>')
@@ -2069,11 +2070,11 @@ def preis_faq_liste():
     rab_faq = rabatte_faq_satz()
     i_liste = INTEL_BLOCK.get("liste", [])
     i_min = euro_de(i_liste[0]["preis"]) if i_liste else ""
-    i_max = euro_de(i_liste[3]["preis"]) if len(i_liste) > 3 else ""
+    i_max = euro_de(i_liste[-1]["preis"]) if len(i_liste) > 1 else ""
     i_ent = euro_de(i_liste[4]["preis"]) if len(i_liste) > 4 else ""
     warn = "/".join(f"{int(w)} %" for w in INTEL_WARN) if INTEL_WARN else "75/90/100 %"
     anr = euro_de(INKL_ANRECHNUNG) if INKL_ANRECHNUNG is not None else ""
-    ver = PREISQUELLE.get("version", "2026-12-21")
+    ver = PREISQUELLE.get("version", "2026-12-24")
     std_p = next((zahl(x.get("preis")) for x in _PAKETE["liste"] if x.get("kategorie") == "standard" and zahl(x.get("preis")) is not None), None)
     pro_p = next((zahl(x.get("preis")) for x in _PAKETE["liste"] if x.get("kategorie") == "professional" and zahl(x.get("preis")) is not None), None)
     spec_ps = [zahl(x.get("preis")) for x in _PAKETE["liste"] if x.get("kategorie") == "specialized" and zahl(x.get("preis")) is not None]
@@ -2109,7 +2110,9 @@ def preis_faq_liste():
          + f"; bei Enterprise ({_N_INKL} inkl.) und Corporate ({_N_INKL_CORP} inkl.) Anrechnung bis {anr} je Inklusivplatz. "
          + paket_status_kurz()),
         ("Muss ich Intelligence verwenden?",
-         f"Nein, Intelligence ist freiwillig ({i_min} bis {i_max}, Enterprise ab {i_ent} netto/Monat, {euro_de(0)} KI-Nutzerlizenz). "
+         f"Nein, Intelligence ist freiwillig ({i_min} bis {i_max}"
+         + (f", Enterprise ab {i_ent}" if i_ent else "")
+         + f" netto/Monat, {euro_de(0)} KI-Nutzerlizenz). "
          "Regelbasierte Prüfungen funktionieren ohne Intelligence."),
         ("Was passiert bei verbrauchten KI-Einheiten?",
          f"Sie erhalten Hinweise bei {warn}. Es gibt keine automatische Nachbuchung und keine Blockade der regulären Dienstplanung."),
@@ -2147,7 +2150,7 @@ seiten["preise.html"] = dict(
           + ". Online-Buchung deaktiviert."),
     body=f"""
 {sect(kopfzeile("Preise", "Mehr Mitarbeiter. Gleicher Preis.",
-                "CENTRIC wächst mit Ihrem Unternehmen (Preisversion " + PREISQUELLE.get("version", "2026-12-21") + "): "
+                "CENTRIC wächst mit Ihrem Unternehmen (Preisversion " + PREISQUELLE.get("version", "2026-12-24") + "): "
                 "Innerhalb Ihres Tarifs zahlen Sie einen festen Preis — unabhängig davon, wie viele Ihrer "
                 "verfügbaren Mitarbeiterplätze Sie nutzen. Alle Beträge zuzüglich Umsatzsteuer.", tag="h1")
       + hinweis_satz(TARIFE, STAFFEL, PLANER_BLOCK, ZUSATZ_STANDORT_BLOCK, ZUSATZ_BL_BLOCK, RECHNER_BLOCK,
@@ -2888,7 +2891,7 @@ Intelligence, Zusatzkontingente, Support und Services separat). Pilotunternehmen
 separat). Keine automatische Umwandlung; keine Wartefrist vor regulären Kunden.</p>
 
 <h2>§ 4 Preise und Zahlung</h2>
-<p>Die Vergütung richtet sich nach Preisversion {PREISQUELLE.get("version", "2026-12-21")}
+<p>Die Vergütung richtet sich nach Preisversion {PREISQUELLE.get("version", "2026-12-24")}
 je Betrieb und Monat nach kundenweiter Zahl aktiver Beschäftigter (Basis bis 50, Business
 bis 150, Enterprise bis 300, Corporate bis 500). Ab {int(KONTAKT_AB_MITARBEITER)} aktiven
 Beschäftigten oder bei Sonderanforderungen: CENTRIC Individual (ab

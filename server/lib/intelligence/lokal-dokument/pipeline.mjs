@@ -20,6 +20,7 @@ import { schwaerzeKlarnamenListe } from "../upload/schwaerzung.mjs";
 import {
   PRUEFART_LOKAL_STRUKTUR,
   LOKAL_DATEITYPEN,
+  LOKAL_BYTES_MAX,
   MIME_CSV,
   MIME_XLSX,
   pruefeLokaleDokumentSicherheit,
@@ -225,12 +226,13 @@ export function lokalAusfuehren(binaer, args, opts = {}) {
  * }} [o]
  */
 export function erzeugeClamAvScannerAdapter(o = {}) {
-  const binaer = typeof o.binaer === "string" ? o.binaer : "clamdscan";
-  const args = Array.isArray(o.args) ? Object.freeze(o.args.map(String)) : Object.freeze(["--no-summary", "-"]);
-  const ausfuehren = typeof o.ausfuehren === "function" ? o.ausfuehren : null;
-  const fristMs = Number.isFinite(o.fristMs) && o.fristMs >= 100 ? Math.min(o.fristMs, 120_000) : 30_000;
+  const cfg = istObjekt(o) ? o : {};
+  const binaer = typeof cfg.binaer === "string" ? cfg.binaer : "clamdscan";
+  const args = Array.isArray(cfg.args) ? Object.freeze(cfg.args.map(String)) : Object.freeze(["--no-summary", "-"]);
+  const ausfuehren = typeof cfg.ausfuehren === "function" ? cfg.ausfuehren : null;
+  const fristMs = Number.isFinite(cfg.fristMs) && cfg.fristMs >= 100 ? Math.min(cfg.fristMs, 120_000) : 30_000;
   const binaerOk = binaerZulaessig(binaer, CLAM_NAMEN);
-  const verbunden = binaerOk && (ausfuehren !== null || o.aktiv === true);
+  const verbunden = binaerOk && (ausfuehren !== null || cfg.aktiv === true);
 
   if (!verbunden) {
     const statusObj = Object.freeze({
@@ -302,18 +304,21 @@ export function erzeugeClamAvScannerAdapter(o = {}) {
  * }} [o]
  */
 export function erzeugeLokaleOcrEngine(o = {}) {
-  const pdftotext = typeof o.pdftotext === "string" ? o.pdftotext : "pdftotext";
-  const pdftoppm = typeof o.pdftoppm === "string" ? o.pdftoppm : "pdftoppm";
-  const tesseract = typeof o.tesseract === "string" ? o.tesseract : "tesseract";
+  const cfg = istObjekt(o) ? o : {};
+  const pdftotext = typeof cfg.pdftotext === "string" ? cfg.pdftotext : "pdftotext";
+  const pdftoppm = typeof cfg.pdftoppm === "string" ? cfg.pdftoppm : "pdftoppm";
+  const tesseract = typeof cfg.tesseract === "string" ? cfg.tesseract : "tesseract";
   if (!binaerZulaessig(pdftotext, POPPLER_NAMEN)
     || !binaerZulaessig(pdftoppm, POPPLER_NAMEN)
     || !binaerZulaessig(tesseract, TESSERACT_NAMEN)) {
     throw new LokaleVerarbeitungFehler(LOKAL_CODES.EINGABE_UNGUELTIG);
   }
-  const run = typeof o.ausfuehren === "function" ? o.ausfuehren : standardExecFile;
-  const fristMs = Number.isFinite(o.fristMs) && o.fristMs >= 100 ? Math.min(o.fristMs, 120_000) : 30_000;
-  const seitenMax = Number.isInteger(o.seitenMax) && o.seitenMax >= 1 && o.seitenMax <= 100 ? o.seitenMax : 20;
-  const maxBytes = Number.isInteger(o.maxAusgabeBytes) && o.maxAusgabeBytes >= 1024 ? o.maxAusgabeBytes : 2_097_152;
+  const run = typeof cfg.ausfuehren === "function" ? cfg.ausfuehren : standardExecFile;
+  const fristMs = Number.isFinite(cfg.fristMs) && cfg.fristMs >= 100 ? Math.min(cfg.fristMs, 120_000) : 30_000;
+  const seitenMax = Number.isInteger(cfg.seitenMax) && cfg.seitenMax >= 1 && cfg.seitenMax <= 100 ? cfg.seitenMax : 20;
+  const maxBytes = Number.isInteger(cfg.maxAusgabeBytes) && cfg.maxAusgabeBytes >= 1024
+    ? Math.min(cfg.maxAusgabeBytes, 16 * 1024 * 1024)
+    : 2_097_152;
 
   return async function extrahiereLokal({ mime, bytes, signal }) {
     if (!ERLAUBTE_MIMES.has(mime) || !(bytes instanceof Uint8Array) || bytes.length < 1) {
@@ -527,7 +532,7 @@ export function erkenneTabellenStruktur(eingabe) {
       if (!text) continue;
       const left = Number(teile[6]), top = Number(teile[7]);
       const confRoh = Number(teile[10]);
-      if (!Number.isFinite(left) || !Number.isFinite(top)) continue;
+      if (!Number.isFinite(left) || !Number.isFinite(top) || Math.abs(left) > 1_000_000 || Math.abs(top) > 1_000_000) continue;
       const conf = Number.isFinite(confRoh) && confRoh >= 0 ? Math.min(100, confRoh) : 0;
       woerter.push({ left, top, conf, text });
     }
@@ -550,7 +555,7 @@ export function erkenneTabellenStruktur(eingabe) {
     /** @type {number[]} */
     const anker = [];
     for (const x of xWerte) {
-      if (!anker.length || x - anker[anker.length - 1] > 28) anker.push(x);
+      if (anker.length < 200 && (!anker.length || x - anker[anker.length - 1] > 28)) anker.push(x);
     }
     const spaltenAnzahl = anker.length;
     const konfSumme = woerter.reduce((s, w) => s + w.conf, 0);
@@ -648,8 +653,11 @@ function entwurfHashBerechnen(nutzlast) {
  * @param {{ monat?: string | null, konfidenzSchwelle?: number }} [opt]
  */
 export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
-  const monat = typeof opt.monat === "string" && MONAT_MUSTER.test(opt.monat) ? opt.monat : null;
-  const schwelle = Number.isFinite(opt.konfidenzSchwelle) ? opt.konfidenzSchwelle : 70;
+  const o = istObjekt(opt) ? opt : {};
+  const monat = typeof o.monat === "string" && MONAT_MUSTER.test(o.monat) ? o.monat : null;
+  const schwelle = Number.isFinite(o.konfidenzSchwelle) && o.konfidenzSchwelle >= 0 && o.konfidenzSchwelle <= 100
+    ? o.konfidenzSchwelle
+    : 70;
   const personen = Array.isArray(mandant && mandant.personen) ? mandant.personen.filter(istObjekt) : [];
   const dienstarten = Array.isArray(mandant && mandant.dienstarten) ? mandant.dienstarten.filter(istObjekt) : [];
 
@@ -723,7 +731,10 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
       const codeRoh = String(zeile[sp.spalte] ?? "").trim();
       if (!codeRoh || codeRoh === "-" || codeRoh === "—") continue;
       const dienstId = dienstIndex.get(normText(codeRoh)) || null;
-      const konf = konfZeilen[r] && Number.isFinite(konfZeilen[r][sp.spalte]) ? konfZeilen[r][sp.spalte] : 100;
+      const konfRoh = Array.isArray(konfZeilen[r]) ? konfZeilen[r][sp.spalte] : undefined;
+      const konf = konfRoh === undefined
+        ? 100
+        : (typeof konfRoh === "number" && Number.isFinite(konfRoh) && konfRoh >= 0 ? Math.min(100, konfRoh) : 0);
       if (!dienstId) unbekannteDienste.push({ personId, datum: sp.datum, quellCode: codeRoh });
       zuordnungen.push({
         personId,
@@ -755,18 +766,29 @@ export function zuordnenDienstplanEntwurf(tabelle, mandant, opt = {}) {
  * @param {{ konfidenzSchwelle?: number }} [opt]
  */
 export function pruefeAltplanPlausibilitaet(entwurf, mandant, opt = {}) {
-  const schwelle = Number.isFinite(opt.konfidenzSchwelle) ? opt.konfidenzSchwelle : 70;
+  const o = istObjekt(opt) ? opt : {};
+  const schwelle = Number.isFinite(o.konfidenzSchwelle) && o.konfidenzSchwelle >= 0 && o.konfidenzSchwelle <= 100
+    ? o.konfidenzSchwelle
+    : 70;
   const fehler = [];
   const warnungen = [];
-  const personenIds = new Set((Array.isArray(mandant && mandant.personen) ? mandant.personen : []).filter(istObjekt).map((p) => String(p.id)));
-  const dienstIds = new Set((Array.isArray(mandant && mandant.dienstarten) ? mandant.dienstarten : []).filter(istObjekt).map((d) => String(d.id)));
+  const personenIds = new Set(
+    (Array.isArray(mandant && mandant.personen) ? mandant.personen : [])
+      .filter((p) => istObjekt(p) && p.id !== undefined && p.id !== null && String(p.id).length > 0)
+      .map((p) => String(p.id)),
+  );
+  const dienstIds = new Set(
+    (Array.isArray(mandant && mandant.dienstarten) ? mandant.dienstarten : [])
+      .filter((d) => istObjekt(d) && d.id !== undefined && d.id !== null && String(d.id).length > 0)
+      .map((d) => String(d.id)),
+  );
 
   if (!istObjekt(entwurf) || !Array.isArray(entwurf.zuordnungen)) {
     return { plausibel: false, fehler: ["ENTWURF_UNGUELTIG"], warnungen: [], gepruefteZellen: 0, unsichereZellen: 0 };
   }
-  for (const d of (entwurf.ungueltigeDaten || [])) fehler.push(`UNGUELTIGES_DATUM:${d}`);
-  for (const p of (entwurf.unbekanntePersonen || [])) fehler.push(`UNBEKANNTE_PERSON:${p}`);
-  for (const p of (entwurf.mehrdeutigePersonen || [])) fehler.push(`MEHRDEUTIGE_PERSON:${p}`);
+  for (const d of (Array.isArray(entwurf.ungueltigeDaten) ? entwurf.ungueltigeDaten : [])) fehler.push(`UNGUELTIGES_DATUM:${d}`);
+  for (const p of (Array.isArray(entwurf.unbekanntePersonen) ? entwurf.unbekanntePersonen : [])) fehler.push(`UNBEKANNTE_PERSON:${p}`);
+  for (const p of (Array.isArray(entwurf.mehrdeutigePersonen) ? entwurf.mehrdeutigePersonen : [])) fehler.push(`MEHRDEUTIGE_PERSON:${p}`);
 
   const gesehen = new Set();
   const besetztJeTag = new Map();
@@ -783,12 +805,13 @@ export function pruefeAltplanPlausibilitaet(entwurf, mandant, opt = {}) {
     if (gesehen.has(k)) fehler.push(`DOPPELT:${k}`);
     gesehen.add(k);
     besetztJeTag.set(z.datum, (besetztJeTag.get(z.datum) || 0) + 1);
-    if (Number.isFinite(z.konfidenz) && z.konfidenz < schwelle) {
+    const konfGueltig = typeof z.konfidenz === "number" && Number.isFinite(z.konfidenz) && z.konfidenz >= 0 && z.konfidenz <= 100;
+    if (z.konfidenz !== undefined && (!konfGueltig || z.konfidenz < schwelle)) {
       unsichereZellen += 1;
-      warnungen.push(`NIEDRIGE_KONFIDENZ:${k}:${z.konfidenz}`);
+      warnungen.push(`NIEDRIGE_KONFIDENZ:${k}:${konfGueltig ? z.konfidenz : "UNGUELTIG"}`);
     }
   }
-  for (const tag of (entwurf.spalten || [])) {
+  for (const tag of (Array.isArray(entwurf.spalten) ? entwurf.spalten : [])) {
     if (!besetztJeTag.has(tag)) warnungen.push(`TAG_OHNE_BESETZUNG:${tag}`);
   }
   return {
@@ -802,7 +825,7 @@ export function pruefeAltplanPlausibilitaet(entwurf, mandant, opt = {}) {
 
 function geschuetzteMonateErmitteln(mandant, explizit) {
   const s = new Set();
-  if (explizit) {
+  if (explizit && typeof explizit !== "string" && typeof explizit[Symbol.iterator] === "function") {
     for (const m of explizit) if (typeof m === "string" && MONAT_MUSTER.test(m)) s.add(m);
   }
   if (istObjekt(mandant)) {
@@ -830,17 +853,23 @@ function geschuetzteMonateErmitteln(mandant, explizit) {
  * @param {{ bestaetigt?: boolean, vorschauHash?: string, rolle?: string, geschuetzteMonate?: Iterable<string> | null }} [opt]
  */
 export function uebernehmeAltplanVorschau(entwurf, mandant, opt = {}) {
-  if (!ERLAUBTE_ROLLEN.has(String(opt.rolle ?? ""))) {
+  const o = istObjekt(opt) ? opt : {};
+  if (!ERLAUBTE_ROLLEN.has(String(o.rolle ?? ""))) {
     return { ok: false, code: LOKAL_CODES.ROLLE, fehler: ["Rolle darf Altplan nicht übernehmen."] };
   }
-  if (opt.bestaetigt !== true) {
+  if (o.bestaetigt !== true) {
     return { ok: false, code: LOKAL_CODES.NICHT_BESTAETIGT, fehler: ["Ausdrückliche Bestätigung fehlt."] };
   }
-  const gegeben = typeof opt.vorschauHash === "string" ? opt.vorschauHash : "";
+  const gegeben = typeof o.vorschauHash === "string" ? o.vorschauHash : "";
   if (!HEX64_MUSTER.test(gegeben) || !istObjekt(entwurf)) {
     return { ok: false, code: LOKAL_CODES.HASH_ABWEICHUNG, fehler: ["Vorschau-Prüfsumme ungültig."] };
   }
-  const soll = entwurfHashBerechnen(entwurf);
+  let soll;
+  try {
+    soll = entwurfHashBerechnen(entwurf);
+  } catch {
+    return { ok: false, code: LOKAL_CODES.HASH_ABWEICHUNG, fehler: ["Vorschau-Prüfsumme ungültig."] };
+  }
   if (!timingSafeEqual(Buffer.from(gegeben, "hex"), Buffer.from(soll, "hex"))) {
     return { ok: false, code: LOKAL_CODES.HASH_ABWEICHUNG, fehler: ["Vorschau wurde nach der Prüfung verändert."] };
   }
@@ -848,7 +877,7 @@ export function uebernehmeAltplanVorschau(entwurf, mandant, opt = {}) {
   if (!pruefung.plausibel) {
     return { ok: false, code: LOKAL_CODES.PLAUSIBILITAET, fehler: pruefung.fehler };
   }
-  const geschuetzt = geschuetzteMonateErmitteln(mandant, opt.geschuetzteMonate);
+  const geschuetzt = geschuetzteMonateErmitteln(mandant, o.geschuetzteMonate);
   for (const z of entwurf.zuordnungen) {
     const mon = z.datum.slice(0, 7);
     if (geschuetzt.has(mon)) {
@@ -900,8 +929,9 @@ function fehlerCodeExtrahieren(eintrag) {
  * @param {{ maxZeilen?: number, klarnamen?: string[], rohtext?: string }} [opt]
  */
 export function schwaerzeTabellenVorschau(tabelle, mandant, opt = {}) {
-  const maxZeilen = Number.isInteger(opt.maxZeilen) && opt.maxZeilen >= 1 && opt.maxZeilen <= 50
-    ? opt.maxZeilen
+  const o = istObjekt(opt) ? opt : {};
+  const maxZeilen = Number.isInteger(o.maxZeilen) && o.maxZeilen >= 1 && o.maxZeilen <= 50
+    ? o.maxZeilen
     : MAX_VORSCHAU_ZEILEN;
   const personen = Array.isArray(mandant && mandant.personen) ? mandant.personen.filter(istObjekt) : [];
   const rohZeilen = [];
@@ -914,22 +944,22 @@ export function schwaerzeTabellenVorschau(tabelle, mandant, opt = {}) {
       if (Array.isArray(z)) rohZeilen.push(z.join(" | "));
     }
   }
-  if (rohZeilen.length === 0 && typeof opt.rohtext === "string" && opt.rohtext.trim().length > 0) {
-    const split = opt.rohtext.replace(/\r\n/g, "\n").split("\n").map((z) => z.trim()).filter(Boolean);
+  if (rohZeilen.length === 0 && typeof o.rohtext === "string" && o.rohtext.trim().length > 0) {
+    const split = o.rohtext.replace(/\r\n/g, "\n").split("\n").map((z) => z.trim()).filter(Boolean);
     for (let i = 0; i < Math.min(split.length, maxZeilen); i += 1) {
       rohZeilen.push(split[i]);
     }
   }
   const schw = schwaerzeKlarnamenListe(rohZeilen, {
     personen,
-    klarnamen: Array.isArray(opt.klarnamen) ? opt.klarnamen : undefined,
+    klarnamen: Array.isArray(o.klarnamen) ? o.klarnamen : undefined,
     einzelNachname: true,
   });
   return Object.freeze({
     angewandt: schw.angewandt,
     ersatzAnzahl: schw.ersatzAnzahl,
     kategorien: schw.kategorien,
-    vorschauZeilen: schw.texte,
+    vorschauZeilen: schw.ok ? schw.texte : Object.freeze([]),
     gekuerzt: schw.gekuerzt || (tabelle && Array.isArray(tabelle.zeilen) ? tabelle.zeilen.length > maxZeilen : false),
   });
 }
@@ -969,14 +999,73 @@ export function sanitierePlausibilitaetFuerAntwort(plausibilitaet) {
  * Zuordnungsentwurf → Plausibilitätsprüfung. Mutiert `mandant` niemals.
  * @param {{ mime: string, bytes: Buffer | Uint8Array, mandant: any, monat?: string | null, klarnamen?: string[] }} eingabe
  */
-export function verarbeiteAltplanDokumentLokal({ mime, bytes, mandant, monat = null, klarnamen = [] }) {
+export function verarbeiteAltplanDokumentLokal(eingabe) {
+  const e = istObjekt(eingabe) ? eingabe : {};
+  const { mime, bytes, mandant, monat = null, klarnamen = [] } = e;
+  const eingabeGueltig = typeof mime === "string"
+    && bytes instanceof Uint8Array
+    && Number.isSafeInteger(bytes.length)
+    && bytes.length >= 1
+    && bytes.length <= LOKAL_BYTES_MAX;
+  const monatNorm = typeof monat === "string" && MONAT_MUSTER.test(monat) ? monat : null;
+
+  if (!eingabeGueltig) {
+    const leerHash = entwurfHashBerechnen({
+      monat: monatNorm,
+      zuordnungen: [],
+      unbekanntePersonen: [],
+      mehrdeutigePersonen: [],
+      unbekannteDienste: [],
+      ungueltigeDaten: [],
+    });
+    const plausibilitaet = sanitierePlausibilitaetFuerAntwort(null);
+    return Object.freeze({
+      verarbeitungsweg: "lokal_0eur",
+      keineExterneUebertragung: true,
+      monatsbudget: 0,
+      pruefart: PRUEFART_LOKAL_STRUKTUR,
+      clamavAktiv: false,
+      quelle: null,
+      format: null,
+      spaltenAnzahl: 0,
+      zeilenAnzahl: 0,
+      hatTextlayer: null,
+      metadatenBereinigt: null,
+      entfernteMetadaten: null,
+      vorschauHash: leerHash,
+      zuordnungenAnzahl: 0,
+      zuordnungenVorschau: Object.freeze([]),
+      spalten: Object.freeze([]),
+      unbekanntePersonenAnzahl: 0,
+      mehrdeutigePersonenAnzahl: 0,
+      unbekannteDiensteAnzahl: 0,
+      ungueltigeDatenAnzahl: 0,
+      plausibel: false,
+      fehlerAnzahl: plausibilitaet.fehlerAnzahl,
+      warnungenAnzahl: 0,
+      plausibilitaet,
+      schwaerzung: Object.freeze({
+        angewandt: false,
+        ersatzAnzahl: 0,
+        kategorien: Object.freeze({ klarnamen: 0, personalnummer: 0, email: 0, iban: 0, telefon: 0 }),
+        vorschauZeilen: Object.freeze([]),
+        gekuerzt: false,
+      }),
+      xlsxHinweise: null,
+      neutralisierteFormeln: 0,
+      hinweise: Object.freeze(["Dokumenteingabe konnte lokal nicht ausgewertet werden."]),
+      uebernahmeModus: "nur_vorschau",
+      ueberschreibtProduktivplan: false,
+    });
+  }
+
   const extr = extrahiereLokalDokument({ mime, bytes });
   const erg = extr.ergebnis || {};
   const personen = Array.isArray(mandant && mandant.personen) ? mandant.personen.filter(istObjekt) : [];
 
   let tabelle = null;
   let rohtext = "";
-  let hinweise = Array.isArray(erg.hinweise) ? [...erg.hinweise] : [];
+  const hinweise = Array.isArray(erg.hinweise) ? [...erg.hinweise] : [];
 
   if (extr.art === "tabelle") {
     tabelle = erg;
@@ -987,12 +1076,11 @@ export function verarbeiteAltplanDokumentLokal({ mime, bytes, mandant, monat = n
     }
   }
 
-  const schwaerzung = schwaerzeTabellenVorschau(tabelle, mandant, { rohtext, klarnamen });
   const hatTabelle = !!tabelle && Array.isArray(tabelle.kopfzeile) && tabelle.kopfzeile.length > 0;
   const entwurf = hatTabelle
-    ? zuordnenDienstplanEntwurf(tabelle, mandant, { monat })
+    ? zuordnenDienstplanEntwurf(tabelle, mandant, { monat: monatNorm })
     : {
-      monat: typeof monat === "string" && MONAT_MUSTER.test(monat) ? monat : null,
+      monat: monatNorm,
       spalten: [],
       zuordnungen: [],
       unbekanntePersonen: [],
@@ -1000,7 +1088,7 @@ export function verarbeiteAltplanDokumentLokal({ mime, bytes, mandant, monat = n
       unbekannteDienste: [],
       ungueltigeDaten: [],
       vorschauHash: entwurfHashBerechnen({
-        monat: typeof monat === "string" && MONAT_MUSTER.test(monat) ? monat : null,
+        monat: monatNorm,
         zuordnungen: [],
         unbekanntePersonen: [],
         mehrdeutigePersonen: [],
@@ -1008,6 +1096,13 @@ export function verarbeiteAltplanDokumentLokal({ mime, bytes, mandant, monat = n
         ungueltigeDaten: [],
       }),
     };
+  /* Unbekannte/mehrdeutige Namen aus Spalte 0 werden VOR jeder Vorschau-Ausgabe mitgeschwärzt. */
+  const alleKlarnamen = [
+    ...(Array.isArray(klarnamen) ? klarnamen : []),
+    ...entwurf.unbekanntePersonen,
+    ...entwurf.mehrdeutigePersonen,
+  ];
+  const schwaerzung = schwaerzeTabellenVorschau(tabelle, mandant, { rohtext, klarnamen: alleKlarnamen });
   const plausRoh = pruefeAltplanPlausibilitaet(entwurf, mandant);
   const plausibilitaet = sanitierePlausibilitaetFuerAntwort(plausRoh);
 
@@ -1015,10 +1110,10 @@ export function verarbeiteAltplanDokumentLokal({ mime, bytes, mandant, monat = n
   if (erg.xlsxHinweise && istObjekt(erg.xlsxHinweise)) {
     const blattSchw = schwaerzeKlarnamenListe(
       Array.isArray(erg.xlsxHinweise.blaetter) ? erg.xlsxHinweise.blaetter : [],
-      { personen, klarnamen, einzelNachname: true },
+      { personen, klarnamen: alleKlarnamen, einzelNachname: true },
     );
     xlsxHinweise = Object.freeze({
-      blaetter: blattSchw.texte,
+      blaetter: blattSchw.ok ? blattSchw.texte : Object.freeze([]),
       blattAnzahl: Number.isInteger(erg.xlsxHinweise.blattAnzahl) ? erg.xlsxHinweise.blattAnzahl : 0,
       zeilenGesamt: Number.isInteger(erg.xlsxHinweise.zeilenGesamt) ? erg.xlsxHinweise.zeilenGesamt : 0,
       formelAnzahl: Number.isInteger(erg.xlsxHinweise.formelAnzahl) ? erg.xlsxHinweise.formelAnzahl : 0,

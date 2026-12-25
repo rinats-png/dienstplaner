@@ -14,7 +14,7 @@
        über `bildMetadatenBereinigen` sowie Hinweis auf fehlende lokale OCR-Engine.
    ========================================================================== */
 import { inflateSync } from "node:zlib";
-import { leseZipArchivBegrenzt, MIME_CSV, MIME_XLSX } from "./strukturpruefung.mjs";
+import { leseZipArchivBegrenzt, LOKAL_BYTES_MAX, MIME_CSV, MIME_XLSX } from "./strukturpruefung.mjs";
 import { bildMetadatenBereinigen } from "../upload/metadaten.mjs";
 
 const CSV_MAX_ZEILEN = 2000;
@@ -25,8 +25,65 @@ const XLSX_MAX_STRINGS = 50_000;
 const PDF_MAX_STREAMS = 200;
 const PDF_MAX_STREAM_ENTPACKT = 2 * 1024 * 1024;
 const PDF_MAX_GESAMT_ENTPACKT = 5 * 1024 * 1024;
+const MAGIC_PDF = Buffer.from("%PDF-", "latin1");
 
-const FORMEL_GEFAHR_MUSTER = /^[=@]|^[+-](?=[A-Za-z(])/;
+const FORMEL_GEFAHR_MUSTER = /^[=@]|^[+-](?=[A-Za-z(=@])/;
+
+function sichereBytes(bytes, maxBytes = LOKAL_BYTES_MAX) {
+  if (!(bytes instanceof Uint8Array)) return null;
+  const len = bytes.length;
+  if (!Number.isSafeInteger(len) || len < 1 || len > maxBytes) return null;
+  const buf = Buffer.from(bytes);
+  return buf.length >= 1 && buf.length <= maxBytes ? buf : null;
+}
+
+function hatBinaereSteuerzeichen(buf) {
+  for (let i = 0; i < buf.length; i += 1) {
+    const b = buf[i];
+    if (b === 0x00 || (b >= 0x01 && b <= 0x08) || b === 0x0b || b === 0x0c || (b >= 0x0e && b <= 0x1f)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function leereCsvAntwort(hinweis) {
+  return {
+    format: "csv",
+    quelle: "csv_lokal",
+    trennzeichen: ";",
+    kopfzeile: [],
+    zeilen: [],
+    spaltenAnzahl: 0,
+    mittlereKonfidenz: 0,
+    zellenKonfidenz: [],
+    neutralisierteFormeln: 0,
+    gekuerzt: false,
+    hinweise: [hinweis],
+  };
+}
+
+function leereXlsxAntwort(hinweis) {
+  return {
+    format: "xlsx",
+    quelle: "xlsx_lokal",
+    kopfzeile: [],
+    zeilen: [],
+    spaltenAnzahl: 0,
+    mittlereKonfidenz: 0,
+    zellenKonfidenz: [],
+    neutralisierteFormeln: 0,
+    gekuerzt: false,
+    xlsxHinweise: { blaetter: [], blattAnzahl: 0, zeilenGesamt: 0, formelAnzahl: 0, nurHinweise: true },
+    hinweise: [hinweis],
+  };
+}
+
+function xmlCodepunktZulaessig(code) {
+  return Number.isFinite(code)
+    && code <= 0x10ffff
+    && (code === 0x09 || code === 0x0a || code === 0x0d || code >= 0x20);
+}
 
 function neutralisiereFormel(wert) {
   const s = String(wert ?? "");
@@ -42,11 +99,11 @@ function xmlEntitaetenAufloesen(s) {
     .replace(/&apos;/g, "'")
     .replace(/&#x([0-9A-Fa-f]+);/g, (_, hex) => {
       const code = parseInt(hex, 16);
-      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
+      return xmlCodepunktZulaessig(code) ? String.fromCodePoint(code) : "";
     })
     .replace(/&#(\d+);/g, (_, dez) => {
       const code = parseInt(dez, 10);
-      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
+      return xmlCodepunktZulaessig(code) ? String.fromCodePoint(code) : "";
     })
     .replace(/&amp;/g, "&");
 }
@@ -88,11 +145,25 @@ function erkenneCsvTrennzeichen(text) {
  * @param {Buffer | Uint8Array} bytes
  */
 export function extrahiereCsvTabelle(bytes) {
-  const buf = Buffer.from(bytes);
+  const buf = sichereBytes(bytes);
+  if (!buf) {
+    return leereCsvAntwort("CSV-Datei konnte lokal nicht gelesen werden (leer, ungültig oder zu groß).");
+  }
+  if (hatBinaereSteuerzeichen(buf)) {
+    return leereCsvAntwort("CSV-Datei enthält binäre Inhalte und wurde nicht ausgewertet.");
+  }
   const nutz = buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf
     ? buf.subarray(3)
     : buf;
-  const text = new TextDecoder("utf-8", { fatal: true }).decode(nutz);
+  if (nutz.length < 1) {
+    return leereCsvAntwort("Keine lesbaren Tabellenzeilen in der CSV-Datei gefunden.");
+  }
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(nutz);
+  } catch {
+    return leereCsvAntwort("CSV-Datei enthält ungültiges UTF-8 und wurde nicht ausgewertet.");
+  }
   const trenner = erkenneCsvTrennzeichen(text);
 
   const zeilenRoh = [];
@@ -157,11 +228,17 @@ export function extrahiereCsvTabelle(bytes) {
   const kopfzeile = zeilenRoh.length > 0 ? auffuellen(zeilenRoh[0]) : [];
   const zeilen = zeilenRoh.slice(1).map(auffuellen);
   const hinweise = [];
+  if (inQuotes) {
+    hinweise.push("Nicht geschlossene Anführungszeichen in CSV erkannt.");
+  }
   if (neutralisierteFormeln > 0) {
     hinweise.push(`${neutralisierteFormeln} potenzielle Formelzelle(n) wurden als Text neutralisiert.`);
   }
   if (gekuerzt) {
     hinweise.push("Große Tabelle wurde auf die lokale Vorschaugrenze begrenzt.");
+  }
+  if (kopfzeile.length === 0) {
+    hinweise.push("Keine lesbaren Tabellenzeilen in der CSV-Datei gefunden.");
   }
 
   return {
@@ -171,7 +248,7 @@ export function extrahiereCsvTabelle(bytes) {
     kopfzeile,
     zeilen,
     spaltenAnzahl,
-    mittlereKonfidenz: 100,
+    mittlereKonfidenz: kopfzeile.length > 0 ? 100 : 0,
     zellenKonfidenz: zeilen.map((r) => r.map(() => 100)),
     neutralisierteFormeln,
     gekuerzt,
@@ -317,14 +394,14 @@ function extrahiereTextAusPdfStream(streamText) {
       abschliessen();
       letztesY = null;
     } else if (op === "Td" || op === "TD") {
-      if (letztesToken && letztesToken.typ === "num" && Math.abs(letztesToken.wert) > 2) {
+      if (letztesToken && letztesToken.typ === "num" && Number.isFinite(letztesToken.wert) && Math.abs(letztesToken.wert) > 2) {
         abschliessen();
       } else if (aktuelle.length > 0 && !aktuelle.endsWith(" ") && !aktuelle.endsWith("\t")) {
         aktuelle += "\t";
       }
       letztesToken = null;
     } else if (op === "Tm") {
-      if (letztesToken && letztesToken.typ === "num") {
+      if (letztesToken && letztesToken.typ === "num" && Number.isFinite(letztesToken.wert)) {
         if (letztesY !== null && Math.abs(letztesToken.wert - letztesY) > 2) abschliessen();
         else if (aktuelle.length > 0 && !aktuelle.endsWith("\t")) aktuelle += "\t";
         letztesY = letztesToken.wert;
@@ -344,7 +421,16 @@ function extrahiereTextAusPdfStream(streamText) {
  * @param {Buffer | Uint8Array} bytes
  */
 export function extrahierePdfText(bytes) {
-  const buf = Buffer.from(bytes);
+  const buf = sichereBytes(bytes);
+  if (!buf || buf.length < MAGIC_PDF.length || !buf.subarray(0, MAGIC_PDF.length).equals(MAGIC_PDF)) {
+    return {
+      format: "text",
+      quelle: "pdf_ungueltig",
+      inhalt: "",
+      hatTextlayer: false,
+      hinweise: ["PDF-Datei konnte lokal nicht gelesen werden (leer, ungültig oder zu groß)."],
+    };
+  }
   const latin = buf.toString("latin1");
   const teile = [];
   let pos = 0;
@@ -478,38 +564,39 @@ function findeErstesBlattPfad(archiv) {
  * @param {Buffer | Uint8Array} bytes
  */
 export function extrahiereXlsxHinweise(bytes) {
-  const buf = Buffer.from(bytes);
+  const buf = sichereBytes(bytes);
+  if (!buf) {
+    return leereXlsxAntwort("XLSX-Archiv konnte lokal nicht gelesen werden (leer, ungültig oder zu groß).");
+  }
   const archiv = leseZipArchivBegrenzt(buf);
   if (!archiv.ok) {
-    return {
-      format: "xlsx",
-      quelle: "xlsx_lokal",
-      kopfzeile: [],
-      zeilen: [],
-      spaltenAnzahl: 0,
-      mittlereKonfidenz: 0,
-      zellenKonfidenz: [],
-      neutralisierteFormeln: 0,
-      gekuerzt: false,
-      xlsxHinweise: { blaetter: [], blattAnzahl: 0, zeilenGesamt: 0, formelAnzahl: 0, nurHinweise: true },
-      hinweise: ["XLSX-Archiv konnte lokal nicht gelesen werden."],
-    };
+    return leereXlsxAntwort("XLSX-Archiv konnte lokal nicht gelesen werden.");
   }
-  const blaetter = archiv.eintraege.has("xl/workbook.xml")
-    ? leseBlattNamen(archiv.eintraege.get("xl/workbook.xml")().toString("utf8"))
-    : [];
-  const sharedStrings = archiv.eintraege.has("xl/sharedStrings.xml")
-    ? leseSharedStrings(archiv.eintraege.get("xl/sharedStrings.xml")().toString("utf8"))
-    : [];
-  const blattPfad = findeErstesBlattPfad(archiv);
+  let blaetter;
+  let sharedStrings;
+  let blattPfad;
+  let sheetXml = null;
+  try {
+    blaetter = archiv.eintraege.has("xl/workbook.xml")
+      ? leseBlattNamen(archiv.eintraege.get("xl/workbook.xml")().toString("utf8"))
+      : [];
+    sharedStrings = archiv.eintraege.has("xl/sharedStrings.xml")
+      ? leseSharedStrings(archiv.eintraege.get("xl/sharedStrings.xml")().toString("utf8"))
+      : [];
+    blattPfad = findeErstesBlattPfad(archiv);
+    if (blattPfad) {
+      sheetXml = archiv.eintraege.get(blattPfad)().toString("utf8");
+    }
+  } catch {
+    return leereXlsxAntwort("XLSX-Archiv konnte lokal nicht gelesen werden.");
+  }
   const rohReihen = [];
   let formelAnzahl = 0;
   let neutralisierteFormeln = 0;
   let gekuerzt = false;
   let zeilenGesamt = 0;
 
-  if (blattPfad) {
-    const sheetXml = archiv.eintraege.get(blattPfad)().toString("utf8");
+  if (sheetXml !== null) {
     const rowMuster = /<row\b[^>]*>([\s\S]*?)<\/row>/g;
     let rm;
     while ((rm = rowMuster.exec(sheetXml)) !== null) {
@@ -581,7 +668,7 @@ export function extrahiereXlsxHinweise(bytes) {
     kopfzeile,
     zeilen,
     spaltenAnzahl,
-    mittlereKonfidenz: 100,
+    mittlereKonfidenz: kopfzeile.length > 0 ? 100 : 0,
     zellenKonfidenz: zeilen.map((r) => r.map(() => 100)),
     neutralisierteFormeln,
     gekuerzt,
@@ -600,8 +687,15 @@ export function extrahiereXlsxHinweise(bytes) {
  * Einheitlicher lokaler 0-€-Extraktor für PDF, PNG, JPEG, CSV und XLSX.
  * @param {{ mime: string, bytes: Buffer | Uint8Array }} eingabe
  */
-export function extrahiereLokalDokument({ mime, bytes }) {
-  const buf = Buffer.from(bytes);
+export function extrahiereLokalDokument(eingabe) {
+  if (!eingabe || typeof eingabe !== "object" || typeof eingabe.mime !== "string") {
+    return { art: "unbekannt", ergebnis: { format: "unbekannt", quelle: null, hinweise: ["Dokumenteingabe ist ungültig oder leer."] } };
+  }
+  const buf = sichereBytes(eingabe.bytes);
+  if (!buf) {
+    return { art: "unbekannt", ergebnis: { format: "unbekannt", quelle: null, hinweise: ["Dokumenteingabe ist ungültig, leer oder zu groß."] } };
+  }
+  const { mime } = eingabe;
   if (mime === MIME_CSV) return { art: "tabelle", ergebnis: extrahiereCsvTabelle(buf) };
   if (mime === MIME_XLSX) return { art: "tabelle", ergebnis: extrahiereXlsxHinweise(buf) };
   if (mime === "application/pdf") return { art: "text", ergebnis: extrahierePdfText(buf) };

@@ -120,7 +120,7 @@ describe("Startseite (Rechner, Referenz 00)", () => {
     const ausgl = S.ausgleichSpitze(s.mandant, HEUTE);
     expect(ausgl).not.toBeNull();
     expect(html).toContain(`aria-label="${n1(ausgl.woche)} Stunden im Schnitt pro Woche, Grenze 48 Stunden"`);
-    const v = befunde.filter((x) => x.schwere === "danger").length, w = befunde.filter((x) => x.schwere === "warn").length;
+    const v = befunde.filter((x) => x.schwere === "danger").length, w = befunde.filter((x) => x.schwere === "warn" || x.schwere === "info").length;
     if (v) expect(t).toMatch(new RegExp(`${v} (Verstoß|Verstöße)`));
     if (w) expect(t).toMatch(new RegExp(`${w} (Hinweis|Hinweise)`));
   });

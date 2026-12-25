@@ -40,7 +40,14 @@ export const MEHRARBEIT = Object.freeze({ standard: 3, hoechst: 10, gesetzWoche:
 /** Feld der Steuerung. */
 export const MEHRARBEIT_FELD = "planerMehrarbeit";
 
-const zahl = (x) => (typeof x === "number" && Number.isFinite(x) ? x : null);
+const alsZahl = (x) => {
+  if (typeof x === "number") return Number.isFinite(x) ? x : null;
+  if (typeof x === "string" && x.trim() !== "") {
+    const n = Number(x);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+};
 const rund2 = (x) => Math.round(x * 100) / 100;
 
 /** Mittlere Dauer der Dienste, die der Planer anbietet (nicht archiviert, keine Rufbereitschaft, Dauer > 0); 0 ohne solche. */
@@ -49,8 +56,8 @@ export function mittlereDienstdauer(m) {
   for (const da of m && Array.isArray(m.dienstarten) ? m.dienstarten : []) {
     if (!da || da.archiviert === true || da.rufbereitschaft) continue;
     let h = 0;
-    try { h = Number(dauer(da)) || 0; } catch { h = 0; }
-    if (h > 0) l.push(h);
+    try { h = Number(dauer(da)); } catch { h = 0; }
+    if (Number.isFinite(h) && h > 0) l.push(h);
   }
   return l.length ? l.reduce((a, b) => a + b, 0) / l.length : 0;
 }
@@ -68,12 +75,12 @@ export function mittlereDienstdauer(m) {
  */
 export function mehrarbeitGrenzen(m) {
   const e = m && m.einstellungen && typeof m.einstellungen === "object" ? m.einstellungen : {};
-  const w = zahl(Number(e.sollWochenstunden));
+  const w = alsZahl(e.sollWochenstunden);
   const wochenstunden = w !== null && w > 0 && w <= 60 ? w : 40;
   const mittel = mittlereDienstdauer(m);
   const stundenJeMonat = Math.max(0, MEHRARBEIT.gesetzWoche - wochenstunden) * 52 / 12;
   const hoechst = mittel > 0 ? Math.max(0, Math.min(MEHRARBEIT.hoechst, Math.floor(stundenJeMonat / mittel + 1e-9))) : MEHRARBEIT.hoechst;
-  const g = zahl(Number(e.ausgleichGrenze));
+  const g = alsZahl(e.ausgleichGrenze);
   return { wochenstunden, gesetzWoche: MEHRARBEIT.gesetzWoche, mittlereDauer: rund2(mittel), stundenJeMonat: rund2(stundenJeMonat), hoechst,
     ausgleichGrenze: g !== null && g > 0 ? g : 40, standard: MEHRARBEIT.standard };
 }

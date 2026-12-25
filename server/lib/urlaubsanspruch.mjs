@@ -25,7 +25,11 @@ export const JAHRESANSPRUCH_FELD = "urlaubsanspruchJahr";
 export const URLAUB_UNGUELTIG_CODE = "URLAUBSANGABE_UNGUELTIG";
 
 const TAG_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-const istTag = (s) => typeof s === "string" && TAG_RE.test(s);
+const istTag = (s) => {
+  if (typeof s !== "string" || !TAG_RE.test(s)) return false;
+  const [j, m, t] = s.split("-").map(Number);
+  return new Date(Date.UTC(j, m - 1, t)).toISOString().slice(0, 10) === s;
+};
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
 const runde2 = (x) => Math.round(x * 100) / 100;

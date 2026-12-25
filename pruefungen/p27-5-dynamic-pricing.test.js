@@ -197,7 +197,7 @@ describe("P27-5 / L-P1-03: Dynamische Preisquelle, Cache & geplante Aktivierung"
     expect(vorFaellig).toMatchObject({ ok: true, aktiviert: [], unveraendert: true });
     await preisCacheAusStoreLaden(store, { force: true });
     expect(aktivePreisversionId()).toBe(AKTUELLE_PREISVERSION);
-    expect(preisversionFuer(null)).toBe("2026-12-21");
+    expect(preisversionFuer(null)).toBe("2026-12-24");
 
     /* 4. Ab gueltigAb: Scheduler aktiviert genau einmal (mit Audit) */
     const lauf1 = await preisversionAktivierungLauf(store, {

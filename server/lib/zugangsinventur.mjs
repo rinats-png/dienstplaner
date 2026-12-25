@@ -33,7 +33,7 @@ import { erstleitungOffen } from "./erstleitung.mjs";
 import { alleKonten } from "./konten.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
-const ohnePerson = (p) => p === null || p === undefined || p === "";
+const ohnePerson = (p) => p === null || p === undefined || (typeof p === "string" && p.trim() === "");
 const ROLLE = /^[a-z]{2,24}$/;
 
 /** Selbststart-Code einer Nicht-Leitungsrolle mit Person (W1-L1) — Merkmal am Zugang, nie der Name. */

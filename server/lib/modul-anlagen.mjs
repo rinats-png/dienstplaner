@@ -50,7 +50,8 @@ const echterTag = (s) => {
   const t = new Date(`${s}T12:00:00Z`);
   return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s;
 };
-const idSchluessel = (id) => (typeof id === "string" ? (id ? id : null) : typeof id === "number" && Number.isFinite(id) ? String(id) : null);
+const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const idSchluessel = (id) => (typeof id === "string" ? (id.trim().length >= 1 ? id : null) : typeof id === "number" && Number.isFinite(id) ? String(id) : null);
 
 /** @param {any} bm */
 export const istAnlage = (bm) => istObjekt(bm) && bm.art === ANLAGE_ART;
@@ -68,9 +69,11 @@ export function pruefeAnlage(bm) {
     if (!istObjekt(bm.mindestBesetzung)) return `Anlage ${name}: Mindestbesetzung je Dienstart erwartet.`;
     const e = Object.entries(bm.mindestBesetzung);
     if (e.length > ANLAGEN_GRENZEN.dienstartenMax) return `Anlage ${name}: zu viele Dienstarten.`;
-    for (const [, n] of e)
+    for (const [k, n] of e) {
+      if (!k.trim() || k.length > 60) return `Anlage ${name}: Dienstart-Kennung ungültig.`;
       if (!Number.isInteger(n) || n < 0 || n > ANLAGEN_GRENZEN.besetzungMax)
         return `Anlage ${name}: Mindestbesetzung ist eine ganze Zahl von 0 bis ${ANLAGEN_GRENZEN.besetzungMax}.`;
+    }
   }
   if (bm.grundlage !== undefined && bm.grundlage !== null) {
     const g = typeof bm.grundlage === "string" ? bm.grundlage.trim() : null;
@@ -180,8 +183,10 @@ export function anlageLaeuft(anlage, datum) {
  * @param {ReturnType<typeof anlagenIndex> | null} [index]
  */
 export function anlagenBedarf(m, datum, dienstId, index = null) {
+  const dKey = idSchluessel(dienstId);
+  if (dKey === null) return { summe: 0, offen: false, anlagen: [] };
   if (index) {
-    const key = `${datum}|${dienstId}`;
+    const key = `${datum}|${dKey}`;
     const hit = index.bedarfCache.get(key);
     if (hit) return hit;
     const anlagen = [];
@@ -191,7 +196,7 @@ export function anlagenBedarf(m, datum, dienstId, index = null) {
     const listeA = index.anlagen;
     for (let i = 0; i < listeA.length; i += 1) {
       const a = listeA[i];
-      const soll = Number.isInteger(a.mindestBesetzung[dienstId]) ? a.mindestBesetzung[dienstId] : 0;
+      const soll = hat(a.mindestBesetzung, dKey) && Number.isInteger(a.mindestBesetzung[dKey]) ? a.mindestBesetzung[dKey] : 0;
       if (soll <= 0) continue;
       let laeuft;
       let aOffen;
@@ -221,7 +226,7 @@ export function anlagenBedarf(m, datum, dienstId, index = null) {
   for (let i = 0; i < raw.length; i += 1) {
     const a = raw[i];
     if (!istAnlage(a) || !istObjekt(a.mindestBesetzung)) continue;
-    const soll = Number.isInteger(a.mindestBesetzung[dienstId]) ? a.mindestBesetzung[dienstId] : 0;
+    const soll = hat(a.mindestBesetzung, dKey) && Number.isInteger(a.mindestBesetzung[dKey]) ? a.mindestBesetzung[dKey] : 0;
     if (soll <= 0) continue;
     const l = anlageLaeuft(a, datum);
     if (l.laeuft === false) continue;
@@ -314,7 +319,7 @@ export function anlagenBefunde(m, datum, dienstId, personen, { auswerten, module
  */
 export function anlagenPruefBefunde(m, datum, dienstId, dienstName, personen, { auswerten, module = BRANCHENMODULE, index = null }) {
   if (!modulAktiv(m, "anlagen", module)) return [];
-  const teilnehmer = (Array.isArray(personen) ? personen : []).map((p) => ({ id: p.id, merkmale: [] }));
+  const teilnehmer = (Array.isArray(personen) ? personen : []).filter(istObjekt).map((p) => ({ id: p.id, merkmale: [] }));
   return anlagenBefunde(m, datum, dienstId, teilnehmer, { auswerten, module, index }).map((roh) => {
     const ab = regelwertAnwenden(m, roh, datum);
     return {
@@ -354,10 +359,17 @@ export function anlagenPruefFilter(m, darfPlanen, module = BRANCHENMODULE) {
  * @returns {{ grund?: string }}
  */
 export function anlagenZusammen(neuM, altM) {
-  const vorher = new Map((Array.isArray(altM && altM.betriebsmittel) ? altM.betriebsmittel : [])
-    .filter((x) => x && typeof x === "object").map((x) => [String(x.id), JSON.stringify(x)]));
+  const vorher = new Map();
+  for (const x of Array.isArray(altM && altM.betriebsmittel) ? altM.betriebsmittel : []) {
+    if (!istObjekt(x)) continue;
+    const key = idSchluessel(x.id);
+    if (key !== null) vorher.set(key, JSON.stringify(x));
+  }
   for (const bm of Array.isArray(neuM && neuM.betriebsmittel) ? neuM.betriebsmittel : []) {
-    if (bm && typeof bm === "object" && vorher.get(String(bm.id)) === JSON.stringify(bm)) continue;
+    if (istObjekt(bm)) {
+      const key = idSchluessel(bm.id);
+      if (key !== null && vorher.get(key) === JSON.stringify(bm)) continue;
+    }
     const f = pruefeAnlage(bm);
     if (f) return { grund: f };
   }
@@ -376,11 +388,12 @@ export function anlagenZusammen(neuM, altM) {
  */
 export function anlagenWaisenschutz(neuM, altM) {
   if (neuM && Array.isArray(neuM.betriebsmittel)) {
-    const bleibt = new Set(neuM.betriebsmittel.filter(istAnlage).map((x) => String(x.id)));
+    const bleibt = new Set(neuM.betriebsmittel.filter(istAnlage).map((x) => idSchluessel(x.id)).filter((x) => x !== null));
     const mitKompetenzen = Array.isArray(neuM.kompetenzen) ? neuM : altM;
     for (const a of (Array.isArray(altM && altM.betriebsmittel) ? altM.betriebsmittel : []).filter(istAnlage)) {
-      if (bleibt.has(String(a.id))) continue;
-      const v = anlageVerweise(mitKompetenzen, a.id);
+      const aid = idSchluessel(a.id);
+      if (aid === null || bleibt.has(aid)) continue;
+      const v = anlageVerweise(mitKompetenzen, aid);
       if (v.length) return { grund: `Anlage ${String(a.name || a.id).slice(0, 60)}: Es verweisen noch Kompetenzen darauf (${v.join(", ")}) — erst die Kompetenzen lösen.` };
     }
   }

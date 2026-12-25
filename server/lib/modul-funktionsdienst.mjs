@@ -54,7 +54,8 @@ const echterTag = (s) => {
   return ok;
 };
 const imFenster = (s, jetzt = Date.now()) => Math.abs(new Date(`${s}T12:00:00Z`).getTime() - jetzt) <= FUNKTION_GRENZEN.tageSpanne * 86400000 + 43200000;
-const idOk = (s) => typeof s === "string" && s.length >= 1 && s.length <= FUNKTION_GRENZEN.idMax;
+const idOk = (s) => typeof s === "string" && s.trim().length >= 1 && s.length <= FUNKTION_GRENZEN.idMax;
+const idSchluessel = (id) => (typeof id === "string" ? (id.trim().length >= 1 ? id : null) : typeof id === "number" && Number.isFinite(id) ? String(id) : null);
 
 /**
  * Prüft die Funktionsbereiche. Leer oder fehlend ist in Ordnung.
@@ -77,7 +78,7 @@ export function pruefeFunktionsbereiche(bereiche) {
     if (b.soll !== undefined && b.soll !== null) {
       if (!istObjekt(b.soll)) return `${wo}: Sollbesetzung je Dienstart erwartet.`;
       for (const [k, n] of Object.entries(b.soll))
-        if (k.length > 12 || !Number.isInteger(n) || n < 0 || n > FUNKTION_GRENZEN.sollMax)
+        if (!k.trim() || k.length > 12 || !Number.isInteger(n) || n < 0 || n > FUNKTION_GRENZEN.sollMax)
           return `${wo}: Sollbesetzung ist eine ganze Zahl von 0 bis ${FUNKTION_GRENZEN.sollMax}.`;
     }
     if (b.qualifikationen !== undefined && b.qualifikationen !== null
@@ -103,7 +104,7 @@ export function pruefeFunktionsPlan(plan, alt) {
   for (const k of schluessel) {
     if (hat(vorher, k) && vorher[k] === plan[k]) continue;
     const i = k.lastIndexOf("|");
-    if (i < 1 || i > FUNKTION_GRENZEN.idMax || !echterTag(k.slice(i + 1))) return "Funktionsplan: Schlüssel haben die Form „Person|JJJJ-MM-TT“.";
+    if (i < 1 || i > FUNKTION_GRENZEN.idMax || !idOk(k.slice(0, i)) || !echterTag(k.slice(i + 1))) return "Funktionsplan: Schlüssel haben die Form „Person|JJJJ-MM-TT“.";
     if (!imFenster(k.slice(i + 1))) return "Funktionsplan: der Tag liegt mehr als zwei Jahre von heute entfernt.";
     if (!idOk(plan[k])) return "Funktionsplan: der Bereich ist eine Kennung.";
   }
@@ -116,7 +117,7 @@ export function funktionsIndex(m) {
   const raw = Array.isArray(m && m.funktionsbereiche) ? m.funktionsbereiche : [];
   for (let i = 0; i < raw.length; i += 1) {
     const b = raw[i];
-    if (istObjekt(b)) ix.set(b.id, b);
+    if (istObjekt(b) && idSchluessel(b.id) !== null) ix.set(b.id, b);
   }
   return ix;
 }
@@ -132,26 +133,28 @@ export function funktionsdienstIndex(m) {
   const rawQ = Array.isArray(m && m.qualifikationen) ? m.qualifikationen : [];
   for (let i = 0; i < rawQ.length; i += 1) {
     const q = rawQ[i];
-    if (istObjekt(q)) qualifikationen.set(q.id, q);
+    if (istObjekt(q) && idSchluessel(q.id) !== null) qualifikationen.set(q.id, q);
   }
   const stufenMap = new Map();
   const rawS = Array.isArray(m && m.bereitschaftStufen) ? m.bereitschaftStufen : [];
   for (let i = 0; i < rawS.length; i += 1) {
     const s = rawS[i];
-    if (istObjekt(s)) stufenMap.set(String(s.id), s);
+    const sid = istObjekt(s) ? idSchluessel(s.id) : null;
+    if (sid !== null) stufenMap.set(sid, s);
   }
   const personenMap = new Map();
   const rawP = Array.isArray(m && m.personen) ? m.personen : [];
   for (let i = 0; i < rawP.length; i += 1) {
     const p = rawP[i];
-    if (istObjekt(p)) personenMap.set(String(p.id), p);
+    const pid = istObjekt(p) ? idSchluessel(p.id) : null;
+    if (pid !== null) personenMap.set(pid, p);
   }
   const abwesenheiten = new Map();
   const rawA = Array.isArray(m && m.abwesenheiten) ? m.abwesenheiten : [];
   for (let i = 0; i < rawA.length; i += 1) {
     const a = rawA[i];
-    if (!istObjekt(a) || a.personId === undefined || a.personId === null || typeof a.von !== "string" || typeof a.bis !== "string") continue;
-    const pid = String(a.personId);
+    const pid = istObjekt(a) ? idSchluessel(a.personId) : null;
+    if (pid === null || !echterTag(a.von) || !echterTag(a.bis)) continue;
     let l = abwesenheiten.get(pid);
     if (!l) { l = []; abwesenheiten.set(pid, l); }
     l.push(a);
@@ -163,11 +166,12 @@ export function funktionsdienstIndex(m) {
     for (const k in plan) {
       if (!hat(plan, k)) continue;
       const bid = plan[k];
+      if (idSchluessel(bid) === null) continue;
       const sep = k.lastIndexOf("|");
       if (sep <= 0) continue;
       const pid = k.slice(0, sep);
       const d = k.slice(sep + 1);
-      if (!echterTag(d)) continue;
+      if (!idOk(pid) || !echterTag(d)) continue;
       const uk = `${d}|${bid}`;
       let u = unstimmigkeitenCache.get(uk);
       if (!u) {
@@ -196,7 +200,7 @@ export function funktionsdienstIndex(m) {
     for (const k in bd) {
       if (!hat(bd, k)) continue;
       const sep = k.lastIndexOf("|");
-      if (sep > 0) bereitschaftPersonen.add(k.slice(0, sep));
+      if (sep > 0 && idOk(k.slice(0, sep))) bereitschaftPersonen.add(k.slice(0, sep));
     }
   }
   return {
@@ -217,7 +221,11 @@ export function funktionsdienstIndex(m) {
   };
 }
 
-const bereichDerPerson = (m, pid, d) => (istObjekt(m && m.funktionsPlan) ? m.funktionsPlan[`${pid}|${d}`] : undefined);
+const bereichDerPerson = (m, pid, d) => {
+  if (!istObjekt(m && m.funktionsPlan)) return undefined;
+  const pk = `${pid}|${d}`;
+  return hat(m.funktionsPlan, pk) ? m.funktionsPlan[pk] : undefined;
+};
 
 /**
  * Soll und Ist je Funktionsbereich für einen Dienst an einem Tag. Nur Bereiche
@@ -229,17 +237,19 @@ const bereichDerPerson = (m, pid, d) => (istObjekt(m && m.funktionsPlan) ? m.fun
  * @param {any[] | null} personenImDienst
  */
 export function funktionsLage(m, datum, dienstId, personenImDienst) {
+  const dKey = idSchluessel(dienstId);
+  if (dKey === null) return [];
+  const datumOk = echterTag(datum);
   const aus = [];
   for (const b of liste(m && m.funktionsbereiche)) {
-    const soll = b.soll && Number.isInteger(b.soll[dienstId]) ? b.soll[dienstId] : 0;
+    const soll = istObjekt(b.soll) && hat(b.soll, dKey) && Number.isInteger(b.soll[dKey]) ? b.soll[dKey] : 0;
     if (soll <= 0) continue;
-    if (personenImDienst === null || personenImDienst === undefined) { aus.push({ bereich: b.id, name: b.name, soll, ist: null, fehlt: null, status: "ungeklaert" }); continue; }
+    if (!datumOk || personenImDienst === null || personenImDienst === undefined) { aus.push({ bereich: b.id, name: b.name, soll, ist: null, fehlt: null, status: "ungeklaert" }); continue; }
     const gesehen = new Set();
     const ist = [];
     for (const x of liste(personenImDienst)) {
-      if (x.id === undefined || x.id === null) continue;
-      const id = String(x.id);
-      if (gesehen.has(id) || bereichDerPerson(m, x.id, datum) !== b.id) continue;
+      const id = idSchluessel(x.id);
+      if (id === null || gesehen.has(id) || bereichDerPerson(m, x.id, datum) !== b.id) continue;
       gesehen.add(id);
       ist.push(x.id);
     }
@@ -279,23 +289,29 @@ const personNichtImDienst = (p, d) => {
  * @returns {{ unbekannt: number, nichtImDienst: number, abwesend: number }}
  */
 export function funktionsPlanUnstimmigkeiten(m, d, bereichId, index = null) {
+  if (idSchluessel(bereichId) === null) return { unbekannt: 0, nichtImDienst: 0, abwesend: 0 };
   if (index) {
     if (!index.plan || !echterTag(d) || !Array.isArray(m && m.personen)) return { unbekannt: 0, nichtImDienst: 0, abwesend: 0 };
     return index.unstimmigkeitenCache.get(`${d}|${bereichId}`) || { unbekannt: 0, nichtImDienst: 0, abwesend: 0 };
   }
   const aus = { unbekannt: 0, nichtImDienst: 0, abwesend: 0 };
   if (!m || !istObjekt(m.funktionsPlan) || !echterTag(d) || !Array.isArray(m.personen)) return aus;
-  const personen = new Map(liste(m.personen).map((p) => [String(p.id), p]));
+  const personen = new Map();
+  for (const p of liste(m.personen)) {
+    const pid = idSchluessel(p.id);
+    if (pid !== null) personen.set(pid, p);
+  }
   const abwesend = new Set();
   for (const a of liste(m.abwesenheiten)) {
-    if (a.personId !== undefined && a.personId !== null && typeof a.von === "string" && typeof a.bis === "string" && a.von <= d && a.bis >= d)
-      abwesend.add(String(a.personId));
+    const pid = idSchluessel(a.personId);
+    if (pid !== null && echterTag(a.von) && echterTag(a.bis) && a.von <= d && a.bis >= d)
+      abwesend.add(pid);
   }
   const suffix = `|${d}`;
   for (const [k, v] of Object.entries(m.funktionsPlan)) {
     if (v !== bereichId || !k.endsWith(suffix)) continue;
     const pid = k.slice(0, -suffix.length);
-    if (!pid) continue;
+    if (!idOk(pid)) continue;
     const p = personen.get(pid);
     if (!p) aus.unbekannt++;
     else if (personNichtImDienst(p, d)) aus.nichtImDienst++;
@@ -328,11 +344,13 @@ function dienstFenster(da) {
  * @param {{ module?: readonly any[], index?: ReturnType<typeof funktionsdienstIndex> | null }} [o]
  */
 export function funktionsBereitschaftBefunde(m, da, d, person, { module = BRANCHENMODULE, index = null } = {}) {
-  if (!m || !person || !da || !echterTag(d) || !modulAktiv(m, "funktionsdienst", module) || !modulAktiv(m, "bereitschaftsdienst", module)) return [];
+  if (!m || !istObjekt(person) || idSchluessel(person.id) === null || !istObjekt(da) || idSchluessel(da.id) === null || !echterTag(d)
+    || !modulAktiv(m, "funktionsdienst", module) || !modulAktiv(m, "bereitschaftsdienst", module)) return [];
   if (!istObjekt(m.bereitschaft)) return [];
   const plan = index ? index.plan : (istObjekt(m.funktionsPlan) ? m.funktionsPlan : null);
-  const bid = plan ? plan[`${person.id}|${d}`] : undefined;
-  const b = bid ? (index ? index.bereiche.get(bid) : funktionsIndex(m).get(bid)) : null;
+  const pk = `${person.id}|${d}`;
+  const bid = plan && hat(plan, pk) ? plan[pk] : undefined;
+  const b = bid && idSchluessel(bid) !== null ? (index ? index.bereiche.get(bid) : funktionsIndex(m).get(bid)) : null;
   if (!b) return [];
   const pid = String(person.id);
   const stufen = index ? index.stufenMap : new Map(liste(m.bereitschaftStufen).map((s) => [String(s.id), s]));
@@ -383,10 +401,12 @@ export function funktionsBereitschaftBefunde(m, da, d, person, { module = BRANCH
  * @param {{ auswerten: (r: any, k: any) => any, qualGueltig: (m: any, p: any, qid: string, heute: string) => boolean, heute: string, module?: readonly any[], index?: ReturnType<typeof funktionsdienstIndex> | null }} o
  */
 export function funktionsBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute, module = BRANCHENMODULE, index = null }) {
-  if (!person || !da || !echterTag(d) || !modulAktiv(m, "funktionsdienst", module)) return [];
+  if (!istObjekt(person) || idSchluessel(person.id) === null || !istObjekt(da) || idSchluessel(da.id) === null || !echterTag(d)
+    || !modulAktiv(m, "funktionsdienst", module)) return [];
   const plan = index ? index.plan : (istObjekt(m && m.funktionsPlan) ? m.funktionsPlan : null);
-  const bid = plan ? plan[`${person.id}|${d}`] : undefined;
-  const b = bid ? (index ? index.bereiche.get(bid) : funktionsIndex(m).get(bid)) : null;
+  const pk = `${person.id}|${d}`;
+  const bid = plan && hat(plan, pk) ? plan[pk] : undefined;
+  const b = bid && idSchluessel(bid) !== null ? (index ? index.bereiche.get(bid) : funktionsIndex(m).get(bid)) : null;
   if (!b) return [];
   if (typeof auswerten !== "function" || typeof qualGueltig !== "function") throw new Error("funktionsBefunde: Auswertung oder Qualifikationsprüfung fehlt.");
   const wo = `Funktionsbereich ${b.name}`;
@@ -461,7 +481,7 @@ export function funktionsBefunde(m, da, d, person, personen, { auswerten, qualGu
     }
   }
 
-  const soll = b.soll && Number.isInteger(b.soll[da.id]) ? b.soll[da.id] : 0;
+  const soll = istObjekt(b.soll) && hat(b.soll, da.id) && Number.isInteger(b.soll[da.id]) ? b.soll[da.id] : 0;
   /* Besetzungsprüfung nur bei positivem Soll; Qualifikationsprüfung (FUNKTION-QUAL-01) gilt auch bei soll <= 0. */
   if (soll > 0) {
     const pidStr = String(person.id);
@@ -476,15 +496,16 @@ export function funktionsBefunde(m, da, d, person, personen, { auswerten, qualGu
         gruppen = new Map();
         for (let i = 0; i < personen.length; i += 1) {
           const x = personen[i];
-          if (!istObjekt(x) || x.id === undefined || x.id === null) continue;
-          const xb = plan ? plan[`${x.id}|${d}`] : undefined;
+          const xid = istObjekt(x) ? idSchluessel(x.id) : null;
+          if (xid === null) continue;
+          const xk = `${x.id}|${d}`;
+          const xb = plan && hat(plan, xk) ? plan[xk] : undefined;
           if (!xb) continue;
           let g = gruppen.get(xb);
           if (!g) {
             g = { ids: [], set: new Set() };
             gruppen.set(xb, g);
           }
-          const xid = String(x.id);
           if (!g.set.has(xid)) {
             g.set.add(xid);
             g.ids.push({ id: x.id });
@@ -526,9 +547,10 @@ export function funktionsBefunde(m, da, d, person, personen, { auswerten, qualGu
       const rawP = Array.isArray(personen) ? personen : [];
       for (let i = 0; i < rawP.length; i += 1) {
         const x = rawP[i];
-        if (!istObjekt(x) || x.id === undefined || x.id === null) continue;
-        const id = String(x.id);
-        if (gesehen.has(id) || (plan ? plan[`${x.id}|${d}`] : undefined) !== bid) continue;
+        const id = istObjekt(x) ? idSchluessel(x.id) : null;
+        if (id === null) continue;
+        const xk = `${x.id}|${d}`;
+        if (gesehen.has(id) || (plan && hat(plan, xk) ? plan[xk] : undefined) !== bid) continue;
         gesehen.add(id);
         istIds.push({ id: x.id });
       }
@@ -550,7 +572,7 @@ export function funktionsBefunde(m, da, d, person, personen, { auswerten, qualGu
     const istStandardAuswerten = index && auswerten === pruefeRegel;
     for (let i = 0; i < quals.length; i += 1) {
       const qid = quals[i];
-      const q = qualMap ? qualMap.get(qid) : rawQuals.find((x) => x.id === qid);
+      const q = idSchluessel(qid) === null ? null : (qualMap ? qualMap.get(qid) : rawQuals.find((x) => x.id === qid));
       const rk = index ? `${bid}|${qid}` : "";
       let rq;
       if (index) {
@@ -564,8 +586,8 @@ export function funktionsBefunde(m, da, d, person, personen, { auswerten, qualGu
         rq = { ...rqBasis, bezeichnung: `Qualifikation für ${wo}`,
           parameter: { anforderungen: [{ art: "anzahlMit", merkmal: `qual:${qid}`, min: 1 }] } };
       }
-      if (!q) {
-        if (index) {
+      if (!q || !echterTag(heute)) {
+        if (!q && index) {
           let mb = index.qualMissingCache.get(rk);
           if (mb === undefined) {
             mb = alsEinteilungsBefund(rq, { zustand: "offen", text: `${wo}: Qualifikation „${String(qid).slice(0, 30)}" ist nicht bekannt — nicht bewertbar` });
@@ -573,7 +595,10 @@ export function funktionsBefunde(m, da, d, person, personen, { auswerten, qualGu
           }
           if (mb) aus.push(mb);
         } else {
-          const f = alsEinteilungsBefund(rq, { zustand: "offen", text: `${wo}: Qualifikation „${String(qid).slice(0, 30)}" ist nicht bekannt — nicht bewertbar` });
+          const text = !q
+            ? `${wo}: Qualifikation „${String(qid).slice(0, 30)}" ist nicht bekannt — nicht bewertbar`
+            : `${wo}: Stichtag ungültig — Qualifikation „${String(q.name || qid).slice(0, 30)}" nicht bewertbar`;
+          const f = alsEinteilungsBefund(rq, { zustand: "offen", text });
           if (f) aus.push(f);
         }
         continue;
@@ -618,10 +643,13 @@ export function funktionsBefunde(m, da, d, person, personen, { auswerten, qualGu
 export function funktionsZusammen(neuM, altM, { waisen = true } = {}) {
   if (!neuM || typeof neuM !== "object") return {};
   if (waisen && altM && Array.isArray(altM.funktionsbereiche) && neuM.funktionsbereiche !== undefined) {
-    const bleibt = new Set(liste(neuM.funktionsbereiche).map((b) => b.id));
+    const bleibt = new Set(liste(neuM.funktionsbereiche).map((b) => idSchluessel(b.id)).filter((x) => x !== null));
     const plan = istObjekt(neuM.funktionsPlan) ? neuM.funktionsPlan : istObjekt(altM.funktionsPlan) ? altM.funktionsPlan : {};
-    const belegt = new Set(Object.values(plan));
-    const b0 = liste(altM.funktionsbereiche).find((b) => !bleibt.has(b.id) && belegt.has(b.id));
+    const belegt = new Set(Object.values(plan).map(idSchluessel).filter((x) => x !== null));
+    const b0 = liste(altM.funktionsbereiche).find((b) => {
+      const bid = idSchluessel(b.id);
+      return bid !== null && !bleibt.has(bid) && belegt.has(bid);
+    });
     if (b0) return { grund: `Funktionsbereich ${String(b0.name || b0.id).slice(0, 40)}: Es sind noch Personen eingeteilt — erst die Einteilungen lösen.` };
   }
   if (!(altM && gleich(neuM.funktionsbereiche, altM.funktionsbereiche))) {
@@ -632,13 +660,15 @@ export function funktionsZusammen(neuM, altM, { waisen = true } = {}) {
   if (f2) return { grund: f2 };
   /* Verweise: der Bereich gehört zum Betrieb, die Person ebenso (nur neue oder geänderte Einträge). */
   if (istObjekt(neuM.funktionsPlan)) {
-    const bereiche = new Set((Array.isArray(neuM.funktionsbereiche) ? neuM.funktionsbereiche : []).filter(istObjekt).map((b) => b.id));
-    const personen = Array.isArray(neuM.personen) ? new Set(neuM.personen.filter(istObjekt).map((p) => String(p.id))) : null;
+    const bereiche = new Set((Array.isArray(neuM.funktionsbereiche) ? neuM.funktionsbereiche : []).filter(istObjekt).map((b) => idSchluessel(b.id)).filter((x) => x !== null));
+    const personen = Array.isArray(neuM.personen) ? new Set(neuM.personen.filter(istObjekt).map((p) => idSchluessel(p.id)).filter((x) => x !== null)) : null;
     const vorher = istObjekt(altM && altM.funktionsPlan) ? altM.funktionsPlan : {};
     for (const [k, v] of Object.entries(neuM.funktionsPlan)) {
       if (hat(vorher, k) && vorher[k] === v) continue;
-      if (!bereiche.has(v)) return { grund: "Funktionsplan: der Bereich ist unbekannt." };
-      if (personen && !personen.has(k.slice(0, k.lastIndexOf("|")))) return { grund: "Funktionsplan: die Person gehört nicht zum Betrieb." };
+      const vid = idSchluessel(v);
+      if (vid === null || !bereiche.has(vid)) return { grund: "Funktionsplan: der Bereich ist unbekannt." };
+      const pid = idSchluessel(k.slice(0, k.lastIndexOf("|")));
+      if (personen && (pid === null || !personen.has(pid))) return { grund: "Funktionsplan: die Person gehört nicht zum Betrieb." };
     }
   }
   return {};

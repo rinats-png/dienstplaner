@@ -184,10 +184,11 @@ const NACHTRAG_S7 = {
 /* Nachtrag W69-KUNDENWEG-TARIF-AUDIT (19.12.2026): betreiber-tarife.jsx liest v.standortStaffel und zeigt opt-in 2026-12-19 (0 Farb-/Formliterale). */
 /* Nachtrag CRYSTAL-R8 R2a/R5 (20.12.2026): betreiber-tarife.jsx Preisversion 2026-12-19 Standardanzeige (0 Farb-/Formliterale). */
 /* Nachtrag P27-3 (21.12.2026): betreiber-tarife.jsx Preisversion 2026-12-21 Standardanzeige mit Null-Guards (0 Farb-/Formliterale). */
+/* Nachtrag BE-02 (25.12.2026): betreiber-tarife.jsx BE-02-Credits/API-Budget/Zusatzpaket & archivierte PREISVERSION_2027 (0 Farb-/Formliterale). */
 const NACHTRAG_PREISQUELLE = {
   datei: "src/ansichten/betreiber-tarife.jsx",
   basis: "687503d0f43b3639706872606c85c3154a51ccc3605db7f0bed53654382199ac",
-  neu: "8b80d863c5df1c50dab6afdd12e46dacef2c780ffd00dbbc04adbc3e935ad57d",
+  neu: "c884e9676a2da1e95d6009db9597bbc85c597952f2a5999f5a41f9611eac80bb",
 };
 /* Nachtrag CRYSTAL-R8 R2a/R5 (20.12.2026): mandantenrechner.jsx Preisversion 2026-12-19 Texte (0 Farb-/Formliterale).
    Nachtrag P0-ABRECHNUNG-01/-02 (20.12.2026): a.stufe.paketeFrei an leistungenAnzeige + korrigierter Sub-Planer-/BL-Hinweistext.
@@ -199,11 +200,12 @@ const NACHTRAG_PREISQUELLE = {
    Mengensumme bei zuschlagspflichtigen Standorten (0 Farb-/Formliterale).
    Nachtrag L-P2-07 / L-P3-01 / L-P3-04 (22.12.2026): volle preisRechnen("2026-12-21")-Anbindung (BL, Pakete, Add-ons,
    Intelligence, Support, Einrichtung, Zahlweise), neutraler Quellenhinweis (0 Farb-/Formliterale).
-   Nachtrag W-OP-52 (23.12.2026): TarifempfehlungKarte eingebunden (0 Farb-/Formliterale, 0 Preislogik-Änderung). */
+   Nachtrag W-OP-52 (23.12.2026): TarifempfehlungKarte eingebunden (0 Farb-/Formliterale, 0 Preislogik-Änderung).
+   Nachtrag BE-02 (25.12.2026): credits-Fallback, AKTUELLE_PREISVERSION-Kommentar & archivierte PREISVERSION_2027 (0 Farb-/Formliterale). */
 const NACHTRAG_RECHNER_1219 = {
   datei: "src/ansichten/mandantenrechner.jsx",
   basis: "350fd310a62aee0ed3bad1506ebb70fcff67444c70793dae93d91b958eaa8c83",
-  neu: "0700dd827fae961e2d9591062bbdf1846ecb48cb6b4eec73173a574739d375b6",
+  neu: "911c1dc83b58a95868f95fdeb76ac84156383f1e62b26b69930008e00d5e1db0",
 };
 /* Nachtrag CRYSTAL-R8 R2a/W12 (20.12.2026): selbststarts.jsx A11y & 320px-Reflow (0 Farb-/Formliterale). */
 const NACHTRAG_SELBSTSTARTS_W12 = {

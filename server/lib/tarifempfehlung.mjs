@@ -3,7 +3,7 @@
 
    Browser- und server-kompatibel (0 externe Abhängigkeiten, keine node:*-Imports,
    kein Zugriff auf die Systemuhr). Alle Zahlen stammen ausschließlich aus
-   server/lib/preise.mjs (Standard: aktive Preisversion 2026-12-21).
+   server/lib/preise.mjs (Standard: aktive Preisversion 2026-12-24, BE-02).
 
    Unverletzliche Regeln:
      - Keine automatische Buchung (keineAutoBuchung: true, buchungAktiv: false)
@@ -202,7 +202,27 @@ export const BRANCHE_ZU_PAKET = Object.freeze({
   bos: "komplexe_bos",
 });
 
-/** Zuordnung KI-Intensität → Intelligence-Tarifkennung (2026-12-21). */
+/** Zuordnung KI-Intensität → Intelligence-Tarifkennung (BE-02, 2026-12-24). */
+const KI_INTENSITAET_ZU_STUFE_BE02 = Object.freeze({
+  keine: null,
+  aus: null,
+  niedrig: "intelligence",
+  gering: "intelligence",
+  verstehen: "intelligence",
+  einstieg: "intelligence",
+  mittel: "plus",
+  analysieren: "plus",
+  standard: "plus",
+  hoch: "max",
+  optimieren: "max",
+  sehr_hoch: "max",
+  prognostizieren: "max",
+  intensiv: "max",
+  individuell: "max",
+  enterprise: "max",
+});
+
+/** Zuordnung KI-Intensität → Intelligence-Tarifkennung (Legacy 2026-12-21). */
 const KI_INTENSITAET_ZU_STUFE = Object.freeze({
   keine: null,
   aus: null,
@@ -375,8 +395,11 @@ function kiStufeAufloesen(v, kiStufe, kiIntensitaet) {
   }
   if (typeof kiIntensitaet === "string" && kiIntensitaet.trim() !== "") {
     const key = schluesselNormalisieren(kiIntensitaet);
-    if (Object.hasOwn(KI_INTENSITAET_ZU_STUFE, key)) {
-      const ziel = KI_INTENSITAET_ZU_STUFE[key];
+    const intensitaetsMap = v.intelligence.some((x) => x.id === "intelligence")
+      ? KI_INTENSITAET_ZU_STUFE_BE02
+      : KI_INTENSITAET_ZU_STUFE;
+    if (Object.hasOwn(intensitaetsMap, key)) {
+      const ziel = intensitaetsMap[key];
       if (!ziel) return { id: null, unbekannt: null };
       const gefunden = v.intelligence.find((x) => x.id === ziel);
       return { id: gefunden ? gefunden.id : null, unbekannt: gefunden ? null : kiIntensitaet.trim() };

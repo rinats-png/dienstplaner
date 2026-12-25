@@ -7,13 +7,31 @@
    ========================================================================== */
 
 import { Card, CardHead, Pill } from "../ui/bausteine.jsx";
+import { aktivePreisversionId, PREISVERSIONEN, preisversion } from "../../server/lib/preise.mjs";
 import "../crystal15/ki-gemini-status.css";
 
-const TARIF_NAMEN = Object.freeze({
-  intelligence: "Intelligence",
-  plus: "Intelligence Plus",
-  max: "Intelligence Max",
-});
+function intelligenceTarifName(credits) {
+  if (typeof credits.tarifName === "string" && credits.tarifName.trim()) {
+    return credits.tarifName.trim();
+  }
+  const id = credits.tarifId;
+  if (!id) return "—";
+  const quellen = [];
+  if (typeof credits.preisversion === "string" && credits.preisversion) quellen.push(credits.preisversion);
+  quellen.push(aktivePreisversionId());
+  for (const vid of Object.keys(PREISVERSIONEN).sort().reverse()) {
+    if (!quellen.includes(vid)) quellen.push(vid);
+  }
+  for (const vid of quellen) {
+    try {
+      const eintrag = (preisversion(vid).intelligence || []).find((it) => it && it.id === id);
+      if (eintrag && typeof eintrag.name === "string" && eintrag.name.trim()) return eintrag.name;
+    } catch {
+      /* Unbekannte Version: nächste bekannte Preisversion prüfen. */
+    }
+  }
+  return id;
+}
 
 export function KiCreditsKarte({ credits = null }) {
   if (!credits || typeof credits !== "object") return null;
@@ -49,7 +67,7 @@ export function KiCreditsKarte({ credits = null }) {
       <div className="c15-gem-raster">
         <div className="c15-gem-kachel">
           <span className="c15-gem-label">Tarif</span>
-          <span className="c15-gem-wert">{TARIF_NAMEN[credits.tarifId] || credits.tarifId || "—"}</span>
+          <span className="c15-gem-wert">{intelligenceTarifName(credits)}</span>
         </div>
         <div className="c15-gem-kachel">
           <span className="c15-gem-label">Verbraucht</span>

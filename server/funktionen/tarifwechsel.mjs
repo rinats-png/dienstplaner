@@ -37,6 +37,7 @@ import { personAktivAm } from "../lib/planer-zaehlung.mjs";
 import {
   PREISVERSION_1219,
   PREISVERSION_2027,
+  istVersionAb2027,
   TARIF_RANG_VOLL,
   TARIFWECHSEL_CODE,
   datumGueltig,
@@ -544,7 +545,7 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
           return;
         }
 
-        if (versionId === PREISVERSION_2027 || aktuell.istGrosskunde || !aktuell.automatischWirksam) {
+        if (istVersionAb2027(versionId) || aktuell.istGrosskunde || !aktuell.automatischWirksam) {
           if (!eintrag.klaerungOffen) {
             eintrag.klaerungOffen = true;
             auditEintragen(z, {

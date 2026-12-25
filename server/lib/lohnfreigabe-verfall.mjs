@@ -14,19 +14,19 @@
    „ausstehend“ ist nach Zeit weiter verfallen. Dunkel: ohne CENTRIC_LOHN_FREIGABE_PERSON schreibt der Lauf nichts.
    ========================================================================== */
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
-import { FELD, BETREIBER_FELD, VERLAUF, EINZELRECHT_VERLAUF_MAX, WARTEN_TAGE, TAG_MS } from "./lohnfreigabe-person.mjs";
+import { FELD, BETREIBER_FELD, VERLAUF, EINZELRECHT_VERLAUF_MAX, WARTEN_TAGE, tagPlus } from "./lohnfreigabe-person.mjs";
 import { rechtMeldungen } from "./lohnfreigabe-zugang.mjs";
 import { lohnfreigabePersonAn } from "./schalter.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
-const tagPlus = (iso, n) => new Date(Date.parse(String(iso).slice(0, 10) + "T00:00:00Z") + n * TAG_MS).toISOString().slice(0, 10);
 
 /** Wartet das gespeicherte Recht der Person seit mindestens 30 Tagen (oder ohne lesbares „seit“)? Rein. */
 export function wartendVerfallen(p, heute) {
   const bf = istObjekt(p) && istObjekt(p[FELD]) ? p[FELD][BETREIBER_FELD] : null;
   if (!istObjekt(bf) || bf.status !== "ausstehend") return false;
-  return !Number.isFinite(Date.parse(bf.seit)) || tagPlus(bf.seit, WARTEN_TAGE) <= heute;
+  const grenze = tagPlus(bf.seit, WARTEN_TAGE);
+  return grenze === null || grenze <= heute;
 }
 
 /** Ein Betrieb nach dem Verfall (rein): ohne die verfallenen Rechte, mit Verlauf und Meldungen; null, wenn nichts verfällt. */

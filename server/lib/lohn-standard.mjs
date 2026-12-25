@@ -23,13 +23,12 @@
    ========================================================================== */
 import { lohnStichtagRoh, LOHN_FREIGABE_STANDARD_FRUEHESTENS } from "./schalter.mjs";
 import { servermitteilung } from "./mitteilungen.mjs";
-import { personAktiv, widerrufPruefwert } from "./lohnfreigabe-person.mjs";
+import { personAktiv, widerrufPruefwert, tagGueltig } from "./lohnfreigabe-person.mjs";
 import { widerrufen, buchStand } from "./lohnfreigabe-zugang.mjs";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
-const TAG = /^\d{4}-\d{2}-\d{2}$/;
 export const STANDARD_ART = "lohnStandardAngekuendigt";
 const MONATSNAMEN = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 /** „Juni 2027“ @param {string} ym */
@@ -58,7 +57,7 @@ export function standardEinfuehren(m, r, jetzt, heute) {
   const x = istObjekt(r) ? r : {};
   const zurueck = x.zuruecknehmen === true;
   if (!(zurueck ? Object.keys(x).every((k) => k === "zuruecknehmen") : Object.keys(x).every((k) => k === "ab") && typeof x.ab === "string" && MONAT.test(x.ab))
-    || !TAG.test(heute))
+    || !tagGueltig(heute) || !(jetzt instanceof Date) || !Number.isFinite(jetzt.getTime()))
     return { status: 400, grund: "Angaben: ab (Wirkungsmonat JJJJ-MM) oder zuruecknehmen: true." };
   const ein = istObjekt(m.einstellungen) ? m.einstellungen : {};
   const alt = istObjekt(ein.lohnFreigabeStandard) ? ein.lohnFreigabeStandard : null;
@@ -105,6 +104,7 @@ const signieren = (q) => createHmac("sha256", quittungSchluessel()).update(quitt
 
 /** Quittung einer Einführung (ohne Personenbezug). @param {{mandantId: any, raum: string, ab: string, eingefuehrtAm: string}} q */
 export function quittungAusstellen(q) {
+  if (!process.env.CENTRIC_PFEFFER) throw new Error("CENTRIC_PFEFFER fehlt");
   const k = { mandantId: q.mandantId, raum: q.raum, ab: q.ab, eingefuehrtAm: q.eingefuehrtAm };
   return { ...k, signatur: signieren(k) };
 }
@@ -124,7 +124,8 @@ function quittungPruefen(q, m, raum) {
  */
 export function standardWiederherstellen(m, r, raum, jetzt, heute) {
   const x = istObjekt(r) ? r : {};
-  if (!Object.keys(x).every((k) => k === "wiederherstellen" || (k === "bestaetigt" && x.bestaetigt === true)) || !TAG.test(heute))
+  if (!Object.keys(x).every((k) => k === "wiederherstellen" || (k === "bestaetigt" && x.bestaetigt === true))
+    || !tagGueltig(heute) || !(jetzt instanceof Date) || !Number.isFinite(jetzt.getTime()))
     return { status: 400, grund: "Angaben: wiederherstellen (die Quittung der Einführung), optional bestaetigt: true." };
   const q = quittungPruefen(x.wiederherstellen, m, raum);
   if (!q) return { status: 409, code: "STANDARD_QUITTUNG", grund: "Die Quittung passt nicht zu diesem Betrieb oder ist nicht echt." };

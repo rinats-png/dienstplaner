@@ -108,7 +108,7 @@ describe("Hinweis in der Mitteilung (Betreiberentscheidung 19.12.2026: Vorgabe A
   });
   it("die Veröffentlichung reicht die Personen mit Mitwirkung durch (wirkt erst mit dem Schalter)", () => {
     const q = readFileSync(path.join(path.resolve(import.meta.dirname, ".."), "server/lib/plan-veroeffentlichen.mjs"), "utf8");
-    expect(q).toContain("von: sitzung.person, erste, mitwirkung: b.mitwirkung.personen });");
+    expect(q).toContain("von: b.personId, erste, mitwirkung: b.mitwirkung.personen });");
   });
 });
 

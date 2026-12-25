@@ -16,6 +16,7 @@ import { pilotImZeitraum, pilotNachServerregel, pilotAktiv, paketTag, paketAende
   preisgestaltungFuerKunde, zustimmungenBereinigen, paketBuchbar } from "../server/lib/paketstand.mjs";
 import { vertragsstandUebernehmen } from "../src/paketlogik.js";
 import { appQuelle } from "./app-quelle.js";
+import { AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
 import { demoOhneVertrag } from "../server/lib/erstbefuellung.mjs";
 import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
 
@@ -52,7 +53,7 @@ describe("N-A: normales Speichern verschiebt keine Zustimmung nach vorn", () => 
 
   it("Rückdatieren bleibt ausgeschlossen: ein neuer Eintrag bekommt weiter den Servertag", () => {
     /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): neue Buchungen nur unter der aktuellen Preisversion — Vertrag auf 2026-12-21, Pflege 49. */
-    const alt = bestand({ pakete: ["industrie", "pflege"], paketZustimmungen: [Z("industrie", "2026-12-01")], preisversion: "2026-12-21" });
+    const alt = bestand({ pakete: ["industrie", "pflege"], paketZustimmungen: [Z("industrie", "2026-12-01")], preisversion: AKTUELLE_PREISVERSION });
     const m = put(alt, (x) => { x.paketZustimmungen = [Z("industrie", "2026-12-01"), Z("pflege", "2020-01-01", 49)]; });
     expect(m.paketZustimmungen).toEqual([Z("industrie", "2026-12-01"), Z("pflege", paketTag(), 49)]);
   });

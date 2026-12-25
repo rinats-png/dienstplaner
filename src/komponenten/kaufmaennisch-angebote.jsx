@@ -8,7 +8,7 @@ import { Card, CardHead, Btn, Field, Inp, Sel, Pill, Leer, Lab } from "../ui/bau
 import { eur, eur0, zahl } from "../lib/format.js";
 import { fDatum, heute } from "../lib/datum.js";
 import { NUM } from "../ui/thema.js";
-import { AKTUELLE_PREISVERSION, PREISVERSIONEN, PREISVERSION_2027, preisversion } from "../../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, PREISVERSIONEN, aktivePreisversionId, preisversion } from "../../server/lib/preise.mjs";
 import { kanonischesPaket, paketBuchbar, paketZustand } from "../../server/lib/paketstand.mjs";
 import "../crystal15/kaufmaennisch.css";
 
@@ -28,37 +28,41 @@ const plusTage = (isoTag, tage) => {
   return d.toISOString().slice(0, 10);
 };
 
-export const leereKonfiguration2027 = (versionId = PREISVERSION_2027) => ({
-  preisversion: versionId,
-  tarif: versionId === PREISVERSION_2027 ? "corporate" : "enterprise",
-  ansprechpartner: "",
-  aktiveMitarbeiter: versionId === PREISVERSION_2027 ? 280 : 120,
-  planer: versionId === PREISVERSION_2027 ? 6 : 4,
-  betriebsleiter: 1,
-  standortPersonen: versionId === PREISVERSION_2027 ? [140, 140] : [60, 60],
-  pakete: [],
-  inklusivPakete: [],
-  addons: [],
-  support: "standard",
-  einrichtung: "selbst",
-  services: [],
-  intelligence: "",
-  individuelleEinheiten: "",
-  creditPakete: 0,
-  creditNachbuchungen: [],
-  zahlweise: "monat",
-  rabattArt: "keiner",
-  individuellerRabattProzent: 0,
-  freimonate: 0,
-  manuellerFestpreis: "",
-  vertragsdauerMonate: 12,
-  vertragsbeginn: "",
-  kuendigungsfrist: "monatlich",
-  wachstumsschutzTage: preisversion(versionId).wachstumsschutz ? preisversion(versionId).wachstumsschutz.tage : null,
-  umsatzsteuerProzent: 19,
-  positionen: [],
-  kostendaten: { betriebskosten: "", kiKosten: "", betreuungsaufwand: "" },
-});
+export const leereKonfiguration2027 = (versionId = aktivePreisversionId()) => {
+  const v = preisversion(versionId);
+  const hatCorporate = Array.isArray(v.tarife) && v.tarife.some((t) => t.id === "corporate");
+  return {
+    preisversion: versionId,
+    tarif: hatCorporate ? "corporate" : "enterprise",
+    ansprechpartner: "",
+    aktiveMitarbeiter: hatCorporate ? 280 : 120,
+    planer: hatCorporate ? 6 : 4,
+    betriebsleiter: 1,
+    standortPersonen: hatCorporate ? [140, 140] : [60, 60],
+    pakete: [],
+    inklusivPakete: [],
+    addons: [],
+    support: "standard",
+    einrichtung: "selbst",
+    services: [],
+    intelligence: "",
+    individuelleEinheiten: "",
+    creditPakete: 0,
+    creditNachbuchungen: [],
+    zahlweise: "monat",
+    rabattArt: "keiner",
+    individuellerRabattProzent: 0,
+    freimonate: 0,
+    manuellerFestpreis: "",
+    vertragsdauerMonate: 12,
+    vertragsbeginn: "",
+    kuendigungsfrist: "monatlich",
+    wachstumsschutzTage: v.wachstumsschutz ? v.wachstumsschutz.tage : null,
+    umsatzsteuerProzent: 19,
+    positionen: [],
+    kostendaten: { betriebskosten: "", kiKosten: "", betreuungsaufwand: "" },
+  };
+};
 
 function paketLabel(id) {
   return String(id || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -89,7 +93,8 @@ export function KaufmaennischAngebote({
   const [gueltigBis, setGueltigBis] = useState(plusTage(heuteTag, 30));
   const [notiz, setNotiz] = useState("");
   const [interneNotiz, setInterneNotiz] = useState("");
-  const [konfig, setKonfig] = useState(() => leereKonfiguration2027(PREISVERSION_2027));
+  const aktivVersionId = aktivePreisversionId();
+  const [konfig, setKonfig] = useState(() => leereKonfiguration2027(aktivVersionId));
   const [berechnung, setBerechnung] = useState(null);
   const [rechnet, setRechnet] = useState(false);
   const [speichert, setSpeichert] = useState(false);
@@ -97,7 +102,7 @@ export function KaufmaennischAngebote({
   const [uebernahmeCode, setUebernahmeCode] = useState("");
   const [neuPosId, setNeuPosId] = useState("");
 
-  const pv = preisversion(konfig.preisversion || PREISVERSION_2027);
+  const pv = preisversion(konfig.preisversion || aktivVersionId);
   const alleMandanten = (uebersicht && uebersicht.alleMandanten) || [];
   const angebotItems = (angebote && angebote.items) || [];
   const uebergaenge = (angebote && angebote.uebergaenge) || {};
@@ -317,7 +322,7 @@ export function KaufmaennischAngebote({
     setNotiz(a.notiz || "");
     setInterneNotiz(a.interneNotiz || "");
     setKonfig({
-      ...leereKonfiguration2027(a.konfiguration?.preisversion || PREISVERSION_2027),
+      ...leereKonfiguration2027(a.konfiguration?.preisversion || aktivVersionId),
       ...a.konfiguration,
       kostendaten: a.konfiguration?.kostendaten || { betriebskosten: "", kiKosten: "", betreuungsaufwand: "" },
     });
@@ -338,7 +343,7 @@ export function KaufmaennischAngebote({
         <CardHead
           right={
             editId && (
-              <Btn size="sm" kind="quiet" onClick={() => { setEditId(null); setKonfig(leereKonfiguration2027(PREISVERSION_2027)); }}>
+              <Btn size="sm" kind="quiet" onClick={() => { setEditId(null); setKonfig(leereKonfiguration2027(aktivVersionId)); }}>
                 Neues Angebot
               </Btn>
             )
@@ -365,14 +370,15 @@ export function KaufmaennischAngebote({
                     einrichtung: nv.einrichtung ? "selbst" : null,
                     services: [],
                     intelligence: "",
+                    creditPakete: 0,
                     creditNachbuchungen: [],
                     wachstumsschutzTage: nv.wachstumsschutz ? nv.wachstumsschutz.tage : null,
                   }));
                 }}
               >
-                {[...new Set([AKTUELLE_PREISVERSION, ...Object.keys(PREISVERSIONEN).sort().reverse()])].map((vid) => (
+                {[...new Set([aktivVersionId, AKTUELLE_PREISVERSION, ...Object.keys(PREISVERSIONEN).sort().reverse()])].map((vid) => (
                   <option key={vid} value={vid}>
-                    {vid}{vid === AKTUELLE_PREISVERSION ? " (aktuell aktiv)" : " (historisch)"}
+                    {vid}{vid === aktivVersionId ? " (aktuell aktiv)" : " (historisch)"}
                   </option>
                 ))}
               </Sel>
@@ -541,20 +547,36 @@ export function KaufmaennischAngebote({
           <div className="c15-km-grid-wide">
             <div className="c15-km-box">
               <Lab>Intelligence-Tarif &amp; Nachbuchungen (freiwillig, nicht rabattfähig)</Lab>
-              <Sel value={konfig.intelligence} onChange={(e) => setKonfig((k) => ({ ...k, intelligence: e.target.value, creditNachbuchungen: e.target.value ? k.creditNachbuchungen : [] }))}>
+              <Sel value={konfig.intelligence} onChange={(e) => setKonfig((k) => ({ ...k, intelligence: e.target.value, creditPakete: e.target.value ? k.creditPakete : 0, creditNachbuchungen: e.target.value ? k.creditNachbuchungen : [] }))}>
                 <option value="">Ohne Intelligence</option>
-                {pv.intelligence.map((i) => (
-                  <option key={i.id} value={i.id}>
-                    {i.name} ({i.abPreis ? `ab ${eur(i.preis)}` : eur(i.preis)}{i.einheiten ? ` · ${zahl(i.einheiten)} Einh.` : ""})
-                  </option>
-                ))}
+                {(Array.isArray(pv.intelligence) ? pv.intelligence : []).map((i) => {
+                  const menge = typeof i.einheiten === "number"
+                    ? ` · ${zahl(i.einheiten)} Einh.`
+                    : (typeof i.credits === "number" ? ` · ${zahl(i.credits)} Credits` : "");
+                  return (
+                    <option key={i.id} value={i.id}>
+                      {i.name} ({i.abPreis ? `ab ${eur(i.preis)}` : eur(i.preis)}{menge})
+                    </option>
+                  );
+                })}
               </Sel>
+              {konfig.intelligence && nachbuchListe.length === 0 && pv.creditZusatzpaket && (
+                <Field label={`Credit-Zusatzpaket: ${zahl(pv.creditZusatzpaket.credits ?? pv.creditZusatzpaket.einheiten)} Credits (${eur(pv.creditZusatzpaket.preis)})`}>
+                  <Inp
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={konfig.creditPakete || 0}
+                    onChange={(e) => setKonfig((k) => ({ ...k, creditPakete: Math.max(0, Math.round(Number(e.target.value) || 0)) }))}
+                  />
+                </Field>
+              )}
               {konfig.intelligence && nachbuchListe.length > 0 && (
                 <div className="c15-km-grid">
                   {nachbuchListe.map((nb) => {
                     const aktuellMenge = (konfig.creditNachbuchungen || []).find((x) => x.id === nb.id)?.menge || 0;
                     return (
-                      <Field key={nb.id} label={`${zahl(nb.einheiten)} Einh. (${eur(nb.preis)})`}>
+                      <Field key={nb.id} label={`${zahl(nb.einheiten ?? nb.credits)} Einh. (${eur(nb.preis)})`}>
                         <Inp
                           type="number"
                           min={0}

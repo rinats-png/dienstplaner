@@ -25,6 +25,7 @@ export const ZB_VERLAUF_MAX = 50;
 const NAMEN = { nacht: "Nacht", sonntag: "Sonntag", feiertag: "Feiertag", samstag: "Samstag" };
 const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const text = (w) => (typeof w === "string" ? w.trim() : "");
+const hatSteuerzeichen = (w) => [...text(w)].some((z) => z.charCodeAt(0) < 32 || z.charCodeAt(0) === 127);
 
 /** @returns {string|null} Grund oder null */
 export function zuschlagsbasisFehler(zb) {
@@ -35,8 +36,8 @@ export function zuschlagsbasisFehler(zb) {
     if (e === undefined || e === null) continue;
     if (!objekt(e) || !ZUSCHLAGSBASEN.includes(e.basis)) return `Zuschlagsbasis „${k}“: Anwesenheit, Arbeitszeit oder Tarif.`;
     if (e.basis === "tarif") {
-      if (text(e.quelle).length < 3 || text(e.quelle).length > 200) return `Zuschlagsbasis „${k}“: Tarif braucht die Quelle (3–200 Zeichen).`;
-      if (text(e.fundstelle).length < 3 || text(e.fundstelle).length > 200) return `Zuschlagsbasis „${k}“: Tarif braucht die Fundstelle (3–200 Zeichen).`;
+      if (text(e.quelle).length < 3 || text(e.quelle).length > 200 || hatSteuerzeichen(e.quelle)) return `Zuschlagsbasis „${k}“: Tarif braucht die Quelle (3–200 Zeichen ohne Steuerzeichen).`;
+      if (text(e.fundstelle).length < 3 || text(e.fundstelle).length > 200 || hatSteuerzeichen(e.fundstelle)) return `Zuschlagsbasis „${k}“: Tarif braucht die Fundstelle (3–200 Zeichen ohne Steuerzeichen).`;
       if (e.rechnet !== "anwesenheit" && e.rechnet !== "arbeitszeit") return `Zuschlagsbasis „${k}“: Was schreibt der Tarif vor — Anwesenheit oder Arbeitszeit?`;
     }
   }
@@ -93,6 +94,8 @@ export function zuschlagsbasisSetzen(m, r, wer, jetzt) {
   const ein = r && r.zuschlagsbasis;
   const fehler = zuschlagsbasisFehler(ein);
   if (fehler) return { status: 422, grund: fehler };
+  if (!(jetzt instanceof Date) || !Number.isFinite(jetzt.getTime()))
+    return { status: 400, grund: "Ungültiger Zeitpunkt." };
   const alt = objekt(m && m.zuschlagsbasis) ? m.zuschlagsbasis : {};
   const von = { personId: wer && wer.personId !== undefined ? wer.personId : null, name: (wer && wer.name) || null, rolle: (wer && wer.rolle) || null };
   const neu = {}, geaendert = [];

@@ -761,9 +761,10 @@ export async function zustellStatusEigene(store, raum, m, personId) {
 /** Wie ist der Versand eingerichtet? Nur ja/nein — nie ein Wert. */
 export function zustellKonfiguration() {
   const gesetzt = (x) => !!(process.env[x] || "").trim();
+  const smtp = smtpStatus();
   return {
-    mail: (gesetzt("RESEND_API_KEY") && gesetzt("CENTRIC_ABSENDER") && !/@resend\.dev\b/i.test(process.env.CENTRIC_ABSENDER || ""))
-      || smtpStatus() === "konfiguriert",
+    mail: smtp === "konfiguriert"
+      || (smtp === "aus" && gesetzt("RESEND_API_KEY") && gesetzt("CENTRIC_ABSENDER") && !/@resend\.dev\b/i.test(process.env.CENTRIC_ABSENDER || "")),
     push: gesetzt("VAPID_PUBLIC") && gesetzt("VAPID_PRIVATE"),
   };
 }

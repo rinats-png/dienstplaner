@@ -150,7 +150,7 @@ describe("W59 Nr. 2: rein — buchungPreisversionPruefen", () => {
     expect(P.buchungPreisversionPruefen({ ...alt, paketZustimmungen: [Z("pflege", 49)] }, alt, HEUTE)).toBeNull();
     const r = P.buchungPreisversionPruefen({ ...alt, paketZustimmungen: [Z("pflege", 89)] }, alt, HEUTE);
     expect(r && r.code).toBe("PREISVERSION_NICHT_AKTUELL");
-    expect(r.grund).toMatch(/Paket pflege: Der Preis 89 € gehört nicht zur aktuell freigegebenen Preisversion 2026-12-21 \(49 €\)/);
+    expect(r.grund).toMatch(new RegExp(`Paket pflege: Der Preis 89 € gehört nicht zur aktuell freigegebenen Preisversion ${P.AKTUELLE_PREISVERSION} \\(49 €\\)`));
     /* neuer Betrieb (kein gespeicherter Stand) ebenso */
     expect(P.buchungPreisversionPruefen({ ...alt, paketZustimmungen: [Z("pflege", 89)] }, null, HEUTE)).not.toBeNull();
   });
