@@ -10,6 +10,7 @@ import { useState, useEffect, useCallback } from "react";
 import * as SP from "../speicher.js";
 import { betreiberZugangPruefen } from "../lib/betreiber-zugang.js";
 import { H1, Btn, Card, CardHead, Leer, Pill, Field, Inp, Feldfehler } from "../ui/bausteine.jsx";
+import { KiGeminiStatusKarte } from "../komponenten/ki-gemini-status-karte.jsx";
 import "../crystal15/betreiber-ki-loeschkontrolle.css";
 
 export const KI_LOESCHKONTROLLE_TITEL = "DATENSCHUTZ UND KI-LÖSCHKONTROLLE";
@@ -352,6 +353,8 @@ export function BetreiberKiLoeschkontrolleAnsicht({
           );
         })}
       </Card>
+
+      <KiGeminiStatusKarte uebersicht={daten && daten.geminiLaufzeit} />
     </div>
   );
 }

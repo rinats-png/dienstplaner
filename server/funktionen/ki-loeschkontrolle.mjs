@@ -26,6 +26,7 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { unterRaumsperre } from "../lib/raumsperre.mjs";
 import { erzeugeKiLoeschkontrolle, LoeschkontrolleFehler } from "../lib/ki-loeschkontrolle.mjs";
+import { geminiBetreiberUebersicht } from "../lib/intelligence/transport/gemini-status.mjs";
 
 export const KI_LOESCHKONTROLLE_BASIS = "/api/betreiber/ki-loeschkontrolle";
 
@@ -126,7 +127,12 @@ export async function uebersichtHandler(req, deps = {}) {
     if (raumRef !== null) eingabe.raumRef = raumRef;
     if (betriebHash !== null) eingabe.betriebHash = betriebHash;
     const r = await dienstAus(deps).uebersicht(eingabe);
-    return jsonAntwort(r, 200);
+    const geminiLaufzeit = geminiBetreiberUebersicht({
+      env: (deps && deps.env) || process.env,
+      zaehlerStand: (deps && deps.zaehlerStand) || null,
+      mandanten: deps && Array.isArray(deps.mandanten) ? deps.mandanten : [],
+    });
+    return jsonAntwort({ ...r, geminiLaufzeit }, 200);
   } catch (e) {
     return fehlerAntwort(e);
   }

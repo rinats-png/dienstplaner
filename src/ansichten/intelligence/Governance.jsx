@@ -6,6 +6,7 @@
    ========================================================================== */
 import { useEffect, useState } from "react";
 import { Card, CardHead } from "../../ui/bausteine.jsx";
+import { KiCreditsKarte } from "../../komponenten/ki-credits-karte.jsx";
 import { C } from "../../farben.js";
 import { fDatum } from "../../lib/datum.js";
 import { vertretungText } from "../../lib/rollen.js";
@@ -38,6 +39,7 @@ export function GovernanceBlaetter({ blaetter, mandant = null }) {
   if (!e) return null;
   const kopf = { fontSize: 14, margin: "14px 0 6px", color: C.text };
   return (
+    <>
     <Card style={{ marginBottom: 20 }}>
       <CardHead>{T.titel}</CardHead>
       <div style={{ padding: 22, fontSize: 13.5, color: C.dim, lineHeight: 1.55, maxWidth: 760, overflowWrap: "anywhere" }}>
@@ -80,7 +82,9 @@ export function GovernanceBlaetter({ blaetter, mandant = null }) {
                 [a.text, a.funktion, a.wert].filter(Boolean).join(": ")].filter(Boolean).join(" · "), mandant)}</li>))}
           </ul>)}
       </div>
-    </Card>);
+    </Card>
+    {blaetter && blaetter.credits ? <KiCreditsKarte credits={blaetter.credits} /> : null}
+    </>);
 }
 
 /** Andere Rollen fragen den Server gar nicht erst. */

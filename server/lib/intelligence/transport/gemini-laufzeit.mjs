@@ -15,7 +15,7 @@
    - Keine Schlüssel in Statusausgaben, Fehlermeldungen oder Protokollen.
    ========================================================================== */
 
-import { erzeugeLiveAnbieter, LIVE_SCHALTER_NAME, LIVE_SCHLUESSEL_NAME } from "../gateway/anbieter-live.mjs";
+import { erzeugeLiveAnbieter } from "../gateway/anbieter-live.mjs";
 import { erzeugeGateway } from "../gateway/gateway.mjs";
 import { Limits } from "../gateway/limits.mjs";
 import { erzeugeHilfeEinhaengung } from "../funktionen/hilfe-einhaengung.mjs";
@@ -23,113 +23,18 @@ import { MIKRO_JE_EURO } from "../credits-vorgaben.mjs";
 import {
   GEMINI_MODELLKATALOG,
   GEMINI_PREISFAKTOREN,
-  GEMINI_TARIF_DECKEL_BE02,
-  GEMINI_WECHSELKURS_VORGABE,
   geminiRegistryAusKatalog,
   erzeugeGeminiKostenrechner,
 } from "./gemini-katalog.mjs";
-import { basisUrlPruefen, erzeugeHttpTransport } from "./http-transport.mjs";
+import { erzeugeHttpTransport } from "./http-transport.mjs";
+import {
+  GEMINI_ENV_NAMEN,
+  mandantenBudgetGrenzen,
+  endpunktAusEnv,
+  geminiLaufzeitStatus,
+} from "./gemini-status.mjs";
 
-export const GEMINI_ENV_NAMEN = Object.freeze({
-  liveSchalter: LIVE_SCHALTER_NAME,
-  schluessel: LIVE_SCHLUESSEL_NAME,
-  endpunkt: "CENTRIC_GEMINI_ENDPUNKT",
-  basisUrl: "CENTRIC_GEMINI_BASIS_URL",
-  projekt: "CENTRIC_GEMINI_PROJEKT",
-  region: "CENTRIC_GEMINI_REGION",
-  avvDatum: "CENTRIC_KI_AVV_DATUM",
-  monatsbudgetGesamtEuro: "CENTRIC_KI_MONATSBUDGET_GESAMT",
-  eurJeUsd: "CENTRIC_KI_EUR_JE_USD",
-});
-
-const STANDARD_VERTEX_BASIS = "https://europe-west3-aiplatform.googleapis.com/v1";
-const STANDARD_DEV_BASIS = "https://generativelanguage.googleapis.com/v1beta";
-const MAX_ZUSATZPAKETE_JE_MONAT = 50;
-
-const eigen = (o, k) => (o && typeof o === "object" && Object.hasOwn(o, k) ? o[k] : undefined);
-
-/**
- * Berechnet die verbindlichen §-2-Grenzen eines einzelnen Kundenbetriebs
- * (keine Querfinanzierung, keine automatische Nachbuchung).
- * @param {{ tarifId: string | null | undefined, zusatzpakete?: number }} eingabe
- */
-export function mandantenBudgetGrenzen(eingabe) {
-  if (!eingabe || typeof eingabe !== "object") return null;
-  const id = eingabe.tarifId;
-  if (id !== "intelligence" && id !== "plus" && id !== "max") return null;
-  const zusatz = eingabe.zusatzpakete === undefined ? 0 : eingabe.zusatzpakete;
-  if (!Number.isInteger(zusatz) || zusatz < 0 || zusatz > MAX_ZUSATZPAKETE_JE_MONAT) return null;
-  const basis = GEMINI_TARIF_DECKEL_BE02[id];
-  const z = GEMINI_TARIF_DECKEL_BE02.zusatzpaket;
-  const credits = basis.credits + zusatz * z.credits;
-  const budgetMikroEuro = basis.budgetMikroEuro + zusatz * z.budgetErhoehungMikroEuro;
-  const preisNettoEuro = basis.preisNettoEuro + zusatz * z.preisNettoEuro;
-  return Object.freeze({
-    tarifId: id,
-    zusatzpakete: zusatz,
-    credits,
-    budgetMikroEuro,
-    preisNettoEuro,
-    restErloesEuro: preisNettoEuro - budgetMikroEuro / MIKRO_JE_EURO,
-  });
-}
-
-function endpunktAusEnv(env) {
-  const roh = String(eigen(env, GEMINI_ENV_NAMEN.endpunkt) || "vertex_gemini").trim().toLowerCase();
-  const protokoll = roh === "gemini_generate" ? "gemini_generate" : "vertex_gemini";
-  const region = String(eigen(env, GEMINI_ENV_NAMEN.region) || "europe-west3").trim();
-  const projekt = String(eigen(env, GEMINI_ENV_NAMEN.projekt) || "").trim();
-  const basisStandard = protokoll === "vertex_gemini"
-    ? (region === "europe-west3" ? STANDARD_VERTEX_BASIS : `https://${region}-aiplatform.googleapis.com/v1`)
-    : STANDARD_DEV_BASIS;
-  const basisUrl = String(eigen(env, GEMINI_ENV_NAMEN.basisUrl) || basisStandard).trim();
-  const eurJeUsdRoh = Number(eigen(env, GEMINI_ENV_NAMEN.eurJeUsd));
-  const eurJeUsd = Number.isFinite(eurJeUsdRoh) && eurJeUsdRoh > 0 && eurJeUsdRoh <= 5
-    ? eurJeUsdRoh
-    : GEMINI_WECHSELKURS_VORGABE.euroJeUsd;
-  const budgetRoh = Number(eigen(env, GEMINI_ENV_NAMEN.monatsbudgetGesamtEuro));
-  const monatsbudgetGesamtEuro = Number.isFinite(budgetRoh) && budgetRoh > 0 ? budgetRoh : 0;
-  const avvDatum = String(eigen(env, GEMINI_ENV_NAMEN.avvDatum) || "").trim();
-  const liveAktiv = eigen(env, GEMINI_ENV_NAMEN.liveSchalter) === "ja";
-  const schluessel = eigen(env, GEMINI_ENV_NAMEN.schluessel);
-  const schluesselOk = typeof schluessel === "string" && schluessel.replace(/\s+/g, "").length >= 20;
-  const urlOk = basisUrlPruefen(basisUrl).ok;
-  const vertexOk = protokoll !== "vertex_gemini" || (/^[a-z][a-z0-9-]{4,62}$/.test(projekt) && /^[a-z0-9-]{2,32}$/.test(region));
-  const avvOk = /^\d{4}-\d{2}-\d{2}$/.test(avvDatum);
-  const euResidenz = protokoll === "vertex_gemini" && region.startsWith("europe-");
-  return { protokoll, region, projekt, basisUrl, eurJeUsd, monatsbudgetGesamtEuro, avvDatum, liveAktiv, schluesselOk, urlOk, vertexOk, avvOk, euResidenz };
-}
-
-/**
- * Gibt ausschließlich sichere Booleans, Modellkennungen und Statuscodes zurück —
- * niemals Schlüssel, Projektkennungen oder Zugangsdaten.
- * @param {Record<string, string | undefined>} [env]
- */
-export function geminiLaufzeitStatus(env = {}) {
-  const e = endpunktAusEnv(env);
-  const fehlend = [];
-  if (!e.liveAktiv) fehlend.push("LIVE_SCHALTER_AUS");
-  if (!e.schluesselOk) fehlend.push("SCHLUESSEL_FEHLT");
-  if (!e.avvOk) fehlend.push("AVV_DATUM_FEHLT");
-  if (e.monatsbudgetGesamtEuro <= 0) fehlend.push("MONATSBUDGET_FEHLT");
-  if (!e.urlOk) fehlend.push("BASIS_URL_UNGUELTIG");
-  if (!e.vertexOk) fehlend.push("VERTEX_KONFIG_FEHLT");
-  return Object.freeze({
-    anbieter: "google_gemini",
-    protokoll: e.protokoll,
-    region: e.protokoll === "vertex_gemini" ? e.region : "global",
-    euDatenresidenz: e.euResidenz,
-    bereit: fehlend.length === 0,
-    fehlend: Object.freeze(fehlend),
-    modelle: Object.freeze({
-      stufe1: "gemini-3.5-flash-lite",
-      stufe2: "gemini-4-hydrogen",
-      stufe3: "gemini-4-carbon",
-    }),
-    wechselkursEuroJeUsd: e.eurJeUsd,
-    regionalFaktor: e.euResidenz ? GEMINI_PREISFAKTOREN.datenresidenzEu.faktor : GEMINI_PREISFAKTOREN.global.faktor,
-  });
-}
+export { GEMINI_ENV_NAMEN, mandantenBudgetGrenzen, geminiLaufzeitStatus };
 
 /**
  * Baut die vollständige, mandantengetrennte Gemini-Gateway-Laufzeit (inkl. F9-Einhängung).
