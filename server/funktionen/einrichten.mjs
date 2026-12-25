@@ -346,19 +346,23 @@ export default async (req) => {
 
     if (req.method === "DELETE") {
       if (!body.kennung) return antwort({ fehler: "Keine Kennung angegeben." }, 400);
-      if (body.kennung === wer.kennung)
+      const zielKennung = typeof body.kennung === "string" ? body.kennung.trim().toLowerCase() : "";
+      const zielKennungGueltig = /^[0-9a-f]{8,64}$/.test(zielKennung);
+      if (wer.art === "konto" && zielKennungGueltig && wer.zweifaktorId.startsWith(zielKennung))
         return antwort({ fehler: "Der eigene Zugang lässt sich nicht sperren. "
           + "Sonst steht am Ende niemand mehr bereit." }, 400);
-      let n;
-      try { n = await verwalterSperren(s0, body.kennung); }
-      catch (e) {
-        if (!(e instanceof VerwalterBuchFehler)) throw e;
-        /* E-M6: Die Sperre wirkt (Ablage), nur das Widerrufbuch fehlt — laut melden, nie still. */
-        await protokoll("verwalter", k, "fehler",
-          `Widerruf wirksam, Widerrufbuch nicht beschrieben: ${protokollVerwalterKennung(body.kennung)} durch ${verwalterKennung(wer)}`);
-        return antwort({ fehler: "Widerruf wirksam, Widerrufbuch nicht beschrieben.", widerrufWirksam: true, gesperrt: e.gesperrt,
-          text: "Der Schlüssel ist gesperrt. Dass er nach dem Zurückspielen einer älteren Sicherung gesperrt bleibt, holt der "
-            + "nächste Serverstart nach (BEREITSTELLUNG.md §5.4)." }, 503);
+      let n = 0;
+      if (zielKennungGueltig) {
+        try { n = await verwalterSperren(s0, zielKennung); }
+        catch (e) {
+          if (!(e instanceof VerwalterBuchFehler)) throw e;
+          /* E-M6: Die Sperre wirkt (Ablage), nur das Widerrufbuch fehlt — laut melden, nie still. */
+          await protokoll("verwalter", k, "fehler",
+            `Widerruf wirksam, Widerrufbuch nicht beschrieben: ${protokollVerwalterKennung(body.kennung)} durch ${verwalterKennung(wer)}`);
+          return antwort({ fehler: "Widerruf wirksam, Widerrufbuch nicht beschrieben.", widerrufWirksam: true, gesperrt: e.gesperrt,
+            text: "Der Schlüssel ist gesperrt. Dass er nach dem Zurückspielen einer älteren Sicherung gesperrt bleibt, holt der "
+              + "nächste Serverstart nach (BEREITSTELLUNG.md §5.4)." }, 503);
+        }
       }
       await protokoll("verwalter", k, "gesperrt", `${protokollVerwalterKennung(body.kennung)} durch ${verwalterKennung(wer)}`);
       return antwort({ ok: true, gesperrt: n });

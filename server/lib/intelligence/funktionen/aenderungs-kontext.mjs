@@ -19,3 +19,19 @@ export const vergleichImLauf = () => {
   const s = speicher.getStore();
   return s && s.vergleich !== undefined ? s.vergleich : null;
 };
+
+/** Brückenadapter um einen injizierten Funktions-Dispatcher für F15 (nur Planung/Leitung; ohne offenes Gate null). */
+export function dispatcherBruecke(d) {
+  if (!d || typeof d.status !== "function" || typeof d.ausfuehren !== "function") return null;
+  try { if (d.status().bereit !== true) return null; } catch { return null; }
+  return {
+    async ausfuehren(sitz, anfr) {
+      const r = await d.ausfuehren({ funktion: "F15", sitzung: sitz, anfrage: anfr });
+      if (r && r.ok === true && r.modus === "gemini_gateway" && r.ergebnis && typeof r.ergebnis === "object") {
+        const k = r.ergebnis.kennzeichnung;
+        if (k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false) return r.ergebnis;
+      }
+      return { status: "rueckfall", rueckfall: { code: (r && (r.grund || r.code)) || "KI_AUS" } };
+    },
+  };
+}

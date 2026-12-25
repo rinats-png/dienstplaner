@@ -12,6 +12,7 @@ import { laufenderTag } from "../lib/planfreigabe.mjs";
 import { erklaeren } from "../lib/intelligence/funktionen/erklaerer.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { mitTarifHinweis, tarifWegPruefen, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
+import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
 
 /* ==========================================================================
    ERKLÄRER (WP-I22, F1 Plan-Erklärer, F2 Regel-Erklärer)
@@ -47,10 +48,39 @@ function kernFehler(e) {
   return null;
 }
 
+function creditsGesperrt(mandant) {
+  const b = mandant && mandant.intelligenceBuchung;
+  if (!b || typeof b !== "object") return false;
+  const stand = geminiKundenCreditStand({
+    tarifId: b.tarif,
+    zusatzpakete: Number.isInteger(b.zusatzpakete) ? b.zusatzpakete : 0,
+    verbrauchCredits: Number.isFinite(b.verbrauchCredits) ? b.verbrauchCredits : 0,
+  });
+  return !!stand && stand.gesperrt === true;
+}
+
+function waehleDispatcher(optionen, mandant) {
+  if (creditsGesperrt(mandant)) return null;
+  const injiziert = optionen && optionen.dispatcher && typeof optionen.dispatcher.ausfuehren === "function"
+    && typeof optionen.dispatcher.status === "function"
+    ? optionen.dispatcher
+    : null;
+  if (injiziert) {
+    try { return injiziert.status()?.bereit === true ? injiziert : null; } catch { return null; }
+  }
+  /* Strang C (abnahme-c-schalter D): nur reiner BE-02-Status ohne gateway/*-Import.
+     Ohne injizierten Dispatcher aus der Server-Kompositionswurzel bleibt der Weg fail-closed deterministisch. */
+  try {
+    const st = geminiBetriebsStatus();
+    if (!st || st.bereit !== true) return null;
+  } catch { /* fail closed */ }
+  return null;
+}
+
 export default (req) => erklaererBehandeln(req);
 
-/** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe ERKLAERER_AN) */
-export async function erklaererBehandeln(req, an = ERKLAERER_AN) {
+/** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe ERKLAERER_AN) @param {{ dispatcher?: any }} [optionen] */
+export async function erklaererBehandeln(req, an = ERKLAERER_AN, optionen = {}) {
   const url = new URL(req.url);
   const pfad = url.pathname;
   const istStatus = pfad === "/api/erklaerer/status";
@@ -105,6 +135,7 @@ export async function erklaererBehandeln(req, an = ERKLAERER_AN) {
       sitzung, anfrage: rumpf, heute: laufenderTag(), ladeBestand: async () => bestand,
       schalter: { prozess: () => "an", laufzeit: () => "an" },
       funktionenFreigegeben: funktionen,
+      dispatcher: waehleDispatcher(optionen, mandant),
     });
     return mitTarifHinweis(antwort(r), tarifER.erg);
   } catch (e) {

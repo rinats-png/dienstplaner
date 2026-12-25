@@ -34,7 +34,7 @@ import { istEntwurfstag } from "../../planfreigabe.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
 import { KiFehler } from "../fehler.mjs";
-import { mitVergleichImLauf } from "./aenderungs-kontext.mjs";
+import { mitVergleichImLauf, dispatcherBruecke } from "./aenderungs-kontext.mjs";
 
 export const F15_ZUSAMMENFASSUNG_TEXT = "Die Textzusammenfassung ist derzeit nicht verfügbar. Die Liste der Änderungen unten ist berechnet.";
 export const F15_EIGEN_ROLLE = "mitarbeiter";
@@ -188,7 +188,8 @@ async function vergleichen(o, art) {
   const aus = { ...kopf, status: "ok", ereignisse, zaehler: r.zaehler, ohneVergleich: r.ohneVergleich, gekuerzt: r.gekuerzt };
   if (von !== b.zr.von || bis !== b.zr.bis) aus.vergleichZeitraum = { von, bis };
   if (seit !== undefined) aus.seit = seit;
-  if (art === "voll" && istObj(o.gateway) && ereignisse.length) aus.zusammenfassung = await zusammenfassungHolen(o.gateway, b, vorher, { von, bis });
+  const kiKanal = istObj(o.gateway) ? o.gateway : dispatcherBruecke(o.dispatcher);
+  if (art === "voll" && istObj(kiKanal) && ereignisse.length) aus.zusammenfassung = await zusammenfassungHolen(kiKanal, b, vorher, { von, bis });
   return aus;
 }
 
@@ -219,6 +220,7 @@ async function zusammenfassungHolen(gateway, b, vorher, zr) {
  *   ladeStand?: (raum: string, sitzung: any, k: { art: string, betrieb: string }) => ({ zellen: any, am?: string }|null)|Promise<({ zellen: any, am?: string }|null)>,
  *   ladeVergleich?: (raum: string, sitzung: any) => any|Promise<any>,
  *   gateway?: { ausfuehren: Function } | null,
+ *   dispatcher?: { status: () => any, ausfuehren: Function } | null,
  *   schalter?: { prozess: () => unknown, laufzeit: () => unknown },
  *   funktionenFreigegeben?: Iterable<string>,
  * }} o
@@ -226,4 +228,4 @@ async function zusammenfassungHolen(gateway, b, vorher, zr) {
 export const aenderungsuebersicht = (o) => vergleichen(o, "voll");
 
 /** Beschäftigte: nur die eigene Person, nur veröffentlichte Tage, nie ein Text vom Modell (ein übergebenes Gateway wird ignoriert). */
-export const meineAenderungen = (o) => vergleichen({ ...o, gateway: null, ladeVergleich: undefined }, "eigen");
+export const meineAenderungen = (o) => vergleichen({ ...o, gateway: null, dispatcher: null, ladeVergleich: undefined }, "eigen");

@@ -74,7 +74,7 @@ export function paketZustandText(zustand, { an = false, pilot = false } = {}) {
 /** Preisangabe unter Zustand 5 (E-6: fehlende Preise blockieren nicht, sie stehen sichtbar als nicht festgelegt). */
 export const PREIS_NICHT_FESTGELEGT = "Preis nicht festgelegt";
 
-/** Kanonische Alias-Auflösung für 2027-Paketnamen (nur für bereits freigegebene Pakete; die 4 neuen BE-12-Pakete stehen auf Z3). */
+/** Kanonische Alias-Auflösung für 2027-Paketnamen (nur für bereits freigegebene Pakete; die 4 neuen BE-12-Pakete stehen seit 2026-12-24 auf Z5). */
 const PAKET_ALIASE = Object.freeze({
   pflegeeinrichtungen: "pflege",
   krankenhaus: "klinik",
@@ -147,8 +147,8 @@ export function paketFuerNeubuchung(paketId, liste = BRANCHENMODULE, freigaben =
    Kein Client und keine Rolle eines Betriebs (Beschäftigte, Leitung,
    Planung) schickt oder setzt ihn: Er steht im Code (PAKET_FREIGABEN, mit
    Datum, Person und Nachweis je Eintrag, geprüft durch Test und Review) und
-   läuft nicht über die Daten eines Betriebs. Standard heute für alle vier
-   Pakete: keine Freigabe.
+   läuft nicht über die Daten eines Betriebs. Aktive Freigaben in PAKET_FREIGABEN:
+   alle 8 aktiven Branchenpakete auf Zustand 5 (buchbar).
    ========================================================================== */
 export const PAKET_ZUSTAENDE = Object.freeze({
   1: "geplant", 2: "technisch implementiert", 3: "technisch fertig, im Testbetrieb freischaltbar – fachliche Abnahme offen",

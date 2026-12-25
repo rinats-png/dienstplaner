@@ -161,6 +161,23 @@ const erstGross = (t) => { const z = [...t]; return z.length ? z[0].toLocaleUppe
 const satzEnde = (t) => (/[.!?]$/.test(t) ? t : `${t}.`);
 const ziffernFolgen = (t) => new Set(String(t).match(/\d+/g) || []);
 
+function modellAusfuehrer(o) {
+  if (o && o.gateway && typeof o.gateway.ausfuehren === "function") return o.gateway;
+  const d = o && o.dispatcher;
+  if (!d || typeof d.ausfuehren !== "function" || typeof d.status !== "function") return null;
+  try {
+    if (d.status()?.bereit !== true) return null;
+  } catch {
+    return null;
+  }
+  return {
+    async ausfuehren(s, a) {
+      const erg = await d.ausfuehren({ funktion: a.funktion, sitzung: s, anfrage: a, deterministischerRueckfall: () => null });
+      return erg && erg.ok === true && erg.modus === "gemini_gateway" && erg.ergebnis ? erg.ergebnis : null;
+    },
+  };
+}
+
 /**
  * @param {{
  *   sitzung: { rolle: string, person: string, bestand: string, betrieb?: number|string },
@@ -170,6 +187,7 @@ const ziffernFolgen = (t) => new Set(String(t).match(/\d+/g) || []);
  *   schalter?: { prozess: () => unknown, laufzeit: () => unknown },
  *   funktionenFreigegeben?: Iterable<string>,
  *   gateway?: { ausfuehren: (sitzung: any, anfrage: any) => Promise<any> } | null,
+ *   dispatcher?: { status: () => { bereit: boolean }, ausfuehren: (e: any) => Promise<any> } | null,
  * }} o
  */
 export async function nachrichtenEntwurf(o) {
@@ -238,12 +256,13 @@ export async function nachrichtenEntwurf(o) {
   let modell = kopf.modell;
   let extras = {};
 
+  const ausfuehrer = modellAusfuehrer(o);
   if (sprache === "de") {
-    /* Optionale Formulierungshilfe: nur über das Gateway. Vorlagen: nur die Vorlage mit Platzhaltern (nie Datum, Dienst, Einheit, Namen).
+    /* Optionale Formulierungshilfe: nur über das Gateway oder den freigegebenen Dispatcher. Vorlagen: nur die Vorlage mit Platzhaltern (nie Datum, Dienst, Einheit, Namen).
        Stichworte: nur die geprüften Stichworte als Fremdtext; die Zahlen im Ergebnis müssen aus den Stichworten stammen. */
-    if (o.gateway && typeof o.gateway.ausfuehren === "function") {
+    if (ausfuehrer) {
       try {
-        const g = await o.gateway.ausfuehren(sitzung, { funktion: "F5", eingabe: { fremdtext: [frei ? `Stichworte: ${stichworte}` : v.text] } });
+        const g = await ausfuehrer.ausfuehren(sitzung, { funktion: "F5", eingabe: { fremdtext: [frei ? `Stichworte: ${stichworte}` : v.text] } });
         const t = g && g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
         const k = g && g.kennzeichnung;
         if (t && k && k.kiGestuetzt === true && k.entwurf === true) {
@@ -278,9 +297,9 @@ export async function nachrichtenEntwurf(o) {
       extras = { sprache, uebersetzung: { status: "vorformuliert", geprueft: false, hinweis }, original };
     } else {
       extras = { sprache, uebersetzung: { status: "nicht_verfuegbar", geprueft: false, hinweis } };
-      if (o.gateway && typeof o.gateway.ausfuehren === "function") {
+      if (ausfuehrer) {
         try {
-          const g = await o.gateway.ausfuehren(sitzung, { funktion: "F5", eingabe: { fremdtext: [`Stichworte: ${stichworte}`, `Sprache: ${sprache}`] } });
+          const g = await ausfuehrer.ausfuehren(sitzung, { funktion: "F5", eingabe: { fremdtext: [`Stichworte: ${stichworte}`, `Sprache: ${sprache}`] } });
           const t = g && g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
           const k = g && g.kennzeichnung;
           const erlaubteZahlen = ziffernFolgen(stichworte);

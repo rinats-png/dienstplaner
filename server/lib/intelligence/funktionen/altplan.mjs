@@ -142,6 +142,51 @@ function einstufen(zeilen, brauchbar, diff, befunde, rechenbarOk, zeitAbweichung
   return { sicher, bittePruefen, nichtErkannt: zeilen.map((z) => z.nr).filter((nr) => verworfen.has(nr) && !erkannt.has(nr)) };
 }
 
+const F7A_GEMINI_TEXT_MAX = 4000;
+const F7A_ZEITRAUM_MAX_TAGE = 62;
+const F7A_PAKET_BYTES_MAX = 32_768;
+
+function dispatcherBereit(d) {
+  if (!d || typeof d.ausfuehren !== "function" || typeof d.status !== "function") return false;
+  try { return d.status()?.bereit === true; } catch { return false; }
+}
+
+function maskiertesPaketPlausibel(text) {
+  if (typeof text !== "string" || text.length < 2 || text.length > F7A_PAKET_BYTES_MAX) return false;
+  try {
+    const p = JSON.parse(text);
+    return istObj(p) && p.funktion === "F7A" && p.schemaVersion === "1" && Array.isArray(p.spalten);
+  } catch {
+    return false;
+  }
+}
+
+async function geminiF7aZusammenfassung(dispatcher, sitzung, von, bis, maskiertesPaket) {
+  if (!dispatcherBereit(dispatcher) || !maskiertesPaketPlausibel(maskiertesPaket)) return null;
+  const bisGekappt = tageZwischen(von, bis) + 1 > F7A_ZEITRAUM_MAX_TAGE ? addDays(von, F7A_ZEITRAUM_MAX_TAGE - 1) : bis;
+  try {
+    const erg = await dispatcher.ausfuehren({
+      funktion: "F7A",
+      sitzung,
+      anfrage: { funktion: "F7A", eingabe: { zeitraum: { von, bis: bisGekappt }, fremdtext: [maskiertesPaket] } },
+      deterministischerRueckfall: () => null,
+    });
+    if (!erg || erg.ok !== true || erg.modus !== "gemini_gateway" || !erg.ergebnis) return null;
+    const g = erg.ergebnis;
+    const t = g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
+    const k = g.kennzeichnung;
+    if (!t || [...t].length > F7A_GEMINI_TEXT_MAX || !k || k.kiGestuetzt !== true || k.entwurf !== true) return null;
+    return {
+      verfuegbar: true,
+      text: t,
+      quelle: "gemini",
+      kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true },
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * @param {{
  *   sitzung: { rolle: string, person: string, bestand: string, betrieb?: number|string },
@@ -150,6 +195,8 @@ function einstufen(zeilen, brauchbar, diff, befunde, rechenbarOk, zeitAbweichung
  *   ladeBestand: (raum: string) => any|Promise<any>,
  *   schalter?: { prozess: () => unknown, laufzeit: () => unknown },
  *   funktionenFreigegeben?: Iterable<string>,
+ *   dispatcher?: { status: () => { bereit: boolean }, ausfuehren: (e: any) => Promise<any> } | null,
+ *   maskiertesPaket?: string | null,
  * }} o
  */
 export async function altplanVorschau(o) {
@@ -257,9 +304,14 @@ export async function altplanVorschau(o) {
   }));
 
   bericht.kuerzelUnbekannt = [...unbekannt.values()].slice(0, ALTPLAN_GRENZEN.bericht);
+  let zusammenfassung = { verfuegbar: false, text: F7A_TEXT };
+  if (dispatcherBereit(o.dispatcher) && o.maskiertesPaket) {
+    const ki = await geminiF7aZusammenfassung(o.dispatcher, sitzung, von, bis, o.maskiertesPaket);
+    if (ki) zusammenfassung = ki;
+  }
   return {
     funktion: "F7A", quelle: "berechnet", hinweis: F7A_HINWEIS, zeitraum: { von, bis },
-    zusammenfassung: { verfuegbar: false, text: F7A_TEXT },
+    zusammenfassung,
     zahlen: z,
     einstufung: einstufen(zeilen, brauchbar, ergebnis.diff, ergebnis.alle, ergebnis.konflikteStatus === "ok", zeitAbw, verworfen),
     abwesenheit: z.abwesenheit > 0 ? { hinweis: ABWESENHEIT_HINWEIS, anzahl: z.abwesenheit } : null,

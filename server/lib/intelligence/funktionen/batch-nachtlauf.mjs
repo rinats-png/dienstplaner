@@ -30,6 +30,8 @@ import { gatewayAn, SCHALTER_AUS } from "../gateway/schalter.mjs";
 import { leitstandStapel } from "./leitstand-fakten.mjs";
 import { intelligenceEntscheidung } from "../../ki-steuerung.mjs";
 import { leckPruefen } from "../leckpruefung.mjs";
+import { erzeugeBatchLauf } from "./batch-lauf.mjs";
+import { erzeugeGeminiFunktionsDispatcher } from "../transport/gemini-dispatcher.mjs";
 
 export const NACHTLAUF_FUNKTIONEN = Object.freeze(["F4", "F11", "F12"]);
 export const NACHTLAUF_GRENZEN = Object.freeze({ versucheMax: 3, betriebeMax: 500 });
@@ -306,7 +308,13 @@ export function erzeugeNachtlaufSpeicher(o) {
 
 /**
  * @param {{
- *   batch: ReturnType<typeof import("./batch-lauf.mjs").erzeugeBatchLauf>,
+ *   batch?: ReturnType<typeof import("./batch-lauf.mjs").erzeugeBatchLauf>,
+ *   dispatcher?: { status: () => any, ausfuehren: Function },
+ *   dispatcherDeps?: any,
+ *   limits?: { konfig: () => any, stand: (betrieb: string) => any, gesamtStand: () => any },
+ *   funktionenFreigegeben?: Iterable<string>,
+ *   kostenMaxJeStufe?: (stufe: number) => number,
+ *   sitzungGueltig?: (sitzung: any) => boolean | Promise<boolean>,
  *   hauptbuch?: { lesen: (einheit: string) => any, schreiben: (einheit: string, eintrag: { status: string, versuche: number }) => any },
  *   ablage?: { speichern: (einheit: string, daten: any) => any },
  *   store?: { get: Function, setJSON: Function, delete: Function, list: Function },
@@ -321,7 +329,21 @@ export function erzeugeNachtlaufSpeicher(o) {
  * }} o
  */
 export function erzeugeBatchNachtlauf(o) {
-  if (!o || !o.batch || typeof o.batch.starten !== "function" || typeof o.batch.warten !== "function") throw new Error("Nachtlauf ohne Batch.");
+  const funktionen = (o && o.funktionen ? o.funktionen : NACHTLAUF_FUNKTIONEN).filter((f) => NACHTLAUF_FUNKTIONEN.includes(f));
+  let batch = o && o.batch;
+  if (!batch && o && (o.dispatcher || o.dispatcherDeps)) {
+    const dispatcher = o.dispatcher || erzeugeGeminiFunktionsDispatcher(o.dispatcherDeps);
+    batch = erzeugeBatchLauf({
+      dispatcher,
+      limits: o.limits,
+      schalter: o.schalter,
+      funktionenFreigegeben: o.funktionenFreigegeben || funktionen,
+      kostenMaxJeStufe: o.kostenMaxJeStufe,
+      sitzungGueltig: o.sitzungGueltig,
+      jetzt: o.jetzt,
+    });
+  }
+  if (!batch || typeof batch.starten !== "function" || typeof batch.warten !== "function") throw new Error("Nachtlauf ohne Batch.");
   let hauptbuch = o.hauptbuch;
   let ablage = o.ablage;
   if (o.store !== undefined) {
@@ -333,7 +355,6 @@ export function erzeugeBatchNachtlauf(o) {
   if (!hauptbuch || typeof hauptbuch.lesen !== "function" || typeof hauptbuch.schreiben !== "function") throw new Error("Nachtlauf ohne Hauptbuch.");
   if (!ablage || typeof ablage.speichern !== "function") throw new Error("Nachtlauf ohne Ablage.");
   const schalter = o.schalter || SCHALTER_AUS;
-  const funktionen = (o.funktionen || NACHTLAUF_FUNKTIONEN).filter((f) => NACHTLAUF_FUNKTIONEN.includes(f));
   const versucheMax = Number.isInteger(o.versucheMax) && o.versucheMax >= 1 && o.versucheMax <= 10 ? o.versucheMax : NACHTLAUF_GRENZEN.versucheMax;
 
   /**
@@ -376,6 +397,7 @@ export function erzeugeBatchNachtlauf(o) {
         if (ausgang.status === "fertig") { await schreibenSicher(einheit, "fertig", versuche + 1); bericht.fertig += 1; }
         else { bericht.offen += 1; }
         if (ausgang.ende) { bericht.abbruch = ausgang.ende; return Object.freeze(bericht); }
+        if (ausgang.betriebAbbruch) break;
       }
     }
     return Object.freeze(bericht);
@@ -387,21 +409,22 @@ export function erzeugeBatchNachtlauf(o) {
 
   async function einheitAusfuehren(sitzung, b, eintrag, schluessel, einheit) {
     try {
-      const start = await o.batch.starten(sitzung, { schluessel, eintraege: [eintrag], maxCredits: 5, fristMs: 60_000, parallel: 1 });
-      if (start.status === "kontingent_zu_knapp") return { status: "offen", ende: null };
-      const ende = await o.batch.warten(sitzung, start.id);
-      const erg = o.batch.ergebnis(sitzung, start.id);
+      const start = await batch.starten(sitzung, { schluessel, eintraege: [eintrag], maxCredits: 5, fristMs: 60_000, parallel: 1 });
+      if (start.status === "kontingent_zu_knapp") return { status: "offen", ende: null, betriebAbbruch: true };
+      const ende = await batch.warten(sitzung, start.id);
+      const erg = batch.ergebnis(sitzung, start.id);
       const e0 = erg.eintraege[0];
       const grundEnde = ende.grund === "KI_LIMIT" || ende.grund === "KI_AUS" || ende.grund === "KI_PAUSIERT" ? ende.grund : null;
+      const betriebAbbruch = ende.status === "kontingent_erreicht";
       let status = "offen";
       if (ende.status === "fertig" && e0 && e0.status === "fertig") {
         try { await ablage.speichern(einheit, { funktion: eintrag.funktion, antwort: e0.antwort, kennzeichnung: e0.kennzeichnung }); status = "fertig"; } catch { status = "offen"; }
       }
-      try { o.batch.verwerfen(sitzung, start.id); } catch { /* schon weg */ }
-      return { status, ende: grundEnde };
+      try { batch.verwerfen(sitzung, start.id); } catch { /* schon weg */ }
+      return { status, ende: grundEnde, betriebAbbruch };
     } catch (e) {
       const c = e && typeof e.code === "string" ? e.code : "KI_INTERN";
-      return { status: "offen", ende: c === "KI_AUS" || c === "KI_LIMIT" ? c : null };
+      return { status: "offen", ende: c === "KI_AUS" || c === "KI_LIMIT" || c === "KI_PAUSIERT" ? c : null, betriebAbbruch: c === "KI_KONTINGENT" };
     }
   }
 

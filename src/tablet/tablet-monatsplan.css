@@ -586,8 +586,8 @@ table.tmp-raster {
 }
 
 .tmp-segment .tmp-knopf {
-  min-width: 38px;
-  min-height: 38px;
+  min-width: var(--tmp-ziel);
+  min-height: var(--tmp-ziel);
   padding: 0 10px;
   border: 0;
   background-color: transparent;
@@ -635,7 +635,7 @@ table.tmp-raster {
   }
 
   .tmp-zoom-wert {
-    min-width: 42px;
+    min-width: var(--tmp-ziel);
     font-size: 12px;
   }
 

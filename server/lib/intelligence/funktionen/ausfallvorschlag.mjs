@@ -465,6 +465,40 @@ function loesungswege(gedacht, ausfallP, d, da, opt, vergeben = new Set(), imFal
   return { wege, fehler };
 }
 
+const F3_GEMINI_TEXT_MAX = 4000;
+const F3_ZEITRAUM_MAX_TAGE = 62;
+
+function dispatcherBereit(d) {
+  if (!d || typeof d.ausfuehren !== "function" || typeof d.status !== "function") return false;
+  try { return d.status()?.bereit === true; } catch { return false; }
+}
+
+async function geminiF3Zusammenfassung(dispatcher, sitzung, von, bis, creditsFreigabe) {
+  if (!dispatcherBereit(dispatcher) || !tagGueltig(von) || !tagGueltig(bis)) return null;
+  const bisGekappt = tageZwischen(von, bis) + 1 > F3_ZEITRAUM_MAX_TAGE ? addDays(von, F3_ZEITRAUM_MAX_TAGE - 1) : bis;
+  const anfrage = {
+    funktion: "F3",
+    eingabe: { zeitraum: { von, bis: bisGekappt } },
+    ...(Number.isInteger(creditsFreigabe) && creditsFreigabe >= 0 && creditsFreigabe <= 40 ? { creditsFreigabe } : {}),
+  };
+  try {
+    const erg = await dispatcher.ausfuehren({ funktion: "F3", sitzung, anfrage, deterministischerRueckfall: () => null });
+    if (!erg || erg.ok !== true || erg.modus !== "gemini_gateway" || !erg.ergebnis) return null;
+    const g = erg.ergebnis;
+    const t = g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
+    const k = g.kennzeichnung;
+    if (!t || [...t].length > F3_GEMINI_TEXT_MAX || !k || k.kiGestuetzt !== true || k.entwurf !== true) return null;
+    return {
+      verfuegbar: true,
+      text: t,
+      quelle: "gemini",
+      kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true },
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * @param {{
  *   sitzung: { rolle: string, person: string, bestand: string, betrieb?: number|string },
@@ -474,6 +508,8 @@ function loesungswege(gedacht, ausfallP, d, da, opt, vergeben = new Set(), imFal
  *   ausgeschlossenAm: (sicht: any, tag: string) => Iterable<string|number>,   // Pflicht: Personen, die an dem Tag nie Kandidat sind
  *   schalter?: { prozess: () => unknown, laufzeit: () => unknown },
  *   funktionenFreigegeben?: Iterable<string>,
+ *   dispatcher?: { status: () => { bereit: boolean }, ausfuehren: (e: any) => Promise<any> } | null,
+ *   creditsFreigabe?: number,
  * }} o
  */
 export async function ausfallVorschlag(o) {
@@ -601,5 +637,12 @@ export async function ausfallVorschlag(o) {
       geliefert.add(schluessel(a.personId, d));
     }
   }
-  return { funktion: "F3", quelle: "berechnet", zusammenfassung: { verfuegbar: false, text: F3_TEXT }, ergebnisse };
+  let zusammenfassung = { verfuegbar: false, text: F3_TEXT };
+  if (reihe.length && ergebnisse.some((e) => e.status === "ok") && dispatcherBereit(o.dispatcher)) {
+    const von = reihe[0].d;
+    const bis = reihe[reihe.length - 1].d;
+    const ki = await geminiF3Zusammenfassung(o.dispatcher, sitzung, von, bis, o.creditsFreigabe);
+    if (ki) zusammenfassung = ki;
+  }
+  return { funktion: "F3", quelle: "berechnet", zusammenfassung, ergebnisse };
 }

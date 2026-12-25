@@ -1,20 +1,22 @@
 /* ==========================================================================
-   INTELLIGENCE — SERVER-VERDRAHTUNG GOOGLE GEMINI API (BE-02 Welle 2)
+   INTELLIGENCE — SERVER-VERDRAHTUNG GOOGLE GEMINI API (BE-02 Welle 2 / W14)
 
    Zentrale, strikt fail-closed Server-Fassade für die 19 UB-03-BE02-Funktionen:
-   - Liest keine neuen `CENTRIC_*`-Literale (alle 8 Namen stammen ausschließlich
-     aus `GEMINI_ENV_NAMEN` in `gemini-laufzeit.mjs`).
+   - Liest keine neuen `CENTRIC_*`-Literale (Namen stammen ausschließlich aus
+     `GEMINI_ENV_NAMEN` in `gemini-status.mjs` bzw. dynamisch zusammengesetzten
+     Konstanten in `gateway/`).
    - Trennt strikt zwischen:
-       1. `geminiBetriebsStatus(env)`         — sichere Booleans/Region/Modelle
-       2. `geminiKundenCreditStand(...)`      — NUR Kundencredits & Warnstufen
+       1. `geminiBetriebsStatus(env)`            — sichere Booleans/Region/Modelle
+       2. `geminiKundenCreditStand(...)`         — NUR Kundencredits & Warnstufen
           (niemals interne API-Budgets, Rest-Erlöse oder USD-Modellpreise!)
-       3. `geminiBetreiberUebersicht(...)`    — Betreiber-Diagnose (nur 2FA),
+       3. `geminiBetreiberUebersicht(...)`       — Betreiber-Diagnose (nur 2FA),
           niemals Schlüssel, Projekt-ID oder personenbezogene Prompts
-       4. `geminiLaufzeitFuerServer(deps)`    — baut `erzeugeGeminiLaufzeit` nur
-          bei vollständig offenem Gate (oder explizitem Test-Trockenlauf mit
-          injiziertem `fetchFn`).
-   - Verhindert jeden direkten Import von `intelligence/gateway` aus
-     `server/funktionen/*` (Modulgrenze WP-I13).
+       4. `geminiGatePruefen(env)`               — BE-02-Gate inkl. EU-Residenz
+       5. `geminiLaufzeitFuerServer(deps)`       — baut `erzeugeGeminiLaufzeit` nur
+          bei vollständig offenem Gate inkl. EU-Datenresidenz (oder explizitem
+          Test-Trockenlauf mit injiziertem `fetchFn`)
+       6. `erzeugeProduktivesGeminiGateway(opt)` — gemeinsame produktive Factory
+          für F9 (Hilfe-Assistent) und alle 19 KI-Funktionen.
    ========================================================================== */
 
 import {
@@ -25,6 +27,10 @@ import {
   geminiBetreiberUebersicht,
 } from "./gemini-status.mjs";
 import { erzeugeGeminiLaufzeit } from "./gemini-laufzeit.mjs";
+import { erzeugeSchluesselbund } from "../gateway/schluessel.mjs";
+import { erzeugeAudit } from "../gateway/audit.mjs";
+import { modusAusUmgebung } from "../gateway/schalter.mjs";
+import { NAMENSPOLITIK_WERTE } from "../gateway/namenspolitik.mjs";
 
 export {
   GEMINI_FUNKTIONS_KATALOG_19,
@@ -33,10 +39,58 @@ export {
   geminiBetreiberUebersicht,
 };
 
+const NOTSCHALTER_ENV_NAME = "CENTRIC" + "_KI_NOTSCHALTER";
+const STANDARD_VERSIONEN = Object.freeze({ engine: "1.0", regelstand: "2026-12", tarifstand: "2026-12" });
+
+export const GEMINI_NAMENSPOLITIK_STANDARD = Object.freeze({
+  version: "np-1",
+  ...NAMENSPOLITIK_WERTE,
+});
+
+const eigen = (o, k) => (o && typeof o === "object" && Object.hasOwn(o, k) ? o[k] : undefined);
+
+/**
+ * Prüft das vollständige BE-02-Gate inkl. EU-Datenresidenz (`vertex_gemini` + `europe-*`).
+ * Gibt niemals API-Schlüssel, Projekt-ID oder Rohwerte aus `env` zurück.
+ * @param {Record<string, string | undefined>} [env]
+ */
+export function geminiGatePruefen(env = process.env) {
+  const status = geminiLaufzeitStatus(env);
+  const fehlend = [...status.fehlend];
+  if (!status.euDatenresidenz) fehlend.push("EU_RESIDENZ_FEHLT");
+  return Object.freeze({
+    offen: fehlend.length === 0,
+    fehlend: Object.freeze(fehlend),
+    status,
+  });
+}
+
+function notschalterListeAusEnv(env) {
+  const roh = String(eigen(env, NOTSCHALTER_ENV_NAME) ?? "").trim();
+  if (roh === "" || roh === "false") return { globalGesperrt: false, liste: null };
+  const liste = roh.split(/[\s,]+/).filter(Boolean);
+  if (!liste.length || !liste.every((e) => /^[^/=]+\/[^/=]+$/.test(e))) {
+    return { globalGesperrt: true, liste: null };
+  }
+  return { globalGesperrt: false, liste };
+}
+
+function notschalterGreiftAusEnv(env, raum, betrieb) {
+  const stand = notschalterListeAusEnv(env);
+  if (stand.globalGesperrt) return true;
+  if (!stand.liste) return false;
+  if (typeof raum !== "string" || !raum.trim()
+    || (typeof betrieb === "string" ? !betrieb.trim() : !(typeof betrieb === "number" && Number.isFinite(betrieb)))) {
+    return true;
+  }
+  return stand.liste.includes(`${raum}/${betrieb}`);
+}
+
 /**
  * Fail-closed Server-Wrapper um `erzeugeGeminiLaufzeit`.
- * Liefert `null`, solange nicht alle Freigabe-Voraussetzungen erfüllt sind
- * (Ausnahme: expliziter Test-Trockenlauf `erlaubeTrockenlauf: true` mit `fetchFn`).
+ * Liefert `null`, solange nicht alle BE-02-Voraussetzungen inkl. EU-Datenresidenz
+ * erfüllt sind (Ausnahme: expliziter Test-Trockenlauf `erlaubeTrockenlauf: true` mit `fetchFn`,
+ * wobei `erzeugeGeminiLaufzeit` selbst weiterhin strikt `status.bereit && euResidenzOk` erzwingt).
  * @param {any} deps
  */
 export function geminiLaufzeitFuerServer(deps) {
@@ -45,8 +99,118 @@ export function geminiLaufzeitFuerServer(deps) {
     return null;
   }
   const env = deps.env && typeof deps.env === "object" ? deps.env : process.env;
-  const status = geminiLaufzeitStatus(env);
+  const gate = geminiGatePruefen(env);
   const trockenTest = deps.erlaubeTrockenlauf === true && typeof deps.fetchFn === "function";
-  if (!status.bereit && !trockenTest) return null;
+  if (!gate.offen && !trockenTest) return null;
   return erzeugeGeminiLaufzeit({ ...deps, env });
+}
+
+/**
+ * Gemeinsame produktive, strikt fail-closed Gemini-Gateway-Fabrik (W14)
+ * für F9 (Hilfe-Assistent) und alle 19 KI-Funktionen.
+ *
+ * Gibt strikt `null` zurück, sobald das BE-02-Gate geschlossen ist
+ * (Live-Schalter !== "ja", fehlender Schlüssel, fehlende AVV/Budget/Vertex-Konfig,
+ * fehlende EU-Datenresidenz, fehlender Schlüsselbund oder fehlende Pflichtabhängigkeiten) —
+ * 0 Netzaufrufe, keine Attrappe, kein Fake-Ergebnis.
+ * @param {any} [optionen]
+ */
+export function erzeugeProduktivesGeminiGateway(optionen = {}) {
+  if (!optionen || typeof optionen !== "object" || Array.isArray(optionen)) return null;
+  const env = optionen.env && typeof optionen.env === "object" ? optionen.env : process.env;
+  const gate = geminiGatePruefen(env);
+  if (!gate.offen) return null;
+
+  let schluesselbund = optionen.schluesselbund || null;
+  if (!schluesselbund) {
+    try {
+      schluesselbund = erzeugeSchluesselbund({ env });
+    } catch {
+      return null;
+    }
+  }
+
+  let audit = optionen.audit || null;
+  if (!audit && typeof optionen.auditSenke === "function") {
+    audit = erzeugeAudit({ senke: optionen.auditSenke, jetzt: optionen.jetzt });
+  }
+  if (!audit || typeof audit.pflicht !== "function" || typeof audit.melden !== "function") return null;
+  if (typeof optionen.ladeBestand !== "function") return null;
+  if (typeof optionen.tarifFuer !== "function") return null;
+  if (typeof optionen.senke !== "function") return null;
+
+  const schalter = optionen.schalter || {
+    prozess: () => modusAusUmgebung(env),
+    laufzeit: () => (notschalterListeAusEnv(env).globalGesperrt ? "aus" : "an"),
+  };
+
+  const aufruferAktiv = typeof optionen.betriebAktiv === "function" ? optionen.betriebAktiv : () => false;
+  const mandantIdFuer = typeof optionen.mandantIdFuer === "function"
+    ? optionen.mandantIdFuer
+    : (sitzung) => (sitzung && typeof sitzung.mandantId === "string" ? sitzung.mandantId : "");
+  const betriebAktiv = async (sitzung) => {
+    const raum = sitzung && typeof sitzung.bestand === "string" ? sitzung.bestand : "";
+    if (notschalterGreiftAusEnv(env, raum, mandantIdFuer(sitzung))) return false;
+    return (await aufruferAktiv(sitzung)) === true;
+  };
+
+  const namenspolitik = Object.hasOwn(optionen, "namenspolitik")
+    ? optionen.namenspolitik
+    : GEMINI_NAMENSPOLITIK_STANDARD;
+
+  const deps = {
+    env,
+    ladeBestand: optionen.ladeBestand,
+    schluesselbund,
+    audit,
+    versionen: optionen.versionen || STANDARD_VERSIONEN,
+    tarifFuer: optionen.tarifFuer,
+    zusatzpaketeFuer: optionen.zusatzpaketeFuer,
+    funktionenFreigegeben: optionen.funktionenFreigegeben,
+    schalter,
+    betriebAktiv,
+    namenspolitik,
+    senke: optionen.senke,
+    startStand: optionen.startStand,
+    gesamtTagesCredits: optionen.gesamtTagesCredits,
+    gesamtHartTagesCredits: optionen.gesamtHartTagesCredits,
+    gesamtHartTagesKostenMikroEuro: optionen.gesamtHartTagesKostenMikroEuro,
+    personJeStunde: optionen.personJeStunde,
+    personJeTag: optionen.personJeTag,
+    parallelJeBetrieb: optionen.parallelJeBetrieb,
+    gleicheAnfrageJe10Min: optionen.gleicheAnfrageJe10Min,
+    tageslimitAnteil: optionen.tageslimitAnteil,
+    tageslimitMinCredits: optionen.tageslimitMinCredits,
+    ausgabeTokenMax: optionen.ausgabeTokenMax,
+    fristMs: optionen.fristMs,
+    zeiten: optionen.zeiten,
+    schlafen: optionen.schlafen,
+    alarmHaken: optionen.alarmHaken,
+    bausteinKatalog: optionen.bausteinKatalog,
+    faktenquelle: optionen.faktenquelle,
+    gegenrechnung: optionen.gegenrechnung,
+    hoechsteStufe: optionen.hoechsteStufe,
+    fetchFn: optionen.fetchFn,
+    jetzt: optionen.jetzt,
+    katalog: optionen.katalog,
+  };
+
+  let laufzeit;
+  try {
+    laufzeit = geminiLaufzeitFuerServer(deps);
+  } catch {
+    return null;
+  }
+  if (!laufzeit || !laufzeit.gateOffen) return null;
+
+  return Object.freeze({
+    status: gate.status,
+    gate,
+    laufzeit,
+    gateway: laufzeit.gateway,
+    hilfeGateway: laufzeit.hilfeGateway,
+    limits: laufzeit.limits,
+    registry: laufzeit.registry,
+    kostenrechner: laufzeit.kostenrechner,
+  });
 }

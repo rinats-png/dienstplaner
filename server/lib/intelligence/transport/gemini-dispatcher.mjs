@@ -17,7 +17,11 @@ import {
   mandantenBudgetGrenzen,
 } from "./gemini-status.mjs";
 import { pruefeCreditWirtschaftlichkeit } from "./gemini-katalog.mjs";
-import { geminiLaufzeitFuerServer } from "./gemini-server.mjs";
+import {
+  geminiGatePruefen,
+  geminiLaufzeitFuerServer,
+  erzeugeProduktivesGeminiGateway,
+} from "./gemini-server.mjs";
 
 const TARIFE_BE02 = Object.freeze(["intelligence", "plus", "max", "zusatzpaket"]);
 
@@ -138,27 +142,30 @@ export function geminiAktivierungsVorpruefung(env = {}) {
 }
 
 /**
- * Fail-closed Funktions-Dispatcher für alle 18 LLM-Funktionscodes im BE-02-Katalog.
- * Ohne offenes Gate (oder bei Gateway-Fehler) wird ausschließlich der
- * deterministische Rückfall genutzt — niemals ein unautorisierter Netzaufruf.
- * @param {any} [deps]
+ * Interne Dispatcher-Hülle über eine bereits geprüfte `erzeugeGeminiLaufzeit`-Instanz.
+ * @param {any} laufzeit
+ * @param {Record<string, string | undefined>} env
  */
-export function erzeugeGeminiFunktionsDispatcher(deps = null) {
-  const env = deps && deps.env && typeof deps.env === "object" ? deps.env : {};
-  const laufzeit = geminiLaufzeitFuerServer(deps);
+function dispatcherAusLaufzeit(laufzeit, env) {
   const paritaet = geminiKatalogParitaetPruefen();
-  const basisStatus = geminiLaufzeitStatus(env);
+  const gate = geminiGatePruefen(env);
+  const basisStatus = gate.status;
+  const laufzeitAktiv = Boolean(laufzeit && laufzeit.gateOffen);
 
   function status() {
     return Object.freeze({
-      bereit: Boolean(laufzeit && paritaet.ok),
-      fehlend: basisStatus.fehlend,
+      bereit: Boolean(laufzeitAktiv && paritaet.ok),
+      fehlend: gate.fehlend,
       anbieter: basisStatus.anbieter,
       protokoll: basisStatus.protokoll,
       region: basisStatus.region,
       euDatenresidenz: basisStatus.euDatenresidenz,
       paritaetOk: paritaet.ok,
     });
+  }
+
+  function hilfeGateway() {
+    return laufzeitAktiv ? laufzeit.hilfeGateway() : null;
   }
 
   /**
@@ -179,14 +186,14 @@ export function erzeugeGeminiFunktionsDispatcher(deps = null) {
       });
     }
 
-    if (!laufzeit) {
+    if (!laufzeitAktiv) {
       if (rueckfall) {
         const ergebnis = await rueckfall();
         return Object.freeze({
           ok: true,
           modus: "deterministisch_rueckfall",
           grund: "GATE_GESCHLOSSEN",
-          fehlend: basisStatus.fehlend,
+          fehlend: gate.fehlend,
           ergebnis,
         });
       }
@@ -194,14 +201,15 @@ export function erzeugeGeminiFunktionsDispatcher(deps = null) {
         ok: false,
         modus: "gesperrt",
         grund: "GATE_GESCHLOSSEN",
-        fehlend: basisStatus.fehlend,
+        fehlend: gate.fehlend,
         ergebnis: null,
       });
     }
 
     try {
       const anfrage = eingabe && eingabe.anfrage && typeof eingabe.anfrage === "object" ? eingabe.anfrage : {};
-      const ergebnis = await laufzeit.gateway.ausfuehren(eingabe.sitzung, { ...anfrage, funktion });
+      const ziel = funktion === "F9" ? laufzeit.hilfeGateway() : laufzeit.gateway;
+      const ergebnis = await ziel.ausfuehren(eingabe.sitzung, { ...anfrage, funktion });
       return Object.freeze({
         ok: true,
         modus: "gemini_gateway",
@@ -231,5 +239,31 @@ export function erzeugeGeminiFunktionsDispatcher(deps = null) {
     }
   }
 
-  return Object.freeze({ status, ausfuehren });
+  return Object.freeze({ status, ausfuehren, hilfeGateway });
+}
+
+/**
+ * Fail-closed Funktions-Dispatcher für alle 18 LLM-Funktionscodes im BE-02-Katalog.
+ * Ohne offenes Gate (inkl. EU-Datenresidenz) oder bei Gateway-Fehler wird ausschließlich
+ * der deterministische Rückfall genutzt — niemals ein unautorisierter Netzaufruf.
+ * @param {any} [deps]
+ */
+export function erzeugeGeminiFunktionsDispatcher(deps = null) {
+  const env = deps && deps.env && typeof deps.env === "object" ? deps.env : {};
+  const laufzeit = geminiLaufzeitFuerServer(deps);
+  return dispatcherAusLaufzeit(laufzeit, env);
+}
+
+/**
+ * Produktiver Dispatcher über `erzeugeProduktivesGeminiGateway` (W14).
+ * Gibt strikt `null` zurück, solange BE-02-Gate (inkl. EU-Residenz),
+ * Schlüsselbund oder Pflichtabhängigkeiten fehlen.
+ * @param {any} [optionen]
+ */
+export function erzeugeProduktivenGeminiDispatcher(optionen = {}) {
+  if (!optionen || typeof optionen !== "object" || Array.isArray(optionen)) return null;
+  const env = optionen.env && typeof optionen.env === "object" ? optionen.env : process.env;
+  const produkt = erzeugeProduktivesGeminiGateway({ ...optionen, env });
+  if (!produkt) return null;
+  return dispatcherAusLaufzeit(produkt.laufzeit, env);
 }

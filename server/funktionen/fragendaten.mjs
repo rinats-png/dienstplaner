@@ -14,6 +14,7 @@ import { frageAnDaten, FRAGEN_KATALOG, FRAGEN_GRENZEN } from "../lib/intelligenc
 import { herkunftKennzeichnung, herkunftAusAntwort } from "../lib/intelligence/herkunft.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { mitTarifHinweis, tarifWegPruefen, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
+import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
 
 /* ==========================================================================
    FRAGEN AN DATEN (WP-I31 Rest, F6) — „Wie ist die Besetzung am Montag?“ in einem Satz, beantwortet aus einem geschlossenen Katalog
@@ -56,10 +57,37 @@ function kernFehler(e) {
   return null;
 }
 
+function creditsGesperrt(mandant) {
+  const b = mandant && mandant.intelligenceBuchung;
+  if (!b || typeof b !== "object") return false;
+  const stand = geminiKundenCreditStand({
+    tarifId: b.tarif,
+    zusatzpakete: Number.isInteger(b.zusatzpakete) ? b.zusatzpakete : 0,
+    verbrauchCredits: Number.isFinite(b.verbrauchCredits) ? b.verbrauchCredits : 0,
+  });
+  return !!stand && stand.gesperrt === true;
+}
+
+function waehleDispatcher(optionen, mandant) {
+  if (creditsGesperrt(mandant)) return null;
+  const injiziert = optionen && optionen.dispatcher && typeof optionen.dispatcher.ausfuehren === "function"
+    && typeof optionen.dispatcher.status === "function"
+    ? optionen.dispatcher
+    : null;
+  if (injiziert) {
+    try { return injiziert.status()?.bereit === true ? injiziert : null; } catch { return null; }
+  }
+  try {
+    const st = geminiBetriebsStatus();
+    if (!st || st.bereit !== true) return null;
+  } catch { /* fail closed */ }
+  return null;
+}
+
 export default (req) => fragendatenBehandeln(req);
 
-/** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe FRAGENDATEN_AN) */
-export async function fragendatenBehandeln(req, an = FRAGENDATEN_AN) {
+/** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe FRAGENDATEN_AN) @param {{ dispatcher?: any, modellZuordnung?: boolean }} [optionen] */
+export async function fragendatenBehandeln(req, an = FRAGENDATEN_AN, optionen = {}) {
   const url = new URL(req.url);
   const pfad = url.pathname;
   const istStatus = pfad === "/api/fragendaten/status";
@@ -120,6 +148,8 @@ export async function fragendatenBehandeln(req, an = FRAGENDATEN_AN) {
       bremse: async () => { const bz = await bremse("fragendaten", kennungPerson(s)); wartet = bz.wartet; return bz; },
       schalter: { prozess: () => "an", laufzeit: () => (betriebOk ? "an" : "aus") },
       funktionenFreigegeben: ["F6"],
+      dispatcher: waehleDispatcher(optionen, mandant),
+      modellZuordnung: !!(optionen && optionen.modellZuordnung === true),
     }).catch((e) => { if (e && e.code === "KI_LIMIT") return { grenze: wartet }; throw e; });
     if (r.grenze !== undefined) return zuVielAntwort(r.grenze);
     /* Herkunft: die Rechnung ist systemgestützt; ein Text des Modells wäre KI-unterstützt (getrennt ausgewiesen). */

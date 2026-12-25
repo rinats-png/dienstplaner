@@ -55,7 +55,21 @@ export { GEMINI_ENV_NAMEN, mandantenBudgetGrenzen, geminiLaufzeitStatus };
  *   gesamtTagesCredits?: number,
  *   gesamtHartTagesCredits?: number,
  *   gesamtHartTagesKostenMikroEuro?: number,
+ *   personJeStunde?: Record<string, number>,
+ *   personJeTag?: Record<string, number>,
+ *   parallelJeBetrieb?: number,
+ *   gleicheAnfrageJe10Min?: number,
+ *   tageslimitAnteil?: number,
+ *   tageslimitMinCredits?: number,
  *   ausgabeTokenMax?: number,
+ *   fristMs?: number,
+ *   zeiten?: Record<string, any>,
+ *   schlafen?: (ms: number) => Promise<void>,
+ *   alarmHaken?: (alarme: any[]) => void,
+ *   bausteinKatalog?: Record<string, any>,
+ *   faktenquelle?: Function,
+ *   gegenrechnung?: (a: { ausgabe: any, paket: any }) => { ok: boolean },
+ *   hoechsteStufe?: 1|2|3,
  *   fetchFn?: typeof fetch,
  *   jetzt?: () => number,
  *   katalog?: Record<string, any>,
@@ -65,13 +79,15 @@ export function erzeugeGeminiLaufzeit(deps) {
   const env = deps && deps.env && typeof deps.env === "object" ? deps.env : {};
   const e = endpunktAusEnv(env);
   const status = geminiLaufzeitStatus(env);
+  const euResidenzOk = e.euResidenz === true;
+  const gateOffen = status.bereit && euResidenzOk;
   const registry = geminiRegistryAusKatalog({ katalog: deps.katalog ?? GEMINI_MODELLKATALOG });
   const ausgabeTokenMax = deps.ausgabeTokenMax ?? 8_000;
   const kostenrechner = erzeugeGeminiKostenrechner({
     registry,
     katalog: deps.katalog ?? GEMINI_MODELLKATALOG,
     ausgabeTokenMax,
-    aufschlag: e.euResidenz ? GEMINI_PREISFAKTOREN.datenresidenzEu.faktor : GEMINI_PREISFAKTOREN.global.faktor,
+    aufschlag: euResidenzOk ? GEMINI_PREISFAKTOREN.datenresidenzEu.faktor : GEMINI_PREISFAKTOREN.global.faktor,
     euroJeUsd: e.eurJeUsd,
   });
 
@@ -94,26 +110,33 @@ export function erzeugeGeminiLaufzeit(deps) {
     gesamtTagesCredits: deps.gesamtTagesCredits ?? 50_000,
     gesamtHartTagesCredits: deps.gesamtHartTagesCredits ?? 100_000,
     gesamtHartTagesKostenMikroEuro: tagesKostenDach,
+    ...(deps.personJeStunde !== undefined ? { personJeStunde: deps.personJeStunde } : {}),
+    ...(deps.personJeTag !== undefined ? { personJeTag: deps.personJeTag } : {}),
+    ...(deps.parallelJeBetrieb !== undefined ? { parallelJeBetrieb: deps.parallelJeBetrieb } : {}),
+    ...(deps.gleicheAnfrageJe10Min !== undefined ? { gleicheAnfrageJe10Min: deps.gleicheAnfrageJe10Min } : {}),
+    ...(deps.tageslimitAnteil !== undefined ? { tageslimitAnteil: deps.tageslimitAnteil } : {}),
+    ...(deps.tageslimitMinCredits !== undefined ? { tageslimitMinCredits: deps.tageslimitMinCredits } : {}),
     senke: deps.senke,
   });
   if (deps.startStand !== undefined) limits.ladeStand(deps.startStand);
 
   let transport = null;
-  if (e.urlOk && e.vertexOk && (typeof deps.fetchFn === "function" || status.bereit)) {
+  if (e.urlOk && e.vertexOk && euResidenzOk && (typeof deps.fetchFn === "function" || status.bereit)) {
     transport = erzeugeHttpTransport({
       basisUrl: e.basisUrl,
       protokoll: e.protokoll,
       projekt: e.protokoll === "vertex_gemini" ? e.projekt : undefined,
       region: e.protokoll === "vertex_gemini" ? e.region : undefined,
+      ...(deps.fristMs !== undefined ? { fristMs: deps.fristMs } : {}),
       fetchFn: deps.fetchFn,
-      netzFreigabe: status.bereit,
+      netzFreigabe: gateOffen,
     });
   }
 
   const anbieter = erzeugeLiveAnbieter({
     env,
     konfig: {
-      freigabe: status.bereit,
+      freigabe: gateOffen,
       monatsbudget: e.monatsbudgetGesamtEuro,
       avv: e.avvOk ? { status: "bestaetigt", datum: e.avvDatum } : undefined,
     },
@@ -134,6 +157,13 @@ export function erzeugeGeminiLaufzeit(deps) {
     betriebAktiv: deps.betriebAktiv,
     funktionenFreigegeben: deps.funktionenFreigegeben,
     namenspolitik: deps.namenspolitik,
+    ...(deps.zeiten !== undefined ? { zeiten: deps.zeiten } : {}),
+    ...(deps.schlafen !== undefined ? { schlafen: deps.schlafen } : {}),
+    ...(deps.alarmHaken !== undefined ? { alarmHaken: deps.alarmHaken } : {}),
+    ...(deps.bausteinKatalog !== undefined ? { bausteinKatalog: deps.bausteinKatalog } : {}),
+    ...(deps.faktenquelle !== undefined ? { faktenquelle: deps.faktenquelle } : {}),
+    ...(deps.gegenrechnung !== undefined ? { gegenrechnung: deps.gegenrechnung } : {}),
+    ...(deps.hoechsteStufe !== undefined ? { hoechsteStufe: deps.hoechsteStufe } : {}),
     jetzt: deps.jetzt,
     requireHartTagesKosten: true,
     kostenMaxJeStufe: (stufe) => kostenrechner.kostenMaxJeStufe(stufe),
@@ -152,6 +182,8 @@ export function erzeugeGeminiLaufzeit(deps) {
     schalter: deps.schalter,
     betriebAktiv: deps.betriebAktiv,
     namenspolitik: deps.namenspolitik,
+    ...(deps.zeiten !== undefined ? { zeiten: deps.zeiten } : {}),
+    ...(deps.schlafen !== undefined ? { schlafen: deps.schlafen } : {}),
     jetzt: deps.jetzt,
     requireHartTagesKosten: true,
     kostenMaxJeStufe: (stufe) => kostenrechner.kostenMaxJeStufe(stufe),
@@ -160,6 +192,8 @@ export function erzeugeGeminiLaufzeit(deps) {
 
   return Object.freeze({
     status,
+    euResidenzOk,
+    gateOffen,
     registry,
     kostenrechner,
     anbieter,
