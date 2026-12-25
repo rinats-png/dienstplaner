@@ -372,7 +372,7 @@ export function schichtzuordnungZusammen(altM, neuM, { darf, person, jetzt, heut
      erbt keine (zusätzlich gilt beim Lesen nur eine Fassung mit passendem modellStand). */
   if (istObjekt(aus[FASSUNGEN_FELD]) && Object.keys(aus[FASSUNGEN_FELD]).some((id) => !modelleNeu.has(id))) {
     const rest = {};
-    for (const [id, l] of Object.entries(aus[FASSUNGEN_FELD])) if (modelleNeu.has(id)) rest[id] = l;
+    for (const [id, l] of Object.entries(aus[FASSUNGEN_FELD])) if (modelleNeu.has(id)) setze(rest, id, l);
     aus = { ...aus, [FASSUNGEN_FELD]: rest };
   }
   /* Dienstart in einer Fassung: nicht löschbar (wie am Modell); geänderte Zykluslänge: erst die Fassungen anpassen. */
@@ -601,6 +601,7 @@ export function modellKuerzungFehlerBestand(neuB, altB) {
 export function wirkungsVorpruefung(m, heute, { maxTage = 3700, ab = schichtmodellStichtag(m) } = {}) {
   const aus = []; let begrenzt = false;
   if (!istObjekt(m) || !gueltigesDatum(heute)) return { personen: aus, begrenzt };
+  const grenze = typeof maxTage === "number" && ((Number.isFinite(maxTage) && maxTage >= 0) || maxTage === Infinity) ? maxTage : 3700;
   const geschlossen = new Set(abgeschlosseneMonate(m)), frei = new Set(freigegebeneMonate(m));
   const spaetester = [...geschlossen, ...frei].sort().pop();
   const ende = spaetester && monatLetzter(spaetester) > heute ? monatLetzter(spaetester) : heute;
@@ -616,7 +617,7 @@ export function wirkungsVorpruefung(m, heute, { maxTage = 3700, ab = schichtmode
     if (gueltigesDatum(ab) && d < ab) d = ab;                                // vor dem Stichtag: keine Wirkung (P2-27)
     const treffer = { tage: 0, vergangen: 0, freigegeben: new Set(), abgeschlossen: new Set(), von: null, bis: null };
     for (; d <= ende; d = plusTage(d, 1)) {
-      if (++n > maxTage) { begrenzt = true; break; }
+      if (++n > grenze) { begrenzt = true; break; }
       const mon = d.slice(0, 7);
       const vergangen = d <= heute, gm = geschlossen.has(mon), fm = frei.has(mon);
       if (!vergangen && !gm && !fm) continue;
@@ -685,7 +686,8 @@ export function wirkungsbeginnBestand(mandanten, heute, opt = {}) {
 
 /** Die geschützten Monate ab dem Monat des Stichtags — Konflikte eines gewählten Stichtags (leer = passt). */
 export function wirkungsbeginnKonflikte(m, ab) {
-  const mon = String(ab).slice(0, 7);
+  const mon = typeof ab === "string" && (gueltigesDatum(ab) || /^\d{4}-(0[1-9]|1[0-2])$/.test(ab)) ? ab.slice(0, 7) : null;
+  if (!mon) return [];
   return geschuetzteMonate(m).filter((x) => x.monat >= mon);
 }
 
@@ -874,7 +876,8 @@ function folgeVon(m, eid) {
   if (!e) return "null";
   if (e.pool) return "pool";
   const z = istObjekt(m.zyklus) ? m.zyklus : {};
-  const versatz = e.versatzTage !== undefined && e.versatzTage !== null ? e.versatzTage : (e.versatz || 0) * 7;
+  const rawVersatz = e.versatzTage !== undefined && e.versatzTage !== null ? e.versatzTage : (e.versatz || 0) * 7;
+  const versatz = typeof rawVersatz === "number" && !Number.isFinite(rawVersatz) ? `ungueltig:${rawVersatz}` : rawVersatz;
   return JSON.stringify([Array.isArray(z.tage) ? z.tage : null, z.wochen ?? null, m.anker ?? null, versatz]);
 }
 const zugeh = (p) => (istObjekt(p) && Array.isArray(p.zugehoerigkeit) ? p.zugehoerigkeit.filter(istObjekt) : []);
@@ -889,15 +892,23 @@ export function wiederherstellungBetriebsfolge(jetztM, sicherM, heute) {
   const f = (text) => ({ fehler: { code: BETRIEBSFOLGE_CODE, text } });
   if (!istObjekt(jetztM) || !istObjekt(sicherM) || !gueltigesDatum(heute)) return f("Der Betrieb ist nicht prüfbar.");
   const g = wiederherstellungGrenze(jetztM, sicherM, heute);
-  /* 1. Betriebsfolge der Einheiten, denen vor der Grenze jemand angehört. */
+  /* 1. Betriebsfolge der Einheiten, denen vor der Grenze jemand angehört (wie sicht.mjs/br-inventur.mjs: ohne Zugehörigkeit zählt `bereich`). */
   const benutzt = new Set();
-  for (const p of Array.isArray(jetztM.personen) ? jetztM.personen : []) for (const z of zugeh(p)) if (zVor(z, g)) benutzt.add(String(z.einheitId));
+  for (const p of Array.isArray(jetztM.personen) ? jetztM.personen : []) {
+    if (!istObjekt(p)) continue;
+    const zListe = zugeh(p).filter((z) => z.einheitId !== undefined && z.einheitId !== null && z.einheitId !== "");
+    if (zListe.length) {
+      for (const z of zListe) if (zVor(z, g)) benutzt.add(String(z.einheitId));
+    } else if (p.bereich !== undefined && p.bereich !== null && p.bereich !== "" && String(p.bereich) !== "ALLE") {
+      benutzt.add(String(p.bereich));
+    }
+  }
   for (const eid of benutzt)
     if (folgeVon(jetztM, eid) !== folgeVon(sicherM, eid))
       return f(`Die Sicherung hat eine andere Betriebsfolge (Zyklus, Anker oder Einheit ${kennung(eid)}) — vergangene und bestätigte Tage änderten sich still.`);
   /* 2. Einheitenzuordnung je Person in beiden Ständen: vor der Grenze die jetzige, ab ihr die der Sicherung. */
   const jetztP = new Map((Array.isArray(jetztM.personen) ? jetztM.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
-  const norm = (l) => l.map((z) => [z.ab ?? null, String(z.einheitId)]);
+  const norm = (l) => l.map((z) => [z.ab ?? null, z.einheitId === undefined || z.einheitId === null ? null : String(z.einheitId)]);
   let n = 0, fehler = null;
   const personen = (Array.isArray(sicherM.personen) ? sicherM.personen : []).map((b) => {
     if (fehler || !istObjekt(b)) return b;

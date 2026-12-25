@@ -192,6 +192,9 @@ export function betreiberBerechtigungPasst(berechtigung, sitzung) {
 
 /** Prüft, ob eine Freitext-Angabe (`zweck`) frei von Gesundheits- und Bankdaten ist. */
 export function zweckPruefen(roh) {
+  if (typeof roh !== "string") {
+    return { ok: false, fehler: "Der Zweck muss als Text angegeben werden." };
+  }
   const z = textSauber(roh, 240);
   if (z.length < 10) {
     return { ok: false, fehler: "Der Zweck muss mindestens 10 Zeichen umfassen." };
@@ -215,7 +218,8 @@ export function umfangPruefen(roh) {
   const gesehen = new Set();
   const sauber = [];
   for (const eintrag of roh) {
-    const wert = String(eintrag ?? "").trim().toLowerCase();
+    if (typeof eintrag !== "string") return { ok: false, fehler: "Ungültiger Eintrag im Umfang." };
+    const wert = eintrag.trim().toLowerCase();
     if (!wert) return { ok: false, fehler: "Leerer Eintrag im Umfang ist nicht zulässig." };
     if (GESPERRTE_UMFAENGE.includes(wert) || !ERLAUBTE_UMFAENGE.includes(wert)) {
       return {
@@ -233,7 +237,13 @@ export function umfangPruefen(roh) {
 
 /** Prüft die Ziel-Support-/Betreiberkennung (`berechtigung`). */
 export function berechtigungPruefen(roh) {
-  const b = String(roh ?? "").trim();
+  if (typeof roh !== "string") {
+    return {
+      ok: false,
+      fehler: "Es muss eine konkrete, nicht-generische Support-/Betreiberkennung (4–128 Zeichen) benannt werden.",
+    };
+  }
+  const b = roh.trim();
   if (!BERECHTIGUNG_MUSTER.test(b) || GENERISCHE_BERECHTIGUNGEN.has(b.toLowerCase())) {
     return {
       ok: false,
@@ -245,7 +255,13 @@ export function berechtigungPruefen(roh) {
 
 /** Prüft die Pflicht-`supportfallId`. */
 export function supportfallIdPruefen(roh) {
-  const id = String(roh ?? "").trim();
+  if (typeof roh !== "string") {
+    return {
+      ok: false,
+      fehler: "Eine gültige Supportfall-ID (3–64 Zeichen, ohne Leerzeichen oder Sonderzeichen) ist Pflicht.",
+    };
+  }
+  const id = roh.trim();
   if (!SUPPORTFALL_ID_MUSTER.test(id)) {
     return {
       ok: false,
@@ -951,12 +967,19 @@ export async function supportEinsichtLesen({
           nachrichten: [...neueNachrichten, ...basisNachrichten],
         };
         const neueMandanten = bestand.mandanten.map((m, i) => (i === idx ? aktualisierterMandant : m));
-        await bestandSchreiben(
+        const schreibErg = await bestandSchreiben(
           store,
           zielRaum,
           { ...bestand, mandanten: neueMandanten },
           { erwarteterStand: gelesen.stand, durch: "Support-Lesezugriff" },
         );
+        if (!schreibErg || schreibErg.ok !== true) {
+          throw new SupportzugriffFehler(
+            "Mitteilung an die Kunden-Leitung konnte nicht gespeichert werden.",
+            503,
+            "MITTEILUNG_FEHLER",
+          );
+        }
       }
 
       const neuerGrant = {

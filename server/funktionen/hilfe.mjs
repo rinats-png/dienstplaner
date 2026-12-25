@@ -62,7 +62,7 @@ export default async (req) => {
       const bSt = gl && gl.bestand;
       const mSt = bSt ? eigenerMandant(bSt, s) : null;
       const modellFrei = !notschalter(bSt);
-      if (!modellFrei || !mSt) return antwort({ modus, modell: modellFrei, art: HILFE_ART });
+      if (!modellFrei || !mSt) return antwort({ modus, modell: false, art: HILFE_ART });
       const rolleStatus = wirksameRolle(s, bSt);
       const tarifStatus = await tarifZugriffPruefen({ store: store(), s: { ...s, rolle: rolleStatus }, betrieb: mSt, funktionsNr: "R16", pfad, art: "lesen", k: kennungPerson(s) });
       if (tarifStatus.blockiert) return antwort({ modus, modell: false, art: HILFE_ART });

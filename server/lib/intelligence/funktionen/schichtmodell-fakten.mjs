@@ -1,12 +1,45 @@
 /* ==========================================================================
-   INTELLIGENCE — FAKTEN FÜR F8 (Schichtmodell-Analyse) (nur für Gateway mit Attrappe)
+   INTELLIGENCE — FAKTEN, VERGLEICH & ERKLÄRUNG FÜR F8 (Schichtmodell-Analyse)
 
-   Die Zahlen rechnet lib/schichtmodell-analyse.mjs ohne Modell. Ein Modelltext bekäme nur die Summen: keine Person, kein
-   Name, keine Einheit, kein Satz. Nur im Tarif. Nichts ist verdrahtet: keine Route, keine Ablage, kein process.env; der
-   Router kennt für F8 noch keine Stufe.
+   Schließt Spezifikationslücke S1 (54-F8: Schichtmodell-Vergleich und -Erklärung).
+   Die Zahlen rechnet lib/schichtmodell-analyse.mjs ohne Modell. Ein Modelltext
+   bekommt ausschließlich Summen: keine Person, kein Name, keine Einheit, kein
+   Fremdtext. Nur im Tarif >= Enterprise und nur für die Leitung bei offenem
+   BE-02-Gate und freigegebener Betriebssteuerung (`F8`).
+   Ohne offenes Gate arbeitet der deterministische Kern unverändert (0 Netz).
    ========================================================================== */
-import { schichtmodellAnalyse, f8ImTarif } from "../../schichtmodell-analyse.mjs";
+import { schichtmodellAnalyse, f8ImTarif, F8_ROLLEN, HINWEIS_SCHICHTMODELL } from "../../schichtmodell-analyse.mjs";
 import { mitTagesdatum } from "../../engine/zeit.mjs";
+import { betriebSicht } from "../../sicht.mjs";
+import { kiBetriebsEntscheidung } from "../../ki-steuerung.mjs";
+import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
+
+export const F8_ERKLAERUNG_NICHT_VERFUEGBAR = "Eine ausformulierte Schichtmodell-Erklärung ist derzeit nicht verfügbar. Es gelten die berechneten Kennzahlen und Zustände.";
+
+const F8_GEMINI_TEXT_MAX = 4000;
+const VERGLEICH_EBENEN = Object.freeze(["legalitaet", "machbarkeit", "robustheit", "wechselbelastung"]);
+const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+const ebeneAn = (lies) => { try { return typeof lies === "function" && lies() === "an"; } catch { return false; } };
+const zweiEbenenAn = (sch) => !!sch && ebeneAn(sch.prozess) && ebeneAn(sch.laufzeit);
+const runden1 = (x) => Math.round(x * 10) / 10;
+
+function dispatcherBereit(d) {
+  if (!d || typeof d.ausfuehren !== "function" || typeof d.status !== "function") return false;
+  try { return d.status()?.bereit === true; } catch { return false; }
+}
+
+function ebeneDifferenz(basisWerte, varianteWerte) {
+  if (!basisWerte || !varianteWerte || typeof basisWerte !== "object" || typeof varianteWerte !== "object") return null;
+  const schluessel = [...new Set([...Object.keys(basisWerte), ...Object.keys(varianteWerte)])];
+  /** @type {Record<string, { basis: number|null, variante: number|null, differenz: number|null }>} */
+  const erg = {};
+  for (const k of schluessel) {
+    const a = typeof basisWerte[k] === "number" && Number.isFinite(basisWerte[k]) ? basisWerte[k] : null;
+    const b = typeof varianteWerte[k] === "number" && Number.isFinite(varianteWerte[k]) ? varianteWerte[k] : null;
+    erg[k] = { basis: a, variante: b, differenz: a !== null && b !== null ? runden1(b - a) : null };
+  }
+  return erg;
+}
 
 /**
  * Faktenquelle des Gateways (WP-I12-Schnittstelle). Die Sicht ist die Rollensicht des Faktenpakets.
@@ -21,3 +54,139 @@ export const schichtmodellFaktenquelle = (heute) => ({ funktion, sicht }) => {
     .filter(([, wert]) => typeof wert === "number")
     .map(([id, wert]) => ({ feld: "kennzahl.wert", ref: `${ebene}.${id}`, wert })));
 };
+
+/**
+ * Deterministischer, wertungsfreier Vergleich zweier Schichtmodelle (S1 für 54-F8).
+ * Respektiert Kleingruppen-Schutz: ist eine Personalebene in einem der Modelle
+ * verdeckt (`null`), wird die Vergleichsebene vollständig `null`.
+ * @param {any} modellBasis
+ * @param {any} modellVariante
+ * @param {{ stichtag: string }} opt
+ */
+export function schichtmodellVergleich(modellBasis, modellVariante, { stichtag }) {
+  const a = mitTagesdatum(stichtag, () => schichtmodellAnalyse(modellBasis, { stichtag }));
+  if (!a || !a.ok) return { ok: false, seite: "basis", grund: (a && a.grund) || "kein-zyklus" };
+  const b = mitTagesdatum(stichtag, () => schichtmodellAnalyse(modellVariante, { stichtag }));
+  if (!b || !b.ok) return { ok: false, seite: "variante", grund: (b && b.grund) || "kein-zyklus" };
+
+  /** @type {Record<string, any>} */
+  const ebenen = {};
+  for (const ebene of VERGLEICH_EBENEN) {
+    ebenen[ebene] = ebeneDifferenz(a.ebenen[ebene], b.ebenen[ebene]);
+  }
+  const basisZ = new Set(a.zustaende);
+  const varianteZ = new Set(b.zustaende);
+  const hinzu = b.zustaende.filter((z) => !basisZ.has(z));
+  const entfallen = a.zustaende.filter((z) => !varianteZ.has(z));
+
+  const saetze = [];
+  const leg = ebenen.legalitaet;
+  if (leg) {
+    saetze.push(`Legalität (Differenz Variante minus Basis): Ruhezeitverletzungen ${leg.ruhezeitVerletzungen.differenz ?? 0}, Wochenstunden ${String(leg.wochenstunden.differenz ?? 0).replace(".", ",")}.`);
+  }
+  if (!ebenen.machbarkeit || !ebenen.robustheit) {
+    saetze.push("Machbarkeit und Robustheit im Vergleich: nicht ausgewiesen, weil mindestens eine Gruppe unter der Mindestgröße liegt.");
+  } else {
+    const dg = ebenen.machbarkeit.deckungsgrad.differenz;
+    const ud = ebenen.machbarkeit.unterdeckteDienste.differenz;
+    saetze.push(`Machbarkeit (Differenz Variante minus Basis): Deckungsgrad ${dg === null ? "nicht verfügbar" : `${String(dg).replace(".", ",")} Prozentpunkte`}, unterdeckte Dienste ${ud === null ? "nicht verfügbar" : ud}.`);
+  }
+  if (ebenen.wechselbelastung) {
+    const wb = ebenen.wechselbelastung;
+    saetze.push(`Wechselbelastung (Differenz Variante minus Basis): Nachtserie ${wb.nachtserie.differenz ?? 0}, Rückwärtswechsel ${wb.rueckwaertswechsel.differenz ?? 0}.`);
+  }
+  if (hinzu.length) saetze.push(`Neu auftretende Zustände: ${hinzu.join(", ")}.`);
+  if (entfallen.length) saetze.push(`Entfallende Zustände: ${entfallen.join(", ")}.`);
+
+  return {
+    ok: true,
+    stichtag,
+    basis: { zyklusTage: a.zyklusTage, betrachteteTage: a.betrachteteTage, zustaende: a.zustaende },
+    variante: { zyklusTage: b.zyklusTage, betrachteteTage: b.betrachteteTage, zustaende: b.zustaende },
+    zustaende: { basis: a.zustaende, variante: b.zustaende, hinzu, entfallen },
+    ebenen,
+    saetze,
+    hinweis: HINWEIS_SCHICHTMODELL,
+  };
+}
+
+/**
+ * F8 Schichtmodell-Erklärung (inkl. optionalem Vergleich) mit optionaler Gemini-Dispatcher-Verdrahtung.
+ * Fail-closed bei fehlender Berechtigung, Tarif < Enterprise, fehlendem Betriebs-Opt-in oder geschlossenem Gate.
+ * @param {{
+ *   sitzung: any,
+ *   m: any,
+ *   stichtag: string,
+ *   vergleichsModell?: any,
+ *   dispatcher?: { status: () => { bereit: boolean }, ausfuehren: (e: any) => Promise<any> } | null,
+ *   schalter?: { prozess: () => unknown, laufzeit: () => unknown },
+ *   funktionenFreigegeben?: Iterable<string>,
+ * }} o
+ */
+export async function schichtmodellErklaeren(o = /** @type {any} */ ({})) {
+  const { sitzung, m, stichtag, vergleichsModell, dispatcher, schalter, funktionenFreigegeben } = o;
+  if (!sitzung || typeof sitzung !== "object" || FREMD(sitzung)
+    || !F8_ROLLEN.includes(sitzung.rolle) || !rolleDarf(funktionEintrag("F8"), sitzung.rolle)) {
+    return { ok: false, grund: "keine-berechtigung" };
+  }
+  if (!m || !f8ImTarif(m, stichtag)) return { ok: false, grund: "tarif" };
+  if (kiBetriebsEntscheidung(m.einstellungen, "F8") !== "OK") return { ok: false, grund: "nicht-freigegeben" };
+  if (funktionenFreigegeben !== undefined && !new Set(funktionenFreigegeben).has("F8")) {
+    return { ok: false, grund: "nicht-freigegeben" };
+  }
+
+  const sichtBasis = betriebSicht(m, sitzung);
+  const analyse = mitTagesdatum(stichtag, () => schichtmodellAnalyse(sichtBasis, { stichtag }));
+  if (!analyse || !analyse.ok) return analyse || { ok: false, grund: "kein-zyklus" };
+
+  let vergleich = null;
+  if (vergleichsModell !== undefined && vergleichsModell !== null) {
+    vergleich = schichtmodellVergleich(sichtBasis, betriebSicht(vergleichsModell, sitzung), { stichtag });
+  }
+
+  const saetze = [...analyse.bewertung, ...(vergleich && vergleich.ok ? vergleich.saetze : [])];
+  let erklaerung = {
+    verfuegbar: false,
+    quelle: "berechnet",
+    text: F8_ERKLAERUNG_NICHT_VERFUEGBAR,
+    saetze,
+  };
+
+  const schalterOk = schalter === undefined || zweiEbenenAn(schalter);
+  if (schalterOk && dispatcherBereit(dispatcher)) {
+    try {
+      const erg = await dispatcher.ausfuehren({
+        funktion: "F8",
+        sitzung,
+        anfrage: { funktion: "F8", eingabe: { zeitraum: { von: stichtag, bis: stichtag } } },
+        deterministischerRueckfall: () => null,
+      });
+      if (erg && erg.ok === true && erg.modus === "gemini_gateway" && erg.ergebnis) {
+        const g = erg.ergebnis;
+        const t = g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
+        const k = g.kennzeichnung;
+        if (t && [...t].length <= F8_GEMINI_TEXT_MAX && k && k.kiGestuetzt === true && k.entwurf === true) {
+          erklaerung = {
+            verfuegbar: true,
+            quelle: "gemini",
+            text: t,
+            kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true },
+            saetze,
+          };
+        }
+      }
+    } catch {
+      /* deterministischer Rückfall ohne Fehlertext */
+    }
+  }
+
+  return {
+    ok: true,
+    funktion: "F8",
+    stichtag,
+    analyse,
+    ...(vergleich ? { vergleich } : {}),
+    erklaerung,
+    hinweis: HINWEIS_SCHICHTMODELL,
+  };
+}

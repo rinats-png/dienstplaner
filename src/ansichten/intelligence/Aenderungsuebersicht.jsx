@@ -17,7 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Btn } from "../../ui/bausteine.jsx";
 import { heute } from "../../lib/datum.js";
 import { addDays } from "../../regelwerk.js";
-import { aenderungenStatus, aenderungenLaden, aenderungenGesehen } from "../../speicher.js";
+import { aenderungenStatus, aenderungenLaden, aenderungenGesehen, zugangsdaten } from "../../speicher.js";
 import "../../crystal15/aenderungen.css";
 
 export const AENDERUNG_TEXTE = Object.freeze({
@@ -46,6 +46,9 @@ export const AENDERUNG_ROLLEN = Object.freeze(["leitung", "planer"]);
 /** Nur diese Rollen bekommen eine Karte (Planung: Leitung und Planung, eigene Änderungen: Beschäftigte). Für jede andere Rolle antwortet der Server auf
  *  die Statusabfrage mit 403; sie wird dann gar nicht erst gestellt (Rundlauf mit 200 Personen: 403 beim Öffnen von „Start“ bei Schichtverantwortung und Betriebsrat). */
 export const aenderungenAbfragen = (rolle) => AENDERUNG_ROLLEN.includes(rolle) || rolle === "mitarbeiter";
+export const istDemoAenderungen = () => {
+  try { return typeof zugangsdaten === "function" && zugangsdaten()?.demo === true; } catch { return false; }
+};
 const RAHMEN = { border: "1px solid currentColor", borderRadius: "var(--v4-r-klein)", padding: 12, maxWidth: "100%", overflowWrap: "anywhere" };
 const ARTEN = ["neu", "geaendert", "entfernt"];
 const datumDe = (d) => (typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : "");
@@ -212,6 +215,10 @@ export function Aenderungsuebersicht({ rolle, uebersicht, initialFilter, fuss = 
       <Vergleichshinweis u={u} />
       {u && u.zusammenfassung && u.zusammenfassung.verfuegbar === false && typeof u.zusammenfassung.text === "string"
         ? <p className="c15a-meta">{u.zusammenfassung.text}</p> : null}
+      {u && u.zusammenfassung && u.zusammenfassung.verfuegbar === true && typeof u.zusammenfassung.text === "string" && u.zusammenfassung.text.trim()
+        && u.zusammenfassung.kennzeichnung && u.zusammenfassung.kennzeichnung.kiGestuetzt === true
+        && u.zusammenfassung.kennzeichnung.entwurf === true
+        ? <section className="c15a-meta" aria-label="Sprachvorschlag (Entwurf, nicht veröffentlicht)"><strong>Sprachvorschlag (Entwurf, nicht veröffentlicht):</strong> {u.zusammenfassung.text}</section> : null}
       {fuss}
     </section>
   );
@@ -338,6 +345,7 @@ export function AenderungenKarte({ rolle, status = aenderungenStatus, laden = ae
   useEffect(() => {
     aktiv.current = true;
     if (!aenderungenAbfragen(rolle)) return () => { aktiv.current = false; };
+    if (istDemoAenderungen()) return () => { aktiv.current = false; };
     status().then((s) => {
       if (aktiv.current && s && s.verfuegbar === true && (s.art === "planung" || s.art === "eigene")) { setArt(s.art); lesen(); }
     }).catch(() => {});

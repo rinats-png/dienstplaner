@@ -8,6 +8,8 @@ import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
 import { altplanVorschauAn, kiNotschalterGreift } from "../lib/schalter.mjs";
+import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
+import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
 import { altplanZeilenAusTabelle } from "../lib/intelligence/funktionen/altplan-tabelle.mjs";
 import { altplanTabelleMaskieren, F7A_MASKIERUNG_VERSION } from "../lib/intelligence/funktionen/altplan-maskierung.mjs";
 import { sperrlisteBilden } from "../lib/intelligence/leckpruefung.mjs";
@@ -46,7 +48,35 @@ const rumpfOk = (r) => !!r && typeof r === "object" && !Array.isArray(r) && Obje
   && Array.isArray(r.tabelle) && r.tabelle.length <= TABELLE_GRENZEN.zeilen
   && r.tabelle.every((z) => Array.isArray(z) && z.length <= TABELLE_GRENZEN.spalten && z.every(zelleOk));
 
-export default async function altplanBehandeln(req) {
+function creditsGesperrt(mandant) {
+  const b = mandant && mandant.intelligenceBuchung;
+  if (!b || typeof b !== "object") return false;
+  const stand = geminiKundenCreditStand({
+    tarifId: b.tarif,
+    zusatzpakete: Number.isInteger(b.zusatzpakete) ? b.zusatzpakete : 0,
+    verbrauchCredits: Number.isFinite(b.verbrauchCredits) ? b.verbrauchCredits : 0,
+  });
+  return !!stand && stand.gesperrt === true;
+}
+
+function waehleDispatcher(optionen, mandant) {
+  if (creditsGesperrt(mandant)) return null;
+  const injiziert = optionen && optionen.dispatcher && typeof optionen.dispatcher.ausfuehren === "function"
+    && typeof optionen.dispatcher.status === "function"
+    ? optionen.dispatcher
+    : null;
+  if (injiziert) {
+    try { return injiziert.status()?.bereit === true ? injiziert : null; } catch { return null; }
+  }
+  try {
+    const st = geminiBetriebsStatus();
+    if (!st || st.bereit !== true) return null;
+  } catch { /* fail closed */ }
+  return null;
+}
+
+/** @param {Request} req @param {{ dispatcher?: any }} [optionen] */
+export async function altplanBehandeln(req, optionen = {}) {
   if (new URL(req.url).pathname !== "/api/altplan-vorschau" || !altplanVorschauAn()) return antwort({ fehler: "Gibt es nicht." }, 404);
   if (req.method !== "POST") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
   if (!herkunftErlaubt(req)) return antwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
@@ -110,11 +140,16 @@ export default async function altplanBehandeln(req) {
     if (t.status !== "ok") return antwort({ status: "nicht_erkannt", grund: t.grund, maskierung });
     if (!t.zeilen.length) return antwort({ status: "nicht_erkannt", grund: "leer", uebersprungen: t.uebersprungen.slice(0, ALTPLAN_GRENZEN.bericht), maskierung });
 
+    const einstellungen = mandant.einstellungen;
+    const f7aOptIn = kiBetriebsEntscheidung(einstellungen, "F7A") === "OK";
+    const dispatcher = f7aOptIn ? waehleDispatcher(optionen, mandant) : null;
     const vorschau = await altplanVorschau({
       sitzung: { ...s, rolle: rolleWirksam, person: String(s.person) }, anfrage: { zeilen: t.zeilen }, heute: laufenderTag(),
       ladeBestand: async () => bestand,
-      /* Die Freigabe des Weges ist der Schalter oben; der Kern ruft kein Gateway und kein Modell. */
+      /* Die Freigabe des deterministischen Weges ist der Schalter oben; Gemini läuft nur bei Betriebs-Opt-in und offenem BE-02-Gate. */
       schalter: { prozess: () => "an", laufzeit: () => "an" }, funktionenFreigegeben: ["F7A"],
+      dispatcher,
+      maskiertesPaket: JSON.stringify(maskiert.paket),
     });
     return mitTarifHinweis(antwort({ status: "ok", aufbau: t.aufbau, herkunft: t.herkunft, uebersprungen: t.uebersprungen.slice(0, ALTPLAN_GRENZEN.bericht), maskierung, vorschau }), tarifAP.erg);
   } catch (e) {
@@ -129,5 +164,7 @@ export default async function altplanBehandeln(req) {
     return antwort({ fehler: "Serverfehler", text: "Das hat nicht geklappt. Versuch es noch einmal." }, 500);
   }
 }
+
+export default altplanBehandeln;
 
 export const config = { path: "/api/altplan-vorschau", rumpfMax: 512 * 1024, aktiv: () => altplanVorschauAn(), lesegrenze: true };

@@ -20,8 +20,9 @@ let gesetzt;
 export function jugendfreizeitSetzen(/** @type {boolean|undefined} */ wert) { gesetzt = wert === undefined ? undefined : wert === true; }
 
 const umgebung = () => (typeof process !== "undefined" && process && process.env ? process.env : {});
-/** Ist der Hinweis an? Nur genau `true`. @param {Record<string, string|undefined>} [env] */
+/** Ist der Hinweis an? Nur genau `true`. @param {Record<string, string|undefined> | null} [env] */
 export function jugendfreizeitAn(env) {
   if (env === undefined && gesetzt !== undefined) return gesetzt;
-  return (env || umgebung()).CENTRIC_JARBSCHG13_HINWEIS === "true";
+  const quelle = env === undefined ? umgebung() : env;
+  return !!quelle && typeof quelle === "object" && quelle.CENTRIC_JARBSCHG13_HINWEIS === "true";
 }

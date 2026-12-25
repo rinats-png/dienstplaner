@@ -275,6 +275,26 @@ export function abfrageZuordnen(frage) {
   return best ? best.id : null;
 }
 
+function modellAusfuehrer(o) {
+  if (o && o.gateway && typeof o.gateway.ausfuehren === "function") {
+    return { istDispatcher: false, ausfuehren: (s, a) => o.gateway.ausfuehren(s, a) };
+  }
+  const d = o && o.dispatcher;
+  if (!d || typeof d.ausfuehren !== "function" || typeof d.status !== "function") return null;
+  try {
+    if (d.status()?.bereit !== true) return null;
+  } catch {
+    return null;
+  }
+  return {
+    istDispatcher: true,
+    async ausfuehren(s, a) {
+      const erg = await d.ausfuehren({ funktion: a.funktion, sitzung: s, anfrage: a, deterministischerRueckfall: () => null });
+      return erg && erg.ok === true && erg.modus === "gemini_gateway" && erg.ergebnis ? erg.ergebnis : null;
+    },
+  };
+}
+
 /**
  * @param {{
  *   sitzung: { rolle: string, person: string, bestand: string, betrieb?: number|string },
@@ -284,8 +304,9 @@ export function abfrageZuordnen(frage) {
  *   schalter?: { prozess: () => unknown, laufzeit: () => unknown },
  *   funktionenFreigegeben?: Iterable<string>,
  *   gateway?: { ausfuehren: (sitzung: any, anfrage: any) => Promise<any> } | null,
+ *   dispatcher?: { status: () => { bereit: boolean }, ausfuehren: (e: any) => Promise<any> } | null,
  *   ausgeschlossenAm?: (sicht: any, tag: string) => Iterable<string|number>,   // Pflicht für „frei_am_tag“ (offene Fälle)
- *   modellZuordnung?: boolean,                        // zweiter Schritt: das Modell darf eine Katalogkennung wählen (nur mit gateway; Vorgabe aus)
+ *   modellZuordnung?: boolean,                        // zweiter Schritt: das Modell darf eine Katalogkennung wählen (nur mit gateway/dispatcher; Vorgabe aus)
  *   bremse?: (person: string) => Promise<{ frei: boolean }> | { frei: boolean },
  * }} o
  */
@@ -317,7 +338,8 @@ export async function frageAnDaten(o) {
   const verfuegbar = ABFRAGEN.filter((a) => a.rollen.includes(sitzung.rolle)).map((a) => ({ id: a.id, titel: a.titel, beispiel: a.beispiel }));
   /* Zweiter Schritt (WP-I31 Rest, nur auf ausdrücklichen Wunsch des Aufrufers: `modellZuordnung: true`): findet die Regel keine Abfrage, darf das Modell
      EINE Kennung aus dem Katalog der Rolle nennen. Parameter (Tag, Monat, Qualifikation, Dienst) liest weiter nur der Kern aus der bereinigten Frage. */
-  const modellZuordnen = !abfrage && o.modellZuordnung === true && !!o.gateway && typeof o.gateway.ausfuehren === "function" && rolleDarf(funktionEintrag("F6"), sitzung.rolle);
+  const ausfuehrer = modellAusfuehrer(o);
+  const modellZuordnen = !abfrage && o.modellZuordnung === true && !!ausfuehrer && rolleDarf(funktionEintrag("F6"), sitzung.rolle);
   if (!abfrage && !modellZuordnen) return { ...kopf, status: "keine_passende_abfrage", text: F6_TEXT_KEIN_TREFFER, verfuegbareAbfragen: verfuegbar };
   let kennung = abfrage ? { id: abfrage.id, titel: abfrage.titel } : null;
   if (abfrage && !abfrage.rollen.includes(sitzung.rolle)) return { ...kopf, status: "nicht_erlaubt", abfrage: kennung, text: F6_TEXT_NICHT_ERLAUBT, verfuegbareAbfragen: verfuegbar };
@@ -345,7 +367,10 @@ export async function frageAnDaten(o) {
     try {
       const sperrliste = sperrlisteBilden({ personen: sicht.personen }, { raum: "" });
       if (textPruefen(ohnePlanungsdatum(bereinigt), sperrliste).ok) {
-        const g = await o.gateway.ausfuehren(sitzung, { funktion: "F6", eingabe: { fremdtext: [`Frage: ${bereinigt}`, `Abfragen: ${verfuegbar.map((a) => a.id).join(", ")}`] } });
+        const eingabe = ausfuehrer.istDispatcher
+          ? { zeitraum: { von: o.heute, bis: o.heute }, fremdtext: [`Frage: ${bereinigt}`, `Abfragen: ${verfuegbar.map((a) => a.id).join(", ")}`] }
+          : { fremdtext: [`Frage: ${bereinigt}`, `Abfragen: ${verfuegbar.map((a) => a.id).join(", ")}`] };
+        const g = await ausfuehrer.ausfuehren(sitzung, { funktion: "F6", eingabe });
         const wahl = g && g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
         const k = g && g.kennzeichnung;
         if (wahl && k && k.kiGestuetzt === true && k.entwurf === true && verfuegbar.some((a) => a.id === wahl)) gewaehlt = ABFRAGEN.find((a) => a.id === wahl);
@@ -366,10 +391,14 @@ export async function frageAnDaten(o) {
   let modell = kopf.modell;
   const darfModell = rolleDarf(funktionEintrag("F6"), sitzung.rolle);
   /* C-2: wie bei der Zuordnung bleiben Klarnamen, Kontakt-, Gesundheits- und Zugangsmuster lokal; bei Befund wird das Modell nicht gefragt. */
-  if (darfModell && o.gateway && typeof o.gateway.ausfuehren === "function") {
+  if (darfModell && ausfuehrer) {
     try {
       if (!textPruefen(ohnePlanungsdatum(bereinigt), sperrlisteBilden({ personen: sicht.personen }, { raum: "" })).ok) throw new Error("lokal");
-      const g = await o.gateway.ausfuehren(sitzung, { funktion: "F6", eingabe: { fremdtext: [`Frage: ${bereinigt}`] } });
+      const zeitraum = ctx.monat ? { von: `${ctx.monat}-01`, bis: ende(ctx.monat) } : { von: ctx.tag, bis: ctx.tag };
+      const eingabe = ausfuehrer.istDispatcher
+        ? { zeitraum, fremdtext: [`Frage: ${bereinigt}`] }
+        : { fremdtext: [`Frage: ${bereinigt}`] };
+      const g = await ausfuehrer.ausfuehren(sitzung, { funktion: "F6", eingabe });
       const text = g && g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
       const k = g && g.kennzeichnung;
       if (text && k && k.kiGestuetzt === true && k.entwurf === true)

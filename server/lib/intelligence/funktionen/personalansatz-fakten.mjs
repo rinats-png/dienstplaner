@@ -216,3 +216,73 @@ export const personalansatzGegenrechnung = (eingabe) => {
     return { ok: ausgabeZahlenInMenge(ausgabe, erlaubteWerte, { jeRef }) };
   } catch { return { ok: false }; }
 };
+
+/**
+ * Rechnet F10/F14 deterministisch und ergänzt optional einen gegengerechneten Gemini-Entwurfstext.
+ * Ohne `imTarif: true`, bei geschlossenem Gate, bei fehlgeschlagener Gegenrechnung oder unvollständiger
+ * Kennzeichnung bleibt der deterministische Kern unverändert (`zusammenfassung: null`, 0 Netzaufrufe).
+ * @param {{
+ *   dispatcher?: { status: () => any, ausfuehren: Function } | null,
+ *   sitzung?: any,
+ *   funktion: "F10" | "F14",
+ *   sicht: any,
+ *   zeitraum: { von: string, bis: string },
+ *   heute: string,
+ *   parameter?: any,
+ *   imTarif?: boolean,
+ * }} o
+ */
+export async function personalansatzMitDispatcher(o) {
+  if (!istObj(o) || (o.funktion !== "F10" && o.funktion !== "F14") || !istObj(o.zeitraum)
+    || !istIsoDatum(o.zeitraum.von) || !istIsoDatum(o.zeitraum.bis) || o.zeitraum.bis < o.zeitraum.von
+    || !istIsoDatum(o.heute)) {
+    return { ok: false, grund: "eingabe", zusammenfassung: null };
+  }
+  const bereich = { von: o.zeitraum.von, tage: between(o.zeitraum.von, o.zeitraum.bis) + 1 };
+  if (bereich.tage > TAGE_GRENZEN.max) return { ok: false, grund: "eingabe", zusammenfassung: null };
+  const basis = /** @type {any} */ (mitTagesdatum(o.heute, () => (
+    o.funktion === "F10"
+      ? personalansatz(o.sicht, bereich)
+      : szenarioVergleich(o.sicht, o.parameter, bereich)
+  )));
+  if (!basis || basis.ok !== true) return { ...basis, zusammenfassung: null };
+  const d = o.dispatcher;
+  if (o.imTarif !== true || !d || typeof d.status !== "function" || typeof d.ausfuehren !== "function") {
+    return { ...basis, zusammenfassung: null };
+  }
+  try {
+    const st = d.status();
+    if (!st || st.bereit !== true) return { ...basis, zusammenfassung: null };
+    const fakten = personalansatzFaktenquelle(() => o.heute, { parameter: o.parameter, imTarif: true })({
+      funktion: o.funktion,
+      sicht: o.sicht,
+      zeitraum: o.zeitraum,
+    });
+    if (!fakten.length) return { ...basis, zusammenfassung: null };
+    const r = await d.ausfuehren({
+      funktion: o.funktion,
+      sitzung: o.sitzung,
+      anfrage: { funktion: o.funktion, eingabe: { zeitraum: o.zeitraum } },
+    });
+    if (!r || r.ok !== true || r.modus !== "gemini_gateway" || !istObj(r.ergebnis)) return { ...basis, zusammenfassung: null };
+    const e = r.ergebnis;
+    const text = e.status === "fertig" && istObj(e.ergebnis) && typeof e.ergebnis.text === "string" ? e.ergebnis.text.trim() : "";
+    const k = e.kennzeichnung;
+    if (!text || !istObj(k) || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) {
+      return { ...basis, zusammenfassung: null };
+    }
+    if (personalansatzGegenrechnung({ ausgabe: { text }, paket: { funktion: o.funktion, zeitraum: o.zeitraum, fakten } }).ok !== true) {
+      return { ...basis, zusammenfassung: null };
+    }
+    return {
+      ...basis,
+      zusammenfassung: {
+        verfuegbar: true,
+        text,
+        kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true },
+      },
+    };
+  } catch {
+    return { ...basis, zusammenfassung: null };
+  }
+}

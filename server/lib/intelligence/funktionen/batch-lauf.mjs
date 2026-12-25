@@ -39,6 +39,7 @@ import { gatewayAn, SCHALTER_AUS } from "../gateway/schalter.mjs";
 import { kanonisch } from "../gateway/kanonisch.mjs";
 import { GatewayFehler } from "../gateway/codes.mjs";
 import { KiFehler } from "../fehler.mjs";
+import { erzeugeGeminiFunktionsDispatcher } from "../transport/gemini-dispatcher.mjs";
 
 export const BATCH_GRENZEN = Object.freeze({
   eintraege: 50, bytes: 64 * 1024, parallel: 2, maxCredits: 500, fristMinMs: 1_000, fristMaxMs: 600_000, fristVorgabeMs: 120_000,
@@ -84,18 +85,59 @@ export function batchSpecLesen(spec) {
 }
 
 /**
+ * Adaptiert einen Funktions-Dispatcher (erzeugeGeminiFunktionsDispatcher) auf das Gateway-Interface des Batch-Laufs.
+ * Geschlossenes Gate → Rückfall mit KI_AUS (0 Aufrufe); Abbruchcodes werden unverändert weitergereicht.
+ * @param {{ status: () => any, ausfuehren: Function }} dispatcher
+ */
+export function erzeugeBatchDispatcherAdapter(dispatcher) {
+  if (!dispatcher || typeof dispatcher.status !== "function" || typeof dispatcher.ausfuehren !== "function") return null;
+  return Object.freeze({
+    async ausfuehren(sitzung, anfrage) {
+      try {
+        const st = dispatcher.status();
+        if (!st || st.bereit !== true) return { status: "rueckfall", rueckfall: { code: "KI_AUS" } };
+        const r = await dispatcher.ausfuehren({ funktion: anfrage && anfrage.funktion, sitzung, anfrage });
+        if (r && r.ok === true && r.modus === "gemini_gateway" && r.ergebnis && typeof r.ergebnis === "object") {
+          return r.ergebnis;
+        }
+        const roh = r && typeof r.grund === "string" ? r.grund : r && typeof r.code === "string" ? r.code : "";
+        const code = roh === "GATE_GESCHLOSSEN" ? "KI_AUS"
+          : roh === "FUNKTION_NICHT_IM_BE02_KATALOG" ? "KI_FUNKTION"
+            : FEHLER_CODES.has(roh) ? roh : "KI_ANBIETER";
+        return { status: "rueckfall", rueckfall: { code } };
+      } catch (e) {
+        const roh = e && typeof e.code === "string" ? e.code : "";
+        return { status: "rueckfall", rueckfall: { code: FEHLER_CODES.has(roh) ? roh : "KI_ANBIETER" } };
+      }
+    },
+  });
+}
+
+/**
  * @param {{
  *   gateway?: { ausfuehren: (sitzung: any, anfrage: any) => Promise<any> },   // fehlt = Anbieter aus: jeder Eintrag "nicht_verfuegbar"
+ *   dispatcher?: { status: () => any, ausfuehren: Function },
+ *   dispatcherDeps?: any,
  *   limits?: { konfig: () => any, stand: (betrieb: string) => any, gesamtStand: () => any },  // fehlt = kein Kontingentwissen: nichts läuft
  *   schalter?: { prozess: () => unknown, laufzeit: () => unknown },
  *   funktionenFreigegeben?: Iterable<string>,
+ *   kostenMaxJeStufe?: (stufe: number) => number,
  *   sitzungGueltig?: (sitzung: any) => boolean | Promise<boolean>,   // aktuelle Rolle/Sitzung je Eintrag neu prüfen (F4); false/Wurf = Stopp
  *   jetzt?: () => number,
  *   zufallId?: () => string,
  * }} o
  */
 export function erzeugeBatchLauf(o = {}) {
-  const gateway = o.gateway && typeof o.gateway.ausfuehren === "function" ? o.gateway : null;
+  const aktiverDispatcher = !o.gateway && o.dispatcher
+    ? o.dispatcher
+    : !o.gateway && o.dispatcherDeps
+      ? erzeugeGeminiFunktionsDispatcher(o.dispatcherDeps)
+      : null;
+  const gateway = o.gateway && typeof o.gateway.ausfuehren === "function"
+    ? o.gateway
+    : aktiverDispatcher
+      ? erzeugeBatchDispatcherAdapter(aktiverDispatcher)
+      : null;
   const limits = o.limits || null;
   const schalter = o.schalter || SCHALTER_AUS;
   const freigegeben = new Set(o.funktionenFreigegeben || []);
@@ -195,7 +237,7 @@ export function erzeugeBatchLauf(o = {}) {
           a.ergebnisse[i] = await eintragAusfuehren(a.eintraege[i], i, s);
         } finally { a.laufend -= 1; }
         const e = a.ergebnisse[i];
-        if (e.status === "fehler" && ENDE_GRUND_CODES.has(e.code)) {
+        if ((e.status === "fehler" || e.status === "nicht_verfuegbar") && ENDE_GRUND_CODES.has(e.code)) {
           if (e.code === "KI_KONTINGENT") stoppen("kontingent_erreicht", e.code);
           else if (e.code === "KI_LIMIT") stoppen("limit_erreicht", e.code);
           else stoppen("ausgeschaltet", e.code);

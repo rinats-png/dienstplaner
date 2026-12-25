@@ -54,8 +54,8 @@ function kernFehler(e) {
 
 export default (req) => gutachtenBehandeln(req);
 
-/** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe GUTACHTEN_AN) */
-export async function gutachtenBehandeln(req, an = GUTACHTEN_AN) {
+/** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe GUTACHTEN_AN) @param {{ dispatcher?: { status: () => any, ausfuehren: Function } | null }} [opt] */
+export async function gutachtenBehandeln(req, an = GUTACHTEN_AN, opt = {}) {
   const url = new URL(req.url);
   const pfad = url.pathname;
   const istStatus = pfad === "/api/gutachten/status";
@@ -109,7 +109,22 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN) {
     const frisch = await frischFrei(s, an);
     if (!frisch.ok) return frisch.response || antwort(frisch.daten, frisch.status);
     const sitzung = { ...s, rolle: frisch.rolleWirksam, person: String(s.person) };
-    const r = await begutachten({ sitzung, anfrage: rumpf, heute: laufenderTag(), ladeBestand: async () => frisch.bestand, freigegeben: true });
+    const dispatcher = opt && opt.dispatcher && typeof opt.dispatcher.status === "function" && typeof opt.dispatcher.ausfuehren === "function"
+      ? opt.dispatcher
+      : null;
+    const r = await begutachten({
+      sitzung,
+      anfrage: rumpf,
+      heute: laufenderTag(),
+      ladeBestand: async () => frisch.bestand,
+      freigegeben: true,
+      ...(dispatcher ? { dispatcher } : {}),
+    });
+    /* Nach optionalem KI-Aufruf Notschalter, Pause, Raumtor, Rolle und Betrieb erneut prüfen (fail-closed). */
+    if (r.zusammenfassung && r.zusammenfassung.verfuegbar === true) {
+      const nach = await frischFrei(s, an);
+      if (!nach.ok) return nach.response || antwort(nach.daten, nach.status);
+    }
     /* Verbessern-Modus (Plan 7.5): gerechnet im Planer-Faden, die Zahlen holt die Oberfläche über den Planer-Auftrag. Ohne Recht,
        Freigabe oder bei voller Warteschlange bleibt das Gutachten ohne diesen Teil. */
     let auftragId = null;
