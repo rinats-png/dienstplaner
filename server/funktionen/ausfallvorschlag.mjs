@@ -13,6 +13,7 @@ import { offenePersonenAm } from "../lib/klaerung.mjs";
 import { ausfallVorschlag, AUSFALL_GRENZEN } from "../lib/intelligence/funktionen/ausfallvorschlag.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { mitTarifHinweis, tarifWegPruefen, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
+import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
 
 /* ==========================================================================
    AUSFALL-VORSCHLAG (WP-I20 Rest, F3) — „Wer kann einspringen, wenn diese Person an diesem Tag ausfällt?“
@@ -58,10 +59,37 @@ function kernFehler(e) {
   return null;
 }
 
+function creditsGesperrt(mandant) {
+  const b = mandant && mandant.intelligenceBuchung;
+  if (!b || typeof b !== "object") return false;
+  const stand = geminiKundenCreditStand({
+    tarifId: b.tarif,
+    zusatzpakete: Number.isInteger(b.zusatzpakete) ? b.zusatzpakete : 0,
+    verbrauchCredits: Number.isFinite(b.verbrauchCredits) ? b.verbrauchCredits : 0,
+  });
+  return !!stand && stand.gesperrt === true;
+}
+
+function waehleDispatcher(optionen, mandant) {
+  if (creditsGesperrt(mandant)) return null;
+  const injiziert = optionen && optionen.dispatcher && typeof optionen.dispatcher.ausfuehren === "function"
+    && typeof optionen.dispatcher.status === "function"
+    ? optionen.dispatcher
+    : null;
+  if (injiziert) {
+    try { return injiziert.status()?.bereit === true ? injiziert : null; } catch { return null; }
+  }
+  try {
+    const st = geminiBetriebsStatus();
+    if (!st || st.bereit !== true) return null;
+  } catch { /* fail closed */ }
+  return null;
+}
+
 export default (req) => ausfallvorschlagBehandeln(req);
 
-/** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe AUSFALL_AN) */
-export async function ausfallvorschlagBehandeln(req, an = AUSFALL_AN) {
+/** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe AUSFALL_AN) @param {{ dispatcher?: any, creditsFreigabe?: number }} [optionen] */
+export async function ausfallvorschlagBehandeln(req, an = AUSFALL_AN, optionen = {}) {
   const url = new URL(req.url);
   const pfad = url.pathname;
   const istStatus = pfad === "/api/ausfallvorschlag/status";
@@ -122,6 +150,8 @@ export async function ausfallvorschlagBehandeln(req, an = AUSFALL_AN) {
       sitzung, anfrage: rumpf, heute: laufenderTag(), ladeBestand: async () => bestand, ausgeschlossenAm,
       schalter: { prozess: () => "an", laufzeit: () => (betriebOk ? "an" : "aus") },
       funktionenFreigegeben: ["F3"],
+      dispatcher: waehleDispatcher(optionen, mandant),
+      creditsFreigabe: Number.isInteger(optionen && optionen.creditsFreigabe) ? optionen.creditsFreigabe : undefined,
     });
     return mitTarifHinweis(antwort(r), tarifAV.erg);
   } catch (e) {

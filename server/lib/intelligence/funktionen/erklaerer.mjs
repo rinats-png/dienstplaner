@@ -35,7 +35,38 @@ class AusFehler extends KiFehler {
 }
 
 export const ERKLAERER_PERSONEN = 400;
-export const ERKLAERER_TEXT = "Diese Erklärung ist aus den hinterlegten Planregeln berechnet und rechtlich nicht geprüft. Eine ausformulierte Fassung ist derzeit nicht verfügbar.";
+export const ERKLAERER_HINWEIS = "Diese Erklärung ist aus den hinterlegten Planregeln berechnet und rechtlich nicht geprüft.";
+export const ERKLAERER_TEXT = `${ERKLAERER_HINWEIS} Eine ausformulierte Fassung ist derzeit nicht verfügbar.`;
+
+const ROH_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
+const TEXT_MAX = 4000;
+
+function dispatcherBereit(d) {
+  if (!d || typeof d.ausfuehren !== "function" || typeof d.status !== "function") return false;
+  try { return d.status()?.bereit === true; } catch { return false; }
+}
+
+async function geminiZusammenfassung(dispatcher, funktion, sitzung, anfrage) {
+  if (!dispatcherBereit(dispatcher)) return null;
+  try {
+    const erg = await dispatcher.ausfuehren({ funktion, sitzung, anfrage, deterministischerRueckfall: () => null });
+    if (!erg || erg.ok !== true || erg.modus !== "gemini_gateway" || !erg.ergebnis) return null;
+    const g = erg.ergebnis;
+    const t = g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
+    const k = g.kennzeichnung;
+    if (!t || [...t].length > TEXT_MAX || !k || k.kiGestuetzt !== true || k.entwurf !== true) return null;
+    return {
+      verfuegbar: true,
+      text: t,
+      hinweis: ERKLAERER_HINWEIS,
+      quelle: "gemini",
+      kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true },
+    };
+  } catch {
+    /* Fehlertexte verlassen das Modul nie (könnten Daten nennen). */
+    return null;
+  }
+}
 
 /** Befundarten, deren Wortlaut (Zahlen, Dienste) übernommen wird. Alles andere: nur der feste Satz. */
 export const MIT_WORTLAUT = Object.freeze(["fachkraft", "besetzung", "qualifikation", "aufgabe", "ruhezeit", "folge", "nachtfolge",
@@ -133,7 +164,8 @@ function zelleErklaeren(m, p, datum) {
 /**
  * @param {{ sitzung: { rolle: string, person: string, bestand: string, betrieb?: number|string }, anfrage: any, heute: string,
  *   ladeBestand: (raum: string) => any|Promise<any>, schalter?: { prozess: () => unknown, laufzeit: () => unknown },
- *   funktionenFreigegeben?: Iterable<string> }} o
+ *   funktionenFreigegeben?: Iterable<string>,
+ *   dispatcher?: { status: () => { bereit: boolean }, ausfuehren: (e: any) => Promise<any> } | null }} o
  */
 export async function erklaeren(o) {
   if (!zweiEbenenAn(o && o.schalter)) throw new AusFehler();
@@ -162,7 +194,7 @@ export async function erklaeren(o) {
   const kopf = { funktion, quelle: "berechnet", datum: a.datum, zusammenfassung: { verfuegbar: false, text: ERKLAERER_TEXT } };
   const [von, bis] = monat(a.datum);
 
-  return mitTagesdatum(o.heute, () => mitMerkmalen(() => false, () => {
+  const ergebnis = mitTagesdatum(o.heute, () => mitMerkmalen(() => false, () => {
     if (a.art === "befund") {
       if (a.einheit !== undefined && !m.einheiten.some((x) => gleich(x.id, a.einheit))) throw NICHT_DA();
       const befunde = a.einheit === undefined ? pruefen(m, von, bis) : pruefenEinheit(m, a.einheit, von, bis);
@@ -175,4 +207,13 @@ export async function erklaeren(o) {
     return { ...kopf, saetze: zelleErklaeren(m, p, a.datum),
       befunde: pruefen(m, von, bis).filter((x) => x.datum === a.datum && gleich(x.personId, p.id)).map((x) => befundErklaeren(m, x)) };
   }));
+
+  if (!dispatcherBereit(o.dispatcher)) return ergebnis;
+  const bezug = { datum: a.datum };
+  if (a.art === "zelle" && ROH_ID.test(a.personId)) bezug.personId = a.personId;
+  if (a.art === "befund" && a.einheit && ROH_ID.test(a.einheit)) bezug.einheitId = a.einheit;
+  const ki = await geminiZusammenfassung(o.dispatcher, funktion, sitzung, {
+    funktion, eingabe: { zeitraum: { von: a.datum, bis: a.datum } }, bezug,
+  });
+  return ki ? { ...ergebnis, zusammenfassung: ki } : ergebnis;
 }

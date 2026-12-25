@@ -13,6 +13,7 @@ import { nachrichtenEntwurf, NACHRICHTEN_VORLAGEN, FREITEXT_VORLAGE, NACHRICHTEN
 import { herkunftKennzeichnung, herkunftAusAntwort } from "../lib/intelligence/herkunft.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { mitTarifHinweis, tarifWegPruefen, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
+import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
 
 /* ==========================================================================
    NACHRICHTEN-WERKSTATT (WP-I30 Rest, F5) — Entwurf einer Mitteilung an Beschäftigte
@@ -57,10 +58,37 @@ function kernFehler(e) {
 /** Katalog für die Oberfläche: nur Kennung, Titel und die verlangten Angaben (keine Texte, keine Betriebsdaten). */
 const katalog = () => [...NACHRICHTEN_VORLAGEN, FREITEXT_VORLAGE].map((v) => ({ id: v.id, titel: v.titel, parameter: [...v.parameter] }));
 
+function creditsGesperrt(mandant) {
+  const b = mandant && mandant.intelligenceBuchung;
+  if (!b || typeof b !== "object") return false;
+  const stand = geminiKundenCreditStand({
+    tarifId: b.tarif,
+    zusatzpakete: Number.isInteger(b.zusatzpakete) ? b.zusatzpakete : 0,
+    verbrauchCredits: Number.isFinite(b.verbrauchCredits) ? b.verbrauchCredits : 0,
+  });
+  return !!stand && stand.gesperrt === true;
+}
+
+function waehleDispatcher(optionen, mandant) {
+  if (creditsGesperrt(mandant)) return null;
+  const injiziert = optionen && optionen.dispatcher && typeof optionen.dispatcher.ausfuehren === "function"
+    && typeof optionen.dispatcher.status === "function"
+    ? optionen.dispatcher
+    : null;
+  if (injiziert) {
+    try { return injiziert.status()?.bereit === true ? injiziert : null; } catch { return null; }
+  }
+  try {
+    const st = geminiBetriebsStatus();
+    if (!st || st.bereit !== true) return null;
+  } catch { /* fail closed */ }
+  return null;
+}
+
 export default (req) => nachrichtenwerkstattBehandeln(req);
 
-/** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe NACHRICHTENWERKSTATT_AN) */
-export async function nachrichtenwerkstattBehandeln(req, an = NACHRICHTENWERKSTATT_AN) {
+/** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe NACHRICHTENWERKSTATT_AN) @param {{ dispatcher?: any }} [optionen] */
+export async function nachrichtenwerkstattBehandeln(req, an = NACHRICHTENWERKSTATT_AN, optionen = {}) {
   const url = new URL(req.url);
   const pfad = url.pathname;
   const istStatus = pfad === "/api/nachrichtenwerkstatt/status";
@@ -117,6 +145,7 @@ export async function nachrichtenwerkstattBehandeln(req, an = NACHRICHTENWERKSTA
       sitzung, anfrage: rumpf, heute: laufenderTag(), ladeBestand: async () => bestand,
       schalter: { prozess: () => "an", laufzeit: () => (betriebOk ? "an" : "aus") },
       funktionenFreigegeben: ["F5"],
+      dispatcher: waehleDispatcher(optionen, mandant),
     });
     /* Herkunft: nur für ein tatsächlich gezeigtes Ergebnis (nicht bei Ablehnung). */
     return mitTarifHinweis(antwort(r.status === "ok" ? { ...r, herkunft: herkunftKennzeichnung({ herkunft: herkunftAusAntwort(r) }) } : r), tarifNW.erg);

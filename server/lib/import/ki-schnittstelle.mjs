@@ -455,6 +455,130 @@ export function erzeugeKiPort(o = {}) {
 /** Der Standard: aus. Kein Anbieter, keine Konfiguration, beide Schalter „aus“. */
 export const KI_PORT_AUS = erzeugeKiPort();
 
+const DISPATCHER_ZU_CODE = Object.freeze({
+  GATE_GESCHLOSSEN: "KI_AUS",
+  KI_AUS: "KI_AUS",
+  KI_LIMIT: "KI_LIMIT",
+  KI_KONTINGENT: "KI_LIMIT",
+  KI_LECK: "KI_LECK",
+  KI_ZEIT: "KI_ZEIT",
+  KI_GROESSE: "KI_GROESSE",
+  KI_PRUEFER: "KI_PRUEFER",
+  KI_NICHT_FREIGEGEBEN: "KI_NICHT_FREIGEGEBEN",
+  KI_PAUSIERT: "KI_NICHT_FREIGEGEBEN",
+});
+
+function platzhalterF7aPaket(minPaket) {
+  const spalten = (Array.isArray(minPaket.spalten) ? minPaket.spalten : [])
+    .filter((s) => s && Number.isInteger(s.index) && s.index >= 0 && s.index < 128)
+    .sort((a, b) => a.index - b.index)
+    .map((s) => ({
+      index: s.index,
+      ueberschrift: `Spalte ${s.index + 1}`,
+      art: "platzhalter",
+      personenSpalte: false,
+    }));
+  if (!spalten.length) return null;
+  return JSON.stringify({ schemaVersion: KI_SCHEMA_VERSION, funktion: "F7A", aufbau: "unbekannt", spalten });
+}
+
+function importAusgabeAusDispatcher(erg) {
+  if (!erg || typeof erg !== "object" || erg.status !== "fertig") return { ok: false, code: DISPATCHER_ZU_CODE[erg && erg.rueckfall && erg.rueckfall.code] || "KI_ANBIETER" };
+  const nutz = erg.ergebnis;
+  if (!nutz || typeof nutz !== "object") return { ok: false, code: "KI_PRUEFER" };
+  if (typeof nutz.text === "string") {
+    try { return { ok: true, roh: JSON.parse(nutz.text) }; } catch { return { ok: false, code: "KI_PRUEFER" }; }
+  }
+  return { ok: true, roh: nutz };
+}
+
+/**
+ * Erzeugt einen Import-Port über den injizierten Gemini-Funktions-Dispatcher (F7A).
+ * Strikt fail-closed: ohne bereiten Dispatcher (`status().bereit === true`), optionalen
+ * Schalter oder optionales Freigabe-Gate wird nichts aufbereitet oder aufgerufen (`KI_AUS`).
+ * Es gehen ausschließlich minimierte, leckgeprüfte Spaltenbeschreibungen hinaus (niemals Rohzeilen).
+ * @param {{
+ *   dispatcher?: { status: () => { bereit: boolean }, ausfuehren: (e: any) => Promise<any> } | null,
+ *   sitzung?: { rolle: string, person: string, bestand: string, betrieb?: number|string },
+ *   zeitraum?: { von: string, bis: string },
+ *   konfig?: any,
+ *   schalter?: { prozess: () => unknown, laufzeit: () => unknown },
+ *   jetzt?: () => number,
+ *   aufrufeMax?: number,
+ * }} [o]
+ */
+export function erzeugeGeminiImportPort(o = {}) {
+  const dispatcher = o && o.dispatcher && typeof o.dispatcher.ausfuehren === "function" && typeof o.dispatcher.status === "function"
+    ? o.dispatcher
+    : null;
+  const standardSitzung = o && o.sitzung;
+  const standardZeitraum = o && o.zeitraum;
+  const konfig = o && o.konfig;
+  const schalter = o && o.schalter;
+  const jetzt = o && typeof o.jetzt === "function" ? o.jetzt : Date.now;
+  const aufrufeMax = o && Number.isInteger(o.aufrufeMax) && o.aufrufeMax >= 0 ? Math.min(o.aufrufeMax, KI_GRENZEN.aufrufeMax) : KI_GRENZEN.aufrufeMax;
+  let aufrufe = 0;
+
+  const freigabe = () => {
+    try {
+      if (!dispatcher || dispatcher.status()?.bereit !== true) return { offen: false, grund: "schalter" };
+      if (schalter !== undefined && !gatewayAn(schalter)) return { offen: false, grund: "schalter" };
+      if (konfig !== undefined && !freigabeGate(konfig, jetzt).offen) return { offen: false, grund: "gate" };
+      return { offen: true, grund: null };
+    } catch {
+      return { offen: false, grund: "schalter" };
+    }
+  };
+
+  const port = Object.freeze({
+    id: "ki-import-gemini-port",
+    status() { const f = freigabe(); return Object.freeze({ aktiv: f.offen, grund: f.grund }); },
+    async vorschlagen(anfrage) {
+      try {
+        const f = freigabe();
+        if (!f.offen) return nein(f.grund === "schalter" ? "KI_AUS" : "KI_NICHT_FREIGEGEBEN");
+        const a = anfrage && typeof anfrage === "object" ? anfrage : {};
+        const min = eingabeMinimieren({ spalten: a.spalten, zeilen: a.zeilen, sperrliste: a.sperrliste, proben: a.proben, kopfzeile: a.kopfzeile });
+        if (!min.ok) return nein(min.code);
+        const effSitzung = a.sitzung || standardSitzung;
+        if (!effSitzung || typeof effSitzung !== "object" || typeof effSitzung.rolle !== "string"
+          || typeof effSitzung.person !== "string" || typeof effSitzung.bestand !== "string") {
+          return nein("KI_NICHT_FREIGEGEBEN");
+        }
+        const tag = new Date(jetzt()).toISOString().slice(0, 10);
+        const effZeitraum = a.zeitraum || standardZeitraum || { von: tag, bis: tag };
+        const maskiertText = typeof a.maskiertesPaket === "string" && a.maskiertesPaket.length >= 2 && a.maskiertesPaket.length <= KI_GRENZEN.paketBytes
+          ? a.maskiertesPaket
+          : platzhalterF7aPaket(min.paket);
+        if (!maskiertText) return nein("KI_EINGABE");
+        if (aufrufe >= aufrufeMax) return nein("KI_LIMIT");
+        aufrufe++;
+        const d = await dispatcher.ausfuehren({
+          funktion: "F7A",
+          sitzung: effSitzung,
+          anfrage: { funktion: "F7A", eingabe: { zeitraum: effZeitraum, fremdtext: [maskiertText] } },
+          deterministischerRueckfall: () => null,
+        });
+        const danach = freigabe();
+        if (!danach.offen) return nein(danach.grund === "schalter" ? "KI_AUS" : "KI_NICHT_FREIGEGEBEN");
+        if (!d || d.ok !== true || d.modus !== "gemini_gateway") {
+          const code = d && typeof d.grund === "string" ? DISPATCHER_ZU_CODE[d.grund] : null;
+          return nein(code || "KI_ANBIETER");
+        }
+        const extr = importAusgabeAusDispatcher(d.ergebnis);
+        if (!extr.ok) return nein(extr.code);
+        const g = ergebnisPruefen(extr.roh, { indizes: min.indizes });
+        if (!g.ok) return nein(g.groesse ? "KI_GROESSE" : "KI_PRUEFER", { befunde: g.fehler });
+        return { ok: true, ergebnis: g.ergebnis };
+      } catch {
+        return nein("KI_ANBIETER");
+      }
+    },
+  });
+  ECHTE_PORTS.add(port);
+  return port;
+}
+
 /**
  * Bequemer Gesamtweg: Vorschlag einholen und als Vorschlag aufbereiten. Wirft nie. Ein Port, der nicht aus `erzeugeKiPort` stammt,
  * zählt als „aus“. Das Ergebnis der Analyse wird nicht verändert; der Import läuft in jedem Fehlerfall unverändert weiter.
