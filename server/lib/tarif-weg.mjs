@@ -183,6 +183,40 @@ export function tarifShadowAuswertung(spurZeilen, {
   };
 }
 
+/**
+ * Reine Bereitschafts-Vorprüfung vor einem Wechsel von `CENTRIC_TARIFDURCHSETZUNG`
+ * auf `"strikt"` (§ 12 D-08 / 08.03). Ändert den Default (`"protokoll"`) nicht.
+ * @param {Array<any>} spurZeilen
+ * @param {{ zaehler?: Record<string, number> | null, durchsetzung?: string, beobachtungsTage?: number, mindestTage?: number, betreiberFreigabe?: boolean }} [opt]
+ */
+export function tarifDurchsetzungBereitschaft(spurZeilen, {
+  zaehler = null,
+  durchsetzung = tarifDurchsetzungModus(),
+  beobachtungsTage = 0,
+  mindestTage = 14,
+  betreiberFreigabe = false,
+} = {}) {
+  const auswertung = tarifShadowAuswertung(spurZeilen, { zaehler, durchsetzung });
+  const tage = Number.isFinite(beobachtungsTage) && beobachtungsTage >= 0 ? Math.floor(beobachtungsTage) : 0;
+  const schwelle = Number.isInteger(mindestTage) && mindestTage >= 1 ? mindestTage : 14;
+  const fehlend = [];
+  if (tage < schwelle) fehlend.push("BEOBACHTUNGSZEITRAUM_ZU_KURZ");
+  if (auswertung.befundeImFenster) fehlend.push("SHADOW_BEFUNDE_OFFEN");
+  if (betreiberFreigabe !== true) fehlend.push("BETREIBERFREIGABE_FEHLT");
+  return Object.freeze({
+    aktuellerModus: auswertung.durchsetzung,
+    zielModus: "strikt",
+    bereit: fehlend.length === 0,
+    beobachtungsTage: tage,
+    mindestTage: schwelle,
+    shadowBefunde: auswertung.gesamt,
+    prozessBefunde: auswertung.prozessZaehler.gesamt,
+    fehlend: Object.freeze(fehlend),
+    auswertung,
+    hinweis: "Default bleibt protokoll (Shadow-Mode). Wechsel auf strikt erst ohne offene waere-blockiert-Befunde und mit Betreiberfreigabe.",
+  });
+}
+
 /** Leert den In-Memory-Shadow-Zähler und das Log-Dedup-Fenster (nur für Tests). */
 export function tarifShadowZuruecksetzen() {
   shadowZaehler.clear();

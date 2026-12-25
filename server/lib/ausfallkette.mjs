@@ -216,6 +216,43 @@ export function ausfallketteSicht(e, rolle) {
 export const istAusfallketteAktiv = (m, masterAn = AUSFALLKETTE_AN) =>
   masterAn === true && ausfallketteKonfig(m).an === true;
 
+/**
+ * Reine, datensparsame Bereitschafts-Vorprüfung für die Ausfallkette (21.01).
+ * Gibt ausschließlich Booleans und stabile Statuscodes zurück — niemals `freigabeRef`
+ * oder `zustellpruefungRef` im Klartext. Ändert `AUSFALLKETTE_AN` nicht.
+ * @param {any} m
+ * @param {{ env?: Record<string, string | undefined>, masterAn?: boolean }} [opt]
+ */
+export function ausfallketteBereitschaft(m, { env = process.env, masterAn = undefined } = {}) {
+  const quelle = env && typeof env === "object" ? env : {};
+  const masterAktiv = masterAn !== undefined ? masterAn === true : ausfallketteMasterAn(quelle);
+  const raw = istObj(m) && istObj(m.einstellungen) && istObj(m.einstellungen.ausfallkette)
+    ? m.einstellungen.ausfallkette
+    : null;
+  const konfig = ausfallketteKonfig(m);
+  const hatFreigabeRef = !!raw && typeof raw.freigabeRef === "string" && raw.freigabeRef.trim().length > 0;
+  const fehlend = [];
+  if (!masterAktiv) fehlend.push("MASTER_SCHALTER_AUS");
+  if (!raw || raw.an !== true) fehlend.push("BETRIEBS_OPT_IN_AUS");
+  if (!hatFreigabeRef) fehlend.push("FREIGABE_REF_FEHLT");
+  if (!konfig.zustellpruefungOk) fehlend.push("ZUSTELLPRUEFUNG_OFFEN");
+  if (!konfig.zustellpruefungAm) fehlend.push("ZUSTELLPRUEFUNG_DATUM_UNGUELTIG");
+  if (!konfig.zustellpruefungRef) fehlend.push("ZUSTELLPRUEFUNG_REF_FEHLT");
+  return Object.freeze({
+    bereit: fehlend.length === 0,
+    aktiv: masterAktiv && konfig.an,
+    masterAn: masterAktiv,
+    betriebOptIn: konfig.an,
+    zustellpruefungVollstaendig: konfig.zustellpruefungOk && !!konfig.zustellpruefungAm && !!konfig.zustellpruefungRef,
+    schalterQuelle: masterAn !== undefined
+      ? "parameter"
+      : (quelle.CENTRIC_AUSFALLKETTE_AN === undefined && quelle.AUSFALLKETTE_AN !== undefined
+        ? "AUSFALLKETTE_AN"
+        : "CENTRIC_AUSFALLKETTE_AN"),
+    fehlend: Object.freeze(fehlend),
+  });
+}
+
 /** Eng begrenzter System-Akteur (§ 6.9) — niemals eine persönliche Benutzersitzung. */
 export function systemAkteurFuer(raum, mandantId, freigabeRef) {
   if (!raum || !mandantId || typeof freigabeRef !== "string" || !freigabeRef.trim()) {
