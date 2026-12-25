@@ -58,7 +58,7 @@ const AUDIT_FELDER = {
   betrieb: (v) => typeof v === "string" && /^[0-9a-f]{12}$/.test(v),
   objekt: (v) => typeof v === "string" && ID_MUSTER.test(v),
   zustand: (v) => ["neu", "geprueft", "freigegeben", "verworfen"].includes(v),
-  typ: (v) => ["pdf", "png", "jpeg"].includes(v),
+  typ: (v) => ["pdf", "png", "jpeg", "csv", "xlsx"].includes(v),
   groesse: (v) => Number.isInteger(v) && v >= 0 && v <= UPLOAD_GRENZEN.bytesMax,
   anlass: (v) => typeof v === "string" && /^[a-z_]{1,32}$/.test(v),
   code: (v) => UPLOAD_CODES.includes(v),
@@ -71,6 +71,8 @@ const PFLICHT_ARTEN = new Set(["f7b.hochgeladen", "f7b.freigegeben"]);
  *   speicher: { lesen: Function, schreiben: Function, loeschen: Function, schluessel: Function },
  *   scanner?: { pruefe: Function } | null,   // fehlt: nichts wird je "geprueft" (fail-closed)
  *   schwaerzer?: { schwaerzen: Function } | null, // fehlt: nicht-leere Schwärzungsboxen werden fail-closed abgewiesen
+ *   erlaubeLokalTabellen?: boolean,          // Vorgabe: false (CSV/XLSX nur im lokalen 0-€-Modus über tabellenPruefer)
+ *   tabellenPruefer?: Function | null,       // injizierter Prüfer für CSV/XLSX bei erlaubeLokalTabellen === true
  *   audit?: (ereignis: Readonly<Record<string, unknown>>) => unknown,   // Senke; wirft sie bei Pflichtereignissen, geschieht nichts
  *   jetzt?: () => number, zufallId?: () => string,
  *   fristen?: { offenMs?: number, freigegebenMs?: number },
@@ -82,6 +84,8 @@ export function erzeugeUploadDienst(o) {
   const speicher = o.speicher;
   const scanner = o.scanner || null;
   const schwaerzer = o.schwaerzer || null;
+  const erlaubeLokalTabellen = o.erlaubeLokalTabellen === true;
+  const tabellenPruefer = typeof o.tabellenPruefer === "function" ? o.tabellenPruefer : null;
   const audit = typeof o.audit === "function" ? o.audit : () => {};
   const jetzt = o.jetzt || (() => Date.now());
   const zufallId = o.zufallId || (() => randomBytes(18).toString("base64url"));
@@ -184,8 +188,16 @@ export function erzeugeUploadDienst(o) {
       throw new UploadFehler("UPLOAD_GROESSE");
     }
     const bytes = Buffer.from(datei.bytes);
-    const p = dateiPruefen({ mime: datei.mime, bytes }, g);
-    if (!p.ok) { await protokollieren(k, "f7b.abgelehnt", zufallId(), { code: p.code }); throw new UploadFehler(p.code); }
+    const istTabelle = datei.mime === "text/csv"
+      || datei.mime === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    const p = istTabelle && erlaubeLokalTabellen && tabellenPruefer
+      ? tabellenPruefer({ mime: datei.mime, bytes }, g)
+      : dateiPruefen({ mime: datei.mime, bytes }, g);
+    if (!p || !p.ok) {
+      const code = p && typeof p.code === "string" ? p.code : "UPLOAD_TYP";
+      await protokollieren(k, "f7b.abgelehnt", zufallId(), { code });
+      throw new UploadFehler(code);
+    }
     /* Grenzen je Person und Betrieb — abgelaufene Objekte zählen nicht mit (zuvor aufräumen). */
     await aufraeumenFuer(k);
     const eigene = [];

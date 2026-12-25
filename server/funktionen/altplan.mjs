@@ -165,6 +165,6 @@ export async function altplanBehandeln(req, optionen = {}) {
   }
 }
 
-export default altplanBehandeln;
+export default (req, kontext) => altplanBehandeln(req, kontext && kontext.dispatcher ? { dispatcher: kontext.dispatcher } : {});
 
-export const config = { path: "/api/altplan-vorschau", rumpfMax: 512 * 1024, aktiv: () => altplanVorschauAn(), lesegrenze: true };
+export const config = { path: "/api/altplan-vorschau", rumpfMax: 512 * 1024, aktiv: () => altplanVorschauAn(), lesegrenze: true, kiDispatcher: true };

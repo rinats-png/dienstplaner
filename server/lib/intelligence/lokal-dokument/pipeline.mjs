@@ -16,6 +16,36 @@
    ========================================================================== */
 import { execFile } from "node:child_process";
 import { createHash, timingSafeEqual } from "node:crypto";
+import { schwaerzeKlarnamenListe } from "../upload/schwaerzung.mjs";
+import {
+  PRUEFART_LOKAL_STRUKTUR,
+  LOKAL_DATEITYPEN,
+  MIME_CSV,
+  MIME_XLSX,
+  pruefeLokaleDokumentSicherheit,
+  pruefeLokaleTabelle,
+  erzeugeLokalenMalwarePruefer,
+} from "./strukturpruefung.mjs";
+import {
+  extrahiereCsvTabelle,
+  extrahierePdfText,
+  extrahiereXlsxHinweise,
+  extrahiereLokalDokument,
+} from "./tabellen.mjs";
+
+export {
+  PRUEFART_LOKAL_STRUKTUR,
+  LOKAL_DATEITYPEN,
+  MIME_CSV,
+  MIME_XLSX,
+  pruefeLokaleDokumentSicherheit,
+  pruefeLokaleTabelle,
+  erzeugeLokalenMalwarePruefer,
+  extrahiereCsvTabelle,
+  extrahierePdfText,
+  extrahiereXlsxHinweise,
+  extrahiereLokalDokument,
+};
 
 const sha256Hex = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const eigen = (o, k) => (o && typeof o === "object" && !Array.isArray(o) && Object.hasOwn(o, k) ? o[k] : undefined);
@@ -837,5 +867,191 @@ export function uebernehmeAltplanVorschau(entwurf, mandant, opt = {}) {
     geaenderteEintraege,
     uebersprungen,
     warnungen: pruefung.warnungen,
+  });
+}
+
+const MAX_VORSCHAU_ZEILEN = 15;
+const MAX_ZUORDNUNG_VORSCHAU = 50;
+
+function fehlerCodeExtrahieren(eintrag) {
+  const s = String(eintrag ?? "");
+  const idx = s.indexOf(":");
+  const praefix = idx > 0 ? s.slice(0, idx) : s;
+  return /^[A-Z_]{3,40}$/.test(praefix) ? praefix : "HINWEIS";
+}
+
+/**
+ * Erstellt eine geschwärzte Vorschau aus einer erkannten Tabelle (ohne Klarnamen,
+ * Personalnummern, E-Mails, IBANs oder Telefonnummern in der Rückgabe).
+ * @param {{ kopfzeile?: string[], zeilen?: string[][] } | null} tabelle
+ * @param {any} mandant
+ * @param {{ maxZeilen?: number, klarnamen?: string[], rohtext?: string }} [opt]
+ */
+export function schwaerzeTabellenVorschau(tabelle, mandant, opt = {}) {
+  const maxZeilen = Number.isInteger(opt.maxZeilen) && opt.maxZeilen >= 1 && opt.maxZeilen <= 50
+    ? opt.maxZeilen
+    : MAX_VORSCHAU_ZEILEN;
+  const personen = Array.isArray(mandant && mandant.personen) ? mandant.personen.filter(istObjekt) : [];
+  const rohZeilen = [];
+  if (tabelle && Array.isArray(tabelle.kopfzeile) && tabelle.kopfzeile.length > 0) {
+    rohZeilen.push(tabelle.kopfzeile.join(" | "));
+  }
+  if (tabelle && Array.isArray(tabelle.zeilen)) {
+    for (let i = 0; i < Math.min(tabelle.zeilen.length, maxZeilen); i += 1) {
+      const z = tabelle.zeilen[i];
+      if (Array.isArray(z)) rohZeilen.push(z.join(" | "));
+    }
+  }
+  if (rohZeilen.length === 0 && typeof opt.rohtext === "string" && opt.rohtext.trim().length > 0) {
+    const split = opt.rohtext.replace(/\r\n/g, "\n").split("\n").map((z) => z.trim()).filter(Boolean);
+    for (let i = 0; i < Math.min(split.length, maxZeilen); i += 1) {
+      rohZeilen.push(split[i]);
+    }
+  }
+  const schw = schwaerzeKlarnamenListe(rohZeilen, {
+    personen,
+    klarnamen: Array.isArray(opt.klarnamen) ? opt.klarnamen : undefined,
+    einzelNachname: true,
+  });
+  return Object.freeze({
+    angewandt: schw.angewandt,
+    ersatzAnzahl: schw.ersatzAnzahl,
+    kategorien: schw.kategorien,
+    vorschauZeilen: schw.texte,
+    gekuerzt: schw.gekuerzt || (tabelle && Array.isArray(tabelle.zeilen) ? tabelle.zeilen.length > maxZeilen : false),
+  });
+}
+
+/**
+ * Entfernt Klarnamen/Rohcodes aus Plausibilitätsbefunden für die HTTP-Ausgabe.
+ * @param {ReturnType<typeof pruefeAltplanPlausibilitaet>} plausibilitaet
+ */
+export function sanitierePlausibilitaetFuerAntwort(plausibilitaet) {
+  if (!istObjekt(plausibilitaet)) {
+    return Object.freeze({
+      plausibel: false,
+      fehlerAnzahl: 1,
+      warnungenAnzahl: 0,
+      fehlerCodes: Object.freeze(["ENTWURF_UNGUELTIG"]),
+      warnungCodes: Object.freeze([]),
+      gepruefteZellen: 0,
+      unsichereZellen: 0,
+    });
+  }
+  const fehlerListe = Array.isArray(plausibilitaet.fehler) ? plausibilitaet.fehler : [];
+  const warnListe = Array.isArray(plausibilitaet.warnungen) ? plausibilitaet.warnungen : [];
+  return Object.freeze({
+    plausibel: plausibilitaet.plausibel === true,
+    fehlerAnzahl: fehlerListe.length,
+    warnungenAnzahl: warnListe.length,
+    fehlerCodes: Object.freeze([...new Set(fehlerListe.map(fehlerCodeExtrahieren))]),
+    warnungCodes: Object.freeze([...new Set(warnListe.map(fehlerCodeExtrahieren))]),
+    gepruefteZellen: Number.isInteger(plausibilitaet.gepruefteZellen) ? plausibilitaet.gepruefteZellen : 0,
+    unsichereZellen: Number.isInteger(plausibilitaet.unsichereZellen) ? plausibilitaet.unsichereZellen : 0,
+  });
+}
+
+/**
+ * Vollständige lokale 0-€-Verarbeitung eines bereits strukturgeprüften Dokuments:
+ * Extraktion (CSV/XLSX/Text-PDF/Bild) → Tabellenstruktur → Klarnamen-Schwärzung →
+ * Zuordnungsentwurf → Plausibilitätsprüfung. Mutiert `mandant` niemals.
+ * @param {{ mime: string, bytes: Buffer | Uint8Array, mandant: any, monat?: string | null, klarnamen?: string[] }} eingabe
+ */
+export function verarbeiteAltplanDokumentLokal({ mime, bytes, mandant, monat = null, klarnamen = [] }) {
+  const extr = extrahiereLokalDokument({ mime, bytes });
+  const erg = extr.ergebnis || {};
+  const personen = Array.isArray(mandant && mandant.personen) ? mandant.personen.filter(istObjekt) : [];
+
+  let tabelle = null;
+  let rohtext = "";
+  let hinweise = Array.isArray(erg.hinweise) ? [...erg.hinweise] : [];
+
+  if (extr.art === "tabelle") {
+    tabelle = erg;
+  } else if (extr.art === "text") {
+    rohtext = typeof erg.inhalt === "string" ? erg.inhalt : "";
+    if (erg.hatTextlayer && rohtext.trim().length > 0) {
+      tabelle = erkenneTabellenStruktur({ format: "text", inhalt: rohtext });
+    }
+  }
+
+  const schwaerzung = schwaerzeTabellenVorschau(tabelle, mandant, { rohtext, klarnamen });
+  const hatTabelle = !!tabelle && Array.isArray(tabelle.kopfzeile) && tabelle.kopfzeile.length > 0;
+  const entwurf = hatTabelle
+    ? zuordnenDienstplanEntwurf(tabelle, mandant, { monat })
+    : {
+      monat: typeof monat === "string" && MONAT_MUSTER.test(monat) ? monat : null,
+      spalten: [],
+      zuordnungen: [],
+      unbekanntePersonen: [],
+      mehrdeutigePersonen: [],
+      unbekannteDienste: [],
+      ungueltigeDaten: [],
+      vorschauHash: entwurfHashBerechnen({
+        monat: typeof monat === "string" && MONAT_MUSTER.test(monat) ? monat : null,
+        zuordnungen: [],
+        unbekanntePersonen: [],
+        mehrdeutigePersonen: [],
+        unbekannteDienste: [],
+        ungueltigeDaten: [],
+      }),
+    };
+  const plausRoh = pruefeAltplanPlausibilitaet(entwurf, mandant);
+  const plausibilitaet = sanitierePlausibilitaetFuerAntwort(plausRoh);
+
+  let xlsxHinweise = null;
+  if (erg.xlsxHinweise && istObjekt(erg.xlsxHinweise)) {
+    const blattSchw = schwaerzeKlarnamenListe(
+      Array.isArray(erg.xlsxHinweise.blaetter) ? erg.xlsxHinweise.blaetter : [],
+      { personen, klarnamen, einzelNachname: true },
+    );
+    xlsxHinweise = Object.freeze({
+      blaetter: blattSchw.texte,
+      blattAnzahl: Number.isInteger(erg.xlsxHinweise.blattAnzahl) ? erg.xlsxHinweise.blattAnzahl : 0,
+      zeilenGesamt: Number.isInteger(erg.xlsxHinweise.zeilenGesamt) ? erg.xlsxHinweise.zeilenGesamt : 0,
+      formelAnzahl: Number.isInteger(erg.xlsxHinweise.formelAnzahl) ? erg.xlsxHinweise.formelAnzahl : 0,
+      nurHinweise: erg.xlsxHinweise.nurHinweise === true,
+    });
+  }
+
+  return Object.freeze({
+    verarbeitungsweg: "lokal_0eur",
+    keineExterneUebertragung: true,
+    monatsbudget: 0,
+    pruefart: PRUEFART_LOKAL_STRUKTUR,
+    clamavAktiv: false,
+    quelle: typeof erg.quelle === "string" ? erg.quelle : null,
+    format: typeof erg.format === "string" ? erg.format : null,
+    spaltenAnzahl: tabelle && Number.isInteger(tabelle.spaltenAnzahl) ? tabelle.spaltenAnzahl : 0,
+    zeilenAnzahl: tabelle && Array.isArray(tabelle.zeilen) ? tabelle.zeilen.length : 0,
+    hatTextlayer: extr.art === "text" ? erg.hatTextlayer === true : null,
+    metadatenBereinigt: extr.art === "bild" ? erg.metadatenBereinigt === true : null,
+    entfernteMetadaten: extr.art === "bild" && erg.entfernteMetadaten ? erg.entfernteMetadaten : null,
+    vorschauHash: entwurf.vorschauHash,
+    zuordnungenAnzahl: entwurf.zuordnungen.length,
+    zuordnungenVorschau: Object.freeze(
+      entwurf.zuordnungen.slice(0, MAX_ZUORDNUNG_VORSCHAU).map((z) => Object.freeze({
+        personId: z.personId,
+        datum: z.datum,
+        dienstId: z.dienstId,
+        pruefungErforderlich: z.pruefungErforderlich === true,
+        konfidenz: z.konfidenz,
+      })),
+    ),
+    spalten: Object.freeze([...entwurf.spalten]),
+    unbekanntePersonenAnzahl: entwurf.unbekanntePersonen.length,
+    mehrdeutigePersonenAnzahl: entwurf.mehrdeutigePersonen.length,
+    unbekannteDiensteAnzahl: entwurf.unbekannteDienste.length,
+    ungueltigeDatenAnzahl: entwurf.ungueltigeDaten.length,
+    plausibel: plausibilitaet.plausibel,
+    fehlerAnzahl: plausibilitaet.fehlerAnzahl,
+    warnungenAnzahl: plausibilitaet.warnungenAnzahl,
+    plausibilitaet,
+    schwaerzung,
+    xlsxHinweise,
+    neutralisierteFormeln: Number.isInteger(erg.neutralisierteFormeln) ? erg.neutralisierteFormeln : 0,
+    hinweise: Object.freeze(hinweise),
+    uebernahmeModus: "nur_vorschau",
+    ueberschreibtProduktivplan: false,
   });
 }

@@ -61,7 +61,7 @@ function kernFehler(e) {
   return null;
 }
 
-export default (req) => planaenderungenBehandeln(req);
+export default (req, kontext) => planaenderungenBehandeln(req, AENDERUNGEN_AN, kontext && kontext.dispatcher ? { dispatcher: kontext.dispatcher } : {});
 
 /** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe AENDERUNGEN_AN) @param {{ dispatcher?: { status: () => any, ausfuehren: Function } | null }} [opt] */
 export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN, opt = {}) {
@@ -192,4 +192,5 @@ export const config = {
   rumpfMax: 1024,
   aktiv: () => AENDERUNGEN_AN === true,
   lesegrenze: true,
+  kiDispatcher: true,
 };

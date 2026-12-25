@@ -52,7 +52,7 @@ function kernFehler(e) {
   return null;
 }
 
-export default (req) => gutachtenBehandeln(req);
+export default (req, kontext) => gutachtenBehandeln(req, GUTACHTEN_AN, kontext && kontext.dispatcher ? { dispatcher: kontext.dispatcher } : {});
 
 /** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe GUTACHTEN_AN) @param {{ dispatcher?: { status: () => any, ausfuehren: Function } | null }} [opt] */
 export async function gutachtenBehandeln(req, an = GUTACHTEN_AN, opt = {}) {
@@ -154,6 +154,7 @@ export const config = {
   rumpfMax: 1024,
   aktiv: () => GUTACHTEN_AN === true && gutachtenSchalterAn(),
   lesegrenze: true,
+  kiDispatcher: true,
 };
 
 /** Frische Prüfung von Killswitch, Raumtor, streng gelesenem Bestand, wirksamer Rolle und Betriebsfreigabe (fail-closed). */

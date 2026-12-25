@@ -286,6 +286,8 @@ export const INVENTAR = {
   "/api/support-freigabe": ["w13-supportzugriff.test.js"],
   "/api/support-freigabe/widerrufen": ["w13-supportzugriff.test.js"],
   "/api/support-einsicht": ["w13-supportzugriff.test.js"],
+  // W12 PB-35 Branchenregelwerke BDSW & AVR Diakonie (server/funktionen/branchenregelwerke.mjs)
+  "/api/branchenregelwerke": ["w12-pb35-branchenregelwerke.test.js"],
 };
 
 /** Wege ohne eigene Zeile in RECHTEMATRIX.md — bewusst, mit Grund. */

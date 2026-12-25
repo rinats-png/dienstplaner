@@ -85,7 +85,7 @@ function waehleDispatcher(optionen, mandant) {
   return null;
 }
 
-export default (req) => nachrichtenwerkstattBehandeln(req);
+export default (req, kontext) => nachrichtenwerkstattBehandeln(req, NACHRICHTENWERKSTATT_AN, kontext && kontext.dispatcher ? { dispatcher: kontext.dispatcher } : {});
 
 /** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe NACHRICHTENWERKSTATT_AN) @param {{ dispatcher?: any }} [optionen] */
 export async function nachrichtenwerkstattBehandeln(req, an = NACHRICHTENWERKSTATT_AN, optionen = {}) {
@@ -164,4 +164,5 @@ export const config = {
   rumpfMax: 2048,
   aktiv: () => NACHRICHTENWERKSTATT_AN === true,
   lesegrenze: true,
+  kiDispatcher: true,
 };

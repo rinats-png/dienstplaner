@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { heute, fLang, DOW, fKurz } from "../lib/datum.js";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { besetzung, befundeFuer, pruefen, simulation, aktive, abwesenheitAm, kontoSichtbar, stundenkonto, darfEinheit, personTag, sollAnzeige, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { addDays, dow, pad, pISO } from "../regelwerk.js";
 import { zeitraumBisMonat, istVerfuegbar, ISTDATEN_TEXT } from "../istdaten.js";
@@ -19,6 +19,8 @@ import { darf } from "../lib/berechtigung.js";
 import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
 import { LeitstandHinweise } from "../komponenten/leitstand-hinweise.jsx";
 import { AltplanVorschau } from "../komponenten/altplan-vorschau.jsx";
+import { AltplanUploadPanel, standardStatusLaden } from "./AltplanUploadPanel.jsx";
+import { zugangsdaten } from "../speicher.js";
 import { SchichtRing } from "../komponenten/uebersichten-2.jsx";
 import { StartBereich, bereichsAuswahl, bereichAusWahl, KeinBereich } from "../komponenten/startkacheln.jsx";
 import "../crystal15/crystal-formen.css";
@@ -88,6 +90,21 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
   const kontenHart = kontenHoch === null || hartGrenze === null ? 0 : aktiv.filter((p) => kontoSichtbar(sitz, p) && stundenkonto(m, p, d0.slice(0, 7)) > hartGrenze).length;
   const woche = Array.from({ length: 14 }, (_, i) => addDays(d0, i));
   const darfBesetzen = darfEinheit(sitz, sitz.person.bereich);
+  const istDemo = sitz?.demo === true || zugangsdaten()?.demo === true;
+  const darfAltplanUpload = !istDemo && !!sitz?.person && ["leitung", "planer"].includes(sitz.person.rolle);
+  const [altplanUploadStatus, setAltplanUploadStatus] = useState(null);
+  useEffect(() => {
+    if (!darfAltplanUpload) return undefined;
+    let aktiv = true;
+    standardStatusLaden()
+      .then((d) => {
+        if (!aktiv) return;
+        if (d && typeof d === "object" && (d.lokalBereit === true || d.bereit === true)) setAltplanUploadStatus(d);
+        else setAltplanUploadStatus(null);
+      })
+      .catch(() => { if (aktiv) setAltplanUploadStatus(null); });
+    return () => { aktiv = false; };
+  }, [darfAltplanUpload]);
 
   /* Wer heute eingeteilt ist, nach Einheit. Dieselbe Antwort wie im Plan
      (personTag), nur nach Einheiten gruppiert; eine Uhrzeit wird nicht
@@ -122,6 +139,9 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
       <KrankmeldungenOffen sitz={sitz} akt={akt} oeffneTag={oeffneTag} />
       <LeitstandHinweise sitz={sitz} />
       <AltplanVorschau sitz={sitz} />
+      {darfAltplanUpload && altplanUploadStatus && (
+        <AltplanUploadPanel initialStatus={altplanUploadStatus} monat={d0.slice(0, 7)} />
+      )}
       <StartBereich auswahl={auswahl} wert={bereich} setWert={setBereich} />
       {bereich && <BereichsVerlauf m={m} einheit={bereich} d0={d0} />}
 

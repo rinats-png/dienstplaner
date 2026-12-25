@@ -211,3 +211,216 @@ export function schwaerzungsBoxenPruefen(eingabe, optionen) {
     return fehler("SCHWAERZUNG_EINGABE_UNGUELTIG");
   }
 }
+
+const MAX_SCHWAERZ_TEXT_ZEICHEN = 512 * 1024;
+const EMAIL_MUSTER = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+const IBAN_MUSTER = /\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){3,7}(?:\s?[A-Z0-9]{1,3})?\b/g;
+const TEL_INTL_MUSTER = /\+\d{1,3}[\s/-]?\d{2,5}[\s/-]?\d{3,10}(?:[\s/-]?\d{1,6})?\b/g;
+const TEL_NAT_MUSTER = /\b0\d{2,4}[\s/-]\d{4,10}\b/g;
+const PNR_LABEL_MUSTER = /\b(personal(?:nr\.?|nummer)|pnr\.?)\s*[:#]?\s*([A-Za-z0-9-]{3,20})\b/gi;
+
+const regexEscapen = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function bauePersonenRegeln(personen, optionen) {
+  const einzelNachname = optionen.einzelNachname !== false;
+  const eintraege = [];
+  const pnrListe = new Set();
+  const gesehen = new Set();
+
+  if (Array.isArray(personen)) {
+    for (let i = 0; i < personen.length; i += 1) {
+      const p = personen[i];
+      if (!p || typeof p !== "object") continue;
+      const pid = typeof p.id === "string" || typeof p.id === "number" ? String(p.id) : `idx-${i}`;
+      const vor = typeof p.vorname === "string" ? p.vorname.trim() : "";
+      const nach = typeof p.nachname === "string" ? p.nachname.trim() : "";
+      const pnr = typeof p.personalnummer === "string" || typeof p.personalnummer === "number"
+        ? String(p.personalnummer).trim()
+        : "";
+      if (pnr.length >= 3) pnrListe.add(pnr);
+
+      const merke = (such, schluessel) => {
+        if (!such || such.length < 3) return;
+        const norm = such.toLowerCase();
+        if (gesehen.has(norm)) return;
+        gesehen.add(norm);
+        eintraege.push({ such, schluessel });
+      };
+      if (vor && nach) {
+        merke(`${vor} ${nach}`, pid);
+        merke(`${nach}, ${vor}`, pid);
+        merke(`${nach} ${vor}`, pid);
+      }
+      if (einzelNachname && nach.length >= 4) {
+        merke(nach, pid);
+      }
+    }
+  }
+  if (Array.isArray(optionen.klarnamen)) {
+    for (let i = 0; i < optionen.klarnamen.length; i += 1) {
+      const roh = typeof optionen.klarnamen[i] === "string" ? optionen.klarnamen[i].trim() : "";
+      if (roh.length < 3) continue;
+      const norm = roh.toLowerCase();
+      if (gesehen.has(norm)) continue;
+      gesehen.add(norm);
+      eintraege.push({ such: roh, schluessel: `klar:${norm}` });
+    }
+  }
+
+  eintraege.sort((a, b) => b.such.length - a.such.length);
+  const musterListe = eintraege.map((e) => ({
+    schluessel: e.schluessel,
+    re: new RegExp(`(?<![\\p{L}\\p{N}])${regexEscapen(e.such)}(?![\\p{L}\\p{N}])`, "giu"),
+  }));
+  const pnrMuster = [...pnrListe]
+    .sort((a, b) => b.length - a.length)
+    .map((nr) => ({
+      nr,
+      re: new RegExp(`(?<![\\p{L}\\p{N}])${regexEscapen(nr)}(?![\\p{L}\\p{N}])`, "g"),
+    }));
+  return { musterListe, pnrMuster };
+}
+
+function schwaerzeEinenText(roh, regeln, zust, kategorien) {
+  let text = typeof roh === "string" ? roh : String(roh ?? "");
+  let gekuerzt = false;
+  if (text.length > MAX_SCHWAERZ_TEXT_ZEICHEN) {
+    text = text.slice(0, MAX_SCHWAERZ_TEXT_ZEICHEN);
+    gekuerzt = true;
+  }
+  const personPlatzhalter = (schluessel) => {
+    let m = zust.personenMap.get(schluessel);
+    if (!m) {
+      zust.personZaehler += 1;
+      m = `[PERSON-${zust.personZaehler}]`;
+      zust.personenMap.set(schluessel, m);
+    }
+    return m;
+  };
+  const pnrPlatzhalter = (nr) => {
+    let m = zust.pnrMap.get(nr);
+    if (!m) {
+      zust.pnrZaehler += 1;
+      m = `[PNR-${zust.pnrZaehler}]`;
+      zust.pnrMap.set(nr, m);
+    }
+    return m;
+  };
+
+  for (let i = 0; i < regeln.musterListe.length; i += 1) {
+    const r = regeln.musterListe[i];
+    r.re.lastIndex = 0;
+    text = text.replace(r.re, () => {
+      kategorien.klarnamen += 1;
+      return personPlatzhalter(r.schluessel);
+    });
+  }
+  for (let i = 0; i < regeln.pnrMuster.length; i += 1) {
+    const r = regeln.pnrMuster[i];
+    r.re.lastIndex = 0;
+    text = text.replace(r.re, () => {
+      kategorien.personalnummer += 1;
+      return pnrPlatzhalter(r.nr);
+    });
+  }
+  PNR_LABEL_MUSTER.lastIndex = 0;
+  text = text.replace(PNR_LABEL_MUSTER, (_, label, wert) => {
+    kategorien.personalnummer += 1;
+    return `${label}: ${pnrPlatzhalter(String(wert))}`;
+  });
+  EMAIL_MUSTER.lastIndex = 0;
+  text = text.replace(EMAIL_MUSTER, () => {
+    kategorien.email += 1;
+    return "[EMAIL]";
+  });
+  IBAN_MUSTER.lastIndex = 0;
+  text = text.replace(IBAN_MUSTER, (treffer) => {
+    const kompakt = treffer.replace(/\s+/g, "");
+    if (kompakt.length < 15 || kompakt.length > 34) return treffer;
+    kategorien.iban += 1;
+    return "[IBAN]";
+  });
+  TEL_INTL_MUSTER.lastIndex = 0;
+  text = text.replace(TEL_INTL_MUSTER, () => {
+    kategorien.telefon += 1;
+    return "[TELEFON]";
+  });
+  TEL_NAT_MUSTER.lastIndex = 0;
+  text = text.replace(TEL_NAT_MUSTER, () => {
+    kategorien.telefon += 1;
+    return "[TELEFON]";
+  });
+  return { text, gekuerzt };
+}
+
+/**
+ * Schwärzt bekannte Klarnamen, Personalnummern, E-Mail-Adressen, IBANs und
+ * Telefonnummern deterministisch mit stabilen Platzhaltern (`[PERSON-n]`).
+ * Reines Modul ohne Importe, ohne Dateisystem, ohne Netz.
+ * @param {unknown} eingabe
+ * @param {{ personen?: unknown[], klarnamen?: string[], einzelNachname?: boolean }} [optionen]
+ */
+export function schwaerzeKlarnamenText(eingabe, optionen = {}) {
+  const opt = istSchlichtesObjekt(optionen) ? optionen : {};
+  const kategorien = { klarnamen: 0, personalnummer: 0, email: 0, iban: 0, telefon: 0 };
+  if (typeof eingabe !== "string") {
+    return Object.freeze({
+      ok: false,
+      text: "",
+      ersatzAnzahl: 0,
+      kategorien: Object.freeze(kategorien),
+      angewandt: false,
+      gekuerzt: false,
+    });
+  }
+  const regeln = bauePersonenRegeln(opt.personen, opt);
+  const zust = { personenMap: new Map(), personZaehler: 0, pnrMap: new Map(), pnrZaehler: 0 };
+  const erg = schwaerzeEinenText(eingabe, regeln, zust, kategorien);
+  const ersatzAnzahl = kategorien.klarnamen + kategorien.personalnummer + kategorien.email + kategorien.iban + kategorien.telefon;
+  return Object.freeze({
+    ok: true,
+    text: erg.text,
+    ersatzAnzahl,
+    kategorien: Object.freeze(kategorien),
+    angewandt: ersatzAnzahl > 0,
+    gekuerzt: erg.gekuerzt,
+  });
+}
+
+/**
+ * Schwärzt eine Liste von Textzeilen mit gemeinsamem Pseudonym-Zähler, sodass
+ * dieselbe Person über alle Vorschauzeilen konsistent als `[PERSON-n]` erscheint.
+ * @param {unknown[]} texte
+ * @param {{ personen?: unknown[], klarnamen?: string[], einzelNachname?: boolean }} [optionen]
+ */
+export function schwaerzeKlarnamenListe(texte, optionen = {}) {
+  const opt = istSchlichtesObjekt(optionen) ? optionen : {};
+  const kategorien = { klarnamen: 0, personalnummer: 0, email: 0, iban: 0, telefon: 0 };
+  if (!Array.isArray(texte)) {
+    return Object.freeze({
+      ok: false,
+      texte: Object.freeze([]),
+      ersatzAnzahl: 0,
+      kategorien: Object.freeze(kategorien),
+      angewandt: false,
+      gekuerzt: false,
+    });
+  }
+  const regeln = bauePersonenRegeln(opt.personen, opt);
+  const zust = { personenMap: new Map(), personZaehler: 0, pnrMap: new Map(), pnrZaehler: 0 };
+  let gekuerzt = false;
+  const ausgabe = texte.map((t) => {
+    const erg = schwaerzeEinenText(typeof t === "string" ? t : "", regeln, zust, kategorien);
+    if (erg.gekuerzt) gekuerzt = true;
+    return erg.text;
+  });
+  const ersatzAnzahl = kategorien.klarnamen + kategorien.personalnummer + kategorien.email + kategorien.iban + kategorien.telefon;
+  return Object.freeze({
+    ok: true,
+    texte: Object.freeze(ausgabe),
+    ersatzAnzahl,
+    kategorien: Object.freeze(kategorien),
+    angewandt: ersatzAnzahl > 0,
+    gekuerzt,
+  });
+}

@@ -8,7 +8,11 @@ import { useEffect, useRef, useState } from "react";
 import { Btn, Card } from "../../ui/bausteine.jsx";
 import { fLang } from "../../lib/datum.js";
 import { VERBESSERN_OEFFNEN } from "../../komponenten/planer-verbessern.jsx";
-import { gutachtenStatus, gutachtenLaden, planerAuftragSenden } from "../../speicher.js";
+import { gutachtenStatus, gutachtenLaden, planerAuftragSenden, zugangsdaten } from "../../speicher.js";
+
+export const istDemoGutachten = () => {
+  try { return typeof zugangsdaten === "function" && zugangsdaten()?.demo === true; } catch { return false; }
+};
 
 export const GUTACHTEN_ROLLEN = Object.freeze(["leitung", "planer"]);
 export const GUTACHTEN_UI = Object.freeze({
@@ -88,6 +92,7 @@ export function PlanGutachten({ ym, sitz, oeffneTag = null, zeigeVerbessern = ()
   const nr = useRef(0);
   useEffect(() => {
     let aktiv = true;
+    if (istDemoGutachten()) return () => { aktiv = false; };
     if (GUTACHTEN_ROLLEN.includes(rolle)) status().then((w) => { if (aktiv) setFrei(w === true); }).catch(() => {});
     return () => { aktiv = false; };
   }, [status, rolle]);

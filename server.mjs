@@ -170,8 +170,12 @@ const INHALT = {
  *             ohneSitzungMax: number,
  *             lesen: ((pfad: string) => boolean)|null,
  *             aktiv: ((pfad?: string) => boolean)|null,
+ *             kiDispatcher: boolean,
  *             handler: (req: Request, context: object) => Promise<Response>|Response }} Route
  */
+
+/** @type {null | (() => any)} */
+let dispatcherQuelle = null;
 
 /** @returns {Promise<Route[]>} */
 async function funktionenLaden() {
@@ -179,6 +183,7 @@ async function funktionenLaden() {
   const dateien = (await readdir(FUNKTIONEN)).filter((d) => d.endsWith(".mjs")).sort();
   for (const datei of dateien) {
     const modul = await import(pathToFileURL(path.join(FUNKTIONEN, datei)).href);
+    if (typeof modul.kiDispatcherHolen === "function") dispatcherQuelle = modul.kiDispatcherHolen;
     const pfade = [].concat(modul.config && modul.config.path ? modul.config.path : []);
     if (typeof modul.default !== "function" || !pfade.length) {
       console.warn(`Funktion ${datei}: kein Handler oder kein Pfad — übersprungen`);
@@ -202,6 +207,8 @@ async function funktionenLaden() {
            Lesegrenze (lib/lesegrenze.mjs). `true` oder eine Funktion (Pfad) → ja/nein. */
         lesen: typeof modul.config.lesegrenze === "function" ? modul.config.lesegrenze
           : modul.config.lesegrenze === true ? () => true : null,
+        /* `config.kiDispatcher`: Die Route erhält optional `kontext.dispatcher` aus der geladenen Dispatcher-Quelle (fail-closed null). */
+        kiDispatcher: modul.config.kiDispatcher === true,
         rumpfMax: (() => {   // IMP-3: Grenze je Weg, sonst der Wert der Funktion, sonst RUMPF_MAX
           const je = modul.config.rumpfMaxJeWeg && modul.config.rumpfMaxJeWeg[muster];
           const g = Number.isInteger(je) && je > 0 ? je : modul.config.rumpfMax;
@@ -837,7 +844,9 @@ const server = createServer(async (req, res) => {
         }
         const anfrage = webRequest(req, url, rumpf);
         if (!anfrage) { json(res, 400, { fehler: "Ungültiger Host." }); return; }
-        const kontext = { ip: anfrage.headers.get("x-forwarded-for") };
+        const kontext = route.kiDispatcher
+          ? { ip: anfrage.headers.get("x-forwarded-for"), dispatcher: dispatcherQuelle ? dispatcherQuelle() : null }
+          : { ip: anfrage.headers.get("x-forwarded-for") };
         antwort = await imWirkungsRaum(null, () => route.handler(anfrage, kontext));   // W71: Raum der Anfrage für die Planwirkung
         if (!(antwort instanceof Response)) throw new Error(`Funktion ${route.name}: keine Response`);
         if (antwort.status >= 500) ereignis("5xx");

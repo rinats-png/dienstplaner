@@ -84,7 +84,7 @@ function waehleDispatcher(optionen, mandant) {
   return null;
 }
 
-export default (req) => fragendatenBehandeln(req);
+export default (req, kontext) => fragendatenBehandeln(req, FRAGENDATEN_AN, kontext && kontext.dispatcher ? { dispatcher: kontext.dispatcher } : {});
 
 /** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe FRAGENDATEN_AN) @param {{ dispatcher?: any, modellZuordnung?: boolean }} [optionen] */
 export async function fragendatenBehandeln(req, an = FRAGENDATEN_AN, optionen = {}) {
@@ -171,4 +171,5 @@ export const config = {
   rumpfMax: 2048,
   aktiv: () => FRAGENDATEN_AN === true,
   lesegrenze: true,
+  kiDispatcher: true,
 };

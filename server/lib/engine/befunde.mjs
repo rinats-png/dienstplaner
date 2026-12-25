@@ -337,7 +337,8 @@ export function pruefen(m, von, bis) {
         }
 
         /* Jugendliche: § 11 JArbSchG (WP-16) — dieselbe Rechnung wie Stempeln und Korrektur. */
-        const jungAm = alterAm(p.geburtstag, d) !== null && alterAm(p.geburtstag, d) < 18;
+        const alterAmTag = alterAm(p.geburtstag || p.geburtsdatum, d);
+        const jungAm = alterAmTag !== null && alterAmTag < 18;
         if (!pauseGenuegt(ist, jungAm)) {
           /* W13 L-2: dieselbe Anwesenheit wie die Prüfung (beide Abschnitte eines geteilten Dienstes); die Korrektur der
              Zeitumstellung aus bruttoAm bleibt. Eine Lücke ab 15 min zählt als Pause und wird genannt. */
@@ -392,7 +393,7 @@ export function pruefen(m, von, bis) {
            des Jahres zählen (und nur bis zur Schwelle) — 365 Tage je Person waren der größte Posten nach jeder Planänderung. */
         const vs = vorsorgeFaellig({
           nachtTage: NACHT_TAGE_SCHWELLE,
-          alter: alterAm(p.geburtstag, letzterSo),
+          alter: alterAm(p.geburtstag || p.geburtsdatum, letzterSo),
           letzte: p.nachtvorsorge || null,
           stichtag: letzterSo,
         });
