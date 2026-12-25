@@ -107,8 +107,19 @@ export function intelligenceMargeKalkulieren({ einheiten = null, modellKostenJe1
  * @param {{ tarif: string|null, versionId?: string, warnstufen?: number[], grenzen?: { credits: number|null, budgetMikroEuro: number|null }|null, verbrauchtCredits: number, verbrauchtMikroEuro: number, credits: number, kostenMaxMikroEuro?: number }} a
  */
 export function vorabanzeige(a) {
+  if (!a || typeof a !== "object") {
+    return { credits: 0, rest: 0, restNach: 0, warnstufeNach: 100, bestaetigen: false, moeglich: false, grund: "eingabe_ungueltig" };
+  }
   const credits = a.credits;
+  if (typeof credits !== "number" || !Number.isInteger(credits) || credits < 0) {
+    return { credits: 0, rest: 0, restNach: 0, warnstufeNach: 100, bestaetigen: false, moeglich: false, grund: "credits_ungueltig" };
+  }
   const bestaetigen = credits >= BESTAETIGUNG_AB_CREDITS;
+  const kostenRoh = a.kostenMaxMikroEuro;
+  if (kostenRoh !== undefined && (typeof kostenRoh !== "number" || !Number.isFinite(kostenRoh) || kostenRoh < 0)) {
+    return { credits, rest: 0, restNach: 0, warnstufeNach: 100, bestaetigen, moeglich: false, grund: "kosten_ungueltig" };
+  }
+  const kosten = kostenRoh ?? 0;
   const ist2027Tarif = typeof a.tarif === "string" && Object.prototype.hasOwnProperty.call(TARIFE_2027, a.tarif);
   /* `grenzen` (gebuchte Credits und Budget je Betrieb, einschließlich Zusatzpaketen; von außen aus server/lib/intelligence-buchung.mjs
      über Limits.grenzenFuer) geht vor dem Klartarif; ohne gültigen Wert kein Tarif. */
@@ -118,22 +129,25 @@ export function vorabanzeige(a) {
   const stufen = Array.isArray(a.warnstufen) && a.warnstufen.length
     ? a.warnstufen
     : ((a.versionId === "2026-12-21" || (!tarifGueltig(a.tarif) && ist2027Tarif)) ? WARNSTUFEN_2027 : WARNSTUFEN);
+  const lokal = credits === 0 && kosten === 0;
   if (!tarif) {
-    const lokal = credits === 0 && !(a.kostenMaxMikroEuro > 0);
     return { credits, rest: 0, restNach: 0, warnstufeNach: lokal ? 0 : 100, bestaetigen, moeglich: lokal, grund: lokal ? null : "kein_tarif" };
   }
   if (typeof tarif.credits !== "number" || !Number.isFinite(tarif.credits) || tarif.credits <= 0
     || typeof tarif.budgetMikroEuro !== "number" || !Number.isFinite(tarif.budgetMikroEuro) || tarif.budgetMikroEuro <= 0) {
-    const lokal = credits === 0 && !(a.kostenMaxMikroEuro > 0);
     return { credits, rest: 0, restNach: 0, warnstufeNach: lokal ? 0 : 100, bestaetigen, moeglich: lokal, grund: lokal ? null : "budget_nicht_freigegeben" };
+  }
+  const verbrCrOk = typeof a.verbrauchtCredits === "number" && Number.isFinite(a.verbrauchtCredits) && a.verbrauchtCredits >= 0;
+  const verbrKostenOk = typeof a.verbrauchtMikroEuro === "number" && Number.isFinite(a.verbrauchtMikroEuro) && a.verbrauchtMikroEuro >= 0;
+  if (!verbrCrOk || !verbrKostenOk) {
+    return { credits, rest: 0, restNach: 0, warnstufeNach: 100, bestaetigen, moeglich: false, grund: verbrCrOk ? "budget" : "credits" };
   }
   const rest = Math.max(0, tarif.credits - a.verbrauchtCredits);
   const restNach = Math.max(0, rest - credits);
-  const kosten = a.kostenMaxMikroEuro || 0;
   const budgetNach = a.verbrauchtMikroEuro + kosten;
   const anteil = Math.max((a.verbrauchtCredits + credits) / tarif.credits, budgetNach / tarif.budgetMikroEuro);
   let grund = null;
-  if (credits > rest) grund = "credits";
-  else if (budgetNach > tarif.budgetMikroEuro) grund = "budget";
+  if (credits > rest || (!lokal && a.verbrauchtCredits >= tarif.credits)) grund = "credits";
+  else if (budgetNach > tarif.budgetMikroEuro || (!lokal && a.verbrauchtMikroEuro >= tarif.budgetMikroEuro)) grund = "budget";
   return { credits, rest, restNach, warnstufeNach: warnstufe(anteil, stufen), bestaetigen, moeglich: grund === null, grund };
 }

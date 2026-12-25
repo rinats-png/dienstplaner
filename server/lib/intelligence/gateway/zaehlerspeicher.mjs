@@ -116,7 +116,12 @@ export function erzeugeZaehlerSpeicher(o) {
       const roh = await store.get(ROLLUP_SCHLUESSEL, { type: "json" });
       let roll;
       if (roh === null || roh === undefined) roll = leer();
-      else if (rollupGueltig(roh)) roll = { ...roh, gesamt: { tag: roh.gesamt.tag, cr: roh.gesamt.cr, kTag: roh.gesamt.kTag ?? 0 } };
+      else if (rollupGueltig(roh)) roll = {
+        ...roh,
+        betriebe: Object.fromEntries(Object.entries(roh.betriebe).map(([k, v]) => [k, { ...v }])),
+        gesamt: { tag: roh.gesamt.tag, cr: roh.gesamt.cr, kTag: roh.gesamt.kTag ?? 0 },
+        gefaltet: [...roh.gefaltet],
+      };
       else if (rollupV1Gueltig(roh)) roll = rollupAusV1(roh);
       else throw new Error("Zähler: Rollup beschädigt — keine Änderung");
       const liste = await store.list({ prefix: EV });
