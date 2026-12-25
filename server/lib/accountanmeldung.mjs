@@ -51,15 +51,15 @@
    heraus.
 
    ---------------------------------------------------------------------------
-   Kein stilles Neurechnen des Prüfwerts
+   Transparentes Neurechnen des Prüfwerts ohne Epochenwechsel (SI-P14)
 
-   `veraltet()` (passwoerter.mjs) könnte bei jeder Anmeldung sagen, dass
-   ein Prüfwert mit alten Kennwerten liegt. Diese Datei rechnet ihn
-   trotzdem nicht neu: Der Weg dazu wäre `passwortSetzen`, und das erhöht
-   die Epoche — die Anmeldung würde jede andere Sitzung desselben Menschen
-   beenden, mitten in der Arbeit, ohne Anlass. Ein Neurechnen braucht einen
-   eigenen Weg, der die Epoche nicht anfasst. Solange es den nicht gibt,
-   bleibt der Prüfwert, wie er ist.
+   `veraltet()` (passwoerter.mjs) erkennt ältere scrypt-Kennwerte (z. B.
+   N = 32768 nach Anhebung auf N = 131072). Nach erfolgreicher Anmeldung
+   (inkl. ggf. zweitem Faktor) rechnet `anmelden()` den Prüfwert still neu
+   und schreibt ihn über `passwortPruefwertErneuern()` (CAS-geschützt, ohne
+   `epoche`, `passwortGeaendert`, Sicherungsschlüssel oder Kalender-Feeds
+   anzufassen). Ein technischer Fehler dabei bricht eine gültige Anmeldung
+   nie ab.
 
    ---------------------------------------------------------------------------
    Gleichzeitigkeit und ihre Grenze
@@ -98,9 +98,10 @@
 import { kontofaktorBenachrichtigen } from "./kontofaktor-benachrichtigung.mjs";
 import { randomBytes } from "node:crypto";
 import { mailNormieren, mailBrauchbar } from "./adressen.mjs";
-import { passwortPruefen, passwortAblegen } from "./passwoerter.mjs";
+import { passwortPruefen, passwortAblegen, veraltet } from "./passwoerter.mjs";
 import {
   accountLesenPerMailStreng, accountLesenPerId, anmeldungVermerken, accountAendern,
+  passwortPruefwertErneuern,
 } from "./accounts.mjs";
 import { zweifaktorEinrichtungVerwerfen } from "./zweifaktor.mjs";
 import { rollenPflicht } from "./betreiber-zweifaktor.mjs";
@@ -369,6 +370,15 @@ export async function anmelden(store, { email, passwort, zweifaktor = undefined,
   /* Nachgelagert und bestenfalls: Der Zeitstempel ist eine Auskunft für
      den Menschen, kein Teil der Anmeldung. */
   try { await anmeldungVermerken(store, konto.id); } catch { /* egal */ }
+
+  /* SI-P14: Veraltete scrypt-Prüfwerte nach vollständiger Anmeldung (inkl.
+     2FA) transparent und ohne Epochenwechsel auf aktuelle Kennwerte heben. */
+  if (typeof passwort === "string" && veraltet(konto.passwort)) {
+    try {
+      const neuPruefwert = await passwortAblegen(passwort);
+      await passwortPruefwertErneuern(store, konto.id, konto.passwort, neuPruefwert);
+    } catch { /* Technisches Neurechnen darf eine gültige Anmeldung nie abbrechen. */ }
+  }
 
   return { ok: true, token: sitzung.token, gueltigBis: sitzung.gueltigBis,
     accountId: konto.id, epoche, ...(f.mitFaktor ? { zweifaktor: /** @type {true} */ (true) } : {}) };
