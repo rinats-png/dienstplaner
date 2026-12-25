@@ -492,10 +492,20 @@ export function demobestand() {
 /* § 34a GewO in der Demo (Betreiberentscheidung 12.12.2026): Der Demo-Sicherheitsdienst prüft wie jeder neue Betrieb.
    Erfundene Nachweise halten den Einstieg frei; zwei Testfälle sind absichtlich unvollständig und an der Person erklärt. */
 export const DEMO_34A_TESTFALL = "Demo-Testfall § 34a:";
-/** Was „Demo-Bestand anlegen“ übermittelt: demobestand() mit den Testnachweisen. */
+/** Was „Demo-Bestand anlegen“ übermittelt: demobestand() mit § 34a-Testnachweisen und einer synthetischen offenen Krankmeldung (25.02). */
 export function demoAnlage() {
   const b = demobestand();
-  return { ...b, mandanten: b.mandanten.map((m) => (s34aBranche(m.branche) ? demoBewachung(m) : m)) };
+  return { ...b, mandanten: b.mandanten.map((m) => demoOffeneKrankmeldung(s34aBranche(m.branche) ? demoBewachung(m) : m)) };
+}
+function demoOffeneKrankmeldung(m) {
+  const d0 = heute();
+  const p = (m.personen || []).find((x) => x.rolle === "mitarbeiter" && !x.springer && x.imSchichtdienst !== false
+    && !String(x.notiz || "").startsWith(DEMO_34A_TESTFALL)
+    && (() => { const t = personTag(m, x, d0); return !t.abwesenheit && !!t.dienstId; })());
+  if (!p) return m;
+  const fall = { id: `km-demo-${m.id}`, personId: p.id, von: d0, bis: d0, status: "eingegangen",
+    verlauf: [{ schritt: "eingegangen", von: p.id, rolle: "mitarbeiter", zeit: `${d0}T07:00:00.000Z` }] };
+  return { ...m, krankmeldungen: [fall] };
 }
 function demoBewachung(m) {
   const e = s34aEinrichten(m, { seit: heute(), von: "anlage" });

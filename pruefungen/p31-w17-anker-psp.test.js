@@ -408,6 +408,76 @@ describe("66 PSP-Webhook: fail-closed Guard, Signatur, Replay & Idempotenz", () 
     expect(s.hat("e3", 1250)).toBe(true);
     expect(s.hat("e2", 2200)).toBe(false);
   });
+
+  it("verwendet das getrimmte Geheimnis einheitlich für Länge, HMAC und Schwärzung", async () => {
+    const geheimnisMitRand = `  ${TEST_HOOK_GEHEIMNIS}\n`;
+    const env = { CENTRIC_PSP_WEBHOOK_AN: "1", CENTRIC_PSP_WEBHOOK_GEHEIMNIS: geheimnisMitRand };
+    const idempotenz = HOOK.erzeugeIdempotenzSpeicher();
+    const body = JSON.stringify({
+      ereignisId: "evt-trim-1",
+      typ: "bezahlt",
+      mandantId: TEST_HOOK_GEHEIMNIS,
+    });
+
+    // Mit ungetrimmtem Geheimnis signiert -> muss abgelehnt werden (403).
+    const rUngetrimmt = await HOOK.pspWebhookBehandeln(
+      baueWebhookRequest(body, { signatur: signiere(body, START_SEK, geheimnisMitRand) }),
+      { env, jetztSek: START_SEK, idempotenzSpeicher: idempotenz },
+    );
+    expect(rUngetrimmt.status).toBe(403);
+
+    // Mit getrimmtem Geheimnis signiert -> 202 LIVE_GESPERRT und idempotentes 200.
+    const r1 = await HOOK.pspWebhookBehandeln(
+      baueWebhookRequest(body, { signatur: signiere(body, START_SEK, TEST_HOOK_GEHEIMNIS) }),
+      { env, jetztSek: START_SEK, idempotenzSpeicher: idempotenz },
+    );
+    expect(r1.status).toBe(202);
+    expect((await r1.json()).code).toBe("LIVE_GESPERRT");
+
+    const r2 = await HOOK.pspWebhookBehandeln(
+      baueWebhookRequest(body, { signatur: signiere(body, START_SEK, TEST_HOOK_GEHEIMNIS) }),
+      { env, jetztSek: START_SEK + 1, idempotenzSpeicher: idempotenz },
+    );
+    expect(r2.status).toBe(200);
+    expect((await r2.json()).duplikat).toBe(true);
+
+    // geheimnisEntfernen schwärzt den getrimmten Kern auch bei Rand-Leerzeichen im Env-Geheimnis.
+    const geseheneBodies = [];
+    const mockAdapter = ZHT.erzeugePspHttpAdapter({
+      anbieterId: "psp-synth-trim",
+      basisUrl: "https://psp.beispiel.invalid",
+      apiSchluessel: ["synth", "api", "key", "w17", "4".repeat(16)].join("-"),
+      testModusNurPruefung: true,
+      fetchFn: async (_url, init) => {
+        geseheneBodies.push(init && init.body ? String(init.body) : "");
+        return new Response(JSON.stringify({ akzeptiert: true }), { status: 200 });
+      },
+    });
+    const bodyScrub = JSON.stringify({
+      ereignisId: "evt-trim-scrub-1",
+      typ: "bezahlt",
+      mandantId: TEST_HOOK_GEHEIMNIS,
+    });
+    const rScrub = await HOOK.pspWebhookBehandeln(
+      baueWebhookRequest(bodyScrub, { signatur: signiere(bodyScrub, START_SEK, TEST_HOOK_GEHEIMNIS) }),
+      { env, jetztSek: START_SEK, idempotenzSpeicher: idempotenz, adapter: mockAdapter },
+    );
+    expect(rScrub.status).toBe(200);
+    expect(geseheneBodies).toHaveLength(1);
+    expect(geseheneBodies[0]).not.toContain(TEST_HOOK_GEHEIMNIS);
+    expect(geseheneBodies[0]).toContain("[ENTFERNT]");
+
+    // Durch Leerzeichen auf >= 24 aufgefülltes kurzes Geheimnis -> 503.
+    const rKurz = await HOOK.pspWebhookBehandeln(
+      baueWebhookRequest(body),
+      {
+        env: { CENTRIC_PSP_WEBHOOK_AN: "1", CENTRIC_PSP_WEBHOOK_GEHEIMNIS: `${" ".repeat(12)}${TEST_HOOK_SCHWACH}${" ".repeat(12)}` },
+        jetztSek: START_SEK,
+        idempotenzSpeicher: HOOK.erzeugeIdempotenzSpeicher(),
+      },
+    );
+    expect(rKurz.status).toBe(503);
+  });
 });
 
 describe("64-V4-A Vertragsannahme-Anker-Prüfhelfer: Dateirechte, Hashkette, Manipulation & Wächter", () => {

@@ -60,8 +60,8 @@ export const ALT_PETROL_ALLOWLIST = Object.freeze({
   "src/pruefung.jsx": {
     grund: "Interne Selbsttest-Kopie leererMandant() (nur über selbsttestLaden()); produktive Anlage in mandant-anlage.js und leerbetrieb.mjs bereinigt (CR-12)",
     regeln: [
-      { zeile: 5043, muster: /^pool:\s*false,\s*farbe:\s*"#017070"\s*\}\],$/i, wert: "#017070", maxTreffer: 1 },
-      { zeile: 5049, muster: /^pause:\s*30,\s*farbe:\s*"#017070",\s*ort:\s*"",\s*posten:\s*false,\s*quelle:\s*null,$/i, wert: "#017070", maxTreffer: 1 },
+      { zeile: 5048, muster: /^pool:\s*false,\s*farbe:\s*"#017070"\s*\}\],$/i, wert: "#017070", maxTreffer: 1 },
+      { zeile: 5054, muster: /^pause:\s*30,\s*farbe:\s*"#017070",\s*ort:\s*"",\s*posten:\s*false,\s*quelle:\s*null,$/i, wert: "#017070", maxTreffer: 1 },
     ],
   },
 });
@@ -391,9 +391,9 @@ describe("CR-14-GUARD 6: Negativ-Selbsttest der Wächter-Helferfunktionen", () =
     const aushangOk = `${"\n".repeat(22)}  "#017070": "#1f4e99",\n  "#0f766e": "#126369",`;
     expect(findeAltPetrol(aushangOk, "src/lib/aushang.js")).toEqual([]);
 
-    const pruefungZeilen = Array(5050).fill("");
-    pruefungZeilen[5042] = '      pool: false, farbe: "#017070" }],';
-    pruefungZeilen[5048] = '        pause: 30, farbe: "#017070", ort: "", posten: false, quelle: null,';
+    const pruefungZeilen = Array(5055).fill("");
+    pruefungZeilen[5047] = '      pool: false, farbe: "#017070" }],';
+    pruefungZeilen[5053] = '        pause: 30, farbe: "#017070", ort: "", posten: false, quelle: null,';
     expect(findeAltPetrol(pruefungZeilen.join("\n"), "src/pruefung.jsx")).toEqual([]);
     pruefungZeilen[10] = '/* Kommentar mit #017070 */';
     expect(findeAltPetrol(pruefungZeilen.join("\n"), "src/pruefung.jsx")).toEqual(["src/pruefung.jsx:11: #017070"]);

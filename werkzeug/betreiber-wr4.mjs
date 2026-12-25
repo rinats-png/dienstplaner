@@ -58,6 +58,13 @@ const UNTERBEFEHLE = Object.freeze([
   "status",
 ]);
 
+const GEHEIM_CLI_FLAGS = Object.freeze([
+  "--zugang",
+  "--faktor",
+  "--traeger-zugang",
+  "--traeger-faktor",
+]);
+
 /** Flag-Definitionen je Unterbefehl (strikte Positivliste, fail-closed). */
 const BEFEHL_OPTIONEN = {
   "vertrauensperson-setzen": {
@@ -73,7 +80,7 @@ const BEFEHL_OPTIONEN = {
       "--traeger-zugang",
       "--traeger-faktor",
     ]),
-    schalter: new Set(["--dry-run", "--ja", "--stdin", "--help", "-h", "--hilfe"]),
+    schalter: new Set(["--dry-run", "--stdin", "--help", "-h", "--hilfe"]),
   },
   "fall-eroeffnen": {
     werte: new Set([
@@ -82,7 +89,7 @@ const BEFEHL_OPTIONEN = {
       "--traeger-zugang",
       "--traeger-faktor",
     ]),
-    schalter: new Set(["--dry-run", "--ja", "--stdin", "--help", "-h", "--hilfe"]),
+    schalter: new Set(["--dry-run", "--stdin", "--help", "-h", "--hilfe"]),
   },
   "fall-freigeben": {
     werte: new Set([
@@ -93,7 +100,7 @@ const BEFEHL_OPTIONEN = {
       "--verfahren",
       "--aktenzeichen",
     ]),
-    schalter: new Set(["--dry-run", "--ja", "--stdin", "--help", "-h", "--hilfe"]),
+    schalter: new Set(["--dry-run", "--stdin", "--help", "-h", "--hilfe"]),
   },
   status: {
     werte: new Set(["--fall"]),
@@ -799,6 +806,16 @@ export async function ausfuehren(argv, env = process.env, io = {}) {
   const parsed = parseArgumente(argv);
   if (!parsed.ok) return fehler(parsed.grund);
   if (parsed.hilfe) return { ok: true, text: hilfetext() };
+
+  if (!parsed.schalter.has("--dry-run")) {
+    const genutzteGeheimFlags = GEHEIM_CLI_FLAGS.filter((f) => parsed.optionen.has(f));
+    if (genutzteGeheimFlags.length > 0) {
+      const warnAus = io.aus || process.stderr;
+      warnAus.write(
+        `WARNUNG: ${genutzteGeheimFlags.join(", ")} wurde(n) als CLI-Flag übergeben (sichtbar in Shell-Historie und Prozessliste). Bitte stattdessen --stdin verwenden.\n`,
+      );
+    }
+  }
 
   return mitUmgebung(env, async () => {
     switch (parsed.befehl) {

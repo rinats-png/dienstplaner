@@ -105,7 +105,14 @@ describe("Inert: nirgends verdrahtet", () => {
   it("es gibt keine Route für /ki, keine Funktionsdatei ki.mjs, keinen Eintrag in der Routentabelle", () => {
     expect(existsSync(path.join(WURZEL, "server/funktionen/ki.mjs"))).toBe(false);
     for (const [pfad, name] of referenzen(path.join(WURZEL, "server/funktionen"))) expect(readFileSync(pfad, "utf8"), name).not.toMatch(/["'`]\/ki(\/|["'`])/);
-    expect(readFileSync(path.join(WURZEL, "server.mjs"), "utf8")).not.toMatch(/["'`]\/ki(\/|["'`])|intelligence/);
+    const serverSrc = readFileSync(path.join(WURZEL, "server.mjs"), "utf8");
+    expect(serverSrc).not.toMatch(/["'`]\/ki(\/|["'`])|intelligence\/gateway/);
+    /* P33-W01: einzige erlaubte Referenz in server.mjs ist der verzögerte fail-closed Nachtlauf-Takt hinter CENTRIC_KI_NACHTLAUF_AN === "1" und kiNachtlaufGateOffen. */
+    expect(serverSrc).toMatch(/if\s*\(process\.env\.CENTRIC_KI_NACHTLAUF_AN === "1"\)\s*\{[\s\S]*?if\s*\(m\.kiNachtlaufGateOffen\(process\.env\)\)\s*\{[\s\S]*?m\.batchNachtlaufTaktStarten\(/);
+    const ohneNachtlauf = serverSrc
+      .replace(/server\/lib\/intelligence\/transport\/batch-nachtlauf-takt\.mjs/g, "")
+      .replace(/lib\/intelligence\/transport\/batch-nachtlauf-takt\.mjs/g, "");
+    expect(ohneNachtlauf).not.toMatch(/\/intelligence\//);
   });
   it("die Plattform (src/) importiert nichts aus dem Gateway", () => {
     const ordner = [path.join(WURZEL, "src")];

@@ -442,6 +442,170 @@ describe("P0 (53): Vertex AI RS256-JWT → OAuth2-Tokenaustausch in http-transpo
     expect(urls[0]).toContain("/publishers/google/models/gemini-3.5-flash-lite:generateContent");
     expect(auths[0]).toBe(`Bearer ${SYNTH_API_KEY}`);
   });
+
+  it("erholt sich nach synchron werfendem fetchFn im Token-Abruf ohne Stale-Promise-Deadlock", async () => {
+    const { saJson } = erstelleRsaSa();
+    const token = ["ya29", "synth-sync-recover-0001"].join(".");
+    let aufrufNr = 0;
+    const fetchFn = (url) => {
+      aufrufNr += 1;
+      if (aufrufNr === 1) {
+        throw new Error("sync-token-fehler");
+      }
+      if (String(url) === VERTEX_OAUTH_TOKEN_URI) {
+        return Promise.resolve(tokenRes(token, 3600));
+      }
+      return Promise.resolve(vertexAntwort("Erholt OK"));
+    };
+
+    const transport = erzeugeHttpTransport({
+      basisUrl: VERTEX_BASIS,
+      protokoll: "vertex_gemini",
+      projekt: SYNTH_PROJEKT,
+      region: "europe-west3",
+      fetchFn,
+    });
+
+    const erster = await transport(vertexEingabe(saJson));
+    expect(erster).toEqual({ status: 503 });
+
+    const zweiter = await transport(vertexEingabe(saJson));
+    expect(zweiter.status).toBe(200);
+    expect(zweiter.daten.ausgabe).toEqual({ text: "Erholt OK" });
+    expect(aufrufNr).toBe(3);
+  });
+
+  it("begrenzt chunked Responses ohne Content-Length per ReadableStream und bricht vorzeitig ab", async () => {
+    const { saJson } = erstelleRsaSa();
+    const encoder = new TextEncoder();
+
+    let vertexAbgebrochen = false;
+    let vertexChunksGesendet = 0;
+    const erzeugeGrossenStream = (onCancel, onChunk) => new ReadableStream({
+      pull(controller) {
+        onChunk();
+        if (vertexChunksGesendet >= 50) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(encoder.encode("A".repeat(128)));
+      },
+      cancel() {
+        onCancel();
+      },
+    });
+
+    const tVertex = erzeugeHttpTransport({
+      basisUrl: VERTEX_BASIS,
+      protokoll: "vertex_gemini",
+      projekt: SYNTH_PROJEKT,
+      region: "europe-west3",
+      antwortBytesMax: 200,
+      fetchFn: async () => new Response(erzeugeGrossenStream(
+        () => { vertexAbgebrochen = true; },
+        () => { vertexChunksGesendet += 1; },
+      ), { status: 200 }),
+    });
+    const rVertex = await tVertex(vertexEingabe(SYNTH_API_KEY));
+    expect(rVertex).toEqual({ status: 413 });
+    expect(vertexAbgebrochen).toBe(true);
+    expect(vertexChunksGesendet).toBeLessThan(10);
+
+    let tokenAbgebrochen = false;
+    let tokenChunksGesendet = 0;
+    const tToken = erzeugeHttpTransport({
+      basisUrl: VERTEX_BASIS,
+      protokoll: "vertex_gemini",
+      projekt: SYNTH_PROJEKT,
+      region: "europe-west3",
+      fetchFn: async (url) => {
+        if (String(url) === VERTEX_OAUTH_TOKEN_URI) {
+          return new Response(new ReadableStream({
+            pull(controller) {
+              tokenChunksGesendet += 1;
+              if (tokenChunksGesendet >= 20) {
+                controller.close();
+                return;
+              }
+              controller.enqueue(encoder.encode("T".repeat(4096)));
+            },
+            cancel() {
+              tokenAbgebrochen = true;
+            },
+          }), { status: 200 });
+        }
+        return vertexAntwort();
+      },
+    });
+    const rToken = await tToken(vertexEingabe(saJson));
+    expect(rToken).toEqual({ status: 502 });
+    expect(tokenAbgebrochen).toBe(true);
+    expect(tokenChunksGesendet).toBeLessThan(10);
+  });
+
+  it("prüft authKopf strikt gegen Sperrliste und verhindert rohe Token-Weitergabe bei vertex_gemini + SA-JSON", async () => {
+    const { saJson } = erstelleRsaSa();
+    const fetchFn = vi.fn(async () => vertexAntwort("Custom Header OK"));
+
+    for (const verboten of [
+      "host",
+      "Host",
+      "content-type",
+      "content-length",
+      "transfer-encoding",
+      "connection",
+      "cookie",
+      "origin",
+      "referer",
+      "x-forwarded-for",
+      "X-Forwarded-Host",
+      "authorization",
+      "proxy-authorization",
+      "sec-fetch-mode",
+      "bad\r\nheader",
+      123,
+    ]) {
+      expect(() => erzeugeHttpTransport({
+        basisUrl: VERTEX_BASIS,
+        protokoll: "vertex_gemini",
+        projekt: SYNTH_PROJEKT,
+        region: "europe-west3",
+        authKopf: verboten,
+        fetchFn,
+      }), String(verboten)).toThrow("TRANSPORT_AUTH_KOPF_UNGUELTIG");
+    }
+
+    const geseheneHeader = [];
+    const tCustom = erzeugeHttpTransport({
+      basisUrl: VERTEX_BASIS,
+      protokoll: "vertex_gemini",
+      projekt: SYNTH_PROJEKT,
+      region: "europe-west3",
+      authKopf: "X-Custom-Auth",
+      fetchFn: async (_url, init) => {
+        geseheneHeader.push(init.headers);
+        return vertexAntwort("Custom Header OK");
+      },
+    });
+
+    // API-Key-Modus darf einen erlaubten eigenen Auth-Header (kleingeschrieben) nutzen.
+    expect((await tCustom(vertexEingabe(SYNTH_API_KEY))).status).toBe(200);
+    expect(geseheneHeader[0]["x-custom-auth"]).toBe(SYNTH_API_KEY);
+    expect(geseheneHeader[0].authorization).toBeUndefined();
+
+    // SA-JSON-Modus darf kein OAuth-Token roh in fremde Header geben (fail-closed vor Token-Abruf).
+    const fetchSa = vi.fn(async () => { throw new Error("Darf nicht gerufen werden"); });
+    const tSaCustom = erzeugeHttpTransport({
+      basisUrl: VERTEX_BASIS,
+      protokoll: "vertex_gemini",
+      projekt: SYNTH_PROJEKT,
+      region: "europe-west3",
+      authKopf: "x-custom-auth",
+      fetchFn: fetchSa,
+    });
+    expect(await tSaCustom(vertexEingabe(saJson))).toEqual({ status: 400 });
+    expect(fetchSa).not.toHaveBeenCalled();
+  });
 });
 
 describe("gemini-status.mjs: SA-JSON-Prüfung, 19 Katalog-Pfade & F5-Einstufung", () => {

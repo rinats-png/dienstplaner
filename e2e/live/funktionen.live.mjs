@@ -310,7 +310,7 @@ test.describe("Live-Funktionen im Prüfbetrieb A", () => {
       const eintrag = page.getByRole("listitem").filter({ hasText: ma.nachname }).filter({ hasText: kurz(T(0)) }).first();
       await expect(eintrag).toBeVisible();
       luecke = text(await eintrag.innerText());
-      await eintrag.getByRole("button", { name: /^Ersatz für .* vorbereiten$/ }).click();
+      await eintrag.getByRole("button", { name: /^Ersatz vorbereiten: / }).click();
       ersatz = text(await page.getByRole("region", { name: "Vorbereiteter Ersatz" }).first().innerText());
     } catch (e) { e1 = fehlerText(e); }
     probe({ bereich: "Krankmeldung", route: "Lagebild › Krankmeldungen › Ersatz vorbereiten", rolle: "leitung", viewport: "1440",

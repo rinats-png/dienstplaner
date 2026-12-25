@@ -11,6 +11,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { rahmenStil } from "../src/app/rahmen-stil.js";
 
 const WURZEL = path.resolve(import.meta.dirname, "..");
 const lies = (rel) => readFileSync(path.join(WURZEL, rel), "utf8").replace(/\r\n/g, "\n");
@@ -82,6 +83,7 @@ describe("P32-W04 — Crystal-1.5 CSS-Vertrag fuer 44-px-Touch-Ziele & 320-px-Fe
       ":root[data-v4-app] .zeitwahl button",
       ":root[data-v4-app] .mp-kompakt > div:first-child .zeitwahl button",
       ":root[data-v4-app] .c15-wtag-kopf",
+      ":root[data-v4-app] .st-bereich-knopf",
       ":root[data-v4-app] .tourleiste button",
       ':root[data-v4-app] .tourleiste div[style*="flex-direction: column"] > button:not(.btn)',
       ':root[data-v4-app] main input[type="checkbox"]',
@@ -93,6 +95,7 @@ describe("P32-W04 — Crystal-1.5 CSS-Vertrag fuer 44-px-Touch-Ziele & 320-px-Fe
     }
     expect(css).toContain("min-width: var(--v4-ziel);");
     expect(css).toContain("min-height: var(--v4-ziel);");
+    expect(css).toContain("min-height: var(--v4-ziel, 44px);");
     expect(css).toContain("background-clip: content-box !important;");
   });
 
@@ -114,6 +117,8 @@ describe("P32-W04 — Crystal-1.5 CSS-Vertrag fuer 44-px-Touch-Ziele & 320-px-Fe
       ["main.bereich > .karte .btn", ":root[data-v4-app] main.bereich > .karte .btn"],
       [".mp-kompakt > div:first-child .zeitwahl button", ":root[data-v4-app] .mp-kompakt > div:first-child .zeitwahl button"],
       [".wl-kompakt .c15-wtag-kopf", ":root[data-v4-app] .c15-wtag-kopf"],
+      [".st-bereich-knopf", ":root[data-v4-app] .st-bereich-knopf"],
+      [".tourleiste button", ":root[data-v4-app] .tourleiste button"],
       ["main .chip", ":root[data-v4-app] .chip"],
       [':root[data-v4-app] .tourleiste div[style*="flex-direction: column"] > button:not(.btn)', ':root[data-v4-app] .tourleiste div[style*="flex-direction: column"] > button:not(.btn)'],
       [':root[data-v4-app] [data-vermerk="klaerung"] > div:has(> div > label) > .sel', ':root[data-v4-app] [data-vermerk="klaerung"] > div:has(> div > label) > .sel'],
@@ -190,5 +195,23 @@ describe("P32-W04 — Crystal-1.5 CSS-Vertrag fuer 44-px-Touch-Ziele & 320-px-Fe
     expect(tourSrc).toContain('className="tourleiste noprint"');
     expect(tourSrc).toContain('aria-label="Tour schließen"');
     expect(tourSrc).toContain('type="checkbox"');
+  });
+
+  it("P33-W06: schliesst <44px-Touch-Reste in rahmen-stil.js fuer .st-bereich-knopf, .kopfleiste und .tourleiste button", () => {
+    const rahmen = ohneKommentare(rahmenStil());
+    expect(rahmen).toContain("@media (pointer: coarse), (max-width: 1199px){");
+    expect(rahmen).toMatch(/@media \(pointer: coarse\), \(max-width: 1199px\)\{\s*\.st-bereich-knopf\{min-height:var\(--v4-ziel, 44px\);\}\s*\.tourleiste button\{min-height:var\(--v4-ziel, 44px\);\}\s*\}/);
+    expect(rahmen).not.toMatch(/\.st-bereich-knopf\{[^}]*min-height:(?:30|32)px;/);
+    const block359 = rahmen.slice(rahmen.indexOf("@media (max-width: 359px){"));
+    const block359Ende = block359.slice(0, block359.indexOf("\n\n"));
+    const landIdx = rahmen.indexOf("@media (max-height: 500px) and (orientation: landscape){\n  .kopfblock");
+    const blockLand = landIdx >= 0 ? rahmen.slice(landIdx) : "";
+    const blockLandEnde = blockLand.slice(0, blockLand.indexOf("\n\n"));
+    expect(block359Ende).toContain(".kopfleiste :is(.kopf-menue, .ikn, .suchknopf, .avatarknopf){width:var(--v4-ziel, 44px); height:var(--v4-ziel, 44px); min-width:var(--v4-ziel, 44px); min-height:var(--v4-ziel, 44px);}");
+    expect(block359Ende).not.toMatch(/\.kopfleiste[^{]*\{[^}]*(?:min-)?(?:width|height):40px;/);
+    expect(landIdx).toBeGreaterThan(-1);
+    expect(blockLandEnde).toContain(".kopfleiste :is(.kopf-menue, .ikn, .suchknopf, .avatarknopf){min-height:var(--v4-ziel, 44px); min-width:var(--v4-ziel, 44px);}");
+    expect(blockLandEnde).not.toMatch(/\.kopfleiste[^{]*\{[^}]*(?:min-)?(?:width|height):40px;/);
+    expect(css).toMatch(/:root\[data-v4-app\] \.st-bereich-knopf\s*\{\s*min-height:\s*var\(--v4-ziel, 44px\);/);
   });
 });

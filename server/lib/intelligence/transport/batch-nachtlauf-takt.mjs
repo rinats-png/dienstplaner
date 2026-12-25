@@ -39,6 +39,17 @@ export function kiNachtlaufSchalterAn(env = process.env) {
     && env[KI_NACHTLAUF_SCHALTER_NAME] === "1";
 }
 
+/** Fail-closed Gesamtgate für den Server-Start: Schalter==="1" && Modus==="an" && BE-02-Live-Gate offen. */
+export function kiNachtlaufGateOffen(env = process.env) {
+  try {
+    return kiNachtlaufSchalterAn(env)
+      && modusAusUmgebung(env) === "an"
+      && geminiGatePruefen(env).offen === true;
+  } catch {
+    return false;
+  }
+}
+
 function uebersprungen(grund, ok = true) {
   return Object.freeze({
     ok,

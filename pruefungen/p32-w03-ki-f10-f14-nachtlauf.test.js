@@ -18,6 +18,7 @@
    ========================================================================== */
 // zeit-ok: Session-Ablauf und aktuelle Betriebstag-Prüfung der HTTP-Route gegen echte Server-Zeit
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -508,5 +509,83 @@ describe("batch-nachtlauf-takt.mjs (F4/F11/F12, opt-in & überlappungsgesperrt)"
     takt.stoppen();
     expect(takt.status().gestartet).toBe(false);
     expect(await takt.einmal()).toMatchObject({ ok: true, uebersprungen: true, grund: "gestoppt" });
+  });
+
+  it("P33-W01: server.mjs verdrahtet batchNachtlaufTaktStarten/Stoppen fail-closed vor AUSFALL_START_TIMER und in beenden()", () => {
+    const server = readFileSync(new URL("../server.mjs", import.meta.url), "utf8");
+    expect(server).not.toMatch(/import\s*\{[^}]*\}\s*from\s*"\.\/server\/lib\/intelligence\//);
+    expect(server).toMatch(
+      /import\(pathToFileURL\(path\.join\(WURZEL,\s*"server\/lib\/intelligence\/transport\/batch-nachtlauf-takt\.mjs"\)\)\.href\)/,
+    );
+    expect(server).not.toMatch(/intelligence\/gateway/);
+    expect(server).not.toMatch(/CENTRIC_KI_MODUS/);
+
+    const startIdx = server.indexOf("m.batchNachtlaufTaktStarten(");
+    const ausfallIdx = server.indexOf("let AUSFALL_START_TIMER = null;");
+    const tarifStartIdx = server.indexOf("tarifRabattTaktStarten(");
+    expect(tarifStartIdx).toBeGreaterThan(-1);
+    expect(startIdx).toBeGreaterThan(tarifStartIdx);
+    expect(ausfallIdx).toBeGreaterThan(startIdx);
+
+    const blockStart = server.indexOf('if (process.env.CENTRIC_KI_NACHTLAUF_AN === "1")');
+    expect(blockStart).toBeGreaterThan(tarifStartIdx);
+    expect(startIdx).toBeGreaterThan(blockStart);
+    const block = server.slice(blockStart, ausfallIdx);
+    expect(block).toMatch(/if\s*\(\s*beendet\s*\)\s*return;/);
+    expect(block).toMatch(
+      /if\s*\(\s*m\.kiNachtlaufGateOffen\(process\.env\)\s*\)\s*\{\s*batchNachtlaufTaktStoppen\s*=\s*m\.batchNachtlaufTaktStoppen;\s*m\.batchNachtlaufTaktStarten\(\{\s*env:\s*process\.env\s*\}\);/,
+    );
+
+    const beendenStart = server.indexOf("function beenden(");
+    const beendenEnde = server.indexOf('process.on("SIGTERM"', beendenStart);
+    expect(beendenStart).toBeGreaterThan(-1);
+    expect(beendenEnde).toBeGreaterThan(beendenStart);
+    const beendenBlock = server.slice(beendenStart, beendenEnde);
+    const tarifStopIdx = beendenBlock.indexOf("tarifRabattTaktStoppen()");
+    const nachtStopIdx = beendenBlock.indexOf("if (batchNachtlaufTaktStoppen) batchNachtlaufTaktStoppen()");
+    expect(tarifStopIdx).toBeGreaterThan(-1);
+    expect(nachtStopIdx).toBeGreaterThan(tarifStopIdx);
+  });
+
+  it("P33-W01: Start/Stopp fail-closed bei ausgeschaltetem Schalter oder geschlossenem Gate (0 Netzaufrufe)", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const betriebeSpy = vi.fn(() => []);
+    const logger = { log: vi.fn(), error: vi.fn() };
+
+    for (const env of [
+      {},
+      { [KI_NACHTLAUF_SCHALTER_NAME]: "0", [envSchluessel]: "an" },
+      { [KI_NACHTLAUF_SCHALTER_NAME]: "true", [envSchluessel]: "an" },
+      { [KI_NACHTLAUF_SCHALTER_NAME]: " 1", [envSchluessel]: "an" },
+    ]) {
+      expect(batchNachtlaufTaktStarten({ env, betriebe: betriebeSpy, logger })).toBe(false);
+    }
+
+    const ohneModus = erzeugeBatchNachtlaufTakt({
+      env: { [KI_NACHTLAUF_SCHALTER_NAME]: "1" },
+      betriebe: betriebeSpy,
+      startMs: 60_000,
+      taktMs: 60_000,
+      logger,
+    });
+    expect(await ohneModus.einmal()).toMatchObject({ ok: true, ausgefuehrt: false, uebersprungen: true, grund: "gateway_aus" });
+    ohneModus.stoppen();
+
+    const gateZu = erzeugeBatchNachtlaufTakt({
+      env: envAn(),
+      betriebe: betriebeSpy,
+      startMs: 60_000,
+      taktMs: 60_000,
+      logger,
+    });
+    expect(await gateZu.einmal()).toMatchObject({ ok: true, ausgefuehrt: false, uebersprungen: true, grund: "live_gate_geschlossen" });
+    gateZu.stoppen();
+
+    batchNachtlaufTaktStoppen();
+    batchNachtlaufTaktStoppen();
+    expect(betriebeSpy).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(logger.log).not.toHaveBeenCalled();
+    expect(logger.error).not.toHaveBeenCalled();
   });
 });

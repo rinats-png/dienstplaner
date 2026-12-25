@@ -1973,4 +1973,4 @@ Neustart verwirft sie, übernommen ist dann nichts. Rücknahme-Datensätze liege
 | `CENTRIC_KI_NACHTLAUF_AN` | `0` | Optionaler Nachtlauf-Takt für F4/F11/F12 (`1` nur zusammen mit `CENTRIC_KI_MODUS=an` und offenem BE-02-Gate). |
 | `CENTRIC_PERSONALANSATZ_AN` | `false` | Schaltet `POST /api/personalansatz` (F10/F14, rein deterministisch, 0 LLM-Aufrufe) bei genau `true` frei. |
 | `CENTRIC_PSP_WEBHOOK_AN` | `0` | Schaltet `POST /api/psp-webhook` (Funktion 66, HMAC-SHA256) bei genau `1` frei; sonst `404`. |
-| `CENTRIC_PSP_WEBHOOK_GEHEIMNIS` | leer | Gemeinsames HMAC-Geheimnis für `POST /api/psp-webhook` (≥ 24 Zeichen, nur in Server-`.env`, nie im Repo). |
+| `CENTRIC_PSP_WEBHOOK_GEHEIMNIS` | leer | Gemeinsames HMAC-Geheimnis für `POST /api/psp-webhook` (≥ 24 Zeichen, nach `.trim()` einheitlich für Prüfung/HMAC/Schwärzung, nur in Server-`.env`, nie im Repo). |

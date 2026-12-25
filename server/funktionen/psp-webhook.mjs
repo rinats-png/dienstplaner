@@ -280,8 +280,8 @@ function protokolliere(auditFn, geheimnis, eintrag) {
 export async function pspWebhookBehandeln(req, opt = {}) {
   const env = opt.env || process.env;
   const auditFn = opt.audit;
-  const geheimnis = opt.geheimnis !== undefined ? opt.geheimnis : env.CENTRIC_PSP_WEBHOOK_GEHEIMNIS;
-  const geheimnisSauber = typeof geheimnis === "string" ? geheimnis : "";
+  const geheimnisRoh = opt.geheimnis !== undefined ? opt.geheimnis : env.CENTRIC_PSP_WEBHOOK_GEHEIMNIS;
+  const geheimnisSauber = typeof geheimnisRoh === "string" ? geheimnisRoh.trim() : "";
 
   const istAktiv = opt.aktiv !== undefined ? opt.aktiv === true : pspWebhookAktiv(env);
   if (!istAktiv) {
@@ -294,7 +294,7 @@ export async function pspWebhookBehandeln(req, opt = {}) {
     return fehlerAntwort(405, "METHODE_NICHT_ERLAUBT", "Nur POST ist erlaubt.", { allow: "POST" });
   }
 
-  if (typeof geheimnis !== "string" || geheimnis.trim().length < PSP_WEBHOOK_GEHEIMNIS_MIN) {
+  if (geheimnisSauber.length < PSP_WEBHOOK_GEHEIMNIS_MIN) {
     protokolliere(auditFn, geheimnisSauber, { bereich: "psp_webhook", status: 503, code: "WEBHOOK_NICHT_KONFIGURIERT" });
     return fehlerAntwort(503, "WEBHOOK_NICHT_KONFIGURIERT", "Webhook ist nicht konfiguriert.");
   }
@@ -334,7 +334,7 @@ export async function pspWebhookBehandeln(req, opt = {}) {
   const sigPruefung = webhookSignaturPruefen({
     rohtext: gelesen.rohtext,
     signaturHeader,
-    geheimnis,
+    geheimnis: geheimnisSauber,
     zeitstempelSek,
     jetztSek,
     toleranzSek,
