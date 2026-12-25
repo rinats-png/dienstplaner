@@ -130,7 +130,7 @@
     "pruefung:rollen-failclosed": "vitest run pruefungen/rollen-failclosed.test.js",
     "pruefung:rollen-eintritt": "vitest run pruefungen/rollen-eintritt.test.js",
     "pruefung:kalender-feed-autoritaet": "vitest run pruefungen/kalender-feed-autoritaet.test.js",
-    "pruefung:kalender-feed-live": "vitest run pruefungen/kalender-feed-live.test.js",
+    "pruefung:kalender-feed-live": "vitest run pruefungen/kalender-feed-live.test.js pruefungen/w10-kalender-admin-abnahme.test.js",
     "pruefung:scherben": "node pruefungen/scherben.mjs",
     "pruefung:typen": "tsc -p jsconfig.json",
     "pruefung:regeln": "vitest run pruefungen/regelwerk.test.js",
