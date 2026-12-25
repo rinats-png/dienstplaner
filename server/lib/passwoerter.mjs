@@ -51,11 +51,14 @@
 
 import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 
-/* Kennwerte der Ablage. N = 2^15 heißt rund 32 MB je Prüfung — spürbar
-   für einen Angreifer mit Millionen Versuchen, tragbar für eine einzelne
-   Anmeldung. Die Werte stehen im Ablageformat, damit sie sich später
-   anheben lassen, ohne bestehende Einträge zu brechen. */
-const N = 32768, R = 8, P = 1, LAENGE = 32;
+/* Kennwerte der Ablage. N = 2^17 heißt rund 128 MB je Prüfung (OWASP-
+   Empfehlung, SI-P14) — teuer für einen Angreifer mit Millionen Versuchen,
+   tragbar für eine einzelne Anmeldung. Die Werte stehen im Ablageformat,
+   damit ältere Prüfwerte (z. B. N = 32768) weiterhin über passwortPruefen
+   verifiziert und per veraltet() transparent erneuert werden können. */
+const N = 131072, R = 8, P = 1, LAENGE = 32;
+
+export const SCRYPT_KENNWERTE = Object.freeze({ N, R, P, LAENGE });
 
 /** Die Kennung des Verfahrens im Ablageformat. `a1` bliebe für argon2 frei. */
 const VERFAHREN = "s1";

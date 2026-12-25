@@ -694,6 +694,49 @@ export async function passwortSetzen(store, accountId, prueftext) {
   return erg;
 }
 
+/**
+ * Erneuert ausschließlich den gespeicherten Passwort-Prüfwert eines aktiven
+ * Kontos (transparentes scrypt-Rehash auf höhere Kennwerte, SI-P14).
+ * CAS-geschützt: läuft nur, wenn `stand.passwort` noch exakt `alterPrueftext`
+ * ist. `epoche`, `passwortGeaendert`, Sicherungsschlüssel und Kalender-Feeds
+ * bleiben bewusst unverändert; der abgelöste Prüfwert wird wie bei jeder
+ * Ersetzung im Konto-Widerrufbuch vermerkt (BE-1).
+ * @param {object} store
+ * @param {string} accountId
+ * @param {string} alterPrueftext
+ * @param {string} neuerPrueftext
+ * @returns {Promise<{ok: true, account: object, kontobuch?: object, widerrufWirksam?: boolean}|{ok: false, grund: string}>}
+ */
+export async function passwortPruefwertErneuern(store, accountId, alterPrueftext, neuerPrueftext) {
+  if (typeof alterPrueftext !== "string" || !alterPrueftext) return { ok: false, grund: "geaendert" };
+  if (typeof neuerPrueftext !== "string" || !neuerPrueftext.startsWith("s1$")) return { ok: false, grund: "ungueltig" };
+  if (neuerPrueftext === alterPrueftext) return { ok: false, grund: "unveraendert" };
+  const alt = await accountLesenPerId(store, accountId);
+  if (!alt || alt.status !== "aktiv") return { ok: false, grund: "unbekannt" };
+  return nacheinander(accountSchluessel(alt.emailNorm), async () => {
+    const stand = await accountLesenPerId(store, accountId);
+    if (!stand || stand.status !== "aktiv") return { ok: false, grund: "unbekannt" };
+    if (stand.passwort !== alterPrueftext) return { ok: false, grund: "geaendert" };
+    const neu = { ...stand, passwort: neuerPrueftext, aktualisiert: jetztISO() };
+    const passwortAbgeloest = typeof stand.passwort === "string" && stand.passwort.startsWith("s1$")
+      && stand.passwort !== neu.passwort;
+    const marke = passwortAbgeloest
+      ? await passwortAbloesungVormerken(store, stand.id, stand.passwort, neuerPrueftext)
+      : null;
+    try {
+      await store.setJSON(accountSchluessel(stand.emailNorm), neu);
+    } catch (e) {
+      if (marke) await vormerkVerwerfen(store, marke, 1);
+      throw new AblageFehler(`Passwort-Prüfwert konnte nicht erneuert werden: ${e && e.message}`, e);
+    }
+    if (passwortAbgeloest) {
+      const kontobuch = await passwortAbloesungVermerken(store, stand.id, stand.passwort);
+      return { ok: true, account: neu, kontobuch, ...(kontobuch.geschrieben ? {} : { widerrufWirksam: true }) };
+    }
+    return { ok: true, account: neu };
+  });
+}
+
 /** Die Adresse ist als erreichbar bestätigt. */
 export async function emailBestaetigen(store, accountId) {
   const a = await accountLesenPerId(store, accountId);

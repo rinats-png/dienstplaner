@@ -17,7 +17,9 @@
         betreiber-2fa.jsx-Helfer)
    ========================================================================== */
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vitest";
+
+vi.setConfig({ testTimeout: 30000 });
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -326,7 +328,7 @@ describe("S24-06 · 2. Rate-Limits & Rumpfschutz", () => {
     }
     const r6 = await ruf({ pfad: P_AN, rumpf: { email, passwort: GUT, zweifaktor: validNext }, ip });
     expect(r6.status).toBe(429);
-  });
+  }, 30000);
 
   it("falscher Ersteinrichtungscode entlastet anmelden-konto nicht", async () => {
     const ip = "10.24.200.3";
@@ -347,7 +349,7 @@ describe("S24-06 · 2. Rate-Limits & Rumpfschutz", () => {
       ip,
     });
     expect(r9.status).toBe(429);
-  });
+  }, 30000);
 
   it("POST /api/account/passwort-vergessen antwortet gleich und bremst nach 3 Anfragen je Ziel", async () => {
     const exist = neuMail("pv-exist");
