@@ -14,9 +14,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Btn, Inp, Sel, Field } from "../../ui/bausteine.jsx";
 import { heute } from "../../lib/datum.js";
-import { ausfallStatus, ausfallLaden } from "../../speicher.js";
+import { ausfallStatus, ausfallLaden, zugangsdaten } from "../../speicher.js";
 
 export const AUSFALL_ROLLEN = Object.freeze(["leitung", "planer"]);
+export const istDemoAusfall = () => {
+  try { return typeof zugangsdaten === "function" && zugangsdaten()?.demo === true; } catch { return false; }
+};
 export const WEG_TEXTE = Object.freeze({
   tauschkette: "Tausch",
   bereitschaft: "Bereitschaft",
@@ -208,7 +211,8 @@ export function AusfallKarte({ rolle, personen, status = ausfallStatus, laden = 
   const aktiv = useRef(true);
   useEffect(() => {
     aktiv.current = true;
-    /* Andere Rollen fragen den Server gar nicht erst. */
+    /* Demo-Sitzungen weist der Server auf /api/ausfallvorschlag/status bewusst mit 403 ab (FREMD(s)); andere Rollen fragen ebenfalls nicht. */
+    if (istDemoAusfall()) return () => { aktiv.current = false; };
     if (AUSFALL_ROLLEN.includes(rolle)) status().then((s) => { if (aktiv.current && ausfallFrei(s)) setFrei(true); }).catch(() => {});
     return () => { aktiv.current = false; };
   }, [status, rolle]);
