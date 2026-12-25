@@ -98,7 +98,6 @@ export function funktionsTokenLimit(funktion) {
 export const ASSIST_TAGESLIMIT_MIN_CREDITS = 150;
 
 const STUNDE = 3600_000;
-const STUNDE_RESERVE = 16;
 const TAG = 24 * STUNDE;
 const ZEHN_MIN = 10 * 60_000;
 const MAX_SCHLUESSEL = 5000;
@@ -246,8 +245,14 @@ export class Limits {
    */
   _tarif(betrieb, monat) {
     if (typeof this.k.grenzenFuer === "function") {
+      let effMonat = monat;
+      if (!effMonat) {
+        const t = this.k.jetzt();
+        if (!Number.isFinite(t)) return null;
+        effMonat = new Date(t).toISOString().slice(0, 7);
+      }
       let g = null;
-      try { g = this.k.grenzenFuer(betrieb, monat || new Date(this.k.jetzt()).toISOString().slice(0, 7)); } catch { g = null; }
+      try { g = this.k.grenzenFuer(betrieb, effMonat); } catch { g = null; }
       return g && Number.isSafeInteger(g.credits) && g.credits > 0 && Number.isSafeInteger(g.budgetMikroEuro) && g.budgetMikroEuro > 0
         ? { credits: g.credits, budgetMikroEuro: g.budgetMikroEuro } : null;
     }
@@ -293,7 +298,7 @@ export class Limits {
    */
   reservieren(a) {
     const nein = (code, grund) => ({ ok: false, code, grund });
-    if (!ganz(a.credits, MAX_CREDITS)) return nein("KI_LIMIT", "credits_ungueltig");
+    if (!a || typeof a !== "object" || !ganz(a.credits, MAX_CREDITS)) return nein("KI_LIMIT", "credits_ungueltig");
     const kosten = a.kostenMaxMikroEuro === undefined ? 0 : a.kostenMaxMikroEuro;
     if (!ganz(kosten, MAX_KOSTEN)) return nein("KI_LIMIT", "kosten_ungueltig");
     let t;
@@ -337,10 +342,8 @@ export class Limits {
     bs.laufend++;
     this._addieren(bs, a.credits, kosten);
     const std = { t, credits: a.credits };
-    if (this.k.betriebJeStundeCredits !== undefined) {
+    if (this.k.betriebJeStundeCredits !== undefined && a.credits > 0) {
       bs.stunde.push(std);
-      const maxEintraege = Math.ceil(this.k.betriebJeStundeCredits) + STUNDE_RESERVE;
-      while (bs.stunde.length > maxEintraege) bs.stunde.shift();
     }
     const beleg = { std, bKey, betrieb: a.betrieb, credits: a.credits, kostenMax: kosten, offen: true, tag: bs.tag, monat: bs.monat, dauer: [] };
     this._ereignis(beleg, a.credits, kosten);
@@ -352,18 +355,22 @@ export class Limits {
   }
 
   /** Geschäftslimits für zusätzliche Credits und Kosten (B4, streng). 0/0 ist eine lokale Funktion und frei. */
-  _geschaeft(bs, tarif, credits, kosten, t) {
+  _geschaeft(bs, tarif, credits, kosten, t, istAnhebung = false) {
     const nein = (code, grund) => ({ ok: false, code, grund });
     if (credits === 0 && kosten === 0) return { ok: true };
     if (!tarif) return nein("KI_KONTINGENT", "kein_tarif");
     const gesamtNach = this.gesamt.credits + credits;
-    if (gesamtNach > this.k.gesamtHartTagesCredits) return nein("KI_KONTINGENT", "gesamt_hart");
+    if (gesamtNach > this.k.gesamtHartTagesCredits || (!istAnhebung && this.gesamt.credits >= this.k.gesamtHartTagesCredits))
+      return nein("KI_KONTINGENT", "gesamt_hart");
     if (this.k.gesamtHartTagesKostenMikroEuro !== null
-      && this.gesamt.kostenTag + kosten > this.k.gesamtHartTagesKostenMikroEuro) {
+      && (this.gesamt.kostenTag + kosten > this.k.gesamtHartTagesKostenMikroEuro
+        || (!istAnhebung && this.gesamt.kostenTag >= this.k.gesamtHartTagesKostenMikroEuro))) {
       return nein("KI_KONTINGENT", "gesamt_hart_kosten");
     }
-    if (bs.creditsMonat + credits > tarif.credits) return nein("KI_KONTINGENT", "credits");
-    if (bs.kostenMonat + kosten > tarif.budgetMikroEuro) return nein("KI_KONTINGENT", "budget");
+    if (bs.creditsMonat + credits > tarif.credits || (!istAnhebung && bs.creditsMonat >= tarif.credits))
+      return nein("KI_KONTINGENT", "credits");
+    if (bs.kostenMonat + kosten > tarif.budgetMikroEuro || (!istAnhebung && bs.kostenMonat >= tarif.budgetMikroEuro))
+      return nein("KI_KONTINGENT", "budget");
     let tagesGrenze;
     if (this.k.tageslimitMinCredits > 0) {
       try {
@@ -372,16 +379,18 @@ export class Limits {
         return nein("KI_LIMIT", "tageslimit");
       }
     } else {
-      tagesGrenze = tarif.credits * this.k.tageslimitAnteil;
+      tagesGrenze = Math.floor(tarif.credits * this.k.tageslimitAnteil);
     }
-    if (bs.creditsTag + credits > tagesGrenze) return nein("KI_KONTINGENT", "betrieb_tag");
+    if (bs.creditsTag + credits > tagesGrenze || (!istAnhebung && bs.creditsTag >= tagesGrenze))
+      return nein("KI_KONTINGENT", "betrieb_tag");
     if (this.k.betriebJeStundeCredits !== undefined) {
       if (!Number.isFinite(t)) return nein("KI_LIMIT", "zeit");
-      while (bs.stunde.length && bs.stunde[0].t <= t - STUNDE) bs.stunde.shift();
+      bs.stunde = bs.stunde.filter((e) => e.t > t - STUNDE && e.credits > 0);
       const imFenster = bs.stunde.reduce((summe, e) => summe + e.credits, 0);
       if (imFenster + credits > this.k.betriebJeStundeCredits) return nein("KI_KONTINGENT", "betrieb_stunde");
     }
-    if (gesamtNach > this.k.gesamtTagesCredits) return nein("KI_KONTINGENT", "gesamt_tag");
+    if (gesamtNach > this.k.gesamtTagesCredits || (!istAnhebung && this.gesamt.credits >= this.k.gesamtTagesCredits))
+      return nein("KI_KONTINGENT", "gesamt_tag");
     return { ok: true };
   }
 
@@ -410,11 +419,20 @@ export class Limits {
     try { t = this._zeit(); } catch { return { ok: false, code: "KI_LIMIT", grund: "zeit" }; }
     const bs = this.betrieb.get(beleg.bKey);
     if (!bs || bs.monat !== beleg.monat || bs.tag !== beleg.tag) return { ok: false, code: "KI_LIMIT", grund: "zaehler" };
-    const g = this._geschaeft(bs, this._tarif(beleg.betrieb, beleg.monat), dc, dk, t);
+    const g = this._geschaeft(bs, this._tarif(beleg.betrieb, beleg.monat), dc, dk, t, true);
     if (!g.ok) return g;
     this._addieren(bs, dc, dk);
     beleg.credits += dc; beleg.kostenMax += dk;
-    if (beleg.std) beleg.std.credits = beleg.credits;
+    if (this.k.betriebJeStundeCredits !== undefined && dc > 0) {
+      if (beleg.std && bs.stunde.includes(beleg.std)) {
+        beleg.std.credits = beleg.credits;
+      } else {
+        beleg.std = { t, credits: dc };
+        bs.stunde.push(beleg.std);
+      }
+    } else if (beleg.std) {
+      beleg.std.credits = beleg.credits;
+    }
     this._ereignis(beleg, dc, dk);
     return { ok: true };
   }
@@ -499,6 +517,7 @@ export class Limits {
       if (s.tag === beleg.tag && this.gesamt.tag === beleg.tag) {
         this.gesamt.kostenTag = Math.max(0, this.gesamt.kostenTag + delta);
       }
+      beleg.kostenMax = kostenMikroEuro;
       this._ereignis(beleg, 0, delta);
     }
   }
@@ -527,20 +546,23 @@ export class Limits {
 
   /** Stand aus dem Rollup laden (nach einem Neustart, vor dem ersten Gebrauch). */
   ladeStand(stand) {
-    if (this.betrieb.size || this.gesamt.credits) throw new GatewayFehler("KI_LIMIT", "Zähler schon in Gebrauch.");
+    if (this.betrieb.size || this.gesamt.credits || this.gesamt.kostenTag) throw new GatewayFehler("KI_LIMIT", "Zähler schon in Gebrauch.");
     /* I-b: nur ein lesbarer Stand (aus zaehlerspeicher.laden) macht die Limits bereit; alles andere wirft. */
     const obj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
     if (!obj(stand) || !obj(stand.betriebe) || !obj(stand.gesamt)) throw new GatewayFehler("KI_LIMIT", "Zählerstand unlesbar.");
-    const ok = (v) => Number.isFinite(v) && v >= 0 && v <= 1e12;
+    const ok = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 1e12;
+    const okK = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 1e13;
+    const musterMonat = /^\d{4}-\d{2}$/;
+    const musterTag = /^\d{4}-\d{2}-\d{2}$/;
     for (const [key, b] of Object.entries((stand && stand.betriebe) || {})) {
-      if (!/^[0-9a-f]{16}$/.test(key) || !b || !ok(b.creditsMonat) || !ok(b.creditsTag) || !ok(b.kostenMonat)
-        || typeof b.monat !== "string" || typeof b.tag !== "string") continue;
+      if (!/^[0-9a-f]{16}$/.test(key) || !b || !ok(b.creditsMonat) || !ok(b.creditsTag) || !okK(b.kostenMonat)
+        || typeof b.monat !== "string" || typeof b.tag !== "string"
+        || !musterMonat.test(b.monat) || !musterTag.test(b.tag) || !b.tag.startsWith(b.monat)) continue;
       /* Warnungen sind nicht persistent: nach einem Neustart kann eine schon erreichte Stufe einmal erneut gemeldet werden. */
       const s = { ...Limits._neu(b.monat, b.tag), creditsMonat: b.creditsMonat, creditsTag: b.creditsTag, kostenMonat: b.kostenMonat };
       this.betrieb.set(key, s);
     }
     const g = stand && stand.gesamt;
-    const okK = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 1e13;
     if (g && typeof g.tag === "string" && ok(g.credits)) this.gesamt = { tag: g.tag, credits: g.credits, kostenTag: okK(g.kostenTag) ? g.kostenTag : 0 };
     this.geladen = true;
   }
@@ -571,8 +593,8 @@ export class Limits {
 
   /** Nur Summen je Betrieb, nie je Person (B5). */
   stand(betrieb) {
-    const tarif = this._tarif(betrieb);
     const l = this._lesen(betrieb);
+    const tarif = this._tarif(betrieb, l.monat);
     const gesamt = tarif ? tarif.credits : 0;
     const budget = tarif ? tarif.budgetMikroEuro : 0;
     const anteilCredits = gesamt ? l.creditsMonat / gesamt : (l.creditsMonat ? 1 : 0);
@@ -627,7 +649,7 @@ export class Limits {
    */
   warnungen(betrieb) {
     const l = this._lesen(betrieb);
-    if (!l.s) return [];
+    if (!l.s || !l.monat) return [];
     const st = this.stand(betrieb);
     if (l.s.gewarntMonat !== l.monat) { l.s.gewarntMonat = l.monat; l.s.gewarnt = 0; }
     const neu = this.k.warnstufen.filter((w) => w > l.s.gewarnt && w <= st.warnstufe);

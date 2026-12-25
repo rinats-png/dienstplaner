@@ -124,7 +124,8 @@ export function erzeugeGeminiKostenrechner(a) {
   const rechneMikro = (eintrag, einTok, ausTok) => {
     const usd = (einTok * eintrag.eingabeUsdJeMTok + ausTok * eintrag.ausgabeUsdJeMTok) / 1_000_000;
     const exakt = usd * aufschlag * kurs * MIKRO_JE_EURO;
-    return Math.ceil(Math.max(0, exakt - 1e-6));
+    const mikro = Math.ceil(Math.max(0, exakt - 1e-6));
+    return Number.isSafeInteger(mikro) ? mikro : null;
   };
 
   const eintragFuerStufe = (stufe) => {
@@ -145,7 +146,8 @@ export function erzeugeGeminiKostenrechner(a) {
       if (!e) return Infinity;
       const ein = grenzen && ganzePlus(grenzen.maxEingabeTokens) ? grenzen.maxEingabeTokens : eingabeMax;
       const aus = grenzen && ganzePlus(grenzen.maxAusgabeTokens) ? grenzen.maxAusgabeTokens : ausgabeMax;
-      return rechneMikro(e, ein, aus);
+      const max = rechneMikro(e, ein, aus);
+      return max === null ? Infinity : max;
     },
     /** Tatsächliche Kosten nach Antwort (inkl. Thinking-/Cache-Tokens, oder null bei fehlenden Werten). */
     kostenIst(stufe, nutzung) {
@@ -153,7 +155,7 @@ export function erzeugeGeminiKostenrechner(a) {
       if (!e || !nutzung || typeof nutzung !== "object") return null;
       const ein = nutzung.eingabeToken;
       const aus = nutzung.ausgabeToken;
-      if (!Number.isInteger(ein) || ein < 0 || !Number.isInteger(aus) || aus < 0) return null;
+      if (!Number.isSafeInteger(ein) || ein < 0 || !Number.isSafeInteger(aus) || aus < 0) return null;
       return rechneMikro(e, ein, aus);
     },
   });
