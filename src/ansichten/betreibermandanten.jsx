@@ -91,7 +91,7 @@ function EigeneDatenraeume({ protokoll }) {
         <div key={r.raum} style={{ padding: "14px var(--pad-x)", borderTop: `1px solid ${C.lineSoft}` }}>
           <div style={{ fontSize: 15, fontWeight: 620 }}>{r.name}</div>
           <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4 }}>
-            {(BRANCHEN.find((b) => b[0] === r.branche) || [])[1] || r.branche} · angelegt {fDatum(r.angelegt.slice(0, 10))} ·
+            {(BRANCHEN.find((b) => b[0] === r.branche) || [])[1] || r.branche} · angelegt {typeof r.angelegt === "string" ? fDatum(r.angelegt.slice(0, 10)) : "—"} ·
             {" "}{zahl(r.zugaenge)} Zugänge · Datenraum <code style={{ ...NUM }}>{r.raum}</code>
           </div>
           <RaumZugaenge raum={r.raum} />
@@ -131,15 +131,16 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
   const [neu, setNeu] = useState(false);
   const [form, setForm] = useState({ name: "", branche: "sicherheit", tarif: "pro", kontakt: "", anschrift: "" });
   const monat = paketTag().slice(0, 7);
+  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten : [];
   const hatPaketKuendigung = (s) => {
-    const m = db.mandanten.find((x) => x.id === s.id);
+    const m = mandanten.find((x) => x?.id === s.id);
     return !!m && (Array.isArray(m.pakete) ? m.pakete : [])
       .some((id) => paketKuendigung(m, id) !== null && !paketGekuendigtZum(m, id, monat));
   };
-  const sichten = db.mandanten.map((m) => betreiberSicht(db, m));
-  const mrr = sichten.reduce((a, s) => a + s.preis.wirksam, 0);
-  const zusatzPlaner = sichten.reduce((a, s) => a + (s.preis.zusatzPlaner || 0), 0);
-  const zuschlagsstandorte = sichten.reduce((a, s) => a + (s.preis.standortzuschlaege.posten.length || 0), 0);
+  const sichten = mandanten.filter((m) => m && typeof m === "object").map((m) => betreiberSicht(db, m));
+  const mrr = sichten.reduce((a, s) => a + (Number.isFinite(Number(s?.preis?.wirksam)) ? Number(s.preis.wirksam) : 0), 0);
+  const zusatzPlaner = sichten.reduce((a, s) => a + (s?.preis?.zusatzPlaner || 0), 0);
+  const zuschlagsstandorte = sichten.reduce((a, s) => a + (Array.isArray(s?.preis?.standortzuschlaege?.posten) ? s.preis.standortzuschlaege.posten.length : 0), 0);
 
   return (
     <div className="c15-bm-seite">
@@ -187,7 +188,7 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
               <div style={{ display: "grid", gap: 12, marginTop: 20 }}>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%, 154px),1fr))", gap: 12 }}>
                 {ROLLEN.filter((r) => !r.extern).map((r) => {
-                  const z = s.zugaenge[r.id] || 0;
+                  const z = s.zugaenge?.[r.id] || 0;
                   return (
                     <div key={r.id} className="karte" style={{ padding: "12px 11px" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 7 }}>
@@ -207,9 +208,9 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
                 <div className="karte" style={{ padding: "12px 14px" }}>
                   <div style={{ fontSize: 11.5, color: C.dim, marginBottom: 7 }}>Standorte</div>
                   <div style={{ fontSize: 22, fontWeight: 650,
-                    color: s.preis.standortzuschlaege.posten.length ? C.warn : C.text, ...NUM }}>
+                    color: Array.isArray(s.preis?.standortzuschlaege?.posten) && s.preis.standortzuschlaege.posten.length ? C.warn : C.text, ...NUM }}>
                     {s.standorte}<span style={{ fontSize: 12, color: C.dimmer, fontWeight: 400 }}>
-                      /{s.preis.stufe.standorteInklusive} inkl.</span></div>
+                      /{s.preis?.stufe?.standorteInklusive ?? "—"} inkl.</span></div>
                 </div>
                 <div className="karte" style={{ padding: "12px 14px", background: C.bg }}>
                   <div style={{ fontSize: 11.5, color: C.dim, marginBottom: 7 }}>Monatspreis</div>
@@ -227,7 +228,7 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
         })}
       </div>
 
-      <EigeneDatenraeume protokoll={db.protokoll} />
+      <EigeneDatenraeume protokoll={db?.protokoll} />
 
       <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 18, lineHeight: 1.55, maxWidth: 760 }}>
         Diese Ansicht enthält keine personenbezogenen Daten. Sichtbar sind Anzahl und Art der vergebenen

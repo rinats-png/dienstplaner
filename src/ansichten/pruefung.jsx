@@ -21,6 +21,7 @@ import { pruefenEinheit } from "../../server/lib/engine/bereich.mjs";
 import { anlagenPruefFilter } from "../../server/lib/modul-anlagen.mjs";
 import { bereitschaftPruefFilter } from "../../server/lib/modul-bereitschaftsdienst.mjs";
 import { einteilungenImZeitraum, HINDERNIS_TEXT } from "../lib/abwesenheit-einteilungen.js";
+import { jugendfreizeitAn, JUGEND_FREIZEIT_STUNDEN } from "../../server/lib/jarbschg13.mjs";
 
 /** Befunde des Monats — mit Einheit (E-15) die Bereichsprüfung (Personen nach Einsatzbereich, Bedarf der Einheit);
  *  ohne gültigen eigenen Bereich (W14 L-3) keine. */
@@ -90,6 +91,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
   /* WP-27: Ohne Ist-Daten (Betriebsrat) ist der Ausgleichszeitraum nicht bewertbar — nie „eingehalten". */
   const ohneIstAusgleich = !!(m.sichtIstDaten && m.sichtIstDaten.umfang === "keine");
   const ausgleichWochen = (m.einstellungen || {}).ausgleichWochen || AUSGLEICH_WOCHEN;
+  const jugend13 = jugendfreizeitAn();
 
   /* W14 L-3: ohne gültige eigene Einheit keine betriebsweiten Befunde (wie die Startseite, W14 L-1). */
   if (ohneBereich) return (
@@ -323,7 +325,10 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
               <Pill size="sm">Regelstand {REGELSTAND.version}</Pill>
               <span>Geprüft nach {REGELSTAND.quellen.slice(0, 4).join(" · ")}
                 {REGELSTAND.quellen.length > 4 ? ` und ${REGELSTAND.quellen.length - 4} weiteren` : ""}.
-                Jede Planänderung wird mit diesem Stand festgehalten.</span>
+                {jugend13
+                  ? ` Zusätzlich aktiv: Hinweis zu JArbSchG § 13 (${JUGEND_FREIZEIT_STUNDEN} h ununterbrochene Freizeit nach Schichtende für Jugendliche).`
+                  : ""}
+                {" "}Jede Planänderung wird mit diesem Stand festgehalten.</span>
             </div>
           </Erklaerkasten>
         </>} />

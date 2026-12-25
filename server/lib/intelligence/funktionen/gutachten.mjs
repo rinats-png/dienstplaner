@@ -329,6 +329,7 @@ export function verbesserungZaehlen({ sitzung, bestand, ym, heute, ergebnis }) {
 }
 
 const istDispatcher = (d) => istObj(d) && typeof d.status === "function" && typeof d.ausfuehren === "function";
+const F18_GEMINI_TEXT_MAX = 4000;
 const fremdeSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
 
 /** Optionaler KI-Entwurf über den injizierten Dispatcher. Fail-closed: ohne offenes Gate, bei Fehler oder unvollständiger Kennzeichnung null. */
@@ -348,7 +349,7 @@ async function gutachtenZusammenfassungHolen(dispatcher, sitzung, ym) {
     const e = r.ergebnis;
     const text = e.status === "fertig" && istObj(e.ergebnis) && typeof e.ergebnis.text === "string" ? e.ergebnis.text.trim() : "";
     const k = e.kennzeichnung;
-    if (!text || !istObj(k) || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) return null;
+    if (!text || [...text].length > F18_GEMINI_TEXT_MAX || !istObj(k) || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) return null;
     return {
       verfuegbar: true,
       text,

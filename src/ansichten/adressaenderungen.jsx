@@ -10,14 +10,19 @@ import { ROLLEN } from "../lib/rollen.js";
 function adressAenderungen(db, tage) {
   const grenze = addDays(heute(), -(tage || 90));
   const out = [];
-  for (const m of db.mandanten)
-    for (const a of (m.adressAenderungen || [])) {
+  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten : [];
+  for (const m of mandanten) {
+    if (!m || typeof m !== "object") continue;
+    const personen = Array.isArray(m.personen) ? m.personen : [];
+    for (const a of (Array.isArray(m.adressAenderungen) ? m.adressAenderungen : [])) {
+      if (!a || typeof a.zeit !== "string") continue;
       if (a.zeit.slice(0, 10) < grenze) continue;
-      const p = m.personen.find((x) => x.id === a.personId);
+      const p = personen.find((x) => x && x.id === a.personId);
       out.push({ ...a, mandant: m.name, mandantId: m.id,
         rolle: p ? (ROLLEN.find((r) => r.id === p.rolle)?.label || p.rolle) : "unbekannt" });
     }
-  return out.sort((a, b) => b.zeit.localeCompare(a.zeit));
+  }
+  return out.sort((a, b) => String(b.zeit || "").localeCompare(String(a.zeit || "")));
 }
 
 /* ==========================================================================

@@ -79,7 +79,7 @@ export function HilfeFrageAnsicht({ modus, modell = false, frage, setFrage, zust
         style={{ padding: "0 var(--pad-x) 14px" }}>
         {zustand === "laedt" && <Lab>{HILFE_TEXTE.laedt}</Lab>}
         {zustand === "fertig" && ergebnis && (<>
-          {m && m.status === "fertig" && m.text && (
+          {m && m.status === "fertig" && m.text && m.kennzeichnung && m.kennzeichnung.kiGestuetzt === true && m.kennzeichnung.entwurf === true && m.kennzeichnung.veroeffentlicht !== true && (
             <div style={{ marginBottom: 12 }}>
               <Lab style={{ marginBottom: 4 }}>{HILFE_TEXTE.entwurf}</Lab>
               <div style={{ fontSize: 14, lineHeight: 1.6, whiteSpace: "pre-wrap" }}>{m.text}</div>

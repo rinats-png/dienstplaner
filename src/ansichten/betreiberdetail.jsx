@@ -277,15 +277,18 @@ export function LohnfreigabeStandardSteuerung({ m, akt, offenVorgabe = null }) {
 }
 
 export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
-  const m = db.mandanten.find((x) => x.id === mandantId);
+  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten : [];
+  const rechnungen = Array.isArray(db?.rechnungen) ? db.rechnungen : [];
+  const m = mandanten.find((x) => x?.id === mandantId);
   if (!m) return null;
   const monat = ym || paketTag().slice(0, 7);
   const s = betreiberSicht(db, m);
   const p = ym ? preis(db, m, ym) : s.preis;
+  const pPakete = Array.isArray(p?.pakete) ? p.pakete : [];
   const abgelaufenePakete = (Array.isArray(m.pakete) ? m.pakete : [])
-    .filter((id) => id !== "kern" && !p.pakete.some((pk) => pk.id === id) && paketGekuendigtZum(m, id, monat))
+    .filter((id) => id !== "kern" && !pPakete.some((pk) => pk.id === id) && paketGekuendigtZum(m, id, monat))
     .map((id) => ({ id, name: paketVon(id).name, aufpreis: 0, abgelaufen: true }));
-  const rgs = db.rechnungen.filter((r) => r.mandantId === m.id);
+  const rgs = rechnungen.filter((r) => r && r.mandantId === m.id);
   return (
     <div>
       <Btn size="sm" kind="quiet" onClick={zurueck} style={{ marginBottom: 16 }}><Icon n="chevron-links" size={14} /> Alle Mandanten</Btn>
@@ -304,8 +307,8 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
             : mo < 24 ? `${mo} ${mo === 1 ? "Monat" : "Monate"}`
             : `${Math.floor(mo / 12)} ${Math.floor(mo / 12) === 1 ? "Jahr" : "Jahre"} ${mo % 12} ${mo % 12 === 1 ? "Monat" : "Monate"}`;
         })()} />
-        <Kpi label="Bisheriger Umsatz" value={eur0(db.rechnungen.filter((r) => r.mandantId === s.id)
-          .reduce((a, r) => a + r.brutto, 0))} sub={(() => { const n = db.rechnungen.filter((r) => r.mandantId === s.id).length; return `${n} ${n === 1 ? "Rechnung" : "Rechnungen"}`; })()} />
+        <Kpi label="Bisheriger Umsatz" value={eur0(rgs
+          .reduce((a, r) => a + (Number.isFinite(Number(r?.brutto)) ? Number(r.brutto) : 0), 0))} sub={(() => { const n = rgs.length; return `${n} ${n === 1 ? "Rechnung" : "Rechnungen"}`; })()} />
         <Kpi label="Organisationseinheiten" value={s.einheiten} sub={`${s.dienstarten} ${s.dienstarten === 1 ? "Dienstart" : "Dienstarten"}`} />
         <Kpi label="Standorte" value={zahl(p.standorte)} sub={`${zahl(p.personen)} ${p.personen === 1 ? "Person" : "Personen"}`} />
         <Kpi label="Letzte Änderung" value={s.letzteAenderung ? s.letzteAenderung.split(",")[0] : "—"}
@@ -313,14 +316,14 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
       </Card>
 
       {(() => {
-        const rg = db.rechnungen.filter((r) => r.mandantId === s.id)
-          .sort((a, b) => (a.monat < b.monat ? -1 : 1)).slice(-12);
+        const rg = [...rgs]
+          .sort((a, b) => (String(a.monat || "") < String(b.monat || "") ? -1 : 1)).slice(-12);
         if (rg.length < 2) return null;
         return (
           <Card style={{ marginBottom: 18 }}>
             <CardHead right={<Lab>letzte {rg.length} Monate</Lab>}>Umsatzverlauf</CardHead>
             <div style={{ padding: "22px 24px 18px" }}>
-              <LinienDiagramm daten={rg.map((r) => ({ label: r.monat.slice(5), wert: r.brutto }))}
+              <LinienDiagramm daten={rg.map((r) => ({ label: String(r.monat || "").slice(5), wert: Number.isFinite(Number(r.brutto)) ? Number(r.brutto) : 0 }))}
                 wert="wert" label="label" hoehe={150} farbe={C.accent}
                 format={(x) => eur(x)} nulllinie={false} />
             </div>
@@ -346,7 +349,7 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
                   {zahl(p.zusatzPlaner)} zusätzliche{p.zusatzPlaner === 1 ? "r" : ""} Planer</span>
                 <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>{eur(p.summePlaner)}</span>
               </div>)}
-            {p.standortzuschlaege.posten.map((posten, i) => {
+            {(Array.isArray(p?.standortzuschlaege?.posten) ? p.standortzuschlaege.posten : []).map((posten, i) => {
               const istPauschale = typeof posten.menge === "number" && posten.personen === undefined;
               return (
               <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 9 }}>
@@ -359,7 +362,7 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
                 <span style={{ fontSize: 13.5, width: 88, textAlign: "right", ...NUM }}>{eur(posten.zuschlag)}</span>
               </div>);
             })}
-            {[...p.pakete, ...abgelaufenePakete].map((pk) => {
+            {[...pPakete, ...abgelaufenePakete].map((pk) => {
               const nichtBerechnet = (p.paketeNichtBerechnet || []).some((x) => x.id === pk.id);
               const frei = !nichtBerechnet && (p.paketeFrei || []).some((x) => x.id === pk.id);
               const enthalten = !nichtBerechnet && !frei && (p.paketeEnthalten || []).some((x) => x.id === pk.id);
@@ -379,7 +382,7 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
                         return <span style={{ color: C.dimmer }}> · {anzeige}{/nicht berechnet/i.test(anzeige) ? "" : " Nicht berechnet."} Keine Zahlungsaufforderung.</span>;
                       })()}
                       {frei && <span style={{ color: C.dimmer }}> · in der Stufe enthalten</span>}
-                      {enthalten && <span style={{ color: C.dimmer }}> · {pk.id === "pflege" && p.pakete.some((x) => x.id === "klinik" && !(p.paketeNichtBerechnet || []).some((y) => y.id === "klinik"))
+                      {enthalten && <span style={{ color: C.dimmer }}> · {pk.id === "pflege" && pPakete.some((x) => x.id === "klinik" && !(p.paketeNichtBerechnet || []).some((y) => y.id === "klinik"))
                         ? "in Klinik enthalten (kein 2. Inklusivplatz)"
                         : "in anderem Paket enthalten"}</span>}
                       {!nichtBerechnet && !frei && !enthalten && pk.angerechnet && (
@@ -400,7 +403,7 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
                 </div>
               </div>);
             })}
-            {(p.rechnung ? p.rechnung.posten : [])
+            {(Array.isArray(p?.rechnung?.posten) ? p.rechnung.posten : [])
               .filter((y) => ["betriebsleiter", "addon", "support", "intelligence", "creditZusatzpaket", "creditNachbuchung"].includes(y.art))
               .map((zp, i) => (
                 <div key={`${zp.art}-${zp.id || i}`} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 9 }}>

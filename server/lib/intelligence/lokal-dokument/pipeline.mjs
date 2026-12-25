@@ -32,6 +32,13 @@ import {
   extrahiereXlsxHinweise,
   extrahiereLokalDokument,
 } from "./tabellen.mjs";
+import {
+  SIDECAR_KONFIG_ENV,
+  SIDECAR_CODES,
+  SIDECAR_RUECKFALL_HINWEIS,
+  leseSidecarKonfig,
+  erzeugeSidecarAdapterHook,
+} from "./sidecar.mjs";
 
 export {
   PRUEFART_LOKAL_STRUKTUR,
@@ -45,6 +52,11 @@ export {
   extrahierePdfText,
   extrahiereXlsxHinweise,
   extrahiereLokalDokument,
+  SIDECAR_KONFIG_ENV,
+  SIDECAR_CODES,
+  SIDECAR_RUECKFALL_HINWEIS,
+  leseSidecarKonfig,
+  erzeugeSidecarAdapterHook,
 };
 
 const sha256Hex = (bytes) => createHash("sha256").update(bytes).digest("hex");

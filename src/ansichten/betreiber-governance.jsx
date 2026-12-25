@@ -204,7 +204,7 @@ export function BetreiberDatenschutz({
       {fehler && <div role="alert" className="c15-bgov-fehler">{fehler}</div>}
 
       <Card>
-        <CardHead right={vorfaelle ? <Pill size="sm" tone={vorfaelle.some((v) => v.status === "erfasst" || v.status === "bewertet") ? "danger" : "ok"}>{vorfaelle.length} Vorfälle</Pill> : null}>
+        <CardHead right={vorfaelle ? <Pill size="sm" tone={vorfaelle.some((v) => v && (v.status === "erfasst" || v.status === "bewertet")) ? "danger" : "ok"}>{vorfaelle.length} Vorfälle</Pill> : null}>
           Datenschutzvorfälle (Art. 33 DSGVO)
         </CardHead>
         {!vorfaelle && !fehler && laeuft ? (
@@ -213,7 +213,7 @@ export function BetreiberDatenschutz({
           <div className="c15-bgov-hinweis">Keine Vorfallsdaten verfügbar.</div>
         ) : vorfaelle.length === 0 ? (
           <div className="c15-bgov-hinweis">Keine offenen Datenschutzvorfälle vermerkt. Erfassung und Fortschreibung erfolgen unter „Meldungen“.</div>
-        ) : vorfaelle.map((v) => (
+        ) : vorfaelle.filter(Boolean).map((v) => (
           <div key={v.id} className="c15-bgov-zeile">
             <Pill size="sm" tone={["erfasst", "bewertet"].includes(v.status) ? "danger" : undefined}>
               {VORFALL_STAND[v.status] || v.status}

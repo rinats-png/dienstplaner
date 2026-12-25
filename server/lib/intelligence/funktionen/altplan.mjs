@@ -145,6 +145,7 @@ function einstufen(zeilen, brauchbar, diff, befunde, rechenbarOk, zeitAbweichung
 const F7A_GEMINI_TEXT_MAX = 4000;
 const F7A_ZEITRAUM_MAX_TAGE = 62;
 const F7A_PAKET_BYTES_MAX = 32_768;
+const fremdeSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
 
 function dispatcherBereit(d) {
   if (!d || typeof d.ausfuehren !== "function" || typeof d.status !== "function") return false;
@@ -175,7 +176,7 @@ async function geminiF7aZusammenfassung(dispatcher, sitzung, von, bis, maskierte
     const g = erg.ergebnis;
     const t = g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
     const k = g.kennzeichnung;
-    if (!t || [...t].length > F7A_GEMINI_TEXT_MAX || !k || k.kiGestuetzt !== true || k.entwurf !== true) return null;
+    if (!t || [...t].length > F7A_GEMINI_TEXT_MAX || !k || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) return null;
     return {
       verfuegbar: true,
       text: t,
@@ -305,7 +306,7 @@ export async function altplanVorschau(o) {
 
   bericht.kuerzelUnbekannt = [...unbekannt.values()].slice(0, ALTPLAN_GRENZEN.bericht);
   let zusammenfassung = { verfuegbar: false, text: F7A_TEXT };
-  if (dispatcherBereit(o.dispatcher) && o.maskiertesPaket) {
+  if (!fremdeSitzung(sitzung) && dispatcherBereit(o.dispatcher) && o.maskiertesPaket) {
     const ki = await geminiF7aZusammenfassung(o.dispatcher, sitzung, von, bis, o.maskiertesPaket);
     if (ki) zusammenfassung = ki;
   }

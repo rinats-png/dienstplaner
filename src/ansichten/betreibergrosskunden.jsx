@@ -256,13 +256,16 @@ export function UebersichtTab({ uebersicht, onStatusGespeichert, onAngebotStarte
     }
   };
 
-  const hinweise = uebersicht.hinweise || [];
-  const uebrige = (uebersicht.alleMandanten || []).filter((m) => !m.schwellenUeberschritten);
+  const hinweise = Array.isArray(uebersicht?.hinweise) ? uebersicht.hinweise : [];
+  const uebrige = (Array.isArray(uebersicht?.alleMandanten) ? uebersicht.alleMandanten : []).filter((m) => m && !m.schwellenUeberschritten);
   const pvGrenze = preisversion(AKTUELLE_PREISVERSION).individuellAb;
-  const planerSchwelle = typeof uebersicht.schwellen.planer === "number"
+  const maSchwelle = typeof uebersicht?.schwellen?.ma === "number"
+    ? uebersicht.schwellen.ma
+    : (typeof pvGrenze.aktiveMitarbeiter === "number" ? pvGrenze.aktiveMitarbeiter - 1 : 0);
+  const planerSchwelle = typeof uebersicht?.schwellen?.planer === "number"
     ? uebersicht.schwellen.planer
     : (typeof pvGrenze.planer === "number" ? pvGrenze.planer - 1 : null);
-  const standortSchwelle = typeof uebersicht.schwellen.standorte === "number"
+  const standortSchwelle = typeof uebersicht?.schwellen?.standorte === "number"
     ? uebersicht.schwellen.standorte
     : (typeof pvGrenze.standorte === "number" ? pvGrenze.standorte - 1 : null);
   const planerAb = planerSchwelle !== null ? planerSchwelle + 1 : null;
@@ -272,7 +275,7 @@ export function UebersichtTab({ uebersicht, onStatusGespeichert, onAngebotStarte
       <Card style={{ padding: "16px var(--pad-x)", background: C.bg }}>
         <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.55 }}>
           Automatische Grenzüberschreitungshinweise greifen ab{" "}
-          <strong style={{ color: C.text }}>&gt; {zahl(uebersicht.schwellen.ma)} aktiven Mitarbeitenden</strong>
+          <strong style={{ color: C.text }}>&gt; {zahl(maSchwelle)} aktiven Mitarbeitenden</strong>
           {standortSchwelle !== null && (
             <>
               {planerAb !== null ? ", " : " oder "}
@@ -310,7 +313,7 @@ export function UebersichtTab({ uebersicht, onStatusGespeichert, onAngebotStarte
           <Leer
             titel="Aktuell keine Grenzüberschreitung"
             text={`Kein Mandant überschreitet derzeit ${[
-              `${zahl(uebersicht.schwellen.ma)} aktive Mitarbeitende`,
+              `${zahl(maSchwelle)} aktive Mitarbeitende`,
               standortSchwelle !== null ? `${zahl(standortSchwelle)} Standorte` : null,
               planerSchwelle !== null ? `${zahl(planerSchwelle)} gezählte Planer (${zahl(planerAb)}+)` : null,
             ].filter(Boolean).join(", ").replace(/, ([^,]+)$/, " oder $1")}.`}
@@ -332,7 +335,7 @@ export function UebersichtTab({ uebersicht, onStatusGespeichert, onAngebotStarte
                       {zahl(m.aktiveMa)} aktive MA · {zahl(m.standorte)} Standorte · {zahl(m.planer)} gezählte Planer · Tarif: {m.tarif}
                     </div>
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-                      {(m.gruende || []).map((g) => (
+                      {(Array.isArray(m.gruende) ? m.gruende : []).map((g) => (
                         <Pill key={g} size="sm" tone="warn">{g}</Pill>
                       ))}
                     </div>
@@ -480,8 +483,8 @@ function PreislisteTab({ preisliste, onAktualisiert, onInRechner, setFehler, set
     }
   };
 
-  const items = preisliste.items || [];
-  const versionen = preisliste.versionen || [];
+  const items = Array.isArray(preisliste?.items) ? preisliste.items : [];
+  const versionen = Array.isArray(preisliste?.versionen) ? preisliste.versionen : [];
 
   return (
     <div style={{ display: "grid", gap: 18 }}>
@@ -499,7 +502,7 @@ function PreislisteTab({ preisliste, onAktualisiert, onInRechner, setFehler, set
         </CardHead>
         <div style={{ padding: "18px var(--pad-x)", display: "grid", gap: 14 }}>
           <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.5 }}>
-            Basispreise stammen weiterhin aus der aktuellen Preisliste (Version {preisliste.preisversion}).
+            Basispreise stammen weiterhin aus der aktuellen Preisliste (Version {preisliste?.preisversion || AKTUELLE_PREISVERSION}).
             Hier pflegen Sie ausschließlich eigene, vereinbarte Großkundenpositionen und Staffeln.
           </div>
           <div style={gridForm}>
@@ -944,10 +947,10 @@ function AngeboteTab({
     }
   };
 
-  const alleMandanten = uebersicht.alleMandanten || [];
-  const angebotItems = angebote.items || [];
-  const uebergaenge = angebote.uebergaenge || {};
-  const aktivePreisliste = (preisliste.items || []).filter((x) => x.aktiv !== false);
+  const alleMandanten = Array.isArray(uebersicht?.alleMandanten) ? uebersicht.alleMandanten : [];
+  const angebotItems = Array.isArray(angebote?.items) ? angebote.items : [];
+  const uebergaenge = angebote?.uebergaenge && typeof angebote.uebergaenge === "object" ? angebote.uebergaenge : {};
+  const aktivePreisliste = (Array.isArray(preisliste?.items) ? preisliste.items : []).filter((x) => x && x.aktiv !== false);
 
   return (
     <div style={{ display: "grid", gap: 18 }}>
@@ -1384,7 +1387,7 @@ function AngeboteTab({
         ) : (
           angebotItems.map((a) => {
             const meta = ANGEBOT_STATUS_META[a.status] || ANGEBOT_STATUS_META.entwurf;
-            const ziele = uebergaenge[a.status] || [];
+            const ziele = Array.isArray(uebergaenge[a.status]) ? uebergaenge[a.status] : [];
             return (
               <div key={a.id} style={{ ...zeileStyle, display: "grid", gap: 10 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
@@ -1536,7 +1539,7 @@ function WiedervorlagenTab({
     }
   };
 
-  const alle = wiedervorlagen.items || [];
+  const alle = Array.isArray(wiedervorlagen?.items) ? wiedervorlagen.items : [];
   const gefiltert = alle.filter((w) => {
     if (filter === "offen") return !w.erledigt;
     if (filter === "ueberfaellig") return w.ueberfaellig;
@@ -1544,8 +1547,8 @@ function WiedervorlagenTab({
     return true;
   });
 
-  const mandanten = uebersicht.alleMandanten || [];
-  const angebotItems = angebote.items || [];
+  const mandanten = Array.isArray(uebersicht?.alleMandanten) ? uebersicht.alleMandanten : [];
+  const angebotItems = Array.isArray(angebote?.items) ? angebote.items : [];
 
   return (
     <div style={{ display: "grid", gap: 18 }}>

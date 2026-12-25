@@ -134,6 +134,10 @@ export function AusfallVorschlag({ rolle, ergebnis }) {
       <p>{AUSFALL_TEXTE.hinweis}</p>
       {stapel ? <p>{AUSFALL_TEXTE.stapelHinweis}</p> : null}
       {e.zusammenfassung && e.zusammenfassung.verfuegbar === false && typeof e.zusammenfassung.text === "string" ? <p>{e.zusammenfassung.text}</p> : null}
+      {e.zusammenfassung && e.zusammenfassung.verfuegbar === true && typeof e.zusammenfassung.text === "string" && e.zusammenfassung.text.trim()
+        && e.zusammenfassung.kennzeichnung && e.zusammenfassung.kennzeichnung.kiGestuetzt === true
+        && e.zusammenfassung.kennzeichnung.entwurf === true && e.zusammenfassung.kennzeichnung.veroeffentlicht === false
+        ? <section aria-label="Sprachvorschlag (Entwurf, nicht veröffentlicht)"><p><strong>Sprachvorschlag (Entwurf, nicht veröffentlicht):</strong> {e.zusammenfassung.text}</p></section> : null}
     </div>);
 }
 

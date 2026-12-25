@@ -159,6 +159,16 @@ export const ARBZG_UNTERGRENZE = Object.freeze({
   pauseAb9hMin: 45,
 });
 
+/** Amtliche Paragrafen-Quellen zu den bundesgesetzlichen Schranken in ARBZG_UNTERGRENZE. */
+export const ARBZG_UNTERGRENZE_QUELLEN = tiefFrieren({
+  ruhezeitMinStunden: { wert: ARBZG_UNTERGRENZE.ruhezeitMinStunden, einheit: "stunden", fundstelle: "ArbZG § 5 Abs. 1", quellenUrl: "https://www.gesetze-im-internet.de/arbzg/__5.html" },
+  maxTagesstundenOhneAusgleich: { wert: ARBZG_UNTERGRENZE.maxTagesstundenOhneAusgleich, einheit: "stunden", fundstelle: "ArbZG § 3 Satz 1", quellenUrl: "https://www.gesetze-im-internet.de/arbzg/__3.html" },
+  maxTagesstundenMitAusgleich: { wert: ARBZG_UNTERGRENZE.maxTagesstundenMitAusgleich, einheit: "stunden", fundstelle: "ArbZG § 3 Satz 2", quellenUrl: "https://www.gesetze-im-internet.de/arbzg/__3.html" },
+  ausgleichWochenMax: { wert: ARBZG_UNTERGRENZE.ausgleichWochenMax, einheit: "wochen", fundstelle: "ArbZG § 3 Satz 2", quellenUrl: "https://www.gesetze-im-internet.de/arbzg/__3.html" },
+  pauseAb6hMin: { wert: ARBZG_UNTERGRENZE.pauseAb6hMin, einheit: "minuten", fundstelle: "ArbZG § 4 Satz 1", quellenUrl: "https://www.gesetze-im-internet.de/arbzg/__4.html" },
+  pauseAb9hMin: { wert: ARBZG_UNTERGRENZE.pauseAb9hMin, einheit: "minuten", fundstelle: "ArbZG § 4 Satz 1", quellenUrl: "https://www.gesetze-im-internet.de/arbzg/__4.html" },
+});
+
 /** Kanonische Serialisierung (Schlüssel sortiert) für deterministische SHA-256-Hashes. */
 function kanonisch(x) {
   if (x === undefined) return "null";

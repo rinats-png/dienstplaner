@@ -53,7 +53,17 @@ export function Erklaerung({ ergebnis }) {
           {text(b.soll) && <p style={{ margin: "2px 0" }}>{ERKLAERER_TEXTE.soll}: {b.soll}</p>}
           <p style={{ margin: "2px 0" }}>{ERKLAERER_TEXTE.schritt}: {text(b.naechsterSchritt)}</p>
         </div>))}
-      {ergebnis.zusammenfassung && <p style={{ margin: "6px 0 0" }}>{text(ergebnis.zusammenfassung.text)}</p>}
+      {ergebnis.zusammenfassung && ergebnis.zusammenfassung.verfuegbar === false && <p style={{ margin: "6px 0 0" }}>{text(ergebnis.zusammenfassung.text)}</p>}
+      {ergebnis.zusammenfassung && ergebnis.zusammenfassung.verfuegbar === true
+        && text(ergebnis.zusammenfassung.text).trim()
+        && ergebnis.zusammenfassung.kennzeichnung
+        && ergebnis.zusammenfassung.kennzeichnung.kiGestuetzt === true
+        && ergebnis.zusammenfassung.kennzeichnung.entwurf === true
+        && ergebnis.zusammenfassung.kennzeichnung.veroeffentlicht === false && (
+        <section aria-label="KI-Entwurf (nicht veröffentlicht)" style={{ margin: "6px 0 0" }}>
+          <p style={{ margin: "2px 0" }}><strong>KI-Entwurf (nicht veröffentlicht):</strong> {text(ergebnis.zusammenfassung.text)}</p>
+          {text(ergebnis.zusammenfassung.hinweis) && <p style={{ margin: "2px 0" }}>{text(ergebnis.zusammenfassung.hinweis)}</p>}
+        </section>)}
     </div>);
 }
 

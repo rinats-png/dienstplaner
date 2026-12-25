@@ -9,10 +9,10 @@
    `qaTestausgang` (FB6-15) geht nur an nicht-Demo-Betreibersitzungen bei aktivem CENTRIC_QA_MODUS=1.
    Die Merker steuern nur die Anzeige; die Rechte prüft jeder Weg selbst.
    ========================================================================== */
-const an = { vorgabenProbelauf: false, leitstandHinweise: false, einsatzAuswertung: false, einsatzNachweis: false, altplanVorschau: false, importAktiv: false, planmusterImport: false, planhistorieArchiv: false, loeschlaufKategorien: false, klaerungsbericht: false, qaTestausgang: false, einladungStapel: false, vertragsunterlagen: false, selbstbuchung: false, ausfallketteMaster: false };
+const an = { vorgabenProbelauf: false, leitstandHinweise: false, einsatzAuswertung: false, einsatzNachweis: false, altplanVorschau: false, importAktiv: false, planmusterImport: false, planhistorieArchiv: false, loeschlaufKategorien: false, klaerungsbericht: false, qaTestausgang: false, einladungStapel: false, vertragsunterlagen: false, selbstbuchung: false, ausfallketteMaster: false, kiNotschalterAktiv: false };
 /** Nur aus src/speicher.js (Antwort des Servers) und aus Prüfungen. @param {any} antwort */
 export function auswertungSchalterSetzen(antwort) {
   for (const k of Object.keys(an)) an[k] = !!antwort && antwort[k] === true;
 }
-/** @param {"vorgabenProbelauf"|"leitstandHinweise"|"einsatzAuswertung"|"einsatzNachweis"|"altplanVorschau"|"importAktiv"|"planmusterImport"|"planhistorieArchiv"|"loeschlaufKategorien"|"klaerungsbericht"|"qaTestausgang"|"einladungStapel"|"vertragsunterlagen"|"selbstbuchung"|"ausfallketteMaster"} name */
+/** @param {"vorgabenProbelauf"|"leitstandHinweise"|"einsatzAuswertung"|"einsatzNachweis"|"altplanVorschau"|"importAktiv"|"planmusterImport"|"planhistorieArchiv"|"loeschlaufKategorien"|"klaerungsbericht"|"qaTestausgang"|"einladungStapel"|"vertragsunterlagen"|"selbstbuchung"|"ausfallketteMaster"|"kiNotschalterAktiv"} name */
 export const auswertungAn = (name) => an[name] === true;

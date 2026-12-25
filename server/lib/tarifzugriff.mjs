@@ -302,9 +302,26 @@ function istIntelligenceFunktion(nr, e) {
   return !!(e && e.intelligence === true) || nr === "R15" || nr === "R16" || nr === "intelligence" || nr === "ki";
 }
 
+/** Gemeinsam genutzte Branchenmodule gemäß BRANCHENMODULE / PAKET_MERKMALE (Parität zu preise.mjs PAKET_MODUL_FUNKTIONEN). */
+const SHARED_MODUL_PAKETE = Object.freeze({
+  M1: Object.freeze(["sicherheit", "werk_objektschutz"]),
+  M2: Object.freeze(["sicherheit", "werk_objektschutz"]),
+  M3: Object.freeze(["sicherheit", "werk_objektschutz"]),
+  M5: Object.freeze(["pflege", "klinik", "ambulante_pflege"]),
+  M6: Object.freeze(["klinik", "komplexe_wechselschicht"]),
+  M7: Object.freeze(["klinik", "ambulante_pflege"]),
+  M9: Object.freeze(["klinik", "komplexe_wechselschicht"]),
+  M10: Object.freeze(["industrie", "logistik"]),
+  M11: Object.freeze(["industrie", "logistik"]),
+  M12: Object.freeze(["industrie", "logistik", "komplexe_wechselschicht"]),
+});
+
 function benoetigtePaketeFuer(nr, e) {
   const set = new Set();
   if (e && e.paket) set.add(e.paket);
+  if (e && Object.hasOwn(SHARED_MODUL_PAKETE, e.nr)) {
+    for (const pid of SHARED_MODUL_PAKETE[e.nr]) set.add(pid);
+  }
   for (const cand of [nr, ...(e ? [e.nr, ...e.aliase] : [])]) {
     const liste = PAKET_NACH_FUNKTION.get(cand);
     if (liste) for (const pid of liste) set.add(pid);

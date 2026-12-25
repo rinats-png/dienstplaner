@@ -40,6 +40,7 @@ export const VERBESSERN_TEXTE = Object.freeze({
   oeffnen: "Verbessern anzeigen",
   schliessen: "Verbessern ausblenden",
   erstellen: "Plan begutachten",
+  rechenpoolHinweis: "Die Berechnung läuft im Hintergrund im Rechenpool und lässt sich jederzeit abbrechen.",
   berechnungAbbrechen: "Berechnung abbrechen",
   keiner: "Der Planer hat in diesem Monat keine Verbesserung gefunden.",
   liste: "Vorgeschlagene Änderungen",
@@ -229,10 +230,12 @@ export function PlanerVerbessernAnsicht({ ym, offen = false, onOffen = () => {},
       <div className="nurLeser" role="status" aria-live="polite" aria-atomic="true" data-testid="planer-verbessern-ansage">{ansage.replace(/\s+/g, " ").trim()}</div>
       <p>{T.hinweis}</p>
       <Btn size="sm" kind="quiet" aria-expanded={offen} aria-controls="planer-verbessern-inhalt" onClick={onOffen}>{offen ? T.schliessen : T.oeffnen}</Btn>
+      {!offen && erstellenGrund && <p data-testid="planer-verbessern-einstieg-hinweis">{erstellenGrund}</p>}
       {offen && <div id="planer-verbessern-inhalt">
         <section aria-label={T.erstellen}>
           <Btn kind="primary" disabled={!!erstellenGrund || beschaeftigt} onClick={onErstellen}>{beschaeftigt ? T.laeuft : T.erstellen}</Btn>
           {erstellenGrund && <p>{erstellenGrund}</p>}
+          {!erstellenGrund && !lauf && <p data-testid="planer-verbessern-rechenpool">{T.rechenpoolHinweis}</p>}
           {lauf && <p role="status" data-testid="planer-verbessern-lauf">{lauf}{" "}<Btn size="sm" kind="quiet" onClick={onBerechnungAbbrechen}>{T.berechnungAbbrechen}</Btn></p>}
         </section>
 

@@ -37,7 +37,7 @@ import { modulVon } from "./branchenmodule.mjs";
  * docs/REGELWERK-REGISTRY.md, Abschnitt 3, dazu `modul`.
  * @typedef {{
  *   id: string, modul: string, bezeichnung: string, typ: string, ebene: "bund"|"land"|"tarif"|"betrieb",
- *   quelle?: string|null, fundstelle?: string|null, gueltigAb: string|null, gueltigBis: string|null,
+ *   quelle?: string|null, fundstelle?: string|null, quellenURL?: string|null, gueltigAb: string|null, gueltigBis: string|null,
  *   pruefstatus: string, geprueftAm: string|null, regelstand: string|null, art: string|null, folge: string|null,
  *   scope: { branche: string[]|string|null, bundesland: any, beschaeftigungsmodell: any },
  *   hoechsteStufe: "hinweis"|"achtung"|"recht"|null, parameter?: any, pruefhinweis: string, laufzeit?: any,
@@ -106,7 +106,7 @@ export const REGELN_BRANCHEN = Object.freeze([
   /* Klinik — geteilterdienst (Matrix T1 a, T2 b). Branchen, in denen geteilte Dienste üblich sind. */
   branchenregel({ id: "GETEILT-RUHE-01", modul: "geteilterdienst", typ: "grenzregel",
     bezeichnung: "Ruhezeit ab Ende des zweiten Abschnitts eines geteilten Dienstes", ebene: "bund",
-    quelle: "ArbZG", fundstelle: "§ 5 Abs. 1",
+    quelle: "ArbZG", fundstelle: "§ 5 Abs. 1", quellenURL: "https://www.gesetze-im-internet.de/arbzg/__5.html",
     scope: { branche: ["klinik", "pflege", "rettung", "gastronomie", "handel", "reinigung", "sonstiges"] },
     parameter: { groesse: "Ruhezeit in Stunden", mindestens: 11 },
     pruefhinweis: "Elf Stunden Ruhe nach Ende der täglichen Arbeitszeit (§ 5 Abs. 1 ArbZG); dass die Lücke zwischen den Abschnitten keine Ruhezeit ist, an der Primärquelle und Rechtsprechung prüfen. Abweichungen nach Tarif (§ 7 ArbZG) kennt die Regel nicht." }),

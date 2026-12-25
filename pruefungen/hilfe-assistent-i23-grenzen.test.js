@@ -142,6 +142,7 @@ describe("S10 Quelltext des Ordners", () => {
       "../gateway/schalter.mjs",
       "../gateway/schluessel.mjs",
       "../gateway/zaehlerspeicher.mjs",
+      "../gateway/router.mjs",
       "../transport/gemini-status.mjs",
       "../transport/gemini-server.mjs",
       "../transport/gemini-dispatcher.mjs",

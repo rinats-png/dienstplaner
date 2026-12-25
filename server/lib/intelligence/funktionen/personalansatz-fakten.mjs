@@ -232,6 +232,9 @@ export const personalansatzGegenrechnung = (eingabe) => {
  *   imTarif?: boolean,
  * }} o
  */
+const PERSONALANSATZ_GEMINI_TEXT_MAX = 4000;
+const fremdeSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+
 export async function personalansatzMitDispatcher(o) {
   if (!istObj(o) || (o.funktion !== "F10" && o.funktion !== "F14") || !istObj(o.zeitraum)
     || !istIsoDatum(o.zeitraum.von) || !istIsoDatum(o.zeitraum.bis) || o.zeitraum.bis < o.zeitraum.von
@@ -247,7 +250,7 @@ export async function personalansatzMitDispatcher(o) {
   )));
   if (!basis || basis.ok !== true) return { ...basis, zusammenfassung: null };
   const d = o.dispatcher;
-  if (o.imTarif !== true || !d || typeof d.status !== "function" || typeof d.ausfuehren !== "function") {
+  if (o.imTarif !== true || (o.sitzung && fremdeSitzung(o.sitzung)) || !d || typeof d.status !== "function" || typeof d.ausfuehren !== "function") {
     return { ...basis, zusammenfassung: null };
   }
   try {
@@ -268,7 +271,7 @@ export async function personalansatzMitDispatcher(o) {
     const e = r.ergebnis;
     const text = e.status === "fertig" && istObj(e.ergebnis) && typeof e.ergebnis.text === "string" ? e.ergebnis.text.trim() : "";
     const k = e.kennzeichnung;
-    if (!text || !istObj(k) || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) {
+    if (!text || [...text].length > PERSONALANSATZ_GEMINI_TEXT_MAX || !istObj(k) || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) {
       return { ...basis, zusammenfassung: null };
     }
     if (personalansatzGegenrechnung({ ausgabe: { text }, paket: { funktion: o.funktion, zeitraum: o.zeitraum, fakten } }).ok !== true) {

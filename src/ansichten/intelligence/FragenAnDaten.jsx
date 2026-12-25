@@ -98,6 +98,15 @@ export function FragenAntwort({ rolle, ergebnis }) {
         </div>)}
       {e.antwort && e.antwort.gekuerzt === true ? <p>{FRAGEN_TEXTE.gekuerzt}</p> : null}
       {text(e.hinweis) ? <p>{text(e.hinweis)}</p> : null}
+      {e.modell && typeof e.modell === "object" && e.modell.status === "fertig" && text(e.modell.text).trim()
+        && e.modell.kennzeichnung && typeof e.modell.kennzeichnung === "object"
+        && e.modell.kennzeichnung.kiGestuetzt === true && e.modell.kennzeichnung.entwurf === true
+        && e.modell.kennzeichnung.veroeffentlicht !== true
+        ? (
+          <section aria-label="Sprachvorschlag (Entwurf, nicht veröffentlicht)">
+            <p><strong>Sprachvorschlag (Entwurf, nicht veröffentlicht):</strong> {text(e.modell.text)}</p>
+            {e.herkunft && e.herkunft.modellText && text(e.herkunft.modellText.text) ? <p role="note">{text(e.herkunft.modellText.text)}</p> : null}
+          </section>) : null}
       {herkunft ? <p role="note">{herkunft}</p> : null}
     </div>);
 }

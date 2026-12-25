@@ -204,7 +204,7 @@ async function zusammenfassungHolen(gateway, b, vorher, zr) {
     const r = await mitVergleichImLauf(vorher, () => gateway.ausfuehren({ ...b.sitzung, betrieb: b.idx }, { funktion: "F15", eingabe: { zeitraum: zr } }));
     const t = r && r.status === "fertig" && r.ergebnis && typeof r.ergebnis.text === "string" ? r.ergebnis.text.trim() : "";
     const k = r && r.kennzeichnung;
-    if (t && k && k.kiGestuetzt === true && k.entwurf === true)
+    if (t && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false)
       return { verfuegbar: true, text: t, kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
   } catch { /* nie der Text der Ausnahme */ }
   return rueckfall;

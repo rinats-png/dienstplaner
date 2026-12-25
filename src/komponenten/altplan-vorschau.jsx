@@ -135,6 +135,15 @@ function Ergebnis({ antwort, tabelle, mandant }) {
           <summary>{`Abwesenheit, Art nicht übernommen (${v.abwesenheit.anzahl})`}</summary>
           <ul>{g.abwesend.map((z) => <li key={z.nr}>{[`Zeile ${z.zeile}${z.spalte ? `, Spalte ${z.spalte}` : ""}`, z.person, z.datum].filter(Boolean).join(" · ")}</li>)}</ul>
         </details>)}
+      {v.zusammenfassung && v.zusammenfassung.verfuegbar === true
+        && typeof v.zusammenfassung.text === "string" && v.zusammenfassung.text.trim()
+        && v.zusammenfassung.kennzeichnung && v.zusammenfassung.kennzeichnung.kiGestuetzt === true
+        && v.zusammenfassung.kennzeichnung.entwurf === true
+        && v.zusammenfassung.kennzeichnung.veroeffentlicht === false && (
+        <section className="hinweisfeld" aria-label="KI-Entwurf (nicht veröffentlicht)">
+          <strong>KI-Entwurf (nicht veröffentlicht):</strong> {v.zusammenfassung.text}
+        </section>
+      )}
     </div>);
 }
 

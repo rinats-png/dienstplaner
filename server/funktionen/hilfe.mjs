@@ -7,7 +7,7 @@ import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rech
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { hilfeModus, kiNotschalterGreift } from "../lib/schalter.mjs";
-import { hilfeGateway, erzeugeProduktivenGeminiDispatcher } from "../lib/intelligence/hilfe/gateway.mjs";
+import { hilfeGateway, erzeugeProduktivenGeminiDispatcher, laufenderKiDispatcher } from "../lib/intelligence/hilfe/gateway.mjs";
 import { hilfeBeantworten, HILFE_ART } from "../lib/intelligence/hilfe/assistent.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { mitTarifHinweis, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
@@ -114,6 +114,7 @@ export default async (req) => {
  * @param {any} [optionen]
  */
 export function kiDispatcherHolen(optionen) {
+  if (optionen === undefined) return laufenderKiDispatcher();
   return erzeugeProduktivenGeminiDispatcher(optionen);
 }
 

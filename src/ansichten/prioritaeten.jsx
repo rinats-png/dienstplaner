@@ -19,7 +19,7 @@ import { FragenKarte } from "./intelligence/FragenAnDaten.jsx";
 import { DienstKarte } from "./dienstkarte.jsx";
 import { personTag, besetzung, offeneErfassung, useSchutzkonflikte, nachweisLage, tagesaufgaben, einrichtungsstand, belastbarkeit } from "../lib/fachlogik.js";
 import { darf, nurPruefzugang } from "../lib/berechtigung.js";
-import { ppugvZeilen } from "../lib/planhilfen.js";
+import { ppugvZeilen, ppugvBrancheAktiv } from "../lib/planhilfen.js";
 import { StartGruss, StartAktionen, StartBento, StartBereich, bereichsAuswahl, bereichAusWahl, schnellwege } from "../komponenten/startkacheln.jsx";
 import { PlanungsreifeKarte } from "./automatisierung/PlanungsreifeKarte.jsx";
 import { CrystalKarte } from "../crystal15/CrystalFormen.jsx";
@@ -165,7 +165,7 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
       {(() => {
         const es = einrichtungsstand(m);
         const zeigEinr = !es.fertig && darf(sitz, "org.edit");
-        const ugEinh = darf(sitz, "plan.view.unit")
+        const ugEinh = ppugvBrancheAktiv(m.branche) && darf(sitz, "plan.view.unit")
           ? (m.einheiten || []).filter((e) => !e.pool && e.ppugvBereich) : [];
         if (!zeigEinr && !ugEinh.length) return null;
         const [y0, mo0] = d0.split("-").map(Number);

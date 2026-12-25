@@ -23,6 +23,7 @@ import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { fDatum } from "../lib/datum.js";
 import { vertretungText } from "../lib/rollen.js";
+import { auswertungAn } from "../lib/auswertung-schalter.js";
 import { kiSteuerungLesen, kiSteuerungUnlesbar } from "../../server/lib/ki-steuerung.mjs";
 import { transparenz, TRANSPARENZ_ROLLEN } from "../../server/lib/intelligence/transparenz.mjs";
 
@@ -42,6 +43,12 @@ export const KI_STEUERUNG_TEXTE = Object.freeze({
   pause: "Pause der Intelligence-Funktionen",
   pauseAktiv: "pausiert",
   pauseAus: "keine Pause",
+  notschalter: "Notschalter (Betreiber)",
+  notschalterAus: "aus",
+  notschalterAktiv: "aktiv",
+  notschalterAktivPill: "Notschalter aktiv",
+  notschalterAusHinweis: "Der Betreiber-Notschalter ist nicht ausgelöst. Die Freigabe richtet sich nach den Einstellungen unten.",
+  notschalterAktivHinweis: "Der Betreiber-Notschalter ist aktiv. Alle Intelligence-Funktionen dieses Betriebs sind vorübergehend gesperrt; die normale Dienstplanung läuft weiter.",
   pauseSetzen: "Pause setzen",
   pauseAufheben: "Pause aufheben",
   pauseHinweisBetriebsrat: "Der Betriebsrat kann alle Intelligence-Funktionen dieses Betriebs sofort pausieren. Die normale Dienstplanung läuft weiter. Wieder freigeben kann nur die Leitung.",
@@ -85,10 +92,10 @@ const wer = (s, m = null) => {
 const ZIEL = { minWidth: 24, minHeight: 24, maxWidth: "100%", whiteSpace: "normal", textAlign: "center", paddingTop: 8, paddingBottom: 8 };
 
 /**
- * @param {{ sitz: any, akt: any, prozess?: string }} p
+ * @param {{ sitz: any, akt: any, prozess?: string, notschalterAktiv?: boolean }} p
  * `akt.setzeKiSteuerung(absicht)` und `akt.setzeKiPause(aktiv)` kommen aus src/lib/ki-steuerung-aktionen.js.
  */
-export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS }) {
+export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS, notschalterAktiv = auswertungAn("kiNotschalterAktiv") }) {
   const rolle = sitz && sitz.person && sitz.person.rolle ? sitz.person.rolle : sitz && sitz.rolle;
   if (!TRANSPARENZ_ROLLEN.includes(rolle)) return null;
   const T = KI_STEUERUNG_TEXTE;
@@ -113,10 +120,20 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS }) {
      sonst endete er immer mit 403. Entschieden wird weiter am Server. */
   const kiRoh = m.einstellungen && typeof m.einstellungen === "object" ? m.einstellungen.kiSteuerung : null;
   const brPauseWirkt = !!kiRoh && typeof kiRoh === "object" && kiRoh.brPauseWirkt === true;
+  const notschalter = notschalterAktiv === true;
+  const gestoppt = pausiert || notschalter;
   return (<Card style={{ marginBottom: 20 }}>
-      <CardHead right={<Pill tone={t.betrieb.an && !pausiert ? "ok" : "warn"}>
-        {pausiert ? T.pauseAktiv : t.betrieb.an ? T.an : T.aus}</Pill>}>{T.titel}</CardHead>
+      <CardHead right={<Pill tone={t.betrieb.an && !gestoppt ? "ok" : "warn"}>
+        {notschalter ? T.notschalterAktivPill : pausiert ? T.pauseAktiv : t.betrieb.an ? T.an : T.aus}</Pill>}>{T.titel}</CardHead>
       <div style={{ padding: "20px var(--pad-x, 20px)", fontSize: 13.5, color: C.dim, lineHeight: 1.55, maxWidth: 760, overflowWrap: "anywhere" }}>
+        <section aria-label={T.notschalter} className="ki-notschalter-section">
+          <div className="ki-notschalter-row">
+            <strong className="ki-notschalter-label">{T.notschalter}: {notschalter ? T.notschalterAktiv : T.notschalterAus}</strong>
+            <Pill size="sm" tone={notschalter ? "warn" : "neutral"}>{notschalter ? T.notschalterAktiv : T.notschalterAus}</Pill>
+          </div>
+          <div role="status" aria-live="polite">{notschalter ? T.notschalterAktivHinweis : T.notschalterAusHinweis}</div>
+        </section>
+
         <section aria-label={T.haupt} style={{ marginBottom: 18 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
             <strong style={{ color: C.text }}>{T.haupt}: {t.betrieb.an ? T.an : T.aus}</strong>

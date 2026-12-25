@@ -97,7 +97,7 @@
       "sicherWerte": [
         "an"
       ],
-      "quelle": "server/lib/schalter.mjs (F12 C, W193, Betreiberentscheidung 19.12.2026 § 6.6: Klärungsfrist für Korrekturanträge in eigener Sache, docs/acc45/F12-KLAERUNGSFRIST.md; Vorgabe an, nur aus schaltet ab)"
+      "quelle": "server/lib/schalter.mjs (F12 C, W193, Betreiberentscheidung 19.12.2026 § 6.6: Klärungsfrist für Korrekturanträge in eigener Sache, docs/acc45/F12-KLAERUNGSFRIST.md; Vorgabe an; Laufzeitprüfung !== \"aus\" ohne Trim/Lowercase, d. h. unbelegt, leer, \"an\", \"true\", \"false\" und \"AUS\" bleiben aktiv, nur exaktes \"aus\" schaltet ab)"
     },
     "CENTRIC_BR_GELTUNG_SERVER": {
       "klasse": "schalter-aus",
@@ -179,7 +179,7 @@
       "sicherWerte": [
         "an"
       ],
-      "quelle": "server/lib/schalter.mjs (IMP-6-Planwirkung, #429, Betreiberentscheidung 19.12.2026 § 7.3: Vorgabe an, nur aus schaltet ab; wirkt erst mit gültigem CENTRIC_SCHICHTMODELL_WIRKUNG_AB ab 2027-01-01 und betriebsbezogener Freigabe in CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE, fail-closed)"
+      "quelle": "server/lib/schalter.mjs (IMP-6-Planwirkung, #429, Betreiberentscheidung 19.12.2026 § 7.3: Vorgabe an; Laufzeitprüfung !== \"aus\" ohne Trim/Lowercase, d. h. unbelegt, leer, \"an\", \"true\", \"false\" und \"AUS\" bleiben aktiv, nur exaktes \"aus\" schaltet ab; wirkt erst mit gültigem CENTRIC_SCHICHTMODELL_WIRKUNG_AB ab 2027-01-01 und betriebsbezogener Freigabe in CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE, fail-closed)"
     },
     "CENTRIC_LOHNARTEN_EDITOR": {
       "klasse": "schalter-aus",
@@ -312,7 +312,7 @@
       "sicherWerte": [
         "an"
       ],
-      "quelle": "server/lib/schalter.mjs (W80 F6 [S], Entscheidung 04.12.2026 15:00 F6, Betreiberentscheidung 19.12.2026 § 7.4: Umstellung der Kalender-Altfeeds ohne Herkunft; GET /kalender/umstellung und Warnhinweis aktiv, Vorgabe an, nur aus schaltet ab; Sperre der Altfeeds erst ab dem Stichtag je Betrieb in CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE, frühestens 2026-12-25)"
+      "quelle": "server/lib/schalter.mjs (W80 F6 [S], Entscheidung 04.12.2026 15:00 F6, Betreiberentscheidung 19.12.2026 § 7.4: Umstellung der Kalender-Altfeeds ohne Herkunft; GET /kalender/umstellung und Warnhinweis aktiv, Vorgabe an; Laufzeitprüfung !== \"aus\" ohne Trim/Lowercase, d. h. unbelegt, leer, \"an\", \"true\", \"false\" und \"AUS\" bleiben aktiv, nur exaktes \"aus\" schaltet ab; Sperre der Altfeeds erst ab dem Stichtag je Betrieb in CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE, frühestens 2026-12-25)"
     },
     "CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE": {
       "klasse": "schalter-aus",
@@ -443,7 +443,10 @@
     "CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT": {
       "klasse": "sicher-aktiv",
       "werteform": "genau 1 (getrimmt; sonst aus)",
-      "quelle": "SI-P4"
+      "quelle": "server/lib/betreiber-zweifaktor.mjs:111-113 (SI-P4; rollenPflicht prüft getrimmt === '1', Vorgabe effektiv AUS)",
+      "produktionsStand": "nicht-gesetzt",
+      "effektivOhneEnv": "aus",
+      "produktionsHinweis": "Gate-G3-Klasse sicher-aktiv erlaubt das Setzen in Release-Vorlagen, bedeutet aber NICHT aktiver Code-Default. server/lib/betreiber-zweifaktor.mjs:111-113 (rollenPflicht) prüft String(env.CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT || '').trim() === '1': bei nicht gesetzter Variable (BE-09 nicht_gesetzt) ist die Pflicht auch in NODE_ENV=production effektiv AUS. Freischaltvoraussetzung: Bereitschaftsprüfung werkzeug/zweifaktor-bereitschaft.mjs, Ersteinrichtungscodes für Konto-Leitungen/Planung (docs/acc45/E16-ZWEIFAKTOR-BEREITSCHAFT.md, docs/acc45/SI-P4-NACHWEIS.md), anschließend explizit CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT=1 setzen."
     },
     "CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT": {
       "klasse": "sicher-aktiv",
@@ -732,6 +735,18 @@
     "CENTRIC_ALTPLAN_UPLOAD_LOKAL": {
       "klasse": "schalter-aus",
       "quelle": "server/funktionen/altplan-upload.mjs (F7B/58 NEU-2: lokaler 0-EUR-Upload- und Vorschauweg ohne externen KI-Anbieter; nur genau true; Vorgabe aus; pruefart lokal_struktur, clamavAktiv false; ALTPLAN_UPLOAD_AN bleibt false)"
+    },
+    "CENTRIC_ALTPLAN_CLAMAV_HOST": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/intelligence/lokal-dokument/sidecar.mjs (FEHL-02-A: optionaler interner Hostname fuer ClamAV-Sidecar aus deploy/compose.dok-lokal.yml; nur interne Allowlist; ohne Daemon fail-closed Rueckfall auf lokal_struktur)"
+    },
+    "CENTRIC_ALTPLAN_CLAMAV_PORT": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/intelligence/lokal-dokument/sidecar.mjs (FEHL-02-A: optionaler TCP-Port fuer ClamAV-Sidecar INSTREAM, 1..65535, Vorgabe 3310)"
+    },
+    "CENTRIC_ALTPLAN_OCR_URL": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/intelligence/lokal-dokument/sidecar.mjs (FEHL-02-A: optionale interne HTTP-URL fuer OCR-Sidecar aus deploy/compose.dok-lokal.yml; nur interne Allowlist, ohne Redirects; ohne Daemon fail-closed Rueckfall auf lokal_struktur)"
     },
     "CENTRIC_AUSFALLKETTE_TAKT_MS": {
       "klasse": "konfiguration",

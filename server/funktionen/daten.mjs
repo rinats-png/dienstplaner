@@ -2853,6 +2853,9 @@ async function behandeln(req, context, ctx) {
         ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && altplanVorschauAn()
           && !!eigenerBestandG && !kiNotschalterGreift(s.bestand, eigenerBestandG.id)
           ? { altplanVorschau: true } : {}),
+        /* W26/18.02: reiner boolescher Status des Betreiber-Notschalters für die Transparenzansicht (Verwaltung → Intelligence), ohne Env-Namen. */
+        ...((s.rolle === "leitung" || s.rolle === "planer" || s.rolle === "betriebsrat") && s.demo !== true && !!eigenerBestandG
+          ? { kiNotschalterAktiv: kiNotschalterGreift(s.bestand, eigenerBestandG.id) } : {}),
         /* IMP-4/FB1-11: Serverstatus des Dateiimports (/api/import/*); die Rechte prüft /api/import selbst. */
         ...(s.nurSicherung !== true && importRolleErlaubt(s.rolle) && importAn()
           ? { importAktiv: true } : {}),

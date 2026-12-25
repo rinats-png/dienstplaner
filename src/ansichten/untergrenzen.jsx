@@ -7,7 +7,8 @@ import { NUM } from "../ui/thema.js";
 import { MON, fKurz, heute } from "../lib/datum.js";
 import { BEREICHE as PPUGV_BEREICHE, bereichVon as ppugvBereich } from "../ppugv.js";
 import { darf } from "../lib/berechtigung.js";
-import { ppugvZeilen } from "../lib/planhilfen.js";
+import { ppugvZeilen, ppugvBrancheAktiv } from "../lib/planhilfen.js";
+import { brancheVon } from "../../server/lib/branchen.mjs";
 import { Therapieminuten } from "./therapieminuten.jsx";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { UntergrenzenUebersicht } from "../komponenten/uebersichten.jsx";
@@ -15,6 +16,8 @@ import { UntergrenzenUebersicht } from "../komponenten/uebersichten.jsx";
 
 export function Untergrenzen({ sitz, akt, ym }) {
   const m = sitz.mandant;
+  const branche = brancheVon(m.branche);
+  const anwendbar = ppugvBrancheAktiv(m.branche);
   const darfPflegen = darf(sitz, "plan.edit.all");
   const einheiten = (m.einheiten || []).filter((e) => !e.pool);
   const [einheitId, setEinheitId] = useState((einheiten[0] || {}).id || "");
@@ -28,17 +31,25 @@ export function Untergrenzen({ sitz, akt, ym }) {
     return Array.from({ length: dim_(y, mo - 1) }, (_, i) => `${ym}-${pad(i + 1)}`);
   }, [ym]);
 
-  const zeilen = useMemo(() => ppugvZeilen(m, einheit, tage), [m, einheit, tage]);
-  const bereich = einheit && einheit.ppugvBereich ? ppugvBereich(einheit.ppugvBereich) : null;
+  const zeilen = useMemo(() => (anwendbar ? ppugvZeilen(m, einheit, tage) : []), [anwendbar, m, einheit, tage]);
+  const bereich = anwendbar && einheit && einheit.ppugvBereich ? ppugvBereich(einheit.ppugvBereich) : null;
+
+  const hatAltBereich = !anwendbar && einheiten.some((e) => e.ppugvBereich || e.pppBereich);
 
   return (
     <div className="plan-kompakt ug-kompakt">
       <H1 rubrik="Auswertung"
-        sub="Die Pflegepersonaluntergrenzen gelten je Schicht, nicht im Monatsmittel. Geprüft wird gegen die Ist-Belegung — ohne sie steht „nicht bewertbar“, nie „eingehalten“."
-        right={<Seg value={reiter} onChange={setReiter}
-          options={[{ id: "ppugv", label: "PpUGV" }, { id: "ppprl", label: "PPP-RL" }]} />}>
+        sub={anwendbar
+          ? "Die Pflegepersonaluntergrenzen gelten je Schicht, nicht im Monatsmittel. Geprüft wird gegen die Ist-Belegung — ohne sie steht „nicht bewertbar“, nie „eingehalten“."
+          : "Pflegepersonaluntergrenzen gelten ausschließlich für Pflege- und Klinikbetriebe und sind für diese Branche nicht anwendbar."}
+        right={anwendbar ? <Seg value={reiter} onChange={setReiter}
+          options={[{ id: "ppugv", label: "PpUGV" }, { id: "ppprl", label: "PPP-RL" }]} /> : undefined}>
         Untergrenzen · {MON[Number(ym.slice(5)) - 1]} {ym.slice(0, 4)}</H1>
 
+      {!anwendbar ? (
+        <Card><Leer titel="Für diese Branche nicht anwendbar"
+          text={`Gesetzliche Pflegepersonaluntergrenzen gelten ausschließlich für Pflege- und Klinikbetriebe — nicht für ${branche.name}. Für die allgemeine Besetzungs- und Arbeitszeitprüfung nutze die Ansicht „Prüfung“.${hatAltBereich ? " Hinweis: An mindestens einer Einheit ist noch ein alter Bereichswert hinterlegt — er wird außerhalb von Pflege und Klinik nicht angewendet." : ""}`} /></Card>
+      ) : (<>
       <Card style={{ marginBottom: 16 }}>
         <div style={{ padding: "20px var(--pad-x)", display: "grid",
           gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 16 }}>
@@ -111,5 +122,6 @@ export function Untergrenzen({ sitz, akt, ym }) {
           </Scrollbereich>
         </Card>
       </>))}
+      </>)}
     </div>);
 }

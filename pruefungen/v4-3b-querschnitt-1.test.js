@@ -322,7 +322,13 @@ const ohneTabFix3 = (datei, text) => (datei !== "src/App.jsx" ? text : TAB_FIX_3
   if (t.split(neu).length !== 2) throw new Error("TAB-FIX-3-Stelle in src/App.jsx nicht genau einmal");
   return t.replace(neu, () => alt);
 }, text));
-function rueckgerechnet(datei, tabelle = QUERSCHNITT_ZUORDNUNG, text = ohneCrystalSchale(datei, ohneP0aReifeNachtrag(datei, ohneCrystal15R8R1(datei, ohneCrystal15Marke(datei, ohneTablet(datei, ohneTabFix3(datei, ohneCr12LegacyCss(datei, ohneFcColormixRest(datei, ohneFb71011(datei, ohneFb704Inert(datei, ohneWCrystalB(datei, ohneWCrystalA(datei, ohneW4VisPolish(datei, ohneCrystalIconsLandscape(datei, lies(datei)))))))))))))))) {
+/* W26-W11 (25.12.2026): F17-Entwurf-Kennzeichnungsgatter in src/ansichten/hilfe-frage.jsx (kein Radius, keine Farbe, kein Inline-Stil). */
+const ohneW26W11HilfeFrage = (datei, text) => (datei !== "src/ansichten/hilfe-frage.jsx" ? text
+  : text.replace(
+    "m && m.status === \"fertig\" && m.text && m.kennzeichnung && m.kennzeichnung.kiGestuetzt === true && m.kennzeichnung.entwurf === true && m.kennzeichnung.veroeffentlicht !== true && (",
+    "m && m.status === \"fertig\" && m.text && (",
+  ));
+function rueckgerechnet(datei, tabelle = QUERSCHNITT_ZUORDNUNG, text = ohneW26W11HilfeFrage(datei, ohneCrystalSchale(datei, ohneP0aReifeNachtrag(datei, ohneCrystal15R8R1(datei, ohneCrystal15Marke(datei, ohneTablet(datei, ohneTabFix3(datei, ohneCr12LegacyCss(datei, ohneFcColormixRest(datei, ohneFb71011(datei, ohneFb704Inert(datei, ohneWCrystalB(datei, ohneWCrystalA(datei, ohneW4VisPolish(datei, ohneCrystalIconsLandscape(datei, lies(datei))))))))))))))))) {
   text = ohneW42SheetA11y(datei, ohneFb703Dialogfokus(datei, text));
   text = ohneTextabstand1213(datei, ohneLuecken1212(datei, ohneMeldung1213(datei, ohneKleinkram1213(datei, ohneTelefon1213(datei, ohneStempelhinweis(datei, ohneMeldungen1213(datei, ohneRueckmeldungen(datei, ohneIstZeiten1214(datei, ohneUngeprueftKennzeichnung(datei, text))))))))));
   const stellen = tabelle[datei] || [];

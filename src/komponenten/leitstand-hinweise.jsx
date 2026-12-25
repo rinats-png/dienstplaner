@@ -25,6 +25,15 @@ function Ergebnis({ e }) {
       {punkte.length ? <ul>{punkte.map((p) => <li key={p.id}>{p.satz}</li>)}</ul> : <p>Keine Hinweise.</p>}
       {e.abgeschnitten && <p>Es werden nur die ersten Hinweise gezeigt.</p>}
       {offen.length > 0 && <p>{`Nicht bewertet: ${offen.map((x) => NICHT_BEWERTET[x] || x).join(", ")}.`}</p>}
+      {e.zusammenfassung && e.zusammenfassung.verfuegbar === true
+        && typeof e.zusammenfassung.text === "string" && e.zusammenfassung.text.trim()
+        && e.zusammenfassung.kennzeichnung && e.zusammenfassung.kennzeichnung.kiGestuetzt === true
+        && e.zusammenfassung.kennzeichnung.entwurf === true
+        && e.zusammenfassung.kennzeichnung.veroeffentlicht === false && (
+        <section aria-label="KI-Entwurf (nicht veröffentlicht)">
+          <strong>KI-Entwurf (nicht veröffentlicht):</strong> {e.zusammenfassung.text}
+        </section>
+      )}
     </div>);
 }
 
@@ -48,7 +57,7 @@ function Karte({ api, start, leitung }) {
 
   return (
     <Card className="kachel-karte auswertung-karte" data-leitstand-hinweise>
-      <div className="kachel-karte-kopf"><strong>Hinweise auf Abruf</strong></div>
+      <div className="kachel-karte-kopf"><strong>Leitstand-Hinweise · Hinweise auf Abruf</strong></div>
       <div>Feste Regeln ohne KI auf dem gespeicherten Stand. Nur zum Lesen, ohne Namen.</div>
       <div className="zeilenkachel">
         <Btn disabled={laeuft} onClick={() => laden("fruehwarnungen")}>{HINWEIS_ARTEN.fruehwarnungen}</Btn>

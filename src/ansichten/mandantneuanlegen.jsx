@@ -45,7 +45,7 @@ export function MandantNeuAnlegen({ db, akt, onFertig }) {
         const neuerBetrieb = mandantAnlegen({ name: name.trim(), branche, anschrift, kontakt, zusatzRollen: extra });
         raumVorgang.current = { angaben, kennung: SP.vorgangKennung(), m: neuerBetrieb,
           inhalt: { version: 5, mandanten: [neuerBetrieb], session: null,
-            tarife: db.tarife, betreiber: db.betreiber || BETREIBER_LEER, stand: 1 } };
+            tarife: db?.tarife, betreiber: db?.betreiber || BETREIBER_LEER, stand: 1 } };
       }
       const m = angelegt ? angelegt.m : raumVorgang.current.m;
       /* Erst der Raum, dann die Zugänge. Andersherum gäbe es Codes, die
