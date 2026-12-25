@@ -75,6 +75,7 @@ import { laufzeitAm, kuendigungZum, LAUFZEIT_HINWEIS } from "../lib/vertragslauf
 import { vertragsendeFristen } from "../lib/vertragsfristen.mjs";
 import { preisankuendigungVorschau, unterauftragAnkuendigungen, UNTERAUFTRAG_ANKUENDIGUNGEN, UNTERAUFTRAG_HINWEIS } from "../lib/vertragsankuendigung.mjs";
 import { zahlungsTermine } from "../lib/zahlungsverzug.mjs";
+import { mandantVerzugLesen } from "./zahlungsstatus.mjs";
 import { ANNAHME_HINWEIS, freigegebeneUnterlagen, annehmen, kuendigen, kuendigungZuruecknehmen, offeneKuendigung, annahmeLesen, annahmeSchreiben } from "../lib/vertragsannahme.mjs";
 import { selbstbuchungFreigegeben, buchungRechnen, buchungsAngebot, historieAnhaengen, historieLesen, historieSchreiben } from "../lib/selbstbuchung.mjs";
 import { kundenOverrideLesen, preisCacheAusStoreLaden } from "../lib/preisverwaltung.mjs";
@@ -435,6 +436,25 @@ async function pilotNummernGlobalPruefen({ store, raum, mandanten, bereich, ks, 
 async function tarifZugriffListePruefen({ store, s, betrieb, pruefungen, stichtag = heuteBerlin(), pfad = null, art = "schreiben", k = "", wer = null, protokollFn = protokoll }) {
   return tarifZugriffListePruefenBasis({ store, s, betrieb, pruefungen, stichtag, pfad, art, k, wer, protokollFn });
 }
+async function zahlungsverzugSchreibsperre(store, s, mandantId, ks, wer, aktionName, antwortFn) {
+  if (!s || s.rolle === "betreiber" || s.demo === true || s.nurSicherung === true || !mandantId) return null;
+  const vz = await mandantVerzugLesen(store, String(mandantId), heuteBerlin());
+  if (!vz || !vz.leseUndExportNur) return null;
+  await protokoll("schreiben", ks, "abgewiesen", `Zahlungsverzug Tag ${vz.kulanzTage} (${aktionName}): Lese- und Exportzugriff`, wer);
+  return antwortFn({
+    fehler: "Zugang wegen Zahlungsverzugs auf Lese- und Exportzugriff eingeschränkt.",
+    code: "ZAHLUNGSVERZUG_NUR_LESEN",
+    leseUndExportNur: true,
+    tageSeitFaellig: vz.maxTageSeitFaellig,
+    kulanzTage: vz.kulanzTage,
+    ausloesendeRechnungen: vz.ausloesendeRechnungen.map((r) => ({
+      nummer: r.rechnungsNummer,
+      faelligAm: r.faelligAm,
+      tageSeitFaellig: r.tageSeitFaellig,
+    })),
+  }, 403);
+}
+
 async function tarifZugriffPruefen({ store, s, betrieb, funktionsNr, stichtag = heuteBerlin(), modus = "nutzen", pfad = null, art = "schreiben", k = "", wer = null, protokollFn = protokoll }) {
   return tarifZugriffListePruefen({ store, s, betrieb, pruefungen: [{ funktionsNr, modus }], stichtag, pfad, art, k, wer, protokollFn });
 }
@@ -2885,6 +2905,12 @@ async function behandeln(req, context, ctx) {
           const soll = roh ? sollFuerEigenePerson(roh, s.person ?? null, heuteBerlin(), { rolle: s.rolle }) : null;
           return { ...(f ? { schichtfolgeServer: f } : {}), ...(soll ? { sollServer: soll } : {}) };
         })(),
+        ...(s.rolle !== "betreiber" && s.demo !== true && s.nurSicherung !== true && eigenerBestandG && eigenerBestandG.id
+          ? await (async () => {
+            const vzG = await mandantVerzugLesen(store, String(eigenerBestandG.id), heuteBerlin());
+            return vzG && vzG.offeneUeberfaellige > 0 ? { zahlungsverzug: vzG } : {};
+          })()
+          : {}),
         geaendert: letzteSpeicherung(mit, s).zeit, durch: letzteSpeicherung(mit, s).durch });
     }
 
@@ -2956,6 +2982,11 @@ async function behandeln(req, context, ctx) {
 
       const bs = await bremse(teilweg ? "teile" : loeschweg ? "loeschlauf" : "schreiben", ks);
       if (!bs.frei) return zuVielAntwort(bs.wartet);
+      /* UB-04.2 (Nr. 63 / B-16): Ab Tag 14 nach Fälligkeit offener Real-Rechnungen gilt nur noch Lese- und Exportzugriff. */
+      if (!loeschweg && s.mandantId) {
+        const vzSperre = await zahlungsverzugSchreibsperre(store, s, s.mandantId, ks, wer, teilweg ? "bestand/teile" : "bestand", antwort);
+        if (vzSperre) return vzSperre;
+      }
       let { bestand, etag } = teilweg || loeschweg ? { bestand: null, etag: null } : rumpf;
       const { durch } = loeschweg ? {} : rumpf;
       /* Löschweg: Bericht der Vorschau, die die Leitung bestätigt hat (für Protokoll und Antwort). */
@@ -5252,6 +5283,8 @@ async function behandeln(req, context, ctx) {
         if (!mitW) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mW = eigenerMandant(mitW.bestand, s);
         if (!mW) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const vzSperreW = await zahlungsverzugSchreibsperre(store, s, mW.id, kW, wer, "wachbuch", antwort);
+        if (vzSperreW) return vzSperreW;
         const tarifW = await tarifZugriffPruefen({ store, s, betrieb: mW, funktionsNr: "M2", pfad: "/api/wachbuch", art: "schreiben", k: kW, wer });
         if (tarifW.blockiert) {
           await protokoll("schreiben", kW, "abgewiesen", `Tarifzugriff M2 (${tarifW.code || tarifW.status})`, wer);
@@ -5338,6 +5371,8 @@ async function behandeln(req, context, ctx) {
         if (!mitL) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mL = eigenerMandant(mitL.bestand, s);
         if (!mL) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const vzSperreL = await zahlungsverzugSchreibsperre(store, s, mL.id, kL, wer, "lohnarten", antwort);
+        if (vzSperreL) return vzSperreL;
         const tarifL = await tarifZugriffPruefen({ store, s, betrieb: mL, funktionsNr: "S6", pfad: "/api/lohnarten", art: "schreiben", k: kL, wer });
         if (tarifL.blockiert) {
           await protokoll("schreiben", kL, "abgewiesen", `Tarifzugriff S6 (${tarifL.code || tarifL.status})`, wer);
@@ -5381,6 +5416,8 @@ async function behandeln(req, context, ctx) {
         if (!mitZ) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mZ = eigenerMandant(mitZ.bestand, s);
         if (!mZ) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const vzSperreZ = await zahlungsverzugSchreibsperre(store, s, mZ.id, kZ, wer, "zuschlagsbasis", antwort);
+        if (vzSperreZ) return vzSperreZ;
         const tarifZ = await tarifZugriffPruefen({ store, s, betrieb: mZ, funktionsNr: "S6", pfad: "/api/zuschlagsbasis", art: "schreiben", k: kZ, wer });
         if (tarifZ.blockiert) {
           await protokoll("schreiben", kZ, "abgewiesen", `Tarifzugriff S6 (${tarifZ.code || tarifZ.status})`, wer);
@@ -5521,6 +5558,8 @@ async function behandeln(req, context, ctx) {
         if (!mitW) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mW = eigenerMandant(mitW.bestand, s);
         if (!mW) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const vzSperreW = await zahlungsverzugSchreibsperre(store, s, mW.id, kW, wer, "wachbuch", antwort);
+        if (vzSperreW) return vzSperreW;
         const treffer = (mW.personen || []).filter((x) => x && String(x.id) === personId);
         const p = treffer.length === 1 ? treffer[0] : null;
         const nein = wiedereintrittFehler(mW, p, angaben, heuteBerlin(), monateMitAbschlussGeschichte(mW));
@@ -5856,6 +5895,8 @@ async function behandeln(req, context, ctx) {
         if (!mitZ) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mZ = eigenerMandant(mitZ.bestand, s);
         if (!mZ) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const vzSperreZ = await zahlungsverzugSchreibsperre(store, s, mZ.id, kZ, wer, "zuschlagsbasis", antwort);
+        if (vzSperreZ) return vzSperreZ;
         const personZ = (mZ.personen || []).find((x) => String(x.id) === String(s.person));
         if (!personZ) return antwort({ fehler: "Person nicht gefunden." }, 404);
 
@@ -6442,7 +6483,8 @@ async function behandeln(req, context, ctx) {
         /* Nr. 67: Buchungen und offene Anfragen der Leitung (Sonderfall-Freigabe), ohne Personenkennung. */
         const hV = await historieLesen(store, raumV, mandantV);
         const buchungen = hV.ok ? hV.kette.map(({ nr, art, am, zu, ab, preisNeu }) => ({ nr, art, am, zu, ab, preisNeu })) : null;
-        return antwort({ buchungen, vertrag: eV.vertrag, folge: vertragFolge(eV.vertrag), abrechnung: abrechnungPruefen(eV.vertrag), erklaerungen, laufzeit, preisankuendigung, zahlung, fristen: vertragsendeFristen(eV.vertrag.vertragsendeAm, heuteV) });
+        const zahlungsverzugStatus = await mandantVerzugLesen(store, mandantV, heuteV);
+        return antwort({ buchungen, vertrag: eV.vertrag, folge: vertragFolge(eV.vertrag), abrechnung: abrechnungPruefen(eV.vertrag), erklaerungen, laufzeit, preisankuendigung, zahlung, zahlungsverzugStatus, fristen: vertragsendeFristen(eV.vertrag.vertragsendeAm, heuteV) });
       }
       const { aktion: aktionV, raum: raumV, mandantId: mandantV, zweifaktor: codeV, ...restV } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
       const ERLAUBT_JE_AKTION_V = Object.freeze({

@@ -73,7 +73,15 @@ export const SERVERFELDER = Object.freeze(["lfd", "erstellt", "datum", "faellig"
 const RECHNUNG_FELDER = new Set(["nummer", "art", "bezug", "datum", "faellig", "zeitraum", "monat", "mandantId", "mandant",
   "anschrift", "betreiber", "positionen", "netto", "rabattBetrag", "rabattText", "steuersatz", "steuer", "brutto",
   "standorte", "personen", "tarif"]);
-const BETREIBER_FELDER = new Set(["firma", "anschrift", "ustId", "iban", "steuersatz", "zahlungsziel"]);
+const BETREIBER_FELDER = new Set([
+  "firma", "anschrift", "ustId", "iban", "steuersatz", "zahlungsziel",
+  "rechtsform", "gruendungsstatus", "geschaeftsfuehrung", "registergericht", "registernummer",
+  "steuernummer", "wirtschaftsIdNr", "kleinunternehmer",
+  "bankname", "bic", "glaeubigerId",
+  "email", "telefon", "website", "meldewegSicherheit", "gerichtsstand",
+  "kulanzTage", "kuendigungsfristTage", "kuendigungsfristText", "waehrung",
+]);
+const GRUENDUNGSSTATUS = new Set(["offen", "in_vorbereitung", "gegruendet"]);
 const POSITION_FELDER = new Set(["text", "menge", "einzel", "betrag", "paketId", "frei"]);
 const NUMMER = /^[A-Za-z0-9][A-Za-z0-9-]{0,39}$/;
 const MONAT = /^(\d{4})-(\d{2})$/;
@@ -125,14 +133,26 @@ function betreiberFehler(b, feld) {
   if (!schlicht(b)) return fehler(RECHNUNG_CODE.FORM, "Die Betreiberangaben sind kein Objekt.", feld);
   const u = unbekannt(b, BETREIBER_FELDER);
   if (u !== undefined) return fehler(RECHNUNG_CODE.FORM, "Die Betreiberangaben enthalten ein unbekanntes Feld.", feld);
-  for (const k of ["firma", "ustId", "iban"])
+  for (const k of ["firma", "ustId", "iban", "rechtsform", "geschaeftsfuehrung", "registergericht", "registernummer",
+    "steuernummer", "wirtschaftsIdNr", "bankname", "bic", "glaeubigerId", "email", "telefon", "website",
+    "meldewegSicherheit", "gerichtsstand", "kuendigungsfristText"])
     if (b[k] !== undefined && !text(b[k], RECHNUNG_GRENZEN.text)) return fehler(RECHNUNG_CODE.FORM, "Eine Betreiberangabe ist kein gültiger Text.", `${feld}.${k}`);
   if (b.anschrift !== undefined && !text(b.anschrift, RECHNUNG_GRENZEN.anschrift))
     return fehler(RECHNUNG_CODE.FORM, "Eine Betreiberangabe ist kein gültiger Text.", `${feld}.anschrift`);
+  if (b.gruendungsstatus !== undefined && b.gruendungsstatus !== null && !GRUENDUNGSSTATUS.has(b.gruendungsstatus))
+    return fehler(RECHNUNG_CODE.FORM, "Der Gründungsstatus ist ungültig.", `${feld}.gruendungsstatus`);
+  if (b.kleinunternehmer !== undefined && b.kleinunternehmer !== null && typeof b.kleinunternehmer !== "boolean")
+    return fehler(RECHNUNG_CODE.FORM, "Die Kleinunternehmerregelung muss ein Wahrheitswert sein.", `${feld}.kleinunternehmer`);
+  if (b.waehrung !== undefined && b.waehrung !== null && !(typeof b.waehrung === "string" && /^[A-Z]{3}$/.test(b.waehrung)))
+    return fehler(RECHNUNG_CODE.FORM, "Die Währung muss ein 3-stelliger ISO-Code sein.", `${feld}.waehrung`);
   if (b.steuersatz !== undefined && b.steuersatz !== null && !(zahl(b.steuersatz) && b.steuersatz >= 0 && b.steuersatz <= 100))
     return fehler(RECHNUNG_CODE.FORM, "Der Steuersatz liegt außerhalb von 0 bis 100.", `${feld}.steuersatz`);
   if (b.zahlungsziel !== undefined && b.zahlungsziel !== null && !ganz(b.zahlungsziel, RECHNUNG_GRENZEN.zahlungsziel))
     return fehler(RECHNUNG_CODE.FORM, "Das Zahlungsziel liegt außerhalb von 0 bis 365 Tagen.", `${feld}.zahlungsziel`);
+  if (b.kulanzTage !== undefined && b.kulanzTage !== null && !ganz(b.kulanzTage, 365))
+    return fehler(RECHNUNG_CODE.FORM, "Die Kulanzzeit liegt außerhalb von 0 bis 365 Tagen.", `${feld}.kulanzTage`);
+  if (b.kuendigungsfristTage !== undefined && b.kuendigungsfristTage !== null && !ganz(b.kuendigungsfristTage, 3650))
+    return fehler(RECHNUNG_CODE.FORM, "Die Kündigungsfrist liegt außerhalb von 0 bis 3650 Tagen.", `${feld}.kuendigungsfristTage`);
   return null;
 }
 
