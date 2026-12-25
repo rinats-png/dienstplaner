@@ -21,15 +21,24 @@ export const vergleichImLauf = () => {
 };
 
 /** Brückenadapter um einen injizierten Funktions-Dispatcher für F15 (nur Planung/Leitung; ohne offenes Gate null). */
+const F15_BRUECKE_TEXT_MAX = 4000;
+const istObjekt = (w) => !!w && typeof w === "object" && !Array.isArray(w);
+
 export function dispatcherBruecke(d) {
   if (!d || typeof d.status !== "function" || typeof d.ausfuehren !== "function") return null;
   try { if (d.status().bereit !== true) return null; } catch { return null; }
   return {
     async ausfuehren(sitz, anfr) {
       const r = await d.ausfuehren({ funktion: "F15", sitzung: sitz, anfrage: anfr });
-      if (r && r.ok === true && r.modus === "gemini_gateway" && r.ergebnis && typeof r.ergebnis === "object") {
-        const k = r.ergebnis.kennzeichnung;
-        if (k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false) return r.ergebnis;
+      if (r && r.ok === true && r.modus === "gemini_gateway" && istObjekt(r.ergebnis)) {
+        const g = r.ergebnis;
+        const k = g.kennzeichnung;
+        const text = istObjekt(g.ergebnis) && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
+        if (g.status === "fertig" && text && [...text].length <= F15_BRUECKE_TEXT_MAX
+          && istObjekt(k) && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false) {
+          return g;
+        }
+        return { status: "rueckfall", rueckfall: { code: "KI_PRUEFER" } };
       }
       return { status: "rueckfall", rueckfall: { code: (r && (r.grund || r.code)) || "KI_AUS" } };
     },

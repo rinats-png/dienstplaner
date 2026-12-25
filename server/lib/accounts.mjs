@@ -53,7 +53,7 @@
    ========================================================================== */
 
 import { randomBytes } from "node:crypto";
-import { mailNormieren, mailBrauchbar } from "./adressen.mjs";
+import { mailNormieren, mailBrauchbar, hatSteuerzeichen } from "./adressen.mjs";
 import { neuHash, altHash } from "./codes.mjs";
 import { RANG } from "./rollenvergabe.mjs";
 import { accountFeedsWiderrufen, herkunftsloseFeedsWiderrufen } from "./feedwiderruf.mjs";
@@ -236,15 +236,8 @@ const zeitOderNull = (w) => (typeof w === "string" && w ? w : null);
    jede dieser Ausgaben. Gezählt wird in Zeichen, nicht in Bytes. */
 const NAME_MAX = 80;
 const BETRIEB_MIN = 3;
-/* Steuer- und Zeilentrennzeichen, geprüft über den Codepoint statt über
-   einen Ausdruck mit Escapefolgen: In einem Regexliteral sind sie
-   unlesbar, und unlesbare Zeichenklassen sind die, die jemand später
-   falsch erweitert. */
-const hatSteuerzeichen = (s) => [...s].some((z) => {
-  const c = z.codePointAt(0);
-  return c < 0x20 || (c >= 0x7f && c <= 0x9f) || c === 0x2028 || c === 0x2029;
-});
-
+/* Steuer-, Bidi- und unsichtbare Formatierungszeichen werden zentral in
+   adressen.mjs (hatSteuerzeichen) geprüft. */
 const laenge = (s) => [...s].length;
 
 /**

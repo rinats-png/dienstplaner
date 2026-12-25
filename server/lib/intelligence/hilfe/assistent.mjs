@@ -61,7 +61,7 @@ export async function hilfeBeantworten({ rolle, frage, modus, gateway, sitzung }
     const r = await gateway.ausfuehren(sitzung, { funktion: "F9", eingabe: { fremdtext } });
     const t = r && r.status === "fertig" && r.ergebnis && typeof r.ergebnis.text === "string" ? r.ergebnis.text.trim() : "";
     const k = r && r.kennzeichnung;
-    if (t && k && k.kiGestuetzt === true && k.entwurf === true)
+    if (t && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht !== true)
       return { ok: true, art: HILFE_ART, treffer: passagen.length, passagen, keinTreffer: false,
         modell: { status: "fertig", text: t, kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } } };
   } catch { /* der Text der Ausnahme verlässt das Modul nie: er könnte die Frage tragen */ }

@@ -576,6 +576,8 @@ describe("Routing und Protokoll", () => {
       "getStore aus ../lib/ablage.mjs",
       "herkunftErlaubt aus ../lib/schutz.mjs",
       "kennung aus ../lib/schutz.mjs",
+      /* P30-W08: Rate-Limit-Schlüssel (ziel) nur für brauchbare Adressen (wie anmeldung.mjs), keine Registrierungslogik. */
+      "mailBrauchbar aus ../lib/adressen.mjs",
       "mailNormieren aus ../lib/adressen.mjs",
       "passwortMitNachweisSetzen aus ../lib/registrierung.mjs",
       "protokoll aus ../lib/schutz.mjs",

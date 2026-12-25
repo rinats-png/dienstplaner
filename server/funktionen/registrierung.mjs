@@ -1,7 +1,7 @@
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennung, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { accountSchluessel } from "../lib/accounts.mjs";
-import { mailNormieren } from "../lib/adressen.mjs";
+import { mailNormieren, mailBrauchbar } from "../lib/adressen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import {
   registrierungStarten, emailVerifizieren, passwortMitNachweisSetzen,
@@ -98,7 +98,7 @@ async function rumpfLesen(req) {
     return { ok: false, antwort: antwort({ ok: false, fehler: "zu-gross" }, 413) };
   let text;
   try { text = await req.text(); } catch { text = ""; }
-  if (text.length > RUMPF_MAX)
+  if (Buffer.byteLength(text, "utf8") > RUMPF_MAX)
     return { ok: false, antwort: antwort({ ok: false, fehler: "zu-gross" }, 413) };
   if (!text.trim()) return { ok: true, daten: {} };
   try {
@@ -158,8 +158,10 @@ export default async (req) => {
   const pfad = url.pathname.replace(/\/+$/, "");
 
   /* Zustandsändernde Anfragen nur von der eigenen Seite — dieselbe Prüfung
-     wie überall sonst (schutz.mjs), nicht strenger und nicht lockerer. */
-  if (!herkunftErlaubt(req))
+     wie überall sonst (schutz.mjs); Origin: null (z. B. Sandbox-iframe) wird
+     auf schreibenden Methoden zusätzlich ausdrücklich abgewiesen. */
+  if (!herkunftErlaubt(req)
+    || (req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS" && req.headers.get("origin") === "null"))
     return antwort({ ok: false, fehler: "fremde-herkunft" }, 403);
 
   /* SELBSTSTART-1: Was die Oberfläche vor dem Anzeigen des Formulars wissen muss — nur lesend, ohne Bremse, ohne
@@ -222,7 +224,7 @@ async function starten(req, k) {
   const EMAIL_MAX = 254;
   const emailWert = typeof email === "string" ? email.trim().slice(0, EMAIL_MAX + 1) : email;
   const norm = typeof emailWert === "string" && emailWert.length <= EMAIL_MAX ? mailNormieren(emailWert) : "";
-  const ziel = norm ? accountSchluessel(norm) : null;
+  const ziel = mailBrauchbar(norm) ? accountSchluessel(norm) : null;
   const b = await bremse("registrierung", k, ziel);
   if (!b.frei) {
     /* Die Bremsantwort ist dieselbe, ob die Adresse bekannt ist oder nicht. */
@@ -235,7 +237,8 @@ async function starten(req, k) {
   let marke = null;
   if (demo) {
     const falle = gelesen.daten.website;
-    if (typeof falle === "string" && falle.trim() !== "") {
+    const honig = falle !== undefined && falle !== null && !(typeof falle === "string" && falle.trim() === "");
+    if (honig) {
       await protokoll("registrierung", k, "abgewiesen", "Honigtopf");
       return antwort({ ok: true, hinweis: HINWEIS_GENERISCH });
     }
@@ -404,4 +407,5 @@ async function erstesPasswort(req, k) {
 export const config = {
   path: ["/api/registrierung", "/api/registrierung/verifizieren",
     "/api/registrierung/passwort", "/api/registrierung/angebot"],
+  rumpfMax: RUMPF_MAX,
 };

@@ -35,12 +35,17 @@ const FELDER = ["anliegen", "name", "betrieb", "mail", "tel", "branche", "stando
 
 /** Nur geprüfte Felder (kontakt.mjs, pruefen), keine fremden Schlüssel. */
 function rein(daten) {
+  if (!daten || typeof daten !== "object" || Array.isArray(daten)) return {};
   const e = {};
   for (const f of FELDER) if (daten[f] !== undefined && daten[f] !== null && daten[f] !== "") e[f] = daten[f];
   return e;
 }
 
-const liste = (w) => (Array.isArray(w) ? w.filter((e) => e && typeof e === "object" && typeof e.id === "string") : []);
+const ablageListe = (w) => {
+  if (w === null || w === undefined) return { ok: true, eintraege: [] };
+  if (!Array.isArray(w)) return { ok: false, eintraege: [] };
+  return { ok: true, eintraege: w.filter((e) => e && typeof e === "object" && typeof e.id === "string") };
+};
 const frisch = (e, jetzt) => { const t = Date.parse(e.am); return Number.isFinite(t) && t > jetzt - EINGANG_TAGE * TAG_MS; };
 
 /**
@@ -55,7 +60,9 @@ const frisch = (e, jetzt) => { const t = Date.parse(e.am); return Number.isFinit
 export async function eingangSpeichern(store, daten, { jetzt = Date.now() } = {}) {
   try {
     return await unterRaumsperre(KONTAKT_SPERRE, async () => {
-      const vorher = liste(await store.get(EINGANG_SCHLUESSEL, { type: "json" })).filter((e) => frisch(e, jetzt));
+      const gelesen = ablageListe(await store.get(EINGANG_SCHLUESSEL, { type: "json" }));
+      if (!gelesen.ok) return { ok: false, grund: "ablage" };
+      const vorher = gelesen.eintraege.filter((e) => frisch(e, jetzt));
       if (vorher.length >= EINGANG_MAX) return { ok: false, grund: "voll" };
       const eintrag = { id: randomBytes(12).toString("hex"), am: new Date(jetzt).toISOString(), status: "neu",
         zustellung: "gespeichert-ohne-mail", ...rein(daten) };
@@ -74,13 +81,15 @@ export async function eingangSpeichern(store, daten, { jetzt = Date.now() } = {}
  */
 export async function eingaengeLesen(store, { jetzt = Date.now() } = {}) {
   try {
-    const eintraege = await unterRaumsperre(KONTAKT_SPERRE, async () => {
-      const roh = liste(await store.get(EINGANG_SCHLUESSEL, { type: "json" }));
-      const ok = roh.filter((e) => frisch(e, jetzt));
-      if (ok.length !== roh.length) await store.setJSON(EINGANG_SCHLUESSEL, ok);
-      return ok;
+    const gelesen = await unterRaumsperre(KONTAKT_SPERRE, async () => {
+      const roh = ablageListe(await store.get(EINGANG_SCHLUESSEL, { type: "json" }));
+      if (!roh.ok) return { ok: false, eintraege: [] };
+      const ok = roh.eintraege.filter((e) => frisch(e, jetzt));
+      if (ok.length !== roh.eintraege.length) await store.setJSON(EINGANG_SCHLUESSEL, ok);
+      return { ok: true, eintraege: ok };
     });
-    return { eintraege: [...eintraege].reverse(), fehler: false };
+    if (!gelesen.ok) return { eintraege: [], fehler: true };
+    return { eintraege: [...gelesen.eintraege].reverse(), fehler: false };
   } catch { return { eintraege: [], fehler: true }; }
 }
 
@@ -92,11 +101,11 @@ export async function eingaengeLesen(store, { jetzt = Date.now() } = {}) {
  */
 export async function eingangAendern(store, { id, status, loeschen = false }) {
   if (typeof id !== "string" || !/^[0-9a-f]{24}$/.test(id)) return false;
-  if (!loeschen && !STATUS.includes(String(status))) return false;
+  if (!loeschen && (typeof status !== "string" || !STATUS.includes(status))) return false;
   return unterRaumsperre(KONTAKT_SPERRE, async () => {
-    const roh = liste(await store.get(EINGANG_SCHLUESSEL, { type: "json" }));
-    if (!roh.some((e) => e.id === id)) return false;
-    const neu = loeschen ? roh.filter((e) => e.id !== id) : roh.map((e) => (e.id === id ? { ...e, status } : e));
+    const roh = ablageListe(await store.get(EINGANG_SCHLUESSEL, { type: "json" }));
+    if (!roh.ok || !roh.eintraege.some((e) => e.id === id)) return false;
+    const neu = loeschen ? roh.eintraege.filter((e) => e.id !== id) : roh.eintraege.map((e) => (e.id === id ? { ...e, status } : e));
     await store.setJSON(EINGANG_SCHLUESSEL, neu);
     return true;
   });
@@ -111,10 +120,11 @@ export async function eingangAendern(store, { id, status, loeschen = false }) {
 export async function eingangFristLauf(store, { jetzt = Date.now() } = {}) {
   try {
     return await unterRaumsperre(KONTAKT_SPERRE, async () => {
-      const roh = liste(await store.get(EINGANG_SCHLUESSEL, { type: "json" }));
-      const ok = roh.filter((e) => frisch(e, jetzt));
-      if (ok.length !== roh.length) await store.setJSON(EINGANG_SCHLUESSEL, ok);
-      return { entfernt: roh.length - ok.length, fehler: null };
+      const roh = ablageListe(await store.get(EINGANG_SCHLUESSEL, { type: "json" }));
+      if (!roh.ok) return { entfernt: 0, fehler: "korrupt" };
+      const ok = roh.eintraege.filter((e) => frisch(e, jetzt));
+      if (ok.length !== roh.eintraege.length) await store.setJSON(EINGANG_SCHLUESSEL, ok);
+      return { entfernt: roh.eintraege.length - ok.length, fehler: null };
     });
   } catch (e) { return { entfernt: 0, fehler: String((e && e.message) || e).slice(0, 80) }; }
 }

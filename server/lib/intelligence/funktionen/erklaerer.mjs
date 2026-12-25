@@ -54,7 +54,7 @@ async function geminiZusammenfassung(dispatcher, funktion, sitzung, anfrage) {
     const g = erg.ergebnis;
     const t = g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
     const k = g.kennzeichnung;
-    if (!t || [...t].length > TEXT_MAX || !k || k.kiGestuetzt !== true || k.entwurf !== true) return null;
+    if (!t || [...t].length > TEXT_MAX || !k || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht === true) return null;
     return {
       verfuegbar: true,
       text: t,

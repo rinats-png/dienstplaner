@@ -243,6 +243,9 @@ export function planhistorieAnalysieren({ zeilen, zuordnung, mandant, heute = nu
  * @param {{ zeilen: any[][], zuordnung?: any, mandant: any, heute: string, von: string, bis: string }} e
  */
 export function planhistorieTage({ zeilen, zuordnung, mandant, heute, von, bis }) {
+  if (!gueltigesDatum(heute)) return { ok: false, code: "HEUTE_UNGUELTIG", nachricht: "Das Tagesdatum fehlt." };
+  if (!gueltigesDatum(von) || !gueltigesDatum(bis) || von > bis)
+    return { ok: false, code: "ZEITRAUM_UNGUELTIG", nachricht: "Der Zeitraum ist ungültig (von und bis als JJJJ-MM-TT, von nicht nach bis)." };
   const t = tabelle(zeilen, zuordnung, PLAN_FELDER, MUSTER, PLAN_PFLICHT);
   if (!t.ok) return t;
   if (t.fehlendePflicht.length) return { ok: false, code: "PFLICHTSPALTE_FEHLT", nachricht: "Nicht alle Pflichtspalten sind zugeordnet." };

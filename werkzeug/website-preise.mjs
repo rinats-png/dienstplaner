@@ -63,17 +63,25 @@ function paketUmfangErgaenzen(w) {
   } : w.pakete;
 }
 
+function hatOffenesBuchungsGate(obj) {
+  return !!obj && typeof obj === "object" && (
+    (obj.buchungAktiv !== undefined && obj.buchungAktiv !== false)
+    || (obj.buchung_aktiv !== undefined && obj.buchung_aktiv !== false)
+    || (obj.SELBSTBUCHUNG_FREIGEGEBEN !== undefined && obj.SELBSTBUCHUNG_FREIGEGEBEN !== false)
+  );
+}
+
 /** Validiert & baut Website-Preisdaten aus einem öffentlichen Snapshot-Objekt (`oeffentlichenSnapshotErstellen`). */
 export function websitePreisDatenAusSnapshot(snapshotDaten, freigabe = FREIGABE_STAND, zustand = (id) => paketZustand(id)) {
   if (!snapshotDaten || typeof snapshotDaten !== "object" || Array.isArray(snapshotDaten)) {
     throw new Error("Snapshot-Daten fehlen oder sind kein Objekt.");
   }
-  if (snapshotDaten.buchungAktiv === true) {
-    throw new Error("Snapshot abgelehnt: buchungAktiv muss false bleiben.");
+  if (hatOffenesBuchungsGate(snapshotDaten)) {
+    throw new Error("Snapshot abgelehnt: buchungAktiv/buchung_aktiv muss false bleiben.");
   }
   const quelle = snapshotDaten.snapshot && typeof snapshotDaten.snapshot === "object" ? snapshotDaten.snapshot : snapshotDaten;
-  if (quelle.buchungAktiv === true) {
-    throw new Error("Snapshot abgelehnt: buchungAktiv muss false bleiben.");
+  if (hatOffenesBuchungsGate(quelle) || (Array.isArray(quelle.support) && quelle.support.some((s) => hatOffenesBuchungsGate(s)))) {
+    throw new Error("Snapshot abgelehnt: buchungAktiv/buchung_aktiv muss false bleiben.");
   }
   /* Fail-closed: verbotene/vertrauliche Schlüssel sowohl im Hüll- als auch im Inhalts-Snapshot sofort ablehnen. */
   pruefeKeineLecks(snapshotDaten);

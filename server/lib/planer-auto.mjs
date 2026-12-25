@@ -28,7 +28,7 @@
      & Freigabe für Beschäftigte unsichtbar.
    ========================================================================== */
 import { createHash, randomBytes } from "node:crypto";
-import { PLANER_AN, planerEinstieg, planerModusWirksam } from "./engine/planer.mjs";
+import { PLANER_AN, PLANER_EINTEILUNGEN_HOECHST, planerEinstieg, planerModusWirksam } from "./engine/planer.mjs";
 import { planungsreife } from "./engine/planungsreife.mjs";
 import { vorschlagBasis, uebernahmePruefen, uebernahmeAnwenden, patchAnwenden, UEBERNAHME_GRENZE } from "./engine/planer-uebernahme.mjs";
 import { erfuellungsbericht } from "./engine/erfuellungsbericht.mjs";
@@ -470,6 +470,13 @@ async function entwurfSpeichern(store, { raum, mandantId, ym, aufgabeId, basis, 
     reife: reife ? { urteil: reife.urteil, bereit: reife.bereit, luecken: reife.luecken, zaehler: reife.zaehler } : null,
     uebernommen: false,
     veroeffentlicht: false,
+    /* Abschnittsweise Planung (PR #809 / REQ-042): Kappung am 2.000er-Übernahmelimit nie still verschlucken. */
+    ...(ergebnis.teilvorschlag === true || (istObjekt(ergebnis.partition) && ergebnis.partition.gekappt === true) ? {
+      teilvorschlag: true,
+      fortsetzungMoeglich: ergebnis.fortsetzungMoeglich !== false,
+      ...(istObjekt(ergebnis.abschnitt) ? { abschnitt: ergebnis.abschnitt } : {}),
+      ...(istObjekt(ergebnis.partition) ? { partition: ergebnis.partition } : {}),
+    } : {}),
   };
   const key = entwurfKey(raum, mandantId, ym);
   await store.setJSON(key, satz);
@@ -652,7 +659,8 @@ async function aufgabeAusfuehren(store, key, aufgabe, { jetzt, direkt = false, t
   };
 
   if (direkt) {
-    const r = mitTagesdatum(heute, () => planerEinstieg(pruef.m, ym, { ...planerOpt, heute }));
+    /* Gleiche globale Übernahmekappe wie im Rechenworker (planer-rechenworker.mjs), damit Auto-Entwürfe > 2.000 MA nie unübernehmbar sind. */
+    const r = mitTagesdatum(heute, () => planerEinstieg(pruef.m, ym, { ...planerOpt, maxEinteilungen: PLANER_EINTEILUNGEN_HOECHST, heute }));
     let bericht = null;
     let berichtFehler = false;
     if (r && (r.status === "ok" || r.status === "teilplan")) {
@@ -711,9 +719,10 @@ async function aufgabeAusfuehren(store, key, aufgabe, { jetzt, direkt = false, t
  * Ein Durchgang des autonomen Schedulers: arbeitet alle fälligen Aufgaben ab.
  * Kein offener Browser oder Benutzersitzung erforderlich.
  * @param {any} store
- * @param {{ jetzt?: Date, direkt?: boolean, maxAufgaben?: number, teilplan?: boolean, alternativen?: boolean, aufwand?: number }} [opt]
+ * @param {{ jetzt?: Date, direkt?: boolean, maxAufgaben?: number, teilplan?: boolean, alternativen?: boolean, aufwand?: number, abbruch?: () => boolean }} [opt]
  */
-export async function planerAutoLauf(store, { jetzt = new Date(), direkt = false, maxAufgaben = 5, teilplan = true, alternativen = true, aufwand } = {}) {
+export async function planerAutoLauf(store, { jetzt = new Date(), direkt = false, maxAufgaben = 5, teilplan = true, alternativen = true, aufwand, abbruch = () => false } = {}) {
+  if (abbruch()) return { verarbeitet: 0, ergebnisse: [] };
   const jetztMs = jetzt.getTime();
   const state = await mitStateSperre(() => stateLesen(store));
   const faellig = Object.entries(state.aufgaben)
@@ -723,6 +732,7 @@ export async function planerAutoLauf(store, { jetzt = new Date(), direkt = false
 
   const ergebnisse = [];
   for (const [key, aufgabe] of faellig) {
+    if (abbruch()) break;
     const r = await aufgabeAusfuehren(store, key, aufgabe, { jetzt, direkt, teilplan, alternativen, aufwand });
     ergebnisse.push({ key, ...r });
   }
@@ -1131,9 +1141,9 @@ export function planerAutoSchedulerStarten(store, { taktMs, sweepTaktMs, env = p
       if (Date.now() - letzterSweepMs >= wirksamSweepMs) {
         letzterSweepMs = Date.now();
         const raeume = await raeumeAuflisten(store);
-        if (raeume.length) await planerAutoSweep(store, { raeume, jetzt: new Date() });
+        if (raeume.length && !SCHEDULER_GESTOPPT) await planerAutoSweep(store, { raeume, jetzt: new Date() });
       }
-      await planerAutoLauf(store, { direkt: false });
+      if (!SCHEDULER_GESTOPPT) await planerAutoLauf(store, { direkt: false, abbruch: () => SCHEDULER_GESTOPPT });
     } catch (e) {
       console.error("Autonome Dienstplanung fehlgeschlagen:", e && e.message ? e.message : e);
     } finally {

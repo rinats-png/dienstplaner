@@ -58,7 +58,7 @@
 import { planhistorieNachfuehren } from "./planhistorie.mjs";
 import { rueckmeldungenNachfuehren } from "./rueckmeldung.mjs";
 import { nachweiseNachfuehren, nachweiseLesen } from "./einsatz-nachweis-ablage.mjs";
-import { vorschau, berichtstext, aufbewahrungFehler, stichtage } from "./aufbewahrung.mjs";
+import { vorschau, berichtstext, aufbewahrungFehler, stichtage, kalenderTagGueltig } from "./aufbewahrung.mjs";
 /* F23 (a), W183: raeumen mit kontrolliertem Standort-Schritt (ohne Schalter dasselbe wie aufbewahrung.mjs). */
 import { raeumen } from "./standortloeschung.mjs";
 import { bereichsprotokollAnonymePseudonymisieren } from "./modulschreibwege.mjs";
@@ -87,12 +87,17 @@ export const modusAusUmgebung = datenschutzModus;
 /** Der feste Plan für In-App-Sicherungen. */
 export const SICHERUNGS_PLAN = Object.freeze({ neuesteBehalten: 20, taeglichTage: 14, woechentlichTage: 90, hoechstalterTage: 90 });
 
-/** Wann entstand eine Sicherung? Metadaten zuerst, sonst die Marke (JJJJ-MM-TT-…). */
+/** Wann entstand eine Sicherung? Metadaten zuerst, sonst die Marke (JJJJ-MM-TT-…). Ungültige Kalendertage (z. B. 2025-02-29) gelten als unbekannt. */
 function zeitVon(e) {
-  const z = e.meta && e.meta.zeit ? Date.parse(e.meta.zeit) : NaN;
-  if (Number.isFinite(z)) return z;
-  const m = /^(\d{4}-\d{2}-\d{2})-(\d{2})-(\d{2})-(\d{2})/.exec(String(e.marke));
-  return m ? Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}Z`) : NaN;
+  if (e && e.meta && typeof e.meta.zeit === "string") {
+    const tag = /^\d{4}-\d{2}-\d{2}/.exec(e.meta.zeit);
+    if (tag && kalenderTagGueltig(tag[0])) {
+      const z = Date.parse(e.meta.zeit);
+      if (Number.isFinite(z)) return z;
+    }
+  }
+  const m = /^(\d{4}-\d{2}-\d{2})-(\d{2})-(\d{2})-(\d{2})/.exec(String(e && e.marke));
+  return m && kalenderTagGueltig(m[1]) ? Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}Z`) : NaN;
 }
 
 /**

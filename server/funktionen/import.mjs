@@ -178,6 +178,10 @@ async function behandeln(req, anteil) {
        Personaldaten gehören dem Betrieb und werden nur von Leitung und Planung übernommen. Auch ein Leitungs- oder
        Planungszugang OHNE Person (Altbetrieb) darf das: kein Rechtegewinn, derselbe Zugang schreibt Personal ohnehin über
        PUT /api/bestand (AU-3, V-1; pruefungen/au3-rollen-matrix.test.js). */
+    if (s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true) {
+      await protokoll("import", k, "abgewiesen", "Sonderzugang ohne Importrecht", wer);
+      return fehlerAntwort(403, "KEINE_BERECHTIGUNG", "Den Import dürfen nur Leitung und Planung verwenden.");
+    }
     if (!importRolleErlaubt(s.rolle)) {
       await protokoll("import", k, "abgewiesen", "Rolle ohne Importrecht", wer);
       return fehlerAntwort(403, "KEINE_BERECHTIGUNG", "Den Import dürfen nur Leitung und Planung verwenden.");

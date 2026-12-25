@@ -57,20 +57,22 @@ let wirksam = FREIGEGEBENER_STAND;
 
 /**
  * Der freigegebene Rechtstextstand, oder null (dann ist die öffentliche Anlage geschlossen).
+ * Ein vorläufiger Demo-Stand (`DEMO-...`) zählt niemals als rechtlich freigegebener Stand.
  * @returns {string|null}
  */
 export function rechtstextStand() {
-  if (typeof wirksam === "string" && STAND_FORM.test(wirksam)) return wirksam;
+  const frei = freigegebenerStand();
+  if (frei !== null) return frei;
   return demoRegistrierungAn() ? DEMO_STAND : null;
 }
 
 /** Der freigegebene Stand allein (ohne Demo-Stand) oder null: der alte Selbststart `/starten` öffnet nur mit ihm. */
 export function freigegebenerStand() {
-  return typeof wirksam === "string" && STAND_FORM.test(wirksam) ? wirksam : null;
+  return typeof wirksam === "string" && STAND_FORM.test(wirksam) && !istDemoStand(wirksam) ? wirksam : null;
 }
 
 /** Gilt gerade der vorläufige Demo-Stand (kein freigegebener Stand, Demo-Schalter an)? */
-export const demoStandAktiv = () => !(typeof wirksam === "string" && STAND_FORM.test(wirksam)) && demoRegistrierungAn();
+export const demoStandAktiv = () => freigegebenerStand() === null && demoRegistrierungAn();
 
 /** Ist dieser Stand der Stand einer Demo-Zustimmung (Kennzeichnung im Nachweis und in der Betreiberliste)? */
 export const istDemoStand = (stand) => typeof stand === "string" && stand.startsWith("DEMO-");
@@ -124,5 +126,5 @@ export const EINWILLIGUNG_HINWEISE = Object.freeze({
 export function einwilligungHinweis(grund) {
   if (demoStandAktiv() && (grund === "fehlt" || grund === "unvollstaendig"))
     return "Bitte bestätige, dass du die vorläufigen Demo-Nutzungsbedingungen und den Datenschutzhinweis zur Demo gelesen hast und annimmst.";
-  return EINWILLIGUNG_HINWEISE[grund];
+  return typeof grund === "string" && Object.hasOwn(EINWILLIGUNG_HINWEISE, grund) ? EINWILLIGUNG_HINWEISE[grund] : undefined;
 }

@@ -80,7 +80,7 @@ function antwortBereinigen(antwort) {
   return JSON.parse(json);
 }
 function kennzeichnungPruefen(k) {
-  if (!istObj(k) || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht === true) {
+  if (!istObj(k) || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) {
     throw new Error("Nachtlauf: ungültige Kennzeichnung.");
   }
   return { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true };

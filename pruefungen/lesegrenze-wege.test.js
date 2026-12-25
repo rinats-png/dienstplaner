@@ -194,15 +194,18 @@ describe("Server: große Rümpfe nur mit bekannter Sitzung", { timeout: 60000 },
     }
     /* Klein: Die Funktion wird erreicht (leerer Rumpf → Absage der Anmeldung selbst). */
     expect((await senden("/api/anmelden", 64 * 1024)).status).toBe(400);
-    expect((await senden("/api/account/anmelden", 16 * 1024 + 1)).status).toBe(413);
+    /* Strengere 16-KB-Grenzen (Konto, Registrierung, Selbststart): lehnen > 16 KB (inkl. > 64 KB) sofort mit 413 ab. */
+    for (const weg of ["/api/account/anmelden", "/starten", "/api/registrierung"]) {
+      expect((await senden(weg, 16 * 1024 + 1)).status, `${weg} 16KB+1`).toBe(413);
+      expect((await senden(weg, 64 * 1024 + 1)).status, `${weg} 64KB+1`).toBe(413);
+    }
     /* Mit bekanntem Eintrag liest der Server den großen Rumpf; die Grenze des Wegs gilt weiter. */
     expect((await senden("/api/bestand", 6 * MB + 1, token)).status).toBe(413);
     expect((await senden("/api/anmelden", 2 * MB, token)).status).toBe(400);
   });
 
   it("die Grenze ohne Sitzung gilt für jeden Weg; der Server bleibt erreichbar", async () => {
-    for (const weg of ["/einrichten", "/starten", "/lage", "/api/registrierung",
-      "/zustellung/abmelden", "/kalender/abo"]) {
+    for (const weg of ["/einrichten", "/lage", "/zustellung/abmelden", "/kalender/abo"]) {
       const gross = await senden(weg, 64 * 1024 + 1, null);
       expect(gross.status, weg).toBe(401);
     }

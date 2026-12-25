@@ -77,8 +77,9 @@ export { GEMINI_ENV_NAMEN, mandantenBudgetGrenzen, geminiLaufzeitStatus };
  */
 export function erzeugeGeminiLaufzeit(deps) {
   const env = deps && deps.env && typeof deps.env === "object" ? deps.env : {};
-  const e = endpunktAusEnv(env);
-  const status = geminiLaufzeitStatus(env);
+  const jetztFn = deps && typeof deps.jetzt === "function" ? deps.jetzt : Date.now;
+  const e = endpunktAusEnv(env, jetztFn);
+  const status = geminiLaufzeitStatus(env, jetztFn);
   const euResidenzOk = e.euResidenz === true;
   const gateOffen = status.bereit && euResidenzOk;
   const registry = geminiRegistryAusKatalog({ katalog: deps.katalog ?? GEMINI_MODELLKATALOG });

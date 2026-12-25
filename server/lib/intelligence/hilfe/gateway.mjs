@@ -190,6 +190,9 @@ async function mitMandantenKontext(sitzung, funktion, arbeit) {
   if (!sitzung || typeof sitzung !== "object" || typeof sitzung.bestand !== "string" || typeof sitzung.rolle !== "string") {
     throw new GatewayFehler("KI_EINGABE", "Sitzung ungültig.");
   }
+  if (sitzung.demo === true || sitzung.nurSicherung === true || sitzung.intelligence === true || sitzung.platzhalter === true) {
+    throw new GatewayFehler("KI_PAUSIERT", "Betrieb nicht verfügbar.");
+  }
   const gelesen = await bestandLesen(getStore({ name: "centric", consistency: "strong" }), sitzung.bestand);
   const bestand = gelesen && gelesen.bestand;
   const idx = betriebIndexAusSitzung(sitzung, bestand);

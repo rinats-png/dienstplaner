@@ -277,7 +277,7 @@ function quelleMitGrundlage(anlagen) {
  * @param {{ id: any, merkmale?: string[] }[]} personen die im Dienst Eingeteilten
  * @param {{ auswerten: (regel: any, kontext: any) => any, module?: readonly any[], index?: ReturnType<typeof anlagenIndex> | null }} o
  */
-export function anlagenBefunde(m, datum, dienstId, personen, { auswerten, module = BRANCHENMODULE, index = null }) {
+export function anlagenBefunde(m, datum, dienstId, personen, { auswerten, module = BRANCHENMODULE, index = null } = /** @type {any} */ ({})) {
   if (!modulAktiv(m, "anlagen", module)) return [];
   if (typeof auswerten !== "function") throw new Error("anlagenBefunde: Auswertung (Regelbaukasten) fehlt.");
   const bedarf = anlagenBedarf(m, datum, dienstId, index);
@@ -317,7 +317,7 @@ export function anlagenBefunde(m, datum, dienstId, personen, { auswerten, module
  * @param {{ id: any }[]} personen die im Dienst Eingeteilten
  * @param {{ auswerten: (regel: any, kontext: any) => any, module?: readonly any[], index?: ReturnType<typeof anlagenIndex> | null }} o
  */
-export function anlagenPruefBefunde(m, datum, dienstId, dienstName, personen, { auswerten, module = BRANCHENMODULE, index = null }) {
+export function anlagenPruefBefunde(m, datum, dienstId, dienstName, personen, { auswerten, module = BRANCHENMODULE, index = null } = /** @type {any} */ ({})) {
   if (!modulAktiv(m, "anlagen", module)) return [];
   const teilnehmer = (Array.isArray(personen) ? personen : []).filter(istObjekt).map((p) => ({ id: p.id, merkmale: [] }));
   return anlagenBefunde(m, datum, dienstId, teilnehmer, { auswerten, module, index }).map((roh) => {

@@ -355,7 +355,7 @@ export function bewertePebemEinheit(einheit, {
       ok: fPr.ok,
       zustand: "nicht_anwendbar",
       stufe: "hinweis",
-      versorgungsform: form ?? null,
+      versorgungsform: typeof form === "string" ? form : null,
       grund,
       fehler: fPr.ok ? [] : [...fPr.fehler],
       warnungen,

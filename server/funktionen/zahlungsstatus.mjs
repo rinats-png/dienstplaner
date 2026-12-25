@@ -724,6 +724,7 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
             if (!mandantErlaubt(ziel.mandantId)) continue;
             if (!["offen", "ueberfaellig", "ruecklastschrift"].includes(ziel.status)) continue;
             if (ziel.istTestrechnung === true || ziel.anbieter === "testausgang") continue;
+            if (typeof ziel.bruttoEuro === "number" && (!Number.isFinite(ziel.bruttoEuro) || ziel.bruttoEuro <= 0)) continue;
             const v = verzugTermine(ziel.faelligAm, heute, { kulanzTage: bt.kulanzTage });
             if (!v || v.tageSeitFaellig < 0) continue;
             let touched = false;

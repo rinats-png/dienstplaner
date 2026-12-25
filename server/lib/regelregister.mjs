@@ -57,7 +57,11 @@ const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const tagGueltig = (t) => typeof t === "string" && TAG.test(t) && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t
   && !Number.isNaN(Date.parse(`${t}T00:00:00Z`));
-const plusTage = (t, n) => new Date(Date.parse(`${t}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+const plusTage = (t, n) => {
+  if (!tagGueltig(t) || !Number.isFinite(n)) return null;
+  const d = new Date(Date.parse(`${t}T00:00:00Z`) + n * 86400000);
+  return d.getUTCFullYear() < 0 || d.getUTCFullYear() > 9999 ? null : d.toISOString().slice(0, 10);
+};
 const steuerzeichen = (w) => [...w].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
 const text = (w, min, max) => typeof w === "string" && !steuerzeichen(w) && w.trim().length >= min && w.trim().length <= max;
 
@@ -96,6 +100,7 @@ const letzte = (register, name) => {
 export function antragPruefen(a, { register = registerLeer(), regeln = LOESCHREGELN, heute } = /** @type {any} */ ({})) {
   if (!objekt(a) || Object.keys(a).some((k) => !["name", "status", "monate", "begruendung", "rechtsgrundlage", "gueltigAb"].includes(k)))
     return absage("ANGABEN", "Angaben: name, status, begruendung, rechtsgrundlage, gueltigAb und optional monate.", 400);
+  if (!tagGueltig(heute)) return absage("DATUM", "Kein gültiges Datum.", 400);
   if (typeof a.name !== "string" || !hat(regeln, a.name)) return absage("REGEL", "Diese Regel gibt es nicht.", 404);
   if (!REGEL_STATUS.includes(a.status)) return absage("STATUS", "Status: bestaetigt oder vorlaeufig.");
   if (!text(a.begruendung, BEGRUENDUNG_GRENZEN.min, BEGRUENDUNG_GRENZEN.max))
@@ -113,7 +118,8 @@ export function antragPruefen(a, { register = registerLeer(), regeln = LOESCHREG
         + `, Plandaten nicht unter ${PLANDATEN_MINDEST}.`);
     monate = a.monate;
   }
-  if (!tagGueltig(a.gueltigAb) || a.gueltigAb < plusTage(heute, KARENZ_TAGE))
+  const fruehestens = plusTage(heute, KARENZ_TAGE);
+  if (!tagGueltig(a.gueltigAb) || !fruehestens || a.gueltigAb < fruehestens)
     return absage("KARENZ", `Eine Regeländerung gilt frühestens ${KARENZ_TAGE} Tage nach dem Beschluss und löscht nie sofort.`);
   const vor = letzte(register, a.name);
   if (vor && a.gueltigAb <= vor.gueltigAb) return absage("REIHENFOLGE", "Die neue Fassung muss nach der letzten gelten.", 409);
@@ -204,7 +210,7 @@ export function registerPruefen(reg) {
         || v.gueltigAb <= vorTag || !text(v.durch, 1, 80) || !objekt(v.loeschwirkung) || !gleichSchluessel(v.loeschwirkung, ["freigegeben"])
         || v.loeschwirkung.freigegeben !== false || (v.rechtsgrundlage !== null && !rechtNormal(v.rechtsgrundlage))
         || (v.monate !== null && (!hat(FRIST_FELDER, name) || v.monate < (UNTERGRENZE[name] || 0)))
-        || v.gueltigAb < plusTage(v.beschlossenAm, KARENZ_TAGE) || (v.rechtsgrundlage !== null && v.rechtsgrundlage.geprueftAm > v.beschlossenAm)
+        || !plusTage(v.beschlossenAm, KARENZ_TAGE) || v.gueltigAb < plusTage(v.beschlossenAm, KARENZ_TAGE) || (v.rechtsgrundlage !== null && v.rechtsgrundlage.geprueftAm > v.beschlossenAm)
         || (v.status === "bestaetigt" && v.rechtsgrundlage === null)) return f(`Fassung ${name} ${i + 1}`);
       vorTag = v.gueltigAb;
       fassungen.set(`${name}#${v.nr}`, v);

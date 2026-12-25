@@ -107,7 +107,8 @@ function berechnen(m, r, { sitzung, heute }, an) {
   if (letzterTag(ym) <= heute) return { absage: nein("vergangen") };
 
   const v = istObjekt(m.veroeffentlichung) && istObjekt(m.veroeffentlichung[ym]) ? m.veroeffentlichung[ym] : null;
-  const version = v && Number.isInteger(v.version) ? v.version : 0;
+  if (v && !(Number.isInteger(v.version) && v.version >= 1)) return { absage: nein("entwurf-unstimmig") };
+  const version = v ? v.version : 0;
   if (r.basisVersion !== version) {
     /* Wiederholung nach Erfolg (2.4 Schritt 6): die jüngste Version ist genau die nächste nach der Basis, eine Veröffentlichung
        dieser Person, und der Monat hat seitdem keinen Entwurf (die Veröffentlichung hat ihn geleert); die Anfrage trug einen. */
@@ -245,6 +246,7 @@ export async function veroeffentlichenAktion({ store, sitzung, rumpf, jetzt }, a
   const ab = (e) => ({ ...e, ausgang: "abgewiesen", spur: `Plan veröffentlichen · Rolle ${rolle} · ${e.daten.code}` });
   if (an !== true) return ab(nein("entwurfsmodell-aus"));
   if (!sitzungDarf(sitzung)) return ab(nein("keine-berechtigung"));
+  if (!(jetzt instanceof Date) || !Number.isFinite(jetzt.getTime())) return ab(nein("anfrage-ungueltig"));
   const heute = betriebstag(jetzt);
   const am = jetzt.toISOString();
   if (!istObjekt(rumpf) || rumpf.bestaetigt !== true) {

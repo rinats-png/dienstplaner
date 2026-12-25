@@ -66,13 +66,18 @@ export default (req, kontext) => planaenderungenBehandeln(req, AENDERUNGEN_AN, k
 
 function creditsGesperrt(mandant) {
   const b = mandant && mandant.intelligenceBuchung;
-  if (!b || typeof b !== "object") return false;
+  if (b === undefined || b === null) return false;
+  if (typeof b !== "object" || Array.isArray(b)) return true;
+  if (b.zusatzpakete !== undefined && !Number.isInteger(b.zusatzpakete)) return true;
+  if (b.verbrauchCredits !== undefined && (typeof b.verbrauchCredits !== "number" || !Number.isFinite(b.verbrauchCredits) || b.verbrauchCredits < 0)) {
+    return true;
+  }
   const stand = geminiKundenCreditStand({
     tarifId: b.tarif,
-    zusatzpakete: Number.isInteger(b.zusatzpakete) ? b.zusatzpakete : 0,
-    verbrauchCredits: Number.isFinite(b.verbrauchCredits) ? b.verbrauchCredits : 0,
+    zusatzpakete: b.zusatzpakete === undefined ? 0 : b.zusatzpakete,
+    verbrauchCredits: b.verbrauchCredits === undefined ? 0 : b.verbrauchCredits,
   });
-  return !!stand && stand.gesperrt === true;
+  return !stand || stand.gesperrt === true;
 }
 
 /** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe AENDERUNGEN_AN) @param {{ dispatcher?: { status: () => any, ausfuehren: Function } | null }} [opt] */
@@ -170,10 +175,26 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN, opt = {
       });
     }
 
+    /* Nach asynchronen Schritten (Bremse, req.json) Raumtor, Bestand, Rolle, Pause und Notschalter erneut prüfen. */
+    const vorTor = await sitzungsRaumTor(store(), s);
+    if (vorTor) return vorTor;
+    const vorGelesen = await bestandLesenStreng(store(), s.bestand);
+    const vorBestand = vorGelesen && vorGelesen.bestand;
+    const vorRolle = wirksameRolle(s, vorBestand);
+    if (!ARTEN[vorRolle]) return antwort({ fehler: "Keine Berechtigung." }, 403);
+    const vorMandant = eigenerMandant(vorBestand, s);
+    const vorOk = !!vorMandant && kiBetriebsEntscheidung(vorMandant.einstellungen, "F15") === "OK" && !kiNotschalterGreift(s.bestand, vorMandant.id);
+    if (!vorOk) return antwort({ fehler: "Gibt es nicht." }, 404);
+    const frischGemeinsam = {
+      ...gemeinsam,
+      sitzung: { ...s, rolle: vorRolle, person: String(s.person) },
+      ladeBestand: async () => vorBestand,
+      schalter: { prozess: () => "an", laufzeit: () => (vorOk ? "an" : "aus") },
+    };
     const ladeStand = (raum, sitz, k) => standLesen(store(), { raum, person: sitz.person, betrieb: k.betrieb, art: k.art });
-    const r = PLANUNG.has(rolleWirksam)
-      ? await aenderungsuebersicht({ ...gemeinsam, ladeStand, ...(!creditsGesperrt(mandant) && opt && opt.dispatcher ? { dispatcher: opt.dispatcher } : {}) })
-      : await meineAenderungen({ ...gemeinsam, ladeStand });
+    const r = PLANUNG.has(vorRolle)
+      ? await aenderungsuebersicht({ ...frischGemeinsam, ladeStand, ...(!creditsGesperrt(vorMandant) && opt && opt.dispatcher ? { dispatcher: opt.dispatcher } : {}) })
+      : await meineAenderungen({ ...frischGemeinsam, ladeStand });
     /* Nach optionalem KI-Aufruf Raumtor, Rolle, Notschalter und Betriebssteuerung erneut prüfen (fail-closed). */
     if (r.zusammenfassung && r.zusammenfassung.verfuegbar === true) {
       const nachTor = await sitzungsRaumTor(store(), s);
@@ -187,7 +208,7 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN, opt = {
       if (!nachOk) return antwort({ fehler: "Gibt es nicht." }, 404);
     }
     /* Abdruck des Plans, auf dem diese Liste beruht (für „gesehen“). */
-    const jetzt = await aenderungsstandErzeugen(gemeinsam);
+    const jetzt = await aenderungsstandErzeugen(frischGemeinsam);
     return mitTarifHinweis(antwort({ ...r, stand: abdruck(jetzt.zellen) }), tarifPA.erg);
   } catch (e) {
     const k = kernFehler(e);

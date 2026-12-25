@@ -16,7 +16,7 @@ import { alleKontenStreng } from "./konten.mjs";
 import { zweifaktorStand } from "./zweifaktor.mjs";
 import { betreiberZweifaktorId, betreiberPflicht } from "./betreiber-zweifaktor.mjs";
 import { kontoTestbetriebeJeTag, KONTO_TESTBETRIEBE_JE_TAG } from "./provisionierung.mjs";
-import { freigegebenerStand, RECHTSTEXTE_PFLICHT } from "./einwilligung.mjs";
+import { freigegebenerStand, istDemoStand, RECHTSTEXTE_PFLICHT } from "./einwilligung.mjs";
 import { unbestaetigtLoeschenTage, UNBESTAETIGT_LOESCHEN_TAGE } from "./accounts.mjs";
 
 /** Höchstalter aktiver Verwalterschlüssel und Betreibercodes (Tage seit `angelegt`) — sonst erneuern. */
@@ -37,32 +37,47 @@ export function mailwegBereit(env = process.env) {
 const alt = (angelegt, grenzeMs) => !Number.isFinite(Date.parse(angelegt)) || Date.parse(angelegt) < grenzeMs;
 
 const HAT_PLATZHALTER = /\[BEISPIEL-|\[ZU_KLAEREN|Status:\s*ENTWURF/i;
+const STAND_FORM = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
+const HEX8 = /^[0-9a-f]{8}$/;
 
 /**
  * Optionale Inhaltsprüfung für den Rechtstextstand (fail-closed bei Platzhaltern, Entwurfsstatus,
- * Standabweichung oder Prüfsummen-Drift).
+ * Demo-Stand, Standabweichung, doppelten Textkennungen oder Prüfsummen-Drift).
  * @param {string|null} freiStand
  * @param {{ erwarteterStand?: string, erwartetePruefsumme?: string, texte?: {id: string, text: string}[], pflicht?: readonly string[] }} pruefung
  * @returns {{ ok: boolean, grund: string|null }}
  */
 export function rechtstexteStandPruefen(freiStand, pruefung) {
-  if (freiStand === null) return { ok: false, grund: "kein freigegebener Stand" };
-  if (!pruefung || typeof pruefung !== "object") return { ok: false, grund: "Prüfdaten fehlen" };
+  if (typeof freiStand !== "string" || !STAND_FORM.test(freiStand) || istDemoStand(freiStand))
+    return { ok: false, grund: "kein freigegebener Stand" };
+  if (!pruefung || typeof pruefung !== "object" || Array.isArray(pruefung))
+    return { ok: false, grund: "Prüfdaten fehlen" };
   const { erwarteterStand, erwartetePruefsumme, texte, pflicht = RECHTSTEXTE_PFLICHT } = pruefung;
-  if (typeof erwarteterStand === "string" && freiStand !== erwarteterStand)
+  if (erwarteterStand !== undefined && (typeof erwarteterStand !== "string" || !erwarteterStand.trim() || freiStand !== erwarteterStand))
     return { ok: false, grund: "Stand weicht vom eingebauten Rechtstextstand ab" };
+  if (!Array.isArray(pflicht) || pflicht.length === 0 || pflicht.some((id) => typeof id !== "string" || !id.trim()))
+    return { ok: false, grund: "Pflichttextliste fehlt oder ist ungültig" };
   if (!Array.isArray(texte) || texte.length === 0)
     return { ok: false, grund: "Rechtstexte fehlen" };
-  const nachId = new Map(texte.filter((t) => t && typeof t.id === "string").map((t) => [t.id, String(t.text ?? "")]));
+  const nachId = new Map();
+  for (const t of texte) {
+    if (!t || typeof t !== "object" || typeof t.id !== "string" || !t.id.trim() || typeof t.text !== "string")
+      return { ok: false, grund: "Rechtstexte enthalten ungültigen Eintrag" };
+    if (nachId.has(t.id))
+      return { ok: false, grund: `Doppelter Rechtstext ${t.id}` };
+    nachId.set(t.id, t.text);
+  }
   for (const id of pflicht) {
     if (!nachId.has(id) || !nachId.get(id).trim())
       return { ok: false, grund: `Pflichttext ${id} fehlt oder ist leer` };
     if (HAT_PLATZHALTER.test(nachId.get(id)))
       return { ok: false, grund: `Pflichttext ${id} enthält Platzhalter oder Entwurfsstatus` };
   }
-  if (typeof erwartetePruefsumme === "string" && erwartetePruefsumme.length > 0) {
+  if (erwartetePruefsumme !== undefined) {
+    if (typeof erwartetePruefsumme !== "string" || !HEX8.test(erwartetePruefsumme))
+      return { ok: false, grund: "Prüfsumme der Rechtstexte ist ungültig" };
     const h = createHash("sha256");
-    for (const t of texte) h.update(String(t && t.text !== undefined ? t.text : ""));
+    for (const t of texte) h.update(t.text);
     if (h.digest("hex").slice(0, 8) !== erwartetePruefsumme)
       return { ok: false, grund: "Prüfsummen-Drift der Rechtstexte" };
   }
@@ -97,7 +112,9 @@ export async function registrierungBereit(store, { env = process.env, jetzt = Da
   /* SELBSTSTART-1: Ohne freigegebenen Rechtstextstand ist die öffentliche Anlage geschlossen (einwilligung.mjs).
      W28: Ein vorläufiger Demo-Stand ist keine Rechtsfreigabe und wird an `env` statt globalem `process.env` gemessen.
      W32: Mit optionaler `rechtstextPruefung` zusätzlich fail-closed gegen Platzhalter, Entwurf, Stand- und Prüfsummen-Drift. */
-  const rtCheck = rechtstextPruefung ? rechtstexteStandPruefen(freiStand, rechtstextPruefung) : { ok: freiStand !== null, grund: null };
+  const rtCheck = rechtstextPruefung !== null && rechtstextPruefung !== undefined
+    ? rechtstexteStandPruefen(freiStand, rechtstextPruefung)
+    : { ok: freiStand !== null, grund: null };
   p("rechtstexte", rtCheck.ok,
     "Rechtstextstand freigegeben (FREIGEGEBENER_STAND in server/lib/einwilligung.mjs; ohne ihn bleibt die öffentliche Anlage geschlossen)"
     + (rtCheck.grund ? ` — ${rtCheck.grund}` : ""));

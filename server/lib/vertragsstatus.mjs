@@ -56,8 +56,12 @@ const tagGueltig = (t) => typeof t === "string" && TAG.test(t) && !Number.isNaN(
 /** Plausibilität (W215 Review G3): nicht vor 2000; Vertragsbeginn höchstens ein Jahr, Vertragsende (längere Laufzeiten) höchstens zwei Jahre nach heute. */
 const GRENZE_FRUEH = "2000-01-01";
 const plausibel = (/** @type {string} */ tag, /** @type {string} */ heute, jahre = 1) => {
-  const d = new Date(`${heute}T00:00:00Z`); d.setUTCFullYear(d.getUTCFullYear() + jahre);
-  return tag >= GRENZE_FRUEH && tag <= d.toISOString().slice(0, 10);
+  const [j, m, t] = heute.split("-").map(Number);
+  const zielJahr = j + jahre;
+  const grenzeSpaet = zielJahr > 9999
+    ? "9999-12-31"
+    : new Date(Date.UTC(zielJahr, m - 1, Math.min(t, new Date(Date.UTC(zielJahr, m, 0)).getUTCDate()))).toISOString().slice(0, 10);
+  return tag >= GRENZE_FRUEH && tag <= grenzeSpaet;
 };
 const kennungGueltig = (k) => typeof k === "string" && KENNUNG.test(k) && !/^\.+$/.test(k);
 const refGueltig = (r) => typeof r === "string" && DURCH.test(r) && !/^\.+$/.test(r);
@@ -222,7 +226,7 @@ export function statusWechseln(v, a) {
       return absage("DATUM_UNPLAUSIBEL", "Das Vertragsende liegt vor dem Vertragsbeginn, vor 2000 oder mehr als zwei Jahre in der Zukunft.");
     ende = a.vertragsendeAm;
   }
-  if (a.nach === "vertragsende" && a.am < v.vertragsendeAm) return absage("VERTRAGSENDE_NICHT_ERREICHT", "Das Vertragsende ist noch nicht erreicht; der Übergang darf nicht davor datiert sein.");
+  if (a.nach === "vertragsende" && (!tagGueltig(v.vertragsendeAm) || a.am < v.vertragsendeAm)) return absage("VERTRAGSENDE_NICHT_ERREICHT", "Das Vertragsende ist noch nicht erreicht; der Übergang darf nicht davor datiert sein.");
   const alsV2 = v.format === VERTRAG_FORMAT_ERWEITERT || !VERTRAG_STATUS.includes(a.nach);
   if (!alsV2) {
     const e0 = { nr: v.historie.length + 1, von: v.status, nach: a.nach, am: a.am, durch: a.durch, vermerk: a.vermerk ? a.vermerk.trim() : null, beginn, ende, ref: null, vorher: letzte.hash };

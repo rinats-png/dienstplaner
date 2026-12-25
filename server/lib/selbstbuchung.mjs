@@ -127,6 +127,7 @@ export function monatsRechnung(m, monat, heute, {
 /** Warum dieser Betrieb nicht selbst buchen kann (Nr. 67 „Gesonderte Betreiberfreigabe“), sonst null. */
 export function sonderfall(m, heute, freigaben = PAKET_FREIGABEN, registry = BRANCHENMODULE, kundenOverride = null) {
   void freigaben; void registry;
+  if (!objekt(m)) return "Ungültige Betriebsdaten.";
   const pg = objekt(m.preisgestaltung) ? m.preisgestaltung : {};
   const monat = heute.slice(0, 7);
   if (kundenOverride && objekt(kundenOverride)) return "Für diesen Vertrag gilt ein individueller Sondervertrag.";
@@ -155,8 +156,12 @@ const sonderNein = (grund) => nein("BETREIBERFREIGABE", grund, true);
  * @param {{ heute: string, von: string, tarifwechsel: boolean, freigaben?: any, registry?: readonly any[], kundenOverride?: Record<string, any>|null }} k   freigaben/registry: Einspritzung für Prüfungen
  * @returns {any}
  */
-export function buchungRechnen(m, auftrag, { heute, von, tarifwechsel, freigaben = PAKET_FREIGABEN, registry = BRANCHENMODULE, kundenOverride = null }) {
-  const { bereich, zu, aktion } = auftrag || {};
+export function buchungRechnen(m, auftrag, k) {
+  if (!objekt(m) || !objekt(auftrag) || !objekt(k) || typeof k.heute !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(k.heute)) {
+    return nein("ANGABEN", "Ungültige Buchungsangaben.");
+  }
+  const { heute, von, tarifwechsel, freigaben = PAKET_FREIGABEN, registry = BRANCHENMODULE, kundenOverride = null } = k;
+  const { bereich, zu, aktion } = auftrag;
   const jetzt = heute.slice(0, 7);
   const ab = bereich === "credits" ? jetzt : monatNach(jetzt);
   const sonder = sonderfall(m, heute, freigaben, registry, kundenOverride);
@@ -168,7 +173,7 @@ export function buchungRechnen(m, auftrag, { heute, von, tarifwechsel, freigaben
   let felder, vorher, zielWert = zu;
 
   if (bereich === "tarif") {
-    if (!tarifwechsel) return nein("NICHT_FREIGEGEBEN", "Der Tarifwechsel ist zurzeit nicht möglich.");
+    if (tarifwechsel !== true) return nein("NICHT_FREIGEGEBEN", "Der Tarifwechsel ist zurzeit nicht möglich.");
     const rang = v.tarife.map((t) => t.id);
     vorher = tarifImMonat(m, ab);
     if (rang.indexOf(zu) >= 0 && rang.indexOf(zu) < rang.indexOf(m.tarif) && imJahr(m, ab))

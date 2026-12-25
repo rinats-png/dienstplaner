@@ -53,9 +53,10 @@ const eigen = (o, k) => (o && typeof o === "object" && Object.hasOwn(o, k) ? o[k
  * Prüft das vollständige BE-02-Gate inkl. EU-Datenresidenz (`vertex_gemini` + `europe-*`).
  * Gibt niemals API-Schlüssel, Projekt-ID oder Rohwerte aus `env` zurück.
  * @param {Record<string, string | undefined>} [env]
+ * @param {() => number} [jetzt]
  */
-export function geminiGatePruefen(env = process.env) {
-  const status = geminiLaufzeitStatus(env);
+export function geminiGatePruefen(env = process.env, jetzt = Date.now) {
+  const status = geminiLaufzeitStatus(env, jetzt);
   const fehlend = [...status.fehlend];
   if (!status.euDatenresidenz) fehlend.push("EU_RESIDENZ_FEHLT");
   return Object.freeze({
@@ -99,7 +100,7 @@ export function geminiLaufzeitFuerServer(deps) {
     return null;
   }
   const env = deps.env && typeof deps.env === "object" ? deps.env : process.env;
-  const gate = geminiGatePruefen(env);
+  const gate = geminiGatePruefen(env, deps.jetzt);
   const trockenTest = deps.erlaubeTrockenlauf === true && typeof deps.fetchFn === "function";
   if (!gate.offen && !trockenTest) return null;
   return erzeugeGeminiLaufzeit({ ...deps, env });
@@ -118,7 +119,7 @@ export function geminiLaufzeitFuerServer(deps) {
 export function erzeugeProduktivesGeminiGateway(optionen = {}) {
   if (!optionen || typeof optionen !== "object" || Array.isArray(optionen)) return null;
   const env = optionen.env && typeof optionen.env === "object" ? optionen.env : process.env;
-  const gate = geminiGatePruefen(env);
+  const gate = geminiGatePruefen(env, optionen.jetzt);
   if (!gate.offen) return null;
 
   let schluesselbund = optionen.schluesselbund || null;

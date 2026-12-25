@@ -30,11 +30,14 @@ function nachweise(p, ids) {
 const inhalt = (n) => JSON.stringify([n.ablauf || null, n.datei || null, n.vorhanden === true]);
 /** Wann und wer an jedem neuen oder geänderten Nachweis nach § 34a — vom Server; Unverändertes bleibt, wie gespeichert. */
 export function s34aStempeln(alt, mandant, k) {
-  const ids = new Set([...liste(alt.qualifikationen), ...liste(mandant.qualifikationen)]
+  if (!istObjekt(mandant)) return mandant;
+  const aObj = istObjekt(alt) ? alt : {};
+  const kObj = istObjekt(k) ? k : {};
+  const ids = new Set([...liste(aObj.qualifikationen), ...liste(mandant.qualifikationen)]
     .filter((q) => S34A_MARKEN.includes(q.s34a)).map((q) => q.id));
   if (!ids.size || !Array.isArray(mandant.personen)) return mandant;
-  const vorher = new Map(liste(alt.personen).map((p) => [String(p.id), p]));
-  const stempel = { erfasstAm: k.jetzt, erfasstVon: k.person ?? null };
+  const vorher = new Map(liste(aObj.personen).map((p) => [String(p.id), p]));
+  const stempel = { erfasstAm: kObj.jetzt, erfasstVon: kObj.person ?? null };
   return { ...mandant, personen: mandant.personen.map((p) => {
     if (!istObjekt(p)) return p;
     const a = vorher.get(String(p.id));
@@ -61,34 +64,36 @@ export function s34aStempeln(alt, mandant, k) {
  */
 export function s34aZusammen(alt, geschickt, k) {
   if (!istObjekt(geschickt)) return { mandant: geschickt };
+  const altObj = istObjekt(alt) ? alt : {};
+  const kObj = istObjekt(k) ? k : { darfOrgEdit: false, person: null, heute: null };
   let mandant = geschickt;
   const e = geschickt.einstellungen;
-  if (s34aAktiv(alt) && Object.prototype.hasOwnProperty.call(geschickt, "einstellungen") && !istObjekt(e))
+  if (s34aAktiv(altObj) && Object.prototype.hasOwnProperty.call(geschickt, "einstellungen") && !istObjekt(e))
     return { grund: "Die verbindliche Prüfung nach § 34a GewO lässt sich nicht abschalten." };
   if (istObjekt(e)) {
-    const gespeichert = alt && alt.einstellungen ? alt.einstellungen.s34a : undefined;
+    const gespeichert = altObj.einstellungen ? altObj.einstellungen.s34a : undefined;
     const wunsch = e.s34a;
     const neu = { ...e };
-    if (s34aAktiv(alt)) {
+    if (s34aAktiv(altObj)) {
       if (wunsch !== undefined && !(istObjekt(wunsch) && wunsch.aktiv === true))
         return { grund: "Die verbindliche Prüfung nach § 34a GewO lässt sich nicht abschalten." };
       neu.s34a = gespeichert;
     } else if (istObjekt(wunsch) && wunsch.aktiv === true) {
-      if (!k.darfOrgEdit) return { grund: "Die verbindliche Prüfung nach § 34a GewO aktiviert nur die Leitung (org.edit)." };
+      if (!kObj.darfOrgEdit) return { grund: "Die verbindliche Prüfung nach § 34a GewO aktiviert nur die Leitung (org.edit)." };
       if (wunsch.bestaetigt !== true) return { grund: "Die Aktivierung der Prüfung nach § 34a GewO braucht eine ausdrückliche Bestätigung." };
-      neu.s34a = { aktiv: true, seit: k.heute, von: k.person ?? null, bestaetigt: true };
+      neu.s34a = { aktiv: true, seit: kObj.heute, von: kObj.person ?? null, bestaetigt: true };
     } else if (gespeichert === undefined) delete neu.s34a;
     else neu.s34a = gespeichert;
     mandant = { ...mandant, einstellungen: neu };
   }
-  if (k.loeschlauf) return { mandant };
+  if (kObj.loeschlauf) return { mandant };
   /* Die Nachweisarten gehören auch vor der Aktivierung der Leitung — sie wirken mit ihr. */
-  if (!k.darfOrgEdit && Array.isArray(mandant.qualifikationen) && marken(mandant) !== marken(alt))
+  if (!kObj.darfOrgEdit && Array.isArray(mandant.qualifikationen) && marken(mandant) !== marken(altObj))
     return { grund: "Die Nachweisarten nach § 34a GewO ändert nur die Leitung (org.edit)." };
-  if (!s34aAktiv(alt) || k.darfOrgEdit) return { mandant: s34aStempeln(alt, mandant, { ...k, jetzt: k.jetzt || new Date().toISOString() }) };
+  if (!s34aAktiv(altObj) || kObj.darfOrgEdit) return { mandant: s34aStempeln(altObj, mandant, { ...kObj, jetzt: kObj.jetzt || new Date().toISOString() }) };
 
   if (Array.isArray(mandant.dienstarten)) {
-    const vorher = new Map(liste(alt.dienstarten).map((d) => [String(d.id), d]));
+    const vorher = new Map(liste(altObj.dienstarten).map((d) => [String(d.id), d]));
     for (const d of liste(mandant.dienstarten)) {
       const a = vorher.get(String(d.id));
       /* Auch die Form zählt: Eine Rufbereitschaft ohne Angabe ist keine Bewachungsaufgabe. */
@@ -97,12 +102,12 @@ export function s34aZusammen(alt, geschickt, k) {
     }
   }
   if (Array.isArray(mandant.personen)) {
-    const ids = new Set([...liste(alt.qualifikationen), ...liste(mandant.qualifikationen)]
+    const ids = new Set([...liste(altObj.qualifikationen), ...liste(mandant.qualifikationen)]
       .filter((q) => S34A_MARKEN.includes(q.s34a)).map((q) => q.id));
-    const vorher = new Map(liste(alt.personen).map((p) => [String(p.id), p]));
+    const vorher = new Map(liste(altObj.personen).map((p) => [String(p.id), p]));
     for (const p of liste(mandant.personen))
       if (nachweise(p, ids) !== nachweise(vorher.get(String(p.id)), ids))
         return { grund: `${NUR_LEITUNG}Nachweise nach § 34a GewO.` };
   }
-  return { mandant: s34aStempeln(alt, mandant, { ...k, jetzt: k.jetzt || new Date().toISOString() }) };
+  return { mandant: s34aStempeln(altObj, mandant, { ...kObj, jetzt: kObj.jetzt || new Date().toISOString() }) };
 }

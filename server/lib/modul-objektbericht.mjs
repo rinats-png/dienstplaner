@@ -53,13 +53,13 @@ function tageVon(von, bis) {
  *   dienstzeit: Personenkennungen im Dienst an diesem Tag, null wenn unbekannt
  * @returns {{ grund: string, code?: "zugriff" | "zeitraum" | "objekt" | "ereignisse" } | { objekt: string, von: string, bis: string, tage: any[], ereignisse: any[] }}
  */
-export function objektberichtDaten(m, { objektId, von, bis, zugriff, dienstzeit }) {
+export function objektberichtDaten(m, { objektId, von, bis, zugriff, dienstzeit } = /** @type {any} */ ({})) {
   if (zugriff !== "voll") return { grund: "Der Objektbericht ist nur für Planung und Leitung.", code: "zugriff" };
   const tage = tageVon(von, bis);
   if (!tage) return { grund: "Zeitraum: Datum im Format JJJJ-MM-TT, der Anfang vor dem Ende.", code: "zeitraum" };
   if (tage.length > OBJEKTBERICHT_GRENZEN.spanneTage) return { grund: `Zeitraum: höchstens ${OBJEKTBERICHT_GRENZEN.spanneTage} Tage.`, code: "zeitraum" };
   if (idSchluessel(objektId) === null) return { grund: "Objekt unbekannt.", code: "objekt" };
-  const objekt = (Array.isArray(m && m.objekte) ? m.objekte : []).find((o) => istObjekt(o) && o.id === objektId);
+  const objekt = (istObjekt(m) && Array.isArray(m.objekte) ? m.objekte : []).find((o) => istObjekt(o) && o.id === objektId);
   if (!objekt) return { grund: "Objekt unbekannt.", code: "objekt" };
   if (typeof dienstzeit !== "function") throw new Error("objektberichtDaten: Dienstzeit fehlt.");
   const dienste = (Array.isArray(m.dienstarten) ? m.dienstarten : []).filter((d) => istObjekt(d) && d.id).map((d) => d.id).sort();

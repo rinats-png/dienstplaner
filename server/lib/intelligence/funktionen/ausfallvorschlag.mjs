@@ -487,7 +487,7 @@ async function geminiF3Zusammenfassung(dispatcher, sitzung, von, bis, creditsFre
     const g = erg.ergebnis;
     const t = g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
     const k = g.kennzeichnung;
-    if (!t || [...t].length > F3_GEMINI_TEXT_MAX || !k || k.kiGestuetzt !== true || k.entwurf !== true) return null;
+    if (!t || [...t].length > F3_GEMINI_TEXT_MAX || !k || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht === true) return null;
     return {
       verfuegbar: true,
       text: t,

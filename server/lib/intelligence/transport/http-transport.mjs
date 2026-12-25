@@ -57,17 +57,16 @@ function jsonParsenSicher(text) {
 }
 
 function ausgabeAusText(text) {
-  const geparst = jsonParsenSicher(text);
+  if (typeof text !== "string") return null;
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  const geparst = jsonParsenSicher(trimmed);
   if (geparst && ("text" in geparst || "bausteine" in geparst)) {
-    const aus = {};
-    if ("text" in geparst) aus.text = geparst.text;
-    if ("bausteine" in geparst) aus.bausteine = geparst.bausteine;
-    return aus;
+    return geparst;
   }
-  if (typeof text === "string" && text.trim().length > 0) {
-    return { text };
-  }
-  return null;
+  /* Ungültige oder schemafremde JSON-Objekte (z. B. "{kaputt" oder '{"foo":"bar"}') fail-closed ablehnen. */
+  if (trimmed.startsWith("{")) return null;
+  return { text };
 }
 
 function nutzlastBauen(protokoll, eingabe) {
@@ -132,11 +131,11 @@ function authHeaderBauen(protokoll, schluessel, customHeader) {
 }
 
 function abbruchNormieren(roh) {
-  if (roh === undefined || roh === null) return undefined;
+  if (roh === undefined || roh === null || roh === "") return undefined;
   if (roh === "laenge" || roh === "max_tokens" || roh === "length" || roh === "MAX_TOKENS") return "laenge";
   if (roh === "stop" || roh === "end_turn" || roh === "STOP") return "stop";
   if (roh === "ende") return "ende";
-  return undefined;
+  return "sonst";
 }
 
 function antwortNormieren(protokoll, daten) {
@@ -182,9 +181,16 @@ function antwortNormieren(protokoll, daten) {
   }
 
   if (protokoll === "gemini_generate" || protokoll === "vertex_gemini") {
+    if (daten.promptFeedback && typeof daten.promptFeedback === "object" && daten.promptFeedback.blockReason) return null;
     const cand = Array.isArray(daten.candidates) ? daten.candidates[0] : null;
-    const parts = cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts : [];
-    const text = parts.filter((p) => p && typeof p === "object" && typeof p.text === "string").map((p) => p.text).join("\n");
+    if (!cand || typeof cand !== "object") return null;
+    const grund = cand.finishReason;
+    if (grund !== undefined && grund !== null && grund !== "STOP" && grund !== "MAX_TOKENS") return null;
+    const parts = cand.content && Array.isArray(cand.content.parts) ? cand.content.parts : [];
+    const text = parts
+      .filter((p) => p && typeof p === "object" && p.thought !== true && typeof p.text === "string")
+      .map((p) => p.text)
+      .join("\n");
     const ausgabe = ausgabeAusText(text);
     if (!ausgabe) return null;
     const u = daten.usageMetadata && typeof daten.usageMetadata === "object" ? daten.usageMetadata : {};
@@ -193,7 +199,7 @@ function antwortNormieren(protokoll, daten) {
     const basisAus = ganzeZahlOderNull(u.candidatesTokenCount);
     const thoughts = ganzeZahlOderNull(u.thoughtsTokenCount) || 0;
     const ausgabeToken = basisAus !== null ? basisAus + thoughts : (thoughts > 0 ? thoughts : undefined);
-    const abbruch = abbruchNormieren(cand ? cand.finishReason : undefined);
+    const abbruch = abbruchNormieren(grund);
     return {
       ausgabe,
       nutzung: { eingabeToken: basisEin + cached, ausgabeToken },
@@ -308,9 +314,9 @@ export function erzeugeHttpTransport(o) {
       const gelesen = await textBegrenztLesen(res, antwortBytesMax);
       if (gelesen.zuGross) return { status: 413 };
       const rohJson = jsonParsenSicher(gelesen.text);
-      if (!rohJson) return { status: 502 };
+      if (!rohJson) return { status: 422 };
       const normiert = antwortNormieren(protokoll, rohJson);
-      if (!normiert) return { status: 502 };
+      if (!normiert) return { status: 422 };
       return { status: res.status, daten: normiert };
     } catch (err) {
       if (ctrl.signal.aborted || (err && typeof err === "object" && (err.name === "AbortError" || err.name === "TimeoutError"))) {

@@ -57,12 +57,24 @@ const ARTEN = new Set(["annahme", "kuendigung", "kuendigungZuruecknehmen"]);
 const nurFelder = (o, erlaubt) => Object.keys(o).every((k) => erlaubt.includes(k));
 const FELDER_EINTRAG = ["nr", "art", "am", "person", "fassung", "dokumente", "wirksamZum", "vertretung", "vorher", "hash", "nachRuecknahmeNr"];
 
+const TAG = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_ZEIT = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+const tagGueltig = (t) => typeof t === "string" && TAG.test(t) && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))
+  && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
+const zeitstempelGueltig = (s) => {
+  if (typeof s !== "string" || !s) return false;
+  if (tagGueltig(s)) return true;
+  const m = ISO_ZEIT.exec(s);
+  return !!m && tagGueltig(m[1]) && !Number.isNaN(Date.parse(s));
+};
+const personGueltig = (p) => typeof p === "string" && p.trim() !== "";
+
 /** C06: Form eines Eintrags — Typen, Art, Dokumentform und Hashformat; die Hashkette selbst prüft `kettePruefen`. */
 function eintragFormGueltig(e) {
   if (!e || typeof e !== "object" || Array.isArray(e) || !nurFelder(e, FELDER_EINTRAG)) return false;
-  if (!ARTEN.has(e.art) || typeof e.am !== "string" || !e.am || Number.isNaN(Date.parse(e.am))) return false;
-  if (typeof e.person !== "string" || !e.person || e.vertretung !== true) return false;
-  if (!(e.wirksamZum === null || (typeof e.wirksamZum === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.wirksamZum)))) return false;
+  if (!ARTEN.has(e.art) || !zeitstempelGueltig(e.am)) return false;
+  if (!personGueltig(e.person) || e.vertretung !== true) return false;
+  if (!(e.wirksamZum === null || tagGueltig(e.wirksamZum))) return false;
   if (typeof e.vorher !== "string" || !HEX.test(e.vorher) || typeof e.hash !== "string" || !HEX.test(e.hash)) return false;
   if (e.art === "annahme") return typeof e.fassung === "string" && e.fassung !== "" && dokumenteGueltig(e.dokumente);
   return e.fassung === null && Array.isArray(e.dokumente) && e.dokumente.length === 0;
@@ -103,6 +115,9 @@ export function annehmen(kette, { person, am, fassung, dokumente, vertretungsber
   const frei = freigegebeneUnterlagen();
   if (!frei) return absage("NICHT_FREIGEGEBEN", "Zurzeit ist keine Fassung zur Zustimmung freigegeben.");
   if (vertretungsberechtigt !== true) return ERKLAERUNG_FEHLT();
+  if (!kettePruefen(kette)) return absage("VERTRAG_UNGUELTIG", "Die gespeicherte Kette ist nicht unversehrt.", 503);
+  if (!personGueltig(person)) return absage("ANGABEN", "Die Kennung der Person fehlt.", 400);
+  if (!zeitstempelGueltig(am)) return absage("DATUM", "Kein gültiger Zeitstempel.", 422);
   if (fassung !== frei.fassung || !dokumenteGueltig(dokumente) || dokumente.some((d, i) => d.sha256 !== frei.dokumente[i].sha256))
     return absage("FASSUNG", "Die Unterlagen wurden aktualisiert. Bitte lade neu und lies sie noch einmal.");
   if (kette.some((e) => e.art === "annahme" && e.fassung === frei.fassung && e.dokumente.every((d, i) => d.sha256 === frei.dokumente[i].sha256)))
@@ -112,7 +127,7 @@ export function annehmen(kette, { person, am, fassung, dokumente, vertretungsber
 
 /** Liefert eine noch offene, weder von der Leitung noch vom Betreiber zurückgenommene Kündigungserklärung oder null. */
 export function offeneKuendigung(kette, vertrag, heute) {
-  if (!Array.isArray(kette)) return null;
+  if (!Array.isArray(kette) || !tagGueltig(heute)) return null;
   let letzter = null;
   for (let i = kette.length - 1; i >= 0; i -= 1) {
     const e = kette[i];
@@ -138,6 +153,12 @@ export function kuendigungZuruecknehmen(kette, { person, am, heute, vertrag, ver
   if (vertrag.status !== "aktiv" && vertrag.status !== "gekuendigt")
     return absage("KEIN_LAUFENDER_VERTRAG", "Die Kündigung kann in diesem Vertragsstatus nicht mehr zurückgenommen werden.");
   if (vertretungsberechtigt !== true) return ERKLAERUNG_FEHLT();
+  if (!kettePruefen(kette))
+    return absage("VERTRAG_UNGUELTIG", "Die gespeicherte Kette ist nicht unversehrt.", 503);
+  if (!personGueltig(person))
+    return absage("ANGABEN", "Die Kennung der Person fehlt.", 400);
+  if (!zeitstempelGueltig(am) || !tagGueltig(heute))
+    return absage("DATUM", "Kein gültiges Datum.", 422);
   const offen = offeneKuendigung(kette, vertrag, heute);
   if (!offen)
     return absage("KEINE_OFFENE_KUENDIGUNG", "Es liegt keine offene Kündigungserklärung vor.");
@@ -156,6 +177,12 @@ export function kuendigen(kette, { person, am, heute, vertrag, jahresAb, vertret
   if (vertrag.status !== "aktiv")
     return absage("KEIN_LAUFENDER_VERTRAG", "Für diesen Betrieb ist kein laufender, ungekündigter Vertrag erfasst.");
   if (vertretungsberechtigt !== true) return ERKLAERUNG_FEHLT();
+  if (!kettePruefen(kette))
+    return absage("VERTRAG_UNGUELTIG", "Die gespeicherte Kette ist nicht unversehrt.", 503);
+  if (!personGueltig(person))
+    return absage("ANGABEN", "Die Kennung der Person fehlt.", 400);
+  if (!zeitstempelGueltig(am) || !tagGueltig(heute))
+    return absage("DATUM", "Kein gültiges Datum.", 422);
   /* Offen ist eine frühere Erklärung, solange ihr Ende nicht vorbei ist und der Betreiber sie nicht danach zurückgenommen hat.
      Bei mehreren Übergängen am selben Kalendertag schützt `nachRuecknahmeNr` neue Erklärungen vor bereits früheren Rücknahmen;
      wenn beide Seiten volle ISO-Zeitstempel tragen, wird zeitstempelgenau verglichen. Alt-Einträge fallen auf den Datumsvergleich zurück. */

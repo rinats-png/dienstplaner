@@ -31,7 +31,22 @@ const STANDARD_VERTEX_BASIS = "https://europe-west3-aiplatform.googleapis.com/v1
 const STANDARD_DEV_BASIS = "https://generativelanguage.googleapis.com/v1beta";
 const MAX_ZUSATZPAKETE_JE_MONAT = 50;
 
+const DATUM = /^(\d{4})-(\d{2})-(\d{2})$/;
 const eigen = (o, k) => (o && typeof o === "object" && Object.hasOwn(o, k) ? o[k] : undefined);
+
+/** Gültiges Kalenderdatum, nicht nach dem heutigen UTC-Tag (`jetztMs`); unbrauchbare Uhr → false (paritätisch zu `freigabeGate`). */
+function avvDatumGueltig(s, jetztMs) {
+  const m = typeof s === "string" ? DATUM.exec(s) : null;
+  if (!m) return false;
+  const jahr = Number(m[1]);
+  const monat = Number(m[2]);
+  const tag = Number(m[3]);
+  const d = new Date(Date.UTC(jahr, monat - 1, tag));
+  if (!(d.getUTCFullYear() === jahr && d.getUTCMonth() === monat - 1 && d.getUTCDate() === tag)) return false;
+  if (typeof jetztMs !== "number" || !Number.isFinite(jetztMs)) return false;
+  const n = new Date(jetztMs);
+  return d.getTime() <= Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate());
+}
 
 /**
  * Berechnet die verbindlichen §-2-Grenzen eines einzelnen Kundenbetriebs
@@ -59,7 +74,7 @@ export function mandantenBudgetGrenzen(eingabe) {
   });
 }
 
-export function endpunktAusEnv(env) {
+export function endpunktAusEnv(env, jetzt = Date.now) {
   const roh = String(eigen(env, GEMINI_ENV_NAMEN.endpunkt) || "vertex_gemini").trim().toLowerCase();
   const protokoll = roh === "gemini_generate" ? "gemini_generate" : "vertex_gemini";
   const region = String(eigen(env, GEMINI_ENV_NAMEN.region) || "europe-west3").trim();
@@ -80,7 +95,9 @@ export function endpunktAusEnv(env) {
   const schluesselOk = typeof schluessel === "string" && schluessel.replace(/\s+/g, "").length >= 20;
   const urlOk = basisUrlPruefen(basisUrl).ok;
   const vertexOk = protokoll !== "vertex_gemini" || (/^[a-z][a-z0-9-]{4,62}$/.test(projekt) && /^[a-z0-9-]{2,32}$/.test(region));
-  const avvOk = /^\d{4}-\d{2}-\d{2}$/.test(avvDatum);
+  let jetztMs;
+  try { jetztMs = typeof jetzt === "function" ? jetzt() : undefined; } catch { jetztMs = undefined; }
+  const avvOk = avvDatumGueltig(avvDatum, jetztMs);
   const euResidenz = protokoll === "vertex_gemini" && region.startsWith("europe-");
   return { protokoll, region, projekt, basisUrl, eurJeUsd, monatsbudgetGesamtEuro, avvDatum, liveAktiv, schluesselOk, urlOk, vertexOk, avvOk, euResidenz };
 }
@@ -89,9 +106,10 @@ export function endpunktAusEnv(env) {
  * Gibt ausschließlich sichere Booleans, Modellkennungen und Statuscodes zurück —
  * niemals Schlüssel, Projektkennungen oder Zugangsdaten.
  * @param {Record<string, string | undefined>} [env]
+ * @param {() => number} [jetzt]
  */
-export function geminiLaufzeitStatus(env = {}) {
-  const e = endpunktAusEnv(env);
+export function geminiLaufzeitStatus(env = {}, jetzt = Date.now) {
+  const e = endpunktAusEnv(env, jetzt);
   const fehlend = [];
   if (!e.liveAktiv) fehlend.push("LIVE_SCHALTER_AUS");
   if (!e.schluesselOk) fehlend.push("SCHLUESSEL_FEHLT");

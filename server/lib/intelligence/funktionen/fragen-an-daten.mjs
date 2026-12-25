@@ -373,7 +373,7 @@ export async function frageAnDaten(o) {
         const g = await ausfuehrer.ausfuehren(sitzung, { funktion: "F6", eingabe });
         const wahl = g && g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
         const k = g && g.kennzeichnung;
-        if (wahl && k && k.kiGestuetzt === true && k.entwurf === true && verfuegbar.some((a) => a.id === wahl)) gewaehlt = ABFRAGEN.find((a) => a.id === wahl);
+        if (wahl && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht !== true && verfuegbar.some((a) => a.id === wahl)) gewaehlt = ABFRAGEN.find((a) => a.id === wahl);
       }
     } catch { /* der Text der Ausnahme verlässt das Modul nie */ }
     if (!gewaehlt) return { ...kopf, status: "keine_passende_abfrage", text: F6_TEXT_KEIN_TREFFER, verfuegbareAbfragen: verfuegbar };
@@ -401,7 +401,7 @@ export async function frageAnDaten(o) {
       const g = await ausfuehrer.ausfuehren(sitzung, { funktion: "F6", eingabe });
       const text = g && g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
       const k = g && g.kennzeichnung;
-      if (text && k && k.kiGestuetzt === true && k.entwurf === true)
+      if (text && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht !== true)
         modell = { status: "fertig", text, kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
     } catch { /* der Text der Ausnahme verlässt das Modul nie: er könnte die Frage tragen */ }
   }

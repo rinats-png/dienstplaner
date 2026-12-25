@@ -1301,14 +1301,16 @@ export async function ketteSteuernAktion({ store, sitzung, ketteId, aktion, jetz
  * (`ausfallclaim:*` via link/EEXIST) — auch nach Prozess-Absturz geht kein Übergang verloren
  * und kein Kandidat wird doppelt angefragt!
  */
-export async function ausfallNachfassen(store, { jetzt = new Date(), bis = Date.now() + 30_000, maxLaeufe = 50, opt = {} } = {}) {
+export async function ausfallNachfassen(store, { jetzt = new Date(), bis = Date.now() + 30_000, maxLaeufe = 50, abbruch = /** @type {() => boolean} */ (() => false), opt = {} } = {}) {
+  const stoppen = () => abbruch() || Date.now() >= bis;
+  if (stoppen()) return { bearbeitet: 0, uebersprungen: 0 };
   const keys = await listeKeys(store, "ausfallwarte:");
   const jetztMs = jetzt.getTime();
   let bearbeitet = 0;
   let uebersprungen = 0;
 
   for (const key of keys) {
-    if (bearbeitet >= maxLaeufe || Date.now() >= bis) break;
+    if (bearbeitet >= maxLaeufe || stoppen()) break;
     const eintrag = await liesJSON(store, key);
     if (!istObj(eintrag) || !eintrag.faelligAt) continue;
     const faelligMs = Date.parse(eintrag.faelligAt);
@@ -1395,6 +1397,8 @@ export async function ausfallNachfassen(store, { jetzt = new Date(), bis = Date.
     }
     bearbeitet++;
   }
-  await bereinigeAusfallClaims(store, { jetzt });
+  if (!stoppen()) {
+    await bereinigeAusfallClaims(store, { jetzt }).catch(() => {});
+  }
   return { bearbeitet, uebersprungen };
 }

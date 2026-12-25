@@ -134,6 +134,7 @@ export async function nachweisAktion({ store, sitzung, rumpf, jetzt }, an = ENTW
   if (an !== true) return ab(nein("entwurfsmodell-aus"));
   const sf = sitzungFehler(sitzung);
   if (sf) return ab(nein(sf));
+  if (!(jetzt instanceof Date) || !Number.isFinite(jetzt.getTime())) return ab(nein("anfrage-ungueltig"));
   const heute = betriebstag(jetzt);
   if (nachweisFehler(rumpf, heute)) return { ...ab(nein("nachweis-ungueltig")), daten: { ok: false, code: "nachweis-ungueltig", text: nachweisFehler(rumpf, heute) } };
   const am = jetzt.toISOString();
@@ -163,6 +164,7 @@ export async function aktivierungAktion({ store, sitzung, rumpf, jetzt }, an = E
     && Number.isInteger(rumpf.nachweisStand) && text(rumpf.rechtsgrundlage, 10, 1000);
   const zuruecknehmen = istObjekt(rumpf) && rumpf.aktion === "zuruecknehmen" && nurFelder(rumpf, ["aktion"]);
   if (!aktivieren && !zuruecknehmen) return ab(nein("anfrage-ungueltig"));
+  if (!(jetzt instanceof Date) || !Number.isFinite(jetzt.getTime())) return ab(nein("anfrage-ungueltig"));
   const heute = betriebstag(jetzt);
   const am = jetzt.toISOString();
   const von = String(sitzung.person);
@@ -182,8 +184,8 @@ export async function aktivierungAktion({ store, sitzung, rumpf, jetzt }, an = E
     if (e.aktiv !== true) return { absage: nein("nicht-aktiv") };
     const seit = Date.parse(typeof e.am === "string" ? e.am : "");
     const versionen = istObjekt(m.veroeffentlichung) ? Object.values(m.veroeffentlichung) : [];
-    if (!Number.isFinite(seit) || jetzt.getTime() - seit > RUECKWEG_TAGE * 86400000
-      || versionen.some((v) => istObjekt(v) && Number.isInteger(v.version) && v.version > 1)) return { absage: nein("rueckweg-zu") };
+    if (!Number.isFinite(seit) || seit > jetzt.getTime() || jetzt.getTime() - seit > RUECKWEG_TAGE * 86400000
+      || versionen.some((v) => istObjekt(v) && !(Number.isInteger(v.version) && v.version === 1))) return { absage: nein("rueckweg-zu") };
     /* Nichts überschrieben: die Angaben der Aktivierung bleiben, dazu der Verlaufseintrag. */
     const neu = { ...e, aktiv: false, verlauf: [...verlauf, { aktion: "zurueckgenommen", am, von }] };
     return { mandant: { ...m, einstellungen: { ...ein, entwurfsmodell: neu } }, daten: { aktiv: false } };

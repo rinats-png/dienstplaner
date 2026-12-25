@@ -495,7 +495,9 @@ export function zahlungsadapterVertragPruefen(adapter) {
   if (typeof adapter.istMock !== "boolean") {
     return fehler(ADAPTER_FEHLERCODES.ADAPTER_VERTRAG_UNGUELTIG, "Adapter muss istMock als Boolean ausweisen.");
   }
-  if (!adapter.istMock && !LIVE_ZAHLUNG_FREIGEGEBEN) {
+  if ((!adapter.istMock && !LIVE_ZAHLUNG_FREIGEGEBEN)
+    || (adapter.liveZahlungFreigegeben === true && !LIVE_ZAHLUNG_FREIGEGEBEN)
+    || (adapter.buchungAktiv === true && !BUCHUNG_AKTIV)) {
     return fehler(
       ADAPTER_FEHLERCODES.LIVE_GESPERRT,
       "Live-Zahlungsadapter ist gesperrt (LIVE_ZAHLUNG_FREIGEGEBEN = false).",
@@ -548,13 +550,18 @@ function rechnungNormalisieren(r) {
     ? r.rechnungsNummer.trim()
     : (typeof r.nummer === "string" && r.nummer.trim() ? r.nummer.trim() : null);
   const mandantId = typeof r.mandantId === "string" && r.mandantId.trim() ? r.mandantId.trim() : null;
-  const faellig = typeof r.faelligAm === "string" && datumGueltig(r.faelligAm)
-    ? r.faelligAm
-    : (typeof r.faellig === "string" && datumGueltig(r.faellig) ? r.faellig : null);
+  let faellig = null;
+  if (r.faelligAm !== undefined && r.faelligAm !== null) {
+    faellig = typeof r.faelligAm === "string" && datumGueltig(r.faelligAm) ? r.faelligAm : null;
+  } else if (typeof r.faellig === "string" && datumGueltig(r.faellig)) {
+    faellig = r.faellig;
+  }
 
   let bruttoCent = null;
-  if (typeof r.bruttoCent === "number" && Number.isSafeInteger(r.bruttoCent) && Math.abs(r.bruttoCent) <= BETRAG_MAX_CENT) {
-    bruttoCent = r.bruttoCent;
+  if (r.bruttoCent !== undefined && r.bruttoCent !== null) {
+    if (typeof r.bruttoCent === "number" && Number.isSafeInteger(r.bruttoCent) && Math.abs(r.bruttoCent) <= BETRAG_MAX_CENT) {
+      bruttoCent = r.bruttoCent;
+    }
   } else if (typeof r.bruttoEuro === "number") {
     bruttoCent = euroZuCentExakt(r.bruttoEuro);
   } else if (typeof r.brutto === "number") {

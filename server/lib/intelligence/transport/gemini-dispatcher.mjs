@@ -146,9 +146,9 @@ export function geminiAktivierungsVorpruefung(env = {}) {
  * @param {any} laufzeit
  * @param {Record<string, string | undefined>} env
  */
-function dispatcherAusLaufzeit(laufzeit, env) {
+function dispatcherAusLaufzeit(laufzeit, env, jetzt) {
   const paritaet = geminiKatalogParitaetPruefen();
-  const gate = geminiGatePruefen(env);
+  const gate = geminiGatePruefen(env, jetzt);
   const basisStatus = gate.status;
   const laufzeitAktiv = Boolean(laufzeit && laufzeit.gateOffen);
 
@@ -165,7 +165,7 @@ function dispatcherAusLaufzeit(laufzeit, env) {
   }
 
   function hilfeGateway() {
-    return laufzeitAktiv ? laufzeit.hilfeGateway() : null;
+    return laufzeitAktiv && paritaet.ok ? laufzeit.hilfeGateway() : null;
   }
 
   /**
@@ -186,13 +186,23 @@ function dispatcherAusLaufzeit(laufzeit, env) {
       });
     }
 
-    if (!laufzeitAktiv) {
+    if (eingabe.anfrage !== undefined && (!eingabe.anfrage || typeof eingabe.anfrage !== "object" || Array.isArray(eingabe.anfrage))) {
+      return Object.freeze({
+        ok: false,
+        modus: "abgelehnt",
+        code: "ANFRAGE_UNGUELTIG",
+        ergebnis: null,
+      });
+    }
+
+    if (!laufzeitAktiv || !paritaet.ok) {
+      const grund = !laufzeitAktiv ? "GATE_GESCHLOSSEN" : "KATALOG_PARITAET_FEHLER";
       if (rueckfall) {
         const ergebnis = await rueckfall();
         return Object.freeze({
           ok: true,
           modus: "deterministisch_rueckfall",
-          grund: "GATE_GESCHLOSSEN",
+          grund,
           fehlend: gate.fehlend,
           ergebnis,
         });
@@ -200,14 +210,14 @@ function dispatcherAusLaufzeit(laufzeit, env) {
       return Object.freeze({
         ok: false,
         modus: "gesperrt",
-        grund: "GATE_GESCHLOSSEN",
+        grund,
         fehlend: gate.fehlend,
         ergebnis: null,
       });
     }
 
     try {
-      const anfrage = eingabe && eingabe.anfrage && typeof eingabe.anfrage === "object" ? eingabe.anfrage : {};
+      const anfrage = eingabe.anfrage ? eingabe.anfrage : {};
       const ziel = funktion === "F9" ? laufzeit.hilfeGateway() : laufzeit.gateway;
       const ergebnis = await ziel.ausfuehren(eingabe.sitzung, { ...anfrage, funktion });
       return Object.freeze({
@@ -251,7 +261,7 @@ function dispatcherAusLaufzeit(laufzeit, env) {
 export function erzeugeGeminiFunktionsDispatcher(deps = null) {
   const env = deps && deps.env && typeof deps.env === "object" ? deps.env : {};
   const laufzeit = geminiLaufzeitFuerServer(deps);
-  return dispatcherAusLaufzeit(laufzeit, env);
+  return dispatcherAusLaufzeit(laufzeit, env, deps && deps.jetzt);
 }
 
 /**
@@ -265,5 +275,5 @@ export function erzeugeProduktivenGeminiDispatcher(optionen = {}) {
   const env = optionen.env && typeof optionen.env === "object" ? optionen.env : process.env;
   const produkt = erzeugeProduktivesGeminiGateway({ ...optionen, env });
   if (!produkt) return null;
-  return dispatcherAusLaufzeit(produkt.laufzeit, env);
+  return dispatcherAusLaufzeit(produkt.laufzeit, env, optionen.jetzt);
 }

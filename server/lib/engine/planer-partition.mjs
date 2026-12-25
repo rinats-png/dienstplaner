@@ -488,8 +488,9 @@ export function planeVorschlagPartitioniert(m, ym, opt, part, angeboten, startwe
       break;
     }
     teileAusgefuehrt++;
-    /* Einheit allein über der Obergrenze: im Kern bei der Obergrenze geschnitten (Teilvorschlag der Einheit). */
-    const teilGeschnitten = r.teilvorschlag === true;
+    /* Einheit allein über der Obergrenze: im Kern (oder beim Übernehmen) bei der Obergrenze geschnitten (Teilvorschlag der Einheit). */
+    const ueberKappe = capAktiv && gesetzt.length + anzahlTeil > maxEinteilungen;
+    const teilGeschnitten = r.teilvorschlag === true || ueberKappe;
     if (teilGeschnitten) { zerschnitten = true; gekapptGlobal = true; } else einheitenGeplant++;
     if (r.aufwand) {
       verbrauchtGes += Number(r.aufwand.verbraucht) || 0;
