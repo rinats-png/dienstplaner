@@ -240,7 +240,7 @@ describe("V4-3b Branchenmodule: Messung", () => {
     const e = jeHauptansicht(inv)[SCHNITT];
     expect(e.dateien).toBe(13 + BE12_Z3_DATEIEN.length);
     expect(e.sichtbar).toBe(13 + BE12_Z3_DATEIEN.length);
-    expect(e.zeilen).toBe(876 + W2_E3_KERN_ZEILEN + W7B_W17A_KERN_ZEILEN + W20A_KERN_ZEILEN + FB312_KERN_ZEILEN + W20_KONTI_ZEILEN + W4W5_KERN_ZEILEN + 2027);   // BE-12 Bundle-S: +1797 (4 neue *Ansicht.jsx) + Bundle-V: +17 + Bundle-W: +213 (revierPlan/wechselPlan-Masken & Tourenplan fail-closed)
+    expect(e.zeilen).toBe(876 + W2_E3_KERN_ZEILEN + W7B_W17A_KERN_ZEILEN + W20A_KERN_ZEILEN + FB312_KERN_ZEILEN + W20_KONTI_ZEILEN + W4W5_KERN_ZEILEN + 2030);   // BE-12 Bundle-S: +1797 (4 neue *Ansicht.jsx) + Bundle-V: +17 + Bundle-W: +213 + W08: +3 (WechselschichtAnsicht darfGruppen RBAC-Split)
     expect(e.formLiterale).toBe(0);
     expect(e.farbLiterale).toBe(0);
     expect(e.farbrein).toBe(13 + BE12_Z3_DATEIEN.length);

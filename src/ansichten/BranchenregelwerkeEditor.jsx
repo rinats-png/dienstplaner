@@ -43,7 +43,7 @@ const FELD_LABELS = Object.freeze({
   wegezeitAnrechnung: "Wegezeit anrechnen",
   ruhezeitNachEinsatzStunden: "Ruhezeit nach Einsatzende",
   ersatzruhetagSonntagTage: "Ersatzruhetag Sonntag (Frist)",
-  ersatzruhetagFeiertagWochen: "Ersatzruhetag Feiertag (Frist)",
+  ersatzruhetagFeiertagWochen: "Ersatzruhetag Feiertag (Frist)", mindestSonntageFreiImJahr: "Beschäftigungsfreie Sonntage je Jahr",
   feiertagsausgleichTage: "Feiertagsausgleich (Zeitraum)",
   wochenendausgleichMindestFreiImMonat: "Freie Wochenenden je Monat",
   freizeitausgleichVorVerguetung: "Freizeitausgleich vor Vergütung",
@@ -107,7 +107,7 @@ function RegelFeldZeile({ label, feld, pfadId, disabled, readOnly = false, onWer
           {!gesetzlich && !offen && <Pill size="sm" tone="ok">eingetragen</Pill>}
         </div>
         <small id={hintId}>{feld.hinweis}</small>
-        {feld.fundstelle && <small>Fundstelle: {feld.fundstelle}</small>}
+        {feld.fundstelle && <small>Fundstelle: {feld.fundstelle}</small>}{typeof feld.quellenUrl === "string" && /^https:\/\/[^\s]+$/.test(feld.quellenUrl) && <small> <a href={feld.quellenUrl} target="_blank" rel="noopener noreferrer">Gesetzliche Quelle</a></small>}
       </div>
       <div className="p0-zeile-aktion">
         {feld.einheit === "boolean" ? (

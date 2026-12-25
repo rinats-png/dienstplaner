@@ -13,6 +13,7 @@ import { begutachten, verbesserungZaehlen } from "../lib/intelligence/funktionen
 import { verbessernZaehlAuftrag } from "../lib/planer-verbessern-aktion.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { mitTarifHinweis, tarifWegPruefen, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
+import { geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
 
 /* ==========================================================================
    PLAN-GUTACHTEN (WP-I34, F18)
@@ -38,6 +39,17 @@ const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
 
 const PLANUNG = new Set(["leitung", "planer"]);
 const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+
+function creditsGesperrt(mandant) {
+  const b = mandant && mandant.intelligenceBuchung;
+  if (!b || typeof b !== "object") return false;
+  const stand = geminiKundenCreditStand({
+    tarifId: b.tarif,
+    zusatzpakete: Number.isInteger(b.zusatzpakete) ? b.zusatzpakete : 0,
+    verbrauchCredits: Number.isFinite(b.verbrauchCredits) ? b.verbrauchCredits : 0,
+  });
+  return !!stand && stand.gesperrt === true;
+}
 
 /** Darf F18 in diesem Betrieb jetzt antworten (Notschalter, Steuerung des Betriebs)? */
 const betriebFrei = (s, mandant) => !!mandant && !kiNotschalterGreift(s.bestand, mandant.id) && kiBetriebsEntscheidung(mandant.einstellungen, "F18") === "OK";
@@ -109,7 +121,8 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN, opt = {}) {
     const frisch = await frischFrei(s, an);
     if (!frisch.ok) return frisch.response || antwort(frisch.daten, frisch.status);
     const sitzung = { ...s, rolle: frisch.rolleWirksam, person: String(s.person) };
-    const dispatcher = opt && opt.dispatcher && typeof opt.dispatcher.status === "function" && typeof opt.dispatcher.ausfuehren === "function"
+    const frischMandant = eigenerMandant(frisch.bestand, s);
+    const dispatcher = !creditsGesperrt(frischMandant) && opt && opt.dispatcher && typeof opt.dispatcher.status === "function" && typeof opt.dispatcher.ausfuehren === "function"
       ? opt.dispatcher
       : null;
     const r = await begutachten({
@@ -120,10 +133,11 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN, opt = {}) {
       freigegeben: true,
       ...(dispatcher ? { dispatcher } : {}),
     });
-    /* Nach optionalem KI-Aufruf Notschalter, Pause, Raumtor, Rolle und Betrieb erneut prüfen (fail-closed). */
+    /* Nach optionalem KI-Aufruf Notschalter, Pause, Raumtor, Rolle, Betrieb und Credit-Sperre erneut prüfen (fail-closed). */
     if (r.zusammenfassung && r.zusammenfassung.verfuegbar === true) {
       const nach = await frischFrei(s, an);
       if (!nach.ok) return nach.response || antwort(nach.daten, nach.status);
+      if (creditsGesperrt(eigenerMandant(nach.bestand, s))) return antwort({ fehler: "Gibt es nicht." }, 404);
     }
     /* Verbessern-Modus (Plan 7.5): gerechnet im Planer-Faden, die Zahlen holt die Oberfläche über den Planer-Auftrag. Ohne Recht,
        Freigabe oder bei voller Warteschlange bleibt das Gutachten ohne diesen Teil. */

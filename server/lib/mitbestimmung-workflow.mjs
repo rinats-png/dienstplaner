@@ -2,7 +2,10 @@
    MITBESTIMMUNG-WORKFLOW — Formales BR-/PR-/MAV-Zustimmungs- und Freigabeverfahren
 
    Rein, client- und serverfähig (kein node:crypto, keine Ablage, keine Uhr).
-   Standardmäßig dunkel hinter Default-Schalter CENTRIC_MITBESTIMMUNG_WORKFLOW = false.
+   Standardmäßig dunkel; geschaltet wird ausschließlich über die Umgebungsvariable
+   process.env.CENTRIC_MITBESTIMMUNG_WORKFLOW === "true" (mitbestimmungWorkflowAktiv /
+   mitbestimmungWorkflowSchalterAn). Die exportierte Konstante CENTRIC_MITBESTIMMUNG_WORKFLOW = false
+   dokumentiert nur die Vorgabe und wird zur Laufzeit nicht ausgewertet.
 
    Statusmaschine:
      entwurf → vorgelegt → stellungnahme → (zugestimmt | mit_auflagen | abgelehnt)
@@ -22,7 +25,7 @@
    ========================================================================== */
 import { sha256Hex } from "./monatsabschluss.mjs";
 
-/** Default-Schalter: dunkel (AUS). */
+/** Gepinnte Vorgabe-Konstante (AUS); zur Laufzeit ungenutzt — aktiv schaltet nur process.env.CENTRIC_MITBESTIMMUNG_WORKFLOW === "true". */
 export const CENTRIC_MITBESTIMMUNG_WORKFLOW = false;
 /** Keine Genehmigungsfiktion durch Fristablauf. */
 export const GENEHMIGT_DURCH_ZEITABLAUF = false;

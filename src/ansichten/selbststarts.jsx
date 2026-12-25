@@ -73,7 +73,7 @@ export function Selbststarts({ db, akt }) {
     finally { setLoescht(null); }
   };
 
-  const liste = (stand && stand.selbststarts) || [];
+  const liste = Array.isArray(stand?.selbststarts) ? stand.selbststarts : [];
   /* Nicht noch eine Tabelle: der Name kommt aus dem Branchenprofil, und
      alte Kennungen führt brancheVon selbst zurück. */
   const brancheName = (id) => brancheVon(id).name;
@@ -189,10 +189,11 @@ export function Selbststarts({ db, akt }) {
                     </div>
                     <div style={{ textAlign: "right", fontSize: 12.5, color: C.dim,
                       minWidth: 0 }}>
-                      <div style={{ ...NUM }}>{fKurz(s.angelegt.slice(0, 10))}</div>
+                      <div style={{ ...NUM }}>{typeof s.angelegt === "string" ? fKurz(s.angelegt.slice(0, 10)) : "—"}</div>
                       <div style={{ marginTop: 4 }}>
-                        {rest > 0 ? `Test bis ${fKurz(s.laeuftAb.slice(0, 10))}`
-                          : `abgelaufen ${fKurz(s.laeuftAb.slice(0, 10))}`}</div>
+                        {typeof s.laeuftAb === "string"
+                          ? (rest > 0 ? `Test bis ${fKurz(s.laeuftAb.slice(0, 10))}` : `abgelaufen ${fKurz(s.laeuftAb.slice(0, 10))}`)
+                          : "—"}</div>
                       <code style={{ display: "block", fontSize: 11, marginTop: 7,
                         color: C.aus, overflowWrap: "anywhere", ...NUM }}>{s.raum}</code>
                       <Btn size="sm" kind="danger" style={{ marginTop: 10 }}
@@ -215,8 +216,8 @@ export function Selbststarts({ db, akt }) {
               {[["Vorgänge", stand.gesamt, null],
                 ["Abgewiesen", stand.abgewiesen, stand.abgewiesen ? "warn" : null],
                 ["Fehler", stand.fehler, stand.fehler ? "danger" : null],
-                ["Auffällige Herkünfte", (stand.auffaellig || []).length,
-                  (stand.auffaellig || []).length ? "warn" : null]].map(
+                ["Auffällige Herkünfte", (Array.isArray(stand.auffaellig) ? stand.auffaellig : []).length,
+                  (Array.isArray(stand.auffaellig) ? stand.auffaellig : []).length ? "warn" : null]].map(
                 ([label, wert, ton]) => (
                 <div key={label}>
                   <div style={{ fontSize: 12.5, color: C.dim }}>{label}</div>
@@ -225,7 +226,7 @@ export function Selbststarts({ db, akt }) {
                     {zahl(wert || 0)}</div>
                 </div>))}
             </div>
-            {(stand.auffaellig || []).length > 0 && (
+            {Array.isArray(stand.auffaellig) && stand.auffaellig.length > 0 && (
               <div style={{ padding: "0 var(--pad-x) 18px" }}>
                 <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.55, marginBottom: 10 }}>
                   Mehrfach abgewiesene Herkünfte. Kennungen sind gekürzte Prüfsummen —
@@ -234,11 +235,11 @@ export function Selbststarts({ db, akt }) {
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {stand.auffaellig.slice(0, 8).map((a, i) => (
                     <Pill key={i} size="sm" tone="warn">
-                      {a.kennung.slice(0, 10)}… · {a.versuche}×</Pill>))}
+                      {String(a?.kennung || "").slice(0, 10)}… · {a?.versuche ?? 0}×</Pill>))}
                 </div>
               </div>)}
             {/* W52-Review (d): Betreiberhinweis — Vergabe und Entzug des Einzelrechts „Lohnfreigabe“ (nur mit Schalter belegt). */}
-            {(stand.lohnfreigabe || []).length > 0 && (
+            {Array.isArray(stand.lohnfreigabe) && stand.lohnfreigabe.length > 0 && (
               <div style={{ padding: "0 var(--pad-x) 18px" }}>
                 <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.55, marginBottom: 10 }}>
                   Recht zur Lohnfreigabe vergeben oder entzogen — bei Unklarheit mit dem Betrieb klären.

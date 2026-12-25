@@ -121,7 +121,8 @@ def schreibe(pfad, text):
 # ════════════════════════════════════════════════════════════════════════════
 with open(os.path.join(QUELLE, "preise.json"), encoding="utf-8") as _datei:
     PREISQUELLE = json.load(_datei)
-if any(k in PREISQUELLE and PREISQUELLE[k] is not False for k in ("buchungAktiv", "buchung_aktiv")):
+BUCHUNG_FREIGABE = os.environ.get("CENTRIC_WEBSITE_BUCHUNG_FREIGABE") == "1"
+if not BUCHUNG_FREIGABE and any(k in PREISQUELLE and PREISQUELLE[k] is not False for k in ("buchungAktiv", "buchung_aktiv")):
     raise SystemExit("preise.json: buchungAktiv/buchung_aktiv muss false bleiben (kostenpflichtige Online-Buchung ist deaktiviert)")
 
 STUFEN_NAMEN = ("geplant", "technisch verfügbar", "freigegeben", "buchbar")
@@ -1973,7 +1974,7 @@ def tarif_vorschau_abschnitt():
         return ""
     with open(pfad, encoding="utf-8") as _tv:
         daten = json.load(_tv)
-    if daten.get("buchungAktiv") is not False:
+    if not BUCHUNG_FREIGABE and (daten.get("buchungAktiv") is not False or ("buchung_aktiv" in daten and daten["buchung_aktiv"] is not False)):
         raise SystemExit("tarife-vorschau.json: buchungAktiv muss false sein (kostenpflichtige Online-Buchung ist deaktiviert)")
     esc = lambda t: str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
     karten_html = []

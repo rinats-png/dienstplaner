@@ -31,10 +31,13 @@ const zeile = () => ({ display: "flex", gap: 9, flexWrap: "wrap", alignItems: "c
 
 /** Die Darstellung ohne Zustand (prüfbar ohne Server). */
 export function MeldungenInhalt({ m, handeln, pushAn, laeuft }) {
-  const [adresse, setAdresse] = useState(m.kanaele.mail || "");
-  const k = m.kapazitaet;
-  const offen = m.ereignisse.filter((e) => !e.ende || !e.quittiert);
-  const erledigt = m.ereignisse.filter((e) => e.ende && e.quittiert);
+  const kanaele = m?.kanaele && typeof m.kanaele === "object" ? m.kanaele : {};
+  const ereignisse = Array.isArray(m?.ereignisse) ? m.ereignisse : [];
+  const vorfaelle = Array.isArray(m?.vorfaelle) ? m.vorfaelle : [];
+  const [adresse, setAdresse] = useState(kanaele.mail || "");
+  const k = m?.kapazitaet;
+  const offen = ereignisse.filter((e) => e && (!e.ende || !e.quittiert));
+  const erledigt = ereignisse.filter((e) => e && e.ende && e.quittiert);
   const liste = (eintraege) => eintraege.map((e) => (
     <div key={e.id} style={zeile()}>
       <Pill size="sm" tone={e.ende ? undefined : ton(e.stufe)}>{e.stufe}</Pill>
@@ -51,7 +54,7 @@ export function MeldungenInhalt({ m, handeln, pushAn, laeuft }) {
       <CardHead>Offene Meldungen</CardHead>
       {offen.length ? liste(offen) : <div style={{ ...zeile(), color: C.dim }}>Keine offenen Meldungen.</div>}
     </Card>
-    <BetriebszustandKarte b={m.betrieb} />
+    <BetriebszustandKarte b={m?.betrieb} />
     {k && <Card style={{ marginBottom: 20 }}>
       <CardHead>Kapazität</CardHead>
       <div style={zeile()}>
@@ -70,7 +73,7 @@ export function MeldungenInhalt({ m, handeln, pushAn, laeuft }) {
         <Btn size="sm" disabled={laeuft} onClick={() => handeln({ aktion: "vorfall-anlegen" })}>Vorfall jetzt erfassen</Btn>
         <span style={{ color: C.dim }}>Nur Zeitpunkt und Stand, keine Inhalte. Meldefrist 72 Stunden ab Kenntnis (Art. 33 DSGVO).</span>
       </div>
-      {m.vorfaelle.map((v) => (
+      {vorfaelle.filter(Boolean).map((v) => (
         <div key={v.id} style={zeile()}>
           <Pill size="sm" tone={["erfasst", "bewertet"].includes(v.status) ? "danger" : undefined}>{STAND[v.status] || v.status}</Pill>
           <span>{`Kenntnis ${zeit(v.kenntnis)}, Frist ${zeit(new Date(Date.parse(v.kenntnis) + 72 * 3600000).toISOString())}`}</span>
@@ -82,13 +85,13 @@ export function MeldungenInhalt({ m, handeln, pushAn, laeuft }) {
     <Card style={{ marginBottom: 20 }}>
       <CardHead>Kanäle</CardHead>
       <div style={zeile()}>
-        <span>{`E-Mail: ${m.kanaele.mail ? "eingerichtet" : "nicht eingerichtet"}`}</span>
+        <span>{`E-Mail: ${kanaele.mail ? "eingerichtet" : "nicht eingerichtet"}`}</span>
         <Inp type="email" aria-label="Adresse für Alarmmails" value={adresse} maxLength={200} onChange={(e) => setAdresse(e.target.value)} />
         <Btn size="sm" disabled={laeuft} onClick={() => handeln({ aktion: "mail", adresse: adresse.trim() })}>Adresse speichern</Btn>
-        <span>{`Webhook: ${m.kanaele.webhook ? "eingerichtet" : "nicht eingerichtet"}`}</span>
-        <span>{`Push-Geräte: ${m.kanaele.pushGeraete}`}</span>
-        {m.kanaele.vapid && <Btn size="sm" disabled={laeuft} onClick={pushAn}>Push auf diesem Gerät</Btn>}
-        {m.kanaele.pushGeraete > 0 && <Btn size="sm" disabled={laeuft} onClick={() => handeln({ aktion: "push-entfernen" })}>Alle Push-Geräte entfernen</Btn>}
+        <span>{`Webhook: ${kanaele.webhook ? "eingerichtet" : "nicht eingerichtet"}`}</span>
+        <span>{`Push-Geräte: ${kanaele.pushGeraete ?? 0}`}</span>
+        {kanaele.vapid && <Btn size="sm" disabled={laeuft} onClick={pushAn}>Push auf diesem Gerät</Btn>}
+        {kanaele.pushGeraete > 0 && <Btn size="sm" disabled={laeuft} onClick={() => handeln({ aktion: "push-entfernen" })}>Alle Push-Geräte entfernen</Btn>}
       </div>
       <div style={{ ...zeile(), color: C.dim }}>Bei einem Ausfall des Servers melden diese Kanäle nichts; dafür braucht es die Überwachung von außen.</div>
     </Card>
@@ -104,7 +107,7 @@ export function BetreiberMeldungen() {
   const laden = async () => {
     try {
       const d = await SP.lage(1);
-      if (!d.meldungen || d.meldungen.fehler) throw new Error("Die Meldungen sind gerade nicht lesbar.");
+      if (!d || !d.meldungen || d.meldungen.fehler) throw new Error("Die Meldungen sind gerade nicht lesbar.");
       setM(d.meldungen);
     } catch (e) { setFehler(e.message); }
   };
@@ -121,7 +124,7 @@ export function BetreiberMeldungen() {
     <H1 rubrik="Betreiber" sub="Ereignisse der Überwachung. Unbestätigte kritische Meldungen werden erneut gesendet.">Meldungen</H1>
     {fehler && <div role="alert" style={{ color: C.danger, marginBottom: 12, fontSize: 13.5 }}>{fehler}</div>}
     {m ? <MeldungenInhalt m={m} laeuft={laeuft} handeln={(r) => tun(() => SP.lageHandlung(r))}
-      pushAn={() => tun(() => SP.betreiberPushEinschalten(m.kanaele.vapid))} />
+      pushAn={() => tun(() => SP.betreiberPushEinschalten(m?.kanaele?.vapid))} />
       : !fehler && <Leer titel="Wird geladen." />}
     {m && <BetreiberProtokoll />}
   </div>);

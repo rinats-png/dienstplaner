@@ -2494,6 +2494,8 @@ export async function zustellStatusLaden() {
    stünde sonst in jeder Sitzung als Konsolenfehler (der Browser meldet ihn, gleich wie das Skript ihn behandelt). */
 /** @returns {Promise<{modus: string, adresse: boolean, bestaetigt: boolean, ausstehend: boolean}|null>} */
 export async function mailBestaetigungStand() {
+  /* Demo-Sitzungen fragen keine Mailbestätigung ab (kein Versand im Demoraum, kein 400-Konsolenfehler bei Demo ohne Person). */
+  if (zugang && zugang.demo === true) return null;
   if ((await zustellwerte()).mailbestaetigung !== true) return null;
   try {
     const a = await fetch("/zustellung/mailbestaetigung", { headers: kopf() });

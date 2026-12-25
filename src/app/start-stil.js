@@ -577,6 +577,45 @@ button.th-k{cursor:pointer;}
 .m-tabs button{position:relative;}
 .m-tabs .m-zahl{top:4px; right:calc(50% - 26px);}
 
+/* W26-W15 (PB-49): Touch-Ziele >= 44×44 px fuer pruef (820×1180), MonatsKnopf,
+   Befund-/Untergrenzen-Raster und Feldmodus-Schalter (320×700) ohne Desktop-Regression (>= 1200 px, feiner Zeiger). */
+@media (pointer: coarse), (min-width: 600px) and (max-width: 1199px), (max-width: 599px){
+  html[data-v4-app] .mp-kompakt > div:first-child .btn,
+  html[data-v4-app] .plan-kompakt > div:first-child .btn,
+  html[data-v4-app] .pr-kompakt > div:first-child .btn,
+  html[data-v4-app] .pr-kompakt .btn-sm,
+  html[data-v4-app] .pr-kompakt .seg button,
+  html[data-v4-app] .st-bereich-knopf,
+  html[data-v4-app] .mk-monat button,
+  html[data-v4-app] .mk-monat-pfeil,
+  html[data-v4-app] .uv-knopf,
+  html[data-v4-app] .uv-zelle{min-width:44px; min-height:44px; box-sizing:border-box;}
+  html[data-v4-app] .mp-kompakt > div:first-child .btn,
+  html[data-v4-app] .plan-kompakt > div:first-child .btn,
+  html[data-v4-app] .pr-kompakt > div:first-child .btn,
+  html[data-v4-app] .mk-monat button{height:auto; justify-content:center;}
+  html[data-v4-app] .uv-raster{overflow-x:auto; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain;
+    max-width:100%; min-width:0; padding-bottom:4px; gap:4px !important;
+    grid-template-columns:minmax(48px, 76px) repeat(7, minmax(44px, 1fr)) !important;}
+  html[data-v4-app] .schalter{min-width:44px; min-height:44px; width:44px; height:44px; background:transparent;
+    display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box;}
+  html[data-v4-app] .schalter::before{content:""; position:absolute; top:50%; left:50%; width:40px; height:24px;
+    transform:translate(-50%, -50%); border-radius:var(--v4-r-pille); background:var(--v4-steuer);}
+  html[data-v4-app] .schalter.on{background:transparent;}
+  html[data-v4-app] .schalter.on::before{background:var(--v4-accent);}
+  html[data-v4-app] .schalter i{top:50%; left:calc(50% - 17.5px); transform:translateY(-50%);}
+  html[data-v4-app] .schalter.on i{transform:translate(17px, -50%);}
+}
+@media (forced-colors: active) and (pointer: coarse), (forced-colors: active) and (min-width: 600px) and (max-width: 1199px), (forced-colors: active) and (max-width: 599px){
+  html[data-v4-app] .schalter::before{border:1px solid ButtonText;}
+  html[data-v4-app] .schalter.on::before{background:Highlight; border-color:Highlight;}
+}
+
+/* W10: Notschalter-Anzeige in ki-steuerung.jsx ohne zusätzliche Inline-Stile (v4-3b-einstellungen / w109 Pin). */
+.ki-notschalter-section{margin-bottom:18px;}
+.ki-notschalter-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
+.ki-notschalter-label{color:var(--v4-text, inherit);}
+
 /* CR425-LANDSCAPE-POLISH (P1-8.5): Beim Drucken keine abgeschnittenen Scrollcontainer. */
 @media print{
   .scrollbereich,

@@ -23,6 +23,7 @@ export const istDemoWerkstatt = () => {
   try { return typeof zugangsdaten === "function" && zugangsdaten()?.demo === true; } catch { return false; }
 };
 import { herkunftKennzeichnung } from "../../../server/lib/intelligence/herkunft.mjs";
+import { UEBERSETZUNG_HINWEIS } from "../../../server/lib/intelligence/funktionen/nachrichten-sprachen.mjs";
 
 export const WERKSTATT_ROLLEN = Object.freeze(["leitung", "planer"]);
 export const WERKSTATT_TEXTE = Object.freeze({
@@ -34,6 +35,7 @@ export const WERKSTATT_TEXTE = Object.freeze({
   tagesvorlage: "Bei einem Tag und einem Bereich sind das alle Beschäftigten des Bereichs, nicht nur die Eingeteilten.",
   gekuerzt: "Die Liste ist gekürzt.", nichtGesendet: "Nichts wurde gesendet. Die Nachricht verfasst und verschickt ein Mensch.",
   kopieren: "Text kopieren", kopiert: "Kopiert.", original: "Deutsche Fassung",
+  entwurfUngeprueft: "Dieser Entwurf ist nicht geprüft und nicht veröffentlicht. Bitte vor dem Versand prüfen.",
   uebersetzungFehlt: "Eine Übersetzung ist für eigene Stichworte derzeit nicht verfügbar; gezeigt wird die deutsche Fassung.",
   eingabe: "Bitte eine Vorlage und die verlangten Angaben wählen oder Stichworte schreiben (3 bis 200 Zeichen).",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
@@ -83,6 +85,16 @@ export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKo
   if (!e || typeof e !== "object") return null;
   if (e.status === "abgelehnt") return <p role="status">{text(e.text) || WERKSTATT_TEXTE.fehler}</p>;
   if (e.status !== "ok" || !e.entwurf || typeof e.entwurf !== "object") return null;
+  const modellFertig = !!e.modell && typeof e.modell === "object" && e.modell.status === "fertig";
+  const modellKenn = modellFertig && e.modell.kennzeichnung && typeof e.modell.kennzeichnung === "object" ? e.modell.kennzeichnung : null;
+  if (modellFertig && (!modellKenn || modellKenn.kiGestuetzt !== true || modellKenn.entwurf !== true || modellKenn.veroeffentlicht === true)) {
+    return <p role="status">{WERKSTATT_TEXTE.fehler}</p>;
+  }
+  const uebersHinweis = e.uebersetzung && typeof e.uebersetzung === "object"
+    ? (e.uebersetzung.status === "nicht_verfuegbar"
+      ? WERKSTATT_TEXTE.uebersetzungFehlt
+      : (text(e.uebersetzung.hinweis) || (e.uebersetzung.geprueft === false ? UEBERSETZUNG_HINWEIS : "")))
+    : "";
   const aktuell = typeof bearbeitetText === "string" ? bearbeitetText : text(e.entwurf.text);
   const bearbeitet = aktuell !== text(e.entwurf.text);
   const h = e.herkunft && typeof e.herkunft === "object" ? herkunftKennzeichnung({ herkunft: e.herkunft.herkunft, bearbeitet }) : null;
@@ -96,7 +108,8 @@ export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKo
         <textarea className="inp" rows={6} style={{ width: "100%", boxSizing: "border-box" }} value={aktuell} onChange={(ev) => onText && onText(ev.target.value)} />
       </Field>
       {h && h.text ? <p role="note">{h.text}</p> : null}
-      {e.uebersetzung && typeof e.uebersetzung === "object" ? <p role="note">{e.uebersetzung.status === "nicht_verfuegbar" ? WERKSTATT_TEXTE.uebersetzungFehlt : text(e.uebersetzung.hinweis)}</p> : null}
+      {modellFertig && modellKenn.geprueft === false ? <p role="note">{WERKSTATT_TEXTE.entwurfUngeprueft}</p> : null}
+      {uebersHinweis ? <p role="note">{uebersHinweis}</p> : null}
       {e.original && typeof e.original === "object" ? <details><summary>{WERKSTATT_TEXTE.original}</summary><p>{text(e.original.betreff)}</p><p>{text(e.original.text)}</p></details> : null}
       <Btn onClick={() => onKopieren && onKopieren(aktuell)}>{WERKSTATT_TEXTE.kopieren}</Btn>
       {kopiert ? <span role="status"> {WERKSTATT_TEXTE.kopiert}</span> : null}

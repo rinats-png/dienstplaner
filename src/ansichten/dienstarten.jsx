@@ -15,6 +15,7 @@ import { Farbwahl } from "../ui/farbwahl.jsx";
 import { Icon } from "../gestalt/icons.jsx";
 import { istArchiviert } from "../lib/dienstart-archiv.js";
 import { quoteAusProzent, quoteProzent } from "../../server/lib/fachkraftquote.mjs";
+import { S34A_ARTEN, s34aAktiv, s34aBranche, s34aEinordnung } from "../../server/lib/s34a.mjs";
 
 
 /* ========================= DIENSTARTEN — frei gestaltbar ================== */
@@ -185,9 +186,12 @@ export function Dienstarten({ sitz, akt }) {
   const editierbar = darf(sitz, "shift.edit") && (darf(sitz, "org.edit") || darf(sitz, "pattern.edit"));
   const leer = { name: "", kurz: "", start: "08:00", ende: "16:00", pause: 0, farbe: PALETTE[0], ort: "",
     posten: false, quelle: null, form: "regel", fachkraftQuote: null, zweiterAbschnitt: null,
-    aufenthalt: null, abrufMinuten: null, einsatzAnteil: null,
+    aufenthalt: null, abrufMinuten: null, einsatzAnteil: null, s34a: "",
     mindest: { mo_do: "", fr: "", sa: "", so: "" }, mindestQual: {} };
   const [f, setF] = useState(leer);
+  /* § 34a GewO (10.02): Sichtbarkeit in Bewachungsbranchen oder bei aktivierter Prüfung; Einordnung ändert nur Leitung (org.edit). */
+  const zeigeS34a = s34aAktiv(m) || s34aBranche(m.branche);
+  const kannS34a = darf(sitz, "org.edit");
   /* Altstand ohne Mindestbesetzung (A-4): Der Dialog öffnet mit leeren Feldern und dem Hinweis „fehlt" — kein
      stilles 0. Ein Altwert als Text ("2") öffnet als Zahl und wird erst mit diesem Speichern als Zahl geschrieben. */
   const [ohneMindest, setOhneMindest] = useState(false);
@@ -235,6 +239,7 @@ export function Dienstarten({ sitz, akt }) {
       if (kennzeichnen) for (const qu of m.qualifikationen) if ((qu.fachkraft === true) !== fachWahl.includes(qu.id)) akt.setzeQual(qu.id, "fachkraft", fachWahl.includes(qu.id));
     }
     if (md.weglassen) delete g.mindest; else g.mindest = md.mindest;
+    if (!g.s34a) delete g.s34a;
     if (neu) akt.neueDienstart(g); else akt.aendereDienstart(bearbeitet, g);
     setBearbeitet(null);
   };
@@ -281,6 +286,20 @@ export function Dienstarten({ sitz, akt }) {
               {mitQuote && quoteProzent(d.fachkraftQuote) && (
                 <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginTop: 9 }}>
                   <Pill size="sm" tone="accent">Fachkraftanteil mindestens {quoteProzent(d.fachkraftQuote)} %</Pill></div>)}
+              {zeigeS34a && (() => {
+                const ein = s34aEinordnung(d);
+                const ton = ein.offen ? "warn" : ein.art === "keine" ? "ok" : "accent";
+                const text = ein.offen
+                  ? "§ 34a: Einordnung offen"
+                  : ein.art === "sachkunde"
+                    ? "§ 34a: Sachkunde"
+                    : ein.art === "bewachung"
+                      ? "§ 34a: Unterrichtung"
+                      : (d.form === "ruf" && !d.s34a ? "§ 34a: keine (Rufbereitschaft)" : "§ 34a: keine Bewachung");
+                return (
+                  <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginTop: 9 }} data-befund="dienstart-s34a">
+                    <Pill size="sm" tone={ton}>{text}</Pill></div>);
+              })()}
               {Object.entries(d.mindestQual || {}).filter(([, n]) => n > 0).length > 0 && (
                 <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginTop: 9 }}>
                   {Object.entries(d.mindestQual).filter(([, n]) => n > 0).map(([qid, n]) => {
@@ -470,6 +489,18 @@ export function Dienstarten({ sitz, akt }) {
                 onChange={(e) => { setQuoteText(e.target.value); setQuoteFehler(""); }} /></Field>
             {quoteFehler && <div role="alert" style={{ fontSize: 12.5, color: C.danger, marginTop: 6 }}>{quoteFehler}</div>}
           </div>)}
+          {zeigeS34a && (
+            <Field label="Einordnung nach § 34a GewO"
+              hint={kannS34a
+                ? "Nicht eingeordnete Dienstarten gelten konservativ als Bewachungsaufgabe (außer Rufbereitschaft)."
+                : "Die Einordnung nach § 34a GewO ändert ausschließlich die Leitung."}>
+              <Sel value={f.s34a || ""} disabled={!kannS34a}
+                aria-label={`Einordnung nach § 34a GewO für ${f.name || "neue Dienstart"}`}
+                onChange={(e) => setF({ ...f, s34a: e.target.value })}>
+                <option value="">{f.form === "ruf" ? "nicht eingeordnet (Rufbereitschaft: keine Prüfung)" : "nicht eingeordnet (gilt als Bewachungsaufgabe)"}</option>
+                {Object.entries(S34A_ARTEN).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </Sel>
+            </Field>)}
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", paddingTop: 8 }}>
             <Btn kind="quiet" onClick={() => setBearbeitet(null)}>Abbrechen</Btn>
             <Btn kind="primary" onClick={speichern}>Speichern</Btn>

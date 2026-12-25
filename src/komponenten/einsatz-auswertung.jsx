@@ -74,7 +74,7 @@ function Karte({ personId, ym, api, start }) {
 
   return (
     <Card className="kachel-karte auswertung-karte" data-einsatz-auswertung>
-      <div className="kachel-karte-kopf"><strong>Einsätze im Monat</strong></div>
+      <div className="kachel-karte-kopf"><strong>Einsätze im Monat · Rechenkern-Gegenrechnung</strong></div>
       <div>Zeigt die erfassten Einsätze abschnittsgenau, nur zum Lesen. Jeder Abruf wird protokolliert.</div>
       <div className="zeilenkachel">
         <Field label="Monat der Auswertung"><Inp type="month" value={monat} disabled={laeuft}

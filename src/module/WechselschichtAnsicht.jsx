@@ -82,7 +82,8 @@ const zaehleIstAmTag = (plan, gruppeId, tag) => {
  *   periodeTage?: number,
  *   matrixTage?: number,
  *   kannSchreiben?: boolean,
- *   onSpeichern?: (daten: { wechselgruppen: any[], wechselPlan: Record<string, any> }) => void | Promise<void>,
+ *   darfGruppen?: boolean,
+ *   onSpeichern?: (daten: { wechselgruppen?: any[], wechselPlan?: Record<string, any> }) => void | Promise<void>,
  *   module?: readonly any[],
  * }} props
  */
@@ -92,9 +93,11 @@ export function WechselschichtAnsicht({
   periodeTage = WECHSELSCHICHT_STANDARD_PERIODE,
   matrixTage = 14,
   kannSchreiben = false,
+  darfGruppen,
   onSpeichern,
   module,
 }) {
+  const kannGruppen = darfGruppen === undefined ? kannSchreiben : darfGruppen === true;
   const gruppen = useMemo(
     () => (Array.isArray(m && m.wechselgruppen) ? m.wechselgruppen.filter((g) => g && typeof g === "object") : []),
     [m],
@@ -206,7 +209,7 @@ export function WechselschichtAnsicht({
     const naechsterPlan = { ...plan, [`${pid}|${tag}`]: { gruppe: gid, phase: phaseNum } };
     try {
       if (typeof onSpeichern === "function") {
-        await onSpeichern({ wechselgruppen: gruppen, wechselPlan: naechsterPlan });
+        await onSpeichern({ wechselPlan: naechsterPlan });
       } else if (typeof fetch === "function") {
         const res = await fetch("/api/wechselschicht", {
           method: "POST",
@@ -375,7 +378,7 @@ export function WechselschichtAnsicht({
         </div>
       )}
 
-      {kannSchreiben && (
+      {kannGruppen && (
         <form
           onSubmit={handleSpeichern}
           aria-labelledby="wechsel-form-titel"

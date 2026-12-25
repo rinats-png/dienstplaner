@@ -81,14 +81,16 @@ export function Demozugaenge() {
     finally { setLaeuft(null); }
   };
 
+  const eintraegeListe = Array.isArray(liste) ? liste : [];
+  const kontenListe = Array.isArray(konten?.zugaenge) ? konten.zugaenge : [];
   /* Nach Gruppen, wie auf der Startseite — so erkennt man Doppelte sofort. */
   const gruppen = {};
-  for (const d of liste || []) (gruppen[d.gruppe || "Weitere"] = gruppen[d.gruppe || "Weitere"] || []).push(d);
+  for (const d of eintraegeListe) (gruppen[d.gruppe || "Weitere"] = gruppen[d.gruppe || "Weitere"] || []).push(d);
   /* Doppelte markieren: gleicher Raum, gleicher Betrieb, gleiche Rolle. */
   const schluessel = (d) => `${d.bestand}·${d.betrieb ?? 0}·${d.rolle}`;
   const zaehl = {};
-  for (const d of liste || []) zaehl[schluessel(d)] = (zaehl[schluessel(d)] || 0) + 1;
-  const doppelte = (liste || []).filter((d) => zaehl[schluessel(d)] > 1).length;
+  for (const d of eintraegeListe) zaehl[schluessel(d)] = (zaehl[schluessel(d)] || 0) + 1;
+  const doppelte = eintraegeListe.filter((d) => zaehl[schluessel(d)] > 1).length;
 
   return (
     <div>
@@ -155,7 +157,7 @@ export function Demozugaenge() {
           und bereits gesperrte Einträge. Hier findet sich ein zweiter
           Betreibercode, den ein doppelter Skriptlauf hinterlassen hat. */}
       <Card style={{ marginTop: 26 }}>
-        <CardHead right={konten && !kontenFehler && <Lab>{zahl((konten.zugaenge || []).length)} Konten
+        <CardHead right={konten && !kontenFehler && <Lab>{zahl(kontenListe.length)} Konten
           {konten.bestand ? ` · Raum ${konten.bestand}` : ""}</Lab>}>
           Zugänge des Demoraums</CardHead>
         <div style={{ padding: "14px var(--pad-x)", fontSize: 13, color: C.dim, lineHeight: 1.55,
@@ -168,9 +170,9 @@ export function Demozugaenge() {
           <div style={{ padding: "14px var(--pad-x)", color: C.danger, fontSize: 14 }}>{kontenFehler}</div>)}
         {konten === null ? (
           <Laden zeilen={3} text="Konten werden geladen …" />
-        ) : (konten.zugaenge || []).length === 0 ? (!kontenFehler &&
+        ) : kontenListe.length === 0 ? (!kontenFehler &&
           <Leer titel="Keine Konten" text="In diesem Raum gibt es keine Zugänge." />
-        ) : (konten.zugaenge || []).map((z, i, alle) => {
+        ) : kontenListe.map((z, i, alle) => {
           const rolle = ROLLEN.find((r) => r.id === z.rolle)?.label || z.rolle;
           return (
             <div key={z.kennung} style={{ padding: "13px var(--pad-x)", display: "flex", gap: 14,

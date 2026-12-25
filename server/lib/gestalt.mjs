@@ -23,6 +23,7 @@ import { pauseZuLang } from "./zeitregeln.mjs";
 import { einheitenBedarfFehler } from "./einheitsbedarf.mjs";
 import { einsatzbereicheBestandFehler } from "./einsatzbereiche.mjs";
 import { synchron, TAKT } from "./nachgeben.mjs";
+import { S34A_ARTEN } from "./s34a.mjs";
 
 /* W131 (Häppchen, lib/nachgeben.mjs): Die Prüfungen über alle Einträge sind auch als Schritte-Generator da (`…Schritte`);
    `yield` bietet alle TAKT Schritte eine Pause an. Die bisherigen Funktionen laufen dieselben Schritte ohne Pause. */
@@ -262,6 +263,9 @@ const DIENSTART_ZEITEN = [["start", DIENSTART_BEGINN, "der Beginn"], ["ende", DI
 /** Leer oder fehlend ist erlaubt (wie bisher); sonst nur eine Zeichenkette in der Form des Musters. */
 const dienstartZeitGueltig = (wert, muster) => wert === undefined || wert === null || wert === ""
   || (typeof wert === "string" && muster.test(wert));
+/** § 34a GewO-Einordnung an einer Dienstart: leer/fehlend = noch nicht eingeordnet, sonst nur ein gültiger Schlüssel aus S34A_ARTEN. */
+const dienstartS34aGueltig = (wert) => wert === undefined || wert === null || wert === ""
+  || (typeof wert === "string" && Object.prototype.hasOwnProperty.call(S34A_ARTEN, wert));
 
 /**
  * Prüft neue und in `mindest` geänderte Dienstarten. Gibt null oder { grund, feld } zurück.
@@ -281,6 +285,9 @@ export function dienstartenFehler(bestand, vorher = null) {
         return { grund: `Bei Dienstart ${d.name || d.id || j} ist ${wort} keine Uhrzeit (SS:MM).`,
           feld: `mandanten[${i}].dienstarten[${j}].${feldName}` };
     }
+    if (!(gespeichert && gespeichert.s34a === d.s34a) && !dienstartS34aGueltig(d.s34a))
+      return { grund: `Bei Dienstart ${d.name || d.id || j} ist die Einordnung nach § 34a GewO ungültig.`,
+        feld: `mandanten[${i}].dienstarten[${j}].s34a` };
     if (gespeichert && mindestGleich(gespeichert.mindest, d.mindest)) continue;
     const f = mindestFehler(d.mindest);
     if (f) return { grund: `Bei Dienstart ${d.name || d.id || j} ${f}.`, feld: `mandanten[${i}].dienstarten[${j}].mindest` };

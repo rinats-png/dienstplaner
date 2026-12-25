@@ -91,7 +91,7 @@ function vorgangTon(v) {
 
 function vorgaengeSortiert(liste) {
   if (!Array.isArray(liste)) return [];
-  return [...liste].sort((a, b) => ((a.fristAblaufAm || 0) - (b.fristAblaufAm || 0)) || String(a.id || "").localeCompare(String(b.id || "")));
+  return [...liste].filter(Boolean).sort((a, b) => ((a.fristAblaufAm || 0) - (b.fristAblaufAm || 0)) || String(a.id || "").localeCompare(String(b.id || "")));
 }
 
 function fehlerText(e, fallback) {
@@ -197,19 +197,19 @@ export function BetreiberKiLoeschkontrolleAnsicht({
       {fehler && <div role="alert" className="c15-kilk-fehler">{fehler}</div>}
       {statusText && <div role="status" aria-live="polite" className="c15-kilk-status">{statusText}</div>}
 
-      {sperren.filter((s) => s.klarnamenPausiert).length > 0 && (
+      {sperren.filter((s) => s && s.klarnamenPausiert).length > 0 && (
         <Card>
           <CardHead right={<Pill size="sm" tone="danger">Pause aktiv</Pill>}>
             Pausierte Klarnamen-Bereiche
           </CardHead>
-          {sperren.filter((s) => s.klarnamenPausiert).map((s) => {
+          {sperren.filter((s) => s && s.klarnamenPausiert).map((s) => {
             const offeneImScope = typeof s.offeneUeberfaellig === "number"
               ? s.offeneUeberfaellig
               : vorgaenge.filter((v) => v.scopeHash === s.scopeHash && v.tag7Ueberfaellig).length;
             const dialogOffen = dialogSperre && dialogSperre.scopeHash === s.scopeHash;
             return (
               <div key={s.scopeHash} className="c15-kilk-zeile">
-                <div className="c15-kilk-titel">Bereich {s.scopeHash.slice(0, 16)}… (Rev. {s.nr})</div>
+                <div className="c15-kilk-titel">Bereich {String(s.scopeHash || "").slice(0, 16)}… (Rev. {s.nr})</div>
                 <div className="c15-kilk-meta">
                   <span>Grund: {s.grund}</span>
                   <span>Offen überfällig: {offeneImScope}</span>

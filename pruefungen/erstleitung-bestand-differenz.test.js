@@ -267,6 +267,19 @@ function klaerungsberichtAngebot(x) {
   gehe(x.schritte);
 }
 
+/** 25.12.2026 (W26/18.02, server/funktionen/daten.mjs): GET /api/bestand meldet kiNotschalterAktiv (im Normalbetrieb false)
+ *  für Leitung/Planer/Betriebsrat ohne Demo. Genau dieses neue boolesche Feld (nur mit Wert false) fällt aus dem Vergleich
+ *  mit dem Altbestand; jeder andere Wert lässt die Prüfung scheitern. */
+function kiNotschalterAngebot(x) {
+  const gehe = (o) => {
+    if (!o || typeof o !== "object") return;
+    if (Array.isArray(o)) { o.forEach(gehe); return; }
+    if ("kiNotschalterAktiv" in o) { expect(o.kiNotschalterAktiv, "W26/18.02 Normalbetrieb false").toBe(false); delete o.kiNotschalterAktiv; }
+    Object.values(o).forEach(gehe);
+  };
+  gehe(x.schritte);
+}
+
 /** 18.12.2026 (T-04/T-05, server/lib/teilweg.mjs + daten.mjs): Die Teilweg-Fähigkeiten melden `eintraege: ["personen"]`
  *  und (für Rollen mit Vollschreibrecht) `anhaengen: ["protokoll"]`. Genau diese beiden neuen Felder in `rumpf.teile` fallen
  *  aus dem Vergleich mit dem Altbestand; jeder andere Unterschied bleibt Befund. */
@@ -299,6 +312,7 @@ function bereinigt(szenario, ist) {
   const x = kopie(ist);
   planhistorieAngebot(x);
   klaerungsberichtAngebot(x);
+  kiNotschalterAngebot(x);
   teilwegFaehigkeiten(szenario, x);
   personenstempel(szenario, x);
   preisfelder(szenario, x);
@@ -320,6 +334,7 @@ const schritt = (e, name) => { const s = e.schritte.find((x) => x.schritt === na
 /** Für die Kipp-Szenarien: die bekannte Marke, Vermerk und Kennzeichen herausnehmen — der Rest muss der Basis gleichen. */
 function ohneRegime(x) {
   const y = kopie(x);
+  kiNotschalterAngebot(y);
   personenstempel("kipp", y);
   preisfelder("kipp", y);
   einheitFarbeCR12("kipp", y);

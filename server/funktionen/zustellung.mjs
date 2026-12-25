@@ -9,7 +9,7 @@ import { eigenerMandant, wirksameRolle, imEigenenBereich, sitzungsRolleBekannt }
 import { zustellen, pushAnmelden, pushAbmelden, geraetAusRumpf, zustellStatusEigene } from "../lib/versand.mjs";
 import { pushEndpunktErlaubt } from "../lib/pushziel.mjs";
 import { mailbestaetigungModus, bestaetigungStand, bestaetigungAnfordern, bestaetigen, bestaetigungsQuote } from "../lib/mailbestaetigung.mjs";
-import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { demoSitzung, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { pushBetriebBeobachten, TEXT_ANMELDUNG_GESPERRT } from "../lib/push-betrieb.mjs";
@@ -209,6 +209,11 @@ export default async (req) => {
       const modus = mailbestaetigungModus();
       const lesen = pfad === "mailbestaetigung";
       if (modus === "aus" || req.method !== (lesen ? "GET" : "POST")) return antwort({ fehler: "Unbekannter Pfad." }, 404);
+      /* Demo-Sitzungen in Demoräumen (s.demo === true && demo-*) sind oft keiner Person zugeordnet und versenden
+         ohnehin keine Bestätigungsmails (testraum). Lesen gibt neutralen Stand 200 zurück; POST-Wege und alle
+         echten Konten bleiben unverändert streng geprüft. */
+      if (lesen && demoSitzung(s))
+        return antwort({ modus, adresse: false, bestaetigt: false, ausstehend: false, demo: true });
       if (s.person === null || s.person === undefined)
         return antwort({ fehler: "Dieser Zugang ist keiner Person zugeordnet." }, 400);
       const gelesen = await bestandLesen(store(), s.bestand);

@@ -151,6 +151,20 @@ export async function altplanBehandeln(req, optionen = {}) {
       dispatcher,
       maskiertesPaket: JSON.stringify(maskiert.paket),
     });
+    /* Nach optionalem KI-Aufruf Raumtor, Rolle, Notschalter, Betriebssteuerung und Credit-Sperre erneut prüfen (fail-closed). */
+    if (vorschau.zusammenfassung && vorschau.zusammenfassung.verfuegbar === true) {
+      const nachTor = await sitzungsRaumTor(store(), s);
+      if (nachTor) return nachTor;
+      const nachGelesen = await bestandLesen(store(), s.bestand);
+      const nachBestand = nachGelesen && nachGelesen.bestand;
+      const nachRolle = wirksameRolle(s, nachBestand);
+      if (nachRolle !== "leitung") return antwort({ fehler: "Keine Berechtigung." }, 403);
+      const nachMandant = eigenerMandant(nachBestand, s);
+      const nachOk = !!nachMandant && !kiNotschalterGreift(s.bestand, nachMandant.id)
+        && kiBetriebsEntscheidung(nachMandant.einstellungen, "F7A") === "OK"
+        && !creditsGesperrt(nachMandant);
+      if (!nachOk) return antwort({ fehler: "Gibt es nicht." }, 404);
+    }
     return mitTarifHinweis(antwort({ status: "ok", aufbau: t.aufbau, herkunft: t.herkunft, uebersprungen: t.uebersprungen.slice(0, ALTPLAN_GRENZEN.bericht), maskierung, vorschau }), tarifAP.erg);
   } catch (e) {
     /* Nie ein Text aus dem Kern (er könnte Daten nennen). */

@@ -53,6 +53,9 @@ const UHRZEIT_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ID_RE = /^[a-z0-9][a-z0-9._-]{1,62}$/;
 const HEX64_RE = /^[0-9a-f]{64}$/;
 
+const ARBZG_URL = (n) => `https://www.gesetze-im-internet.de/arbzg/__${n}.html`;
+const HTTPS_URL_RE = /^https:\/\/[^\s]+$/;
+
 /** Zwingende gesetzliche ArbZG-Grenzen (nie durch Vorlagen oder Import abschwächbar). */
 export const ARBZG_HARTE_GRENZEN = Object.freeze({
   ruhezeitMinStunden: ARBZG_UNTERGRENZE.ruhezeitMinStunden,
@@ -63,6 +66,7 @@ export const ARBZG_HARTE_GRENZEN = Object.freeze({
   pauseAb9hMinMinuten: ARBZG_UNTERGRENZE.pauseAb9hMin,
   ersatzruhetagSonntagTage: 14,
   ersatzruhetagFeiertagWochen: 8,
+  mindestSonntageFreiImJahr: 15,
 });
 
 /** Die 16 amtlichen Bundesländer-Kürzel für die BDSW-Regionalstruktur (ohne Tarifwerte). */
@@ -129,11 +133,12 @@ const offenesFeld = (einheit, hinweis, extra = {}) => ({
 });
 
 /** Erzeugt eine gesetzliche, nicht abschwächbare ArbZG-Unter-/Obergrenze. */
-const gesetzFeld = (wert, einheit, fundstelle, hinweis) => ({
+const gesetzFeld = (wert, einheit, fundstelle, hinweis, quellenUrl = null) => ({
   wert,
   einheit,
   quelle: QUELLE_GESETZ,
   fundstelle,
+  quellenUrl,
   hart: true,
   abschwaechbar: false,
   hinweis,
@@ -155,18 +160,21 @@ function arbzgBasisPausenUndRuhezeit() {
       "minuten",
       "ArbZG § 4 Satz 1",
       "Gesetzliche Mindestpause von 30 Minuten bei mehr als 6 bis 9 Stunden Arbeitszeit (nicht abschwächbar).",
+      ARBZG_URL(4),
     ),
     pauseAb9hMinuten: gesetzFeld(
       ARBZG_HARTE_GRENZEN.pauseAb9hMinMinuten,
       "minuten",
       "ArbZG § 4 Satz 1",
       "Gesetzliche Mindestpause von 45 Minuten bei mehr als 9 Stunden Arbeitszeit (nicht abschwächbar).",
+      ARBZG_URL(4),
     ),
     ruhezeitMinStunden: gesetzFeld(
       ARBZG_HARTE_GRENZEN.ruhezeitMinStunden,
       "stunden",
       "ArbZG § 5 Abs. 1",
       "Gesetzliche Mindestruhezeit von 11 Stunden nach Ende der täglichen Arbeitszeit (nicht abschwächbar).",
+      ARBZG_URL(5),
     ),
     betrieblichePauseAb6hMinuten: offenesFeld(
       "minuten",
@@ -190,18 +198,21 @@ function arbzgBasisSchichtKorridore(zusatz = {}) {
       "stunden",
       "ArbZG § 3 Satz 1",
       "Gesetzliche werktägliche Arbeitszeit von höchstens 8 Stunden ohne Ausgleich (nicht abschwächbar).",
+      ARBZG_URL(3),
     ),
     gesetzlichMaxTagMitAusgleichStunden: gesetzFeld(
       ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden,
       "stunden",
       "ArbZG § 3 Satz 2",
       "Gesetzliche Höchstarbeitszeit von 10 Stunden täglich bei Ausgleich auf 8 Stunden im Schnitt (nicht abschwächbar).",
+      ARBZG_URL(3),
     ),
     gesetzlichAusgleichWochenMax: gesetzFeld(
       ARBZG_HARTE_GRENZEN.ausgleichWochenMax,
       "wochen",
       "ArbZG § 3 Satz 2",
       "Gesetzlicher Ausgleichszeitraum von höchstens 6 Kalendermonaten bzw. 24 Wochen (nicht abschwächbar).",
+      ARBZG_URL(3),
     ),
     betrieblichMaxSchichtStunden: offenesFeld(
       "stunden",
@@ -305,14 +316,23 @@ export const BRANCHENREGELWERK_VORLAGEN = tiefFrieren([
       ersatzruhetagSonntagTage: gesetzFeld(
         ARBZG_HARTE_GRENZEN.ersatzruhetagSonntagTage,
         "tage",
-        "ArbZG § 11 Abs. 3",
+        "ArbZG § 11 Abs. 3 Satz 1",
         "Ersatzruhetag für Sonntagsbeschäftigung innerhalb von zwei Wochen (14 Kalendertagen).",
+        ARBZG_URL(11),
       ),
       ersatzruhetagFeiertagWochen: gesetzFeld(
         ARBZG_HARTE_GRENZEN.ersatzruhetagFeiertagWochen,
         "wochen",
-        "ArbZG § 11 Abs. 3",
+        "ArbZG § 11 Abs. 3 Satz 2",
         "Ersatzruhetag für auf einen Werktag fallende Feiertagsarbeit innerhalb von acht Wochen.",
+        ARBZG_URL(11),
+      ),
+      mindestSonntageFreiImJahr: gesetzFeld(
+        ARBZG_HARTE_GRENZEN.mindestSonntageFreiImJahr,
+        "tage",
+        "ArbZG § 11 Abs. 1",
+        "Mindestens 15 Sonntage im Jahr müssen beschäftigungsfrei bleiben (gesetzliche Untergrenze, nicht abschwächbar).",
+        ARBZG_URL(11),
       ),
       feiertagsausgleichTage: offenesFeld(
         "tage",
@@ -519,14 +539,23 @@ export const BRANCHENREGELWERK_VORLAGEN = tiefFrieren([
       ersatzruhetagSonntagTage: gesetzFeld(
         ARBZG_HARTE_GRENZEN.ersatzruhetagSonntagTage,
         "tage",
-        "ArbZG § 11 Abs. 3",
+        "ArbZG § 11 Abs. 3 Satz 1",
         "Ersatzruhetag für Sonntagsbeschäftigung innerhalb von zwei Wochen (14 Kalendertagen).",
+        ARBZG_URL(11),
       ),
       ersatzruhetagFeiertagWochen: gesetzFeld(
         ARBZG_HARTE_GRENZEN.ersatzruhetagFeiertagWochen,
         "wochen",
-        "ArbZG § 11 Abs. 3",
+        "ArbZG § 11 Abs. 3 Satz 2",
         "Ersatzruhetag für auf einen Werktag fallende Feiertagsarbeit innerhalb von acht Wochen.",
+        ARBZG_URL(11),
+      ),
+      mindestSonntageFreiImJahr: gesetzFeld(
+        ARBZG_HARTE_GRENZEN.mindestSonntageFreiImJahr,
+        "tage",
+        "ArbZG § 11 Abs. 1",
+        "Mindestens 15 Sonntage im Jahr müssen beschäftigungsfrei bleiben (gesetzliche Untergrenze, nicht abschwächbar).",
+        ARBZG_URL(11),
       ),
       feiertagsausgleichTage: offenesFeld(
         "tage",
@@ -651,6 +680,9 @@ function pruefeFeldMetadaten(feld, pfad, fehler, { maxZahl = 10000, minZahl = 0 
   }
   if (!vollText(feld.quelle)) fehler.push(`${pfad}.quelle fehlt.`);
   if (!vollText(feld.hinweis)) fehler.push(`${pfad}.hinweis fehlt (Ehrlichkeits- und Herkunftshinweis erforderlich).`);
+  if (feld.quellenUrl !== null && feld.quellenUrl !== undefined && (typeof feld.quellenUrl !== "string" || !HTTPS_URL_RE.test(feld.quellenUrl))) {
+    fehler.push(`${pfad}.quellenUrl muss eine https://-URL oder null sein.`);
+  }
   if (feld.gueltigAb !== null && feld.gueltigAb !== undefined && !tagGueltig(feld.gueltigAb)) {
     fehler.push(`${pfad}.gueltigAb ist kein gültiges Datum (JJJJ-MM-TT).`);
   }
@@ -879,6 +911,12 @@ export function validiereBranchenregelwerk(regelwerk) {
     const ft = regelwerk.ausgleich.ersatzruhetagFeiertagWochen?.wert;
     if (ft === null || (typeof ft === "number" && ft > ARBZG_HARTE_GRENZEN.ersatzruhetagFeiertagWochen)) {
       arbzgVerstoesse.push(`Ersatzruhetag für Feiertagsarbeit darf ${ARBZG_HARTE_GRENZEN.ersatzruhetagFeiertagWochen} Wochen nicht überschreiten (§ 11 Abs. 3 ArbZG).`);
+    }
+    if (Object.prototype.hasOwnProperty.call(regelwerk.ausgleich, "mindestSonntageFreiImJahr")) {
+      const soFrei = regelwerk.ausgleich.mindestSonntageFreiImJahr?.wert;
+      if (soFrei === null || (typeof soFrei === "number" && soFrei < ARBZG_HARTE_GRENZEN.mindestSonntageFreiImJahr)) {
+        arbzgVerstoesse.push(`Mindestzahl beschäftigungsfreier Sonntage im Jahr darf ${ARBZG_HARTE_GRENZEN.mindestSonntageFreiImJahr} nicht unterschreiten (§ 11 Abs. 1 ArbZG).`);
+      }
     }
   }
 

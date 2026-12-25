@@ -299,6 +299,96 @@ const NACHTRAG_W25_UI_RECHNUNGEN = {
   ],
 };
 
+/* W26-W13 (25.12.2026): Defensive Array.isArray/?.-Guards in Betreiber-Tabs (kein Radius, keine Farbe). */
+const NACHTRAG_W26_W13 = {
+  "src/ansichten/adressaenderungen.jsx": [
+    ['  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten : [];\n  for (const m of mandanten) {\n    if (!m || typeof m !== "object") continue;\n    const personen = Array.isArray(m.personen) ? m.personen : [];\n    for (const a of (Array.isArray(m.adressAenderungen) ? m.adressAenderungen : [])) {\n      if (!a || typeof a.zeit !== "string") continue;',
+     '  for (const m of db.mandanten)\n    for (const a of (m.adressAenderungen || [])) {'],
+    ['      const p = personen.find((x) => x && x.id === a.personId);',
+     '      const p = m.personen.find((x) => x.id === a.personId);'],
+    ['  }\n  return out.sort((a, b) => String(b.zeit || "").localeCompare(String(a.zeit || "")));',
+     '  return out.sort((a, b) => b.zeit.localeCompare(a.zeit));'],
+  ],
+  "src/ansichten/betreiberdetail.jsx": [
+    ['  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten : [];\n  const rechnungen = Array.isArray(db?.rechnungen) ? db.rechnungen : [];\n  const m = mandanten.find((x) => x?.id === mandantId);',
+     '  const m = db.mandanten.find((x) => x.id === mandantId);'],
+    ['  const pPakete = Array.isArray(p?.pakete) ? p.pakete : [];\n  const abgelaufenePakete = (Array.isArray(m.pakete) ? m.pakete : [])\n    .filter((id) => id !== "kern" && !pPakete.some((pk) => pk.id === id) && paketGekuendigtZum(m, id, monat))',
+     '  const abgelaufenePakete = (Array.isArray(m.pakete) ? m.pakete : [])\n    .filter((id) => id !== "kern" && !p.pakete.some((pk) => pk.id === id) && paketGekuendigtZum(m, id, monat))'],
+    ['  const rgs = rechnungen.filter((r) => r && r.mandantId === m.id);',
+     '  const rgs = db.rechnungen.filter((r) => r.mandantId === m.id);'],
+    ['        <Kpi label="Bisheriger Umsatz" value={eur0(rgs\n          .reduce((a, r) => a + (Number.isFinite(Number(r?.brutto)) ? Number(r.brutto) : 0), 0))} sub={(() => { const n = rgs.length; return `${n} ${n === 1 ? "Rechnung" : "Rechnungen"}`; })()} />',
+     '        <Kpi label="Bisheriger Umsatz" value={eur0(db.rechnungen.filter((r) => r.mandantId === s.id)\n          .reduce((a, r) => a + r.brutto, 0))} sub={(() => { const n = db.rechnungen.filter((r) => r.mandantId === s.id).length; return `${n} ${n === 1 ? "Rechnung" : "Rechnungen"}`; })()} />'],
+    ['        const rg = [...rgs]\n          .sort((a, b) => (String(a.monat || "") < String(b.monat || "") ? -1 : 1)).slice(-12);',
+     '        const rg = db.rechnungen.filter((r) => r.mandantId === s.id)\n          .sort((a, b) => (a.monat < b.monat ? -1 : 1)).slice(-12);'],
+    ['              <LinienDiagramm daten={rg.map((r) => ({ label: String(r.monat || "").slice(5), wert: Number.isFinite(Number(r.brutto)) ? Number(r.brutto) : 0 }))}',
+     '              <LinienDiagramm daten={rg.map((r) => ({ label: r.monat.slice(5), wert: r.brutto }))}'],
+    ['            {(Array.isArray(p?.standortzuschlaege?.posten) ? p.standortzuschlaege.posten : []).map((posten, i) => {',
+     '            {p.standortzuschlaege.posten.map((posten, i) => {'],
+    ['            {[...pPakete, ...abgelaufenePakete].map((pk) => {',
+     '            {[...p.pakete, ...abgelaufenePakete].map((pk) => {'],
+    ['                      {enthalten && <span style={{ color: C.dimmer }}> · {pk.id === "pflege" && pPakete.some((x) => x.id === "klinik" && !(p.paketeNichtBerechnet || []).some((y) => y.id === "klinik"))',
+     '                      {enthalten && <span style={{ color: C.dimmer }}> · {pk.id === "pflege" && p.pakete.some((x) => x.id === "klinik" && !(p.paketeNichtBerechnet || []).some((y) => y.id === "klinik"))'],
+    ['            {(Array.isArray(p?.rechnung?.posten) ? p.rechnung.posten : [])',
+     '            {(p.rechnung ? p.rechnung.posten : [])'],
+  ],
+  "src/ansichten/betreibermandanten.jsx": [
+    ['            {(BRANCHEN.find((b) => b[0] === r.branche) || [])[1] || r.branche} · angelegt {typeof r.angelegt === "string" ? fDatum(r.angelegt.slice(0, 10)) : "—"} ·',
+     '            {(BRANCHEN.find((b) => b[0] === r.branche) || [])[1] || r.branche} · angelegt {fDatum(r.angelegt.slice(0, 10))} ·'],
+    ['  const monat = paketTag().slice(0, 7);\n  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten : [];\n  const hatPaketKuendigung = (s) => {\n    const m = mandanten.find((x) => x?.id === s.id);',
+     '  const monat = paketTag().slice(0, 7);\n  const hatPaketKuendigung = (s) => {\n    const m = db.mandanten.find((x) => x.id === s.id);'],
+    ['  const sichten = mandanten.filter((m) => m && typeof m === "object").map((m) => betreiberSicht(db, m));\n  const mrr = sichten.reduce((a, s) => a + (Number.isFinite(Number(s?.preis?.wirksam)) ? Number(s.preis.wirksam) : 0), 0);\n  const zusatzPlaner = sichten.reduce((a, s) => a + (s?.preis?.zusatzPlaner || 0), 0);\n  const zuschlagsstandorte = sichten.reduce((a, s) => a + (Array.isArray(s?.preis?.standortzuschlaege?.posten) ? s.preis.standortzuschlaege.posten.length : 0), 0);',
+     '  const sichten = db.mandanten.map((m) => betreiberSicht(db, m));\n  const mrr = sichten.reduce((a, s) => a + s.preis.wirksam, 0);\n  const zusatzPlaner = sichten.reduce((a, s) => a + (s.preis.zusatzPlaner || 0), 0);\n  const zuschlagsstandorte = sichten.reduce((a, s) => a + (s.preis.standortzuschlaege.posten.length || 0), 0);'],
+    ['                  const z = s.zugaenge?.[r.id] || 0;',
+     '                  const z = s.zugaenge[r.id] || 0;'],
+    ['                    color: Array.isArray(s.preis?.standortzuschlaege?.posten) && s.preis.standortzuschlaege.posten.length ? C.warn : C.text, ...NUM }}>\n                    {s.standorte}<span style={{ fontSize: 12, color: C.dimmer, fontWeight: 400 }}>\n                      /{s.preis?.stufe?.standorteInklusive ?? "—"} inkl.</span></div>',
+     '                    color: s.preis.standortzuschlaege.posten.length ? C.warn : C.text, ...NUM }}>\n                    {s.standorte}<span style={{ fontSize: 12, color: C.dimmer, fontWeight: 400 }}>\n                      /{s.preis.stufe.standorteInklusive} inkl.</span></div>'],
+    ['      <EigeneDatenraeume protokoll={db?.protokoll} />',
+     '      <EigeneDatenraeume protokoll={db.protokoll} />'],
+  ],
+  "src/ansichten/demozugaenge.jsx": [
+    ['  const eintraegeListe = Array.isArray(liste) ? liste : [];\n  const kontenListe = Array.isArray(konten?.zugaenge) ? konten.zugaenge : [];\n  /* Nach Gruppen, wie auf der Startseite — so erkennt man Doppelte sofort. */\n  const gruppen = {};\n  for (const d of eintraegeListe) (gruppen[d.gruppe || "Weitere"] = gruppen[d.gruppe || "Weitere"] || []).push(d);\n  /* Doppelte markieren: gleicher Raum, gleicher Betrieb, gleiche Rolle. */\n  const schluessel = (d) => `${d.bestand}·${d.betrieb ?? 0}·${d.rolle}`;\n  const zaehl = {};\n  for (const d of eintraegeListe) zaehl[schluessel(d)] = (zaehl[schluessel(d)] || 0) + 1;\n  const doppelte = eintraegeListe.filter((d) => zaehl[schluessel(d)] > 1).length;',
+     '  /* Nach Gruppen, wie auf der Startseite — so erkennt man Doppelte sofort. */\n  const gruppen = {};\n  for (const d of liste || []) (gruppen[d.gruppe || "Weitere"] = gruppen[d.gruppe || "Weitere"] || []).push(d);\n  /* Doppelte markieren: gleicher Raum, gleicher Betrieb, gleiche Rolle. */\n  const schluessel = (d) => `${d.bestand}·${d.betrieb ?? 0}·${d.rolle}`;\n  const zaehl = {};\n  for (const d of liste || []) zaehl[schluessel(d)] = (zaehl[schluessel(d)] || 0) + 1;\n  const doppelte = (liste || []).filter((d) => zaehl[schluessel(d)] > 1).length;'],
+    ['        <CardHead right={konten && !kontenFehler && <Lab>{zahl(kontenListe.length)} Konten',
+     '        <CardHead right={konten && !kontenFehler && <Lab>{zahl((konten.zugaenge || []).length)} Konten'],
+    ['        ) : kontenListe.length === 0 ? (!kontenFehler &&\n          <Leer titel="Keine Konten" text="In diesem Raum gibt es keine Zugänge." />\n        ) : kontenListe.map((z, i, alle) => {',
+     '        ) : (konten.zugaenge || []).length === 0 ? (!kontenFehler &&\n          <Leer titel="Keine Konten" text="In diesem Raum gibt es keine Zugänge." />\n        ) : (konten.zugaenge || []).map((z, i, alle) => {'],
+  ],
+  "src/ansichten/mandantneuanlegen.jsx": [
+    ['            tarife: db?.tarife, betreiber: db?.betreiber || BETREIBER_LEER, stand: 1 } };',
+     '            tarife: db.tarife, betreiber: db.betreiber || BETREIBER_LEER, stand: 1 } };'],
+  ],
+  "src/ansichten/pakete.jsx": [
+    ['  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten : [];\n  const [gewaehlt, setGewaehlt] = useState(mandanten[0] ? mandanten[0].id : null);\n  const m = mandanten.find((x) => x?.id === gewaehlt);',
+     '  const [gewaehlt, setGewaehlt] = useState(db.mandanten[0] ? db.mandanten[0].id : null);\n  const m = db.mandanten.find((x) => x.id === gewaehlt);'],
+    ['          {mandanten.map((x) => (',
+     '          {db.mandanten.map((x) => ('],
+    ['                {(Array.isArray(x.pakete) ? x.pakete : []).length ? [...new Set((Array.isArray(x.pakete) ? x.pakete : []).map((p) => paketVon(p).name))].join(", ") : "nur Kern"}',
+     '                {(x.pakete || []).length ? [...new Set((x.pakete || []).map((p) => paketVon(p).name))].join(", ") : "nur Kern"}'],
+    ['              const anAliase = (Array.isArray(m.pakete) ? m.pakete : []).filter((id) => kanonischesPaket(id) === p.id);',
+     '              const anAliase = (m.pakete || []).filter((id) => kanonischesPaket(id) === p.id);'],
+    ['  const kosten = (m ? mandantPaketkosten(m, tarifInklusive) : null) || { summe: 0, frei: [] };',
+     '  const kosten = m ? mandantPaketkosten(m, tarifInklusive) : null;'],
+    ['                {tarifInklusive > 0 && (Array.isArray(kosten?.frei) && kosten.frei.length',
+     '                {tarifInklusive > 0 && (kosten.frei.length'],
+    ['                    {pilotAktiv(m) && ` Aktiv seit ${m.preisgestaltung?.pilot?.seit || "—"}.`}',
+     '                    {pilotAktiv(m) && ` Aktiv seit ${m.preisgestaltung.pilot.seit}.`}'],
+  ],
+  "src/ansichten/selbststarts.jsx": [
+    ['  const liste = Array.isArray(stand?.selbststarts) ? stand.selbststarts : [];',
+     '  const liste = (stand && stand.selbststarts) || [];'],
+    ['                      <div style={{ ...NUM }}>{typeof s.angelegt === "string" ? fKurz(s.angelegt.slice(0, 10)) : "—"}</div>\n                      <div style={{ marginTop: 4 }}>\n                        {typeof s.laeuftAb === "string"\n                          ? (rest > 0 ? `Test bis ${fKurz(s.laeuftAb.slice(0, 10))}` : `abgelaufen ${fKurz(s.laeuftAb.slice(0, 10))}`)\n                          : "—"}</div>',
+     '                      <div style={{ ...NUM }}>{fKurz(s.angelegt.slice(0, 10))}</div>\n                      <div style={{ marginTop: 4 }}>\n                        {rest > 0 ? `Test bis ${fKurz(s.laeuftAb.slice(0, 10))}`\n                          : `abgelaufen ${fKurz(s.laeuftAb.slice(0, 10))}`}</div>'],
+    ['                ["Auffällige Herkünfte", (Array.isArray(stand.auffaellig) ? stand.auffaellig : []).length,\n                  (Array.isArray(stand.auffaellig) ? stand.auffaellig : []).length ? "warn" : null]].map(',
+     '                ["Auffällige Herkünfte", (stand.auffaellig || []).length,\n                  (stand.auffaellig || []).length ? "warn" : null]].map('],
+    ['            {Array.isArray(stand.auffaellig) && stand.auffaellig.length > 0 && (',
+     '            {(stand.auffaellig || []).length > 0 && ('],
+    ['                      {String(a?.kennung || "").slice(0, 10)}… · {a?.versuche ?? 0}×</Pill>))}',
+     '                      {a.kennung.slice(0, 10)}… · {a.versuche}×</Pill>))}'],
+    ['            {Array.isArray(stand.lohnfreigabe) && stand.lohnfreigabe.length > 0 && (',
+     '            {(stand.lohnfreigabe || []).length > 0 && ('],
+  ],
+};
+
 /* FB6-15 (20.12.2026): QaTestausgangKarte in betreiberrechnungen.jsx nur bei Server-Flag qaTestausgang (kein Radius, keine Farbe). */
 const NACHTRAG_FB615_RECHNUNGEN = {
   datei: "src/ansichten/betreiberrechnungen.jsx",
@@ -1245,12 +1335,18 @@ function ohneW4W5PaketeAlias(datei, text) {
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
   let i = 0;
-  const roh = datei === NACHTRAG_W25_UI_RECHNUNGEN.datei
+  const roh0 = datei === NACHTRAG_W25_UI_RECHNUNGEN.datei
     ? NACHTRAG_W25_UI_RECHNUNGEN.stellen.reduce((acc, [neu, alt]) => {
       if (acc.split(neu).length !== 2) throw new Error(`W25-UI-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
       return acc.replace(neu, () => alt);
     }, lies(datei))
     : lies(datei);
+  const roh = Object.hasOwn(NACHTRAG_W26_W13, datei)
+    ? NACHTRAG_W26_W13[datei].reduce((acc, [neu, alt]) => {
+      if (acc.split(neu).length !== 2) throw new Error(`W26-W13-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
+      return acc.replace(neu, () => alt);
+    }, roh0)
+    : roh0;
   let t = ohneRaumZugaenge(datei, ohneFb316Pakete(datei, ohneFb610Betreiberdetail(datei, ohneFb609(datei, ohneFb606(datei, ohneNutzerablaeufe2(datei, ohneTelefonTeil7(datei, ohneW71Nachtrag(datei, ohneCr05VisNachtrag(datei, ohneFcP2Fb211(datei, ohneP272Betreiberdetail(datei, ohneP27AbnahmeBetreiberdetail(datei, ohneW4W5PaketeAlias(datei, ohneW12PilotModus(datei, roh)))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const s = stellen[i++];
     if (!s || s.stufe !== stufe) return m;          // fällt unten über die Prüfsumme auf

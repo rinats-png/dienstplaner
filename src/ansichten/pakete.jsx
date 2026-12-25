@@ -23,14 +23,15 @@ const paketeFuerBranche = (b) => ({
    PAKETVERWALTUNG (Betreiber)
    ========================================================================== */
 export function Pakete({ db, akt }) {
-  const [gewaehlt, setGewaehlt] = useState(db.mandanten[0] ? db.mandanten[0].id : null);
-  const m = db.mandanten.find((x) => x.id === gewaehlt);
+  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten : [];
+  const [gewaehlt, setGewaehlt] = useState(mandanten[0] ? mandanten[0].id : null);
+  const m = mandanten.find((x) => x?.id === gewaehlt);
   const monat = m ? paketTag().slice(0, 7) : null;
   const pvId = m && monat ? preisversionImMonat(m, monat) : null;
   const pv = pvId ? preisversion(pvId) : null;
   const tarif = pv && monat ? tarifVon(pv, tarifImMonat(m, monat)) : null;
   const tarifInklusive = tarif ? tarif.paketeInklusive || 0 : 0;
-  const kosten = m ? mandantPaketkosten(m, tarifInklusive) : null;
+  const kosten = (m ? mandantPaketkosten(m, tarifInklusive) : null) || { summe: 0, frei: [] };
 
   return (
     <div>
@@ -41,14 +42,14 @@ export function Pakete({ db, akt }) {
       <div className="zweispaltig" style={{ display: "grid", gridTemplateColumns: "260px minmax(0,1fr)", gap: 18, alignItems: "start" }}>
         <Card>
           <CardHead>Betriebe</CardHead>
-          {db.mandanten.map((x) => (
+          {mandanten.map((x) => (
             <div key={x.id} aria-pressed={x.id === gewaehlt} {...klickbar(() => setGewaehlt(x.id))}
               style={{ padding: "12px 16px", cursor: "pointer", borderBottom: `1px solid ${C.lineSoft}`,
                 background: x.id === gewaehlt ? C.accentLight : "transparent",
                 borderLeft: x.id === gewaehlt ? `3px solid ${C.accent}` : "3px solid transparent" }}>
               <div style={{ fontSize: 13.5, fontWeight: 550 }}>{x.name}</div>
               <div style={{ fontSize: 11.5, color: C.dim, marginTop: 3 }}>
-                {(x.pakete || []).length ? [...new Set((x.pakete || []).map((p) => paketVon(p).name))].join(", ") : "nur Kern"}
+                {(Array.isArray(x.pakete) ? x.pakete : []).length ? [...new Set((Array.isArray(x.pakete) ? x.pakete : []).map((p) => paketVon(p).name))].join(", ") : "nur Kern"}
               </div>
             </div>))}
         </Card>
@@ -57,7 +58,7 @@ export function Pakete({ db, akt }) {
         {m && (
           <div style={{ display: "grid", gap: 14 }}>
             {PAKETE.map((p) => {
-              const anAliase = (m.pakete || []).filter((id) => kanonischesPaket(id) === p.id);
+              const anAliase = (Array.isArray(m.pakete) ? m.pakete : []).filter((id) => kanonischesPaket(id) === p.id);
               const an = p.pflicht || anAliase.length > 0;
               /* G9: nur Zustand 5 (buchbar und abrechenbar) wird empfohlen, gebucht
                  und berechnet. */
@@ -151,7 +152,7 @@ export function Pakete({ db, akt }) {
                 Zusätzlich zur Grundgebühr und den Zugängen. Neue Buchungen werden ab dem Folgemonat
                 monatlich berechnet; Kündigungen wirken zum Monatsende. Im Pilotbetrieb und für noch
                 nicht regulär freigegebene Pakete werden keine Gebühren berechnet.
-                {tarifInklusive > 0 && (kosten.frei.length
+                {tarifInklusive > 0 && (Array.isArray(kosten?.frei) && kosten.frei.length
                   ? ` Im Tarif ${tarif.name} inklusive (bereits abgezogen): ${kosten.frei.map((x) => x.name).join(", ")}.`
                   : ` Im Tarif ${tarif.name} ${tarifInklusive === 1
                     ? "ist ein Branchenpaket inklusive (wird direkt abgezogen)."
@@ -172,7 +173,7 @@ export function Pakete({ db, akt }) {
                     Aussetzung greifen). Gebuchte Pakete erscheinen als „Pilot – freigeschaltet, nicht
                     berechnet“ mit nutzbaren und noch nicht nutzbaren Funktionen; im Pilot darf der
                     Betreiber auch noch nicht regulär freigegebene Pakete zubuchen.
-                    {pilotAktiv(m) && ` Aktiv seit ${m.preisgestaltung.pilot.seit}.`}
+                    {pilotAktiv(m) && ` Aktiv seit ${m.preisgestaltung?.pilot?.seit || "—"}.`}
                   </div>
                 </div>
                 <Schalter an={pilotAktiv(m)} label="Pilotbetrieb" onChange={() => akt.setzePilot(m.id, !pilotAktiv(m))} />

@@ -31,12 +31,16 @@ import { GatewayFehler } from "../gateway/codes.mjs";
 import { modusAusUmgebung } from "../gateway/schalter.mjs";
 import { erzeugeSchluesselbund, SCHLUESSEL_NAMEN } from "../gateway/schluessel.mjs";
 import { erzeugeZaehlerSpeicher } from "../gateway/zaehlerspeicher.mjs";
-import { GEMINI_ENV_NAMEN } from "../transport/gemini-status.mjs";
+import { STARTSTUFE, startstufe } from "../gateway/router.mjs";
+import { GEMINI_ENV_NAMEN, GEMINI_FUNKTIONS_KATALOG_19 } from "../transport/gemini-status.mjs";
 import {
   geminiGatePruefen,
   erzeugeProduktivesGeminiGateway,
 } from "../transport/gemini-server.mjs";
-import { erzeugeProduktivenGeminiDispatcher } from "../transport/gemini-dispatcher.mjs";
+import {
+  geminiKatalogParitaetPruefen,
+  erzeugeProduktivenGeminiDispatcher,
+} from "../transport/gemini-dispatcher.mjs";
 
 export { erzeugeProduktivesGeminiGateway, erzeugeProduktivenGeminiDispatcher };
 
@@ -44,6 +48,9 @@ const HILFE_ENV_NAME = "CENTRIC_HILFE_ASSISTENT";
 const NOTSCHALTER_ENV_NAME = "CENTRIC" + "_KI_NOTSCHALTER";
 const MAX_ZUSATZPAKETE = 50;
 const TARIFE_ERLAUBT = new Set(["intelligence", "plus", "max"]);
+const BE02_FUNKTIONS_CODES = Object.freeze(
+  GEMINI_FUNKTIONS_KATALOG_19.filter((e) => e.code !== "GATEWAY").map((e) => e.code),
+);
 
 const eigen = (o, k) => (o && typeof o === "object" && Object.hasOwn(o, k) ? o[k] : undefined);
 
@@ -62,6 +69,9 @@ function envSignatur(env) {
     eigen(env, SCHLUESSEL_NAMEN.alias) ?? "",
     eigen(env, SCHLUESSEL_NAMEN.mac) ?? "",
     eigen(env, SCHLUESSEL_NAMEN.macVorher) ?? "",
+    eigen(env, NOTSCHALTER_ENV_NAME) ?? "",
+    eigen(env, "CENTRIC_DATEN") ?? "",
+    eigen(env, "CENTRIC_ABLAGE") ?? "",
   ]);
 }
 
@@ -82,70 +92,160 @@ function schluesselbundAusEnvSicher(env) {
 
 /** @type {{ sig: string, produkt: any, zaehler: any, kontext: Map<string, { tarif: string|null, zusatzpakete: number, aktiv: boolean, mandantId: string, refs: number }> } | null} */
 let prozessCache = null;
+/** @type {{ sig: string, versprechen: Promise<any> } | null} */
+let prozessLaden = null;
+/** @type {WeakMap<object, { mandantId: string, istHilfe: boolean }>} */
+const aufrufKontext = new WeakMap();
 
 async function ladeProduktFuerProzess(env) {
   const sig = envSignatur(env);
   if (prozessCache && prozessCache.sig === sig) return prozessCache;
+  if (prozessLaden && prozessLaden.sig === sig) return prozessLaden.versprechen;
+  if (prozessCache && prozessCache.sig !== sig) prozessCache = null;
 
-  const bund = schluesselbundAusEnvSicher(env);
-  if (!bund) return null;
-  const zaehler = erzeugeZaehlerSpeicher({
-    store: getStore({ name: "centric-ki-lauf", consistency: "strong" }),
-    unterSperre: unterRaumsperre,
-  });
-  const startStand = await zaehler.laden();
-  const kontext = new Map();
-  const audit = erzeugeAudit({
-    senke: (ereignis) => {
-      void protokoll("ki", "system", "hilfe-gateway", JSON.stringify(ereignis)).catch(() => {});
-    },
-  });
+  const versprechen = (async () => {
+    const bund = schluesselbundAusEnvSicher(env);
+    if (!bund) return null;
+    const zaehler = erzeugeZaehlerSpeicher({
+      store: getStore({ name: "centric-ki-lauf", consistency: "strong" }),
+      unterSperre: unterRaumsperre,
+    });
+    const startStand = await zaehler.laden();
+    const kontext = new Map();
+    const audit = erzeugeAudit({
+      senke: (ereignis) => {
+        void protokoll("ki", "system", "hilfe-gateway", JSON.stringify(ereignis)).catch(() => {});
+      },
+    });
 
-  const produkt = erzeugeProduktivesGeminiGateway({
-    env,
-    schluesselbund: bund,
-    audit,
-    funktionenFreigegeben: ["F9"],
-    ladeBestand: async (raum) => {
-      const gelesen = await bestandLesen(getStore({ name: "centric", consistency: "strong" }), raum);
-      return gelesen && gelesen.bestand ? gelesen.bestand : null;
-    },
-    tarifFuer: (betriebKey) => {
-      const eintrag = kontext.get(betriebKey);
-      return eintrag ? eintrag.tarif : null;
-    },
-    zusatzpaketeFuer: (betriebKey) => {
-      const eintrag = kontext.get(betriebKey);
-      return eintrag ? eintrag.zusatzpakete : 0;
-    },
-    mandantIdFuer: (sitzung) => {
-      const k = sitzung && typeof sitzung.bestand === "string"
-        ? kontext.get(`${sitzung.bestand}|${String(sitzung.betrieb ?? "")}`)
-        : null;
-      return k ? k.mandantId : (sitzung && typeof sitzung.mandantId === "string" ? sitzung.mandantId : "");
-    },
-    betriebAktiv: (sitzung) => {
-      if (!sitzung || typeof sitzung.bestand !== "string") return false;
-      const eintrag = kontext.get(`${sitzung.bestand}|${String(sitzung.betrieb ?? "")}`);
-      return Boolean(eintrag && eintrag.aktiv);
-    },
-    schalter: {
-      prozess: () => modusAusUmgebung(process.env),
-      laufzeit: () => (eigen(process.env, HILFE_ENV_NAME) === "an" && !globalNotschalterGesperrt(process.env) ? "an" : "aus"),
-    },
-    senke: zaehler.senke,
-    startStand,
-  });
+    const produkt = erzeugeProduktivesGeminiGateway({
+      env,
+      schluesselbund: bund,
+      audit,
+      funktionenFreigegeben: BE02_FUNKTIONS_CODES,
+      ladeBestand: async (raum) => {
+        const gelesen = await bestandLesen(getStore({ name: "centric", consistency: "strong" }), raum);
+        return gelesen && gelesen.bestand ? gelesen.bestand : null;
+      },
+      tarifFuer: (betriebKey) => {
+        const eintrag = kontext.get(betriebKey);
+        return eintrag ? eintrag.tarif : null;
+      },
+      zusatzpaketeFuer: (betriebKey) => {
+        const eintrag = kontext.get(betriebKey);
+        return eintrag ? eintrag.zusatzpakete : 0;
+      },
+      mandantIdFuer: (sitzung) => {
+        const ak = sitzung && typeof sitzung === "object" ? aufrufKontext.get(sitzung) : null;
+        if (ak) return ak.mandantId;
+        const k = sitzung && typeof sitzung.bestand === "string"
+          ? kontext.get(`${sitzung.bestand}|${String(sitzung.betrieb ?? "")}`)
+          : null;
+        return k ? k.mandantId : (sitzung && typeof sitzung.mandantId === "string" ? sitzung.mandantId : "");
+      },
+      betriebAktiv: (sitzung) => {
+        if (!sitzung || typeof sitzung.bestand !== "string") return false;
+        const ak = aufrufKontext.get(sitzung);
+        if (!ak) return false;
+        if (ak.istHilfe && eigen(process.env, HILFE_ENV_NAME) !== "an") return false;
+        if (globalNotschalterGesperrt(process.env)) return false;
+        if (kiNotschalterGreift(sitzung.bestand, ak.mandantId)) return false;
+        const eintrag = kontext.get(`${sitzung.bestand}|${String(sitzung.betrieb ?? "")}`);
+        return Boolean(eintrag && eintrag.aktiv && eintrag.mandantId === ak.mandantId);
+      },
+      schalter: {
+        prozess: () => modusAusUmgebung(process.env),
+        laufzeit: () => (!globalNotschalterGesperrt(process.env) ? "an" : "aus"),
+      },
+      senke: zaehler.senke,
+      startStand,
+    });
 
-  if (!produkt) return null;
-  prozessCache = { sig, produkt, zaehler, kontext };
-  return prozessCache;
+    if (!produkt) return null;
+    const neu = { sig, produkt, zaehler, kontext };
+    if (envSignatur(process.env) === sig) prozessCache = neu;
+    return neu;
+  })();
+
+  prozessLaden = { sig, versprechen };
+  try {
+    return await versprechen;
+  } finally {
+    if (prozessLaden && prozessLaden.versprechen === versprechen) prozessLaden = null;
+  }
+}
+
+async function mitMandantenKontext(sitzung, funktion, arbeit) {
+  if (!geminiGatePruefen(process.env).offen) {
+    prozessCache = null;
+    prozessLaden = null;
+    throw new GatewayFehler("KI_AUS", "Intelligence ist ausgeschaltet.");
+  }
+  if (modusAusUmgebung(process.env) !== "an" || globalNotschalterGesperrt(process.env)) {
+    throw new GatewayFehler("KI_AUS", "Intelligence ist ausgeschaltet.");
+  }
+  if (funktion === "F9" && eigen(process.env, HILFE_ENV_NAME) !== "an") {
+    throw new GatewayFehler("KI_AUS", "Intelligence ist ausgeschaltet.");
+  }
+  if (!sitzung || typeof sitzung !== "object" || typeof sitzung.bestand !== "string" || typeof sitzung.rolle !== "string") {
+    throw new GatewayFehler("KI_EINGABE", "Sitzung ungültig.");
+  }
+  const gelesen = await bestandLesen(getStore({ name: "centric", consistency: "strong" }), sitzung.bestand);
+  const bestand = gelesen && gelesen.bestand;
+  const idx = betriebIndexAusSitzung(sitzung, bestand);
+  if (idx === null) throw new GatewayFehler("KI_PAUSIERT", "Betrieb nicht verfügbar.");
+  const mandant = bestand.mandanten[idx];
+  if (!mandant || typeof mandant !== "object") throw new GatewayFehler("KI_PAUSIERT", "Betrieb nicht verfügbar.");
+  if (typeof sitzung.mandantId === "string" && sitzung.mandantId && mandant.id !== sitzung.mandantId) {
+    throw new GatewayFehler("KI_PAUSIERT", "Betrieb stimmt nicht überein.");
+  }
+  if (kiNotschalterGreift(sitzung.bestand, mandant.id)) {
+    throw new GatewayFehler("KI_AUS", "Intelligence ist für diesen Betrieb ausgeschaltet.");
+  }
+  const aktiv = intelligenceErlaubt(mandant, funktion, sitzung.rolle, { prozess: modusAusUmgebung(process.env) });
+  if (!aktiv) throw new GatewayFehler("KI_PAUSIERT", "Intelligence ist für diesen Betrieb nicht freigegeben.");
+
+  const monat = new Date().toISOString().slice(0, 7);
+  const versionId = typeof mandant.preisversion === "string" && preisversionBekannt(mandant.preisversion)
+    ? mandant.preisversion
+    : aktivePreisversionId();
+  const buchung = intelligenceImMonat(versionId, mandant, monat);
+  const zusatzOk = Boolean(buchung && Number.isInteger(buchung.zusatzpakete) && buchung.zusatzpakete >= 0 && buchung.zusatzpakete <= MAX_ZUSATZPAKETE);
+  const tarif = buchung && zusatzOk && TARIFE_ERLAUBT.has(buchung.tarif) ? buchung.tarif : null;
+  const zusatzpakete = tarif ? buchung.zusatzpakete : 0;
+
+  const eintrag = await ladeProduktFuerProzess(process.env);
+  if (!eintrag) throw new GatewayFehler("KI_AUS", "Intelligence ist nicht verfügbar.");
+
+  const mandantId = String(mandant.id || "");
+  const betriebKey = `${sitzung.bestand}|${String(sitzung.betrieb ?? "")}`;
+  const sitzungLokal = { ...sitzung };
+  const vorher = eintrag.kontext.get(betriebKey);
+  aufrufKontext.set(sitzungLokal, { mandantId, istHilfe: funktion === "F9" });
+  eintrag.kontext.set(betriebKey, {
+    tarif,
+    zusatzpakete,
+    aktiv: true,
+    mandantId,
+    refs: vorher ? vorher.refs + 1 : 1,
+  });
+  try {
+    return await arbeit(eintrag, sitzungLokal);
+  } finally {
+    aufrufKontext.delete(sitzungLokal);
+    const aktuell = eintrag.kontext.get(betriebKey);
+    if (aktuell) {
+      aktuell.refs -= 1;
+      if (aktuell.refs <= 0) eintrag.kontext.delete(betriebKey);
+    }
+  }
 }
 
 function laufendesHilfeGateway() {
   const env = process.env;
   if (!geminiGatePruefen(env).offen) {
     prozessCache = null;
+    prozessLaden = null;
     return null;
   }
   if (modusAusUmgebung(env) !== "an" || eigen(env, HILFE_ENV_NAME) !== "an") return null;
@@ -154,63 +254,132 @@ function laufendesHilfeGateway() {
 
   return Object.freeze({
     async ausfuehren(sitzung, anfrage) {
-      if (!geminiGatePruefen(process.env).offen) {
-        prozessCache = null;
-        throw new GatewayFehler("KI_AUS", "Intelligence ist ausgeschaltet.");
-      }
-      if (modusAusUmgebung(process.env) !== "an" || eigen(process.env, HILFE_ENV_NAME) !== "an") {
-        throw new GatewayFehler("KI_AUS", "Intelligence ist ausgeschaltet.");
-      }
-      if (!sitzung || typeof sitzung !== "object" || typeof sitzung.bestand !== "string" || typeof sitzung.rolle !== "string") {
-        throw new GatewayFehler("KI_EINGABE", "Sitzung ungültig.");
-      }
-      const gelesen = await bestandLesen(getStore({ name: "centric", consistency: "strong" }), sitzung.bestand);
-      const bestand = gelesen && gelesen.bestand;
-      const idx = betriebIndexAusSitzung(sitzung, bestand);
-      if (idx === null) throw new GatewayFehler("KI_PAUSIERT", "Betrieb nicht verfügbar.");
-      const mandant = bestand.mandanten[idx];
-      if (!mandant || typeof mandant !== "object") throw new GatewayFehler("KI_PAUSIERT", "Betrieb nicht verfügbar.");
-      if (typeof sitzung.mandantId === "string" && sitzung.mandantId && mandant.id !== sitzung.mandantId) {
-        throw new GatewayFehler("KI_PAUSIERT", "Betrieb stimmt nicht überein.");
-      }
-      if (kiNotschalterGreift(sitzung.bestand, mandant.id)) {
-        throw new GatewayFehler("KI_AUS", "Intelligence ist für diesen Betrieb ausgeschaltet.");
-      }
-      const aktiv = intelligenceErlaubt(mandant, "F9", sitzung.rolle, { prozess: modusAusUmgebung(process.env) });
-      if (!aktiv) throw new GatewayFehler("KI_PAUSIERT", "Intelligence ist für diesen Betrieb nicht freigegeben.");
-
-      const monat = new Date().toISOString().slice(0, 7);
-      const versionId = typeof mandant.preisversion === "string" && preisversionBekannt(mandant.preisversion)
-        ? mandant.preisversion
-        : aktivePreisversionId();
-      const buchung = intelligenceImMonat(versionId, mandant, monat);
-      const zusatzOk = Boolean(buchung && Number.isInteger(buchung.zusatzpakete) && buchung.zusatzpakete >= 0 && buchung.zusatzpakete <= MAX_ZUSATZPAKETE);
-      const tarif = buchung && zusatzOk && TARIFE_ERLAUBT.has(buchung.tarif) ? buchung.tarif : null;
-      const zusatzpakete = tarif ? buchung.zusatzpakete : 0;
-
-      const eintrag = await ladeProduktFuerProzess(process.env);
-      if (!eintrag) throw new GatewayFehler("KI_AUS", "Intelligence ist nicht verfügbar.");
-
-      const betriebKey = `${sitzung.bestand}|${String(sitzung.betrieb ?? "")}`;
-      const vorher = eintrag.kontext.get(betriebKey);
-      eintrag.kontext.set(betriebKey, {
-        tarif,
-        zusatzpakete,
-        aktiv: true,
-        mandantId: String(mandant.id || ""),
-        refs: vorher ? vorher.refs + 1 : 1,
-      });
-      try {
-        return await eintrag.produkt.hilfeGateway().ausfuehren(sitzung, anfrage);
-      } finally {
-        const aktuell = eintrag.kontext.get(betriebKey);
-        if (aktuell) {
-          aktuell.refs -= 1;
-          if (aktuell.refs <= 0) eintrag.kontext.delete(betriebKey);
-        }
-      }
+      return mitMandantenKontext(sitzung, "F9", (eintrag, sitzungLokal) =>
+        eintrag.produkt.hilfeGateway().ausfuehren(sitzungLokal, anfrage),
+      );
     },
   });
+}
+
+/**
+ * Liefert den produktiven, fail-closed 19-Funktions-Dispatcher (BE-02) über den
+ * gemeinsamen Prozess-Cache (`ladeProduktFuerProzess`, inkl. echtem Store,
+ * Raumsperre, Audit, Zählerspeicher, Mandanten-Schaltern und §-2-Budget-Deckeln) —
+ * oder strikt `null`, solange Gate, Schlüsselbund oder Prozess-/Notschalter
+ * geschlossen sind (0 Netzaufrufe, keine Attrappe).
+ *
+ * @returns {{ status: () => any, ausfuehren: (eingabe: any) => Promise<any>, hilfeGateway: () => any } | null}
+ */
+export function laufenderKiDispatcher() {
+  const env = process.env;
+  if (!geminiGatePruefen(env).offen) {
+    prozessCache = null;
+    prozessLaden = null;
+    return null;
+  }
+  if (modusAusUmgebung(env) !== "an") return null;
+  if (globalNotschalterGesperrt(env)) return null;
+  if (!schluesselbundAusEnvSicher(env)) return null;
+
+  function status() {
+    const envAktuell = process.env;
+    const gate = geminiGatePruefen(envAktuell);
+    const bundOk = Boolean(schluesselbundAusEnvSicher(envAktuell));
+    if (!gate.offen || !bundOk) {
+      prozessCache = null;
+      prozessLaden = null;
+    }
+    const paritaet = geminiKatalogParitaetPruefen();
+    const schalterAn = modusAusUmgebung(envAktuell) === "an" && !globalNotschalterGesperrt(envAktuell);
+    return Object.freeze({
+      bereit: Boolean(gate.offen && schalterAn && bundOk && paritaet.ok),
+      fehlend: gate.fehlend,
+      anbieter: gate.status.anbieter,
+      protokoll: gate.status.protokoll,
+      region: gate.status.region,
+      euDatenresidenz: gate.status.euDatenresidenz,
+      paritaetOk: paritaet.ok,
+    });
+  }
+
+  function hilfeGatewayFuerDispatcher() {
+    return laufendesHilfeGateway();
+  }
+
+  async function ausfuehren(eingabe) {
+    const funktion = eingabe && typeof eingabe.funktion === "string" ? eingabe.funktion.trim() : "";
+    const rueckfall = eingabe && typeof eingabe.deterministischerRueckfall === "function"
+      ? eingabe.deterministischerRueckfall
+      : null;
+
+    if (!funktion || !Object.hasOwn(STARTSTUFE, funktion)) {
+      return Object.freeze({
+        ok: false,
+        modus: "abgelehnt",
+        code: "FUNKTION_NICHT_IM_BE02_KATALOG",
+        ergebnis: null,
+      });
+    }
+
+    const gate = geminiGatePruefen(process.env);
+    if (!gate.offen) {
+      prozessCache = null;
+      prozessLaden = null;
+      if (rueckfall) {
+        const ergebnis = await rueckfall();
+        return Object.freeze({
+          ok: true,
+          modus: "deterministisch_rueckfall",
+          grund: "GATE_GESCHLOSSEN",
+          fehlend: gate.fehlend,
+          ergebnis,
+        });
+      }
+      return Object.freeze({
+        ok: false,
+        modus: "gesperrt",
+        grund: "GATE_GESCHLOSSEN",
+        fehlend: gate.fehlend,
+        ergebnis: null,
+      });
+    }
+
+    try {
+      const anfrage = eingabe && eingabe.anfrage && typeof eingabe.anfrage === "object" ? eingabe.anfrage : {};
+      const ergebnis = await mitMandantenKontext(eingabe.sitzung, funktion, (eintrag, sitzungLokal) => {
+        const ziel = funktion === "F9" ? eintrag.produkt.hilfeGateway() : eintrag.produkt.gateway;
+        return ziel.ausfuehren(sitzungLokal, { ...anfrage, funktion });
+      });
+      return Object.freeze({
+        ok: true,
+        modus: "gemini_gateway",
+        funktion,
+        stufe: startstufe(funktion),
+        ergebnis,
+      });
+    } catch (err) {
+      const grund = err && typeof err === "object" && typeof err.code === "string" && err.code
+        ? err.code
+        : "GATEWAY_FEHLER";
+      if (rueckfall) {
+        const ergebnis = await rueckfall();
+        return Object.freeze({
+          ok: true,
+          modus: "deterministisch_rueckfall",
+          grund,
+          ergebnis,
+        });
+      }
+      return Object.freeze({
+        ok: false,
+        modus: "fehler",
+        grund,
+        ergebnis: null,
+      });
+    }
+  }
+
+  return Object.freeze({ status, ausfuehren, hilfeGateway: hilfeGatewayFuerDispatcher });
 }
 
 /**

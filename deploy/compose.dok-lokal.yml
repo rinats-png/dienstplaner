@@ -1,0 +1,109 @@
+# =====================================================================
+#  CENTRIC Dienstplanung — Optionales isoliertes Dokument-Sidecar-Overlay
+#  FEHL-02-A (F7B / Funktion 58)
+#
+#  Verwendung nur ausdruecklich als Overlay zur Basis deploy/compose.yml:
+#    docker compose -f deploy/compose.yml -f deploy/compose.dok-lokal.yml config
+#    docker compose -f deploy/compose.yml -f deploy/compose.dok-lokal.yml up -d --pull never
+#
+#  Sicherheit & Isolation (0 Egress, kein Host-Port, kein GPL-Linking):
+#    - Internes Netz dok-isoliert mit internal: true (kein Internetzugang).
+#    - Kein Host-Port auf clamav oder ocr-lokal.
+#    - ClamAV (GPL-2.0) und OCR (Tesseract Apache-2.0 + Poppler GPL-2.0)
+#      laufen strikt als getrennte Sidecar-Prozesse ohne GPL-Linking in Node.
+#    - Signatur-Updates fuer ClamAV erfolgen ausserhalb dieses Containers
+#      und werden nur lesend unter ./clamav-db eingebunden.
+#    - Bilder ausschliesslich per freigegebenem Digest (CLAMAV_DIGEST,
+#      OCR_LOKAL_DIGEST), kein Tag und kein latest.
+#    - ALTPLAN_UPLOAD_AN bleibt unveraendert false; ohne laufende Daemons
+#      faellt der Sidecar-Hook fail-closed auf lokal_struktur zurueck.
+# =====================================================================
+
+services:
+  centric-dp-web:
+    networks:
+      - proxy
+      - dok-isoliert
+
+  clamav:
+    image: ghcr.io/rinats-png/clamav-lokal@${CLAMAV_DIGEST:?CLAMAV_DIGEST fehlt - nur freigegebener Digest}
+    pull_policy: never
+    container_name: centric-dok-clamav
+    restart: unless-stopped
+    user: "100:101"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+      - /run/clamav:size=8m,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1024m
+    memswap_limit: 1024m
+    cpus: "1.0"
+    pids_limit: 64
+    environment:
+      CLAMAV_NO_FRESHCLAM: "true"
+      CLAMAV_NO_MILTERD: "true"
+      CLAMD_CONF_MaxFileSize: "10M"
+      CLAMD_CONF_MaxScanSize: "20M"
+      CLAMD_CONF_StreamMaxLength: "10M"
+    volumes:
+      - ./clamav-db:/var/lib/clamav:ro
+    networks:
+      - dok-isoliert
+    healthcheck:
+      test: ["CMD", "clamdscan", "--ping", "1:1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  ocr-lokal:
+    image: ghcr.io/rinats-png/ocr-lokal@${OCR_LOKAL_DIGEST:?OCR_LOKAL_DIGEST fehlt - nur freigegebener Digest}
+    pull_policy: never
+    container_name: centric-dok-ocr-lokal
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 768m
+    memswap_limit: 768m
+    cpus: "1.0"
+    pids_limit: 64
+    environment:
+      OMP_THREAD_LIMIT: "1"
+      LC_ALL: "C.UTF-8"
+      TESSERACT_LANG: "deu"
+      PDF_SEITEN_MAX: "20"
+      OCR_TIMEOUT_MS: "30000"
+    networks:
+      - dok-isoliert
+    healthcheck:
+      test: ["CMD", "tesseract", "--version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  proxy:
+    external: true
+  dok-isoliert:
+    internal: true

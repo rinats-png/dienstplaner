@@ -153,8 +153,8 @@ export function BetreiberRabatte({ db }) {
   const alleMandanten = useMemo(() => {
     const map = new Map();
     for (const m of mandantenListe) map.set(m.id, m);
-    for (const k of (daten && daten.konditionen) || []) {
-      if (!map.has(k.mandantId)) map.set(k.mandantId, { id: k.mandantId, name: k.mandantName || k.mandantId, tarif: "pro", preisversion: AKTUELLE_PREISVERSION });
+    for (const k of (Array.isArray(daten?.konditionen) ? daten.konditionen : [])) {
+      if (k && !map.has(k.mandantId)) map.set(k.mandantId, { id: k.mandantId, name: k.mandantName || k.mandantId, tarif: "pro", preisversion: AKTUELLE_PREISVERSION });
     }
     return [...map.values()];
   }, [mandantenListe, daten]);
@@ -381,9 +381,10 @@ export function BetreiberRabatte({ db }) {
     }
   };
 
-  const aktive = ((daten && daten.konditionen) || []).filter((k) => k.status === "aktiv");
-  const beendete = ((daten && daten.konditionen) || []).filter((k) => k.status !== "aktiv");
-  const meldungen = (daten && daten.benachrichtigungen) || [];
+  const konditionen = Array.isArray(daten?.konditionen) ? daten.konditionen : [];
+  const aktive = konditionen.filter((k) => k && k.status === "aktiv");
+  const beendete = konditionen.filter((k) => k && k.status !== "aktiv");
+  const meldungen = Array.isArray(daten?.benachrichtigungen) ? daten.benachrichtigungen : [];
 
   return (
     <div className="c15-rab-seite">
@@ -570,11 +571,11 @@ export function BetreiberRabatte({ db }) {
                 </div>
               </div>
               <div className="c15-rab-liste">
-                {(vorschau.posten || []).map((p, idx) => (
+                {(Array.isArray(vorschau.posten) ? vorschau.posten : []).map((p, idx) => (
                   <div key={`${p.text}-${idx}`} className="c15-rab-zeile">
                     <div className="c15-rab-zeile-info">
                       <span className="c15-rab-titel">{p.text}</span>
-                      {p.hinweise && p.hinweise.length > 0 && (
+                      {Array.isArray(p.hinweise) && p.hinweise.length > 0 && (
                         <span className="c15-rab-meta">{p.hinweise.join(" · ")}</span>
                       )}
                     </div>

@@ -10,6 +10,12 @@ import { fruehwarnungen, abschlussPruefliste, wochenbriefing } from "../../leits
 import { mitTagesdatum } from "../../engine/zeit.mjs";
 import { addDays } from "../../regelwerk.mjs";
 
+const LEITSTAND_GEMINI_TEXT_MAX = 4000;
+const TAG = /^\d{4}-\d{2}-\d{2}$/;
+const istIsoDatum = (s) => typeof s === "string" && TAG.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
+  && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+const fremdeSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+
 const RECHNEN = Object.freeze({
   F4: (m, heute) => wochenbriefing(m, heute),
   F11: (m, heute) => fruehwarnungen(m, heute),
@@ -62,9 +68,9 @@ export function leitstandStapel(sicht, heute, funktionen) {
  * }} o
  */
 export async function leitstandMitDispatcher(o) {
-  if (!o || typeof o !== "object" || !Object.hasOwn(RECHNEN, o.funktion) || !o.zeitraum
-    || typeof o.zeitraum.von !== "string" || typeof o.zeitraum.bis !== "string"
-    || typeof o.heute !== "string") {
+  if (!o || typeof o !== "object" || !Object.hasOwn(RECHNEN, o.funktion) || !o.zeitraum || typeof o.zeitraum !== "object"
+    || !istIsoDatum(o.zeitraum.von) || !istIsoDatum(o.zeitraum.bis) || o.zeitraum.bis < o.zeitraum.von
+    || !istIsoDatum(o.heute)) {
     return { ok: false, grund: "eingabe", zusammenfassung: null };
   }
   const ym = o.zeitraum.von.slice(0, 7);
@@ -72,7 +78,7 @@ export async function leitstandMitDispatcher(o) {
   if (!basis || basis.ok !== true) return { ...basis, zusammenfassung: null };
   const eintraege = basis.ereignisse || basis.punkte || [];
   const d = o.dispatcher;
-  if (!eintraege.length || !d || typeof d.status !== "function" || typeof d.ausfuehren !== "function") {
+  if (!eintraege.length || (o.sitzung && fremdeSitzung(o.sitzung)) || !d || typeof d.status !== "function" || typeof d.ausfuehren !== "function") {
     return { ...basis, zusammenfassung: null };
   }
   try {
@@ -89,7 +95,7 @@ export async function leitstandMitDispatcher(o) {
     const e = r.ergebnis;
     const text = e.status === "fertig" && e.ergebnis && typeof e.ergebnis.text === "string" ? e.ergebnis.text.trim() : "";
     const k = e.kennzeichnung;
-    if (!text || !k || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) {
+    if (!text || [...text].length > LEITSTAND_GEMINI_TEXT_MAX || !k || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) {
       return { ...basis, zusammenfassung: null };
     }
     return {

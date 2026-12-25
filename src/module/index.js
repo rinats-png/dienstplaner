@@ -192,10 +192,12 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
   { modul: "wechselschicht", ort: "tag", titel: "Komplexe Wechselschichtmodelle",
     ansicht: (k) => {
       const offen = !modulNurLesen(k.m, "wechselschicht");
-      const kannSchreiben = offen && typeof k.darf === "function" && (k.darf("org.edit") || k.darf("plan.edit.all"));
+      const darfOrgEdit = offen && typeof k.darf === "function" && k.darf("org.edit");
+      const kannSchreiben = offen && typeof k.darf === "function" && (darfOrgEdit || k.darf("plan.edit.all"));
       return h(WechselschichtAnsicht, {
         m: k.m,
         tag: k.datum,
+        darfGruppen: darfOrgEdit,
         kannSchreiben,
         onSpeichern: kannSchreiben
           ? (daten) => modulJsonSpeichern("/api/wechselschicht", { ...daten, tag: k.datum }, "Die Wechselgruppe konnte nicht gespeichert werden.", k)

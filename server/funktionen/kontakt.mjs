@@ -59,7 +59,7 @@ async function rumpfLesen(req) {
   if (Number(req.headers.get("content-length") || 0) > RUMPF_MAX) return { fehler: 413 };
   let text = "";
   try { text = await req.text(); } catch { text = ""; }
-  if (text.length > RUMPF_MAX) return { fehler: 413 };
+  if (Buffer.byteLength(text, "utf8") > RUMPF_MAX) return { fehler: 413 };
   try {
     const d = JSON.parse(text);
     if (!d || typeof d !== "object" || Array.isArray(d) || zuTief(d)) return { fehler: 400 };

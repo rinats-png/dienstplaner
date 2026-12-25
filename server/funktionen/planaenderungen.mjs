@@ -14,6 +14,7 @@ import { standLesen, standSchreiben } from "../lib/aenderungsstand.mjs";
 import { aenderungsuebersicht, meineAenderungen, aenderungsstandErzeugen } from "../lib/intelligence/funktionen/aenderungsuebersicht.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { mitTarifHinweis, tarifWegPruefen, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
+import { geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
 
 /* ==========================================================================
    ÄNDERUNGSÜBERSICHT (WP-I24, F15) — „Was hat sich im Plan geändert, seit ich zuletzt nachgesehen habe?“
@@ -62,6 +63,17 @@ function kernFehler(e) {
 }
 
 export default (req, kontext) => planaenderungenBehandeln(req, AENDERUNGEN_AN, kontext && kontext.dispatcher ? { dispatcher: kontext.dispatcher } : {});
+
+function creditsGesperrt(mandant) {
+  const b = mandant && mandant.intelligenceBuchung;
+  if (!b || typeof b !== "object") return false;
+  const stand = geminiKundenCreditStand({
+    tarifId: b.tarif,
+    zusatzpakete: Number.isInteger(b.zusatzpakete) ? b.zusatzpakete : 0,
+    verbrauchCredits: Number.isFinite(b.verbrauchCredits) ? b.verbrauchCredits : 0,
+  });
+  return !!stand && stand.gesperrt === true;
+}
 
 /** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe AENDERUNGEN_AN) @param {{ dispatcher?: { status: () => any, ausfuehren: Function } | null }} [opt] */
 export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN, opt = {}) {
@@ -160,7 +172,7 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN, opt = {
 
     const ladeStand = (raum, sitz, k) => standLesen(store(), { raum, person: sitz.person, betrieb: k.betrieb, art: k.art });
     const r = PLANUNG.has(rolleWirksam)
-      ? await aenderungsuebersicht({ ...gemeinsam, ladeStand, ...(opt && opt.dispatcher ? { dispatcher: opt.dispatcher } : {}) })
+      ? await aenderungsuebersicht({ ...gemeinsam, ladeStand, ...(!creditsGesperrt(mandant) && opt && opt.dispatcher ? { dispatcher: opt.dispatcher } : {}) })
       : await meineAenderungen({ ...gemeinsam, ladeStand });
     /* Nach optionalem KI-Aufruf Raumtor, Rolle, Notschalter und Betriebssteuerung erneut prüfen (fail-closed). */
     if (r.zusammenfassung && r.zusammenfassung.verfuegbar === true) {
@@ -171,7 +183,7 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN, opt = {
       const nachRolle = wirksameRolle(s, nachBestand);
       if (!PLANUNG.has(nachRolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
       const nachMandant = eigenerMandant(nachBestand, s);
-      const nachOk = !!nachMandant && kiBetriebsEntscheidung(nachMandant.einstellungen, "F15") === "OK" && !kiNotschalterGreift(s.bestand, nachMandant.id);
+      const nachOk = !!nachMandant && kiBetriebsEntscheidung(nachMandant.einstellungen, "F15") === "OK" && !kiNotschalterGreift(s.bestand, nachMandant.id) && !creditsGesperrt(nachMandant);
       if (!nachOk) return antwort({ fehler: "Gibt es nicht." }, 404);
     }
     /* Abdruck des Plans, auf dem diese Liste beruht (für „gesehen“). */

@@ -6,6 +6,7 @@ import { heute, fLang, fKurz } from "./datum.js";
 import { n1, sgn, zweiterZeiten } from "./format.js";
 import { stufeRang, ruhezeitStufe } from "../warnstufen.js";
 import { pruefeSchicht as ppugvPruefen } from "../ppugv.js";
+import { brancheVon } from "../../server/lib/branchen.mjs";
 import { abwesenheitAm, personTag, kontoPrognose, pruefen, wochenStundenGeplant, hindernisBefunde, istFachkraft } from "./fachlogik.js";
 
 
@@ -182,6 +183,13 @@ export function anfrageText(m, datum, dienstId, fehlt) {
     ``,
     `Wer übernehmen kann, bitte kurz zurückmelden.`,
   ].filter(Boolean).join("\n");
+}
+
+const PPUGV_BRANCHEN = new Set(["pflege", "klinik"]);
+
+/** Gelten PpUGV und PPP-RL für die Branche des Betriebs? Altkennungen löst brancheVon auf. */
+export function ppugvBrancheAktiv(branche) {
+  return PPUGV_BRANCHEN.has(brancheVon(branche).id);
 }
 
 /** Die Schicht-für-Schicht-Prüfung einer Einheit für die Tage eines Monats.
