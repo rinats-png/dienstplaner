@@ -273,7 +273,7 @@ export const BRANCHENMODULE = Object.freeze([
     /* modul-posten.mjs: zwei Betriebsfelder (Positivkatalog sicht.mjs, RECHTEMATRIX); Posten-Dienstarten des Bestands unverändert (G10 a).
        ausnahmeUi (R2, Option A): Die Karte berichtigt auch Postenwechsel-Abschnittslisten (Textform postenWertText/postenWertAusText,
        src/module/ausnahmeweg.js); Wertschema bekannterPostenOderWechsel, Dienstprüfung und Waisenschutz im Schreibweg
-       (wp19-modul-rest-nachweis §2a, pruefungen/modul-posten-berichtigung.test.js). Status bleibt „geplant“. */
+       (wp19-modul-rest-nachweis §2a, pruefungen/modul-posten-berichtigung.test.js). Status: „vorlaeufig“ (ABNAHME_LIVE, wirksam je Betrieb). */
     datenfelder: ["objekte", "postenPlan"], personenfelder: ["postenPlan"], sachfelder: ["objekte"], regelIds: ["POSTEN-BESETZUNG-01", "POSTEN-QUAL-01"],
     ausnahmeUi: true, berichtigungsWerte: Object.freeze({ postenPlan: bekannterPostenOderWechsel }) }),
   modul({ id: "wachbuch", merkmal: "wachbuch", name: "Wachbuch", pakete: ["sicherheit", "werk_objektschutz"], mitbestimmung: true,
@@ -314,15 +314,15 @@ export const BRANCHENMODULE = Object.freeze([
     pakete: ["klinik", "komplexe_wechselschicht"],
     beschreibung: "Bereitschaftsstufen mit Anrechnungsfaktor und Inanspruchnahme. Eine wöchentliche Höchstarbeitszeit einschließlich Bereitschaft stellt die Leitung als betriebliche Grenze mit Grundlage (Tarifvertrag oder Betriebsvereinbarung) ein; sie wird in der Planprüfung als Hinweis geprüft. Die Anrechnung wird berechnet und neben dem Ist angezeigt; eine Anrechnung im Stundenkonto ist je Betrieb mit Grundlage konfigurierbar (Standard: aus).",
     /* server/lib/modul-bereitschaftsdienst.mjs: Stufen (Sachfeld, R1 a) und Dienste je Person und Tag (Personenfeld,
-       Verfasser- und Zeitbezug; Berichtigung gibt es nicht, nur Löschung). Keine Opt-out-Daten (R3 offen). */
+       Verfasser- und Zeitbezug; Berichtigung gibt es nicht, nur Löschung). Opt-out (§ 7 Abs. 2a, Abs. 7 ArbZG): siehe optOutHoechstArbeitszeitStunden / optOutWirksamAm. */
     datenfelder: ["bereitschaftStufen", "bereitschaft"], sachfelder: ["bereitschaftStufen"], personenfelder: ["bereitschaft"],
     ausnahmeUi: true, berichtigungsWerte: Object.freeze({ bereitschaft: () => false }),
     regelIds: ["BEREIT-HOECHST-01", "BEREITSCHAFT-RUHE-01"],
     parameter: {
       hoechstArbeitszeitStunden: { typ: "zahl", standard: 0, min: 0, max: 168, ganzzahl: false, vorlaeufig: true,
         text: "Höchstarbeitszeit je Woche einschließlich Bereitschaft, wird als Hinweis geprüft; 0 = keine Grenze (Vorgabe des Betriebs, R4 offen).",
-        /* E-3 (2026-12-03): nur mit Grundlage; nie über 48 h je Woche — § 7 Abs. 8 ArbZG (Durchschnitt), ein Opt-out nach § 7 Abs. 2a
-           (schriftliche Einwilligung je Person) ist nicht abgebildet. */
+        /* E-3 (2026-12-03): nur mit Grundlage; ohne Opt-out nie über 48 h je Woche (§ 7 Abs. 8 ArbZG, Durchschnitt).
+           Ein individuelles Opt-out nach § 7 Abs. 2a ArbZG (schriftliche Einwilligung je Person, max. 60 h) wird über optOutHoechstArbeitszeitStunden abgebildet. */
         grundlage: { gesetzMax: 48, bezeichnung: "Höchstarbeitszeit je Woche einschließlich Bereitschaft",
           /* W20: angeschlossen — bereitschaftWochenBefunde in der Planprüfung (engine/befunde.mjs), Hinweis, nie Sperre. */
           gesetzText: "höchstens 48 h je Woche (§ 7 Abs. 8 ArbZG; individuelles Opt-out nach § 7 Abs. 2a ArbZG über optOutHoechstArbeitszeitStunden)" } },
@@ -400,21 +400,21 @@ export const BRANCHENMODULE = Object.freeze([
       stundenJeFreischicht: { typ: "zahl", standard: 8, min: 1, max: 24, ganzzahl: false, vorlaeufig: true,
         text: "Dauer einer Freischicht für den Ausgleichsvorschlag (Matrix K2 c)." },
     } }),
-  /* Ambulante Pflege (BE-12 P0.2, W-BP-AMB) — Zustand 3, Pilot ohne Abrechnung. */
+  /* Ambulante Pflege (BE-12 P0.2, W-BP-AMB) — Paket Zustand 5 (buchbar seit 2026-12-24, NEU-3A & § 6). */
   modul({ id: "tourenplan", merkmal: "tourenplan", name: "Tourenplan (Ambulante Pflege)", pakete: ["ambulante_pflege"],
     abnahme: Object.freeze({ datum: "2026-12-24", nachweis: "W-BP-AMB (BE-12 P0.2): Fachmodul tourenplan inkl. Validierung, Befunde, HTTP-Handler, UI und Stufe-3-Tests; Integration Bundle-S" }),
     beschreibung: "Tourenplanung für ambulante Pflegedienste (ohne Patienten-Klardaten): Versorgungsgebiete, Zeitfenster, Fahrzeitpuffer, Sollbesetzung und Pflichtqualifikationen.",
     datenfelder: ["touren", "tourenPlan"], personenfelder: ["tourenPlan"], sachfelder: ["touren"], ausnahmeUi: true,
     regelIds: ["TOUREN-BESETZUNG-01", "TOUREN-QUAL-01", "TOUREN-WEGEZEIT-01"],
     berichtigungsWerte: Object.freeze({ tourenPlan: bekannteTourOderAbschnittReg }) }),
-  /* Logistik (BE-12 P0.2, W-BP-LOG) — Zustand 3, Pilot ohne Abrechnung. */
+  /* Logistik (BE-12 P0.2, W-BP-LOG) — Paket Zustand 5 (buchbar seit 2026-12-24, NEU-3A & § 6). */
   modul({ id: "lagerwellen", merkmal: "lagerwellen", name: "Lager- und Verladewellenplanung", pakete: ["logistik"],
     abnahme: Object.freeze({ datum: "2026-12-24", nachweis: "W-BP-LOG (BE-12 P0.2): Modulvertrag, HTTP-Handler, Crystal-1.5-UI und Vitest-Prüfung; Integration Bundle-S" }),
     beschreibung: "Lagerbereiche mit Rampen-/Tore-Kapazität, Verladewellen mit Sollbesetzung und Nachweisen (z. B. Flurförderzeug, ADR Gefahrgut, Ladungssicherung) sowie nicht-überlappende Welleneinteilungen.",
     datenfelder: ["lagerbereiche", "wellenPlan"], personenfelder: ["wellenPlan"], sachfelder: ["lagerbereiche"], ausnahmeUi: true,
     regelIds: ["LAGER-BESETZUNG-01", "LAGER-QUAL-01", "LAGER-SPITZENLAST-01"],
     berichtigungsWerte: Object.freeze({ wellenPlan: bekannteWelleOderListeReg }) }),
-  /* Werk- & Objektschutz (BE-12 P0.2, W-BP-WERK) — Zustand 3, Pilot ohne Abrechnung. */
+  /* Werk- & Objektschutz (BE-12 P0.2, W-BP-WERK) — Paket Zustand 5 (buchbar seit 2026-12-24, NEU-3A & § 6). */
   modul({ id: "revierkontrolle", merkmal: "revierkontrolle", name: "Revierkontrolle & Werkschutz", pakete: ["werk_objektschutz"],
     mitbestimmung: true, bewachvFrist: true,
     abnahme: Object.freeze({ datum: "2026-12-24", nachweis: "Track C BE-12 P0.2 (W-BP-WERK); pruefungen/modul-revierkontrolle.test.js; Integration Bundle-S" }),
@@ -422,7 +422,7 @@ export const BRANCHENMODULE = Object.freeze([
     datenfelder: ["reviere", "revierPlan"], personenfelder: ["revierPlan"], sachfelder: ["reviere"], ausnahmeUi: true,
     regelIds: ["REVIER-BESETZUNG-01", "REVIER-QUAL-01", "REVIER-INTERVALL-01"],
     berichtigungsWerte: Object.freeze({ revierPlan: bekanntesRevierOderAbschnittReg }) }),
-  /* Komplexe Wechselschicht (BE-12 P0.2, W-BP-WECHSEL) — Zustand 3, Pilot ohne Abrechnung. */
+  /* Komplexe Wechselschicht (BE-12 P0.2, W-BP-WECHSEL) — Paket Zustand 5 (buchbar seit 2026-12-24, NEU-3A & § 6). */
   modul({ id: "wechselschicht", merkmal: "wechselschicht", name: "Komplexe Wechselschichtmodelle", pakete: ["komplexe_wechselschicht"],
     abnahme: Object.freeze({ datum: "2026-12-24", nachweis: "W-BP-WECHSEL: pruefungen/modul-wechselschicht.test.js; Integration Bundle-S" }),
     beschreibung: "4-, 5-, 6-Schicht- und individuelle Wechselgruppen mit Rotationsprüfung, betrieblicher Nachtblock-Vorgabe, Gruppen-Besetzungshinweis und Wochenendquote.",
