@@ -6,7 +6,11 @@
    ========================================================================== */
 import { useEffect, useRef, useState } from "react";
 import { Btn, Sel, Field } from "../../ui/bausteine.jsx";
-import { erklaererStatus, erklaererLaden } from "../../speicher.js";
+import { erklaererStatus, erklaererLaden, zugangsdaten } from "../../speicher.js";
+
+export const istDemoErklaerer = () => {
+  try { return typeof zugangsdaten === "function" && zugangsdaten()?.demo === true; } catch { return false; }
+};
 
 export const ERKLAERER_ROLLEN = Object.freeze(["leitung", "planer"]);
 export const ERKLAERER_TEXTE = Object.freeze({
@@ -22,6 +26,7 @@ export function useErklaerer(rolle, status = erklaererStatus) {
   const [frei, setFrei] = useState([]);
   useEffect(() => {
     let aktiv = true;
+    if (istDemoErklaerer()) return () => { aktiv = false; };
     if (ERKLAERER_ROLLEN.includes(rolle)) status().then((s) => { if (aktiv && s && Array.isArray(s.funktionen)) setFrei(s.funktionen); }).catch(() => {});
     return () => { aktiv = false; };
   }, [status, rolle]);

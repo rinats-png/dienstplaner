@@ -7,7 +7,7 @@ import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rech
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { hilfeModus, kiNotschalterGreift } from "../lib/schalter.mjs";
-import { hilfeGateway } from "../lib/intelligence/hilfe/gateway.mjs";
+import { hilfeGateway, erzeugeProduktivenGeminiDispatcher } from "../lib/intelligence/hilfe/gateway.mjs";
 import { hilfeBeantworten, HILFE_ART } from "../lib/intelligence/hilfe/assistent.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { mitTarifHinweis, tarifZugriffPruefen } from "../lib/tarif-weg.mjs";
@@ -106,5 +106,15 @@ export default async (req) => {
     return antwort({ fehler: "Serverfehler", text: "Das hat nicht geklappt. Versuch es noch einmal." }, 500);
   }
 };
+
+/**
+ * Fail-closed Dispatcher-Quelle für die Server-Kompositionswurzel (`server.mjs`, Strang C).
+ * Ohne offenes BE-02-Gate + EU-Datenresidenz (oder Pflichtabhängigkeiten) strikt `null`
+ * (0 Netzaufrufe, kein statischer Cache zwischen wechselnden Umgebungen).
+ * @param {any} [optionen]
+ */
+export function kiDispatcherHolen(optionen) {
+  return erzeugeProduktivenGeminiDispatcher(optionen);
+}
 
 export const config = { path: ["/api/hilfe/status", "/api/hilfe/frage"], rumpfMax: 4096, lesegrenze: true };

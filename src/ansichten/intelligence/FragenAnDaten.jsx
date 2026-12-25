@@ -13,7 +13,11 @@
    ========================================================================== */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Btn, Inp, Field } from "../../ui/bausteine.jsx";
-import { fragenStatus, fragenLaden } from "../../speicher.js";
+import { fragenStatus, fragenLaden, zugangsdaten } from "../../speicher.js";
+
+export const istDemoFragen = () => {
+  try { return typeof zugangsdaten === "function" && zugangsdaten()?.demo === true; } catch { return false; }
+};
 
 export const FRAGEN_ROLLEN = Object.freeze(["leitung", "planer"]);
 export const FRAGEN_TEXTE = Object.freeze({
@@ -128,6 +132,7 @@ export function FragenKarte({ rolle, status = fragenStatus, laden = fragenLaden 
   const aktiv = useRef(true);
   useEffect(() => {
     aktiv.current = true;
+    if (istDemoFragen()) return () => { aktiv.current = false; };
     /* Andere Rollen fragen den Server gar nicht erst. */
     if (FRAGEN_ROLLEN.includes(rolle)) status().then((s) => { if (aktiv.current && fragenFrei(s)) setKatalog(s.katalog); }).catch(() => {});
     return () => { aktiv.current = false; };

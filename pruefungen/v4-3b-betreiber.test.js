@@ -279,6 +279,26 @@ const NACHTRAG_ANLEGEN = {
   ],
 };
 
+/* W25-UI (25.12.2026): Demo-Absturzfix in betreiberrechnungen.jsx (Array.isArray-Guards für db?.rechnungen / db?.mandanten / db?.betreiber; kein Radius, keine Farbe). */
+const NACHTRAG_W25_UI_RECHNUNGEN = {
+  datei: "src/ansichten/betreiberrechnungen.jsx",
+  stellen: [
+    ['  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten : [];\n  const rechnungen = Array.isArray(db?.rechnungen) ? db.rechnungen : [];\n  const offen = mandanten.filter((m) => stat(m?.status).zahlt);\n  const summe = rechnungen.reduce((a, r) => a + (Number.isFinite(Number(r?.brutto)) ? Number(r.brutto) : 0), 0);\n  const betreiber = db?.betreiber || BETREIBER_LEER;',
+     '  const offen = db.mandanten.filter((m) => stat(m.status).zahlt);\n  const summe = db.rechnungen.reduce((a, r) => a + (Number.isFinite(Number(r?.brutto)) ? Number(r.brutto) : 0), 0);\n  const betreiber = db.betreiber || BETREIBER_LEER;'],
+    ['        <Kpi label="Erzeugte Rechnungen" value={rechnungen.length} />',
+     '        <Kpi label="Erzeugte Rechnungen" value={db.rechnungen.length} />'],
+    ['        {rechnungen.length === 0', '        {db.rechnungen.length === 0'],
+    ['              <tbody>{rechnungen.map((r) => (', '              <tbody>{db.rechnungen.map((r) => ('],
+    ['          <Field label="Firma"><Inp value={(db?.betreiber || BETREIBER_LEER).firma}', '          <Field label="Firma"><Inp value={(db.betreiber || BETREIBER_LEER).firma}'],
+    ['          <Field label="Umsatzsteuer-Identifikationsnummer"><Inp value={(db?.betreiber || BETREIBER_LEER).ustId}', '          <Field label="Umsatzsteuer-Identifikationsnummer"><Inp value={(db.betreiber || BETREIBER_LEER).ustId}'],
+    ['          <Field label="IBAN"><Inp value={(db?.betreiber || BETREIBER_LEER).iban}', '          <Field label="IBAN"><Inp value={(db.betreiber || BETREIBER_LEER).iban}'],
+    ['          <Field label="Umsatzsteuersatz in Prozent"><Inp type="number" value={(db?.betreiber || BETREIBER_LEER).steuersatz}', '          <Field label="Umsatzsteuersatz in Prozent"><Inp type="number" value={(db.betreiber || BETREIBER_LEER).steuersatz}'],
+    ['          <Field label="Zahlungsziel in Tagen"><Inp type="number" value={(db?.betreiber || BETREIBER_LEER).zahlungsziel}', '          <Field label="Zahlungsziel in Tagen"><Inp type="number" value={(db.betreiber || BETREIBER_LEER).zahlungsziel}'],
+    ['          <Field label="Anschrift"><textarea className="inp" rows={3} value={(db?.betreiber || BETREIBER_LEER).anschrift}', '          <Field label="Anschrift"><textarea className="inp" rows={3} value={(db.betreiber || BETREIBER_LEER).anschrift}'],
+    ['          rechnungsausgang={rechnungen}', '          rechnungsausgang={db.rechnungen || []}'],
+  ],
+};
+
 /* FB6-15 (20.12.2026): QaTestausgangKarte in betreiberrechnungen.jsx nur bei Server-Flag qaTestausgang (kein Radius, keine Farbe). */
 const NACHTRAG_FB615_RECHNUNGEN = {
   datei: "src/ansichten/betreiberrechnungen.jsx",
@@ -1225,7 +1245,13 @@ function ohneW4W5PaketeAlias(datei, text) {
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
   let i = 0;
-  let t = ohneRaumZugaenge(datei, ohneFb316Pakete(datei, ohneFb610Betreiberdetail(datei, ohneFb609(datei, ohneFb606(datei, ohneNutzerablaeufe2(datei, ohneTelefonTeil7(datei, ohneW71Nachtrag(datei, ohneCr05VisNachtrag(datei, ohneFcP2Fb211(datei, ohneP272Betreiberdetail(datei, ohneP27AbnahmeBetreiberdetail(datei, ohneW4W5PaketeAlias(datei, ohneW12PilotModus(datei, lies(datei))))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  const roh = datei === NACHTRAG_W25_UI_RECHNUNGEN.datei
+    ? NACHTRAG_W25_UI_RECHNUNGEN.stellen.reduce((acc, [neu, alt]) => {
+      if (acc.split(neu).length !== 2) throw new Error(`W25-UI-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
+      return acc.replace(neu, () => alt);
+    }, lies(datei))
+    : lies(datei);
+  let t = ohneRaumZugaenge(datei, ohneFb316Pakete(datei, ohneFb610Betreiberdetail(datei, ohneFb609(datei, ohneFb606(datei, ohneNutzerablaeufe2(datei, ohneTelefonTeil7(datei, ohneW71Nachtrag(datei, ohneCr05VisNachtrag(datei, ohneFcP2Fb211(datei, ohneP272Betreiberdetail(datei, ohneP27AbnahmeBetreiberdetail(datei, ohneW4W5PaketeAlias(datei, ohneW12PilotModus(datei, roh)))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const s = stellen[i++];
     if (!s || s.stufe !== stufe) return m;          // fällt unten über die Prüfsumme auf
     return `borderRadius: ${s.alt}`;

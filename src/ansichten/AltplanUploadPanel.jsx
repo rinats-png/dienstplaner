@@ -1,0 +1,790 @@
+/* ==========================================================================
+   ALTPLAN-UPLOAD-PANEL — LOKALE 0-EUR-VERARBEITUNG (Crystal-Oberfläche)
+
+   Eigenständige Ansicht/Komponente für den lokalen Altplan-Dokument-Upload
+   (PDF, PNG, JPEG, CSV, XLSX) ohne externen KI-Anbieter:
+     - Alle Daten bleiben auf dem eigenen Server (IONOS), keine Übertragung
+       an externe Dienste.
+     - Klare Kennzeichnung der Prüfart (`lokal_struktur` vs. Daemon-Scanner).
+     - Schwärzungsvorschau ohne Klarnamen im Antwortobjekt.
+     - Ausdrückliche Zuordnungsbestätigung ohne ungeprüftes Überschreiben
+       eines Produktivplans.
+     - Ausschließlich Crystal-Tokens (`--v4-*`), 0 Hex-Farbliterale,
+       keine Pauschalanimation, keine nativen Bestätigungsdialoge,
+       44-px-Touch-Ziele und vollständige ARIA-Beschriftung.
+   ========================================================================== */
+import { useEffect, useId, useState } from "react";
+import { Btn, Card, Field, Feldfehler } from "../ui/bausteine.jsx";
+import { Icon } from "../gestalt/icons.jsx";
+import { sitzungsToken } from "../speicher.js";
+
+const ERLAUBTE_MIMES = Object.freeze([
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "text/csv",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+]);
+const DATEITYP_LABEL = "PDF, PNG, JPEG, CSV oder XLSX";
+const ACCEPT_ATTR = ".pdf,.png,.jpg,.jpeg,.csv,.xlsx,application/pdf,image/png,image/jpeg,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const MAX_BYTES = 10 * 1024 * 1024;
+const MONAT_MUSTER = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+const ENDUNG_ZU_MIME = Object.freeze({
+  pdf: "application/pdf",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  csv: "text/csv",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+});
+
+const STANDARD_STATUS = Object.freeze({
+  aktiviert: false,
+  bereit: false,
+  uploadBereit: false,
+  lokalBereit: false,
+  ocrBereit: false,
+  pruefart: "nicht_verbunden",
+  clamavAktiv: false,
+  offeneTore: Object.freeze(["schalter_aus", "scanner_daemon", "E-26", "BE-02"]),
+});
+
+const TOR_TEXTE = Object.freeze({
+  schalter_aus: "Server-Schalter aus",
+  ki_notschalter: "Intelligence-Notschalter aktiv",
+  scanner_daemon: "Externer Scanner-Daemon nicht aktiv",
+  "E-26": "DSFA E-26 für externe Verarbeitung ausstehend",
+  "BE-02": "Externe Texterkennung nicht freigegeben",
+});
+
+const KATEGORIE_LABEL = Object.freeze({
+  klarnamen: "Klarnamen",
+  personalnummer: "Personalnummern",
+  email: "E-Mail-Adressen",
+  iban: "IBAN",
+  telefon: "Telefonnummern",
+});
+
+const FEHLERCODE_TEXTE = Object.freeze({
+  UNBEKANNTE_PERSON: "Unbekannte Person(en) in der Tabelle",
+  MEHRDEUTIGE_PERSON: "Mehrdeutige Namenszuordnung(en)",
+  UNBEKANNTER_DIENST: "Unbekannte(r) Dienstcode(s)",
+  UNGUELTIGES_DATUM: "Ungültige Datumsangabe(n)",
+  DOPPELT: "Doppelte Zellen für dieselbe Person/denselben Tag",
+  ENTWURF_UNGUELTIG: "Entwurf konnte nicht geprüft werden",
+});
+
+function mimeFuerDatei(datei) {
+  if (!datei) return "";
+  const roh = typeof datei.type === "string" ? datei.type.split(";")[0].trim().toLowerCase() : "";
+  if (ERLAUBTE_MIMES.includes(roh)) return roh;
+  const name = typeof datei.name === "string" ? datei.name.toLowerCase() : "";
+  const punkt = name.lastIndexOf(".");
+  const ext = punkt >= 0 ? name.slice(punkt + 1) : "";
+  return Object.hasOwn(ENDUNG_ZU_MIME, ext) ? ENDUNG_ZU_MIME[ext] : "";
+}
+
+function formatiereGroesse(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n < 0) return "0 B";
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  if (n >= 1024) return `${Math.round(n / 1024)} KB`;
+  return `${n} B`;
+}
+
+function formatierePruefart(pruefart, clamavAktiv) {
+  if (clamavAktiv === true) return "ClamAV-Dienst aktiv";
+  if (pruefart === "lokal_struktur") return "Lokale Strukturprüfung (kein ClamAV-Dienst)";
+  return "Prüfmodul nicht verbunden";
+}
+
+function formatiereTore(status) {
+  const liste = Array.isArray(status && status.offeneTore) ? status.offeneTore : [];
+  if (!liste.length) return "Keine offenen Tore gemeldet";
+  return liste.map((k) => TOR_TEXTE[k] || "Freigabe ausstehend").join(" · ");
+}
+
+function authKopf(basis) {
+  let token = "";
+  try { token = typeof sitzungsToken === "function" ? (sitzungsToken() || "") : ""; } catch { token = ""; }
+  return token ? { ...basis, authorization: `Bearer ${token}` } : basis;
+}
+
+export async function standardStatusLaden() {
+  const res = await fetch("/api/altplan-upload/status", {
+    method: "GET",
+    credentials: "same-origin",
+    headers: authKopf({ accept: "application/json" }),
+  });
+  if (!res.ok) return null;
+  return res.json();
+}
+
+export async function standardDateiHochladen(datei, opt = {}) {
+  const mime = mimeFuerDatei(datei);
+  const kopf = authKopf({
+    "content-type": mime || "application/octet-stream",
+    accept: "application/json",
+  });
+  if (opt && typeof opt.monat === "string" && MONAT_MUSTER.test(opt.monat)) {
+    kopf["x-altplan-monat"] = opt.monat;
+  }
+  const res = await fetch("/api/altplan-upload", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: kopf,
+    body: datei,
+  });
+  if (!res.ok) {
+    let daten = null;
+    try { daten = await res.json(); } catch { daten = null; }
+    const nachricht = daten && typeof daten.fehler === "string"
+      ? daten.fehler
+      : "Das Hochladen ist derzeit nicht möglich.";
+    const err = new Error(nachricht);
+    err.code = daten && typeof daten.code === "string" ? daten.code : "UPLOAD_FEHLER";
+    throw err;
+  }
+  return res.json();
+}
+
+export async function standardDateiVerwerfen(id) {
+  if (typeof id !== "string" || !id) {
+    throw new Error("Ungültige Kennung.");
+  }
+  const res = await fetch(`/api/altplan-upload/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    credentials: "same-origin",
+    headers: authKopf({ accept: "application/json" }),
+  });
+  if (!res.ok) {
+    throw new Error("Das Verwerfen ist fehlgeschlagen.");
+  }
+  return res.json();
+}
+
+const TOUCH_STYLE = Object.freeze({
+  minHeight: 44,
+  minWidth: 44,
+});
+
+/**
+ * Eigenständiges Panel für den lokalen 0-€-Altplan-Upload.
+ * @param {{
+ *   initialStatus?: Record<string, any> | null,
+ *   initialErgebnis?: Record<string, any> | null,
+ *   monat?: string | null,
+ *   statusLaden?: (() => Promise<Record<string, any> | null>) | null,
+ *   dateiHochladen?: ((datei: File, opt?: { monat?: string | null }) => Promise<Record<string, any>>) | null,
+ *   dateiVerwerfen?: ((id: string) => Promise<unknown>) | null,
+ *   onZuordnungBestaetigen?: ((payload: { id: string, vorschauHash: string | null, bestaetigt: true }) => unknown) | null,
+ *   onVerworfen?: ((id: string) => unknown) | null,
+ * }} props
+ */
+export function AltplanUploadPanel({
+  initialStatus = null,
+  initialErgebnis = null,
+  monat = null,
+  statusLaden = null,
+  dateiHochladen = null,
+  dateiVerwerfen = null,
+  onZuordnungBestaetigen = null,
+  onVerworfen = null,
+}) {
+  const titelId = useId();
+  const hinweisId = useId();
+  const fehlerId = useId();
+  const monatId = useId();
+  const bestaetigId = useId();
+
+  const [status, setStatus] = useState(initialStatus || STANDARD_STATUS);
+  const [statusFehler, setStatusFehler] = useState(false);
+  const [statusLaedt, setStatusLaedt] = useState(initialStatus === null);
+  const [zielMonat, setZielMonat] = useState(typeof monat === "string" && MONAT_MUSTER.test(monat) ? monat : "");
+  const [dragAktiv, setDragAktiv] = useState(false);
+  const [laeuft, setLaeuft] = useState(false);
+  const [fehler, setFehler] = useState("");
+  const [ergebnis, setErgebnis] = useState(initialErgebnis);
+  const [zuordnungGeprueft, setZuordnungGeprueft] = useState(false);
+  const [bestaetigt, setBestaetigt] = useState(false);
+
+  const ladeStatus = async (aktivFlag = () => true) => {
+    const fn = typeof statusLaden === "function" ? statusLaden : standardStatusLaden;
+    setStatusLaedt(true);
+    try {
+      const daten = await fn();
+      if (!aktivFlag()) return;
+      if (daten && typeof daten === "object") {
+        setStatus(daten);
+        setStatusFehler(false);
+      } else {
+        setStatus(STANDARD_STATUS);
+        setStatusFehler(true);
+      }
+    } catch {
+      if (!aktivFlag()) return;
+      setStatus(STANDARD_STATUS);
+      setStatusFehler(true);
+    } finally {
+      if (aktivFlag()) setStatusLaedt(false);
+    }
+  };
+
+  useEffect(() => {
+    if (initialStatus !== null) {
+      setStatus(initialStatus);
+      setStatusLaedt(false);
+      return undefined;
+    }
+    let aktiv = true;
+    ladeStatus(() => aktiv);
+    return () => { aktiv = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialStatus, statusLaden]);
+
+  const lokalBereit = !!(status && (status.lokalBereit === true || status.bereit === true));
+  const gesperrt = !lokalBereit || laeuft;
+  const auswertung = ergebnis && ergebnis.lokaleAuswertung ? ergebnis.lokaleAuswertung : null;
+  const schwaerzung = auswertung && auswertung.schwaerzung ? auswertung.schwaerzung : null;
+  const plausibilitaet = auswertung && auswertung.plausibilitaet ? auswertung.plausibilitaet : null;
+
+  const dateiVerarbeiten = async (datei) => {
+    if (!lokalBereit || !datei) return;
+    setFehler("");
+    setZuordnungGeprueft(false);
+    setBestaetigt(false);
+    const mime = mimeFuerDatei(datei);
+    if (!mime) {
+      setFehler(`Erlaubt sind ausschließlich ${DATEITYP_LABEL}.`);
+      return;
+    }
+    if (datei.size < 1 || datei.size > MAX_BYTES) {
+      setFehler("Die Datei muss zwischen 1 Byte und 10 MB groß sein.");
+      return;
+    }
+    const hochladen = typeof dateiHochladen === "function" ? dateiHochladen : standardDateiHochladen;
+    const monatOpt = MONAT_MUSTER.test(zielMonat) ? zielMonat : null;
+    setLaeuft(true);
+    try {
+      const antwort = await hochladen(datei, { monat: monatOpt });
+      setErgebnis(antwort && typeof antwort === "object" ? antwort : null);
+    } catch (err) {
+      setFehler(err && typeof err.message === "string" && err.message
+        ? err.message
+        : "Das Hochladen ist derzeit nicht möglich.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  const aufAuswahl = async (ev) => {
+    const feld = ev.target;
+    const datei = feld.files && feld.files[0];
+    if (datei) await dateiVerarbeiten(datei);
+    feld.value = "";
+  };
+
+  const aufDrop = async (ev) => {
+    ev.preventDefault();
+    setDragAktiv(false);
+    if (gesperrt) return;
+    const datei = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+    if (datei) await dateiVerarbeiten(datei);
+  };
+
+  const aufVerwerfen = async () => {
+    if (!ergebnis || !ergebnis.id || laeuft) return;
+    const abbrechen = typeof dateiVerwerfen === "function" ? dateiVerwerfen : standardDateiVerwerfen;
+    setLaeuft(true);
+    setFehler("");
+    try {
+      await abbrechen(ergebnis.id);
+      const verworfeneId = ergebnis.id;
+      setErgebnis(null);
+      setZuordnungGeprueft(false);
+      setBestaetigt(false);
+      if (typeof onVerworfen === "function") onVerworfen(verworfeneId);
+    } catch {
+      setFehler("Das Verwerfen ist fehlgeschlagen.");
+    } finally {
+      setLaeuft(false);
+    }
+  };
+
+  const aufZuordnungBestaetigen = () => {
+    if (!ergebnis || !ergebnis.id || !zuordnungGeprueft || laeuft) return;
+    const hash = auswertung && typeof auswertung.vorschauHash === "string"
+      ? auswertung.vorschauHash
+      : null;
+    setBestaetigt(true);
+    if (typeof onZuordnungBestaetigen === "function") {
+      onZuordnungBestaetigen({ id: ergebnis.id, vorschauHash: hash, bestaetigt: true });
+    }
+  };
+
+  const statusText = statusLaedt
+    ? "Status wird geprüft …"
+    : lokalBereit
+      ? "Lokal bereit — kein externer Dienst"
+      : "Deaktiviert — Freigabe ausstehend";
+
+  const kategorienListe = schwaerzung && schwaerzung.kategorien
+    ? Object.entries(schwaerzung.kategorien).filter(([, wert]) => Number(wert) > 0)
+    : [];
+
+  return (
+    <section aria-labelledby={titelId} data-altplan-upload-panel>
+      <Card
+        className="kachel-karte"
+        style={{
+          padding: "var(--v4-abstand-5, 20px)",
+          display: "grid",
+          gap: "var(--v4-abstand-4, 16px)",
+          color: "var(--v4-text)",
+          borderRadius: "var(--v4-r-kachel, 24px)",
+        }}
+      >
+        {/* Kopfzeile mit Status-Pille */}
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "var(--v4-abstand-3, 12px)",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "var(--v4-abstand-2, 8px)" }}>
+            <Icon n={lokalBereit ? "upload" : "schloss"} size={20} />
+            <h2
+              id={titelId}
+              style={{ margin: 0, fontSize: "var(--v4-schrift-gross, 16px)", fontWeight: 620 }}
+            >
+              Altplan lokal hochladen und prüfen
+            </h2>
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--v4-abstand-2, 8px)" }}>
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "var(--v4-abstand-1, 6px)",
+                padding: "4px 10px",
+                borderRadius: "var(--v4-r-pille, 999px)",
+                fontSize: 12.5,
+                fontWeight: 600,
+                color: "var(--v4-accent)",
+                background: "var(--v4-accent-light, var(--v4-flaeche-still))",
+                border: "1px solid var(--v4-accent)",
+              }}
+            >
+              <Icon n="schild" size={14} />
+              <span>0 € · Lokal</span>
+            </span>
+            <span
+              role="status"
+              aria-live="polite"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "var(--v4-abstand-1, 6px)",
+                padding: "4px 10px",
+                borderRadius: "var(--v4-r-pille, 999px)",
+                fontSize: 12.5,
+                fontWeight: 600,
+                color: lokalBereit ? "var(--v4-ok)" : "var(--v4-warn)",
+                background: "var(--v4-flaeche-still)",
+                border: `1px solid ${lokalBereit ? "var(--v4-ok)" : "var(--v4-warn)"}`,
+              }}
+            >
+              <Icon n={lokalBereit ? "kreis-haken" : "warnung"} size={14} />
+              <span>{statusText}</span>
+            </span>
+          </div>
+        </div>
+
+        {/* Transparenter Lokal-0-€- und Datenschutzhinweis */}
+        <div
+          id={hinweisId}
+          role="note"
+          style={{
+            padding: "var(--v4-abstand-3, 12px)",
+            borderRadius: "var(--v4-r-mittel, 12px)",
+            border: "1px solid var(--v4-line)",
+            background: "var(--v4-flaeche)",
+            color: "var(--v4-dim)",
+            fontSize: 13,
+            lineHeight: 1.55,
+            display: "grid",
+            gap: "var(--v4-abstand-1, 6px)",
+          }}
+        >
+          <div>
+            <strong style={{ color: "var(--v4-text)" }}>Lokale Verarbeitung (0 €, keine Weitergabe):</strong>{" "}
+            Alle Dateien werden ausschließlich auf dem eigenen Server (IONOS) verarbeitet. Es werden keine
+            externen Anbieter aufgerufen und keine Daten übertragen.
+          </div>
+          <div>
+            <strong style={{ color: "var(--v4-text)" }}>Formate &amp; Limit:</strong>{" "}
+            Zulässig sind {DATEITYP_LABEL} bis höchstens 10 MB. Dateinamen werden nicht gespeichert.
+            Prüfart: <strong>{formatierePruefart(status && status.pruefart, status && status.clamavAktiv)}</strong>.
+          </div>
+          <div>
+            <strong style={{ color: "var(--v4-text)" }}>Kein automatisches Überschreiben:</strong>{" "}
+            Der Upload erzeugt ausschließlich eine geschwärzte Import-Vorschau. Ein Produktivplan wird erst
+            nach ausdrücklicher Prüfung und Übernahme geändert.
+          </div>
+        </div>
+
+        {/* Sperrhinweis bei inaktivem Status */}
+        {!lokalBereit && (
+          <div
+            role="alert"
+            style={{
+              padding: "var(--v4-abstand-3, 12px)",
+              borderRadius: "var(--v4-r-mittel, 12px)",
+              border: "1px solid var(--v4-warn)",
+              background: "var(--v4-flaeche-still)",
+              color: "var(--v4-text)",
+              fontSize: 13,
+              lineHeight: 1.5,
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "var(--v4-abstand-3, 12px)",
+            }}
+          >
+            <div>
+              <strong>Upload derzeit gesperrt:</strong> {formatiereTore(status)}.
+              {statusFehler && <span> Der Serverstatus konnte nicht geladen werden.</span>}
+            </div>
+            <Btn
+              kind="quiet"
+              size="sm"
+              style={TOUCH_STYLE}
+              aria-label="Upload-Status erneut prüfen"
+              onClick={() => ladeStatus()}
+            >
+              <Icon n="rueckgaengig" size={16} />
+              <span>Erneut prüfen</span>
+            </Btn>
+          </div>
+        )}
+
+        {/* Optionale Monatszuordnung */}
+        <div style={{ maxWidth: 260 }}>
+          <Field
+            label="Zielmonat (optional, für Tagesspalten)"
+            hint="Format JJJJ-MM, z. B. 2027-01"
+          >
+            <input
+              id={monatId}
+              type="month"
+              className="inp"
+              value={zielMonat}
+              disabled={gesperrt}
+              aria-label="Zielmonat für die Datumszuordnung"
+              onChange={(ev) => setZielMonat(ev.target.value)}
+              style={{ minHeight: 44 }}
+            />
+          </Field>
+        </div>
+
+        {/* Drag-&-Drop- und Dateiauswahlbereich */}
+        <div
+          role="region"
+          aria-label="Bereich zum Ablegen oder Auswählen einer Altplan-Datei"
+          aria-disabled={gesperrt ? "true" : undefined}
+          onDragOver={(ev) => {
+            ev.preventDefault();
+            if (!gesperrt) setDragAktiv(true);
+          }}
+          onDragLeave={() => setDragAktiv(false)}
+          onDrop={aufDrop}
+          style={{
+            padding: "var(--v4-abstand-5, 20px)",
+            borderRadius: "var(--v4-r-mittel, 12px)",
+            border: `2px dashed ${dragAktiv && !gesperrt ? "var(--v4-accent)" : "var(--v4-steuer)"}`,
+            background: gesperrt ? "var(--v4-flaeche-still)" : "var(--v4-flaeche)",
+            color: gesperrt ? "var(--v4-dim)" : "var(--v4-text)",
+            cursor: gesperrt ? "not-allowed" : "default",
+            transitionProperty: "border-color, background-color",
+            transitionDuration: "var(--v4-kurz, 120ms)",
+          }}
+        >
+          <Field
+            label={`Altplan-Datei auswählen (${DATEITYP_LABEL}, max. 10 MB)`}
+            hint={lokalBereit
+              ? "Datei hier ablegen oder über die Dateiauswahl öffnen. Aktive PDF-Inhalte und Makros werden abgewiesen."
+              : "Auswahl und Ablegen sind erst aktiv, wenn der lokale Verarbeitungsweg freigeschaltet ist."}
+          >
+            <input
+              type="file"
+              className="inp"
+              accept={ACCEPT_ATTR}
+              disabled={gesperrt}
+              aria-describedby={hinweisId}
+              aria-invalid={fehler ? "true" : undefined}
+              onChange={aufAuswahl}
+              style={{ minHeight: 44, paddingTop: 9, paddingBottom: 9 }}
+            />
+          </Field>
+          {laeuft && (
+            <p role="status" aria-live="polite" style={{ margin: "10px 0 0", fontSize: 13, color: "var(--v4-dim)" }}>
+              Datei wird lokal geprüft und ausgewertet …
+            </p>
+          )}
+        </div>
+
+        {fehler && <Feldfehler id={fehlerId} text={fehler} />}
+
+        {/* Ergebnis, Schwärzungsvorschau & Zuordnungsbestätigung */}
+        {ergebnis && ergebnis.id && (
+          <div
+            data-altplan-ergebnis
+            style={{
+              display: "grid",
+              gap: "var(--v4-abstand-4, 16px)",
+              padding: "var(--v4-abstand-4, 16px)",
+              borderRadius: "var(--v4-r-mittel, 12px)",
+              border: "1px solid var(--v4-line)",
+              background: "var(--v4-flaeche)",
+            }}
+          >
+            {/* Datei- & Prüfstatus */}
+            <div
+              role="status"
+              aria-live="polite"
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "var(--v4-abstand-2, 8px)",
+                fontSize: 13,
+              }}
+            >
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--v4-abstand-3, 12px)" }}>
+                <span>
+                  Typ: <strong>{String(ergebnis.typ || "—").toUpperCase()}</strong>
+                </span>
+                <span>
+                  Größe: <strong>{formatiereGroesse(ergebnis.groesse)}</strong>
+                </span>
+                <span>
+                  Zustand: <strong>{ergebnis.zustand || "geprueft"}</strong>
+                </span>
+                <span>
+                  Prüfart: <strong>{formatierePruefart(ergebnis.pruefart, ergebnis.clamavAktiv)}</strong>
+                </span>
+              </div>
+              <Btn
+                kind="quiet"
+                size="sm"
+                disabled={laeuft}
+                style={TOUCH_STYLE}
+                aria-label="Hochgeladenes Dokument verwerfen und sofort löschen"
+                onClick={aufVerwerfen}
+              >
+                <Icon n="x" size={16} />
+                <span>Verwerfen</span>
+              </Btn>
+            </div>
+
+            {/* Hinweise aus der lokalen Extraktion */}
+            {auswertung && Array.isArray(auswertung.hinweise) && auswertung.hinweise.length > 0 && (
+              <ul
+                role="note"
+                style={{
+                  margin: 0,
+                  padding: "10px 14px 10px 28px",
+                  borderRadius: "var(--v4-r-klein, 8px)",
+                  border: "1px solid var(--v4-line)",
+                  background: "var(--v4-flaeche-still)",
+                  color: "var(--v4-dim)",
+                  fontSize: 12.5,
+                  lineHeight: 1.5,
+                }}
+              >
+                {auswertung.hinweise.map((h) => (
+                  <li key={h}>{h}</li>
+                ))}
+              </ul>
+            )}
+
+            {/* XLSX-Hinweise */}
+            {auswertung && auswertung.xlsxHinweise && (
+              <div style={{ fontSize: 12.5, color: "var(--v4-dim)", lineHeight: 1.5 }}>
+                Arbeitsmappe: <strong>{auswertung.xlsxHinweise.blattAnzahl}</strong> Blatt/Blätter ·{" "}
+                <strong>{auswertung.xlsxHinweise.zeilenGesamt}</strong> Zeile(n) ·{" "}
+                <strong>{auswertung.xlsxHinweise.formelAnzahl}</strong> Formel(n) (nicht ausgeführt)
+              </div>
+            )}
+
+            {/* Schwärzungsvorschau */}
+            {schwaerzung && (
+              <div
+                data-schwaerzung-vorschau
+                role="region"
+                aria-label="Schwärzungsvorschau ohne Klarnamen"
+                style={{
+                  display: "grid",
+                  gap: "var(--v4-abstand-2, 8px)",
+                  padding: "var(--v4-abstand-3, 12px)",
+                  borderRadius: "var(--v4-r-klein, 8px)",
+                  border: "1px solid var(--v4-line)",
+                  background: "var(--v4-flaeche-still)",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "var(--v4-abstand-2, 8px)", fontSize: 13 }}>
+                  <Icon n="schloss" size={16} />
+                  <strong>
+                    Schwärzungsvorschau ({schwaerzung.ersatzAnzahl || 0} Ersetzung(en))
+                  </strong>
+                </div>
+                {kategorienListe.length > 0 && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--v4-abstand-2, 8px)", fontSize: 12, color: "var(--v4-dim)" }}>
+                    {kategorienListe.map(([k, anzahl]) => (
+                      <span
+                        key={k}
+                        style={{
+                          padding: "2px 8px",
+                          borderRadius: "var(--v4-r-pille, 999px)",
+                          border: "1px solid var(--v4-line)",
+                          background: "var(--v4-flaeche)",
+                        }}
+                      >
+                        {KATEGORIE_LABEL[k] || k}: {anzahl}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {Array.isArray(schwaerzung.vorschauZeilen) && schwaerzung.vorschauZeilen.length > 0 ? (
+                  <pre
+                    style={{
+                      margin: 0,
+                      padding: "var(--v4-abstand-3, 12px)",
+                      borderRadius: "var(--v4-r-klein, 8px)",
+                      border: "1px solid var(--v4-line)",
+                      background: "var(--v4-flaeche)",
+                      color: "var(--v4-text)",
+                      fontSize: 12,
+                      lineHeight: 1.5,
+                      overflowX: "auto",
+                      whiteSpace: "pre-wrap",
+                    }}
+                  >
+                    {schwaerzung.vorschauZeilen.join("\n")}
+                  </pre>
+                ) : (
+                  <p style={{ margin: 0, fontSize: 12.5, color: "var(--v4-dim)" }}>
+                    Keine Text- oder Tabellenvorschau verfügbar.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Plausibilität & Zuordnungsbestätigung */}
+            {auswertung && (
+              <div
+                data-zuordnung-bereich
+                role="region"
+                aria-label="Zuordnungsprüfung und Bestätigung"
+                style={{
+                  display: "grid",
+                  gap: "var(--v4-abstand-3, 12px)",
+                  padding: "var(--v4-abstand-3, 12px)",
+                  borderRadius: "var(--v4-r-klein, 8px)",
+                  border: `1px solid ${auswertung.plausibel ? "var(--v4-ok)" : "var(--v4-warn)"}`,
+                  background: "var(--v4-flaeche-still)",
+                }}
+              >
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--v4-abstand-3, 12px)", fontSize: 13 }}>
+                  <span>
+                    Plausibilität:{" "}
+                    <strong>{auswertung.plausibel ? "Keine Fehler" : "Prüfung erforderlich"}</strong>
+                  </span>
+                  <span>
+                    Zuordnungen: <strong>{auswertung.zuordnungenAnzahl || 0}</strong>
+                  </span>
+                  <span>
+                    Unbekannte Personen: <strong>{auswertung.unbekanntePersonenAnzahl || 0}</strong>
+                  </span>
+                  <span>
+                    Unbekannte Dienste: <strong>{auswertung.unbekannteDiensteAnzahl || 0}</strong>
+                  </span>
+                  {auswertung.vorschauHash && (
+                    <span style={{ color: "var(--v4-dim)", fontSize: 12 }}>
+                      Prüfsumme: <code>{String(auswertung.vorschauHash).slice(0, 12)}</code>
+                    </span>
+                  )}
+                </div>
+
+                {plausibilitaet && Array.isArray(plausibilitaet.fehlerCodes) && plausibilitaet.fehlerCodes.length > 0 && (
+                  <ul style={{ margin: 0, paddingLeft: 20, fontSize: 12.5, color: "var(--v4-warn)" }}>
+                    {plausibilitaet.fehlerCodes.map((code) => (
+                      <li key={code}>{FEHLERCODE_TEXTE[code] || code}</li>
+                    ))}
+                  </ul>
+                )}
+
+                <label
+                  htmlFor={bestaetigId}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "var(--v4-abstand-2, 8px)",
+                    minHeight: 44,
+                    cursor: "pointer",
+                    fontSize: 13,
+                    color: "var(--v4-text)",
+                  }}
+                >
+                  <input
+                    id={bestaetigId}
+                    type="checkbox"
+                    checked={zuordnungGeprueft}
+                    disabled={laeuft || bestaetigt}
+                    onChange={(ev) => setZuordnungGeprueft(ev.target.checked)}
+                    style={{ width: 20, height: 20, flexShrink: 0 }}
+                  />
+                  <span>
+                    Ich habe die geschwärzte Vorschau und die Zuordnung geprüft. Der Produktivplan wird
+                    dadurch nicht ungeprüft überschrieben.
+                  </span>
+                </label>
+
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--v4-abstand-2, 8px)" }}>
+                  <Btn
+                    kind="primary"
+                    disabled={!zuordnungGeprueft || laeuft || bestaetigt}
+                    style={TOUCH_STYLE}
+                    aria-label="Zuordnungsvorschau ausdrücklich bestätigen"
+                    onClick={aufZuordnungBestaetigen}
+                  >
+                    <Icon n={bestaetigt ? "kreis-haken" : "haken"} size={16} />
+                    <span>{bestaetigt ? "Vorschau bestätigt" : "Zuordnung bestätigen"}</span>
+                  </Btn>
+                  <Btn
+                    kind="quiet"
+                    disabled={laeuft}
+                    style={TOUCH_STYLE}
+                    aria-label="Entwurf verwerfen und Datei sofort löschen"
+                    onClick={aufVerwerfen}
+                  >
+                    <Icon n="x" size={16} />
+                    <span>Verwerfen</span>
+                  </Btn>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </Card>
+    </section>
+  );
+}
+
+export default AltplanUploadPanel;

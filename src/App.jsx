@@ -233,6 +233,7 @@ import { Schichtfolge } from "./ansichten/schichtfolge.jsx";
 import { Tagesdetail } from "./ansichten/tagesdetail.jsx";
 import { Einsatzplan } from "./ansichten/einsatzplan.jsx";
 import { Lagebild } from "./ansichten/lagebild.jsx";
+import { BranchenregelwerkeEditor } from "./ansichten/BranchenregelwerkeEditor.jsx";
 import { MeineSchichten } from "./ansichten/meineschichten.jsx";
 import { BetreiberRechnungen } from "./ansichten/betreiberrechnungen.jsx";
 import { BetreiberRabatte } from "./ansichten/betreiberrabatte.jsx";
@@ -755,6 +756,7 @@ function Betrieb({ sitz, akt }) {
           {/* WP-19.0: Branchenmodule — die Planung sieht den Stand und nutzt eingeschaltete Module, schaltet nicht. */}
           <BranchenModule sitz={sitz} akt={akt} darf={(r) => darf(sitz, r)}
             kontext={{ personenImDienst: (t, daId) => ((besetzung(m, t) || {})[daId] || { personen: [] }).personen }} />
+          <BranchenregelwerkeEditor sitz={sitz} eingebettet />
         </div>);
     return <Card><Leer titel="Kein Zugriff" text="Die Betriebsverwaltung ist der Organisationsleitung vorbehalten." /></Card>;
   }
@@ -855,6 +857,7 @@ function Betrieb({ sitz, akt }) {
 
       </div>
 
+      {["leitung", "planer", "betriebsrat"].includes(sitz.person?.rolle) && <BranchenregelwerkeEditor sitz={sitz} eingebettet />}
       <Abschnitt sub="Wer was darf und wie die Rollen bei euch heißen. Beides ändert nichts an den Daten — nur daran, wer sie sieht und wie sie genannt werden.">
         Rechte und Sprache</Abschnitt>
 

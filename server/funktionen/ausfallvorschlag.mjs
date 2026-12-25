@@ -86,7 +86,7 @@ function waehleDispatcher(optionen, mandant) {
   return null;
 }
 
-export default (req) => ausfallvorschlagBehandeln(req);
+export default (req, kontext) => ausfallvorschlagBehandeln(req, AUSFALL_AN, kontext && kontext.dispatcher ? { dispatcher: kontext.dispatcher } : {});
 
 /** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe AUSFALL_AN) @param {{ dispatcher?: any, creditsFreigabe?: number }} [optionen] */
 export async function ausfallvorschlagBehandeln(req, an = AUSFALL_AN, optionen = {}) {
@@ -169,4 +169,5 @@ export const config = {
   rumpfMax: 4096,   // 30 Ausfälle mit Kennung bis 64 Zeichen und zwei Tagen
   aktiv: () => AUSFALL_AN === true,
   lesegrenze: true,
+  kiDispatcher: true,
 };

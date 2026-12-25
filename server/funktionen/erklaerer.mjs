@@ -77,7 +77,7 @@ function waehleDispatcher(optionen, mandant) {
   return null;
 }
 
-export default (req) => erklaererBehandeln(req);
+export default (req, kontext) => erklaererBehandeln(req, ERKLAERER_AN, kontext && kontext.dispatcher ? { dispatcher: kontext.dispatcher } : {});
 
 /** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe ERKLAERER_AN) @param {{ dispatcher?: any }} [optionen] */
 export async function erklaererBehandeln(req, an = ERKLAERER_AN, optionen = {}) {
@@ -153,4 +153,5 @@ export const config = {
   rumpfMax: 1024,
   aktiv: () => ERKLAERER_AN === true,
   lesegrenze: true,
+  kiDispatcher: true,
 };

@@ -18,10 +18,29 @@ const DATEIEN = [
   "src/ansichten/mandantneuanlegen.jsx",
 ];
 
+/* W25-UI-Guards in betreiberrechnungen.jsx vor W71-Rueckrechnung neutralisieren (identisch zu v4-3b-betreiber.test.js). */
+const W25_RECHNUNGEN_ERSETZUNG = [
+  ['  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten : [];\n  const rechnungen = Array.isArray(db?.rechnungen) ? db.rechnungen : [];\n  const offen = mandanten.filter((m) => stat(m?.status).zahlt);\n  const summe = rechnungen.reduce((a, r) => a + (Number.isFinite(Number(r?.brutto)) ? Number(r.brutto) : 0), 0);\n  const betreiber = db?.betreiber || BETREIBER_LEER;',
+   '  const offen = db.mandanten.filter((m) => stat(m.status).zahlt);\n  const summe = db.rechnungen.reduce((a, r) => a + (Number.isFinite(Number(r?.brutto)) ? Number(r.brutto) : 0), 0);\n  const betreiber = db.betreiber || BETREIBER_LEER;'],
+  ['        <Kpi label="Erzeugte Rechnungen" value={rechnungen.length} />', '        <Kpi label="Erzeugte Rechnungen" value={db.rechnungen.length} />'],
+  ['        {rechnungen.length === 0', '        {db.rechnungen.length === 0'],
+  ['              <tbody>{rechnungen.map((r) => (', '              <tbody>{db.rechnungen.map((r) => ('],
+  ['          <Field label="Firma"><Inp value={(db?.betreiber || BETREIBER_LEER).firma}', '          <Field label="Firma"><Inp value={(db.betreiber || BETREIBER_LEER).firma}'],
+  ['          <Field label="Umsatzsteuer-Identifikationsnummer"><Inp value={(db?.betreiber || BETREIBER_LEER).ustId}', '          <Field label="Umsatzsteuer-Identifikationsnummer"><Inp value={(db.betreiber || BETREIBER_LEER).ustId}'],
+  ['          <Field label="IBAN"><Inp value={(db?.betreiber || BETREIBER_LEER).iban}', '          <Field label="IBAN"><Inp value={(db.betreiber || BETREIBER_LEER).iban}'],
+  ['          <Field label="Umsatzsteuersatz in Prozent"><Inp type="number" value={(db?.betreiber || BETREIBER_LEER).steuersatz}', '          <Field label="Umsatzsteuersatz in Prozent"><Inp type="number" value={(db.betreiber || BETREIBER_LEER).steuersatz}'],
+  ['          <Field label="Zahlungsziel in Tagen"><Inp type="number" value={(db?.betreiber || BETREIBER_LEER).zahlungsziel}', '          <Field label="Zahlungsziel in Tagen"><Inp type="number" value={(db.betreiber || BETREIBER_LEER).zahlungsziel}'],
+  ['          <Field label="Anschrift"><textarea className="inp" rows={3} value={(db?.betreiber || BETREIBER_LEER).anschrift}', '          <Field label="Anschrift"><textarea className="inp" rows={3} value={(db.betreiber || BETREIBER_LEER).anschrift}'],
+  ['          rechnungsausgang={rechnungen}', '          rechnungsausgang={db.rechnungen || []}'],
+];
+const ohneW25 = (d, t) => d === "src/ansichten/betreiberrechnungen.jsx"
+  ? W25_RECHNUNGEN_ERSETZUNG.reduce((acc, [neu, alt]) => acc.replace(neu, () => alt), t)
+  : t;
+
 describe("W71: Betreiber- und Abrechnungs-Härtungen", () => {
   it("ohneW71Nachtrag rechnet alle 8 Dateien strikt genau einmal zurück", () => {
     for (const d of DATEIEN) {
-      const aktuell = lies(d);
+      const aktuell = ohneW25(d, lies(d));
       const zurueck = ohneW71Nachtrag(d, aktuell);
       expect(zurueck, d).not.toBe(aktuell);
       expect(() => ohneW71Nachtrag(d, zurueck), `${d}: zweites Zurückrechnen muss werfen`).toThrow(/nicht genau einmal/);

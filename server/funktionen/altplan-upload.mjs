@@ -40,6 +40,11 @@ import {
 } from "../lib/intelligence/upload/adapter.mjs";
 import {
   erzeugeLokalenVerarbeitungsAdapter,
+  erzeugeLokalenMalwarePruefer,
+  pruefeLokaleTabelle,
+  verarbeiteAltplanDokumentLokal,
+  LOKAL_DATEITYPEN,
+  PRUEFART_LOKAL_STRUKTUR,
   erkenneTabellenStruktur,
   zuordnenDienstplanEntwurf,
   pruefeAltplanPlausibilitaet,
@@ -47,8 +52,12 @@ import {
 } from "../lib/intelligence/lokal-dokument/pipeline.mjs";
 import { erzeugeSpeicherAttrappe } from "../lib/intelligence/quarantaene/speicher.mjs";
 
-/** Harte Freigabekonstante: Vorgabe AUS (404 auf Upload-/Objektwegen). */
+/** Harte Freigabekonstante für das alte externe Upload-Tor: Vorgabe AUS (404). */
 export const ALTPLAN_UPLOAD_AN = false;
+
+/** Expliziter Laufzeitschalter für die lokale 0-€-Verarbeitung (ohne externen KI-Anbieter). */
+export const LOKAL_MODUS_SCHALTER = "CENTRIC_ALTPLAN_UPLOAD_LOKAL";
+export const istAltplanUploadLokalAktiv = () => process.env.CENTRIC_ALTPLAN_UPLOAD_LOKAL === "true";
 
 const BASIS_PFAD = "/api/altplan-upload";
 const STATUS_PFAD = "/api/altplan-upload/status";
@@ -72,11 +81,12 @@ const AUS = () => antwort({ fehler: "Gibt es nicht.", code: "UPLOAD_AUS" }, 404)
 const rolleErlaubt = (rolle) =>
   UPLOAD_ROLLEN.includes(rolle) && (darf(rolle, "org.edit") || darf(rolle, "plan.edit.all"));
 
-function mimeAusHeader(req) {
+function mimeAusHeader(req, lokalAktiv = false) {
   const roh = req.headers.get("content-type");
   if (typeof roh !== "string" || !roh.trim()) return "";
   const basis = roh.split(";")[0].trim().toLowerCase();
-  return Object.hasOwn(DATEITYPEN, basis) ? basis : "";
+  const erlaubt = lokalAktiv ? LOKAL_DATEITYPEN : DATEITYPEN;
+  return Object.hasOwn(erlaubt, basis) ? basis : "";
 }
 
 function contentLengthPruefen(req, bytesMax) {
@@ -129,7 +139,15 @@ const standardStore = () => getStore({ name: "centric", consistency: "strong" })
  */
 export function erzeugeAltplanUploadHandler(o = {}) {
   const storeHolen = typeof o.store === "function" ? o.store : standardStore;
-  const schalterFn = typeof o.schalter === "function" ? o.schalter : () => ALTPLAN_UPLOAD_AN === true;
+  const nutztUmgebungsLokalModus = typeof o.schalter !== "function"
+    && o.lokalModus !== false
+    && !o.scannerAdapter
+    && !("dsfaFreigabe" in o);
+  const explizitLokalModus = o.lokalModus === true;
+  const istLokalAktiv = () => explizitLokalModus || (nutztUmgebungsLokalModus && istAltplanUploadLokalAktiv());
+  const schalterFn = typeof o.schalter === "function"
+    ? o.schalter
+    : () => (ALTPLAN_UPLOAD_AN === true || istLokalAktiv());
   const scannerAdapter = o.scannerAdapter || erzeugeStandardMalwareScannerAdapter();
   const scannerBereit = istMalwareScannerBereit(scannerAdapter);
   const dsfaFreigabe = o.dsfaFreigabe === true;
@@ -157,6 +175,25 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     fristen: o.fristen,
     grenzen,
   });
+
+  const lokalerPruefer = (nutztUmgebungsLokalModus || explizitLokalModus)
+    ? erzeugeLokalenMalwarePruefer({ bytesMax: grenzen.bytesMax, seitenMax: grenzen.seitenMax })
+    : null;
+  const dienstLokal = lokalerPruefer
+    ? erzeugeUploadDienst({
+      schalter: schalterFn,
+      speicher,
+      scanner: lokalerPruefer,
+      schwaerzer: o.schwaerzer || null,
+      erlaubeLokalTabellen: true,
+      tabellenPruefer: pruefeLokaleTabelle,
+      audit: auditFn,
+      jetzt: o.jetzt,
+      zufallId: o.zufallId,
+      fristen: o.fristen,
+      grenzen,
+    })
+    : null;
 
   const istSchalterAn = () => {
     try { return schalterFn() === true; } catch { return false; }
@@ -235,14 +272,20 @@ export function erzeugeAltplanUploadHandler(o = {}) {
       if (!bz.frei) return zuVielAntwort(bz.wartet);
 
       if (istStatus) {
-        const dienstSt = dienst.statusFuerSitzung(sitzungKern);
+        const lokalModus = istLokalAktiv();
+        const aktiverDienst = lokalModus && dienstLokal ? dienstLokal : dienst;
+        const dienstSt = aktiverDienst.statusFuerSitzung(sitzungKern);
         const scanSt = scannerAdapter.pruefeStatus();
         const ocrSt = ocrAdapter.pruefeStatus();
         const lokalSt = lokalAdapter.pruefeStatus();
         const aktiviert = dienstSt.schalterAn && !notschalterAktiv;
-        const uploadBereit = aktiviert && scannerBereit && dsfaFreigabe;
+        const uploadBereit = lokalModus
+          ? aktiviert
+          : (aktiviert && scannerBereit && dsfaFreigabe);
         const ocrBereit = aktiviert && ocrSt.bereit === true;
-        const lokalBereit = aktiviert && lokalSt.bereit === true;
+        const lokalBereit = lokalModus
+          ? aktiviert
+          : (aktiviert && lokalSt.bereit === true);
         let lokaleWerkzeuge = null;
         if (werkzeugProbe) {
           try {
@@ -265,31 +308,57 @@ export function erzeugeAltplanUploadHandler(o = {}) {
         if (!scannerBereit) offeneTore.push(EXTERN_GATES_F7B.malwareScanner);
         if (!dsfaFreigabe) offeneTore.push(EXTERN_GATES_F7B.dsfa);
         if (!ocrBereit && !lokalBereit) offeneTore.push(EXTERN_GATES_F7B.visionBe02);
+        const pruefart = lokalModus
+          ? PRUEFART_LOKAL_STRUKTUR
+          : (scannerBereit ? "daemon" : "nicht_verbunden");
+        const lokaleVerarbeitungInfo = lokalModus
+          ? {
+            ...lokalSt,
+            verarbeitungsweg: "lokal_0eur",
+            keineExterneUebertragung: true,
+            monatsbudget: 0,
+            zustand: aktiviert ? "bereit" : "gesperrt",
+            bereit: aktiviert,
+            pruefart: PRUEFART_LOKAL_STRUKTUR,
+            clamavAktiv: false,
+            externeKi: false,
+          }
+          : lokalSt;
         return antwort({
           aktiviert,
           bereit: uploadBereit && (ocrBereit || lokalBereit),
           uploadBereit,
           ocrBereit,
           lokalBereit,
+          lokalModusSchalter: lokalModus,
+          verarbeitungsweg: lokalModus ? "lokal_0eur" : null,
+          keineExterneUebertragung: true,
+          monatsbudget: 0,
+          pruefart,
+          clamavAktiv: false,
+          erlaubteTypen: Object.keys(lokalModus ? LOKAL_DATEITYPEN : DATEITYPEN),
+          maxBytes: grenzen.bytesMax,
           schalterAn: dienstSt.schalterAn,
           notschalterAktiv,
           dsfaFreigabe,
-          scannerKonfiguriert: dienstSt.scannerKonfiguriert && scannerBereit,
-          scannerStatus: scanSt.zustand,
-          schwaerzerKonfiguriert: dienstSt.schwaerzerKonfiguriert,
-          schwaerzerStatus: dienstSt.schwaerzerStatus,
+          scannerKonfiguriert: lokalModus ? true : (dienstSt.scannerKonfiguriert && scannerBereit),
+          scannerStatus: lokalModus ? PRUEFART_LOKAL_STRUKTUR : scanSt.zustand,
+          schwaerzerKonfiguriert: lokalModus ? true : dienstSt.schwaerzerKonfiguriert,
+          schwaerzerStatus: lokalModus ? "lokal_text" : dienstSt.schwaerzerStatus,
           ocrStatus: ocrSt.zustand,
           ocrGates: ocrSt.gates,
-          lokaleVerarbeitung: lokalSt,
+          lokaleVerarbeitung: lokaleVerarbeitungInfo,
           lokaleWerkzeuge,
           offeneTore,
         });
       }
 
       if (notschalterAktiv) return AUS();
+      const lokalModus = istLokalAktiv();
+      const aktiverDienst = lokalModus && dienstLokal ? dienstLokal : dienst;
 
       if (istUpload) {
-        if (!scannerBereit || !dsfaFreigabe) {
+        if (!lokalModus && (!scannerBereit || !dsfaFreigabe)) {
           return antwort({
             fehler: "Upload ist derzeit nicht freigegeben.",
             code: !scannerBereit ? "SCANNER_NICHT_KONFIGURIERT" : "UPLOAD_DSFA_AUSSTEHEND",
@@ -297,7 +366,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
             dsfaFreigabe,
           }, 503);
         }
-        const mime = mimeAusHeader(req);
+        const mime = mimeAusHeader(req, lokalModus);
         if (!mime) return antwort({ fehler: "Dateityp wird nicht unterstützt.", code: "UPLOAD_TYP" }, 415);
         const laenge = contentLengthPruefen(req, grenzen.bytesMax);
         if (!laenge.ok) {
@@ -311,7 +380,39 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           return antwort({ fehler: "Ungültige Inhaltslänge.", code: "UPLOAD_EINGABE" }, 400);
         }
         const bytes = Buffer.from(ab);
-        const eintrag = await dienst.hochladen(sitzungKern, { mime, bytes });
+        const eintrag = await aktiverDienst.hochladen(sitzungKern, { mime, bytes });
+        if (lokalModus) {
+          const geprueft = await aktiverDienst.pruefen(sitzungKern, eintrag.id);
+          if (geprueft.zustand !== "geprueft") {
+            const befall = geprueft.grund === "scan_befall";
+            return antwort({
+              fehler: befall
+                ? "Datei wurde durch die lokale Strukturprüfung abgewiesen."
+                : "Lokale Sicherheitsprüfung nicht abgeschlossen.",
+              code: befall ? "UPLOAD_AKTIV" : "UPLOAD_INTERN",
+              id: geprueft.id,
+              zustand: geprueft.zustand,
+              grund: geprueft.grund,
+              pruefart: PRUEFART_LOKAL_STRUKTUR,
+              clamavAktiv: false,
+            }, befall ? 422 : 503);
+          }
+          const monatHeader = (req.headers.get("x-altplan-monat") || "").trim();
+          const monat = /^\d{4}-(0[1-9]|1[0-2])$/.test(monatHeader) ? monatHeader : null;
+          const lokaleAuswertung = verarbeiteAltplanDokumentLokal({ mime, bytes, mandant, monat });
+          return antwort({
+            ...geprueft,
+            scanStatus: "geprueft",
+            pruefart: PRUEFART_LOKAL_STRUKTUR,
+            clamavAktiv: false,
+            verarbeitungsweg: "lokal_0eur",
+            keineExterneUebertragung: true,
+            monatsbudget: 0,
+            uebernahmeModus: "nur_vorschau",
+            ueberschreibtProduktivplan: false,
+            lokaleAuswertung,
+          }, 201);
+        }
         const antwortDaten = { ...eintrag, scanStatus: "ausstehend" };
         if (lokalAdapter && lokalAdapter.bereit === true) {
           const lokalMandant = /^[0-9a-f]{12,64}$/.test(sitzungKern.betrieb)
@@ -351,10 +452,10 @@ export function erzeugeAltplanUploadHandler(o = {}) {
 
       const id = objektMatch[1];
       if (method === "GET") {
-        const eintrag = await dienst.lesen(sitzungKern, id);
+        const eintrag = await aktiverDienst.lesen(sitzungKern, id);
         return antwort(eintrag);
       }
-      const verworfen = await dienst.verwerfen(sitzungKern, id);
+      const verworfen = await aktiverDienst.verwerfen(sitzungKern, id);
       return antwort(verworfen);
     } catch (e) {
       if (e instanceof UploadFehler) return uploadFehlerAntwort(e);
@@ -376,5 +477,5 @@ export const config = {
   },
   ohneSitzungMax: 4 * 1024,
   lesegrenze: true,
-  aktiv: (pfad) => (pfad === STATUS_PFAD ? true : ALTPLAN_UPLOAD_AN === true),
+  aktiv: (pfad) => (pfad === STATUS_PFAD ? true : (ALTPLAN_UPLOAD_AN === true || istAltplanUploadLokalAktiv())),
 };

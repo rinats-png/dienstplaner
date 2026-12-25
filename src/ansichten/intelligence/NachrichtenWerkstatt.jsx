@@ -17,7 +17,11 @@
    ========================================================================== */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Btn, Inp, Sel, Field } from "../../ui/bausteine.jsx";
-import { werkstattStatus, werkstattLaden } from "../../speicher.js";
+import { werkstattStatus, werkstattLaden, zugangsdaten } from "../../speicher.js";
+
+export const istDemoWerkstatt = () => {
+  try { return typeof zugangsdaten === "function" && zugangsdaten()?.demo === true; } catch { return false; }
+};
 import { herkunftKennzeichnung } from "../../../server/lib/intelligence/herkunft.mjs";
 
 export const WERKSTATT_ROLLEN = Object.freeze(["leitung", "planer"]);
@@ -178,6 +182,7 @@ export function NachrichtenWerkstattKarte({ rolle, einheiten, dienstarten, statu
   const aktiv = useRef(true);
   useEffect(() => {
     aktiv.current = true;
+    if (istDemoWerkstatt()) return () => { aktiv.current = false; };
     /* Andere Rollen fragen den Server gar nicht erst. */
     if (WERKSTATT_ROLLEN.includes(rolle)) status().then((s) => { if (aktiv.current && werkstattFrei(s)) setKatalog(s); }).catch(() => {});
     return () => { aktiv.current = false; };

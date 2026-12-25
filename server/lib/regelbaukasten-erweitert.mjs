@@ -460,6 +460,42 @@ export function pruefeRegel(regelOderId, kontext = {}) {
   }
 }
 
+/**
+ * Wertet einen ganzen Regelsatz (z. B. aus Branchenregelwerken) über pruefeRegel()
+ * aus und verdichtet die Ergebnisse ohne zweite Prüfmaschine. „offen“ ist nie grün:
+ * `status` ist nur dann „erfuellt“, wenn mindestens eine Regel erfüllt ist und keine
+ * Regel verletzt oder offen bleibt.
+ * @param {Array<object|string>} regeln Einträge aus dem Regelregister oder dynamische Regelobjekte
+ * @param {object|Record<string, object>} [kontext] gemeinsamer Kontext oder je regel.id zugeordneter Kontext
+ */
+export function regelsatzPruefen(regeln, kontext = {}) {
+  if (!Array.isArray(regeln)) throw new Error("Regelbaukasten: Regelsatz fehlt.");
+  const k = kontext && typeof kontext === "object" ? kontext : {};
+  const ergebnisse = [];
+  const befunde = [];
+  const offene = [];
+  const verletzte = [];
+  let erfuellteAnzahl = 0;
+  for (const r of regeln) {
+    const id = typeof r === "string" ? r : r && r.id;
+    const regelKontext = id && k[id] && typeof k[id] === "object" && !Array.isArray(k[id]) ? k[id] : k;
+    const e = pruefeRegel(r, regelKontext);
+    ergebnisse.push(e);
+    if (e.befund) befunde.push(e.befund);
+    if (e.status === "verletzt") verletzte.push(e.regelId);
+    else if (e.status === "offen") offene.push(e.regelId);
+    else if (e.status === "erfuellt") erfuellteAnzahl += 1;
+  }
+  const status = verletzte.length > 0
+    ? "verletzt"
+    : offene.length > 0
+      ? "offen"
+      : erfuellteAnzahl > 0
+        ? "erfuellt"
+        : "nicht_anwendbar";
+  return { status, erfuellt: status === "erfuellt", ergebnisse, befunde, verletzte, offene };
+}
+
 /* Kennung → Regel: der Server kennt nur die Branchenregeln (wie regelbaukasten.mjs). */
 function holeRegelLose(id) {
   return REGELN_BRANCHEN.find((x) => x.id === id) || null;

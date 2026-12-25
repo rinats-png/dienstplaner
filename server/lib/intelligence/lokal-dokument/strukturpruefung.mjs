@@ -1,0 +1,484 @@
+/* ==========================================================================
+   INTELLIGENCE F7B / 58 — LOKALE STRUKTUR-, POLYGLOT-, MACRO- & AKTIVINHALTSPRÜFUNG
+
+   Führt eine deterministische, vollständig lokale 0-€-Sicherheitsprüfung ohne
+   externen Daemon und ohne Netzwerkzugriff durch:
+     - Magic-Bytes (PDF, PNG, JPEG, CSV, XLSX) inkl. Polyglot-Schutz
+     - Größenlimits (1 Byte .. bytesMax)
+     - Aktive PDF-Inhalte (`/JavaScript`, `/JS`, `/OpenAction`, `/Launch`,
+       `/EmbeddedFile`, `/AA`, `/RichMedia`, `/XFA`, `/SubmitForm`, `#xx`-Codierung)
+       und lineare Seitenzahlprüfung
+     - CSV-Binär-/HTML-/Script-/DDE-Sperre und Formel-Hinweis
+     - XLSX-ZIP-Grenzen (ZIP64/Verschlüsselung/Kompressionsbombe), Macro-Sperre
+       (`vbaProject.bin`, `macroEnabled`, `activeX`, `oleObject`, `externalLinks`)
+       und XXE-Schutz (`<!DOCTYPE`, `<!ENTITY`)
+
+   WICHTIG (Transparenz):
+   Jedes Ergebnis ist ausdrücklich als `pruefart: "lokal_struktur"` mit
+   `clamavAktiv: false` gekennzeichnet. Es wird niemals vorgetäuscht, dass ein
+   ClamAV-Daemon lief.
+   ========================================================================== */
+import { createHash } from "node:crypto";
+import { inflateRawSync } from "node:zlib";
+
+export const PRUEFART_LOKAL_STRUKTUR = "lokal_struktur";
+
+export const LOKAL_BYTES_MAX = 10 * 1024 * 1024;
+export const LOKAL_PDF_SEITEN_MAX = 50;
+export const LOKAL_ZIP_EINTRAEGE_MAX = 512;
+export const LOKAL_ZIP_ENTPACKT_MAX = 20 * 1024 * 1024;
+export const LOKAL_ZIP_VERHAELTNIS_MAX = 100;
+
+export const MIME_CSV = "text/csv";
+export const MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+export const LOKAL_DATEITYPEN = Object.freeze({
+  "application/pdf": Object.freeze({ kurz: "pdf" }),
+  "image/png": Object.freeze({ kurz: "png" }),
+  "image/jpeg": Object.freeze({ kurz: "jpeg" }),
+  [MIME_CSV]: Object.freeze({ kurz: "csv" }),
+  [MIME_XLSX]: Object.freeze({ kurz: "xlsx" }),
+});
+
+const MAGIC_PDF = Buffer.from("%PDF-", "latin1");
+const MAGIC_PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const MAGIC_JPEG = Buffer.from([0xff, 0xd8, 0xff]);
+const MAGIC_ZIP = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+
+const PDF_AKTIV_MUSTER = /\/(JavaScript|JS|Launch|EmbeddedFile|EmbeddedFiles|OpenAction|AA|RichMedia|XFA|SubmitForm|ImportData|GoToR|GoToE)(?![A-Za-z0-9])/;
+const PDF_TYPE_PAGES_Y = /\/Type\s*\/Pages(?![A-Za-z0-9])/y;
+const PDF_TYPE_PAGE_Y = /\/Type\s*\/Page(?![A-Za-z0-9])/y;
+const PDF_COUNT_KEY_Y = /\/Count\s+(-?\d+)/y;
+const PDF_PAGES_MARKER_MAX = 256;
+const PDF_DICT_TIEFE_MAX = 64;
+const PDF_DICT_FENSTER_MAX = 64 * 1024;
+
+const SKRIPT_POLYGLOT_MUSTER = /<\s*script\b|<\?php\b|<!\s*ENTITY\b|javascript\s*:|vbscript\s*:|#!\s*\/(?:usr\/)?bin\//i;
+const CSV_AKTIV_MUSTER = /<\s*script\b|<\s*html\b|<!\s*doctype\s+html\b|<\s*svg\b|<\s*iframe\b|<\?php\b|#!\s*\/(?:usr\/)?bin\/|javascript\s*:|vbscript\s*:|\bon(?:error|load)\s*=|^[=+\-@]cmd\s*\|/im;
+const XLSX_MAKRO_PFAD_MUSTER = /(?:^|\/)(?:vbaproject\.bin|vbadata\.xml|activex\/|embeddings\/|externallinks\/|oleobject)/i;
+const XLSX_XXE_MUSTER = /<!\s*(?:DOCTYPE|ENTITY)\b/i;
+const XLSX_MAKRO_TYP_MUSTER = /macroenabled|vbaproject|activex|oleobject/i;
+
+const sha256Hex = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const nameAufloesen = (s) => s.replace(/#([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+const hatPrefix = (buf, prefix) => buf.length >= prefix.length && buf.subarray(0, prefix.length).equals(prefix);
+
+function pdfSeitenOk(aufgeloest, seitenMax) {
+  const len = aufgeloest.length;
+  const stapel = [];
+  let pageAnzahl = 0;
+  let pagesMarkerAnzahl = 0;
+  for (let i = 0; i < len; i += 1) {
+    const ch = aufgeloest.charCodeAt(i);
+    if (ch === 0x25) {
+      while (i + 1 < len) {
+        const next = aufgeloest.charCodeAt(i + 1);
+        i += 1;
+        if (next === 0x0a || next === 0x0d) break;
+      }
+      continue;
+    }
+    if (ch === 0x28) {
+      let tiefe = 1;
+      while (i + 1 < len && tiefe > 0) {
+        i += 1;
+        const c2 = aufgeloest.charCodeAt(i);
+        if (c2 === 0x5c) { i += 1; continue; }
+        if (c2 === 0x28) tiefe += 1;
+        else if (c2 === 0x29) tiefe -= 1;
+      }
+      continue;
+    }
+    if (ch === 0x3c && i + 1 < len && aufgeloest.charCodeAt(i + 1) === 0x3c) {
+      if (stapel.length >= PDF_DICT_TIEFE_MAX) return false;
+      stapel.push({ start: i, istPages: false, countUngueltig: false });
+      i += 1;
+      continue;
+    }
+    if (ch === 0x3c) {
+      while (i + 1 < len) {
+        i += 1;
+        if (aufgeloest.charCodeAt(i) === 0x3e) break;
+      }
+      continue;
+    }
+    if (ch === 0x3e && i + 1 < len && aufgeloest.charCodeAt(i + 1) === 0x3e) {
+      if (stapel.length > 0) {
+        const rahmen = stapel.pop();
+        if (rahmen.istPages && (rahmen.countUngueltig || (i + 2 - rahmen.start) > PDF_DICT_FENSTER_MAX)) return false;
+      }
+      i += 1;
+      continue;
+    }
+    if (ch !== 0x2f) continue;
+
+    PDF_TYPE_PAGES_Y.lastIndex = i;
+    if (PDF_TYPE_PAGES_Y.test(aufgeloest)) {
+      pagesMarkerAnzahl += 1;
+      if (pagesMarkerAnzahl > PDF_PAGES_MARKER_MAX) return false;
+      if (stapel.length > 0) {
+        const rahmen = stapel[stapel.length - 1];
+        rahmen.istPages = true;
+        if (rahmen.countUngueltig || (i - rahmen.start) > PDF_DICT_FENSTER_MAX) return false;
+      }
+      i = PDF_TYPE_PAGES_Y.lastIndex - 1;
+      continue;
+    }
+    PDF_TYPE_PAGE_Y.lastIndex = i;
+    if (PDF_TYPE_PAGE_Y.test(aufgeloest)) {
+      pageAnzahl += 1;
+      if (pageAnzahl > seitenMax) return false;
+      i = PDF_TYPE_PAGE_Y.lastIndex - 1;
+      continue;
+    }
+    if (stapel.length > 0) {
+      PDF_COUNT_KEY_Y.lastIndex = i;
+      const cm = PDF_COUNT_KEY_Y.exec(aufgeloest);
+      if (cm !== null) {
+        const wert = Number(cm[1]);
+        if (!Number.isSafeInteger(wert) || wert < 0 || wert > seitenMax) {
+          const rahmen = stapel[stapel.length - 1];
+          rahmen.countUngueltig = true;
+          if (rahmen.istPages) return false;
+        }
+        i = PDF_COUNT_KEY_Y.lastIndex - 1;
+      }
+    }
+  }
+  for (let s = 0; s < stapel.length; s += 1) {
+    const rahmen = stapel[s];
+    if (rahmen.istPages && (rahmen.countUngueltig || (len - rahmen.start) > PDF_DICT_FENSTER_MAX)) return false;
+  }
+  return true;
+}
+
+/**
+ * Begrenzter ZIP-Eintragsleser für XLSX-Prüfung und -Extraktion (kein ZIP64, keine
+ * Verschlüsselung, harter Schutz gegen ZIP-Bomben).
+ * @param {Buffer} buf
+ * @returns {{ ok: true, eintraege: Map<string, () => Buffer>, namen: string[] } | { ok: false, code: string, grund: string }}
+ */
+export function leseZipArchivBegrenzt(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 22 || !hatPrefix(buf, MAGIC_ZIP)) {
+    return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_SIGNATUR_UNGUELTIG" };
+  }
+  const suchStart = Math.max(0, buf.length - 65557);
+  let eocdPos = -1;
+  for (let i = buf.length - 22; i >= suchStart; i -= 1) {
+    if (buf.readUInt32LE(i) === 0x06054b50) {
+      eocdPos = i;
+      break;
+    }
+  }
+  if (eocdPos < 0) return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_EOCD_FEHLT" };
+
+  const datentraeger = buf.readUInt16LE(eocdPos + 4);
+  const cdDatentraeger = buf.readUInt16LE(eocdPos + 6);
+  const anzahlCd = buf.readUInt16LE(eocdPos + 10);
+  const cdGroesse = buf.readUInt32LE(eocdPos + 12);
+  const cdOffset = buf.readUInt32LE(eocdPos + 16);
+  if (datentraeger !== 0 || cdDatentraeger !== 0) {
+    return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_MEHRTEILIG" };
+  }
+  if (anzahlCd === 0xffff || cdGroesse === 0xffffffff || cdOffset === 0xffffffff) {
+    return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_ZIP64_NICHT_UNTERSTUETZT" };
+  }
+  if (anzahlCd > LOKAL_ZIP_EINTRAEGE_MAX) {
+    return { ok: false, code: "UPLOAD_GROESSE", grund: "XLSX_ZU_VIELE_EINTRAEGE" };
+  }
+  if (cdOffset + cdGroesse > eocdPos) {
+    return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_VERZEICHNIS_UNGUELTIG" };
+  }
+
+  let pos = cdOffset;
+  let summeEntpackt = 0;
+  const eintraege = new Map();
+  const namen = [];
+
+  for (let i = 0; i < anzahlCd; i += 1) {
+    if (pos + 46 > buf.length || buf.readUInt32LE(pos) !== 0x02014b50) {
+      return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_CD_UNGUELTIG" };
+    }
+    const flags = buf.readUInt16LE(pos + 8);
+    const methode = buf.readUInt16LE(pos + 10);
+    const komprimiert = buf.readUInt32LE(pos + 20);
+    const unkomprimiert = buf.readUInt32LE(pos + 24);
+    const nameLen = buf.readUInt16LE(pos + 28);
+    const extraLen = buf.readUInt16LE(pos + 30);
+    const kommentarLen = buf.readUInt16LE(pos + 32);
+    const lokalOffset = buf.readUInt32LE(pos + 42);
+    if (pos + 46 + nameLen + extraLen + kommentarLen > buf.length) {
+      return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_CD_ABGESCHNITTEN" };
+    }
+    if ((flags & 0x01) !== 0) {
+      return { ok: false, code: "UPLOAD_AKTIV", grund: "XLSX_VERSCHLUESSELT" };
+    }
+    if (methode !== 0 && methode !== 8) {
+      return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_METHODE_UNBEKANNT" };
+    }
+    const name = buf.subarray(pos + 46, pos + 46 + nameLen).toString("utf8");
+    if (name.includes("..") || name.startsWith("/") || name.includes("\\")) {
+      return { ok: false, code: "UPLOAD_AKTIV", grund: "XLSX_PFAD_UNGUELTIG" };
+    }
+    if (unkomprimiert === 0xffffffff || komprimiert === 0xffffffff || lokalOffset === 0xffffffff) {
+      return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_ZIP64_NICHT_UNTERSTUETZT" };
+    }
+    if (komprimiert > 0 && unkomprimiert / komprimiert > LOKAL_ZIP_VERHAELTNIS_MAX) {
+      return { ok: false, code: "UPLOAD_GROESSE", grund: "XLSX_KOMPRESSIONSBOMBE" };
+    }
+    summeEntpackt += unkomprimiert;
+    if (summeEntpackt > LOKAL_ZIP_ENTPACKT_MAX) {
+      return { ok: false, code: "UPLOAD_GROESSE", grund: "XLSX_ENTPACKT_ZU_GROSS" };
+    }
+    if (lokalOffset + 30 > buf.length || buf.readUInt32LE(lokalOffset) !== 0x04034b50) {
+      return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_LOKAL_KOPF_UNGUELTIG" };
+    }
+    const lNameLen = buf.readUInt16LE(lokalOffset + 26);
+    const lExtraLen = buf.readUInt16LE(lokalOffset + 28);
+    const datenStart = lokalOffset + 30 + lNameLen + lExtraLen;
+    const datenEnde = datenStart + komprimiert;
+    if (datenEnde > buf.length) {
+      return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_DATEN_ABGESCHNITTEN" };
+    }
+    const roh = buf.subarray(datenStart, datenEnde);
+    const erwarteteGroesse = unkomprimiert;
+    const lokalMethode = methode;
+    namen.push(name);
+    eintraege.set(name, () => {
+      if (lokalMethode === 0) {
+        if (roh.length > LOKAL_ZIP_ENTPACKT_MAX) throw new Error("ZIP_LIMIT");
+        return Buffer.from(roh);
+      }
+      const entpackt = inflateRawSync(roh, { maxOutputLength: Math.min(LOKAL_ZIP_ENTPACKT_MAX, Math.max(erwarteteGroesse, 1) * 2) });
+      if (erwarteteGroesse > 0 && entpackt.length !== erwarteteGroesse) {
+        throw new Error("ZIP_GROESSE_ABWEICHUNG");
+      }
+      return entpackt;
+    });
+    pos += 46 + nameLen + extraLen + kommentarLen;
+  }
+  return { ok: true, eintraege, namen };
+}
+
+function erkenneMimeAusBytes(buf) {
+  if (hatPrefix(buf, MAGIC_PDF)) return "application/pdf";
+  if (hatPrefix(buf, MAGIC_PNG)) return "image/png";
+  if (hatPrefix(buf, MAGIC_JPEG)) return "image/jpeg";
+  if (hatPrefix(buf, MAGIC_ZIP)) return MIME_XLSX;
+  return MIME_CSV;
+}
+
+function istFremdeSignatur(buf) {
+  return hatPrefix(buf, MAGIC_PDF)
+    || hatPrefix(buf, MAGIC_PNG)
+    || hatPrefix(buf, MAGIC_JPEG)
+    || hatPrefix(buf, MAGIC_ZIP)
+    || (buf.length >= 2 && buf[0] === 0x4d && buf[1] === 0x5a) // MZ / PE
+    || (buf.length >= 4 && buf[0] === 0x7f && buf[1] === 0x45 && buf[2] === 0x4c && buf[3] === 0x46) // ELF
+    || (buf.length >= 4 && buf.subarray(0, 4).toString("latin1") === "GIF8")
+    || (buf.length >= 4 && buf.subarray(0, 4).toString("latin1") === "RIFF");
+}
+
+function pruefeCsvBytes(buf, maxBytes) {
+  if (buf.length < 1 || buf.length > maxBytes) {
+    return { ok: false, code: "UPLOAD_GROESSE", befundCodes: ["GROESSE_UNGUELTIG"] };
+  }
+  if (istFremdeSignatur(buf) || buf.includes(0x00)) {
+    return { ok: false, code: "UPLOAD_TYP", befundCodes: ["CSV_BINAER_ODER_POLYGLOT"] };
+  }
+  const nutz = buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf
+    ? buf.subarray(3)
+    : buf;
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(nutz);
+  } catch {
+    return { ok: false, code: "UPLOAD_TYP", befundCodes: ["CSV_UTF8_UNGUELTIG"] };
+  }
+  if (CSV_AKTIV_MUSTER.test(text)) {
+    return { ok: false, code: "UPLOAD_AKTIV", befundCodes: ["CSV_AKTIVER_INHALT"] };
+  }
+  const befundCodes = [];
+  if (/^[=@]|^[+-][A-Za-z(]/m.test(text)) {
+    befundCodes.push("CSV_FORMEL_HINWEIS");
+  }
+  return { ok: true, mime: MIME_CSV, kurz: "csv", groesse: buf.length, befundCodes };
+}
+
+function pruefeXlsxBytes(buf, maxBytes) {
+  if (buf.length < 1 || buf.length > maxBytes) {
+    return { ok: false, code: "UPLOAD_GROESSE", befundCodes: ["GROESSE_UNGUELTIG"] };
+  }
+  const archiv = leseZipArchivBegrenzt(buf);
+  if (!archiv.ok) {
+    return { ok: false, code: archiv.code, befundCodes: [archiv.grund] };
+  }
+  if (!archiv.eintraege.has("[Content_Types].xml") || !archiv.eintraege.has("xl/workbook.xml")) {
+    return { ok: false, code: "UPLOAD_TYP", befundCodes: ["XLSX_STRUKTUR_FEHLT"] };
+  }
+  for (const name of archiv.namen) {
+    if (XLSX_MAKRO_PFAD_MUSTER.test(name)) {
+      return { ok: false, code: "UPLOAD_AKTIV", befundCodes: ["XLSX_MAKRO_ODER_OBJEKT"] };
+    }
+  }
+  try {
+    const ctXml = archiv.eintraege.get("[Content_Types].xml")().toString("utf8");
+    if (XLSX_XXE_MUSTER.test(ctXml)) {
+      return { ok: false, code: "UPLOAD_AKTIV", befundCodes: ["XLSX_XXE_VERDACHT"] };
+    }
+    if (XLSX_MAKRO_TYP_MUSTER.test(ctXml)) {
+      return { ok: false, code: "UPLOAD_AKTIV", befundCodes: ["XLSX_MAKRO_TYP"] };
+    }
+    const wbXml = archiv.eintraege.get("xl/workbook.xml")().toString("utf8");
+    if (XLSX_XXE_MUSTER.test(wbXml)) {
+      return { ok: false, code: "UPLOAD_AKTIV", befundCodes: ["XLSX_XXE_VERDACHT"] };
+    }
+    for (const name of archiv.namen) {
+      if (!name.endsWith(".xml") && !name.endsWith(".rels")) continue;
+      if (name === "[Content_Types].xml" || name === "xl/workbook.xml") continue;
+      const inhalt = archiv.eintraege.get(name)().toString("utf8");
+      if (XLSX_XXE_MUSTER.test(inhalt)) {
+        return { ok: false, code: "UPLOAD_AKTIV", befundCodes: ["XLSX_XXE_VERDACHT"] };
+      }
+    }
+  } catch {
+    return { ok: false, code: "UPLOAD_TYP", befundCodes: ["XLSX_XML_NICHT_LESBAR"] };
+  }
+  return { ok: true, mime: MIME_XLSX, kurz: "xlsx", groesse: buf.length, befundCodes: [] };
+}
+
+/**
+ * Führt eine vollständige lokale Struktur-, Magic-Bytes-, Aktivinhalts-, Macro-
+ * und Polyglot-Prüfung durch (ohne externen Daemon).
+ * @param {{ mime?: string, bytes: Buffer | Uint8Array }} eingabe
+ * @param {{ bytesMax?: number, seitenMax?: number }} [grenzen]
+ */
+export function pruefeLokaleDokumentSicherheit(eingabe, grenzen = {}) {
+  const bytesMax = Number.isInteger(grenzen.bytesMax) && grenzen.bytesMax >= 1 ? grenzen.bytesMax : LOKAL_BYTES_MAX;
+  const seitenMax = Number.isInteger(grenzen.seitenMax) && grenzen.seitenMax >= 1 ? grenzen.seitenMax : LOKAL_PDF_SEITEN_MAX;
+  if (!eingabe || typeof eingabe !== "object" || !(eingabe.bytes instanceof Uint8Array)) {
+    return { ok: false, code: "UPLOAD_EINGABE", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["EINGABE_UNGUELTIG"] };
+  }
+  const buf = Buffer.from(eingabe.bytes);
+  if (buf.length < 1 || buf.length > bytesMax) {
+    return { ok: false, code: "UPLOAD_GROESSE", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["GROESSE_UNGUELTIG"] };
+  }
+  const mime = typeof eingabe.mime === "string" && eingabe.mime ? eingabe.mime : erkenneMimeAusBytes(buf);
+  if (!Object.hasOwn(LOKAL_DATEITYPEN, mime)) {
+    return { ok: false, code: "UPLOAD_TYP", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["MIME_UNZULAESSIG"] };
+  }
+
+  if (mime === MIME_CSV) {
+    const erg = pruefeCsvBytes(buf, bytesMax);
+    return Object.freeze({ ...erg, pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false });
+  }
+  if (mime === MIME_XLSX) {
+    const erg = pruefeXlsxBytes(buf, bytesMax);
+    return Object.freeze({ ...erg, pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false });
+  }
+  if (mime === "application/pdf") {
+    if (!hatPrefix(buf, MAGIC_PDF)) {
+      return Object.freeze({ ok: false, code: "UPLOAD_TYP", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["PDF_MAGIC_FEHLT"] });
+    }
+    const rohLatin = buf.toString("latin1");
+    const aufgeloest = nameAufloesen(rohLatin);
+    if (PDF_AKTIV_MUSTER.test(aufgeloest)) {
+      return Object.freeze({ ok: false, code: "UPLOAD_AKTIV", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["PDF_AKTIVER_INHALT"] });
+    }
+    if (SKRIPT_POLYGLOT_MUSTER.test(rohLatin)) {
+      return Object.freeze({ ok: false, code: "UPLOAD_AKTIV", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["PDF_SKRIPT_POLYGLOT"] });
+    }
+    if (!pdfSeitenOk(aufgeloest, seitenMax)) {
+      return Object.freeze({ ok: false, code: "UPLOAD_SEITEN", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["PDF_SEITENLIMIT"] });
+    }
+    return Object.freeze({ ok: true, mime, kurz: "pdf", groesse: buf.length, pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: [] });
+  }
+  if (mime === "image/png" || mime === "image/jpeg") {
+    const magic = mime === "image/png" ? MAGIC_PNG : MAGIC_JPEG;
+    if (!hatPrefix(buf, magic)) {
+      return Object.freeze({ ok: false, code: "UPLOAD_TYP", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["BILD_MAGIC_FEHLT"] });
+    }
+    const rohLatin = buf.toString("latin1");
+    if (SKRIPT_POLYGLOT_MUSTER.test(rohLatin) || /<\s*svg\b/i.test(rohLatin)) {
+      return Object.freeze({ ok: false, code: "UPLOAD_AKTIV", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["BILD_SKRIPT_POLYGLOT"] });
+    }
+    return Object.freeze({
+      ok: true,
+      mime,
+      kurz: LOKAL_DATEITYPEN[mime].kurz,
+      groesse: buf.length,
+      pruefart: PRUEFART_LOKAL_STRUKTUR,
+      clamavAktiv: false,
+      befundCodes: [],
+    });
+  }
+  return Object.freeze({ ok: false, code: "UPLOAD_TYP", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["MIME_UNBEKANNT"] });
+}
+
+/**
+ * Prüfer-Callback für CSV/XLSX im Quarantäne-Dienst (`dienst.mjs` `tabellenPruefer`).
+ */
+export function pruefeLokaleTabelle(datei, grenzen = {}) {
+  if (!datei || typeof datei !== "object" || !(datei.bytes instanceof Uint8Array)) {
+    return { ok: false, code: "UPLOAD_EINGABE" };
+  }
+  if (datei.mime !== MIME_CSV && datei.mime !== MIME_XLSX) {
+    return { ok: false, code: "UPLOAD_TYP" };
+  }
+  const erg = pruefeLokaleDokumentSicherheit({ mime: datei.mime, bytes: datei.bytes }, grenzen);
+  if (!erg.ok) return { ok: false, code: erg.code };
+  return { ok: true, mime: erg.mime, kurz: erg.kurz, groesse: erg.groesse };
+}
+
+/**
+ * Lokaler 0-€-Struktur-/Sicherheitsprüfer als Scanner-Adapter gemäß `scan.mjs`-Vertrag.
+ * Kennzeichnet ausdrücklich `pruefart: "lokal_struktur"` und `clamavAktiv: false`,
+ * damit niemals vorgetäuscht wird, dass ein ClamAV-Daemon lief.
+ * @param {{ bytesMax?: number, seitenMax?: number }} [o]
+ */
+export function erzeugeLokalenMalwarePruefer(o = {}) {
+  const bytesMax = Number.isInteger(o.bytesMax) && o.bytesMax >= 1 ? o.bytesMax : LOKAL_BYTES_MAX;
+  const seitenMax = Number.isInteger(o.seitenMax) && o.seitenMax >= 1 ? o.seitenMax : LOKAL_PDF_SEITEN_MAX;
+
+  const statusObj = Object.freeze({
+    zustand: "bereit",
+    verbunden: true,
+    pruefart: PRUEFART_LOKAL_STRUKTUR,
+    clamavAktiv: false,
+    grund: null,
+  });
+
+  async function pruefe(bytes, opts = {}) {
+    if (!(bytes instanceof Uint8Array) || bytes.length < 1) {
+      throw new Error("SCAN_EINGABE_UNGUELTIG");
+    }
+    if (opts && typeof opts === "object" && opts.signal && opts.signal.aborted) {
+      throw new Error("SCAN_FRIST");
+    }
+    const kopie = Buffer.from(bytes);
+    const sollHash = sha256Hex(kopie);
+    const mime = opts && typeof opts === "object" && typeof opts.mime === "string" ? opts.mime : undefined;
+    const befund = pruefeLokaleDokumentSicherheit({ mime, bytes: kopie }, { bytesMax, seitenMax });
+    const urteil = befund.ok ? "sauber" : "befall";
+    return Object.freeze({
+      urteil,
+      sha256: sollHash,
+      pruefart: PRUEFART_LOKAL_STRUKTUR,
+      clamavAktiv: false,
+      befundCodes: Object.freeze(Array.isArray(befund.befundCodes) ? [...befund.befundCodes] : []),
+    });
+  }
+
+  return Object.freeze({
+    art: "malwareScanner",
+    name: "lokal-struktur",
+    pruefart: PRUEFART_LOKAL_STRUKTUR,
+    clamavAktiv: false,
+    zustand: "bereit",
+    verbunden: true,
+    grund: null,
+    pruefe,
+    status: () => statusObj,
+    pruefeStatus: () => statusObj,
+  });
+}
