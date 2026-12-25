@@ -36,7 +36,7 @@ import { zweifaktorStand } from "./zweifaktor.mjs";
 import { rollenZweifaktorId, ZWEIFAKTOR_ROLLEN } from "./betreiber-zweifaktor.mjs";
 import { kontoFaktorStand } from "./kontofaktor.mjs";
 import { ersteinrichtungsZugang, ersteinrichtungOffen } from "./zugangscode-ersteinrichtung.mjs";
-import { wirksameRolle } from "./rechte.mjs";
+import { wirksameRolle, sitzungsRolleBekannt, VERTRETUNG_ROLLE } from "./rechte.mjs";
 
 const leer = () => Object.fromEntries(ZWEIFAKTOR_ROLLEN.map((r) => [r, 0]));
 const pflichtig = (r) => ZWEIFAKTOR_ROLLEN.includes(r);
@@ -74,11 +74,12 @@ export async function zweifaktorBereitschaft(store, { jetzt = Date.now() } = {})
         offeneCodes.add(`${e.accountId}\u0000${e.bestand}`);
       continue;
     }
-    if (e.gesperrt || e.demo === true || e.rolle === "betreiber" || e.ersetztDurch) continue;
+    if (e.gesperrt || e.demo === true || e.rolle === "betreiber" || e.rolle === VERTRETUNG_ROLLE || e.ersetztDurch) continue;
     if (e.laeuftAb && Number.isFinite(Date.parse(e.laeuftAb)) && Date.parse(e.laeuftAb) <= jetzt) continue;
+    if (!sitzungsRolleBekannt(e.rolle)) { unklar += 1; continue; }
     const b = typeof e.bestand === "string" ? await bestandVon(e.bestand) : null;
     if (b === undefined) { unklar += 1; continue; }
-    const rolle = wirksameRolle({ rolle: e.rolle || "kunde", person: e.person, mandantId: e.mandantId,
+    const rolle = wirksameRolle({ rolle: e.rolle, person: e.person, mandantId: e.mandantId,
       betrieb: e.betrieb, bestand: e.bestand }, b);
     if (!pflichtig(rolle)) continue;
     let aktiv;

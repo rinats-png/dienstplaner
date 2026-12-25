@@ -262,9 +262,11 @@ export function wirksameRolle(sitzung, bestand) {
 }
 
 /* Die Rollen, die es gibt (Commit D1d): die Rangliste aus rollenvergabe.mjs
-   und „kunde" — die Rolle älterer Zugangscodes ohne Rollenangabe. Eine
-   Sitzung ohne Rolle gilt weiterhin als „kunde". Alles andere ist keine
-   Rolle: kein Bestand, keine Sicht, kein Rückfall. */
+   und die Altrolle „kunde" (nur noch lesend für ausdrücklich so markierte
+   Bestandskonten bis zur Umstellung, werkzeug/kunde-abloesen.mjs). Eine
+   Sitzung ohne Rolle gilt NICHT als „kunde" — fail-closed über
+   sitzungsRolleBekannt (P0, PR #17). Alles andere ist keine Rolle: kein
+   Bestand, keine Sicht, kein Rückfall. */
 export const BEKANNTE_ROLLEN = Object.freeze([...Object.keys(RANG), "kunde"]);
 
 /* E7-W (docs/acc45/E7-W-EINE-LEITUNG-ENTWURF.md, RECHTEMATRIX „Rolle `freigabe`“): die hinterlegte Vertretung eines
