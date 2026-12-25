@@ -400,7 +400,7 @@ export function funktionsBereitschaftBefunde(m, da, d, person, { module = BRANCH
  * @param {any[]} personen alle im Dienst
  * @param {{ auswerten: (r: any, k: any) => any, qualGueltig: (m: any, p: any, qid: string, heute: string) => boolean, heute: string, module?: readonly any[], index?: ReturnType<typeof funktionsdienstIndex> | null }} o
  */
-export function funktionsBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute, module = BRANCHENMODULE, index = null }) {
+export function funktionsBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute, module = BRANCHENMODULE, index = null } = /** @type {any} */ ({})) {
   if (!istObjekt(person) || idSchluessel(person.id) === null || !istObjekt(da) || idSchluessel(da.id) === null || !echterTag(d)
     || !modulAktiv(m, "funktionsdienst", module)) return [];
   const plan = index ? index.plan : (istObjekt(m && m.funktionsPlan) ? m.funktionsPlan : null);
@@ -416,7 +416,7 @@ export function funktionsBefunde(m, da, d, person, personen, { auswerten, qualGu
   /* Kreuzprüfung Funktionsdienst ↔ Bereitschaftsdienst (nur wenn beide Module aktiv sind). */
   if (index) {
     const pidCheck = String(person.id);
-    if (index.bereitschaftPersonen.has(pidCheck) && modulAktiv(m, "bereitschaftsdienst", module)) {
+    if (index.bereitschaftPersonen.has(pidCheck) && istObjekt(m.bereitschaft) && modulAktiv(m, "bereitschaftsdienst", module)) {
       let fenster = index.dienstFensterCache.get(da);
       if (fenster === undefined) {
         fenster = dienstFenster(da);

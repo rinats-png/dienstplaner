@@ -139,7 +139,7 @@ export function aufgabeEntscheiden(m, { id, entscheidung, ich, rolle, darfFreige
   const q = a.quelle;
   const personDa = (Array.isArray(m.personen) ? m.personen : []).some((p) => istObjekt(p) && gleichId(p.id, q.personId));
   if (entscheidung === "bestaetigen" && !personDa) return { absage: nein("nicht-gefunden") };
-  if (entscheidung === "bestaetigen" && typeof q.tag === "string" && istEntwurfstag(m, q.tag, heute))
+  if (entscheidung === "bestaetigen" && q.tag !== undefined && (typeof q.tag !== "string" || istEntwurfstag(m, q.tag, heute)))
     return { absage: nein("monat-nicht-freigegeben", { meldung: MONAT_NICHT_FREIGEGEBEN_TEXT }) };
   const erledigt = { erledigt: entscheidung === "bestaetigen" ? "bestaetigt" : "verworfen", erledigtAm: am, erledigtVon: ich };
   const geschwister = (n) => istAufgabe(n) && String(n.quelle.nachricht) === String(q.nachricht) && !n.quelle.erledigt;

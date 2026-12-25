@@ -40,7 +40,11 @@ export async function demoTagesplatz(store, { jetzt = Date.now() } = {}) {
   try {
     return await unterRaumsperre(SPERRE, async () => {
       const z = await store.get(SCHLUESSEL, { type: "json" });
-      const n = z && z.tag === tag && Number.isInteger(z.n) && z.n >= 0 ? z.n : 0;
+      /* Fail-closed: Ein beschädigter Zähler setzt nie still auf 0 zurück (nur fehlend oder Vortag beginnt bei 0). */
+      if (z !== null && z !== undefined && (typeof z !== "object" || Array.isArray(z)
+        || typeof z.tag !== "string" || !Number.isSafeInteger(z.n) || z.n < 0))
+        return { ok: false, grund: "nicht-pruefbar" };
+      const n = z && z.tag === tag ? z.n : 0;
       if (n >= DEMO_REGISTRIERUNGEN_JE_TAG) return { ok: false, grund: "tagesgrenze" };
       await store.setJSON(SCHLUESSEL, { tag, n: n + 1 });
       return { ok: true, n: n + 1 };

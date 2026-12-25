@@ -106,6 +106,7 @@ export function pruefePflegeNiveaus(niveaus, qualifikationen = [], gespeichert =
   if (niveaus.length > PFLEGE_GRENZEN.niveaus) return `Niveaus: höchstens ${PFLEGE_GRENZEN.niveaus}.`;
   const ids = new Set();
   const belegt = new Set();
+  const quals = Array.isArray(qualifikationen) ? qualifikationen : [];
   for (const n of niveaus) {
     if (!istObjekt(n)) return "Niveau: erwartet wird ein Datensatz.";
     const wo = `Niveau ${String(n.name || n.id || "").slice(0, 30)}`.trim();
@@ -119,7 +120,7 @@ export function pruefePflegeNiveaus(niveaus, qualifikationen = [], gespeichert =
     if (!Array.isArray(n.qualifikationen) || n.qualifikationen.length > PFLEGE_GRENZEN.qualifikationen || n.qualifikationen.some((q) => !idOk(q)))
       return `${wo}: Qualifikationen als Liste von Kennungen erwartet.`;
     for (const q of n.qualifikationen) {
-      const bek = qualifikationen.find((x) => istObjekt(x) && x.id === q);
+      const bek = quals.find((x) => istObjekt(x) && x.id === q);
       if (!bek) return `${wo}: Qualifikation „${String(q).slice(0, 30)}" ist dem Betrieb nicht bekannt.`;
       if (belegt.has(q)) return `${wo}: Qualifikation „${bek.name || q}" steht schon in einem anderen Niveau.`;
       belegt.add(q);
@@ -186,7 +187,7 @@ function pflegeIndexBauen(m) {
   return { niveaus, niveauSortiert, niveauQuals, qualsById, betreuungsQ, flagGegenName, qualFach, qualAssist };
 }
 
-export function pflegeVerteilung(m, personenImDienst, { qualGueltig, heute }) {
+export function pflegeVerteilung(m, personenImDienst, { qualGueltig, heute } = /** @type {any} */ ({})) {
   if (typeof qualGueltig !== "function") throw new Error("pflegeVerteilung: Qualifikationsprüfung fehlt.");
   const ix = pflegeIndexBauen(m);
   const { niveauSortiert, niveauQuals, qualsById, betreuungsQ, flagGegenName } = ix;
@@ -221,9 +222,9 @@ export function pflegeVerteilung(m, personenImDienst, { qualGueltig, heute }) {
     const flag = liste.filter((q) => flagGegenName.has(q));
     return [
       ...(falsch.length ? [{ niveau: n.id, name: n.name, gruppe: n.gruppe, qualifikationen: falsch,
-        text: `Niveau „${String(n.name).slice(0, 60)}“ enthält eine Betreuungsqualifikation (§ 43b SGB XI) außerhalb der Gruppe Betreuung. Sie zählt hier nicht und nie als Pflegekraft — bitte das Niveau berichtigen.` }] : []),
+        text: `Niveau „${String(n.name || n.id || "").slice(0, 60)}“ enthält eine Betreuungsqualifikation (§ 43b SGB XI) außerhalb der Gruppe Betreuung. Sie zählt hier nicht und nie als Pflegekraft — bitte das Niveau berichtigen.` }] : []),
       ...(flag.length ? [{ niveau: n.id, name: n.name, gruppe: n.gruppe, art: "fachkraftflag", qualifikationen: flag,
-        text: `Niveau „${String(n.name).slice(0, 60)}“: ${flag.map((q) => `„${qName(q)}“`).join(", ")} trägt das Fachkraft-Kennzeichen, Name oder Grundlage deuten aber auf eine Betreuungskraft (§ 43b SGB XI). Sie zählt als Fachkraft — bitte die Einordnung der Qualifikation prüfen.` }] : []),
+        text: `Niveau „${String(n.name || n.id || "").slice(0, 60)}“: ${flag.map((q) => `„${qName(q)}“`).join(", ")} trägt das Fachkraft-Kennzeichen, Name oder Grundlage deuten aber auf eine Betreuungskraft (§ 43b SGB XI). Sie zählt als Fachkraft — bitte die Einordnung der Qualifikation prüfen.` }] : []),
     ];
   });
   return {
@@ -344,12 +345,13 @@ export function pflegequalIndex(m) {
  * @param {any[]} personen alle im Dienst
  * @param {{ auswerten: (r: any, k: any) => any, qualGueltig: (m: any, p: any, qid: string, heute: string) => boolean, heute: string, module?: readonly any[], index?: ReturnType<typeof pflegequalIndex> | null }} o
  */
-export function pflegequalBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute, module = BRANCHENMODULE, index = null }) {
-  if (!person || !da) return [];
+export function pflegequalBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute, module = BRANCHENMODULE, index = null } = /** @type {any} */ ({})) {
+  if (!istObjekt(person) || !istObjekt(da)) return [];
+  const nutzeIndex = index && index.mandant === m ? index : null;
   let minF = 0;
   let minP = 0;
-  if (index && index.mandant === m && index.metaByModule && Array.isArray(module)) {
-    let meta = index.metaByModule.get(module);
+  if (nutzeIndex && nutzeIndex.metaByModule && Array.isArray(module)) {
+    let meta = nutzeIndex.metaByModule.get(module);
     if (!meta) {
       const aktiv = modulAktiv(m, "pflegequal", module);
       if (aktiv) {
@@ -362,7 +364,7 @@ export function pflegequalBefunde(m, da, d, person, personen, { auswerten, qualG
       } else {
         meta = { aktiv: false, minF: 0, minP: 0 };
       }
-      index.metaByModule.set(module, meta);
+      nutzeIndex.metaByModule.set(module, meta);
     }
     if (!meta.aktiv) return [];
     minF = meta.minF;
@@ -377,7 +379,7 @@ export function pflegequalBefunde(m, da, d, person, personen, { auswerten, qualG
   if (typeof auswerten !== "function" || typeof qualGueltig !== "function") throw new Error("pflegequalBefunde: Auswertung oder Qualifikationsprüfung fehlt.");
   const wo = `Dienst ${String(da.name || da.id).slice(0, 40)}`;
   const rb = regelNach("PFLEGEQUAL-BESETZUNG-01");
-  const hatNiveaus = index ? index.hatNiveaus : (Array.isArray(m && m.pflegeNiveaus) && m.pflegeNiveaus.some(istObjekt));
+  const hatNiveaus = nutzeIndex ? nutzeIndex.hatNiveaus : (Array.isArray(m && m.pflegeNiveaus) && m.pflegeNiveaus.some(istObjekt));
   if (!hatNiveaus) {
     const f = alsEinteilungsBefund(rb, { zustand: "offen", text: `${wo}: Pflegeniveaus sind nicht eingerichtet — Besetzung nach Qualifikation nicht bewertbar` });
     return f ? [f] : [];
@@ -385,16 +387,16 @@ export function pflegequalBefunde(m, da, d, person, personen, { auswerten, qualG
 
   /* O(1)-Schicht-Cache bei explizitem Bestands-Index (wie bereitschaftIndex in W67):
      gilt nur, wenn `person` bereits in derselben `personen`-Referenz enthalten ist. */
-  if (index && Array.isArray(personen)) {
-    let nachSchluessel = index.schichtCache.get(personen);
+  if (nutzeIndex && Array.isArray(personen)) {
+    let nachSchluessel = nutzeIndex.schichtCache.get(personen);
     if (!nachSchluessel) {
       nachSchluessel = new Map();
-      index.schichtCache.set(personen, nachSchluessel);
+      nutzeIndex.schichtCache.set(personen, nachSchluessel);
     }
     const cacheKey = `${d}|${da.id}|${heute}|${minF}|${minP}`;
     let cached = nachSchluessel.get(cacheKey);
     if (!cached || cached.qualGueltig !== qualGueltig || cached.auswerten !== auswerten) {
-      const ix = index.ix;
+      const ix = nutzeIndex.ix;
       const qualFach = ix.qualFach;
       const qualAssist = ix.qualAssist;
       const idSet = new Set();
@@ -448,7 +450,7 @@ export function pflegequalBefunde(m, da, d, person, personen, { auswerten, qualG
     let pFach = false;
     let pPfleg = false;
     if (pQuals && pQuals.length) {
-      const ix = index.ix;
+      const ix = nutzeIndex.ix;
       for (let j = 0; j < pQuals.length; j += 1) {
         const q = pQuals[j];
         if (ix.qualFach.has(q) && qualGueltig(m, person, q, heute)) {

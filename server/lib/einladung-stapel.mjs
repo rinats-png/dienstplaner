@@ -588,14 +588,15 @@ async function postenBearbeiten(store, e, p, { jetzt, mail = mailWeg }) {
  * Je Stapel höchstens `proStapel` Personen und höchstens bis `bis`; Fehler eines Stapels nehmen die anderen nicht mit.
  * @returns {Promise<{ stapel: number, bearbeitet: number, fehler: number }>}
  */
-export async function stapelLauf(store, { jetzt = Date.now, bis = Infinity, proStapel = 25, mail = mailWeg } = {}) {
+export async function stapelLauf(store, { jetzt = Date.now, bis = Infinity, proStapel = 25, mail = mailWeg, abbruch = /** @type {() => boolean} */ (() => false) } = {}) {
   const aus = { stapel: 0, bearbeitet: 0, fehler: 0 };
+  if (abbruch() || jetzt() >= bis) return aus;
   let liste;
   try { liste = (await store.list({ prefix: STAPEL_PRAEFIX })).blobs; } catch { aus.fehler += 1; return aus; }
   for (const b of liste) {
-    if (jetzt() >= bis) break;
+    if (abbruch() || jetzt() >= bis) break;
     try {
-      const n = await stapelDurchgang(store, b.key, { jetzt, bis, proStapel, mail });
+      const n = await stapelDurchgang(store, b.key, { jetzt, bis, proStapel, mail, abbruch });
       if (n >= 0) { aus.stapel += 1; aus.bearbeitet += n; }
     } catch (e) {
       aus.fehler += 1;
@@ -605,7 +606,7 @@ export async function stapelLauf(store, { jetzt = Date.now, bis = Infinity, proS
   return aus;
 }
 
-async function stapelDurchgang(store, schluessel, { jetzt, bis, proStapel, mail }) {
+async function stapelDurchgang(store, schluessel, { jetzt, bis, proStapel, mail, abbruch = () => false }) {
   const nun0 = jetzt();
   /* Anhalten und liegengebliebene Posten zurückholen — kurz unter der Sperre. */
   const vorbereitet = await (async () => {
@@ -628,7 +629,7 @@ async function stapelDurchgang(store, schluessel, { jetzt, bis, proStapel, mail 
   })();
   if (!vorbereitet) return -1;
   let n = 0;
-  while (n < proStapel && jetzt() < bis) {
+  while (n < proStapel && !abbruch() && jetzt() < bis) {
     /* Den nächsten fälligen Posten übernehmen. */
     const nun = jetzt();
     const gewaehlt = await jeStapel(vorbereitet.raum, async () => {

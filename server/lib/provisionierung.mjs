@@ -528,7 +528,10 @@ async function anspruchReservieren(store, konto, jetzt) {
       const ts = tagSchluessel(jetzt());
       let z;
       try { z = await store.get(ts, { type: "json" }); } catch { return { ok: false, grund: "tagesgrenze-nicht-pruefbar" }; }
-      const n = z && Number.isInteger(z.n) && z.n >= 0 ? z.n : 0;
+      /* Fail-closed wie selbststartTagReservieren: Ein beschädigter Zähler setzt nie still auf 0 zurück. */
+      if (z !== null && z !== undefined && !(typeof z === "object" && !Array.isArray(z) && Number.isSafeInteger(z.n) && z.n >= 0))
+        return { ok: false, grund: "tagesgrenze-nicht-pruefbar" };
+      const n = z ? z.n : 0;
       if (n >= kontoTestbetriebeJeTag()) return { ok: false, grund: "tagesgrenze" };
       try { await store.setJSON(ts, { n: n + 1 }); } catch { return { ok: false, grund: "tagesgrenze-nicht-pruefbar" }; }
       return { ok: true };

@@ -1,6 +1,7 @@
 import { getStore } from "../lib/ablage.mjs";
 import { randomInt } from "node:crypto";
 import { bremse, kennung, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { hatSteuerzeichen } from "../lib/adressen.mjs";
 import { ablageSchluessel, erstanmeldefrist } from "../lib/codes.mjs";
 import { kontoSchreiben } from "../lib/konten.mjs";
 import { testbetriebAnlegen, selbststartVermerken, selbststartPersonen, selbststartTagReservieren } from "../lib/provisionierung.mjs";
@@ -38,8 +39,16 @@ import { selbststartPersonengebundenAn } from "../lib/schalter.mjs";
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 
+const RUMPF_MAX = 16 * 1024;
+
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
-  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+  status,
+  headers: {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+  },
+});
 
 /* TESTTAGE (30) und die anschließende Aufbewahrung (90 Tage) stehen in
    lib/aufraeumen.mjs — dort, wo nach Ablauf gelöscht wird. */
@@ -83,8 +92,10 @@ export default async (req) => {
   const url = new URL(req.url);
   const pfad = url.pathname.replace(/^\/(starten)\/?/, "");
 
-  /* Zustandsändernde Anfragen nur von der eigenen Seite (siehe schutz.mjs). */
-  if (!herkunftErlaubt(req))
+  /* Zustandsändernde Anfragen nur von der eigenen Seite (siehe schutz.mjs);
+     Origin: null (z. B. Sandbox-iframe) wird auf schreibenden Methoden abgewiesen. */
+  if (!herkunftErlaubt(req)
+    || (req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS" && req.headers.get("origin") === "null"))
     return antwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
 
   try {
@@ -111,10 +122,14 @@ export default async (req) => {
     }
 
     /* Befund W1-1 (2026-12-03): Ein leerer oder kaputter Rumpf ist ein Fehler des Aufrufers (400), kein Serverfehler.
-       Gelesen wird erst nach Herkunft, Schalter und Bremse — ein kaputter Rumpf zählt also weiter in der Bremse.
+       Gelesen wird erst nach Herkunft, Schalter und Bremse — ein kaputter oder zu großer Rumpf zählt weiter in der Bremse.
        Leer gilt wie {} (wie rumpfLesen in einladung.mjs): Dann fehlt der Name, und die Namensprüfung unten antwortet. */
+    if (Number(req.headers.get("content-length") || 0) > RUMPF_MAX)
+      return antwort({ fehler: "Anfrage zu groß." }, 413);
     let text;
     try { text = await req.text(); } catch { text = ""; }
+    if (Buffer.byteLength(text, "utf8") > RUMPF_MAX)
+      return antwort({ fehler: "Anfrage zu groß." }, 413);
     let rumpf;
     try { rumpf = JSON.parse(text.trim() === "" ? "{}" : text); }
     catch { return antwort({ fehler: "Der Rumpf ist kein gültiges JSON." }, 400); }
@@ -131,15 +146,19 @@ export default async (req) => {
         return antwort({ fehler: `Neue Buchungen nur unter der aktuell freigegebenen Preisversion ${aktivPv}.`,
           code: PREISVERSION_CODE }, 422);
     }
-    /* W28: Nur echte Zeichenketten; keine Arrays/Objekte via String() und keine Steuerzeichen in der E-Mail. */
-    if (typeof name !== "string" || name.trim().length < 3)
+    /* W28 / P30-W08: Nur echte Zeichenketten; keine Steuer-, Bidi- oder unsichtbaren Zeichen in Name und E-Mail. */
+    if (typeof name !== "string" || name.trim().length < 3 || hatSteuerzeichen(name))
       return antwort({ fehler: "Bitte einen Betriebsnamen mit mindestens drei Zeichen." }, 400);
     if (name.length > 80)
       return antwort({ fehler: "Der Name ist zu lang." }, 400);
+    let emailWert = email;
     if (email !== undefined && email !== null && email !== "") {
-      const hatSteuerzeichen = (s) => [...s].some((c) => { const n = c.charCodeAt(0); return n < 32 || n === 127; });
-      if (typeof email !== "string" || email.length > 254 || hatSteuerzeichen(email) || !email.includes("@"))
+      if (typeof email !== "string" || hatSteuerzeichen(email))
         return antwort({ fehler: "Das sieht nicht nach einer E-Mail-Adresse aus." }, 400);
+      const em = email.trim();
+      if (!em || em.length > 254 || /\s/.test(em) || !em.includes("@"))
+        return antwort({ fehler: "Das sieht nicht nach einer E-Mail-Adresse aus." }, 400);
+      emailWert = em;
     }
 
     /* SELBSTSTART-1: Die Zustimmung zu den freigegebenen Rechtstexten kommt nach der Prüfung der Angaben, vor der Tagesgrenze
@@ -196,7 +215,7 @@ export default async (req) => {
        Anmeldung eine Person an (E-D1 bleibt gewahrt): Alle Personen schreibt
        der Server hier, bevor es einen Code gibt. */
     const erstellt = await testbetriebAnlegen(store(), {
-      name, branche: br, email, land: bl, durch: "Selbststart",
+      name, branche: br, email: emailWert, land: bl, durch: "Selbststart",
       personenBauen: (m) => selbststartPersonen(m.einheiten[0].id, alle),
     });
     if (!erstellt.ok)
@@ -241,7 +260,7 @@ export default async (req) => {
 
     /* Vermerk für die Betreiberkonsole — ohne Zugangscodes. */
     /* Dieselbe Form wie der Testbetrieb über ein Konto (lib/provisionierung.mjs, selbststartVermerken). */
-    await selbststartVermerken(store(), { raum, name, branche: br, email, zugaenge: alle.length, angelegt, laeuftAb, herkunft: k,
+    await selbststartVermerken(store(), { raum, name, branche: br, email: emailWert, zugaenge: alle.length, angelegt, laeuftAb, herkunft: k,
       einwilligung: ew.nachweis });
 
     await protokoll("starten", k, "erfolg", `${br} · ${alle.length} Zugänge`);
@@ -264,4 +283,4 @@ export default async (req) => {
   }
 };
 
-export const config = { path: ["/starten", "/starten/*"] };
+export const config = { path: ["/starten", "/starten/*"], rumpfMax: RUMPF_MAX };

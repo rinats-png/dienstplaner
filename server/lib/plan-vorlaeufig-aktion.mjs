@@ -30,6 +30,7 @@ export async function aufgabeEntscheidenAktion({ store, sitzung, rumpf, jetzt, d
   const ich = personDerSitzung(sitzung);
   if (ich === null) return ab(nein("keine-berechtigung"));
   if (!istObjekt(rumpf) || !Object.keys(rumpf).every((k) => k === "id" || k === "entscheidung")) return ab(nein("anfrage-ungueltig"));
+  if (!(jetzt instanceof Date) || !Number.isFinite(jetzt.getTime())) return ab(nein("anfrage-ungueltig"));
   const raum = String(sitzung.bestand);
   return await unterRaumsperre(raum, async () => {
     const mit = await bestandLesenStreng(store, sitzung.bestand);

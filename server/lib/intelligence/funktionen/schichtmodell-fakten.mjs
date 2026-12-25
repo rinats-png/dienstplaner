@@ -165,7 +165,7 @@ export async function schichtmodellErklaeren(o = /** @type {any} */ ({})) {
         const g = erg.ergebnis;
         const t = g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
         const k = g.kennzeichnung;
-        if (t && [...t].length <= F8_GEMINI_TEXT_MAX && k && k.kiGestuetzt === true && k.entwurf === true) {
+        if (t && [...t].length <= F8_GEMINI_TEXT_MAX && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht !== true) {
           erklaerung = {
             verfuegbar: true,
             quelle: "gemini",

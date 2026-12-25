@@ -556,14 +556,26 @@ export async function pruefen(sicherung) {
   catch { return { ok: false, manifest: null, fehler: [...fehler, "MANIFEST.json ist kein gültiges JSON."] }; }
   if (manifest.format !== FORMAT) fehler.push(`Unbekanntes Format ${manifest.format}.`);
   if (!Array.isArray(manifest.dateien)) return { ok: false, manifest, fehler: [...fehler, "Manifest ohne Dateiliste."] };
+  if (!manifest.stores || typeof manifest.stores !== "object" || Array.isArray(manifest.stores))
+    return { ok: false, manifest, fehler: [...fehler, "Manifest ohne gültige Store-Liste."] };
+  for (const s of Object.keys(manifest.stores)) {
+    if (!Object.hasOwn(STORES, s)) fehler.push(`Unzulässiger Store im Manifest: ${s}`);
+  }
   if (fehler.length) return { ok: false, manifest, fehler };
 
   const erwartet = new Set();
   let bytes = 0;
   for (const d of manifest.dateien) {
-    if (typeof d.pfad !== "string" || !/^[a-z0-9-]+\/[A-Za-z0-9_%-]+\.json$/.test(d.pfad)
+    if (!d || typeof d !== "object" || Array.isArray(d)
+      || typeof d.pfad !== "string" || !/^[a-z0-9-]+\/[A-Za-z0-9_%-]+\.json$/.test(d.pfad)
       || !Object.hasOwn(STORES, d.pfad.split("/")[0])) {
-      fehler.push(`Unzulässiger Pfad im Manifest: ${String(d.pfad)}`); continue;
+      fehler.push(`Unzulässiger Pfad im Manifest: ${String(d && d.pfad)}`); continue;
+    }
+    if (!Object.hasOwn(manifest.stores, d.pfad.split("/")[0])) {
+      fehler.push(`Store fehlt im Manifest: ${d.pfad}`); continue;
+    }
+    if (erwartet.has(d.pfad)) {
+      fehler.push(`Doppelter Pfad im Manifest: ${d.pfad}`); continue;
     }
     erwartet.add(d.pfad);
     let inhalt;

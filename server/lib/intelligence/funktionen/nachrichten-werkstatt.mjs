@@ -38,7 +38,7 @@ import { betriebIndexAusSitzung } from "../alias.mjs";
 import { sperrlisteBilden, textPruefen, leckPruefen, normalisieren } from "../leckpruefung.mjs";
 import { fremdtextBereinigen } from "../kapsel.mjs";
 import { NACHRICHTEN_SPRACHEN, UEBERSETZUNG_HINWEIS, uebersetzteVorlage, datumInSprache, monatInSprache, uhrzeitInSprache,
-  freitextBetreffInSprache } from "./nachrichten-sprachen.mjs";
+  freitextBetreffInSprache, enthaeltSteuerOderHtml } from "./nachrichten-sprachen.mjs";
 import { gatewayAn, SCHALTER_AUS } from "../gateway/schalter.mjs";
 import { GatewayFehler } from "../gateway/codes.mjs";
 import { KiFehler } from "../fehler.mjs";
@@ -141,7 +141,7 @@ function anfrageLesen(anfrage) {
 function verboten(texte, sperrliste, fremdsprache = false) {
   try {
     for (const t of texte) {
-      if (typeof t !== "string" || !t.trim() || t.includes("\u0000") || /\{[^}]*\}/.test(t)) return true;
+      if (typeof t !== "string" || !t.trim() || t.includes("{") || t.includes("}") || enthaeltSteuerOderHtml(t)) return true;
       if (MUSTER_KONTAKT.test(t)) return true;
       if (fremdsprache) {
         const r = leckPruefen({ text: t }, sperrliste);
@@ -265,7 +265,7 @@ export async function nachrichtenEntwurf(o) {
         const g = await ausfuehrer.ausfuehren(sitzung, { funktion: "F5", eingabe: { fremdtext: [frei ? `Stichworte: ${stichworte}` : v.text] } });
         const t = g && g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
         const k = g && g.kennzeichnung;
-        if (t && k && k.kiGestuetzt === true && k.entwurf === true) {
+        if (t && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht !== true) {
           if (frei) {
             const erlaubteZahlen = ziffernFolgen(stichworte);
             if ([...t].length <= F5_GRENZEN.text && [...ziffernFolgen(t)].every((z) => erlaubteZahlen.has(z)) && !verboten([t], sperrliste) && !fremdGesundheit(t)) {
@@ -303,7 +303,7 @@ export async function nachrichtenEntwurf(o) {
           const t = g && g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
           const k = g && g.kennzeichnung;
           const erlaubteZahlen = ziffernFolgen(stichworte);
-          if (t && k && k.kiGestuetzt === true && k.entwurf === true && [...t].length <= F5_GRENZEN.text
+          if (t && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht !== true && [...t].length <= F5_GRENZEN.text
             && [...ziffernFolgen(t)].every((z) => erlaubteZahlen.has(z)) && !verboten([t], sperrliste, true) && !fremdGesundheit(t)) {
             text = t; betreff = freitextBetreffInSprache(sprache);
             modell = { status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };

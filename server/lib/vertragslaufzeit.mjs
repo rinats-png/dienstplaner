@@ -43,7 +43,7 @@ function monatsAbschnitt(anker, tag) {
 export function laufzeitAm(a, tag) {
   if (!a || !tagGueltig(a.vertragsbeginn) || !tagGueltig(tag) || tag < a.vertragsbeginn) return null;
   const jahresAb = a.jahresAb ?? null;
-  if (jahresAb !== null && !tagGueltig(jahresAb)) return null;
+  if (jahresAb !== null && (!tagGueltig(jahresAb) || jahresAb < a.vertragsbeginn)) return null;
   if (jahresAb === null) return { ...monatsAbschnitt(a.vertragsbeginn, tag), art: "monat", jahresbindungAbgelaufen: false };
   const jahresEnde = vortag(abschnittBeginn(jahresAb, JAHRES_MONATE));
   if (tag >= jahresAb && tag <= jahresEnde) return { art: "jahr", von: jahresAb, bis: jahresEnde, jahresbindungAbgelaufen: false };

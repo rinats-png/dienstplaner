@@ -167,6 +167,7 @@ export async function migrationAktion({ store, sitzung, rumpf, jetzt }, an = ENT
     return ab(nein("anfrage-ungueltig"));
   if (hat(r, "jenseits") && !(Array.isArray(r.jenseits) && r.jenseits.length <= 120 && r.jenseits.every((x) => typeof x === "string" && MONAT.test(x))))
     return ab(nein("anfrage-ungueltig"));
+  if (!(jetzt instanceof Date) || !Number.isFinite(jetzt.getTime())) return ab(nein("anfrage-ungueltig"));
   const heute = betriebstag(jetzt);
   const am = jetzt.toISOString();
   const von = String(sitzung.person);
@@ -211,23 +212,25 @@ export async function migrationAktion({ store, sitzung, rumpf, jetzt }, an = ENT
  * @param {any} m @param {any} mig einstellungen.entwurfsmodell.migration @param {Date} jetzt
  */
 export function rueckwegFehler(m, mig, jetzt) {
+  if (!istObjekt(mig) || !(jetzt instanceof Date) || !Number.isFinite(jetzt.getTime())) return "rueckweg-zu";
   const seit = Date.parse(typeof mig.am === "string" ? mig.am : "");
-  if (!Number.isFinite(seit) || jetzt.getTime() - seit > MIGRATION_RUECKWEG_TAGE * 86400000) return "rueckweg-zu";
+  if (!Number.isFinite(seit) || seit > jetzt.getTime() || jetzt.getTime() - seit > MIGRATION_RUECKWEG_TAGE * 86400000) return "rueckweg-zu";
+  if (!Array.isArray(mig.angelegt) || !Array.isArray(mig.freigabenAngelegt)) return "rueckweg-zu";
   /* Keine neue Veröffentlichung: dieselben Monate mit denselben Versionen wie nach der Migration, die angelegten
      Versionen noch genau die der Migration (ein Verlaufseintrag). */
   const v = istObjekt(m.veroeffentlichung) ? m.veroeffentlichung : {};
   const soll = istObjekt(mig.versionen) ? mig.versionen : {};
   if (Object.keys(v).length !== Object.keys(soll).length) return "rueckweg-zu";
   for (const [ym, x] of Object.entries(v)) if (!hat(soll, ym) || !istObjekt(x) || x.version !== soll[ym]) return "rueckweg-zu";
-  for (const ym of Array.isArray(mig.angelegt) ? mig.angelegt : [])
+  for (const ym of mig.angelegt)
     if (!istObjekt(v[ym]) || v[ym].art !== "migration" || !Array.isArray(v[ym].verlauf) || v[ym].verlauf.length !== 1) return "rueckweg-zu";
   /* Entgegenstehende Änderungen. */
-  const angelegt = new Set(Array.isArray(mig.angelegt) ? mig.angelegt : []);
+  const angelegt = new Set(mig.angelegt);
   if (istObjekt(m.entwuerfe) && Object.keys(m.entwuerfe).some((ym) => angelegt.has(ym))) return "aenderung-entgegen";
   if (istObjekt(m.entwurfAbweichungen) && Object.keys(m.entwurfAbweichungen).some((k) => angelegt.has(String(k).split("|")[1]?.slice(0, 7))))
     return "aenderung-entgegen";
   const f = istObjekt(m.freigaben) ? m.freigaben : {};
-  for (const ym of Array.isArray(mig.freigabenAngelegt) ? mig.freigabenAngelegt : [])
+  for (const ym of mig.freigabenAngelegt)
     if (!istObjekt(f[ym]) || f[ym].stand !== 1 || f[ym].zeit !== mig.am || f[ym].durch !== null) return "aenderung-entgegen";
   const pflicht = istObjekt(m.einstellungen) ? m.einstellungen.planFreigabePflicht : undefined;
   if (mig.art === "ohne-planfreigabe" && pflicht !== true) return "aenderung-entgegen";
@@ -245,6 +248,7 @@ export async function migrationRueckwegAktion({ store, sitzung, rumpf, jetzt }, 
   const sf = sitzungFehler(sitzung);
   if (sf) return ab(nein(sf));
   if (!istObjekt(rumpf) || rumpf.bestaetigt !== true || !nurFelder(rumpf, ["bestaetigt"])) return ab(nein("anfrage-ungueltig"));
+  if (!(jetzt instanceof Date) || !Number.isFinite(jetzt.getTime())) return ab(nein("anfrage-ungueltig"));
   const heute = betriebstag(jetzt);
   const am = jetzt.toISOString();
   const von = String(sitzung.person);

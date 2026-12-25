@@ -594,16 +594,21 @@ export function ueberwachungStarten() {
   const senden = kanaeleSender({ store, webhook: kanalAn ? webhookSender(a.webhook) : null });
   const geber = alarmGeber({ entprellungMs: a.entprellungMs, wiederholungMs: a.wiederholungMs, senden });
   const historie = historienTakt({ store, fuehren: historieFuehrer({ entprellungMs: a.entprellungMs }), senden, eskalationMs: ESKALATION_MS });
+  let laeuft = false;
+  let gestoppt = false;
   const takt = async () => {
+    if (laeuft || gestoppt) return;
+    laeuft = true;
     try {
       const e = await zustand({ frisch: true });
       /* Die Historie darf den Alarm nicht aufhalten — auch dann nicht, wenn die Ablage gerade nicht schreibt. */
       await geber.beobachten(e);
       await historie(e);
     } catch (e) { console.error("Zustandsprüfung fehlgeschlagen:", e && /** @type {any} */ (e).message || e); }
+    finally { laeuft = false; }
   };
   const t = setInterval(takt, a.taktMs);
   t.unref();
   console.log(`Überwachung: Prüfung alle ${a.taktMs / 1000} s, Alarmkanal ${kanalAn ? "Webhook" : "aus"}`);
-  return () => clearInterval(t);
+  return () => { gestoppt = true; clearInterval(t); };
 }

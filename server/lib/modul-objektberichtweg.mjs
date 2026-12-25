@@ -75,7 +75,7 @@ export function objektberichtAbfrage(params) {
  *   | { status: 200, bericht: any, verdichtung: any }
  *   | { status: 200, csv: { name: string, inhalt: string, typ: string }, hinweise: string[] }}
  */
-export function objektberichtErzeugen({ rolle, roh, sicht, abfrage, liste = BRANCHENMODULE }) {
+export function objektberichtErzeugen({ rolle, roh, sicht, abfrage, liste = BRANCHENMODULE } = /** @type {any} */ ({})) {
   const nein = (/** @type {number} */ status, /** @type {string} */ code, /** @type {string} */ grund) => ({ status, code, grund });
   if (!objektberichtRolle(rolle)) return nein(403, OB.ROLLE, "Der Objektbericht ist nur für Planung und Leitung.");
   if (!istObjekt(roh) || !istObjekt(sicht)) return nein(404, OB.BETRIEB, "Kein Betrieb vorhanden.");

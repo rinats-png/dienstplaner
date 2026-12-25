@@ -578,17 +578,18 @@ const regelNach = (id) => {
  * @param {any[]} personen alle im Dienst (mit der geprüften)
  * @param {{ auswerten: (r: any, k: any) => any, qualGueltig: (m: any, p: any, qid: string, heute: string) => boolean, heute: string, module?: readonly any[], index?: ReturnType<typeof postenPlanIndex> | null }} o
  */
-export function postenBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute, module = BRANCHENMODULE, index = null }) {
+export function postenBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute, module = BRANCHENMODULE, index = null } = /** @type {any} */ ({})) {
   if (!istObjekt(person) || idSchluessel(person.id) === null || !da || !echterTag(d) || !modulAktiv(m, "posten", module)) return [];
   const plan = index ? index.plan : (istObjekt(m && m.postenPlan) ? m.postenPlan : null);
   const pk = `${person.id}|${d}`;
   const wert = plan && hat(plan, pk) ? plan[pk] : undefined;
   if (wert === undefined) return [];
   const ix = index ? index.posten : postenIndex(m);
-  const sollVon = (e) => (e && istObjekt(e.posten.soll) && hat(e.posten.soll, da.id) && Number.isInteger(e.posten.soll[da.id]) ? e.posten.soll[da.id] : 0);
+  const daId = istObjekt(da) ? da.id : da;
+  const sollVon = (e) => (e && istObjekt(e.posten.soll) && hat(e.posten.soll, daId) && Number.isInteger(e.posten.soll[daId]) ? e.posten.soll[daId] : 0);
   const dienst = istObjekt(da) && typeof da.start === "string"
     ? da
-    : (index ? (index.dienstarten.get(istObjekt(da) ? da.id : da) || null) : dienstartVon(m, da));
+    : (index ? (index.dienstarten.get(daId) || null) : dienstartVon(m, da));
   let eigeneOk;
   let pids;
   if (typeof wert === "string") {
@@ -600,10 +601,10 @@ export function postenBefunde(m, da, d, person, personen, { auswerten, qualGuelt
       byDienst = new Map();
       index.wechselCache.set(wert, byDienst);
     }
-    let hit = byDienst.get(da.id);
+    let hit = byDienst.get(daId);
     if (!hit) {
       hit = { ok: !!postenZeitraeume(wert, dienst), pids: postenIdsVon(wert) };
-      byDienst.set(da.id, hit);
+      byDienst.set(daId, hit);
     }
     eigeneOk = hit.ok;
     pids = hit.pids;
@@ -640,7 +641,7 @@ export function postenBefunde(m, da, d, person, personen, { auswerten, qualGuelt
       nachTagDienst = new Map();
       index.besetzungCache.set(personen, nachTagDienst);
     }
-    besCacheKey = `${d}|${da.id}`;
+    besCacheKey = `${d}|${daId}`;
     let idSet = index.idSetCache.get(personen);
     if (!idSet) {
       idSet = new Set();

@@ -65,6 +65,7 @@ const gueltigerTag = (d) => {
   const t = typeof d === "string" ? TAG.exec(d) : null;
   return !!t && Number(t[3]) >= 1 && Number(t[3]) <= tageImMonat(Number(t[1]), Number(t[2]));
 };
+const gueltigeZeitstempel = (s) => typeof s === "string" && ZEIT.test(s) && gueltigerTag(s.slice(0, 10)) && Number.isFinite(Date.parse(s));
 /** Kennungen der Dienstarten des Betriebs. @param {any} m */
 const dienstartenVon = (m) => new Set((istObjekt(m) && Array.isArray(m.dienstarten) ? m.dienstarten : [])
   .filter((d) => istObjekt(d) && typeof d.id === "string" && DIENST.test(d.id) && d.id !== "-").map((d) => d.id));
@@ -210,7 +211,7 @@ function pruefeVersion(ym, v) {
   if (!istObjekt(v) || !nurFelder(v, VERSION_FELDER)) return `${wo}: unbekannte Felder oder keine Angabe.`;
   if (!ganz(v.version, 1)) return `${wo}: Version ab 1.`;
   if (typeof v.inhalt !== "string" || !HASH.test(v.inhalt)) return `${wo}: Inhalt als sha256.`;
-  if (typeof v.am !== "string" || !ZEIT.test(v.am)) return `${wo}: Zeitpunkt ungültig.`;
+  if (!gueltigeZeitstempel(v.am)) return `${wo}: Zeitpunkt ungültig.`;
   if (!vonOk(v.von)) return `${wo}: nur eine Personenkennung, kein Name.`;
   if (v.rolle !== undefined && v.rolle !== null && !(typeof v.rolle === "string" && ROLLE.test(v.rolle))) return `${wo}: Rolle ungültig.`;
   if (!VEROEFFENTLICHUNG_ARTEN.includes(v.art)) return `${wo}: Art unbekannt.`;
@@ -236,7 +237,7 @@ function pruefeVersion(ym, v) {
       if (!VEROEFFENTLICHUNG_ARTEN.includes(z.art)) return `${wo}: Verlauf mit unbekannter Art.`;
       if (z.tage !== undefined || z.verdraengt !== undefined) return `${wo}: Tage und Zähler nur beim Nachtrag.`;
     }
-    if (typeof z.am !== "string" || !ZEIT.test(z.am)) return `${wo}: Verlauf mit ungültigem Zeitpunkt.`;
+    if (!gueltigeZeitstempel(z.am)) return `${wo}: Verlauf mit ungültigem Zeitpunkt.`;
     if (!vonOk(z.von)) return `${wo}: Verlauf nur mit Personenkennung, kein Name.`;
     if (typeof z.inhalt !== "string" || !HASH.test(z.inhalt)) return `${wo}: Verlauf mit ungültigem Inhalt.`;
     if (!ganz(z.geaendert, 0)) return `${wo}: Verlauf mit ungültiger Zahl der Änderungen.`;
@@ -257,10 +258,10 @@ function pruefeEntwurf(ym, e) {
   if (!ENTWURF_STATUS.includes(e.status)) return `${wo}: Status unbekannt.`;
   if (!ganz(e.basisVersion, 1)) return `${wo}: Basisversion ab 1.`;
   if (typeof e.entwurf !== "string" || !HASH.test(e.entwurf)) return `${wo}: Entwurf als sha256.`;
-  if (typeof e.geaendertAm !== "string" || !ZEIT.test(e.geaendertAm)) return `${wo}: Zeitpunkt ungültig.`;
+  if (!gueltigeZeitstempel(e.geaendertAm)) return `${wo}: Zeitpunkt ungültig.`;
   if (e.zurPruefung !== null && e.zurPruefung !== undefined) {
     const z = e.zurPruefung;
-    if (!istObjekt(z) || !nurFelder(z, ["am", "von"]) || typeof z.am !== "string" || !ZEIT.test(z.am) || !vonOk(z.von))
+    if (!istObjekt(z) || !nurFelder(z, ["am", "von"]) || !gueltigeZeitstempel(z.am) || !vonOk(z.von))
       return `${wo}: Prüfvermerk ungültig.`;
   }
   return null;
@@ -280,7 +281,7 @@ function pruefeZelle(k, z, dienste) {
     if (typeof z.einheit !== "string" || z.einheit.length < 1 || z.einheit.length > 120 || z.einheit.startsWith("~")) return `${wo}: Einheit ungültig.`;
     if (typeof z.wert !== "string" || z.wert === "-") return `${wo}: Einheit nur zu einem Dienst.`;
   }
-  if (typeof z.am !== "string" || !ZEIT.test(z.am)) return `${wo}: Zeitpunkt ungültig.`;
+  if (!gueltigeZeitstempel(z.am)) return `${wo}: Zeitpunkt ungültig.`;
   if (!vonOk(z.von)) return `${wo}: nur eine Personenkennung, kein Name.`;
   return null;
 }

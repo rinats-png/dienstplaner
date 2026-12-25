@@ -38,6 +38,7 @@ import { mitVergleichImLauf, dispatcherBruecke } from "./aenderungs-kontext.mjs"
 
 export const F15_ZUSAMMENFASSUNG_TEXT = "Die Textzusammenfassung ist derzeit nicht verfügbar. Die Liste der Änderungen unten ist berechnet.";
 export const F15_EIGEN_ROLLE = "mitarbeiter";
+const F15_GEMINI_TEXT_MAX = 4000;
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 /* Kein Import aus gateway/*: Der Server-Graph (server/funktionen/planaenderungen.mjs) darf das Gateway nicht erreichen
    (pruefungen/abnahme-c-schalter.test.js, D). Die Zwei-Ebenen-Regel ist dieselbe wie gatewayAn (gateway/schalter.mjs): beide
@@ -202,9 +203,9 @@ async function zusammenfassungHolen(gateway, b, vorher, zr) {
   if (typeof gateway.ausfuehren !== "function") return rueckfall;
   try {
     const r = await mitVergleichImLauf(vorher, () => gateway.ausfuehren({ ...b.sitzung, betrieb: b.idx }, { funktion: "F15", eingabe: { zeitraum: zr } }));
-    const t = r && r.status === "fertig" && r.ergebnis && typeof r.ergebnis.text === "string" ? r.ergebnis.text.trim() : "";
-    const k = r && r.kennzeichnung;
-    if (t && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false)
+    const t = istObj(r) && r.status === "fertig" && istObj(r.ergebnis) && typeof r.ergebnis.text === "string" ? r.ergebnis.text.trim() : "";
+    const k = istObj(r) ? r.kennzeichnung : null;
+    if (t && [...t].length <= F15_GEMINI_TEXT_MAX && istObj(k) && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false)
       return { verfuegbar: true, text: t, kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
   } catch { /* nie der Text der Ausnahme */ }
   return rueckfall;

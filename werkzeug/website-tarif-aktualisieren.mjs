@@ -111,8 +111,8 @@ export function validiereTarifUebergabe(eingabe, { basisEnterpriseUeberschreiben
   if (typeof eingabe.bestaetigtAm !== "string" || !ISO_DATUM.test(eingabe.bestaetigtAm)) {
     fehler.push("bestaetigtAm: ISO-Datum YYYY-MM-DD erforderlich");
   }
-  if (eingabe.buchungAktiv !== false) {
-    fehler.push("buchungAktiv: muss explizit false sein (kostenpflichtige Online-Buchung ist deaktiviert)");
+  if (eingabe.buchungAktiv !== false || (eingabe.buchung_aktiv !== undefined && eingabe.buchung_aktiv !== false)) {
+    fehler.push("buchungAktiv/buchung_aktiv: muss explizit false sein (kostenpflichtige Online-Buchung ist deaktiviert)");
   }
 
   const basis = eingabe.basis ? { ...BESTAETIGT_KERN.basis, ...eingabe.basis } : { ...BESTAETIGT_KERN.basis };
@@ -393,7 +393,8 @@ export function trockenePruefung({ websiteDir = STANDARD_WEBSITE, kandidatVorsch
       distShaStd,
       distShaVor,
       vorschauAktivImHtml: preiseHtmlVor.includes('id="tarifstruktur-vorschau"'),
-      buchungAktiv: vorschauJson.buchungAktiv === true,
+      buchungAktiv: vorschauJson.buchungAktiv !== false
+        || (vorschauJson.buchung_aktiv !== undefined && vorschauJson.buchung_aktiv !== false),
       offeneFelder: offen,
       funde,
     };

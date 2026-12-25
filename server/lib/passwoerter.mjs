@@ -50,6 +50,7 @@
    ========================================================================== */
 
 import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { hatSteuerzeichen } from "./adressen.mjs";
 
 /* Kennwerte der Ablage. N = 2^17 heißt rund 128 MB je Prüfung (OWASP-
    Empfehlung, SI-P14) — teuer für einen Angreifer mit Millionen Versuchen,
@@ -184,6 +185,10 @@ export function pruefeRegel(passwort, verboten = []) {
     return { ok: false, grund: `Mindestens ${MINDESTLAENGE} Zeichen — gern eine Wortfolge mit Leerzeichen.` };
   if (zeichen > HOECHSTLAENGE)
     return { ok: false, grund: `Höchstens ${HOECHSTLAENGE} Zeichen.` };
+  if (p.trim().length === 0)
+    return { ok: false, grund: "Das Passwort darf nicht nur aus Leerzeichen bestehen." };
+  if (hatSteuerzeichen(p))
+    return { ok: false, grund: "Das Passwort enthält unzulässige Steuer- oder unsichtbare Zeichen." };
 
   const g = glatt(p);
   if (SPERRLISTE.has(g))

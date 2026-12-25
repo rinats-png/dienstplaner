@@ -80,6 +80,7 @@ const TAG_MIN = 1440;
 
 /** Addiert Kalendermonate auf ein Datum JJJJ-MM-TT mit Monatsende-Klemmung (rein UTC, ohne Uhr). */
 export function addKalenderMonate(tag, monate) {
+  if (!echterTag(tag) || !Number.isInteger(monate)) return null;
   const j = Number(tag.slice(0, 4)), mo = Number(tag.slice(5, 7)), t = Number(tag.slice(8, 10));
   const gesamt = j * 12 + (mo - 1) + monate;
   const nj = Math.floor(gesamt / 12);
@@ -143,9 +144,13 @@ export function optOutWirksamAm(person, tag) {
 
 /** Dauer eines Fensters von beginn bis ende in Minuten (über Mitternacht erlaubt, nie 0). */
 export function fensterMinuten(beginn, ende) {
+  if (typeof beginn !== "string" || typeof ende !== "string" || !ZEIT.test(beginn) || !ZEIT.test(ende)) return 0;
   const d = (minuten(ende) - minuten(beginn) + TAG_MIN) % TAG_MIN;
   return d === 0 ? 0 : d;
 }
+
+const gueltigerFaktor = (f) => (typeof f === "number" && Number.isFinite(f) && f >= 0 && f <= 1 ? f : null);
+const gueltigerIndex = (index, m) => (index && (!("mandant" in index) || index.mandant === m) ? index : null);
 
 /** Minuten ab Beginn des Fensters, mit Überlauf über Mitternacht. */
 const relativ = (beginn, z) => (minuten(z) - minuten(beginn) + TAG_MIN) % TAG_MIN;
@@ -216,7 +221,7 @@ export function pruefeBereitschaftStufe(s, andere = []) {
   if (Object.keys(s).some((k) => !["id", "name", "art", "faktor", "quelle"].includes(k))) return "Stufe: unbekannte Felder.";
   if (!idOk(s.id)) return "Stufe: Kennung fehlt oder ist zu lang.";
   const wo = `Stufe ${String(s.name || s.id).slice(0, 30)}`;
-  if (andere.some((x) => istObjekt(x) && x.id === s.id && x !== s)) return `${wo}: Kennung kommt doppelt vor.`;
+  if (Array.isArray(andere) && andere.some((x) => istObjekt(x) && x.id === s.id && x !== s)) return `${wo}: Kennung kommt doppelt vor.`;
   if (typeof s.name !== "string" || !s.name.trim() || s.name.length > BEREITSCHAFT_GRENZEN.nameMax) return `${wo}: Name fehlt oder ist zu lang.`;
   if (!BEREITSCHAFT_ARTEN.includes(s.art)) return `${wo}: Art ist „bereitschaft“ oder „rufbereitschaft“.`;
   if (s.faktor !== undefined && s.faktor !== null && (typeof s.faktor !== "number" || !Number.isFinite(s.faktor) || s.faktor < 0 || s.faktor > 1))
@@ -253,11 +258,12 @@ function pruefeBereitschaftEintragIntern(e, stufenHat) {
 }
 
 export function pruefeBereitschaftEintrag(e, stufen) {
-  return pruefeBereitschaftEintragIntern(e, (id) => stufen.some((s) => istObjekt(s) && s.id === id));
+  return pruefeBereitschaftEintragIntern(e, (id) => Array.isArray(stufen) && stufen.some((s) => istObjekt(s) && s.id === id));
 }
 
 /** Länge einer Inanspruchnahme in Minuten (über Mitternacht erlaubt; gleiche Zeit = 0). */
-export const inanspruchnahmeLaenge = (i) => (minuten(i.bis) - minuten(i.von) + TAG_MIN) % TAG_MIN;
+export const inanspruchnahmeLaenge = (i) => (istObjekt(i) && typeof i.von === "string" && typeof i.bis === "string" && ZEIT.test(i.von) && ZEIT.test(i.bis)
+  ? (minuten(i.bis) - minuten(i.von) + TAG_MIN) % TAG_MIN : 0);
 
 /**
  * Summe der Inanspruchnahmen als Vereinigung: überlappende oder doppelte
@@ -274,7 +280,9 @@ export const inanspruchnahmeLaenge = (i) => (minuten(i.bis) - minuten(i.von) + T
  * @returns {number}
  */
 export function inanspruchnahmeMinuten(e) {
+  if (!istObjekt(e) || typeof e.beginn !== "string" || !ZEIT.test(e.beginn)) return 0;
   const liste = (Array.isArray(e.inanspruchnahmen) ? e.inanspruchnahmen : [])
+    .filter((i) => istObjekt(i) && typeof i.von === "string" && typeof i.bis === "string" && ZEIT.test(i.von) && ZEIT.test(i.bis))
     .map((i) => { const von = relativ(e.beginn, i.von); return [von, von + inanspruchnahmeLaenge(i)]; })
     .filter(([v, b]) => b > v)
     .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -294,10 +302,11 @@ export function inanspruchnahmeMinuten(e) {
  * @returns {{ dauerMinuten: number, arbeitszeitMinuten: number, verguetungsMinuten: number | null, status: "ok" | "ungeklaert" }}
  */
 export function bereitschaftAnrechnung(e, stufe) {
+  if (!istObjekt(e) || !istObjekt(stufe)) return { dauerMinuten: 0, arbeitszeitMinuten: 0, verguetungsMinuten: null, status: "ungeklaert" };
   const dauer = fensterMinuten(e.beginn, e.ende);
   const inan = inanspruchnahmeMinuten(e);
   const arbeitszeit = stufe.art === "rufbereitschaft" ? inan : dauer;
-  const faktor = typeof stufe.faktor === "number" ? stufe.faktor : null;
+  const faktor = gueltigerFaktor(stufe.faktor);
   const verguetung = faktor === null ? null : Math.round(dauer * faktor);
   return { dauerMinuten: dauer, arbeitszeitMinuten: arbeitszeit, verguetungsMinuten: verguetung, status: faktor === null ? "ungeklaert" : "ok" };
 }
@@ -365,7 +374,9 @@ const naechsterMonatYm = (ym) => {
  */
 export function bereitschaftWochenBefunde(m, { module, personId, von, bis, regulaerMinuten, regulaerTagMinuten, index } = {}) {
   if (!modulAktiv(m, "bereitschaftsdienst", module)) return [];
-  const meta = modulMetaFuer(m, module, index);
+  if ((von !== undefined && !echterTag(von)) || (bis !== undefined && !echterTag(bis))) return [];
+  const gIndex = gueltigerIndex(index, m);
+  const meta = modulMetaFuer(m, module, gIndex);
   if (!meta.aktiv) return [];
   const grenzeCache = meta.grenzeCache;
   const standFuer = (param, tag) => {
@@ -411,7 +422,7 @@ export function bereitschaftWochenBefunde(m, { module, personId, von, bis, regul
   const minMo = von !== undefined ? addTage(wochenSchluessel(von), -lookbackWochen * 7) : undefined;
   const minTag = von !== undefined && monateAktiv ? `${startMonatZurueck(von.slice(0, 7), monateRoh)}-01` : undefined;
   const pidGesucht = personId !== undefined ? String(personId) : undefined;
-  const sMap = index ? index.stufenMap : stufenMapBauen(m.bereitschaftStufen);
+  const sMap = gIndex ? gIndex.stufenMap : stufenMapBauen(m.bereitschaftStufen);
   const summen = new Map();
   const tagSummen = new Map();
   const monateMitEintrag = new Set();
@@ -431,12 +442,12 @@ export function bereitschaftWochenBefunde(m, { module, personId, von, bis, regul
       }
     }
   };
-  if (index) {
+  if (gIndex) {
     if (pidGesucht !== undefined) {
-      const eintraege = index.nachPerson.get(pidGesucht);
+      const eintraege = gIndex.nachPerson.get(pidGesucht);
       if (eintraege) for (const { tag, eintrag } of eintraege) verarbeite(pidGesucht, tag, eintrag);
     } else {
-      for (const [pid, eintraege] of index.nachPerson.entries()) {
+      for (const [pid, eintraege] of gIndex.nachPerson.entries()) {
         for (const { tag, eintrag } of eintraege) verarbeite(pid, tag, eintrag);
       }
     }
@@ -461,7 +472,7 @@ export function bereitschaftWochenBefunde(m, { module, personId, von, bis, regul
     if (typeof regulaerTagMinuten === "function" && von !== undefined && bis !== undefined && echterTag(von) && echterTag(bis) && von <= bis) {
       const zielPersonen = pidGesucht !== undefined
         ? [pidGesucht]
-        : (index ? [...index.nachPerson.keys()] : [...new Set([...monateMitEintrag].map((x) => x.slice(0, x.lastIndexOf("|"))))]);
+        : (gIndex ? [...gIndex.nachPerson.keys()] : [...new Set([...monateMitEintrag].map((x) => x.slice(0, x.lastIndexOf("|"))))]);
       let ymCur = von.slice(0, 7);
       const ymBis = bis.slice(0, 7);
       while (ymCur <= ymBis) {
@@ -635,7 +646,9 @@ export function bereitschaftWochenBefunde(m, { module, personId, von, bis, regul
 /** Zusammengeführte Inanspruchnahmen eines Dienstes als Bereiche [von, bis) in Minuten ab Fensterbeginn, auf das Fenster beschnitten. */
 function inanspruchnahmeBereiche(e) {
   const dauer = fensterMinuten(e.beginn, e.ende);
+  if (dauer <= 0) return [];
   const l = (Array.isArray(e.inanspruchnahmen) ? e.inanspruchnahmen : [])
+    .filter((i) => istObjekt(i) && typeof i.von === "string" && typeof i.bis === "string" && ZEIT.test(i.von) && ZEIT.test(i.bis))
     .map((i) => { const v = relativ(e.beginn, i.von); return [v, Math.min(dauer, v + inanspruchnahmeLaenge(i))]; })
     .filter(([v, b]) => b > v).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const aus = [];
@@ -652,10 +665,12 @@ export const KONTO_MODI = Object.freeze(["aus", "arbeitszeit", "faktor"]);
  *   faktor       Inanspruchnahmen voll (1), die übrige Zeit des Fensters mit dem Faktor der Stufe; ohne Faktor („ungeklärt“) Gewicht 0.
  */
 function bereitschaftAbschnitte(e, stufe, modus) {
-  const b0 = minuten(e.beginn), dauer = fensterMinuten(e.beginn, e.ende);
+  const dauer = fensterMinuten(e.beginn, e.ende);
+  if (dauer <= 0) return [];
+  const b0 = minuten(e.beginn);
   const inan = inanspruchnahmeBereiche(e);
   if (modus === "arbeitszeit") return stufe.art === "rufbereitschaft" ? inan.map(([v, b]) => [b0 + v, b0 + b, 1]) : [[b0, b0 + dauer, 1]];
-  const faktor = typeof stufe.faktor === "number" ? stufe.faktor : 0;
+  const faktor = gueltigerFaktor(stufe.faktor) ?? 0;
   const aus = inan.map(([v, b]) => [b0 + v, b0 + b, 1]);
   let pos = 0;
   for (const [v, b] of [...inan, [dauer, dauer]]) { if (v > pos && faktor > 0) aus.push([b0 + pos, b0 + v, faktor]); pos = Math.max(pos, b); }
@@ -668,13 +683,14 @@ function bereitschaftAbschnitte(e, stufe, modus) {
  * @returns {Map<string, number>} Tag → Minuten (ganze Minuten, je Tag gerundet)
  */
 export function bereitschaftTagesMinuten(tag, e, stufe, modus) {
-  const basis = echterTag(tag) ? between("2000-01-01", tag) * TAG_MIN : null;
+  if (!echterTag(tag) || !istObjekt(e) || !istObjekt(stufe) || fensterMinuten(e.beginn, e.ende) <= 0) return new Map();
+  const basis = between("2000-01-01", tag) * TAG_MIN;
   const roh = new Map();
   for (const [a, b, w] of bereitschaftAbschnitte(e, stufe, modus)) {
     for (let k = Math.floor(a / TAG_MIN); k * TAG_MIN < b; k++) {
       const segStart = Math.max(a, k * TAG_MIN);
       const segEnd = Math.min(b, (k + 1) * TAG_MIN);
-      const ueber = (segEnd - segStart) + (basis !== null ? uhrversatz(basis + segStart, basis + segEnd) : 0);
+      const ueber = (segEnd - segStart) + uhrversatz(basis + segStart, basis + segEnd);
       if (ueber > 0) { const t = addTage(tag, k); roh.set(t, (roh.get(t) || 0) + ueber * w); }
     }
   }
@@ -691,8 +707,9 @@ export function bereitschaftTagesMinuten(tag, e, stufe, modus) {
  */
 export function bereitschaftMonatsMinuten(m, personId, ym, { module, index } = {}) {
   const leer = { minuten: 0, ungeklaert: 0, dienste: 0 };
-  if (!m || !modulMetaFuer(m, module, index).aktiv || !istObjekt(m.bereitschaft)) return leer;
-  const sMap = index ? index.stufenMap : stufenMapBauen(m.bereitschaftStufen);
+  const gIndex = gueltigerIndex(index, m);
+  if (!m || !modulMetaFuer(m, module, gIndex).aktiv || !istObjekt(m.bereitschaft) || typeof ym !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(ym) || !echterTag(`${ym}-01`)) return leer;
+  const sMap = gIndex ? gIndex.stufenMap : stufenMapBauen(m.bereitschaftStufen);
   const aus = { ...leer };
   const pidGesucht = String(personId);
   const vorMonat = addTage(`${ym}-01`, -1);
@@ -705,8 +722,8 @@ export function bereitschaftMonatsMinuten(m, personId, ym, { module, index } = {
     for (const [t, min] of bereitschaftTagesMinuten(tag, e, stufe, "arbeitszeit")) if (t.slice(0, 7) === ym) { aus.minuten += min; da = true; }
     if (da) aus.dienste++;
   };
-  if (index) {
-    const eintraege = index.nachPerson.get(pidGesucht);
+  if (gIndex) {
+    const eintraege = gIndex.nachPerson.get(pidGesucht);
     if (eintraege) for (const { tag, eintrag } of eintraege) verarbeite(tag, eintrag);
   } else {
     for (const [k, e] of Object.entries(m.bereitschaft)) {
@@ -738,14 +755,15 @@ export function bereitschaftKontoModus(m, { module, index } = {}) {
  * @returns {{ modus: string, tage: Record<string, number>, ungeklaert: number, ohneGrundlage: number }}
  */
 export function bereitschaftKontoTage(m, personId, von, bis, { module, modus, index } = {}) {
-  const md = modus !== undefined ? (KONTO_MODI.includes(modus) ? modus : "aus") : bereitschaftKontoModus(m, { module, index });
+  const gIndex = gueltigerIndex(index, m);
+  const md = modus !== undefined ? (KONTO_MODI.includes(modus) ? modus : "aus") : bereitschaftKontoModus(m, { module, index: gIndex });
   const pruefeGrundlage = modus === undefined;
   const aus = { modus: md, tage: /** @type {Record<string, number>} */ ({}), ungeklaert: 0, ohneGrundlage: 0 };
-  if (!m || md === "aus" || !istObjekt(m.bereitschaft)) return aus;
+  if (!m || md === "aus" || !istObjekt(m.bereitschaft) || !echterTag(von) || !echterTag(bis) || von > bis) return aus;
   const pidGesucht = String(personId);
-  const sMap = index ? index.stufenMap : stufenMapBauen(m.bereitschaftStufen);
+  const sMap = gIndex ? gIndex.stufenMap : stufenMapBauen(m.bereitschaftStufen);
   const ab = addTage(von, -1);
-  const grundlageCache = pruefeGrundlage ? (index && index.mandant === m && index.metaByModule ? modulMetaFuer(m, module, index).grenzeCache : new Map()) : null;
+  const grundlageCache = pruefeGrundlage ? (gIndex && gIndex.mandant === m && gIndex.metaByModule ? modulMetaFuer(m, module, gIndex).grenzeCache : new Map()) : null;
   const grundlageWirksam = (t) => {
     if (!grundlageCache) return true;
     const ck = `kontoModus|${t}`;
@@ -766,19 +784,19 @@ export function bereitschaftKontoTage(m, personId, von, bis, { module, modus, in
         aus.ohneGrundlage++;
         continue;
       }
-      if (md === "faktor" && typeof stufe.faktor !== "number" && !faktorUngeklaertGezaehlt) {
+      if (md === "faktor" && gueltigerFaktor(stufe.faktor) === null && !faktorUngeklaertGezaehlt) {
         aus.ungeklaert++;
         faktorUngeklaertGezaehlt = true;
       }
       aus.tage[t] = (aus.tage[t] || 0) + min;
     }
-    if (md === "faktor" && typeof stufe.faktor !== "number" && !faktorUngeklaertGezaehlt && tag >= von) {
+    if (md === "faktor" && gueltigerFaktor(stufe.faktor) === null && !faktorUngeklaertGezaehlt && tag >= von) {
       if (grundlageWirksam(tag)) aus.ungeklaert++;
       else aus.ohneGrundlage++;
     }
   };
-  if (index) {
-    const eintraege = index.nachPerson.get(pidGesucht);
+  if (gIndex) {
+    const eintraege = gIndex.nachPerson.get(pidGesucht);
     if (eintraege) for (const { tag, eintrag } of eintraege) verarbeite(tag, eintrag);
   } else {
     for (const [k, e] of Object.entries(m.bereitschaft)) {
@@ -798,16 +816,18 @@ export function bereitschaftKontoTage(m, personId, von, bis, { module, modus, in
  *   dienstStart: Beginn („HH:MM“) des regulären Dienstes der Person am Tag, sonst null.
  * @returns {{ tag: string, text: string }[]} tag: Tag des Dienstbeginns
  */
-export function bereitschaftRuheBefunde(m, { module, personId, von, bis, dienstStart, index }) {
+export function bereitschaftRuheBefunde(m, { module, personId, von, bis, dienstStart, index } = /** @type {any} */ ({})) {
   if (!m || !modulAktiv(m, "bereitschaftsdienst", module) || !istObjekt(m.bereitschaft)) return [];
+  if (!echterTag(von) || !echterTag(bis) || von > bis || typeof dienstStart !== "function") return [];
   const ruhe = Number(modulParameter(m, "bereitschaftsdienst", module).ruhezeitNachEinsatzStunden);
-  if (!(ruhe > 0)) return [];
+  if (!Number.isFinite(ruhe) || !(ruhe > 0)) return [];
+  const gIndex = gueltigerIndex(index, m);
   const aus = [];
   const gemeldet = new Set();
   const pidGesucht = String(personId);
   const ab = addTage(von, -2);
   const verarbeite = (tag, e) => {
-    if (tag < ab || tag > bis || !istObjekt(e) || !echterTag(tag)) return;
+    if (tag < ab || tag > bis || !istObjekt(e) || !echterTag(tag) || typeof e.beginn !== "string" || !ZEIT.test(e.beginn)) return;
     const bereiche = inanspruchnahmeBereiche(e);
     if (!bereiche.length) return;
     const basis = between("2000-01-01", tag) * TAG_MIN;
@@ -828,8 +848,8 @@ export function bereitschaftRuheBefunde(m, { module, personId, von, bis, dienstS
       }
     }
   };
-  if (index) {
-    const eintraege = index.nachPerson.get(pidGesucht);
+  if (gIndex) {
+    const eintraege = gIndex.nachPerson.get(pidGesucht);
     if (eintraege) for (const { tag, eintrag } of eintraege) verarbeite(tag, eintrag);
   } else {
     for (const [k, e] of Object.entries(m.bereitschaft)) {
@@ -877,11 +897,12 @@ const OHNE_PRUEFTAG = "Bereitschaft: ohne Prüftag lässt sich die Änderung nic
  */
 export function gebundeneStufen(altM, heute) {
   const aus = new Set();
+  const pruefTagOk = echterTag(heute);
   const alt = istObjekt(altM && altM.bereitschaft) ? altM.bereitschaft : {};
   for (const [k, e] of Object.entries(alt)) {
     const tag = tagDes(k);
     if (!istObjekt(e) || !echterTag(tag)) continue;
-    if (tag <= heute || monatAbgeschlossen(altM, tag)) aus.add(String(e.stufe));   // der heutige Dienst läuft schon
+    if ((pruefTagOk && tag <= heute) || monatAbgeschlossen(altM, tag)) aus.add(String(e.stufe));   // der heutige Dienst läuft schon
   }
   return aus;
 }
@@ -909,8 +930,8 @@ export function bereitschaftZusammen(neuM, altM, { heute } = {}) {
     const geaendert = vorher.filter((s0) => {
       const s1 = nachher.find((x) => istObjekt(x) && x.id === s0.id);
       if (!s1) return false;                          // entfernt: die Einträge prüfen ihre Stufe selbst (Stufe unbekannt)
-      const f0 = typeof s0.faktor === "number" ? s0.faktor : null;
-      const f1 = typeof s1.faktor === "number" ? s1.faktor : null;
+      const f0 = gueltigerFaktor(s0.faktor);
+      const f1 = gueltigerFaktor(s1.faktor);
       return s1.art !== s0.art || f1 !== f0;              // auch ein leerer Faktor einer gebundenen Stufe bleibt leer
     });
     if (geaendert.length) {

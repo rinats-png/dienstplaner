@@ -27,6 +27,8 @@ import {
   PREISVERSION_BE02,
   aktivePreisversionId,
   datumGueltig,
+  istPrioritySupportId,
+  normalisiereTarifSchluessel,
   overrideImZeitraum,
   preisCacheAktualisieren,
   preisCacheInvalidieren,
@@ -268,9 +270,20 @@ const KUNDEN_OVERRIDE_SET = new Set(KUNDEN_OVERRIDE_FELDER);
 const PROTOTYP_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
 const VERBOTENE_SICHERHEITS_FELDER = new Set([
   "rolle", "rollen", "matrix", "sperreGesetz", "arbzg", "ruhezeit",
-  "SELBSTBUCHUNG_FREIGEGEBEN", "buchungAktiv", "mandantId", "raum",
+  "SELBSTBUCHUNG_FREIGEGEBEN", "buchungAktiv", "buchung_aktiv", "prioritySupportAktiv",
+  "support:priority", "support.priority", "priority_support", "priority-support", "prioritySupport",
+  "mandantId", "raum",
   "zweifaktor", "overrideDarfSicherheitUmgehen",
-]);
+].map(normalisiereTarifSchluessel));
+const istVerbotenesSicherheitsFeld = (k) => typeof k === "string"
+  && (PROTOTYP_SCHLUESSEL.has(k)
+    || VERBOTENE_SICHERHEITS_FELDER.has(normalisiereTarifSchluessel(k))
+    || istPrioritySupportId(k));
+const hatOffenesBuchungsGate = (obj) => istObjekt(obj) && (
+  (obj.buchungAktiv !== undefined && obj.buchungAktiv !== false)
+  || (obj.buchung_aktiv !== undefined && obj.buchung_aktiv !== false)
+  || (obj.SELBSTBUCHUNG_FREIGEGEBEN !== undefined && obj.SELBSTBUCHUNG_FREIGEGEBEN !== false)
+);
 export const VERBOTENE_SNAPSHOT_SCHLUESSEL = new Set([
   "apiBudget", "apiBudgetErhoehung", "staffeln", "individualStaffeln",
   "bisMitarbeiter", "interneKalkulation", "gilt", "hoechstKunden",
@@ -369,7 +382,7 @@ export function preisverwaltungHistoriePruefen(historie) {
   let erwartetVorher = "0".repeat(64);
   for (let i = 0; i < historie.length; i++) {
     const eintrag = historie[i];
-    if (!istObjekt(eintrag) || typeof eintrag.hash !== "string" || eintrag.vorher !== erwartetVorher) {
+    if (!istObjekt(eintrag) || eintrag.nr !== i + 1 || typeof eintrag.hash !== "string" || eintrag.vorher !== erwartetVorher) {
       return { ok: false, fehlerIndex: i };
     }
     const { hash, ...ohneHash } = eintrag;
@@ -419,7 +432,7 @@ export function kundenOverrideValidieren(override) {
   if (hatVerbotenenSchluessel(override)) return { ok: false, grund: "Unzulässiger Objektschlüssel." };
   const sauber = {};
   for (const [k, v] of Object.entries(override)) {
-    if (VERBOTENE_SICHERHEITS_FELDER.has(k)) {
+    if (istVerbotenesSicherheitsFeld(k)) {
       return { ok: false, grund: `Sicherheitsfeld darf nicht über ein Override verändert werden: ${k}.` };
     }
     if (!KUNDEN_OVERRIDE_SET.has(k)) {
@@ -477,7 +490,7 @@ export function kundenOverrideValidieren(override) {
     if (["tarifName", "vertragsbezeichnung", "supportPaket", "abrechnungsintervall",
       "vertragslaufzeit", "kuendigungsfrist", "intelligenceUmfang"].includes(k) && v !== null) {
       if (!sauberText(v, 160)) return { ok: false, grund: `${k} ist ungültig (max. 160 Zeichen, keine Steuerzeichen oder < >).` };
-      if (k === "supportPaket" && v === "priority") {
+      if (k === "supportPaket" && istPrioritySupportId(v)) {
         return { ok: false, grund: "Priority-Support ist derzeit nicht freigegeben (Gate geschlossen)." };
       }
     }
@@ -514,7 +527,7 @@ export function kundenOverrideValidieren(override) {
         return { ok: false, grund: "funktionsumfang ungültig (Objekt, max. 50 Einträge)." };
       }
       for (const [fk, fv] of Object.entries(v)) {
-        if (VERBOTENE_SICHERHEITS_FELDER.has(fk) || !sauberText(fk, 64) || !fk.trim() || typeof fv !== "boolean") {
+        if (istVerbotenesSicherheitsFeld(fk) || !sauberText(fk, 64) || !fk.trim() || typeof fv !== "boolean") {
           return { ok: false, grund: "funktionsumfang enthält unzulässigen Eintrag." };
         }
       }
@@ -554,6 +567,10 @@ export async function preisversionEntwurfErstellen(store, {
   }
   if (!istObjekt(daten) || hatVerbotenenSchluessel(daten)) {
     return { ok: false, status: 422, code: "DATEN_UNGUELTIG", fehler: "Ungültige Preisdaten." };
+  }
+  if (hatOffenesBuchungsGate(daten)
+    || (Array.isArray(daten.support) && daten.support.some((sp) => hatOffenesBuchungsGate(sp) || (sp && istPrioritySupportId(sp.id) && sp.aktiv !== undefined && sp.aktiv !== false)))) {
+    return { ok: false, status: 422, code: "DATEN_UNGUELTIG", fehler: "buchungAktiv/buchung_aktiv und Priority-Support müssen false bleiben (Gate geschlossen)." };
   }
 
   const versionen = (await store.get(PREISVERWALTUNG_VERSIONEN_KEY, { type: "json" })) || {};
@@ -596,9 +613,15 @@ function preisdatenStrukturPruefen(daten) {
       return `Ungültiger Paketpreis für ${pid}.`;
     }
   }
+  if (hatOffenesBuchungsGate(daten)) {
+    return "buchungAktiv/buchung_aktiv muss false bleiben (Gate geschlossen).";
+  }
   if (Array.isArray(daten.support)) {
     for (const sp of daten.support) {
-      if (sp && sp.id === "priority" && sp.aktiv !== false) {
+      if (hatOffenesBuchungsGate(sp)) {
+        return "buchungAktiv/buchung_aktiv muss false bleiben (Gate geschlossen).";
+      }
+      if (sp && istPrioritySupportId(sp.id) && sp.aktiv !== false) {
         return "Priority-Support darf nicht aktiviert werden (Gate geschlossen).";
       }
     }
@@ -963,6 +986,9 @@ function snapshotLeckPruefen(obj) {
  */
 export function oeffentlichenSnapshotErstellen(versionDaten) {
   const v = versionDaten && istObjekt(versionDaten) ? versionDaten : PREISVERSIONEN[PREISVERSION_2027];
+  if (hatOffenesBuchungsGate(v)) {
+    throw new Error("Snapshot abgelehnt: buchungAktiv/buchung_aktiv muss false bleiben (Gate geschlossen).");
+  }
   const standardTarife = (Array.isArray(v.tarife) ? v.tarife : [])
     .filter((t) => t && t.id !== "individual")
     .map((t) => ({
@@ -1043,7 +1069,10 @@ export function oeffentlichenSnapshotErstellen(versionDaten) {
       : {},
     support: Array.isArray(v.support)
       ? v.support.map((s) => {
-          if (s && s.id === "priority" && s.aktiv === true) {
+          if (hatOffenesBuchungsGate(s)) {
+            throw new Error("Snapshot abgelehnt: buchungAktiv/buchung_aktiv muss false bleiben (Gate geschlossen).");
+          }
+          if (s && istPrioritySupportId(s.id) && s.aktiv !== undefined && s.aktiv !== false) {
             throw new Error("Snapshot abgelehnt: Priority-Support-Gate ist geschlossen.");
           }
           return {
@@ -1051,7 +1080,7 @@ export function oeffentlichenSnapshotErstellen(versionDaten) {
             name: s.name,
             preis: s.preis,
             reaktionsziel: s.reaktionsziel,
-            aktiv: s.id === "priority" ? false : s.aktiv === true,
+            aktiv: istPrioritySupportId(s.id) ? false : s.aktiv === true,
           };
         })
       : [],
@@ -1387,7 +1416,10 @@ export async function preisversionAktivierungLauf(store, optionen = {}) {
 }
 
 function snapshotProjizieren(snap) {
-  if (!istObjekt(snap) || snap.buchungAktiv === true) return null;
+  if (!istObjekt(snap) || hatOffenesBuchungsGate(snap)) return null;
+  if (Array.isArray(snap.support) && snap.support.some((s) => hatOffenesBuchungsGate(s) || (s && istPrioritySupportId(s.id) && s.aktiv !== undefined && s.aktiv !== false))) {
+    return null;
+  }
   if (!Array.isArray(snap.tarife) || snap.tarife.length === 0) return null;
   if (snap.tarife.some((t) => !t || typeof t.grund !== "number" || !Number.isFinite(t.grund) || t.grund <= 0)) return null;
   try {

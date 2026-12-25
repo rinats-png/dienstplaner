@@ -24,9 +24,15 @@
    ========================================================================== */
 import { betriebstag, wanduhr } from "./betriebszeit.mjs";
 
-const MONAT_FORM = /^\d{4}-\d{2}$/;
-const TAG_FORM = /^\d{4}-\d{2}-\d{2}$/;
+const MONAT_FORM = /^\d{4}-(0[1-9]|1[0-2])$/;
+const TAG_FORM = /^(\d{4})-(0[1-9]|1[0-2])-(\d{2})$/;
 const istObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const gueltigerKalendertag = (s) => {
+  const m = typeof s === "string" ? TAG_FORM.exec(s) : null;
+  if (!m) return false;
+  const j = Number(m[1]), mo = Number(m[2]), t = Number(m[3]);
+  return t >= 1 && t <= new Date(Date.UTC(j, mo, 0)).getUTCDate();
+};
 
 /** Heute (JJJJ-MM-TT) in Berlin — zentrale Zeitbasis betriebszeit.mjs (WP-ZEIT). */
 export function laufenderTag(jetzt = new Date()) {
@@ -113,16 +119,18 @@ export function istEntwurfstag(m, tag, heute = laufenderTag()) {
  */
 export function entwurfstagPruefer(m, heute = laufenderTag()) {
   const aktiv = planFreigabeAktiv(m);
+  const heuteGueltig = gueltigerKalendertag(heute);
   /** @type {Set<string> | null} */
   let monate = null;
   const freigegeben = () => { if (!monate) monate = freigegebeneMonate(m); return monate; };
   return {
     istEntwurf(tag) {
       if (!aktiv) return false;
-      if (typeof tag !== "string" || !TAG_FORM.test(tag)) return true;
+      if (!heuteGueltig) return true;
+      if (typeof tag !== "string" || !gueltigerKalendertag(tag)) return true;
       if (tag <= heute) return false;
       return !freigegeben().has(tag.slice(0, 7));
     },
-    kennung: () => JSON.stringify([aktiv, aktiv ? [...freigegeben()].sort() : [], heute]),
+    kennung: () => JSON.stringify([aktiv, aktiv ? [...freigegeben()].sort() : [], heuteGueltig ? heute : null]),
   };
 }

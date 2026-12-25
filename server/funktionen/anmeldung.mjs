@@ -1,6 +1,6 @@
 import { getStore } from "../lib/ablage.mjs";
 import {
-  bremse, notbremse, entlasten, notentlasten, kennung, herkunftStreng,
+  bremse, notbremse, entlasten, notentlasten, vermerkeZuruecknehmen, kennung, herkunftStreng,
   zuVielAntwort, protokoll, GRENZEN,
 } from "../lib/schutz.mjs";
 import { accountSchluessel, accountLesenPerId } from "../lib/accounts.mjs";
@@ -307,7 +307,7 @@ async function anmeldung(req, k) {
 
      Gebremst wird VOR dem Aufruf der Anmeldung, nicht danach: Jeder Versuch
      kostet einen scrypt-Durchlauf, und der ist der eigentliche Aufwand. */
-  const norm = mailNormieren(email);
+  const norm = typeof email === "string" ? mailNormieren(email) : "";
   const ziel = mailBrauchbar(norm) ? accountSchluessel(norm) : null;
   const b = await bremse("anmelden-konto", k, ziel);
   if (!b.frei) {
@@ -735,15 +735,27 @@ async function testbetriebAnlegen(req, k) {
   if (!oeffentlicheRegistrierungOffen())
     return antwort({ ok: false, fehler: "nicht-verfuegbar",
       hinweis: "Das Anlegen eines Testbetriebs ist derzeit nicht verfügbar." }, 404);
+  const merkmal = merkmalAusKeks(req);
   const b = await bremse("starten", k);
   if (!b.frei) {
+    if (!merkmal && Array.isArray(b.vermerke)) await vermerkeZuruecknehmen({ zurueck: b.vermerke });
     await protokoll("starten", k, "gebremst", b.grund);
     return zuVielAntwort(b.wartet);
   }
-  const merkmal = merkmalAusKeks(req);
-  if (!merkmal) return antwort(SITZUNG_ABSAGE, 401);
+  if (b.fehler) {
+    await vermerkeZuruecknehmen(b);
+    await protokoll("starten", k, "fehler", "Bremse nicht prüfbar");
+    return antwort(NICHT_MOEGLICH, 503);
+  }
+  if (!merkmal) {
+    await vermerkeZuruecknehmen(b);
+    return antwort(SITZUNG_ABSAGE, 401);
+  }
   const p = await sitzungPruefen(store(), merkmal);
-  if (!p.ok) return antwort(SITZUNG_ABSAGE, 401, { "set-cookie": keksWeg() });
+  if (!p.ok) {
+    await vermerkeZuruecknehmen(b);
+    return antwort(SITZUNG_ABSAGE, 401, { "set-cookie": keksWeg() });
+  }
   /* Unter CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT=1 mit Ersteinrichtungscode (OPT-1): einmal im Klartext in der Antwort, an
      dieses Konto gebunden, 72 Stunden, taugt allein zum Einrichten des zweiten Faktors AM KONTO (zusammen mit Adresse
      und Passwort, kontoFaktorAktion). Ohne ihn wäre der Betrieb unter Pflicht für seine Leitung unerreichbar. Er wird

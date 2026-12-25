@@ -50,13 +50,18 @@ const rumpfOk = (r) => !!r && typeof r === "object" && !Array.isArray(r) && Obje
 
 function creditsGesperrt(mandant) {
   const b = mandant && mandant.intelligenceBuchung;
-  if (!b || typeof b !== "object") return false;
+  if (b === undefined || b === null) return false;
+  if (typeof b !== "object" || Array.isArray(b)) return true;
+  if (b.zusatzpakete !== undefined && !Number.isInteger(b.zusatzpakete)) return true;
+  if (b.verbrauchCredits !== undefined && (typeof b.verbrauchCredits !== "number" || !Number.isFinite(b.verbrauchCredits) || b.verbrauchCredits < 0)) {
+    return true;
+  }
   const stand = geminiKundenCreditStand({
     tarifId: b.tarif,
-    zusatzpakete: Number.isInteger(b.zusatzpakete) ? b.zusatzpakete : 0,
-    verbrauchCredits: Number.isFinite(b.verbrauchCredits) ? b.verbrauchCredits : 0,
+    zusatzpakete: b.zusatzpakete === undefined ? 0 : b.zusatzpakete,
+    verbrauchCredits: b.verbrauchCredits === undefined ? 0 : b.verbrauchCredits,
   });
-  return !!stand && stand.gesperrt === true;
+  return !stand || stand.gesperrt === true;
 }
 
 function waehleDispatcher(optionen, mandant) {
@@ -140,12 +145,21 @@ export async function altplanBehandeln(req, optionen = {}) {
     if (t.status !== "ok") return mitTarifHinweis(antwort({ status: "nicht_erkannt", grund: t.grund, maskierung }), tarifAP.erg);
     if (!t.zeilen.length) return mitTarifHinweis(antwort({ status: "nicht_erkannt", grund: "leer", uebersprungen: t.uebersprungen.slice(0, ALTPLAN_GRENZEN.bericht), maskierung }), tarifAP.erg);
 
-    const einstellungen = mandant.einstellungen;
+    /* Nach Bremse, req.json(), Maskierung und Parsing Raumtor, Bestand, Rolle und Notschalter erneut prüfen (fail-closed). */
+    const vorTor = await sitzungsRaumTor(store(), s);
+    if (vorTor) return vorTor;
+    const vorGelesen = await bestandLesen(store(), s.bestand);
+    const vorBestand = vorGelesen && vorGelesen.bestand;
+    const vorRolle = wirksameRolle(s, vorBestand);
+    if (vorRolle !== "leitung") return antwort({ fehler: "Keine Berechtigung." }, 403);
+    const vorMandant = eigenerMandant(vorBestand, s);
+    if (!vorMandant || kiNotschalterGreift(s.bestand, vorMandant.id)) return antwort({ fehler: "Gibt es nicht." }, 404);
+    const einstellungen = vorMandant.einstellungen;
     const f7aOptIn = kiBetriebsEntscheidung(einstellungen, "F7A") === "OK";
-    const dispatcher = f7aOptIn ? waehleDispatcher(optionen, mandant) : null;
+    const dispatcher = f7aOptIn ? waehleDispatcher(optionen, vorMandant) : null;
     const vorschau = await altplanVorschau({
-      sitzung: { ...s, rolle: rolleWirksam, person: String(s.person) }, anfrage: { zeilen: t.zeilen }, heute: laufenderTag(),
-      ladeBestand: async () => bestand,
+      sitzung: { ...s, rolle: vorRolle, person: String(s.person) }, anfrage: { zeilen: t.zeilen }, heute: laufenderTag(),
+      ladeBestand: async () => vorBestand,
       /* Die Freigabe des deterministischen Weges ist der Schalter oben; Gemini läuft nur bei Betriebs-Opt-in und offenem BE-02-Gate. */
       schalter: { prozess: () => "an", laufzeit: () => "an" }, funktionenFreigegeben: ["F7A"],
       dispatcher,

@@ -906,11 +906,16 @@ server.listen(PORT, LAUSCHADRESSE, () => {
    die letzte Erneuerung, passt danach nicht mehr: Es beginnt eine neue Epoche, und alle früheren Schlüssel werden sofort
    widerrufen. Nur wenn es schon eine Epoche oder Bindung gibt. Ein Fehler betrifft allein die Sicherungsschlüssel
    (sie gelten dann nicht), nie den übrigen Betrieb. */
+let beendet = false;
 let bindungFehlerGemeldet = false;
-const bindungTakt = () => bindungErneuern({ nurWennVorhanden: true }).then(() => { bindungFehlerGemeldet = false; }, (e) => {
-  if (!bindungFehlerGemeldet) console.error("Sicherungsschlüssel: Schlüsselepoche nicht prüfbar, Schlüssel gelten nicht:", e && e.message ? e.message : e);
-  bindungFehlerGemeldet = true;
-});
+let BINDUNG_INTERVALL_TIMER = null;
+const bindungTakt = () => {
+  if (beendet) return;
+  return bindungErneuern({ nurWennVorhanden: true }).then(() => { bindungFehlerGemeldet = false; }, (e) => {
+    if (!bindungFehlerGemeldet) console.error("Sicherungsschlüssel: Schlüsselepoche nicht prüfbar, Schlüssel gelten nicht:", e && e.message ? e.message : e);
+    bindungFehlerGemeldet = true;
+  });
+};
 /* Befund 2026-12-03: Ohne nutzbares Zustandsverzeichnis gilt auch kein Zugang (Widerrufbücher fail-closed) und kein
    Bestätigungslink — /gesund meldet dann 503 (Prüfung „zustand“), die Registrierung nimmt nichts an. */
 zustandsVerzeichnisPruefen().then((z) => {
@@ -921,7 +926,8 @@ zustandPruefen().then((z) => {
   else console.log(`Sicherungsschlüssel: Zustandsverzeichnis nutzbar${z.text ? ` (${z.text})` : ""}`);
 }, () => {});
 bindungTakt();
-setInterval(bindungTakt, 60_000).unref();
+BINDUNG_INTERVALL_TIMER = setInterval(bindungTakt, 60_000);
+BINDUNG_INTERVALL_TIMER.unref();
 
 /* O1 (W6-Review, server/lib/verlustbuch.mjs): Nach einer Wiederherstellung kann ein eingelöster Verlustfall in der
    Ablage fehlen — und der damals ersetzte zweite Faktor wieder gelten. Beim Start prüfen und MELDEN; nichts wird
@@ -938,7 +944,9 @@ verlustbuchPruefen(getStore({ name: "centric", consistency: "strong" })).then((p
 
 /* Regelmäßige Zustandsprüfung mit Alarm (WP-05). Vorgabe: prüfen und im Log
    vermerken; ein Alarmkanal erst mit CENTRIC_ALARM_WEBHOOK. */
-if ((process.env.CENTRIC_UEBERWACHUNG || "an").trim().toLowerCase() !== "aus") ueberwachungStarten();
+const ueberwachungStoppen = (process.env.CENTRIC_UEBERWACHUNG || "an").trim().toLowerCase() !== "aus"
+  ? ueberwachungStarten()
+  : () => {};
 
 /* ---------------------------------------------------------------------------
    Täglicher Löschlauf für abgelaufene Testbetriebe
@@ -953,106 +961,126 @@ if ((process.env.CENTRIC_UEBERWACHUNG || "an").trim().toLowerCase() !== "aus") u
    --------------------------------------------------------------------------- */
 const AUFRAEUMEN_START_MS = 60_000;
 const AUFRAEUMEN_TAKT_MS = 24 * 60 * 60 * 1000;
+let AUFRAEUMEN_START_TIMER = null;
+let AUFRAEUMEN_INTERVALL_TIMER = null;
+let aufraeumenLaeuft = false;
 if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
   const lauf = async () => {
+    if (aufraeumenLaeuft || beendet) return;
+    aufraeumenLaeuft = true;
     try {
-      const v = await testbetriebeAufraeumen(
-        getStore({ name: "centric", consistency: "strong" }),
-        getStore({ name: "centric-sitzungen", consistency: "strong" }));
-      if (v.uebersprungen) console.log("Löschlauf: übersprungen, ein anderer läuft noch");
-      else console.log(`Löschlauf: ${v.geprueft} Testräume geprüft, ${v.geloescht.length} gelöscht, `
-        + `${v.fehler.length} Fehler`);
-    } catch (e) {
-      console.error("Löschlauf fehlgeschlagen:", e && e.message ? e.message : e);
-    }
-    /* Datenschutzlauf (WP-26, server/lib/datenschutzlauf.mjs): Aufbewahrungs-
-       fristen jedes Betriebs, In-App-Sicherungen nach festem Plan, Spur nach
-       30 Tagen — auf dem Server, nicht erst, wenn jemand in der Oberfläche
-       den Löschlauf anstößt. */
-    try {
-      /* Schalter CENTRIC_DATENSCHUTZLAUF: aus | vorschau (Vorgabe) | an. In
-         der Vorschau wird nur berichtet — gelöscht wird erst nach bewusster
-         Aktivierung (.env.example). */
-      const modus = modusAusUmgebung();
-      const d = await datenschutzLauf(getStore({ name: "centric", consistency: "strong" }), { modus });
-      if (d.uebersprungen) console.log(`Datenschutzlauf: ${modus === "aus" ? "abgeschaltet" : "übersprungen, ein anderer läuft noch"}`);
-      else console.log(`Datenschutzlauf (${modus}): ${d.raeume} Räume, ${d.geaendert.length} Betriebe bereinigt, `
-        + `${d.faellig.length} fällig (Vorschau), ${d.sicherungenGeloescht} Sicherungen entfernt, `
-        + `${d.sicherungenFaellig} Sicherungen fällig (Vorschau), ${d.sicherungenAelterHoechstalter} Sicherungen älter als 90 Tage `
-        + `(${d.sicherungenAelterHoechstalterBehalten} davon behalten), `
-        + `${d.feeddatenGeloescht} alte Kalender-Termine entfernt (${d.feeddatenFaellig} fällig), ${d.fehler.length} Fehler`);
-      /* W200 (A-8): der Nachweis nennt die Regel — welche heute vorläufig sind (Kennungen im Vermerk `regelnStand`). Eigene
-         Zeile: die Zeile davor endet auf „N Fehler“ (Migrationsprobe W-8, deploy/sicherung/ci/migrationsprobe-staging.mjs). */
-      if (!d.uebersprungen) console.log(`Datenschutzlauf: Regeln vorläufig: ${d.regelnVorlaeufig.join(", ") || "keine"}`);
-    } catch (e) {
-      console.error("Datenschutzlauf fehlgeschlagen:", e && e.message ? e.message : e);
-    }
-    /* RECHT-1 R-06: Spur und Herkunftskürzel im Vermerk der Nachfassliste nach 30 Tagen — täglich, unabhängig vom
-       Modus des Datenschutzlaufs. Gelöscht wird nur bei bestätigter Löschregel (AUFB-SPUR-01,
-       AUFB-SELBSTSTART-HERKUNFT-01, loeschregeln.mjs); sonst nur gezählt (lib/spurfrist.mjs). */
-    try {
-      const f = await spurFristLauf(getStore({ name: "centric", consistency: "strong" }));
-      console.log(`Spurfrist: Spur ${f.spur.loescht ? `${f.spur.geloescht} gelöscht` : `${f.spur.faellig} fällig (Regel vorläufig)`}, `
-        + `Herkunft ${f.herkunft.loescht ? `${f.herkunft.entfernt} entfernt` : `${f.herkunft.faellig} fällig (Regel vorläufig)`}`
-        + `${f.spur.fehler || f.herkunft.fehler ? `, Fehler: ${f.spur.fehler || f.herkunft.fehler}` : ""}`);
-    } catch (e) {
-      console.error("Spurfrist fehlgeschlagen:", e && e.message ? e.message : e);
-    }
-    /* B2 (18.12.2026): Anfragen des Kontaktformulars ohne Mailzustellung liegen höchstens 30 Tage in der Ablage des
-       Betreibers (lib/kontakt-eingang.mjs); der Lauf entfernt, was darüber liegt. Ohne Eintrag schreibt er nichts. */
-    try {
-      const k = await eingangFristLauf(getStore({ name: "centric", consistency: "strong" }));
-      if (k.entfernt || k.fehler) console.log(`Kontakt-Eingang: ${k.entfernt} entfernt${k.fehler ? `, Fehler: ${k.fehler}` : ""}`);
-    } catch (e) {
-      console.error("Kontakt-Eingang fehlgeschlagen:", e && e.message ? e.message : e);
-    }
-    /* B-3 (b): ab Tag 61 nach der Aktivierung je Betrieb ein Hinweis an die Leitung (nur App), kein Entzug
-       (lib/b3-uebergang.mjs). Ohne aktivierten Betrieb (Entwurfsmodell aus) schreibt der Lauf nichts. */
-    try {
-      const u = await uebergangLauf(getStore({ name: "centric", consistency: "strong" }));
-      if (u.gemeldet || u.fehler) console.log(`B-3 Übergang: ${u.gemeldet} Hinweise, ${u.fehler} Fehler`);
-    } catch (e) {
-      console.error("B-3 Übergang fehlgeschlagen:", e && e.message ? e.message : e);
-    }
-    /* Variante C, C4 (F22 1b): Altfehler in früheren Monaten an die Leitung des Betriebs melden (lib/altfehler-hinweis.mjs).
-       Ändert und sperrt nichts. Ohne CENTRIC_TEILPUT_INKREMENTELL liest und schreibt der Lauf nichts. */
-    try {
-      const a = await altfehlerLauf(getStore({ name: "centric", consistency: "strong" }));
-      /* Mit Schalter an immer eine Zeile (Kontrolle nach dem Einschalten); aus: `raeume` ist 0, keine Zeile. */
-      if (a.raeume || a.gemeldet || a.fehler) console.log(`Hinweislauf Altfehler: ${a.raeume} Räume geprüft, ${a.gemeldet} Betriebe gemeldet, ${a.fehler} Fehler`);
-    } catch (e) {
-      console.error("Hinweislauf Altfehler fehlgeschlagen:", e && e.message ? e.message : e);
-    }
-    /* W62: wartende Vergaben des Lohnfreigaberechts verfallen nach 30 Tagen ohne Betreiberfreigabe; Hinweis an Leitung und
-       Person nur in der App (lib/lohnfreigabe-verfall.mjs). Ohne CENTRIC_LOHN_FREIGABE_PERSON schreibt der Lauf nichts. */
-    try {
-      const v = await verfallLauf(getStore({ name: "centric", consistency: "strong" }));
-      if (v.verfallen || v.fehler) console.log(`Lohnfreigaberecht Verfall: ${v.verfallen} verfallen, ${v.fehler} Fehler`);
-    } catch (e) {
-      console.error("Lohnfreigaberecht Verfall fehlgeschlagen:", e && e.message ? e.message : e);
-    }
-    /* Zustellprotokoll, Kontingentplätze, verwaiste Push-Anmeldungen (WP-30).
-       Gleicher Schalter wie der Datenschutzlauf: aus | vorschau | an. Frist:
-       CENTRIC_ZUSTELLPROTOKOLL_TAGE (Vorgabe 30, höchstens 365). */
-    try {
-      const modus = modusAusUmgebung();
-      if (modus !== "aus") {
-        const t = Number(process.env.CENTRIC_ZUSTELLPROTOKOLL_TAGE);
-        const tage = Number.isInteger(t) && t >= 1 && t <= 365 ? t : 30;
-        const z = await zustellungAufraeumen(getStore({ name: "centric", consistency: "strong" }),
-          { tage, trocken: modus !== "an",
-            /* Betreiberschalter nach einem Konfigurationsfix (Absender, Domain):
-               alle Adresssperren aufheben (docs/MAIL-PUSH-EINRICHTUNG.md). */
-            sperrenAufheben: (process.env.CENTRIC_ZUSTELL_SPERREN_AUFHEBEN || "").trim().toLowerCase() === "ja" });
-        console.log(`Zustellaufräumen (${modus}): ${z.protokoll} Protokolleinträge, ${z.kontingent} Kontingentplätze, `
-          + `${z.waisen} verwaiste Anmeldungen, ${z.sperren} Adresssperren aufgehoben, ${z.fehler} Fehler`);
+      try {
+        const v = await testbetriebeAufraeumen(
+          getStore({ name: "centric", consistency: "strong" }),
+          getStore({ name: "centric-sitzungen", consistency: "strong" }),
+          { abbruch: () => beendet });
+        if (v.uebersprungen) console.log("Löschlauf: übersprungen, ein anderer läuft noch");
+        else console.log(`Löschlauf: ${v.geprueft} Testräume geprüft, ${v.geloescht.length} gelöscht, `
+          + `${v.fehler.length} Fehler`);
+      } catch (e) {
+        console.error("Löschlauf fehlgeschlagen:", e && e.message ? e.message : e);
       }
-    } catch (e) {
-      console.error("Zustellaufräumen fehlgeschlagen:", e && e.message ? e.message : e);
+      if (beendet) return;
+      /* Datenschutzlauf (WP-26, server/lib/datenschutzlauf.mjs): Aufbewahrungs-
+         fristen jedes Betriebs, In-App-Sicherungen nach festem Plan, Spur nach
+         30 Tagen — auf dem Server, nicht erst, wenn jemand in der Oberfläche
+         den Löschlauf anstößt. */
+      try {
+        /* Schalter CENTRIC_DATENSCHUTZLAUF: aus | vorschau (Vorgabe) | an. In
+           der Vorschau wird nur berichtet — gelöscht wird erst nach bewusster
+           Aktivierung (.env.example). */
+        const modus = modusAusUmgebung();
+        const d = await datenschutzLauf(getStore({ name: "centric", consistency: "strong" }), { modus });
+        if (d.uebersprungen) console.log(`Datenschutzlauf: ${modus === "aus" ? "abgeschaltet" : "übersprungen, ein anderer läuft noch"}`);
+        else console.log(`Datenschutzlauf (${modus}): ${d.raeume} Räume, ${d.geaendert.length} Betriebe bereinigt, `
+          + `${d.faellig.length} fällig (Vorschau), ${d.sicherungenGeloescht} Sicherungen entfernt, `
+          + `${d.sicherungenFaellig} Sicherungen fällig (Vorschau), ${d.sicherungenAelterHoechstalter} Sicherungen älter als 90 Tage `
+          + `(${d.sicherungenAelterHoechstalterBehalten} davon behalten), `
+          + `${d.feeddatenGeloescht} alte Kalender-Termine entfernt (${d.feeddatenFaellig} fällig), ${d.fehler.length} Fehler`);
+        /* W200 (A-8): der Nachweis nennt die Regel — welche heute vorläufig sind (Kennungen im Vermerk `regelnStand`). Eigene
+           Zeile: die Zeile davor endet auf „N Fehler“ (Migrationsprobe W-8, deploy/sicherung/ci/migrationsprobe-staging.mjs). */
+        if (!d.uebersprungen) console.log(`Datenschutzlauf: Regeln vorläufig: ${d.regelnVorlaeufig.join(", ") || "keine"}`);
+      } catch (e) {
+        console.error("Datenschutzlauf fehlgeschlagen:", e && e.message ? e.message : e);
+      }
+      if (beendet) return;
+      /* RECHT-1 R-06: Spur und Herkunftskürzel im Vermerk der Nachfassliste nach 30 Tagen — täglich, unabhängig vom
+         Modus des Datenschutzlaufs. Gelöscht wird nur bei bestätigter Löschregel (AUFB-SPUR-01,
+         AUFB-SELBSTSTART-HERKUNFT-01, loeschregeln.mjs); sonst nur gezählt (lib/spurfrist.mjs). */
+      try {
+        const f = await spurFristLauf(getStore({ name: "centric", consistency: "strong" }));
+        console.log(`Spurfrist: Spur ${f.spur.loescht ? `${f.spur.geloescht} gelöscht` : `${f.spur.faellig} fällig (Regel vorläufig)`}, `
+          + `Herkunft ${f.herkunft.loescht ? `${f.herkunft.entfernt} entfernt` : `${f.herkunft.faellig} fällig (Regel vorläufig)`}`
+          + `${f.spur.fehler || f.herkunft.fehler ? `, Fehler: ${f.spur.fehler || f.herkunft.fehler}` : ""}`);
+      } catch (e) {
+        console.error("Spurfrist fehlgeschlagen:", e && e.message ? e.message : e);
+      }
+      if (beendet) return;
+      /* B2 (18.12.2026): Anfragen des Kontaktformulars ohne Mailzustellung liegen höchstens 30 Tage in der Ablage des
+         Betreibers (lib/kontakt-eingang.mjs); der Lauf entfernt, was darüber liegt. Ohne Eintrag schreibt er nichts. */
+      try {
+        const k = await eingangFristLauf(getStore({ name: "centric", consistency: "strong" }));
+        if (k.entfernt || k.fehler) console.log(`Kontakt-Eingang: ${k.entfernt} entfernt${k.fehler ? `, Fehler: ${k.fehler}` : ""}`);
+      } catch (e) {
+        console.error("Kontakt-Eingang fehlgeschlagen:", e && e.message ? e.message : e);
+      }
+      if (beendet) return;
+      /* B-3 (b): ab Tag 61 nach der Aktivierung je Betrieb ein Hinweis an die Leitung (nur App), kein Entzug
+         (lib/b3-uebergang.mjs). Ohne aktivierten Betrieb (Entwurfsmodell aus) schreibt der Lauf nichts. */
+      try {
+        const u = await uebergangLauf(getStore({ name: "centric", consistency: "strong" }));
+        if (u.gemeldet || u.fehler) console.log(`B-3 Übergang: ${u.gemeldet} Hinweise, ${u.fehler} Fehler`);
+      } catch (e) {
+        console.error("B-3 Übergang fehlgeschlagen:", e && e.message ? e.message : e);
+      }
+      if (beendet) return;
+      /* Variante C, C4 (F22 1b): Altfehler in früheren Monaten an die Leitung des Betriebs melden (lib/altfehler-hinweis.mjs).
+         Ändert und sperrt nichts. Ohne CENTRIC_TEILPUT_INKREMENTELL liest und schreibt der Lauf nichts. */
+      try {
+        const a = await altfehlerLauf(getStore({ name: "centric", consistency: "strong" }));
+        /* Mit Schalter an immer eine Zeile (Kontrolle nach dem Einschalten); aus: `raeume` ist 0, keine Zeile. */
+        if (a.raeume || a.gemeldet || a.fehler) console.log(`Hinweislauf Altfehler: ${a.raeume} Räume geprüft, ${a.gemeldet} Betriebe gemeldet, ${a.fehler} Fehler`);
+      } catch (e) {
+        console.error("Hinweislauf Altfehler fehlgeschlagen:", e && e.message ? e.message : e);
+      }
+      if (beendet) return;
+      /* W62: wartende Vergaben des Lohnfreigaberechts verfallen nach 30 Tagen ohne Betreiberfreigabe; Hinweis an Leitung und
+         Person nur in der App (lib/lohnfreigabe-verfall.mjs). Ohne CENTRIC_LOHN_FREIGABE_PERSON schreibt der Lauf nichts. */
+      try {
+        const v = await verfallLauf(getStore({ name: "centric", consistency: "strong" }));
+        if (v.verfallen || v.fehler) console.log(`Lohnfreigaberecht Verfall: ${v.verfallen} verfallen, ${v.fehler} Fehler`);
+      } catch (e) {
+        console.error("Lohnfreigaberecht Verfall fehlgeschlagen:", e && e.message ? e.message : e);
+      }
+      if (beendet) return;
+      /* Zustellprotokoll, Kontingentplätze, verwaiste Push-Anmeldungen (WP-30).
+         Gleicher Schalter wie der Datenschutzlauf: aus | vorschau | an. Frist:
+         CENTRIC_ZUSTELLPROTOKOLL_TAGE (Vorgabe 30, höchstens 365). */
+      try {
+        const modus = modusAusUmgebung();
+        if (modus !== "aus") {
+          const t = Number(process.env.CENTRIC_ZUSTELLPROTOKOLL_TAGE);
+          const tage = Number.isInteger(t) && t >= 1 && t <= 365 ? t : 30;
+          const z = await zustellungAufraeumen(getStore({ name: "centric", consistency: "strong" }),
+            { tage, trocken: modus !== "an",
+              abbruch: () => beendet,
+              /* Betreiberschalter nach einem Konfigurationsfix (Absender, Domain):
+                 alle Adresssperren aufheben (docs/MAIL-PUSH-EINRICHTUNG.md). */
+              sperrenAufheben: (process.env.CENTRIC_ZUSTELL_SPERREN_AUFHEBEN || "").trim().toLowerCase() === "ja" });
+          console.log(`Zustellaufräumen (${modus}): ${z.protokoll} Protokolleinträge, ${z.kontingent} Kontingentplätze, `
+            + `${z.waisen} verwaiste Anmeldungen, ${z.sperren} Adresssperren aufgehoben, ${z.fehler} Fehler`);
+        }
+      } catch (e) {
+        console.error("Zustellaufräumen fehlgeschlagen:", e && e.message ? e.message : e);
+      }
+    } finally {
+      aufraeumenLaeuft = false;
     }
   };
-  setTimeout(lauf, AUFRAEUMEN_START_MS).unref();
-  setInterval(lauf, AUFRAEUMEN_TAKT_MS).unref();
+  AUFRAEUMEN_START_TIMER = setTimeout(() => { AUFRAEUMEN_START_TIMER = null; lauf(); }, AUFRAEUMEN_START_MS);
+  AUFRAEUMEN_START_TIMER.unref();
+  AUFRAEUMEN_INTERVALL_TIMER = setInterval(lauf, AUFRAEUMEN_TAKT_MS);
+  AUFRAEUMEN_INTERVALL_TIMER.unref();
 } else {
   console.log("Löschlauf: abgeschaltet (CENTRIC_AUFRAEUMEN=aus)");
 }
@@ -1065,18 +1093,20 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
    --------------------------------------------------------------------------- */
 /* PUSH-1: Betriebszustand von Web Push beim Start vermerken (nur wenn nicht Normalbetrieb; lib/push-betrieb.mjs). */
 pushBetriebBeobachten();
+let ZUSTELL_INTERVALL_TIMER = null;
 if ((process.env.CENTRIC_ZUSTELL_TAKT || "an").trim().toLowerCase() !== "aus") {
   let nachfassenLaeuft = false;
   const takt = async () => {
-    if (nachfassenLaeuft) return;
+    if (nachfassenLaeuft || beendet) return;
     nachfassenLaeuft = true;
     /* Nachtrag 2 (F2): Ein Durchgang beginnt nach 50 s keinen Satz mehr; Mail
        und Push haben eigene Fristen. Der Merker fällt in jedem Fall (finally). */
-    try { await nachfassen(getStore({ name: "centric", consistency: "strong" }), { bis: Date.now() + 50_000 }); }
+    try { await nachfassen(getStore({ name: "centric", consistency: "strong" }), { bis: Date.now() + 50_000, abbruch: () => beendet }); }
     catch (e) { console.error("Zustell-Warteschlange fehlgeschlagen:", e && e.message ? e.message : e); }
     finally { nachfassenLaeuft = false; }
   };
-  setInterval(takt, 60_000).unref();
+  ZUSTELL_INTERVALL_TIMER = setInterval(takt, 60_000);
+  ZUSTELL_INTERVALL_TIMER.unref();
 }
 
 /* ---------------------------------------------------------------------------
@@ -1084,16 +1114,18 @@ if ((process.env.CENTRIC_ZUSTELL_TAKT || "an").trim().toLowerCase() !== "aus") {
    Neustart von selbst fort (der Zustand liegt in der Ablage). Der Schalter wird je Durchgang gelesen
    (CENTRIC_EINLADUNG_STAPEL, nur genau true); aus: ein Durchgang tut nichts. Höchstens ein Durchgang zugleich.
    --------------------------------------------------------------------------- */
+let STAPEL_INTERVALL_TIMER = null;
 {
   let stapelLaeuft = false;
   const stapelTakt = async () => {
-    if (stapelLaeuft || !einladungStapelAn()) return;
+    if (stapelLaeuft || beendet || !einladungStapelAn()) return;
     stapelLaeuft = true;
-    try { await stapelLauf(getStore({ name: "centric", consistency: "strong" }), { bis: Date.now() + 25_000 }); }
+    try { await stapelLauf(getStore({ name: "centric", consistency: "strong" }), { bis: Date.now() + 25_000, abbruch: () => beendet }); }
     catch (e) { console.error("Stapeleinladung fehlgeschlagen:", e && e.message ? e.message : e); }
     finally { stapelLaeuft = false; }
   };
-  setInterval(stapelTakt, 10_000).unref();
+  STAPEL_INTERVALL_TIMER = setInterval(stapelTakt, 10_000);
+  STAPEL_INTERVALL_TIMER.unref();
 }
 
 /* ---------------------------------------------------------------------------
@@ -1125,7 +1157,7 @@ const preisversionTaktStoppen = () => {
 };
 if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
   const pvTakt = async () => {
-    if (preisversionLaeuft) return;
+    if (preisversionLaeuft || beendet) return;
     preisversionLaeuft = true;
     try {
       const r = await preisversionAktivierungLauf(getStore({ name: "centric", consistency: "strong" }));
@@ -1150,15 +1182,18 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
    `ausfallwarte:*` ab und setzt nach einem Neustart exakt dort fort (keine
    RAM-Timer für Fachfristen). Dunkel, solange AUSFALLKETTE_AN (CENTRIC_AUSFALLKETTE_AN) === false ist.
    --------------------------------------------------------------------------- */
+let AUSFALL_START_TIMER = null;
+let AUSFALL_INTERVALL_TIMER = null;
 {
   let ausfallLaeuft = false;
   const ausfallTakt = async () => {
-    if (ausfallLaeuft || /** @type {boolean} */ (AUSFALLKETTE_AN) !== true) return;
+    if (ausfallLaeuft || beendet || /** @type {boolean} */ (AUSFALLKETTE_AN) !== true) return;
     ausfallLaeuft = true;
     try {
       const store = getStore({ name: "centric", consistency: "strong" });
       await ausfallNachfassen(store, {
         bis: Date.now() + 25_000,
+        abbruch: () => beendet,
         opt: {
           versandAktiv: true,
           beiEskalation: (kette) => ausfallStatusPlanungBenachrichtigen(store, {
@@ -1177,16 +1212,27 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
     finally { ausfallLaeuft = false; }
   };
   const ausfallTaktMs = ausfallketteTaktMs(process.env);
-  if (process.env.CENTRIC_QA_MODUS === "1") setTimeout(ausfallTakt, ausfallTaktMs).unref();
-  setInterval(ausfallTakt, ausfallTaktMs).unref();
+  if (process.env.CENTRIC_QA_MODUS === "1") {
+    AUSFALL_START_TIMER = setTimeout(() => { AUSFALL_START_TIMER = null; ausfallTakt(); }, ausfallTaktMs);
+    AUSFALL_START_TIMER.unref();
+  }
+  AUSFALL_INTERVALL_TIMER = setInterval(ausfallTakt, ausfallTaktMs);
+  AUSFALL_INTERVALL_TIMER.unref();
 }
 
 /* Sauber aufhören: keine neuen Verbindungen, laufende zu Ende, dann Schluss.
    Docker schickt SIGTERM und wartet zehn Sekunden — wir sind früher fertig. */
-let beendet = false;
 function beenden(signal) {
   if (beendet) return;
   beendet = true;
+  if (BINDUNG_INTERVALL_TIMER) { clearInterval(BINDUNG_INTERVALL_TIMER); BINDUNG_INTERVALL_TIMER = null; }
+  if (AUFRAEUMEN_START_TIMER) { clearTimeout(AUFRAEUMEN_START_TIMER); AUFRAEUMEN_START_TIMER = null; }
+  if (AUFRAEUMEN_INTERVALL_TIMER) { clearInterval(AUFRAEUMEN_INTERVALL_TIMER); AUFRAEUMEN_INTERVALL_TIMER = null; }
+  if (ZUSTELL_INTERVALL_TIMER) { clearInterval(ZUSTELL_INTERVALL_TIMER); ZUSTELL_INTERVALL_TIMER = null; }
+  if (STAPEL_INTERVALL_TIMER) { clearInterval(STAPEL_INTERVALL_TIMER); STAPEL_INTERVALL_TIMER = null; }
+  if (AUSFALL_START_TIMER) { clearTimeout(AUSFALL_START_TIMER); AUSFALL_START_TIMER = null; }
+  if (AUSFALL_INTERVALL_TIMER) { clearInterval(AUSFALL_INTERVALL_TIMER); AUSFALL_INTERVALL_TIMER = null; }
+  ueberwachungStoppen();
   planerAutoSchedulerStoppen();
   tarifRabattTaktStoppen();
   preisversionTaktStoppen();

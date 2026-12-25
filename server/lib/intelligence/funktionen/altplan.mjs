@@ -144,7 +144,6 @@ function einstufen(zeilen, brauchbar, diff, befunde, rechenbarOk, zeitAbweichung
 
 const F7A_GEMINI_TEXT_MAX = 4000;
 const F7A_ZEITRAUM_MAX_TAGE = 62;
-const F7A_PAKET_BYTES_MAX = 32_768;
 const fremdeSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
 
 function dispatcherBereit(d) {
@@ -152,18 +151,10 @@ function dispatcherBereit(d) {
   try { return d.status()?.bereit === true; } catch { return false; }
 }
 
-function maskiertesPaketPlausibel(text) {
-  if (typeof text !== "string" || text.length < 2 || text.length > F7A_PAKET_BYTES_MAX) return false;
-  try {
-    const p = JSON.parse(text);
-    return istObj(p) && p.funktion === "F7A" && p.schemaVersion === "1" && Array.isArray(p.spalten);
-  } catch {
-    return false;
-  }
-}
-
 async function geminiF7aZusammenfassung(dispatcher, sitzung, von, bis, maskiertesPaket) {
-  if (!dispatcherBereit(dispatcher) || !maskiertesPaketPlausibel(maskiertesPaket)) return null;
+  if (!dispatcherBereit(dispatcher) || typeof maskiertesPaket !== "string") return null;
+  const { f7aPaketPruefen } = await import("./altplan-maskierung.mjs");
+  if (!f7aPaketPruefen(maskiertesPaket)) return null;
   const bisGekappt = tageZwischen(von, bis) + 1 > F7A_ZEITRAUM_MAX_TAGE ? addDays(von, F7A_ZEITRAUM_MAX_TAGE - 1) : bis;
   try {
     const erg = await dispatcher.ausfuehren({

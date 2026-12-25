@@ -42,8 +42,12 @@ export const mitteilungKennung = (mandantId, ym, version, personId) =>
 
 const monatText = (ym) => `${MONATE[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
 const tagText = (d) => `${WOCHENTAGE[new Date(`${d}T12:00:00Z`).getUTCDay()]} ${d.slice(8, 10)}.${d.slice(5, 7)}.`;
-const zeitText = (am) => new Date(am).toLocaleString("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit",
-  year: "numeric", hour: "2-digit", minute: "2-digit" });
+const zeitText = (am) => {
+  const ms = typeof am === "number" ? am : am instanceof Date ? am.getTime() : typeof am === "string" ? Date.parse(am) : NaN;
+  if (!Number.isFinite(ms)) return "";
+  return new Date(ms).toLocaleString("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit",
+    year: "numeric", hour: "2-digit", minute: "2-digit" });
+};
 
 /* Dieselbe Regel wie die Fachprüfung (fachpruefung.mjs): eine Abwesenheit, die den Tag umfasst. */
 function abwesend(m, pid, d) {
@@ -83,6 +87,7 @@ export function veroeffentlichungsMitteilungen(m, { ym, version, diff, heute, am
     je.get(pid).push(d);
   }
   const zeit = zeitText(am);
+  const zeitHinweis = zeit ? `am ${zeit} Uhr` : "Zeitpunkt nicht verfügbar";
   const out = [];
   for (const [pid, tage] of [...je.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     const id = mitteilungKennung(String(m.id), ym, version, pid);
@@ -90,13 +95,13 @@ export function veroeffentlichungsMitteilungen(m, { ym, version, diff, heute, am
     let art, titel, text;
     if (erste) {
       art = "planFreigegeben"; titel = "Dienstplan veröffentlicht";
-      text = `Dein Dienstplan für ${monatText(ym)} ist veröffentlicht (am ${zeit} Uhr). Die Einzelheiten stehen in deinem Dienstplan.`;
+      text = `Dein Dienstplan für ${monatText(ym)} ist veröffentlicht (${zeitHinweis}). Die Einzelheiten stehen in deinem Dienstplan.`;
     } else {
       tage.sort((x, y) => (x.tag < y.tag ? -1 : 1));
       const liste = tage.slice(0, TAGE_HOECHSTENS).map((d) => `${tagText(d.tag)}: ${dienstName(m, d.vorher)} → ${dienstName(m, d.nachher)}`);
       const rest = tage.length - liste.length;
       art = "planGeaendert"; titel = "Dienstplan geändert";
-      text = `Dein Dienstplan für ${monatText(ym)} wurde geändert (${sofort ? "sofort wirksam" : "veröffentlicht"} am ${zeit} Uhr): ${liste.join("; ")}`
+      text = `Dein Dienstplan für ${monatText(ym)} wurde geändert (${sofort ? "sofort wirksam" : "veröffentlicht"} ${zeitHinweis}): ${liste.join("; ")}`
         + `${rest > 0 ? `; und ${rest} weitere Tage` : ""}. Die Einzelheiten stehen in deinem Dienstplan.`;
     }
     /* P18-5 c: nur bei tatsächlicher Mitwirkung an einer eigenen Zelle — und nur, wenn die Ausgabe freigegeben ist. */

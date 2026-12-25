@@ -329,9 +329,10 @@ export function schichtUebernehmen({ store, sitzung, vorgang, bestaetigung, mome
       await protokolliere("fehler", "Wiederholschutz unlesbar");
       return nein(503, "WIEDERHOLSCHUTZ_UNLESBAR", "Der Wiederholschutz ist gerade nicht lesbar. Es wurde nichts übernommen. Bitte später erneut versuchen.");
     }
-    if (erl && Date.parse(erl.zeit) + ERLEDIGT_FRIST_MS > Date.now())
+    const erlZeit = erl && typeof erl.zeit === "string" ? Date.parse(erl.zeit) : NaN;
+    if (erl && (!Number.isFinite(erlZeit) || erlZeit + ERLEDIGT_FRIST_MS > Date.now()))
       return nein(409, "DATEI_BEREITS_UEBERNOMMEN", "Diese Datei wurde für diesen Betrieb bereits übernommen. Es wurde nichts geändert.",
-        { frueher: { zeit: erl.zeit, zaehler: erl.zaehler } });
+        { frueher: { zeit: typeof erl.zeit === "string" ? erl.zeit : null, zaehler: erl.zaehler } });
     if (betriebHash(eigener) !== mo.mandantHash)
       return nein(409, "VORSCHAU_VERALTET", "Der Betrieb hat sich seit der Vorschau geändert. Bitte die Vorschau neu erstellen. Es wurde nichts geändert.");
     if (!mo.plan.neueModelle.length && !mo.plan.personen.length)

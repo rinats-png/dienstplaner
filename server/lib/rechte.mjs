@@ -1220,8 +1220,8 @@ export function entwurfsmodellVerwerfen(m) {
   if (!istObjekt(m)) return m;
   const aus = { ...m };
   for (const f of ENTWURFSMODELL_SERVERFELDER) delete aus[f];
-  if (istObjekt(aus.einstellungen) && hat(aus.einstellungen, ENTWURFSMODELL_MARKE)) {
-    const { [ENTWURFSMODELL_MARKE]: _weg, ...rest } = aus.einstellungen; // eslint-disable-line no-unused-vars
+  if (istObjekt(aus.einstellungen) && (hat(aus.einstellungen, ENTWURFSMODELL_MARKE) || hat(aus.einstellungen, "mitbestimmungsnachweis"))) {
+    const { [ENTWURFSMODELL_MARKE]: _weg, mitbestimmungsnachweis: _mw, ...rest } = aus.einstellungen; // eslint-disable-line no-unused-vars
     aus.einstellungen = rest;
   }
   return aus;

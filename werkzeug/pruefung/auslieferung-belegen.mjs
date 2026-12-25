@@ -114,11 +114,28 @@ function erlaubteSchalter() {
   return set;
 }
 
+function buchungsGateOffen(produktiv) {
+  const web = produktiv && produktiv.website && typeof produktiv.website === "object" ? produktiv.website : {};
+  const app = produktiv && produktiv.app && typeof produktiv.app === "object" ? produktiv.app : {};
+  const offen = (obj, feld) => Object.hasOwn(obj, feld) && obj[feld] !== false;
+  return offen(web, "buchung_aktiv")
+    || offen(web, "buchungAktiv")
+    || offen(app, "buchung_aktiv")
+    || offen(app, "buchungAktiv")
+    || offen(app, "selbstbuchung_freigegeben");
+}
+
 function schalterZusammenfassung(produktiv, schalterDatei) {
   const teile = [];
   const web = produktiv && produktiv.website && typeof produktiv.website === "object" ? produktiv.website : {};
   const app = produktiv && produktiv.app && typeof produktiv.app === "object" ? produktiv.app : {};
-  if (typeof web.buchung_aktiv === "boolean") teile.push(`buchung_aktiv=${web.buchung_aktiv}`);
+  if (Object.hasOwn(web, "buchung_aktiv")) teile.push(`buchung_aktiv=${typeof web.buchung_aktiv === "boolean" ? web.buchung_aktiv : "ungueltig"}`);
+  if (Object.hasOwn(web, "buchungAktiv") && web.buchungAktiv !== false) teile.push(`buchungAktiv=${typeof web.buchungAktiv === "boolean" ? web.buchungAktiv : "ungueltig"}`);
+  if (Object.hasOwn(app, "buchung_aktiv") && app.buchung_aktiv !== false) teile.push(`app.buchung_aktiv=${typeof app.buchung_aktiv === "boolean" ? app.buchung_aktiv : "ungueltig"}`);
+  if (Object.hasOwn(app, "buchungAktiv") && app.buchungAktiv !== false) teile.push(`app.buchungAktiv=${typeof app.buchungAktiv === "boolean" ? app.buchungAktiv : "ungueltig"}`);
+  if (Object.hasOwn(app, "selbstbuchung_freigegeben") && app.selbstbuchung_freigegeben !== false) {
+    teile.push(`app.selbstbuchung_freigegeben=${typeof app.selbstbuchung_freigegeben === "boolean" ? app.selbstbuchung_freigegeben : "ungueltig"}`);
+  }
   if (typeof app.preisversion_default === "string" && app.preisversion_default.trim()) {
     teile.push(`preisversion_default=${app.preisversion_default.trim()}`);
   }
@@ -208,7 +225,7 @@ function main() {
   const webStatus = webMatch === true ? "OK" : webMatch === false ? "ABWEICHUNG" : OFFEN;
   const digestStatus = liveDigest !== OFFEN && DIGEST_RE.test(liveDigest) ? "BELEGT" : OFFEN;
   const imageStatus = liveImage !== OFFEN ? "BELEGT" : OFFEN;
-  const schalterStatus = schalter !== OFFEN ? "BELEGT" : OFFEN;
+  const schalterStatus = buchungsGateOffen(produktiv) ? "ABWEICHUNG" : (schalter !== OFFEN ? "BELEGT" : OFFEN);
   const uiStatus = uiBeleg !== OFFEN ? "BELEGT" : OFFEN;
 
   const zeilen = [

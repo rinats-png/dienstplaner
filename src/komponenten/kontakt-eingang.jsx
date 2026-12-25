@@ -38,7 +38,7 @@ export function KontaktEintrag({ e, senden, neu }) {
   return (
     <li style={{ borderTop: `1px solid ${C.lineSoft}`, padding: "10px 0" }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-        <strong style={{ fontSize: 14, color: C.text }}>{ANLIEGEN[e.anliegen] || e.anliegen}</strong>
+        <strong style={{ fontSize: 14, color: C.text }}>{Object.hasOwn(ANLIEGEN, e.anliegen) ? ANLIEGEN[e.anliegen] : e.anliegen}</strong>
         <Lab>{zeit(e.am)} · {e.status === "erledigt" ? "Erledigt" : "Neu"}</Lab>
       </div>
       {zeilen.map(([k, w]) => <Lab key={k}>{k}: {String(w)}</Lab>)}

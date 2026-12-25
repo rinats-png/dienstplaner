@@ -15,6 +15,13 @@ import { dienstAm, qualGueltig, einheitAm, imDienstZeitraum } from "./fachpruefu
 import { addDays } from "./regelwerk.mjs";
 
 export const S34A_BESTAND_TAGE = 120;
+const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const TAG = /^\d{4}-\d{2}-\d{2}$/;
+const echterTag = (s) => {
+  if (typeof s !== "string" || !TAG.test(s)) return false;
+  const t = new Date(`${s}T12:00:00Z`);
+  return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s;
+};
 
 /**
  * Neu angelegte Personen (Betreiberentscheidung 12.12.2026): Die Anlage bleibt möglich; brächte die Schichtfolge sie ohne
@@ -31,15 +38,17 @@ export const S34A_BESTAND_TAGE = 120;
  */
 export function s34aSchichtfolge(alt, mandant, heute, { tage = S34A_BESTAND_TAGE, zulaessig = () => true } = {}) {
   const konflikte = [];
-  if (!mandant || !Array.isArray(mandant.personen)) return { mandant, konflikte };
-  const m = { ...alt, ...mandant, abweichungen: {}, abwesenheiten: [] };    // nur, was aus der Schichtfolge käme
+  if (!istObjekt(mandant) || !Array.isArray(mandant.personen) || !echterTag(heute)) return { mandant, konflikte };
+  const altObj = istObjekt(alt) ? alt : {};
+  const hor = Number.isInteger(tage) && tage >= 0 ? tage : S34A_BESTAND_TAGE;
+  const m = { ...altObj, ...mandant, abweichungen: {}, abwesenheiten: [] };    // nur, was aus der Schichtfolge käme
   if (!s34aAktiv(m)) return { mandant, konflikte };
-  const vorher = new Map((alt.personen || []).filter(Boolean).map((p) => [String(p.id), p]));
-  const dienstarten = new Map((m.dienstarten || []).map((x) => [String(x.id), x]));
+  const vorher = new Map((Array.isArray(altObj.personen) ? altObj.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
+  const dienstarten = new Map((Array.isArray(m.dienstarten) ? m.dienstarten : []).filter(istObjekt).map((x) => [String(x.id), x]));
   const erster = (p) => {
     const beginn = [heute, p.eintritt, ...(Array.isArray(p.zugehoerigkeit) ? p.zugehoerigkeit.map((z) => z && z.ab) : [])]
-      .filter((d) => typeof d === "string" && d >= heute);
-    for (const von of new Set(beginn)) for (let i = 0; i <= tage; i++) {
+      .filter((d) => echterTag(d) && d >= heute);
+    for (const von of new Set(beginn)) for (let i = 0; i <= hor; i++) {
       const d = addDays(von, i);
       const id = dienstAm(m, p, d);
       const da = id && dienstarten.get(String(id));
@@ -59,7 +68,7 @@ export function s34aSchichtfolge(alt, mandant, heute, { tage = S34A_BESTAND_TAGE
       const an = a ? { ...ohne, imSchichtdienst: true, schichtdienstAb: heute } : ohne;
       const d = erster(an);
       const ruhend = { ...ohne, imSchichtdienst: false, s34aRuht: true };
-      const stand = (x) => ({ ...alt, ...mandant, personen: mandant.personen.map((q) => (q === p ? x : q)) });
+      const stand = (x) => ({ ...altObj, ...mandant, personen: mandant.personen.map((q) => (q === p ? x : q)) });
       if (d) {
         neu = ruhend;
         if (!a) konflikte.push({ personId: p.id, datum: d, art: "s34a" });
@@ -75,20 +84,24 @@ export function s34aSchichtfolge(alt, mandant, heute, { tage = S34A_BESTAND_TAGE
 }
 
 export function s34aBestand(m, heute, { tage = S34A_BESTAND_TAGE } = {}) {
+  if (!istObjekt(m) || !echterTag(heute)) return { bis: null, personen: [], einteilungen: 0, offeneDienstarten: [] };
+  const hor = Number.isInteger(tage) && tage >= 0 ? tage : S34A_BESTAND_TAGE;
   const probe = s34aAktiv(m) ? m : s34aEinrichten(m);
-  const bis = addDays(heute, tage);
-  const horizont = Array.from({ length: tage + 1 }, (_, i) => addDays(heute, i));
+  const bis = addDays(heute, hor);
+  const horizont = Array.from({ length: hor + 1 }, (_, i) => addDays(heute, i));
   const spaeter = new Map();                                                 // pid → Tage nach dem Horizont
-  for (const k of Object.keys(probe.abweichungen || {})) {
-    const [pid, d] = k.split("|");
-    if (d > bis) { if (!spaeter.has(pid)) spaeter.set(pid, []); spaeter.get(pid).push(d); }
+  for (const k of Object.keys(istObjekt(probe.abweichungen) ? probe.abweichungen : {})) {
+    const cut = k.lastIndexOf("|");
+    if (cut < 1) continue;
+    const pid = k.slice(0, cut), d = k.slice(cut + 1);
+    if (echterTag(d) && d > bis) { if (!spaeter.has(pid)) spaeter.set(pid, []); spaeter.get(pid).push(d); }
   }
-  const dienstarten = new Map((probe.dienstarten || []).map((x) => [String(x.id), x]));
-  const einheiten = new Map((probe.einheiten || []).map((x) => [String(x.id), x.name]));
+  const dienstarten = new Map((Array.isArray(probe.dienstarten) ? probe.dienstarten : []).filter(istObjekt).map((x) => [String(x.id), x]));
+  const einheiten = new Map((Array.isArray(probe.einheiten) ? probe.einheiten : []).filter(istObjekt).map((x) => [String(x.id), x.name]));
   const ohneAbwesenheit = { ...probe, abwesenheiten: [] };
   const personen = [];
-  for (const p of probe.personen || []) {
-    if (!p || !imDienstZeitraum(p, heute, "9999-12-31")) continue;
+  for (const p of Array.isArray(probe.personen) ? probe.personen : []) {
+    if (!istObjekt(p) || !imDienstZeitraum(p, heute, "9999-12-31")) continue;
     const z = { personId: p.id, name: `${p.nachname || ""}, ${p.vorname || ""}`, anzahl: 0, abwesend: 0, erster: null, letzter: null,
       einheiten: new Set(), dienstarten: new Set(), fehlt: new Set() };
     for (const d of [...horizont, ...(spaeter.get(String(p.id)) || []).sort()]) {
@@ -110,5 +123,5 @@ export function s34aBestand(m, heute, { tage = S34A_BESTAND_TAGE } = {}) {
   }
   personen.sort((a, b) => (a.erster === b.erster ? a.name.localeCompare(b.name) : a.erster < b.erster ? -1 : 1));
   return { bis, personen, einteilungen: personen.reduce((n, x) => n + x.anzahl, 0),
-    offeneDienstarten: (probe.dienstarten || []).filter((x) => !x.archiviert && s34aEinordnung(x).offen).map((x) => x.name) };
+    offeneDienstarten: (Array.isArray(probe.dienstarten) ? probe.dienstarten : []).filter((x) => istObjekt(x) && !x.archiviert && s34aEinordnung(x).offen).map((x) => x.name) };
 }

@@ -212,7 +212,7 @@ const PLAN_FELDER_SPAET = new Set(["istEingefroren", "entwurfAbweichungen", "ein
 /** Der Tagesanteil aus einem Schlüssel "personId|JJJJ-MM-TT". */
 export const tagVon = (schluessel) => {
   const teil = String(schluessel).split("|")[1] || "";
-  if (/^\d{4}-\d{2}-\d{2}$/.test(teil)) return teil;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(teil)) return kalenderTagGueltig(teil) ? teil : null;
   /* Monatsschlüssel des eingefrorenen Ists ("personId|JJJJ-MM", "*|JJJJ-MM"; WP-16 Nachtrag): es zählt der
      letzte Tag des Monats — gelöscht, wenn der ganze Monat aus der Frist ist. */
   if (/^\d{4}-(0[1-9]|1[0-2])$/.test(teil)) {
@@ -432,7 +432,7 @@ function moduldatenFaellig(m, heuteIso, module, regel) {
       /* Rotationen („Kennung|von“): maßgeblich ist das Ende (bis), nicht der Beginn im Schlüssel — ein laufender oder
          offener Eintrag (Zugehörigkeit ohne Ende, Ziel) wird nie gelöscht. */
       const wert = inhalt[k];
-      const tag = f === "rotationen" && istObjekt(wert) ? (typeof wert.bis === "string" ? wert.bis.slice(0, 10) : null) : tagVon(k);
+      const tag = f === "rotationen" && istObjekt(wert) ? kalenderTagAus(wert.bis) : tagVon(k);
       if (!tag || tag >= stichtag) continue;                    // unerwartete Form oder in der Frist: bleibt liegen
       if (bewachvFelder.has(f) && !bewachvLoeschbar(f)) { bewachvZurueck++; continue; } // ohne BewachV-Fristtyp: bleibt (T-08)
       (raus[f] = raus[f] || new Set()).add(k);
@@ -560,8 +560,8 @@ function gesperrteStichtage(st, gesperrt) {
    kopiert sie dorthin). Sie folgt deshalb derselben Frist; ein Antrag ohne `typ` ist ein Abwesenheitsantrag. */
 const antragsTextFaellig = (a, grundStichtag) => {
   if (!a || (a.typ || "abwesenheit") !== "abwesenheit" || !String(a.text || "").trim()) return false;
-  const ende = String(a.bis || a.von || "").slice(0, 10);
-  return !!ende && ende < grundStichtag;
+  const ende = kalenderTagAus(a.bis || a.von);
+  return ende !== null && ende < grundStichtag;
 };
 
 /* Die Auswahl der Personen an einem Stichtag der Stammdaten — eine Regel für vorschau() und faelligePersonen(). */
@@ -570,7 +570,8 @@ function personenBis(m, stamm) {
     /* W248: Anonym mit Resten früherer Personalnummern (über das Speichern anonymisiert) ist nach Fristablauf noch fällig —
        der Löschlauf anonymisiert dann vollständig. */
     if (!p || !p.austritt || (p.anonym && !p.frueherePersonalnummern?.length)) return false;
-    return String(p.austritt).slice(0, 10) <= stamm;
+    const austritt = kalenderTagAus(p.austritt);
+    return austritt !== null && austritt <= stamm;
   });
 }
 
@@ -656,13 +657,13 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ge
   }
 
   const aenderungen = (m.aenderungen || [])
-    .filter((c) => c && c.datum && String(c.datum).slice(0, 10) < st.plan).length;
+    .filter((c) => { const tag = c && kalenderTagAus(c.datum); return tag !== null && tag < st.plan; }).length;
 
   /* Ein Grund zählt nur, wenn es ihn gibt und die Abwesenheit vorbei ist. */
   const gruende = (m.abwesenheiten || []).filter((a) => {
     if (!hatAbwesenheitsText(a)) return false;
-    const ende = String(a.bis || a.von || "").slice(0, 10);
-    return ende && ende < st.grund;
+    const ende = kalenderTagAus(a.bis || a.von);
+    return ende !== null && ende < st.grund;
   }).length + (Array.isArray(m.anfragen) ? m.anfragen.filter((a) => antragsTextFaellig(a, st.grund)).length : 0);
 
   /* Fälle der zweistufigen Krankmeldung (RB-2, Review M2): mit der Frist der Gründe — Anmerkung leeren,
@@ -888,11 +889,11 @@ function raeumenKern(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesper
       ...gekuerzt,
       personen: personenNeu,
       aenderungen: (m.aenderungen || [])
-        .filter((c) => !(c && c.datum && String(c.datum).slice(0, 10) < st.plan)),
+        .filter((c) => { const tag = c && kalenderTagAus(c.datum); return !(tag !== null && tag < st.plan); }),
       abwesenheiten: (m.abwesenheiten || []).map((a) => {
         if (!a) return a;
-        const ende = String(a.bis || a.von || "").slice(0, 10);
-        if (!ende || ende >= st.grund) return a;
+        const ende = kalenderTagAus(a.bis || a.von);
+        if (ende === null || ende >= st.grund) return a;
         if (!hatAbwesenheitsText(a)) return a;
         /* Nur der Text geht. Art und Zeitraum bleiben — ohne sie stimmt
            keine Fehlzeitenstatistik mehr. */

@@ -30,6 +30,7 @@ const zeit = (t) => (typeof t === "string" && TAG.test(t) && !Number.isNaN(Date.
 export function vertragsendeFristen(vertragsendeAm, heute) {
   const ende = zeit(vertragsendeAm), jetzt = zeit(heute);
   if (ende === null || jetzt === null) return null;
+  if (new Date(ende + VERTRAGSENDE_TERMINE[VERTRAGSENDE_TERMINE.length - 1].tag * 86400000).getUTCFullYear() > 9999) return null;
   const tageSeitEnde = Math.round((jetzt - ende) / 86400000);
   const lage = tageSeitEnde < 0 ? "vor_ende" : tageSeitEnde < EXPORT_BIS_TAG ? "export_vorgesehen" : tageSeitEnde < 60 ? "export_beendet" : "loeschpruefung";
   const termine = VERTRAGSENDE_TERMINE.map((t) => ({ ...t, datum: new Date(ende + t.tag * 86400000).toISOString().slice(0, 10), erreicht: tageSeitEnde >= t.tag }));

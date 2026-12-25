@@ -52,6 +52,14 @@ const grundVon = (e) => fehlerBereinigen(String((e && e.message) || e || "unbeka
  * @returns {Promise<Loeschergebnis>}
  */
 export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
+  if (typeof raum !== "string" || !raum || /[:/\\\s]/.test(raum) || /^\.+$/.test(raum)) {
+    return {
+      raum: typeof raum === "string" ? raum : "",
+      geloescht: 0,
+      vollstaendig: false,
+      fehler: [{ schluessel: "raum", grund: "Ungültige Raumkennung" }],
+    };
+  }
   const fehler = [];
   let geloescht = 0;
 

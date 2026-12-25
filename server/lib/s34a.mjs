@@ -62,10 +62,11 @@ export function s34aEinordnung(da) {
  */
 export function s34aNachweise(m, p, gueltig) {
   const aus = Object.fromEntries(S34A_MARKEN.map((k) => [k, false]));
+  if (!p || typeof p !== "object" || typeof gueltig !== "function") return aus;
   for (const q of liste(m && m.qualifikationen)) {
     if (!S34A_MARKEN.includes(q.s34a) || !gueltig(q.id)) continue;
     if (S34A_MIT_FUNDSTELLE.includes(q.s34a)
-      && !liste(p.qualNachweise).some((n) => n.qualId === q.id && (n.vorhanden === true || String(n.datei || "").trim()))) continue;
+      && !liste(p.qualNachweise).some((n) => n.qualId === q.id && (n.vorhanden === true || (typeof n.datei === "string" && n.datei.trim())))) continue;
     aus[q.s34a] = true;
   }
   return aus;
@@ -102,7 +103,8 @@ function markeAmNamen(q) {
 
 /** Nur die Nachweisarten anlegen (ohne Aktivierung): vorhandene am Namen erkennen, fehlende aus dem Katalog ergänzen. */
 export function s34aArten(m) {
-  const quals = liste(m.qualifikationen).map((q) => ({ ...q }));
+  const basis = m && typeof m === "object" ? m : {};
+  const quals = liste(basis.qualifikationen).map((q) => ({ ...q }));
   const hat = new Set(quals.map((q) => q.s34a).filter(Boolean));
   for (const q of quals) {
     const k = !q.s34a && markeAmNamen(q);
@@ -116,7 +118,7 @@ export function s34aArten(m) {
     ids.add(`q${n}`);
     quals.push({ ...vorlage, id: `q${n}` });
   }
-  return { ...m, qualifikationen: quals };
+  return { ...basis, qualifikationen: quals };
 }
 
 /**
@@ -128,7 +130,7 @@ export function s34aArten(m) {
 export function s34aEinrichten(m, { seit = null, von = null } = {}) {
   const mit = s34aArten(m);
   const quals = mit.qualifikationen.map((q) => (q.s34a && q.harteSperre ? { ...q, harteSperre: false } : q));
-  const alt = m.einstellungen || {};
+  const alt = m && typeof m === "object" && m.einstellungen ? m.einstellungen : {};
   return { ...mit, qualifikationen: quals,
     einstellungen: { ...alt, s34a: alt.s34a && alt.s34a.aktiv === true ? alt.s34a : { aktiv: true, seit, von } } };
 }

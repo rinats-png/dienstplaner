@@ -227,6 +227,7 @@ export async function sofortAktion({ store, sitzung, rumpf, jetzt }, an = ENTWUR
   const ab = (e) => ({ ...e, ausgang: "abgewiesen", spur: `Sofortänderung · Rolle ${rolle} · ${e.daten.code}` });
   if (an !== true) return ab(nein("entwurfsmodell-aus"));
   if (!umfangDer(sitzung)) return ab(nein("keine-berechtigung"));
+  if (!(jetzt instanceof Date) || !Number.isFinite(jetzt.getTime())) return ab(nein("anfrage-ungueltig"));
   const heute = betriebstag(jetzt);
   const am = jetzt.toISOString();
   const raum = String(sitzung.bestand);

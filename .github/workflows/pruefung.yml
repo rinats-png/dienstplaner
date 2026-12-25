@@ -633,6 +633,8 @@ jobs:
         run: npm run pruefung:fachabnahme-7-12
       - name: P29 Härtungen (W01-W16)
         run: npm run pruefung:p29-gesamt
+      - name: P30 Härtungen (W01-W12)
+        run: npm run pruefung:p30-gesamt
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail

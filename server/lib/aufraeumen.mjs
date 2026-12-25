@@ -90,6 +90,7 @@ export const LOESCHMARKE = (raum) => `loeschung:${raum}`;
 const VERMERK = "aufraeumen:letzter";
 const SPERRE_ALT_MS = 60 * 60 * 1000;
 const TAG_MS = 86400000;
+let aufraeumenLaeuft = false;
 
 /** Ein gültiger Zeitpunkt aus laeuftAb — oder null. */
 const ablaufVon = (wert) => {
@@ -121,6 +122,8 @@ const testAblauf = (m) => (m && typeof m === "object" && !Array.isArray(m)
 export function zuLoeschendeTestraeume(kerne, jetzt, { aufbewahrungTage = AUFBEWAHRUNG_TAGE, konten = [], begonnen = [], kontenUnvollstaendig = false } = {}) {
   const angefangen = new Set(begonnen || []);
   const t = jetzt instanceof Date ? jetzt.getTime() : Number(jetzt);
+  const fristTage = Number(aufbewahrungTage);
+  if (!Number.isFinite(t) || !Number.isFinite(fristTage) || fristTage < 0) return [];
   const aus = [];
   for (const { raum, kern } of kerne || []) {
     if (typeof raum !== "string" || !raum.startsWith("t-")) continue;
@@ -159,7 +162,7 @@ export function zuLoeschendeTestraeume(kerne, jetzt, { aufbewahrungTage = AUFBEW
     const ohneCodes = !nochCodes && !kontenUnvollstaendig;
     if (!eigene.length && !angefangen.has(raum) && !ohneCodes) continue;
     const ablauf = Math.max(...kernAblaeufe, ...kontoAblaeufe);
-    if (t >= ablauf + aufbewahrungTage * TAG_MS) aus.push(raum);
+    if (t >= ablauf + fristTage * TAG_MS) aus.push(raum);
   }
   return aus;
 }
@@ -205,24 +208,45 @@ async function kontenLesen(store, fehler) {
  *
  * @param {object} store      Store „centric"
  * @param {object} sitzungen  Store „centric-sitzungen"
- * @param {{ jetzt?: Date|number, aufbewahrungTage?: number }} [o]
+ * @param {{ jetzt?: Date|number, aufbewahrungTage?: number, abbruch?: () => boolean }} [o]
  */
-export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Date(), aufbewahrungTage = AUFBEWAHRUNG_TAGE } = {}) {
+export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Date(), aufbewahrungTage = AUFBEWAHRUNG_TAGE, abbruch = () => false } = {}) {
   const t = jetzt instanceof Date ? jetzt.getTime() : Number(jetzt);
+  if (!Number.isFinite(t)) {
+    return { zeit: "", geprueft: 0, geloescht: [], fehler: [{ raum: null, grund: "Ungültiger Zeitstempel" }], uebersprungen: true };
+  }
   /** @type {{zeit: string, geprueft: number, geloescht: string[], fehler: any[],
-   *   uebersprungen: boolean, sitzungen?: any, token?: number, unbestaetigt?: number, registrierung?: any, aenderungsstand?: any, einrichtungszugriff?: any}} */
+   *   uebersprungen: boolean, abgebrochen?: boolean, sitzungen?: any, token?: number, unbestaetigt?: number, registrierung?: any, aenderungsstand?: any, einrichtungszugriff?: any}} */
   const vermerk = { zeit: new Date(t).toISOString(), geprueft: 0, geloescht: [], fehler: [],
     uebersprungen: false };
+
+  /* Prozessinterne Doppel-Start-Sperre synchron vor dem ersten await (verhindert TOCTOU-Rennen). */
+  if (aufraeumenLaeuft) {
+    vermerk.uebersprungen = true;
+    return vermerk;
+  }
+  aufraeumenLaeuft = true;
 
   /* Sperre: steht eine frische, läuft schon einer. */
   try {
     const sperre = await store.get(SPERRE, { type: "json" }).catch(() => null);
     if (sperre && Number.isFinite(sperre.seit) && t - sperre.seit < SPERRE_ALT_MS) {
+      aufraeumenLaeuft = false;
       vermerk.uebersprungen = true;
       return vermerk;
     }
-    await store.setJSON(SPERRE, { seit: t });
+    if (!sperre && typeof store.setJSONWennNeu === "function") {
+      const belegt = await store.setJSONWennNeu(SPERRE, { seit: t });
+      if (!belegt) {
+        aufraeumenLaeuft = false;
+        vermerk.uebersprungen = true;
+        return vermerk;
+      }
+    } else {
+      await store.setJSON(SPERRE, { seit: t });
+    }
   } catch (e) {
+    aufraeumenLaeuft = false;
     vermerk.fehler.push({ raum: null, grund: `Sperre: ${String(e && e.message || e).slice(0, 120)}` });
     await vermerkSchreiben(store, vermerk);
     return vermerk;
@@ -255,6 +279,7 @@ export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Dat
 
     for (const raum of zuLoeschendeTestraeume(kerne, t, { aufbewahrungTage, konten, begonnen,
       kontenUnvollstaendig: unvollstaendig })) {
+      if (abbruch()) { vermerk.abgebrochen = true; break; }
       let ergebnis;
       try {
         /* W20: Vor jeder löschenden Verarbeitung die Löschbuch-Raumsperre prüfen (fail-closed überspringen). */
@@ -354,6 +379,7 @@ export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Dat
     }
     await vermerkSchreiben(store, vermerk);
     await store.delete(SPERRE).catch(() => {});
+    aufraeumenLaeuft = false;
   }
   return vermerk;
 }

@@ -292,7 +292,9 @@ export function einsatzSegmente(m, { module = BRANCHENMODULE } = {}) {
   const je = new Map();
   if (!m || !modulAktiv(m, "rotation", module)) return je;
   for (const e of rotationListe(m.rotationen)) {
-    if (!rotationWirksam(e)) continue;
+    if (!rotationWirksam(e) || !echterTag(e.von)) continue;
+    if (e.art === "einsatz" && !echterTag(e.bis)) continue;
+    if (e.bis !== undefined && e.bis !== null && (!echterTag(e.bis) || e.bis < e.von)) continue;
     const art = e.art === "einsatz" ? "einsatz" : "wechsel";
     const seg = { art, von: e.von, bis: e.bis === undefined || e.bis === null ? "9999-12-31" : e.bis, einheitId: String(e.einheitId) };
     const k = String(e.personId);
@@ -419,10 +421,11 @@ export function rotationZiele(w, personId, heute, index = null) {
     }
     if (!ziele.length) return [];
   }
+  const heuteOk = echterTag(heute);
   const erfuellteEinheiten = new Set();
   for (let i = 0; i < einsaetze.length; i += 1) {
     const e = einsaetze[i];
-    if (echterTag(e.bis) && e.bis < heute) erfuellteEinheiten.add(e.einheitId);
+    if (heuteOk && echterTag(e.bis) && e.bis < heute) erfuellteEinheiten.add(e.einheitId);
   }
   return ziele
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))

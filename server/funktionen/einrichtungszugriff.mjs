@@ -1098,8 +1098,19 @@ async function vorgangPiiBereinigen(store, vorgang, ms, fristTage) {
  * im Vorschaumodus und löscht keinen einzigen Datensatz.
  */
 export async function einrichtungsAufbewahrungPruefen(store, { ms = jetztMs(), fristTage = 30 } = {}) {
-  const tage = Math.max(1, Number(fristTage) || 30);
+  const rohTage = Number(fristTage);
+  const tage = Number.isFinite(rohTage) && rohTage >= 1 ? rohTage : 30;
   const fristMs = tage * 86400_000;
+  if (!Number.isFinite(ms)) {
+    return {
+      modus: LOESCHWIRKUNG_FREIGEGEBEN ? "aktiv" : "vorschau",
+      loeschwirkungFreigegeben: LOESCHWIRKUNG_FREIGEGEBEN,
+      fristTage: tage,
+      geprueft: 0,
+      kandidaten: [],
+      geloescht: 0,
+    };
+  }
   const ids = await indexLesen(store);
   const kandidaten = [];
   let geloescht = 0;

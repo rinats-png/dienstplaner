@@ -97,8 +97,20 @@ export function erzeugeBatchDispatcherAdapter(dispatcher) {
         const st = dispatcher.status();
         if (!st || st.bereit !== true) return { status: "rueckfall", rueckfall: { code: "KI_AUS" } };
         const r = await dispatcher.ausfuehren({ funktion: anfrage && anfrage.funktion, sitzung, anfrage });
-        if (r && r.ok === true && r.modus === "gemini_gateway" && r.ergebnis && typeof r.ergebnis === "object") {
-          return r.ergebnis;
+        if (r && r.ok === true && r.modus === "gemini_gateway") {
+          if (istObj(r.ergebnis)) {
+            const g = r.ergebnis;
+            if (g.status === "rueckfall") return g;
+            if (g.status === "fertig" && istObj(g.ergebnis) && istObj(g.kennzeichnung)) {
+              const k = g.kennzeichnung;
+              const felderOk = Object.keys(g.ergebnis).every((f) => f === "text" || f === "bausteine");
+              const textOk = !("text" in g.ergebnis) || (typeof g.ergebnis.text === "string" && g.ergebnis.text.trim().length > 0 && [...g.ergebnis.text].length <= 4000);
+              if (felderOk && textOk && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false) {
+                return g;
+              }
+            }
+          }
+          return { status: "rueckfall", rueckfall: { code: "KI_PRUEFER" } };
         }
         const roh = r && typeof r.grund === "string" ? r.grund : r && typeof r.code === "string" ? r.code : "";
         const code = roh === "GATE_GESCHLOSSEN" ? "KI_AUS"

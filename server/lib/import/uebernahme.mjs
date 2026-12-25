@@ -124,9 +124,10 @@ export function uebernehmen({ store: storeRoh, sitzung, vorgang, bestaetigung, m
       await protokolliere("fehler", "Wiederholschutz unlesbar");
       return nein(503, "WIEDERHOLSCHUTZ_UNLESBAR", "Der Wiederholschutz ist gerade nicht lesbar. Es wurde nichts übernommen. Bitte später erneut versuchen.");
     }
-    if (erl && Date.parse(erl.zeit) + ERLEDIGT_FRIST_MS > Date.now())
+    const erlZeit = erl && typeof erl.zeit === "string" ? Date.parse(erl.zeit) : NaN;
+    if (erl && (!Number.isFinite(erlZeit) || erlZeit + ERLEDIGT_FRIST_MS > Date.now()))
       return nein(409, "DATEI_BEREITS_UEBERNOMMEN", "Diese Datei wurde für diesen Betrieb bereits übernommen. Es wurde nichts geändert.",
-        { frueher: { zeit: erl.zeit, zaehler: erl.zaehler } });
+        { frueher: { zeit: typeof erl.zeit === "string" ? erl.zeit : null, zaehler: erl.zaehler } });
 
     /* Der Plan aus dem aktuellen Stand und der Momentaufnahme — muss genau die bestätigte Vorschau sein. */
     const analyse = analysieren({ mandant: eigener, zeilen: m.zeilen, zuordnung: m.zuordnung, heute });
@@ -219,7 +220,8 @@ export async function erledigteAufraeumen(store, raum, jetzt = Date.now()) {
     const { blobs } = await store.list({ prefix: `${ERLEDIGT_PRAEFIX}${raum}:` });
     for (const b of blobs) {
       const v = await store.get(b.key, { type: "json" }).catch(() => null);
-      if (!v || !(Date.parse(v.zeit) + ERLEDIGT_FRIST_MS > jetzt)) await store.delete(b.key).catch(() => {});
+      const vZeit = v && typeof v.zeit === "string" ? Date.parse(v.zeit) : NaN;
+      if (!v || (Number.isFinite(vZeit) && vZeit + ERLEDIGT_FRIST_MS <= jetzt)) await store.delete(b.key).catch(() => {});
     }
   } catch { /* nur Aufräumen */ }
 }

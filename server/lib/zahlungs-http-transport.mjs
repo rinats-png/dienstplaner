@@ -29,12 +29,26 @@ import {
 const PSP_STANDARD = Object.freeze({
   fristMs: 15_000,
   antwortBytesMax: 262_144,
+  antwortBytesMaxObergrenze: 10_485_760,
   toleranzSek: 300,
   geheimnisMin: 24,
+  betragMaxCent: 1_000_000_000,
 });
 
 const HEADER_NAME_RE = /^[A-Za-z0-9-]+$/;
 const HEX64_RE = /^[0-9a-f]{64}$/i;
+const STEUERZEICHEN_RE = /[\u0000-\u001F\u007F]/; // eslint-disable-line no-control-regex
+const PFAD_ID_VERBOTEN_RE = /[/\\?#%\s]/;
+const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
+const VERBOTENE_AUTH_KOEPFE = new Set([
+  "host",
+  "content-length",
+  "content-type",
+  "accept",
+  "idempotency-key",
+  "transfer-encoding",
+  "connection",
+]);
 
 function istGesperrteIpv4Oktette(a, b, c, d) {
   if ([a, b, c, d].some((x) => !Number.isInteger(x) || x < 0 || x > 255)) return true;
@@ -152,8 +166,12 @@ export function pspBasisUrlPruefen(roh) {
 export function pspVerbindungStatus(konfig = {}) {
   const k = konfig && typeof konfig === "object" ? konfig : {};
   const urlOk = pspBasisUrlPruefen(k.basisUrl).ok;
-  const schluesselOk = typeof k.apiSchluessel === "string" && k.apiSchluessel.trim().length >= PSP_STANDARD.geheimnisMin;
-  const webhookOk = typeof k.webhookGeheimnis === "string" && k.webhookGeheimnis.trim().length >= PSP_STANDARD.geheimnisMin;
+  const schluesselOk = typeof k.apiSchluessel === "string"
+    && k.apiSchluessel.trim().length >= PSP_STANDARD.geheimnisMin
+    && !STEUERZEICHEN_RE.test(k.apiSchluessel);
+  const webhookOk = typeof k.webhookGeheimnis === "string"
+    && k.webhookGeheimnis.trim().length >= PSP_STANDARD.geheimnisMin
+    && !STEUERZEICHEN_RE.test(k.webhookGeheimnis);
   const bereitFuerLive = Boolean(LIVE_ZAHLUNG_FREIGEGEBEN)
     && Boolean(BUCHUNG_AKTIV)
     && urlOk
@@ -196,7 +214,8 @@ export function webhookSignaturPruefen(e) {
   const toleranz = Number.isInteger(e.toleranzSek) && e.toleranzSek >= 1 && e.toleranzSek <= 3600
     ? e.toleranzSek
     : PSP_STANDARD.toleranzSek;
-  if (!Number.isFinite(e.zeitstempelSek) || !Number.isFinite(e.jetztSek)) {
+  if (!Number.isSafeInteger(e.zeitstempelSek) || e.zeitstempelSek < 0
+    || !Number.isFinite(e.jetztSek) || e.jetztSek < 0) {
     return { ok: false, grund: "ZEITSTEMPEL_UNGUELTIG" };
   }
   if (Math.abs(e.jetztSek - e.zeitstempelSek) > toleranz) {
@@ -225,8 +244,36 @@ function gesperrtErgebnis() {
 
 function textBereinigt(wert, max = 120) {
   if (typeof wert !== "string") return null;
+  if (STEUERZEICHEN_RE.test(wert)) return null;
   const s = wert.trim();
   return s.length > 0 && s.length <= max ? s : null;
+}
+
+function pfadIdBereinigt(wert, max = 80) {
+  const s = textBereinigt(wert, max);
+  if (!s || s === "." || s === ".." || PFAD_ID_VERBOTEN_RE.test(s)) return null;
+  return s;
+}
+
+function hatVerbotenenSchluessel(wert, gesehen = new WeakSet()) {
+  if (!wert || typeof wert !== "object") return false;
+  if (gesehen.has(wert)) return false;
+  gesehen.add(wert);
+  if (Array.isArray(wert)) {
+    for (const el of wert) {
+      if (hatVerbotenenSchluessel(el, gesehen)) return true;
+    }
+    return false;
+  }
+  for (const k of Object.keys(wert)) {
+    if (VERBOTENE_SCHLUESSEL.has(k)) return true;
+    if (hatVerbotenenSchluessel(wert[k], gesehen)) return true;
+  }
+  return false;
+}
+
+function betragCentPositiv(wert) {
+  return Number.isSafeInteger(wert) && wert >= 1 && wert <= PSP_STANDARD.betragMaxCent;
 }
 
 /**
@@ -237,9 +284,19 @@ function textBereinigt(wert, max = 120) {
 function sicherBereinigen(wert, geheimnis) {
   const sauber = auditDetailsBereinigen(wert);
   if (!geheimnis) return sauber;
-  const json = JSON.stringify(sauber);
-  if (!json || !json.includes(geheimnis)) return sauber;
-  return JSON.parse(json.split(geheimnis).join("[ENTFERNT]"));
+  let json = JSON.stringify(sauber);
+  if (!json) return sauber;
+  const escaped = JSON.stringify(geheimnis).slice(1, -1);
+  let geaendert = false;
+  if (escaped && json.includes(escaped)) {
+    json = json.split(escaped).join("[ENTFERNT]");
+    geaendert = true;
+  }
+  if (json.includes(geheimnis)) {
+    json = json.split(geheimnis).join("[ENTFERNT]");
+    geaendert = true;
+  }
+  return geaendert ? JSON.parse(json) : sauber;
 }
 
 /**
@@ -262,12 +319,16 @@ export function erzeugePspHttpAdapter(o = {}) {
   const cfg = o && typeof o === "object" ? o : {};
   const anbieterId = textBereinigt(cfg.anbieterId, 80) || "psp-http-neutral";
   const urlPruef = pspBasisUrlPruefen(cfg.basisUrl);
-  const apiSchluessel = typeof cfg.apiSchluessel === "string" ? cfg.apiSchluessel.trim() : "";
+  const apiSchluessel = typeof cfg.apiSchluessel === "string" && !STEUERZEICHEN_RE.test(cfg.apiSchluessel)
+    ? cfg.apiSchluessel.trim()
+    : "";
   const customHeader = typeof cfg.authKopf === "string" ? cfg.authKopf.trim() : "";
   const fristMs = Number.isInteger(cfg.fristMs) && cfg.fristMs >= 50 && cfg.fristMs <= 60_000
     ? cfg.fristMs
     : PSP_STANDARD.fristMs;
-  const antwortBytesMax = Number.isInteger(cfg.antwortBytesMax) && cfg.antwortBytesMax >= 64
+  const antwortBytesMax = Number.isInteger(cfg.antwortBytesMax)
+    && cfg.antwortBytesMax >= 64
+    && cfg.antwortBytesMax <= PSP_STANDARD.antwortBytesMaxObergrenze
     ? cfg.antwortBytesMax
     : PSP_STANDARD.antwortBytesMax;
   const hatFetchFn = typeof cfg.fetchFn === "function";
@@ -298,13 +359,20 @@ export function erzeugePspHttpAdapter(o = {}) {
       accept: "application/json",
     };
     if (body !== undefined) header["content-type"] = "application/json; charset=utf-8";
-    if (customHeader && HEADER_NAME_RE.test(customHeader)) {
+    if (customHeader && HEADER_NAME_RE.test(customHeader) && !VERBOTENE_AUTH_KOEPFE.has(customHeader.toLowerCase())) {
       header[customHeader] = apiSchluessel;
     } else {
       header.authorization = `Bearer ${apiSchluessel}`;
     }
-    const idem = textBereinigt(idempotenzKey, 128);
-    if (idem) header["idempotency-key"] = idem;
+    if (idempotenzKey !== undefined && idempotenzKey !== null) {
+      const idem = textBereinigt(idempotenzKey, 128);
+      if (!idem) {
+        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Ungültiger Idempotenz-Schlüssel." };
+        protokollieren(aktion, f);
+        return f;
+      }
+      header["idempotency-key"] = idem;
+    }
 
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(new DOMException("Frist", "TimeoutError")), fristMs);
@@ -319,6 +387,13 @@ export function erzeugePspHttpAdapter(o = {}) {
       });
       if (!res || !Number.isInteger(res.status)) {
         const erg = { ok: false, code: "PSP_NICHT_VERFUEGBAR", fehler: "Zahlungsdienstleister nicht erreichbar." };
+        protokollieren(aktion, erg);
+        return erg;
+      }
+      const clHeader = res.headers && typeof res.headers.get === "function" ? res.headers.get("content-length") : null;
+      const cl = clHeader !== null && clHeader !== "" ? Number(clHeader) : NaN;
+      if (Number.isFinite(cl) && cl > antwortBytesMax) {
+        const erg = { ok: false, code: "PSP_ANTWORT_ZU_GROSS", fehler: "Antwort zu groß." };
         protokollieren(aktion, erg);
         return erg;
       }
@@ -359,12 +434,23 @@ export function erzeugePspHttpAdapter(o = {}) {
     }
   }
 
-  function eingabeMitIbanPruefen(eingabe, aktion) {
-    if (!eingabe || typeof eingabe !== "object") {
+  function objektEingabePruefen(eingabe, aktion) {
+    if (!eingabe || typeof eingabe !== "object" || Array.isArray(eingabe)) {
       const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Ungültige Eingabe." };
       protokollieren(aktion, f);
-      return { ok: false, antwort: f };
+      return f;
     }
+    if (hatVerbotenenSchluessel(eingabe)) {
+      const f = { ok: false, code: ADAPTER_FEHLERCODES.PROTOTYP_SCHLUESSEL, fehler: "Unzulässiger Schlüssel in der Eingabe." };
+      protokollieren(aktion, f);
+      return f;
+    }
+    return null;
+  }
+
+  function eingabeMitIbanPruefen(eingabe, aktion) {
+    const objFehler = objektEingabePruefen(eingabe, aktion);
+    if (objFehler) return { ok: false, antwort: objFehler };
     const iban = ibanNormalisieren(eingabe.iban);
     if (!iban) {
       const f = { ok: false, code: ADAPTER_FEHLERCODES.IBAN_UNGUELTIG, fehler: "Ungültige IBAN." };
@@ -410,8 +496,14 @@ export function erzeugePspHttpAdapter(o = {}) {
         protokollieren("mandatAktivieren", g);
         return g;
       }
-      const id = textBereinigt(eingabe && eingabe.mandatId, 80);
-      if (!id) return { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Mandatskennung fehlt." };
+      const objFehler = objektEingabePruefen(eingabe, "mandatAktivieren");
+      if (objFehler) return objFehler;
+      const id = pfadIdBereinigt(eingabe.mandatId, 80);
+      if (!id) {
+        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Mandatskennung fehlt oder ist ungültig." };
+        protokollieren("mandatAktivieren", f);
+        return f;
+      }
       return senden("mandatAktivieren", "POST", `/mandate/${encodeURIComponent(id)}/aktivieren`, {
         body: { mandantId: eingabe.mandantId ?? null },
         idempotenzKey: eingabe.idempotenzSchluessel,
@@ -424,8 +516,14 @@ export function erzeugePspHttpAdapter(o = {}) {
         protokollieren("mandatWiderrufen", g);
         return g;
       }
-      const id = textBereinigt(eingabe && eingabe.mandatId, 80);
-      if (!id) return { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Mandatskennung fehlt." };
+      const objFehler = objektEingabePruefen(eingabe, "mandatWiderrufen");
+      if (objFehler) return objFehler;
+      const id = pfadIdBereinigt(eingabe.mandatId, 80);
+      if (!id) {
+        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Mandatskennung fehlt oder ist ungültig." };
+        protokollieren("mandatWiderrufen", f);
+        return f;
+      }
       return senden("mandatWiderrufen", "POST", `/mandate/${encodeURIComponent(id)}/widerrufen`, {
         body: { grund: textBereinigt(eingabe.grund, 120) || "widerruf" },
         idempotenzKey: eingabe.idempotenzSchluessel,
@@ -438,8 +536,14 @@ export function erzeugePspHttpAdapter(o = {}) {
         protokollieren("mandatPruefen", g);
         return g;
       }
-      const id = textBereinigt(eingabe && eingabe.mandatId, 80);
-      if (!id) return { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Mandatskennung fehlt." };
+      const objFehler = objektEingabePruefen(eingabe, "mandatPruefen");
+      if (objFehler) return objFehler;
+      const id = pfadIdBereinigt(eingabe.mandatId, 80);
+      if (!id) {
+        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Mandatskennung fehlt oder ist ungültig." };
+        protokollieren("mandatPruefen", f);
+        return f;
+      }
       return senden("mandatPruefen", "GET", `/mandate/${encodeURIComponent(id)}`);
     },
 
@@ -449,9 +553,13 @@ export function erzeugePspHttpAdapter(o = {}) {
         protokollieren("vorabankuenigungErstellen", g);
         return g;
       }
-      const id = textBereinigt(eingabe && eingabe.mandatId, 80);
-      if (!id || !Number.isInteger(eingabe.betragCent) || eingabe.betragCent < 1) {
-        return { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Angaben unvollständig." };
+      const objFehler = objektEingabePruefen(eingabe, "vorabankuenigungErstellen");
+      if (objFehler) return objFehler;
+      const id = pfadIdBereinigt(eingabe.mandatId, 80);
+      if (!id || !betragCentPositiv(eingabe.betragCent)) {
+        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Angaben unvollständig oder ungültig." };
+        protokollieren("vorabankuenigungErstellen", f);
+        return f;
       }
       return senden("vorabankuenigungErstellen", "POST", `/mandate/${encodeURIComponent(id)}/vorankuendigungen`, {
         body: {
@@ -469,9 +577,13 @@ export function erzeugePspHttpAdapter(o = {}) {
         protokollieren("einzugAnstossen", g);
         return g;
       }
-      const id = textBereinigt(eingabe && eingabe.mandatId, 80);
-      if (!id || !Number.isInteger(eingabe.betragCent) || eingabe.betragCent < 1) {
-        return { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Angaben unvollständig." };
+      const objFehler = objektEingabePruefen(eingabe, "einzugAnstossen");
+      if (objFehler) return objFehler;
+      const id = pfadIdBereinigt(eingabe.mandatId, 80);
+      if (!id || !betragCentPositiv(eingabe.betragCent)) {
+        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Angaben unvollständig oder ungültig." };
+        protokollieren("einzugAnstossen", f);
+        return f;
       }
       return senden("einzugAnstossen", "POST", "/einzuege", {
         body: {
@@ -490,9 +602,11 @@ export function erzeugePspHttpAdapter(o = {}) {
         protokollieren("ereignisVerarbeiten", g);
         return g;
       }
+      const objFehler = objektEingabePruefen(eingabe, "ereignisVerarbeiten");
+      if (objFehler) return objFehler;
       return senden("ereignisVerarbeiten", "POST", "/ereignisse", {
         body: sicherBereinigen(eingabe, apiSchluessel),
-        idempotenzKey: eingabe && eingabe.ereignisId,
+        idempotenzKey: eingabe.ereignisId,
       });
     },
 
@@ -502,6 +616,8 @@ export function erzeugePspHttpAdapter(o = {}) {
         protokollieren("zahlungZuordnen", g);
         return g;
       }
+      const objFehler = objektEingabePruefen(eingabe, "zahlungZuordnen");
+      if (objFehler) return objFehler;
       return senden("zahlungZuordnen", "POST", "/zuordnungen", {
         body: sicherBereinigen(eingabe, apiSchluessel),
       });

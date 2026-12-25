@@ -135,7 +135,8 @@ export function direkteAenderungGesperrt(altM, neuM, an, heute = betriebstag(new
   if (!monate.size) return null;
   const a = istObjekt(altM.abweichungen) ? altM.abweichungen : {};
   const n = istObjekt(neuM) && istObjekt(neuM.abweichungen) ? neuM.abweichungen : {};
-  const zeit = jetzt instanceof Date ? jetzt : new Date(zeitpunktAusWanduhr(heute, 12 * 60));
+  if (!TAG.test(String(heute)) || !Number.isFinite(Date.parse(`${heute}T12:00:00Z`))) return { code: "entwurf-noetig" };
+  const zeit = jetzt instanceof Date && Number.isFinite(jetzt.getTime()) ? jetzt : new Date(zeitpunktAusWanduhr(heute, 12 * 60));
   const laufend = laufendeVortagsZellen(altM, neuM, heute, zeit);
   for (const k of new Set([...Object.keys(a), ...Object.keys(n)])) {
     if (JSON.stringify(a[k]) === JSON.stringify(n[k])) continue;
@@ -289,6 +290,7 @@ export async function entwurfSchreibenAktion({ store, sitzung, rumpf, jetzt }, a
   const ab = (e) => ({ ...e, ausgang: "abgewiesen", spur: `Entwurf · Rolle ${rolle} · ${e.daten.code}` });
   if (an !== true) return ab(nein("entwurfsmodell-aus"));
   if (!umfangDer(sitzung)) return ab(nein("keine-berechtigung"));
+  if (!(jetzt instanceof Date) || !Number.isFinite(jetzt.getTime())) return ab(nein("anfrage-ungueltig"));
   const heute = betriebstag(jetzt);
   const am = jetzt.toISOString();
   const raum = String(sitzung.bestand);

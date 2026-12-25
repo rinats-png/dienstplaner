@@ -68,6 +68,7 @@ const D_ABW = addDays(STICHTAG, 5);
 const D_ABLAUF = addDays(STICHTAG, 4);
 const D_ENTWURF = `${MONAT_ENTWURF}-10`;
 const MONAT_RUHE = D_RUHE.slice(0, 7);
+const MONAT_RUHE_ENDE = addDays(`${addDays(`${MONAT_RUHE}-01`, 32).slice(0, 7)}-01`, -1);
 const deDatum = (iso) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
 const warte = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -589,9 +590,9 @@ describe("W-OP-76 Zero-Mock-Echtserver-Integration: 11 restliche deterministisch
     const zelleBody = { art: "zelle", personId: "p-ma2", datum: D_RUHE };
     const abwBody = { art: "zelle", personId: "p-ma3", datum: D_ABW };
 
-    const ruheA = mitTagesdatum(STICHTAG, () => pruefen(mandantA, `${MONAT_RUHE}-01`, `${MONAT_RUHE}-28`))
+    const ruheA = mitTagesdatum(STICHTAG, () => pruefen(mandantA, `${MONAT_RUHE}-01`, MONAT_RUHE_ENDE))
       .find((b) => b.art === "ruhezeit" && b.datum === D_RUHE);
-    const ruheB = mitTagesdatum(STICHTAG, () => pruefen(mandantB, `${MONAT_RUHE}-01`, `${MONAT_RUHE}-28`))
+    const ruheB = mitTagesdatum(STICHTAG, () => pruefen(mandantB, `${MONAT_RUHE}-01`, MONAT_RUHE_ENDE))
       .find((b) => b.art === "ruhezeit" && b.datum === D_RUHE);
     expect(ruheA?.id).toBeTruthy();
     expect(ruheB?.id).toBeTruthy();

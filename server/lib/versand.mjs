@@ -664,18 +664,26 @@ export async function zustellen(store, { raum, bestand, m, ids, erlaubt = () => 
  * Zusammen mit den Fristen bei Mail und Push (post.mjs, webpush.mjs) endet
  * jeder Durchgang.
  * @param {any} store
- * @param {{jetzt?: number, max?: number, durchsicht?: number, bis?: number}} [opt]
+ * @param {{jetzt?: number, max?: number, durchsicht?: number, bis?: number, abbruch?: () => boolean}} [opt]
  * @returns {Promise<{geprueft: number, angestossen: number, entfallen: number, fehler: number}>}
  */
-export async function nachfassen(store, { jetzt = Date.now(), max = 100, durchsicht = 5000, bis = undefined } = {}) {
+export async function nachfassen(store, { jetzt = Date.now(), max = 100, durchsicht = 5000, bis = undefined, abbruch = () => false } = {}) {
   const anfang = Date.now();
   const uhr = () => jetzt + (Date.now() - anfang);
+  const stoppen = () => abbruch() || (Number.isFinite(bis) && Date.now() >= bis);
   const aus = { geprueft: 0, angestossen: 0, entfallen: 0, fehler: 0 };
+  if (stoppen()) return aus;
   const { blobs } = await store.list({ prefix: "zustellwarte:" });
   const faellig = [];
   for (const b of blobs.slice(0, durchsicht)) {
+    if (stoppen()) break;
     const w = await store.get(b.key, { type: "json" }).catch(() => null);
-    if (!istObjekt(w)) { await store.delete(b.key).catch(() => {}); continue; }
+    if (!istObjekt(w) || typeof w.raum !== "string" || !w.raum || w.mandantId === undefined || w.mandantId === null
+      || w.nid === undefined || w.nid === null || !KANAELE.includes(w.kanal)) {
+      if (istObjekt(w)) aus.fehler += 1;
+      await store.delete(b.key).catch(() => {});
+      continue;
+    }
     aus.geprueft += 1;
     const z = Date.parse(w.naechster || "");
     if (Number.isFinite(z) && z <= jetzt) faellig.push({ key: b.key, z, ...w });
@@ -693,7 +701,7 @@ export async function nachfassen(store, { jetzt = Date.now(), max = 100, durchsi
   };
   const staende = new Map();
   for (const w of faellig.slice(0, max)) {
-    if (Number.isFinite(bis) && Date.now() >= bis) break;
+    if (stoppen()) break;
     try {
       /* Widerrufstand für diesen Raum nicht angewandt: nichts hinaus und nichts entfallen lassen, später erneut. */
       if (widerrufstandZuFuer(w.raum)) { await zurueckstellen(w); continue; }
@@ -828,14 +836,17 @@ export async function geraetAbmelden(store, raum, bestand, mandantId, personId, 
  * Mit `trocken` wird nur gezählt (Vorschau-Modus des Datenschutzlaufs, WP-26).
  * @returns {Promise<{protokoll: number, kontingent: number, waisen: number, sperren: number, fehler: number}>}
  */
-export async function zustellungAufraeumen(store, { jetzt = Date.now(), tage = 30, trocken = false, sperrenAufheben = false } = {}) {
+export async function zustellungAufraeumen(store, { jetzt = Date.now(), tage = 30, trocken = false, sperrenAufheben = false, bis = undefined, abbruch = /** @type {() => boolean} */ (() => false) } = {}) {
   const aus = { protokoll: 0, kontingent: 0, waisen: 0, sperren: 0, fehler: 0 };
   const grenze = jetzt - tage * 24 * 3600 * 1000;
+  const stoppen = () => abbruch() || (Number.isFinite(bis) && Date.now() >= bis);
   const weg = async (k) => { if (!trocken) await store.delete(k).catch(() => { aus.fehler += 1; }); };
 
+  if (stoppen()) return aus;
   try {
     const { blobs } = await store.list({ prefix: "zustellung:" });
     for (const b of blobs) {
+      if (stoppen()) break;
       const st = await store.get(b.key, { type: "json" }).catch(() => null);
       if (!istObjekt(st)) { aus.fehler += 1; continue; }
       const z = Date.parse(st.zeit || "");
@@ -851,16 +862,19 @@ export async function zustellungAufraeumen(store, { jetzt = Date.now(), tage = 3
     }
   } catch { aus.fehler += 1; }
 
+  if (stoppen()) return aus;
   try {
     const heute = kontingentTag(jetzt);
     const { blobs } = await store.list({ prefix: "zustellquote:" });
     for (const b of blobs) {
+      if (stoppen()) break;
       const tag = /:(\d{4}-\d{2}-\d{2}):/.exec(b.key);
       if (tag && tag[1] < heute) { aus.kontingent += 1; await weg(b.key); }
     }
-    platzGrenze.clear();
+    if (!trocken) platzGrenze.clear();
   } catch { aus.fehler += 1; }
 
+  if (stoppen()) return aus;
   try {
     const stande = new Map();
     const stand = async (raum) => {
@@ -872,8 +886,10 @@ export async function zustellungAufraeumen(store, { jetzt = Date.now(), tage = 3
     };
     /* E-9: Bestätigungen und offene Codes (mailbest…) wie Sperren: Schlüssel mit h(person). */
     for (const praefix of ["push:", "unzustellbar:", "mailbest:", "mailbestcode:"]) {
+      if (stoppen()) break;
       const { blobs } = await store.list({ prefix: praefix });
       for (const b of blobs) {
+        if (stoppen()) break;
         const t = b.key.split(":");
         if (t.length !== 4) continue;                                 // push: alter Schlüssel — nie benutzt, bleibt
         if (praefix === "mailbestcode:") {                            // abgelaufener Code: weg
@@ -890,9 +906,11 @@ export async function zustellungAufraeumen(store, { jetzt = Date.now(), tage = 3
     }
   } catch { aus.fehler += 1; }
 
+  if (stoppen()) return aus;
   try {
     const { blobs } = await store.list({ prefix: "unzustellbar:" });
     for (const b of blobs) {
+      if (stoppen()) break;
       if (!(await store.getMetadata(b.key).catch(() => null))) continue;            // schon als Waise entfernt
       const sp = await store.get(b.key, { type: "json" }).catch(() => undefined);
       if (sp === undefined) { aus.fehler += 1; continue; }                          // nicht lesbar: nichts folgern

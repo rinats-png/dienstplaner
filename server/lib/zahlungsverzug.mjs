@@ -29,6 +29,33 @@ const OFFENE_REAL_STATUS = new Set(["offen", "ueberfaellig", "ruecklastschrift"]
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const zeit = (t) => (typeof t === "string" && TAG.test(t) && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))
   && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t ? Date.parse(`${t}T00:00:00Z`) : null);
+const mandantStimmt = (r, mandantId) => r.mandantId !== null && r.mandantId !== undefined && String(r.mandantId) === mandantId;
+
+function positiverEndlicherBetrag(v) {
+  if (typeof v === "number") return Number.isFinite(v) && v > 0;
+  if (typeof v === "string" && v.trim() !== "") {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0;
+  }
+  return false;
+}
+
+function rechnungsBetragZulaessig(r) {
+  const felder = ["bruttoCent", "bruttoEuro", "brutto"];
+  let vorhanden = false;
+  for (const f of felder) {
+    if (r[f] === undefined) continue;
+    vorhanden = true;
+    if (typeof r[f] !== "number" || !Number.isFinite(r[f]) || r[f] <= 0) return false;
+  }
+  return !vorhanden || true;
+}
+
+function kulanzTageBereinigt(opt) {
+  return Number.isInteger(opt.kulanzTage) && opt.kulanzTage >= 0 && opt.kulanzTage <= 365
+    ? opt.kulanzTage
+    : KULANZ_TAGE;
+}
 
 /**
  * Berechnet das Fälligkeitsdatum aus Rechnungsdatum und Zahlungsziel (Standard: 14 Tage).
@@ -53,9 +80,8 @@ export function faelligkeitAusDatum(rechnungsDatum, zahlungszielTage = ZAHLUNGSZ
 export function verzugTermine(faellig, heute, optionen = {}) {
   const ab = zeit(faellig), jetzt = zeit(heute);
   if (ab === null || jetzt === null) return null;
-  const kulanzTage = Number.isInteger(optionen.kulanzTage) && optionen.kulanzTage >= 0 && optionen.kulanzTage <= 365
-    ? optionen.kulanzTage
-    : KULANZ_TAGE;
+  const opt = optionen && typeof optionen === "object" ? optionen : {};
+  const kulanzTage = kulanzTageBereinigt(opt);
   const stufen = [
     { tag: 0, text: VERZUG_STUFEN[0].text },
     { tag: 3, text: VERZUG_STUFEN[1].text },
@@ -96,10 +122,9 @@ export function verzugTermine(faellig, heute, optionen = {}) {
  * @param {{ kulanzTage?: number, inklTestrechnungen?: boolean }} [optionen]
  */
 export function mandantVerzugAuswerten(zahlungsRechnungen, mandantId, heute, optionen = {}) {
-  const kulanzTage = Number.isInteger(optionen.kulanzTage) && optionen.kulanzTage >= 0 && optionen.kulanzTage <= 365
-    ? optionen.kulanzTage
-    : KULANZ_TAGE;
-  const inklTest = optionen.inklTestrechnungen === true;
+  const opt = optionen && typeof optionen === "object" ? optionen : {};
+  const kulanzTage = kulanzTageBereinigt(opt);
+  const inklTest = opt.inklTestrechnungen === true;
   const leer = {
     mandantId: typeof mandantId === "string" ? mandantId : "",
     kulanzTage,
@@ -115,37 +140,34 @@ export function mandantVerzugAuswerten(zahlungsRechnungen, mandantId, heute, opt
 
   const liste = (Array.isArray(zahlungsRechnungen) ? zahlungsRechnungen : []).filter((r) => (
     r && typeof r === "object"
-    && String(r.mandantId) === mandantId
+    && mandantStimmt(r, mandantId)
     && OFFENE_REAL_STATUS.has(r.status)
+    && rechnungsBetragZulaessig(r)
     && (inklTest || (r.istTestrechnung !== true && r.anbieter !== "testausgang"))
   ));
 
-  let maxTage = null;
-  let maxStufe = null;
-  let maxStufenText = null;
-  let leseUndExportNur = false;
-  let offeneUeberfaellige = 0;
   const ausloesende = [];
+  const indexNachId = new Map();
+  const indexNachNummer = new Map();
+  const istStrenger = (neu, alt) => (
+    (neu.sperreAktiv && !alt.sperreAktiv)
+    || (neu.sperreAktiv === alt.sperreAktiv && neu.tageSeitFaellig > alt.tageSeitFaellig)
+  );
 
   for (const r of liste) {
     const faellig = typeof r.faelligAm === "string" ? r.faelligAm : (typeof r.faellig === "string" ? r.faellig : null);
     const v = faellig ? verzugTermine(faellig, heute, { kulanzTage }) : null;
     if (!v || v.tageSeitFaellig < 0) continue;
-    offeneUeberfaellige += 1;
     const kulanzBis = typeof r.kulanzVerlaengertBis === "string" && zeit(r.kulanzVerlaengertBis) !== null
       ? r.kulanzVerlaengertBis
       : null;
     const kulanzAktiv = kulanzBis !== null && kulanzBis >= heute;
     const sperreAktiv = v.leseUndExportNur && !kulanzAktiv;
-    if (sperreAktiv) leseUndExportNur = true;
-    if (maxTage === null || v.tageSeitFaellig > maxTage) {
-      maxTage = v.tageSeitFaellig;
-      maxStufe = v.aktuelleStufe;
-      maxStufenText = v.stufenText;
-    }
-    ausloesende.push({
-      id: typeof r.id === "string" ? r.id : null,
-      rechnungsNummer: typeof r.rechnungsNummer === "string" ? r.rechnungsNummer : (typeof r.nummer === "string" ? r.nummer : null),
+    const eintrag = {
+      id: typeof r.id === "string" && r.id.trim() ? r.id : null,
+      rechnungsNummer: typeof r.rechnungsNummer === "string" && r.rechnungsNummer.trim()
+        ? r.rechnungsNummer
+        : (typeof r.nummer === "string" && r.nummer.trim() ? r.nummer : null),
       status: r.status,
       faelligAm: faellig,
       tageSeitFaellig: v.tageSeitFaellig,
@@ -154,13 +176,42 @@ export function mandantVerzugAuswerten(zahlungsRechnungen, mandantId, heute, opt
       kulanzVerlaengertBis: kulanzBis,
       kulanzAktiv,
       sperreAktiv,
-    });
+    };
+    const idKey = eintrag.id;
+    const nrKey = eintrag.rechnungsNummer ? eintrag.rechnungsNummer.trim().toLowerCase() : null;
+    const bekanntIdx = (idKey && indexNachId.has(idKey))
+      ? indexNachId.get(idKey)
+      : (nrKey && indexNachNummer.has(nrKey) ? indexNachNummer.get(nrKey) : -1);
+    if (bekanntIdx >= 0) {
+      if (istStrenger(eintrag, ausloesende[bekanntIdx])) {
+        ausloesende[bekanntIdx] = eintrag;
+      }
+      if (idKey) indexNachId.set(idKey, bekanntIdx);
+      if (nrKey) indexNachNummer.set(nrKey, bekanntIdx);
+      continue;
+    }
+    const idx = ausloesende.push(eintrag) - 1;
+    if (idKey) indexNachId.set(idKey, idx);
+    if (nrKey) indexNachNummer.set(nrKey, idx);
+  }
+
+  let maxTage = null;
+  let maxStufe = null;
+  let maxStufenText = null;
+  let leseUndExportNur = false;
+  for (const e of ausloesende) {
+    if (e.sperreAktiv) leseUndExportNur = true;
+    if (maxTage === null || e.tageSeitFaellig > maxTage) {
+      maxTage = e.tageSeitFaellig;
+      maxStufe = e.aktuelleStufe;
+      maxStufenText = e.stufenText;
+    }
   }
 
   return {
     mandantId,
     kulanzTage,
-    offeneUeberfaellige,
+    offeneUeberfaellige: ausloesende.length,
     maxTageSeitFaellig: maxTage,
     aktuelleStufe: maxStufe,
     stufenText: maxStufenText,
@@ -175,9 +226,17 @@ export function mandantVerzugAuswerten(zahlungsRechnungen, mandantId, heute, opt
  * @param {unknown} rechnungen @param {string} mandantId @param {string} heute
  */
 export function zahlungsTermine(rechnungen, mandantId, heute) {
-  const eigene = (Array.isArray(rechnungen) ? rechnungen : []).filter((r) => r && typeof r === "object" && String(r.mandantId) === mandantId);
-  const storniert = new Set(eigene.filter((r) => r.art === "storno").map((r) => r.bezug));
-  const liste = eigene.filter((r) => r.art !== "storno" && typeof r.nummer === "string" && !storniert.has(r.nummer) && Number(r.brutto) > 0 && zeit(r.faellig) !== null)
+  if (typeof mandantId !== "string" || !mandantId || zeit(heute) === null) return null;
+  const eigene = (Array.isArray(rechnungen) ? rechnungen : []).filter((r) => r && typeof r === "object" && mandantStimmt(r, mandantId));
+  const storniert = new Set(eigene.filter((r) => r.art === "storno" && typeof r.bezug === "string").map((r) => r.bezug));
+  const dedup = new Map();
+  for (const r of eigene) {
+    if (r.art === "storno" || typeof r.nummer !== "string" || storniert.has(r.nummer)) continue;
+    if (!positiverEndlicherBetrag(r.brutto) || zeit(r.faellig) === null) continue;
+    const alt = dedup.get(r.nummer);
+    if (!alt || r.faellig < alt.faellig) dedup.set(r.nummer, r);
+  }
+  const liste = [...dedup.values()]
     .sort((a, b) => b.faellig.localeCompare(a.faellig)).slice(0, RECHNUNGEN_GEZEIGT)
     .map((r) => ({ nummer: r.nummer, faellig: r.faellig, ...verzugTermine(r.faellig, heute) }));
   return liste.length ? { rechnungen: liste, hinweis: VERZUG_HINWEIS } : null;
