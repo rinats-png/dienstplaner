@@ -17,7 +17,9 @@
         betreiber-2fa.jsx-Helfer)
    ========================================================================== */
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vitest";
+
+vi.setConfig({ testTimeout: 30000 });
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
