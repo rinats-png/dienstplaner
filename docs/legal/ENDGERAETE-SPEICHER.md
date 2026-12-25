@@ -58,3 +58,17 @@ Diese Datei wird durch `pruefungen/endgeraete-speicher.test.js` geprüft: Jeder 
 2. `centric.thema`, `centric.glas` und `centric.seitenleiste` werden beim Abmelden nicht entfernt (Gerätepräferenz, kein Personenbezug).
 3. Push-Abonnements liegen im Browser bzw. beim Push-Dienst, nicht in einem Schlüssel dieser Inventur; die Serverseite ist Gegenstand von `rechtliches/datenschutz.md`. Nur der Endpunkt dieses Geräts wird zusätzlich als `centric:pushgeraet` gemerkt (E-9); Einordnung wie das Push-Abonnement selbst (Rechtsprüfung offen, Punkt 4).
 4. Die Einordnung, welche Einträge „unbedingt erforderlich“ sind, ist nicht entschieden (offen, Rechtsprüfung).
+
+## Marketingwebsite (`website/`)
+
+Auf der öffentlichen Marketingwebsite (`centric-dienstplanung.de`, getrennt von der Anwendung) gelten zusätzlich folgende Browserspeicher-Schlüssel (`website/build.py`, `website/quelle/consent-ads.js`):
+
+| Schlüssel | Speicher | Datei | Zweck | Inhalt | Personenbezug | Lebensdauer / Löschung |
+|---|---|---|---|---|---|---|
+| `centric.thema` | `localStorage` | `website/build.py` (`assets/thema.js`) | gewählte Darstellung (hell/dunkel) | `"hell"` oder `"dunkel"` (bei `"system"` entfernt) | nein | unbefristet, nur lokal |
+| `centric_anfrage_quittung` | `sessionStorage` | `website/build.py` (`KONTAKT_JS_SERVER`), `website/quelle/consent-ads.js` | kurzzeitige Bestätigungsquittung im Serverweg des Kontaktformulars auf `danke.html` | JSON `{ q, a, z, ts, c, consentAtSubmit }` ohne Namen/E-Mail/Nachricht | nein | 5 Minuten (`RECEIPT_TTL_MS`), sonst bis der Reiter schließt |
+| `centric_consent_v1` | `localStorage` | `website/quelle/consent-ads.js` | Einwilligungsentscheidung für optionale Google-Ads-Erfolgsmessung (Basic Consent Mode V2; bei `GOOGLE_ADS_ENABLED=false` nicht geschrieben) | `{ version, infoVersion, ts, expiresAt, categories: { ads } }` | nein (ohne IP-Adresse oder Nutzerprofil) | 180 Tage (`CONSENT_TTL_MS`) |
+| `centric_ads_fired` | `sessionStorage` | `website/quelle/consent-ads.js` | Duplikatschutz für bereits gemeldete Conversion-Quittungskennungen (nur bei aktiver und eingewilligter Messung) | JSON-Array mit bis zu 50 Quittungs-IDs | nein | bis der Reiter schließt |
+| `_gcl_*` | Cookie (host-only, `SameSite=Lax;Secure`) | Google Ads `gtag/js` (nur nach Einwilligung bei `GOOGLE_ADS_ENABLED=true`) | Werbe-Klick-/Conversion-Zuordnung | Klick-/Conversion-Kennung | ja (Werbe-Cookie nach Einwilligung) | i. d. R. bis 90 Tage; bei Widerruf aktiv gelöscht (`deleteGclCookies`) |
+
+Basic Consent Mode V2 (`website/quelle/consent-ads.js`): `GOOGLE_ADS_ENABLED=false` ist Vorgabe (fail-closed); vor Einwilligung stehen alle vier Signale (`ad_storage`, `ad_user_data`, `analytics_storage`, `ad_personalization`) auf `denied` (`allow_google_signals`, `allow_ad_personalization_signals`, `allow_enhanced_conversions` auf `false`) und `googletagmanager.com/gtag/js` wird nicht geladen. Nur bei expliziter Ads-Einwilligung wechseln ausschließlich `ad_storage` und `ad_user_data` auf `granted`, während `analytics_storage` und `ad_personalization` dauerhaft auf `denied` bleiben.

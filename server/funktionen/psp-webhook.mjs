@@ -1,0 +1,485 @@
+/* ==========================================================================
+   PSP-WEBHOOK — Fail-closed HTTP-Eingang (66, Vorbereitung, dunkel)
+
+   Verarbeitet eingehende Zahlungsdienstleister-Webhooks strikt fail-closed
+   über `webhookSignaturPruefen` und `erzeugePspHttpAdapter` aus
+   `server/lib/zahlungs-http-transport.mjs`:
+     - Ohne `CENTRIC_PSP_WEBHOOK_AN=1` liefert der Handler sofort `404`
+       (sowohl über `config.aktiv()` in `server.mjs` vor dem Einlesen des
+       Rumpfs als auch im Handler selbst bei direktem Aufruf).
+     - Ohne konfiguriertes Geheimnis (`CENTRIC_PSP_WEBHOOK_GEHEIMNIS`,
+       mindestens 24 Zeichen) antwortet der Handler fail-closed mit `503`.
+     - Ausschließlich `POST` (`405`), strikt `application/json` (`415`),
+       Byte-Obergrenze für den Rohrumpf (`413`), UTF-8-Prüfung (`400`),
+       Tiefendeckel (`zuTief`) und Prototyp-Schlüssel-Sperre (`400`).
+     - HMAC-SHA256-Prüfung in konstanter Zeit (`timingSafeEqual`) mit engem
+       Replay-Zeitfenster (`x-centric-psp-zeitstempel`, `x-centric-psp-signatur`).
+     - Idempotenz je `ereignisId` (Duplikat → `200`, parallel → `409`).
+     - KEINE echten PSP-Netzaufrufe, KEINE echten Abbuchungen, KEIN Logging
+       von Geheimnissen, Signaturen, Roh-Headern, IBANs oder BICs.
+
+   Einbindung in `server.mjs` (bereits automatisch per `funktionenLaden()`
+   geladen, solange diese Datei unter `server/funktionen/` liegt). Falls
+   explizites Einhängen gewünscht ist, Modul `psp-webhook.mjs` unter
+   `server/funktionen/` mit `config` (`path`, `aktiv`, `rumpfMax`,
+   `ohneSitzungMax`) einbinden.
+   ========================================================================== */
+
+import {
+  webhookSignaturPruefen,
+  erzeugePspHttpAdapter,
+} from "../lib/zahlungs-http-transport.mjs";
+import {
+  LIVE_ZAHLUNG_FREIGEGEBEN,
+  BUCHUNG_AKTIV,
+  EREIGNIS_TYPEN,
+  ADAPTER_FEHLERCODES,
+  auditDetailsBereinigen,
+} from "../lib/zahlungsadapter.mjs";
+import { zuTief } from "../lib/rumpftiefe.mjs";
+
+export const PSP_WEBHOOK_PFAD = "/api/psp-webhook";
+export const PSP_WEBHOOK_MAX_BYTES = 64 * 1024;
+export const PSP_WEBHOOK_TOLERANZ_SEK = 300;
+export const PSP_WEBHOOK_SIGNATUR_KOPF = "x-centric-psp-signatur";
+export const PSP_WEBHOOK_ZEITSTEMPEL_KOPF = "x-centric-psp-zeitstempel";
+export const PSP_WEBHOOK_GEHEIMNIS_MIN = 24;
+export const PSP_IDEMPOTENZ_MAX = 10_000;
+export const PSP_IDEMPOTENZ_TTL_MS = 24 * 60 * 60 * 1000;
+
+const EREIGNIS_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+const FELD_ID_RE = /^[A-Za-z0-9._:-]{1,120}$/;
+const ZEITSTEMPEL_RE = /^\d{1,12}$/;
+const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
+const EREIGNIS_TYP_MENGE = new Set(EREIGNIS_TYPEN);
+const UTF8_DEKODER = new TextDecoder("utf-8", { fatal: true });
+
+const SICHERE_KOEPFE = Object.freeze({
+  "content-type": "application/json; charset=utf-8",
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+});
+
+/**
+ * Prüft ausschließlich den Aktivierungsschalter `CENTRIC_PSP_WEBHOOK_AN === "1"`.
+ * @param {NodeJS.ProcessEnv | Record<string, string | undefined>} [env]
+ */
+export function pspWebhookAktiv(env = process.env) {
+  return Boolean(env && env.CENTRIC_PSP_WEBHOOK_AN === "1");
+}
+
+/**
+ * Begrenzter Idempotenzspeicher mit TTL gegen Replay und unbegrenztes Wachstum.
+ * @param {{ maxEintraege?: number, ttlMs?: number }} [opt]
+ */
+export function erzeugeIdempotenzSpeicher(opt = {}) {
+  const maxEintraege = Number.isInteger(opt.maxEintraege) && opt.maxEintraege >= 1
+    ? opt.maxEintraege
+    : PSP_IDEMPOTENZ_MAX;
+  const ttlMs = Number.isInteger(opt.ttlMs) && opt.ttlMs >= 1000
+    ? opt.ttlMs
+    : PSP_IDEMPOTENZ_TTL_MS;
+  /** @type {Map<string, number>} */
+  const gesehen = new Map();
+
+  const aufraeumen = (jetztMs) => {
+    for (const [id, ablaufMs] of gesehen) {
+      if (ablaufMs <= jetztMs) gesehen.delete(id);
+      else break;
+    }
+    while (gesehen.size > maxEintraege) {
+      const aeltester = gesehen.keys().next().value;
+      if (aeltester === undefined) break;
+      gesehen.delete(aeltester);
+    }
+  };
+
+  return Object.freeze({
+    /** @param {string} id @param {number} [jetztMs] */
+    hat(id, jetztMs = Date.now()) {
+      aufraeumen(jetztMs);
+      const ablaufMs = gesehen.get(id);
+      return typeof ablaufMs === "number" && ablaufMs > jetztMs;
+    },
+    /** @param {string} id @param {number} [jetztMs] */
+    merken(id, jetztMs = Date.now()) {
+      aufraeumen(jetztMs);
+      if (gesehen.has(id)) gesehen.delete(id);
+      gesehen.set(id, jetztMs + ttlMs);
+      aufraeumen(jetztMs);
+    },
+    groesse() {
+      return gesehen.size;
+    },
+  });
+}
+
+const STANDARD_IDEMPOTENZ = erzeugeIdempotenzSpeicher();
+/** @type {Set<string>} */
+const STANDARD_IN_ARBEIT = new Set();
+
+function antwortJson(daten, status, zusatzKoepfe = {}) {
+  return new Response(JSON.stringify(daten), {
+    status,
+    headers: { ...SICHERE_KOEPFE, ...zusatzKoepfe },
+  });
+}
+
+function fehlerAntwort(status, code, fehler, zusatzKoepfe = {}) {
+  return antwortJson({ ok: false, code, fehler }, status, zusatzKoepfe);
+}
+
+function istJsonInhaltstyp(headerWert) {
+  if (typeof headerWert !== "string") return false;
+  const medientyp = headerWert.split(";")[0].trim().toLowerCase();
+  return medientyp === "application/json";
+}
+
+function hatVerbotenenSchluessel(wert) {
+  if (!wert || typeof wert !== "object") return false;
+  const gesehen = new WeakSet();
+  const stapel = [wert];
+  while (stapel.length) {
+    const aktuell = stapel.pop();
+    if (!aktuell || typeof aktuell !== "object" || gesehen.has(aktuell)) continue;
+    gesehen.add(aktuell);
+    if (Array.isArray(aktuell)) {
+      for (const el of aktuell) if (el && typeof el === "object") stapel.push(el);
+      continue;
+    }
+    for (const k of Object.keys(aktuell)) {
+      if (VERBOTENE_SCHLUESSEL.has(k)) return true;
+      const v = aktuell[k];
+      if (v && typeof v === "object") stapel.push(v);
+    }
+  }
+  return false;
+}
+
+function geheimnisEntfernen(wert, geheimnis) {
+  const sauber = auditDetailsBereinigen(wert);
+  if (!geheimnis) return sauber;
+  let json = JSON.stringify(sauber);
+  if (!json) return sauber;
+  const escaped = JSON.stringify(geheimnis).slice(1, -1);
+  let geaendert = false;
+  if (json.includes(geheimnis)) {
+    json = json.split(geheimnis).join("[ENTFERNT]");
+    geaendert = true;
+  }
+  if (escaped && escaped !== geheimnis && json.includes(escaped)) {
+    json = json.split(escaped).join("[ENTFERNT]");
+    geaendert = true;
+  }
+  return geaendert ? JSON.parse(json) : sauber;
+}
+
+async function rohtextEinlesen(req, maxBytes) {
+  const clRoh = req.headers.get("content-length");
+  if (clRoh !== null && clRoh.trim() !== "") {
+    if (!/^\d+$/.test(clRoh.trim())) {
+      return { ok: false, status: 400, code: "CONTENT_LENGTH_UNGUELTIG", fehler: "Content-Length ist ungültig." };
+    }
+    if (Number(clRoh.trim()) > maxBytes) {
+      return { ok: false, status: 413, code: "RUMPF_ZU_GROSS", fehler: "Anfrage zu groß." };
+    }
+  }
+  if (!req.body) return { ok: true, rohtext: "" };
+  const reader = req.body.getReader();
+  /** @type {Uint8Array[]} */
+  const teile = [];
+  let gesamt = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!(value instanceof Uint8Array)) continue;
+      gesamt += value.byteLength;
+      if (gesamt > maxBytes) {
+        await reader.cancel().catch(() => { /* Stromabbruch bei Größenüberschreitung */ });
+        return { ok: false, status: 413, code: "RUMPF_ZU_GROSS", fehler: "Anfrage zu groß." };
+      }
+      teile.push(value);
+    }
+  } catch {
+    return { ok: false, status: 400, code: "ROHTEXT_NICHT_LESBAR", fehler: "Anfragerumpf nicht lesbar." };
+  }
+  if (gesamt === 0) return { ok: true, rohtext: "" };
+  try {
+    return { ok: true, rohtext: UTF8_DEKODER.decode(Buffer.concat(teile, gesamt)) };
+  } catch {
+    return { ok: false, status: 400, code: "ROHTEXT_UNGUELTIG_UTF8", fehler: "Anfragerumpf ist kein gültiges UTF-8." };
+  }
+}
+
+function ereignisValidieren(daten) {
+  if (!daten || typeof daten !== "object" || Array.isArray(daten)) {
+    return { ok: false, code: "JSON_UNGUELTIG", fehler: "JSON-Objekt erwartet." };
+  }
+  if (zuTief(daten)) {
+    return { ok: false, code: "RUMPF_ZU_TIEF", fehler: "JSON-Rumpf ist zu tief verschachtelt." };
+  }
+  if (hatVerbotenenSchluessel(daten)) {
+    return { ok: false, code: ADAPTER_FEHLERCODES.PROTOTYP_SCHLUESSEL, fehler: "Unzulässiger Schlüssel im Rumpf." };
+  }
+  const ereignisId = typeof daten.ereignisId === "string" ? daten.ereignisId.trim() : "";
+  if (!EREIGNIS_ID_RE.test(ereignisId)) {
+    return { ok: false, code: "EREIGNIS_ID_UNGUELTIG", fehler: "ereignisId fehlt oder ist ungültig." };
+  }
+  const typ = typeof daten.typ === "string" ? daten.typ.trim() : "";
+  if (!EREIGNIS_TYP_MENGE.has(typ)) {
+    return { ok: false, code: "EREIGNIS_TYP_UNGUELTIG", fehler: "Ereignistyp nicht unterstützt." };
+  }
+  /** @type {Record<string, any>} */
+  const normalisiert = { ereignisId, typ };
+  if (daten.mandantId !== undefined && daten.mandantId !== null) {
+    if (typeof daten.mandantId !== "string" || !FELD_ID_RE.test(daten.mandantId.trim())) {
+      return { ok: false, code: "EINGABE_UNGUELTIG", fehler: "mandantId ist ungültig." };
+    }
+    normalisiert.mandantId = daten.mandantId.trim();
+  }
+  if (daten.einzugId !== undefined && daten.einzugId !== null) {
+    if (typeof daten.einzugId !== "string" || !FELD_ID_RE.test(daten.einzugId.trim())) {
+      return { ok: false, code: "EINGABE_UNGUELTIG", fehler: "einzugId ist ungültig." };
+    }
+    normalisiert.einzugId = daten.einzugId.trim();
+  }
+  if (daten.betragCent !== undefined && daten.betragCent !== null) {
+    if (typeof daten.betragCent !== "number" || !Number.isSafeInteger(daten.betragCent) || daten.betragCent < 0) {
+      return { ok: false, code: "EINGABE_UNGUELTIG", fehler: "betragCent ist ungültig." };
+    }
+    normalisiert.betragCent = daten.betragCent;
+  }
+  return { ok: true, ereignis: normalisiert };
+}
+
+function protokolliere(auditFn, geheimnis, eintrag) {
+  if (typeof auditFn !== "function") return;
+  try {
+    auditFn(geheimnisEntfernen(eintrag, geheimnis));
+  } catch { /* Audit-Fehler blockieren nie die fail-closed HTTP-Antwort */ }
+}
+
+/**
+ * Fail-closed Handler für eingehende PSP-Webhooks.
+ * @param {Request} req
+ * @param {{
+ *   env?: NodeJS.ProcessEnv | Record<string, string | undefined>,
+ *   aktiv?: boolean,
+ *   geheimnis?: string,
+ *   jetztSek?: number | (() => number),
+ *   toleranzSek?: number,
+ *   maxBytes?: number,
+ *   adapter?: ReturnType<typeof erzeugePspHttpAdapter>,
+ *   idempotenzSpeicher?: ReturnType<typeof erzeugeIdempotenzSpeicher>,
+ *   inArbeit?: Set<string>,
+ *   audit?: (e: Record<string, any>) => void,
+ * }} [opt]
+ * @returns {Promise<Response>}
+ */
+export async function pspWebhookBehandeln(req, opt = {}) {
+  const env = opt.env || process.env;
+  const auditFn = opt.audit;
+  const geheimnis = opt.geheimnis !== undefined ? opt.geheimnis : env.CENTRIC_PSP_WEBHOOK_GEHEIMNIS;
+  const geheimnisSauber = typeof geheimnis === "string" ? geheimnis : "";
+
+  const istAktiv = opt.aktiv !== undefined ? opt.aktiv === true : pspWebhookAktiv(env);
+  if (!istAktiv) {
+    protokolliere(auditFn, geheimnisSauber, { bereich: "psp_webhook", status: 404, code: "NICHT_AKTIV" });
+    return fehlerAntwort(404, "NICHT_AKTIV", "Nicht gefunden.");
+  }
+
+  if (!req || req.method !== "POST") {
+    protokolliere(auditFn, geheimnisSauber, { bereich: "psp_webhook", status: 405, code: "METHODE_NICHT_ERLAUBT" });
+    return fehlerAntwort(405, "METHODE_NICHT_ERLAUBT", "Nur POST ist erlaubt.", { allow: "POST" });
+  }
+
+  if (typeof geheimnis !== "string" || geheimnis.trim().length < PSP_WEBHOOK_GEHEIMNIS_MIN) {
+    protokolliere(auditFn, geheimnisSauber, { bereich: "psp_webhook", status: 503, code: "WEBHOOK_NICHT_KONFIGURIERT" });
+    return fehlerAntwort(503, "WEBHOOK_NICHT_KONFIGURIERT", "Webhook ist nicht konfiguriert.");
+  }
+
+  if (!istJsonInhaltstyp(req.headers.get("content-type"))) {
+    protokolliere(auditFn, geheimnisSauber, { bereich: "psp_webhook", status: 415, code: "INHALTSTYP_UNGUELTIG" });
+    return fehlerAntwort(415, "INHALTSTYP_UNGUELTIG", "Content-Type muss application/json sein.");
+  }
+
+  const maxBytes = Number.isInteger(opt.maxBytes) && opt.maxBytes >= 1 && opt.maxBytes <= PSP_WEBHOOK_MAX_BYTES
+    ? opt.maxBytes
+    : PSP_WEBHOOK_MAX_BYTES;
+  const gelesen = await rohtextEinlesen(req, maxBytes);
+  if (!gelesen.ok) {
+    protokolliere(auditFn, geheimnisSauber, { bereich: "psp_webhook", status: gelesen.status, code: gelesen.code });
+    return fehlerAntwort(gelesen.status, gelesen.code, gelesen.fehler);
+  }
+  if (!gelesen.rohtext.length) {
+    protokolliere(auditFn, geheimnisSauber, { bereich: "psp_webhook", status: 400, code: "ROHTEXT_LEER" });
+    return fehlerAntwort(400, "ROHTEXT_LEER", "Anfragerumpf darf nicht leer sein.");
+  }
+
+  const zeitstempelRoh = (req.headers.get(PSP_WEBHOOK_ZEITSTEMPEL_KOPF) || "").trim();
+  if (!ZEITSTEMPEL_RE.test(zeitstempelRoh)) {
+    protokolliere(auditFn, geheimnisSauber, { bereich: "psp_webhook", status: 403, code: "ZEITSTEMPEL_UNGUELTIG" });
+    return fehlerAntwort(403, "ZEITSTEMPEL_UNGUELTIG", "Webhook-Zeitstempel fehlt oder ist ungültig.");
+  }
+  const zeitstempelSek = Number(zeitstempelRoh);
+  const jetztSek = typeof opt.jetztSek === "function"
+    ? opt.jetztSek()
+    : (Number.isFinite(opt.jetztSek) ? opt.jetztSek : Math.floor(Date.now() / 1000));
+  const toleranzSek = Number.isInteger(opt.toleranzSek) && opt.toleranzSek >= 1 && opt.toleranzSek <= 3600
+    ? opt.toleranzSek
+    : PSP_WEBHOOK_TOLERANZ_SEK;
+  const signaturHeader = (req.headers.get(PSP_WEBHOOK_SIGNATUR_KOPF) || "").trim();
+
+  const sigPruefung = webhookSignaturPruefen({
+    rohtext: gelesen.rohtext,
+    signaturHeader,
+    geheimnis,
+    zeitstempelSek,
+    jetztSek,
+    toleranzSek,
+  });
+  if (!sigPruefung.ok) {
+    protokolliere(auditFn, geheimnisSauber, { bereich: "psp_webhook", status: 403, code: sigPruefung.grund });
+    return fehlerAntwort(403, sigPruefung.grund || "SIGNATUR_UNGUELTIG", "Webhook-Signatur abgelehnt.");
+  }
+
+  let rohDaten;
+  try {
+    rohDaten = JSON.parse(gelesen.rohtext);
+  } catch {
+    protokolliere(auditFn, geheimnisSauber, { bereich: "psp_webhook", status: 400, code: "JSON_UNGUELTIG" });
+    return fehlerAntwort(400, "JSON_UNGUELTIG", "Anfragerumpf ist kein gültiges JSON.");
+  }
+
+  const valid = ereignisValidieren(rohDaten);
+  if (!valid.ok) {
+    protokolliere(auditFn, geheimnisSauber, { bereich: "psp_webhook", status: 400, code: valid.code });
+    return fehlerAntwort(400, valid.code, valid.fehler);
+  }
+
+  const { ereignis } = valid;
+  const idempotenz = opt.idempotenzSpeicher || STANDARD_IDEMPOTENZ;
+  const inArbeit = opt.inArbeit || STANDARD_IN_ARBEIT;
+  const jetztMs = Math.round(jetztSek * 1000);
+
+  if (idempotenz.hat(ereignis.ereignisId, jetztMs)) {
+    protokolliere(auditFn, geheimnisSauber, {
+      bereich: "psp_webhook",
+      status: 200,
+      code: "EREIGNIS_BEREITS_VERARBEITET",
+      ereignisId: ereignis.ereignisId,
+      typ: ereignis.typ,
+      duplikat: true,
+    });
+    return antwortJson({
+      ok: true,
+      duplikat: true,
+      verarbeitet: false,
+      ereignisId: ereignis.ereignisId,
+      typ: ereignis.typ,
+      code: "EREIGNIS_BEREITS_VERARBEITET",
+      liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
+      buchungAktiv: BUCHUNG_AKTIV,
+    }, 200);
+  }
+
+  if (inArbeit.has(ereignis.ereignisId)) {
+    protokolliere(auditFn, geheimnisSauber, {
+      bereich: "psp_webhook",
+      status: 409,
+      code: "EREIGNIS_IN_BEARBEITUNG",
+      ereignisId: ereignis.ereignisId,
+      typ: ereignis.typ,
+    });
+    return fehlerAntwort(409, "EREIGNIS_IN_BEARBEITUNG", "Ereignis wird bereits verarbeitet.");
+  }
+
+  inArbeit.add(ereignis.ereignisId);
+  try {
+    // Standardadapter ist absichtlich ohne basisUrl/apiSchluessel/fetchFn: 0 Netzaufrufe, LIVE_GESPERRT.
+    const adapter = opt.adapter || erzeugePspHttpAdapter({ anbieterId: "psp-webhook-inaktiv" });
+    const ergebnis = await adapter.ereignisVerarbeiten(geheimnisEntfernen(ereignis, geheimnisSauber));
+
+    if (ergebnis && ergebnis.ok === true) {
+      idempotenz.merken(ereignis.ereignisId, jetztMs);
+      protokolliere(auditFn, geheimnisSauber, {
+        bereich: "psp_webhook",
+        status: 200,
+        code: "EREIGNIS_VERARBEITET",
+        ereignisId: ereignis.ereignisId,
+        typ: ereignis.typ,
+        duplikat: false,
+      });
+      return antwortJson({
+        ok: true,
+        angenommen: true,
+        verarbeitet: true,
+        duplikat: false,
+        ereignisId: ereignis.ereignisId,
+        typ: ereignis.typ,
+        code: "EREIGNIS_VERARBEITET",
+        liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
+        buchungAktiv: BUCHUNG_AKTIV,
+      }, 200);
+    }
+
+    if (ergebnis && ergebnis.code === ADAPTER_FEHLERCODES.LIVE_GESPERRT) {
+      idempotenz.merken(ereignis.ereignisId, jetztMs);
+      protokolliere(auditFn, geheimnisSauber, {
+        bereich: "psp_webhook",
+        status: 202,
+        code: ADAPTER_FEHLERCODES.LIVE_GESPERRT,
+        ereignisId: ereignis.ereignisId,
+        typ: ereignis.typ,
+        duplikat: false,
+      });
+      return antwortJson({
+        ok: true,
+        angenommen: true,
+        verarbeitet: false,
+        duplikat: false,
+        ereignisId: ereignis.ereignisId,
+        typ: ereignis.typ,
+        code: ADAPTER_FEHLERCODES.LIVE_GESPERRT,
+        liveZahlungFreigegeben: LIVE_ZAHLUNG_FREIGEGEBEN,
+        buchungAktiv: BUCHUNG_AKTIV,
+      }, 202);
+    }
+
+    const fehlerCode = ergebnis && typeof ergebnis.code === "string"
+      ? ergebnis.code
+      : "ADAPTER_FEHLER";
+    protokolliere(auditFn, geheimnisSauber, {
+      bereich: "psp_webhook",
+      status: 503,
+      code: fehlerCode,
+      ereignisId: ereignis.ereignisId,
+      typ: ereignis.typ,
+    });
+    return fehlerAntwort(503, fehlerCode, "Ereignis konnte derzeit nicht verarbeitet werden.");
+  } catch {
+    protokolliere(auditFn, geheimnisSauber, {
+      bereich: "psp_webhook",
+      status: 500,
+      code: "WEBHOOK_FEHLER",
+      ereignisId: ereignis.ereignisId,
+      typ: ereignis.typ,
+    });
+    return fehlerAntwort(500, "WEBHOOK_FEHLER", "Interner Fehler bei der Webhook-Verarbeitung.");
+  } finally {
+    inArbeit.delete(ereignis.ereignisId);
+  }
+}
+
+/** @param {Request} req */
+export default function pspWebhookDefault(req) {
+  return pspWebhookBehandeln(req);
+}
+
+export const config = {
+  path: "/api/psp-webhook",
+  aktiv: () => pspWebhookAktiv(),
+  rumpfMax: PSP_WEBHOOK_MAX_BYTES,
+  ohneSitzungMax: PSP_WEBHOOK_MAX_BYTES,
+};

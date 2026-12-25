@@ -24,6 +24,7 @@ const GEPINNT = [
   "CENTRIC_KETTE_AUS",
   "CENTRIC_KI_ANBIETER_LIVE",                 // BE-02 (Entscheidung 24.12.2026): Live-KI-Anbieter nur bei genau ja (Vorgabe aus)
   "CENTRIC_KI_BR_PAUSE",                    // § 6.5 (Entscheidung 19.12.2026): Vorgabe an, nur aus schaltet ab
+  "CENTRIC_KI_NACHTLAUF_AN",                // Wave-25H: optionaler KI-Batch-Nachtlauf-Takt nur bei genau 1 (sonst aus)
   "CENTRIC_KI_NOTSCHALTER",                 // WP-I16: Betreiber-Notschalter, sperrt nur
   "CENTRIC_KLAERUNGSBERICHT",               // § 6.6 (Entscheidung 19.12.2026): Vorgabe an, nur aus schaltet ab
   "CENTRIC_KONTOWIEDERHERSTELLUNG",
@@ -32,6 +33,7 @@ const GEPINNT = [
   "CENTRIC_PLANER_AUTO_SCHEDULER",          // P0-A: Hintergrund-Scheduler der autonomen Planung (Vorgabe an; nur aus schaltet ab)
   "CENTRIC_PROBECONTAINER",
   "CENTRIC_PRUEFLINK",
+  "CENTRIC_PSP_WEBHOOK_AN",                 // Wave-25H: fail-closed PSP-Webhook-Endpunkt nur bei genau 1 (sonst aus)
   "CENTRIC_PUSH_ANMELDUNG_SPERRE",   // PUSH-1 (11.12.2026): Notschalter, jede Angabe außer unbelegt/leer/false sperrt
   "CENTRIC_PUSH_ZUSTELLUNG_SPERRE",
   "CENTRIC_QA_MODUS",

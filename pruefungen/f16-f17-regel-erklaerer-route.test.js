@@ -237,6 +237,7 @@ describe("54-F16/F17 Route-Metadaten, Methoden-Guard, CSRF, 401 und Raumtor", ()
       path: [PFAD_F16, PFAD_F17],
       rumpfMax: RUMPF_MAX,
       lesegrenze: true,
+      kiDispatcher: true,
     });
     expect(FUNKTIONEN.F16.rollen).toEqual(["leitung", "planer"]);
     expect(FUNKTIONEN.F17.rollen).toEqual(["leitung", "planer"]);

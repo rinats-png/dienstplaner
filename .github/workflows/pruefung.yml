@@ -635,6 +635,8 @@ jobs:
         run: npm run pruefung:p29-gesamt
       - name: P30 Härtungen (W01-W12)
         run: npm run pruefung:p30-gesamt
+      - name: P31/P32 Härtungen
+        run: npm run pruefung:p31-gesamt
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail

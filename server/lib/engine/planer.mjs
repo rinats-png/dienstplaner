@@ -185,7 +185,7 @@ import { lueckenUrsache, budgetNeu } from "./luckenursache.mjs";
 import { neuesVorgabenBudget, vorgabenPlanFortschreiben } from "../vorgabenwirkung.mjs";
 import { VORGABEN_WIRKUNG_GRENZE } from "../vorgaben.mjs";
 import { modulAktivSatz } from "../branchenbefunde.mjs";
-import { besetzung, personTag, kontoPrognose, sollStunden, istStunden, abwesenheitAm, qualGueltig, daByIdFuer, besMapFuer, KEIN_AB_CACHE, istLaufCacheSetzen, istLaufCacheLesen, ptagLaufCacheSetzen, ptagLaufCacheLesen } from "./plan.mjs";
+import { besetzung, personTag, kontoPrognose, sollStunden, istStunden, abwesenheitAm, qualGueltig, daByIdFuer, besMapFuer, besSchluessel, KEIN_AB_CACHE, istLaufCacheSetzen, istLaufCacheLesen, ptagLaufCacheSetzen, ptagLaufCacheLesen } from "./plan.mjs";
 import { sonntagsArbeit, fachkraftQuoteDienste, fachkraftQuoteLuecke, istFachkraftQuote } from "./befunde.mjs";
 import { dauer, tagNr, tagAus } from "../schutzpruefung.mjs";
 import { ersatzVorschlaege, hindernisBefunde, nachtJahr, stufeRang, verdraengt, folgeVorwaerts, branchenVorabSetzen, planbefundeNeu, planbefundAufwandHoechst, planbefundAufwandMonat, PLANBEFUND_GRENZE, hindertVorschlag } from "./einsatz.mjs";
@@ -1155,14 +1155,15 @@ export function planeVorschlag(m, ym, opt = {}) {
         }
       }
       if (alt === neu) {
-        besMapFuer(alt).delete(d);
+        besMapFuer(alt).delete(besSchluessel(d));
       } else {
         const von = besMapFuer(alt), nach = besMapFuer(neu);
         for (let i = 0; i < tage.length; i++) {
           const td = tage[i];
           if (td === d) continue;
-          const v = von.get(td);
-          if (v !== undefined) nach.set(td, v);
+          const tk = besSchluessel(td);
+          const v = von.get(tk);
+          if (v !== undefined) nach.set(tk, v);
         }
       }
       if (eAn) ER.erben(alt, neu, d);
@@ -1191,7 +1192,7 @@ export function planeVorschlag(m, ym, opt = {}) {
     const t = TAG_MERK.get(alt);
     if (t) { const n = new Map(t); n.delete(d); TAG_MERK.set(neu, n); }
     const von = besMapFuer(alt), nach = besMapFuer(neu);
-    for (let i = 0; i < tage.length; i++) { const td = tage[i]; if (td === d) continue; const v = von.get(td); if (v !== undefined) nach.set(td, v); }
+    for (let i = 0; i < tage.length; i++) { const td = tage[i]; if (td === d) continue; const tk = besSchluessel(td); const v = von.get(tk); if (v !== undefined) nach.set(tk, v); }
     if (eAn) ER.erben(alt, neu, d);
     if (vorher.length) {
       const n = new Map();
@@ -1205,7 +1206,7 @@ export function planeVorschlag(m, ym, opt = {}) {
   const verdrKosten = sollModus && !m.dienstarten.some((x) => x && x.posten) ? 0 : 2 * P;
   /** Aufwand der Besetzung eines Tags. Soll-Modus: liegt sie für diesen Stand schon vor (geerbt oder gerechnet), ist es keine neue Arbeit
       — die vielen Durchgänge des Aufbaus lesen jeden Tag immer wieder. Sonst (und ohne die Option, wie bisher) P Personen. */
-  const besKosten = (stand, d) => (sollModus && besMapFuer(stand).has(d) ? 0 : P);
+  const besKosten = (stand, d) => (sollModus && besMapFuer(stand).has(besSchluessel(d)) ? 0 : P);
   /** Stand mit geänderten Abweichungen; die Aggregate der Vorgaben wandern mit (nur dieser Tag wird nachgelesen). */
   const kannAufbauInPlace = !hatPostenPlan && !m.sichtEntwuerfe && !(Array.isArray(m.vorgaben) && m.vorgaben.length > 0);
   const setze = (stand, pid, d, wert, inPlace = false) => {
@@ -1295,8 +1296,8 @@ export function planeVorschlag(m, ym, opt = {}) {
     if (aufbauAm) ALT_MERK.set(stand, aufbauAm);
     const aufbauInPlaceDirekt = kannAufbauInPlace && !eAn;
     /* Die Besetzung des Bestands ist für die Kapazität schon gerechnet (und angemeldet): derselbe Plan, dieselben Werte. */
-    if (vorPlan) { const von = besMapFuer(vorPlan); for (const d of tage) { const v = von.get(d); if (v !== undefined) aufbauBes.set(d, v); } }
-    const besKostenAufbau = (d) => (sollModus && aufbauBes.has(d) ? 0 : P);
+    if (vorPlan) { const von = besMapFuer(vorPlan); for (const d of tage) { const tk = besSchluessel(d); const v = von.get(tk); if (v !== undefined) aufbauBes.set(tk, v); } }
+    const besKostenAufbau = (d) => (sollModus && aufbauBes.has(besSchluessel(d)) ? 0 : P);
     const setzeAufbau = (pid, d, wert) => {
       if (!aufbauInPlaceDirekt) { stand = setze(stand, pid, d, wert, true); return; }
       const k = `${pid}|${d}`;
@@ -1325,7 +1326,7 @@ export function planeVorschlag(m, ym, opt = {}) {
           else if (oldEntry.extra) oldEntry.extra.delete(d);
         }
       }
-      aufbauBes.delete(d);
+      aufbauBes.delete(besSchluessel(d));
       if (aufbauAm && aufbauAm.size) aufbauAm.delete(pid);
       if (zuletzt && zuletzt.stand === stand && zuletzt.pid === pid && zuletzt.d === d && zuletzt.daId === wert && zuletzt.neuAus.size && pVon.has(pid)) {
         const a = altAuf(stand, pVon.get(pid));

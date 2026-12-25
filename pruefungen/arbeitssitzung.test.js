@@ -673,7 +673,7 @@ describe("Jeder produktive Zugriffspfad prüft mit", () => {
     /* PB-35 (25.12.2026): branchenregelwerke.mjs liest die Sitzung über arbeitssitzungLesen. */
     expect(leser.sort()).toEqual(["altplan-upload.mjs", "altplan.mjs", "ausfallvorschlag.mjs", "branchenregelwerke.mjs", "daten.mjs", "dienstmodell.mjs", "einladung-stapel.mjs", "einladung.mjs",
       "einrichtungszugriff.mjs", "einsatzauswertung.mjs", "erklaerer.mjs", "fragendaten.mjs", "governance.mjs", "grosskunden.mjs",
-      "gutachten.mjs", "hilfe.mjs", "import.mjs", "kalender.mjs", "ki-loeschkontrolle.mjs", "lage.mjs", "lagerwellen.mjs", "mitbestimmung.mjs", "nachrichtenwerkstatt.mjs", "planaenderungen.mjs",
+      "gutachten.mjs", "hilfe.mjs", "import.mjs", "kalender.mjs", "ki-loeschkontrolle.mjs", "lage.mjs", "lagerwellen.mjs", "mitbestimmung.mjs", "nachrichtenwerkstatt.mjs", "personalansatz.mjs", "planaenderungen.mjs",
       "planhistorie.mjs", "preisverwaltung.mjs", "qa-testausgang.mjs", "rabatte.mjs", "regel-erklaerer.mjs", "revierkontrolle.mjs", "rueckmeldung.mjs", "schichtmodell-analyse.mjs", "supportzugriff.mjs", "tarifwechsel.mjs", "tourenplan.mjs", "vertretung.mjs",
       "wechselschicht.mjs", "zahlungsstatus.mjs", "zustellung.mjs"]);
     expect(roh, "Dateien, die eine Sitzung auf dem alten Weg lesen").toEqual([]);

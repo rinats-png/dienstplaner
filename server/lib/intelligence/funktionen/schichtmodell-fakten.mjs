@@ -42,17 +42,27 @@ function ebeneDifferenz(basisWerte, varianteWerte) {
 }
 
 /**
+ * Rechnet unpersönliche F8-Schichtmodell-Kennzahlen geprüft: gibt `null` ohne Tarif
+ * oder bei ungültiger Eingabe/Analyse zurück (fail closed für P-10-Gegenrechnung).
+ * @param {any} sicht @param {string} tag
+ * @returns {Array<{ feld: string, ref: string, wert: number }> | null}
+ */
+export function schichtmodellKennzahlenGeprueft(sicht, tag) {
+  if (!sicht || typeof sicht !== "object" || typeof tag !== "string" || !f8ImTarif(sicht, tag)) return null;
+  const r = /** @type {any} */ (mitTagesdatum(tag, () => schichtmodellAnalyse(sicht, { stichtag: tag })));
+  if (!r || r.ok !== true || !r.ebenen || typeof r.ebenen !== "object") return null;
+  return Object.entries(r.ebenen).flatMap(([ebene, werte]) => Object.entries(werte || {})
+    .filter(([, wert]) => typeof wert === "number" && Number.isFinite(wert))
+    .map(([id, wert]) => ({ feld: "kennzahl.wert", ref: `${ebene}.${id}`, wert })));
+}
+
+/**
  * Faktenquelle des Gateways (WP-I12-Schnittstelle). Die Sicht ist die Rollensicht des Faktenpakets.
  * @param {() => string} heute JJJJ-MM-TT
  */
 export const schichtmodellFaktenquelle = (heute) => ({ funktion, sicht }) => {
-  const tag = heute();
-  if (funktion !== "F8" || !f8ImTarif(sicht, tag)) return [];
-  const r = /** @type {any} */ (mitTagesdatum(tag, () => schichtmodellAnalyse(sicht, { stichtag: tag })));
-  if (!r.ok) return [];
-  return Object.entries(r.ebenen).flatMap(([ebene, werte]) => Object.entries(werte || {})
-    .filter(([, wert]) => typeof wert === "number")
-    .map(([id, wert]) => ({ feld: "kennzahl.wert", ref: `${ebene}.${id}`, wert })));
+  if (funktion !== "F8") return [];
+  return schichtmodellKennzahlenGeprueft(sicht, heute()) || [];
 };
 
 /**

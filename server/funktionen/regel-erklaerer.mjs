@@ -13,29 +13,40 @@ import { mitTarifHinweis, tarifWegPruefen } from "../lib/tarif-weg.mjs";
 import { funktionEintrag, rolleDarf } from "../lib/intelligence/positivliste.mjs";
 import { SATZ_MAX, satzUebersetzen } from "../lib/regel-satz.mjs";
 import { vorgabenKonflikte } from "../lib/vorgaben-konflikte.mjs";
+import { betriebstag } from "../lib/betriebszeit.mjs";
+import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
+import { ausgabeZahlenInMenge } from "../lib/intelligence/funktionen/personalansatz-fakten.mjs";
+import { sperrlisteBilden, textPruefen } from "../lib/intelligence/leckpruefung.mjs";
 
 /* ==========================================================================
-   REGEL-ERKLÄRER (54-F16, 54-F17) — rein deterministische HTTP-Route
+   REGEL-ERKLÄRER (54-F16, 54-F17) — deterministische HTTP-Route mit optionalem
+   KI-Dispatcher
 
      POST /api/regel-uebersetzen  { satz: string, id?: string }  (F16)
      POST /api/regel-konflikte    {}                             (F17)
 
-   Streng deterministisch: delegiert ausschließlich an `satzUebersetzen` (F16)
-   und `vorgabenKonflikte` (F17) — kein Modell, kein Gateway, kein Netz, kein
-   Schreiben in den Bestand. Zugriff nur nach der WIRKSAMEN Rolle gemäß
-   `server/lib/intelligence/positivliste.mjs` (F16/F17: leitung, planer),
-   nie Demo-, Sicherungs-, Intelligence- oder Platzhalterzugänge, nur bei
-   freigegebener Betriebssteuerung (`F16` bzw. `F17`, inkl. Pause und
-   Notschalter). Tarifprüfung läuft zentral über `tarif-weg.mjs` (`R16`,
+   Der Kern delegiert ausschließlich an `satzUebersetzen` (F16) und
+   `vorgabenKonflikte` (F17) — kein Schreiben in den Bestand. Nur bei
+   vollständig offenem BE-02-Live-Gate (EU-Residenz), injiziertem
+   `kontext.dispatcher`, nicht erschöpften Credits und freigegebener
+   Betriebssteuerung (`F16` bzw. `F17`, inkl. Pause und Notschalter) wird
+   optional eine gekennzeichnete, zahlen- und leckgeprüfte Zusammenfassung
+   ergänzt. Abgelehnte F16-Sätze sowie Sätze mit Sperrlisten-Treffern und
+   konfliktfreie F17-Läufe rufen den Dispatcher niemals auf. Zugriff nur nach
+   der WIRKSAMEN Rolle gemäß `server/lib/intelligence/positivliste.mjs`
+   (F16/F17: leitung, planer), nie Demo-, Sicherungs-, Intelligence- oder
+   Platzhalterzugänge. Tarifprüfung läuft zentral über `tarif-weg.mjs` (`R16`,
    Standardmodus `protokoll` mit Hinweis-Header, `strikt` liefert 403).
    ========================================================================== */
 
 const PFAD_UEBERSETZEN = "/api/regel-uebersetzen";
 const PFAD_KONFLIKTE = "/api/regel-konflikte";
 const RUMPF_MAX = 16 * 1024;
+const KI_TEXT_MAX = 4000;
 const DEFAULT_VORGABEN_ID = "vg-entwurf";
 const VORGABEN_ID_MUSTER = /^[a-z0-9][a-z0-9-]{0,29}$/;
 const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+const URSACHE_ZAHL_MUSTER = /(?<!\d)\d+(?:[.,]\d+)?/g;
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 /** @param {any} d @param {number} [status] @param {Record<string, string>} [extraKopf] */
@@ -49,10 +60,124 @@ const antwort = (d, status = 200, extraKopf = {}) => new Response(JSON.stringify
   },
 });
 
-export default (req) => regelErklaererBehandeln(req);
+function creditsGesperrt(mandant) {
+  const b = mandant && mandant.intelligenceBuchung;
+  if (!b || typeof b !== "object") return false;
+  const stand = geminiKundenCreditStand({
+    tarifId: b.tarif,
+    zusatzpakete: Number.isInteger(b.zusatzpakete) ? b.zusatzpakete : 0,
+    verbrauchCredits: Number.isFinite(b.verbrauchCredits) ? b.verbrauchCredits : 0,
+  });
+  return !!stand && stand.gesperrt === true;
+}
 
-/** @param {Request} req */
-export async function regelErklaererBehandeln(req) {
+function liveGateOffen() {
+  try {
+    const st = geminiBetriebsStatus();
+    return !!st && st.bereit === true && st.euDatenresidenz === true;
+  } catch {
+    return false;
+  }
+}
+
+function waehleDispatcher(optionen, mandant) {
+  if (creditsGesperrt(mandant) || !liveGateOffen()) return null;
+  const injiziert = optionen && optionen.dispatcher
+    && typeof optionen.dispatcher.ausfuehren === "function"
+    && typeof optionen.dispatcher.status === "function"
+    ? optionen.dispatcher
+    : null;
+  if (!injiziert) return null;
+  try {
+    return injiziert.status()?.bereit === true ? injiziert : null;
+  } catch {
+    return null;
+  }
+}
+
+/** @param {any} wert @param {Set<number>} ziel @param {number} [tiefe] */
+function zahlenSammeln(wert, ziel, tiefe = 0) {
+  if (tiefe > 8 || wert === null || wert === undefined) return;
+  if (typeof wert === "number") {
+    if (Number.isFinite(wert)) ziel.add(Object.is(wert, -0) ? 0 : wert);
+    return;
+  }
+  if (Array.isArray(wert)) {
+    for (const item of wert) zahlenSammeln(item, ziel, tiefe + 1);
+    return;
+  }
+  if (typeof wert === "object") {
+    for (const v of Object.values(wert)) zahlenSammeln(v, ziel, tiefe + 1);
+  }
+}
+
+/** @param {any[]} konflikte */
+function konfliktZahlenMenge(konflikte) {
+  /** @type {Set<number>} */
+  const werte = new Set();
+  if (!Array.isArray(konflikte)) return werte;
+  werte.add(konflikte.length);
+  for (const k of konflikte) {
+    if (!k || typeof k.ursache !== "string") continue;
+    for (const m of k.ursache.matchAll(URSACHE_ZAHL_MUSTER)) {
+      const n = Number(m[0].replace(",", "."));
+      if (Number.isFinite(n)) werte.add(Object.is(n, -0) ? 0 : n);
+    }
+  }
+  return werte;
+}
+
+async function regelZusammenfassungHolen(dispatcher, funktion, sitzung, sperrliste, eingabe, erlaubteWerte, erlaubteDaten) {
+  if (!dispatcher) return null;
+  try {
+    const erg = await dispatcher.ausfuehren({
+      funktion,
+      sitzung,
+      anfrage: { funktion, eingabe },
+      deterministischerRueckfall: () => null,
+    });
+    if (!erg || erg.ok !== true || erg.modus !== "gemini_gateway" || !erg.ergebnis || typeof erg.ergebnis !== "object") {
+      return null;
+    }
+    const g = erg.ergebnis;
+    const text = g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
+    const k = g.kennzeichnung;
+    if (!text || [...text].length > KI_TEXT_MAX || !k || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) {
+      return null;
+    }
+    if (!ausgabeZahlenInMenge({ text }, erlaubteWerte, { erlaubteDaten })) return null;
+    if (!textPruefen(text, sperrliste).ok) return null;
+    return {
+      verfuegbar: true,
+      quelle: "gemini",
+      text,
+      kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true },
+    };
+  } catch {
+    /* Nie der Text der Ausnahme: er könnte Plandaten oder Geheimnisse nennen. */
+    return null;
+  }
+}
+
+async function nachPruefungRegel(s, funktion) {
+  const nachTor = await sitzungsRaumTor(store(), s);
+  if (nachTor) return nachTor;
+  const nachGelesen = await bestandLesen(store(), s.bestand);
+  const nachBestand = nachGelesen && nachGelesen.bestand;
+  const nachRolle = wirksameRolle(s, nachBestand);
+  if (!rolleDarf(funktionEintrag(funktion), nachRolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
+  const nachMandant = eigenerMandant(nachBestand, s);
+  const nachOk = !!nachMandant && !kiNotschalterGreift(s.bestand, nachMandant.id)
+    && kiBetriebsEntscheidung(nachMandant.einstellungen, funktion) === "OK"
+    && !creditsGesperrt(nachMandant)
+    && liveGateOffen();
+  return nachOk ? null : antwort({ fehler: "Gibt es nicht." }, 404);
+}
+
+export default (req, kontext) => regelErklaererBehandeln(req, kontext && kontext.dispatcher ? { dispatcher: kontext.dispatcher } : {});
+
+/** @param {Request} req @param {{ dispatcher?: any }} [optionen] */
+export async function regelErklaererBehandeln(req, optionen = {}) {
   const url = new URL(req.url);
   const pfad = url.pathname;
   const funktion = pfad === PFAD_UEBERSETZEN ? "F16" : pfad === PFAD_KONFLIKTE ? "F17" : null;
@@ -138,14 +263,68 @@ export async function regelErklaererBehandeln(req) {
       }
       const id = hatId ? rumpf.id : DEFAULT_VORGABEN_ID;
       const ergebnis = satzUebersetzen(rumpf.satz, mandant, id);
-      return mitTarifHinweis(antwort({ ok: true, funktion: "F16", ...ergebnis }, 200), tarifErg.erg);
+      const dispatcher = waehleDispatcher(optionen, mandant);
+      const satzBereinigt = rumpf.satz.trim();
+      let zusammenfassung = null;
+      if (dispatcher && ergebnis.status !== "abgelehnt" && satzBereinigt.length > 0) {
+        const sperrliste = sperrlisteBilden(mandant, { raum: s.bestand });
+        if (textPruefen(satzBereinigt, sperrliste).ok) {
+          /** @type {Set<number>} */
+          const erlaubteWerte = new Set();
+          if (ergebnis.status === "vorschlag" && ergebnis.vorgabe) {
+            zahlenSammeln(ergebnis.vorgabe.parameter, erlaubteWerte);
+          }
+          const heuteTag = betriebstag(new Date());
+          const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
+          zusammenfassung = await regelZusammenfassungHolen(
+            dispatcher,
+            "F16",
+            sitzung,
+            sperrliste,
+            { zeitraum: { von: heuteTag, bis: heuteTag }, fremdtext: [satzBereinigt] },
+            erlaubteWerte,
+            [heuteTag],
+          );
+          if (zusammenfassung) {
+            const sperre = await nachPruefungRegel(s, "F16");
+            if (sperre) return sperre;
+          }
+        }
+      }
+      const nutzlast = zusammenfassung
+        ? { ok: true, funktion: "F16", ...ergebnis, zusammenfassung }
+        : { ok: true, funktion: "F16", ...ergebnis };
+      return mitTarifHinweis(antwort(nutzlast, 200), tarifErg.erg);
     }
 
     if (Object.keys(rumpf).length > 0) {
       return antwort({ fehler: "Ungültig.", text: "Bitte keine Felder senden." }, 400);
     }
     const konflikte = vorgabenKonflikte(mandant);
-    return mitTarifHinweis(antwort({ ok: true, funktion: "F17", konflikte }, 200), tarifErg.erg);
+    const dispatcher = waehleDispatcher(optionen, mandant);
+    let zusammenfassung = null;
+    if (dispatcher && konflikte.length > 0) {
+      const sperrliste = sperrlisteBilden(mandant, { raum: s.bestand });
+      const heuteTag = betriebstag(new Date());
+      const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
+      zusammenfassung = await regelZusammenfassungHolen(
+        dispatcher,
+        "F17",
+        sitzung,
+        sperrliste,
+        { zeitraum: { von: heuteTag, bis: heuteTag } },
+        konfliktZahlenMenge(konflikte),
+        [heuteTag],
+      );
+      if (zusammenfassung) {
+        const sperre = await nachPruefungRegel(s, "F17");
+        if (sperre) return sperre;
+      }
+    }
+    const nutzlast = zusammenfassung
+      ? { ok: true, funktion: "F17", konflikte, zusammenfassung }
+      : { ok: true, funktion: "F17", konflikte };
+    return mitTarifHinweis(antwort(nutzlast, 200), tarifErg.erg);
   } catch (e) {
     if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." }, 503);
     /* Nie der Text der Ausnahme: er könnte Plandaten oder Geheimnisse nennen. */
@@ -158,4 +337,5 @@ export const config = {
   path: [PFAD_UEBERSETZEN, PFAD_KONFLIKTE],
   rumpfMax: RUMPF_MAX,
   lesegrenze: true,
+  kiDispatcher: true,
 };

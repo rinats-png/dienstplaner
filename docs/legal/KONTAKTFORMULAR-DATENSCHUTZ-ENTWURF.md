@@ -14,7 +14,7 @@ Der Text unten steht in `website/build.py` (`DATENSCHUTZ_KONTAKT_SERVER`; wortgl
 | Zähler der Bremse (Prüfwert der Herkunft, Anzahl) | `centric-takt` | Länge des Zählfensters bzw. der Sperre (höchstens 24 h) |
 | Zeitmarke | nur im Browser der Person | höchstens 2 h gültig |
 
-Es gibt keine Cookies, keine Dienste Dritter und keine Captcha-Anbieter. Die IP-Adresse wird nicht im Klartext gespeichert.
+Es gibt keine Cookies beim Ausfüllen des Formulars, keine Captcha-Anbieter und standardmäßig keine Dienste Dritter; eine optionale, derzeit deaktivierte Google-Ads-Erfolgsmessung auf `danke.html` erfolgt ausschließlich im Basic Consent Mode V2 nach gesonderter Einwilligung (`GOOGLE_ADS_ENABLED=false` Vorgabe; vor Einwilligung alle Signale `denied`, kein Google-Tag). Die IP-Adresse wird nicht im Klartext gespeichert.
 
 ## Offene Punkte für die Rechtsprüfung
 
@@ -32,15 +32,16 @@ Es gibt keine Cookies, keine Dienste Dritter und keine Captcha-Anbieter. Die IP-
 > Über das Kontaktformular können Sie uns eine Kontaktanfrage schicken oder eine Vorführung anfragen. Wir erhalten dabei
 > Ihren Namen, Ihre E-Mail-Adresse und Ihre Nachricht, wahlweise auch Betrieb, Telefonnummer, Branche, Zahl der Standorte
 > und einen Terminwunsch. Die Angaben werden verschlüsselt an unseren Server übertragen. Ist die E-Mail-Zustellung
-> eingerichtet, leitet der Server sie als E-Mail an unser Postfach bei unserem E-Mail-Anbieter (IONOS SE, Montabaur) weiter
+> eingerichtet, leitet der Server sie als E-Mail an unser Postfach bei unserem E-Mail-Anbieter (IONOS SE, Montabaur; Unterauftragnehmer 1&1 Mail & Media GmbH gemäß IONOS-AVV Anhang 2) weiter
 > und speichert den Inhalt Ihrer Anfrage nicht. Ist keine E-Mail-Zustellung eingerichtet, speichert der Server die Anfrage
 > in einer Ablage, die nur wir lesen können, und löscht sie spätestens nach 30 Tagen; die Bestätigung nach dem Senden nennt,
 > welcher der beiden Wege galt. Im Browser wird dazu lediglich kurzzeitig die personenfreie Quittung
-> `centric_anfrage_quittung` im Sitzungsspeicher abgelegt (Gültigkeit fünf Minuten).
+> `centric_anfrage_quittung` im Sitzungsspeicher abgelegt (Gültigkeit fünf Minuten; siehe Abschnitt 3).
 >
 > Zum Schutz vor Missbrauch verarbeitet der Server kurzzeitig Ihre IP-Adresse: Sie wird zu einem gekürzten Prüfwert
 > umgerechnet, mit dem wir zählen, wie oft von einer Adresse gesendet wird. Ein Protokolleintrag ohne Inhalt (Zeitpunkt,
-> Prüfwert, Ergebnis) wird nach 30 Tagen gelöscht. Es werden keine Cookies gesetzt und keine Dienste Dritter eingebunden.
+> Prüfwert, Ergebnis) wird bei Bereinigungsläufen entfernt, sobald er älter als 30 Tage ist; diese Läufe finden derzeit
+> nicht nach einem festen Zeitplan statt. Im Rahmen des Kontaktformulars selbst werden keine Cookies gesetzt und keine Dienste Dritter eingebunden; eine optionale, derzeit deaktivierte Google-Ads-Erfolgsmessung auf der anschließenden Bestätigungsseite erfolgt ausschließlich nach gesonderter Einwilligung (siehe Abschnitt 3).
 >
 > Rechtsgrundlage ist Artikel 6 Absatz 1 Buchstabe b DSGVO, soweit Ihre Anfrage auf einen Vertrag zielt, sonst Artikel 6
 > Absatz 1 Buchstabe f DSGVO (unser Interesse, Anfragen zu beantworten und das Formular vor Missbrauch zu schützen). Die

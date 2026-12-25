@@ -12,22 +12,29 @@ import { betriebstag, kalendertagEcht, zeitpunktAusWanduhr } from "../lib/betrie
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { TARIF_FEHLERCODES } from "../lib/tarifzugriff.mjs";
 import { F8_ROLLEN, f8ImTarif, schichtmodellAnalyseFuer } from "../lib/schichtmodell-analyse.mjs";
+import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
+import { ausgabeZahlenInMenge } from "../lib/intelligence/funktionen/personalansatz-fakten.mjs";
+import { sperrlisteBilden, textPruefen } from "../lib/intelligence/leckpruefung.mjs";
 
 /* ==========================================================================
-   SCHICHTMODELL-ANALYSE (54-F8) — rein deterministische HTTP-Route
+   SCHICHTMODELL-ANALYSE (54-F8) — deterministische HTTP-Route mit optionalem
+   KI-Dispatcher
 
      POST /api/schichtmodell-analyse   { stichtag?: "JJJJ-MM-TT" }
 
-   Streng deterministisch: delegiert ausschließlich an `schichtmodellAnalyseFuer`
-   (kein Modell, kein Gateway, kein Netz, kein Schreiben). Zugriff nur für
+   Der Kern delegiert ausschließlich an `schichtmodellAnalyseFuer` (kein Netz,
+   kein Schreiben). Nur bei vollständig offenem BE-02-Live-Gate (EU-Residenz),
+   injiziertem `kontext.dispatcher`, nicht erschöpften Credits und freigegebener
+   Betriebssteuerung (`F8`, inkl. Pause und Notschalter) wird optional eine
+   gekennzeichnete, zahlen- und leckgeprüfte Erklärung ergänzt. Zugriff nur für
    `F8_ROLLEN` (derzeit ausschließlich Leitung) nach der WIRKSAMEN Rolle,
-   nie Demo-, Sicherungs-, Intelligence- oder Platzhalterzugänge, nur bei
-   freigegebener Betriebssteuerung (`F8`, inkl. Pause und Notschalter) und nur
-   im Tarif >= Enterprise (geprüft am heutigen Betriebstag und am Zielstichtag).
+   nie Demo-, Sicherungs-, Intelligence- oder Platzhalterzugänge und nur im
+   Tarif >= Enterprise (geprüft am heutigen Betriebstag und am Zielstichtag).
    ========================================================================== */
 
 const PFAD = "/api/schichtmodell-analyse";
 const RUMPF_MAX = 1024;
+const KI_TEXT_MAX = 4000;
 const F8_ROLLEN_SET = new Set(F8_ROLLEN);
 const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
 
@@ -49,10 +56,97 @@ const tarifAbweisung = () => antwort({
   fehler: "Diese Funktion ist im aktuellen Tarif nicht enthalten.",
 }, 403);
 
-export default (req) => schichtmodellAnalyseBehandeln(req);
+function creditsGesperrt(mandant) {
+  const b = mandant && mandant.intelligenceBuchung;
+  if (!b || typeof b !== "object") return false;
+  const stand = geminiKundenCreditStand({
+    tarifId: b.tarif,
+    zusatzpakete: Number.isInteger(b.zusatzpakete) ? b.zusatzpakete : 0,
+    verbrauchCredits: Number.isFinite(b.verbrauchCredits) ? b.verbrauchCredits : 0,
+  });
+  return !!stand && stand.gesperrt === true;
+}
 
-/** @param {Request} req */
-export async function schichtmodellAnalyseBehandeln(req) {
+function liveGateOffen() {
+  try {
+    const st = geminiBetriebsStatus();
+    return !!st && st.bereit === true && st.euDatenresidenz === true;
+  } catch {
+    return false;
+  }
+}
+
+function waehleDispatcher(optionen, mandant) {
+  if (creditsGesperrt(mandant) || !liveGateOffen()) return null;
+  const injiziert = optionen && optionen.dispatcher
+    && typeof optionen.dispatcher.ausfuehren === "function"
+    && typeof optionen.dispatcher.status === "function"
+    ? optionen.dispatcher
+    : null;
+  if (!injiziert) return null;
+  try {
+    return injiziert.status()?.bereit === true ? injiziert : null;
+  } catch {
+    return null;
+  }
+}
+
+/** @param {any} ebenen */
+function ebenenZahlenMenge(ebenen) {
+  /** @type {Set<number>} */
+  const werte = new Set();
+  if (!ebenen || typeof ebenen !== "object") return werte;
+  for (const ebene of Object.values(ebenen)) {
+    if (!ebene || typeof ebene !== "object" || Array.isArray(ebene)) continue;
+    for (const v of Object.values(ebene)) {
+      if (typeof v === "number" && Number.isFinite(v)) werte.add(Object.is(v, -0) ? 0 : v);
+    }
+  }
+  return werte;
+}
+
+async function f8ErklaerungHolen(dispatcher, sitzung, mandant, raum, ergebnis) {
+  if (!dispatcher) return null;
+  try {
+    const erg = await dispatcher.ausfuehren({
+      funktion: "F8",
+      sitzung,
+      anfrage: {
+        funktion: "F8",
+        eingabe: { zeitraum: { von: ergebnis.stichtag, bis: ergebnis.stichtag } },
+      },
+      deterministischerRueckfall: () => null,
+    });
+    if (!erg || erg.ok !== true || erg.modus !== "gemini_gateway" || !erg.ergebnis || typeof erg.ergebnis !== "object") {
+      return null;
+    }
+    const g = erg.ergebnis;
+    const text = g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
+    const k = g.kennzeichnung;
+    if (!text || [...text].length > KI_TEXT_MAX || !k || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) {
+      return null;
+    }
+    if (!ausgabeZahlenInMenge({ text }, ebenenZahlenMenge(ergebnis.ebenen), { erlaubteDaten: [ergebnis.stichtag] })) {
+      return null;
+    }
+    if (!textPruefen(text, sperrlisteBilden(mandant, { raum })).ok) return null;
+    return {
+      verfuegbar: true,
+      quelle: "gemini",
+      text,
+      kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true },
+      saetze: ergebnis.bewertung,
+    };
+  } catch {
+    /* Nie der Text der Ausnahme: er könnte Plandaten oder Geheimnisse nennen. */
+    return null;
+  }
+}
+
+export default (req, kontext) => schichtmodellAnalyseBehandeln(req, kontext && kontext.dispatcher ? { dispatcher: kontext.dispatcher } : {});
+
+/** @param {Request} req @param {{ dispatcher?: any }} [optionen] */
+export async function schichtmodellAnalyseBehandeln(req, optionen = {}) {
   const url = new URL(req.url);
   if (url.pathname !== PFAD) return antwort({ fehler: "Unbekannter Pfad." }, 404);
   if (req.method !== "POST") return antwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "POST" });
@@ -136,6 +230,25 @@ export async function schichtmodellAnalyseBehandeln(req) {
       }
       return antwort({ fehler: "Die Schichtmodell-Analyse konnte nicht berechnet werden." }, 400);
     }
+    const dispatcher = waehleDispatcher(optionen, mandant);
+    const erklaerung = await f8ErklaerungHolen(dispatcher, sitzung, mandant, s.bestand, ergebnis);
+    if (erklaerung) {
+      const nachTor = await sitzungsRaumTor(store(), s);
+      if (nachTor) return nachTor;
+      const nachGelesen = await bestandLesen(store(), s.bestand);
+      const nachBestand = nachGelesen && nachGelesen.bestand;
+      const nachRolle = wirksameRolle(s, nachBestand);
+      if (!F8_ROLLEN_SET.has(nachRolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
+      const nachMandant = eigenerMandant(nachBestand, s);
+      const nachOk = !!nachMandant && !kiNotschalterGreift(s.bestand, nachMandant.id)
+        && kiBetriebsEntscheidung(nachMandant.einstellungen, "F8") === "OK"
+        && !creditsGesperrt(nachMandant)
+        && f8ImTarif(nachMandant, betriebstag(heute))
+        && f8ImTarif(nachMandant, ergebnis.stichtag)
+        && liveGateOffen();
+      if (!nachOk) return antwort({ fehler: "Gibt es nicht." }, 404);
+      return antwort({ ...ergebnis, erklaerung }, 200);
+    }
     return antwort(ergebnis, 200);
   } catch (e) {
     if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." }, 503);
@@ -149,4 +262,5 @@ export const config = {
   path: PFAD,
   rumpfMax: RUMPF_MAX,
   lesegrenze: true,
+  kiDispatcher: true,
 };

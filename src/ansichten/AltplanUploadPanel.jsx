@@ -64,6 +64,9 @@ const KATEGORIE_LABEL = Object.freeze({
   email: "E-Mail-Adressen",
   iban: "IBAN",
   telefon: "Telefonnummern",
+  svnr: "SV-Nummern",
+  steuerId: "Steuer-IDs",
+  geburtsdatum: "Geburtsdaten",
 });
 
 const FEHLERCODE_TEXTE = Object.freeze({
@@ -74,6 +77,26 @@ const FEHLERCODE_TEXTE = Object.freeze({
   DOPPELT: "Doppelte Zellen für dieselbe Person/denselben Tag",
   ENTWURF_UNGUELTIG: "Entwurf konnte nicht geprüft werden",
 });
+
+const WARNUNGSCODE_TEXTE = Object.freeze({
+  NIEDRIGE_KONFIDENZ: "Zellen mit niedriger Erkennungssicherheit prüfen",
+  TAG_OHNE_BESETZUNG: "Tagesspalte(n) ohne erkannte Besetzung",
+});
+
+const istObjekt = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+
+const sichereAnzahl = (wert) => {
+  if (typeof wert === "number") return Number.isInteger(wert) && wert >= 0 ? wert : 0;
+  if (typeof wert === "string" && /^\d+$/.test(wert.trim())) {
+    const n = Number(wert.trim());
+    return Number.isSafeInteger(n) && n >= 0 ? n : 0;
+  }
+  return 0;
+};
+
+const sichereTextListe = (wert) => (Array.isArray(wert)
+  ? wert.filter((e) => typeof e === "string" && e.trim().length > 0)
+  : []);
 
 function mimeFuerDatei(datei) {
   if (!datei) return "";
@@ -100,9 +123,9 @@ function formatierePruefart(pruefart, clamavAktiv) {
 }
 
 function formatiereTore(status) {
-  const liste = Array.isArray(status && status.offeneTore) ? status.offeneTore : [];
-  if (!liste.length) return status && status.aktiviert === false ? TOR_TEXTE.schalter_aus : "Freigabe ausstehend";
-  return liste.map((k) => TOR_TEXTE[k] || "Freigabe ausstehend").join(" · ");
+  const liste = istObjekt(status) && Array.isArray(status.offeneTore) ? status.offeneTore : [];
+  if (!liste.length) return istObjekt(status) && status.aktiviert === false ? TOR_TEXTE.schalter_aus : "Freigabe ausstehend";
+  return liste.map((k) => (typeof k === "string" && Object.hasOwn(TOR_TEXTE, k) ? TOR_TEXTE[k] : "Freigabe ausstehend")).join(" · ");
 }
 
 function authKopf(basis) {
@@ -118,7 +141,7 @@ export async function standardStatusLaden() {
     headers: authKopf({ accept: "application/json" }),
   });
   if (!res.ok) return null;
-  try { const d = await res.json(); return d && typeof d === "object" ? d : null; } catch { return null; }
+  try { const d = await res.json(); return istObjekt(d) ? d : null; } catch { return null; }
 }
 
 export async function standardDateiHochladen(datei, opt = {}) {
@@ -138,14 +161,14 @@ export async function standardDateiHochladen(datei, opt = {}) {
   if (!res.ok) {
     let daten = null;
     try { daten = await res.json(); } catch { daten = null; }
-    const nachricht = daten && typeof daten.fehler === "string"
-      ? daten.fehler
+    const nachricht = istObjekt(daten) && typeof daten.fehler === "string" && daten.fehler.trim()
+      ? daten.fehler.trim()
       : "Das Hochladen ist derzeit nicht möglich.";
     const err = new Error(nachricht);
-    err.code = daten && typeof daten.code === "string" ? daten.code : "UPLOAD_FEHLER";
+    err.code = istObjekt(daten) && typeof daten.code === "string" && daten.code.trim() ? daten.code.trim() : "UPLOAD_FEHLER";
     throw err;
   }
-  try { const d = await res.json(); if (d && typeof d === "object") return d; } catch { /* s. u. */ } throw new Error("Die Serverantwort konnte nicht verarbeitet werden.");
+  try { const d = await res.json(); if (istObjekt(d)) return d; } catch { /* s. u. */ } throw new Error("Die Serverantwort konnte nicht verarbeitet werden.");
 }
 
 export async function standardDateiVerwerfen(id) {
@@ -167,6 +190,14 @@ const TOUCH_STYLE = Object.freeze({
   minHeight: 44,
   minWidth: 44,
 });
+const WERKZEUG_LISTE_STYLE = Object.freeze({
+  margin: "var(--v4-abstand-2, 8px) 0 0", paddingLeft: "var(--v4-abstand-5, 20px)",
+});
+const WARN_HINWEIS_STYLE = Object.freeze({ margin: 0, fontSize: 12.5, color: "var(--v4-warn)" });
+const WARN_LISTE_STYLE = Object.freeze({
+  margin: 0, paddingLeft: 20, fontSize: 12.5, color: "var(--v4-warn)",
+});
+const DIM_LISTE_STYLE = Object.freeze({ margin: 0, paddingLeft: 20, fontSize: 12.5, color: "var(--v4-dim)" });
 
 /**
  * Eigenständiges Panel für den lokalen 0-€-Altplan-Upload.
@@ -197,14 +228,14 @@ export function AltplanUploadPanel({
   const monatId = useId();
   const bestaetigId = useId();
 
-  const [status, setStatus] = useState(initialStatus || STANDARD_STATUS);
+  const [status, setStatus] = useState(istObjekt(initialStatus) ? initialStatus : STANDARD_STATUS);
   const [statusFehler, setStatusFehler] = useState(false);
   const [statusLaedt, setStatusLaedt] = useState(initialStatus === null);
   const [zielMonat, setZielMonat] = useState(typeof monat === "string" && MONAT_MUSTER.test(monat) ? monat : "");
   const [dragAktiv, setDragAktiv] = useState(false);
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState("");
-  const [ergebnis, setErgebnis] = useState(initialErgebnis);
+  const [ergebnis, setErgebnis] = useState(istObjekt(initialErgebnis) ? initialErgebnis : null);
   const [zuordnungGeprueft, setZuordnungGeprueft] = useState(false);
   const [bestaetigt, setBestaetigt] = useState(false);
 
@@ -214,7 +245,7 @@ export function AltplanUploadPanel({
     try {
       const daten = await fn();
       if (!aktivFlag()) return;
-      if (daten && typeof daten === "object") {
+      if (istObjekt(daten)) {
         setStatus(daten);
         setStatusFehler(false);
       } else {
@@ -232,7 +263,7 @@ export function AltplanUploadPanel({
 
   useEffect(() => {
     if (initialStatus !== null) {
-      setStatus(initialStatus);
+      setStatus(istObjekt(initialStatus) ? initialStatus : STANDARD_STATUS);
       setStatusLaedt(false);
       return undefined;
     }
@@ -242,11 +273,17 @@ export function AltplanUploadPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialStatus, statusLaden]);
 
-  const lokalBereit = !!(status && status.aktiviert !== false && status.notschalterAktiv !== true && (status.lokalBereit === true || status.bereit === true));
+  const lokalBereit = !!(istObjekt(status) && status.aktiviert !== false && status.notschalterAktiv !== true && (status.lokalBereit === true || status.bereit === true));
   const gesperrt = !lokalBereit || laeuft;
-  const auswertung = ergebnis && ergebnis.lokaleAuswertung ? ergebnis.lokaleAuswertung : null;
-  const schwaerzung = auswertung && auswertung.schwaerzung ? auswertung.schwaerzung : null;
-  const plausibilitaet = auswertung && auswertung.plausibilitaet ? auswertung.plausibilitaet : null;
+  const ergebnisObj = istObjekt(ergebnis) && typeof ergebnis.id === "string" && ergebnis.id ? ergebnis : null;
+  const auswertung = ergebnisObj && istObjekt(ergebnisObj.lokaleAuswertung) ? ergebnisObj.lokaleAuswertung : null;
+  const schwaerzung = auswertung && istObjekt(auswertung.schwaerzung) ? auswertung.schwaerzung : null;
+  const plausibilitaet = auswertung && istObjekt(auswertung.plausibilitaet) ? auswertung.plausibilitaet : null;
+  const xlsxHinweise = auswertung && istObjekt(auswertung.xlsxHinweise) ? auswertung.xlsxHinweise : null;
+  const werkzeugMeldungen = istObjekt(status) && istObjekt(status.lokaleWerkzeuge)
+    ? sichereTextListe(status.lokaleWerkzeuge.meldungen)
+    : [];
+  const ocrBereit = !!(istObjekt(status) && status.ocrBereit === true);
 
   const dateiVerarbeiten = async (datei) => {
     if (!lokalBereit || !datei) return;
@@ -267,10 +304,10 @@ export function AltplanUploadPanel({
     setLaeuft(true);
     try {
       const antwort = await hochladen(datei, { monat: monatOpt });
-      if (antwort && typeof antwort === "object" && typeof antwort.id === "string" && antwort.id) setErgebnis(antwort); else { setErgebnis(null); setFehler("Die Serverantwort ist unvollständig."); }
+      if (istObjekt(antwort) && typeof antwort.id === "string" && antwort.id) setErgebnis(antwort); else { setErgebnis(null); setFehler("Die Serverantwort ist unvollständig."); }
     } catch (err) {
-      setFehler(err && typeof err.message === "string" && err.message
-        ? err.message
+      setFehler(err && typeof err.message === "string" && err.message.trim()
+        ? err.message.trim()
         : "Das Hochladen ist derzeit nicht möglich.");
     } finally {
       setLaeuft(false);
@@ -293,13 +330,13 @@ export function AltplanUploadPanel({
   };
 
   const aufVerwerfen = async () => {
-    if (!ergebnis || !ergebnis.id || laeuft) return;
+    if (!ergebnisObj || laeuft) return;
     const abbrechen = typeof dateiVerwerfen === "function" ? dateiVerwerfen : standardDateiVerwerfen;
     setLaeuft(true);
     setFehler("");
     try {
-      await abbrechen(ergebnis.id);
-      const verworfeneId = ergebnis.id;
+      await abbrechen(ergebnisObj.id);
+      const verworfeneId = ergebnisObj.id;
       setErgebnis(null);
       setZuordnungGeprueft(false);
       setBestaetigt(false);
@@ -312,13 +349,13 @@ export function AltplanUploadPanel({
   };
 
   const aufZuordnungBestaetigen = () => {
-    if (!ergebnis || !ergebnis.id || !zuordnungGeprueft || laeuft) return;
+    if (!ergebnisObj || !zuordnungGeprueft || laeuft) return;
     const hash = auswertung && typeof auswertung.vorschauHash === "string" && /^[0-9a-f]{64}$/.test(auswertung.vorschauHash)
       ? auswertung.vorschauHash
       : null;
     setBestaetigt(true);
     if (typeof onZuordnungBestaetigen === "function") {
-      onZuordnungBestaetigen({ id: ergebnis.id, vorschauHash: hash, bestaetigt: true });
+      onZuordnungBestaetigen({ id: ergebnisObj.id, vorschauHash: hash, bestaetigt: true });
     }
   };
 
@@ -328,32 +365,21 @@ export function AltplanUploadPanel({
       ? "Lokal bereit — kein externer Dienst"
       : statusFehler ? "Deaktiviert — Status nicht geladen" : "Deaktiviert — Freigabe ausstehend";
 
-  const kategorienListe = schwaerzung && schwaerzung.kategorien && typeof schwaerzung.kategorien === "object" && !Array.isArray(schwaerzung.kategorien)
-    ? Object.entries(schwaerzung.kategorien).filter(([, wert]) => Number.isInteger(Number(wert)) && Number(wert) > 0)
+  const kategorienListe = schwaerzung && istObjekt(schwaerzung.kategorien)
+    ? Object.entries(schwaerzung.kategorien).filter(([, wert]) => sichereAnzahl(wert) > 0)
     : [];
+  const auswertungHinweise = auswertung ? sichereTextListe(auswertung.hinweise) : [];
+  const vorschauZeilen = schwaerzung && Array.isArray(schwaerzung.vorschauZeilen)
+    ? schwaerzung.vorschauZeilen.filter((z) => typeof z === "string")
+    : [];
+  const fehlerCodes = plausibilitaet ? sichereTextListe(plausibilitaet.fehlerCodes) : [];
+  const warnungCodes = plausibilitaet ? sichereTextListe(plausibilitaet.warnungCodes) : [];
 
   return (
     <section aria-labelledby={titelId} data-altplan-upload-panel>
-      <Card
-        className="kachel-karte"
-        style={{
-          padding: "var(--v4-abstand-5, 20px)",
-          display: "grid",
-          gap: "var(--v4-abstand-4, 16px)",
-          color: "var(--v4-text)",
-          borderRadius: "var(--v4-r-kachel, 24px)",
-        }}
-      >
+      <Card className="kachel-karte" style={{ padding: "var(--v4-abstand-5, 20px)", display: "grid", gap: "var(--v4-abstand-4, 16px)", color: "var(--v4-text)", borderRadius: "var(--v4-r-kachel, 24px)" }}>
         {/* Kopfzeile mit Status-Pille */}
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "var(--v4-abstand-3, 12px)",
-          }}
-        >
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "var(--v4-abstand-3, 12px)" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--v4-abstand-2, 8px)" }}>
             <Icon n={lokalBereit ? "upload" : "schloss"} size={20} />
             <h2
@@ -364,39 +390,11 @@ export function AltplanUploadPanel({
             </h2>
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--v4-abstand-2, 8px)" }}>
-            <span
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "var(--v4-abstand-1, 6px)",
-                padding: "4px 10px",
-                borderRadius: "var(--v4-r-pille, 999px)",
-                fontSize: 12.5,
-                fontWeight: 600,
-                color: "var(--v4-accent)",
-                background: "var(--v4-accent-light, var(--v4-flaeche-still))",
-                border: "1px solid var(--v4-accent)",
-              }}
-            >
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--v4-abstand-1, 6px)", padding: "4px 10px", borderRadius: "var(--v4-r-pille, 999px)", fontSize: 12.5, fontWeight: 600, color: "var(--v4-accent)", background: "var(--v4-accent-light, var(--v4-flaeche-still))", border: "1px solid var(--v4-accent)" }}>
               <Icon n="schild" size={14} />
               <span>0 € · Lokal</span>
             </span>
-            <span
-              role="status"
-              aria-live="polite"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "var(--v4-abstand-1, 6px)",
-                padding: "4px 10px",
-                borderRadius: "var(--v4-r-pille, 999px)",
-                fontSize: 12.5,
-                fontWeight: 600,
-                color: lokalBereit ? "var(--v4-ok)" : "var(--v4-warn)",
-                background: "var(--v4-flaeche-still)",
-                border: `1px solid ${lokalBereit ? "var(--v4-ok)" : "var(--v4-warn)"}`,
-              }}
-            >
+            <span role="status" aria-live="polite" style={{ display: "inline-flex", alignItems: "center", gap: "var(--v4-abstand-1, 6px)", padding: "4px 10px", borderRadius: "var(--v4-r-pille, 999px)", fontSize: 12.5, fontWeight: 600, color: lokalBereit ? "var(--v4-ok)" : "var(--v4-warn)", background: "var(--v4-flaeche-still)", border: `1px solid ${lokalBereit ? "var(--v4-ok)" : "var(--v4-warn)"}` }}>
               <Icon n={lokalBereit ? "kreis-haken" : "warnung"} size={14} />
               <span>{statusText}</span>
             </span>
@@ -404,21 +402,7 @@ export function AltplanUploadPanel({
         </div>
 
         {/* Transparenter Lokal-0-€- und Datenschutzhinweis */}
-        <div
-          id={hinweisId}
-          role="note"
-          style={{
-            padding: "var(--v4-abstand-3, 12px)",
-            borderRadius: "var(--v4-r-mittel, 12px)",
-            border: "1px solid var(--v4-line)",
-            background: "var(--v4-flaeche)",
-            color: "var(--v4-dim)",
-            fontSize: 13,
-            lineHeight: 1.55,
-            display: "grid",
-            gap: "var(--v4-abstand-1, 6px)",
-          }}
-        >
+        <div id={hinweisId} role="note" style={{ padding: "var(--v4-abstand-3, 12px)", borderRadius: "var(--v4-r-mittel, 12px)", border: "1px solid var(--v4-line)", background: "var(--v4-flaeche)", color: "var(--v4-dim)", fontSize: 13, lineHeight: 1.55, display: "grid", gap: "var(--v4-abstand-1, 6px)" }}>
           <div>
             <strong style={{ color: "var(--v4-text)" }}>Lokale Verarbeitung (0 €, keine Weitergabe):</strong>{" "}
             Alle Dateien werden ausschließlich auf dem eigenen Server (IONOS) verarbeitet. Es werden keine
@@ -434,39 +418,36 @@ export function AltplanUploadPanel({
             Der Upload erzeugt ausschließlich eine geschwärzte Import-Vorschau. Ein Produktivplan wird erst
             nach ausdrücklicher Prüfung und Übernahme geändert.
           </div>
+          {!ocrBereit && (
+            <div>
+              <strong style={{ color: "var(--v4-text)" }}>Texterkennung (OCR):</strong>{" "}
+              Nicht verfügbar — Scan-PDFs und Bilder werden lokal strukturgeprüft, jedoch ohne automatische Texterkennung.
+            </div>
+          )}
+          {lokalBereit && werkzeugMeldungen.length > 0 && (
+            <ul style={WERKZEUG_LISTE_STYLE}>
+              {werkzeugMeldungen.map((m, i) => (
+                <li key={`${i}-${m}`}>{m}</li>
+              ))}
+            </ul>
+          )}
         </div>
 
         {/* Sperrhinweis bei inaktivem Status */}
         {!lokalBereit && (
-          <div
-            role="alert"
-            style={{
-              padding: "var(--v4-abstand-3, 12px)",
-              borderRadius: "var(--v4-r-mittel, 12px)",
-              border: "1px solid var(--v4-warn)",
-              background: "var(--v4-flaeche-still)",
-              color: "var(--v4-text)",
-              fontSize: 13,
-              lineHeight: 1.5,
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "var(--v4-abstand-3, 12px)",
-            }}
-          >
+          <div role="alert" style={{ padding: "var(--v4-abstand-3, 12px)", borderRadius: "var(--v4-r-mittel, 12px)", border: "1px solid var(--v4-warn)", background: "var(--v4-flaeche-still)", color: "var(--v4-text)", fontSize: 13, lineHeight: 1.5, display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "var(--v4-abstand-3, 12px)" }}>
             <div>
               <strong>Upload derzeit gesperrt:</strong> {formatiereTore(status)}.
               {statusFehler && <span> Der Serverstatus konnte nicht geladen werden.</span>}
+              {werkzeugMeldungen.length > 0 && (
+                <ul style={WERKZEUG_LISTE_STYLE}>
+                  {werkzeugMeldungen.map((m, i) => (
+                    <li key={`${i}-${m}`}>{m}</li>
+                  ))}
+                </ul>
+              )}
             </div>
-            <Btn
-              kind="quiet"
-              size="sm"
-              disabled={statusLaedt}
-              style={TOUCH_STYLE}
-              aria-label="Upload-Status erneut prüfen"
-              onClick={() => ladeStatus()}
-            >
+            <Btn kind="quiet" size="sm" disabled={statusLaedt} style={TOUCH_STYLE} aria-label="Upload-Status erneut prüfen" onClick={() => ladeStatus()}>
               <Icon n="rueckgaengig" size={16} />
               <span>Erneut prüfen</span>
             </Btn>
@@ -541,7 +522,7 @@ export function AltplanUploadPanel({
         {fehler && <Feldfehler id={fehlerId} text={fehler} />}
 
         {/* Ergebnis, Schwärzungsvorschau & Zuordnungsbestätigung */}
-        {ergebnis && typeof ergebnis.id === "string" && ergebnis.id && (
+        {ergebnisObj && (
           <div
             data-altplan-ergebnis
             style={{
@@ -568,16 +549,16 @@ export function AltplanUploadPanel({
             >
               <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--v4-abstand-3, 12px)" }}>
                 <span>
-                  Typ: <strong>{typeof ergebnis.typ === "string" && ergebnis.typ ? ergebnis.typ.toUpperCase() : "—"}</strong>
+                  Typ: <strong>{typeof ergebnisObj.typ === "string" && ergebnisObj.typ ? ergebnisObj.typ.toUpperCase() : "—"}</strong>
                 </span>
                 <span>
-                  Größe: <strong>{formatiereGroesse(ergebnis.groesse)}</strong>
+                  Größe: <strong>{formatiereGroesse(ergebnisObj.groesse)}</strong>
                 </span>
                 <span>
-                  Zustand: <strong>{typeof ergebnis.zustand === "string" && ergebnis.zustand ? ergebnis.zustand : "unbekannt"}</strong>
+                  Zustand: <strong>{typeof ergebnisObj.zustand === "string" && ergebnisObj.zustand ? ergebnisObj.zustand : "unbekannt"}</strong>
                 </span>
                 <span>
-                  Prüfart: <strong>{formatierePruefart(ergebnis.pruefart, ergebnis.clamavAktiv)}</strong>
+                  Prüfart: <strong>{formatierePruefart(ergebnisObj.pruefart, ergebnisObj.clamavAktiv)}</strong>
                 </span>
               </div>
               <Btn
@@ -594,7 +575,7 @@ export function AltplanUploadPanel({
             </div>
 
             {/* Hinweise aus der lokalen Extraktion */}
-            {auswertung && Array.isArray(auswertung.hinweise) && auswertung.hinweise.length > 0 && (
+            {auswertungHinweise.length > 0 && (
               <ul
                 role="note"
                 style={{
@@ -608,18 +589,18 @@ export function AltplanUploadPanel({
                   lineHeight: 1.5,
                 }}
               >
-                {auswertung.hinweise.filter((h) => typeof h === "string" && h).map((h, i) => (
+                {auswertungHinweise.map((h, i) => (
                   <li key={`${i}-${h}`}>{h}</li>
                 ))}
               </ul>
             )}
 
             {/* XLSX-Hinweise */}
-            {auswertung && auswertung.xlsxHinweise && (
+            {xlsxHinweise && (
               <div style={{ fontSize: 12.5, color: "var(--v4-dim)", lineHeight: 1.5 }}>
-                Arbeitsmappe: <strong>{Number.isInteger(auswertung.xlsxHinweise.blattAnzahl) && auswertung.xlsxHinweise.blattAnzahl >= 0 ? auswertung.xlsxHinweise.blattAnzahl : 0}</strong> Blatt/Blätter ·{" "}
-                <strong>{Number.isInteger(auswertung.xlsxHinweise.zeilenGesamt) && auswertung.xlsxHinweise.zeilenGesamt >= 0 ? auswertung.xlsxHinweise.zeilenGesamt : 0}</strong> Zeile(n) ·{" "}
-                <strong>{Number.isInteger(auswertung.xlsxHinweise.formelAnzahl) && auswertung.xlsxHinweise.formelAnzahl >= 0 ? auswertung.xlsxHinweise.formelAnzahl : 0}</strong> Formel(n) (nicht ausgeführt)
+                Arbeitsmappe: <strong>{sichereAnzahl(xlsxHinweise.blattAnzahl)}</strong> Blatt/Blätter ·{" "}
+                <strong>{sichereAnzahl(xlsxHinweise.zeilenGesamt)}</strong> Zeile(n) ·{" "}
+                <strong>{sichereAnzahl(xlsxHinweise.formelAnzahl)}</strong> Formel(n) (nicht ausgeführt)
               </div>
             )}
 
@@ -641,7 +622,7 @@ export function AltplanUploadPanel({
                 <div style={{ display: "flex", alignItems: "center", gap: "var(--v4-abstand-2, 8px)", fontSize: 13 }}>
                   <Icon n="schloss" size={16} />
                   <strong>
-                    Schwärzungsvorschau ({Number.isInteger(schwaerzung.ersatzAnzahl) && schwaerzung.ersatzAnzahl >= 0 ? schwaerzung.ersatzAnzahl : 0} Ersetzung(en))
+                    Schwärzungsvorschau ({sichereAnzahl(schwaerzung.ersatzAnzahl)} Ersetzung(en))
                   </strong>
                 </div>
                 {kategorienListe.length > 0 && (
@@ -656,12 +637,17 @@ export function AltplanUploadPanel({
                           background: "var(--v4-flaeche)",
                         }}
                       >
-                        {KATEGORIE_LABEL[k] || k}: {Number.isInteger(Number(anzahl)) && Number(anzahl) >= 0 ? Number(anzahl) : 0}
+                        {Object.hasOwn(KATEGORIE_LABEL, k) ? KATEGORIE_LABEL[k] : k}: {sichereAnzahl(anzahl)}
                       </span>
                     ))}
                   </div>
                 )}
-                {Array.isArray(schwaerzung.vorschauZeilen) && schwaerzung.vorschauZeilen.length > 0 ? (
+                {schwaerzung.gekuerzt === true && (
+                  <p role="note" style={WARN_HINWEIS_STYLE}>
+                    Vorschau gekürzt — es wird nur ein begrenzter Ausschnitt angezeigt.
+                  </p>
+                )}
+                {vorschauZeilen.length > 0 ? (
                   <pre
                     style={{
                       margin: 0,
@@ -676,7 +662,7 @@ export function AltplanUploadPanel({
                       whiteSpace: "pre-wrap",
                     }}
                   >
-                    {schwaerzung.vorschauZeilen.filter((z) => typeof z === "string").join("\n")}
+                    {vorschauZeilen.join("\n")}
                   </pre>
                 ) : (
                   <p style={{ margin: 0, fontSize: 12.5, color: "var(--v4-dim)" }}>
@@ -697,23 +683,23 @@ export function AltplanUploadPanel({
                   gap: "var(--v4-abstand-3, 12px)",
                   padding: "var(--v4-abstand-3, 12px)",
                   borderRadius: "var(--v4-r-klein, 8px)",
-                  border: `1px solid ${auswertung.plausibel ? "var(--v4-ok)" : "var(--v4-warn)"}`,
+                  border: `1px solid ${auswertung.plausibel === true ? "var(--v4-ok)" : "var(--v4-warn)"}`,
                   background: "var(--v4-flaeche-still)",
                 }}
               >
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--v4-abstand-3, 12px)", fontSize: 13 }}>
                   <span>
                     Plausibilität:{" "}
-                    <strong>{auswertung.plausibel ? "Keine Fehler" : "Prüfung erforderlich"}</strong>
+                    <strong>{auswertung.plausibel === true ? "Keine Fehler" : "Prüfung erforderlich"}</strong>
                   </span>
                   <span>
-                    Zuordnungen: <strong>{Number.isInteger(auswertung.zuordnungenAnzahl) && auswertung.zuordnungenAnzahl >= 0 ? auswertung.zuordnungenAnzahl : 0}</strong>
+                    Zuordnungen: <strong>{sichereAnzahl(auswertung.zuordnungenAnzahl)}</strong>
                   </span>
                   <span>
-                    Unbekannte Personen: <strong>{Number.isInteger(auswertung.unbekanntePersonenAnzahl) && auswertung.unbekanntePersonenAnzahl >= 0 ? auswertung.unbekanntePersonenAnzahl : 0}</strong>
+                    Unbekannte Personen: <strong>{sichereAnzahl(auswertung.unbekanntePersonenAnzahl)}</strong>
                   </span>
                   <span>
-                    Unbekannte Dienste: <strong>{Number.isInteger(auswertung.unbekannteDiensteAnzahl) && auswertung.unbekannteDiensteAnzahl >= 0 ? auswertung.unbekannteDiensteAnzahl : 0}</strong>
+                    Unbekannte Dienste: <strong>{sichereAnzahl(auswertung.unbekannteDiensteAnzahl)}</strong>
                   </span>
                   {typeof auswertung.vorschauHash === "string" && auswertung.vorschauHash && (
                     <span style={{ color: "var(--v4-dim)", fontSize: 12 }}>
@@ -722,10 +708,24 @@ export function AltplanUploadPanel({
                   )}
                 </div>
 
-                {plausibilitaet && Array.isArray(plausibilitaet.fehlerCodes) && plausibilitaet.fehlerCodes.length > 0 && (
-                  <ul style={{ margin: 0, paddingLeft: 20, fontSize: 12.5, color: "var(--v4-warn)" }}>
-                    {plausibilitaet.fehlerCodes.filter((code) => typeof code === "string" && code).map((code) => (
-                      <li key={code}>{FEHLERCODE_TEXTE[code] || code}</li>
+                {(auswertung.zuordnungenGekuerzt === true || auswertung.gekuerzt === true) && (
+                  <p role="note" style={WARN_HINWEIS_STYLE}>
+                    Hinweis: Große Datei — die Vorschau zeigt nur einen begrenzten Ausschnitt der Zeilen oder Zuordnungen.
+                  </p>
+                )}
+
+                {fehlerCodes.length > 0 && (
+                  <ul style={WARN_LISTE_STYLE}>
+                    {fehlerCodes.map((code) => (
+                      <li key={code}>{Object.hasOwn(FEHLERCODE_TEXTE, code) ? FEHLERCODE_TEXTE[code] : code}</li>
+                    ))}
+                  </ul>
+                )}
+
+                {warnungCodes.length > 0 && (
+                  <ul style={DIM_LISTE_STYLE}>
+                    {warnungCodes.map((code) => (
+                      <li key={code}>{Object.hasOwn(WARNUNGSCODE_TEXTE, code) ? WARNUNGSCODE_TEXTE[code] : code}</li>
                     ))}
                   </ul>
                 )}

@@ -565,11 +565,12 @@ describe("HTTP-Endpunkte: Credit-Sperre (F15, F18, F7A) & Notschalter-Nachprüfu
     expect(rKill.status).toBe(404);
   });
 
-  it("54-F16 & 54-F17: Route bleibt deterministisch ohne kiDispatcher (verbleibende Abhängigkeit)", async () => {
+  it("54-F16 & 54-F17: Route trägt kiDispatcher: true-Metadaten und bleibt deterministisch", async () => {
     expect(regelMod.config).toEqual({
       path: ["/api/regel-uebersetzen", "/api/regel-konflikte"],
       rumpfMax: 16 * 1024,
       lesegrenze: true,
+      kiDispatcher: true,
     });
     const r16 = await reqSenden(regelMod.default, "/api/regel-uebersetzen", {
       token: T.ltOk,

@@ -31,7 +31,7 @@ import {
 } from "../server/lib/intelligence/credits-vorgaben.mjs";
 import { intelligenceImMonat, intelligenceGrenzen } from "../server/lib/intelligence-buchung.mjs";
 import { tarifEmpfehlen } from "../server/lib/tarifempfehlung.mjs";
-import { oeffentlichenSnapshotErstellen } from "../server/lib/preisverwaltung.mjs";
+import { oeffentlichenSnapshotErstellen, oeffentlichenSnapshotLesen } from "../server/lib/preisverwaltung.mjs";
 
 const WURZEL = resolve(import.meta.dirname, "..");
 const sha256 = (o) => createHash("sha256").update(JSON.stringify(o)).digest("hex");
@@ -258,5 +258,20 @@ describe("P28-C05 BE-02 Preisversion 2026-12-24", () => {
     // GOOGLE_ADS_ENABLED default bleibt false
     const buildPy = readFileSync(join(WURZEL, "website", "build.py"), "utf8");
     expect(buildPy).toContain('os.environ.get("GOOGLE_ADS_ENABLED", "false")');
+  });
+
+  it("liefert im statischen Fallback von oeffentlichenSnapshotLesen die AKTUELLE_PREISVERSION (BE-02) ohne apiBudget-Leak", async () => {
+    const res = await oeffentlichenSnapshotLesen(null);
+    expect(res.ok).toBe(true);
+    expect(res.quelle).toBe("statisch_2027");
+    expect(res.snapshot.version).toBe(PREISVERSION_BE02);
+    expect(res.snapshot.buchungAktiv).toBe(false);
+    expect(res.snapshot.intelligence.liste.map((t) => [t.id, t.preis, t.credits])).toEqual([
+      ["intelligence", 19, 1000],
+      ["plus", 39, 2500],
+      ["max", 89, 5000],
+    ]);
+    expect(res.snapshot.creditZusatzpaket).toMatchObject({ id: "zusatz_500", preis: 15, credits: 500 });
+    expect(JSON.stringify(res.snapshot)).not.toMatch(/apiBudget|apiBudgetErhoehung/i);
   });
 });

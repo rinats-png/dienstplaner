@@ -118,10 +118,11 @@ export async function werkzeugeSondieren(ausfuehren = lokalAusfuehren) {
  * @param {{ ausfuehren?: Function | null, jetzt?: () => number, ttlOkMs?: number, ttlFehlerMs?: number }} [o]
  */
 export function erzeugeWerkzeugProbe(o = {}) {
-  const ausfuehren = typeof o.ausfuehren === "function" ? o.ausfuehren : lokalAusfuehren;
-  const jetzt = typeof o.jetzt === "function" ? o.jetzt : Date.now;
-  const ttlOk = Number.isInteger(o.ttlOkMs) && o.ttlOkMs >= 0 ? o.ttlOkMs : 60_000;
-  const ttlFehler = Number.isInteger(o.ttlFehlerMs) && o.ttlFehlerMs >= 0 ? o.ttlFehlerMs : 10_000;
+  const cfg = o && typeof o === "object" ? o : {};
+  const ausfuehren = typeof cfg.ausfuehren === "function" ? cfg.ausfuehren : lokalAusfuehren;
+  const jetzt = typeof cfg.jetzt === "function" ? cfg.jetzt : Date.now;
+  const ttlOk = Number.isInteger(cfg.ttlOkMs) && cfg.ttlOkMs >= 0 ? cfg.ttlOkMs : 60_000;
+  const ttlFehler = Number.isInteger(cfg.ttlFehlerMs) && cfg.ttlFehlerMs >= 0 ? cfg.ttlFehlerMs : 10_000;
   /** @type {{ bis: number, wert: Awaited<ReturnType<typeof werkzeugeSondieren>> } | null} */
   let stand = null;
   /** @type {Promise<Awaited<ReturnType<typeof werkzeugeSondieren>>> | null} */

@@ -26,6 +26,8 @@ const PDF_MAX_STREAMS = 200;
 const PDF_MAX_STREAM_ENTPACKT = 2 * 1024 * 1024;
 const PDF_MAX_GESAMT_ENTPACKT = 5 * 1024 * 1024;
 const MAGIC_PDF = Buffer.from("%PDF-", "latin1");
+const PDF_HEADER_MUSTER = /^%PDF-[12]\.\d/;
+const UTF8_STRENG = new TextDecoder("utf-8", { fatal: true });
 
 const FORMEL_GEFAHR_MUSTER = /^[=@]|^[+-](?=[A-Za-z(=@])/;
 
@@ -171,6 +173,7 @@ export function extrahiereCsvTabelle(bytes) {
   let feld = "";
   let inQuotes = false;
   let gekuerzt = false;
+  let zeilenLimitErreicht = false;
   let neutralisierteFormeln = 0;
 
   const feldAbschliessen = () => {
@@ -188,7 +191,10 @@ export function extrahiereCsvTabelle(bytes) {
     feldAbschliessen();
     if (aktuelleZeile.some((z) => z.length > 0)) {
       if (zeilenRoh.length < CSV_MAX_ZEILEN) zeilenRoh.push(aktuelleZeile);
-      else gekuerzt = true;
+      else {
+        gekuerzt = true;
+        zeilenLimitErreicht = true;
+      }
     }
     aktuelleZeile = [];
   };
@@ -209,17 +215,17 @@ export function extrahiereCsvTabelle(bytes) {
     if (ch === "\r") {
       if (text[i + 1] === "\n") i += 1;
       zeileAbschliessen();
-      if (zeilenRoh.length >= CSV_MAX_ZEILEN) { gekuerzt = true; break; }
+      if (zeilenLimitErreicht) break;
       continue;
     }
     if (ch === "\n") {
       zeileAbschliessen();
-      if (zeilenRoh.length >= CSV_MAX_ZEILEN) { gekuerzt = true; break; }
+      if (zeilenLimitErreicht) break;
       continue;
     }
     feld += ch;
   }
-  if (!gekuerzt && (feld.length > 0 || aktuelleZeile.length > 0)) {
+  if (!zeilenLimitErreicht && (feld.length > 0 || aktuelleZeile.length > 0)) {
     zeileAbschliessen();
   }
 
@@ -235,7 +241,7 @@ export function extrahiereCsvTabelle(bytes) {
     hinweise.push(`${neutralisierteFormeln} potenzielle Formelzelle(n) wurden als Text neutralisiert.`);
   }
   if (gekuerzt) {
-    hinweise.push("Große Tabelle wurde auf die lokale Vorschaugrenze begrenzt.");
+    hinweise.push(`Große Tabelle wurde auf die lokale Vorschaugrenze begrenzt (${CSV_MAX_ZEILEN} Zeilen, ${CSV_MAX_SPALTEN} Spalten).`);
   }
   if (kopfzeile.length === 0) {
     hinweise.push("Keine lesbaren Tabellenzeilen in der CSV-Datei gefunden.");
@@ -428,16 +434,30 @@ export function extrahierePdfText(bytes) {
       quelle: "pdf_ungueltig",
       inhalt: "",
       hatTextlayer: false,
+      gekuerzt: false,
       hinweise: ["PDF-Datei konnte lokal nicht gelesen werden (leer, ungültig oder zu groß)."],
     };
   }
   const latin = buf.toString("latin1");
+  if (!PDF_HEADER_MUSTER.test(latin)) {
+    return {
+      format: "text",
+      quelle: "pdf_ungueltig",
+      inhalt: "",
+      hatTextlayer: false,
+      gekuerzt: false,
+      hinweise: ["PDF-Datei hat einen ungültigen PDF-Kopf oder eine nicht unterstützte Version."],
+    };
+  }
   const teile = [];
   let pos = 0;
   let streamsGezaehlt = 0;
   let gesamtEntpackt = 0;
+  let gekuerzt = false;
+  let defekteStreams = 0;
+  let unvollstaendigerStream = false;
 
-  while (pos < latin.length && streamsGezaehlt < PDF_MAX_STREAMS && gesamtEntpackt < PDF_MAX_GESAMT_ENTPACKT) {
+  while (pos < latin.length) {
     const sIdx = latin.indexOf("stream", pos);
     if (sIdx < 0) break;
     const vor = sIdx > 0 ? latin[sIdx - 1] : "\n";
@@ -450,13 +470,23 @@ export function extrahierePdfText(bytes) {
     else if (latin[datenStart] === "\n" || latin[datenStart] === "\r") datenStart += 1;
     else { pos = sIdx + 6; continue; }
 
+    if (streamsGezaehlt >= PDF_MAX_STREAMS || gesamtEntpackt >= PDF_MAX_GESAMT_ENTPACKT) {
+      gekuerzt = true;
+      break;
+    }
+
     const eIdx = latin.indexOf("endstream", datenStart);
-    if (eIdx < 0) break;
+    if (eIdx < 0) {
+      unvollstaendigerStream = true;
+      break;
+    }
     let datenEnde = eIdx;
     while (datenEnde > datenStart && (latin[datenEnde - 1] === "\n" || latin[datenEnde - 1] === "\r")) {
       datenEnde -= 1;
     }
-    const dictAusschnitt = latin.slice(Math.max(0, sIdx - 512), sIdx);
+    const prevEndObj = latin.lastIndexOf("endobj", sIdx);
+    const dictStart = Math.max(0, sIdx - 512, prevEndObj >= 0 ? prevEndObj : 0);
+    const dictAusschnitt = latin.slice(dictStart, sIdx);
     const istFlate = /\/FlateDecode(?![A-Za-z0-9])|\/Fl(?![A-Za-z0-9])/.test(dictAusschnitt);
     const rawSlice = buf.subarray(datenStart, datenEnde);
     let textStream = "";
@@ -469,7 +499,12 @@ export function extrahierePdfText(bytes) {
       } else {
         textStream = rawSlice.toString("latin1");
       }
-    } catch {
+    } catch (err) {
+      if (err && typeof err === "object" && err.code === "ERR_BUFFER_TOO_LARGE") {
+        gekuerzt = true;
+      } else {
+        defekteStreams += 1;
+      }
       textStream = "";
     }
     if (textStream.includes("BT") || textStream.includes("Tj") || textStream.includes("TJ")) {
@@ -481,7 +516,7 @@ export function extrahierePdfText(bytes) {
   }
 
   /* Fallback: direkt eingebettete einfache Textzeilen in minimalen Text-PDFs außerhalb von Streams. */
-  if (teile.length === 0) {
+  if (teile.length === 0 && !unvollstaendigerStream) {
     const btMatch = latin.match(/BT[\s\S]*?ET/g);
     if (btMatch) {
       for (const block of btMatch) {
@@ -493,22 +528,43 @@ export function extrahierePdfText(bytes) {
 
   const inhalt = teile.join("\n").trim();
   const hatTextlayer = inhalt.length > 0;
+  const hinweise = [];
+  if (unvollstaendigerStream) {
+    hinweise.push("PDF-Struktur wirkt unvollständig oder beschädigt (fehlender Stream-Abschluss).");
+  }
+  if (defekteStreams > 0) {
+    hinweise.push(`${defekteStreams} komprimierte(r) PDF-Stream(s) konnte(n) lokal nicht entpackt werden.`);
+  }
+  if (gekuerzt) {
+    hinweise.push("Großes PDF wurde auf die lokale Extraktionsgrenze begrenzt.");
+  }
+  if (!hatTextlayer && !unvollstaendigerStream) {
+    hinweise.push("Kein eingebetteter Textlayer erkannt. Für gescannte PDFs werden lokale Poppler-/Tesseract-Werkzeuge benötigt.");
+  }
   return {
     format: "text",
-    quelle: hatTextlayer ? "pdf_text_lokal" : "pdf_ohne_textlayer",
+    quelle: hatTextlayer ? "pdf_text_lokal" : (unvollstaendigerStream ? "pdf_ungueltig" : "pdf_ohne_textlayer"),
     inhalt,
     hatTextlayer,
-    hinweise: hatTextlayer
-      ? []
-      : ["Kein eingebetteter Textlayer erkannt. Für gescannte PDFs werden lokale Poppler-/Tesseract-Werkzeuge benötigt."],
+    gekuerzt,
+    hinweise,
   };
+}
+
+function leseUtf8Streng(buf) {
+  return UTF8_STRENG.decode(buf);
 }
 
 function leseSharedStrings(xml) {
   const ergebnis = [];
+  let gekuerzt = false;
   const siMuster = /<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g;
   let m;
-  while ((m = siMuster.exec(xml)) !== null && ergebnis.length < XLSX_MAX_STRINGS) {
+  while ((m = siMuster.exec(xml)) !== null) {
+    if (ergebnis.length >= XLSX_MAX_STRINGS) {
+      gekuerzt = true;
+      break;
+    }
     let text = "";
     const tMuster = /<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g;
     let tm;
@@ -517,7 +573,7 @@ function leseSharedStrings(xml) {
     }
     ergebnis.push(text);
   }
-  return ergebnis;
+  return { werte: ergebnis, gekuerzt };
 }
 
 function leseBlattNamen(wbXml) {
@@ -534,10 +590,10 @@ function leseBlattNamen(wbXml) {
 function findeErstesBlattPfad(archiv) {
   if (archiv.eintraege.has("xl/_rels/workbook.xml.rels") && archiv.eintraege.has("xl/workbook.xml")) {
     try {
-      const wbXml = archiv.eintraege.get("xl/workbook.xml")().toString("utf8");
+      const wbXml = leseUtf8Streng(archiv.eintraege.get("xl/workbook.xml")());
       const firstSheet = /<sheet\b[^>]*?r:id="([^"]+)"/.exec(wbXml);
       if (firstSheet) {
-        const relsXml = archiv.eintraege.get("xl/_rels/workbook.xml.rels")().toString("utf8");
+        const relsXml = leseUtf8Streng(archiv.eintraege.get("xl/_rels/workbook.xml.rels")());
         const relsMuster = /<Relationship\b([^>]*?)\/?>/g;
         let rm;
         while ((rm = relsMuster.exec(relsXml)) !== null) {
@@ -574,26 +630,34 @@ export function extrahiereXlsxHinweise(bytes) {
   }
   let blaetter;
   let sharedStrings;
+  let sharedStringsGekuerzt = false;
   let blattPfad;
   let sheetXml = null;
   try {
     blaetter = archiv.eintraege.has("xl/workbook.xml")
-      ? leseBlattNamen(archiv.eintraege.get("xl/workbook.xml")().toString("utf8"))
+      ? leseBlattNamen(leseUtf8Streng(archiv.eintraege.get("xl/workbook.xml")()))
       : [];
-    sharedStrings = archiv.eintraege.has("xl/sharedStrings.xml")
-      ? leseSharedStrings(archiv.eintraege.get("xl/sharedStrings.xml")().toString("utf8"))
-      : [];
+    if (archiv.eintraege.has("xl/sharedStrings.xml")) {
+      const ss = leseSharedStrings(leseUtf8Streng(archiv.eintraege.get("xl/sharedStrings.xml")()));
+      sharedStrings = ss.werte;
+      sharedStringsGekuerzt = ss.gekuerzt;
+    } else {
+      sharedStrings = [];
+    }
     blattPfad = findeErstesBlattPfad(archiv);
     if (blattPfad) {
-      sheetXml = archiv.eintraege.get(blattPfad)().toString("utf8");
+      sheetXml = leseUtf8Streng(archiv.eintraege.get(blattPfad)());
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof TypeError) {
+      return leereXlsxAntwort("XLSX-Archiv enthält ungültiges UTF-8 und konnte lokal nicht gelesen werden.");
+    }
     return leereXlsxAntwort("XLSX-Archiv konnte lokal nicht gelesen werden.");
   }
   const rohReihen = [];
   let formelAnzahl = 0;
   let neutralisierteFormeln = 0;
-  let gekuerzt = false;
+  let gekuerzt = sharedStringsGekuerzt;
   let zeilenGesamt = 0;
 
   if (sheetXml !== null) {
@@ -657,6 +721,12 @@ export function extrahiereXlsxHinweise(bytes) {
   }
   if (neutralisierteFormeln > 0) {
     hinweise.push(`${neutralisierteFormeln} potenzielle Formelzelle(n) wurden als Text neutralisiert.`);
+  }
+  if (gekuerzt) {
+    hinweise.push(`Große Tabelle wurde auf die lokale Vorschaugrenze begrenzt (${XLSX_MAX_ZEILEN} Zeilen, ${XLSX_MAX_SPALTEN} Spalten).`);
+  }
+  if (sharedStringsGekuerzt) {
+    hinweise.push(`Zeichenfolgenliste der Arbeitsmappe wurde auf ${XLSX_MAX_STRINGS} Einträge begrenzt.`);
   }
   if (kopfzeile.length === 0) {
     hinweise.push("Kein direkt lesbares Tabellenraster im ersten Blatt gefunden (ggf. als CSV speichern).");

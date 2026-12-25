@@ -346,6 +346,8 @@ Schalter gelten nur bei genau `true`. Ausnahmen lesen eine andere Werteform. Die
 | `CENTRIC_ZEITMODELL` | genau 2 (ohne Leerzeichen; sonst Zeitmodell 1, Vorgabe aus) |
 | `CENTRIC_PUSH_ANMELDUNG_SPERRE` | unbelegt, leer oder false = erlaubt; jede andere Angabe sperrt neue Push-Anmeldungen (Vorgabe erlaubt) |
 | `CENTRIC_PUSH_ZUSTELLUNG_SPERRE` | unbelegt, leer oder false = aktiv; jede andere Angabe sperrt die Push-Zustellung und neue Anmeldungen (Vorgabe aktiv) |
+| `CENTRIC_KI_NACHTLAUF_AN` | nur genau 1 (ohne Leerraum; sonst aus) |
+| `CENTRIC_PSP_WEBHOOK_AN` | nur genau 1 (sonst aus) |
 
 ### Weitere Produkt- und Sicherheitsschalter (M22)
 
@@ -1962,3 +1964,13 @@ Neustart verwirft sie, übernommen ist dann nichts. Rücknahme-Datensätze liege
 - Rechenkern: `npx vitest run pruefungen/intelligence-planer-kern.test.js pruefungen/intelligence-planer-soll.test.js`.
 - Oberfläche (isoliert, nur loopback): `werkzeug/isoliert.sh --zeit 1800 -- npx playwright test e2e/intelligence-planer.spec.mjs --project=390x844 --trace off`
   (ebenso `intelligence-planer-monatswechsel`, `intelligence-planer-verbessern`, `intelligence-planer-verbessern-uebernahme`; Seed `e2e/planer-seed.mjs`).
+
+### 12.7 Zusätzliche optionale Schalter (Wave-25H, Vorgabe: AUS)
+
+| Variable | Vorgabe | Wirkung |
+|---|---|---|
+| `CENTRIC_KI_MODUS` | `aus` | Prozessschalter für den Intelligence-Adapter (`an` nur bei expliziter Freigabe; sonst fail-closed). |
+| `CENTRIC_KI_NACHTLAUF_AN` | `0` | Optionaler Nachtlauf-Takt für F4/F11/F12 (`1` nur zusammen mit `CENTRIC_KI_MODUS=an` und offenem BE-02-Gate). |
+| `CENTRIC_PERSONALANSATZ_AN` | `false` | Schaltet `POST /api/personalansatz` (F10/F14, rein deterministisch, 0 LLM-Aufrufe) bei genau `true` frei. |
+| `CENTRIC_PSP_WEBHOOK_AN` | `0` | Schaltet `POST /api/psp-webhook` (Funktion 66, HMAC-SHA256) bei genau `1` frei; sonst `404`. |
+| `CENTRIC_PSP_WEBHOOK_GEHEIMNIS` | leer | Gemeinsames HMAC-Geheimnis für `POST /api/psp-webhook` (≥ 24 Zeichen, nur in Server-`.env`, nie im Repo). |

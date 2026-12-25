@@ -175,7 +175,7 @@ afterEach(() => {
 
 describe("54-F8 Route-Metadaten, Methoden-Guard, CSRF und Authentifizierung", () => {
   it("exportiert den exakten Pfad, Größenlimit und Lesegrenze", () => {
-    expect(modul.config).toEqual({ path: PFAD, rumpfMax: 1024, lesegrenze: true });
+    expect(modul.config).toEqual({ path: PFAD, rumpfMax: 1024, lesegrenze: true, kiDispatcher: true });
     expect(F8_TARIF).toBe("enterprise");
     expect(F8_ROLLEN).toEqual(["leitung"]);
   });

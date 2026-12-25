@@ -62,6 +62,8 @@ export const NICHT_BOOLESCHE_SCHALTER = Object.freeze({
   CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT: "genau 1 (getrimmt; sonst aus)",
   CENTRIC_PUSH_ANMELDUNG_SPERRE: "unbelegt, leer oder false = erlaubt; jede andere Angabe sperrt neue Push-Anmeldungen (Vorgabe erlaubt)",
   CENTRIC_PUSH_ZUSTELLUNG_SPERRE: "unbelegt, leer oder false = aktiv; jede andere Angabe sperrt die Push-Zustellung und neue Anmeldungen (Vorgabe aktiv)",
+  CENTRIC_KI_NACHTLAUF_AN: "nur genau 1 (ohne Leerraum; sonst aus)",
+  CENTRIC_PSP_WEBHOOK_AN: "nur genau 1 (sonst aus)",
 });
 
 export const demoAn = () => process.env.CENTRIC_DEMO === "true";
