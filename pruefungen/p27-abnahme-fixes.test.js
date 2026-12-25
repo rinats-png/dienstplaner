@@ -17,6 +17,7 @@ import {
   AKTUELLE_PREISVERSION,
   PREISVERSIONEN,
   PREISVERSION_1219,
+  PREISVERSION_2027,
   preisRechnen,
   tarifWechselVorschau,
 } from "../server/lib/preise.mjs";
@@ -98,7 +99,7 @@ describe("L-P1-02 + BetreiberDetail: 2027-Standortpauschale, Individual null & Z
       status: "aktiv",
       seit: "2027-01-01",
       tarif: "basis",
-      preisversion: AKTUELLE_PREISVERSION,
+      preisversion: PREISVERSION_2027,
       preisversionZustimmungen: [],
       standorte: [{ id: "s1", name: "S1" }, { id: "s2", name: "S2" }, { id: "s3", name: "S3" }],
       einheiten: [{ id: "e1", name: "E1", standortId: "s1" }],
@@ -439,7 +440,7 @@ describe("L-P1-05 & L-P2-04: Angebotsstatus archiviert & Vertragsübernahme-Här
         titel: "KI-Kontingent",
         gueltigBis: "2027-06-30",
         konfiguration: {
-          preisversion: AKTUELLE_PREISVERSION,
+          preisversion: PREISVERSION_2027,
           tarif: "corporate",
           aktiveMitarbeiter: 180,
           planer: 3,
@@ -591,9 +592,9 @@ describe("L-P2-01 + Subagent B UI-Fixes: Konsole, Angebote & IntelligenceKonting
     const html = renderToStaticMarkup(h(IntelligenceKontingentVorschau, {
       mandant: null,
       monat: "2027-02",
-      preisversion: AKTUELLE_PREISVERSION,
+      preisversion: PREISVERSION_2027,
     }));
-    expect(html).toContain(AKTUELLE_PREISVERSION);
+    expect(html).toContain(PREISVERSION_2027);
     expect(html).toContain("Intelligence Assist");
     expect(html).toContain("ab 399,00");
     expect(html).toContain("individuelles Kontingent");

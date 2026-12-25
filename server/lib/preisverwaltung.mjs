@@ -24,6 +24,7 @@ import {
   FREIMONATE_VARIANTEN,
   PREISVERSIONEN,
   PREISVERSION_2027,
+  PREISVERSION_BE02,
   aktivePreisversionId,
   datumGueltig,
   overrideImZeitraum,
@@ -986,8 +987,9 @@ export function oeffentlichenSnapshotErstellen(versionDaten) {
     ? Object.entries(v.pakete).map(([id, preis]) => ({ id, preis }))
     : [];
 
+  const istBe02Verbindlich = v === PREISVERSIONEN[PREISVERSION_BE02];
   const intelligence = (Array.isArray(v.intelligence) ? v.intelligence : []).map((t) => {
-    if (t && t.apiBudget !== undefined && t.apiBudget !== null) {
+    if (!istBe02Verbindlich && t && t.apiBudget !== undefined && t.apiBudget !== null) {
       throw new Error("Snapshot abgelehnt: apiBudget muss null bleiben (Gate geschlossen).");
     }
     return {

@@ -26,8 +26,13 @@ const datumText = (d) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
 const vergleich = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const nachDatum = (a, b) => vergleich(a.datum, b.datum) || vergleich(a.art, b.art) || vergleich(a.id, b.id);
 
+const TAG = /^\d{4}-\d{2}-\d{2}$/;
+const istDatum = (s) => typeof s === "string" && TAG.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
+  && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+
 function pruefbar(m, tage) {
-  if (!m || !Array.isArray(m.personen) || !Array.isArray(m.dienstarten) || !Array.isArray(m.einheiten) || !m.einstellungen) return "betrieb-ungueltig";
+  if (!m || !Array.isArray(m.personen) || !Array.isArray(m.dienstarten) || !Array.isArray(m.einheiten)
+    || !m.einstellungen || typeof m.einstellungen !== "object" || Array.isArray(m.einstellungen)) return "betrieb-ungueltig";
   return m.personen.length * tage > LEITSTAND_GRENZE.personenTage ? "aufwand" : null;
 }
 
@@ -71,6 +76,7 @@ function nachweisAblaeufe(m, heute, tage) {
 
 /** F11. @param {any} m Betrieb @param {string} heute JJJJ-MM-TT */
 export function fruehwarnungen(m, heute) {
+  if (!istDatum(heute)) return nein("datum-ungueltig");
   const tage = LEITSTAND_SCHWELLEN.unterdeckungTage;
   const grund = pruefbar(m, tage + 1);
   if (grund) return nein(grund);
@@ -132,6 +138,7 @@ const BRIEFING_RANG = Object.freeze({ verstoss: 1, luecke: 2, vorgang: 3, frist:
 
 /** F4: die nächsten sieben Tage, Reihenfolge nach Schwere, Nähe, Anzahl. @param {any} m @param {string} heute */
 export function wochenbriefing(m, heute) {
+  if (!istDatum(heute)) return nein("datum-ungueltig");
   const grund = pruefbar(m, LEITSTAND_SCHWELLEN.briefingTage);
   if (grund) return nein(grund);
   const bis = addDays(heute, LEITSTAND_SCHWELLEN.briefingTage - 1);
@@ -145,7 +152,7 @@ export function wochenbriefing(m, heute) {
   const offen = liste(m.anfragen).filter((a) => a && a.status === "offen").length;
   if (offen) punkte.push({ id: "vorgang|offen", art: "vorgang", datum: heute, anzahl: offen, ziel: "antraege",
     satz: `${offen === 1 ? "1 Anfrage wartet" : `${offen} Anfragen warten`} auf eine Entscheidung.` });
-  punkte.sort((a, b) => BRIEFING_RANG[a.art] - BRIEFING_RANG[b.art] || vergleich(a.datum, b.datum) || b.anzahl - a.anzahl);
+  punkte.sort((a, b) => BRIEFING_RANG[a.art] - BRIEFING_RANG[b.art] || vergleich(a.datum, b.datum) || b.anzahl - a.anzahl || vergleich(a.id, b.id));
   return { ok: true, von: heute, bis, punkte: punkte.slice(0, LEITSTAND_GRENZE.ereignisse).map((p, i) => ({ id: p.id, art: p.art, prioritaet: i + 1, satz: p.satz, ziel: p.ziel })),
     abgeschnitten: punkte.length > LEITSTAND_GRENZE.ereignisse };
 }

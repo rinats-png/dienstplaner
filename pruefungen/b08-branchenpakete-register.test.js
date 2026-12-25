@@ -9,7 +9,7 @@ import path from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { PREISVERSION_1219, PREISVERSION_2027, preisversion } from "../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, PREISVERSION_1219, PREISVERSION_2027, preisversion } from "../server/lib/preise.mjs";
 import {
   PAKET_FREIGABEN,
   PAKET_MERKMALE,
@@ -69,7 +69,7 @@ const basisMandant = (extra = {}) => ({
   id: "m-b08",
   name: "B08 Testbetrieb",
   tarif: "basis",
-  preisversion: PREISVERSION_2027,
+  preisversion: AKTUELLE_PREISVERSION,
   pakete: [],
   paketZustimmungen: [],
   paketGrundlage: [],

@@ -37,6 +37,7 @@ import {
 import {
   AKTUELLE_PREISVERSION,
   PREISVERSION_2027,
+  istVersionAb2027,
   preisversion,
   preisversionFuer,
 } from "../../server/lib/preise.mjs";
@@ -488,7 +489,7 @@ export function TarifwechselKarte({
         ? C.info
         : C.ok;
 
-  const ist2027 = versionId === PREISVERSION_2027;
+  const ist2027 = istVersionAb2027(versionId);
   const istHistorisch = versionId !== PREISVERSION_1219 && !ist2027;
   const wsBewertung = ist2027
     ? wachstumsschutzBewerten(wachstumsschutz, {

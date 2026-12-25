@@ -87,7 +87,7 @@ export async function zugaengeDerPerson(store, { raum, bestand, m, person, konte
     aus.add(`c:${h("code", wurzel(schl))}`);
   }
   for (const mi of mitglieder || await mitgliedschaftenDesRaums(store, raum, { streng: true })) {
-    if (!mi || mi.mandantId !== m.id || leer(mi.person) || String(mi.person) !== String(person)) continue;
+    if (!mi || mi.demo === true || mi.mandantId !== m.id || leer(mi.person) || String(mi.person) !== String(person)) continue;
     aus.add(`k:${h("konto", mi.accountId)}`);
   }
   return aus;
@@ -100,7 +100,7 @@ export async function zugaengeDerPerson(store, { raum, bestand, m, person, konte
  * @returns {Promise<{stand: "geklaert", art: string, am: string} | {stand: "offen", grund: string}>}
  */
 export async function klaerungStand(store, { raum, bestand, m, person, konten, mitglieder }) {
-  if (leer(person)) return { stand: "offen", grund: GRUND.nie };
+  if (leer(raum) || !m || leer(m.id) || m.demo === true || leer(person)) return { stand: "offen", grund: GRUND.nie };
   const p = (Array.isArray(m?.personen) ? m.personen : []).find((x) => x && String(x.id) === String(person));
   const v = await store.get(schluessel(raum, m.id, String(person)), { type: "json" });
   if (!v || typeof v !== "object" || v.raum !== raum || v.mandantId !== m.id || v.person !== String(person))
@@ -158,7 +158,7 @@ export async function klaerungBestaetigen(store, { raum, bestand, m, person, art
   if (typeof person !== "string" || !person || person.length > 80)
     return { ok: false, status: 400, fehler: "Keine Person angegeben." };
   const p = (Array.isArray(m.personen) ? m.personen : []).find((x) => x && String(x.id) === person);
-  if (!p || p.rolle !== "leitung" || !aktivePerson(m, p.id, heuteBerlin(new Date(jetzt()))))
+  if (m.demo === true || !p || p.demo === true || p.rolle !== "leitung" || !aktivePerson(m, p.id, heuteBerlin(new Date(jetzt()))))
     return { ok: false, status: 404, fehler: "Diese Person ist keine aktive Leitung dieses Betriebs." };
   const zugaenge = await zugaengeDerPerson(store, { raum, bestand, m, person });
   if (!zugaenge.size)
@@ -209,7 +209,7 @@ const personIn = (m, id) => (Array.isArray(m?.personen) ? m.personen : []).find(
  * @returns {Promise<{stand: "getrennt", art: string, am: string} | {stand: "verknuepft", grund: string}>}
  */
 export async function trennungStand(store, { raum, bestand, m, a, b, konten, mitglieder }) {
-  if (leer(a) || leer(b) || String(a) === String(b)) return { stand: "verknuepft", grund: GRUND.nie };
+  if (leer(raum) || !m || leer(m.id) || m.demo === true || leer(a) || leer(b) || String(a) === String(b)) return { stand: "verknuepft", grund: GRUND.nie };
   const [x, y] = paar(a, b);
   const v = await store.get(tSchluessel(raum, m.id, x, y), { type: "json" });
   if (!v || typeof v !== "object" || v.raum !== raum || v.mandantId !== m.id || v.a !== x || v.b !== y)
@@ -254,7 +254,7 @@ export async function trennungBestaetigen(store, { raum, bestand, m, a, b, art, 
     return { ok: false, status: 400, fehler: "Bitte zwei verschiedene Einträge angeben." };
   const pa = personIn(m, a);
   const pb = personIn(m, b);
-  if (!pa || !pb) return { ok: false, status: 404, fehler: "Einer der Einträge fehlt in diesem Betrieb." };
+  if (m.demo === true || !pa || !pb || pa.demo === true || pb.demo === true) return { ok: false, status: 404, fehler: "Einer der Einträge fehlt in diesem Betrieb." };
   if (!verknuepft || !verknuepft.has(b))
     return { ok: false, status: 409, fehler: "Die beiden Einträge sind nicht miteinander verknüpft." };
   const [x, y] = paar(a, b);

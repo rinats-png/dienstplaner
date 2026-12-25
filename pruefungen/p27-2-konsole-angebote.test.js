@@ -175,8 +175,8 @@ afterAll(() => {
 });
 
 describe("P27-2 Architektur- & Sicherheits-Invarianten", () => {
-  it("AKTUELLE_PREISVERSION ist 2026-12-21; NAV_BETREIBER bleibt exakt 19; alle 13 §-24-Bereiche vorhanden", () => {
-    expect(AKTUELLE_PREISVERSION).toBe("2026-12-21");
+  it("AKTUELLE_PREISVERSION ist 2026-12-24 (BE-02); NAV_BETREIBER bleibt exakt 19; alle 13 §-24-Bereiche vorhanden", () => {
+    expect(AKTUELLE_PREISVERSION).toBe("2026-12-24");
     expect(PREISVERSION_2027).toBe("2026-12-21");
     expect(NAV_BETREIBER).toHaveLength(19);
     expect(KAUFMAENNISCH_BEREICHE).toHaveLength(13);
@@ -919,7 +919,16 @@ describe("P27-2 UI-Rendering: Kaufmännisch, WP-I35 Mount, Wachstumsschutz-UI & 
 
     const htmlIntel = renderToStaticMarkup(h(KaufmaennischKonsole, { initialBereich: "intelligence" }));
     expect(htmlIntel).toContain("data-intelligence-kontingent");
-    expect(htmlIntel).toContain("apiBudget: null");
+    expect(htmlIntel).toContain("API-Budget aktiv (Betreiberansicht)");
+    expect(htmlIntel).toContain("19,00");
+    expect(htmlIntel).toContain("39,00");
+    expect(htmlIntel).toContain("89,00");
+
+    const htmlIntelHist = renderToStaticMarkup(h(KaufmaennischKonsole, {
+      initialBereich: "intelligence",
+      preisversionId: "2026-12-21",
+    }));
+    expect(htmlIntelHist).toContain("apiBudget: null");
 
     const htmlZusatz = renderToStaticMarkup(h(KaufmaennischKonsole, { initialBereich: "zusatzleistungen" }));
     expect(htmlZusatz).toContain("Erweiterter API-Zugang (öffentlich entfernt");

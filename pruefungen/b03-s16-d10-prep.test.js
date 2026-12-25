@@ -10,6 +10,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   ALTE_PREISVERSION,
+  AKTUELLE_PREISVERSION,
   PREISVERSIONEN,
   PREISVERSION_1203,
   PREISVERSION_1211,
@@ -137,7 +138,7 @@ describe("B-03 / M22-NEW-D10: Priority-Support fail-closed & Bestandsschutz", ()
     );
     preisCacheAktualisieren({ versionen, aktivVersionId: "2027-prio-alias-us" });
     expect(preisCacheStand().dynamischeIds).toEqual([]);
-    expect(aktivePreisversionId()).toBe(PREISVERSION_2027);
+    expect(aktivePreisversionId()).toBe(AKTUELLE_PREISVERSION);
 
     const gueltig = mitSupport((l) => l.map((s) => (s.id === "priority" ? { ...s, id: "priority_support", aktiv: false } : s)));
     preisCacheAktualisieren({

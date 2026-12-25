@@ -542,7 +542,7 @@ export function PruefungKachel({ sitz, d0, gehZu, einheit = null }) {
     return {
       anzahl: befunde.length,
       verstoesse: befunde.filter((x) => x.schwere === "danger").length,
-      hinweise: befunde.filter((x) => x.schwere === "warn").length,
+      hinweise: befunde.filter((x) => x.schwere === "warn" || x.schwere === "info").length,
       ruheJetzt: pr(addDays(d0, -27), d0).filter((x) => x.art === "ruhezeit").length,
       ruheVorher: pr(addDays(d0, -55), addDays(d0, -28)).filter((x) => x.art === "ruhezeit").length,
       ausgl: ausgleichSpitze(m, d0, einheit),

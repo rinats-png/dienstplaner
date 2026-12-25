@@ -78,7 +78,7 @@ const TUERKISCH = {
     erinnerung_dienstplan: { betreff: "Hatırlatma, çalışma planı: {Monat}",
       text: "Merhaba, nazik bir hatırlatma: lütfen CENTRIC'teki çalışma planınızı kontrol edin. Ay: {Monat}. Teşekkürler." },
     dienstbeginn_erinnerung: { betreff: "Hatırlatma, vardiya: {Datum}",
-      text: "Merhaba, vardiyaya planlandıysanız vardiya başlangıcı için nazik bir hatırlatma. Tarih: {Datum}. Vardiya: {Dienstart} ({Uhrzeit}), bölüm: {Einheit}. Lütfen CENTRIC'teki çalışma planına bakın. Teşekkürler." },
+      text: "Merhaba, vardiyaya planlandıysanız vardiya başlangıcı için nazik bir hatırlatma. Tarih: {Datum}. Vardiya: {Dienstart} ({Uhrzeit}), bölüm: {Einheit}. Lütfen CENTRIC'teki çalışma planınıza bakın. Teşekkürler." },
   },
 };
 

@@ -140,8 +140,8 @@ export function PruefUebersicht({ sitz, befunde, von, bis, oeffneTag }) {
         <div className="uv-liste">
           {liste.map((b, i) => (
             <button key={`${b.id || b.art}|${i}`} type="button" className="uv-eintrag" onClick={() => oeffneTag(b.datum)}>
-              <span className={`uv-chip ${b.schwere === "danger" ? "rot" : "warn"}`}>
-                <Icon n={b.schwere === "danger" ? "x" : "warnung"} size={16} /></span>
+              <span className={`uv-chip ${b.schwere === "danger" ? "rot" : b.schwere === "info" ? "blau" : "warn"}`}>
+                <Icon n={b.schwere === "danger" ? "x" : b.schwere === "info" ? "info" : "warnung"} size={16} /></span>
               <span><b>{b.titel}</b><small>{`${DOW[dow(b.datum)]} ${fKurz(b.datum)}${b.text ? ` · ${b.text}` : ""}`}</small></span>
             </button>))}
           {!liste.length && (

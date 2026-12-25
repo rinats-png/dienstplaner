@@ -61,17 +61,19 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
     ["aufgabe", "Vorbehaltene Aufgaben"], ["folge", "Dienstfolge"], ["nachtfolge", "Nachtfolge"], ["abwesend", "Abwesenheit"], ["ueberlappung", "Überlappung"], ["urlaub", "Urlaub"], ["schutz", "Schutzvorschriften"],
     ...anlagenPruefFilter(m, darf(sitz, "plan.edit.all")), ...bereitschaftPruefFilter(m, darf(sitz, "plan.edit.all"))], [m, sitz]);
   /* Performance 2027: Befund-Zähler und -Stufen in einem Durchlauf statt 28× filter()/some() je Render. */
-  const { befundAnzahl, befundHart, krit, betroffeneTage } = useMemo(() => {
+  const { befundAnzahl, befundHart, befundWarn, krit, betroffeneTage } = useMemo(() => {
     const anzahl = new Map();
     const hart = new Map();
+    const warn = new Map();
     const tage = new Set();
     let k = 0;
     for (const b of befunde) {
       anzahl.set(b.art, (anzahl.get(b.art) || 0) + 1);
       if (b.schwere === "danger") { hart.set(b.art, true); k++; }
+      else if (b.schwere === "warn") warn.set(b.art, true);
       tage.add(b.datum);
     }
-    return { befundAnzahl: anzahl, befundHart: hart, krit: k, betroffeneTage: tage.size };
+    return { befundAnzahl: anzahl, befundHart: hart, befundWarn: warn, krit: k, betroffeneTage: tage.size };
   }, [befunde]);
   const gez = useMemo(() => befunde.filter((b) => f === "alle" || b.art === f), [befunde, f]);
   const fenster = useListenFenster(gez.length, LISTEN_SCHWELLE, `${ym}|${bereich || ""}|${f}`);
@@ -276,12 +278,12 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
               : sichtbareBefunde.map((b, i) => (<Fragment key={b.id + i}>
                 <div className="listenzeile klick befund-zeile" {...klickbar(() => oeffneTag(b.datum))}
                   style={{ alignItems: "flex-start", gap: 15 }}>
-                  <span style={{ paddingTop: 5 }}><Punkt ton={b.schwere === "danger" ? "danger" : "warn"} gross /></span>
+                  <span style={{ paddingTop: 5 }}><Punkt ton={b.schwere === "danger" ? "danger" : b.schwere === "info" ? "info" : "warn"} gross /></span>
                   <div style={{ minWidth: 84 }}>
                     <div style={{ fontSize: 13.5, fontWeight: 500, ...NUM }}>{fKurz(b.datum)}</div>
                     <div style={{ fontSize: 11.5, color: C.dim }}>{DOW[dow(b.datum)]}</div></div>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 14, color: b.schwere === "danger" ? C.danger : C.warn, fontWeight: 500 }}>{b.titel}</div>
+                    <div style={{ fontSize: 14, color: b.schwere === "danger" ? C.danger : b.schwere === "info" ? "var(--v4-info)" : C.warn, fontWeight: 500 }}>{b.titel}</div>
                     <div style={{ fontSize: 12.5, color: C.dim, marginTop: 3 }}>{b.text}</div>
                     {(() => {
                       /* Woraus folgt das? Ohne diese Zeile ist ein Befund eine
@@ -312,11 +314,12 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
             {arten.filter(([id]) => id !== "alle").map(([id, l]) => {
               const n = befundAnzahl.get(id) || 0;
               const hart = !!befundHart.get(id);
+              const nurInfo = n > 0 && !hart && !befundWarn.get(id);
               return (
                 <div key={id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 0", fontSize: 13.5 }}>
-                  <Punkt ton={n ? (hart ? "danger" : "warn") : "ok"} gross />
+                  <Punkt ton={n ? (hart ? "danger" : nurInfo ? "info" : "warn") : "ok"} gross />
                   <span style={{ flex: 1 }}>{l}</span>
-                  <span style={{ fontSize: 12, color: C.dim }}>{n ? `${n} ${n === 1 ? "Befund" : "Befunde"}` : "geprüft"}</span>
+                  <span style={{ fontSize: 12, color: C.dim }}>{n ? (nurInfo ? `${n} ${n === 1 ? "Hinweis" : "Hinweise"}` : `${n} ${n === 1 ? "Befund" : "Befunde"}`) : "geprüft"}</span>
                 </div>);
             })}
           </Seitenkarte>

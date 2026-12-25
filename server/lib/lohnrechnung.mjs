@@ -84,14 +84,14 @@ export const dienstform = (id) => DIENSTFORMEN.find((x) => x.id === id) || DIENS
  */
 export function anrechnungsfaktor(da) {
   if (!da) return 1;
-  if (da.faktor !== undefined && da.faktor !== null) return da.faktor;
+  if (typeof da.faktor === "number" && Number.isFinite(da.faktor) && da.faktor >= 0) return da.faktor;
   const anteil = Number(da.einsatzAnteil);
   if ((da.form === "ruf" || da.form === "bereitschaft") && Number.isFinite(anteil) && anteil > 0)
     return Math.min(1, anteil);
   return dienstform(da.form).faktor;
 }
-/** Gewertete Stunden eines Dienstes (Rufbereitschaft nicht voll). */
-export const gewertet = (da, std) => Math.round(std * anrechnungsfaktor(da) * 100) / 100;
+/** Gewertete Stunden eines Dienstes (Rufbereitschaft nicht voll). Nicht-endliche Werte ergeben 0 (fail-closed). */
+export const gewertet = (da, std) => (typeof std === "number" && Number.isFinite(std) ? Math.round(std * anrechnungsfaktor(da) * 100) / 100 : 0);
 
 /**
  * Erlaubte Konto-Modi des Bereitschaftsdienst-Moduls (entspricht KONTO_MODI in modul-bereitschaftsdienst.mjs).
@@ -213,9 +213,12 @@ export function bereitschaftAusFreeze(fm) {
 }
 
 /**
- * Übliche Lohnartennummern als Startwerte. Sie sind keine Vorgabe von DATEV,
- * sondern in deutschen Lohnbüros verbreitete Hausnummern — jeder Betrieb
- * führt seinen eigenen Lohnartenschlüssel, deshalb sind sie einstellbar.
+ * Übliche Lohnartennummern als unbestätigte Startwerte. Sie sind keine Vorgabe von
+ * DATEV, keine Steuer- oder Tarifbewertung (auch Zusätze wie „steuerfrei“ und die
+ * Behandlung von Mehrarbeit 1200 als Kontostand vs. Zuwachs sind vor dem produktiven
+ * Lohnlauf mit Lohnbüro, Steuerberatung bzw. Tarifvertrag abzustimmen), sondern in
+ * deutschen Lohnbüros verbreitete Hausnummern — jeder Betrieb führt seinen eigenen
+ * Lohnartenschlüssel, deshalb sind sie einstellbar.
  * Der Abschluss friert die wirksamen Lohnarten ein (eigene oder diese).
  */
 export const LOHNARTEN_STD = {

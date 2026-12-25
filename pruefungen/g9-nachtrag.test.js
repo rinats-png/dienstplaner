@@ -14,7 +14,7 @@ import { readFileSync } from "node:fs";
 import { appQuelle } from "./app-quelle.js";
 import { STUFEN, PAKETE, paketeAngebot, buchbareAuswahl, paketkosten, preisFuer, stufeVon, stufenFuer, branchenpaketeZeile, branchenpaketeHinweis,
   leistungenAnzeige, paketZustand } from "../src/stufen.js";
-import { PREISVERSION_1219 } from "../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, PREISVERSION_1219 } from "../server/lib/preise.mjs";
 import { kannMerkmal, mandantPaketkosten, paketAufpreisSumme, paketPositionen, paketSchalten, pilotSetzen }
   from "../src/paketlogik.js";
 import { BRANCHENMODULE } from "../server/lib/branchenmodule.mjs";
@@ -585,7 +585,7 @@ describe("Abrechnung nur mit Zustand 5 UND Abrechnungsgrund (Zustimmung oder Ver
       mandanten: [{ id: "m1", name: "Haus", einheiten: [{ id: "e1" }], dienstarten: [], personen: [{ id: "l1", vorname: "V", nachname: "N",
         rolle: "leitung", bereich: "ALLE", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "ALLE" }], email: "l@x.de" }],
         abweichungen: {}, anfragen: [], nachrichten: [], notrufe: [], status: "aktiv", tarif: "pro", preisgestaltung: {}, pakete: ["pflege"],
-        selbstAngelegt: false, preisversion: "2026-12-21", preisversionZustimmungen: [] }] };   // Nachtrag 2 (M1): Zustimmungen zählen nur für gebuchte Pakete
+        selbstAngelegt: false, preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [] }] };   // Nachtrag 2 (M1): Zustimmungen zählen nur für gebuchte Pakete
     const u = JSON.parse(JSON.stringify(alt));
     /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): neue Buchungen nur unter der aktuellen Preisversion — Vertrag auf 2026-12-21, Pflege 49. */
     u.mandanten[0].paketZustimmungen = [{ ...gut, preis: 49 }, { paket: "pflege" }];

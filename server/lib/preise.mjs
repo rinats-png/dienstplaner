@@ -39,8 +39,10 @@ export const PREISVERSION_1203 = "2026-12-03";
 export const PREISVERSION_1211 = "2026-12-11";
 /** Verbindliche Preisversion vom 19.12.2026 (V3 § 11): Basis 79 €/100 MA/2 Planer/1 Standort, Business 199 €/200 MA (bei 2 Standorten max. 100 MA je Standort)/3 Planer/2 Standorte, Enterprise 379 €/500 MA/6 Planer/4 Standorte/2 Inklusivpakete. */
 export const PREISVERSION_1219 = "2026-12-19";
-/** Neue Preisversion 2026-12-21 (PREISARCHITEKTUR 2027, P27-1/P27-3): aktiv seit P27-3. */
+/** Neue Preisversion 2026-12-21 (PREISARCHITEKTUR 2027, P27-1/P27-3): historisch ab BE-02 (2026-12-24), bleibt 100 % unverändert. */
 export const PREISVERSION_2027 = "2026-12-21";
+/** Verbindliche Preisversion 2026-12-24 (Betreiberentscheidung BE-02 vom 25.12.2026 13:32 CET): ersetzt ausschließlich die Intelligence-Tarife und das Zusatzpaket aus PREISVERSION_2027. */
+export const PREISVERSION_BE02 = "2026-12-24";
 /** Standard-Vorwarnfrist in Tagen vor Ablauf befristeter Rabatte / Zusatzvergünstigungen (EX-01). */
 export const RABATT_ABLAUF_HINWEIS_TAGE = 14;
 /** Verbindliche Freimonat-Varianten gemäß EX-02 Option C (24.12.2026). */
@@ -82,8 +84,8 @@ export function prozentKaskadeCent(basisCent, prozente) {
   };
 }
 
-/** Die aktuell gültige Preisversion für neue Verträge und neue Angebote (PREISARCHITEKTUR 2027). */
-export const AKTUELLE_PREISVERSION = "2026-12-21";
+/** Die aktuell gültige Preisversion für neue Verträge und neue Angebote (BE-02 auf Basis PREISARCHITEKTUR 2027). */
+export const AKTUELLE_PREISVERSION = PREISVERSION_BE02;
 
 const HISTORISCHE_PREISVERSIONEN = new Set([ALTE_PREISVERSION, PREISVERSION_1203, PREISVERSION_1211, PREISVERSION_1219]);
 /** Prüft, ob eine Preisversion historisch/unveränderlich eingefroren ist (`2026-12-19` und älter). */
@@ -212,7 +214,7 @@ const PAKET_MODUL_FUNKTIONEN = tief({
   werk_objektschutz: ["revierkontrolle", "M1", "M2", "M3"],
   komplexe_wechselschicht: ["wechselschicht", "M6", "M9", "M12"],
 });
-function istVersionAb2027(versionId, vObj) {
+export function istVersionAb2027(versionId, vObj) {
   if (vObj && typeof vObj.gueltigAb === "string" && TAG.test(vObj.gueltigAb)) return vObj.gueltigAb >= PREISVERSION_2027;
   return typeof versionId === "string" && TAG.test(versionId) && versionId >= PREISVERSION_2027;
 }
@@ -220,7 +222,7 @@ function istVersionAb2027(versionId, vObj) {
  *  `funktionen`: die Koordinatorauslegung vom 03.12.2026 (Mindesttarif Business). */
 const FUNKTIONEN_BIS_1203 = Object.freeze({ T6: "pro", R7: "pro", R8: "pro" });
 
-export const PREISVERSIONEN = tief({
+const PREISVERSIONEN_ROH = {
   /* Vorläufiges Preismodell (P2-39, 24.11.2026): Grundlage aller Bestände ohne Versionsangabe. Unverändert übernommen. */
   [ALTE_PREISVERSION]: {
     id: ALTE_PREISVERSION, gueltigAb: "2026-11-24", quelle: "Betreiberentscheidung P2-39 (vorläufig)",
@@ -540,7 +542,27 @@ export const PREISVERSIONEN = tief({
     testbetrieb: { tage: 30, zahlungsdaten: false, automatischeVerlaengerung: false, kosten: 0 },
     funktionen: { T6: "pro", R7: "basis", R8: "basis" },
   },
-});
+};
+
+/* Verbindliche Betreiberentscheidung BE-02 (25.12.2026 13:32 CET): Ableitung von PREISVERSION_2027 (2026-12-21 bleibt
+   100 % unverändert). Ersetzt ausschließlich id, gueltigAb, quelle, intelligence, creditZusatzpaket und creditNachbuchungen. */
+PREISVERSIONEN_ROH[PREISVERSION_BE02] = {
+  ...PREISVERSIONEN_ROH[PREISVERSION_2027],
+  id: PREISVERSION_BE02,
+  gueltigAb: "2026-12-24",
+  quelle: "Verbindliche Betreiberentscheidung BE-02 (25.12.2026 13:32 CET) — Intelligence-Tarife auf Basis PREISARCHITEKTUR 2027",
+  intelligence: [
+    { id: "intelligence", name: "Intelligence", preis: 19, einheiten: 1000, credits: 1000, apiBudget: 8 },
+    { id: "plus", name: "Intelligence Plus", preis: 39, einheiten: 2500, credits: 2500, apiBudget: 20 },
+    { id: "max", name: "Intelligence Max", preis: 89, einheiten: 5000, credits: 5000, apiBudget: 35 },
+  ],
+  creditZusatzpaket: { id: "zusatz_500", einheiten: 500, credits: 500, preis: 15, apiBudgetErhoehung: 4 },
+  creditNachbuchungen: [
+    { id: "zusatz_500", einheiten: 500, credits: 500, preis: 15, apiBudget: 4 },
+  ],
+};
+
+export const PREISVERSIONEN = tief(PREISVERSIONEN_ROH);
 
 /* --------------------------------------------------------------------------
    DYNAMISCHER IN-MEMORY-PREISCACHE (P27-5 / L-P1-03)
@@ -550,7 +572,7 @@ export const PREISVERSIONEN = tief({
    `preisverwaltung:aktiv`. Hardcodierte historische Code-Versionen in
    `PREISVERSIONEN` sind unveränderlich und werden NIEMALS überschrieben.
    Ohne aktive Store-Version bleibt der Rückfall byte-identisch bei
-   `AKTUELLE_PREISVERSION` ("2026-12-21").
+   `AKTUELLE_PREISVERSION` ("2026-12-24").
    -------------------------------------------------------------------------- */
 const DYNAMISCHE_PREISVERSIONEN = new Map();
 let DYNAMISCHE_AKTIVE_VERSION = null;
@@ -2107,7 +2129,7 @@ export function websitePreise(freigabeOrVersion = FREIGABE_STAND, maybeFreigabeO
   const stufe = stufeOder(freigabe.grundtarife);
   const block = (inhalt) => mitStufe(stufe, inhalt);
 
-  const ist2027Schema = versionId === PREISVERSION_2027
+  const ist2027Schema = versionId === PREISVERSION_2027 || versionId === PREISVERSION_BE02
     || Boolean(v.paketKategorien && v.addons && Array.isArray(v.creditNachbuchungen) && Array.isArray(v.intelligenceWarnstufen));
   if (ist2027Schema) {
     const standardTarife = v.tarife
@@ -2178,12 +2200,14 @@ export function websitePreise(freigabeOrVersion = FREIGABE_STAND, maybeFreigabeO
       wachstumsschutz: block({ ...v.wachstumsschutz }),
       intelligence: mitStufe(stufeOder(freigabe.intelligence), {
         liste: v.intelligence.map((t) => ({
-          id: t.id, name: t.name, kurz: t.kurz, preis: t.preis, einheiten: t.einheiten, credits: t.credits,
+          id: t.id, name: t.name, ...(t.kurz ? { kurz: t.kurz } : {}), preis: t.preis,
+          einheiten: t.einheiten ?? t.credits, credits: t.credits,
           ...(t.abPreis ? { abPreis: true } : {}),
           ...(t.aufAnfrage ? { aufAnfrage: true } : {}),
         })),
       }),
       creditZusatzpaket: mitStufe(stufeOder(freigabe.creditZusatzpaket), {
+        ...(v.creditZusatzpaket.id ? { id: v.creditZusatzpaket.id } : {}),
         einheiten: v.creditZusatzpaket.einheiten,
         credits: v.creditZusatzpaket.credits,
         preis: v.creditZusatzpaket.preis,
@@ -2491,7 +2515,8 @@ export function automatischeHochstufungZumFolgemonat(mandant, kennzahlen, sticht
       klaerungErforderlich: false,
     };
   }
-  const ist2027 = vorschau.version === PREISVERSION_2027;
+  const ist2027 = vorschau.version === PREISVERSION_2027 || vorschau.version === PREISVERSION_BE02
+    || istVersionAb2027(vorschau.version, preisversion(vorschau.version));
   return {
     ...vorschau,
     hochstufung: true,

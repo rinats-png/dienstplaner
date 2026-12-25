@@ -10,6 +10,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { VERSION } from "../src/migration.js";
+import { AKTUELLE_PREISVERSION, PREISVERSION_2027 } from "../server/lib/preise.mjs";
 
 const WIRT = "127.0.0.1:3000";
 const JETZT = "2026-12-12T09:00:00Z";
@@ -74,7 +75,7 @@ const sitzung = async (raum, rolle = "leitung", zweifaktor = true) => {
 };
 const haus = async (raum, aendern = {}, { vertrag = true } = {}) => {
   const m = A.leererMandant("Haus (erfunden)", "pflege");
-  Object.assign(m, { id: "m1", status: "aktiv", tarif: "basis", preisversion: "2026-12-21", preisversionZustimmungen: [], pakete: [],
+  Object.assign(m, { id: "m1", status: "aktiv", tarif: "basis", preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [], pakete: [],
     personen: [{ id: "l1", name: "Lena Leitung", rolle: "leitung", personalnummer: "L-1" }] }, aendern);
   if (!aendern.personen) m.personen.push(...Object.entries(ANDERE).map(([rolle, id]) => ({ id, name: id, rolle, personalnummer: id })));
   await B.bestandSchreiben(laden(), raum, { version: VERSION, mandanten: [m] }, { durch: "Pruefung" });
@@ -134,35 +135,52 @@ describe("Selbstbuchung", () => {
     expect((await holen(t)).optionen.some((o) => o.bereich === "tarif")).toBe(false);
     expect((await senden(t, { bereich: "tarif", zu: "pro", gesamtpreis: 199, zugestimmt: true })).code).toBe("NICHT_FREIGEGEBEN");
   });
-  it("Intelligence: buchen, Credits, wechseln, kündigen — nie rückwirkend", async () => {
+  it("Intelligence: buchen, Credits, wechseln, kündigen — nie rückwirkend (BE-02)", async () => {
     offen(); await haus("sb-e");
     const t = await sitzung("sb-e");
-    let r = await buchen(t, "intelligence", "assist");
+    let r = await buchen(t, "intelligence", "intelligence");
     expect(r.status, r.roh).toBe(200);
     expect(r.historie[0]).toMatchObject({ preisAlt: 89, preisNeu: 108, ab: "2027-01" });
-    expect(IB.intelligenceImMonat("2026-12-21", await gespeichert("sb-e"), "2026-12")).toBe(null);
+    expect(IB.intelligenceImMonat(AKTUELLE_PREISVERSION, await gespeichert("sb-e"), "2026-12")).toBe(null);
 
     vi.setSystemTime(new Date("2027-01-10T09:00:00Z"));
     const t2 = await sitzung("sb-e");
     r = await buchen(t2, "credits", undefined);
-    // 2026-12-21: apiBudgetErhoehung === null -> fail-closed 422 bis API-Budget freigegeben
-    expect(r.status, r.roh).toBe(422);
-    expect(r.code).toBe("BUCHUNG_UNGUELTIG");
-    r = await buchen(t2, "intelligence", "smart");
+    // BE-02 (2026-12-24): zusatz_500 hat freigegebenes apiBudgetErhoehung = 4 -> 200
+    expect(r.status, r.roh).toBe(200);
+    r = await buchen(t2, "intelligence", "plus");
     expect(r.status, r.roh).toBe(200);
     let m = await gespeichert("sb-e");
-    expect(IB.intelligenceImMonat("2026-12-21", m, "2027-01")).toMatchObject({ tarif: "assist", creditsGesamt: 500 });
-    expect(IB.intelligenceImMonat("2026-12-21", m, "2027-02")).toMatchObject({ tarif: "smart", creditsGesamt: 2000 });
-    expect(IB.intelligenceBuchungFehler(m.preisgestaltung.intelligence, "2026-12-21")).toBe(null);
+    expect(IB.intelligenceImMonat(AKTUELLE_PREISVERSION, m, "2027-01")).toMatchObject({ tarif: "intelligence", creditsGesamt: 1500, zusatzpakete: 1 });
+    expect(IB.intelligenceImMonat(AKTUELLE_PREISVERSION, m, "2027-02")).toMatchObject({ tarif: "plus", creditsGesamt: 2500 });
+    expect(IB.intelligenceBuchungFehler(m.preisgestaltung.intelligence, AKTUELLE_PREISVERSION)).toBe(null);
 
     vi.setSystemTime(new Date("2027-02-03T09:00:00Z"));
     const t3 = await sitzung("sb-e");
     r = await buchen(t3, "intelligence", null);
     expect(r.status, r.roh).toBe(200);
     m = await gespeichert("sb-e");
-    expect(IB.intelligenceImMonat("2026-12-21", m, "2027-02")).toMatchObject({ tarif: "smart" });
-    expect(IB.intelligenceImMonat("2026-12-21", m, "2027-03")).toBe(null);
-    expect(IB.intelligenceImMonat("2026-12-21", m, "2027-01")).toMatchObject({ tarif: "assist", zusatzpakete: 0 });
+    expect(IB.intelligenceImMonat(AKTUELLE_PREISVERSION, m, "2027-02")).toMatchObject({ tarif: "plus" });
+    expect(IB.intelligenceImMonat(AKTUELLE_PREISVERSION, m, "2027-03")).toBe(null);
+    expect(IB.intelligenceImMonat(AKTUELLE_PREISVERSION, m, "2027-01")).toMatchObject({ tarif: "intelligence", zusatzpakete: 1 });
+  });
+  it("Historischer Bestandsschutz 2026-12-21: apiBudgetErhoehung === null bleibt fail-closed", () => {
+    const mAlt = {
+      tarif: "basis",
+      preisversion: PREISVERSION_2027,
+      personen: [],
+      preisgestaltung: {
+        intelligence: {
+          tarif: "assist",
+          ab: "2027-01",
+          zusatz: [{ monat: "2027-01", pakete: 1 }],
+        },
+      },
+    };
+    expect(IB.intelligenceBuchungFehler(mAlt.preisgestaltung.intelligence, PREISVERSION_2027)).toBeTruthy();
+    const r = SB.buchungRechnen(mAlt, { bereich: "credits" }, { heute: "2027-01-10", von: "L", tarifwechsel: true });
+    expect(r.ok).toBe(false);
+    expect(r.code).toBe("BETREIBERFREIGABE");
   });
   it("Sonderfall: keine Buchung, nur eine Anfrage, die der Betreiber in der Historie sieht", async () => {
     offen(); await haus("sb-f", { preisgestaltung: { sonderpreis: { betrag: 10, bezeichnung: "vereinbart" } } });
@@ -176,7 +194,7 @@ describe("Selbstbuchung", () => {
     expect((await gespeichert("sb-f")).tarif).toBe("basis");
   });
   it("Herabstufung in der Jahresvorauszahlung geht an den Betreiber", () => {
-    const m = { tarif: "pro", preisversion: "2026-12-21", personen: [], preisgestaltung: { jahresvorauszahlung: { ab: "2026-12-01" } } };
+    const m = { tarif: "pro", preisversion: AKTUELLE_PREISVERSION, personen: [], preisgestaltung: { jahresvorauszahlung: { ab: "2026-12-01" } } };
     const k = { heute: "2026-12-12", von: "L", tarifwechsel: true };
     expect(SB.buchungRechnen(m, { bereich: "tarif", zu: "basis" }, k).code).toBe("BETREIBERFREIGABE");
     expect(SB.buchungRechnen(m, { bereich: "tarif", zu: "enterprise" }, k).ok).toBe(true);
@@ -184,7 +202,7 @@ describe("Selbstbuchung", () => {
   it("veränderte Historie: 503, nichts gebucht", async () => {
     offen(); await haus("sb-g");
     const t = await sitzung("sb-g");
-    await buchen(t, "intelligence", "advanced");
+    await buchen(t, "intelligence", "max");
     const roh = await laden().get("selbstbuchung:sb-g:m1", { type: "json" });
     roh.eintraege[0].preisNeu = 1;
     await laden().setJSON("selbstbuchung:sb-g:m1", roh);
@@ -226,7 +244,7 @@ describe("Selbstbuchung", () => {
       const a = await datenMock(new Request(`http://${WIRT}/api/selbstbuchung`, {
         method: "POST",
         headers: { host: WIRT, origin: `http://${WIRT}`, "content-type": "application/json", authorization: `Bearer ${t}`, "x-forwarded-for": "10.216.99.1" },
-        body: JSON.stringify({ bereich: "intelligence", zu: "assist", gesamtpreis: 108, zugestimmt: true }),
+        body: JSON.stringify({ bereich: "intelligence", zu: "intelligence", gesamtpreis: 108, zugestimmt: true }),
       }), {});
       expect(a.status).toBe(409);
       const body = await a.json();

@@ -237,7 +237,7 @@ describe("W08 Abnahme: 07.03, 08.02, 08.04, 12.03, 12.04, PB-32, PB-33", () => {
     expect(ma.betriebsmittel.map((x) => x.id).sort()).toEqual(["bm-a", "bm-anl", "bm-frei"]);
     expect(JSON.stringify(ma.betriebsmittel)).not.toContain("INTERN");
 
-    const sv = betriebSichtSchicht(m, schichtKontext(m, { rolle: "subplaner", person: "p-sv" }, ["e1"], "2027-02-10"));
+    const sv = betriebSichtSchicht(m, schichtKontext(m, { rolle: "subplaner", person: "p-sv" }, "e1", "2027-02-10"));
     expect(sv.betriebsmittel.map((x) => x.id).sort()).toEqual(["bm-a", "bm-anl", "bm-frei"]);
     expect(JSON.stringify(sv.betriebsmittel)).not.toContain("INTERN");
 

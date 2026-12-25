@@ -21,6 +21,8 @@ import { wachbuchListe, WACHBUCH_ARTEN } from "./modul-wachbuch.mjs";
 import { postenBesetzung } from "./modul-posten.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const idSchluessel = (id) => (typeof id === "string" ? (id.trim().length >= 1 ? id : null) : typeof id === "number" && Number.isFinite(id) ? String(id) : null);
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const echterTag = (s) => { if (typeof s !== "string" || !TAG.test(s)) return false; const t = new Date(`${s}T12:00:00Z`); return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s; };
 
@@ -56,6 +58,7 @@ export function objektberichtDaten(m, { objektId, von, bis, zugriff, dienstzeit 
   const tage = tageVon(von, bis);
   if (!tage) return { grund: "Zeitraum: Datum im Format JJJJ-MM-TT, der Anfang vor dem Ende.", code: "zeitraum" };
   if (tage.length > OBJEKTBERICHT_GRENZEN.spanneTage) return { grund: `Zeitraum: höchstens ${OBJEKTBERICHT_GRENZEN.spanneTage} Tage.`, code: "zeitraum" };
+  if (idSchluessel(objektId) === null) return { grund: "Objekt unbekannt.", code: "objekt" };
   const objekt = (Array.isArray(m && m.objekte) ? m.objekte : []).find((o) => istObjekt(o) && o.id === objektId);
   if (!objekt) return { grund: "Objekt unbekannt.", code: "objekt" };
   if (typeof dienstzeit !== "function") throw new Error("objektberichtDaten: Dienstzeit fehlt.");
@@ -71,10 +74,13 @@ export function objektberichtDaten(m, { objektId, von, bis, zugriff, dienstzeit 
       /* Postenwechsel (WP-19.1, W5/W6): zeitanteilig zum knappsten Zeitpunkt; ein nicht bewertbarer Wechsel macht die Zeile „ungeklärt“. */
       let bes = null;
       for (const p of posten) {
-        const soll = p.soll && Number.isInteger(p.soll[dienstId]) ? p.soll[dienstId] : 0;
+        const soll = istObjekt(p.soll) && hat(p.soll, dienstId) && Number.isInteger(p.soll[dienstId]) ? p.soll[dienstId] : 0;
         if (soll <= 0) continue;
         const im = imDienst();
-        if (im === null || im === undefined) { zeilen.push({ dienst: dienstId, posten: p.id, name: p.name, soll, ist: null, fehlt: null, status: "ungeklärt" }); continue; }
+        if (!Array.isArray(im) || im.some((id) => idSchluessel(id) === null)) {
+          zeilen.push({ dienst: dienstId, posten: p.id, name: p.name, soll, ist: null, fehlt: null, status: "ungeklärt" });
+          continue;
+        }
         if (!bes) bes = postenBesetzung(m, datum, dienstId, im.map((id) => ({ id })));
         if (bes.nichtBewertbar.some((x) => x.posten.includes(p.id))) { zeilen.push({ dienst: dienstId, posten: p.id, name: p.name, soll, ist: null, fehlt: null, status: "ungeklärt" }); continue; }
         const b = bes.nachPosten.get(p.id);
@@ -86,7 +92,8 @@ export function objektberichtDaten(m, { objektId, von, bis, zugriff, dienstzeit 
   });
 
   const ereignisse = wachbuchListe(m.wachbuch)
-    .filter((e) => e.objektId === objektId && e.datum >= von && e.datum <= bis && WACHBUCH_ARTEN.includes(e.art)
+    .filter((e) => e.objektId === objektId && typeof e.datum === "string" && e.datum >= von && e.datum <= bis
+      && typeof e.uhrzeit === "string" && WACHBUCH_ARTEN.includes(e.art)
       && (e.nachtragZu === undefined || e.nachtragZu === null))   // ein Nachtrag ergänzt einen Eintrag und ist kein weiteres Ereignis
     .map((e) => ({ datum: e.datum, uhrzeit: e.uhrzeit, art: e.art }))
     .sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : a.uhrzeit < b.uhrzeit ? -1 : a.uhrzeit > b.uhrzeit ? 1 : 0));
@@ -107,17 +114,19 @@ function zelle(v) {
  * @returns {string}
  */
 export function objektberichtCsv(b) {
-  if (!b || b.grund) return "";
+  if (!b || b.grund || !Array.isArray(b.tage)) return "";
   /* Kleine Zahlen (Mindestaggregation): Kopfzeile „Hinweis“ und je Zeile „Kleine Zahl“ = ja, wenn das Soll unter der Mindestzahl liegt. */
   const verdichtung = objektberichtVerdichtung(b);
   const kopf = ["Datum", "Dienst", "Posten", "Soll", "Ist", "Fehlt", "Status", "Kleine Zahl"];
   const zeilen = [`Objekt;${zelle(b.objekt)}`, `Zeitraum;${b.von};${b.bis}`,
     ...verdichtung.hinweise.map((h) => `Hinweis;${zelle(h)}`), "", kopf.join(";")];
-  for (const t of b.tage) for (const z of t.zeilen)
-    zeilen.push([t.datum, z.dienst, z.name, z.soll, z.ist ?? "", z.fehlt ?? "", z.status, z.soll < OBJEKTBERICHT_MINDESTZAHL ? "ja" : ""].map(zelle).join(";"));
+  for (const t of b.tage) for (const z of (t && Array.isArray(t.zeilen) ? t.zeilen : []))
+    if (istObjekt(z))
+      zeilen.push([t.datum, z.dienst, z.name, z.soll, z.ist ?? "", z.fehlt ?? "", z.status, Number.isFinite(z.soll) && z.soll < OBJEKTBERICHT_MINDESTZAHL ? "ja" : ""].map(zelle).join(";"));
   zeilen.push("");
   zeilen.push(["Datum", "Uhrzeit", "Art"].join(";"));
-  for (const e of b.ereignisse) zeilen.push([e.datum, e.uhrzeit, e.art].map(zelle).join(";"));
+  for (const e of (Array.isArray(b.ereignisse) ? b.ereignisse : []))
+    if (istObjekt(e)) zeilen.push([e.datum, e.uhrzeit, e.art].map(zelle).join(";"));
   return zeilen.join("\r\n") + "\r\n";
 }
 
@@ -129,17 +138,21 @@ export function objektberichtCsv(b) {
  * @returns {{ posten: any[], zeilen: number, ungeklaert: number, kleineZahl: boolean, hinweise: string[] }}
  */
 export function objektberichtVerdichtung(b) {
-  if (!b || b.grund) return { posten: [], zeilen: 0, ungeklaert: 0, kleineZahl: false, hinweise: [] };
+  if (!b || b.grund || !Array.isArray(b.tage)) return { posten: [], zeilen: 0, ungeklaert: 0, kleineZahl: false, hinweise: [] };
   /** @type {Map<string, any>} */
   const je = new Map();
   let zeilen = 0, ungeklaert = 0;
-  for (const t of b.tage) for (const z of t.zeilen) {
+  for (const t of b.tage) for (const z of (t && Array.isArray(t.zeilen) ? t.zeilen : [])) {
+    if (!istObjekt(z) || !Number.isInteger(z.soll) || z.soll < 0) continue;
     let e = je.get(z.posten);
     if (!e) { e = { posten: z.posten, name: z.name, zeilen: 0, soll: 0, sollBewertet: 0, ist: 0, fehlt: 0, ungeklaert: 0, kleineZahl: false }; je.set(z.posten, e); }
     e.zeilen += 1; e.soll += z.soll; zeilen += 1;
     if (z.soll < OBJEKTBERICHT_MINDESTZAHL) e.kleineZahl = true;
-    if (z.status === "ok") { e.sollBewertet += z.soll; e.ist += z.ist; e.fehlt += z.fehlt; }
-    else { e.ungeklaert += 1; ungeklaert += 1; }
+    if (z.status === "ok" && Number.isInteger(z.ist) && z.ist >= 0 && Number.isInteger(z.fehlt) && z.fehlt >= 0) {
+      e.sollBewertet += z.soll; e.ist += z.ist; e.fehlt += z.fehlt;
+    } else {
+      e.ungeklaert += 1; ungeklaert += 1;
+    }
   }
   const posten = [...je.values()].sort((x, y) => (x.posten < y.posten ? -1 : x.posten > y.posten ? 1 : 0));
   const kleineZahl = posten.some((p) => p.kleineZahl);

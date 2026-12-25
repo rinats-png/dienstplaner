@@ -229,7 +229,7 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
         </>}
         seite={
           <Seitenkarte titel="Nächste 14 Tage"
-            rechts={<Pill size="sm" tone={kritisch ? "danger" : kommend.length ? "warn" : "ok"}>{kommend.length} {kommend.length === 1 ? "Befund" : "Befunde"}</Pill>}
+            rechts={<Pill size="sm" tone={kritisch ? "danger" : kommend.length ? (kommend.some((b) => b.schwere !== "info") ? "warn" : "accent") : "ok"}>{kommend.length} {kommend.length === 1 ? "Befund" : "Befunde"}</Pill>}
             className="achtung">
             <div style={{ maxHeight: 420, overflowY: "auto" }}>
               {kommend.length === 0 && <div style={{ padding: "4px 0 8px", fontSize: 13.5, color: C.ok }}>
@@ -239,7 +239,7 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
                   {...klickbar(() => (b.art === "besetzung" || b.art === "qualifikation") && b.ref && darfEinheit(sitz, sitz.person.bereich)
                     ? akt.oeffneSchnellbesetzung(b.datum, String(b.ref).split("|")[0]) : oeffneTag(b.datum))}>
                   {/* WP-40 (WCAG 2.5.3): kein eigener Name; die Zeile heißt, was sichtbar in ihr steht (Titel, Datum). */}
-                  <Punkt ton={b.schwere === "danger" ? "danger" : "warn"} />
+                  <Punkt ton={b.schwere === "danger" ? "danger" : b.schwere === "info" ? "info" : "warn"} />
                   <span className="t">{b.titel}</span>
                   <span className="d" style={{ ...NUM, flexShrink: 0 }}>{fKurz(b.datum)}</span>
                 </div>))}

@@ -1,7 +1,7 @@
 {
-  "_hinweis": "Geplantes Angebot zum Kundenstart auf Basis der Preisversion 2026-12-21 (PREISARCHITEKTUR 2027, server/lib/preise.mjs / website/preise.json). Kostenpflichtige Online-Buchung bleibt deaktiviert.",
+  "_hinweis": "Geplantes Angebot zum Kundenstart auf Basis der Preisversion 2026-12-24 (BE-02 auf Basis PREISARCHITEKTUR 2027, server/lib/preise.mjs / website/preise.json). Kostenpflichtige Online-Buchung bleibt deaktiviert.",
   "status": "geplant",
-  "preisversion": "2026-12-21",
+  "preisversion": "2026-12-24",
   "buchungAktiv": false,
   "buchungHinweis": "Geplantes Angebot zum Kundenstart — kostenpflichtige Online-Buchung ist deaktiviert. Es erfolgt keine verbindliche Online-Bestellung; die Preisangaben dienen der Vorabinformation vor Vertragsschluss.",
   "zusatzPlanerNetto": 29,
@@ -73,11 +73,10 @@
     "hinweis": "ab 1.299 €/Mon., Preis auf Anfrage ab 501 aktiven Mitarbeitenden (ohne öffentliche Staffeln)."
   },
   "intelligence": [
-    { "id": "assist", "name": "Assist", "kurz": "Verstehen", "preis": 19, "einheiten": 500 },
-    { "id": "smart", "name": "Smart", "kurz": "Analysieren", "preis": 49, "einheiten": 2000 },
-    { "id": "intel_pro", "name": "Pro", "kurz": "Optimieren", "preis": 99, "einheiten": 5000 },
-    { "id": "advanced", "name": "Advanced", "kurz": "Prognostizieren", "preis": 199, "einheiten": 12000 },
-    { "id": "intel_enterprise", "name": "Enterprise", "kurz": "Individuell", "preis": 399, "abPreis": true, "einheiten": null }
+    { "id": "intelligence", "name": "Intelligence", "preis": 19, "credits": 1000, "einheiten": 1000 },
+    { "id": "plus", "name": "Intelligence Plus", "preis": 39, "credits": 2500, "einheiten": 2500 },
+    { "id": "max", "name": "Intelligence Max", "preis": 89, "credits": 5000, "einheiten": 5000 }
   ],
+  "creditZusatzpaket": { "id": "zusatz_500", "preis": 15, "credits": 500, "einheiten": 500 },
   "grosskundenHinweis": "Ab 501 aktiven Mitarbeitenden: CENTRIC Individual (ab 1.299 €/Mon., Preis auf Anfrage). Zusätzliche Standorte 49 €, Zusatz-Planer 29 €, Zusatz-Betriebsleiter 39 € netto/Monat."
 }

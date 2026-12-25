@@ -12,7 +12,7 @@ import { betriebstag } from "./betriebszeit.mjs";
 
 export const BR_EINHEIT_UNGUELTIG = "BR_EINHEIT_UNGUELTIG";
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
-const ohnePerson = (p) => p === null || p === undefined || p === "";
+const ohnePerson = (p) => p === null || p === undefined || (typeof p === "string" && p.trim() === "");
 const TAG = /^\d{4}-\d{2}-\d{2}/;
 
 /** Hat der Betrieb eine Einheit mit der Kennung „ALLE“? @param {any} betrieb */
@@ -25,9 +25,9 @@ export const brKontoEinheit = (k) => (istObjekt(k) ? (k.einheit ?? k.gruppe ?? n
 /** Ein zulässiger neuer Wert: genau eine Einheit des eigenen Betriebs oder „ALLE“; sonst null. @param {any} wert @param {any} betrieb */
 export function brEinheitWert(wert, betrieb) {
   /* Opus-Punkt 2: Trägt eine Einheit die Kennung „ALLE“, wäre der Wert mehrdeutig (die Sicht liest „ALLE“ betriebsweit). */
-  if (alleAlsEinheit(betrieb)) return wert === BR_BETRIEBSWEIT ? null : (typeof wert === "string" && wert ? brGeltung(betrieb, { einheit: wert }).einheit : null);
+  if (alleAlsEinheit(betrieb)) return wert === BR_BETRIEBSWEIT ? null : (typeof wert === "string" && wert.trim() ? brGeltung(betrieb, { einheit: wert }).einheit : null);
   if (wert === BR_BETRIEBSWEIT) return BR_BETRIEBSWEIT;
-  if (typeof wert !== "string" || !wert) return null;
+  if (typeof wert !== "string" || !wert.trim()) return null;
   return brGeltung(betrieb, { einheit: wert }).einheit;
 }
 
@@ -36,7 +36,7 @@ export function brEinheitWert(wert, betrieb) {
 export function brEinheitArt(betrieb, k) {
   const e = brKontoEinheit(k);
   if (e === BR_BETRIEBSWEIT) return alleAlsEinheit(betrieb) ? "mehrdeutig" : "alle";
-  if (e === null || e === undefined || e === "") return "keine";
+  if (ohnePerson(e)) return "keine";
   return brGeltung(betrieb, { einheit: e }).einheit ? "einheit" : "unbekannt";
 }
 

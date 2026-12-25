@@ -20,7 +20,7 @@ import { betriebstag } from "./betriebszeit.mjs";
 import { codeBindung } from "./erstbefuellung.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
-const ohnePerson = (p) => p === null || p === undefined || p === "";
+const ohnePerson = (p) => p === null || p === undefined || (typeof p === "string" && p.trim() === "");
 const TAG = /^\d{4}-\d{2}-\d{2}/;
 
 /** W243: Nur Zugänge, die nach der Regel der Anmeldung (codeBindung) noch zu einem Betrieb gehören — ohne Kennung allein

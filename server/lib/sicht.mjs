@@ -59,6 +59,7 @@ export const REDUZIERT = "reduziert";
 
 const gleich = (a, b) => a !== null && a !== undefined && b !== null && b !== undefined
   && String(a) === String(b);
+const ohnePersonWert = (/** @type {any} */ p) => p === null || p === undefined || (typeof p === "string" && p.trim() === "");
 const eigen = (e, ich) => !!e && gleich(e.personId, ich);
 const eigenerSchluessel = (k, ich) => gleich(String(k).split("|")[0], ich);
 const liste = (w) => (Array.isArray(w) ? w : []);
@@ -395,9 +396,14 @@ function imFenster(p, einheiten, von, bis) {
 
 /** Der Kontext der Personensicht: eigener Bereich (aus rechte.mjs), Pool, Fenster. */
 export function schichtKontext(m, sitzung, eigene, heute, fenster = SICHTFENSTER) {
+  const pool = new Set(liste(m && m.einheiten).filter((e) => e && e.pool).map((e) => String(e.id)));
+  const eigeneId = (typeof eigene === "string" || typeof eigene === "number")
+    && (typeof eigene !== "number" || Number.isFinite(eigene))
+    && String(eigene).trim() !== "" && String(eigene) !== BR_BETRIEBSWEIT
+    && !pool.has(String(eigene)) ? String(eigene) : null;
   return {
-    rolle: "subplaner", ich: sitzung.person, eigene: eigene ? String(eigene) : null,
-    pool: new Set(liste(m && m.einheiten).filter((e) => e && e.pool).map((e) => String(e.id))),
+    rolle: "subplaner", ich: sitzung && typeof sitzung === "object" ? sitzung.person : null, eigene: eigeneId,
+    pool,
     von: tagPlus(heute, -fenster.vorTage), bis: tagPlus(heute, fenster.nachTage), heute,
     nurStatus: new Set(liste(m && m.qualifikationen).filter((q) => q && q.nurStatus).map((q) => q.id)),
   };
@@ -405,7 +411,7 @@ export function schichtKontext(m, sitzung, eigene, heute, fenster = SICHTFENSTER
 
 /** eigen, bereich, pool oder fremd — für die Person selbst und für ihre Einträge. */
 export function umfangVon(p, ctx) {
-  if (!p || typeof p !== "object") return "fremd";
+  if (!p || typeof p !== "object" || !ctx || ohnePersonWert(ctx.ich)) return "fremd";
   if (gleich(p.id, ctx.ich)) return "eigen";
   /* Ohne eigenen Bereich gibt es weder Bereich noch Pool — alles fremd. */
   if (!ctx.eigene) return "fremd";
@@ -435,7 +441,7 @@ export function schichtPersonSicht(p, ctx) {
 function personSicht(p, ctx) {
   if (!p || typeof p !== "object") return p;
   /* IMP-6 Q4: Beschäftigte sehen ihre eigenen Zuordnungen ohne Stempel; der Betriebsrat nicht (keine neuen Leserechte). */
-  if (gleich(p.id, ctx.ich))
+  if (!ohnePersonWert(ctx.ich) && gleich(p.id, ctx.ich))
     return ctx.rolle === "mitarbeiter" ? mitEigenenZuordnungen(nimm(p, EIGENE_PERSON), p) : nimm(p, EIGENE_PERSON);
   const eintraege = ctx.rolle === "betriebsrat" ? FREMD_BETRIEBSRAT_EINTRAEGE : FREMD_MITARBEITER_EINTRAEGE;
   const aus = {};
@@ -589,18 +595,21 @@ export const betriebsmittelSicht = (b) => nimm(b, BETRIEBSMITTEL_FELDER_SICHT);
     gilt der gespeicherte Eintrag. */
 export function betriebsmittelGekuerzt(gespeichert, geschickt) {
   if (!Array.isArray(gespeichert) || !Array.isArray(geschickt)) return geschickt;
-  const bekannt = new Map(gespeichert.filter(istObj).map((b) => [String(b.id), b]));
+  const hatId = (b) => istObj(b) && (typeof b.id === "string" || (typeof b.id === "number" && Number.isFinite(b.id))) && String(b.id) !== "";
+  const bekannt = new Map(gespeichert.filter(hatId).map((b) => [String(b.id), b]));
   return geschickt.map((e) => {
-    if (!istObj(e) || !bekannt.has(String(e.id))) return e;
+    if (!hatId(e) || !bekannt.has(String(e.id))) return e;
     const alt = bekannt.get(String(e.id)), kurz = betriebsmittelSicht(e);
     return JSON.stringify(kurz) === JSON.stringify(betriebsmittelSicht(alt)) ? alt : kurz;
   });
 }
 
 /* Betriebsmittel: was man selbst hat und was frei ist — nicht, wer welchen
-   Schlüssel oder welches Fahrzeug trägt. B-A2: Felder nach Positivliste (betriebsmittelSicht). */
+   Schlüssel oder welches Fahrzeug trägt. B-A2: Felder nach Positivliste (betriebsmittelSicht).
+   Ohne Person (fail-closed): nichts. */
 function betriebsmittelEigen(w, ctx) {
-  return liste(w).filter((b) => b && (b.personId === null || b.personId === undefined
+  if (!ctx || ohnePersonWert(ctx.ich)) return [];
+  return liste(w).filter((b) => istObj(b) && (b.personId === null || b.personId === undefined
     || b.personId === "" || gleich(b.personId, ctx.ich))).map(betriebsmittelSicht);
 }
 
@@ -1036,6 +1045,7 @@ function leerFuer(feld, wert) {
 /** @param {any} m @param {any} sitzung @param {{ vorgabenBetriebsrat?: boolean, betriebsratEntwurfVerbergen?: boolean }} [optionen] nur für Tests: den Schalter der Betriebsrat-Sicht der Vorgaben und BR_ENTWURF_VERBERGEN setzen */
 export function betriebSicht(m, sitzung, optionen) {
   if (!m || typeof m !== "object") return m;
+  if (!sitzung || typeof sitzung !== "object") return {};
   const rolle = sitzung.rolle;
   const spalte = rolle === "betriebsrat" ? 1 : 0;
   const ctx = {
@@ -1083,7 +1093,7 @@ export function bestandSicht(bestand, sitzung, eigener, optionen) {
     if (sitzung && entwurfVerbergenFuer(eigener, sitzung.rolle, optionen && typeof optionen.betriebsratEntwurfVerbergen === "boolean" ? optionen.betriebsratEntwurfVerbergen : undefined))
       aus.mandanten[0].sichtEntwuerfe = { heute: laufenderTag() };
     /* F26 (W171): Geltungsbereich eines Betriebsratszugangs ohne Personenbindung (brGeltung unten). Nur in der Antwort. */
-    if (sitzung && sitzung.rolle === "betriebsrat" && (sitzung.person === null || sitzung.person === undefined || sitzung.person === "")) {
+    if (sitzung && sitzung.rolle === "betriebsrat" && ohnePerson(sitzung)) {
       const geltung = brGeltung(eigener, sitzung);
       /* F32 (W186): serverseitig auf den Geltungsbereich begrenzt (brGeltungFiltern); betriebsweit („ALLE“) wie bisher.
          Nur mit CENTRIC_BR_GELTUNG_SERVER (Vorgabe aus) — ohne Schalter wie vor W186 (Einschaltvoraussetzung F32-BR-GELTUNG.md). */
@@ -1129,7 +1139,7 @@ export function brGeltung(m, sitzung) {
      wie bisher (ungefiltert, siehe oben); das Feld sagt der Oberfläche nur, dass alle Einheiten gezeigt werden dürfen.
      Trägt zugleich eine Einheit die Kennung „ALLE“, bleibt die Einräumung mehrdeutig (keine Einzelpersonendaten). */
   if (e === BR_BETRIEBSWEIT) return { einheit: alleAlsEinheit(m) ? null : BR_BETRIEBSWEIT };
-  if ((typeof e !== "string" && typeof e !== "number") || String(e) === "") return { einheit: null };
+  if ((typeof e !== "string" && typeof e !== "number") || (typeof e === "number" && !Number.isFinite(e)) || String(e).trim() === "") return { einheit: null };
   const treffer = liste(m && m.einheiten).filter((x) => x && typeof x === "object" && x.id !== undefined && x.id !== null && String(x.id) === String(e));
   return { einheit: treffer.length === 1 ? String(e) : null };
 }
@@ -1137,11 +1147,12 @@ export function brGeltung(m, sitzung) {
 /** F32 (W186): ausdrücklich betriebsweit eingeräumter Zugang (Sitzungseinheit genau „ALLE“) — Daten wie bisher. */
 export const BR_BETRIEBSWEIT = "ALLE";
 const GANZE_ZEIT = ["0000-01-01", "9999-12-31"];
-const ohnePerson = (/** @type {any} */ s) => s.person === null || s.person === undefined || s.person === "";
+const ohnePerson = (/** @type {any} */ s) => !s || ohnePersonWert(s.person);
 
 /**
  * Prüfer des Geltungsbereichs (F32): Gehört die Person `pid` im Zeitraum `von`…`bis` der Einheit an? Ohne lesbaren Tag: je.
- * Keine Person des Betriebs: kein Personenbezug (true). Nicht eindeutige Einheit: keine Person (false). Gemeinsam für die Antwort
+ * Keine Person des Betriebs: kein Personenbezug (true), außer bei unklarem Geltungsbereich (fail-closed: false).
+ * Nicht eindeutige Einheit: keine Person (false). Gemeinsam für die Antwort
  * (brGeltungFiltern) und den vom Server gerechneten Dienst (brGeltungTagFuer).
  * @param {any} roh gespeicherter Betrieb @param {string | null} einheit
  */
@@ -1151,13 +1162,13 @@ function geltungPruefer(roh, einheit) {
     .map((p) => [String(p.id), p]));
   const istPerson = (/** @type {any} */ pid) => (typeof pid === "string" || typeof pid === "number") && personen.has(String(pid));
   const drin = (/** @type {any} */ pid, /** @type {any} */ von, /** @type {any} */ bis) => {
+    if (!nurE.size) return false;
     const p = personen.get(String(pid));
     if (!p) return true;
-    if (!nurE.size) return false;
     const [a, b] = gueltigerTag(von) ? [von, gueltigerTag(bis) && bis >= von ? bis : von] : GANZE_ZEIT;
     return imFenster(p, nurE, a, b);
   };
-  return { personen, istPerson, drin };
+  return { personen, istPerson, hatEinheit: nurE.size === 1, drin };
 }
 
 /**
@@ -1177,15 +1188,15 @@ export function brGeltungTagFuer(roh, sitzung) {
 /* ---- Positivliste (W186, Korrektur a): jedes Feld, das der Katalog BETRIEB dem Betriebsrat gibt, hat hier eine ausdrückliche
    Regel. Ein Feld ohne Regel geht nicht hinaus (leer) — ein neues Feld mit Personenkennungen geht also nicht von selbst durch.
    Der Wachhund in pruefungen/w186-br-geltung-korrektur.test.js vergleicht die Liste mit dem Katalog. ---- */
-/** @typedef {{ drin: (pid: any, von?: any, bis?: any) => boolean, istPerson: (pid: any) => boolean }} GeltungPruefer */
+/** @typedef {{ drin: (pid: any, von?: any, bis?: any) => boolean, istPerson: (pid: any) => boolean, hatEinheit: boolean }} GeltungPruefer */
 /** @type {(w: any) => any} Ohne Personenkennung (Stammdaten, Regelwerk, Konfiguration) oder Aggregat: unverändert. */
 const G_UNVERAENDERT = (w) => w;
-/** Sammlung „Person|Tag…“ → Wert: nur Schlüssel der Person an Tagen im Geltungsbereich; Schlüssel ohne Person bleiben. */
+/** Sammlung „Person|Tag…“ → Wert: nur Schlüssel der Person an Tagen im Geltungsbereich; Schlüssel ohne Person bleiben nur mit eindeutiger Einheit. */
 const gSchluessel = (/** @type {any} */ w, /** @type {GeltungPruefer} */ g) => {
   if (!istObj(w)) return w;
   return Object.fromEntries(Object.entries(w).filter(([k]) => {
     const i = k.indexOf("|");
-    if (i < 0) return !g.istPerson(k) || g.drin(k);
+    if (i < 0) return g.drin(k);
     const tag = k.slice(i + 1, i + 11);
     return g.drin(k.slice(0, i), tag, tag);
   }));
@@ -1195,8 +1206,8 @@ const gPersonListe = (/** @type {any} */ w, /** @type {GeltungPruefer} */ g) => 
   if (!istObj(x) || x.personId === undefined || x.personId === null) return true;
   return g.drin(x.personId, x.von ?? x.datum, x.bis ?? x.datum);
 });
-/** Kennung einer Person außerhalb: neutralisiert (null). @param {any} pid @param {GeltungPruefer} g @param {any} [von] @param {any} [bis] */
-const gNeutral = (pid, g, von, bis) => (pid === undefined || pid === null || !g.istPerson(pid) || g.drin(pid, von, bis) ? pid : null);
+/** Kennung einer Person außerhalb (oder ohne eindeutigen Geltungsbereich): neutralisiert (null). @param {any} pid @param {GeltungPruefer} g @param {any} [von] @param {any} [bis] */
+const gNeutral = (pid, g, von, bis) => (pid === undefined || pid === null ? pid : (g.hatEinheit && (!g.istPerson(pid) || g.drin(pid, von, bis)) ? pid : null));
 /** @type {Record<string, (w: any, g: GeltungPruefer) => any>} */
 export const BR_GELTUNG_REGELN = {
   /* Stammdaten, Regelwerk, Konfiguration — ohne Personenkennung. */
@@ -1224,8 +1235,13 @@ export const BR_GELTUNG_REGELN = {
   abweichungen: gSchluessel, einsatzbereiche: gSchluessel,
   planstaende: (w, g) => (istObj(w) ? Object.fromEntries(Object.entries(w).map(([mon, abbild]) => [mon, gSchluessel(abbild, g)])) : w),
   abwesenheiten: gPersonListe, aenderungen: gPersonListe,
-  kompetenzen: (w, g) => gPersonListe(w, g).map((x) => (istObj(x) && Array.isArray(x.personIds)
-    ? { ...x, personIds: x.personIds.filter((/** @type {any} */ pid) => !g.istPerson(pid) || g.drin(pid)) } : x)),
+  kompetenzen: (w, g) => gPersonListe(w, g).map((x) => {
+    if (!istObj(x)) return x;
+    let neu = x;
+    if (Array.isArray(x.personIds)) neu = { ...neu, personIds: x.personIds.filter((/** @type {any} */ pid) => g.drin(pid)) };
+    if (Array.isArray(x.zugedacht)) neu = { ...neu, zugedacht: neu.zugedacht.filter((/** @type {any} */ pid) => g.drin(pid)) };
+    return neu;
+  }),
   einarbeitung: (w, g) => gPersonListe(w, g).map((x) => (istObj(x) && Object.prototype.hasOwnProperty.call(x, "mentorId")
     ? { ...x, mentorId: gNeutral(x.mentorId, g, x.von, x.bis) } : x)),
   ausschreibungen: (w, g) => liste(w).map((x) => {
@@ -1255,14 +1271,14 @@ export const BR_GELTUNG_REGELN = {
  */
 export function brGeltungFiltern(sicht, roh, einheit) {
   if (!istObj(sicht)) return sicht;
-  const g = geltungPruefer(roh, einheit);
+  const g = geltungPruefer(roh, einheit === BR_BETRIEBSWEIT ? null : einheit);
   /** @type {Record<string, any>} */
   const aus = {};
   for (const [feld, wert] of Object.entries(sicht)) {
     /* Mitglieder des Betriebsrats bleiben in `personen` (nur ihr Personeneintrag, nicht ihre Tage außerhalb): Die Oberfläche
        führt die Sitzung ohne Person als erste aktive Person der Rolle (src/app/zugangssitzung.js). */
     if (feld === "personen") {
-      aus[feld] = liste(wert).filter((p) => !p || typeof p !== "object" || g.drin(p.id) || (g.personen.get(String(p.id)) || {}).rolle === "betriebsrat");
+      aus[feld] = liste(wert).filter((p) => istObj(p) && (g.drin(p.id) || (g.personen.get(String(p.id)) || {}).rolle === "betriebsrat"));
       continue;
     }
     const regel = Object.prototype.hasOwnProperty.call(BR_GELTUNG_REGELN, feld) ? BR_GELTUNG_REGELN[feld] : null;
@@ -1501,8 +1517,11 @@ const schichtKompetenzen = (w, ctx) => liste(w).map((k) => (k && Array.isArray(k
   ? { ...k, zugedacht: k.zugedacht.filter((x) => imScope(ctx, x, ["eigen", "bereich", "pool"])) } : k));
 const schichtEinarbeitung = (w, ctx) => liste(w).filter((e) => e
   && (imScope(ctx, e.personId, ["eigen", "bereich"]) || gleich(e.mentorId, ctx.ich)));
-const schichtBetriebsmittel = (w, ctx) => liste(w).filter((b) => b && (b.personId === null
-  || b.personId === undefined || b.personId === "" || imScope(ctx, b.personId, ["eigen", "bereich"]))).map(betriebsmittelSicht);
+const schichtBetriebsmittel = (w, ctx) => {
+  if (!ctx || ohnePersonWert(ctx.ich)) return [];
+  return liste(w).filter((b) => istObj(b) && (b.personId === null
+    || b.personId === undefined || b.personId === "" || imScope(ctx, b.personId, ["eigen", "bereich"]))).map(betriebsmittelSicht);
+};
 /* Sondereinsätze: sichtbar, wenn sie selbst oder eine Person ihres Bereichs
    zugeteilt ist — tagesgenau am Tag des Einsatzes (WP-43); ohne gültigen Tag
    nur der eigene. */

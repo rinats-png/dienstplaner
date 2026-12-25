@@ -85,7 +85,7 @@ export function KiGeminiStatusKarte({ uebersicht = null }) {
           <ul className="c15-gem-liste">
             {deckel.map(([id, t]) => (
               <li key={id} className="c15-gem-zeile">
-                <span>{id} ({t.credits} Credits)</span>
+                <span>{id} ({typeof t.credits === "number" ? `${t.credits} Credits` : "individuell"})</span>
                 <strong>{euro(t.preisNettoEuro)} / Budget {euro(t.apiBudgetEuro)}</strong>
               </li>
             ))}

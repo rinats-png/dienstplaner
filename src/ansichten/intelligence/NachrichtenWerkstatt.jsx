@@ -100,17 +100,18 @@ export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKo
   const h = e.herkunft && typeof e.herkunft === "object" ? herkunftKennzeichnung({ herkunft: e.herkunft.herkunft, bearbeitet }) : null;
   const liste = Array.isArray(e.empfaenger) ? e.empfaenger : [];
   const tagesvorlage = !!e.vorlage && ["schichtwechsel", "planaenderung", "dienstbeginn_erinnerung"].includes(e.vorlage.id);
+  const fremdSprache = typeof e.sprache === "string" && ["en", "pl", "tr"].includes(e.sprache) ? e.sprache : undefined;
   return (
     <div>
       <h4 style={{ margin: "10px 0 4px" }}>{WERKSTATT_TEXTE.entwurf}</h4>
-      <p><strong>{WERKSTATT_TEXTE.betreff}:</strong> {text(e.entwurf.betreff)}</p>
+      <p><strong>{WERKSTATT_TEXTE.betreff}:</strong> <span lang={fremdSprache}>{text(e.entwurf.betreff)}</span></p>
       <Field label={WERKSTATT_TEXTE.text}>
-        <textarea className="inp" rows={6} style={{ width: "100%", boxSizing: "border-box" }} value={aktuell} onChange={(ev) => onText && onText(ev.target.value)} />
+        <textarea className="inp" rows={6} lang={fremdSprache} style={{ width: "100%", boxSizing: "border-box" }} value={aktuell} onChange={(ev) => onText && onText(ev.target.value)} />
       </Field>
       {h && h.text ? <p role="note">{h.text}</p> : null}
       {modellFertig && modellKenn.geprueft === false ? <p role="note">{WERKSTATT_TEXTE.entwurfUngeprueft}</p> : null}
       {uebersHinweis ? <p role="note">{uebersHinweis}</p> : null}
-      {e.original && typeof e.original === "object" ? <details><summary>{WERKSTATT_TEXTE.original}</summary><p>{text(e.original.betreff)}</p><p>{text(e.original.text)}</p></details> : null}
+      {e.original && typeof e.original === "object" ? <details><summary>{WERKSTATT_TEXTE.original}</summary><p lang="de">{text(e.original.betreff)}</p><p lang="de">{text(e.original.text)}</p></details> : null}
       <Btn onClick={() => onKopieren && onKopieren(aktuell)}>{WERKSTATT_TEXTE.kopieren}</Btn>
       {kopiert ? <span role="status"> {WERKSTATT_TEXTE.kopiert}</span> : null}
       <h4 style={{ margin: "10px 0 4px" }}>{WERKSTATT_TEXTE.empfaenger}</h4>

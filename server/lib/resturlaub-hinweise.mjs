@@ -18,7 +18,7 @@
    Rein: keine Ablage, kein Versand.
    ========================================================================== */
 import { istTestOderDemoraum } from "./testraum.mjs";
-import { betriebstag } from "./betriebszeit.mjs";
+import { betriebstag, kalendertagEcht } from "./betriebszeit.mjs";
 
 export const RESTURLAUB_MODI = Object.freeze(["bestaetigung", "automatisch", "aus"]);
 const FELDER = ["resturlaubHinweise", "resturlaubHinweiseAm", "resturlaubHinweiseVon"];
@@ -67,7 +67,8 @@ export function urlaubshinweiseSchuetzen(altM, neuM, heute, { voll = false, jetz
   const alt = new Map(altListe.map((n) => [String(n.id), n]));
   const altPersonen = new Map((Array.isArray(altM && altM.personen) ? altM.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
   const aus = resturlaubModus(altM) === "aus";
-  const j = jahr(heute);
+  const heuteEff = kalendertagEcht(heute) ? heute : betriebstag(jetzt);
+  const j = jahr(heuteEff);
   const berlinJahr = (iso) => { const t = Date.parse(iso || ""); return Number.isFinite(t) ? jahr(betriebstag(new Date(t))) : null; };
   const hinweisJahrVon = (n) => (typeof n.hinweisJahr === "string" && /^\d{4}$/.test(n.hinweisJahr) ? n.hinweisJahr : berlinJahr(n.erstellt));
   const schonGeschickt = new Set(altListe.filter((n) => n.art === "urlaubVerfaellt" && j && hinweisJahrVon(n) === j).map((n) => String(n.personId)));
@@ -84,11 +85,19 @@ export function urlaubshinweiseSchuetzen(altM, neuM, heute, { voll = false, jetz
       if (!istObjekt(n)) return [n];
       const vorher = alt.get(String(n.id));
       if (vorher) {
-        /* L-1: keine Umwidmung von oder zu urlaubVerfaellt. */
-        if ((n.art === "urlaubVerfaellt" || vorher.art === "urlaubVerfaellt") && n.art !== vorher.art) return [{ ...mitJahr(n, vorher), art: vorher.art }];
+        /* L-1: keine Umwidmung von oder zu urlaubVerfaellt; bei bestehenden Hinweisen bleibt auch personId fest. */
+        if ((n.art === "urlaubVerfaellt" || vorher.art === "urlaubVerfaellt") && n.art !== vorher.art) {
+          const r = { ...mitJahr(n, vorher), art: vorher.art };
+          if (vorher.art === "urlaubVerfaellt" && "personId" in vorher) r.personId = vorher.personId;
+          return [r];
+        }
+        if (vorher.art === "urlaubVerfaellt" && "personId" in vorher && String(n.personId) !== String(vorher.personId)) {
+          return [{ ...mitJahr(n, vorher), personId: vorher.personId }];
+        }
         return [("hinweisJahr" in n || "hinweisJahr" in vorher) ? mitJahr(n, vorher) : n];
       }
       if (n.art !== "urlaubVerfaellt") return ["hinweisJahr" in n ? mitJahr(n, null) : n];
+      if (n.personId === undefined || n.personId === null || n.personId === "") return [];
       const pid = String(n.personId);
       const v = altPersonen.get(pid);
       const schon = (v && j && jahr(v.urlaubshinweis) === j) || schonGeschickt.has(pid);
@@ -108,8 +117,8 @@ export function urlaubshinweiseSchuetzen(altM, neuM, heute, { voll = false, jetz
     const v = altPersonen.get(String(p.id));
     /* Angenommen: der Stichtag des Clients nur, wenn er im laufenden Jahr und nicht nach heute liegt, sonst der Betriebstag. */
     if (angenommen.has(String(p.id))) {
-      const c = typeof p.urlaubshinweis === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.urlaubshinweis) ? p.urlaubshinweis : "";
-      r.urlaubshinweis = c && jahr(c) === j && c <= heute ? c : heute;
+      const c = typeof p.urlaubshinweis === "string" && kalendertagEcht(p.urlaubshinweis) ? p.urlaubshinweis : "";
+      r.urlaubshinweis = c && jahr(c) === j && c <= heuteEff ? c : heuteEff;
     }
     else if (v && "urlaubshinweis" in v) r.urlaubshinweis = v.urlaubshinweis;
     else delete r.urlaubshinweis;
@@ -121,5 +130,7 @@ export function urlaubshinweiseSchuetzen(altM, neuM, heute, { voll = false, jetz
 /** Geht dieser Resturlaub-Hinweis nie hinaus? Aus Test- und Demobetrieben nie (Mail und Push), unabhängig von
     CENTRIC_TESTRAUM_MAIL: keine Nachricht aus Demo- oder Prüfbetrieben an echte Personen (E-14). */
 export function resturlaubHinweisNieHinaus(raum, m, n) {
-  return istObjekt(n) && n.art === "urlaubVerfaellt" && istTestOderDemoraum(raum, m);
+  return istObjekt(n)
+    && (n.art === "urlaubVerfaellt" || (istObjekt(n.quelle) && n.quelle.art === "urlaubshinweis"))
+    && istTestOderDemoraum(raum, m);
 }

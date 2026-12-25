@@ -36,7 +36,105 @@ export const MAX_IMPORT_KNOTEN = 2000;
 export const MAX_REGELWERKE_JE_MANDANT = 20;
 export const BRANCHENREGELWERKE_PRAEFIX = "branchenregelwerke:";
 
-export const FAMILIEN = Object.freeze(["bdsw", "avr-diakonie"]);
+export const FAMILIEN = Object.freeze(["bdsw", "avr-diakonie", "gesetzlich"]);
+
+/** Die 8 aktiven Z5-Branchenpakete (spiegelt server/lib/paketstand.mjs). */
+export const AKTIVE_Z5_BRANCHENPAKETE = Object.freeze([
+  "industrie",
+  "klinik",
+  "pflege",
+  "sicherheit",
+  "ambulante_pflege",
+  "logistik",
+  "werk_objektschutz",
+  "komplexe_wechselschicht",
+]);
+
+/** Ehrliche Grundgerüst-Zuordnung für alle 8 aktiven Z5-Branchenpakete (ohne erfundene Tarifwerte). */
+export const Z5_BRANCHENPAKET_PROFILE = tiefFrieren({
+  sicherheit: {
+    id: "sicherheit",
+    label: "Sicherheitsdienst",
+    vorlageId: "bdsw-wach-sicherheit",
+    familie: "bdsw",
+    hinweis: "BDSW-Grundgerüst mit 16 Bundesländern und § 34a GewO-Verknüpfung; alle Tarifwerte bleiben null (betrieblich zu pflegen).",
+  },
+  werk_objektschutz: {
+    id: "werk_objektschutz",
+    label: "Werk- und Objektschutz",
+    vorlageId: "bdsw-wach-sicherheit",
+    familie: "bdsw",
+    hinweis: "BDSW-Grundgerüst für Werk- und Objektschutz inkl. § 34a GewO; alle Tarifwerte bleiben null (betrieblich zu pflegen).",
+  },
+  pflege: {
+    id: "pflege",
+    label: "Pflege und Rettungsdienst",
+    vorlageId: "avr-diakonie-rahmen",
+    familie: "avr-diakonie",
+    hinweis: "AVR-Diakonie-Grundgerüst mit Anlagen, Bereitschaftsdienststufen I–III und Rufbereitschaft; alle Tarifwerte bleiben null.",
+  },
+  klinik: {
+    id: "klinik",
+    label: "Klinik",
+    vorlageId: "avr-diakonie-rahmen",
+    familie: "avr-diakonie",
+    hinweis: "AVR-Diakonie-Grundgerüst für Kliniken inkl. Bereitschaftsdienst- und Rufbereitschaftsschablonen; alle Tarifwerte bleiben null.",
+  },
+  ambulante_pflege: {
+    id: "ambulante_pflege",
+    label: "Ambulante Pflege",
+    vorlageId: "avr-diakonie-rahmen",
+    familie: "avr-diakonie",
+    hinweis: "AVR-Diakonie-Grundgerüst für ambulante Pflegedienste; alle regionalen Tarifwerte bleiben null (betrieblich zu pflegen).",
+  },
+  industrie: {
+    id: "industrie",
+    label: "Industrie, Technik und Anlagen",
+    vorlageId: null,
+    familie: "gesetzlich",
+    hinweis: "Kein Branchentarifvertrag eingebettet: gesetzliches ArbZG-Grundgerüst; alle tariflichen und betrieblichen Werte bleiben null.",
+  },
+  logistik: {
+    id: "logistik",
+    label: "Logistik",
+    vorlageId: null,
+    familie: "gesetzlich",
+    hinweis: "Kein Branchentarifvertrag eingebettet: gesetzliches ArbZG-Grundgerüst; Lenk- und Ruhezeiten nach Fahrpersonalrecht gesondert prüfen.",
+  },
+  komplexe_wechselschicht: {
+    id: "komplexe_wechselschicht",
+    label: "Komplexe Wechselschicht",
+    vorlageId: null,
+    familie: "gesetzlich",
+    hinweis: "Kein Branchentarifvertrag eingebettet: gesetzliches ArbZG-Grundgerüst für Wechselschichtmodelle; alle Tarifwerte bleiben null.",
+  },
+});
+
+const ERLAUBTE_EINHEITEN = new Set([
+  "prozent",
+  "eur_je_stunde",
+  "stunden",
+  "minuten",
+  "tage",
+  "wochen",
+  "faktor",
+  "uhrzeit",
+  "boolean",
+]);
+const ERLAUBTE_PRUEFSTATUS = new Set(["vorlaeufig", "geprueft"]);
+const GELTUNG_TEXTFELDER = Object.freeze([
+  "tarifgebiet",
+  "sparte",
+  "manteltarifvertrag",
+  "entgelttarifvertrag",
+  "regionalverband",
+  "traeger",
+  "anlage",
+]);
+const UHRZEIT_BIS_RE = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
+const ISO_ZEIT_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,3})?)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d))?$/;
+const MAX_TEXT_KURZ = 160;
+const MAX_FUNDSTELLE_LAENGE = 240;
 export const VERBOTENE_SCHLUESSEL = Object.freeze(["__proto__", "constructor", "prototype"]);
 const VERBOTENE_SET = new Set(VERBOTENE_SCHLUESSEL);
 const hatSteuerzeichen = (s) => {
@@ -253,6 +351,7 @@ export const BRANCHENREGELWERK_VORLAGEN = tiefFrieren([
     branchen: ["sicherheit", "werk_objektschutz"],
     tarifvorlageRef: "bdsw-sicherheit-geruest",
     pruefstatus: "vorlaeufig",
+    grundgeruest: true,
     geltung: {
       bundesland: null,
       tarifgebiet: null,
@@ -383,6 +482,7 @@ export const BRANCHENREGELWERK_VORLAGEN = tiefFrieren([
     branchen: ["pflege", "klinik", "ambulante_pflege"],
     tarifvorlageRef: "avr-diakonie-geruest",
     pruefstatus: "vorlaeufig",
+    grundgeruest: true,
     geltung: {
       bundesland: null,
       tarifgebiet: null,
@@ -605,6 +705,157 @@ export function vorlageKlonen(vorlageId) {
   return treffer ? tiefKlonen(treffer) : null;
 }
 
+/**
+ * Erzeugt ein ehrliches, editierbares Grundgerüst für eines der 8 aktiven Z5-Branchenpakete.
+ * Alle rechtlich oder tariflich unbestätigten Felder bleiben strikt `wert: null` mit
+ * `quelle: "betrieblich_zu_pflegen"`, `grundgeruest: true` und `pruefstatus: "vorlaeufig"`.
+ * @param {string} paketId
+ */
+export function vorlageFuerBranchenpaket(paketId) {
+  if (typeof paketId !== "string" || !Object.prototype.hasOwnProperty.call(Z5_BRANCHENPAKET_PROFILE, paketId)) {
+    return null;
+  }
+  const profil = Z5_BRANCHENPAKET_PROFILE[paketId];
+  const rwId = `paket-${paketId.replace(/_/g, "-")}`;
+  if (profil.vorlageId) {
+    const klon = vorlageKlonen(profil.vorlageId);
+    if (!klon) return null;
+    klon.id = rwId;
+    klon.name = `${profil.label} (${profil.familie === "bdsw" ? "BDSW" : "AVR Diakonie"}-Grundgerüst)`;
+    klon.branchen = [paketId];
+    klon.pruefstatus = "vorlaeufig";
+    klon.grundgeruest = true;
+    return klon;
+  }
+  const zusatzHinweise = paketId === "logistik"
+    ? ["Zusätzliche Lenk-, Fahrtunterbrechungs- und Ruhezeiten nach Fahrpersonalrecht (VO (EG) Nr. 561/2006 / FPersG) sind gesondert zu prüfen."]
+    : paketId === "komplexe_wechselschicht"
+      ? ["Schichtfolgen, Nachtwechsel und Ausgleichsregeln für komplexe Wechselschichtmodelle sind tariflich bzw. per Betriebsvereinbarung zu pflegen."]
+      : ["Tarifliche Regelungen für Industrie, Technik und Anlagen weichen nach Branche und Tarifgebiet ab und werden nicht pauschal vorgegeben."];
+  return {
+    schema: BRANCHENREGELWERK_SCHEMA,
+    schemaVersion: BRANCHENREGELWERK_SCHEMA_VERSION,
+    id: rwId,
+    familie: "gesetzlich",
+    name: `${profil.label} (ArbZG-Grundgerüst)`,
+    branchen: [paketId],
+    tarifvorlageRef: null,
+    pruefstatus: "vorlaeufig",
+    grundgeruest: true,
+    geltung: {
+      bundesland: null,
+      tarifgebiet: null,
+      sparte: null,
+      manteltarifvertrag: null,
+      entgelttarifvertrag: null,
+      regionalverband: null,
+      traeger: null,
+      anlage: null,
+    },
+    regionalStruktur: [],
+    anlagenStruktur: [],
+    zuschlaege: {
+      nacht: offenesFeld(
+        "prozent",
+        "Nachtzuschlag je Tarifvertrag oder Betriebsvereinbarung aus gültiger Primärquelle eintragen.",
+        { bezeichnung: "Nachtzuschlag", aktiv: false, zeitraumVon: null, zeitraumBis: null, kumulativMitNacht: null },
+      ),
+      sonntag: offenesFeld(
+        "prozent",
+        "Sonntagszuschlag betrieblich nach geltendem Tarifvertrag oder Betriebsvereinbarung pflegen.",
+        { bezeichnung: "Sonntagszuschlag", aktiv: false, zeitraumVon: null, zeitraumBis: null, kumulativMitNacht: null },
+      ),
+      feiertag: offenesFeld(
+        "prozent",
+        "Feiertagszuschlag betrieblich anhand gültiger Primärquelle eintragen.",
+        { bezeichnung: "Feiertagszuschlag", aktiv: false, zeitraumVon: null, zeitraumBis: null, kumulativMitNacht: null },
+      ),
+      samstag: offenesFeld(
+        "prozent",
+        "Samstagszuschlag (falls vereinbart) mit Uhrzeitfenster und Fundstelle pflegen.",
+        { bezeichnung: "Samstagszuschlag", aktiv: false, zeitraumVon: null, zeitraumBis: null, kumulativMitNacht: null },
+      ),
+      mehrarbeit: offenesFeld(
+        "prozent",
+        "Mehrarbeits- bzw. Überstundenzuschlag hängt vom geltenden Tarif- oder Arbeitsvertrag ab — betrieblich pflegen.",
+        { bezeichnung: "Mehrarbeitszuschlag", aktiv: false, zeitraumVon: null, zeitraumBis: null, kumulativMitNacht: null },
+      ),
+      grundlohn_referenz: offenesFeld(
+        "eur_je_stunde",
+        "Referenz-Stundensatz in Euro darf nicht geschätzt werden — bitte aus gültiger Entgeltbasis pflegen.",
+        { bezeichnung: "Referenz-Stundensatz", aktiv: false, zeitraumVon: null, zeitraumBis: null, kumulativMitNacht: null },
+      ),
+    },
+    schichtKorridore: arbzgBasisSchichtKorridore(),
+    pausenUndRuhezeit: arbzgBasisPausenUndRuhezeit(),
+    bereitschaftsdienstStufen: [],
+    rufbereitschaft: null,
+    ausgleich: {
+      ersatzruhetagSonntagTage: gesetzFeld(
+        ARBZG_HARTE_GRENZEN.ersatzruhetagSonntagTage,
+        "tage",
+        "ArbZG § 11 Abs. 3",
+        "Ersatzruhetag für Sonntagsbeschäftigung innerhalb von zwei Wochen (14 Kalendertagen).",
+      ),
+      ersatzruhetagFeiertagWochen: gesetzFeld(
+        ARBZG_HARTE_GRENZEN.ersatzruhetagFeiertagWochen,
+        "wochen",
+        "ArbZG § 11 Abs. 3",
+        "Ersatzruhetag für auf einen Werktag fallende Feiertagsarbeit innerhalb von acht Wochen.",
+      ),
+      feiertagsausgleichTage: offenesFeld(
+        "tage",
+        "Optionaler weitergehender tariflicher Feiertagsausgleich — betrieblich pflegen.",
+      ),
+      wochenendausgleichMindestFreiImMonat: offenesFeld(
+        "tage",
+        "Optional vereinbarte Mindestzahl freier Wochenenden je Monat — betrieblich zu pflegen (gesetzlich gilt § 11 Abs. 1 ArbZG).",
+      ),
+      ueberstundenFaktor: offenesFeld(
+        "faktor",
+        "Faktor für Überstundenvergütung oder Zeitkonto-Gutschrift — aus gültiger Primärquelle eintragen.",
+      ),
+      urlaubstageBasis: offenesFeld(
+        "tage",
+        "Tariflicher bzw. vertraglicher Jahresurlaubsanspruch — betrieblich pflegen.",
+      ),
+    },
+    qualifikationS34a: null,
+    hinweise: [
+      `Für das Branchenpaket „${profil.label}“ ist kein spezifischer Tarifvertrag im System eingebettet; alle nicht-gesetzlichen Werte stehen bewusst auf null.`,
+      "Gesetzliche Unter- und Obergrenzen nach ArbZG §§ 3–5 und § 11 Abs. 3 bleiben unverrückbare harte Schranken.",
+      ...zusatzHinweise,
+    ],
+    offeneFreigaben: [
+      "Zutreffenden Tarifvertrag oder Betriebsvereinbarung inkl. Fundstelle und Gültigkeitszeitraum hinterlegen",
+      "Benötigte Zuschlagsprozente, Schichtkorridore und Ausgleichsregeln betrieblich eintragen und fachlich freigeben",
+      "Mitbestimmungspflichtige Schicht- und Zeitregelungen dokumentiert abstimmen",
+    ],
+  };
+}
+
+/**
+ * Prüft fail-closed, ob ein Branchenregelwerk noch ein Grundgerüst ist.
+ * Liefert `true`, sobald `grundgeruest !== false`, `pruefstatus !== "geprueft"`,
+ * noch offene Pflegefelder (`wert: null`) existieren oder ein eingetragener
+ * betrieblicher Zuschlag keine Fundstelle nennt.
+ * @param {any} regelwerk
+ */
+export function istRegelwerkGrundgeruest(regelwerk) {
+  if (!istObjekt(regelwerk)) return true;
+  if (regelwerk.grundgeruest === true) return true;
+  if (regelwerk.grundgeruest !== undefined && typeof regelwerk.grundgeruest !== "boolean") return true;
+  if (regelwerk.pruefstatus !== "geprueft") return true;
+  if (offenePflegefelderZaehlen(regelwerk).anzahl > 0) return true;
+  if (istObjekt(regelwerk.zuschlaege)) {
+    for (const z of Object.values(regelwerk.zuschlaege)) {
+      if (!istObjekt(z)) return true;
+      if (z.wert === null || (z.quelle === QUELLE_BETRIEBLICH && !vollText(z.fundstelle))) return true;
+    }
+  }
+  return false;
+}
+
 /** Zählt und listet alle Felder mit `wert === null && quelle === "betrieblich_zu_pflegen"`. */
 export function offenePflegefelderZaehlen(regelwerk) {
   const offen = [];
@@ -648,6 +899,9 @@ function strukturPruefen(wert, { maxTiefe = MAX_IMPORT_TIEFE, maxKnoten = MAX_IM
       if (typeof node === "function" || typeof node === "symbol" || typeof node === "bigint") {
         return { ok: false, code: "UNGUELTIGER_TYP", fehler: `Unzulässiger Werttyp an ${pfad}.` };
       }
+      if (typeof node === "number" && !Number.isFinite(node)) {
+        return { ok: false, code: "UNGUELTIGER_TYP", fehler: `Unzulässiger Zahlenwert an ${pfad}.` };
+      }
       if (typeof node === "string") {
         if (hatSteuerzeichen(node)) return { ok: false, code: "STEUERZEICHEN", fehler: `Unzulässige Steuerzeichen in ${pfad}.` };
         if (SKRIPT_RE.test(node)) return { ok: false, code: "SKRIPT_VERBOTEN", fehler: `Unzulässiger Skript- oder Ereignisinhalt in ${pfad}.` };
@@ -673,7 +927,7 @@ function strukturPruefen(wert, { maxTiefe = MAX_IMPORT_TIEFE, maxKnoten = MAX_IM
   return lauf(wert, 0, "$");
 }
 
-function pruefeFeldMetadaten(feld, pfad, fehler, { maxZahl = 10000, minZahl = 0 } = {}) {
+function pruefeFeldMetadaten(feld, pfad, fehler, { maxZahl = 10000, minZahl = 0, erwarteteEinheit = null } = {}) {
   if (!istObjekt(feld)) {
     fehler.push(`${pfad}: Feld muss ein Objekt sein.`);
     return;
@@ -682,6 +936,29 @@ function pruefeFeldMetadaten(feld, pfad, fehler, { maxZahl = 10000, minZahl = 0 
   if (!vollText(feld.hinweis)) fehler.push(`${pfad}.hinweis fehlt (Ehrlichkeits- und Herkunftshinweis erforderlich).`);
   if (feld.quellenUrl !== null && feld.quellenUrl !== undefined && (typeof feld.quellenUrl !== "string" || !HTTPS_URL_RE.test(feld.quellenUrl))) {
     fehler.push(`${pfad}.quellenUrl muss eine https://-URL oder null sein.`);
+  }
+  if (feld.einheit !== undefined && !ERLAUBTE_EINHEITEN.has(feld.einheit)) {
+    fehler.push(`${pfad}.einheit „${String(feld.einheit)}“ ist nicht erlaubt.`);
+  }
+  if (erwarteteEinheit && feld.einheit !== erwarteteEinheit) {
+    fehler.push(`${pfad}.einheit muss „${erwarteteEinheit}“ sein.`);
+  }
+  if (feld.fundstelle !== null && feld.fundstelle !== undefined) {
+    if (typeof feld.fundstelle !== "string" || feld.fundstelle.length > MAX_FUNDSTELLE_LAENGE) {
+      fehler.push(`${pfad}.fundstelle muss Text bis ${MAX_FUNDSTELLE_LAENGE} Zeichen oder null sein.`);
+    }
+  }
+  if (feld.aktiv !== undefined && typeof feld.aktiv !== "boolean") {
+    fehler.push(`${pfad}.aktiv muss boolean sein.`);
+  }
+  if (feld.zeitraumVon !== null && feld.zeitraumVon !== undefined && (typeof feld.zeitraumVon !== "string" || !UHRZEIT_RE.test(feld.zeitraumVon))) {
+    fehler.push(`${pfad}.zeitraumVon muss HH:MM oder null sein.`);
+  }
+  if (feld.zeitraumBis !== null && feld.zeitraumBis !== undefined && (typeof feld.zeitraumBis !== "string" || !UHRZEIT_BIS_RE.test(feld.zeitraumBis))) {
+    fehler.push(`${pfad}.zeitraumBis muss HH:MM (oder 24:00) oder null sein.`);
+  }
+  if (feld.kumulativMitNacht !== null && feld.kumulativMitNacht !== undefined && typeof feld.kumulativMitNacht !== "boolean") {
+    fehler.push(`${pfad}.kumulativMitNacht muss boolean oder null sein.`);
   }
   if (feld.gueltigAb !== null && feld.gueltigAb !== undefined && !tagGueltig(feld.gueltigAb)) {
     fehler.push(`${pfad}.gueltigAb ist kein gültiges Datum (JJJJ-MM-TT).`);
@@ -693,7 +970,7 @@ function pruefeFeldMetadaten(feld, pfad, fehler, { maxZahl = 10000, minZahl = 0 
     fehler.push(`${pfad}.gueltigBis liegt vor gueltigAb.`);
   }
   if (feld.wert === null) {
-    if (feld.quelle !== QUELLE_BETRIEBLICH && feld.quelle !== QUELLE_GESETZ) {
+    if (feld.quelle !== QUELLE_BETRIEBLICH) {
       fehler.push(`${pfad}: Ein offener Wert (null) muss quelle „${QUELLE_BETRIEBLICH}“ tragen.`);
     }
     if (feld.aktiv === true) {
@@ -713,6 +990,16 @@ function pruefeFeldMetadaten(feld, pfad, fehler, { maxZahl = 10000, minZahl = 0 
   }
   if (typeof feld.wert !== "number" || !Number.isFinite(feld.wert) || feld.wert < minZahl || feld.wert > maxZahl) {
     fehler.push(`${pfad}.wert muss eine Zahl zwischen ${minZahl} und ${maxZahl} oder null sein.`);
+  }
+}
+
+function pruefeGesetzFeldUnveraendert(feld, pfad, arbzgVerstoesse) {
+  if (!istObjekt(feld)) return;
+  if (feld.quelle !== QUELLE_GESETZ) {
+    arbzgVerstoesse.push(`${pfad}: Gesetzliche ArbZG-Grenze muss quelle „${QUELLE_GESETZ}“ tragen.`);
+  }
+  if (feld.hart === false || feld.abschwaechbar === true) {
+    arbzgVerstoesse.push(`${pfad}: Gesetzliche ArbZG-Grenze darf nicht als abschwächbar markiert werden.`);
   }
 }
 
@@ -751,6 +1038,12 @@ export function validiereBranchenregelwerk(regelwerk) {
   if (!vollText(regelwerk.name) || regelwerk.name.trim().length > 120) {
     fehler.push("name fehlt oder ist länger als 120 Zeichen.");
   }
+  if (regelwerk.pruefstatus !== undefined && !ERLAUBTE_PRUEFSTATUS.has(regelwerk.pruefstatus)) {
+    fehler.push("pruefstatus muss „vorlaeufig“ oder „geprueft“ sein.");
+  }
+  if (regelwerk.grundgeruest !== undefined && typeof regelwerk.grundgeruest !== "boolean") {
+    fehler.push("grundgeruest muss boolean oder undefined sein.");
+  }
   if (!Array.isArray(regelwerk.branchen) || !regelwerk.branchen.length || regelwerk.branchen.some((b) => !vollText(b))) {
     fehler.push("branchen muss eine nicht-leere Liste von Zeichenketten sein.");
   }
@@ -766,13 +1059,60 @@ export function validiereBranchenregelwerk(regelwerk) {
     if (bl !== null && bl !== undefined && !BUNDESLAND_CODES.has(bl)) {
       fehler.push(`geltung.bundesland „${String(bl)}“ ist kein gültiges Bundesland-Kürzel.`);
     }
+    for (const k of GELTUNG_TEXTFELDER) {
+      const gv = regelwerk.geltung[k];
+      if (gv === null || gv === undefined) continue;
+      if (typeof gv !== "string" || gv.trim().length > MAX_TEXT_KURZ) {
+        fehler.push(`geltung.${k} muss Text bis ${MAX_TEXT_KURZ} Zeichen oder null sein.`);
+      } else if (PERSONENMERKMAL_RE.test(gv)) {
+        fehler.push(`geltung.${k} darf kein Personenmerkmal nennen.`);
+      }
+    }
   }
 
-  if (Array.isArray(regelwerk.regionalStruktur)) {
-    for (let i = 0; i < regelwerk.regionalStruktur.length; i++) {
-      const r = regelwerk.regionalStruktur[i];
-      if (!istObjekt(r) || !BUNDESLAND_CODES.has(r.code)) {
-        fehler.push(`regionalStruktur[${i}]: ungültiges Bundesland-Kürzel.`);
+  if (regelwerk.regionalStruktur !== undefined) {
+    if (!Array.isArray(regelwerk.regionalStruktur)) {
+      fehler.push("regionalStruktur muss eine Liste sein.");
+    } else {
+      const gesehenRegion = new Set();
+      for (let i = 0; i < regelwerk.regionalStruktur.length; i++) {
+        const r = regelwerk.regionalStruktur[i];
+        if (!istObjekt(r) || !BUNDESLAND_CODES.has(r.code)) {
+          fehler.push(`regionalStruktur[${i}]: ungültiges Bundesland-Kürzel.`);
+          continue;
+        }
+        if (gesehenRegion.has(r.code)) {
+          fehler.push(`regionalStruktur: doppeltes Bundesland-Kürzel „${r.code}“.`);
+        }
+        gesehenRegion.add(r.code);
+        if (r.tarifgebiet === null && r.quelle !== undefined && r.quelle !== QUELLE_BETRIEBLICH) {
+          fehler.push(`regionalStruktur[${i}]: offenes Tarifgebiet muss quelle „${QUELLE_BETRIEBLICH}“ tragen.`);
+        }
+      }
+    }
+  }
+
+  if (regelwerk.anlagenStruktur !== undefined) {
+    if (!Array.isArray(regelwerk.anlagenStruktur)) {
+      fehler.push("anlagenStruktur muss eine Liste sein.");
+    } else {
+      const gesehenAnlage = new Set();
+      for (let i = 0; i < regelwerk.anlagenStruktur.length; i++) {
+        const a = regelwerk.anlagenStruktur[i];
+        if (!istObjekt(a) || !vollText(a.schluessel) || !vollText(a.bezeichnung)) {
+          fehler.push(`anlagenStruktur[${i}]: schluessel und bezeichnung sind erforderlich.`);
+          continue;
+        }
+        if (gesehenAnlage.has(a.schluessel)) {
+          fehler.push(`anlagenStruktur: doppelter Schlüssel „${a.schluessel}“.`);
+        }
+        gesehenAnlage.add(a.schluessel);
+        if (PERSONENMERKMAL_RE.test(a.bezeichnung)) {
+          fehler.push(`anlagenStruktur[${i}].bezeichnung nennt ein unzulässiges Personenmerkmal.`);
+        }
+        if (a.quelle !== undefined && !vollText(a.quelle)) {
+          fehler.push(`anlagenStruktur[${i}].quelle fehlt.`);
+        }
       }
     }
   }
@@ -801,30 +1141,34 @@ export function validiereBranchenregelwerk(regelwerk) {
   if (!istObjekt(sk)) {
     fehler.push("schichtKorridore muss ein Objekt sein.");
   } else {
-    pruefeFeldMetadaten(sk.gesetzlichMaxTagOhneAusgleichStunden, "schichtKorridore.gesetzlichMaxTagOhneAusgleichStunden", fehler, { minZahl: 0, maxZahl: 24 });
-    pruefeFeldMetadaten(sk.gesetzlichMaxTagMitAusgleichStunden, "schichtKorridore.gesetzlichMaxTagMitAusgleichStunden", fehler, { minZahl: 0, maxZahl: 24 });
-    pruefeFeldMetadaten(sk.gesetzlichAusgleichWochenMax, "schichtKorridore.gesetzlichAusgleichWochenMax", fehler, { minZahl: 1, maxZahl: 104 });
-    pruefeFeldMetadaten(sk.betrieblichMaxSchichtStunden, "schichtKorridore.betrieblichMaxSchichtStunden", fehler, { minZahl: 0.25, maxZahl: 24 });
-    pruefeFeldMetadaten(sk.minSchichtStunden, "schichtKorridore.minSchichtStunden", fehler, { minZahl: 0.25, maxZahl: 24 });
-    pruefeFeldMetadaten(sk.maxNachtschichtenFolge, "schichtKorridore.maxNachtschichtenFolge", fehler, { minZahl: 1, maxZahl: 31 });
-    pruefeFeldMetadaten(sk.nachtfensterVon, "schichtKorridore.nachtfensterVon", fehler);
-    pruefeFeldMetadaten(sk.nachtfensterBis, "schichtKorridore.nachtfensterBis", fehler);
-    pruefeFeldMetadaten(sk.wochenstunden, "schichtKorridore.wochenstunden", fehler, { minZahl: 1, maxZahl: 60 });
+    pruefeFeldMetadaten(sk.gesetzlichMaxTagOhneAusgleichStunden, "schichtKorridore.gesetzlichMaxTagOhneAusgleichStunden", fehler, { minZahl: 0, maxZahl: 24, erwarteteEinheit: "stunden" });
+    pruefeFeldMetadaten(sk.gesetzlichMaxTagMitAusgleichStunden, "schichtKorridore.gesetzlichMaxTagMitAusgleichStunden", fehler, { minZahl: 0, maxZahl: 24, erwarteteEinheit: "stunden" });
+    pruefeFeldMetadaten(sk.gesetzlichAusgleichWochenMax, "schichtKorridore.gesetzlichAusgleichWochenMax", fehler, { minZahl: 1, maxZahl: 104, erwarteteEinheit: "wochen" });
+    pruefeFeldMetadaten(sk.betrieblichMaxSchichtStunden, "schichtKorridore.betrieblichMaxSchichtStunden", fehler, { minZahl: 0.25, maxZahl: 24, erwarteteEinheit: "stunden" });
+    pruefeFeldMetadaten(sk.minSchichtStunden, "schichtKorridore.minSchichtStunden", fehler, { minZahl: 0.25, maxZahl: 24, erwarteteEinheit: "stunden" });
+    pruefeFeldMetadaten(sk.maxNachtschichtenFolge, "schichtKorridore.maxNachtschichtenFolge", fehler, { minZahl: 1, maxZahl: 31, erwarteteEinheit: "tage" });
+    pruefeFeldMetadaten(sk.nachtfensterVon, "schichtKorridore.nachtfensterVon", fehler, { erwarteteEinheit: "uhrzeit" });
+    pruefeFeldMetadaten(sk.nachtfensterBis, "schichtKorridore.nachtfensterBis", fehler, { erwarteteEinheit: "uhrzeit" });
+    pruefeFeldMetadaten(sk.wochenstunden, "schichtKorridore.wochenstunden", fehler, { minZahl: 1, maxZahl: 60, erwarteteEinheit: "stunden" });
 
-    if (sk.gesetzlichMaxTagOhneAusgleichStunden?.wert === null || (typeof sk.gesetzlichMaxTagOhneAusgleichStunden?.wert === "number" && sk.gesetzlichMaxTagOhneAusgleichStunden.wert > ARBZG_HARTE_GRENZEN.maxWerktagOhneAusgleichStunden)) {
+    pruefeGesetzFeldUnveraendert(sk.gesetzlichMaxTagOhneAusgleichStunden, "schichtKorridore.gesetzlichMaxTagOhneAusgleichStunden", arbzgVerstoesse);
+    pruefeGesetzFeldUnveraendert(sk.gesetzlichMaxTagMitAusgleichStunden, "schichtKorridore.gesetzlichMaxTagMitAusgleichStunden", arbzgVerstoesse);
+    pruefeGesetzFeldUnveraendert(sk.gesetzlichAusgleichWochenMax, "schichtKorridore.gesetzlichAusgleichWochenMax", arbzgVerstoesse);
+
+    if (typeof sk.gesetzlichMaxTagOhneAusgleichStunden?.wert !== "number" || !Number.isFinite(sk.gesetzlichMaxTagOhneAusgleichStunden.wert) || sk.gesetzlichMaxTagOhneAusgleichStunden.wert > ARBZG_HARTE_GRENZEN.maxWerktagOhneAusgleichStunden) {
       arbzgVerstoesse.push(`Gesetzliche tägliche Arbeitszeit ohne Ausgleich darf ${ARBZG_HARTE_GRENZEN.maxWerktagOhneAusgleichStunden} h nicht überschreiten (§ 3 Satz 1 ArbZG).`);
     }
-    if (sk.gesetzlichMaxTagMitAusgleichStunden?.wert === null || (typeof sk.gesetzlichMaxTagMitAusgleichStunden?.wert === "number" && sk.gesetzlichMaxTagMitAusgleichStunden.wert > ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden)) {
+    if (typeof sk.gesetzlichMaxTagMitAusgleichStunden?.wert !== "number" || !Number.isFinite(sk.gesetzlichMaxTagMitAusgleichStunden.wert) || sk.gesetzlichMaxTagMitAusgleichStunden.wert > ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden) {
       arbzgVerstoesse.push(`Gesetzliche Höchstarbeitszeit je Werktag darf ${ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden} h nicht überschreiten (§ 3 Satz 2 ArbZG).`);
     }
-    if (sk.gesetzlichAusgleichWochenMax?.wert === null || (typeof sk.gesetzlichAusgleichWochenMax?.wert === "number" && sk.gesetzlichAusgleichWochenMax.wert > ARBZG_HARTE_GRENZEN.ausgleichWochenMax)) {
+    if (typeof sk.gesetzlichAusgleichWochenMax?.wert !== "number" || !Number.isFinite(sk.gesetzlichAusgleichWochenMax.wert) || sk.gesetzlichAusgleichWochenMax.wert > ARBZG_HARTE_GRENZEN.ausgleichWochenMax) {
       arbzgVerstoesse.push(`Gesetzlicher Ausgleichszeitraum darf ${ARBZG_HARTE_GRENZEN.ausgleichWochenMax} Wochen nicht überschreiten (§ 3 Satz 2 ArbZG).`);
     }
-    if (typeof sk.betrieblichMaxSchichtStunden?.wert === "number" && sk.betrieblichMaxSchichtStunden.wert > ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden) {
-      arbzgVerstoesse.push(`Betriebliche Schichtobergrenze (${sk.betrieblichMaxSchichtStunden.wert} h) überschreitet ${ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden} h (§ 3 Satz 2 ArbZG).`);
+    if (sk.betrieblichMaxSchichtStunden?.wert !== null && sk.betrieblichMaxSchichtStunden?.wert !== undefined && (typeof sk.betrieblichMaxSchichtStunden.wert !== "number" || !Number.isFinite(sk.betrieblichMaxSchichtStunden.wert) || sk.betrieblichMaxSchichtStunden.wert > ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden)) {
+      arbzgVerstoesse.push(`Betriebliche Schichtobergrenze (${String(sk.betrieblichMaxSchichtStunden.wert)} h) überschreitet ${ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden} h (§ 3 Satz 2 ArbZG).`);
     }
     if (sk.optOutMaxWochenstunden !== undefined) {
-      pruefeFeldMetadaten(sk.optOutMaxWochenstunden, "schichtKorridore.optOutMaxWochenstunden", fehler, { minZahl: 1, maxZahl: 60 });
+      pruefeFeldMetadaten(sk.optOutMaxWochenstunden, "schichtKorridore.optOutMaxWochenstunden", fehler, { minZahl: 1, maxZahl: 60, erwarteteEinheit: "stunden" });
     }
   }
 
@@ -833,30 +1177,34 @@ export function validiereBranchenregelwerk(regelwerk) {
   if (!istObjekt(pr)) {
     fehler.push("pausenUndRuhezeit muss ein Objekt sein.");
   } else {
-    pruefeFeldMetadaten(pr.pauseAb6hMinuten, "pausenUndRuhezeit.pauseAb6hMinuten", fehler, { minZahl: 0, maxZahl: 240 });
-    pruefeFeldMetadaten(pr.pauseAb9hMinuten, "pausenUndRuhezeit.pauseAb9hMinuten", fehler, { minZahl: 0, maxZahl: 240 });
-    pruefeFeldMetadaten(pr.ruhezeitMinStunden, "pausenUndRuhezeit.ruhezeitMinStunden", fehler, { minZahl: 0, maxZahl: 48 });
-    pruefeFeldMetadaten(pr.betrieblichePauseAb6hMinuten, "pausenUndRuhezeit.betrieblichePauseAb6hMinuten", fehler, { minZahl: 0, maxZahl: 240 });
-    pruefeFeldMetadaten(pr.betrieblichePauseAb9hMinuten, "pausenUndRuhezeit.betrieblichePauseAb9hMinuten", fehler, { minZahl: 0, maxZahl: 240 });
-    pruefeFeldMetadaten(pr.betrieblicheRuhezeitStunden, "pausenUndRuhezeit.betrieblicheRuhezeitStunden", fehler, { minZahl: 0, maxZahl: 48 });
+    pruefeFeldMetadaten(pr.pauseAb6hMinuten, "pausenUndRuhezeit.pauseAb6hMinuten", fehler, { minZahl: 0, maxZahl: 240, erwarteteEinheit: "minuten" });
+    pruefeFeldMetadaten(pr.pauseAb9hMinuten, "pausenUndRuhezeit.pauseAb9hMinuten", fehler, { minZahl: 0, maxZahl: 240, erwarteteEinheit: "minuten" });
+    pruefeFeldMetadaten(pr.ruhezeitMinStunden, "pausenUndRuhezeit.ruhezeitMinStunden", fehler, { minZahl: 0, maxZahl: 48, erwarteteEinheit: "stunden" });
+    pruefeFeldMetadaten(pr.betrieblichePauseAb6hMinuten, "pausenUndRuhezeit.betrieblichePauseAb6hMinuten", fehler, { minZahl: 0, maxZahl: 240, erwarteteEinheit: "minuten" });
+    pruefeFeldMetadaten(pr.betrieblichePauseAb9hMinuten, "pausenUndRuhezeit.betrieblichePauseAb9hMinuten", fehler, { minZahl: 0, maxZahl: 240, erwarteteEinheit: "minuten" });
+    pruefeFeldMetadaten(pr.betrieblicheRuhezeitStunden, "pausenUndRuhezeit.betrieblicheRuhezeitStunden", fehler, { minZahl: 0, maxZahl: 48, erwarteteEinheit: "stunden" });
 
-    if (pr.ruhezeitMinStunden?.wert === null || (typeof pr.ruhezeitMinStunden?.wert === "number" && pr.ruhezeitMinStunden.wert < ARBZG_HARTE_GRENZEN.ruhezeitMinStunden)) {
+    pruefeGesetzFeldUnveraendert(pr.pauseAb6hMinuten, "pausenUndRuhezeit.pauseAb6hMinuten", arbzgVerstoesse);
+    pruefeGesetzFeldUnveraendert(pr.pauseAb9hMinuten, "pausenUndRuhezeit.pauseAb9hMinuten", arbzgVerstoesse);
+    pruefeGesetzFeldUnveraendert(pr.ruhezeitMinStunden, "pausenUndRuhezeit.ruhezeitMinStunden", arbzgVerstoesse);
+
+    if (typeof pr.ruhezeitMinStunden?.wert !== "number" || !Number.isFinite(pr.ruhezeitMinStunden.wert) || pr.ruhezeitMinStunden.wert < ARBZG_HARTE_GRENZEN.ruhezeitMinStunden) {
       arbzgVerstoesse.push(`Gesetzliche Ruhezeit (${String(pr.ruhezeitMinStunden?.wert)} h) unterschreitet ${ARBZG_HARTE_GRENZEN.ruhezeitMinStunden} h (§ 5 Abs. 1 ArbZG).`);
     }
-    if (typeof pr.betrieblicheRuhezeitStunden?.wert === "number" && pr.betrieblicheRuhezeitStunden.wert < ARBZG_HARTE_GRENZEN.ruhezeitMinStunden) {
-      arbzgVerstoesse.push(`Betriebliche Ruhezeit (${pr.betrieblicheRuhezeitStunden.wert} h) unterschreitet die gesetzliche Untergrenze von ${ARBZG_HARTE_GRENZEN.ruhezeitMinStunden} h (§ 5 Abs. 1 ArbZG).`);
+    if (pr.betrieblicheRuhezeitStunden?.wert !== null && pr.betrieblicheRuhezeitStunden?.wert !== undefined && (typeof pr.betrieblicheRuhezeitStunden.wert !== "number" || !Number.isFinite(pr.betrieblicheRuhezeitStunden.wert) || pr.betrieblicheRuhezeitStunden.wert < ARBZG_HARTE_GRENZEN.ruhezeitMinStunden)) {
+      arbzgVerstoesse.push(`Betriebliche Ruhezeit (${String(pr.betrieblicheRuhezeitStunden.wert)} h) unterschreitet die gesetzliche Untergrenze von ${ARBZG_HARTE_GRENZEN.ruhezeitMinStunden} h (§ 5 Abs. 1 ArbZG).`);
     }
-    if (pr.pauseAb6hMinuten?.wert === null || (typeof pr.pauseAb6hMinuten?.wert === "number" && pr.pauseAb6hMinuten.wert < ARBZG_HARTE_GRENZEN.pauseAb6hMinMinuten)) {
+    if (typeof pr.pauseAb6hMinuten?.wert !== "number" || !Number.isFinite(pr.pauseAb6hMinuten.wert) || pr.pauseAb6hMinuten.wert < ARBZG_HARTE_GRENZEN.pauseAb6hMinMinuten) {
       arbzgVerstoesse.push(`Gesetzliche Pause ab 6 h (${String(pr.pauseAb6hMinuten?.wert)} min) unterschreitet ${ARBZG_HARTE_GRENZEN.pauseAb6hMinMinuten} min (§ 4 Satz 1 ArbZG).`);
     }
-    if (typeof pr.betrieblichePauseAb6hMinuten?.wert === "number" && pr.betrieblichePauseAb6hMinuten.wert < ARBZG_HARTE_GRENZEN.pauseAb6hMinMinuten) {
-      arbzgVerstoesse.push(`Betriebliche Pause ab 6 h (${pr.betrieblichePauseAb6hMinuten.wert} min) unterschreitet ${ARBZG_HARTE_GRENZEN.pauseAb6hMinMinuten} min (§ 4 Satz 1 ArbZG).`);
+    if (pr.betrieblichePauseAb6hMinuten?.wert !== null && pr.betrieblichePauseAb6hMinuten?.wert !== undefined && (typeof pr.betrieblichePauseAb6hMinuten.wert !== "number" || !Number.isFinite(pr.betrieblichePauseAb6hMinuten.wert) || pr.betrieblichePauseAb6hMinuten.wert < ARBZG_HARTE_GRENZEN.pauseAb6hMinMinuten)) {
+      arbzgVerstoesse.push(`Betriebliche Pause ab 6 h (${String(pr.betrieblichePauseAb6hMinuten.wert)} min) unterschreitet ${ARBZG_HARTE_GRENZEN.pauseAb6hMinMinuten} min (§ 4 Satz 1 ArbZG).`);
     }
-    if (pr.pauseAb9hMinuten?.wert === null || (typeof pr.pauseAb9hMinuten?.wert === "number" && pr.pauseAb9hMinuten.wert < ARBZG_HARTE_GRENZEN.pauseAb9hMinMinuten)) {
+    if (typeof pr.pauseAb9hMinuten?.wert !== "number" || !Number.isFinite(pr.pauseAb9hMinuten.wert) || pr.pauseAb9hMinuten.wert < ARBZG_HARTE_GRENZEN.pauseAb9hMinMinuten) {
       arbzgVerstoesse.push(`Gesetzliche Pause ab 9 h (${String(pr.pauseAb9hMinuten?.wert)} min) unterschreitet ${ARBZG_HARTE_GRENZEN.pauseAb9hMinMinuten} min (§ 4 Satz 1 ArbZG).`);
     }
-    if (typeof pr.betrieblichePauseAb9hMinuten?.wert === "number" && pr.betrieblichePauseAb9hMinuten.wert < ARBZG_HARTE_GRENZEN.pauseAb9hMinMinuten) {
-      arbzgVerstoesse.push(`Betriebliche Pause ab 9 h (${pr.betrieblichePauseAb9hMinuten.wert} min) unterschreitet ${ARBZG_HARTE_GRENZEN.pauseAb9hMinMinuten} min (§ 4 Satz 1 ArbZG).`);
+    if (pr.betrieblichePauseAb9hMinuten?.wert !== null && pr.betrieblichePauseAb9hMinuten?.wert !== undefined && (typeof pr.betrieblichePauseAb9hMinuten.wert !== "number" || !Number.isFinite(pr.betrieblichePauseAb9hMinuten.wert) || pr.betrieblichePauseAb9hMinuten.wert < ARBZG_HARTE_GRENZEN.pauseAb9hMinMinuten)) {
+      arbzgVerstoesse.push(`Betriebliche Pause ab 9 h (${String(pr.betrieblichePauseAb9hMinuten.wert)} min) unterschreitet ${ARBZG_HARTE_GRENZEN.pauseAb9hMinMinuten} min (§ 4 Satz 1 ArbZG).`);
     }
   }
 
@@ -873,9 +1221,9 @@ export function validiereBranchenregelwerk(regelwerk) {
       }
       if (gesehen.has(s.stufe)) fehler.push(`bereitschaftsdienstStufen: doppelte Stufe „${s.stufe}“.`);
       gesehen.add(s.stufe);
-      pruefeFeldMetadaten(s.einsatzanteilVonProzent, `bereitschaftsdienstStufen.${s.stufe}.einsatzanteilVonProzent`, fehler, { minZahl: 0, maxZahl: 100 });
-      pruefeFeldMetadaten(s.einsatzanteilBisProzent, `bereitschaftsdienstStufen.${s.stufe}.einsatzanteilBisProzent`, fehler, { minZahl: 0, maxZahl: 100 });
-      pruefeFeldMetadaten(s.bewertungsFaktor, `bereitschaftsdienstStufen.${s.stufe}.bewertungsFaktor`, fehler, { minZahl: 0, maxZahl: 1 });
+      pruefeFeldMetadaten(s.einsatzanteilVonProzent, `bereitschaftsdienstStufen.${s.stufe}.einsatzanteilVonProzent`, fehler, { minZahl: 0, maxZahl: 100, erwarteteEinheit: "prozent" });
+      pruefeFeldMetadaten(s.einsatzanteilBisProzent, `bereitschaftsdienstStufen.${s.stufe}.einsatzanteilBisProzent`, fehler, { minZahl: 0, maxZahl: 100, erwarteteEinheit: "prozent" });
+      pruefeFeldMetadaten(s.bewertungsFaktor, `bereitschaftsdienstStufen.${s.stufe}.bewertungsFaktor`, fehler, { minZahl: 0, maxZahl: 1, erwarteteEinheit: "faktor" });
     }
   }
 
@@ -885,13 +1233,13 @@ export function validiereBranchenregelwerk(regelwerk) {
     if (!istObjekt(rb)) {
       fehler.push("rufbereitschaft muss ein Objekt oder null sein.");
     } else {
-      pruefeFeldMetadaten(rb.pauschaleWerktagFaktor, "rufbereitschaft.pauschaleWerktagFaktor", fehler, { minZahl: 0, maxZahl: 5 });
-      pruefeFeldMetadaten(rb.pauschaleWochenendeFaktor, "rufbereitschaft.pauschaleWochenendeFaktor", fehler, { minZahl: 0, maxZahl: 5 });
-      pruefeFeldMetadaten(rb.inanspruchnahmeMindestMinuten, "rufbereitschaft.inanspruchnahmeMindestMinuten", fehler, { minZahl: 0, maxZahl: 480 });
-      pruefeFeldMetadaten(rb.wegezeitAnrechnung, "rufbereitschaft.wegezeitAnrechnung", fehler);
-      pruefeFeldMetadaten(rb.ruhezeitNachEinsatzStunden, "rufbereitschaft.ruhezeitNachEinsatzStunden", fehler, { minZahl: 0, maxZahl: 48 });
-      if (typeof rb.ruhezeitNachEinsatzStunden?.wert === "number" && rb.ruhezeitNachEinsatzStunden.wert < ARBZG_HARTE_GRENZEN.ruhezeitMinStunden) {
-        arbzgVerstoesse.push(`Ruhezeit nach Rufbereitschaftseinsatz (${rb.ruhezeitNachEinsatzStunden.wert} h) unterschreitet ${ARBZG_HARTE_GRENZEN.ruhezeitMinStunden} h (§ 5 Abs. 1 ArbZG).`);
+      pruefeFeldMetadaten(rb.pauschaleWerktagFaktor, "rufbereitschaft.pauschaleWerktagFaktor", fehler, { minZahl: 0, maxZahl: 5, erwarteteEinheit: "faktor" });
+      pruefeFeldMetadaten(rb.pauschaleWochenendeFaktor, "rufbereitschaft.pauschaleWochenendeFaktor", fehler, { minZahl: 0, maxZahl: 5, erwarteteEinheit: "faktor" });
+      pruefeFeldMetadaten(rb.inanspruchnahmeMindestMinuten, "rufbereitschaft.inanspruchnahmeMindestMinuten", fehler, { minZahl: 0, maxZahl: 480, erwarteteEinheit: "minuten" });
+      pruefeFeldMetadaten(rb.wegezeitAnrechnung, "rufbereitschaft.wegezeitAnrechnung", fehler, { erwarteteEinheit: "boolean" });
+      pruefeFeldMetadaten(rb.ruhezeitNachEinsatzStunden, "rufbereitschaft.ruhezeitNachEinsatzStunden", fehler, { minZahl: 0, maxZahl: 48, erwarteteEinheit: "stunden" });
+      if (rb.ruhezeitNachEinsatzStunden?.wert !== null && rb.ruhezeitNachEinsatzStunden?.wert !== undefined && (typeof rb.ruhezeitNachEinsatzStunden.wert !== "number" || !Number.isFinite(rb.ruhezeitNachEinsatzStunden.wert) || rb.ruhezeitNachEinsatzStunden.wert < ARBZG_HARTE_GRENZEN.ruhezeitMinStunden)) {
+        arbzgVerstoesse.push(`Ruhezeit nach Rufbereitschaftseinsatz (${String(rb.ruhezeitNachEinsatzStunden.wert)} h) unterschreitet ${ARBZG_HARTE_GRENZEN.ruhezeitMinStunden} h (§ 5 Abs. 1 ArbZG).`);
       }
     }
   }
@@ -902,20 +1250,43 @@ export function validiereBranchenregelwerk(regelwerk) {
   } else {
     for (const [k, f] of Object.entries(regelwerk.ausgleich)) {
       const maxZahl = istObjekt(f) && f.einheit === "faktor" ? 10 : 366;
-      pruefeFeldMetadaten(f, `ausgleich.${k}`, fehler, { minZahl: 0, maxZahl });
+      const minZahl = k === "ersatzruhetagSonntagTage" || k === "ersatzruhetagFeiertagWochen" ? 1 : 0;
+      const erwarteteEinheit = k === "ersatzruhetagSonntagTage" ? "tage" : k === "ersatzruhetagFeiertagWochen" ? "wochen" : null;
+      pruefeFeldMetadaten(f, `ausgleich.${k}`, fehler, { minZahl, maxZahl, erwarteteEinheit });
     }
+    pruefeGesetzFeldUnveraendert(regelwerk.ausgleich.ersatzruhetagSonntagTage, "ausgleich.ersatzruhetagSonntagTage", arbzgVerstoesse);
+    pruefeGesetzFeldUnveraendert(regelwerk.ausgleich.ersatzruhetagFeiertagWochen, "ausgleich.ersatzruhetagFeiertagWochen", arbzgVerstoesse);
     const so = regelwerk.ausgleich.ersatzruhetagSonntagTage?.wert;
-    if (so === null || (typeof so === "number" && so > ARBZG_HARTE_GRENZEN.ersatzruhetagSonntagTage)) {
-      arbzgVerstoesse.push(`Ersatzruhetag für Sonntagsarbeit darf ${ARBZG_HARTE_GRENZEN.ersatzruhetagSonntagTage} Tage nicht überschreiten (§ 11 Abs. 3 ArbZG).`);
+    if (typeof so !== "number" || !Number.isFinite(so) || so < 1 || so > ARBZG_HARTE_GRENZEN.ersatzruhetagSonntagTage) {
+      arbzgVerstoesse.push(`Ersatzruhetag für Sonntagsarbeit muss zwischen 1 und ${ARBZG_HARTE_GRENZEN.ersatzruhetagSonntagTage} Tagen liegen (§ 11 Abs. 3 ArbZG).`);
     }
     const ft = regelwerk.ausgleich.ersatzruhetagFeiertagWochen?.wert;
-    if (ft === null || (typeof ft === "number" && ft > ARBZG_HARTE_GRENZEN.ersatzruhetagFeiertagWochen)) {
-      arbzgVerstoesse.push(`Ersatzruhetag für Feiertagsarbeit darf ${ARBZG_HARTE_GRENZEN.ersatzruhetagFeiertagWochen} Wochen nicht überschreiten (§ 11 Abs. 3 ArbZG).`);
+    if (typeof ft !== "number" || !Number.isFinite(ft) || ft < 1 || ft > ARBZG_HARTE_GRENZEN.ersatzruhetagFeiertagWochen) {
+      arbzgVerstoesse.push(`Ersatzruhetag für Feiertagsarbeit muss zwischen 1 und ${ARBZG_HARTE_GRENZEN.ersatzruhetagFeiertagWochen} Wochen liegen (§ 11 Abs. 3 ArbZG).`);
     }
     if (Object.prototype.hasOwnProperty.call(regelwerk.ausgleich, "mindestSonntageFreiImJahr")) {
       const soFrei = regelwerk.ausgleich.mindestSonntageFreiImJahr?.wert;
       if (soFrei === null || (typeof soFrei === "number" && soFrei < ARBZG_HARTE_GRENZEN.mindestSonntageFreiImJahr)) {
         arbzgVerstoesse.push(`Mindestzahl beschäftigungsfreier Sonntage im Jahr darf ${ARBZG_HARTE_GRENZEN.mindestSonntageFreiImJahr} nicht unterschreiten (§ 11 Abs. 1 ArbZG).`);
+      }
+    }
+  }
+
+  /* § 34a GewO-Qualifikationsverknüpfung */
+  if (regelwerk.qualifikationS34a !== null && regelwerk.qualifikationS34a !== undefined) {
+    const q = regelwerk.qualifikationS34a;
+    if (!istObjekt(q)) {
+      fehler.push("qualifikationS34a muss ein Objekt oder null sein.");
+    } else {
+      pruefeFeldMetadaten(q.pruefungAktivieren, "qualifikationS34a.pruefungAktivieren", fehler, { erwarteteEinheit: "boolean" });
+      if (q.sachkundeTaetigkeiten !== undefined && (!Array.isArray(q.sachkundeTaetigkeiten) || q.sachkundeTaetigkeiten.some((t) => !vollText(t)))) {
+        fehler.push("qualifikationS34a.sachkundeTaetigkeiten muss eine Liste von Texten sein.");
+      }
+      if (q.marken !== undefined && (!Array.isArray(q.marken) || q.marken.some((m) => !vollText(m)))) {
+        fehler.push("qualifikationS34a.marken muss eine Liste von Texten sein.");
+      }
+      if (q.zusatzQualifikationen !== undefined && (!Array.isArray(q.zusatzQualifikationen) || q.zusatzQualifikationen.some((z) => !vollText(z)))) {
+        fehler.push("qualifikationS34a.zusatzQualifikationen muss eine Liste von Texten sein.");
       }
     }
   }
@@ -928,6 +1299,9 @@ export function validiereBranchenregelwerk(regelwerk) {
   }
 
   const offenePflegefelder = offenePflegefelderZaehlen(regelwerk);
+  if (regelwerk.grundgeruest === false && (offenePflegefelder.anzahl > 0 || regelwerk.pruefstatus !== "geprueft")) {
+    fehler.push("grundgeruest darf nicht false sein, solange offene Pflegefelder bestehen oder pruefstatus nicht „geprueft“ ist.");
+  }
   if (offenePflegefelder.anzahl > 0) {
     warnungen.push(`${offenePflegefelder.anzahl} Feld(er) stehen auf null („betrieblich zu pflegen“).`);
   }
@@ -974,6 +1348,53 @@ export function erkenneRegelwerkKonflikte(regelwerk, mandant = null) {
       pfad: "schichtKorridore.nachtfensterVon",
       text: `Nachtfenster-Beginn und -Ende sind identisch (${nVon}).`,
     });
+  } else if ((typeof nVon === "string") !== (typeof nBis === "string")) {
+    konflikte.push({
+      code: "NACHTFENSTER_UNVOLLSTAENDIG",
+      schwere: "hinweis",
+      pfad: "schichtKorridore.nachtfensterVon",
+      text: "Bitte sowohl Beginn als auch Ende des Nachtfensters (HH:MM) angeben.",
+    });
+  }
+  if (typeof maxS === "number" && maxS > ARBZG_HARTE_GRENZEN.maxWerktagOhneAusgleichStunden && maxS <= ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden) {
+    konflikte.push({
+      code: "SCHICHT_AUSGLEICH_HINWEIS",
+      schwere: "hinweis",
+      pfad: "schichtKorridore.betrieblichMaxSchichtStunden",
+      text: `Bei mehr als ${ARBZG_HARTE_GRENZEN.maxWerktagOhneAusgleichStunden} h je Werktag ist der Ausgleich auf 8 h im Durchschnitt innerhalb von 6 Kalendermonaten bzw. 24 Wochen sicherzustellen (§ 3 Satz 2 ArbZG).`,
+    });
+  }
+  const optOut = sk.optOutMaxWochenstunden?.wert;
+  if (typeof optOut === "number" && optOut > 48) {
+    konflikte.push({
+      code: "OPTOUT_EINWILLIGUNG_HINWEIS",
+      schwere: "hinweis",
+      pfad: "schichtKorridore.optOutMaxWochenstunden",
+      text: `Eine Opt-out-Obergrenze über 48 h/Woche (${optOut} h) erfordert eine tarifliche Grundlage und schriftliche Einwilligung (§ 7 Abs. 2a ArbZG).`,
+    });
+  }
+
+  if (istObjekt(regelwerk.zuschlaege)) {
+    for (const [k, z] of Object.entries(regelwerk.zuschlaege)) {
+      if (!istObjekt(z)) continue;
+      const zVon = z.zeitraumVon;
+      const zBis = z.zeitraumBis;
+      if (typeof zVon === "string" && typeof zBis === "string" && zVon === zBis) {
+        konflikte.push({
+          code: "ZUSCHLAG_ZEITRAUM_LEER",
+          schwere: "fehler",
+          pfad: `zuschlaege.${k}`,
+          text: `Zuschlag „${k}“: Zeitraum-Beginn und -Ende sind identisch (${zVon}).`,
+        });
+      } else if ((typeof zVon === "string") !== (typeof zBis === "string")) {
+        konflikte.push({
+          code: "ZUSCHLAG_ZEITRAUM_UNVOLLSTAENDIG",
+          schwere: "hinweis",
+          pfad: `zuschlaege.${k}`,
+          text: `Zuschlag „${k}“: Bitte Beginn und Ende des Zeitraums vollständig angeben.`,
+        });
+      }
+    }
   }
 
   const pr = istObjekt(regelwerk.pausenUndRuhezeit) ? regelwerk.pausenUndRuhezeit : {};
@@ -1016,6 +1437,13 @@ export function erkenneRegelwerkKonflikte(regelwerk, mandant = null) {
         }
       }
       bereiche.push({ stufe: s.stufe, von, bis });
+    } else if ((typeof von === "number") !== (typeof bis === "number")) {
+      konflikte.push({
+        code: "BEREITSCHAFT_BAND_UNVOLLSTAENDIG",
+        schwere: "hinweis",
+        pfad: `bereitschaftsdienstStufen.${s.stufe}`,
+        text: `Stufe ${s.stufe}: Bitte Unter- und Obergrenze des Einsatzanteils gemeinsam pflegen.`,
+      });
     }
     if (typeof fak === "number") {
       if (vorherFaktor !== null && fak < vorherFaktor) {
@@ -1212,19 +1640,22 @@ export function pruefePlanMitBranchenregelwerk(regelwerk, kontext = {}) {
   const regeln = erzeugeBaukastenRegeln(regelwerk);
   const idPraefix = vollText(regelwerk?.id) ? regelwerk.id.toUpperCase() : "BRANCHE";
 
+  const ruhezeitStunden = typeof k.ruhezeitStunden === "number" && Number.isFinite(k.ruhezeitStunden) ? k.ruhezeitStunden : undefined;
   const schichtStunden = typeof k.schichtStunden === "number" && Number.isFinite(k.schichtStunden) ? k.schichtStunden : undefined;
   const pausenMin = typeof k.pausenMinuten === "number" && Number.isFinite(k.pausenMinuten) ? k.pausenMinuten : undefined;
   const datum = typeof k.stichtag === "string" ? k.stichtag : undefined;
+  const minPause6h = regeln.find((r) => r.id === `${idPraefix}-ARBZG-PAUSE-6H`)?.parameter?.mindestens ?? ARBZG_HARTE_GRENZEN.pauseAb6hMinMinuten;
+  const minPause9h = regeln.find((r) => r.id === `${idPraefix}-ARBZG-PAUSE-9H`)?.parameter?.mindestens ?? ARBZG_HARTE_GRENZEN.pauseAb9hMinMinuten;
 
   const regelKontexte = {
-    [`${idPraefix}-ARBZG-RUHEZEIT`]: { wert: k.ruhezeitStunden, datum },
+    [`${idPraefix}-ARBZG-RUHEZEIT`]: { wert: ruhezeitStunden, datum },
     [`${idPraefix}-ARBZG-SCHICHTDAUER`]: { wert: schichtStunden, datum },
     [`${idPraefix}-ARBZG-PAUSE-6H`]: {
-      wert: schichtStunden !== undefined && schichtStunden > 6 ? pausenMin : (schichtStunden !== undefined ? ARBZG_HARTE_GRENZEN.pauseAb6hMinMinuten : undefined),
+      wert: schichtStunden !== undefined && schichtStunden > 6 ? pausenMin : (schichtStunden !== undefined ? minPause6h : undefined),
       datum,
     },
     [`${idPraefix}-ARBZG-PAUSE-9H`]: {
-      wert: schichtStunden !== undefined && schichtStunden > 9 ? pausenMin : (schichtStunden !== undefined ? ARBZG_HARTE_GRENZEN.pauseAb9hMinMinuten : undefined),
+      wert: schichtStunden !== undefined && schichtStunden > 9 ? pausenMin : (schichtStunden !== undefined ? minPause9h : undefined),
       datum,
     },
     [`${idPraefix}-NACHTFOLGE`]: {
@@ -1294,6 +1725,9 @@ export function berechneRegelwerkPruefsumme(regelwerk) {
  * @returns {{ ok: true, json: string, pruefsumme: string, paket: object } | { ok: false, code: string, fehler: string[] }}
  */
 export function exportiereBranchenregelwerk(regelwerk, { exportiertAm = null } = {}) {
+  if (exportiertAm !== null && exportiertAm !== undefined && (typeof exportiertAm !== "string" || exportiertAm.length > 40 || !ISO_ZEIT_RE.test(exportiertAm))) {
+    return { ok: false, code: "ZEITSTEMPEL_UNGUELTIG", fehler: ["exportiertAm muss ein gültiger ISO-Zeitstempel oder null sein."] };
+  }
   const val = validiereBranchenregelwerk(regelwerk);
   if (!val.ok) {
     return { ok: false, code: val.arbzgVerstoesse.length ? "ARBZG_VERLETZUNG" : "SCHEMA_UNGUELTIG", fehler: val.fehler };
@@ -1323,10 +1757,11 @@ export function exportiereBranchenregelwerk(regelwerk, { exportiertAm = null } =
  * @param {{ maxBytes?: number }} [opt]
  */
 export function importiereBranchenregelwerk(eingabe, { maxBytes = MAX_IMPORT_BYTES } = {}) {
+  const limitBytes = typeof maxBytes === "number" && Number.isFinite(maxBytes) && maxBytes > 0 ? maxBytes : MAX_IMPORT_BYTES;
   let roh;
   if (typeof eingabe === "string") {
-    if (utf8Bytes(eingabe) > maxBytes) {
-      return { ok: false, code: "IMPORT_ZU_GROSS", fehler: [`Import überschreitet das Größenlimit von ${maxBytes} Bytes.`] };
+    if (utf8Bytes(eingabe) > limitBytes) {
+      return { ok: false, code: "IMPORT_ZU_GROSS", fehler: [`Import überschreitet das Größenlimit von ${limitBytes} Bytes.`] };
     }
     try {
       roh = JSON.parse(eingabe);
@@ -1340,8 +1775,8 @@ export function importiereBranchenregelwerk(eingabe, { maxBytes = MAX_IMPORT_BYT
     } catch {
       return { ok: false, code: "UNGUELTIGES_JSON", fehler: ["Das Importobjekt ist nicht serialisierbar."] };
     }
-    if (utf8Bytes(serialisiert) > maxBytes) {
-      return { ok: false, code: "IMPORT_ZU_GROSS", fehler: [`Import überschreitet das Größenlimit von ${maxBytes} Bytes.`] };
+    if (utf8Bytes(serialisiert) > limitBytes) {
+      return { ok: false, code: "IMPORT_ZU_GROSS", fehler: [`Import überschreitet das Größenlimit von ${limitBytes} Bytes.`] };
     }
     roh = eingabe;
   } else {
@@ -1388,6 +1823,7 @@ export function importiereBranchenregelwerk(eingabe, { maxBytes = MAX_IMPORT_BYT
   /* Fail-closed: Ein Import darf niemals selbst einen freigegebenen Prüfstatus einschleusen. */
   const bereinigt = tiefKlonen(roh.regelwerk);
   bereinigt.pruefstatus = "vorlaeufig";
+  bereinigt.grundgeruest = true;
   const pruefsumme = berechneRegelwerkPruefsumme(bereinigt);
   return {
     ok: true,
@@ -1405,6 +1841,7 @@ export function regelwerkZusammenfassung(regelwerk) {
     familie: regelwerk?.familie || null,
     name: regelwerk?.name || null,
     pruefstatus: regelwerk?.pruefstatus || "vorlaeufig",
+    grundgeruest: istRegelwerkGrundgeruest(regelwerk),
     bundesland: regelwerk?.geltung?.bundesland || null,
     regionalverband: regelwerk?.geltung?.regionalverband || null,
     offenePflegefelderAnzahl: offene.anzahl,

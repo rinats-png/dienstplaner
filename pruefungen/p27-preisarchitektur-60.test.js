@@ -131,8 +131,8 @@ const tageNach = (startTag, anzahl) => {
 };
 
 describe("P27-3 Grundinvarianten & unveränderliche Altversionen", () => {
-  it("AKTUELLE_PREISVERSION ist 2026-12-21; Altversionen byte-exakt", () => {
-    expect(AKTUELLE_PREISVERSION).toBe("2026-12-21");
+  it("AKTUELLE_PREISVERSION ist 2026-12-24 (BE-02); Altversionen byte-exakt", () => {
+    expect(AKTUELLE_PREISVERSION).toBe("2026-12-24");
     expect(PREISVERSION_2027).toBe("2026-12-21");
     expect(Object.isFrozen(PREISVERSIONEN[PREISVERSION_2027])).toBe(true);
     expect(sha256(PREISVERSIONEN[ALTE_PREISVERSION])).toBe("5cfe8706e98aec680abfcdb5614077aba6acbb50daac1b9356389771a9ded60e");
@@ -1090,10 +1090,10 @@ describe("P27-1 Intelligence 2027, Migration § 32 & Preisverwaltung-Integrität
     const tvRoh = readFileSync(join(WURZEL, "website", "tarife-vorschau.json"), "utf8");
     const pj = JSON.parse(pjRoh);
     const tv = JSON.parse(tvRoh);
-    expect(pj.version).toBe("2026-12-21");
+    expect(pj.version).toBe("2026-12-24");
     expect(pj.tarife.liste.map((t) => t.grund)).toEqual([89, 249, 599, 999]);
     expect(pj.individual).toMatchObject({ grund: 1299, abPreis: true, aufAnfrage: true });
-    expect(tv.preisversion).toBe("2026-12-21");
+    expect(tv.preisversion).toBe("2026-12-24");
     expect(tv.buchungAktiv).toBe(false);
     expect(tv.tarife.map((t) => t.grund)).toEqual([89, 249, 599, 999]);
     expect(pjRoh).not.toMatch(/apiBudget|apiBudgetErhoehung|"gilt"|hoechstKunden|staffeln|individualStaffeln|bisMitarbeiter|kostenloseTage/i);

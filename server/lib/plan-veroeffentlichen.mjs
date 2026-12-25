@@ -113,7 +113,7 @@ function berechnen(m, r, { sitzung, heute }, an) {
        dieser Person, und der Monat hat seitdem keinen Entwurf (die Veröffentlichung hat ihn geleert); die Anfrage trug einen. */
     const folge = v && Array.isArray(v.verlauf) ? v.verlauf.find((z) => istObjekt(z) && z.version === r.basisVersion + 1) : null;
     const ohneEntwurf = !(istObjekt(m.entwuerfe) && istObjekt(m.entwuerfe[ym]));
-    if (r.basisVersion + 1 === version && folge && folge.art === "veroeffentlichung" && folge.von === sitzung.person
+    if (r.basisVersion + 1 === version && folge && folge.art === "veroeffentlichung" && folge.von === personId
       && ohneEntwurf && typeof r.entwurf === "string")
       return { absage: nein("bereits-veroeffentlicht", { version }) };
     return { absage: nein("veroeffentlichung-geaendert") };
@@ -146,7 +146,7 @@ function berechnen(m, r, { sitzung, heute }, an) {
   /* P18-5 c: tatsächliche Mitwirkung — wirksame Zellen mit Herkunft aus einem übernommenen Vorschlag. */
   const mitwirkend = Object.entries(kuenftig).filter(([, z]) => istObjekt(z) && MITWIRKUNG_HERKUNFT.includes(z.herkunft));
   const mitwirkung = { zahl: mitwirkend.length, personen: new Set(mitwirkend.map(([k]) => k.slice(0, k.lastIndexOf("|")))) };
-  return { ym, version, v, nachher, abweichungen: ueberlagert.abweichungen, einsatzbereiche: ueberlagert.einsatzbereiche, diff, konflikte, stammdatenGeaendert, mitwirkung };
+  return { ym, version, v, personId, nachher, abweichungen: ueberlagert.abweichungen, einsatzbereiche: ueberlagert.einsatzbereiche, diff, konflikte, stammdatenGeaendert, mitwirkung };
 }
 
 /**
@@ -175,10 +175,10 @@ function veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand, heute }) {
   const erste = !frueher.some((x) => istObjekt(x) && (x.art === "veroeffentlichung" || x.art === "sofortaenderung"));
   const diffM = erste && b.version > 0 ? (b.diff.length ? planDifferenz({}, b.nachher, { nachTag: heute }) : []) : b.diff;
   const mitteilungen = veroeffentlichungsMitteilungen(m, { ym, version: neu, diff: diffM, nachher: b.nachher, heute, am,
-    von: sitzung.person, erste, mitwirkung: b.mitwirkung.personen });
+    von: b.personId, erste, mitwirkung: b.mitwirkung.personen });
   const betroffene = mitteilungen.length;
   const alt = b.v && Array.isArray(b.v.verlauf) ? b.v.verlauf : [];
-  const verlauf = verlaufBegrenzen([...alt, { version: neu, art: "veroeffentlichung", am, von: sitzung.person, inhalt, geaendert: b.diff.length, empfaenger: betroffene,
+  const verlauf = verlaufBegrenzen([...alt, { version: neu, art: "veroeffentlichung", am, von: b.personId, inhalt, geaendert: b.diff.length, empfaenger: betroffene,
     mitwirkung: b.mitwirkung.zahl }]);
   const zellen = istObjekt(m.entwurfAbweichungen) ? m.entwurfAbweichungen : {};
   const entwuerfe = { ...(istObjekt(m.entwuerfe) ? m.entwuerfe : {}) };
@@ -191,7 +191,7 @@ function veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand, heute }) {
     entwurfAbweichungen: Object.fromEntries(Object.entries(zellen).filter(([k]) => !tagDes(k).startsWith(`${ym}-`))),
     entwuerfe,
     veroeffentlichung: { ...(istObjekt(m.veroeffentlichung) ? m.veroeffentlichung : {}),
-      [ym]: { version: neu, inhalt, am, von: sitzung.person, rolle: sitzung.rolle, art: "veroeffentlichung",
+      [ym]: { version: neu, inhalt, am, von: b.personId, rolle: sitzung.rolle, art: "veroeffentlichung",
         ...(Number.isInteger(basisStand) && basisStand >= 0 ? { basisStand } : {}), dienstzeiten: dienstzeitenFuerVersion(m, b.v), verlauf } },
     freigaben: { ...(istObjekt(m.freigaben) ? m.freigaben : {}), [ym]: { stand: neu, zeit: am, durch: null } },
   };
@@ -285,7 +285,7 @@ export async function veroeffentlichenAktion({ store, sitzung, rumpf, jetzt }, a
     const schluessel = abbildSchluessel(raum, String(m.id), b.ym, v.inhalt);
     let neuAngelegt = false;
     try {
-      const da = await store.getMetadata(schluessel).catch(() => null);
+      const da = await store.getMetadata(schluessel);
       if (!da) {
         await store.setJSON(schluessel, { mandantId: String(m.id), ym: b.ym, version: v.version, inhalt: v.inhalt, plan: b.nachher });
         neuAngelegt = true;

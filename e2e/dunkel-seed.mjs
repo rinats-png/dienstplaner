@@ -141,9 +141,9 @@ export function dunkelBestand(baueLeerenBetrieb, f) {
     betreiberFreigabe: { status: "ausstehend", seit } });
   b.personen = [
     person("lB", "Probeperson", "Ulmenleitung", "leitung", eb),
-    person(LF_WARTET.person, "Probeperson", "Wartend", "planer", eb, { lohnfreigabe: recht(LF_WARTET) }),
-    person(LF_VERFALLEN.person, "Probeperson", "Verfallen", "planer", eb, { lohnfreigabe: recht(LF_VERFALLEN) }),
-    person(LF_FREIGABE.person, "Probeperson", "Freigabe", "planer", eb, { lohnfreigabe: recht(LF_FREIGABE) }),
+    person(LF_WARTET.person, "Probeperson", "Wartend", "planer", eb, { angelegtAm: ALT, lohnfreigabe: recht(LF_WARTET) }),
+    person(LF_VERFALLEN.person, "Probeperson", "Verfallen", "planer", eb, { angelegtAm: ALT, lohnfreigabe: recht(LF_VERFALLEN) }),
+    person(LF_FREIGABE.person, "Probeperson", "Freigabe", "planer", eb, { angelegtAm: ALT, lohnfreigabe: recht(LF_FREIGABE) }),
   ];
   g.mandanten = [a, b];
   g.version = 9;

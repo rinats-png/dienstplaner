@@ -127,7 +127,7 @@ const zust = (paket, preis) => ({
 
 describe("W72 Preisversion 2026-12-19: Bestandsschutz historischer Versionen", () => {
   it("2026-12-19 ist AKTUELLE_PREISVERSION; 2026-11-24, 2026-12-03 & 2026-12-11 bleiben bytegenau unverändert", () => {
-    expect(AKTUELLE_PREISVERSION).toBe("2026-12-21");
+    expect(AKTUELLE_PREISVERSION).toBe("2026-12-24");
     expect(PREISVERSION_1219).toBe("2026-12-19");
     expect(PREISVERSION_1211).toBe("2026-12-11");
     expect(sha256(PREISVERSIONEN[ALTE_PREISVERSION])).toBe("5cfe8706e98aec680abfcdb5614077aba6acbb50daac1b9356389771a9ded60e");
@@ -349,7 +349,7 @@ describe("W72 Vollständige Parität über alle Schichten", () => {
     expect(passenderTarif(PREISVERSION_1219, { planer: 1, standortPersonen: [101, 99] }).tarif).toBe("enterprise");
 
     const btHtml = renderToStaticMarkup(h(BetreiberTarife, { db: dbLeer() }));
-    expect(btHtml).toContain("2026-12-21");
+    expect(btHtml).toContain("2026-12-24");
     expect(btHtml).toContain("2026-12-19");
     expect(btHtml).toContain("89,00");
     expect(btHtml).toContain("249,00");
@@ -359,7 +359,7 @@ describe("W72 Vollständige Parität über alle Schichten", () => {
     expect(btHtml).not.toContain("TODO_BETREIBERAUFTRAG_2026_12_19");
 
     const mrHtml = renderToStaticMarkup(h(Mandantenrechner, { db: dbLeer() }));
-    expect(mrHtml).toContain("2026-12-21");
+    expect(mrHtml).toContain("2026-12-24");
     expect(mrHtml).toContain("2026-12-19");
     expect(mrHtml).toContain("249,00");
     expect(mrHtml).toContain("599,00");

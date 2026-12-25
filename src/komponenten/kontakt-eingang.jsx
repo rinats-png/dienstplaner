@@ -11,7 +11,14 @@ import { Btn, Card, CardHead, Lab } from "../ui/bausteine.jsx";
    Antwort an die Person ist Sache des Betreibers.
    ========================================================================== */
 
-const ANLIEGEN = Object.freeze({ kontakt: "Kontaktanfrage", vorfuehrung: "Produktvorführung" });
+const ANLIEGEN = Object.freeze({
+  kontakt: "Kontaktanfrage",
+  vorfuehrung: "Produktvorführung",
+  testzugang: "Testzugang anfordern",
+  angebot: "Angebot anfordern",
+  av: "AV-Unterlagen anfordern",
+  support: "Support",
+});
 const zeit = (iso) => { const t = Date.parse(iso); return Number.isFinite(t)
   ? new Date(t).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin" }) : ""; };
 

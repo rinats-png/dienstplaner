@@ -8,8 +8,8 @@
    ungültigen, widersprüchlichen oder abweichenden Fakten und Zahlen.
    ========================================================================== */
 import { gegenrechnungErzeugen, KENNZAHLEN } from "../../engine/rechenkern.mjs";
-import { leitstandFaktenquelle } from "./leitstand-fakten.mjs";
-import { personalansatzFaktenquelle, personalansatzGegenrechnung, ausgabeZahlenInMenge } from "./personalansatz-fakten.mjs";
+import { leitstandKennzahlenGeprueft } from "./leitstand-fakten.mjs";
+import { personalansatzKennzahlenGeprueft, personalansatzGegenrechnung, ausgabeZahlenInMenge } from "./personalansatz-fakten.mjs";
 
 const LEITSTAND_FUNKTIONEN = new Set(["F4", "F11", "F12"]);
 const PERSONALANSATZ_FUNKTIONEN = new Set(["F10", "F14"]);
@@ -137,14 +137,16 @@ export function rechenkernGegenrechnungErzeugen(o) {
       }
 
       if (LEITSTAND_FUNKTIONEN.has(funktion) && (domainFakten.length > 0 || planFakten.length === 0)) {
-        const soll = kennzahlMap(leitstandFaktenquelle(() => tag)({ funktion, sicht, zeitraum }));
+        const sollRoh = leitstandKennzahlenGeprueft(funktion, sicht, tag, zeitraum.von.slice(0, 7));
+        const soll = sollRoh ? kennzahlMap(sollRoh) : null;
         const ist = kennzahlMap(domainFakten);
         if (!soll || !ist || !mapsGleich(soll, ist)) return { ok: false };
       } else if (PERSONALANSATZ_FUNKTIONEN.has(funktion) && (domainFakten.length > 0 || planFakten.length === 0)) {
         const paRoh = wertVon(o.personalansatz, a);
-        if (istThenable(paRoh)) return { ok: false };
+        if (istThenable(paRoh) || (paRoh !== undefined && !istObj(paRoh))) return { ok: false };
         const paOpt = paRoh || {};
-        const soll = kennzahlMap(personalansatzFaktenquelle(() => tag, paOpt)({ funktion, sicht, zeitraum }));
+        const sollRoh = personalansatzKennzahlenGeprueft(funktion, sicht, zeitraum, tag, paOpt);
+        const soll = sollRoh ? kennzahlMap(sollRoh) : null;
         const ist = kennzahlMap(domainFakten);
         if (!soll || !ist || !mapsGleich(soll, ist)) return { ok: false };
       } else if (domainFakten.length > 0) {

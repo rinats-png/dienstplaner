@@ -494,15 +494,24 @@ const FREIGABE_BETRIEB = /^[A-Za-z0-9_.:-]{1,80}$/;
 /** Die gültigen Freigaben je Betrieb ("raum/betrieb" → Stichtag) und die Zahl der verworfenen Einträge. */
 export const schichtmodellWirkungBetriebe = () => {
   /** @type {Map<string, string>} */ const eintraege = new Map();
+  /** @type {Set<string>} */ const fehlerhaft = new Set();
   /** @type {Set<string>} */ const widerspruch = new Set();
   let ungueltig = 0;
   for (const roh of String(process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE ?? "").split(/[\s,]+/).filter(Boolean)) {
     const m = /^([^/=]+)\/([^/=]+)=(.*)$/.exec(roh);
+    const k = m && FREIGABE_RAUM.test(m[1]) && FREIGABE_BETRIEB.test(m[2]) ? `${m[1]}/${m[2]}` : null;
     const tag = m ? m[3] : "";
     const gueltigerTag = /^\d{4}-(0[1-9]|1[0-2])-01$/.test(tag) && tag >= SCHICHTMODELL_WIRKUNG_FRUEHESTENS;
-    if (!m || !FREIGABE_RAUM.test(m[1]) || !FREIGABE_BETRIEB.test(m[2]) || !gueltigerTag) { ungueltig++; continue; }
-    const k = `${m[1]}/${m[2]}`;
+    if (!k || !gueltigerTag) {
+      ungueltig++;
+      if (k) {
+        fehlerhaft.add(k);
+        if (eintraege.has(k)) { eintraege.delete(k); widerspruch.add(k); ungueltig++; }
+      }
+      continue;
+    }
     if (widerspruch.has(k)) { ungueltig++; continue; }
+    if (fehlerhaft.has(k)) { widerspruch.add(k); ungueltig++; continue; }
     if (eintraege.has(k) && eintraege.get(k) !== tag) { eintraege.delete(k); widerspruch.add(k); ungueltig += 2; continue; }
     eintraege.set(k, tag);
   }
@@ -540,15 +549,25 @@ const kalenderTagGueltig = (/** @type {string} */ v) => {
     Kalendertag), `zuFrueh` (vor KALENDER_UMSTELLUNG_FRUEHESTENS) und die widersprüchlich doppelt genannten Betriebe. */
 export const kalenderUmstellungBetriebe = () => {
   /** @type {Map<string, string>} */ const eintraege = new Map();
+  /** @type {Set<string>} */ const fehlerhaft = new Set();
   /** @type {Set<string>} */ const widerspruch = new Set();
   let ungueltig = 0, form = 0, zuFrueh = 0;
   for (const roh of String(process.env.CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE ?? "").split(/[\s,]+/).filter(Boolean)) {
     const m = /^([^/=]+)\/([^/=]+)=(.*)$/.exec(roh);
+    const k = m && FREIGABE_RAUM.test(m[1]) && FREIGABE_BETRIEB.test(m[2]) ? `${m[1]}/${m[2]}` : null;
     const tag = m ? m[3] : "";
-    if (!m || !FREIGABE_RAUM.test(m[1]) || !FREIGABE_BETRIEB.test(m[2]) || !kalenderTagGueltig(tag)) { ungueltig++; form++; continue; }
-    if (tag < KALENDER_UMSTELLUNG_FRUEHESTENS) { ungueltig++; zuFrueh++; continue; }
-    const k = `${m[1]}/${m[2]}`;
+    const formFehler = !k || !kalenderTagGueltig(tag);
+    if (formFehler || tag < KALENDER_UMSTELLUNG_FRUEHESTENS) {
+      ungueltig++;
+      if (formFehler) form++; else zuFrueh++;
+      if (k) {
+        fehlerhaft.add(k);
+        if (eintraege.has(k)) { eintraege.delete(k); widerspruch.add(k); ungueltig++; }
+      }
+      continue;
+    }
     if (widerspruch.has(k)) { ungueltig++; continue; }
+    if (fehlerhaft.has(k)) { widerspruch.add(k); ungueltig++; continue; }
     if (eintraege.has(k) && eintraege.get(k) !== tag) { eintraege.delete(k); widerspruch.add(k); ungueltig += 2; continue; }
     eintraege.set(k, tag);
   }

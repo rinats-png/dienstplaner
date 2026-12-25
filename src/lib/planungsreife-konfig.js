@@ -9,7 +9,7 @@
    Rein (keine Uhr, kein Netz, keine Ablage, keine Namen).
    ========================================================================== */
 
-import { RUHEZEIT_GESETZ, RUHEZEIT_EINSTELLUNG_MAX } from "../regelwerk.js";
+import { RUHEZEIT_GESETZ, RUHEZEIT_EINSTELLUNG_MAX, FOLGE_EINSTELLUNG_MAX } from "../regelwerk.js";
 
 const PRIO_RANG = Object.freeze({ kritisch: 0, hoch: 1, hinweis: 2 });
 
@@ -28,7 +28,7 @@ export const PLANUNGS_FELD_INFO = Object.freeze({
     feld: "maxFolge",
     feldLabel: "Höchstzahl Dienste in Folge",
     kurzLabel: "Dienste in Folge",
-    bereichText: "ganze Zahl ab 1",
+    bereichText: `ganze Zahl 1 bis ${FOLGE_EINSTELLUNG_MAX}`,
     view: "betrieb",
     anker: "regel-maxFolge",
     recht: "org.edit",
@@ -37,7 +37,7 @@ export const PLANUNGS_FELD_INFO = Object.freeze({
     feld: "maxNachtFolge",
     feldLabel: "Höchstzahl Nachtdienste in Folge",
     kurzLabel: "Nachtdienste in Folge",
-    bereichText: "ganze Zahl ab 1",
+    bereichText: `ganze Zahl 1 bis ${FOLGE_EINSTELLUNG_MAX}`,
     view: "betrieb",
     anker: "regel-maxNachtFolge",
     recht: "org.edit",
@@ -135,17 +135,17 @@ export function pruefePlanungsKonfig(m) {
       `Die Einstellung „${mfInfo.feldLabel}“ ist nicht hinterlegt. Es wird kein Standardwert still vorausgesetzt.`,
       `Bitte ausdrücklich festlegen (${mfInfo.bereichText}).`,
     ));
-  } else if (typeof mf !== "number" || !Number.isInteger(mf) || mf < 1) {
+  } else if (typeof mf !== "number" || !Number.isInteger(mf) || mf < 1 || mf > FOLGE_EINSTELLUNG_MAX) {
     aus.push(konfigBefund(
       mfInfo,
       "ungueltig",
       `${mfInfo.kurzLabel} ungültig`,
       `Der gespeicherte Wert für „${mfInfo.feldLabel}“ (${wertKurzText(mf)}) ist ungültig.`,
-      `Bitte eine ganze Zahl ab 1 eintragen.`,
+      `Bitte eine ganze Zahl von 1 bis ${FOLGE_EINSTELLUNG_MAX} eintragen.`,
     ));
   }
 
-  /* 3. Höchstzahl Nachtdienste in Folge (ganze Zahl >= 1; 0 macht Nachtdienste nicht bewertbar) */
+  /* 3. Höchstzahl Nachtdienste in Folge (ganze Zahl 1..366; 0 macht Nachtdienste nicht bewertbar) */
   const mnf = einst.maxNachtFolge;
   const mnfInfo = PLANUNGS_FELD_INFO.maxNachtFolge;
   if (istLeer(mnf)) {
@@ -162,15 +162,23 @@ export function pruefePlanungsKonfig(m) {
       "nicht_bewertbar",
       `${mnfInfo.kurzLabel} ist 0 (nicht bewertbar)`,
       `Der gespeicherte Wert für „${mnfInfo.feldLabel}“ ist 0. So kann die Planung Nachtdienste nicht bewerten.`,
-      `Bitte eine ganze Zahl ab 1 eintragen.`,
+      `Bitte eine ganze Zahl von 1 bis ${FOLGE_EINSTELLUNG_MAX} eintragen.`,
     ));
-  } else if (typeof mnf !== "number" || !Number.isInteger(mnf) || mnf < 1) {
+  } else if (typeof mnf !== "number" || !Number.isInteger(mnf) || mnf < 1 || mnf > FOLGE_EINSTELLUNG_MAX) {
     aus.push(konfigBefund(
       mnfInfo,
       "ungueltig",
       `${mnfInfo.kurzLabel} ungültig`,
       `Der gespeicherte Wert für „${mnfInfo.feldLabel}“ (${wertKurzText(mnf)}) ist ungültig.`,
-      `Bitte eine ganze Zahl ab 1 eintragen.`,
+      `Bitte eine ganze Zahl von 1 bis ${FOLGE_EINSTELLUNG_MAX} eintragen.`,
+    ));
+  } else if (typeof mf === "number" && Number.isInteger(mf) && mf >= 1 && mf <= FOLGE_EINSTELLUNG_MAX && mnf > mf) {
+    aus.push(konfigBefund(
+      mnfInfo,
+      "ungueltig",
+      `${mnfInfo.kurzLabel} größer als ${mfInfo.kurzLabel}`,
+      `Die Einstellung „${mnfInfo.feldLabel}“ (${mnf}) darf nicht größer sein als „${mfInfo.feldLabel}“ (${mf}).`,
+      `Bitte auf höchstens ${mf} korrigieren.`,
     ));
   }
 
@@ -193,8 +201,8 @@ export function regelFeldBestandHinweis(feld, wert) {
   if (feld === "maxNachtFolge" && wert === 0) {
     return `Gespeichert: 0. Mit 0 kann die automatische Planung Nachtdienste nicht bewerten — erforderlich ist eine ganze Zahl ab 1.`;
   }
-  if (typeof wert !== "number" || !Number.isInteger(wert) || wert < 1) {
-    return `Gespeichert: ${wertKurzText(wert)} (ungültig). Für „${info.feldLabel}“ ist eine ganze Zahl ab 1 erforderlich.`;
+  if (typeof wert !== "number" || !Number.isInteger(wert) || wert < 1 || wert > FOLGE_EINSTELLUNG_MAX) {
+    return `Gespeichert: ${wertKurzText(wert)} (ungültig). Für „${info.feldLabel}“ ist eine ganze Zahl von 1 bis ${FOLGE_EINSTELLUNG_MAX} erforderlich.`;
   }
   return null;
 }
@@ -222,8 +230,41 @@ export function zielFuerReifeLuecke(luecke) {
 
   if (ansicht === "dienstarten" || ansicht === "dienste") {
     if (bereich === "zeiten") return { view: "dienste", anker: null, feld: "zeiten", feldLabel: "Schichtzeiten (Beginn / Ende)", label: "Jetzt festlegen", recht: "org.edit" };
+    if (bereich === "pause") return { view: "dienste", anker: null, feld: "pause", feldLabel: "Pausenzeit je Dienstart", label: "Jetzt festlegen", recht: "org.edit" };
+    if (bereich === "fachkraftQuote") return { view: "dienste", anker: null, feld: "fachkraftQuote", feldLabel: "Fachkraftquote", label: "Jetzt festlegen", recht: "org.edit" };
+    if (bereich === "mindestQual") return { view: "dienste", anker: null, feld: "mindestQual", feldLabel: "Qualifikationsbedarf je Dienst", label: "Jetzt festlegen", recht: "org.edit" };
     if (bereich === "mindest") return { view: "dienste", anker: null, feld: "mindest", feldLabel: "Besetzungsbedarf je Dienst", label: "Jetzt festlegen", recht: "org.edit" };
     return { view: "dienste", anker: null, feld: "dienstarten", feldLabel: "Dienstarten", label: "Jetzt festlegen", recht: "org.edit" };
+  }
+  if (ansicht === "einstellungen") {
+    if (Object.hasOwn(PLANUNGS_FELD_INFO, bereich)) {
+      const i = PLANUNGS_FELD_INFO[bereich];
+      return { view: i.view, anker: i.anker, feld: i.feld, feldLabel: i.feldLabel, label: "Jetzt festlegen", recht: i.recht };
+    }
+    const einstLabels = {
+      maxUrlaubJeEinheit: "Max. Urlaube je Einheit",
+      nachtFenster: "Nachtfenster (Beginn / Ende)",
+      nachtschichtAbStunden: "Schwelle Nachtschicht (Stunden)",
+      ausgleichGrenze: "Warnschwelle Stundenkonto",
+      kontoGrenzeHart: "Harte Grenze Stundenkonto",
+      wochenstunden: "Betriebliche Wochenstunden",
+      sollWochenstunden: "Soll-Wochenarbeitszeit",
+      maxTagesstunden: "Tageshöchstarbeitszeit",
+      ausgleichWochen: "Ausgleichszeitraum (Wochen)",
+      ausgleichFristMonate: "Ausgleichsfrist (Monate)",
+      urlaubsanspruch: "Betrieblicher Urlaubsanspruch",
+      maxVerschiebungMin: "Max. Verschiebung (Minuten)",
+      pausen: "Pausenregelung (§ 4 ArbZG)",
+      einstellungen: "Betriebseinstellungen",
+    };
+    return {
+      view: "betrieb",
+      anker: "betrieb-regelwerk",
+      feld: bereich || "einstellungen",
+      feldLabel: (bereich && Object.hasOwn(einstLabels, bereich) ? einstLabels[bereich] : "Betriebseinstellungen"),
+      label: "Jetzt festlegen",
+      recht: "org.edit",
+    };
   }
   if (ansicht === "qualifikationen") {
     return { view: "betrieb", anker: "betrieb-qualifikationen", feld: "qualifikationen", feldLabel: "Qualifikationen", label: "Jetzt festlegen", recht: "org.edit" };
@@ -234,6 +275,7 @@ export function zielFuerReifeLuecke(luecke) {
     if (bereich === "qualifikationen") return { view: "personal", anker: null, feld: "qualifikationen", feldLabel: "Qualifikationen im Team", label: "Personal öffnen", recht: "staff.view" };
     if (bereich === "eintritt") return { view: "personal", anker: null, feld: "eintritt", feldLabel: "Eintrittsdatum", label: "Jetzt festlegen", recht: "staff.view" };
     if (bereich === "zugehoerigkeit") return { view: "personal", anker: null, feld: "zugehoerigkeit", feldLabel: "Zugehörigkeit ab Eintritt", label: "Jetzt festlegen", recht: "staff.view" };
+    if (bereich === "einschraenkungen") return { view: "personal", anker: null, feld: "einschraenkungen", feldLabel: "Einsatzgrenzen / Einschränkungen", label: "Personal öffnen", recht: "staff.view" };
     return { view: "personal", anker: null, feld: "personal", feldLabel: "Personal", label: "Personal öffnen", recht: "staff.view" };
   }
   if (ansicht === "schichtsystem") {

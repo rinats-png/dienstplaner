@@ -390,7 +390,7 @@ describe("B-02 / D-16 (1): Pilot 60 Tage komplett vs. Neukunde 30 Tage Grundtari
       mitarbeiter: 35,
       standorte: 1,
       planer: 2,
-      kiStufe: "assist",
+      kiStufe: "intelligence",
       zahlweise: "jahr",
       istPilot: false,
     });

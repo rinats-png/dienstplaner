@@ -9,7 +9,7 @@
 import { randomBytes } from "node:crypto";
 import { personalnummerNorm, fruehereNummern } from "./personalnummer.mjs";
 import { personVon, personAktiv, imBuch, rechtPruefwert, FELD, VERLAUF, TAG_MS, EINZELRECHT_ROLLEN, EINZELRECHT_VERLAUF_MAX,
-  MINDESTALTER_TAGE, personAngelegtMs, buchGeneration, BETREIBER_FELD, betreiberFreigabeNoetig, einzelrechtStand, WARTEN_TAGE } from "./lohnfreigabe-person.mjs";
+  MINDESTALTER_TAGE, personAngelegtMs, buchGeneration, BETREIBER_FELD, betreiberFreigabeNoetig, einzelrechtStand, WARTEN_TAGE, tagGueltig } from "./lohnfreigabe-person.mjs";
 import { EIGENKONTAKT_MELDUNG, KONTAKT_FORM, bezugFehler, BEZUG_MIN, BEZUG_MAX } from "./lohnfreigabe-eigenkontakt.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -94,15 +94,21 @@ export function eigenIdentitaeten(m, handelnd) {
 
 /**
  * POST /api/lohnfreigabe-recht { personId, erteilen }: das Einzelrecht erteilen (true) oder entziehen (false). Rein.
- * @param {any} m @param {any} r Rumpf @param {{ personId: any }} wer handelnde Leitung @param {Date} jetzt @param {string} heute
+ * @param {any} m @param {any} r Rumpf @param {{ personId: any, demo?: boolean, platzhalter?: boolean }} wer handelnde Leitung @param {Date} jetzt @param {string} heute
  * @returns {{ status: number, code?: string, grund: string } | { mandant: any, ereignis: any, widerruf: string|null }}
  */
 export function einzelrechtAendern(m, r, wer, jetzt, heute) {
   const x = istObjekt(r) ? r : {};
   if (!Object.keys(x).every((k) => k === "personId" || k === "erteilen") || typeof x.personId !== "string" || !x.personId || typeof x.erteilen !== "boolean")
     return { status: 400, grund: "Angaben: personId (Kennung) und erteilen (true oder false)." };
-  const ich = wer && wer.personId !== null && wer.personId !== undefined ? String(wer.personId) : null;
-  if (ich === null) return { status: 403, grund: "Das Recht vergibt eine erkennbare Person der Leitung." };
+  if (!(jetzt instanceof Date) || !Number.isFinite(jetzt.getTime()) || !tagGueltig(heute))
+    return { status: 400, grund: "Ungültiger Zeitpunkt." };
+  if (!istObjekt(m)) return { status: 404, code: "EINZELRECHT_UNBEKANNT", grund: "Dieser Betrieb ist nicht vorhanden." };
+  if (m.demo === true) return { status: 403, code: "EINZELRECHT_DEMO", grund: "Im Demobetrieb wird kein Einzelrecht zur Lohnfreigabe vergeben." };
+  const ichRoh = wer && wer.personId !== null && wer.personId !== undefined ? String(wer.personId).trim() : "";
+  if (!wer || wer.demo === true || wer.platzhalter === true || !ichRoh)
+    return { status: 403, grund: "Das Recht vergibt eine erkennbare Person der Leitung (nicht Demo oder Platzhalter)." };
+  const ich = String(wer.personId);
   const ziel = personVon(m, x.personId);
   if (!ziel) return { status: 404, code: "EINZELRECHT_UNBEKANNT", grund: "Diese Person gibt es im Betrieb nicht." };
   const verlauf = Array.isArray(m[VERLAUF]) ? m[VERLAUF] : [];
@@ -208,6 +214,10 @@ export function betreiberFreigabeEntscheiden(m, r, jetzt, heute, { kontakte = nu
   const x = istObjekt(r) ? r : {};
   const rumpfFehler = betreiberFreigabeRumpf(x);
   if (rumpfFehler) return rumpfFehler;
+  if (!(jetzt instanceof Date) || !Number.isFinite(jetzt.getTime()) || !tagGueltig(heute))
+    return { status: 400, grund: "Ungültiger Zeitpunkt." };
+  if (!istObjekt(m)) return { status: 404, code: "EINZELRECHT_FREIGABE_UNBEKANNT", grund: "Zu dieser Kennung wartet kein Recht zur Lohnfreigabe." };
+  if (m.demo === true) return { status: 403, code: "EINZELRECHT_DEMO", grund: "Im Demobetrieb wird keine Betreiberfreigabe erteilt." };
   const ziel = (Array.isArray(m.personen) ? m.personen : []).find((p) => istObjekt(p) && istObjekt(p[FELD]) && p[FELD].kennung === x.kennung);
   if (!ziel) return { status: 404, code: "EINZELRECHT_FREIGABE_UNBEKANNT", grund: "Zu dieser Kennung wartet kein Recht zur Lohnfreigabe." };
   const bf = ziel[FELD][BETREIBER_FELD];
@@ -237,9 +247,14 @@ export function betreiberFreigabeEntscheiden(m, r, jetzt, heute, { kontakte = nu
     if (buchGeneration() === null)
       return { status: 503, grund: "Das Widerrufbuch ist nicht nutzbar. Nichts geändert." };
     /* Die Voraussetzungen der Vergabe gelten bei der Freigabe noch: aktive Person der Planung, Rolle wie bei der Vergabe,
-       nicht entzogen (Widerrufbuch). Zugang und Faktor (30 Tage) prüft daten.mjs zusätzlich. */
-    if (!personAktiv(ziel, heute) || !EINZELRECHT_ROLLEN.includes(ziel.rolle) || ziel[FELD].rolle !== ziel.rolle || imBuch(m, ziel))
+       nicht dieselbe Identität wie die vergebende Leitung, Mindestalter und nicht entzogen (Widerrufbuch). Zugang und Faktor (30 Tage) prüft daten.mjs zusätzlich. */
+    if (!personAktiv(ziel, heute) || !EINZELRECHT_ROLLEN.includes(ziel.rolle) || ziel[FELD].rolle !== ziel.rolle
+      || selbeIdentitaet(m, ziel[FELD].von, ziel.id) || imBuch(m, ziel))
       return { status: 409, code: "EINZELRECHT_ZIEL", grund: "Die Person erfüllt die Voraussetzungen für das Recht zur Lohnfreigabe nicht mehr." };
+    const seit = personAngelegtMs(m, ziel.id);
+    if (seit === null || seit > jetzt.getTime() - MINDESTALTER_TAGE * TAG_MS)
+      return { status: 409, code: "EINZELRECHT_ZU_FRUEH",
+        grund: `Das Recht zur Lohnfreigabe bekommt eine Person frühestens ${MINDESTALTER_TAGE} Tage nach ihrer Anlage.` };
     nachweis = { art: n.art, bezug, kontakt: n.kontakt, ausweis };
   }
   const freigeben = x.entscheidung === "freigeben";

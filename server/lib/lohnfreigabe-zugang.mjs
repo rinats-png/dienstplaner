@@ -102,17 +102,19 @@ export async function zugangPruefen(store, z, wo) {
     if (z.art === "code") {
       const k = await kontoLesenStreng(store, z.roh);
       if (k && k.bestand === wo.raum && String(k.person) === String(wo.person) && k.gesperrt !== true
+        && k.demo !== true && k.rolle !== "betreiber" && !(k.selbstAngelegt === true && k.rolle !== "leitung")
         && await codeGehoertZumBetrieb(store, k, wo))
         /* Von Hand gebunden (/einrichten/bindung, gebundenDurch): an diesen Betrieb erst seit dann. Die stille Ergänzung
            der Kennung beim Anmelden (Ein-Betrieb-Raum, ohne gebundenDurch) ändert das Alter nicht. */
         gebundenMs = Object.hasOwn(k, "gebundenDurch") ? spaetereZeit(k.angelegt, k.gebunden) : zeit(k.angelegt);
     } else {
       const a = await accountLesenPerId(store, z.roh);
-      const mg = a && a.status === "aktiv" ? await mitgliedschaftLesen(store, z.roh, wo.raum) : null;
-      if (mg && mg.status === "aktiv" && String(mg.person) === String(wo.person)
+      const mg = a && a.status === "aktiv" && a.demo !== true ? await mitgliedschaftLesen(store, z.roh, wo.raum) : null;
+      if (mg && mg.status === "aktiv" && mg.demo !== true && mg.rolle !== "betreiber" && String(mg.person) === String(wo.person)
         && (wo.mandantId === undefined || wo.mandantId === null || String(mg.mandantId) === String(wo.mandantId))
         && await mitgliedschaftGiltNoch(store, mg, wo.raum))
-        gebundenMs = zeit(mg.aktiviertAm) ?? zeit(mg.eingeladenAm);
+        gebundenMs = mg.aktiviertAm !== undefined && mg.aktiviertAm !== null && mg.aktiviertAm !== ""
+          ? zeit(mg.aktiviertAm) : zeit(mg.eingeladenAm);
     }
     const st = await zweifaktorStand(store, faktorIdVon(z));
     const faktorMs = st.aktiv === true && st.ruecksprungSperre !== true && Number.isFinite(st.aktiviertMs) ? st.aktiviertMs : null;
@@ -136,7 +138,8 @@ export async function personHatAltenZugang(store, wo, jetztMs) {
     /* W78 F4 (Opus 3a): ein Platzhaltercode (Selbststart, nicht Leitung — zugangsinventur.mjs platzhalterZugang) ist nicht
        personengebunden und zählt nie als persönlicher Zugang. */
     for (const [schluessel, k] of Object.entries(await alleKontenStreng(store)))
-      if (k && k.bestand === wo.raum && String(k.person) === String(wo.person) && !(k.selbstAngelegt === true && k.rolle !== "leitung"))
+      if (k && k.bestand === wo.raum && String(k.person) === String(wo.person)
+        && k.demo !== true && k.rolle !== "betreiber" && !(k.selbstAngelegt === true && k.rolle !== "leitung"))
         zugaenge.push({ art: "code", roh: schluessel });
     for (const mg of await mitgliedschaftenDesRaums(store, wo.raum, { nurAktive: true }))
       if (String(mg.person) === String(wo.person)) zugaenge.push({ art: "konto", roh: mg.accountId });
@@ -174,8 +177,9 @@ export async function widerrufbuchLaden() {
       || !roh.eintraege.every((x) => typeof x === "string"))
       throw new Error("Widerrufbuch beschädigt");
     const altFassung = roh.fassung === undefined || roh.fassung === 1;
+    const fassungOk = roh.fassung === 2 || altFassung;
     const genGueltig = typeof roh.generation === "string" && /^g-[0-9a-f]{16}$/.test(roh.generation);
-    if (!genGueltig && !(altFassung && roh.generation === undefined))
+    if (!fassungOk || (!genGueltig && !(altFassung && roh.generation === undefined)))
       throw new Error("Widerrufbuch beschädigt");
     const geleseneEintraege = new Set(roh.eintraege);
     const geleseneGeneration = genGueltig ? roh.generation : null;
@@ -211,8 +215,8 @@ export async function widerrufEintragen(wert) {
   buch = neu;
   veroeffentlichen();
 }
-/** Steht der Wert im Buch? (vorher widerrufbuchLaden) @param {string} wert */
-export const widerrufen = (wert) => buchFehler || !!(buch && buch.has(wert));
+/** Steht der Wert im Buch? Fail-closed: nicht geladen (null) oder Lesefehler gilt als widerrufen. @param {string} wert */
+export const widerrufen = (wert) => buchFehler || buch === null || buch.has(wert);
 
 /* --------------------------- Meldungen (W52-Review d) --------------------------- */
 /**

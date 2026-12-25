@@ -13,6 +13,7 @@ import {
   AKTUELLE_PREISVERSION,
   FREIMONATE_VARIANTEN,
   PREISVERSION_2027,
+  istVersionAb2027,
   RABATT_ABLAUF_HINWEIS_TAGE,
   datumGueltig,
   passenderTarif,
@@ -300,7 +301,7 @@ export function mandantGrenzpruefung(mandant, heute, opts = {}) {
   const aktiveMa = aktivePersonenAnzahl(mandant, heute);
   const standorte = standorteAnzahl(mandant);
   const planer = aktivePlanerAnzahl(mandant, heute, versionId);
-  const ist2027 = versionId === PREISVERSION_2027;
+  const ist2027 = istVersionAb2027(versionId);
   if (ist2027) {
     const v = preisversion(versionId);
     const maSchwelle = typeof v.individuellAb.aktiveMitarbeiter === "number"
@@ -1801,10 +1802,10 @@ export async function grosskundenBehandeln(req, deps = {}) {
         heute,
         preisversion: AKTUELLE_PREISVERSION,
         buchungAktiv: false,
-        schwellen: AKTUELLE_PREISVERSION === PREISVERSION_2027
+        schwellen: istVersionAb2027(AKTUELLE_PREISVERSION)
           ? { ma: GROSSKUNDE_MA_SCHWELLE, standorte: null, planer: null }
           : { ma: GROSSKUNDE_MA_SCHWELLE, standorte: GROSSKUNDE_STANDORT_SCHWELLE, planer: GROSSKUNDE_PLANER_SCHWELLE },
-        ...(AKTUELLE_PREISVERSION === PREISVERSION_2027
+        ...(istVersionAb2027(AKTUELLE_PREISVERSION)
           ? { altSchwellen: { ma: GROSSKUNDE_MA_SCHWELLE, standorte: GROSSKUNDE_STANDORT_SCHWELLE, planer: GROSSKUNDE_PLANER_SCHWELLE } }
           : {}),
         kpi: {

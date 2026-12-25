@@ -110,7 +110,7 @@ export async function leitungsAdressen(store, t, leitungPersonen) {
     const accountId = b.key.slice(praefix.length);
     const m = await mitgliedschaftLesen(store, accountId, t.raum);
     if (!m) throw new Error("Mitgliedschaft nicht lesbar");
-    if (m.mandantId !== t.mandantId || Number(m.betrieb ?? 0) !== Number(t.betrieb ?? 0)) continue;
+    if (String(m.mandantId) !== String(t.mandantId) || Number(m.betrieb ?? 0) !== Number(t.betrieb ?? 0)) continue;
     if (m.rolle !== "leitung" && !leitungPersonen.has(String(m.person))) continue;
     const k = await accountLesenPerId(store, m.accountId);
     if (!k) throw new Error("Konto nicht lesbar");
@@ -147,7 +147,7 @@ export function bezugFehler(text) {
  * @returns {Promise<{ art: "mail", adresse: string, kontakt: string, sperre?: "leitung"|"vertrag"|"jung" }[]>}
  */
 export async function eigenkontakte(store, t) {
-  if (!t || !t.m || typeof t.m !== "object") return [];
+  if (!t || !t.m || typeof t.m !== "object" || t.m.demo === true) return [];
   const jetzt = typeof t.jetzt === "number" ? t.jetzt : Date.now();
   const grenze = jetzt - KONTAKT_MINDESTALTER_TAGE * TAG_MS;
   let konten = [], leitung = [];
@@ -162,7 +162,7 @@ export async function eigenkontakte(store, t) {
   for (const k of konten) {
     const kontakt = kontaktBezug(t.kennung, k.adresse);
     if (!kontakt) return [];
-    const alt = (w) => Number.isFinite(Date.parse(w)) && Date.parse(w) <= grenze;
+    const alt = (w) => typeof w === "string" && Number.isFinite(Date.parse(w)) && Date.parse(w) <= grenze;
     /** @type {"leitung"|"vertrag"|"jung"|null} */
     const sperre = kontaktSperre(k.adresse, { leitung, vertrag }) || (alt(k.erstellt) && alt(k.bestaetigt) ? null : "jung");
     aus.push({ art: /** @type {"mail"} */ ("mail"), adresse: k.adresse, kontakt, ...(sperre ? { sperre } : {}) });

@@ -43,7 +43,7 @@ export function Monatskennzahlen({ sitz, ym, tage, bes, ta }) {
   const mitPruefung = ansichtErlaubt(sitz, "plan.view.all");
   const befunde = mitPruefung ? pruefen(m, tage[0], tage[tage.length - 1]) : [];
   const verstoesse = befunde.filter((x) => x.schwere === "danger").length;
-  const hinweise = befunde.filter((x) => x.schwere === "warn").length;
+  const hinweise = befunde.filter((x) => x.schwere === "warn" || x.schwere === "info").length;
   /* W192 = F8: nie „keine Verstöße“ ohne Zusatz, wenn die internen Vorgaben im Monat nicht vollständig bewertet sind — über der
      Wirkgrenze (mehr als 50 wirksame) oder weil das Rechenbudget vorher aufgebraucht ist (auch unter 50). */
   const vps = mitPruefung ? vorgabenPruefstandMonat(m, tage) : null;

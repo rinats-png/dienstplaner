@@ -11,6 +11,7 @@ import {
   AKTUELLE_PREISVERSION,
   PREISVERSION_1211,
   PREISVERSION_1219,
+  PREISVERSION_2027,
   jahresVorauszahlungBerechnen,
   preisRechnen,
   preisversion,
@@ -35,7 +36,7 @@ export function paketPostenText(pk, buchbarePakete) {
 
 /* ------------------------------- Die Ansicht -----------------------------
    Der Mandantenrechner rechnet ausschließlich über preisRechnen der aktuellen
-   Preisversion (2026-12-21): kundenweite aktive Mitarbeitende bestimmen die
+   Preisversion (AKTUELLE_PREISVERSION): kundenweite aktive Mitarbeitende bestimmen die
    Tarifstufe, dazu kommen flache Zusatzposten für Standorte, Planer und
    weitere Betriebsleiter sowie optionale Pakete, Add-ons, Intelligence,
    Support, Einrichtung und Zahlweise. */
@@ -247,11 +248,16 @@ export function Mandantenrechner() {
             </label>
             <Sel id="mr-intel" value={intelligence} onChange={(ev) => setIntelligence(ev.target.value)}>
               <option value="">Ohne Intelligence</option>
-              {(pv.intelligence || []).map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} ({t.abPreis ? "ab " : ""}{eur0(t.preis)}/Mon.{t.einheiten ? `, ${zahl(t.einheiten)} Einh.` : ", auf Anfrage"})
-                </option>
-              ))}
+              {(pv.intelligence || []).map((t) => {
+                const mengeText = typeof t.einheiten === "number"
+                  ? `, ${zahl(t.einheiten)} Einh.`
+                  : (typeof t.credits === "number" ? `, ${zahl(t.credits)} Cr.` : ", auf Anfrage");
+                return (
+                  <option key={t.id} value={t.id}>
+                    {t.name} ({t.abPreis ? "ab " : ""}{eur0(t.preis)}/Mon.{mengeText})
+                  </option>
+                );
+              })}
             </Sel>
           </div>
           <div>
@@ -426,7 +432,7 @@ export function Mandantenrechner() {
         <Haken punkte={punkte} />
         <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 14, lineHeight: 1.55 }}>
           Zuzüglich Umsatzsteuer. Berechnung auf Basis der aktuellen Preisversion {AKTUELLE_PREISVERSION}
-          {" "}(Zentrale Preisquelle; historische Verträge unter {PREISVERSION_1219} und {PREISVERSION_1211} bleiben unverändert).
+          {" "}(Zentrale Preisquelle; historische Verträge unter {AKTUELLE_PREISVERSION !== PREISVERSION_2027 ? `${PREISVERSION_2027}, ` : ""}{PREISVERSION_1219} und {PREISVERSION_1211} bleiben unverändert).
           {" "}Kostenpflichtige Online-Buchung ist deaktiviert.
         </div>
       </Card>
