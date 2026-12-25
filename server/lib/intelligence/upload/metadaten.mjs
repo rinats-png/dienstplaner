@@ -90,7 +90,7 @@ const PNG_HILFS_LAENGE = Object.freeze({
   bKGD: (l) => l >= 1 && l <= 6,
 });
 
-const U8_SLICE = Uint8Array.prototype.slice;
+const U8_SET = Uint8Array.prototype.set;
 const U8_LEN_GETTER = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), "length").get;
 
 const CRC32_TABELLE = new Uint32Array(256);
@@ -160,13 +160,8 @@ function eingabeSchnappschuss(bytes) {
     const len = U8_LEN_GETTER.call(bytes);
     if (!Number.isInteger(len) || len < 0) return { ok: false, grund: "EINGABE_UNGUELTIG" };
     if (len > METADATEN_GRENZEN.bytesMax) return { ok: false, grund: "DATEI_ZU_GROSS" };
-    const geschnitten = U8_SLICE.call(bytes);
-    if (!(geschnitten instanceof Uint8Array) || geschnitten.length !== len) {
-      return { ok: false, grund: "EINGABE_UNGUELTIG" };
-    }
-    const kopie = Object.getPrototypeOf(geschnitten) === Uint8Array.prototype
-      ? geschnitten
-      : new Uint8Array(geschnitten);
+    const kopie = new Uint8Array(len);
+    U8_SET.call(kopie, bytes);
     return { ok: true, bytes: kopie };
   } catch {
     return { ok: false, grund: "EINGABE_UNGUELTIG" };
@@ -330,7 +325,7 @@ function jpegEntfernenIntern(bytes) {
       if (segLen < 8) return fehler("JPEG_SEGMENT_LAENGE_UNGUELTIG", "jpeg");
       const nf = bytes[pos + 7];
       if (nf < 1 || segLen !== 8 + 3 * nf) return fehler("JPEG_SEGMENT_LAENGE_UNGUELTIG", "jpeg");
-      if (nf === 4) return fehler("JPEG_FARBRAUM_NICHT_UNTERSTUETZT", "jpeg");
+      if (nf !== 1 && nf !== 3) return fehler("JPEG_FARBRAUM_NICHT_UNTERSTUETZT", "jpeg");
       hatSof = true;
     }
 
@@ -421,6 +416,7 @@ function pngEntfernenIntern(bytes) {
   let hatIdat = false;
   let idatBeendet = false;
   let hatIend = false;
+  const geseheneHilfs = new Set();
   let pos = PNG_SIGNATUR.length;
 
   while (pos < bytes.length) {
@@ -468,6 +464,7 @@ function pngEntfernenIntern(bytes) {
 
     if (typ === "IDAT") {
       if (idatBeendet) return fehler("PNG_IDAT_UNTERBROCHEN", "png");
+      if (farbTyp === 3 && !hatPlte) return fehler("PNG_PLTE_FEHLT", "png");
       hatIdat = true;
     } else if (typ !== "IEND" && hatIdat) {
       idatBeendet = true;
@@ -488,7 +485,20 @@ function pngEntfernenIntern(bytes) {
       outPos += chunkEnd - pos;
     } else if (Object.hasOwn(PNG_HILFS_LAENGE, typ)) {
       if (hatIdat) return fehler("PNG_REIHENFOLGE_UNGUELTIG", "png");
+      if (geseheneHilfs.has(typ)) return fehler("PNG_CHUNK_DOPPELT", "png");
       if (!PNG_HILFS_LAENGE[typ](chunkLen)) return fehler("PNG_CHUNK_LAENGE_UNGUELTIG", "png");
+      if (typ === "tRNS") {
+        const trnsOk = (farbTyp === 0 && chunkLen === 2)
+          || (farbTyp === 2 && chunkLen === 6)
+          || (farbTyp === 3 && chunkLen >= 1 && chunkLen <= 256);
+        if (!trnsOk) return fehler("PNG_CHUNK_LAENGE_UNGUELTIG", "png");
+      } else if (typ === "bKGD") {
+        const bkgdOk = ((farbTyp === 0 || farbTyp === 4) && chunkLen === 2)
+          || ((farbTyp === 2 || farbTyp === 6) && chunkLen === 6)
+          || (farbTyp === 3 && chunkLen === 1);
+        if (!bkgdOk) return fehler("PNG_CHUNK_LAENGE_UNGUELTIG", "png");
+      }
+      geseheneHilfs.add(typ);
       ausgabe.set(bytes.subarray(pos, chunkEnd), outPos);
       outPos += chunkEnd - pos;
     } else {

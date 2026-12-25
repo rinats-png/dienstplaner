@@ -134,10 +134,17 @@ export function personenRollenAm(p, stichtag) {
 
   if (Array.isArray(p.rolleVerlauf) && p.rolleVerlauf.length) {
     let treffer = null;
+    let trefferAb = "";
     for (const z of p.rolleVerlauf) {
       if (!istObjekt(z)) continue;
       const ab = tagKurz(z.ab);
-      if (!ab || !tag || ab <= tag) treffer = z;
+      if (!ab || !tag || ab <= tag) {
+        const abNorm = ab || "";
+        if (treffer === null || abNorm >= trefferAb) {
+          treffer = z;
+          trefferAb = abNorm;
+        }
+      }
     }
     const r = treffer ? treffer.rolle : p.rolle;
     if (typeof r === "string" && r) rollen.add(r);
@@ -231,8 +238,12 @@ export function planerZugaengeZaehlen(m, stichtag = "", opts = {}) {
   const eintraege = [];
   /** @type {number[]} */
   const eltern = [];
+  /** @type {Array<Set<string>>} */
+  const natIdsJeWurzel = [];
   /** @type {Map<string, number>} */
   const schluesselZuIdx = new Map();
+  /** @type {Map<string, number[]>} */
+  const emailZuIdxs = new Map();
 
   const finde = (i) => {
     let wurzel = i;
@@ -246,15 +257,26 @@ export function planerZugaengeZaehlen(m, stichtag = "", opts = {}) {
     return wurzel;
   };
 
-  const vereine = (a, b) => {
+  const natIdKonflikt = (wa, wb) => {
+    const a = natIdsJeWurzel[wa];
+    const b = natIdsJeWurzel[wb];
+    if (!a.size || !b.size) return false;
+    for (const id of a) if (!b.has(id)) return true;
+    for (const id of b) if (!a.has(id)) return true;
+    return false;
+  };
+
+  const vereine = (a, b, pruefeNatKonflikt = false) => {
     const wa = finde(a);
     const wb = finde(b);
     if (wa === wb) return wa;
+    if (pruefeNatKonflikt && natIdKonflikt(wa, wb)) return wa;
     eltern[wb] = wa;
     const altPrio = eintraege[wa].rolle ? ROLLE_PRIORITAET[eintraege[wa].rolle] : 0;
     const neuPrio = eintraege[wb].rolle ? ROLLE_PRIORITAET[eintraege[wb].rolle] : 0;
     if (neuPrio > altPrio) eintraege[wa].rolle = eintraege[wb].rolle;
     if (eintraege[wb].hatteSubOhneRecht) eintraege[wa].hatteSubOhneRecht = true;
+    for (const id of natIdsJeWurzel[wb]) natIdsJeWurzel[wa].add(id);
     return wa;
   };
 
@@ -277,12 +299,29 @@ export function planerZugaengeZaehlen(m, stichtag = "", opts = {}) {
       }
     }
 
+    const natId = typeof p.natuerlichePersonId === "string" && p.natuerlichePersonId.trim() !== ""
+      ? p.natuerlichePersonId.trim()
+      : (typeof p.natuerlichePersonId === "number" && Number.isFinite(p.natuerlichePersonId) ? String(p.natuerlichePersonId) : null);
     const idx = eintraege.length;
     eintraege.push({ rolle, hatteSubOhneRecht });
     eltern.push(idx);
+    natIdsJeWurzel.push(new Set(natId ? [natId] : []));
     for (const key of personenSchluesselListe(p, i)) {
-      if (schluesselZuIdx.has(key)) vereine(schluesselZuIdx.get(key), idx);
+      if (key.startsWith("email:")) {
+        const liste = emailZuIdxs.get(key) || [];
+        liste.push(idx);
+        emailZuIdxs.set(key, liste);
+        continue;
+      }
+      if (schluesselZuIdx.has(key)) vereine(schluesselZuIdx.get(key), idx, false);
       else schluesselZuIdx.set(key, idx);
+    }
+  }
+
+  /* E-Mail-Zusammenführung nur ohne widersprüchliche explizite natuerlichePersonId (wie mitarbeiter-zaehlung.mjs). */
+  for (const idxs of emailZuIdxs.values()) {
+    for (let j = 1; j < idxs.length; j++) {
+      vereine(idxs[0], idxs[j], true);
     }
   }
 

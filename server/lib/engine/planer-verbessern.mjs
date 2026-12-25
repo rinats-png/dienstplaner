@@ -98,7 +98,7 @@
    Rein: keine Uhr, kein Zufall, keine Ablage; Eingaben nie verändert; wirft nie ({ ok: false, grund }).
    Unabhängig vom Planer-Schalter (PLANER_AN, AN seit 30.11.2026): Schalter, Pause, Rechte prüft die Verdrahtung.
    ========================================================================== */
-import { dim_, pad, addDays, dow, montag } from "../regelwerk.mjs";
+import { dim_, pad, addDays, dow, montag, maxFolgeLage, maxNachtFolgeLage } from "../regelwerk.mjs";
 import { monatAbgeschlossen } from "../monatsabschluss.mjs";
 import { freigegebeneMonate } from "../planfreigabe.mjs";
 import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
@@ -272,7 +272,9 @@ const ausloeserIds = (x, von, bis, grund, pid, d, daId) => [...new Set(befundeMi
 /** Umgebung einer Änderung am Tag d: d ± R (R aus maxFolge, maxNachtFolge, mindestens 7, höchstens umgebungTage), dazu die ganze Kalenderwoche. */
 function umgebung(m, d) {
   const e = m.einstellungen || {};
-  const r = Math.min(VERBESSERN_GRENZE.umgebungTage, Math.max(7, (ganz(e.maxFolge, 0, 1000) ? e.maxFolge : 0) + 1, (ganz(e.maxNachtFolge, 0, 1000) ? e.maxNachtFolge : 0) + 1));
+  const mfLage = maxFolgeLage(e.maxFolge);
+  const mnfLage = maxNachtFolgeLage(e.maxNachtFolge);
+  const r = Math.min(VERBESSERN_GRENZE.umgebungTage, Math.max(7, (mfLage.gueltig ? /** @type {number} */ (mfLage.wert) : 0) + 1, (mnfLage.gueltig ? /** @type {number} */ (mnfLage.wert) : 0) + 1));
   const mo = montag(d);
   const a = addDays(d, -r) < mo ? addDays(d, -r) : mo;
   const b = addDays(d, r) > addDays(mo, 6) ? addDays(d, r) : addDays(mo, 6);
@@ -525,8 +527,8 @@ function verbessernRechnen(m, ym, o, anh) {
   const von = ersterTag(tage, o.heute), bis = tage[nTage - 1];
   const freigegeben = freigegebeneMonate(m).has(ym);
 
-  const mf = Number(m.einstellungen.maxFolge);
-  const W = mf > 0 ? Math.ceil(mf) : 0;
+  const mfLage = maxFolgeLage(m.einstellungen.maxFolge);
+  const W = mfLage.gueltig ? /** @type {number} */ (mfLage.wert) : 0;
   const { r: R } = umgebung(m, `${ym}-01`);
   const Lmax = nTage + 2 * (R + 7);
   const st = staendeVon(m);
@@ -1074,8 +1076,8 @@ function bestandAbgleich(m, ym, liste, heute, anh, vorgabenAufwand, nachrechnen)
   const j = Number(ym.slice(0, 4));
   const P = Math.max(1, m.personen.length);
   const n = liste.reduce((s, x) => s + (x && x.typ === "tauschen" ? 2 : 1), 0);   // neu gesetzte Einteilungen
-  const mf = Number(m.einstellungen.maxFolge);
-  const W = mf > 0 ? Math.ceil(mf) : 0;
+  const mfLage = maxFolgeLage(m.einstellungen.maxFolge);
+  const W = mfLage.gueltig ? /** @type {number} */ (mfLage.wert) : 0;
   const nTage = dim_(j, Number(ym.slice(5, 7)) - 1);
   const { r: R } = umgebung(m, `${ym}-01`);
   /* Angemeldet, was gerechnet wird: vier Planprüfungen je Stand (der Rang nutzt dieselben Ergebnisse); die Verteilung der

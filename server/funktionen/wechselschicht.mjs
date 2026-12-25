@@ -4,7 +4,7 @@ import { bestandLesen, bestandLesenStreng, bestandSchreiben, voruebergehend } fr
 import { unterRaumsperre } from "../lib/raumsperre.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
-import { darf, wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
+import { darf, wirksameRolle, sitzungsRolleBekannt, eigenerMandant, imEigenenBereich } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { BRANCHENMODULE } from "../lib/branchenmodule.mjs";
@@ -145,12 +145,23 @@ export async function wechselschichtBehandeln(req, opt = {}) {
       const pErg = parsePeriode(url.searchParams.get("periodeTage"));
       if (!pErg.ok) return antwort({ fehler: pErg.fehler, code: "PERIODE_UNGUELTIG" }, 422);
       const istBr = rolleWirksam === "betriebsrat";
+      const istSv = rolleWirksam === "subplaner";
       const wechselgruppen = istBr
         ? []
         : (Array.isArray(mandant.wechselgruppen) ? mandant.wechselgruppen : []);
       const wechselPlanRoh = mandant.wechselPlan && typeof mandant.wechselPlan === "object" && !Array.isArray(mandant.wechselPlan)
         ? mandant.wechselPlan
         : {};
+      const wechselPlan = istBr
+        ? {}
+        : istSv
+          ? Object.fromEntries(Object.entries(wechselPlanRoh).filter(([k]) => {
+            const sep = k.lastIndexOf("|");
+            if (sep < 1) return false;
+            const pid = k.slice(0, sep);
+            return String(pid) === String(s.person) || imEigenenBereich(mandant, s.person, pid);
+          }))
+          : wechselPlanRoh;
       const befunde = wechselschichtBefunde(mandant, tag, { periodeTage: pErg.wert, module });
       return antwort({
         ok: true,
@@ -159,8 +170,8 @@ export async function wechselschichtBehandeln(req, opt = {}) {
         tag,
         periodeTage: pErg.wert,
         wechselgruppen,
-        wechselPlan: istBr ? {} : wechselPlanRoh,
-        zuordnungenAnzahl: Object.keys(wechselPlanRoh).length,
+        wechselPlan,
+        zuordnungenAnzahl: istSv ? Object.keys(wechselPlan).length : Object.keys(wechselPlanRoh).length,
         befunde,
         schreibrecht: SCHREIB_ROLLEN.has(rolleWirksam),
       }, 200);

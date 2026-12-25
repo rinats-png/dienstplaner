@@ -45,6 +45,7 @@ import {
   preisversionImMonat,
   prozentKaskadeCent,
   rabattfaehig,
+  zuCent,
 } from "../lib/preise.mjs";
 
 export { FREIMONATE_VARIANTEN, RABATT_ABLAUF_HINWEIS_TAGE };
@@ -192,7 +193,7 @@ function tageBisDatum(vonIso, bisTag) {
 
 function euroZuCent(euro) {
   if (typeof euro !== "number" || !Number.isFinite(euro)) return 0;
-  return Math.max(0, Math.round(euro * 100));
+  return Math.max(0, zuCent(euro));
 }
 
 function centZuEuro(cent) {

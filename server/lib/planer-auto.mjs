@@ -582,7 +582,7 @@ async function aufgabeAusfuehren(store, key, aufgabe, { jetzt, direkt = false, t
   };
 
   const abschliessen = async (erg) => {
-    const abschlussZeit = new Date();
+    const abschlussZeit = direkt ? jetzt : new Date();
     const abschlussMs = abschlussZeit.getTime();
     let mitNach;
     try { mitNach = await bestandLesenStreng(store, raum); } catch { mitNach = null; }

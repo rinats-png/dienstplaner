@@ -31,13 +31,13 @@ const zeile = () => ({ display: "flex", gap: 9, flexWrap: "wrap", alignItems: "c
 
 /** Die Darstellung ohne Zustand (prüfbar ohne Server). */
 export function MeldungenInhalt({ m, handeln, pushAn, laeuft }) {
-  const kanaele = m?.kanaele && typeof m.kanaele === "object" ? m.kanaele : {};
-  const ereignisse = Array.isArray(m?.ereignisse) ? m.ereignisse : [];
-  const vorfaelle = Array.isArray(m?.vorfaelle) ? m.vorfaelle : [];
+  const kanaele = (m && m.kanaele && typeof m.kanaele === "object") ? m.kanaele : {};
+  const ereignisse = Array.isArray(m?.ereignisse) ? m.ereignisse.filter((e) => e && typeof e === "object") : [];
+  const vorfaelle = Array.isArray(m?.vorfaelle) ? m.vorfaelle.filter((v) => v && typeof v === "object") : [];
   const [adresse, setAdresse] = useState(kanaele.mail || "");
-  const k = m?.kapazitaet;
-  const offen = ereignisse.filter((e) => e && (!e.ende || !e.quittiert));
-  const erledigt = ereignisse.filter((e) => e && e.ende && e.quittiert);
+  const k = m?.kapazitaet && typeof m.kapazitaet === "object" ? m.kapazitaet : null;
+  const offen = ereignisse.filter((e) => !e.ende || !e.quittiert);
+  const erledigt = ereignisse.filter((e) => e.ende && e.quittiert);
   const liste = (eintraege) => eintraege.map((e) => (
     <div key={e.id} style={zeile()}>
       <Pill size="sm" tone={e.ende ? undefined : ton(e.stufe)}>{e.stufe}</Pill>
@@ -73,14 +73,17 @@ export function MeldungenInhalt({ m, handeln, pushAn, laeuft }) {
         <Btn size="sm" disabled={laeuft} onClick={() => handeln({ aktion: "vorfall-anlegen" })}>Vorfall jetzt erfassen</Btn>
         <span style={{ color: C.dim }}>Nur Zeitpunkt und Stand, keine Inhalte. Meldefrist 72 Stunden ab Kenntnis (Art. 33 DSGVO).</span>
       </div>
-      {vorfaelle.filter(Boolean).map((v) => (
+      {vorfaelle.map((v) => {
+        const kenntnisMs = Date.parse(v.kenntnis);
+        const fristIso = Number.isFinite(kenntnisMs) ? new Date(kenntnisMs + 72 * 3600000).toISOString() : null;
+        return (
         <div key={v.id} style={zeile()}>
           <Pill size="sm" tone={["erfasst", "bewertet"].includes(v.status) ? "danger" : undefined}>{STAND[v.status] || v.status}</Pill>
-          <span>{`Kenntnis ${zeit(v.kenntnis)}, Frist ${zeit(new Date(Date.parse(v.kenntnis) + 72 * 3600000).toISOString())}`}</span>
+          <span>{`Kenntnis ${zeit(v.kenntnis)}, Frist ${fristIso ? zeit(fristIso) : "—"}`}</span>
           {(SCHRITTE[v.status] || []).map((s) => (
             <Btn key={s} size="sm" disabled={laeuft} onClick={() => handeln({ aktion: "vorfall-stand", id: v.id, status: s })}>
               {`Als ${STAND[s]} vermerken`}</Btn>))}
-        </div>))}
+        </div>); })}
     </Card>
     <Card style={{ marginBottom: 20 }}>
       <CardHead>Kanäle</CardHead>
@@ -109,7 +112,7 @@ export function BetreiberMeldungen() {
       const d = await SP.lage(1);
       if (!d || !d.meldungen || d.meldungen.fehler) throw new Error("Die Meldungen sind gerade nicht lesbar.");
       setM(d.meldungen);
-    } catch (e) { setFehler(e.message); }
+    } catch (e) { setFehler(e?.message || "Die Meldungen sind gerade nicht lesbar."); }
   };
   useEffect(() => { laden(); }, []);
   const tun = async (f) => {

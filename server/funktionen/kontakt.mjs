@@ -39,10 +39,21 @@ export const kontaktFormularAn = () => process.env.CENTRIC_KONTAKTFORMULAR === "
 const VORGABE_HERKUNFT = "https://centric-dienstplanung.de";
 const RUMPF_MAX = 16 * 1024;
 
-/** Die erlaubten Herkünfte (Origin), normalisiert ohne Schrägstrich am Ende. */
+const STEUER = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/; // eslint-disable-line no-control-regex
+
+/** Die erlaubten Herkünfte (Origin), strikt auf reine HTTP(S)-Origins ohne Userinfo/Pfad/Query/Hash normalisiert. */
 export function erlaubteHerkuenfte(env = process.env) {
   const roh = String(env.CENTRIC_KONTAKT_HERKUNFT || VORGABE_HERKUNFT);
-  return roh.split(",").map((s) => s.trim().replace(/\/+$/, "")).filter((s) => /^https?:\/\/[^/\s]+$/.test(s));
+  const liste = [];
+  for (const teil of roh.split(",")) {
+    const s = teil.trim().replace(/\/+$/, "");
+    if (!s || STEUER.test(s) || /\s/.test(s)) continue;
+    let u;
+    try { u = new URL(s); } catch { continue; }
+    if ((u.protocol !== "https:" && u.protocol !== "http:") || u.username || u.password || u.pathname !== "/" || u.search || u.hash) continue;
+    if (u.origin.toLowerCase() === s.toLowerCase()) liste.push(u.origin);
+  }
+  return liste;
 }
 
 function corsKopf(origin) {
@@ -56,7 +67,8 @@ const antwort = (daten, status, origin, kopf = {}) => new Response(daten === nul
 });
 
 async function rumpfLesen(req) {
-  if (Number(req.headers.get("content-length") || 0) > RUMPF_MAX) return { fehler: 413 };
+  const laenge = req.headers.get("content-length");
+  if (laenge && Number(laenge) > RUMPF_MAX) return { fehler: 413 };
   let text = "";
   try { text = await req.text(); } catch { text = ""; }
   if (Buffer.byteLength(text, "utf8") > RUMPF_MAX) return { fehler: 413 };
@@ -81,14 +93,16 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
 
     /* Herkunft: genau eine der erlaubten. Ohne Origin (kein Browser) oder mit fremder: 403 ohne CORS-Kopf. */
     const roh = req.headers.get("origin");
-    let origin = roh && erlaubteHerkuenfte().includes(roh.replace(/\/+$/, "")) ? roh.replace(/\/+$/, "") : null;
+    const rohNorm = roh && roh === roh.trim() && !STEUER.test(roh) && !/\s/.test(roh) ? roh.replace(/\/+$/, "") : null;
+    let origin = rohNorm && erlaubteHerkuenfte().includes(rohNorm) ? rohNorm : null;
     const methode = (req.method || "GET").toUpperCase();
     /* Ein Browser sendet bei einer GLEICHEN-Ursprungs-Anfrage mit GET keinen Origin (Fetch-Standard); das Formular holt
        seine Zeitmarke aber genau so (Caddy reicht /api/kontakt* auf der Hauptdomain durch, Variante A). Dann gilt der vom
        Browser gesetzte, für Seiten nicht fälschbare Kopf Sec-Fetch-Site: same-origin zusammen mit dem Host einer erlaubten
        Herkunft. Nur GET der Marke; ein POST trägt immer einen Origin und wird wie bisher geprüft. */
     if (!origin && !roh && methode === "GET" && req.headers.get("sec-fetch-site") === "same-origin") {
-      const host = String(req.headers.get("host") || "").split(",")[0].trim().toLowerCase();
+      const hostRoh = String(req.headers.get("host") || "");
+      const host = hostRoh && !hostRoh.includes(",") ? hostRoh.trim().toLowerCase() : "";
       origin = host ? (erlaubteHerkuenfte().find((o) => { try { return new URL(o).host.toLowerCase() === host; } catch { return false; } }) || null) : null;
     }
 
@@ -102,7 +116,7 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
     if (methode !== erwartet) return antwort({ ok: false, fehler: "methode" }, 405, origin, { allow: erwartet });
 
     const postfach = String(process.env.CENTRIC_KONTAKT_POSTFACH || "").trim();
-    const postfachDa = mailBrauchbar(postfach);
+    const postfachDa = !STEUER.test(String(process.env.CENTRIC_KONTAKT_POSTFACH || "")) && mailBrauchbar(postfach);
 
     if (methode === "GET") {
       const marke = markeAusstellen();
@@ -111,12 +125,8 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
     }
 
     const k = kennung(req, null);
-    const gelesen = await rumpfLesen(req);
-    if (gelesen.fehler) return antwort({ ok: false, fehler: gelesen.fehler === 413 ? "zu-gross" : "kaputt",
-      hinweis: "Die Anfrage war unvollständig. Bitte laden Sie die Seite neu und versuchen Sie es erneut." }, gelesen.fehler, origin);
-
-    /* Je Herkunft zählt jede Anfrage, auch eine verworfene. Die Gesamtgrenze (WEITERE.kontakt) zählt erst unten,
-       nach Marke, Honigtopf und Eingabeprüfung (Review W13, M-1). */
+    /* Je Herkunft zählt jede POST-Anfrage (auch 415/400/413 und verworfene). Die Gesamtgrenze (WEITERE.kontakt) zählt
+       erst unten, nach Marke, Honigtopf und Eingabeprüfung (Review W13, M-1). */
     const b = await bremse("kontakt", k, null, { nurHerkunft: true });
     if (!b.frei) {
       await protokoll("kontakt", k, "gebremst", b.grund);
@@ -126,9 +136,18 @@ export function kontaktHandler({ senden = sendeMail } = {}) {
       429, origin, { "retry-after": String(wartet) });
     }
 
+    if (!/^application\/json(?:\s*;|$)/i.test(String(req.headers.get("content-type") || ""))) {
+      return antwort({ ok: false, fehler: "medientyp",
+        hinweis: "Die Anfrage konnte nicht gelesen werden. Bitte laden Sie die Seite neu und versuchen Sie es erneut." }, 415, origin);
+    }
+
+    const gelesen = await rumpfLesen(req);
+    if (gelesen.fehler) return antwort({ ok: false, fehler: gelesen.fehler === 413 ? "zu-gross" : "kaputt",
+      hinweis: "Die Anfrage war unvollständig. Bitte laden Sie die Seite neu und versuchen Sie es erneut." }, gelesen.fehler, origin);
+
     const d = gelesen.daten;
     /* Honigtopf und Zeitmarke: still verwerfen, Antwort wie beim Erfolg. */
-    const honig = d.website !== undefined && d.website !== null && d.website !== "";
+    const honig = Object.hasOwn(d, "website") && d.website !== undefined && d.website !== null && d.website !== "";
     const zeit = markePruefen(d.marke);
     if (honig || zeit !== "gut") {
       await protokoll("kontakt", k, "verworfen", honig ? "honigtopf" : zeit);

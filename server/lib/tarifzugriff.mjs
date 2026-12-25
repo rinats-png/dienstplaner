@@ -50,7 +50,7 @@ import {
   tarifVon,
 } from "./preise.mjs";
 export { FUNKTIONEN_2027_MINDESTTARIF, GESETZLICHE_PFLICHTFUNKTIONEN };
-import { kanonischesPaket, paketTag, tagGueltig } from "./paketstand.mjs";
+import { PAKET_MERKMALE, kanonischesPaket, paketTag, tagGueltig } from "./paketstand.mjs";
 import { intelligenceImMonat } from "./intelligence-buchung.mjs";
 import { overrideDarfSicherheitUmgehen } from "./preisverwaltung.mjs";
 
@@ -316,6 +316,18 @@ const SHARED_MODUL_PAKETE = Object.freeze({
   M12: Object.freeze(["industrie", "logistik", "komplexe_wechselschicht"]),
 });
 
+const MERKMAL_PAKETE = (() => {
+  const map = new Map();
+  for (const [pid, merkmale] of Object.entries(PAKET_MERKMALE)) {
+    if (pid === "kern") continue;
+    for (const merkmal of merkmale) {
+      if (!map.has(merkmal)) map.set(merkmal, []);
+      map.get(merkmal).push(pid);
+    }
+  }
+  return map;
+})();
+
 function benoetigtePaketeFuer(nr, e) {
   const set = new Set();
   if (e && e.paket) set.add(e.paket);
@@ -325,6 +337,8 @@ function benoetigtePaketeFuer(nr, e) {
   for (const cand of [nr, ...(e ? [e.nr, ...e.aliase] : [])]) {
     const liste = PAKET_NACH_FUNKTION.get(cand);
     if (liste) for (const pid of liste) set.add(pid);
+    const merkmalPakete = MERKMAL_PAKETE.get(cand);
+    if (merkmalPakete) for (const pid of merkmalPakete) set.add(pid);
   }
   return [...set];
 }

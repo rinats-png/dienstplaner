@@ -60,7 +60,7 @@ export function KontaktEintrag({ e, senden, neu }) {
  */
 export function KontaktEingang({ kontakt, senden, neu }) {
   if (!kontakt || typeof kontakt !== "object") return null;
-  const liste = Array.isArray(kontakt.eintraege) ? kontakt.eintraege : [];
+  const liste = Array.isArray(kontakt.eintraege) ? kontakt.eintraege.filter((e) => e && typeof e === "object") : [];
   const offen = liste.filter((e) => e.status !== "erledigt").length;
   return (
     <Card>

@@ -155,10 +155,19 @@ self.addEventListener("activate", (e) => {
   })());
 });
 
+async function datenCachesLoeschen() {
+  if (typeof caches.keys === "function" && typeof caches.delete === "function") {
+    const namen = await caches.keys();
+    await Promise.all(namen.filter((n) => n.startsWith("centric-daten-")).map((n) => caches.delete(n)));
+    return;
+  }
+  if (typeof caches.delete === "function") await caches.delete(DATEN);
+}
+
 /** Die Oberfläche bittet ums Aufräumen — beim Abmelden. */
 self.addEventListener("message", (e) => {
   if (e.data && e.data.art === "daten-loeschen") {
-    e.waitUntil(caches.delete(DATEN));
+    e.waitUntil(datenCachesLoeschen());
   }
 });
 
@@ -168,8 +177,8 @@ const SITZUNGSKOPF = "x-centric-sitzung";
 async function sitzungsmarke(req) {
   try {
     const a = req.headers && req.headers.get("authorization");
-    if (!a) return null;
-    const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(a));
+    if (!a || !a.trim()) return null;
+    const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(a.trim()));
     return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("");
   } catch { return null; }
 }
@@ -183,8 +192,8 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;  // Fremdes nie anfassen
   /* Von der Schnittstelle nur der Bestand — /api/stempeln und alles andere
-     geht immer unmittelbar ans Netz (WP-07). */
-  if (url.pathname.startsWith("/api/") && url.pathname !== "/api/bestand") return;
+     geht immer unmittelbar ans Netz (WP-07), auch in Groß-/Kleinschreibungs-Varianten. */
+  if (url.pathname.toLowerCase().startsWith("/api/") && url.pathname !== "/api/bestand") return;
 
   /* --- Gerüst: Netz zuerst, sonst die gespeicherte Seite ---------------
      Netz zuerst, damit eine neue Fassung sofort ankommt. Der Rückfall
@@ -260,7 +269,7 @@ self.addEventListener("fetch", (e) => {
       const da = await c.match(req);
       if (da) return da;
       const netz = await fetch(req);
-      if (netz.ok) c.put(req, netz.clone()).catch(() => {});
+      if (netz.ok && !netz.redirected) c.put(req, netz.clone()).catch(() => {});
       return netz;
     })());
     return;
@@ -273,17 +282,19 @@ self.addEventListener("fetch", (e) => {
   if (url.pathname === "/api/bestand") {
     e.respondWith((async () => {
       const sitzung = await sitzungsmarke(req);
-      const offlineGesperrt = !!(req.headers && req.headers.get("x-centric-offline-erlaubt") === "nein");
+      const offlineWert = req.headers ? String(req.headers.get("x-centric-offline-erlaubt") || "").trim().toLowerCase() : "";
+      const offlineGesperrt = offlineWert === "nein";
       try {
         const netz = await fetch(req);
         /* SI-P9: Ohne „Zugang merken“ (geteilter Stationsrechner) keinen Bestand offline ablegen und Altbestand räumen. */
         if (offlineGesperrt) {
-          caches.delete(DATEN).catch(() => {});
+          await datenCachesLoeschen().catch(() => {});
           return netz;
         }
-        /* Nur eine erfolgreiche Antwort auf eine Anfrage mit Sitzung. WP-48.8: nie ein Abruf über das Lesefenster
-           (von/bis) — er ist ein Ausschnitt und darf offline nie als Bestand erscheinen. */
-        if (netz.ok && sitzung && !url.searchParams.has("von") && !url.searchParams.has("bis")) {
+        /* Nur eine erfolgreiche, nicht weitergeleitete Nicht-HTML-Antwort auf eine Anfrage mit Sitzung.
+           WP-48.8: nie ein Abruf über das Lesefenster (von/bis) — er ist ein Ausschnitt und darf offline nie als Bestand erscheinen. */
+        const typ = netz.headers ? (netz.headers.get("content-type") || "") : "";
+        if (netz.ok && !netz.redirected && !/text\/html/i.test(typ) && sitzung && !url.searchParams.has("von") && !url.searchParams.has("bis")) {
           const c = await caches.open(DATEN);
           const kopie = netz.clone();
           const kopf = new Headers(kopie.headers);
@@ -294,7 +305,10 @@ self.addEventListener("fetch", (e) => {
         }
         return netz;
       } catch (fehler) {
-        if (offlineGesperrt) throw fehler;
+        if (offlineGesperrt) {
+          await datenCachesLoeschen().catch(() => {});
+          throw fehler;
+        }
         const c = await caches.open(DATEN);
         const alt = await c.match("bestand");
         /* Der Stand gehört der Sitzung, mit der er geholt wurde. Wer sich mit

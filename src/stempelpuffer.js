@@ -36,6 +36,13 @@ import { POSITION_GRUENDE } from "../server/lib/geo.mjs";
 export const BESTAETIGT_HALTEN_MS = 24 * 60 * 60 * 1000;
 /** Nach dieser Frist wird eine zwischengespeicherte Koordinate bei wartenden Einträgen beim Abmelden entfernt (der Stempel selbst bleibt). */
 export const KOORD_PUFFER_TTL_MS = 24 * 60 * 60 * 1000;
+export const SCHLUESSEL_DB = "centric-stempel-schluessel";
+const SCHLUESSEL_STORE = "schluessel";
+const SCHLUESSEL_ID = "puffer-v1";
+const AES_VERSION = 1;
+const AES_ALGO = "AES-GCM";
+const UTF8_ENC = new TextEncoder();
+const UTF8_DEC = new TextDecoder();
 export const WARTEN_MIN_MS = 2000;
 export const WARTEN_MAX_MS = 5 * 60 * 1000;
 /** Streuung auf Retry-After (wie STEMPEL_429_STREUUNG in speicher.js). */
@@ -61,6 +68,109 @@ export function neueKennung(c = globalThis.crypto) {
 export const wartezeit = (versuche) =>
   Math.min(WARTEN_MAX_MS, WARTEN_MIN_MS * 2 ** Math.max(0, Math.min(20, versuche - 1)));
 
+/* -------------------- Verschlüsselung (AES-256-GCM) --------------------- */
+
+const bytesZuB64 = (bytes) => {
+  let s = "";
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return btoa(s);
+};
+const b64ZuBytes = (b64) => {
+  const s = atob(b64);
+  const b = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
+  return b;
+};
+
+/** Prüft, ob ein gespeicherter Datensatz ein AES-GCM-Geheimtextumschlag ist. */
+export const istVerschluesselt = (eintrag) => !!(eintrag && typeof eintrag === "object"
+  && eintrag.v === AES_VERSION && eintrag.alg === AES_ALGO
+  && typeof eintrag.id === "string" && eintrag.id.length > 0
+  && typeof eintrag.iv === "string" && eintrag.iv.length > 0
+  && typeof eintrag.ct === "string" && eintrag.ct.length > 0);
+
+/** Erzeugt einen nicht-exportierbaren AES-256-GCM-Schlüssel (Web Crypto). */
+export async function schluesselErzeugen(c = globalThis.crypto) {
+  if (!c || !c.subtle || typeof c.subtle.generateKey !== "function")
+    throw new Error("Web Crypto AES-GCM nicht verfügbar.");
+  return c.subtle.generateKey({ name: AES_ALGO, length: 256 }, false, ["encrypt", "decrypt"]);
+}
+
+/** Verschlüsselt ein Stempelereignis mit frischem 96-Bit-IV und AAD-Bindung an `id`. */
+export async function eintragVerschluesseln(eintrag, schluessel, c = globalThis.crypto) {
+  if (!eintrag || typeof eintrag !== "object" || typeof eintrag.id !== "string" || !eintrag.id)
+    throw new Error("Ereignis ohne Kennung.");
+  const iv = c.getRandomValues(new Uint8Array(12));
+  const aad = UTF8_ENC.encode(eintrag.id);
+  const klartext = UTF8_ENC.encode(JSON.stringify(eintrag));
+  const ctBuf = await c.subtle.encrypt({ name: AES_ALGO, iv, additionalData: aad }, schluessel, klartext);
+  return { id: eintrag.id, v: AES_VERSION, alg: AES_ALGO, iv: bytesZuB64(iv), ct: bytesZuB64(new Uint8Array(ctBuf)) };
+}
+
+/** Entschlüsselt einen AES-GCM-Umschlag und prüft die ID-/AAD-Bindung. */
+export async function eintragEntschluesseln(umschlag, schluessel, c = globalThis.crypto) {
+  if (!istVerschluesselt(umschlag)) throw new Error("Ungültiger Geheimtextumschlag.");
+  const iv = b64ZuBytes(umschlag.iv);
+  const ct = b64ZuBytes(umschlag.ct);
+  const aad = UTF8_ENC.encode(umschlag.id);
+  const klarBuf = await c.subtle.decrypt({ name: AES_ALGO, iv, additionalData: aad }, schluessel, ct);
+  const ev = JSON.parse(UTF8_DEC.decode(new Uint8Array(klarBuf)));
+  if (!ev || typeof ev !== "object" || ev.id !== umschlag.id) throw new Error("Ereigniskennung stimmt nicht überein.");
+  return ev;
+}
+
+/** Lädt oder erzeugt den nicht-exportierbaren AES-256-GCM-Schlüssel in einer getrennten IndexedDB. */
+export async function idbSchluesselLaden(idb, dbName = SCHLUESSEL_DB, c = globalThis.crypto) {
+  const db = await new Promise((ok, nein) => {
+    const r = idb.open(dbName, 1);
+    r.onupgradeneeded = () => {
+      if (!r.result.objectStoreNames.contains(SCHLUESSEL_STORE))
+        r.result.createObjectStore(SCHLUESSEL_STORE, { keyPath: "id" });
+    };
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => nein(r.error || new Error("Schlüsselspeicher nicht verfügbar"));
+    r.onblocked = () => nein(new Error("Schlüsselspeicher blockiert"));
+  });
+  const tx = (modus, f) => new Promise((ok, nein) => {
+    const t = db.transaction(SCHLUESSEL_STORE, modus);
+    const s = t.objectStore(SCHLUESSEL_STORE);
+    let erg;
+    const r = f(s);
+    if (r) r.onsuccess = () => { erg = r.result; };
+    t.oncomplete = () => ok(erg);
+    t.onerror = () => nein(t.error);
+    t.onabort = () => nein(t.error || new Error("abgebrochen"));
+  });
+  const alle = (await tx("readonly", (s) => s.getAll())) || [];
+  const vorhanden = alle.find((x) => x && x.id === SCHLUESSEL_ID && x.key);
+  if (vorhanden) return vorhanden.key;
+  const neu = await schluesselErzeugen(c);
+  await tx("readwrite", (s) => s.put({ id: SCHLUESSEL_ID, key: neu }));
+  return neu;
+}
+
+/** Umhüllt einen Speicheradapter mit AES-256-GCM. Klartext-Altbestand bleibt lesbar (Null-Datenverlust). */
+export function speicherVerschluesselt(basis, schluessel, c = globalThis.crypto) {
+  return {
+    art: basis.art,
+    dauerhaft: basis.dauerhaft,
+    verschluesselt: true,
+    alle: async () => {
+      const roh = await basis.alle();
+      const aus = [];
+      for (const eintrag of roh) {
+        if (!eintrag || typeof eintrag !== "object") continue;
+        if (!istVerschluesselt(eintrag)) { aus.push(eintrag); continue; }
+        try { aus.push(await eintragEntschluesseln(eintrag, schluessel, c)); }
+        catch { /* manipulierter oder unlesbarer Umschlag wird verworfen */ }
+      }
+      return aus;
+    },
+    setzen: async (e) => { await basis.setzen(await eintragVerschluesseln(e, schluessel, c)); },
+    entfernen: async (id) => { await basis.entfernen(id); },
+  };
+}
+
 /* ------------------------------ Speicher -------------------------------- */
 
 /** Im Arbeitsspeicher — für Prüfungen und als letzter Rückfall. */
@@ -74,17 +184,18 @@ export function speicherFluechtig() {
 
 /** localStorage (oder ein gleichartiger Speicher) — je Ereignis ein Feld, damit
     zwei Reiter, die gleichzeitig ablegen, sich nichts überschreiben. */
-export function speicherLokal(ls, praefix = "centric:stempelpuffer:") {
+export function speicherLokal(ls, praefix = "centric:stempelpuffer:", opt = {}) {
   const schluessel = () => { const k = []; for (let i = 0; i < ls.length; i++) { const x = ls.key(i); if (x && x.startsWith(praefix)) k.push(x); } return k; };
-  return { art: "lokal", dauerhaft: true,
+  const basis = { art: "lokal", dauerhaft: true,
     alle: async () => schluessel().map((k) => { try { return JSON.parse(ls.getItem(k)); } catch { return null; } })
       .filter((e) => e && typeof e === "object" && e.id),
     setzen: async (e) => { ls.setItem(praefix + e.id, JSON.stringify(e)); },
     entfernen: async (id) => { ls.removeItem(praefix + id); } };
+  return opt && opt.schluessel ? speicherVerschluesselt(basis, opt.schluessel, opt.crypto) : basis;
 }
 
 /** IndexedDB — der Normalfall. Wirft, wenn die Datenbank nicht zu öffnen ist. */
-export async function speicherIndexedDB(idb, name = "centric-stempel") {
+export async function speicherIndexedDB(idb, name = "centric-stempel", opt = {}) {
   const db = await new Promise((ok, nein) => {
     const r = idb.open(name, 1);
     r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains("ereignisse")) r.result.createObjectStore("ereignisse", { keyPath: "id" }); };
@@ -102,15 +213,28 @@ export async function speicherIndexedDB(idb, name = "centric-stempel") {
     t.onerror = () => nein(t.error);
     t.onabort = () => nein(t.error || new Error("abgebrochen"));
   });
-  return { art: "indexeddb", dauerhaft: true,
+  const basis = { art: "indexeddb", dauerhaft: true,
     alle: async () => (await tx("readonly", (s) => s.getAll())) || [],
     setzen: async (e) => { await tx("readwrite", (s) => s.put({ ...e })); },
     entfernen: async (id) => { await tx("readwrite", (s) => s.delete(id)); } };
+  return opt && opt.schluessel ? speicherVerschluesselt(basis, opt.schluessel, opt.crypto) : basis;
 }
 
-/** Den besten verfügbaren Speicher wählen: IndexedDB, sonst localStorage, sonst flüchtig. */
+/** Den besten verfügbaren Speicher wählen: IndexedDB (mit AES-256-GCM falls Web Crypto verfügbar), sonst localStorage, sonst flüchtig. */
 export async function speicherWaehlen(umgebung = globalThis) {
-  try { if (umgebung.indexedDB) return await speicherIndexedDB(umgebung.indexedDB); } catch { /* weiter */ }
+  try {
+    if (umgebung.indexedDB) {
+      const basis = await speicherIndexedDB(umgebung.indexedDB);
+      const c = umgebung.crypto || globalThis.crypto;
+      if (c && c.subtle && typeof c.subtle.generateKey === "function") {
+        try {
+          const schluessel = await idbSchluesselLaden(umgebung.indexedDB, SCHLUESSEL_DB, c);
+          return speicherVerschluesselt(basis, schluessel, c);
+        } catch { /* Kein Schlüsselspeicher verfügbar: Stempel darf im Funkloch nicht verloren gehen. */ }
+      }
+      return basis;
+    }
+  } catch { /* weiter */ }
   try {
     const ls = umgebung.localStorage;
     if (ls) { ls.setItem("centric:stempelpuffer-probe", "1"); ls.removeItem("centric:stempelpuffer-probe"); return speicherLokal(ls); }

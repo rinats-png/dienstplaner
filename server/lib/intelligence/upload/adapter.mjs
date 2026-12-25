@@ -29,6 +29,7 @@
        werden.
    ========================================================================== */
 import { createHash } from "node:crypto";
+import { dateiPruefen, UPLOAD_GRENZEN } from "./grenzen.mjs";
 
 export const ADAPTER_STATUS = Object.freeze({
   NICHT_VERBUNDEN: "nicht_verbunden",
@@ -63,6 +64,8 @@ export class UploadOcrFehler extends Error {
 
 const sha256Hex = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const eigen = (o, k) => (o && typeof o === "object" && !Array.isArray(o) && Object.hasOwn(o, k) ? o[k] : undefined);
+const U8_LEN_GETTER = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), "length").get;
+const SCAN_ADAPTER_FELDER = new Set(["urteil", "sha256"]);
 
 /** Standard-Malware-Scanner ohne Daemon: fail-closed (`pruefe: null`, nie `geprueft`). */
 export function erzeugeStandardMalwareScannerAdapter() {
@@ -100,12 +103,19 @@ export function erzeugeMalwareScannerAdapter(o = {}) {
   });
 
   async function pruefe(bytes, opts = {}) {
-    if (!(bytes instanceof Uint8Array) || bytes.length < 1) {
+    let kopie;
+    let signal;
+    try {
+      if (!(bytes instanceof Uint8Array)) throw new Error("SCAN_EINGABE_UNGUELTIG");
+      const len = U8_LEN_GETTER.call(bytes);
+      if (!Number.isInteger(len) || len < 1) throw new Error("SCAN_EINGABE_UNGUELTIG");
+      kopie = Buffer.allocUnsafe(len);
+      kopie.set(bytes);
+      signal = opts && typeof opts === "object" && !Array.isArray(opts) ? eigen(opts, "signal") : undefined;
+    } catch {
       throw new Error("SCAN_EINGABE_UNGUELTIG");
     }
-    const kopie = Buffer.from(bytes);
     const sollHash = sha256Hex(kopie);
-    const signal = opts && typeof opts === "object" ? opts.signal : undefined;
     let roh;
     try {
       roh = await scanFn(Buffer.from(kopie), { signal });
@@ -113,6 +123,10 @@ export function erzeugeMalwareScannerAdapter(o = {}) {
       throw new Error("SCAN_FEHLER");
     }
     if (!roh || typeof roh !== "object" || Array.isArray(roh)) throw new Error("SCAN_URTEIL_UNGUELTIG");
+    if (Object.getOwnPropertySymbols(roh).length > 0
+      || Object.getOwnPropertyNames(roh).some((k) => !SCAN_ADAPTER_FELDER.has(k))) {
+      throw new Error("SCAN_URTEIL_UNGUELTIG");
+    }
     const urteil = eigen(roh, "urteil");
     const hash = eigen(roh, "sha256");
     if (typeof hash !== "string" || hash !== sollHash) throw new Error("SCAN_HASH_ABWEICHUNG");
@@ -236,19 +250,41 @@ export function erzeugeOcrPipelineAdapter(o = {}) {
   async function auswerten(eingabe) {
     if (!hatOcrFn) throw new UploadOcrFehler(OCR_CODES.NICHT_VERBUNDEN);
     if (!bereit) throw new UploadOcrFehler(grund || OCR_CODES.GATE_GESPERRT);
-    if (!eingabe || typeof eingabe !== "object" || Array.isArray(eingabe)) {
+    let mime;
+    let bytesKopie;
+    let mandant;
+    let signal;
+    try {
+      if (!eingabe || typeof eingabe !== "object" || Array.isArray(eingabe)) {
+        throw new UploadOcrFehler(OCR_CODES.EINGABE_UNGUELTIG);
+      }
+      mime = eigen(eingabe, "mime");
+      const bytes = eigen(eingabe, "bytes");
+      mandant = eigen(eingabe, "mandant");
+      signal = eigen(eingabe, "signal");
+      if ((mime !== "application/pdf" && mime !== "image/png" && mime !== "image/jpeg")
+        || !(bytes instanceof Uint8Array)
+        || typeof mandant !== "string" || !/^[0-9a-f]{12,64}$/.test(mandant)) {
+        throw new UploadOcrFehler(OCR_CODES.EINGABE_UNGUELTIG);
+      }
+      const len = U8_LEN_GETTER.call(bytes);
+      if (!Number.isInteger(len) || len < 1 || len > UPLOAD_GRENZEN.bytesMax) {
+        throw new UploadOcrFehler(OCR_CODES.EINGABE_UNGUELTIG);
+      }
+      bytesKopie = Buffer.allocUnsafe(len);
+      bytesKopie.set(bytes);
+    } catch (err) {
+      if (err instanceof UploadOcrFehler) throw err;
       throw new UploadOcrFehler(OCR_CODES.EINGABE_UNGUELTIG);
     }
-    const mime = eigen(eingabe, "mime");
-    const bytes = eigen(eingabe, "bytes");
-    const mandant = eigen(eingabe, "mandant");
-    const signal = eigen(eingabe, "signal");
-    if ((mime !== "application/pdf" && mime !== "image/png" && mime !== "image/jpeg")
-      || !(bytes instanceof Uint8Array) || bytes.length < 1
-      || typeof mandant !== "string" || !/^[0-9a-f]{12,64}$/.test(mandant)) {
+    if (!dateiPruefen({ mime, bytes: bytesKopie }, UPLOAD_GRENZEN).ok) {
       throw new UploadOcrFehler(OCR_CODES.EINGABE_UNGUELTIG);
     }
-    if (signal && signal.aborted) throw new UploadOcrFehler(OCR_CODES.FEHLER);
+    try {
+      if (signal && signal.aborted === true) throw new UploadOcrFehler(OCR_CODES.FEHLER);
+    } catch {
+      throw new UploadOcrFehler(OCR_CODES.FEHLER);
+    }
     if (typeof pruefeFreigabe === "function") {
       let erlaubt = false;
       try {
@@ -262,7 +298,7 @@ export function erzeugeOcrPipelineAdapter(o = {}) {
     try {
       return await ocrFn({
         mime,
-        bytes: Buffer.from(bytes),
+        bytes: Buffer.from(bytesKopie),
         mandant,
         zeroTraining: true,
         loeschfristTage: loeschfristRoh,

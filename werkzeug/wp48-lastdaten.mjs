@@ -23,7 +23,58 @@ export function kanonisch(wert) {
     return `{${Object.keys(wert).sort().filter((k) => wert[k] !== undefined).map((k) => `${JSON.stringify(k)}:${kanonisch(wert[k])}`).join(",")}}`;
   return JSON.stringify(wert);
 }
-export const bestandHash = (b) => createHash("sha256").update(kanonisch(b)).digest("hex");
+export const bestandHash = (b) => bestandHashUndLaenge(b).hash;
+
+const HASH_PUFFER_ZEICHEN = 65536;
+
+/** Streaming-SHA-256 und UTF-16-Länge der kanonischen JSON-Form ohne Gesamtstring im Speicher. */
+export function bestandHashUndLaenge(wert) {
+  const hash = createHash("sha256");
+  let puffer = "";
+  let laenge = 0;
+  const aus = (s) => {
+    laenge += s.length;
+    puffer += s;
+    if (puffer.length >= HASH_PUFFER_ZEICHEN) {
+      hash.update(puffer);
+      puffer = "";
+    }
+  };
+  const schreiben = (w) => {
+    if (Array.isArray(w)) {
+      aus("[");
+      for (let i = 0; i < w.length; i++) {
+        if (i > 0) aus(",");
+        schreiben(w[i] === undefined ? null : w[i]);
+      }
+      aus("]");
+      return;
+    }
+    if (w && typeof w === "object") {
+      aus("{");
+      const keys = Object.keys(w).sort();
+      let erst = true;
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        const v = w[k];
+        if (v === undefined) continue;
+        if (!erst) aus(",");
+        erst = false;
+        aus(JSON.stringify(k));
+        aus(":");
+        schreiben(v);
+      }
+      aus("}");
+      return;
+    }
+    const s = JSON.stringify(w);
+    if (s === undefined) throw new TypeError("kanonisch: Wert nicht serialisierbar");
+    aus(s);
+  };
+  schreiben(wert);
+  if (puffer.length) hash.update(puffer);
+  return { hash: hash.digest("hex"), laenge };
+}
 
 /** Der Bestand einer Zelle. Ohne Angabe gilt der feste SEED. */
 export const lastBestand = (personen, monate, seed = SEED) => bestandErzeugen(personen, monateBis(LAUFEND, monate), seed);

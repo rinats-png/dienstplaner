@@ -354,7 +354,8 @@
     "pruefung:fachabnahme-1-6": "vitest run pruefungen/fachabnahme-1-6-synthetik.test.js",
     "pruefung:fachabnahme-7-12": "vitest run pruefungen/fachabnahme-7-12-synthetik.test.js",
     "crystal:guard": "node skills/centric-crystal/scripts/crystal-guard.mjs",
-    "pruefung:centric-crystal": "vitest run pruefungen/centric-crystal-skill.test.js"
+    "pruefung:centric-crystal": "vitest run pruefungen/centric-crystal-skill.test.js",
+    "pruefung:p29-gesamt": "vitest run pruefungen/p29-w01-wp48-rss.test.js pruefungen/p29-w02-pb35-regelwerke.test.js pruefungen/p29-w03-betreiber-19tabs-nullsafe.test.js pruefungen/p29-w04-tarifzugriff-strikt-matrix.test.js pruefungen/p29-w05-upload-quarantaene-edge.test.js pruefungen/p29-w06-planer-determinismus.test.js pruefungen/p29-w07-mail-einladung-push.test.js pruefungen/p29-w08-pilot-effektivpreis.test.js pruefungen/p29-w09-v4a-excel-bruecke.test.js pruefungen/p29-w10-kontakt-a11y.test.js pruefungen/p29-w11-security-dsgvo-grenzen.test.js pruefungen/p29-w12-rbac-lohn-mittel.test.js pruefungen/p29-w13-schicht-dst-entwurf.test.js pruefungen/p29-w14-ausfall-krank-mitbestimmung.test.js pruefungen/p29-w15-acht-pakete-isolation.test.js pruefungen/p29-w16-pwa-ics-touch.test.js"
   },
   "dependencies": {
     "@tabler/icons-react": "3.61.0",

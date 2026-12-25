@@ -124,7 +124,7 @@ export function pruefePlanungsKonfig(m) {
     ));
   }
 
-  /* 2. Höchstzahl Dienste in Folge (ganze Zahl >= 1) */
+  /* 2. Höchstzahl Dienste in Folge (ganze Zahl 1..FOLGE_EINSTELLUNG_MAX) */
   const mf = einst.maxFolge;
   const mfInfo = PLANUNGS_FELD_INFO.maxFolge;
   if (istLeer(mf)) {
@@ -145,7 +145,7 @@ export function pruefePlanungsKonfig(m) {
     ));
   }
 
-  /* 3. Höchstzahl Nachtdienste in Folge (ganze Zahl 1..366; 0 macht Nachtdienste nicht bewertbar) */
+  /* 3. Höchstzahl Nachtdienste in Folge (ganze Zahl 1..FOLGE_EINSTELLUNG_MAX; 0 macht Nachtdienste nicht bewertbar) */
   const mnf = einst.maxNachtFolge;
   const mnfInfo = PLANUNGS_FELD_INFO.maxNachtFolge;
   if (istLeer(mnf)) {
@@ -196,10 +196,10 @@ export function regelFeldBestandHinweis(feld, wert) {
   if (feld !== "maxFolge" && feld !== "maxNachtFolge") return null;
   const info = PLANUNGS_FELD_INFO[feld];
   if (istLeer(wert)) {
-    return `Gespeichert: fehlt. Für „${info.feldLabel}“ ist eine ganze Zahl ab 1 erforderlich — es wird kein Standardwert still vorausgesetzt.`;
+    return `Gespeichert: fehlt. Für „${info.feldLabel}“ ist eine ganze Zahl von 1 bis ${FOLGE_EINSTELLUNG_MAX} erforderlich — es wird kein Standardwert still vorausgesetzt.`;
   }
   if (feld === "maxNachtFolge" && wert === 0) {
-    return `Gespeichert: 0. Mit 0 kann die automatische Planung Nachtdienste nicht bewerten — erforderlich ist eine ganze Zahl ab 1.`;
+    return `Gespeichert: 0. Mit 0 kann die automatische Planung Nachtdienste nicht bewerten — erforderlich ist eine ganze Zahl von 1 bis ${FOLGE_EINSTELLUNG_MAX}.`;
   }
   if (typeof wert !== "number" || !Number.isInteger(wert) || wert < 1 || wert > FOLGE_EINSTELLUNG_MAX) {
     return `Gespeichert: ${wertKurzText(wert)} (ungültig). Für „${info.feldLabel}“ ist eine ganze Zahl von 1 bis ${FOLGE_EINSTELLUNG_MAX} erforderlich.`;

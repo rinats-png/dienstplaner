@@ -46,13 +46,13 @@ export function LohnfreigabeFreigaben({ vorgabe, offenVorgabe, fehlerVorgabe } =
 
   const laden = async () => {
     try { setDaten(await SP.lohnfreigabeWartend()); setListeFehlt(false); }
-    catch (e) { setFehler(e.message); setListeFehlt(true); setDaten({ vergaben: [] }); }
+    catch (e) { setFehler(e?.message || "Vergaben konnten nicht geladen werden."); setListeFehlt(true); setDaten({ vergaben: [] }); }
   };
   useEffect(() => { if (vorgabe === undefined) laden(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const notwege = (<><VertretungBetreiberKarte api={SP} /><DatenrettungNotwegKarte api={SP} /></>);
   if (daten === null || daten === undefined) return notwege;
-  const vergaben = Array.isArray(daten.vergaben) ? daten.vergaben : [];
+  const vergaben = Array.isArray(daten.vergaben) ? daten.vergaben.filter((v) => v && typeof v === "object") : [];
 
   const schliessen = () => { setOffen(null); setKontakt(""); setBezug(""); setAusweis(""); };
   const mitCode = async (fn) => {
@@ -470,7 +470,7 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
   const m = useMitCode();
   const laden = async () => {
     try { setDaten(await SP.vertraegeLesen()); }
-    catch (e) { m.setFehler(e.message); setDaten({ vertraege: [], unlesbar: 0 }); }
+    catch (e) { m.setFehler(e?.message || "Vertragsdaten konnten nicht geladen werden."); setDaten({ vertraege: [], unlesbar: 0 }); }
   };
   useEffect(() => { if (vorgabe === undefined) laden(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (daten === null || daten === undefined) return null;
@@ -524,7 +524,7 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
           <section aria-label="Vertragsdatensatz" style={{ display: "grid", gap: 12, paddingTop: 12, borderTop: `1px solid ${C.lineSoft}` }}>
             <div style={{ fontSize: 15, fontWeight: 600 }}>{detail.raum} / {detail.mandantId}: {STATUS_TEXT[detail.status]}</div>
             <ol aria-label="Historie" style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 4, fontSize: 13.5 }}>
-              {detail.historie.map((e) => (
+              {(Array.isArray(detail.historie) ? detail.historie : []).filter((e) => e && typeof e === "object").map((e) => (
                 <li key={e.nr}>{e.am}: {e.von ? `${STATUS_TEXT[e.von]} → ` : ""}{STATUS_TEXT[e.nach]} ({e.durch}){e.vermerk ? ` — ${e.vermerk}` : ""}</li>))}
             </ol>
             <Laufzeit l={detail.laufzeit} />
@@ -571,12 +571,12 @@ export function RegelregisterKarte({ vorgabe, vorschauVorgabe, antragVorgabe, fe
   const m = useMitCode();
   const laden = async () => {
     try { setDaten(await SP.regelregisterLesen()); }
-    catch (e) { m.setFehler(e.message); setDaten({ regeln: [], historie: [], loeschwirkung: { freigegeben: false } }); }
+    catch (e) { m.setFehler(e?.message || "Aufbewahrungsregister konnte nicht geladen werden."); setDaten({ regeln: [], historie: [], loeschwirkung: { freigegeben: false } }); }
   };
   useEffect(() => { if (vorgabe === undefined) laden(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (daten === null || daten === undefined) return null;
-  const regeln = Array.isArray(daten.regeln) ? daten.regeln : [];
-  const historie = Array.isArray(daten.historie) ? daten.historie : [];
+  const regeln = Array.isArray(daten.regeln) ? daten.regeln.filter((r) => r && typeof r === "object") : [];
+  const historie = Array.isArray(daten.historie) ? daten.historie.filter((e) => e && typeof e === "object") : [];
   const fehler = m.fehler || fehlerVorgabe || null;
   const aendere = (teil) => { setA({ ...a, ...teil }); setVorschau(null); };
   const antrag = () => ({ name: a.name, status: a.status, gueltigAb: a.gueltigAb, begruendung: a.begruendung.trim(),
@@ -678,13 +678,13 @@ export function Identitaetsklaerung({ vorgabe, api = SP } = {}) {
 
   const laden = async () => {
     try { setDaten(await api.identitaetsklaerungen()); }
-    catch (e) { setFehler(e.message); setDaten({ betriebe: [], arten: {} }); }
+    catch (e) { setFehler(e?.message || "Identitätsklärungen konnten nicht geladen werden."); setDaten({ betriebe: [], arten: {} }); }
   };
   useEffect(() => { if (vorgabe === undefined) laden(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (daten === null || daten === undefined) return null;
-  const betriebe = Array.isArray(daten.betriebe) ? daten.betriebe : [];
+  const betriebe = Array.isArray(daten.betriebe) ? daten.betriebe.filter((b) => b && typeof b === "object") : [];
   const arten = daten.arten && typeof daten.arten === "object" ? daten.arten : {};
-  const offenGesamt = betriebe.reduce((n, b) => n + (Number(b.offen) || 0), 0);
+  const offenGesamt = betriebe.reduce((n, b) => n + (Number(b?.offen) || 0), 0);
   const nichtPruefbar = Array.isArray(daten.nichtPruefbar) ? daten.nichtPruefbar : [];
   const wo = (b) => (b.fremd ? { raum: b.raum } : {});
   const bk = (b) => `${b.fremd ? b.raum : ""}:${b.mandantId}`;

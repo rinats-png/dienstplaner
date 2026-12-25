@@ -95,6 +95,8 @@ const UHR_ENDE_RE = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
 const dienstzeitOk = (x) => !!x && typeof x === "object"
   && typeof x.start === "string" && UHR_START_RE.test(x.start)
   && typeof x.ende === "string" && UHR_ENDE_RE.test(x.ende);
+/** `ruhezeitStunden` weist „24:00“ als NaN ab; als Tagesende entspricht es „00:00“ (Folgetag-Mitternacht). */
+const ruhezeitDienst = (x) => (x && x.ende === "24:00" ? { ...x, ende: "00:00" } : x);
 const echtesIsoDatum = (s) => {
   if (typeof s !== "string" || !ISO_DATUM_RE.test(s)) return false;
   const j = Number(s.slice(0, 4));
@@ -212,7 +214,7 @@ export function kontiZeitraumStunden(modell, dienstzeiten, { von, bis }) {
     if (i + 1 < zr.tage) {
       const nx = modell.tage[mod(i + 1, len)];
       const y = !FREI(nx) ? da(nx) : null;
-      if (x && dienstzeitOk(y) && ruhezeitStunden(tag, x, y) < 11) ruheUnter11++;
+      if (x && dienstzeitOk(y) && ruhezeitStunden(tag, ruhezeitDienst(x), ruhezeitDienst(y)) < 11) ruheUnter11++;
     }
   }
   return {
@@ -275,7 +277,7 @@ export function kontiKennzahlen(modell, dienstzeiten, opt = {}) {
     if (FREI(pv) && FREI(nx)) einzel++;
     if (!FREI(nx) && da(c) && da(nx)) {
       if (stichtag) {
-        if (ruhezeitStunden(addDays(stichtag, i), da(c), da(nx)) < 11) ruheUnter11++;
+        if (ruhezeitStunden(addDays(stichtag, i), ruhezeitDienst(da(c)), ruhezeitDienst(da(nx))) < 11) ruheUnter11++;
       } else {
         let e = toMin(da(c).ende); if (e <= toMin(da(c).start)) e += 1440;
         if ((1440 + toMin(da(nx).start) - e) / 60 < 11) ruheUnter11++;

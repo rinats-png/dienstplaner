@@ -145,7 +145,7 @@ export function BetreiberDienstmodelle({
       .then(async (r) => {
         const d = await r.json().catch(() => ({}));
         if (vergleichSeqRef.current !== seq) return;
-        if (r.ok && d.ok === true && Array.isArray(d.rangfolge)) {
+        if (r.ok && d && d.ok === true && Array.isArray(d.rangfolge)) {
           setServerRangfolge(d.rangfolge);
           setLadeFehler("");
         } else {
@@ -164,7 +164,7 @@ export function BetreiberDienstmodelle({
 
   const modelle = useMemo(() => {
     if (!aktMandant || !Array.isArray(serverRangfolge)) return [];
-    return serverRangfolge.slice(0, 6).map((k) => {
+    return serverRangfolge.filter((k) => k && typeof k === "object").slice(0, 6).map((k) => {
       const basis = modellAusServerEintrag(k, aktMandant);
       const abb = abbildungBewerten(k);
       const abbildbar = typeof basis.abbildbar === "boolean" ? basis.abbildbar && abb.abbildbar : abb.abbildbar;
@@ -238,7 +238,7 @@ export function BetreiberDienstmodelle({
       });
       const d = await r.json().catch(() => ({}));
       if (vorschauSeqRef.current !== seq) return;
-      if (r.ok && d.ok === true && d.vorschau) {
+      if (r.ok && d && d.ok === true && d.vorschau) {
         setServerVorschau(d.vorschau);
         setVorschauFuer({ mandantId: aktMandant.id, modellId: id, abDatum, horizont });
         setTimeout(() => {
@@ -282,7 +282,7 @@ export function BetreiberDienstmodelle({
         }),
       });
       const d = await r.json().catch(() => ({}));
-      if (r.ok && d.ok === true && d.uebernommen) {
+      if (r.ok && d && d.ok === true && d.uebernommen) {
         setErgebnis({
           mandantName: aktMandant.name,
           modellName: gewaehlt.name,

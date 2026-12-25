@@ -17,7 +17,7 @@ import { branchenmodulAnalyse } from "./modul-analyse.mjs";
 import { kleingruppeK } from "./kleingruppe.mjs";
 import { tarifImMonat, TARIF_RANG_VOLL } from "./preise.mjs";
 import { betriebSicht } from "./sicht.mjs";
-import { betriebstag } from "./betriebszeit.mjs";
+import { betriebstag, kalendertagEcht } from "./betriebszeit.mjs";
 
 /** Spezifikation: F8 ab Enterprise (inkl. Corporate und Individual) und nur für die Leitung. */
 export const F8_TARIF = "enterprise";
@@ -182,7 +182,7 @@ function texte(a, b, c, w) {
 export function schichtmodellAnalyse(m, { stichtag }) {
   const folge = m && m.zyklus && m.zyklus.tage;
   if (!Array.isArray(folge) || !folge.length || folge.length > TAGE_MAX || folge.every(istFrei)
-    || typeof m.anker !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(String(stichtag))) return { ok: false, grund: "kein-zyklus" };
+    || typeof m.anker !== "string" || !kalendertagEcht(stichtag)) return { ok: false, grund: "kein-zyklus" };
   const arten = new Map(liste(m.dienstarten).map((d) => [d.id, d]));
   const tage = Math.min((folge.length * 7) / ggt(folge.length, 7), TAGE_MAX);
   const a = legalitaet(m, folge, arten);

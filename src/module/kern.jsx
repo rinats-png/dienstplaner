@@ -27,7 +27,7 @@
    Keine festen Breiten (360 px ohne Querscrollen).
    ========================================================================== */
 import { useState } from "react"; import { ausnahmeAusfuehren } from "./modul-pflege.js";
-import { BRANCHENMODULE, modulEinstellung, modulZustand, modulNurLesen, MITBESTIMMUNG_HINWEIS, GRUNDLAGE_MAX,
+import { BRANCHENMODULE, modulEinstellung, modulGebucht, modulZustand, modulNurLesen, MITBESTIMMUNG_HINWEIS, GRUNDLAGE_MAX,
   pruefeRegelwert, regelwertMigrieren, pruefeModulEinstellung, betrieblicheGrenzeStand, grenzeText, grundlageGueltigText,
   grenzeNichtWirksamText, GRENZE_GRUNDLAGE_ARTEN, GRENZ_TEXT_MAX } from "../../server/lib/branchenmodule.mjs";
 import { REGELN_BRANCHEN } from "../../server/lib/branchenkatalog.mjs";
@@ -332,8 +332,8 @@ export function AuswahlGrenzeEinstellung({ m, mod, k, schema, e, liste, darfAend
 
 /** Kanonische Kopie der Paketliste eines Mandanten (nur für lesende Modul-/Gebucht-Prüfungen). */
 export const gebuchteModulIds = (m, liste = BRANCHENMODULE) => {
-  const paketeKanonisch = new Set((Array.isArray(m && m.pakete) ? m.pakete : []).map((p) => kanonischesPaket(p)));
-  return new Set(liste.filter((x) => Array.isArray(x.pakete) && x.pakete.some((p) => paketeKanonisch.has(kanonischesPaket(p)))).map((x) => x.id));
+  const mPruef = mandantKanonischePakete(m);
+  return new Set(liste.filter((x) => modulGebucht(mPruef, x.id, liste)).map((x) => x.id));
 };
 const mandantKanonischePakete = (m) => (m && Array.isArray(m.pakete)
   ? { ...m, pakete: [...new Set(m.pakete.map((p) => kanonischesPaket(p)))] }
@@ -368,7 +368,7 @@ function ModulZeile({ m, mod, liste, darfSchalten, darfExport, setze, onAusnahme
           onClick={() => herunterladen(`${mod.id}-daten.json`, moduldatenExport(m, mod.id, liste))}>Daten exportieren (JSON)</button></div>)}
       {nurLesen && darfSchalten && onAusnahme && hatModuldaten(m, mod.id, liste) && (
         <AusnahmewegKarte m={m} mod={mod} onAusfuehren={onAusnahme} />)}
-      {an && !nurLesen && Object.entries(mod.parameter || {}).filter(([, s]) => s && s.grundlage && (s.typ === "zahl" || s.typ === "auswahl")).map(([k, s]) => (
+      {zustand === "an" && !nurLesen && Object.entries(mod.parameter || {}).filter(([, s]) => s && s.grundlage && (s.typ === "zahl" || s.typ === "auswahl")).map(([k, s]) => (
         s.typ === "auswahl"
           ? <AuswahlGrenzeEinstellung key={k} m={m} mod={mod} k={k} schema={s} e={e} liste={liste} darfAendern={schaltbar} setze={setze} />
           : <GrenzeEinstellung key={k} m={m} mod={mod} k={k} schema={s} e={e} liste={liste} darfAendern={schaltbar} setze={setze} />))}

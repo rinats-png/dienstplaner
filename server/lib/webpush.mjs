@@ -93,11 +93,14 @@ export async function sendePush(anmeldung, titel, text, ziel, opt = {}) {
   try {
     const zeitUm = new Promise((_, nein) => {
       wecker = setTimeout(() => nein(Object.assign(new Error("zeitueberschreitung"), { zeitUm: true })), PUSH_FRIST_MS + 1000);
+      if (wecker && typeof wecker.unref === "function") wecker.unref();
     });
-    await Promise.race([bib.sendNotification(anmeldung,
+    const sendP = Promise.resolve().then(() => bib.sendNotification(anmeldung,
       JSON.stringify({ titel, text, ziel }),
       { TTL: 24 * 60 * 60, urgency: opt.dringend ? "high" : "normal", timeout: PUSH_FRIST_MS,
-        ...(opt.topic ? { topic: opt.topic } : {}) }), zeitUm]);
+        ...(opt.topic ? { topic: opt.topic } : {}) }));
+    sendP.catch(() => {});
+    await Promise.race([sendP, zeitUm]);
     return { ok: true };
   } catch (e) {
     const status = e && Number.isInteger(e.statusCode) ? e.statusCode : undefined;

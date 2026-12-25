@@ -44,15 +44,21 @@ export const HINWEIS_AUSGELASTET = "Das Kontaktformular nimmt gerade keine weite
   + "erneut oder schreiben Sie direkt an info@centric-dienstplanung.de.";
 export const HINWEIS_AUS ="Das Kontaktformular ist derzeit nicht verfügbar. Bitte schreiben Sie an info@centric-dienstplanung.de.";
 
-const STEUER = new RegExp("[\\u0000-\\u001f\\u007f" + String.fromCharCode(0x2028, 0x2029) + "]");
-const STEUER_AUSSER_ZEILE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/; // eslint-disable-line no-control-regex
+const STEUER = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/; // eslint-disable-line no-control-regex
+const STEUER_GLOB = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g; // eslint-disable-line no-control-regex
+const STEUER_AUSSER_ZEILE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/; // eslint-disable-line no-control-regex
+const STEUER_AUSSER_ZEILE_GLOB = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g; // eslint-disable-line no-control-regex
+const BETREFF_MAX = 240;
 
-/** Einzeilige Angabe: Zeichenkette, getrimmt, ohne Steuerzeichen, höchstens `max` Zeichen. */
+const einzeiligSicher = (w) => String(w ?? "").replace(STEUER_GLOB, " ").replace(/\s+/g, " ").trim();
+
+/** Einzeilige Angabe: Zeichenkette, ohne Steuerzeichen (vor dem Trimmen geprüft), getrimmt, höchstens `max` Zeichen. */
 function zeile(wert, max, { pflicht = false, min = 0 } = {}) {
   if (wert === undefined || wert === null || wert === "") return pflicht ? { fehler: true } : { wert: "" };
   if (typeof wert !== "string") return { fehler: true };
+  if (STEUER.test(wert)) return { fehler: true };
   const w = wert.trim();
-  if (STEUER.test(w) || w.length > max || (pflicht && w.length < Math.max(1, min))) return { fehler: true };
+  if (w.length > max || (pflicht && w.length < Math.max(1, min))) return { fehler: true };
   return { wert: w };
 }
 
@@ -94,7 +100,8 @@ export function pruefen(roh) {
 
   if (r.standorte === undefined || r.standorte === null || r.standorte === "") daten.standorte = null;
   else {
-    const n = typeof r.standorte === "number" ? r.standorte : (typeof r.standorte === "string" && /^\d{1,4}$/.test(r.standorte.trim()) ? Number(r.standorte) : NaN);
+    const rohStandort = typeof r.standorte === "string" && !STEUER.test(r.standorte) ? r.standorte.trim() : null;
+    const n = typeof r.standorte === "number" ? r.standorte : (rohStandort !== null && /^\d{1,4}$/.test(rohStandort) ? Number(rohStandort) : NaN);
     if (!Number.isInteger(n) || n < 1 || n > 9999) felder.standorte = "Bitte eine Zahl von 1 bis 9999 angeben.";
     else daten.standorte = n;
   }
@@ -106,9 +113,10 @@ export function pruefen(roh) {
   /* Die Nachricht ist mehrzeilig; erlaubt sind Zeilenumbrüche und Tabulatoren, keine anderen Steuerzeichen. */
   const n = r.nachricht;
   if (n !== undefined && n !== null && typeof n !== "string") felder.nachricht = "Bitte schreiben Sie Ihr Anliegen in das Textfeld.";
+  else if (typeof n === "string" && STEUER_AUSSER_ZEILE.test(n)) felder.nachricht = "Die Nachricht enthält unzulässige Steuerzeichen.";
   else {
     const t = String(n || "").replace(/\r\n?/g, "\n").trim();
-    if (STEUER_AUSSER_ZEILE.test(t) || t.length > GRENZEN.nachricht) felder.nachricht = `Die Nachricht ist zu lang (höchstens ${GRENZEN.nachricht} Zeichen).`;
+    if (t.length > GRENZEN.nachricht) felder.nachricht = `Die Nachricht ist zu lang (höchstens ${GRENZEN.nachricht} Zeichen).`;
     else if (t.length < NACHRICHT_MIN) felder.nachricht = "Bitte beschreiben Sie Ihr Anliegen in mindestens einem kurzen Satz.";
     else daten.nachricht = t;
   }
@@ -118,21 +126,29 @@ export function pruefen(roh) {
   return Object.keys(felder).length ? { ok: false, felder } : { ok: true, daten };
 }
 
-/** Betreff und Text der Mail an das Postfach. Nur aus geprüften Daten (pruefen), daher ohne Steuerzeichen. */
+/** Betreff und Text der Mail an das Postfach. Zusätzlich zu pruefen() gegen Steuerzeichen/Header-Injection gehärtet. */
 export function nachrichtBauen(d) {
-  const vorf = d.anliegen === "vorfuehrung";
-  const betreff = vorf ? `Website: Produktvorführung für ${d.betrieb || d.name}` : `Website: ${ANLIEGEN[d.anliegen]} von ${d.name}`;
+  const art = d && typeof d.anliegen === "string" && Object.hasOwn(ANLIEGEN, d.anliegen) ? d.anliegen : "kontakt";
+  const vorf = art === "vorfuehrung";
+  const name = einzeiligSicher(d && d.name);
+  const betrieb = einzeiligSicher(d && d.betrieb);
+  const mail = einzeiligSicher(d && d.mail);
+  const tel = einzeiligSicher(d && d.tel);
+  const branche = einzeiligSicher(d && d.branche);
+  const termin = einzeiligSicher(d && d.termin);
+  const nachricht = String((d && d.nachricht) ?? "").replace(/\r\n?/g, "\n").replace(STEUER_AUSSER_ZEILE_GLOB, "").trim();
+  const betreff = einzeiligSicher(vorf ? `Website: Produktvorführung für ${betrieb || name}` : `Website: ${ANLIEGEN[art]} von ${name}`).slice(0, BETREFF_MAX);
   const zeilen = [
-    `Anliegen: ${ANLIEGEN[d.anliegen]}`,
-    `Name: ${d.name}`,
-    `Betrieb: ${d.betrieb || "—"}`,
-    `Antwort an: ${d.mail}`,
-    `Telefon: ${d.tel || "—"}`,
-    ...(d.branche ? [`Branche: ${d.branche}`] : []),
-    ...(d.standorte ? [`Standorte: ${d.standorte}`] : []),
-    ...(vorf ? [`Terminwunsch: ${d.termin || "—"}`] : []),
+    `Anliegen: ${ANLIEGEN[art]}`,
+    `Name: ${name}`,
+    `Betrieb: ${betrieb || "—"}`,
+    `Antwort an: ${mail}`,
+    `Telefon: ${tel || "—"}`,
+    ...(branche ? [`Branche: ${branche}`] : []),
+    ...(d && d.standorte ? [`Standorte: ${d.standorte}`] : []),
+    ...(vorf ? [`Terminwunsch: ${termin || "—"}`] : []),
     "",
-    d.nachricht || "—",
+    nachricht || "—",
     "",
     "—",
     "Gesendet über das Kontaktformular der Website. Die Person hat die Datenschutzhinweise bestätigt.",
@@ -194,10 +210,11 @@ const eingeloest = new Map();
 /** Löst eine Marke ein: true, wenn sie noch frei war (und jetzt vermerkt ist), sonst false. Synchron, also ohne
     Lücke zwischen Prüfen und Vermerken. */
 export function markeEinloesen(marke, jetztMs = Date.now()) {
-  for (const [m, bis] of eingeloest) if (bis < jetztMs) eingeloest.delete(m);
+  for (const [m, bis] of eingeloest) if (bis <= jetztMs) eingeloest.delete(m);
   if (typeof marke !== "string" || eingeloest.has(marke)) return false;
   const t = Number(String(marke).split(".")[0]);
-  eingeloest.set(marke, (Number.isFinite(t) ? t : jetztMs) + MARKE_HOECHST_MS);
+  const basis = Number.isFinite(t) ? Math.min(t, jetztMs) : jetztMs;
+  eingeloest.set(marke, basis + MARKE_HOECHST_MS);
   return true;
 }
 

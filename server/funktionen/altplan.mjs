@@ -137,8 +137,8 @@ export async function altplanBehandeln(req, optionen = {}) {
     };
 
     const t = altplanZeilenAusTabelle(rumpf.tabelle, { jahr: rumpf.jahr });
-    if (t.status !== "ok") return antwort({ status: "nicht_erkannt", grund: t.grund, maskierung });
-    if (!t.zeilen.length) return antwort({ status: "nicht_erkannt", grund: "leer", uebersprungen: t.uebersprungen.slice(0, ALTPLAN_GRENZEN.bericht), maskierung });
+    if (t.status !== "ok") return mitTarifHinweis(antwort({ status: "nicht_erkannt", grund: t.grund, maskierung }), tarifAP.erg);
+    if (!t.zeilen.length) return mitTarifHinweis(antwort({ status: "nicht_erkannt", grund: "leer", uebersprungen: t.uebersprungen.slice(0, ALTPLAN_GRENZEN.bericht), maskierung }), tarifAP.erg);
 
     const einstellungen = mandant.einstellungen;
     const f7aOptIn = kiBetriebsEntscheidung(einstellungen, "F7A") === "OK";

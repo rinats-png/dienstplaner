@@ -90,9 +90,9 @@ export function pruefDetail(p) {
 export function BetriebszustandKarte({ b }) {
   if (!b || !Array.isArray(b.pruefungen)) return null;
   const rang = { kritisch: 0, warnung: 1, ok: 2 };
-  const sicherung = b.pruefungen.find((p) => p.kennung === "sicherung");
-  const uebrige = b.pruefungen.filter((p) => p.kennung !== "sicherung")
-    .sort((x, y) => (rang[x.stufe] ?? 1) - (rang[y.stufe] ?? 1) || x.kennung.localeCompare(y.kennung));
+  const pruefungen = b.pruefungen.filter((p) => p && typeof p === "object" && typeof p.kennung === "string");
+  const sicherung = pruefungen.find((p) => p.kennung === "sicherung");
+  const uebrige = pruefungen.filter((p) => p.kennung !== "sicherung").sort((x, y) => (rang[x.stufe] ?? 1) - (rang[y.stufe] ?? 1) || x.kennung.localeCompare(y.kennung));
   const zeilen = (liste) => liste.map((p) => (
     <div key={p.kennung} style={zeile()}>
       <Pill size="sm" tone={ton(p.stufe)}>{p.stufe}</Pill>
@@ -131,7 +131,7 @@ export function filterOptionen(zaehl, art) {
 /** Protokoll-Einsicht (ohne Zustand, prüfbar ohne Server). `d` ist die Antwort von GET /lage. */
 export function ProtokollInhalt({ d, tage, art, ausgang, setze, laeuft }) {
   const o = filterOptionen(d && d.zaehl, art);
-  const p = (d && d.protokoll) || { treffer: 0, zeilen: [] };
+  const p = { treffer: Number(d?.protokoll?.treffer) || 0, zeilen: Array.isArray(d?.protokoll?.zeilen) ? d.protokoll.zeilen.filter((z) => z && typeof z === "object") : [] };
   return (
     <Card style={{ marginBottom: 20 }}>
       <CardHead>Protokoll-Einsicht</CardHead>

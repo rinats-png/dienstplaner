@@ -58,6 +58,7 @@ import { ohneW16CrHighLever } from "./w16-cr-high-lever-nachtrag.mjs";   // W16-
 import { ohneW19PinFixes } from "./w19-pin-fixes-nachtrag.mjs";   // W19-PIN-FIXES: kein Doppeltext bei lage.text === lage.grund
 import { ohneW20bCrystalD1 } from "./w20b-crystal-d1-nachtrag.mjs";   // W20B-CRYSTAL-D1: BlattHinweis.Provider value={null} in UebernahmeRest
 import { ohneCr425LandscapePolish } from "./cr425-landscape-polish-nachtrag.mjs";   // CR425-LANDSCAPE-POLISH: Fehlertext-/ISO-Datumsanzeige, kein Doppel-Toast bei fremd
+import { ohneP29W10Dialogfokus } from "./p29-w10-dialogfokus-nachtrag.mjs";   // P29-W10: Teilkonfliktfenster mit inert, Escape-Capture & Fokusfalle
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, fixtureBefunde, sha256, SCHNITTE }
   from "./v4-radiusstufen.mjs";
 
@@ -94,7 +95,7 @@ const ATTRIBUTE_BASIS = {
 function rueckgerechnet(datei, tabelle = SPEICHERLAGE_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
-  const text = ohneW2Nachtrag(datei, ohneW3Lage(datei, ohneAnwT031(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneSpeicherfaelle(datei, ohnePlanung1213(datei, ohneKonflikt409(datei, ohneFehlerzustaende1215(datei, ohneLesbarkeit(datei, ohneW4bUxTeilweg(datei, ohneFb703Dialogfokus(datei, ohneVisFix1(datei, ohneWCrystalASpeicherlage(datei, ohneW16CrHighLever(datei, ohneW19PinFixes(datei, ohneW20bCrystalD1(datei, ohneCr425LandscapePolish(datei, lies(datei))))))))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  const text = ohneW2Nachtrag(datei, ohneW3Lage(datei, ohneAnwT031(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneSpeicherfaelle(datei, ohnePlanung1213(datei, ohneKonflikt409(datei, ohneFehlerzustaende1215(datei, ohneLesbarkeit(datei, ohneW4bUxTeilweg(datei, ohneFb703Dialogfokus(datei, ohneVisFix1(datei, ohneWCrystalASpeicherlage(datei, ohneW16CrHighLever(datei, ohneW19PinFixes(datei, ohneW20bCrystalD1(datei, ohneCr425LandscapePolish(datei, ohneP29W10Dialogfokus(datei, lies(datei)))))))))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const st = stellen[i++];
     return st && st.stufe === stufe ? `borderRadius: ${st.alt}` : m;   // Fehler fällt über die Prüfsumme auf
   });
@@ -160,7 +161,7 @@ describe("V4-3b Speicherlage: Messung", () => {
 
   it("Feld- und ARIA-Attribute (role, aria-*, Codefeld) in Reihenfolge wie auf der Basis", () => {
     for (const [d, [n, summe]] of Object.entries(ATTRIBUTE_BASIS)) {
-      const a = attributeIn(ohneW3Lage(d, ohneAnwT031(d, ohneZugangstoer(d, ohneSpeicherfaelle(d, ohnePlanung1213(d, ohneKonflikt409(d, ohneFehlerzustaende1215(d, ohneW4bUxTeilweg(d, ohneFb703Dialogfokus(d, ohneWCrystalASpeicherlage(d, ohneW16CrHighLever(d, ohneW19PinFixes(d, ohneW20bCrystalD1(d, ohneCr425LandscapePolish(d, lies(d))))))))))))))));   // W3-Nachtrag (u. a. IME-sicheres Enter am Codefeld) genau einmal zurück
+      const a = attributeIn(ohneW3Lage(d, ohneAnwT031(d, ohneZugangstoer(d, ohneSpeicherfaelle(d, ohnePlanung1213(d, ohneKonflikt409(d, ohneFehlerzustaende1215(d, ohneW4bUxTeilweg(d, ohneFb703Dialogfokus(d, ohneWCrystalASpeicherlage(d, ohneW16CrHighLever(d, ohneW19PinFixes(d, ohneW20bCrystalD1(d, ohneCr425LandscapePolish(d, ohneP29W10Dialogfokus(d, lies(d)))))))))))))))));   // W3-Nachtrag (u. a. IME-sicheres Enter am Codefeld) genau einmal zurück
       expect(a, d).toHaveLength(n);
       expect(sha256(JSON.stringify(a)), `${d}: Attribute gleich der Basis`).toBe(summe);
     }

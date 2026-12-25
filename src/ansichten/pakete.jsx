@@ -23,9 +23,9 @@ const paketeFuerBranche = (b) => ({
    PAKETVERWALTUNG (Betreiber)
    ========================================================================== */
 export function Pakete({ db, akt }) {
-  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten : [];
+  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten.filter((x) => x && typeof x === "object") : [];
   const [gewaehlt, setGewaehlt] = useState(mandanten[0] ? mandanten[0].id : null);
-  const m = mandanten.find((x) => x?.id === gewaehlt);
+  const m = mandanten.find((x) => x.id === gewaehlt);
   const monat = m ? paketTag().slice(0, 7) : null;
   const pvId = m && monat ? preisversionImMonat(m, monat) : null;
   const pv = pvId ? preisversion(pvId) : null;
@@ -173,7 +173,7 @@ export function Pakete({ db, akt }) {
                     Aussetzung greifen). Gebuchte Pakete erscheinen als „Pilot – freigeschaltet, nicht
                     berechnet“ mit nutzbaren und noch nicht nutzbaren Funktionen; im Pilot darf der
                     Betreiber auch noch nicht regulär freigegebene Pakete zubuchen.
-                    {pilotAktiv(m) && ` Aktiv seit ${m.preisgestaltung?.pilot?.seit || "—"}.`}
+                    {pilotAktiv(m) && m?.preisgestaltung?.pilot?.seit && ` Aktiv seit ${m.preisgestaltung.pilot.seit}.`}
                   </div>
                 </div>
                 <Schalter an={pilotAktiv(m)} label="Pilotbetrieb" onChange={() => akt.setzePilot(m.id, !pilotAktiv(m))} />

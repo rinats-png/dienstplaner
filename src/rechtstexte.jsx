@@ -23,6 +23,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { C } from "./farben.js";
 import { Icon } from "./gestalt/icons.jsx";
 import { RECHTSTEXTE_ANGEZEIGT } from "./rechtstexte-anzeige.js";
+import { useDialogFokus } from "./ui/dialogfokus.js";
 
 import impressumMd from "../rechtliches/impressum.md?raw";
 import datenschutzMd from "../rechtliches/datenschutz.md?raw";
@@ -346,29 +347,7 @@ export function Rechtliches({ start = "impressum", eingebettet = false, flaeche 
  */
 export function RechtFenster({ start, onClose }) {
   const rahmen = useRef(null);
-
-  useEffect(() => {
-    const f = (e) => {
-      if (e.key === "Escape") { onClose(); return; }
-      if (e.key === "Tab" && rahmen.current) {
-        const fokus = [...rahmen.current.querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')];
-        if (!fokus.length) return;
-        const erstes = fokus[0];
-        const letztes = fokus[fokus.length - 1];
-        if (e.shiftKey && (document.activeElement === erstes || document.activeElement === rahmen.current)) {
-          e.preventDefault();
-          letztes.focus();
-        } else if (!e.shiftKey && document.activeElement === letztes) {
-          e.preventDefault();
-          erstes.focus();
-        }
-      }
-    };
-    window.addEventListener("keydown", f);
-    const vorher = document.activeElement;
-    if (rahmen.current) rahmen.current.focus();
-    return () => { window.removeEventListener("keydown", f); if (vorher) vorher.focus?.(); };
-  }, [onClose]);
+  useDialogFokus(rahmen, true, onClose, true);
 
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="rechtfenster-titel"

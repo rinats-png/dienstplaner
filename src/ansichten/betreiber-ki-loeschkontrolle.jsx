@@ -91,7 +91,7 @@ function vorgangTon(v) {
 
 function vorgaengeSortiert(liste) {
   if (!Array.isArray(liste)) return [];
-  return [...liste].filter(Boolean).sort((a, b) => ((a.fristAblaufAm || 0) - (b.fristAblaufAm || 0)) || String(a.id || "").localeCompare(String(b.id || "")));
+  return [...liste].filter((v) => v && typeof v === "object").sort((a, b) => ((a.fristAblaufAm || 0) - (b.fristAblaufAm || 0)) || String(a.id || "").localeCompare(String(b.id || "")));
 }
 
 function fehlerText(e, fallback) {
@@ -140,7 +140,7 @@ export function BetreiberKiLoeschkontrolleAnsicht({
     pausierteScopes: 0,
     lesefehler: false,
   };
-  const sperren = daten && Array.isArray(daten.sperren) ? daten.sperren : [];
+  const sperren = daten && Array.isArray(daten.sperren) ? daten.sperren.filter((s) => s && typeof s === "object") : [];
   const vorgaenge = vorgaengeSortiert(daten && daten.vorgaenge);
   const hinweis = (daten && daten.hinweis) || KI_LOESCHKONTROLLE_HINWEIS;
 

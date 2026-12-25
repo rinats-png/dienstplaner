@@ -101,9 +101,10 @@ const BACKOFF_VORGABE_S = [60, 300, 1800, 7200];
 /** Abstände in Sekunden vor Versuch 2, 3, … Aus CENTRIC_ZUSTELL_BACKOFF (Komma). */
 export function backoffPlan(env = process.env.CENTRIC_ZUSTELL_BACKOFF) {
   if (env === undefined || env === null || String(env).trim() === "") return BACKOFF_VORGABE_S;
-  const teile = String(env).split(",").map((x) => Number(x.trim()));
-  if (!teile.length || teile.length > 10 || teile.some((x) => !Number.isFinite(x) || x < 0 || x > 7 * 24 * 3600))
-    return BACKOFF_VORGABE_S;
+  const rohTeile = String(env).split(",").map((x) => x.trim());
+  if (!rohTeile.length || rohTeile.length > 10 || rohTeile.some((x) => x === "")) return BACKOFF_VORGABE_S;
+  const teile = rohTeile.map(Number);
+  if (teile.some((x) => !Number.isFinite(x) || x < 0 || x > 7 * 24 * 3600)) return BACKOFF_VORGABE_S;
   return teile;
 }
 
@@ -117,7 +118,9 @@ export const naechsterVersuch = (versuch, jetzt, plan = backoffPlan()) =>
 /* ------------------------------------------------------------ Kontingente */
 
 const grenze = (name, vorgabe) => {
-  const w = Number(process.env[name]);
+  const roh = process.env[name];
+  if (roh === undefined || String(roh).trim() === "") return vorgabe;
+  const w = Number(roh);
   return Number.isInteger(w) && w >= 0 && w <= 100000 ? w : vorgabe;
 };
 

@@ -137,7 +137,7 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
     } },
   { modul: "tourenplan", ort: "tag", titel: "Tourenplan (Ambulante Pflege)",
     ansicht: (k) => {
-      const offen = !modulNurLesen(k.m, "tourenplan");
+      const offen = modulAktiv(k.m, "tourenplan", BRANCHENMODULE);
       const darfOrgEdit = offen && typeof k.darf === "function" && k.darf("org.edit");
       const darfPlanEdit = offen && typeof k.darf === "function" && (darfOrgEdit || k.darf("plan.edit.all"));
       return h(TourenplanAnsicht, {
@@ -156,7 +156,7 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
     } },
   { modul: "lagerwellen", ort: "tag", titel: "Lager- und Verladewellen",
     ansicht: (k) => {
-      const offen = !modulNurLesen(k.m, "lagerwellen");
+      const offen = modulAktiv(k.m, "lagerwellen", BRANCHENMODULE);
       const darfOrgEdit = offen && typeof k.darf === "function" && k.darf("org.edit");
       const darfPlanEdit = offen && typeof k.darf === "function" && (darfOrgEdit || k.darf("plan.edit.all"));
       return h(LagerwellenAnsicht, {
@@ -171,7 +171,7 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
     } },
   { modul: "revierkontrolle", ort: "tag", titel: "Revierkontrolle & Werkschutz",
     ansicht: (k) => {
-      const offen = !modulNurLesen(k.m, "revierkontrolle");
+      const offen = modulAktiv(k.m, "revierkontrolle", BRANCHENMODULE);
       const darfOrgEdit = offen && typeof k.darf === "function" && k.darf("org.edit");
       const darfPlanEdit = offen && typeof k.darf === "function" && (darfOrgEdit || k.darf("plan.edit.all"));
       return h(RevierkontrolleAnsicht, {
@@ -191,7 +191,7 @@ export const MODUL_OBERFLAECHEN = Object.freeze([
     } },
   { modul: "wechselschicht", ort: "tag", titel: "Komplexe Wechselschichtmodelle",
     ansicht: (k) => {
-      const offen = !modulNurLesen(k.m, "wechselschicht");
+      const offen = modulAktiv(k.m, "wechselschicht", BRANCHENMODULE);
       const darfOrgEdit = offen && typeof k.darf === "function" && k.darf("org.edit");
       const kannSchreiben = offen && typeof k.darf === "function" && (darfOrgEdit || k.darf("plan.edit.all"));
       return h(WechselschichtAnsicht, {

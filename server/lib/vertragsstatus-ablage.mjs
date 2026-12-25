@@ -16,6 +16,7 @@ const PRAEFIX = "vertrag:";
 const ID_FORM = /^[0-9a-f]{32}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const ANKER_BEKANNT = new Set(["fassung", "id", "ids", "vertraege", "aktualisiert", "siegel"]);
+const EINTRAG_BEKANNT = new Set(["anzahl", "kopfHash", "hashes"]);
 const zufall = () => randomBytes(16).toString("hex");
 const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const pfefferVorhanden = (p) => typeof p === "string" && p.trim() !== "";
@@ -73,7 +74,8 @@ export function vertragAnkerValidieren(o, { pfeffer } = {}) {
     || typeof o.siegel !== "string" || !HEX64.test(o.siegel))
     throw kaputt("ist beschädigt");
   for (const [k, e] of Object.entries(o.vertraege)) {
-    if (!HEX64.test(k) || !objekt(e) || !Number.isInteger(e.anzahl) || e.anzahl < 1
+    if (!HEX64.test(k) || !objekt(e) || Object.keys(e).some((ek) => !EINTRAG_BEKANNT.has(ek))
+      || !Number.isInteger(e.anzahl) || e.anzahl < 1
       || typeof e.kopfHash !== "string" || !HEX64.test(e.kopfHash)
       || !Array.isArray(e.hashes) || e.hashes.length !== e.anzahl
       || !e.hashes.every((h) => typeof h === "string" && HEX64.test(h))

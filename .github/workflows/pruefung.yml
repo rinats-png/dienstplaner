@@ -631,6 +631,8 @@ jobs:
         run: npm run pruefung:fachabnahme-1-6
       - name: Fachliche Abnahmen 7-12 (synthetisch)
         run: npm run pruefung:fachabnahme-7-12
+      - name: P29 Härtungen (W01-W16)
+        run: npm run pruefung:p29-gesamt
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail

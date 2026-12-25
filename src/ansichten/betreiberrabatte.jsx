@@ -142,9 +142,9 @@ export function BetreiberRabatte({ db }) {
     setFehler(null);
     try {
       const res = await SP.rabatteLesen(filterMandant || undefined);
-      setDaten(res);
+      setDaten(res && typeof res === "object" ? res : null);
     } catch (e) {
-      setFehler(e.message || "Rabatte konnten nicht geladen werden.");
+      setFehler(e?.message || "Rabatte konnten nicht geladen werden.");
     }
   }, [filterMandant]);
 
@@ -153,8 +153,9 @@ export function BetreiberRabatte({ db }) {
   const alleMandanten = useMemo(() => {
     const map = new Map();
     for (const m of mandantenListe) map.set(m.id, m);
-    for (const k of (Array.isArray(daten?.konditionen) ? daten.konditionen : [])) {
-      if (k && !map.has(k.mandantId)) map.set(k.mandantId, { id: k.mandantId, name: k.mandantName || k.mandantId, tarif: "pro", preisversion: AKTUELLE_PREISVERSION });
+    const konditionen = Array.isArray(daten?.konditionen) ? daten.konditionen.filter((k) => k && typeof k === "object") : [];
+    for (const k of konditionen) {
+      if (!map.has(k.mandantId)) map.set(k.mandantId, { id: k.mandantId, name: k.mandantName || k.mandantId, tarif: "pro", preisversion: AKTUELLE_PREISVERSION });
     }
     return [...map.values()];
   }, [mandantenListe, daten]);
@@ -375,16 +376,16 @@ export function BetreiberRabatte({ db }) {
       });
       setVorschau(res);
     } catch (e) {
-      setFehler(e.message || "Vorschau konnte nicht berechnet werden.");
+      setFehler(e?.message || "Vorschau konnte nicht berechnet werden.");
     } finally {
       setLaeuft(false);
     }
   };
 
-  const konditionen = Array.isArray(daten?.konditionen) ? daten.konditionen : [];
-  const aktive = konditionen.filter((k) => k && k.status === "aktiv");
-  const beendete = konditionen.filter((k) => k && k.status !== "aktiv");
-  const meldungen = Array.isArray(daten?.benachrichtigungen) ? daten.benachrichtigungen : [];
+  const konditionen = Array.isArray(daten?.konditionen) ? daten.konditionen.filter((k) => k && typeof k === "object") : [];
+  const aktive = konditionen.filter((k) => k.status === "aktiv");
+  const beendete = konditionen.filter((k) => k.status !== "aktiv");
+  const meldungen = Array.isArray(daten?.benachrichtigungen) ? daten.benachrichtigungen.filter((b) => b && typeof b === "object") : [];
 
   return (
     <div className="c15-rab-seite">
@@ -736,7 +737,7 @@ export function BetreiberRabatte({ db }) {
                   </div>
                   <span className="c15-rab-meta">{konditionKurzbeschreibung(k)}</span>
                   <span className="c15-rab-meta">
-                    Beendet{k.beendetAm ? ` am ${k.beendetAm.slice(0, 10)}` : ""}{k.beendetGrund ? ` · ${k.beendetGrund}` : ""}
+                    Beendet{typeof k.beendetAm === "string" ? ` am ${k.beendetAm.slice(0, 10)}` : ""}{k.beendetGrund ? ` · ${k.beendetGrund}` : ""}
                   </span>
                 </div>
               </div>

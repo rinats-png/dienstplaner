@@ -48,7 +48,7 @@ export function Selbststarts({ db, akt }) {
   const laden = async (t) => {
     setLaeuft(true); setFehler(null);
     try { setStand(await SP.lage(t || tage)); }
-    catch (e) { setFehler(e.message); }
+    catch (e) { setFehler(e?.message || "Lage konnte nicht geladen werden."); }
     finally { setLaeuft(false); }
   };
   useEffect(() => { laden(tage); }, [tage]);
@@ -73,7 +73,9 @@ export function Selbststarts({ db, akt }) {
     finally { setLoescht(null); }
   };
 
-  const liste = Array.isArray(stand?.selbststarts) ? stand.selbststarts : [];
+  const liste = Array.isArray(stand?.selbststarts) ? stand.selbststarts.filter((s) => s && typeof s === "object") : [];
+  const auffaellig = Array.isArray(stand?.auffaellig) ? stand.auffaellig.filter((a) => a && typeof a === "object") : [];
+  const lohnfreigabe = Array.isArray(stand?.lohnfreigabe) ? stand.lohnfreigabe.filter((z) => z && typeof z === "object") : [];
   /* Nicht noch eine Tabelle: der Name kommt aus dem Branchenprofil, und
      alte Kennungen führt brancheVon selbst zurück. */
   const brancheName = (id) => brancheVon(id).name;
@@ -114,7 +116,7 @@ export function Selbststarts({ db, akt }) {
         <Card still style={{ marginBottom: 20, padding: "18px var(--pad-x, 20px)", borderLeft: va.stufe === "warnung" ? `3px solid ${C.warn}` : undefined }}>
           <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap", fontSize: 14 }}>
             <span>{!va.aktiv ? "Verwalterschlüssel: keiner aktiv"
-              : va.laeuftAb ? `Verwalterschlüssel gültig bis ${va.laeuftAb.slice(0, 10)} (noch ${va.tageBisAblauf} Tage)`
+              : va.laeuftAb ? `Verwalterschlüssel gültig bis ${String(va.laeuftAb).slice(0, 10)} (noch ${va.tageBisAblauf} Tage)`
                 : "Verwalterschlüssel unbefristet (vor der 90-Tage-Regel ausgestellt)"}</span>
             {va.stufe === "warnung" && <Pill size="sm" tone="warn">Erneuerung fällig</Pill>}
           </div>
@@ -216,8 +218,8 @@ export function Selbststarts({ db, akt }) {
               {[["Vorgänge", stand.gesamt, null],
                 ["Abgewiesen", stand.abgewiesen, stand.abgewiesen ? "warn" : null],
                 ["Fehler", stand.fehler, stand.fehler ? "danger" : null],
-                ["Auffällige Herkünfte", (Array.isArray(stand.auffaellig) ? stand.auffaellig : []).length,
-                  (Array.isArray(stand.auffaellig) ? stand.auffaellig : []).length ? "warn" : null]].map(
+                ["Auffällige Herkünfte", auffaellig.length,
+                  auffaellig.length ? "warn" : null]].map(
                 ([label, wert, ton]) => (
                 <div key={label}>
                   <div style={{ fontSize: 12.5, color: C.dim }}>{label}</div>
@@ -226,26 +228,26 @@ export function Selbststarts({ db, akt }) {
                     {zahl(wert || 0)}</div>
                 </div>))}
             </div>
-            {Array.isArray(stand.auffaellig) && stand.auffaellig.length > 0 && (
+            {auffaellig.length > 0 && (
               <div style={{ padding: "0 var(--pad-x) 18px" }}>
                 <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.55, marginBottom: 10 }}>
                   Mehrfach abgewiesene Herkünfte. Kennungen sind gekürzte Prüfsummen —
                   keine Adressen im Klartext.
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  {stand.auffaellig.slice(0, 8).map((a, i) => (
+                  {auffaellig.slice(0, 8).map((a, i) => (
                     <Pill key={i} size="sm" tone="warn">
                       {String(a?.kennung || "").slice(0, 10)}… · {a?.versuche ?? 0}×</Pill>))}
                 </div>
               </div>)}
             {/* W52-Review (d): Betreiberhinweis — Vergabe und Entzug des Einzelrechts „Lohnfreigabe“ (nur mit Schalter belegt). */}
-            {Array.isArray(stand.lohnfreigabe) && stand.lohnfreigabe.length > 0 && (
+            {lohnfreigabe.length > 0 && (
               <div style={{ padding: "0 var(--pad-x) 18px" }}>
                 <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.55, marginBottom: 10 }}>
                   Recht zur Lohnfreigabe vergeben oder entzogen — bei Unklarheit mit dem Betrieb klären.
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  {stand.lohnfreigabe.slice(0, 8).map((z, i) => (
+                  {lohnfreigabe.slice(0, 8).map((z, i) => (
                     <Pill key={i} size="sm" tone={z.ausgang === "erfolg" ? "warn" : undefined}>
                       {String(z.zeit || "").slice(0, 10)} · {String(z.zusatz || z.ausgang || "")}</Pill>))}
                 </div>

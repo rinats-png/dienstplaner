@@ -31,9 +31,10 @@ const monatPlus = (monat, n) => {
   return `${Math.floor(z / 12)}-${String((z % 12) + 1).padStart(2, "0")}`;
 };
 export function TarifwechselFormular({ s, akt, offenVorgabe = false }) {
+  if (!s || typeof s !== "object") s = /** @type {any} */ ({});
   const laufend = betriebstag().slice(0, 7);
   const monate = Array.from({ length: 13 }, (_, i) => monatPlus(laufend, i + 1));
-  const tarife = stufenFuer(AKTUELLE_PREISVERSION).filter((t) => t.id !== s.tarif);
+  const tarife = stufenFuer(AKTUELLE_PREISVERSION).filter((t) => t.id !== s?.tarif);
   const [offen, setOffen] = useState(offenVorgabe);
   const [zu, setZu] = useState(tarife[0] ? tarife[0].id : "");
   const [zustimmung, setZustimmung] = useState("");
@@ -58,7 +59,7 @@ export function TarifwechselFormular({ s, akt, offenVorgabe = false }) {
     <Btn size="sm" disabled={!!vorgemerkt} onClick={() => setOffen(true)}>Tarif wechseln</Btn>
   </>);
   return (
-    <section aria-label={`Tarifwechsel ${s.name}`} style={{ flexBasis: "100%", display: "grid", gap: 12, maxWidth: 460 }}>
+    <section aria-label={`Tarifwechsel ${s?.name || ""}`} style={{ flexBasis: "100%", display: "grid", gap: 12, maxWidth: 460 }}>
       <Field label="Neuer Tarif" hint={`Preisversion ${AKTUELLE_PREISVERSION}; vereinbart ist ${name}.`}>
         <Sel value={zu} onChange={(e) => setZu(e.target.value)}>
           {tarife.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Sel></Field>
@@ -131,13 +132,15 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
   const [neu, setNeu] = useState(false);
   const [form, setForm] = useState({ name: "", branche: "sicherheit", tarif: "pro", kontakt: "", anschrift: "" });
   const monat = paketTag().slice(0, 7);
-  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten : [];
+  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten.filter((m) => m && typeof m === "object") : [];
   const hatPaketKuendigung = (s) => {
-    const m = mandanten.find((x) => x?.id === s.id);
+    const m = mandanten.find((x) => x.id === s.id);
     return !!m && (Array.isArray(m.pakete) ? m.pakete : [])
       .some((id) => paketKuendigung(m, id) !== null && !paketGekuendigtZum(m, id, monat));
   };
-  const sichten = mandanten.filter((m) => m && typeof m === "object").map((m) => betreiberSicht(db, m));
+  const sichten = mandanten.map((m) => betreiberSicht(db,
+    Array.isArray(m.personen) && Array.isArray(m.einheiten) && Array.isArray(m.dienstarten)
+      ? m : { ...m, personen: Array.isArray(m.personen) ? m.personen : [], einheiten: Array.isArray(m.einheiten) ? m.einheiten : [], dienstarten: Array.isArray(m.dienstarten) ? m.dienstarten : [] }));
   const mrr = sichten.reduce((a, s) => a + (Number.isFinite(Number(s?.preis?.wirksam)) ? Number(s.preis.wirksam) : 0), 0);
   const zusatzPlaner = sichten.reduce((a, s) => a + (s?.preis?.zusatzPlaner || 0), 0);
   const zuschlagsstandorte = sichten.reduce((a, s) => a + (Array.isArray(s?.preis?.standortzuschlaege?.posten) ? s.preis.standortzuschlaege.posten.length : 0), 0);
@@ -150,7 +153,7 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
       <div className="c15-bm-kpis">
       <KpiRow min={150}>
         <Kpi label="Wiederkehrender Umsatz" value={eur0(mrr)} unit="/ Monat" tone="accent"
-          sub={`${sichten.filter((s) => s.preis.zahlt).length} von ${sichten.length} zahlend`} />
+          sub={`${sichten.filter((s) => s.preis?.zahlt).length} von ${sichten.length} zahlend`} />
         <Kpi label="Zusatz-Planer" value={zahl(zusatzPlaner)} sub="über alle Mandanten hinweg" />
         <Kpi label="Zuschlagspflichtige Standorte" value={zahl(zuschlagsstandorte)} sub="über dem jeweiligen Kontingent" />
         <Kpi label="Jahreswert" value={eur0(mrr * 12)} sub="bei unverändertem Bestand" />
@@ -214,12 +217,12 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
                 </div>
                 <div className="karte" style={{ padding: "12px 14px", background: C.bg }}>
                   <div style={{ fontSize: 11.5, color: C.dim, marginBottom: 7 }}>Monatspreis</div>
-                  <div style={{ fontSize: 20, fontWeight: 650, color: s.preis.zahlt ? C.accent : C.dimmer, ...NUM }}>{eur(s.preis.gesamt)}</div>
+                  <div style={{ fontSize: 20, fontWeight: 650, color: s.preis?.zahlt ? C.accent : C.dimmer, ...NUM }}>{eur(s.preis?.gesamt)}</div>
                   <div style={{ fontSize: 10.5, color: C.dimmer, marginTop: 3, ...NUM }}>
-                    {eur(s.preis.grund)} Grund
-                    {s.preis.summePlaner > 0 ? ` + ${eur(s.preis.summePlaner)} Planer` : ""}
-                    {s.preis.summeStandorte > 0 ? ` + ${eur(s.preis.summeStandorte)} Standort` : ""}
-                    {s.preis.summePakete > 0 ? ` + ${eur(s.preis.summePakete)} Paket` : ""}
+                    {eur(s.preis?.grund)} Grund
+                    {s.preis?.summePlaner > 0 ? ` + ${eur(s.preis.summePlaner)} Planer` : ""}
+                    {s.preis?.summeStandorte > 0 ? ` + ${eur(s.preis.summeStandorte)} Standort` : ""}
+                    {s.preis?.summePakete > 0 ? ` + ${eur(s.preis.summePakete)} Paket` : ""}
                     {hatPaketKuendigung(s) ? " · Kündigung vorgemerkt" : ""}</div>
                 </div>
                 </div>

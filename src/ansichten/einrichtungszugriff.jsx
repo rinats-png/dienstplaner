@@ -155,19 +155,19 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
     setLaedt(true);
     try {
       const res = await einrichtungszugriffListe();
-      const eintraege = Array.isArray(res.vorgaenge) ? res.vorgaenge : [];
+      const eintraege = Array.isArray(res?.vorgaenge) ? res.vorgaenge.filter((x) => x && typeof x === "object") : [];
       setListe(eintraege);
       const ziel = behalteId || auswahlId || (eintraege[0] && eintraege[0].id) || "";
       if (ziel && eintraege.some((x) => x.id === ziel)) {
         setAuswahlId(ziel);
         const d = await einrichtungszugriffDetail(ziel);
-        setDetail(d.vorgang || null);
-        setRollenEntwurf((d.vorgang && d.vorgang.rollenEntwurf) || {});
+        setDetail((d && d.vorgang) || null);
+        setRollenEntwurf((d && d.vorgang && d.vorgang.rollenEntwurf) || {});
       } else {
         setDetail(null);
       }
     } catch (e) {
-      setFehler(e.message || "Daten konnten nicht geladen werden.");
+      setFehler(e?.message || "Daten konnten nicht geladen werden.");
     } finally {
       setLaedt(false);
       setInitialLaedt(false);
@@ -185,10 +185,10 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
     setLaedt(true);
     try {
       const d = await einrichtungszugriffDetail(id);
-      setDetail(d.vorgang || null);
-      setRollenEntwurf((d.vorgang && d.vorgang.rollenEntwurf) || {});
+      setDetail((d && d.vorgang) || null);
+      setRollenEntwurf((d && d.vorgang && d.vorgang.rollenEntwurf) || {});
     } catch (e) {
-      setFehler(e.message || "Vorgang konnte nicht geladen werden.");
+      setFehler(e?.message || "Vorgang konnte nicht geladen werden.");
     } finally {
       setLaedt(false);
     }
@@ -207,9 +207,9 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
       }
       if (erfolgsText) setMeldung(erfolgsText);
       const res = await einrichtungszugriffListe();
-      setListe(Array.isArray(res.vorgaenge) ? res.vorgaenge : []);
+      setListe(Array.isArray(res?.vorgaenge) ? res.vorgaenge.filter((x) => x && typeof x === "object") : []);
     } catch (e) {
-      setFehler(e.message || "Aktion fehlgeschlagen.");
+      setFehler(e?.message || "Aktion fehlgeschlagen.");
     } finally {
       setLaedt(false);
     }
@@ -238,7 +238,9 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
   const aktiverSchritt = schrittStand(detail);
   const st = detail ? statusTon(detail.status) : null;
   const preis = detail && detail.preisVorschau;
-  const konflikte = (detail && detail.konflikte) || [];
+  const personal = Array.isArray(detail?.personal) ? detail.personal.filter((p) => p && typeof p === "object") : [];
+  const konflikte = Array.isArray(detail?.konflikte) ? detail.konflikte.filter((k) => k && typeof k === "object") : [];
+  const audit = Array.isArray(detail?.audit) ? detail.audit.filter((a) => a && typeof a === "object") : [];
   const fehlerAnzahl = konflikte.filter((k) => k.schwere === "fehler").length;
 
   return (
@@ -651,7 +653,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
           )}
 
           {/* Rollenentwurf & Kundenbearbeitung (Schritte 8 & 12) */}
-          {!detail.rohdatenVerborgen && Array.isArray(detail.personal) && detail.personal.length > 0 && (
+          {!detail.rohdatenVerborgen && personal.length > 0 && (
             <Card>
               <CardHead
                 right={
@@ -689,7 +691,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {detail.personal.map((p) => (
+                    {personal.map((p) => (
                       <tr
                         key={p.key}
                         style={{
@@ -837,16 +839,16 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
               </CardHead>
               <div style={{ padding: "18px 24px", display: "grid", gap: 14 }}>
                 <KpiRow min={170}>
-                  <Kpi label="Aktueller Monatspreis" value={eur(preis.vorher.gesamt)} />
-                  <Kpi label="Nach Übernahme" value={eur(preis.nachher.gesamt)} />
+                  <Kpi label="Aktueller Monatspreis" value={eur(preis.vorher?.gesamt)} />
+                  <Kpi label="Nach Übernahme" value={eur(preis.nachher?.gesamt)} />
                   <Kpi
                     label="Differenz / Monat"
                     value={`${preis.differenzMonatlich >= 0 ? "+" : ""}${eur(preis.differenzMonatlich)}`}
                   />
                   <Kpi
                     label="Mitarbeiter / Planer"
-                    value={`${preis.mitarbeiter.nachher} / ${preis.planer.nachher}`}
-                    sub={`vorher ${preis.mitarbeiter.vorher} / ${preis.planer.vorher}`}
+                    value={`${preis.mitarbeiter?.nachher ?? "—"} / ${preis.planer?.nachher ?? "—"}`}
+                    sub={`vorher ${preis.mitarbeiter?.vorher ?? "—"} / ${preis.planer?.vorher ?? "—"}`}
                   />
                 </KpiRow>
                 {Array.isArray(preis.schwellenHinweise) && preis.schwellenHinweise.length > 0 && (
@@ -862,7 +864,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
                           fontSize: 13,
                         }}
                       >
-                        {h.text}
+                        {h?.text}
                       </div>
                     ))}
                   </div>
@@ -921,10 +923,10 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
 
           {/* Audit-Protokoll (Schritt 16) */}
           <Card>
-            <CardHead right={<Pill size="sm">{(detail.audit || []).length} Einträge</Pill>}>
+            <CardHead right={<Pill size="sm">{audit.length} Einträge</Pill>}>
               16. Unveränderliches Audit-Protokoll
             </CardHead>
-            {(!detail.audit || detail.audit.length === 0) ? (
+            {audit.length === 0 ? (
               <div style={{ padding: "16px 24px", fontSize: 13, color: C.dim }}>Noch keine Einträge.</div>
             ) : (
               <Scrollbereich label="Einrichtungszugriff, unveränderliches Audit-Protokoll">
@@ -940,7 +942,7 @@ export function Einrichtungszugriff({ modus = "kunde", sitz, db }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {detail.audit.map((a) => (
+                    {audit.map((a) => (
                       <tr key={a.nr} style={{ borderBottom: `1px solid ${C.lineSoft}` }}>
                         <td style={{ padding: "10px 16px", ...NUM }}>{a.nr}</td>
                         <td style={{ padding: "10px 12px", ...NUM }}>{zeitAnzeige(a.zeitpunkt)}</td>

@@ -186,7 +186,7 @@ export function BetreiberDatenschutz({
     return <ZugangsSperre titel="Datenschutz" sub="Datenschutzvorfälle, Vertragsdaten, Identitätsklärung und Register." meldung={zugang.meldung} />;
   }
 
-  const vorfaelle = daten && daten.meldungen && Array.isArray(daten.meldungen.vorfaelle) ? daten.meldungen.vorfaelle : null;
+  const vorfaelle = daten && daten.meldungen && Array.isArray(daten.meldungen.vorfaelle) ? daten.meldungen.vorfaelle.filter((v) => v && typeof v === "object") : null;
 
   return (
     <div className="c15-bgov-seite" aria-busy={laeuft ? "true" : undefined}>
