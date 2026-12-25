@@ -15,7 +15,7 @@ function adressAenderungen(db, tage) {
     if (!m || typeof m !== "object") continue;
     const personen = Array.isArray(m.personen) ? m.personen : [];
     for (const a of (Array.isArray(m.adressAenderungen) ? m.adressAenderungen : [])) {
-      if (!a || typeof a.zeit !== "string") continue;
+      if (!a || typeof a !== "object" || typeof a.zeit !== "string") continue;
       if (a.zeit.slice(0, 10) < grenze) continue;
       const p = personen.find((x) => x && x.id === a.personId);
       out.push({ ...a, mandant: m.name, mandantId: m.id,
@@ -46,7 +46,7 @@ export function Adressaenderungen({ db }) {
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 14, fontWeight: 550 }}>{a.mandant}</div>
             <div style={{ fontSize: 12.5, color: C.dim, marginTop: 3 }}>
-              {a.rolle} · {fLang(a.zeit.slice(0, 10))}</div>
+              {a.rolle} · {/^\d{4}-\d{2}-\d{2}/.test(a.zeit) ? fLang(a.zeit.slice(0, 10)) : "—"}</div>
           </div>
           <div style={{ fontSize: 13, textAlign: "right", minWidth: 0 }}>
             {a.von && <div style={{ color: C.dim, textDecoration: "line-through" }}>{a.von}</div>}

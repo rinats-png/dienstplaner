@@ -197,3 +197,16 @@
   gap: 10px;
   margin-top: 4px;
 }
+
+@media (pointer: coarse), (max-width: 768px) {
+  .c15-k2fa-knopf,
+  .c15-k2fa-feld {
+    min-height: 44px;
+  }
+
+  .c15-k2fa-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

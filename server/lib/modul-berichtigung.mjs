@@ -45,6 +45,7 @@ export const NACH_ABSCHLUSS_TEXT = "Berichtigung nach Abschluss";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const hat = (o, k) => istObjekt(o) && Object.prototype.hasOwnProperty.call(o, k);
+const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
 const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const kopie = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
@@ -128,7 +129,7 @@ export function berichtigbareFelder(mod) {
 export function berichtigungenListe(m) {
   const l = istObjekt(m) && Array.isArray(m[BERICHTIGUNG_FELD]) ? m[BERICHTIGUNG_FELD] : [];
   return l.filter((b) => istObjekt(b) && typeof b.modul === "string" && typeof b.feld === "string" && typeof b.schluessel === "string"
-    && hat(b, "wert"));
+    && !VERBOTENE_SCHLUESSEL.has(b.feld) && !VERBOTENE_SCHLUESSEL.has(b.schluessel) && hat(b, "wert"));
 }
 
 /**
@@ -141,7 +142,7 @@ export function berichtigungenWirken(m) {
   if (!liste.length) return m;
   let aus = m;
   /** @type {Record<string, any>} */
-  const neu = {};
+  const neu = Object.create(null);
   for (const b of liste) {
     if (!berichtigungWirkt(m, b)) continue;                    // W86: gelöscht, geändert (überholt) oder ohne Prüfwert
     const roh = m[b.feld];
@@ -185,6 +186,7 @@ export function berichtigungenSicht(m, { voll = true } = {}) {
  * @param {any} pid
  */
 export function berichtigungenZurPerson(m, pid) {
+  if (pid === null || pid === undefined || pid === "") return [];
   const praefix = `${String(pid)}|`;
   return berichtigungenListe(m).filter((b) => b.schluessel.startsWith(praefix)).map((b) => {
     const roh = istObjekt(m[b.feld]) && hat(m[b.feld], b.schluessel) ? m[b.feld][b.schluessel] : undefined;
@@ -291,7 +293,7 @@ export function berichtigungFormFehler(a, liste = BRANCHENMODULE) {
   if (!mod) return form;
   if (typeof a.feld !== "string" || !berichtigbareFelder(mod).includes(a.feld))
     return `Berichtigung nach Art. 16 DSGVO: ${mod.name} hat kein berichtigbares Feld „${String(a.feld).slice(0, 40)}“.`;
-  if (typeof a.schluessel !== "string" || !a.schluessel || a.schluessel.length > 200) return form;
+  if (typeof a.schluessel !== "string" || !a.schluessel || a.schluessel.length > 200 || VERBOTENE_SCHLUESSEL.has(a.schluessel)) return form;
   if (!hat(a, "wert") || a.wert === null || a.wert === undefined) return form;
   return null;
 }

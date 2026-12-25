@@ -821,7 +821,14 @@ export async function betreiberZweifaktorZuruecksetzen({
     eintrag = await kontoLesen(store, neuS); if (eintrag) fundS = neuS;
     if (!eintrag && altS !== neuS) { eintrag = await kontoLesen(store, altS); if (eintrag) fundS = altS; }
   } catch { return { ok: false, grund: "Konten nicht lesbar" }; }
-  if (!eintrag || eintrag.gesperrt) return { ok: false, grund: "Kein gültiger Betreibercode" };
+  if (!eintrag || eintrag.gesperrt || (typeof eintrag.ersetztDurch === "string" && eintrag.ersetztDurch))
+    return { ok: false, grund: "Kein gültiger Betreibercode" };
+  if (eintrag.laeuftAb) {
+    const abMs = /^\d{4}-\d{2}-\d{2}$/.test(String(eintrag.laeuftAb))
+      ? Date.parse(`${String(eintrag.laeuftAb)}T23:59:59.999Z`)
+      : Date.parse(String(eintrag.laeuftAb));
+    if (!Number.isFinite(abMs) || abMs < jetztMs) return { ok: false, grund: "Kein gültiger Betreibercode" };
+  }
   if (eintrag.rolle !== "betreiber") return { ok: false, grund: "Kein gültiger Betreibercode" };
   const id = betreiberZweifaktorId(neuS);
   let faktorStand;

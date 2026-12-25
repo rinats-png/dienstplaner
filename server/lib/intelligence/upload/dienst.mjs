@@ -50,6 +50,18 @@ export class UploadFehler extends Error {
 
 const hex = (w) => createHash("sha256").update(JSON.stringify(w)).digest("hex");
 const ID_MUSTER = /^[A-Za-z0-9_-]{16,64}$/;
+const MAX_SCAN_FRIST_MS = 2_147_483_647;
+const U8_LEN_GETTER = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), "length").get;
+const ERLAUBTE_DATEI_FELDER = new Set(["mime", "bytes"]);
+const TABELLEN_TYPEN = Object.freeze({
+  "text/csv": "csv",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+});
+const inhaltIntakt = (r) => !!r
+  && r.bytes instanceof Uint8Array
+  && r.bytes.length >= 1
+  && typeof r.hash === "string"
+  && sha256(r.bytes) === r.hash;
 
 /** Weißliste des Protokolls: nur diese Felder mit diesen Werten verlassen den Dienst. */
 const AUDIT_FELDER = {
@@ -90,10 +102,41 @@ export function erzeugeUploadDienst(o) {
   const jetzt = o.jetzt || (() => Date.now());
   const zufallId = o.zufallId || (() => randomBytes(18).toString("base64url"));
   const g = Object.freeze({ ...UPLOAD_GRENZEN, ...(o.grenzen || {}) });
-  if (!Number.isInteger(g.bytesMax) || g.bytesMax < 1 || !Number.isInteger(g.seitenMax) || g.seitenMax < 1) {
+  if (!Number.isInteger(g.bytesMax) || g.bytesMax < 1 || g.bytesMax > UPLOAD_GRENZEN.bytesMax
+    || !Number.isInteger(g.seitenMax) || g.seitenMax < 1
+    || !Number.isInteger(g.offenJePerson) || g.offenJePerson < 1
+    || !Number.isInteger(g.dateienJeBetrieb) || g.dateienJeBetrieb < 1
+    || !Number.isInteger(g.bytesJeBetrieb) || g.bytesJeBetrieb < 1
+    || !Number.isInteger(g.scanVersucheMax) || g.scanVersucheMax < 1
+    || !Number.isFinite(g.scanFristMs) || g.scanFristMs < 1 || g.scanFristMs > MAX_SCAN_FRIST_MS
+    || !Number.isInteger(g.fristMaxMs) || g.fristMaxMs < 1 || g.fristMaxMs > UPLOAD_GRENZEN.fristMaxMs) {
     throw new UploadFehler("UPLOAD_INTERN");
   }
-  const schwaerzerKonfiguriert = (s) => !!s && typeof s.schwaerzen === "function";
+  if (typeof zufallId !== "function" || typeof jetzt !== "function") throw new UploadFehler("UPLOAD_INTERN");
+  const schwaerzerKonfiguriert = (s) => {
+    try { return !!s && typeof s.schwaerzen === "function"; } catch { return false; }
+  };
+  const aktuelleZeit = () => {
+    let t;
+    try { t = jetzt(); } catch { throw new UploadFehler("UPLOAD_INTERN"); }
+    if (typeof t !== "number" || !Number.isFinite(t)) throw new UploadFehler("UPLOAD_INTERN");
+    return t;
+  };
+  const speicherLesen = async (k) => {
+    try { return await speicher.lesen(k); } catch { throw new UploadFehler("UPLOAD_INTERN"); }
+  };
+  const speicherSchreiben = async (k, wert) => {
+    try { await speicher.schreiben(k, wert); } catch { throw new UploadFehler("UPLOAD_INTERN"); }
+  };
+  const speicherLoeschen = async (k) => {
+    try { await speicher.loeschen(k); } catch { throw new UploadFehler("UPLOAD_INTERN"); }
+  };
+  const speicherSchluessel = async (praefix) => {
+    let liste;
+    try { liste = await speicher.schluessel(praefix); } catch { throw new UploadFehler("UPLOAD_INTERN"); }
+    if (!Array.isArray(liste)) throw new UploadFehler("UPLOAD_INTERN");
+    return liste.filter((s) => typeof s === "string" && s.startsWith(praefix));
+  };
   const frist = (v, vorgabe) => {
     const w = v === undefined ? vorgabe : v;
     if (!Number.isInteger(w) || w < 1 || w > UPLOAD_GRENZEN.fristMaxMs) throw new UploadFehler("UPLOAD_INTERN");   // U7: nie länger als 7 Tage
@@ -113,16 +156,35 @@ export function erzeugeUploadDienst(o) {
     return lauf;
   }
 
+  function sitzungKernPruefen(s) {
+    try {
+      if (!s || typeof s !== "object" || Array.isArray(s)
+        || !Object.hasOwn(s, "bestand") || !Object.hasOwn(s, "person") || !Object.hasOwn(s, "rolle")
+        || typeof s.bestand !== "string" || !s.bestand || typeof s.person !== "string" || !s.person
+        || typeof s.rolle !== "string" || s.demo === true || s.nurSicherung === true || s.platzhalter === true || s.intelligence === true
+        || !UPLOAD_ROLLEN.includes(s.rolle)) {
+        throw new UploadFehler("UPLOAD_ROLLE");
+      }
+      const betriebRoh = Object.hasOwn(s, "betrieb") ? s.betrieb : undefined;
+      if (betriebRoh !== undefined && betriebRoh !== null && typeof betriebRoh !== "string"
+        && !(typeof betriebRoh === "number" && Number.isFinite(betriebRoh))) {
+        throw new UploadFehler("UPLOAD_ROLLE");
+      }
+      return { bestand: s.bestand, person: s.person, rolle: s.rolle, betrieb: betriebRoh ?? "" };
+    } catch (e) {
+      if (e instanceof UploadFehler) throw e;
+      throw new UploadFehler("UPLOAD_ROLLE");
+    }
+  }
+
   function sitzungPruefen(s) {
     if (o.schalter === undefined || typeof o.schalter !== "function") throw new UploadFehler("UPLOAD_AUS");
     let an = false;
     try { an = o.schalter() === true; } catch { an = false; }
     if (!an) throw new UploadFehler("UPLOAD_AUS");
-    if (!s || typeof s !== "object" || typeof s.bestand !== "string" || !s.bestand || typeof s.person !== "string" || !s.person
-      || typeof s.rolle !== "string" || s.demo === true || s.nurSicherung === true || s.platzhalter === true || s.intelligence === true
-      || !UPLOAD_ROLLEN.includes(s.rolle)) throw new UploadFehler("UPLOAD_ROLLE");
-    const mandant = hex([s.bestand, String(s.betrieb ?? "")]).slice(0, 24);
-    return { mandant, person: hex([s.bestand, String(s.betrieb ?? ""), s.person]).slice(0, 24), rolle: s.rolle, betrieb12: mandant.slice(0, 12) };
+    const kern = sitzungKernPruefen(s);
+    const mandant = hex([kern.bestand, String(kern.betrieb)]).slice(0, 24);
+    return { mandant, person: hex([kern.bestand, String(kern.betrieb), kern.person]).slice(0, 24), rolle: kern.rolle, betrieb12: mandant.slice(0, 12) };
   }
 
   async function protokollieren(k, art, objekt, extra = {}) {
@@ -137,13 +199,14 @@ export function erzeugeUploadDienst(o) {
     }
   }
 
-  const abgelaufen = (r) => !!r && HAELT_INHALT.includes(r.zustand) && jetzt() >= r.ablauf;
+  const abgelaufen = (r) => !!r && HAELT_INHALT.includes(r.zustand)
+    && (typeof r.ablauf !== "number" || !Number.isFinite(r.ablauf) || aktuelleZeit() >= r.ablauf);
 
   /** Objekt des eigenen Betriebs oder UPLOAD_NICHT_GEFUNDEN (U3). */
   async function holen(k, id) {
     if (typeof id !== "string" || !ID_MUSTER.test(id)) throw new UploadFehler("UPLOAD_NICHT_GEFUNDEN");
-    const r = await speicher.lesen(schluesselFuer(k.mandant, id));
-    if (!r || r.mandant !== k.mandant || r.id !== id) throw new UploadFehler("UPLOAD_NICHT_GEFUNDEN");
+    const r = await speicherLesen(schluesselFuer(k.mandant, id));
+    if (!r || typeof r !== "object" || r.mandant !== k.mandant || r.id !== id) throw new UploadFehler("UPLOAD_NICHT_GEFUNDEN");
     return r;
   }
 
@@ -151,8 +214,14 @@ export function erzeugeUploadDienst(o) {
   async function verwerfenIntern(k, r, anlass) {
     if (r.zustand === "verworfen") return r;
     if (!uebergangErlaubt(r.zustand, "verworfen", anlass)) throw new UploadFehler("UPLOAD_ZUSTAND");
-    const neu = { ...r, zustand: "verworfen", grund: anlass, bytes: null, ende: jetzt() };
-    await speicher.schreiben(schluesselFuer(k.mandant, r.id), neu);
+    const schluessel = schluesselFuer(k.mandant, r.id);
+    const neu = { ...r, zustand: "verworfen", grund: anlass, bytes: null, ende: aktuelleZeit() };
+    try {
+      await speicher.schreiben(schluessel, neu);
+    } catch {
+      try { await speicher.loeschen(schluessel); } catch { /* Best-Effort-Löschung bei Schreibfehler */ }
+      throw new UploadFehler("UPLOAD_INTERN");
+    }
     await protokollieren(k, "f7b.verworfen", r.id, { zustand: "verworfen", typ: r.kurz, groesse: r.groesse, anlass });
     return neu;
   }
@@ -174,47 +243,95 @@ export function erzeugeUploadDienst(o) {
     return ansicht(r);
   }
 
+  const neueId = () => {
+    try { return zufallId(); } catch { throw new UploadFehler("UPLOAD_INTERN"); }
+  };
+
   async function hochladen(sitzung, datei) {
     const k = sitzungPruefen(sitzung);
     /* Form und Schnappschuss vor allen asynchronen Zugriffen (Schutz gegen TOCTOU-Mutation am Aufrufer-Puffer). */
-    if (!datei || typeof datei !== "object" || Array.isArray(datei)
-      || Object.keys(datei).some((key) => key !== "mime" && key !== "bytes")
-      || typeof datei.mime !== "string" || !(datei.bytes instanceof Uint8Array)) {
-      await protokollieren(k, "f7b.abgelehnt", zufallId(), { code: "UPLOAD_EINGABE" });
+    let mime;
+    let bytes;
+    try {
+      if (!datei || typeof datei !== "object" || Array.isArray(datei)) {
+        await protokollieren(k, "f7b.abgelehnt", neueId(), { code: "UPLOAD_EINGABE" });
+        throw new UploadFehler("UPLOAD_EINGABE");
+      }
+      const proto = Object.getPrototypeOf(datei);
+      if ((proto !== Object.prototype && proto !== null)
+        || Object.getOwnPropertySymbols(datei).length > 0
+        || Object.getOwnPropertyNames(datei).some((key) => !ERLAUBTE_DATEI_FELDER.has(key))) {
+        await protokollieren(k, "f7b.abgelehnt", neueId(), { code: "UPLOAD_EINGABE" });
+        throw new UploadFehler("UPLOAD_EINGABE");
+      }
+      mime = datei.mime;
+      const rohBytes = datei.bytes;
+      if (typeof mime !== "string" || !(rohBytes instanceof Uint8Array)) {
+        await protokollieren(k, "f7b.abgelehnt", neueId(), { code: "UPLOAD_EINGABE" });
+        throw new UploadFehler("UPLOAD_EINGABE");
+      }
+      const len = U8_LEN_GETTER.call(rohBytes);
+      if (!Number.isInteger(len) || len < 1 || len > g.bytesMax) {
+        await protokollieren(k, "f7b.abgelehnt", neueId(), { code: "UPLOAD_GROESSE" });
+        throw new UploadFehler("UPLOAD_GROESSE");
+      }
+      bytes = Buffer.allocUnsafe(len);
+      bytes.set(rohBytes);
+    } catch (e) {
+      if (e instanceof UploadFehler) throw e;
+      await protokollieren(k, "f7b.abgelehnt", neueId(), { code: "UPLOAD_EINGABE" });
       throw new UploadFehler("UPLOAD_EINGABE");
     }
-    if (datei.bytes.length < 1 || datei.bytes.length > g.bytesMax) {
-      await protokollieren(k, "f7b.abgelehnt", zufallId(), { code: "UPLOAD_GROESSE" });
-      throw new UploadFehler("UPLOAD_GROESSE");
+    const istTabelle = Object.hasOwn(TABELLEN_TYPEN, mime);
+    let p;
+    if (istTabelle && erlaubeLokalTabellen && tabellenPruefer) {
+      try { p = tabellenPruefer({ mime, bytes: Buffer.from(bytes) }, g); }
+      catch {
+        await protokollieren(k, "f7b.abgelehnt", neueId(), { code: "UPLOAD_INTERN" });
+        throw new UploadFehler("UPLOAD_INTERN");
+      }
+      if (p && p.ok === true && (p.mime !== mime || p.kurz !== TABELLEN_TYPEN[mime] || p.groesse !== bytes.length)) {
+        p = { ok: false, code: "UPLOAD_TYP" };
+      }
+    } else {
+      p = dateiPruefen({ mime, bytes }, g);
     }
-    const bytes = Buffer.from(datei.bytes);
-    const istTabelle = datei.mime === "text/csv"
-      || datei.mime === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-    const p = istTabelle && erlaubeLokalTabellen && tabellenPruefer
-      ? tabellenPruefer({ mime: datei.mime, bytes }, g)
-      : dateiPruefen({ mime: datei.mime, bytes }, g);
-    if (!p || !p.ok) {
-      const code = p && typeof p.code === "string" ? p.code : "UPLOAD_TYP";
-      await protokollieren(k, "f7b.abgelehnt", zufallId(), { code });
+    if (!p || p.ok !== true) {
+      const code = p && typeof p.code === "string"
+        ? (UPLOAD_CODES.includes(p.code) ? p.code : "UPLOAD_INTERN")
+        : "UPLOAD_TYP";
+      await protokollieren(k, "f7b.abgelehnt", neueId(), { code });
       throw new UploadFehler(code);
     }
     /* Grenzen je Person und Betrieb — abgelaufene Objekte zählen nicht mit (zuvor aufräumen). */
     await aufraeumenFuer(k);
     const eigene = [];
-    for (const s of await speicher.schluessel(praefixFuer(k.mandant))) { const r = await speicher.lesen(s); if (r && HAELT_INHALT.includes(r.zustand)) eigene.push(r); }
+    for (const s of await speicherSchluessel(praefixFuer(k.mandant))) {
+      const r = await speicherLesen(s);
+      if (r && r.mandant === k.mandant && HAELT_INHALT.includes(r.zustand)) eigene.push(r);
+    }
     const offenPerson = eigene.filter((r) => r.person === k.person && (r.zustand === "neu" || r.zustand === "geprueft")).length;
+    if (eigene.some((r) => !Number.isInteger(r.groesse) || r.groesse < 0)) {
+      await protokollieren(k, "f7b.abgelehnt", neueId(), { code: "UPLOAD_INTERN" });
+      throw new UploadFehler("UPLOAD_INTERN");
+    }
     const bytesSumme = eigene.reduce((a, r) => a + r.groesse, 0);
     if (offenPerson >= g.offenJePerson || eigene.length >= g.dateienJeBetrieb || bytesSumme + p.groesse > g.bytesJeBetrieb) {
-      await protokollieren(k, "f7b.abgelehnt", zufallId(), { code: "UPLOAD_LIMIT" });
+      await protokollieren(k, "f7b.abgelehnt", neueId(), { code: "UPLOAD_LIMIT" });
       throw new UploadFehler("UPLOAD_LIMIT");
     }
-    const id = zufallId();
-    if (!ID_MUSTER.test(id)) throw new UploadFehler("UPLOAD_INTERN");
-    const jetztMs = jetzt();
+    const id = neueId();
+    if (typeof id !== "string" || !ID_MUSTER.test(id)) throw new UploadFehler("UPLOAD_INTERN");
+    const jetztMs = aktuelleZeit();
     const r = { id, mandant: k.mandant, person: k.person, zustand: "neu", mime: p.mime, kurz: p.kurz, groesse: p.groesse, hash: sha256(bytes),
       angelegt: jetztMs, ablauf: jetztMs + fristOffen, scanVersuche: 0, grund: null, bytes };
     await protokollieren(k, "f7b.hochgeladen", id, { zustand: "neu", typ: p.kurz, groesse: p.groesse });   // U8: ohne Protokoll nichts gespeichert
-    await speicher.schreiben(schluesselFuer(k.mandant, id), r);
+    try {
+      await speicher.schreiben(schluesselFuer(k.mandant, id), r);
+    } catch {
+      await protokollieren(k, "f7b.abgelehnt", id, { code: "UPLOAD_INTERN" });
+      throw new UploadFehler("UPLOAD_INTERN");
+    }
     return ansicht(r);
   }
 
@@ -224,21 +341,22 @@ export function erzeugeUploadDienst(o) {
     return nacheinander(`${k.mandant}:${id}`, async () => {
       let r = await fristPruefen(k, await holen(k, id));
       if (r.zustand !== "neu") throw new UploadFehler("UPLOAD_ZUSTAND");
-      if (!r.bytes || sha256(r.bytes) !== r.hash) return ansicht(await verwerfenIntern(k, r, "inhalt_veraendert"));
+      if (!inhaltIntakt(r)) return ansicht(await verwerfenIntern(k, r, "inhalt_veraendert"));
       const befund = await scanAusfuehrenMitBefund(scanner, r.bytes, { fristMs: g.scanFristMs });
       if (befund.urteil === "befall") return ansicht(await verwerfenIntern(k, r, "scan_befall"));
       if (befund.urteil !== "sauber") {
         if (befund.code === SCAN_CODES.NICHT_KONFIGURIERT) {
           await protokollieren(k, "f7b.abgelehnt", id, { zustand: r.zustand, typ: r.kurz, groesse: r.groesse, anlass: "scanner_fehlt", code: "SCANNER_NICHT_KONFIGURIERT" });
         }
-        r = { ...r, scanVersuche: r.scanVersuche + 1 };
+        const versuche = Number.isInteger(r.scanVersuche) && r.scanVersuche >= 0 ? r.scanVersuche + 1 : g.scanVersucheMax;
+        r = { ...r, scanVersuche: versuche };
         if (r.scanVersuche >= g.scanVersucheMax) return ansicht(await verwerfenIntern(k, r, "scan_unmoeglich"));
-        await speicher.schreiben(schluesselFuer(k.mandant, id), r);
+        await speicherSchreiben(schluesselFuer(k.mandant, id), r);
         return ansicht(r);                                  // bleibt in `neu`: kein Weiterkommen ohne "sauber"
       }
       if (!uebergangErlaubt("neu", "geprueft", "scan_sauber")) throw new UploadFehler("UPLOAD_ZUSTAND");
       const neu = { ...r, zustand: "geprueft" };
-      await speicher.schreiben(schluesselFuer(k.mandant, id), neu);
+      await speicherSchreiben(schluesselFuer(k.mandant, id), neu);
       await protokollieren(k, "f7b.geprueft", id, { zustand: "geprueft", typ: r.kurz, groesse: r.groesse, anlass: "scan_sauber" });
       return ansicht(neu);
     });
@@ -250,10 +368,10 @@ export function erzeugeUploadDienst(o) {
     return nacheinander(`${k.mandant}:${id}`, async () => {
       const r = await fristPruefen(k, await holen(k, id));
       if (!uebergangErlaubt(r.zustand, "freigegeben", "freigabe")) throw new UploadFehler("UPLOAD_ZUSTAND");
-      if (!r.bytes || sha256(r.bytes) !== r.hash) { await verwerfenIntern(k, r, "inhalt_veraendert"); throw new UploadFehler("UPLOAD_ZUSTAND"); }
+      if (!inhaltIntakt(r)) { await verwerfenIntern(k, r, "inhalt_veraendert"); throw new UploadFehler("UPLOAD_ZUSTAND"); }
       await protokollieren(k, "f7b.freigegeben", id, { zustand: "freigegeben", typ: r.kurz, groesse: r.groesse, anlass: "freigabe" });
-      const neu = { ...r, zustand: "freigegeben", ablauf: Math.min(r.ablauf, jetzt() + fristFreigegeben) };
-      await speicher.schreiben(schluesselFuer(k.mandant, id), neu);
+      const neu = { ...r, zustand: "freigegeben", ablauf: Math.min(r.ablauf, aktuelleZeit() + fristFreigegeben) };
+      await speicherSchreiben(schluesselFuer(k.mandant, id), neu);
       return ansicht(neu);
     });
   }
@@ -283,7 +401,7 @@ export function erzeugeUploadDienst(o) {
     return nacheinander(`${k.mandant}:${id}`, async () => {
       const r = await fristPruefen(k, await holen(k, id));
       if (r.zustand !== "freigegeben") throw new UploadFehler("UPLOAD_ZUSTAND");
-      if (!r.bytes || sha256(r.bytes) !== r.hash) { await verwerfenIntern(k, r, "inhalt_veraendert"); throw new UploadFehler("UPLOAD_ZUSTAND"); }
+      if (!inhaltIntakt(r)) { await verwerfenIntern(k, r, "inhalt_veraendert"); throw new UploadFehler("UPLOAD_ZUSTAND"); }
       return Object.freeze({ id, mime: r.mime, bytes: Buffer.from(r.bytes) });
     });
   }
@@ -294,12 +412,17 @@ export function erzeugeUploadDienst(o) {
    * - Nicht-leere Schwärzungsboxen ohne konfigurierten `schwaerzer`-Port werden fail-closed abgewiesen (`SCHWAERZUNG_NICHT_KONFIGURIERT`),
    *   damit nie ungeschwärzte Pixel als aufbereitet zurückgegeben werden.
    */
-  async function bereinigtenInhalt(sitzung, id, { schwaerzungsBoxen = [] } = {}) {
+  async function bereinigtenInhalt(sitzung, id, opts = {}) {
     const k = sitzungPruefen(sitzung);
+    if (!opts || typeof opts !== "object" || Array.isArray(opts)
+      || Object.keys(opts).some((feld) => feld !== "schwaerzungsBoxen")) {
+      throw new UploadFehler("UPLOAD_EINGABE");
+    }
+    const schwaerzungsBoxen = opts.schwaerzungsBoxen === undefined ? [] : opts.schwaerzungsBoxen;
     return nacheinander(`${k.mandant}:${id}`, async () => {
       const r = await fristPruefen(k, await holen(k, id));
       if (r.zustand !== "freigegeben") throw new UploadFehler("UPLOAD_ZUSTAND");
-      if (!r.bytes || sha256(r.bytes) !== r.hash) { await verwerfenIntern(k, r, "inhalt_veraendert"); throw new UploadFehler("UPLOAD_ZUSTAND"); }
+      if (!inhaltIntakt(r)) { await verwerfenIntern(k, r, "inhalt_veraendert"); throw new UploadFehler("UPLOAD_ZUSTAND"); }
       if (r.mime !== "image/jpeg" && r.mime !== "image/png") throw new UploadFehler("UPLOAD_TYP");
       const boxPruefung = schwaerzungsBoxenPruefen(schwaerzungsBoxen);
       if (!boxPruefung.ok) throw new UploadFehler("UPLOAD_EINGABE");
@@ -315,7 +438,10 @@ export function erzeugeUploadDienst(o) {
         arbeitsBytes = Buffer.from(geschwaerzt);
       }
       const bereinigt = bildMetadatenBereinigen(arbeitsBytes);
-      if (!bereinigt.ok || bereinigt.format !== r.kurz) throw new UploadFehler("UPLOAD_METADATEN");
+      if (!bereinigt.ok || bereinigt.format !== r.kurz
+        || !(bereinigt.bytes instanceof Uint8Array) || bereinigt.bytes.length < 1 || bereinigt.bytes.length > g.bytesMax) {
+        throw new UploadFehler("UPLOAD_METADATEN");
+      }
       const ausgabe = Buffer.from(bereinigt.bytes);
       return Object.freeze({
         id,
@@ -355,23 +481,21 @@ export function erzeugeUploadDienst(o) {
    * deaktiviertem Schalter aber nicht `UPLOAD_AUS`, damit UI/API den fail-closed Zustand lesen können.
    */
   function statusFuerSitzung(sitzung) {
-    if (!sitzung || typeof sitzung !== "object" || typeof sitzung.bestand !== "string" || !sitzung.bestand
-      || typeof sitzung.person !== "string" || !sitzung.person || typeof sitzung.rolle !== "string"
-      || sitzung.demo === true || sitzung.nurSicherung === true || sitzung.platzhalter === true
-      || sitzung.intelligence === true || !UPLOAD_ROLLEN.includes(sitzung.rolle)) {
-      throw new UploadFehler("UPLOAD_ROLLE");
-    }
+    sitzungKernPruefen(sitzung);
     return status();
   }
 
   /** Löschzeitgeber: alles Abgelaufene des Betriebs löschen; verworfene Einträge nach der Frist ganz entfernen. */
   async function aufraeumenFuer(k) {
     let n = 0;
-    for (const s of await speicher.schluessel(praefixFuer(k.mandant))) {
-      const r = await speicher.lesen(s);
-      if (!r) continue;
+    for (const s of await speicherSchluessel(praefixFuer(k.mandant))) {
+      const r = await speicherLesen(s);
+      if (!r || typeof r !== "object" || r.mandant !== k.mandant) continue;
       if (abgelaufen(r)) { await verwerfenIntern(k, r, "frist"); n += 1; }
-      else if (r.zustand === "verworfen" && jetzt() - (r.ende || 0) > g.fristMaxMs) await speicher.loeschen(s);
+      else if (r.zustand === "verworfen") {
+        const ende = typeof r.ende === "number" && Number.isFinite(r.ende) ? r.ende : 0;
+        if (aktuelleZeit() - ende > UPLOAD_GRENZEN.fristMaxMs) await speicherLoeschen(s);
+      }
     }
     return n;
   }

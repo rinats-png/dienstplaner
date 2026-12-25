@@ -150,6 +150,7 @@ const TAG_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const UHRZEIT_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ID_RE = /^[a-z0-9][a-z0-9._-]{1,62}$/;
 const HEX64_RE = /^[0-9a-f]{64}$/;
+const ERLAUBTE_FELD_STATUS = new Set(["vorlaeufig", "geprueft", "abgelaufen", "zurueckgezogen"]);
 
 const ARBZG_URL = (n) => `https://www.gesetze-im-internet.de/arbzg/__${n}.html`;
 const HTTPS_URL_RE = /^https:\/\/[^\s]+$/;
@@ -960,6 +961,9 @@ function pruefeFeldMetadaten(feld, pfad, fehler, { maxZahl = 10000, minZahl = 0,
   if (feld.kumulativMitNacht !== null && feld.kumulativMitNacht !== undefined && typeof feld.kumulativMitNacht !== "boolean") {
     fehler.push(`${pfad}.kumulativMitNacht muss boolean oder null sein.`);
   }
+  if (feld.pruefstatus !== undefined && feld.pruefstatus !== null && !ERLAUBTE_FELD_STATUS.has(feld.pruefstatus)) {
+    fehler.push(`${pfad}.pruefstatus ist ungültig.`);
+  }
   if (feld.gueltigAb !== null && feld.gueltigAb !== undefined && !tagGueltig(feld.gueltigAb)) {
     fehler.push(`${pfad}.gueltigAb ist kein gültiges Datum (JJJJ-MM-TT).`);
   }
@@ -975,6 +979,9 @@ function pruefeFeldMetadaten(feld, pfad, fehler, { maxZahl = 10000, minZahl = 0,
     }
     if (feld.aktiv === true) {
       fehler.push(`${pfad}: Darf mit wert: null nicht aktiviert sein.`);
+    }
+    if (feld.pruefstatus === "geprueft") {
+      fehler.push(`${pfad}: Ein offener Wert (null) darf nicht pruefstatus „geprueft“ tragen.`);
     }
     return;
   }
@@ -1132,6 +1139,21 @@ export function validiereBranchenregelwerk(regelwerk) {
       }
       if (istObjekt(z) && typeof z.bezeichnung === "string" && PERSONENMERKMAL_RE.test(z.bezeichnung)) {
         fehler.push(`zuschlaege.${k}.bezeichnung nennt ein unzulässiges Personenmerkmal.`);
+      }
+      if (istObjekt(z)) {
+        const hatVon = z.zeitraumVon !== undefined && z.zeitraumVon !== null;
+        const hatBis = z.zeitraumBis !== undefined && z.zeitraumBis !== null;
+        if (hatVon && (typeof z.zeitraumVon !== "string" || !UHRZEIT_RE.test(z.zeitraumVon))) {
+          fehler.push(`zuschlaege.${k}.zeitraumVon muss HH:MM oder null sein.`);
+        }
+        if (hatBis && (typeof z.zeitraumBis !== "string" || !UHRZEIT_BIS_RE.test(z.zeitraumBis))) {
+          fehler.push(`zuschlaege.${k}.zeitraumBis muss HH:MM (inkl. 24:00) oder null sein.`);
+        }
+        if (hatVon !== hatBis) {
+          fehler.push(`zuschlaege.${k}: zeitraumVon und zeitraumBis müssen gemeinsam gesetzt oder beide null sein.`);
+        } else if (hatVon && z.zeitraumVon === z.zeitraumBis) {
+          fehler.push(`zuschlaege.${k}: zeitraumVon und zeitraumBis dürfen nicht identisch sein.`);
+        }
       }
     }
   }
@@ -1341,7 +1363,16 @@ export function erkenneRegelwerkKonflikte(regelwerk, mandant = null) {
   }
   const nVon = sk.nachtfensterVon?.wert;
   const nBis = sk.nachtfensterBis?.wert;
-  if (typeof nVon === "string" && typeof nBis === "string" && nVon === nBis) {
+  const hatNVon = typeof nVon === "string";
+  const hatNBis = typeof nBis === "string";
+  if (hatNVon !== hatNBis) {
+    konflikte.push({
+      code: "NACHTFENSTER_UNVOLLSTAENDIG",
+      schwere: "fehler",
+      pfad: "schichtKorridore.nachtfensterVon",
+      text: "Nachtfenster-Beginn und -Ende müssen gemeinsam gepflegt oder beide null sein.",
+    });
+  } else if (hatNVon && hatNBis && nVon === nBis) {
     konflikte.push({
       code: "NACHTFENSTER_LEER",
       schwere: "fehler",
@@ -1820,8 +1851,26 @@ export function importiereBranchenregelwerk(eingabe, { maxBytes = MAX_IMPORT_BYT
     };
   }
 
-  /* Fail-closed: Ein Import darf niemals selbst einen freigegebenen Prüfstatus einschleusen. */
+  /* Fail-closed: Ein Import darf niemals selbst einen freigegebenen Prüfstatus einschleusen
+     (weder auf Wurzel- noch auf verschachtelter Betriebsfeld-Ebene). */
   const bereinigt = tiefKlonen(roh.regelwerk);
+  const feldStatusHerabstufen = (node) => {
+    if (!istObjekt(node)) return;
+    if ("wert" in node && "quelle" in node) {
+      if (node.quelle !== QUELLE_GESETZ && "pruefstatus" in node) {
+        node.pruefstatus = "vorlaeufig";
+      }
+      return;
+    }
+    if ("pruefstatus" in node && node.quelle !== QUELLE_GESETZ) {
+      node.pruefstatus = "vorlaeufig";
+    }
+    for (const v of Object.values(node)) {
+      if (Array.isArray(v)) for (const e of v) feldStatusHerabstufen(e);
+      else if (istObjekt(v)) feldStatusHerabstufen(v);
+    }
+  };
+  feldStatusHerabstufen(bereinigt);
   bereinigt.pruefstatus = "vorlaeufig";
   bereinigt.grundgeruest = true;
   const pruefsumme = berechneRegelwerkPruefsumme(bereinigt);

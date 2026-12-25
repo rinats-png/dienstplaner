@@ -213,7 +213,7 @@ export function pilotOverrideGueltigBis({ ab, pilotMonate, vertragsdauerMonate =
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 
-const runde = (x) => Math.round((Number(x) || 0) * 100) / 100;
+const runde = (x) => zuCent(x) / 100;
 
 const neueId = (praefix) =>
   `${praefix}_${Date.now().toString(36)}_${randomBytes(4).toString("hex")}`;

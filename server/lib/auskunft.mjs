@@ -112,7 +112,7 @@ export const AUSKUNFT_FUER_ANDERE = Object.freeze(["leitung", "kunde"]);
 /** Spur-Zeilen der letzten so vielen Tage — so lange bleibt die Spur liegen (schutz.mjs). */
 export const PROTOKOLL_TAGE = 30;
 
-const gleich = (a, b) => a !== undefined && a !== null && b !== undefined && b !== null && String(a) === String(b);
+const gleich = (a, b) => a !== undefined && a !== null && a !== "" && b !== undefined && b !== null && b !== "" && String(a) === String(b);
 const eigenerSchluessel = (pid) => (k) => gleich(String(k).split("|")[0], pid);
 const nachTag = (obj, pid) => Object.entries(obj && typeof obj === "object" ? obj : {})
   .filter(([k]) => eigenerSchluessel(pid)(k))

@@ -39,7 +39,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { unterRaumsperre } from "./raumsperre.mjs";
 import { bestandLesenStreng } from "./bestand.mjs";
-import { einladungAusstellen, einladungRechtePruefen, personenMitZugang, personenMitOffenerEinladung, offeneEinladungen } from "./einladungen.mjs";
+import { einladungAusstellen, einladungRechtePruefen, aktiverZugangVorhanden, personenMitZugang, personenMitOffenerEinladung, offeneEinladungen } from "./einladungen.mjs";
 import { bremse, bremseVorschau, kennung as bremsKennung, protokoll } from "./schutz.mjs";
 import { sendeMail, anwendungsAdresse } from "./post.mjs";
 import { smtpKonfig } from "./post-smtp.mjs";
@@ -49,7 +49,7 @@ import { aktivePerson, geltendePerson } from "./personengueltig.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { eigenerMandant } from "./rechte.mjs";
 import { darfVergeben, vergebbareRollen } from "./rollenvergabe.mjs";
-import { platzBeanspruchen } from "./versand.mjs";
+import { platzBeanspruchen, kontingentCacheLeeren } from "./versand.mjs";
 import { kontingentTag } from "./zustellregeln.mjs";
 
 export const STAPEL_PRAEFIX = "einladungsstapel:";
@@ -392,6 +392,11 @@ function mailText(m, p, link) {
   };
 }
 
+const istNochLaeuft = (store, schluessel, stapelId, raum) => jeStapel(raum, async () => {
+  const frisch = await lesen(store, schluessel);
+  return objekt(frisch) && frisch.id === stapelId && frisch.status === "laeuft";
+});
+
 /** Das Ergebnis eines Postens in den Eintrag schreiben (unter der Sperre, gegen den frisch gelesenen Eintrag). */
 async function postenSetzen(store, schluessel, stapelId, person, aenderung, { jetzt, kopf = {} } = /** @type {any} */ ({})) {
   const e = await lesen(store, schluessel);
@@ -451,6 +456,34 @@ async function postenBearbeiten(store, e, p, { jetzt, mail = mailWeg }) {
   const wer = { rolle: s.rolle, person: s.person, mandantId: m.id };
   let token = tokenHolen(e.id, p.person, nun);
   let ausgestellt = null;
+  if (token) {
+    /* Ein im Arbeitsspeicher wartendes Token nur versenden, solange kein Zugang entstand und genau diese Einladung
+       noch unverändert (selbe Rolle, nicht widerrufen/ersetzt) offen ist. */
+    let zugangDa, offen;
+    try {
+      zugangDa = await aktiverZugangVorhanden(store, { raum: e.raum, bestand, mandantId: m.id, person: String(p.person) });
+      offen = p.einladung ? await offeneEinladungen(store, { raum: e.raum, mandantId: m.id, personId: String(p.person), jetzt }) : null;
+    } catch { await zurueck(60); return { warte: 60 }; }
+    if (zugangDa) {
+      tokenVergessen(e.id, p.person);
+      await setzen({ stand: "uebersprungen", grund: "hat-zugang", am: iso(nun) });
+      return { weiter: true };
+    }
+    if (offen) {
+      const eintrag = offen.find((x) => x.id === p.einladung);
+      if (!eintrag) {
+        tokenVergessen(e.id, p.person);
+        if (offen.some((x) => x.id !== p.einladung)) await setzen({ stand: "uebersprungen", grund: "offene-einladung", am: iso(nun) });
+        else await fehler("abgewiesen");
+        return { weiter: true };
+      }
+      if (eintrag.rolle !== String(person.rolle)) {
+        tokenVergessen(e.id, p.person);
+        await fehler("abgewiesen");
+        return { weiter: true };
+      }
+    }
+  }
   if (!token) {
     /* Ohne ausdrückliches „ersetzen“ darf keine fremde/inzwischen ausgestellte offene Einladung still widerrufen werden
        (auch nach wiederholen); eine nur von diesem Posten selbst zuvor ausgestellte, noch unversendete Einladung
@@ -476,6 +509,7 @@ async function postenBearbeiten(store, e, p, { jetzt, mail = mailWeg }) {
   const testraumPlaetze = [];
   const plaetzeFrei = async () => {
     for (const q of testraumPlaetze) await store.delete(q.schluessel).catch(() => {});
+    if (testraumPlaetze.length) kontingentCacheLeeren();
   };
   if (istTestOderDemoraum(e.raum, m)) {
     try {
@@ -498,6 +532,11 @@ async function postenBearbeiten(store, e, p, { jetzt, mail = mailWeg }) {
   }
 
   if (!token) {
+    if (!(await istNochLaeuft(store, schluessel, e.id, e.raum))) {
+      await plaetzeFrei();
+      tokenVergessen(e.id, p.person);
+      return { weiter: true };
+    }
     const z = await bremse("einladung", k);
     if (!z.frei) { await plaetzeFrei(); await zurueck(z.wartet); return { warte: z.wartet }; }
     /** @type {any} */
@@ -519,6 +558,11 @@ async function postenBearbeiten(store, e, p, { jetzt, mail = mailWeg }) {
     await protokoll("einladung", k, "erfolg", `ausgestellt (${r.rolle}) · ${r.id} · Stapel`, wer);
   }
 
+  if (!(await istNochLaeuft(store, schluessel, e.id, e.raum))) {
+    await plaetzeFrei();
+    tokenVergessen(e.id, p.person);
+    return { weiter: true };
+  }
   const link = `${anwendungsAdresse()}/einladung#einladung=${encodeURIComponent(token)}`;
   const { betreff, text } = mailText(m, person, link);
   const id = ausgestellt ? ausgestellt.id : (p.einladung || "");
@@ -531,7 +575,7 @@ async function postenBearbeiten(store, e, p, { jetzt, mail = mailWeg }) {
     return { weiter: true };
   }
   const klasse = antwort && antwort.klasse;
-  if (klasse === "konfiguration") { await zurueck(60, { einladung: id || undefined }); return { halt: "mail-konfiguration" }; }
+  if (klasse === "konfiguration") { await plaetzeFrei(); await zurueck(60, { einladung: id || undefined }); return { halt: "mail-konfiguration" }; }
   if (klasse === "dauerhaft") { tokenVergessen(e.id, p.person); await fehler("versand-dauerhaft", { einladung: id || undefined }); return { weiter: true }; }
   const versuche = (p.versuche || 0) + 1;
   if (versuche >= VERSAND_VERSUCHE) { tokenVergessen(e.id, p.person); await fehler("versand-temporaer", { versuche }); return { weiter: true }; }
@@ -575,7 +619,7 @@ async function stapelDurchgang(store, schluessel, { jetzt, bis, proStapel, mail 
         if (p.stand === "laeuft" && !(p.angefangen > nun0 - ARBEIT_FRIST_MS)) { p.stand = "wartet"; geaendert = true; }
       }
       const start = Number.isFinite(e.laufStart) ? e.laufStart : Date.parse(e.gestartet);
-      if (Number.isFinite(start) && nun0 - start > STAPEL_LAUFZEIT_MS) {
+      if (!Number.isFinite(start) || nun0 - start > STAPEL_LAUFZEIT_MS) {
         e.status = "angehalten"; e.anhaltGrund = "laufzeit"; e.aktualisiert = iso(nun0); geaendert = true;
       }
       if (geaendert) await schreiben(store, schluessel, e);

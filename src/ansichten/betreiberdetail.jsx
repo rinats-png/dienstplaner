@@ -277,10 +277,12 @@ export function LohnfreigabeStandardSteuerung({ m, akt, offenVorgabe = null }) {
 }
 
 export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
-  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten : [];
+  const mandanten = Array.isArray(db?.mandanten) ? db.mandanten.filter((x) => x && typeof x === "object") : [];
   const rechnungen = Array.isArray(db?.rechnungen) ? db.rechnungen : [];
-  const m = mandanten.find((x) => x?.id === mandantId);
-  if (!m) return null;
+  const mRoh = mandanten.find((x) => x.id === mandantId);
+  if (!mRoh) return null;
+  const m = Array.isArray(mRoh.personen) && Array.isArray(mRoh.einheiten) && Array.isArray(mRoh.dienstarten)
+    ? mRoh : { ...mRoh, personen: Array.isArray(mRoh.personen) ? mRoh.personen : [], einheiten: Array.isArray(mRoh.einheiten) ? mRoh.einheiten : [], dienstarten: Array.isArray(mRoh.dienstarten) ? mRoh.dienstarten : [] };
   const monat = ym || paketTag().slice(0, 7);
   const s = betreiberSicht(db, m);
   const p = ym ? preis(db, m, ym) : s.preis;
@@ -299,8 +301,9 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
 
       <Card style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))",
         overflow: "hidden", marginBottom: 18 }}>
-        <Kpi label="Kunde seit" value={fDatum(s.seit)} sub={(() => {
-          const t = between(s.seit, heute());
+        <Kpi label="Kunde seit" value={fDatum(typeof s.seit === "string" ? s.seit : "")} sub={(() => {
+          if (typeof s.seit !== "string" || !/^\d{4}-\d{2}-\d{2}/.test(s.seit)) return "—";
+          const t = between(s.seit.slice(0, 10), heute());
           const mo = Math.floor(t / 30.44);
           return t < 0 ? "Vertragsbeginn liegt in der Zukunft"
             : mo < 1 ? `${t} ${t === 1 ? "Tag" : "Tage"}`
@@ -311,7 +314,7 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
           .reduce((a, r) => a + (Number.isFinite(Number(r?.brutto)) ? Number(r.brutto) : 0), 0))} sub={(() => { const n = rgs.length; return `${n} ${n === 1 ? "Rechnung" : "Rechnungen"}`; })()} />
         <Kpi label="Organisationseinheiten" value={s.einheiten} sub={`${s.dienstarten} ${s.dienstarten === 1 ? "Dienstart" : "Dienstarten"}`} />
         <Kpi label="Standorte" value={zahl(p.standorte)} sub={`${zahl(p.personen)} ${p.personen === 1 ? "Person" : "Personen"}`} />
-        <Kpi label="Letzte Änderung" value={s.letzteAenderung ? s.letzteAenderung.split(",")[0] : "—"}
+        <Kpi label="Letzte Änderung" value={typeof s.letzteAenderung === "string" ? s.letzteAenderung.split(",")[0] : "—"}
           sub={s.letzteAenderung ? "im Betrieb" : "keine Aktivität erfasst"} />
       </Card>
 
@@ -323,7 +326,7 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck, ym = null }) {
           <Card style={{ marginBottom: 18 }}>
             <CardHead right={<Lab>letzte {rg.length} Monate</Lab>}>Umsatzverlauf</CardHead>
             <div style={{ padding: "22px 24px 18px" }}>
-              <LinienDiagramm daten={rg.map((r) => ({ label: String(r.monat || "").slice(5), wert: Number.isFinite(Number(r.brutto)) ? Number(r.brutto) : 0 }))}
+              <LinienDiagramm daten={rg.map((r) => ({ label: typeof r.monat === "string" ? r.monat.slice(5) : "", wert: Number.isFinite(Number(r.brutto)) ? Number(r.brutto) : 0 }))}
                 wert="wert" label="label" hoehe={150} farbe={C.accent}
                 format={(x) => eur(x)} nulllinie={false} />
             </div>

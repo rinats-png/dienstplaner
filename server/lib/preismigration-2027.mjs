@@ -32,8 +32,9 @@ export function migrationTrockenlauf(bestand, { zielVersion = PREISVERSION_2027,
   for (const m of mandanten) {
     if (!istObjekt(m)) continue;
     const id = String(m.id ?? "");
-    const hatVersion = typeof m.preisversion === "string" && m.preisversion.trim() !== "";
-    const vertragsVersion = hatVersion ? m.preisversion : ALTE_PREISVERSION;
+    const rohVersion = typeof m.preisversion === "string" ? m.preisversion.trim() : "";
+    const hatVersion = rohVersion !== "";
+    const vertragsVersion = hatVersion ? rohVersion : ALTE_PREISVERSION;
 
     if (!hatVersion) {
       fehlendeVersionMarkiert.push({ mandantId: id, zugeordnetAls: ALTE_PREISVERSION, automatischUeberschrieben: false });
@@ -55,14 +56,38 @@ export function migrationTrockenlauf(bestand, { zielVersion = PREISVERSION_2027,
         return null;
       }
     })();
-    const aktiveMa = Array.isArray(m.personen)
+    const hatPersonen = Array.isArray(m.personen);
+    const aktiveMaRoh = hatPersonen
       ? mitarbeiterZaehlen(m, heute || "2027-01-01").aktiveGesamt
-      : (typeof m.aktiveMitarbeiter === "number" ? m.aktiveMitarbeiter : 0);
-    const vereinbarteMax = typeof m.maxMitarbeiter === "number"
+      : m.aktiveMitarbeiter;
+    const aktiveMaUngueltig = !hatPersonen
+      && m.aktiveMitarbeiter !== undefined
+      && m.aktiveMitarbeiter !== null
+      && (typeof m.aktiveMitarbeiter !== "number" || !Number.isFinite(m.aktiveMitarbeiter) || m.aktiveMitarbeiter < 0);
+    const aktiveMa = typeof aktiveMaRoh === "number" && Number.isFinite(aktiveMaRoh) && aktiveMaRoh >= 0 ? aktiveMaRoh : 0;
+    const maxMaUngueltig = m.maxMitarbeiter !== undefined
+      && m.maxMitarbeiter !== null
+      && (typeof m.maxMitarbeiter !== "number" || !Number.isFinite(m.maxMitarbeiter) || m.maxMitarbeiter < 0);
+    const vereinbarteMax = typeof m.maxMitarbeiter === "number" && Number.isFinite(m.maxMitarbeiter) && m.maxMitarbeiter >= 0
       ? m.maxMitarbeiter
       : (typeof altTarifMax === "number" ? altTarifMax : null);
 
     if (zielTarif && typeof zielTarif.maxMitarbeiter === "number") {
+      if (aktiveMaUngueltig || maxMaUngueltig) {
+        rechtsverlustRisiken.push({
+          mandantId: id,
+          tarif: m.tarif,
+          altVersion: vertragsVersion,
+          alteGrenze: vereinbarteMax,
+          neueGrenze: zielTarif.maxMitarbeiter,
+          aktiveMitarbeiter: aktiveMaUngueltig ? null : aktiveMa,
+          bestandsschutzErforderlich: true,
+          rechteVerloren: false,
+          ungueltigeGrenzwerte: true,
+          empfohlenerOverride: null,
+        });
+        continue;
+      }
       const schutzMax = Math.max(vereinbarteMax ?? 0, aktiveMa);
       if (schutzMax > zielTarif.maxMitarbeiter) {
         rechtsverlustRisiken.push({

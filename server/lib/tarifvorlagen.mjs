@@ -24,13 +24,81 @@ import { monatAbgeschlossen, monatVon, ABSCHLUSS_FELD } from "./monatsabschluss-
 import { sha256Hex } from "./monatsabschluss.mjs";
 import { ZUSCHLAGSARTEN } from "./zuschlagsbasis.mjs";
 import { zuschlagsregelnFehler } from "./zuschlagsregeln.mjs";
+import { AKTIVE_BRANCHEN_Z5 } from "./branchenkatalog.mjs";
 
+export { AKTIVE_BRANCHEN_Z5 };
 export const TARIF_FAMILIEN = Object.freeze(["bdsw", "avr-diakonie", "tvoed", "avr-caritas", "gesetzlich"]);
 export const BERECHNUNGSARTEN = Object.freeze(["prozent", "festbetrag_je_std", "unbekannt"]);
 export const BEZUGSBASEN = Object.freeze(["stundenlohn", "anlage9_104pct", "lg1_stundenlohn", "unbekannt"]);
 export const GELTUNG_FELDER = Object.freeze(["bundesland", "tarifgebiet", "traeger", "anlage", "regionalverband"]);
 export const GRUNDGERUEST_LABEL = "Grundgerüst (Tarifwerte kundenspezifisch / nach Verifizierung einzutragen)";
 export const UNBESTIMMT_WERT_LABEL = "unbestimmt / amtliche Fassung ausstehend";
+const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_PRUEF_TIEFE = 16;
+const MAX_PRUEF_KNOTEN = 2000;
+
+/**
+ * Ehrlicher Tarifvorlagen-Status für alle 8 aktiven Z5-Branchenpakete.
+ * Unbestätigte rechtliche/tarifliche Werte bleiben überall strikt `null` (`grundgeruest: true`).
+ */
+export const BRANCHEN_TARIFVORLAGEN_STATUS = Object.freeze({
+  sicherheit: Object.freeze({
+    tarifFamilien: Object.freeze(["bdsw"]),
+    geruestId: "bdsw-sicherheit-geruest",
+    wertStatus: "unbestimmt_null",
+    grundgeruest: true,
+    hinweis: "BDSW-Vorlagen-Gerüst vorhanden; regionale Tarifwerte bleiben null bis zur Primärquellenfreigabe.",
+  }),
+  werk_objektschutz: Object.freeze({
+    tarifFamilien: Object.freeze(["bdsw"]),
+    geruestId: "bdsw-sicherheit-geruest",
+    wertStatus: "unbestimmt_null",
+    grundgeruest: true,
+    hinweis: "BDSW-Vorlagen-Gerüst gilt als Strukturrahmen; konkrete Werkschutz-Tarifwerte bleiben null.",
+  }),
+  pflege: Object.freeze({
+    tarifFamilien: Object.freeze(["avr-diakonie"]),
+    geruestId: "avr-diakonie-geruest",
+    wertStatus: "unbestimmt_null",
+    grundgeruest: true,
+    hinweis: "AVR-Diakonie-Vorlagen-Gerüst vorhanden; Regionalverband/Anlage und Werte bleiben null.",
+  }),
+  klinik: Object.freeze({
+    tarifFamilien: Object.freeze(["avr-diakonie"]),
+    geruestId: "avr-diakonie-geruest",
+    wertStatus: "unbestimmt_null",
+    grundgeruest: true,
+    hinweis: "AVR-Diakonie-Vorlagen-Gerüst vorhanden; Anlagen- und Bereitschaftsfaktoren bleiben null.",
+  }),
+  ambulante_pflege: Object.freeze({
+    tarifFamilien: Object.freeze(["avr-diakonie"]),
+    geruestId: "avr-diakonie-geruest",
+    wertStatus: "unbestimmt_null",
+    grundgeruest: true,
+    hinweis: "AVR-Diakonie-Vorlagen-Gerüst gilt als Strukturrahmen; ambulante Tarifwerte bleiben null.",
+  }),
+  industrie: Object.freeze({
+    tarifFamilien: Object.freeze([]),
+    geruestId: null,
+    wertStatus: "unbestimmt_null",
+    grundgeruest: true,
+    hinweis: "Kein Tarifgerüst im System hinterlegt — Tarifwerte und betriebliche Grenzen bleiben vollständig null / betrieblich zu pflegen.",
+  }),
+  logistik: Object.freeze({
+    tarifFamilien: Object.freeze([]),
+    geruestId: null,
+    wertStatus: "unbestimmt_null",
+    grundgeruest: true,
+    hinweis: "Kein Tarifgerüst im System hinterlegt — Tarifwerte und betriebliche Grenzen bleiben vollständig null / betrieblich zu pflegen.",
+  }),
+  komplexe_wechselschicht: Object.freeze({
+    tarifFamilien: Object.freeze([]),
+    geruestId: null,
+    wertStatus: "unbestimmt_null",
+    grundgeruest: true,
+    hinweis: "Kein Tarifgerüst im System hinterlegt — Tarifwerte und betriebliche Grenzen bleiben vollständig null / betrieblich zu pflegen.",
+  }),
+});
 
 const PFLICHT_EINSTELLUNGEN = Object.freeze(["wochenstunden", "urlaubsanspruch", "ruhezeit", "maxTagesstunden", "ausgleichWochen", "nachtVon", "nachtBis"]);
 const PROVENIENZ_FELDER = Object.freeze(["pruefstatus", "quelle", "fundstelle", "quellenUrl", "gueltigAb", "gueltigBis", "geprueftAm"]);
@@ -107,6 +175,33 @@ function effektiverTeilStatus(teil, vorlage, heute) {
   return effektiverVorlagenStatus(vorlage, heute);
 }
 
+function hatGefaehrlichenSchluessel(wurzel) {
+  let knoten = 0;
+  const gesehen = new WeakSet();
+  const lauf = (node, tiefe) => {
+    if (!node || typeof node !== "object") return null;
+    if (gesehen.has(node)) return "Zyklische Objektstruktur ist nicht zulässig.";
+    knoten += 1;
+    if (knoten > MAX_PRUEF_KNOTEN) return `Vorlage überschreitet ${MAX_PRUEF_KNOTEN} Knoten.`;
+    if (tiefe > MAX_PRUEF_TIEFE) return `Vorlage überschreitet die Schachtelungstiefe ${MAX_PRUEF_TIEFE}.`;
+    gesehen.add(node);
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length; i++) {
+        const f = lauf(node[i], tiefe + 1);
+        if (f) return f;
+      }
+      return null;
+    }
+    for (const key of Object.getOwnPropertyNames(node)) {
+      if (VERBOTENE_SCHLUESSEL.has(key)) return `Verbotener Schlüssel „${key}“ erkannt.`;
+      const f = lauf(node[key], tiefe + 1);
+      if (f) return f;
+    }
+    return null;
+  };
+  return lauf(wurzel, 0);
+}
+
 /**
  * Ist die Vorlage ein unvollständiges bzw. noch vorläufiges Grundgerüst?
  * Liefert fail-closed `true`, sobald mindestens eine Bedingung zutrifft:
@@ -137,15 +232,28 @@ export function istGrundgeruest(vorlage, { heute } = {}) {
       return true;
     }
   }
+  if (typeof ev.nachtVon === "string" && typeof ev.nachtBis === "string") {
+    if (ev.nachtVon === ev.nachtBis) return true;
+  } else {
+    return true;
+  }
   const pv = istObjekt(vorlage.pausenVorlage) ? vorlage.pausenVorlage : {};
   if (typeof pv.ab6h !== "number" || !Number.isFinite(pv.ab6h) || typeof pv.ab9h !== "number" || !Number.isFinite(pv.ab9h)) return true;
   if (!Array.isArray(vorlage.zuschlagssaetze)) return true;
-  if (vorlage.zuschlagssaetze.some((z) => !istObjekt(z) || z.berechnungsart === "unbekannt" || typeof z.wert !== "number" || !Number.isFinite(z.wert) || effektiverTeilStatus(z, vorlage, heute) !== "geprueft")) return true;
+  if (vorlage.zuschlagssaetze.some((z) => {
+    if (!istObjekt(z) || z.berechnungsart === "unbekannt" || typeof z.wert !== "number" || !Number.isFinite(z.wert) || effektiverTeilStatus(z, vorlage, heute) !== "geprueft") return true;
+    const hatVon = z.zeitraumVon !== undefined && z.zeitraumVon !== null;
+    const hatBis = z.zeitraumBis !== undefined && z.zeitraumBis !== null;
+    if (hatVon !== hatBis) return true;
+    if (hatVon && z.zeitraumVon === z.zeitraumBis) return true;
+    return false;
+  })) return true;
   if (!Array.isArray(vorlage.bereitschaftsVorlage)) return true;
   if (vorlage.bereitschaftsVorlage.some((b) => !istObjekt(b) || typeof b.faktor !== "number" || !Number.isFinite(b.faktor) || effektiverTeilStatus(b, vorlage, heute) !== "geprueft")) return true;
   if (istObjekt(vorlage.einstellungsProvenienz) && Object.values(vorlage.einstellungsProvenienz).some((p) => !istObjekt(p) || effektiverTeilStatus(p, vorlage, heute) !== "geprueft")) return true;
   if (istObjekt(vorlage.entgeltrunde) && effektiverTeilStatus(vorlage.entgeltrunde, vorlage, heute) !== "geprueft") return true;
   if (istObjekt(vorlage.arbeitszeitOeffnung) && effektiverTeilStatus(vorlage.arbeitszeitOeffnung, vorlage, heute) !== "geprueft") return true;
+  if (Array.isArray(vorlage.offeneFreigaben) && vorlage.offeneFreigaben.length > 0) return true;
   return false;
 }
 
@@ -192,7 +300,7 @@ export const TARIFVORLAGEN_GERUESTE = Object.freeze([
     id: "bdsw-sicherheit-geruest",
     familie: "bdsw",
     name: "BDSW Sicherheitsdienst (Vorlagen-Gerüst)",
-    branchen: Object.freeze(["sicherheit"]),
+    branchen: Object.freeze(["sicherheit", "werk_objektschutz"]),
     geltung: Object.freeze({
       bundesland: null,
       tarifgebiet: null,
@@ -248,7 +356,7 @@ export const TARIFVORLAGEN_GERUESTE = Object.freeze([
     id: "avr-diakonie-geruest",
     familie: "avr-diakonie",
     name: "AVR Diakonie (Vorlagen-Gerüst)",
-    branchen: Object.freeze(["pflege", "klinik"]),
+    branchen: Object.freeze(["pflege", "klinik", "ambulante_pflege"]),
     geltung: Object.freeze({
       bundesland: null,
       tarifgebiet: null,
@@ -1204,23 +1312,25 @@ export const TARIFVORLAGEN_REGIONAL_ENTWUERFE = tiefFrieren([
 ]);
 
 /**
- * Filtert Vorlagen nach Familie, Bundesland, Tarifgebiet, Träger oder Anlage.
+ * Filtert Vorlagen nach Familie, Branche, Bundesland, Tarifgebiet, Träger oder Anlage.
  * Ein leerer Filterwert lässt alles passieren; gesetzte Filter verlangen exakten Treffer (ohne Groß-/Kleinschreibung).
  * @param {readonly any[]} vorlagen
- * @param {{ familie?: string, bundesland?: string, tarifgebiet?: string, traeger?: string, anlage?: string, regionalverband?: string }} [filter]
+ * @param {{ familie?: string, branche?: string, bundesland?: string, tarifgebiet?: string, traeger?: string, anlage?: string, regionalverband?: string }} [filter]
  */
 export function tarifvorlagenFiltern(vorlagen, filter = {}) {
   const liste = Array.isArray(vorlagen) ? vorlagen : [];
   if (!istObjekt(filter)) return [...liste];
   const norm = (s) => (typeof s === "string" ? s.trim().toLowerCase() : "");
   const fFam = norm(filter.familie);
+  const fBranche = norm(filter.branche);
   const feldFilter = GELTUNG_FELDER.map((k) => [k, norm(filter[k])]).filter(([, v]) => !!v);
   return liste.filter((v) => {
     if (!istObjekt(v)) return false;
     if (fFam && norm(v.familie) !== fFam) return false;
+    if (fBranche && (!Array.isArray(v.branchen) || !v.branchen.some((b) => norm(b) === fBranche))) return false;
     const g = istObjekt(v.geltung) ? v.geltung : {};
     for (const [k, soll] of feldFilter) {
-      if (norm(g[k]) !== soll) return false;
+      if (!Object.prototype.hasOwnProperty.call(g, k) || norm(g[k]) !== soll) return false;
     }
     return true;
   });
@@ -1241,18 +1351,23 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
     return { ok: false, fehler: ["Tarifvorlage muss ein Objekt sein."], warnungen, arbzgVerstoesse, pruefstatus: "vorlaeufig", wirkung: "hinweis", grundgeruest: true, grundgeruestHinweis: GRUNDGERUEST_LABEL };
   }
 
-  if (!voll(vorlage.id)) fehler.push("Kennung (id) fehlt.");
+  const strukturFehler = hatGefaehrlichenSchluessel(vorlage);
+  if (strukturFehler) {
+    return { ok: false, fehler: [strukturFehler], warnungen, arbzgVerstoesse, pruefstatus: "vorlaeufig", wirkung: "hinweis", grundgeruest: true, grundgeruestHinweis: GRUNDGERUEST_LABEL };
+  }
+
+  if (!voll(vorlage.id) || steuerzeichen(vorlage.id)) fehler.push("Kennung (id) fehlt.");
   if (!TARIF_FAMILIEN.includes(vorlage.familie)) fehler.push(`Unbekannte Familie (erwartet: ${TARIF_FAMILIEN.join(", ")}).`);
-  if (!voll(vorlage.name)) fehler.push("Name fehlt.");
-  if (!Array.isArray(vorlage.branchen) || vorlage.branchen.some((b) => !voll(b))) fehler.push("branchen muss eine Liste nicht-leerer Zeichenketten sein.");
-  if (!voll(vorlage.version)) fehler.push("version fehlt.");
+  if (!voll(vorlage.name) || steuerzeichen(vorlage.name)) fehler.push("Name fehlt.");
+  if (!Array.isArray(vorlage.branchen) || vorlage.branchen.length === 0 || vorlage.branchen.some((b) => !voll(b) || steuerzeichen(b))) fehler.push("branchen muss eine nicht-leere Liste sauberer Zeichenketten sein.");
+  if (!voll(vorlage.version) || steuerzeichen(vorlage.version)) fehler.push("version fehlt.");
 
   if (!istObjekt(vorlage.geltung)) {
     fehler.push("geltung muss ein Objekt sein.");
   } else {
     for (const k of GELTUNG_FELDER) {
       const val = vorlage.geltung[k];
-      if (val !== null && val !== undefined && typeof val !== "string") fehler.push(`geltung.${k} muss Zeichenkette oder null sein.`);
+      if (val !== null && val !== undefined && (typeof val !== "string" || steuerzeichen(val))) fehler.push(`geltung.${k} muss Zeichenkette ohne Steuerzeichen oder null sein.`);
     }
   }
 
@@ -1273,10 +1388,10 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
     fehler.push("gueltigBis liegt vor gueltigVon.");
   if (vorlage.stand !== null && vorlage.stand !== undefined && !standGueltig(vorlage.stand))
     fehler.push("stand muss gültiges JJJJ-MM, JJJJ-MM-TT oder null sein.");
-  if (vorlage.quelle !== null && vorlage.quelle !== undefined && typeof vorlage.quelle !== "string")
-    fehler.push("quelle muss Zeichenkette oder null sein.");
-  if (vorlage.fundstelle !== null && vorlage.fundstelle !== undefined && typeof vorlage.fundstelle !== "string")
-    fehler.push("fundstelle muss Zeichenkette oder null sein.");
+  if (vorlage.quelle !== null && vorlage.quelle !== undefined && (typeof vorlage.quelle !== "string" || steuerzeichen(vorlage.quelle)))
+    fehler.push("quelle muss Zeichenkette ohne Steuerzeichen oder null sein.");
+  if (vorlage.fundstelle !== null && vorlage.fundstelle !== undefined && (typeof vorlage.fundstelle !== "string" || steuerzeichen(vorlage.fundstelle)))
+    fehler.push("fundstelle muss Zeichenkette ohne Steuerzeichen oder null sein.");
   if (!urlOk(vorlage.quellenUrl ?? null))
     fehler.push("quellenUrl muss eine https://-URL oder null sein.");
   if (vorlage.geprueftAm !== null && vorlage.geprueftAm !== undefined && zeitpunktIso(vorlage.geprueftAm) === null) {
@@ -1322,6 +1437,13 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
     }
     if (ev.nachtVon !== null && ev.nachtVon !== undefined && !ZEIT.test(ev.nachtVon)) fehler.push("einstellungenVorlage.nachtVon muss HH:MM oder null sein.");
     if (ev.nachtBis !== null && ev.nachtBis !== undefined && !ZEIT.test(ev.nachtBis)) fehler.push("einstellungenVorlage.nachtBis muss HH:MM oder null sein.");
+    const hatNachtVon = ev.nachtVon !== null && ev.nachtVon !== undefined;
+    const hatNachtBis = ev.nachtBis !== null && ev.nachtBis !== undefined;
+    if (hatNachtVon !== hatNachtBis) {
+      warnungen.push("einstellungenVorlage.nachtVon und nachtBis sind unvollständig — schrittweise Pflege zulässig, Freigabe bis zur Vervollständigung gesperrt.");
+    } else if (hatNachtVon && ZEIT.test(ev.nachtVon) && ZEIT.test(ev.nachtBis) && ev.nachtVon === ev.nachtBis) {
+      fehler.push("einstellungenVorlage.nachtVon und nachtBis dürfen nicht identisch sein.");
+    }
     if (typeof ev.ruhezeit === "number" && Number.isFinite(ev.ruhezeit) && ev.ruhezeit < ARBZG_UNTERGRENZE.ruhezeitMinStunden) {
       arbzgVerstoesse.push(`Ruhezeit (${ev.ruhezeit} h) unterschreitet die gesetzliche Mindestgrenze nach § 5 ArbZG (${ARBZG_UNTERGRENZE.ruhezeitMinStunden} h).`);
     }
@@ -1423,12 +1545,12 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
       const wo = `zuschlagssaetze[${idx}]`;
       if (!istObjekt(z)) { fehler.push(`${wo} muss ein Objekt sein.`); return; }
       if (z.id !== undefined) {
-        if (!voll(z.id)) fehler.push(`${wo}.id muss eine nicht-leere Zeichenkette sein.`);
+        if (!voll(z.id) || steuerzeichen(z.id)) fehler.push(`${wo}.id muss eine nicht-leere Zeichenkette ohne Steuerzeichen sein.`);
         else if (geseheneIds.has(z.id.trim())) fehler.push(`${wo}.id „${z.id.trim()}“ ist doppelt vergeben.`);
         else geseheneIds.add(z.id.trim());
       }
-      if (!voll(z.name)) fehler.push(`${wo}.name fehlt.`);
-      if (!voll(z.art)) fehler.push(`${wo}.art fehlt.`);
+      if (!voll(z.name) || steuerzeichen(z.name)) fehler.push(`${wo}.name fehlt.`);
+      if (!voll(z.art) || steuerzeichen(z.art)) fehler.push(`${wo}.art fehlt.`);
       const diffKey = voll(z.id) ? z.id.trim() : (voll(z.art) ? z.art.trim() : null);
       if (diffKey) {
         if (geseheneDiffKeys.has(diffKey)) fehler.push(`${wo}: doppelter Diff-Schlüssel „zuschlag.${diffKey}“ (bitte eindeutige id vergeben).`);
@@ -1443,6 +1565,9 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
       if (z.wert !== null && (typeof z.wert !== "number" || !Number.isFinite(z.wert) || z.wert < 0)) {
         fehler.push(`${wo}.wert muss eine nicht-negative Zahl oder null sein.`);
       }
+      if (z.berechnungsart === "prozent" && typeof z.wert === "number" && Number.isFinite(z.wert) && z.wert > 1000) {
+        fehler.push(`${wo}.wert darf bei berechnungsart „prozent“ höchstens 1000 sein.`);
+      }
       if (z.berechnungsart === "unbekannt" && z.wert !== null) {
         fehler.push(`${wo}: berechnungsart „unbekannt“ darf keinen numerischen wert tragen.`);
       }
@@ -1454,6 +1579,13 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
       }
       if (z.zeitraumBis !== undefined && z.zeitraumBis !== null && !ZEIT_BIS.test(z.zeitraumBis)) {
         fehler.push(`${wo}.zeitraumBis muss HH:MM (inkl. 24:00) oder null sein.`);
+      }
+      const hatZeitVon = z.zeitraumVon !== undefined && z.zeitraumVon !== null;
+      const hatZeitBis = z.zeitraumBis !== undefined && z.zeitraumBis !== null;
+      if (hatZeitVon !== hatZeitBis) {
+        warnungen.push(`${wo}: zeitraumVon und zeitraumBis sind unvollständig — Freigabe bis zur Vervollständigung gesperrt.`);
+      } else if (hatZeitVon && ZEIT.test(z.zeitraumVon) && ZEIT_BIS.test(z.zeitraumBis) && z.zeitraumVon === z.zeitraumBis) {
+        fehler.push(`${wo}: zeitraumVon und zeitraumBis dürfen nicht identisch sein.`);
       }
       if (z.bedingung !== undefined && z.bedingung !== null && typeof z.bedingung !== "string") {
         fehler.push(`${wo}.bedingung muss Zeichenkette oder null sein.`);
@@ -1479,7 +1611,7 @@ export function pruefeTarifvorlage(vorlage, { heute } = {}) {
     vorlage.bereitschaftsVorlage.forEach((b, idx) => {
       const wo = `bereitschaftsVorlage[${idx}]`;
       if (!istObjekt(b)) { fehler.push(`${wo} muss ein Objekt sein.`); return; }
-      if (!voll(b.stufe) || !voll(b.bezeichnung)) fehler.push(`${wo}: stufe und bezeichnung sind Pflicht.`);
+      if (!voll(b.stufe) || steuerzeichen(b.stufe) || !voll(b.bezeichnung) || steuerzeichen(b.bezeichnung)) fehler.push(`${wo}: stufe und bezeichnung sind Pflicht.`);
       else if (geseheneStufen.has(b.stufe.trim())) fehler.push(`${wo}.stufe „${b.stufe.trim()}“ ist doppelt vergeben.`);
       else geseheneStufen.add(b.stufe.trim());
       if (b.faktor !== null && (typeof b.faktor !== "number" || !Number.isFinite(b.faktor) || b.faktor < 0 || b.faktor > 1)) {
@@ -2373,6 +2505,7 @@ export function tarifvorlageNeueVersion(vorlage, historie, angaben, { heute } = 
 export const TARIF_MANDANT_MAX_VORLAGEN = 50;
 export const TARIF_MANDANT_MAX_BYTES = 1_500_000;
 const MANDANT_VORLAGE_ID = /^[a-z0-9][a-z0-9._-]{1,62}$/;
+const istGueltigeMandantId = (id) => typeof id === "string" && MANDANT_VORLAGE_ID.test(id) && !VERBOTENE_SCHLUESSEL.has(id);
 const klon = (x) => JSON.parse(JSON.stringify(x));
 
 /** Leerer Zustand eines Betriebs. */
@@ -2399,7 +2532,7 @@ export function tarifMandantZustandFehler(zustand) {
   if (ids.length > TARIF_MANDANT_MAX_VORLAGEN) return `Tarifvorlagen: höchstens ${TARIF_MANDANT_MAX_VORLAGEN} Arbeitskopien je Betrieb.`;
   for (const id of ids) {
     const e = zustand.vorlagen[id];
-    if (!MANDANT_VORLAGE_ID.test(id)) return `Tarifvorlage „${id.slice(0, 40)}“: ungültige Kennung.`;
+    if (!istGueltigeMandantId(id)) return `Tarifvorlage „${id.slice(0, 40)}“: ungültige Kennung.`;
     if (!istObjekt(e) || !istObjekt(e.vorlage) || !Array.isArray(e.historie) || e.historie.length === 0) return `Tarifvorlage „${id}“: Aufbau ungültig.`;
     if (e.vorlage.id !== id) return `Tarifvorlage „${id}“: Kennung stimmt nicht mit dem Schlüssel überein.`;
     const pr = pruefeTarifvorlage(e.vorlage);
@@ -2444,13 +2577,23 @@ export function tarifMandantEntwurfAnlegen(zustand, basis, angaben, { heute } = 
   if (!tagGueltig(heute)) return { ok: false, code: "DATUM_UNGUELTIG", grund: "heute ist Pflicht (JJJJ-MM-TT)." };
   if (!istObjekt(basis) || !istObjekt(angaben)) return { ok: false, code: "VORLAGE_UNGUELTIG", grund: "Basisvorlage und Angaben sind Pflicht." };
   const id = voll(angaben.id) ? angaben.id.trim() : basis.id;
-  if (typeof id !== "string" || !MANDANT_VORLAGE_ID.test(id)) {
+  if (!istGueltigeMandantId(id)) {
     return { ok: false, code: "ID_UNGUELTIG", grund: "Kennung: 2–63 Zeichen aus a–z, 0–9, Punkt, Minus und Unterstrich (Beginn mit Buchstabe oder Ziffer)." };
   }
   const z = zustandKopie(zustand);
   if (Object.prototype.hasOwnProperty.call(z.vorlagen, id)) return { ok: false, code: "ID_VERGEBEN", grund: `Die Kennung „${id}“ ist in diesem Betrieb bereits vergeben.` };
   if (Object.keys(z.vorlagen).length >= TARIF_MANDANT_MAX_VORLAGEN) {
     return { ok: false, code: "ZU_VIELE_VORLAGEN", grund: `Höchstens ${TARIF_MANDANT_MAX_VORLAGEN} Arbeitskopien je Betrieb.` };
+  }
+  // Vor klon() prüfen, damit NaN/Infinity nicht still zu null umgewandelt werden.
+  const basisPruefung = pruefeTarifvorlage({ ...basis, id }, { heute });
+  if (!basisPruefung.ok) {
+    return {
+      ok: false,
+      code: basisPruefung.arbzgVerstoesse.length ? "ARBZG_UNTERGRENZE" : "VORLAGE_UNGUELTIG",
+      grund: basisPruefung.fehler[0],
+      fehler: basisPruefung.fehler,
+    };
   }
   const kopie = klon({ ...basis, id });
   const pr = pruefeTarifvorlage(kopie, { heute });
@@ -2515,6 +2658,7 @@ export function tarifvorlageZuschlagsregeln(vorlage) {
     const bez = istObjekt(z) ? String(z.name ?? z.art ?? "?") : "?";
     let grund = null;
     if (!istObjekt(z) || z.berechnungsart !== "prozent") grund = "Berechnungsart ist kein Prozentsatz (Festbetrag je Stunde ist im Betriebsmodell nicht abbildbar)";
+    else if (typeof z.wert !== "number" || !Number.isFinite(z.wert) || z.wert < 0 || z.wert > 1000) grund = "Wert ist unbestimmt (null) oder ungültig (0–1000 % erwartet) und wird nicht übernommen";
     else if (!ZUSCHLAGSARTEN.includes(z.art)) grund = "Anlass ist im Betriebsmodell nicht vorgesehen";
     else if ((anzahl.get(z.art) || 0) > 1) grund = "Der Anlass kommt mehrfach vor (zeit- oder bedingungsabhängige Regeln sind nicht abbildbar)";
     if (grund) { nichtUebernommen.push({ art: istObjekt(z) ? (z.art ?? null) : null, name: bez, grund }); continue; }

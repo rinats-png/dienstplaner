@@ -47,11 +47,42 @@ function ModulZeile({ m, mod, liste, darfSchalten, darfExport, setze, onAusnahme
   ],
 });
 
+/* P29-W15 (25.12.2026): Kündigungsschutz in gebuchteModulIds (modulGebucht) und Regelzeilen (zustand === "an"); 0 Zeilen Delta, kein Radius, keine Farbe. */
+const NACHTRAG_P29_W15 = Object.freeze({
+  "src/module/kern.jsx": [
+    [
+      "import { BRANCHENMODULE, modulEinstellung, modulGebucht, modulZustand, modulNurLesen,",
+      "import { BRANCHENMODULE, modulEinstellung, modulZustand, modulNurLesen,",
+    ],
+    [
+      `export const gebuchteModulIds = (m, liste = BRANCHENMODULE) => {
+  const mPruef = mandantKanonischePakete(m);
+  return new Set(liste.filter((x) => modulGebucht(mPruef, x.id, liste)).map((x) => x.id));
+};`,
+      `export const gebuchteModulIds = (m, liste = BRANCHENMODULE) => {
+  const paketeKanonisch = new Set((Array.isArray(m && m.pakete) ? m.pakete : []).map((p) => kanonischesPaket(p)));
+  return new Set(liste.filter((x) => Array.isArray(x.pakete) && x.pakete.some((p) => paketeKanonisch.has(kanonischesPaket(p)))).map((x) => x.id));
+};`,
+    ],
+    [
+      `      {zustand === "an" && !nurLesen && Object.entries(mod.parameter || {})`,
+      `      {an && !nurLesen && Object.entries(mod.parameter || {})`,
+    ],
+  ],
+});
+
 export function ohneW4W5Kern(datei, text) {
+  const p29 = NACHTRAG_P29_W15[datei];
+  const vor = p29
+    ? p29.reduce((t, [neu, alt]) => {
+      if (t.split(neu).length !== 2) throw new Error(`P29-W15-Kern-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
+      return t.replace(neu, () => alt);
+    }, text)
+    : text;
   const stuecke = NACHTRAG[datei];
-  if (!stuecke) return text;
+  if (!stuecke) return vor;
   return stuecke.reduce((t, [neu, alt]) => {
     if (t.split(neu).length !== 2) throw new Error(`W4W5-Kern-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
     return t.replace(neu, () => alt);
-  }, text);
+  }, vor);
 }

@@ -17,11 +17,12 @@ import { n1, ohneUhrzeit } from "./format.js";
 /** Sicheres UID-Segment nach RFC 5545 (verhindert Zeilen-/Eigenschaftsinjektion). */
 const uidTeil = (s) => String(s == null ? "" : s).replace(/[^A-Za-z0-9_.:-]/g, "_").slice(0, 80);
 
-/** TEXT-Wert nach RFC 5545 §3.3.11: Rückstrich, Semikolon, Komma und Umbruch maskiert. */
+/** TEXT-Wert nach RFC 5545 §3.3.11: Steuerzeichen zuerst entfernt, Rückstrich, Semikolon, Komma und Umbrüche maskiert. */
 export const icsText = (s) => String(s == null ? "" : s)
-  .replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r\n|\r|\n/g, "\\n")
   // eslint-disable-next-line no-control-regex -- übrige Steuerzeichen sind in TEXT nicht erlaubt (wie im Serverfeed)
-  .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
+  .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+  .replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,")
+  .replace(/\r\n|\r|\n|\u0085|\u2028|\u2029/g, "\\n");
 
 const kodierer = new TextEncoder();
 const oktette = (s) => kodierer.encode(s).length;

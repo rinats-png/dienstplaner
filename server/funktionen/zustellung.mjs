@@ -8,6 +8,7 @@ import { leseFolgeVon } from "../lib/anwendungsfolge.mjs";
 import { eigenerMandant, wirksameRolle, imEigenenBereich, sitzungsRolleBekannt } from "../lib/rechte.mjs";
 import { zustellen, pushAnmelden, pushAbmelden, geraetAusRumpf, zustellStatusEigene } from "../lib/versand.mjs";
 import { pushEndpunktErlaubt } from "../lib/pushziel.mjs";
+import { istTestOderDemoraum } from "../lib/testraum.mjs";
 import { mailbestaetigungModus, bestaetigungStand, bestaetigungAnfordern, bestaetigen, bestaetigungsQuote } from "../lib/mailbestaetigung.mjs";
 import { demoSitzung, rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
@@ -102,7 +103,7 @@ export default async (req) => {
         /* PUSH-1: Die Oberfläche bietet „Mitteilungen auf diesem Gerät“ nicht an, solange Anmeldungen gesperrt sind. */
         pushAnmeldung: !pushBetriebBeobachten().anmeldungGesperrt,
         mail: !!process.env.RESEND_API_KEY || smtpStatus() === "konfiguriert",
-        mailbestaetigung: mailbestaetigungModus() !== "aus" });
+        mailbestaetigung: mailbestaetigungModus() !== "aus" && s.demo !== true && s.person !== null && s.person !== undefined });
 
     /* --------------------------- Zustellen ---------------------------- */
     if (pfad === "senden" && req.method === "POST") {
@@ -134,7 +135,10 @@ export default async (req) => {
         return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.",
           zweifaktor: "neu-anmelden" }, 401);
       }
-      const regel = m ? anstossRegel(rolleWirksam, m, s.person) : null;
+      if (s.demo === true && m && !istTestOderDemoraum(s.bestand, m))
+        return antwort({ fehler: "Im Demozugang wird nichts zugestellt." }, 403);
+      const da = m && Array.isArray(m.personen) && m.personen.some((p) => p && String(p.id) === String(s.person));
+      const regel = m && da ? anstossRegel(rolleWirksam, m, s.person) : null;
       if (!regel) return antwort({ fehler: "Über diesen Zugang wird nichts zugestellt." }, 403);
 
       const r = await zustellen(store(), { raum: s.bestand, bestand, m, ids, erlaubt: regel });
@@ -166,6 +170,12 @@ export default async (req) => {
       const gelesen = await bestandLesen(store(), s.bestand);    // nicht lesbar → 503, nie „keine Person"
       const bestand = gelesen && gelesen.bestand;
       const m = bestand ? eigenerMandant(bestand, s) : null;
+      if (pfad === "anmelden" && rollenSitzungOhneFaktor(s, wirksameRolle(s, bestand))) {
+        await sitzungBeenden(merkmalAus(req));
+        await protokoll("zweifaktor", kennung(req, s), "abgewiesen", "Pflicht: Sitzung ohne zweiten Faktor beendet (Push-Anmeldung)");
+        return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.",
+          zweifaktor: "neu-anmelden" }, 401);
+      }
       const da = m && Array.isArray(m.personen) && m.personen.some((p) => p && String(p.id) === String(s.person));
       if (pfad === "abmelden") {
         /* E-9: nur die Anmeldung dieses Geräts (Rumpf `{geraet: {endpoint}}`,
@@ -216,6 +226,11 @@ export default async (req) => {
         return antwort({ modus, adresse: false, bestaetigt: false, ausstehend: false, demo: true });
       if (s.person === null || s.person === undefined)
         return antwort({ fehler: "Dieser Zugang ist keiner Person zugeordnet." }, 400);
+      if (s.demo === true) {
+        if (pfad === "mailbestaetigung/anfordern")
+          return antwort({ fehler: "Aus diesem Test- oder Demobetrieb gehen keine E-Mails hinaus.", grund: "testraum" }, 409);
+        return antwort({ fehler: "Im Demozugang ist die E-Mail-Bestätigung nicht verfügbar.", grund: "demo" }, 403);
+      }
       const gelesen = await bestandLesen(store(), s.bestand);
       const bestand = gelesen && gelesen.bestand;
       const rolleWirksam = wirksameRolle(s, bestand);

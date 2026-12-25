@@ -218,6 +218,11 @@
 }
 
 @media (max-width: 768px) {
+  .c15-rab-seite .btn,
+  .c15-rab-seite .btn-sm {
+    min-height: 44px;
+  }
+
   .c15-rab-filter {
     width: 100%;
   }

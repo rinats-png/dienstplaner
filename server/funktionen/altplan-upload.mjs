@@ -100,7 +100,7 @@ function contentLengthPruefen(req, bytesMax) {
   return { ok: true, erwartet: wert };
 }
 
-function uploadFehlerAntwort(e) {
+function uploadFehlerAntwort(e, lokalModus = false) {
   const c = e instanceof UploadFehler || (e && typeof e.code === "string") ? e.code : "UPLOAD_INTERN";
   switch (c) {
     case "UPLOAD_AUS": return AUS();
@@ -108,7 +108,13 @@ function uploadFehlerAntwort(e) {
     case "UPLOAD_EINGABE": return antwort({ fehler: "Ungültige Eingabe.", code: c }, 400);
     case "UPLOAD_GROESSE": return antwort({ fehler: "Datei ist zu groß oder leer.", code: c }, 413);
     case "UPLOAD_TYP": return antwort({ fehler: "Dateityp wird nicht unterstützt.", code: c }, 415);
-    case "UPLOAD_AKTIV": return antwort({ fehler: "Aktive PDF-Inhalte sind gesperrt.", code: c }, 422);
+    case "UPLOAD_AKTIV":
+      return antwort(
+        lokalModus
+          ? { fehler: "Aktive PDF-Inhalte sind gesperrt.", code: c, pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false }
+          : { fehler: "Aktive PDF-Inhalte sind gesperrt.", code: c },
+        422,
+      );
     case "UPLOAD_SEITEN": return antwort({ fehler: "PDF-Seitengrenze überschritten oder ungültig.", code: c }, 422);
     case "UPLOAD_LIMIT": return antwort({ fehler: "Upload-Limit erreicht.", code: c }, 429);
     case "UPLOAD_NICHT_GEFUNDEN": return NICHT_GEFUNDEN(c);
@@ -458,7 +464,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
       const verworfen = await aktiverDienst.verwerfen(sitzungKern, id);
       return antwort(verworfen);
     } catch (e) {
-      if (e instanceof UploadFehler) return uploadFehlerAntwort(e);
+      if (e instanceof UploadFehler) return uploadFehlerAntwort(e, istLokalAktiv());
       if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht möglich. Bitte gleich noch einmal." }, 503);
       await protokoll("fehler", "altplanupload", "altplanupload", "Fehler im Altplan-Upload").catch(() => {});
       return antwort({ fehler: "Serverfehler", text: "Das hat nicht geklappt. Versuch es noch einmal." }, 500);

@@ -256,17 +256,18 @@ export function UebersichtTab({ uebersicht, onStatusGespeichert, onAngebotStarte
     }
   };
 
-  const hinweise = Array.isArray(uebersicht?.hinweise) ? uebersicht.hinweise : [];
-  const uebrige = (Array.isArray(uebersicht?.alleMandanten) ? uebersicht.alleMandanten : []).filter((m) => m && !m.schwellenUeberschritten);
+  const hinweise = Array.isArray(uebersicht?.hinweise) ? uebersicht.hinweise.filter((m) => m && typeof m === "object") : [];
+  const uebrige = (Array.isArray(uebersicht?.alleMandanten) ? uebersicht.alleMandanten : []).filter((m) => m && typeof m === "object" && !m.schwellenUeberschritten);
+  const schwellen = (uebersicht && uebersicht.schwellen && typeof uebersicht.schwellen === "object") ? uebersicht.schwellen : {};
   const pvGrenze = preisversion(AKTUELLE_PREISVERSION).individuellAb;
-  const maSchwelle = typeof uebersicht?.schwellen?.ma === "number"
-    ? uebersicht.schwellen.ma
+  const maSchwelle = typeof schwellen.ma === "number"
+    ? schwellen.ma
     : (typeof pvGrenze.aktiveMitarbeiter === "number" ? pvGrenze.aktiveMitarbeiter - 1 : 0);
-  const planerSchwelle = typeof uebersicht?.schwellen?.planer === "number"
-    ? uebersicht.schwellen.planer
+  const planerSchwelle = typeof schwellen.planer === "number"
+    ? schwellen.planer
     : (typeof pvGrenze.planer === "number" ? pvGrenze.planer - 1 : null);
-  const standortSchwelle = typeof uebersicht?.schwellen?.standorte === "number"
-    ? uebersicht.schwellen.standorte
+  const standortSchwelle = typeof schwellen.standorte === "number"
+    ? schwellen.standorte
     : (typeof pvGrenze.standorte === "number" ? pvGrenze.standorte - 1 : null);
   const planerAb = planerSchwelle !== null ? planerSchwelle + 1 : null;
 
@@ -288,7 +289,7 @@ export function UebersichtTab({ uebersicht, onStatusGespeichert, onAngebotStarte
               <strong className="c15-gk-schwelle">{zahl(planerAb)}+ gezählten Planern (&gt; {zahl(planerSchwelle)})</strong>
             </>
           )}{" "}
-          {uebersicht.altSchwellen
+          {uebersicht?.altSchwellen && typeof uebersicht.altSchwellen === "object"
             ? (standortSchwelle === null && planerAb === null
               ? `(Altverträge ≤ 2026-12-19: > ${zahl(uebersicht.altSchwellen.standorte)} Standorte oder ${zahl(uebersicht.altSchwellen.planer + 1)}+ gezählte Planer inkl. 1. BL kostenlos). `
               : `(in aktuellen Tarifen: 1. Betriebsleiter kostenlos und nicht mitgezählt; weitere Betriebsleiter sowie Sub-Planer mit Planungsrecht zählen mit; Altverträge ≤ 2026-12-19: > ${zahl(uebersicht.altSchwellen.standorte)} Standorte oder ${zahl(uebersicht.altSchwellen.planer + 1)}+ gezählte Planer). `)
@@ -297,7 +298,7 @@ export function UebersichtTab({ uebersicht, onStatusGespeichert, onAngebotStarte
         </div>
       </Card>
 
-      {Array.isArray(uebersicht.nichtPruefbar) && uebersicht.nichtPruefbar.length > 0 && (
+      {Array.isArray(uebersicht?.nichtPruefbar) && uebersicht.nichtPruefbar.length > 0 && (
         <Card style={{ padding: "14px var(--pad-x)", background: C.warnLight }}>
           <div style={{ fontSize: 13, color: C.warn, lineHeight: 1.5 }}>
             Hinweis: {uebersicht.nichtPruefbar.length} Raum/Räume konnten gerade nicht vollständig geprüft werden.
@@ -483,8 +484,8 @@ function PreislisteTab({ preisliste, onAktualisiert, onInRechner, setFehler, set
     }
   };
 
-  const items = Array.isArray(preisliste?.items) ? preisliste.items : [];
-  const versionen = Array.isArray(preisliste?.versionen) ? preisliste.versionen : [];
+  const items = Array.isArray(preisliste?.items) ? preisliste.items.filter((it) => it && typeof it === "object") : [];
+  const versionen = Array.isArray(preisliste?.versionen) ? preisliste.versionen.filter((v) => v && typeof v === "object") : [];
 
   return (
     <div style={{ display: "grid", gap: 18 }}>
@@ -947,10 +948,10 @@ function AngeboteTab({
     }
   };
 
-  const alleMandanten = Array.isArray(uebersicht?.alleMandanten) ? uebersicht.alleMandanten : [];
-  const angebotItems = Array.isArray(angebote?.items) ? angebote.items : [];
-  const uebergaenge = angebote?.uebergaenge && typeof angebote.uebergaenge === "object" ? angebote.uebergaenge : {};
-  const aktivePreisliste = (Array.isArray(preisliste?.items) ? preisliste.items : []).filter((x) => x && x.aktiv !== false);
+  const alleMandanten = Array.isArray(uebersicht?.alleMandanten) ? uebersicht.alleMandanten.filter((x) => x && typeof x === "object") : [];
+  const angebotItems = Array.isArray(angebote?.items) ? angebote.items.filter((a) => a && typeof a === "object") : [];
+  const uebergaenge = (angebote?.uebergaenge && typeof angebote.uebergaenge === "object") ? angebote.uebergaenge : {};
+  const aktivePreisliste = (Array.isArray(preisliste?.items) ? preisliste.items : []).filter((x) => x && typeof x === "object" && x.aktiv !== false);
 
   return (
     <div style={{ display: "grid", gap: 18 }}>
@@ -1547,7 +1548,7 @@ function WiedervorlagenTab({
     }
   };
 
-  const alle = Array.isArray(wiedervorlagen?.items) ? wiedervorlagen.items : [];
+  const alle = Array.isArray(wiedervorlagen?.items) ? wiedervorlagen.items.filter((w) => w && typeof w === "object") : [];
   const gefiltert = alle.filter((w) => {
     if (filter === "offen") return !w.erledigt;
     if (filter === "ueberfaellig") return w.ueberfaellig;
@@ -1555,8 +1556,8 @@ function WiedervorlagenTab({
     return true;
   });
 
-  const mandanten = Array.isArray(uebersicht?.alleMandanten) ? uebersicht.alleMandanten : [];
-  const angebotItems = Array.isArray(angebote?.items) ? angebote.items : [];
+  const mandanten = Array.isArray(uebersicht?.alleMandanten) ? uebersicht.alleMandanten.filter((x) => x && typeof x === "object") : [];
+  const angebotItems = Array.isArray(angebote?.items) ? angebote.items.filter((a) => a && typeof a === "object") : [];
 
   return (
     <div style={{ display: "grid", gap: 18 }}>
@@ -1743,12 +1744,12 @@ export function BetreiberGrosskunden() {
         SP.grosskundenAngeboteLesen(),
         SP.grosskundenWiedervorlagenLesen(),
       ]);
-      setUebersicht(u);
-      setPreisliste(pl);
-      setAngebote(an);
-      setWiedervorlagen(wv);
+      setUebersicht(u && typeof u === "object" ? u : null);
+      setPreisliste(pl && typeof pl === "object" ? pl : { items: [], versionen: [], preisversion: AKTUELLE_PREISVERSION });
+      setAngebote(an && typeof an === "object" ? an : { items: [], uebergaenge: {} });
+      setWiedervorlagen(wv && typeof wv === "object" ? wv : { items: [], ueberfaelligAnzahl: 0, offenAnzahl: 0 });
     } catch (e) {
-      setFehler(e.message || "Großkundendaten konnten nicht geladen werden.");
+      setFehler(e?.message || "Großkundendaten konnten nicht geladen werden.");
     } finally {
       setLaedt(false);
     }

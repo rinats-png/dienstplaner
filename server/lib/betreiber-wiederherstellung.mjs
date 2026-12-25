@@ -465,6 +465,10 @@ function vierAugenVerstoss(vp, traeger, bestaetigung = null) {
   if (gleichFest(String(vp.faktorId), String(traeger.faktorKennung))) return "Vier-Augen-Verstoß: Faktoren müssen verschieden sein.";
   if (bestaetigung) {
     if (!gleichFest(String(bestaetigung.zugangKennung || ""), String(vp.zugangKennung))) return "Zugang der Vertrauensperson stimmt nicht.";
+    if (bestaetigung.personId !== undefined && bestaetigung.personId !== null
+      && (String(bestaetigung.personId) !== String(vp.personId) || String(bestaetigung.personId) === String(traeger.personId))) {
+      return "Vier-Augen-Verstoß: Personenkennung der Bestätigung stimmt nicht mit der Vertrauensperson überein.";
+    }
     if (!gleichFest(String(bestaetigung.faktorId || ""), String(vp.faktorId))) return "Zweiter Faktor der Vertrauensperson stimmt nicht.";
     if (verfahrenGueltig(bestaetigung.verfahren) !== vpVerfahren) {
       return "Bestätigungsverfahren stimmt nicht mit der hinterlegten Verifikationsart der Vertrauensperson überein.";
@@ -493,8 +497,13 @@ export async function wr4FallEroeffnen({
   const t = traegerPruefen(traeger);
   if (!t) return { ok: false, grund: "Unvollständige Trägerangaben." };
   return unterWr4Sperre(async () => {
+    const buchStand = await wr4BuchLesenIntern({ verz });
+    if (!buchStand.ok) return { ok: false, grund: buchStand.grund };
+    const widerrufeneVps = new Set(
+      buchStand.eintraege.filter((e) => e.ereignis === "vp-widerrufen" && e.vpId).map((e) => e.vpId),
+    );
     const register = await registerLesenIntern(store);
-    const aktiveVp = register.filter((v) => v.status === "aktiv");
+    const aktiveVp = register.filter((v) => v.status === "aktiv" && !widerrufeneVps.has(v.id) && !vierAugenVerstoss(v, t));
     if (aktiveVp.length === 0) {
       return { ok: false, grund: "Keine aktive Vertrauensperson hinterlegt — Betreiber-Wiederherstellung bleibt gesperrt." };
     }
@@ -560,7 +569,7 @@ export async function wr4FallFreigeben({
   if (!verfahren) {
     return { ok: false, grund: "Unzulässiges Bestätigungsverfahren (kein E-Mail-only, kein SMS, kein Mastercode)." };
   }
-  const az = String(bestaetigung.aktenzeichen || "").trim();
+  const az = typeof bestaetigung.aktenzeichen === "string" ? bestaetigung.aktenzeichen.trim() : "";
   if (!WR4_AKTENZEICHEN_MUSTER.test(az)) {
     return { ok: false, grund: "Gültiges Aktenzeichen der Identitätsprüfung ist Pflicht." };
   }
@@ -571,9 +580,17 @@ export async function wr4FallFreigeben({
     if (buchStand.eintraege.some((e) => e.ereignis === "vp-widerrufen" && e.vpId === vpId)) {
       return { ok: false, grund: "Diese Vertrauensperson wurde widerrufen." };
     }
+    if (buchStand.eintraege.some((e) =>
+      e.fallId === fKey
+      && ["fall-freigegeben", "fall-eingeloest-beginn", "fall-eingeloest", "fall-widerrufen", "fall-abgelaufen"].includes(e.ereignis))) {
+      return { ok: false, grund: "Fall wurde bereits freigegeben, verwendet, widerrufen oder ist abgelaufen." };
+    }
     const fall = await store.get(FALL_KEY(fKey), { type: "json" });
     if (!fall || fall.fallId !== fKey || !fall.traeger) return { ok: false, grund: "Fall nicht gefunden." };
     const ep = await faktorEpoche();
+    if (ep.gebunden && !ep.epoche) {
+      return { ok: false, grund: "Schlüsselepoche nicht feststellbar — fail-closed Abbruch." };
+    }
     const stand = wr4WirksamerStand(fall, ms, ep);
     if (stand !== "offen") {
       if (stand === "abgelaufen" && LAUFEND.includes(fall.stand)) {
@@ -585,7 +602,9 @@ export async function wr4FallFreigeben({
     const register = await registerLesenIntern(store);
     const vp = register.find((v) => v.id === vpId);
     if (!vp) return { ok: false, grund: "Vertrauensperson nicht im Register hinterlegt." };
-    if (!Number.isFinite(vp.wirksamAbMs) || vp.wirksamAbMs >= fall.eroeffnetMs) {
+    const vpBuch = buchStand.eintraege.find((e) => e.ereignis === "vp-hinterlegt" && e.vpId === vp.id);
+    if (!Number.isFinite(vp.wirksamAbMs) || vp.wirksamAbMs >= fall.eroeffnetMs
+      || (vpBuch && Number.isFinite(Date.parse(vpBuch.zeit)) && Date.parse(vpBuch.zeit) >= fall.eroeffnetMs)) {
       return { ok: false, grund: "Vertrauensperson muss bereits vor Eröffnung des Falls hinterlegt gewesen sein." };
     }
     const verstoss = vierAugenVerstoss(vp, fall.traeger, bestaetigung);
@@ -720,6 +739,9 @@ export async function wr4FreigabePruefenUndVormerken({
       return { ok: false, grund: "WR-4-Zweitfreigabefall nicht gefunden" };
     }
     const ep = await faktorEpoche();
+    if (ep.gebunden && !ep.epoche) {
+      return { ok: false, grund: "Schlüsselepoche nicht feststellbar — fail-closed Abbruch." };
+    }
     const stand = wr4WirksamerStand(fall, ms, ep);
     if (stand !== "freigegeben") {
       if (stand === "abgelaufen" && LAUFEND.includes(fall.stand)) {
@@ -744,7 +766,9 @@ export async function wr4FreigabePruefenUndVormerken({
     }
     const vp = register.find((v) => v.id === vpId);
     if (!vp) return { ok: false, grund: "Die freigebende Vertrauensperson ist nicht mehr hinterlegt" };
-    if (!Number.isFinite(vp.wirksamAbMs) || vp.wirksamAbMs >= fall.eroeffnetMs) {
+    const vpBuch = buchStand.eintraege.find((e) => e.ereignis === "vp-hinterlegt" && e.vpId === vp.id);
+    if (!Number.isFinite(vp.wirksamAbMs) || vp.wirksamAbMs >= fall.eroeffnetMs
+      || (vpBuch && Number.isFinite(Date.parse(vpBuch.zeit)) && Date.parse(vpBuch.zeit) >= fall.eroeffnetMs)) {
       return { ok: false, grund: "Vertrauensperson war bei Falleröffnung noch nicht wirksam" };
     }
     const freigabeVerfahren = verfahrenGueltig(fall.freigabe.verfahren);

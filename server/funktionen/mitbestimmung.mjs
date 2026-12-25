@@ -75,8 +75,13 @@ export default async function mitbestimmung(req) {
       const akteur = akteurAusSitzung({ rolle, person: s.person, einheit });
       const schluessel = mitbestimmungSchluessel(s.bestand, m.id);
       const alt = await store().get(schluessel, { type: "json" });
-      const liste = alt && Array.isArray(alt.vorgaenge) ? alt.vorgaenge : [];
       const spur = { rolle, person: s.person, mandantId: m.id };
+      if (alt !== null && alt !== undefined && (typeof alt !== "object" || Array.isArray(alt) || !Array.isArray(alt.vorgaenge)
+        || (alt.mandantId !== undefined && String(alt.mandantId) !== String(m.id)))) {
+        await protokoll("fehler", kennung(req, s), "mitbestimmung", "Ablage beschädigt", spur).catch(() => {});
+        return antwort({ fehler: "Gerade nicht möglich. Bitte gleich noch einmal versuchen.", code: "ABLAGE_BESCHAEDIGT" }, 503);
+      }
+      const liste = alt ? alt.vorgaenge : [];
 
       if (req.method === "GET") {
         await protokoll("lesen", kennung(req, s), "mitbestimmung", `Liste, ${liste.length} Vorgänge`, spur);

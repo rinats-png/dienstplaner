@@ -166,14 +166,14 @@ export function RueckmeldungenKarte({ d, neu, senden }) {
 
 /** Zentrale Auswertung: je Betrieb die Bewertungen je Zeitpunkt und die Zahl offener Meldungen je Art. */
 export function auswertung(betriebe) {
-  return (Array.isArray(betriebe) ? betriebe : []).filter(Boolean).map((b) => {
-    const es = Array.isArray(b.eintraege) ? b.eintraege : [];
+  return (Array.isArray(betriebe) ? betriebe : []).filter((b) => b && typeof b === "object").map((b) => {
+    const eintraege = Array.isArray(b.eintraege) ? b.eintraege.filter((e) => e && typeof e === "object") : [];
     const phasen = Object.keys(PHASEN_NAMEN).map((id) => {
-      const w = es.filter((e) => e && e.art === "phase" && e.phase === id).map((e) => e.bewertung);
+      const w = eintraege.filter((e) => e.art === "phase" && e.phase === id).map((e) => e.bewertung);
       return { id, anzahl: w.length, schnitt: w.length ? Math.round((w.reduce((a, x) => a + x, 0) / w.length) * 10) / 10 : null };
     });
-    const offen = Object.keys(ART_NAMEN).map((art) => ({ art, anzahl: es.filter((e) => e && e.art === art && e.status !== "erledigt").length })).filter((x) => x.anzahl);
-    return { ...b, eintraege: es, phasen, offen };
+    const offen = Object.keys(ART_NAMEN).map((art) => ({ art, anzahl: eintraege.filter((e) => e.art === art && e.status !== "erledigt").length })).filter((x) => x.anzahl);
+    return { ...b, eintraege, phasen, offen };
   });
 }
 
@@ -216,8 +216,8 @@ export function BetreiberRueckmeldungen({ holen = rueckmeldungenHolen, senden = 
 
 export function BetreiberListe({ d, senden, neu }) {
   if (!d || !d.verfuegbar) return <Card style={{ padding: 18 }}>Die Meldungen sind gerade nicht abrufbar.</Card>;
-  if (!Array.isArray(d.betriebe) || !d.betriebe.length) return <Card style={{ padding: 18 }}>Noch keine Meldungen. Der Weg erscheint in Betrieben, die als Pilot gesetzt sind.</Card>;
-  return auswertung(d.betriebe).map((b) => (
+  const betriebe = Array.isArray(d.betriebe) ? d.betriebe.filter((b) => b && typeof b === "object") : [];
+  if (!betriebe.length) return <Card style={{ padding: 18 }}>Noch keine Meldungen. Der Weg erscheint in Betrieben, die als Pilot gesetzt sind.</Card>; return auswertung(betriebe).map((b) => (
     <Card key={`${b.raum}|${b.mandantId}`}>
       <CardHead right={<Lab>{b.offen.map((o) => `${ART_NAMEN[o.art]}: ${o.anzahl}`).join(" · ") || "Nichts offen"}</Lab>}>{b.betrieb}</CardHead>
       <div style={{ padding: "0 var(--pad-x) 12px" }}>

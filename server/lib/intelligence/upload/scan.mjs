@@ -23,21 +23,53 @@ export const SCAN_CODES = Object.freeze({
   FEHLER: "SCAN_FEHLER",
 });
 
+const MAX_FRIST_MS = 2_147_483_647;
+const U8_LEN_GETTER = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), "length").get;
+const SCAN_ERLAUBTE_ANTWORT_FELDER = new Set(["urteil", "sha256", "pruefart", "befundCodes"]);
+const SCAN_DEAKTIVIERT_FLAG = /^[a-z]{3,16}Aktiv$/;
+const antwortFeldZulaessig = (r, k) => {
+  if (SCAN_ERLAUBTE_ANTWORT_FELDER.has(k)) {
+    if (k === "pruefart") return typeof r[k] === "string";
+    if (k === "befundCodes") return Array.isArray(r[k]);
+    return true;
+  }
+  return SCAN_DEAKTIVIERT_FLAG.test(k) && r[k] === false;
+};
+
 export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 /** Prüft, ob ein Scanner-Port einsatzbereit konfiguriert ist (ohne ihn aufzurufen). */
-export const scannerKonfiguriert = (scanner) => !!scanner && typeof scanner.pruefe === "function";
+export const scannerKonfiguriert = (scanner) => {
+  try {
+    return !!scanner && typeof scanner.pruefe === "function";
+  } catch {
+    return false;
+  }
+};
 
 /**
  * Fail-closed Scan mit strukturiertem Code (ohne Scanner-Texte oder Dateiinhalte).
  * `scanner === null/undefined` oder fehlendes `pruefe` liefert immer `SCANNER_NICHT_KONFIGURIERT`.
  * @returns {Promise<Readonly<{ urteil: "sauber" | "befall" | "fehler", code: string }>>}
  */
-export async function scanAusfuehrenMitBefund(scanner, bytes, { fristMs = 30_000 } = {}) {
+export async function scanAusfuehrenMitBefund(scanner, bytes, opt = {}) {
   const ergebnis = (urteil, code) => Object.freeze({ urteil, code });
   if (!scannerKonfiguriert(scanner)) return ergebnis("fehler", SCAN_CODES.NICHT_KONFIGURIERT);
-  if (!Number.isFinite(fristMs) || fristMs < 1 || !(bytes instanceof Uint8Array)) return ergebnis("fehler", SCAN_CODES.FEHLER);
-  const kopie = Buffer.from(bytes);
+  if (!opt || typeof opt !== "object" || Array.isArray(opt)) return ergebnis("fehler", SCAN_CODES.FEHLER);
+  let fristMs;
+  let kopie;
+  try {
+    fristMs = opt.fristMs === undefined ? 30_000 : opt.fristMs;
+    if (!Number.isFinite(fristMs) || fristMs < 1 || fristMs > MAX_FRIST_MS || !(bytes instanceof Uint8Array)) {
+      return ergebnis("fehler", SCAN_CODES.FEHLER);
+    }
+    const len = U8_LEN_GETTER.call(bytes);
+    if (!Number.isInteger(len) || len < 1) return ergebnis("fehler", SCAN_CODES.FEHLER);
+    kopie = Buffer.allocUnsafe(len);
+    kopie.set(bytes);
+  } catch {
+    return ergebnis("fehler", SCAN_CODES.FEHLER);
+  }
   const sollHash = sha256(kopie);
   const ac = new AbortController();
   let timer;
@@ -53,6 +85,13 @@ export async function scanAusfuehrenMitBefund(scanner, bytes, { fristMs = 30_000
   try {
     const r = await Promise.race([Promise.resolve().then(() => scanner.pruefe(Buffer.from(kopie), { signal: ac.signal })), frist]);
     if (!r || typeof r !== "object" || Array.isArray(r)) return ergebnis("fehler", SCAN_CODES.URTEIL_UNGUELTIG);
+    if (Object.getOwnPropertySymbols(r).length > 0) return ergebnis("fehler", SCAN_CODES.URTEIL_UNGUELTIG);
+    if (Object.getOwnPropertyNames(r).some((k) => !antwortFeldZulaessig(r, k))) {
+      return ergebnis("fehler", SCAN_CODES.URTEIL_UNGUELTIG);
+    }
+    if (!Object.hasOwn(r, "sha256") || !Object.hasOwn(r, "urteil")) {
+      return ergebnis("fehler", SCAN_CODES.URTEIL_UNGUELTIG);
+    }
     if (typeof r.sha256 !== "string" || r.sha256 !== sollHash) return ergebnis("fehler", SCAN_CODES.HASH_ABWEICHUNG);
     if (r.urteil === "befall") return ergebnis("befall", SCAN_CODES.BEFALL);
     return r.urteil === "sauber"

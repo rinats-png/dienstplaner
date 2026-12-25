@@ -23,6 +23,7 @@ import {
   tarifVon,
   inklusivPaketeVon,
   preisRechnen,
+  zuCent,
 } from "./preise.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { PAKET_ANZEIGENAMEN } from "./tarifempfehlung.mjs";
@@ -33,15 +34,11 @@ const BASIS_BEREICHE = Object.freeze(["grundtarif", "paket", "gesamt"]);
 const BASIS_MAX = 5;
 const STEUERZEICHEN_RE = /[\u0000-\u001F\u007F]/g; // eslint-disable-line no-control-regex
 
-const cent = (euro) => {
-  const n = Number(euro);
-  if (!Number.isFinite(n)) return 0;
-  return Math.max(0, Math.round(n * 100));
-};
+const cent = (euro) => Math.max(0, zuCent(euro));
 
 const anteiligEuro = (betrag, anteil) => {
   const a = Number.isFinite(Number(anteil)) ? Math.min(1, Math.max(0, Number(anteil))) : 1;
-  return Math.max(0, Math.round(Number(betrag || 0) * a * 100)) / 100;
+  return Math.max(0, zuCent(Number(betrag || 0) * a)) / 100;
 };
 
 const monatGueltig = (m) => typeof m === "string" && MONAT_RE.test(m);

@@ -126,6 +126,8 @@ function gleich(a, b) {
 export function codePruefen(geheimnis, code, ms, letzterSchritt = -1) {
   const c = String(code ?? "").replace(/\s/g, "");
   if (!/^\d{6}$/.test(c)) return { ok: false };
+  if (!Number.isFinite(ms) || ms < 0) return { ok: false };
+  if (!Number.isInteger(letzterSchritt) || letzterSchritt < -1) return { ok: false };
   const jetzt = schrittZu(ms);
   let treffer = -1;
   for (let d = -FENSTER; d <= FENSTER; d++) {

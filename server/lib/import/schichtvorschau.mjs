@@ -222,6 +222,9 @@ function eingabeHash({ mandant, modellZeilen, zuordnungZeilen, zuordnung, heute 
   /* Mehrere Modelle je Person (IMP-6 Teil 2): das Ergebnis hängt auch vom Tag und von Modellen, Abschlüssen und Freigaben ab. */
   teil("H", heute); teil("SM", (mandant && mandant[MODELLE_FELD]) || []);
   teil("MA", mandant ? abgeschlosseneMonate(mandant) : []); teil("FG", mandant ? freigegebeneMonate(mandant) : []);
+  teil("VO", mandant && mandant.veroeffentlichung && typeof mandant.veroeffentlichung === "object"
+    ? Object.keys(mandant.veroeffentlichung).filter((k) => mandant.veroeffentlichung[k] && typeof mandant.veroeffentlichung[k] === "object" && !Array.isArray(mandant.veroeffentlichung[k])).sort()
+    : []);
   return h.digest("hex");
 }
 

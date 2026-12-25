@@ -101,7 +101,7 @@ import { wirkungsbeginnServer, wirkungsRaumMerken } from "../lib/schichtmodell-s
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; auch ohne server.mjs). */
 import "../lib/schichtmodell-wirkung.mjs";
 import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, sollFuerEigenePerson, abweichungenTeilrollen, aenderungAusserhalbFenster } from "../lib/schichtfolge-teilrollen.mjs";
-import { brGeltungTagFuer } from "../lib/sicht.mjs";
+import { brGeltungTagFuer, brGeltung, BR_BETRIEBSWEIT } from "../lib/sicht.mjs";
 import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, abschlussTeile } from "../lib/abschluss-segmentweise.mjs";
 import { stempelMonate, stempelAuswahl, stempelTeile, stempelBetrieb } from "../lib/stempel-segmentweise.mjs";
 import { stempelBuendeln, mitStempelEintraegenSchritte, EINZELN } from "../lib/stempel-buendel.mjs";
@@ -193,7 +193,7 @@ import { betriebstag } from "../lib/betriebszeit.mjs";
 import { serverfelderBeiAnlage } from "../lib/anlage-felder.mjs";
 import { sofortAktion } from "../lib/plan-sofort.mjs";
 import { aufgabeEntscheidenAktion } from "../lib/plan-vorlaeufig-aktion.mjs";
-import { zusagenAktion, absagenAktion } from "../lib/einsatz-zusagen.mjs";
+import { zusagenAktion, absagenAktion, sitzungKannZusagen } from "../lib/einsatz-zusagen.mjs";
 import { AUSFALLKETTE_AN, erkenneUnterbesetzungen, istAusfallketteAktiv, sichtbareKetteFuerApi } from "../lib/ausfallkette.mjs";
 import { ladeBetriebsketten, ketteSteuernAktion, ketteStartenOderAktualisieren, angebotZusagenInKette, ausfallStatusPlanungBenachrichtigen } from "../lib/ausfallkette-takt.mjs";
 import { istSystemAngebot } from "../lib/einsatzangebot.mjs";
@@ -2938,6 +2938,11 @@ async function behandeln(req, context, ctx) {
       const mit = await bestandJetzt();
       const eigener = mit ? eigenerMandant(mit.bestand, s) : null;
       if (!mit || !eigener) return antwort({ fehler: "Keine Daten." }, 404);
+      const brOhnePerson = brGeltungServerAn() && (s.person === null || s.person === undefined || s.person === "");
+      const brBereich = brOhnePerson ? brGeltung(eigener, s).einheit : BR_BETRIEBSWEIT;
+      if (brOhnePerson && brBereich === null) {
+        return antwort({ fehler: "Für diesen Betriebsratszugang ist kein eindeutiger Geltungsbereich hinterlegt.", code: "BR_GELTUNG_UNKLAR" }, 403);
+      }
       const tarifBR = await tarifZugriffPruefen({ store, s, betrieb: eigener, funktionsNr: "R6", pfad: "/api/br-auswertung", art: "lesen", k: kennung(req, s), wer });
       if (tarifBR.blockiert) {
         await protokoll("lesen", kennung(req, s), "abgewiesen", `Tarifzugriff R6 (${tarifBR.code || tarifBR.status})`, wer);
@@ -2948,7 +2953,15 @@ async function behandeln(req, context, ctx) {
       /* Ein Betrieb ohne Kennung lässt sich keinem Ergebnis zuordnen: klarer Fehler statt endlos 202 (WP-27b, B6). */
       if (!r.fertig && r.ungueltig) return mitTarifHinweis(antwort({ fehler: "Betrieb ohne Kennung.", text: "Die Auswertung braucht die Kennung des Betriebs. Bitte die Einrichtung prüfen lassen." }, 409), tarifBR);
       if (!r.fertig) return mitTarifHinweis(antwort({ status: "berechnet", retryNachMs: r.ausgelastet ? 5000 : 1500 }, 202), tarifBR);
-      return mitTarifHinweis(antwort({ status: "fertig", auswertung: r.wert, berechnetUm: r.berechnetUm }), tarifBR);
+      const wertBR = brOhnePerson && brBereich !== BR_BETRIEBSWEIT && r.wert && typeof r.wert === "object"
+        ? {
+          ...r.wert,
+          geltungsbereich: brBereich,
+          zeilen: Array.isArray(r.wert.zeilen) ? r.wert.zeilen.filter((z) => z && z.einheitId !== null && z.einheitId !== undefined && String(z.einheitId) === String(brBereich)) : [],
+          standorte: [],
+        }
+        : r.wert;
+      return mitTarifHinweis(antwort({ status: "fertig", auswertung: wertBR, berechnetUm: r.berechnetUm }), tarifBR);
     }
 
     /* ----------------------------- Schreiben ------------------------- */
@@ -5618,8 +5631,9 @@ async function behandeln(req, context, ctx) {
          auch eine Person der Planung mit dem Einzelrecht „Lohnfreigabe“ geben — nur mit Schalter, nur personengebunden
          (Person, bestandener zweiter Faktor, keine Demo). Ob das Recht heute gilt, prüft rechnenRoh am frischen Stand. */
       const einzelrechtWegM = lohnfreigabePersonAn() && (aktionM === "lohnexport-freigeben" || aktionM === "korrektur-freigeben")
-        && s.person !== null && s.person !== undefined && s0.zweifaktor === true && s.demo !== true && EINZELRECHT_ROLLEN.includes(s.rolle)
-        && !abschlussRecht(s.rolle, aktionM);
+        && s.person !== null && s.person !== undefined && s.person !== "" && s0.zweifaktor === true && s.demo !== true
+        && s.platzhalter !== true && s.intelligence !== true && s.nurSicherung !== true
+        && EINZELRECHT_ROLLEN.includes(s.rolle) && !abschlussRecht(s.rolle, aktionM);
       if (!abschlussRecht(s.rolle, aktionM) && !einzelrechtWegM) {
         await protokoll("schreiben", kM, "abgewiesen", `Monatsabschluss ${aktionM} ${monatM} · Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Keine Schreibberechtigung.", text: aktionM === "abschliessen"
@@ -6120,7 +6134,8 @@ async function behandeln(req, context, ctx) {
     if (pfad === "lohnfreigabe-recht" && req.method === "POST") {
       if (!lohnfreigabePersonAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
       const kR = kennung(req, s);
-      if (!abschlussRecht(s.rolle, "lohnexport") || s.person === null || s.person === undefined || s.demo === true || s0.zweifaktor !== true) {
+      if (!abschlussRecht(s.rolle, "lohnexport") || s.person === null || s.person === undefined || s.person === ""
+        || s.demo === true || s.platzhalter === true || s.intelligence === true || s.nurSicherung === true || s0.zweifaktor !== true) {
         await protokoll("lohnfreigabe", kR, "abgewiesen", `Lohnfreigaberecht · Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Das Recht zur Lohnfreigabe vergibt nur die Leitung persönlich (mit zweitem Faktor).", text: absageText(s.rolle) }, 403);
       }
@@ -6661,7 +6676,7 @@ async function behandeln(req, context, ctx) {
     if (pfad === "lohnfreigabe-wartend" && req.method === "GET") {
       if (!lohnfreigabePersonAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
       const kW = kennung(req, s);
-      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+      if (s.rolle !== "betreiber" || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s0.zweifaktor !== true) {
         await protokoll("lohnfreigabe", kW, "abgewiesen", `Lohnfreigaberecht Freigabeliste · Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Die wartenden Freigaben sieht nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
       }
@@ -6894,7 +6909,7 @@ async function behandeln(req, context, ctx) {
     if (pfad === "lohnfreigabe-freigabeansicht" && req.method === "POST") {
       if (!lohnfreigabePersonAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
       const kA = kennung(req, s);
-      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+      if (s.rolle !== "betreiber" || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s0.zweifaktor !== true) {
         await protokoll("lohnfreigabe", kA, "abgewiesen", `Lohnfreigaberecht Freigabeansicht · Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Die Freigabeansicht sieht nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
       }
@@ -7100,7 +7115,7 @@ async function behandeln(req, context, ctx) {
     if (pfad === "lohnfreigabe-betreiberfreigabe" && req.method === "POST") {
       if (!lohnfreigabePersonAn()) return antwort({ fehler: "Nicht gefunden." }, 404);
       const kF = kennung(req, s);
-      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+      if (s.rolle !== "betreiber" || s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true || s0.zweifaktor !== true) {
         await protokoll("lohnfreigabe", kF, "abgewiesen", `Lohnfreigaberecht Betreiberfreigabe · Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Die Betreiberfreigabe gibt nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
       }
@@ -7508,7 +7523,11 @@ async function behandeln(req, context, ctx) {
       const bZ = await bremse("schreiben", kZ);
       if (!bZ.frei) return zuVielAntwort(bZ.wartet);
       let eZ = null;
-      if (rumpf && typeof rumpf.anfrage === "string") {
+      if (!sitzungKannZusagen(s)) {
+        await protokoll("schreiben", kZ, "abgewiesen", `Einsatz zugesagt · Rolle ${s.rolle} · keine-berechtigung`, wer);
+        return antwort({ ok: false, code: "keine-berechtigung" }, 403);
+      }
+      if (rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) && Object.keys(rumpf).length === 1 && typeof rumpf.anfrage === "string") {
         const vor = await bestandLesenStreng(store, s.bestand);
         const mVor = vor && vor.bestand ? eigenerMandant(vor.bestand, s) : null;
         const anfVor = mVor && Array.isArray(mVor.anfragen)

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useId } from "react";
 import { Icon } from "../gestalt/icons.jsx";
+import { hintergrundInertSetzen } from "../ui/dialogfokus.js";
 
 /* ==========================================================================
    V4 GLASS — Basiskomponenten
@@ -46,29 +47,34 @@ export function V4Feld({ label, hinweis, fehler, id, className, ...eingabe }) {
 export function V4Dialog({ titel, onSchliessen, glas = false, children }) {
   const titelId = useId();
   const ref = useRef(null);
+  const schliessenRef = useRef(onSchliessen);
+  schliessenRef.current = onSchliessen;
   useEffect(() => {
     const davor = document.activeElement;
     const el = ref.current;
+    const hintergrundFrei = hintergrundInertSetzen(el);
     const fokussierbar = () => (el
-      ? [...el.querySelectorAll('a[href],button:not(:disabled),input:not(:disabled),select,textarea,[tabindex]:not([tabindex="-1"])')]
+      ? [...el.querySelectorAll('a[href],button:not(:disabled),input:not(:disabled):not([type="hidden"]),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])')]
       : []);
     const ziel = fokussierbar()[0] || el;
-    if (ziel) ziel.focus();
+    if (ziel && typeof ziel.focus === "function") ziel.focus();
     const taste = (e) => {
-      if (e.key === "Escape") { e.stopPropagation(); if (onSchliessen) onSchliessen(); return; }
-      if (e.key !== "Tab") return;
+      if (e.key === "Escape") { e.stopPropagation(); if (schliessenRef.current) schliessenRef.current(); return; }
+      if (e.key !== "Tab" || !el) return;
       const f = fokussierbar();
-      if (!f.length) { e.preventDefault(); return; }
+      if (!f.length) { e.preventDefault(); if (typeof el.focus === "function") el.focus(); return; }
       const a = f[0], z = f[f.length - 1];
-      if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); }
+      if (!el.contains(document.activeElement)) { e.preventDefault(); (e.shiftKey ? z : a).focus(); return; }
+      if (e.shiftKey && (document.activeElement === a || document.activeElement === el)) { e.preventDefault(); z.focus(); }
       else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
     };
-    document.addEventListener("keydown", taste);
+    document.addEventListener("keydown", taste, true);
     return () => {
-      document.removeEventListener("keydown", taste);
-      if (davor && davor.focus) davor.focus();
+      document.removeEventListener("keydown", taste, true);
+      hintergrundFrei();
+      if (davor && typeof davor.focus === "function" && document.contains(davor)) davor.focus();
     };
-  }, [onSchliessen]);
+  }, []);
   return (
     <div className="v4-dialog-rueck">
       <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titelId} tabIndex={-1}

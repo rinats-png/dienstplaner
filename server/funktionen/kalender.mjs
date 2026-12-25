@@ -330,21 +330,22 @@ const zeile = (s) => {
 
 /* Auch ein einzelnes \r ist für manche Kalender ein Zeilenende — es wird
    wie \n zu einem maskierten Umbruch, statt eine neue Zeile zu beginnen. */
-/* Übrige Steuerzeichen (C0 außer Tabulator, dazu DEL) sind in TEXT-Werten nach RFC 5545 nicht erlaubt: entfernt. */
+/* Übrige Steuerzeichen (C0 außer Tabulator, CR, LF, dazu DEL) sind in TEXT-Werten nach RFC 5545 nicht erlaubt:
+   zuerst entfernt, damit etwa \r\u0000\n sauber zu einem einzigen maskierten Umbruch wird. */
 // eslint-disable-next-line no-control-regex
 const STEUERZEICHEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 const esc = (s) => String(s || "")
+  .replace(STEUERZEICHEN, "")
   .replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,")
-  .replace(/\r\n|\r|\n/g, "\\n").replace(STEUERZEICHEN, "");
+  .replace(/\r\n|\r|\n|\u0085|\u2028|\u2029/g, "\\n");
 
 const stempel = (d) => d.toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
 
-const TAG_FORM = /^\d{4}-\d{2}-\d{2}$/;
 const istForm = (wert, muster) => typeof wert === "string" && muster.test(wert);
-/** Tag(e) und, bei Diensten mit Uhrzeit, Beginn und Ende in der erwarteten Form? */
-const terminFormGueltig = (t) => !!t && (t.ganztags
-  ? istForm(t.datum, TAG_FORM) && istForm(t.bis, TAG_FORM)
-  : istForm(t.datum, TAG_FORM) && istForm(t.endDatum, TAG_FORM) && istForm(t.von, DIENSTART_BEGINN) && istForm(t.bisZeit, DIENSTART_ENDE));
+/** Kennung, Tag(e) und, bei Diensten mit Uhrzeit, Beginn und Ende in der erwarteten Form? */
+const terminFormGueltig = (t) => !!t && istForm(t.id, KENNUNG) && (t.ganztags
+  ? datumGueltig(t.datum) && datumGueltig(t.bis)
+  : datumGueltig(t.datum) && datumGueltig(t.endDatum) && istForm(t.von, DIENSTART_BEGINN) && istForm(t.bisZeit, DIENSTART_ENDE));
 
 /** Ortszeit als schwebender Wert — der Kalender rechnet mit der Zonenangabe. */
 const lokal = (datum, zeit) => `${datum.replace(/-/g, "")}T${zeit.replace(":", "")}00`;

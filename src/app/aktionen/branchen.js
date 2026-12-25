@@ -176,12 +176,34 @@ export function aktionenBranchen(k) {
       loescheAushang: (id) => mUpd((m) => ({ ...m, aushang: (m.aushang || []).filter((x) => x.id !== id) }), "Aushang abgenommen"),
 
       /* --- Betriebsmittel --- */
-      neuesMittel: (f) => mUpd((m) => ({ ...m, betriebsmittel: [...(m.betriebsmittel || []),
-        { id: uid("bm"), art: f.art, name: f.name, kennung: f.kennung,
-          personId: f.personId || null, seit: f.personId ? heute() : null }] }), "Betriebsmittel angelegt"),
-      setzeMittel: (id, k, v) => mUpd((m) => ({ ...m, betriebsmittel: (m.betriebsmittel || []).map((x) =>
-        x.id === id ? { ...x, [k]: v, seit: k === "personId" ? (v ? heute() : null) : x.seit } : x) }), null),
-      loescheMittel: (id) => mUpd((m) => ({ ...m, betriebsmittel: (m.betriebsmittel || []).filter((x) => x.id !== id) }), "Betriebsmittel gelöscht"),
+      neuesMittel: (f) => {
+        if (!f || typeof f !== "object") return;
+        const name = typeof f.name === "string" ? f.name.trim() : "";
+        const art = typeof f.art === "string" ? f.art : "";
+        if (!name || !["schluessel", "fahrzeug", "geraet", "kleidung", "sonstiges"].includes(art)) return;
+        const kennung = typeof f.kennung === "string" ? f.kennung.trim() : "";
+        const personId = f.personId || null;
+        return mUpd((m) => ({ ...m, betriebsmittel: [...(m.betriebsmittel || []),
+          { id: uid("bm"), art, name, kennung,
+            personId, seit: personId ? heute() : null }] }), "Betriebsmittel angelegt");
+      },
+      setzeMittel: (id, k, v) => {
+        if (!id || !["personId", "name", "kennung", "art"].includes(k)) return;
+        if (k === "art" && !["schluessel", "fahrzeug", "geraet", "kleidung", "sonstiges"].includes(v)) return;
+        const wert = k === "personId" ? (v || null) : (typeof v === "string" ? v.trim() : v);
+        if (k === "name" && !wert) return;
+        return mUpd((m) => ({ ...m, betriebsmittel: (m.betriebsmittel || []).map((x) => {
+          if (x.id !== id) return x;
+          const seit = k === "personId"
+            ? (wert ? (x.personId === wert && x.seit ? x.seit : heute()) : null)
+            : x.seit;
+          return { ...x, [k]: wert, seit };
+        }) }), null);
+      },
+      loescheMittel: (id) => {
+        if (!id) return;
+        return mUpd((m) => ({ ...m, betriebsmittel: (m.betriebsmittel || []).filter((x) => x.id !== id) }), "Betriebsmittel gelöscht");
+      },
 
   };
 }

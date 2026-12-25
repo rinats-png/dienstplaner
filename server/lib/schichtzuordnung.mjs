@@ -234,11 +234,16 @@ const monatErster = (mon) => `${mon}-01`;
 const monatLetzter = (mon) => new Date(Date.UTC(Number(mon.slice(0, 4)), Number(mon.slice(5, 7)), 0)).toISOString().slice(0, 10);
 const schneidet = (z, mon) => (z.von === null || z.von <= monatLetzter(mon)) && (z.bis === null || z.bis >= monatErster(mon));
 
-/** Die freigegebenen (veröffentlichten) Monate des Betriebs. */
+/** Die freigegebenen (veröffentlichten) Monate des Betriebs (`m.freigaben`). */
 export function freigegebeneMonate(m) {
   const f = m && istObjekt(m.freigaben) ? m.freigaben : {};
   return Object.keys(f).filter((k) => /^\d{4}-(0[1-9]|1[0-2])$/.test(k) && !!f[k]).sort();
 }
+/** Die nach P18 veröffentlichten Monate des Betriebs (`m.veroeffentlichung`, wie `geschuetzteMonate`). */
+const veroeffentlichteMonate = (m) => {
+  const v = m && istObjekt(m.veroeffentlichung) ? m.veroeffentlichung : {};
+  return Object.keys(v).filter((k) => /^\d{4}-(0[1-9]|1[0-2])$/.test(k) && istObjekt(v[k])).sort();
+};
 
 /**
  * Historischer Schutz: Ändert die neue Liste Tage, die schon geschehen sind (bis einschließlich heute), in einem
@@ -256,7 +261,7 @@ export function historischeSperre(m, zeitraeume, heute) {
   for (const mon of abgeschlosseneMonate(m))
     for (const z of zeitraeume) if (schneidet(z, mon))
       return { code: "MONAT_ABGESCHLOSSEN", text: `Die Änderung wirkt auf den abgeschlossenen Monat ${monatText(mon)}. Er ändert sich erst nach dem Wiederöffnen durch die Leitung.` };
-  for (const mon of freigegebeneMonate(m))
+  for (const mon of [...new Set([...freigegebeneMonate(m), ...veroeffentlichteMonate(m)])].sort())
     for (const z of zeitraeume) if (schneidet(z, mon))
       return { code: "MONAT_FREIGEGEBEN", text: `Die Änderung wirkt auf den freigegebenen Plan ${monatText(mon)}. Bitte die Zuordnung erst ab dem Folgemonat ändern oder die Freigabe vorher zurücknehmen (Leitung).` };
   return null;
@@ -602,7 +607,7 @@ export function wirkungsVorpruefung(m, heute, { maxTage = 3700, ab = schichtmode
   const aus = []; let begrenzt = false;
   if (!istObjekt(m) || !gueltigesDatum(heute)) return { personen: aus, begrenzt };
   const grenze = typeof maxTage === "number" && ((Number.isFinite(maxTage) && maxTage >= 0) || maxTage === Infinity) ? maxTage : 3700;
-  const geschlossen = new Set(abgeschlosseneMonate(m)), frei = new Set(freigegebeneMonate(m));
+  const geschlossen = new Set(abgeschlosseneMonate(m)), frei = new Set([...freigegebeneMonate(m), ...veroeffentlichteMonate(m)]);
   const spaetester = [...geschlossen, ...frei].sort().pop();
   const ende = spaetester && monatLetzter(spaetester) > heute ? monatLetzter(spaetester) : heute;
   for (const p of Array.isArray(m.personen) ? m.personen : []) {
@@ -741,7 +746,7 @@ export function wiederherstellungGrenze(jetztM, sicherM, heute) {
   let letzter = heute;
   for (const m of [jetztM, sicherM]) {
     if (!istObjekt(m)) continue;
-    for (const mon of [...abgeschlosseneMonate(m), ...freigegebeneMonate(m)]) { const l = monatLetzter(mon); if (l > letzter) letzter = l; }
+    for (const mon of [...abgeschlosseneMonate(m), ...freigegebeneMonate(m), ...veroeffentlichteMonate(m)]) { const l = monatLetzter(mon); if (l > letzter) letzter = l; }
   }
   return plusTage(letzter, 1);
 }

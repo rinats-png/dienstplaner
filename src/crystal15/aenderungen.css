@@ -194,6 +194,14 @@
   }
 }
 
+@media (pointer: coarse), (max-width: 768px) {
+  .c15a-filter-pille.btn,
+  .c15a-suche,
+  .c15a-fuss .btn {
+    min-height: 44px;
+  }
+}
+
 @media (forced-colors: active) {
   .c15a-pille,
   .c15a-zeile,
