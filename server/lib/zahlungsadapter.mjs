@@ -178,7 +178,24 @@ const IBAN_LAENGEN = Object.freeze({
 const IBAN_START_RE = /(?:^|[^A-Za-z0-9])([A-Za-z]{2}(?:[\s\u00A0-]*\d){2})/g;
 const BIC_RE = /^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}(?:[A-Z0-9]{3})?$/;
 const SEPA_REF_RE = /^[A-Za-z0-9+?:().,' -]{1,35}$/;
-const GLAEUBIGER_ID_RE = /^[A-Z]{2}\d{2}[A-Z0-9]{3}[A-Za-z0-9]{1,28}$/;
+const GLAEUBIGER_ID_RE = /^[A-Z]{2}(\d{2})[A-Z0-9]{3}([A-Za-z0-9]{1,28})$/;
+
+function glaeubigerIdMod97Gueltig(roh) {
+  if (typeof roh !== "string" || roh.length > 35) return false;
+  const m = GLAEUBIGER_ID_RE.exec(roh);
+  if (!m) return false;
+  const pruefziffer = Number(m[1]);
+  if (pruefziffer < 2 || pruefziffer > 98) return false;
+  const bereich = `${m[2].toUpperCase()}${roh.slice(0, 4)}`;
+  let rest = 0;
+  for (let i = 0; i < bereich.length; i++) {
+    const code = bereich.charCodeAt(i);
+    if (code >= 48 && code <= 57) rest = (rest * 10 + (code - 48)) % 97;
+    else if (code >= 65 && code <= 90) rest = (rest * 100 + (code - 55)) % 97;
+    else return false;
+  }
+  return rest === 1;
+}
 
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
 const SECRET_FELD_RE = /^(iban|kundeniban|kunden_iban|bic|biccode|bic_code|swift|secret|apikey|api_key|apisecret|api_secret|token|accesstoken|access_token|refreshtoken|refresh_token|passwort|password|clientsecret|client_secret|webhooksecret|webhook_secret|authorization|privatekey|private_key)$/i;
@@ -1103,8 +1120,8 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
       }
       if (eingabe.glaubigerId.trim() !== "") {
         const g = eingabe.glaubigerId.trim().toUpperCase();
-        if (!GLAEUBIGER_ID_RE.test(g)) {
-          return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "Gläubiger-ID entspricht nicht dem SEPA-Format.");
+        if (!glaeubigerIdMod97Gueltig(g)) {
+          return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "Gläubiger-ID entspricht nicht dem SEPA-Format (inkl. MOD-97-Prüfziffer).");
         }
         glaubigerId = g;
       }

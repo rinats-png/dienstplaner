@@ -297,6 +297,7 @@ export function rechnungValidieren(eingabe, {
   jetztIso = jetztIsoStandard(),
   zahlungszielTage = ZAHLUNGSZIEL_STANDARD_TAGE,
   kleinunternehmer = false,
+  standardSteuersatz = 19,
 } = {}) {
   if (!istObjekt(eingabe)) return { ok: false, fehler: "Ungültige Eingabe (Objekt erwartet)." };
   if (hatVerbotenenSchluessel(eingabe)) {
@@ -344,7 +345,9 @@ export function rechnungValidieren(eingabe, {
     }
   }
 
-  const rohSteuer = eingabe.steuersatz === undefined ? (kleinunternehmer ? 0 : 19) : eingabe.steuersatz;
+  const rohSteuer = kleinunternehmer
+    ? 0
+    : (eingabe.steuersatz === undefined ? standardSteuersatz : eingabe.steuersatz);
   if (typeof rohSteuer !== "number" || !Number.isFinite(rohSteuer) || rohSteuer < 0 || rohSteuer > 100) {
     return { ok: false, fehler: "Steuersatz muss zwischen 0 und 100 liegen." };
   }
@@ -773,6 +776,7 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
           jetztIso,
           zahlungszielTage: bt.zahlungsziel,
           kleinunternehmer: bt.kleinunternehmer,
+          standardSteuersatz: bt.steuersatz,
         });
         if (!v.ok) return jsonAntwort({ fehler: v.fehler }, 422);
         if (qaMandanten && !qaMandanten.has(v.rechnung.mandantId)) {

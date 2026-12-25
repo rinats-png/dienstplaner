@@ -1036,9 +1036,12 @@ export function erzeugeSepaMandatVorbereitung(optionen = {}) {
     if (err) return err;
 
     const mandat = typeof eingabe.mandatReferenz === "string" ? mandate.get(eingabe.mandatReferenz.trim()) : null;
+    const eigenesMandat = mandat && typeof eingabe.mandantId === "string" && mandat.mandantId === eingabe.mandantId.trim()
+      ? mandat
+      : null;
     const schemaVorgabe = eingabe.schema !== undefined
       ? eingabe.schema
-      : (mandat ? mandat.schema : "CORE");
+      : (eigenesMandat ? eigenesMandat.schema : "CORE");
 
     const pruef = preNotificationPruefen({ ...eingabe, schema: schemaVorgabe });
     if (!pruef.ok) return pruef;
