@@ -140,10 +140,11 @@ export function bestandErzeugen(n, monate, seed = SEED_VORGABE) {
   const zufall = () => { z = (z * 1664525 + 1013904223) >>> 0; return z / 2 ** 32; };
   for (const monat of monate) for (const d of tageDes(monat)) {
     const vergangen = d < HEUTE;
+    const tag = tagIndex(d);
     for (let i = 0; i < personen.length; i++) {
       const p = personen[i];
       const k = `${p.id}|${d}`;
-      let dienst = ZYKLUS[((tagIndex(d) + (i % 8)) % ZYKLUS.length + ZYKLUS.length) % ZYKLUS.length];
+      let dienst = ZYKLUS[((tag + (i % 8)) % ZYKLUS.length + ZYKLUS.length) % ZYKLUS.length];
       if (zufall() < 0.08) { dienst = ["F", "S", "N", "-"][Math.floor(zufall() * 4)]; m.abweichungen[k] = dienst; }
       if (dienst === "-" || !vergangen) continue;
       const da = DIENSTE[dienst];
@@ -179,10 +180,12 @@ export async function zelleMessen(n, anzahlMonate, o = {}) {
 
   /* Größen */
   const ganz = JSON.stringify(b);
-  aus.bestandMB = mb(Buffer.byteLength(ganz));
+  const ganzBytes = Buffer.byteLength(ganz);
+  aus.bestandMB = mb(ganzBytes);
   aus.abweichungenMB = mb(groesse(m.abweichungen));
   aus.erfassungMB = mb(groesse(m.erfassung));
-  aus.einstempelnMB = mb(groesse(m.einstempeln));
+  const einstempelnBytes = groesse(m.einstempeln);
+  aus.einstempelnMB = mb(einstempelnBytes);
   const z = zerlegen(b);
   aus.kernKB = kb(groesse(z.kern));
   const scherbenGroessen = [...z.scherben.values()].map(groesse);
@@ -191,17 +194,27 @@ export async function zelleMessen(n, anzahlMonate, o = {}) {
   aus.scherbeMaxKB = kb(Math.max(0, ...scherbenGroessen));
   /* Standvermerk heute: je Scherbe der volle Abdruck-Text (vor WP-48.2: scherben.mjs abdruckText, „bewusst kein Hash") plus
      JSON des Kerns — so groß wie der Bestand ohne Stempel-Ersparnis. Entwurf: SHA-256, 32 Hex-Zeichen je Segment. */
-  const vermerkHeute = { kern: JSON.stringify(z.kern) };
-  for (const [id, s] of z.scherben) vermerkHeute[id] = abdruckText(s);
-  aus.vermerkHeuteMB = mb(groesse({ abdruecke: vermerkHeute }));
   const h = (t) => createHash("sha256").update(t).digest("hex").slice(0, 32);
-  aus.vermerkHashKB = Math.round(groesse({ abdruecke: Object.fromEntries(Object.entries(vermerkHeute).map(([k, v]) => [k, h(v)])) }) / 102.4) / 10;
+  let vermerkHeuteBytes = Buffer.byteLength('{"abdruecke":{}}');
+  const vermerkHash = {};
+  let vermerkErster = true;
+  const vermerkZaehlen = (k, txt) => {
+    vermerkHeuteBytes += (vermerkErster ? 0 : 1) + Buffer.byteLength(JSON.stringify(k)) + 1 + Buffer.byteLength(JSON.stringify(txt));
+    vermerkErster = false;
+    vermerkHash[k] = h(txt);
+  };
+  vermerkZaehlen("kern", JSON.stringify(z.kern));
+  for (const [id, s] of z.scherben) vermerkZaehlen(id, abdruckText(s));
+  aus.vermerkHeuteMB = mb(vermerkHeuteBytes);
+  aus.vermerkHashKB = Math.round(groesse({ abdruecke: vermerkHash }) / 102.4) / 10;
   /* PUT heute: der ganze Bestand (ohne session) im Rumpf { bestand, etag, durch }. */
-  const putHeute = Buffer.byteLength(JSON.stringify({ bestand: { ...b, session: null }, etag: "7", durch: "Mess" }));
+  const putHeute = b.session === null
+    ? ganzBytes + Buffer.byteLength('{"bestand":,"etag":"7","durch":"Mess"}')
+    : Buffer.byteLength(JSON.stringify({ bestand: { ...b, session: null }, etag: "7", durch: "Mess" }));
   aus.putHeuteMB = mb(putHeute);
   aus.putHeute413 = putHeute > RUMPF_MAX;
   /* PUT heute ohne Stempel (Stempel ändert das Speichern nie, WP-06) — Obergrenze dessen, was Weglassen allein bringt. */
-  aus.putOhneStempelMB = mb(putHeute - Buffer.byteLength(JSON.stringify(m.einstempeln)));
+  aus.putOhneStempelMB = mb(putHeute - einstempelnBytes);
   /* Teil-PUT A: eine Einteilung im laufenden Monat → Scherbe des Monats (ohne einstempeln, ohne Freeze) + Abdrücke. */
   const sLaufend = z.scherben.get(`${m.id}::${LAUFEND}`) || { felder: { abweichungen: {}, erfassung: {} } };
   const teilA = { format: "teile-1", basisStand: "7", durch: "Mess", segmente: {

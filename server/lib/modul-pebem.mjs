@@ -27,13 +27,31 @@ export const PEBEM_VERSORGUNGSFORMEN = Object.freeze(["vollstationaer", "ambulan
 export const PEBEM_PFLEGEGRADE = Object.freeze(["pg1", "pg2", "pg3", "pg4", "pg5"]);
 export const PEBEM_STAND_WARN_TAGE = 365;
 
+const UNSICHERE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
+const ERLAUBTE_PRUEFSTATUS = new Set(["geprueft", "vorlaeufig", "zurueckgezogen"]);
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const voll = (s) => typeof s === "string" && s.trim().length > 0;
 const tagGueltig = (t) => typeof t === "string" && TAG.test(t)
   && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))
   && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
-const urlOk = (u) => u === null || (typeof u === "string" && /^https:\/\/[^\s]+$/.test(u));
+const hatSteuerOderLeer = (s) => {
+  for (let i = 0; i < s.length; i += 1) {
+    const c = s.charCodeAt(i);
+    if (c <= 0x20 || c === 0x7f) return true;
+  }
+  return /\s/.test(s);
+};
+const urlOk = (u) => {
+  if (u === null) return true;
+  if (typeof u !== "string" || !u.startsWith("https://") || u.length <= 8 || u[8] === "/" || hatSteuerOderLeer(u)) return false;
+  try {
+    const parsed = new URL(u);
+    return parsed.protocol === "https:" && Boolean(parsed.hostname) && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+};
 const tageZwischen = (altTag, neuTag) => Math.floor((Date.parse(`${neuTag}T00:00:00Z`) - Date.parse(`${altTag}T00:00:00Z`)) / 86400000);
 
 /**
@@ -103,6 +121,12 @@ export function pruefePebemFassung(fassung, { heute } = {}) {
 
   if (!istObjekt(fassung.mappingNiveaus)) {
     fehler.push("mappingNiveaus muss ein Objekt sein.");
+  } else {
+    for (const k of Object.keys(fassung.mappingNiveaus)) {
+      if (!voll(k) || UNSICHERE_SCHLUESSEL.has(k)) {
+        fehler.push(`mappingNiveaus enthält einen ungültigen oder unsicheren Schlüssel „${k.slice(0, 40)}“.`);
+      }
+    }
   }
 
   if (fassung.anhaltswerte !== null && fassung.anhaltswerte !== undefined) {
@@ -110,6 +134,10 @@ export function pruefePebemFassung(fassung, { heute } = {}) {
       fehler.push("anhaltswerte muss null oder ein Objekt mit nicht-negativen Zahlen sein.");
     } else {
       for (const [k, v] of Object.entries(fassung.anhaltswerte)) {
+        if (!voll(k) || UNSICHERE_SCHLUESSEL.has(k)) {
+          fehler.push(`anhaltswerte enthält einen ungültigen oder unsicheren Schlüssel „${k.slice(0, 40)}“.`);
+          continue;
+        }
         if (typeof v !== "number" || !Number.isFinite(v) || v < 0) {
           fehler.push(`anhaltswerte.${k} muss eine nicht-negative, endliche Zahl sein.`);
         }
@@ -147,6 +175,19 @@ export function pruefePebemFassung(fassung, { heute } = {}) {
       ? "PeBeM-Fassung ist abgelaufen (gueltigBis überschritten) — höchstens Hinweis."
       : "PeBeM-Fassung als „geprueft“ markiert, Metadaten unvollständig — fail-closed als „vorlaeufig“ behandelt.");
   }
+  if (fassung.pruefstatus !== undefined && fassung.pruefstatus !== null && !ERLAUBTE_PRUEFSTATUS.has(fassung.pruefstatus)) {
+    warnungen.push("Unbekannter oder ungültiger pruefstatus — fail-closed als „vorlaeufig“ behandelt.");
+  }
+  if (!voll(fassung.quelle)) warnungen.push("Rechtsquelle (quelle) fehlt — Herkunft extern belegen.");
+  if (!voll(fassung.fundstelle)) warnungen.push("Fundstelle fehlt — konkrete Rechtsgrundlage extern belegen.");
+  if (fassung.quellenUrl === null || fassung.quellenUrl === undefined) {
+    warnungen.push("Keine Quellen-URL (quellenUrl: null) hinterlegt — Primärquelle extern prüfen.");
+  }
+  const geprueftIso = zeitpunktIso(fassung.geprueftAm);
+  const geprueftTag = geprueftIso ? geprueftIso.slice(0, 10) : null;
+  if (heuteOk && tagGueltig(heute) && geprueftTag && geprueftTag > heute) {
+    warnungen.push(`geprueftAm (${geprueftTag}) liegt in der Zukunft — Prüfzeitpunkt prüfen.`);
+  }
   if (pruefstatus === "vorlaeufig") warnungen.push("Rechtsquellen-Prüfstatus ist vorläufig — Ergebnisse dienen nur zur Orientierung.");
   if (pruefstatus === "abgelaufen") warnungen.push("PeBeM-Fassung ist abgelaufen — bitte aktuelle Fassung prüfen.");
   if (pruefstatus === "zurueckgezogen") warnungen.push("PeBeM-Fassung ist zurückgezogen — keine Wirkung.");
@@ -167,6 +208,8 @@ export function pruefePebemFassung(fassung, { heute } = {}) {
 
   if (fassung.anhaltswerte === null || fassung.anhaltswerte === undefined) {
     warnungen.push("Keine Anhaltswerte hinterlegt (null) — es werden keine gesetzlichen Richtwerte unterstellt.");
+  } else if (istObjekt(fassung.anhaltswerte) && Object.keys(fassung.anhaltswerte).length === 0) {
+    warnungen.push("anhaltswerte ist leer — es werden keine gesetzlichen Richtwerte unterstellt.");
   }
   if (fassung.fachkraftAnteilZiel === null || fassung.fachkraftAnteilZiel === undefined) {
     warnungen.push("Kein Fachkraft-Zielanteil hinterlegt (null) — kein Soll-Abgleich möglich.");
@@ -175,15 +218,22 @@ export function pruefePebemFassung(fassung, { heute } = {}) {
   return { ok: fehler.length === 0, fehler, warnungen, pruefstatus, wirkung, veraltet, nochNichtGueltig };
 }
 
-/** Friert ein Objekt oder Array rekursiv ein (verhindert nachträgliche Mutation verschachtelter Felder). */
-function tiefEinfrieren(x) {
-  if (x === null || typeof x !== "object" || Object.isFrozen(x)) return x;
+/** Friert ein Objekt oder Array rekursiv ein (zyklusfest, auch bei halb-eingefrorenen Eingaben). */
+function tiefEinfrieren(x, seen = new WeakMap()) {
+  if (x === null || typeof x !== "object") return x;
+  if (seen.has(x)) return seen.get(x);
   if (Array.isArray(x)) {
-    const kopie = x.map((item) => tiefEinfrieren(item));
+    const kopie = [];
+    seen.set(x, kopie);
+    for (let i = 0; i < x.length; i += 1) kopie[i] = tiefEinfrieren(x[i], seen);
     return Object.freeze(kopie);
   }
   const kopie = {};
-  for (const [k, v] of Object.entries(x)) kopie[k] = tiefEinfrieren(v);
+  seen.set(x, kopie);
+  for (const [k, v] of Object.entries(x)) {
+    if (UNSICHERE_SCHLUESSEL.has(k)) continue;
+    kopie[k] = tiefEinfrieren(v, seen);
+  }
   return Object.freeze(kopie);
 }
 
@@ -208,18 +258,32 @@ export function pebemVersionAnhaengen(versionen, neueFassung, { heute } = {}) {
       }
     }
   }
-  const eingefroren = tiefEinfrieren({ ...neueFassung, version: neuVersion, pruefstatus: pr.pruefstatus });
+  const eingefroren = tiefEinfrieren({
+    ...neueFassung,
+    version: neuVersion,
+    gueltigVon: neueFassung.gueltigVon ?? null,
+    gueltigBis: neueFassung.gueltigBis ?? null,
+    bundesland: neueFassung.bundesland ?? null,
+    quelle: neueFassung.quelle ?? null,
+    fundstelle: neueFassung.fundstelle ?? null,
+    quellenUrl: neueFassung.quellenUrl ?? null,
+    stand: neueFassung.stand ?? null,
+    geprueftAm: neueFassung.geprueftAm ?? null,
+    anhaltswerte: neueFassung.anhaltswerte ?? null,
+    fachkraftAnteilZiel: neueFassung.fachkraftAnteilZiel ?? null,
+    pruefstatus: pr.pruefstatus,
+  });
   return { ok: true, versionen: Object.freeze([...versionen, eingefroren]), fassung: eingefroren, warnungen: pr.warnungen };
 }
 
-/** Hilfsprüfung für Zahlenfelder: lehnt negative Werte, NaN, Infinity und falsche Typen ab. */
+/** Hilfsprüfung für Zahlenfelder: lehnt negative Werte, NaN, Infinity und falsche Typen ab; normalisiert -0 zu 0. */
 function zahlPruefen(wert, feld, fehler) {
   if (wert === null || wert === undefined) return null;
   if (typeof wert !== "number" || !Number.isFinite(wert) || Number.isNaN(wert) || wert < 0) {
     fehler.push(`${feld}: negative, NaN-, Infinity- oder nicht-numerische Werte sind nicht zulässig.`);
     return undefined;
   }
-  return wert;
+  return wert === 0 ? 0 : wert;
 }
 
 /**
@@ -248,11 +312,15 @@ export function bewertePebemEinheit(einheit, {
 } = {}) {
   const fPr = pruefePebemFassung(fassung, { heute });
   const meta = {
-    pebemVersion: istObjekt(fassung) && voll(fassung.version) ? fassung.version : null,
+    pebemVersion: istObjekt(fassung) && voll(fassung.version) ? fassung.version.trim() : null,
     stand: istObjekt(fassung) && tagGueltig(fassung.stand) ? fassung.stand : null,
-    quelle: istObjekt(fassung) && voll(fassung.quelle) ? fassung.quelle : null,
-    fundstelle: istObjekt(fassung) && voll(fassung.fundstelle) ? fassung.fundstelle : null,
+    quelle: istObjekt(fassung) && voll(fassung.quelle) ? fassung.quelle.trim() : null,
+    fundstelle: istObjekt(fassung) && voll(fassung.fundstelle) ? fassung.fundstelle.trim() : null,
     quellenUrl: istObjekt(fassung) && typeof fassung.quellenUrl === "string" && urlOk(fassung.quellenUrl) ? fassung.quellenUrl : null,
+    gueltigVon: istObjekt(fassung) && tagGueltig(fassung.gueltigVon) ? fassung.gueltigVon : null,
+    gueltigBis: istObjekt(fassung) && tagGueltig(fassung.gueltigBis) ? fassung.gueltigBis : null,
+    geprueftAm: istObjekt(fassung) ? zeitpunktIso(fassung.geprueftAm) : null,
+    veraltet: fPr.veraltet,
     pruefstatus: fPr.pruefstatus,
     wirkung: fPr.wirkung,
     sperrt: false,
@@ -284,29 +352,47 @@ export function bewertePebemEinheit(einheit, {
     warnungen.push(grund);
     return {
       ...meta,
-      ok: true,
+      ok: fPr.ok,
       zustand: "nicht_anwendbar",
       stufe: "hinweis",
       versorgungsform: form ?? null,
       grund,
-      fehler: [],
+      fehler: fPr.ok ? [] : [...fPr.fehler],
       warnungen,
       kennzahlen: null,
     };
   }
 
   // Betreuungskraft-Sperre (§ 43b SGB XI über istBetreuungsQualifikation aus modul-pflegequal.mjs) + unbekannte IDs abweisen
+  if (qualifikationen !== undefined && qualifikationen !== null && !Array.isArray(qualifikationen)) {
+    fehler.push("qualifikationen muss eine Liste sein.");
+  }
   const qListe = Array.isArray(qualifikationen) ? qualifikationen : [];
-  const qMap = new Map(qListe.filter(istObjekt).map((q) => [q.id, q]));
+  const qMap = new Map();
+  const betreuungsIds = new Set();
+  for (const q of qListe) {
+    if (!istObjekt(q) || !voll(q.id)) continue;
+    const qKey = q.id.trim();
+    const istBetr = istBetreuungsQualifikation(q);
+    if (istBetr) betreuungsIds.add(qKey);
+    if (!qMap.has(qKey) || istBetr) qMap.set(qKey, q);
+  }
+  if (einheit.qualifikationenInZaehlung !== undefined && einheit.qualifikationenInZaehlung !== null && !Array.isArray(einheit.qualifikationenInZaehlung)) {
+    fehler.push("qualifikationenInZaehlung muss eine Liste sein.");
+  }
   const inZaehlung = Array.isArray(einheit.qualifikationenInZaehlung) ? einheit.qualifikationenInZaehlung : [];
   for (const eintrag of inZaehlung) {
     if (istObjekt(eintrag)) {
-      const qId = voll(eintrag.id) ? eintrag.id : null;
+      if (eintrag.id !== undefined && eintrag.id !== null && !voll(eintrag.id)) {
+        fehler.push("qualifikationenInZaehlung enthält einen ungültigen Eintrag.");
+        continue;
+      }
+      const qId = voll(eintrag.id) ? eintrag.id.trim() : null;
       const qRef = qId ? qMap.get(qId) : null;
       if (istBetreuungsQualifikation(eintrag)) {
         fehler.push(`Betreuungsqualifikation „${String(eintrag.name || qId || "§ 43b").slice(0, 50)}“ (§ 43b SGB XI) darf nicht als Pflege- oder Fachkraft in § 113c gezählt werden.`);
-      } else if (qRef && istBetreuungsQualifikation(qRef)) {
-        fehler.push(`Betreuungsqualifikation „${String(qRef.name || qRef.id || "§ 43b").slice(0, 50)}“ (§ 43b SGB XI) darf nicht als Pflege- oder Fachkraft in § 113c gezählt werden.`);
+      } else if (qId && (betreuungsIds.has(qId) || (qRef && istBetreuungsQualifikation(qRef)))) {
+        fehler.push(`Betreuungsqualifikation „${String((qRef && qRef.name) || qId || "§ 43b").slice(0, 50)}“ (§ 43b SGB XI) darf nicht als Pflege- oder Fachkraft in § 113c gezählt werden.`);
       } else if (qId && !qRef) {
         fehler.push(`Unbekannte Qualifikations-ID „${qId.slice(0, 40)}“ in qualifikationenInZaehlung.`);
       } else if (!qId && !voll(eintrag.name) && !voll(eintrag.grundlage) && !voll(eintrag.merkmal)) {
@@ -318,27 +404,43 @@ export function bewertePebemEinheit(einheit, {
       fehler.push("qualifikationenInZaehlung enthält einen ungültigen Eintrag.");
       continue;
     }
-    const qObj = qMap.get(eintrag);
+    const qKey = eintrag.trim();
+    const qObj = qMap.get(qKey);
     if (!qObj) {
-      fehler.push(`Unbekannte Qualifikations-ID „${eintrag.slice(0, 40)}“ in qualifikationenInZaehlung.`);
+      fehler.push(`Unbekannte Qualifikations-ID „${qKey.slice(0, 40)}“ in qualifikationenInZaehlung.`);
       continue;
     }
-    if (istBetreuungsQualifikation(qObj)) {
+    if (betreuungsIds.has(qKey) || istBetreuungsQualifikation(qObj)) {
       fehler.push(`Betreuungsqualifikation „${String(qObj.name || qObj.id || "§ 43b").slice(0, 50)}“ (§ 43b SGB XI) darf nicht als Pflege- oder Fachkraft in § 113c gezählt werden.`);
     }
   }
+  if (pflegeNiveaus !== undefined && pflegeNiveaus !== null && !Array.isArray(pflegeNiveaus)) {
+    fehler.push("pflegeNiveaus muss eine Liste sein.");
+  }
   const niveaus = Array.isArray(pflegeNiveaus) ? pflegeNiveaus : [];
   for (const n of niveaus) {
-    if (!istObjekt(n) || n.gruppe === "betreuung") continue;
+    if (!istObjekt(n)) {
+      fehler.push("pflegeNiveaus enthält einen ungültigen Eintrag.");
+      continue;
+    }
+    if (n.gruppe === "betreuung") continue;
+    if (n.qualifikationen !== undefined && n.qualifikationen !== null && !Array.isArray(n.qualifikationen)) {
+      fehler.push(`Niveau „${String(n.name || n.id || "").slice(0, 40)}“: qualifikationen muss eine Liste sein.`);
+      continue;
+    }
     const nQuals = Array.isArray(n.qualifikationen) ? n.qualifikationen : [];
     for (const qId of nQuals) {
       if (istObjekt(qId)) {
-        const refId = voll(qId.id) ? qId.id : null;
+        if (qId.id !== undefined && qId.id !== null && !voll(qId.id)) {
+          fehler.push(`Niveau „${String(n.name || n.id || "").slice(0, 40)}“ enthält einen ungültigen Qualifikationseintrag.`);
+          continue;
+        }
+        const refId = voll(qId.id) ? qId.id.trim() : null;
         const qRef = refId ? qMap.get(refId) : null;
         if (istBetreuungsQualifikation(qId)) {
           fehler.push(`Niveau „${String(n.name || n.id || "").slice(0, 40)}“ (Gruppe ${String(n.gruppe)}) enthält Betreuungsqualifikation (§ 43b SGB XI) „${String(qId.name || refId || "§ 43b").slice(0, 40)}“ — unzulässige Vermischung.`);
-        } else if (qRef && istBetreuungsQualifikation(qRef)) {
-          fehler.push(`Niveau „${String(n.name || n.id || "").slice(0, 40)}“ (Gruppe ${String(n.gruppe)}) enthält Betreuungsqualifikation (§ 43b SGB XI) „${String(qRef.name || qRef.id || "§ 43b").slice(0, 40)}“ — unzulässige Vermischung.`);
+        } else if (refId && (betreuungsIds.has(refId) || (qRef && istBetreuungsQualifikation(qRef)))) {
+          fehler.push(`Niveau „${String(n.name || n.id || "").slice(0, 40)}“ (Gruppe ${String(n.gruppe)}) enthält Betreuungsqualifikation (§ 43b SGB XI) „${String((qRef && qRef.name) || refId || "§ 43b").slice(0, 40)}“ — unzulässige Vermischung.`);
         } else if (refId && !qRef) {
           fehler.push(`Niveau „${String(n.name || n.id || "").slice(0, 40)}“ enthält unbekannte Qualifikations-ID „${refId.slice(0, 40)}“.`);
         } else if (!refId && !voll(qId.name) && !voll(qId.grundlage) && !voll(qId.merkmal)) {
@@ -346,9 +448,18 @@ export function bewertePebemEinheit(einheit, {
         }
         continue;
       }
-      const qObj = qMap.get(qId);
-      if (qObj && istBetreuungsQualifikation(qObj)) {
-        fehler.push(`Niveau „${String(n.name || n.id || "").slice(0, 40)}“ (Gruppe ${String(n.gruppe)}) enthält Betreuungsqualifikation (§ 43b SGB XI) „${String(qObj.name || qObj.id || qId).slice(0, 40)}“ — unzulässige Vermischung.`);
+      if (typeof qId !== "string" || !qId.trim()) {
+        fehler.push(`Niveau „${String(n.name || n.id || "").slice(0, 40)}“ enthält einen ungültigen Qualifikationseintrag.`);
+        continue;
+      }
+      const qKey = qId.trim();
+      const qObj = qMap.get(qKey);
+      if (!qObj) {
+        fehler.push(`Niveau „${String(n.name || n.id || "").slice(0, 40)}“ enthält unbekannte Qualifikations-ID „${qKey.slice(0, 40)}“.`);
+        continue;
+      }
+      if (betreuungsIds.has(qKey) || istBetreuungsQualifikation(qObj)) {
+        fehler.push(`Niveau „${String(n.name || n.id || "").slice(0, 40)}“ (Gruppe ${String(n.gruppe)}) enthält Betreuungsqualifikation (§ 43b SGB XI) „${String(qObj.name || qObj.id || qKey).slice(0, 40)}“ — unzulässige Vermischung.`);
       }
     }
     if (n.versorgung === "ambulant" || n.versorgung === "beides") {
@@ -368,9 +479,13 @@ export function bewertePebemEinheit(einheit, {
   if (typeof assistenten === "number" && typeof pflegekraefte === "number" && assistenten > pflegekraefte) {
     fehler.push("assistenten darf nicht größer als pflegekraefte sein.");
   }
-  if (typeof fachkraefte === "number" && typeof assistenten === "number" && typeof pflegekraefte === "number"
-    && fachkraefte + assistenten > pflegekraefte) {
-    fehler.push("fachkraefte + assistenten darf nicht größer als pflegekraefte sein.");
+  if (typeof fachkraefte === "number" && typeof assistenten === "number") {
+    const summeFkAss = fachkraefte + assistenten;
+    if (!Number.isFinite(summeFkAss)) {
+      fehler.push("fachkraefte + assistenten läuft über (nicht endlich).");
+    } else if (typeof pflegekraefte === "number" && summeFkAss > pflegekraefte) {
+      fehler.push("fachkraefte + assistenten darf nicht größer als pflegekraefte sein.");
+    }
   }
 
   // Bewohner nach Pflegegrad
@@ -401,10 +516,13 @@ export function bewertePebemEinheit(einheit, {
       if (!erfasst.has(pg)) fehlendeGrade.push(pg);
       else sum += erfasst.get(pg);
     }
+    if (!Number.isFinite(sum)) {
+      fehler.push("bewohnerNachPflegegrad: Summe läuft über (nicht endlich).");
+    }
     if (fehlendeGrade.length > 0) {
       warnungen.push(`Fehlende Pflegegrad-Angaben: ${fehlendeGrade.join(", ")}.`);
     }
-    bewohnerGesamt = erfasst.size > 0 ? sum : null;
+    bewohnerGesamt = erfasst.size > 0 && Number.isFinite(sum) ? (sum === 0 ? 0 : sum) : null;
   }
 
   if (fehler.length > 0) {
@@ -420,11 +538,15 @@ export function bewertePebemEinheit(einheit, {
     };
   }
 
-  const pflegeSumme = pflegekraefte !== null && pflegekraefte !== undefined
+  const pflegeSummeRoh = pflegekraefte !== null && pflegekraefte !== undefined
     ? pflegekraefte
     : (fachkraefte !== null && assistenten !== null ? fachkraefte + assistenten : null);
-  const fachkraftAnteilIst = (typeof fachkraefte === "number" && typeof pflegeSumme === "number" && pflegeSumme > 0)
+  const pflegeSumme = pflegeSummeRoh === 0 ? 0 : pflegeSummeRoh;
+  const fachkraftAnteilRoh = (typeof fachkraefte === "number" && typeof pflegeSumme === "number" && pflegeSumme > 0)
     ? fachkraefte / pflegeSumme
+    : null;
+  const fachkraftAnteilIst = fachkraftAnteilRoh !== null && Number.isFinite(fachkraftAnteilRoh)
+    ? (fachkraftAnteilRoh === 0 ? 0 : fachkraftAnteilRoh)
     : null;
   const ziel = fassung.fachkraftAnteilZiel;
   const aktivGeprueft = fPr.pruefstatus === "geprueft" && !fPr.nochNichtGueltig;
