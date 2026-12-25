@@ -67,15 +67,16 @@ export function lohnartenFehler(la) {
   return null;
 }
 
-/** Eine Lohnart ohne Verlauf, nur mit gesetzten Feldern (Vergleich, Ablage). */
-function kern(e) {
+/** Eine Lohnart ohne Verlauf, nur mit gesetzten Feldern (Vergleich, Ablage).
+    `startwert` ist ein reiner Server-Marker für ungesetzte Vorgaben (lohnartenWirksam) und wird nur für den Verlauf übernommen. */
+function kern(e, mitStartwert = false) {
   const aus = {};
   for (const f of FELDER) {
     const w = f === "nr" ? e[f] : text(e[f]);
     if (w) aus[f] = w;
   }
   if (e.form === "zuwachs") aus.form = "zuwachs";
-  if (e.startwert === true) aus.startwert = true;
+  if (mitStartwert && e.startwert === true) aus.startwert = true;
   return aus;
 }
 
@@ -98,23 +99,25 @@ export function lohnartenSetzen(m, r, wer, jetzt, opt = {}) {
   const ein = r && r.lohnarten;
   const fehler = lohnartenFehler(ein);
   if (fehler) return { status: 422, grund: fehler };
-  if (ein.mehrarbeit.form === "zuwachs" && opt.mehrarbeitWahl !== true)
+  if (!(jetzt instanceof Date) || !Number.isFinite(jetzt.getTime()))
+    return { status: 400, grund: "Ungültiger Zeitpunkt." };
+  if (ein.mehrarbeit.form === "zuwachs" && (!opt || opt.mehrarbeitWahl !== true))
     return { status: 422, grund: "Mehrarbeit als Monatszuwachs ist in dieser Version nicht freigeschaltet. Bitte Kontostand wählen." };
   const alt = lohnartenWirksam(m);
   const von = { personId: wer && wer.personId !== undefined ? wer.personId : null, name: (wer && wer.name) || null, rolle: (wer && wer.rolle) || null };
   const neu = {}, geaendert = [];
   for (const k of LOHNART_SCHLUESSEL) {
     const vorher = alt[k];
-    const nachher = kern(ein[k]);
+    const nachher = kern(ein[k], false);
     const verlauf = Array.isArray(vorher.verlauf) ? vorher.verlauf : [];
-    if (JSON.stringify(kern({ ...vorher, startwert: false })) === JSON.stringify(nachher)) {
-      neu[k] = vorher.startwert ? { nr: vorher.nr, text: vorher.text } : vorher;
+    if (JSON.stringify(kern(vorher, false)) === JSON.stringify(nachher)) {
+      neu[k] = vorher.startwert && !vorher.quelle ? { nr: vorher.nr, text: vorher.text } : vorher;
       continue;
     }
     if (verlauf.length >= VERLAUF_MAX)
       return { status: 409, grund: `Lohnart „${k}“: Der Verlauf ist voll (${VERLAUF_MAX} Änderungen). Bitte mit dem Betreiber klären.` };
     geaendert.push(k);
-    neu[k] = { ...nachher, verlauf: [...verlauf, { ...kern(vorher), bis: jetzt.toISOString(), geaendertVon: von }] };
+    neu[k] = { ...nachher, verlauf: [...verlauf, { ...kern(vorher, true), bis: jetzt.toISOString(), geaendertVon: von }] };
   }
   if (!geaendert.length) return { status: 409, grund: "Nichts geändert." };
   return { mandant: { ...m, lohnarten: neu }, geaendert };
@@ -146,9 +149,11 @@ export function mehrarbeitFormDunkel(m) {
   return { ...m, lohnarten: { ...la, mehrarbeit: ma } };
 }
 
+const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
 const datum = (t) => `${t.slice(8, 10)}.${t.slice(5, 7)}.${t.slice(0, 4)}`;
 /** Hinweise, wenn eine Lohnart im Monat JJJJ-MM nicht (vollständig) gilt. Keine andere Nummer, nur der Hinweis. */
 export function gueltigkeitHinweise(la, ym) {
+  if (typeof ym !== "string" || !MONAT.test(ym)) return [];
   const erster = `${ym}-01`;
   const [j, mo] = ym.split("-").map(Number);
   const letzter = new Date(Date.UTC(j, mo, 0)).toISOString().slice(0, 10);
