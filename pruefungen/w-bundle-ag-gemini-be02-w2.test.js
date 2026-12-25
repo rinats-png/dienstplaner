@@ -82,15 +82,15 @@ describe("BE-02 Welle 2: Funktionskatalog (exakt 19 IDs)", () => {
 });
 
 describe("BE-02 Welle 2: Fail-closed Gate & hilfeGateway", () => {
-  it("hilfeGateway() ohne deps oder mit geschlossenem Gate liefert strikt null", () => {
+  it("hilfeGateway() bleibt im Server strikt null (S9/S10/Strang C) und geminiLaufzeitFuerServer ist fail-closed", () => {
     expect(hilfeGateway()).toBeNull();
-    expect(hilfeGateway(testDeps({ env: {} }))).toBeNull();
-    expect(hilfeGateway(testDeps({ env: { ...offenesEnv(), [GEMINI_ENV_NAMEN.liveSchalter]: "aus" } }))).toBeNull();
-    expect(hilfeGateway(testDeps({ env: { ...offenesEnv(), [GEMINI_ENV_NAMEN.avvDatum]: "" } }))).toBeNull();
-    expect(hilfeGateway(testDeps({ env: { ...offenesEnv(), [LIVE_SCHLUESSEL_NAME]: "" } }))).toBeNull();
-    expect(hilfeGateway(testDeps({ env: { ...offenesEnv(), [GEMINI_ENV_NAMEN.monatsbudgetGesamtEuro]: "0" } }))).toBeNull();
     expect(geminiLaufzeitFuerServer(null)).toBeNull();
     expect(geminiLaufzeitFuerServer({ env: offenesEnv() })).toBeNull();
+    expect(geminiLaufzeitFuerServer(testDeps({ env: {} }))).toBeNull();
+    expect(geminiLaufzeitFuerServer(testDeps({ env: { ...offenesEnv(), [GEMINI_ENV_NAMEN.liveSchalter]: "aus" } }))).toBeNull();
+    expect(geminiLaufzeitFuerServer(testDeps({ env: { ...offenesEnv(), [GEMINI_ENV_NAMEN.avvDatum]: "" } }))).toBeNull();
+    expect(geminiLaufzeitFuerServer(testDeps({ env: { ...offenesEnv(), [LIVE_SCHLUESSEL_NAME]: "" } }))).toBeNull();
+    expect(geminiLaufzeitFuerServer(testDeps({ env: { ...offenesEnv(), [GEMINI_ENV_NAMEN.monatsbudgetGesamtEuro]: "0" } }))).toBeNull();
   });
 
   it("liefert bei 5 offenen Gates eine gültige F9-Hilfe-Einhängung (mit Mock-fetchFn)", async () => {
@@ -102,7 +102,9 @@ describe("BE-02 Welle 2: Fail-closed Gate & hilfeGateway", () => {
         usageMetadata: { promptTokenCount: 50, candidatesTokenCount: 20 },
       }),
     }));
-    const gw = hilfeGateway(testDeps({ fetchFn }));
+    const lz = geminiLaufzeitFuerServer(testDeps({ fetchFn }));
+    expect(lz).not.toBeNull();
+    const gw = lz.hilfeGateway();
     expect(gw).not.toBeNull();
     expect(typeof gw.ausfuehren).toBe("function");
     expect(geminiBetriebsStatus(offenesEnv()).bereit).toBe(true);

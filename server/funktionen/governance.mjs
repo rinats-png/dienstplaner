@@ -8,7 +8,7 @@ import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiSteuerungLesen } from "../lib/ki-steuerung.mjs";
 import { governanceBlaetter } from "../lib/intelligence/governance.mjs";
-import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-server.mjs";
+import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
 import { RANGFOLGE } from "../lib/engine/planer.mjs";
 
 /* ==========================================================================

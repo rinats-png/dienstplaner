@@ -26,7 +26,7 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { unterRaumsperre } from "../lib/raumsperre.mjs";
 import { erzeugeKiLoeschkontrolle, LoeschkontrolleFehler } from "../lib/ki-loeschkontrolle.mjs";
-import { geminiBetreiberUebersicht } from "../lib/intelligence/transport/gemini-server.mjs";
+import { geminiBetreiberUebersicht } from "../lib/intelligence/transport/gemini-status.mjs";
 
 export const KI_LOESCHKONTROLLE_BASIS = "/api/betreiber/ki-loeschkontrolle";
 
