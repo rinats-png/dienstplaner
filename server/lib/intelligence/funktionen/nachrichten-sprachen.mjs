@@ -204,8 +204,13 @@ export function sprachenStrukturPruefen(referenzVorlagen, { jahr = 2026 } = {}) 
           Einheit: "Station A",
         };
         for (const feld of ["betreff", "text"]) {
-          const gefuellt = u[feld].replace(PLATZHALTER_MUSTER, (_, k) => (Object.prototype.hasOwnProperty.call(werte, k) ? werte[k] : "\u0000"));
-          if (/[{}]|\u0000/.test(gefuellt)) {
+          let offen = false;
+          const gefuellt = u[feld].replace(PLATZHALTER_MUSTER, (_, k) => {
+            if (Object.prototype.hasOwnProperty.call(werte, k)) return werte[k];
+            offen = true;
+            return "";
+          });
+          if (offen || gefuellt.includes("{") || gefuellt.includes("}")) {
             fehler.push(`${sprache}:${ref.id}:${feld}:OFFENER_PLATZHALTER:${tag}`);
             break;
           }
