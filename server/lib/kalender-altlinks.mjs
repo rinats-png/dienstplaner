@@ -16,7 +16,7 @@ import { widerrufen, istWiderrufen } from "./widerrufbuch.mjs";
 export const ALTLINK_BEREINIGEN_TAGE = 90;
 export const ALTLINK_GRUND = "kalender-altlink";
 /** Altfeed: Eintrag ohne Herkunft (vor WP-24). */
-export const istAltfeed = (/** @type {any} */ e) => !!e && typeof e === "object" && (e.herkunft === undefined || e.herkunft === null);
+export const istAltfeed = (/** @type {any} */ e) => !!e && typeof e === "object" && !Array.isArray(e) && (e.herkunft === undefined || e.herkunft === null);
 /** Schlüssel des Sperrnachweises (= Ablageschlüssel des Feeds, eine Prüfsumme). @param {string} h sha256 des Tokens */
 export const sperrSchluessel = (h) => `feed:${h}`;
 const plusTage = (/** @type {string} */ d, /** @type {number} */ n) => {
