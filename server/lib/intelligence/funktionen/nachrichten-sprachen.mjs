@@ -118,3 +118,119 @@ export function uhrzeitInSprache(sprache, start, ende) {
 export function freitextBetreffInSprache(sprache) {
   return sprachdaten(sprache).freitextBetreff;
 }
+
+/** Erlaubte Platzhalter für Vorlagen des geschlossenen Katalogs. */
+export const ERLAUBTE_VORLAGEN_PLATZHALTER = Object.freeze(["Datum", "Monat", "Dienstart", "Uhrzeit", "Einheit"]);
+
+/**
+ * Ehrlicher Prüfstand der vorformulierten Sprachvorlagen (F5 / ID 82):
+ * Maschinelle Struktur-, Platzhalter- und IBAN-Falschtrefferprüfung ist dokumentiert (`strukturGeprueft: true`);
+ * eine fachlich-muttersprachliche Freigabe liegt ausdrücklich NICHT vor (`geprueft: false`).
+ */
+export const UEBERSETZUNG_PRUEFSTAND = Object.freeze({
+  strukturGeprueft: true,
+  geprueft: false,
+  muttersprachlichFreigegeben: false,
+  sprachen: Object.freeze(["en", "pl", "tr"]),
+  hinweis: UEBERSETZUNG_HINWEIS,
+});
+
+const PLATZHALTER_MUSTER = /\{([A-Za-zÄÖÜäöüß]+)\}/g;
+const IBAN_FALSCHTREFFER_MUSTER = /[A-Z]{2}\d{2}[A-Z0-9]{11,30}/;
+const platzhalterSortiert = (text) => [...String(text).matchAll(PLATZHALTER_MUSTER)].map((m) => m[1]).sort();
+const istNichtLeererText = (w) => typeof w === "string" && w.trim().length > 0;
+const istSchaltjahr = (j) => (j % 4 === 0 && j % 100 !== 0) || j % 400 === 0;
+
+/**
+ * Reine Struktur-, Platzhalter- und IBAN-Falschtrefferprüfung für alle Fremdsprachfassungen
+ * gegen eine übergebene Referenzliste deutscher Vorlagen (`{ id, betreff, text }[]`,
+ * ohne Rückimport auf `nachrichten-werkstatt.mjs`). Setzt `geprueft` und
+ * `muttersprachlichFreigegeben` stets ehrlich auf `false`.
+ * @param {readonly { id: string, betreff: string, text: string }[]} referenzVorlagen
+ * @param {{ jahr?: number }} [opt]
+ */
+export function sprachenStrukturPruefen(referenzVorlagen, { jahr = 2026 } = {}) {
+  const fehler = [];
+  const zielSprachen = NACHRICHTEN_SPRACHEN.filter((s) => s !== "de");
+  const vorlagen = Array.isArray(referenzVorlagen) ? referenzVorlagen : [];
+  if (!vorlagen.length) fehler.push("REFERENZ_VORLAGEN_LEER");
+  const pruefJahr = Number.isInteger(jahr) && jahr >= 2000 && jahr <= 2100 ? jahr : 2026;
+  const tageImJahr = istSchaltjahr(pruefJahr) ? 366 : 365;
+  const erlaubt = new Set(ERLAUBTE_VORLAGEN_PLATZHALTER);
+  const startMs = Date.UTC(pruefJahr, 0, 1);
+
+  for (const sprache of zielSprachen) {
+    const s = sprachdaten(sprache);
+    if (!s) {
+      fehler.push(`${sprache}:SPRACHDATEN_FEHLEN`);
+      continue;
+    }
+    if (!Array.isArray(s.wochentage) || s.wochentage.length !== 7 || !s.wochentage.every(istNichtLeererText)) {
+      fehler.push(`${sprache}:WOCHENTAGE_UNGUELTIG`);
+    }
+    if (!Array.isArray(s.monate) || s.monate.length !== 12 || !s.monate.every(istNichtLeererText)) {
+      fehler.push(`${sprache}:MONATE_UNGUELTIG`);
+    }
+    if (s.monateNominativ !== undefined
+      && (!Array.isArray(s.monateNominativ) || s.monateNominativ.length !== 12 || !s.monateNominativ.every(istNichtLeererText))) {
+      fehler.push(`${sprache}:MONATE_NOMINATIV_UNGUELTIG`);
+    }
+    if (!istNichtLeererText(s.freitextBetreff)) {
+      fehler.push(`${sprache}:FREITEXT_BETREFF_FEHLT`);
+    }
+    for (const ref of vorlagen) {
+      if (!ref || typeof ref.id !== "string" || typeof ref.betreff !== "string" || typeof ref.text !== "string") {
+        fehler.push(`${sprache}:REFERENZ_UNGUELTIG`);
+        continue;
+      }
+      const u = uebersetzteVorlage(sprache, ref.id);
+      if (!u || !istNichtLeererText(u.betreff) || !istNichtLeererText(u.text)) {
+        fehler.push(`${sprache}:${ref.id}:VORLAGE_FEHLT`);
+        continue;
+      }
+      for (const feld of ["betreff", "text"]) {
+        const refPh = platzhalterSortiert(ref[feld]);
+        const zielPh = platzhalterSortiert(u[feld]);
+        if (zielPh.some((p) => !erlaubt.has(p))) fehler.push(`${sprache}:${ref.id}:${feld}:UNBEKANNTER_PLATZHALTER`);
+        if (refPh.join("|") !== zielPh.join("|")) fehler.push(`${sprache}:${ref.id}:${feld}:PLATZHALTER_ABWEICHUNG`);
+      }
+      for (let i = 0; i < tageImJahr; i++) {
+        const tag = new Date(startMs + i * 86_400_000).toISOString().slice(0, 10);
+        const werte = {
+          Datum: datumInSprache(sprache, tag),
+          Monat: monatInSprache(sprache, tag.slice(0, 7)),
+          Dienstart: "Früh",
+          Uhrzeit: uhrzeitInSprache(sprache, "06:00", "14:00"),
+          Einheit: "Station A",
+        };
+        for (const feld of ["betreff", "text"]) {
+          let offen = false;
+          const gefuellt = u[feld].replace(PLATZHALTER_MUSTER, (_, k) => {
+            if (Object.prototype.hasOwnProperty.call(werte, k)) return werte[k];
+            offen = true;
+            return "";
+          });
+          if (offen || gefuellt.includes("{") || gefuellt.includes("}")) {
+            fehler.push(`${sprache}:${ref.id}:${feld}:OFFENER_PLATZHALTER:${tag}`);
+            break;
+          }
+          if (IBAN_FALSCHTREFFER_MUSTER.test(gefuellt.replace(/\s+/g, "").toUpperCase())) {
+            fehler.push(`${sprache}:${ref.id}:${feld}:IBAN_FALSCHTREFFER:${tag}`);
+            break;
+          }
+        }
+      }
+    }
+  }
+  const ok = fehler.length === 0;
+  return Object.freeze({
+    ok,
+    strukturGeprueft: ok,
+    geprueft: false,
+    muttersprachlichFreigegeben: false,
+    sprachenGeprueft: Object.freeze(zielSprachen),
+    vorlagenGeprueft: vorlagen.length,
+    tageGeprueft: tageImJahr,
+    fehler: Object.freeze(fehler),
+  });
+}

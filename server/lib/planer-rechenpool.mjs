@@ -152,6 +152,64 @@ export function rechenpoolGrenzen(roh = {}) {
 }
 
 /**
+ * Reine Vorprüfung der Rechenpool-Grenzen ohne Änderung von `RECHENPOOL_FREIGABE`
+ * oder `RECHENPOOL_VORGABEN` (19.02). Bewertet Bereichsverstöße, Kappungen,
+ * das kumulierte Faden-Heap-Budget (Referenz: Containerlimit 2048 MB) sowie
+ * offene Zielsystem-Messung und Betreiberfreigabe.
+ * @param {Record<string, any>} [roh]
+ * @param {{ messungVorhanden?: boolean, betreiberFreigabe?: boolean, fadenBudgetMaxMb?: number }} [opt]
+ */
+export function rechenpoolVorpruefung(roh = {}, {
+  messungVorhanden = false,
+  betreiberFreigabe = false,
+  fadenBudgetMaxMb = 1536,
+} = {}) {
+  const g = rechenpoolGrenzen(roh);
+  const abgelehnt = [];
+  if (istObjekt(roh)) {
+    for (const [k, w] of Object.entries(roh)) {
+      if (!Object.prototype.hasOwnProperty.call(RECHENPOOL_BEREICH, k)) {
+        abgelehnt.push(k);
+        continue;
+      }
+      const [min, max] = RECHENPOOL_BEREICH[k];
+      if (!Number.isInteger(w) || w < min || w > max) abgelehnt.push(k);
+    }
+  }
+  const gekappt = [];
+  if (istObjekt(roh)) {
+    const rawW = Number.isInteger(roh.wiederverwendenMs) ? roh.wiederverwendenMs : RECHENPOOL_VORGABEN.wiederverwendenMs;
+    const rawH = Number.isInteger(roh.haltenMs) ? roh.haltenMs : RECHENPOOL_VORGABEN.haltenMs;
+    if (rawW > rawH && RECHENPOOL_BEREICH.wiederverwendenMs[0] <= rawW && rawW <= RECHENPOOL_BEREICH.wiederverwendenMs[1]) {
+      gekappt.push("wiederverwendenMs");
+    }
+    const rawE = Number.isInteger(roh.ergebnisMb) ? roh.ergebnisMb : RECHENPOOL_VORGABEN.ergebnisMb;
+    const rawG = Number.isInteger(roh.gehaltenMb) ? roh.gehaltenMb : RECHENPOOL_VORGABEN.gehaltenMb;
+    if (rawE > rawG && RECHENPOOL_BEREICH.ergebnisMb[0] <= rawE && rawE <= RECHENPOOL_BEREICH.ergebnisMb[1]) {
+      gekappt.push("ergebnisMb");
+    }
+  }
+  const fadenHeapHoechstMb = speicherHoechstMb(g);
+  const gesamtFadenHeapMb = g.worker * fadenHeapHoechstMb;
+  const budgetMax = Number.isFinite(fadenBudgetMaxMb) && fadenBudgetMaxMb > 0 ? fadenBudgetMaxMb : 1536;
+  const fehlend = [];
+  if (abgelehnt.length > 0) fehlend.push("GRENZEN_UNGUELTIG");
+  if (gesamtFadenHeapMb > budgetMax) fehlend.push("SPEICHER_LIMIT_RISIKO");
+  if (messungVorhanden !== true) fehlend.push("MESSUNG_ZIELSYSTEM_OFFEN");
+  if (betreiberFreigabe !== true) fehlend.push("BETREIBERFREIGABE_FEHLT");
+  return Object.freeze({
+    bereit: fehlend.length === 0,
+    freigabe: RECHENPOOL_FREIGABE,
+    grenzen: g,
+    fadenHeapHoechstMb,
+    gesamtFadenHeapMb,
+    abgelehnt: Object.freeze(abgelehnt),
+    gekappt: Object.freeze(gekappt),
+    fehlend: Object.freeze(fehlend),
+  });
+}
+
+/**
  * Grobe Größe eines Ergebnisses in Byte (obere Schranke: Zeichen ×2, je Wert/Schlüssel/Objekt fester Aufschlag), ohne Kopie und
  * ohne JSON-Text. Bricht ab, sobald `grenze` überschritten ist (dann Infinity) — die Schätzung selbst kostet höchstens O(Grenze).
  * @param {any} wert @param {number} grenze @returns {number}
