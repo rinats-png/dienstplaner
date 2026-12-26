@@ -12,6 +12,7 @@ on:
   push:
     branches: ["main", "integration/**", "acc45/**"]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   # Auslieferung (deploy.yml) ruft diese Schranke auf, bevor sie ein Bild baut.
   workflow_call:
 
@@ -27,6 +28,7 @@ permissions:
 
 jobs:
   abhaengigkeiten:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -48,6 +50,7 @@ jobs:
         run: npm audit --audit-level=high
 
   geheimnisse:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -65,6 +68,7 @@ jobs:
   # statische Prüfung, eigener Geheimnis-Lauf über die ganze Historie und die
   # Wiederherstellungsübung mit synthetischen Daten. Fremde Actions per SHA.
   interne-pruefung:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -89,6 +93,7 @@ jobs:
         run: npm run sicherheit:wiederherstellung
 
   muster:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

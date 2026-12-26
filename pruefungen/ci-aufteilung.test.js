@@ -7,14 +7,14 @@
 //   - WCAG-Matrix: `wcag-matrix-lauf` (Chromium-Cache, e2e:wcag-matrix)
 //   - Einzel-Config-E2E: `einzelconfigs-e2e` (Matrix über die 8 Einzel-Config-Specs, max-parallel: 4, verifiziertes dist-build, Chromium-Cache, --workers=1)
 //   - 5 stabile Pflichtcheck-Aggregatoren: `pruefen-a`, `pruefen-b`, `pruefen-c`, `browser-abnahme`, `wcag-matrix`
-//     (`if: always()`, fail-closed auf `needs.*.result == "success"`, KEIN `continue-on-error`).
+//     (`if: ${{ always() && <PR750-Draft-Guard> }}`, fail-closed auf `needs.*.result == "success"`, KEIN `continue-on-error`).
 //
 // Diese Prüfung hält fest:
 //  1. Exakte Jobliste (19 Jobs), kein eigenes `name:` (Check-Run-Namen bleiben unverändert), alle Pflicht-Checks in G1;
-//  2. Jeder Worker-Job hat denselben Einstieg (checkout ohne Token, setup-node 22 mit npm-Cache, npm ci);
+//  2. Jeder Worker-Job hat denselben Einstieg (checkout ohne Token, setup-node 22 mit npm-Cache, npm ci) und den engen Draft-Guard `liefer/folge -> main`;
 //  3. Jeder Ausführungs-Prüfschritt steht in genau einem Worker-Job (kein Duplikat, alle PFLICHT_AUSSERHALB_KETTE genau 1×);
 //  4. Reihenfolge und gemeinsamer Zustand der Container-Lane (`pruefen-c-container` + `dist-build` aus `gruppe-a-fastfail`);
-//  5. Alle 5 Aggregatoren haben `if: always()`, korrekte `needs:`, fail-closed Statusprüfung und nirgends `continue-on-error`.
+//  5. Alle 5 Aggregatoren haben exakt `always()` + engen Draft-Guard `liefer/folge -> main`, korrekte `needs:`, fail-closed Statusprüfung und nirgends `continue-on-error`.
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -39,6 +39,10 @@ export const AGGREGATOREN = {
 export const VITEST_SHARDS = ["vitest-1", "vitest-2", "vitest-3", "vitest-4", "vitest-5", "vitest-6", "vitest-7", "vitest-8"];
 export const EXEC_JOBS = ["gruppe-a-fastfail", ...VITEST_SHARDS, "vitest-perf", "pruefen-c-container"];
 export const WORKER_JOBS = [...EXEC_JOBS, "browser-shards", "wcag-matrix-lauf", "einzelconfigs-e2e"];
+export const PR750_DRAFT_GUARD = "!(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main')";
+export const WORKER_IF = `\${{ ${PR750_DRAFT_GUARD} }}`;
+export const AGGREGATOR_IF = `\${{ always() && ${PR750_DRAFT_GUARD} }}`;
+export const PULL_REQUEST_TYPES = ["opened", "synchronize", "reopened", "ready_for_review"];
 const ERWARTETE_ZEITLIMITS = {
   "gruppe-a-fastfail": 10,
   "vitest-1": 15, "vitest-2": 15, "vitest-3": 15, "vitest-4": 15,
@@ -93,17 +97,22 @@ export function aufteilungPruefen(wf) {
     if (jobs[id]?.["timeout-minutes"] !== ERWARTETE_ZEITLIMITS[id]) b.push(`${id}: timeout-minutes abweichend (erwartet ${ERWARTETE_ZEITLIMITS[id]})`);
   }
   if (hatContinueOnError(wf)) b.push("continue-on-error ist in pruefung.yml verboten");
+  const prTypes = wf?.on?.pull_request?.types;
+  if (JSON.stringify(prTypes) !== JSON.stringify(PULL_REQUEST_TYPES)) {
+    b.push(`on.pull_request.types abweichend (${JSON.stringify(prTypes)} statt ${JSON.stringify(PULL_REQUEST_TYPES)})`);
+  }
 
   for (const w of WORKER_JOBS) {
     if (!jobs[w]) continue;
     if (!einstiegOk(jobs[w].steps || [])) b.push(`${w}: Einstieg nicht checkout/setup-node/npm ci`);
+    if (jobs[w].if !== WORKER_IF) b.push(`${w}: Worker braucht exakten Draft-Guard liefer/folge->main`);
   }
 
-  // Aggregatoren: if: always(), exakte needs:, fail-closed Statusprüfung
+  // Aggregatoren: if: always() + enger Draft-Guard liefer/folge->main, exakte needs:, fail-closed Statusprüfung
   for (const [agg, erwarteteNeeds] of Object.entries(AGGREGATOREN)) {
     const j = jobs[agg];
     if (!j) continue;
-    if (j.if !== "always()") b.push(`${agg}: Aggregator braucht if: always()`);
+    if (j.if !== AGGREGATOR_IF) b.push(`${agg}: Aggregator braucht exaktes if: always() && Draft-Guard liefer/folge->main`);
     const istNeeds = Array.isArray(j.needs) ? j.needs : j.needs ? [j.needs] : [];
     if (JSON.stringify([...istNeeds].sort()) !== JSON.stringify([...erwarteteNeeds].sort())) {
       b.push(`${agg}: needs abweichend (${JSON.stringify(istNeeds)} statt ${JSON.stringify(erwarteteNeeds)})`);
@@ -175,7 +184,7 @@ export function aufteilungPruefen(wf) {
 const WF = lesen("pruefung.yml");
 
 describe("Aufteilung der Prüfung (CI-Phase-2: 19 Jobs mit Aggregatoren)", () => {
-  it("Jobs, Aggregatoren (if: always, fail-closed), Einstieg, Eindeutigkeit und Container-Lane", () => {
+  it("Jobs, Aggregatoren (if: always() + Draft-Guard liefer/folge->main, fail-closed), Einstieg, Eindeutigkeit und Container-Lane", () => {
     expect(aufteilungPruefen(WF)).toEqual([]);
   });
 
@@ -550,9 +559,27 @@ describe("Mutationsproben: die Prüfung schlägt an", () => {
     wf.jobs[EXEC_JOBS.find((x) => x !== t)].steps.push(s);
     expect(aufteilungPruefen(wf).join("\n")).toMatch(/nutzt Zustand des Bild-Teils/);
   });
-  it("Aggregator ohne if: always() oder mit continue-on-error: true → rot", () => {
+  it("Aggregator ohne always(), ohne/breiterem Draft-Guard, Worker mit breiterem Skip, fehlendes ready_for_review oder continue-on-error: true → rot", () => {
     const a = kopie(); delete a.jobs["pruefen-a"].if;
-    expect(aufteilungPruefen(a).join("\n")).toMatch(/if: always\(\)/);
+    expect(aufteilungPruefen(a).join("\n")).toMatch(/always\(\) && Draft-Guard/);
+    const nurAlways = kopie(); nurAlways.jobs["pruefen-a"].if = "always()";
+    expect(aufteilungPruefen(nurAlways).join("\n")).toMatch(/always\(\) && Draft-Guard/);
+    const ohneAlways = kopie(); ohneAlways.jobs["pruefen-a"].if = WORKER_IF;
+    expect(aufteilungPruefen(ohneAlways).join("\n")).toMatch(/always\(\) && Draft-Guard/);
+    for (const mut of [
+      "!(github.event_name == 'pull_request' && github.event.pull_request.draft && github.base_ref == 'main')",
+      "!(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge')",
+      "!(github.event_name == 'pull_request' && github.head_ref == 'liefer/folge' && github.base_ref == 'main')",
+      "!(github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main')",
+      "!(github.event_name == 'pull_request' && github.event.pull_request.draft || github.head_ref == 'liefer/folge' && github.base_ref == 'main')",
+    ]) {
+      const mAgg = kopie(); mAgg.jobs["browser-abnahme"].if = `\${{ always() && ${mut} }}`;
+      expect(aufteilungPruefen(mAgg).join("\n"), mut).toMatch(/always\(\) && Draft-Guard/);
+      const mWorker = kopie(); mWorker.jobs["vitest-1"].if = `\${{ ${mut} }}`;
+      expect(aufteilungPruefen(mWorker).join("\n"), mut).toMatch(/vitest-1: Worker braucht exakten Draft-Guard/);
+    }
+    const ohneReady = kopie(); ohneReady.on.pull_request.types = ["opened", "synchronize", "reopened"];
+    expect(aufteilungPruefen(ohneReady).join("\n")).toMatch(/on\.pull_request\.types abweichend/);
     const b = kopie(); b.jobs["vitest-1"]["continue-on-error"] = true;
     expect(aufteilungPruefen(b).join("\n")).toMatch(/continue-on-error/);
   });

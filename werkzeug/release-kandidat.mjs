@@ -33,9 +33,9 @@
        false. Bei Fehler Abbruch; ein Zwischenzustand (z. B. gepusht, PR fehlt) wird ehrlich
        ausgegeben, nichts wird zurückgenommen oder halb als Erfolg gemeldet.
        WICHTIG (CI): Push und Pull Request KÖNNEN reguläre CI-Workflows auslösen (nach den
-       Triggern in .github/workflows, Stand 2026-11-27: pruefung, sicherheit, lieferkette,
-       betrieb-deploy bei Push auf jeden Zweig und bei jedem PR, betrieb-sicherung nur bei
-       passenden Pfaden im PR). Das Werkzeug startet keinen Workflow ausdrücklich und umgeht
+       Triggern in .github/workflows, Stand 2026-12-26: pruefung, sicherheit, lieferkette,
+       betrieb-deploy bei Push auf main, integration- und acc45-Zweige sowie bei jedem PR
+       (außer Draft liefer/folge->main), betrieb-sicherung nur bei passenden Pfaden im PR). Das Werkzeug startet keinen Workflow ausdrücklich und umgeht
        die reguläre CI nicht. Diese Läufe bauen Bilder nur lokal zur Prüfung (load, kein push);
        veröffentlicht wird ein Release-Image nur durch deploy.yml (nur workflow_dispatch, Betreiber).
      - Das Werkzeug erklärt nie „bereit“ oder „GO“: `freigabeBereit` ist immer false.

@@ -1,6 +1,6 @@
 # Betrieb: Deploy-Skripte (WP-03) — Rücksprung nur über verifizierte Digests.
 #
-# Läuft bei jedem Push und jedem Pull Request. Prüft ohne echten VPS, ohne
+# Läuft bei Push auf main, integration/**, acc45/** und bei jedem Pull Request (außer Draft liefer/folge -> main). Prüft ohne echten VPS, ohne
 # Pull realer Bilder und ohne Secrets:
 #   - shellcheck über alle Skripte unter deploy/ (außer deploy/sicherung/) und tor/
 #   - Tor (E-DEPLOY-1a): seine Prüfungen im Job `skripte`, nicht als root und ohne übersprungene Tests
@@ -13,8 +13,9 @@ name: "Betrieb: Deploy-Skripte"
 
 on:
   push:
-    branches: ["**"]
+    branches: ["main", "integration/**", "acc45/**"]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
   group: betrieb-deploy-${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref || github.run_id }}
@@ -25,6 +26,7 @@ permissions:
 
 jobs:
   shellcheck:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -38,6 +40,7 @@ jobs:
           shellcheck -x "${skripte[@]}"
 
   compose:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -92,6 +95,7 @@ jobs:
           echo "Befund bestätigt: alte compose.yml fiel stillschweigend auf :latest zurück."
 
   skripte:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
