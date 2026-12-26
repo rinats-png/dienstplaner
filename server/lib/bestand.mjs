@@ -488,9 +488,10 @@ async function schritteAusfuehren(store, schritte, wertJson = null) {
     if (s.art === "setzen") {
       if (sammel) {
         const rohJson = wertJson && typeof wertJson[i] === "string" ? wertJson[i] : undefined;
+        if (wertJson) wertJson[i] = undefined;
         await store.setJSON(s.schluessel, s.wert, {
           ...(s.metadata ? { metadata: s.metadata } : {}),
-          ...(rohJson !== undefined ? { rohJson } : {}),
+          ...(rohJson !== undefined ? { rohJson, rohJsonVon: s.wert } : {}),
           ohneDirSync: true,
         });
       } else {
@@ -1720,16 +1721,20 @@ async function festschreiben(store, raum, schritte, neuerStand, zeit, aufraeumen
   lesecacheLeeren(raum);
   const sammel = kannSammelSync(store);
   const id = randomBytes(8).toString("hex");
-  const { schritteJson, pruefsumme, wertJson } = schritteVorbereiten(schritte);
-  const journalObj = { id, stand: neuerStand, zeit, schritte, pruefsumme };
-  if (sammel) {
-    const journalJson = `{"id":${JSON.stringify(id)},"stand":${JSON.stringify(neuerStand)},"zeit":${JSON.stringify(zeit)},"schritte":${schritteJson},"pruefsumme":${JSON.stringify(pruefsumme)}}`;
+  let wertJson = null;
+  if (sammel && schritte.length <= 4) {
+    const prep = schritteVorbereiten(schritte);
+    wertJson = prep.wertJson;
+    const journalObj = { id, stand: neuerStand, zeit, schritte, pruefsumme: prep.pruefsumme };
+    const journalJson = `{"id":${JSON.stringify(id)},"stand":${JSON.stringify(neuerStand)},"zeit":${JSON.stringify(zeit)},"schritte":${prep.schritteJson},"pruefsumme":${JSON.stringify(prep.pruefsumme)}}`;
     /* Festschreibepunkt: das Journal bekommt immer sein eigenes fh.sync() + dh.sync(). */
-    await store.setJSON(JOURNAL(raum), journalObj, { rohJson: journalJson });
+    await store.setJSON(JOURNAL(raum), journalObj, { rohJson: journalJson, rohJsonVon: journalObj });
   } else {
-    await store.setJSON(JOURNAL(raum), journalObj);
+    /* Große Mehrfach-Scherben-Schreibungen (z. B. Vollbestand 200x12): kein doppelter wertJson[]+journalJson-RAM-Peak. */
+    await store.setJSON(JOURNAL(raum), { id, stand: neuerStand, zeit, schritte, pruefsumme: pruefsummeVon(schritte) });
   }
   await schritteAusfuehren(store, schritte, wertJson);
+  wertJson = null;
   await store.delete(JOURNAL(raum));
   lesecacheLeeren(raum);
 

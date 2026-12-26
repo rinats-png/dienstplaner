@@ -375,6 +375,8 @@ describe("P2027 W7 — 12 konkurrierende Konflikt- & Integritätsszenarien (§ 1
       headers: { host: WIRT, origin: `http://${WIRT}`, "x-forwarded-for": nextIp(), authorization: `Bearer ${t.betreiber}`, "content-type": "application/json" },
       body: JSON.stringify({
         mandantId: "m1",
+        /* m1 liegt in allen int-s*-Räumen dieser Datei: ohne explizites raum wäre die Anlage mehrdeutig (409 MANDANT_MEHRDEUTIG, P0 Raumisolation). */
+        raum: "int-s11",
         art: "kiGuthaben",
         kontingent: 100,
         begruendung: "P2027 Atomiktest",

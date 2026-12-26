@@ -236,10 +236,11 @@ describe("W19-P2-02: Betreiber-Grenze in dienstmodell.mjs (§ 3 AVV / § 19 Supp
       body: JSON.stringify(body),
     });
 
-    // 1. Schreib-/Vorschau-Wege bleiben für Betreiber ohne Grant/QA strikt 403; lesendes vergleichen ist für BetreiberDienste erlaubt (200)
+    // 1. Ohne Support-Grant und ohne QA-Modus -> 403 auf allen 3 Endpunkten
     delete process.env.CENTRIC_QA_MODUS;
     const vOhne = await DM.dienstmodellBehandeln(post("/api/dienstmodell/vergleichen", { mandantId: "m-sup-a", kandidatIds: ["bestand"] }), { store, heute: "2026-12-20" });
-    expect(vOhne.status).toBe(200);
+    expect(vOhne.status).toBe(403);
+    expect((await vOhne.json()).code).toBe("SUPPORT_FREIGABE_ERFORDERLICH");
 
     const pOhne = await DM.dienstmodellBehandeln(post("/api/dienstmodell/uebernehmen-vorschau", { mandantId: "m-sup-a", modellId: "drei-teilkonti", abDatum: "2026-12-21" }), { store, heute: "2026-12-20" });
     expect(pOhne.status).toBe(403);
@@ -247,7 +248,7 @@ describe("W19-P2-02: Betreiber-Grenze in dienstmodell.mjs (§ 3 AVV / § 19 Supp
     const uOhne = await DM.dienstmodellBehandeln(post("/api/dienstmodell/uebernehmen", { mandantId: "m-sup-a", modellId: "drei-teilkonti", abDatum: "2026-12-21", checklisteBestaetigt: true, vorschauHash: "x" }), { store, heute: "2026-12-20" });
     expect(uOhne.status).toBe(403);
 
-    // 2. Aktiver §-19-Support-Grant für Kunde A -> Übernahme bleibt auch mit Grant strikt 403 (UEBERNAHME_ROLLEN ohne Betreiber)
+    // 2. Aktiver §-19-Support-Grant für Kunde A -> vergleichen für Kunde A erlaubt (200), Kunde B verboten (403), Übernahme weiter 403
     const grant = await SUP_LIB.supportGrantErstellen({
       store,
       raum: "w33-sup-raum",
@@ -265,12 +266,17 @@ describe("W19-P2-02: Betreiber-Grenze in dienstmodell.mjs (§ 3 AVV / § 19 Supp
     }), { store, heute: "2026-12-20" });
     expect(vMitGrant.status).toBe(200);
 
+    const vFremdMandant = await DM.dienstmodellBehandeln(post("/api/dienstmodell/vergleichen", {
+      mandantId: "m-sup-b", kandidatIds: ["bestand"], supportGrantId: grant.id,
+    }), { store, heute: "2026-12-20" });
+    expect(vFremdMandant.status).toBe(403);
+
     const uMitGrant = await DM.dienstmodellBehandeln(post("/api/dienstmodell/uebernehmen", {
       mandantId: "m-sup-a", modellId: "drei-teilkonti", abDatum: "2026-12-21", checklisteBestaetigt: true, vorschauHash: "x", supportGrantId: grant.id,
     }), { store, heute: "2026-12-20" });
     expect(uMitGrant.status).toBe(403);
 
-    // 3. Nach Widerruf des Grants -> Übernahme weiterhin 403
+    // 3. Nach Widerruf des Grants -> vergleichen wieder 403
     await SUP_LIB.supportGrantWiderrufen({
       store,
       raum: "w33-sup-raum",
@@ -278,10 +284,10 @@ describe("W19-P2-02: Betreiber-Grenze in dienstmodell.mjs (§ 3 AVV / § 19 Supp
       grantId: grant.id,
       akteur: { personId: "m-sup-a-l", kennung: "leitung-a", rolle: "leitung" },
     });
-    const uWiderrufen = await DM.dienstmodellBehandeln(post("/api/dienstmodell/uebernehmen", {
-      mandantId: "m-sup-a", modellId: "drei-teilkonti", abDatum: "2026-12-21", checklisteBestaetigt: true, vorschauHash: "x", supportGrantId: grant.id,
+    const vWiderrufen = await DM.dienstmodellBehandeln(post("/api/dienstmodell/vergleichen", {
+      mandantId: "m-sup-a", kandidatIds: ["bestand"], supportGrantId: grant.id,
     }), { store, heute: "2026-12-20" });
-    expect(uWiderrufen.status).toBe(403);
+    expect(vWiderrufen.status).toBe(403);
 
     // 4. Im dedizierten QA-Raum: vergleichen erlaubt (200), uebernehmen weiterhin 403
     process.env.CENTRIC_QA_MODUS = "1";

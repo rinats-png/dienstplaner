@@ -407,17 +407,21 @@ function dateiStore(name) {
    * @param {string} schluessel
    * @param {"json"|"text"} typ
    * @param {any} daten
-   * @param {{metadata?: object, rohJson?: string, etag?: string, ohneDirSync?: boolean}|undefined} opts
+   * @param {{metadata?: object, rohJson?: string, rohJsonVon?: any, etag?: string, ohneDirSync?: boolean}|undefined} opts
    * @param {(ziel: string, inhalt: string, ohneDirSync?: boolean) => Promise<any>} art
    */
   const schreibenJetzt = async (schluessel, typ, daten, opts, art) => {
     await sicherstellen(verzeichnis);
     const metadata = opts && opts.metadata && typeof opts.metadata === "object" ? opts.metadata : {};
+    /* P42: Vorserialisiertes JSON gilt nur für genau das Objekt, aus dem es entstand (Identität). Kommt ein anderer
+       Wert an (z. B. über eine Hülle um setJSON), zählt der übergebene Wert — nie still abweichende Bytes. */
+    const rohGilt = typ === "json" && !!opts && typeof opts.rohJson === "string"
+      && daten !== null && typeof daten === "object" && opts.rohJsonVon === daten;
     const serialisiert = typ === "json"
-      ? (opts && typeof opts.rohJson === "string" ? opts.rohJson : JSON.stringify(daten))
+      ? (rohGilt ? opts.rohJson : JSON.stringify(daten))
       : String(daten);
     if (serialisiert === undefined) throw new TypeError("Ablage: Wert lässt sich nicht als JSON ablegen");
-    const etag = opts && typeof opts.etag === "string" ? opts.etag : etagFuer(serialisiert);
+    const etag = rohGilt && typeof opts.etag === "string" ? opts.etag : etagFuer(serialisiert);
     const ohneDirSync = !!(opts && opts.ohneDirSync === true && art === atomarSchreiben);
     /* P2027-W2: Doppeltes JSON.stringify(daten) vermeiden — byte-identischer Umschlag. */
     const inhalt = typ === "json"

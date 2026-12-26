@@ -326,25 +326,22 @@ export async function dienstmodellBehandeln(req, deps = {}) {
           code: "QA_RAUM_VERWEIGERT",
         }, 403);
       }
-      const istLeseVergleich = url.pathname === "/api/dienstmodell/vergleichen";
-      if (!istLeseVergleich) {
-        const istQaRaum = Boolean(qaRaum && raum && qaRaum === raum);
-        if (!istQaRaum) {
-          const zielVorab = bestand.mandanten.find((x) => x && x.id === mandantId);
-          const grantCheck = await supportGrantFn({
-            store,
-            raum,
-            mandantId,
-            grantId: typeof body.supportGrantId === "string" ? body.supportGrantId : (typeof body.grantId === "string" ? body.grantId : null),
-            betreiberSitzung: s,
-            mandantVorab: zielVorab,
-          });
-          if (!grantCheck || grantCheck.aktiv !== true) {
-            return antwort({
-              fehler: "Betreiberzugriff auf Mandanten-Dienstmodelle erfordert eine aktive Support-Freigabe (§ 19) oder einen isolierten QA-Raum.",
-              code: "SUPPORT_FREIGABE_ERFORDERLICH",
-            }, 403);
-          }
+      const istQaRaum = Boolean(qaRaum && raum && qaRaum === raum);
+      if (!istQaRaum) {
+        const zielVorab = bestand.mandanten.find((x) => x && x.id === mandantId);
+        const grantCheck = await supportGrantFn({
+          store,
+          raum,
+          mandantId,
+          grantId: typeof body.supportGrantId === "string" ? body.supportGrantId : (typeof body.grantId === "string" ? body.grantId : null),
+          betreiberSitzung: s,
+          mandantVorab: zielVorab,
+        });
+        if (!grantCheck || grantCheck.aktiv !== true) {
+          return antwort({
+            fehler: "Betreiberzugriff auf Mandanten-Dienstmodelle erfordert eine aktive Support-Freigabe (§ 19) oder einen isolierten QA-Raum.",
+            code: "SUPPORT_FREIGABE_ERFORDERLICH",
+          }, 403);
         }
       }
     }
