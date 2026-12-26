@@ -233,13 +233,14 @@ export function mandantVerzugAuswerten(zahlungsRechnungen, mandantId, heute, opt
 export function zahlungsTermine(rechnungen, mandantId, heute) {
   if (typeof mandantId !== "string" || !mandantId || zeit(heute) === null) return null;
   const eigene = (Array.isArray(rechnungen) ? rechnungen : []).filter((r) => r && typeof r === "object" && mandantStimmt(r, mandantId));
-  const storniert = new Set(eigene.filter((r) => r.art === "storno" && typeof r.bezug === "string").map((r) => r.bezug));
+  const storniert = new Set(eigene.filter((r) => r.art === "storno" && typeof r.bezug === "string").map((r) => r.bezug.toLowerCase()));
   const dedup = new Map();
   for (const r of eigene) {
-    if (r.art === "storno" || typeof r.nummer !== "string" || storniert.has(r.nummer)) continue;
+    if (r.art === "storno" || typeof r.nummer !== "string" || storniert.has(r.nummer.toLowerCase())) continue;
     if (!positiverEndlicherBetrag(r.brutto) || zeit(r.faellig) === null) continue;
-    const alt = dedup.get(r.nummer);
-    if (!alt || r.faellig < alt.faellig) dedup.set(r.nummer, r);
+    const nrKey = r.nummer.toLowerCase();
+    const alt = dedup.get(nrKey);
+    if (!alt || r.faellig < alt.faellig) dedup.set(nrKey, r);
   }
   const liste = [...dedup.values()]
     .sort((a, b) => b.faellig.localeCompare(a.faellig)).slice(0, RECHNUNGEN_GEZEIGT)

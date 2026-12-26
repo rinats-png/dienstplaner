@@ -33,3 +33,41 @@ export function vorschlagText(bericht) {
   saetze.push("Nichts davon gilt, bevor Sie die Auswahl prüfen und die Übernahme bestätigen.");
   return saetze;
 }
+
+const VARIANTEN_LABEL = Object.freeze({ ausgewogen: "Ausgewogen", wunschnah: "Wunschnah", stabil: "Möglichst stabil" });
+const istObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+
+/**
+ * Feste Vergleichssätze aus den Zählwerten des Basisvorschlags und berechneter Varianten (54-F13).
+ * Keine Gesamtnote, keine Prozente, keine Personen, keine Empfehlung zur automatischen Übernahme.
+ * @param {any} basisBericht
+ * @param {any[]} [varianten] Liste von `{ schluessel, bericht }`
+ * @returns {string[]}
+ */
+export function variantenVergleichText(basisBericht, varianten = []) {
+  if (!istObj(basisBericht) || basisBericht.ok !== true || !Array.isArray(basisBericht.kategorien)) return [];
+  const eintraege = [{ schluessel: "ausgewogen", bericht: basisBericht }];
+  const gesehen = new Set(["ausgewogen"]);
+  for (const v of Array.isArray(varianten) ? varianten : []) {
+    if (!istObj(v) || typeof v.schluessel !== "string" || !Object.hasOwn(VARIANTEN_LABEL, v.schluessel)) continue;
+    if (gesehen.has(v.schluessel) || !istObj(v.bericht) || v.bericht.ok !== true || !Array.isArray(v.bericht.kategorien)) continue;
+    gesehen.add(v.schluessel);
+    eintraege.push({ schluessel: v.schluessel, bericht: v.bericht });
+  }
+  if (eintraege.length < 2) return [];
+  const saetze = [`Variantenvergleich anhand reiner Zählwerte (${eintraege.length} Varianten; keine Gesamtnote, rechtlich nicht geprüft).`];
+  for (const e of eintraege) {
+    const label = VARIANTEN_LABEL[e.schluessel];
+    const z = istObj(e.bericht.zusammenfassung) ? e.bericht.zusammenfassung : {};
+    const st = istObj(z.stellen) ? z.stellen : {};
+    const kf = istObj(z.konflikte) ? z.konflikte : {};
+    const teile = [];
+    if (zahl(st.voll) !== null && zahl(st.gesamt) !== null) teile.push(`${st.voll} von ${st.gesamt} Stellen voll besetzt`);
+    if (zahl(kf.gesamt) !== null) teile.push(`${kf.gesamt} offene Konflikte`);
+    const vt = e.bericht.kategorien.find((k) => istObj(k) && k.kategorie === "verteilung");
+    if (vt && zahl(vt.verletzt) !== null) teile.push(`${vt.verletzt} verletzte Verteilungsvorgaben`);
+    if (teile.length) saetze.push(`${label}: ${teile.join(", ")}.`);
+  }
+  saetze.push("Die Varianten dienen nur dem Vergleich; übernommen wird erst nach Ihrer Prüfung und Bestätigung.");
+  return saetze;
+}

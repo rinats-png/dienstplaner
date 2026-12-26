@@ -739,6 +739,48 @@ export async function istWiderrufen(store, schluessel, { betreiber = false, raum
 }
 
 /**
+ * Rein lesende Prüfung gegen das Widerrufbuch für Offline-Werkzeuge (WR-4, 2FA-Reset, --dry-run):
+ * schreibt niemals Dateien oder Anker, weist beschädigte oder fehlende Bücher (bei vorhandenem Anker)
+ * fail-closed ab und berücksichtigt `verz`, `CENTRIC_ZUSTAND`, Nachtrag sowie `ersetztDurch`-Ketten.
+ * @param {any} store
+ * @param {Array<string|null|undefined>} schluessel
+ * @param {{verz?: string, pfeffer?: string}} [o]
+ * @returns {Promise<boolean>}
+ */
+export async function istWiderrufenLesend(store, schluessel, { verz = undefined, pfeffer = undefined } = {}) {
+  const buecher = [];
+  if (typeof verz === "string" && verz.trim()) {
+    const b = await buchLesen(verz, { pfeffer });
+    if (b) buecher.push(b);
+  }
+  let zVerz = null;
+  try { zVerz = await verzeichnis(); }
+  catch (e) { if (!verz) throw e; }
+  if (zVerz && zVerz !== verz) {
+    const b = await buchLesen(zVerz, { pfeffer });
+    if (b) buecher.push(b);
+  }
+  const anker = await ankerLesen(store);
+  if (anker && !buecher.some((b) => b.ids.includes(anker.id)))
+    throw new WiderrufbuchFehler("Widerrufbuch fehlt oder gehört nicht zu dieser Ablage.");
+  const n = await store.get(NACHTRAG_SCHLUESSEL, { type: "json" }).catch((e) => {
+    throw new WiderrufbuchFehler(`Nachtrag nicht lesbar (${/** @type {any} */ (e).message || e}).`);
+  });
+  const gesperrt = new Set(nachtragSchluessel(n));
+  for (const b of buecher) for (const k of Object.keys(b.eintraege)) gesperrt.add(k);
+  if (!gesperrt.size) return false;
+  const kandidaten = schluessel.filter((s) => typeof s === "string" && s);
+  if (!kandidaten.length) return false;
+  if (kandidaten.some((s) => gesperrt.has(/** @type {string} */ (s)))) return true;
+  const { alleKontenStreng } = await import("./konten.mjs");
+  const konten = await alleKontenStreng(store).catch((e) => {
+    throw new WiderrufbuchFehler(`Zugänge nicht lesbar (${/** @type {any} */ (e).message || e}).`);
+  });
+  const huelle = kettenHuelle(konten, gesperrt);
+  return kandidaten.some((s) => huelle.has(/** @type {string} */ (s)));
+}
+
+/**
  * Steht dieser Verwalterschlüssel (sha256 als Hex) im Buch? Wirft bei unbekanntem Zustand.
  * @param {any} store @param {string} hash
  */

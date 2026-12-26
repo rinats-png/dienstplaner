@@ -115,11 +115,17 @@ const gleich = (a, b) => String(a) === String(b);
  * und diese Einheit ist kein Pool. Ohne gültige Tage: nein.
  */
 export function svZustaendig(m, ich, pid, von, bis) {
-  if (!m || !ich || !tagGueltig(von) || !tagGueltig(bis)) return false;
+  if (!m || !ich || !tagGueltig(von) || !tagGueltig(bis) || bis < von) return false;
   const p = liste(m.personen).find((x) => gleich(x.id, pid));
   if (!p) return false;
   const pools = new Set(liste(m.einheiten).filter((e) => e.pool).map((e) => String(e.id)));
-  for (const tag of [von, bis]) {
+  const pruefTage = new Set([von, bis]);
+  for (const wer of [ich, p]) {
+    for (const z of liste(wer.zugehoerigkeit)) {
+      if (istObj(z) && tagGueltig(z.ab) && z.ab > von && z.ab < bis) pruefTage.add(z.ab);
+    }
+  }
+  for (const tag of pruefTage) {
     const e = einheitAm(ich, tag);
     if (e === null || e === undefined || e === "ALLE" || pools.has(String(e))) return false;
     /* Ist ein Bereich am Zugang eingetragen (wie eigeneEinheit in rechte.mjs), muss er es sein. */
@@ -472,4 +478,15 @@ export function krankBenachrichtigungZeilen(altM, neuM) {
     jeFall.set(k, (jeFall.get(k) || 0) + 1);
   }
   return [...jeFall].map(([id, anzahl]) => `Krankmeldung ${id}: Benachrichtigung an ${anzahl} Empfänger (Planung, Leitung, Schichtverantwortung nach Zuständigkeit)`);
+}
+
+/**
+ * Ist eine Eingangs-Mitteilung einer Krankmeldung überholt, weil der zugehörige
+ * Fall im Betrieb bereits zurückgezogen oder abgeschlossen wurde? Rein.
+ */
+export function krankMitteilungUeberholt(m, n) {
+  if (!istObj(m) || !istObj(n) || !istObj(n.quelle) || n.quelle.art !== "krankmeldung" || typeof n.quelle.id !== "string") return false;
+  if (!Array.isArray(m.krankmeldungen)) return false;
+  const fall = m.krankmeldungen.find((f) => istObj(f) && gleich(f.id, n.quelle.id));
+  return !!fall && !fallOffen(fall);
 }

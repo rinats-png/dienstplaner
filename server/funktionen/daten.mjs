@@ -159,7 +159,7 @@ import { klaerungsfristStand, klaerungFristMonat, klaerungenImMonat, KLAERUNGSFR
   NACHKLAERUNG_GRUND, KLAERUNGSFRIST_HINWEIS_ANTRAG, KLAERUNGSFRIST_HINWEIS_ABSCHLUSS, KLAERUNGSFRIST_HINWEIS_LOHN,
   datenrettungVermerken, datenrettungAuftragSetzen } from "../lib/korrektur-klaerungsfrist.mjs";
 import { KRANK_SCHRITTE, krankSchrittErlaubt, krankmeldungMelden, krankmeldungSchritt, krankProtokollZeilen,
-  krankmeldungMitteilungen, krankBenachrichtigungZeilen } from "../lib/krankmeldung.mjs";
+  krankmeldungMitteilungen, krankBenachrichtigungZeilen, fallOffen } from "../lib/krankmeldung.mjs";
 import { selbstauskunftStellen, selbstauskunftEntscheiden, zweiterAbschnittNachzuholen } from "../lib/selbstauskunft.mjs";
 import { abschlussSperre, abschlussWiderspruch, abschliessenSchritte, wiederoeffnen, lohnexportBestaetigen, lohnexportFreigeben, korrekturBeginnen, korrekturFreigeben, korrekturVerwerfen, abgewiesenVermerken, letzteWiederoeffnung,
   monatAbgeschlossen, MONAT_ABGESCHLOSSEN, korrekturOffen, hatOffeneKorrektur, hatLaufendeKorrektur, laufendeKorrekturMonate, korrekturMitwirkendeEintragen,
@@ -168,9 +168,9 @@ import { regelHinweise, uhrDauerAbweichend, spurGrund, spurHinweise, pauseZuLang
 import { schreibwegPruefen, zeitmodellFelder, beginnModellZwei } from "../lib/zeitmodell.mjs";
 import { plausibilitaetFuerStempel, geraeteZeiten, vorherigerStempelAm, brauchtMarke, PLAUS_MARKE } from "../lib/zeitplausibilitaet.mjs";
 import { neueServermitteilungen } from "../lib/mitteilungen.mjs";
-import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs";
+import { bestaetigtAm } from "../lib/mailbestaetigung.mjs";
 import { standEntfernen } from "../lib/aenderungsstand.mjs";
-import { zustellen, pushSchluessel, pushDerGesperrtenEntfernen, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
+import { zustellen, pushSchluessel, pushDerGesperrtenEntfernen, geraetAbmelden, geraetAusRumpf, personBereinigen, personAnonymisiertBereinigen, zustellStatusEigene, offeneFallZustellungenBeenden } from "../lib/versand.mjs";
 import { standFuerAuskunft } from "../lib/aenderungsstand.mjs";
 import { planhistorieLesen, planhistorieSicht, planhistorieNachfuehren, PLANHISTORIE_FREIGEGEBEN } from "../lib/planhistorie.mjs";
 import { rueckmeldungenLesen, rueckmeldungenFuerPerson, rueckmeldungenNachfuehren } from "../lib/rueckmeldung.mjs";
@@ -194,6 +194,7 @@ import { veroeffentlichenAktion } from "../lib/plan-veroeffentlichen.mjs";
 import { entwurfSchreibenAktion, direkteAenderungGesperrt, nachtragVermerken } from "../lib/plan-entwurf.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
 import { serverfelderBeiAnlage } from "../lib/anlage-felder.mjs";
+import { istAnlage } from "../lib/modul-anlagen.mjs";
 import { sofortAktion } from "../lib/plan-sofort.mjs";
 import { aufgabeEntscheidenAktion } from "../lib/plan-vorlaeufig-aktion.mjs";
 import { zusagenAktion, absagenAktion, sitzungKannZusagen } from "../lib/einsatz-zusagen.mjs";
@@ -3518,11 +3519,27 @@ async function behandeln(req, context, ctx) {
             if (!x || typeof x !== "object") continue;
             const altM = altNachId.get(x.id) || null;
             const pruefungen = [];
-            if (!isDeepStrictEqual(altM && altM.betriebsmittel, x.betriebsmittel)) {
-              pruefungen.push({
-                funktionsNr: "T6",
-                modus: listeNurEntfernt(altM && altM.betriebsmittel, x.betriebsmittel) ? "entfernen" : "nutzen",
-              });
+            if (x.betriebsmittel !== undefined && x.betriebsmittel !== null && !Array.isArray(x.betriebsmittel)) {
+              pruefungen.push({ funktionsNr: "T6", modus: "nutzen" });
+            } else {
+              const altBm = Array.isArray(altM && altM.betriebsmittel) ? altM.betriebsmittel : [];
+              const neuBm = Array.isArray(x.betriebsmittel) ? x.betriebsmittel : [];
+              const altSonstige = altBm.filter((e) => !istAnlage(e));
+              const neuSonstige = neuBm.filter((e) => !istAnlage(e));
+              if (!isDeepStrictEqual(altSonstige, neuSonstige)) {
+                pruefungen.push({
+                  funktionsNr: "T6",
+                  modus: listeNurEntfernt(altSonstige, neuSonstige) ? "entfernen" : "nutzen",
+                });
+              }
+              const altAnlagen = altBm.filter(istAnlage);
+              const neuAnlagen = neuBm.filter(istAnlage);
+              if (!isDeepStrictEqual(altAnlagen, neuAnlagen)) {
+                pruefungen.push({
+                  funktionsNr: "M10",
+                  modus: listeNurEntfernt(altAnlagen, neuAnlagen) ? "entfernen" : "nutzen",
+                });
+              }
             }
             const altKi = altM && altM.einstellungen && typeof altM.einstellungen === "object" ? altM.einstellungen.kiSteuerung : undefined;
             const neuKi = x.einstellungen && typeof x.einstellungen === "object" ? x.einstellungen.kiSteuerung : undefined;
@@ -4217,7 +4234,7 @@ async function behandeln(req, context, ctx) {
           const anonymNeu = new Set(mNeu.personen.filter((p) => p && p.anonym === true).map((p) => String(p.id)));
           for (const p of mAlt.personen) {
             if (p && p.anonym !== true && anonymNeu.has(String(p.id))) {
-              await bestaetigungEntfernen(store, s.bestand, mAlt.id, p.id);
+              await personAnonymisiertBereinigen(store, s.bestand, zuSchreiben, mAlt.id, p.id);
               await standEntfernen(store, s.bestand, p.id, mAlt.id);   // WP-I24: Stand „zuletzt gesehen“ der Änderungsübersicht
             }
           }
@@ -5241,6 +5258,14 @@ async function behandeln(req, context, ctx) {
             const danach = await bestandLesen(store, s.bestand);
             const mD = danach && danach.bestand ? eigenerMandant(danach.bestand, s) : null;
             if (mD) await zustellen(store, { raum: s.bestand, bestand: danach.bestand, m: mD, ids: x.zustellenK });
+          } catch (e) {
+            await protokoll("fehler", kK, "zustellung", String(e && e.message || e).slice(0, 200)).catch(() => {});
+          }
+        } else if (x.fallK && !fallOffen(x.fallK)) {
+          try {
+            const danach = await bestandLesen(store, s.bestand);
+            const mD = danach && danach.bestand ? eigenerMandant(danach.bestand, s) : null;
+            if (mD) await offeneFallZustellungenBeenden(store, { raum: s.bestand, m: mD, fallId: x.fallK.id });
           } catch (e) {
             await protokoll("fehler", kK, "zustellung", String(e && e.message || e).slice(0, 200)).catch(() => {});
           }

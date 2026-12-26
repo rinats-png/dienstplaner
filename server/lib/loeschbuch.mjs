@@ -929,14 +929,14 @@ async function anwenden(store, b, raum) {
     const { planhistorieNachfuehren, planhistorieAendern } = await import("./planhistorie.mjs");
     const heute = betriebstag();
     const { rueckmeldungenNachfuehren, rueckmeldungenAendern } = await import("./rueckmeldung.mjs");
-    const { bestaetigungEntfernen } = await import("./mailbestaetigung.mjs");
+    const { personAnonymisiertBereinigen } = await import("./versand.mjs");
     const { standEntfernen } = await import("./aenderungsstand.mjs");
     let historie = 0, meldungen = 0;
     for (const m of Array.isArray(r.bestand.mandanten) ? r.bestand.mandanten : []) {
       if (!m || m.id === undefined) continue;
       for (const p of Array.isArray(m.personen) ? m.personen : []) {
         if (p && p.anonym === true && p.id !== undefined) {
-          await bestaetigungEntfernen(store, raum, m.id, p.id);
+          await personAnonymisiertBereinigen(store, raum, r.bestand, m.id, p.id);
           await standEntfernen(store, raum, p.id, m.id);
         }
       }

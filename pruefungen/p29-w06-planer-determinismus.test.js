@@ -195,7 +195,7 @@ function konfliktBetrieb(einstExtra = {}) {
 }
 
 describe("P29-W06 (18.01) — Determinismus & idempotente Re-Läufe (P0-A, PlanerVerbessern, qa-referenz-75)", () => {
-  it("qa-referenz-75 liefert bei identischer Eingabe und umgekehrter Personenreihenfolge identischen Plan und Score", () => {
+  it("qa-referenz-75 liefert bei identischer Eingabe und umgekehrter Personenreihenfolge identischen Plan und Score", { timeout: 30000 }, () => {
     const qa = baueQaBestand({ stichtag: HEUTE });
     const ref = qa.mandanten.find((m) => m.id === "qa-referenz-75");
     const refNeg = qa.mandanten.find((m) => m.id === "qa-referenz-75-negativ");

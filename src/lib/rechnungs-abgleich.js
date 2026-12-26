@@ -5,12 +5,13 @@
      über Rechnung-ID / Rechnungsnummer und mandantId — ohne rückwirkende Änderung bestehender Rechnungen. */
 import {
   AKTUELLE_PREISVERSION,
-  PREISVERSIONEN,
   preisversion,
+  preisversionBekannt,
   preisversionFuer,
   tarifImMonat,
   tarifVon,
 } from "../../server/lib/preise.mjs";
+import { kanonischesPaket } from "../../server/lib/paketstand.mjs";
 
 const MONAT_RE = /^\d{4}-\d{2}$/;
 const TAG_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -39,8 +40,8 @@ export function steuersatzPruefen(roh) {
   } else {
     return { ok: false, fehler: "Bitte einen USt.-Satz zwischen 0 und 100 % angeben." };
   }
-  if (!Number.isFinite(wert) || wert < 0 || wert > 100) {
-    return { ok: false, fehler: "USt.-Satz muss zwischen 0 und 100 % liegen." };
+  if (!Number.isFinite(wert) || wert < 0 || wert > 100 || Math.abs(Math.round(wert * 100) - wert * 100) > 1e-6) {
+    return { ok: false, fehler: "USt.-Satz muss zwischen 0 und 100 % liegen (höchstens 2 Nachkommastellen)." };
   }
   return { ok: true, wert: wert === 0 ? 0 : wert };
 }
@@ -94,11 +95,17 @@ export function testrechnungPositionenBauen({ mandant = null, monat = undefined,
   const positionen = [
     { text: `Grundtarif (${t.name})`, art: "grundtarif", menge: "1", betragEuro: t.grund },
   ];
-  if (paketId === "klinik") {
-    positionen.push({ text: "Branchenpaket Klinik", art: "paket", paketId: "klinik", menge: "1", betragEuro: v.pakete.klinik });
+  const kanonPaket = typeof paketId === "string" && paketId !== "ohne" ? kanonischesPaket(paketId) : "";
+  const paketBetrag = (id) => {
+    if (Object.hasOwn(v.pakete, id)) return v.pakete[id];
+    const kId = kanonischesPaket(id);
+    return Object.hasOwn(v.pakete, kId) ? v.pakete[kId] : 0;
+  };
+  if (kanonPaket === "klinik") {
+    positionen.push({ text: "Branchenpaket Klinik", art: "paket", paketId, menge: "1", betragEuro: paketBetrag(paketId) });
     positionen.push({ text: "Branchenpaket Pflege (enthalten in Klinik)", art: "paket", paketId: "pflege", menge: "1", inklusiv: true, betragEuro: 0 });
   } else if (paketId && paketId !== "ohne") {
-    positionen.push({ text: `Branchenpaket ${paketId}`, art: "paket", paketId, menge: "1", betragEuro: v.pakete[paketId] || 0 });
+    positionen.push({ text: `Branchenpaket ${paketId}`, art: "paket", paketId, menge: "1", betragEuro: paketBetrag(paketId) });
   }
   return {
     preisversion: quelle.versionId,
@@ -228,7 +235,7 @@ export function rechnungsausgangPositionenFuerZahlung(rg, mandant = null, betrei
     ? rg.monat
     : (datum ? datum.slice(0, 7) : undefined);
 
-  const pv = typeof rg.preisversion === "string" && Object.hasOwn(PREISVERSIONEN, rg.preisversion)
+  const pv = typeof rg.preisversion === "string" && preisversionBekannt(rg.preisversion)
     ? rg.preisversion
     : (mandant ? preisQuelleFuerMandant(mandant, abrechnungsMonat).versionId : undefined);
 

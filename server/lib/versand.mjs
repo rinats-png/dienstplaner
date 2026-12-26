@@ -88,6 +88,7 @@ import { smtpStatus } from "./post-smtp.mjs";
 import { sendePush } from "./webpush.mjs";
 import { pushBetriebBeobachten } from "./push-betrieb.mjs";
 import { ZUSTELLARTEN, istNotruf } from "./mitteilungen.mjs";
+import { krankMitteilungUeberholt } from "./krankmeldung.mjs";
 import { bestandLesenStreng as bestandLesen } from "./bestand.mjs";
 import { hinweis, pushZiel, betrifftEntwurf, backoffPlan, versucheMax, naechsterVersuch,
   kontingente, kontingentTag, naechsterKontingentTag, kanalAus, einzeilig } from "./zustellregeln.mjs";
@@ -99,6 +100,7 @@ import { aktivePerson } from "./personengueltig.mjs";
 import { ohneKennungEindeutig } from "./erstbefuellung.mjs";
 import { bindungEntwertet } from "./betriebsfolge.mjs";
 import { widerrufstandZuFuer } from "./widerrufstand-tor.mjs";
+import { personenFeedsWiderrufen } from "./feedwiderruf.mjs";
 
 export const KANAELE = ["mail", "push"];
 const ENDGUELTIG = ["gesendet", "uebersprungen", "gescheitert"];
@@ -519,6 +521,7 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
      anonymisiert — oder deren Zugang nach einer Sperre ruht. Der Austrittstag zählt noch. */
   if (!aktivePerson(m, p.id, kontingentTag(jetzt))) return status("uebersprungen", { grund: "keinWeg" });
   if (betrifftEntwurf(m, n, p)) return status("uebersprungen", { grund: "entwurf" });
+  if (krankMitteilungUeberholt(m, n)) return status("uebersprungen", { grund: "erledigt" });
   /* E-14: Resturlaub-Hinweise aus Demo- und Prüfbetrieben gehen nie hinaus (Mail und Push), auch nicht mit
      CENTRIC_TESTRAUM_MAIL — keine Nachricht an echte Personen (resturlaub-hinweise.mjs). */
   if (resturlaubHinweisNieHinaus(raum, m, n)) return status("uebersprungen", { grund: "testraum" });
@@ -787,6 +790,41 @@ const praefixWeg = async (store, praefix) => {
 };
 
 /**
+ * Bricht noch offene Wiederholungen (zustellwarte:) zu einem bereits
+ * zurückgezogenen oder abgeschlossenen Krankmeldungsfall sofort ab, ohne
+ * bereits zugestellte Status ("gesendet") zu verändern.
+ */
+export async function offeneFallZustellungenBeenden(store, { raum, m, fallId, jetzt = Date.now() }) {
+  if (!istObjekt(m) || fallId === undefined || fallId === null) return 0;
+  const betroffen = (Array.isArray(m.nachrichten) ? m.nachrichten : []).filter(
+    (n) => istObjekt(n) && istObjekt(n.quelle) && n.quelle.art === "krankmeldung" && gleichId(n.quelle.id, fallId),
+  );
+  let beendet = 0;
+  const zeit = new Date(jetzt).toISOString();
+  for (const n of betroffen) {
+    for (const kanal of KANAELE) {
+      const wk = warteSchluessel(raum, m.id, n.id, kanal);
+      if (await store.getMetadata(wk).catch(() => null)) {
+        await store.delete(wk).catch(() => {});
+        beendet += 1;
+      }
+      const sk = statusSchluessel(raum, m.id, n.id, kanal);
+      const st = await store.get(sk, { type: "json" }).catch(() => null);
+      if (istObjekt(st) && !ENDGUELTIG.includes(st.status)) {
+        await store.setJSON(sk, {
+          status: "uebersprungen",
+          versuche: Number.isInteger(st.versuche) ? st.versuche : 0,
+          zeit,
+          nid: String(n.id),
+          grund: "erledigt",
+        }).catch(() => {});
+      }
+    }
+  }
+  return beendet;
+}
+
+/**
  * Löscht Zustellstatus, Claims und Wartemarken zu den Mitteilungen `ids` eines
  * Betriebs (die Person ist gelöscht, die Mitteilung entfallen).
  */
@@ -810,11 +848,23 @@ export async function personBereinigen(store, raum, mandantId, personId, nachric
   await store.delete(pushSchluessel(raum, mandantId, personId)).catch(() => {});
   await store.delete(sperrSchluessel(raum, mandantId, personId)).catch(() => {});
   await bestaetigungEntfernen(store, raum, mandantId, personId);          // E-9
+  await personenFeedsWiderrufen(store, [{ raum, mandantId: String(mandantId), personId: String(personId) }]);
   const { blobs } = await store.list({ prefix: `zustellquote:${raum}:${mandantId}:` });
   const wer = `:p-${h(personId)}:`;
   for (const b of blobs) if (b.key.includes(wer)) await store.delete(b.key).catch(() => {});
   platzGrenze.clear();
   if (nachrichtenIds.length) await zustellungenLoeschen(store, raum, mandantId, nachrichtenIds);
+}
+
+/**
+ * Art. 17 / Anonymisierung (auch nach Wiederherstellung einer älteren Sicherung):
+ * räumt Push-Anmeldung (inkl. eindeutigem Altschlüssel), Adresssperre, Mailbestätigung,
+ * Tageskontingente und Kalender-Feed samt Feeddaten der anonymisierten Person sofort ab.
+ */
+export async function personAnonymisiertBereinigen(store, raum, bestand, mandantId, personId) {
+  await personBereinigen(store, raum, mandantId, personId);
+  if (eindeutigImRaum(bestand, personId))
+    await store.delete(altPushSchluessel(raum, personId)).catch(() => {});
 }
 
 /** Dasselbe für die Anmeldung beim Abmelden des Geräts (Logout) — seit E-9

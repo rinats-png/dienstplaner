@@ -519,6 +519,14 @@ describe("Wächter (Befund §4.1): Zugangs- und Wiederherstellungsinformationen 
         expect(sq).not.toMatch(/post(-smtp)?\.mjs|api\.resend\.com|\bsendeSmtp\b|\bbaueNachricht\b|MAIL FROM|RCPT TO/i);
         continue;
       }
+      /* zustellung.mjs importiert nur smtpStatus/adresseGueltig aus post-smtp.mjs und liest RESEND_API_KEY/CENTRIC_ABSENDER für Bereitschaftsanzeige (/zustellung/schluessel), kein eigener Versand. */
+      if (d === "server/funktionen/zustellung.mjs") {
+        const sq = await readFile(path.join(WURZEL, d), "utf8");
+        expect(sq).not.toMatch(/post\.mjs|api\.resend\.com|\bsendeSmtp\b|\bsendeMail\b|\bbaueNachricht\b|MAIL FROM|RCPT TO/i);
+        expect(sq).toMatch(/import\s*\{\s*smtpStatus\s*,\s*adresseGueltig\s*\}\s*from\s*["']\.\.\/lib\/post-smtp\.mjs["']/);
+        expect(sq.match(/post-smtp\.mjs/g) || []).toHaveLength(1);
+        continue;
+      }
       if (versendetMail(await readFile(path.join(WURZEL, d), "utf8"))) nutzer.push(d);
     }
     /* Jede weitere Datei mit Mailversand macht diese Liste rot. Aufnehmen erst nach Prüfung: Empfänger nur eine

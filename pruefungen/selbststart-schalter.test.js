@@ -161,7 +161,7 @@ describe("Oberfläche", () => {
     const i = quelle.indexOf('fetch("/starten"');
     expect(i).toBeGreaterThan(0);
     const block = quelle.slice(i, i + 700);
-    expect(block).toMatch(/if \(!a\.ok\) throw new Error\(d\.text \|\| d\.fehler/);
-    expect(block).toMatch(/setFehler\(e\.message\)/);
+    expect(block).toMatch(/if \(!a\.ok \|\| !d\) throw new Error\(demoFehlerMeldung\(\(d && \(d\.text \|\| d\.fehler\)\)/);
+    expect(block).toMatch(/setFehler\(demoFehlerMeldung\(e,/);
   });
 });

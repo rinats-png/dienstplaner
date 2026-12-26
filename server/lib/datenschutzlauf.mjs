@@ -69,7 +69,7 @@ import { LOESCHREGELN, loeschtRegel, gesperrteArten, vorlaeufigeRegeln, regelSta
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { altlinksBereinigen } from "./kalender-altlinks.mjs";
 import { testansprueche } from "./provisionierung.mjs";
-import { bestaetigungEntfernen } from "./mailbestaetigung.mjs";
+import { personAnonymisiertBereinigen } from "./versand.mjs";
 import { standEntfernen } from "./aenderungsstand.mjs";
 import { loeschwegKontrolliertAn } from "./schalter.mjs";
 import { raumFreigabe } from "./loeschbuch.mjs";
@@ -320,7 +320,7 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
               const vorher = new Set(m.personen.filter((p) => p && p.anonym !== true).map((p) => String(p.id)));
               for (const p of Array.isArray(mandant && mandant.personen) ? mandant.personen : [])
                 if (p && p.anonym === true && vorher.has(String(p.id))) {
-                  await bestaetigungEntfernen(store, raum, m.id, p.id);
+                  await personAnonymisiertBereinigen(store, raum, { ...g.bestand, mandanten }, m.id, p.id);
                   await standEntfernen(store, raum, p.id, m.id);   // WP-I24: Stand „zuletzt gesehen“ der Änderungsübersicht
                 }
             }

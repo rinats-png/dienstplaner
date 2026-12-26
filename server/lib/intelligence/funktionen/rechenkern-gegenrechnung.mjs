@@ -11,6 +11,8 @@ import { gegenrechnungErzeugen, KENNZAHLEN } from "../../engine/rechenkern.mjs";
 import { leitstandKennzahlenGeprueft } from "./leitstand-fakten.mjs";
 import { personalansatzKennzahlenGeprueft, personalansatzGegenrechnung, ausgabeZahlenInMenge } from "./personalansatz-fakten.mjs";
 import { schichtmodellKennzahlenGeprueft } from "./schichtmodell-fakten.mjs";
+import { gutachtenKennzahlenGeprueft, gutachtenGegenrechnung, gutachtenTextZulaessig } from "./gutachten.mjs";
+import { planvorschlagKennzahlenGeprueft, planvorschlagGegenrechnung, planvorschlagTextZulaessig } from "./planvorschlag-fakten.mjs";
 
 const LEITSTAND_FUNKTIONEN = new Set(["F4", "F11", "F12"]);
 const PERSONALANSATZ_FUNKTIONEN = new Set(["F10", "F14"]);
@@ -92,6 +94,7 @@ function f5FremdtextZahlen(fremdtext) {
  *   ausfaelle?: any[] | ((a: { ausgabe: any, paket: any }) => any[]),
  *   vergleich?: any | ((a: { ausgabe: any, paket: any }) => any),
  *   personalansatz?: { parameter?: any, imTarif?: boolean } | ((a: { ausgabe: any, paket: any }) => { parameter?: any, imTarif?: boolean }),
+ *   planvorschlag?: { bericht: any, varianten?: any[] } | ((a: { ausgabe: any, paket: any }) => { bericht: any, varianten?: any[] } | null),
  * }} o
  */
 export function rechenkernGegenrechnungErzeugen(o) {
@@ -108,8 +111,14 @@ export function rechenkernGegenrechnungErzeugen(o) {
       const funktion = paket.funktion;
       const zeitraum = paket.zeitraum;
 
-      /* P1-1: Sperrwort-, Struktur- und Grenzprüfungen für F10/F14 immer vor dem zeitraum:null-Ausstieg ausführen. */
+      /* P1-1: Sperrwort-, Struktur- und Grenzprüfungen für F10/F14/F13/F18 immer vor dem zeitraum:null-Ausstieg ausführen. */
       if (PERSONALANSATZ_FUNKTIONEN.has(funktion) && personalansatzGegenrechnung({ ausgabe, paket }).ok !== true) {
+        return { ok: false };
+      }
+      if (funktion === "F13" && ausgabe.text !== undefined && !planvorschlagTextZulaessig(ausgabe.text)) {
+        return { ok: false };
+      }
+      if (funktion === "F18" && ausgabe.text !== undefined && !gutachtenTextZulaessig(ausgabe.text)) {
         return { ok: false };
       }
 
@@ -127,6 +136,14 @@ export function rechenkernGegenrechnungErzeugen(o) {
         const eintrag = { feld: "kennzahl.wert", ref, wert };
         if (Object.hasOwn(KENNZAHLEN, ref)) planFakten.push(eintrag);
         else domainFakten.push(eintrag);
+      }
+      if (funktion === "F13" && (domainFakten.length > 0 || planFakten.length === 0)
+        && planvorschlagGegenrechnung({ ausgabe, paket }).ok !== true) {
+        return { ok: false };
+      }
+      if (funktion === "F18" && (domainFakten.length > 0 || planFakten.length === 0)
+        && gutachtenGegenrechnung({ ausgabe, paket }).ok !== true) {
+        return { ok: false };
       }
 
       if (zeitraum === null) {
@@ -181,6 +198,18 @@ export function rechenkernGegenrechnungErzeugen(o) {
       } else if (funktion === "F8" && domainFakten.length > 0) {
         const stichtag = istDatum(zeitraum && zeitraum.von) ? zeitraum.von : tag;
         const sollRoh = schichtmodellKennzahlenGeprueft(sicht, stichtag);
+        const soll = sollRoh ? kennzahlMap(sollRoh) : null;
+        const ist = kennzahlMap(domainFakten);
+        if (!soll || !ist || !mapsGleich(soll, ist)) return { ok: false };
+      } else if (funktion === "F18" && domainFakten.length > 0) {
+        const sollRoh = gutachtenKennzahlenGeprueft(sicht, zeitraum.von.slice(0, 7), tag);
+        const soll = sollRoh ? kennzahlMap(sollRoh) : null;
+        const ist = kennzahlMap(domainFakten);
+        if (!soll || !ist || !mapsGleich(soll, ist)) return { ok: false };
+      } else if (funktion === "F13" && domainFakten.length > 0) {
+        const pvRoh = wertVon(o.planvorschlag, a);
+        if (istThenable(pvRoh) || !istObj(pvRoh) || !pvRoh.bericht) return { ok: false };
+        const sollRoh = planvorschlagKennzahlenGeprueft(pvRoh.bericht, pvRoh.varianten);
         const soll = sollRoh ? kennzahlMap(sollRoh) : null;
         const ist = kennzahlMap(domainFakten);
         if (!soll || !ist || !mapsGleich(soll, ist)) return { ok: false };

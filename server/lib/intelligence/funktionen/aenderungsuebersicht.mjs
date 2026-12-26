@@ -33,6 +33,7 @@ import { planZellen, zellenVergleichen, zellenGueltig, AENDERUNGEN_GRENZEN, Aend
 import { istEntwurfstag } from "../../planfreigabe.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
+import { sperrlisteBilden, leckPruefen, bekannteAliasPlatzhalterEntfernen } from "../leckpruefung.mjs";
 import { KiFehler } from "../fehler.mjs";
 import { mitVergleichImLauf, dispatcherBruecke } from "./aenderungs-kontext.mjs";
 
@@ -205,8 +206,12 @@ async function zusammenfassungHolen(gateway, b, vorher, zr) {
     const r = await mitVergleichImLauf(vorher, () => gateway.ausfuehren({ ...b.sitzung, betrieb: b.idx }, { funktion: "F15", eingabe: { zeitraum: zr } }));
     const t = istObj(r) && r.status === "fertig" && istObj(r.ergebnis) && typeof r.ergebnis.text === "string" ? r.ergebnis.text.trim() : "";
     const k = istObj(r) ? r.kennzeichnung : null;
-    if (t && [...t].length <= F15_GEMINI_TEXT_MAX && istObj(k) && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false)
-      return { verfuegbar: true, text: t, kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
+    if (t && [...t].length <= F15_GEMINI_TEXT_MAX && istObj(k) && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false) {
+      const sperrliste = sperrlisteBilden(b.roh, { raum: b.sitzung.bestand });
+      if (leckPruefen({ text: bekannteAliasPlatzhalterEntfernen(t, b.jetzt) }, sperrliste).ok === true) {
+        return { verfuegbar: true, text: t, kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
+      }
+    }
   } catch { /* nie der Text der Ausnahme */ }
   return rueckfall;
 }

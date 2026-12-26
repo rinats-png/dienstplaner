@@ -297,6 +297,7 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
   await praefixWeg(`mitbestimmung:${raum}:`);   // PB-29: Vorgänge des Mitbestimmungs-Workflows (lib/mitbestimmung-weg.mjs)
   await praefixWeg(`teilanfrage:${raum}:`);      // WP-48.3: Wiederholschutz der Teilspeicherung (lib/teilweg.mjs)
   await praefixWeg(`veroeffentlicht:${raum}:`);  // P18-4: Abbilder veröffentlichter Planversionen (lib/plan-veroeffentlichen.mjs)
+  await praefixWeg(`branchenregelwerke:${raum}:`); // PB-35: Branchenregelwerke je Betrieb (lib/branchenregelwerke.mjs)
 
   /* 3. Sitzungen des Raums — die gewöhnlichen (t:) und die
         Sicherungsschlüssel (sk:). Letztere fehlten bisher: Ein

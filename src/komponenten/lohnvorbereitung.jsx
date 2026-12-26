@@ -11,6 +11,7 @@ import { zuschlagsbasisWirksam, ZUSCHLAGSARTEN, PAUSE_ANNAHME } from "../../serv
 import { UNBESTIMMT_WERT_LABEL } from "../../server/lib/tarifvorlagen.mjs";
 import { Card, CardHead, Inp, Btn, Sel, Pill } from "../ui/bausteine.jsx";
 import { heute } from "../lib/datum.js";
+import { isoKalendertag } from "../../server/lib/betriebszeit.mjs";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
@@ -255,7 +256,8 @@ const LF_KARENZ_TAGE = 14;
 const LF_WARTEN_TAGE = 30;
 const LF_TAG_MS = 86400000;
 const lfTagPlus = (iso, n) => {
-  const ms = Date.parse(`${String(iso || "").slice(0, 10)}T00:00:00Z`);
+  const tag = isoKalendertag(iso);
+  const ms = tag ? Date.parse(`${tag}T00:00:00Z`) : NaN;
   return Number.isFinite(ms) ? new Date(ms + n * LF_TAG_MS).toISOString().slice(0, 10) : "";
 };
 const lfAktiv = (p, heuteTag) => !!p && typeof p === "object" && !p.anonym

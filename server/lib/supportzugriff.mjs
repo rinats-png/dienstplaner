@@ -32,6 +32,7 @@ import path from "node:path";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { servermitteilung } from "./mitteilungen.mjs";
 import { aktivePerson } from "./personengueltig.mjs";
+import { qaBetreiberRaum } from "./qa-raum.mjs";
 import { zustandsVerzeichnis } from "./schluesselepoche.mjs";
 import { vorgang } from "./schreibhalt.mjs";
 import { faktorEpoche } from "./zweifaktor.mjs";
@@ -821,6 +822,10 @@ export async function supportGrantAktivPruefen({
   if (!store || typeof store.get !== "function" || !zielRaum || !zielMandantId) {
     return { aktiv: false, grant: null, grund: "angaben-fehlen" };
   }
+  const qaRaum = qaBetreiberRaum(betreiberSitzung);
+  if (qaRaum && qaRaum !== zielRaum) {
+    return { aktiv: false, grant: null, grund: "qa-raum-gesperrt" };
+  }
   const zielGrantId = typeof grantId === "string" ? grantId.trim() : "";
   if (zielGrantId) {
     if (!GRANT_ID_MUSTER.test(zielGrantId)) {
@@ -959,6 +964,11 @@ export async function supportEinsichtLesen({
     }, { verz }).catch(() => {});
     throw new SupportzugriffFehler("Kein aktiver Support-Zugriff für diesen Mandanten.", status, code);
   };
+
+  const qaRaum = qaBetreiberRaum(betreiberSitzung);
+  if (qaRaum && qaRaum !== zielRaum) {
+    return verweigern(null, "qa-raum-gesperrt", 403, "QA_RAUM_VERWEIGERT");
+  }
 
   return unterRaumsperre(GRANT_LOCK_KEY(zielGrantId), async () => {
     const roh = await grantLesen(store, zielGrantId);

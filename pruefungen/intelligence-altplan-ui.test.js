@@ -86,6 +86,12 @@ describe("Karte", () => {
     expect(JSON.parse(aufrufe[0][1].body)).toEqual({ tabelle: [["Name"]], jahr: 2026 });
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ fehler: "Ungültig.", text: "Zu groß." }), { status: 400 }));
     await expect(altplanVorschau({ tabelle: [] })).rejects.toMatchObject({ message: "Zu groß.", status: 400 });
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({
+      fehler: "Nicht verarbeitet.", code: "KI_LECK", text: "Die Tabellenangaben enthalten möglicherweise Personendaten und werden nicht weitergegeben.",
+    }), { status: 422 }));
+    await expect(altplanVorschau({ tabelle: [["Name"]] })).rejects.toMatchObject({
+      message: "Die Tabellenangaben enthalten möglicherweise Personendaten und werden nicht weitergegeben.", status: 422,
+    });
   });
 });
 

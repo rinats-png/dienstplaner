@@ -54,7 +54,7 @@ describe("W70-Zeit-Abwesenheit-Audit", () => {
     expect(ma).toContain("finally {");
 
     const km = lies("src/ansichten/krankmeldung.jsx");
-    expect(km).toContain("if (ok === false)");
+    expect(km).toContain("if (ok !== true)");
     expect(km).toContain("disabled={!f.personId || sendet}");
 
     const ko = lies("src/ansichten/krankmeldungen-offen.jsx");

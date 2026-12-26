@@ -4289,7 +4289,7 @@ __DEMO_JS__
       if (r.kontakt) {
         elZeilen.innerHTML = "";
         elZeilen.hidden = true;
-        elKopf.textContent = "Ab " + KONTAKT_AB_MA + " aktiven Mitarbeitenden gilt CENTRIC Individual (ab " + eur(INDIVIDUAL_AB) + " netto/Mon., Preis auf Anfrage).";
+        elKopf.textContent = "Ab " + KONTAKT_AB_MA + " aktiven Mitarbeitenden" + (KONTAKT_AB_PLANER !== null ? " oder ab " + KONTAKT_AB_PLANER + " Planern" : "") + " gilt CENTRIC Individual (ab " + eur(INDIVIDUAL_AB) + " \u20ac netto/Mon., Preis auf Anfrage).";
         return;
       }
       elZeilen.hidden = false;

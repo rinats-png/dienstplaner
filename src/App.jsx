@@ -23,6 +23,9 @@ import { GlasSchicht } from "./crystal15/GlasSchicht.jsx";
 import { useGeraeteklasse } from "./tablet/useGeraeteklasse.js";
 import { TabletNavigation, TABLET_NAV_ICONS } from "./tablet/TabletNavigation.jsx";
 
+import { AnsichtFehlerSchutz } from "./komponenten/sw-update-banner.jsx";
+import { mitChunkErholung } from "./lib/chunk-erholung.js";
+
 /* ==========================================================================
    FEHLERAUFFANG
    Ein unbehandelter Fehler zeigt sonst eine weiße Seite ohne Hinweis —
@@ -742,7 +745,10 @@ ${rahmenStil()}
 `;
 
 /** @param {() => Promise<Record<string, any>>} laden @param {string} name */
-const lazyBenannt = (laden, name) => lazy(() => laden().then((m) => ({ default: m[name] })));
+const lazyBenannt = (laden, name) => lazy(() => mitChunkErholung(laden, {
+  hatAusstehend: () => !!SP.ausstehend(),
+  swWartend: () => SP.swUpdateWartend(),
+}).then((m) => ({ default: m[name] })));
 
 /* W23 P1-3b: Ruhiger Crystal-1.5-Ladehinweis ohne Drehrad oder Farb-/Formliterale. */
 function AnsichtLadehinweis({ kompakt = false }) {
@@ -846,9 +852,11 @@ function Betrieb({ sitz, akt }) {
           {/* WP-19.0: Branchenmodule — die Planung sieht den Stand und nutzt eingeschaltete Module, schaltet nicht. */}
           <BranchenModule sitz={sitz} akt={akt} darf={(r) => darf(sitz, r)}
             kontext={{ personenImDienst: (t, daId) => ((besetzung(m, t) || {})[daId] || { personen: [] }).personen }} />
+          <AnsichtFehlerSchutz kompakt>
           <Suspense fallback={<AnsichtLadehinweis />}>
             <BranchenregelwerkeEditor sitz={sitz} eingebettet />
           </Suspense>
+          </AnsichtFehlerSchutz>
         </div>);
     return <Card><Leer titel="Kein Zugriff" text="Die Betriebsverwaltung ist der Organisationsleitung vorbehalten." /></Card>;
   }
@@ -860,9 +868,11 @@ function Betrieb({ sitz, akt }) {
 
       {/* Referenz 37: oben die Betriebskarte mit den Einheiten und das Tarifwerk (betrieb-ueberblick.jsx); darunter
           wie bisher nach Häufigkeit: Standorte und Schalter, Stammdaten, Struktur und Regelwerk, Rechte, Werkzeuge. */}
+      <AnsichtFehlerSchutz kompakt>
       <Suspense fallback={<AnsichtLadehinweis />}>
         <BetriebUeberblick m={m} tarifwerk={<Tarifwerk sitz={sitz} akt={akt} />} />
       </Suspense>
+      </AnsichtFehlerSchutz>
 
       <Abschnitt sub="Standorte, Erfassung und Freigabe. Änderungen hier wirken auf Planung und Abrechnung.">
         Standorte und Schalter</Abschnitt>
@@ -952,9 +962,11 @@ function Betrieb({ sitz, akt }) {
       </div>
 
       {["leitung", "planer", "betriebsrat"].includes(sitz.person?.rolle) && (
+        <AnsichtFehlerSchutz kompakt>
         <Suspense fallback={<AnsichtLadehinweis />}>
           <BranchenregelwerkeEditor sitz={sitz} eingebettet />
         </Suspense>
+        </AnsichtFehlerSchutz>
       )}
       <Abschnitt sub="Wer was darf und wie die Rollen bei euch heißen. Beides ändert nichts an den Daten — nur daran, wer sie sieht und wie sie genannt werden.">
         Rechte und Sprache</Abschnitt>
@@ -2060,9 +2072,11 @@ function AppInnen() {
 
   const dialogBlock = (<>
     {verfDlg && <Verfuegbarkeit sitz={sitz} akt={akt} personId={verfDlg} onClose={() => setVerfDlg(null)} />}
+    <AnsichtFehlerSchutz kompakt resetKey={krank ? krank.pid : ""}>
     <Suspense fallback={<AnsichtLadehinweis kompakt />}>
       {krank && <Krankmeldung sitz={sitz} akt={akt} vorauswahl={krank.pid} onClose={() => setKrank(null)} />}
     </Suspense>
+    </AnsichtFehlerSchutz>
     {warnung && <Warndialog sitz={sitz} vorgang={warnung} onClose={() => setWarnung(null)} />}
     {/* WP-21: Die Live-Region steht immer im Dokument, nur der Text kommt dazu; so liest Vorlesesoftware auch die
         Absage eines Stempels („Stempel abgelehnt: …“) vor. Eine erst mit dem Text entstehende Region wird oft überhört. */}
@@ -2111,7 +2125,7 @@ function AppInnen() {
           hinweise={<><Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />{nichtGespeichertLeiste}</>}
           aufRechner={(ziel) => { setRechnerAnsicht(true); if (typeof ziel === "string") setView(ziel); }} />
       </div>
-      {konfliktBlock}<Suspense fallback={<AnsichtLadehinweis kompakt />}>{einf && !istBetreiber && <Einfuehrung sitz={sitz} akt={akt} gehZu={(v) => { setRechnerAnsicht(true); setView(v); }} onClose={() => setEinf(false)} />}</Suspense>
+      {konfliktBlock}<AnsichtFehlerSchutz kompakt resetKey={einf ? "einf" : ""}><Suspense fallback={<AnsichtLadehinweis kompakt />}>{einf && !istBetreiber && <Einfuehrung sitz={sitz} akt={akt} gehZu={(v) => { setRechnerAnsicht(true); setView(v); }} onClose={() => setEinf(false)} />}</Suspense></AnsichtFehlerSchutz>
     </div></BlattHinweis.Provider>);
 
   const hauptInhalt = (<>
@@ -2131,6 +2145,7 @@ function AppInnen() {
               {!istBetreiber && <div style={{ marginTop: 14 }}>
                 <Btn kind="primary" onClick={() => setView("meine")}>Zu meinen Schichten</Btn></div>}
             </Card>)}
+          <AnsichtFehlerSchutz resetKey={`${aktiveView}:${detail || ""}`}>
           <Suspense fallback={<AnsichtLadehinweis />}>
           {istBetreiber ? (
             detail ? <BetreiberDetail db={db} akt={akt} mandantId={detail} zurueck={() => setDetail(null)} /> : <>
@@ -2242,6 +2257,7 @@ function AppInnen() {
             {aktiveView === "modulplan" && <ModulPlanung sitz={sitz} akt={akt} />}
           </>)}
           </Suspense>
+          </AnsichtFehlerSchutz>
   </>);
   const tabletNavEintraege = istBetreiber
     ? nav.map(([id, label]) => ({ id, label, gruppe: "Betreiberkonsole", kuerzel: label.slice(0, 2).toUpperCase() }))
@@ -2422,14 +2438,17 @@ function AppInnen() {
         </main>
       </TabletNavigation>
 
+      <AnsichtFehlerSchutz kompakt resetKey={`${tag || ""}:${imp ? 1 : 0}:${assist ? 1 : 0}`}>
       <Suspense fallback={<AnsichtLadehinweis kompakt />}>
         {tag && !istBetreiber && <Tagesdetail sitz={sitz} datum={tag} onClose={() => setTag(null)} akt={akt} />}
         {imp && !istBetreiber && <Import sitz={sitz} akt={akt} onClose={() => setImp(false)} />}
         {assist && !istBetreiber && <Assistent sitz={sitz} ym={ym} akt={akt} gehZu={setView} onClose={() => setAssist(false)} />}
       </Suspense>
+      </AnsichtFehlerSchutz>
       {!istBetreiber && <Kommandoleiste sitz={sitz} nav={nav} akt={akt} offen={kmd}
         onClose={() => setKmd(false)} gehZu={(v) => { setView(v); setDetail(null); }}
         oeffneTag={setTag} oeffnePerson={setPerson} />}
+      <AnsichtFehlerSchutz kompakt resetKey={`${wunschDlg || ""}:${notizDlg ? notizDlg.k : ""}:${mehrfach ? 1 : 0}:${einf ? 1 : 0}`}>
       <Suspense fallback={<AnsichtLadehinweis kompakt />}>
         {wunschDlg && !istBetreiber && <Wunschdienste sitz={sitz} akt={akt} personId={wunschDlg}
           onClose={() => setWunschDlg(null)} />}
@@ -2439,7 +2458,9 @@ function AppInnen() {
         {(einf || (!istBetreiber && sitz.person.einfuehrung && !sitz.person.einfuehrung.erledigt)) && !istBetreiber && (
           <Einfuehrung sitz={sitz} akt={akt} gehZu={setView} onClose={() => setEinf(false)} />)}
       </Suspense>
+      </AnsichtFehlerSchutz>
       {verfDlg && !istBetreiber && <Verfuegbarkeit sitz={sitz} akt={akt} personId={verfDlg} onClose={() => setVerfDlg(null)} />}
+      <AnsichtFehlerSchutz kompakt resetKey={`${nwDlg ? nwDlg.pid : ""}:${wizard ? 1 : 0}:${schnell ? 1 : 0}:${eskal ? 1 : 0}:${ausgl || ""}:${krank ? krank.pid : ""}:${postfach ? 1 : 0}`}>
       <Suspense fallback={<AnsichtLadehinweis kompakt />}>
         {nwDlg && !istBetreiber && <NachweisPflege sitz={sitz} akt={akt} personId={nwDlg.pid} qualId={nwDlg.qid}
           onClose={() => setNwDlg(null)} />}
@@ -2451,6 +2472,7 @@ function AppInnen() {
         {krank && !istBetreiber && <Krankmeldung sitz={sitz} akt={akt} vorauswahl={krank.pid} onClose={() => setKrank(null)} />}
         {postfach && !istBetreiber && <Nachrichten sitz={sitz} akt={akt} onClose={() => { akt.alleGelesen(); setPostfach(false); }} />}
       </Suspense>
+      </AnsichtFehlerSchutz>
       {person && !istBetreiber && <Personalakte sitz={sitz} personId={person} ym={ym} onClose={() => setPerson(null)} akt={akt} />}
       {/* Der Warndialog steht zuletzt: Er öffnet sich aus anderen Blättern
           heraus (Krankmeldung, Personalakte) und muss über ihnen liegen. */}

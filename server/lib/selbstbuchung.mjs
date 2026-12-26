@@ -222,7 +222,7 @@ export function buchungRechnen(m, auftrag, k) {
     if (tarifwechsel !== true) return nein("NICHT_FREIGEGEBEN", "Der Tarifwechsel ist zurzeit nicht möglich.");
     const rang = v.tarife.map((t) => t.id);
     vorher = tarifImMonat(m, ab);
-    if (rang.indexOf(zu) >= 0 && rang.indexOf(zu) < rang.indexOf(m.tarif) && imJahr(m, ab))
+    if (rang.indexOf(zu) >= 0 && rang.indexOf(zu) < Math.max(rang.indexOf(m.tarif), rang.indexOf(vorher)) && imJahr(m, ab))
       return sonderNein("Eine Herabstufung während der Jahresvorauszahlung bearbeitet der Betreiber.");
     const w = /** @type {any} */ (tarifWechseln(m, { zu, zustimmung: "Selbstbuchung der Leitung", ab }, { heute, von }));
     if (!w.ok) return w.code === PREISVERSION_CODE || w.code === TARIFWECHSEL_CODE.VERLAUF ? sonderNein(w.grund) : nein(w.code, w.grund);
@@ -283,6 +283,9 @@ export function buchungRechnen(m, auftrag, k) {
       return pgNeu;
     };
     const sollAbbestellen = aktion === "abbestellen" || (aktion === undefined && hatPaket);
+    const nachPilotOhneGrund = hatPaket && !kuendigung
+      && !pg.pilot && Array.isArray(pg.pilotHistorie) && pg.pilotHistorie.length > 0
+      && abrechnungsGrund(m, paketId, `${ab}-01`, v.pakete[versionPaketId]) === null;
     if (sollAbbestellen) {
       if (!hatPaket) return nein("UNVERAENDERT", "Dieses Branchenpaket ist nicht gebucht.");
       if (kuendigung) {
@@ -299,7 +302,7 @@ export function buchungRechnen(m, auftrag, k) {
       const neuK = { ...kopiereKuendigungen(pg.paketKuendigungen), [paketId]: { bis: jetzt, zum: ab, von: von.trim(), datum: heute } };
       felder = { preisgestaltung: { ...pg, paketKuendigungen: neuK } };
     } else {
-      if (hatPaket && !kuendigung) return nein("UNVERAENDERT", "Dieses Branchenpaket ist schon gebucht.");
+      if (hatPaket && !kuendigung && !nachPilotOhneGrund) return nein("UNVERAENDERT", "Dieses Branchenpaket ist schon gebucht.");
       if (!paketBuchbar(paketId, registry, freigaben))
         return nein("NICHT_FREIGEGEBEN", "Dieses Branchenpaket ist noch nicht buchbar.");
       if (typeof von !== "string" || !von.trim())
@@ -407,10 +410,17 @@ export function buchungsAngebot(m, k) {
     abbestellGruppen.add(kId);
     abbestellOptionen.push(option("paket", id, `Branchenpaket ${paketAnzeige(id)} abbestellen`, "abbestellen"));
   }
+  const abMonat = monatNach(jetzt);
+  const pgAngebot = objekt(m.preisgestaltung) ? m.preisgestaltung : {};
+  const hatBeendetenPilot = !pgAngebot.pilot && Array.isArray(pgAngebot.pilotHistorie) && pgAngebot.pilotHistorie.length > 0;
   const paketOptionen = [
     ...Object.keys(v.pakete)
       .filter((id) => id !== "kern" && paketBekannt(id) && !istPaketAlias(id)
-        && (!gebucht.some((g) => kanonischesPaket(g) === id) || gekuendigtKanonisch.has(id))
+        && (
+          !gebucht.some((g) => kanonischesPaket(g) === id)
+          || gekuendigtKanonisch.has(id)
+          || (hatBeendetenPilot && abrechnungsGrund(m, id, `${abMonat}-01`, v.pakete[id]) === null)
+        )
         && paketBuchbar(id, registry, freigaben))
       .map((id) => option("paket", id, `Branchenpaket ${paketAnzeige(id)} buchen`, "buchen")),
     ...abbestellOptionen,
@@ -455,5 +465,7 @@ export async function historieLesen(store, raum, mandantId) {
 
 export async function historieSchreiben(store, raum, mandantId, kette) {
   if (!historieGueltig(kette)) throw new Error("Selbstbuchung: Historie nicht unversehrt, nicht geschrieben");
+  const alt = await historieLesen(store, raum, mandantId);
+  if (!alt.ok) throw new Error("Selbstbuchung: gespeicherte Historie beschädigt, wird nicht überschrieben");
   await store.setJSON(schluessel(raum, mandantId), { eintraege: kette });
 }

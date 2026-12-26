@@ -2260,19 +2260,20 @@ export function zuschlagWert(m, p, ym, stichtag = null) {
   if (st && (st.unbekannt || (st.schema >= 2 && !(fb && Array.isArray(fb.zs)))))
     return { std, zeilen: [], summe: null, nichtVerfuegbar: true };
   const regeln = fb && Array.isArray(fb.zs) ? fb.zs : m.zuschlaege;
+  const r2Z = (x) => (Number.isFinite(x) && x !== 0 ? Math.round(Number((x * 100).toPrecision(15))) / 100 : 0);
   const zeilen = (regeln || []).filter((z) => z && z.aktiv).map((z) => {
-    const h = std[z.art] || 0;
+    const h = Number.isFinite(std[z.art]) ? std[z.art] : 0;
     const satz = typeof z.prozent === "number" && Number.isFinite(z.prozent) ? z.prozent : null;
     if (satz === null) {
-      return { regel: z, stunden: Math.round(h * 100) / 100, wert: null, unbestimmt: true };
+      return { regel: z, stunden: r2Z(h), wert: null, unbestimmt: true };
     }
-    return { regel: z, stunden: Math.round(h * 100) / 100,
-      wert: Math.round(h * satz / 100 * 100) / 100 };
+    const wert = h !== 0 && satz !== 0 ? Math.round(Number((h * satz).toPrecision(15))) / 100 : 0;
+    return { regel: z, stunden: r2Z(h), wert };
   });
   if (zeilen.some((l) => l.wert === null)) {
     return { std, zeilen, summe: null, nichtVerfuegbar: true };
   }
-  return { std, zeilen, summe: Math.round(zeilen.reduce((a, l) => a + l.wert, 0) * 100) / 100 };
+  return { std, zeilen, summe: r2Z(zeilen.reduce((a, l) => a + l.wert, 0)) };
 }
 
 /* --------------------------- Freizeitausgleich --------------------------- */
@@ -4419,7 +4420,7 @@ export function datevSaetze(m, ym, { mitPlan = false } = {}) {
     const w = zuschlagWert(m, p, ym, stichtag);
     const kto = stundenkonto(m, p, ym);
     const eintrag = (schluessel, stunden) => {
-      if (!stunden || Math.abs(stunden) < 0.01) return;
+      if (!Number.isFinite(stunden) || Math.abs(stunden) < 0.01) return;
       const l = la[schluessel] || { nr: "9999", text: schluessel };
       zeilen.push({ personalnummer: p.personalnummer || p.id, nachname: p.nachname, vorname: p.vorname,
         lohnart: l.nr, bezeichnung: l.text, stunden: Math.round(stunden * 100) / 100, monat: ym });
@@ -4438,7 +4439,8 @@ export function datevSaetze(m, ym, { mitPlan = false } = {}) {
       const t = istTag(m, p, d);
       const da = t.da;
       if (!da || (stichtag && nochNichtGeleistet(m, p, d, da, stichtag))) continue;
-      const std = t.idn && t.idn.std !== null && t.idn.std !== undefined && Number.isFinite(Number(t.idn.std)) ? Number(t.idn.std) : dauerAm(d, da);
+      const stdRoh = t.idn && t.idn.std !== null && t.idn.std !== undefined && Number.isFinite(Number(t.idn.std)) ? Number(t.idn.std) : dauerAm(d, da);
+      const std = Number.isFinite(stdRoh) && stdRoh >= 0 ? stdRoh : 0;
       if (da.form === "bereitschaft") ber += std;
       else if (da.form === "ruf") ruf += std;   // nur die Form (P5, 2026-11-29), wie summeAusTagen (isteinfrieren.mjs)
     }
@@ -4583,7 +4585,7 @@ export function datevCSV(m, ym, wahl) {
   /* Textfelder gegen Formel-Injection (SI-02), Zahlen über csvFeld. */
   for (const x of z) zeilen.push([csvText(x.personalnummer), csvText(x.nachname), csvText(x.vorname), csvText(x.lohnart),
     csvText(marke + x.bezeichnung), csvFeld(n2(x.stunden)), csvFeld(monat), csvFeld(jahr)].join(";"));
-  return "\uFEFF" + zeilen.join("\r\n");
+  return ("\uFEFF" + zeilen.join("\r\n")).normalize("NFC");
 }
 
 /**

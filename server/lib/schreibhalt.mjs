@@ -121,7 +121,10 @@ export function haltObergrenze() {
    Unbekannte Stores: gehalten (die sichere Richtung für die Konsistenz).
    --------------------------------------------------------------------------- */
 const OHNE = { "centric": ["token:", "tokencode:", "zweifaktor-nachweis:"] };
-const NUR = { "centric-sitzungen": ["sk:", "skw:", "skraum:"] };
+const NUR = {
+  "centric-sitzungen": ["sk:", "skw:", "skraum:"],
+  "centric-ki-lauf": ["ki:lk:", "ki:zaehler:", "ki:loeschung:", "ki:nacht:"],
+};
 const FLUECHTIG = new Set(["centric-accountsitzungen", "centric-takt"]);
 
 /** @param {string} store @param {string} schluessel */

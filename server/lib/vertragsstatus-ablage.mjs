@@ -16,6 +16,17 @@ const TEIL = /^[A-Za-z0-9._-]{1,120}$/;
 const PRAEFIX = "vertrag:";
 const ID_FORM = /^[0-9a-f]{32}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
+const TAG_RE = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_ZEIT_RE = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+const ANKER_MAX_BYTES = 16 * 1024 * 1024;
+const tagOk = (t) => typeof t === "string" && TAG_RE.test(t) && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))
+  && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
+const zeitstempelOk = (s) => {
+  if (typeof s !== "string" || !s) return false;
+  if (tagOk(s)) return true;
+  const m = ISO_ZEIT_RE.exec(s);
+  return !!m && tagOk(m[1]) && !Number.isNaN(Date.parse(s));
+};
 const ANKER_BEKANNT = new Set(["fassung", "id", "ids", "vertraege", "aktualisiert", "siegel"]);
 const EINTRAG_BEKANNT = new Set(["anzahl", "kopfHash", "hashes"]);
 const zufall = () => randomBytes(16).toString("hex");
@@ -71,7 +82,7 @@ export function vertragAnkerValidieren(o, { pfeffer } = {}) {
     || o.fassung !== VERTRAG_ANKER_FORMAT || !ID_FORM.test(o.id) || !Array.isArray(o.ids)
     || !o.ids.every((i) => ID_FORM.test(i)) || !o.ids.includes(o.id)
     || !objekt(o.vertraege)
-    || (o.aktualisiert !== null && typeof o.aktualisiert !== "string")
+    || (o.aktualisiert !== null && !zeitstempelOk(o.aktualisiert))
     || typeof o.siegel !== "string" || !HEX64.test(o.siegel))
     throw kaputt("ist beschädigt");
   for (const [k, e] of Object.entries(o.vertraege)) {
@@ -145,6 +156,12 @@ export async function vertragAnkerLesen(opt = {}) {
     if (!st.isFile() || st.dev !== lst.dev || st.ino !== lst.ino) {
       throw new VertragAnkerFehler(`Vertragsstatus-Anker ${VERTRAG_ANKER_DATEI} ist keine reguläre Datei.`);
     }
+    if (process.platform !== "win32" && (st.mode & 0o077) !== 0) {
+      throw new VertragAnkerFehler(`Vertragsstatus-Anker ${VERTRAG_ANKER_DATEI} hat zu lockere Dateirechte (erwartet 0600).`);
+    }
+    if (st.size > ANKER_MAX_BYTES) {
+      throw new VertragAnkerFehler(`Vertragsstatus-Anker ${VERTRAG_ANKER_DATEI} überschreitet die Größenobergrenze.`);
+    }
     roh = await fh.readFile("utf8");
   } catch (e) {
     if (e instanceof VertragAnkerFehler) throw e;
@@ -209,16 +226,24 @@ export function vertragAnkerSchreiben(vertrag, opt = {}) {
       id,
       ids,
       vertraege,
-      aktualisiert: opt.am || new Date().toISOString(),
+      aktualisiert: opt.am === undefined ? new Date().toISOString() : opt.am,
       siegel: "",
     };
+    if (!zeitstempelOk(basis.aktualisiert)) {
+      throw new VertragAnkerFehler(`Vertragsstatus-Anker ${VERTRAG_ANKER_DATEI}: ungültiger Zeitstempel aktualisiert.`);
+    }
     const fertig = { ...basis, siegel: vertragAnkerSiegel(basis, opt.pfeffer) };
+    const json = JSON.stringify(fertig);
+    if (Buffer.byteLength(json, "utf8") > ANKER_MAX_BYTES) {
+      throw new VertragAnkerFehler(`Vertragsstatus-Anker ${VERTRAG_ANKER_DATEI} überschreitet die Größenobergrenze.`);
+    }
+    vertragAnkerValidieren(fertig, { pfeffer: opt.pfeffer });
     const verz = path.dirname(ziel);
     try {
       await mkdir(verz, { recursive: true, mode: 0o700 });
       const tmp = `${ziel}.${process.pid}.${zufall()}.tmp`;
       const fh = await open(tmp, "wx", 0o600);
-      try { await fh.writeFile(JSON.stringify(fertig)); await fh.sync(); } finally { await fh.close(); }
+      try { await fh.writeFile(json); await fh.sync(); } finally { await fh.close(); }
       try { await rename(tmp, ziel); } catch (e) { await rm(tmp, { force: true }); throw e; }
       try { const dh = await open(verz, "r"); try { await dh.sync(); } finally { await dh.close(); } } catch { /* Windows */ }
     } catch (e) {
@@ -299,20 +324,20 @@ export function vertragSchreiben(store, vertrag, opt = {}) {
           if (abgleich.ok !== true) throw new VertragAnkerFehler(`Vertragsstatus-Anker lehnt Stand ab (${abgleich.grund}).`);
         }
       }
-      try { vorher = await store.get(schluessel, { type: "json" }); }
-      catch { throw new VertragAnkerFehler("Vertrag: gespeicherter Stand nicht lesbar, nicht überschrieben."); }
-      if (vorher !== null && vorher !== undefined) {
-        const pv = vertragPruefen(vorher);
-        if (pv.ok !== true || vorher.raum !== vertrag.raum || vorher.mandantId !== vertrag.mandantId) {
-          throw new VertragAnkerFehler(`Vertrag: gespeicherter Stand nicht unversehrt (${pv.ok === true ? "Kennung" : pv.grund}), nicht überschrieben.`);
-        }
-        if (vertrag.historie.length < vorher.historie.length) {
-          throw new VertragAnkerFehler("Vertrag: Kürzung oder Rücksprung gegenüber gespeichertem Stand.");
-        }
-        for (let i = 0; i < vorher.historie.length; i++) {
-          if (vertrag.historie[i].hash !== vorher.historie[i].hash) {
-            throw new VertragAnkerFehler(`Vertrag: Hash-Abweichung bei Übergang ${i + 1} gegenüber gespeichertem Stand.`);
-          }
+    }
+    try { vorher = await store.get(schluessel, { type: "json" }); }
+    catch { throw new VertragAnkerFehler("Vertrag: gespeicherter Stand nicht lesbar, nicht überschrieben."); }
+    if (vorher !== null && vorher !== undefined) {
+      const pv = vertragPruefen(vorher);
+      if (pv.ok !== true || vorher.raum !== vertrag.raum || vorher.mandantId !== vertrag.mandantId) {
+        throw new VertragAnkerFehler(`Vertrag: gespeicherter Stand nicht unversehrt (${pv.ok === true ? "Kennung" : pv.grund}), nicht überschrieben.`);
+      }
+      if (vertrag.historie.length < vorher.historie.length) {
+        throw new VertragAnkerFehler("Vertrag: Kürzung oder Rücksprung gegenüber gespeichertem Stand.");
+      }
+      for (let i = 0; i < vorher.historie.length; i++) {
+        if (vertrag.historie[i].hash !== vorher.historie[i].hash) {
+          throw new VertragAnkerFehler(`Vertrag: Hash-Abweichung bei Übergang ${i + 1} gegenüber gespeichertem Stand.`);
         }
       }
     }

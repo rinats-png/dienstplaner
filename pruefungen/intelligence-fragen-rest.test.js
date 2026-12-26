@@ -12,7 +12,7 @@ import { betrieb, bestand, S, fold } from "./intelligence-gateway-fixture.mjs";
 
 const AN = { prozess: () => "an", laufzeit: () => "an" };
 const HEUTE = "2026-11-02";
-const KENN = { kiGestuetzt: true, entwurf: true, geprueft: true };
+const KENN = { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true };
 const daten = () => {
   const b = betrieb();
   b.qualifikationen = [...b.qualifikationen, { id: "eh", name: "Ersthelfer", gueltigMonate: 24 }, { id: "imp", name: "Hepatitis-B-Impfung", gueltigMonate: 36 },

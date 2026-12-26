@@ -24,7 +24,7 @@
    ========================================================================== */
 import { modulAktiv, modulParameter, BRANCHENMODULE, betrieblicheGrenzeStand, grenzeText, grenzeNichtWirksamText } from "./branchenmodule.mjs";
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
-import { between, fenster, ruhezeitAusgenommen } from "./regelwerk.mjs";
+import { between, fenster, ruhezeitAusgenommen, uhrversatz } from "./regelwerk.mjs";
 import { addDays, geteilteAbschnitte } from "./schutzpruefung.mjs";
 
 const UHRZEIT = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -225,7 +225,9 @@ export function geteilterdienstBefunde(m, da, d, { person, dienstAm, auswerten, 
         if (!anderer || !anderer.start || !anderer.ende || rufbereitschaft(anderer)) continue;
         if (!eigenGeteilt && !(istGeteilt(anderer) && !pruefeGeteiltenDienst(anderer))) continue;
         const [oVon, oBis] = absFenster(anderer, dd);
-        const ruhe = oVon > von ? (oVon - bis) / 60 : (von - oBis) / 60;
+        const ruhe = oVon > von
+          ? (oVon - bis + uhrversatz(bis, oVon)) / 60
+          : (von - oBis + uhrversatz(oBis, von)) / 60;
         const erg = auswerten(r, { wert: Math.max(0, r2(ruhe)), datum: d });
         if (erg.status !== "verletzt") continue;
         const b = alsEinteilungsBefund(r, { ...erg,

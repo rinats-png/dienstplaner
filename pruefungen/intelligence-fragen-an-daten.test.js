@@ -289,7 +289,7 @@ describe("Keine Gesundheits-, Abwesenheits- oder Betriebsratsangaben", () => {
 
 describe("Kein Anbieter ohne Gateway, nur die bereinigte Frage, nie ein Ergebnis", () => {
   const spion = (antwort) => ({ ausfuehren: vi.fn(async () => antwort) });
-  const FERTIG = { status: "fertig", ergebnis: { text: "Die Besetzung ist knapp." }, kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: true } };
+  const FERTIG = { status: "fertig", ergebnis: { text: "Die Besetzung ist knapp." }, kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true } };
   it("ohne Gateway (Stand heute): „nicht verfügbar“, die berechnete Antwort ist da", async () => {
     const r = await frage(FRAGEN.besetzung_tag);
     expect(r.modell).toEqual({ status: "nicht_verfuegbar", text: "nicht verfügbar" });

@@ -59,6 +59,16 @@ import {
 
 export const AUSFALL_CLAIM_FRIST_MS = 2 * 60 * 1000;
 export const AUSFALL_CLAIM_MAX_ALTER_MS = 24 * 3600 * 1000;
+export const AUSFALL_WARTE_MAX_VERSUCHE = 5;
+export const AUSFALL_FEHLER_BACKOFF_MS = 60 * 1000;
+const AUSFALL_FEHLER_BACKOFF_MAX_MS = 15 * 60 * 1000;
+export const AUSFALL_LANGSAM_BACKOFF_MS = [
+  60 * 60 * 1000,       // Versuch 5 -> +1h
+  2 * 60 * 60 * 1000,   // Versuch 6 -> +2h
+  6 * 60 * 60 * 1000,   // Versuch 7 -> +6h
+  15 * 60 * 60 * 1000,  // Versuch 8 -> +15h (~24h15m insgesamt vor endgültigem Aussetzen)
+];
+export const AUSFALL_WARTE_ENDGUELTIG_MAX_VERSUCHE = AUSFALL_WARTE_MAX_VERSUCHE + AUSFALL_LANGSAM_BACKOFF_MS.length;
 
 export const ketteSchluessel = (raum, mandantId, ketteId) => `ausfallkette:${raum}:${mandantId}:${ketteId}`;
 export const kettePraefix = (raum, mandantId) => `ausfallkette:${raum}:${mandantId}:`;
@@ -1303,22 +1313,39 @@ export async function ketteSteuernAktion({ store, sitzung, ketteId, aktion, jetz
  */
 export async function ausfallNachfassen(store, { jetzt = new Date(), bis = Date.now() + 30_000, maxLaeufe = 50, abbruch = /** @type {() => boolean} */ (() => false), opt = {} } = {}) {
   const stoppen = () => abbruch() || Date.now() >= bis;
-  if (stoppen()) return { bearbeitet: 0, uebersprungen: 0 };
+  if (stoppen()) return { bearbeitet: 0, uebersprungen: 0, ausgesetzt: 0 };
   const keys = await listeKeys(store, "ausfallwarte:");
   const jetztMs = jetzt.getTime();
   let bearbeitet = 0;
   let uebersprungen = 0;
+  let ausgesetzt = 0;
+  const claimFreigebenWennEigen = async (raum, cKey, claimDaten) => {
+    try {
+      await unterRaumsperre(String(raum), async () => {
+        const akt = await liesJSON(store, cKey);
+        if (!istObj(akt)) return;
+        if (akt.claimedAt === claimDaten.claimedAt && akt.token === claimDaten.token) {
+          await loeschSchluessel(store, cKey);
+        }
+      });
+    } catch { /* Ablage/Sperre nicht erreichbar: Claim läuft über AUSFALL_CLAIM_FRIST_MS ab */ }
+  };
 
   for (const key of keys) {
     if (bearbeitet >= maxLaeufe || stoppen()) break;
     const eintrag = await liesJSON(store, key);
-    if (!istObj(eintrag) || !eintrag.faelligAt) continue;
+    if (!istObj(eintrag)) continue;
+    if (eintrag.ausgesetzt === true) {
+      ausgesetzt++;
+      continue;
+    }
+    if (!eintrag.faelligAt) continue;
     const faelligMs = Date.parse(eintrag.faelligAt);
     if (!Number.isFinite(faelligMs) || faelligMs > jetztMs) continue;
 
     // Atomarer Claim per setJSONWennNeu (wie versand.mjs): höchstens ein Worker führt diesen Versionsschritt aus.
     const cKey = claimSchluessel(eintrag.raum, eintrag.mandantId, eintrag.ketteId, eintrag.erwarteteVersion);
-    const claimDaten = { claimedAt: jetzt.toISOString(), grund: eintrag.grund };
+    const claimDaten = { claimedAt: jetzt.toISOString(), token: randomBytes(8).toString("hex"), grund: eintrag.grund };
     let claimed = false;
     if (typeof store.setJSONWennNeu === "function") {
       claimed = await store.setJSONWennNeu(cKey, claimDaten);
@@ -1357,14 +1384,48 @@ export async function ausfallNachfassen(store, { jetzt = new Date(), bis = Date.
         jetzt,
         opt,
       });
-    } catch {
-      await loeschSchluessel(store, cKey);
+    } catch (e) {
+      const fehlerCode = String((e && (e.code || e.name)) || "Fehler").slice(0, 64);
+      console.error(`Ausfallkette-Takt: Schritt fehlgeschlagen (${fehlerCode})`);
+      let wurdeAusgesetzt = false;
+      try {
+        await unterRaumsperre(String(eintrag.raum), async () => {
+          const wAkt = await liesJSON(store, key);
+          if (!istObj(wAkt) || wAkt.erwarteteVersion !== eintrag.erwarteteVersion) return;
+          const versuche = (Number.isInteger(wAkt.versuche) && wAkt.versuche >= 0 ? wAkt.versuche : 0) + 1;
+          if (versuche >= AUSFALL_WARTE_ENDGUELTIG_MAX_VERSUCHE) {
+            await schreibJSON(store, key, {
+              ...wAkt,
+              versuche,
+              faelligAt: null,
+              ausgesetzt: true,
+              letzterFehler: fehlerCode,
+              aktualisiertAm: jetzt.toISOString(),
+            });
+            wurdeAusgesetzt = true;
+            console.error(`ALARM Ausfallkette-Takt: Warteauftrag nach ${versuche} Versuchen ausgesetzt (${fehlerCode})`);
+          } else {
+            const backoffMs = versuche < AUSFALL_WARTE_MAX_VERSUCHE
+              ? Math.min(AUSFALL_FEHLER_BACKOFF_MS * (2 ** (versuche - 1)), AUSFALL_FEHLER_BACKOFF_MAX_MS)
+              : AUSFALL_LANGSAM_BACKOFF_MS[versuche - AUSFALL_WARTE_MAX_VERSUCHE];
+            await schreibJSON(store, key, {
+              ...wAkt,
+              versuche,
+              faelligAt: new Date(jetztMs + backoffMs).toISOString(),
+              letzterFehler: fehlerCode,
+              aktualisiertAm: jetzt.toISOString(),
+            });
+          }
+        });
+      } catch { /* Sperre/Ablage gerade nicht schreibbar: Claim unten freigeben */ }
+      if (wurdeAusgesetzt) ausgesetzt++;
+      await claimFreigebenWennEigen(eintrag.raum, cKey, claimDaten);
       uebersprungen++;
       continue;
     }
     if (erg && (erg.schalterAus || erg.konflikt)) {
-      // C-11: Bei vorübergehend abgeschaltetem Schalter oder Schreibkonflikt Warteauftrag behalten und Claim freigeben.
-      await loeschSchluessel(store, cKey);
+      // C-11: Bei vorübergehend abgeschaltetem Schalter oder Schreibkonflikt Warteauftrag behalten und eigenen Claim freigeben.
+      await claimFreigebenWennEigen(eintrag.raum, cKey, claimDaten);
       uebersprungen++;
       continue;
     }
@@ -1400,5 +1461,5 @@ export async function ausfallNachfassen(store, { jetzt = new Date(), bis = Date.
   if (!stoppen()) {
     await bereinigeAusfallClaims(store, { jetzt }).catch(() => {});
   }
-  return { bearbeitet, uebersprungen };
+  return { bearbeitet, uebersprungen, ausgesetzt };
 }

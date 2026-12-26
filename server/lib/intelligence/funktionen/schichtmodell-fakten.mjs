@@ -13,6 +13,8 @@ import { mitTagesdatum } from "../../engine/zeit.mjs";
 import { betriebSicht } from "../../sicht.mjs";
 import { kiBetriebsEntscheidung } from "../../ki-steuerung.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
+import { sperrlisteBilden, textPruefen } from "../leckpruefung.mjs";
+import { ausgabeZahlenInMenge } from "./personalansatz-fakten.mjs";
 
 export const F8_ERKLAERUNG_NICHT_VERFUEGBAR = "Eine ausformulierte Schichtmodell-Erklärung ist derzeit nicht verfügbar. Es gelten die berechneten Kennzahlen und Zustände.";
 
@@ -22,6 +24,23 @@ const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligenc
 const ebeneAn = (lies) => { try { return typeof lies === "function" && lies() === "an"; } catch { return false; } };
 const zweiEbenenAn = (sch) => !!sch && ebeneAn(sch.prozess) && ebeneAn(sch.laufzeit);
 const runden1 = (x) => Math.round(x * 10) / 10;
+
+/** Sammelt alle endlichen Kennzahlen aus Analyse- und optionalen Vergleichsebenen (für P-10/Zahlenabgleich). */
+function zahlenAusEbenen(ebenen, ziel) {
+  if (!ebenen || typeof ebenen !== "object") return;
+  for (const ebene of Object.values(ebenen)) {
+    if (!ebene || typeof ebene !== "object" || Array.isArray(ebene)) continue;
+    for (const v of Object.values(ebene)) {
+      if (typeof v === "number" && Number.isFinite(v)) {
+        ziel.add(Object.is(v, -0) ? 0 : v);
+      } else if (v && typeof v === "object" && !Array.isArray(v)) {
+        for (const teil of [v.basis, v.variante, v.differenz]) {
+          if (typeof teil === "number" && Number.isFinite(teil)) ziel.add(Object.is(teil, -0) ? 0 : teil);
+        }
+      }
+    }
+  }
+}
 
 function dispatcherBereit(d) {
   if (!d || typeof d.ausfuehren !== "function" || typeof d.status !== "function") return false;
@@ -185,14 +204,21 @@ export async function schichtmodellErklaeren(o = /** @type {any} */ ({})) {
         const g = erg.ergebnis;
         const t = g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
         const k = g.kennzeichnung;
-        if (t && [...t].length <= F8_GEMINI_TEXT_MAX && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht !== true) {
-          erklaerung = {
-            verfuegbar: true,
-            quelle: "gemini",
-            text: t,
-            kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true },
-            saetze,
-          };
+        if (t && [...t].length <= F8_GEMINI_TEXT_MAX && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false) {
+          /** @type {Set<number>} */
+          const erlaubteZahlen = new Set();
+          zahlenAusEbenen(analyse.ebenen, erlaubteZahlen);
+          if (vergleich && vergleich.ok) zahlenAusEbenen(vergleich.ebenen, erlaubteZahlen);
+          const sperrliste = sperrlisteBilden(m, typeof sitzung.bestand === "string" ? { raum: sitzung.bestand } : {});
+          if (ausgabeZahlenInMenge({ text: t }, erlaubteZahlen, { erlaubteDaten: [stichtag] }) && textPruefen(t, sperrliste).ok) {
+            erklaerung = {
+              verfuegbar: true,
+              quelle: "gemini",
+              text: t,
+              kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: k.geprueft === true },
+              saetze,
+            };
+          }
         }
       }
     } catch {

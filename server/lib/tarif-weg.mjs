@@ -251,14 +251,21 @@ export async function tarifShadowErfassen(erg, {
         if (aeltester !== undefined) shadowLogZuletzt.delete(aeltester);
       }
       shadowLogZuletzt.set(schluessel, jetztMs);
+      const effArt = art === "schreiben" ? "schreiben" : "lesen";
+      const effVerfahren = typeof verfahren === "string"
+        && /^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|token|cookie|code|session|system)$/i.test(verfahren)
+        ? verfahren
+        : null;
       const werShadow = {
         ...(ev.rolle ? { rolle: ev.rolle } : {}),
         ...(ev.pfad ? { weg: ev.pfad } : {}),
-        ...(typeof verfahren === "string" && verfahren ? { verfahren } : {}),
+        ...(effVerfahren ? { verfahren: effVerfahren } : {}),
       };
-      const zusatz = `Tarifzugriff ${ev.funktionsNr || "?"} (${ev.code}) [shadow]`;
+      const fnLabel = ev.funktionsNr && FUNKTIONS_KEY_FORM.test(ev.funktionsNr) ? ev.funktionsNr : "unbekannt";
+      const codeLabel = BEKANNTE_CODES.has(ev.code) ? ev.code : "SONSTIGER_CODE";
+      const zusatz = `Tarifzugriff ${fnLabel} (${codeLabel}) [shadow]`;
       try {
-        await protokollFn(art, "tarif-shadow", "waere-blockiert", zusatz, werShadow);
+        await protokollFn(effArt, "tarif-shadow", "waere-blockiert", zusatz, werShadow);
       } catch { /* Shadow-Telemetrie darf niemals eine Anfrage scheitern lassen */ }
     }
   }

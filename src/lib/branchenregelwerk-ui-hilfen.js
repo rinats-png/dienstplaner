@@ -19,6 +19,7 @@
 import { UNBESTIMMT_WERT_LABEL, GELTUNG_FELDER, tarifvorlageOffenePunkte } from "../../server/lib/tarifvorlagen.mjs";
 import { REGELARTEN_ALLE } from "../../server/lib/regelbaukasten-erweitert.mjs";
 import { kanonischerStatus } from "../../server/lib/regelstatus.mjs";
+import { AKTIVE_Z5_BRANCHENPAKETE, ARBZG_HARTE_GRENZEN, QUELLE_BETRIEBLICH } from "../../server/lib/branchenregelwerke.mjs";
 
 const PFLICHT_EINSTELLUNGEN = Object.freeze([
   "wochenstunden", "urlaubsanspruch", "ruhezeit", "maxTagesstunden", "ausgleichWochen", "nachtVon", "nachtBis",
@@ -253,6 +254,10 @@ export function konflikteGruppieren(konflikte) {
       ursache,
       nachgebend,
       wert,
+      ...(Array.isArray(k.ebenen) ? { ebenen: k.ebenen.filter((e) => typeof e === "string" && e.trim()) } : {}),
+      ...(voll(k.vorrang) ? { vorrang: k.vorrang.trim() } : {}),
+      ...(voll(k.rechtsgrundlage) ? { rechtsgrundlage: k.rechtsgrundlage.trim() } : {}),
+      ...(voll(k.erklaerung) ? { erklaerung: k.erklaerung.trim() } : {}),
     };
     const gruppenEintrag = map.get(gruppe) || {
       schluessel: gruppe,
@@ -772,4 +777,116 @@ export function sichereSchemaVorschau(eintrag, optionen = {}) {
     felder,
     vorschau,
   };
+}
+
+const UHRZEIT_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export const EBENEN_LABEL = Object.freeze({
+  gesetzlich: "Gesetz",
+  tariflich: "Tarif",
+  betrieblich: "Betrieb",
+});
+
+export const VORRANG_LABEL = Object.freeze({
+  gesetzlich: "Vorrang: Gesetz (ArbZG)",
+  strengere_regel: "Vorrang: strengere Regel",
+  bestand_geschuetzt: "Bestandsschutz (kein automatisches Überschreiben)",
+  pruefung_erforderlich: "Klärung erforderlich",
+});
+
+const PAKET_ALIAS = Object.freeze({
+  pflegeeinrichtungen: "pflege",
+  krankenhaus: "klinik",
+  produktion: "industrie",
+});
+
+/** Ermittelt das passende aktive Z5-Branchenpaket eines Mandanten (ohne Mutation). */
+export function mandantBranchenpaket(mandant) {
+  if (!mandant || typeof mandant !== "object") return null;
+  const norm = (x) => {
+    if (typeof x !== "string") return "";
+    const k = x.trim().toLowerCase();
+    return Object.prototype.hasOwnProperty.call(PAKET_ALIAS, k) ? PAKET_ALIAS[k] : k;
+  };
+  if (Array.isArray(mandant.pakete)) {
+    for (const p of mandant.pakete) {
+      const np = norm(p);
+      if (AKTIVE_Z5_BRANCHENPAKETE.includes(np)) return np;
+    }
+  }
+  const nb = norm(mandant.branche);
+  return AKTIVE_Z5_BRANCHENPAKETE.includes(nb) ? nb : null;
+}
+
+/** Liefert die zulässigen numerischen Grenzen (inkl. ArbZG-Schranken) für ein Editor-Feld. */
+export function feldGrenzen(gruppe, schluessel, feld) {
+  if (gruppe === "zuschlaege") {
+    const max = feld?.einheit === "eur_je_stunde" ? 1000 : feld?.einheit === "faktor" ? 10 : 500;
+    return { min: 0, max };
+  }
+  if (gruppe === "pausenUndRuhezeit") {
+    if (schluessel === "betrieblicheRuhezeitStunden") return { min: ARBZG_HARTE_GRENZEN.ruhezeitMinStunden, max: 48, arbzg: "Mindestruhezeit nach § 5 Abs. 1 ArbZG" };
+    if (schluessel === "betrieblichePauseAb6hMinuten") return { min: ARBZG_HARTE_GRENZEN.pauseAb6hMinMinuten, max: 240, arbzg: "Mindestpause ab 6 Std. nach § 4 Satz 1 ArbZG" };
+    if (schluessel === "betrieblichePauseAb9hMinuten") return { min: ARBZG_HARTE_GRENZEN.pauseAb9hMinMinuten, max: 240, arbzg: "Mindestpause ab 9 Std. nach § 4 Satz 1 ArbZG" };
+    return { min: 0, max: 240 };
+  }
+  if (gruppe === "schichtKorridore") {
+    if (schluessel === "betrieblichMaxSchichtStunden") return { min: 0.25, max: ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden, arbzg: "Höchstarbeitszeit nach § 3 Satz 2 ArbZG" };
+    if (schluessel === "minSchichtStunden") return { min: 0.25, max: ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden, arbzg: "Höchstarbeitszeit nach § 3 Satz 2 ArbZG" };
+    if (schluessel === "maxNachtschichtenFolge") return { min: 1, max: 31 };
+    if (schluessel === "wochenstunden" || schluessel === "optOutMaxWochenstunden") return { min: 1, max: 60 };
+    return { min: 0, max: 104 };
+  }
+  if (gruppe === "rufbereitschaft") {
+    if (schluessel === "ruhezeitNachEinsatzStunden") return { min: ARBZG_HARTE_GRENZEN.ruhezeitMinStunden, max: 48, arbzg: "Mindestruhezeit nach § 5 Abs. 1 ArbZG" };
+    if (schluessel === "inanspruchnahmeMindestMinuten") return { min: 0, max: 480 };
+    return { min: 0, max: 5 };
+  }
+  if (gruppe === "bereitschaftsdienstStufen") {
+    if (schluessel === "bewertungsFaktor") return { min: 0, max: 1 };
+    return { min: 0, max: 100 };
+  }
+  if (gruppe === "ausgleich") {
+    return { min: 0, max: feld?.einheit === "faktor" ? 10 : 366 };
+  }
+  return { min: 0, max: 10000 };
+}
+
+/** Validiert ein einzelnes Editor-Regelfeld gegen Typ, Bereich und ArbZG-Unter-/Obergrenzen. */
+export function feldFehlerText(feld, gruppe, schluessel, rohWert = undefined) {
+  if (!feld || typeof feld !== "object") return "";
+  if (feld.hart === true) return "";
+  const hatRoh = rohWert !== undefined;
+  const text = hatRoh ? String(rohWert).trim() : null;
+  if (feld.wert === null) {
+    if (feld.aktiv === true) return "Ein Zuschlag ohne eingetragenen Wert darf nicht aktiv sein.";
+    if (feld.quelle === QUELLE_BETRIEBLICH && feld.pruefstatus === "geprueft") {
+      return "Ein offenes Feld ohne Wert darf nicht als geprüft gelten.";
+    }
+    return "";
+  }
+  if (feld.einheit === "uhrzeit") {
+    if (typeof feld.wert !== "string" || !UHRZEIT_RE.test(feld.wert)) {
+      return "Bitte eine gültige Uhrzeit im Format HH:MM eingeben (z. B. 22:00).";
+    }
+    return "";
+  }
+  if (feld.einheit === "boolean") {
+    return typeof feld.wert === "boolean" ? "" : "Bitte „Ja“, „Nein“ oder „noch zu pflegen“ wählen.";
+  }
+  if (typeof feld.wert !== "number" || !Number.isFinite(feld.wert)) {
+    return text ? `„${text}“ ist keine gültige Zahl.` : "Bitte eine gültige Zahl eingeben oder leer lassen.";
+  }
+  const { min, max, arbzg } = feldGrenzen(gruppe, schluessel, feld);
+  if (feld.wert < min) {
+    return arbzg
+      ? `Unterschreitet die gesetzliche Untergrenze (${min}) — ${arbzg}.`
+      : `Der Wert muss mindestens ${min} sein.`;
+  }
+  if (feld.wert > max) {
+    return arbzg
+      ? `Überschreitet die gesetzliche Obergrenze (${max}) — ${arbzg}.`
+      : `Der Wert darf höchstens ${max} sein.`;
+  }
+  return "";
 }

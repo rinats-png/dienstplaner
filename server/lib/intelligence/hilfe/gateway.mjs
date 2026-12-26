@@ -35,6 +35,8 @@ import { vergleichImLauf } from "../funktionen/aenderungs-kontext.mjs";
 import { leitstandFaktenquelle } from "../funktionen/leitstand-fakten.mjs";
 import { schichtmodellFaktenquelle } from "../funktionen/schichtmodell-fakten.mjs";
 import { personalansatzFaktenquelle } from "../funktionen/personalansatz-fakten.mjs";
+import { gutachtenFaktenquelle } from "../funktionen/gutachten.mjs";
+import { planvorschlagFaktenquelle } from "../funktionen/planvorschlag-fakten.mjs";
 import { rechenkernGegenrechnungErzeugen } from "../funktionen/rechenkern-gegenrechnung.mjs";
 import { erzeugeAudit } from "../gateway/audit.mjs";
 import { GatewayFehler } from "../gateway/codes.mjs";
@@ -81,6 +83,8 @@ function envSignatur(env) {
     eigen(env, GEMINI_ENV_NAMEN.verfuegbaresGuthabenEuro) ?? "",
     eigen(env, GEMINI_ENV_NAMEN.entwicklungsReserveEuro) ?? "",
     eigen(env, GEMINI_ENV_NAMEN.tagesbudgetGesamtEuro) ?? "",
+    eigen(env, GEMINI_ENV_NAMEN.projektObergrenzeEuro) ?? "",
+    eigen(env, GEMINI_ENV_NAMEN.fensterBudgetEuro) ?? "",
     eigen(env, SCHLUESSEL_NAMEN.alias) ?? "",
     eigen(env, SCHLUESSEL_NAMEN.mac) ?? "",
     eigen(env, SCHLUESSEL_NAMEN.macVorher) ?? "",
@@ -111,14 +115,14 @@ let prozessCache = null;
 let prozessLaden = null;
 /** @type {WeakMap<object, { mandantId: string, istHilfe: boolean }>} */
 const aufrufKontext = new WeakMap();
-/** @type {AsyncLocalStorage<{ sicht: any, heute: string, imTarif: boolean, parameter: any }>} */
+/** @type {AsyncLocalStorage<{ sicht: any, heute: string, imTarif: boolean, parameter?: any, planvorschlag?: { bericht: any, varianten?: any[] } }>} */
 const aufrufFaktenSpeicher = new AsyncLocalStorage();
 
 /**
- * Bindet den mandantengebundenen Fakten- und Gegenrechnungskontext (inkl. F14-`parameter`)
+ * Bindet den mandantengebundenen Fakten- und Gegenrechnungskontext (inkl. F14-`parameter` und F13-`planvorschlag`)
  * an den aktuellen asynchronen Gateway-Aufruf.
  * @template T
- * @param {{ sicht: any, heute: string, imTarif: boolean, parameter?: any }} kontextWerte
+ * @param {{ sicht: any, heute: string, imTarif: boolean, parameter?: any, planvorschlag?: { bericht: any, varianten?: any[] } }} kontextWerte
  * @param {() => T} arbeit
  * @returns {T}
  */
@@ -131,6 +135,8 @@ export function erzeugeProzessFaktenUndGegenrechnung() {
   const kernQuelle = faktenquelleErzeugen({ heute: heuteAktiv, vergleich: vergleichImLauf });
   const leitstandQuelle = leitstandFaktenquelle(heuteAktiv);
   const schichtmodellQuelle = schichtmodellFaktenquelle(heuteAktiv);
+  const gutachtenQuelle = gutachtenFaktenquelle(heuteAktiv);
+  const planvorschlagQuelle = planvorschlagFaktenquelle(() => aufrufFaktenSpeicher.getStore()?.planvorschlag ?? null);
   const faktenquelle = (a) => {
     if (a.funktion === "F4" || a.funktion === "F11" || a.funktion === "F12") return leitstandQuelle(a);
     if (a.funktion === "F8") return schichtmodellQuelle(a);
@@ -140,6 +146,13 @@ export function erzeugeProzessFaktenUndGegenrechnung() {
         imTarif: ctx?.imTarif === true,
         ...(ctx?.parameter !== undefined ? { parameter: ctx.parameter } : {}),
       })(a);
+    }
+    if (a.funktion === "F18") {
+      return [...kernQuelle(a), ...gutachtenQuelle(a)];
+    }
+    if (a.funktion === "F13") {
+      const pv = planvorschlagQuelle(a);
+      return pv.length ? [...kernQuelle(a), ...pv] : kernQuelle(a);
     }
     return kernQuelle(a);
   };
@@ -154,6 +167,7 @@ export function erzeugeProzessFaktenUndGegenrechnung() {
         ...(ctx?.parameter !== undefined ? { parameter: ctx.parameter } : {}),
       };
     },
+    planvorschlag: () => aufrufFaktenSpeicher.getStore()?.planvorschlag ?? null,
   });
   return { faktenquelle, gegenrechnung };
 }
@@ -290,7 +304,11 @@ async function mitMandantenKontext(sitzung, funktion, arbeit, zusatz = {}) {
   const imTarif = f8ImTarif(mandant, heute);
   const mandantId = String(mandant.id || "");
   const betriebKey = `${sitzung.bestand}|${idx}`;
-  const sitzungLokal = { ...sitzung, betrieb: idx };
+  const sitzungLokal = {
+    ...sitzung,
+    betrieb: idx,
+    ...(typeof sitzung.person === "number" ? { person: String(sitzung.person) } : {}),
+  };
   const vorher = eintrag.kontext.get(betriebKey);
   aufrufKontext.set(sitzungLokal, { mandantId, istHilfe: funktion === "F9" });
   eintrag.kontext.set(betriebKey, {
@@ -301,9 +319,10 @@ async function mitMandantenKontext(sitzung, funktion, arbeit, zusatz = {}) {
     refs: vorher ? vorher.refs + 1 : 1,
   });
   const parameter = funktion === "F14" && zusatz && typeof zusatz === "object" ? zusatz.parameter : undefined;
+  const planvorschlag = funktion === "F13" && zusatz && typeof zusatz === "object" ? zusatz.planvorschlag : undefined;
   try {
     return await mitAufrufFaktenKontext(
-      { sicht, heute, imTarif, parameter },
+      { sicht, heute, imTarif, parameter, planvorschlag },
       () => arbeit(eintrag, sitzungLokal),
     );
   } finally {
@@ -396,6 +415,15 @@ export function laufenderKiDispatcher() {
       });
     }
 
+    if (eingabe.anfrage !== undefined && (!eingabe.anfrage || typeof eingabe.anfrage !== "object" || Array.isArray(eingabe.anfrage))) {
+      return Object.freeze({
+        ok: false,
+        modus: "abgelehnt",
+        code: "ANFRAGE_UNGUELTIG",
+        ergebnis: null,
+      });
+    }
+
     const gate = geminiGatePruefen(process.env);
     if (!gate.offen) {
       prozessCache = null;
@@ -422,6 +450,7 @@ export function laufenderKiDispatcher() {
     try {
       const anfrage = eingabe && eingabe.anfrage && typeof eingabe.anfrage === "object" ? eingabe.anfrage : {};
       const parameter = funktion === "F14" && eingabe && typeof eingabe === "object" ? eingabe.parameter : undefined;
+      const planvorschlag = funktion === "F13" && eingabe && typeof eingabe === "object" ? eingabe.planvorschlag : undefined;
       const ergebnis = await mitMandantenKontext(
         eingabe.sitzung,
         funktion,
@@ -429,7 +458,7 @@ export function laufenderKiDispatcher() {
           const ziel = funktion === "F9" ? eintrag.produkt.hilfeGateway() : eintrag.produkt.gateway;
           return ziel.ausfuehren(sitzungLokal, { ...anfrage, funktion });
         },
-        { parameter },
+        { parameter, planvorschlag },
       );
       return Object.freeze({
         ok: true,
@@ -478,6 +507,10 @@ export function laufenderKiDispatcher() {
 export function hilfeGateway(optionen) {
   if (optionen === undefined) return laufendesHilfeGateway();
   if (!optionen || typeof optionen !== "object" || Array.isArray(optionen)) return null;
+  if (optionen.env && typeof optionen.env === "object" && Object.hasOwn(optionen.env, HILFE_ENV_NAME)
+    && optionen.env[HILFE_ENV_NAME] !== "an") {
+    return null;
+  }
   const produkt = erzeugeProduktivesGeminiGateway({
     ...optionen,
     funktionenFreigegeben: ["F9"],

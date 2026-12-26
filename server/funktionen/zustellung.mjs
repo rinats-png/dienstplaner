@@ -1,4 +1,4 @@
-import { smtpStatus } from "../lib/post-smtp.mjs";
+import { smtpStatus, adresseGueltig } from "../lib/post-smtp.mjs";
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
@@ -66,6 +66,18 @@ function anstossRegel(rolle, m, ich) {
   return null;
 }
 
+const gesetztEnv = (name) => !!(process.env[name] || "").trim();
+const resendAbsenderGueltig = (roh) => {
+  const wert = String(roh || "").trim();
+  if (!wert || /[\r\n\0]/.test(wert)) return false;
+  const m = /^(.*)<([^<>]*)>\s*$/.exec(wert);
+  const adresse = (m ? m[2] : wert).trim();
+  if (!adresseGueltig(adresse)) return false;
+  const domain = adresse.split("@")[1] || "";
+  if (!domain.includes(".")) return false;
+  return !/(^|\.)example\.invalid$/i.test(domain) && !/(^|\.)resend\.dev$/i.test(domain);
+};
+
 export default async (req) => {
   const url = new URL(req.url);
   const pfad = url.pathname.replace(/^\/(zustellung)\/?/, "");
@@ -98,12 +110,18 @@ export default async (req) => {
        Befund W1-L2 (2026-12-03): ebenso, ob die Mailbestätigung angeboten wird. Ausgeschaltet antwortet ihr Weg
        weiter 404 (Schalterklasse unverändert); die Oberfläche fragt ihn nur bei „ja“ — sonst stünde in jeder
        Sitzung ein Konsolenfehler, den kein Skript unterdrücken kann. */
-    if (pfad === "schluessel" && req.method === "GET")
-      return antwort({ vapid: process.env.VAPID_PUBLIC || null,
+    if (pfad === "schluessel" && req.method === "GET") {
+      const smtp = smtpStatus();
+      const vapid = gesetztEnv("VAPID_PUBLIC") && gesetztEnv("VAPID_PRIVATE")
+        ? process.env.VAPID_PUBLIC.trim() : null;
+      const mail = smtp === "konfiguriert"
+        || (smtp === "aus" && gesetztEnv("RESEND_API_KEY") && resendAbsenderGueltig(process.env.CENTRIC_ABSENDER));
+      return antwort({ vapid,
         /* PUSH-1: Die Oberfläche bietet „Mitteilungen auf diesem Gerät“ nicht an, solange Anmeldungen gesperrt sind. */
         pushAnmeldung: !pushBetriebBeobachten().anmeldungGesperrt,
-        mail: !!process.env.RESEND_API_KEY || smtpStatus() === "konfiguriert",
+        mail,
         mailbestaetigung: mailbestaetigungModus() !== "aus" && s.demo !== true && s.person !== null && s.person !== undefined });
+    }
 
     /* --------------------------- Zustellen ---------------------------- */
     if (pfad === "senden" && req.method === "POST") {

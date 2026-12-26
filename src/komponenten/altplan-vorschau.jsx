@@ -182,7 +182,7 @@ function Karte({ mandant, api, start }) {
       const antwort = await api.altplanVorschau({ tabelle: gelesen.tabelle, ...(jahr ? { jahr: Number(jahr) } : {}) });
       setStand({ tabelle: gelesen.tabelle, antwort });
     } catch (e) {
-      setFehler(e && [400, 413, 429].includes(e.status) && e.message ? e.message : "Die Vorschau ist gerade nicht möglich.");
+      setFehler(e && [400, 413, 422, 429].includes(e.status) && e.message ? e.message : "Die Vorschau ist gerade nicht möglich.");
     } finally { setLaeuft(false); }
   };
 

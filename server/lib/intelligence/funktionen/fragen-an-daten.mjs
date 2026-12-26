@@ -49,6 +49,7 @@ import { KiFehler } from "../fehler.mjs";
 import { frageBereinigen, frageGesundheit, FRAGE_MAX, FRAGE_MIN } from "../hilfe/suche.mjs";
 
 export const FRAGEN_GRENZEN = Object.freeze({ frage: FRAGE_MAX, zeilen: 100, personen: 400, urlaubTage: 62, dienstTage: 14 });
+const F6_GEMINI_TEXT_MAX = 4000;
 export const F6_ROLLEN = Object.freeze(["leitung", "planer", "subplaner", "mitarbeiter"]);
 export const F6_TEXT_NICHT_VERFUEGBAR = "nicht verfügbar";
 export const F6_TEXT_ABGELEHNT = "Diese Frage wird nicht beantwortet.";
@@ -307,6 +308,7 @@ function modellAusfuehrer(o) {
  *   dispatcher?: { status: () => { bereit: boolean }, ausfuehren: (e: any) => Promise<any> } | null,
  *   ausgeschlossenAm?: (sicht: any, tag: string) => Iterable<string|number>,   // Pflicht für „frei_am_tag“ (offene Fälle)
  *   modellZuordnung?: boolean,                        // zweiter Schritt: das Modell darf eine Katalogkennung wählen (nur mit gateway/dispatcher; Vorgabe aus)
+ *   rohMandant?: any,
  *   bremse?: (person: string) => Promise<{ frei: boolean }> | { frei: boolean },
  * }} o
  */
@@ -349,6 +351,7 @@ export async function frageAnDaten(o) {
   const bestand = await o.ladeBestand(sitzung.bestand);
   const idx = betriebIndexAusSitzung(sitzung, bestand);
   if (idx === null) throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
+  const roh = bestand && Array.isArray(bestand.mandanten) && istObj(bestand.mandanten[idx]) ? bestand.mandanten[idx] : null;
   const sb = bestandFuerRolle(bestand, { ...sitzung, betrieb: idx });
   const m = sb && Array.isArray(sb.mandanten) ? sb.mandanten[0] : null;
   if (!istObj(m)) throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
@@ -362,10 +365,13 @@ export async function frageAnDaten(o) {
   /* Zuordnung durch das Modell: nur wenn die Frage lokal keinen Klarnamen, keine Kontaktdaten und keinen Gesundheitsbegriff trägt (Klarnamen
      verbleiben lokal); die Antwort muss genau eine Kennung aus dem Katalog der Rolle sein, sonst gilt „keine passende Abfrage“. */
   let zuordnung = "regel";
+  const rohBasis = istObj(o.rohMandant) && ((o.rohMandant.id === undefined && sicht.id === undefined) || gleich(o.rohMandant.id, sicht.id))
+    ? o.rohMandant
+    : (istObj(roh) ? roh : sicht);
+  const sperrliste = sperrlisteBilden(rohBasis, { raum: sitzung.bestand });
   if (!abfrage) {
     let gewaehlt = null;
     try {
-      const sperrliste = sperrlisteBilden({ personen: sicht.personen }, { raum: "" });
       if (textPruefen(ohnePlanungsdatum(bereinigt), sperrliste).ok) {
         const eingabe = ausfuehrer.istDispatcher
           ? { zeitraum: { von: o.heute, bis: o.heute }, fremdtext: [`Frage: ${bereinigt}`, `Abfragen: ${verfuegbar.map((a) => a.id).join(", ")}`] }
@@ -373,7 +379,7 @@ export async function frageAnDaten(o) {
         const g = await ausfuehrer.ausfuehren(sitzung, { funktion: "F6", eingabe });
         const wahl = g && g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
         const k = g && g.kennzeichnung;
-        if (wahl && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht !== true && verfuegbar.some((a) => a.id === wahl)) gewaehlt = ABFRAGEN.find((a) => a.id === wahl);
+        if (wahl && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false && verfuegbar.some((a) => a.id === wahl)) gewaehlt = ABFRAGEN.find((a) => a.id === wahl);
       }
     } catch { /* der Text der Ausnahme verlässt das Modul nie */ }
     if (!gewaehlt) return { ...kopf, status: "keine_passende_abfrage", text: F6_TEXT_KEIN_TREFFER, verfuegbareAbfragen: verfuegbar };
@@ -393,7 +399,7 @@ export async function frageAnDaten(o) {
   /* C-2: wie bei der Zuordnung bleiben Klarnamen, Kontakt-, Gesundheits- und Zugangsmuster lokal; bei Befund wird das Modell nicht gefragt. */
   if (darfModell && ausfuehrer) {
     try {
-      if (!textPruefen(ohnePlanungsdatum(bereinigt), sperrlisteBilden({ personen: sicht.personen }, { raum: "" })).ok) throw new Error("lokal");
+      if (!textPruefen(ohnePlanungsdatum(bereinigt), sperrliste).ok) throw new Error("lokal");
       const zeitraum = ctx.monat ? { von: `${ctx.monat}-01`, bis: ende(ctx.monat) } : { von: ctx.tag, bis: ctx.tag };
       const eingabe = ausfuehrer.istDispatcher
         ? { zeitraum, fremdtext: [`Frage: ${bereinigt}`] }
@@ -401,7 +407,8 @@ export async function frageAnDaten(o) {
       const g = await ausfuehrer.ausfuehren(sitzung, { funktion: "F6", eingabe });
       const text = g && g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
       const k = g && g.kennzeichnung;
-      if (text && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht !== true)
+      if (text && [...text].length <= F6_GEMINI_TEXT_MAX && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false
+        && textPruefen(ohnePlanungsdatum(text), sperrliste).ok)
         modell = { status: "fertig", text, kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
     } catch { /* der Text der Ausnahme verlässt das Modul nie: er könnte die Frage tragen */ }
   }

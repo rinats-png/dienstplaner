@@ -22,8 +22,8 @@ readonly HILFEN_VERZ="$SICHERUNG_VERZ/hilfen"
 readonly CODE_GESPERRT=75
 readonly CODE_KONFIG=78
 
-# Restic soll das Passwort nur aus der Datei lesen — nichts Geerbtes.
-unset RESTIC_PASSWORD RESTIC_PASSWORD_COMMAND
+# Restic soll das Passwort und Repository nur aus der Datei lesen — nichts Geerbtes.
+unset RESTIC_PASSWORD RESTIC_PASSWORD_COMMAND RESTIC_PASSWORD_FILE RESTIC_REPOSITORY
 
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 
@@ -426,7 +426,7 @@ fremd_wert() {
 # Vergleich bleibt in der Shell; nichts wird ausgegeben.
 gleiches_geheimnis() {
   [[ -f "$1" && -r "$1" && -f "$2" && -r "$2" ]] || return 1
-  [[ "$(<"$1")" == "$(<"$2")" ]]
+  [[ "$(tr -d '\r' <"$1")" == "$(tr -d '\r' <"$2")" ]]
 }
 
 # PFLICHT eigenes Repository und eigenes Passwort: Repository, Passwortdatei und

@@ -445,6 +445,17 @@ export function tarifFehlerAntwort(ergebnis) {
   };
 }
 
+const BEKANNTE_SHADOW_CODES = new Set(Object.values(TARIF_FEHLERCODES));
+const BEKANNTE_SHADOW_TARIFE = new Set(TARIF_RANG_VOLL);
+const SHADOW_PFAD_FORM = /^\/?[a-z][a-z0-9_-]*(?:\/[a-z][a-z0-9_-]*){0,4}$/;
+const SHADOW_ROLLE_FORM = /^[a-z][a-z0-9_-]{0,23}$/;
+const istBekannteShadowFunktion = (nr) => typeof nr === "string"
+  && (Object.hasOwn(TARIF_FUNKTIONS_SCHLUESSEL, nr)
+    || SCHLUESSEL_INDEX.has(nr)
+    || Object.hasOwn(FUNKTIONEN_2027_MINDESTTARIF, nr)
+    || GESETZLICHE_PFLICHTFUNKTIONEN.has(nr)
+    || istGesperrtePriorityFunktion(nr));
+
 /**
  * Erzeugt ein rein PII-freies, mandantenfreies Shadow-Telemetrie-Ereignis für den
  * Modus `"protokoll"` (0 Sperren). Liefert `null`, wenn kein Shadow-Treffer vorliegt.
@@ -453,16 +464,24 @@ export function tarifFehlerAntwort(ergebnis) {
  */
 export function tarifShadowEreignis(ergebnis, { pfad = null, rolle = null } = {}) {
   if (!ergebnis || !ergebnis.waereBlockiert || ergebnis.blockiert) return null;
+  const effCode = typeof ergebnis.code === "string" && BEKANNTE_SHADOW_CODES.has(ergebnis.code)
+    ? ergebnis.code
+    : (ergebnis.code ? "SONSTIGER_CODE" : TARIF_FEHLERCODES.NICHT_ENTHALTEN);
+  const effPfad = typeof pfad === "string" && pfad.length <= 60 && SHADOW_PFAD_FORM.test(pfad) ? pfad : null;
+  const effRolle = typeof rolle === "string" && SHADOW_ROLLE_FORM.test(rolle) ? rolle : null;
+  const effDurchsetzung = typeof ergebnis.durchsetzung === "string" && TARIF_DURCHSETZUNG_MODI.includes(ergebnis.durchsetzung)
+    ? ergebnis.durchsetzung
+    : "protokoll";
   return Object.freeze({
     ereignis: "tarif-shadow-waere-blockiert",
-    funktionsNr: typeof ergebnis.funktionsNr === "string" ? ergebnis.funktionsNr : null,
-    code: typeof ergebnis.code === "string" ? ergebnis.code : TARIF_FEHLERCODES.NICHT_ENTHALTEN,
-    stufe: typeof ergebnis.stufe === "number" ? ergebnis.stufe : null,
-    versionId: typeof ergebnis.versionId === "string" ? ergebnis.versionId : null,
-    tarif: typeof ergebnis.tarif === "string" ? ergebnis.tarif : null,
-    durchsetzung: typeof ergebnis.durchsetzung === "string" ? ergebnis.durchsetzung : "protokoll",
-    pfad: typeof pfad === "string" && pfad ? pfad.slice(0, 80) : null,
-    rolle: typeof rolle === "string" && rolle ? rolle.slice(0, 40) : null,
+    funktionsNr: istBekannteShadowFunktion(ergebnis.funktionsNr) ? ergebnis.funktionsNr : null,
+    code: effCode,
+    stufe: typeof ergebnis.stufe === "number" && Number.isFinite(ergebnis.stufe) ? ergebnis.stufe : null,
+    versionId: typeof ergebnis.versionId === "string" && /^[0-9A-Za-z._-]{1,64}$/.test(ergebnis.versionId) ? ergebnis.versionId : null,
+    tarif: typeof ergebnis.tarif === "string" && BEKANNTE_SHADOW_TARIFE.has(ergebnis.tarif) ? ergebnis.tarif : null,
+    durchsetzung: effDurchsetzung,
+    pfad: effPfad,
+    rolle: effRolle,
   });
 }
 

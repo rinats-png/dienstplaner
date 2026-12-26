@@ -30,7 +30,7 @@ describe("P2027-W1: App-Start, Splash & Code-Splitting", () => {
     expect(src).not.toMatch(/^import App from "\.\/App\.jsx";/m);
     expect(src).toContain('const appLaden = () => import("./App.jsx");');
     expect(src).toContain("const App = React.lazy(appLaden);");
-    expect(src).toContain("if (SP.angemeldet()) appLaden();");
+    expect(src).toContain("if (SP.angemeldet()) appLaden().catch(() => {});");
     expect(src).toContain("<React.Suspense fallback={null}><App /></React.Suspense>");
   });
 

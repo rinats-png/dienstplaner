@@ -146,6 +146,8 @@ describe("S10 Quelltext des Ordners", () => {
       "../funktionen/leitstand-fakten.mjs",
       "../funktionen/schichtmodell-fakten.mjs",
       "../funktionen/personalansatz-fakten.mjs",
+      "../funktionen/planvorschlag-fakten.mjs",
+      "../funktionen/gutachten.mjs",
       "../funktionen/rechenkern-gegenrechnung.mjs",
       "../gateway/audit.mjs",
       "../gateway/codes.mjs",

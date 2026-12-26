@@ -14,6 +14,14 @@
 import React, { useState, useEffect, useRef } from "react";
 import * as SP from "../speicher.js";
 import { Icon } from "../gestalt/icons.jsx";
+import { istChunkLadefehler, vitePreloadFehlerUeberwachen } from "../lib/chunk-erholung.js";
+
+if (typeof window !== "undefined") {
+  vitePreloadFehlerUeberwachen({
+    hatAusstehend: () => !!(typeof SP.ausstehend === "function" && SP.ausstehend()),
+    swWartend: () => (typeof SP.swUpdateWartend === "function" ? SP.swUpdateWartend() : null),
+  });
+}
 
 const KNOPF_SEKUNDAER = {
   display: "inline-flex",
@@ -156,7 +164,7 @@ export function SwUpdateBanner({ onNeuLaden } = {}) {
         <button
           type="button"
           disabled={laeuft}
-          aria-label="Aktualisierungshinweis schließen"
+          aria-label="Später – Aktualisierungshinweis schließen"
           onClick={() => setZustand((alt) => ({ ...alt, offen: false }))}
           style={KNOPF_SEKUNDAER}
         >
@@ -241,6 +249,100 @@ export class AnwendungsFehlerSchutz extends React.Component {
           </div>
         </div>
       </main>
+    );
+  }
+}
+
+/* PROD-20: Ansicht-ErrorBoundary für nachgeladene Teilansichten und Dialoge.
+   Isoliert Chunk-404- oder Laufzeitfehler in der aktiven Ansicht, damit
+   Navigation und übrige Bereiche nutzbar bleiben. Gibt nie Stack-Traces,
+   rohe Fehlermeldungen oder Sitzungskennungen aus. */
+export class AnsichtFehlerSchutz extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = {
+      fehler: null,
+      istChunk: false,
+      letzterSchluessel: props.resetKey,
+    };
+  }
+
+  static getDerivedStateFromError(fehler) {
+    return {
+      fehler: fehler || true,
+      istChunk: istChunkLadefehler(fehler),
+    };
+  }
+
+  static getDerivedStateFromProps(props, state) {
+    if (props.resetKey !== state.letzterSchluessel) {
+      return {
+        fehler: null,
+        istChunk: false,
+        letzterSchluessel: props.resetKey,
+      };
+    }
+    return null;
+  }
+
+  render() {
+    if (!this.state.fehler) return this.props.children;
+    const kompakt = !!this.props.kompakt;
+    const istChunk = !!this.state.istChunk;
+    const neuladen = this.props.onNeuLaden || (() => {
+      const wartend = typeof SP.swUpdateWartend === "function" ? SP.swUpdateWartend() : null;
+      if (wartend && typeof wartend.postMessage === "function") {
+        try { wartend.postMessage({ art: "aktivieren" }); } catch { /* weiter mit reload */ }
+      }
+      if (typeof window !== "undefined" && window.location) window.location.reload();
+    });
+    const erneut = () => {
+      if (typeof this.props.onErneut === "function") this.props.onErneut();
+      this.setState({ fehler: null, istChunk: false });
+    };
+    return (
+      <section
+        role="alert"
+        data-ansicht-fehler=""
+        data-fehler-art={istChunk ? "chunk" : "ansicht"}
+        className="v4-karte"
+        style={{
+          padding: kompakt ? 16 : 24,
+          marginBottom: kompakt ? 0 : 16,
+          borderRadius: "var(--v4-r-gross)",
+          border: "1px solid var(--v4-line)",
+          background: "var(--v4-flaeche)",
+          color: "var(--v4-text)",
+          boxShadow: "var(--v4-schatten)",
+          fontFamily: "var(--v4-schrift)",
+          boxSizing: "border-box",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--v4-warn)", marginBottom: 8 }}>
+          <Icon n={istChunk ? "offline" : "warnung"} size={kompakt ? 18 : 20} />
+          <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: ".06em", textTransform: "uppercase" }}>
+            {istChunk ? "Aktualisierung erforderlich" : "Ansicht gestört"}
+          </span>
+        </div>
+        <h2 style={{ fontSize: kompakt ? 15.5 : 18, fontWeight: 650, lineHeight: 1.35, margin: "0 0 8px" }}>
+          {istChunk
+            ? "Diese Ansicht konnte nicht geladen werden"
+            : "Diese Ansicht konnte gerade nicht angezeigt werden"}
+        </h2>
+        <p style={{ fontSize: 14, color: "var(--v4-dim)", lineHeight: 1.55, margin: "0 0 16px" }}>
+          {istChunk
+            ? "Wahrscheinlich wurde gerade eine neue Version von CENTRIC bereitgestellt oder die Verbindung war kurz unterbrochen. Bitte lade die Seite neu."
+            : "Die übrigen Bereiche bleiben nutzbar. Du kannst es erneut versuchen oder die Seite neu laden."}
+        </p>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <button type="button" className="c15-knopf" onClick={neuladen} style={KNOPF_PRIMAER}>
+            Seite neu laden
+          </button>
+          <button type="button" onClick={erneut} style={KNOPF_SEKUNDAER}>
+            Erneut versuchen
+          </button>
+        </div>
+      </section>
     );
   }
 }

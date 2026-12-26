@@ -842,7 +842,7 @@ export function bereitschaftRuheBefunde(m, { module, personId, von, bis, dienstS
         if (!z || !ZEIT.test(z)) continue;
         const s = d * TAG_MIN + minuten(z);
         const luecke = (s - ende) + uhrversatz(basis + ende, basis + s);
-        if (s > beginn && luecke < ruhe * 60) {
+        if (s >= beginn && luecke < ruhe * 60) {
           gemeldet.add(dt);
           aus.push({ tag: dt, text: luecke < 0 ? `Der Dienst beginnt um ${z} während einer Inanspruchnahme der Bereitschaft (Beginn ${e.beginn}, Tag ${tag}).`
             : `Nur ${Math.round(luecke / 6) / 10} Stunden zwischen dem Ende einer Inanspruchnahme (Bereitschaft vom ${tag}) und dem Dienst um ${z} — betriebliche Vorgabe: ${String(ruhe).replace(".", ",")} Stunden.` });

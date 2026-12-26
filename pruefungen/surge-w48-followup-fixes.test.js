@@ -15,7 +15,7 @@ describe("W83: Preisverwaltung nutzt die aktuelle Preisversion als Vorgabe", () 
     expect(q).not.toMatch(/\? daten\.basisVersion\s*\n\s*: PREISVERSION_2027/);
     expect(q).not.toMatch(/daten\.versionId\.trim\(\) : PREISVERSION_2027/);
     expect(q).toMatch(/daten\.basisVersion\s*\n\s*: AKTUELLE_PREISVERSION/);
-    expect(q).toMatch(/daten\.versionId\.trim\(\) : AKTUELLE_PREISVERSION/);
+    expect(q).toMatch(/hatVersionId \? sauberTeil\(daten\.versionId, ""\) : AKTUELLE_PREISVERSION/);
   });
 });
 
@@ -31,7 +31,7 @@ describe("W93: Hilfe-Gateway Betriebsschlüssel kanonisch", () => {
   const q = lesen("server/lib/intelligence/hilfe/gateway.mjs");
   it("betriebKey und sitzungLokal nutzen den aufgelösten Index", () => {
     expect(q).toContain("const betriebKey = `${sitzung.bestand}|${idx}`;");
-    expect(q).toContain("const sitzungLokal = { ...sitzung, betrieb: idx };");
+    expect(q).toMatch(/const sitzungLokal = \{\s*\.\.\.sitzung,\s*betrieb: idx,/);
     expect(q.indexOf("const sitzungLokal")).toBeLessThan(q.indexOf("eintrag.kontext.set(betriebKey"));
   });
 });

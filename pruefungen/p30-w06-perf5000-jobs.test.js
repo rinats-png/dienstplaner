@@ -294,7 +294,7 @@ describe("ID 83 — Hintergrunddienste (Idempotenz, Fehlerisolation, Timeout/unr
     const store = memoryStore();
     await store.setJSON("ausfallwarte:r1:m1:k1", { raum: "r1", mandantId: "m1", ketteId: "k1", faelligAt: new Date(T0 - 1000).toISOString(), erwarteteVersion: 1 });
     const ausAbb = await ausfallNachfassen(store, { jetzt: new Date(T0), abbruch: () => true });
-    expect(ausAbb).toEqual({ bearbeitet: 0, uebersprungen: 0 });
+    expect(ausAbb).toEqual({ bearbeitet: 0, uebersprungen: 0, ausgesetzt: 0 });
 
     const claimFehlerStore = {
       ...memoryStore(),
@@ -304,7 +304,7 @@ describe("ID 83 — Hintergrunddienste (Idempotenz, Fehlerisolation, Timeout/unr
       },
     };
     const ausErr = await ausfallNachfassen(claimFehlerStore, { jetzt: new Date(T0), bis: T0 + 10_000 });
-    expect(ausErr).toEqual({ bearbeitet: 0, uebersprungen: 0 });
+    expect(ausErr).toEqual({ bearbeitet: 0, uebersprungen: 0, ausgesetzt: 0 });
 
     const stAbb = await stapelLauf(store, { jetzt: () => T0, abbruch: () => true });
     expect(stAbb).toEqual({ stapel: 0, bearbeitet: 0, fehler: 0 });

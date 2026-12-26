@@ -7,6 +7,7 @@
 import { personalansatz, szenarioVergleich, PERSONALANSATZ_KENNZAHLEN, SZENARIO_KENNZAHLEN, TAGE_GRENZEN } from "../../personalansatz.mjs";
 import { mitTagesdatum } from "../../engine/zeit.mjs";
 import { between } from "../../regelwerk.mjs";
+import { sperrlisteBilden, textPruefen } from "../leckpruefung.mjs";
 
 const fakt = (ref, wert) => ({ feld: "kennzahl.wert", ref, wert });
 
@@ -240,6 +241,7 @@ export const personalansatzGegenrechnung = (eingabe) => {
  *   sitzung?: any,
  *   funktion: "F10" | "F14",
  *   sicht: any,
+ *   rohMandant?: any,
  *   zeitraum: { von: string, bis: string },
  *   heute: string,
  *   parameter?: any,
@@ -290,6 +292,14 @@ export async function personalansatzMitDispatcher(o) {
       return { ...basis, zusammenfassung: null };
     }
     if (personalansatzGegenrechnung({ ausgabe: { text }, paket: { funktion: o.funktion, zeitraum: o.zeitraum, fakten } }).ok !== true) {
+      return { ...basis, zusammenfassung: null };
+    }
+    const rohBasis = istObj(o.rohMandant) && ((o.rohMandant.id === undefined && o.sicht && o.sicht.id === undefined)
+      || (o.sicht && String(o.rohMandant.id) === String(o.sicht.id)))
+      ? o.rohMandant
+      : o.sicht;
+    const sperrliste = sperrlisteBilden(rohBasis, o.sitzung && typeof o.sitzung.bestand === "string" ? { raum: o.sitzung.bestand } : {});
+    if (!textPruefen(text, sperrliste).ok) {
       return { ...basis, zusammenfassung: null };
     }
     return {

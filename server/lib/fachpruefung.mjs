@@ -134,12 +134,20 @@ export function nachweisStand(m, p, qualId, heute) {
   /* Nur-Status-Nachweise (etwa der Masernschutz nach § 20 IfSG): Erfasst
      wird allein, ob er vorliegt — kein Datum, keine Datei, kein Grund. */
   if (q.nurStatus) {
-    if (n && n.vorhanden) return { stand: "gueltig", ablauf: null, qual: q, unbefristet: true, nurStatus: true };
-    return { stand: "fehlt", ablauf: null, qual: q, nurStatus: true };
+    if (!n || !n.vorhanden) return { stand: "fehlt", ablauf: null, qual: q, nurStatus: true };
+    if (n.ablauf !== undefined && n.ablauf !== null && n.ablauf !== "") {
+      if (!stichtagGueltig(n.ablauf) || !stichtagGueltig(heute)) return { stand: "fehlt", ablauf: null, qual: q, nurStatus: true };
+      const tage = between(heute, n.ablauf);
+      if (!Number.isFinite(tage)) return { stand: "fehlt", ablauf: null, qual: q, nurStatus: true };
+      return { stand: tage < 0 ? "abgelaufen" : tage <= NACHWEIS_VORLAUF ? "laeuft_ab" : "gueltig",
+        ablauf: n.ablauf, tage, qual: q, nurStatus: true };
+    }
+    return { stand: "gueltig", ablauf: null, qual: q, unbefristet: true, nurStatus: true };
   }
   if (!q.gueltigMonate) return { stand: "gueltig", ablauf: null, qual: q, unbefristet: true };
-  if (!n || !n.ablauf) return { stand: "fehlt", ablauf: null, qual: q };
+  if (!n || !stichtagGueltig(n.ablauf) || !stichtagGueltig(heute)) return { stand: "fehlt", ablauf: null, qual: q };
   const tage = between(heute, n.ablauf);
+  if (!Number.isFinite(tage)) return { stand: "fehlt", ablauf: null, qual: q };
   return { stand: tage < 0 ? "abgelaufen" : tage <= NACHWEIS_VORLAUF ? "laeuft_ab" : "gueltig",
     ablauf: n.ablauf, tage, qual: q, datei: n.datei };
 }

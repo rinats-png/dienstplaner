@@ -361,10 +361,10 @@ function hatIban(s) {
   }
   return false;
 }
-const STRASSE_HAUSNR = /\b(?:[\p{L}][\p{L}-]{1,40}(?:straße|strasse|str\.|gasse|allee|chaussee)|[A-ZÄÖÜŚĆŹŻŁ][\p{L}-]{2,30}[ \t]+(?:Straße|Strasse|Str\.|Allee|Gasse|Chaussee))[ \t]+\d{1,4}[a-zA-Z]?(?![\p{L}\d])/u;
-const PLZ_ORT_VORAB = /\b\d{5}[ \t]+[A-ZÄÖÜŚĆŹŻŁ][\p{L}-]{1,40}\b/u;
-const ADRESSE_MIT_PLZ = /\b([A-ZÄÖÜŚĆŹŻŁ][\p{L}.-]{1,40}(?:[ \t]+[\p{L}.-]{1,30}){0,3})[ \t]+\d{1,4}[a-zA-Z]?(?:[ \t]*[-/][ \t]*\d{1,4}[a-zA-Z]?)?(?:[ \t]*[,;/][ \t]*|[ \t]+)\d{5}[ \t]+([A-ZÄÖÜŚĆŹŻŁ][\p{L}-]{1,40})\b/gu;
-const PLZ_VOR_ADRESSE = /\b\d{5}[ \t]+([A-ZÄÖÜŚĆŹŻŁ][\p{L}-]{1,40})[ \t]*[,;/][ \t]*([A-ZÄÖÜŚĆŹŻŁ][\p{L}.-]{1,40}(?:[ \t]+[\p{L}.-]{1,30}){0,3})[ \t]+\d{1,4}[a-zA-Z]?(?![\p{L}\d])/gu;
+const STRASSE_HAUSNR = /(?<![\p{L}\d])(?:[\p{L}][\p{L}-]{1,40}(?:straße|strasse|str\.|gasse|allee|chaussee)|[A-ZÄÖÜĄĆĘŁŃŚŹŻÇĞİŞ][\p{L}-]{2,30}[ \t]+(?:Straße|Strasse|Str\.|Allee|Gasse|Chaussee))[ \t]+\d{1,4}[a-zA-Z]?(?![\p{L}\d])/u;
+const PLZ_ORT_VORAB = /(?<![\p{L}\d])\d{5}[ \t]+[A-ZÄÖÜĄĆĘŁŃŚŹŻÇĞİŞ][\p{L}-]{1,40}(?![\p{L}\d])/u;
+const ADRESSE_MIT_PLZ = /(?<![\p{L}\d])([A-ZÄÖÜĄĆĘŁŃŚŹŻÇĞİŞ][\p{L}.-]{1,40}(?:[ \t]+[\p{L}.-]{1,30}){0,3})[ \t]+\d{1,4}[a-zA-Z]?(?:[ \t]*[-/][ \t]*\d{1,4}[a-zA-Z]?)?(?:[ \t]*[,;/][ \t]*|[ \t]+)\d{5}[ \t]+([A-ZÄÖÜĄĆĘŁŃŚŹŻÇĞİŞ][\p{L}-]{1,40})(?![\p{L}\d])/gu;
+const PLZ_VOR_ADRESSE = /(?<![\p{L}\d])\d{5}[ \t]+([A-ZÄÖÜĄĆĘŁŃŚŹŻÇĞİŞ][\p{L}-]{1,40})[ \t]*[,;/][ \t]*([A-ZÄÖÜĄĆĘŁŃŚŹŻÇĞİŞ][\p{L}.-]{1,40}(?:[ \t]+[\p{L}.-]{1,30}){0,3})[ \t]+\d{1,4}[a-zA-Z]?(?![\p{L}\d])/gu;
 const KEIN_ORT = new Set(["stunden", "minuten", "sekunden", "tage", "tagen", "wochen", "monate", "monaten", "jahre",
   "jahren", "euro", "cent", "prozent", "punkte", "punkten", "dienste", "diensten", "schichten", "personen",
   "mitarbeiter", "stellen", "einheiten", "zeichen", "bytes", "tokens", "credits", "schritte", "zeilen"]);
@@ -530,4 +530,39 @@ export function leckPruefen(wert, sperrliste) {
 /** Prüft einen einzelnen Text (Fremdtext vor der Kapselung). */
 export function textPruefen(text, sperrliste) {
   return leckPruefen({ text: String(text) }, sperrliste);
+}
+
+const ALIAS_PLATZHALTER_MUSTER = /\{\{(person|einheit|objekt|dienst):([A-Za-z0-9_.:-]+)\}\}/g;
+const PLATZHALTER_SAMMLUNGEN = Object.freeze({
+  person: "personen",
+  einheit: "einheiten",
+  objekt: "objekte",
+  dienst: "dienstarten",
+});
+
+/**
+ * Entfernt aus einem Modelltext ausschließlich Alias-Platzhalter `{{typ:id}}`,
+ * deren `id` tatsächlich in der passenden Sammlung des Betriebs existiert
+ * (`personen`, `einheiten`, `objekte`, `dienstarten`). Unbekannte oder
+ * gefälschte Platzhalter (z. B. `{{person:Anna_Weberknecht}}`) bleiben stehen,
+ * damit `leckPruefen` sie erkennt.
+ * @param {string} text
+ * @param {any} betrieb
+ */
+export function bekannteAliasPlatzhalterEntfernen(text, betrieb) {
+  if (typeof text !== "string") return "";
+  if (!betrieb || typeof betrieb !== "object") return text;
+  /** @type {Record<string, Set<string>>} */
+  const ids = {};
+  for (const [typ, feld] of Object.entries(PLATZHALTER_SAMMLUNGEN)) {
+    const menge = new Set();
+    for (const eintrag of liste(betrieb[feld])) {
+      if (eintrag && typeof eintrag === "object" && eintrag.id !== undefined && eintrag.id !== null) {
+        const id = String(eintrag.id);
+        if (id) menge.add(id);
+      }
+    }
+    ids[typ] = menge;
+  }
+  return text.replace(ALIAS_PLATZHALTER_MUSTER, (treffer, typ, id) => (ids[typ].has(id) ? " " : treffer));
 }

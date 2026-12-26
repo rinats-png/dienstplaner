@@ -7,7 +7,6 @@ import { H1, Btn, Pill, Sel, Inp, Field } from "../ui/bausteine.jsx";
 import { sitzungsKopf, zugangsdaten } from "../speicher.js";
 import {
   AKTIVE_Z5_BRANCHENPAKETE,
-  ARBZG_HARTE_GRENZEN,
   BRANCHENREGELWERK_VORLAGEN,
   BUNDESLAENDER,
   MAX_IMPORT_BYTES,
@@ -15,16 +14,24 @@ import {
   Z5_BRANCHENPAKET_PROFILE,
   berechneRegelwerkPruefsumme,
   erkenneRegelwerkKonflikte,
+  erklaereRegelwerkKonflikte,
   exportiereBranchenregelwerk,
   importiereBranchenregelwerk,
   istRegelwerkGrundgeruest,
   offenePflegefelderZaehlen,
   pruefePflegePersonalquoteS113c,
+  regelwerkGeltungAmStichtag,
   regelwerkWirkungStatus,
   validiereBranchenregelwerk,
   vorlageFuerBranchenpaket,
   vorlageKlonen,
 } from "../../server/lib/branchenregelwerke.mjs";
+import {
+  EBENEN_LABEL,
+  VORRANG_LABEL,
+  feldFehlerText,
+  mandantBranchenpaket,
+} from "../lib/branchenregelwerk-ui-hilfen.js";
 import "../crystal15/automatisierung-ui.css";
 
 const ENDPOINT = "/api/branchenregelwerke";
@@ -99,7 +106,6 @@ function feldEinheitLabel(einheit) {
   }
 }
 
-const UHRZEIT_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const PERSONENMERKMAL_RE = /krank|gesund|fehlzeit|leistung|zuverl|verhalten|diagnos|schwanger|behinder|disziplin/i;
 
 function httpsUrlGueltig(url) {
@@ -126,77 +132,6 @@ function pebemZahlAusEingabe(roh) {
 
 function kloneRegelwerk(rw) {
   return JSON.parse(JSON.stringify(rw));
-}
-
-function feldGrenzen(gruppe, schluessel, feld) {
-  if (gruppe === "zuschlaege") {
-    const max = feld?.einheit === "eur_je_stunde" ? 1000 : feld?.einheit === "faktor" ? 10 : 500;
-    return { min: 0, max };
-  }
-  if (gruppe === "pausenUndRuhezeit") {
-    if (schluessel === "betrieblicheRuhezeitStunden") return { min: ARBZG_HARTE_GRENZEN.ruhezeitMinStunden, max: 48, arbzg: "Mindestruhezeit nach § 5 Abs. 1 ArbZG" };
-    if (schluessel === "betrieblichePauseAb6hMinuten") return { min: ARBZG_HARTE_GRENZEN.pauseAb6hMinMinuten, max: 240, arbzg: "Mindestpause ab 6 Std. nach § 4 Satz 1 ArbZG" };
-    if (schluessel === "betrieblichePauseAb9hMinuten") return { min: ARBZG_HARTE_GRENZEN.pauseAb9hMinMinuten, max: 240, arbzg: "Mindestpause ab 9 Std. nach § 4 Satz 1 ArbZG" };
-    return { min: 0, max: 240 };
-  }
-  if (gruppe === "schichtKorridore") {
-    if (schluessel === "betrieblichMaxSchichtStunden") return { min: 0.25, max: ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden, arbzg: "Höchstarbeitszeit nach § 3 Satz 2 ArbZG" };
-    if (schluessel === "minSchichtStunden") return { min: 0.25, max: ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden, arbzg: "Höchstarbeitszeit nach § 3 Satz 2 ArbZG" };
-    if (schluessel === "maxNachtschichtenFolge") return { min: 1, max: 31 };
-    if (schluessel === "wochenstunden" || schluessel === "optOutMaxWochenstunden") return { min: 1, max: 60 };
-    return { min: 0, max: 104 };
-  }
-  if (gruppe === "rufbereitschaft") {
-    if (schluessel === "ruhezeitNachEinsatzStunden") return { min: ARBZG_HARTE_GRENZEN.ruhezeitMinStunden, max: 48, arbzg: "Mindestruhezeit nach § 5 Abs. 1 ArbZG" };
-    if (schluessel === "inanspruchnahmeMindestMinuten") return { min: 0, max: 480 };
-    return { min: 0, max: 5 };
-  }
-  if (gruppe === "bereitschaftsdienstStufen") {
-    if (schluessel === "bewertungsFaktor") return { min: 0, max: 1 };
-    return { min: 0, max: 100 };
-  }
-  if (gruppe === "ausgleich") {
-    return { min: 0, max: feld?.einheit === "faktor" ? 10 : 366 };
-  }
-  return { min: 0, max: 10000 };
-}
-
-function feldFehlerText(feld, gruppe, schluessel, rohWert = undefined) {
-  if (!feld || typeof feld !== "object") return "";
-  if (feld.hart === true) return "";
-  const hatRoh = rohWert !== undefined;
-  const text = hatRoh ? String(rohWert).trim() : null;
-  if (feld.wert === null) {
-    if (feld.aktiv === true) return "Ein Zuschlag ohne eingetragenen Wert darf nicht aktiv sein.";
-    if (feld.quelle === QUELLE_BETRIEBLICH && feld.pruefstatus === "geprueft") {
-      return "Ein offenes Feld ohne Wert darf nicht als geprüft gelten.";
-    }
-    return "";
-  }
-  if (feld.einheit === "uhrzeit") {
-    if (typeof feld.wert !== "string" || !UHRZEIT_RE.test(feld.wert)) {
-      return "Bitte eine gültige Uhrzeit im Format HH:MM eingeben (z. B. 22:00).";
-    }
-    return "";
-  }
-  if (feld.einheit === "boolean") {
-    return typeof feld.wert === "boolean" ? "" : "Bitte „Ja“, „Nein“ oder „noch zu pflegen“ wählen.";
-  }
-  if (typeof feld.wert !== "number" || !Number.isFinite(feld.wert)) {
-    return text ? `„${text}“ ist keine gültige Zahl.` : "Bitte eine gültige Zahl eingeben oder leer lassen.";
-  }
-  const { min, max, arbzg } = feldGrenzen(gruppe, schluessel, feld);
-  if (feld.wert < min) {
-    return arbzg
-      ? `Unterschreitet die gesetzliche Untergrenze (${min}) — ${arbzg}.`
-      : `Der Wert muss mindestens ${min} sein.`;
-  }
-  if (feld.wert > max) {
-    return arbzg
-      ? `Überschreitet die gesetzliche Obergrenze (${max}) — ${arbzg}.`
-      : `Der Wert darf höchstens ${max} sein.`;
-  }
-  return "";
 }
 
 function RegelFeldZeile({
@@ -282,37 +217,47 @@ function RegelFeldZeile({
   );
 }
 
+/** Branchenregelwerke-Editor für alle 8 aktiven Z5-Pakete (Crystal 1.5, BR-Ansicht strikt personenfrei). */
 export function BranchenregelwerkeEditor({
   sitz = null,
   apiFetch = null,
-  initialVorlageId = "bdsw-wach-sicherheit",
+  initialVorlageId = undefined,
   initialRegelwerk = null,
   initialRegelwerke = null,
   darfSchreibenOverride = null,
   eingebettet = false,
+  stichtag = null,
 }) {
   const uid = useId();
   const z = zugangsdaten();
   const istDemo = !!(sitz && sitz.demo === true) || !!(z && z.demo === true);
   const rolle = sitz && sitz.person ? sitz.person.rolle : (sitz ? sitz.rolle : null);
+  const istBetriebsrat = rolle === "betriebsrat";
   const rolleDarfLesen = !sitz || ["leitung", "planer", "betriebsrat"].includes(rolle);
   const [darfSchreibenServer, setDarfSchreibenServer] = useState(null);
   const darfSchreiben = darfSchreibenOverride !== null
     ? !!darfSchreibenOverride
     : (darfSchreibenServer !== null ? (darfSchreibenServer && !istDemo) : (rolle === "leitung" && !istDemo));
 
+  const mandantPaket = mandantBranchenpaket(sitz && sitz.mandant ? sitz.mandant : null);
+  const effektiveStartId = initialVorlageId !== undefined
+    ? initialVorlageId
+    : (mandantPaket || "bdsw-wach-sicherheit");
+
   const [vorlagen, setVorlagen] = useState(BRANCHENREGELWERK_VORLAGEN);
   const [gespeicherte, setGespeicherte] = useState(Array.isArray(initialRegelwerke) ? initialRegelwerke : []);
   const startRegelwerk = () => (
     initialRegelwerk
       ? kloneRegelwerk(initialRegelwerk)
-      : (vorlageKlonen(initialVorlageId) || vorlageFuerBranchenpaket(initialVorlageId) || vorlageKlonen("bdsw-wach-sicherheit"))
+      : (vorlageKlonen(effektiveStartId) || vorlageFuerBranchenpaket(effektiveStartId) || vorlageKlonen("bdsw-wach-sicherheit"))
   );
   const [basisRegelwerk, setBasisRegelwerk] = useState(startRegelwerk);
   const [regelwerk, setRegelwerk] = useState(startRegelwerk);
   const [roheingaben, setRoheingaben] = useState({});
   const [paketAuswahl, setPaketAuswahl] = useState(() => (
-    AKTIVE_Z5_BRANCHENPAKETE.includes(initialVorlageId) ? initialVorlageId : AKTIVE_Z5_BRANCHENPAKETE[0]
+    AKTIVE_Z5_BRANCHENPAKETE.includes(effektiveStartId)
+      ? effektiveStartId
+      : (mandantPaket || AKTIVE_Z5_BRANCHENPAKETE[0])
   ));
   const [bestaetigung, setBestaetigung] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
@@ -363,12 +308,20 @@ export function BranchenregelwerkeEditor({
 
   const validierung = useMemo(() => validiereBranchenregelwerk(regelwerk), [regelwerk]);
   const konflikte = useMemo(
-    () => erkenneRegelwerkKonflikte(regelwerk, sitz && sitz.mandant ? sitz.mandant : null),
-    [regelwerk, sitz],
+    () => erkenneRegelwerkKonflikte(regelwerk, sitz && sitz.mandant ? sitz.mandant : null, { stichtag }),
+    [regelwerk, sitz, stichtag],
+  );
+  const konfliktErklaerung = useMemo(
+    () => erklaereRegelwerkKonflikte(regelwerk, sitz && sitz.mandant ? sitz.mandant : null, { stichtag }),
+    [regelwerk, sitz, stichtag],
+  );
+  const geltungStatus = useMemo(
+    () => regelwerkGeltungAmStichtag(regelwerk, stichtag),
+    [regelwerk, stichtag],
   );
   const offene = useMemo(() => offenePflegefelderZaehlen(regelwerk), [regelwerk]);
   const istGrundgeruest = useMemo(() => istRegelwerkGrundgeruest(regelwerk), [regelwerk]);
-  const wirkung = useMemo(() => regelwerkWirkungStatus(regelwerk), [regelwerk]);
+  const wirkung = useMemo(() => regelwerkWirkungStatus(regelwerk, { stichtag }), [regelwerk, stichtag]);
   const istGeaendert = useMemo(() => {
     if (Object.keys(roheingaben).length > 0) return true;
     try {
@@ -756,6 +709,8 @@ export function BranchenregelwerkeEditor({
             <Pill size="sm" tone={regelwerk.pruefstatus === "geprueft" && !istGrundgeruest ? "ok" : "warn"}>
               {regelwerk.pruefstatus === "geprueft" && !istGrundgeruest ? "geprüft" : "vorläufig"}
             </Pill>
+            {geltungStatus.status === "abgelaufen" && <Pill size="sm" tone="danger">abgelaufen</Pill>}
+            {geltungStatus.status === "noch_nicht_gueltig" && <Pill size="sm" tone="warn">noch nicht gültig</Pill>}
             {istGeaendert && <Pill size="sm" tone="accent">ungespeicherte Änderungen</Pill>}
           </div>
         </div>
@@ -855,7 +810,9 @@ export function BranchenregelwerkeEditor({
 
         {!darfSchreiben && (
           <p className="p0-zeile-rechtehinweis">
-            Nur-Lesen-Ansicht: Speichern, Importieren und Freigeben sind ausschließlich der Leitung vorbehalten.
+            {istBetriebsrat
+              ? "Nur-Lesen-Ansicht (Betriebsrat, ohne personenbezogene Daten): Regelwerke, gesetzliche Grenzen und Konflikterklärungen sind personenfrei einsehbar; Speichern, Importieren und Freigeben sind der Leitung vorbehalten."
+              : "Nur-Lesen-Ansicht: Speichern, Importieren und Freigeben sind ausschließlich der Leitung vorbehalten."}
           </p>
         )}
 
@@ -880,13 +837,30 @@ export function BranchenregelwerkeEditor({
           </div>
         )}
 
-        {konflikte.length > 0 && (
+        {konfliktErklaerung.konflikte.length > 0 && (
           <div role="status" aria-live="polite" className="p0-einlass">
-            <p className="p0-feldtag">Hinweise und Konflikte ({konflikte.length})</p>
+            <p className="p0-feldtag">Hinweise und Konflikte ({konfliktErklaerung.konflikte.length})</p>
+            <p className="p0-hinweis">{konfliktErklaerung.zusammenfassung}</p>
             <ul className="p0-liste">
-              {konflikte.map((k, i) => (
+              {konfliktErklaerung.konflikte.map((k, i) => (
                 <li key={i} className="p0-zeile" data-prio={k.schwere === "fehler" ? "kritisch" : "hoch"}>
-                  {k.text}
+                  <div className="p0-reife-text">
+                    <div className="p0-auto-pills">
+                      {(k.ebenen || []).map((eb) => (
+                        <Pill key={eb} size="sm" tone={eb === "gesetzlich" ? "accent" : "warn"}>
+                          {EBENEN_LABEL[eb] || eb}
+                        </Pill>
+                      ))}
+                      {k.vorrang && (
+                        <Pill size="sm" tone={k.vorrang === "gesetzlich" ? "danger" : "warn"}>
+                          {VORRANG_LABEL[k.vorrang] || k.vorrang}
+                        </Pill>
+                      )}
+                    </div>
+                    <div>{k.text}</div>
+                    {k.erklaerung && <small>{k.erklaerung}</small>}
+                    {k.rechtsgrundlage && <small>Grundlage: {k.rechtsgrundlage}</small>}
+                  </div>
                 </li>
               ))}
             </ul>
@@ -908,7 +882,7 @@ export function BranchenregelwerkeEditor({
         )}
 
         <div className="p0-aktionen">
-          <Btn kind="plain" disabled={laeuft} onClick={() => serverAktion("pruefen", { regelwerk })}>
+          <Btn kind="plain" disabled={laeuft || !darfSchreiben} onClick={() => serverAktion("pruefen", { regelwerk, ...(stichtag ? { stichtag } : {}) })}>
             Gegen Server prüfen
           </Btn>
           <Btn kind="primary" disabled={laeuft || !darfSchreiben || !validierung.ok} onClick={() => serverAktion("speichern", { regelwerk })}>
@@ -948,6 +922,32 @@ export function BranchenregelwerkeEditor({
               value={regelwerk.name || ""}
               disabled={!darfSchreiben || laeuft}
               onChange={(e) => setRegelwerk((prev) => ({ ...prev, name: e.target.value, pruefstatus: "vorlaeufig", grundgeruest: true }))}
+            />
+          </Field>
+          <Field label="Fassung" hint="Optionale Stichtagsfassung (z. B. 2026-entwurf oder 2027-entwurf).">
+            <Inp
+              placeholder="noch zu pflegen"
+              value={regelwerk.version || ""}
+              disabled={!darfSchreiben || laeuft}
+              onChange={(e) => setRegelwerk((prev) => ({ ...prev, version: e.target.value.trim() === "" ? null : e.target.value, pruefstatus: "vorlaeufig", grundgeruest: true }))}
+            />
+          </Field>
+          <Field label="Gültig ab" hint="Optionaler Beginn des Geltungszeitraums (JJJJ-MM-TT).">
+            <Inp
+              type="date"
+              aria-label="Gültig ab"
+              value={regelwerk.gueltigAb || ""}
+              disabled={!darfSchreiben || laeuft}
+              onChange={(e) => setRegelwerk((prev) => ({ ...prev, gueltigAb: e.target.value === "" ? null : e.target.value, pruefstatus: "vorlaeufig", grundgeruest: true }))}
+            />
+          </Field>
+          <Field label="Gültig bis" hint="Optionales Ende des Geltungszeitraums (JJJJ-MM-TT; ArbZG gilt stets fort).">
+            <Inp
+              type="date"
+              aria-label="Gültig bis"
+              value={regelwerk.gueltigBis || ""}
+              disabled={!darfSchreiben || laeuft}
+              onChange={(e) => setRegelwerk((prev) => ({ ...prev, gueltigBis: e.target.value === "" ? null : e.target.value, pruefstatus: "vorlaeufig", grundgeruest: true }))}
             />
           </Field>
           {istBdsw ? (

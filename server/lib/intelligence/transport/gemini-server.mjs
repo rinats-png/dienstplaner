@@ -178,6 +178,7 @@ export function erzeugeProduktivesGeminiGateway(optionen = {}) {
     gesamtHartTagesCredits: optionen.gesamtHartTagesCredits,
     gesamtHartTagesKostenMikroEuro: optionen.gesamtHartTagesKostenMikroEuro,
     gesamtHartMonatsKostenMikroEuro: optionen.gesamtHartMonatsKostenMikroEuro,
+    fensterBudgetMikroEuro: optionen.fensterBudgetMikroEuro,
     personJeStunde: optionen.personJeStunde,
     personJeTag: optionen.personJeTag,
     parallelJeBetrieb: optionen.parallelJeBetrieb,
@@ -213,6 +214,7 @@ export function erzeugeProduktivesGeminiGateway(optionen = {}) {
     gateway: laufzeit.gateway,
     hilfeGateway: laufzeit.hilfeGateway,
     limits: laufzeit.limits,
+    kostenfenster: laufzeit.kostenfenster,
     registry: laufzeit.registry,
     kostenrechner: laufzeit.kostenrechner,
   });

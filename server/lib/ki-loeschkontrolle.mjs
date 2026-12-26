@@ -450,7 +450,7 @@ export function pruefeProtokollKette(eintraege) {
 function csvZelle(wert) {
   if (typeof wert === "number") return Number.isFinite(wert) ? String(wert) : "";
   const roh = wert === null || wert === undefined ? "" : String(wert);
-  const sicher = /^(?:[\s\u0000]*[=+\-@]|[ \u00A0\u0000]*[\t\r])/.test(roh) ? `'${roh}` : roh; // eslint-disable-line no-control-regex
+  const sicher = /^(?:[\s\p{Cc}\p{Cf}"]*[=+\-@]|[ \u00A0\p{Cf}\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u0085]*[\t\r])/u.test(roh) ? `'${roh}` : roh; // eslint-disable-line no-control-regex
   if (/[",;\t\r\n]/.test(sicher)) return `"${sicher.replace(/"/g, '""')}"`;
   return sicher;
 }

@@ -261,6 +261,7 @@ export async function personalansatzBehandeln(req, an = personalansatzSchalterAn
       sitzung,
       funktion: /** @type {"F10" | "F14"} */ (funktion),
       sicht,
+      rohMandant: mandant,
       zeitraum,
       heute: heuteTag,
       ...(funktion === "F14" ? { parameter } : {}),
@@ -273,6 +274,21 @@ export async function personalansatzBehandeln(req, an = personalansatzSchalterAn
       return antwort({ ok: false, fehler: "Ungültige Eingabedaten." }, 400);
     }
     const kiGestuetzt = Boolean(ergebnis.zusammenfassung && ergebnis.zusammenfassung.verfuegbar === true);
+    /* Nach optionalem KI-Aufruf Raumtor, Rolle, Notschalter, Betriebssteuerung, Tarif und Credits erneut prüfen (fail-closed). */
+    if (kiGestuetzt) {
+      const nachTor = await sitzungsRaumTor(store(), s);
+      if (nachTor) return nachTor;
+      const nachGelesen = await bestandLesenStreng(store(), s.bestand);
+      const nachBestand = nachGelesen && nachGelesen.bestand;
+      const nachRolle = wirksameRolle(s, nachBestand);
+      if (!ROLLEN_SET.has(nachRolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
+      const nachMandant = eigenerMandant(nachBestand, s);
+      const nachOk = !!nachMandant && !kiNotschalterGreift(s.bestand, nachMandant.id)
+        && kiBetriebsEntscheidung(nachMandant.einstellungen, funktion) === "OK"
+        && personalansatzImTarif(nachMandant, betriebstag(new Date()))
+        && !creditsGesperrt(nachMandant);
+      if (!nachOk) return antwort({ fehler: "Gibt es nicht." }, 404);
+    }
     return antwort({ ...ergebnis, funktion, kiGestuetzt, hinweis: kiGestuetzt ? HINWEIS_KI : HINWEIS }, 200);
   } catch (e) {
     if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." }, 503);

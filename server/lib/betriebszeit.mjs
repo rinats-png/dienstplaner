@@ -94,6 +94,20 @@ export function montagDerWoche(jetzt = new Date(), zone = BETRIEBSZONE) {
 }
 
 const KALENDERTAG_FORM = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_ZEITPUNKT_MIT_ZONE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i;
+
+/**
+ * Betrieblicher Kalendertag („JJJJ-MM-TT“, Europe/Berlin) aus einer ISO-Datums- oder Zeitzeichenkette, sonst null.
+ * Ungültige Kalendertage (z. B. „2026-02-30“) werden nie still gerollt, sondern liefern null.
+ * @param {unknown} v @param {string} [zone] @returns {string | null}
+ */
+export function isoKalendertag(v, zone = BETRIEBSZONE) {
+  if (typeof v !== "string" || v.length < 10 || !Number.isFinite(Date.parse(v))) return null;
+  const tag = v.slice(0, 10);
+  if (!KALENDERTAG_FORM.test(tag) || new Date(`${tag}T00:00:00Z`).toISOString().slice(0, 10) !== tag) return null;
+  if (v.length === 10) return tag;
+  return ISO_ZEITPUNKT_MIT_ZONE.test(v) ? betriebstag(new Date(v), zone) : tag;
+}
 
 /** Fehlercode, wenn ein Kalendertag nicht existiert (P2-12, Variante B: nie still gerollt oder korrigiert). */
 export const UNGUELTIGER_KALENDERTAG = "UNGUELTIGER_KALENDERTAG";

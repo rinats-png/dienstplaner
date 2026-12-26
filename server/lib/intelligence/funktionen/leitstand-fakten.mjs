@@ -9,6 +9,8 @@
 import { fruehwarnungen, abschlussPruefliste, wochenbriefing } from "../../leitstand-hinweise.mjs";
 import { mitTagesdatum } from "../../engine/zeit.mjs";
 import { addDays } from "../../regelwerk.mjs";
+import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
+import { sperrlisteBilden, textPruefen } from "../leckpruefung.mjs";
 import { ausgabeZahlenInMenge } from "./personalansatz-fakten.mjs";
 
 const LEITSTAND_GEMINI_TEXT_MAX = 4000;
@@ -16,6 +18,36 @@ const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const istIsoDatum = (s) => typeof s === "string" && TAG.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
   && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 const fremdeSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+
+const NICHT_BEWERTET_THEMEN = Object.freeze({
+  zuschlagszuordnung: /zuschlags?zuordnung|zuschlaeg|zuschläg/i,
+  vormonatsabweichung: /vormonats?abweichung|abweichung(?:en)?\s+(?:zum|vom)\s+vormonat/i,
+  fehlende_zeiterfassung: /fehlende\w*\s+zeiterfassung|zeiterfassung\w*\s+vollst/i,
+  ueberstundengrenze: /[üu]e?berstunden\w*grenze/i,
+});
+const EHRLICH_NICHT_BEWERTET = /\bnicht\s+(?:bewertet|gepr[üu]ft|ermittelt|ausgewertet|beurteilt)\b|\bausgenommen\b|\bunbewertet\b/i;
+const ERFUNDENE_BEWERTUNG = /\b(?:vollst[äa]ndig|korrekt|fehlerfrei|unauff[äa]llig|in\s+ordnung|erledigt|ok|best[äa]tigt|eingehalten|keine\s+(?:abweichung|fehlende|auff[äa]llig|verst[öo]))\b/i;
+
+/**
+ * Prüft fail-closed, ob ein Entwurfstext eine erfundene Bewertung zu einem
+ * ausdrücklich als `nichtBewertet` geführten Prüffeld behauptet.
+ * @param {string} text
+ * @param {readonly string[] | undefined} nichtBewertet
+ */
+export function enthaeltErfundeneBewertung(text, nichtBewertet) {
+  if (typeof text !== "string" || !Array.isArray(nichtBewertet) || !nichtBewertet.length) return false;
+  const norm = text.normalize("NFKC").replace(/\p{Cf}/gu, "");
+  const klauseln = norm.split(/[.!?;:\n]+/).map((s) => s.trim()).filter(Boolean);
+  for (const feld of nichtBewertet) {
+    const muster = Object.hasOwn(NICHT_BEWERTET_THEMEN, feld) ? NICHT_BEWERTET_THEMEN[feld] : null;
+    if (!muster) continue;
+    for (const k of klauseln) {
+      if (!muster.test(k)) continue;
+      if (!EHRLICH_NICHT_BEWERTET.test(k) || ERFUNDENE_BEWERTUNG.test(k)) return true;
+    }
+  }
+  return false;
+}
 
 const RECHNEN = Object.freeze({
   F4: (m, heute) => wochenbriefing(m, heute),
@@ -95,7 +127,12 @@ export async function leitstandMitDispatcher(o) {
   if (!basis || basis.ok !== true) return { ...basis, zusammenfassung: null };
   const eintraege = basis.ereignisse || basis.punkte || [];
   const d = o.dispatcher;
-  if (!eintraege.length || (o.sitzung && fremdeSitzung(o.sitzung)) || !d || typeof d.status !== "function" || typeof d.ausfuehren !== "function") {
+  if (o.sitzung !== undefined && o.sitzung !== null) {
+    if (typeof o.sitzung !== "object" || fremdeSitzung(o.sitzung) || !rolleDarf(funktionEintrag(o.funktion), o.sitzung.rolle)) {
+      return { ...basis, zusammenfassung: null };
+    }
+  }
+  if (!eintraege.length || !d || typeof d.status !== "function" || typeof d.ausfuehren !== "function") {
     return { ...basis, zusammenfassung: null };
   }
   try {
@@ -117,6 +154,13 @@ export async function leitstandMitDispatcher(o) {
     }
     const jeRef = zaehlenAusErgebnis(o.funktion, eintraege);
     if (!ausgabeZahlenInMenge({ text }, new Set(jeRef.values()), { jeRef })) {
+      return { ...basis, zusammenfassung: null };
+    }
+    const sperrliste = sperrlisteBilden(o.sicht, o.sitzung && typeof o.sitzung.bestand === "string" ? { raum: o.sitzung.bestand } : {});
+    if (!textPruefen(text, sperrliste).ok) {
+      return { ...basis, zusammenfassung: null };
+    }
+    if (enthaeltErfundeneBewertung(text, basis.nichtBewertet)) {
       return { ...basis, zusammenfassung: null };
     }
     return {

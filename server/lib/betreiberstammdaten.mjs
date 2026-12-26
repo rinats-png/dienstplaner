@@ -129,10 +129,14 @@ export function betreiberstammdatenPruefen(eingabe) {
   }
 
   if (Object.hasOwn(roh, "steuersatz") && roh.steuersatz !== undefined && roh.steuersatz !== null) {
-    if (!zahlOk(roh.steuersatz, 0, 100)) {
-      return { ok: false, fehler: "Der Steuersatz liegt außerhalb von 0 bis 100.", feld: "steuersatz" };
+    if (
+      typeof roh.steuersatz !== "number"
+      || !zahlOk(roh.steuersatz, 0, 100)
+      || Math.abs(Math.round(roh.steuersatz * 100) - roh.steuersatz * 100) > 1e-6
+    ) {
+      return { ok: false, fehler: "Der Steuersatz liegt außerhalb von 0 bis 100 (höchstens 2 Nachkommastellen).", feld: "steuersatz" };
     }
-    erg.steuersatz = roh.steuersatz;
+    erg.steuersatz = roh.steuersatz === 0 ? 0 : roh.steuersatz;
   }
 
   if (Object.hasOwn(roh, "zahlungsziel") && roh.zahlungsziel !== undefined && roh.zahlungsziel !== null) {

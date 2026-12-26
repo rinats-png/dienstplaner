@@ -24,6 +24,7 @@ export const GRUND = {
   alt: "zu alt für eine Zustellung",
   altbestand: "zu alt für eine Zustellung",
   entfallen: "entfallen",
+  erledigt: "bereits erledigt",
 };
 
 /** Der Satz zu einem Eintrag, etwa „E-Mail: zugestellt“; unbekannter Stand: null (nichts anzeigen). */

@@ -27,9 +27,10 @@
  * @param {any} store  Ablage „centric"
  * @param {FeedBindung[]} bindungen
  * @param {(herkunft: any) => boolean} herkunftPasst
+ * @param {{auchVerwaist?: boolean}} [opt]
  * @returns {Promise<{ widerrufen: number, fehler: number }>}
  */
-async function feedsWiderrufenWenn(store, bindungen, herkunftPasst) {
+async function feedsWiderrufenWenn(store, bindungen, herkunftPasst, { auchVerwaist = false } = {}) {
   let widerrufen = 0;
   let fehler = 0;
   const gesehen = new Set();
@@ -44,7 +45,14 @@ async function feedsWiderrufenWenn(store, bindungen, herkunftPasst) {
       const idx = await store.get(index, { type: "json" });
       if (!idx || typeof idx.hash !== "string" || !idx.hash) continue;
       const eintrag = await store.get(`feed:${idx.hash}`, { type: "json" });
-      if (!eintrag) continue;
+      if (!eintrag) {
+        if (auchVerwaist) {
+          await store.delete(`feeddaten:${idx.hash}`).catch(() => {});
+          await store.delete(index).catch(() => {});
+          widerrufen++;
+        }
+        continue;
+      }
       if (eintrag.bestand !== b.raum || String(eintrag.personId) !== personId || eintrag.mandantId !== b.mandantId) continue;
       if (!herkunftPasst(eintrag.herkunft)) continue;
       await store.delete(`feed:${idx.hash}`);
@@ -82,4 +90,15 @@ export async function accountFeedsWiderrufen(store, accountId, bindungen) {
   if (typeof accountId !== "string" || !accountId) return { widerrufen: 0, fehler: 0 };
   return feedsWiderrufenWenn(store, bindungen, (h) =>
     h === undefined || h === null || (!!h && typeof h === "object" && h.art === "account" && h.accountId === accountId));
+}
+
+/**
+ * Art. 17 / Entfernung einer Person: Widerruft unabhängig von der Herkunft den über
+ * `feedperson:<raum>:<mandantId>:<personId>` gebundenen Kalender-Feed samt `feeddaten:`.
+ * @param {any} store  Ablage „centric"
+ * @param {FeedBindung[]} bindungen
+ * @returns {Promise<{ widerrufen: number, fehler: number }>}
+ */
+export async function personenFeedsWiderrufen(store, bindungen) {
+  return feedsWiderrufenWenn(store, bindungen, () => true, { auchVerwaist: true });
 }

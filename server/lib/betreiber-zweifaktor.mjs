@@ -41,6 +41,7 @@ import { zweifaktorStand, zweifaktorBeginnen, zweifaktorBestaetigen, zweifaktorB
 import { laufenderFall, fallZurueckziehen } from "./kontowiederherstellung.mjs";
 import { verlustAktion, VERLUST_AKTIONEN } from "./kontowiederherstellung-zugang.mjs";
 import { wr4FreigabePruefenUndVormerken, wr4FallAbschliessen } from "./betreiber-wiederherstellung.mjs";
+import { istWiderrufenLesend } from "./widerrufbuch.mjs";
 
 /**
  * Ist der zweite Faktor für Betreibercodes Pflicht? (WP-32d)
@@ -830,6 +831,19 @@ export async function betreiberZweifaktorZuruecksetzen({
     if (!Number.isFinite(abMs) || abMs < jetztMs) return { ok: false, grund: "Kein gültiger Betreibercode" };
   }
   if (eintrag.rolle !== "betreiber") return { ok: false, grund: "Kein gültiger Betreibercode" };
+  try {
+    const pfeffer = env && typeof env.CENTRIC_PFEFFER === "string" ? env.CENTRIC_PFEFFER : undefined;
+    if (await istWiderrufenLesend(store, [neuS, fundS, altS], { verz, pfeffer }))
+      return { ok: false, grund: "Kein gültiger Betreibercode" };
+  } catch (e) {
+    const m = String((e && /** @type {any} */ (e).message) || "");
+    return {
+      ok: false,
+      grund: m.includes("Ablage")
+        ? "CENTRIC_ZUSTAND darf nicht in der Ablage liegen"
+        : "Widerrufbuch nicht prüfbar",
+    };
+  }
   const id = betreiberZweifaktorId(neuS);
   let faktorStand;
   try { faktorStand = await zweifaktorStand(store, id); }

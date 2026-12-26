@@ -22,10 +22,11 @@ export const alarmMailAdresse = (/** @type {unknown} */ wert) => {
 };
 
 export function meldungsText(n) {
+  const betroffen = Array.isArray(n.betroffen) ? n.betroffen.join(", ") || "—" : "—";
   const z = n.zahlen ? `\nOffen: ${n.zahlen.offen}, unbestätigt: ${n.zahlen.unbestaetigt}, neu in 24 h: ${n.zahlen.neu}, `
     + `Datenschutzvorfälle offen: ${n.zahlen.datenschutzvorfaelle}` : "";
   return { betreff: `CENTRIC ${n.art}: ${n.stufe}`,
-    text: `Art: ${n.art}\nStufe: ${n.stufe}\nBetroffen: ${n.betroffen.join(", ") || "—"}\nZeit: ${n.zeit}${z}\n\n`
+    text: `Art: ${n.art}\nStufe: ${n.stufe}\nBetroffen: ${betroffen}\nZeit: ${n.zeit}${z}\n\n`
       + "Einzelheiten und Bestätigung in der Betreiberkonsole unter „Meldungen“." };
 }
 
@@ -41,16 +42,21 @@ export function kanaeleSender({ store, webhook = null, mail = sendeMail, push = 
     const stand = await historieLesen(store).catch(() => null);
     const an = alarmMailAdresse(stand && stand.mail);
     if (an) wege.push(mail(an, betreff, text).then((r) => { if (!r.ok) console.error(`Alarm: Mail nicht angenommen (${r.klasse || "Fehler"})`); }));
-    wege.push((async () => {
-      const geraete = stand ? stand.push : [];
-      const weg = [];
-      for (const g of geraete) {
-        const r = await push(g, "CENTRIC Betrieb", betreff, "/", { dringend: n.stufe === "kritisch" });
-        if (!r.ok && /** @type {any} */ (r).erloschen) weg.push(g.endpoint);
-      }
-      if (weg.length) await historieAendern(store, (h) => { h.push = h.push.filter((g) => !weg.includes(g.endpoint)); });
-    })());
-    if (!webhook && !an) console.warn(`Zustand: ${n.art} ${n.stufe} (${n.betroffen.join(", ") || "—"}) — kein Alarmkanal eingerichtet`);
+    const geraete = stand && Array.isArray(stand.push) ? stand.push : [];
+    if (geraete.length) {
+      wege.push((async () => {
+        const weg = [];
+        for (const g of geraete) {
+          const r = await push(g, "CENTRIC Betrieb", betreff, "/", { dringend: n.stufe === "kritisch" });
+          if (!r.ok && /** @type {any} */ (r).erloschen) weg.push(g.endpoint);
+        }
+        if (weg.length) await historieAendern(store, (h) => { h.push = h.push.filter((g) => !weg.includes(g.endpoint)); });
+      })());
+    }
+    if (!webhook && !an && geraete.length === 0) {
+      const betroffen = Array.isArray(n.betroffen) ? n.betroffen.join(", ") || "—" : "—";
+      console.warn(`Zustand: ${n.art} ${n.stufe} (${betroffen}) — kein Alarmkanal eingerichtet`);
+    }
     for (const r of await Promise.allSettled(wege))
       if (r.status === "rejected") console.error(`Alarm: Kanal gescheitert (${r.reason && r.reason.name || "Fehler"})`);
   };

@@ -9,19 +9,25 @@ import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { unterRaumsperre } from "../lib/raumsperre.mjs";
 import {
+  AKTIVE_Z5_BRANCHENPAKETE,
   ARBZG_HARTE_GRENZEN,
   BRANCHENREGELWERK_SCHEMA_VERSION,
   BRANCHENREGELWERK_VORLAGEN,
   MAX_IMPORT_BYTES,
   MAX_REGELWERKE_JE_MANDANT,
+  Z5_BRANCHENPAKET_PROFILE,
   berechneRegelwerkPruefsumme,
+  bereinigeBranchenregelwerkFuerBetriebsrat,
   bereinigeBranchenregelwerkVorlaeufig,
   branchenregelwerkeSchluessel,
   erkenneRegelwerkKonflikte,
+  erklaereRegelwerkKonflikte,
   exportiereBranchenregelwerk,
   importiereBranchenregelwerk,
   pruefePlanMitBranchenregelwerk,
+  pruefeVersionsKette,
   validiereBranchenregelwerk,
+  waehleRegelwerkFuerStichtag,
 } from "../lib/branchenregelwerke.mjs";
 import { PEBEM_STANDARD_VERSIONEN, PEBEM_VERSORGUNGSFORMEN } from "../lib/modul-pebem.mjs";
 
@@ -72,12 +78,25 @@ const antwort = (daten, status = 200, extraKopf = {}) => new Response(JSON.strin
 
 const verboten = (text = "Keine Berechtigung.") => antwort({ ok: false, fehler: text }, 403);
 const nichtGefunden = () => antwort({ ok: false, fehler: "Gibt es nicht." }, 404);
+const TAG_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const tagGueltig = (t) => {
+  if (typeof t !== "string" || !TAG_RE.test(t)) return false;
+  const d = new Date(`${t}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
+};
 
 function eintragBereinigen(regelwerk, pruefsumme, gespeichertAm, durchRolle) {
+  const gueltigAb = typeof regelwerk.gueltigAb === "string"
+    ? regelwerk.gueltigAb
+    : (typeof regelwerk.gueltigVon === "string" ? regelwerk.gueltigVon : null);
+  const gueltigBis = typeof regelwerk.gueltigBis === "string" ? regelwerk.gueltigBis : null;
   return {
     id: regelwerk.id,
     familie: regelwerk.familie,
     name: regelwerk.name,
+    version: typeof regelwerk.version === "string" ? regelwerk.version : null,
+    gueltigAb,
+    gueltigBis,
     pruefstatus: "vorlaeufig",
     pruefsumme,
     gespeichertAm,
@@ -126,16 +145,30 @@ export default async function branchenregelwerke(req) {
       if (queryMandant !== null && String(queryMandant) !== String(mandant.id)) {
         return nichtGefunden();
       }
+      const stichtagParam = url.searchParams.get("stichtag");
+      if (stichtagParam !== null && !tagGueltig(stichtagParam)) {
+        return antwort({ ok: false, code: "STICHTAG_UNGUELTIG", fehler: "Stichtag muss ein gültiges Datum (JJJJ-MM-TT) sein." }, 422);
+      }
       const key = branchenregelwerkeSchluessel(s.bestand, mandant.id);
       const abl = await store().get(key, { type: "json" });
-      const liste = abl && Array.isArray(abl.regelwerke) ? abl.regelwerke : [];
+      const rohListe = abl && Array.isArray(abl.regelwerke) ? abl.regelwerke : [];
+      const liste = rolle === "betriebsrat"
+        ? rohListe.map(bereinigeBranchenregelwerkFuerBetriebsrat).filter(Boolean)
+        : rohListe;
+      const versionsKette = pruefeVersionsKette(liste, { stichtag: stichtagParam });
+      const versionsAuswahl = stichtagParam ? waehleRegelwerkFuerStichtag(liste, stichtagParam) : null;
       await protokoll("lesen", kennung(req, s), "branchenregelwerke", `Liste: ${liste.length}`, { rolle, person: s.person, mandantId: mandant.id }).catch(() => {});
       return antwort({
         ok: true,
         schemaVersion: BRANCHENREGELWERK_SCHEMA_VERSION,
         arbzgGrenzen: ARBZG_HARTE_GRENZEN,
         vorlagen: BRANCHENREGELWERK_VORLAGEN,
+        branchenPakete: AKTIVE_Z5_BRANCHENPAKETE,
+        paketProfile: Z5_BRANCHENPAKET_PROFILE,
         regelwerke: liste,
+        stichtag: stichtagParam,
+        versionsKette,
+        versionsAuswahl,
         pebem: PEBEM_UEBERSICHT,
         darfSchreiben: rolle === "leitung" && darf(rolle, "org.edit") && s.demo !== true,
       }, 200);
@@ -187,10 +220,19 @@ export default async function branchenregelwerke(req) {
       const jetztIso = new Date().toISOString();
 
       if (aktion === "pruefen") {
+        const stichtagRoh = typeof rumpf.stichtag === "string"
+          ? rumpf.stichtag
+          : (rumpf.kontext && typeof rumpf.kontext === "object" && !Array.isArray(rumpf.kontext) && typeof rumpf.kontext.stichtag === "string"
+            ? rumpf.kontext.stichtag
+            : null);
+        if (rumpf.stichtag !== undefined && rumpf.stichtag !== null && !tagGueltig(rumpf.stichtag)) {
+          return antwort({ ok: false, code: "STICHTAG_UNGUELTIG", fehler: "Stichtag muss ein gültiges Datum (JJJJ-MM-TT) sein." }, 422);
+        }
         const val = validiereBranchenregelwerk(rumpf.regelwerk);
-        const konflikte = erkenneRegelwerkKonflikte(rumpf.regelwerk, mandant);
+        const konflikte = erkenneRegelwerkKonflikte(rumpf.regelwerk, mandant, { stichtag: stichtagRoh });
+        const konfliktErklaerung = erklaereRegelwerkKonflikte(rumpf.regelwerk, mandant, { stichtag: stichtagRoh });
         const planpruefung = rumpf.kontext && typeof rumpf.kontext === "object" && !Array.isArray(rumpf.kontext)
-          ? pruefePlanMitBranchenregelwerk(rumpf.regelwerk, { ...rumpf.kontext, mandant })
+          ? pruefePlanMitBranchenregelwerk(rumpf.regelwerk, { ...rumpf.kontext, mandant, ...(stichtagRoh && !rumpf.kontext.stichtag ? { stichtag: stichtagRoh } : {}) })
           : null;
         const status = val.arbzgVerstoesse.length > 0 || !val.ok ? 422 : 200;
         const code = val.arbzgVerstoesse.length > 0 ? "ARBZG_VERLETZUNG" : val.ok ? "OK" : "SCHEMA_UNGUELTIG";
@@ -199,6 +241,7 @@ export default async function branchenregelwerke(req) {
           code,
           validierung: val,
           konflikte,
+          konfliktErklaerung,
           offenePflegefelder: val.offenePflegefelder,
           planpruefung,
         }, status);
@@ -238,6 +281,7 @@ export default async function branchenregelwerke(req) {
           pruefsumme,
           validierung: val,
           konflikte: erkenneRegelwerkKonflikte(bereinigt, mandant),
+          konfliktErklaerung: erklaereRegelwerkKonflikte(bereinigt, mandant),
           offenePflegefelder: val.offenePflegefelder,
         }, 200);
       }
@@ -266,6 +310,7 @@ export default async function branchenregelwerke(req) {
           pruefsumme: imp.pruefsumme,
           validierung: imp.validierung,
           konflikte,
+          konfliktErklaerung: erklaereRegelwerkKonflikte(imp.regelwerk, mandant),
           offenePflegefelder: imp.validierung.offenePflegefelder,
         }, 200);
       }

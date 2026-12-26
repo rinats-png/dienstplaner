@@ -47,6 +47,7 @@ import { kontoLesenStreng } from "../server/lib/konten.mjs";
 import { pfefferGegenpruefen, NICHT_PRUEFBAR } from "../server/lib/pfeffer-pruefen.mjs";
 import { ablageBelegen } from "../server/lib/prozesssperre.mjs";
 import { EpochenFehler, zustandsVerzeichnis } from "../server/lib/schluesselepoche.mjs";
+import { istWiderrufenLesend } from "../server/lib/widerrufbuch.mjs";
 import { faktorEpoche, zweifaktorStand } from "../server/lib/zweifaktor.mjs";
 import { ueberschreiben, verdecktLesen } from "./verdeckte-eingabe.mjs";
 
@@ -574,6 +575,20 @@ async function cmdFallEroeffnen(parsed, env, io) {
           ? faktorStand.faktorKennung
           : "keiner",
       };
+    }
+
+    try {
+      const pruefSchluessel = [
+        traeger.zugangKennung,
+        traeger.altZugangKennung,
+        ablageSchluessel(traeger.zugangKennung),
+        altHash(traeger.zugangKennung),
+      ];
+      if (await istWiderrufenLesend(store, pruefSchluessel, { pfeffer: umg.pfeffer })) {
+        return fehler("Kein gültiger Betreibercode.");
+      }
+    } catch {
+      return fehler("Widerrufbuch ist nicht prüfbar — fail-closed Abbruch.");
     }
 
     if (dryRun) {

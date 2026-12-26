@@ -46,15 +46,28 @@ const MAGIC_JPEG = Buffer.from([0xff, 0xd8, 0xff]);
 const MAGIC_ZIP = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
 
 const PDF_HEADER_MUSTER = /^%PDF-[12]\.\d/;
-const PDF_AKTIV_MUSTER = /\/(JavaScript|JS|Launch|EmbeddedFile|EmbeddedFiles|OpenAction|AA|RichMedia|XFA|SubmitForm|ImportData|GoToR|GoToE)(?![A-Za-z0-9])/;
+const PDF_AKTIV_MUSTER = /\/(JavaScript|JS|Launch|EmbeddedFile|EmbeddedFiles|OpenAction|AA|RichMedia|XFA|SubmitForm|ImportData|GoToR|GoToE|ResetForm|Rendition|Sound|Movie|Filespec|GoTo3DView)(?![A-Za-z0-9])/;
 const PDF_TYPE_PAGES_Y = /\/Type\s*\/Pages(?![A-Za-z0-9])/y;
 const PDF_TYPE_PAGE_Y = /\/Type\s*\/Page(?![A-Za-z0-9])/y;
-const PDF_COUNT_KEY_Y = /\/Count\s+(-?\d+)/y;
+const PDF_COUNT_KEY_Y = /\/Count\s+([+-]?\d+)/y;
 const PDF_PAGES_MARKER_MAX = 256;
 const PDF_DICT_TIEFE_MAX = 64;
 const PDF_DICT_FENSTER_MAX = 64 * 1024;
+const POLYGLOT_KOPF_FENSTER = 64 * 1024;
 
-const SKRIPT_POLYGLOT_MUSTER = /<\s*script\b|<\?php\b|<!\s*ENTITY\b|javascript\s*:|vbscript\s*:|#!\s*\/(?:usr\/)?bin\//i;
+const FREMD_START_SIGNATUREN = Object.freeze([
+  Buffer.from([0x50, 0x4b, 0x03, 0x04]),
+  Buffer.from([0x50, 0x4b, 0x05, 0x06]),
+  Buffer.from([0x50, 0x4b, 0x07, 0x08]),
+  Buffer.from([0x4d, 0x5a]),
+  Buffer.from([0x7f, 0x45, 0x4c, 0x46]),
+  Buffer.from("GIF87a", "latin1"),
+  Buffer.from("GIF89a", "latin1"),
+  Buffer.from("%PDF-", "latin1"),
+]);
+const ZIP_EOCD = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
+
+const SKRIPT_POLYGLOT_MUSTER = /<\s*(?:svg|script|iframe|foreignobject)\b|<\s*!doctype\s+html\b|<\s*html[\s>/]|<\s*(?:object|embed)\s|<\?php\b|<!\s*ENTITY\b|javascript\s*:|vbscript\s*:|#!\s*\/(?:usr\/)?bin\/|<\s*(?:img|body|math|animate|set)\b[^>\n]{0,200}\bon[a-z]+\s*=/i;
 const CSV_AKTIV_MUSTER = /<\s*script\b|<\s*html\b|<!\s*doctype\s+html\b|<\s*svg\b|<\s*iframe\b|<\?php\b|#!\s*\/(?:usr\/)?bin\/|javascript\s*:|vbscript\s*:|\bon(?:error|load)\s*=|(?:^|[;,\t])"?[=+\-@](?:cmd|powershell|mshta)\s*\|/im;
 const XLSX_MAKRO_PFAD_MUSTER = /(?:^|\/)(?:vbaproject\.bin|vbadata\.xml|activex\/|embeddings\/|externallinks\/|oleobject)/i;
 const XLSX_XXE_MUSTER = /<!\s*(?:DOCTYPE|ENTITY)\b/i;
@@ -62,7 +75,21 @@ const XLSX_MAKRO_TYP_MUSTER = /macroenabled|vbaproject|activex|oleobject/i;
 
 const sha256Hex = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const nameAufloesen = (s) => s.replace(/#([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+const LEXER_TRENNZEICHEN = new Set([0x28, 0x29, 0x3c, 0x3e, 0x25, 0x5c]);
+const nameAufloesenFuerLexer = (s) => s.replace(/#([0-9A-Fa-f]{2})/g, (m, h) => {
+  const code = parseInt(h, 16);
+  return LEXER_TRENNZEICHEN.has(code) ? m : String.fromCharCode(code);
+});
 const hatPrefix = (buf, prefix) => buf.length >= prefix.length && buf.subarray(0, prefix.length).equals(prefix);
+const hatFremdStart = (rest) => FREMD_START_SIGNATUREN.some((sig) => rest.length >= sig.length && rest.subarray(0, sig.length).equals(sig));
+const hatEingebettetesZip = (buf) => buf.includes(MAGIC_ZIP) && buf.includes(ZIP_EOCD);
+const hatSkriptPolyglot = (buf, rohLatin, aufgeloest = null) => {
+  if (SKRIPT_POLYGLOT_MUSTER.test(rohLatin)) return true;
+  if (aufgeloest !== null && SKRIPT_POLYGLOT_MUSTER.test(aufgeloest)) return true;
+  const kopf = buf.subarray(0, Math.min(buf.length, POLYGLOT_KOPF_FENSTER)).toString("latin1");
+  if (kopf.includes("\0") && SKRIPT_POLYGLOT_MUSTER.test(kopf.replaceAll("\0", ""))) return true;
+  return false;
+};
 
 const hatBinaereSteuerzeichen = (buf) => {
   for (let i = 0; i < buf.length; i += 1) {
@@ -148,13 +175,15 @@ function pdfSeitenOk(aufgeloest, seitenMax) {
       PDF_COUNT_KEY_Y.lastIndex = i;
       const cm = PDF_COUNT_KEY_Y.exec(aufgeloest);
       if (cm !== null) {
+        const nachPos = PDF_COUNT_KEY_Y.lastIndex;
+        const nachZeichen = nachPos < len ? aufgeloest.charCodeAt(nachPos) : -1;
         const wert = Number(cm[1]);
-        if (!Number.isSafeInteger(wert) || wert < 0 || wert > seitenMax) {
+        if (nachZeichen === 0x2e || !Number.isSafeInteger(wert) || wert < 0 || wert > seitenMax) {
           const rahmen = stapel[stapel.length - 1];
           rahmen.countUngueltig = true;
           if (rahmen.istPages) return false;
         }
-        i = PDF_COUNT_KEY_Y.lastIndex - 1;
+        i = nachPos - 1;
       }
     }
   }
@@ -252,8 +281,8 @@ export function leseZipArchivBegrenzt(buf) {
     if (methode === 0 && komprimiert !== unkomprimiert) {
       return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_GROESSE_ABWEICHUNG" };
     }
-    if (methode === 8 && komprimiert === 0 && unkomprimiert > 0) {
-      return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_KOMPRESSIONSBOMBE" };
+    if (methode === 8 && komprimiert === 0) {
+      return { ok: false, code: unkomprimiert > 0 ? "UPLOAD_GROESSE" : "UPLOAD_TYP", grund: "XLSX_KOMPRESSIONSBOMBE" };
     }
     if (komprimiert > 0 && unkomprimiert / komprimiert > LOKAL_ZIP_VERHAELTNIS_MAX) {
       return { ok: false, code: "UPLOAD_GROESSE", grund: "XLSX_KOMPRESSIONSBOMBE" };
@@ -290,7 +319,8 @@ export function leseZipArchivBegrenzt(buf) {
         if (roh.length > LOKAL_ZIP_ENTPACKT_MAX) throw new Error("ZIP_LIMIT");
         return Buffer.from(roh);
       }
-      const entpackt = inflateRawSync(roh, { maxOutputLength: Math.min(LOKAL_ZIP_ENTPACKT_MAX, Math.max(erwarteteGroesse, 1) * 2) });
+      const maxAusgabe = Math.min(LOKAL_ZIP_ENTPACKT_MAX, erwarteteGroesse + 1);
+      const entpackt = inflateRawSync(roh, { maxOutputLength: maxAusgabe });
       if (entpackt.length !== erwarteteGroesse) {
         throw new Error("ZIP_GROESSE_ABWEICHUNG");
       }
@@ -370,8 +400,11 @@ function pruefeXlsxBytes(buf, maxBytes) {
   }
   try {
     const utf8 = new TextDecoder("utf-8", { fatal: true });
+    let entpacktGesamt = 0;
     const leseXml = (name) => {
       const roh = archiv.eintraege.get(name)();
+      entpacktGesamt += roh.length;
+      if (entpacktGesamt > LOKAL_ZIP_ENTPACKT_MAX) throw new Error("ZIP_LIMIT");
       if (roh.includes(0x00)) throw new Error("XLSX_XML_NUL");
       return utf8.decode(roh);
     };
@@ -394,7 +427,14 @@ function pruefeXlsxBytes(buf, maxBytes) {
         return { ok: false, code: "UPLOAD_AKTIV", befundCodes: ["XLSX_XXE_VERDACHT"] };
       }
     }
-  } catch {
+  } catch (err) {
+    const istBombe = !!(err && typeof err === "object"
+      && (err.code === "ERR_BUFFER_TOO_LARGE"
+        || err.message === "ZIP_GROESSE_ABWEICHUNG"
+        || err.message === "ZIP_LIMIT"));
+    if (istBombe) {
+      return { ok: false, code: "UPLOAD_GROESSE", befundCodes: ["XLSX_KOMPRESSIONSBOMBE"] };
+    }
     return { ok: false, code: "UPLOAD_TYP", befundCodes: ["XLSX_XML_NICHT_LESBAR"] };
   }
   return { ok: true, mime: MIME_XLSX, kurz: "xlsx", groesse: buf.length, befundCodes: [] };
@@ -448,14 +488,21 @@ export function pruefeLokaleDokumentSicherheit(eingabe, grenzen = {}) {
     if (!PDF_HEADER_MUSTER.test(rohLatin)) {
       return Object.freeze({ ok: false, code: "UPLOAD_TYP", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["PDF_VERSION_UNGUELTIG"] });
     }
+    const rest = buf.subarray(MAGIC_PDF.length);
+    let pdfNachKopf = null;
+    const kopfM = /^(\d\.\d[\r\n]+)/.exec(rest.subarray(0, 16).toString("latin1"));
+    if (kopfM) pdfNachKopf = rest.subarray(kopfM[1].length);
+    if (hatFremdStart(rest) || (pdfNachKopf && hatFremdStart(pdfNachKopf)) || hatEingebettetesZip(buf)) {
+      return Object.freeze({ ok: false, code: "UPLOAD_TYP", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["PDF_CONTAINER_POLYGLOT"] });
+    }
     const aufgeloest = nameAufloesen(rohLatin);
     if (PDF_AKTIV_MUSTER.test(aufgeloest)) {
       return Object.freeze({ ok: false, code: "UPLOAD_AKTIV", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["PDF_AKTIVER_INHALT"] });
     }
-    if (SKRIPT_POLYGLOT_MUSTER.test(rohLatin) || SKRIPT_POLYGLOT_MUSTER.test(aufgeloest)) {
+    if (hatSkriptPolyglot(buf, rohLatin, aufgeloest)) {
       return Object.freeze({ ok: false, code: "UPLOAD_AKTIV", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["PDF_SKRIPT_POLYGLOT"] });
     }
-    if (!pdfSeitenOk(aufgeloest, seitenMax)) {
+    if (!pdfSeitenOk(nameAufloesenFuerLexer(rohLatin), seitenMax)) {
       return Object.freeze({ ok: false, code: "UPLOAD_SEITEN", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["PDF_SEITENLIMIT"] });
     }
     return Object.freeze({ ok: true, mime, kurz: "pdf", groesse: buf.length, pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: [] });
@@ -465,8 +512,13 @@ export function pruefeLokaleDokumentSicherheit(eingabe, grenzen = {}) {
     if (!hatPrefix(buf, magic)) {
       return Object.freeze({ ok: false, code: "UPLOAD_TYP", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["BILD_MAGIC_FEHLT"] });
     }
+    const rest = buf.subarray(magic.length);
+    const jpegNachMarker = mime === "image/jpeg" && rest.length > 1 ? rest.subarray(1) : null;
+    if (hatFremdStart(rest) || (jpegNachMarker && hatFremdStart(jpegNachMarker)) || hatEingebettetesZip(buf)) {
+      return Object.freeze({ ok: false, code: "UPLOAD_TYP", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["BILD_CONTAINER_POLYGLOT"] });
+    }
     const rohLatin = buf.toString("latin1");
-    if (SKRIPT_POLYGLOT_MUSTER.test(rohLatin) || /<\s*svg\b/i.test(rohLatin)) {
+    if (hatSkriptPolyglot(buf, rohLatin)) {
       return Object.freeze({ ok: false, code: "UPLOAD_AKTIV", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["BILD_SKRIPT_POLYGLOT"] });
     }
     return Object.freeze({

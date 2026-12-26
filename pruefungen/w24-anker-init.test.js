@@ -243,8 +243,8 @@ describe("W24-CORE A: Kaputte Hashketten und abweichende Anker (fail-closed, kei
     expect(JSON.stringify(resV)).not.toContain("raum-geheim-alpha");
     expect(await readdir(zustand)).toEqual([]); // All-or-nothing: auch regelregister-anker.json nicht angelegt
 
-    // Vertrag gültig, Register manipuliert
-    await VA.vertragSchreiben(store, v2);
+    // Vertrag gültig, Register manipuliert (direkt in Store zurücksetzen — vertragSchreiben lehnt beschädigten Bestand fail-closed ab)
+    await store.setJSON(VA.vertragSchluessel(v2.raum, v2.mandantId), v2);
     const regKaputt = structuredClone(r1);
     regKaputt.historie[0].begruendung = "Manipulierter Text nach Hashbildung im Register.";
     await store.setJSON(RRA.REGISTER_SCHLUESSEL, regKaputt);

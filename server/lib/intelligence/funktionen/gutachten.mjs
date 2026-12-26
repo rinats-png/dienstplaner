@@ -25,6 +25,7 @@ import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
 import { KiFehler } from "../fehler.mjs";
 import { befundErklaeren, MIT_WORTLAUT, ERKLAERER_PERSONEN } from "./erklaerer.mjs";
+import { ausgabeZahlenInMenge } from "./personalansatz-fakten.mjs";
 
 /** Höchstzahl der genannten Tage je Konfliktgruppe; der Rest wird nur gezählt. */
 export const GUTACHTEN_TAGE_MAX = 10;
@@ -37,6 +38,18 @@ const tiefEinfrieren = (o) => {
   for (const v of Object.values(o)) if (v && typeof v === "object") tiefEinfrieren(v);
   return Object.freeze(o);
 };
+
+/** EU-KI-VO-Transparenzangaben für 54-F18 (ohne Rechtsgrundlagen-Nennung, ohne Personenbezug). */
+export const GUTACHTEN_TRANSPARENZ = tiefEinfrieren({
+  funktion: "F18",
+  datenbasis: "berechnet",
+  e17Status: "ausstehend",
+  rechtlichGeprueft: false,
+  personenScoring: false,
+  aendertPlan: false,
+  klarnamenZulaessig: false,
+  hinweis: GUTACHTEN_HINWEIS,
+});
 
 const s1Basis = (id, code, titel, stufe, modell) => {
   const eintrag = funktionEintrag(code);
@@ -234,7 +247,26 @@ export function gutachtenText(m, ym, probeAufwand = GUTACHTEN_PROBE_AUFWAND) {
   const [j, mo] = ym.split("-").map(Number);
   const tage = Array.from({ length: dim_(j, mo - 1) }, (_, i) => `${ym}-${String(i + 1).padStart(2, "0")}`);
   const z = besetzungZaehlen(m, tage);
-  if (!z.eingeteilt) return { gut: [], konflikte: [], eng: [], empfehlung: "In diesem Monat ist noch kein Dienst eingetragen. Es gibt nichts zu begutachten.", leer: true };
+  if (!z.eingeteilt) {
+    return {
+      gut: [],
+      konflikte: [],
+      eng: [],
+      belege: [],
+      synthese: {
+        lage: "leer",
+        staerkenAnzahl: 0,
+        konfliktGruppenAnzahl: 0,
+        befundeGesamt: 0,
+        engpassHinweiseAnzahl: 0,
+        ohneErsatzDienste: 0,
+        verteilungOffen: false,
+        schwerpunkte: [],
+      },
+      empfehlung: "In diesem Monat ist noch kein Dienst eingetragen. Es gibt nichts zu begutachten.",
+      leer: true,
+    };
+  }
   const befunde = pruefen(m, tage[0], tage[tage.length - 1]);
   const arten = new Set(befunde.map((b) => b.art));
   const gut = GUT.filter(([art]) => !arten.has(art) && (art !== "folge" || Number.isFinite(m.einstellungen.maxFolge))).map(([, s]) => s);
@@ -260,11 +292,93 @@ export function gutachtenText(m, ym, probeAufwand = GUTACHTEN_PROBE_AUFWAND) {
   } else if (vt) eng.push("Die Verteilungsvorgaben konnten nicht geprüft werden. Das zählt nicht als eingehalten.");
   const konflikte = gruppieren(m, befunde);
   const verteilungOffen = !!vt && (vt.verletzt > 0);
+  const belege = [
+    {
+      id: "beleg-besetzung",
+      bereich: "besetzung",
+      eingeteilt: z.eingeteilt,
+      stellen: z.stellen,
+      offen: z.offen,
+      ohneReserve: z.ohneReserve,
+      bedarfOffen: z.bedarfOffen,
+      qualStellen: z.qualStellen,
+      qualOffen: z.qualOffen,
+    },
+    ...konflikte.map((k, idx) => ({
+      id: `beleg-konflikt-${idx + 1}`,
+      bereich: "konflikt",
+      stufe: k.stufe,
+      art: k.art,
+      anzahl: k.anzahl,
+      tage: [...k.tage],
+      weitereTage: k.weitereTage,
+    })),
+    {
+      id: "beleg-probe",
+      bereich: "belastbarkeit",
+      geprueft: probe.geprueft,
+      nichtGeprueft: probe.nichtGeprueft,
+      unvollstaendig: probe.unvollstaendig,
+      diensteOhneErsatz: probe.dienste.length,
+    },
+    ...(vt ? [{
+      id: "beleg-verteilung",
+      bereich: "verteilung",
+      gesamt: vt.gesamt,
+      eingehalten: vt.eingehalten,
+      verletzt: vt.verletzt,
+      nichtBewertbar: vt.nichtBewertbar,
+      nichtGeprueft: vt.nichtGeprueft,
+    }] : []),
+  ];
+  const schwerpunkte = [];
+  if (konflikte.length) {
+    schwerpunkte.push({
+      belegId: "beleg-konflikt-1",
+      bereich: "konflikt",
+      anzahl: befunde.length,
+      hinweis: `${befunde.length === 1 ? "1 Befund" : `${befunde.length} Befunde`} in ${konflikte.length === 1 ? "1 Gruppe" : `${konflikte.length} Gruppen`} prüfen.`,
+    });
+  }
+  if (z.offen) {
+    schwerpunkte.push({
+      belegId: "beleg-besetzung",
+      bereich: "besetzung",
+      anzahl: z.offen,
+      hinweis: `Unterbesetzung an ${stellenWort(z.offen)} klären.`,
+    });
+  }
+  if (probe.dienste.length) {
+    schwerpunkte.push({
+      belegId: "beleg-probe",
+      bereich: "belastbarkeit",
+      anzahl: probe.dienste.length,
+      hinweis: `Ausfallreserve bei ${probe.dienste.length === 1 ? "1 Dienst" : `${probe.dienste.length} Diensten`} prüfen.`,
+    });
+  }
+  if (verteilungOffen && vt) {
+    schwerpunkte.push({
+      belegId: "beleg-verteilung",
+      bereich: "verteilung",
+      anzahl: vt.verletzt,
+      hinweis: `Spannweite bei ${vorgabenWort(vt.verletzt)} prüfen.`,
+    });
+  }
+  const synthese = {
+    lage: konflikte.length || z.offen ? "konflikte" : (eng.length ? "engpaesse" : "unauffaellig"),
+    staerkenAnzahl: gut.length,
+    konfliktGruppenAnzahl: konflikte.length,
+    befundeGesamt: befunde.length,
+    engpassHinweiseAnzahl: eng.length,
+    ohneErsatzDienste: probe.dienste.length,
+    verteilungOffen,
+    schwerpunkte,
+  };
   const empfehlung = konflikte.length || z.offen
     ? `Die genannten Tage in der Prüfung öffnen. Ist der Planer freigeschaltet, zeigt „Plan verbessern“ einzelne Änderungen zur Auswahl.${verteilungOffen ? " Zusätzlich die Verteilung der Nachtdienste über die Personen prüfen." : ""}`
     : verteilungOffen ? "Die Prüfung nennt für diesen Monat keine Konflikte. Die Verteilung der Nachtdienste über die Personen prüfen."
       : "Die Prüfung nennt für diesen Monat keine Konflikte.";
-  return { gut, konflikte, eng, probe, empfehlung };
+  return { gut, konflikte, eng, probe, belege, synthese, empfehlung };
 }
 
 /** Der Betrieb in der Sicht der Rolle, auf dem das Gutachten rechnet. */
@@ -330,7 +444,121 @@ export function verbesserungZaehlen({ sitzung, bestand, ym, heute, ergebnis }) {
 
 const istDispatcher = (d) => istObj(d) && typeof d.status === "function" && typeof d.ausfuehren === "function";
 const F18_GEMINI_TEXT_MAX = 4000;
+const YM_RE = /^20\d{2}-(0[1-9]|1[0-2])$/;
+const TAG_RE = /^\d{4}-\d{2}-\d{2}$/;
+const SPERRWOERTER_F18 = /punktzahl|\bscore\b|gesamtnote|schulnote|rangliste|leistungsbewertung|unzuverl|zuverl[äa]ssig|rechtssicher|rechtskonform|gesetzeskonform/i;
 const fremdeSitzung = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+const istIsoTag = (s) => typeof s === "string" && TAG_RE.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
+  && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+
+/**
+ * Prüft einen F18-Entwurfstext gegen Personen-Scoring und unzulässige Rechtsgarantie-Aussagen.
+ * @param {unknown} text
+ */
+export function gutachtenTextZulaessig(text) {
+  if (typeof text !== "string") return false;
+  const s = text.normalize("NFKC").replace(/\p{Cf}/gu, "").trim();
+  if (!s || [...s].length > F18_GEMINI_TEXT_MAX) return false;
+  return !SPERRWOERTER_F18.test(s);
+}
+
+/**
+ * Rechnet geprüfte, rein unpersönliche `kennzahl.wert`-Fakten für F18 (Plan-Gutachten).
+ * Fail-closed `null` bei ungültiger Sicht, zu großem Betrieb oder ungültigem Monat/Datum.
+ * @param {any} sicht @param {string} ym @param {string} heute
+ * @returns {Array<{ feld: "kennzahl.wert", ref: string, wert: number }> | null}
+ */
+export function gutachtenKennzahlenGeprueft(sicht, ym, heute) {
+  if (!istObj(sicht) || typeof ym !== "string" || !YM_RE.test(ym) || !istIsoTag(heute)) return null;
+  if (liste(sicht.personen).length > ERKLAERER_PERSONEN) return null;
+  const m = {
+    ...sicht,
+    personen: liste(sicht.personen),
+    dienstarten: liste(sicht.dienstarten),
+    abwesenheiten: liste(sicht.abwesenheiten),
+    abweichungen: istObj(sicht.abweichungen) ? sicht.abweichungen : {},
+    einspruenge: liste(sicht.einspruenge),
+    qualifikationen: liste(sicht.qualifikationen),
+    einheiten: liste(sicht.einheiten),
+    einstellungen: istObj(sicht.einstellungen) ? sicht.einstellungen : {},
+  };
+  try {
+    const g = mitTagesdatum(heute, () => mitMerkmalen(() => false, () => gutachtenText(m, ym)));
+    if (!g || g.leer) return [];
+    const bes = Array.isArray(g.belege) ? g.belege.find((b) => b && b.id === "beleg-besetzung") : null;
+    const pr = Array.isArray(g.belege) ? g.belege.find((b) => b && b.id === "beleg-probe") : null;
+    const vt = Array.isArray(g.belege) ? g.belege.find((b) => b && b.id === "beleg-verteilung") : null;
+    const syn = g.synthese || {};
+    /** @type {Array<{ feld: "kennzahl.wert", ref: string, wert: number }>} */
+    const fakten = [];
+    const dazu = (ref, w) => {
+      if (typeof w === "number" && Number.isFinite(w)) fakten.push({ feld: "kennzahl.wert", ref, wert: w });
+    };
+    if (bes) {
+      dazu("gutachten.eingeteilt", bes.eingeteilt);
+      dazu("gutachten.stellen", bes.stellen);
+      dazu("gutachten.offen", bes.offen);
+      dazu("gutachten.ohne_reserve", bes.ohneReserve);
+      dazu("gutachten.qual_offen", bes.qualOffen);
+    }
+    dazu("gutachten.befunde_gesamt", syn.befundeGesamt);
+    dazu("gutachten.konflikt_gruppen", syn.konfliktGruppenAnzahl);
+    if (pr) {
+      dazu("gutachten.probe_geprueft", pr.geprueft);
+      dazu("gutachten.probe_ohne_ersatz", pr.diensteOhneErsatz);
+    }
+    if (vt) {
+      dazu("gutachten.verteilung_verletzt", vt.verletzt);
+    }
+    return fakten;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Faktenquelle des Gateways für F18 (WP-I12-Schnittstelle).
+ * @param {string | (() => string)} heute JJJJ-MM-TT
+ */
+export const gutachtenFaktenquelle = (heute) => ({ funktion, sicht, zeitraum } = /** @type {any} */ ({})) => {
+  if (funktion !== "F18" || !istObj(zeitraum) || typeof zeitraum.von !== "string" || !istIsoTag(zeitraum.von)) return [];
+  const tag = typeof heute === "function" ? heute() : heute;
+  return gutachtenKennzahlenGeprueft(sicht, zeitraum.von.slice(0, 7), tag) || [];
+};
+
+/**
+ * P-10-Gegenrechnung für F18: prüft Sperrwörter (kein Personen-Scoring, keine
+ * unzulässige Rechtsgarantie) sowie Zahlentreue bei vorhandenen `kennzahl.wert`-Fakten.
+ * @param {{ ausgabe: any, paket: any }} a
+ * @returns {{ ok: boolean }}
+ */
+export function gutachtenGegenrechnung(a) {
+  try {
+    if (!istObj(a) || !istObj(a.ausgabe) || !istObj(a.paket)) return { ok: false };
+    const { ausgabe, paket } = a;
+    if (paket.funktion !== "F18" || !Array.isArray(paket.fakten)) return { ok: false };
+    if (ausgabe.text !== undefined && !gutachtenTextZulaessig(ausgabe.text)) return { ok: false };
+    const jeRef = new Map();
+    for (const f of paket.fakten) {
+      if (istObj(f) && f.feld === "kennzahl.wert" && typeof f.ref === "string" && typeof f.wert === "number" && Number.isFinite(f.wert)) {
+        jeRef.set(f.ref, f.wert);
+      }
+    }
+    if (jeRef.size > 0) {
+      const erlaubteDaten = [];
+      if (istObj(paket.zeitraum)) {
+        if (typeof paket.zeitraum.von === "string") erlaubteDaten.push(paket.zeitraum.von);
+        if (typeof paket.zeitraum.bis === "string") erlaubteDaten.push(paket.zeitraum.bis);
+      }
+      if (!ausgabeZahlenInMenge(ausgabe, new Set(jeRef.values()), { jeRef, erlaubteDaten })) {
+        return { ok: false };
+      }
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false };
+  }
+}
 
 /** Optionaler KI-Entwurf über den injizierten Dispatcher. Fail-closed: ohne offenes Gate, bei Fehler oder unvollständiger Kennzeichnung null. */
 async function gutachtenZusammenfassungHolen(dispatcher, sitzung, ym, creditsFreigabe) {
@@ -354,7 +582,7 @@ async function gutachtenZusammenfassungHolen(dispatcher, sitzung, ym, creditsFre
     const e = r.ergebnis;
     const text = e.status === "fertig" && istObj(e.ergebnis) && typeof e.ergebnis.text === "string" ? e.ergebnis.text.trim() : "";
     const k = e.kennzeichnung;
-    if (!text || [...text].length > F18_GEMINI_TEXT_MAX || !istObj(k) || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) return null;
+    if (!text || !gutachtenTextZulaessig(text) || !istObj(k) || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) return null;
     return {
       verfuegbar: true,
       text,
@@ -380,7 +608,7 @@ export async function begutachten(o) {
   const a = o.anfrage;
   if (!istObj(a) || Object.getOwnPropertySymbols(a).length > 0
     || Object.keys(a).some((k) => k !== "ym" && k !== "creditsFreigabe")
-    || typeof a.ym !== "string" || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(a.ym)) throw EINGABE();
+    || typeof a.ym !== "string" || !YM_RE.test(a.ym)) throw EINGABE();
   const hatAnfrageFreigabe = Object.hasOwn(a, "creditsFreigabe") && a.creditsFreigabe !== undefined;
   if (hatAnfrageFreigabe && (!Number.isInteger(a.creditsFreigabe) || a.creditsFreigabe < 0 || a.creditsFreigabe > 40)) {
     throw EINGABE();
@@ -390,7 +618,7 @@ export async function begutachten(o) {
     : (Number.isInteger(o.creditsFreigabe) && o.creditsFreigabe >= 0 && o.creditsFreigabe <= 40 ? o.creditsFreigabe : undefined);
 
   const m = gutachtenSicht(sitzung, await o.ladeBestand(sitzung.bestand));
-  const basis = { funktion: "F18", quelle: "berechnet", ym: a.ym, hinweis: GUTACHTEN_HINWEIS,
+  const basis = { funktion: "F18", quelle: "berechnet", ym: a.ym, hinweis: GUTACHTEN_HINWEIS, transparenz: GUTACHTEN_TRANSPARENZ,
     ...mitTagesdatum(o.heute, () => mitMerkmalen(() => false, () => gutachtenText(m, a.ym))) };
   if (basis.leer || fremdeSitzung(sitzung) || !istDispatcher(o.dispatcher)) return basis;
   const zusammenfassung = await gutachtenZusammenfassungHolen(o.dispatcher, sitzung, a.ym, creditsFreigabe);

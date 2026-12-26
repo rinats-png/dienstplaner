@@ -445,6 +445,18 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
   const zweiterFaktor = systemLauf ? false : Boolean(s && s.zweifaktor === true);
   const auditKennung = systemLauf ? "system:takt" : kennungPerson(s);
 
+  const cacheErg = await preisCacheAusStoreLaden(store);
+  if (cacheErg && cacheErg.ok === false) {
+    return {
+      ok: false,
+      fehler: "preisverwaltung_nicht_verfuegbar",
+      angewendet: [],
+      klaerungErforderlich: [],
+      verworfen: [],
+      unveraendert: [],
+    };
+  }
+
   const ergebnis = await zustandAendern(store, async (z) => {
     const angewendet = [];
     const klaerungErforderlich = [];
@@ -545,7 +557,7 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
           return;
         }
 
-        if (istVersionAb2027(versionId) || aktuell.istGrosskunde || !aktuell.automatischWirksam) {
+        if (istVersionAb2027(versionId, preisversion(versionId)) || aktuell.istGrosskunde || !aktuell.automatischWirksam) {
           if (!eintrag.klaerungOffen) {
             eintrag.klaerungOffen = true;
             auditEintragen(z, {
@@ -670,7 +682,7 @@ export async function tarifwechselStichtagPruefen(store = defaultStore(), deps =
 /**
  * Haupt-Handler für `/api/tarifwechsel` und Unterrouten.
  * @param {Request} req
- * @param {{ store?: any, protokollFn?: typeof protokoll, sitzungLesenFn?: typeof arbeitssitzungLesen, bestandLesenFn?: typeof bestandLesen, bestandSchreibenFn?: typeof bestandSchreiben, betreiberFaktorFrischFn?: typeof betreiberFaktorFrisch }} [deps]
+ * @param {{ store?: any, protokollFn?: typeof protokoll, sitzungLesenFn?: typeof arbeitssitzungLesen, bestandLesenFn?: typeof bestandLesen, bestandSchreibenFn?: typeof bestandSchreiben, betreiberFaktorFrischFn?: typeof betreiberFaktorFrisch, bremseFn?: typeof bremse }} [deps]
  */
 export async function tarifwechselBehandeln(req, deps = {}) {
   const url = new URL(req.url);
@@ -682,6 +694,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
   const auditFn = typeof deps.protokollFn === "function" ? deps.protokollFn : protokoll;
   const sitzungFn = typeof deps.sitzungLesenFn === "function" ? deps.sitzungLesenFn : arbeitssitzungLesen;
   const bestandFn = typeof deps.bestandLesenFn === "function" ? deps.bestandLesenFn : bestandLesen;
+  const bremseFn = typeof deps.bremseFn === "function" ? deps.bremseFn : bremse;
 
   try {
     const s = (await sitzungFn(req, { store })).sitzung;
@@ -724,6 +737,8 @@ export async function tarifwechselBehandeln(req, deps = {}) {
     /* GET /api/tarifwechsel/status */
     if (pfad === "/api/tarifwechsel/status") {
       if (req.method !== "GET") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
+      const bzLesen = await bremseFn("lesen", kennungPerson(s));
+      if (!bzLesen.frei) return zuVielAntwort(bzLesen.wartet);
       const qMandant = url.searchParams.get("mandantId") || undefined;
       const qBestand = url.searchParams.get("bestand") || undefined;
       const ziel = await zielMandantAufloesen(s, bestandDaten, qMandant, qBestand, qaRaum, qaMandanten);
@@ -750,7 +765,7 @@ export async function tarifwechselBehandeln(req, deps = {}) {
     }
 
     if (req.method !== "POST") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
-    const bz = await bremse("schreiben", kennungPerson(s));
+    const bz = await bremseFn("schreiben", kennungPerson(s));
     if (!bz.frei) return zuVielAntwort(bz.wartet);
     const parsed = await rumpfLesen(req);
     if ("koerper" in parsed) return antwort(parsed.koerper, parsed.status);
@@ -841,6 +856,10 @@ export async function tarifwechselBehandeln(req, deps = {}) {
       const kzPr = kennzahlenPruefen(body.kennzahlen);
       if ("fehler" in kzPr) return antwort({ fehler: kzPr.fehler }, 422);
 
+      const cacheErg = await preisCacheAusStoreLaden(store);
+      if (cacheErg && cacheErg.ok === false) {
+        return antwort({ fehler: "Preisverwaltung gerade nicht verfügbar." }, 503);
+      }
       const ergebnis = await zustandAendern(store, (z) => {
         const defaultVersion = typeof body.preisversion === "string"
           ? body.preisversion

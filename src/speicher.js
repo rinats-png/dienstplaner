@@ -586,17 +586,54 @@ const geraetRumpf = (g) => JSON.stringify(g === undefined ? {} : { geraet: g });
    gehört zum Gerät (Browser), nicht zur Person; er ist kein Geheimnis des
    Servers (der Endpunkt steht ohnehin im Browser). */
 const PUSHGERAET = "centric:pushgeraet";
-function geraetMerken(endpoint) {
-  try { localStorage.setItem(PUSHGERAET, endpoint ? JSON.stringify({ endpoint }) : "keins"); } catch { /* egal */ }
-}
-/** Der gemerkte Endpunkt oder null (nichts oder „keins“ gemerkt). */
-function gemerkterEndpunkt() {
+function geraetEintrag() {
   try {
     const w = localStorage.getItem(PUSHGERAET);
     if (!w || w === "keins") return null;
     const g = JSON.parse(w);
-    return g && typeof g.endpoint === "string" && g.endpoint ? g.endpoint : null;
+    if (!g || typeof g.endpoint !== "string" || !g.endpoint) return null;
+    return { endpoint: g.endpoint, zeit: typeof g.zeit === "string" ? g.zeit : null };
   } catch { return null; }
+}
+function geraetMerken(endpoint, zeit) {
+  try {
+    if (!endpoint) { localStorage.setItem(PUSHGERAET, "keins"); return; }
+    localStorage.setItem(PUSHGERAET, JSON.stringify(zeit ? { endpoint, zeit } : { endpoint }));
+  } catch { /* egal */ }
+}
+/** Der gemerkte Endpunkt oder null (nichts oder „keins“ gemerkt). */
+const gemerkterEndpunkt = () => (geraetEintrag() || {}).endpoint || null;
+
+/** Vergleicht die applicationServerKey-Bytes einer Browser-Anmeldung mit dem aktuellen VAPID-Schlüssel. */
+function pushSchluesselGleich(sub, erwartet) {
+  try {
+    const roh = sub && sub.options && sub.options.applicationServerKey;
+    if (!roh) return false;
+    const ist = roh instanceof Uint8Array
+      ? roh
+      : ArrayBuffer.isView(roh)
+        ? new Uint8Array(roh.buffer, roh.byteOffset, roh.byteLength)
+        : roh instanceof ArrayBuffer
+          ? new Uint8Array(roh)
+          : null;
+    if (!ist || ist.length !== erwartet.length) return false;
+    for (let i = 0; i < ist.length; i += 1) if (ist[i] !== erwartet[i]) return false;
+    return true;
+  } catch { return false; }
+}
+
+/** Räumt den lokalen Push-Merker, wenn der Server eine 404/410-Löschung („erloschen“) meldet. */
+function pushErloschenAbgleichen(standListe) {
+  const eintrag = geraetEintrag();
+  if (!eintrag || !Array.isArray(standListe)) return;
+  const gemerktMs = eintrag.zeit ? Date.parse(eintrag.zeit) : NaN;
+  const erloschen = standListe.some((x) => {
+    if (!x || x.kanal !== "push" || x.stand !== "uebersprungen" || x.grund !== "erloschen") return false;
+    if (!Number.isFinite(gemerktMs)) return true;
+    const xMs = x.zeit ? Date.parse(x.zeit) : NaN;
+    return Number.isFinite(xMs) && xMs >= gemerktMs;
+  });
+  if (erloschen) geraetMerken(null);
 }
 /**
  * Synchron: `{endpoint}`, `null` (keine Anmeldung möglich oder bekannt keine) oder `undefined` (unbekannt).
@@ -629,7 +666,37 @@ export async function pushGeraetAuffrischen() {
   const g = await diesesGeraet();
   if (g === undefined) return;
   const alt = gemerkterEndpunkt();
-  if (alt && (!g || g.endpoint !== alt)) return;
+  /* PROD-33: Angemeldet gegen den Server abgleichen (deaktiviertes Push, rotierter VAPID-Schlüssel, 404/410-Status).
+     Ohne Sitzung bleibt die E-9-Regel (L1/L2) unverändert. */
+  if (token) {
+    try {
+      const a = await fetch("/zustellung/schluessel", { headers: kopf() });
+      if (a.status === 410) { geraetMerken(null); return; }
+      if (a.ok) {
+        const d = await a.json();
+        if (d && !d.vapid) {
+          geraetMerken(null);
+          return;
+        }
+        if (d && typeof d.vapid === "string" && g && g.endpoint) {
+          try {
+            const reg = await navigator.serviceWorker.getRegistration();
+            const sub = reg && await reg.pushManager.getSubscription();
+            if (sub && !pushSchluesselGleich(sub, b64(d.vapid))) {
+              try { await sub.unsubscribe(); } catch { /* egal */ }
+              geraetMerken(null);
+              return;
+            }
+          } catch { /* Browserprüfung fehlgeschlagen: lokalen Stand nicht blind leeren */ }
+        }
+      } else {
+        await rumpfVerwerfen(a);
+      }
+    } catch { /* Netzproblem: lokalen Stand behalten */ }
+    try { await zustellStatusLaden(); } catch { /* Zusatzinformation */ }
+    if (!gemerkterEndpunkt() && alt) return;
+  }
+  if (alt) return;
   geraetMerken(g && g.endpoint);
 }
 
@@ -2443,8 +2510,13 @@ export async function gutachtenStatus() {
     return r.status === 200 && !!(r.daten && r.daten.verfuegbar === true);
   } catch { return false; }
 }
-export async function gutachtenLaden(ym) {
-  const r = await ruf("gutachten", { method: "POST", body: JSON.stringify({ ym }) });
+export async function gutachtenLaden(ym, opt = null) {
+  const freigabe = opt && typeof opt === "object" && Number.isInteger(opt.creditsFreigabe)
+    && opt.creditsFreigabe >= 0 && opt.creditsFreigabe <= 40
+    ? opt.creditsFreigabe
+    : undefined;
+  const body = freigabe !== undefined ? { ym, creditsFreigabe: freigabe } : { ym };
+  const r = await ruf("gutachten", { method: "POST", body: JSON.stringify(body) });
   return { status: r.status, daten: r.daten };
 }
 
@@ -2498,8 +2570,15 @@ export async function zustellwerte() {
   try {
     /* W5 P-1: Seit Nachtrag B7 verlangt der Server hier eine Sitzung — ohne Kopf kam immer 401, also nie ein Schlüssel. */
     const a = await fetch("/zustellung/schluessel", { headers: kopf() });
-    if (!a.ok) { await rumpfVerwerfen(a); return { vapid: null, mail: false, mailbestaetigung: false }; }
-    return await a.json();
+    if (!a.ok) {
+      if (a.status === 410) geraetMerken(null);
+      await rumpfVerwerfen(a);
+      return { vapid: null, mail: false, mailbestaetigung: false };
+    }
+    const d = await a.json();
+    /* PROD-33: Ist Push auf dem Server deaktiviert (kein VAPID), darf ein alter Merker nicht „aktiv“ vortäuschen. */
+    if (d && !d.vapid) geraetMerken(null);
+    return d;
   } catch { return { vapid: null, mail: false, mailbestaetigung: false }; }
 }
 
@@ -2510,9 +2589,15 @@ export async function zustellStatusLaden() {
   if (!token) return [];
   try {
     const a = await fetch("/zustellung/status", { headers: kopf() });
-    if (!a.ok) { await rumpfVerwerfen(a); return []; }
+    if (!a.ok) {
+      if (a.status === 404 || a.status === 410) geraetMerken(null);
+      await rumpfVerwerfen(a);
+      return [];
+    }
     const d = await a.json();
-    return Array.isArray(d && d.stand) ? d.stand : [];
+    const stand = Array.isArray(d && d.stand) ? d.stand : [];
+    pushErloschenAbgleichen(stand);
+    return stand;
   } catch { return []; }
 }
 
@@ -2599,10 +2684,18 @@ export async function pushEinschalten(personId) {
 
   const reg = await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
   await navigator.serviceWorker.ready;
+  const zielSchluessel = b64(vapid);
   const vorhanden = await reg.pushManager.getSubscription();
-  const anmeldung = vorhanden || await reg.pushManager.subscribe({
-    userVisibleOnly: true, applicationServerKey: b64(vapid) });
-  geraetMerken(anmeldung.endpoint);      // M1: fürs synchrone Abmelden
+  /* PROD-33: Nur wiederverwenden, wenn der applicationServerKey zum aktuellen Server-VAPID-Schlüssel passt. */
+  const passt = vorhanden && pushSchluesselGleich(vorhanden, zielSchluessel);
+  if (vorhanden && !passt) {
+    try { await vorhanden.unsubscribe(); } catch { /* trotzdem neu anmelden */ }
+    geraetMerken(null);
+  }
+  const anmeldung = passt ? vorhanden : await reg.pushManager.subscribe({
+    userVisibleOnly: true, applicationServerKey: zielSchluessel });
+  const vorherGeraet = geraetEintrag();
+  geraetMerken(anmeldung.endpoint, new Date().toISOString());      // M1: fürs synchrone Abmelden + Zeitstempel für 404/410-Abgleich
 
   /* Die Person kommt aus der Sitzung des Servers, nicht von hier — sonst
      ließe sich die Anmeldung einer Kollegin überschreiben. */
@@ -2614,9 +2707,17 @@ export async function pushEinschalten(personId) {
     let d = null;
     try { d = await a.json(); } catch { /* leer */ }
     if (d && d.grund === "push-anmeldung-gesperrt") {
-      if (!vorhanden) { try { await anmeldung.unsubscribe(); geraetMerken(null); } catch { /* egal */ } }
+      if (!passt) { try { await anmeldung.unsubscribe(); geraetMerken(null); } catch { /* egal */ } }
+      else geraetMerken(vorherGeraet && vorherGeraet.endpoint, vorherGeraet && vorherGeraet.zeit);
       throw new Error(PUSH_ANMELDUNG_GESPERRT_TEXT);
     }
+    if (a.status === 404 || a.status === 410) {
+      try { await anmeldung.unsubscribe(); } catch { /* egal */ }
+      geraetMerken(null);
+      throw new Error("Mitteilungen auf diesem Gerät sind auf dem Server nicht mehr verfügbar.");
+    }
+    if (!passt) { try { await anmeldung.unsubscribe(); geraetMerken(null); } catch { /* egal */ } }
+    else geraetMerken(vorherGeraet && vorherGeraet.endpoint, vorherGeraet && vorherGeraet.zeit);
     throw new Error("Die Anmeldung konnte nicht gespeichert werden.");
   }
   return anmeldung.toJSON();

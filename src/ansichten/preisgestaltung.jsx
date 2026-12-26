@@ -19,6 +19,7 @@ import {
   PAKET_FREIGABEN,
   abrechnungsGrund,
   folgemonatsanfang,
+  kanonischesPaket,
   paketBuchbar,
   paketGekuendigtZum,
   pilotImZeitraum,
@@ -63,9 +64,20 @@ export function Preisgestaltung({ m, p, akt }) {
   const tarifInfo = tarifVon(pv, m && m.tarif);
   const maxInkl = tarifInfo && tarifInfo.paketeInklusive > 0 ? tarifInfo.paketeInklusive : 0;
   const hatInklusiv = maxInkl > 0;
-  const gebuchtePakete = Array.isArray(m && m.pakete)
-    ? [...new Set(m.pakete.filter((id) => typeof id === "string" && id !== "" && id !== "kern" && Object.hasOwn(pv.pakete, id) && !paketGekuendigtZum(m, id, wirksamAb)))]
-    : [];
+  const paketPreis = (id) => (Object.hasOwn(pv.pakete, id) ? pv.pakete[id] : pv.pakete[kanonischesPaket(id)]);
+  const gebuchtePakete = (() => {
+    const aus = [];
+    const gesehen = new Set();
+    for (const roh of (Array.isArray(m && m.pakete) ? m.pakete : [])) {
+      if (typeof roh !== "string" || roh === "" || roh === "kern") continue;
+      const kId = kanonischesPaket(roh);
+      const zielId = Object.hasOwn(pv.pakete, kId) ? kId : (Object.hasOwn(pv.pakete, roh) ? roh : "");
+      if (!zielId || gesehen.has(kId) || paketGekuendigtZum(m, roh, wirksamAb)) continue;
+      gesehen.add(kId);
+      aus.push(zielId);
+    }
+    return aus;
+  })();
   const hatAbrechnungsgruende = !!(
     (Array.isArray(m && m.paketZustimmungen) && m.paketZustimmungen.length > 0)
     || (Array.isArray(m && m.paketGrundlage) && m.paketGrundlage.length > 0)
@@ -75,10 +87,12 @@ export function Preisgestaltung({ m, p, akt }) {
     if (pilotImZeitraum(m, wirksamAb)) return false;
     if (!paketBuchbar(id, BRANCHENMODULE, PAKET_FREIGABEN)) return false;
     if (!hatAbrechnungsgruende) return true;
-    return abrechnungsGrund(m, id, wirksamAb, pv.pakete[id]) !== null;
+    return abrechnungsGrund(m, id, wirksamAb, paketPreis(id)) !== null;
   };
   const gespeicherteAuswahl = inklusivPaketeVon(m);
-  const wahlAktiv = Array.isArray(gespeicherteAuswahl) ? gespeicherteAuswahl.slice(0, maxInkl) : [];
+  const wahlAktiv = Array.isArray(gespeicherteAuswahl)
+    ? [...new Set(gespeicherteAuswahl.map((id) => kanonischesPaket(id)))].slice(0, maxInkl)
+    : [];
   const auswahlAuto = hatInklusiv
     ? inklusivPaketeAuswaehlen(pv, gebuchtePakete, { inklPakete: maxInkl, berechenbar })
     : null;
@@ -201,7 +215,7 @@ export function Preisgestaltung({ m, p, akt }) {
                             ? " — bereits im anderen Platz gewählt"
                             : nichtBerech
                               ? " — derzeit nicht berechenbar"
-                              : ` (${eur(pv.pakete[id])})`;
+                              : ` (${eur(paketPreis(id))})`;
                         return (
                           <option key={id} value={id} disabled={enthalten || anderswo}>
                             {`${paketName(id)}${hinweis}`}
@@ -219,19 +233,32 @@ export function Preisgestaltung({ m, p, akt }) {
                     <span style={{ color: C.dim, fontWeight: 550 }}>{modusText}</span>
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-                    <span style={{ color: C.dimmer }}>Inklusive (0,00 €)</span>
+                    <span style={{ color: C.dimmer }}>
+                      {auswahlIst.posten.some((x) => x.status === "angerechnet") ? "Inklusive / Anrechnung" : "Inklusive (0,00 €)"}
+                    </span>
                     <span style={{ color: C.ok, fontWeight: 550 }}>
                       {auswahlIst.inklusive.length > 0
-                        ? auswahlIst.inklusive.map((id) => `${paketName(id)} (${auswahlIst.gewuenscht.includes(id) ? "manuell" : "automatisch"})`).join(", ")
+                        ? auswahlIst.inklusive.map((id) => {
+                            const posten = auswahlIst.posten.find((x) => x.id === id);
+                            const art = auswahlIst.gewuenscht.includes(id) ? "manuell" : "automatisch";
+                            return posten && posten.status === "angerechnet" && typeof posten.anrechnung === "number"
+                              ? `${paketName(id)} (${eur(posten.anrechnung)} angerechnet, ${art})`
+                              : `${paketName(id)} (${art})`;
+                          }).join(", ")
                         : "—"}
                     </span>
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
                     <span style={{ color: C.dimmer }}>Berechnet</span>
                     <span style={{ color: C.dim, ...NUM }}>
-                      {auswahlIst.berechnet.length > 0
-                        ? auswahlIst.berechnet.map((id) => `${paketName(id)} (${eur(pv.pakete[id])})`).join(", ")
-                        : "0,00 € (keine weiteren Pakete)"}
+                      {(() => {
+                        const angerechnete = auswahlIst.posten
+                          .filter((x) => x.status === "angerechnet" && x.betrag > 0)
+                          .map((x) => `${paketName(x.id)} (${eur(x.betrag)} Restbetrag)`);
+                        const vollBerechnet = auswahlIst.berechnet.map((id) => `${paketName(id)} (${eur(paketPreis(id))})`);
+                        const teile = [...angerechnete, ...vollBerechnet];
+                        return teile.length > 0 ? teile.join(", ") : "0,00 € (keine weiteren Pakete)";
+                      })()}
                     </span>
                   </div>
                   {auswahlIst.enthalten.length > 0 && (

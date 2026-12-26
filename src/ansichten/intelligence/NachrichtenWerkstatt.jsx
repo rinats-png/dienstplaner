@@ -70,7 +70,10 @@ export const WERKSTATT_TEXTE = Object.freeze({
   entwurfTag: "Dieser Zeitraum ist im Dienstplan noch nicht veröffentlicht. Eine Nachricht an Beschäftigte dazu ist erst nach der Veröffentlichung möglich.",
   vergangen: "Dieser Tag liegt in der Vergangenheit. Dazu wird keine Nachricht entworfen.",
 });
-const RAHMEN = { border: "1px solid var(--v4-line-soft)", background: "var(--v4-flaeche-still)", borderRadius: "var(--v4-r-klein)", padding: 12, maxWidth: "100%", overflowWrap: "anywhere" };
+const RAHMEN = { border: "1px solid var(--v4-line-soft)", background: "var(--v4-flaeche-still)", borderRadius: "var(--v4-r-klein)", padding: 12, maxWidth: "100%", boxSizing: "border-box", overflowWrap: "anywhere" };
+const FELD_STIL = { minWidth: 0 };
+const EINGABE_STIL = { width: "100%", maxWidth: "100%", boxSizing: "border-box" };
+const KNOPF_STIL = { maxWidth: "100%", whiteSpace: "normal" };
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
 const text = (w) => (typeof w === "string" ? w : "");
@@ -142,7 +145,7 @@ export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKo
   const liste = Array.isArray(e.empfaenger) ? e.empfaenger : [];
   const tagesvorlage = !!e.vorlage && ["schichtwechsel", "planaenderung", "dienstbeginn_erinnerung"].includes(e.vorlage.id);
   return (
-    <div>
+    <div style={{ maxWidth: "100%", overflowWrap: "anywhere" }}>
       <h4 style={{ margin: "10px 0 4px" }}>
         {WERKSTATT_TEXTE.entwurf}
         {fremdInfo ? <> — <span lang={fremdSprache}>{`${fremdInfo.label} · ${fremdInfo.entwurfLabel}`}</span></> : null}
@@ -164,7 +167,7 @@ export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKo
         </div>
       ) : null}
       {e.original && typeof e.original === "object" ? <details><summary>{WERKSTATT_TEXTE.original}</summary><p lang="de">{text(e.original.betreff)}</p><p lang="de">{text(e.original.text)}</p></details> : null}
-      <Btn onClick={() => onKopieren && onKopieren(aktuell)}>{WERKSTATT_TEXTE.kopieren}</Btn>
+      <Btn style={KNOPF_STIL} onClick={() => onKopieren && onKopieren(aktuell)}>{WERKSTATT_TEXTE.kopieren}</Btn>
       {kopiert ? <span role="status"> {WERKSTATT_TEXTE.kopiert}</span> : null}
       <h4 style={{ margin: "10px 0 4px" }}>{WERKSTATT_TEXTE.empfaenger}</h4>
       {tagesvorlage ? <p>{WERKSTATT_TEXTE.tagesvorlage}</p> : null}
@@ -198,36 +201,36 @@ export function WerkstattFormular({ rolle, katalog, einheiten, dienstarten, eing
     <section aria-label={WERKSTATT_TEXTE.titel} style={RAHMEN}>
       <h3 style={{ marginTop: 0 }}>{WERKSTATT_TEXTE.titel}</h3>
       <p>{WERKSTATT_TEXTE.einfuehrung}</p>
-      <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", marginBottom: 10 }}>
-        <Field label={WERKSTATT_TEXTE.vorlage}>
-          <Sel value={eingaben.vorlage} onChange={(ev) => onEingabe("vorlage", ev.target.value)}>
+      <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(min(180px, 100%), 1fr))", marginBottom: 10 }}>
+        <Field label={WERKSTATT_TEXTE.vorlage} style={FELD_STIL}>
+          <Sel style={EINGABE_STIL} value={eingaben.vorlage} onChange={(ev) => onEingabe("vorlage", ev.target.value)}>
             <option value="">{WERKSTATT_TEXTE.vorlageWahl}</option>
             {vorlagen.map((v) => <option key={text(v.id)} value={text(v.id)}>{text(v.titel)}</option>)}
           </Sel>
         </Field>
-        {braucht("datum") ? <Field label={WERKSTATT_TEXTE.datum}><Inp type="date" value={eingaben.datum} onChange={(ev) => onEingabe("datum", ev.target.value)} /></Field> : null}
-        {braucht("monat") ? <Field label={WERKSTATT_TEXTE.monat}><Inp type="month" value={eingaben.monat} onChange={(ev) => onEingabe("monat", ev.target.value)} /></Field> : null}
+        {braucht("datum") ? <Field label={WERKSTATT_TEXTE.datum} style={FELD_STIL}><Inp style={EINGABE_STIL} type="date" value={eingaben.datum} onChange={(ev) => onEingabe("datum", ev.target.value)} /></Field> : null}
+        {braucht("monat") ? <Field label={WERKSTATT_TEXTE.monat} style={FELD_STIL}><Inp style={EINGABE_STIL} type="month" value={eingaben.monat} onChange={(ev) => onEingabe("monat", ev.target.value)} /></Field> : null}
         {braucht("dienstart") ? (
-          <Field label={WERKSTATT_TEXTE.dienstart}>
-            <Sel value={eingaben.dienstart} onChange={(ev) => onEingabe("dienstart", ev.target.value)}>
+          <Field label={WERKSTATT_TEXTE.dienstart} style={FELD_STIL}>
+            <Sel style={EINGABE_STIL} value={eingaben.dienstart} onChange={(ev) => onEingabe("dienstart", ev.target.value)}>
               <option value="">{WERKSTATT_TEXTE.wahl}</option>
               {liste(dienstarten).map((d) => <option key={String(d.id)} value={String(d.id)}>{nameVon(d)}</option>)}
             </Sel>
           </Field>) : null}
         {braucht("einheit") ? (
-          <Field label={WERKSTATT_TEXTE.einheit}>
-            <Sel value={eingaben.einheit} onChange={(ev) => onEingabe("einheit", ev.target.value)}>
+          <Field label={WERKSTATT_TEXTE.einheit} style={FELD_STIL}>
+            <Sel style={EINGABE_STIL} value={eingaben.einheit} onChange={(ev) => onEingabe("einheit", ev.target.value)}>
               <option value="">{WERKSTATT_TEXTE.wahl}</option>
               {liste(einheiten).filter((x) => !x.pool).map((x) => <option key={String(x.id)} value={String(x.id)}>{nameVon(x)}</option>)}
             </Sel>
           </Field>) : null}
         {braucht("stichworte") ? (
-          <Field label={WERKSTATT_TEXTE.stichworte}>
-            <textarea className="inp" rows={3} maxLength={200} style={{ width: "100%", boxSizing: "border-box" }} value={eingaben.stichworte} onChange={(ev) => onEingabe("stichworte", ev.target.value)} />
+          <Field label={WERKSTATT_TEXTE.stichworte} style={FELD_STIL}>
+            <textarea className="inp" rows={3} maxLength={200} style={EINGABE_STIL} value={eingaben.stichworte} onChange={(ev) => onEingabe("stichworte", ev.target.value)} />
           </Field>) : null}
         {sprachen.length > 1 ? (
-          <Field label={WERKSTATT_TEXTE.sprache}>
-            <Sel value={eingaben.sprache} onChange={(ev) => onEingabe("sprache", ev.target.value)}>
+          <Field label={WERKSTATT_TEXTE.sprache} style={FELD_STIL}>
+            <Sel style={EINGABE_STIL} value={eingaben.sprache} onChange={(ev) => onEingabe("sprache", ev.target.value)}>
               {sprachen.map((s) => <option key={s} value={s}>{SPRACHEN[s]}</option>)}
             </Sel>
           </Field>) : null}
@@ -243,7 +246,7 @@ export function WerkstattFormular({ rolle, katalog, einheiten, dienstarten, eing
           <p lang={auswahlFremd}>{`${auswahlInfo.label} · ${auswahlInfo.entwurfLabel}: ${auswahlFreitext ? auswahlInfo.modellHinweis : auswahlInfo.hinweis}`}</p>
         </div>
       ) : null}
-      <Btn onClick={onLos} disabled={busy}>{WERKSTATT_TEXTE.knopf}</Btn>
+      <Btn style={KNOPF_STIL} onClick={onLos} disabled={busy}>{WERKSTATT_TEXTE.knopf}</Btn>
       <p role="status" aria-live="polite">{busy ? WERKSTATT_TEXTE.wartet : meldung}</p>
       {entwurfVeraltet
         ? <p role="status" data-entwurf-veraltet="true">{WERKSTATT_TEXTE.entwurfVeraltet}</p>
