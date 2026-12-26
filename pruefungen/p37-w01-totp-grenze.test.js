@@ -1,5 +1,6 @@
 /* ==========================================================================
    P37-W01 — TOTP-Fenstergrenze (RFC 6238 ±1) in p1-abnahme-*.test.js
+   // zeit-ok: prüft TOTP-Fenstergrenz-Quellcode statisch (Date.now nur als String-Assertion, alle Zeitstempel sind fest).
 
    Prüft die Schrittwahl-Logik über 30-s-Fenstergrenzen hinweg (insb. 29,9 s,
    0,15 s, mehrere aufeinanderfolgende Aufrufe im selben Slot und nach
