@@ -331,6 +331,34 @@ function textSauber(v, max, leerOk = false) {
   return t;
 }
 
+function aliasFeldAufloesen(eingabe, primaerKey, aliasKey, { max = 120, fehlerText = "" } = {}) {
+  const hatPrimaer = eingabe[primaerKey] !== undefined && eingabe[primaerKey] !== null;
+  const hatAlias = eingabe[aliasKey] !== undefined && eingabe[aliasKey] !== null;
+  if (hatPrimaer && typeof eingabe[primaerKey] !== "string") {
+    return { ok: false, fehler: `${primaerKey} muss ein Text sein.` };
+  }
+  if (hatAlias && typeof eingabe[aliasKey] !== "string") {
+    return { ok: false, fehler: `${aliasKey} muss ein Text sein.` };
+  }
+  if ((hatPrimaer && STEUERZEICHEN_RE.test(eingabe[primaerKey]))
+    || (hatAlias && STEUERZEICHEN_RE.test(eingabe[aliasKey]))) {
+    return { ok: false, fehler: fehlerText || `${primaerKey} oder ${aliasKey} enthält unzulässige Steuerzeichen.` };
+  }
+  const primaer = hatPrimaer && eingabe[primaerKey].trim() !== ""
+    ? textSauber(eingabe[primaerKey], max)
+    : "";
+  const alias = hatAlias && eingabe[aliasKey].trim() !== ""
+    ? textSauber(eingabe[aliasKey], max)
+    : "";
+  if (primaer === null || alias === null) {
+    return { ok: false, fehler: fehlerText || `${primaerKey} oder ${aliasKey} ist ungültig.` };
+  }
+  if (primaer !== "" && alias !== "" && primaer !== alias) {
+    return { ok: false, fehler: `${primaerKey} und ${aliasKey} widersprechen sich.` };
+  }
+  return { ok: true, wert: primaer || alias || null };
+}
+
 function betragCentGueltig(v, { nullErlaubt = false, positiv = false } = {}) {
   if (v === null && nullErlaubt) return true;
   if (typeof v !== "number" || !Number.isSafeInteger(v)) return false;
@@ -1242,6 +1270,8 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
 
   /** @type {Map<string, any>} */
   const mandate = new Map();
+  /** @type {Map<string, { signatur: string, mandatReferenz: string }>} */
+  const mandatIdempotenz = new Map();
   /** @type {Map<string, string>} */
   const mandatFingerabdruecke = new Map();
   /** @type {Map<string, string>} */
@@ -1290,15 +1320,23 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     if (!mandantId || enthaeltIbanMuster(mandantId)) {
       return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "mandantId fehlt, ist ungültig oder enthält eine Klartext-IBAN.");
     }
-    const mandatReferenz = textSauber(eingabe.mandatReferenz, 35);
+    let idempotenzSchluessel = null;
+    if (eingabe.idempotenzSchluessel !== undefined && eingabe.idempotenzSchluessel !== null) {
+      if (typeof eingabe.idempotenzSchluessel !== "string" || STEUERZEICHEN_RE.test(eingabe.idempotenzSchluessel)) {
+        return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "idempotenzSchluessel enthält unzulässige Zeichen/Klartext-IBAN oder ist zu kurz (8..128 ASCII-Zeichen).");
+      }
+      idempotenzSchluessel = textSauber(eingabe.idempotenzSchluessel, 128);
+      if (!idempotenzSchluessel || !IDEMPOTENZ_SCHLUESSEL_RE.test(idempotenzSchluessel) || enthaeltIbanMuster(idempotenzSchluessel)) {
+        return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "idempotenzSchluessel enthält unzulässige Zeichen/Klartext-IBAN oder ist zu kurz (8..128 ASCII-Zeichen).");
+      }
+    }
+    const mandatAlias = aliasFeldAufloesen(eingabe, "mandatReferenz", "mandatId", { max: 35 });
+    if (!mandatAlias.ok) {
+      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, mandatAlias.fehler);
+    }
+    const mandatReferenz = mandatAlias.wert;
     if (!mandatReferenz || !SEPA_REF_RE.test(mandatReferenz) || enthaeltIbanMuster(mandatReferenz)) {
       return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "mandatReferenz fehlt, entspricht nicht dem SEPA-Format (max. 35 Zeichen) oder enthält eine Klartext-IBAN.");
-    }
-    const mandatRefNorm = mandatReferenz.toLowerCase();
-    for (const bestehendeRef of mandate.keys()) {
-      if (bestehendeRef.toLowerCase() === mandatRefNorm) {
-        return fehler(ADAPTER_FEHLERCODES.MANDAT_BEREITS_VORHANDEN, "Mandatsreferenz existiert bereits.");
-      }
     }
     const schema = eingabe.schema === undefined ? "CORE" : eingabe.schema;
     if (!SEPA_SCHEMAS.includes(schema)) {
@@ -1321,12 +1359,14 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
       return fehler(ADAPTER_FEHLERCODES.IBAN_UNGUELTIG, "IBAN ist ungültig (Format oder Prüfsumme fehlgeschlagen).");
     }
     let bicGueltig = false;
+    let bicNorm = null;
     if (eingabe.bic !== undefined && eingabe.bic !== null) {
       if (typeof eingabe.bic !== "string") {
         return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "BIC muss ein Text sein.");
       }
       if (eingabe.bic.trim() !== "") {
-        if (!bicNormalisieren(eingabe.bic)) {
+        bicNorm = bicNormalisieren(eingabe.bic);
+        if (!bicNorm) {
           return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "BIC ist ungültig.");
         }
         bicGueltig = true;
@@ -1368,6 +1408,36 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
       }
     }
 
+    const mandatIdemSignatur = idempotenzSchluessel
+      ? stabileSignatur({
+        mandantId,
+        mandatReferenz,
+        verfahren,
+        schema,
+        zeichnungsDatum,
+        kontoinhaber,
+        ibanHash: ibanFingerabdruck(ibanNorm, hmacSchluessel),
+        bicHash: bicNorm ? ibanFingerabdruck(bicNorm, hmacSchluessel) : null,
+        glaubigerId,
+        kontoreferenz,
+      })
+      : null;
+    if (idempotenzSchluessel && mandatIdemSignatur) {
+      const bekannt = mandatIdempotenz.get(idempotenzSchluessel);
+      if (bekannt) {
+        if (bekannt.signatur === mandatIdemSignatur) {
+          return { ok: true, idempotent: true, mandat: klon(mandate.get(bekannt.mandatReferenz)) };
+        }
+        return fehler(ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT, "idempotenzSchluessel wurde bereits mit abweichenden Parametern verwendet.");
+      }
+    }
+    const mandatRefNorm = mandatReferenz.toLowerCase();
+    for (const bestehendeRef of mandate.keys()) {
+      if (bestehendeRef.toLowerCase() === mandatRefNorm) {
+        return fehler(ADAPTER_FEHLERCODES.MANDAT_BEREITS_VORHANDEN, "Mandatsreferenz existiert bereits.");
+      }
+    }
+
     const maskiert = `${ibanNorm.slice(0, 2)}**...${ibanNorm.slice(-4)}`;
     const mandat = {
       mandatReferenz,
@@ -1392,6 +1462,9 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     };
     mandate.set(mandatReferenz, mandat);
     mandatFingerabdruecke.set(mandatReferenz, ibanFingerabdruck(ibanNorm, hmacSchluessel));
+    if (idempotenzSchluessel && mandatIdemSignatur) {
+      mandatIdempotenz.set(idempotenzSchluessel, { signatur: mandatIdemSignatur, mandatReferenz });
+    }
     auditAnhaengen("mandat_erstellt", mandantId, {
       mandatReferenz,
       schema,
@@ -1399,13 +1472,21 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
       ibanMaskiert: maskiert,
       glaubigerId,
     }, jetztIso);
-    return { ok: true, mandat: klon(mandat) };
+    return {
+      ok: true,
+      ...(idempotenzSchluessel ? { idempotent: false } : {}),
+      mandat: klon(mandat),
+    };
   }
 
   async function mandatAktivieren(eingabe) {
     const err = eingabePruefen(eingabe);
     if (err) return err;
-    const mandatReferenz = textSauber(eingabe.mandatReferenz, 35);
+    const mandatAlias = aliasFeldAufloesen(eingabe, "mandatReferenz", "mandatId", { max: 35 });
+    if (!mandatAlias.ok) {
+      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, mandatAlias.fehler);
+    }
+    const mandatReferenz = mandatAlias.wert;
     const mandantId = textSauber(eingabe.mandantId, 120);
     if (!mandatReferenz || !mandantId) {
       return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "mandatReferenz und mandantId sind erforderlich.");
@@ -1451,7 +1532,11 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
   async function mandatWiderrufen(eingabe) {
     const err = eingabePruefen(eingabe);
     if (err) return err;
-    const mandatReferenz = textSauber(eingabe.mandatReferenz, 35);
+    const mandatAlias = aliasFeldAufloesen(eingabe, "mandatReferenz", "mandatId", { max: 35 });
+    if (!mandatAlias.ok) {
+      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, mandatAlias.fehler);
+    }
+    const mandatReferenz = mandatAlias.wert;
     const mandantId = textSauber(eingabe.mandantId, 120);
     if (!mandatReferenz || !mandantId) {
       return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "mandatReferenz und mandantId sind erforderlich.");
@@ -1495,7 +1580,11 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
   function mandatPruefenSync(eingabe) {
     const err = eingabePruefen(eingabe);
     if (err) return err;
-    const mandatReferenz = textSauber(eingabe.mandatReferenz, 35);
+    const mandatAlias = aliasFeldAufloesen(eingabe, "mandatReferenz", "mandatId", { max: 35 });
+    if (!mandatAlias.ok) {
+      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, mandatAlias.fehler, { gueltig: false });
+    }
+    const mandatReferenz = mandatAlias.wert;
     const mandantId = textSauber(eingabe.mandantId, 120);
     if (!mandatReferenz || !mandantId) {
       return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "mandatReferenz und mandantId sind erforderlich.");
@@ -1541,8 +1630,16 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     if (!verfahrenListe.includes("sepa_lastschrift")) {
       return fehler(ADAPTER_FEHLERCODES.VERFAHREN_UNGUELTIG, "SEPA-Lastschrift wird von diesem Adapter nicht unterstützt.");
     }
-    const vorabankuenigungId = textSauber(eingabe.vorabankuenigungId, 80);
-    const mandatReferenz = textSauber(eingabe.mandatReferenz, 35);
+    const vorabAlias = aliasFeldAufloesen(eingabe, "vorabankuenigungId", "vorankuendigungId", { max: 80 });
+    if (!vorabAlias.ok) {
+      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, vorabAlias.fehler);
+    }
+    const mandatAlias = aliasFeldAufloesen(eingabe, "mandatReferenz", "mandatId", { max: 35 });
+    if (!mandatAlias.ok) {
+      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, mandatAlias.fehler);
+    }
+    const vorabankuenigungId = vorabAlias.wert;
+    const mandatReferenz = mandatAlias.wert;
     const mandantId = textSauber(eingabe.mandantId, 120);
     const rechnungsNummer = textSauber(eingabe.rechnungsNummer, 60);
     if (!vorabankuenigungId || !mandatReferenz || !mandantId || !rechnungsNummer
@@ -1676,8 +1773,16 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     if (!SEPA_SEQUENZTYPEN.includes(sequenzTyp)) {
       return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, `Ungültiger sequenzTyp. Erlaubt: ${SEPA_SEQUENZTYPEN.join(", ")}.`);
     }
-    const mandatReferenz = textSauber(eingabe.mandatReferenz, 35);
-    const vorabankuenigungId = textSauber(eingabe.vorabankuenigungId, 80);
+    const mandatAlias = aliasFeldAufloesen(eingabe, "mandatReferenz", "mandatId", { max: 35 });
+    if (!mandatAlias.ok) {
+      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, mandatAlias.fehler);
+    }
+    const vorabAlias = aliasFeldAufloesen(eingabe, "vorabankuenigungId", "vorankuendigungId", { max: 80 });
+    if (!vorabAlias.ok) {
+      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, vorabAlias.fehler);
+    }
+    const mandatReferenz = mandatAlias.wert;
+    const vorabankuenigungId = vorabAlias.wert;
 
     const signatur = stabileSignatur({
       mandantId,

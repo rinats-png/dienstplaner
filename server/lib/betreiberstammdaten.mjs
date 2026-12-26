@@ -9,6 +9,12 @@
    Rein: keine Ablage, keine Uhr, kein Netz.
    ========================================================================== */
 
+import {
+  ibanNormalisieren,
+  bicNormalisieren,
+  glaeubigerIdNormalisieren,
+} from "./zahlungsadapter.mjs";
+
 export const GRUENDUNGSSTATUS_WERTE = Object.freeze(["offen", "in_vorbereitung", "gegruendet"]);
 
 export const BETREIBER_STAMMDATEN_LEER = Object.freeze({
@@ -112,6 +118,30 @@ export function betreiberstammdatenPruefen(eingabe) {
   if (erg.waehrung === "") erg.waehrung = "EUR";
   if (!/^[A-Z]{3}$/.test(erg.waehrung)) {
     return { ok: false, fehler: "Währung muss ein 3-stelliger ISO-Code in Großbuchstaben sein (z. B. EUR).", feld: "waehrung" };
+  }
+
+  if (erg.iban !== "") {
+    const ibanNorm = ibanNormalisieren(erg.iban);
+    if (!ibanNorm) {
+      return { ok: false, fehler: "Ungültige IBAN (Format oder ISO-13616-MOD-97-Prüfziffer).", feld: "iban" };
+    }
+    erg.iban = ibanNorm;
+  }
+
+  if (erg.bic !== "") {
+    const bicNorm = bicNormalisieren(erg.bic);
+    if (!bicNorm) {
+      return { ok: false, fehler: "Ungültige BIC (ISO 9362, 8 oder 11 Zeichen).", feld: "bic" };
+    }
+    erg.bic = bicNorm;
+  }
+
+  if (erg.glaeubigerId !== "") {
+    const gidNorm = glaeubigerIdNormalisieren(erg.glaeubigerId);
+    if (!gidNorm) {
+      return { ok: false, fehler: "Ungültige SEPA-Gläubiger-ID (Format oder MOD-97-Prüfziffer).", feld: "glaeubigerId" };
+    }
+    erg.glaeubigerId = gidNorm;
   }
 
   if (Object.hasOwn(roh, "gruendungsstatus") && roh.gruendungsstatus !== undefined && roh.gruendungsstatus !== null) {

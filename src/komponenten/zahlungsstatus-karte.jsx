@@ -74,8 +74,11 @@ function standardKopf(extraHeaders) {
   return sitzungsKopf(extraHeaders);
 }
 
-function htmlHerunterladen(rechnung) {
-  const html = testrechnungHtmlErzeugen(rechnung);
+function htmlHerunterladen(rechnung, betreiberdaten = null) {
+  const html = testrechnungHtmlErzeugen({
+    ...rechnung,
+    ...(betreiberdaten && typeof betreiberdaten === "object" ? { betreiber: betreiberdaten } : {}),
+  });
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -559,7 +562,7 @@ export function ZahlungsstatusKarte({
 
                 <div className="c15-zahl-steuern">
                   <span className="c15-zahl-betrag">{euroFormat(r.bruttoEuro)}</span>
-                  <Btn size="sm" onClick={() => htmlHerunterladen(r)}>HTML laden</Btn>
+                  <Btn size="sm" onClick={() => htmlHerunterladen(r, betreiberdaten)}>HTML laden</Btn>
                   {istBetreiber && ziele.filter((z) => z !== "ruecklastschrift").map((z) => (
                     <Btn key={z} size="sm" disabled={laeuft} onClick={() => statusSetzen(r.id, z)}>
                       → {STATUS_LABEL[z]}
