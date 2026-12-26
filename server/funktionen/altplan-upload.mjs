@@ -11,6 +11,12 @@
      GET    /api/altplan-upload/:id      Nur eigene Mandanten-Quarantäne-ID (sonst 404),
                                          nur Metadaten, niemals Dateibytes.
      DELETE /api/altplan-upload/:id      Sicheres Verwerfen (Bytes sofort null, sonst 404).
+     POST   /api/altplan-upload/:id/freigeben
+                                         Explizite Freigabe `geprueft` → `freigegeben`
+                                         (fail-closed 404/405/403/401/409/503; nur Metadaten).
+     POST   /api/altplan-upload/:id/uebernommen
+                                         Bestätigte Übernahme `freigegeben` → `verworfen`
+                                         (`grund: "uebernommen"`, Bytes sofort null; nur Metadaten).
 
    Keine Aufhebung externer Tore:
    - ALTPLAN_UPLOAD_AN bleibt fest `false` (Standard AUS, nicht per Umgebung aktivierbar).
@@ -69,6 +75,7 @@ export const istAltplanUploadLokalAktiv = () => process.env.CENTRIC_ALTPLAN_UPLO
 const BASIS_PFAD = "/api/altplan-upload";
 const STATUS_PFAD = "/api/altplan-upload/status";
 const OBJEKT_PFAD_MUSTER = /^\/api\/altplan-upload\/([^/]+)$/;
+const AKTION_PFAD_MUSTER = /^\/api\/altplan-upload\/([^/]+)\/(freigeben|uebernommen)$/;
 const OBJEKT_ID_MUSTER = /^[A-Za-z0-9_-]{16,64}$/;
 
 const ANTWORT_KOEPFE = Object.freeze({
@@ -548,9 +555,11 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     const istStatus = pfad === STATUS_PFAD;
     const istUpload = pfad === BASIS_PFAD;
     const objektMatch = !istStatus && !istUpload ? OBJEKT_PFAD_MUSTER.exec(pfad) : null;
-    if (!istStatus && !istUpload && !objektMatch) return NICHT_GEFUNDEN();
+    const aktionMatch = !istStatus && !istUpload && !objektMatch ? AKTION_PFAD_MUSTER.exec(pfad) : null;
+    if (!istStatus && !istUpload && !objektMatch && !aktionMatch) return NICHT_GEFUNDEN();
     if (!istStatus && !istSchalterAn()) return AUS();
     if (objektMatch && !OBJEKT_ID_MUSTER.test(objektMatch[1])) return NICHT_GEFUNDEN();
+    if (aktionMatch && !OBJEKT_ID_MUSTER.test(aktionMatch[1])) return NICHT_GEFUNDEN();
 
     const method = req.method.toUpperCase();
     if (istStatus && method !== "GET") {
@@ -561,6 +570,9 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     }
     if (objektMatch && method !== "GET" && method !== "DELETE") {
       return antwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "GET, DELETE" });
+    }
+    if (aktionMatch && method !== "POST") {
+      return antwort({ fehler: "Methode nicht erlaubt." }, 405, { allow: "POST" });
     }
 
     if ((method === "POST" || method === "DELETE") && !herkunftErlaubt(req)) {
@@ -786,6 +798,22 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           };
         }
         return antwort(antwortDaten, 201);
+      }
+
+      if (aktionMatch) {
+        const id = aktionMatch[1];
+        const aktion = aktionMatch[2];
+        const ergebnis = aktion === "freigeben"
+          ? await aktiverDienst.freigeben(sitzungKern, id)
+          : await aktiverDienst.uebernommen(sitzungKern, id);
+        return antwort({
+          id: ergebnis.id,
+          zustand: ergebnis.zustand,
+          typ: ergebnis.typ,
+          groesse: ergebnis.groesse,
+          grund: ergebnis.grund,
+          ablauf: ergebnis.ablauf,
+        });
       }
 
       const id = objektMatch[1];

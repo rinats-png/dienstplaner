@@ -639,6 +639,8 @@ jobs:
         run: npm run pruefung:p31-gesamt
       - name: P34 Härtungen (F7B Sidecar/OCR, RO-3)
         run: npm run pruefung:p34-gesamt
+      - name: P35 Härtungen (F7B Freigabe/Übernommen)
+        run: npm run pruefung:p35-gesamt
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail

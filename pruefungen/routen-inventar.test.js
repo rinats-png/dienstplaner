@@ -198,7 +198,7 @@ export const INVENTAR = {
   "/api/einsatzauswertung": ["einsatz-auswertung-n08c.test.js"],   // N08C: GET Auswertung nur Leitung persönlich, POST schreibt Nachweise/Bestätigungen; Schalter CENTRIC_EINSATZ_AUSWERTUNG aus: 404; protokolliert
   "/api/altplan-vorschau": ["intelligence-altplan-http.test.js"],   // WP-I19: nur Vorschau, nur Leitung; Schalter CENTRIC_ALTPLAN_VORSCHAU aus: 404
   "/api/altplan-upload/status": ["w-p0a-f7b-upload-http.test.js"],  // F7B: nur Status-Booleans, org.edit/plan.edit.all
-  "/api/altplan-upload": ["w-p0a-f7b-upload-http.test.js"],         // F7B: ALTPLAN_UPLOAD_AN=false -> 404 vor Methodenpruefung
+  "/api/altplan-upload": ["w-p0a-f7b-upload-http.test.js", "p35-w02-f7b-freigabe-uebernommen.test.js"], // F7B/58: ALTPLAN_UPLOAD_AN=false -> 404 vor Methodenpruefung; umfasst GET/DELETE /:id sowie POST /:id/freigeben und POST /:id/uebernommen
   "/api/tourenplan": ["modul-tourenplan.test.js"],                  // BE-12 Z3: ambulante_pflege
   "/api/lagerwellen": ["modul-lagerwellen.test.js"],                // BE-12 Z3: logistik
   "/api/revierkontrolle": ["modul-revierkontrolle.test.js"],        // BE-12 Z3: werk_objektschutz

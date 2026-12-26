@@ -1392,10 +1392,16 @@ html[data-v4-aktiv] input[type="checkbox"],
 
   :root[data-v4-app] .zeitwahl button,
   :root[data-v4-app] .mp-kompakt > div:first-child .zeitwahl button,
-  :root[data-v4-app] .plan-kompakt > div:first-child .zeitwahl button,
+  :root[data-v4-app] .plan-kompakt > div:first-child .zeitwahl button {
+    height: auto;
+  }
+
   :root[data-v4-app] .mp-kompakt > div:first-child .seg button,
   :root[data-v4-app] .plan-kompakt > div:first-child .seg button {
+    min-width: var(--v4-ziel, 44px);
+    min-height: var(--v4-ziel, 44px);
     height: auto;
+    box-sizing: border-box;
   }
 
   :root[data-v4-app] .c15-wtag-kopf {
