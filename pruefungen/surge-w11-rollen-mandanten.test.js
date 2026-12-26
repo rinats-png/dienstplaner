@@ -525,7 +525,7 @@ beforeAll(async () => {
     const antrag = await httpAnfrage("/api/korrektur-antrag", {
       methode: "POST",
       token: ma.token,
-      rumpf: { datum: tag(0), start: "06:00", ende: "06:15", pause: 0, grund: `${MANDANTEN[k].kanarie} Korrektur` },
+      rumpf: { datum: tag(0), start: "00:00", ende: "00:01", pause: 0, grund: `${MANDANTEN[k].kanarie} Korrektur` },
     });
     expect(antrag.status, `Setup Korrektur ${k}: ${antrag.text}`).toBe(200);
 

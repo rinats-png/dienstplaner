@@ -72,6 +72,7 @@ import { MODUL_OBERFLAECHEN, pruefeOberflaechen } from "../src/module/index.js";
 import { WB } from "../server/lib/modul-wachbuchweg.mjs";
 import { OB } from "../server/lib/modul-objektberichtweg.mjs";
 import { MODUL_WIRKT_NICHT_CODE } from "../server/lib/regelwerk.mjs";
+import { heuteBerlin } from "../server/lib/zeiterfassung.mjs";
 
 const AKTIVE_8 = Object.freeze([
   "sicherheit",
@@ -145,7 +146,7 @@ const MODUL_ZU_FN = Object.freeze({
 
 const ORI = "https://centric.test";
 const TAG = "2027-03-10";
-const TAG_HEUTE = "2026-12-25";
+const TAG_HEUTE = heuteBerlin();
 
 const DA_FRUEH = {
   id: "F",

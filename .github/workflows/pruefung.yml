@@ -218,6 +218,9 @@ jobs:
       - name: P30 Härtungen (W01-W12)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:p30-gesamt
+      - name: Querschnittsprüfungen (Kern, Engine, Inventur, EGM)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt
   vitest-2:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
@@ -334,6 +337,9 @@ jobs:
       - name: Wiederherstellungscodes neu erzeugen (WR-2)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:wiederherstellung-neu
+      - name: Querschnitt, N14 Orakel Modulzugang
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt-orakel-zugang
   vitest-3:
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
@@ -348,18 +354,12 @@ jobs:
           cache: npm
       - run: npm ci
         id: deps
-      - name: Querschnittsprüfungen (Kern, Engine, Inventur, EGM)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:querschnitt
       - name: Querschnitt, V4-Design, Oberfläche und Übersichten
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:querschnitt-v4-ui
       - name: Querschnitt, Löschweg, BR-Geltung und Verträge (W171–W250)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:querschnitt-recht
-      - name: Querschnitt, N14 Orakel Modulzugang
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:querschnitt-orakel-zugang
       - name: Branchenmodule
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:branchenmodule
