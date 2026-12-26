@@ -1,9 +1,10 @@
 # Läuft bei jedem Push und jedem Pull Request (CI-Phase-2: parallele Zielarchitektur).
 #
-# Aufbau (18 Jobs, Peak <= 20 Standard-Runner, 0 EUR Zusatzkosten):
+# Aufbau (19 Jobs, 0 EUR Zusatzkosten):
 #   - Fast-Fail Gruppe A: lint, typen, verdrahtung, ci-abdeckung, sammelpruefung,
 #     actions-pins, build (+ dist/-Artefakt)
 #   - 8 global balancierte Vitest-Shards (vitest-1..8, Worst-Case-LPT auf Basis PR #755 + Historie, Intelligence 3-Wege-Split)
+#   - 1 isolierte Performance-Lane (vitest-perf: zeit-/jitter-sensitive Performance-Suites, einzeln in <1 Min. wiederholbar)
 #   - 1 Container-Lane (pruefen-c-container, lädt dist/ aus gruppe-a-fastfail)
 #   - 8 Playwright-Shards (browser-shards, werkzeug/ci/playwright-shards.mjs, E2E_WORKERS=4, Chromium-Cache)
 #   - 1 WCAG-Matrix-Lane (wcag-matrix-lauf, Chromium-Cache)
@@ -258,9 +259,6 @@ jobs:
       - name: Schutzmerkmale Sicht
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:schutzmerkmale-sicht
-      - name: W67 Performance Bereitschaft
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w67-perf-bereitschaft
   vitest-3:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -449,9 +447,6 @@ jobs:
       - name: Tarifwerke
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:tarife
-      - name: W73-W09 Backend-Performance & Parität
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w73-w09-backend-perf
       - name: EGM-P1b Cold-Start-Preiscache (starten, zahlungsstatus, einrichtungszugriff)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:egm-p1b-rest-routes
@@ -637,9 +632,6 @@ jobs:
       - name: Session-Kanal
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:session-kanal
-      - name: W67 Performance Enterprise Start
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w67-perf-enterprise-start
       - name: Intelligence-Oberfläche ohne Node-APIs (Browser)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:intelligence-browser
@@ -858,9 +850,6 @@ jobs:
       - name: Regelwerk
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:regeln
-      - name: W66 Performance 499 MA
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w66-perf-499ma
       - name: PR #809 Abschnittsplanung (> 2.000 Einteilungen)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:pr809-abschnittsplanung
@@ -936,6 +925,34 @@ jobs:
       - name: Surge B2 P0/P42/DSGVO/Security/DATEV
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:surge-b2
+  vitest-perf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+        id: deps
+      - name: Surge W30 400-MA Monatsplan-Fensterung & Memo-Performance
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:surge-w30-monatsplan-memo
+      - name: W66 Performance 499 MA
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:w66-perf-499ma
+      - name: W67 Performance Bereitschaft
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:w67-perf-bereitschaft
+      - name: W67 Performance Enterprise Start
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:w67-perf-enterprise-start
+      - name: W73-W09 Backend-Performance & Parität
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:w73-w09-backend-perf
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail
@@ -1424,6 +1441,7 @@ jobs:
     needs:
       - vitest-7
       - vitest-8
+      - vitest-perf
       - pruefen-c-container
     if: always()
     runs-on: ubuntu-latest
@@ -1435,6 +1453,7 @@ jobs:
           fehl=0
           echo "  vitest-7: ${{ needs.vitest-7.result }}"; [ "${{ needs.vitest-7.result }}" = "success" ] || fehl=1
           echo "  vitest-8: ${{ needs.vitest-8.result }}"; [ "${{ needs.vitest-8.result }}" = "success" ] || fehl=1
+          echo "  vitest-perf: ${{ needs.vitest-perf.result }}"; [ "${{ needs.vitest-perf.result }}" = "success" ] || fehl=1
           echo "  pruefen-c-container: ${{ needs.pruefen-c-container.result }}"; [ "${{ needs.pruefen-c-container.result }}" = "success" ] || fehl=1
           if [ "$fehl" -ne 0 ]; then
             echo "::error::Mindestens ein Upstream-Job war nicht success (fail-closed)"

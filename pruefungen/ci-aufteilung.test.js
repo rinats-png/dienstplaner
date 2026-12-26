@@ -1,6 +1,7 @@
-// CI-Phase-2 (parallele Zielarchitektur): die Prüfung läuft in 18 Jobs:
+// CI-Phase-2 (parallele Zielarchitektur): die Prüfung läuft in 19 Jobs:
 //   - Fast-Fail: `gruppe-a-fastfail` (lint, typen, verdrahtung, ci-abdeckung, sammelpruefung, actions-pins, build + dist/)
 //   - 8 balancierte Vitest-Shards: `vitest-1` .. `vitest-8`
+//   - Performance-Isolation: `vitest-perf` (zeit-/jitter-sensitive Performance-Suites, einzeln wiederholbar, fail-closed in `pruefen-c`)
 //   - Container-Lane: `pruefen-c-container` (needs gruppe-a-fastfail, lädt dist/, Docker-Bild + 26× container-neu.sh + HTTP)
 //   - Browser-Shards: `browser-shards` (Matrix 1..8, werkzeug/ci/playwright-shards.mjs, Chromium-Cache)
 //   - WCAG-Matrix: `wcag-matrix-lauf` (Chromium-Cache, e2e:wcag-matrix)
@@ -9,7 +10,7 @@
 //     (`if: always()`, fail-closed auf `needs.*.result == "success"`, KEIN `continue-on-error`).
 //
 // Diese Prüfung hält fest:
-//  1. Exakte Jobliste (18 Jobs), kein eigenes `name:` (Check-Run-Namen bleiben unverändert), alle Pflicht-Checks in G1;
+//  1. Exakte Jobliste (19 Jobs), kein eigenes `name:` (Check-Run-Namen bleiben unverändert), alle Pflicht-Checks in G1;
 //  2. Jeder Worker-Job hat denselben Einstieg (checkout ohne Token, setup-node 22 mit npm-Cache, npm ci);
 //  3. Jeder Ausführungs-Prüfschritt steht in genau einem Worker-Job (kein Duplikat, alle PFLICHT_AUSSERHALB_KETTE genau 1×);
 //  4. Reihenfolge und gemeinsamer Zustand der Container-Lane (`pruefen-c-container` + `dist-build` aus `gruppe-a-fastfail`);
@@ -31,12 +32,12 @@ export const TEILE = ["pruefen-a", "pruefen-b", "pruefen-c"];
 export const AGGREGATOREN = {
   "pruefen-a": ["gruppe-a-fastfail", "vitest-1", "vitest-2", "vitest-3"],
   "pruefen-b": ["vitest-4", "vitest-5", "vitest-6"],
-  "pruefen-c": ["vitest-7", "vitest-8", "pruefen-c-container"],
+  "pruefen-c": ["vitest-7", "vitest-8", "vitest-perf", "pruefen-c-container"],
   "browser-abnahme": ["browser-shards"],
   "wcag-matrix": ["wcag-matrix-lauf"],
 };
 export const VITEST_SHARDS = ["vitest-1", "vitest-2", "vitest-3", "vitest-4", "vitest-5", "vitest-6", "vitest-7", "vitest-8"];
-export const EXEC_JOBS = ["gruppe-a-fastfail", ...VITEST_SHARDS, "pruefen-c-container"];
+export const EXEC_JOBS = ["gruppe-a-fastfail", ...VITEST_SHARDS, "vitest-perf", "pruefen-c-container"];
 export const WORKER_JOBS = [...EXEC_JOBS, "browser-shards", "wcag-matrix-lauf", "einzelconfigs-e2e"];
 const ERWARTETE_ZEITLIMITS = {
   "gruppe-a-fastfail": 10,
@@ -44,6 +45,7 @@ const ERWARTETE_ZEITLIMITS = {
   "vitest-5": 15, "vitest-6": 15, "vitest-7": 15,
   /* PR #809: 15 → 25 Min. Puffer für pruefung:pr809-abschnittsplanung (~5 Min. lokal, 1.000-MA-Stresstest). */
   "vitest-8": 25,
+  "vitest-perf": 10,
   "pruefen-c-container": 20,
   "browser-shards": 20,
   "wcag-matrix-lauf": 15,
@@ -172,7 +174,7 @@ export function aufteilungPruefen(wf) {
 
 const WF = lesen("pruefung.yml");
 
-describe("Aufteilung der Prüfung (CI-Phase-2: 18 Jobs mit Aggregatoren)", () => {
+describe("Aufteilung der Prüfung (CI-Phase-2: 19 Jobs mit Aggregatoren)", () => {
   it("Jobs, Aggregatoren (if: always, fail-closed), Einstieg, Eindeutigkeit und Container-Lane", () => {
     expect(aufteilungPruefen(WF)).toEqual([]);
   });
@@ -330,5 +332,15 @@ describe("Mutationsproben: die Prüfung schlägt an", () => {
     expect(aufteilungPruefen(c).join("\n")).toMatch(/Check-Run-Namen/);
     const d = kopie(); d.jobs["vitest-1"]["timeout-minutes"] = 99;
     expect(aufteilungPruefen(d).join("\n")).toMatch(/timeout-minutes abweichend/);
+  });
+  it("vitest-perf aus pruefen-c entfernt oder Perf-Schritt in vitest-8 dupliziert → rot", () => {
+    const a = kopie();
+    a.jobs["pruefen-c"].needs = a.jobs["pruefen-c"].needs.filter((n) => n !== "vitest-perf");
+    expect(aufteilungPruefen(a).join("\n")).toMatch(/pruefen-c: needs abweichend/);
+    const b = kopie();
+    const [t, i] = schritt(b, (s) => lauf(s) === "npm run pruefung:surge-w30-monatsplan-memo");
+    expect(t).toBe("vitest-perf");
+    b.jobs["vitest-8"].steps.push(b.jobs[t].steps[i]);
+    expect(aufteilungPruefen(b).join("\n")).toMatch(/pruefung:surge-w30-monatsplan-memo/);
   });
 });
