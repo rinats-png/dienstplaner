@@ -38,6 +38,8 @@ import {
   letzterSonntag,
   uhrsprung,
   pausePflicht,
+  pauseGenuegt,
+  stundengrenzeHinweis,
   ruhezeitStunden,
   ruhezeitVerletzt,
 } from "../server/lib/regelwerk.mjs";
@@ -495,21 +497,20 @@ describe("3. DST-Übergänge 2027 (2027-03-28 Spring-Forward & 2027-10-31 Fall-B
     expect(ruhezeitVerletzt(einst, "2027-10-30", spaetBis20, fruehAb06, 1)).toBe(false);
   });
 
-  /* BEFUND W14-2 (server/lib/engine/befunde.mjs:342 + server/lib/regelwerk.mjs:283):
-     `pruefen()` prüft die Bedingung `if (!pauseGenuegt(ist, jungAm))` mit der Wanduhrdauer ohne Datum `d`,
-     rechnet im Rumpf aber mit `bruttoAm(d, ist)`. Dadurch:
-       a) Herbst 2027-10-30 (21:00–06:00, 30 min Pause => 10 h brutto real, 9,5 h Arbeit > 9 h => 45 min Pflicht nach § 4 ArbZG):
-          `pauseGenuegt` sieht nur 8,5 h Wanduhr (<= 9 h) und unterdrückt den Pflichtverstoß komplett.
-       b) Frühjahr 2027-03-27 (20:30–06:15, 30 min Pause => 8,75 h brutto real, 8,25 h Arbeit <= 9 h => 30 min genügen):
-          `pauseGenuegt` sieht 9,25 h Wanduhr (> 9 h) und erzeugt einen widersprüchlichen Fehlalarm
-          „30 min eingetragen, nötig sind 30 min“. */
-  it.fails("BEFUND W14-2: pruefen() wendet § 4 ArbZG Ruhepausen (45 min ab >9 h realer Arbeitszeit) in den DST-Nächten 2027 korrekt an (Befund, rot)", () => {
+  /* W14-2 behoben (W31): pruefen() prüft pauseGenuegt(ist, jungAm, d) mit DST-Anwesenheit pausenAnwesenheitAm(d, ist).
+     - Herbst 2027-10-30 (21:00–06:00, 30 min Pause => 10 h brutto real, 9,5 h Arbeit > 9 h => 45 min Pflicht nach § 4 ArbZG):
+       Befund wird ausgelöst.
+     - Frühjahr 2027-03-27 (20:30–06:15, 30 min Pause => 8,75 h brutto real, 8,25 h Arbeit <= 9 h => 30 min genügen):
+       kein falscher Widerspruchsbefund. */
+  it("W14-2: pruefen() wendet § 4 ArbZG Ruhepausen (45 min ab >9 h realer Arbeitszeit) in den DST-Nächten 2027 korrekt an", () => {
     const langHerbst = { id: "NL", name: "NachtLang", start: "21:00", ende: "06:00", pause: 30 };
     const langFrueh = { id: "NF", name: "NachtFrueh", start: "20:30", ende: "06:15", pause: 30 };
     expect(dauerAm("2027-10-30", langHerbst)).toBe(9.5);
     expect(pausePflicht(9.5, false)).toBe(45);
+    expect(pauseGenuegt(langHerbst, false, "2027-10-30")).toBe(false);
     expect(dauerAm("2027-03-27", langFrueh)).toBe(8.25);
     expect(pausePflicht(8.25, false)).toBe(30);
+    expect(pauseGenuegt(langFrueh, false, "2027-03-27")).toBe(true);
 
     const mHerbst = betrieb(
       {},
@@ -528,14 +529,14 @@ describe("3. DST-Übergänge 2027 (2027-03-28 Spring-Forward & 2027-10-31 Fall-B
     const befFrueh = pruefen(mFrueh, "2027-03-27", "2027-03-28").filter((b) => b.art === "pause");
 
     expect(befHerbst).toHaveLength(1);
+    expect(befHerbst[0].text).toContain("nötig sind 45 min");
     expect(befFrueh).toHaveLength(0);
   });
 
-  /* BEFUND W14-3 (server/lib/engine/einsatz.mjs:105 & src/lib/planhilfen.js:160-165):
-     `wochenStundenGeplant()` und `folgenPruefen()` summieren `dauer(x)` (Wanduhr) statt `dauerAm(tag, x)`.
+  /* W14-3 behoben (W31): wochenStundenGeplant(), folgenPruefen() und stundengrenzeHinweis() rechnen mit dauerAm(tag, x).
      In der Herbst-Umstellungswoche KW 43 (2027-10-25..2027-10-31) ergeben 6 Nachtschichten 22:00–06:00 (ohne Pause)
-     real 49,0 h (5 * 8 h + 9 h am 2027-10-30 -> über der 48-h-Höchstgrenze), werden aber als 48,0 h ohne Warnung ausgewiesen. */
-  it.fails("BEFUND W14-3: wochenStundenGeplant() und folgenPruefen() rechnen in der 25-h-Herbstwoche 2027-10-30 mit realen 49 h statt 48 h Wanduhr (Befund, rot)", () => {
+     real 49,0 h (5 * 8 h + 9 h am 2027-10-30 -> über der 48-h-Höchstgrenze). */
+  it("W14-3: wochenStundenGeplant(), folgenPruefen() und stundengrenzeHinweis() rechnen in der 25-h-Herbstwoche 2027-10-30 mit realen 49 h", () => {
     const nacht8 = { id: "N8", name: "Nacht8", start: "22:00", ende: "06:00", pause: 0 };
     const abw = {
       "a1|2027-10-25": "N8",
@@ -555,6 +556,11 @@ describe("3. DST-Übergänge 2027 (2027-03-28 Spring-Forward & 2027-10-31 Fall-B
       delete mOhneSa.abweichungen["a1|2027-10-30"];
       const folgen = folgenPruefen(mOhneSa, p1, "2027-10-30", "N8");
       expect(folgen.hinweise.some((h) => h.art === "danger" && h.text.includes("über der Höchstgrenze von 48 h"))).toBe(true);
+      const pGrenze = person("g1", {
+        einschraenkungen: { wiedereingliederung: { von: "2027-10-01", bis: "2027-10-31", maxStundenWoche: 24 } },
+      });
+      expect(stundengrenzeHinweis(pGrenze, nacht8, "2027-10-30", 16)).not.toBeNull();
+      expect(stundengrenzeHinweis(pGrenze, nacht8, "2027-10-29", 16)).toBeNull();
     });
   });
 });
@@ -1100,11 +1106,8 @@ describe("6. KW-53- und Kalenderwochen-Grenzen (2026-W53 → 2027-W01 → 2027-W
     ]);
   });
 
-  /* BEFUND W14-1 (src/komponenten/uebersichten-daten.js:275 + src/lib/fachlogik.js:5025):
-     `belastbarkeit()` legt den 0-basierten Schleifenindex `w` (0, 1, 2, …) im Feld `kw` ab.
-     Während `reserveJeWoche()` `isoKw(w.von)` berechnet (=> 53), interpoliert `reserveBand(bl)` direkt `w.kw`
-     und meldet am 2026-12-31 / 2027-01-01 für KW 53 fälschlich „KW 0 hat keine Reserve.“! */
-  it.fails("BEFUND W14-1: reserveBand(belastbarkeit(...)) nennt in der Jahreswechselwoche 2026-12-28..2027-01-03 „KW 53“ statt „KW 0“ (Befund, rot)", () => {
+  /* W14-1 behoben (W31): belastbarkeit() und reserveBand() nutzen konsistent isoKw(w.von) statt 0-basiertem Index. */
+  it("W14-1: reserveBand(belastbarkeit(...)) nennt in der Jahreswechselwoche 2026-12-28..2027-01-03 „KW 53“ statt „KW 0“", () => {
     const frueh = {
       id: "F",
       name: "Frühschicht",
@@ -1114,20 +1117,20 @@ describe("6. KW-53- und Kalenderwochen-Grenzen (2026-W53 → 2027-W01 → 2027-W
       pause: 30,
       mindest: { mo_do: 2, fr: 2, sa: 2, so: 2, feiertag: 2 },
     };
-    const m = betrieb({}, {}, [person("p1")], { dienstarten: [frueh], zyklus: { tage: [] } });
+    const m = betrieb({}, { "p1|2026-12-28": "F" }, [person("p1")], { dienstarten: [frueh], zyklus: { tage: [] } });
     const bl = belastbarkeit(m, 4);
     expect(isoKw(bl[0].von)).toBe(53);
+    expect(bl.map((w) => w.kw)).toEqual([53, 1, 2, 3]);
+    expect(bl[0].stufe).toBe("ohne Reserve");
     const band = reserveBand(bl);
     expect(band).not.toBeNull();
     expect(band.titel).toBe("KW 53 hat keine Reserve.");
+    expect(reserveBand([{ ...bl[0], kw: 0 }]).titel).toBe("KW 53 hat keine Reserve.");
   });
 
-  /* BEFUND W14-4 (server/lib/engine/befunde.mjs:417,434):
-     `wiedereingliederung` / `stundengrenzeWoche` wird in `pruefen()` nur innerhalb der Tagesschleife mit Dienst
-     (`if (!t.dienstId) continue;`) und nur an Montagen (`dow(d) === 0 && w.von <= d`) ausgewertet.
-     Dadurch bleibt eine Überschreitung in KW 53 (2026-12-28..2027-01-03) bei Monatsprüfung Januar 2027
-     (`pruefen(m, "2027-01-01", "2027-01-31")`) oder bei Wiedereingliederungsbeginn am Fr 2027-01-01 (oder freiem Montag) komplett unentdeckt! */
-  it.fails("BEFUND W14-4: pruefen() erkennt Überschreitungen der Wochenstundengrenze/Wiedereingliederung in KW 53 ab Fr 2027-01-01 (Befund, rot)", () => {
+  /* W14-4 behoben (W31): wiedereingliederung / stundengrenzeWoche wird wochenweise wie maxDiensteWoche geprüft
+     (inkl. KW 53, freier Montag, DST-Stunden über dauerAm, und ohne Leak vor w.von). */
+  it("W14-4: pruefen() erkennt Überschreitungen der Wochenstundengrenze/Wiedereingliederung in KW 53 ab Fr 2027-01-01 und bei freiem Montag", () => {
     const tag8 = { id: "T8", name: "Tag8", start: "08:00", ende: "16:30", pause: 30 };
     expect(dauer(tag8)).toBe(8);
     const pWe = person("we1", {
@@ -1142,14 +1145,24 @@ describe("6. KW-53- und Kalenderwochen-Grenzen (2026-W53 → 2027-W01 → 2027-W
         "we1|2027-01-01": "T8",
         "we1|2027-01-02": "T8",
         "we1|2027-01-03": "T8",
+        /* KW 1: Mo 04.01. frei, Di 05.01. + Mi 06.01. = 16 h > 12 h */
+        "we1|2027-01-05": "T8",
+        "we1|2027-01-06": "T8",
       },
       [pWe],
       { dienstarten: [tag8], zyklus: { tage: [] } },
     );
 
     const befundeJan = pruefen(m, "2027-01-01", "2027-01-31").filter(
-      (b) => b.art === "einschraenkung" && b.personId === "we1",
+      (b) => b.art === "einschraenkung" && b.personId === "we1" && b.titel.includes("Wiedereingliederung überschritten"),
     );
-    expect(befundeJan.some((b) => b.titel.includes("Wiedereingliederung überschritten"))).toBe(true);
+    expect(befundeJan).toHaveLength(2);
+    expect(befundeJan.map((b) => b.datum)).toEqual(["2027-01-01", "2027-01-04"]);
+
+    /* Dezember 2026 (vor w.von = 2027-01-01) darf keinen Wiedereingliederungs-Befund melden */
+    const befundeDez = pruefen(m, "2026-12-01", "2026-12-31").filter(
+      (b) => b.art === "einschraenkung" && b.personId === "we1" && b.titel.includes("Wiedereingliederung überschritten"),
+    );
+    expect(befundeDez).toHaveLength(0);
   });
 });

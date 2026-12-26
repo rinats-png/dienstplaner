@@ -6,7 +6,7 @@
    Rechenkern nutzt sie als Vorgabe und lässt sie über einen Haken ersetzen (merkmalPruefungSetzen / mitMerkmalen).
    ========================================================================== */
 import { istAbs2Verkuerzung, abs2Lage, abs2Heute, abs2PersonAusgeschlossen, ABS2_ZUSTAENDE } from "../ruhezeit-ausnahme.mjs";
-import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, alterAm, pauseGenuegt, pausenAnwesenheit, pausenLuecke, brutto, tagesgrenzeVerletzt, bruttoAm, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauer, dauerAm, montag, schutzEinsatz, regelMaengel, ruhezeitLage, ruhezeitAusgenommen, RUHEZEIT_GESETZ, ruhezeitStunden, between, NACHT_TAGE_SCHWELLE, maxFolgeLage, maxNachtFolgeLage } from "../regelwerk.mjs";
+import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, alterAm, pauseGenuegt, pausenAnwesenheitAm, pausenLuecke, tagesgrenzeVerletzt, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauerAm, montag, schutzEinsatz, regelMaengel, ruhezeitLage, ruhezeitAusgenommen, RUHEZEIT_GESETZ, ruhezeitStunden, between, NACHT_TAGE_SCHWELLE, maxFolgeLage, maxNachtFolgeLage } from "../regelwerk.mjs";
 import { kannMerkmal } from "../paketliste.mjs";
 import { geteiltInaktivZusammenfassung, geteiltSpanneBefund } from "../modul-geteilterdienst.mjs";
 import { regelwertAnwenden } from "../branchenmodule.mjs";
@@ -339,10 +339,10 @@ export function pruefen(m, von, bis) {
         /* Jugendliche: § 11 JArbSchG (WP-16) — dieselbe Rechnung wie Stempeln und Korrektur. */
         const alterAmTag = alterAm(p.geburtstag || p.geburtsdatum, d);
         const jungAm = alterAmTag !== null && alterAmTag < 18;
-        if (!pauseGenuegt(ist, jungAm)) {
-          /* W13 L-2: dieselbe Anwesenheit wie die Prüfung (beide Abschnitte eines geteilten Dienstes); die Korrektur der
-             Zeitumstellung aus bruttoAm bleibt. Eine Lücke ab 15 min zählt als Pause und wird genannt. */
-          const anwesend = pausenAnwesenheit(ist) + bruttoAm(d, ist) - brutto(ist);
+        if (!pauseGenuegt(ist, jungAm, d)) {
+          /* W13 L-2 + W14-2: dieselbe Anwesenheit wie pauseGenuegt (beide Abschnitte eines geteilten Dienstes + Sommerzeit).
+             Eine Lücke ab 15 min zählt als Pause und wird genannt. */
+          const anwesend = pausenAnwesenheitAm(d, ist);
           const luecke = pausenLuecke(ist);
           const noetig = pausePflicht(anwesend - (ist.pause || 0) / 60, jungAm);
           push({ art: "pause", schwere: "danger", datum: d, ref: `${p.id}|pause`, personId: p.id,
@@ -409,7 +409,7 @@ export function pruefen(m, von, bis) {
       }
       // Personenbezogene Einschränkungen
       const ein = p.einschraenkungen || {};
-      const hatEinschraenkung = !!(ein.keineNacht || ein.keinAlleindienst || ein.wiedereingliederung || (Array.isArray(p.planungsregeln) && p.planungsregeln.length));
+      const hatEinschraenkung = !!(ein.keineNacht || ein.keinAlleindienst);
       if (hatEinschraenkung) {
         for (let ti = 0; ti < fensterTage.length; ti += 1) {
           const d = fensterTage[ti];
@@ -428,21 +428,33 @@ export function pruefen(m, von, bis) {
                 titel: `Alleindienst nicht zulässig — ${p.nachname}`,
                 text: `${da.name}: keine weitere eingewiesene Person eingeteilt` });
           }
-          /* Ohne Rohdaten kommt die Grenze neutral aus planungsregeln (S1). */
-          const wNeutral = !ein.wiedereingliederung ? stundengrenzeAusRegeln(p.planungsregeln) : null;
-          const w = ein.wiedereingliederung || wNeutral;
-          if (w && w.von <= d && w.bis >= d && dow(d) === 0) {
-            let std = 0;
-            for (let i = 0; i < 7; i++) { const tt = tagVon(addDays(d, i));
-              if (!tt.dienstId) continue; const xx = daById.get(tt.dienstId); if (xx) std += dauer(xx); }
-            if (!(typeof w.maxStundenWoche === "number" && Number.isFinite(w.maxStundenWoche) && w.maxStundenWoche >= 0
-              && Number.isFinite(std) && std <= w.maxStundenWoche))
-              push({ art: "einschraenkung", schwere: "warn", datum: d, ref: p.id, personId: p.id, neutral: !!wNeutral,
-                titel: wNeutral ? `Wochenstundengrenze überschritten — ${p.nachname}` : `Wiedereingliederung überschritten — ${p.nachname}`,
-                text: typeof w.maxStundenWoche === "number" && Number.isFinite(w.maxStundenWoche) && w.maxStundenWoche >= 0
-                  ? `${n1(std)} h geplant, zulässig sind ${n1(w.maxStundenWoche)} h je Woche`
-                  : "Grenzwert der Wochenstundengrenze ungültig (nicht bewertbar)" });
+        }
+      }
+      /* Ohne Rohdaten kommt die Grenze neutral aus planungsregeln (S1).
+         Wochenweise wie maxDiensteWoche (W14-4), damit KW 53 über den Jahreswechsel und Wochen mit freiem Montag geprüft werden. */
+      const wNeutral = !ein.wiedereingliederung ? stundengrenzeAusRegeln(p.planungsregeln) : null;
+      const w = ein.wiedereingliederung || wNeutral;
+      if (w && w.von && w.bis) {
+        for (let d = montag(von); d <= bis; d = addDays(d, 7)) {
+          const wocheEnde = addDays(d, 6);
+          const wVon = d < von ? von : d;
+          const wBis = wocheEnde > bis ? bis : wocheEnde;
+          if (!(w.von <= wBis && w.bis >= wVon)) continue;
+          let std = 0;
+          for (let i = 0; i < 7; i++) {
+            const tag = addDays(d, i);
+            const tt = tagVon(tag);
+            if (!tt.dienstId) continue;
+            const xx = daById.get(tt.dienstId);
+            if (xx) std += dauerAm(tag, xx);
           }
+          const gueltig = typeof w.maxStundenWoche === "number" && Number.isFinite(w.maxStundenWoche) && w.maxStundenWoche >= 0;
+          if (!(gueltig && Number.isFinite(std) && std <= w.maxStundenWoche))
+            push({ art: "einschraenkung", schwere: "warn", datum: w.von > wVon ? w.von : wVon, ref: p.id, personId: p.id, neutral: !!wNeutral,
+              titel: wNeutral ? `Wochenstundengrenze überschritten — ${p.nachname}` : `Wiedereingliederung überschritten — ${p.nachname}`,
+              text: gueltig
+                ? `${n1(std)} h geplant, zulässig sind ${n1(w.maxStundenWoche)} h je Woche`
+                : "Grenzwert der Wochenstundengrenze ungültig (nicht bewertbar)" });
         }
       }
       if (ein.maxDiensteWoche !== undefined && ein.maxDiensteWoche !== null) {

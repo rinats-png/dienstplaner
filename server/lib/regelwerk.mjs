@@ -86,6 +86,16 @@ export const between = (a, b) => {
 export const dim_ = (y, m) => new Date(y, m + 1, 0).getDate();
 export const montag = (s) => addDays(s, -dow(s));
 
+/** ISO-Kalenderwoche eines Datums (JJJJ-MM-TT). */
+export function isoKw(datum) {
+  const [j, mo, t] = String(datum).split("-").map(Number);
+  const d = new Date(Date.UTC(j, mo - 1, t));
+  const wt = (d.getUTCDay() + 6) % 7;            // Montag = 0
+  d.setUTCDate(d.getUTCDate() - wt + 3);          // Donnerstag derselben Woche
+  const erster = new Date(Date.UTC(d.getUTCFullYear(), 0, 4));
+  return 1 + Math.round(((d.getTime() - erster.getTime()) / 86400000 - 3 + ((erster.getUTCDay() + 6) % 7)) / 7);
+}
+
 /* --------------------------------------------------------------------------
    DIENSTE
    -------------------------------------------------------------------------- */
@@ -279,11 +289,12 @@ export function pausePflicht(arbeitsstunden, jugendlich = false) {
  * Reicht die eingetragene Pause?
  * Gerechnet wird gegen die Anwesenheit, nicht gegen die bezahlte Zeit —
  * die Pause ist ja gerade das, was dazwischen liegt.
+ * Mit `datum` (JJJJ-MM-TT) wird ein Uhrsprung (Sommer-/Winterzeit) berücksichtigt.
  */
-export function pauseGenuegt(d, jugendlich = false) {
+export function pauseGenuegt(d, jugendlich = false, datum = null) {
   if (!d || typeof d !== "object") return false;
   if (d.pause !== undefined && d.pause !== null && (typeof d.pause !== "number" || !Number.isFinite(d.pause) || d.pause < 0)) return false;
-  const anwesend = pausenAnwesenheit(d);
+  const anwesend = datum ? pausenAnwesenheitAm(datum, d) : pausenAnwesenheit(d);
   const noetig = pausePflicht(anwesend - (d.pause || 0) / 60, jugendlich);
   return (d.pause || 0) + pausenLuecke(d) >= noetig;
 }
@@ -321,6 +332,21 @@ export function pausenAnwesenheit(d) {
   const g = geteiltLage(d);
   if (!g) return brutto(d);
   return pausenLuecke(d) > 0 ? (g.e1 - g.s1 + g.bis - g.von) / 60 : (g.bis - g.s1) / 60;
+}
+
+/**
+ * Anwesenheit für die Pausenpflicht an einem bestimmten Tag, mit Sommerzeit.
+ * Ohne `datum` oder ohne Zeiten identisch zu `pausenAnwesenheit(d)`.
+ */
+export function pausenAnwesenheitAm(datum, d) {
+  if (!datum || ohneZeiten(d)) return pausenAnwesenheit(d);
+  const g = geteiltLage(d);
+  if (!g) return Math.max(0, bruttoAm(datum, d));
+  const [von, bis] = fenster(datum, d);
+  const basis = between("2000-01-01", datum) * 1440;
+  const versatz = uhrversatz(von, bis) + uhrversatz(basis + g.von, basis + g.bis);
+  const min = (pausenLuecke(d) > 0 ? g.e1 - g.s1 + g.bis - g.von : g.bis - g.s1) + versatz;
+  return Math.max(0, min) / 60;
 }
 
 /* --------------------------------------------------------------------------
@@ -1263,7 +1289,8 @@ export function stundengrenzeHinweis(person, dienstart, datum, wochenStunden = 0
     return { text: `${label}: Grenzwert oder Wochenstunden ungültig (nicht bewertbar)`,
       grenze: { maxStundenWoche: w.maxStundenWoche, neutral: w.neutral } };
   }
-  if (std + dauer(dienstart) <= w.maxStundenWoche) return null;
+  const schichtStd = datum && !ohneZeiten(dienstart) ? dauerAm(datum, dienstart) : dauer(dienstart);
+  if (std + schichtStd <= w.maxStundenWoche) return null;
   const h = Number(w.maxStundenWoche).toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   return { text: `${label}: höchstens ${h} h je Woche`,
     grenze: { maxStundenWoche: w.maxStundenWoche, neutral: w.neutral } };

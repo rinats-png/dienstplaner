@@ -11,7 +11,7 @@ import { azvTag, anspruchVorschlag, verteilungStattFolge } from "../../server/li
 import { anspruchImJahr } from "../../server/lib/urlaubsanspruch.mjs";
 import { einstellungVon as urlaubsfristenEinstellung, urlaubsfristenRechnen, KONTEN_FELD as URLAUBSKONTEN_FELD } from "../../server/lib/urlaubsfristen.mjs";
 import { stempelAbgleich } from "../../server/lib/selbstauskunft.mjs";
-import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, arbeitsEnde, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam, dow, pauseGenuegt } from "../regelwerk.js";
+import { addDays, montag, isoKw, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, arbeitsEnde, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam, dow, pauseGenuegt } from "../regelwerk.js";
 import { heute, fKurz, fDatum, MON, fLang, zeitpunktText } from "./datum.js";
 import { MATRIX_STD, ROLLEN, rollenName, anzahlWort } from "./rollen.js";
 import { planFreigabeAktiv } from "../../server/lib/planfreigabe.mjs";
@@ -5023,7 +5023,7 @@ export function belastbarkeit(m, wochen = 8, opt) {
           stufe: min >= 3 ? "robust" : min >= 1 ? "knapp" : "ohne Reserve" });
       }
       const schwaechste = zeilen.slice().sort((a, b) => a.min - b.min)[0] || null;
-      out.push({ kw: w, von, bis: addDays(von, 6), zeilen, schwaechste, vorgabenUnvollstaendig: zeilen.some((z) => z.vorgabenUnvollstaendig),
+      out.push({ kw: isoKw(von), von, bis: addDays(von, 6), zeilen, schwaechste, vorgabenUnvollstaendig: zeilen.some((z) => z.vorgabenUnvollstaendig),
         stufe: schwaechste ? schwaechste.stufe : "robust" });
     }
     return out;
