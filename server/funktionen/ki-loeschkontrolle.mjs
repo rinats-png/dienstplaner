@@ -114,6 +114,7 @@ async function jsonRumpfPruefen(req) {
 }
 
 const ROLLUP_BETRIEB_RE = /^[0-9a-f]{16}$/;
+const MONAT_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 async function zaehlerStandAusStore(store, aktuellerMonat) {
   if (!store || typeof store.get !== "function") {
@@ -134,14 +135,16 @@ async function zaehlerStandAusStore(store, aktuellerMonat) {
         uebersprungen += 1;
         continue;
       }
+      if (typeof wert.monat !== "string" || !MONAT_RE.test(wert.monat)) {
+        uebersprungen += 1;
+        continue;
+      }
+      if (wert.monat !== aktuellerMonat) continue;
       let credits;
       if (Number.isFinite(wert.credits)) {
-        if (wert.monat !== undefined && wert.monat !== aktuellerMonat) continue;
         credits = wert.credits;
-      } else if (wert.monat === aktuellerMonat && Number.isFinite(wert.crMonat)) {
+      } else if (Number.isFinite(wert.crMonat)) {
         credits = wert.crMonat;
-      } else if (typeof wert.monat === "string" && wert.monat !== aktuellerMonat) {
-        continue;
       } else {
         uebersprungen += 1;
         continue;

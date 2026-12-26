@@ -16,7 +16,6 @@
         `"00"` / `undefined`) & `ki-loeschkontrolle.mjs`: `ki:zaehler:roll`-Auslesung.
    ========================================================================== */
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { createElement as h } from "react";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -551,7 +550,7 @@ describe("Wave 25Z · 2. 54-F3 ausfaelle & 54-F17 vorgabenKonflikte in hilfe/gat
     };
     expect(regelKonflikteFakten(mDup).find((f) => f.feld === "regel.art" && f.ref === "vg-min")?.wert).toBe("zaehlregel");
 
-    // Harte Obergrenze <= F17_FAKTEN_MAX (120)
+    // Harte Obergrenze exakt === F17_FAKTEN_MAX (120) — ungedeckelt: 1 + 20 * 6 = 121
     const vieleRegeln = [];
     for (let i = 0; i < 20; i++) {
       vieleRegeln.push(
@@ -561,14 +560,14 @@ describe("Wave 25Z · 2. 54-F3 ausfaelle & 54-F17 vorgabenKonflikte in hilfe/gat
           parameter: { ereignis: `D${i}`, richtung: "mindestens", grenze: 6, fenster: { art: "rollierend", laenge: 7, einheit: "tage" } },
         },
         {
-          id: `vmax-${i}`, name: `Max ${i}`, status: "aktiv", regelart: "zaehlregel", staerke: "soll",
+          id: `vver-${i}`, name: `Verbot ${i}`, status: "aktiv", regelart: "musterregel", staerke: "soll",
           grundlage: { art: "hausregel" },
-          parameter: { ereignis: `D${i}`, richtung: "hoechstens", grenze: 2, fenster: { art: "rollierend", laenge: 7, einheit: "tage" } },
+          parameter: { art: "verbotenFolge", von: [`D${i}`], dann: [`D${i}`], abstandTage: 2 },
         },
       );
     }
     const vieleFakten = regelKonflikteFakten({ ...m, vorgaben: vieleRegeln });
-    expect(vieleFakten.length).toBeLessThanOrEqual(F17_FAKTEN_MAX);
+    expect(vieleFakten.length).toBe(F17_FAKTEN_MAX);
 
     const { faktenquelle, gegenrechnung } = erzeugeProzessFaktenUndGegenrechnung();
     const fakten = mitAufrufFaktenKontext(
@@ -844,6 +843,8 @@ describe("Wave 25Z · 5. Minor Fixes (batch-lauf & ki-loeschkontrolle)", () => {
     const betriebeObj = JSON.parse(
       `{"0123456789abcdef":{"monat":"${MONAT}","tag":"${HEUTE}","crMonat":42,"crTag":5,"kMonat":1000},`
       + `"fedcba9876543210":{"monat":"2026-11","tag":"2026-11-15","crMonat":999,"crTag":0,"kMonat":5000},`
+      + `"1111222233334444":{"credits":88},`
+      + `"5555666677778888":{"monat":"kaputt","crMonat":55},`
       + `"__proto__":{"monat":"${MONAT}","tag":"${HEUTE}","crMonat":777,"crTag":0,"kMonat":0}}`,
     );
     map.set("ki:zaehler:roll", {
@@ -882,7 +883,7 @@ describe("Wave 25Z · 5. Minor Fixes (batch-lauf & ki-loeschkontrolle)", () => {
     expect(json.geminiLaufzeit.zaehlerStatus).toMatchObject({
       status: "degradiert",
       monat: MONAT,
-      uebersprungen: 1,
+      uebersprungen: 3,
       fehler: "ZAEHLER_EINTRAG_UNGUELTIG",
     });
 
