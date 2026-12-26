@@ -573,6 +573,12 @@ button.th-k{cursor:pointer;}
   .wl-kompakt .c15-wochen > .karte > div:last-child > div{min-height:var(--v4-ziel) !important;}
 }
 
+/* PB-49 / 78: Segment-Schalter in kompakten Plan-Köpfen auch ohne pointer:coarse (<= 1199 px) >= 44×44 px. */
+@media (pointer: coarse), (max-width: 1199px){
+  html[data-v4-app] .mp-kompakt > div:first-child .seg button,
+  html[data-v4-app] .plan-kompakt > div:first-child .seg button{min-height:var(--v4-ziel, 44px); min-width:var(--v4-ziel, 44px); height:auto; box-sizing:border-box;}
+}
+
 /* Telefon: Zahl ungelesener Mitteilungen am Reiter „Mehr“ (statt Postknopf in einer Kopfleiste, Referenz 43–46). */
 .m-tabs button{position:relative;}
 .m-tabs .m-zahl{top:4px; right:calc(50% - 26px);}

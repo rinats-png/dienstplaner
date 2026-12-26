@@ -17,8 +17,9 @@
         Prüfmuster (ohne rohen EICAR-Text): sauber, synthetischer Befall (Bytes
         sofort `null`), Tiefenverteidigung, Müllantwort, Hash-Abweichung,
         gleichzeitige Uploads (`AsyncLocalStorage`-Isolation), RBAC/Mandant.
-     5. Unveröffentlichte Routen `/freigeben` und `/uebernommen` bleiben 404
-        (bewusst für Konsolidierung mit RECHTEMATRIX.md / routen-inventar).
+     5. Verdrahtete Unterwege `POST /api/altplan-upload/:id/freigeben` und
+        `POST /api/altplan-upload/:id/uebernommen` bleiben bei Schalter AUS 404
+        und erzwingen im aktiven Modus RBAC, Mandantenisolation und Zustandsautomat.
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { createHash } from "node:crypto";
@@ -781,11 +782,12 @@ describe("P34-W01: POST /api/altplan-upload Sidecar-Verdrahtung (lokalModus)", (
     });
   });
 
-  it("wahrt RBAC, Mandantenisolation und belässt /freigeben + /uebernommen auf 404 (Konsolidierung)", async () => {
+  it("wahrt RBAC, Mandantenisolation und Zustandsautomat für /freigeben + /uebernommen", async () => {
+    const speicher = erzeugeSpeicherAttrappe();
     const hTest = uploadMod.erzeugeAltplanUploadHandler({
       store: laden,
       lokalModus: true,
-      speicher: erzeugeSpeicherAttrappe(),
+      speicher,
       audit: () => {},
     });
     expect((await anfrage(hTest, "/api/altplan-upload/status")).http).toBe(401);
@@ -803,7 +805,17 @@ describe("P34-W01: POST /api/altplan-upload Sidecar-Verdrahtung (lokalModus)", (
     expect(up.http).toBe(201);
     const id = up.daten.id;
     expect((await anfrage(hTest, `/api/altplan-upload/${id}`, { token: T.lt2 })).http).toBe(404);
-    expect((await anfrage(hTest, `/api/altplan-upload/${id}/freigeben`, { methode: "POST", token: T.lt })).http).toBe(404);
-    expect((await anfrage(hTest, `/api/altplan-upload/${id}/uebernommen`, { methode: "POST", token: T.lt })).http).toBe(404);
+    expect((await anfrage(hTest, `/api/altplan-upload/${id}/freigeben`, { methode: "POST", token: T.lt2 })).http).toBe(404);
+    expect((await anfrage(hTest, `/api/altplan-upload/${id}/uebernommen`, { methode: "POST", token: T.lt })).http).toBe(409);
+    const fr = await anfrage(hTest, `/api/altplan-upload/${id}/freigeben`, { methode: "POST", token: T.lt });
+    expect(fr.http).toBe(200);
+    expect(fr.daten.zustand).toBe("freigegeben");
+    const ue = await anfrage(hTest, `/api/altplan-upload/${id}/uebernommen`, { methode: "POST", token: T.lt });
+    expect(ue.http).toBe(200);
+    expect(ue.daten).toMatchObject({ id, zustand: "verworfen", grund: "uebernommen", ablauf: null });
+    const k = speicher.schluessel("f7b:").find((s) => s.endsWith(`:${id}`));
+    expect(speicher.roh(k).bytes).toBeNull();
+    expect((await anfrage(uploadMod.default, `/api/altplan-upload/${id}/freigeben`, { methode: "POST", token: T.lt })).http).toBe(404);
+    expect((await anfrage(uploadMod.default, `/api/altplan-upload/${id}/uebernommen`, { methode: "POST", token: T.lt })).http).toBe(404);
   });
 });

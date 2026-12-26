@@ -12,6 +12,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { rahmenStil } from "../src/app/rahmen-stil.js";
+import { startStil } from "../src/app/start-stil.js";
 
 const WURZEL = path.resolve(import.meta.dirname, "..");
 const lies = (rel) => readFileSync(path.join(WURZEL, rel), "utf8").replace(/\r\n/g, "\n");
@@ -82,6 +83,9 @@ describe("P32-W04 — Crystal-1.5 CSS-Vertrag fuer 44-px-Touch-Ziele & 320-px-Fe
       ":root[data-v4-app] .seg button",
       ":root[data-v4-app] .zeitwahl button",
       ":root[data-v4-app] .mp-kompakt > div:first-child .zeitwahl button",
+      ":root[data-v4-app] .plan-kompakt > div:first-child .zeitwahl button",
+      ":root[data-v4-app] .mp-kompakt > div:first-child .seg button",
+      ":root[data-v4-app] .plan-kompakt > div:first-child .seg button",
       ":root[data-v4-app] .c15-wtag-kopf",
       ":root[data-v4-app] .st-bereich-knopf",
       ":root[data-v4-app] .tourleiste button",
@@ -116,6 +120,10 @@ describe("P32-W04 — Crystal-1.5 CSS-Vertrag fuer 44-px-Touch-Ziele & 320-px-Fe
       ["html[data-v4-app] .btn-sm", ":root[data-v4-app] .btn-sm"],
       ["main.bereich > .karte .btn", ":root[data-v4-app] main.bereich > .karte .btn"],
       [".mp-kompakt > div:first-child .zeitwahl button", ":root[data-v4-app] .mp-kompakt > div:first-child .zeitwahl button"],
+      [".mp-kompakt > div:first-child .seg button", ":root[data-v4-app] .mp-kompakt > div:first-child .seg button"],
+      [".plan-kompakt > div:first-child .seg button", ":root[data-v4-app] .plan-kompakt > div:first-child .seg button"],
+      [".mp-kompakt > div:first-child .seg button", "html[data-v4-app] .mp-kompakt > div:first-child .seg button"],
+      [".plan-kompakt > div:first-child .seg button", "html[data-v4-app] .plan-kompakt > div:first-child .seg button"],
       [".wl-kompakt .c15-wtag-kopf", ":root[data-v4-app] .c15-wtag-kopf"],
       [".st-bereich-knopf", ":root[data-v4-app] .st-bereich-knopf"],
       [".tourleiste button", ":root[data-v4-app] .tourleiste button"],
@@ -213,5 +221,33 @@ describe("P32-W04 — Crystal-1.5 CSS-Vertrag fuer 44-px-Touch-Ziele & 320-px-Fe
     expect(blockLandEnde).toContain(".kopfleiste :is(.kopf-menue, .ikn, .suchknopf, .avatarknopf){min-height:var(--v4-ziel, 44px); min-width:var(--v4-ziel, 44px);}");
     expect(blockLandEnde).not.toMatch(/\.kopfleiste[^{]*\{[^}]*(?:min-)?(?:width|height):40px;/);
     expect(css).toMatch(/:root\[data-v4-app\] \.st-bereich-knopf\s*\{\s*min-height:\s*var\(--v4-ziel, 44px\);/);
+  });
+
+  it("P35-W01 (PB-49/78): .mp-kompakt/.plan-kompakt .seg button erzwingen min-height: var(--v4-ziel, 44px) unter <= 1199px ohne Desktop-Regression", () => {
+    const mediaStart = css.indexOf("@media (pointer: coarse), (max-width: 1199px)");
+    const mediaEnde = css.indexOf("@media (max-width: 599px)", mediaStart);
+    expect(mediaStart).toBeGreaterThan(-1);
+    expect(mediaEnde).toBeGreaterThan(mediaStart);
+    const crystalMedia = css.slice(mediaStart, mediaEnde);
+    expect(crystalMedia).toMatch(
+      /:root\[data-v4-app\] \.mp-kompakt > div:first-child \.seg button,\s*:root\[data-v4-app\] \.plan-kompakt > div:first-child \.seg button\s*\{\s*min-width:\s*var\(--v4-ziel, 44px\);\s*min-height:\s*var\(--v4-ziel, 44px\);\s*height:\s*auto;\s*box-sizing:\s*border-box;\s*\}/,
+    );
+
+    const start = ohneKommentare(startStil());
+    expect(start).toContain(".mp-kompakt > div:first-child .seg button,\n.plan-kompakt > div:first-child .seg button{min-height:28px; padding:0 10px; font-size:12.5px;}");
+    const startMediaStart = start.indexOf("@media (pointer: coarse), (max-width: 1199px){");
+    expect(startMediaStart).toBeGreaterThan(-1);
+    const startMediaBlock = start.slice(startMediaStart, start.indexOf("}\n}", startMediaStart) + 3);
+    expect(startMediaBlock).toMatch(
+      /html\[data-v4-app\] \.mp-kompakt > div:first-child \.seg button,\s*html\[data-v4-app\] \.plan-kompakt > div:first-child \.seg button\{\s*min-height:\s*var\(--v4-ziel, 44px\);\s*min-width:\s*var\(--v4-ziel, 44px\);\s*height:\s*auto;\s*box-sizing:\s*border-box;\s*\}/,
+    );
+    expect(startMediaBlock).not.toContain("min-width: 1200px");
+
+    const desktop1200Idx = start.indexOf("@media (min-width: 1200px){");
+    const desktop1200Ende = start.indexOf("}\n@media (min-width: 1200px) and (max-width: 1799px){", desktop1200Idx);
+    expect(desktop1200Idx).toBeGreaterThan(-1);
+    expect(desktop1200Ende).toBeGreaterThan(desktop1200Idx);
+    expect(start.slice(desktop1200Idx, desktop1200Ende)).not.toContain("--v4-ziel");
+    expect(start.slice(desktop1200Idx, desktop1200Ende)).not.toContain("min-height: 44px");
   });
 });

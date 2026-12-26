@@ -386,8 +386,9 @@ export function erzeugeUploadDienst(o) {
   async function uebernommen(sitzung, id) {
     const k = sitzungPruefen(sitzung);
     return nacheinander(`${k.mandant}:${id}`, async () => {
-      const r = await holen(k, id);
+      const r = await fristPruefen(k, await holen(k, id));
       if (r.zustand !== "freigegeben") throw new UploadFehler("UPLOAD_ZUSTAND");
+      if (!inhaltIntakt(r)) { await verwerfenIntern(k, r, "inhalt_veraendert"); throw new UploadFehler("UPLOAD_ZUSTAND"); }
       return ansicht(await verwerfenIntern(k, r, "uebernommen"));
     });
   }
