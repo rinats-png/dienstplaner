@@ -23,6 +23,7 @@
    ========================================================================== */
 import { randomBytes } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
+import { betriebstag } from "../lib/betriebszeit.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesen, bestandLesenStreng, bestandSchreiben, unterRaumsperre, voruebergehend } from "../lib/bestand.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
@@ -93,7 +94,7 @@ function hatVerbotenenSchluessel(wert) {
 }
 
 const defaultStore = () => getStore({ name: "centric", consistency: "strong" });
-const heutigerTag = () => new Date().toISOString().slice(0, 10);
+const heutigerTag = () => betriebstag();
 const neueId = () => randomBytes(8).toString("hex");
 const mandantKey = (bestand, mandantId) => `${String(bestand || "")}::${String(mandantId || "")}`;
 const sauberText = (x, max = 120) => [...String(x || "")]

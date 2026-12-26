@@ -260,10 +260,11 @@ describe("S24-11 — 3. KI-Guthaben: FIFO, erschöpfte Töpfe, Grenztage & Atomi
       audit: [],
     });
 
-    expect((await kiGuthabenVerbrauchen(store, { mandantId: "m-win", einheiten: 1, jetztIso: "2026-12-30T23:59:59.000Z" })).status).toBe(404);
-    expect((await kiGuthabenVerbrauchen(store, { mandantId: "m-win", einheiten: 1, jetztIso: "2026-12-31T00:00:00.000Z" })).ok).toBe(true);
-    expect((await kiGuthabenVerbrauchen(store, { mandantId: "m-win", einheiten: 1, jetztIso: "2027-01-01T23:59:59.000Z" })).ok).toBe(true);
-    expect((await kiGuthabenVerbrauchen(store, { mandantId: "m-win", einheiten: 1, jetztIso: "2027-01-02T00:00:00.000Z" })).status).toBe(404);
+    /* Europe/Berlin (CET = UTC+1): 23:00Z entspricht 00:00 CET am Folgetag. */
+    expect((await kiGuthabenVerbrauchen(store, { mandantId: "m-win", einheiten: 1, jetztIso: "2026-12-30T22:59:59.000Z" })).status).toBe(404);
+    expect((await kiGuthabenVerbrauchen(store, { mandantId: "m-win", einheiten: 1, jetztIso: "2026-12-30T23:00:00.000Z" })).ok).toBe(true);
+    expect((await kiGuthabenVerbrauchen(store, { mandantId: "m-win", einheiten: 1, jetztIso: "2027-01-01T22:59:59.000Z" })).ok).toBe(true);
+    expect((await kiGuthabenVerbrauchen(store, { mandantId: "m-win", einheiten: 1, jetztIso: "2027-01-01T23:00:00.000Z" })).status).toBe(404);
   });
 });
 

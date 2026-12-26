@@ -21,6 +21,7 @@
 
 import { randomBytes } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
+import { betriebstag } from "../lib/betriebszeit.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
@@ -123,6 +124,7 @@ function hatVerbotenenSchluessel(wert) {
 
 const storeStandard = () => getStore({ name: "centric", consistency: "strong" });
 const neueId = (prefix) => `${prefix}_${randomBytes(6).toString("hex")}`;
+const autoRechnungsNummer = (tag) => `RE-${tag.slice(0, 7).replace("-", "")}-${randomBytes(2).toString("hex").toUpperCase()}`;
 const jetztIsoStandard = () => new Date().toISOString(); // zeit-ok: Serverzeitstempel für Audit und Statusverlauf
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -318,9 +320,10 @@ export function rechnungValidieren(eingabe, {
     : mandantId;
   if (!mandantName) return { ok: false, fehler: "Mandantenname ist ungültig." };
 
+  const jetztTag = betriebstag(jetztIso);
   const rechnungsNummer = eingabe.rechnungsNummer !== undefined && eingabe.rechnungsNummer !== null && String(eingabe.rechnungsNummer).trim() !== ""
     ? textSauber(String(eingabe.rechnungsNummer), 60)
-    : `RE-${jetztIso.slice(0, 7).replace("-", "")}-${randomBytes(2).toString("hex").toUpperCase()}`;
+    : autoRechnungsNummer(jetztTag);
   if (!rechnungsNummer) return { ok: false, fehler: "Rechnungsnummer ist ungültig." };
 
   const istTestrechnung = eingabe.istTestrechnung === true;
@@ -334,7 +337,7 @@ export function rechnungValidieren(eingabe, {
     return { ok: false, fehler: "Neue Rechnungen dürfen nur im Status „entwurf“ oder „offen“ angelegt werden." };
   }
 
-  const datum = eingabe.datum ? String(eingabe.datum).trim() : jetztIso.slice(0, 10);
+  const datum = eingabe.datum ? String(eingabe.datum).trim() : jetztTag;
   if (!datumGueltig(datum)) return { ok: false, fehler: "Rechnungsdatum muss JJJJ-MM-TT sein." };
   const faelligStandard = faelligkeitAusDatum(datum, zahlungszielTage) || datum;
   const faelligAm = eingabe.faelligAm ? String(eingabe.faelligAm).trim() : faelligStandard;
@@ -542,7 +545,7 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
       }
 
       const depot = await zahlungLesen(store);
-      const heute = jetztIso.slice(0, 10);
+      const heute = betriebstag(jetztIso);
       const bt = betreiberstammdatenNormalisieren(depot.betreiberdaten);
       const kulanzTage = bt.kulanzTage;
       const mitVerzug = (r) => {
@@ -790,7 +793,7 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
       }
 
       if (aktion === "verzug_pruefen") {
-        const heute = jetztIso.slice(0, 10);
+        const heute = betriebstag(jetztIso);
         const erg = await zahlungAendern(store, (depot) => {
           const bt = betreiberstammdatenNormalisieren(depot.betreiberdaten);
           let geaendert = 0;
@@ -878,10 +881,26 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
             code: "MANDANT_MEHRDEUTIG",
           }, 409);
         }
+        const nrManuell = r.daten.rechnungsNummer !== undefined && r.daten.rechnungsNummer !== null && String(r.daten.rechnungsNummer).trim() !== "";
         const erg = await zahlungAendern(store, (depot) => {
-          const nrNorm = v.rechnung.rechnungsNummer.toLowerCase();
-          if (depot.rechnungen.some((x) => typeof x.rechnungsNummer === "string" && x.rechnungsNummer.trim().toLowerCase() === nrNorm)) {
-            return { ok: false, status: 409, fehler: "Diese Rechnungsnummer ist bereits vergeben." };
+          const belegt = (nr) => {
+            const norm = nr.trim().toLowerCase();
+            return depot.rechnungen.some((x) => typeof x.rechnungsNummer === "string" && x.rechnungsNummer.trim().toLowerCase() === norm);
+          };
+          if (belegt(v.rechnung.rechnungsNummer)) {
+            if (nrManuell) {
+              return { ok: false, status: 409, fehler: "Diese Rechnungsnummer ist bereits vergeben." };
+            }
+            const tag = betriebstag(jetztIso);
+            let neueNr = null;
+            for (let i = 0; i < 32; i++) {
+              const kandidat = autoRechnungsNummer(tag);
+              if (!belegt(kandidat)) { neueNr = kandidat; break; }
+            }
+            if (!neueNr) {
+              return { ok: false, status: 409, fehler: "Diese Rechnungsnummer ist bereits vergeben." };
+            }
+            v.rechnung.rechnungsNummer = neueNr;
           }
           depot.rechnungen.unshift(v.rechnung);
           auditAnhaengen(depot, {
@@ -916,7 +935,7 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
 
       const id = textSauber(r.daten.id, 80);
       if (!id) return jsonAntwort({ fehler: "Rechnungs-ID fehlt." }, 400);
-      const datum = r.daten.datum ? String(r.daten.datum).trim() : jetztIso.slice(0, 10);
+      const datum = r.daten.datum ? String(r.daten.datum).trim() : betriebstag(jetztIso);
       if (!datumGueltig(datum)) return jsonAntwort({ fehler: "Datum muss JJJJ-MM-TT sein." }, 422);
       const grundcode = r.daten.grundcode;
       if (!RUECKLASTSCHRIFT_CODES.includes(grundcode)) {

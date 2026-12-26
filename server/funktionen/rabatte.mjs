@@ -26,6 +26,7 @@
 
 import { randomBytes } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
+import { betriebstag } from "../lib/betriebszeit.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
@@ -403,7 +404,7 @@ export function konditionValidieren(eingabe, { urheber = "betreiber", jetztIso =
 
   const basisTag = typeof eingabe.gueltigAb === "string" && eingabe.gueltigAb.trim() !== ""
     ? eingabe.gueltigAb.trim()
-    : (art === "freimonate" && monatGueltig(eingabe.startMonat) ? `${eingabe.startMonat}-01` : jetztIso.slice(0, 10));
+    : (art === "freimonate" && monatGueltig(eingabe.startMonat) ? `${eingabe.startMonat}-01` : betriebstag(jetztIso));
   if (!datumGueltig(basisTag)) return { ok: false, fehler: "gueltigAb muss ein gültiges Datum (JJJJ-MM-TT) sein." };
 
   let gueltigBis = null;
@@ -1022,7 +1023,7 @@ export async function kiGuthabenVerbrauchen(store, { mandantId, raum = null, ein
   if (!Number.isInteger(einheiten) || einheiten <= 0) {
     return { ok: false, status: 400, fehler: "Einheiten müssen eine positive ganze Zahl sein." };
   }
-  const tag = jetztIso.slice(0, 10);
+  const tag = betriebstag(jetztIso);
   return rabatteAendern(store, (depot) => {
     const kandidaten = depot.konditionen.filter((k) => k.art === "kiGuthaben"
       && eintragPasstZuRaum(k, raum, mandantId, einzelRaum)
@@ -1711,7 +1712,7 @@ export async function rabatteBehandeln(req, optionen = {}) {
       const mandantId = textSauber(r.daten.mandantId, MANDANT_ID_MAX);
       const monat = typeof r.daten.abrechnungsMonat === "string" && monatGueltig(r.daten.abrechnungsMonat)
         ? r.daten.abrechnungsMonat
-        : jetztIso.slice(0, 7);
+        : betriebstag(jetztIso).slice(0, 7);
       if (!mandantId) return antwort({ fehler: "Mandant-ID fehlt." }, 400);
       if (qaMandanten && !qaMandanten.has(mandantId)) {
         return antwort({ fehler: "Zugriff auf fremden Mandanten nicht erlaubt." }, 403);

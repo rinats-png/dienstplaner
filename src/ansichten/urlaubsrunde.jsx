@@ -5,7 +5,7 @@ import { darf } from "../lib/berechtigung.js";
 import { Card, Leer, Btn, Pill, CardHead, Lab, Field, Inp, Sel } from "../ui/bausteine.jsx";
 import { Fehlerband } from "../gestalt/ansichten.jsx";
 import { C } from "../farben.js";
-import { fDatum } from "../lib/datum.js";
+import { fDatum, heute } from "../lib/datum.js";
 import { NUM, lesbar } from "../ui/thema.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { einheitAm } from "../../server/lib/fachpruefung.mjs";
@@ -14,7 +14,7 @@ export function Urlaubsrunde({ sitz, akt }) {
   const m = sitz.mandant;
   const r = m.urlaubsrunde;
   /* Die laufende Runde bestimmt das Jahr — nach dem Jahreswechsel ist es nicht mehr „nächstes Jahr“. */
-  const jahr = r ? r.jahr : new Date().getFullYear() + 1;
+  const jahr = r ? r.jahr : Number(heute().slice(0, 4)) + 1;
   const konflikte = useMemo(() => urlaubskonflikte(m), [m]);
   const { personMap, einheitMap, strittigIds, meine, sortiert } = useMemo(() => {
     const pMap = new Map((m.personen || []).map((p) => [p.id, p]));

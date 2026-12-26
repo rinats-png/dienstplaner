@@ -38,12 +38,13 @@
        tatsächliche Wert; ist er unbekannt, bleibt der Höchstwert gebucht.
    B10 Optional `betriebJeStundeCredits`: Obergrenze je Betrieb und gleitender Stunde
        (nicht persistent; Zeit unlesbar → gesperrt).
-   B11 Monat = Kalendermonat in UTC; am Monatsanfang beginnt der Betrieb bei 0, ohne Übertrag.
+   B11 Monat = Kalendermonat in Europe/Berlin; am Monatsanfang beginnt der Betrieb bei 0, ohne Übertrag.
    B12 Warnungen 70/90/100 % (der höhere Anteil aus Credits und Budget) je Betrieb und
        Monat genau einmal (`warnungen`).
    ========================================================================== */
 
 import { createHash } from "node:crypto";
+import { betriebstag } from "../../betriebszeit.mjs";
 import { GatewayFehler } from "./codes.mjs";
 import { TARIFE, tarifGueltig, warnstufe, vorabanzeige, WARNSTUFEN, BESTAETIGUNG_AB_CREDITS } from "./credits.mjs";
 
@@ -254,7 +255,7 @@ export class Limits {
       if (!effMonat) {
         const t = this.k.jetzt();
         if (!Number.isFinite(t)) return null;
-        effMonat = new Date(t).toISOString().slice(0, 7);
+        effMonat = betriebstag(t).slice(0, 7);
       }
       let g = null;
       try { g = this.k.grenzenFuer(betrieb, effMonat); } catch { g = null; }
@@ -271,9 +272,8 @@ export class Limits {
   }
 
   _betriebsStand(key, t) {
-    const iso = new Date(t).toISOString();
-    const monat = iso.slice(0, 7);
-    const tag = iso.slice(0, 10);
+    const tag = betriebstag(t);
+    const monat = tag.slice(0, 7);
     let s = this.betrieb.get(key);
     /* B6 auch über den Neustart: liegt die Uhr vor dem geladenen Stand, wird gesperrt statt zurückgesetzt. */
     if ((s && (monat < s.monat || tag < s.tag)) || tag < this.gesamt.tag || monat < this.gesamt.monat) throw new GatewayFehler("KI_LIMIT", "Zeitgeber unbrauchbar.");
@@ -627,9 +627,8 @@ export class Limits {
   /** Stand des Betriebs für den aktuellen Monat (ohne Zähler zu verändern). */
   _lesen(betrieb) {
     const t = this.k.jetzt();
-    const iso = Number.isFinite(t) ? new Date(t).toISOString() : "";
-    const monat = iso.slice(0, 7);
-    const tag = iso.slice(0, 10);
+    const tag = Number.isFinite(t) ? betriebstag(t) : "";
+    const monat = tag.slice(0, 7);
     const s = this.betrieb.get(betriebSchluessel(betrieb));
     const aktuell = s && s.monat === monat;
     return { s, monat, creditsMonat: aktuell ? s.creditsMonat : 0, kostenMonat: aktuell ? s.kostenMonat : 0,
@@ -671,8 +670,8 @@ export class Limits {
   _uhrSperre(betrieb) {
     const t = this.k.jetzt();                       // nicht `_zeit()`: Die Anzeige verändert nichts.
     if (!Number.isFinite(t) || t < this.letzteZeit) return "zeit";
-    const iso = new Date(t).toISOString();
-    const monat = iso.slice(0, 7), tag = iso.slice(0, 10);
+    const tag = betriebstag(t);
+    const monat = tag.slice(0, 7);
     const s = this.betrieb.get(betriebSchluessel(betrieb));
     return (s && (monat < s.monat || tag < s.tag)) || tag < this.gesamt.tag || monat < this.gesamt.monat ? "zaehler" : null;
   }
