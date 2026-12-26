@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { ISTDATEN_TEXT } from "../istdaten.js";
 import { einheitAm, imDienst } from "../../server/lib/fachpruefung.mjs";
-import { addDays, montag, dauer, ruhezeitStunden, ruhezeitAusgenommen, stundengrenzeHinweis, istNachtdienst } from "../regelwerk.js";
+import { addDays, montag, dauerAm, ruhezeitStunden, ruhezeitAusgenommen, stundengrenzeHinweis, istNachtdienst } from "../regelwerk.js";
 import { heute, fLang, fKurz } from "./datum.js";
 import { n1, sgn, zweiterZeiten } from "./format.js";
 import { stufeRang, ruhezeitStufe } from "../warnstufen.js";
@@ -158,15 +158,18 @@ export function folgenPruefen(m, person, datum, dienstId) {
 
   // Wochenarbeitszeit
   const mo = montag(datum);
-  let std = dauer(da);
-  for (let i = 0; i < 7; i++) { const t = personTag(m, person, addDays(mo, i));
-    if (t.dienstId && addDays(mo, i) !== datum) { const x = map[t.dienstId]; if (x) std += dauer(x); } }
+  let std = dauerAm(datum, da);
+  for (let i = 0; i < 7; i++) {
+    const tag = addDays(mo, i);
+    const t = personTag(m, person, tag);
+    if (t.dienstId && tag !== datum) { const x = map[t.dienstId]; if (x) std += dauerAm(tag, x); }
+  }
   if (std > 48) hinweise.push({ art: "danger", text: `Ergibt ${n1(std)} h in dieser Kalenderwoche — über der Höchstgrenze von 48 h` });
   else if (std > 44) hinweise.push({ art: "warn", text: `Ergibt ${n1(std)} h in dieser Kalenderwoche` });
 
   const kto = kontoPrognose(m, person, datum.slice(0, 7));
   /* Ohne Ist-Daten keine Hochrechnung — null + Dauer wäre eine erfundene Zahl. */
-  hinweise.push({ art: "info", text: kto === null ? `Stundenkonto: ${ISTDATEN_TEXT}` : `Stundenkonto danach etwa ${sgn(kto + dauer(da))} h` });
+  hinweise.push({ art: "info", text: kto === null ? `Stundenkonto: ${ISTDATEN_TEXT}` : `Stundenkonto danach etwa ${sgn(kto + dauerAm(datum, da))} h` });
   return { hindernisse: hind, hinweise, dienstart: da };
 }
 

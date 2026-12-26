@@ -23,6 +23,7 @@ import { useVerlustSperre } from "./verlustweg.jsx";
 import { halter as verlustHalter } from "./lib/verlustweg-halter.js";
 import { v4EinstiegAnwenden, v4EinstiegVerlassen, v4ThemaGemerkt, v4SystemthemaBeobachten, v4GlasAnwenden } from "./v4/thema.js";
 import { sitzungsendeBeobachten, sitzungsendeHinweisAbholen, sitzungsendeKontoweg } from "./app/sitzungsende.js";
+import { AnwendungsFehlerSchutz, SwUpdateBanner } from "./komponenten/sw-update-banner.jsx";
 
 /* Befund B-L4: der Hinweis nach dem Neuladen wegen Sitzungsende — einmal je Laden gelesen (nicht im Zustand, StrictMode). */
 const SITZUNGSENDE_BEIM_START = sitzungsendeHinweisAbholen();
@@ -849,7 +850,7 @@ function Einstieg() {
      Sie ist damit fertig, sobald die Sequenz hochfährt — der Sinn der
      Übung: die zwei Sekunden gehören der Marke, nicht dem Warten. */
   const seite = (() => {
-  if (an && !verifizieren) return <><React.Suspense fallback={null}><App /></React.Suspense>{EINLADUNG_BEIM_ANGEMELDETEN && <EinladungWaehrendAnmeldung F={C} />}</>;
+  if (an && !verifizieren) return <><AnwendungsFehlerSchutz><React.Suspense fallback={null}><App /></React.Suspense></AnwendungsFehlerSchutz>{EINLADUNG_BEIM_ANGEMELDETEN && <EinladungWaehrendAnmeldung F={C} />}</>;
 
   if (preise) return (
     <div className="c15-hintergrund" style={SEITE}>
@@ -1131,6 +1132,7 @@ function Einstieg() {
       <Startbild bereit={startBereit}
         onAbgang={setEnthuellung}
         onFertig={() => setGestartet(true)} />)}
+    <SwUpdateBanner />
   </>);
 }
 

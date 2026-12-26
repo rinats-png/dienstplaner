@@ -86,16 +86,17 @@ export function normalisieren(s, o = {}) {
     .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
-/** Zeichen außerhalb von Latin/Latin-1 (nach NFC) — außer üblicher deutscher
-    Typografie (Anführungen, Striche, Auslassung, Euro). Steuerzeichen C1 zählen
-    als fremd. Fail closed: kyrillische, griechische, CJK-, Vollbreiten-,
-    mathematische Zeichen, Emoji verwerfen das Paket (Review F2). */
+/** Zeichen außerhalb von Latin/Latin-1/Latin Extended-A (inkl. deutschem Groß-ẞ
+    U+1E9E, nach NFC) — außer üblicher deutscher Typografie (Anführungen, Striche,
+    Auslassung, Euro). Steuerzeichen C1 (U+0080–U+009F) zählen als fremd. Fail
+    closed: kyrillische, griechische, arabische, CJK-, Vollbreiten-, mathematische
+    Zeichen, BiDi-Steuerzeichen und Emoji verwerfen das Paket (Review F2). */
 const TYPOGRAFIE = new Set([0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2015, 0x2018, 0x2019, 0x201a, 0x201b, 0x201c, 0x201d,
   0x201e, 0x201f, 0x2020, 0x2021, 0x2022, 0x2026, 0x2030, 0x2032, 0x2033, 0x202f, 0x20ac, 0x2212]);
 function fremdeSchrift(s) {
   for (const c of s.normalize("NFC")) {
     const cp = /** @type {number} */ (c.codePointAt(0));
-    if (cp <= 0x7f || (cp >= 0xa0 && cp <= 0xff) || TYPOGRAFIE.has(cp)) continue;
+    if (cp <= 0x7f || (cp >= 0xa0 && cp <= 0x17f) || cp === 0x1e9e || TYPOGRAFIE.has(cp)) continue;
     return true;
   }
   return false;

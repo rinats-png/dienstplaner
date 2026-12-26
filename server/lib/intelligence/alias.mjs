@@ -237,10 +237,14 @@ export function rueckuebersetzen({ ergebnis, karte, sitzung, funktion, bestand }
   if (!sitzungPasst(karte, sitzung, bestand)) throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
   if (!eintrag.personenbezug && karte.groesse > 0 && enthaeltAlias(ergebnis, "P"))
     throw new KiFehler("KI_PRUEFER", "Personenbezug in einer Funktion ohne Personen.");
+  const F5_VORLAGEN_PLATZHALTER = /\{(?:Datum|Monat|Dienstart|Uhrzeit|Einheit)\}/g;
   const ersetze = (s) => {
     /* Platzhalter nur aus Alias: jede andere geschweifte Klammer (roher
-       {{person:<kennung>}}, {{x}}, verschachtelt) kommt nicht durch. */
-    if (/[{}]/.test(s.replace(PLATZHALTER, " ")))
+       {{person:<kennung>}}, {{x}}, verschachtelt) kommt nicht durch.
+       Einzige Ausnahme: F5 (Nachrichten-Werkstatt ohne Alias, felder: [])
+       erlaubt die 5 geschlossenen Katalog-Platzhalter (vorab durch pruefer.mjs P-09 geprüft). */
+    const pruefText = funktion === "F5" && karte.groesse === 0 ? s.replace(F5_VORLAGEN_PLATZHALTER, " ") : s;
+    if (/[{}]/.test(pruefText.replace(PLATZHALTER, " ")))
       throw new KiFehler("KI_PRUEFER", "Platzhalter in der Antwort, der nicht aus einem Alias stammt.");
     return s.replace(ALIAS_ODER_PLATZHALTER, (_, typ, a1, a2) => {
       const e = karte.aufloesenIntern(a1 || a2);

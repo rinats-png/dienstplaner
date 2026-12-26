@@ -141,7 +141,7 @@ function feldGrenzen(gruppe, schluessel, feld) {
   }
   if (gruppe === "schichtKorridore") {
     if (schluessel === "betrieblichMaxSchichtStunden") return { min: 0.25, max: ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden, arbzg: "Höchstarbeitszeit nach § 3 Satz 2 ArbZG" };
-    if (schluessel === "minSchichtStunden") return { min: 0.25, max: 24 };
+    if (schluessel === "minSchichtStunden") return { min: 0.25, max: ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden, arbzg: "Höchstarbeitszeit nach § 3 Satz 2 ArbZG" };
     if (schluessel === "maxNachtschichtenFolge") return { min: 1, max: 31 };
     if (schluessel === "wochenstunden" || schluessel === "optOutMaxWochenstunden") return { min: 1, max: 60 };
     return { min: 0, max: 104 };

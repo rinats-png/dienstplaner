@@ -7,20 +7,12 @@
    („nicht bewertbar“, „nicht erfasst“) — nie 0 und nie „eingehalten“.
    Oberfläche: src/komponenten/uebersichten.jsx. Test: pruefungen/w8-uebersichten.test.js.
    ========================================================================== */
-import { addDays, dow, montag, pad, dim_, DURCHSCHNITT_TAG, AUSGLEICH_WOCHEN } from "../regelwerk.js";
+import { addDays, dow, montag, isoKw, pad, dim_, DURCHSCHNITT_TAG, AUSGLEICH_WOCHEN } from "../regelwerk.js";
 import { aktive, aktiveImZeitraum, aktiveImAusgleich, personTag, besetzung, wochenStundenGeplant, ausgleichPruefen, istStunden, besetztText } from "../lib/fachlogik.js";
 import { istVerfuegbar, zeitraumJahr } from "../istdaten.js";
 import { selbstplanLage } from "../lib/selbstplanung.js";
 
-/** ISO-Kalenderwoche eines Datums (JJJJ-MM-TT). */
-export function isoKw(datum) {
-  const [j, mo, t] = datum.split("-").map(Number);
-  const d = new Date(Date.UTC(j, mo - 1, t));
-  const wt = (d.getUTCDay() + 6) % 7;            // Montag = 0
-  d.setUTCDate(d.getUTCDate() - wt + 3);          // Donnerstag derselben Woche
-  const erster = new Date(Date.UTC(d.getUTCFullYear(), 0, 4));
-  return 1 + Math.round(((d - erster) / 86400000 - 3 + ((erster.getUTCDay() + 6) % 7)) / 7);
-}
+export { isoKw };
 
 /** Kürzel aus Vor- und Nachname. */
 export const kuerzelVon = (p) => (`${((p && p.vorname) || "").slice(0, 1)}${((p && p.nachname) || "").slice(0, 1)}`.toUpperCase() || "?");
@@ -272,7 +264,8 @@ export function reserveBand(bl) {
   const w = bl.find((x) => x.stufe === "ohne Reserve");
   if (!w) return null;
   const d = w.schwaechste;
-  return { titel: `KW ${w.kw} hat keine Reserve.`,
+  const kw = w.von ? isoKw(w.von) : w.kw;
+  return { titel: `KW ${kw} hat keine Reserve.`,
     text: d ? `Ein einziger Ausfall im Dienst „${d.da.name}“ reißt die Mindestbesetzung.`
       : "Ein einziger Ausfall reißt die Mindestbesetzung.",
     tag: (d && d.minTag) || w.von };

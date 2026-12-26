@@ -6,7 +6,7 @@
    aus einem geschlossenen, vorformulierten Katalog (kein Modell), Stichworte und Fremdsprache über das Gateway nur mit Prüfung der Ausgabe.
    ========================================================================== */
 import { describe, it, expect, vi } from "vitest";
-import { nachrichtenEntwurf, NACHRICHTEN_VORLAGEN, F5_GRENZEN, F5_GRUENDE, F5_STICHWORTE, NACHRICHTEN_SPRACHEN, UEBERSETZUNG_HINWEIS }
+import { nachrichtenEntwurf, NACHRICHTEN_VORLAGEN, F5_GRENZEN, F5_GRUENDE, F5_STICHWORTE, NACHRICHTEN_SPRACHEN, UEBERSETZUNG_HINWEIS, UEBERSETZUNG_MODELL_HINWEIS }
   from "../server/lib/intelligence/funktionen/nachrichten-werkstatt.mjs";
 import { betrieb, bestand, S } from "./intelligence-gateway-fixture.mjs";
 
@@ -39,8 +39,8 @@ describe("Übersetzungen: geschlossene, vorformulierte Fassungen ohne Modell", (
       planaenderung: ["Schedule change on Wednesday, 4 November 2026",
         "Hello, there is a change in the schedule for the area Wohnbereich Ahornweg. Date: Wednesday, 4 November 2026. Please check your schedule in CENTRIC. Thank you."],
       dienstplan_veroeffentlicht: ["Schedule published: November 2026", "Hello, the schedule has been published. Month: November 2026. Please check your shifts in CENTRIC. Thank you."],
-      erinnerung_dienstplan: ["Reminder, schedule: December 2026", "Hello, a friendly reminder: please check your schedule in CENTRIC. Month: December 2026. Thank you."],
-      dienstbeginn_erinnerung: ["Reminder, shift: Thursday, 5 November 2026",
+      erinnerung_dienstplan: ["Schedule reminder: December 2026", "Hello, a friendly reminder: please check your schedule in CENTRIC. Month: December 2026. Thank you."],
+      dienstbeginn_erinnerung: ["Shift reminder: Thursday, 5 November 2026",
         "Hello, a friendly reminder about the start of your shift, in case you are scheduled. Date: Thursday, 5 November 2026. Shift: Nacht (21:15 to 06:15), area: Wohnbereich Ahornweg. Please check the schedule in CENTRIC. Thank you."],
     };
     for (const id of Object.keys(erw)) {
@@ -62,7 +62,7 @@ describe("Übersetzungen: geschlossene, vorformulierte Fassungen ohne Modell", (
     expect(pl.entwurf.text).toContain("Dotyczy dyżuru Früh (od 06:00 do 14:00) w obszarze Wohnbereich Lindenhof.");
     expect((await ruf({ ...A.dienstplan_veroeffentlicht, sprache: "pl" })).entwurf.betreff).toBe("Opublikowano grafik: listopad 2026");
     const tr = await ruf({ ...A.schichtwechsel, sprache: "tr" });
-    expect(tr.entwurf.betreff).toBe("Vardiya değişikliği: Çarşamba, 4 Kasım 2026");
+    expect(tr.entwurf.betreff).toBe("Vardiya değişikliği: 4 Kasım 2026, Çarşamba");
     expect(tr.entwurf.text).toContain("Etkilenen vardiya: Früh (06:00 - 14:00), bölüm: Wohnbereich Lindenhof.");
     expect((await ruf({ ...A.erinnerung_dienstplan, sprache: "tr" })).entwurf.betreff).toBe("Hatırlatma, çalışma planı: Aralık 2026");
   });
@@ -218,8 +218,8 @@ describe("Stichworte in Fremdsprache: nur über das Gateway, sonst deutscher Tex
     const g = spion({ status: "fertig", ergebnis: { text: "Spotkanie zespołu w piątek w sali grupowej, początek o 15." }, kennzeichnung: KENN });
     const r = await ruf(FREI, { gateway: g });
     expect(g.ausfuehren.mock.calls[0][1]).toEqual({ funktion: "F5", eingabe: { fremdtext: [`Stichworte: ${STICH}`, "Sprache: pl"] } });
-    expect(r.entwurf).toEqual({ betreff: "Informacja od planowania", text: "Spotkanie zespołu w piątek w sali grupowej, początek o 15." });
-    expect(r.uebersetzung).toEqual({ status: "modell", geprueft: false, hinweis: UEBERSETZUNG_HINWEIS });
+    expect(r.entwurf).toEqual({ betreff: "Informacja z działu planowania", text: "Spotkanie zespołu w piątek w sali grupowej, początek o 15." });
+    expect(r.uebersetzung).toEqual({ status: "modell", geprueft: false, hinweis: UEBERSETZUNG_MODELL_HINWEIS });
     expect(r.original.text).toContain("Teamsitzung am Freitag");
     expect(r.modell).toEqual({ status: "fertig", kennzeichnung: KENN });
   });

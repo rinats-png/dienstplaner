@@ -13,7 +13,12 @@
   --blur:blur(22px) saturate(1.18);
   --r-klein:10px; --r-mittel:16px; --r-gross:28px; --r-karte:30px; --r-pille:999px;
   --kantenbreite:1px;
+  --knopf-grund:var(--akzent-tief);
+  --pfeil-maske:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 8h11M9 3.5 13.5 8 9 12.5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
+@media (prefers-color-scheme:dark){:root:not([data-thema="hell"]){--knopf-grund:var(--still)}}
+:root[data-thema="dunkel"]{--knopf-grund:var(--still)}
+.wrap{padding-inline:max(var(--pad),env(safe-area-inset-left)) max(var(--pad),env(safe-area-inset-right))}
 html{background:var(--grund)}
 body{background:transparent; position:relative; font-feature-settings:"ss01" 0; letter-spacing:-.006em}
 h1,h2,h3{letter-spacing:-.035em; font-weight:620}
@@ -82,11 +87,10 @@ body:not(.start) .horizont::after{background:var(--web-scrim-unter)}
 
 /* Reflexe: unregelmäßig verteilt, dezent; je Karte eine andere Lage (nth-child), nur Verlauf, kein Leuchten */
 .zelle::after,.karte::after,.tf-sp::after,.formkarte::after,.cta::after,.zahlen>*::after{content:""; position:absolute; inset:0;
-  border-radius:inherit; pointer-events:none;
+  border-radius:inherit; pointer-events:none; opacity:.42;
   background:radial-gradient(ellipse 128px 68px at 86% 0%, var(--web-glanz-licht), transparent 72%)}
 .zelle:nth-child(3n+2)::after,.karte:nth-child(3n+2)::after{background:radial-gradient(ellipse 104px 58px at 8% 98%, var(--web-glanz-warm), transparent 74%)}
 .zelle:nth-child(3n)::after,.karte:nth-child(3n)::after{background:radial-gradient(ellipse 146px 62px at 50% 0%, var(--web-glanz-licht), transparent 74%)}
-.zelle::after,.karte::after,.tf-sp::after,.formkarte::after,.cta::after,.zahlen>*::after{opacity:.42}
 
 /* ── Kopf ── */
 .kopf{background:var(--web-glas-kopf); -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur);
@@ -100,16 +104,17 @@ body:not(.start) .horizont::after{background:var(--web-scrim-unter)}
 /* Pfeil an Verweisen: gezeichnet statt als Zeichen, weil Geist den Pfeil (U+2192) nicht enthält und die Systemschrift ihn je nach Gerät
    in anderer Breite und Stärke liefert. Die Form ist eine Maske, die Farbe die Akzentfarbe (erzwungene Farben: Schriftfarbe). */
 .link-pfeil::after,.hero-branchen a::after,.pakete-liste h3 a::after{content:""; width:1em; height:1em; flex:none; background:var(--akzent);
-  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 8h11M9 3.5 13.5 8 9 12.5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;
-  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 8h11M9 3.5 13.5 8 9 12.5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat}
+  -webkit-mask:var(--pfeil-maske) center/contain no-repeat;
+  mask:var(--pfeil-maske) center/contain no-repeat}
 .hero-branchen a::after,.pakete-liste h3 a::after{display:inline-block; vertical-align:-.15em}
 
 /* ── Knöpfe ── */
 .btn{border-radius:var(--r-pille); border:var(--kantenbreite) solid var(--web-kante); background:var(--web-glas-karte);
   box-shadow:var(--web-kante-innen),var(--web-tiefe); color:var(--text)}
 .btn:hover{background:var(--web-glas-stark)}
-.btn-primary,.btn-voll-akzent{background:var(--knopf); color:var(--knopf-text); border-color:var(--akzent); box-shadow:var(--knopf-schatten)}
-.btn-primary:hover,.btn-voll-akzent:hover{background:var(--knopf); border-color:var(--akzent-hell); filter:brightness(1.07)}
+button.on,.btn.on{min-height:var(--ziel); padding:0 14px; border-radius:var(--r-pille); border:var(--kantenbreite) solid var(--akzent); font:inherit; font-weight:600; cursor:pointer}
+.btn-primary,.btn-voll-akzent,button.on,.btn.on{background:var(--knopf) var(--knopf-grund); color:var(--knopf-text); border-color:var(--akzent); box-shadow:var(--knopf-schatten)}
+.btn-primary:hover,.btn-voll-akzent:hover,button.on:hover,.btn.on:hover{background:var(--knopf) var(--knopf-grund); border-color:var(--akzent-hell); filter:brightness(1.07)}
 .btn-glas{background:var(--web-glas-karte)}
 .btn-klein{min-height:var(--ziel); padding:0 14px; font-size:.875rem}
 .rund{width:var(--ziel); height:var(--ziel); display:inline-grid; place-items:center; border-radius:50%; cursor:pointer;
@@ -118,17 +123,12 @@ body:not(.start) .horizont::after{background:var(--web-scrim-unter)}
 .thema-knopf,.burger{border-radius:var(--r-pille); background:var(--web-glas-karte); border:var(--kantenbreite) solid var(--web-kante);
   box-shadow:var(--web-kante-innen)}
 .thema-knopf:hover,.burger:hover{background:var(--web-glas-stark)}
-.link-pfeil::after{color:var(--akzent)}
 
 /* ── Menüknopf ohne Drehung: zwei feste Striche und das Wort; geöffnet steht „Schließen“ ── */
-.burger{width:auto; min-width:var(--ziel); padding:0 14px; gap:8px; flex-direction:row}
-.burger span{width:16px; height:2px}
-.burger[aria-expanded="true"] span:first-child,.burger[aria-expanded="true"] span:last-child{transform:none}
-.burger span:first-child{margin-bottom:0}
+.burger{width:auto; min-width:var(--ziel); padding:0 14px; gap:8px; flex-direction:row; flex-wrap:wrap}
+.burger span{display:none}
 .burger::after{content:"Menü"; font-size:.875rem; font-weight:600; color:var(--text)}
 .burger[aria-expanded="true"]::after{content:"Schließen"}
-.burger{flex-wrap:wrap}
-.burger span{display:none}
 @media (max-width:900px){
   .nav{background:var(--flaeche);
     border:var(--kantenbreite) solid var(--web-kante); border-radius:var(--r-karte); margin:8px var(--pad) 0; top:100%;
@@ -185,9 +185,9 @@ select{appearance:none; -webkit-appearance:none; padding-right:38px;
   :root{--r-karte:44px; --r-mittel:22px; --r-pille:999px}
 }
 
-.plan{padding:clamp(16px,2.4vw,24px); padding-top:clamp(16px,2vw,22px); min-width:0}
-.plan{text-align:left}
-.plan-kopf{display:flex; align-items:center; gap:14px; padding-right:140px; min-height:64px}
+.plan{padding:clamp(16px,2.4vw,24px); padding-top:clamp(16px,2vw,22px); min-width:0; text-align:left}
+.plan-kopf{display:flex; justify-content:flex-start; align-items:center; gap:14px; padding-right:140px; min-height:64px; margin-bottom:0}
+.plan-titel{min-width:0}
 .medaille{display:inline-grid; place-items:center; width:48px; height:48px; border-radius:var(--r-mittel); color:var(--akzent);
   background:var(--web-glas-stark); border:var(--kantenbreite) solid var(--web-kante); flex-shrink:0}
 .plan-name{margin:0; font-size:1.375rem; font-weight:640; letter-spacing:-.03em; line-height:1.15}
@@ -269,7 +269,7 @@ select{appearance:none; -webkit-appearance:none; padding-right:38px;
 .avatar{display:grid; place-items:center; width:42px; height:42px; border-radius:50%; font-weight:640; font-size:.8125rem; flex-shrink:0;
   background:var(--web-glas-stark); border:var(--kantenbreite) solid var(--web-kante); color:var(--akzent)}
 .antr-pfeil{display:none; position:absolute; right:3px; top:calc(var(--pos,0px) - 20px); width:40px; height:40px; border-radius:50%;
-  place-items:center; color:var(--knopf-text); background:var(--knopf); box-shadow:var(--knopf-schatten); pointer-events:none}
+  place-items:center; color:var(--knopf-text); background:var(--knopf) var(--knopf-grund); box-shadow:var(--knopf-schatten); pointer-events:none}
 .antraege.aktiv .antr-pfeil{display:grid}
 .antr-details{padding:4px 2px}
 .antrag-detail h4{margin:0 0 .3em; font-size:1.25rem; letter-spacing:-.025em}
@@ -296,7 +296,7 @@ html:not(.js) .antrag{cursor:default}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
   .zelle,.karte,.artikel-eintrag,.tf-sp,.rechner-aus,.k-form,.karte-bild,.formkarte>.platte,.kopf,.fuss,.cta,.btn:not(.btn-primary):not(.btn-voll-akzent),.rund,
   .nav,.hero-branchen,.faq,.tabelle-w,.zyklus,.streifen,.vorschau-band,.vorschau-karte,input:not([type=checkbox]):not([type=radio]),select,textarea{background:var(--flaeche)}
-  .btn-primary,.btn-voll-akzent{background:var(--akzent); color:var(--auf-akzent); border-color:var(--akzent)}
+  button.on,.btn.on,.btn-primary,.btn-voll-akzent{background:var(--akzent); color:var(--auf-akzent); border-color:var(--akzent)}
   .hinweis-band{background:var(--warn-flaeche)}
 }
 @media (prefers-reduced-transparency:reduce){
@@ -305,7 +305,7 @@ html:not(.js) .antrag{cursor:default}
   .nav,.hero-branchen,.faq,.tabelle-w,.zyklus,.streifen,.pakete-liste li,.preis-teaser,.module>div,.feld-3>*,.grid-3>*,.grid-4>*,.grid-2>*,
   .artikel-liste>*,.zahlen>*,.schritte li,.k-seite .karte,.pruef-liste>div,.paket-bild,.besetzung,.antr-liste,.vorschau-band,.vorschau-karte,
   input:not([type=checkbox]):not([type=radio]),select,textarea{background:var(--flaeche)}
-  .btn-primary,.btn-voll-akzent{background:var(--akzent); color:var(--auf-akzent); border-color:var(--akzent)}
+  button.on,.btn.on,.btn-primary,.btn-voll-akzent{background:var(--akzent); color:var(--auf-akzent); border-color:var(--akzent)}
   .hinweis-band{background:var(--warn-flaeche)}
   .horizont::after{background:var(--grund)}
 }
@@ -314,7 +314,7 @@ html:not(.js) .antrag{cursor:default}
   .zelle,.karte,.artikel-eintrag,.tf-sp,.rechner-aus,.k-form,.formkarte>.platte,.kopf,.fuss,.cta,.btn:not(.btn-primary):not(.btn-voll-akzent),.rund,.nav,.faq,.tabelle-w,.zyklus,.streifen,.vorschau-band,.vorschau-karte,
   input:not([type=checkbox]):not([type=radio]),select,textarea{
     background:var(--flaeche); -webkit-backdrop-filter:none; backdrop-filter:none}
-  .btn-primary,.btn-voll-akzent{background:var(--akzent); color:var(--auf-akzent); border-color:var(--akzent)}
+  button.on,.btn.on,.btn-primary,.btn-voll-akzent{background:var(--akzent); color:var(--auf-akzent); border-color:var(--akzent)}
   .hinweis-band{background:var(--warn-flaeche); -webkit-backdrop-filter:none; backdrop-filter:none}
   .horizont{display:none}
 }
@@ -323,6 +323,7 @@ html:not(.js) .antrag{cursor:default}
   .link-pfeil::after,.hero-branchen a::after,.pakete-liste h3 a::after{background:CanvasText; forced-color-adjust:none}
   .zelle,.karte,.artikel-eintrag,.tf-sp,.rechner-aus,.k-form,.formkarte>.platte,.kopf,.fuss,.cta,.btn,.rund,.nav,.faq,.tabelle-w,.zyklus,.streifen,.antrag,.chip,.status,.medaille{
     border:1px solid CanvasText; background:Canvas; forced-color-adjust:auto; -webkit-backdrop-filter:none; backdrop-filter:none; box-shadow:none}
+  button.on,.btn.on{background:Highlight; color:HighlightText; border:1px solid CanvasText; box-shadow:none}
   .antrag[aria-pressed="true"]{outline:2px solid Highlight}
   .chip{border:1px solid CanvasText}
   select{appearance:auto; background-image:none; padding-right:12px}
@@ -331,6 +332,10 @@ html:not(.js) .antrag{cursor:default}
 @media print{ .horizont{display:none} .kopf{position:static} }
 
 @media (max-width:30rem){
+  .plan-kopf{padding-right:0; gap:10px 14px}
+  .plan-kopf .medaille{margin-right:140px}
+  .plan-titel{flex:1 1 100%}
+  .plan-wechsel{top:6px; right:4px; gap:8px}
   .plan-tab th,.plan-tab td{padding:5px 0}
   .plan-tab tbody th{white-space:nowrap; padding-right:6px; font-size:.8125rem; line-height:1.2; width:auto}
   .plan-tab tbody th .g{margin-right:6px; vertical-align:middle}
@@ -341,8 +346,7 @@ html:not(.js) .antrag{cursor:default}
 .demo-hinweis{margin:16px 0 0; padding:12px 16px; border-radius:var(--r-mittel); background:var(--akzent-flaeche); color:var(--text);
   border:1px solid var(--haarlinie); max-width:46rem}
 .besetzung-filter{margin:6px 0 10px}
-.besetzung-filter label{display:inline-flex; align-items:center; gap:10px; min-height:44px; cursor:pointer}
-.besetzung-filter label{min-width:44px; padding-inline:0 12px}
+.besetzung-filter label{display:inline-flex; align-items:center; gap:10px; min-height:44px; min-width:44px; padding-inline:0 12px; cursor:pointer}
 .besetzung-filter input{width:24px; height:24px; margin:10px; flex:none; accent-color:var(--akzent)}
 .antrag-aktion{display:flex; flex-wrap:wrap; gap:10px; margin:14px 0 4px}
 .antrag-aktion[hidden]{display:none}

@@ -2,19 +2,31 @@
    INTELLIGENCE F7B / 58 — OPTIONALER SIDECAR-ADAPTER-HOOK (FEHL-02-A)
 
    Bindet die isolierten Sidecar-Dienste aus `deploy/compose.dok-lokal.yml`
-   (`clamav` per TCP-INSTREAM, `ocr-lokal` per internem HTTP ohne Redirects)
+   (`clamav` per TCP-INSTREAM/PING, `ocr-lokal` per internem HTTP ohne Redirects)
    strikt fail-closed und ausschließlich für interne Hostnamen an.
 
-   Ohne konfigurierten oder erreichbaren Daemon erfolgt ein sauberer Rückfall
-   auf die Pure-Node-Strukturprüfung (`pruefart: "lokal_struktur"`,
-   `clamavAktiv: false`) mit festem, klarem Hinweis ohne Host-Pfade, Secrets
-   oder Rohfehlertexte.
+   Schutzgrenzen (Defense in Depth):
+     - Interne Host-/URL-Allowlist (kein externes Ziel, kein `%`-Encoding,
+       keine Credentials, keine Query/Hash-Parameter, keine Redirects).
+     - Harte Größen-, MIME- und Magic-Byte-Grenzen VOR jedem Sidecar-Aufruf.
+     - Harte Wanduhr-Frist (`setTimeout` + `AbortSignal.timeout`) gegen
+       Slowloris- und Body-Stall-Angriffe.
+     - Ohne konfigurierten oder erreichbaren Daemon erfolgt im lokalen
+       Vorschaumodus ein transparenter Rückfall auf `lokal_struktur`
+       (`clamavAktiv: false`) mit festem Hinweis; im strengen Fail-Closed-Modus
+       (`failClosedOhneScanner: true` bzw. `erzeugeFailClosedSidecarScannerAdapter`)
+       wird jede Datei ohne verfügbaren Scanner strikt abgewiesen.
 
    Keine externen URLs, kein Egress, kein Shell-Aufruf, kein GPL-Linking.
    ========================================================================== */
 import { createHash } from "node:crypto";
 import net from "node:net";
-import { PRUEFART_LOKAL_STRUKTUR, erzeugeLokalenMalwarePruefer } from "./strukturpruefung.mjs";
+import {
+  PRUEFART_LOKAL_STRUKTUR,
+  LOKAL_BYTES_MAX,
+  LOKAL_DATEITYPEN,
+  erzeugeLokalenMalwarePruefer,
+} from "./strukturpruefung.mjs";
 
 export const SIDECAR_KONFIG_ENV = Object.freeze({
   clamavHost: "CENTRIC_ALTPLAN_CLAMAV_HOST",
@@ -37,31 +49,113 @@ const ERLAUBTE_CLAMAV_HOSTS = new Set(["clamav", "centric-dok-clamav", "127.0.0.
 const ERLAUBTE_OCR_HOSTS = new Set(["ocr-lokal", "centric-dok-ocr-lokal", "127.0.0.1", "localhost"]);
 const STANDARD_CLAMAV_PORT = 3310;
 const STANDARD_FRIST_MS = 2_000;
+const MIN_FRIST_MS = 100;
 const MAX_FRIST_MS = 60_000;
+const GESUND_FRIST_MS = 1_000;
 const INSTREAM_CHUNK_BYTES = 65_536;
 const CLAM_MAX_ANTWORT_BYTES = 4_096;
+const CLAM_PING_MAX_ANTWORT_BYTES = 64;
 const OCR_MAX_ANTWORT_BYTES = 2_097_152;
 const PORT_MUSTER = /^\d{1,5}$/;
+const OCR_PFAD_MUSTER = /^\/[A-Za-z0-9/_-]{0,128}$/;
+
+function hatSteuerzeichen(s) {
+  for (let i = 0; i < s.length; i += 1) {
+    const code = s.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
 const ERLAUBTE_FORMATE = new Set(["tsv", "text"]);
 const ERLAUBTE_OCR_MIMES = new Set(["application/pdf", "image/png", "image/jpeg"]);
+const OCR_MAGIC = Object.freeze({
+  "application/pdf": Buffer.from("%PDF-", "latin1"),
+  "image/png": Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  "image/jpeg": Buffer.from([0xff, 0xd8, 0xff]),
+});
+const U8_LEN_GETTER = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), "length").get;
+
+export const SIDECAR_GRENZEN = Object.freeze({
+  bytesMax: LOKAL_BYTES_MAX,
+  ocrAntwortMaxBytes: OCR_MAX_ANTWORT_BYTES,
+  clamavAntwortMaxBytes: CLAM_MAX_ANTWORT_BYTES,
+  instreamChunkBytes: INSTREAM_CHUNK_BYTES,
+  standardFristMs: STANDARD_FRIST_MS,
+  minFristMs: MIN_FRIST_MS,
+  maxFristMs: MAX_FRIST_MS,
+  gesundFristMs: GESUND_FRIST_MS,
+  clamavStandardPort: STANDARD_CLAMAV_PORT,
+  composeProfil: "dok-lokal",
+  erlaubteClamavHosts: Object.freeze([...ERLAUBTE_CLAMAV_HOSTS]),
+  erlaubteOcrHosts: Object.freeze([...ERLAUBTE_OCR_HOSTS]),
+  erlaubteScanMimes: Object.freeze(Object.keys(LOKAL_DATEITYPEN)),
+  erlaubteOcrMimes: Object.freeze([...ERLAUBTE_OCR_MIMES]),
+  erlaubteOcrFormate: Object.freeze([...ERLAUBTE_FORMATE]),
+});
 
 const sha256Hex = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const eigen = (o, k) => (o && typeof o === "object" && !Array.isArray(o) && Object.hasOwn(o, k) ? o[k] : undefined);
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
-function fristNormalisieren(wert) {
-  return Number.isFinite(wert) && wert >= 100 ? Math.min(Math.floor(wert), MAX_FRIST_MS) : STANDARD_FRIST_MS;
+function fristNormalisieren(wert, vorgabe = STANDARD_FRIST_MS) {
+  return Number.isFinite(wert) && wert >= MIN_FRIST_MS
+    ? Math.min(Math.floor(wert), MAX_FRIST_MS)
+    : vorgabe;
+}
+
+function bytesMaxNormalisieren(wert) {
+  return Number.isInteger(wert) && wert >= 1 && wert <= LOKAL_BYTES_MAX
+    ? wert
+    : LOKAL_BYTES_MAX;
+}
+
+function bytesSchnappschuss(bytes, bytesMax) {
+  try {
+    if (!(bytes instanceof Uint8Array)) return { ok: false, code: "UPLOAD_EINGABE" };
+    const len = U8_LEN_GETTER.call(bytes);
+    if (!Number.isSafeInteger(len) || len < 1) return { ok: false, code: "UPLOAD_EINGABE" };
+    if (len > bytesMax) return { ok: false, code: "UPLOAD_GROESSE" };
+    const kopie = Buffer.allocUnsafe(len);
+    kopie.set(bytes);
+    return { ok: true, bytes: kopie };
+  } catch {
+    return { ok: false, code: "UPLOAD_EINGABE" };
+  }
+}
+
+function ocrMagicPasst(mime, buf) {
+  const magic = Object.hasOwn(OCR_MAGIC, mime) ? OCR_MAGIC[mime] : null;
+  return !!magic && buf.length >= magic.length && buf.subarray(0, magic.length).equals(magic);
+}
+
+function istJsonContentType(res) {
+  if (!res || !res.headers || typeof res.headers.get !== "function") return true;
+  const ct = res.headers.get("content-type");
+  if (typeof ct !== "string" || !ct.trim()) return false;
+  return ct.split(";")[0].trim().toLowerCase() === "application/json";
 }
 
 function clamavZielPruefen(rohHost, rohPort) {
+  if (rohHost !== undefined && rohHost !== null && typeof rohHost !== "string") {
+    return { host: null, port: STANDARD_CLAMAV_PORT, fehler: true };
+  }
+  if (typeof rohHost === "string" && hatSteuerzeichen(rohHost)) {
+    return { host: null, port: STANDARD_CLAMAV_PORT, fehler: true };
+  }
   const host = typeof rohHost === "string" ? rohHost.trim().toLowerCase() : "";
   if (!host) return { host: null, port: STANDARD_CLAMAV_PORT, fehler: false };
   if (!ERLAUBTE_CLAMAV_HOSTS.has(host)) {
     return { host: null, port: STANDARD_CLAMAV_PORT, fehler: true };
   }
-  const portText = rohPort === undefined || rohPort === null ? "" : String(rohPort).trim();
+  const portRoh = rohPort === undefined || rohPort === null ? "" : String(rohPort);
+  if (hatSteuerzeichen(portRoh)) {
+    return { host: null, port: STANDARD_CLAMAV_PORT, fehler: true };
+  }
+  const portText = portRoh.trim();
   if (!portText) return { host, port: STANDARD_CLAMAV_PORT, fehler: false };
-  if (!PORT_MUSTER.test(portText)) return { host: null, port: STANDARD_CLAMAV_PORT, fehler: true };
+  if (!PORT_MUSTER.test(portText)) {
+    return { host: null, port: STANDARD_CLAMAV_PORT, fehler: true };
+  }
   const port = Number(portText);
   if (!Number.isInteger(port) || port < 1 || port > 65_535) {
     return { host: null, port: STANDARD_CLAMAV_PORT, fehler: true };
@@ -70,36 +164,45 @@ function clamavZielPruefen(rohHost, rohPort) {
 }
 
 function ocrZielPruefen(rohUrl) {
+  if (rohUrl !== undefined && rohUrl !== null && typeof rohUrl !== "string") {
+    return { url: null, healthUrl: null, fehler: true };
+  }
+  if (typeof rohUrl === "string" && hatSteuerzeichen(rohUrl)) {
+    return { url: null, healthUrl: null, fehler: true };
+  }
   const text = typeof rohUrl === "string" ? rohUrl.trim() : "";
-  if (!text) return { url: null, fehler: false };
-  if (text.includes("..") || text.includes("\\")) return { url: null, fehler: true };
+  if (!text) return { url: null, healthUrl: null, fehler: false };
+  if (text.includes("..") || text.includes("\\") || text.includes("%")) {
+    return { url: null, healthUrl: null, fehler: true };
+  }
   let parsed;
   try {
     parsed = new URL(text);
   } catch {
-    return { url: null, fehler: true };
+    return { url: null, healthUrl: null, fehler: true };
   }
-  if (parsed.protocol !== "http:") return { url: null, fehler: true };
+  if (parsed.protocol !== "http:") return { url: null, healthUrl: null, fehler: true };
   if (parsed.username || parsed.password || parsed.search || parsed.hash) {
-    return { url: null, fehler: true };
+    return { url: null, healthUrl: null, fehler: true };
   }
   if (!ERLAUBTE_OCR_HOSTS.has(parsed.hostname.toLowerCase())) {
-    return { url: null, fehler: true };
+    return { url: null, healthUrl: null, fehler: true };
   }
-  if (parsed.pathname.includes("..") || parsed.pathname.includes("\\")) {
-    return { url: null, fehler: true };
+  if (parsed.pathname.includes("..") || parsed.pathname.includes("\\") || parsed.pathname.includes("//")
+    || !OCR_PFAD_MUSTER.test(parsed.pathname)) {
+    return { url: null, healthUrl: null, fehler: true };
   }
   if (parsed.port) {
     const p = Number(parsed.port);
-    if (!Number.isInteger(p) || p < 1 || p > 65_535) return { url: null, fehler: true };
+    if (!Number.isInteger(p) || p < 1 || p > 65_535) return { url: null, healthUrl: null, fehler: true };
   }
-  return { url: parsed.toString(), fehler: false };
+  return { url: parsed.toString(), healthUrl: `${parsed.origin}/health`, fehler: false };
 }
 
 /**
  * Liest und validiert optionale Sidecar-Ziele strikt fail-closed.
- * Externe Hostnamen, Nicht-HTTP-Protokolle, Credentials oder ungültige Ports
- * werden abgewiesen (`fehler: true`), niemals stillschweigend weitergeleitet.
+ * Externe Hostnamen, Nicht-HTTP-Protokolle, Credentials, Prozent-Kodierung
+ * oder ungültige Ports werden abgewiesen (`fehler: true`), niemals weitergeleitet.
  * @param {Record<string, string | undefined>} [env]
  */
 export function leseSidecarKonfig(env = process.env) {
@@ -115,6 +218,7 @@ export function leseSidecarKonfig(env = process.env) {
     clamavHost: clam.host,
     clamavPort: clam.port,
     ocrUrl: ocr.url,
+    ocrHealthUrl: ocr.healthUrl,
     clamavKonfiguriert,
     ocrKonfiguriert,
     clamavFehler: clam.fehler,
@@ -133,6 +237,7 @@ function konfigAusOverrideOderEnv(konfig, env) {
     clamavHost: clam.host,
     clamavPort: clam.port,
     ocrUrl: ocr.url,
+    ocrHealthUrl: ocr.healthUrl,
     clamavKonfiguriert,
     ocrKonfiguriert,
     clamavFehler: clam.fehler,
@@ -141,12 +246,31 @@ function konfigAusOverrideOderEnv(konfig, env) {
   });
 }
 
+function werteClamAntwortAus(rawBuf) {
+  const nullIdx = rawBuf.indexOf(0x00);
+  if (nullIdx !== -1) {
+    const rest = rawBuf.subarray(nullIdx + 1).toString("utf8").trim();
+    if (rest.length > 0) return null;
+  }
+  const nutz = nullIdx !== -1 ? rawBuf.subarray(0, nullIdx) : rawBuf;
+  const antwort = nutz.toString("utf8").trim();
+  if (!antwort || /[\r\n]/.test(antwort)) return null;
+  if (/^stream:\s*OK$/i.test(antwort)) return { urteil: "sauber" };
+  if (/^stream:\s*[^\r\n]+\s+FOUND$/i.test(antwort)) return { urteil: "befall" };
+  return null;
+}
+
 /**
  * Minimaler TCP-INSTREAM-Client für den isolierten ClamAV-Sidecar.
- * Gibt bei Fehlern ausschließlich feste Codes zurück, niemals Daemon-Rohdaten.
+ * Erzwingt harte Größen-, Antwort- und Wanduhr-Fristen und gibt bei Fehlern
+ * ausschließlich feste Codes zurück, niemals Daemon-Rohdaten oder Signaturen.
  */
 function clamavInstreamPruefen({ bytes, host, port, fristMs, signal }) {
   return new Promise((resolve, reject) => {
+    if (!(bytes instanceof Uint8Array) || bytes.length < 1 || bytes.length > LOKAL_BYTES_MAX) {
+      reject({ sidecarCode: SIDECAR_CODES.FEHLER });
+      return;
+    }
     if (signal && signal.aborted) {
       reject({ sidecarCode: SIDECAR_CODES.FRIST });
       return;
@@ -154,24 +278,47 @@ function clamavInstreamPruefen({ bytes, host, port, fristMs, signal }) {
     let abgeschlossen = false;
     const chunks = [];
     let gesamtBytes = 0;
+    let socket = null;
 
-    const beendeMitFehler = (sidecarCode, socket) => {
+    const beendeMitFehler = (sidecarCode) => {
       if (abgeschlossen) return;
       abgeschlossen = true;
+      clearTimeout(wanduhr);
       if (signal) signal.removeEventListener("abort", abbruch);
       if (socket) socket.destroy();
       reject({ sidecarCode });
     };
 
-    const socket = net.createConnection({ host, port });
-    socket.setTimeout(fristMs);
+    const beendeMitErgebnis = (rawBuf) => {
+      if (abgeschlossen) return;
+      abgeschlossen = true;
+      clearTimeout(wanduhr);
+      if (signal) signal.removeEventListener("abort", abbruch);
+      if (socket) socket.destroy();
+      const ausgewertet = werteClamAntwortAus(rawBuf);
+      if (!ausgewertet) {
+        reject({ sidecarCode: SIDECAR_CODES.FEHLER });
+        return;
+      }
+      resolve(ausgewertet);
+    };
 
-    const abbruch = () => beendeMitFehler(SIDECAR_CODES.FRIST, socket);
+    const abbruch = () => beendeMitFehler(SIDECAR_CODES.FRIST);
+    const wanduhr = setTimeout(() => beendeMitFehler(SIDECAR_CODES.FRIST), fristMs);
+    if (typeof wanduhr.unref === "function") wanduhr.unref();
     if (signal) signal.addEventListener("abort", abbruch, { once: true });
 
-    socket.on("timeout", () => beendeMitFehler(SIDECAR_CODES.FRIST, socket));
-    socket.on("error", () => beendeMitFehler(SIDECAR_CODES.NICHT_ERREICHBAR, socket));
-    socket.on("close", () => beendeMitFehler(SIDECAR_CODES.NICHT_ERREICHBAR, socket));
+    try {
+      socket = net.createConnection({ host, port });
+    } catch {
+      beendeMitFehler(SIDECAR_CODES.NICHT_ERREICHBAR);
+      return;
+    }
+    socket.setTimeout(fristMs);
+
+    socket.on("timeout", () => beendeMitFehler(SIDECAR_CODES.FRIST));
+    socket.on("error", () => beendeMitFehler(SIDECAR_CODES.NICHT_ERREICHBAR));
+    socket.on("close", () => beendeMitFehler(SIDECAR_CODES.NICHT_ERREICHBAR));
 
     socket.on("connect", () => {
       if (abgeschlossen) return;
@@ -186,7 +333,7 @@ function clamavInstreamPruefen({ bytes, host, port, fristMs, signal }) {
         }
         socket.write(Buffer.alloc(4));
       } catch {
-        beendeMitFehler(SIDECAR_CODES.NICHT_ERREICHBAR, socket);
+        beendeMitFehler(SIDECAR_CODES.NICHT_ERREICHBAR);
       }
     });
 
@@ -194,32 +341,116 @@ function clamavInstreamPruefen({ bytes, host, port, fristMs, signal }) {
       if (abgeschlossen) return;
       gesamtBytes += teil.length;
       if (gesamtBytes > CLAM_MAX_ANTWORT_BYTES) {
-        beendeMitFehler(SIDECAR_CODES.FEHLER, socket);
+        beendeMitFehler(SIDECAR_CODES.FEHLER);
         return;
       }
       chunks.push(teil);
+      if (teil.includes(0x00)) {
+        beendeMitErgebnis(Buffer.concat(chunks));
+      }
     });
 
     socket.on("end", () => {
-      if (abgeschlossen) return;
-      abgeschlossen = true;
-      if (signal) signal.removeEventListener("abort", abbruch);
-      socket.destroy();
-      const antwort = Buffer.concat(chunks).toString("utf8").replace(/\0/g, "").trim();
-      if (/^stream:\s*OK$/i.test(antwort)) {
-        resolve({ urteil: "sauber" });
-        return;
-      }
-      if (/^stream:\s*.+\s+FOUND$/i.test(antwort)) {
-        resolve({ urteil: "befall" });
-        return;
-      }
-      reject({ sidecarCode: SIDECAR_CODES.FEHLER });
+      beendeMitErgebnis(Buffer.concat(chunks));
     });
   });
 }
 
+/** Rein lesender TCP-`zPING\0`-Healthcheck für den internen ClamAV-Sidecar. */
+function clamavPingPruefen({ host, port, fristMs, signal }) {
+  return new Promise((resolve) => {
+    if (signal && signal.aborted) {
+      resolve(Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FRIST }));
+      return;
+    }
+    let abgeschlossen = false;
+    const teile = [];
+    let summe = 0;
+    let socket = null;
+
+    const beende = (erreichbar, code) => {
+      if (abgeschlossen) return;
+      abgeschlossen = true;
+      clearTimeout(wanduhr);
+      if (signal) signal.removeEventListener("abort", abbruch);
+      if (socket) socket.destroy();
+      resolve(Object.freeze({ erreichbar, code }));
+    };
+
+    const abbruch = () => beende(false, SIDECAR_CODES.FRIST);
+    const wanduhr = setTimeout(() => beende(false, SIDECAR_CODES.FRIST), fristMs);
+    if (typeof wanduhr.unref === "function") wanduhr.unref();
+    if (signal) signal.addEventListener("abort", abbruch, { once: true });
+
+    try {
+      socket = net.createConnection({ host, port });
+    } catch {
+      beende(false, SIDECAR_CODES.NICHT_ERREICHBAR);
+      return;
+    }
+    socket.setTimeout(fristMs);
+    socket.on("timeout", () => beende(false, SIDECAR_CODES.FRIST));
+    socket.on("error", () => beende(false, SIDECAR_CODES.NICHT_ERREICHBAR));
+    socket.on("close", () => beende(false, SIDECAR_CODES.NICHT_ERREICHBAR));
+    socket.on("connect", () => {
+      if (abgeschlossen) return;
+      try { socket.write("zPING\0"); } catch { beende(false, SIDECAR_CODES.NICHT_ERREICHBAR); }
+    });
+    socket.on("data", (chunk) => {
+      if (abgeschlossen) return;
+      summe += chunk.length;
+      if (summe > CLAM_PING_MAX_ANTWORT_BYTES) {
+        beende(false, SIDECAR_CODES.FEHLER);
+        return;
+      }
+      teile.push(chunk);
+      const raw = Buffer.concat(teile);
+      if (raw.includes(0x00) || raw.includes(0x0a)) {
+        const sauber = raw.toString("utf8").replace(/\0/g, "").trim();
+        beende(/^PONG$/i.test(sauber), /^PONG$/i.test(sauber) ? null : SIDECAR_CODES.FEHLER);
+      }
+    });
+    socket.on("end", () => {
+      const sauber = Buffer.concat(teile).toString("utf8").replace(/\0/g, "").trim();
+      beende(/^PONG$/i.test(sauber), /^PONG$/i.test(sauber) ? null : SIDECAR_CODES.NICHT_ERREICHBAR);
+    });
+  });
+}
+
+/** Rein lesender HTTP-`GET /health`-Healthcheck für den internen OCR-Sidecar (ohne Redirects). */
+async function ocrGesundHttpPruefen({ url, fristMs, signal }) {
+  if (signal && signal.aborted) {
+    return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FRIST });
+  }
+  const fristSignal = AbortSignal.timeout(fristMs);
+  const kombSignal = signal ? AbortSignal.any([signal, fristSignal]) : fristSignal;
+  let res;
+  try {
+    res = await fetch(url, {
+      method: "GET",
+      redirect: "error",
+      headers: { accept: "application/json, text/plain" },
+      signal: kombSignal,
+    });
+  } catch (err) {
+    if (kombSignal.aborted || (err && (err.name === "TimeoutError" || err.name === "AbortError"))) {
+      return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FRIST });
+    }
+    return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.NICHT_ERREICHBAR });
+  }
+  if (res && res.body && typeof res.body.cancel === "function") {
+    await res.body.cancel().catch(() => {});
+  }
+  if (!res || res.status !== 200) {
+    return Object.freeze({ erreichbar: false, code: SIDECAR_CODES.FEHLER });
+  }
+  return Object.freeze({ erreichbar: true, code: null });
+}
+
 async function ocrHttpAusfuehren({ bytes, mime, url, fristMs, signal }) {
+  if (!ERLAUBTE_OCR_MIMES.has(mime) || !(bytes instanceof Uint8Array) || bytes.length < 1 || bytes.length > LOKAL_BYTES_MAX) {
+    throw { sidecarCode: SIDECAR_CODES.FEHLER };
+  }
   if (signal && signal.aborted) {
     throw { sidecarCode: SIDECAR_CODES.FRIST };
   }
@@ -238,16 +469,22 @@ async function ocrHttpAusfuehren({ bytes, mime, url, fristMs, signal }) {
       signal: kombSignal,
     });
   } catch (err) {
-    if (err && (err.name === "TimeoutError" || err.name === "AbortError")) {
+    if (kombSignal.aborted || (err && (err.name === "TimeoutError" || err.name === "AbortError"))) {
       throw { sidecarCode: SIDECAR_CODES.FRIST };
     }
     throw { sidecarCode: SIDECAR_CODES.NICHT_ERREICHBAR };
   }
-  if (!res || res.status !== 200) {
+  if (!res || res.status !== 200 || !istJsonContentType(res)) {
+    if (res && res.body && typeof res.body.cancel === "function") {
+      await res.body.cancel().catch(() => {});
+    }
     throw { sidecarCode: SIDECAR_CODES.FEHLER };
   }
   const laengeHeader = res.headers && typeof res.headers.get === "function" ? res.headers.get("content-length") : null;
   if (laengeHeader && /^\d+$/.test(laengeHeader.trim()) && Number(laengeHeader.trim()) > OCR_MAX_ANTWORT_BYTES) {
+    if (res.body && typeof res.body.cancel === "function") {
+      await res.body.cancel().catch(() => {});
+    }
     throw { sidecarCode: SIDECAR_CODES.FEHLER };
   }
   let rawBuf;
@@ -272,6 +509,9 @@ async function ocrHttpAusfuehren({ bytes, mime, url, fristMs, signal }) {
     }
   } catch (err) {
     if (err && typeof err === "object" && eigen(err, "sidecarCode")) throw err;
+    if (kombSignal.aborted || (err && (err.name === "TimeoutError" || err.name === "AbortError"))) {
+      throw { sidecarCode: SIDECAR_CODES.FRIST };
+    }
     throw { sidecarCode: SIDECAR_CODES.FEHLER };
   }
   if (rawBuf.byteLength < 2 || rawBuf.byteLength > OCR_MAX_ANTWORT_BYTES) {
@@ -287,7 +527,7 @@ async function ocrHttpAusfuehren({ bytes, mime, url, fristMs, signal }) {
   if (!istObjekt(daten)) throw { sidecarCode: SIDECAR_CODES.FEHLER };
   const format = eigen(daten, "format");
   const inhalt = eigen(daten, "inhalt");
-  if (!ERLAUBTE_FORMATE.has(format) || typeof inhalt !== "string") {
+  if (!ERLAUBTE_FORMATE.has(format) || typeof inhalt !== "string" || inhalt.includes("\0")) {
     throw { sidecarCode: SIDECAR_CODES.FEHLER };
   }
   return { format, inhalt, quelle: "ocr_sidecar" };
@@ -307,30 +547,112 @@ function fehlerCodeAusGrund(err) {
 }
 
 /**
+ * Führt eine rein lesende Gesundheitsprüfung gegen beide isolierten Sidecars
+ * (`clamav` per TCP `zPING\0`, `ocr-lokal` per HTTP `GET /health`) durch.
+ * Liefert ausschließlich Booleans, feste `SIDECAR_CODES` und den festen
+ * Rückfallhinweis — niemals Host-Pfade, IPs, Secrets oder Rohfehlertexte.
+ * @param {{
+ *   env?: Record<string, string | undefined>,
+ *   konfig?: { clamavHost?: string, clamavPort?: number | string, ocrUrl?: string } | null,
+ *   fristMs?: number,
+ *   signal?: AbortSignal,
+ *   clamavPingPruefer?: Function | null,
+ *   ocrGesundPruefer?: Function | null,
+ * }} [o]
+ */
+export async function pruefeSidecarGesundheit(o = {}) {
+  const cfg = istObjekt(o) ? o : {};
+  const konfig = konfigAusOverrideOderEnv(eigen(cfg, "konfig"), eigen(cfg, "env") || process.env);
+  const fristMs = fristNormalisieren(eigen(cfg, "fristMs"), GESUND_FRIST_MS);
+  const signal = eigen(cfg, "signal");
+  const clamPing = typeof eigen(cfg, "clamavPingPruefer") === "function"
+    ? eigen(cfg, "clamavPingPruefer")
+    : clamavPingPruefen;
+  const ocrGesund = typeof eigen(cfg, "ocrGesundPruefer") === "function"
+    ? eigen(cfg, "ocrGesundPruefer")
+    : ocrGesundHttpPruefen;
+
+  const clamTask = konfig.clamavKonfiguriert
+    ? Promise.resolve()
+      .then(() => clamPing({ host: konfig.clamavHost, port: konfig.clamavPort, fristMs, signal }))
+      .then((r) => (istObjekt(r) && r.erreichbar === true
+        ? Object.freeze({ erreichbar: true, code: null })
+        : Object.freeze({ erreichbar: false, code: fehlerCodeAusGrund({ sidecarCode: eigen(r, "code") || SIDECAR_CODES.FEHLER }) })))
+      .catch((err) => Object.freeze({ erreichbar: false, code: fehlerCodeAusGrund(err) }))
+    : Promise.resolve(Object.freeze({
+      erreichbar: false,
+      code: konfig.clamavFehler ? SIDECAR_CODES.UNGUELTIGES_ZIEL : SIDECAR_CODES.NICHT_KONFIGURIERT,
+    }));
+
+  const ocrTask = konfig.ocrKonfiguriert && konfig.ocrHealthUrl
+    ? Promise.resolve()
+      .then(() => ocrGesund({ url: konfig.ocrHealthUrl, fristMs, signal }))
+      .then((r) => (istObjekt(r) && r.erreichbar === true
+        ? Object.freeze({ erreichbar: true, code: null })
+        : Object.freeze({ erreichbar: false, code: fehlerCodeAusGrund({ sidecarCode: eigen(r, "code") || SIDECAR_CODES.FEHLER }) })))
+      .catch((err) => Object.freeze({ erreichbar: false, code: fehlerCodeAusGrund(err) }))
+    : Promise.resolve(Object.freeze({
+      erreichbar: false,
+      code: konfig.ocrFehler ? SIDECAR_CODES.UNGUELTIGES_ZIEL : SIDECAR_CODES.NICHT_KONFIGURIERT,
+    }));
+
+  const [clam, ocr] = await Promise.all([clamTask, ocrTask]);
+  const fehlend = [...new Set([clam.code, ocr.code].filter(Boolean))];
+  const uploadBereit = clam.erreichbar === true;
+  const auswertungBereit = uploadBereit && ocr.erreichbar === true;
+  return Object.freeze({
+    bereit: auswertungBereit,
+    uploadBereit,
+    auswertungBereit,
+    clamav: Object.freeze({
+      konfiguriert: konfig.clamavKonfiguriert,
+      erreichbar: clam.erreichbar === true,
+      code: clam.code,
+    }),
+    ocr: Object.freeze({
+      konfiguriert: konfig.ocrKonfiguriert,
+      erreichbar: ocr.erreichbar === true,
+      code: ocr.code,
+    }),
+    fehlend: Object.freeze(fehlend),
+    hinweis: auswertungBereit ? null : SIDECAR_RUECKFALL_HINWEIS,
+  });
+}
+
+/**
  * Erzeugt einen optionalen, strikt fail-closed Sidecar-Adapter-Hook für
  * `clamav` und `ocr-lokal` (`deploy/compose.dok-lokal.yml`).
  *
- * Ohne laufenden oder konfigurierten Daemon fällt `pruefeDokument` sauber auf
- * `lokal_struktur` (`clamavAktiv: false`) mit festem Hinweis zurück; `extrahiereDokument`
- * signalisiert `rueckfall: true`, sodass der Aufrufer die Pure-Node-Pipeline nutzt.
+ * Ohne laufenden oder konfigurierten Daemon fällt `pruefeDokument` standardmäßig
+ * transparent auf `lokal_struktur` (`clamavAktiv: false`) mit festem Hinweis zurück;
+ * mit `failClosedOhneScanner: true` wird jeder Ausfall/Nichtkonfiguration strikt
+ * als `urteil: "fehler"` ohne Rückfall auf `sauber` abgewiesen.
  *
  * @param {{
  *   env?: Record<string, string | undefined>,
  *   konfig?: { clamavHost?: string, clamavPort?: number | string, ocrUrl?: string } | null,
  *   clamavPruefer?: ((eingabe: { bytes: Buffer, mime: string, host: string, port: number, fristMs: number, signal?: AbortSignal }) => Promise<{ urteil?: string, sha256?: string }>) | null,
  *   ocrAusfuehrer?: ((eingabe: { bytes: Buffer, mime: string, url: string, fristMs: number, signal?: AbortSignal }) => Promise<{ format?: string, inhalt?: string, quelle?: string }>) | null,
+ *   clamavPingPruefer?: Function | null,
+ *   ocrGesundPruefer?: Function | null,
  *   rueckfallPruefer?: { pruefe: (bytes: Uint8Array, opts?: { mime?: string }) => Promise<any> } | null,
  *   fristMs?: number,
+ *   bytesMax?: number,
+ *   failClosedOhneScanner?: boolean,
  * }} [o]
  */
 export function erzeugeSidecarAdapterHook(o = {}) {
   const konfig = konfigAusOverrideOderEnv(eigen(o, "konfig"), eigen(o, "env") || process.env);
   const fristMs = fristNormalisieren(eigen(o, "fristMs"));
+  const bytesMax = bytesMaxNormalisieren(eigen(o, "bytesMax"));
+  const failClosedOhneScanner = eigen(o, "failClosedOhneScanner") === true;
   const clamavPruefer = typeof eigen(o, "clamavPruefer") === "function" ? eigen(o, "clamavPruefer") : clamavInstreamPruefen;
   const ocrAusfuehrer = typeof eigen(o, "ocrAusfuehrer") === "function" ? eigen(o, "ocrAusfuehrer") : ocrHttpAusfuehren;
+  const clamavPingPruefer = typeof eigen(o, "clamavPingPruefer") === "function" ? eigen(o, "clamavPingPruefer") : null;
+  const ocrGesundPruefer = typeof eigen(o, "ocrGesundPruefer") === "function" ? eigen(o, "ocrGesundPruefer") : null;
   const rueckfall = eigen(o, "rueckfallPruefer") && typeof eigen(o, "rueckfallPruefer").pruefe === "function"
     ? eigen(o, "rueckfallPruefer")
-    : erzeugeLokalenMalwarePruefer();
+    : erzeugeLokalenMalwarePruefer({ bytesMax });
 
   const statusObj = Object.freeze({
     konfiguriert: konfig.konfiguriert,
@@ -338,10 +660,26 @@ export function erzeugeSidecarAdapterHook(o = {}) {
     ocrKonfiguriert: konfig.ocrKonfiguriert,
     clamavFehler: konfig.clamavFehler,
     ocrFehler: konfig.ocrFehler,
+    failClosedOhneScanner,
+    bytesMax,
+    fristMs,
     rueckfallPruefart: PRUEFART_LOKAL_STRUKTUR,
     clamavAktiv: false,
     hinweis: konfig.konfiguriert ? null : SIDECAR_RUECKFALL_HINWEIS,
   });
+
+  function scannerFehltFailClosed(sidecarCode, uploadCode) {
+    return Object.freeze({
+      urteil: "fehler",
+      code: uploadCode,
+      pruefart: "clamav_sidecar",
+      clamavAktiv: false,
+      sidecarVerwendet: false,
+      rueckfall: false,
+      sidecarCode,
+      hinweis: SIDECAR_RUECKFALL_HINWEIS,
+    });
+  }
 
   async function lokalRueckfall(bytes, mime, sidecarCode) {
     try {
@@ -383,30 +721,58 @@ export function erzeugeSidecarAdapterHook(o = {}) {
 
   /**
    * Prüft Bytes optional über den ClamAV-Sidecar plus lokaler Strukturprüfung.
-   * Ohne Sidecar oder bei fehlender Erreichbarkeit greift fail-closed `lokal_struktur`.
+   * Erzwingt MIME- und Größen-Grenzen VOR jedem Sidecar-Kontakt.
    * @param {{ mime: string, bytes: Uint8Array | Buffer, signal?: AbortSignal }} eingabe
    */
   async function pruefeDokument(eingabe) {
     const mime = istObjekt(eingabe) ? eigen(eingabe, "mime") : "";
     const bytes = istObjekt(eingabe) ? eigen(eingabe, "bytes") : null;
     const signal = istObjekt(eingabe) ? eigen(eingabe, "signal") : undefined;
-    if (typeof mime !== "string" || !mime.trim() || !(bytes instanceof Uint8Array) || bytes.length < 1) {
+    if (typeof mime !== "string" || !mime.trim()) {
       return Object.freeze({
         urteil: "fehler",
         code: "UPLOAD_EINGABE",
         pruefart: PRUEFART_LOKAL_STRUKTUR,
         clamavAktiv: false,
         sidecarVerwendet: false,
-        rueckfall: true,
+        rueckfall: !failClosedOhneScanner,
         sidecarCode: SIDECAR_CODES.FEHLER,
         hinweis: SIDECAR_RUECKFALL_HINWEIS,
       });
     }
-    const kopie = Buffer.from(bytes);
+    if (!Object.hasOwn(LOKAL_DATEITYPEN, mime)) {
+      return Object.freeze({
+        urteil: "fehler",
+        code: "UPLOAD_TYP",
+        pruefart: PRUEFART_LOKAL_STRUKTUR,
+        clamavAktiv: false,
+        sidecarVerwendet: false,
+        rueckfall: !failClosedOhneScanner,
+        sidecarCode: SIDECAR_CODES.FEHLER,
+        hinweis: SIDECAR_RUECKFALL_HINWEIS,
+      });
+    }
+    const schnapp = bytesSchnappschuss(bytes, bytesMax);
+    if (!schnapp.ok) {
+      return Object.freeze({
+        urteil: "fehler",
+        code: schnapp.code,
+        pruefart: PRUEFART_LOKAL_STRUKTUR,
+        clamavAktiv: false,
+        sidecarVerwendet: false,
+        rueckfall: !failClosedOhneScanner,
+        sidecarCode: SIDECAR_CODES.FEHLER,
+        hinweis: SIDECAR_RUECKFALL_HINWEIS,
+      });
+    }
+    const kopie = schnapp.bytes;
     const sollHash = sha256Hex(kopie);
 
     if (!konfig.clamavKonfiguriert) {
       const code = konfig.clamavFehler ? SIDECAR_CODES.UNGUELTIGES_ZIEL : SIDECAR_CODES.NICHT_KONFIGURIERT;
+      if (failClosedOhneScanner) {
+        return scannerFehltFailClosed(code, "SCANNER_NICHT_KONFIGURIERT");
+      }
       return lokalRueckfall(kopie, mime, code);
     }
 
@@ -421,10 +787,17 @@ export function erzeugeSidecarAdapterHook(o = {}) {
         signal,
       });
     } catch (err) {
-      return lokalRueckfall(kopie, mime, fehlerCodeAusGrund(err));
+      const code = fehlerCodeAusGrund(err);
+      if (failClosedOhneScanner) {
+        return scannerFehltFailClosed(code, code === SIDECAR_CODES.FRIST ? "SCAN_FRIST" : "SCAN_FEHLER");
+      }
+      return lokalRueckfall(kopie, mime, code);
     }
 
     if (!istObjekt(sidecarErg) || (sidecarErg.urteil !== "sauber" && sidecarErg.urteil !== "befall")) {
+      if (failClosedOhneScanner) {
+        return scannerFehltFailClosed(SIDECAR_CODES.FEHLER, "SCAN_FEHLER");
+      }
       return lokalRueckfall(kopie, mime, SIDECAR_CODES.FEHLER);
     }
 
@@ -484,18 +857,45 @@ export function erzeugeSidecarAdapterHook(o = {}) {
   }
 
   /**
-   * Optionaler OCR-Sidecar-Aufruf. Liefert bei nicht konfiguriertem oder nicht
-   * erreichbarem Daemon sauber `verwendet: false, rueckfall: true` mit Hinweis.
+   * Optionaler OCR-Sidecar-Aufruf. Erzwingt MIME-, Größen- und Magic-Byte-Grenzen
+   * VOR jedem HTTP-Aufruf und liefert bei fehlendem/unerreichbarem Daemon sauber
+   * `verwendet: false, rueckfall: true` mit festem Hinweis.
    * @param {{ mime: string, bytes: Uint8Array | Buffer, signal?: AbortSignal }} eingabe
    */
   async function extrahiereDokument(eingabe) {
     const mime = istObjekt(eingabe) ? eigen(eingabe, "mime") : "";
     const bytes = istObjekt(eingabe) ? eigen(eingabe, "bytes") : null;
     const signal = istObjekt(eingabe) ? eigen(eingabe, "signal") : undefined;
-    if (!ERLAUBTE_OCR_MIMES.has(mime) || !(bytes instanceof Uint8Array) || bytes.length < 1) {
+    if (typeof mime !== "string" || !ERLAUBTE_OCR_MIMES.has(mime)) {
       return Object.freeze({
         verwendet: false,
         rueckfall: true,
+        code: "UPLOAD_TYP",
+        pruefart: PRUEFART_LOKAL_STRUKTUR,
+        clamavAktiv: false,
+        sidecarCode: SIDECAR_CODES.FEHLER,
+        ergebnis: null,
+        hinweis: SIDECAR_RUECKFALL_HINWEIS,
+      });
+    }
+    const schnapp = bytesSchnappschuss(bytes, bytesMax);
+    if (!schnapp.ok) {
+      return Object.freeze({
+        verwendet: false,
+        rueckfall: true,
+        code: schnapp.code,
+        pruefart: PRUEFART_LOKAL_STRUKTUR,
+        clamavAktiv: false,
+        sidecarCode: SIDECAR_CODES.FEHLER,
+        ergebnis: null,
+        hinweis: SIDECAR_RUECKFALL_HINWEIS,
+      });
+    }
+    if (!ocrMagicPasst(mime, schnapp.bytes)) {
+      return Object.freeze({
+        verwendet: false,
+        rueckfall: true,
+        code: "UPLOAD_TYP",
         pruefart: PRUEFART_LOKAL_STRUKTUR,
         clamavAktiv: false,
         sidecarCode: SIDECAR_CODES.FEHLER,
@@ -516,13 +916,14 @@ export function erzeugeSidecarAdapterHook(o = {}) {
     }
     try {
       const res = await ocrAusfuehrer({
-        bytes: Buffer.from(bytes),
+        bytes: schnapp.bytes,
         mime,
         url: konfig.ocrUrl,
         fristMs,
         signal,
       });
-      if (!istObjekt(res) || !ERLAUBTE_FORMATE.has(eigen(res, "format")) || typeof eigen(res, "inhalt") !== "string") {
+      if (!istObjekt(res) || !ERLAUBTE_FORMATE.has(eigen(res, "format"))
+        || typeof eigen(res, "inhalt") !== "string" || eigen(res, "inhalt").includes("\0")) {
         throw { sidecarCode: SIDECAR_CODES.FEHLER };
       }
       return Object.freeze({
@@ -551,11 +952,141 @@ export function erzeugeSidecarAdapterHook(o = {}) {
     }
   }
 
+  function pruefeGesundheit(opts = {}) {
+    const oGesund = istObjekt(opts) ? opts : {};
+    return pruefeSidecarGesundheit({
+      konfig,
+      fristMs: eigen(oGesund, "fristMs") ?? Math.min(fristMs, GESUND_FRIST_MS),
+      signal: eigen(oGesund, "signal"),
+      clamavPingPruefer: eigen(oGesund, "clamavPingPruefer") ?? clamavPingPruefer,
+      ocrGesundPruefer: eigen(oGesund, "ocrGesundPruefer") ?? ocrGesundPruefer,
+    });
+  }
+
   return Object.freeze({
     konfig,
     status: () => statusObj,
     pruefeStatus: () => statusObj,
+    pruefeGesundheit,
     pruefeDokument,
     extrahiereDokument,
+  });
+}
+
+/**
+ * Strenger Fail-Closed-ClamAV-Sidecar-Scanner gemäß `scan.mjs`-/
+ * `adapter.mjs`-Vertrag (`istMalwareScannerBereit`).
+ *
+ * Ohne gültige interne ClamAV-Konfiguration bleibt der Adapter strikt
+ * `nicht_verbunden` (`pruefe: null`). Bei Ausfall, Zeitüberschreitung oder
+ * ungültiger Daemon-Antwort wirft `pruefe()` immer `SCAN_FRIST` / `SCAN_FEHLER`
+ * — es erfolgt NIEMALS ein Rückfall auf `urteil: "sauber"`.
+ *
+ * @param {{
+ *   env?: Record<string, string | undefined>,
+ *   konfig?: { clamavHost?: string, clamavPort?: number | string } | null,
+ *   clamavPruefer?: Function | null,
+ *   rueckfallPruefer?: { pruefe: (bytes: Uint8Array, opts?: { mime?: string }) => Promise<any> } | null,
+ *   fristMs?: number,
+ *   bytesMax?: number,
+ * }} [o]
+ */
+export function erzeugeFailClosedSidecarScannerAdapter(o = {}) {
+  const cfg = istObjekt(o) ? o : {};
+  const konfig = konfigAusOverrideOderEnv(eigen(cfg, "konfig"), eigen(cfg, "env") || process.env);
+  const fristMs = fristNormalisieren(eigen(cfg, "fristMs"));
+  const bytesMax = bytesMaxNormalisieren(eigen(cfg, "bytesMax"));
+
+  if (!konfig.clamavKonfiguriert) {
+    const statusObj = Object.freeze({
+      zustand: "nicht_verbunden",
+      verbunden: false,
+      grund: "SCANNER_NICHT_KONFIGURIERT",
+      sidecarCode: konfig.clamavFehler ? SIDECAR_CODES.UNGUELTIGES_ZIEL : SIDECAR_CODES.NICHT_KONFIGURIERT,
+    });
+    return Object.freeze({
+      art: "malwareScanner",
+      name: "clamav-sidecar",
+      zustand: "nicht_verbunden",
+      verbunden: false,
+      grund: "SCANNER_NICHT_KONFIGURIERT",
+      pruefe: null,
+      status: () => statusObj,
+      pruefeStatus: () => statusObj,
+    });
+  }
+
+  const clamavPruefer = typeof eigen(cfg, "clamavPruefer") === "function"
+    ? eigen(cfg, "clamavPruefer")
+    : clamavInstreamPruefen;
+  const strukturPruefer = eigen(cfg, "rueckfallPruefer") && typeof eigen(cfg, "rueckfallPruefer").pruefe === "function"
+    ? eigen(cfg, "rueckfallPruefer")
+    : erzeugeLokalenMalwarePruefer({ bytesMax });
+
+  const statusObj = Object.freeze({
+    zustand: "bereit",
+    verbunden: true,
+    grund: null,
+    sidecarCode: null,
+  });
+
+  async function pruefe(bytes, opts = {}) {
+    const opt = istObjekt(opts) ? opts : {};
+    const mimeOpt = eigen(opt, "mime");
+    if (mimeOpt !== undefined && (typeof mimeOpt !== "string" || !Object.hasOwn(LOKAL_DATEITYPEN, mimeOpt))) {
+      throw new Error("SCAN_EINGABE_UNGUELTIG");
+    }
+    const schnapp = bytesSchnappschuss(bytes, bytesMax);
+    if (!schnapp.ok) {
+      throw new Error("SCAN_EINGABE_UNGUELTIG");
+    }
+    const kopie = schnapp.bytes;
+    const sollHash = sha256Hex(kopie);
+    const signal = eigen(opt, "signal");
+    if (signal && signal.aborted) {
+      throw new Error("SCAN_FRIST");
+    }
+    let sidecarErg;
+    try {
+      sidecarErg = await clamavPruefer({
+        bytes: kopie,
+        mime: mimeOpt || "",
+        host: konfig.clamavHost,
+        port: konfig.clamavPort,
+        fristMs,
+        signal,
+      });
+    } catch (err) {
+      const code = fehlerCodeAusGrund(err);
+      throw new Error(code === SIDECAR_CODES.FRIST ? "SCAN_FRIST" : "SCAN_FEHLER");
+    }
+    if (!istObjekt(sidecarErg) || (sidecarErg.urteil !== "sauber" && sidecarErg.urteil !== "befall")) {
+      throw new Error("SCAN_FEHLER");
+    }
+    if (sidecarErg.urteil === "befall") {
+      return Object.freeze({ urteil: "befall", sha256: sollHash });
+    }
+    /* Tiefenverteidigung: lokale Struktur-/Aktivinhalt-/Polyglot-Prüfung auch nach sauberem ClamAV-Scan. */
+    let struktErg;
+    try {
+      struktErg = await strukturPruefer.pruefe(kopie, mimeOpt !== undefined ? { mime: mimeOpt } : {});
+    } catch {
+      throw new Error("SCAN_FEHLER");
+    }
+    if (!istObjekt(struktErg) || (struktErg.urteil !== "sauber" && struktErg.urteil !== "befall")) {
+      throw new Error("SCAN_FEHLER");
+    }
+    return Object.freeze({ urteil: struktErg.urteil, sha256: sollHash });
+  }
+
+  return Object.freeze({
+    art: "malwareScanner",
+    name: "clamav-sidecar",
+    zustand: "bereit",
+    verbunden: true,
+    grund: null,
+    pruefe,
+    status: () => statusObj,
+    pruefeStatus: () => statusObj,
   });
 }

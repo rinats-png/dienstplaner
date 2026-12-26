@@ -453,6 +453,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     ? o.sidecarAdapter
     : erzeugeSidecarAdapterHook({
       env: process.env,
+      bytesMax: grenzen.bytesMax,
       rueckfallPruefer: lokalerPruefer || undefined,
     });
   const sidecarKonfigFuerProbe = hatInjiziertenSidecar

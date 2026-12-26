@@ -899,6 +899,7 @@ export function istRegelwerkGrundgeruest(regelwerk) {
   if (regelwerk.grundgeruest === true) return true;
   if (regelwerk.grundgeruest !== undefined && typeof regelwerk.grundgeruest !== "boolean") return true;
   if (regelwerk.pruefstatus !== "geprueft") return true;
+  if (Array.isArray(regelwerk.offeneFreigaben) && regelwerk.offeneFreigaben.length > 0) return true;
   if (offenePflegefelderZaehlen(regelwerk).anzahl > 0) return true;
   if (istObjekt(regelwerk.zuschlaege)) {
     for (const z of Object.values(regelwerk.zuschlaege)) {
@@ -993,7 +994,7 @@ function strukturPruefen(wert, { maxTiefe = MAX_IMPORT_TIEFE, maxKnoten = MAX_IM
   return lauf(wert, 0, "$");
 }
 
-function pruefeFeldMetadaten(feld, pfad, fehler, { maxZahl = 10000, minZahl = 0, erwarteteEinheit = null } = {}) {
+function pruefeFeldMetadaten(feld, pfad, fehler, { maxZahl = 10000, minZahl = 0, erwarteteEinheit = null, ganzzahl = false } = {}) {
   if (!istObjekt(feld)) {
     fehler.push(`${pfad}: Feld muss ein Objekt sein.`);
     return;
@@ -1069,6 +1070,8 @@ function pruefeFeldMetadaten(feld, pfad, fehler, { maxZahl = 10000, minZahl = 0,
   }
   if (typeof feld.wert !== "number" || !Number.isFinite(feld.wert) || feld.wert < minZahl || feld.wert > maxZahl) {
     fehler.push(`${pfad}.wert muss eine Zahl zwischen ${minZahl} und ${maxZahl} oder null sein.`);
+  } else if (ganzzahl && !Number.isInteger(feld.wert)) {
+    fehler.push(`${pfad}.wert muss eine ganze Zahl zwischen ${minZahl} und ${maxZahl} oder null sein.`);
   }
 }
 
@@ -1235,12 +1238,6 @@ export function validiereBranchenregelwerk(regelwerk) {
       if (istObjekt(z)) {
         const hatVon = z.zeitraumVon !== undefined && z.zeitraumVon !== null;
         const hatBis = z.zeitraumBis !== undefined && z.zeitraumBis !== null;
-        if (hatVon && (typeof z.zeitraumVon !== "string" || !UHRZEIT_RE.test(z.zeitraumVon))) {
-          fehler.push(`zuschlaege.${k}.zeitraumVon muss HH:MM oder null sein.`);
-        }
-        if (hatBis && (typeof z.zeitraumBis !== "string" || !UHRZEIT_BIS_RE.test(z.zeitraumBis))) {
-          fehler.push(`zuschlaege.${k}.zeitraumBis muss HH:MM (inkl. 24:00) oder null sein.`);
-        }
         if (hatVon !== hatBis) {
           fehler.push(`zuschlaege.${k}: zeitraumVon und zeitraumBis müssen gemeinsam gesetzt oder beide null sein.`);
         } else if (hatVon && z.zeitraumVon === z.zeitraumBis) {
@@ -1257,10 +1254,10 @@ export function validiereBranchenregelwerk(regelwerk) {
   } else {
     pruefeFeldMetadaten(sk.gesetzlichMaxTagOhneAusgleichStunden, "schichtKorridore.gesetzlichMaxTagOhneAusgleichStunden", fehler, { minZahl: 0, maxZahl: 24, erwarteteEinheit: "stunden" });
     pruefeFeldMetadaten(sk.gesetzlichMaxTagMitAusgleichStunden, "schichtKorridore.gesetzlichMaxTagMitAusgleichStunden", fehler, { minZahl: 0, maxZahl: 24, erwarteteEinheit: "stunden" });
-    pruefeFeldMetadaten(sk.gesetzlichAusgleichWochenMax, "schichtKorridore.gesetzlichAusgleichWochenMax", fehler, { minZahl: 1, maxZahl: 104, erwarteteEinheit: "wochen" });
+    pruefeFeldMetadaten(sk.gesetzlichAusgleichWochenMax, "schichtKorridore.gesetzlichAusgleichWochenMax", fehler, { minZahl: 1, maxZahl: 104, erwarteteEinheit: "wochen", ganzzahl: true });
     pruefeFeldMetadaten(sk.betrieblichMaxSchichtStunden, "schichtKorridore.betrieblichMaxSchichtStunden", fehler, { minZahl: 0.25, maxZahl: 24, erwarteteEinheit: "stunden" });
     pruefeFeldMetadaten(sk.minSchichtStunden, "schichtKorridore.minSchichtStunden", fehler, { minZahl: 0.25, maxZahl: 24, erwarteteEinheit: "stunden" });
-    pruefeFeldMetadaten(sk.maxNachtschichtenFolge, "schichtKorridore.maxNachtschichtenFolge", fehler, { minZahl: 1, maxZahl: 31, erwarteteEinheit: "tage" });
+    pruefeFeldMetadaten(sk.maxNachtschichtenFolge, "schichtKorridore.maxNachtschichtenFolge", fehler, { minZahl: 1, maxZahl: 31, erwarteteEinheit: "tage", ganzzahl: true });
     pruefeFeldMetadaten(sk.nachtfensterVon, "schichtKorridore.nachtfensterVon", fehler, { erwarteteEinheit: "uhrzeit" });
     pruefeFeldMetadaten(sk.nachtfensterBis, "schichtKorridore.nachtfensterBis", fehler, { erwarteteEinheit: "uhrzeit" });
     pruefeFeldMetadaten(sk.wochenstunden, "schichtKorridore.wochenstunden", fehler, { minZahl: 1, maxZahl: 60, erwarteteEinheit: "stunden" });
@@ -1280,6 +1277,9 @@ export function validiereBranchenregelwerk(regelwerk) {
     }
     if (sk.betrieblichMaxSchichtStunden?.wert !== null && sk.betrieblichMaxSchichtStunden?.wert !== undefined && (typeof sk.betrieblichMaxSchichtStunden.wert !== "number" || !Number.isFinite(sk.betrieblichMaxSchichtStunden.wert) || sk.betrieblichMaxSchichtStunden.wert > ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden)) {
       arbzgVerstoesse.push(`Betriebliche Schichtobergrenze (${String(sk.betrieblichMaxSchichtStunden.wert)} h) überschreitet ${ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden} h (§ 3 Satz 2 ArbZG).`);
+    }
+    if (sk.minSchichtStunden?.wert !== null && sk.minSchichtStunden?.wert !== undefined && (typeof sk.minSchichtStunden.wert !== "number" || !Number.isFinite(sk.minSchichtStunden.wert) || sk.minSchichtStunden.wert > ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden)) {
+      arbzgVerstoesse.push(`Mindestschichtdauer (${String(sk.minSchichtStunden.wert)} h) überschreitet die gesetzliche Höchstarbeitszeit von ${ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden} h (§ 3 Satz 2 ArbZG).`);
     }
     if (sk.optOutMaxWochenstunden !== undefined) {
       pruefeFeldMetadaten(sk.optOutMaxWochenstunden, "schichtKorridore.optOutMaxWochenstunden", fehler, { minZahl: 1, maxZahl: 60, erwarteteEinheit: "stunden" });
@@ -1380,7 +1380,8 @@ export function validiereBranchenregelwerk(regelwerk) {
         : k === "ersatzruhetagFeiertagWochen"
           ? "wochen"
           : null;
-      pruefeFeldMetadaten(f, `ausgleich.${k}`, fehler, { minZahl, maxZahl, erwarteteEinheit });
+      const ganzzahl = k === "ersatzruhetagSonntagTage" || k === "ersatzruhetagFeiertagWochen" || k === "mindestSonntageFreiImJahr";
+      pruefeFeldMetadaten(f, `ausgleich.${k}`, fehler, { minZahl, maxZahl, erwarteteEinheit, ganzzahl });
     }
     pruefeGesetzFeldUnveraendert(regelwerk.ausgleich.ersatzruhetagSonntagTage, "ausgleich.ersatzruhetagSonntagTage", arbzgVerstoesse);
     pruefeGesetzFeldUnveraendert(regelwerk.ausgleich.ersatzruhetagFeiertagWochen, "ausgleich.ersatzruhetagFeiertagWochen", arbzgVerstoesse);
@@ -1486,8 +1487,9 @@ export function validiereBranchenregelwerk(regelwerk) {
   }
 
   const offenePflegefelder = offenePflegefelderZaehlen(regelwerk);
-  if (regelwerk.grundgeruest === false && (offenePflegefelder.anzahl > 0 || regelwerk.pruefstatus !== "geprueft")) {
-    fehler.push("grundgeruest darf nicht false sein, solange offene Pflegefelder bestehen oder pruefstatus nicht „geprueft“ ist.");
+  const hatOffeneFreigaben = Array.isArray(regelwerk.offeneFreigaben) && regelwerk.offeneFreigaben.length > 0;
+  if (regelwerk.grundgeruest === false && (offenePflegefelder.anzahl > 0 || hatOffeneFreigaben || regelwerk.pruefstatus !== "geprueft")) {
+    fehler.push("grundgeruest darf nicht false sein, solange offene Pflegefelder oder offene Freigaben bestehen oder pruefstatus nicht „geprueft“ ist.");
   }
   if (offenePflegefelder.anzahl > 0) {
     warnungen.push(`${offenePflegefelder.anzahl} Feld(er) stehen auf null („betrieblich zu pflegen“).`);
@@ -1543,13 +1545,6 @@ export function erkenneRegelwerkKonflikte(regelwerk, mandant = null) {
       schwere: "fehler",
       pfad: "schichtKorridore.nachtfensterVon",
       text: `Nachtfenster-Beginn und -Ende sind identisch (${nVon}).`,
-    });
-  } else if ((typeof nVon === "string") !== (typeof nBis === "string")) {
-    konflikte.push({
-      code: "NACHTFENSTER_UNVOLLSTAENDIG",
-      schwere: "hinweis",
-      pfad: "schichtKorridore.nachtfensterVon",
-      text: "Bitte sowohl Beginn als auch Ende des Nachtfensters (HH:MM) angeben.",
     });
   }
   if (typeof maxS === "number" && maxS > ARBZG_HARTE_GRENZEN.maxWerktagOhneAusgleichStunden && maxS <= ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden) {
@@ -1952,8 +1947,8 @@ export function pruefePlanMitBranchenregelwerk(regelwerk, kontext = {}) {
   const eingabeFehler = [];
   const leseZahl = (feldName, roh) => {
     if (roh === undefined || roh === null) return undefined;
-    if (typeof roh !== "number" || !Number.isFinite(roh)) {
-      eingabeFehler.push(`${feldName} muss eine endliche Zahl sein (erhalten: ${String(roh)}).`);
+    if (typeof roh !== "number" || !Number.isFinite(roh) || roh < 0) {
+      eingabeFehler.push(`${feldName} muss eine nicht-negative endliche Zahl sein (erhalten: ${String(roh)}).`);
       return undefined;
     }
     return roh;
@@ -2136,6 +2131,37 @@ export function exportiereBranchenregelwerk(regelwerk, { exportiertAm = null } =
 }
 
 /**
+ * Fail-closed-Herabstufung für Import und HTTP-Speicherung:
+ * Klont das Regelwerk tief, setzt alle nicht-gesetzlichen `pruefstatus`-Felder
+ * sowie Wurzel-`pruefstatus` auf `"vorlaeufig"` und `grundgeruest` auf `true`.
+ * Gesetzliche ArbZG-Felder (`quelle === "gesetzlich_arbzg"`) bleiben unverändert.
+ * @param {any} regelwerk
+ */
+export function bereinigeBranchenregelwerkVorlaeufig(regelwerk) {
+  const bereinigt = tiefKlonen(regelwerk);
+  const feldStatusHerabstufen = (node) => {
+    if (!istObjekt(node)) return;
+    if ("wert" in node && "quelle" in node) {
+      if (node.quelle !== QUELLE_GESETZ && "pruefstatus" in node) {
+        node.pruefstatus = "vorlaeufig";
+      }
+      return;
+    }
+    if ("pruefstatus" in node && node.quelle !== QUELLE_GESETZ) {
+      node.pruefstatus = "vorlaeufig";
+    }
+    for (const v of Object.values(node)) {
+      if (Array.isArray(v)) for (const e of v) feldStatusHerabstufen(e);
+      else if (istObjekt(v)) feldStatusHerabstufen(v);
+    }
+  };
+  feldStatusHerabstufen(bereinigt);
+  bereinigt.pruefstatus = "vorlaeufig";
+  bereinigt.grundgeruest = true;
+  return bereinigt;
+}
+
+/**
  * Importiert ein JSON-Exportpaket streng fail-closed:
  * Größenlimit, Tiefen-/Knotenlimit, Verbot gefährlicher Schlüssel (`__proto__`,
  * `constructor`, `prototype`), Schema-Version, exakte SHA-256-Prüfsumme,
@@ -2209,26 +2235,7 @@ export function importiereBranchenregelwerk(eingabe, { maxBytes = MAX_IMPORT_BYT
 
   /* Fail-closed: Ein Import darf niemals selbst einen freigegebenen Prüfstatus einschleusen
      (weder auf Wurzel- noch auf verschachtelter Betriebsfeld-Ebene). */
-  const bereinigt = tiefKlonen(roh.regelwerk);
-  const feldStatusHerabstufen = (node) => {
-    if (!istObjekt(node)) return;
-    if ("wert" in node && "quelle" in node) {
-      if (node.quelle !== QUELLE_GESETZ && "pruefstatus" in node) {
-        node.pruefstatus = "vorlaeufig";
-      }
-      return;
-    }
-    if ("pruefstatus" in node && node.quelle !== QUELLE_GESETZ) {
-      node.pruefstatus = "vorlaeufig";
-    }
-    for (const v of Object.values(node)) {
-      if (Array.isArray(v)) for (const e of v) feldStatusHerabstufen(e);
-      else if (istObjekt(v)) feldStatusHerabstufen(v);
-    }
-  };
-  feldStatusHerabstufen(bereinigt);
-  bereinigt.pruefstatus = "vorlaeufig";
-  bereinigt.grundgeruest = true;
+  const bereinigt = bereinigeBranchenregelwerkVorlaeufig(roh.regelwerk);
   const pruefsumme = berechneRegelwerkPruefsumme(bereinigt);
   return {
     ok: true,

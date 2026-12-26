@@ -64,6 +64,8 @@ const ANWEISUNG = /\b(?:gib|nenne|liste|zeige|sende|schicke|lösche|loesche|schr
 const ZAUN = /```|~~~|<<|>>|\[\[|\]\]|DATEN_[0-9A-Fa-f]{4,}/;
 const KODIERT = /[A-Za-z0-9+/]{40,}={0,2}/;
 const KLAMMER = /[{}]/;
+const F5_VORLAGEN_PLATZHALTER = new Set(["Datum", "Monat", "Dienstart", "Uhrzeit", "Einheit"]);
+const F5_PLATZHALTER_MUSTER = /\{([A-Za-z]+)\}/g;
 const FREMDE_SCHRIFT = /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u;
 const MERKMAL = /krank|erkrank|gesundheit|diagnos|schwanger|mutterschutz|jugendschutz|schwerbehind|behinder|beschäftigungsverbot|beschaeftigungsverbot|stillzeit|psych|burn.?out|medikament|attest|\bkur\b|\breha|leistungs(?:schwach|stark|bewert|minder)|unzuverl|zuverlässig|zuverlaessig|fehlzeit|schmerz|\barzt|grippe|infekt|erkält|erkaelt|\bfaul|schlechte[rn]? mitarbeiter/i;
 
@@ -76,7 +78,7 @@ const BEZEICHNER_CAMEL = /\b[a-zäöüß]+[A-ZÄÖÜ][A-Za-zäöüß0-9]*\b/g;
 const BEZEICHNER_UNTERSTRICH = /\b[A-Za-zäöüß0-9]+(?:[_:][A-Za-zäöüß0-9]+)+\b/g;
 /* Römische Ziffern, groß und klein (ⅳ → iv durch NFKC), mindestens zwei Zeichen; Wochentagskürzel Di/Mi sind ausgenommen.
    Ein einzelnes freistehendes x oder v (ⅹ, ⅴ) zählt ebenfalls. */
-const ROEMISCH = /\b(?!(?:di|mi)\b)(?=[MDCLXVI]{2,}\b)M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})\b/i;
+const ROEMISCH = /\b(?!(?:di|mi)\b)(?=[MDCLXVI]{2,}\b)M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})(?!\w)/i;
 const ROEMISCH_EINZELN = /(?<![\w.])[xvlcdm](?![\w.])/i;
 /* „ein Jahr“, „eine Woche“ … sind Mengenangaben mit Einheit, die das Paket nie hat. */
 const EIN_EINHEIT = /\b(?:ein|eine|einen|einem|einer)\s+(?:jahr|jahre|monat|monate|woche|wochen|sekunde|sekunden|minute|minuten|stunde|stunden|tag|tage|quartal|euro|cent)\b/i;
@@ -156,6 +158,8 @@ export function erlaubtAusPaket(paket) {
   const feldZahlen = new Map();      // Betrag → Feldnamen (klein) der Fakten MIT Einheit (min/h/tage/personen/prozent)
   const ohneEinheit = new Set();      // Beträge von Fakten ohne Einheit oder mit „anzahl“
   const einheiten = { min: new Set(), h: new Set(), tage: new Set(), personen: new Set(), prozent: new Set(), anzahl: new Set() };
+  const f5Platzhalter = new Set();
+  let f5Freitext = false;
   const sammleZahlen = (text) => { for (const m of String(text).matchAll(ZAHL)) { const z = normZahl(m[0]); if (z !== null) zahlen.add(z); } };
   const datum = (d) => { if (typeof d === "string") daten.add(d); };
   const alle = (w) => {
@@ -194,7 +198,35 @@ export function erlaubtAusPaket(paket) {
       if (typeof f.regel.fundstelle === "string") sammleZahlen(f.regel.fundstelle);
     }
   }
-  return { zahlen, zahlenExakt, zeiten, daten, alias, kennungen, einheiten, feldZahlen, ohneEinheit, vorzeichen };
+  /* F5 (Nachrichten-Werkstatt, felder: []): Zahlen, Zeiten, Daten und exakt im Eingabetext vorhandene
+     Katalog-Platzhalter dürfen nur aus paket.fremdtext stammen. Gilt strikt für F5 ohne Fakten. */
+  if (paket && paket.funktion === "F5" && Array.isArray(paket.fremdtext) && paket.fremdtext.length > 0
+    && (!Array.isArray(paket.fakten) || paket.fakten.length === 0)) {
+    f5Freitext = true;
+    for (const b of paket.fremdtext) {
+      const t = typeof b === "string" ? b : (b && typeof b.text === "string" ? b.text : "");
+      if (!t) continue;
+      for (const m of t.matchAll(F5_PLATZHALTER_MUSTER)) {
+        if (F5_VORLAGEN_PLATZHALTER.has(m[1])) f5Platzhalter.add(m[1]);
+      }
+      let rest = t.normalize("NFKC");
+      for (const m of rest.matchAll(DATUM)) daten.add(m[0]);
+      rest = rest.replace(DATUM, " ");
+      for (const m of rest.matchAll(ZEIT)) zeiten.add(normZeit(m[0]));
+      rest = rest.replace(ZEIT, " ");
+      for (const m of rest.matchAll(ZAHL)) {
+        const z = normZahl(m[0]);
+        if (z === null) continue;
+        zahlen.add(z);
+        zahlenExakt.add(z);
+        ohneEinheit.add(z);
+        const v = vorzeichen.get(z) || { neg: false, pos: false };
+        v.pos = true;
+        vorzeichen.set(z, v);
+      }
+    }
+  }
+  return { zahlen, zahlenExakt, zeiten, daten, alias, kennungen, einheiten, feldZahlen, ohneEinheit, vorzeichen, f5Freitext, f5Platzhalter };
 }
 
 /**
@@ -349,6 +381,8 @@ function zahlenPruefen(rest, erlaubt, codes) {
       if (!minus && v.neg && !v.pos) codes.add("P-02");
     } else if (minus) codes.add("P-02");
     if (vz === "+" && !erlaubt.zahlenExakt.has(z)) codes.add("P-02");
+    /* F5-Freitext/Übersetzung besitzt keine Kennzahl-Einheiten im Faktenpaket; Wert- und Vorzeichenbindung oben gelten weiter. */
+    if (erlaubt.f5Freitext) continue;
     const einheitWort = einheitNach(mitVz, m.index + (vz ? vz.length : 0) + ziffern.length);
     const code = einheitWort ? einheitCode(einheitWort) : null;
     if (code) { if (!erlaubt.einheiten[code].has(z)) codes.add("P-02"); continue; }
@@ -372,7 +406,11 @@ function textPruefen(text, erlaubt, codes) {
   /* P7: normalisieren, unsichtbare Zeichen entfernen, dann erst prüfen. */
   const d = ohneUnsichtbare(text.normalize("NFKC"));
   if (d.trim().length === 0) { codes.add("P-08"); return null; }
-  if (KLAMMER.test(d)) codes.add("P-09");
+  let ohneErlaubteKlammern = d;
+  if (erlaubt.f5Platzhalter && erlaubt.f5Platzhalter.size > 0) {
+    ohneErlaubteKlammern = d.replace(F5_PLATZHALTER_MUSTER, (m, k) => (erlaubt.f5Platzhalter.has(k) ? " " : m));
+  }
+  if (KLAMMER.test(ohneErlaubteKlammern)) codes.add("P-09");
   if (TAGARTIG.test(d) || ENTITAET.test(d) || LINK.test(d) || ROLLENMARKE.test(d) || ANWEISUNG.test(d) || ZAUN.test(d) || KODIERT.test(d)
     || FREMDE_SCHRIFT.test(d)) codes.add("P-05");
   for (const m of d.matchAll(DOMAINARTIG)) {

@@ -191,8 +191,30 @@ export const MUTANTEN = [
   { id: "A3", was: "kein Rückfall auf den vollen Weg bei laufender Korrekturrevision", datei: "server/funktionen/daten.mjs",
     ersetzungen: [["        if (teilM && teilM.bestand.mandanten.some(hatLaufendeKorrektur)) teilM = null;\n", ""]], pruefungen: ABSCHLUSS },
   { id: "A4", was: "unlesbare gewählte Scherbe übergangen statt Abbruch (fail-open)", datei: "server/lib/bestand.mjs",
-    ersetzungen: [["    const s = await streng(`Scherbe ${b.key}`, () => store.get(b.key, { type: \"json\" }));\n    if (s === undefined || s === null) throw unlesbar(raum, `Scherbe ${b.key}`, \"verschwunden oder leer\");",
-      "    const s = await store.get(b.key, { type: \"json\" }).catch(() => null);\n    if (!s) continue;"]], pruefungen: ABSCHLUSS },
+    ersetzungen: [[
+      "    if (mitEtag) {\n"
+      + "      const r = await streng(`Scherbe ${b.key}`, () => store.getWithMetadata(b.key, GETEILT_LESEN));\n"
+      + "      const s = r ? r.data : null;\n"
+      + "      if (s === undefined || s === null) throw unlesbar(raum, `Scherbe ${b.key}`, \"verschwunden oder leer\");\n"
+      + "      return { s, kennung, etag: typeof r.etag === \"string\" && r.etag ? r.etag : null,\n"
+      + "        inhalt: typeof r.inhalt === \"string\" && r.inhalt ? r.inhalt : null };\n"
+      + "    }\n"
+      + "    const s = await streng(`Scherbe ${b.key}`, () => store.get(b.key, { type: \"json\" }));\n"
+      + "    if (s === undefined || s === null) throw unlesbar(raum, `Scherbe ${b.key}`, \"verschwunden oder leer\");\n"
+      + "    return { s, kennung, etag: null, inhalt: null };",
+      "    if (mitEtag) {\n"
+      + "      const r = await store.getWithMetadata(b.key, GETEILT_LESEN).catch(() => null);\n"
+      + "      const s = r ? r.data : null;\n"
+      + "      if (s === undefined || s === null) return null;\n"
+      + "      return { s, kennung, etag: typeof r.etag === \"string\" && r.etag ? r.etag : null,\n"
+      + "        inhalt: typeof r.inhalt === \"string\" && r.inhalt ? r.inhalt : null };\n"
+      + "    }\n"
+      + "    const s = await store.get(b.key, { type: \"json\" }).catch(() => null);\n"
+      + "    if (s === undefined || s === null) return null;\n"
+      + "    return { s, kennung, etag: null, inhalt: null };",
+    ],
+    ["    for (const { s, kennung, etag, inhalt } of rohListe) {", "    for (const { s, kennung, etag, inhalt } of rohListe.filter(Boolean)) {"],
+    ["    for (const { s } of rohListe) liste.push(s);", "    for (const { s } of rohListe.filter(Boolean)) liste.push(s);"]], pruefungen: ABSCHLUSS },
   { id: "A5", was: "Scherbe des Monats nicht aus dem Ergebnis übernommen (leer geschrieben)", datei: "server/lib/abschluss-segmentweise.mjs",
     ersetzungen: [[
       "  return { kern: { ...gelesen, mandanten }, scherben: [{ mandantId: mAlt.id, monat, felder: scherbeFelder }] };",
@@ -347,12 +369,16 @@ async function main() {
   }
   if (!auswahl.length) { console.error("Keine Mutanten ausgewählt."); return 2; }
 
-  /* Vorab: Jede Ersetzung muss passen — sonst nichts anfassen. */
+  /* Vorab: Jede Ersetzung muss passen und gültiges ECMAScript ergeben — sonst nichts anfassen. */
   const original = new Map();
   for (const m of auswahl) {
     const datei = path.join(WURZEL, m.datei);
     if (!original.has(datei)) original.set(datei, readFileSync(datei, "utf8"));
-    anwenden(original.get(datei), m.ersetzungen, m.id);
+    const mutiert = anwenden(original.get(datei), m.ersetzungen, m.id);
+    const syn = spawnSync(process.execPath, ["--input-type=module", "--check"], { input: mutiert, encoding: "utf8" });
+    if (syn.status !== 0) {
+      throw new Error(`${m.id} (${m.datei}): Syntaxfehler im Mutanten:\n${(syn.stderr || "").trim()}`);
+    }
   }
   if (process.argv.includes("--pruefen")) { console.log(`${auswahl.length} Mutanten anwendbar.`); return 0; }
   const wiederherstellen = () => { for (const [d, t] of original) writeFileSync(d, t); };

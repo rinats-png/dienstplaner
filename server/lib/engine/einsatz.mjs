@@ -13,7 +13,7 @@
    src/regelregister.js, nur im Client; WP-I12 Frage 6). Der Client setzt ihn
    beim Laden von fachlogik.js; ohne Haken (Server) gilt null.
    ========================================================================== */
-import { addDays, montag, toMin, dow, dauer, pad, stundengrenzeHinweis, maxFolgeLage, maxNachtFolgeLage } from "../regelwerk.mjs";
+import { addDays, montag, toMin, dow, dauerAm, pad, stundengrenzeHinweis, maxFolgeLage, maxNachtFolgeLage } from "../regelwerk.mjs";
 import { ohneZeiten } from "../schutzpruefung.mjs";
 import { einteilungsBefunde, RUHE_GETEILT as RUHE_GETEILT_F, RUHE_GETEILT_BETRIEB, einheitAm, einheitDienst, imDienst, nachtAnteil, nachtschwelle, schichtmodellWirkungAm, schichtmodellLageTeilrolle,
   schichtmodellLageAm, schichtfolgeAm, landFuerEinheit, qualGueltig as fpQualGueltig, nachweisStand as fpNachweisStand } from "../fachpruefung.mjs";
@@ -99,10 +99,11 @@ export function wochenStundenGeplant(m, p, d) {
   const mo = montag(d);
   let std = 0;
   for (let i = 0; i < 7; i++) {
-    const t = personTag(m, p, addDays(mo, i));
+    const tag = addDays(mo, i);
+    const t = personTag(m, p, tag);
     if (!t.dienstId) continue;
     const x = m.dienstarten.find((y) => y.id === t.dienstId);
-    if (x) std += dauer(x);
+    if (x) std += dauerAm(tag, x);
   }
   return std;
 }

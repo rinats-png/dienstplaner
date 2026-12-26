@@ -444,10 +444,18 @@ describe("W11-A / bestand-strom", () => {
    3. hilfe (Handbuch & Ablauf; ohne CENTRIC_HILFE_ASSISTENT=an)
    -------------------------------------------------------------------------- */
 describe("W11-A / hilfe: Handbuch & Ablauf", () => {
-  it("CENTRIC_HILFE_ASSISTENT bleibt aus (Vorgabe); Handbuch-Suche, Fortschritt, ARIA & Listenmodus-Quelltext", async () => {
+  it("CENTRIC_HILFE_ASSISTENT Vorgabe suche (§ 6.7) und explizites aus; Handbuch-Suche, Fortschritt, ARIA & Listenmodus-Quelltext", async () => {
     const { hilfeModus } = await import("../server/lib/schalter.mjs");
-    delete process.env.CENTRIC_HILFE_ASSISTENT;
-    expect(hilfeModus()).toBe("aus");
+    const envVorher = process.env.CENTRIC_HILFE_ASSISTENT;
+    try {
+      delete process.env.CENTRIC_HILFE_ASSISTENT;
+      expect(hilfeModus()).toBe("suche");
+      process.env.CENTRIC_HILFE_ASSISTENT = "aus";
+      expect(hilfeModus()).toBe("aus");
+    } finally {
+      if (envVorher === undefined) delete process.env.CENTRIC_HILFE_ASSISTENT;
+      else process.env.CENTRIC_HILFE_ASSISTENT = envVorher;
+    }
 
     const { HANDBUCH } = await import("../src/handbuch-inhalt.js");
     const { handbuchAbschnitte } = await import("../src/lib/handbuch.js");

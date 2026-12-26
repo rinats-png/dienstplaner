@@ -254,15 +254,22 @@ describe("Monatsabschluss und Reine Funktionen", () => {
   it("ein offener Antrag zählt als offener Antrag (sperrt den Abschluss), nicht als „zur Prüfung“", async () => {
     const m = await mandant();
     const monat = tag(-8).slice(0, 7);
-    expect(offeneSelbstauskuenfte(m, monat).length).toBeGreaterThanOrEqual(0);
+    const offenVorher = offeneSelbstauskuenfte(m, monat);
+    expect(offenVorher.some((x) => x.antrag.id === "sa-t")).toBe(false);
     const k = `a1|${tag(-8)}`;
     const synth = { ...m, erfassung: { ...m.erfassung, [k]: { start: null, ende: null, bestaetigt: false,
       selbstauskunft: { id: "sa-t", status: "offen", von: { personId: "a1" } } } } };
+    const offenMit = offeneSelbstauskuenfte(synth, monat);
+    expect(offenMit).toHaveLength(offenVorher.length + 1);
+    expect(offenMit.find((x) => x.antrag.id === "sa-t")).toMatchObject({
+      personId: "a1", datum: tag(-8), antrag: { id: "sa-t", status: "offen" },
+    });
     const ohne = offenePunkte(m, monat), mit = offenePunkte(synth, monat);
     expect(mit.antraege).toBe(ohne.antraege + 1);
     expect(mit.zurPruefung).toBe(ohne.zurPruefung);
     const abgelehnt = { ...synth, erfassung: { ...synth.erfassung, [k]: { ...synth.erfassung[k],
       selbstauskunft: { ...synth.erfassung[k].selbstauskunft, status: "abgelehnt" } } } };
+    expect(offeneSelbstauskuenfte(abgelehnt, monat)).toEqual(offenVorher);
     expect(offenePunkte(abgelehnt, monat).antraege).toBe(ohne.antraege);
     expect(offenePunkte(abgelehnt, monat).zurPruefung).toBe(ohne.zurPruefung);            // Review 8: kein Prüffall
     const zurueck = { ...abgelehnt, erfassung: { ...abgelehnt.erfassung, [k]: { ...abgelehnt.erfassung[k], selbstauskunft: { ...abgelehnt.erfassung[k].selbstauskunft, status: "zurueckgezogen" } } } };

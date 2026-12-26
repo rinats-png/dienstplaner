@@ -362,17 +362,24 @@ function capDropHatAll(service) {
   return capDrop.some((c) => typeof c === "string" && c.trim() === "ALL");
 }
 
+const UPLOAD_TOR_ENV_NAMEN = Object.freeze(["ALTPLAN_UPLOAD_AN", "CENTRIC_ALTPLAN_UPLOAD_LOKAL"]);
+
 function hatAktiviertesAltplanUpload(service) {
   const env = eigen(service, "environment");
   if (istObjekt(env)) {
-    if (!Object.hasOwn(env, "ALTPLAN_UPLOAD_AN")) return false;
-    const wert = env.ALTPLAN_UPLOAD_AN;
-    return !(wert === false || (typeof wert === "string" && wert.trim().toLowerCase() === "false"));
+    for (const schluessel of UPLOAD_TOR_ENV_NAMEN) {
+      if (!Object.hasOwn(env, schluessel)) continue;
+      const wert = env[schluessel];
+      if (!(wert === false || (typeof wert === "string" && wert.trim().toLowerCase() === "false"))) {
+        return true;
+      }
+    }
+    return false;
   }
   if (Array.isArray(env)) {
     for (const eintrag of env) {
       if (typeof eintrag !== "string") continue;
-      const m = /^ALTPLAN_UPLOAD_AN(?:\s*=\s*(.*))?$/.exec(eintrag.trim());
+      const m = /^(?:ALTPLAN_UPLOAD_AN|CENTRIC_ALTPLAN_UPLOAD_LOKAL)(?:\s*=\s*(.*))?$/.exec(eintrag.trim());
       if (!m) continue;
       if (m[1] === undefined) return true;
       if (quoteEntfernen(m[1]).trim().toLowerCase() !== "false") return true;
@@ -610,6 +617,14 @@ export function pruefeComposeYaml(yamlText, opts = {}) {
       }
       if (String(eigen(svc, "pull_policy") ?? "").trim() !== "never") {
         hinweise.push(`Empfehlung für "${name}": pull_policy: never setzen.`);
+      }
+      const hc = eigen(svc, "healthcheck");
+      if (!istObjekt(hc) || eigen(hc, "disable") === true || !eigen(hc, "test")) {
+        hinweise.push(`Empfehlung für "${name}": aktiven healthcheck mit test: definieren.`);
+      }
+      const prof = eigen(svc, "profiles");
+      if (!Array.isArray(prof) || prof.length === 0) {
+        hinweise.push(`Empfehlung für "${name}": Opt-in-Profil (z. B. profiles: [dok-lokal]) setzen.`);
       }
     }
   }
