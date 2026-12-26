@@ -473,16 +473,58 @@ export function beruehrteVersionen(sicht, mandantId, beruehrt) {
   return synchron(beruehrteVersionenSchritte(sicht, mandantId, beruehrt));
 }
 
-/** beruehrteVersionen in Schritten (W131). */
+/** beruehrteVersionen in Schritten (W131): nutzt monatsTeileMap/STABIL_TEIL und kooperative stabilSchritte. */
 export function* beruehrteVersionenSchritte(sicht, mandantId, beruehrt) {
   const m = sichtBetrieb(sicht, mandantId);
   if (!m) return {};
   const aus = {};
-  for (const feld of beruehrt.kern) aus[`kern:${feld}`] = version(m[feld]);
+  const z = { n: 0 };
+  for (const feld of beruehrt.kern) {
+    const s = yield* stabilSchritte(m[feld], z);
+    aus[`kern:${feld}`] = createHash("sha256").update(s).digest("hex").slice(0, 32);
+    yield;
+  }
   const monate = new Set(beruehrt.monate);
   if (!monate.size) return aus;
-  const inhalte = yield* monatsInhalte(m, monate);
-  for (const monat of monate) aus[`${mandantId}::${monat}`] = version(inhalte.get(monat) || Object.fromEntries(ZELLFELDER.map((f) => [f, {}])));
+  const texte = new Map();
+  let fehltTeile = false;
+  for (const feld of ZELLFELDER) {
+    const w = m[feld];
+    if (!w || typeof w !== "object" || Array.isArray(w)) continue;
+    const teile = monatsTeileMap(w);
+    if (!teile) { fehltTeile = true; continue; }
+    const ft = new Map();
+    for (const monat of monate) {
+      const o = teile.get(monat);
+      if (!o) { ft.set(monat, LEER); continue; }
+      let t = STABIL_TEIL.get(o);
+      if (t === undefined) {
+        t = yield* stabilSchritte(o, z);
+        STABIL_TEIL.set(o, t);
+      }
+      ft.set(monat, t);
+      yield;
+    }
+    texte.set(feld, ft);
+  }
+  const inhalte = fehltTeile ? yield* monatsInhalte(m, monate) : null;
+  for (const monat of monate) {
+    let text = "{";
+    for (let i = 0; i < ZELLFELDER_SORTIERT.length; i++) {
+      const f = ZELLFELDER_SORTIERT[i];
+      const ft = texte.get(f);
+      let st;
+      if (ft) st = ft.get(monat) ?? LEER;
+      else {
+        const obj = inhalte?.get(monat)?.[f];
+        st = obj ? yield* stabilSchritte(obj, z) : LEER;
+      }
+      text += i ? `,${JSON.stringify(f)}:${st}` : `${JSON.stringify(f)}:${st}`;
+    }
+    text += "}";
+    aus[`${mandantId}::${monat}`] = createHash("sha256").update(text).digest("hex").slice(0, 32);
+    yield;
+  }
   return aus;
 }
 

@@ -5843,7 +5843,7 @@ async function behandeln(req, context, ctx) {
             if ("status" in rS)
               return (await standUnveraendert(store, s.bestand, schnapp.stand, schnapp.epoche)) ? mitTarifHinweis(await absageM(rS), tarifS) : WIEDERHOLEN;
             const ergS = await teileSchreiben(store, s.bestand, teileS,
-              { erwarteterStand: schnapp.stand, erwarteteEpoche: schnapp.epoche, durch: s.name || "Monatsabschluss" });
+              { erwarteterStand: schnapp.stand, erwarteteEpoche: schnapp.epoche, durch: s.name || "Monatsabschluss", gelesen: schnapp });
             if (ergS.ok) return mitTarifHinweis(await erfolgM(rS, ergS), tarifS);
             return ergS.grund === "unbestimmt" ? RUECKFALL : WIEDERHOLEN;
           });
@@ -5894,7 +5894,7 @@ async function behandeln(req, context, ctx) {
         if ("status" in r) return mitTarifHinweis(await absageM(r), tarifM);
         const neuM = r.mandant, altM = mM;
         const ergM = teilM && teileM
-          ? await teileSchreiben(store, s.bestand, teileM, { erwarteterStand: mitM.stand, erwarteteEpoche: teilM.epoche, durch: s.name || "Monatsabschluss" })
+          ? await teileSchreiben(store, s.bestand, teileM, { erwarteterStand: mitM.stand, erwarteteEpoche: teilM.epoche, durch: s.name || "Monatsabschluss", gelesen: mitM })
           : await bestandSchreiben(store, s.bestand,
             { ...mitM.bestand, mandanten: mitM.bestand.mandanten.map((x) => (x === altM ? neuM : x)) },
             { erwarteterStand: mitM.stand, durch: s.name || "Monatsabschluss" });

@@ -60,9 +60,10 @@ import { geltendePerson } from "./personengueltig.mjs";
 import { kennungenMerken, frueherVerwendet } from "./fruehere-kennungen.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { einschraenkungenFesthalten } from "./widerrufstand.mjs";
-import { korrekturFingerabdruck, korrekturMitwirkendeEintragen, hatLaufendeKorrektur, laufendeKorrekturMonate, sha256FunktionSetzen } from "./monatsabschluss.mjs";
+import { korrekturFingerabdruck, korrekturMitwirkendeEintragen, hatLaufendeKorrektur, laufendeKorrekturMonate, sha256FunktionSetzen, sha256HasherFunktionSetzen } from "./monatsabschluss.mjs";
 
 sha256FunktionSetzen((text) => createHash("sha256").update(text).digest("hex"));
+sha256HasherFunktionSetzen(() => createHash("sha256"));
 
 /* Für Endpunkte, die Lesen, Prüfen und Schreiben gemeinsam schützen müssen
    (Stempeln, PUT, Wiederherstellen …): dieselbe Sperre, dieselbe Reihe. */
@@ -185,6 +186,8 @@ const GELESEN = new WeakMap();
 const SCHERBEN_IDS = new WeakMap();
 /** Tief eingefrorene Scherbe → { ids: Set<string>, rein: boolean } (WeakMap gibt bei Verdrängung frei). */
 const SCHERBE_KENNUNGEN = new WeakMap();
+/** Tief eingefrorenes reines Scherbenfeld → geprüfter Monat „JJJJ-MM“ (für O(1)-Prüfung in teileGeprueft). */
+const REINES_FELD_MONAT = new WeakMap();
 
 function scherbeEintragVon(s) {
   if (!s || typeof s !== "object" || !s.felder || typeof s.felder !== "object") return null;
@@ -227,7 +230,17 @@ function scherbeEintragVon(s) {
   }
   if (hatEigen) ids.add(`${s.mandantId}::${s.monat}`);
   const eintrag = { ids, rein };
-  if (Object.isFrozen(s)) SCHERBE_KENNUNGEN.set(s, eintrag);
+  if (Object.isFrozen(s)) {
+    SCHERBE_KENNUNGEN.set(s, eintrag);
+    if (rein) {
+      for (const feld of MONATSFELDER) {
+        const inhalt = s.felder[feld];
+        if (inhalt && typeof inhalt === "object" && !Array.isArray(inhalt) && Object.isFrozen(inhalt)) {
+          REINES_FELD_MONAT.set(inhalt, s.monat);
+        }
+      }
+    }
+  }
   return eintrag;
 }
 
@@ -406,11 +419,13 @@ const pruefsummeVon = (schritte) => createHash("sha256").update(JSON.stringify(s
  * P42: Serialisiert jeden Schritt-Wert einmalig für pruefsumme, journal:<raum> und schritteAusfuehren.
  * Byte-identisch zu JSON.stringify(schritte) — bei unerwarteter Schrittform direkter Rückfall auf JSON.stringify.
  */
-function schritteVorbereiten(schritte) {
+async function schritteVorbereiten(schritte) {
   const wertJson = new Array(schritte.length);
   const teile = new Array(schritte.length);
+  const weiter = haeppchenUhr();
   let komplett = true;
   for (let i = 0; i < schritte.length; i++) {
+    if (i > 0) await weiter();
     const s = schritte[i];
     if (s && s.art === "setzen" && typeof s.schluessel === "string") {
       const ks = Object.keys(s);
@@ -435,6 +450,7 @@ function schritteVorbereiten(schritte) {
     komplett = false;
     teile[i] = JSON.stringify(s);
   }
+  await weiter();
   const schritteJson = komplett ? `[${teile.join(",")}]` : JSON.stringify(schritte);
   const pruefsumme = createHash("sha256").update(schritteJson).digest("hex");
   return { schritteJson, pruefsumme, wertJson };
@@ -1723,7 +1739,7 @@ async function festschreiben(store, raum, schritte, neuerStand, zeit, aufraeumen
   const id = randomBytes(8).toString("hex");
   let wertJson = null;
   if (sammel && schritte.length <= 4) {
-    const prep = schritteVorbereiten(schritte);
+    const prep = await schritteVorbereiten(schritte);
     wertJson = prep.wertJson;
     const journalObj = { id, stand: neuerStand, zeit, schritte, pruefsumme: prep.pruefsumme };
     const journalJson = `{"id":${JSON.stringify(id)},"stand":${JSON.stringify(neuerStand)},"zeit":${JSON.stringify(zeit)},"schritte":${prep.schritteJson},"pruefsumme":${JSON.stringify(prep.pruefsumme)}}`;
@@ -1853,8 +1869,8 @@ async function teileGeprueft(teile, kernAlt, info = null) {
     for (const f of MONATSFELDER) {
       const w = s.felder[f] === undefined ? {} : s.felder[f];
       if (!istObjekt(w)) throw teileFehler(`${f} ist kein Objekt`);
-      /* P42: Unverändertes, tief eingefrorenes und bereits geprüftes Scherbenfeld aus GELESEN ohne Neu-Scan und Klon durchreichen. */
-      if (gRein && Object.isFrozen(w) && w === g.s.felder[f]) {
+      /* P42: Unverändertes, tief eingefrorenes und bereits geprüftes Scherbenfeld ohne Neu-Scan und Klon durchreichen. */
+      if (Object.isFrozen(w) && ((gRein && w === g.s.felder[f]) || REINES_FELD_MONAT.get(w) === s.monat)) {
         felder[f] = w;
         continue;
       }
@@ -2199,6 +2215,11 @@ async function auswahlLesen(store, raum, waehle) {
   if (info) {
     GELESEN.set(erg, { raum, info });
     if (info.size === liste.length) {
+      const weiter = haeppchenUhr();
+      for (const s of liste) {
+        await weiter();
+        scherbeEintragVon(s);
+      }
       scherbenIdsMerken(erg, kernRoh.data, liste);
       if (!kernHatMonatsdaten(kernRoh.data) && Array.isArray(erg.bestand?.mandanten)) {
         const jeMandant = new Map();
@@ -2224,6 +2245,7 @@ async function auswahlLesen(store, raum, waehle) {
           const ms = jeMandant.get(m.id);
           if (!ms || !ms.size) continue;
           for (const feld of MONATSFELDER) {
+            await weiter();
             const feldObj = m[feld];
             if (!feldObj || typeof feldObj !== "object" || Array.isArray(feldObj)) continue;
             const nachMonat = new Map();

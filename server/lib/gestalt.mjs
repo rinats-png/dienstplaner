@@ -22,7 +22,7 @@ import { pauseAngabe, PAUSE_MAX, istZweiterAbschnittFehler } from "./zeiterfassu
 import { pauseZuLang } from "./zeitregeln.mjs";
 import { einheitenBedarfFehler } from "./einheitsbedarf.mjs";
 import { einsatzbereicheBestandFehler } from "./einsatzbereiche.mjs";
-import { synchron, TAKT } from "./nachgeben.mjs";
+import { synchron, TAKT, monatsTeileMap } from "./nachgeben.mjs";
 import { S34A_ARTEN } from "./s34a.mjs";
 
 /* W131 (Häppchen, lib/nachgeben.mjs): Die Prüfungen über alle Einträge sind auch als Schritte-Generator da (`…Schritte`);
@@ -729,6 +729,50 @@ function pfadVon(node, schluessel, istArray) {
   return p;
 }
 
+function* istTeilbaumSauber(wurzel, basisTiefe, z) {
+  const schon = GEPRUEFT_TIEFE.get(wurzel);
+  if (schon !== undefined && schon <= basisTiefe) return true;
+  if (!Object.isFrozen(wurzel)) return false;
+  const stapel = [[wurzel, basisTiefe]];
+  while (stapel.length) {
+    if ((++z.n & MASKE) === 0) yield;
+    const [o, t] = stapel.pop();
+    if (t >= 12) continue;
+    const nt = t + 1;
+    if (Array.isArray(o)) {
+      const lim = Math.min(o.length, 1000);
+      for (let i = 0; i < lim; i++) {
+        if ((++z.n & MASKE) === 0) yield;
+        const v = o[i];
+        if (typeof v === "string") { if (v.length > TEXT_MAX) return false; }
+        else if (v && typeof v === "object") {
+          if (!Object.isFrozen(v)) return false;
+          if (nt < 12) {
+            const s = GEPRUEFT_TIEFE.get(v);
+            if (s === undefined || s > nt) stapel.push([v, nt]);
+          }
+        }
+      }
+    } else {
+      const ks = Object.keys(o);
+      for (let i = 0; i < ks.length; i++) {
+        if ((++z.n & MASKE) === 0) yield;
+        const v = o[ks[i]];
+        if (typeof v === "string") { if (v.length > TEXT_MAX) return false; }
+        else if (v && typeof v === "object") {
+          if (!Object.isFrozen(v)) return false;
+          if (nt < 12) {
+            const s = GEPRUEFT_TIEFE.get(v);
+            if (s === undefined || s > nt) stapel.push([v, nt]);
+          }
+        }
+      }
+    }
+  }
+  GEPRUEFT_TIEFE.set(wurzel, basisTiefe);
+  return true;
+}
+
 function* laengeGeprueftSchritte(wurzel) {
   if (typeof wurzel === "string") {
     if (wurzel.length > TEXT_MAX)
@@ -739,9 +783,9 @@ function* laengeGeprueftSchritte(wurzel) {
   if (!wurzel || typeof wurzel !== "object") return null;
   /** @type {Array<{wert?: any, tiefe?: number, node?: any, key?: any, isArr?: boolean, abschliessen?: any}>} */
   const stapel = [{ wert: wurzel, tiefe: 0, node: null, key: null, isArr: false }];
-  let z = 0;
+  const z = { n: 0 };
   while (stapel.length) {
-    if ((++z & MASKE) === 0) yield;
+    if ((++z.n & MASKE) === 0) yield;
     const eintrag = /** @type {any} */ (stapel.pop());
     if (eintrag.abschliessen) {
       const done = eintrag.abschliessen;
@@ -765,6 +809,19 @@ function* laengeGeprueftSchritte(wurzel) {
     const schon = GEPRUEFT_TIEFE.get(wert);
     if (schon !== undefined && schon <= tiefe) continue;
     const wertFest = Object.isFrozen(wert);
+    if (wertFest) {
+      const teile = monatsTeileMap(wert);
+      if (teile) {
+        let alleSauber = true;
+        for (const t of teile.values()) {
+          if (!(yield* istTeilbaumSauber(t, tiefe, z))) { alleSauber = false; break; }
+        }
+        if (alleSauber) {
+          GEPRUEFT_TIEFE.set(wert, tiefe);
+          continue;
+        }
+      }
+    }
     const kindNode = { obj: wert, tiefe, key, isArr, parent: node || { parent: undefined, key: null, fest: true }, fest: wertFest };
     if (!wertFest) {
       let cur = kindNode.parent;
@@ -777,7 +834,7 @@ function* laengeGeprueftSchritte(wurzel) {
     const kinderStart = stapel.length;
     if (istListe) {
       for (let i = Math.min(wert.length, 1000) - 1; i >= 0; i--) {
-        if ((++z & MASKE) === 0) yield;
+        if ((++z.n & MASKE) === 0) yield;
         const v = wert[i];
         if (typeof v === "string") {
           if (v.length > TEXT_MAX) stapel.push({ wert: v, tiefe: naechsteTiefe, node: kindNode, key: i, isArr: true });
@@ -794,7 +851,7 @@ function* laengeGeprueftSchritte(wurzel) {
     } else {
       const ks = Object.keys(wert);
       for (let i = ks.length - 1; i >= 0; i--) {
-        if ((++z & MASKE) === 0) yield;
+        if ((++z.n & MASKE) === 0) yield;
         const k = ks[i];
         const v = wert[k];
         if (typeof v === "string") {

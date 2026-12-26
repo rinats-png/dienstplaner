@@ -36,7 +36,7 @@ import {
   tiefEinfrierenSchritte,
   monatsTeileMap,
   hatMonatsTeile,
-  TAKT,
+  FREEZE_TAKT,
 } from "../server/lib/nachgeben.mjs";
 import { zerlegen, zerlegenSchritte, kernSchluessel, scherbenSchluessel } from "../server/lib/scherben.mjs";
 import { teileVersionen, teileVersionenSchritte, stabil } from "../server/lib/teilweg.mjs";
@@ -211,17 +211,19 @@ describe("P42 [P1-2a]: jsonBytesFestSchritte & JSON_BYTES + monatsTeileMap Parit
 });
 
 describe("P42 [P1-2b]: tiefEinfrierenSchritte, stabilSchritte/monatsTexte, zerlegenSchritte & teileGeprueft", () => {
-  it("tiefEinfrierenSchritte friert tief ein, überspringt bereits Gefrorenes und gibt alle TAKT Schritte ab", () => {
+  it("tiefEinfrierenSchritte friert tief ein, überspringt bereits Gefrorenes und gibt alle FREEZE_TAKT Schritte ab", () => {
     const gefroren = Object.freeze({ bleiben: Object.freeze([1, 2]) });
-    const obj = { fest: gefroren, liste: Array.from({ length: TAKT * 3 }, (_, i) => ({ i, sub: { k: `v${i}` } })) };
+    const obj = { fest: gefroren, leer: [], liste: Array.from({ length: FREEZE_TAKT * 3 }, (_, i) => ({ i, sub: { k: `v${i}`, markierungen: [] } })) };
     const itGen = tiefEinfrierenSchritte(obj);
     let yields = 0;
     while (!itGen.next().done) yields++;
     expect(yields).toBeGreaterThanOrEqual(3);
     expect(Object.isFrozen(obj)).toBe(true);
+    expect(Object.isFrozen(obj.leer)).toBe(true);
     expect(Object.isFrozen(obj.liste)).toBe(true);
     expect(Object.isFrozen(obj.liste[0])).toBe(true);
     expect(Object.isFrozen(obj.liste[0].sub)).toBe(true);
+    expect(Object.isFrozen(obj.liste[0].sub.markierungen)).toBe(true);
   });
 
   it("teileVersionenSchritte liefert mit monatsTeileMap & stabilSchritte exakt dieselben Versionen und gibt kooperativ ab", async () => {

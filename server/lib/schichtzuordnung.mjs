@@ -279,9 +279,13 @@ const setze = (o, k, v) => Object.defineProperty(o, k, { value: v, enumerable: t
  * kopiert, nie als Prototyp gesetzt.
  */
 export function feldZurueck(obj, quelle, feld) {
+  const hatObj = hat(obj, feld);
+  const hatQuelle = hat(quelle, feld);
+  if (!hatObj && !hatQuelle) return obj;
+  if (hatObj && hatQuelle && Object.is(obj[feld], quelle[feld])) return obj;
   const r = {};
-  for (const [k, v] of Object.entries(obj)) if (k !== feld) setze(r, k, v); else if (hat(quelle, feld)) setze(r, k, quelle[feld]);
-  if (hat(quelle, feld) && !hat(obj, feld)) setze(r, feld, quelle[feld]);
+  for (const [k, v] of Object.entries(obj)) if (k !== feld) setze(r, k, v); else if (hatQuelle) setze(r, k, quelle[feld]);
+  if (hatQuelle && !hatObj) setze(r, feld, quelle[feld]);
   return r;
 }
 const ohneStempel = (x) => { if (!istObjekt(x)) return x; const k = { ...x }; for (const f of SERVERFELDER) delete k[f]; return k; };

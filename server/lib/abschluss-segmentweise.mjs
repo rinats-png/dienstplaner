@@ -180,7 +180,7 @@ export function abschlussTeile(gelesen, mAlt, mNeu, monat) {
         rest[feld] = {};
         if (x === mAlt) {
           const teil = monatsTeil(inhalt, monat);
-          scherbeFelder[feld] = teil ? { ...teil } : {};
+          scherbeFelder[feld] = teil || {};
         }
         continue;
       }

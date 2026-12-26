@@ -220,7 +220,11 @@ export function* zusammensetzenSchritte(kern, scherbenListe) {
       if (SPAETE_FELDER.has(feld) && !(feld in m)
         && !meine.some((s) => s.felder && s.felder[feld] && Object.keys(s.felder[feld]).length)) continue;
       const ziel = { ...(m[feld] || {}) };
-      for (const s of meine) { Object.assign(ziel, (s.felder || {})[feld] || {}); yield; }
+      for (const s of meine) {
+        const src = s.felder && s.felder[feld];
+        if (src) Object.assign(ziel, src);
+        yield;
+      }
       zusammen[feld] = ziel;
     }
     mandanten.push(zusammen);
@@ -255,12 +259,24 @@ export function* abdruckSchritte(scherbe) {
   const h = createHash("sha256");
   let puffer = "";
   let z = 0;
-  for (const stueck of abdruckStuecke(scherbe)) {
-    puffer += stueck;
-    if (puffer.length >= 65536) { h.update(puffer); puffer = ""; }
-    if ((++z & MASKE) === 0) yield;
+  let erstes = true;
+  const felder = scherbe.felder || {};
+  for (let fi = 0; fi < MONATSFELDER.length; fi++) {
+    const feld = MONATSFELDER[fi];
+    const inhalt = felder[feld] || {};
+    const schluessel = Object.keys(inhalt).sort();
+    if (!schluessel.length && SPAETE_FELDER.has(feld)) continue;
+    puffer += `${erstes ? "" : "|"}${feld}:${schluessel.length}:`;
+    erstes = false;
+    for (let i = 0; i < schluessel.length; i++) {
+      const k = schluessel[i];
+      puffer += `${i ? "," : ""}${schluesselText(k)}=${JSON.stringify(inhalt[k])}`;
+      if (puffer.length >= 65536) { h.update(puffer); puffer = ""; }
+      if ((++z & MASKE) === 0) yield;
+    }
+    yield;
   }
-  h.update(puffer);
+  if (puffer) h.update(puffer);
   return h.digest("hex").slice(0, 32);
 }
 

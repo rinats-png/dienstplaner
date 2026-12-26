@@ -220,7 +220,7 @@ function abwesenheitenVon(m, pid, merk) {
   }
   return idx.get(typeof pid === "string" ? pid : String(pid)) || LEERE_ABW;
 }
-function postenFuerQuelle(m, plan, merk) {
+function postenKarteFuer(m, merk) {
   let entry = merk.get(POSTEN_QUELLE_INDEX);
   if (!entry || entry.quelle !== m.dienstarten) {
     const map = new Map();
@@ -234,7 +234,10 @@ function postenFuerQuelle(m, plan, merk) {
     entry = { quelle: ds, map };
     merk.set(POSTEN_QUELLE_INDEX, entry);
   }
-  return entry.map.get(plan);
+  return entry.map;
+}
+function postenFuerQuelle(m, plan, merk) {
+  return postenKarteFuer(m, merk).get(plan);
 }
 const abwesend = (m, pid, d, merk) => abwesenheitenVon(m, pid, merk).some((a) => a.von <= d && a.bis >= d);
 
@@ -459,16 +462,29 @@ export const berlinZeitpunkt = (datum, minuten) => zeitpunktAusWanduhr(datum, mi
  * Rechenstand ≥ 3: wirkliche Minuten je Kalendertag in Europe/Berlin (Zeitumstellung, Z47); darunter die
  * Wanduhr-Teilung von damals (nur für abgeschlossene Altmonate, zuschlagStand).
  */
+const TAGESANTEILE_CACHE = new Map();
 export function tagesanteile(datum, da, stand = RECHEN_STAND) {
   if (ohneZeiten(da)) return [];
+  const cacheOk = typeof datum === "string" && typeof da.start === "string" && typeof da.ende === "string";
+  const cacheKey = cacheOk ? `${datum}|${da.start}|${da.ende}|${stand < 3 ? 2 : 3}` : null;
+  if (cacheKey !== null) {
+    const hit = TAGESANTEILE_CACHE.get(cacheKey);
+    if (hit !== undefined) return hit;
+  }
   const s = toMin(da.start);
   let e = toMin(da.ende);
   if (e <= s) e += 1440;
   const out = [];
   if (stand < 3) {
     const ersterTeil = Math.min(e, 1440) - s;
-    if (ersterTeil > 0) out.push({ datum, minuten: ersterTeil });
-    if (e > 1440) out.push({ datum: addDays(datum, 1), minuten: e - 1440 });
+    if (ersterTeil > 0) out.push(Object.freeze({ datum, minuten: ersterTeil }));
+    if (e > 1440) out.push(Object.freeze({ datum: addDays(datum, 1), minuten: e - 1440 }));
+    if (cacheKey !== null) {
+      if (TAGESANTEILE_CACHE.size > 4096) TAGESANTEILE_CACHE.clear();
+      const fest = Object.freeze(out);
+      TAGESANTEILE_CACHE.set(cacheKey, fest);
+      return fest;
+    }
     return out;
   }
   /* Beginn als Zeitpunkt ab der (immer eindeutigen) Mitternacht des Tages, Ende = Beginn + wirkliche Dauer — dieselbe
@@ -483,8 +499,14 @@ export function tagesanteile(datum, da, stand = RECHEN_STAND) {
   const a = berlinZeitpunkt(datum, 0) + (s + uhrversatz(von - s, von + 1)) * 60000;
   const mitternacht = berlinZeitpunkt(datum, 1440);
   const ersterTeil = Math.max(0, Math.min(dauer, Math.round((mitternacht - a) / 60000)));
-  if (ersterTeil > 0) out.push({ datum, minuten: ersterTeil });
-  if (dauer - ersterTeil > 0) out.push({ datum: addDays(datum, 1), minuten: dauer - ersterTeil });
+  if (ersterTeil > 0) out.push(Object.freeze({ datum, minuten: ersterTeil }));
+  if (dauer - ersterTeil > 0) out.push(Object.freeze({ datum: addDays(datum, 1), minuten: dauer - ersterTeil }));
+  if (cacheKey !== null) {
+    if (TAGESANTEILE_CACHE.size > 4096) TAGESANTEILE_CACHE.clear();
+    const fest = Object.freeze(out);
+    TAGESANTEILE_CACHE.set(cacheKey, fest);
+    return fest;
+  }
   return out;
 }
 
@@ -657,8 +679,14 @@ export function zuschlagTagNachGrundlage(m, p, d, da, r, stand = RECHEN_STAND, z
      bestätigt ab 23:45) — je nachdem, welcher Beginn dem geplanten am nächsten liegt (istBeginnTag). Der zweite Abschnitt
      liegt relativ zum Beginn (zweiterAbschnittLage) und wandert mit. */
   if (ist) {
-    nachIst = nullZ();
-    zuschlagTagAddieren(m, p, istBeginnTag(d, da, ist), { start: ist.start, ende: ist.ende, pause: ist.pause, zweiterAbschnitt: ist.zweiterAbschnitt }, nachIst, stand, zb);
+    const gleichePause = ist.pause === da.pause
+      || (Number.isFinite(Number(ist.pause ?? 0)) && Number.isFinite(Number(da.pause ?? 0)) && Number(ist.pause ?? 0) === Number(da.pause ?? 0));
+    if (ist.start === da.start && ist.ende === da.ende && gleichePause && !ist.zweiterAbschnitt && !da.zweiterAbschnitt) {
+      nachIst = plan;
+    } else {
+      nachIst = nullZ();
+      zuschlagTagAddieren(m, p, istBeginnTag(d, da, ist), { start: ist.start, ende: ist.ende, pause: ist.pause, zweiterAbschnitt: ist.zweiterAbschnitt }, nachIst, stand, zb);
+    }
   }
   for (const k of ZUSCHLAG_ARTEN4) {
     const aufIst = ZUSCHLAG_IST_ARTEN.includes(k);
@@ -943,7 +971,47 @@ function einfrierKontext(m) {
     zb: zuschlagsbasisRechnung(m),
     vollJeMonat: new Map(),
     abwIdxJeMonat: new Map(),
-    erfIdxJeMonat: new Map() };
+    erfIdxJeMonat: new Map(),
+    dauerAmCache: new Map(),
+    keineWirkungJeMonat: new Map() };
+}
+
+function dauerAmGemerkt(ctx, d, x) {
+  let jeTag = ctx.dauerAmCache.get(x);
+  if (!jeTag) { jeTag = new Map(); ctx.dauerAmCache.set(x, jeTag); }
+  let v = jeTag.get(d);
+  if (v === undefined) { v = dauerAm(d, x); jeTag.set(d, v); }
+  return v;
+}
+
+function keineWirkungImMonat(m, ctx, mon, letzterTag) {
+  let v = ctx.keineWirkungJeMonat.get(mon);
+  if (v === undefined) { v = !schichtmodellWirkungAm(letzterTag, m); ctx.keineWirkungJeMonat.set(mon, v); }
+  return v;
+}
+
+function festeEinheitImMonat(p, ersterTag, letzterTag) {
+  const z = p.zugehoerigkeit;
+  if (!Array.isArray(z) || z.length === 0) return { fest: true, id: null };
+  for (let i = 0; i < z.length; i += 1) {
+    const e = z[i];
+    if (e && typeof e === "object" && e.ab && e.ab > ersterTag && e.ab <= letzterTag) return { fest: false, id: null };
+  }
+  return { fest: true, id: einheitAm(p, ersterTag) };
+}
+
+function abwesenheitenImMonat(m, pid, ersterTag, letzterTag, merk) {
+  const alle = abwesenheitenVon(m, pid, merk);
+  if (!alle.length) return LEERE_ABW;
+  let aus = null;
+  for (let i = 0; i < alle.length; i += 1) {
+    const a = alle[i];
+    if (a.von <= letzterTag && a.bis >= ersterTag) {
+      if (aus === null) aus = [a];
+      else aus.push(a);
+    }
+  }
+  return aus === null ? LEERE_ABW : aus;
 }
 
 function vollFuerMonat(m, ctx, mon) {
@@ -1040,6 +1108,8 @@ function vormonate(monat) {
  */
 function summeAusTagen(w, monat, pid, ab = null) {
   let g = 0, gg = 0, ber = 0, ruf = 0;
+  const b = w[betriebsSchluessel(monat)];
+  const bDa = objekt(b) && objekt(b.da) ? b.da : null;
   for (const d of tageDes(monat)) {
     if (ab && d < ab) continue;   // Teilmonat ab dem Kontobeginn
     const e = w[`${pid}|${d}`];
@@ -1050,7 +1120,7 @@ function summeAusTagen(w, monat, pid, ab = null) {
       else if (abwBezahlt(abwHoechste(e.a)) && e.pl) gg += (Number.isFinite(Number(e.w)) ? Number(e.w) : 0) / 5;
       continue;
     }
-    const x = aufgeloest(w, monat, pid, e).da;
+    const x = e.d !== undefined ? (bDa && objekt(bDa[e.d]) ? bDa[e.d] : undefined) : e.da;
     if (!objekt(x)) continue;
     g += gewertet(x, Number(e.std));
     const std = e.std !== null && e.std !== undefined && Number.isFinite(Number(e.std)) ? Number(e.std) : dauerAm(d, x);
@@ -1067,6 +1137,7 @@ function bereitschaftKontoStd(m, pid, von, bis, index = undefined) {
 
 function istGesamtOffen(m, p, mon, merk, ctx, ab = null) {
   const tage = tageDes(mon);
+  const ersterTag = tage[0], letzterTag = tage[tage.length - 1];
   const pidStr = typeof p.id === "string" ? p.id : String(p.id);
   const ohnePipe = !pidStr.includes("|");
   const voll = ohnePipe ? vollFuerMonat(m, ctx, mon) : ctx.voll;
@@ -1078,6 +1149,44 @@ function istGesamtOffen(m, p, mon, merk, ctx, ab = null) {
   const dstJahrOk = j >= 2000 && j <= 2999;
   const mo = mon.slice(5, 7);
   const ohneDstMonat = dstJahrOk && mo !== "03" && mo !== "10";
+  const vollImDienst = p.status !== "gesperrt" && p.eintritt !== null && p.eintritt !== ""
+    && (!p.eintritt || p.eintritt <= ersterTag) && (!p.austritt || p.austritt >= letzterTag)
+    && !(Array.isArray(p.unterbrechungen) && p.unterbrechungen.length > 0);
+  const keineWirkung = keineWirkungImMonat(m, ctx, mon, letzterTag);
+  const einhInfo = vollImDienst ? festeEinheitImMonat(p, ersterTag, letzterTag) : { fest: false, id: null };
+  const abwsMon = abwesenheitenImMonat(m, p.id, ersterTag, letzterTag, merk);
+  const schnellPfad = vollImDienst && keineWirkung && !hatServerFolge(p) && einhInfo.fest
+    && !p.springer && p.imSchichtdienst !== false && (!p.schichtdienstAb || p.schichtdienstAb <= ersterTag)
+    && !(p.teilzeit && p.teilzeit.aktiv) && postenKarteFuer(m, merk).size === 0
+    && abwsMon.length === 0 && abwIdx !== null && erfIdx !== null && !voll.sichtIstDaten;
+  if (schnellPfad) {
+    const einhArr = einhInfo.id ? einheitDienstMonat(m, mon, tage, einhInfo.id, merk) : null;
+    let g = 0;
+    for (let i = 0; i < tage.length; i += 1) {
+      const d = tage[i];
+      if (ab && d < ab) continue;
+      const abV = pAbw ? pAbw[i] : undefined;
+      const dienstId = abV !== undefined ? (abV === "-" ? null : abV) : (einhArr ? einhArr[i] : null);
+      if (!dienstId) {
+        const eUn = pErf ? pErf[i] : null;
+        if (eUn && eUn.ungeplant === true) {
+          const xUn = ungeplanterDienst(voll, p, d);
+          if (xUn) g += gewertet(xUn, Number(istStundenFuer(voll, p, d, xUn)));
+        }
+        continue;
+      }
+      const x = ctx.da.get(dienstId);
+      if (!x) continue;
+      const e = pErf ? pErf[i] : null;
+      const daStd = (ohneDstMonat || (dstJahrOk && i < 23)) ? ctx.daDauer.get(x) : dauerAmGemerkt(ctx, d, x);
+      let std;
+      if (!e || !e.bestaetigt) std = daStd;
+      else if (istGleichDa(e, x)) std = Math.max(0, daStd);
+      else std = Number(istStundenFuer(voll, p, d, x));
+      g += gewertet(x, Number(std));
+    }
+    return r2(g);
+  }
   let g = 0, gg = 0;
   for (let i = 0; i < tage.length; i += 1) {
     const d = tage[i];
@@ -1102,12 +1211,12 @@ function istGesamtOffen(m, p, mon, merk, ctx, ab = null) {
       x = ungeplanterDienst(voll, p, d);
     }
     if (!x) continue;
-    if (t.dienstId && !voll.sichtIstDaten && ctx.daDauer.has(x)
-      && (ohneDstMonat || (dstJahrOk && i < 23))) {
+    if (t.dienstId && !voll.sichtIstDaten && ctx.daDauer.has(x)) {
       const e = erfIdx !== null ? (pErf ? pErf[i] : null) : (voll.erfassung ? voll.erfassung[`${p.id}|${d}`] : null);
+      const daStd = (ohneDstMonat || (dstJahrOk && i < 23)) ? ctx.daDauer.get(x) : dauerAmGemerkt(ctx, d, x);
       let std;
-      if (!e || !e.bestaetigt) std = ctx.daDauer.get(x);
-      else if (istGleichDa(e, x)) std = Math.max(0, ctx.daDauer.get(x));
+      if (!e || !e.bestaetigt) std = daStd;
+      else if (istGleichDa(e, x)) std = Math.max(0, daStd);
       else std = Number(istStundenFuer(voll, p, d, x));
       g += gewertet(x, Number(std));
     } else {
