@@ -33,6 +33,7 @@ umask 077
 
 # shellcheck source=SCRIPTDIR/gemeinsam.sh
 . "$(dirname "${BASH_SOURCE[0]}")/gemeinsam.sh"
+unset RESTIC_REPOSITORY_FILE
 
 readonly CODE_RESTIC=4
 readonly PASSWORT_MINDESTLAENGE=32

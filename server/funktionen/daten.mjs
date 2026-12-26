@@ -129,6 +129,7 @@ import { teilwegAuswahl, c2Rueckfall, teilwegTeile, rueckfallZaehlen } from "../
 import { personalnummerKonflikt, personalnummerText, personalnummerFristNeu, personalnummerVerlaufVoll, VERLAUF_VOLL_CODE } from "../lib/personalnummer.mjs";
 import { bestandRuhezeitFehler, RUHEZEIT_UNGUELTIG_CODE, bestandRufmerkerFehler, RUFMERKER_UNGUELTIG_CODE, REGEL_SPERRE_CODE, REGEL_SPERRE_FEHLER, eintragFestFehler, MODUL_WIRKT_NICHT_CODE, MODUL_WIRKT_NICHT_FEHLER } from "../lib/regelwerk.mjs";
 import { raumLoeschen } from "../lib/raumloeschung.mjs";
+import { kiRaumBereinigen } from "../lib/intelligence/gateway/loeschlauf.mjs";
 import { loeschVorschau } from "../lib/loeschvorschau.mjs";
 import { stempelZiel, geplanterDienst, heuteBerlin, uhrzeitBerlin, startZuordenbar, tagePlus,
   offenSeitMinuten, offenerBeginn, langerDienstGrenze, stempelEreignis, ereignisFinden, OFFLINE_PRUEF_MARKIERUNGEN,
@@ -1241,7 +1242,9 @@ async function behandeln(req, context, ctx) {
       const { v, ergebnis } = await unterRaumsperre(raum, async () => {
         const v = await loeschVorschau(store, raum);
         const passt = v.stand === vorschau && v.bestaetigung === bestaetigung;
-        return { v, ergebnis: passt ? await raumLoeschen(store, sitzungen(), raum) : null };
+        return { v, ergebnis: passt ? await raumLoeschen(store, sitzungen(), raum, {
+          kiBereinigen: (r) => kiRaumBereinigen(getStore({ name: "centric-ki-lauf", consistency: "strong" }), r),
+        }) : null };
       }).catch(async (e) => { await protokoll("loeschen", kR, "fehler", `${raum}: abgebrochen`); throw e; });
       if (v.stand !== vorschau)
         return nichtGeloescht("Vorschau veraltet", 409, { code: "vorschau_veraltet",

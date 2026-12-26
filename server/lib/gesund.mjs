@@ -511,7 +511,7 @@ export function alarmGeber({ entprellungMs, wiederholungMs, senden }) {
   };
 
   return {
-    /** @param {{stufe: string, pruefungen: Record<string, {stufe: string}>}} e */
+    /** @param {{stufe: string, pruefungen: Record<string, {stufe: string, ursachen?: string[]}>}} e */
     async beobachten(e, jetzt = Date.now()) {
       const schlecht = e.stufe !== "ok";
       if (schlecht) {
@@ -667,22 +667,68 @@ export function historienTakt({ store, fuehren, senden, eskalationMs }) {
 }
 
 /**
- * Startet die regelmäßige Prüfung mit Alarm (server.mjs). Kanäle: lib/alarm-kanaele.mjs; ohne eingerichteten Kanal
- * bleiben Konsole (Historie) und Logzeile.
+ * Baut den gemeinsamen Alarmkanal-Sender (Webhook/Mail/Push) anhand der aktuellen Umgebung.
+ * @param {{ store?: any, warnen?: boolean }} [o]
  */
-export function ueberwachungStarten() {
+export function alarmSenderErstellen({ store = undefined, warnen = false } = {}) {
   const a = alarmEinstellungen();
   const webhookCheck = a.webhook ? alarmWebhookUrlPruefen(a.webhook) : { ok: false, grund: "URL_LEER" };
   const kanalAn = webhookCheck.ok === true;
-  if (a.webhook && !kanalAn) {
+  if (warnen && a.webhook && !kanalAn) {
     const grund = "grund" in webhookCheck ? webhookCheck.grund : "UNGUELTIG";
     const hinweis = grund === "NUR_HTTPS"
       ? "muss mit https:// beginnen"
       : `ungültiges Ziel (${grund})`;
     console.error(`Alarm: CENTRIC_ALARM_WEBHOOK ${hinweis} — Kanal aus.`);
   }
+  const s = store || getStore({ name: "centric", consistency: "strong" });
+  return {
+    einstellungen: a,
+    kanalAn,
+    senden: kanaeleSender({ store: s, webhook: kanalAn && "url" in webhookCheck ? webhookSender(webhookCheck.url) : null }),
+  };
+}
+
+/**
+ * Beobachter für ausgesetzte `ausfallNachfassen`-Warteaufträge (P0-C / ID 83):
+ * bindet `{ ausgesetzt }` ohne personenbezogene Daten an `alarmGeber`.
+ * @param {{ store?: any, senden?: (n: any) => Promise<void>, wiederholungMs?: number }} [o]
+ */
+export function ausfallAlarmBeobachter({ store = undefined, senden = undefined, wiederholungMs = undefined } = {}) {
+  /** @type {ReturnType<typeof alarmGeber> | null} */
+  let geber = null;
+  return (ergebnis, jetzt = Date.now()) => {
+    const ausgesetzt = Number(ergebnis && ergebnis.ausgesetzt) || 0;
+    if (!geber) {
+      if (ausgesetzt <= 0) return Promise.resolve(null);
+      if (senden) {
+        const wMs = typeof wiederholungMs === "number" ? wiederholungMs : alarmEinstellungen().wiederholungMs;
+        geber = alarmGeber({ entprellungMs: 0, wiederholungMs: wMs, senden });
+      } else {
+        const k = alarmSenderErstellen({ store });
+        geber = alarmGeber({
+          entprellungMs: 0,
+          wiederholungMs: typeof wiederholungMs === "number" ? wiederholungMs : k.einstellungen.wiederholungMs,
+          senden: k.senden,
+        });
+      }
+    }
+    return geber.beobachten(
+      ausgesetzt > 0
+        ? { stufe: "warnung", pruefungen: { ausfallkette: { stufe: "warnung", ursachen: ["ausgesetzt"] } } }
+        : { stufe: "ok", pruefungen: { ausfallkette: { stufe: "ok" } } },
+      jetzt,
+    );
+  };
+}
+
+/**
+ * Startet die regelmäßige Prüfung mit Alarm (server.mjs). Kanäle: lib/alarm-kanaele.mjs; ohne eingerichteten Kanal
+ * bleiben Konsole (Historie) und Logzeile.
+ */
+export function ueberwachungStarten() {
   const store = getStore({ name: "centric", consistency: "strong" });
-  const senden = kanaeleSender({ store, webhook: kanalAn && "url" in webhookCheck ? webhookSender(webhookCheck.url) : null });
+  const { einstellungen: a, kanalAn, senden } = alarmSenderErstellen({ store, warnen: true });
   const geber = alarmGeber({ entprellungMs: a.entprellungMs, wiederholungMs: a.wiederholungMs, senden });
   const historie = historienTakt({ store, fuehren: historieFuehrer({ entprellungMs: a.entprellungMs }), senden, eskalationMs: ESKALATION_MS });
   let laeuft = false;

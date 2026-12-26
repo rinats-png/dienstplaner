@@ -30,6 +30,9 @@ services:
     pull_policy: never
     container_name: centric-dp-web
     restart: unless-stopped
+    # SIGTERM-Drain in server.mjs wartet bis 5 s und beendet nach 8 s hart;
+    # 15 s lassen darüber hinaus Spielraum für geordnetes Schließen und Bindung.
+    stop_grace_period: 15s
     env_file: .env
     environment:
       NODE_ENV: production

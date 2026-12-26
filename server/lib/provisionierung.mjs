@@ -74,7 +74,9 @@ import { neueRaumKennung } from "./raumkennung.mjs";
 import { baueLeerenBetrieb } from "./leerbetrieb.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { bestandSchreiben, bestandLesen, raumBelegt, voruebergehend } from "./bestand.mjs";
+import { getStore } from "./ablage.mjs";
 import { raumLoeschen } from "./raumloeschung.mjs";
+import { kiRaumBereinigen } from "./intelligence/gateway/loeschlauf.mjs";
 import { unterRaumsperre, SELBSTSTARTS_SPERRE } from "./raumsperre.mjs";
 import { TESTTAGE } from "./aufraeumen.mjs";
 import {
@@ -331,11 +333,14 @@ const textVon = (e) => String((e && e.message) || e || "unbekannt").slice(0, 200
  *
  * @returns {Promise<{ok: boolean, grund?: string}>}
  */
-export async function zurueckrollen(store, sitzungen, accountId, raum) {
+export async function zurueckrollen(store, sitzungen, accountId, raum, opt = undefined) {
   let fehler = null;
   try {
+    const kiHaken = opt && typeof opt.kiBereinigen === "function"
+      ? opt.kiBereinigen
+      : (r) => kiRaumBereinigen((opt && opt.kiStore) || getStore({ name: "centric-ki-lauf", consistency: "strong" }), r);
     /* Unter der Sperre des Raums — wie jede Löschung (raumsperre.mjs). */
-    const e = await unterRaumsperre(raum, () => raumLoeschen(store, sitzungen, raum));
+    const e = await unterRaumsperre(raum, () => raumLoeschen(store, sitzungen, raum, { kiBereinigen: kiHaken }));
     if (!e.vollstaendig) {
       fehler = e.fehler.map((f) => `${f.schluessel}: ${f.grund}`).join("; ").slice(0, 300);
     }

@@ -97,8 +97,19 @@ describe("Inert: nirgends verdrahtet", () => {
     const kandidaten = [[path.join(WURZEL, "server.mjs"), "server.mjs"], ...referenzen(path.join(WURZEL, "server/funktionen")), ...referenzen(path.join(WURZEL, "server/lib")),
       ...referenzen(path.join(WURZEL, "werkzeug"))];
     expect(kandidaten.length).toBeGreaterThan(10);
+    const kiLoeschlaufAufrufer = new Set([
+      "daten.mjs",
+      "starten.mjs",
+      "aufraeumen.mjs",
+      "provisionierung.mjs",
+      "staging-aufraeumen.mjs",
+    ]);
     for (const [pfad, name] of kandidaten) {
-      const q = readFileSync(pfad, "utf8");
+      let q = readFileSync(pfad, "utf8");
+      /* Y-OPS / Art.-17: die 5 raumLoeschen-Aufrufer binden ausschließlich kiRaumBereinigen aus loeschlauf.mjs ein (kein Gateway, kein Netz, kein Anbieter). */
+      if (kiLoeschlaufAufrufer.has(name)) {
+        q = q.replace(/intelligence\/gateway\/loeschlauf\.mjs/g, "");
+      }
       expect(q, name).not.toMatch(/intelligence\/gateway|erzeugeGateway|erzeugeLiveAnbieter|erzeugeAttrappe/);
     }
   });

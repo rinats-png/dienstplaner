@@ -23,7 +23,7 @@ readonly CODE_GESPERRT=75
 readonly CODE_KONFIG=78
 
 # Restic soll das Passwort und Repository nur aus der Datei lesen — nichts Geerbtes.
-unset RESTIC_PASSWORD RESTIC_PASSWORD_COMMAND RESTIC_PASSWORD_FILE RESTIC_REPOSITORY
+unset RESTIC_PASSWORD RESTIC_PASSWORD_COMMAND RESTIC_PASSWORD_FILE RESTIC_REPOSITORY RESTIC_REPOSITORY_FILE
 
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 
