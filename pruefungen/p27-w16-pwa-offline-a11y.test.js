@@ -561,7 +561,7 @@ describe("P27-W16 (3): barrierefreiheit.html — Quell- & Template-Invarianten",
     expect(src).toContain('seiten["barrierefreiheit.html"]');
     expect(src).toContain('<html lang="de">');
     expect(src).toContain('<a class="skip" href="#inhalt">Zum Inhalt springen</a>');
-    expect(src).toContain('<main id="inhalt">');
+    expect(src).toContain('<main id="inhalt" tabindex="-1">');
     expect(src).toMatch(/\.skip\{[^}]*top:-200px/);
     expect(src).toMatch(/\.skip:focus\{top:8px\}/);
     expect(src).toContain('("barrierefreiheit.html", "Barrierefreiheit")');
@@ -573,7 +573,7 @@ describe("P27-W16 (3): barrierefreiheit.html — Quell- & Template-Invarianten",
     expect(html).toContain('<header class="kopf">');
     expect(html).toContain('<nav class="nav" id="nav" aria-label="Hauptnavigation">');
     expect(html).toContain('<aside class="hinweis-band" aria-label="Hinweis zur Vorabfassung">');
-    expect(html).toContain('<main id="inhalt">');
+    expect(html).toContain('<main id="inhalt" tabindex="-1">');
     expect(html).toContain('<footer class="fuss">');
 
     // Überschriftenhierarchie: genau ein h1, kein Sprung (z. B. h1 -> h3)
@@ -584,7 +584,7 @@ describe("P27-W16 (3): barrierefreiheit.html — Quell- & Template-Invarianten",
     for (let i = 1; i < ueberschriften.length; i += 1) {
       expect(ueberschriften[i].stufe).toBeLessThanOrEqual(ueberschriften[i - 1].stufe + 1);
     }
-    const mainHtml = html.match(/<main id="inhalt">([\s\S]*?)<\/main>/)?.[1] || "";
+    const mainHtml = html.match(/<main id="inhalt"[^>]*>([\s\S]*?)<\/main>/)?.[1] || "";
     const mainH2Texte = [...mainHtml.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/g)]
       .map((m) => m[1].replace(/<[^>]+>/g, "").trim());
     expect(mainH2Texte).toEqual([

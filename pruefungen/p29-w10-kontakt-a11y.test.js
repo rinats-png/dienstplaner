@@ -563,7 +563,7 @@ describe("P29-W10 Abgleich: rechtliches/datenschutz.md vs. website/build.py § 3
     const build = await readFile(path.join(WURZEL, "website/build.py"), "utf8");
 
     expect(RECHTSTEXT_STAND).toBe(`${RECHTSTEXT_REVISION}-${RECHTSTEXT_PRUEFSUMME}`);
-    expect(RECHTSTEXT_PRUEFSUMME).toBe("6a1160d6");
+    expect(RECHTSTEXT_PRUEFSUMME).toBe("4836b0b9");
 
     // website/build.py § 3 nennt Google Ads (deaktiviert, opt-in) sowie die 4 Browserspeicher-Schlüssel.
     expect(build).toContain('<h2 id="cookies">3. Cookies, lokaler Speicher und optionale Erfolgsmessung</h2>');
