@@ -155,8 +155,6 @@ jobs:
         run: npm run pruefung:accountanmeldung
       - name: Schichtverantwortung
         run: npm run pruefung:schichtverantwortung
-      - name: Betriebsauswahl
-        run: npm run pruefung:betriebsauswahl
       - name: Personalimport, Endpunkt
         run: npm run pruefung:import-endpunkt
       - name: Branchenprofile
@@ -261,6 +259,8 @@ jobs:
         run: npm run pruefung:standorte
       - name: W71 Betreiber-, Abrechnungs- und Perf-Prüfungen
         run: npm run pruefung:w71-gesamt
+      - name: Betriebsauswahl
+        run: npm run pruefung:betriebsauswahl
   vitest-4:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -329,6 +329,8 @@ jobs:
         run: npm run pruefung:w73-w09-backend-perf
       - name: EGM-P1b Cold-Start-Preiscache (starten, zahlungsstatus, einrichtungszugriff)
         run: npm run pruefung:egm-p1b-rest-routes
+      - name: Intelligence Sonstige (übrige intelligence-* + 6 Begleitdateien)
+        run: npm run pruefung:intelligence-sonstige
   vitest-5:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -345,8 +347,6 @@ jobs:
         run: npm run pruefung:mandanten
       - name: Einladungen
         run: npm run pruefung:einladungen
-      - name: Intelligence Sonstige (übrige intelligence-* + 6 Begleitdateien)
-        run: npm run pruefung:intelligence-sonstige
       - name: Zeiterfassung
         run: npm run pruefung:zeiterfassung
       - name: Faktorpflicht je Konto (OPT-4)
@@ -543,6 +543,10 @@ jobs:
         run: npm run pruefung:w63-qa-doks
       - name: Mailversand
         run: npm run pruefung:post
+      - name: Personalimport, Parser
+        run: npm run pruefung:import-parser
+      - name: W6 Funktionale Abnahmenachweise (16 Master-Restlisten-IDs)
+        run: npm run pruefung:fn-abnahme-belege
   vitest-8:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -559,8 +563,6 @@ jobs:
         run: npm run pruefung:staging-o2
       - name: BE-3, Sicherung und Vereinigung der Widerrufbücher
         run: npm run pruefung:be3-widerrufbuch-sicherung
-      - name: Personalimport, Parser
-        run: npm run pruefung:import-parser
       - name: Zwei-Faktor für Betreibercodes
         run: npm run pruefung:betreiber-zweifaktor
       - name: Branchenmodule, Schreibweg geschlossen bei „geplant“ (WP-19 B1)
@@ -609,8 +611,6 @@ jobs:
         run: npm run pruefung:pr809-abschnittsplanung
       - name: W68 QA-Testausgang-Karte
         run: npm run pruefung:w68-qa-testausgang-karte
-      - name: W6 Funktionale Abnahmenachweise (16 Master-Restlisten-IDs)
-        run: npm run pruefung:fn-abnahme-belege
       - name: W17A CR425-Niedrig-Minimalfixes und Doku-Abgleich
         run: npm run pruefung:w17a-cr-niedrig-doku
       - name: W20 Defensive Integrity (NIGHT-E2/D2)
