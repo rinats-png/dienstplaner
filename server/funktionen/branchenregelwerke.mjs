@@ -22,6 +22,7 @@ import {
   pruefePlanMitBranchenregelwerk,
   validiereBranchenregelwerk,
 } from "../lib/branchenregelwerke.mjs";
+import { PEBEM_STANDARD_VERSIONEN, PEBEM_VERSORGUNGSFORMEN } from "../lib/modul-pebem.mjs";
 
 /* ==========================================================================
    HTTP-ENDPUNKT: BRANCHENREGELWERKE (BDSW & AVR Diakonie)
@@ -45,6 +46,16 @@ const RUMPF_MAX = MAX_IMPORT_BYTES + 16 * 1024;
 const LESE_ROLLEN = new Set(["leitung", "planer", "betriebsrat"]);
 const FREMD = (s) => s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const PEBEM_STANDARD = PEBEM_STANDARD_VERSIONEN[0];
+const PEBEM_UEBERSICHT = Object.freeze({
+  rechtsgrundlage: "§ 113c SGB XI (PeBeM)",
+  schreibbar: false,
+  sperrt: false,
+  pruefstatus: PEBEM_STANDARD ? PEBEM_STANDARD.pruefstatus : "vorlaeufig",
+  versorgungsformen: PEBEM_VERSORGUNGSFORMEN,
+  standardVersionen: PEBEM_STANDARD_VERSIONEN,
+  hinweis: "Nur lesende Übersicht: Konkrete § 113c-Anhaltswerte, Fachkraft-Zielanteile und Landesrahmenverträge sind extern zu prüfen; unbestätigte Felder bleiben null bzw. vorläufig.",
+});
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 
@@ -124,6 +135,7 @@ export default async function branchenregelwerke(req) {
         arbzgGrenzen: ARBZG_HARTE_GRENZEN,
         vorlagen: BRANCHENREGELWERK_VORLAGEN,
         regelwerke: liste,
+        pebem: PEBEM_UEBERSICHT,
         darfSchreiben: rolle === "leitung" && darf(rolle, "org.edit") && s.demo !== true,
       }, 200);
     }

@@ -20,13 +20,13 @@
    besetzungsregel, paarregel). alsEinteilungsBefund() übersetzt das Ergebnis
    in die Form von einteilungsBefunde (server/lib/fachpruefung.mjs, WP-22).
 
-   ANDOCKPUNKTE (nach dem Merge von WP-22, nicht in diesem Stand):
-     A1  BEFUND_KATALOG (server/lib/bestaetigungen.mjs) übernimmt
-         BRANCHEN_BEFUNDART — vorher sperrt jeder unbekannte Befund
-         (fail-closed, sperrtBefund).
-     A2  einteilungsBefunde hängt die Befunde aktiver Module an.
-     A3  Der Regelbaukasten wird serverfähig (wie regelwerk.mjs in WP-22),
-         damit der Server dieselben Regelarten rechnet.
+   ANDOCKPUNKTE (alle drei in diesem Stand umgesetzt):
+     A1  Umgesetzt: BEFUND_KATALOG (server/lib/bestaetigungen.mjs) übernimmt
+         BRANCHEN_BEFUNDART (...BRANCHEN_BEFUNDART).
+     A2  Umgesetzt: einteilungsBefunde (server/lib/fachpruefung.mjs) hängt die
+         Befunde aktiver Module über branchenBefunde (server/lib/branchenbefunde.mjs) an.
+     A3  Umgesetzt: Der Regelbaukasten liegt serverfähig in
+         server/lib/regelbaukasten.mjs (erweitert: regelbaukasten-erweitert.mjs).
    ========================================================================== */
 /* Gegenseitiger Import mit der Registry: beide lesen einander nur in
    Funktionen, nie beim Laden. */

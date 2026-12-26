@@ -20,7 +20,9 @@
    - Kein Test-Adapter und keine Test-Attrappe werden hier importiert oder verdrahtet.
    - Kein Dateisystem-Schreiben vor DSFA/E-26: Quarantäne bleibt im Prozessspeicher.
    ========================================================================== */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
+import net from "node:net";
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
@@ -45,6 +47,11 @@ import {
   verarbeiteAltplanDokumentLokal,
   LOKAL_DATEITYPEN,
   PRUEFART_LOKAL_STRUKTUR,
+  SIDECAR_KONFIG_ENV,
+  SIDECAR_CODES,
+  SIDECAR_RUECKFALL_HINWEIS,
+  leseSidecarKonfig,
+  erzeugeSidecarAdapterHook,
   erkenneTabellenStruktur,
   zuordnenDienstplanEntwurf,
   pruefeAltplanPlausibilitaet,
@@ -138,6 +145,265 @@ const standardAudit = async (ereignis) => {
 
 const standardStore = () => getStore({ name: "centric", consistency: "strong" });
 
+const SIDECAR_SONDE_FRIST_MS = 500;
+const SIDECAR_PING_MAX_BYTES = 64;
+const ERLAUBTE_SIDECAR_CODES = new Set(Object.values(SIDECAR_CODES));
+
+const sidecarCodeSauber = (code) =>
+  (typeof code === "string" && ERLAUBTE_SIDECAR_CODES.has(code) ? code : null);
+
+function revalidiereSidecarKonfig(konfig) {
+  if (!konfig || typeof konfig !== "object" || Array.isArray(konfig)) {
+    return leseSidecarKonfig({});
+  }
+  const env = {};
+  if (konfig.clamavHost !== null && konfig.clamavHost !== undefined && String(konfig.clamavHost).trim()) {
+    env[SIDECAR_KONFIG_ENV.clamavHost] = String(konfig.clamavHost);
+  }
+  if (konfig.clamavPort !== null && konfig.clamavPort !== undefined && String(konfig.clamavPort).trim()) {
+    env[SIDECAR_KONFIG_ENV.clamavPort] = String(konfig.clamavPort);
+  }
+  if (konfig.ocrUrl !== null && konfig.ocrUrl !== undefined && String(konfig.ocrUrl).trim()) {
+    env[SIDECAR_KONFIG_ENV.ocrUrl] = String(konfig.ocrUrl);
+  }
+  return leseSidecarKonfig(env);
+}
+
+/** Nur lesender TCP-PING gegen den intern validierten ClamAV-Sidecar (kurze Frist, keine Rohdaten). */
+function tcpClamavPing({ host, port, fristMs }) {
+  return new Promise((resolve) => {
+    let abgeschlossen = false;
+    const teile = [];
+    let summe = 0;
+    let socket = null;
+    const timer = setTimeout(() => beende(false, SIDECAR_CODES.FRIST), fristMs);
+    if (typeof timer.unref === "function") timer.unref();
+
+    const beende = (erreichbar, code) => {
+      if (abgeschlossen) return;
+      abgeschlossen = true;
+      clearTimeout(timer);
+      if (socket) socket.destroy();
+      resolve(Object.freeze({ erreichbar, code }));
+    };
+
+    try {
+      socket = net.createConnection({ host, port });
+    } catch {
+      beende(false, SIDECAR_CODES.NICHT_ERREICHBAR);
+      return;
+    }
+    socket.setTimeout(fristMs);
+    socket.on("timeout", () => beende(false, SIDECAR_CODES.FRIST));
+    socket.on("error", () => beende(false, SIDECAR_CODES.NICHT_ERREICHBAR));
+    socket.on("close", () => beende(false, SIDECAR_CODES.NICHT_ERREICHBAR));
+    socket.on("connect", () => {
+      if (abgeschlossen) return;
+      try { socket.write("zPING\0"); } catch { beende(false, SIDECAR_CODES.NICHT_ERREICHBAR); }
+    });
+    socket.on("data", (chunk) => {
+      if (abgeschlossen) return;
+      summe += chunk.length;
+      if (summe > SIDECAR_PING_MAX_BYTES) {
+        beende(false, SIDECAR_CODES.FEHLER);
+        return;
+      }
+      teile.push(chunk);
+      const roh = Buffer.concat(teile).toString("utf8");
+      if (roh.includes("\0") || roh.includes("\n")) {
+        const sauber = roh.replace(/\0/g, "").trim();
+        beende(/^PONG$/i.test(sauber), /^PONG$/i.test(sauber) ? null : SIDECAR_CODES.FEHLER);
+      }
+    });
+    socket.on("end", () => {
+      const sauber = Buffer.concat(teile).toString("utf8").replace(/\0/g, "").trim();
+      beende(/^PONG$/i.test(sauber), /^PONG$/i.test(sauber) ? null : SIDECAR_CODES.NICHT_ERREICHBAR);
+    });
+  });
+}
+
+/** Nur lesender TCP-Erreichbarkeitstest gegen die intern validierte OCR-Sidecar-Adresse. */
+function tcpErreichbarProbe({ host, port, fristMs }) {
+  return new Promise((resolve) => {
+    let abgeschlossen = false;
+    let socket = null;
+    const timer = setTimeout(() => beende(false, SIDECAR_CODES.FRIST), fristMs);
+    if (typeof timer.unref === "function") timer.unref();
+
+    const beende = (erreichbar, code) => {
+      if (abgeschlossen) return;
+      abgeschlossen = true;
+      clearTimeout(timer);
+      if (socket) socket.destroy();
+      resolve(Object.freeze({ erreichbar, code }));
+    };
+
+    try {
+      socket = net.createConnection({ host, port });
+    } catch {
+      beende(false, SIDECAR_CODES.NICHT_ERREICHBAR);
+      return;
+    }
+    socket.setTimeout(fristMs);
+    socket.on("timeout", () => beende(false, SIDECAR_CODES.FRIST));
+    socket.on("error", () => beende(false, SIDECAR_CODES.NICHT_ERREICHBAR));
+    socket.on("close", () => beende(false, SIDECAR_CODES.NICHT_ERREICHBAR));
+    socket.on("connect", () => beende(true, null));
+  });
+}
+
+/**
+ * Erzeugt eine rein lesende Standard-Statussonde für die konfigurierten Sidecars.
+ * Liefert ausschließlich Booleans, feste Codes (`SIDECAR_CODES`) und den festen
+ * Rückfallhinweis — keine Host-Pfade, keine Binärversionen, keine Secrets.
+ */
+function erzeugeSidecarStatusProbe(konfig, fristMs = SIDECAR_SONDE_FRIST_MS) {
+  const k = konfig || leseSidecarKonfig({});
+  return async function sidecarStatusSonde() {
+    const clamTask = k.clamavKonfiguriert
+      ? tcpClamavPing({ host: k.clamavHost, port: k.clamavPort, fristMs })
+      : Promise.resolve(Object.freeze({
+        erreichbar: false,
+        code: k.clamavFehler ? SIDECAR_CODES.UNGUELTIGES_ZIEL : SIDECAR_CODES.NICHT_KONFIGURIERT,
+      }));
+    let ocrZiel = null;
+    if (k.ocrKonfiguriert && k.ocrUrl) {
+      try {
+        const parsed = new URL(k.ocrUrl);
+        ocrZiel = { host: parsed.hostname, port: parsed.port ? Number(parsed.port) : 80 };
+      } catch {
+        ocrZiel = null;
+      }
+    }
+    const ocrTask = ocrZiel
+      ? tcpErreichbarProbe({ host: ocrZiel.host, port: ocrZiel.port, fristMs })
+      : Promise.resolve(Object.freeze({
+        erreichbar: false,
+        code: k.ocrKonfiguriert ? SIDECAR_CODES.UNGUELTIGES_ZIEL
+          : (k.ocrFehler ? SIDECAR_CODES.UNGUELTIGES_ZIEL : SIDECAR_CODES.NICHT_KONFIGURIERT),
+      }));
+    const [clam, ocr] = await Promise.all([clamTask, ocrTask]);
+    const fehlend = [...new Set([clam.code, ocr.code].filter(Boolean))];
+    return Object.freeze({
+      uploadBereit: clam.erreichbar,
+      auswertungBereit: clam.erreichbar && ocr.erreichbar,
+      fehlend: Object.freeze(fehlend),
+      meldungen: Object.freeze(fehlend.length > 0 ? [SIDECAR_RUECKFALL_HINWEIS] : []),
+      clamavErreichbar: clam.erreichbar,
+      ocrErreichbar: ocr.erreichbar,
+      clamavCode: clam.code,
+      ocrCode: ocr.code,
+    });
+  };
+}
+
+function sidecarStatusSicherLesen(sidecarAdapter) {
+  if (!sidecarAdapter || typeof sidecarAdapter.pruefeStatus !== "function") return null;
+  try {
+    const st = sidecarAdapter.pruefeStatus();
+    return st && typeof st === "object" && !Array.isArray(st) ? st : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Passt `sidecarAdapter.pruefeDokument()` strikt an den `scan.mjs`-Vertrag an. */
+function erzeugeSidecarScannerAdapter(sidecarAdapter, scanKontext) {
+  const statusLesen = () => sidecarStatusSicherLesen(sidecarAdapter) || Object.freeze({
+    zustand: "bereit",
+    pruefart: PRUEFART_LOKAL_STRUKTUR,
+    clamavAktiv: false,
+    hinweis: SIDECAR_RUECKFALL_HINWEIS,
+  });
+
+  async function pruefe(bytes, opts = {}) {
+    if (!(bytes instanceof Uint8Array) || bytes.length < 1) {
+      throw new Error("SCAN_EINGABE_UNGUELTIG");
+    }
+    const kontext = scanKontext.getStore();
+    const mime = kontext && typeof kontext.mime === "string" ? kontext.mime : "";
+    if (!mime) throw new Error("SCAN_EINGABE_UNGUELTIG");
+    const sollHash = createHash("sha256").update(bytes).digest("hex");
+    let res;
+    try {
+      res = await sidecarAdapter.pruefeDokument({
+        mime,
+        bytes,
+        signal: opts && typeof opts === "object" ? opts.signal : undefined,
+      });
+    } catch {
+      if (kontext) kontext.ergebnis = null;
+      throw new Error("SCAN_FEHLER");
+    }
+    if (!res || typeof res !== "object" || (res.urteil !== "sauber" && res.urteil !== "befall")) {
+      if (kontext) kontext.ergebnis = null;
+      throw new Error("SCAN_FEHLER");
+    }
+    if (typeof res.sha256 !== "string" || res.sha256 !== sollHash) {
+      if (kontext) kontext.ergebnis = null;
+      throw new Error("SCAN_HASH_ABWEICHUNG");
+    }
+    if (kontext) kontext.ergebnis = res;
+    const pruefart = typeof res.pruefart === "string" ? res.pruefart : PRUEFART_LOKAL_STRUKTUR;
+    const clamavAktiv = res.clamavAktiv === true;
+    const befundCodes = Array.isArray(res.befundCodes)
+      ? res.befundCodes.filter((c) => typeof c === "string")
+      : undefined;
+    /* scan.mjs erlaubt nur `<name>Aktiv: false`; `clamavAktiv: true` bleibt in kontext.ergebnis. */
+    return Object.freeze({
+      urteil: res.urteil,
+      sha256: sollHash,
+      pruefart,
+      ...(befundCodes ? { befundCodes: Object.freeze(befundCodes) } : {}),
+      ...(clamavAktiv ? {} : { clamavAktiv: false }),
+    });
+  }
+
+  return Object.freeze({
+    art: "malwareScanner",
+    name: "sidecar-hook",
+    pruefart: PRUEFART_LOKAL_STRUKTUR,
+    clamavAktiv: false,
+    zustand: "bereit",
+    verbunden: true,
+    grund: null,
+    pruefe,
+    status: statusLesen,
+    pruefeStatus: statusLesen,
+  });
+}
+
+function sidecarMetadatenAusErgebnis(erg) {
+  if (!erg || typeof erg !== "object") {
+    return Object.freeze({
+      pruefart: PRUEFART_LOKAL_STRUKTUR,
+      clamavAktiv: false,
+      sidecarVerwendet: false,
+      sidecarRueckfall: true,
+      sidecarCode: SIDECAR_CODES.FEHLER,
+      sidecarHinweis: SIDECAR_RUECKFALL_HINWEIS,
+    });
+  }
+  const clamavAktiv = erg.clamavAktiv === true;
+  const sidecarVerwendet = erg.sidecarVerwendet === true;
+  const sidecarRueckfall = erg.rueckfall !== false;
+  const pruefart = erg.pruefart === "clamav_sidecar" && clamavAktiv
+    ? "clamav_sidecar"
+    : PRUEFART_LOKAL_STRUKTUR;
+  const sidecarCode = sidecarCodeSauber(erg.sidecarCode);
+  const sidecarHinweis = sidecarRueckfall || typeof erg.hinweis === "string"
+    ? (erg.hinweis === SIDECAR_RUECKFALL_HINWEIS || sidecarRueckfall ? SIDECAR_RUECKFALL_HINWEIS : null)
+    : null;
+  return Object.freeze({
+    pruefart,
+    clamavAktiv,
+    sidecarVerwendet,
+    sidecarRueckfall,
+    sidecarCode,
+    sidecarHinweis,
+  });
+}
+
 /**
  * Erzeugt den HTTP-Handler für `/api/altplan-upload*`.
  * Produktion nutzt ausschließlich die fail-closed Vorgaben (Schalter AUS, Scanner `nicht_verbunden`,
@@ -165,10 +431,46 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     dsfaFreigabe: false,
     netzwerkIsoliert: false,
   });
-  const werkzeugProbe = typeof o.werkzeugProbe === "function" ? o.werkzeugProbe : null;
   const speicher = o.speicher || erzeugeSpeicherAttrappe();
   const auditFn = typeof o.audit === "function" ? o.audit : standardAudit;
   const grenzen = o.grenzen ? { ...UPLOAD_GRENZEN, ...o.grenzen } : UPLOAD_GRENZEN;
+  const lokalerPruefer = (nutztUmgebungsLokalModus || explizitLokalModus)
+    ? erzeugeLokalenMalwarePruefer({ bytesMax: grenzen.bytesMax, seitenMax: grenzen.seitenMax })
+    : null;
+  const hatInjiziertenSidecar = Boolean(
+    o.sidecarAdapter && typeof o.sidecarAdapter === "object" && typeof o.sidecarAdapter.pruefeDokument === "function",
+  );
+  const sidecarAdapter = hatInjiziertenSidecar
+    ? o.sidecarAdapter
+    : erzeugeSidecarAdapterHook({
+      env: process.env,
+      rueckfallPruefer: lokalerPruefer || undefined,
+    });
+  const sidecarKonfigFuerProbe = hatInjiziertenSidecar
+    ? (sidecarAdapter.konfig ? revalidiereSidecarKonfig(sidecarAdapter.konfig) : null)
+    : leseSidecarKonfig(process.env);
+  const standardWerkzeugProbe = sidecarKonfigFuerProbe
+    ? erzeugeSidecarStatusProbe(sidecarKonfigFuerProbe)
+    : async () => {
+      const st = sidecarStatusSicherLesen(sidecarAdapter);
+      const clamCode = st && st.clamavFehler ? SIDECAR_CODES.UNGUELTIGES_ZIEL : SIDECAR_CODES.NICHT_KONFIGURIERT;
+      const ocrCode = st && st.ocrFehler ? SIDECAR_CODES.UNGUELTIGES_ZIEL : SIDECAR_CODES.NICHT_KONFIGURIERT;
+      const fehlend = [...new Set([clamCode, ocrCode])];
+      return Object.freeze({
+        uploadBereit: false,
+        auswertungBereit: false,
+        fehlend: Object.freeze(fehlend),
+        meldungen: Object.freeze([SIDECAR_RUECKFALL_HINWEIS]),
+        clamavErreichbar: false,
+        ocrErreichbar: false,
+        clamavCode: clamCode,
+        ocrCode,
+      });
+    };
+  const werkzeugProbe = o.werkzeugProbe === null
+    ? null
+    : (typeof o.werkzeugProbe === "function" ? o.werkzeugProbe : standardWerkzeugProbe);
+  const scanKontext = new AsyncLocalStorage();
 
   const dienst = erzeugeUploadDienst({
     schalter: schalterFn,
@@ -182,14 +484,11 @@ export function erzeugeAltplanUploadHandler(o = {}) {
     grenzen,
   });
 
-  const lokalerPruefer = (nutztUmgebungsLokalModus || explizitLokalModus)
-    ? erzeugeLokalenMalwarePruefer({ bytesMax: grenzen.bytesMax, seitenMax: grenzen.seitenMax })
-    : null;
   const dienstLokal = lokalerPruefer
     ? erzeugeUploadDienst({
       schalter: schalterFn,
       speicher,
-      scanner: lokalerPruefer,
+      scanner: erzeugeSidecarScannerAdapter(sidecarAdapter, scanKontext),
       schwaerzer: o.schwaerzer || null,
       erlaubeLokalTabellen: true,
       tabellenPruefer: pruefeLokaleTabelle,
@@ -293,10 +592,12 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           ? aktiviert
           : (aktiviert && lokalSt.bereit === true);
         let lokaleWerkzeuge = null;
+        let rohProbe = null;
         if (werkzeugProbe) {
           try {
             const w = await werkzeugProbe();
             if (w && typeof w === "object") {
+              rohProbe = w;
               lokaleWerkzeuge = {
                 uploadBereit: w.uploadBereit === true,
                 auswertungBereit: w.auswertungBereit === true,
@@ -308,6 +609,34 @@ export function erzeugeAltplanUploadHandler(o = {}) {
             lokaleWerkzeuge = { uploadBereit: false, auswertungBereit: false, fehlend: ["SONDE_FEHLER"], meldungen: [] };
           }
         }
+        const sidecarSt = sidecarStatusSicherLesen(sidecarAdapter);
+        const sidecarKonfiguriert = Boolean(sidecarSt && sidecarSt.konfiguriert === true);
+        const clamavKonfiguriert = Boolean(sidecarSt && sidecarSt.clamavKonfiguriert === true);
+        const ocrKonfiguriert = Boolean(sidecarSt && sidecarSt.ocrKonfiguriert === true);
+        const clamavFehler = Boolean(sidecarSt && sidecarSt.clamavFehler === true);
+        const ocrFehler = Boolean(sidecarSt && sidecarSt.ocrFehler === true);
+        const clamavErreichbar = Boolean(rohProbe && rohProbe.clamavErreichbar === true);
+        const ocrErreichbar = Boolean(rohProbe && rohProbe.ocrErreichbar === true);
+        const clamavCode = rohProbe && Object.hasOwn(rohProbe, "clamavCode")
+          ? sidecarCodeSauber(rohProbe.clamavCode)
+          : (clamavFehler ? SIDECAR_CODES.UNGUELTIGES_ZIEL : (clamavKonfiguriert ? null : SIDECAR_CODES.NICHT_KONFIGURIERT));
+        const ocrCode = rohProbe && Object.hasOwn(rohProbe, "ocrCode")
+          ? sidecarCodeSauber(rohProbe.ocrCode)
+          : (ocrFehler ? SIDECAR_CODES.UNGUELTIGES_ZIEL : (ocrKonfiguriert ? null : SIDECAR_CODES.NICHT_KONFIGURIERT));
+        const sidecar = {
+          konfiguriert: sidecarKonfiguriert,
+          clamavKonfiguriert,
+          ocrKonfiguriert,
+          clamavFehler,
+          ocrFehler,
+          rueckfallPruefart: PRUEFART_LOKAL_STRUKTUR,
+          clamavAktiv: false,
+          clamavErreichbar,
+          ocrErreichbar,
+          clamavCode,
+          ocrCode,
+          hinweis: (sidecarKonfiguriert && clamavErreichbar && ocrErreichbar) ? null : SIDECAR_RUECKFALL_HINWEIS,
+        };
         const offeneTore = [];
         if (!dienstSt.schalterAn) offeneTore.push("schalter_aus");
         if (notschalterAktiv) offeneTore.push("ki_notschalter");
@@ -355,6 +684,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           ocrGates: ocrSt.gates,
           lokaleVerarbeitung: lokaleVerarbeitungInfo,
           lokaleWerkzeuge,
+          sidecar,
           offeneTore,
         });
       }
@@ -388,19 +718,22 @@ export function erzeugeAltplanUploadHandler(o = {}) {
         const bytes = Buffer.from(ab);
         const eintrag = await aktiverDienst.hochladen(sitzungKern, { mime, bytes });
         if (lokalModus) {
-          const geprueft = await aktiverDienst.pruefen(sitzungKern, eintrag.id);
+          const kontext = { mime, ergebnis: null };
+          const geprueft = await scanKontext.run(kontext, () => aktiverDienst.pruefen(sitzungKern, eintrag.id));
+          const sidecarMeta = sidecarMetadatenAusErgebnis(kontext.ergebnis);
           if (geprueft.zustand !== "geprueft") {
             const befall = geprueft.grund === "scan_befall";
             return antwort({
               fehler: befall
-                ? "Datei wurde durch die lokale Strukturprüfung abgewiesen."
+                ? (sidecarMeta.clamavAktiv
+                  ? "Datei wurde durch die Sicherheitsprüfung abgewiesen."
+                  : "Datei wurde durch die lokale Strukturprüfung abgewiesen.")
                 : "Lokale Sicherheitsprüfung nicht abgeschlossen.",
               code: befall ? "UPLOAD_AKTIV" : "UPLOAD_INTERN",
               id: geprueft.id,
               zustand: geprueft.zustand,
               grund: geprueft.grund,
-              pruefart: PRUEFART_LOKAL_STRUKTUR,
-              clamavAktiv: false,
+              ...sidecarMeta,
             }, befall ? 422 : 503);
           }
           const monatHeader = (req.headers.get("x-altplan-monat") || "").trim();
@@ -409,8 +742,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           return antwort({
             ...geprueft,
             scanStatus: "geprueft",
-            pruefart: PRUEFART_LOKAL_STRUKTUR,
-            clamavAktiv: false,
+            ...sidecarMeta,
             verarbeitungsweg: "lokal_0eur",
             keineExterneUebertragung: true,
             monatsbudget: 0,

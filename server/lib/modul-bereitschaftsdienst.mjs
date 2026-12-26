@@ -9,9 +9,11 @@
            Faktor verkürzt.
      R4 a  Rufbereitschaft ist eine eigene Stufenart: Arbeitszeit zählt nur die
            tatsächliche Inanspruchnahme; die Vergütung folgt dem Faktor.
-     Offen: Opt-out (R3), Ruhezeitbehandlung (R4), Konto (WP-22) — siehe
-           docs/acc45/wp19-offene-fragen-agent.md. Dieses Modul rechnet kein
-           Konto und keine Ruhezeit.
+     Umgesetzt (fachliche/rechtliche Aktivierung je Betrieb mit Grundlage):
+           Opt-out nach § 7 Abs. 2a/7 ArbZG (R3: pruefeBereitschaftOptOut,
+           optOutWirksamAm), Ruhezeit nach Inanspruchnahme (R4:
+           bereitschaftRuheBefunde) und Konto-Wirkung (WP-22:
+           bereitschaftKontoTage, Vorgabe kontoModus „aus“).
 
    Betriebsfelder: `bereitschaftStufen` (Sachfeld: Liste mit id) und
    `bereitschaft` (Personenfeld: Form „personId|Tag“, Wert: der Dienst mit

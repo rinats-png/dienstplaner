@@ -274,4 +274,54 @@ describe("P28-C05 BE-02 Preisversion 2026-12-24", () => {
     expect(res.snapshot.creditZusatzpaket).toMatchObject({ id: "zusatz_500", preis: 15, credits: 500 });
     expect(JSON.stringify(res.snapshot)).not.toMatch(/apiBudget|apiBudgetErhoehung/i);
   });
+
+  it("nutzt AKTUELLE_PREISVERSION (BE-02) als Fallback in oeffentlichenSnapshotErstellen und snapshotProjizieren ohne apiBudget-Fehler", async () => {
+    const snapUndef = oeffentlichenSnapshotErstellen(undefined);
+    expect(snapUndef.version).toBe(PREISVERSION_BE02);
+    expect(snapUndef.gueltigAb).toBe(PREISVERSION_BE02);
+    expect(snapUndef.buchungAktiv).toBe(false);
+    expect(snapUndef.intelligence.map((t) => [t.id, t.preis, t.credits])).toEqual([
+      ["intelligence", 19, 1000],
+      ["plus", 39, 2500],
+      ["max", 89, 5000],
+    ]);
+    expect(JSON.stringify(snapUndef)).not.toMatch(/apiBudget|apiBudgetErhoehung/i);
+
+    const snapNull = oeffentlichenSnapshotErstellen(null);
+    expect(snapNull.version).toBe(PREISVERSION_BE02);
+    expect(snapNull.gueltigAb).toBe(PREISVERSION_BE02);
+
+    const snapOhneMeta = oeffentlichenSnapshotErstellen({
+      tarife: preisversion(PREISVERSION_BE02).tarife,
+      pakete: {},
+    });
+    expect(snapOhneMeta.version).toBe(PREISVERSION_BE02);
+    expect(snapOhneMeta.gueltigAb).toBe(PREISVERSION_BE02);
+    expect(snapOhneMeta.buchungAktiv).toBe(false);
+
+    // snapshotProjizieren (über oeffentlichenSnapshotLesen) ohne version/id/gueltigAb -> BE-02
+    const { version: _v, id: _id, gueltigAb: _g, ...snapOhneId } = snapUndef;
+    const store = {
+      async get(key) {
+        return key === "preisverwaltung:snapshot:public" ? snapOhneId : null;
+      },
+    };
+    const projRes = await oeffentlichenSnapshotLesen(store);
+    expect(projRes.ok).toBe(true);
+    expect(projRes.quelle).toBe("public");
+    expect(projRes.snapshot.version).toBe(PREISVERSION_BE02);
+    expect(projRes.snapshot.gueltigAb).toBe(PREISVERSION_BE02);
+    expect(projRes.snapshot.buchungAktiv).toBe(false);
+    expect(projRes.snapshot.intelligence.map((t) => [t.id, t.preis, t.credits])).toEqual([
+      ["intelligence", 19, 1000],
+      ["plus", 39, 2500],
+      ["max", 89, 5000],
+    ]);
+    expect(JSON.stringify(projRes.snapshot)).not.toMatch(/apiBudget|apiBudgetErhoehung/i);
+
+    // Historische Version 2026-12-21 bleibt im Snapshot unverändert
+    const snap2027 = oeffentlichenSnapshotErstellen(preisversion(PREISVERSION_2027));
+    expect(snap2027.version).toBe(PREISVERSION_2027);
+    expect(snap2027.gueltigAb).toBe(PREISVERSION_2027);
+  });
 });

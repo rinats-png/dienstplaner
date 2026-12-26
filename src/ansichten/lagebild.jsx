@@ -93,6 +93,17 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
   const istDemo = sitz?.demo === true || zugangsdaten()?.demo === true;
   const darfAltplanUpload = !istDemo && !!sitz?.person && ["leitung", "planer"].includes(sitz.person.rolle);
   const [altplanUploadStatus, setAltplanUploadStatus] = useState(null);
+  const [altplanVorschauBestaetigt, setAltplanVorschauBestaetigt] = useState(null);
+  const bestaetigeAltplanVorschau = (payload) => {
+    if (!payload || payload.bestaetigt !== true || typeof payload.id !== "string" || !payload.id.trim()) return;
+    const hash = typeof payload.vorschauHash === "string" && /^[0-9a-f]{64}$/.test(payload.vorschauHash)
+      ? payload.vorschauHash
+      : null;
+    setAltplanVorschauBestaetigt({ id: payload.id.trim(), vorschauHash: hash });
+  };
+  const verwerfeAltplanVorschau = (id) => {
+    setAltplanVorschauBestaetigt((alt) => (alt && alt.id === id ? null : alt));
+  };
   useEffect(() => {
     if (!darfAltplanUpload) return undefined;
     let aktiv = true;
@@ -100,9 +111,9 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
       .then((d) => {
         if (!aktiv) return;
         if (d && typeof d === "object" && (d.lokalBereit === true || d.bereit === true)) setAltplanUploadStatus(d);
-        else setAltplanUploadStatus(null);
+        else { setAltplanUploadStatus(null); setAltplanVorschauBestaetigt(null); }
       })
-      .catch(() => { if (aktiv) setAltplanUploadStatus(null); });
+      .catch(() => { if (aktiv) { setAltplanUploadStatus(null); setAltplanVorschauBestaetigt(null); } });
     return () => { aktiv = false; };
   }, [darfAltplanUpload]);
 
@@ -139,9 +150,20 @@ export function Lagebild({ sitz, oeffneTag, akt, istTablet = false }) {
       <KrankmeldungenOffen sitz={sitz} akt={akt} oeffneTag={oeffneTag} />
       <LeitstandHinweise sitz={sitz} />
       <AltplanVorschau sitz={sitz} />
-      {darfAltplanUpload && altplanUploadStatus && (
-        <AltplanUploadPanel initialStatus={altplanUploadStatus} monat={d0.slice(0, 7)} />
-      )}
+      {darfAltplanUpload && altplanUploadStatus && (<>
+        <AltplanUploadPanel initialStatus={altplanUploadStatus} monat={d0.slice(0, 7)}
+          onZuordnungBestaetigen={bestaetigeAltplanVorschau}
+          onVerworfen={verwerfeAltplanVorschau} />
+        {altplanVorschauBestaetigt && (
+          <div role="status" aria-live="polite" style={{ marginTop: 8, fontSize: 13, color: C.dim }}>
+            Vorschau ausdrücklich bestätigt (nur Vorschau, kein Produktivplan geändert)
+            {altplanVorschauBestaetigt.vorschauHash
+              ? ` · Prüfsumme ${altplanVorschauBestaetigt.vorschauHash.slice(0, 12)}`
+              : ""}
+            .
+          </div>
+        )}
+      </>)}
       <StartBereich auswahl={auswahl} wert={bereich} setWert={setBereich} />
       {bereich && <BereichsVerlauf m={m} einheit={bereich} d0={d0} />}
 
