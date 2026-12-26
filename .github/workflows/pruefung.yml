@@ -653,6 +653,8 @@ jobs:
         run: npm run pruefung:p40-gesamt
       - name: P41 WP-48.9 Stream-/JSON-Bytes- & Integer-Index-IstEinfrieren-Parität
         run: npm run pruefung:p41-gesamt
+      - name: Surge B1 Regressionen (W01/W02/W03/W10/W12/W13/W14/W25/W26)
+        run: npm run pruefung:surge-b1
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail
