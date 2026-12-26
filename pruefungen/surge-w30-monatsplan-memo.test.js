@@ -257,7 +257,8 @@ const baumText = (n) => (
 
 function median(werte) {
   const s = [...werte].sort((a, b) => a - b);
-  return s[Math.floor(s.length / 2)];
+  const mitte = Math.floor(s.length / 2);
+  return s.length % 2 === 1 ? s[mitte] : (s[mitte - 1] + s[mitte]) / 2;
 }
 
 describe("Surge W30: 400-MA Monatsplan-Personenzeilen (Fensterung & React.memo)", () => {
@@ -460,35 +461,48 @@ describe("Surge W30: 400-MA Monatsplan-Personenzeilen (Fensterung & React.memo)"
     const e = m.einheiten[0];
     const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
 
-    // Warmup
-    renderToStaticMarkup(h("table", null, h("tbody", null, h(MP.Personenzeilen, {
-      m, e, personen: m.personen, tage: TAGE_31, map, d0: D0, oeffneTag: noop, ym: YM, stunden: true,
-    }))));
-    renderToStaticMarkup(h("table", null, h("tbody", null, h(MP.Personenzeilen, {
-      m, e, personen: m.personen, tage: TAGE_31, map, d0: D0, oeffneTag: noop, ym: YM, stunden: true, druck: true,
-    }))));
-
-    const zeitenGefenstert = [];
-    const zeitenVoll = [];
-    for (let i = 0; i < 5; i += 1) {
+    const messeRender = (druck) => {
       const t0 = performance.now();
-      renderToStaticMarkup(h("table", null, h("tbody", null, h(MP.Personenzeilen, {
+      const html = renderToStaticMarkup(h("table", null, h("tbody", null, h(MP.Personenzeilen, {
         m, e, personen: m.personen, tage: TAGE_31, map, d0: D0, oeffneTag: noop, ym: YM, stunden: true,
+        ...(druck ? { druck: true } : {}),
       }))));
-      zeitenGefenstert.push(performance.now() - t0);
+      const ms = performance.now() - t0;
+      return { ms, laenge: html.length };
+    };
 
-      const t1 = performance.now();
-      renderToStaticMarkup(h("table", null, h("tbody", null, h(MP.Personenzeilen, {
-        m, e, personen: m.personen, tage: TAGE_31, map, d0: D0, oeffneTag: noop, ym: YM, stunden: true, druck: true,
-      }))));
-      zeitenVoll.push(performance.now() - t1);
+    // Warmup: 2 gegenläufige Paare (AB / BA), damit V8-JIT & Inline-Caches für beide Pfade stabil sind
+    for (let w = 0; w < 2; w += 1) {
+      if (w % 2 === 0) {
+        messeRender(false);
+        messeRender(true);
+      } else {
+        messeRender(true);
+        messeRender(false);
+      }
     }
 
-    const medGefenstert = median(zeitenGefenstert);
-    const medVoll = median(zeitenVoll);
-    // 60 statt 400 Zeilen (= 15 % der DOM-Zellen) muss mindestens 2,5× schneller sein als der 400-MA-Vollrender
-    expect(medGefenstert * 2.5).toBeLessThan(medVoll);
-  }, 15000);
+    // 7 alternierend gepaarte Läufe (AB / BA): neutralisiert GC-Übertrag und CPU-Frequenzdrift
+    const paarFaktoren = [];
+    for (let i = 0; i < 7; i += 1) {
+      let gef;
+      let voll;
+      if (i % 2 === 0) {
+        gef = messeRender(false);
+        voll = messeRender(true);
+      } else {
+        voll = messeRender(true);
+        gef = messeRender(false);
+      }
+      expect(gef.laenge).toBeGreaterThan(0);
+      expect(voll.laenge).toBeGreaterThan(gef.laenge);
+      paarFaktoren.push(voll.ms / Math.max(gef.ms, 1e-6));
+    }
+
+    const medFaktor = median(paarFaktoren);
+    // 60 statt 400 Zeilen (= 15 % der DOM-Zellen) muss im gepaarten Median weiterhin mindestens 2,5× schneller sein als der 400-MA-Vollrender
+    expect(medFaktor).toBeGreaterThan(2.5);
+  }, 20000);
 
   it("hält Tastaturnavigation (raster.js) über die Fensterzeile hinweg frei von Fokus-Fallen und doppelten Fensterleisten im Monatsplan", () => {
     const m = baueGrossMandant(400);

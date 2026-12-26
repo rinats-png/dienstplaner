@@ -1,15 +1,16 @@
-// CI-Phase-2 (parallele Zielarchitektur): die Prüfung läuft in 18 Jobs:
+// CI-Phase-2 (parallele Zielarchitektur): die Prüfung läuft in 19 Jobs:
 //   - Fast-Fail: `gruppe-a-fastfail` (lint, typen, verdrahtung, ci-abdeckung, sammelpruefung, actions-pins, build + dist/)
 //   - 8 balancierte Vitest-Shards: `vitest-1` .. `vitest-8`
+//   - Performance-Isolation: `vitest-perf` (zeit-/jitter-sensitive Performance-Suites, einzeln wiederholbar, fail-closed in `pruefen-c`)
 //   - Container-Lane: `pruefen-c-container` (needs gruppe-a-fastfail, lädt dist/, Docker-Bild + 26× container-neu.sh + HTTP)
 //   - Browser-Shards: `browser-shards` (Matrix 1..8, werkzeug/ci/playwright-shards.mjs, Chromium-Cache)
 //   - WCAG-Matrix: `wcag-matrix-lauf` (Chromium-Cache, e2e:wcag-matrix)
-//   - Einzel-Config-E2E: `einzelconfigs-e2e` (Matrix über die 8 Einzel-Config-Specs, max-parallel: 2, build, Chromium-Cache, --workers=1)
+//   - Einzel-Config-E2E: `einzelconfigs-e2e` (Matrix über die 8 Einzel-Config-Specs, max-parallel: 4, verifiziertes dist-build, Chromium-Cache, --workers=1)
 //   - 5 stabile Pflichtcheck-Aggregatoren: `pruefen-a`, `pruefen-b`, `pruefen-c`, `browser-abnahme`, `wcag-matrix`
 //     (`if: always()`, fail-closed auf `needs.*.result == "success"`, KEIN `continue-on-error`).
 //
 // Diese Prüfung hält fest:
-//  1. Exakte Jobliste (18 Jobs), kein eigenes `name:` (Check-Run-Namen bleiben unverändert), alle Pflicht-Checks in G1;
+//  1. Exakte Jobliste (19 Jobs), kein eigenes `name:` (Check-Run-Namen bleiben unverändert), alle Pflicht-Checks in G1;
 //  2. Jeder Worker-Job hat denselben Einstieg (checkout ohne Token, setup-node 22 mit npm-Cache, npm ci);
 //  3. Jeder Ausführungs-Prüfschritt steht in genau einem Worker-Job (kein Duplikat, alle PFLICHT_AUSSERHALB_KETTE genau 1×);
 //  4. Reihenfolge und gemeinsamer Zustand der Container-Lane (`pruefen-c-container` + `dist-build` aus `gruppe-a-fastfail`);
@@ -31,12 +32,12 @@ export const TEILE = ["pruefen-a", "pruefen-b", "pruefen-c"];
 export const AGGREGATOREN = {
   "pruefen-a": ["gruppe-a-fastfail", "vitest-1", "vitest-2", "vitest-3"],
   "pruefen-b": ["vitest-4", "vitest-5", "vitest-6"],
-  "pruefen-c": ["vitest-7", "vitest-8", "pruefen-c-container"],
+  "pruefen-c": ["vitest-7", "vitest-8", "vitest-perf", "pruefen-c-container"],
   "browser-abnahme": ["browser-shards"],
   "wcag-matrix": ["wcag-matrix-lauf"],
 };
 export const VITEST_SHARDS = ["vitest-1", "vitest-2", "vitest-3", "vitest-4", "vitest-5", "vitest-6", "vitest-7", "vitest-8"];
-export const EXEC_JOBS = ["gruppe-a-fastfail", ...VITEST_SHARDS, "pruefen-c-container"];
+export const EXEC_JOBS = ["gruppe-a-fastfail", ...VITEST_SHARDS, "vitest-perf", "pruefen-c-container"];
 export const WORKER_JOBS = [...EXEC_JOBS, "browser-shards", "wcag-matrix-lauf", "einzelconfigs-e2e"];
 const ERWARTETE_ZEITLIMITS = {
   "gruppe-a-fastfail": 10,
@@ -44,6 +45,7 @@ const ERWARTETE_ZEITLIMITS = {
   "vitest-5": 15, "vitest-6": 15, "vitest-7": 15,
   /* PR #809: 15 → 25 Min. Puffer für pruefung:pr809-abschnittsplanung (~5 Min. lokal, 1.000-MA-Stresstest). */
   "vitest-8": 25,
+  "vitest-perf": 10,
   "pruefen-c-container": 20,
   "browser-shards": 20,
   "wcag-matrix-lauf": 15,
@@ -172,7 +174,7 @@ export function aufteilungPruefen(wf) {
 
 const WF = lesen("pruefung.yml");
 
-describe("Aufteilung der Prüfung (CI-Phase-2: 18 Jobs mit Aggregatoren)", () => {
+describe("Aufteilung der Prüfung (CI-Phase-2: 19 Jobs mit Aggregatoren)", () => {
   it("Jobs, Aggregatoren (if: always, fail-closed), Einstieg, Eindeutigkeit und Container-Lane", () => {
     expect(aufteilungPruefen(WF)).toEqual([]);
   });
@@ -232,14 +234,14 @@ describe("WCAG-Matrix (Nr. 9) & Browser-Shards", () => {
   });
 });
 
-/* W15-CI-8SPECS: Die 8 Einzel-Config-Specs laufen im eigenen Matrix-Job einzelconfigs-e2e mit build + --workers=1. */
+/* W15-CI-8SPECS / OPT-03: Die 8 Einzel-Config-Specs laufen im eigenen Matrix-Job einzelconfigs-e2e mit verifiziertem dist-build + --workers=1. */
 export function einzelconfigsE2ePruefen(wf, skripte) {
   const b = [];
   const job = wf?.jobs?.["einzelconfigs-e2e"];
   if (!job) return ["Job einzelconfigs-e2e fehlt"];
   if (!einstiegOk(job.steps || [])) b.push("einzelconfigs-e2e: Einstieg nicht checkout/setup-node/npm ci");
   if (job.strategy?.["fail-fast"] !== false) b.push("einzelconfigs-e2e: fail-fast muss false sein");
-  if (job.strategy?.["max-parallel"] !== 2) b.push("einzelconfigs-e2e: max-parallel muss 2 sein (Peak <= 20 Runner)");
+  if (job.strategy?.["max-parallel"] !== 4) b.push("einzelconfigs-e2e: max-parallel muss 4 sein (2 Wellen statt 4 auf Free-Runnern)");
   const matrix = job.strategy?.matrix?.include;
   const soll = EINZELCONFIG_EINTRAEGE.map((e) => `${e.id}:${e.skript}`).sort();
   const ist = Array.isArray(matrix) ? matrix.map((e) => `${e?.id}:${e?.skript}`).sort() : [];
@@ -247,11 +249,88 @@ export function einzelconfigsE2ePruefen(wf, skripte) {
     b.push(`einzelconfigs-e2e: Matrix abweichend (${JSON.stringify(ist)} statt ${JSON.stringify(soll)})`);
   }
   const steps = job.steps || [];
-  if (!steps.some((s) => lauf(s) === "npm run build")) b.push("einzelconfigs-e2e: Schritt npm run build fehlt");
+  const DOWNLOAD_ARTIFACT_PIN = "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093";
+  const UPLOAD_ARTIFACT_PIN = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9";
+  const needs = Array.isArray(job.needs) ? job.needs : job.needs ? [job.needs] : [];
+  if (JSON.stringify(needs) !== JSON.stringify(["gruppe-a-fastfail"])) {
+    b.push(`einzelconfigs-e2e: needs muss exakt ["gruppe-a-fastfail"] sein (ist ${JSON.stringify(needs)})`);
+  }
+  if (steps.some((s) => /\bnpm run build\b/.test(lauf(s)))) {
+    b.push("einzelconfigs-e2e: redundantes npm run build ist verboten (nutzt zentrales dist-build)");
+  }
+  const fastSteps = wf?.jobs?.["gruppe-a-fastfail"]?.steps || [];
+  const iFastBuild = fastSteps.findIndex((s) => s.id === "build" && lauf(s) === "npm run build");
+  const iFastManifest = fastSteps.findIndex((s) => s.id === "dist-manifest" && /dist-manifest\.sha256/.test(lauf(s)));
+  const iFastUpload = fastSteps.findIndex((s) => s.uses === UPLOAD_ARTIFACT_PIN && s.with?.name === "dist-build");
+  if (iFastBuild < 0 || iFastManifest <= iFastBuild || iFastUpload <= iFastManifest) {
+    b.push("gruppe-a-fastfail: Reihenfolge build -> dist-manifest -> upload dist-build verletzt oder Schritt fehlt");
+  } else {
+    const mStep = fastSteps[iFastManifest];
+    const mRun = lauf(mStep);
+    if (mStep.env?.EXPECTED_SHA !== "${{ github.sha }}" || mStep.env?.EXPECTED_RUN_ID !== "${{ github.run_id }}") {
+      b.push("gruppe-a-fastfail: dist-manifest muss EXPECTED_SHA=${{ github.sha }} und EXPECTED_RUN_ID=${{ github.run_id }} binden");
+    }
+    if (!String(mStep.if || "").includes("steps.build.outcome == 'success'")) {
+      b.push("gruppe-a-fastfail: dist-manifest muss steps.build.outcome == 'success' voraussetzen");
+    }
+    if (!/sha256sum --strict -c/.test(mRun) || !/dist-meta\.json/.test(mRun)) {
+      b.push("gruppe-a-fastfail: dist-manifest muss dist-meta.json schreiben und sha256sum --strict -c selbst prüfen");
+    }
+    const uStep = fastSteps[iFastUpload];
+    if (!String(uStep.if || "").includes("steps.dist-manifest.outcome == 'success'")
+      || !String(uStep.if || "").includes("steps.build.outcome == 'success'")
+      || uStep.with?.["if-no-files-found"] !== "error"
+      || uStep.with?.["retention-days"] !== 1
+      || uStep.with?.path !== "${{ runner.temp }}/dist-build") {
+      b.push("gruppe-a-fastfail: upload-artifact für dist-build nicht strikt an build+dist-manifest gebunden");
+    }
+  }
+  const iDownload = steps.findIndex((s) => s.uses === DOWNLOAD_ARTIFACT_PIN && s.with?.name === "dist-build");
+  if (iDownload < 0) {
+    b.push(`einzelconfigs-e2e: gepinntes ${DOWNLOAD_ARTIFACT_PIN} für dist-build fehlt`);
+  } else {
+    const dl = steps[iDownload];
+    if (dl.with?.path !== "${{ runner.temp }}/dist-build") {
+      b.push("einzelconfigs-e2e: dist-build muss isoliert nach ${{ runner.temp }}/dist-build geladen werden");
+    }
+    if (dl.with?.["run-id"] !== undefined || dl.with?.["github-token"] !== undefined || dl.with?.repository !== undefined || dl.with?.pattern !== undefined) {
+      b.push("einzelconfigs-e2e: veralteter/fremder Artefakt-Download (run-id/github-token/repository/pattern) verboten");
+    }
+    if (dl.if !== undefined) b.push("einzelconfigs-e2e: download-artifact darf keine bedingte Auslassung (if:) haben");
+  }
+  const iVerify = steps.findIndex((s) => /sha256sum --strict -c/.test(lauf(s)));
+  const iE2eRun = steps.findIndex((s) => lauf(s) === 'npm run "$SKRIPT"' && s.env?.SKRIPT === "${{ matrix.skript }}");
+  if (iVerify < 0) {
+    b.push("einzelconfigs-e2e: Integritätsprüfung (sha256sum --strict -c) für dist-build fehlt");
+  } else {
+    const vs = steps[iVerify];
+    const vr = lauf(vs);
+    if (vs.if !== undefined) b.push("einzelconfigs-e2e: Integritätsprüfung darf keine bedingte Auslassung (if:) haben");
+    if (vs.env?.EXPECTED_SHA !== "${{ github.sha }}" || vs.env?.EXPECTED_RUN_ID !== "${{ github.run_id }}") {
+      b.push("einzelconfigs-e2e: Integritätsprüfung muss EXPECTED_SHA=${{ github.sha }} und EXPECTED_RUN_ID=${{ github.run_id }} prüfen");
+    }
+    for (const [merkmal, re] of [
+      ["set -euo pipefail", /\bset -euo pipefail\b/],
+      ["rm -rf dist", /\brm -rf dist\b/],
+      ["Commit-SHA-Abgleich", /meta\.sha !== process\.env\.EXPECTED_SHA/],
+      ["Run-ID-Abgleich", /String\(meta\.run_id\) !== process\.env\.EXPECTED_RUN_ID/],
+      ["Manifest-Hash-Abgleich", /meta\.manifest_sha256 !== process\.env\.MANIFEST_SHA256/],
+      ["nicht-leeres dist/index.html", /\[ -s dist\/index\.html \]/],
+      ["keine Metadaten in dist/", /\[ ! -e dist\/dist-manifest\.sha256 \] && \[ ! -e dist\/dist-meta\.json \]/],
+    ]) {
+      if (!re.test(vr)) b.push(`einzelconfigs-e2e: Integritätsprüfung fehlt ${merkmal}`);
+    }
+  }
+  if (iDownload >= 0 && iVerify >= 0 && iDownload >= iVerify) {
+    b.push("einzelconfigs-e2e: download-artifact muss vor der Integritätsprüfung stehen");
+  }
+  if (iVerify >= 0 && iE2eRun >= 0 && iVerify >= iE2eRun) {
+    b.push('einzelconfigs-e2e: Integritätsprüfung muss vor npm run "$SKRIPT" stehen');
+  }
   if (!steps.some((s) => String(s.uses).startsWith("actions/cache@") && s.with?.path === "~/.cache/ms-playwright")) {
     b.push("einzelconfigs-e2e: Playwright-Chromium-Cache fehlt");
   }
-  if (!steps.some((s) => lauf(s) === 'npm run "$SKRIPT"' && s.env?.SKRIPT === "${{ matrix.skript }}")) {
+  if (iE2eRun < 0) {
     b.push('einzelconfigs-e2e: Ausführung npm run "$SKRIPT" mit env.SKRIPT fehlt');
   }
   for (const e of EINZELCONFIG_EINTRAEGE) {
@@ -264,23 +343,177 @@ export function einzelconfigsE2ePruefen(wf, skripte) {
   return b;
 }
 
-describe("Einzel-Config-E2E (W15-CI-8SPECS)", () => {
+describe("Einzel-Config-E2E (W15-CI-8SPECS / OPT-03 Single Build)", () => {
   const skripte = JSON.parse(readFileSync(path.join(WURZEL, "package.json"), "utf8")).scripts;
-  it("Matrix-Job einzelconfigs-e2e deckt alle 8 Einzel-Config-Specs sauber mit build & --workers=1 ab", () => {
+  it("Matrix-Job einzelconfigs-e2e deckt alle 8 Einzel-Config-Specs mit verifiziertem dist-build & --workers=1 ab", () => {
     expect(EINZELCONFIG_DATEIEN).toHaveLength(8);
     expect(einzelconfigsE2ePruefen(WF, skripte)).toEqual([]);
   });
-  it("Mutationen: Job fehlt, Matrixeintrag fehlt, --workers=1 fehlt, build fehlt → rot", () => {
+  it("Mutationen: Job/Matrix/max-parallel/--workers=1/needs/download-artifact/SHA-256-Verifikation/Stale-Schutz verletzt → rot", () => {
     const ohneJob = structuredClone(WF); delete ohneJob.jobs["einzelconfigs-e2e"];
     expect(einzelconfigsE2ePruefen(ohneJob, skripte)).not.toEqual([]);
+
     const ohneEintrag = structuredClone(WF);
     ohneEintrag.jobs["einzelconfigs-e2e"].strategy.matrix.include.pop();
     expect(einzelconfigsE2ePruefen(ohneEintrag, skripte).join("\n")).toMatch(/Matrix abweichend/);
-    const ohneBuild = structuredClone(WF);
-    ohneBuild.jobs["einzelconfigs-e2e"].steps = ohneBuild.jobs["einzelconfigs-e2e"].steps.filter((s) => lauf(s) !== "npm run build");
-    expect(einzelconfigsE2ePruefen(ohneBuild, skripte).join("\n")).toMatch(/npm run build fehlt/);
+
+    const falscheParallelitaet = structuredClone(WF);
+    falscheParallelitaet.jobs["einzelconfigs-e2e"].strategy["max-parallel"] = 2;
+    expect(einzelconfigsE2ePruefen(falscheParallelitaet, skripte).join("\n")).toMatch(/max-parallel muss 4 sein/);
+
+    const ohneParallelitaet = structuredClone(WF);
+    delete ohneParallelitaet.jobs["einzelconfigs-e2e"].strategy["max-parallel"];
+    expect(einzelconfigsE2ePruefen(ohneParallelitaet, skripte).join("\n")).toMatch(/max-parallel muss 4 sein/);
+
+    const ohneNeeds = structuredClone(WF);
+    delete ohneNeeds.jobs["einzelconfigs-e2e"].needs;
+    expect(einzelconfigsE2ePruefen(ohneNeeds, skripte).join("\n")).toMatch(/needs muss exakt \["gruppe-a-fastfail"\]/);
+
+    const mitRedundantemBuild = structuredClone(WF);
+    mitRedundantemBuild.jobs["einzelconfigs-e2e"].steps.splice(3, 0, { name: "Build", run: "npm run build" });
+    expect(einzelconfigsE2ePruefen(mitRedundantemBuild, skripte).join("\n")).toMatch(/redundantes npm run build ist verboten/);
+
+    const ohneDownload = structuredClone(WF);
+    ohneDownload.jobs["einzelconfigs-e2e"].steps = ohneDownload.jobs["einzelconfigs-e2e"].steps.filter(
+      (s) => !String(s.uses || "").startsWith("actions/download-artifact@"),
+    );
+    expect(einzelconfigsE2ePruefen(ohneDownload, skripte).join("\n")).toMatch(/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 für dist-build fehlt/);
+
+    const falscherPin = structuredClone(WF);
+    const dlIdx = falscherPin.jobs["einzelconfigs-e2e"].steps.findIndex((s) => String(s.uses || "").startsWith("actions/download-artifact@"));
+    falscherPin.jobs["einzelconfigs-e2e"].steps[dlIdx].uses = "actions/download-artifact@v4";
+    expect(einzelconfigsE2ePruefen(falscherPin, skripte).join("\n")).toMatch(/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 für dist-build fehlt/);
+
+    const fremderRun = structuredClone(WF);
+    fremderRun.jobs["einzelconfigs-e2e"].steps[dlIdx].with["run-id"] = "12345";
+    expect(einzelconfigsE2ePruefen(fremderRun, skripte).join("\n")).toMatch(/veralteter\/fremder Artefakt-Download/);
+
+    const ohneVerify = structuredClone(WF);
+    ohneVerify.jobs["einzelconfigs-e2e"].steps = ohneVerify.jobs["einzelconfigs-e2e"].steps.filter(
+      (s) => !/sha256sum --strict -c/.test(lauf(s)),
+    );
+    expect(einzelconfigsE2ePruefen(ohneVerify, skripte).join("\n")).toMatch(/Integritätsprüfung \(sha256sum --strict -c\) für dist-build fehlt/);
+
+    const ohneShaBindung = structuredClone(WF);
+    const vIdx = ohneShaBindung.jobs["einzelconfigs-e2e"].steps.findIndex((s) => /sha256sum --strict -c/.test(lauf(s)));
+    ohneShaBindung.jobs["einzelconfigs-e2e"].steps[vIdx].env.EXPECTED_SHA = "statisch";
+    expect(einzelconfigsE2ePruefen(ohneShaBindung, skripte).join("\n")).toMatch(/EXPECTED_SHA=\$\{\{ github\.sha \}\}/);
+
+    const falscheReihenfolge = structuredClone(WF);
+    const [verifyStep] = falscheReihenfolge.jobs["einzelconfigs-e2e"].steps.splice(vIdx, 1);
+    falscheReihenfolge.jobs["einzelconfigs-e2e"].steps.push(verifyStep);
+    expect(einzelconfigsE2ePruefen(falscheReihenfolge, skripte).join("\n")).toMatch(/vor npm run "\$SKRIPT" stehen/);
+
+    const ohneProducerManifest = structuredClone(WF);
+    ohneProducerManifest.jobs["gruppe-a-fastfail"].steps = ohneProducerManifest.jobs["gruppe-a-fastfail"].steps.filter(
+      (s) => s.id !== "dist-manifest",
+    );
+    expect(einzelconfigsE2ePruefen(ohneProducerManifest, skripte).join("\n")).toMatch(/build -> dist-manifest -> upload dist-build/);
     const ohneWorkers = { ...skripte, "e2e:p0c": "playwright test --config playwright.p0c.config.mjs" };
     expect(einzelconfigsE2ePruefen(WF, ohneWorkers).join("\n")).toMatch(/e2e:p0c abweichend/);
+  });
+
+  it("Laufzeitprobe der echten Workflow-Skripte: Manifest + SHA-256/SHA/Run-ID besteht sauber und weist Manipulationen fail-closed ab", () => {
+    const req = createRequire(import.meta.url);
+    const fsMod = req("node:fs");
+    const osMod = req("node:os");
+    const cpMod = req("node:child_process");
+    const genStep = (WF.jobs["gruppe-a-fastfail"]?.steps || []).find((s) => s.id === "dist-manifest");
+    const verStep = (WF.jobs["einzelconfigs-e2e"]?.steps || []).find((s) => /sha256sum --strict -c/.test(lauf(s)));
+    expect(genStep, "dist-manifest Schritt in gruppe-a-fastfail").toBeTruthy();
+    expect(verStep, "Integritätsprüfschritt in einzelconfigs-e2e").toBeTruthy();
+
+    const shaOk = "80c3b993971c162e8f539795787a195deb7739b2";
+    const runOk = "9876543210";
+    const tmp = fsMod.mkdtempSync(path.join(osMod.tmpdir(), "opt03-dist-manifest-"));
+    try {
+      const producerWs = path.join(tmp, "producer");
+      const runnerTempProducer = path.join(tmp, "rt-producer");
+      fsMod.mkdirSync(path.join(producerWs, "dist", "assets"), { recursive: true });
+      fsMod.mkdirSync(runnerTempProducer, { recursive: true });
+      fsMod.writeFileSync(path.join(producerWs, "dist", "index.html"), "<!doctype html><html><body>CENTRIC</body></html>\n");
+      fsMod.writeFileSync(path.join(producerWs, "dist", "sw.js"), 'const FASSUNG = "abcdef012345";\n');
+      fsMod.writeFileSync(path.join(producerWs, "dist", "assets", "App-123.js"), "console.log('ok');\n");
+
+      const rGen = cpMod.spawnSync("bash", ["-c", genStep.run], {
+        cwd: producerWs,
+        encoding: "utf8",
+        env: { ...process.env, RUNNER_TEMP: runnerTempProducer, EXPECTED_SHA: shaOk, EXPECTED_RUN_ID: runOk },
+      });
+      expect(rGen.status, rGen.stderr || rGen.stdout).toBe(0);
+      // Quelle dist/ im Producer unverschmutzt
+      expect(fsMod.existsSync(path.join(producerWs, "dist", "dist-manifest.sha256"))).toBe(false);
+      expect(fsMod.existsSync(path.join(producerWs, "dist", "dist-meta.json"))).toBe(false);
+      const artifactRoot = path.join(runnerTempProducer, "dist-build");
+      expect(fsMod.existsSync(path.join(artifactRoot, "dist-manifest.sha256"))).toBe(true);
+      expect(fsMod.existsSync(path.join(artifactRoot, "dist-meta.json"))).toBe(true);
+
+      const consumerProbe = (name, mutiere, envOverride = {}) => {
+        const ws = path.join(tmp, `consumer-${name}`);
+        const rt = path.join(tmp, `rt-${name}`);
+        fsMod.mkdirSync(ws, { recursive: true });
+        fsMod.mkdirSync(rt, { recursive: true });
+        fsMod.cpSync(artifactRoot, path.join(rt, "dist-build"), { recursive: true });
+        // Vorbestehender Alt-Ordner in ws/dist muss vor der Prüfung weggeräumt werden
+        fsMod.mkdirSync(path.join(ws, "dist"), { recursive: true });
+        fsMod.writeFileSync(path.join(ws, "dist", "alt.txt"), "veraltet");
+        if (mutiere) mutiere(path.join(rt, "dist-build"));
+        const res = cpMod.spawnSync("bash", ["-c", verStep.run], {
+          cwd: ws,
+          encoding: "utf8",
+          env: { ...process.env, RUNNER_TEMP: rt, EXPECTED_SHA: shaOk, EXPECTED_RUN_ID: runOk, ...envOverride },
+        });
+        return { res, ws };
+      };
+
+      // 1. Gültiges Artefakt → Exit 0, reines dist/ ohne Metadaten und ohne Altbestand
+      const ok = consumerProbe("ok", null);
+      expect(ok.res.status, ok.res.stderr || ok.res.stdout).toBe(0);
+      expect(fsMod.readFileSync(path.join(ok.ws, "dist", "index.html"), "utf8")).toContain("CENTRIC");
+      expect(fsMod.existsSync(path.join(ok.ws, "dist", "alt.txt"))).toBe(false);
+      expect(fsMod.existsSync(path.join(ok.ws, "dist", "dist-manifest.sha256"))).toBe(false);
+      expect(fsMod.existsSync(path.join(ok.ws, "dist", "dist-meta.json"))).toBe(false);
+
+      // 2. Manipulierte Asset-Datei → Exit != 0, kein dist/ im Workspace
+      const tampered = consumerProbe("tampered", (stage) => {
+        fsMod.writeFileSync(path.join(stage, "assets", "App-123.js"), "console.log('manipuliert');\n");
+      });
+      expect(tampered.res.status).not.toBe(0);
+      expect(fsMod.existsSync(path.join(tampered.ws, "dist"))).toBe(false);
+
+      // 3. Veralteter Commit-SHA → Exit != 0, kein dist/
+      const staleSha = consumerProbe("stale-sha", null, { EXPECTED_SHA: "1111111111111111111111111111111111111111" });
+      expect(staleSha.res.status).not.toBe(0);
+      expect(fsMod.existsSync(path.join(staleSha.ws, "dist"))).toBe(false);
+
+      // 4. Veraltete Run-ID → Exit != 0, kein dist/
+      const staleRun = consumerProbe("stale-run", null, { EXPECTED_RUN_ID: "1111111111" });
+      expect(staleRun.res.status).not.toBe(0);
+      expect(fsMod.existsSync(path.join(staleRun.ws, "dist"))).toBe(false);
+
+      // 5. Untergeschobene Zusatzdatei außerhalb des Manifests → Exit != 0, kein dist/
+      const extraFile = consumerProbe("extra-file", (stage) => {
+        fsMod.writeFileSync(path.join(stage, "unerwartet.js"), "alert(1);\n");
+      });
+      expect(extraFile.res.status).not.toBe(0);
+      expect(fsMod.existsSync(path.join(extraFile.ws, "dist"))).toBe(false);
+
+      // 6. Fehlendes Manifest → Exit != 0, kein dist/
+      const noManifest = consumerProbe("no-manifest", (stage) => {
+        fsMod.rmSync(path.join(stage, "dist-manifest.sha256"));
+      });
+      expect(noManifest.res.status).not.toBe(0);
+      expect(fsMod.existsSync(path.join(noManifest.ws, "dist"))).toBe(false);
+
+      // 7. Symlink eingeschleust → Exit != 0, kein dist/
+      const withSymlink = consumerProbe("symlink", (stage) => {
+        fsMod.symlinkSync(path.join(stage, "index.html"), path.join(stage, "link.html"));
+      });
+      expect(withSymlink.res.status).not.toBe(0);
+      expect(fsMod.existsSync(path.join(withSymlink.ws, "dist"))).toBe(false);
+    } finally {
+      fsMod.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
 
@@ -330,5 +563,15 @@ describe("Mutationsproben: die Prüfung schlägt an", () => {
     expect(aufteilungPruefen(c).join("\n")).toMatch(/Check-Run-Namen/);
     const d = kopie(); d.jobs["vitest-1"]["timeout-minutes"] = 99;
     expect(aufteilungPruefen(d).join("\n")).toMatch(/timeout-minutes abweichend/);
+  });
+  it("vitest-perf aus pruefen-c entfernt oder Perf-Schritt in vitest-8 dupliziert → rot", () => {
+    const a = kopie();
+    a.jobs["pruefen-c"].needs = a.jobs["pruefen-c"].needs.filter((n) => n !== "vitest-perf");
+    expect(aufteilungPruefen(a).join("\n")).toMatch(/pruefen-c: needs abweichend/);
+    const b = kopie();
+    const [t, i] = schritt(b, (s) => lauf(s) === "npm run pruefung:surge-w30-monatsplan-memo");
+    expect(t).toBe("vitest-perf");
+    b.jobs["vitest-8"].steps.push(b.jobs[t].steps[i]);
+    expect(aufteilungPruefen(b).join("\n")).toMatch(/pruefung:surge-w30-monatsplan-memo/);
   });
 });

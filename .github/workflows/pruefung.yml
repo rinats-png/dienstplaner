@@ -1,13 +1,14 @@
 # Läuft bei jedem Push und jedem Pull Request (CI-Phase-2: parallele Zielarchitektur).
 #
-# Aufbau (18 Jobs, Peak <= 20 Standard-Runner, 0 EUR Zusatzkosten):
+# Aufbau (19 Jobs, Standard-Runner ubuntu-latest, 0 EUR Zusatzkosten):
 #   - Fast-Fail Gruppe A: lint, typen, verdrahtung, ci-abdeckung, sammelpruefung,
 #     actions-pins, build (+ dist/-Artefakt)
 #   - 8 global balancierte Vitest-Shards (vitest-1..8, Worst-Case-LPT auf Basis PR #755 + Historie, Intelligence 3-Wege-Split)
+#   - 1 isolierte Performance-Lane (vitest-perf: zeit-/jitter-sensitive Performance-Suites, einzeln in <1 Min. wiederholbar)
 #   - 1 Container-Lane (pruefen-c-container, lädt dist/ aus gruppe-a-fastfail)
 #   - 8 Playwright-Shards (browser-shards, werkzeug/ci/playwright-shards.mjs, E2E_WORKERS=4, Chromium-Cache)
 #   - 1 WCAG-Matrix-Lane (wcag-matrix-lauf, Chromium-Cache)
-#   - 1 Einzel-Config-Matrix (einzelconfigs-e2e, 8 Specs mit eigener playwright.*.config.mjs, max-parallel: 2, --workers=1)
+#   - 1 Einzel-Config-Matrix (einzelconfigs-e2e, 8 Specs mit eigener playwright.*.config.mjs, max-parallel: 4, --workers=1)
 #   - 5 stabile Aggregatoren (pruefen-a/b/c, browser-abnahme, wcag-matrix) mit if: always() fail-closed
 #
 # Alle fremden Actions sind per 40-stelligem Commit-SHA gepinnt (SI-P8).
@@ -59,12 +60,50 @@ jobs:
         id: build
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run build
-      - name: Frontend-Artefakt (dist/) bereitstellen
+      - name: Frontend-Manifest (SHA-256) erzeugen
+        id: dist-manifest
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && steps.build.outcome == 'success' }}
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+          EXPECTED_RUN_ID: ${{ github.run_id }}
+        run: |-
+          set -euo pipefail
+          [ -n "$EXPECTED_SHA" ] && [ -n "$EXPECTED_RUN_ID" ]
+          [ -d dist ] && [ -s dist/index.html ] && [ -s dist/sw.js ]
+          [ ! -e dist/dist-manifest.sha256 ] && [ ! -e dist/dist-meta.json ]
+          [ -z "$(find dist -type l -print -quit)" ]
+          rm -rf "$RUNNER_TEMP/dist-build"
+          mkdir -p "$RUNNER_TEMP/dist-build"
+          cp -a dist/. "$RUNNER_TEMP/dist-build/"
+          (
+            cd "$RUNNER_TEMP/dist-build"
+            find . -type f -print0 | sed -z 's|^\./||' | LC_ALL=C sort -z | xargs -0 -r sha256sum
+          ) > "$RUNNER_TEMP/dist-manifest.sha256"
+          [ -s "$RUNNER_TEMP/dist-manifest.sha256" ]
+          (cd "$RUNNER_TEMP/dist-build" && sha256sum --strict -c "$RUNNER_TEMP/dist-manifest.sha256" >/dev/null)
+          MANIFEST_SHA256="$(sha256sum "$RUNNER_TEMP/dist-manifest.sha256" | awk '{print $1}')"
+          FILE_COUNT="$(wc -l < "$RUNNER_TEMP/dist-manifest.sha256" | tr -d ' ')"
+          MANIFEST_SHA256="$MANIFEST_SHA256" FILE_COUNT="$FILE_COUNT" node --input-type=module -e '
+            import fs from "node:fs";
+            const meta = {
+              sha: process.env.EXPECTED_SHA,
+              run_id: process.env.EXPECTED_RUN_ID,
+              manifest_sha256: process.env.MANIFEST_SHA256,
+              file_count: Number(process.env.FILE_COUNT),
+            };
+            if (!/^[0-9a-f]{40}$/i.test(meta.sha)) process.exit(1);
+            if (!/^[0-9]+$/.test(meta.run_id)) process.exit(1);
+            if (!/^[0-9a-f]{64}$/.test(meta.manifest_sha256)) process.exit(1);
+            if (!Number.isInteger(meta.file_count) || meta.file_count < 2) process.exit(1);
+            fs.writeFileSync(process.argv[1], JSON.stringify(meta) + "\n", "utf8");
+          ' "$RUNNER_TEMP/dist-build/dist-meta.json"
+          cp "$RUNNER_TEMP/dist-manifest.sha256" "$RUNNER_TEMP/dist-build/dist-manifest.sha256"
+      - name: Frontend-Artefakt (dist/) bereitstellen
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && steps.build.outcome == 'success' && steps.dist-manifest.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-build
-          path: dist
+          path: ${{ runner.temp }}/dist-build
           retention-days: 1
           if-no-files-found: error
   vitest-1:
@@ -80,9 +119,12 @@ jobs:
           cache: npm
       - run: npm ci
         id: deps
-      - name: Sitzungen
+      - name: Sitzungen (Kern, Rückkehr und Leitungscode-Frist)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:sitzungen
+      - name: Sitzungen, Wiedererteilung (S1)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:sitzungen-wiedererteilung
       - name: Smoke-Tageswechsel
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:smoke-tageswechsel
@@ -167,6 +209,15 @@ jobs:
       - name: Skill centric-crystal (Designbestandsschutz & Guard)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:centric-crystal
+      - name: W6 Funktionale Abnahmenachweise (16 Master-Restlisten-IDs)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:fn-abnahme-belege
+      - name: P29 Härtungen (W01-W16)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:p29-gesamt
+      - name: P30 Härtungen (W01-W12)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:p30-gesamt
   vitest-2:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -186,9 +237,24 @@ jobs:
       - name: Teilspeicherung je Segment mit Versionen (WP-48.3)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:wp48-teilweg
-      - name: Mail und Push (WP-30)
+      - name: Teilspeicherung, Variante C Netz-Integration (W177)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:mail-push-produktion && npm run pruefung:mail-push-anbieter && npm run pruefung:mail-push-handler
+        run: npm run pruefung:wp48-varc-netz
+      - name: Teilspeicherung, Kette WP-48.6
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:wp48-6-kette
+      - name: Teilspeicherung, Löschlauf (WP-48)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:wp48-loeschlauf
+      - name: Mail und Push, Produktion (WP-30)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:mail-push-produktion
+      - name: Mail und Push, Anbieter (WP-30)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:mail-push-anbieter
+      - name: Mail und Push, Handler (WP-30)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:mail-push-handler
       - name: Mehrere Schichtmodelle je Person (IMP-6 Teil 2)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:imp6-mehrfachmodelle
@@ -231,9 +297,12 @@ jobs:
       - name: Rollenvergabe
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:rollen
-      - name: Stempel- und Ist-Daten unter Rollenschutz
+      - name: Stempeldaten unter Rollenschutz
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:stempeldaten && npm run pruefung:istdaten
+        run: npm run pruefung:stempeldaten
+      - name: Ist-Daten unter Rollenschutz
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:istdaten
       - name: Fehlerzustände der Oberfläche
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:fehlerzustaende-ui
@@ -258,9 +327,9 @@ jobs:
       - name: Schutzmerkmale Sicht
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:schutzmerkmale-sicht
-      - name: W67 Performance Bereitschaft
+      - name: Querschnitt, Orakel und N14-Basis (W216/W218)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w67-perf-bereitschaft
+        run: npm run pruefung:querschnitt-orakel
   vitest-3:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -274,9 +343,18 @@ jobs:
           cache: npm
       - run: npm ci
         id: deps
-      - name: Querschnittsprüfungen (bisher nicht verdrahtet)
+      - name: Querschnittsprüfungen (Kern, Engine, Inventur, EGM)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:querschnitt
+      - name: Querschnitt, V4-Design, Oberfläche und Übersichten
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt-v4-ui
+      - name: Querschnitt, Löschweg, BR-Geltung und Verträge (W171–W250)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt-recht
+      - name: Querschnitt, N14 Orakel Modulzugang
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt-orakel-zugang
       - name: Branchenmodule
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:branchenmodule
@@ -449,9 +527,6 @@ jobs:
       - name: Tarifwerke
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:tarife
-      - name: W73-W09 Backend-Performance & Parität
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w73-w09-backend-perf
       - name: EGM-P1b Cold-Start-Preiscache (starten, zahlungsstatus, einrichtungszugriff)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:egm-p1b-rest-routes
@@ -464,6 +539,9 @@ jobs:
       - name: Surge W112 Gemini Developer API Kostenfenster & Härtung
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:surge-w112
+      - name: Sitzungen, Widerrufstand und Widerrufprotokoll
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:sitzungen-widerruf
   vitest-5:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -561,6 +639,18 @@ jobs:
       - name: Betreiber-Passwortfelder (SI-P4)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:betreiber-passwortfelder
+      - name: Querschnitt, F34-Nachweis (W191)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt-f34-nachweis
+      - name: WP-33 Rest, axe-Flächen der Browserabnahme
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:e2e-flaechen
+      - name: W70 Qualitäts-, Sicherheits- und Perf-Prüfungen
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:w70-gesamt
+      - name: P31/P32 Härtungen
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:p31-gesamt
   vitest-6:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -598,9 +688,12 @@ jobs:
       - name: Schalter des Selbststarts
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:selbststart-schalter
-      - name: QS-ZEIT, feste Zeitbasis und Grenzuhren
+      - name: QS-ZEIT, feste Zeitbasis
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:qs-zeitbasis && npm run pruefung:geo-uhren
+        run: npm run pruefung:qs-zeitbasis
+      - name: QS-ZEIT, Grenzuhren (UTC)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:geo-uhren
       - name: Sicherung, Alarm
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:sicherung-alarm
@@ -631,15 +724,15 @@ jobs:
       - name: Personalimport Organisationseinheiten nur mit org.edit (IMP-5)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:import-org
-      - name: Darstellung Telefon und Tablet (WP-35, WP-21)
+      - name: Darstellung Telefon und Tablet (WP-35)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:darstellung && npm run pruefung:geraete
+        run: npm run pruefung:darstellung
+      - name: Geräte Telefon und Tablet (WP-21)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:geraete
       - name: Session-Kanal
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:session-kanal
-      - name: W67 Performance Enterprise Start
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w67-perf-enterprise-start
       - name: Intelligence-Oberfläche ohne Node-APIs (Browser)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:intelligence-browser
@@ -673,6 +766,9 @@ jobs:
       - name: Surge W2a Regressionen (W35–W63)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:surge-w2a
+      - name: Teilspeicherung, Variante C Rahmen, Kette und Orakel-Gegenproben
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:wp48-varc
   vitest-7:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -689,6 +785,9 @@ jobs:
       - name: Modulprüfung (zwölf Branchenmodule, synthetische Prüfbetriebe, lokal)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:modulpruefung
+      - name: Modulprüfung, Kandidat-Wächter (W236)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:modulpruefung-kandidat
       - name: Kontowiederherstellung Verlustfall (WR-3)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:kontowiederherstellung-verlust
@@ -773,9 +872,6 @@ jobs:
       - name: Personalimport, Parser
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:import-parser
-      - name: W6 Funktionale Abnahmenachweise (16 Master-Restlisten-IDs)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:fn-abnahme-belege
   vitest-8:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -813,18 +909,12 @@ jobs:
       - name: Hilfe-Assistent (WP-I23, Schalter aus, Rollen, Datenschutz)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:hilfe-assistent
-      - name: WP-33 Rest, axe-Flächen der Browserabnahme
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:e2e-flaechen
       - name: Kalender-Feed
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:kalender
       - name: Live-Prüfung Schichtfolge-Editor (WP-I2)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:schichtfolge-live
-      - name: W70 Qualitäts-, Sicherheits- und Perf-Prüfungen
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w70-gesamt
       - name: Integrationsabnahme Kette A + B
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:abnahme-ab
@@ -858,9 +948,6 @@ jobs:
       - name: Regelwerk
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:regeln
-      - name: W66 Performance 499 MA
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w66-perf-499ma
       - name: PR #809 Abschnittsplanung (> 2.000 Einteilungen)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:pr809-abschnittsplanung
@@ -897,15 +984,6 @@ jobs:
       - name: Fachliche Abnahmen 7-12 (synthetisch)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:fachabnahme-7-12
-      - name: P29 Härtungen (W01-W16)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:p29-gesamt
-      - name: P30 Härtungen (W01-W12)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:p30-gesamt
-      - name: P31/P32 Härtungen
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:p31-gesamt
       - name: P34 Härtungen (F7B Sidecar/OCR, RO-3)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:p34-gesamt
@@ -936,6 +1014,34 @@ jobs:
       - name: Surge B2 P0/P42/DSGVO/Security/DATEV
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:surge-b2
+  vitest-perf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+        id: deps
+      - name: Surge W30 400-MA Monatsplan-Fensterung & Memo-Performance
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:surge-w30-monatsplan-memo
+      - name: W66 Performance 499 MA
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:w66-perf-499ma
+      - name: W67 Performance Bereitschaft
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:w67-perf-bereitschaft
+      - name: W67 Performance Enterprise Start
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:w67-perf-enterprise-start
+      - name: W73-W09 Backend-Performance & Parität
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:w73-w09-backend-perf
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail
@@ -1321,11 +1427,13 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
   einzelconfigs-e2e:
+    needs:
+      - gruppe-a-fastfail
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 4
       matrix:
         include:
           - id: s24-23
@@ -1363,8 +1471,75 @@ jobs:
             playwright-${{ runner.os }}-
       - name: Chromium für Playwright installieren (mit System-Deps bei Cache-Hit)
         run: if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then npx --no-install playwright install-deps chromium; else npx --no-install playwright install --with-deps chromium; fi
-      - name: Frontend für Einzel-Config-E2E übersetzen
-        run: npm run build
+      - name: Gebautes Frontend (dist/) aus gruppe-a-fastfail laden
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dist-build
+          path: ${{ runner.temp }}/dist-build
+      - name: Frontend-Artefakt (dist/) verifizieren (fail-closed)
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+          EXPECTED_RUN_ID: ${{ github.run_id }}
+        run: |-
+          set -euo pipefail
+          rm -rf dist
+          STAGE="$RUNNER_TEMP/dist-build"
+          [ -d "$STAGE" ]
+          [ -z "$(find "$STAGE" -type l -print -quit)" ]
+          [ ! -L "$STAGE/dist-meta.json" ] && [ -f "$STAGE/dist-meta.json" ] && [ -s "$STAGE/dist-meta.json" ]
+          [ ! -L "$STAGE/dist-manifest.sha256" ] && [ -f "$STAGE/dist-manifest.sha256" ] && [ -s "$STAGE/dist-manifest.sha256" ]
+          mv "$STAGE/dist-meta.json" "$RUNNER_TEMP/dist-meta.verified.json"
+          mv "$STAGE/dist-manifest.sha256" "$RUNNER_TEMP/dist-manifest.verified.sha256"
+          MANIFEST_SHA256="$(sha256sum "$RUNNER_TEMP/dist-manifest.verified.sha256" | awk '{print $1}')"
+          MANIFEST_SHA256="$MANIFEST_SHA256" node --input-type=module -e '
+            import fs from "node:fs";
+            import path from "node:path";
+            const meta = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            const manifestRaw = fs.readFileSync(process.argv[2], "utf8");
+            const stage = process.argv[3];
+            if (meta.sha !== process.env.EXPECTED_SHA) {
+              console.error(`Commit-SHA-Abweichung: Artefakt=${meta.sha}, erwartet=${process.env.EXPECTED_SHA}`);
+              process.exit(1);
+            }
+            if (String(meta.run_id) !== process.env.EXPECTED_RUN_ID) {
+              console.error(`Run-ID-Abweichung: Artefakt=${meta.run_id}, erwartet=${process.env.EXPECTED_RUN_ID}`);
+              process.exit(1);
+            }
+            if (meta.manifest_sha256 !== process.env.MANIFEST_SHA256) {
+              console.error("Manifest-SHA-256 stimmt nicht mit dist-meta.json überein");
+              process.exit(1);
+            }
+            const zeilen = manifestRaw.split("\n").filter(Boolean);
+            if (zeilen.length !== meta.file_count) {
+              console.error(`Dateianzahl im Manifest (${zeilen.length}) != dist-meta.json (${meta.file_count})`);
+              process.exit(1);
+            }
+            const manifestFiles = zeilen.map((z) => {
+              const m = /^[0-9a-f]{64} [ *](.+)$/.exec(z);
+              if (!m) { console.error(`Ungültige Manifest-Zeile: ${z}`); process.exit(1); }
+              return m[1];
+            }).sort();
+            const entries = fs.readdirSync(stage, { withFileTypes: true, recursive: true });
+            for (const e of entries) {
+              if (!e.isFile() && !e.isDirectory()) {
+                console.error(`Unerlaubter Dateityp in dist: ${e.name}`);
+                process.exit(1);
+              }
+            }
+            const actualFiles = entries
+              .filter((e) => e.isFile())
+              .map((e) => path.relative(stage, path.join(e.parentPath, e.name)).split(path.sep).join("/"))
+              .sort();
+            if (JSON.stringify(manifestFiles) !== JSON.stringify(actualFiles)) {
+              console.error("Dateimenge im Artefakt weicht vom SHA-256-Manifest ab");
+              process.exit(1);
+            }
+          ' "$RUNNER_TEMP/dist-meta.verified.json" "$RUNNER_TEMP/dist-manifest.verified.sha256" "$STAGE"
+          (cd "$STAGE" && sha256sum --strict -c "$RUNNER_TEMP/dist-manifest.verified.sha256" >/dev/null)
+          [ -s "$STAGE/index.html" ] && [ -s "$STAGE/sw.js" ]
+          mv "$STAGE" dist
+          [ -s dist/index.html ] && [ -s dist/sw.js ]
+          [ ! -e dist/dist-manifest.sha256 ] && [ ! -e dist/dist-meta.json ]
       - name: Einzel-Config E2E ${{ matrix.id }} (${{ matrix.skript }})
         env:
           SKRIPT: ${{ matrix.skript }}
@@ -1424,6 +1599,7 @@ jobs:
     needs:
       - vitest-7
       - vitest-8
+      - vitest-perf
       - pruefen-c-container
     if: always()
     runs-on: ubuntu-latest
@@ -1435,6 +1611,7 @@ jobs:
           fehl=0
           echo "  vitest-7: ${{ needs.vitest-7.result }}"; [ "${{ needs.vitest-7.result }}" = "success" ] || fehl=1
           echo "  vitest-8: ${{ needs.vitest-8.result }}"; [ "${{ needs.vitest-8.result }}" = "success" ] || fehl=1
+          echo "  vitest-perf: ${{ needs.vitest-perf.result }}"; [ "${{ needs.vitest-perf.result }}" = "success" ] || fehl=1
           echo "  pruefen-c-container: ${{ needs.pruefen-c-container.result }}"; [ "${{ needs.pruefen-c-container.result }}" = "success" ] || fehl=1
           if [ "$fehl" -ne 0 ]; then
             echo "::error::Mindestens ein Upstream-Job war nicht success (fail-closed)"
