@@ -34,7 +34,7 @@
 
 import { erfassungAn, loeschungenAusSchreiben, loeschungenVermerken } from "./loeschbuch.mjs";
 import { loeschwegKontrolliertAn } from "./schalter.mjs";
-import { zerlegen, kernAbdruck, abdruckNormal, monatVon, MONATSFELDER,
+import { zerlegen, kernAbdruck, abdruckNormal, monatVon, MONATSFELDER, SPAETE_FELDER,
   kernSchluessel, scherbenSchluessel, gleicheEintraege,
   zerlegenSchritte, zusammensetzenSchritte, abdruckSchritte, scherbenKennungenSchritte } from "./scherben.mjs";
 import { inHaeppchen, haeppchenUhr, tiefKopieSchritte, tiefEinfrierenSchritte, jsonBytesSchritte, monatsTeileMerken, monatsTeileMap, hatMonatsTeile, TAKT } from "./nachgeben.mjs";
@@ -419,7 +419,7 @@ const pruefsummeVon = (schritte) => createHash("sha256").update(JSON.stringify(s
  * P42: Serialisiert jeden Schritt-Wert einmalig für pruefsumme, journal:<raum> und schritteAusfuehren.
  * Byte-identisch zu JSON.stringify(schritte) — bei unerwarteter Schrittform direkter Rückfall auf JSON.stringify.
  */
-async function schritteVorbereiten(schritte) {
+async function schritteVorbereiten(schritte, vorJson = null) {
   const wertJson = new Array(schritte.length);
   const teile = new Array(schritte.length);
   const weiter = haeppchenUhr();
@@ -432,7 +432,7 @@ async function schritteVorbereiten(schritte) {
       const genauOhneMeta = ks.length === 3 && ks[0] === "art" && ks[1] === "schluessel" && ks[2] === "wert";
       const genauMitMeta = ks.length === 4 && ks[0] === "art" && ks[1] === "schluessel" && ks[2] === "wert" && ks[3] === "metadata";
       if (genauOhneMeta || genauMitMeta) {
-        const w = JSON.stringify(s.wert);
+        const w = vorJson && vorJson[i] !== undefined ? vorJson[i] : JSON.stringify(s.wert);
         if (w !== undefined) {
           wertJson[i] = w;
           if (genauOhneMeta) {
@@ -755,7 +755,131 @@ const geteilterStandVergessen = (raum) => {
   if (e) { GETEILTER_STAND.delete(raum); geteilterStandBytes -= e.bytes; }
 };
 /** Nur für Prüfungen. */
-export function geteilterStandLeeren() { GETEILTER_STAND.clear(); geteilterStandBytes = 0; }
+export function geteilterStandLeeren() { GETEILTER_STAND.clear(); geteilterStandBytes = 0; AUSWAHL_FELDER.clear(); }
+
+/* W140b: Gebundener LRU-Puffer (max. 2 Räume) für tief eingefrorene, aus reinen disjunkten Scherben
+   zusammengesetzte Monatsfelder in auswahlLesen. Jeder Aufruf prüft exakt `===` (bzw. bei frisch
+   geparsten kleinen Monatsscherben struktur-, schlüsselfolge- und wertidentisch via feldIdentisch),
+   sodass niemals veraltete Daten entstehen und unveränderte große Felder (z. B. einstempeln/erfassung)
+   weder neu allokiert noch neu eingefroren noch erneut geprüft werden müssen. */
+const AUSWAHL_FELDER = new Map();
+const AUSWAHL_FELDER_MAX_RAEUME = 2;
+const FELD_IDENTISCH_MAX_KEYS = 4000;
+const FELD_IDENTISCH_MAX_TIEFE = 16;
+
+function wertIdentisch(a, b, tiefe, budget) {
+  if (a === b) return a !== 0 || 1 / a === 1 / b;
+  if (tiefe >= FELD_IDENTISCH_MAX_TIEFE || !a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  const arrA = Array.isArray(a);
+  if (arrA !== Array.isArray(b)) return false;
+  if (arrA) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (--budget.n < 0 || !(i in a) !== !(i in b) || !wertIdentisch(a[i], b[i], tiefe + 1, budget)) return false;
+    }
+    return true;
+  }
+  const ka = Object.keys(a), kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  for (let i = 0; i < ka.length; i++) {
+    const k = ka[i];
+    if (--budget.n < 0 || k !== kb[i] || !wertIdentisch(a[k], b[k], tiefe + 1, budget)) return false;
+  }
+  return true;
+}
+
+function feldQuellenGleich(altQuellen, neuQuellen) {
+  if (!altQuellen || altQuellen.length !== neuQuellen.length) return false;
+  const budget = { n: 20000 };
+  for (let i = 0; i < neuQuellen.length; i++) {
+    const a = altQuellen[i], b = neuQuellen[i];
+    if (a === b) continue;
+    if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+    const ka = Object.keys(a), kb = Object.keys(b);
+    if (ka.length > FELD_IDENTISCH_MAX_KEYS || ka.length !== kb.length) return false;
+    for (let j = 0; j < ka.length; j++) {
+      const k = ka[j];
+      if (k !== kb[j] || !wertIdentisch(a[k], b[k], 1, budget)) return false;
+    }
+  }
+  return true;
+}
+
+const ohneFeldBeitrag = (w) => w === undefined || w === null
+  || (typeof w === "object" && !Array.isArray(w) && Object.keys(w).length === 0);
+
+async function auswahlBestandBauen(raum, kernDaten, liste, weiter) {
+  if (kernHatMonatsdaten(kernDaten) || !Array.isArray(kernDaten?.mandanten)) return null;
+  const jeMandant = new Map();
+  for (const s of liste) {
+    if (!s || typeof s.mandantId !== "string" || typeof s.monat !== "string") return null;
+    if (!scherbeIstRein(s)) return null;
+    let ms = jeMandant.get(s.mandantId);
+    if (!ms) { ms = new Map(); jeMandant.set(s.mandantId, ms); }
+    if (ms.has(s.monat)) return null;
+    ms.set(s.monat, s);
+  }
+  const gesehenIds = new Set();
+  for (const m of kernDaten.mandanten) {
+    if (m && typeof m === "object" && typeof m.id === "string") {
+      if (gesehenIds.has(m.id)) return null;
+      gesehenIds.add(m.id);
+    }
+  }
+  for (const m of kernDaten.mandanten) {
+    if (!m || typeof m !== "object" || !jeMandant.has(m.id)) continue;
+    for (const feld of MONATSFELDER) {
+      if (!ohneFeldBeitrag(m[feld])) return null;
+    }
+  }
+  let raumCache = AUSWAHL_FELDER.get(raum);
+  if (raumCache) {
+    AUSWAHL_FELDER.delete(raum);
+    AUSWAHL_FELDER.set(raum, raumCache);
+  } else {
+    raumCache = new Map();
+    AUSWAHL_FELDER.set(raum, raumCache);
+    while (AUSWAHL_FELDER.size > AUSWAHL_FELDER_MAX_RAEUME) AUSWAHL_FELDER.delete(AUSWAHL_FELDER.keys().next().value);
+  }
+  const mandanten = [];
+  for (const m of kernDaten.mandanten) {
+    if (!m || typeof m !== "object") { mandanten.push(m); continue; }
+    const ms = jeMandant.get(m.id);
+    if (!ms || !ms.size) { mandanten.push(m); continue; }
+    const meine = [...ms.values()];
+    let mCache = raumCache.get(m.id);
+    if (!mCache) { mCache = {}; raumCache.set(m.id, mCache); }
+    const zusammen = { ...m };
+    for (const feld of MONATSFELDER) {
+      await weiter();
+      if (SPAETE_FELDER.has(feld) && !(feld in m)
+        && !meine.some((s) => s.felder && s.felder[feld] && Object.keys(s.felder[feld]).length)) continue;
+      const quellen = meine.map((s) => (s.felder && s.felder[feld]) || undefined);
+      const prev = mCache[feld];
+      if (prev && feldQuellenGleich(prev.quellen, quellen)) {
+        zusammen[feld] = prev.obj;
+        continue;
+      }
+      const ziel = {};
+      const nachMonat = new Map();
+      for (let i = 0; i < meine.length; i++) {
+        const s = meine[i];
+        const src = quellen[i];
+        if (src) {
+          Object.assign(ziel, src);
+          if (typeof src === "object" && !Array.isArray(src) && Object.keys(src).length > 0) nachMonat.set(s.monat, src);
+        }
+        await weiter();
+      }
+      Object.freeze(ziel);
+      monatsTeileMerken(ziel, nachMonat);
+      mCache[feld] = { quellen, obj: ziel };
+      zusammen[feld] = ziel;
+    }
+    mandanten.push(zusammen);
+  }
+  return { ...kernDaten, mandanten };
+}
 /** Nur für Prüfungen und Messung: Zahl der gemerkten Stände. */
 export const geteilterStandZahl = () => GETEILTER_STAND.size;
 
@@ -1733,13 +1857,13 @@ async function altbestandSichern(store, raum, alt, zeit) {
  * ablage.mjs) — ab hier gilt der neue Stand, auch nach einem Absturz —,
  * dann die Schritte, dann das Journal löschen und alte Vermerke wegräumen.
  */
-async function festschreiben(store, raum, schritte, neuerStand, zeit, aufraeumenVoll = false) {
+async function festschreiben(store, raum, schritte, neuerStand, zeit, aufraeumenVoll = false, vorJson = null) {
   lesecacheLeeren(raum);
   const sammel = kannSammelSync(store);
   const id = randomBytes(8).toString("hex");
   let wertJson = null;
   if (sammel && schritte.length <= 4) {
-    const prep = await schritteVorbereiten(schritte);
+    const prep = await schritteVorbereiten(schritte, vorJson);
     wertJson = prep.wertJson;
     const journalObj = { id, stand: neuerStand, zeit, schritte, pruefsumme: prep.pruefsumme };
     const journalJson = `{"id":${JSON.stringify(id)},"stand":${JSON.stringify(neuerStand)},"zeit":${JSON.stringify(zeit)},"schritte":${prep.schritteJson},"pruefsumme":${JSON.stringify(prep.pruefsumme)}}`;
@@ -2090,7 +2214,8 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
     wirkungsbeginnFestschreiben(kernRoh.data, kern || kernRoh.data,
       { durch: merk && typeof nachweisDurch === "string" && nachweisDurch ? nachweisDurch : durch, jetzt: zeit, raum })),
   betriebstag());
-  const abdNeu = { ...abd, kern: kernAbdruck(kernNeu) };
+  const kernJson = JSON.stringify(kernNeu);
+  const abdNeu = { ...abd, kern: createHash("sha256").update(kernJson ?? "undefined").digest("hex").slice(0, 32) };
   let geschrieben = abdNeu.kern !== abd.kern ? 1 : 0;
   /** @type {Array<{art: "setzen"|"loeschen", schluessel: string, wert?: any, metadata?: object}>} */
   const schritte = [{ art: "setzen", schluessel: kernSchluessel(raum), wert: kernNeu,
@@ -2120,7 +2245,7 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
   schritte.push({ art: "setzen", schluessel: STAND_ZEIGER(raum), wert: { nr: neuerStand, zeit, epoche } });
   await zugaengeVorRueckkehrBeenden(store, raum, kernRoh.data, kernNeu);
   schreiberMerken(raum, neuerStand, zeit);
-  await festschreiben(store, raum, schritte, neuerStand, zeit);
+  await festschreiben(store, raum, schritte, neuerStand, zeit, false, kernJson !== undefined ? [kernJson] : null);
   await einschraenkungenFesthalten(store, raum, kernRoh.data, kernNeu);
   return { ok: true, stand: String(neuerStand), geschrieben, epoche };
 }
@@ -2209,19 +2334,33 @@ async function auswahlLesen(store, raum, waehle) {
   } else {
     for (const { s } of rohListe) liste.push(s);
   }
+  let bestand = null;
+  let felderSchonGemerkt = false;
+  if (info && info.size === liste.length) {
+    const weiter = haeppchenUhr();
+    for (const s of liste) {
+      await weiter();
+      scherbeEintragVon(s);
+    }
+    bestand = await auswahlBestandBauen(raum, kernRoh.data, liste, weiter);
+    felderSchonGemerkt = !!bestand;
+  }
   /* W139: in Häppchen (dasselbe Ergebnis wie zusammensetzen). */
-  const erg = { bestand: await inHaeppchen(zusammensetzenSchritte(kernRoh.data, liste)), stand: String(stand), epoche,
+  if (!bestand) bestand = await inHaeppchen(zusammensetzenSchritte(kernRoh.data, liste));
+  const erg = { bestand, stand: String(stand), epoche,
     zeit: kernRoh.metadata?.zeit || null, durch: kernRoh.metadata?.durch || null };
   if (info) {
     GELESEN.set(erg, { raum, info });
     if (info.size === liste.length) {
       const weiter = haeppchenUhr();
-      for (const s of liste) {
-        await weiter();
-        scherbeEintragVon(s);
+      if (!felderSchonGemerkt) {
+        for (const s of liste) {
+          await weiter();
+          scherbeEintragVon(s);
+        }
       }
       scherbenIdsMerken(erg, kernRoh.data, liste);
-      if (!kernHatMonatsdaten(kernRoh.data) && Array.isArray(erg.bestand?.mandanten)) {
+      if (!felderSchonGemerkt && !kernHatMonatsdaten(kernRoh.data) && Array.isArray(erg.bestand?.mandanten)) {
         const jeMandant = new Map();
         const unrein = new Set();
         for (const s of liste) {
