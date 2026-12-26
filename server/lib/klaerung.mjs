@@ -80,10 +80,12 @@ const rechenbar = (m) => ({ ...m, personen: liste(m.personen), dienstarten: list
  * Schicht zeigen. Bestehende Fälle (z. B. `demo-klinik`) bleiben unverändert.
  * @param {any} bestand
  * @param {string} heuteIso
+ * @param {(person: any) => boolean} [istAusgeschlossen]
  * @returns {any}
  */
-export function demoKrankmeldungAngleichen(bestand, heuteIso) {
+export function demoKrankmeldungAngleichen(bestand, heuteIso, istAusgeschlossen = () => false) {
   if (!istObj(bestand) || !Array.isArray(bestand.mandanten) || !tagGueltig(heuteIso)) return bestand;
+  const ausschliessen = typeof istAusgeschlossen === "function" ? istAusgeschlossen : () => false;
   let geaendert = false;
   const mandanten = bestand.mandanten.map((m) => {
     if (!istObj(m) || typeof m.id !== "string" || !m.id || (Array.isArray(m.krankmeldungen) && m.krankmeldungen.length > 0)) return m;
@@ -92,7 +94,7 @@ export function demoKrankmeldungAngleichen(bestand, heuteIso) {
       const tag = offset === 0 ? heuteIso : addDays(heuteIso, offset);
       const p = r.personen.find((x) => x.id !== undefined && x.id !== null && String(x.id) !== ""
         && x.rolle === "mitarbeiter" && !x.springer && x.imSchichtdienst !== false
-        && !String(x.notiz || "").startsWith(DEMO_34A_TESTFALL_PRAEFIX)
+        && !ausschliessen(x)
         && (() => {
           try {
             const t = personTag(r, x, tag);

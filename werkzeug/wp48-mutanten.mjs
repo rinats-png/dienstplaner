@@ -147,7 +147,7 @@ export const MUTANTEN = [
   { id: "T4", was: "ungültiges Datum im Zellschlüssel zugelassen", datei: "server/lib/teilweg.mjs",
     ersetzungen: [["if (!m || !datumGueltig(m[2], m[3], m[4]))", "if (!m)"]], pruefungen: TEILWEG },
   { id: "T5", was: "Versionen über ungefilterte Daten (Seitenkanal)", datei: "server/funktionen/daten.mjs",
-    ersetzungen: [["versionen: await inHaeppchen(teileVersionenSchritte(sichtG, roh.id)),", "versionen: await inHaeppchen(teileVersionenSchritte(angeglichenG, roh.id)),"]], pruefungen: TEILWEG },
+    ersetzungen: [["versionen: await inHaeppchen(teileVersionenSchritte(teileSichtG, roh.id)),", "versionen: await inHaeppchen(teileVersionenSchritte(angeglichenG0, roh.id)),"]], pruefungen: TEILWEG },
   { id: "T6", was: "Epoche ignoriert", datei: "server/funktionen/daten.mjs",
     ersetzungen: [["|| jetzt.epoche !== rumpf.epoche) {", ") {"]], pruefungen: TEILWEG },
   { id: "T7", was: "Kernfeld null als Löschung zugelassen", datei: "server/lib/teilweg.mjs",

@@ -91,8 +91,9 @@ describe("P36-W01 (1): demoKrankmeldungAngleichen — rein & deterministisch", (
   it("ergänzt in demobestand() ohne Mutation je Betrieb genau 1 offenen Fall ohne Notiz", () => {
     const roh = demobestand();
     const vorher = JSON.stringify(roh);
-    const out1 = demoKrankmeldungAngleichen(roh, STICHTAG);
-    const out2 = demoKrankmeldungAngleichen(roh, STICHTAG);
+    const ist34a = (x) => String(x.notiz || "").startsWith(DEMO_34A_TESTFALL_PRAEFIX);
+    const out1 = demoKrankmeldungAngleichen(roh, STICHTAG, ist34a);
+    const out2 = demoKrankmeldungAngleichen(roh, STICHTAG, ist34a);
 
     expect(JSON.stringify(roh)).toBe(vorher);
     expect(out1).toEqual(out2);
@@ -154,7 +155,7 @@ describe("P36-W01 (1): demoKrankmeldungAngleichen — rein & deterministisch", (
         [`p-ok|${tag2}`]: "F",
       },
     };
-    const mitFallback = demoKrankmeldungAngleichen({ mandanten: [mFallback] }, STICHTAG);
+    const mitFallback = demoKrankmeldungAngleichen({ mandanten: [mFallback] }, STICHTAG, (x) => String(x.notiz || "").startsWith(DEMO_34A_TESTFALL_PRAEFIX));
     expect(mitFallback.mandanten[0].krankmeldungen).toEqual([{
       id: "km-demo-m-fallback",
       personId: "p-ok",
@@ -218,7 +219,7 @@ describe("P36-W01 (2): GET /api/bestand — Read-only-Gating, Rollen und Krankme
 
     demoSchauBasis = demobestand();
     expect(demoSchauBasis.mandanten[0].krankmeldungen).toBeUndefined();
-    erwarteterFall = demoKrankmeldungAngleichen(demoSchauBasis, STICHTAG).mandanten[0].krankmeldungen[0];
+    erwarteterFall = demoKrankmeldungAngleichen(demoSchauBasis, STICHTAG, (x) => String(x.notiz || "").startsWith(DEMO_34A_TESTFALL_PRAEFIX)).mandanten[0].krankmeldungen[0];
     expect(erwarteterFall).toBeTruthy();
 
     await B.bestandSchreiben(laden(), "demo-schau", demoSchauBasis, { durch: "Setup" });

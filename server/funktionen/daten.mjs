@@ -152,7 +152,7 @@ import { korrekturAnhaengen, SELBSTKORREKTUR,
   stempelWiderspruchSchritte, antragTagFehltSchritte, stempelSichernSchritte, selbstErfassungWiderspruchSchritte } from "../lib/stempelintegritaet.mjs";
 import { antragStellen, antragEntscheiden, KORREKTUR_BETREIBER_GRUND } from "../lib/korrekturworkflow.mjs";
 import { klaerungsbericht } from "../lib/klaerungsbericht.mjs";
-import { demoKrankmeldungAngleichen } from "../lib/klaerung.mjs";
+import { demoKrankmeldungAngleichen, DEMO_34A_TESTFALL_PRAEFIX } from "../lib/klaerung.mjs";
 import { klaerungsfristStand, klaerungFristMonat, klaerungenImMonat, KLAERUNGSFRIST_ABGELAUFEN, BETREIBERWEG_GESPERRT, NOTWEG_DATENRETTUNG, NOTWEG_GRUND,
   NACHKLAERUNG_GRUND, KLAERUNGSFRIST_HINWEIS_ANTRAG, KLAERUNGSFRIST_HINWEIS_ABSCHLUSS, KLAERUNGSFRIST_HINWEIS_LOHN,
   datenrettungVermerken, datenrettungAuftragSetzen } from "../lib/korrektur-klaerungsfrist.mjs";
@@ -2792,7 +2792,7 @@ async function behandeln(req, context, ctx) {
          nur in der Antwort angeglichen — kein Schreibvorgang beim Lesen. */
       const angeglichenG0 = personenAngleichen(mit.bestand);
       const angeglichenG = s.demo === true && String(s.bestand || "").startsWith("demo-")
-        ? demoKrankmeldungAngleichen(angeglichenG0, heuteBerlin())
+        ? demoKrankmeldungAngleichen(angeglichenG0, heuteBerlin(), (x) => String(x.notiz || "").startsWith(DEMO_34A_TESTFALL_PRAEFIX))
         : angeglichenG0;
       const sichtG = bestandFuerAntwort(angeglichenG, s);
       /* WP-48.8: ein Monat der Sicht dieser Rolle mit seiner Version (nur für Rollen des Teilwegs, nur mit Epoche).
