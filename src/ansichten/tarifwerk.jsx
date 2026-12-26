@@ -3,14 +3,18 @@ import { useState, useMemo, useRef } from "react";
 import { vorlagenFuer as tarifVorlagen, tarifwerk, FELDNAME as TARIF_FELD, wertText as tarifWert } from "../tarifwerke.js";
 import {
   TARIFVORLAGEN_GERUESTE,
+  TARIFVORLAGEN_REGIONAL_ENTWUERFE,
   GRUNDGERUEST_LABEL,
   UNBESTIMMT_WERT_LABEL,
   tarifvorlagenFiltern,
   pruefeTarifvorlage,
   tarifvorlageAnwendenVorschau,
+  tarifvorlageHistorieAnhaengen,
+  tarifvorlageNeueVersion,
+  pruefeTarifvorlagenHistorie,
 } from "../../server/lib/tarifvorlagen.mjs";
 
-import { Card, CardHead, Lab, Pill, Btn, Inp, Sel } from "../ui/bausteine.jsx";
+import { Card, CardHead, Lab, Pill, Btn, Inp, Sel, Field } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { Erklaerkasten } from "../gestalt/bausteine.jsx";
 import { fDatum } from "../lib/datum.js";
@@ -40,6 +44,110 @@ const STATUS_PILLE = {
   zurueckgezogen: { label: "zurückgezogen", tone: undefined },
 };
 
+export const ABLAUF_WARN_TAGE = 90;
+const ISO_TAG_MUSTER = /^\d{4}-\d{2}-\d{2}$/;
+const istIsoTag = (t) => typeof t === "string" && ISO_TAG_MUSTER.test(t)
+  && !Number.isNaN(Date.parse(`${t}T00:00:00Z`))
+  && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
+
+/** Bewertet `gueltigBis` relativ zu `heuteTag` (rein, ohne eigene Uhr). */
+export function tarifvorlageAblaufStatus(vorlage, heuteTag) {
+  const gueltigBis = vorlage && typeof vorlage === "object" ? (vorlage.gueltigBis ?? null) : null;
+  if (!istIsoTag(gueltigBis)) {
+    return { status: "offen", label: null, tone: undefined, tageBisAblauf: null, gueltigBis: null };
+  }
+  if (!istIsoTag(heuteTag)) {
+    return { status: "unbekannt", label: null, tone: undefined, tageBisAblauf: null, gueltigBis };
+  }
+  const tage = Math.round((Date.parse(`${gueltigBis}T00:00:00Z`) - Date.parse(`${heuteTag}T00:00:00Z`)) / 86_400_000);
+  if (tage < 0) {
+    return { status: "abgelaufen", label: "abgelaufen", tone: "danger", tageBisAblauf: tage, gueltigBis };
+  }
+  if (tage <= ABLAUF_WARN_TAGE) {
+    return { status: "laeuft_aus", label: "läuft aus", tone: "warn", tageBisAblauf: tage, gueltigBis };
+  }
+  return { status: "gueltig", label: null, tone: undefined, tageBisAblauf: tage, gueltigBis };
+}
+
+/** Berechnet die nächste freie Nachfolge-Versionskennung (z. B. `2027-entwurf-1`). */
+export function vorschlagFolgeVersion(vorlage, historie = [], heuteTag) {
+  const heuteJahr = istIsoTag(heuteTag) ? Number(heuteTag.slice(0, 4)) : 2027;
+  const bisJahr = istIsoTag(vorlage?.gueltigBis) ? Number(vorlage.gueltigBis.slice(0, 4)) : null;
+  const zielJahr = bisJahr !== null && bisJahr < 2027
+    ? Math.max(bisJahr + 1, heuteJahr)
+    : Math.max(2027, heuteJahr);
+  const vergeben = new Set([
+    vorlage?.version,
+    ...(Array.isArray(historie) ? historie.map((e) => e?.version) : []),
+  ].filter(Boolean));
+  let nr = 1;
+  while (vergeben.has(`${zielJahr}-entwurf-${nr}`)) nr += 1;
+  return `${zielJahr}-entwurf-${nr}`;
+}
+
+/**
+ * Erzeugt unveränderlich einen neuen Nachfolge-Entwurf über `tarifvorlageNeueVersion`.
+ * Verändert weder die eingefrorene Ausgangsvorlage noch bestehende Historien-Einträge.
+ */
+export function nachfolgeEntwurfErstellen(vorlage, bisher, { version, begruendung, durch, heuteTag }) {
+  const am = istIsoTag(heuteTag) ? `${heuteTag}T00:00:00.000Z` : "";
+  let basisVorlage = vorlage;
+  let basisHistorie = [];
+  if (bisher && typeof bisher === "object" && bisher.vorlage && Array.isArray(bisher.historie) && bisher.historie.length > 0) {
+    basisVorlage = bisher.vorlage;
+    basisHistorie = bisher.historie;
+  } else {
+    const start = tarifvorlageHistorieAnhaengen([], {
+      vorlage,
+      am,
+      durch,
+      aktion: "entwurf-angelegt",
+      heute: heuteTag,
+    });
+    if (!start.ok) return start;
+    basisHistorie = start.historie;
+  }
+  return tarifvorlageNeueVersion(basisVorlage, basisHistorie, {
+    version,
+    begruendung,
+    durch,
+    am,
+  }, { heute: heuteTag });
+}
+
+function offeneEntwurfFelder(v) {
+  const teile = [];
+  const offeneZuschlaege = Array.isArray(v?.zuschlagssaetze) ? v.zuschlagssaetze.filter((z) => z.wert === null).length : 0;
+  if (offeneZuschlaege > 0) {
+    teile.push(`${offeneZuschlaege} Zuschlagswert${offeneZuschlaege === 1 ? "" : "e"} ${UNBESTIMMT_WERT_LABEL} (wert: null)`);
+  }
+  const ev = v?.einstellungenVorlage && typeof v.einstellungenVorlage === "object" ? Object.values(v.einstellungenVorlage) : [];
+  const pv = v?.pausenVorlage && typeof v.pausenVorlage === "object" ? Object.values(v.pausenVorlage) : [];
+  const offeneRahmen = ev.filter((x) => x === null).length + pv.filter((x) => x === null).length;
+  if (offeneRahmen > 0) {
+    teile.push(`${offeneRahmen} Einstellungs-/Pausenfeld${offeneRahmen === 1 ? "" : "er"} offen (wert: null)`);
+  }
+  const offeneBereitschaft = Array.isArray(v?.bereitschaftsVorlage)
+    ? v.bereitschaftsVorlage.filter((b) => b.faktor === null).length : 0;
+  if (offeneBereitschaft > 0) {
+    teile.push(`${offeneBereitschaft} Bereitschaftsstufe${offeneBereitschaft === 1 ? "" : "n"} offen (faktor: null)`);
+  }
+  return teile;
+}
+
+function gueltigkeitText(v) {
+  const von = v?.gueltigVon ? fDatum(v.gueltigVon) : "offen";
+  const bis = v?.gueltigBis ? fDatum(v.gueltigBis) : "offen";
+  return `Gültig ${von} bis ${bis}`;
+}
+
+function personKennung(sitz) {
+  const p = sitz?.person;
+  if (!p) return "leitung";
+  const name = [p.vorname, p.nachname].filter(Boolean).join(" ").trim();
+  return name || (typeof p.id === "string" && p.id.trim() ? p.id.trim() : "leitung");
+}
+
 export function vorlageWertText(v) {
   if (v === null || v === undefined) return UNBESTIMMT_WERT_LABEL;
   if (typeof v === "object") {
@@ -67,15 +175,36 @@ export function GeruestVorschau({ m, geruest, heuteTag }) {
     [m, geruest, heuteTag],
   );
   const pille = STATUS_PILLE[pruefung.pruefstatus] || STATUS_PILLE.vorlaeufig;
+  const ablauf = useMemo(() => tarifvorlageAblaufStatus(geruest, heuteTag), [geruest, heuteTag]);
+  const istEntwurf = typeof geruest.version === "string" && geruest.version.includes("entwurf");
 
   return (
     <div style={{ borderTop: `1px solid ${C.line}`, paddingTop: 16, marginTop: 16 }}>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
         <Lab>Vorschau · {geruest.name}</Lab>
         <Pill size="sm" tone={pille.tone}>{pille.label}</Pill>
+        {istEntwurf && <Pill size="sm" tone="neutral">Entwurf</Pill>}
         {pruefung.grundgeruest && <Pill size="sm" tone="warn">Grundgerüst</Pill>}
-        <span style={{ fontSize: 12, color: C.dimmer }}>Version {geruest.version}</span>
+        {ablauf.label && <Pill size="sm" tone={ablauf.tone}>{ablauf.label}</Pill>}
+        <span style={{ fontSize: 12, color: C.dimmer }}>
+          Version {geruest.version} · {gueltigkeitText(geruest)}
+        </span>
       </div>
+
+      {ablauf.status === "abgelaufen" && (
+        <Erklaerkasten style={{ marginBottom: 12 }}>
+          Gültigkeit am {fDatum(ablauf.gueltigBis)} abgelaufen — keine produktive Übernahme.
+          Bitte einen 2027-Nachfolge-Entwurf anlegen und alle Werte sowie Belege erneut prüfen.
+        </Erklaerkasten>
+      )}
+
+      {ablauf.status === "laeuft_aus" && (
+        <Erklaerkasten style={{ marginBottom: 12 }}>
+          Gültigkeit läuft am {fDatum(ablauf.gueltigBis)} aus
+          {ablauf.tageBisAblauf === 0 ? " (heute)" : ` (in ${ablauf.tageBisAblauf} Tag${ablauf.tageBisAblauf === 1 ? "" : "en"})`}
+          {" — "}bitte Nachfolge-Entwurf vorbereiten und fachliche Freigabe planen.
+        </Erklaerkasten>
+      )}
 
       {pruefung.grundgeruest && (
         <Erklaerkasten style={{ marginBottom: 12 }}>
@@ -130,26 +259,102 @@ export function GeruestVorschau({ m, geruest, heuteTag }) {
   );
 }
 
-function TarifvorlagenGerueste({ m }) {
+function NachfolgeEntwurfFormular({ vorlage, bisher, heuteTag, standardDurch, onErstellt, onAbbrechen }) {
+  const [version, setVersion] = useState(() => vorschlagFolgeVersion(bisher?.vorlage || vorlage, bisher?.historie || [], heuteTag));
+  const [begruendung, setBegruendung] = useState("Jahreswechsel-Prüfung 2026→2027: Werte und Belege erneut prüfen.");
+  const [durch, setDurch] = useState(standardDurch || "leitung");
+  const [fehler, setFehler] = useState(null);
+
+  const absenden = () => {
+    const erg = nachfolgeEntwurfErstellen(vorlage, bisher, {
+      version,
+      begruendung,
+      durch,
+      heuteTag,
+    });
+    if (!erg.ok) {
+      setFehler(erg.grund || "Nachfolge-Entwurf konnte nicht angelegt werden.");
+      return;
+    }
+    setFehler(null);
+    onErstellt(vorlage.id, erg);
+  };
+
+  return (
+    <div data-nachfolge-formular={vorlage.id}
+      style={{ borderTop: `1px solid ${C.lineSoft}`, paddingTop: 12, marginTop: 10, width: "100%" }}>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
+        <Lab>Nachfolge-Entwurf erstellen · Ausgangsfassung {(bisher?.vorlage || vorlage).version}</Lab>
+        <Pill size="sm" tone="warn">vorläufig</Pill>
+        <Pill size="sm" tone="neutral">Entwurf</Pill>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))",
+        gap: 10, marginBottom: 12 }}>
+        <Field label="Neue Fassung" hint="Eindeutige Versionskennung (max. 64 Zeichen)." fehler={fehler || undefined}>
+          <Inp value={version} onChange={(e) => { setVersion(e.target.value); if (fehler) setFehler(null); }}
+            aria-label={`Neue Fassung für ${vorlage.name}`} />
+        </Field>
+        <Field label="Begründung" hint="10–500 Zeichen; setzt alle Teilbelege fail-closed zurück.">
+          <Inp value={begruendung} onChange={(e) => { setBegruendung(e.target.value); if (fehler) setFehler(null); }}
+            aria-label={`Begründung für ${vorlage.name}`} />
+        </Field>
+        <Field label="Erstellt durch" hint="Verantwortliche Person oder Stelle für die Historie.">
+          <Inp value={durch} onChange={(e) => { setDurch(e.target.value); if (fehler) setFehler(null); }}
+            aria-label={`Erstellt durch für ${vorlage.name}`} />
+        </Field>
+      </div>
+      <p style={{ fontSize: 12, color: C.dim, lineHeight: 1.5, margin: "0 0 12px", maxWidth: "74ch" }}>
+        Legt eine neue lokale Entwurfsfassung über <code>tarifvorlageNeueVersion</code> an. Die eingefrorene
+        Ausgangsvorlage bleibt unverändert; alle Werte bleiben unbestätigt (offene Felder bleiben <code>wert: null</code>)
+        und erfordern eine erneute fachliche Prüfung und Freigabe.
+      </p>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <Btn size="sm" kind="primary" onClick={absenden}>Nachfolge-Entwurf anlegen</Btn>
+        <Btn size="sm" kind="quiet" onClick={onAbbrechen}>Abbrechen</Btn>
+      </div>
+    </div>
+  );
+}
+
+function TarifvorlagenGerueste({ m, sitz }) {
   const heuteTag = heute();
+  const standardDurch = personKennung(sitz);
   const [familie, setFamilie] = useState("");
   const [bundesland, setBundesland] = useState("");
   const [tarifgebiet, setTarifgebiet] = useState("");
   const [traeger, setTraeger] = useState("");
   const [anlage, setAnlage] = useState("");
   const [gewaehltId, setGewaehltId] = useState(null);
+  const [formularId, setFormularId] = useState(null);
+  const [folgeEntwuerfe, setFolgeEntwuerfe] = useState({});
+
+  const filter = useMemo(() => ({
+    familie,
+    bundesland,
+    tarifgebiet,
+    traeger,
+    anlage,
+  }), [familie, bundesland, tarifgebiet, traeger, anlage]);
 
   const gefiltert = useMemo(
-    () => tarifvorlagenFiltern(TARIFVORLAGEN_GERUESTE, {
-      familie,
-      bundesland,
-      tarifgebiet,
-      traeger,
-      anlage,
-    }),
-    [familie, bundesland, tarifgebiet, traeger, anlage],
+    () => tarifvorlagenFiltern(TARIFVORLAGEN_GERUESTE, filter),
+    [filter],
   );
-  const gewaehlt = gefiltert.find((v) => v.id === gewaehltId) || null;
+  const gefilterteEntwuerfe = useMemo(
+    () => tarifvorlagenFiltern(TARIFVORLAGEN_REGIONAL_ENTWUERFE, filter),
+    [filter],
+  );
+  const gewaehlt = gefiltert.find((v) => v.id === gewaehltId)
+    || gefilterteEntwuerfe.find((v) => v.id === gewaehltId)
+    || (typeof gewaehltId === "string" && gewaehltId.startsWith("folge:")
+      ? folgeEntwuerfe[gewaehltId.slice(6)]?.vorlage || null
+      : null);
+
+  const folgeGespeichert = (basisId, erg) => {
+    setFolgeEntwuerfe((alt) => ({ ...alt, [basisId]: erg }));
+    setFormularId(null);
+    setGewaehltId(`folge:${basisId}`);
+  };
 
   return (
     <div style={{ borderTop: `1px solid ${C.line}`, paddingTop: 20, marginTop: 22 }}
@@ -215,6 +420,120 @@ function TarifvorlagenGerueste({ m }) {
             })}
           </div>
         )}
+
+      <div style={{ borderTop: `1px solid ${C.lineSoft}`, paddingTop: 18, marginTop: 18 }}
+        data-tarifvorlagen-regional-entwuerfe="">
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
+          <Lab>Regionale Tarif-Entwürfe · BDSW &amp; AVR.DD</Lab>
+          <Pill size="sm" tone="warn">vorläufig</Pill>
+          <Pill size="sm" tone="neutral">Entwurf</Pill>
+        </div>
+        <p style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.55, margin: "0 0 14px", maxWidth: "74ch" }}>
+          Vorläufige Entwürfe auf Basis öffentlicher Registerabfragen (keine freigegebene Fassung).
+          Nicht belegte Werte bleiben ausdrücklich leer (<code>wert: null</code>); ablaufende oder
+          abgelaufene Fassungen erfordern einen neuen 2027-Nachfolge-Entwurf mit erneuter Prüfung.
+        </p>
+
+        {gefilterteEntwuerfe.length === 0
+          ? <div style={{ fontSize: 13, color: C.dim }}>
+              Keine regionalen Tarif-Entwürfe für diesen Filter hinterlegt.</div>
+          : (
+            <div style={{ display: "grid", gap: 10 }}>
+              {gefilterteEntwuerfe.map((v) => {
+                const pr = pruefeTarifvorlage(v, { heute: heuteTag });
+                const pille = STATUS_PILLE[pr.pruefstatus] || STATUS_PILLE.vorlaeufig;
+                const ablauf = tarifvorlageAblaufStatus(v, heuteTag);
+                const offeneTeile = offeneEntwurfFelder(v);
+                const folge = folgeEntwuerfe[v.id] || null;
+                const vorschauSchluessel = `folge:${v.id}`;
+                const formularOffen = formularId === v.id;
+                const ketteOk = folge ? pruefeTarifvorlagenHistorie(folge.historie).ok : false;
+                const zielText = ablauf.gueltigBis && Number(ablauf.gueltigBis.slice(0, 4)) < 2027
+                  ? "2027-Nachfolge-Entwurf"
+                  : "Nachfolge-Entwurf";
+                return (
+                  <div key={v.id} className="tarif-zeile" data-regional-entwurf={v.id}
+                    style={{ padding: "12px 14px", display: "flex", gap: 12, alignItems: "flex-start",
+                      flexWrap: "wrap", borderColor: gewaehltId === v.id || gewaehltId === vorschauSchluessel ? C.accent : undefined }}>
+                    <div style={{ flex: 1, minWidth: 220 }}>
+                      <div style={{ fontSize: 14, fontWeight: 620, display: "flex", gap: 8,
+                        alignItems: "center", flexWrap: "wrap" }}>
+                        {v.name}
+                        <Pill size="sm" tone={pille.tone}>{pille.label}</Pill>
+                        <Pill size="sm" tone="neutral">Entwurf</Pill>
+                        {pr.grundgeruest && <Pill size="sm" tone="warn">Grundgerüst</Pill>}
+                        {ablauf.label && <Pill size="sm" tone={ablauf.tone}>{ablauf.label}</Pill>}
+                      </div>
+                      <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4, lineHeight: 1.5 }}>
+                        {v.quelle || "Quelle offen"} · Version {v.version} · {gueltigkeitText(v)}
+                        {" · "}{v.offeneFreigaben.length} offene Freigaben
+                        {offeneTeile.length > 0 ? ` · ${offeneTeile.join(" · ")}` : ""}
+                        {ablauf.status === "abgelaufen" ? ` · Frist ${fDatum(ablauf.gueltigBis)} überschritten` : ""}
+                        {ablauf.status === "laeuft_aus"
+                          ? ` · Läuft ${ablauf.tageBisAblauf === 0 ? "heute" : `in ${ablauf.tageBisAblauf} Tag${ablauf.tageBisAblauf === 1 ? "" : "en"}`} aus`
+                          : ""}
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                      <Btn size="sm" kind={gewaehltId === v.id ? "primary" : "plain"}
+                        aria-expanded={gewaehltId === v.id}
+                        aria-label={`Diff-Vorschau für ${v.name}`}
+                        onClick={() => setGewaehltId(gewaehltId === v.id ? null : v.id)}>
+                        {gewaehltId === v.id ? "Vorschau schließen" : "Diff-Vorschau"}
+                      </Btn>
+                      <Btn size="sm" kind={formularOffen ? "primary" : "plain"}
+                        aria-expanded={formularOffen}
+                        aria-label={`${zielText} für ${v.name} erstellen`}
+                        onClick={() => setFormularId(formularOffen ? null : v.id)}>
+                        {formularOffen ? "Formular schließen" : zielText}
+                      </Btn>
+                    </div>
+
+                    {formularOffen && (
+                      <NachfolgeEntwurfFormular
+                        key={`${v.id}-${folge?.vorlage?.version || v.version}`}
+                        vorlage={v}
+                        bisher={folge}
+                        heuteTag={heuteTag}
+                        standardDurch={standardDurch}
+                        onErstellt={folgeGespeichert}
+                        onAbbrechen={() => setFormularId(null)}
+                      />
+                    )}
+
+                    {folge && (
+                      <div data-nachfolge-entwurf={v.id} aria-live="polite"
+                        style={{ borderTop: `1px solid ${C.lineSoft}`, paddingTop: 10, marginTop: 8, width: "100%",
+                          display: "flex", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
+                        <div style={{ flex: 1, minWidth: 220 }}>
+                          <div style={{ fontSize: 13, fontWeight: 620, display: "flex", gap: 8,
+                            alignItems: "center", flexWrap: "wrap" }}>
+                            Nachfolge-Entwurf · {folge.vorlage.version}
+                            <Pill size="sm" tone="warn">vorläufig</Pill>
+                            <Pill size="sm" tone="neutral">Entwurf</Pill>
+                            {folge.vorlage.grundgeruest && <Pill size="sm" tone="warn">Grundgerüst</Pill>}
+                          </div>
+                          <div style={{ fontSize: 12, color: C.dim, marginTop: 4, lineHeight: 1.5, ...NUM }}>
+                            Ausgangsfassung {v.version} bleibt unverändert · Historie: {folge.historie.length} Einträge
+                            {" · "}Aktion: {folge.eintrag.aktion} · Prüfsumme: {folge.eintrag.hash.slice(0, 16)}…
+                            {" · "}{ketteOk ? "Kette gültig" : "Kette ungültig"}
+                            {" · "}Lokal angelegt (keine automatische Aktivierung oder Serverspeicherung).
+                          </div>
+                        </div>
+                        <Btn size="sm" kind={gewaehltId === vorschauSchluessel ? "primary" : "plain"}
+                          aria-expanded={gewaehltId === vorschauSchluessel}
+                          aria-label={`Diff-Vorschau für Nachfolge-Entwurf ${folge.vorlage.version} von ${v.name}`}
+                          onClick={() => setGewaehltId(gewaehltId === vorschauSchluessel ? null : vorschauSchluessel)}>
+                          {gewaehltId === vorschauSchluessel ? "Vorschau schließen" : "Entwurf-Vorschau"}
+                        </Btn>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+      </div>
 
       {gewaehlt && <GeruestVorschau m={m} geruest={gewaehlt} heuteTag={heuteTag} />}
     </div>
@@ -329,7 +648,7 @@ export function Tarifwerk({ sitz, akt }) {
             </div>
           </div>)}
 
-        <TarifvorlagenGerueste m={m} />
+        <TarifvorlagenGerueste m={m} sitz={sitz} />
       </div>
     </Card>);
 }
