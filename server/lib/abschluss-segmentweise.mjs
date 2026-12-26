@@ -40,7 +40,8 @@
    führt auf den gesperrten Weg dieser Stufe zurück.
    ========================================================================== */
 
-import { zerlegen, monatVon, MONATSFELDER } from "./scherben.mjs";
+import { monatVon, MONATSFELDER } from "./scherben.mjs";
+import { monatsTeil, hatMonatsTeile } from "./nachgeben.mjs";
 import { eigenerMandant } from "./rechte.mjs";
 import { ERSTES_UEBERTRAG_JAHR } from "./stundenkonto-uebertrag.mjs";
 
@@ -103,6 +104,8 @@ function aussenGeaendert(alt, neu, monat) {
   return false;
 }
 
+const ziffAbs = (c) => c >= 48 && c <= 57;
+
 /**
  * Die Teile für teileSchreiben: der ganze Kern (zerlegt, ohne Monatsdaten) und die Scherbe des Monats
  * (leer, wenn der Monat danach keine Einträge mehr hat — der Segmentschreiber entfernt sie dann).
@@ -117,8 +120,45 @@ export function abschlussTeile(gelesen, mAlt, mNeu, monat) {
   if (!objekt(gelesen) || !Array.isArray(gelesen.mandanten) || !objekt(mAlt) || !objekt(mNeu)) return null;
   if (mNeu.id !== mAlt.id || !MONAT.test(String(monat ?? ""))) return null;
   if (aussenGeaendert(mAlt, mNeu, monat)) return null;
-  const z = zerlegen({ ...gelesen, mandanten: gelesen.mandanten.map((x) => (x === mAlt ? mNeu : x)) });
-  const id = `${mAlt.id}::${monat}`;
-  const s = z.scherben.get(id);
-  return { kern: z.kern, scherben: [s || { mandantId: mAlt.id, monat, felder: Object.fromEntries(MONATSFELDER.map((f) => [f, {}])) }] };
+  const m0 = monat.charCodeAt(0), m1 = monat.charCodeAt(1), m2 = monat.charCodeAt(2),
+    m3 = monat.charCodeAt(3), m5 = monat.charCodeAt(5), m6 = monat.charCodeAt(6);
+  const scherbeFelder = Object.fromEntries(MONATSFELDER.map((f) => [f, {}]));
+  const mandanten = gelesen.mandanten.map((x) => {
+    const m = x === mAlt ? mNeu : x;
+    if (!objekt(m)) return m;
+    const rest = { ...m };
+    for (const feld of MONATSFELDER) {
+      const inhalt = m[feld];
+      if (!objekt(inhalt)) continue;
+      if (hatMonatsTeile(inhalt)) {
+        rest[feld] = {};
+        if (x === mAlt) {
+          const teil = monatsTeil(inhalt, monat);
+          scherbeFelder[feld] = teil ? { ...teil } : {};
+        }
+        continue;
+      }
+      rest[feld] = {};
+      const ks = Object.keys(inhalt);
+      for (let i = 0; i < ks.length; i++) {
+        const k = ks[i];
+        const p = k.indexOf("|");
+        const hatDatum = p >= 0 && k.length >= p + 8
+          && ziffAbs(k.charCodeAt(p + 1)) && ziffAbs(k.charCodeAt(p + 2))
+          && ziffAbs(k.charCodeAt(p + 3)) && ziffAbs(k.charCodeAt(p + 4))
+          && k.charCodeAt(p + 5) === 45
+          && ziffAbs(k.charCodeAt(p + 6)) && ziffAbs(k.charCodeAt(p + 7));
+        if (!hatDatum) {
+          rest[feld][k] = inhalt[k];
+        } else if (x === mAlt
+          && k.charCodeAt(p + 1) === m0 && k.charCodeAt(p + 2) === m1
+          && k.charCodeAt(p + 3) === m2 && k.charCodeAt(p + 4) === m3
+          && k.charCodeAt(p + 6) === m5 && k.charCodeAt(p + 7) === m6) {
+          scherbeFelder[feld][k] = inhalt[k];
+        }
+      }
+    }
+    return rest;
+  });
+  return { kern: { ...gelesen, mandanten }, scherben: [{ mandantId: mAlt.id, monat, felder: scherbeFelder }] };
 }

@@ -363,7 +363,8 @@
     "pruefung:p36-gesamt": "vitest run pruefungen/p36-w01-demo-krankmeldung-live.test.js pruefungen/p36-w02-altplan-upload-hygiene.test.js",
     "pruefung:p37-gesamt": "vitest run pruefungen/p37-w01-totp-grenze.test.js pruefungen/p37-w03-nicht-demo-flags.test.js",
     "pruefung:p38-gesamt": "vitest run pruefungen/p38-w01-rotation-versetzung-betrvg.test.js pruefungen/p38-w03-sidecar-und-klinik-e2e.test.js",
-    "pruefung:p39-gesamt": "vitest run pruefungen/p39-gemini-dev-api-qualitaet-budget.test.js"
+    "pruefung:p39-gesamt": "vitest run pruefungen/p39-gemini-dev-api-qualitaet-budget.test.js",
+    "pruefung:p40-gesamt": "vitest run pruefungen/p40-wp48-perf-paritaet.test.js"
   },
   "dependencies": {
     "@tabler/icons-react": "3.61.0",

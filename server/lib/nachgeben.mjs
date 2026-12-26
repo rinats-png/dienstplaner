@@ -324,3 +324,27 @@ export function jsonStrom(wert, { budgetMs = HAEPPCHEN_MS, stueckZeichen = 65536
     cancel() { abgebrochen = true; it.return(undefined); },
   }, { highWaterMark: 0 });
 }
+
+const MONATSTEILE = new WeakMap();
+const LEER_MONATSTEIL = Object.freeze({});
+
+/** Merkt je eingefrorenem zusammengesetztem Monatsfeld eine unveränderliche Kopie von Map(Monat -> eingefrorenes Scherbenfeld). */
+export function monatsTeileMerken(feldObj, nachMonat) {
+  if (!feldObj || typeof feldObj !== "object" || !Object.isFrozen(feldObj) || !(nachMonat instanceof Map)) return;
+  for (const v of nachMonat.values()) {
+    if (!v || typeof v !== "object" || !Object.isFrozen(v)) return;
+  }
+  MONATSTEILE.set(feldObj, new Map(nachMonat));
+}
+
+/** Liefert für ein gemerktes Monatsfeld direkt das unveränderliche Objekt genau eines Monats (oder {} wenn leer), sonst null. */
+export function monatsTeil(feldObj, monat) {
+  if (!feldObj || typeof feldObj !== "object") return null;
+  const map = MONATSTEILE.get(feldObj);
+  return map ? (map.get(monat) || LEER_MONATSTEIL) : null;
+}
+
+/** true, wenn `feldObj` nachweislich ohne undatierte/Kern-Schlüssel aus disjunkten Monatsscherben zusammengesetzt und eingefroren wurde. */
+export function hatMonatsTeile(feldObj) {
+  return !!(feldObj && typeof feldObj === "object" && MONATSTEILE.has(feldObj));
+}

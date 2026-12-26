@@ -382,17 +382,35 @@ export function istZeitFuer(m, p, d, da) {
   if (e && !e.bestaetigt && zurPruefung(e)) return { std: dauerAm(d, da), erfasst: false, abweichung: 0, zurPruefung: true };
   if (!e || !e.bestaetigt) return { std: dauerAm(d, da), erfasst: false, abweichung: 0 };
   /* Eine bei der Korrektur genannte Pause (WP-14) gilt vor der der Dienstart. Geteilter Dienst (W56 D-2): beide Abschnitte. */
-  const roh = istZeiten(e, da);
+  const gleichDa = istGleichDa(e, da);
+  const roh = gleichDa ? da : istZeiten(e, da);
   /* Nie negativ (WP-14b, M2): Altdaten mit einer Pause über der wirklichen Anwesenheit (Frühjahrsnacht)
      zählen 0 — eine negative Ist-Zeit zöge Konto, Zuschläge und Lohn ins Minus. */
-  const std = Math.max(0, dauerAm(d, roh));
+  const planStd = dauerAm(d, da);
+  const std = gleichDa ? Math.max(0, planStd) : Math.max(0, dauerAm(d, roh));
   /* WP-14c (F2): Eine Pause, die die Anwesenheit erreicht oder übersteigt (Altdaten), bleibt bei 0 h — aber nicht
      still: Sie ist ein Prüffall (`zurPruefung`), Konto und Auswertung weisen darauf hin. Dieselbe Grenze (>=) wie
      beim Stempeln und bei der Korrektur (pauseZuLang, mit der wirklichen Anwesenheit am Tag) — M-14c-1: vorher nur
      bei negativem Ist, Pause = Anwesenheit zählte still 0 h. Nur Kennzeichnung: Stunden und Daten bleiben. */
   const pauseErreicht = std <= 0 || pauseZuLang(roh.start, roh.ende, roh.pause, d, roh.zweiterAbschnitt);
-  return { std, erfasst: true, abweichung: Math.round((std - dauerAm(d, da)) * 100) / 100,
+  return { std, erfasst: true, abweichung: Math.round((std - planStd) * 100) / 100,
     ...(pauseErreicht ? { zurPruefung: true, pauseUeberAnwesenheit: true } : {}) };
+}
+
+function istGleichDa(e, da) {
+  return (!e.start || e.start === da.start) && (!e.ende || e.ende === da.ende)
+    && (e.pause === undefined || e.pause === null || !Number.isFinite(Number(e.pause)) || Number(e.pause) === (da.pause || 0))
+    && !(e.zweiterAbschnitt && typeof e.zweiterAbschnitt === "object")
+    && !(da && da.zweiterAbschnitt);
+}
+
+/** Nur die Ist-Stunden eines Dienstes (ohne Pause-/Abweichungsprüfung; exakt `istZeitFuer(m, p, d, da).std`). */
+export function istStundenFuer(m, p, d, da) {
+  if (!istVerfuegbar(m, p, d)) return null;
+  const e = m.erfassung ? m.erfassung[`${p.id}|${d}`] : null;
+  if (!e || !e.bestaetigt) return dauerAm(d, da);
+  if (istGleichDa(e, da)) return Math.max(0, dauerAm(d, da));
+  return Math.max(0, dauerAm(d, istZeiten(e, da)));
 }
 
 /**

@@ -649,6 +649,8 @@ jobs:
         run: npm run pruefung:p38-gesamt
       - name: P39 Gemini Developer API (Qualitätsprofil, global_pseudonymisiert & Monatsbudget-Deckel)
         run: npm run pruefung:p39-gesamt
+      - name: P40 WP-48.9 Perf-Härtung (Parität, plandaten-frist O(N), abdruecke:false)
+        run: npm run pruefung:p40-gesamt
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail

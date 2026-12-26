@@ -408,31 +408,33 @@ export function* stempelWiderspruchSchritte(altM, neuM, o = {}) {
 
   /* Ist-Zeit eines gestempelten Tages: nur über die Stempelkorrektur. */
   if ("erfassung" in neuM && objekt(neuM.erfassung)) {
-    const nE = neuM.erfassung;
-    const ksE = Object.keys(nE);
-    for (let i = 0; i < ksE.length; i++) {
-      if ((i & MASKE) === MASKE) yield;
-      const k = ksE[i], e = nE[k];
-      if (kurz && e === altE[k]) continue;                  // WP-48.6: derselbe Wert — gleich(e, a) gälte
-      const stempel = altS[k];
-      if (!objekt(stempel)) continue;                           // kein Stempel: gewöhnliche Erfassung
-      const a = altE[k];
-      if (gleich(e, a)) continue;
-      if (!objekt(e)) {
-        if (a === undefined && (e === null || e === undefined)) continue;
-        if (abgelaufen(k)) continue;
-        return nein("Die Ist-Zeit eines gestempelten Tages lässt sich nicht löschen.", k);
-      }
-      if (a !== undefined && !(o.vollSicht && weggelassenErkennbar(k)) && bekannteIstStaende(a, stempel).has(tupel(e))) continue;   // veraltete Kopie
-      return nein("Die Ist-Zeit eines gestempelten Tages ändert nur eine Stempelkorrektur (mit Grund) — das Original bleibt.", k);
-    }
-    if (o.vollSicht && !(kurz && neuM.erfassung === altE)) {
-      const ksA = Object.keys(altE);
-      for (let i = 0; i < ksA.length; i++) {
+    if (!(kurz && neuM.erfassung === altE)) {
+      const nE = neuM.erfassung;
+      const ksE = Object.keys(nE);
+      for (let i = 0; i < ksE.length; i++) {
         if ((i & MASKE) === MASKE) yield;
-        const k = ksA[i];
-        if (!objekt(altS[k]) || k in neuM.erfassung || abgelaufen(k) || !weggelassenErkennbar(k)) continue;
-        return nein("Die Ist-Zeit eines gestempelten Tages lässt sich nicht löschen.", k);
+        const k = ksE[i], e = nE[k];
+        if (kurz && e === altE[k]) continue;                  // WP-48.6: derselbe Wert — gleich(e, a) gälte
+        const stempel = altS[k];
+        if (!objekt(stempel)) continue;                           // kein Stempel: gewöhnliche Erfassung
+        const a = altE[k];
+        if (gleich(e, a)) continue;
+        if (!objekt(e)) {
+          if (a === undefined && (e === null || e === undefined)) continue;
+          if (abgelaufen(k)) continue;
+          return nein("Die Ist-Zeit eines gestempelten Tages lässt sich nicht löschen.", k);
+        }
+        if (a !== undefined && !(o.vollSicht && weggelassenErkennbar(k)) && bekannteIstStaende(a, stempel).has(tupel(e))) continue;   // veraltete Kopie
+        return nein("Die Ist-Zeit eines gestempelten Tages ändert nur eine Stempelkorrektur (mit Grund) — das Original bleibt.", k);
+      }
+      if (o.vollSicht) {
+        const ksA = Object.keys(altE);
+        for (let i = 0; i < ksA.length; i++) {
+          if ((i & MASKE) === MASKE) yield;
+          const k = ksA[i];
+          if (!objekt(altS[k]) || k in neuM.erfassung || abgelaufen(k) || !weggelassenErkennbar(k)) continue;
+          return nein("Die Ist-Zeit eines gestempelten Tages lässt sich nicht löschen.", k);
+        }
       }
     }
   } else if ("erfassung" in neuM && neuM.erfassung !== undefined && !objekt(neuM.erfassung)) {

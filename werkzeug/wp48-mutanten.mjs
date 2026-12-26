@@ -89,9 +89,18 @@ export const MUTANTEN = [
   { id: "K11", was: "Segmentschreiber ignoriert die Epoche", datei: "server/lib/bestand.mjs",
     ersetzungen: [["  if (erwarteteEpoche !== epoche)\n", "  if (false)\n"]], pruefungen: KERN },
   { id: "K12", was: "Schlüssel eines fremden Monats in einer Scherbe zugelassen", datei: "server/lib/bestand.mjs",
-    ersetzungen: [["if (monatVon(k) !== s.monat) throw", "if (monatVon(k) === null) throw"]], pruefungen: KERN },
+    ersetzungen: [[
+      "        if (p < 0 || k.length < p + 8\n"
+      + "          || k.charCodeAt(p + 1) !== m0 || k.charCodeAt(p + 2) !== m1\n"
+      + "          || k.charCodeAt(p + 3) !== m2 || k.charCodeAt(p + 4) !== m3\n"
+      + "          || k.charCodeAt(p + 5) !== 45 || k.charCodeAt(p + 6) !== m5\n"
+      + "          || k.charCodeAt(p + 7) !== m6)\n"
+      + "          throw teileFehler(\"Schlüssel außerhalb des Monats\");",
+      "        if (monatVon(k) === null)\n"
+      + "          throw teileFehler(\"Schlüssel außerhalb des Monats\");",
+    ]], pruefungen: KERN },
   { id: "K13", was: "Kern mit Monatsdaten zugelassen", datei: "server/lib/bestand.mjs",
-    ersetzungen: [["if (zerlegen(k).scherben.size) throw", "if (false) throw"]], pruefungen: KERN },
+    ersetzungen: [["if (kernHatDatierteSchluessel(k)) throw", "if (false) throw"]], pruefungen: KERN },
   { id: "K14", was: "unbekanntes Feld in einer Scherbe zugelassen (z. B. Freeze/Protokoll)", datei: "server/lib/bestand.mjs",
     ersetzungen: [["Object.keys(s.felder).some((f) => !MONATSFELDER.includes(f))", "false"]], pruefungen: KERN },
   { id: "K15", was: "Segmentschreiber ohne Journal (Schritte direkt)", datei: "server/lib/bestand.mjs",
@@ -185,7 +194,10 @@ export const MUTANTEN = [
     ersetzungen: [["    const s = await streng(`Scherbe ${b.key}`, () => store.get(b.key, { type: \"json\" }));\n    if (s === undefined || s === null) throw unlesbar(raum, `Scherbe ${b.key}`, \"verschwunden oder leer\");",
       "    const s = await store.get(b.key, { type: \"json\" }).catch(() => null);\n    if (!s) continue;"]], pruefungen: ABSCHLUSS },
   { id: "A5", was: "Scherbe des Monats nicht aus dem Ergebnis übernommen (leer geschrieben)", datei: "server/lib/abschluss-segmentweise.mjs",
-    ersetzungen: [["  const s = z.scherben.get(id);", "  const s = id && undefined;"]], pruefungen: ABSCHLUSS },
+    ersetzungen: [[
+      "  return { kern: { ...gelesen, mandanten }, scherben: [{ mandantId: mAlt.id, monat, felder: scherbeFelder }] };",
+      "  return { kern: { ...gelesen, mandanten }, scherben: [{ mandantId: mAlt.id, monat, felder: Object.fromEntries(MONATSFELDER.map((f) => [f, {}])) }] };",
+    ]], pruefungen: ABSCHLUSS },
   { id: "A6", was: "Schalter immer an", datei: "server/lib/schalter.mjs",
     ersetzungen: [["export const abschlussSegmentweiseAn = () => process.env.CENTRIC_ABSCHLUSS_SEGMENTWEISE === \"true\";", "export const abschlussSegmentweiseAn = () => true;"]], pruefungen: ABSCHLUSS },
   { id: "A7", was: "Auswahl-Lesen ohne gehaltene Raumsperre erlaubt", datei: "server/lib/bestand.mjs",

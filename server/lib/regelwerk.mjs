@@ -206,15 +206,26 @@ function dstSonntage(jahr) {
   }
   return s;
 }
+const MONATSTAGE_RW = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const ziffRW = (c) => c >= 48 && c <= 57;
 export function dauerAm(datum, d) {
   if (d && !d.zweiterAbschnitt && typeof d.start === "string" && typeof d.ende === "string") {
     if (typeof datum === "string" && datum.length === 10 && datum.charCodeAt(4) === 45 && datum.charCodeAt(7) === 45) {
-      const jahr = (datum.charCodeAt(0) - 48) * 1000 + (datum.charCodeAt(1) - 48) * 100 + (datum.charCodeAt(2) - 48) * 10 + (datum.charCodeAt(3) - 48);
-      if (jahr >= 2000 && jahr <= 2999) {
-        const n = tagNr(datum);
-        if (Number.isInteger(n)) {
-          const ds = dstSonntage(jahr);
-          if (n !== ds[0] - 1 && n !== ds[0] && n !== ds[1] - 1 && n !== ds[1]) return dauer(d);
+      const c0 = datum.charCodeAt(0), c1 = datum.charCodeAt(1), c2 = datum.charCodeAt(2), c3 = datum.charCodeAt(3);
+      const c5 = datum.charCodeAt(5), c6 = datum.charCodeAt(6), c8 = datum.charCodeAt(8), c9 = datum.charCodeAt(9);
+      if (ziffRW(c0) && ziffRW(c1) && ziffRW(c2) && ziffRW(c3) && ziffRW(c5) && ziffRW(c6) && ziffRW(c8) && ziffRW(c9)) {
+        const jahr = (c0 - 48) * 1000 + (c1 - 48) * 100 + (c2 - 48) * 10 + (c3 - 48);
+        const mo = (c5 - 48) * 10 + (c6 - 48);
+        const tag = (c8 - 48) * 10 + (c9 - 48);
+        const maxTag = mo === 2 && ((jahr % 4 === 0 && jahr % 100 !== 0) || jahr % 400 === 0) ? 29 : MONATSTAGE_RW[mo];
+        if (jahr >= 2000 && jahr <= 2999 && mo >= 1 && mo <= 12 && tag >= 1 && tag <= maxTag) {
+          /* DST-Sprünge in Europe/Berlin liegen immer am letzten Sonntag im März/Oktober (≥ 25.); ds−1 ist ≥ 24. */
+          if ((mo !== 3 && mo !== 10) || tag <= 23) return dauer(d);
+          const n = tagNr(datum);
+          if (Number.isInteger(n)) {
+            const ds = dstSonntage(jahr);
+            if (n !== ds[0] - 1 && n !== ds[0] && n !== ds[1] - 1 && n !== ds[1]) return dauer(d);
+          }
         }
       }
     }
