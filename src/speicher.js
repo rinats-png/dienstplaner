@@ -450,10 +450,38 @@ export async function demosStreng() {
   return d.demos;
 }
 
-/** Liste der Demozugänge — ohne Anmeldung abrufbar. */
+let demosBremse = null;
+/** Zuletzt gemeldete Ratenbegrenzung beim Abruf der Demoliste (HTTP 429 + Retry-After), sonst null. */
+export const demosWartezeit = () => demosBremse;
+
+/** Verständlicher Wartezeit-Hinweis, wenn GET /api/demos unter geteilter IP in HTTP 429 läuft (W15 P2-1). */
+export function demosWarteHinweis(sekunden, serverText = "") {
+  const s = Number.isFinite(Number(sekunden)) && Number(sekunden) > 0 ? Math.ceil(Number(sekunden)) : 60;
+  const dauer = s > 60 ? `${Math.ceil(s / 60)} Minuten (${s} Sekunden)` : `${s} ${s === 1 ? "Sekunde" : "Sekunden"}`;
+  const nachsatz = typeof serverText === "string" && serverText.trim()
+    ? serverText.trim()
+    : `Bitte in ${dauer} erneut versuchen.`;
+  return `Die Beispielbetriebe sind wegen vieler gleichzeitiger Abrufe kurzzeitig pausiert (Wartezeit: ${dauer}). ${nachsatz} Mit Zugangscode kannst du dich direkt anmelden.`;
+}
+
+/** Liste der Demozugänge — ohne Anmeldung abrufbar. Bei HTTP 429 rückwärtskompatibel leeres Array mit { status: 429, retryAfter, text, hinweis }. */
 export async function demos() {
+  demosBremse = null;
   try {
     const a = await fetch("/api/demos");
+    if (a.status === 429) {
+      let d = null;
+      try { d = await a.json(); } catch { await rumpfVerwerfen(a); }
+      const kopfSek = Number(a.headers && typeof a.headers.get === "function" ? a.headers.get("retry-after") : NaN);
+      const rumpfSek = Number(d && d.wartet);
+      const retryAfter = Number.isFinite(kopfSek) && kopfSek > 0
+        ? Math.ceil(kopfSek)
+        : (Number.isFinite(rumpfSek) && rumpfSek > 0 ? Math.ceil(rumpfSek) : 60);
+      const text = d && typeof d.text === "string" ? d.text.trim() : "";
+      const hinweis = demosWarteHinweis(retryAfter, text);
+      demosBremse = Object.freeze({ status: 429, retryAfter, text, hinweis });
+      return Object.assign([], demosBremse);
+    }
     if (!a.ok) { await rumpfVerwerfen(a); return []; }
     return (await a.json()).demos || [];
   } catch { return []; }

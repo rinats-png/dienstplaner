@@ -106,7 +106,8 @@ export function lohnLayoutDatei(m, ym, id, wahl) {
   const dateiname = l.kurz ? name.replace(/\.csv$/, `_${l.kurz}.csv`) : name;
   if (l.id === "standard") return { layout: l, text: datevCSV(m, ym, { mitPlan }), bytes: null, typ: "text/csv;charset=utf-8", dateiname,
     zeilen: saetze.length, ersetzt: [] };
-  const roh = l.form === "breit" ? breitText(l, saetze, ym, marke) : langText(l, saetze, ym, marke);
+  /* W55: NFD-Eingaben (z. B. „u“ + U+0308) vor Vergleich/Export in NFC bringen. */
+  const roh = (l.form === "breit" ? breitText(l, saetze, ym, marke) : langText(l, saetze, ym, marke)).normalize("NFC");
   if (l.id === "ansi") {
     const k = kodiereWindows1252(roh);
     return { layout: l, text: k.text, bytes: k.bytes, typ: "text/csv;charset=windows-1252", dateiname, zeilen: saetze.length, ersetzt: k.ersetzt };

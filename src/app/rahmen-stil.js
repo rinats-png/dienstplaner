@@ -56,7 +56,7 @@ export const rahmenStil = () => `
 /* --------------------------- Bereichspillen ----------------------------- */
 .bereiche{padding:5px; gap:2px; background:var(--rahmen-kachel); border-color:var(--c-line-soft);
   box-shadow:var(--schatten);}
-.bpille{padding:0 16px; font-size:13.5px; color:var(--c-text);}
+.bpille{padding:0 16px; font-size:13.5px; color:var(--v4-text, var(--c-text));}
 .bpille:hover{background:var(--c-flaeche-still);}
 .bpille.on{background:var(--rahmen-an-grund); color:var(--rahmen-an-schrift); font-weight:620;}
 /* Zähler an der Pille wie in der Referenz (.hauptnav .zahl: --krit, Schrift in Kachelfarbe) */
@@ -66,7 +66,7 @@ export const rahmenStil = () => `
 .unterleiste{height:auto; min-height:calc(var(--unter-hoehe) + 4px); padding-block:4px;}
 .unterleiste nav{gap:4px; row-gap:4px; align-items:center; flex-wrap:wrap; overflow-x:visible; padding-left:calc(var(--luft) - 14px); padding-right:var(--luft); -webkit-mask-image:none; mask-image:none;}
 .utab{height:36px; padding:0 14px; border-bottom:0; border-radius:var(--r-pille); font-size:13px; font-weight:500;}
-.utab.on{background:var(--rahmen-kachel); color:var(--c-text); box-shadow:var(--schatten);}
+.utab.on{background:var(--rahmen-kachel); color:var(--v4-text, var(--c-text)); box-shadow:var(--schatten);}
 
 /* --------------------------- Telefon-Reiter ----------------------------- */
 .m-tabs{left:12px; right:12px; bottom:calc(10px + env(safe-area-inset-bottom)); height:auto; padding:6px;
@@ -219,8 +219,8 @@ html:has(.m-kopf){scroll-padding-top:76px;}
   .leiste-zu .seitenleiste .bereiche .bpille svg{display:block !important; width:22px; height:22px; flex-shrink:0; opacity:1; visibility:visible;}
   .leiste-zu .seitenleiste .bereiche .bpille .bname{position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden;
     clip:rect(0,0,0,0); white-space:nowrap; border:0;}
-  /* Abzeichen in der oberen rechten Ecke der Pille, klein und außerhalb des Symbols (Symbol 22 px mittig, Pille 48 px). */
-  .leiste-zu .seitenleiste .bereiche .bpille .bzahl{position:absolute; top:-3px; right:-5px; margin:0; min-width:16px; height:16px;
+  /* Abzeichen in der oberen rechten Ecke der Pille, klein und bündig innerhalb der 48-px-Pille (kein 5-px-Innenüberlauf, scrollWidth <= clientWidth). */
+  .leiste-zu .seitenleiste .bereiche .bpille .bzahl{position:absolute; top:-2px; right:-0px; margin:0; min-width:16px; height:16px;
     font-size:10px; line-height:16px; padding:0 4px; pointer-events:none;}
   .leiste-zu .seitenleiste .bereiche .bpille[aria-current="page"]::before{top:12px; bottom:12px;}
   .leiste-zu .seitenleiste .sfuss{padding:12px 0;}
@@ -310,6 +310,10 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
     .sw-root:not(.feldmodus) .m-tabs button.on,
     .sw-root:not(.feldmodus) .tabbar button.on{background-color:transparent; background-image:var(--c15-akzent-flaeche);
       color:var(--c15-knopf); border-color:var(--c15-licht); box-shadow:var(--c15-kante), var(--c15-tiefe);}
+    :root[data-thema="dunkel"] .sw-root:not(.feldmodus) .m-tabs button.on,
+    :root[data-thema="dunkel"] .sw-root:not(.feldmodus) .tabbar button.on,
+    html[data-v4-thema="dunkel"] .sw-root:not(.feldmodus) .m-tabs button.on,
+    html[data-v4-thema="dunkel"] .sw-root:not(.feldmodus) .tabbar button.on{border-color:var(--v4-steuer);}
   }
 }
 .feldmodus .m-tabs, .feldmodus .tabbar{background-image:none; background-color:var(--v4-bg); border-color:var(--v4-line-stark);
@@ -562,6 +566,33 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
 }
 @media (max-width: 1024px) and (max-height: 500px) and (orientation: landscape){
   .tourleiste{bottom:calc(60px + env(safe-area-inset-bottom)) !important;}
+}
+/* W15 P1-1 (SURGE-W43): 844×390 Querformat / max-height: 500px — kompaktes Docking von div.tourleiste.noprint ohne Verdeckung
+   rechtsbündiger Primäraktionen („Endgültig bestätigen“, „Ablehnen“) sowie ausreichender unterer Inhalts-/Scrollpuffer. */
+@media (max-height: 500px){
+  div.tourleiste.noprint{bottom:calc(6px + env(safe-area-inset-bottom)) !important; max-height:min(36dvh, 140px) !important;}
+  div.tourleiste.noprint .tour-titel{display:none;}
+  div.tourleiste.noprint[aria-label$="eingeklappt"]{width:fit-content; max-width:min(280px, calc(100vw - 20px));}
+  div.tourleiste.noprint[aria-label$="eingeklappt"] > div:first-child{height:2px !important;}
+  div.tourleiste.noprint[aria-label$="eingeklappt"] > div:nth-child(2){padding:2px 6px 2px 8px !important; gap:4px !important;}
+  div.tourleiste.noprint[aria-label$="eingeklappt"] .btn{padding-inline:8px !important; font-size:12px !important;}
+  html:has(.tourleiste:not([style*="display: none"])){scroll-padding-bottom:calc(164px + env(safe-area-inset-bottom));}
+  .sw-root:has(.tourleiste:not([style*="display: none"])) .bereich,
+  .sw-root:has(.tourleiste:not([style*="display: none"])) main.bereich{padding-bottom:calc(164px + env(safe-area-inset-bottom));}
+  html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){scroll-padding-bottom:calc(80px + env(safe-area-inset-bottom));}
+  .sw-root:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])) .bereich,
+  .sw-root:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])) main.bereich{padding-bottom:calc(80px + env(safe-area-inset-bottom));}
+}
+@media (max-width: 1024px) and (max-height: 500px){
+  div.tourleiste.noprint{bottom:calc(58px + env(safe-area-inset-bottom)) !important; max-height:min(34dvh, 136px) !important;}
+  .sw-root:not(:has(.tc-shell[data-layout="rail"])) div.tourleiste.noprint[aria-label$="eingeklappt"]{
+    left:max(10px, env(safe-area-inset-left)) !important; right:auto !important; margin:0 !important;}
+  html:has(.tabbar):has(.tourleiste:not([style*="display: none"])){scroll-padding-bottom:calc(216px + env(safe-area-inset-bottom));}
+  .sw-root:has(.tabbar):has(.tourleiste:not([style*="display: none"])) .bereich,
+  .sw-root:has(.tabbar):has(.tourleiste:not([style*="display: none"])) main.bereich{padding-bottom:calc(216px + env(safe-area-inset-bottom));}
+  html:has(.tabbar):has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){scroll-padding-bottom:calc(140px + env(safe-area-inset-bottom));}
+  .sw-root:has(.tabbar):has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])) .bereich,
+  .sw-root:has(.tabbar):has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])) main.bereich{padding-bottom:calc(140px + env(safe-area-inset-bottom));}
 }
 
 /* Tauschbörse: Token-gestützter Platzhalter wenn kein Dienst zugeordnet ist (CR-04-VIS) */

@@ -637,7 +637,7 @@
 /* --------------------------------------------------------------------------
    4. Crystal Light & Midnight Amber — Barrierefreie Rückfälle & Druck
    -------------------------------------------------------------------------- */
-@supports not (backdrop-filter: blur(1px)) {
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   html[data-v4-app] section[aria-label="Branchenmodule"] {
     background-color: var(--v4-flaeche);
     background-image: none;

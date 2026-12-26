@@ -57,8 +57,10 @@ export function konditionText(k) {
   return k.art;
 }
 
-export function KundenKonditionenKarte({ sitz }) {
-  const berechtigt = !!sitz && sitz.rolle !== "betreiber" && !!sitz.mandant
+export function KundenKonditionenKarte({ sitz, demo = false }) {
+  const istDemo = demo === true || !!(sitz && sitz.demo === true)
+    || (typeof SP.zugangsdaten === "function" && SP.zugangsdaten()?.demo === true);
+  const berechtigt = !istDemo && !!sitz && sitz.rolle !== "betreiber" && !!sitz.mandant
     && (darf(sitz, "org.edit") || ["leitung", "kunde"].includes(sitz.zugangRolle));
 
   const [daten, setDaten] = useState(null);

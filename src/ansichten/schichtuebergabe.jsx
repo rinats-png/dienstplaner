@@ -44,7 +44,7 @@ export function Schichtuebergabe({ sitz, akt }) {
   return (
     <div>
       <H1 rubrik={begriff(m, "einheit")}
-        sub={`Die ${begriff(m, "uebergabe").toLowerCase()} hält fest, was die übernehmende Schicht wissen muss. Sie ist nachträglich nicht mehr änderbar — Ergänzungen werden angehängt.`}
+        sub={`Die ${begriff(m, "uebergabe")} hält fest, was die übernehmende Schicht wissen muss. Sie ist nachträglich nicht mehr änderbar — Ergänzungen werden angehängt.`}
         /* flexWrap: Einheit, Datum und Dienst passten bei 320 px (mit Einheitswahl bis 430 px) nicht in eine Zeile. */
         right={<div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           {waehltEinheit(sitz) && <label><span className="nurLeser">Einheit</span>

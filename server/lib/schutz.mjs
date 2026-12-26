@@ -133,6 +133,15 @@ export function adressKuerzel(adresse) {
    -------------------------------------------------------------------------- */
 const lokal = new Map();
 
+/** W38: Schlüssel der Prozesskarten `lokal` und `not` werden gekappt (Speicher-DoS durch überlange, vom Aufrufer
+    beeinflusste Kennungen). Kurze Schlüssel bleiben unverändert; lange behalten ihr Präfix (startsWith-Löschungen) und
+    bekommen einen Hash des Ganzen als Suffix, damit verschiedene lange Schlüssel nicht kollidieren. */
+export const SCHLUESSEL_MAX = 200;
+export function schluesselKappen(k) {
+  const t = String(k);
+  return t.length <= SCHLUESSEL_MAX ? t : `${t.slice(0, 120)}~${createHash("sha256").update(t).digest("hex").slice(0, 32)}`;
+}
+
 /* --------------------------------------------------------------------------
    GLEITENDES FENSTER
 
@@ -171,6 +180,7 @@ const gewichtet = (laufend, vorig, anteil) => laufend + vorig * (1 - anteil);
 /** Vermerkt einen Versuch im Speicher. `bis`: bis wann der Eintrag gebraucht wird —
     das Ende des NÄCHSTEN Fensters, weil er dort noch als „voriges“ zählt. */
 function lokalZaehlen(schluessel, bis) {
+  schluessel = schluesselKappen(schluessel);
   const jetzt = Date.now();
   const eintrag = lokal.get(schluessel);
   if (!eintrag || eintrag.bis < jetzt) {
@@ -188,6 +198,7 @@ function lokalZaehlen(schluessel, bis) {
 
 /** Zeitstempel eines Speichereintrags, ohne zu zählen. */
 function lokalZeiten(schluessel) {
+  schluessel = schluesselKappen(schluessel);
   const eintrag = lokal.get(schluessel);
   return eintrag && eintrag.bis >= Date.now() ? eintrag.zeiten : [];
 }
@@ -407,8 +418,8 @@ async function atomarLoeschen(schluesselListe) {
 async function zaehlerLeeren(s, art, kennung, fenster) {
   const laufend = `${art}:${kennung}:${fenster}`;
   const vorig = `${art}:${kennung}:${fenster - 1}`;
-  lokal.delete(laufend);
-  lokal.delete(vorig);
+  lokal.delete(schluesselKappen(laufend));
+  lokal.delete(schluesselKappen(vorig));
   /* Alle Fenster dieser Kennung — der Doppelpunkt am Ende des Präfixes
      (versucheLoeschen) trennt sie von längeren Kennungen. */
   await versucheLoeschen(s, `${art}:${kennung}`);
@@ -448,6 +459,8 @@ export const GRENZEN = {
   "einladung-annehmen": { versuche: 8, fenster: 300, sperre: 300, steigend: true, max: 7200, failClosed: true,
     stufeVerfall: 3600 },
   demo:      { versuche: 20,  fenster: 300,  sperre: 300,  failClosed: true },
+  /* W38: GET /api/demos (Auflisten) zählt getrennt von POST /api/demo (Einlösen), damit Listenaufrufe das Öffnen nicht sperren. */
+  demos:     { versuche: 60,  fenster: 300,  sperre: 60,   failClosed: true },
   einrichten: { versuche: 5,   fenster: 600,  sperre: 1800, steigend: true, max: 86400, failClosed: true },
   zugaenge:   { ...ZUGAENGE_ZAHLEN },
   /* Eigener Zähler für Raumlöschungen (/api/raum-loeschen) mit identischen Zahlen wie `zugaenge`:
@@ -1022,17 +1035,26 @@ export function herkunftErlaubt(req) {
   const methode = (req.method || "GET").toUpperCase();
   if (methode === "GET" || methode === "HEAD" || methode === "OPTIONS") return true;
   const roh = req.headers.get("origin");
-  if (!roh || roh === "null") return true;          // kein Browserblatt
-  let fremd;
-  try { fremd = new URL(roh).host; } catch { return false; }
+  if (roh === null || roh === undefined) return true;          // kein Browserblatt (Skripte, Sicherungsläufe)
+  /* W38: Ein vorhandener, aber leerer oder literaler „null“-Origin (sandboxed iframe, data:/file:, Redirect-Kette) ist
+     kein fehlender Kopf, sondern eine undurchsichtige Browserherkunft — zustandsändernd abweisen. */
+  if (!String(roh).trim() || String(roh).trim() === "null") return false;
+  let fremd, fremdScheme;
+  try { const u = new URL(roh); fremd = u.host; fremdScheme = u.protocol; } catch { return false; }
+  if (!fremd || (fremdScheme !== "http:" && fremdScheme !== "https:")) return false;
+  let eigenScheme = null;
   const eigen = new Set();
-  try { eigen.add(new URL(req.url).host); } catch { /* ohne */ }
+  try { const u = new URL(req.url); if (u.host) { eigen.add(u.host); eigenScheme = u.protocol; } } catch { /* ohne */ }
   /* Kein ungeprüfter x-forwarded-host: server.mjs übernimmt diesen Kopf
      nur von vertrauten Proxys (CENTRIC_VERTRAUTE_PROXYS) in req.url und
      entfernt ihn sonst. */
   const host = req.headers.get("host");
-  if (host) eigen.add(String(host).split(",")[0].trim());
-  return eigen.has(fremd);
+  if (host) { const h = String(host).split(",")[0].trim(); if (h) eigen.add(h); }
+  if (!eigen.has(fremd)) return false;
+  /* Scheme-Downgrade: Kommt die Anfrage als https an, darf der Origin nicht http sein. Umgekehrt (Origin https, req.url http)
+     bleibt erlaubt: so sieht es hinter einem TLS-terminierenden Proxy aus. */
+  if (eigenScheme === "https:" && fremdScheme === "http:") return false;
+  return true;
 }
 
 /* --------------------------------------------------------------------------
@@ -1507,7 +1529,7 @@ export async function eigeneVermerkeZuruecknehmen(b) {
   if (!e || typeof e !== "object") return;
   if (typeof e.herkunft === "string") await takt().delete(e.herkunft).catch(() => {});
   if (typeof e.lokal === "string" && e.zeit !== null && e.zeit !== undefined) {
-    const eintrag = lokal.get(e.lokal);
+    const eintrag = lokal.get(schluesselKappen(e.lokal));
     if (eintrag && Array.isArray(eintrag.zeiten)) {
       const i = eintrag.zeiten.lastIndexOf(e.zeit);
       if (i >= 0) eintrag.zeiten.splice(i, 1);
@@ -1647,7 +1669,7 @@ export async function spurLesen(tage) {
   for (let i = 0; i < (tage || 7); i++) {
     const d = new Date(heute.getTime() - i * 86400000).toISOString().slice(0, 10);
     /* Bewusst ausgeschlossen: „lesen“ und „auskunft“ (W170 / F18: pruefungen/w170-f18-br-lesen.test.js). */
-    for (const art of ["anmelden", "anmelden-konto", "betrieb-waehlen", "demo", "einladung", "einrichten",
+    for (const art of ["anmelden", "anmelden-konto", "betrieb-waehlen", "demo", "demos", "einladung", "einrichten",
       "fehler", "import", "kontakt", "konto-sitzung", "loeschbuch", "loeschen", "loeschlauf", "lohnfreigabe",
       "moduldaten", "passwort-setzen", "passwort-vergessen", "passwort-zuruecksetzen", "planhistorie",
       "registrierung", "rueckmeldung", "schreiben", "sicherung", "sicherungsschluessel", "starten",
@@ -1788,6 +1810,7 @@ const not = new Map();
 /** `bis`: Ende des NÄCHSTEN Fensters — dort zählt der Eintrag noch gleitend
     als „voriges“ mit. */
 function notZaehlen(schluessel, bis, schritt = 1) {
+  schluessel = schluesselKappen(schluessel);
   const jetzt = Date.now();
   const eintrag = not.get(schluessel);
   if (!eintrag || eintrag.bis < jetzt) {
@@ -1801,6 +1824,7 @@ function notZaehlen(schluessel, bis, schritt = 1) {
 }
 
 function notLesen(schluessel) {
+  schluessel = schluesselKappen(schluessel);
   const eintrag = not.get(schluessel);
   return eintrag && eintrag.bis >= Date.now() ? eintrag.n : 0;
 }
@@ -2332,8 +2356,8 @@ export function lastbremse(art, kennung, versuche) {
   if (n > grenze) {
     /* Wie bremse(): Sperre setzen, Zähler leeren — wer Retry-After befolgt, kommt wieder durch. */
     lastSperre.set(basis, ms + g.sperre * 1000);
-    not.delete(`${basis}:${f}`);
-    not.delete(`${basis}:${f - 1}`);
+    not.delete(schluesselKappen(`${basis}:${f}`));
+    not.delete(schluesselKappen(`${basis}:${f - 1}`));
     if (lastSperre.size > 500) for (const [k, v] of lastSperre) if (v < ms) lastSperre.delete(k);
     /* `neu`: Diese Anfrage hat die Sperre gesetzt (Review-Auflage M2). Nur sie
        wird protokolliert — jede weitere Abweisung derselben Sperre schriebe

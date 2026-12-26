@@ -17,6 +17,7 @@ import { ModulBerichtigung } from "../komponenten/modul-berichtigung.jsx";
 import { LoeschKategorien, LoeschProtokoll, PlanhistorieVerwaltung, WAHL_KATEGORIEN } from "../komponenten/datenschutz-zusatz.jsx";
 import { auswertungAn } from "../lib/auswertung-schalter.js";
 import { darf, nurPruefzugang } from "../lib/berechtigung.js";
+import { zugangsdaten } from "../speicher.js";
 import { Supportzugriff } from "./supportzugriff.jsx";
 
 /* Kachel je Frist (Designreferenz 41): große Zahl, darunter der Knopf „Frist ändern“; er öffnet das Feld — derselbe
@@ -370,7 +371,7 @@ export function Datenschutz({ sitz, akt }) {
         und alle drei sind hier nachrechenbar, bevor etwas geschieht. Was hier steht, ist nachgerechnet — die Vorschau
         benutzt denselben Code wie die Ausführung.
       </p>
-      {darf(sitz, "org.edit") && !sitz?.demo && !sitz?.nurSicherung && !sitz?.intelligence && !sitz?.platzhalter && !nurPruefzugang(sitz) && sitz?.rolle !== "betreiber" && <Supportzugriff eingebettet />}
+      {darf(sitz, "org.edit") && !sitz?.demo && !(typeof zugangsdaten === "function" && zugangsdaten()?.demo === true) && !sitz?.nurSicherung && !sitz?.intelligence && !sitz?.platzhalter && !nurPruefzugang(sitz) && sitz?.rolle !== "betreiber" && <Supportzugriff eingebettet sitz={sitz} />}
 
       {rueckfrage && (
         <Fenster titel={rueckfrage.titel} breit={520} onClose={() => schliesseRueckfrage(false)}>

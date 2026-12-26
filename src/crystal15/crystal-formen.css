@@ -554,13 +554,24 @@ button.c15f-einlass {
 .c15f-nav-eintrag {
   position: relative;
 }
+.seitenleiste .bpille.on {
+  border: 1px solid var(--v4-akzent-auf-dunkel);
+}
+html[data-v4-app] .leiste-zu .seitenleiste .bereiche .c15f-nav-eintrag.bpille .bzahl {
+  top: 1px;
+  right: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
 @media screen and (forced-colors: none) {
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    html[data-v4-app] .sw-root:not(.feldmodus) .seitenleiste .c15f-nav-eintrag.bpille.on,
     html[data-v4-app] .sw-root:not(.feldmodus) .seitenleiste .c15f-nav-eintrag[aria-current="page"] {
       background-image:
         radial-gradient(ellipse 96px 46px at 14% 110%, var(--c15-glanz), transparent),
         var(--c15-akzent-flaeche, var(--sl-an));
       color: var(--c15-knopf, var(--sl-schrift));
+      border: 1px solid var(--v4-akzent-auf-dunkel);
       box-shadow: var(--c15-kante);
     }
     html[data-v4-app] .sw-root:not(.feldmodus) .seitenleiste .c15f-nav-eintrag[aria-current="page"]::before {

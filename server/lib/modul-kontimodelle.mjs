@@ -42,9 +42,16 @@ export const KONTI_RICHTWERTE = Object.freeze({ serie: 5, nachtserie: 3 });
 /** Grenzen der Eingabe des Assistenten (gegen unsinnige oder teure Eingaben). */
 export const KONTI_GRENZEN = Object.freeze({ gruppenMax: 40, zyklusMax: 366 });
 
+import { addDays, between, dauer, dauerAm, dow, ruhezeitStunden, uhrversatz } from "./regelwerk.mjs";
+
 const FREI = (t) => !t || t === "-";
 const toMin = (s) => { const [h, m] = String(s).split(":").map(Number); return h * 60 + m; };
-const dauerH = (d) => { let x = toMin(d.ende) - toMin(d.start); if (x <= 0) x += 1440; return x / 60; };
+const dauerH = (d) => {
+  if (!d || typeof d !== "object") return 0;
+  const p = Number.isFinite(d.pause) && d.pause > 0 ? d.pause : 0;
+  const res = dauer({ ...d, pause: p });
+  return Number.isFinite(res) && res > 0 ? res : 0;
+};
 /** Stunden eines Dienstes im Nachtfenster 23–6 Uhr (wie modellPruefen). */
 const nachtH = (d) => {
   const s = toMin(d.start); let e = toMin(d.ende); if (e <= s) e += 1440;
@@ -83,8 +90,6 @@ function besetzungAm(modell, i) {
   }
   return z;
 }
-
-import { addDays, between, dauer, dauerAm, dow, ruhezeitStunden, uhrversatz } from "./regelwerk.mjs";
 
 /** Höchste zulässige Spanne für einen expliziten Ausgleichszeitraum (4 Jahre inkl. Schaltjahr). */
 export const KONTI_AUSGLEICH_TAGE_MAX = 1461;
@@ -315,7 +320,7 @@ export function kontiKennzahlen(modell, dienstzeiten, opt = {}) {
     for (let i = 6; i < 7 * len && !sonntagsarbeit; i += 7) sonntagsarbeit = Object.keys(besetzungAm(modell, i)).length > 0;
   }
 
-  return { zyklus: len, wochenstunden: r2(stunden / (len / 7)), dienste: anzahl,
+  return { zyklus: len, wochenstunden: len ? r2(stunden / (len / 7)) : 0, dienste: anzahl,
     luecken: Object.values(luecken).reduce((a, b) => a + b, 0),
     maxSerie, maxNacht, ruheUnter11, einzel, rueckwaerts, mindestJeDienst, sonntagsarbeit, unbekannteDienste, proTag };
 }
@@ -328,11 +333,22 @@ export function kontiKennzahlen(modell, dienstzeiten, opt = {}) {
  * @returns {{ versatzTage: number|null, gleichmaessig: boolean, besetzung?: Record<string, number>, grund?: string }}
  */
 export function versatzVorschlag(tage, gruppen) {
+  if (!Array.isArray(tage) || !tage.length || tage.length > KONTI_GRENZEN.zyklusMax
+    || tage.some((t) => typeof t !== "string" || t.length > 12)) {
+    return { versatzTage: null, gleichmaessig: false, grund: `Die Dienstfolge braucht 1 bis ${KONTI_GRENZEN.zyklusMax} gültige Tage.` };
+  }
+  if (!Number.isInteger(gruppen) || gruppen < 1 || gruppen > KONTI_GRENZEN.gruppenMax) {
+    return { versatzTage: null, gleichmaessig: false, grund: `Die Zahl der Gruppen liegt zwischen 1 und ${KONTI_GRENZEN.gruppenMax}.` };
+  }
   const len = tage.length;
-  const kandidaten = [];
-  if (len % gruppen === 0) kandidaten.push(len / gruppen);
-  for (let v = 1; v < len; v++) if (!kandidaten.includes(v)) kandidaten.push(v);
   const dienste = [...new Set(tage.filter((t) => !FREI(t)))];
+  if (!dienste.length) {
+    return { versatzTage: null, gleichmaessig: false, grund: "Die Dienstfolge enthält keinen Dienst." };
+  }
+  const kandidaten = [];
+  const teiler = len % gruppen === 0 ? (gruppen === 1 ? 0 : len / gruppen) : null;
+  if (teiler !== null) kandidaten.push(teiler);
+  for (let v = 1; v < len; v++) if (!kandidaten.includes(v)) kandidaten.push(v);
   for (const v of kandidaten) {
     const m = { tage, gruppen, versatzTage: v };
     const erster = besetzungAm(m, 0);
@@ -343,7 +359,7 @@ export function versatzVorschlag(tage, gruppen) {
     }
     if (gleich) return { versatzTage: v, gleichmaessig: true, besetzung: erster };
   }
-  return { versatzTage: len % gruppen === 0 ? len / gruppen : null, gleichmaessig: false,
+  return { versatzTage: teiler, gleichmaessig: false,
     grund: `Mit ${gruppen} Gruppen und ${len} Tagen Folge gibt es keinen Versatz, der jeden Dienst täglich gleich besetzt.` };
 }
 
@@ -354,6 +370,9 @@ export function versatzVorschlag(tage, gruppen) {
  * @returns {string[][]}
  */
 export function kontiSchichtfolge(modell, anzahlTage) {
+  if (pruefeKontiModell(modell) !== null || !Number.isInteger(anzahlTage) || anzahlTage < 1 || anzahlTage > KONTI_AUSGLEICH_TAGE_MAX) {
+    return [];
+  }
   const len = modell.tage.length;
   const zeilen = [];
   for (let g = 0; g < modell.gruppen; g++) {
@@ -380,6 +399,11 @@ export function kontiSchichtfolge(modell, anzahlTage) {
 export function jahresabgleich(kennzahlen, sollWochenstunden, stundenJeFreischicht, opt = {}) {
   if (!Number.isFinite(sollWochenstunden) || !(sollWochenstunden > 0))
     return { offen: true, text: "Sollzeit nicht hinterlegt — ohne sie lässt sich die Jahresarbeitszeit nicht abgleichen.", eingetragen: false };
+  if (!kennzahlen || typeof kennzahlen !== "object"
+    || typeof kennzahlen.wochenstunden !== "number"
+    || !Number.isFinite(kennzahlen.wochenstunden)
+    || kennzahlen.wochenstunden < 0)
+    return { offen: true, text: "Wochenstunden des Modells nicht bewertbar — ohne gültige Kennzahl lässt sich die Jahresarbeitszeit nicht abgleichen.", eingetragen: false };
   const zrRoh = ausgleichsZeitraum(opt);
   if (zrRoh && "fehler" in zrRoh)
     return { offen: true, text: zrRoh.fehler, eingetragen: false };

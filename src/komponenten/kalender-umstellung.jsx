@@ -68,16 +68,19 @@ const hatUmstellungsHinweis = (stand) => !!stand && (stand.eigeneAltLinks > 0 ||
 /**
  * Lädt den Stand vom Server und zeigt den Hinweis; nach „Neuen Link erzeugen“ wird neu geladen.
  * Mit `titel` erscheint eine Karte nur dann, wenn tatsächlich ein Hinweis vorliegt (keine leere Karte).
- * @param {{ neuErzeugen?: () => Promise<any>, melde?: (t: string) => void, titel?: string }} props
+ * @param {{ neuErzeugen?: () => Promise<any>, melde?: (t: string) => void, titel?: string, demo?: boolean }} props
  */
-export function KalenderUmstellung({ neuErzeugen, melde, titel }) {
+export function KalenderUmstellung({ neuErzeugen, melde, titel, demo = false }) {
+  const istDemo = demo === true || (typeof SP.zugangsdaten === "function" && SP.zugangsdaten()?.demo === true);
   const [stand, setStand] = useState(null);
   const [runde, setRunde] = useState(0);
   useEffect(() => {
+    if (istDemo) { setStand(null); return undefined; }
     let aktiv = true;
     SP.kalenderUmstellung().then((d) => { if (aktiv) setStand(d); });
     return () => { aktiv = false; };
-  }, [runde]);
+  }, [runde, istDemo]);
+  if (istDemo) return null;
   const hinweis = (
     <KalenderUmstellungHinweis stand={stand}
       onNeu={neuErzeugen ? async () => { if (await neuErzeugen() !== false && melde) melde("Neuer Link erzeugt. Bitte im Kalender neu abonnieren."); setRunde((x) => x + 1); } : undefined} />);

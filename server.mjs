@@ -510,16 +510,18 @@ async function statisch(req, res, pfad) {
   if (gesehen.includes(etag) || gesehen.includes("*")) { res.writeHead(304, kopf); res.end(); return; }
   if (regMeta) {
     if (!regMetaCache || regMetaCache.datei !== datei || regMetaCache.size !== info.size || regMetaCache.mtimeMs !== info.mtimeMs) {
-      const roh = await readFile(datei, "utf8");
+      const roh = await readFile(datei, "utf8").catch(() => null);
+      if (roh === null) { json(res, 404, { fehler: "Nicht gefunden." }); return; }
       const html = roh.includes('name="centric-registrierung"')
         ? roh
         : roh.replace("</head>", '<meta name="centric-registrierung" content="1"></head>');
       regMetaCache = { datei, size: info.size, mtimeMs: info.mtimeMs, buf: Buffer.from(html, "utf8") };
     }
-    kopf["content-length"] = regMetaCache.buf.length;
+    const regBuf = regMetaCache.buf;
+    kopf["content-length"] = regBuf.length;
     res.writeHead(200, kopf);
     if (req.method === "HEAD") { res.end(); return; }
-    res.end(regMetaCache.buf);
+    res.end(regBuf);
     return;
   }
   if (alsBr) kopf["content-encoding"] = "br";

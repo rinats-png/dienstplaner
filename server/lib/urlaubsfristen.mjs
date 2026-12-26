@@ -87,7 +87,7 @@ export const tagVon = (zeit) => {
     const t = Date.parse(zeit);
     if (Number.isFinite(t)) return betriebstag(new Date(t));
   }
-  return zeit.slice(0, 10);
+  return null;
 };
 /** Letzter Tag des Monats, der k Monate nach dem Dezember des Jahres j liegt (k = 0: 31.12.j, 3: 31.03.j+1). */
 export const monatsende = (j, k) => iso(Date.UTC(j, 12 + k, 0));

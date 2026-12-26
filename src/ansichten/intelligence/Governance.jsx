@@ -10,7 +10,7 @@ import { KiCreditsKarte } from "../../komponenten/ki-credits-karte.jsx";
 import { C } from "../../farben.js";
 import { fDatum } from "../../lib/datum.js";
 import { vertretungText } from "../../lib/rollen.js";
-import { governanceLaden } from "../../speicher.js";
+import { governanceLaden, zugangsdaten } from "../../speicher.js";
 
 export const GOVERNANCE_ROLLEN = Object.freeze(["leitung", "planer", "betriebsrat"]);
 export const GOVERNANCE_TEXTE = Object.freeze({
@@ -87,15 +87,19 @@ export function GovernanceBlaetter({ blaetter, mandant = null }) {
     </>);
 }
 
-/** Andere Rollen fragen den Server gar nicht erst. */
-export function Governance({ sitz, laden = governanceLaden }) {
+/** Andere Rollen und öffentliche Demositzungen fragen den Server gar nicht erst. */
+export function Governance({ sitz, laden = governanceLaden, demo = false }) {
+  const istDemo = demo === true || !!(sitz && sitz.demo === true)
+    || (typeof zugangsdaten === "function" && zugangsdaten()?.demo === true);
   const r = sitz && sitz.person && sitz.person.rolle ? sitz.person.rolle : sitz && sitz.rolle;
   const [blaetter, setBlaetter] = useState(null);
   const stand = sitz && sitz.mandant && sitz.mandant.einstellungen ? sitz.mandant.einstellungen.kiSteuerung : null;
   useEffect(() => {
+    if (istDemo) { setBlaetter(null); return undefined; }
     let aktiv = true;
     if (GOVERNANCE_ROLLEN.includes(r)) laden().then((b) => { if (aktiv) setBlaetter(b); }).catch(() => {});
     return () => { aktiv = false; };
-  }, [laden, r, stand]);
+  }, [laden, r, stand, istDemo]);
+  if (istDemo) return null;
   return GOVERNANCE_ROLLEN.includes(r) ? <GovernanceBlaetter blaetter={blaetter} mandant={sitz.mandant} /> : null;
 }

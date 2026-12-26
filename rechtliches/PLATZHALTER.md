@@ -113,7 +113,7 @@ Die Marken in den fünf angezeigten Texten tragen eine Kennung. Sie bezeichnen n
 | B-12 | IONOS-Vertragsunterlagen (Version, Datum, Anhänge, Unterauftragnehmer, E-Mail-Produkt, Webmail, TOM, Drittlandzugriffe) | Datenschutz § 10, AVV, VVT, TOM T-23 |
 | B-13 | Acronis-Sicherung (Region, Plan, Aufbewahrung, Verschlüsselung, Wiederherstellungsprobe); Roh-IP-Protokolle von Caddy und Hoster | Datenschutz § 3, § 10, AVV, VVT, Löschkonzept, Einzelvertrag |
 | B-14 | Betriebsmodus des Datenschutzlaufs in der Produktion | Löschkonzept |
-| B-15 bis B-22 | Vertragsparameter: Preise (kommerzielle und rechtliche Freigabe der Preisversion `2026-12-21` / PREISARCHITEKTUR 2027; die Altversion `2026-12-19` ist im Quelltext vollständig abgeschlossen, Bestandsschutz), Zahlungsziel, Rücklastschrift-Behandlung und Sperrschwelle, Kündigung, Haftung, Preisänderung, Fristen nach Vertragsende, Gerichtsstand, Betriebszusagen | AGB, AVV § 11, Einzelvertrag |
+| B-15 bis B-22 | Vertragsparameter: Preise (kommerzielle und rechtliche Freigabe der Preisversion `2026-12-24` / BE-02 auf Basis PREISARCHITEKTUR 2027; die Altversionen `2026-12-21`, `2026-12-19` und `2026-12-11` sind im Quelltext vollständig hinterlegt, Bestandsschutz), Zahlungsziel, Rücklastschrift-Behandlung und Sperrschwelle, Kündigung, Haftung, Preisänderung, Fristen nach Vertragsende, Gerichtsstand, Betriebszusagen | AGB, AVV § 11, Einzelvertrag |
 | B-23 | Fristen im AVV (Ankündigung Unterauftragsverarbeiter, Prüfungen) | AVV § 6, § 10 |
 | B-24 | Aggregierte Kennzahlen aus Kundendaten (findet nicht statt?) | AGB § 12, AVV § 1 |
 | B-25 | Form des Vertragsschlusses | Einzelvertrag |

@@ -627,16 +627,43 @@ function preisdatenStrukturPruefen(daten) {
   }
   if (Array.isArray(daten.intelligence)) {
     for (const it of daten.intelligence) {
-      if (it && it.apiBudget !== undefined && it.apiBudget !== null) {
-        return "Externes KI-Budget (apiBudget) muss null bleiben (Gate geschlossen).";
+      if (it && it.apiBudget !== undefined && it.apiBudget !== null && !istErlaubtesBe02IntelligenceBudget(it)) {
+        return "Externes KI-Budget (apiBudget) muss null oder verbindlicher BE-02-Wert (8/20/35 €) bleiben (Gate geschlossen).";
       }
     }
   }
   if (daten.creditZusatzpaket && istObjekt(daten.creditZusatzpaket)
-    && daten.creditZusatzpaket.apiBudgetErhoehung !== undefined && daten.creditZusatzpaket.apiBudgetErhoehung !== null) {
-    return "apiBudgetErhoehung muss null bleiben (Gate geschlossen).";
+    && daten.creditZusatzpaket.apiBudgetErhoehung !== undefined && daten.creditZusatzpaket.apiBudgetErhoehung !== null
+    && !istErlaubteBe02ZusatzErhoehung(daten.creditZusatzpaket)) {
+    return "apiBudgetErhoehung muss null oder verbindlicher BE-02-Wert (+4 € für zusatz_500) bleiben (Gate geschlossen).";
+  }
+  if (Array.isArray(daten.creditNachbuchungen)) {
+    for (const nb of daten.creditNachbuchungen) {
+      if (nb && nb.apiBudget !== undefined && nb.apiBudget !== null && !istErlaubtesBe02NachbuchungsBudget(nb)) {
+        return "Nachbuchungs-apiBudget muss null oder verbindlicher BE-02-Wert (+4 € für zusatz_500) bleiben (Gate geschlossen).";
+      }
+    }
   }
   return null;
+}
+
+function istErlaubtesBe02IntelligenceBudget(it) {
+  return Boolean(
+    it && typeof it.id === "string"
+    && PREISVERSIONEN[PREISVERSION_BE02].intelligence.some((b) => b.id === it.id && b.apiBudget === it.apiBudget),
+  );
+}
+
+function istErlaubteBe02ZusatzErhoehung(cz) {
+  const ref = PREISVERSIONEN[PREISVERSION_BE02].creditZusatzpaket;
+  return Boolean(cz && cz.id === ref.id && cz.apiBudgetErhoehung === ref.apiBudgetErhoehung);
+}
+
+function istErlaubtesBe02NachbuchungsBudget(nb) {
+  return Boolean(
+    nb && typeof nb.id === "string"
+    && PREISVERSIONEN[PREISVERSION_BE02].creditNachbuchungen.some((b) => b.id === nb.id && b.apiBudget === nb.apiBudget),
+  );
 }
 
 /**
@@ -1012,9 +1039,8 @@ export function oeffentlichenSnapshotErstellen(versionDaten) {
     ? Object.entries(v.pakete).map(([id, preis]) => ({ id, preis }))
     : [];
 
-  const istBe02Verbindlich = v === PREISVERSIONEN[PREISVERSION_BE02];
   const intelligence = (Array.isArray(v.intelligence) ? v.intelligence : []).map((t) => {
-    if (!istBe02Verbindlich && t && t.apiBudget !== undefined && t.apiBudget !== null) {
+    if (t && t.apiBudget !== undefined && t.apiBudget !== null && !istErlaubtesBe02IntelligenceBudget(t)) {
       throw new Error("Snapshot abgelehnt: apiBudget muss null bleiben (Gate geschlossen).");
     }
     return {
@@ -1028,6 +1054,18 @@ export function oeffentlichenSnapshotErstellen(versionDaten) {
       ...(t.aufAnfrage ? { aufAnfrage: true } : {}),
     };
   });
+  if (v.creditZusatzpaket && istObjekt(v.creditZusatzpaket)
+    && v.creditZusatzpaket.apiBudgetErhoehung !== undefined && v.creditZusatzpaket.apiBudgetErhoehung !== null
+    && !istErlaubteBe02ZusatzErhoehung(v.creditZusatzpaket)) {
+    throw new Error("Snapshot abgelehnt: apiBudgetErhoehung muss null bleiben (Gate geschlossen).");
+  }
+  if (Array.isArray(v.creditNachbuchungen)) {
+    for (const nb of v.creditNachbuchungen) {
+      if (nb && nb.apiBudget !== undefined && nb.apiBudget !== null && !istErlaubtesBe02NachbuchungsBudget(nb)) {
+        throw new Error("Snapshot abgelehnt: apiBudget muss null bleiben (Gate geschlossen).");
+      }
+    }
+  }
 
   const snapshot = {
     version: String(v.id || AKTUELLE_PREISVERSION),

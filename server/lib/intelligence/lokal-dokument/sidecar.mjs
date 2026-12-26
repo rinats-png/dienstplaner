@@ -185,6 +185,10 @@ function ocrZielPruefen(rohUrl) {
   if (parsed.username || parsed.password || parsed.search || parsed.hash) {
     return { url: null, healthUrl: null, fehler: true };
   }
+  const rohHostMatch = /^http:\/\/([^/?#:]+)(?::\d*)?(?:[/?#]|$)/i.exec(text);
+  if (!rohHostMatch || !ERLAUBTE_OCR_HOSTS.has(rohHostMatch[1].toLowerCase())) {
+    return { url: null, healthUrl: null, fehler: true };
+  }
   if (!ERLAUBTE_OCR_HOSTS.has(parsed.hostname.toLowerCase())) {
     return { url: null, healthUrl: null, fehler: true };
   }

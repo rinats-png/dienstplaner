@@ -76,20 +76,21 @@ const bauprobe = MODUS === "lauf" ? it
    Pin-Nachzug 2026-12-24 (Bundle-V): datenschutz.html (§ 2 Caddy-Vorlage/Hosting-Protokolle, § 6 reale Speicher-Schlüssel).
    Pin-Nachzug 2026-12-24 (Bundle-Y): preise.html, branchen.html, faq.html (4 neue aktive Pakete ambulante_pflege, logistik,
    werk_objektschutz, komplexe_wechselschicht von Z3 auf Z5 „buchbar“; alle 4 Rechtstexte unverändert).
-   Pin-Nachzug 2026-12-25 (P31-W09): datenschutz.html (§ 2 Caddy-/Zugriffsdaten-Abgleich, § 3 Consent Mode V2 Basic Signale & Speicher-Typen). */
+   Pin-Nachzug 2026-12-25 (P31-W09): datenschutz.html (§ 2 Caddy-/Zugriffsdaten-Abgleich, § 3 Consent Mode V2 Basic Signale & Speicher-Typen).
+   Pin-Nachzug 2026-12-26 (SURGE-W133): seitenweiter Footer Rechtliches „AV-Vertrag (AVV)“ / Hilfe „AV-Unterlagen“ & branchen.html Einleitung („Acht Branchenpakete …; 13 weitere Branchenpakete“). */
 const Z5_TEXT_SHA = {
-  "impressum.html": "c0d3e079dfe009fc7edcf60fd747f527df9a42baa9501e839ec4ef07d0b3f7cf",
-  "datenschutz.html": "11498443a91058c938b1622d96ac0879223102dc080e6dc770247e9a760f32be",
-  "agb.html": "32b54f5638d44448fe4117dacf2b379b64fdda24ac7e91b73cd6aaf7d880f9cb",
-  "barrierefreiheit.html": "9f241ae7dfa673067ae4ba49b46ccbf04d579549136a26b9ad7c1c918c788ae6",
-  "kontakt.html": "2be1e51c17d5f7c196cd87fe820b1396746ee2a2f74f9f987ca0683a507ef65d",
-  "sicherheit.html": "82f5ec7c99ad64f095a51d841dc3fb092b73c280367b580510ad1af47f733feb",
-  "wissen.html": "ff4228fca0dbcf467865b6c50e6ae93246fcabd5cb5e3ab91918cfec5faddab6",
-  "preise.html": "9789a0c0a9848113ae7fd255ce80247da9e02c6d57ae1876bad971a64fae403e",
-  /* NEU-3A/§6 (Bundle-Y, 2026-12-24): alle 8 aktiven Pakete auf Z5 „buchbar“ (13 zurückgestellte Z1-Pakete unverändert). */
-  "branchen.html": "a7d5df287cb874afc5f7089fec17aef7595bea661560a34f0dd673b91e568270",
-  "faq.html": "ac99120cfd1643b389edd6c815266cc929ba43c6ccbde533bccadcd45528aad7",
-  "404.html": "04cd37e5ad0799678c55ad2df3ed89669ee613fdd54f291e46c925246d97bdd5",
+  "impressum.html": "aabde578f9b48ecb701c581eafa7639cbebf0e3d24a3f20dfefb10747e28cd8a",
+  "datenschutz.html": "be3ded7d6eeb3653bb1d1d4d0096ffe9d35506bc77607ac16e1db3b8f571a965",
+  "agb.html": "9db0e166764499823b3b5580333235c3d633164d7a765522b24da02807b6c6d3",
+  "barrierefreiheit.html": "6a9e2cdc388b76d9768ed4779b862746f4d5294be72d741382d3c1cd2b82b426",
+  "kontakt.html": "3bfad8200611beea499770a3197fee2130b81b364da98a7dc52497ec3e411df4",
+  "sicherheit.html": "65f7dde839a117b51743d84cf7681a2f7b9f1689dbf901773235e46eac9f0936",
+  "wissen.html": "31cde91553e5f66dae5b4dd53ea18f9612beff5128174bd61418b8e906192418",
+  "preise.html": "9ff0a6f1904a751fe171debe33580fb571485bade85f431353ab32e443bc799b",
+  /* NEU-3A/§6 (Bundle-Y, 2026-12-24) + SURGE-W133: alle 8 aktiven Pakete auf Z5 „buchbar“; Einleitung nennt explizit „Acht Branchenpakete …; 13 weitere Branchenpakete“. */
+  "branchen.html": "194b702448a87504db4492cf87c740d2efcbb6e9e5ab27ae036f314d9c27e270",
+  "faq.html": "de335e18a1c4239ab353dcf9b2570a0afb7279bf17d0f32f674692f92fa00028",
+  "404.html": "5127dfe60df6587e477da90277364f7a90520f2328562bed423b234d5e84facc",
 };
 const RECHNER = {
   anzahl: 144000,
@@ -114,12 +115,13 @@ const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrier
    Pin-Neubasierung 2026-12-24 (W-WEB-03): Footer-Link „Datenschutzeinstellungen“ & datenschutz.html (§ 3, § 8).
    Pin-Nachzug 2026-12-24 (Bundle-T): datenschutz.html (§ 5 Testzugang an reale Laufzeitschalter angeglichen).
    Pin-Nachzug 2026-12-24 (Bundle-V): datenschutz.html (§ 2 Caddy-Vorlage/Hosting-Protokolle, § 6 reale Speicher-Schlüssel).
-   Pin-Nachzug 2026-12-25 (P31-W09): datenschutz.html (§ 2 Caddy-/Zugriffsdaten-Abgleich, § 3 Consent Mode V2 Basic Signale & Speicher-Typen). */
+   Pin-Nachzug 2026-12-25 (P31-W09): datenschutz.html (§ 2 Caddy-/Zugriffsdaten-Abgleich, § 3 Consent Mode V2 Basic Signale & Speicher-Typen).
+   Pin-Nachzug 2026-12-26 (SURGE-W133): Footer Rechtliches „AV-Vertrag (AVV)“ / Hilfe „AV-Unterlagen“ & AVV-Verlinkung in datenschutz.html (§§ 5, 6; Rechtstextwortlaut unverändert). */
 const RECHTS_TEXT_SHA_OHNE_BANNER = {
-  "impressum.html": "e764f3450a6cdbca618acee29455ccc77462df89a5da0543139e9c4a03ff9294",
-  "datenschutz.html": "5238bea324677d5e099e442a4ef8bf761ecb8cb233e6c614d90f6259d0de3cbd",
-  "agb.html": "e3f1bd45e842e130cb1f62e3f5cfe459c3f14a762ad9231c07b7b1854f9c96c3",
-  "barrierefreiheit.html": "5184dd54bfd1f35ba5c00a1ffec8c9d9f1926d71d33ab038cdb6b1ed5f570043",
+  "impressum.html": "11b4f57161a0c41bb1cd46e442702b331cefa9f179b1a2628d3c7505e2dc8ce3",
+  "datenschutz.html": "6a1c758432e1f83fb91415460c036b47511237355b814dbe7a2dc0b0c5bb8459",
+  "agb.html": "1d495000bc6374a540f071b4dc0da0f0fd5f8cf0f561f4794c19fc885287c88c",
+  "barrierefreiheit.html": "4baad4b2f3b901c159b2c511925bcec4b6a2d40402be42f754ea233bc0509324",
 };
 const ohneHinweisBand = (html) => html.replace(/<aside\b[^>]*class="hinweis-band"[^>]*>[\s\S]*?<\/aside>/gi, "");
 /* Diese Seiten sind umgestaltet UND inhaltlich ergänzt (Beispielansichten, Wochenplan, Zyklusleiste); alle anderen behalten
@@ -648,7 +650,7 @@ describe("website-crystal: Wächter (Zeitgeber, Speicher, Fokus, Lesefläche, er
       expect(r[1]).toMatch(/display:inline-block/);
       expect(r[1]).toMatch(/padding-block:2px/);
       expect(r[1], "die Auffüllung verschiebt das Layout nicht").toMatch(/margin-block:-2px/);
-      expect(lesen(w, "preise.html"), "Verweis „Zum Paket“ trägt die Klasse").toMatch(/<a class="paket-verweis" href="branchen\.html#[^"]+">Zum Paket<\/a>/);
+      expect(lesen(w, "preise.html"), "Verweis „Zum Paket“ trägt die Klasse und aria-label").toMatch(/<a class="paket-verweis" href="branchen\.html#[^"]+" aria-label="Zum Paket [^"]+">Zum Paket<\/a>/);
     } finally { rmSync(w, { recursive: true, force: true }); }
   });
 

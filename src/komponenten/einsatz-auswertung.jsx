@@ -12,6 +12,7 @@ import { fKurz, zeitpunktText } from "../lib/datum.js";
 import { AUTOMATISCH_TEXT, OHNE_ANGABE_TEXT, PRUEFSTAND } from "../../server/lib/pruefstand.mjs";
 import { Btn, Card, Field, Inp, Sel } from "../ui/bausteine.jsx";
 import { krankRolle } from "../lib/berechtigung.js";
+import { sitzRolle } from "../lib/planer-oberflaeche.js";
 
 const stunden = (min) => `${(Math.round(((min || 0) / 60) * 100) / 100).toLocaleString("de-DE")} h`;
 const ARTEN = { nacht: "Nacht", sonntag: "Sonntag", feiertag: "Feiertag", samstag: "Samstag" };
@@ -54,7 +55,7 @@ function Ergebnis({ d }) {
 }
 
 export function EinsatzAuswertungKarte({ sitz, personId, ym, api = SP, start = null }) {
-  if (!auswertungAn("einsatzAuswertung") || !sitz || !sitz.person || sitz.person.rolle !== "leitung") return null;
+  if (!auswertungAn("einsatzAuswertung") || !sitz || !sitz.person || sitzRolle(sitz) !== "leitung") return null;
   return <Karte key={String(personId)} personId={personId} ym={ym} api={api} start={start} />;
 }
 
@@ -75,7 +76,7 @@ function Karte({ personId, ym, api, start }) {
   return (
     <Card className="kachel-karte auswertung-karte" data-einsatz-auswertung>
       <div className="kachel-karte-kopf"><strong>Einsätze im Monat · Rechenkern-Gegenrechnung</strong></div>
-      <div>Zeigt die erfassten Einsätze abschnittsgenau, nur zum Lesen. Jeder Abruf wird protokolliert.</div>
+      <div>Zeigt die erfassten Einsätze abschnittsgenau, nur zum Lesen. Jeder Abruf wird protokolliert. Die Auswertung kann zur Leistungs- oder Verhaltenskontrolle geeignet sein und ist nach § 87 Abs. 1 Nr. 6 BetrVG mitbestimmungspflichtig: vor dem Einsatz den Betriebsrat beteiligen.</div>
       <div className="zeilenkachel">
         <Field label="Monat der Auswertung"><Inp type="month" value={monat} disabled={laeuft}
           onChange={(ev) => { setWahl(ev.target.value); setDaten(null); setFehler(null); }} /></Field>
@@ -89,15 +90,15 @@ function Karte({ personId, ym, api, start }) {
 /* Nachweise ungeplant verlängerter Einsätze: erfassen (betroffene Person oder Leitung) und entscheiden (Leitung, vier
    Augen). Geladen erst auf Knopfdruck. Ändert keine Ist-Zeit. `start`: ein schon geladener Stand (Prüfung). */
 export function EinsatzNachweisKarte({ sitz, m, personId, api = SP, start = null }) {
-  if (!auswertungAn("einsatzNachweis") || !sitz || !sitz.person || sitz.person.rolle === "betriebsrat") return null;
-  if (sitz.person.rolle !== "leitung" && sitz.person.id !== personId) return null;
+  if (!auswertungAn("einsatzNachweis") || !sitz || !sitz.person || sitzRolle(sitz) === "betriebsrat") return null;
+  if (sitzRolle(sitz) !== "leitung" && sitz.person.id !== personId) return null;
   return <Nachweise key={String(personId)} m={m} personId={personId} api={api} start={start} leitung={krankRolle(sitz) === "leitung"} />;
 }
 
 /* Löschlauf-Vorschau der Leitung: Die Nachweise liegen neben dem Bestand — was davon fällig ist, zählt der Server.
    `stand`: Betrieb der Oberfläche, nach dessen Änderung neu gefragt wird. `start`: ein schon geladener Stand (Prüfung). */
 export function LoeschlaufNachweise({ sitz, stand, api = SP, start = null }) {
-  const darf = auswertungAn("einsatzNachweis") && !!sitz && !!sitz.person && sitz.person.rolle === "leitung";
+  const darf = auswertungAn("einsatzNachweis") && !!sitz && !!sitz.person && sitzRolle(sitz) === "leitung";
   const [f, setF] = useState(start);
   useEffect(() => {
     if (!darf) return;

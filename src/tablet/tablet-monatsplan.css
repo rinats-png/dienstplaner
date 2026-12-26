@@ -352,6 +352,8 @@ table.tmp-raster {
   font-size: 12px;
   line-height: 1.2;
   overflow: hidden;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
   user-select: none;
   cursor: pointer;
 }

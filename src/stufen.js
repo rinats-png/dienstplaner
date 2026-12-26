@@ -78,13 +78,18 @@ export const branchenpaketeZeile = (liste = BRANCHENMODULE, freigaben = PAKET_FR
 
 /** Hinweis unter der Paketauswahl des Rechners, passend zum Paketstand. */
 export const branchenpaketeHinweis = (liste = BRANCHENMODULE, freigaben = PAKET_FREIGABEN) => {
-  const ent = tarifVon(preisversion(AKTUELLE_PREISVERSION), "enterprise");
+  const pv = preisversion(AKTUELLE_PREISVERSION);
+  const ent = tarifVon(pv, "enterprise");
+  const corp = tarifVon(pv, "corporate");
   const n = ent ? ent.paketeInklusive : 0;
+  const nCorp = corp ? corp.paketeInklusive : 0;
   const anzahlText = n === 1 ? "ein Paket" : `${n} Pakete`;
+  const corpText = nCorp > 0 ? ` (in Corporate ${nCorp === 1 ? "ein Paket" : `${nCorp} Pakete`})` : "";
+  const corpBald = nCorp > 0 ? ` und in Corporate ${nCorp === 1 ? "ein Paket" : `${nCorp} Pakete`}` : "";
   return einPaketBuchbar(liste, freigaben)
-    ? `In Enterprise ${n === 1 ? "ist ein Paket" : `sind ${n} Pakete`} nach Kundenwahl enthalten — ohne Auswahl die ${n === 1 ? "teuerste" : `${n} teuersten`} berechenbaren. Klinik enthält Pflege ohne Doppelberechnung.`
+    ? `In Enterprise ${n === 1 ? "ist ein Paket" : `sind ${n} Pakete`} nach Kundenwahl enthalten${corpText} — ohne Auswahl die ${n === 1 ? "teuerste" : `${n} teuersten`} berechenbaren. Klinik enthält Pflege ohne Doppelberechnung.`
     : "Branchenpakete sind in Vorbereitung und noch nicht buchbar. Sobald ein Paket buchbar ist, "
-      + `gehört in Enterprise ${anzahlText} dazu. `
+      + `gehört in Enterprise ${anzahlText}${corpBald} dazu. `
       + "Kein Paket wird ohne Ihre ausdrückliche Auswahl gebucht.";
 };
 

@@ -29,7 +29,7 @@ import {
   Sel,
 } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
-import { sitzungsKopf } from "../speicher.js";
+import { sitzungsKopf, zugangsdaten } from "../speicher.js";
 
 const UMFAENGE = [
   { id: "konfiguration", label: "Konfiguration", beschreibung: "Betriebseinstellungen, Tarifstand und aktive Modulschalter (ohne Geheimnisse)." },
@@ -87,10 +87,12 @@ async function standardAbruf(pfad, init = {}) {
   return daten;
 }
 
-export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false }) {
+export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false, demo = false, sitz = null }) {
+  const istDemo = demo === true || !!(sitz && sitz.demo === true)
+    || (typeof zugangsdaten === "function" && zugangsdaten()?.demo === true);
   const [grants, setGrants] = useState([]);
   const [audit, setAudit] = useState([]);
-  const [laedt, setLaedt] = useState(true);
+  const [laedt, setLaedt] = useState(!istDemo);
   const [aktionLaeuft, setAktionLaeuft] = useState(false);
   const [fehler, setFehler] = useState("");
   const [meldung, setMeldung] = useState("");
@@ -104,6 +106,13 @@ export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false 
   const [formFehler, setFormFehler] = useState("");
 
   const laden = useCallback(async () => {
+    if (istDemo) {
+      setGrants([]);
+      setAudit([]);
+      setFehler("");
+      setLaedt(false);
+      return;
+    }
     setLaedt(true);
     setFehler("");
     try {
@@ -115,7 +124,7 @@ export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false 
     } finally {
       setLaedt(false);
     }
-  }, [apiAufruf]);
+  }, [apiAufruf, istDemo]);
 
   useEffect(() => {
     laden();
@@ -126,6 +135,7 @@ export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false 
   };
 
   const erstellen = async () => {
+    if (istDemo) return;
     setFormFehler("");
     setMeldung("");
     if (supportfallId.trim().length < 3) {
@@ -175,6 +185,7 @@ export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false 
   };
 
   const widerrufen = async (grantId) => {
+    if (istDemo) return;
     setFehler("");
     setMeldung("");
     setAktionLaeuft(true);
@@ -195,6 +206,8 @@ export function Supportzugriff({ apiAufruf = standardAbruf, eingebettet = false 
   const aktiveGrants = grants.filter((g) => g.status === "aktiv");
   const beendeteGrants = grants.filter((g) => g.status !== "aktiv");
   const leseZugriffe = audit.filter((a) => a.ereignis === "zugriff").length;
+
+  if (istDemo && eingebettet) return null;
 
   return (
     <section aria-label="Zeitbegrenzter Support-Lesezugriff">

@@ -44,6 +44,7 @@ import {
 import { WACHSTUMSSCHUTZ_STANDARD, wachstumsschutzBewerten, wachstumsschutzAnzeige } from "../../server/lib/wachstumsschutz.mjs";
 import { eur } from "../lib/format.js";
 import { heute } from "../lib/datum.js";
+import { zugangsdaten } from "../speicher.js";
 import "../crystal15/betreiber-mobil.css";
 import "../crystal15/kaufmaennisch.css";
 
@@ -187,7 +188,7 @@ export function TarifwechselKarte({
   jahresvorauszahlungProzent = undefined,
   proMaxMitarbeiter = undefined,
   onWechselVorschlag = undefined,
-  mitServer = false,
+  mitServer: mitServerProp = false,
   istBetreiber = false,
   serverBasis = "",
   fetchFn = undefined,
@@ -195,7 +196,11 @@ export function TarifwechselKarte({
   wachstumsschutz = null,
   wachstumsschutzOverride = null,
   istNeukunde = false,
+  demo = false,
 }) {
+  const istDemo = demo === true || !!(mandant && mandant.demo === true)
+    || (typeof zugangsdaten === "function" && zugangsdaten()?.demo === true);
+  const mitServer = Boolean(mitServerProp) && !istDemo;
   const [deltaMA, setDeltaMA] = useState(0);
   const [deltaStandorte, setDeltaStandorte] = useState(0);
   const [serverStand, setServerStand] = useState(null);

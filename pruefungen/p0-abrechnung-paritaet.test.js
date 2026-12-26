@@ -310,7 +310,7 @@ describe("P0-ABRECHNUNG-01: Kanonische Enterprise-Inklusivpakete über alle Wege
     expect(html).toContain("1. Inklusivpaket");
     expect(html).toContain("2. Inklusivpaket");
     expect(html).toContain("Manuell gewählt");
-    expect(html).toContain("Pflege und Rettungsdienst ist in Klinik enthalten");
+    expect(html).toContain("Pflege ist in Klinik enthalten");
     expect(html).toContain("kein 2. Inklusivplatz");
     expect(html).toContain("Wirksam ab 01.01.2027");
     expect(html).toContain("70,00");

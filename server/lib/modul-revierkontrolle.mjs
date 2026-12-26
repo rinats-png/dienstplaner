@@ -466,12 +466,15 @@ export function revierkontrolleZusammen(alt, neu, berechtigung, kontext = {}) {
 
   const ausnahme = kontext && istObjekt(kontext.ausnahme) ? kontext.ausnahme : null;
   const istLoeschung = !!ausnahme && ausnahme.modul === REVIERKONTROLLE_ID && ausnahme.art === "loeschung";
+  /* W58 F-04: Art. 16 (Berichtigung) bleibt wie Art. 17 auch auf abgeschaltetem Modul möglich (modul-wege.mjs); der
+     Waisenschutz (unten) wird weiterhin nur bei Löschung gelockert. */
+  const istAusnahme = istLoeschung || (!!ausnahme && ausnahme.modul === REVIERKONTROLLE_ID && ausnahme.art === "berichtigung");
   const module = Array.isArray(kontext.module) ? kontext.module
     : Array.isArray(kontext.liste) ? kontext.liste
     : REVIERKONTROLLE_MODULE_LISTE;
 
   /* Mitbestimmungs- und Aktiv-Guard: maßgeblich ist der gespeicherte Stand (pakete & einstellungen). */
-  if (!istLoeschung) {
+  if (!istAusnahme) {
     const aktiv = revierkontrolleAktiv(altObj, module, kontext.stichtag);
     if (!aktiv) {
       const einstellung = modulEinstellung(altObj, REVIERKONTROLLE_ID);

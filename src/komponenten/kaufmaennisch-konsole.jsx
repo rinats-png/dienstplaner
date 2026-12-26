@@ -146,7 +146,9 @@ export function KaufmaennischKonsole({
   initialBereich = "tarife",
   angeboteSlot = null,
   preisversionId = null,
+  demo = false,
 }) {
+  const istDemo = demo === true || (typeof SP.zugangsdaten === "function" && SP.zugangsdaten()?.demo === true);
   const [bereich, setBereich] = useState(initialBereich);
   const [pvDaten, setPvDaten] = useState(null);
   const [wsDaten, setWsDaten] = useState(null);
@@ -194,6 +196,7 @@ export function KaufmaennischKonsole({
   const [kalkJahr, setKalkJahr] = useState(false);
 
   const laden = useCallback(async () => {
+    if (istDemo) return;
     const [pvRes, wsRes, stRes] = await Promise.allSettled([
       SP.preisverwaltungUebersicht(),
       SP.preisverwaltungWachstumsschutzLesen(),
@@ -207,14 +210,15 @@ export function KaufmaennischKonsole({
     if (stRes.status === "fulfilled" && stRes.value) setStaffelnDaten(stRes.value);
     else if (stRes.status === "rejected") ladeFehler.push(`Individual-Staffeln: ${stRes.reason?.message || "Ladefehler"}`);
     if (ladeFehler.length) setFehler(ladeFehler.join(" · "));
-  }, []);
+  }, [istDemo]);
 
   useEffect(() => {
+    if (istDemo) return;
     laden();
-  }, [laden]);
+  }, [laden, istDemo]);
 
   useEffect(() => {
-    if (!ovZielKey) {
+    if (istDemo || !ovZielKey) {
       setOvGeladen(null);
       setOvFelder({ ...LEER_OV });
       return;
@@ -276,7 +280,7 @@ export function KaufmaennischKonsole({
       })
       .catch(() => { if (aktiv) setOvGeladen(null); });
     return () => { aktiv = false; };
-  }, [ovZielKey]);
+  }, [ovZielKey, istDemo]);
 
   useEffect(() => {
     if (!wsZielKey || !wsDaten || !Array.isArray(wsDaten.eintraege)) return;

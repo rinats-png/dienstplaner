@@ -255,12 +255,12 @@ export async function zelleMessen(n, anzahlMonate, o = {}) {
       const store = getStore("wp48-messung");
       const raum = `mess-${n}-${anzahlMonate}`;
       aus.ablageErstesSchreibenMs = (await zeitAsync(() => bestandSchreiben(store, raum, b, { durch: "Mess" }))).ms;
-      const gelesen = await zeitAsync(() => bestandLesenStreng(store, raum));
+      const gelesen = await zeitAsync(() => bestandLesenStreng(store, raum, { segmente: true }));
       aus.ablageLesenMs = gelesen.ms;
       /* Heutiger Weg (Speicheranteil): ganzer Bestand hinein, eine Einteilung im laufenden Monat geändert. */
       const neu = JSON.parse(JSON.stringify(gelesen.erg.bestand));
       neu.mandanten[0].abweichungen[`p2|${LAUFEND}-20`] = "S";
-      const vollW = await zeitAsync(() => bestandSchreiben(store, raum, neu, { erwarteterStand: gelesen.erg.stand, durch: "Mess" }));
+      const vollW = await zeitAsync(() => bestandSchreiben(store, raum, neu, { erwarteterStand: gelesen.erg.stand, gelesen: gelesen.erg, durch: "Mess" }));
       aus.ablageVollSchreibenMs = vollW.ms;
       aus.ablageVollGeschriebeneStuecke = vollW.erg.geschrieben;
       /* Was liegt auf der Platte? (Kern, Scherben, bis zu zehn Standvermerke) */
@@ -277,7 +277,7 @@ export async function zelleMessen(n, anzahlMonate, o = {}) {
       /* Heutiger Weg mit veraltetem Stand (Drei-Wege-Abgleich, anderer Monat). */
       const neu2 = JSON.parse(JSON.stringify(neu));
       neu2.mandanten[0].abweichungen[`p3|${monatPlus(LAUFEND, -1)}-11`] = "F";
-      const dreiW = await zeitAsync(() => bestandSchreiben(store, raum, neu2, { erwarteterStand: gelesen.erg.stand, durch: "Mess" }));
+      const dreiW = await zeitAsync(() => bestandSchreiben(store, raum, neu2, { erwarteterStand: gelesen.erg.stand, gelesen: gelesen.erg, durch: "Mess" }));
       aus.ablageDreiWegeMs = dreiW.ms;
       aus.ablageDreiWegeOk = dreiW.erg.ok;
       /* Prototyp Teilschreiben (Untergrenze): Journal → Kern (Metadaten) → eine Scherbe → Vermerk → Zeiger → Journal weg.

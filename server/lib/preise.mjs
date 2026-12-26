@@ -631,15 +631,26 @@ function dynamischeVersionValidieren(versionId, daten, gueltigAb = null) {
     if (!Array.isArray(daten.intelligence)) return null;
     for (const it of daten.intelligence) {
       if (!it || typeof it !== "object" || typeof it.id !== "string" || typeof it.preis !== "number" || !Number.isFinite(it.preis) || it.preis < 0) return null;
-      /* Blocker 1: externes KI-Budget bleibt hart geschlossen (apiBudget === null). */
-      if (it.apiBudget !== undefined && it.apiBudget !== null) return null;
+      /* Blocker 1 / BE-02: externes KI-Budget nur null oder exakt verbindlicher BE-02-Wert (8/20/35 €). */
+      const be02Budget = PREISVERSIONEN[PREISVERSION_BE02].intelligence.find((b) => b.id === it.id)?.apiBudget ?? null;
+      if (it.apiBudget !== undefined && it.apiBudget !== null && it.apiBudget !== be02Budget) return null;
     }
   }
   if (daten.creditZusatzpaket !== undefined && daten.creditZusatzpaket !== null) {
     const cz = daten.creditZusatzpaket;
     if (typeof cz !== "object" || Array.isArray(cz)) return null;
     if (typeof cz.preis !== "number" || !Number.isFinite(cz.preis) || cz.preis < 0) return null;
-    if (cz.apiBudgetErhoehung !== undefined && cz.apiBudgetErhoehung !== null) return null;
+    const be02Cz = PREISVERSIONEN[PREISVERSION_BE02].creditZusatzpaket;
+    if (cz.apiBudgetErhoehung !== undefined && cz.apiBudgetErhoehung !== null
+      && !(cz.id === be02Cz.id && cz.apiBudgetErhoehung === be02Cz.apiBudgetErhoehung)) return null;
+  }
+  if (daten.creditNachbuchungen !== undefined) {
+    if (!Array.isArray(daten.creditNachbuchungen)) return null;
+    for (const nb of daten.creditNachbuchungen) {
+      if (!nb || typeof nb !== "object") return null;
+      const be02Nb = PREISVERSIONEN[PREISVERSION_BE02].creditNachbuchungen.find((b) => b.id === nb.id)?.apiBudget ?? null;
+      if (nb.apiBudget !== undefined && nb.apiBudget !== null && nb.apiBudget !== be02Nb) return null;
+    }
   }
   if (daten.support !== undefined) {
     if (!Array.isArray(daten.support)) return null;
@@ -678,9 +689,9 @@ function dynamischeVersionValidieren(versionId, daten, gueltigAb = null) {
   if (!klon.paketEnthaelt || typeof klon.paketEnthaelt !== "object" || Array.isArray(klon.paketEnthaelt)) klon.paketEnthaelt = {};
   if (!Array.isArray(klon.standortStaffel)) klon.standortStaffel = [];
   if (!Array.isArray(klon.intelligence)) klon.intelligence = [];
-  else klon.intelligence = klon.intelligence.map((it) => ({ ...it, apiBudget: null }));
+  else klon.intelligence = klon.intelligence.map((it) => ({ ...it, apiBudget: it.apiBudget ?? null }));
   if (klon.creditZusatzpaket && typeof klon.creditZusatzpaket === "object") {
-    klon.creditZusatzpaket = { ...klon.creditZusatzpaket, apiBudgetErhoehung: null };
+    klon.creditZusatzpaket = { ...klon.creditZusatzpaket, apiBudgetErhoehung: klon.creditZusatzpaket.apiBudgetErhoehung ?? null };
   }
   if (!klon.individuellAb || typeof klon.individuellAb !== "object" || Array.isArray(klon.individuellAb)) klon.individuellAb = {};
   if (!klon.rabatte || typeof klon.rabatte !== "object" || Array.isArray(klon.rabatte)) {

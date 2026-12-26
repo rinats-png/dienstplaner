@@ -278,7 +278,7 @@ describe("W34-PARITÄT: 4 Z5-Branchenpakete, Enterprise, Kündigung, Rabatte", (
 
   it.each([
     ["sicherheit", "Sicherheitsdienst", 79],
-    ["pflege", "Pflege und Rettungsdienst", 39],
+    ["pflege", "Pflege", 39],
     ["klinik", "Klinik", 129],
     ["industrie", "Industrie, Technik und Anlagen", 59],
   ])("Basis + %s (%s, %d €) — Parität zwischen preis, paketPositionen und baueRechnung", (id, name, aufpreis) => {

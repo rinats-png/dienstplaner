@@ -657,6 +657,10 @@ jobs:
         run: npm run pruefung:surge-b1
       - name: Surge B2 P0/P42/DSGVO/Security/DATEV
         run: npm run pruefung:surge-b2
+      - name: Surge W2a Regressionen (W35–W63)
+        run: npm run pruefung:surge-w2a
+      - name: Surge W2b Regressionen (W66–W105)
+        run: npm run pruefung:surge-w2b
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail

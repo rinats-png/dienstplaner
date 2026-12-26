@@ -68,6 +68,8 @@ export function Einstellungen({ sitz, akt, gehZu }) {
   /* Sicherungen (WP-25): Was die Rolle darf, sagt der Server über den
      Zugang (rolle aus dem Zugangscode), nicht die Rolle der Person im Plan. */
   const serverRolle = (SP.zugangsdaten() || {}).rolle || null;
+  const istDemo = !!(sitz && sitz.demo === true)
+    || (typeof SP.zugangsdaten === "function" && SP.zugangsdaten()?.demo === true);
   /* Analog Backend betriebsratSchreiben (server/lib/rechte.mjs): Prüfzugang schreibt nur BETRIEBSRAT_EIGENE_FELDER + kiPauseDurchBetriebsrat. */
   const istBetriebsrat = nurPruefzugang(sitz) || serverRolle === "betriebsrat";
   const [sicherungsRunde, setSicherungsRunde] = useState(0);
@@ -75,7 +77,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
   const [wsStand, setWsStand] = useState(null);
   const wsMandantId = sitz.mandant && sitz.mandant.id ? sitz.mandant.id : null;
   useEffect(() => {
-    if (!wsMandantId || serverRolle !== "leitung" || !SP.angemeldet()) { setWsStand(null); return; }
+    if (!wsMandantId || serverRolle !== "leitung" || !SP.angemeldet() || istDemo) { setWsStand(null); return; }
     let aktiv = true;
     SP.kundenWachstumsschutzLesen()
       .then((res) => {
@@ -87,7 +89,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
       })
       .catch(() => { if (aktiv) setWsStand(null); });
     return () => { aktiv = false; };
-  }, [wsMandantId, serverRolle]);
+  }, [wsMandantId, serverRolle, istDemo]);
   const [laeuftAktion, setLaeuftAktion] = useState(false);
   const aktionAusfuehren = async (fn, fehlerText) => {
     if (laeuftAktion) return;
@@ -271,7 +273,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
 
       {/* W80 F6: Leitung ohne eigene Kalenderkarte — Hinweis zu alten Kalender-Links im Betrieb (Zahl kommt nur für die Leitung; ohne Hinweis keine leere Karte). */}
       {sitz.mandant && sitz.person && sitz.person.imSchichtdienst === false && serverRolle === "leitung" && (
-        <KalenderUmstellung titel="Kalender-Links" />)}
+        <KalenderUmstellung titel="Kalender-Links" demo={istDemo} />)}
 
       {sitz.mandant && serverRolle === "leitung" && SP.angemeldet() && <VertragsunterlagenKarte />}
       {sitz.mandant && serverRolle === "leitung" && SP.angemeldet() && <SelbstbuchungKarte />}
@@ -300,7 +302,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
             </div>
           </Zeile>
           {/* W80 F6: Umstellung alter Kalender-Links — nur wenn der Server sie meldet (Schalter, eigener Altlink). */}
-          <KalenderUmstellung neuErzeugen={akt.kalenderEinrichten} melde={melde} />
+          <KalenderUmstellung neuErzeugen={akt.kalenderEinrichten} melde={melde} demo={istDemo} />
 
           {p.kalenderVerweis && (<>
             <Zeile titel="Dein Verweis"
@@ -458,22 +460,23 @@ export function Einstellungen({ sitz, akt, gehZu }) {
       {sitz.mandant && sitz.rolle !== "betreiber" && <KiSteuerung sitz={sitz} akt={akt} />}
       {/* WP-23 Option C (P18, A-4): Freigabemodell mit Entwurf je Betrieb — Nachweis, Einschalten, Migration; nur Leitung (schaltet) und Planung (sieht). */}
       {sitz.mandant && sitz.rolle !== "betreiber" && <EntwurfsmodellSteuerung sitz={sitz} akt={akt} />}
-      {sitz.mandant && sitz.rolle !== "betreiber" && SP.angemeldet() && <Governance sitz={sitz} />}
+      {sitz.mandant && sitz.rolle !== "betreiber" && SP.angemeldet() && <Governance sitz={sitz} demo={istDemo} />}
       {sitz.mandant && sitz.rolle !== "betreiber" && <PlanerSteuerung sitz={sitz} akt={akt} gehZu={gehZu} />}
       {sitz.mandant && sitz.rolle !== "betreiber" && <AutomatikEinstellungen sitz={sitz} akt={akt} gehZu={gehZu} />}
-      {sitz.mandant && sitz.rolle !== "betreiber" && <KundenKonditionenKarte sitz={sitz} />}
+      {sitz.mandant && sitz.rolle !== "betreiber" && <KundenKonditionenKarte sitz={sitz} demo={istDemo} />}
       {sitz.mandant && serverRolle === "leitung" && SP.angemeldet() && (
         <TarifwechselKarte
           mandant={sitz.mandant}
           kennzahlen={tarifwechselKennzahlen(sitz.mandant, heute())}
           stichtag={heute()}
           pakete={Array.isArray(sitz.mandant.pakete) ? sitz.mandant.pakete : []}
-          mitServer={true}
+          mitServer={!istDemo}
+          demo={istDemo}
           authToken={SP.sitzungsToken() || undefined}
           wachstumsschutz={wsStand && wsStand.bewertung ? wsStand.bewertung.zustand || null : null}
           wachstumsschutzOverride={wsStand ? wsStand.override || null : null}
         />)}
-      {sitz.mandant && serverRolle === "leitung" && SP.angemeldet() && <ZahlungsstatusKarte modus="kunde" />}
+      {sitz.mandant && serverRolle === "leitung" && SP.angemeldet() && !istDemo && <ZahlungsstatusKarte modus="kunde" />}
 
       {/* ------------- Sicherungen: Liste und Zurückspielen (WP-25) ------------- */}
       {sitz.mandant && SP.angemeldet() && darfSicherungenSehen(serverRolle) && (

@@ -104,10 +104,25 @@ export const DAUER_STANDARD = 1000 * 60 * 60 * 12;
 export const DAUER_BETREIBER = 1000 * 60 * 60 * 2;
 /** Untätigkeit beendet die Sitzung, nicht erst die Frist. */
 export const RUHE = 30 * 60 * 1000;
+/** Höchstlänge eines Bearer-Merkmals vor Prüfsumme und Ablagezugriff (Schutz gegen überlange Eingaben). */
+export const MERKMAL_MAX_LAENGE = 200;
+const MERKMAL_FORM = /^[A-Za-z0-9._~+/=-]+$/;
+
+/** Nur wohlgeformte Merkmale in zulässiger Länge kommen in die Prüfsumme oder die Ablage. */
+export const merkmalBrauchbar = (token) =>
+  typeof token === "string"
+  && token.length >= 1
+  && token.length <= MERKMAL_MAX_LAENGE
+  && MERKMAL_FORM.test(token);
+
 /** Das Merkmal aus dem Kopf `authorization`, oder null. */
 export function merkmalAus(req) {
   const kopf = req && req.headers && req.headers.get("authorization");
-  return typeof kopf === "string" && kopf.startsWith("Bearer ") ? kopf.slice(7) : null;
+  if (typeof kopf !== "string" || kopf.length <= 7 || kopf.length > 7 + MERKMAL_MAX_LAENGE || !kopf.startsWith("Bearer ")) {
+    return null;
+  }
+  const token = kopf.slice(7);
+  return merkmalBrauchbar(token) ? token : null;
 }
 
 const kopfWert = (koepfe, name) => {
@@ -127,8 +142,9 @@ const kopfWert = (koepfe, name) => {
 export async function sitzungBekannt(koepfe) {
   const token = merkmalAus({ headers: { get: (n) => kopfWert(koepfe, n) } });
   if (!token) return false;
+  const id = hash(token);
   const s = sitzungsSpeicher();
-  return !!(await s.getMetadata(`t:${hash(token)}`)) || !!(await s.getMetadata(`sk:${hash(token)}`));
+  return !!(await s.getMetadata(`t:${id}`)) || !!(await s.getMetadata(`sk:${id}`));
 }
 
 /**
@@ -171,30 +187,38 @@ export const dauerFuer = (rolle) =>
 export async function sitzungLesen(req, { jetzt = Date.now } = {}) {
   const token = merkmalAus(req);
   if (!token) return null;
+  const id = hash(token);
   const sitzungen = sitzungsSpeicher();
 
   /* Ein Sicherungsschlüssel ist keine Sitzung: Er läuft nicht ab, weil
      jemand eine halbe Stunde nichts tut, und er wird nirgends verlängert.
      Er darf ausschließlich lesen — das prüft der Endpunkt selbst über
      nurSicherung. */
-  const sk = await sitzungen.get(`sk:${hash(token)}`, { type: "json" }).catch(() => null);
+  const sk = await sitzungen.get(`sk:${id}`, { type: "json" }).catch(() => null);
   if (sk) {
-    if (!(Number.isFinite(sk.bis) && sk.bis >= jetzt())) { await sitzungen.delete(`sk:${hash(token)}`).catch(() => {}); return null; }
+    if (typeof sk !== "object" || Array.isArray(sk) || !(Number.isFinite(sk.bis) && sk.bis >= jetzt())) {
+      await sitzungen.delete(`sk:${id}`).catch(() => {});
+      return null;
+    }
     /* SI-P1: Für einen widerrufenen Schlüssel besteht ein Vermerk (skw:), der ihn endgültig ausschließt, auch wenn
        sein Datensatz wieder da ist (zurückgespieltes Konto, nicht gelöschter Rest). Ein Lesefehler am Vermerk ist
        keine Erlaubnis: im Zweifel nicht anmelden. */
-    const vermerkt = await sitzungen.get(`skw:${hash(token)}`, { type: "json" }).then((v) => !!v, () => true);
+    const vermerkt = await sitzungen.get(`skw:${id}`, { type: "json" }).then((v) => !!v, () => true);
     if (vermerkt) return null;
     return { ...sk, nurSicherung: true };
   }
 
-  const id = hash(token);
   const s = await sitzungen.get(`t:${id}`, { type: "json" });
   if (!s) return null;
+  if (typeof s !== "object" || Array.isArray(s)) {
+    await sitzungWeg(sitzungen, id);
+    return null;
+  }
   const nun = jetzt();
   /* Die Regel, wann eine Sitzung abgelaufen ist, steht in lebendigkeit.mjs —
-     einmal, für jeden, der sie braucht. Die lockere Lesart ist die alte:
-     ein Datensatz ohne Ende läuft nicht ab. */
+     einmal, für jeden, der sie braucht. Ein Datensatz ohne endliches `bis`
+     gilt beim Anmeldezugriff streng als abgelaufen (fail-closed) und wird
+     weggeräumt. */
   /* Eine Sitzung mit Herkunftsanker (aus einem Konto) hat keine eigene
      Untätigkeitsgrenze: Ihr Login-Kontext lebt, solange in ihm gearbeitet wird,
      und die Prüfung dort (arbeitssitzung.mjs) verlängert und beendet ihn. Nur
@@ -210,8 +234,9 @@ export async function sitzungLesen(req, { jetzt = Date.now } = {}) {
     catch { return null; }
   }
 
-  const urteil = ablaufUrteil(s, nun,
-    { streng: false, ruhe: gebunden ? Infinity : RUHE, aktivitaet: aktiv });
+  const urteil = !Number.isFinite(s.bis)
+    ? { abgelaufen: true, grund: "frist", unklar: false }
+    : ablaufUrteil(s, nun, { streng: true, ruhe: gebunden ? Infinity : RUHE, aktivitaet: aktiv });
   if (urteil.grund === "frist" || urteil.grund === "untaetig") {
     await sitzungWeg(sitzungen, id);
     return null;
@@ -264,7 +289,7 @@ export async function sitzungAnlegen(felder, dauerMs, { jetzt = Date.now } = {})
  * @param {string|null} token
  */
 export async function sitzungBeenden(token) {
-  if (!token) return false;
+  if (!merkmalBrauchbar(token)) return false;
   const id = hash(token);
   aktivitaetStoppen(id);
   try {
@@ -278,7 +303,7 @@ export async function sitzungBeenden(token) {
 
 /** Einen Sicherungsschlüssel endgültig entfernen (SI-P1: sein Ersteller gilt nicht mehr). Fehler stören nicht. */
 export async function sicherungsschluesselEntfernen(token) {
-  if (!token) return false;
+  if (!merkmalBrauchbar(token)) return false;
   try { await sitzungsSpeicher().delete(`sk:${hash(token)}`); return true; } catch { return false; }
 }
 

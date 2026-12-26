@@ -50,17 +50,40 @@
    sondern nur über die bestehende serverseitige Prüfung auf frisch gelesenem
    Stand (vorschlagBasis-Vergleich, uebernahmePruefen, verbesserungNachrechnen).
 
-   Grenzen: vorläufig, FREIGABE OFFEN — endgültige Werte erst nach Messung auf
-   produktionsnaher Umgebung (docs/acc45/WP-I7-nachweis.md, „B-4
-   Berechnungsarchitektur“, Messplan).
+   Grenzen: vorläufig, FREIGABE OFFEN — Teilnachweis WP-I9 auf IONOS-VPS App #123
+   (2026-12-26, 400 Personen Szenario typisch: planeVorschlag 972 ms, planVerbessern
+   307 ms, planerEinstieg 1127 ms, RSS-Spitze 167.8 MB) liegt vor; für die endgültige
+   Freigabe gemäß B-4-Messplan (docs/acc45/WP-I7-nachweis.md, „B-4 Berechnungsarchitektur“,
+   RELEASE-PROZESS.md) fehlen noch Szenario „viele“ im Worker-Faden unter Containerlimit
+   2048m (192/24 MB), parallele Anfragelatenz unter 0/1/2 laufenden Fäden sowie die
+   formale Betreiberfreigabe der Endwerte.
    ========================================================================== */
 import { Worker } from "node:worker_threads";
 import { randomBytes, createHash } from "node:crypto";
 import { vorschlagBasis } from "./engine/planer-uebernahme.mjs";
 import { RECHENWORKER_MARKE } from "./planer-rechenworker.mjs";
 
-/** Kennzeichen aller Grenzwerte dieses Moduls. */
+/** Kennzeichen aller Grenzwerte dieses Moduls (bleibt ehrlich offen bis alle B-4-Kriterien erfüllt sind). */
 export const RECHENPOOL_FREIGABE = "vorläufig, FREIGABE OFFEN";
+
+/** Verifizierter WP-I9-Teilnachweis auf Zielhardware (IONOS-VPS App #123, 2026-12-26) samt offenen B-4-Restkriterien (19.02). */
+export const RECHENPOOL_WPI9_IONOS_NACHWEIS = Object.freeze({
+  datum: "2026-12-26",
+  umgebung: "IONOS-VPS App #123",
+  personenMax: 400,
+  szenario: "typisch",
+  planeVorschlagMs: 972,
+  planVerbessernMs: 307,
+  planerEinstiegMs: 1127,
+  erfuellungsberichtMs: 79,
+  uebernahmeAnwendenMs: 371,
+  rssSpitzeMb: 167.8,
+  offeneKriterien: Object.freeze([
+    "SZENARIO_VIELE_UND_FADENLIMIT_2048M",
+    "PARALLELE_ANFRAGELATENZ_0_1_2_FAEDEN",
+    "BETREIBERFREIGABE_ENDWERTE",
+  ]),
+});
 
 /**
  * Vorgabewerte (vorläufig, FREIGABE OFFEN). Referenz Entwicklungslaptop (docs/acc45/MESSUNG-LAST-PLANER.md): Planer synchron 7,9 s bei
@@ -206,6 +229,45 @@ export function rechenpoolVorpruefung(roh = {}, {
     abgelehnt: Object.freeze(abgelehnt),
     gekappt: Object.freeze(gekappt),
     fehlend: Object.freeze(fehlend),
+  });
+}
+
+/**
+ * Detaillierter Fail-Closed-Freigabebericht für 19.02 / B-4 anhand des gemessenen
+ * WP-I9-IONOS-Teilnachweises (400 Personen, Szenario typisch) und der drei noch
+ * offenen B-4-Messplan-/Betreiberkriterien. Öffnet keinerlei Schranke.
+ * @param {Record<string, any>} [roh]
+ * @param {{ szenarioVieleFaden2048m?: boolean, paralleleAnfragelatenz?: boolean, betreiberFreigabe?: boolean, fadenBudgetMaxMb?: number }} [opt]
+ */
+export function rechenpoolFreigabeBericht(roh = {}, opt = {}) {
+  const o = istObjekt(opt) ? opt : {};
+  const vieleOk = o.szenarioVieleFaden2048m === true;
+  const latenzOk = o.paralleleAnfragelatenz === true;
+  const betreiberOk = o.betreiberFreigabe === true;
+  const vorpruefung = rechenpoolVorpruefung(roh, {
+    messungVorhanden: vieleOk && latenzOk,
+    betreiberFreigabe: betreiberOk,
+    fadenBudgetMaxMb: o.fadenBudgetMaxMb,
+  });
+  const restNachweise = [];
+  if (vorpruefung.abgelehnt.length > 0) restNachweise.push("GRENZEN_UNGUELTIG");
+  if (vorpruefung.fehlend.includes("SPEICHER_LIMIT_RISIKO")) restNachweise.push("SPEICHER_LIMIT_RISIKO");
+  if (vorpruefung.grenzen.laufzeitMs <= RECHENPOOL_WPI9_IONOS_NACHWEIS.planerEinstiegMs) {
+    restNachweise.push("LAUFZEIT_UNTER_WPI9_MESSWERT");
+  }
+  if (vorpruefung.fadenHeapHoechstMb <= RECHENPOOL_WPI9_IONOS_NACHWEIS.rssSpitzeMb) {
+    restNachweise.push("FADEN_HEAP_UNTER_WPI9_RSS");
+  }
+  if (!vieleOk) restNachweise.push("SZENARIO_VIELE_UND_FADENLIMIT_2048M");
+  if (!latenzOk) restNachweise.push("PARALLELE_ANFRAGELATENZ_0_1_2_FAEDEN");
+  if (!betreiberOk) restNachweise.push("BETREIBERFREIGABE_ENDWERTE");
+  return Object.freeze({
+    freigabe: RECHENPOOL_FREIGABE,
+    freigabeOffen: RECHENPOOL_FREIGABE === "vorläufig, FREIGABE OFFEN",
+    bereitFuerFreigabe: restNachweise.length === 0,
+    nachweis: RECHENPOOL_WPI9_IONOS_NACHWEIS,
+    vorpruefung,
+    restNachweise: Object.freeze(restNachweise),
   });
 }
 

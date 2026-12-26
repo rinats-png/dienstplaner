@@ -208,11 +208,11 @@ describe("Verdrahtung: eine Seitenleiste, eine Navigation je Breite, Crystal-Gru
   it("App.jsx rendert die Seitenleiste einmal; die Bereichsleiste nur ab 1025 px, die Schubladenliste nur darunter", () => {
     expect(zaehle(app, "<aside id={SEITENLEISTE_ID}")).toBe(1);
     expect(zaehle(app, "<Bereichsleiste")).toBe(1);
-    expect(zaehle(app, '<nav className="snav">')).toBe(1);
+    expect(zaehle(app, '<nav className="snav" aria-label="Hauptnavigation">')).toBe(1);
     const i = app.indexOf("{breit ? (");
     expect(i).toBeGreaterThan(app.indexOf("<aside id={SEITENLEISTE_ID}"));
     expect(app.indexOf("<Bereichsleiste")).toBeGreaterThan(i);
-    expect(app.indexOf('<nav className="snav">')).toBeGreaterThan(app.indexOf("<Bereichsleiste"));
+    expect(app.indexOf('<nav className="snav" aria-label="Hauptnavigation">')).toBeGreaterThan(app.indexOf("<Bereichsleiste"));
   });
   it("der Knopf klappt ab 1025 px die Leiste, darunter öffnet er die Schublade; Wechsel auf breit schließt die Schublade", () => {
     expect(app).toContain("onDrawer={breit ? leisteUmschalten : () => setSeiteOffen(!seiteOffen)} drawerOffen={breit ? !leisteZu : seiteOffen}");
@@ -263,7 +263,7 @@ describe("Rahmenschicht: Variablen statt Farben, Rückfälle für Systemmodi und
   });
   it("keine Farbwerte (kein Hex, rgb, hsl) in der Schale; Systemfarben nur in forced-colors", () => {
     expect(ohne).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
-    const aussen = ohne.replace(/@media \(forced-colors: ?active\)(?:, print)?\{[\s\S]*?\n\}/g, "");
+    const aussen = ohne.replace(/@media \(forced-colors: ?active\)[^{]*\{[\s\S]*?\n\}/g, "");
     expect(aussen).not.toMatch(/\b(Canvas|CanvasText|ButtonFace|Highlight)\b/);
   });
   it("Schrift der Einträge folgt der persönlichen Größe (--schrift: Standard, kompakt, Erhöhter Kontrast)", () => {

@@ -578,8 +578,12 @@ function rueckgerechnetMobil() {
 }
 
 /** Heutiger stil.js-Quelltext mit den alten Werten zurückgesetzt. */
+const ohneSurgeW43Stil = (datei, text) => (datei !== STIL ? text : text.replace(
+  "@media (pointer: coarse), (max-width: 1024px){\n  .achtungszeile{min-height:44px; align-items:center; box-sizing:border-box;}\n}\n",
+  "",
+));
 function rueckgerechnetStil(tabelle = STIL_ZUORDNUNG) {
-  let t = ohneW110Kopfband(STIL, ohnePerf1212(STIL, ohneCr12LegacyCss(STIL, ohneFcColormixRest(STIL, ohneCrystalIconsLandscape(STIL, lies(STIL))))));   // Crystal-Icons + W110 Kopfband + CR-12-APP-FIX + FC-P2-COLORMIX-REST, danach wie bisher
+  let t = ohneSurgeW43Stil(STIL, ohneW110Kopfband(STIL, ohnePerf1212(STIL, ohneCr12LegacyCss(STIL, ohneFcColormixRest(STIL, ohneCrystalIconsLandscape(STIL, lies(STIL)))))));   // Crystal-Icons + W110 Kopfband + CR-12-APP-FIX + FC-P2-COLORMIX-REST + SURGE-W43, danach wie bisher
   for (const s of tabelle) t = t.split(s.nachher).join(s.vorher);
   return t;
 }

@@ -9,6 +9,7 @@ import * as SP from "../speicher.js";
 import { auswertungAn } from "../lib/auswertung-schalter.js";
 import { heute, fKurz } from "../lib/datum.js";
 import { Btn, Card, Field, Inp } from "../ui/bausteine.jsx";
+import { sitzRolle } from "../lib/planer-oberflaeche.js";
 
 export const HINWEIS_ARTEN = { fruehwarnungen: "Frühwarnungen", abschluss: "Abschluss-Prüfliste", briefing: "Wochenbriefing" };
 export const NICHT_BEWERTET = {
@@ -38,8 +39,8 @@ function Ergebnis({ e }) {
 }
 
 export function LeitstandHinweise({ sitz, api = SP, start = null }) {
-  if (!auswertungAn("leitstandHinweise") || !sitz || !sitz.person || !["leitung", "planer"].includes(sitz.person.rolle)) return null;
-  return <Karte api={api} start={start} leitung={sitz.person.rolle === "leitung"} />;
+  if (!auswertungAn("leitstandHinweise") || !sitz || !sitz.person || !["leitung", "planer"].includes(sitzRolle(sitz))) return null;
+  return <Karte api={api} start={start} leitung={sitzRolle(sitz) === "leitung"} />;
 }
 
 function Karte({ api, start, leitung }) {

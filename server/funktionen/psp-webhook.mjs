@@ -39,6 +39,7 @@ import {
   auditDetailsBereinigen,
 } from "../lib/zahlungsadapter.mjs";
 import { zuTief } from "../lib/rumpftiefe.mjs";
+import { bremse, kennung, zuVielAntwort } from "../lib/schutz.mjs";
 
 export const PSP_WEBHOOK_PFAD = "/api/psp-webhook";
 export const PSP_WEBHOOK_MAX_BYTES = 64 * 1024;
@@ -367,6 +368,13 @@ export async function pspWebhookBehandeln(req, opt = {}) {
   if (!req || req.method !== "POST") {
     protokolliere(auditFn, geheimnisSauber, { bereich: "psp_webhook", status: 405, code: "METHODE_NICHT_ERLAUBT" });
     return fehlerAntwort(405, "METHODE_NICHT_ERLAUBT", "Nur POST ist erlaubt.", { allow: "POST" });
+  }
+
+  /* W58 F-05: Rate-Limit je Herkunft VOR Rumpf-Einlesen und HMAC-Pruefung (W33 Webhook-DoS); Art „schreiben“. */
+  const bz = await bremse("schreiben", kennung(req, null));
+  if (!bz.frei) {
+    protokolliere(auditFn, geheimnisSauber, { bereich: "psp_webhook", status: 429, code: "ZU_VIELE_ANFRAGEN" });
+    return zuVielAntwort(bz.wartet);
   }
 
   if (geheimnisSauber.length < PSP_WEBHOOK_GEHEIMNIS_MIN) {
