@@ -645,6 +645,8 @@ jobs:
         run: npm run pruefung:p36-gesamt
       - name: P37 Härtungen (TOTP-Fenstergrenze & Nicht-Demo-Flags)
         run: npm run pruefung:p37-gesamt
+      - name: P38 Härtungen (RO-1/RO-2 § 99 BetrVG, Sidecar-TCP & Klinik)
+        run: npm run pruefung:p38-gesamt
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail

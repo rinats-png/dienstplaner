@@ -432,3 +432,163 @@ export function rotationZiele(w, personId, heute, index = null) {
     .map((z) => ({ id: z.id, einheitId: z.einheitId, pflicht: z.pflicht !== false,
       erfuellt: erfuellteEinheiten.has(z.einheitId) }));
 }
+
+const VERSETZUNG_HINWEIS_DAUERHAFT =
+  "Dauerhafter Wechsel der Zugehörigkeit — Versetzung nach § 99 BetrVG prüfen (Beteiligung des Betriebsrats).";
+const VERSETZUNG_HINWEIS_WECHSEL_BEFRISTET =
+  "Wechsel der Zugehörigkeit (befristet) — Versetzung nach § 99 BetrVG prüfen (Beteiligung des Betriebsrats).";
+const VERSETZUNG_HINWEIS_MONAT =
+  "Einsatz überschreitet die Dauer von einem Monat — Versetzung nach § 99 BetrVG prüfen (Beteiligung des Betriebsrats).";
+
+const pad2 = (n) => String(n).padStart(2, "0");
+const pad4 = (n) => String(n).padStart(4, "0");
+const utcMs = (y, mIdx, d) => {
+  const dt = new Date(0);
+  dt.setUTCHours(0, 0, 0, 0);
+  dt.setUTCFullYear(y, mIdx, d);
+  return dt.getTime();
+};
+const tageImMonat = (y, m) => {
+  const dt = new Date(0);
+  dt.setUTCHours(0, 0, 0, 0);
+  dt.setUTCFullYear(y, m, 0);
+  return dt.getUTCDate();
+};
+const tagZuUtcMs = (s) => utcMs(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10)));
+
+/**
+ * Prüft nach BGB §§ 187 Abs. 2 S. 1, 188 Abs. 2–3 (§ 95 Abs. 3 S. 1 BetrVG),
+ * ob ein befristeter Einsatz [von, bis] (beide Tage inklusive) die Dauer von
+ * einem Kalendermonat überschreitet.
+ * @param {string} von
+ * @param {string} bis
+ * @returns {boolean}
+ */
+export function einsatzUeberschreitetEinenMonat(von, bis) {
+  if (!echterTag(von) || !echterTag(bis) || bis < von) return false;
+  const y = Number(von.slice(0, 4));
+  const m = Number(von.slice(5, 7));
+  const d = Number(von.slice(8, 10));
+  let ende;
+  if (d === 1) {
+    ende = `${pad4(y)}-${pad2(m)}-${pad2(tageImMonat(y, m))}`;
+  } else {
+    const ny = m === 12 ? y + 1 : y;
+    const nm = m === 12 ? 1 : m + 1;
+    const tageImZielMonat = tageImMonat(ny, nm);
+    const endTag = d <= tageImZielMonat ? d - 1 : tageImZielMonat;
+    ende = `${pad4(ny)}-${pad2(nm)}-${pad2(endTag)}`;
+  }
+  return bis > ende;
+}
+
+/**
+ * Bewertet rein und ohne Nebenwirkungen, ob ein Rotationseintrag als
+ * Versetzung nach § 99 BetrVG (RO-1 / RO-2) zu prüfen ist.
+ * @param {any} e
+ * @returns {Readonly<{ versetzungRelevant: boolean, grund: "dauerhafter_wechsel"|"dauer_ueber_ein_monat"|null, paragraph: "§ 99 BetrVG"|null, dauerTage: number|null, hinweis: string|null }>}
+ */
+export function rotationVersetzungPruefen(e) {
+  const nichtRelevant = Object.freeze({
+    versetzungRelevant: false,
+    grund: null,
+    paragraph: null,
+    dauerTage: null,
+    hinweis: null,
+  });
+  if (!istObjekt(e)) return nichtRelevant;
+  if (e.art === "zugehoerigkeit" && echterTag(e.von)) {
+    const hatBis = e.bis !== undefined && e.bis !== null && e.bis !== "";
+    if (hatBis) {
+      if (!echterTag(e.bis) || e.bis < e.von) return nichtRelevant;
+      const dauerTage = Math.round((tagZuUtcMs(e.bis) - tagZuUtcMs(e.von)) / 86_400_000) + 1;
+      return Object.freeze({
+        versetzungRelevant: true,
+        grund: "dauerhafter_wechsel",
+        paragraph: "§ 99 BetrVG",
+        dauerTage,
+        hinweis: VERSETZUNG_HINWEIS_WECHSEL_BEFRISTET,
+      });
+    }
+    return Object.freeze({
+      versetzungRelevant: true,
+      grund: "dauerhafter_wechsel",
+      paragraph: "§ 99 BetrVG",
+      dauerTage: null,
+      hinweis: VERSETZUNG_HINWEIS_DAUERHAFT,
+    });
+  }
+  if (e.art === "einsatz" && echterTag(e.von) && echterTag(e.bis) && e.bis >= e.von) {
+    const dauerTage = Math.round((tagZuUtcMs(e.bis) - tagZuUtcMs(e.von)) / 86_400_000) + 1;
+    if (einsatzUeberschreitetEinenMonat(e.von, e.bis)) {
+      return Object.freeze({
+        versetzungRelevant: true,
+        grund: "dauer_ueber_ein_monat",
+        paragraph: "§ 99 BetrVG",
+        dauerTage,
+        hinweis: VERSETZUNG_HINWEIS_MONAT,
+      });
+    }
+    return Object.freeze({ versetzungRelevant: false, grund: null, paragraph: null, dauerTage, hinweis: null });
+  }
+  return nichtRelevant;
+}
+
+/**
+ * Listet alle nach § 99 BetrVG prüfpflichtigen Rotationen deterministisch sortiert (von, id).
+ * @param {any} w
+ */
+export function rotationVersetzungen(w) {
+  const aus = [];
+  for (const e of rotationListe(w)) {
+    if (!idOk(e.id) || !idOk(e.personId) || !idOk(e.einheitId)) continue;
+    const pruefung = rotationVersetzungPruefen(e);
+    if (!pruefung.versetzungRelevant) continue;
+    aus.push(Object.freeze({
+      id: e.id,
+      personId: e.personId,
+      art: e.art,
+      einheitId: e.einheitId,
+      von: e.von,
+      bis: typeof e.bis === "string" && e.bis.length > 0 ? e.bis : null,
+      pruefung,
+    }));
+  }
+  return aus.sort((a, b) => (
+    a.von < b.von ? -1 : a.von > b.von ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+  ));
+}
+
+/**
+ * Erzeugt eine PII-minimierte Vorlage für den Mitbestimmungs-Workflow (§ 99 BetrVG).
+ * Enthält bewusst keine Personennamen, E-Mail-Adressen oder Personenkennungen.
+ * @param {any} e
+ * @param {{ einheitName?: string } | null | undefined} [opt]
+ */
+export function rotationMitbestimmungVorlage(e, opt = {}) {
+  const pruefung = rotationVersetzungPruefen(e);
+  if (!pruefung.versetzungRelevant || !idOk(e.id) || !idOk(e.einheitId)) return null;
+  const einheitId = e.einheitId.trim();
+  if (!einheitId || einheitId === "ALLE" || einheitId.includes(":")) return null;
+  const rawName = opt && typeof opt === "object" && !Array.isArray(opt) ? opt.einheitName : undefined;
+  const einheitText = typeof rawName === "string" && rawName.trim().length > 0
+    ? `${rawName.trim().slice(0, 80)} (${einheitId})`
+    : einheitId;
+  const bis = typeof e.bis === "string" && e.bis.length > 0 ? e.bis : null;
+  const artText = e.art === "zugehoerigkeit"
+    ? (bis ? "Befristeter Wechsel der Zugehörigkeit" : "Dauerhafter Wechsel der Zugehörigkeit")
+    : "Befristeter Einsatz (> 1 Monat)";
+  const zeitraum = bis ? `vom ${e.von} bis ${bis}` : `ab ${e.von} (offen)`;
+  return Object.freeze({
+    gegenstand: "vereinbarung",
+    rechtsgrundlage: "§ 99 BetrVG",
+    geltung: `einheit:${einheitId}`,
+    titel: `${artText} — § 99 BetrVG (${einheitText})`,
+    beschreibung: `${artText} in Einheit ${einheitText} ${zeitraum}. ${pruefung.hinweis}`,
+    rotationId: e.id,
+    von: e.von,
+    bis,
+    /* Bewusst literal false statt Import aus mitbestimmung-workflow.mjs, damit der initiale Client-Chunk nicht monatsabschluss.mjs zieht. */
+    genehmigtDurchZeitablauf: false,
+  });
+}

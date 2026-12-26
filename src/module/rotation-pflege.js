@@ -5,7 +5,8 @@
    unverändert (V4-Pin).
 
    Nur die Leitung (org.edit): Eine Rotation berührt die Zugehörigkeit und ist
-   mitbestimmungsrelevant (X2, § 99 BetrVG — RO-1/RO-2 nicht neu geprüft).
+   mitbestimmungsrelevant (X2, § 99 BetrVG — RO-1/RO-2: Hinweis bei Wechsel
+   der Zugehörigkeit sowie bei befristetem Einsatz über einen Kalendermonat).
    Arten (X2 a, X3 b): „Einsatz“ (befristet, mit Ende), „Zugehörigkeit“
    (Wechsel ab einem Tag, Ende offen) und „Ziel“ (Pflichtstation, Datum der
    Festlegung, ohne Ende). Ein Dienstplaneintrag ändert die Zugehörigkeit
@@ -14,7 +15,7 @@
    modul-wege.mjs). Einträge lassen sich entfernen, nicht ändern (neu anlegen).
    ========================================================================== */
 import { createElement as h, useState } from "react";
-import { pruefeRotationEintrag, rotationListe, rotationUnbestaetigt, rotationWirksam, ROTATION_ARTEN } from "../../server/lib/modul-rotation.mjs";
+import { pruefeRotationEintrag, rotationListe, rotationUnbestaetigt, rotationVersetzungPruefen, rotationWirksam, ROTATION_ARTEN } from "../../server/lib/modul-rotation.mjs";
 import { RotationUebersicht } from "./rotation.jsx";
 import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, knopf, liste, istObjekt, personName, neueKennung, meldungZeile, statusZeile,
   modulSchreibeVon, NUR_LEITUNG, useSpeicherStatus } from "./modul-pflege.js";
@@ -79,6 +80,7 @@ export function RotationPflege({ m, heute, schreibe }) {
     setF({ ...leerF, einheit: einheitGewaehlt });
   };
   const unbestaetigt = rotationUnbestaetigt(w, heute || "0000-01-01");
+  const formVersetzung = rotationVersetzungPruefen({ art: f.art, von: f.von, bis: f.bis || undefined });
   const eintraege = Object.entries(w).filter(([, e]) => istObjekt(e)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return h("section", { "aria-label": "Rotation eintragen", style: { ...RAHMEN, display: "grid", gap: 8, maxWidth: "100%" } },
     h("h4", { style: UEBERSCHRIFT }, "Rotation eintragen"),
@@ -88,6 +90,7 @@ export function RotationPflege({ m, heute, schreibe }) {
     eintraege.length > 0 && h("ul", { "aria-label": "Eingetragene Rotationen", style: { margin: 0, paddingLeft: 18 } }, eintraege.map(([k, e]) => {
       const text = `${pName(e.personId)}: ${ART_TEXT[e.art] || e.art} ${einheitName(e.einheitId)} ab ${e.von}${e.bis ? ` bis ${e.bis}` : ""}${e.art === "ziel" ? (e.pflicht === false ? " (wahlweise)" : " (Pflicht)") : ""}`;
       const offen = e.art === "zugehoerigkeit" && !rotationWirksam(e);
+      const vp = (e.art === "einsatz" || e.art === "zugehoerigkeit") ? rotationVersetzungPruefen(e) : null;
       const bestaetigen = () => {
         const r = rotationBestaetigen(m, k, vermerke[k], heute);
         if ("grund" in r) { setMeldung(r.grund); setStatus(""); return; }
@@ -95,6 +98,7 @@ export function RotationPflege({ m, heute, schreibe }) {
         schreibe("rotationen", r.rotationen);
       };
       return h("li", { key: k, style: { display: "grid", gap: 4 } }, text,
+        vp && vp.versetzungRelevant && h("span", { role: "status" }, vp.hinweis),
         e.art === "zugehoerigkeit" && (offen
           ? h("div", { style: { display: "grid", gap: 4 } },
             h("span", { role: "status" }, "Nicht bestätigt — wirkt nicht, die Zugehörigkeit bleibt unverändert."),
@@ -125,6 +129,7 @@ export function RotationPflege({ m, heute, schreibe }) {
     f.art === "ziel" && h("label", { style: ZEILE },
       h("input", { type: "checkbox", checked: f.pflicht, onChange: (e) => setF({ ...f, pflicht: e.target.checked }) }),
       h("span", null, "Pflichtstation")),
+    formVersetzung.versetzungRelevant && h("p", { role: "status", style: { margin: 0 } }, formVersetzung.hinweis),
     h("div", null, knopf("Rotation eintragen", eintragen, { disabled: !f.person || !f.von || !einheitGewaehlt })),
     meldungZeile(meldung),
     statusZeile(status));
