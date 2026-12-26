@@ -125,6 +125,8 @@ export function erzeugeBatchNachtlaufTakt(optionen = {}) {
   let intervallTimer = null;
   let gestoppt = false;
   let laeuft = false;
+  /** @type {Promise<void> | null} */
+  let aktiverLauf = null;
   /** @type {string | null} */
   let letzterErfolgstag = null;
 
@@ -201,7 +203,12 @@ export function erzeugeBatchNachtlaufTakt(optionen = {}) {
 
     /* Sperre erst freigeben, wenn der eigentliche Lauf tatsächlich beendet ist (kein Überlappen nach Timeout). */
     const laufGesichert = laufPromise.finally(() => { laeuft = false; });
-    laufGesichert.catch(() => {});
+    /** @type {Promise<void>} */
+    let laufAufraeumen;
+    laufAufraeumen = laufGesichert.then(() => undefined, () => undefined).finally(() => {
+      if (aktiverLauf === laufAufraeumen) aktiverLauf = null;
+    });
+    aktiverLauf = laufAufraeumen;
 
     const fristPromise = new Promise((_, reject) => {
       fristTimer = setTimeout(() => {
@@ -259,11 +266,17 @@ export function erzeugeBatchNachtlaufTakt(optionen = {}) {
     return true;
   }
 
-  /** Stoppt alle Timer sofort (idempotent). */
+  /** Wartet auf einen ggf. noch laufenden Nachtlauf-Durchgang (wirft niemals). */
+  function drain() {
+    return aktiverLauf ?? Promise.resolve();
+  }
+
+  /** Stoppt alle Timer sofort (idempotent) und liefert ein Drain-Promise auf einen laufenden Durchgang. */
   function stoppen() {
     gestoppt = true;
     if (startTimer) { clearTimeout(startTimer); startTimer = null; }
     if (intervallTimer) { clearInterval(intervallTimer); intervallTimer = null; }
+    return drain();
   }
 
   /** Reiner, geheimnisfreier Status. */
@@ -278,11 +291,13 @@ export function erzeugeBatchNachtlaufTakt(optionen = {}) {
     });
   }
 
-  return Object.freeze({ einmal, starten, stoppen, status });
+  return Object.freeze({ einmal, starten, stoppen, drain, status });
 }
 
 /** @type {ReturnType<typeof erzeugeBatchNachtlaufTakt> | null} */
 let STANDARD_TAKT = null;
+/** @type {Set<Promise<void>>} */
+const LAUFENDE_INSTANZ_DRAINS = new Set();
 
 /** Startet den globalen Nachtlauf-Takt nur bei `CENTRIC_KI_NACHTLAUF_AN === "1"` (idempotent). */
 export function batchNachtlaufTaktStarten(optionen = {}) {
@@ -293,9 +308,21 @@ export function batchNachtlaufTaktStarten(optionen = {}) {
   return gestartet;
 }
 
-/** Stoppt den globalen Nachtlauf-Takt sofort (idempotent). */
+/** Wartet auf alle laufenden globalen Nachtlauf-Durchgänge (auch nach Stopp, wirft niemals). */
+export function batchNachtlaufTaktDrain() {
+  const liste = [...LAUFENDE_INSTANZ_DRAINS];
+  if (STANDARD_TAKT) liste.push(STANDARD_TAKT.drain());
+  return liste.length ? Promise.all(liste).then(() => undefined) : Promise.resolve();
+}
+
+/** Stoppt den globalen Nachtlauf-Takt sofort (idempotent) und liefert ein Drain-Promise auf laufende Durchgänge. */
 export function batchNachtlaufTaktStoppen() {
-  if (!STANDARD_TAKT) return;
-  STANDARD_TAKT.stoppen();
-  STANDARD_TAKT = null;
+  if (STANDARD_TAKT) {
+    const takt = STANDARD_TAKT;
+    STANDARD_TAKT = null;
+    const d = takt.stoppen();
+    LAUFENDE_INSTANZ_DRAINS.add(d);
+    d.finally(() => { LAUFENDE_INSTANZ_DRAINS.delete(d); });
+  }
+  return batchNachtlaufTaktDrain();
 }
