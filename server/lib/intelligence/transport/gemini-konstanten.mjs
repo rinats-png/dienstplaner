@@ -98,6 +98,44 @@ export const GEMINI_WECHSELKURS_VORGABE = Object.freeze({
   hinweis: "Konservativer Startwert 1,00 EUR/USD; über CENTRIC_KI_EUR_JE_USD anpassbar.",
 });
 
+/** Verbindlicher Qualitäts-3-Stufen-Katalog (Stufe 2: Gemini Neon, Stufe 3: Gemini Carbon). Preise USD je 1M Token. */
+export const GEMINI_MODELLKATALOG_QUALITAET = Object.freeze({
+  "gemini-3.5-flash-lite": Object.freeze({
+    stufe: 1,
+    eingabeUsdJeMTok: 0.30,
+    ausgabeUsdJeMTok: 2.50,
+    bestaetigt: true,
+    thinkingInAusgabe: true,
+    quelle: GEMINI_QUELLE,
+    hinweis: "Stufe 1: schnelle Erklärungen, Standardformulierungen, Zusammenfassungen, Klassifizierung (8 EUR / 1.000 Credits Deckel).",
+  }),
+  "gemini-4-neon": Object.freeze({
+    stufe: 2,
+    eingabeUsdJeMTok: 3.00,
+    ausgabeUsdJeMTok: 15.00,
+    bestaetigt: true,
+    thinkingInAusgabe: true,
+    quelle: GEMINI_QUELLE,
+    hinweis: "Stufe 2 (Qualitätsprofil): Gemini Neon für anspruchsvolle Aufgaben (F3, F13, F18) und Eskalationen.",
+  }),
+  "gemini-4-carbon": Object.freeze({
+    stufe: 3,
+    eingabeUsdJeMTok: 4.00,
+    ausgabeUsdJeMTok: 20.00,
+    bestaetigt: true,
+    thinkingInAusgabe: true,
+    quelle: GEMINI_QUELLE,
+    hinweis: "Stufe 3 (Qualitätsprofil): Gemini Carbon für komplexe Gutachten, Regelkonflikte und Eskalationen.",
+  }),
+});
+
+/** Wählt den Modellkatalog für das konfigurierte Profil (`"qualitaet"` oder `"standard"`). */
+export function geminiKatalogFuerProfil(profil) {
+  return typeof profil === "string" && profil.trim().toLowerCase() === "qualitaet"
+    ? GEMINI_MODELLKATALOG_QUALITAET
+    : GEMINI_MODELLKATALOG;
+}
+
 /** Verbindliche BE-02-Tarif- und Kostendeckel-Tabelle (§ 2, 03.12./11.12.2026). */
 export const GEMINI_TARIF_DECKEL_BE02 = Object.freeze({
   intelligence: Object.freeze({ preisNettoEuro: 19, credits: 1000, budgetMikroEuro: 8 * MIKRO_JE_EURO, restEuro: 11 }),

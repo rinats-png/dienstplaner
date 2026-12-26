@@ -647,6 +647,8 @@ jobs:
         run: npm run pruefung:p37-gesamt
       - name: P38 Härtungen (RO-1/RO-2 § 99 BetrVG, Sidecar-TCP & Klinik)
         run: npm run pruefung:p38-gesamt
+      - name: P39 Gemini Developer API (Qualitätsprofil, global_pseudonymisiert & Monatsbudget-Deckel)
+        run: npm run pruefung:p39-gesamt
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail

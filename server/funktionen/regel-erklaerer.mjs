@@ -74,7 +74,7 @@ function creditsGesperrt(mandant) {
 function liveGateOffen() {
   try {
     const st = geminiBetriebsStatus();
-    return !!st && st.bereit === true && st.euDatenresidenz === true;
+    return !!st && st.bereit === true && (st.euDatenresidenz === true || st.globalPseudonymisiertFreigegeben === true);
   } catch {
     return false;
   }

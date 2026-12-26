@@ -161,6 +161,7 @@ export class Limits {
    *   gesamtTagesCredits: number,
    *   gesamtHartTagesCredits: number,
    *   gesamtHartTagesKostenMikroEuro?: number,
+   *   gesamtHartMonatsKostenMikroEuro?: number,
    *   personJeStunde?: Record<string, number>,
    *   personJeTag?: Record<string, number>,
    *   klasseAJeStunde?: number,
@@ -185,6 +186,9 @@ export class Limits {
     if (k.gesamtHartTagesKostenMikroEuro !== undefined
       && (!Number.isSafeInteger(k.gesamtHartTagesKostenMikroEuro) || k.gesamtHartTagesKostenMikroEuro <= 0 || k.gesamtHartTagesKostenMikroEuro > 1e13))
       throw new GatewayFehler("KI_KONTINGENT", "Ungültiges internes Tages-Kostendach.");
+    if (k.gesamtHartMonatsKostenMikroEuro !== undefined
+      && (!Number.isSafeInteger(k.gesamtHartMonatsKostenMikroEuro) || k.gesamtHartMonatsKostenMikroEuro <= 0 || k.gesamtHartMonatsKostenMikroEuro > 1e14))
+      throw new GatewayFehler("KI_KONTINGENT", "Ungültiges internes Monats-Kostendach.");
     /* Fail-open-Schutz: NaN, <= 0 oder > 1 würden Tages-, Parallelitäts- und Wiederholungsgrenzen still umgehen. */
     if (k.tageslimitAnteil !== undefined && (!pos(k.tageslimitAnteil) || k.tageslimitAnteil > 1))
       throw new GatewayFehler("KI_KONTINGENT", "Ungültiger Tageslimit-Anteil.");
@@ -208,6 +212,7 @@ export class Limits {
       gesamtTagesCredits: k.gesamtTagesCredits,
       gesamtHartTagesCredits: k.gesamtHartTagesCredits,
       gesamtHartTagesKostenMikroEuro: k.gesamtHartTagesKostenMikroEuro === undefined ? null : k.gesamtHartTagesKostenMikroEuro,
+      gesamtHartMonatsKostenMikroEuro: k.gesamtHartMonatsKostenMikroEuro === undefined ? null : k.gesamtHartMonatsKostenMikroEuro,
       /* Startwerte Spez. 7.3. Nur Rollen mit Eintrag dürfen überhaupt. */
       personJeStunde: { leitung: 30, planer: 30, ...(k.personJeStunde || {}) },
       personJeTag: { leitung: 200, planer: 200, ...(k.personJeTag || {}) },
@@ -224,7 +229,7 @@ export class Limits {
     this.person = new Map();
     this.gleich = new Map();
     this.betrieb = new Map();
-    this.gesamt = { tag: "", credits: 0, kostenTag: 0 };
+    this.gesamt = { tag: "", monat: "", credits: 0, kostenTag: 0, kostenMonat: 0 };
     this.letzteZeit = 0;
     /** I-b: erst ladeStand mit einem lesbaren Stand setzt das. */
     this.geladen = false;
@@ -271,7 +276,7 @@ export class Limits {
     const tag = iso.slice(0, 10);
     let s = this.betrieb.get(key);
     /* B6 auch über den Neustart: liegt die Uhr vor dem geladenen Stand, wird gesperrt statt zurückgesetzt. */
-    if ((s && (monat < s.monat || tag < s.tag)) || tag < this.gesamt.tag) throw new GatewayFehler("KI_LIMIT", "Zeitgeber unbrauchbar.");
+    if ((s && (monat < s.monat || tag < s.tag)) || tag < this.gesamt.tag || monat < this.gesamt.monat) throw new GatewayFehler("KI_LIMIT", "Zeitgeber unbrauchbar.");
     if (!s) {
       if (this.betrieb.size >= MAX_SCHLUESSEL) throw new GatewayFehler("KI_LIMIT", "Zu viele Betriebe im Zähler.");
       s = Limits._neu(monat, tag);
@@ -280,6 +285,7 @@ export class Limits {
     /* B11: neuer Monat → 0, kein Übertrag. */
     if (s.monat !== monat) { s.monat = monat; s.creditsMonat = 0; s.kostenMonat = 0; }
     if (s.tag !== tag) { s.tag = tag; s.creditsTag = 0; }
+    if (this.gesamt.monat !== monat) { this.gesamt.monat = monat; this.gesamt.kostenMonat = 0; }
     if (this.gesamt.tag !== tag) { this.gesamt.tag = tag; this.gesamt.credits = 0; this.gesamt.kostenTag = 0; }
     return s;
   }
@@ -351,7 +357,7 @@ export class Limits {
   }
 
   _addieren(bs, credits, kosten) {
-    bs.creditsMonat += credits; bs.creditsTag += credits; bs.kostenMonat += kosten; this.gesamt.credits += credits; this.gesamt.kostenTag += kosten;
+    bs.creditsMonat += credits; bs.creditsTag += credits; bs.kostenMonat += kosten; this.gesamt.credits += credits; this.gesamt.kostenTag += kosten; this.gesamt.kostenMonat += kosten;
   }
 
   /** Geschäftslimits für zusätzliche Credits und Kosten (B4, streng). 0/0 ist eine lokale Funktion und frei. */
@@ -366,6 +372,11 @@ export class Limits {
       && (this.gesamt.kostenTag + kosten > this.k.gesamtHartTagesKostenMikroEuro
         || (!istAnhebung && this.gesamt.kostenTag >= this.k.gesamtHartTagesKostenMikroEuro))) {
       return nein("KI_KONTINGENT", "gesamt_hart_kosten");
+    }
+    if (this.k.gesamtHartMonatsKostenMikroEuro !== null
+      && (this.gesamt.kostenMonat + kosten > this.k.gesamtHartMonatsKostenMikroEuro
+        || (!istAnhebung && this.gesamt.kostenMonat >= this.k.gesamtHartMonatsKostenMikroEuro))) {
+      return nein("KI_KONTINGENT", "gesamt_hart_monat");
     }
     if (bs.creditsMonat + credits > tarif.credits || (!istAnhebung && bs.creditsMonat >= tarif.credits))
       return nein("KI_KONTINGENT", "credits");
@@ -418,7 +429,9 @@ export class Limits {
     let t;
     try { t = this._zeit(); } catch { return { ok: false, code: "KI_LIMIT", grund: "zeit" }; }
     const bs = this.betrieb.get(beleg.bKey);
-    if (!bs || bs.monat !== beleg.monat || bs.tag !== beleg.tag) return { ok: false, code: "KI_LIMIT", grund: "zaehler" };
+    if (!bs || bs.monat !== beleg.monat || bs.tag !== beleg.tag || this.gesamt.monat !== beleg.monat || this.gesamt.tag !== beleg.tag) {
+      return { ok: false, code: "KI_LIMIT", grund: "zaehler" };
+    }
     const g = this._geschaeft(bs, this._tarif(beleg.betrieb, beleg.monat), dc, dk, t, true);
     if (!g.ok) return g;
     this._addieren(bs, dc, dk);
@@ -468,6 +481,9 @@ export class Limits {
         s.creditsMonat = Math.max(0, s.creditsMonat - beleg.credits);
         s.kostenMonat = Math.max(0, s.kostenMonat - beleg.kostenMax);
       }
+      if (this.gesamt.monat === beleg.monat) {
+        this.gesamt.kostenMonat = Math.max(0, this.gesamt.kostenMonat - beleg.kostenMax);
+      }
       if (s.tag === beleg.tag) {
         s.creditsTag = Math.max(0, s.creditsTag - beleg.credits);
         if (this.gesamt.tag === beleg.tag) {
@@ -485,6 +501,9 @@ export class Limits {
       const dk = Math.max(0, beleg.kostenMax - gedeckt.kostenMax);
       if (dc || dk) {
         if (gleicherMonat) { s.creditsMonat = Math.max(0, s.creditsMonat - dc); s.kostenMonat = Math.max(0, s.kostenMonat - dk); }
+        if (this.gesamt.monat === beleg.monat) {
+          this.gesamt.kostenMonat = Math.max(0, this.gesamt.kostenMonat - dk);
+        }
         if (s.tag === beleg.tag) {
           s.creditsTag = Math.max(0, s.creditsTag - dc);
           if (this.gesamt.tag === beleg.tag) {
@@ -514,6 +533,9 @@ export class Limits {
     if (kostenMikroEuro !== undefined && ganz(kostenMikroEuro, MAX_KOSTEN) && kostenMikroEuro !== beleg.kostenMax) {
       const delta = kostenMikroEuro - beleg.kostenMax;
       if (gleicherMonat) s.kostenMonat = Math.max(0, s.kostenMonat + delta);
+      if (this.gesamt.monat === beleg.monat) {
+        this.gesamt.kostenMonat = Math.max(0, this.gesamt.kostenMonat + delta);
+      }
       if (s.tag === beleg.tag && this.gesamt.tag === beleg.tag) {
         this.gesamt.kostenTag = Math.max(0, this.gesamt.kostenTag + delta);
       }
@@ -546,7 +568,7 @@ export class Limits {
 
   /** Stand aus dem Rollup laden (nach einem Neustart, vor dem ersten Gebrauch). */
   ladeStand(stand) {
-    if (this.betrieb.size || this.gesamt.credits || this.gesamt.kostenTag) throw new GatewayFehler("KI_LIMIT", "Zähler schon in Gebrauch.");
+    if (this.betrieb.size || this.gesamt.credits || this.gesamt.kostenTag || this.gesamt.kostenMonat) throw new GatewayFehler("KI_LIMIT", "Zähler schon in Gebrauch.");
     /* I-b: nur ein lesbarer Stand (aus zaehlerspeicher.laden) macht die Limits bereit; alles andere wirft. */
     const obj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
     if (!obj(stand) || !obj(stand.betriebe) || !obj(stand.gesamt)) throw new GatewayFehler("KI_LIMIT", "Zählerstand unlesbar.");
@@ -563,7 +585,29 @@ export class Limits {
       this.betrieb.set(key, s);
     }
     const g = stand && stand.gesamt;
-    if (g && typeof g.tag === "string" && ok(g.credits)) this.gesamt = { tag: g.tag, credits: g.credits, kostenTag: okK(g.kostenTag) ? g.kostenTag : 0 };
+    const tagGesamt = g && typeof g.tag === "string" ? g.tag : "";
+    let maxMonat = musterTag.test(tagGesamt) ? tagGesamt.slice(0, 7) : "";
+    for (const s of this.betrieb.values()) {
+      if (s.monat > maxMonat) maxMonat = s.monat;
+    }
+    let gesamtKostenMonat = 0;
+    if (maxMonat) {
+      for (const s of this.betrieb.values()) {
+        if (s.monat === maxMonat) gesamtKostenMonat += s.kostenMonat;
+      }
+      gesamtKostenMonat = Math.min(1e14, Math.max(0, gesamtKostenMonat));
+    }
+    if (g && typeof g.tag === "string" && ok(g.credits)) {
+      this.gesamt = {
+        tag: g.tag,
+        monat: maxMonat,
+        credits: g.credits,
+        kostenTag: okK(g.kostenTag) ? g.kostenTag : 0,
+        kostenMonat: gesamtKostenMonat,
+      };
+    } else if (maxMonat) {
+      this.gesamt = { tag: "", monat: maxMonat, credits: 0, kostenTag: 0, kostenMonat: gesamtKostenMonat };
+    }
     this.geladen = true;
   }
 
@@ -576,6 +620,7 @@ export class Limits {
       tagesCredits: this.k.gesamtTagesCredits,
       hartTagesCredits: this.k.gesamtHartTagesCredits,
       hartTagesKostenMikroEuro: this.k.gesamtHartTagesKostenMikroEuro,
+      hartMonatsKostenMikroEuro: this.k.gesamtHartMonatsKostenMikroEuro,
     };
   }
 
@@ -629,7 +674,7 @@ export class Limits {
     const iso = new Date(t).toISOString();
     const monat = iso.slice(0, 7), tag = iso.slice(0, 10);
     const s = this.betrieb.get(betriebSchluessel(betrieb));
-    return (s && (monat < s.monat || tag < s.tag)) || tag < this.gesamt.tag ? "zaehler" : null;
+    return (s && (monat < s.monat || tag < s.tag)) || tag < this.gesamt.tag || monat < this.gesamt.monat ? "zaehler" : null;
   }
 
   /** Vorabanzeige (I-3) aus dem Stand des Betriebs; bucht nichts. */
@@ -658,4 +703,5 @@ export class Limits {
   }
 
   gesamtStand() { return { creditsTag: this.gesamt.credits, kostenTagMikroEuro: this.gesamt.kostenTag }; }
+  gesamtMonatsStand() { return { monat: this.gesamt.monat, kostenMonatMikroEuro: this.gesamt.kostenMonat }; }
 }

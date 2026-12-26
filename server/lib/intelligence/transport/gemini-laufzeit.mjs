@@ -21,8 +21,8 @@ import { Limits } from "../gateway/limits.mjs";
 import { erzeugeHilfeEinhaengung } from "../funktionen/hilfe-einhaengung.mjs";
 import { MIKRO_JE_EURO } from "../credits-vorgaben.mjs";
 import {
-  GEMINI_MODELLKATALOG,
   GEMINI_PREISFAKTOREN,
+  geminiKatalogFuerProfil,
   geminiRegistryAusKatalog,
   erzeugeGeminiKostenrechner,
 } from "./gemini-katalog.mjs";
@@ -55,6 +55,7 @@ export { GEMINI_ENV_NAMEN, mandantenBudgetGrenzen, geminiLaufzeitStatus };
  *   gesamtTagesCredits?: number,
  *   gesamtHartTagesCredits?: number,
  *   gesamtHartTagesKostenMikroEuro?: number,
+ *   gesamtHartMonatsKostenMikroEuro?: number,
  *   personJeStunde?: Record<string, number>,
  *   personJeTag?: Record<string, number>,
  *   parallelJeBetrieb?: number,
@@ -81,12 +82,15 @@ export function erzeugeGeminiLaufzeit(deps) {
   const e = endpunktAusEnv(env, jetztFn);
   const status = geminiLaufzeitStatus(env, jetztFn);
   const euResidenzOk = e.euResidenz === true;
-  const gateOffen = status.bereit && euResidenzOk;
-  const registry = geminiRegistryAusKatalog({ katalog: deps.katalog ?? GEMINI_MODELLKATALOG });
+  const residenzGateOk = euResidenzOk || e.globalFreigabe === true;
+  const gateOffen = status.bereit && residenzGateOk;
+  const katalog = deps.katalog ?? geminiKatalogFuerProfil(e.profil);
+  const registry = geminiRegistryAusKatalog({ katalog });
   const ausgabeTokenMax = deps.ausgabeTokenMax ?? 8_000;
+  const fristMsEff = deps.fristMs !== undefined ? deps.fristMs : (e.profil === "qualitaet" ? 60_000 : undefined);
   const kostenrechner = erzeugeGeminiKostenrechner({
     registry,
-    katalog: deps.katalog ?? GEMINI_MODELLKATALOG,
+    katalog,
     ausgabeTokenMax,
     aufschlag: euResidenzOk ? GEMINI_PREISFAKTOREN.datenresidenzEu.faktor : GEMINI_PREISFAKTOREN.global.faktor,
     euroJeUsd: e.eurJeUsd,
@@ -100,9 +104,15 @@ export function erzeugeGeminiLaufzeit(deps) {
     return g ? { credits: g.credits, budgetMikroEuro: g.budgetMikroEuro } : null;
   };
 
+  const monatsKostenDach = Number.isSafeInteger(deps.gesamtHartMonatsKostenMikroEuro) && deps.gesamtHartMonatsKostenMikroEuro > 0
+    ? deps.gesamtHartMonatsKostenMikroEuro
+    : Math.max(1, e.budgetFehler ? 1 : Math.floor(e.effektivesMonatsBudgetEuro * MIKRO_JE_EURO));
   const tagesKostenDach = Number.isSafeInteger(deps.gesamtHartTagesKostenMikroEuro) && deps.gesamtHartTagesKostenMikroEuro > 0
     ? deps.gesamtHartTagesKostenMikroEuro
-    : Math.max(1, Math.round(Math.max(e.monatsbudgetGesamtEuro, 8) * MIKRO_JE_EURO));
+    : Math.max(1, e.budgetFehler ? 1 : Math.floor(e.effektivesTagesBudgetEuro * MIKRO_JE_EURO));
+  const zeitenEff = e.profil === "qualitaet"
+    ? { stufeMs: 60_000, ...(deps.zeiten && typeof deps.zeiten === "object" ? deps.zeiten : {}) }
+    : deps.zeiten;
 
   const limits = new Limits({
     jetzt: deps.jetzt,
@@ -111,6 +121,7 @@ export function erzeugeGeminiLaufzeit(deps) {
     gesamtTagesCredits: deps.gesamtTagesCredits ?? 50_000,
     gesamtHartTagesCredits: deps.gesamtHartTagesCredits ?? 100_000,
     gesamtHartTagesKostenMikroEuro: tagesKostenDach,
+    gesamtHartMonatsKostenMikroEuro: monatsKostenDach,
     ...(deps.personJeStunde !== undefined ? { personJeStunde: deps.personJeStunde } : {}),
     ...(deps.personJeTag !== undefined ? { personJeTag: deps.personJeTag } : {}),
     ...(deps.parallelJeBetrieb !== undefined ? { parallelJeBetrieb: deps.parallelJeBetrieb } : {}),
@@ -122,13 +133,13 @@ export function erzeugeGeminiLaufzeit(deps) {
   if (deps.startStand !== undefined) limits.ladeStand(deps.startStand);
 
   let transport = null;
-  if (e.urlOk && e.vertexOk && euResidenzOk && (typeof deps.fetchFn === "function" || status.bereit)) {
+  if (e.urlOk && e.vertexOk && residenzGateOk && (typeof deps.fetchFn === "function" || status.bereit)) {
     transport = erzeugeHttpTransport({
       basisUrl: e.basisUrl,
       protokoll: e.protokoll,
       projekt: e.protokoll === "vertex_gemini" ? e.projekt : undefined,
       region: e.protokoll === "vertex_gemini" ? e.region : undefined,
-      ...(deps.fristMs !== undefined ? { fristMs: deps.fristMs } : {}),
+      ...(fristMsEff !== undefined ? { fristMs: fristMsEff } : {}),
       fetchFn: deps.fetchFn,
       netzFreigabe: gateOffen,
     });
@@ -138,7 +149,7 @@ export function erzeugeGeminiLaufzeit(deps) {
     env,
     konfig: {
       freigabe: gateOffen,
-      monatsbudget: e.monatsbudgetGesamtEuro,
+      monatsbudget: e.effektivesMonatsBudgetEuro,
       avv: e.avvOk ? { status: "bestaetigt", datum: e.avvDatum } : undefined,
     },
     transport: transport || undefined,
@@ -158,7 +169,7 @@ export function erzeugeGeminiLaufzeit(deps) {
     betriebAktiv: deps.betriebAktiv,
     funktionenFreigegeben: deps.funktionenFreigegeben,
     namenspolitik: deps.namenspolitik,
-    ...(deps.zeiten !== undefined ? { zeiten: deps.zeiten } : {}),
+    ...(zeitenEff !== undefined ? { zeiten: zeitenEff } : {}),
     ...(deps.schlafen !== undefined ? { schlafen: deps.schlafen } : {}),
     ...(deps.alarmHaken !== undefined ? { alarmHaken: deps.alarmHaken } : {}),
     ...(deps.bausteinKatalog !== undefined ? { bausteinKatalog: deps.bausteinKatalog } : {}),
@@ -183,7 +194,7 @@ export function erzeugeGeminiLaufzeit(deps) {
     schalter: deps.schalter,
     betriebAktiv: deps.betriebAktiv,
     namenspolitik: deps.namenspolitik,
-    ...(deps.zeiten !== undefined ? { zeiten: deps.zeiten } : {}),
+    ...(zeitenEff !== undefined ? { zeiten: zeitenEff } : {}),
     ...(deps.schlafen !== undefined ? { schlafen: deps.schlafen } : {}),
     jetzt: deps.jetzt,
     requireHartTagesKosten: true,
