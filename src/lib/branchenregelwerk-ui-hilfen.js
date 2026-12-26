@@ -19,7 +19,12 @@
 import { UNBESTIMMT_WERT_LABEL, GELTUNG_FELDER, tarifvorlageOffenePunkte } from "../../server/lib/tarifvorlagen.mjs";
 import { REGELARTEN_ALLE } from "../../server/lib/regelbaukasten-erweitert.mjs";
 import { kanonischerStatus } from "../../server/lib/regelstatus.mjs";
-import { AKTIVE_Z5_BRANCHENPAKETE, ARBZG_HARTE_GRENZEN, QUELLE_BETRIEBLICH } from "../../server/lib/branchenregelwerke.mjs";
+import {
+  AKTIVE_Z5_BRANCHENPAKETE,
+  ARBZG_HARTE_GRENZEN,
+  QUELLE_BETRIEBLICH,
+  bereinigeBranchenregelwerkVorlaeufig,
+} from "../../server/lib/branchenregelwerke.mjs";
 
 const PFLICHT_EINSTELLUNGEN = Object.freeze([
   "wochenstunden", "urlaubsanspruch", "ruhezeit", "maxTagesstunden", "ausgleichWochen", "nachtVon", "nachtBis",
@@ -889,4 +894,70 @@ export function feldFehlerText(feld, gruppe, schluessel, rohWert = undefined) {
       : `Der Wert darf höchstens ${max} sein.`;
   }
   return "";
+}
+
+/**
+ * Klont ein Branchenregelwerk in eine neue, vorläufige Nachfolgefassung (z. B. 2026 → 2027)
+ * mit kollisionsfreier neuer `id`, Vorgängerbezug und fail-closed zurückgesetztem Prüfstatus.
+ * @param {any} aktuell
+ * @param {readonly any[]} [vorhandene]
+ * @param {string | null} [stichtag]
+ */
+export function erstelleNachfolgefassung(aktuell, vorhandene = [], stichtag = null) {
+  if (!istObjekt(aktuell)) return null;
+  const tagPlusEins = (t) => {
+    if (!istTag(t)) return null;
+    return new Date(Date.parse(`${t}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+  };
+  let gueltigAb;
+  let folgeJahr;
+  if (istTag(aktuell.gueltigBis)) {
+    gueltigAb = tagPlusEins(aktuell.gueltigBis);
+    folgeJahr = Number(gueltigAb.slice(0, 4));
+  } else {
+    const basisDatum = istTag(aktuell.gueltigAb) ? aktuell.gueltigAb : (istTag(stichtag) ? stichtag : "2026-01-01");
+    folgeJahr = Number(basisDatum.slice(0, 4)) + 1;
+    gueltigAb = `${folgeJahr}-01-01`;
+  }
+  const gueltigBis = `${folgeJahr}-12-31`;
+
+  const belegt = new Set();
+  if (voll(aktuell.id)) belegt.add(aktuell.id);
+  for (const e of Array.isArray(vorhandene) ? vorhandene : []) {
+    if (!istObjekt(e)) continue;
+    if (voll(e.id)) belegt.add(e.id);
+    if (istObjekt(e.regelwerk) && voll(e.regelwerk.id)) belegt.add(e.regelwerk.id);
+  }
+
+  const rohBasis = String(aktuell.id || "regelwerk")
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .replace(/-20\d{2}$/, "") || "regelwerk";
+  const stamm = `${rohBasis.slice(0, 52)}-${folgeJahr}`;
+  let neueId = stamm.slice(0, 63);
+  let z = 2;
+  while (belegt.has(neueId)) {
+    const suffix = `-${z}`;
+    neueId = `${stamm.slice(0, 63 - suffix.length)}${suffix}`;
+    z += 1;
+  }
+
+  const altName = String(aktuell.name || "Branchenregelwerk").trim();
+  const neuerName = /\b20\d{2}\b/.test(altName)
+    ? altName.replace(/\b20\d{2}\b(?=(?!.*\b20\d{2}\b))/, String(folgeJahr)).slice(0, 120)
+    : `${altName} ${folgeJahr}`.slice(0, 120);
+
+  const klon = bereinigeBranchenregelwerkVorlaeufig(aktuell);
+  klon.id = neueId;
+  klon.name = neuerName;
+  klon.vorgaengerId = voll(aktuell.id) ? aktuell.id : null;
+  klon.vorgaengerVersion = voll(aktuell.version) ? aktuell.version : null;
+  klon.version = `${folgeJahr}-entwurf-1`;
+  klon.gueltigAb = gueltigAb;
+  if ("gueltigVon" in klon) delete klon.gueltigVon;
+  klon.gueltigBis = gueltigBis;
+  klon.pruefstatus = "vorlaeufig";
+  klon.grundgeruest = true;
+  return klon;
 }
