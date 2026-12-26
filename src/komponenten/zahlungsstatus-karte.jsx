@@ -74,10 +74,10 @@ function standardKopf(extraHeaders) {
   return sitzungsKopf(extraHeaders);
 }
 
-function htmlHerunterladen(rechnung, betreiberdaten = null) {
+export function htmlHerunterladen(rechnung, betreiberdaten = null) {
   const html = testrechnungHtmlErzeugen({
     ...rechnung,
-    ...(betreiberdaten && typeof betreiberdaten === "object" ? { betreiber: betreiberdaten } : {}),
+    ...(betreiberdaten && typeof betreiberdaten === "object" && !Array.isArray(betreiberdaten) ? { betreiber: betreiberdaten } : {}),
   });
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
   const url = URL.createObjectURL(blob);

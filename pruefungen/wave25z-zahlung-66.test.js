@@ -17,17 +17,20 @@
         `SEPA_AUTO_EINZUG_ERLAUBT`) bleiben `false`.
    ========================================================================== */
 // zeit-ok: feste synthetische Stichtage für deterministische Tests.
-import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import path from "node:path";
+import { describe, it, expect, vi } from "vitest";
 
 import {
   betreiberstammdatenPruefen,
+  betreiberstammdatenNormalisieren,
 } from "../server/lib/betreiberstammdaten.mjs";
 import {
   LIVE_ZAHLUNG_FREIGEGEBEN,
   BUCHUNG_AKTIV,
   ADAPTER_FEHLERCODES,
+  ibanNormalisieren,
+  bicNormalisieren,
+  glaeubigerIdNormalisieren,
+  aliasFeldAufloesen,
   erzeugeMockZahlungsadapter,
 } from "../server/lib/zahlungsadapter.mjs";
 import {
@@ -37,8 +40,8 @@ import {
   SEPA_AUTO_EINZUG_ERLAUBT,
 } from "../server/lib/sepa-mandat.mjs";
 import {
-  testrechnungHtmlErzeugen,
-} from "../server/lib/testrechnung-html.mjs";
+  htmlHerunterladen,
+} from "../src/komponenten/zahlungsstatus-karte.jsx";
 
 const SYNTH_IBAN_DE = "DE89 3704 0044 0532 0130 00";
 const SYNTH_IBAN_DE_KOMPAKT = "DE89370400440532013000";
@@ -63,36 +66,76 @@ describe("Wave-25Z ID 66 — Harte Sperren & HTML-Betreiberdaten", () => {
     expect(SEPA_AUTO_EINZUG_ERLAUBT).toBe(false);
   });
 
-  it("übergibt in zahlungsstatus-karte.jsx betreiberdaten an testrechnungHtmlErzeugen", () => {
-    const src = readFileSync(
-      path.join(import.meta.dirname, "..", "src/komponenten/zahlungsstatus-karte.jsx"),
-      "utf8",
-    );
-    expect(src).toMatch(/function htmlHerunterladen\(\s*rechnung\s*,\s*betreiberdaten/);
-    expect(src).toMatch(/testrechnungHtmlErzeugen\(\{\s*\.\.\.rechnung,\s*\.\.\.\(betreiberdaten\s*&&\s*typeof betreiberdaten === "object"\s*\?\s*\{\s*betreiber:\s*betreiberdaten\s*\}\s*:\s*\{\}\),\s*\}\)/);
-    expect(src).toContain("htmlHerunterladen(r, betreiberdaten)");
+  it("übergibt über htmlHerunterladen betreiberdaten an testrechnungHtmlErzeugen und ignoriert Arrays", async () => {
+    let erfassterBlob = null;
+    let angehaengterLink = null;
+    const origCreateObjectURL = URL.createObjectURL;
+    const origRevokeObjectURL = URL.revokeObjectURL;
+    const origDocument = globalThis.document;
+    const createSpy = vi.fn((blob) => {
+      erfassterBlob = blob;
+      return "blob:w25z-66";
+    });
+    const revokeSpy = vi.fn();
+    const clickSpy = vi.fn();
+    const removeSpy = vi.fn();
+    URL.createObjectURL = createSpy;
+    URL.revokeObjectURL = revokeSpy;
+    globalThis.document = {
+      createElement: () => ({
+        href: "",
+        download: "",
+        click: clickSpy,
+        remove: removeSpy,
+      }),
+      body: {
+        appendChild: (el) => {
+          angehaengterLink = el;
+        },
+      },
+    };
 
-    const html = testrechnungHtmlErzeugen({
-      rechnungsNummer: "RE-2026-66",
-      mandantName: "Klinik Synth",
-      istTestrechnung: false,
-      anbieter: "rechnung",
-      status: "offen",
-      positionen: [{ text: "Basis", art: "grundtarif", betragEuro: 89 }],
-      betreiber: {
+    try {
+      const rechnung = {
+        rechnungsNummer: "RE-2026-66",
+        mandantName: "Klinik Synth",
+        istTestrechnung: false,
+        anbieter: "rechnung",
+        status: "offen",
+        positionen: [{ text: "Basis", art: "grundtarif", betragEuro: 89 }],
+      };
+
+      htmlHerunterladen(rechnung, {
         firma: "CENTRIC Synth GmbH",
         ustId: "DE123456789",
         bankname: "Musterbank",
         iban: SYNTH_IBAN_DE_KOMPAKT,
         bic: SYNTH_BIC_11,
         glaeubigerId: SYNTH_CREDITOR_DE,
-      },
-    });
-    expect(html).not.toContain("(Platzhalter)");
-    expect(html).toContain(SYNTH_IBAN_DE_KOMPAKT);
-    expect(html).toContain(SYNTH_BIC_11);
-    expect(html).toContain(SYNTH_CREDITOR_DE);
-    expect(html).toContain("DE123456789");
+      });
+
+      expect(createSpy).toHaveBeenCalledTimes(1);
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+      expect(removeSpy).toHaveBeenCalledTimes(1);
+      expect(revokeSpy).toHaveBeenCalledWith("blob:w25z-66");
+      expect(angehaengterLink.download).toBe("rechnung-RE-2026-66.html");
+      const html = await erfassterBlob.text();
+      expect(html).not.toContain("(Platzhalter)");
+      expect(html).toContain("CENTRIC Synth GmbH");
+      expect(html).toContain(SYNTH_IBAN_DE_KOMPAKT);
+      expect(html).toContain(SYNTH_BIC_11);
+      expect(html).toContain(SYNTH_CREDITOR_DE);
+      expect(html).toContain("DE123456789");
+
+      htmlHerunterladen(rechnung, ["ungueltig"]);
+      const htmlOhneBetreiber = await erfassterBlob.text();
+      expect(htmlOhneBetreiber).not.toContain("ungueltig");
+      expect(htmlOhneBetreiber).toContain("(Platzhalter)");
+    } finally {
+      URL.createObjectURL = origCreateObjectURL;
+      URL.revokeObjectURL = origRevokeObjectURL;
+      globalThis.document = origDocument;
+    }
   });
 });
 
@@ -146,6 +189,72 @@ describe("Wave-25Z ID 66 — Betreiberstammdaten IBAN/BIC/Gläubiger-ID", () => 
     for (const badGid of ["UNGUELTIG", "DE00ZZZ09999999999", "DE97ZZZ09999999999", "DE98ZZZ", `DE98ZZZ${"0".repeat(29)}`]) {
       expect(betreiberstammdatenPruefen({ glaeubigerId: badGid }), badGid).toMatchObject({ ok: false, feld: "glaeubigerId" });
     }
+  });
+
+  it("leert in betreiberstammdatenNormalisieren nur einzelne ungültige Legacy-Bankfelder ohne übrige Stammdaten zu verlieren", () => {
+    const normIban = betreiberstammdatenNormalisieren({
+      firma: "CENTRIC Altbestand",
+      kleinunternehmer: true,
+      steuersatz: 7,
+      zahlungsziel: 21,
+      kulanzTage: 10,
+      iban: "Muster-IBAN",
+      bic: SYNTH_BIC_11,
+      glaeubigerId: SYNTH_CREDITOR_DE,
+    });
+    expect(normIban.iban).toBe("");
+    expect(normIban.firma).toBe("CENTRIC Altbestand");
+    expect(normIban.kleinunternehmer).toBe(true);
+    expect(normIban.steuersatz).toBe(7);
+    expect(normIban.zahlungsziel).toBe(21);
+    expect(normIban.kulanzTage).toBe(10);
+    expect(normIban.bic).toBe(SYNTH_BIC_11);
+    expect(normIban.glaeubigerId).toBe(SYNTH_CREDITOR_DE);
+
+    const normBic = betreiberstammdatenNormalisieren({
+      firma: "CENTRIC Altbestand",
+      iban: SYNTH_IBAN_DE,
+      bic: "ALT-BIC",
+      glaeubigerId: SYNTH_CREDITOR_DE,
+    });
+    expect(normBic.iban).toBe(SYNTH_IBAN_DE_KOMPAKT);
+    expect(normBic.bic).toBe("");
+    expect(normBic.glaeubigerId).toBe(SYNTH_CREDITOR_DE);
+
+    const normGid = betreiberstammdatenNormalisieren({
+      firma: "CENTRIC Altbestand",
+      iban: SYNTH_IBAN_DE,
+      bic: SYNTH_BIC_8,
+      glaeubigerId: "ALT-GID",
+    });
+    expect(normGid.iban).toBe(SYNTH_IBAN_DE_KOMPAKT);
+    expect(normGid.bic).toBe(SYNTH_BIC_8);
+    expect(normGid.glaeubigerId).toBe("");
+  });
+
+  it("weist Nicht-ASCII-Unicode-Case-Folding vor .toUpperCase() ab und behält NBSP in ibanNormalisieren", () => {
+    expect(bicNormalisieren("deutde\uFB00")).toBeNull();
+    expect(bicNormalisieren("\u017FobaDEFF")).toBeNull();
+    expect(glaeubigerIdNormalisieren("DE98Z\u00DF09999999999")).toBeNull();
+    expect(ibanNormalisieren("DE89\u00A03704\u00A00044\u00A00532\u00A00130\u00A000")).toBe(SYNTH_IBAN_DE_KOMPAKT);
+    expect(ibanNormalisieren("de89370400440532013000\u017F")).toBeNull();
+  });
+});
+
+describe("Wave-25Z ID 66 — aliasFeldAufloesen Prototyp-Schutz", () => {
+  it("ignoriert geerbte Prototyp-Eigenschaften und akzeptiert eigene Null-Prototyp-Felder", () => {
+    const geerbt = Object.create({ mandatId: "PROTO-1", mandatReferenz: "PROTO-2" });
+    expect(aliasFeldAufloesen(geerbt, "mandatId", "mandatReferenz", { max: 80 })).toEqual({
+      ok: true,
+      wert: null,
+    });
+
+    const nullProto = Object.create(null);
+    nullProto.mandatId = "EIGEN-01";
+    expect(aliasFeldAufloesen(nullProto, "mandatId", "mandatReferenz", { max: 80 })).toEqual({
+      ok: true,
+      wert: "EIGEN-01",
+    });
   });
 });
 
@@ -341,5 +450,52 @@ describe("Wave-25Z ID 66 — HTTP-Transport Alias-Abgleich", () => {
     expect(anfragen[3].body.vorankuendigungId).toBe("VA-HTTP-01");
     expect(anfragen[4].body.mandatId).toBe("REF-HTTP-01");
     expect(anfragen[4].body.vorankuendigungId).toBe("VA-HTTP-01");
+  });
+
+  it("weist Pfadtrenner und Klartext-IBANs in Mandatskennungen über alle HTTP-Methoden vor fetch ab", async () => {
+    const anfragen = [];
+    const adapter = erzeugePspHttpAdapter({
+      anbieterId: "psp-w25z-66-guard",
+      basisUrl: "https://psp.example/v1",
+      apiSchluessel: SYNTH_PSP_KEY,
+      testModusNurPruefung: true,
+      fetchFn: async (url) => {
+        anfragen.push(String(url));
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+
+    expect((await adapter.mandatErstellen({
+      mandantId: "m-1",
+      iban: SYNTH_IBAN_DE_KOMPAKT,
+      mandatId: "M/01",
+    })).code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
+
+    expect((await adapter.mandatErstellen({
+      mandantId: "m-1",
+      iban: SYNTH_IBAN_DE_KOMPAKT,
+      mandatId: SYNTH_IBAN_DE_KOMPAKT,
+    })).code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
+
+    expect((await adapter.mandatAktivieren({ mandatId: SYNTH_IBAN_DE_KOMPAKT })).code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
+    expect((await adapter.mandatWiderrufen({ mandatId: SYNTH_IBAN_DE_KOMPAKT })).code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
+    expect((await adapter.mandatPruefen({ mandatId: SYNTH_IBAN_DE_KOMPAKT })).code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
+    expect((await adapter.vorabankuenigungErstellen({
+      mandatId: SYNTH_IBAN_DE_KOMPAKT,
+      betragCent: 4900,
+      einzugsdatum: "2027-01-15",
+    })).code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
+    expect((await adapter.einzugAnstossen({
+      mandatId: SYNTH_IBAN_DE_KOMPAKT,
+      betragCent: 4900,
+    })).code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
+
+    const geerbt = Object.create({ mandatId: "PROTO-HTTP-01" });
+    expect((await adapter.mandatPruefen(geerbt)).code).toBe(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG);
+
+    expect(anfragen).toHaveLength(0);
   });
 });

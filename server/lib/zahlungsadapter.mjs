@@ -154,6 +154,7 @@ const BETRAG_MAX_CENT = 1000000000; // 10 Mio. EUR
 const TAG_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const ISO_ZEIT_RE = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 const STEUERZEICHEN_RE = /[\u0000-\u001F\u007F]/; // eslint-disable-line no-control-regex
+const NICHT_ASCII_RE = /[^ -~]/;
 const IBAN_GRUND_RE = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/;
 const IBAN_LAENGEN = Object.freeze({
   AD: 24,
@@ -236,7 +237,7 @@ function glaeubigerIdMod97Gueltig(roh) {
  * @returns {string | null}
  */
 export function bicNormalisieren(roh) {
-  if (typeof roh !== "string" || STEUERZEICHEN_RE.test(roh)) return null;
+  if (typeof roh !== "string" || STEUERZEICHEN_RE.test(roh) || NICHT_ASCII_RE.test(roh)) return null;
   const kompakt = roh.trim().toUpperCase();
   if (!kompakt) return null;
   const m = BIC_RE.exec(kompakt);
@@ -251,7 +252,7 @@ export function bicNormalisieren(roh) {
  * @returns {string | null}
  */
 export function glaeubigerIdNormalisieren(roh) {
-  if (typeof roh !== "string" || STEUERZEICHEN_RE.test(roh)) return null;
+  if (typeof roh !== "string" || STEUERZEICHEN_RE.test(roh) || NICHT_ASCII_RE.test(roh)) return null;
   const kompakt = roh.trim().toUpperCase();
   if (!kompakt || !glaeubigerIdMod97Gueltig(kompakt)) return null;
   return kompakt;
@@ -331,9 +332,21 @@ function textSauber(v, max, leerOk = false) {
   return t;
 }
 
-function aliasFeldAufloesen(eingabe, primaerKey, aliasKey, { max = 120, fehlerText = "" } = {}) {
-  const hatPrimaer = eingabe[primaerKey] !== undefined && eingabe[primaerKey] !== null;
-  const hatAlias = eingabe[aliasKey] !== undefined && eingabe[aliasKey] !== null;
+/**
+ * Löst zwei synonyme Textfelder einer Eingabe konfliktfrei auf und ignoriert
+ * geerbte Prototyp-Eigenschaften (`Object.hasOwn`).
+ * @param {unknown} eingabe
+ * @param {string} primaerKey
+ * @param {string} aliasKey
+ * @param {{ max?: number, fehlerText?: string }} [optionen]
+ * @returns {{ ok: true, wert: string | null } | { ok: false, fehler: string }}
+ */
+export function aliasFeldAufloesen(eingabe, primaerKey, aliasKey, { max = 120, fehlerText = "" } = {}) {
+  if (!istObjekt(eingabe)) {
+    return { ok: false, fehler: fehlerText || "Ungültige Eingabe." };
+  }
+  const hatPrimaer = Object.hasOwn(eingabe, primaerKey) && eingabe[primaerKey] !== undefined && eingabe[primaerKey] !== null;
+  const hatAlias = Object.hasOwn(eingabe, aliasKey) && eingabe[aliasKey] !== undefined && eingabe[aliasKey] !== null;
   if (hatPrimaer && typeof eingabe[primaerKey] !== "string") {
     return { ok: false, fehler: `${primaerKey} muss ein Text sein.` };
   }
@@ -473,7 +486,9 @@ function ibanMod97(iban) {
  */
 export function ibanNormalisieren(roh) {
   if (typeof roh !== "string" || STEUERZEICHEN_RE.test(roh)) return null;
-  const kompakt = roh.replace(/[ \u00A0]+/g, "").toUpperCase();
+  const ohneSep = roh.replace(/[ \u00A0]+/g, "");
+  if (!ohneSep || NICHT_ASCII_RE.test(ohneSep)) return null;
+  const kompakt = ohneSep.toUpperCase();
   if (!IBAN_GRUND_RE.test(kompakt)) return null;
   const land = kompakt.slice(0, 2);
   if (Object.hasOwn(IBAN_LAENGEN, land) && kompakt.length !== IBAN_LAENGEN[land]) return null;

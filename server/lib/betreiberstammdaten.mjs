@@ -193,8 +193,16 @@ export function betreiberstammdatenPruefen(eingabe) {
   return { ok: true, daten: erg };
 }
 
+const BANK_FELD_VALIDATOREN = Object.freeze([
+  ["iban", ibanNormalisieren],
+  ["bic", bicNormalisieren],
+  ["glaeubigerId", glaeubigerIdNormalisieren],
+]);
+
 /**
  * Normalisiert gespeicherte Betreiberstammdaten mit sicheren Standardwerten.
+ * Ungültige Legacy-Werte in `iban`, `bic` oder `glaeubigerId` leeren nur das
+ * jeweilige Einzelfeld, damit übrige Stammdaten erhalten bleiben.
  * @param {unknown} roh
  */
 export function betreiberstammdatenNormalisieren(roh) {
@@ -203,6 +211,13 @@ export function betreiberstammdatenNormalisieren(roh) {
   const gefiltert = {};
   for (const k of BETREIBER_STAMMDATEN_FELDER) {
     if (Object.hasOwn(obj, k)) gefiltert[k] = obj[k];
+  }
+  for (const [feld, normalisieren] of BANK_FELD_VALIDATOREN) {
+    if (!Object.hasOwn(gefiltert, feld) || gefiltert[feld] === undefined || gefiltert[feld] === null) continue;
+    const wert = gefiltert[feld];
+    if (!textOk(wert, TEXT_LAENGEN[feld]) || (wert.trim() !== "" && !normalisieren(wert))) {
+      gefiltert[feld] = "";
+    }
   }
   const p = betreiberstammdatenPruefen(gefiltert);
   return p.ok ? p.daten : { ...BETREIBER_STAMMDATEN_LEER };

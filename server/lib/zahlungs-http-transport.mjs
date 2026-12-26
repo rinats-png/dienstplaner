@@ -26,6 +26,7 @@ import {
   ibanNormalisieren,
   ibanMaskieren,
   bicNormalisieren,
+  aliasFeldAufloesen,
   liveZahlungVoraussetzungenPruefen,
   auditDetailsBereinigen,
 } from "./zahlungsadapter.mjs";
@@ -263,34 +264,6 @@ function pfadIdBereinigt(wert, max = 80) {
   const s = textBereinigt(wert, max);
   if (!s || s === "." || s === ".." || PFAD_ID_VERBOTEN_RE.test(s)) return null;
   return s;
-}
-
-function aliasTextAufloesen(eingabe, primaerKey, aliasKey, max = 80) {
-  const hatPrimaer = eingabe[primaerKey] !== undefined && eingabe[primaerKey] !== null;
-  const hatAlias = eingabe[aliasKey] !== undefined && eingabe[aliasKey] !== null;
-  if (hatPrimaer && typeof eingabe[primaerKey] !== "string") {
-    return { ok: false, fehler: `${primaerKey} muss ein Text sein.` };
-  }
-  if (hatAlias && typeof eingabe[aliasKey] !== "string") {
-    return { ok: false, fehler: `${aliasKey} muss ein Text sein.` };
-  }
-  if ((hatPrimaer && STEUERZEICHEN_RE.test(eingabe[primaerKey]))
-    || (hatAlias && STEUERZEICHEN_RE.test(eingabe[aliasKey]))) {
-    return { ok: false, fehler: `${primaerKey} oder ${aliasKey} enthält unzulässige Steuerzeichen.` };
-  }
-  const primaer = hatPrimaer && eingabe[primaerKey].trim() !== ""
-    ? textBereinigt(eingabe[primaerKey], max)
-    : "";
-  const alias = hatAlias && eingabe[aliasKey].trim() !== ""
-    ? textBereinigt(eingabe[aliasKey], max)
-    : "";
-  if (primaer === null || alias === null) {
-    return { ok: false, fehler: `${primaerKey} oder ${aliasKey} ist ungültig.` };
-  }
-  if (primaer !== "" && alias !== "" && primaer !== alias) {
-    return { ok: false, fehler: `${primaerKey} und ${aliasKey} widersprechen sich.` };
-  }
-  return { ok: true, wert: primaer || alias || null };
 }
 
 function hatVerbotenenSchluessel(wert, gesehen = new WeakSet()) {
@@ -551,6 +524,33 @@ export function erzeugePspHttpAdapter(o = {}) {
     return { ok: true, iban, ibanMaskiert: ibanMaskieren(iban) };
   }
 
+  function mandatIdAufloesen(eingabe, aktion, pflicht = true) {
+    const mandatAlias = aliasFeldAufloesen(eingabe, "mandatId", "mandatReferenz", { max: 80 });
+    if (!mandatAlias.ok) {
+      const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: mandatAlias.fehler };
+      protokollieren(aktion, f);
+      return { ok: false, antwort: f };
+    }
+    if (mandatAlias.wert && enthaeltIbanInText(mandatAlias.wert)) {
+      const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Mandatskennung darf keine Klartext-IBAN enthalten." };
+      protokollieren(aktion, f);
+      return { ok: false, antwort: f };
+    }
+    if (!mandatAlias.wert) {
+      if (!pflicht) return { ok: true, id: null };
+      const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Mandatskennung fehlt oder ist ungültig." };
+      protokollieren(aktion, f);
+      return { ok: false, antwort: f };
+    }
+    const id = pfadIdBereinigt(mandatAlias.wert, 80);
+    if (!id) {
+      const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Mandatskennung fehlt oder ist ungültig." };
+      protokollieren(aktion, f);
+      return { ok: false, antwort: f };
+    }
+    return { ok: true, id };
+  }
+
   return Object.freeze({
     anbieterId,
     name: "PSP HTTPS-Adapter (anbieterneutral)",
@@ -607,24 +607,15 @@ export function erzeugePspHttpAdapter(o = {}) {
         protokollieren("mandatErstellen", f);
         return f;
       }
-      const mandatAlias = aliasTextAufloesen(eingabe, "mandatId", "mandatReferenz", 80);
-      if (!mandatAlias.ok) {
-        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: mandatAlias.fehler };
-        protokollieren("mandatErstellen", f);
-        return f;
-      }
-      if (mandatAlias.wert && enthaeltIbanInText(mandatAlias.wert)) {
-        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Mandatskennung darf keine Klartext-IBAN enthalten." };
-        protokollieren("mandatErstellen", f);
-        return f;
-      }
+      const mandat = mandatIdAufloesen(eingabe, "mandatErstellen", false);
+      if (!mandat.ok) return mandat.antwort;
       const body = {
         mandantId,
         iban: check.iban,
         bic,
         schema,
         sequenztyp,
-        ...(mandatAlias.wert ? { mandatReferenz: mandatAlias.wert } : {}),
+        ...(mandat.id ? { mandatReferenz: mandat.id } : {}),
       };
       return senden("mandatErstellen", "POST", "/mandate", {
         body,
@@ -640,18 +631,9 @@ export function erzeugePspHttpAdapter(o = {}) {
       }
       const objFehler = objektEingabePruefen(eingabe, "mandatAktivieren");
       if (objFehler) return objFehler;
-      const mandatAlias = aliasTextAufloesen(eingabe, "mandatId", "mandatReferenz", 80);
-      if (!mandatAlias.ok) {
-        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: mandatAlias.fehler };
-        protokollieren("mandatAktivieren", f);
-        return f;
-      }
-      const id = pfadIdBereinigt(mandatAlias.wert, 80);
-      if (!id) {
-        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Mandatskennung fehlt oder ist ungültig." };
-        protokollieren("mandatAktivieren", f);
-        return f;
-      }
+      const mandat = mandatIdAufloesen(eingabe, "mandatAktivieren");
+      if (!mandat.ok) return mandat.antwort;
+      const id = mandat.id;
       return senden("mandatAktivieren", "POST", `/mandate/${encodeURIComponent(id)}/aktivieren`, {
         body: { mandantId: eingabe.mandantId ?? null },
         idempotenzKey: eingabe.idempotenzSchluessel,
@@ -666,18 +648,9 @@ export function erzeugePspHttpAdapter(o = {}) {
       }
       const objFehler = objektEingabePruefen(eingabe, "mandatWiderrufen");
       if (objFehler) return objFehler;
-      const mandatAlias = aliasTextAufloesen(eingabe, "mandatId", "mandatReferenz", 80);
-      if (!mandatAlias.ok) {
-        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: mandatAlias.fehler };
-        protokollieren("mandatWiderrufen", f);
-        return f;
-      }
-      const id = pfadIdBereinigt(mandatAlias.wert, 80);
-      if (!id) {
-        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Mandatskennung fehlt oder ist ungültig." };
-        protokollieren("mandatWiderrufen", f);
-        return f;
-      }
+      const mandat = mandatIdAufloesen(eingabe, "mandatWiderrufen");
+      if (!mandat.ok) return mandat.antwort;
+      const id = mandat.id;
       return senden("mandatWiderrufen", "POST", `/mandate/${encodeURIComponent(id)}/widerrufen`, {
         body: { grund: textBereinigt(eingabe.grund, 120) || "widerruf" },
         idempotenzKey: eingabe.idempotenzSchluessel,
@@ -692,18 +665,9 @@ export function erzeugePspHttpAdapter(o = {}) {
       }
       const objFehler = objektEingabePruefen(eingabe, "mandatPruefen");
       if (objFehler) return objFehler;
-      const mandatAlias = aliasTextAufloesen(eingabe, "mandatId", "mandatReferenz", 80);
-      if (!mandatAlias.ok) {
-        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: mandatAlias.fehler };
-        protokollieren("mandatPruefen", f);
-        return f;
-      }
-      const id = pfadIdBereinigt(mandatAlias.wert, 80);
-      if (!id) {
-        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Mandatskennung fehlt oder ist ungültig." };
-        protokollieren("mandatPruefen", f);
-        return f;
-      }
+      const mandat = mandatIdAufloesen(eingabe, "mandatPruefen");
+      if (!mandat.ok) return mandat.antwort;
+      const id = mandat.id;
       return senden("mandatPruefen", "GET", `/mandate/${encodeURIComponent(id)}`);
     },
 
@@ -715,22 +679,18 @@ export function erzeugePspHttpAdapter(o = {}) {
       }
       const objFehler = objektEingabePruefen(eingabe, "vorabankuenigungErstellen");
       if (objFehler) return objFehler;
-      const mandatAlias = aliasTextAufloesen(eingabe, "mandatId", "mandatReferenz", 80);
-      if (!mandatAlias.ok) {
-        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: mandatAlias.fehler };
-        protokollieren("vorabankuenigungErstellen", f);
-        return f;
-      }
-      const vorabAlias = aliasTextAufloesen(eingabe, "vorankuendigungId", "vorabankuenigungId", 80);
+      const mandat = mandatIdAufloesen(eingabe, "vorabankuenigungErstellen");
+      if (!mandat.ok) return mandat.antwort;
+      const vorabAlias = aliasFeldAufloesen(eingabe, "vorankuendigungId", "vorabankuenigungId", { max: 80 });
       if (!vorabAlias.ok || (vorabAlias.wert && enthaeltIbanInText(vorabAlias.wert))) {
         const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: vorabAlias.ok ? "Vorankündigungskennung darf keine Klartext-IBAN enthalten." : vorabAlias.fehler };
         protokollieren("vorabankuenigungErstellen", f);
         return f;
       }
-      const id = pfadIdBereinigt(mandatAlias.wert, 80);
+      const id = mandat.id;
       const waehrung = eingabe.waehrung === undefined ? "EUR" : eingabe.waehrung;
       const datumOk = eingabe.einzugsdatum === undefined || eingabe.einzugsdatum === null || datumGueltig(eingabe.einzugsdatum);
-      if (!id || !betragCentPositiv(eingabe.betragCent) || waehrung !== "EUR" || !datumOk) {
+      if (!betragCentPositiv(eingabe.betragCent) || waehrung !== "EUR" || !datumOk) {
         const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Angaben unvollständig oder ungültig." };
         protokollieren("vorabankuenigungErstellen", f);
         return f;
@@ -754,21 +714,17 @@ export function erzeugePspHttpAdapter(o = {}) {
       }
       const objFehler = objektEingabePruefen(eingabe, "einzugAnstossen");
       if (objFehler) return objFehler;
-      const mandatAlias = aliasTextAufloesen(eingabe, "mandatId", "mandatReferenz", 80);
-      if (!mandatAlias.ok) {
-        const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: mandatAlias.fehler };
-        protokollieren("einzugAnstossen", f);
-        return f;
-      }
-      const vorabAlias = aliasTextAufloesen(eingabe, "vorankuendigungId", "vorabankuenigungId", 80);
+      const mandat = mandatIdAufloesen(eingabe, "einzugAnstossen");
+      if (!mandat.ok) return mandat.antwort;
+      const vorabAlias = aliasFeldAufloesen(eingabe, "vorankuendigungId", "vorabankuenigungId", { max: 80 });
       if (!vorabAlias.ok || (vorabAlias.wert && enthaeltIbanInText(vorabAlias.wert))) {
         const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: vorabAlias.ok ? "Vorankündigungskennung darf keine Klartext-IBAN enthalten." : vorabAlias.fehler };
         protokollieren("einzugAnstossen", f);
         return f;
       }
-      const id = pfadIdBereinigt(mandatAlias.wert, 80);
+      const id = mandat.id;
       const waehrung = eingabe.waehrung === undefined ? "EUR" : eingabe.waehrung;
-      if (!id || !betragCentPositiv(eingabe.betragCent) || waehrung !== "EUR") {
+      if (!betragCentPositiv(eingabe.betragCent) || waehrung !== "EUR") {
         const f = { ok: false, code: ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, fehler: "Angaben unvollständig oder ungültig." };
         protokollieren("einzugAnstossen", f);
         return f;
