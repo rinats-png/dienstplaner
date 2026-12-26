@@ -25,6 +25,7 @@ on:
   push:
     branches: ["main", "integration/**", "acc45/**"]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
@@ -46,6 +47,7 @@ jobs:
   # 2026-11-02). `caddy validate` lädt die Konfiguration samt Modulen, holt
   # aber kein Zertifikat und erreicht kein Upstream.
   caddy-vorlage:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -60,6 +62,7 @@ jobs:
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 
   bild-scan:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:

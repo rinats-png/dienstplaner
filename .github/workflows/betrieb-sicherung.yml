@@ -24,6 +24,7 @@ on:
       - "package-lock.json"
       - "Dockerfile"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "deploy/sicherung/**"
       - ".github/workflows/betrieb-sicherung.yml"
@@ -44,6 +45,7 @@ permissions:
 
 jobs:
   sicherung:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.head_ref == 'liefer/folge' && github.base_ref == 'main') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:

@@ -73,6 +73,7 @@ import { einheitAm as rotationEinheitAm } from "../server/lib/modul-rotation.mjs
 import { paketkosten } from "../src/stufen.js";
 import { MODUL_OBERFLAECHEN, pruefeOberflaechen } from "../src/module/index.js";
 import { WechselschichtAnsicht } from "../src/module/WechselschichtAnsicht.jsx";
+import { heuteBerlin } from "../server/lib/zeiterfassung.mjs";
 import { datensatzObjektText } from "../src/module/ausnahmeweg.js";
 
 const AKTIVE_8 = [
@@ -125,7 +126,7 @@ const MODUL_ZU_FUNKTION = Object.freeze({
 
 const ORI = "https://centric.test";
 const TAG = "2027-03-10";
-const TAG_WB = "2026-12-25";
+const TAG_WB = heuteBerlin();
 const DA_FRUEH = { id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 0.5, mindest: { mo_do: 1, fr: 1, sa: 0, so: 0 } };
 const DA_GETEILT = {
   id: "GD",
