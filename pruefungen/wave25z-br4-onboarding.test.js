@@ -61,7 +61,10 @@ import { PAKETE } from "../server/lib/paketliste.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 import { s34aBranche } from "../server/lib/s34a.mjs";
 import { regelMaengel } from "../server/lib/regelwerk.mjs";
-import { modellFuerBranche } from "../src/lib/fachlogik.js";
+import { DIENSTMODELL_BIBLIOTHEK, modelleFuerBranche as bibModelleFuerBranche } from "../server/lib/engine/dienstmodell-bibliothek.mjs";
+import { MODELLE, modellFuerBranche } from "../src/lib/fachlogik.js";
+import { baueAusAnlage } from "../src/lib/mandant-anlage.js";
+import { ppugvBrancheAktiv } from "../src/lib/planhilfen.js";
 import { BrancheWahl } from "../src/komponenten/demo-registrierung.jsx";
 
 const Z5_PAKETE_8 = Object.freeze([
@@ -80,6 +83,28 @@ const BE12_PAKETE_4 = Object.freeze([
   "logistik",
   "werk_objektschutz",
   "komplexe_wechselschicht",
+]);
+
+const NEUE_BRANCHEN_3 = Object.freeze([
+  "ambulante_pflege",
+  "werk_objektschutz",
+  "komplexe_wechselschicht",
+]);
+
+const ZURUECKGESTELLT_13_Z1 = Object.freeze([
+  "gastronomie",
+  "hotellerie",
+  "einzelhandel",
+  "reinigung",
+  "veranstaltung",
+  "freizeit_sport",
+  "transport_verkehr",
+  "feuerwehr",
+  "krankentransport",
+  "leitstellen",
+  "rettungsdienst",
+  "luftrettung",
+  "komplexe_bos",
 ]);
 
 describe("Wave-25Z BR4: Onboarding-Parität der 8 aktiven Z5-Pakete", () => {
@@ -114,6 +139,13 @@ describe("Wave-25Z BR4: Onboarding-Parität der 8 aktiven Z5-Pakete", () => {
     expect(BRANCHEN[BRANCHEN.length - 1].id).toBe("sonstiges");
   });
 
+  it("alle 13 zurückgestellten Z1-Pakete fehlen in PAKET_FREIGABEN und lösen paketFuer() === null auf", () => {
+    for (const id of ZURUECKGESTELLT_13_Z1) {
+      expect(Object.hasOwn(PAKET_FREIGABEN, id), id).toBe(false);
+      expect(paketFuer(id), id).toBeNull();
+    }
+  });
+
   it("die 4 BE-12-Branchen stehen eigenständig in BRANCHEN mit gültigen Qualifikationen und ohne echte regelMaengel-Warnungen", () => {
     for (const id of BE12_PAKETE_4) {
       const eintrag = BRANCHEN.find((b) => b.id === id);
@@ -132,21 +164,72 @@ describe("Wave-25Z BR4: Onboarding-Parität der 8 aktiven Z5-Pakete", () => {
     }
   });
 
-  it("ambulante_pflege erfindet keine stationäre Quote; werk_objektschutz aktiviert § 34a GewO korrekt ohne Duplikate", () => {
+  it("DIENSTMODELL_BIBLIOTHEK deckt alle 3 neuen Branchen ab, hält Parität mit MODELLE und plant ambulante_pflege wochenendfähig", () => {
+    expect(MODELLE).toHaveLength(9);
+    expect(DIENSTMODELL_BIBLIOTHEK).toHaveLength(15);
+    const bibById = new Map(DIENSTMODELL_BIBLIOTHEK.map((x) => [x.id, x]));
+    for (const mo of MODELLE) {
+      const bib = bibById.get(mo.id);
+      expect(bib, `DIENSTMODELL_BIBLIOTHEK fehlt ${mo.id}`).toBeTruthy();
+      expect([...bib.branchen].sort(), `branchen-Parität ${mo.id}`).toEqual([...mo.branchen].sort());
+    }
+    for (const id of NEUE_BRANCHEN_3) {
+      const bibIds = bibModelleFuerBranche(id).map((x) => x.id);
+      expect(bibIds.length, `DIENSTMODELL_BIBLIOTHEK für ${id}`).toBeGreaterThanOrEqual(1);
+      for (const mo of modellFuerBranche(id)) {
+        expect(bibIds, `${id}: ${mo.id}`).toContain(mo.id);
+      }
+    }
+
+    const ambBibIds = bibModelleFuerBranche("ambulante_pflege").map((x) => x.id);
+    expect(ambBibIds).toContain("geteilter-dienst-flex");
+    expect(ambBibIds).toContain("zwei-schicht-sa");
+    const zweiSa = bibById.get("zwei-schicht-sa");
+    expect(zweiSa.tage.some((t, i) => i % 7 >= 5 && t !== "-")).toBe(true);
+
+    const ambModelle = modellFuerBranche("ambulante_pflege");
+    expect(ambModelle.some((mo) => mo.vollkonti === true)).toBe(true);
+    expect(ambModelle[0].vollkonti).toBe(true);
+    const angelegt = baueAusAnlage({
+      name: "Synthetik Ambulant",
+      branche: "ambulante_pflege",
+      einheitLabel: "Pflegeteam",
+      modellId: ambModelle[0].id,
+      qualifikationen: qualifikationenFuer("ambulante_pflege"),
+    });
+    expect(angelegt.dienstarten.length).toBeGreaterThanOrEqual(1);
+    for (const da of angelegt.dienstarten) {
+      expect(da.mindest.sa > 0 || da.mindest.so > 0, `Wochenendabdeckung ${da.id}`).toBe(true);
+    }
+  });
+
+  it("ambulante_pflege erfindet keine stationäre Quote/IfSG-Pflicht; werk_objektschutz spiegelt § 34a GewO exakt ohne Duplikate", () => {
     expect(quoteFuer("ambulante_pflege")).toBeNull();
+    expect(ppugvBrancheAktiv("ambulante_pflege")).toBe(false);
+    const ambQuals = qualifikationenFuer("ambulante_pflege");
+    const ambMsg = ambQuals.find((q) => q.kurz === "MSG");
+    expect(ambMsg?.nurStatus).toBe(true);
+    expect(ambMsg?.nachweisPflicht).toBe(false);
+    expect(ambMsg?.grundlage).toContain("§ 20 Abs. 8, 9 i.V.m. § 23 Abs. 3 Satz 1 Nr. 11 IfSG");
+    expect(ambMsg?.grundlage).toContain("ambulanter Intensivpflege");
+    expect(ambMsg?.grundlage).toContain("keine Impfdaten");
+    const ambHyg = ambQuals.find((q) => q.kurz === "HYG");
+    expect(ambHyg?.grundlage).toContain("§ 23 Abs. 3 Satz 1 Nr. 11 IfSG");
+    expect(ambHyg?.grundlage).toContain("MedHygVO");
+
     expect(s34aBranche("werk_objektschutz")).toBe(true);
     const wosQuals = qualifikationenFuer("werk_objektschutz");
-    const unt = wosQuals.find((q) => q.kurz === "UNT");
-    const sk = wosQuals.find((q) => q.kurz === "SK");
-    const zuv = wosQuals.find((q) => q.kurz === "ZUV");
-    expect(unt?.s34a).toBe("unterrichtung");
-    expect(unt?.nachweisPflicht).toBe(true);
-    expect(sk?.s34a).toBe("sachkunde");
-    expect(sk?.nachweisPflicht).toBe(false);
-    expect(zuv?.s34a).toBe("zuverlaessigkeit");
-    expect(zuv?.nurStatus).toBe(true);
-    expect(wosQuals.some((q) => q.s34a === "gleichUnterrichtung")).toBe(true);
-    expect(wosQuals.some((q) => q.s34a === "gleichSachkunde")).toBe(true);
+    const sichQuals = qualifikationenFuer("sicherheit");
+    expect(new Set(wosQuals.map((q) => q.id)).size).toBe(wosQuals.length);
+    expect(new Set(wosQuals.map((q) => q.kurz)).size).toBe(wosQuals.length);
+    const wos34a = wosQuals.filter((q) => q.s34a);
+    const sich34a = sichQuals.filter((q) => q.s34a);
+    expect(wos34a).toHaveLength(5);
+    expect(sich34a).toHaveLength(5);
+    const sichMap = new Map(sich34a.map((q) => [q.s34a, q]));
+    for (const q of wos34a) {
+      expect(q, `§ 34a ${q.s34a}`).toEqual(sichMap.get(q.s34a));
+    }
 
     expect(SELBSTSTART_BUCHT_PAKET).toBe(false);
     for (const id of BE12_PAKETE_4) {
@@ -160,6 +243,9 @@ describe("Wave-25Z BR4: Onboarding-Parität der 8 aktiven Z5-Pakete", () => {
       expect(m.branche, id).toBe(id);
       expect(m.einheitLabel, id).toBe(brancheVon(id).einheit);
       expect(m.einstellungen.pakete, id).toEqual([]);
+      if (id === "ambulante_pflege") {
+        expect(m.einstellungen.quote).toBeNull();
+      }
       if (id === "werk_objektschutz") {
         expect(m.einstellungen.s34a?.aktiv).toBe(true);
         const s34aIds = m.qualifikationen.map((q) => q.s34a).filter(Boolean);
