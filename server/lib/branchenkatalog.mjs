@@ -77,6 +77,11 @@ export const AKTIVE_BRANCHEN_Z5 = Object.freeze([
 ]);
 
 const VERBOTENE_REGEL_IDS = new Set(["__proto__", "constructor", "prototype"]);
+const ERLAUBTE_REGELARTEN = new Set([
+  "zaehlregel", "grenzregel", "besetzungsregel", "paarregel",
+  "musterregel", "blockregel", "verteilungsregel", "wunschregel",
+]);
+const ERLAUBTE_EBENEN = new Set(["bund", "land", "tarif", "betrieb"]);
 
 function tiefFrieren(x) {
   if (!x || typeof x !== "object") return x;
@@ -263,6 +268,7 @@ export const REGELN_BRANCHEN = Object.freeze([
  * @returns {string[]}
  */
 export function pruefeBranchenkatalog(liste = REGELN_BRANCHEN, { pruefePaketAbdeckung = false } = {}) {
+  if (!Array.isArray(liste)) return ["Branchenkatalog: Liste fehlt oder ist keine Liste"];
   const m = [];
   const geseheneIds = new Set();
   for (const r of liste) {
@@ -276,6 +282,9 @@ export function pruefeBranchenkatalog(liste = REGELN_BRANCHEN, { pruefePaketAbde
     }
     const mod = r ? modulVon(r.modul) : null;
     if (!mod) { m.push(`${wo}: Modul „${r && r.modul}" unbekannt`); continue; }
+    if (!ERLAUBTE_REGELARTEN.has(r.typ)) m.push(`${wo}: Regelart (typ) „${r.typ}" unbekannt`);
+    if (!ERLAUBTE_EBENEN.has(r.ebene)) m.push(`${wo}: Ebene „${r.ebene}" unbekannt`);
+    if (typeof r.bezeichnung !== "string" || !r.bezeichnung.trim()) m.push(`${wo}: Bezeichnung fehlt`);
     const b = r.scope && r.scope.branche;
     const branchenListe = Array.isArray(b) ? b : (typeof b === "string" ? [b] : null);
     if (!branchenListe || !branchenListe.length || branchenListe.some((x) => typeof x !== "string" || !x.trim())) {

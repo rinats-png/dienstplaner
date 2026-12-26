@@ -15,6 +15,7 @@ import {
   MAX_IMPORT_BYTES,
   MAX_REGELWERKE_JE_MANDANT,
   berechneRegelwerkPruefsumme,
+  bereinigeBranchenregelwerkVorlaeufig,
   branchenregelwerkeSchluessel,
   erkenneRegelwerkKonflikte,
   exportiereBranchenregelwerk,
@@ -81,7 +82,7 @@ function eintragBereinigen(regelwerk, pruefsumme, gespeichertAm, durchRolle) {
     pruefsumme,
     gespeichertAm,
     geaendertDurchRolle: durchRolle,
-    regelwerk: { ...regelwerk, pruefstatus: "vorlaeufig" },
+    regelwerk: { ...regelwerk, pruefstatus: "vorlaeufig", grundgeruest: true },
   };
 }
 
@@ -188,7 +189,7 @@ export default async function branchenregelwerke(req) {
       if (aktion === "pruefen") {
         const val = validiereBranchenregelwerk(rumpf.regelwerk);
         const konflikte = erkenneRegelwerkKonflikte(rumpf.regelwerk, mandant);
-        const planpruefung = rumpf.kontext && typeof rumpf.kontext === "object"
+        const planpruefung = rumpf.kontext && typeof rumpf.kontext === "object" && !Array.isArray(rumpf.kontext)
           ? pruefePlanMitBranchenregelwerk(rumpf.regelwerk, { ...rumpf.kontext, mandant })
           : null;
         const status = val.arbzgVerstoesse.length > 0 || !val.ok ? 422 : 200;
@@ -220,7 +221,7 @@ export default async function branchenregelwerke(req) {
           await protokoll("schreiben", kennung(req, s), "abgewiesen", `Branchenregelwerk: ${code}`, spur).catch(() => {});
           return antwort({ ok: false, code, fehler: val.fehler[0], validierung: val, konflikte: erkenneRegelwerkKonflikte(rumpf.regelwerk, mandant) }, 422);
         }
-        const bereinigt = { ...rumpf.regelwerk, pruefstatus: "vorlaeufig" };
+        const bereinigt = bereinigeBranchenregelwerkVorlaeufig(rumpf.regelwerk);
         const pruefsumme = berechneRegelwerkPruefsumme(bereinigt);
         const eintrag = eintragBereinigen(bereinigt, pruefsumme, jetztIso, rolleFrisch);
         const idx = bisher.findIndex((e) => e && e.id === bereinigt.id);

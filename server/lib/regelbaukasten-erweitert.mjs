@@ -132,6 +132,13 @@ export function musterregel(regelOderId, kontext) {
     const von = klassenListe(p.von, r, "von"), dann = klassenListe(p.dann, r, "dann");
     const abstand = p.abstandTage === undefined ? 1 : p.abstandTage;
     if (!strengGanzzahl(abstand) || abstand < 1) throw new Error(`Regelbaukasten: ${r.id} hat unvollständige Parameter (abstandTage).`);
+    let verbotenPaare = [];
+    if (p.verboten !== undefined) {
+      if (!Array.isArray(p.verboten) || p.verboten.some((paar) => !Array.isArray(paar) || paar.length !== 2 || typeof paar[0] !== "string" || !paar[0].trim() || typeof paar[1] !== "string" || !paar[1].trim())) {
+        throw new Error(`Regelbaukasten: ${r.id} hat unvollständige Parameter (verboten).`);
+      }
+      verbotenPaare = p.verboten;
+    }
     const liste = tageVonBis(k.von, k.bis);
     if (!liste) return zeitraumFehlt(r);
     const verstoesse = [];
@@ -142,7 +149,9 @@ export function musterregel(regelOderId, kontext) {
       paare++;
       const a = klasseAn(tage, d), b = klasseAn(tage, spaeter);
       if (a === undefined || b === undefined) { unbekannt++; continue; }
-      if (von.includes(a) && dann.includes(b)) verstoesse.push({ tag: d, folgetag: spaeter, von: a, dann: b });
+      const treffer = (von.includes(a) && dann.includes(b))
+        || verbotenPaare.some(([va, vb]) => va === a && vb === b);
+      if (treffer) verstoesse.push({ tag: d, folgetag: spaeter, von: a, dann: b });
     }
     const fakten = { art: p.art, paare, verstoesse, unbekanntePaare: unbekannt };
     if (verstoesse.length) return verletzt(r, `${r.bezeichnung}: ${verstoesse.length} Verstoß(e), erster am ${verstoesse[0].tag} → ${verstoesse[0].folgetag}`, fakten);
