@@ -134,7 +134,9 @@ async function api(basis, pfad, { methode = "GET", token = null, body = undefine
 }
 
 function naechsterTotp(konto) {
-  const s = Math.max(konto.letzterSchritt + 1, schrittZu(Date.now()) - 1);
+  const jetzt = schrittZu(Date.now());
+  const boden = konto.letzterSchritt >= 0 ? jetzt : jetzt - 1;
+  const s = Math.max(konto.letzterSchritt + 1, boden);
   konto.letzterSchritt = s;
   return hotp(base32Dekodieren(konto.geheimnis), s);
 }
@@ -148,7 +150,13 @@ async function richte2FAEinUndMeldeAn(basis, konto) {
     throw new Error(`2FA beginnen fehlgeschlagen: HTTP ${beg.status} ${beg.text}`);
   }
   konto.geheimnis = beg.data.geheimnis;
-  konto.letzterSchritt = schrittZu(Date.now()) - 2;
+  /* Nicht in den letzten 6 s eines 30-s-TOTP-Fensters starten, sonst rutscht Schritt (jetzt - 1)
+     während Bestätigen über die Fenstergrenze auf (jetzt - 2) -> HTTP 401 (RFC 6238 ±1). */
+  const restMs = 30_000 - (Date.now() % 30_000);
+  if (restMs < 6_000) {
+    await new Promise((r) => setTimeout(r, restMs + 150));
+  }
+  konto.letzterSchritt = -1;
 
   const best = await api(basis, "/api/anmelden", {
     methode: "POST",

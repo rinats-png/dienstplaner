@@ -250,4 +250,42 @@ describe("P32-W04 — Crystal-1.5 CSS-Vertrag fuer 44-px-Touch-Ziele & 320-px-Fe
     expect(start.slice(desktop1200Idx, desktop1200Ende)).not.toContain("--v4-ziel");
     expect(start.slice(desktop1200Idx, desktop1200Ende)).not.toContain("min-height: 44px");
   });
+
+  it("P37-W02 (UB-08-D25 / PB-49): alle 6 W35-<44px-Kontrollklassen haben >= 44px unter <= 1199px ohne Farbliterale/Desktop-Eingriff", () => {
+    const mediaStart = css.indexOf("@media (pointer: coarse), (max-width: 1199px)");
+    const mediaEnde = css.indexOf("@media (max-width: 599px)", mediaStart);
+    expect(mediaStart).toBeGreaterThan(-1);
+    expect(mediaEnde).toBeGreaterThan(mediaStart);
+    const crystalMedia = css.slice(mediaStart, mediaEnde);
+
+    for (const sel of [
+      ":root[data-v4-app] .btn",
+      ":root[data-v4-app] main details > summary",
+      ":root[data-v4-app] .mp-details-kopf",
+      ":root[data-v4-app] .mp-werkzeugleiste .sel",
+      ":root[data-v4-app] .p0-reife-zeile .p0-reife-text small a",
+      ":root[data-v4-app] tbody tr.row td > button[aria-pressed]",
+    ]) {
+      expect(crystalMedia, sel).toContain(sel);
+    }
+    expect(crystalMedia).toContain("min-height: var(--v4-ziel) !important;");
+    expect(crystalMedia).not.toMatch(/(?<!min-)width:\s*var\(--v4-ziel\)\s*!important;/);
+    expect(crystalMedia).not.toMatch(/(?<!min-)height:\s*var\(--v4-ziel\)\s*!important;/);
+    expect(crystalMedia).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgb\(|hsl\(/);
+
+    const start = ohneKommentare(startStil());
+    const startW26Idx = start.indexOf("@media (pointer: coarse), (min-width: 600px) and (max-width: 1199px), (max-width: 599px){");
+    expect(startW26Idx).toBeGreaterThan(-1);
+    const startW26Block = start.slice(startW26Idx, start.indexOf("@media (forced-colors:", startW26Idx));
+    expect(startW26Block).toContain("html[data-v4-app] .mp-kompakt > div:first-child .sel");
+    expect(startW26Block).toContain("html[data-v4-app] .plan-kompakt > div:first-child .sel");
+    expect(startW26Block).toContain("html[data-v4-app] .mp-details-kopf");
+    expect(startW26Block).not.toContain("min-width: 1200px");
+
+    const desktop1200Idx = start.indexOf("@media (min-width: 1200px){");
+    const desktop1200Ende = start.indexOf("}\n@media (min-width: 1200px) and (max-width: 1799px){", desktop1200Idx);
+    expect(start.slice(desktop1200Idx, desktop1200Ende)).not.toContain(".mp-details-kopf");
+    expect(start.slice(desktop1200Idx, desktop1200Ende)).not.toContain("min-height: 44px");
+    expect(start.slice(desktop1200Idx, desktop1200Ende)).not.toContain("--v4-ziel");
+  });
 });
