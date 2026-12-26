@@ -9,6 +9,7 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { betriebstag, kalendertagEcht } from "../lib/betriebszeit.mjs";
+import { kiBuchungAuswerten } from "../lib/intelligence-buchung.mjs";
 import { addDays } from "../lib/regelwerk.mjs";
 import { tarifImMonat, TARIF_RANG_VOLL } from "../lib/preise.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -56,19 +57,12 @@ const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligenc
 const HINWEIS = "Rein deterministische Berechnung ohne Modell und ohne Empfehlung zu Personalmaßnahmen.";
 const HINWEIS_KI = "Deterministische Berechnung mit gegengerechnetem KI-Entwurf (keine Empfehlung zu Personalmaßnahmen).";
 
-function creditsGesperrt(mandant) {
-  const b = mandant && mandant.intelligenceBuchung;
-  if (b === undefined || b === null) return false;
-  if (typeof b !== "object" || Array.isArray(b)) return true;
-  if (b.zusatzpakete !== undefined && !Number.isInteger(b.zusatzpakete)) return true;
-  if (b.verbrauchCredits !== undefined && (typeof b.verbrauchCredits !== "number" || !Number.isFinite(b.verbrauchCredits) || b.verbrauchCredits < 0)) {
-    return true;
-  }
-  const stand = geminiKundenCreditStand({
-    tarifId: b.tarif,
-    zusatzpakete: b.zusatzpakete === undefined ? 0 : b.zusatzpakete,
-    verbrauchCredits: b.verbrauchCredits === undefined ? 0 : b.verbrauchCredits,
-  });
+function creditsGesperrt(mandant, monat = betriebstag(new Date()).slice(0, 7)) {
+  const b = kiBuchungAuswerten(mandant, monat);
+  if (b.quelle === "keine") return false;
+  if (b.gesperrt) return true;
+  if (b.quelle === "preisgestaltung") return false;
+  const stand = geminiKundenCreditStand(b.standEingabe);
   return !stand || stand.gesperrt === true;
 }
 

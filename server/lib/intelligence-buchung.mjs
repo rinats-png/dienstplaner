@@ -24,7 +24,7 @@
      Gateways (limits.mjs), nie in einer neuen Buchung.
    - Tarif und Zusatzpaket sind nicht rabattfähig (preise.mjs rabattfaehig).
    ========================================================================== */
-import { preisversion, preisversionFuer, datumGueltig, aktivePreisversionId } from "./preise.mjs";
+import { preisversion, preisversionFuer, preisversionBekannt, datumGueltig, aktivePreisversionId } from "./preise.mjs";
 
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
 const MIKRO_JE_EURO = 1_000_000;
@@ -147,6 +147,84 @@ export function intelligenceGrenzen(versionId, m, monat) {
   const g = intelligenceImMonat(versionId, m, monat);
   if (!g || g.creditsGesamt === null || g.budgetMikroEuro === null) return null;
   return { credits: g.creditsGesamt, budgetMikroEuro: g.budgetMikroEuro };
+}
+
+function legacyBuchungAuswerten(b) {
+  if (!istObjekt(b)) return { gesperrt: true, standEingabe: null };
+  if (b.zusatzpakete !== undefined && (!Number.isInteger(b.zusatzpakete) || b.zusatzpakete < 0)) {
+    return { gesperrt: true, standEingabe: null };
+  }
+  if (b.verbrauchCredits !== undefined && (typeof b.verbrauchCredits !== "number" || !Number.isFinite(b.verbrauchCredits) || b.verbrauchCredits < 0)) {
+    return { gesperrt: true, standEingabe: null };
+  }
+  return {
+    gesperrt: false,
+    standEingabe: {
+      tarifId: b.tarif,
+      zusatzpakete: b.zusatzpakete === undefined ? 0 : b.zusatzpakete,
+      verbrauchCredits: b.verbrauchCredits === undefined ? 0 : b.verbrauchCredits,
+    },
+  };
+}
+
+/**
+ * Wertet die Intelligence-Buchung eines Betriebs für `monat` (JJJJ-MM) einheitlich für die KI-Routen aus.
+ * Vorrang hat das kanonische Schema `m.preisgestaltung.intelligence` (fail closed bei fehlender Zustimmung,
+ * Ablauf, ungültigem Tarif, fehlendem API-Budget oder Erschöpfung). Das Altschema `m.intelligenceBuchung`
+ * wird nur geprüft, solange `m.preisgestaltung.intelligence` fehlt — oder zusätzlich fail-closed, falls beide
+ * gesetzt sind.
+ * @param {any} m Betrieb oder null
+ * @param {string} monat JJJJ-MM
+ * @returns {{ quelle: "keine" | "preisgestaltung" | "legacy", gesperrt: boolean, standEingabe: null | { tarifId: any, zusatzpakete: number, verbrauchCredits: number }, creditsGesamt?: number, budgetMikroEuro?: number }}
+ */
+export function kiBuchungAuswerten(m, monat) {
+  if (!m || typeof m !== "object") return { quelle: "keine", gesperrt: false, standEingabe: null };
+  if (m.preisgestaltung !== undefined && m.preisgestaltung !== null && !istObjekt(m.preisgestaltung)) {
+    return { quelle: "preisgestaltung", gesperrt: true, standEingabe: null };
+  }
+  const pgIntel = istObjekt(m.preisgestaltung) ? m.preisgestaltung.intelligence : undefined;
+  const legacy = m.intelligenceBuchung;
+  if (pgIntel !== undefined && pgIntel !== null) {
+    if (!istObjekt(pgIntel) || typeof monat !== "string" || !MONAT.test(monat)) {
+      return { quelle: "preisgestaltung", gesperrt: true, standEingabe: null };
+    }
+    const versionId = typeof m.preisversion === "string" && preisversionBekannt(m.preisversion)
+      ? preisversionFuer(m, monat)
+      : aktivePreisversionId();
+    const g = intelligenceImMonat(versionId, m, monat);
+    if (!g || !Number.isInteger(g.creditsGesamt) || g.creditsGesamt <= 0
+      || !Number.isSafeInteger(g.budgetMikroEuro) || g.budgetMikroEuro <= 0) {
+      return { quelle: "preisgestaltung", gesperrt: true, standEingabe: null };
+    }
+    if (pgIntel.verbrauchCredits !== undefined
+      && (typeof pgIntel.verbrauchCredits !== "number" || !Number.isFinite(pgIntel.verbrauchCredits) || pgIntel.verbrauchCredits < 0)) {
+      return { quelle: "preisgestaltung", gesperrt: true, standEingabe: null };
+    }
+    let verbrauchCredits = pgIntel.verbrauchCredits === undefined ? 0 : pgIntel.verbrauchCredits;
+    if (legacy !== undefined && legacy !== null) {
+      const leg = legacyBuchungAuswerten(legacy);
+      if (leg.gesperrt || !leg.standEingabe) {
+        return { quelle: "preisgestaltung", gesperrt: true, standEingabe: null };
+      }
+      if (leg.standEingabe.tarifId !== undefined && leg.standEingabe.tarifId !== g.tarif) {
+        return { quelle: "preisgestaltung", gesperrt: true, standEingabe: null };
+      }
+      verbrauchCredits = Math.max(verbrauchCredits, leg.standEingabe.verbrauchCredits);
+    }
+    const standEingabe = { tarifId: g.tarif, zusatzpakete: g.zusatzpakete, verbrauchCredits };
+    const gesperrt = Math.round(verbrauchCredits) >= g.creditsGesamt;
+    return {
+      quelle: "preisgestaltung",
+      gesperrt,
+      standEingabe,
+      creditsGesamt: g.creditsGesamt,
+      budgetMikroEuro: g.budgetMikroEuro,
+    };
+  }
+  if (legacy === undefined || legacy === null) {
+    return { quelle: "keine", gesperrt: false, standEingabe: null };
+  }
+  return { quelle: "legacy", ...legacyBuchungAuswerten(legacy) };
 }
 
 /**

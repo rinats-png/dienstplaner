@@ -7,6 +7,7 @@ import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rech
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
+import { kiBuchungAuswerten } from "../lib/intelligence-buchung.mjs";
 import { altplanVorschauAn, kiNotschalterGreift } from "../lib/schalter.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
@@ -48,19 +49,12 @@ const rumpfOk = (r) => !!r && typeof r === "object" && !Array.isArray(r) && Obje
   && Array.isArray(r.tabelle) && r.tabelle.length <= TABELLE_GRENZEN.zeilen
   && r.tabelle.every((z) => Array.isArray(z) && z.length <= TABELLE_GRENZEN.spalten && z.every(zelleOk));
 
-function creditsGesperrt(mandant) {
-  const b = mandant && mandant.intelligenceBuchung;
-  if (b === undefined || b === null) return false;
-  if (typeof b !== "object" || Array.isArray(b)) return true;
-  if (b.zusatzpakete !== undefined && !Number.isInteger(b.zusatzpakete)) return true;
-  if (b.verbrauchCredits !== undefined && (typeof b.verbrauchCredits !== "number" || !Number.isFinite(b.verbrauchCredits) || b.verbrauchCredits < 0)) {
-    return true;
-  }
-  const stand = geminiKundenCreditStand({
-    tarifId: b.tarif,
-    zusatzpakete: b.zusatzpakete === undefined ? 0 : b.zusatzpakete,
-    verbrauchCredits: b.verbrauchCredits === undefined ? 0 : b.verbrauchCredits,
-  });
+function creditsGesperrt(mandant, monat = laufenderTag().slice(0, 7)) {
+  const b = kiBuchungAuswerten(mandant, monat);
+  if (b.quelle === "keine") return false;
+  if (b.gesperrt) return true;
+  if (b.quelle === "preisgestaltung") return false;
+  const stand = geminiKundenCreditStand(b.standEingabe);
   return !stand || stand.gesperrt === true;
 }
 

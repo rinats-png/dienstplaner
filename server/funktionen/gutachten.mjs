@@ -9,6 +9,7 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift, gutachtenSchalterAn } from "../lib/schalter.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
+import { kiBuchungAuswerten } from "../lib/intelligence-buchung.mjs";
 import { begutachten, verbesserungZaehlen } from "../lib/intelligence/funktionen/gutachten.mjs";
 import { verbessernZaehlAuftrag } from "../lib/planer-verbessern-aktion.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -40,19 +41,12 @@ const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
 const PLANUNG = new Set(["leitung", "planer"]);
 const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
 
-function creditsGesperrt(mandant) {
-  const b = mandant && mandant.intelligenceBuchung;
-  if (b === undefined || b === null) return false;
-  if (typeof b !== "object" || Array.isArray(b)) return true;
-  if (b.zusatzpakete !== undefined && !Number.isInteger(b.zusatzpakete)) return true;
-  if (b.verbrauchCredits !== undefined && (typeof b.verbrauchCredits !== "number" || !Number.isFinite(b.verbrauchCredits) || b.verbrauchCredits < 0)) {
-    return true;
-  }
-  const stand = geminiKundenCreditStand({
-    tarifId: b.tarif,
-    zusatzpakete: b.zusatzpakete === undefined ? 0 : b.zusatzpakete,
-    verbrauchCredits: b.verbrauchCredits === undefined ? 0 : b.verbrauchCredits,
-  });
+function creditsGesperrt(mandant, monat = laufenderTag().slice(0, 7)) {
+  const b = kiBuchungAuswerten(mandant, monat);
+  if (b.quelle === "keine") return false;
+  if (b.gesperrt) return true;
+  if (b.quelle === "preisgestaltung") return false;
+  const stand = geminiKundenCreditStand(b.standEingabe);
   return !stand || stand.gesperrt === true;
 }
 

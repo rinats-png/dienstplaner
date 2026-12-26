@@ -30,6 +30,7 @@ import { aktivePreisversionId, preisversionBekannt } from "../../preise.mjs";
 import { bestandFuerRolle } from "../../rechte.mjs";
 import { f8ImTarif } from "../../schichtmodell-analyse.mjs";
 import { faktenquelleErzeugen } from "../../engine/rechenkern.mjs";
+import { regelKonflikteFakten } from "../../vorgaben-konflikte.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
 import { vergleichImLauf } from "../funktionen/aenderungs-kontext.mjs";
 import { leitstandFaktenquelle } from "../funktionen/leitstand-fakten.mjs";
@@ -115,19 +116,38 @@ let prozessCache = null;
 let prozessLaden = null;
 /** @type {WeakMap<object, { mandantId: string, istHilfe: boolean }>} */
 const aufrufKontext = new WeakMap();
-/** @type {AsyncLocalStorage<{ sicht: any, heute: string, imTarif: boolean, parameter?: any, planvorschlag?: { bericht: any, varianten?: any[] } }>} */
+/** @type {AsyncLocalStorage<{ sicht: any, heute: string, imTarif: boolean, parameter?: any, planvorschlag?: { bericht: any, varianten?: any[] }, ausfaelle?: Array<{ datum: string, dienst: string }> }>} */
 const aufrufFaktenSpeicher = new AsyncLocalStorage();
 
 /**
- * Bindet den mandantengebundenen Fakten- und Gegenrechnungskontext (inkl. F14-`parameter` und F13-`planvorschlag`)
+ * Bindet den mandantengebundenen Fakten- und Gegenrechnungskontext (inkl. F3-`ausfaelle`, F14-`parameter` und F13-`planvorschlag`)
  * an den aktuellen asynchronen Gateway-Aufruf.
  * @template T
- * @param {{ sicht: any, heute: string, imTarif: boolean, parameter?: any, planvorschlag?: { bericht: any, varianten?: any[] } }} kontextWerte
+ * @param {{ sicht: any, heute: string, imTarif: boolean, parameter?: any, planvorschlag?: { bericht: any, varianten?: any[] }, ausfaelle?: Array<{ datum: string, dienst: string }> }} kontextWerte
  * @param {() => T} arbeit
  * @returns {T}
  */
 export function mitAufrufFaktenKontext(kontextWerte, arbeit) {
   return aufrufFaktenSpeicher.run(kontextWerte, arbeit);
+}
+
+function f3AusfaelleFuerZeitraum(roh, zeitraum) {
+  if (!Array.isArray(roh) || !zeitraum || typeof zeitraum.von !== "string" || typeof zeitraum.bis !== "string") return [];
+  const gesehen = new Set();
+  const aus = [];
+  for (const eintrag of roh) {
+    if (!eintrag || typeof eintrag !== "object") continue;
+    if (typeof eintrag.datum !== "string" || eintrag.datum < zeitraum.von || eintrag.datum > zeitraum.bis) continue;
+    if (typeof eintrag.dienst !== "string" && typeof eintrag.dienst !== "number") continue;
+    const dienst = String(eintrag.dienst);
+    if (!dienst) continue;
+    const key = `${eintrag.datum}|${dienst}`;
+    if (gesehen.has(key)) continue;
+    gesehen.add(key);
+    aus.push({ datum: eintrag.datum, dienst });
+    if (aus.length >= 5) break;
+  }
+  return aus;
 }
 
 export function erzeugeProzessFaktenUndGegenrechnung() {
@@ -138,6 +158,12 @@ export function erzeugeProzessFaktenUndGegenrechnung() {
   const gutachtenQuelle = gutachtenFaktenquelle(heuteAktiv);
   const planvorschlagQuelle = planvorschlagFaktenquelle(() => aufrufFaktenSpeicher.getStore()?.planvorschlag ?? null);
   const faktenquelle = (a) => {
+    if (a.funktion === "F3") {
+      const ausfaelle = f3AusfaelleFuerZeitraum(aufrufFaktenSpeicher.getStore()?.ausfaelle, a.zeitraum);
+      return ausfaelle.length
+        ? faktenquelleErzeugen({ heute: heuteAktiv, vergleich: vergleichImLauf, ausfaelle })(a)
+        : kernQuelle(a);
+    }
     if (a.funktion === "F4" || a.funktion === "F11" || a.funktion === "F12") return leitstandQuelle(a);
     if (a.funktion === "F8") return schichtmodellQuelle(a);
     if (a.funktion === "F10" || a.funktion === "F14") {
@@ -146,6 +172,9 @@ export function erzeugeProzessFaktenUndGegenrechnung() {
         imTarif: ctx?.imTarif === true,
         ...(ctx?.parameter !== undefined ? { parameter: ctx.parameter } : {}),
       })(a);
+    }
+    if (a.funktion === "F17") {
+      return [...kernQuelle(a), ...regelKonflikteFakten(a.sicht)];
     }
     if (a.funktion === "F18") {
       return [...kernQuelle(a), ...gutachtenQuelle(a)];
@@ -160,6 +189,9 @@ export function erzeugeProzessFaktenUndGegenrechnung() {
     sichtFuer: () => aufrufFaktenSpeicher.getStore()?.sicht ?? null,
     heute: heuteAktiv,
     vergleich: vergleichImLauf,
+    ausfaelle: (x) => (x && x.paket && x.paket.funktion === "F3"
+      ? f3AusfaelleFuerZeitraum(aufrufFaktenSpeicher.getStore()?.ausfaelle, x.paket.zeitraum)
+      : []),
     personalansatz: () => {
       const ctx = aufrufFaktenSpeicher.getStore();
       return {
@@ -318,11 +350,12 @@ async function mitMandantenKontext(sitzung, funktion, arbeit, zusatz = {}) {
     mandantId,
     refs: vorher ? vorher.refs + 1 : 1,
   });
+  const ausfaelle = funktion === "F3" && zusatz && typeof zusatz === "object" ? zusatz.ausfaelle : undefined;
   const parameter = funktion === "F14" && zusatz && typeof zusatz === "object" ? zusatz.parameter : undefined;
   const planvorschlag = funktion === "F13" && zusatz && typeof zusatz === "object" ? zusatz.planvorschlag : undefined;
   try {
     return await mitAufrufFaktenKontext(
-      { sicht, heute, imTarif, parameter, planvorschlag },
+      { sicht, heute, imTarif, ausfaelle, parameter, planvorschlag },
       () => arbeit(eintrag, sitzungLokal),
     );
   } finally {
@@ -449,6 +482,7 @@ export function laufenderKiDispatcher() {
 
     try {
       const anfrage = eingabe && eingabe.anfrage && typeof eingabe.anfrage === "object" ? eingabe.anfrage : {};
+      const ausfaelle = funktion === "F3" && eingabe && typeof eingabe === "object" ? eingabe.ausfaelle : undefined;
       const parameter = funktion === "F14" && eingabe && typeof eingabe === "object" ? eingabe.parameter : undefined;
       const planvorschlag = funktion === "F13" && eingabe && typeof eingabe === "object" ? eingabe.planvorschlag : undefined;
       const ergebnis = await mitMandantenKontext(
@@ -458,7 +492,7 @@ export function laufenderKiDispatcher() {
           const ziel = funktion === "F9" ? eintrag.produkt.hilfeGateway() : eintrag.produkt.gateway;
           return ziel.ausfuehren(sitzungLokal, { ...anfrage, funktion });
         },
-        { parameter, planvorschlag },
+        { ausfaelle, parameter, planvorschlag },
       );
       return Object.freeze({
         ok: true,

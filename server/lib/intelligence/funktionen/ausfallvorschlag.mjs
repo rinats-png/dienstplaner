@@ -480,16 +480,35 @@ function dispatcherBereit(d) {
   try { return d.status()?.bereit === true; } catch { return false; }
 }
 
-async function geminiF3Zusammenfassung(dispatcher, sitzung, von, bis, creditsFreigabe, sperrliste, sicht) {
+async function geminiF3Zusammenfassung(dispatcher, sitzung, von, bis, creditsFreigabe, sperrliste, sicht, ergebnisse) {
   if (!dispatcherBereit(dispatcher) || !tagGueltig(von) || !tagGueltig(bis)) return null;
   const bisGekappt = tageZwischen(von, bis) + 1 > F3_ZEITRAUM_MAX_TAGE ? addDays(von, F3_ZEITRAUM_MAX_TAGE - 1) : bis;
+  const gesehen = new Set();
+  const ausfaelle = [];
+  for (const e of Array.isArray(ergebnisse) ? ergebnisse : []) {
+    if (!e || e.status !== "ok" || !e.dienst || e.dienst.id === undefined || e.dienst.id === null) continue;
+    if (typeof e.datum !== "string" || e.datum < von || e.datum > bisGekappt) continue;
+    const dienst = String(e.dienst.id);
+    if (!dienst) continue;
+    const key = `${e.datum}|${dienst}`;
+    if (gesehen.has(key)) continue;
+    gesehen.add(key);
+    ausfaelle.push({ datum: e.datum, dienst });
+    if (ausfaelle.length >= 5) break;
+  }
   const anfrage = {
     funktion: "F3",
     eingabe: { zeitraum: { von, bis: bisGekappt } },
     ...(Number.isInteger(creditsFreigabe) && creditsFreigabe >= 0 && creditsFreigabe <= 40 ? { creditsFreigabe } : {}),
   };
   try {
-    const erg = await dispatcher.ausfuehren({ funktion: "F3", sitzung, anfrage, deterministischerRueckfall: () => null });
+    const erg = await dispatcher.ausfuehren({
+      funktion: "F3",
+      sitzung,
+      anfrage,
+      ...(ausfaelle.length ? { ausfaelle } : {}),
+      deterministischerRueckfall: () => null,
+    });
     if (!erg || erg.ok !== true || erg.modus !== "gemini_gateway" || !erg.ergebnis) return null;
     const g = erg.ergebnis;
     const t = g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
@@ -655,7 +674,7 @@ export async function ausfallVorschlag(o) {
       ? o.rohMandant
       : (istObj(roh) ? roh : r);
     const sperrliste = sperrlisteBilden(rohBasis, { raum: sitzung.bestand });
-    const ki = await geminiF3Zusammenfassung(o.dispatcher, sitzung, von, bis, o.creditsFreigabe, sperrliste, r);
+    const ki = await geminiF3Zusammenfassung(o.dispatcher, sitzung, von, bis, o.creditsFreigabe, sperrliste, r, ergebnisse);
     if (ki) zusammenfassung = ki;
   }
   return { funktion: "F3", quelle: "berechnet", zusammenfassung, ergebnisse };

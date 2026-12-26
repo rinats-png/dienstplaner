@@ -7,6 +7,8 @@ import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rech
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiSteuerungLesen } from "../lib/ki-steuerung.mjs";
+import { betriebstag } from "../lib/betriebszeit.mjs";
+import { kiBuchungAuswerten } from "../lib/intelligence-buchung.mjs";
 import { governanceBlaetter } from "../lib/intelligence/governance.mjs";
 import { geminiBetriebsStatus, geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
 import { RANGFOLGE } from "../lib/engine/planer.mjs";
@@ -62,15 +64,9 @@ export async function governanceBehandeln(req, an = GOVERNANCE_AN) {
     const bz = await bremse("governance", kennungPerson(s));
     if (!bz.frei) return zuVielAntwort(bz.wartet);
     const kiAnbieterBereit = geminiBetriebsStatus(process.env).bereit;
-    const buchung = mandant && mandant.intelligenceBuchung && typeof mandant.intelligenceBuchung === "object"
-      ? mandant.intelligenceBuchung
-      : null;
-    const credits = buchung
-      ? geminiKundenCreditStand({
-        tarifId: buchung.tarif,
-        zusatzpakete: Number.isInteger(buchung.zusatzpakete) ? buchung.zusatzpakete : 0,
-        verbrauchCredits: Number.isFinite(buchung.verbrauchCredits) ? buchung.verbrauchCredits : 0,
-      })
+    const buchung = kiBuchungAuswerten(mandant, betriebstag(new Date()).slice(0, 7));
+    const credits = buchung.standEingabe && (buchung.quelle === "preisgestaltung" || !buchung.gesperrt)
+      ? geminiKundenCreditStand(buchung.standEingabe)
       : null;
     return antwort({ ...blaetter, kiAnbieterBereit, ...(credits ? { credits } : {}) });
   } catch (e) {

@@ -15,6 +15,7 @@ import {
 import { basisUrlPruefen } from "./url-pruefung.mjs";
 import { MIKRO_JE_EURO, WARNSTUFEN_2027 } from "../credits-vorgaben.mjs";
 import { KOSTENFENSTER_STANDARD } from "../limits/kostenfenster.mjs";
+import { geminiGuthabenPlan } from "../konfig/guthaben.mjs";
 
 export const GEMINI_ENV_NAMEN = Object.freeze({
   liveSchalter: "CENTRIC" + "_KI_ANBIETER_LIVE",
@@ -127,11 +128,25 @@ function optionalZahlAusEnv(env, key) {
 
 const zuMikro = (v) => Math.round(v * MIKRO_JE_EURO);
 const abrundenCentEuro = (mikro) => Math.floor(Math.max(0, mikro) / 10_000) / 100;
+const EUR_JE_USD_MIN = 0.1;
+const EUR_JE_USD_MAX = 5;
+
+function eurJeUsdAusEnv(env) {
+  const opt = optionalZahlAusEnv(env, GEMINI_ENV_NAMEN.eurJeUsd);
+  if (!opt.gesetzt) {
+    return { ok: true, wert: GEMINI_WECHSELKURS_VORGABE.euroJeUsd };
+  }
+  if (!opt.ok || opt.wert === null || opt.wert < EUR_JE_USD_MIN || opt.wert > EUR_JE_USD_MAX) {
+    return { ok: false, wert: GEMINI_WECHSELKURS_VORGABE.euroJeUsd };
+  }
+  return { ok: true, wert: opt.wert };
+}
 
 /**
  * Berechnet das effektive Produktivbudget (EUR) ohne Doppelverplanung von
  * Entwicklungs- und Produktivguthaben. Strikte Dezimalsyntax, Abrundung auf
- * ganze Cent in Integer-Mikroeuro; ungültige gesetzte Werte → fail-closed 0.
+ * ganze Cent in Integer-Mikroeuro; ungültige gesetzte Werte oder fehlende
+ * Entwicklungsreserve bei gesetztem Guthaben → fail-closed 0.
  * @param {Record<string, string | undefined>} env
  */
 export function geminiProduktivBudgetAusEnv(env = {}) {
@@ -142,14 +157,18 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
   const tagOpt = optionalZahlAusEnv(env, GEMINI_ENV_NAMEN.tagesbudgetGesamtEuro);
   const obergrenzeOpt = optionalZahlAusEnv(env, GEMINI_ENV_NAMEN.projektObergrenzeEuro);
   const fensterOpt = optionalZahlAusEnv(env, GEMINI_ENV_NAMEN.fensterBudgetEuro);
+  const kursOpt = eurJeUsdAusEnv(env);
+  const reserveFehltBeiGuthaben = verfuegbarOpt.gesetzt && !reserveOpt.gesetzt;
 
   const ungueltig =
     (monatOpt.gesetzt && (!monatOpt.ok || (monatOpt.wert ?? 0) < 0))
     || (verfuegbarOpt.gesetzt && (!verfuegbarOpt.ok || (verfuegbarOpt.wert ?? -1) < 0))
     || (reserveOpt.gesetzt && (!reserveOpt.ok || (reserveOpt.wert ?? -1) < 0))
+    || reserveFehltBeiGuthaben
     || (tagOpt.gesetzt && (!tagOpt.ok || (tagOpt.wert ?? 0) <= 0))
     || (obergrenzeOpt.gesetzt && (!obergrenzeOpt.ok || (obergrenzeOpt.wert ?? 0) <= 0))
-    || (fensterOpt.gesetzt && (!fensterOpt.ok || (fensterOpt.wert ?? 0) <= 0));
+    || (fensterOpt.gesetzt && (!fensterOpt.ok || (fensterOpt.wert ?? 0) <= 0))
+    || !kursOpt.ok;
 
   if (ungueltig) {
     return Object.freeze({
@@ -172,19 +191,16 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
   const fensterBasisEuro = fensterOpt.wert !== null ? fensterOpt.wert : KOSTENFENSTER_STANDARD.budgetEuro;
 
   let effektivesMonatsBudgetEuro;
-  if (verfuegbaresGuthabenEuro !== null) {
-    const restMikro = zuMikro(verfuegbaresGuthabenEuro) - zuMikro(entwicklungsReserveEuro);
-    effektivesMonatsBudgetEuro = Math.min(monatsbudgetGesamtEuro, abrundenCentEuro(restMikro));
-  } else if (entwicklungsReserveEuro > 0) {
-    const restMikro = zuMikro(monatsbudgetGesamtEuro) - zuMikro(entwicklungsReserveEuro);
-    effektivesMonatsBudgetEuro = abrundenCentEuro(restMikro);
-  } else {
-    effektivesMonatsBudgetEuro = monatsbudgetGesamtEuro;
-  }
-
-  if (projektObergrenzeEuro !== null) {
-    const obergrenzeNettoMikro = zuMikro(projektObergrenzeEuro) - zuMikro(fensterBasisEuro);
-    if (obergrenzeNettoMikro <= 0) {
+  if (verfuegbaresGuthabenEuro !== null && projektObergrenzeEuro !== null) {
+    const plan = geminiGuthabenPlan({
+      gcpGuthabenEuro: verfuegbaresGuthabenEuro,
+      prepaidEuro: 0,
+      entwicklungsReserveEuro,
+      projektObergrenzeEuro,
+      fensterBudgetEuro: fensterBasisEuro,
+      automatischeAufladungAktiv: false,
+    });
+    if (plan.fehler || plan.hinweise.includes("PROJEKT_OBERGRENZE_UNTER_FENSTER")) {
       return Object.freeze({
         monatsbudgetGesamtEuro,
         verfuegbaresGuthabenEuro,
@@ -197,7 +213,35 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
         budgetFehler: true,
       });
     }
-    effektivesMonatsBudgetEuro = Math.min(effektivesMonatsBudgetEuro, abrundenCentEuro(obergrenzeNettoMikro));
+    effektivesMonatsBudgetEuro = Math.min(monatsbudgetGesamtEuro, plan.produktivMonatsBudgetEuro);
+  } else {
+    if (verfuegbaresGuthabenEuro !== null) {
+      const restMikro = zuMikro(verfuegbaresGuthabenEuro) - zuMikro(entwicklungsReserveEuro);
+      effektivesMonatsBudgetEuro = Math.min(monatsbudgetGesamtEuro, abrundenCentEuro(restMikro));
+    } else if (entwicklungsReserveEuro > 0) {
+      const restMikro = zuMikro(monatsbudgetGesamtEuro) - zuMikro(entwicklungsReserveEuro);
+      effektivesMonatsBudgetEuro = abrundenCentEuro(restMikro);
+    } else {
+      effektivesMonatsBudgetEuro = monatsbudgetGesamtEuro;
+    }
+
+    if (projektObergrenzeEuro !== null) {
+      const obergrenzeNettoMikro = zuMikro(projektObergrenzeEuro) - zuMikro(fensterBasisEuro);
+      if (obergrenzeNettoMikro <= 0) {
+        return Object.freeze({
+          monatsbudgetGesamtEuro,
+          verfuegbaresGuthabenEuro,
+          entwicklungsReserveEuro,
+          tagesbudgetGesamtEuro,
+          projektObergrenzeEuro,
+          fensterBudgetEuro: 0,
+          effektivesMonatsBudgetEuro: 0,
+          effektivesTagesBudgetEuro: 0,
+          budgetFehler: true,
+        });
+      }
+      effektivesMonatsBudgetEuro = Math.min(effektivesMonatsBudgetEuro, abrundenCentEuro(obergrenzeNettoMikro));
+    }
   }
 
   const effektivesTagesBudgetEuro = tagesbudgetGesamtEuro !== null
@@ -229,10 +273,8 @@ export function endpunktAusEnv(env, jetzt = Date.now) {
     ? (region === "europe-west3" ? STANDARD_VERTEX_BASIS : `https://${region}-aiplatform.googleapis.com/v1`)
     : STANDARD_DEV_BASIS;
   const basisUrl = String(eigen(env, GEMINI_ENV_NAMEN.basisUrl) || basisStandard).trim();
-  const eurJeUsdRoh = Number(eigen(env, GEMINI_ENV_NAMEN.eurJeUsd));
-  const eurJeUsd = Number.isFinite(eurJeUsdRoh) && eurJeUsdRoh > 0 && eurJeUsdRoh <= 5
-    ? eurJeUsdRoh
-    : GEMINI_WECHSELKURS_VORGABE.euroJeUsd;
+  const kurs = eurJeUsdAusEnv(env);
+  const eurJeUsd = kurs.wert;
   const budget = geminiProduktivBudgetAusEnv(env);
   const avvDatum = String(eigen(env, GEMINI_ENV_NAMEN.avvDatum) || "").trim();
   const liveAktiv = eigen(env, GEMINI_ENV_NAMEN.liveSchalter) === "ja";
@@ -358,6 +400,21 @@ export const GEMINI_FUNKTIONS_KATALOG_19 = tief([
 ]);
 
 /**
+ * Löst die Modellkennungen im 19-Funktions-Katalog für ein Profil (`"standard"` / `"qualitaet"`) auf.
+ * `GEMINI_FUNKTIONS_KATALOG_19` bleibt der unveränderte Standard-Katalog für Paritäts- und Spezifikationstests.
+ * @param {string} [profil]
+ */
+export function geminiFunktionsKatalogFuerProfil(profil = "standard") {
+  const p = typeof profil === "string" ? profil.trim().toLowerCase() : "standard";
+  if (p !== "qualitaet") return GEMINI_FUNKTIONS_KATALOG_19;
+  const katalog = geminiKatalogFuerProfil(p);
+  const stufeId = (s) => Object.entries(katalog).find(([, v]) => v.stufe === s)?.[0] || "";
+  return Object.freeze(
+    GEMINI_FUNKTIONS_KATALOG_19.map((e) => Object.freeze({ ...e, modell: stufeId(e.stufe) || e.modell })),
+  );
+}
+
+/**
  * Sicherer Laufzeitstatus (ausschließlich Booleans, Region, Protokoll, Modellkennungen).
  * Niemals API-Schlüssel oder Projekt-IDs.
  * @param {Record<string, string | undefined>} [env]
@@ -462,9 +519,7 @@ export function geminiBetreiberUebersicht(opt = {}) {
     budgetSchutz: status.budgetSchutz,
     modellAnzahl: Object.keys(geminiKatalogFuerProfil(status.profil)).length,
     tarifDeckel,
-    funktionen19: status.profil === "qualitaet"
-      ? Object.freeze(GEMINI_FUNKTIONS_KATALOG_19.map((e) => Object.freeze({ ...e, modell: status.modelle[`stufe${e.stufe}`] || e.modell })))
-      : GEMINI_FUNKTIONS_KATALOG_19,
+    funktionen19: geminiFunktionsKatalogFuerProfil(status.profil),
     auslastung: zaehlerAuswerten(opt ? opt.zaehlerStand : null, opt ? opt.mandanten : []),
     envNamenOhneWerte: Object.freeze(Object.values(GEMINI_ENV_NAMEN)),
   });

@@ -9,6 +9,7 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
+import { kiBuchungAuswerten } from "../lib/intelligence-buchung.mjs";
 import { nachrichtenEntwurf, NACHRICHTEN_VORLAGEN, FREITEXT_VORLAGE, NACHRICHTEN_SPRACHEN, F5_STICHWORTE } from "../lib/intelligence/funktionen/nachrichten-werkstatt.mjs";
 import { herkunftKennzeichnung, herkunftAusAntwort } from "../lib/intelligence/herkunft.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -58,21 +59,12 @@ function kernFehler(e) {
 /** Katalog für die Oberfläche: nur Kennung, Titel und die verlangten Angaben (keine Texte, keine Betriebsdaten). */
 const katalog = () => [...NACHRICHTEN_VORLAGEN, FREITEXT_VORLAGE].map((v) => ({ id: v.id, titel: v.titel, parameter: [...v.parameter] }));
 
-export function creditsGesperrt(mandant) {
-  const b = mandant && mandant.intelligenceBuchung;
-  if (b === undefined || b === null) return false;
-  if (typeof b !== "object" || Array.isArray(b)) return true;
-  if (b.zusatzpakete !== undefined && (!Number.isInteger(b.zusatzpakete) || b.zusatzpakete < 0)) {
-    return true;
-  }
-  if (b.verbrauchCredits !== undefined && (typeof b.verbrauchCredits !== "number" || !Number.isFinite(b.verbrauchCredits) || b.verbrauchCredits < 0)) {
-    return true;
-  }
-  const stand = geminiKundenCreditStand({
-    tarifId: b.tarif,
-    zusatzpakete: b.zusatzpakete === undefined ? 0 : b.zusatzpakete,
-    verbrauchCredits: b.verbrauchCredits === undefined ? 0 : b.verbrauchCredits,
-  });
+export function creditsGesperrt(mandant, monat = laufenderTag().slice(0, 7)) {
+  const b = kiBuchungAuswerten(mandant, monat);
+  if (b.quelle === "keine") return false;
+  if (b.gesperrt) return true;
+  if (b.quelle === "preisgestaltung") return false;
+  const stand = geminiKundenCreditStand(b.standEingabe);
   return !stand || stand.gesperrt === true;
 }
 

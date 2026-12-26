@@ -112,6 +112,26 @@ async function jsonRumpfPruefen(req) {
   return { rumpf };
 }
 
+async function zaehlerStandAusStore(store) {
+  if (!store || typeof store.get !== "function") return null;
+  try {
+    const roh = await store.get("ki:zaehler:roll", { type: "json" });
+    if (!roh || typeof roh !== "object" || !roh.betriebe || typeof roh.betriebe !== "object" || Array.isArray(roh.betriebe)) {
+      return null;
+    }
+    const betriebe = {};
+    for (const [k, wert] of Object.entries(roh.betriebe)) {
+      if (!wert || typeof wert !== "object" || Array.isArray(wert)) continue;
+      const credits = Number.isFinite(wert.credits) ? wert.credits : (Number.isFinite(wert.crMonat) ? wert.crMonat : 0);
+      const aufrufe = Number.isFinite(wert.aufrufe) ? wert.aufrufe : 0;
+      betriebe[k] = { credits, aufrufe };
+    }
+    return { betriebe };
+  } catch {
+    return null;
+  }
+}
+
 /** Handler 1: GET /api/betreiber/ki-loeschkontrolle */
 export async function uebersichtHandler(req, deps = {}) {
   if (req.method !== "GET") return jsonAntwort({ fehler: "Methode nicht erlaubt." }, 405);
@@ -127,9 +147,12 @@ export async function uebersichtHandler(req, deps = {}) {
     if (raumRef !== null) eingabe.raumRef = raumRef;
     if (betriebHash !== null) eingabe.betriebHash = betriebHash;
     const r = await dienstAus(deps).uebersicht(eingabe);
+    const zaehlerStand = deps && deps.zaehlerStand
+      ? deps.zaehlerStand
+      : await zaehlerStandAusStore((deps && deps.store) || standardStore());
     const geminiLaufzeit = geminiBetreiberUebersicht({
       env: (deps && deps.env) || process.env,
-      zaehlerStand: (deps && deps.zaehlerStand) || null,
+      zaehlerStand,
       mandanten: deps && Array.isArray(deps.mandanten) ? deps.mandanten : [],
     });
     return jsonAntwort({ ...r, geminiLaufzeit }, 200);

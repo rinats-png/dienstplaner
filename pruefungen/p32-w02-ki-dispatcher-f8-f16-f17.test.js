@@ -19,7 +19,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PREISVERSION_2027 } from "../server/lib/preise.mjs";
+import { PREISVERSION_BE02 } from "../server/lib/preise.mjs";
 import { tarifShadowZuruecksetzen } from "../server/lib/tarif-weg.mjs";
 
 const WURZEL = path.resolve(import.meta.dirname, "..");
@@ -72,7 +72,7 @@ const KI_ALLE_AN = {
 
 const INTEL_AKTIV = {
   intelligence: {
-    tarif: "assist",
+    tarif: "intelligence",
     ab: "2020-01",
     zustimmung: { von: "Testleitung", datum: "2020-01-01" },
   },
@@ -121,7 +121,7 @@ function betrieb(id, {
     name: `Haus ${id}`,
     bundesland: "HB",
     tarif,
-    preisversion: PREISVERSION_2027,
+    preisversion: PREISVERSION_BE02,
     anker: "2026-01-05",
     zyklus: { tage: ["F", "F", "S", "S", "-", "-", "-"] },
     einheiten,

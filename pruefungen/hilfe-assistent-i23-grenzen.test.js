@@ -141,6 +141,7 @@ describe("S10 Quelltext des Ordners", () => {
       "../../rechte.mjs",
       "../../schichtmodell-analyse.mjs",
       "../../engine/rechenkern.mjs",
+      "../../vorgaben-konflikte.mjs",
       "../alias.mjs",
       "../funktionen/aenderungs-kontext.mjs",
       "../funktionen/leitstand-fakten.mjs",

@@ -270,3 +270,50 @@ export function vorgabenKonflikte(m) {
   }
   return aus;
 }
+
+const F17_KENNUNG_MUSTER = /^[A-Za-z0-9\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF_.:+-]{1,64}$/u;
+const F17_ZAHL_MUSTER = /(?<!\d)\d+(?:[.,]\d+)?/g;
+const F17_WERT_BETRAG_MAX = 1_000_000;
+
+/**
+ * Liefert die unpersönlichen, deterministischen Fakten (`kennzahl.wert` und `regel.art`)
+ * für 54-F17 (Regel-Konflikterklärung) direkt aus `vorgabenKonflikte(m)`.
+ * Stimmt in den zulässigen Zahlenwerten mit `konfliktZahlenMenge` in `server/funktionen/regel-erklaerer.mjs` überein.
+ * @param {any} m Betrieb in Rollensicht
+ * @returns {Array<{ feld: "kennzahl.wert" | "regel.art", ref: string, wert: number | string }>}
+ */
+export function regelKonflikteFakten(m) {
+  const konflikte = vorgabenKonflikte(m);
+  /** @type {Array<{ feld: "kennzahl.wert" | "regel.art", ref: string, wert: number | string }>} */
+  const fakten = [{ feld: "kennzahl.wert", ref: "konflikte.anzahl", wert: konflikte.length }];
+  if (!konflikte.length) return fakten;
+  const nachId = new Map();
+  for (const v of Array.isArray(m && m.vorgaben) ? m.vorgaben : []) {
+    if (v && typeof v === "object" && v.id !== undefined && v.id !== null) nachId.set(String(v.id), v);
+  }
+  const geseheneRegeln = new Set();
+  for (let i = 0; i < konflikte.length; i++) {
+    const k = konflikte[i];
+    if (Array.isArray(k.ids)) {
+      for (const rohId of k.ids) {
+        const id = String(rohId);
+        if (geseheneRegeln.has(id) || !F17_KENNUNG_MUSTER.test(id)) continue;
+        const v = nachId.get(id);
+        if (v && typeof v.regelart === "string" && F17_KENNUNG_MUSTER.test(v.regelart)) {
+          geseheneRegeln.add(id);
+          fakten.push({ feld: "regel.art", ref: id, wert: v.regelart });
+        }
+      }
+    }
+    if (typeof k.ursache === "string") {
+      let j = 0;
+      for (const treffer of k.ursache.matchAll(F17_ZAHL_MUSTER)) {
+        const rohWert = Number(treffer[0].replace(",", "."));
+        if (!Number.isFinite(rohWert) || Math.abs(rohWert) > F17_WERT_BETRAG_MAX) continue;
+        const wert = Object.is(rohWert, -0) ? 0 : rohWert;
+        fakten.push({ feld: "kennzahl.wert", ref: `konflikt.${i}.wert.${j++}`, wert });
+      }
+    }
+  }
+  return fakten;
+}
