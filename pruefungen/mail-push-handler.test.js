@@ -324,7 +324,9 @@ describe("Nachtrag B7: Rollen-Sonde für /zustellung/status und /zustellung/schl
   });
 
   it("/zustellung/schluessel: ohne Sitzung 401; mit Sitzung nur der öffentliche Schlüssel und ja/nein", async () => {
-    process.env.VAPID_PUBLIC = "oeffentlich-nur-zum-pruefen"; process.env.RESEND_API_KEY = "schluessel-nur-zum-pruefen-GEHEIM";
+    process.env.VAPID_PUBLIC = "oeffentlich-nur-zum-pruefen"; process.env.VAPID_PRIVATE = "privat-nur-zum-pruefen-GEHEIM";
+    process.env.RESEND_API_KEY = "schluessel-nur-zum-pruefen-GEHEIM";
+    process.env.CENTRIC_ABSENDER = "CENTRIC <post@example.org>";
     try {
       expect((await anfrage(zustellung, "/zustellung/schluessel", { methode: "GET" })).status).toBe(401);
       const r = await anfrage(zustellung, "/zustellung/schluessel", { methode: "GET", token: T.a1 });
@@ -339,7 +341,10 @@ describe("Nachtrag B7: Rollen-Sonde für /zustellung/status und /zustellung/schl
       expect(r.mail).toBe(true);
       expect(r.mailbestaetigung).toBe(false);
       expect(r.text).not.toContain("GEHEIM");
-    } finally { delete process.env.VAPID_PUBLIC; delete process.env.RESEND_API_KEY; }
+    } finally {
+      delete process.env.VAPID_PUBLIC; delete process.env.VAPID_PRIVATE;
+      delete process.env.RESEND_API_KEY; delete process.env.CENTRIC_ABSENDER;
+    }
   });
 
   it("/zustellung/schluessel: mailbestaetigung folgt dem Schalter (aus → false, angebot/pflicht → true)", async () => {

@@ -50,6 +50,27 @@ const jsonAntwort = (daten, status = 200) =>
 const fehlerAntwort = (status, code, fehler, extra = {}) =>
   jsonAntwort({ ok: false, code, fehler, ...extra }, status);
 
+function hatVerbotenenSchluessel(wert) {
+  if (!wert || typeof wert !== "object") return false;
+  const gesehen = new WeakSet();
+  const stapel = [wert];
+  while (stapel.length) {
+    const x = stapel.pop();
+    if (!x || typeof x !== "object" || gesehen.has(x)) continue;
+    gesehen.add(x);
+    if (Array.isArray(x)) {
+      for (const el of x) if (el && typeof el === "object") stapel.push(el);
+    } else {
+      for (const k of Object.keys(x)) {
+        if (VERBOTENE_SCHLUESSEL.has(k)) return true;
+        const v = x[k];
+        if (v && typeof v === "object") stapel.push(v);
+      }
+    }
+  }
+  return false;
+}
+
 async function jsonLesen(req) {
   const cl = Number(req.headers.get("content-length") || 0);
   if (cl > MAX_RUMPF_BYTES) {
@@ -73,13 +94,11 @@ async function jsonLesen(req) {
   if (!roh || typeof roh !== "object" || Array.isArray(roh)) {
     return { fehler: fehlerAntwort(400, "UNGUELTIGES_JSON", "JSON-Objekt erwartet.") };
   }
-  const obj = {};
-  for (const k of Object.keys(roh)) {
-    if (VERBOTENE_SCHLUESSEL.has(k)) continue;
-    obj[k] = roh[k];
+  if (hatVerbotenenSchluessel(roh)) {
+    return { fehler: fehlerAntwort(400, "SCHLUESSEL_VERBOTEN", "Unzulässiger Objektschlüssel.") };
   }
-  if (zuTief(obj)) return { fehler: jsonAntwort(zuTiefRumpf(), 400) };
-  return { daten: obj };
+  if (zuTief(roh)) return { fehler: jsonAntwort(zuTiefRumpf(), 400) };
+  return { daten: roh };
 }
 
 function sitzungFrisch(sitzung, jetzt = Date.now()) {

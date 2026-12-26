@@ -136,6 +136,7 @@ function uploadFehlerAntwort(e, lokalModus = false) {
         422,
       );
     case "UPLOAD_SEITEN": return antwort({ fehler: "PDF-Seitengrenze überschritten oder ungültig.", code: c }, 422);
+    case "UPLOAD_METADATEN": return antwort({ fehler: "Bild-Metadaten konnten nicht bereinigt werden.", code: c }, 422);
     case "UPLOAD_LIMIT": return antwort({ fehler: "Upload-Limit erreicht.", code: c }, 429);
     case "UPLOAD_NICHT_GEFUNDEN": return NICHT_GEFUNDEN(c);
     case "UPLOAD_ZUSTAND": return antwort({ fehler: "Übergang im aktuellen Zustand nicht erlaubt.", code: c }, 409);
@@ -349,7 +350,18 @@ function erzeugeSidecarScannerAdapter(sidecarAdapter, scanKontext) {
       throw new Error("SCAN_FEHLER");
     }
     if (!res || typeof res !== "object" || (res.urteil !== "sauber" && res.urteil !== "befall")) {
-      if (kontext) kontext.ergebnis = null;
+      if (kontext) {
+        kontext.ergebnis = (res && typeof res === "object" && res.urteil === "fehler")
+          ? {
+            pruefart: PRUEFART_LOKAL_STRUKTUR,
+            clamavAktiv: false,
+            sidecarVerwendet: false,
+            rueckfall: res.rueckfall !== false,
+            sidecarCode: sidecarCodeSauber(res.sidecarCode) || SIDECAR_CODES.FEHLER,
+            hinweis: res.hinweis === SIDECAR_RUECKFALL_HINWEIS ? SIDECAR_RUECKFALL_HINWEIS : null,
+          }
+          : null;
+      }
       throw new Error("SCAN_FEHLER");
     }
     if (typeof res.sha256 !== "string" || res.sha256 !== sollHash) {
@@ -460,6 +472,7 @@ export function erzeugeAltplanUploadHandler(o = {}) {
       env: process.env,
       bytesMax: grenzen.bytesMax,
       rueckfallPruefer: lokalerPruefer || undefined,
+      failClosedOhneScanner: o.failClosedOhneScanner === true,
     });
   const sidecarKonfigFuerProbe = hatInjiziertenSidecar
     ? (sidecarAdapter.konfig ? revalidiereSidecarKonfig(sidecarAdapter.konfig) : null)
@@ -756,6 +769,14 @@ export function erzeugeAltplanUploadHandler(o = {}) {
           const sidecarMeta = sidecarMetadatenAusErgebnis(kontext.ergebnis);
           if (geprueft.zustand !== "geprueft") {
             const befall = geprueft.grund === "scan_befall";
+            let endStand = geprueft;
+            if (!befall && geprueft.zustand !== "verworfen") {
+              try {
+                endStand = await aktiverDienst.verwerfen(sitzungKern, eintrag.id);
+              } catch {
+                /* Best-Effort: verhindert offene Quarantäne-Leichen nach 503 */
+              }
+            }
             return antwort({
               fehler: befall
                 ? (sidecarMeta.clamavAktiv
@@ -763,19 +784,64 @@ export function erzeugeAltplanUploadHandler(o = {}) {
                   : "Datei wurde durch die lokale Strukturprüfung abgewiesen.")
                 : "Lokale Sicherheitsprüfung nicht abgeschlossen.",
               code: befall ? "UPLOAD_AKTIV" : "UPLOAD_INTERN",
-              id: geprueft.id,
-              zustand: geprueft.zustand,
-              grund: geprueft.grund,
+              id: endStand.id,
+              zustand: endStand.zustand,
+              grund: endStand.grund,
               ...sidecarMeta,
             }, befall ? 422 : 503);
           }
           const monatHeader = (req.headers.get("x-altplan-monat") || "").trim();
           const monat = /^\d{4}-(0[1-9]|1[0-2])$/.test(monatHeader) ? monatHeader : null;
-          const lokaleAuswertung = verarbeiteAltplanDokumentLokal({ mime, bytes, mandant, monat });
+          let lokaleAuswertung = verarbeiteAltplanDokumentLokal({ mime, bytes, mandant, monat });
+          let ocrSidecarMeta = null;
+          const ocrSidecarAktiv = Boolean(
+            sidecarAdapter
+            && typeof sidecarAdapter.extrahiereDokument === "function"
+            && sidecarAdapter.konfig
+            && sidecarAdapter.konfig.ocrKonfiguriert === true,
+          );
+          const brauchtOcr = mime === "image/png"
+            || mime === "image/jpeg"
+            || (mime === "application/pdf" && lokaleAuswertung.hatTextlayer === false && lokaleAuswertung.quelle !== "pdf_ungueltig");
+          if (ocrSidecarAktiv && brauchtOcr) {
+            try {
+              const ocrErg = await sidecarAdapter.extrahiereDokument({ mime, bytes });
+              if (ocrErg && ocrErg.verwendet === true && ocrErg.ergebnis) {
+                lokaleAuswertung = verarbeiteAltplanDokumentLokal({
+                  mime,
+                  bytes,
+                  mandant,
+                  monat,
+                  ocrErgebnis: ocrErg.ergebnis,
+                });
+                ocrSidecarMeta = {
+                  ocrSidecarVerwendet: true,
+                  ocrSidecarRueckfall: false,
+                  ocrSidecarCode: null,
+                };
+              } else {
+                ocrSidecarMeta = {
+                  ocrSidecarVerwendet: false,
+                  ocrSidecarRueckfall: true,
+                  ocrSidecarCode: sidecarCodeSauber(ocrErg && ocrErg.sidecarCode) || SIDECAR_CODES.FEHLER,
+                };
+              }
+            } catch {
+              ocrSidecarMeta = {
+                ocrSidecarVerwendet: false,
+                ocrSidecarRueckfall: true,
+                ocrSidecarCode: SIDECAR_CODES.FEHLER,
+              };
+            }
+          }
+          const gesamtHinweis = sidecarMeta.sidecarHinweis
+            || (ocrSidecarMeta && ocrSidecarMeta.ocrSidecarRueckfall ? SIDECAR_RUECKFALL_HINWEIS : null);
           return antwort({
             ...geprueft,
             scanStatus: "geprueft",
             ...sidecarMeta,
+            ...(ocrSidecarMeta || {}),
+            sidecarHinweis: gesamtHinweis,
             verarbeitungsweg: "lokal_0eur",
             keineExterneUebertragung: true,
             monatsbudget: 0,

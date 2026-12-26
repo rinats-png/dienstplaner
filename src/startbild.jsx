@@ -277,7 +277,8 @@ export default function Startbild({ bereit, onAbgang, onFertig }) {
         const frei = T_RUHIG.auf + T_RUHIG.halten;
         const los = datenBereit ? Math.max(frei, bereitAb) : null;
         if (los !== null && t >= los) { abgang(); return; }
-        if (t >= T.aufgeben) { setOhneVerbindung(true); abgang(); return; }
+        if (!hinweisAn && t >= T.hinweisAb) { hinweisAn = true; setHinweis(true); }
+        if (t >= T.aufgeben) { ohneVerbindungRef.current = true; setOhneVerbindung(true); abgang(); return; }
         bild = requestAnimationFrame(schritt);
         return;
       }
@@ -302,7 +303,7 @@ export default function Startbild({ bereit, onAbgang, onFertig }) {
       if (t >= T.zaesur) {
         if (datenBereit) { abgang(); return; }
         if (!hinweisAn && t >= T.hinweisAb) { hinweisAn = true; setHinweis(true); }
-        if (t >= T.aufgeben) { setOhneVerbindung(true); abgang(); return; }
+        if (t >= T.aufgeben) { ohneVerbindungRef.current = true; setOhneVerbindung(true); abgang(); return; }
       }
 
       bild = requestAnimationFrame(schritt);

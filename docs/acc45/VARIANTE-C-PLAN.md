@@ -364,7 +364,7 @@ werden (aus `../lib/` importiert oder in `daten.mjs` definiert, auch Hüllen wie
 selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Funktion, und C2 prüft die Hüllen einzeln.
 
 - **R, Rahmen** (kein Datenumfang): `absageText`, `betriebstag`, `darf`, `eintragFestFehler`, `heuteBerlin`,
-  `inHaeppchen`, `loeschwegKontrolliertAn`, `nachgeben`, `personalnummerText`, `planNachtragAn`, `protokoll`,
+  `inHaeppchen`, `istAnlage` (PROD-10: reines Prädikat für Anlagenbindung auf einem Betriebsmittel-Eintrag), `loeschwegKontrolliertAn`, `nachgeben`, `personalnummerText`, `planNachtragAn`, `protokoll`,
   `schichtmodellWirkungWirksam`, `schreibumfang`, `letzteSpeicherung` (Antworttext), `sperreAntwort`, `unterRaumsperre`, `vollsichtSchichtmodelle`,
   `vorgangAusKopf`, `zuVielAntwort`, `tarifAntwortAus` (M22 W4+W5: HTTP-Antwort aus Tarifprüfung); seit C2 `c2Rueckfall` (Kernänderung → Stufe 1), `protokollDirekt` und `cFreigeben`
   (Protokollzeilen des Versuchs auf der Auswahl warten bis zum Schreiben bzw. zur Antwort).

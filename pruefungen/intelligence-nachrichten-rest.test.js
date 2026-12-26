@@ -24,7 +24,7 @@ const ruf = (anfrage, extra = {}, b = daten()) => nachrichtenEntwurf({ sitzung: 
   funktionenFreigegeben: ["F5"], ...extra });
 const fehlerCode = async (p) => { try { await p; } catch (e) { return e.code; } return null; };
 const spion = (antwort) => ({ ausfuehren: vi.fn(async () => antwort) });
-const KENN = { kiGestuetzt: true, entwurf: true, geprueft: true };
+const KENN = { kiGestuetzt: true, entwurf: true, veroeffentlicht: false, geprueft: true };
 const STICH = "Teamsitzung am Freitag im Gruppenraum, Beginn 15 Uhr";
 
 describe("Übersetzungen: geschlossene, vorformulierte Fassungen ohne Modell", () => {
@@ -181,7 +181,7 @@ describe("Stichworte über das Gateway (Attrappe): nur die geprüften Stichworte
     expect(g.ausfuehren.mock.calls[0][1]).toEqual({ funktion: "F5", eingabe: { fremdtext: [`Stichworte: ${STICH}`] } });
     expect(r.entwurf.text).toBe("Wir treffen uns am Freitag im Gruppenraum zur Teamsitzung; Beginn ist um 15 Uhr.");
     expect(r.entwurf.betreff).toBe("Hinweis der Planung");
-    expect(r.modell).toEqual({ status: "fertig", kennzeichnung: KENN });
+    expect(r.modell).toEqual({ status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: true } });
     expect(r.empfaenger.map((e) => e.personId)).toEqual(["sv1", "a1", "a2", "a3"]);        // Empfänger bleiben die berechneten
   });
   it("Ausgabe mit neuer Zahl, Gesundheits-, Kontakt- oder Namensangabe, zu lang, ohne Kennzeichnung, Fehler: deterministischer Text bleibt", async () => {
@@ -221,7 +221,7 @@ describe("Stichworte in Fremdsprache: nur über das Gateway, sonst deutscher Tex
     expect(r.entwurf).toEqual({ betreff: "Informacja z działu planowania", text: "Spotkanie zespołu w piątek w sali grupowej, początek o 15." });
     expect(r.uebersetzung).toEqual({ status: "modell", geprueft: false, hinweis: UEBERSETZUNG_MODELL_HINWEIS });
     expect(r.original.text).toContain("Teamsitzung am Freitag");
-    expect(r.modell).toEqual({ status: "fertig", kennzeichnung: KENN });
+    expect(r.modell).toEqual({ status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: true } });
   });
   it("übersetzter Text mit neuer Zahl, Kontakt oder Personenname wird verworfen: deutscher Text", async () => {
     for (const t of ["Spotkanie o 16.", "Spotkanie, pytania: info@sonnenhof.example", "Spotkanie, Anna Weberknecht przyjdzie o 15.", "Spotkanie {Datum} o 15."]) {

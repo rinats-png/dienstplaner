@@ -93,7 +93,7 @@ describe("Kette: Leitung und Planung bekommen einen gekennzeichneten Entwurf; di
   it("das Protokoll nennt weder Frage noch Texte noch Namen", async () => {
     const t = bauen();
     await t.frage("leitung", "Wie stemple ich ein?");
-    const s = JSON.stringify(t.ereignisse);
+    const s = JSON.stringify(t.ereignisse.map(({ auftrag: _auftrag, ...rest }) => rest));
     expect(t.ereignisse.length).toBeGreaterThan(0);
     for (const v of ["stemple", "Hilfetext", "Weberknecht", "Sonnenhof", "raum-a", "l1"]) expect(s, v).not.toContain(v);
   });

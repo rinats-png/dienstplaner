@@ -36,7 +36,6 @@ import {
 } from "../preisgestaltung.js";
 import {
   AKTUELLE_PREISVERSION,
-  PREISVERSION_2027,
   istVersionAb2027,
   preisversion,
   preisversionFuer,
@@ -1009,13 +1008,16 @@ export function TarifwechselKarte({
             {paketAuswahl.posten.length > 0 ? (
               <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
                 {paketAuswahl.posten.map((p) => {
-                  const ton = p.status === "inklusive"
+                  const ton = p.status === "inklusive" || p.status === "angerechnet"
                     ? "ok"
                     : p.status.startsWith("in ")
                       ? "accent"
                       : p.status === "berechnet"
                         ? "neutral"
                         : "warn";
+                  const statusLabel = p.status === "angerechnet" && typeof p.anrechnung === "number"
+                    ? `angerechnet (−${euro(p.anrechnung)})`
+                    : p.status;
                   return (
                     <li
                       key={p.id}
@@ -1035,7 +1037,7 @@ export function TarifwechselKarte({
                         <span style={{ fontSize: 13, fontWeight: 600, color: C.text }}>
                           {paketName(p.id)}
                         </span>
-                        <Pill ton={ton} size="sm">{p.status}</Pill>
+                        <Pill ton={ton} size="sm">{statusLabel}</Pill>
                       </div>
                       <span style={{ ...NUM, fontSize: 13, fontWeight: 600, color: C.text }}>
                         {euro(p.betrag)}

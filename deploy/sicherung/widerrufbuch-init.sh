@@ -63,8 +63,16 @@ INIT="BESTEHT"
 RC=0
 restic_lauf cat config >/dev/null 2>&1 || RC=$?
 if [[ $RC -ne 0 ]]; then
+  if [[ $RC -eq 11 ]]; then
+    log "Das Repository ist gesperrt (restic-Code 11) — keinen init ausführen; laufenden Job oder Sperre prüfen"
+    exit "$CODE_RESTIC"
+  fi
   if [[ $RC -eq 12 ]]; then
     log "Das Repository besteht, das Passwort W passt nicht dazu — NIE neu anlegen; dem Betreiber melden (Gegenprobe W)"
+    exit "$CODE_RESTIC"
+  fi
+  if [[ $RC -ne 10 ]]; then
+    log "restic cat config gescheitert (restic-Code $RC) — keinen init ausführen; Repository und Zugang prüfen"
     exit "$CODE_RESTIC"
   fi
   RC=0

@@ -122,7 +122,7 @@ export function regelHinweise(m, personId, datum, ist) {
   const netto = geteilt ? dauerAm(datum, dienst) : anwesend - pause / 60;
   const luecke = geteilt ? pausenLuecke(dienst) : 0;
   const p = (m && Array.isArray(m.personen) ? m.personen : []).find((x) => x && String(x.id) === String(personId));
-  const alter = p ? alterAm(p.geburtstag, datum) : null;
+  const alter = p ? alterAm(p.geburtstag || p.geburtsdatum, datum) : null;
   const jugendlich = alter !== null && alter < 18;
 
   /* C4: Pause (§ 4 ArbZG; Jugendliche § 11 JArbSchG, WP-16) — gegen die Anwesenheit gerechnet. */

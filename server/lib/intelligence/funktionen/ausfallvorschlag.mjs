@@ -57,6 +57,7 @@ import { nachtJahr, folgeHinderung, hindernisBefunde, stufeRang, wochenStundenGe
 import { neuesVorgabenBudget, vorgabenBefunde } from "../../vorgabenwirkung.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
+import { sperrlisteBilden, leckPruefen, bekannteAliasPlatzhalterEntfernen } from "../leckpruefung.mjs";
 import { KiFehler } from "../fehler.mjs";
 import { nachtraegeAmRand } from "../../berichtigung-rand.mjs";
 import { nachgeben } from "../../nachgeben.mjs";
@@ -468,12 +469,18 @@ function loesungswege(gedacht, ausfallP, d, da, opt, vergeben = new Set(), imFal
 const F3_GEMINI_TEXT_MAX = 4000;
 const F3_ZEITRAUM_MAX_TAGE = 62;
 
+function ausgabeLeckfrei(text, sperrliste, sicht) {
+  if (!sperrliste) return false;
+  const ohnePlatzhalter = sicht ? bekannteAliasPlatzhalterEntfernen(text, sicht) : text;
+  return leckPruefen({ text: ohnePlatzhalter }, sperrliste).ok === true;
+}
+
 function dispatcherBereit(d) {
   if (!d || typeof d.ausfuehren !== "function" || typeof d.status !== "function") return false;
   try { return d.status()?.bereit === true; } catch { return false; }
 }
 
-async function geminiF3Zusammenfassung(dispatcher, sitzung, von, bis, creditsFreigabe) {
+async function geminiF3Zusammenfassung(dispatcher, sitzung, von, bis, creditsFreigabe, sperrliste, sicht) {
   if (!dispatcherBereit(dispatcher) || !tagGueltig(von) || !tagGueltig(bis)) return null;
   const bisGekappt = tageZwischen(von, bis) + 1 > F3_ZEITRAUM_MAX_TAGE ? addDays(von, F3_ZEITRAUM_MAX_TAGE - 1) : bis;
   const anfrage = {
@@ -487,7 +494,8 @@ async function geminiF3Zusammenfassung(dispatcher, sitzung, von, bis, creditsFre
     const g = erg.ergebnis;
     const t = g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
     const k = g.kennzeichnung;
-    if (!t || [...t].length > F3_GEMINI_TEXT_MAX || !k || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht === true) return null;
+    if (!t || [...t].length > F3_GEMINI_TEXT_MAX || !k || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) return null;
+    if (!ausgabeLeckfrei(t, sperrliste, sicht)) return null;
     return {
       verfuegbar: true,
       text: t,
@@ -508,6 +516,7 @@ async function geminiF3Zusammenfassung(dispatcher, sitzung, von, bis, creditsFre
  *   ausgeschlossenAm: (sicht: any, tag: string) => Iterable<string|number>,   // Pflicht: Personen, die an dem Tag nie Kandidat sind
  *   schalter?: { prozess: () => unknown, laufzeit: () => unknown },
  *   funktionenFreigegeben?: Iterable<string>,
+ *   rohMandant?: any,
  *   dispatcher?: { status: () => { bereit: boolean }, ausfuehren: (e: any) => Promise<any> } | null,
  *   creditsFreigabe?: number,
  * }} o
@@ -528,6 +537,7 @@ export async function ausfallVorschlag(o) {
   const bestand = await o.ladeBestand(sitzung.bestand);
   const idx = betriebIndexAusSitzung(sitzung, bestand);
   if (idx === null) throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
+  const roh = bestand && Array.isArray(bestand.mandanten) && istObj(bestand.mandanten[idx]) ? bestand.mandanten[idx] : null;
   const sicht = sichtVon(bestand, sitzung, idx);
   if (liste(sicht.personen).length > AUSFALL_GRENZEN.personen) throw EINGABE();
 
@@ -641,7 +651,11 @@ export async function ausfallVorschlag(o) {
   if (reihe.length && ergebnisse.some((e) => e.status === "ok") && dispatcherBereit(o.dispatcher)) {
     const von = reihe[0].d;
     const bis = reihe[reihe.length - 1].d;
-    const ki = await geminiF3Zusammenfassung(o.dispatcher, sitzung, von, bis, o.creditsFreigabe);
+    const rohBasis = istObj(o.rohMandant) && ((o.rohMandant.id === undefined && sicht.id === undefined) || gleich(o.rohMandant.id, sicht.id))
+      ? o.rohMandant
+      : (istObj(roh) ? roh : r);
+    const sperrliste = sperrlisteBilden(rohBasis, { raum: sitzung.bestand });
+    const ki = await geminiF3Zusammenfassung(o.dispatcher, sitzung, von, bis, o.creditsFreigabe, sperrliste, r);
     if (ki) zusammenfassung = ki;
   }
   return { funktion: "F3", quelle: "berechnet", zusammenfassung, ergebnisse };

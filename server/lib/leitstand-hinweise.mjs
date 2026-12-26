@@ -18,6 +18,17 @@ import { addDays } from "./regelwerk.mjs";
 
 export const LEITSTAND_SCHWELLEN = Object.freeze({ unterdeckungTage: 21, nachweisTage: 21, briefingTage: 7 });
 export const LEITSTAND_GRENZE = Object.freeze({ personenTage: 60000, ereignisse: 200 });
+/** Verbindliche, ehrliche Liste der nicht deterministisch bewerteten Prüffelder (nie still, nie erfunden). */
+export const LEITSTAND_NICHT_BEWERTET = Object.freeze({
+  F11: Object.freeze(["ueberstundengrenze"]),
+  F12: Object.freeze(["zuschlagszuordnung", "vormonatsabweichung", "fehlende_zeiterfassung"]),
+});
+export const LEITSTAND_NICHT_BEWERTET_GRUENDE = Object.freeze({
+  ueberstundengrenze: "Im Betrieb ist keine verbindliche Überstundengrenze als Datenfeld hinterlegt.",
+  zuschlagszuordnung: "Die Zuschlagszuordnung ist fachlich nicht abschließend festgelegt und wird vorläufig nicht automatisch bewertet.",
+  vormonatsabweichung: "Für Abweichungen zum Vormonat ist keine verbindliche Schwellen- oder Vergleichsregel festgelegt.",
+  fehlende_zeiterfassung: "Es ist nicht festgelegt, welche fehlenden Zeiterfassungen gegenüber Plan oder Abwesenheit als Fehler zählen.",
+});
 
 const nein = (grund) => ({ ok: false, grund });
 const liste = (x) => (Array.isArray(x) ? x : []);
@@ -109,8 +120,9 @@ export function abschlussPruefliste(m, ym) {
     if (!Number.isFinite(k)) kontoUnbekannt++;
     else if (k < 0) negativ++;
   }
-  const tausch = liste(m.anfragen).filter((a) => a && a.typ === "tausch" && a.status === "offen" && typeof a.von === "string" && a.von <= bis).length;
-  const antraegeOffen = liste(m.anfragen).filter((a) => a && a.typ !== "tausch" && a.status === "offen" && typeof a.von === "string" && a.von <= bis).length;
+  const anfrageTag = (a) => (a && istDatum(a.von) ? a.von : (a && istDatum(a.datum) ? a.datum : null));
+  const tausch = liste(m.anfragen).filter((a) => { const d = anfrageTag(a); return a && a.typ === "tausch" && a.status === "offen" && d !== null && d <= bis; }).length;
+  const antraegeOffen = liste(m.anfragen).filter((a) => { const d = anfrageTag(a); return a && a.typ !== "tausch" && a.status === "offen" && d !== null && d <= bis; }).length;
   const ohneEintritt = ohneEintrittPrueffaelle(m, ym).length;
   const offen = offenePunkte(m, ym, undefined);
   /* offenePunkte liest nur m.einstempeln und m.erfassung — getrennt von m.anfragen (keine Doppelzählung zu antrag_offen). */

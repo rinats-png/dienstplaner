@@ -153,11 +153,12 @@ const pflegeWeg = Object.freeze({
 });
 
 const tourenplanWeg = weg("tourenplan", { touren: "leitung", tourenPlan: "planung" }, (altM, neuM, ktx) => {
+  /* `weg` hat modulAktiv (inkl. in derselben Übermittlung servergeprüfter Schalter aus branchenmoduleZusammen) bereits geprüft. */
   const r = tourenplanZusammen(altM, neuM, {
     rolle: ktx.sitzung && ktx.sitzung.rolle,
     demo: !!(ktx.sitzung && ktx.sitzung.demo),
     darf: (recht) => (recht === "org.edit" ? leitung(ktx) : planung(ktx)),
-  }, { waisen: !loeschung(ktx, "tourenplan"), module: ausnahmeWeg(ktx, "tourenplan") ? undefined : (ktx.liste || BRANCHENMODULE) });
+  }, { waisen: !loeschung(ktx, "tourenplan") });
   if (!r.ok) return { grund: r.grund };
   const mandant = { ...neuM };
   if (r.touren !== undefined) mandant.touren = r.touren;
@@ -175,7 +176,7 @@ const revierkontrolleWeg = weg("revierkontrolle", { reviere: "leitung", revierPl
     darfOrgEdit: leitung(ktx),
     umfang: ktx.umfang,
     demo: !!(ktx.sitzung && ktx.sitzung.demo),
-  }, { waisen: !loeschung(ktx, "revierkontrolle"), module: ktx.liste || BRANCHENMODULE, ausnahme: ktx.ausnahme }));
+  }, { waisen: !loeschung(ktx, "revierkontrolle"), module: ktx.liste || BRANCHENMODULE, ausnahme: ktx.ausnahme, modulGeprueft: true }));
 
 const wechselschichtWeg = weg("wechselschicht", { wechselgruppen: "leitung", wechselPlan: "planung" }, (altM, neuM, ktx) => {
   const r = wechselschichtZusammen(altM, neuM, {

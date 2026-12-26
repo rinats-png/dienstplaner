@@ -216,6 +216,39 @@ const tagGueltig = (t) => {
   const d = new Date(`${t}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
 };
+const tagPlusEins = (t) => {
+  if (!tagGueltig(t)) return null;
+  const ms = Date.parse(`${t}T00:00:00Z`) + 86400000;
+  return new Date(ms).toISOString().slice(0, 10);
+};
+const regelwerkGueltigAb = (rw) => {
+  if (!istObjekt(rw)) return null;
+  const hatAb = rw.gueltigAb !== undefined;
+  const hatVon = rw.gueltigVon !== undefined;
+  if (hatAb && hatVon && rw.gueltigAb !== rw.gueltigVon) return null;
+  const v = hatAb ? rw.gueltigAb : (hatVon ? rw.gueltigVon : null);
+  return tagGueltig(v) ? v : null;
+};
+const regelwerkGueltigBis = (rw) => (istObjekt(rw) && tagGueltig(rw.gueltigBis) ? rw.gueltigBis : null);
+const effektiverZeitraum = (rw, feld) => {
+  const rwAb = regelwerkGueltigAb(rw);
+  const rwBis = regelwerkGueltigBis(rw);
+  const fAb = istObjekt(feld) && tagGueltig(feld.gueltigAb) ? feld.gueltigAb : null;
+  const fBis = istObjekt(feld) && tagGueltig(feld.gueltigBis) ? feld.gueltigBis : null;
+  const gueltigAb = rwAb && fAb ? (rwAb > fAb ? rwAb : fAb) : (rwAb || fAb || null);
+  const gueltigBis = rwBis && fBis ? (rwBis < fBis ? rwBis : fBis) : (rwBis || fBis || null);
+  return { gueltigAb, gueltigBis };
+};
+const PAKET_ALIAS_ZU_Z5 = Object.freeze({
+  pflegeeinrichtungen: "pflege",
+  krankenhaus: "klinik",
+  produktion: "industrie",
+});
+const normPaketId = (p) => {
+  if (typeof p !== "string") return "";
+  const k = p.trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(PAKET_ALIAS_ZU_Z5, k) ? PAKET_ALIAS_ZU_Z5[k] : k;
+};
 const utf8Bytes = (s) => new TextEncoder().encode(s).length;
 
 function tiefFrieren(x) {
@@ -1129,8 +1162,58 @@ export function validiereBranchenregelwerk(regelwerk) {
   if (regelwerk.grundgeruest !== undefined && typeof regelwerk.grundgeruest !== "boolean") {
     fehler.push("grundgeruest muss boolean oder undefined sein.");
   }
+  if (regelwerk.version !== undefined && regelwerk.version !== null) {
+    if (!vollText(regelwerk.version) || regelwerk.version.trim().length > 64) {
+      fehler.push("version muss eine nicht-leere Zeichenkette bis 64 Zeichen oder null sein.");
+    } else if (PERSONENMERKMAL_RE.test(regelwerk.version)) {
+      fehler.push("version darf kein Personenmerkmal nennen.");
+    }
+  }
+  if (regelwerk.vorgaengerId !== undefined && regelwerk.vorgaengerId !== null) {
+    if (!vollText(regelwerk.vorgaengerId) || !ID_RE.test(regelwerk.vorgaengerId)) {
+      fehler.push("vorgaengerId muss eine gültige Regelwerkskennung oder null sein.");
+    }
+  }
+  if (regelwerk.vorgaengerVersion !== undefined && regelwerk.vorgaengerVersion !== null) {
+    if (!vollText(regelwerk.vorgaengerVersion) || regelwerk.vorgaengerVersion.trim().length > 64) {
+      fehler.push("vorgaengerVersion muss eine nicht-leere Zeichenkette bis 64 Zeichen oder null sein.");
+    }
+  }
+  const hatTopAb = regelwerk.gueltigAb !== undefined && regelwerk.gueltigAb !== null;
+  const hatTopVon = regelwerk.gueltigVon !== undefined && regelwerk.gueltigVon !== null;
+  if (hatTopAb && !tagGueltig(regelwerk.gueltigAb)) {
+    fehler.push("gueltigAb ist kein gültiges Datum (JJJJ-MM-TT).");
+  }
+  if (hatTopVon && !tagGueltig(regelwerk.gueltigVon)) {
+    fehler.push("gueltigVon ist kein gültiges Datum (JJJJ-MM-TT).");
+  }
+  if (hatTopAb && hatTopVon && regelwerk.gueltigAb !== regelwerk.gueltigVon) {
+    fehler.push("gueltigAb und gueltigVon widersprechen sich.");
+  }
+  if (regelwerk.gueltigBis !== undefined && regelwerk.gueltigBis !== null && !tagGueltig(regelwerk.gueltigBis)) {
+    fehler.push("gueltigBis ist kein gültiges Datum (JJJJ-MM-TT).");
+  }
+  const topAb = regelwerkGueltigAb(regelwerk);
+  const topBis = regelwerkGueltigBis(regelwerk);
+  if (topAb && topBis && topBis < topAb) {
+    fehler.push("gueltigBis liegt vor gueltigAb.");
+  }
   if (!Array.isArray(regelwerk.branchen) || !regelwerk.branchen.length || regelwerk.branchen.some((b) => !vollText(b))) {
     fehler.push("branchen muss eine nicht-leere Liste von Zeichenketten sein.");
+  } else {
+    const gesehenBranche = new Set();
+    for (const b of regelwerk.branchen) {
+      const nb = b.trim();
+      if (nb.length > 64) {
+        fehler.push(`branchen: Eintrag „${nb.slice(0, 32)}“ ist länger als 64 Zeichen.`);
+      } else if (PERSONENMERKMAL_RE.test(nb)) {
+        fehler.push("branchen darf kein Personenmerkmal nennen.");
+      }
+      if (gesehenBranche.has(nb)) {
+        fehler.push(`branchen: doppelter Eintrag „${nb}“.`);
+      }
+      gesehenBranche.add(nb);
+    }
   }
 
   if (vollText(regelwerk.name) && PERSONENMERKMAL_RE.test(regelwerk.name)) {
@@ -1336,6 +1419,9 @@ export function validiereBranchenregelwerk(regelwerk) {
         fehler.push(`bereitschaftsdienstStufen[${i}]: stufe fehlt.`);
         continue;
       }
+      if (s.stufe.trim().length > 40 || PERSONENMERKMAL_RE.test(s.stufe)) {
+        fehler.push(`bereitschaftsdienstStufen[${i}].stufe ist ungültig oder nennt ein Personenmerkmal.`);
+      }
       if (gesehen.has(s.stufe)) fehler.push(`bereitschaftsdienstStufen: doppelte Stufe „${s.stufe}“.`);
       gesehen.add(s.stufe);
       if (s.bezeichnung !== undefined) {
@@ -1509,26 +1595,325 @@ export function validiereBranchenregelwerk(regelwerk) {
 }
 
 /**
+ * Bewertet den Geltungszeitraum (`gueltigAb`/`gueltigBis`) eines Regelwerks am Stichtag.
+ * Gesetzliche ArbZG-Untergrenzen gelten unabhängig von diesem Zeitraum immer fort.
+ * @param {any} regelwerk
+ * @param {string | null} [stichtag]
+ */
+export function regelwerkGeltungAmStichtag(regelwerk, stichtag = null) {
+  const gueltigAb = regelwerkGueltigAb(regelwerk);
+  const gueltigBis = regelwerkGueltigBis(regelwerk);
+  if (!istObjekt(regelwerk)) {
+    return {
+      stichtag: null,
+      gueltigAb: null,
+      gueltigBis: null,
+      status: "ungueltig",
+      gueltig: false,
+      grund: "Regelwerk fehlt oder ist kein Objekt.",
+    };
+  }
+  if (stichtag !== null && stichtag !== undefined && !tagGueltig(stichtag)) {
+    return {
+      stichtag: String(stichtag),
+      gueltigAb,
+      gueltigBis,
+      status: "stichtag_ungueltig",
+      gueltig: false,
+      grund: "Stichtag ist kein gültiges Kalenderdatum (JJJJ-MM-TT).",
+    };
+  }
+  if (gueltigAb && gueltigBis && gueltigBis < gueltigAb) {
+    return {
+      stichtag: stichtag ?? null,
+      gueltigAb,
+      gueltigBis,
+      status: "ungueltig",
+      gueltig: false,
+      grund: `Ungültiger Geltungszeitraum: gueltigBis (${gueltigBis}) liegt vor gueltigAb (${gueltigAb}).`,
+    };
+  }
+  if (!stichtag) {
+    return {
+      stichtag: null,
+      gueltigAb,
+      gueltigBis,
+      status: gueltigAb || gueltigBis ? "befristet" : "unbefristet",
+      gueltig: true,
+      grund: gueltigAb || gueltigBis
+        ? `Befristetes Regelwerk (${gueltigAb || "offen"} bis ${gueltigBis || "offen"}); ohne Stichtag wird nur die Struktur geprüft.`
+        : "Unbefristetes Regelwerk.",
+    };
+  }
+  if (gueltigAb && stichtag < gueltigAb) {
+    return {
+      stichtag,
+      gueltigAb,
+      gueltigBis,
+      status: "noch_nicht_gueltig",
+      gueltig: false,
+      grund: `Regelwerk gilt erst ab ${gueltigAb} (Stichtag ${stichtag}); bis dahin gelten nur gesetzliche ArbZG-Grenzen.`,
+    };
+  }
+  if (gueltigBis && stichtag > gueltigBis) {
+    return {
+      stichtag,
+      gueltigAb,
+      gueltigBis,
+      status: "abgelaufen",
+      gueltig: false,
+      grund: `Regelwerk ist zum ${gueltigBis} abgelaufen (Stichtag ${stichtag}); ohne gültige Nachfolgefassung gelten nur gesetzliche ArbZG-Grenzen.`,
+    };
+  }
+  return {
+    stichtag,
+    gueltigAb,
+    gueltigBis,
+    status: gueltigAb || gueltigBis ? "aktiv" : "unbefristet",
+    gueltig: true,
+    grund: gueltigAb || gueltigBis
+      ? `Regelwerk ist am Stichtag ${stichtag} im Geltungszeitraum (${gueltigAb || "offen"} bis ${gueltigBis || "offen"}).`
+      : `Unbefristetes Regelwerk am Stichtag ${stichtag}.`,
+  };
+}
+
+function extrahiereRegelwerkEintrag(eintrag) {
+  if (!istObjekt(eintrag)) return null;
+  if (istObjekt(eintrag.regelwerk)) return eintrag.regelwerk;
+  return eintrag;
+}
+
+/**
+ * Wählt aus einer Liste versionierter Regelwerke deterministisch die am `stichtag`
+ * gültige Fassung (z. B. beim Jahreswechsel 2026 → 2027).
+ * Fail-closed bei Überlappung (keine stille Auswahl) und bei abgelaufener Fassung
+ * ohne Nachfolger (Rückfall ausschließlich auf gesetzliche ArbZG-Grenzen).
+ * @param {readonly any[]} liste
+ * @param {string} stichtag
+ * @param {{ familie?: string, branche?: string, id?: string }} [filter]
+ */
+export function waehleRegelwerkFuerStichtag(liste, stichtag, filter = {}) {
+  if (!tagGueltig(stichtag)) {
+    return {
+      ok: false,
+      code: "STICHTAG_UNGUELTIG",
+      stichtag: stichtag ?? null,
+      aktiv: null,
+      treffer: [],
+      anzahlTreffer: 0,
+      gesetzlicherRueckfall: true,
+      vorherigeFassung: null,
+      naechsteFassung: null,
+      hinweis: "Stichtag fehlt oder ist kein gültiges Datum (JJJJ-MM-TT).",
+    };
+  }
+  const f = istObjekt(filter) ? filter : {};
+  const fFam = vollText(f.familie) ? f.familie.trim().toLowerCase() : null;
+  const fBranche = vollText(f.branche) ? normPaketId(f.branche) : null;
+  const fId = vollText(f.id) ? f.id.trim() : null;
+
+  const kandidaten = (Array.isArray(liste) ? liste : [])
+    .map(extrahiereRegelwerkEintrag)
+    .filter((rw) => {
+      if (!istObjekt(rw)) return false;
+      if (fFam && String(rw.familie || "").toLowerCase() !== fFam) return false;
+      if (fId && rw.id !== fId) return false;
+      if (fBranche && (!Array.isArray(rw.branchen) || !rw.branchen.some((b) => normPaketId(b) === fBranche))) return false;
+      return true;
+    });
+
+  const treffer = [];
+  const vorherige = [];
+  const naechste = [];
+
+  for (const rw of kandidaten) {
+    const g = regelwerkGeltungAmStichtag(rw, stichtag);
+    if (g.gueltig) treffer.push(rw);
+    else if (g.status === "abgelaufen") vorherige.push(rw);
+    else if (g.status === "noch_nicht_gueltig") naechste.push(rw);
+  }
+
+  vorherige.sort((a, b) => String(regelwerkGueltigBis(b) || "").localeCompare(String(regelwerkGueltigBis(a) || "")));
+  naechste.sort((a, b) => String(regelwerkGueltigAb(a) || "").localeCompare(String(regelwerkGueltigAb(b) || "")));
+  const vorherigeFassung = vorherige[0] || null;
+  const naechsteFassung = naechste[0] || null;
+
+  if (treffer.length === 1) {
+    return {
+      ok: true,
+      code: "AKTIV",
+      stichtag,
+      aktiv: treffer[0],
+      treffer,
+      anzahlTreffer: 1,
+      gesetzlicherRueckfall: false,
+      vorherigeFassung,
+      naechsteFassung,
+      hinweis: `Fassung „${treffer[0].name || treffer[0].id}“ gilt am Stichtag ${stichtag}.`,
+    };
+  }
+  if (treffer.length > 1) {
+    return {
+      ok: false,
+      code: "UEBERLAPPUNG",
+      stichtag,
+      aktiv: null,
+      treffer,
+      anzahlTreffer: treffer.length,
+      gesetzlicherRueckfall: true,
+      vorherigeFassung,
+      naechsteFassung,
+      hinweis: `${treffer.length} Regelwerksfassungen überlappen am Stichtag ${stichtag} — keine stillschweigende Auswahl; es gelten nur gesetzliche ArbZG-Grenzen.`,
+    };
+  }
+  if (vorherigeFassung) {
+    return {
+      ok: true,
+      code: "ABGELAUFEN",
+      stichtag,
+      aktiv: null,
+      treffer: [],
+      anzahlTreffer: 0,
+      gesetzlicherRueckfall: true,
+      vorherigeFassung,
+      naechsteFassung,
+      hinweis: `Keine am Stichtag ${stichtag} gültige Fassung (zuletzt gültig bis ${regelwerkGueltigBis(vorherigeFassung)})${naechsteFassung ? `; nächste Fassung ab ${regelwerkGueltigAb(naechsteFassung)}` : ""} — es gelten nur gesetzliche ArbZG-Grenzen.`,
+    };
+  }
+  if (naechsteFassung) {
+    return {
+      ok: true,
+      code: "NOCH_NICHT_GUELTIG",
+      stichtag,
+      aktiv: null,
+      treffer: [],
+      anzahlTreffer: 0,
+      gesetzlicherRueckfall: true,
+      vorherigeFassung: null,
+      naechsteFassung,
+      hinweis: `Nächste Fassung gilt erst ab ${regelwerkGueltigAb(naechsteFassung)} (Stichtag ${stichtag}) — bis dahin gelten nur gesetzliche ArbZG-Grenzen.`,
+    };
+  }
+  return {
+    ok: true,
+    code: "KEINE_FASSUNG",
+    stichtag,
+    aktiv: null,
+    treffer: [],
+    anzahlTreffer: 0,
+    gesetzlicherRueckfall: true,
+    vorherigeFassung: null,
+    naechsteFassung: null,
+    hinweis: `Keine passende Regelwerksfassung für Stichtag ${stichtag} hinterlegt — es gelten gesetzliche ArbZG-Grenzen.`,
+  };
+}
+
+/**
+ * Prüft eine Versionskette von Branchenregelwerken auf gültige Zeiträume,
+ * Überlappungen und Lücken (z. B. nahtloser Übergang 2026-12-31 → 2027-01-01).
+ * @param {readonly any[]} liste
+ * @param {{ stichtag?: string | null }} [opt]
+ */
+export function pruefeVersionsKette(liste, { stichtag = null } = {}) {
+  const fehler = [];
+  const ueberlappungen = [];
+  const luecken = [];
+  const roh = (Array.isArray(liste) ? liste : []).map(extrahiereRegelwerkEintrag).filter(istObjekt);
+
+  const fassungen = roh.map((rw) => ({
+    id: rw.id || null,
+    version: rw.version ?? null,
+    familie: rw.familie || null,
+    branchen: Array.isArray(rw.branchen) ? [...rw.branchen] : [],
+    gueltigAb: regelwerkGueltigAb(rw),
+    gueltigBis: regelwerkGueltigBis(rw),
+  }));
+
+  for (const rw of roh) {
+    const ab = rw.gueltigAb ?? rw.gueltigVon ?? null;
+    const bis = rw.gueltigBis ?? null;
+    if (ab !== null && !tagGueltig(ab)) fehler.push(`Regelwerk „${rw.id}“: ungültiges gueltigAb.`);
+    if (bis !== null && !tagGueltig(bis)) fehler.push(`Regelwerk „${rw.id}“: ungültiges gueltigBis.`);
+    if (tagGueltig(ab) && tagGueltig(bis) && bis < ab) {
+      fehler.push(`Regelwerk „${rw.id}“: gueltigBis (${bis}) liegt vor gueltigAb (${ab}).`);
+    }
+  }
+
+  const sortiert = [...fassungen].sort((a, b) => (
+    String(a.gueltigAb || "0000-01-01").localeCompare(String(b.gueltigAb || "0000-01-01"))
+    || String(a.gueltigBis || "9999-12-31").localeCompare(String(b.gueltigBis || "9999-12-31"))
+    || String(a.id || "").localeCompare(String(b.id || ""))
+  ));
+
+  for (let i = 0; i < sortiert.length - 1; i++) {
+    const a = sortiert[i];
+    const b = sortiert[i + 1];
+    const aBis = a.gueltigBis;
+    const bAb = b.gueltigAb;
+    if (aBis === null || bAb === null || aBis >= bAb) {
+      const text = `Überlappung zwischen „${a.id}“ (${a.gueltigAb || "offen"}..${aBis || "offen"}) und „${b.id}“ (${bAb || "offen"}..${b.gueltigBis || "offen"}).`;
+      ueberlappungen.push({ vonId: a.id, bisId: b.id, text });
+      fehler.push(text);
+      continue;
+    }
+    const naechsterTag = tagPlusEins(aBis);
+    if (naechsterTag && naechsterTag < bAb) {
+      luecken.push({
+        vorherId: a.id,
+        nachherId: b.id,
+        lueckeVon: naechsterTag,
+        lueckeBis: bAb,
+        text: `Geltungslücke zwischen „${a.id}“ (endet ${aBis}) und „${b.id}“ (beginnt ${bAb}) — ab ${naechsterTag} gelten vorübergehend nur gesetzliche ArbZG-Grenzen.`,
+      });
+    }
+  }
+
+  const aktivAmStichtag = stichtag ? waehleRegelwerkFuerStichtag(roh, stichtag) : null;
+  if (aktivAmStichtag && !aktivAmStichtag.ok) fehler.push(aktivAmStichtag.hinweis);
+
+  return {
+    ok: fehler.length === 0,
+    nahtlos: fehler.length === 0 && luecken.length === 0,
+    fassungen: sortiert,
+    ueberlappungen,
+    luecken,
+    fehler,
+    aktivAmStichtag,
+  };
+}
+
+/**
  * Erkennt interne Regelwerk-Konflikte sowie Abweichungen gegenüber einem optionalen
- * Betriebsobjekt (`mandant`), ohne bestehende Betriebsdaten zu überschreiben.
+ * Betriebsobjekt (`mandant`) inklusive Ebenen- und Vorrang-Erklärung (Gesetz > Tarif > Betrieb),
+ * ohne bestehende Betriebsdaten zu überschreiben.
  * @param {any} regelwerk
  * @param {any} [mandant]
- * @returns {Array<{ code: string, schwere: "fehler"|"hinweis", pfad: string, text: string }>}
+ * @param {{ stichtag?: string | null }} [opt]
+ * @returns {Array<{ code: string, schwere: "fehler"|"hinweis", pfad: string, text: string, ebenen: string[], vorrang: string, rechtsgrundlage: string | null, erklaerung: string }>}
  */
-export function erkenneRegelwerkKonflikte(regelwerk, mandant = null) {
-  /** @type {Array<{ code: string, schwere: "fehler"|"hinweis", pfad: string, text: string }>} */
+export function erkenneRegelwerkKonflikte(regelwerk, mandant = null, opt = {}) {
+  /** @type {Array<{ code: string, schwere: "fehler"|"hinweis", pfad: string, text: string, ebenen: string[], vorrang: string, rechtsgrundlage: string | null, erklaerung: string }>} */
   const konflikte = [];
   if (!istObjekt(regelwerk)) return konflikte;
+
+  const rwEbene = regelwerk.familie === "gesetzlich" ? "betrieblich" : "tariflich";
+  const add = ({ code, schwere, pfad, text, ebenen, vorrang, rechtsgrundlage = null, erklaerung }) => {
+    konflikte.push({ code, schwere, pfad, text, ebenen, vorrang, rechtsgrundlage, erklaerung });
+  };
 
   const sk = istObjekt(regelwerk.schichtKorridore) ? regelwerk.schichtKorridore : {};
   const minS = sk.minSchichtStunden?.wert;
   const maxS = sk.betrieblichMaxSchichtStunden?.wert;
   if (typeof minS === "number" && typeof maxS === "number" && minS > maxS) {
-    konflikte.push({
+    add({
       code: "SCHICHT_KORRIDOR_KONFLIKT",
       schwere: "fehler",
       pfad: "schichtKorridore",
       text: `Mindestschichtdauer (${minS} h) liegt über der betrieblichen Höchstschichtdauer (${maxS} h).`,
+      ebenen: [rwEbene, "betrieblich"],
+      vorrang: "pruefung_erforderlich",
+      rechtsgrundlage: "ArbZG § 3",
+      erklaerung: "Mindest- und Höchstschichtdauer widersprechen sich; der Schichtkorridor muss widerspruchsfrei innerhalb von höchstens 10 h liegen.",
     });
   }
   const nVon = sk.nachtfensterVon?.wert;
@@ -1536,35 +1921,51 @@ export function erkenneRegelwerkKonflikte(regelwerk, mandant = null) {
   const hatNVon = typeof nVon === "string";
   const hatNBis = typeof nBis === "string";
   if (hatNVon !== hatNBis) {
-    konflikte.push({
+    add({
       code: "NACHTFENSTER_UNVOLLSTAENDIG",
       schwere: "fehler",
       pfad: "schichtKorridore.nachtfensterVon",
       text: "Nachtfenster-Beginn und -Ende müssen gemeinsam gepflegt oder beide null sein.",
+      ebenen: [rwEbene],
+      vorrang: "pruefung_erforderlich",
+      rechtsgrundlage: "ArbZG § 2 Abs. 3",
+      erklaerung: "Ohne vollständiges Nachtfenster gilt der gesetzliche Rahmen (23:00–06:00 Uhr nach § 2 Abs. 3 ArbZG).",
     });
   } else if (hatNVon && hatNBis && nVon === nBis) {
-    konflikte.push({
+    add({
       code: "NACHTFENSTER_LEER",
       schwere: "fehler",
       pfad: "schichtKorridore.nachtfensterVon",
       text: `Nachtfenster-Beginn und -Ende sind identisch (${nVon}).`,
+      ebenen: [rwEbene],
+      vorrang: "pruefung_erforderlich",
+      rechtsgrundlage: "ArbZG § 2 Abs. 3",
+      erklaerung: "Ein leeres Nachtfenster ist ungültig; es gilt weiterhin der gesetzliche Rahmen nach § 2 Abs. 3 ArbZG.",
     });
   }
   if (typeof maxS === "number" && maxS > ARBZG_HARTE_GRENZEN.maxWerktagOhneAusgleichStunden && maxS <= ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden) {
-    konflikte.push({
+    add({
       code: "SCHICHT_AUSGLEICH_HINWEIS",
       schwere: "hinweis",
       pfad: "schichtKorridore.betrieblichMaxSchichtStunden",
       text: `Bei mehr als ${ARBZG_HARTE_GRENZEN.maxWerktagOhneAusgleichStunden} h je Werktag ist der Ausgleich auf 8 h im Durchschnitt innerhalb von 6 Kalendermonaten bzw. 24 Wochen sicherzustellen (§ 3 Satz 2 ArbZG).`,
+      ebenen: ["gesetzlich", rwEbene],
+      vorrang: "gesetzlich",
+      rechtsgrundlage: "ArbZG § 3 Satz 2",
+      erklaerung: "Verlängerung über 8 h bis 10 h täglich ist nur zusammen mit dem zwingenden gesetzlichen Durchschnittsausgleich zulässig.",
     });
   }
   const optOut = sk.optOutMaxWochenstunden?.wert;
   if (typeof optOut === "number" && optOut > 48) {
-    konflikte.push({
+    add({
       code: "OPTOUT_EINWILLIGUNG_HINWEIS",
       schwere: "hinweis",
       pfad: "schichtKorridore.optOutMaxWochenstunden",
       text: `Eine Opt-out-Obergrenze über 48 h/Woche (${optOut} h) erfordert eine tarifliche Grundlage und schriftliche Einwilligung (§ 7 Abs. 2a ArbZG).`,
+      ebenen: ["gesetzlich", rwEbene],
+      vorrang: "gesetzlich",
+      rechtsgrundlage: "ArbZG § 7 Abs. 2a",
+      erklaerung: "Ohne wirksame Tariföffnung und schriftliche Einzel-Einwilligung sperrt die gesetzliche 48-Stunden-Grenze (§ 7 Abs. 8 ArbZG).",
     });
   }
 
@@ -1574,18 +1975,26 @@ export function erkenneRegelwerkKonflikte(regelwerk, mandant = null) {
       const zVon = z.zeitraumVon;
       const zBis = z.zeitraumBis;
       if (typeof zVon === "string" && typeof zBis === "string" && zVon === zBis) {
-        konflikte.push({
+        add({
           code: "ZUSCHLAG_ZEITRAUM_LEER",
           schwere: "fehler",
           pfad: `zuschlaege.${k}`,
           text: `Zuschlag „${k}“: Zeitraum-Beginn und -Ende sind identisch (${zVon}).`,
+          ebenen: [rwEbene],
+          vorrang: "pruefung_erforderlich",
+          rechtsgrundlage: z.fundstelle || null,
+          erklaerung: "Ein Zuschlagszeitraum mit identischem Beginn und Ende deckt keine Zeitspanne ab und muss korrigiert werden.",
         });
       } else if ((typeof zVon === "string") !== (typeof zBis === "string")) {
-        konflikte.push({
+        add({
           code: "ZUSCHLAG_ZEITRAUM_UNVOLLSTAENDIG",
           schwere: "hinweis",
           pfad: `zuschlaege.${k}`,
           text: `Zuschlag „${k}“: Bitte Beginn und Ende des Zeitraums vollständig angeben.`,
+          ebenen: [rwEbene],
+          vorrang: "pruefung_erforderlich",
+          rechtsgrundlage: z.fundstelle || null,
+          erklaerung: "Unvollständige Zuschlagsfenster werden nicht aktiv angewendet, bis Beginn und Ende gepflegt sind.",
         });
       }
     }
@@ -1595,11 +2004,15 @@ export function erkenneRegelwerkKonflikte(regelwerk, mandant = null) {
   const bp6 = pr.betrieblichePauseAb6hMinuten?.wert;
   const bp9 = pr.betrieblichePauseAb9hMinuten?.wert;
   if (typeof bp6 === "number" && typeof bp9 === "number" && bp9 < bp6) {
-    konflikte.push({
+    add({
       code: "PAUSEN_REIHENFOLGE",
       schwere: "fehler",
       pfad: "pausenUndRuhezeit",
       text: `Betriebliche Pause ab 9 h (${bp9} min) ist kürzer als die Pause ab 6 h (${bp6} min).`,
+      ebenen: ["gesetzlich", "betrieblich"],
+      vorrang: "gesetzlich",
+      rechtsgrundlage: "ArbZG § 4 Satz 1",
+      erklaerung: "Die Pause ab 9 Stunden darf weder die gesetzliche Mindestpause (45 min) noch die Pause ab 6 Stunden unterschreiten.",
     });
   }
 
@@ -1613,74 +2026,348 @@ export function erkenneRegelwerkKonflikte(regelwerk, mandant = null) {
     const fak = s.bewertungsFaktor?.wert;
     if (typeof von === "number" && typeof bis === "number") {
       if (von > bis) {
-        konflikte.push({
+        add({
           code: "BEREITSCHAFT_BAND_UNGUELTIG",
           schwere: "fehler",
           pfad: `bereitschaftsdienstStufen.${s.stufe}`,
           text: `Stufe ${s.stufe}: Einsatzanteil-Untergrenze (${von} %) ist größer als Obergrenze (${bis} %).`,
+          ebenen: [rwEbene],
+          vorrang: "pruefung_erforderlich",
+          rechtsgrundlage: "Tarifliche Bereitschaftsdienst-Anlage",
+          erklaerung: "Die Einsatzanteil-Grenzen einer Bereitschaftsdienststufe müssen aufsteigend geordnet sein.",
         });
       }
       for (const b of bereiche) {
         if (von < b.bis && b.von < bis) {
-          konflikte.push({
+          add({
             code: "BEREITSCHAFT_UEBERLAPPUNG",
             schwere: "fehler",
             pfad: `bereitschaftsdienstStufen.${s.stufe}`,
             text: `Einsatzanteil-Bereich der Stufe ${s.stufe} überlappt mit Stufe ${b.stufe}.`,
+            ebenen: [rwEbene],
+            vorrang: "pruefung_erforderlich",
+            rechtsgrundlage: "Tarifliche Bereitschaftsdienst-Anlage",
+            erklaerung: "Überlappende Stufen lassen keine eindeutige Zuordnung zu; bestehende Betriebsstufen bleiben unverändert.",
           });
         }
       }
       bereiche.push({ stufe: s.stufe, von, bis });
     } else if ((typeof von === "number") !== (typeof bis === "number")) {
-      konflikte.push({
+      add({
         code: "BEREITSCHAFT_BAND_UNVOLLSTAENDIG",
         schwere: "hinweis",
         pfad: `bereitschaftsdienstStufen.${s.stufe}`,
         text: `Stufe ${s.stufe}: Bitte Unter- und Obergrenze des Einsatzanteils gemeinsam pflegen.`,
+        ebenen: [rwEbene],
+        vorrang: "pruefung_erforderlich",
+        rechtsgrundlage: "Tarifliche Bereitschaftsdienst-Anlage",
+        erklaerung: "Unvollständige Stufenbänder bleiben reine Schablone und wirken nicht.",
       });
     }
     if (typeof fak === "number") {
       if (vorherFaktor !== null && fak < vorherFaktor) {
-        konflikte.push({
+        add({
           code: "BEREITSCHAFT_FAKTOR_REIHENFOLGE",
           schwere: "fehler",
           pfad: `bereitschaftsdienstStufen.${s.stufe}.bewertungsFaktor`,
           text: `Bewertungsfaktor der Stufe ${s.stufe} (${fak}) ist kleiner als der der vorherigen Stufe (${vorherFaktor}).`,
+          ebenen: [rwEbene],
+          vorrang: "pruefung_erforderlich",
+          rechtsgrundlage: "Tarifliche Bereitschaftsdienst-Anlage",
+          erklaerung: "Höhere Bereitschaftsdienststufen dürfen keinen niedrigeren Anrechnungsfaktor als niedrigere Stufen tragen.",
         });
       }
       vorherFaktor = fak;
     }
   }
 
+  /* Feld-Geltungszeitraum vs. Regelwerk-Geltungszeitraum */
+  const rwAb = regelwerkGueltigAb(regelwerk);
+  const rwBis = regelwerkGueltigBis(regelwerk);
+  if (rwAb || rwBis) {
+    const pruefeFeldGeltung = (pfadPraefix, gruppe) => {
+      if (!istObjekt(gruppe)) return;
+      for (const [k, f] of Object.entries(gruppe)) {
+        if (!istObjekt(f) || f.quelle === QUELLE_GESETZ) continue;
+        const fAb = tagGueltig(f.gueltigAb) ? f.gueltigAb : null;
+        const fBis = tagGueltig(f.gueltigBis) ? f.gueltigBis : null;
+        if (!fAb && !fBis) continue;
+        const { gueltigAb: effAb, gueltigBis: effBis } = effektiverZeitraum(regelwerk, f);
+        if (effAb && effBis && effAb > effBis) {
+          add({
+            code: "FELD_GELTUNG_AUSSERHALB_REGELWERK",
+            schwere: "hinweis",
+            pfad: `${pfadPraefix}.${k}`,
+            text: `Feld „${pfadPraefix}.${k}“ (${fAb || "offen"}..${fBis || "offen"}) überschneidet sich nicht mit dem Regelwerk-Zeitraum (${rwAb || "offen"}..${rwBis || "offen"}).`,
+            ebenen: [rwEbene, "betrieblich"],
+            vorrang: "gesetzlich",
+            rechtsgrundlage: "Stichtagsgeltung",
+            erklaerung: "Da die Geltungszeiträume disjunkt sind, kommt das Feld nicht zur Anwendung; es gelten die gesetzlichen ArbZG-Grenzen.",
+          });
+        }
+      }
+    };
+    pruefeFeldGeltung("zuschlaege", regelwerk.zuschlaege);
+    pruefeFeldGeltung("schichtKorridore", regelwerk.schichtKorridore);
+    pruefeFeldGeltung("pausenUndRuhezeit", regelwerk.pausenUndRuhezeit);
+    pruefeFeldGeltung("rufbereitschaft", regelwerk.rufbereitschaft);
+    pruefeFeldGeltung("ausgleich", regelwerk.ausgleich);
+  }
+
+  /* Stichtagsprüfung (z. B. Jahreswechsel 2026 -> 2027) */
+  const stichtag = istObjekt(opt) && typeof opt.stichtag === "string" ? opt.stichtag : null;
+  if (stichtag && tagGueltig(stichtag)) {
+    const g = regelwerkGeltungAmStichtag(regelwerk, stichtag);
+    if (g.status === "abgelaufen") {
+      add({
+        code: "REGELWERK_STICHTAG_ABGELAUFEN",
+        schwere: "hinweis",
+        pfad: "gueltigBis",
+        text: g.grund,
+        ebenen: ["gesetzlich", rwEbene],
+        vorrang: "gesetzlich",
+        rechtsgrundlage: "ArbZG §§ 3–5, § 11",
+        erklaerung: "Abgelaufene Tarif- oder Betriebsregelwerke werden nicht stillschweigend verlängert; zwingende gesetzliche ArbZG-Grenzen gelten unbefristet fort.",
+      });
+    } else if (g.status === "noch_nicht_gueltig") {
+      add({
+        code: "REGELWERK_STICHTAG_ZUKUNFT",
+        schwere: "hinweis",
+        pfad: "gueltigAb",
+        text: g.grund,
+        ebenen: ["gesetzlich", rwEbene],
+        vorrang: "gesetzlich",
+        rechtsgrundlage: "ArbZG §§ 3–5, § 11",
+        erklaerung: "Zukünftige Fassungen wirken erst ab ihrem Gültig-ab-Datum; vorher gelten nur die gesetzlichen ArbZG-Grenzen bzw. eine laufende Vorgängerfassung.",
+      });
+    }
+  }
+
   /* Konfliktabgleich mit bestehendem Betrieb (nur lesend, nie überschreibend). */
   if (istObjekt(mandant)) {
     const einst = istObjekt(mandant.einstellungen) ? mandant.einstellungen : {};
+    const pausenM = istObjekt(einst.pausen) ? einst.pausen : {};
+
     if (typeof einst.ruhezeit === "number" && einst.ruhezeit < ARBZG_HARTE_GRENZEN.ruhezeitMinStunden) {
-      konflikte.push({
+      add({
         code: "MANDANT_RUHEZEIT_UNTER_GESETZ",
         schwere: "fehler",
         pfad: "mandant.einstellungen.ruhezeit",
         text: `Gespeicherte Betriebsruhezeit (${einst.ruhezeit} h) unterschreitet § 5 Abs. 1 ArbZG (${ARBZG_HARTE_GRENZEN.ruhezeitMinStunden} h).`,
+        ebenen: ["gesetzlich", "betrieblich"],
+        vorrang: "gesetzlich",
+        rechtsgrundlage: "ArbZG § 5 Abs. 1",
+        erklaerung: `Zwingendes Gesetz hat Vorrang: wirksam sind mindestens ${ARBZG_HARTE_GRENZEN.ruhezeitMinStunden} h Ruhezeit — die niedrigere Betriebseinstellung (${einst.ruhezeit} h) wird durch ArbZG überlagert.`,
       });
     }
+    if (typeof einst.maxTagesstunden === "number" && einst.maxTagesstunden > ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden) {
+      add({
+        code: "MANDANT_MAX_TAG_UEBER_GESETZ",
+        schwere: "fehler",
+        pfad: "mandant.einstellungen.maxTagesstunden",
+        text: `Gespeicherte tägliche Höchstarbeitszeit (${einst.maxTagesstunden} h) überschreitet § 3 Satz 2 ArbZG (${ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden} h).`,
+        ebenen: ["gesetzlich", "betrieblich"],
+        vorrang: "gesetzlich",
+        rechtsgrundlage: "ArbZG § 3 Satz 2",
+        erklaerung: `Zwingendes Gesetz hat Vorrang: höchstens ${ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden} h werktäglich (mit Ausgleich) — die höhere Betriebseinstellung ist nicht wirksam.`,
+      });
+    }
+    if (typeof pausenM.ab6h === "number" && pausenM.ab6h < ARBZG_HARTE_GRENZEN.pauseAb6hMinMinuten) {
+      add({
+        code: "MANDANT_PAUSE_6H_UNTER_GESETZ",
+        schwere: "fehler",
+        pfad: "mandant.einstellungen.pausen.ab6h",
+        text: `Gespeicherte Betriebspause ab 6 h (${pausenM.ab6h} min) unterschreitet § 4 Satz 1 ArbZG (${ARBZG_HARTE_GRENZEN.pauseAb6hMinMinuten} min).`,
+        ebenen: ["gesetzlich", "betrieblich"],
+        vorrang: "gesetzlich",
+        rechtsgrundlage: "ArbZG § 4 Satz 1",
+        erklaerung: `Zwingendes Gesetz hat Vorrang: mindestens ${ARBZG_HARTE_GRENZEN.pauseAb6hMinMinuten} min Pause ab 6 Stunden Arbeitszeit.`,
+      });
+    }
+    if (typeof pausenM.ab9h === "number" && pausenM.ab9h < ARBZG_HARTE_GRENZEN.pauseAb9hMinMinuten) {
+      add({
+        code: "MANDANT_PAUSE_9H_UNTER_GESETZ",
+        schwere: "fehler",
+        pfad: "mandant.einstellungen.pausen.ab9h",
+        text: `Gespeicherte Betriebspause ab 9 h (${pausenM.ab9h} min) unterschreitet § 4 Satz 1 ArbZG (${ARBZG_HARTE_GRENZEN.pauseAb9hMinMinuten} min).`,
+        ebenen: ["gesetzlich", "betrieblich"],
+        vorrang: "gesetzlich",
+        rechtsgrundlage: "ArbZG § 4 Satz 1",
+        erklaerung: `Zwingendes Gesetz hat Vorrang: mindestens ${ARBZG_HARTE_GRENZEN.pauseAb9hMinMinuten} min Pause ab 9 Stunden Arbeitszeit.`,
+      });
+    }
+    if (typeof einst.ausgleichWochen === "number" && einst.ausgleichWochen > ARBZG_HARTE_GRENZEN.ausgleichWochenMax) {
+      add({
+        code: "MANDANT_AUSGLEICH_UEBER_GESETZ",
+        schwere: "fehler",
+        pfad: "mandant.einstellungen.ausgleichWochen",
+        text: `Gespeicherter Ausgleichszeitraum (${einst.ausgleichWochen} Wochen) überschreitet § 3 Satz 2 ArbZG (${ARBZG_HARTE_GRENZEN.ausgleichWochenMax} Wochen).`,
+        ebenen: ["gesetzlich", "betrieblich"],
+        vorrang: "gesetzlich",
+        rechtsgrundlage: "ArbZG § 3 Satz 2",
+        erklaerung: `Zwingendes Gesetz hat Vorrang: höchstens ${ARBZG_HARTE_GRENZEN.ausgleichWochenMax} Wochen (bzw. 6 Kalendermonate) Ausgleichszeitraum.`,
+      });
+    }
+
+    /* Tarif-/Regelwerk vs. bestehende Betriebseinstellungen (Günstigkeitsprinzip / kein stilles Überschreiben) */
+    const rwRuhe = pr.betrieblicheRuhezeitStunden?.wert;
+    if (typeof rwRuhe === "number" && typeof einst.ruhezeit === "number" && einst.ruhezeit >= ARBZG_HARTE_GRENZEN.ruhezeitMinStunden && rwRuhe !== einst.ruhezeit) {
+      const strenger = rwRuhe > einst.ruhezeit ? `Regelwerk (${rwRuhe} h)` : `Betriebseinstellung (${einst.ruhezeit} h)`;
+      add({
+        code: "MANDANT_RUHEZEIT_ABWEICHUNG",
+        schwere: "hinweis",
+        pfad: "pausenUndRuhezeit.betrieblicheRuhezeitStunden",
+        text: `Ruhezeit im Regelwerk (${rwRuhe} h) weicht von der Betriebseinstellung (${einst.ruhezeit} h) ab.`,
+        ebenen: [rwEbene, "betrieblich"],
+        vorrang: "strengere_regel",
+        rechtsgrundlage: "Günstigkeitsprinzip (§ 4 Abs. 3 TVG / ArbZG § 5)",
+        erklaerung: `Schutzstärker ist ${strenger}. Die bestehende Betriebseinstellung wird nicht automatisch überschrieben; gesetzliche Untergrenze bleibt ${ARBZG_HARTE_GRENZEN.ruhezeitMinStunden} h.`,
+      });
+    }
+    if (typeof maxS === "number" && typeof einst.maxTagesstunden === "number" && einst.maxTagesstunden <= ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden && maxS !== einst.maxTagesstunden) {
+      const strenger = maxS < einst.maxTagesstunden ? `Regelwerk (${maxS} h)` : `Betriebseinstellung (${einst.maxTagesstunden} h)`;
+      add({
+        code: "MANDANT_SCHICHTDAUER_ABWEICHUNG",
+        schwere: "hinweis",
+        pfad: "schichtKorridore.betrieblichMaxSchichtStunden",
+        text: `Höchstschichtdauer im Regelwerk (${maxS} h) weicht von der Betriebseinstellung (${einst.maxTagesstunden} h) ab.`,
+        ebenen: [rwEbene, "betrieblich"],
+        vorrang: "strengere_regel",
+        rechtsgrundlage: "Günstigkeitsprinzip / ArbZG § 3",
+        erklaerung: `Strenger ist ${strenger}. Bestehende Betriebseinstellungen werden niemals still überschrieben; gesetzliche Obergrenze bleibt ${ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden} h.`,
+      });
+    }
+    const rwWoche = sk.wochenstunden?.wert;
+    if (typeof rwWoche === "number" && typeof einst.wochenstunden === "number" && rwWoche !== einst.wochenstunden) {
+      add({
+        code: "MANDANT_WOCHENSTUNDEN_ABWEICHUNG",
+        schwere: "hinweis",
+        pfad: "schichtKorridore.wochenstunden",
+        text: `Wochenarbeitszeit im Regelwerk (${rwWoche} h) weicht von der Betriebseinstellung (${einst.wochenstunden} h) ab.`,
+        ebenen: [rwEbene, "betrieblich"],
+        vorrang: "bestand_geschuetzt",
+        rechtsgrundlage: "Tarifvertrag / Betriebsvereinbarung",
+        erklaerung: "Die im Betrieb gespeicherte Wochenarbeitszeit bleibt unberührt, bis die Leitung sie bewusst anpasst.",
+      });
+    }
+    if (typeof nVon === "string" && typeof nBis === "string" && typeof einst.nachtVon === "string" && typeof einst.nachtBis === "string"
+      && (nVon !== einst.nachtVon || nBis !== einst.nachtBis)) {
+      add({
+        code: "MANDANT_NACHTFENSTER_ABWEICHUNG",
+        schwere: "hinweis",
+        pfad: "schichtKorridore.nachtfensterVon",
+        text: `Nachtfenster im Regelwerk (${nVon}–${nBis}) weicht von der Betriebseinstellung (${einst.nachtVon}–${einst.nachtBis}) ab.`,
+        ebenen: [rwEbene, "betrieblich"],
+        vorrang: "bestand_geschuetzt",
+        rechtsgrundlage: "Tarifvertrag / ArbZG § 2 Abs. 3",
+        erklaerung: "Abweichende tarifliche Nachtfenster überschreiben das gespeicherte Betriebsnachtfenster nicht automatisch; gesetzlicher Mindestrahmen ist 23:00–06:00 Uhr.",
+      });
+    }
+    const rwNachtFolge = sk.maxNachtschichtenFolge?.wert;
+    if (typeof rwNachtFolge === "number" && typeof einst.maxNachtFolge === "number" && einst.maxNachtFolge > 0 && rwNachtFolge !== einst.maxNachtFolge) {
+      const strenger = rwNachtFolge < einst.maxNachtFolge ? `Regelwerk (${rwNachtFolge})` : `Betriebseinstellung (${einst.maxNachtFolge})`;
+      add({
+        code: "MANDANT_NACHTFOLGE_ABWEICHUNG",
+        schwere: "hinweis",
+        pfad: "schichtKorridore.maxNachtschichtenFolge",
+        text: `Max. Nachtschichtfolge im Regelwerk (${rwNachtFolge}) weicht von der Betriebseinstellung (${einst.maxNachtFolge}) ab.`,
+        ebenen: [rwEbene, "betrieblich"],
+        vorrang: "strengere_regel",
+        rechtsgrundlage: "ArbZG § 6 Abs. 1 / Betriebsvereinbarung",
+        erklaerung: `Strenger ist ${strenger}; die bestehende Betriebseinstellung wird nicht automatisch überschrieben.`,
+      });
+    }
+    if (Array.isArray(mandant.pakete) && mandant.pakete.length > 0 && Array.isArray(regelwerk.branchen) && regelwerk.branchen.length > 0) {
+      const gebuchteZ5 = new Set(mandant.pakete.map(normPaketId).filter((p) => AKTIVE_Z5_BRANCHENPAKETE.includes(p)));
+      const rwBranchen = regelwerk.branchen.map(normPaketId);
+      if (gebuchteZ5.size > 0 && !rwBranchen.some((b) => gebuchteZ5.has(b))) {
+        add({
+          code: "REGELWERK_BRANCHE_ABWEICHUNG",
+          schwere: "hinweis",
+          pfad: "branchen",
+          text: `Branchenzuordnung des Regelwerks (${regelwerk.branchen.join(", ")}) weicht von den gebuchten Betriebspaketen (${[...gebuchteZ5].join(", ")}) ab.`,
+          ebenen: [rwEbene, "betrieblich"],
+          vorrang: "bestand_geschuetzt",
+          rechtsgrundlage: "Branchenpaket-Isolation",
+          erklaerung: "Fremde Branchenregelwerke greifen nicht automatisch auf anders gebuchte Betriebspakete über; bitte Zuordnung prüfen.",
+        });
+      }
+    }
     if (regelwerk.familie === "bdsw" && regelwerk.qualifikationS34a?.pruefungAktivieren?.wert === true && einst.s34a?.aktiv !== true) {
-      konflikte.push({
+      add({
         code: "MANDANT_S34A_INAKTIV",
         schwere: "hinweis",
         pfad: "mandant.einstellungen.s34a.aktiv",
         text: "Im Regelwerk ist die § 34a GewO-Prüfung vorgesehen, im Betrieb aber noch nicht aktiviert.",
+        ebenen: ["gesetzlich", "betrieblich"],
+        vorrang: "pruefung_erforderlich",
+        rechtsgrundlage: "§ 34a GewO",
+        erklaerung: "Das Regelwerk aktiviert die betriebliche § 34a-Prüfung nicht stillschweigend; die Leitung schaltet sie gesondert im Betrieb frei.",
       });
     }
     if (regelwerk.familie === "avr-diakonie" && Array.isArray(mandant.bereitschaftStufen) && mandant.bereitschaftStufen.length > 0) {
-      konflikte.push({
+      add({
         code: "MANDANT_BEREITSCHAFT_SCHABLONE",
         schwere: "hinweis",
         pfad: "mandant.bereitschaftStufen",
         text: "Der Betrieb führt bereits aktive Bereitschaftsstufen — die AVR-Schablone überschreibt diese niemals.",
+        ebenen: ["tariflich", "betrieblich"],
+        vorrang: "bestand_geschuetzt",
+        rechtsgrundlage: "AVR Diakonie (Schablonenschutz)",
+        erklaerung: "Aktive Bereitschaftsstufen eines Betriebs genießen Bestandsschutz und werden durch Regelwerksvorlagen niemals überschrieben.",
       });
     }
   }
   return konflikte;
+}
+
+/**
+ * Erzeugt eine vollständige, personenfreie Konflikterklärung zwischen gesetzlichen
+ * (ArbZG), tariflichen (BDSW/AVR Diakonie) und betrieblichen Regeln (Mandant).
+ * @param {any} regelwerk
+ * @param {any} [mandant]
+ * @param {{ stichtag?: string | null }} [opt]
+ */
+export function erklaereRegelwerkKonflikte(regelwerk, mandant = null, { stichtag = null } = {}) {
+  const val = validiereBranchenregelwerk(regelwerk);
+  const geltung = regelwerkGeltungAmStichtag(regelwerk, stichtag);
+  const basisKonflikte = erkenneRegelwerkKonflikte(regelwerk, mandant, { stichtag });
+  const rwEbene = istObjekt(regelwerk) && regelwerk.familie === "gesetzlich" ? "betrieblich" : "tariflich";
+
+  const arbzgKonflikte = val.arbzgVerstoesse.map((text, idx) => ({
+    code: `ARBZG_GRENZE_VERLETZT_${idx + 1}`,
+    schwere: /** @type {"fehler"} */ ("fehler"),
+    pfad: "arbzg",
+    text,
+    ebenen: ["gesetzlich", rwEbene],
+    vorrang: "gesetzlich",
+    rechtsgrundlage: "ArbZG §§ 3–5, § 11",
+    erklaerung: "Zwingendes Bundesrecht (ArbZG) hat absoluten Vorrang und kann weder durch Tarifvorlagen noch durch betriebliche Regelungen abgeschwächt werden.",
+  }));
+
+  const alle = [...arbzgKonflikte, ...basisKonflikte];
+  const kritisch = alle.filter((k) => k.schwere === "fehler").length;
+  const hinweise = alle.length - kritisch;
+  /** @type {Record<string, number>} */
+  const nachVorrang = {};
+  for (const k of alle) {
+    nachVorrang[k.vorrang] = (nachVorrang[k.vorrang] || 0) + 1;
+  }
+  const zusammenfassung = alle.length === 0
+    ? "Keine Konflikte zwischen gesetzlichen (ArbZG), tariflichen und betrieblichen Vorgaben erkannt."
+    : `${alle.length} Konflikt(e) erkannt (${kritisch} kritisch, ${hinweise} Hinweis(e)). Rangfolge: Gesetz (ArbZG, nicht abschwächbar) vor Tarif und betrieblicher Festlegung.`;
+
+  return {
+    rangfolge: Object.freeze(["gesetzlich", "tariflich", "betrieblich"]),
+    stichtag: stichtag ?? null,
+    geltung,
+    gesamt: alle.length,
+    kritisch,
+    hinweise,
+    nachVorrang,
+    konflikte: alle,
+    zusammenfassung,
+  };
 }
 
 const istGesetzOderArbzgQuelle = (q) => typeof q === "string" && (q === QUELLE_GESETZ || /\barbzg\b/i.test(q));
@@ -1767,6 +2454,7 @@ export function erzeugeBaukastenRegeln(regelwerk) {
 
   const betrRuhe = pr.betrieblicheRuhezeitStunden?.wert;
   if (typeof betrRuhe === "number" && Number.isFinite(betrRuhe) && betrRuhe > arbzgRuhe) {
+    const z = effektiverZeitraum(rw, pr.betrieblicheRuhezeitStunden);
     regeln.push({
       id: `${idPraefix}-BETRIEB-RUHEZEIT`,
       bezeichnung: "Betriebliche Mindestruhezeit nach Schichtende",
@@ -1774,8 +2462,8 @@ export function erzeugeBaukastenRegeln(regelwerk) {
       ebene: "betrieb",
       quelle: betrieblicheQuelle(pr.betrieblicheRuhezeitStunden),
       fundstelle: betrieblicheFundstelle(pr.betrieblicheRuhezeitStunden),
-      gueltigAb: null,
-      gueltigBis: null,
+      gueltigAb: z.gueltigAb,
+      gueltigBis: z.gueltigBis,
       pruefstatus: "provisional",
       hoechsteStufe: "hinweis",
       folge: "keine",
@@ -1785,6 +2473,7 @@ export function erzeugeBaukastenRegeln(regelwerk) {
 
   const betrMaxSchicht = sk.betrieblichMaxSchichtStunden?.wert;
   if (typeof betrMaxSchicht === "number" && Number.isFinite(betrMaxSchicht) && betrMaxSchicht > 0 && betrMaxSchicht < arbzgMaxSchicht) {
+    const z = effektiverZeitraum(rw, sk.betrieblichMaxSchichtStunden);
     regeln.push({
       id: `${idPraefix}-BETRIEB-SCHICHTDAUER`,
       bezeichnung: "Betriebliche Höchstarbeitszeit je Schicht",
@@ -1792,8 +2481,8 @@ export function erzeugeBaukastenRegeln(regelwerk) {
       ebene: "betrieb",
       quelle: betrieblicheQuelle(sk.betrieblichMaxSchichtStunden),
       fundstelle: betrieblicheFundstelle(sk.betrieblichMaxSchichtStunden),
-      gueltigAb: null,
-      gueltigBis: null,
+      gueltigAb: z.gueltigAb,
+      gueltigBis: z.gueltigBis,
       pruefstatus: "provisional",
       hoechsteStufe: "hinweis",
       folge: "keine",
@@ -1803,6 +2492,7 @@ export function erzeugeBaukastenRegeln(regelwerk) {
 
   const betrPause6h = pr.betrieblichePauseAb6hMinuten?.wert;
   if (typeof betrPause6h === "number" && Number.isFinite(betrPause6h) && betrPause6h > arbzgPause6h) {
+    const z = effektiverZeitraum(rw, pr.betrieblichePauseAb6hMinuten);
     regeln.push({
       id: `${idPraefix}-BETRIEB-PAUSE-6H`,
       bezeichnung: "Betriebliche Mindestpause bei mehr als 6 Stunden Arbeitszeit",
@@ -1810,8 +2500,8 @@ export function erzeugeBaukastenRegeln(regelwerk) {
       ebene: "betrieb",
       quelle: betrieblicheQuelle(pr.betrieblichePauseAb6hMinuten),
       fundstelle: betrieblicheFundstelle(pr.betrieblichePauseAb6hMinuten),
-      gueltigAb: null,
-      gueltigBis: null,
+      gueltigAb: z.gueltigAb,
+      gueltigBis: z.gueltigBis,
       pruefstatus: "provisional",
       hoechsteStufe: "hinweis",
       folge: "keine",
@@ -1821,6 +2511,7 @@ export function erzeugeBaukastenRegeln(regelwerk) {
 
   const betrPause9h = pr.betrieblichePauseAb9hMinuten?.wert;
   if (typeof betrPause9h === "number" && Number.isFinite(betrPause9h) && betrPause9h > arbzgPause9h) {
+    const z = effektiverZeitraum(rw, pr.betrieblichePauseAb9hMinuten);
     regeln.push({
       id: `${idPraefix}-BETRIEB-PAUSE-9H`,
       bezeichnung: "Betriebliche Mindestpause bei mehr als 9 Stunden Arbeitszeit",
@@ -1828,8 +2519,8 @@ export function erzeugeBaukastenRegeln(regelwerk) {
       ebene: "betrieb",
       quelle: betrieblicheQuelle(pr.betrieblichePauseAb9hMinuten),
       fundstelle: betrieblicheFundstelle(pr.betrieblichePauseAb9hMinuten),
-      gueltigAb: null,
-      gueltigBis: null,
+      gueltigAb: z.gueltigAb,
+      gueltigBis: z.gueltigBis,
       pruefstatus: "provisional",
       hoechsteStufe: "hinweis",
       folge: "keine",
@@ -1838,6 +2529,7 @@ export function erzeugeBaukastenRegeln(regelwerk) {
   }
 
   if (typeof sk.maxNachtschichtenFolge?.wert === "number" && Number.isInteger(sk.maxNachtschichtenFolge.wert) && sk.maxNachtschichtenFolge.wert >= 1) {
+    const z = effektiverZeitraum(rw, sk.maxNachtschichtenFolge);
     regeln.push({
       id: `${idPraefix}-NACHTFOLGE`,
       bezeichnung: "Höchstzahl aufeinanderfolgender Nachtschichten",
@@ -1845,8 +2537,8 @@ export function erzeugeBaukastenRegeln(regelwerk) {
       ebene: "betrieb",
       quelle: betrieblicheQuelle(sk.maxNachtschichtenFolge),
       fundstelle: betrieblicheFundstelle(sk.maxNachtschichtenFolge),
-      gueltigAb: null,
-      gueltigBis: null,
+      gueltigAb: z.gueltigAb,
+      gueltigBis: z.gueltigBis,
       pruefstatus: "provisional",
       hoechsteStufe: "hinweis",
       folge: "keine",
@@ -1855,6 +2547,7 @@ export function erzeugeBaukastenRegeln(regelwerk) {
   }
 
   if (rw.familie === "bdsw" && rw.qualifikationS34a?.pruefungAktivieren?.wert === true) {
+    const z = effektiverZeitraum(rw, rw.qualifikationS34a.pruefungAktivieren);
     regeln.push({
       id: `${idPraefix}-S34A-NACHWEIS`,
       bezeichnung: "Nachweis für bewachungspflichtige Einsätze nach § 34a GewO",
@@ -1862,8 +2555,8 @@ export function erzeugeBaukastenRegeln(regelwerk) {
       ebene: "bund",
       quelle: "GewO",
       fundstelle: "§ 34a",
-      gueltigAb: null,
-      gueltigBis: null,
+      gueltigAb: z.gueltigAb,
+      gueltigBis: z.gueltigBis,
       pruefstatus: "provisional",
       hoechsteStufe: "hinweis",
       folge: "keine",
@@ -1877,28 +2570,33 @@ export function erzeugeBaukastenRegeln(regelwerk) {
 /**
  * Bewertet die ehrliche Wirksamkeit eines Branchenregelwerks unter Berücksichtigung
  * des Regelregister-Schalters (`REGELREGISTER_WIRKSAM_STANDARD = false`),
- * des Grundgerüst-Status und offener `wert: null`-Felder.
+ * des Grundgerüst-Status, der Stichtagsgeltung und offener `wert: null`-Felder.
  * @param {any} regelwerk
- * @param {{ regelregisterWirksam?: boolean }} [opt]
+ * @param {{ regelregisterWirksam?: boolean, stichtag?: string | null, heute?: string | null }} [opt]
  */
-export function regelwerkWirkungStatus(regelwerk, { regelregisterWirksam = REGELREGISTER_WIRKSAM_STANDARD } = {}) {
+export function regelwerkWirkungStatus(regelwerk, { regelregisterWirksam = REGELREGISTER_WIRKSAM_STANDARD, stichtag = null, heute = null } = {}) {
   const wirksam = regelregisterWirksam === true;
+  const datum = typeof stichtag === "string" ? stichtag : (typeof heute === "string" ? heute : null);
+  const geltung = regelwerkGeltungAmStichtag(regelwerk, datum);
   const grundgeruest = istRegelwerkGrundgeruest(regelwerk);
   const offene = offenePflegefelderZaehlen(regelwerk).anzahl;
   const val = validiereBranchenregelwerk(regelwerk);
-  const darfProduktivAktivieren = wirksam && !grundgeruest && offene === 0 && val.ok && regelwerk?.pruefstatus === "geprueft";
+  const darfProduktivAktivieren = wirksam && geltung.gueltig && !grundgeruest && offene === 0 && val.ok && regelwerk?.pruefstatus === "geprueft";
   const tarifWirkung = darfProduktivAktivieren ? "hinweis" : "keine";
   const grund = !wirksam
     ? "Die Regelregister-Überlagerung ist derzeit nicht aktiv: Es gelten ausschließlich gesetzliche ArbZG-Unter- und Obergrenzen; alle Tarifwerte bleiben unwirksam."
-    : grundgeruest || offene > 0
-      ? `Das Regelwerk ist ein unvollständiges Grundgerüst (${offene} offene Pflegefelder) und bleibt nicht produktiv wirksam.`
-      : !val.ok
-        ? "Das Regelwerk enthält Validierungsfehler und bleibt nicht produktiv wirksam."
-        : "Das Regelwerk ist vollständig gepflegt; tarifliche Regeln wirken rein hinweisgebend.";
+    : !geltung.gueltig
+      ? geltung.grund
+      : grundgeruest || offene > 0
+        ? `Das Regelwerk ist ein unvollständiges Grundgerüst (${offene} offene Pflegefelder) und bleibt nicht produktiv wirksam.`
+        : !val.ok
+          ? "Das Regelwerk enthält Validierungsfehler und bleibt nicht produktiv wirksam."
+          : "Das Regelwerk ist vollständig gepflegt; tarifliche Regeln wirken rein hinweisgebend.";
   return {
     regelregisterWirksam: wirksam,
     grundgeruest,
     offeneFelder: offene,
+    geltungStatus: geltung.status,
     tarifWirkung,
     darfProduktivAktivieren,
     gesetzlicheWirkung: "hart_arbzg",
@@ -2022,7 +2720,18 @@ export function pruefePlanMitBranchenregelwerk(regelwerk, kontext = {}) {
   const ruhezeitStunden = leseZahl("ruhezeitStunden", k.ruhezeitStunden);
   const schichtStunden = leseZahl("schichtStunden", k.schichtStunden);
   const pausenMin = leseZahl("pausenMinuten", k.pausenMinuten);
-  const datum = typeof k.stichtag === "string" ? k.stichtag : (typeof k.heute === "string" ? k.heute : undefined);
+  const rohDatum = k.stichtag !== undefined && k.stichtag !== null ? k.stichtag : (k.heute !== undefined && k.heute !== null ? k.heute : undefined);
+  let datum;
+  if (rohDatum !== undefined) {
+    if (typeof rohDatum !== "string" || !tagGueltig(rohDatum)) {
+      eingabeFehler.push(`stichtag muss ein gültiges Datum (JJJJ-MM-TT) sein (erhalten: ${String(rohDatum)}).`);
+      datum = undefined;
+    } else {
+      datum = rohDatum;
+    }
+  }
+  const konflikteMitDatum = erkenneRegelwerkKonflikte(regelwerk, k.mandant || null, { stichtag: datum ?? null });
+  const geltungAmStichtag = regelwerkGeltungAmStichtag(regelwerk, datum ?? null);
   const minPause6h = regeln.find((r) => r.id === `${idPraefix}-ARBZG-PAUSE-6H`)?.parameter?.mindestens ?? ARBZG_HARTE_GRENZEN.pauseAb6hMinMinuten;
   const minPause9h = regeln.find((r) => r.id === `${idPraefix}-ARBZG-PAUSE-9H`)?.parameter?.mindestens ?? ARBZG_HARTE_GRENZEN.pauseAb9hMinMinuten;
   const betrPause6h = regeln.find((r) => r.id === `${idPraefix}-BETRIEB-PAUSE-6H`)?.parameter?.mindestens ?? minPause6h;
@@ -2159,9 +2868,10 @@ export function pruefePlanMitBranchenregelwerk(regelwerk, kontext = {}) {
     }
   }
 
-  const wirkung = regelwerkWirkungStatus(regelwerk, { regelregisterWirksam: k.regelregisterWirksam });
+  const wirkung = regelwerkWirkungStatus(regelwerk, { regelregisterWirksam: k.regelregisterWirksam, stichtag: datum ?? null });
   const pebemFehler = pebemPruefung !== null && !pebemPruefung.ok;
   const hatFehler = !validierung.ok || eingabeFehler.length > 0 || pebemFehler;
+  void konflikte;
 
   return {
     ok: !hatFehler && lauf.status !== "verletzt",
@@ -2174,7 +2884,9 @@ export function pruefePlanMitBranchenregelwerk(regelwerk, kontext = {}) {
     verletzte: lauf.verletzte,
     offene: lauf.offene,
     validierung,
-    konflikte,
+    konflikte: konflikteMitDatum,
+    konfliktErklaerung: erklaereRegelwerkKonflikte(regelwerk, k.mandant || null, { stichtag: datum ?? null }),
+    geltungAmStichtag,
     offenePflegefelder: validierung.offenePflegefelder,
     pebemPruefung,
     wirkung,
@@ -2297,6 +3009,9 @@ export function importiereBranchenregelwerk(eingabe, { maxBytes = MAX_IMPORT_BYT
   if (roh.schemaVersion !== BRANCHENREGELWERK_SCHEMA_VERSION) {
     return { ok: false, code: "SCHEMA_VERSION_UNGUELTIG", fehler: [`Nicht unterstützte Schema-Version (erwartet: ${BRANCHENREGELWERK_SCHEMA_VERSION}).`] };
   }
+  if (roh.exportiertAm !== null && roh.exportiertAm !== undefined && (typeof roh.exportiertAm !== "string" || roh.exportiertAm.length > 40 || !ISO_ZEIT_RE.test(roh.exportiertAm))) {
+    return { ok: false, code: "ZEITSTEMPEL_UNGUELTIG", fehler: ["exportiertAm muss ein gültiger ISO-Zeitstempel oder null sein."] };
+  }
   if (typeof roh.pruefsumme !== "string" || !HEX64_RE.test(roh.pruefsumme)) {
     return { ok: false, code: "PRUEFSUMME_UNGUELTIG", fehler: ["Prüfsumme fehlt oder hat ein ungültiges Format (64 Hex-Zeichen erwartet)."] };
   }
@@ -2332,6 +3047,30 @@ export function importiereBranchenregelwerk(eingabe, { maxBytes = MAX_IMPORT_BYT
   };
 }
 
+/**
+ * Strenge, personenfreie Positivliste eines gespeicherten Regelwerk-Eintrags
+ * für die Betriebsratsansicht (entfernt eventuelle Fremd-/Personenmetadaten).
+ * @param {any} eintrag
+ */
+export function bereinigeBranchenregelwerkFuerBetriebsrat(eintrag) {
+  if (!istObjekt(eintrag)) return null;
+  const rw = istObjekt(eintrag.regelwerk) ? eintrag.regelwerk : null;
+  if (!rw) return null;
+  return {
+    id: typeof eintrag.id === "string" ? eintrag.id : (typeof rw.id === "string" ? rw.id : null),
+    familie: typeof eintrag.familie === "string" ? eintrag.familie : (typeof rw.familie === "string" ? rw.familie : null),
+    name: typeof eintrag.name === "string" ? eintrag.name : (typeof rw.name === "string" ? rw.name : null),
+    version: typeof rw.version === "string" ? rw.version : null,
+    gueltigAb: regelwerkGueltigAb(rw),
+    gueltigBis: regelwerkGueltigBis(rw),
+    pruefstatus: "vorlaeufig",
+    pruefsumme: typeof eintrag.pruefsumme === "string" ? eintrag.pruefsumme : berechneRegelwerkPruefsumme(rw),
+    gespeichertAm: typeof eintrag.gespeichertAm === "string" ? eintrag.gespeichertAm.slice(0, 7) : null,
+    geaendertDurchRolle: typeof eintrag.geaendertDurchRolle === "string" ? eintrag.geaendertDurchRolle : null,
+    regelwerk: bereinigeBranchenregelwerkVorlaeufig(rw),
+  };
+}
+
 /** Kompakte, personenfreie Zusammenfassung eines Branchenregelwerks. */
 export function regelwerkZusammenfassung(regelwerk, opt = {}) {
   const offene = offenePflegefelderZaehlen(regelwerk);
@@ -2343,6 +3082,10 @@ export function regelwerkZusammenfassung(regelwerk, opt = {}) {
     id: regelwerk?.id || null,
     familie: regelwerk?.familie || null,
     name: regelwerk?.name || null,
+    version: typeof regelwerk?.version === "string" ? regelwerk.version : null,
+    gueltigAb: regelwerkGueltigAb(regelwerk),
+    gueltigBis: regelwerkGueltigBis(regelwerk),
+    geltungStatus: wirkung.geltungStatus,
     pruefstatus,
     grundgeruest,
     regelregisterWirksam: wirkung.regelregisterWirksam,

@@ -91,7 +91,11 @@ export function anrechnungsfaktor(da) {
   return dienstform(da.form).faktor;
 }
 /** Gewertete Stunden eines Dienstes (Rufbereitschaft nicht voll). Nicht-endliche Werte ergeben 0 (fail-closed). */
-export const gewertet = (da, std) => (typeof std === "number" && Number.isFinite(std) ? Math.round(std * anrechnungsfaktor(da) * 100) / 100 : 0);
+export const gewertet = (da, std) => {
+  if (typeof std !== "number" || !Number.isFinite(std) || std === 0) return 0;
+  const prod = std * anrechnungsfaktor(da);
+  return Number.isFinite(prod) && prod !== 0 ? Math.round(Number((prod * 100).toPrecision(15))) / 100 : 0;
+};
 
 /**
  * Erlaubte Konto-Modi des Bereitschaftsdienst-Moduls (entspricht KONTO_MODI in modul-bereitschaftsdienst.mjs).

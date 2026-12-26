@@ -867,6 +867,32 @@ const NACHTRAG_FC_P2_FB211 = [
 ];
 /* SURGE-W85 (BE-02 2026-12-24): Textaktualisierung in mandantanlegen.jsx (50/150/300/500 MA, Individual). Nur Text, 0 Farb-/Formliterale. */
 /* SURGE-W84 (Corporate 3. Inklusivpaket): dynamischer Tarifname & „3. unabhängiger Platz“ in preisgestaltung.jsx. Nur Text, 0 Farb-/Formliterale. */
+/* PROD-06 (BE-02-Alias-Schutz & Specialized-Anrechnung): Nur Logik/Text in preisgestaltung.jsx, 0 Farb-/Form-/Inline-Literale. */
+const NACHTRAG_PROD06_PREISGESTALTUNG = {
+  datei: "src/ansichten/preisgestaltung.jsx",
+  stellen: [
+    [
+      "  folgemonatsanfang,\n  kanonischesPaket,\n  paketBuchbar,",
+      "  folgemonatsanfang,\n  paketBuchbar,",
+    ],
+    [
+      "  const paketPreis = (id) => (Object.hasOwn(pv.pakete, id) ? pv.pakete[id] : pv.pakete[kanonischesPaket(id)]);\n  const gebuchtePakete = (() => {\n    const aus = [];\n    const gesehen = new Set();\n    for (const roh of (Array.isArray(m && m.pakete) ? m.pakete : [])) {\n      if (typeof roh !== \"string\" || roh === \"\" || roh === \"kern\") continue;\n      const kId = kanonischesPaket(roh);\n      const zielId = Object.hasOwn(pv.pakete, kId) ? kId : (Object.hasOwn(pv.pakete, roh) ? roh : \"\");\n      if (!zielId || gesehen.has(kId) || paketGekuendigtZum(m, roh, wirksamAb)) continue;\n      gesehen.add(kId);\n      aus.push(zielId);\n    }\n    return aus;\n  })();",
+      "  const gebuchtePakete = Array.isArray(m && m.pakete)\n    ? [...new Set(m.pakete.filter((id) => typeof id === \"string\" && id !== \"\" && id !== \"kern\" && Object.hasOwn(pv.pakete, id) && !paketGekuendigtZum(m, id, wirksamAb)))]\n    : [];",
+    ],
+    [
+      "    return abrechnungsGrund(m, id, wirksamAb, paketPreis(id)) !== null;\n  };\n  const gespeicherteAuswahl = inklusivPaketeVon(m);\n  const wahlAktiv = Array.isArray(gespeicherteAuswahl)\n    ? [...new Set(gespeicherteAuswahl.map((id) => kanonischesPaket(id)))].slice(0, maxInkl)\n    : [];",
+      "    return abrechnungsGrund(m, id, wirksamAb, pv.pakete[id]) !== null;\n  };\n  const gespeicherteAuswahl = inklusivPaketeVon(m);\n  const wahlAktiv = Array.isArray(gespeicherteAuswahl) ? gespeicherteAuswahl.slice(0, maxInkl) : [];",
+    ],
+    [
+      "                              : ` (${eur(paketPreis(id))})`;",
+      "                              : ` (${eur(pv.pakete[id])})`;",
+    ],
+    [
+      "                    <span style={{ color: C.dimmer }}>\n                      {auswahlIst.posten.some((x) => x.status === \"angerechnet\") ? \"Inklusive / Anrechnung\" : \"Inklusive (0,00 €)\"}\n                    </span>\n                    <span style={{ color: C.ok, fontWeight: 550 }}>\n                      {auswahlIst.inklusive.length > 0\n                        ? auswahlIst.inklusive.map((id) => {\n                            const posten = auswahlIst.posten.find((x) => x.id === id);\n                            const art = auswahlIst.gewuenscht.includes(id) ? \"manuell\" : \"automatisch\";\n                            return posten && posten.status === \"angerechnet\" && typeof posten.anrechnung === \"number\"\n                              ? `${paketName(id)} (${eur(posten.anrechnung)} angerechnet, ${art})`\n                              : `${paketName(id)} (${art})`;\n                          }).join(\", \")\n                        : \"—\"}\n                    </span>\n                  </div>\n                  <div style={{ display: \"flex\", justifyContent: \"space-between\", gap: 10, flexWrap: \"wrap\" }}>\n                    <span style={{ color: C.dimmer }}>Berechnet</span>\n                    <span style={{ color: C.dim, ...NUM }}>\n                      {(() => {\n                        const angerechnete = auswahlIst.posten\n                          .filter((x) => x.status === \"angerechnet\" && x.betrag > 0)\n                          .map((x) => `${paketName(x.id)} (${eur(x.betrag)} Restbetrag)`);\n                        const vollBerechnet = auswahlIst.berechnet.map((id) => `${paketName(id)} (${eur(paketPreis(id))})`);\n                        const teile = [...angerechnete, ...vollBerechnet];\n                        return teile.length > 0 ? teile.join(\", \") : \"0,00 € (keine weiteren Pakete)\";\n                      })()}\n                    </span>",
+      "                    <span style={{ color: C.dimmer }}>Inklusive (0,00 €)</span>\n                    <span style={{ color: C.ok, fontWeight: 550 }}>\n                      {auswahlIst.inklusive.length > 0\n                        ? auswahlIst.inklusive.map((id) => `${paketName(id)} (${auswahlIst.gewuenscht.includes(id) ? \"manuell\" : \"automatisch\"})`).join(\", \")\n                        : \"—\"}\n                    </span>\n                  </div>\n                  <div style={{ display: \"flex\", justifyContent: \"space-between\", gap: 10, flexWrap: \"wrap\" }}>\n                    <span style={{ color: C.dimmer }}>Berechnet</span>\n                    <span style={{ color: C.dim, ...NUM }}>\n                      {auswahlIst.berechnet.length > 0\n                        ? auswahlIst.berechnet.map((id) => `${paketName(id)} (${eur(pv.pakete[id])})`).join(\", \")\n                        : \"0,00 € (keine weiteren Pakete)\"}\n                    </span>",
+    ],
+  ],
+};
 const NACHTRAG_SURGE_W84_PREISGESTALTUNG = {
   datei: "src/ansichten/preisgestaltung.jsx",
   stellen: [
@@ -1489,7 +1515,7 @@ function rueckgerechnet(datei) {
     for (const [neu, alt] of NACHTRAG_W33_PAKETE.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [NACHTRAG_SURGE_W84_PREISGESTALTUNG, NACHTRAG_SURGE_W85_ANLEGEN, NACHTRAG_S24_28_ANLEGEN, ...NACHTRAG_P0_ABRECHNUNG, ...NACHTRAG_W69_AUDIT, ...NACHTRAG_W40_WCAG, NACHTRAG_W36_ANLEGEN, NACHTRAG_W66_MANDANTENRECHNER, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_FB615_RECHNUNGEN, NACHTRAG_W65_RECHNUNGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_W44_PERSONEN, NACHTRAG_W45_DETAIL_PERSONEN, NACHTRAG_BE12_PAKETE, NACHTRAG_RETTUNG]) if (datei === n.datei)
+  for (const n of [NACHTRAG_PROD06_PREISGESTALTUNG, NACHTRAG_SURGE_W84_PREISGESTALTUNG, NACHTRAG_SURGE_W85_ANLEGEN, NACHTRAG_S24_28_ANLEGEN, ...NACHTRAG_P0_ABRECHNUNG, ...NACHTRAG_W69_AUDIT, ...NACHTRAG_W40_WCAG, NACHTRAG_W36_ANLEGEN, NACHTRAG_W66_MANDANTENRECHNER, NACHTRAG_W36_RECHNER, NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W38_INKLUSIV, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_FB615_RECHNUNGEN, NACHTRAG_W65_RECHNUNGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_W44_PERSONEN, NACHTRAG_W45_DETAIL_PERSONEN, NACHTRAG_BE12_PAKETE, NACHTRAG_RETTUNG]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };

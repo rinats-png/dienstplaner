@@ -206,7 +206,7 @@ const IBAN_FALSCHTREFFER_MUSTER = /[A-Z]{2}\d{2}[A-Z0-9]{11,30}/;
 const AUSLASSUNG_MUSTER = /\.\.\.|…/;
 const platzhalterSortiert = (text) => [...String(text).matchAll(PLATZHALTER_MUSTER)].map((m) => m[1]).sort();
 const istNichtLeererText = (w) => typeof w === "string" && w.trim().length > 0;
-const istSaubererEintrag = (w) => istNichtLeererText(w) && w.trim() === w && !/ {2,}/.test(w) && !enthaeltSteuerOderHtml(w);
+const istSaubererEintrag = (w) => istNichtLeererText(w) && w.trim() === w && w.normalize("NFC") === w && !/ {2,}/.test(w) && !enthaeltSteuerOderHtml(w);
 const hatOffeneKlammer = (text) => {
   const rest = String(text).replace(PLATZHALTER_MUSTER, "");
   return rest.includes("{") || rest.includes("}");
@@ -218,6 +218,7 @@ function textRohPruefen(fehler, praefix, feld, wert, erlaubt) {
     fehler.push(`${praefix}:${feld}:LEERER_TEXT`);
     return;
   }
+  if (wert.normalize("NFC") !== wert) fehler.push(`${praefix}:${feld}:NICHT_NFC`);
   if (STEUER_TEST.test(wert)) fehler.push(`${praefix}:${feld}:STEUER_ZEICHEN`);
   if (HTML_MUSTER.test(wert)) fehler.push(`${praefix}:${feld}:HTML_INHALT`);
   if (AUSLASSUNG_MUSTER.test(wert) || (feld === "text" && !/[.!?]$/.test(wert.trim()))) {

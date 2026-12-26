@@ -83,7 +83,7 @@ export function meldungPruefen(r) {
 export async function rueckmeldungenLesen(store, raum, mandantId) {
   const o = await store.get(rueckmeldungSchluessel(raum, mandantId), { type: "json" });
   if (o === null || o === undefined) return [];
-  if (!Array.isArray(o.eintraege)) throw new Error("Rückmeldungen: Ablage unlesbar");
+  if (!Array.isArray(o.eintraege)) throw Object.assign(new Error("Rückmeldungen: Ablage unlesbar"), { code: "BESTAND_UNLESBAR" });
   return o.eintraege;
 }
 

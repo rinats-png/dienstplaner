@@ -113,7 +113,7 @@ const zusammengezogen = (n) => n.split(" ").reduce((a, w) => { if (w.length === 
 const MUSTER_ARZT = /(^| )(arzt|aerzt)/;
 /* Eingabewarnung in weiteren Sprachen (C-1): englische, polnische und türkische Gesundheits- und Abwesenheitswörter am Wortanfang (nach
    Normalisierung). Gilt nur für Stichworte und Modelltext, nie für die festen Vorlagen (ein Bereich darf „Hospital …“ heißen). */
-const MUSTER_GESUNDHEIT_FREMD = /(^| )((ill|flu|absent|on leave)( |$)|sick|illness|disease|injur|hospital|pregnan|maternity|medical|therap|disabilit|fever|vacation|absence|doctor|chor(y|a|e|uje|ob)|zwolnien|ciaz|szpital|lekarz|urlop|gryp|goraczk|hasta|hamile|gebelik|rapor|izin|doktor)/;
+const MUSTER_GESUNDHEIT_FREMD = /(^| )((ill|flu|absent|on leave|l4)( |$)|sick|illness|disease|injur|hospital|pregnan|maternity|medical|therap|disabilit|fever|vacation|absence|doctor|chor(y|a|e|uje|ob)|zwolnien|ciaz|szpital|lekarz|urlop|gryp|goraczk|nieobecn|hasta|hamile|gebelik|rapor|izin|doktor|saglik|ameliyat|engelli|dogum)/;
 const fremdGesundheit = (t) => { const n = normalisieren(t); return MUSTER_GESUNDHEIT_FREMD.test(n) || MUSTER_GESUNDHEIT_FREMD.test(zusammengezogen(n)); };
 
 function anfrageLesen(anfrage) {
@@ -187,6 +187,7 @@ function modellAusfuehrer(o) {
  *   ladeBestand: (raum: string) => any|Promise<any>,
  *   schalter?: { prozess: () => unknown, laufzeit: () => unknown },
  *   funktionenFreigegeben?: Iterable<string>,
+ *   rohMandant?: any,
  *   gateway?: { ausfuehren: (sitzung: any, anfrage: any) => Promise<any> } | null,
  *   dispatcher?: { status: () => { bereit: boolean }, ausfuehren: (e: any) => Promise<any> } | null,
  * }} o
@@ -207,6 +208,7 @@ export async function nachrichtenEntwurf(o) {
   const bestand = await o.ladeBestand(sitzung.bestand);
   const idx = betriebIndexAusSitzung(sitzung, bestand);
   if (idx === null) throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
+  const rohTenant = bestand && Array.isArray(bestand.mandanten) && istObj(bestand.mandanten[idx]) ? bestand.mandanten[idx] : null;
   const sb = bestandFuerRolle(bestand, { ...sitzung, betrieb: idx });
   const m = sb && Array.isArray(sb.mandanten) ? sb.mandanten[0] : null;
   if (!istObj(m)) throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
@@ -243,11 +245,15 @@ export async function nachrichtenEntwurf(o) {
   if (v.parameter.includes("datum") && p.datum < heute) return abgelehnt("vergangen");
   if (istEntwurfstag(m, bezug, heute) && !frei) return abgelehnt("entwurf");
 
-  const sperrliste = sperrlisteBilden({ personen }, { raum: "" });
+  const rohMandant = istObj(o.rohMandant) && ((o.rohMandant.id === undefined && m.id === undefined) || String(o.rohMandant.id) === String(m.id))
+    ? o.rohMandant
+    : (istObj(rohTenant) ? rohTenant : m);
+  const sperrliste = sperrlisteBilden({ personen: liste(rohMandant.personen) }, { raum: sitzung.bestand });
+  const sperrlisteVoll = sperrlisteBilden(rohMandant, { raum: sitzung.bestand });
 
   /* Eingabewarnung: Stichworte mit Gesundheits-, Kontakt- oder Namensangaben werden nicht verarbeitet (und nie wiederholt). */
   if (frei) {
-    if (verboten([stichworte], sperrliste) || fremdGesundheit(stichworte)) return abgelehnt("eingabe_gesperrt");
+    if (verboten([stichworte], sperrlisteVoll) || fremdGesundheit(stichworte)) return abgelehnt("eingabe_gesperrt");
     werte.Hinweis = satzEnde(erstGross(stichworte));
   } else {
     /* Geschlossene Katalogvorlagen: dynamische Betriebsbezeichnungen ({Dienstart}, {Einheit}) immer gegen die volle Sperrliste
@@ -271,16 +277,16 @@ export async function nachrichtenEntwurf(o) {
         const g = await ausfuehrer.ausfuehren(sitzung, { funktion: "F5", eingabe: { fremdtext: [frei ? `Stichworte: ${stichworte}` : v.text] } });
         const t = g && g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
         const k = g && g.kennzeichnung;
-        if (t && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht !== true) {
+        if (t && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false) {
           if (frei) {
             const erlaubteZahlen = ziffernFolgen(stichworte);
-            if ([...t].length <= F5_GRENZEN.text && [...ziffernFolgen(t)].every((z) => erlaubteZahlen.has(z)) && !verboten([t], sperrliste) && !fremdGesundheit(t)) {
+            if ([...t].length <= F5_GRENZEN.text && [...ziffernFolgen(t)].every((z) => erlaubteZahlen.has(z)) && !verboten([t], sperrlisteVoll) && !fremdGesundheit(t)) {
               text = t;
               modell = { status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
             }
           } else if (platzhalterIn(t).sort().join("|") === platzhalterIn(v.text).sort().join("|")) {
             const gefuellt = fuellen(t, werte);
-            if ([...gefuellt].length <= F5_GRENZEN.text && !verboten([t.replace(PLATZHALTER, " ")], sperrliste)
+            if ([...gefuellt].length <= F5_GRENZEN.text && !verboten([t.replace(PLATZHALTER, " ")], sperrlisteVoll)
               && !verboten([gefuellt], sperrliste, { ohneKlarname: true })) {
               text = gefuellt;
               modell = { status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
@@ -310,8 +316,8 @@ export async function nachrichtenEntwurf(o) {
           const t = g && g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
           const k = g && g.kennzeichnung;
           const erlaubteZahlen = ziffernFolgen(stichworte);
-          if (t && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht !== true && [...t].length <= F5_GRENZEN.text
-            && [...ziffernFolgen(t)].every((z) => erlaubteZahlen.has(z)) && !verboten([t], sperrliste, { fremdsprache: true }) && !fremdGesundheit(t)) {
+          if (t && k && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false && [...t].length <= F5_GRENZEN.text
+            && [...ziffernFolgen(t)].every((z) => erlaubteZahlen.has(z)) && !verboten([t], sperrlisteVoll, { fremdsprache: true }) && !fremdGesundheit(t)) {
             text = t; betreff = freitextBetreffInSprache(sprache);
             modell = { status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
             extras = { sprache, uebersetzung: { status: "modell", geprueft: false, hinweis: UEBERSETZUNG_MODELL_HINWEIS }, original };
@@ -320,12 +326,12 @@ export async function nachrichtenEntwurf(o) {
       }
     }
     /* Die deutsche Fassung zu denselben Werten besteht die Verbotsprüfung immer ebenso. */
-    if (verboten([betreff0, text0], sperrliste, { ohneKlarname: !frei })) return abgelehnt("verbotener_inhalt");
+    if (verboten([betreff0, text0], frei ? sperrlisteVoll : sperrliste, { ohneKlarname: !frei })) return abgelehnt("verbotener_inhalt");
   }
 
   const fremd = sprache !== "de" && extras.uebersetzung && extras.uebersetzung.status !== "nicht_verfuegbar";
   if ([...text].length > F5_GRENZEN.text || [...betreff].length > F5_GRENZEN.betreff
-    || verboten([betreff, text], sperrliste, { fremdsprache: fremd, ohneKlarname: !frei })) return abgelehnt("verbotener_inhalt");
+    || verboten([betreff, text], frei ? sperrlisteVoll : sperrliste, { fremdsprache: fremd, ohneKlarname: !frei })) return abgelehnt("verbotener_inhalt");
 
   /* Empfänger: nur Beschäftigte der Sicht, am Bezugstag im Dienstverhältnis; Abwesenheiten bleiben unberücksichtigt. */
   const alle = personen.filter((x) => F5_EMPFAENGER_ROLLEN.includes(x.rolle) && String(x.id) !== String(sitzung.person)

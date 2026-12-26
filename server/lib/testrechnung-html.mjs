@@ -9,6 +9,7 @@
    ========================================================================== */
 
 import { CRYSTAL_DRUCK_CSP_STRENG, CRYSTAL_DRUCK_FONT, crystalLogoImg } from "./crystal-druckmarke.mjs";
+import { kanonischesPaket } from "./paketstand.mjs";
 
 const EURO_DE = new Intl.NumberFormat("de-DE", {
   style: "currency",
@@ -69,13 +70,30 @@ export function euroFormat(euro) {
   return EURO_DE.format(wert);
 }
 
+const DOPPEL_HINWEIS = "Doppelte Paketposition — 0,00 € (keine Doppelberechnung)";
+const istDoppelHinweis = (p) => Array.isArray(p.hinweise) && p.hinweise.includes(DOPPEL_HINWEIS);
+
 /**
  * Normalisiert Rechnungspositionen inkl. Regel „Klinik enthält Pflege — 0,00 €“
- * (verhindert Doppelberechnung). Verändert Eingaben niemals.
+ * und Alias-Deduplizierung (verhindert Doppelberechnung). Verändert Eingaben niemals.
  */
 export function testrechnungPositionenNormalisieren(positionen) {
   const liste = Array.isArray(positionen) ? positionen : [];
-  const hatKlinik = liste.some((p) => p && p.paketId === "klinik");
+  const kanonVon = (id) => (typeof id === "string" && id.trim() !== "" ? kanonischesPaket(id) : null);
+  const istKlinik = (id) => kanonVon(id) === "klinik";
+  const istPflege = (id) => kanonVon(id) === "pflege";
+  const hatKlinik = liste.some((p) => p && istKlinik(p.paketId));
+  /** @type {Set<string>} */
+  const hatInklusiv = new Set();
+  for (const p of liste) {
+    // Bereits von dieser Funktion genullte Dubletten (DOPPEL_HINWEIS) dürfen
+    // die erste regulär berechnete Position bei erneuter Normalisierung nicht nullen (Idempotenz).
+    if (!p || p.inklusiv !== true || istDoppelHinweis(p)) continue;
+    const k = kanonVon(p.paketId);
+    if (k) hatInklusiv.add(k);
+  }
+  /** @type {Set<string>} */
+  const gesehenePakete = new Set();
   let hatPflege = false;
 
   const aus = liste.map((p) => {
@@ -88,7 +106,7 @@ export function testrechnungPositionenNormalisieren(positionen) {
       betragEuro: centZuEuro(euroZuCent(Number(p && (p.endbetragEuro ?? p.betragEuro)))),
       ...(p && Array.isArray(p.hinweise) && p.hinweise.length ? { hinweise: [...p.hinweise] } : {}),
     };
-    if (zeile.paketId === "pflege") {
+    if (istPflege(zeile.paketId)) {
       hatPflege = true;
       if (hatKlinik && zeile.betragEuro > 0) {
         zeile.betragEuro = 0;
@@ -101,6 +119,15 @@ export function testrechnungPositionenNormalisieren(positionen) {
           zeile.hinweise = [...(zeile.hinweise || []), "Klinik enthält Pflege — 0,00 €"];
         }
       }
+    }
+    const kanon = kanonVon(zeile.paketId);
+    if (kanon) {
+      if (zeile.betragEuro > 0 && (hatInklusiv.has(kanon) || gesehenePakete.has(kanon))) {
+        zeile.betragEuro = 0;
+        zeile.inklusiv = true;
+        zeile.hinweise = [...(zeile.hinweise || []), DOPPEL_HINWEIS];
+      }
+      gesehenePakete.add(kanon);
     }
     return zeile;
   });

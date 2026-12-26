@@ -27,7 +27,7 @@ export const GEZAEHLT = Object.freeze({
   rueckmeldungen: ["rueckmeldung"],
   weitere: ["stand", "journal-beiseite", "beiseite", "push", "zustellung", "unzustellbar", "mailbest", "importerledigt",
     "feedperson", "erstleitung-marke", "erstleitung-regime",
-    "fruehere-kennungen", "einladungsstapel", "ausfallkette", "mitbestimmung"],
+    "fruehere-kennungen", "einladungsstapel", "ausfallkette", "mitbestimmung", "branchenregelwerke"],
 });
 export const FLUECHTIG = Object.freeze(["zustellclaim", "zustellwarte", "zustellquote", "mailbestcode", "teilanfrage", "brist", "bragg", "aenderungsstand", "datenrettung",
   "ausfallwarte", "ausfallclaim", "ausfallmeta"]);

@@ -251,7 +251,8 @@ self.addEventListener("fetch", (e) => {
       const c = await caches.open(SCHALE);
       try {
         const netz = await fetch(req);
-        if (netz.ok && !netz.redirected) c.put(url.pathname, netz.clone()).catch(() => {});
+        const typ = netz.headers ? (netz.headers.get("content-type") || "") : "";
+        if (netz.ok && !netz.redirected && !/text\/html/i.test(typ)) c.put(url.pathname, netz.clone()).catch(() => {});
         return netz;
       } catch (fehler) {
         const da = await c.match(url.pathname);
@@ -269,7 +270,8 @@ self.addEventListener("fetch", (e) => {
       const da = await c.match(url.pathname);
       if (da) return da;
       const netz = await fetch(req);
-      if (netz.ok && !netz.redirected) c.put(url.pathname, netz.clone()).catch(() => {});
+      const typ = netz.headers ? (netz.headers.get("content-type") || "") : "";
+      if (netz.ok && !netz.redirected && !/text\/html/i.test(typ)) c.put(url.pathname, netz.clone()).catch(() => {});
       return netz;
     })());
     return;
@@ -278,14 +280,16 @@ self.addEventListener("fetch", (e) => {
   /* --- Bauteile: Speicher zuerst --------------------------------------
      Der Dateiname trägt einen Hashwert des Inhalts. Ändert sich der
      Inhalt, ändert sich der Name — eine gespeicherte Datei kann deshalb
-     nie veraltet sein. */
+     nie veraltet sein. HTML-Fehler-/Fallbackseiten werden nie als Bauteil
+     abgelegt (PROD-20). */
   if (istBauteil(url)) {
     e.respondWith((async () => {
       const c = await caches.open(SCHALE);
       const da = await c.match(req);
       if (da) return da;
       const netz = await fetch(req);
-      if (netz.ok && !netz.redirected) c.put(req, netz.clone()).catch(() => {});
+      const typ = netz.headers ? (netz.headers.get("content-type") || "") : "";
+      if (netz.ok && !netz.redirected && !/text\/html/i.test(typ)) c.put(req, netz.clone()).catch(() => {});
       return netz;
     })());
     return;

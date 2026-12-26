@@ -460,7 +460,11 @@ export function sepaMandatValidieren(eingabe, optionen = {}) {
     return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, `Ungültiges SEPA-Schema. Erlaubt: ${SEPA_SCHEMAS.join(", ")}.`);
   }
 
-  const sequenzTyp = eingabe.sequenzTyp === undefined ? "FRST" : eingabe.sequenzTyp;
+  if (eingabe.sequenzTyp !== undefined && eingabe.sequenztyp !== undefined && eingabe.sequenzTyp !== eingabe.sequenztyp) {
+    return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "sequenzTyp und sequenztyp widersprechen sich.");
+  }
+  const sequenzRoh = eingabe.sequenzTyp !== undefined ? eingabe.sequenzTyp : eingabe.sequenztyp;
+  const sequenzTyp = sequenzRoh === undefined ? "FRST" : sequenzRoh;
   if (!SEPA_SEQUENZTYPEN.includes(sequenzTyp)) {
     return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, `Ungültiger sequenzTyp. Erlaubt: ${SEPA_SEQUENZTYPEN.join(", ")}.`);
   }
@@ -525,10 +529,11 @@ export function sepaMandatValidieren(eingabe, optionen = {}) {
   }
   const gRoh = gNeu ?? gAlt;
   if (gRoh !== null) {
-    if (!glaeubigerIdGueltig(gRoh) || !glaeubigerIdNormalisieren(gRoh)) {
+    const gNorm = glaeubigerIdNormalisieren(gRoh);
+    if (!gNorm || !glaeubigerIdGueltig(gNorm)) {
       return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "Gläubiger-ID entspricht nicht dem SEPA-Format.");
     }
-    glaeubigerId = gRoh;
+    glaeubigerId = gNorm;
   }
 
   let kontoreferenz = null;
@@ -1284,7 +1289,11 @@ export function sepaPain008VorschauXml(eingabe) {
   if (!SEPA_SCHEMAS.includes(schema)) {
     return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "Ungültiges SEPA-Schema.");
   }
-  const sequenzTyp = eingabe.sequenzTyp === undefined ? "RCUR" : eingabe.sequenzTyp;
+  if (eingabe.sequenzTyp !== undefined && eingabe.sequenztyp !== undefined && eingabe.sequenzTyp !== eingabe.sequenztyp) {
+    return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "sequenzTyp und sequenztyp widersprechen sich.");
+  }
+  const sequenzRohXml = eingabe.sequenzTyp !== undefined ? eingabe.sequenzTyp : eingabe.sequenztyp;
+  const sequenzTyp = sequenzRohXml === undefined ? "RCUR" : sequenzRohXml;
   if (!SEPA_SEQUENZTYPEN.includes(sequenzTyp)) {
     return fehler(SEPA_FEHLERCODES.EINGABE_UNGUELTIG, "Ungültiger SEPA-Sequenztyp.");
   }

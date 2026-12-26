@@ -86,10 +86,68 @@ export const NACHTRAG_SURGE_W46_APP = Object.freeze([
   ]
 ]);
 
+/* Bewusste Abweichung (PROD-20, 26.12.2026): Chunk-Erholung in lazyBenannt und
+   AnsichtFehlerSchutz-ErrorBoundary um alle nachgeladenen Ansichten/Dialoge in src/App.jsx
+   (0 neue Farb-/Form-/Inline-Literale). */
+export const NACHTRAG_PROD20_APP = Object.freeze([
+  [
+    "import { AnsichtFehlerSchutz } from \"./komponenten/sw-update-banner.jsx\";\nimport { mitChunkErholung } from \"./lib/chunk-erholung.js\";\n\n",
+    "",
+  ],
+  [
+    "const lazyBenannt = (laden, name) => lazy(() => mitChunkErholung(laden, {\n  hatAusstehend: () => !!SP.ausstehend(),\n  swWartend: () => SP.swUpdateWartend(),\n}).then((m) => ({ default: m[name] })));",
+    "const lazyBenannt = (laden, name) => lazy(() => laden().then((m) => ({ default: m[name] })));",
+  ],
+  [
+    "          <AnsichtFehlerSchutz kompakt>\n          <Suspense fallback={<AnsichtLadehinweis />}>\n            <BranchenregelwerkeEditor sitz={sitz} eingebettet />\n          </Suspense>\n          </AnsichtFehlerSchutz>",
+    "          <Suspense fallback={<AnsichtLadehinweis />}>\n            <BranchenregelwerkeEditor sitz={sitz} eingebettet />\n          </Suspense>",
+  ],
+  [
+    "      <AnsichtFehlerSchutz kompakt>\n      <Suspense fallback={<AnsichtLadehinweis />}>\n        <BetriebUeberblick m={m} tarifwerk={<Tarifwerk sitz={sitz} akt={akt} />} />\n      </Suspense>\n      </AnsichtFehlerSchutz>",
+    "      <Suspense fallback={<AnsichtLadehinweis />}>\n        <BetriebUeberblick m={m} tarifwerk={<Tarifwerk sitz={sitz} akt={akt} />} />\n      </Suspense>",
+  ],
+  [
+    "        <AnsichtFehlerSchutz kompakt>\n        <Suspense fallback={<AnsichtLadehinweis />}>\n          <BranchenregelwerkeEditor sitz={sitz} eingebettet />\n        </Suspense>\n        </AnsichtFehlerSchutz>",
+    "        <Suspense fallback={<AnsichtLadehinweis />}>\n          <BranchenregelwerkeEditor sitz={sitz} eingebettet />\n        </Suspense>",
+  ],
+  [
+    "    <AnsichtFehlerSchutz kompakt resetKey={krank ? krank.pid : \"\"}>\n    <Suspense fallback={<AnsichtLadehinweis kompakt />}>\n      {krank && <Krankmeldung sitz={sitz} akt={akt} vorauswahl={krank.pid} onClose={() => setKrank(null)} />}\n    </Suspense>\n    </AnsichtFehlerSchutz>",
+    "    <Suspense fallback={<AnsichtLadehinweis kompakt />}>\n      {krank && <Krankmeldung sitz={sitz} akt={akt} vorauswahl={krank.pid} onClose={() => setKrank(null)} />}\n    </Suspense>",
+  ],
+  [
+    "{konfliktBlock}<AnsichtFehlerSchutz kompakt resetKey={einf ? \"einf\" : \"\"}><Suspense fallback={<AnsichtLadehinweis kompakt />}>{einf && !istBetreiber && <Einfuehrung sitz={sitz} akt={akt} gehZu={(v) => { setRechnerAnsicht(true); setView(v); }} onClose={() => setEinf(false)} />}</Suspense></AnsichtFehlerSchutz>",
+    "{konfliktBlock}<Suspense fallback={<AnsichtLadehinweis kompakt />}>{einf && !istBetreiber && <Einfuehrung sitz={sitz} akt={akt} gehZu={(v) => { setRechnerAnsicht(true); setView(v); }} onClose={() => setEinf(false)} />}</Suspense>",
+  ],
+  [
+    "          <AnsichtFehlerSchutz resetKey={`${aktiveView}:${detail || \"\"}`}>\n          <Suspense fallback={<AnsichtLadehinweis />}>\n          {istBetreiber ? (",
+    "          <Suspense fallback={<AnsichtLadehinweis />}>\n          {istBetreiber ? (",
+  ],
+  [
+    "            {aktiveView === \"modulplan\" && <ModulPlanung sitz={sitz} akt={akt} />}\n          </>)}\n          </Suspense>\n          </AnsichtFehlerSchutz>\n  </>);",
+    "            {aktiveView === \"modulplan\" && <ModulPlanung sitz={sitz} akt={akt} />}\n          </>)}\n          </Suspense>\n  </>);",
+  ],
+  [
+    "      <AnsichtFehlerSchutz kompakt resetKey={`${tag || \"\"}:${imp ? 1 : 0}:${assist ? 1 : 0}`}>\n      <Suspense fallback={<AnsichtLadehinweis kompakt />}>\n        {tag && !istBetreiber && <Tagesdetail sitz={sitz} datum={tag} onClose={() => setTag(null)} akt={akt} />}\n        {imp && !istBetreiber && <Import sitz={sitz} akt={akt} onClose={() => setImp(false)} />}\n        {assist && !istBetreiber && <Assistent sitz={sitz} ym={ym} akt={akt} gehZu={setView} onClose={() => setAssist(false)} />}\n      </Suspense>\n      </AnsichtFehlerSchutz>",
+    "      <Suspense fallback={<AnsichtLadehinweis kompakt />}>\n        {tag && !istBetreiber && <Tagesdetail sitz={sitz} datum={tag} onClose={() => setTag(null)} akt={akt} />}\n        {imp && !istBetreiber && <Import sitz={sitz} akt={akt} onClose={() => setImp(false)} />}\n        {assist && !istBetreiber && <Assistent sitz={sitz} ym={ym} akt={akt} gehZu={setView} onClose={() => setAssist(false)} />}\n      </Suspense>",
+  ],
+  [
+    "      <AnsichtFehlerSchutz kompakt resetKey={`${wunschDlg || \"\"}:${notizDlg ? notizDlg.k : \"\"}:${mehrfach ? 1 : 0}:${einf ? 1 : 0}`}>\n      <Suspense fallback={<AnsichtLadehinweis kompakt />}>\n        {wunschDlg && !istBetreiber && <Wunschdienste sitz={sitz} akt={akt} personId={wunschDlg}\n          onClose={() => setWunschDlg(null)} />}\n        {notizDlg && !istBetreiber && <Notizen sitz={sitz} akt={akt} schluessel={notizDlg.k}\n          titel={notizDlg.t} onClose={() => setNotizDlg(null)} />}\n        {mehrfach && !istBetreiber && <Mehrfach sitz={sitz} akt={akt} onClose={() => setMehrfach(false)} />}\n        {(einf || (!istBetreiber && sitz.person.einfuehrung && !sitz.person.einfuehrung.erledigt)) && !istBetreiber && (\n          <Einfuehrung sitz={sitz} akt={akt} gehZu={setView} onClose={() => setEinf(false)} />)}\n      </Suspense>\n      </AnsichtFehlerSchutz>",
+    "      <Suspense fallback={<AnsichtLadehinweis kompakt />}>\n        {wunschDlg && !istBetreiber && <Wunschdienste sitz={sitz} akt={akt} personId={wunschDlg}\n          onClose={() => setWunschDlg(null)} />}\n        {notizDlg && !istBetreiber && <Notizen sitz={sitz} akt={akt} schluessel={notizDlg.k}\n          titel={notizDlg.t} onClose={() => setNotizDlg(null)} />}\n        {mehrfach && !istBetreiber && <Mehrfach sitz={sitz} akt={akt} onClose={() => setMehrfach(false)} />}\n        {(einf || (!istBetreiber && sitz.person.einfuehrung && !sitz.person.einfuehrung.erledigt)) && !istBetreiber && (\n          <Einfuehrung sitz={sitz} akt={akt} gehZu={setView} onClose={() => setEinf(false)} />)}\n      </Suspense>",
+  ],
+  [
+    "      <AnsichtFehlerSchutz kompakt resetKey={`${nwDlg ? nwDlg.pid : \"\"}:${wizard ? 1 : 0}:${schnell ? 1 : 0}:${eskal ? 1 : 0}:${ausgl || \"\"}:${krank ? krank.pid : \"\"}:${postfach ? 1 : 0}`}>\n      <Suspense fallback={<AnsichtLadehinweis kompakt />}>\n        {nwDlg && !istBetreiber && <NachweisPflege sitz={sitz} akt={akt} personId={nwDlg.pid} qualId={nwDlg.qid}\n          onClose={() => setNwDlg(null)} />}\n        {wizard && !istBetreiber && <Assistent2 sitz={sitz} akt={akt} onClose={() => setWizard(false)} />}\n        {schnell && !istBetreiber && <Schnellbesetzung sitz={sitz} datum={schnell.datum} dienstId={schnell.dienstId}\n          akt={akt} onClose={() => setSchnell(null)} />}\n        {eskal && !istBetreiber && <Eskalation sitz={sitz} datum={eskal.datum} dienstId={eskal.dienstId} akt={akt} onClose={() => setEskal(null)} />}\n        {ausgl && !istBetreiber && <AusgleichPlanen sitz={sitz} personId={ausgl} akt={akt} onClose={() => setAusgl(null)} />}\n        {krank && !istBetreiber && <Krankmeldung sitz={sitz} akt={akt} vorauswahl={krank.pid} onClose={() => setKrank(null)} />}\n        {postfach && !istBetreiber && <Nachrichten sitz={sitz} akt={akt} onClose={() => { akt.alleGelesen(); setPostfach(false); }} />}\n      </Suspense>\n      </AnsichtFehlerSchutz>",
+    "      <Suspense fallback={<AnsichtLadehinweis kompakt />}>\n        {nwDlg && !istBetreiber && <NachweisPflege sitz={sitz} akt={akt} personId={nwDlg.pid} qualId={nwDlg.qid}\n          onClose={() => setNwDlg(null)} />}\n        {wizard && !istBetreiber && <Assistent2 sitz={sitz} akt={akt} onClose={() => setWizard(false)} />}\n        {schnell && !istBetreiber && <Schnellbesetzung sitz={sitz} datum={schnell.datum} dienstId={schnell.dienstId}\n          akt={akt} onClose={() => setSchnell(null)} />}\n        {eskal && !istBetreiber && <Eskalation sitz={sitz} datum={eskal.datum} dienstId={eskal.dienstId} akt={akt} onClose={() => setEskal(null)} />}\n        {ausgl && !istBetreiber && <AusgleichPlanen sitz={sitz} personId={ausgl} akt={akt} onClose={() => setAusgl(null)} />}\n        {krank && !istBetreiber && <Krankmeldung sitz={sitz} akt={akt} vorauswahl={krank.pid} onClose={() => setKrank(null)} />}\n        {postfach && !istBetreiber && <Nachrichten sitz={sitz} akt={akt} onClose={() => { akt.alleGelesen(); setPostfach(false); }} />}\n      </Suspense>",
+  ],
+]);
+
 export function ohneSurgeW46App(datei, text) {
   if (datei !== "src/App.jsx") return text;
+  const ohneProd20 = NACHTRAG_PROD20_APP.reduce((t, [neu, alt], i) => {
+    if (t.split(neu).length !== 2) throw new Error(`PROD-20-Stelle #${i} in src/App.jsx nicht genau einmal`);
+    return t.replace(neu, () => alt);
+  }, text);
   return NACHTRAG_SURGE_W46_APP.reduce((t, [neu, alt], i) => {
     if (t.split(neu).length !== 2) throw new Error(`SURGE-W46-Stelle #${i} in src/App.jsx nicht genau einmal`);
     return t.replace(neu, () => alt);
-  }, text);
+  }, ohneProd20);
 }

@@ -917,12 +917,21 @@ server.listen(PORT, LAUSCHADRESSE, () => {
 let beendet = false;
 let bindungFehlerGemeldet = false;
 let BINDUNG_INTERVALL_TIMER = null;
+/** @type {Set<Promise<unknown>>} */
+const laufendeJobs = new Set();
+const jobVerfolgen = (p) => {
+  if (p && typeof p.finally === "function") {
+    laufendeJobs.add(p);
+    p.finally(() => laufendeJobs.delete(p)).catch(() => {});
+  }
+  return p;
+};
 const bindungTakt = () => {
   if (beendet) return;
-  return bindungErneuern({ nurWennVorhanden: true }).then(() => { bindungFehlerGemeldet = false; }, (e) => {
+  return jobVerfolgen(bindungErneuern({ nurWennVorhanden: true }).then(() => { bindungFehlerGemeldet = false; }, (e) => {
     if (!bindungFehlerGemeldet) console.error("Sicherungsschlüssel: Schlüsselepoche nicht prüfbar, Schlüssel gelten nicht:", e && e.message ? e.message : e);
     bindungFehlerGemeldet = true;
-  });
+  }));
 };
 /* Befund 2026-12-03: Ohne nutzbares Zustandsverzeichnis gilt auch kein Zugang (Widerrufbücher fail-closed) und kein
    Bestätigungslink — /gesund meldet dann 503 (Prüfung „zustand“), die Registrierung nimmt nichts an. */
@@ -973,9 +982,10 @@ let AUFRAEUMEN_START_TIMER = null;
 let AUFRAEUMEN_INTERVALL_TIMER = null;
 let aufraeumenLaeuft = false;
 if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
-  const lauf = async () => {
+  const lauf = () => {
     if (aufraeumenLaeuft || beendet) return;
     aufraeumenLaeuft = true;
+    return jobVerfolgen((async () => {
     try {
       try {
         const v = await testbetriebeAufraeumen(
@@ -1084,6 +1094,7 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
     } finally {
       aufraeumenLaeuft = false;
     }
+    })());
   };
   AUFRAEUMEN_START_TIMER = setTimeout(() => { AUFRAEUMEN_START_TIMER = null; lauf(); }, AUFRAEUMEN_START_MS);
   AUFRAEUMEN_START_TIMER.unref();
@@ -1104,14 +1115,16 @@ pushBetriebBeobachten();
 let ZUSTELL_INTERVALL_TIMER = null;
 if ((process.env.CENTRIC_ZUSTELL_TAKT || "an").trim().toLowerCase() !== "aus") {
   let nachfassenLaeuft = false;
-  const takt = async () => {
+  const takt = () => {
     if (nachfassenLaeuft || beendet) return;
     nachfassenLaeuft = true;
     /* Nachtrag 2 (F2): Ein Durchgang beginnt nach 50 s keinen Satz mehr; Mail
        und Push haben eigene Fristen. Der Merker fällt in jedem Fall (finally). */
-    try { await nachfassen(getStore({ name: "centric", consistency: "strong" }), { bis: Date.now() + 50_000, abbruch: () => beendet }); }
-    catch (e) { console.error("Zustell-Warteschlange fehlgeschlagen:", e && e.message ? e.message : e); }
-    finally { nachfassenLaeuft = false; }
+    return jobVerfolgen((async () => {
+      try { await nachfassen(getStore({ name: "centric", consistency: "strong" }), { bis: Date.now() + 50_000, abbruch: () => beendet }); }
+      catch (e) { console.error("Zustell-Warteschlange fehlgeschlagen:", e && e.message ? e.message : e); }
+      finally { nachfassenLaeuft = false; }
+    })());
   };
   ZUSTELL_INTERVALL_TIMER = setInterval(takt, 60_000);
   ZUSTELL_INTERVALL_TIMER.unref();
@@ -1125,12 +1138,14 @@ if ((process.env.CENTRIC_ZUSTELL_TAKT || "an").trim().toLowerCase() !== "aus") {
 let STAPEL_INTERVALL_TIMER = null;
 {
   let stapelLaeuft = false;
-  const stapelTakt = async () => {
+  const stapelTakt = () => {
     if (stapelLaeuft || beendet || !einladungStapelAn()) return;
     stapelLaeuft = true;
-    try { await stapelLauf(getStore({ name: "centric", consistency: "strong" }), { bis: Date.now() + 25_000, abbruch: () => beendet }); }
-    catch (e) { console.error("Stapeleinladung fehlgeschlagen:", e && e.message ? e.message : e); }
-    finally { stapelLaeuft = false; }
+    return jobVerfolgen((async () => {
+      try { await stapelLauf(getStore({ name: "centric", consistency: "strong" }), { bis: Date.now() + 25_000, abbruch: () => beendet }); }
+      catch (e) { console.error("Stapeleinladung fehlgeschlagen:", e && e.message ? e.message : e); }
+      finally { stapelLaeuft = false; }
+    })());
   };
   STAPEL_INTERVALL_TIMER = setInterval(stapelTakt, 10_000);
   STAPEL_INTERVALL_TIMER.unref();
@@ -1164,20 +1179,22 @@ const preisversionTaktStoppen = () => {
   if (PREISVERSION_INTERVALL_TIMER) { clearInterval(PREISVERSION_INTERVALL_TIMER); PREISVERSION_INTERVALL_TIMER = null; }
 };
 if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
-  const pvTakt = async () => {
+  const pvTakt = () => {
     if (preisversionLaeuft || beendet) return;
     preisversionLaeuft = true;
-    try {
-      const r = await preisversionAktivierungLauf(getStore({ name: "centric", consistency: "strong" }));
-      if (!r.ok) console.error("Preisversions-Aktivierung fehlgeschlagen:", r.fehler);
-      else if (Array.isArray(r.aktiviert) && r.aktiviert.length) {
-        console.log(`Preisversionen aktiviert (${r.heute}): ${r.aktiviert.map((a) => a.versionId).join(", ")}`);
+    return jobVerfolgen((async () => {
+      try {
+        const r = await preisversionAktivierungLauf(getStore({ name: "centric", consistency: "strong" }));
+        if (!r.ok) console.error("Preisversions-Aktivierung fehlgeschlagen:", r.fehler);
+        else if (Array.isArray(r.aktiviert) && r.aktiviert.length) {
+          console.log(`Preisversionen aktiviert (${r.heute}): ${r.aktiviert.map((a) => a.versionId).join(", ")}`);
+        }
+      } catch (e) {
+        console.error("Preisversions-Aktivierung fehlgeschlagen:", e && e.message ? e.message : e);
+      } finally {
+        preisversionLaeuft = false;
       }
-    } catch (e) {
-      console.error("Preisversions-Aktivierung fehlgeschlagen:", e && e.message ? e.message : e);
-    } finally {
-      preisversionLaeuft = false;
-    }
+    })());
   };
   PREISVERSION_START_TIMER = setTimeout(() => { PREISVERSION_START_TIMER = null; pvTakt(); }, 60_000);
   PREISVERSION_START_TIMER.unref();
@@ -1215,30 +1232,32 @@ let AUSFALL_START_TIMER = null;
 let AUSFALL_INTERVALL_TIMER = null;
 {
   let ausfallLaeuft = false;
-  const ausfallTakt = async () => {
+  const ausfallTakt = () => {
     if (ausfallLaeuft || beendet || /** @type {boolean} */ (AUSFALLKETTE_AN) !== true) return;
     ausfallLaeuft = true;
-    try {
-      const store = getStore({ name: "centric", consistency: "strong" });
-      await ausfallNachfassen(store, {
-        bis: Date.now() + 25_000,
-        abbruch: () => beendet,
-        opt: {
-          versandAktiv: true,
-          beiEskalation: (kette) => ausfallStatusPlanungBenachrichtigen(store, {
-            raum: kette.raum,
-            mandantId: kette.mandantId,
-            kette,
-            jetzt: new Date(),
-            masterAn: AUSFALLKETTE_AN,
+    return jobVerfolgen((async () => {
+      try {
+        const store = getStore({ name: "centric", consistency: "strong" });
+        await ausfallNachfassen(store, {
+          bis: Date.now() + 25_000,
+          abbruch: () => beendet,
+          opt: {
             versandAktiv: true,
-          }),
-          protokoll: (zeile) => serverProtokoll("schreiben", "takt:ausfallkette", "ausfallkette", zeile, { rolle: "system" }),
-        },
-      });
-    }
-    catch (e) { console.error("Ausfallkette-Takt fehlgeschlagen:", e && e.message ? e.message : e); }
-    finally { ausfallLaeuft = false; }
+            beiEskalation: (kette) => ausfallStatusPlanungBenachrichtigen(store, {
+              raum: kette.raum,
+              mandantId: kette.mandantId,
+              kette,
+              jetzt: new Date(),
+              masterAn: AUSFALLKETTE_AN,
+              versandAktiv: true,
+            }),
+            protokoll: (zeile) => serverProtokoll("schreiben", "takt:ausfallkette", "ausfallkette", zeile, { rolle: "system" }),
+          },
+        });
+      }
+      catch (e) { console.error("Ausfallkette-Takt fehlgeschlagen:", e && e.message ? e.message : e); }
+      finally { ausfallLaeuft = false; }
+    })());
   };
   const ausfallTaktMs = ausfallketteTaktMs(process.env);
   if (process.env.CENTRIC_QA_MODUS === "1") {
@@ -1277,7 +1296,13 @@ function beenden(signal) {
     if (h.fertig) console.log("Hintergrund: alle Arbeiten abgeschlossen");
     else console.warn(`Hintergrund: nach ${HINTERGRUND_FRIST_MS} ms noch ${h.offen} offen — Beenden trotzdem`);
   }, () => {});
-  server.close(() => { Promise.allSettled([bindungFertig, hintergrund]).then(() => process.exit(0)); });
+  const jobsFertig = laufendeJobs.size
+    ? Promise.race([
+      Promise.allSettled([...laufendeJobs]),
+      new Promise((r) => setTimeout(r, HINTERGRUND_FRIST_MS).unref()),
+    ])
+    : Promise.resolve();
+  server.close(() => { Promise.allSettled([bindungFertig, hintergrund, jobsFertig]).then(() => process.exit(0)); });
   if (typeof server.closeIdleConnections === "function") server.closeIdleConnections();
   setTimeout(() => { console.warn("Beenden erzwungen"); process.exit(0); }, 8_000).unref();
 }

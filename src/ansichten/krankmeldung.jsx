@@ -52,7 +52,7 @@ export function Krankmeldung({ sitz, akt, onClose, vorauswahl }) {
       sperre.current = false;
       setSendet(false);
     }
-    if (ok === false) { setFehler("Die Krankmeldung ist nicht bestätigt. Die Meldung oben nennt den Grund."); return; }
+    if (ok !== true) { setFehler("Die Krankmeldung ist nicht bestätigt. Die Meldung oben nennt den Grund."); return; }
     /* Wer nur die eigene Abwesenheit melden darf, teilt keinen Ersatz ein —
        das ist Sache der Planung, und der Server nähme es ohnehin nicht an. */
     setLuecken(offen); setIdx(0); setSchritt(offen.length && !eigene ? 3 : 4);

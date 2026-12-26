@@ -1668,7 +1668,11 @@ export function erzeugeMockZahlungsadapter(optionen = {}) {
     if (!datumGueltig(faelligkeitsDatum) || !datumGueltig(einreichungsDatum) || einreichungsDatum > faelligkeitsDatum) {
       return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "einreichungsDatum oder faelligkeitsDatum ist ungültig.");
     }
-    const sequenzTyp = eingabe.sequenzTyp === undefined ? "RCUR" : eingabe.sequenzTyp;
+    if (eingabe.sequenzTyp !== undefined && eingabe.sequenztyp !== undefined && eingabe.sequenzTyp !== eingabe.sequenztyp) {
+      return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, "sequenzTyp und sequenztyp widersprechen sich.");
+    }
+    const sequenzRoh = eingabe.sequenzTyp !== undefined ? eingabe.sequenzTyp : eingabe.sequenztyp;
+    const sequenzTyp = sequenzRoh === undefined ? "RCUR" : sequenzRoh;
     if (!SEPA_SEQUENZTYPEN.includes(sequenzTyp)) {
       return fehler(ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG, `Ungültiger sequenzTyp. Erlaubt: ${SEPA_SEQUENZTYPEN.join(", ")}.`);
     }

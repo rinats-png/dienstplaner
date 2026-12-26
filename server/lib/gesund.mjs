@@ -604,6 +604,7 @@ function alarmIstPrivatesZiel(hostRoh) {
     if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return alarmIstGesperrteIpv4(g[6] >> 8, g[6] & 0xff, g[7] >> 8, g[7] & 0xff);
     if (g.slice(0, 4).every((x) => x === 0) && g[4] === 0xffff && g[5] === 0) return alarmIstGesperrteIpv4(g[6] >> 8, g[6] & 0xff, g[7] >> 8, g[7] & 0xff);
     if (g[0] === 0x0064 && g[1] === 0xff9b) return g[2] === 0x0001 || (g.slice(2, 6).every((x) => x === 0) && alarmIstGesperrteIpv4(g[6] >> 8, g[6] & 0xff, g[7] >> 8, g[7] & 0xff));
+    if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true;
     if (g[0] === 0x2002) return alarmIstGesperrteIpv4(g[1] >> 8, g[1] & 0xff, g[2] >> 8, g[2] & 0xff);
     if ((g[0] & 0xfe00) === 0xfc00 || (g[0] & 0xffc0) === 0xfe80 || (g[0] & 0xff00) === 0xff00) return true;
   }
@@ -639,6 +640,7 @@ export function webhookSender(url, { urlPruefen = alarmWebhookUrlPruefen } = {})
       const r = await fetch(pruef.url, { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify(nachricht), redirect: "error", signal: AbortSignal.timeout(10000) });
       if (!r.ok) console.error(`Alarm: Webhook antwortete ${r.status}`);
+      await r.body?.cancel?.().catch(() => {});
     } catch (e) {
       console.error(`Alarm: Webhook nicht erreichbar (${e && /** @type {any} */ (e).name || "Fehler"})`);
     }

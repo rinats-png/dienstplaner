@@ -175,6 +175,27 @@ export function formelSchuetzen(roh, { negativZahlErlaubt = false } = {}) {
   return { wert: textBereinigen(s), neutralisiert: false };
 }
 
+function hatVerbotenenSchluessel(wert) {
+  if (!wert || typeof wert !== "object") return false;
+  const gesehen = new WeakSet();
+  const stapel = [wert];
+  while (stapel.length) {
+    const x = stapel.pop();
+    if (!x || typeof x !== "object" || gesehen.has(x)) continue;
+    gesehen.add(x);
+    if (Array.isArray(x)) {
+      for (const el of x) if (el && typeof el === "object") stapel.push(el);
+    } else {
+      for (const k of Object.keys(x)) {
+        if (VERBOTENE_SCHLUESSEL.has(k)) return true;
+        const v = x[k];
+        if (v && typeof v === "object") stapel.push(v);
+      }
+    }
+  }
+  return false;
+}
+
 /** Sicheres Objekt ohne Prototyp-Schlüssel. */
 function sauberesObjekt(roh) {
   if (!roh || typeof roh !== "object" || Array.isArray(roh)) return null;
@@ -348,6 +369,7 @@ export function uploadParsen(body) {
         throw new Error("Ungültiges JSON-Format.");
       }
       if (zuTief(parsed)) throw new Error("JSON ist zu tief verschachtelt.");
+      if (hatVerbotenenSchluessel(parsed)) throw new Error("Unzulässiger Objektschlüssel.");
       const liste = Array.isArray(parsed)
         ? parsed
         : parsed && typeof parsed === "object" && Array.isArray(parsed.daten)
@@ -1350,6 +1372,12 @@ async function jsonLesen(req, maxBytes = 2 * 1024 * 1024) {
   } catch {
     return { fehler: fehlerAntwort(400, "UNGUELTIGES_JSON", "Anfragerumpf ist kein gültiges JSON.") };
   }
+  if (!daten || typeof daten !== "object" || Array.isArray(daten)) {
+    return { fehler: fehlerAntwort(400, "UNGUELTIGES_JSON", "JSON-Objekt erwartet.") };
+  }
+  if (hatVerbotenenSchluessel(daten)) {
+    return { fehler: fehlerAntwort(400, "SCHLUESSEL_VERBOTEN", "Unzulässiger Objektschlüssel.") };
+  }
   const obj = sauberesObjekt(daten);
   if (!obj) return { fehler: fehlerAntwort(400, "UNGUELTIGES_JSON", "JSON-Objekt erwartet.") };
   if (zuTief(obj)) return { fehler: jsonAntwort(zuTiefRumpf(), 400) };
@@ -1382,6 +1410,12 @@ export default async function handler(req) {
 
   const auth = await sitzungPruefen(req, store);
   if (!auth.ok) return auth.antwort;
+
+  if (pfad !== "/api/einrichtungszugriff/personal" && pfad !== "/api/einrichtungszugriff/schichtplan") {
+    const b = await bremse(req.method === "GET" ? "lesen" : "schreiben", kennungPerson(auth.sitzung));
+    if (b.fehler) return fehlerAntwort(503, "BREMSE_NICHT_VERFUEGBAR", "Die Anfrageprüfung ist gerade nicht verfügbar. Bitte später erneut versuchen.");
+    if (!b.frei) return zuVielAntwort(b.wartet);
+  }
 
   /* --- 1. Betreiber beantragt Einrichtung --- */
   if (pfad === "/api/einrichtungszugriff/anfragen") {
@@ -2131,4 +2165,5 @@ export const config = {
   ],
   rumpfMax: MAX_UPLOAD_BYTES + 128 * 1024,
   ohneSitzungMax: 64 * 1024,
+  lesegrenze: true,
 };

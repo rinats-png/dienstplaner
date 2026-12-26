@@ -165,12 +165,26 @@ export async function ausfallvorschlagBehandeln(req, an = AUSFALL_AN, optionen =
        Kandidat sind — aus der Sicht der Rolle UND aus dem eigenen Betrieb (Vereinigung: im Zweifel wird mehr ausgeschlossen, nie weniger). */
     const ausgeschlossenAm = (sicht, tag) => [...offenePersonenAm(sicht, tag), ...offenePersonenAm(mandant, tag)];
     const r = await ausfallVorschlag({
-      sitzung, anfrage: { ausfaelle: rumpf.ausfaelle }, heute: laufenderTag(), ladeBestand: async () => bestand, ausgeschlossenAm,
+      sitzung, anfrage: { ausfaelle: rumpf.ausfaelle }, heute: laufenderTag(), ladeBestand: async () => bestand, rohMandant: mandant, ausgeschlossenAm,
       schalter: { prozess: () => "an", laufzeit: () => (betriebOk ? "an" : "aus") },
       funktionenFreigegeben: ["F3"],
       dispatcher: waehleDispatcher(optionen, mandant),
       creditsFreigabe,
     });
+    /* Nach optionalem KI-Aufruf Raumtor, Rolle, Notschalter, Betriebssteuerung und Credits erneut prüfen (fail-closed). */
+    if (r && r.zusammenfassung && r.zusammenfassung.verfuegbar === true) {
+      const nachTor = await sitzungsRaumTor(store(), s);
+      if (nachTor) return nachTor;
+      const nachGelesen = await bestandLesenStreng(store(), s.bestand);
+      const nachBestand = nachGelesen && nachGelesen.bestand;
+      const nachRolle = wirksameRolle(s, nachBestand);
+      if (!PLANUNG.has(nachRolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
+      const nachMandant = eigenerMandant(nachBestand, s);
+      const nachOk = !!nachMandant && !kiNotschalterGreift(s.bestand, nachMandant.id)
+        && kiBetriebsEntscheidung(nachMandant.einstellungen, "F3") === "OK"
+        && !creditsGesperrt(nachMandant);
+      if (!nachOk) return antwort({ fehler: "Gibt es nicht." }, 404);
+    }
     return mitTarifHinweis(antwort(r), tarifAV.erg);
   } catch (e) {
     const k = kernFehler(e);

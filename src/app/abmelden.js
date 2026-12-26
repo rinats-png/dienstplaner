@@ -1,6 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import * as SP from "../speicher.js";
 import { vergissSchutzkonflikte } from "../schutzkonflikte-hook.js";
+import { sitzungsResteLeeren, ansichtVorNeuladenLeeren } from "../lib/demo-auswahl.js";
 
 
 /* WP-07 (Review A2): Abmelden mit Hinweis, wenn Stempel noch auf das Netz
@@ -25,5 +26,8 @@ function abmeldenJetzt() {
   /* Gemerkte Schutzkonflikte gehören zur Sitzung (WP-22b): vor dem Abmelden leeren. */
   vergissSchutzkonflikte();
   SP.abmelden();
+  /* PROD-18: Reiter-Merker und gerenderte Ansicht synchron leeren, damit keine Altdaten bis zum Neuladen aufblitzen. */
+  sitzungsResteLeeren();
+  ansichtVorNeuladenLeeren();
   window.location.reload();
 }

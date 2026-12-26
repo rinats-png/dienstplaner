@@ -52,6 +52,7 @@ import { ohneW19PinFixes } from "./w19-pin-fixes-nachtrag.mjs";   // W19-PIN-FIX
 import { ohneW20bCrystalD1 } from "./w20b-crystal-d1-nachtrag.mjs";   // W20B-CRYSTAL-D1: ZBtn:disabled in betreiber-2fa.jsx auf neutrale Crystal-Tokens
 import { ohneWOp53Wp40A11y } from "./w-op-53-wp40-a11y-nachtrag.mjs";   // W-OP-53: WP-40 B6 Zugänge-Gruppe in main.jsx
 import { ohneP29W10Dialogfokus } from "./p29-w10-dialogfokus-nachtrag.mjs";   // P29-W10: RechtFenster nutzt useDialogFokus
+import { ohneProd18 } from "./prod18-einstieg-nachtrag.mjs";   // PROD-18: Demo-Selector, Fokus, klare Fehlermeldungen, Startbild-Timeout
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (d) => readFileSync(path.join(WURZEL, d), "utf8").replace(/\r\n/g, "\n");
@@ -1340,7 +1341,7 @@ function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORD
   const stellen = tabelle[datei] || [];
   let i = 0;
   if (datei === MARKE) return { text: lies(datei), ersetzt: 0 };
-  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, ohneFb518(datei, ohneS2423A11y(datei, ohneCr12LegacyCss(datei, ohneCr04Login(datei, ohneWCrystalB(datei, ohneVisFix1(datei, ohneW19PinFixes(datei, ohneW20bCrystalD1(datei, ohneWOp53Wp40A11y(datei, ohneP29W10Dialogfokus(datei, ohneSurgeW25(datei, ohneSurgeW45(datei, ohneSurgeW85(datei, lies(datei)))))))))))))))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
+  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, ohneFb518(datei, ohneS2423A11y(datei, ohneCr12LegacyCss(datei, ohneCr04Login(datei, ohneWCrystalB(datei, ohneVisFix1(datei, ohneW19PinFixes(datei, ohneW20bCrystalD1(datei, ohneWOp53Wp40A11y(datei, ohneP29W10Dialogfokus(datei, ohneSurgeW25(datei, ohneSurgeW45(datei, ohneSurgeW85(datei, ohneProd18(datei, lies(datei))))))))))))))))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
       return a && b && a.stufe === oben && b.stufe === unten ? `borderRadius: "0 ${a.alt}px ${b.alt}px 0"` : m;
@@ -1396,7 +1397,8 @@ describe("V4-3b Einstieg: Messung", () => {
     /* PR755-FIX-FINAL (20.12.2026): 334 → 335, +1 in src/rechtstexte.jsx (Schließen-Button wieder mit Inline-Stil für Login-Seite). */
     /* CR15-B (20.12.2026): 335 → 334, −1 in src/main.jsx (ein einzelnes <MarkenLockup> statt Marke + Wortmarke mit margin). */
     /* FB5-18 (20.12.2026): 334 → 335, +1 in src/betreiber-2fa.jsx (Fehler-/Bestätigungsfarbe und Schriftstil an der bestehenden Meldung, nur bestehende V4-Tokens). */
-    expect(e.inlineStil).toBe(335);
+    /* PROD-18 (26.12.2026): 335 → 328, −7 in src/main.jsx (Demo-Karten-Stile in Crystal-1.5-CSS .c15-demo-* verschoben). */
+    expect(e.inlineStil).toBe(328);
     /* SELBSTSTART-1 (Option B): 5 → 7, je ein Rechtsfenster zum Lesen der Pflichttexte im Registrierungsformular (src/konto.jsx) und in der Selbststart-Maske (src/main.jsx);
        sonst unverändert (die Stile der Zustimmung stehen als Hilfsfunktionen, keine neuen Inline-Stile, keine neue Datei). */
     expect(e.dialog).toBe(7);
@@ -1420,7 +1422,7 @@ describe("V4-3b Einstieg: Messung", () => {
     for (const [datei, stellen] of Object.entries(EINSTIEG_ZUORDNUNG)) {
       expect(dateien, datei).toContain(datei);
       for (const s of stellen) expect(regelStufe(s.alt, s.kante), `${datei}: ${s.wo} (${s.alt})`).toBe(s.stufe);
-      expect(stufenIn(ohneWCrystalB(datei, ohneSurgeW45(datei, ohneSurgeW85(datei, lies(datei))))), datei).toEqual(stellen.map((s) => s.stufe));
+      expect(stufenIn(ohneWCrystalB(datei, ohneSurgeW45(datei, ohneSurgeW85(datei, ohneProd18(datei, lies(datei)))))), datei).toEqual(stellen.map((s) => s.stufe));
     }
     expect(Object.values(EINSTIEG_ZUORDNUNG).flat()).toHaveLength(37);
     /* Dateien ohne Tabelle tragen keine Radiusstufe. W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): konto.jsx hat keine Basis
@@ -1435,7 +1437,7 @@ describe("V4-3b Einstieg: Messung", () => {
     expect(fx.schnitte[SCHNITT].basis.startsWith(BASIS)).toBe(true);
     /* W107: konto.jsx steht nicht in der Fixture (keine Basis). */
     expect(Object.keys(fx.schnitte[SCHNITT].dateien).sort()).toEqual(ohneNeuW107(SCHNITT, [...HAUPTANSICHT_DATEIEN.Einstieg]).sort());
-    expect(abgleichMitFixture(fx, SCHNITT, EINSTIEG_ZUORDNUNG, (d) => ohneWCrystalB(d, ohneSurgeW45(d, ohneSurgeW85(d, lies(d)))))).toEqual([]);
+    expect(abgleichMitFixture(fx, SCHNITT, EINSTIEG_ZUORDNUNG, (d) => ohneWCrystalB(d, ohneSurgeW45(d, ohneSurgeW85(d, ohneProd18(d, lies(d))))))).toEqual([]);
   });
 
   it("Gegenprobe: Fixture gleich dem Basis-Quelltext (git show); ohne Git-Verlauf übersprungen", (ctx) => {
@@ -1462,7 +1464,7 @@ describe("V4-3b Einstieg: Messung", () => {
        autoCapitalize, inputMode, role, aria-*, placeholder, disabled, required, pattern, maxLength, minLength,
        tabIndex, onSubmit, onKeyDown), auf der Basis b9ab081a mit git show gemessen und hier fest eingetragen. */
     for (const [d, [n, summe]] of Object.entries(ATTRIBUTE_BASIS)) {
-      const a = attributeIn(ohneImeNachtrag(d, ohneZugangstoer(d, ohneW7bVerlustweg(d, ohneW70Nachtrag(d, ohneW73Nachtrag(d, ohneFb518(d, ohneW19PinFixes(d, ohneW20bCrystalD1(d, ohneWOp53Wp40A11y(d, ohneSurgeW45(d, ohneSurgeW85(d, lies(d)))))))))))));   // IME-sicheres Enter (W3), W7-B-, W70-, W73-, FB5-18-, W19-, W20B-, W-OP-53-, SURGE-W45- und SURGE-W85-Nachtrag genau einmal zurück
+      const a = attributeIn(ohneImeNachtrag(d, ohneZugangstoer(d, ohneW7bVerlustweg(d, ohneW70Nachtrag(d, ohneW73Nachtrag(d, ohneFb518(d, ohneW19PinFixes(d, ohneW20bCrystalD1(d, ohneWOp53Wp40A11y(d, ohneSurgeW45(d, ohneSurgeW85(d, ohneProd18(d, lies(d))))))))))))));   // IME-sicheres Enter (W3), W7-B-, W70-, W73-, FB5-18-, W19-, W20B-, W-OP-53-, SURGE-W45-, SURGE-W85- und PROD-18-Nachtrag genau einmal zurück
       expect(a, d).toHaveLength(n);
       expect(sha256(JSON.stringify(a)), `${d}: Attribute gleich der Basis`).toBe(summe);
     }
@@ -1471,11 +1473,11 @@ describe("V4-3b Einstieg: Messung", () => {
   it("Mutation der Tabelle (alt, kante, Stufe, Farbe) fällt ohne Git auf; Kreise und Ausnahmen bleiben", () => {
     const fx = ladeBasisFixture(WURZEL);
     const mit = (datei, i, x) => ({ ...EINSTIEG_ZUORDNUNG, [datei]: EINSTIEG_ZUORDNUNG[datei].map((s, j) => (j === i ? { ...s, ...x } : s)) });
-    expect(abgleichMitFixture(fx, SCHNITT, mit(MAIN, 6, { alt: 12 }), (d) => ohneWCrystalB(d, ohneSurgeW45(d, ohneSurgeW85(d, lies(d))))))
+    expect(abgleichMitFixture(fx, SCHNITT, mit(MAIN, 6, { alt: 12 }), (d) => ohneWCrystalB(d, ohneSurgeW45(d, ohneSurgeW85(d, ohneProd18(d, lies(d)))))))
       .toEqual([`${MAIN}: Preise: Standortzuschlag: Basis 14, Tabelle alt 12`]);
-    expect(abgleichMitFixture(fx, SCHNITT, mit(ANMELDUNG, 2, { kante: 48 }), (d) => ohneWCrystalB(d, ohneSurgeW45(d, ohneSurgeW85(d, lies(d))))))
+    expect(abgleichMitFixture(fx, SCHNITT, mit(ANMELDUNG, 2, { kante: 48 }), (d) => ohneWCrystalB(d, ohneSurgeW45(d, ohneSurgeW85(d, ohneProd18(d, lies(d)))))))
       .toEqual([`${ANMELDUNG}: Betreiberkonsole: Kürzel 46×46: kante 48 nicht im Stilobjekt der Basis`]);
-    expect(abgleichMitFixture(fx, SCHNITT, { ...EINSTIEG_ZUORDNUNG, [ZF]: EINSTIEG_ZUORDNUNG[ZF].slice(1) }, (d) => ohneWCrystalB(d, ohneSurgeW45(d, ohneSurgeW85(d, lies(d)))))[0])
+    expect(abgleichMitFixture(fx, SCHNITT, { ...EINSTIEG_ZUORDNUNG, [ZF]: EINSTIEG_ZUORDNUNG[ZF].slice(1) }, (d) => ohneWCrystalB(d, ohneSurgeW45(d, ohneSurgeW85(d, ohneProd18(d, lies(d))))))[0])
       .toBe(`${ZF}: Anzahl: Basis 4, Tabelle 3`);
     /* Eine falsche Stufe in der Tabelle ergibt nicht die Basis. */
     const falsch = mit(VERLUST, 0, { stufe: "klein" });

@@ -70,7 +70,7 @@ const KLASSEN = Object.freeze({
 
 const KETTE = Object.freeze({
   /* R */
-  absageText: "R", betriebstag: "R", darf: "R", eintragFestFehler: "R", heuteBerlin: "R", inHaeppchen: "R",
+  absageText: "R", betriebstag: "R", darf: "R", eintragFestFehler: "R", heuteBerlin: "R", inHaeppchen: "R", istAnlage: "R",
   loeschwegKontrolliertAn: "R", nachgeben: "R", personalnummerText: "R", planNachtragAn: "R", protokoll: "R",
   schichtmodellWirkungWirksam: "R", schreibumfang: "R", letzteSpeicherung: "R", sperreAntwort: "R",   // unterRaumsperre: seit C2 um `kette` herum
   vollsichtSchichtmodelle: "R", vorgangAusKopf: "R", zuVielAntwort: "R",

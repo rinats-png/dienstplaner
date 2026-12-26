@@ -1,6 +1,6 @@
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
-import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
@@ -105,7 +105,7 @@ export async function erklaererBehandeln(req, an = ERKLAERER_AN, optionen = {}) 
     if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle) || FREMD(s)) return antwort({ fehler: "Keine Berechtigung." }, 403);
     if (typeof s.person !== "string" && typeof s.person !== "number") return antwort({ fehler: "Keine Berechtigung." }, 403);
 
-    const gelesen = await bestandLesen(store(), s.bestand);
+    const gelesen = await bestandLesenStreng(store(), s.bestand);
     const bestand = gelesen && gelesen.bestand;
     const rolleWirksam = wirksameRolle(s, bestand);
     if (rollenSitzungOhneFaktor(s, rolleWirksam)) {
@@ -137,11 +137,25 @@ export async function erklaererBehandeln(req, an = ERKLAERER_AN, optionen = {}) 
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
     const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
     const r = await erklaeren({
-      sitzung, anfrage: rumpf, heute: laufenderTag(), ladeBestand: async () => bestand,
+      sitzung, anfrage: rumpf, heute: laufenderTag(), ladeBestand: async () => bestand, rohMandant: mandant,
       schalter: { prozess: () => "an", laufzeit: () => "an" },
       funktionenFreigegeben: funktionen,
       dispatcher: waehleDispatcher(optionen, mandant),
     });
+    /* Nach optionalem KI-Aufruf Raumtor, Rolle, Notschalter, Betriebssteuerung und Credits erneut prüfen (fail-closed). */
+    if (r && r.zusammenfassung && r.zusammenfassung.verfuegbar === true) {
+      const nachTor = await sitzungsRaumTor(store(), s);
+      if (nachTor) return nachTor;
+      const nachGelesen = await bestandLesenStreng(store(), s.bestand);
+      const nachBestand = nachGelesen && nachGelesen.bestand;
+      const nachRolle = wirksameRolle(s, nachBestand);
+      if (!PLANUNG.has(nachRolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
+      const nachMandant = eigenerMandant(nachBestand, s);
+      const nachOk = !!nachMandant && !kiNotschalterGreift(s.bestand, nachMandant.id)
+        && kiBetriebsEntscheidung(nachMandant.einstellungen, r.funktion) === "OK"
+        && !creditsGesperrt(nachMandant);
+      if (!nachOk) return antwort({ fehler: "Gibt es nicht." }, 404);
+    }
     return mitTarifHinweis(antwort(r), tarifER.erg);
   } catch (e) {
     const k = kernFehler(e);

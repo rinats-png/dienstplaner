@@ -925,7 +925,7 @@ export function fachkraftLage(m, datum, dienstId) {
   if (!fkQuals.length) return null;
   const fk = b.personen.filter((p) => fkQuals.some((q) => qualGueltig(m, p, q))).length;
   const ist = b.anzahl > 0 ? fk / b.anzahl : 0;
-  const noetig = Math.ceil(b.anzahl * da.fachkraftQuote);
+  const noetig = b.anzahl > 0 ? Math.ceil(b.anzahl * da.fachkraftQuote - 1e-12) : 0;
   return { fk, gesamt: b.anzahl, ist: Math.round(ist * 100), soll: Math.round(da.fachkraftQuote * 100),
     noetig, fehlt: Math.max(0, noetig - fk), erfuellt: fk >= noetig };
 }
@@ -957,5 +957,6 @@ export const istFachkraftQuote = (m, p, info) => info.quals.some((q) => qualGuel
 export function fachkraftQuoteLuecke(m, b, info) {
   if (!info || !b) return 0;
   const fk = b.personen.filter((p) => istFachkraftQuote(m, p, info)).length;
-  return Math.max(0, Math.ceil(b.anzahl * info.quote) - fk);
+  const noetig = b.anzahl > 0 ? Math.ceil(b.anzahl * info.quote - 1e-12) : 0;
+  return Math.max(0, noetig - fk);
 }

@@ -27,6 +27,7 @@
    ========================================================================== */
 
 import { createHash } from "node:crypto";
+import { isoKalendertag } from "./betriebszeit.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -99,12 +100,8 @@ const TAG_ISO = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 /** Echter Kalendertag JJJJ-MM-TT (kein 30.02.). @param {any} t */
 export const tagGueltig = (t) => typeof t === "string" && TAG_ISO.test(t)
   && new Date(`${t}T00:00:00Z`).toISOString().slice(0, 10) === t;
-/** Gültiger Kalendertag am Anfang einer ISO-Zeitzeichenkette, sonst null (nie RangeError). @param {any} v */
-export const isoTag = (v) => {
-  if (typeof v !== "string" || v.length < 10 || !Number.isFinite(Date.parse(v))) return null;
-  const tag = v.slice(0, 10);
-  return tagGueltig(tag) ? tag : null;
-};
+/** Gültiger betrieblicher Kalendertag (Europe/Berlin) aus einer ISO-Datums- oder Zeitzeichenkette, sonst null (nie RangeError). @param {any} v */
+export const isoTag = (v) => isoKalendertag(v);
 /** Kalendertag `iso` plus `n` Tage, null bei ungültigem Datum. @param {any} iso @param {number} n */
 export const tagPlus = (iso, n) => {
   const tag = isoTag(iso);
@@ -175,6 +172,7 @@ export function lohnfreigabeAusGespeichert(altM, neuM, o = {}) {
   const altVerlauf = Array.isArray(alt[VERLAUF]) ? alt[VERLAUF] : null;
   const entfallen = [];
   const am = typeof o.am === "string" && Number.isFinite(Date.parse(o.am)) ? o.am : new Date().toISOString();
+  const amTag = isoTag(am) || am.slice(0, 10);
   if (Array.isArray(neuM.personen)) {
     aus.personen = neuM.personen.map((p) => {
       if (!istObjekt(p)) return p;
@@ -185,7 +183,7 @@ export function lohnfreigabeAusGespeichert(altM, neuM, o = {}) {
       const ohne = typeof stempel === "string" ? { ...ohne0, [STEMPEL]: stempel } : ohne0;
       if (!a || !istObjekt(a[FELD])) return ohne;
       if (a.rolle !== p.rolle) { entfallen.push({ person: String(p.id), grund: "rolle" }); return ohne; }
-      if (austrittWirksamGeleert(a, p, am.slice(0, 10))) { entfallen.push({ person: String(p.id), grund: "austritt" }); return ohne; }
+      if (austrittWirksamGeleert(a, p, amTag)) { entfallen.push({ person: String(p.id), grund: "austritt" }); return ohne; }
       return { ...ohne, [FELD]: a[FELD] };
     });
   }

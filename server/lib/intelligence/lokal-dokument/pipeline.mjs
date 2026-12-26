@@ -1209,13 +1209,21 @@ export function sanitierePlausibilitaetFuerAntwort(plausibilitaet) {
 
 /**
  * Vollständige lokale 0-€-Verarbeitung eines bereits strukturgeprüften Dokuments:
- * Extraktion (CSV/XLSX/Text-PDF/Bild) → Tabellenstruktur → Klarnamen-Schwärzung →
- * Zuordnungsentwurf → Plausibilitätsprüfung. Mutiert `mandant` niemals.
- * @param {{ mime: string, bytes: Buffer | Uint8Array, mandant: any, monat?: string | null, klarnamen?: string[] }} eingabe
+ * Extraktion (CSV/XLSX/Text-PDF/Bild, optional ergänzt um validiertes OCR-Sidecar-Ergebnis)
+ * → Tabellenstruktur → Klarnamen-Schwärzung → Zuordnungsentwurf → Plausibilitätsprüfung.
+ * Mutiert `mandant` niemals.
+ * @param {{
+ *   mime: string,
+ *   bytes: Buffer | Uint8Array,
+ *   mandant: any,
+ *   monat?: string | null,
+ *   klarnamen?: string[],
+ *   ocrErgebnis?: { format?: "tsv" | "text", inhalt?: string, quelle?: string } | null,
+ * }} eingabe
  */
 export function verarbeiteAltplanDokumentLokal(eingabe) {
   const e = istObjekt(eingabe) ? eingabe : {};
-  const { mime, bytes, mandant, monat = null, klarnamen = [] } = e;
+  const { mime, bytes, mandant, monat = null, klarnamen = [], ocrErgebnis = null } = e;
   const eingabeGueltig = typeof mime === "string"
     && bytes instanceof Uint8Array
     && Number.isSafeInteger(bytes.length)
@@ -1281,7 +1289,16 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
 
   let tabelle = null;
   let rohtext = "";
+  let quelle = typeof erg.quelle === "string" ? erg.quelle : null;
+  let format = typeof erg.format === "string" ? erg.format : null;
   const hinweise = Array.isArray(erg.hinweise) ? [...erg.hinweise] : [];
+
+  const ocrFormat = istObjekt(ocrErgebnis) ? eigen(ocrErgebnis, "format") : null;
+  const ocrInhalt = istObjekt(ocrErgebnis) ? eigen(ocrErgebnis, "inhalt") : null;
+  const ocrGueltig = (ocrFormat === "tsv" || ocrFormat === "text")
+    && typeof ocrInhalt === "string"
+    && !ocrInhalt.includes("\0")
+    && ocrInhalt.trim().length > 0;
 
   if (extr.art === "tabelle") {
     tabelle = erg;
@@ -1289,7 +1306,29 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
     rohtext = typeof erg.inhalt === "string" ? erg.inhalt : "";
     if (erg.hatTextlayer && rohtext.trim().length > 0) {
       tabelle = erkenneTabellenStruktur({ format: "text", inhalt: rohtext });
+    } else if (!erg.hatTextlayer && erg.quelle !== "pdf_ungueltig" && ocrGueltig) {
+      rohtext = ocrInhalt;
+      tabelle = erkenneTabellenStruktur({ format: ocrFormat, inhalt: ocrInhalt });
+      quelle = "ocr_sidecar";
+      format = ocrFormat;
+      for (let i = hinweise.length - 1; i >= 0; i -= 1) {
+        if (hinweise[i].includes("Poppler-/Tesseract")) hinweise.splice(i, 1);
+      }
+      hinweise.push("Scan-PDF wurde lokal über den isolierten OCR-Sidecar ausgewertet.");
     }
+  } else if (extr.art === "bild" && ocrGueltig) {
+    rohtext = ocrInhalt;
+    tabelle = erkenneTabellenStruktur({ format: ocrFormat, inhalt: ocrInhalt });
+    quelle = "ocr_sidecar";
+    format = ocrFormat;
+    for (let i = hinweise.length - 1; i >= 0; i -= 1) {
+      if (hinweise[i].includes("Tesseract-Installation nötig")) hinweise.splice(i, 1);
+    }
+    hinweise.push(
+      erg.metadatenBereinigt === true
+        ? "Bild lokal geprüft, Metadaten bereinigt und über den isolierten OCR-Sidecar ausgewertet."
+        : "Bild lokal strukturgeprüft und über den isolierten OCR-Sidecar ausgewertet.",
+    );
   }
 
   const hatTabelle = !!tabelle && Array.isArray(tabelle.kopfzeile) && tabelle.kopfzeile.length > 0;
@@ -1365,8 +1404,8 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
     monatsbudget: 0,
     pruefart: PRUEFART_LOKAL_STRUKTUR,
     clamavAktiv: false,
-    quelle: typeof erg.quelle === "string" ? erg.quelle : null,
-    format: typeof erg.format === "string" ? erg.format : null,
+    quelle,
+    format,
     spaltenAnzahl: tabelle && Number.isInteger(tabelle.spaltenAnzahl) ? tabelle.spaltenAnzahl : 0,
     zeilenAnzahl: tabelle && Array.isArray(tabelle.zeilen) ? tabelle.zeilen.length : 0,
     hatTextlayer: extr.art === "text" ? erg.hatTextlayer === true : null,

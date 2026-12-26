@@ -57,8 +57,8 @@ export function kodiereWindows1252(text) {
   return { bytes: Uint8Array.from(bytes), ersetzt, text: gelesen };
 }
 
-/** Stunden als Text mit dem Dezimaltrenner des Layouts, immer zwei Stellen, nie mit Tausendertrennzeichen. */
-const stunden = (v, dezimal) => ((Math.round(v * 100) / 100) || 0).toFixed(2).replace(".", dezimal);
+/** Stunden als Text mit dem Dezimaltrenner des Layouts, immer zwei Stellen, nie mit Tausendertrennzeichen (fail-closed bei nicht-endlichen Werten). */
+const stunden = (v, dezimal) => (Number.isFinite(v) ? (Math.round(v * 100) / 100) || 0 : 0).toFixed(2).replace(".", dezimal);
 
 /** Die Zeilen der Datei in fester Reihenfolge (Personalnummer, Lohnart) — dieselbe wie die Standarddatei. */
 const geordnet = (m, ym, wahl) => datevSaetze(m, ym, wahl).slice().sort(datevReihenfolge);

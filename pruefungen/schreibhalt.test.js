@@ -65,14 +65,28 @@ describe("Einordnung: gehalten wird nur, was in die Sicherung gehört", () => {
       ["centric-sitzungen", "sk:1"], ["centric-sitzungen", "skw:1"], ["centric-sitzungen", "skraum:1"],
       ["centric-sitzungen", "t:1"], ["centric-sitzungen", "ta:1"], ["centric-sitzungen", "skbindung"],
       ["centric-spur", "2026-09-11/anmelden/abc"], ["centric-accountsitzungen", "s:1"], ["centric-takt", "b:1"],
+      ["centric-ki-lauf", "ki:lk:v:v1234567"], ["centric-ki-lauf", "ki:lk:sperre:abcd1234"],
+      ["centric-ki-lauf", "ki:lk:log:0001"], ["centric-ki-lauf", "ki:lk:log-kopf"],
+      ["centric-ki-lauf", "ki:zaehler:ev:2026-12-25:1"], ["centric-ki-lauf", "ki:zaehler:roll"],
+      ["centric-ki-lauf", "ki:loeschung:raum-a"],
+      ["centric-ki-lauf", "ki:nacht:hb:0123456789ab:n2026-12-25-F4-0123456789ab"],
+      ["centric-ki-lauf", "ki:nacht:erg:0123456789ab:n2026-12-25-F4-0123456789ab"],
+      ["centric-ki-lauf", "ki:erg:raum-a:fp1"], ["centric-ki-lauf", "ki:ktx:raum-a:ctx1"],
+      ["centric-ki-lauf", "ki:unbekannt:1"],
     ];
     for (const [s, k] of faelle) {
       const werkzeug = G.gehoertInSicherung(`${s}/${A.dateiname(k)}`)
         && !(G.STORES[s].ohne || []).some((p) => k.startsWith(p));
       expect([s, k, H.wirdGesichert(s, k)]).toEqual([s, k, werkzeug]);
     }
+    expect(H.wirdGesichert("centric-ki-lauf", "ki:lk:sperre:abcd1234")).toBe(true);
+    expect(H.wirdGesichert("centric-ki-lauf", "ki:zaehler:ev:2026-12-25:1")).toBe(true);
+    expect(H.wirdGesichert("centric-ki-lauf", "ki:loeschung:raum-a")).toBe(true);
+    expect(H.wirdGesichert("centric-ki-lauf", "ki:nacht:hb:0123456789ab:n2026-12-25-F4-0123456789ab")).toBe(true);
+    expect(H.wirdGesichert("centric-ki-lauf", "ki:erg:raum-a:fp1")).toBe(false);
+    expect(H.wirdGesichert("centric-ki-lauf", "ki:ktx:raum-a:ctx1")).toBe(false);
     expect(Object.keys(G.STORES).sort()).toEqual(
-      ["centric", "centric-accountsitzungen", "centric-sitzungen", "centric-spur", "centric-takt"]);
+      ["centric", "centric-accountsitzungen", "centric-ki-lauf", "centric-sitzungen", "centric-spur", "centric-takt"]);
   });
 });
 
@@ -103,9 +117,21 @@ describe("Halt im Prozess", () => {
     await A.getStore("centric-takt").setJSON("b:1", { x: 1 });
     await A.getStore("centric-sitzungen").setJSON("t:1", { x: 1 });
     await store.setJSON("token:1", { x: 1 });
+    await A.getStore("centric-ki-lauf").setJSON("ki:erg:raum-a:fp1", { x: 1 });
+    await A.getStore("centric-ki-lauf").setJSON("ki:ktx:raum-a:ctx1", { x: 1 });
     await A.getStore("centric-sitzungen").delete("t:1");
     expect(H.haltZustand().wartend).toBe(0);
+    const kiStore = A.getStore("centric-ki-lauf");
+    const gehaltenKi = [
+      kiStore.setJSON("ki:lk:sperre:abcd1234", { klarnamenPausiert: true }),
+      kiStore.setJSON("ki:lk:log:0001", { hash: "abc" }),
+      kiStore.setJSON("ki:zaehler:ev:2026-12-25:1", { cr: 1 }),
+      kiStore.setJSON("ki:loeschung:raum-a", { v: 1 }),
+      kiStore.setJSON("ki:nacht:hb:0123456789ab:n2026-12-25-F4-0123456789ab", { status: "fertig" }),
+    ];
+    expect(await warteBis(() => H.haltZustand().wartend === gehaltenKi.length)).toBe(true);
     H.freigeben(h);
+    await Promise.all(gehaltenKi);
   });
 
   it("Drain: eine laufende Zwei-Datei-Transaktion läuft zu Ende, erst dann ist der Halt bestätigt", async () => {

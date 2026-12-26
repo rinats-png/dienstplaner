@@ -32,8 +32,15 @@ async function antwortLesen(r) {
   return { status: r.status, ...d };
 }
 
-/** Die Meldung zu einer Absage — bei 429 mit der Wartezeit aus `text` statt nur „zu viele Anfragen“. */
-export const absageText = (a) => (a.status === 429 && a.text ? `Zu viele Versuche. ${a.text}` : a.fehler || a.text || `Fehler ${a.status}`);
+/** Die Meldung zu einer Absage — bei 429 mit der Wartezeit aus `text` statt nur „zu viele Anfragen“, nie rohe Statuscodes. */
+export const absageText = (a) => {
+  if (!a || typeof a !== "object") return "Der Vorgang konnte nicht abgeschlossen werden. Bitte versuche es erneut.";
+  if (a.status === 429 && a.text) return `Zu viele Versuche. ${a.text}`;
+  const kandidat = typeof a.fehler === "string" && a.fehler.trim() && !/^[A-Z0-9_-]{3,}$/.test(a.fehler.trim())
+    ? a.fehler.trim()
+    : (typeof a.text === "string" && a.text.trim() ? a.text.trim() : "");
+  return kandidat || "Der Vorgang konnte nicht abgeschlossen werden. Bitte versuche es erneut.";
+};
 
 /** Verwalterschlüssel: /einrichten/zweifaktor. */
 async function verwalterRufen(aktion, schluessel, code) {

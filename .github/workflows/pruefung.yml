@@ -436,6 +436,9 @@ jobs:
       - name: Betriebsauswahl
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:betriebsauswahl
+      - name: Querschnitt, F34-Nachweis (W191)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt-f34-nachweis
   vitest-4:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -639,9 +642,6 @@ jobs:
       - name: Betreiber-Passwortfelder (SI-P4)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:betreiber-passwortfelder
-      - name: Querschnitt, F34-Nachweis (W191)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:querschnitt-f34-nachweis
       - name: WP-33 Rest, axe-Flächen der Browserabnahme
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:e2e-flaechen

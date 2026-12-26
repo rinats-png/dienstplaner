@@ -1123,7 +1123,8 @@ function summeAusTagen(w, monat, pid, ab = null) {
     const x = e.d !== undefined ? (bDa && objekt(bDa[e.d]) ? bDa[e.d] : undefined) : e.da;
     if (!objekt(x)) continue;
     g += gewertet(x, Number(e.std));
-    const std = e.std !== null && e.std !== undefined && Number.isFinite(Number(e.std)) ? Number(e.std) : dauerAm(d, x);
+    const stdRoh = e.std !== null && e.std !== undefined && Number.isFinite(Number(e.std)) ? Number(e.std) : dauerAm(d, x);
+    const std = Number.isFinite(stdRoh) && stdRoh >= 0 ? stdRoh : 0;
     if (x.form === "bereitschaft") ber += std;
     else if (x.form === "ruf") ruf += std;   // nur die Form (P5, 2026-11-29): ein Merker allein macht keine Rufstunden; Eingefrorenes bleibt
   }
@@ -1533,7 +1534,7 @@ export function datevAusFreeze(m, mon) {
     if (freezeDefekt(m, { id: pid }, mon, st)) continue;
     const nm = Array.isArray(e.nm) ? e.nm : [pid, null, null];
     const eintrag = (schluessel, stunden) => {
-      if (!stunden || Math.abs(stunden) < 0.01) return;
+      if (!Number.isFinite(stunden) || Math.abs(stunden) < 0.01) return;
       const l = la[schluessel] || { nr: "9999", text: schluessel };
       zeilen.push({ personalnummer: nm[0], nachname: nm[1], vorname: nm[2],
         lohnart: l.nr, bezeichnung: l.text, stunden: Math.round(stunden * 100) / 100, monat: mon });

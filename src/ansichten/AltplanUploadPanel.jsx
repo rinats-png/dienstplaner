@@ -28,7 +28,22 @@ const ERLAUBTE_MIMES = Object.freeze([
 const DATEITYP_LABEL = "PDF, PNG, JPEG, CSV oder XLSX";
 const ACCEPT_ATTR = ".pdf,.png,.jpg,.jpeg,.csv,.xlsx,application/pdf,image/png,image/jpeg,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const MAX_BYTES = 10 * 1024 * 1024;
+const UPLOAD_TIMEOUT_MS = 45_000;
 const MONAT_MUSTER = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+const FEHLER_CODE_MELDUNGEN = Object.freeze({
+  UPLOAD_AUS: "Der Altplan-Upload ist derzeit deaktiviert (Schalter aus).",
+  UPLOAD_ROLLE: "Keine Berechtigung für den Altplan-Upload.",
+  UPLOAD_GROESSE: "Die Datei ist leer oder überschreitet das Limit von 10 MB.",
+  UPLOAD_TYP: "Dateityp wird nicht unterstützt oder stimmt nicht mit dem Dateiinhalt überein.",
+  UPLOAD_AKTIV: "Die Datei enthält gesperrte aktive Inhalte oder Makros und wurde abgewiesen.",
+  UPLOAD_SEITEN: "Die PDF-Datei überschreitet die zulässige Seitenzahl.",
+  UPLOAD_LIMIT: "Upload-Limit erreicht. Bitte offene Entwürfe verwerfen und später erneut versuchen.",
+  UPLOAD_ZUSTAND: "Diese Aktion ist im aktuellen Dokumentzustand nicht zulässig.",
+  SCANNER_NICHT_KONFIGURIERT: "Upload ist derzeit nicht freigegeben (Schadsoftware-Scanner ausstehend).",
+  UPLOAD_DSFA_AUSSTEHEND: "Upload ist derzeit nicht freigegeben (DSFA E-26 ausstehend).",
+  UPLOAD_AUDIT: "Pflichtprotokollierung derzeit nicht verfügbar. Bitte später erneut versuchen.",
+});
 
 const ENDUNG_ZU_MIME = Object.freeze({
   pdf: "application/pdf",
@@ -54,7 +69,7 @@ const TOR_TEXTE = Object.freeze({
   schalter_aus: "Server-Schalter aus",
   ki_notschalter: "Intelligence-Notschalter aktiv",
   scanner_daemon: "Externer Scanner-Daemon nicht aktiv",
-  "E-26": "DSFA E-26 für externe Verarbeitung ausstehend",
+  "E-26": "DSFA E-26 ausstehend",
   "BE-02": "Externe Texterkennung nicht freigegeben",
 });
 
@@ -118,6 +133,7 @@ function formatiereGroesse(bytes) {
 
 function formatierePruefart(pruefart, clamavAktiv) {
   if (pruefart === "lokal_struktur") return "Lokale Strukturprüfung (kein ClamAV-Dienst)";
+  if (pruefart === "clamav_sidecar" && clamavAktiv === true) return "ClamAV-Sidecar aktiv";
   if (clamavAktiv === true) return "ClamAV-Dienst aktiv";
   return "Prüfmodul nicht verbunden";
 }
@@ -149,6 +165,16 @@ export async function standardStatusLaden() {
   try { const d = await res.json(); return istObjekt(d) ? d : null; } catch { return null; }
 }
 
+function fehlerFuerAntwort(daten, standardText) {
+  const code = istObjekt(daten) && typeof daten.code === "string" && daten.code.trim() ? daten.code.trim() : "UPLOAD_FEHLER";
+  const rohText = istObjekt(daten) && typeof daten.fehler === "string" && daten.fehler.trim() ? daten.fehler.trim() : "";
+  const hatMeldung = Object.hasOwn(FEHLER_CODE_MELDUNGEN, code);
+  const nachricht = (code === "UPLOAD_AUS" || !rohText) && hatMeldung
+    ? FEHLER_CODE_MELDUNGEN[code]
+    : (rohText || standardText);
+  return Object.assign(new Error(nachricht), { code });
+}
+
 export async function standardDateiHochladen(datei, opt = {}) {
   if (istDemoModus()) throw new Error("Im Demo-Modus nicht verfügbar.");
   const mime = mimeFuerDatei(datei);
@@ -158,21 +184,31 @@ export async function standardDateiHochladen(datei, opt = {}) {
   if (opt && typeof opt.monat === "string" && MONAT_MUSTER.test(opt.monat)) {
     kopf["x-altplan-monat"] = opt.monat;
   }
-  const res = await fetch("/api/altplan-upload", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: kopf,
-    body: datei,
-  });
+  const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+    ? AbortSignal.timeout(UPLOAD_TIMEOUT_MS)
+    : undefined;
+  let res;
+  try {
+    res = await fetch("/api/altplan-upload", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: kopf,
+      body: datei,
+      ...(signal ? { signal } : {}),
+    });
+  } catch (err) {
+    const istTimeout = !!(err && (err.name === "TimeoutError" || err.name === "AbortError"));
+    throw Object.assign(
+      new Error(istTimeout
+        ? "Zeitüberschreitung beim Hochladen. Bitte später erneut versuchen."
+        : "Verbindung zum Server fehlgeschlagen. Bitte später erneut versuchen."),
+      { code: istTimeout ? "UPLOAD_TIMEOUT" : "UPLOAD_NETZ" },
+    );
+  }
   if (!res.ok) {
     let daten = null;
     try { daten = await res.json(); } catch { daten = null; }
-    const nachricht = istObjekt(daten) && typeof daten.fehler === "string" && daten.fehler.trim()
-      ? daten.fehler.trim()
-      : "Das Hochladen ist derzeit nicht möglich.";
-    const err = new Error(nachricht);
-    err.code = istObjekt(daten) && typeof daten.code === "string" && daten.code.trim() ? daten.code.trim() : "UPLOAD_FEHLER";
-    throw err;
+    throw fehlerFuerAntwort(daten, "Das Hochladen ist derzeit nicht möglich.");
   }
   try { const d = await res.json(); if (istObjekt(d)) return d; } catch { /* s. u. */ } throw new Error("Die Serverantwort konnte nicht verarbeitet werden.");
 }
@@ -182,13 +218,23 @@ export async function standardDateiVerwerfen(id) {
   if (typeof id !== "string" || !/^[A-Za-z0-9_-]{16,64}$/.test(id)) {
     throw new Error("Ungültige Kennung.");
   }
-  const res = await fetch(`/api/altplan-upload/${encodeURIComponent(id)}`, {
-    method: "DELETE",
-    credentials: "same-origin",
-    headers: authKopf({ accept: "application/json" }),
-  });
+  let res;
+  try {
+    res = await fetch(`/api/altplan-upload/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      credentials: "same-origin",
+      headers: authKopf({ accept: "application/json" }),
+    });
+  } catch {
+    throw Object.assign(
+      new Error("Verbindung zum Server fehlgeschlagen. Das Verwerfen konnte nicht bestätigt werden."),
+      { code: "UPLOAD_NETZ" },
+    );
+  }
   if (!res.ok) {
-    throw new Error("Das Verwerfen ist fehlgeschlagen.");
+    let daten = null;
+    try { daten = await res.json(); } catch { daten = null; }
+    throw fehlerFuerAntwort(daten, "Das Verwerfen ist fehlgeschlagen.");
   }
   return res.json();
 }
@@ -324,6 +370,14 @@ export function AltplanUploadPanel({
     ? sichereTextListe(status.lokaleWerkzeuge.meldungen)
     : [];
   const ocrBereit = !!(istObjekt(status) && status.ocrBereit === true);
+  const dsfaHinweisText = (ergebnisObj && typeof ergebnisObj.dsfaHinweis === "string" && ergebnisObj.dsfaHinweis.trim())
+    || (istObjekt(status) && status.dsfaLokalVorbehalt === true && typeof status.dsfaHinweis === "string" && status.dsfaHinweis.trim())
+    || "";
+  const sidecarHinweisText = ergebnisObj
+    && (ergebnisObj.sidecarRueckfall === true || ergebnisObj.ocrSidecarRueckfall === true)
+    && typeof ergebnisObj.sidecarHinweis === "string" && ergebnisObj.sidecarHinweis.trim()
+    ? ergebnisObj.sidecarHinweis.trim()
+    : "";
 
   const dateiVerarbeiten = async (datei) => {
     if (!lokalBereit || !datei) return;
@@ -500,7 +554,7 @@ export function AltplanUploadPanel({
           </div>
           <div>
             <strong style={{ color: "var(--v4-text)" }}>Formate &amp; Limit:</strong>{" "}
-            Zulässig sind {DATEITYP_LABEL} bis höchstens 10 MB. Dateinamen werden nicht gespeichert.
+            Zulässig sind {DATEITYP_LABEL} bis höchstens 10 MB. Dateinamen werden nicht gespeichert. Quarantäne im Arbeitsspeicher höchstens 24 Stunden (Obergrenze 7 Tage), sofortige Löschung bei Abbruch, Befund oder Übernahme. Keine Dokumente mit Gesundheits- oder Diagnosedaten (Art. 9 DSGVO) hochladen; entsprechende Spalten vor dem Upload abdecken.
             Prüfart: <strong>{formatierePruefart(status && status.pruefart, status && status.clamavAktiv)}</strong>.
           </div>
           <div>
@@ -512,6 +566,11 @@ export function AltplanUploadPanel({
             <div>
               <strong style={{ color: "var(--v4-text)" }}>Texterkennung (OCR):</strong>{" "}
               Nicht verfügbar — Scan-PDFs und Bilder werden lokal strukturgeprüft, jedoch ohne automatische Texterkennung.
+            </div>
+          )}
+          {dsfaHinweisText && (
+            <div style={{ color: "var(--v4-warn)" }}>
+              <strong>DSFA-Vorbehalt:</strong> {dsfaHinweisText}
             </div>
           )}
           {lokalBereit && werkzeugMeldungen.length > 0 && (
@@ -664,6 +723,13 @@ export function AltplanUploadPanel({
                 <span>Verwerfen</span>
               </Btn>
             </div>
+
+            {/* Sidecar-Rückfallhinweis (z. B. wenn ClamAV/OCR-Sidecar offline oder nicht konfiguriert) */}
+            {sidecarHinweisText && (
+              <p role="note" style={WARN_HINWEIS_STYLE}>
+                {sidecarHinweisText}
+              </p>
+            )}
 
             {/* Hinweise aus der lokalen Extraktion */}
             {auswertungHinweise.length > 0 && (

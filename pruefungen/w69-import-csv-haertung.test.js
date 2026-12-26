@@ -134,12 +134,15 @@ describe("W69 Import- & CSV-/JSON-Härtung (einrichtungszugriff.mjs)", () => {
 
   it("schützt gegen Prototyp-Schlüssel, leere/kaputte Uploads, Größen- und Zeilenlimits sowie BOM in JSON", () => {
     const bomJson = '\uFEFF[{"__proto__":{"polluted":true},"constructor":"bad","prototype":"bad","personalnummer":"P-1","vorname":"A","nachname":"B"}]';
-    const parsed = uploadParsen({ format: "json", dateiname: "test.json", inhalt: bomJson });
+    expect(() => uploadParsen({ format: "json", dateiname: "test.json", inhalt: bomJson })).toThrow(/Unzulässiger Objektschlüssel/);
+    expect(({}).polluted).toBeUndefined();
+
+    const gueltigBom = '\uFEFF[{"personalnummer":"P-1","vorname":"A","nachname":"B"}]';
+    const parsed = uploadParsen({ format: "json", dateiname: "test.json", inhalt: gueltigBom });
     expect(parsed.daten).toHaveLength(1);
     expect(Object.hasOwn(parsed.daten[0], "__proto__")).toBe(false);
     expect(Object.hasOwn(parsed.daten[0], "constructor")).toBe(false);
     expect(Object.hasOwn(parsed.daten[0], "prototype")).toBe(false);
-    expect(({}).polluted).toBeUndefined();
 
     expect(() => uploadParsen({ format: "json", inhalt: "{kaputt" })).toThrow(/Ungültiges JSON/);
     expect(() => uploadParsen({ format: "json", inhalt: "[]" })).toThrow(/keine Datensätze/);

@@ -25,6 +25,7 @@ import { pruefen, mitMerkmalen } from "../../engine/befunde.mjs";
 import { pruefenEinheit } from "../../engine/bereich.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
+import { sperrlisteBilden, leckPruefen, bekannteAliasPlatzhalterEntfernen } from "../leckpruefung.mjs";
 import { KiFehler } from "../fehler.mjs";
 
 /* Kein Import aus gateway/* (Server-Graph, abnahme-c-schalter D); dieselbe Zwei-Ebenen-Regel wie F3. */
@@ -41,12 +42,18 @@ export const ERKLAERER_TEXT = `${ERKLAERER_HINWEIS} Eine ausformulierte Fassung 
 const ROH_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 const TEXT_MAX = 4000;
 
+function ausgabeLeckfrei(text, sperrliste, sicht) {
+  if (!sperrliste) return false;
+  const ohnePlatzhalter = sicht ? bekannteAliasPlatzhalterEntfernen(text, sicht) : text;
+  return leckPruefen({ text: ohnePlatzhalter }, sperrliste).ok === true;
+}
+
 function dispatcherBereit(d) {
   if (!d || typeof d.ausfuehren !== "function" || typeof d.status !== "function") return false;
   try { return d.status()?.bereit === true; } catch { return false; }
 }
 
-async function geminiZusammenfassung(dispatcher, funktion, sitzung, anfrage) {
+async function geminiZusammenfassung(dispatcher, funktion, sitzung, anfrage, sperrliste, sicht) {
   if (!dispatcherBereit(dispatcher)) return null;
   try {
     const erg = await dispatcher.ausfuehren({ funktion, sitzung, anfrage, deterministischerRueckfall: () => null });
@@ -54,7 +61,8 @@ async function geminiZusammenfassung(dispatcher, funktion, sitzung, anfrage) {
     const g = erg.ergebnis;
     const t = g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
     const k = g.kennzeichnung;
-    if (!t || [...t].length > TEXT_MAX || !k || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht === true) return null;
+    if (!t || [...t].length > TEXT_MAX || !k || k.kiGestuetzt !== true || k.entwurf !== true || k.veroeffentlicht !== false) return null;
+    if (!ausgabeLeckfrei(t, sperrliste, sicht)) return null;
     return {
       verfuegbar: true,
       text: t,
@@ -165,6 +173,7 @@ function zelleErklaeren(m, p, datum) {
  * @param {{ sitzung: { rolle: string, person: string, bestand: string, betrieb?: number|string }, anfrage: any, heute: string,
  *   ladeBestand: (raum: string) => any|Promise<any>, schalter?: { prozess: () => unknown, laufzeit: () => unknown },
  *   funktionenFreigegeben?: Iterable<string>,
+ *   rohMandant?: any,
  *   dispatcher?: { status: () => { bereit: boolean }, ausfuehren: (e: any) => Promise<any> } | null }} o
  */
 export async function erklaeren(o) {
@@ -183,6 +192,7 @@ export async function erklaeren(o) {
   const bestand = await o.ladeBestand(sitzung.bestand);
   const idx = betriebIndexAusSitzung(sitzung, bestand);
   if (idx === null) throw NICHT_DA();
+  const roh = bestand && Array.isArray(bestand.mandanten) && istObj(bestand.mandanten[idx]) ? bestand.mandanten[idx] : null;
   const sb = bestandFuerRolle(bestand, { ...sitzung, betrieb: idx });
   const sicht = sb && Array.isArray(sb.mandanten) ? sb.mandanten[0] : null;
   if (!istObj(sicht)) throw NICHT_DA();
@@ -212,8 +222,12 @@ export async function erklaeren(o) {
   const bezug = { datum: a.datum };
   if (a.art === "zelle" && ROH_ID.test(a.personId)) bezug.personId = a.personId;
   if (a.art === "befund" && a.einheit && ROH_ID.test(a.einheit)) bezug.einheitId = a.einheit;
+  const rohBasis = istObj(o.rohMandant) && ((o.rohMandant.id === undefined && m.id === undefined) || gleich(o.rohMandant.id, m.id))
+    ? o.rohMandant
+    : (istObj(roh) ? roh : m);
+  const sperrliste = sperrlisteBilden(rohBasis, { raum: sitzung.bestand });
   const ki = await geminiZusammenfassung(o.dispatcher, funktion, sitzung, {
     funktion, eingabe: { zeitraum: { von: a.datum, bis: a.datum } }, bezug,
-  });
+  }, sperrliste, m);
   return ki ? { ...ergebnis, zusammenfassung: ki } : ergebnis;
 }

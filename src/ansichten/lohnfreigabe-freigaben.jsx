@@ -24,7 +24,7 @@ import { C } from "../farben.js";
 import { CODEFELD } from "../lib/eingabefelder.js";
 import { lade } from "../lib/download.js";
 import { VertretungBetreiberKarte, DatenrettungNotwegKarte } from "../komponenten/betreiber-notwege.jsx";
-import { betriebstag } from "../../server/lib/betriebszeit.mjs";
+import { betriebstag, isoKalendertag } from "../../server/lib/betriebszeit.mjs";
 import { auswertungAn } from "../lib/auswertung-schalter.js";
 
 const SPERRE = { leitung: "gesperrt: Adresse der Leitung", vertrag: "gesperrt: Vertragsadresse", jung: "gesperrt: jünger als 30 Tage" };
@@ -109,7 +109,7 @@ export function LohnfreigabeFreigaben({ vorgabe, offenVorgabe, fehlerVorgabe } =
               <li key={v.kennung} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap",
                 padding: "10px 0", borderTop: `1px solid ${C.lineSoft}` }}>
                 <span style={{ fontSize: 14, fontWeight: 550 }}>{v.betrieb || v.mandantId}</span>
-                <span style={{ fontSize: 13, color: C.dim }}>{kurz(v.kennung)} · seit {String(v.seit || "").slice(0, 10)}</span>
+                <span style={{ fontSize: 13, color: C.dim }}>{kurz(v.kennung)} · seit {isoKalendertag(v.seit) || String(v.seit || "").slice(0, 10)}</span>
                 <Pill size="sm" tone={v.stand === "verfallen" ? "warn" : undefined}>{v.stand}</Pill>
                 <span style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
                   {v.stand === "wartet" && <Btn size="sm" disabled={laeuft} onClick={() => oeffnen(v)}

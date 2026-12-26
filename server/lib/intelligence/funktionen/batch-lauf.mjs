@@ -103,9 +103,20 @@ export function erzeugeBatchDispatcherAdapter(dispatcher) {
             if (g.status === "rueckfall") return g;
             if (g.status === "fertig" && istObj(g.ergebnis) && istObj(g.kennzeichnung)) {
               const k = g.kennzeichnung;
-              const felderOk = Object.keys(g.ergebnis).every((f) => f === "text" || f === "bausteine");
+              const keys = Object.keys(g.ergebnis);
+              const felderOk = keys.length > 0 && keys.every((f) => f === "text" || f === "bausteine");
               const textOk = !("text" in g.ergebnis) || (typeof g.ergebnis.text === "string" && g.ergebnis.text.trim().length > 0 && [...g.ergebnis.text].length <= 4000);
-              if (felderOk && textOk && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false) {
+              const bausteineOk = !("bausteine" in g.ergebnis)
+                || (Array.isArray(g.ergebnis.bausteine)
+                  && g.ergebnis.bausteine.length <= 100
+                  && g.ergebnis.bausteine.every((b) => istObj(b) && typeof b.id === "string" && /^[A-Za-z0-9_.:-]{1,64}$/.test(b.id)
+                    && nurSchluessel(b, ["id", "parameter"])
+                    && (b.parameter === undefined || (Array.isArray(b.parameter) && b.parameter.length <= 20
+                      && b.parameter.every((p) => istObj(p) && typeof p.name === "string" && /^[a-z][a-zA-Z0-9_]{0,39}$/.test(p.name)
+                        && nurSchluessel(p, ["name", "wert"])
+                        && (typeof p.wert === "string" || (typeof p.wert === "number" && Number.isFinite(p.wert)) || typeof p.wert === "boolean"))))));
+              const inhaltDa = ("text" in g.ergebnis) || (Array.isArray(g.ergebnis.bausteine) && g.ergebnis.bausteine.length > 0);
+              if (felderOk && textOk && bausteineOk && inhaltDa && k.kiGestuetzt === true && k.entwurf === true && k.veroeffentlicht === false) {
                 return g;
               }
             }
@@ -183,8 +194,25 @@ export function erzeugeBatchLauf(o = {}) {
       const budget = st.budget && st.budget.restMikroEuro;
       if (kosten === null || !Number.isFinite(budget)) return 0;
       const nachBudget = kosten === 0 ? Infinity : Math.floor(budget / kosten) * MIN_CREDITS_JE_EINTRAG;
+      const nachTagesDach = kosten === 0 || k.hartTagesKostenMikroEuro === null || k.hartTagesKostenMikroEuro === undefined
+        ? Infinity
+        : (Number.isFinite(k.hartTagesKostenMikroEuro) && k.hartTagesKostenMikroEuro >= 0
+          && Number.isFinite(g.kostenTagMikroEuro) && g.kostenTagMikroEuro >= 0
+          ? Math.max(0, Math.floor((k.hartTagesKostenMikroEuro - g.kostenTagMikroEuro) / kosten)) * MIN_CREDITS_JE_EINTRAG
+          : 0);
+      let nachMonatsDach = Infinity;
+      if (kosten !== 0 && k.hartMonatsKostenMikroEuro !== null && k.hartMonatsKostenMikroEuro !== undefined) {
+        if (typeof limits.gesamtMonatsStand === "function" && Number.isFinite(k.hartMonatsKostenMikroEuro) && k.hartMonatsKostenMikroEuro >= 0) {
+          const gm = limits.gesamtMonatsStand();
+          nachMonatsDach = gm && Number.isFinite(gm.kostenMonatMikroEuro) && gm.kostenMonatMikroEuro >= 0
+            ? Math.max(0, Math.floor((k.hartMonatsKostenMikroEuro - gm.kostenMonatMikroEuro) / kosten)) * MIN_CREDITS_JE_EINTRAG
+            : 0;
+        } else {
+          nachMonatsDach = 0;
+        }
+      }
       const werte = [st.credits.rest, st.tagesRest, k.tagesCredits - g.creditsTag];   // Stufe 2: auch der Tagesanteil je Betrieb
-      return werte.every(Number.isFinite) ? Math.min(...werte, nachBudget) : 0;
+      return werte.every(Number.isFinite) ? Math.min(...werte, nachBudget, nachTagesDach, nachMonatsDach) : 0;
     } catch { return 0; }     // fail closed
   }
   const verbrauchtMonat = (s) => { try { const v = limits.stand(betriebKey(s)).credits.verbraucht; return Number.isFinite(v) ? v : null; } catch { return null; } };

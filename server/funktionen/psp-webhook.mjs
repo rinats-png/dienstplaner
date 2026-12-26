@@ -52,13 +52,22 @@ export const PSP_IDEMPOTENZ_TTL_MS = 24 * 60 * 60 * 1000;
 
 const EREIGNIS_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
 const FELD_ID_RE = /^[A-Za-z0-9._:-]{1,120}$/;
-const ZEITSTEMPEL_RE = /^\d{1,12}$/;
+const ZEITSTEMPEL_RE = /^(?:0|[1-9]\d{0,11})$/;
 const TAG_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MASKIERTE_IBAN_RE = /[A-Z]{2}\*\*\.\.\.[A-Z0-9]{4}/;
 const BETRAG_MAX_CENT = 1_000_000_000;
 const VERBOTENE_SCHLUESSEL = new Set(["__proto__", "constructor", "prototype"]);
 const EREIGNIS_TYP_MENGE = new Set(EREIGNIS_TYPEN);
 const R_CODE_MENGE = new Set(RUECKLASTSCHRIFT_R_CODES);
+const ERLAUBTE_503_FEHLERCODES = new Set([
+  ...Object.values(ADAPTER_FEHLERCODES),
+  "ADAPTER_FEHLER",
+  "PSP_NICHT_VERFUEGBAR",
+  "PSP_ANTWORT_ZU_GROSS",
+  "PSP_ANTWORT_UNGUELTIG",
+  "PSP_ZEITUEBERSCHREITUNG",
+]);
+const PSP_HTTP_CODE_RE = /^PSP_HTTP_[1-5]\d{2}$/;
 const UTF8_DEKODER = new TextDecoder("utf-8", { fatal: true });
 
 const SICHERE_KOEPFE = Object.freeze({
@@ -546,17 +555,38 @@ export async function pspWebhookBehandeln(req, opt = {}) {
       }, 202);
     }
 
-    const fehlerCode = ergebnis && typeof ergebnis.code === "string"
+    const rohFehlerCode = ergebnis && typeof ergebnis.code === "string"
       ? ergebnis.code
       : "ADAPTER_FEHLER";
+    const status = (
+      rohFehlerCode === ADAPTER_FEHLERCODES.IDEMPOTENZ_KONFLIKT
+      || rohFehlerCode === ADAPTER_FEHLERCODES.MANDAT_MANDANT_KONFLIKT
+    )
+      ? 409
+      : (
+          rohFehlerCode === ADAPTER_FEHLERCODES.EINGABE_UNGUELTIG
+          || rohFehlerCode === ADAPTER_FEHLERCODES.EREIGNIS_UNGUELTIG
+          || rohFehlerCode === ADAPTER_FEHLERCODES.R_CODE_UNGUELTIG
+          || rohFehlerCode === ADAPTER_FEHLERCODES.EINZUG_NICHT_GEFUNDEN
+          || rohFehlerCode === ADAPTER_FEHLERCODES.PROTOTYP_SCHLUESSEL
+        )
+        ? 422
+        : 503;
+    const fehlerCode = status === 503
+      ? (ERLAUBTE_503_FEHLERCODES.has(rohFehlerCode) || PSP_HTTP_CODE_RE.test(rohFehlerCode) ? rohFehlerCode : "ADAPTER_FEHLER")
+      : rohFehlerCode;
     protokolliere(auditFn, geheimnisSauber, {
       bereich: "psp_webhook",
-      status: 503,
+      status,
       code: fehlerCode,
       ereignisId: ereignis.ereignisId,
       typ: ereignis.typ,
     });
-    return fehlerAntwort(503, fehlerCode, "Ereignis konnte derzeit nicht verarbeitet werden.");
+    return fehlerAntwort(
+      status,
+      fehlerCode,
+      status === 503 ? "Ereignis konnte derzeit nicht verarbeitet werden." : "Ereignis wurde fachlich abgewiesen.",
+    );
   } catch {
     protokolliere(auditFn, geheimnisSauber, {
       bereich: "psp_webhook",

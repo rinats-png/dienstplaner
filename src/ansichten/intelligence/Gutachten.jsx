@@ -18,14 +18,16 @@ export const GUTACHTEN_ROLLEN = Object.freeze(["leitung", "planer"]);
 export const GUTACHTEN_UI = Object.freeze({
   titel: "Plan-Gutachten", knopf: "Gutachten erstellen", wartet: "Wird berechnet …", gut: "Gut aufgebaut", konflikte: "Konflikte",
   eng: "Wo es eng werden kann", empfehlung: "Empfehlung", tage: "Tage", weitere: "weitere", schritt: "Möglicher Schritt",
-  probe: "Tage ohne Ersatz bei Ausfall", verbessern: "Weg zum verbesserten Plan", verbessernLaeuft: "Verbesserungen werden berechnet …",
+  probe: "Tage ohne Ersatz bei Ausfall", belege: "Prüfbelege (Zählwerte)",
+  kiTransparenz: "KI-gestützter Entwurf · nicht veröffentlicht · rechtlich nicht geprüft · keine Personenbewertung.",
+  verbessern: "Weg zum verbesserten Plan", verbessernLaeuft: "Verbesserungen werden berechnet …",
   verbessernFehlt: "Die Verbesserungen konnten nicht berechnet werden.", ansehen: "Optimierten Vorschlag ansehen",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.", fehler: "Das Gutachten konnte nicht erstellt werden. Bitte noch einmal versuchen.",
 });
 
-export async function gutachtenHolen(ym, laden = gutachtenLaden) {
+export async function gutachtenHolen(ym, laden = gutachtenLaden, opt = null) {
   try {
-    const r = await laden(ym);
+    const r = opt && typeof opt === "object" ? await laden(ym, opt) : await laden(ym);
     if (r && r.status === 200 && r.daten && Array.isArray(r.daten.konflikte)) return { ergebnis: r.daten, meldung: "" };
     return { ergebnis: null, meldung: r && r.status === 429 ? GUTACHTEN_UI.zuViele : GUTACHTEN_UI.fehler };
   } catch { return { ergebnis: null, meldung: GUTACHTEN_UI.fehler }; }
@@ -52,9 +54,27 @@ const Tage = ({ tage, oeffneTag }) => tage.map((d, i) => <span key={d}>{i ? ", "
 const Saetze = ({ titel, saetze }) => (Array.isArray(saetze) && saetze.length
   ? <><h3>{titel}</h3><ul>{saetze.map((s, i) => <li key={i}>{s}</li>)}</ul></> : null);
 
+const belegZeile = (b) => {
+  if (!b || typeof b !== "object") return null;
+  if (b.bereich === "besetzung" && Number.isInteger(b.stellen) && Number.isInteger(b.offen)) {
+    return `Besetzung: ${b.stellen} Stellen mit Bedarf, ${b.offen} offen, ${Number.isInteger(b.ohneReserve) ? b.ohneReserve : 0} ohne Reserve.`;
+  }
+  if (b.bereich === "konflikt" && typeof b.stufe === "string" && Number.isInteger(b.anzahl)) {
+    return `Konfliktgruppe (${b.stufe}): ${b.anzahl} Befunde.`;
+  }
+  if (b.bereich === "belastbarkeit" && Number.isInteger(b.geprueft)) {
+    return `Belastbarkeitsprobe: ${b.geprueft} geprüft, ${Number.isInteger(b.diensteOhneErsatz) ? b.diensteOhneErsatz : 0} Dienste ohne Ersatz.`;
+  }
+  if (b.bereich === "verteilung" && Number.isInteger(b.gesamt)) {
+    return `Verteilung: ${Number.isInteger(b.eingehalten) ? b.eingehalten : 0} von ${b.gesamt} eingehalten, ${Number.isInteger(b.verletzt) ? b.verletzt : 0} verletzt.`;
+  }
+  return null;
+};
+
 export function GutachtenText({ ergebnis, oeffneTag = null }) {
   if (!ergebnis || !Array.isArray(ergebnis.konflikte)) return null;
   const T = GUTACHTEN_UI;
+  const belegZeilen = Array.isArray(ergebnis.belege) ? ergebnis.belege.map(belegZeile).filter(Boolean) : [];
   return (
     <div>
       <Saetze titel={T.gut} saetze={ergebnis.gut} />
@@ -70,6 +90,10 @@ export function GutachtenText({ ergebnis, oeffneTag = null }) {
         <ul>{ergebnis.probe.dienste.map((d, i) => <li key={i}>{d.dienst}: <Tage tage={d.tage} oeffneTag={oeffneTag} />
           {d.weitereTage > 0 ? ` und ${d.weitereTage} ${T.weitere}` : ""}</li>)}</ul>
       </>}
+      {belegZeilen.length > 0 && <section aria-label={T.belege} data-testid="gutachten-belege">
+        <h3>{T.belege}</h3>
+        <ul>{belegZeilen.map((z, i) => <li key={i}>{z}</li>)}</ul>
+      </section>}
       <p><strong>{T.empfehlung}:</strong> {ergebnis.empfehlung}</p>
       {ergebnis.zusammenfassung && ergebnis.zusammenfassung.verfuegbar === true
         && typeof ergebnis.zusammenfassung.text === "string" && ergebnis.zusammenfassung.text.trim()
@@ -79,6 +103,7 @@ export function GutachtenText({ ergebnis, oeffneTag = null }) {
         <section aria-label="KI-Entwurf (nicht veröffentlicht)">
           <h3>KI-Entwurf (nicht veröffentlicht)</h3>
           <p>{ergebnis.zusammenfassung.text}</p>
+          <p data-testid="gutachten-ki-transparenz">{T.kiTransparenz}</p>
         </section>
       )}
       <p>{ergebnis.hinweis}</p>

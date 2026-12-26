@@ -269,9 +269,10 @@ function werteClamAntwortAus(rawBuf) {
  * Erzwingt harte Größen-, Antwort- und Wanduhr-Fristen und gibt bei Fehlern
  * ausschließlich feste Codes zurück, niemals Daemon-Rohdaten oder Signaturen.
  */
-function clamavInstreamPruefen({ bytes, host, port, fristMs, signal }) {
+function clamavInstreamPruefen({ bytes, host, port, fristMs, signal, bytesMax = LOKAL_BYTES_MAX }) {
   return new Promise((resolve, reject) => {
-    if (!(bytes instanceof Uint8Array) || bytes.length < 1 || bytes.length > LOKAL_BYTES_MAX) {
+    const maxBytes = bytesMaxNormalisieren(bytesMax);
+    if (!(bytes instanceof Uint8Array) || bytes.length < 1 || bytes.length > maxBytes) {
       reject({ sidecarCode: SIDECAR_CODES.FEHLER });
       return;
     }
@@ -283,22 +284,30 @@ function clamavInstreamPruefen({ bytes, host, port, fristMs, signal }) {
     const chunks = [];
     let gesamtBytes = 0;
     let socket = null;
+    let drainAbbrechen = null;
+
+    const aufraeumen = () => {
+      if (drainAbbrechen) {
+        const abb = drainAbbrechen;
+        drainAbbrechen = null;
+        abb();
+      }
+      clearTimeout(wanduhr);
+      if (signal) signal.removeEventListener("abort", abbruch);
+      if (socket) socket.destroy();
+    };
 
     const beendeMitFehler = (sidecarCode) => {
       if (abgeschlossen) return;
       abgeschlossen = true;
-      clearTimeout(wanduhr);
-      if (signal) signal.removeEventListener("abort", abbruch);
-      if (socket) socket.destroy();
+      aufraeumen();
       reject({ sidecarCode });
     };
 
     const beendeMitErgebnis = (rawBuf) => {
       if (abgeschlossen) return;
       abgeschlossen = true;
-      clearTimeout(wanduhr);
-      if (signal) signal.removeEventListener("abort", abbruch);
-      if (socket) socket.destroy();
+      aufraeumen();
       const ausgewertet = werteClamAntwortAus(rawBuf);
       if (!ausgewertet) {
         reject({ sidecarCode: SIDECAR_CODES.FEHLER });
@@ -306,6 +315,34 @@ function clamavInstreamPruefen({ bytes, host, port, fristMs, signal }) {
       }
       resolve(ausgewertet);
     };
+
+    const schreibe = (teil) => new Promise((weiter) => {
+      if (abgeschlossen || !socket || socket.destroyed) {
+        weiter(false);
+        return;
+      }
+      let ok;
+      try {
+        ok = socket.write(teil);
+      } catch {
+        beendeMitFehler(SIDECAR_CODES.NICHT_ERREICHBAR);
+        weiter(false);
+        return;
+      }
+      if (ok || abgeschlossen || socket.destroyed) {
+        weiter(!abgeschlossen && !socket.destroyed);
+        return;
+      }
+      const onDrain = () => {
+        drainAbbrechen = null;
+        weiter(!abgeschlossen && !socket.destroyed);
+      };
+      drainAbbrechen = () => {
+        if (socket) socket.removeListener("drain", onDrain);
+        weiter(false);
+      };
+      socket.once("drain", onDrain);
+    });
 
     const abbruch = () => beendeMitFehler(SIDECAR_CODES.FRIST);
     const wanduhr = setTimeout(() => beendeMitFehler(SIDECAR_CODES.FRIST), fristMs);
@@ -326,19 +363,18 @@ function clamavInstreamPruefen({ bytes, host, port, fristMs, signal }) {
 
     socket.on("connect", () => {
       if (abgeschlossen) return;
-      try {
-        socket.write("zINSTREAM\0");
+      void (async () => {
+        if (!(await schreibe(Buffer.from("zINSTREAM\0", "ascii")))) return;
         for (let off = 0; off < bytes.length; off += INSTREAM_CHUNK_BYTES) {
+          if (abgeschlossen) return;
           const teil = bytes.subarray(off, Math.min(off + INSTREAM_CHUNK_BYTES, bytes.length));
-          const laenge = Buffer.allocUnsafe(4);
-          laenge.writeUInt32BE(teil.length, 0);
-          socket.write(laenge);
-          socket.write(teil);
+          const rahmen = Buffer.allocUnsafe(4 + teil.length);
+          rahmen.writeUInt32BE(teil.length, 0);
+          rahmen.set(teil, 4);
+          if (!(await schreibe(rahmen))) return;
         }
-        socket.write(Buffer.alloc(4));
-      } catch {
-        beendeMitFehler(SIDECAR_CODES.NICHT_ERREICHBAR);
-      }
+        await schreibe(Buffer.alloc(4));
+      })();
     });
 
     socket.on("data", (teil) => {
@@ -782,14 +818,16 @@ export function erzeugeSidecarAdapterHook(o = {}) {
 
     let sidecarErg;
     try {
-      sidecarErg = await clamavPruefer({
+      const clamArgs = {
         bytes: kopie,
         mime,
         host: konfig.clamavHost,
         port: konfig.clamavPort,
         fristMs,
         signal,
-      });
+      };
+      if (clamavPruefer === clamavInstreamPruefen) clamArgs.bytesMax = bytesMax;
+      sidecarErg = await clamavPruefer(clamArgs);
     } catch (err) {
       const code = fehlerCodeAusGrund(err);
       if (failClosedOhneScanner) {
@@ -1052,14 +1090,16 @@ export function erzeugeFailClosedSidecarScannerAdapter(o = {}) {
     }
     let sidecarErg;
     try {
-      sidecarErg = await clamavPruefer({
+      const clamArgs = {
         bytes: kopie,
         mime: mimeOpt || "",
         host: konfig.clamavHost,
         port: konfig.clamavPort,
         fristMs,
         signal,
-      });
+      };
+      if (clamavPruefer === clamavInstreamPruefen) clamArgs.bytesMax = bytesMax;
+      sidecarErg = await clamavPruefer(clamArgs);
     } catch (err) {
       const code = fehlerCodeAusGrund(err);
       throw new Error(code === SIDECAR_CODES.FRIST ? "SCAN_FRIST" : "SCAN_FEHLER");

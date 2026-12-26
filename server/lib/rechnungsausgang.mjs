@@ -406,10 +406,11 @@ export function rechnungenPruefen(neu, alt, o) {
     const x = gespeichert[i];
     if (!istObjekt(x)) continue;
     if (typeof x.nummer === "string") {
-      nummern.add(x.nummer.toLowerCase());
-      nachNummer.set(x.nummer, x);
+      const schluesselNr = x.nummer.toLowerCase();
+      nummern.add(schluesselNr);
+      nachNummer.set(schluesselNr, x);
     }
-    if (x.art === "storno") storniert.add(x.bezug);
+    if (x.art === "storno" && typeof x.bezug === "string") storniert.add(x.bezug.toLowerCase());
     if (schemaform(x) && Number.isSafeInteger(x.lfd) && x.lfd > lfd && x.lfd <= LFD_MAX) lfd = x.lfd;
   }
   const betriebe = new Map();
@@ -433,12 +434,14 @@ export function rechnungenPruefen(neu, alt, o) {
     const pf = paketFehler(r, feld, mandant, opt);
     if (pf) return { fehler: pf };
     if (r.art === "storno") {
-      const ur = nachNummer.get(r.bezug);
-      if (!ur || ur.art === "storno" || storniert.has(r.bezug) || ur.mandantId !== r.mandantId
+      const bezugSchluessel = r.bezug.toLowerCase();
+      const ur = nachNummer.get(bezugSchluessel);
+      if (!ur || ur.art === "storno" || storniert.has(bezugSchluessel) || ur.mandantId !== r.mandantId
+        || (zahl(ur.steuersatz) && Math.round(r.steuersatz * 100) !== Math.round(ur.steuersatz * 100))
         /* Review #542 A2: centgenau, keine Toleranz. */
         || !["netto", "steuer", "brutto"].every((k) => zahl(ur[k]) && Math.round(r[k] * 100) === -Math.round(ur[k] * 100)))
         return { fehler: fehler(RECHNUNG_CODE.STORNO, "Ein Storno bezieht sich auf genau eine gespeicherte, nicht stornierte Rechnung desselben Betriebs und kehrt ihre Beträge genau um.", `${feld}.bezug`) };
-      storniert.add(r.bezug);
+      storniert.add(bezugSchluessel);
     }
     nummern.add(r.nummer.toLowerCase());
     /* 3. Serverfelder: Tag und Fälligkeit vom Server (das Zahlungsziel des Clients bleibt erhalten, 0–365 Tage). */

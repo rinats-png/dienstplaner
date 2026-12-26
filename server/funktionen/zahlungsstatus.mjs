@@ -203,13 +203,14 @@ export function zahlungAendern(store, fn) {
   return lauf;
 }
 
-function auditAnhaengen(depot, { aktion, rechnungId = null, mandantId = null, urheber, details = {}, zeit }) {
+function auditAnhaengen(depot, { aktion, rechnungId = null, mandantId = null, raum = null, urheber, details = {}, zeit }) {
   depot.audit.push({
     id: neueId("za"),
     zeit: zeit || jetztIsoStandard(),
     aktion,
     rechnungId,
     mandantId,
+    ...(typeof raum === "string" && raum.trim() ? { raum: raum.trim() } : {}),
     urheber: urheber || "system",
     details,
   });
@@ -516,8 +517,18 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
     if (auth.fehler) return auth.fehler;
     const { sitzung: s, istBetreiber, mandantId: eigeneMandantId, raum: eigenerRaum = null, qaRaum = null, qaMandanten = null } = auth;
     const urheber = benutzerBezeichner(s);
-    const mandantErlaubt = (id) => !qaMandanten || qaMandanten.has(id);
-    const eintragErlaubtQa = (e) => !qaMandanten || (qaMandanten.has(e.mandantId) && (!e.raum || !qaRaum || e.raum === qaRaum));
+    const qaEinzelRaum = new Map();
+    if (qaRaum && qaMandanten) {
+      for (const mid of qaMandanten) {
+        const raeume = await raeumeMitMandant(store, mid);
+        qaEinzelRaum.set(mid, istEinzelRaum(store, raeume, qaRaum));
+      }
+    }
+    const eintragErlaubtQa = (e) => !qaMandanten || (
+      Boolean(e && typeof e === "object" && e.mandantId)
+      && qaMandanten.has(e.mandantId)
+      && eintragPasstZuRaum(e, qaRaum, String(e.mandantId), qaEinzelRaum.get(String(e.mandantId)) === true)
+    );
 
     const bz = await bremse(req.method === "GET" ? "zahlungsstatus" : "schreiben", kennungPerson(s));
     if (!bz.frei) return zuVielAntwort(bz.wartet);
@@ -534,13 +545,27 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
       const heute = jetztIso.slice(0, 10);
       const bt = betreiberstammdatenNormalisieren(depot.betreiberdaten);
       const kulanzTage = bt.kulanzTage;
-      const mitVerzug = (r) => ({
-        ...r,
-        verzug: ["offen", "ueberfaellig", "ruecklastschrift"].includes(r.status)
-          && r.istTestrechnung !== true && r.anbieter !== "testausgang"
-          ? verzugTermine(r.faelligAm, heute, { kulanzTage })
-          : null,
-      });
+      const mitVerzug = (r) => {
+        if (
+          !["offen", "ueberfaellig", "ruecklastschrift"].includes(r.status)
+          || r.istTestrechnung === true
+          || r.anbieter === "testausgang"
+          || (typeof r.bruttoEuro === "number" && (!Number.isFinite(r.bruttoEuro) || r.bruttoEuro <= 0))
+        ) {
+          return { ...r, verzug: null };
+        }
+        const vt = verzugTermine(r.faelligAm, heute, { kulanzTage });
+        if (!vt) return { ...r, verzug: null };
+        const kulanzAktiv = typeof r.kulanzVerlaengertBis === "string"
+          && faelligkeitAusDatum(r.kulanzVerlaengertBis, 0) === r.kulanzVerlaengertBis
+          && r.kulanzVerlaengertBis >= heute;
+        return {
+          ...r,
+          verzug: kulanzAktiv
+            ? { ...vt, leseUndExportNur: false, kulanzAktiv: true, kulanzVerlaengertBis: r.kulanzVerlaengertBis }
+            : vt,
+        };
+      };
 
       if (!istBetreiber) {
         if (filterMandant && filterMandant !== eigeneMandantId) {
@@ -582,7 +607,12 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
           stufen: VERZUG_STUFEN,
         },
         verzugUebersicht: verzugUebersichtBauen(sichtbareRechnungen, heute, kulanzTage),
-        audit: depot.audit.filter((a) => (qaMandanten ? mandantErlaubt(a.mandantId) : (!a.mandantId || mandantErlaubt(a.mandantId)))).slice(-200).reverse(),
+        audit: depot.audit
+          .filter((a) => (qaMandanten
+            ? (eintragErlaubtQa(a) && (!filterMandant || a.mandantId === filterMandant))
+            : (!a.mandantId || !filterMandant || a.mandantId === filterMandant)))
+          .slice(-200)
+          .reverse(),
       });
     }
 
@@ -686,6 +716,7 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
             aktion: "statuswechsel",
             rechnungId: ziel.id,
             mandantId: ziel.mandantId,
+            raum: ziel.raum || null,
             urheber,
             zeit: jetztIso,
             details: { von: alterStatus, zu: neuerStatus, ...(hinweis ? { hinweis } : {}) },
@@ -697,6 +728,9 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
       }
 
       if (aktion === "betreiberdaten") {
+        if (qaRaum) {
+          return jsonAntwort({ fehler: "Globale Betreiberstammdaten dürfen durch einen raumgebundenen QA-Zugang nicht geändert werden." }, 403);
+        }
         const pruef = betreiberstammdatenPruefen(r.daten.daten);
         if (!pruef.ok) return jsonAntwort({ fehler: pruef.fehler, feld: pruef.feld }, 422);
         const erg = await zahlungAendern(store, (depot) => {
@@ -744,6 +778,7 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
             aktion: "kulanz",
             rechnungId: ziel.id,
             mandantId: ziel.mandantId,
+            raum: ziel.raum || null,
             urheber,
             zeit: jetztIso,
             details: { kulanzVerlaengertBis: bis },
@@ -787,6 +822,7 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
                 aktion: "verzug_pruefung",
                 rechnungId: ziel.id,
                 mandantId: ziel.mandantId,
+                raum: ziel.raum || null,
                 urheber,
                 zeit: jetztIso,
                 details: { tageSeitFaellig: v.tageSeitFaellig, stufe: v.aktuelleStufe, mahnstatus: ziel.mahnstatus, status: ziel.status },
@@ -852,6 +888,7 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
             aktion: "anlage",
             rechnungId: v.rechnung.id,
             mandantId: v.rechnung.mandantId,
+            raum: v.rechnung.raum || null,
             urheber,
             zeit: jetztIso,
             details: {
@@ -936,6 +973,7 @@ export async function zahlungsstatusBehandeln(req, optionen = {}) {
           aktion: "ruecklastschrift",
           rechnungId: ziel.id,
           mandantId: ziel.mandantId,
+          raum: ziel.raum || null,
           urheber,
           zeit: jetztIso,
           details: { grundcode, datum, mahnstatus, von: alterStatus },
@@ -964,4 +1002,5 @@ export const config = {
     "/api/zahlungsstatus/ruecklastschrift",
     "/api/zahlungsstatus/rechnung-html",
   ],
+  lesegrenze: true,
 };

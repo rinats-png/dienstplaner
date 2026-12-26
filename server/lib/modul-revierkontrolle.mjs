@@ -454,7 +454,7 @@ function rechteAus(berechtigung) {
  * @param {any} alt gespeicherter Betrieb
  * @param {any} neu übermittelter Betrieb
  * @param {any} berechtigung Rolle oder Rechtekontext
- * @param {{ module?: readonly any[], liste?: readonly any[], waisen?: boolean, bekannt?: boolean, ausnahme?: any, stichtag?: string }} [kontext]
+ * @param {{ module?: readonly any[], liste?: readonly any[], waisen?: boolean, bekannt?: boolean, ausnahme?: any, stichtag?: string, modulGeprueft?: boolean }} [kontext]
  * @returns {{ mandant: any, grund?: undefined, code?: undefined } | { grund: string, code: string, mandant?: undefined }}
  */
 export function revierkontrolleZusammen(alt, neu, berechtigung, kontext = {}) {
@@ -473,8 +473,9 @@ export function revierkontrolleZusammen(alt, neu, berechtigung, kontext = {}) {
     : Array.isArray(kontext.liste) ? kontext.liste
     : REVIERKONTROLLE_MODULE_LISTE;
 
-  /* Mitbestimmungs- und Aktiv-Guard: maßgeblich ist der gespeicherte Stand (pakete & einstellungen). */
-  if (!istAusnahme) {
+  /* Mitbestimmungs- und Aktiv-Guard: maßgeblich ist der gespeicherte Stand (pakete & einstellungen), außer der Aufrufer
+     (modul-wege.mjs `weg`) hat modulAktiv bereits gegen den servergeprüften Stand nach branchenmoduleZusammen verifiziert. */
+  if (!istAusnahme && kontext.modulGeprueft !== true) {
     const aktiv = revierkontrolleAktiv(altObj, module, kontext.stichtag);
     if (!aktiv) {
       const einstellung = modulEinstellung(altObj, REVIERKONTROLLE_ID);
@@ -586,7 +587,13 @@ function standardQualGueltig(m, person, qualId, tag) {
     if (nachweis && typeof nachweis.ablauf === "string" && echterTag(nachweis.ablauf)) return nachweis.ablauf >= tag;
     return true;
   }
-  if (q.nurStatus) return !!(nachweis && nachweis.vorhanden);
+  if (q.nurStatus) {
+    if (!nachweis || !nachweis.vorhanden) return false;
+    if (nachweis.ablauf !== undefined && nachweis.ablauf !== null && nachweis.ablauf !== "") {
+      return typeof nachweis.ablauf === "string" && echterTag(nachweis.ablauf) && nachweis.ablauf >= tag;
+    }
+    return true;
+  }
   if (!q.gueltigMonate) return true;
   if (!nachweis || typeof nachweis.ablauf !== "string" || !echterTag(nachweis.ablauf)) return false;
   return nachweis.ablauf >= tag;

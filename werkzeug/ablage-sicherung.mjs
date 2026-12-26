@@ -39,8 +39,15 @@
                                           zu einem Jahr; der Klartext liegt nur
                                           beim Besitzer, nicht in der Ablage)
                      centric-spur         das Protokoll
+                     centric-ki-lauf      NUR `ki:lk:` (Löschkontrolle, Sperre
+                                          `klarnamenPausiert`, Hash-Protokoll),
+                                          `ki:zaehler:` (Credits-/Kostenbuch),
+                                          `ki:loeschung:` (Vormerkungen Art. 17)
+                                          und `ki:nacht:` (Nachtlauf-Stand)
    C  flüchtig       centric-accountsitzungen, centric-takt,
-                     centric-sitzungen `t:`, centric `token:` / `tokencode:`
+                     centric-sitzungen `t:`, centric `token:` / `tokencode:`,
+                     centric-ki-lauf `ki:erg:` / `ki:ktx:` (Zwischenspeicher,
+                     dürfen gelöschte KI-Ausgaben nicht wiederbeleben)
 
    Warum C bewusst fehlt: Eine Sitzung oder ein Einmal-Token, das nach der
    Sicherung widerrufen oder verbraucht wurde, wäre nach einer Wiederher-
@@ -185,6 +192,7 @@ export const STORES = {
   "centric-spur":             { klasse: "B" },
   "centric-accountsitzungen": { klasse: "C" },
   "centric-takt":             { klasse: "C" },
+  "centric-ki-lauf":          { klasse: "B", nur: ["ki:lk:", "ki:zaehler:", "ki:loeschung:", "ki:nacht:"] },
 };
 
 /** Wie viele Dateien quelleAnsehen gleichzeitig mit stat ansieht. */

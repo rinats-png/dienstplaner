@@ -37,6 +37,7 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { qaBetreiberRaum, qaRaumMandanten, raeumeMitMandant, eintragPasstZuRaum, istEinzelRaum, brauchtEinzelRaumPruefung } from "../lib/qa-raum.mjs";
 import { kanonischesPaket, paketBuchbar } from "../lib/paketstand.mjs";
 import { basisKonditionenValidieren } from "../lib/rabatt-abrechnung.mjs";
+import { preisCacheAusStoreLaden } from "../lib/preisverwaltung.mjs";
 import {
   FREIMONATE_VARIANTEN,
   RABATT_ABLAUF_HINWEIS_TAGE,
@@ -117,10 +118,11 @@ export function rabattfaehigeArtenFuerPreisversion(versionId) {
     if (NIE_RABATTFAEHIGE_ARTEN.has(art) || NIE_RABATTFAEHIGE_ARTEN.has(postenArt)) continue;
     arten.add(postenArt);
   }
-  return arten.size > 0 ? arten : HISTORISCHE_RABATTFAEHIGE_ARTEN;
+  return arten;
 }
 const KUNDEN_LESEROLLEN = new Set(["leitung", "kunde"]);
 const TAG_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const RAUM_SCHLUESSEL_TEIL = /^[A-Za-z0-9_.-]{1,120}$/;
 const MONAT_RE = /^(\d{4})-(\d{2})$/;
 const STEUERZEICHEN_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/; // eslint-disable-line no-control-regex
 const TAG_MS = 86_400_000;
@@ -325,13 +327,14 @@ export function rabatteAendern(store, fn) {
   return lauf;
 }
 
-function auditAnhaengen(depot, { aktion, konditionId = null, mandantId = null, urheber, details = {}, zeit }) {
+function auditAnhaengen(depot, { aktion, konditionId = null, mandantId = null, raum = null, urheber, details = {}, zeit }) {
   depot.audit.push({
     id: neueId("ra"),
     zeit: zeit || jetztIsoStandard(),
     aktion,
     konditionId,
     mandantId,
+    ...(typeof raum === "string" && raum.trim() ? { raum: raum.trim() } : {}),
     urheber: urheber || "system",
     details,
   });
@@ -967,6 +970,7 @@ export function ablaufBenachrichtigungenBerechnen(konditionen, vorhandene, jetzt
       dedupKey,
       konditionId: k.id,
       mandantId: k.mandantId,
+      ...(typeof k.raum === "string" && k.raum.trim() ? { raum: k.raum.trim() } : {}),
       art: k.art,
       stufe,
       titel,
@@ -1058,6 +1062,7 @@ export async function kiGuthabenVerbrauchen(store, { mandantId, raum = null, ein
       aktion: "ki_verbrauch",
       konditionId: ziel.id,
       mandantId,
+      raum: ziel.raum || raum,
       urheber,
       zeit: jetztIso,
       details: { einheiten, verbrauchtNeu: ziel.verbraucht, verbleibend: ziel.verbleibend },
@@ -1224,8 +1229,18 @@ export async function rabatteBehandeln(req, optionen = {}) {
     if (auth.fehler) return auth.fehler;
     const { sitzung: s, istBetreiber, mandantId: eigeneMandantId, raum: eigenerRaum = null, qaRaum = null, qaMandanten = null } = auth;
     const urheber = benutzerBezeichner(s);
-    const mandantErlaubt = (id) => !qaMandanten || qaMandanten.has(id);
-    const eintragErlaubtQa = (e) => !qaMandanten || (qaMandanten.has(e.mandantId) && (!e.raum || !qaRaum || e.raum === qaRaum));
+    const qaEinzelRaum = new Map();
+    if (qaRaum && qaMandanten) {
+      for (const mid of qaMandanten) {
+        const raeume = await raeumeMitMandant(store, mid);
+        qaEinzelRaum.set(mid, istEinzelRaum(store, raeume, qaRaum));
+      }
+    }
+    const eintragErlaubtQa = (e) => !qaMandanten || (
+      Boolean(e && typeof e === "object" && e.mandantId)
+      && qaMandanten.has(e.mandantId)
+      && eintragPasstZuRaum(e, qaRaum, String(e.mandantId), qaEinzelRaum.get(String(e.mandantId)) === true)
+    );
 
     const bz = await bremse(req.method === "GET" ? "rabatte" : "schreiben", kennungPerson(s));
     if (!bz.frei) return zuVielAntwort(bz.wartet);
@@ -1278,7 +1293,9 @@ export async function rabatteBehandeln(req, optionen = {}) {
           return sa < sb ? 1 : sa > sb ? -1 : 0;
         });
       const audit = depot.audit
-        .filter((a) => (!a.mandantId || (eintragErlaubtQa(a) && (!angefragt || a.mandantId === angefragt))))
+        .filter((a) => (qaMandanten
+          ? (eintragErlaubtQa(a) && (!angefragt || a.mandantId === angefragt))
+          : (!a.mandantId || !angefragt || a.mandantId === angefragt)))
         .slice(-200).reverse();
       return antwort({ konditionen, benachrichtigungen, audit });
     }
@@ -1406,6 +1423,7 @@ export async function rabatteBehandeln(req, optionen = {}) {
           aktion: "anlage",
           konditionId: v.kondition.id,
           mandantId: v.kondition.mandantId,
+          raum: v.kondition.raum || null,
           urheber,
           zeit: jetztIso,
           details: { art: v.kondition.art, begruendung: v.kondition.begruendung },
@@ -1597,6 +1615,7 @@ export async function rabatteBehandeln(req, optionen = {}) {
           aktion,
           konditionId: ziel.id,
           mandantId: ziel.mandantId,
+          raum: ziel.raum || null,
           urheber,
           zeit: jetztIso,
           details: aenderungen,
@@ -1643,6 +1662,7 @@ export async function rabatteBehandeln(req, optionen = {}) {
           aktion: "beendigung",
           konditionId: ziel.id,
           mandantId: ziel.mandantId,
+          raum: ziel.raum || null,
           urheber,
           zeit: jetztIso,
           details: { grund },
@@ -1675,7 +1695,7 @@ export async function rabatteBehandeln(req, optionen = {}) {
         ...(qaRaum && qaMandanten ? { filter: eintragErlaubtQa } : {}),
       });
       if (qaRaum && qaMandanten && Array.isArray(erg.neueBenachrichtigungen)) {
-        const eigene = erg.neueBenachrichtigungen.filter((n) => mandantErlaubt(n.mandantId));
+        const eigene = erg.neueBenachrichtigungen.filter(eintragErlaubtQa);
         return antwort({ ...erg, neuErzeugt: eigene.length, neueBenachrichtigungen: eigene }, 200);
       }
       return antwort(erg, 200);
@@ -1713,16 +1733,37 @@ export async function rabatteBehandeln(req, optionen = {}) {
         && (vorschauRaum ? eintragPasstZuRaum(k, vorschauRaum, mandantId, vorschauEinzelRaum) : k.mandantId === mandantId));
       const basisRes = basisKonditionenValidieren(r.daten.basisKonditionen, monat);
       if (!basisRes.ok) return antwort({ fehler: basisRes.fehler }, 422);
+      const cacheErg = await preisCacheAusStoreLaden(store);
+      if (cacheErg && cacheErg.ok === false) {
+        return antwort({ fehler: "Preisverwaltung gerade nicht verfügbar." }, 503);
+      }
       if (r.daten.preisversion !== undefined && r.daten.preisversion !== null) {
         if (typeof r.daten.preisversion !== "string" || !preisversionBekannt(r.daten.preisversion)) {
           return antwort({ fehler: "Unbekannte Preisversion." }, 422);
         }
       }
+      const findeVersionInRaum = async (raumName) => {
+        if (typeof raumName !== "string" || !RAUM_SCHLUESSEL_TEIL.test(raumName) || raumName === "." || raumName.includes("..")) {
+          return undefined;
+        }
+        const daten = ((await bestandLesen(store, raumName)) || {}).bestand;
+        if (daten && Array.isArray(daten.mandanten)) {
+          const mandant = daten.mandanten.find((m) => m && m.id === mandantId);
+          if (mandant) return preisversionImMonat(mandant, monat);
+        }
+        return undefined;
+      };
       let effektiveVersion;
-      const bestandDaten = s.bestand ? ((await bestandLesen(store, s.bestand)) || {}).bestand : null;
-      if (bestandDaten && Array.isArray(bestandDaten.mandanten)) {
-        const mandant = bestandDaten.mandanten.find((m) => m && m.id === mandantId);
-        if (mandant) effektiveVersion = preisversionImMonat(mandant, monat);
+      if (vorschauRaum) {
+        effektiveVersion = await findeVersionInRaum(vorschauRaum);
+      } else {
+        effektiveVersion = await findeVersionInRaum(s.bestand);
+        if (!effektiveVersion) {
+          const trefferRaeume = await raeumeMitMandant(store, mandantId);
+          if (Array.isArray(trefferRaeume) && trefferRaeume.length === 1) {
+            effektiveVersion = await findeVersionInRaum(trefferRaeume[0]);
+          }
+        }
       }
       const posten = Array.isArray(r.daten.posten) ? r.daten.posten : [];
       const ergebnis = rabatteAufPostenAnwenden(posten, [...aktive, ...basisRes.konditionen], monat, {
@@ -1756,4 +1797,5 @@ export const config = {
     "/api/rabatte/ablauf-pruefen",
     "/api/rabatte/vorschau",
   ],
+  lesegrenze: true,
 };

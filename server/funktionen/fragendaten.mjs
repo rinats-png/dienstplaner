@@ -1,6 +1,6 @@
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
-import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
@@ -112,7 +112,7 @@ export async function fragendatenBehandeln(req, an = FRAGENDATEN_AN, optionen = 
     if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle) || FREMD(s)) return antwort({ fehler: "Keine Berechtigung." }, 403);
     if (typeof s.person !== "string" && typeof s.person !== "number") return antwort({ fehler: "Keine Berechtigung." }, 403);
 
-    const gelesen = await bestandLesen(store(), s.bestand);
+    const gelesen = await bestandLesenStreng(store(), s.bestand);
     const bestand = gelesen && gelesen.bestand;
     const rolleWirksam = wirksameRolle(s, bestand);
     if (rollenSitzungOhneFaktor(s, rolleWirksam)) {
@@ -148,7 +148,7 @@ export async function fragendatenBehandeln(req, an = FRAGENDATEN_AN, optionen = 
     const ausgeschlossenAm = (sicht, tag) => [...offenePersonenAm(sicht, tag), ...offenePersonenAm(mandant, tag)];
     let wartet = 60;
     const r = await frageAnDaten({
-      sitzung, frage: rumpf.frage, heute: laufenderTag(), ladeBestand: async () => bestand, ausgeschlossenAm,
+      sitzung, frage: rumpf.frage, heute: laufenderTag(), ladeBestand: async () => bestand, rohMandant: mandant, ausgeschlossenAm,
       /* Die Bremse zählt im Kern nach Rolle, Betrieb und Frageform, vor dem Laden des Bestands. */
       bremse: async () => { const bz = await bremse("fragendaten", kennungPerson(s)); wartet = bz.wartet; return bz; },
       schalter: { prozess: () => "an", laufzeit: () => (betriebOk ? "an" : "aus") },
@@ -157,6 +157,20 @@ export async function fragendatenBehandeln(req, an = FRAGENDATEN_AN, optionen = 
       modellZuordnung: !!(optionen && optionen.modellZuordnung === true),
     }).catch((e) => { if (e && e.code === "KI_LIMIT") return { grenze: wartet }; throw e; });
     if (r.grenze !== undefined) return zuVielAntwort(r.grenze);
+    /* Nach optionalem KI-Aufruf Raumtor, Rolle, Notschalter, Betriebssteuerung und Credits erneut prüfen (fail-closed). */
+    if (r && (r.zuordnung === "modell" || (r.modell && r.modell.status === "fertig"))) {
+      const nachTor = await sitzungsRaumTor(store(), s);
+      if (nachTor) return nachTor;
+      const nachGelesen = await bestandLesenStreng(store(), s.bestand);
+      const nachBestand = nachGelesen && nachGelesen.bestand;
+      const nachRolle = wirksameRolle(s, nachBestand);
+      if (!PLANUNG.has(nachRolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
+      const nachMandant = eigenerMandant(nachBestand, s);
+      const nachOk = !!nachMandant && !kiNotschalterGreift(s.bestand, nachMandant.id)
+        && kiBetriebsEntscheidung(nachMandant.einstellungen, "F6") === "OK"
+        && !creditsGesperrt(nachMandant);
+      if (!nachOk) return antwort({ fehler: "Gibt es nicht." }, 404);
+    }
     /* Herkunft: die Rechnung ist systemgestützt; ein Text des Modells wäre KI-unterstützt (getrennt ausgewiesen). */
     return mitTarifHinweis(antwort(r.status === "ok"
       ? { ...r, herkunft: { antwort: herkunftKennzeichnung({ herkunft: "systemgestuetzt" }), modellText: r.modell && r.modell.status === "fertig" ? herkunftKennzeichnung({ herkunft: herkunftAusAntwort(r) }) : null } }

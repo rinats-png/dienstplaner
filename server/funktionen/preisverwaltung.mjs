@@ -398,6 +398,13 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
       const snapshotErg = await oeffentlichenSnapshotLesen(store);
       const historieRoh = (await store.get(PREISVERWALTUNG_HISTORIE_KEY, { type: "json" })) || [];
       const historieCheck = preisverwaltungHistoriePruefen(historieRoh);
+      const historieSichtbar = Array.isArray(historieRoh)
+        ? (qaRaum
+          ? historieRoh.filter((h) => h && typeof h === "object"
+            && (!h.raum || h.raum === qaRaum)
+            && (!h.mandantId || (qaMandanten && qaMandanten.has(h.mandantId) && h.raum === qaRaum)))
+          : historieRoh)
+        : [];
       const { mandanten, nichtPruefbar } = await mandantenZusammenfassungLesen(store, s.bestand, qaRaum, qaMandanten);
       const basisKataloge = {
         [AKTUELLE_PREISVERSION]: preisversion(AKTUELLE_PREISVERSION),
@@ -418,7 +425,7 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
         versionen: Object.values(versionenMap),
         entwuerfe: entwuerfeErg.entwuerfe,
         snapshot: snapshotErg,
-        historie: Array.isArray(historieRoh) ? historieRoh.slice(-100).reverse() : [],
+        historie: historieSichtbar.slice(-100).reverse(),
         historieOk: historieCheck.ok,
         mandantenAnzahl: mandanten.length,
         mandanten: mandanten.map(({ mandant: _weg, ...rest }) => rest),
@@ -528,13 +535,18 @@ export async function preisverwaltungBehandeln(req, deps = {}) {
       if (methode !== "POST") return methodenFehler("POST");
       const { daten, fehlerAntwort } = await rumpfLesen(req);
       if (fehlerAntwort) return fehlerAntwort;
-      const versionId = typeof daten.versionId === "string" && daten.versionId.trim() ? daten.versionId.trim() : AKTUELLE_PREISVERSION;
+      const hatVersionId = daten.versionId !== undefined && daten.versionId !== null && String(daten.versionId).trim() !== "";
+      const versionId = hatVersionId ? sauberTeil(daten.versionId, "") : AKTUELLE_PREISVERSION;
+      if (!versionId) return fehler(422, "VERSION_UNGUELTIG", "Ungültige versionId.");
       const { mandanten, nichtPruefbar } = await mandantenZusammenfassungLesen(store, s.bestand, qaRaum, qaMandanten);
       try {
         const uebersicht = await auswirkungsUebersicht(store, versionId, { mandanten });
         return antwort({ ok: true, auswirkung: uebersicht, nichtPruefbar });
       } catch (e) {
-        return fehler(404, "VERSION_NICHT_GEFUNDEN", e && e.message ? e.message : "Unbekannte Preisversion.");
+        if (e instanceof Error && e.message.startsWith("Unbekannte Preisversion:")) {
+          return fehler(404, "VERSION_NICHT_GEFUNDEN", "Unbekannte Preisversion.");
+        }
+        return fehler(503, "AUSWIRKUNG_NICHT_VERFUEGBAR", "Auswirkungsübersicht derzeit nicht verfügbar.");
       }
     }
 

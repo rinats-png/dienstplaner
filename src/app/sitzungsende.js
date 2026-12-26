@@ -16,6 +16,7 @@
 import * as SP from "../speicher.js";
 import { vergissSchutzkonflikte } from "../schutzkonflikte-hook.js";
 import { ANMELDEWEG_SCHLUESSEL } from "../lib/konto-api.js";
+import { ansichtVorNeuladenLeeren } from "../lib/demo-auswahl.js";
 
 /** Merker im Speicher des Reiters über das Neuladen hinweg (nur „ja", kein Inhalt). */
 export const SITZUNGSENDE_MERKER = "centric:sitzungsende";
@@ -44,6 +45,7 @@ export function sitzungsendeBehandeln({ sp = SP, neuLaden = () => window.locatio
   /* Wie abmeldenMitHinweis: gemerkte Schutzkonflikte gehören zur Sitzung (WP-22b). */
   vergissSchutzkonflikte();
   try { if (ablage) ablage.setItem(SITZUNGSENDE_MERKER, "ja"); } catch { /* privater Modus: dann ohne Hinweis */ }
+  ansichtVorNeuladenLeeren();
   neuLaden();
   return folge;
 }

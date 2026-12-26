@@ -183,6 +183,8 @@ export function kuendigen(kette, { person, am, heute, vertrag, jahresAb, vertret
     return absage("ANGABEN", "Die Kennung der Person fehlt.", 400);
   if (!zeitstempelGueltig(am) || !tagGueltig(heute))
     return absage("DATUM", "Kein gültiges Datum.", 422);
+  if (jahresAb !== null && jahresAb !== undefined && !tagGueltig(jahresAb))
+    return absage("DATUM", "Kein gültiges Datum.", 422);
   /* Offen ist eine frühere Erklärung, solange ihr Ende nicht vorbei ist und der Betreiber sie nicht danach zurückgenommen hat.
      Bei mehreren Übergängen am selben Kalendertag schützt `nachRuecknahmeNr` neue Erklärungen vor bereits früheren Rücknahmen;
      wenn beide Seiten volle ISO-Zeitstempel tragen, wird zeitstempelgenau verglichen. Alt-Einträge fallen auf den Datumsvergleich zurück. */

@@ -93,10 +93,11 @@ export default async (req) => {
     if (modus === "an" && !notschalter(bestand) && hilfeGateway() && mandantH) {
       tarifH = await tarifZugriffPruefen({ store: store(), s: { ...s, rolle: rolleWirksam }, betrieb: mandantH, funktionsNr: "R16", pfad, art: "lesen", k: kennungPerson(s) });
     }
+    const hilfeSitzung = { ...s, rolle: rolleWirksam, ...(typeof s.person === "number" ? { person: String(s.person) } : {}) };
     const r = tarifH && tarifH.blockiert
-      ? await hilfeBeantworten({ rolle: rolleWirksam, frage: rumpf.frage, modus, gateway: null, sitzung: { ...s, rolle: rolleWirksam } })
+      ? await hilfeBeantworten({ rolle: rolleWirksam, frage: rumpf.frage, modus, gateway: null, sitzung: hilfeSitzung })
       : await hilfeBeantworten({ rolle: rolleWirksam, frage: rumpf.frage, modus,
-        gateway: notschalter(bestand) ? null : hilfeGateway(), sitzung: { ...s, rolle: rolleWirksam } });
+        gateway: notschalter(bestand) ? null : hilfeGateway(), sitzung: hilfeSitzung });
     if (!r.ok) return mitTarifHinweis(antwort({ fehler: "Ungültig.", code: r.code, text: r.text }, 400), tarifH);
     return mitTarifHinweis(antwort(r), tarifH);
   } catch (e) {

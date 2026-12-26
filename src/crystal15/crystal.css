@@ -1333,6 +1333,149 @@ html[data-v4-aktiv] input[type="checkbox"],
   padding-left: 20px;
 }
 
+/* === PROD-18: Crystal 1.5 Demo-Auswahl & Desktop-Schale (>= 1200 px) === */
+/* Nur bestehende Tokens (--v4-*, --c15-*); 0 Farbliterale, 0 Netzadressen. */
+.c15-demo-gruppe {
+  margin-bottom: 28px;
+}
+.c15-demo-titel {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: .10em;
+  text-transform: uppercase;
+  color: var(--v4-dim);
+  margin: 0 0 12px;
+}
+.c15-demo-raster {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+@media (min-width: 640px) {
+  .c15-demo-raster-mehr {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.c15-demo-karte {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--v4-ziel);
+  box-sizing: border-box;
+  background: var(--v4-flaeche);
+  border: 1px solid var(--v4-line);
+  border-radius: var(--v4-r-gross);
+  padding: 15px 16px;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+  color: var(--v4-text);
+  transition: border-color var(--v4-kurz) var(--v4-kurve), background-color var(--v4-kurz) var(--v4-kurve);
+}
+.c15-demo-karte:hover:not(:disabled),
+.c15-demo-karte:focus-visible:not(:disabled) {
+  border-color: var(--v4-accent);
+  background: var(--v4-accent-light);
+}
+.c15-demo-karte:focus-visible {
+  outline: var(--v4-fokus-breite) solid var(--v4-focus);
+  outline-offset: var(--v4-fokus-abstand);
+}
+.c15-demo-karte:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.c15-demo-karte[aria-busy="true"] {
+  cursor: progress;
+  border-color: var(--v4-accent);
+}
+.c15-demo-kuerzel {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--v4-r-mittel);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--v4-accent-light);
+  color: var(--v4-accent);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.c15-demo-inhalt {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.c15-demo-rolle {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: break-word;
+}
+.c15-demo-betrieb {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--v4-dim);
+  margin-top: 2px;
+  line-height: 1.35;
+  overflow-wrap: break-word;
+}
+.c15-demo-hinweis {
+  display: block;
+  font-size: 12.5px;
+  color: var(--v4-dim);
+  margin-top: 3px;
+  line-height: 1.45;
+  overflow-wrap: break-word;
+}
+.c15-demo-pfeil {
+  color: var(--v4-dim);
+  display: flex;
+  flex-shrink: 0;
+}
+@media (max-width: 389px) {
+  .c15-demo-karte {
+    gap: 10px;
+    padding: 13px 12px;
+  }
+  .c15-demo-kuerzel {
+    width: 36px;
+    height: 36px;
+    font-size: 11.5px;
+  }
+  .c15-demo-rolle {
+    font-size: 14.5px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .c15-demo-karte {
+    transition: none;
+  }
+}
+
+/* Desktop-Schale (>= 1200 px, 6-Bereiche-Navigation): alle interaktiven Schalen-Ziele >= 44 px */
+@media (min-width: 1200px) and (min-height: 501px) {
+  :root[data-v4-app] .kopfleiste :is(.leiste-knopf, .ikn, .suchknopf, .avatarknopf),
+  :root[data-v4-app] .kopfleiste .ikn.ikn-klein,
+  :root[data-v4-app] .seitenleiste .sfuss button {
+    min-width: var(--v4-ziel);
+    min-height: var(--v4-ziel);
+    box-sizing: border-box;
+  }
+  :root[data-v4-app] .unterleiste .utab,
+  :root[data-v4-app] .menue-punkt {
+    min-height: var(--v4-ziel);
+    box-sizing: border-box;
+  }
+  :root[data-v4-app] .unterleiste {
+    padding-bottom: 12px;
+  }
+}
+
 /* === P32-W04-TOUCH-44PX-320PX === */
 /* PB-49 / W05 / UB-08 C-prep: Touch-Ziele >= 44x44 px auf Mobil, Tablet und grobem Zeiger
    (<= 1199 px oder pointer: coarse) sowie 320-px-Feldmodus-Umbruch ohne Desktop-Aenderung (>= 1200 px, feiner Zeiger).

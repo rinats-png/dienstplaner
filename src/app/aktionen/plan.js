@@ -37,6 +37,28 @@ import { personalnummerFehler } from "../../lib/stammdaten-person.js";
 /** Datenreview PR #130 (5): Zugehörigkeit null-sicher sortieren — ab null/leer („von Anfang an“) vor jedem
  *  Datum, gleiche Werte in der bisherigen Reihenfolge (stabile Sortierung, deterministisch). Nicht exportiert:
  *  jeder Export dieser Datei gilt als Aktionsfabrik (pruefungen/wp39-app-aufbau.test.js). */
+/* Nicht exportiert: jeder Export dieser Datei gilt als Aktionsfabrik (pruefungen/wp39-app-aufbau.test.js). */
+const gleichId = (a, b) => a !== null && a !== undefined && b !== null && b !== undefined
+  && String(a) === String(b);
+const SV_TAGE_MAX = 62;
+const subplanerZustaendigImZeitraum = (m, sub, p, von, bis) => {
+  if (!von || !bis || bis < von) return false;
+  const pools = new Set((m.einheiten || []).filter((e) => e && e.pool).map((e) => String(e.id)));
+  const hatZug = Array.isArray(sub.zugehoerigkeit) && sub.zugehoerigkeit.some((z) => z && typeof z === "object");
+  let tage = 0;
+  for (let d = von; d <= bis && tage < SV_TAGE_MAX; d = addDays(d, 1), tage += 1) {
+    const pe = einheitAm(p, d);
+    if (pe === null || pe === undefined || pe === "ALLE" || pools.has(String(pe))) continue;
+    const se = einheitAm(sub, d);
+    const subEinheit = se !== null && se !== undefined
+      ? se
+      : (!hatZug && sub.bereich && sub.bereich !== "ALLE" ? sub.bereich : null);
+    if (subEinheit !== null && subEinheit !== "ALLE" && !pools.has(String(subEinheit))
+      && String(subEinheit) === String(pe)) return true;
+  }
+  return false;
+};
+
 const abSchluessel = (z) => (z && typeof z.ab === "string" ? z.ab : "");
 const zugehoerigkeitSortiert = (liste) => [...liste]
   .sort((a, b) => (abSchluessel(a) < abSchluessel(b) ? -1 : abSchluessel(a) > abSchluessel(b) ? 1 : 0));
@@ -193,21 +215,68 @@ export function aktionenPlan(k) {
           return false;
         }
       },
-      krankUnmittelbar: (pid, von, bis, notiz) => mUpd((m) => {
-        const p = m.personen.find((x) => x.id === pid);
-        const betroffen = [];
-        for (let d = von; d <= bis; d = addDays(d, 1)) if (personTag(m, p, d).dienstId) betroffen.push(d);
-        /* Nicht an Ausgeschiedene, Gesperrte oder Anonymisierte (wie krankEmpfaenger am Server). */
-        const plan = m.personen.filter((x) => imDienst(x, heute()) && !x.anonym && (["leitung", "planer"].includes(x.rolle)
-          || (x.rolle === "subplaner" && x.bereich === einheitAm(p, von))));
-        const nachr = plan.map((x) => baueMitteilung(m, x.id, "planGeaendert",
-          `Krankmeldung: ${p.vorname} ${p.nachname}`,
-          `${fKurz(von)} bis ${fKurz(bis)} · ${betroffen.length} betroffene Dienste${notiz ? ` · ${notiz}` : ""}`,
-          "lage")).filter(Boolean);
-        melde(`Krankmeldung erfasst · ${betroffen.length} betroffene Dienste.`);
-        return { ...m, abwesenheiten: [...m.abwesenheiten, { id: uid("a"), personId: pid, art: "krank", von, bis, notiz }],
-          nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
-      }, "Krankmeldung erfasst"),
+      krankUnmittelbar: (pid, von, bis, notiz) => {
+        let p = null;
+        let betroffen = [];
+        const abwId = uid("a");
+        let mid = null;
+        let geaendert = false;
+        mUpd((m) => {
+          p = (m.personen || []).find((x) => x && gleichId(x.id, pid));
+          if (!p) return m;
+          mid = m.id;
+          betroffen = [];
+          for (let d = von; d <= bis; d = addDays(d, 1)) if (personTag(m, p, d).dienstId) betroffen.push(d);
+          /* Nicht an Ausgeschiedene, Gesperrte, Anonymisierte oder die gemeldete Person selbst (wie krankEmpfaenger am Server);
+             Schichtverantwortung über zugehoerigkeit (Rückfall: bereich ohne zugehoerigkeit) im gesamten Zeitraum [von..bis]. */
+          const plan = (m.personen || []).filter((x) => x && !gleichId(x.id, p.id) && imDienst(x, heute()) && !x.anonym
+            && (["leitung", "planer"].includes(x.rolle)
+              || (x.rolle === "subplaner" && subplanerZustaendigImZeitraum(m, x, p, von, bis))));
+          const nachr = plan.map((x) => baueMitteilung(m, x.id, "planGeaendert",
+            `Krankmeldung: ${p.vorname} ${p.nachname}`,
+            `${fKurz(von)} bis ${fKurz(bis)} · ${betroffen.length} betroffene Dienste${notiz ? ` · ${notiz}` : ""}`,
+            "lage")).filter(Boolean);
+          geaendert = true;
+          return { ...m, abwesenheiten: [...(m.abwesenheiten || []), { id: abwId, personId: pid, art: "krank", von, bis, notiz }],
+            nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
+        }, "Krankmeldung erfasst");
+        if (!geaendert) return Promise.resolve(false);
+        const erfolgText = `Krankmeldung erfasst · ${betroffen.length} betroffene Dienste.`;
+        if (!SP.angemeldet()) {
+          melde(erfolgText);
+          return Promise.resolve(true);
+        }
+        return new Promise((resolve) => {
+          let fertig = false;
+          const abschluss = (wert) => { if (!fertig) { fertig = true; resolve(wert); } };
+          const fehlerMelden = () => {
+            const lage = SP.ausstehend();
+            melde((lage && (lage.grund || lage.text)) || "Die Krankmeldung ließ sich nicht speichern.");
+            abschluss(false);
+          };
+          SP.bestaetigungErwarten(
+            (b) => (b.mandanten || []).some((m) => m.id === mid && (m.abwesenheiten || []).some((a) => a && a.id === abwId)),
+            () => { melde(erfolgText); abschluss(true); },
+            () => { if (!fertig) fehlerMelden(); }
+          );
+          (async () => {
+            /* Der Speicher-Effekt übergibt den Auftrag erst nach dem Zeichnen (wie assistenz.js). */
+            for (let i = 0; i < 40 && !SP.schreibenAusstehend() && !SP.ausstehend(); i += 1)
+              await new Promise((ok) => setTimeout(ok, 50));
+            if (fertig) return;
+            await SP.schreibenAbschliessen();
+            if (fertig) return;
+            if (SP.ausstehend()) { fehlerMelden(); return; }
+            if (SP.schreibenAusstehend()) {
+              melde("Die Krankmeldung ist noch nicht gespeichert. Bitte die Meldung oben beachten.");
+              abschluss(false);
+              return;
+            }
+            melde("Die Krankmeldung ist noch nicht bestätigt. Bitte prüfen und erneut versuchen.");
+            abschluss(false);
+          })();
+        });
+      },
       setzeEinsprung: (pid, d, dienstId, best) => sofortOderKlassisch(k, "einsprung", { pid, d, dienstId, best }, () => mUpd((m0) => {
         let m = m0;
         const p = m.personen.find((x) => x.id === pid);
