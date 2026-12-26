@@ -58,7 +58,8 @@ const eigen = (o, k) => (o && typeof o === "object" && Object.hasOwn(o, k) ? o[k
 export function geminiGatePruefen(env = process.env, jetzt = Date.now) {
   const status = geminiLaufzeitStatus(env, jetzt);
   const fehlend = [...status.fehlend];
-  if (!status.euDatenresidenz) fehlend.push("EU_RESIDENZ_FEHLT");
+  const residenzOk = status.euDatenresidenz === true || status.globalPseudonymisiertFreigegeben === true;
+  if (!residenzOk && !fehlend.includes("EU_RESIDENZ_FEHLT")) fehlend.push("EU_RESIDENZ_FEHLT");
   return Object.freeze({
     offen: fehlend.length === 0,
     fehlend: Object.freeze(fehlend),
@@ -176,6 +177,7 @@ export function erzeugeProduktivesGeminiGateway(optionen = {}) {
     gesamtTagesCredits: optionen.gesamtTagesCredits,
     gesamtHartTagesCredits: optionen.gesamtHartTagesCredits,
     gesamtHartTagesKostenMikroEuro: optionen.gesamtHartTagesKostenMikroEuro,
+    gesamtHartMonatsKostenMikroEuro: optionen.gesamtHartMonatsKostenMikroEuro,
     personJeStunde: optionen.personJeStunde,
     personJeTag: optionen.personJeTag,
     parallelJeBetrieb: optionen.parallelJeBetrieb,

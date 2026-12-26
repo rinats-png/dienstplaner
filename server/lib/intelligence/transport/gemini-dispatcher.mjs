@@ -16,7 +16,7 @@ import {
   geminiLaufzeitStatus,
   mandantenBudgetGrenzen,
 } from "./gemini-status.mjs";
-import { pruefeCreditWirtschaftlichkeit } from "./gemini-katalog.mjs";
+import { geminiKatalogFuerProfil, pruefeCreditWirtschaftlichkeit } from "./gemini-katalog.mjs";
 import {
   geminiGatePruefen,
   geminiLaufzeitFuerServer,
@@ -76,10 +76,12 @@ export function geminiKatalogParitaetPruefen() {
 
 /**
  * Prüft die Wirtschaftlichkeit sämtlicher BE-02-§-2-Tarife (inkl. Zusatzpaket).
- * @param {{ euResidenz?: boolean, euroJeUsd?: number }} [opt]
+ * @param {{ euResidenz?: boolean, euroJeUsd?: number, profil?: string, katalog?: Record<string, any> }} [opt]
  */
 export function geminiWirtschaftlichkeitsBericht(opt = {}) {
   const euResidenz = opt && opt.euResidenz === false ? false : true;
+  const profil = opt && typeof opt.profil === "string" ? opt.profil : "standard";
+  const katalog = opt && opt.katalog ? opt.katalog : geminiKatalogFuerProfil(profil);
   const euroJeUsd = opt && typeof opt.euroJeUsd === "number" && Number.isFinite(opt.euroJeUsd) && opt.euroJeUsd > 0
     ? opt.euroJeUsd
     : 1.0;
@@ -88,7 +90,7 @@ export function geminiWirtschaftlichkeitsBericht(opt = {}) {
   let ok = true;
   let alleTarifeDeckenCredits = true;
   for (const tarifId of TARIFE_BE02) {
-    const erg = pruefeCreditWirtschaftlichkeit(tarifId, { euResidenz, euroJeUsd });
+    const erg = pruefeCreditWirtschaftlichkeit(tarifId, { euResidenz, euroJeUsd, katalog });
     const grenze = tarifId === "zusatzpaket" ? null : mandantenBudgetGrenzen({ tarifId, zusatzpakete: 0 });
     tarife[tarifId] = {
       ...erg,
@@ -100,6 +102,7 @@ export function geminiWirtschaftlichkeitsBericht(opt = {}) {
   return tief({
     ok,
     euResidenz,
+    profil,
     euroJeUsd,
     alleTarifeDeckenCredits,
     tarife,
@@ -117,12 +120,15 @@ export function geminiAktivierungsVorpruefung(env = {}) {
   const wirtschaftlichkeit = geminiWirtschaftlichkeitsBericht({
     euResidenz: status.euDatenresidenz,
     euroJeUsd: status.wechselkursEuroJeUsd,
+    profil: status.profil,
   });
   const hinweise = [];
   if (!status.bereit) {
     hinweise.push(`Aktivierung noch gesperrt: ${status.fehlend.join(", ")}.`);
   }
-  if (!status.euDatenresidenz) {
+  if (status.globalPseudonymisiertFreigegeben) {
+    hinweise.push("gemini_generate läuft im Modus global_pseudonymisiert (0 Klarnamen; API-Call-Logging in Google AI Studio deaktivieren).");
+  } else if (!status.euDatenresidenz) {
     hinweise.push("Kein EU-regionaler Vertex-AI-Endpunkt konfiguriert (europe-west3 mit CDPA/AVV empfohlen).");
   }
   if (!paritaet.ok) {

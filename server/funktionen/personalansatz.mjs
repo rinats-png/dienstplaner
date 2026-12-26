@@ -14,6 +14,7 @@ import { tarifImMonat, TARIF_RANG_VOLL } from "../lib/preise.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { TARIF_FEHLERCODES } from "../lib/tarifzugriff.mjs";
 import { funktionEintrag, rolleDarf } from "../lib/intelligence/positivliste.mjs";
+import { geminiKundenCreditStand } from "../lib/intelligence/transport/gemini-status.mjs";
 import { TAGE_GRENZEN, szenarioParameter } from "../lib/personalansatz.mjs";
 import { personalansatzMitDispatcher } from "../lib/intelligence/funktionen/personalansatz-fakten.mjs";
 
@@ -22,8 +23,9 @@ import { personalansatzMitDispatcher } from "../lib/intelligence/funktionen/pers
 
      POST /api/personalansatz   { funktion: "F10" | "F14", von?, tage?, parameter? }
 
-   Streng fail-closed und rein deterministisch (0 Modell-, Gateway- oder
-   Netzaufrufe; `dispatcher: null`, `zusammenfassung: null`, `kiGestuetzt: false`).
+   Deterministisch im Standard (ohne bereiten Dispatcher: `zusammenfassung: null`,
+   `kiGestuetzt: false`); mit injiziertem `kontext.dispatcher` (und offenen Credits)
+   ergänzt die Route optional einen gegengerechneten KI-Entwurfstext (Strang C).
    - Umgebungsschalter `CENTRIC_PERSONALANSATZ_AN` (nur genau "true"): sonst 404
      vor Origin-, Sitzungs- und Rumpfprüfung (`config.aktiv`).
    - Zugriff ausschließlich für `PERSONALANSATZ_ROLLEN` (`leitung`) nach der
@@ -52,6 +54,33 @@ const MANDANT_SCHLUESSEL = new Set(["mandantId", "betrieb", "bestand", "raum"]);
 const ROLLEN_SET = new Set(PERSONALANSATZ_ROLLEN);
 const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
 const HINWEIS = "Rein deterministische Berechnung ohne Modell und ohne Empfehlung zu Personalmaßnahmen.";
+const HINWEIS_KI = "Deterministische Berechnung mit gegengerechnetem KI-Entwurf (keine Empfehlung zu Personalmaßnahmen).";
+
+function creditsGesperrt(mandant) {
+  const b = mandant && mandant.intelligenceBuchung;
+  if (b === undefined || b === null) return false;
+  if (typeof b !== "object" || Array.isArray(b)) return true;
+  if (b.zusatzpakete !== undefined && !Number.isInteger(b.zusatzpakete)) return true;
+  if (b.verbrauchCredits !== undefined && (typeof b.verbrauchCredits !== "number" || !Number.isFinite(b.verbrauchCredits) || b.verbrauchCredits < 0)) {
+    return true;
+  }
+  const stand = geminiKundenCreditStand({
+    tarifId: b.tarif,
+    zusatzpakete: b.zusatzpakete === undefined ? 0 : b.zusatzpakete,
+    verbrauchCredits: b.verbrauchCredits === undefined ? 0 : b.verbrauchCredits,
+  });
+  return !stand || stand.gesperrt === true;
+}
+
+function waehleDispatcher(optionen, mandant) {
+  if (creditsGesperrt(mandant)) return null;
+  const injiziert = optionen && optionen.dispatcher && typeof optionen.dispatcher.ausfuehren === "function"
+    && typeof optionen.dispatcher.status === "function"
+    ? optionen.dispatcher
+    : null;
+  if (!injiziert) return null;
+  try { return injiziert.status()?.bereit === true ? injiziert : null; } catch { return null; }
+}
 
 /** Nur genau "true" aktiviert die Route; alles andere bleibt fail-closed aus (404). */
 export const personalansatzSchalterAn = (env = process.env) => !!env && typeof env === "object"
@@ -106,10 +135,14 @@ function fremderMandantenVerweis(rumpf, s, mandant) {
   return false;
 }
 
-export default (req) => personalansatzBehandeln(req);
+export default (req, kontext) => personalansatzBehandeln(
+  req,
+  personalansatzSchalterAn(),
+  kontext && kontext.dispatcher ? { dispatcher: kontext.dispatcher } : {},
+);
 
-/** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe: personalansatzSchalterAn()) */
-export async function personalansatzBehandeln(req, an = personalansatzSchalterAn()) {
+/** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe: personalansatzSchalterAn()) @param {{ dispatcher?: any }} [optionen] */
+export async function personalansatzBehandeln(req, an = personalansatzSchalterAn(), optionen = {}) {
   const url = new URL(req.url);
   if (url.pathname !== PFAD) return antwort({ fehler: "Unbekannter Pfad." }, 404);
   if (an !== true) return antwort({ fehler: "Gibt es nicht." }, 404);
@@ -222,9 +255,9 @@ export async function personalansatzBehandeln(req, an = personalansatzSchalterAn
     const sicht = sichtBestand.mandanten[0];
     const zeitraum = { von, bis: addDays(von, tage - 1) };
 
-    /* Bewusst `dispatcher: null`: ausschließlich deterministische Kennzahlen, null LLM-/Netzaufrufe. */
+    const dispatcher = waehleDispatcher(optionen, mandant);
     const ergebnis = await personalansatzMitDispatcher({
-      dispatcher: null,
+      dispatcher,
       sitzung,
       funktion: /** @type {"F10" | "F14"} */ (funktion),
       sicht,
@@ -239,7 +272,8 @@ export async function personalansatzBehandeln(req, an = personalansatzSchalterAn
       }
       return antwort({ ok: false, fehler: "Ungültige Eingabedaten." }, 400);
     }
-    return antwort({ ...ergebnis, funktion, kiGestuetzt: false, hinweis: HINWEIS }, 200);
+    const kiGestuetzt = Boolean(ergebnis.zusammenfassung && ergebnis.zusammenfassung.verfuegbar === true);
+    return antwort({ ...ergebnis, funktion, kiGestuetzt, hinweis: kiGestuetzt ? HINWEIS_KI : HINWEIS }, 200);
   } catch (e) {
     if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." }, 503);
     /* Nie der Text der Ausnahme: er könnte Plandaten oder Geheimnisse nennen. */
@@ -253,4 +287,5 @@ export const config = {
   rumpfMax: RUMPF_MAX,
   aktiv: () => personalansatzSchalterAn(),
   lesegrenze: true,
+  kiDispatcher: true,
 };

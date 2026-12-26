@@ -572,6 +572,26 @@
       "klasse": "konfiguration",
       "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 Google Gemini API: konservativer Wechselkurs EUR/USD, Standard 1.0)"
     },
+    "CENTRIC_GEMINI_GLOBAL_FREIGABE": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 Google Gemini Developer API: genau ja erlaubt global_pseudonymisiert ohne Klarnamen)"
+    },
+    "CENTRIC_GEMINI_PROFIL": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 Modellprofil: standard | qualitaet mit gemini-4-neon & gemini-4-carbon)"
+    },
+    "CENTRIC_KI_VERFUEGBARES_GUTHABEN_EURO": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/intelligence/transport/gemini-status.mjs (BE-02 tatsächlich verfügbares Guthaben in EUR zur Deckelung ohne Doppelverplanung)"
+    },
+    "CENTRIC_KI_ENTWICKLUNG_RESERVE_EURO": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/intelligence/transport/gemini-status.mjs (BE-02 reservierter Entwicklungsanteil in EUR vom gemeinsamen Cloud-Guthaben)"
+    },
+    "CENTRIC_KI_TAGESBUDGET_GESAMT": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 hartes plattformweites Tages-Kostendach in EUR)"
+    },
     "CENTRIC_PUSH_ANMELDUNG_SPERRE": {
       "klasse": "standard-an",
       "werteform": "unbelegt, leer oder false = erlaubt; jede andere Angabe sperrt neue Push-Anmeldungen (Vorgabe erlaubt)",

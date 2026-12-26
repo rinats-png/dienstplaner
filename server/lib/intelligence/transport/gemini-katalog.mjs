@@ -30,6 +30,8 @@ import {
   GEMINI_ABRUFDATUM,
   GEMINI_QUELLEN,
   GEMINI_MODELLKATALOG,
+  GEMINI_MODELLKATALOG_QUALITAET,
+  geminiKatalogFuerProfil,
   GEMINI_OPTIONEN,
   GEMINI_PREISFAKTOREN,
   GEMINI_WECHSELKURS_VORGABE,
@@ -40,6 +42,8 @@ export {
   GEMINI_ABRUFDATUM,
   GEMINI_QUELLEN,
   GEMINI_MODELLKATALOG,
+  GEMINI_MODELLKATALOG_QUALITAET,
+  geminiKatalogFuerProfil,
   GEMINI_OPTIONEN,
   GEMINI_PREISFAKTOREN,
   GEMINI_WECHSELKURS_VORGABE,
@@ -165,7 +169,7 @@ export function erzeugeGeminiKostenrechner(a) {
  * Prüft für einen BE-02-Tarif (oder `zusatzpaket`), ob sämtliche zugesagten Credits
  * unter dem verbindlichen API-Budget-Deckel im typischen Produktionsprofil wirtschaftlich nutzbar sind.
  * @param {"intelligence"|"plus"|"max"|"zusatzpaket"} tarifId
- * @param {{ euResidenz?: boolean, euroJeUsd?: number }} [opt]
+ * @param {{ euResidenz?: boolean, euroJeUsd?: number, katalog?: Record<string, any>, profil?: string }} [opt]
  */
 export function pruefeCreditWirtschaftlichkeit(tarifId, opt = {}) {
   if (!Object.hasOwn(GEMINI_TARIF_DECKEL_BE02, tarifId)) {
@@ -173,9 +177,11 @@ export function pruefeCreditWirtschaftlichkeit(tarifId, opt = {}) {
   }
   const t = GEMINI_TARIF_DECKEL_BE02[tarifId];
   const budgetMikro = "budgetMikroEuro" in t ? t.budgetMikroEuro : t.budgetErhoehungMikroEuro;
-  const reg = geminiRegistryAusKatalog();
+  const katalog = opt.katalog ?? geminiKatalogFuerProfil(opt.profil);
+  const reg = geminiRegistryAusKatalog({ katalog });
   const rechner = erzeugeGeminiKostenrechner({
     registry: reg,
+    katalog,
     ausgabeTokenMax: 8_000,
     aufschlag: opt.euResidenz === false ? GEMINI_PREISFAKTOREN.global.faktor : GEMINI_PREISFAKTOREN.datenresidenzEu.faktor,
     euroJeUsd: opt.euroJeUsd ?? GEMINI_WECHSELKURS_VORGABE.euroJeUsd,
