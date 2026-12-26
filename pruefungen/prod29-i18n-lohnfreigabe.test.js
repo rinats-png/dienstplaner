@@ -215,7 +215,12 @@ describe("PROD-29 ID 82: en/pl/tr Katalog-Parität (inkl. 2027 & Schaltjahr 2028
       expect(Object.keys(ui).sort()).toEqual(["entwurfLabel", "hinweis", "label", "modellHinweis"]);
       for (const variante of [
         { uebersetzung: { status: "vorformuliert", geprueft: false, hinweis: "Vorformuliert" }, erwarteterHinweis: ui.hinweis },
-        { uebersetzung: { status: "modell", geprueft: false, hinweis: "Modell" }, erwarteterHinweis: ui.modellHinweis },
+        {
+          vorlage: { id: "freitext", titel: "Hinweis der Planung" },
+          modell: { status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: false } },
+          uebersetzung: { status: "modell", geprueft: false, hinweis: "Modell" },
+          erwarteterHinweis: ui.modellHinweis,
+        },
         { uebersetzung: undefined, erwarteterHinweis: ui.hinweis },
       ]) {
         const html = renderToStaticMarkup(h(WerkstattEntwurf, {
@@ -223,9 +228,10 @@ describe("PROD-29 ID 82: en/pl/tr Katalog-Parität (inkl. 2027 & Schaltjahr 2028
           ergebnis: {
             status: "ok",
             sprache,
-            vorlage: { id: "planaenderung", titel: "Planänderung" },
+            vorlage: variante.vorlage || { id: "planaenderung", titel: "Planänderung" },
             entwurf: { betreff: "Betreff", text: "Text." },
             empfaenger: [],
+            ...(variante.modell ? { modell: variante.modell } : {}),
             ...(variante.uebersetzung ? { uebersetzung: variante.uebersetzung } : {}),
           },
         }));

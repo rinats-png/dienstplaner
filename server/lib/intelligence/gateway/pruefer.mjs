@@ -160,6 +160,7 @@ export function erlaubtAusPaket(paket) {
   const einheiten = { min: new Set(), h: new Set(), tage: new Set(), personen: new Set(), prozent: new Set(), anzahl: new Set() };
   const f5Platzhalter = new Set();
   let f5Freitext = false;
+  let f5Englisch = false;
   const sammleZahlen = (text) => { for (const m of String(text).matchAll(ZAHL)) { const z = normZahl(m[0]); if (z !== null) zahlen.add(z); } };
   const datum = (d) => { if (typeof d === "string") daten.add(d); };
   const alle = (w) => {
@@ -199,13 +200,21 @@ export function erlaubtAusPaket(paket) {
     }
   }
   /* F5 (Nachrichten-Werkstatt, felder: []): Zahlen, Zeiten, Daten und exakt im Eingabetext vorhandene
-     Katalog-Platzhalter dürfen nur aus paket.fremdtext stammen. Gilt strikt für F5 ohne Fakten. */
+     Katalog-Platzhalter dürfen nur aus paket.fremdtext stammen. Gilt strikt für F5 ohne Fakten.
+     Hinweis zu `f5Englisch`: FAKTENPAKET_SCHEMA (schemas.mjs) hat `additionalProperties: false` ohne
+     `sprache`/`zweck`-Feld (ANFRAGE_SCHEMA fixiert `sprache: "de"`), daher reicht faktenpaket.mjs
+     keine Zielsprache ins Paket durch. Die einzige vertrauenswürdige Unterscheidung zwischen der
+     F5-Übersetzung ins Englische (nachrichten-werkstatt.mjs:315: exakt zwei Blöcke k0 „Stichworte: …“,
+     k1 „Sprache: en“) und der deutschen F5-Vorlagen-/Stichwort-Politur (Zeile 277: ein Block) ist
+     diese exakte Blockform. */
   if (paket && paket.funktion === "F5" && Array.isArray(paket.fremdtext) && paket.fremdtext.length > 0
     && (!Array.isArray(paket.fakten) || paket.fakten.length === 0)) {
     f5Freitext = true;
+    const f5Bloecke = [];
     for (const b of paket.fremdtext) {
       const t = typeof b === "string" ? b : (b && typeof b.text === "string" ? b.text : "");
       if (!t) continue;
+      f5Bloecke.push({ id: typeof b === "string" ? null : b.kapselId, text: t });
       for (const m of t.matchAll(F5_PLATZHALTER_MUSTER)) {
         if (F5_VORLAGEN_PLATZHALTER.has(m[1])) f5Platzhalter.add(m[1]);
       }
@@ -225,8 +234,14 @@ export function erlaubtAusPaket(paket) {
         vorzeichen.set(z, v);
       }
     }
+    f5Englisch = paket.fremdtext.length === 2
+      && f5Bloecke.length === 2
+      && (f5Bloecke[0].id === null || f5Bloecke[0].id === "k0")
+      && (f5Bloecke[1].id === null || f5Bloecke[1].id === "k1")
+      && f5Bloecke[0].text.startsWith("Stichworte: ")
+      && f5Bloecke[1].text === "Sprache: en";
   }
-  return { zahlen, zahlenExakt, zeiten, daten, alias, kennungen, einheiten, feldZahlen, ohneEinheit, vorzeichen, f5Freitext, f5Platzhalter };
+  return { zahlen, zahlenExakt, zeiten, daten, alias, kennungen, einheiten, feldZahlen, ohneEinheit, vorzeichen, f5Freitext, f5Englisch, f5Platzhalter };
 }
 
 /**
@@ -440,10 +455,11 @@ function textPruefen(text, erlaubt, codes) {
   /* Jede Zahl muss aus dem Paket stammen — auch in Verkleidung: Zahlwörter (auch zusammengesetzt und
      gebeugt), Mengen-/Bruchwörter (halb, Dutzend, Viertel, Paar, -fach), Ordnungszahlen, römische
      Ziffern, Brüche (1/2), Tausendertrenner (1.000 ist 1000, nicht 1), Ziffern mit Einheit/Exponent
-     (1e3, 5k, 3x), Ziffern anderer Schriften und Bruch-/Hochzeichen. Im F5-Freitext/Übersetzungspfad
-     (`f5Freitext`) bleiben normale englische Wörter (`ENGLISCH`) und einzelne Buchstaben (`ROEMISCH_EINZELN`)
-     erlaubt; alle übrigen P-02- und Schutzprüfungen gelten unverändert weiter. */
-  const fremdZahlwort = !erlaubt.f5Freitext && (ENGLISCH.test(rest) || ROEMISCH_EINZELN.test(rest));
+     (1e3, 5k, 3x), Ziffern anderer Schriften und Bruch-/Hochzeichen. Nur im F5-Übersetzungspfad ins
+     Englische (`f5Englisch`: `f5Freitext` plus separates `k1`-Block „Sprache: en“) bleiben normale
+     englische Wörter (`ENGLISCH`) und einzelne Buchstaben (`ROEMISCH_EINZELN`) erlaubt; deutsche
+     F5-Vorlagen-/Stichwort-Politur, pl/tr und alle übrigen P-02- und Schutzprüfungen gelten weiter. */
+  const fremdZahlwort = !erlaubt.f5Englisch && (ENGLISCH.test(rest) || ROEMISCH_EINZELN.test(rest));
   if (zahlwoerterIn(rest) || MENGENWORT.test(rest) || fremdZahlwort || ROEMISCH.test(rest) || BRUCH.test(rest)
     || TAUSENDER.test(rest) || ZIFFER_BUCHSTABE.test(rest) || MENGEN_ZUSAMMENSETZUNG.test(rest) || EIN_EINHEIT.test(rest) || ABKUERZUNG_MENGE.test(rest) || ORDINAL_ZIFFER.test(rest) || MAL_AN_ZIFFER.test(rest)) codes.add("P-02");
   /* Ziffer direkt hinter einem Buchstaben (m2, H2O, V2): nur als Teil einer Kennung des Pakets zulässig. */
