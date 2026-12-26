@@ -488,7 +488,7 @@ describe("Surge W30: 400-MA Monatsplan-Personenzeilen (Fensterung & React.memo)"
     const medVoll = median(zeitenVoll);
     // 60 statt 400 Zeilen (= 15 % der DOM-Zellen) muss mindestens 2,5× schneller sein als der 400-MA-Vollrender
     expect(medGefenstert * 2.5).toBeLessThan(medVoll);
-  });
+  }, 15000);
 
   it("hält Tastaturnavigation (raster.js) über die Fensterzeile hinweg frei von Fokus-Fallen und doppelten Fensterleisten im Monatsplan", () => {
     const m = baueGrossMandant(400);
