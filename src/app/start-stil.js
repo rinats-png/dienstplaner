@@ -588,6 +588,9 @@ button.th-k{cursor:pointer;}
 @media (pointer: coarse), (min-width: 600px) and (max-width: 1199px), (max-width: 599px){
   html[data-v4-app] .mp-kompakt > div:first-child .btn,
   html[data-v4-app] .plan-kompakt > div:first-child .btn,
+  html[data-v4-app] .mp-kompakt > div:first-child .sel,
+  html[data-v4-app] .plan-kompakt > div:first-child .sel,
+  html[data-v4-app] .mp-details-kopf,
   html[data-v4-app] .pr-kompakt > div:first-child .btn,
   html[data-v4-app] .pr-kompakt .btn-sm,
   html[data-v4-app] .pr-kompakt .seg button,
@@ -600,6 +603,9 @@ button.th-k{cursor:pointer;}
   html[data-v4-app] .plan-kompakt > div:first-child .btn,
   html[data-v4-app] .pr-kompakt > div:first-child .btn,
   html[data-v4-app] .mk-monat button{height:auto; justify-content:center;}
+  html[data-v4-app] .mp-kompakt > div:first-child .sel,
+  html[data-v4-app] .plan-kompakt > div:first-child .sel,
+  html[data-v4-app] .mp-details-kopf{height:auto;}
   html[data-v4-app] .uv-raster{overflow-x:auto; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain;
     max-width:100%; min-width:0; padding-bottom:4px; gap:4px !important;
     grid-template-columns:minmax(48px, 76px) repeat(7, minmax(44px, 1fr)) !important;}

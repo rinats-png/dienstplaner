@@ -643,6 +643,8 @@ jobs:
         run: npm run pruefung:p35-gesamt
       - name: P36 Härtungen (Live-Demo 25.02, F7B Hygiene/Client-Gate)
         run: npm run pruefung:p36-gesamt
+      - name: P37 Härtungen (TOTP-Fenstergrenze & Nicht-Demo-Flags)
+        run: npm run pruefung:p37-gesamt
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail

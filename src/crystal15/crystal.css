@@ -1447,6 +1447,51 @@ html[data-v4-aktiv] input[type="checkbox"],
     background-clip: content-box !important;
     border-color: transparent !important;
   }
+
+  /* P37-W02 (UB-08-D25 / PB-49): restliche W35-<44px-Kontrollen auf <= 1199 px / pointer: coarse
+     (KI-Summary/Ja-Nein-Inline-MinHeight, Quelle-Links, Rechte-Matrix, Monatsplan-Details & -Select) */
+  :root[data-v4-app] .btn {
+    min-width: var(--v4-ziel) !important;
+    min-height: var(--v4-ziel) !important;
+    box-sizing: border-box;
+  }
+
+  :root[data-v4-app] main details > summary {
+    min-height: var(--v4-ziel) !important;
+    box-sizing: border-box;
+  }
+
+  :root[data-v4-app] main details > summary:not(.mp-details-kopf) {
+    padding-top: 10px !important;
+    padding-bottom: 10px !important;
+  }
+
+  :root[data-v4-app] .mp-details-kopf {
+    min-height: var(--v4-ziel) !important;
+    box-sizing: border-box;
+  }
+
+  :root[data-v4-app] .mp-kompakt > div:first-child .sel,
+  :root[data-v4-app] .plan-kompakt > div:first-child .sel,
+  :root[data-v4-app] .mp-werkzeugleiste .sel {
+    min-height: var(--v4-ziel) !important;
+    height: auto;
+    box-sizing: border-box;
+  }
+
+  :root[data-v4-app] .p0-reife-zeile .p0-reife-text small a {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--v4-ziel);
+    min-height: var(--v4-ziel);
+    box-sizing: border-box;
+  }
+
+  :root[data-v4-app] tbody tr.row td > button[aria-pressed] {
+    min-width: var(--v4-ziel) !important;
+    min-height: var(--v4-ziel) !important;
+    box-sizing: border-box;
+  }
 }
 
 @media (max-width: 599px) {
