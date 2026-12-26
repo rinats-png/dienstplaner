@@ -51,6 +51,7 @@ export const VORSCHLAG_HINWEIS = "Vorschlag, noch keine Änderung";
 export const KLAERUNG_FAELLE_MAX = 50;
 export const KLAERUNG_TAGE_MAX = 62;
 export const ERSATZ_SCHICHTEN_MAX = 14;
+export const DEMO_34A_TESTFALL_PRAEFIX = "Demo-Testfall § 34a:";
 /** Rollen, die die Markierung bekommen. Die Schichtverantwortung („subplaner“) nur für ihren Bereich. */
 /* Die Kundenrolle (alter Probierraum) bekommt weder Markierung noch Ersatz: Sie hat bei Veröffentlichung und
    endgültiger Bestätigung keine Sonderrechte (Betreiberentscheidung RB-Ergänzung 2026-11-11); fail-closed. */
@@ -71,6 +72,59 @@ const rechenbar = (m) => ({ ...m, personen: liste(m.personen), dienstarten: list
   abwesenheiten: liste(m.abwesenheiten), abweichungen: istObj(m.abweichungen) ? m.abweichungen : {},
   einspruenge: liste(m.einspruenge), qualifikationen: liste(m.qualifikationen), einheiten: liste(m.einheiten),
   einstellungen: istObj(m.einstellungen) ? m.einstellungen : {} });
+
+/**
+ * Ergänzt in Demo-Beständen (nur lesend, nie gespeichert) je Betrieb ohne vorhandene
+ * Krankmeldungen genau einen deterministischen, offenen Demo-Fall ohne Anmerkung/Diagnose
+ * (25.02), damit ältere persistierte Demo-Räume in GET /api/bestand eine klärungsbedürftige
+ * Schicht zeigen. Bestehende Fälle (z. B. `demo-klinik`) bleiben unverändert.
+ * @param {any} bestand
+ * @param {string} heuteIso
+ * @returns {any}
+ */
+export function demoKrankmeldungAngleichen(bestand, heuteIso) {
+  if (!istObj(bestand) || !Array.isArray(bestand.mandanten) || !tagGueltig(heuteIso)) return bestand;
+  let geaendert = false;
+  const mandanten = bestand.mandanten.map((m) => {
+    if (!istObj(m) || typeof m.id !== "string" || !m.id || (Array.isArray(m.krankmeldungen) && m.krankmeldungen.length > 0)) return m;
+    const r = rechenbar(m);
+    for (let offset = 0; offset <= 6; offset += 1) {
+      const tag = offset === 0 ? heuteIso : addDays(heuteIso, offset);
+      const p = r.personen.find((x) => x.id !== undefined && x.id !== null && String(x.id) !== ""
+        && x.rolle === "mitarbeiter" && !x.springer && x.imSchichtdienst !== false
+        && !String(x.notiz || "").startsWith(DEMO_34A_TESTFALL_PRAEFIX)
+        && (() => {
+          try {
+            const t = personTag(r, x, tag);
+            return !t.abwesenheit && !!t.dienstId;
+          } catch {
+            return false;
+          }
+        })());
+      if (p) {
+        geaendert = true;
+        return {
+          ...m,
+          krankmeldungen: [{
+            id: `km-demo-${m.id}`,
+            personId: p.id,
+            von: tag,
+            bis: tag,
+            status: "eingegangen",
+            verlauf: [{
+              schritt: "eingegangen",
+              von: p.id,
+              rolle: "mitarbeiter",
+              zeit: `${tag}T07:00:00.000Z`,
+            }],
+          }],
+        };
+      }
+    }
+    return m;
+  });
+  return geaendert ? { ...bestand, mandanten } : bestand;
+}
 
 /**
  * Die klärungsbedürftigen Dienste zu den gegebenen Fällen (nur offene; andere zählen nicht).

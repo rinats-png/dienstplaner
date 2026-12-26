@@ -359,7 +359,8 @@
     "pruefung:p30-gesamt": "vitest run pruefungen/p30-w01-f5-mehrsprachigkeit.test.js pruefungen/p30-w02-demo-klinik.test.js pruefungen/p30-w03-zahlung-mahnwesen.test.js pruefungen/p30-w04-intel-f1-f9-be02.test.js pruefungen/p30-w05-intel-f10-f18-be02.test.js pruefungen/p30-w06-perf5000-jobs.test.js pruefungen/p30-w07-dsgvo-audit-restore.test.js pruefungen/p30-w08-konto-selbststart-readiness.test.js pruefungen/p30-w09-vertrag-kuendigung-b20.test.js pruefungen/p30-w10-branchenfachmodule.test.js pruefungen/p30-w11-selbstbuchung-recht-helfer.test.js pruefungen/p30-w12-planfreigabe-entwurf.test.js",
     "pruefung:p31-gesamt": "vitest run pruefungen/p31-w06-f7b-58-vollstaendig.test.js pruefungen/p31-w07-pb35-regelwerke.test.js pruefungen/p31-w09-datenschutz-storage-sync.test.js pruefungen/p31-w10-schalter-stichtage-tarif.test.js pruefungen/p31-w11-acht-pakete-pb36.test.js pruefungen/p31-w12-abwesenheit-e16-readiness.test.js pruefungen/p31-w13-jahreswechsel-2026-2027.test.js pruefungen/p31-w15-vertex-oauth-gateway.test.js pruefungen/p31-w16-betreiber-wr4-cli.test.js pruefungen/p31-w17-anker-psp.test.js pruefungen/p32-w02-ki-dispatcher-f8-f16-f17.test.js pruefungen/p32-w03-ki-f10-f14-nachtlauf.test.js pruefungen/p32-w04-touch-44px-320px.test.js pruefungen/p32-w05-vorpruefung-haertung.test.js pruefungen/p32-w07-besetzung-cache-heute.test.js",
     "pruefung:p34-gesamt": "vitest run pruefungen/f7b-sidecar-runtime-wiring.test.js pruefungen/p34-w04-ro3-sicht.test.js pruefungen/p34-w06-f7b-multipage-ocr.test.js",
-    "pruefung:p35-gesamt": "vitest run pruefungen/p35-w02-f7b-freigabe-uebernommen.test.js"
+    "pruefung:p35-gesamt": "vitest run pruefungen/p35-w02-f7b-freigabe-uebernommen.test.js",
+    "pruefung:p36-gesamt": "vitest run pruefungen/p36-w01-demo-krankmeldung-live.test.js pruefungen/p36-w02-altplan-upload-hygiene.test.js"
   },
   "dependencies": {
     "@tabler/icons-react": "3.61.0",

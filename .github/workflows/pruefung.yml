@@ -641,6 +641,8 @@ jobs:
         run: npm run pruefung:p34-gesamt
       - name: P35 Härtungen (F7B Freigabe/Übernommen)
         run: npm run pruefung:p35-gesamt
+      - name: P36 Härtungen (Live-Demo 25.02, F7B Hygiene/Client-Gate)
+        run: npm run pruefung:p36-gesamt
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail
