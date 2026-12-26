@@ -316,12 +316,13 @@ describe("Eine fehlgeschlagene Anmeldung verrät nichts", () => {
   it("weist ein gesperrtes Konto ab", async () => {
     const k = await konto(adresse("gesperrt"));
     await A.accountSperren(laden(), k.id);
+    const vorher = (await sitzAblage().list({ prefix: "as:" })).blobs.map((b) => b.key).sort();
     const a = await anfrage({ rumpf: { email: k.email, passwort: GUT } });
     expect(a.status).toBe(401);
     expect(a.daten.fehler).toBe("zugangsdaten");
     /* Keine Sitzung entstanden. */
-    expect((await sitzAblage().list({ prefix: "as:" })).blobs.length)
-      .toBeGreaterThanOrEqual(0);
+    expect((await sitzAblage().list({ prefix: "as:" })).blobs.map((b) => b.key).sort())
+      .toEqual(vorher);
     faelle.push(a.daten.fehler);
   }, LIMIT);
 
