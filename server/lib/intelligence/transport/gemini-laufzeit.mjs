@@ -27,6 +27,7 @@ import {
   erzeugeGeminiKostenrechner,
 } from "./gemini-katalog.mjs";
 import { erzeugeHttpTransport } from "./http-transport.mjs";
+import { erzeugeKostenfenster, kostenfensterTransport } from "../limits/kostenfenster.mjs";
 import {
   GEMINI_ENV_NAMEN,
   mandantenBudgetGrenzen,
@@ -132,9 +133,27 @@ export function erzeugeGeminiLaufzeit(deps) {
   });
   if (deps.startStand !== undefined) limits.ladeStand(deps.startStand);
 
+  const fensterBudgetMikro = Number.isSafeInteger(deps.fensterBudgetMikroEuro) && deps.fensterBudgetMikroEuro > 0
+    ? deps.fensterBudgetMikroEuro
+    : (e.budgetFehler || e.fensterBudgetEuro <= 0 ? 0 : Math.floor(e.fensterBudgetEuro * MIKRO_JE_EURO));
+  const kostenfenster = erzeugeKostenfenster({
+    budgetMikroEuro: fensterBudgetMikro,
+    jetzt: jetztFn,
+  });
+
+  const stufeFuerTransportEingabe = (eingabe) => {
+    if (eingabe && Number.isInteger(eingabe.stufe) && eingabe.stufe >= 1 && eingabe.stufe <= 3) {
+      return eingabe.stufe;
+    }
+    if (eingabe && typeof eingabe.modell === "string" && Object.hasOwn(katalog, eingabe.modell)) {
+      return katalog[eingabe.modell].stufe;
+    }
+    return null;
+  };
+
   let transport = null;
   if (e.urlOk && e.vertexOk && residenzGateOk && (typeof deps.fetchFn === "function" || status.bereit)) {
-    transport = erzeugeHttpTransport({
+    const httpTransport = erzeugeHttpTransport({
       basisUrl: e.basisUrl,
       protokoll: e.protokoll,
       projekt: e.protokoll === "vertex_gemini" ? e.projekt : undefined,
@@ -142,6 +161,19 @@ export function erzeugeGeminiLaufzeit(deps) {
       ...(fristMsEff !== undefined ? { fristMs: fristMsEff } : {}),
       fetchFn: deps.fetchFn,
       netzFreigabe: gateOffen,
+    });
+    transport = kostenfensterTransport(httpTransport, {
+      fenster: kostenfenster,
+      kostenMax: (eingabe) => kostenrechner.kostenMaxJeStufe(
+        stufeFuerTransportEingabe(eingabe),
+        eingabe && Number.isInteger(eingabe.maxAusgabeTokens) && eingabe.maxAusgabeTokens > 0
+          ? { maxAusgabeTokens: eingabe.maxAusgabeTokens }
+          : null,
+      ),
+      kostenIst: (eingabe, res) => kostenrechner.kostenIst(
+        stufeFuerTransportEingabe(eingabe),
+        res && res.daten ? res.daten.nutzung : null,
+      ),
     });
   }
 
@@ -208,6 +240,7 @@ export function erzeugeGeminiLaufzeit(deps) {
     gateOffen,
     registry,
     kostenrechner,
+    kostenfenster,
     anbieter,
     limits,
     gateway,
