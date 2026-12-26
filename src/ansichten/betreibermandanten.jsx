@@ -10,7 +10,7 @@ import { lesbar, NUM } from "../ui/thema.js";
 import { MandantAnlegen } from "../ansichten/mandantanlegen.jsx";
 import { stufenFuer, tarifAusserhalb } from "../stufen.js";
 import { preisversionFuer } from "../../server/lib/preise.mjs";
-import { AKTUELLE_PREISVERSION } from "../../server/lib/preise.mjs";
+import { AKTUELLE_PREISVERSION, tarifImMonat } from "../../server/lib/preise.mjs";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 import { CODEFELD } from "../lib/eingabefelder.js";
 import { RaumZugaenge } from "../komponenten/raum-zugaenge.jsx";
@@ -34,7 +34,8 @@ export function TarifwechselFormular({ s, akt, offenVorgabe = false }) {
   if (!s || typeof s !== "object") s = /** @type {any} */ ({});
   const laufend = betriebstag().slice(0, 7);
   const monate = Array.from({ length: 13 }, (_, i) => monatPlus(laufend, i + 1));
-  const tarife = stufenFuer(AKTUELLE_PREISVERSION).filter((t) => t.id !== s?.tarif);
+  const aktuellTarif = tarifImMonat(s, laufend);
+  const tarife = stufenFuer(AKTUELLE_PREISVERSION).filter((t) => t.id !== aktuellTarif);
   const [offen, setOffen] = useState(offenVorgabe);
   const [zu, setZu] = useState(tarife[0] ? tarife[0].id : "");
   const [zustimmung, setZustimmung] = useState("");
@@ -44,7 +45,9 @@ export function TarifwechselFormular({ s, akt, offenVorgabe = false }) {
   const [laeuft, setLaeuft] = useState(false);
   const sperreRef = useRef(false);
   const vorgemerkt = (s.tarifVerlauf || []).find((e) => e && typeof e.ab === "string" && e.ab > laufend);
-  const name = (stufenFuer(preisversionFuer(s)).find((t) => t.id === s.tarif) || { name: s.tarif || "—" }).name;
+  const stufen = stufenFuer(preisversionFuer(s));
+  const name = (stufen.find((t) => t.id === aktuellTarif) || { name: aktuellTarif || "—" }).name;
+  const zielName = vorgemerkt ? (stufen.find((t) => t.id === vorgemerkt.zu_tarif) || { name: vorgemerkt.zu_tarif || "—" }).name : null;
   const senden = async () => {
     if (sperreRef.current) return;
     sperreRef.current = true;
@@ -55,7 +58,7 @@ export function TarifwechselFormular({ s, akt, offenVorgabe = false }) {
     } catch (e) { setFehler(e.message); } finally { sperreRef.current = false; setCode(""); setLaeuft(false); }
   };
   if (!offen) return (<>
-    <Pill size="sm">{vorgemerkt ? `${name} ab ${vorgemerkt.ab}` : name}</Pill>
+    <Pill size="sm">{vorgemerkt ? `${zielName} ab ${vorgemerkt.ab}` : name}</Pill>
     <Btn size="sm" disabled={!!vorgemerkt} onClick={() => setOffen(true)}>Tarif wechseln</Btn>
   </>);
   return (

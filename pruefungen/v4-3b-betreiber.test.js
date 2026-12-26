@@ -1495,9 +1495,17 @@ function rueckgerechnet(datei) {
       return acc.replace(neu, () => alt);
     }, rohInt3)
     : rohInt3;
-  const rohW26 = Object.hasOwn(NACHTRAG_W26_W13, datei)
+  const rohW26VorTarif = Object.hasOwn(NACHTRAG_W26_W13, datei)
     ? NACHTRAG_W26_W13[datei].reduce((acc, [neu, alt]) => (acc.split(neu).length === 2 ? acc.replace(neu, () => alt) : acc), rohW25)
     : rohW25;
+  const rohW26 = datei === "src/ansichten/betreibermandanten.jsx"
+    ? [
+        ['import { AKTUELLE_PREISVERSION, tarifImMonat } from "../../server/lib/preise.mjs";', 'import { AKTUELLE_PREISVERSION } from "../../server/lib/preise.mjs";'],
+        ['  const aktuellTarif = tarifImMonat(s, laufend);\n  const tarife = stufenFuer(AKTUELLE_PREISVERSION).filter((t) => t.id !== aktuellTarif);', '  const tarife = stufenFuer(AKTUELLE_PREISVERSION).filter((t) => t.id !== s?.tarif);'],
+        ['  const vorgemerkt = (s.tarifVerlauf || []).find((e) => e && typeof e.ab === "string" && e.ab > laufend);\n  const stufen = stufenFuer(preisversionFuer(s));\n  const name = (stufen.find((t) => t.id === aktuellTarif) || { name: aktuellTarif || "—" }).name;\n  const zielName = vorgemerkt ? (stufen.find((t) => t.id === vorgemerkt.zu_tarif) || { name: vorgemerkt.zu_tarif || "—" }).name : null;', '  const vorgemerkt = (s.tarifVerlauf || []).find((e) => e && typeof e.ab === "string" && e.ab > laufend);\n  const name = (stufenFuer(preisversionFuer(s)).find((t) => t.id === s.tarif) || { name: s.tarif || "—" }).name;'],
+        ['    <Pill size="sm">{vorgemerkt ? `${zielName} ab ${vorgemerkt.ab}` : name}</Pill>', '    <Pill size="sm">{vorgemerkt ? `${name} ab ${vorgemerkt.ab}` : name}</Pill>'],
+      ].reduce((acc, [neu, alt]) => (acc.split(neu).length === 2 ? acc.replace(neu, () => alt) : acc), rohW26VorTarif)
+    : rohW26VorTarif;
   const roh = Object.hasOwn(NACHTRAG_P29_W03, datei)
     ? NACHTRAG_P29_W03[datei].reduce((acc, [neu, alt]) => (acc.split(neu).length === 2 ? acc.replace(neu, () => alt) : acc), rohW26)
     : rohW26;

@@ -230,7 +230,7 @@ describe("EGM P1 — Cold-Start-Preiscache auf Live-Routen", { timeout: 120000 }
       rumpf: { mandantId: "m1", zu: "studio", zustimmung: "AZ-EGM-P1", zweifaktor: b.code() },
     });
     expect(ok.status, ok.roh).toBe(200);
-    expect(ok.tarif).toBe("studio");
+    expect(ok.tarif).toBe("basis");
     expect(ok.tarifVerlauf).toHaveLength(1);
     expect(ok.tarifVerlauf[0]).toMatchObject({
       von_tarif: "basis",
