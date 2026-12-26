@@ -1405,6 +1405,11 @@ html[data-v4-aktiv] input[type="checkbox"],
     align-items: center;
   }
 
+  :root[data-v4-app] .st-bereich-knopf {
+    min-height: var(--v4-ziel, 44px);
+    box-sizing: border-box;
+  }
+
   :root[data-v4-app] .tourleiste button,
   :root[data-v4-app] .tourleiste div[style*="flex-direction: column"] > button:not(.btn) {
     min-width: var(--v4-ziel);

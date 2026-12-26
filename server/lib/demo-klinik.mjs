@@ -11,6 +11,7 @@
      - Geteilter Dienst (zwei Abschnitte, Lücke keine Arbeitszeit/Ruhezeit)
      - Funktionsdienste (OP, Anästhesie, Endoskopie)
      - Rotationen (Einsatz, bestätigter Zugehörigkeitswechsel, Pflichtziel)
+     - Offene synthetische Krankmeldung am Stichtag (ohne Notiz/Diagnose, 25.02)
      - §-87-BetrVG-Metadaten (`mitbestimmungsnachweis` im Schema von
        `entwurfsmodell-aktivierung.mjs`, sowie strukturiertes Metadaten-Objekt
        und gültiges `avr-diakonie-rahmen`-Grundgerüst ohne erfundene Tarifwerte)
@@ -501,6 +502,23 @@ export function demoKlinikMandant({ stichtag = DEMO_KLINIK_STICHTAG } = {}) {
     qualifikationen,
     personen,
     abwesenheiten: [],
+    krankmeldungen: [
+      {
+        id: "km-demo-klinik-01",
+        personId: "pk-bk-01",
+        von: tag,
+        bis: tag,
+        status: "eingegangen",
+        verlauf: [
+          {
+            schritt: "eingegangen",
+            von: "pk-bk-01",
+            rolle: "mitarbeiter",
+            zeit: zeitpunkt,
+          },
+        ],
+      },
+    ],
     abweichungen: {
       [`pk-ar-01|${tag}`]: "F",
       [`pk-pf-01|${tag}`]: "F",

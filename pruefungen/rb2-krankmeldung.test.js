@@ -213,7 +213,9 @@ describe("B  Kein Leser zählt einen nicht endgültigen Fall", () => {
          keinen Fall als Abwesenheit (pruefungen/rb5-klaerung.test.js). */
       "server/lib/klaerung.mjs",
       /* W13 (§ 19): nennt "krankmeldungen" ausschließlich in GESPERRTE_UMFAENGE zur expliziten Abweisung. */
-      "server/lib/supportzugriff.mjs"]);
+      "server/lib/supportzugriff.mjs",
+      /* 25.12. (P33-W04): erzeugt ausschließlich einen synthetischen offenen Demo-Fall (25.02); liest keinen Fall als Abwesenheit für Plan, Lohn oder Auswertung. */
+      "server/lib/demo-klinik.mjs"]);
     const treffer = [];
     const lauf = async (dir) => {
       for (const e of await readdir(path.join(WURZEL, dir), { withFileTypes: true })) {
@@ -242,8 +244,10 @@ describe("B  Kein Leser zählt einen nicht endgültigen Fall", () => {
   it("Tagesaufgabe in fachlogik.js zählt nur offene Fälle, nie als Abwesenheit", async () => {
     const q = await readFile(path.join(WURZEL, "src/lib/fachlogik.js"), "utf8");
     const stellen = q.split("\n").filter((z) => z.includes("krankmeldungen"));
-    expect(stellen).toHaveLength(1);
-    expect(stellen[0]).toMatch(/\(m\.krankmeldungen \|\| \[\]\)\.filter/);
+    expect(stellen).toHaveLength(2);
+    /* 25.12. (P33-W04): Zeile 1 setzt in demoOffeneKrankmeldung() ausschließlich einen synthetischen offenen Fall (25.02). */
+    expect(stellen[0]).toBe("  return { ...m, krankmeldungen: [fall] };");
+    expect(stellen[1]).toMatch(/\(m\.krankmeldungen \|\| \[\]\)\.filter/);
   });
 });
 

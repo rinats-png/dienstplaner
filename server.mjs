@@ -1178,6 +1178,27 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
 }
 
 /* ---------------------------------------------------------------------------
+   KI-Batch-Nachtlauf-Takt (P33-W01, F4/F11/F12, lib/intelligence/transport/batch-nachtlauf-takt.mjs):
+   Idempotenter, stoppbarer Takt — strikt fail-closed und verzögert geladen.
+   Nur aktiv, wenn CENTRIC_KI_NACHTLAUF_AN === "1" und `kiNachtlaufGateOffen(process.env)`
+   true liefert (Prozessmodus aktiv und BE-02-Live-Gate offen). Sonst kein Import,
+   kein Timer, kein Lesen der Betriebsliste und null Netzaufrufe.
+   --------------------------------------------------------------------------- */
+/** @type {null | (() => void)} */
+let batchNachtlaufTaktStoppen = null;
+if (process.env.CENTRIC_KI_NACHTLAUF_AN === "1") {
+  import(pathToFileURL(path.join(WURZEL, "server/lib/intelligence/transport/batch-nachtlauf-takt.mjs")).href)
+    .then((m) => {
+      if (beendet) return;
+      if (m.kiNachtlaufGateOffen(process.env)) {
+        batchNachtlaufTaktStoppen = m.batchNachtlaufTaktStoppen;
+        m.batchNachtlaufTaktStarten({ env: process.env });
+      }
+    })
+    .catch((e) => console.error("KI-Nachtlauf-Takt nicht ladbar:", e && e.message ? e.message : e));
+}
+
+/* ---------------------------------------------------------------------------
    Ausfallkette-Takt (P0-C, lib/ausfallkette-takt.mjs): Holt fällige persistente
    `ausfallwarte:*` ab und setzt nach einem Neustart exakt dort fort (keine
    RAM-Timer für Fachfristen). Dunkel, solange AUSFALLKETTE_AN (CENTRIC_AUSFALLKETTE_AN) === false ist.
@@ -1235,6 +1256,7 @@ function beenden(signal) {
   ueberwachungStoppen();
   planerAutoSchedulerStoppen();
   tarifRabattTaktStoppen();
+  if (batchNachtlaufTaktStoppen) batchNachtlaufTaktStoppen();
   preisversionTaktStoppen();
   console.log(`${signal}: Server wird beendet`);
   /* Wiederherstellungsschutz: Bindung noch einmal erneuern, damit eine Kopie aus diesem Lauf nach dem Zurückspielen

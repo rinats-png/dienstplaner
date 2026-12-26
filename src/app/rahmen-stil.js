@@ -377,7 +377,7 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
   .st-bereich{display:flex; flex-wrap:wrap; padding:3px; gap:2px; border-radius:var(--v4-r-gross);
     border:var(--c15-kantenbreite) solid var(--v4-line-soft);
     background:var(--st-kachel); box-shadow:none; width:100%; max-width:100%; box-sizing:border-box;}
-  .st-bereich-knopf{flex:0 1 auto; max-width:100%; padding:5px 10px; font-size:12px; line-height:1.2; min-height:32px;
+  .st-bereich-knopf{flex:0 1 auto; max-width:100%; padding:5px 10px; font-size:12px; line-height:1.2; min-height:var(--v4-ziel, 44px);
     border-radius:var(--v4-r-gross); text-align:left; overflow-wrap:anywhere;}
   .st-bereich-knopf[aria-pressed="true"]{background:var(--rahmen-an-grund); color:var(--rahmen-an-schrift); box-shadow:none; font-weight:620;}
 
@@ -463,11 +463,11 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
 @media (max-width: 359px){
   .kopfleiste{height:50px; padding:0 6px; gap:4px;}
   .kopf-rechts{gap:4px;}
-  .kopfleiste .kopf-menue, .kopfleiste .ikn, .kopfleiste .suchknopf, .kopfleiste .avatarknopf{width:40px; height:40px; min-width:40px; min-height:40px;}
+  .kopfleiste :is(.kopf-menue, .ikn, .suchknopf, .avatarknopf){width:var(--v4-ziel, 44px); height:var(--v4-ziel, 44px); min-width:var(--v4-ziel, 44px); min-height:var(--v4-ziel, 44px);}
   .sw-root main.bereich{padding:6px 10px calc(86px + env(safe-area-inset-bottom));}
   .st-gruss h1{font-size:20px;}
   .st-bereich{border-radius:var(--v4-r-gross); flex-wrap:wrap; width:100%; max-width:100%;}
-  .st-bereich-knopf{padding:5px 9px; font-size:11.5px; min-height:30px; overflow-wrap:anywhere;}
+  .st-bereich-knopf{padding:5px 9px; font-size:11.5px; min-height:var(--v4-ziel, 44px); overflow-wrap:anywhere;}
   .st-aktionen{grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px;}
   .st-aktion{min-height:44px; padding:6px 8px; gap:6px;}
   .st-aktion .st-chip{width:26px; height:26px;}
@@ -488,6 +488,12 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
   .ziel-haken{width:var(--v4-ziel) !important; height:var(--v4-ziel) !important;}
 }
 
+/* P33-W06 (UB-08-D25 / PB-49): Touch-Ziele >= 44 px auch ohne pointer: coarse auf <= 1199 px (ohne Desktop-Eingriff >= 1200 px) */
+@media (pointer: coarse), (max-width: 1199px){
+  .st-bereich-knopf{min-height:var(--v4-ziel, 44px);}
+  .tourleiste button{min-height:var(--v4-ziel, 44px);}
+}
+
 /* Stapeleinladung: Aktionszeilen mit klarem Abstand statt 0 px Aneinanderreihung */
 .stapel-aktionen{display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:10px 0;}
 
@@ -495,7 +501,7 @@ html:has(.tourleiste[aria-label$="eingeklappt"]:not([style*="display: none"])){s
 @media (max-height: 500px) and (orientation: landscape){
   .kopfblock{padding-top:env(safe-area-inset-top);}
   .kopfleiste{height:44px; min-height:44px; padding:0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); gap:6px;}
-  .kopfleiste .kopf-menue, .kopfleiste .ikn, .kopfleiste .suchknopf, .kopfleiste .avatarknopf{min-height:40px; min-width:40px;}
+  .kopfleiste :is(.kopf-menue, .ikn, .suchknopf, .avatarknopf){min-height:var(--v4-ziel, 44px); min-width:var(--v4-ziel, 44px);}
   html[data-v4-app] .unterleiste{height:auto; min-height:40px; padding-block:2px; overflow:hidden;}
   html[data-v4-app] .unterleiste nav{flex-wrap:nowrap !important; overflow-x:auto !important; overflow-y:hidden; gap:4px; align-items:center;
     padding:2px max(34px, env(safe-area-inset-right)) 2px max(24px, env(safe-area-inset-left));

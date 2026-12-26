@@ -115,6 +115,11 @@ describe("P31-W16 WR-4 Offline-CLI (werkzeug/betreiber-wr4.mjs)", () => {
     expect(runCli(["status", "extra-arg"]).status).toBe(1);
     expect(runCli(["status", "--fall"]).status).toBe(1);
     expect(runCli(["status", "--fall", "W-BAD"]).status).toBe(1);
+    for (const bef of ["vertrauensperson-setzen", "fall-eroeffnen", "fall-freigeben"]) {
+      const rJa = runCli([bef, "--ja"]);
+      expect(rJa.status, bef).toBe(1);
+      expect(rJa.stderr, bef).toContain("Unbekannte Option");
+    }
 
     const codeArg = synth("BETR", "CODE", "ARG", "01");
     const rCode = runCli(["fall-eroeffnen", "--code", codeArg]);
@@ -254,6 +259,56 @@ describe("P31-W16 WR-4 Offline-CLI (werkzeug/betreiber-wr4.mjs)", () => {
     ]);
     expect(rEmpty.status).toBe(1);
     expect(rEmpty.stderr).toContain("Vertrauensperson");
+  });
+
+  it("warnt außerhalb von --dry-run auf stderr bei geheimen CLI-Flags ohne Werte zu leaken", () => {
+    const vpZ = synth("vp", "z", "warn");
+    const vpF = synth("vp", "f", "warn");
+    const trZ = synth("tr", "z", "warn");
+    const trF = synth("tr", "f", "warn");
+
+    const rWarnVp = runCli([
+      "vertrauensperson-setzen",
+      "--person", "vp-warn-1",
+      "--zugang", vpZ,
+      "--faktor", vpF,
+      "--verfahren", "persoenlich",
+      "--hinterlegt-von", "admin-warn",
+    ]);
+    expect(rWarnVp.status, rWarnVp.stderr).toBe(0);
+    expect(rWarnVp.stderr).toContain("WARNUNG:");
+    expect(rWarnVp.stderr).toContain("--zugang");
+    expect(rWarnVp.stderr).toContain("--faktor");
+    expect(rWarnVp.stderr).toContain("--stdin");
+    expect(rWarnVp.stderr).not.toContain(vpZ);
+    expect(rWarnVp.stderr).not.toContain(vpF);
+
+    const rDry = runCli([
+      "vertrauensperson-setzen",
+      "--dry-run",
+      "--person", "vp-warn-2",
+      "--zugang", vpZ,
+      "--faktor", vpF,
+      "--verfahren", "persoenlich",
+      "--hinterlegt-von", "admin-warn",
+    ]);
+    expect(rDry.status, rDry.stderr).toBe(0);
+    expect(rDry.stderr).not.toContain("WARNUNG:");
+
+    const rWarnTr = runCli([
+      "fall-eroeffnen",
+      "--traeger-id", "t-warn-1",
+      "--traeger-person", "op-warn-1",
+      "--traeger-zugang", trZ,
+      "--traeger-faktor", trF,
+    ]);
+    expect(rWarnTr.status, rWarnTr.stderr).toBe(0);
+    expect(rWarnTr.stderr).toContain("WARNUNG:");
+    expect(rWarnTr.stderr).toContain("--traeger-zugang");
+    expect(rWarnTr.stderr).toContain("--traeger-faktor");
+    expect(rWarnTr.stderr).toContain("--stdin");
+    expect(rWarnTr.stderr).not.toContain(trZ);
+    expect(rWarnTr.stderr).not.toContain(trF);
   });
 
   it("arbeitet im --dry-run vollständig schreibfrei ohne Vorgangsbuch oder Einmal-Ausgabe", async () => {

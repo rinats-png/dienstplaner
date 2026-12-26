@@ -156,7 +156,7 @@ export function KrankmeldungenOffen({ sitz, akt, oeffneTag }) {
                     .map((k) => `${fKurz(k.datum)} ${dienstName(k.dienstId)}`).join(" · ")}</span>
                   {ersatzErlaubt && (
                     <Btn size="sm" onClick={() => setErsatzFall(ersatzFall === f.id ? null : f.id)} aria-expanded={ersatzFall === f.id}
-                      aria-label={`Ersatz für ${name(f.personId)} vorbereiten`}>{ersatzFall === f.id ? "Vorschlag ausblenden" : "Ersatz vorbereiten"}</Btn>)}
+                      aria-label={`${ersatzFall === f.id ? "Vorschlag ausblenden" : "Ersatz vorbereiten"}: ${name(f.personId)}`}>{ersatzFall === f.id ? "Vorschlag ausblenden" : "Ersatz vorbereiten"}</Btn>)}
                 </div>)}
               {ersatzErlaubt && ersatzFall === f.id && (
                 <div style={{ flexBasis: "100%" }}>

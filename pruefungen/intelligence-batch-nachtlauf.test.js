@@ -289,10 +289,13 @@ describe("N7 Protokollierung ohne personenbezogene Inhalte", () => {
 });
 
 describe("Nicht verdrahtet", () => {
-  it("weder server.mjs noch server/funktionen noch server/lib/*.mjs kennen den Nachtlauf", () => {
-    const k = [path.join(WURZEL, "server.mjs")];
+  it("weder server/funktionen noch server/lib/*.mjs kennen den Nachtlauf; server.mjs bindet nur den fail-closed Takt ein", () => {
+    const k = [];
     for (const d of ["server/funktionen", "server/lib"]) for (const f of readdirSync(path.join(WURZEL, d))) if (f.endsWith(".mjs")) k.push(path.join(WURZEL, d, f));
     for (const f of k) expect(readFileSync(f, "utf8"), f).not.toMatch(/batch-nachtlauf|erzeugeBatchNachtlauf/);
+    const serverSrc = readFileSync(path.join(WURZEL, "server.mjs"), "utf8");
+    expect(serverSrc).not.toMatch(/erzeugeBatchNachtlauf/);
+    expect(serverSrc).toMatch(/if\s*\(process\.env\.CENTRIC_KI_NACHTLAUF_AN === "1"\)\s*\{[\s\S]*?if\s*\(m\.kiNachtlaufGateOffen\(process\.env\)\)\s*\{[\s\S]*?m\.batchNachtlaufTaktStarten\(/);
   });
   it("kein process.env, kein Netz, keine Datei im Nachtlauf", () => {
     const q = readFileSync(path.join(WURZEL, "server/lib/intelligence/funktionen/batch-nachtlauf.mjs"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");

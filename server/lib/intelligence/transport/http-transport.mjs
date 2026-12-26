@@ -49,6 +49,44 @@ const CACHE_MAX_EINTRAEGE = 16;
 
 const PROTOKOLL_SET = new Set(TRANSPORT_PROTOKOLLE);
 const HEADER_NAME_RE = /^[A-Za-z0-9-]+$/;
+const HEADER_NAME_MAX_LEN = 64;
+const VERBOTENE_AUTH_KOEPFE = new Set([
+  "host",
+  "content-type",
+  "content-length",
+  "transfer-encoding",
+  "connection",
+  "keep-alive",
+  "cookie",
+  "set-cookie",
+  "origin",
+  "referer",
+  "accept",
+  "accept-encoding",
+  "accept-language",
+  "user-agent",
+  "upgrade",
+  "te",
+  "trailer",
+  "expect",
+  "forwarded",
+  "proxy-authorization",
+  "proxy-connection",
+  "cache-control",
+  "pragma",
+  "anthropic-version",
+  "authorization",
+]);
+
+function istErlaubterAuthHeader(name) {
+  if (typeof name !== "string" || !name || name.length > HEADER_NAME_MAX_LEN) return false;
+  if (!HEADER_NAME_RE.test(name)) return false;
+  const norm = name.toLowerCase();
+  if (norm.startsWith("x-forwarded-") || norm.startsWith("sec-") || norm.startsWith("proxy-")) {
+    return false;
+  }
+  return !VERBOTENE_AUTH_KOEPFE.has(norm);
+}
 
 import { createHash, createPrivateKey, createSign } from "node:crypto";
 import { basisUrlPruefen } from "./url-pruefung.mjs";
@@ -213,13 +251,17 @@ function nutzlastBauen(protokoll, eingabe) {
   };
 }
 
-function authHeaderBauen(protokoll, schluessel, customHeader) {
+function authHeaderBauen(protokoll, schluessel, customHeader, istOauthToken = false) {
   const header = {
     "content-type": "application/json; charset=utf-8",
     accept: "application/json",
   };
-  if (customHeader && HEADER_NAME_RE.test(customHeader)) {
-    header[customHeader] = schluessel;
+  if (protokoll === "vertex_gemini" && istOauthToken) {
+    header.authorization = `Bearer ${schluessel}`;
+    return header;
+  }
+  if (customHeader && istErlaubterAuthHeader(customHeader)) {
+    header[customHeader.toLowerCase()] = schluessel;
     return header;
   }
   if (protokoll === "anthropic_messages") {
@@ -328,7 +370,45 @@ function antwortNormieren(protokoll, daten) {
 async function textBegrenztLesen(res, maxBytes) {
   const cl = res.headers && typeof res.headers.get === "function" ? res.headers.get("content-length") : null;
   if (cl !== null && /^\d+$/.test(cl.trim()) && Number(cl.trim()) > maxBytes) {
+    if (res.body && typeof res.body.cancel === "function") {
+      await res.body.cancel().catch(() => { /* Stromabbruch bei Content-Length-Überschreitung */ });
+    }
     return { zuGross: true, text: "" };
+  }
+  if (res.body && typeof res.body.getReader === "function") {
+    const reader = res.body.getReader();
+    /** @type {Uint8Array[]} */
+    const teile = [];
+    let gesamt = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value === undefined || value === null) continue;
+        let chunk;
+        if (value instanceof Uint8Array) {
+          chunk = value;
+        } else if (ArrayBuffer.isView(value)) {
+          chunk = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+        } else if (value instanceof ArrayBuffer) {
+          chunk = new Uint8Array(value);
+        } else {
+          throw new TypeError("ANTWORT_CHUNK_UNGUELTIG");
+        }
+        gesamt += chunk.byteLength;
+        if (gesamt > maxBytes) {
+          await reader.cancel().catch(() => { /* Stromabbruch bei Größenüberschreitung */ });
+          return { zuGross: true, text: "" };
+        }
+        if (chunk.byteLength > 0) teile.push(chunk);
+      }
+    } finally {
+      if (typeof reader.releaseLock === "function") {
+        try { reader.releaseLock(); } catch { /* Strom bereits geschlossen */ }
+      }
+    }
+    if (gesamt === 0) return { zuGross: false, text: "" };
+    return { zuGross: false, text: Buffer.concat(teile, gesamt).toString("utf8") };
   }
   const text = await res.text();
   if (Buffer.byteLength(text, "utf8") > maxBytes) {
@@ -381,7 +461,13 @@ export function erzeugeHttpTransport(o) {
   const antwortBytesMax = o && Number.isInteger(o.antwortBytesMax) && o.antwortBytesMax >= 64
     ? o.antwortBytesMax
     : TRANSPORT_STANDARD.antwortBytesMax;
-  const customHeader = o && typeof o.authKopf === "string" ? o.authKopf.trim() : "";
+  const customHeaderRoh = o && o.authKopf !== undefined && o.authKopf !== null
+    ? (typeof o.authKopf === "string" ? o.authKopf.trim() : null)
+    : "";
+  if (customHeaderRoh === null || (customHeaderRoh !== "" && !istErlaubterAuthHeader(customHeaderRoh))) {
+    throw new Error("TRANSPORT_AUTH_KOPF_UNGUELTIG");
+  }
+  const customHeader = customHeaderRoh ? customHeaderRoh.toLowerCase() : "";
   /** @type {Map<string, { token: string, ablaufMs: number }>} */
   const tokenCache = new Map();
   /** @type {Map<string, Promise<{ ok: true, token: string } | { ok: false, status: number }>>} */
@@ -467,6 +553,7 @@ export function erzeugeHttpTransport(o) {
     if (istSaKandidat) {
       sa = serviceAccountPruefen(rohSchluessel);
       if (!sa) return { status: 401 };
+      if (customHeader) return { status: 400 };
     } else if (protokoll !== "vertex_gemini" && istFremderServiceAccountJson(rohSchluessel)) {
       return { status: 401 };
     }
@@ -505,7 +592,7 @@ export function erzeugeHttpTransport(o) {
     try {
       const res = await fetchImpl(zielUrl, {
         method: "POST",
-        headers: authHeaderBauen(protokoll, authWert, customHeader),
+        headers: authHeaderBauen(protokoll, authWert, customHeader, Boolean(sa)),
         body: payloadText,
         redirect: "error",
         signal: ctrl.signal,

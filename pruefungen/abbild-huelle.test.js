@@ -30,10 +30,11 @@ const lies = (f) => readFileSync(path.join(WURZEL, f), "utf8").replace(/\r\n/g, 
 const PAKETE = Object.keys(JSON.parse(lies("package.json")).dependencies || {});
 
 /* Berechnete import(), deren Ziele anderweitig erfasst sind (Anzahl je Datei):
-   server.mjs lädt alle Dateien aus server/funktionen/ (liegen vollständig im Bild);
+   server.mjs lädt alle Dateien aus server/funktionen/ (liegen vollständig im Bild)
+   sowie verzögert und fail-closed server/lib/intelligence/transport/batch-nachtlauf-takt.mjs (P33-W01);
    in den beiden Werkzeugen ist es die Definition von imp(), deren Aufrufe verfolgt werden. */
 const BEKANNT_BERECHNET = {
-  "server.mjs": 1,
+  "server.mjs": 2,
   "werkzeug/betreiber-2fa-zuruecksetzen.mjs": 1,
   "werkzeug/ersteinrichtungscode-neu.mjs": 1,
 };
