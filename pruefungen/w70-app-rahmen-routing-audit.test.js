@@ -22,7 +22,7 @@ describe("W70-APP-RAHMEN-ROUTING-AUDIT", () => {
   });
 
   it("Mobile Betreiber- und Kunden-Navigation setzen beide aria-current=\"page\"", () => {
-    const start = app.indexOf('<nav className="snav">');
+    const start = app.indexOf('<nav className="snav"');
     const ende = app.indexOf("</nav>", start);
     expect(start).toBeGreaterThan(-1);
     expect(ende).toBeGreaterThan(start);

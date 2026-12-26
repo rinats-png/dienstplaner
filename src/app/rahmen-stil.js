@@ -220,8 +220,8 @@ html:has(.m-kopf){scroll-padding-top:76px;}
   .leiste-zu .seitenleiste .bereiche .bpille .bname{position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden;
     clip:rect(0,0,0,0); white-space:nowrap; border:0;}
   /* Abzeichen in der oberen rechten Ecke der Pille, klein und bündig innerhalb der 48-px-Pille (kein 5-px-Innenüberlauf, scrollWidth <= clientWidth). */
-  .leiste-zu .seitenleiste .bereiche .bpille .bzahl{position:absolute; top:-2px; right:-0px; margin:0; min-width:16px; height:16px;
-    font-size:10px; line-height:16px; padding:0 4px; pointer-events:none;}
+  .leiste-zu .seitenleiste .bereiche .bpille .bzahl{position:absolute; top:-4px; right:-0px; margin:0; min-width:15px; height:15px;
+    font-size:9.5px; line-height:15px; padding:0 3px; pointer-events:none;}
   .leiste-zu .seitenleiste .bereiche .bpille[aria-current="page"]::before{top:12px; bottom:12px;}
   .leiste-zu .seitenleiste .sfuss{padding:12px 0;}
   .leiste-zu .seitenleiste .sfuss-zeile{flex-direction:column !important; gap:6px !important;}

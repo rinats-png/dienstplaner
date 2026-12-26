@@ -558,7 +558,7 @@ button.c15f-einlass {
   border: 1px solid var(--v4-akzent-auf-dunkel);
 }
 html[data-v4-app] .leiste-zu .seitenleiste .bereiche .c15f-nav-eintrag.bpille .bzahl {
-  top: 1px;
+  top: -4px;
   right: 0;
   max-width: 100%;
   box-sizing: border-box;

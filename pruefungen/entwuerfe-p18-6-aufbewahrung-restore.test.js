@@ -124,7 +124,8 @@ describe("P18-6 Abbilder im Datenschutzlauf", () => {
   it("Review W10 L-1: Abbilder dürfen lückenhaft sein — nur Anlegen und Räumen kennen den Präfix, kein Leser verlässt sich darauf", () => {
     const wo = execSync("git grep -l -F '`veroeffentlicht:${' -- server src", { cwd: path.join(import.meta.dirname, ".."), encoding: "utf8" })
       .trim().split("\n").sort();
-    expect(wo).toEqual(["server/lib/datenschutzlauf.mjs", "server/lib/plan-veroeffentlichen.mjs", "server/lib/raumloeschung.mjs"]);
+    /* demo-klinik.mjs führt den Präfix nur in RAUM_PRAEFIXE zum Aufräumen der Demo-Klinik (kein Leser). */
+    expect(wo).toEqual(["server/lib/datenschutzlauf.mjs", "server/lib/demo-klinik.mjs", "server/lib/plan-veroeffentlichen.mjs", "server/lib/raumloeschung.mjs"]);
   });
 
   it("Review W10 I-1: ein Fehler beim Räumen der Abbilder steht im Vermerk, der übrige Lauf geht weiter", async () => {

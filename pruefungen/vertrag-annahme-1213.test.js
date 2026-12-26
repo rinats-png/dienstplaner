@@ -13,7 +13,7 @@ const WIRT = "127.0.0.1:3000";
 const JETZT = "2026-12-06T09:00:00Z";
 const PFEFFER = "pfeffer-w215-nur-zum-pruefen-0123456789";
 const VERMERK = "Kündigung zum Jahresende eingegangen.";
-let VM, wurzel, zustand, laden, daten, B, sitzungAnlegen, A, K, ZF, BZ, VS, VA;
+let VM, wurzel, zustand, laden, daten, B, sitzungAnlegen, A, K, ZF, BZ, VS, VA, VAA;
 
 beforeAll(async () => {
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-va-"));
@@ -37,6 +37,7 @@ beforeAll(async () => {
   BZ = await import("../server/lib/betreiber-zweifaktor.mjs");
   VS = await import("../server/lib/vertragsstatus.mjs");
   VA = await import("../server/lib/vertragsstatus-ablage.mjs");
+  VAA = await import("../server/lib/vertragsannahme-anker.mjs");
   VM = await import("../server/lib/vertragsannahme.mjs");
 }, 120000);
 afterAll(async () => {
@@ -50,6 +51,7 @@ afterEach(async () => {
   vi.setSystemTime(new Date(JETZT));
   for (const b of (await laden().list({ prefix: "vertrag" })).blobs) await laden().delete(b.key);
   await rm(path.join(zustand, VA.VERTRAG_ANKER_DATEI), { force: true });
+  await rm(path.join(zustand, VAA.ANNAHME_ANKER_DATEI), { force: true });
 });
 
 let nr = 0;
