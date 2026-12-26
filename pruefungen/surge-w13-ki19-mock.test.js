@@ -125,12 +125,15 @@ const ALLE_19_IDS = Object.freeze([
 const PII_SONDEN_ALPHA = Object.freeze([
   "Hildegard",
   "Schattenhofer",
+  "HISC",
   "HSCH",
   "Korbinian",
   "Waldkirch",
+  "KOWA",
   "KWAL",
   "Seraphina",
   "Tannenberg",
+  "SETA",
   "884421",
   "884422",
   "884423",
@@ -515,6 +518,8 @@ function baueGeminiGenerateMockStack(opts = {}) {
   const bund = erzeugeSchluesselbund({ env: BUND_ENV });
   const audit = erzeugeAudit({ senke: (e) => auditEreignisse.push(e), jetzt: () => JETZT_MS });
   const zeiten = { stufeMs: 2_000, deadlineMs: 5_000, maxWiederholungen, minRestMs: 0 };
+  let auftragZaehler = 0;
+  const zufallId = () => `w13-auftrag-${String(++auftragZaehler).padStart(4, "0")}`;
 
   const gateway = erzeugeGateway({
     anbieter: mockGeminiAnbieter,
@@ -534,6 +539,7 @@ function baueGeminiGenerateMockStack(opts = {}) {
     zeiten,
     schlafen: async () => {},
     jetzt: () => JETZT_MS,
+    zufallId,
     requireHartTagesKosten: true,
     kostenMaxJeStufe: (s) => kostenrechner.kostenMaxJeStufe(s),
     kostenIst: (s, n) => kostenrechner.kostenIst(s, n),
@@ -554,6 +560,7 @@ function baueGeminiGenerateMockStack(opts = {}) {
     zeiten,
     schlafen: async () => {},
     jetzt: () => JETZT_MS,
+    zufallId,
     requireHartTagesKosten: true,
     kostenMaxJeStufe: (s) => kostenrechner.kostenMaxJeStufe(s),
     kostenIst: (s, n) => kostenrechner.kostenIst(s, n),
@@ -1495,9 +1502,16 @@ describe("W13 §7: PII-Minimierung, Pseudonymisierung & Leck-Abwehr für alle 19
       expect(stack.httpAufrufe).toHaveLength(vor + 1);
 
       const call = stack.httpAufrufe[vor];
+      /* Für kurze 3–4-stellige Kürzel/Codes (z. B. HSCH aus 4 Konsonanten) werden ausschließlich
+         formal gültige 8-Konsonanten-Pseudonyme [PEOD]_[BCDFGHJKLMNPQRSTVWXZ]{8} ausgeblendet,
+         damit Zufallstreffer innerhalb eines Pseudonyms (z. B. P_BHSCHQDR) keinen Fehlalarm
+         auslösen, echte Kürzel-Lecks ("HSCH", "HSCH|...", "Dienst HSCH") aber strikt scheitern. */
+      const ValidesAliasTokenRe = /\b[PEOD]_[BCDFGHJKLMNPQRSTVWXZ]{8}\b/g;
+      const bodyOhneValideAliase = call.bodyText.replace(ValidesAliasTokenRe, "");
       for (const sonde of PII_SONDEN_ALPHA) {
         expect(call.url, `${code} URL leak ${sonde}`).not.toContain(sonde);
-        expect(call.bodyText, `${code} Body leak ${sonde}`).not.toContain(sonde);
+        const zielBody = /^[A-Z0-9]{3,4}$/.test(sonde) ? bodyOhneValideAliase : call.bodyText;
+        expect(zielBody, `${code} Body leak ${sonde}`).not.toContain(sonde);
       }
 
       const outer = JSON.parse(call.bodyText);

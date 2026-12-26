@@ -592,6 +592,14 @@
       "klasse": "konfiguration",
       "quelle": "server/lib/intelligence/transport/gemini-laufzeit.mjs (BE-02 hartes plattformweites Tages-Kostendach in EUR)"
     },
+    "CENTRIC_KI_PROJEKT_OBERGRENZE_EURO": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/intelligence/transport/gemini-status.mjs (BE-02/W112 Google-Projekt-Ausgabenobergrenze in EUR; deckelt Produktivbudget abzüglich 10-Minuten-Kostenfenster)"
+    },
+    "CENTRIC_KI_FENSTER_BUDGET_EURO": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/intelligence/limits/kostenfenster.mjs (BE-02/W112 rollierendes 10-Minuten-Kostenfenster in EUR vor jedem Gemini-Transport, Vorgabe 2.5)"
+    },
     "CENTRIC_PUSH_ANMELDUNG_SPERRE": {
       "klasse": "standard-an",
       "werteform": "unbelegt, leer oder false = erlaubt; jede andere Angabe sperrt neue Push-Anmeldungen (Vorgabe erlaubt)",
