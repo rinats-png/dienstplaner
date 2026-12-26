@@ -25,6 +25,7 @@ import { herkunftErlaubt, bremse, kennungPerson, zuVielAntwort } from "../lib/sc
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { unterRaumsperre } from "../lib/raumsperre.mjs";
+import { betriebstag } from "../lib/betriebszeit.mjs";
 import { erzeugeKiLoeschkontrolle, LoeschkontrolleFehler } from "../lib/ki-loeschkontrolle.mjs";
 import { geminiBetreiberUebersicht } from "../lib/intelligence/transport/gemini-status.mjs";
 
@@ -112,23 +113,48 @@ async function jsonRumpfPruefen(req) {
   return { rumpf };
 }
 
-async function zaehlerStandAusStore(store) {
-  if (!store || typeof store.get !== "function") return null;
+const ROLLUP_BETRIEB_RE = /^[0-9a-f]{16}$/;
+
+async function zaehlerStandAusStore(store, aktuellerMonat) {
+  if (!store || typeof store.get !== "function") {
+    return { stand: null, zaehlerStatus: { status: "fehler", monat: aktuellerMonat, uebersprungen: 0, fehler: "ZAEHLER_STORE_FEHLT" } };
+  }
   try {
     const roh = await store.get("ki:zaehler:roll", { type: "json" });
-    if (!roh || typeof roh !== "object" || !roh.betriebe || typeof roh.betriebe !== "object" || Array.isArray(roh.betriebe)) {
-      return null;
+    if (roh === null || roh === undefined) {
+      return { stand: { betriebe: Object.create(null) }, zaehlerStatus: { status: "ok", monat: aktuellerMonat, uebersprungen: 0 } };
     }
-    const betriebe = {};
+    if (!roh || typeof roh !== "object" || Array.isArray(roh) || !roh.betriebe || typeof roh.betriebe !== "object" || Array.isArray(roh.betriebe)) {
+      return { stand: null, zaehlerStatus: { status: "fehler", monat: aktuellerMonat, uebersprungen: 0, fehler: "ZAEHLER_UNGUELTIG" } };
+    }
+    const betriebe = Object.create(null);
+    let uebersprungen = 0;
     for (const [k, wert] of Object.entries(roh.betriebe)) {
-      if (!wert || typeof wert !== "object" || Array.isArray(wert)) continue;
-      const credits = Number.isFinite(wert.credits) ? wert.credits : (Number.isFinite(wert.crMonat) ? wert.crMonat : 0);
+      if (!ROLLUP_BETRIEB_RE.test(k) || !wert || typeof wert !== "object" || Array.isArray(wert)) {
+        uebersprungen += 1;
+        continue;
+      }
+      let credits;
+      if (Number.isFinite(wert.credits)) {
+        if (wert.monat !== undefined && wert.monat !== aktuellerMonat) continue;
+        credits = wert.credits;
+      } else if (wert.monat === aktuellerMonat && Number.isFinite(wert.crMonat)) {
+        credits = wert.crMonat;
+      } else if (typeof wert.monat === "string" && wert.monat !== aktuellerMonat) {
+        continue;
+      } else {
+        uebersprungen += 1;
+        continue;
+      }
       const aufrufe = Number.isFinite(wert.aufrufe) ? wert.aufrufe : 0;
       betriebe[k] = { credits, aufrufe };
     }
-    return { betriebe };
+    const zaehlerStatus = uebersprungen > 0
+      ? { status: "degradiert", monat: aktuellerMonat, uebersprungen, fehler: "ZAEHLER_EINTRAG_UNGUELTIG" }
+      : { status: "ok", monat: aktuellerMonat, uebersprungen: 0 };
+    return { stand: { betriebe }, zaehlerStatus };
   } catch {
-    return null;
+    return { stand: null, zaehlerStatus: { status: "fehler", monat: aktuellerMonat, uebersprungen: 0, fehler: "ZAEHLER_LESEFEHLER" } };
   }
 }
 
@@ -147,14 +173,19 @@ export async function uebersichtHandler(req, deps = {}) {
     if (raumRef !== null) eingabe.raumRef = raumRef;
     if (betriebHash !== null) eingabe.betriebHash = betriebHash;
     const r = await dienstAus(deps).uebersicht(eingabe);
-    const zaehlerStand = deps && deps.zaehlerStand
-      ? deps.zaehlerStand
-      : await zaehlerStandAusStore((deps && deps.store) || standardStore());
-    const geminiLaufzeit = geminiBetreiberUebersicht({
-      env: (deps && deps.env) || process.env,
-      zaehlerStand,
-      mandanten: deps && Array.isArray(deps.mandanten) ? deps.mandanten : [],
-    });
+    const jetztMs = deps && typeof deps.jetzt === "function" ? deps.jetzt() : Date.now();
+    const aktuellerMonat = betriebstag(new Date(jetztMs)).slice(0, 7);
+    const gelesenZaehler = deps && deps.zaehlerStand
+      ? { stand: deps.zaehlerStand, zaehlerStatus: { status: "ok", monat: aktuellerMonat, uebersprungen: 0 } }
+      : await zaehlerStandAusStore((deps && deps.store) || standardStore(), aktuellerMonat);
+    const geminiLaufzeit = {
+      ...geminiBetreiberUebersicht({
+        env: (deps && deps.env) || process.env,
+        zaehlerStand: gelesenZaehler.stand,
+        mandanten: deps && Array.isArray(deps.mandanten) ? deps.mandanten : [],
+      }),
+      zaehlerStatus: gelesenZaehler.zaehlerStatus,
+    };
     return jsonAntwort({ ...r, geminiLaufzeit }, 200);
   } catch (e) {
     return fehlerAntwort(e);

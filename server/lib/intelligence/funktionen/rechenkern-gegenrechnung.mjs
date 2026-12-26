@@ -215,7 +215,7 @@ export function rechenkernGegenrechnungErzeugen(o) {
         const ist = kennzahlMap(domainFakten);
         if (!soll || !ist || !mapsGleich(soll, ist)) return { ok: false };
       } else if (funktion === "F17" && domainFakten.length > 0) {
-        const sollRoh = regelKonflikteFakten(sicht).filter((f) => f.feld === "kennzahl.wert");
+        const sollRoh = regelKonflikteFakten(sicht, zeitraum).filter((f) => f.feld === "kennzahl.wert");
         const soll = kennzahlMap(sollRoh);
         const ist = kennzahlMap(domainFakten);
         if (!soll || !ist || !mapsGleich(soll, ist)) return { ok: false };

@@ -174,9 +174,11 @@ export function erzeugeBatchLauf(o = {}) {
   const betriebNorm = (s) => {
     const b = s.betrieb;
     if (typeof b === "number" && Number.isInteger(b) && b >= 0) return String(b);
-    if (typeof b === "string" && /^\d{1,6}$/.test(b)) return String(Number(b));
-    if (b === undefined || b === null || b === "") return "0";
-    return String(b);
+    if (typeof b === "string") {
+      const t = b.trim();
+      if (/^\d{1,6}$/.test(t)) return String(Number(t));
+    }
+    throw new KiFehler("KI_EINGABE", "Betrieb ungültig.");
   };
   const betriebKey = (s) => `${s.bestand}|${betriebNorm(s)}`;
   const bereich = (s) => hash([s.bestand, betriebNorm(s), s.person, s.rolle]);
@@ -326,6 +328,7 @@ export function erzeugeBatchLauf(o = {}) {
     if (!gatewayAn(schalter)) throw new GatewayFehler("KI_AUS", "Intelligence ist ausgeschaltet.");
     pruefenSitzung(sitzung);
     if (!BATCH_ROLLEN.includes(sitzung.rolle)) throw new KiFehler("KI_ROLLE", "Diese Rolle darf die Funktion nicht auslösen.");
+    betriebNorm(sitzung);
     const spec = batchSpecLesen(rohSpec);
     for (const e of spec.eintraege) {
       const eintrag = funktionEintrag(e.funktion);

@@ -16,11 +16,40 @@
         `"00"` / `undefined`) & `ki-loeschkontrolle.mjs`: `ki:zaehler:roll`-Auslesung.
    ========================================================================== */
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { readFileSync } from "node:fs";
+import { createElement as h } from "react";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+
+const RT = vi.hoisted(() => ({ aktiv: false, i: 0, slots: [], wartend: [], dirty: false }));
+vi.mock("react", async (original) => {
+  const R = /** @type {any} */ (await original());
+  const slot = (neu) => {
+    const i = RT.i++;
+    if (!(i in RT.slots)) RT.slots[i] = neu();
+    return RT.slots[i];
+  };
+  const gleich = (a, b) => !!a && !!b && a.length === b.length && a.every((x, k) => Object.is(x, b[k]));
+  const useState = (init) => {
+    if (!RT.aktiv) return R.useState(init);
+    const s = slot(() => ({ w: typeof init === "function" ? init() : init }));
+    return [s.w, (x) => { s.w = typeof x === "function" ? x(s.w) : x; RT.dirty = true; }];
+  };
+  const useRef = (init) => (RT.aktiv ? slot(() => ({ current: init })) : R.useRef(init));
+  const useEffect = (fn, deps) => {
+    if (!RT.aktiv) return R.useEffect(fn, deps);
+    const s = slot(() => ({ deps: null, cleanup: null }));
+    if (!gleich(s.deps, deps)) {
+      s.deps = deps;
+      RT.wartend.push(() => {
+        if (typeof s.cleanup === "function") s.cleanup();
+        const c = fn();
+        s.cleanup = typeof c === "function" ? c : null;
+      });
+    }
+  };
+  return { ...R, useState, useRef, useEffect, default: { ...(R.default || R), useState, useRef, useEffect } };
+});
 
 import { kiBuchungAuswerten } from "../server/lib/intelligence-buchung.mjs";
 import { creditsGesperrt as erklaererCredits } from "../server/funktionen/erklaerer.mjs";
@@ -33,7 +62,7 @@ import { governanceBehandeln } from "../server/funktionen/governance.mjs";
 import { uebersichtHandler, KI_LOESCHKONTROLLE_BASIS } from "../server/funktionen/ki-loeschkontrolle.mjs";
 import { erzeugeKiLoeschkontrolle } from "../server/lib/ki-loeschkontrolle.mjs";
 import { ausfallVorschlag } from "../server/lib/intelligence/funktionen/ausfallvorschlag.mjs";
-import { regelKonflikteFakten, vorgabenKonflikte } from "../server/lib/vorgaben-konflikte.mjs";
+import { regelKonflikteFakten, vorgabenKonflikte, F17_FAKTEN_MAX } from "../server/lib/vorgaben-konflikte.mjs";
 import {
   erzeugeProzessFaktenUndGegenrechnung,
   mitAufrufFaktenKontext,
@@ -51,12 +80,11 @@ import {
   spezifikationFuerProfil,
 } from "../server/lib/intelligence/funktionen/gutachten.mjs";
 import { erzeugeBatchLauf } from "../server/lib/intelligence/funktionen/batch-lauf.mjs";
-import { GUTACHTEN_KI_CREDITS, GUTACHTEN_UI } from "../src/ansichten/intelligence/Gutachten.jsx";
+import { GUTACHTEN_KI_CREDITS, GUTACHTEN_UI, PlanGutachten } from "../src/ansichten/intelligence/Gutachten.jsx";
 import { Limits } from "../server/lib/intelligence/gateway/limits.mjs";
 import { MIKRO_JE_EURO } from "../server/lib/intelligence/credits-vorgaben.mjs";
-import { PREISVERSION_BE02, PREISVERSION_2027 } from "../server/lib/preise.mjs";
+import { PREISVERSION_BE02, PREISVERSION_2027, PREISVERSION_1211 } from "../server/lib/preise.mjs";
 
-const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MONAT = "2026-12";
 const HEUTE = "2026-12-10";
 const FESTE_ZEIT_MS = Date.parse("2026-12-26T10:00:00.000Z");
@@ -153,6 +181,34 @@ describe("Wave 25Z · 1. creditsGesperrt() & kiBuchungAuswerten() (kanonisches S
       gesperrt: false,
       creditsGesamt: 2500,
     });
+
+    // Unbekannte oder fehlende Preisversion darf nie still auf aktivePreisversionId() hochgestuft werden.
+    const unbekannteVersion = {
+      preisversion: "2099-99-99",
+      preisgestaltung: { intelligence: { tarif: "plus", ab: "2026-12", zustimmung: ZU("2026-12-01") } },
+    };
+    const fehlendeVersion = {
+      preisgestaltung: { intelligence: { tarif: "plus", ab: "2026-12", zustimmung: ZU("2026-12-01") } },
+    };
+    const ungueltigerWechsel = {
+      preisversion: PREISVERSION_BE02,
+      preisversionZustimmungen: [{ von: "X", datum: "2026-11-01", von_version: "2026-12-11", zu_version: "2026-12-24" }],
+      preisgestaltung: { intelligence: { tarif: "plus", ab: "2026-12", zustimmung: ZU("2026-12-01") } },
+    };
+    expect(kiBuchungAuswerten(unbekannteVersion, MONAT)).toEqual({ quelle: "preisgestaltung", gesperrt: true, standEingabe: null });
+    expect(kiBuchungAuswerten(fehlendeVersion, MONAT)).toEqual({ quelle: "preisgestaltung", gesperrt: true, standEingabe: null });
+    expect(kiBuchungAuswerten(ungueltigerWechsel, MONAT)).toMatchObject({ quelle: "preisgestaltung", gesperrt: false, creditsGesamt: 2500 });
+    expect(kiBuchungAuswerten({
+      preisversion: PREISVERSION_1211,
+      preisgestaltung: { intelligence: { tarif: "plus", ab: "2026-12", zustimmung: ZU("2026-12-01") } },
+    }, MONAT)).toMatchObject({ quelle: "preisgestaltung", gesperrt: false, creditsGesamt: 2500 });
+    // Auch geworfener Fehler aus preisversion(...) (z. B. Getter) führt zu fail-closed statt 500.
+    const werfendeVersion = Object.defineProperty(
+      { preisgestaltung: { intelligence: { tarif: "plus", ab: "2026-12", zustimmung: ZU("2026-12-01") } } },
+      "preisversion",
+      { enumerable: true, get() { throw new Error("kaputt"); } },
+    );
+    expect(kiBuchungAuswerten(werfendeVersion, MONAT)).toEqual({ quelle: "preisgestaltung", gesperrt: true, standEingabe: null });
 
     const ohneZustimmung = {
       preisversion: PREISVERSION_BE02,
@@ -279,13 +335,104 @@ describe("Wave 25Z · 1. creditsGesperrt() & kiBuchungAuswerten() (kanonisches S
       }), true);
       expect(resBad.status).toBe(200);
       expect((await resBad.json()).credits).toBeUndefined();
+
+      // Parität mit kiBuchungAuswerten bei individuelleEinheiten, kostenfreieEinheiten, nachbuchungen und zusatzpakete > 50
+      await B.bestandSchreiben(store, "gov-custom", {
+        version: 9,
+        mandanten: [{
+          id: "m3",
+          name: "Gov Custom",
+          preisversion: PREISVERSION_BE02,
+          preisgestaltung: {
+            intelligence: {
+              tarif: "plus",
+              ab: monat,
+              zustimmung: ZU(tag),
+              individuelleEinheiten: 300,
+              kostenfreieEinheiten: 50,
+              zusatzpakete: [{ monat, anzahl: 51, zustimmung: ZU(tag) }],
+              nachbuchungen: [{ monat, paketId: "zusatz_500", anzahl: 2, zustimmung: ZU(tag) }],
+              verbrauchCredits: 26850,
+            },
+          },
+          einheiten: [],
+          personen: [{ id: "lt", vorname: "A", nachname: "B", rolle: "leitung", bereich: "ALLE" }],
+          einstellungen: {},
+        }],
+      }, { durch: "w25z" });
+      await kontoSchreiben(store, ablageSchluessel("W25Z-GOV3-CODE"), {
+        name: "Lt", bestand: "gov-custom", rolle: "leitung", person: "lt", betrieb: 0, mandantId: "m3", angelegt: "2026-01-01T00:00:00.000Z",
+      });
+      const tokCustom = (await sitzungAnlegen({
+        bestand: "gov-custom", name: "Lt", rolle: "leitung", person: "lt", betrieb: 0, mandantId: "m3", konto: ablageSchluessel("W25Z-GOV3-CODE"),
+      }, 3600_000)).token;
+      const resCustom = await governanceBehandeln(new Request("http://127.0.0.1:3000/api/governance", {
+        headers: { host: "127.0.0.1:3000", authorization: `Bearer ${tokCustom}`, "x-forwarded-for": "10.25.0.3" },
+      }), true);
+      expect(resCustom.status).toBe(200);
+      const dataCustom = await resCustom.json();
+      expect(dataCustom.credits).toMatchObject({
+        tarifId: "plus",
+        creditsGesamt: 26850,
+        creditsVerbraucht: 26850,
+        creditsRest: 0,
+        auslastungProzent: 100,
+        warnstufe: 100,
+        gesperrt: true,
+      });
+
+      // Auch individuelleEinheiten < Tarif-Standard spiegelt exakt kiBuchungAuswerten wider
+      await B.bestandSchreiben(store, "gov-ind", {
+        version: 9,
+        mandanten: [{
+          id: "m4",
+          name: "Gov Ind",
+          preisversion: PREISVERSION_BE02,
+          preisgestaltung: {
+            intelligence: {
+              tarif: "plus",
+              ab: monat,
+              zustimmung: ZU(tag),
+              individuelleEinheiten: 100,
+              kostenfreieEinheiten: 20,
+              verbrauchCredits: 120,
+            },
+          },
+          einheiten: [],
+          personen: [{ id: "lt", vorname: "A", nachname: "B", rolle: "leitung", bereich: "ALLE" }],
+          einstellungen: {},
+        }],
+      }, { durch: "w25z" });
+      await kontoSchreiben(store, ablageSchluessel("W25Z-GOV4-CODE"), {
+        name: "Lt", bestand: "gov-ind", rolle: "leitung", person: "lt", betrieb: 0, mandantId: "m4", angelegt: "2026-01-01T00:00:00.000Z",
+      });
+      const tokInd = (await sitzungAnlegen({
+        bestand: "gov-ind", name: "Lt", rolle: "leitung", person: "lt", betrieb: 0, mandantId: "m4", konto: ablageSchluessel("W25Z-GOV4-CODE"),
+      }, 3600_000)).token;
+      const resInd = await governanceBehandeln(new Request("http://127.0.0.1:3000/api/governance", {
+        headers: { host: "127.0.0.1:3000", authorization: `Bearer ${tokInd}`, "x-forwarded-for": "10.25.0.4" },
+      }), true);
+      expect(resInd.status).toBe(200);
+      expect((await resInd.json()).credits).toMatchObject({
+        tarifId: "plus",
+        creditsGesamt: 120,
+        creditsVerbraucht: 120,
+        creditsRest: 0,
+        gesperrt: true,
+      });
     });
   });
 });
 
 describe("Wave 25Z · 2. 54-F3 ausfaelle & 54-F17 vorgabenKonflikte in hilfe/gateway.mjs", () => {
-  it("F3 leitet ausfaelle an den Dispatcher weiter und erzeugt ersatzKandidaten-Fakten inkl. Gegenrechnung", async () => {
-    const m = f3Mandant();
+  it("F3 leitet ausfaelle und RB-5-/Mehrfachausfall-Ausschlüsse weiter und überspringt fehlerhafte Einträge", async () => {
+    const m = {
+      ...f3Mandant(),
+      personen: [
+        ...f3Mandant().personen,
+        { id: "p3", vorname: "Klara", nachname: "Drei", rolle: "mitarbeiter", bereich: "e1", wochenstunden: 40, zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
+      ],
+    };
     const ausfuehren = vi.fn(async () => ({
       ok: true,
       modus: "gemini_gateway",
@@ -301,7 +448,7 @@ describe("Wave 25Z · 2. 54-F3 ausfaelle & 54-F17 vorgabenKonflikte in hilfe/gat
       anfrage: { ausfaelle: [{ personId: "p1", von: HEUTE }] },
       heute: HEUTE,
       ladeBestand: async () => ({ version: 9, mandanten: [m] }),
-      ausgeschlossenAm: () => [],
+      ausgeschlossenAm: () => ["p2"],
       schalter: SCHALTER_AN,
       funktionenFreigegeben: ["F3"],
       dispatcher,
@@ -310,21 +457,68 @@ describe("Wave 25Z · 2. 54-F3 ausfaelle & 54-F17 vorgabenKonflikte in hilfe/gat
     expect(r.zusammenfassung.verfuegbar).toBe(true);
     expect(ausfuehren).toHaveBeenCalledTimes(1);
     expect(ausfuehren.mock.calls[0][0].ausfaelle).toEqual([{ datum: HEUTE, dienst: "F" }]);
+    expect(ausfuehren.mock.calls[0][0].ausschluss).toEqual([
+      { datum: HEUTE, personId: "p1" },
+      { datum: HEUTE, personId: "p2" },
+    ]);
 
     const { faktenquelle, gegenrechnung } = erzeugeProzessFaktenUndGegenrechnung();
+    // Strenges ISO-Datum, endliche Zahl als dienst, RB-5 + Mehrfachausfall ausgefiltert
     const fakten = mitAufrufFaktenKontext(
-      { sicht: m, heute: HEUTE, imTarif: true, ausfaelle: [{ datum: HEUTE, dienst: "F" }] },
+      {
+        sicht: m,
+        heute: HEUTE,
+        imTarif: true,
+        ausfaelle: [
+          { datum: "2026-02-31", dienst: "F" },
+          { datum: "2026-12-1", dienst: "F" },
+          { datum: HEUTE, dienst: Number.NaN },
+          { datum: HEUTE, dienst: Number.POSITIVE_INFINITY },
+          { datum: HEUTE, dienst: "F" },
+        ],
+        ausschluss: [
+          { datum: HEUTE, personId: "p1" },
+          { datum: HEUTE, personId: "p2" },
+        ],
+      },
       () => faktenquelle({ funktion: "F3", sicht: m, zeitraum: { von: HEUTE, bis: HEUTE } }),
     );
-    expect(fakten.some((f) => f.feld === "kandidat.zulaessig" && f.person === "p2" && f.wert === true)).toBe(true);
+    expect(fakten.some((f) => f.feld === "kandidat.zulaessig" && f.person === "p3" && f.wert === true)).toBe(true);
+    expect(fakten.some((f) => f.person === "p2" && f.feld.startsWith("kandidat."))).toBe(false);
+    expect(fakten.some((f) => f.person === "p1" && f.feld.startsWith("kandidat."))).toBe(false);
     const gg = mitAufrufFaktenKontext(
-      { sicht: m, heute: HEUTE, imTarif: true, ausfaelle: [{ datum: HEUTE, dienst: "F" }] },
+      {
+        sicht: m,
+        heute: HEUTE,
+        imTarif: true,
+        ausfaelle: [
+          { datum: "2026-02-31", dienst: "F" },
+          { datum: HEUTE, dienst: Number.NaN },
+          { datum: HEUTE, dienst: "F" },
+        ],
+        ausschluss: [
+          { datum: HEUTE, personId: "p1" },
+          { datum: HEUTE, personId: "p2" },
+        ],
+      },
       () => gegenrechnung({ ausgabe: { text: "Vorschlag geprüft." }, paket: { funktion: "F3", zeitraum: { von: HEUTE, bis: HEUTE }, fakten } }),
     );
     expect(gg.ok).toBe(true);
+
+    // Nur ungültige Einträge oder korrupter Ausschluss → kein Crash, fail-closed keine Kandidatenfakten
+    const nurKaputt = mitAufrufFaktenKontext(
+      { sicht: m, heute: HEUTE, imTarif: true, ausfaelle: [{ datum: "2026-12-99", dienst: "F" }, { datum: HEUTE, dienst: Number.NaN }] },
+      () => faktenquelle({ funktion: "F3", sicht: m, zeitraum: { von: HEUTE, bis: HEUTE } }),
+    );
+    expect(nurKaputt.some((f) => f.feld.startsWith("kandidat."))).toBe(false);
+    const ausschlussKaputt = mitAufrufFaktenKontext(
+      { sicht: m, heute: HEUTE, imTarif: true, ausfaelle: [{ datum: HEUTE, dienst: "F" }], ausschluss: "kaputt" },
+      () => faktenquelle({ funktion: "F3", sicht: m, zeitraum: { von: HEUTE, bis: HEUTE } }),
+    );
+    expect(ausschlussKaputt.some((f) => f.feld.startsWith("kandidat."))).toBe(false);
   });
 
-  it("F17 erzeugt regelKonflikteFakten aus vorgabenKonflikte(sicht) und prüft sie in gegenrechnung", () => {
+  it("F17 filtert nach Zeitraum, schützt nachId vor inaktiven Duplikaten und deckelt Faktenzahl", () => {
     const m = konfliktMandant();
     expect(vorgabenKonflikte(m)).toHaveLength(1);
     const fk = regelKonflikteFakten(m);
@@ -334,23 +528,65 @@ describe("Wave 25Z · 2. 54-F3 ausfaelle & 54-F17 vorgabenKonflikte in hilfe/gat
     expect(fk.some((f) => f.feld === "kennzahl.wert" && f.wert === 5)).toBe(true);
     expect(fk.some((f) => f.feld === "kennzahl.wert" && f.wert === 3)).toBe(true);
 
+    // Zeitraumfilter: außerhalb [von, bis] → 0 Konflikte; innerhalb → 1 Konflikt
+    const mZeit = {
+      ...m,
+      vorgaben: m.vorgaben.map((v) => ({ ...v, gueltigAb: "2026-11-01", gueltigBis: "2026-11-30" })),
+    };
+    expect(regelKonflikteFakten(mZeit, { von: "2026-12-01", bis: "2026-12-31" })).toEqual([
+      { feld: "kennzahl.wert", ref: "konflikte.anzahl", wert: 0 },
+    ]);
+    expect(regelKonflikteFakten(mZeit, { von: "2026-11-10", bis: "2026-11-20" }).find((f) => f.ref === "konflikte.anzahl")?.wert).toBe(1);
+    expect(regelKonflikteFakten(mZeit, { von: "2026-02-31", bis: "2026-12-31" })).toEqual([
+      { feld: "kennzahl.wert", ref: "konflikte.anzahl", wert: 0 },
+    ]);
+
+    // Inaktives Duplikat mit derselben id überschreibt niemals die aktive regelart
+    const mDup = {
+      ...m,
+      vorgaben: [
+        ...m.vorgaben,
+        { id: "vg-min", name: "Alt", status: "inaktiv", regelart: "blockregel", parameter: {} },
+      ],
+    };
+    expect(regelKonflikteFakten(mDup).find((f) => f.feld === "regel.art" && f.ref === "vg-min")?.wert).toBe("zaehlregel");
+
+    // Harte Obergrenze <= F17_FAKTEN_MAX (120)
+    const vieleRegeln = [];
+    for (let i = 0; i < 20; i++) {
+      vieleRegeln.push(
+        {
+          id: `vmin-${i}`, name: `Min ${i}`, status: "aktiv", regelart: "zaehlregel", staerke: "muss",
+          grundlage: { art: "hausregel" },
+          parameter: { ereignis: `D${i}`, richtung: "mindestens", grenze: 6, fenster: { art: "rollierend", laenge: 7, einheit: "tage" } },
+        },
+        {
+          id: `vmax-${i}`, name: `Max ${i}`, status: "aktiv", regelart: "zaehlregel", staerke: "soll",
+          grundlage: { art: "hausregel" },
+          parameter: { ereignis: `D${i}`, richtung: "hoechstens", grenze: 2, fenster: { art: "rollierend", laenge: 7, einheit: "tage" } },
+        },
+      );
+    }
+    const vieleFakten = regelKonflikteFakten({ ...m, vorgaben: vieleRegeln });
+    expect(vieleFakten.length).toBeLessThanOrEqual(F17_FAKTEN_MAX);
+
     const { faktenquelle, gegenrechnung } = erzeugeProzessFaktenUndGegenrechnung();
     const fakten = mitAufrufFaktenKontext(
-      { sicht: m, heute: HEUTE, imTarif: true },
-      () => faktenquelle({ funktion: "F17", sicht: m, zeitraum: { von: HEUTE, bis: HEUTE } }),
+      { sicht: mZeit, heute: HEUTE, imTarif: true },
+      () => faktenquelle({ funktion: "F17", sicht: mZeit, zeitraum: { von: "2026-11-01", bis: "2026-11-30" } }),
     );
     const kz = fakten.filter((f) => f.feld === "kennzahl.wert" && f.ref && !f.ref.startsWith("plan."));
     expect(kz.length).toBeGreaterThanOrEqual(3);
     const ok = mitAufrufFaktenKontext(
-      { sicht: m, heute: HEUTE, imTarif: true },
-      () => gegenrechnung({ ausgabe: { text: "Konflikt erkannt." }, paket: { funktion: "F17", zeitraum: { von: HEUTE, bis: HEUTE }, fakten } }),
+      { sicht: mZeit, heute: HEUTE, imTarif: true },
+      () => gegenrechnung({ ausgabe: { text: "Konflikt erkannt." }, paket: { funktion: "F17", zeitraum: { von: "2026-11-01", bis: "2026-11-30" }, fakten } }),
     );
     expect(ok.ok).toBe(true);
 
     const manipuliert = fakten.map((f) => (f.ref === "konflikte.anzahl" ? { ...f, wert: 99 } : f));
     const fail = mitAufrufFaktenKontext(
-      { sicht: m, heute: HEUTE, imTarif: true },
-      () => gegenrechnung({ ausgabe: { text: "Konflikt erkannt." }, paket: { funktion: "F17", zeitraum: { von: HEUTE, bis: HEUTE }, fakten: manipuliert } }),
+      { sicht: mZeit, heute: HEUTE, imTarif: true },
+      () => gegenrechnung({ ausgabe: { text: "Konflikt erkannt." }, paket: { funktion: "F17", zeitraum: { von: "2026-11-01", bis: "2026-11-30" }, fakten: manipuliert } }),
     );
     expect(fail.ok).toBe(false);
 
@@ -358,16 +594,122 @@ describe("Wave 25Z · 2. 54-F3 ausfaelle & 54-F17 vorgabenKonflikte in hilfe/gat
   });
 });
 
-describe("Wave 25Z · 3. 54-F18 Gutachten.jsx Bestätigungsschritt", () => {
-  it("erzwingt explizite 8-Credit-Freigabe nur für die KI-Zusammenfassung und lässt das deterministische Gutachten unberührt", () => {
+describe("Wave 25Z · 3. 54-F18 Gutachten.jsx Bestätigungsschritt (verhaltensbasiert)", () => {
+  const findeKnoten = (baum, praedikat) => {
+    if (!baum || typeof baum !== "object") return null;
+    if (Array.isArray(baum)) {
+      for (const x of baum) {
+        const hit = findeKnoten(x, praedikat);
+        if (hit) return hit;
+      }
+      return null;
+    }
+    if (praedikat(baum)) return baum;
+    return baum.props ? findeKnoten(baum.props.children, praedikat) : null;
+  };
+  const nachlauf = () => new Promise((r) => setTimeout(r, 0));
+
+  it("durchläuft Erstellen → KI-Anfordern → Abbrechen → Monatswechsel-Reset → Freigabe mit creditsFreigabe: 8", async () => {
     expect(GUTACHTEN_KI_CREDITS).toBe(8);
     expect(GUTACHTEN_UI.kiKnopf).toContain("8 Credits");
     expect(GUTACHTEN_UI.kiFreigeben).toContain("8 Credits");
-    const quelle = readFileSync(path.join(WURZEL, "src/ansichten/intelligence/Gutachten.jsx"), "utf8");
-    expect(quelle).toContain("creditsFreigabe: GUTACHTEN_KI_CREDITS");
-    expect(quelle).toContain('data-testid="gutachten-ki-bestaetigung"');
-    expect(quelle).toContain('onClick={() => holen()}');
-    expect(quelle).not.toMatch(/style=/);
+
+    RT.slots = [];
+    RT.wartend = [];
+    const statusFn = vi.fn(async () => true);
+    const ladenFn = vi.fn(async (_ym, opt) => ({
+      status: 200,
+      daten: {
+        konflikte: [],
+        gut: [],
+        eng: [],
+        empfehlung: "OK",
+        hinweis: "Hinweis",
+        leer: false,
+        ...(opt && opt.creditsFreigabe === 8
+          ? {
+            zusammenfassung: {
+              verfuegbar: true,
+              text: "Zusammenfassung",
+              kennzeichnung: { kiGestuetzt: true, entwurf: true, veroeffentlicht: false },
+            },
+          }
+          : {}),
+      },
+    }));
+    let props = { ym: "2026-12", sitz: { person: { rolle: "leitung" } }, status: statusFn, laden: ladenFn };
+    const rendere = (neu = {}) => {
+      props = { ...props, ...neu };
+      let baum = null;
+      for (let n = 0; n < 12; n++) {
+        RT.aktiv = true;
+        RT.i = 0;
+        RT.dirty = false;
+        RT.wartend = [];
+        try { baum = PlanGutachten(props); } finally { RT.aktiv = false; }
+        const effekte = RT.wartend;
+        RT.wartend = [];
+        for (const fn of effekte) fn();
+        if (!RT.dirty && !RT.wartend.length) break;
+      }
+      return baum;
+    };
+
+    try {
+      rendere();
+      await nachlauf();
+      let baum = rendere();
+      const erstellen = findeKnoten(baum, (n) => n.props?.children === GUTACHTEN_UI.knopf);
+      expect(erstellen).not.toBeNull();
+      erstellen.props.onClick();
+      await nachlauf();
+      baum = rendere();
+      expect(ladenFn).toHaveBeenCalledTimes(1);
+      expect(ladenFn).toHaveBeenLastCalledWith("2026-12");
+
+      // KI-Anfordern öffnet Bestätigung ohne Laden
+      const kiBtn = findeKnoten(baum, (n) => n.props?.["data-testid"] === "gutachten-ki-anfordern");
+      expect(kiBtn).not.toBeNull();
+      expect(findeKnoten(baum, (n) => n.props?.["data-testid"] === "gutachten-ki-bestaetigung")).toBeNull();
+      kiBtn.props.onClick();
+      baum = rendere();
+      expect(findeKnoten(baum, (n) => n.props?.["data-testid"] === "gutachten-ki-bestaetigung")).not.toBeNull();
+      expect(ladenFn).toHaveBeenCalledTimes(1);
+
+      // Abbrechen schließt Bestätigung ohne Laden
+      const abbrechen = findeKnoten(baum, (n) => n.props?.children === GUTACHTEN_UI.kiAbbrechen);
+      expect(abbrechen).not.toBeNull();
+      abbrechen.props.onClick();
+      baum = rendere();
+      expect(findeKnoten(baum, (n) => n.props?.["data-testid"] === "gutachten-ki-bestaetigung")).toBeNull();
+      expect(ladenFn).toHaveBeenCalledTimes(1);
+
+      // Monatswechsel setzt Ergebnis & Bestätigung zurück
+      findeKnoten(baum, (n) => n.props?.["data-testid"] === "gutachten-ki-anfordern").props.onClick();
+      baum = rendere();
+      expect(findeKnoten(baum, (n) => n.props?.["data-testid"] === "gutachten-ki-bestaetigung")).not.toBeNull();
+      baum = rendere({ ym: "2027-01" });
+      expect(findeKnoten(baum, (n) => n.props?.["data-testid"] === "gutachten-ki-bestaetigung")).toBeNull();
+      expect(findeKnoten(baum, (n) => n.props?.["data-testid"] === "gutachten-ki-anfordern")).toBeNull();
+
+      // Im neuen Monat bestätigte Freigabe sendet creditsFreigabe: 8
+      findeKnoten(baum, (n) => n.props?.children === GUTACHTEN_UI.knopf).props.onClick();
+      await nachlauf();
+      baum = rendere();
+      findeKnoten(baum, (n) => n.props?.["data-testid"] === "gutachten-ki-anfordern").props.onClick();
+      baum = rendere();
+      findeKnoten(baum, (n) => n.props?.["data-testid"] === "gutachten-ki-freigeben").props.onClick();
+      await nachlauf();
+      baum = rendere();
+      expect(ladenFn).toHaveBeenLastCalledWith("2027-01", { creditsFreigabe: 8 });
+      expect(findeKnoten(baum, (n) => n.props?.["data-testid"] === "gutachten-ki-bestaetigung")).toBeNull();
+      expect(findeKnoten(baum, (n) => n.props?.["data-testid"] === "gutachten-ki-anfordern")).toBeNull();
+    } finally {
+      for (const s of RT.slots) if (s && typeof s.cleanup === "function") s.cleanup();
+      RT.slots = [];
+      RT.wartend = [];
+      RT.aktiv = false;
+    }
   });
 });
 
@@ -397,19 +739,42 @@ describe("Wave 25Z · 4. gemini-status.mjs Budget-Härtung & Profil-Auflösung",
     expect(stOk.bereit).toBe(true);
     expect(stOk.wechselkursEuroJeUsd).toBe(0.92);
 
-    for (const bad of ["abc", "0", "-1", "1e1", "0x1", "0.01", "5.01", "999"]) {
+    // Whitespace-only Env-Werte sind ungültig (nicht ungesetzt), "" bleibt ungesetzt
+    const wsBudget = geminiProduktivBudgetAusEnv(basisBudgetEnv({ [GEMINI_ENV_NAMEN.verfuegbaresGuthabenEuro]: "   " }));
+    expect(wsBudget.budgetFehler).toBe(true);
+    expect(wsBudget.effektivesMonatsBudgetEuro).toBe(0);
+    expect(geminiLaufzeitStatus(basisBudgetEnv({ [GEMINI_ENV_NAMEN.verfuegbaresGuthabenEuro]: "   " }), () => FESTE_ZEIT_MS).bereit).toBe(false);
+
+    // Grenzen EUR_JE_USD: 0.1 und 5 gültig, " ", "NaN", "-1", "5.1" ungültig mit spezifischem Fehlercode
+    for (const okVal of ["0.1", "5"]) {
+      const st = geminiLaufzeitStatus(basisBudgetEnv({ [GEMINI_ENV_NAMEN.eurJeUsd]: okVal }), () => FESTE_ZEIT_MS);
+      expect(st.bereit, okVal).toBe(true);
+      expect(st.wechselkursEuroJeUsd, okVal).toBe(Number(okVal));
+    }
+    for (const bad of [" ", "NaN", "abc", "0", "-1", "1e1", "0x1", "0.01", "5.01", "5.1", "999"]) {
       const env = basisBudgetEnv({ [GEMINI_ENV_NAMEN.eurJeUsd]: bad });
       const b = geminiProduktivBudgetAusEnv(env);
       expect(b.budgetFehler, bad).toBe(true);
       expect(b.effektivesMonatsBudgetEuro, bad).toBe(0);
-      expect(geminiLaufzeitStatus(env, () => FESTE_ZEIT_MS).bereit, bad).toBe(false);
+      const st = geminiLaufzeitStatus(env, () => FESTE_ZEIT_MS);
+      expect(st.bereit, bad).toBe(false);
+      expect(st.fehlend, bad).toContain("EUR_JE_USD_UNGUELTIG");
     }
   });
 
-  it("bindet geminiGuthabenPlan ein und löst Profil-Modelle dynamisch auf", () => {
+  it("bindet geminiGuthabenPlan (plan.bereit) ein und löst Profil-Modelle dynamisch auf", () => {
     const b = geminiProduktivBudgetAusEnv(basisBudgetEnv({ [GEMINI_ENV_NAMEN.projektObergrenzeEuro]: "2.5" }));
     expect(b.budgetFehler).toBe(true);
     expect(b.effektivesMonatsBudgetEuro).toBe(0);
+
+    // Reserve >= Guthaben: plan.bereit === false (auch ohne PROJEKT_OBERGRENZE_UNTER_FENSTER) → budgetFehler: true
+    const bErsch = geminiProduktivBudgetAusEnv(basisBudgetEnv({
+      [GEMINI_ENV_NAMEN.verfuegbaresGuthabenEuro]: "40",
+      [GEMINI_ENV_NAMEN.entwicklungsReserveEuro]: "41.06",
+      [GEMINI_ENV_NAMEN.projektObergrenzeEuro]: "70",
+    }));
+    expect(bErsch.budgetFehler).toBe(true);
+    expect(bErsch.effektivesMonatsBudgetEuro).toBe(0);
 
     const qualKat = geminiFunktionsKatalogFuerProfil("qualitaet");
     expect(qualKat.find((e) => e.code === "F3")?.modell).toBe("gemini-4-neon");
@@ -426,7 +791,7 @@ describe("Wave 25Z · 4. gemini-status.mjs Budget-Härtung & Profil-Auflösung",
 });
 
 describe("Wave 25Z · 5. Minor Fixes (batch-lauf & ki-loeschkontrolle)", () => {
-  it("normalisiert betriebKey in batch-lauf.mjs (0 / '0' / '00' / undefined identisch)", async () => {
+  it("normalisiert gültige betrieb-Werte in batch-lauf.mjs (0 / '0' / '00' / ' 0 ') und lehnt fehlende/ungültige ab", async () => {
     const limits = new Limits({
       jetzt: () => FESTE_ZEIT_MS,
       tarifFuer: () => "intelligence",
@@ -457,20 +822,33 @@ describe("Wave 25Z · 5. Minor Fixes (batch-lauf & ki-loeschkontrolle)", () => {
     const a = await batch.starten({ rolle: "leitung", person: "lt", bestand: "raum-1", betrieb: 0 }, spec);
     const b = await batch.starten({ rolle: "leitung", person: "lt", bestand: "raum-1", betrieb: "0" }, spec);
     const c = await batch.starten({ rolle: "leitung", person: "lt", bestand: "raum-1", betrieb: "00" }, spec);
-    const d = await batch.starten({ rolle: "leitung", person: "lt", bestand: "raum-1" }, spec);
+    const d = await batch.starten({ rolle: "leitung", person: "lt", bestand: "raum-1", betrieb: " 0 " }, spec);
+    const e = await batch.starten({ rolle: "leitung", person: "lt", bestand: "raum-1", betrieb: 1 }, spec);
     await batch.warten({ rolle: "leitung", person: "lt", bestand: "raum-1", betrieb: 0 }, a.id);
+    await batch.warten({ rolle: "leitung", person: "lt", bestand: "raum-1", betrieb: 1 }, e.id);
     expect(a.neu).toBe(true);
     expect([b.id, c.id, d.id]).toEqual([a.id, a.id, a.id]);
     expect([b.neu, c.neu, d.neu]).toEqual([false, false, false]);
+    expect(e.id).not.toBe(a.id);
+    expect(e.neu).toBe(true);
+    for (const schlecht of [undefined, null, "", "   ", "-0", "-1", "abc", 1.5]) {
+      const sitzBad = schlecht === undefined
+        ? { rolle: "leitung", person: "lt", bestand: "raum-1" }
+        : { rolle: "leitung", person: "lt", bestand: "raum-1", betrieb: schlecht };
+      await expect(batch.starten(sitzBad, spec), String(schlecht)).rejects.toMatchObject({ code: "KI_EINGABE" });
+    }
   });
 
-  it("liests ki:zaehler:roll in ki-loeschkontrolle uebersichtHandler fail-soft aus", async () => {
+  it("härtet ki:zaehler:roll in ki-loeschkontrolle uebersichtHandler (Schlüssel, Monat, Degradierungsstatus)", async () => {
     const map = new Map();
+    const betriebeObj = JSON.parse(
+      `{"0123456789abcdef":{"monat":"${MONAT}","tag":"${HEUTE}","crMonat":42,"crTag":5,"kMonat":1000},`
+      + `"fedcba9876543210":{"monat":"2026-11","tag":"2026-11-15","crMonat":999,"crTag":0,"kMonat":5000},`
+      + `"__proto__":{"monat":"${MONAT}","tag":"${HEUTE}","crMonat":777,"crTag":0,"kMonat":0}}`,
+    );
     map.set("ki:zaehler:roll", {
       v: 2,
-      betriebe: {
-        "0123456789abcdef": { monat: MONAT, tag: HEUTE, crMonat: 42, crTag: 5, kMonat: 1000 },
-      },
+      betriebe: betriebeObj,
       gesamt: { tag: HEUTE, cr: 5, kTag: 1000 },
       gefaltet: [],
     });
@@ -487,6 +865,7 @@ describe("Wave 25Z · 5. Minor Fixes (batch-lauf & ki-loeschkontrolle)", () => {
       {
         store,
         dienst,
+        jetzt: () => FESTE_ZEIT_MS,
         env: basisBudgetEnv(),
         bremsePruefen: false,
         sitzungPruefen: async () => ({ sitzung: { rolle: "betreiber", zweifaktor: true } }),
@@ -499,6 +878,40 @@ describe("Wave 25Z · 5. Minor Fixes (batch-lauf & ki-loeschkontrolle)", () => {
       bekannteMandanten: 0,
       creditsVerbrauchtGesamt: 42,
       aufrufeGesamt: 0,
+    });
+    expect(json.geminiLaufzeit.zaehlerStatus).toMatchObject({
+      status: "degradiert",
+      monat: MONAT,
+      uebersprungen: 1,
+      fehler: "ZAEHLER_EINTRAG_UNGUELTIG",
+    });
+
+    // Lesefehler ist klar von gesundem Nullverbrauch unterscheidbar
+    const fehlerStore = {
+      async get(k) {
+        if (k === "ki:zaehler:roll") throw new Error("io");
+        return null;
+      },
+      async setJSON() {},
+      async list() { return { blobs: [] }; },
+    };
+    const resFehler = await uebersichtHandler(
+      new Request(`http://127.0.0.1:3000${KI_LOESCHKONTROLLE_BASIS}`, { headers: { host: "127.0.0.1:3000" } }),
+      {
+        store: fehlerStore,
+        dienst: erzeugeKiLoeschkontrolle({ store: fehlerStore, jetzt: () => FESTE_ZEIT_MS }),
+        jetzt: () => FESTE_ZEIT_MS,
+        env: basisBudgetEnv(),
+        bremsePruefen: false,
+        sitzungPruefen: async () => ({ sitzung: { rolle: "betreiber", zweifaktor: true } }),
+      },
+    );
+    expect(resFehler.status).toBe(200);
+    const jsonFehler = await resFehler.json();
+    expect(jsonFehler.geminiLaufzeit.zaehlerStatus).toMatchObject({
+      status: "fehler",
+      monat: MONAT,
+      fehler: "ZAEHLER_LESEFEHLER",
     });
   });
 });

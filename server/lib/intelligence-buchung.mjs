@@ -175,7 +175,7 @@ function legacyBuchungAuswerten(b) {
  * gesetzt sind.
  * @param {any} m Betrieb oder null
  * @param {string} monat JJJJ-MM
- * @returns {{ quelle: "keine" | "preisgestaltung" | "legacy", gesperrt: boolean, standEingabe: null | { tarifId: any, zusatzpakete: number, verbrauchCredits: number }, creditsGesamt?: number, budgetMikroEuro?: number }}
+ * @returns {{ quelle: "keine" | "preisgestaltung" | "legacy", gesperrt: boolean, standEingabe: null | { tarifId: any, zusatzpakete: number, verbrauchCredits: number, creditsGesamt?: number }, creditsGesamt?: number, budgetMikroEuro?: number }}
  */
 export function kiBuchungAuswerten(m, monat) {
   if (!m || typeof m !== "object") return { quelle: "keine", gesperrt: false, standEingabe: null };
@@ -188,10 +188,19 @@ export function kiBuchungAuswerten(m, monat) {
     if (!istObjekt(pgIntel) || typeof monat !== "string" || !MONAT.test(monat)) {
       return { quelle: "preisgestaltung", gesperrt: true, standEingabe: null };
     }
-    const versionId = typeof m.preisversion === "string" && preisversionBekannt(m.preisversion)
-      ? preisversionFuer(m, monat)
-      : aktivePreisversionId();
-    const g = intelligenceImMonat(versionId, m, monat);
+    let g;
+    try {
+      if (m.preisversion !== undefined && m.preisversion !== null && !preisversionBekannt(m.preisversion)) {
+        return { quelle: "preisgestaltung", gesperrt: true, standEingabe: null };
+      }
+      const versionId = preisversionFuer(m, monat);
+      if (!preisversionBekannt(versionId)) {
+        return { quelle: "preisgestaltung", gesperrt: true, standEingabe: null };
+      }
+      g = intelligenceImMonat(versionId, m, monat);
+    } catch {
+      return { quelle: "preisgestaltung", gesperrt: true, standEingabe: null };
+    }
     if (!g || !Number.isInteger(g.creditsGesamt) || g.creditsGesamt <= 0
       || !Number.isSafeInteger(g.budgetMikroEuro) || g.budgetMikroEuro <= 0) {
       return { quelle: "preisgestaltung", gesperrt: true, standEingabe: null };
@@ -211,7 +220,12 @@ export function kiBuchungAuswerten(m, monat) {
       }
       verbrauchCredits = Math.max(verbrauchCredits, leg.standEingabe.verbrauchCredits);
     }
-    const standEingabe = { tarifId: g.tarif, zusatzpakete: g.zusatzpakete, verbrauchCredits };
+    const standEingabe = {
+      tarifId: g.tarif,
+      zusatzpakete: g.zusatzpakete,
+      verbrauchCredits,
+      creditsGesamt: g.creditsGesamt,
+    };
     const gesperrt = Math.round(verbrauchCredits) >= g.creditsGesamt;
     return {
       quelle: "preisgestaltung",

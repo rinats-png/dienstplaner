@@ -116,11 +116,14 @@ const DEZIMAL_RE = /^\d+(?:\.\d{1,6})?$/;
 
 function optionalZahlAusEnv(env, key) {
   const roh = eigen(env, key);
-  if (roh === undefined || roh === null || String(roh).trim() === "") {
+  if (roh === undefined || roh === null || roh === "") {
     return { gesetzt: false, ok: true, wert: null };
   }
+  if (typeof roh !== "string" && typeof roh !== "number") {
+    return { gesetzt: true, ok: false, wert: null };
+  }
   const text = String(roh).trim();
-  if (!DEZIMAL_RE.test(text)) return { gesetzt: true, ok: false, wert: null };
+  if (text === "" || !DEZIMAL_RE.test(text)) return { gesetzt: true, ok: false, wert: null };
   const n = Number(text);
   if (!Number.isFinite(n)) return { gesetzt: true, ok: false, wert: null };
   return { gesetzt: true, ok: true, wert: n };
@@ -200,7 +203,7 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
       fensterBudgetEuro: fensterBasisEuro,
       automatischeAufladungAktiv: false,
     });
-    if (plan.fehler || plan.hinweise.includes("PROJEKT_OBERGRENZE_UNTER_FENSTER")) {
+    if (plan.fehler || !plan.bereit) {
       return Object.freeze({
         monatsbudgetGesamtEuro,
         verfuegbaresGuthabenEuro,
@@ -295,6 +298,7 @@ export function endpunktAusEnv(env, jetzt = Date.now) {
     projekt,
     basisUrl,
     eurJeUsd,
+    eurJeUsdOk: kurs.ok,
     monatsbudgetGesamtEuro: budget.monatsbudgetGesamtEuro,
     verfuegbaresGuthabenEuro: budget.verfuegbaresGuthabenEuro,
     entwicklungsReserveEuro: budget.entwicklungsReserveEuro,
@@ -332,6 +336,7 @@ export function geminiLaufzeitStatus(env = {}, jetzt = Date.now) {
   else if (e.budgetFehler || e.effektivesMonatsBudgetEuro <= 0 || e.effektivesTagesBudgetEuro <= 0 || e.fensterBudgetEuro <= 0) {
     fehlend.push("PRODUKTIV_BUDGET_ERSCHOEPFT");
   }
+  if (!e.eurJeUsdOk) fehlend.push("EUR_JE_USD_UNGUELTIG");
   if (!e.urlOk) fehlend.push("BASIS_URL_UNGUELTIG");
   if (!e.vertexOk) fehlend.push("VERTEX_KONFIG_FEHLT");
   if (!(e.euResidenz || e.globalFreigabe)) fehlend.push("EU_RESIDENZ_FEHLT");

@@ -274,28 +274,58 @@ export function vorgabenKonflikte(m) {
 const F17_KENNUNG_MUSTER = /^[A-Za-z0-9\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF_.:+-]{1,64}$/u;
 const F17_ZAHL_MUSTER = /(?<!\d)\d+(?:[.,]\d+)?/g;
 const F17_WERT_BETRAG_MAX = 1_000_000;
+const F17_TAG_RE = /^\d{4}-\d{2}-\d{2}$/;
+export const F17_FAKTEN_MAX = 120;
+
+const f17IstTag = (s) => typeof s === "string" && F17_TAG_RE.test(s)
+  && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
+  && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 
 /**
  * Liefert die unpersönlichen, deterministischen Fakten (`kennzahl.wert` und `regel.art`)
  * für 54-F17 (Regel-Konflikterklärung) direkt aus `vorgabenKonflikte(m)`.
+ * Mit `zeitraum` werden nur aktive Vorgaben betrachtet, deren Gültigkeit `[zeitraum.von, zeitraum.bis]` schneidet.
+ * `nachId` entsteht ausschließlich aus den aktiven Vorgaben innerhalb `VORGABEN_BETRACHTET`.
  * Stimmt in den zulässigen Zahlenwerten mit `konfliktZahlenMenge` in `server/funktionen/regel-erklaerer.mjs` überein.
  * @param {any} m Betrieb in Rollensicht
+ * @param {{ von?: string, bis?: string } | null} [zeitraum]
  * @returns {Array<{ feld: "kennzahl.wert" | "regel.art", ref: string, wert: number | string }>}
  */
-export function regelKonflikteFakten(m) {
-  const konflikte = vorgabenKonflikte(m);
+export function regelKonflikteFakten(m, zeitraum = null) {
+  let hatZeitraum = false;
+  if (zeitraum !== null && zeitraum !== undefined) {
+    if (!zeitraum || typeof zeitraum !== "object" || !f17IstTag(zeitraum.von) || !f17IstTag(zeitraum.bis) || zeitraum.bis < zeitraum.von) {
+      return [{ feld: "kennzahl.wert", ref: "konflikte.anzahl", wert: 0 }];
+    }
+    hatZeitraum = true;
+  }
+  const alleAktiv = (Array.isArray(m && m.vorgaben) ? m.vorgaben : [])
+    .filter((v) => v && v.status === "aktiv" && v.parameter)
+    .slice(0, VORGABEN_BETRACHTET);
+  const aktiv = hatZeitraum
+    ? alleAktiv.filter((v) => {
+      const ab = typeof v.gueltigAb === "string" && v.gueltigAb ? v.gueltigAb : "0000-00-00";
+      const bis = typeof v.gueltigBis === "string" && v.gueltigBis ? v.gueltigBis : "9999-99-99";
+      return ab <= zeitraum.bis && bis >= zeitraum.von;
+    })
+    : alleAktiv;
+  const konflikte = vorgabenKonflikte(m && typeof m === "object" ? { ...m, vorgaben: aktiv } : m);
   /** @type {Array<{ feld: "kennzahl.wert" | "regel.art", ref: string, wert: number | string }>} */
   const fakten = [{ feld: "kennzahl.wert", ref: "konflikte.anzahl", wert: konflikte.length }];
   if (!konflikte.length) return fakten;
   const nachId = new Map();
-  for (const v of Array.isArray(m && m.vorgaben) ? m.vorgaben : []) {
-    if (v && typeof v === "object" && v.id !== undefined && v.id !== null) nachId.set(String(v.id), v);
+  for (const v of aktiv) {
+    if (v && typeof v === "object" && v.id !== undefined && v.id !== null) {
+      const id = String(v.id);
+      if (!nachId.has(id)) nachId.set(id, v);
+    }
   }
   const geseheneRegeln = new Set();
-  for (let i = 0; i < konflikte.length; i++) {
+  for (let i = 0; i < konflikte.length && fakten.length < F17_FAKTEN_MAX; i++) {
     const k = konflikte[i];
     if (Array.isArray(k.ids)) {
       for (const rohId of k.ids) {
+        if (fakten.length >= F17_FAKTEN_MAX) break;
         const id = String(rohId);
         if (geseheneRegeln.has(id) || !F17_KENNUNG_MUSTER.test(id)) continue;
         const v = nachId.get(id);
@@ -305,9 +335,10 @@ export function regelKonflikteFakten(m) {
         }
       }
     }
-    if (typeof k.ursache === "string") {
+    if (typeof k.ursache === "string" && fakten.length < F17_FAKTEN_MAX) {
       let j = 0;
       for (const treffer of k.ursache.matchAll(F17_ZAHL_MUSTER)) {
+        if (fakten.length >= F17_FAKTEN_MAX) break;
         const rohWert = Number(treffer[0].replace(",", "."));
         if (!Number.isFinite(rohWert) || Math.abs(rohWert) > F17_WERT_BETRAG_MAX) continue;
         const wert = Object.is(rohWert, -0) ? 0 : rohWert;
