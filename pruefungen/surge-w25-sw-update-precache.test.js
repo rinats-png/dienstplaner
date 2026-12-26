@@ -351,7 +351,7 @@ describe("SURGE-W25 (3): ID 74 — Build-Precache für App-Lazy-Chunks, Webfonts
       expect(gestempelt).toContain('"/assets/App-neu1.css"');
       expect(gestempelt).toContain('"/assets/Geist-neu1.woff2"');
       expect(gestempelt).not.toContain("pruefung-neu1.js");
-      expect(gestempelt).not.toContain(".br");
+      expect(gestempelt).not.toContain(".br"); // kollision-ok: Dateiendung der Vorkomprimierung im SW-Pre-Cache
 
       // Simuliert Hintergrund-Update von alter Schale auf neue Fassung + anschließenden Offline-Reload OHNE vorherigen Online-App-Abruf
       const sw = erstelleSwPruefstand({

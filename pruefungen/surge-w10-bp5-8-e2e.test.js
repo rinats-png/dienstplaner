@@ -24,7 +24,7 @@
 
    Ausschließlich synthetische Testdaten im isolierten Temp-Verzeichnis.
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -1224,61 +1224,67 @@ describe("W10 (2–6): End-to-End Flows über BP 5–8 (HTTP, Persistenz, Schich
 
     // 4. Synergie unter CENTRIC_TARIFDURCHSETZUNG=strikt: werk_objektschutz schaltet Wachbuch (M2) & Objektbericht (M3) frei!
     process.env.CENTRIC_TARIFDURCHSETZUNG = "strikt";
-    const tagHeute = betriebstag();
-    // bp7-ma1 für den heutigen Servertag auf Posten po-tor1 einteilen (Wachbuch erlaubt nur heute/gestern)
-    const g7VorWb = await httpAnfrage(daten, "/api/bestand", { token: TOK.bp7Pl });
-    const b7VorWb = kopie(g7VorWb.json.bestand);
-    b7VorWb.mandanten[0].abweichungen[`bp7-ma1|${tagHeute}`] = "F";
-    b7VorWb.mandanten[0].postenPlan[`bp7-ma1|${tagHeute}`] = "po-tor1";
-    const put7VorWb = await httpAnfrage(daten, "/api/bestand", {
-      methode: "PUT",
-      token: TOK.bp7Pl,
-      rumpf: { bestand: b7VorWb, etag: g7VorWb.json.etag },
-    });
-    expect(put7VorWb.status, put7VorWb.text).toBe(200);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-26T12:00:00+01:00"));
+    try {
+      const tagHeute = betriebstag();
+      // bp7-ma1 für den heutigen Servertag auf Posten po-tor1 einteilen (Wachbuch erlaubt nur heute/gestern)
+      const g7VorWb = await httpAnfrage(daten, "/api/bestand", { token: TOK.bp7Pl });
+      const b7VorWb = kopie(g7VorWb.json.bestand);
+      b7VorWb.mandanten[0].abweichungen[`bp7-ma1|${tagHeute}`] = "F";
+      b7VorWb.mandanten[0].postenPlan[`bp7-ma1|${tagHeute}`] = "po-tor1";
+      const put7VorWb = await httpAnfrage(daten, "/api/bestand", {
+        methode: "PUT",
+        token: TOK.bp7Pl,
+        rumpf: { bestand: b7VorWb, etag: g7VorWb.json.etag },
+      });
+      expect(put7VorWb.status, put7VorWb.text).toBe(200);
 
-    const wbRes = await httpAnfrage(daten, "/api/wachbuch", {
-      methode: "POST",
-      token: TOK.bp7Ma1, // bp7-ma1 ist auf po-tor1 (obj-werk1) am heutigen Betriebstag eingeteilt!
-      rumpf: {
-        objektId: "obj-werk1",
-        datum: tagHeute,
-        uhrzeit: "08:00",
-        art: "kontrollgang",
-        text: "Kontrollgang Tanklager Ost ohne Befund",
-      },
-    });
-    expect(wbRes.status, wbRes.text).toBe(200);
-    expect(wbRes.json.eintrag.vonId).toBe("bp7-ma1");
+      const wbRes = await httpAnfrage(daten, "/api/wachbuch", {
+        methode: "POST",
+        token: TOK.bp7Ma1, // bp7-ma1 ist auf po-tor1 (obj-werk1) am heutigen Betriebstag eingeteilt!
+        rumpf: {
+          objektId: "obj-werk1",
+          datum: tagHeute,
+          uhrzeit: "08:00",
+          art: "kontrollgang",
+          text: "Kontrollgang Tanklager Ost ohne Befund",
+        },
+      });
+      expect(wbRes.status, wbRes.text).toBe(200);
+      expect(wbRes.json.eintrag.vonId).toBe("bp7-ma1");
 
-    // Zukunftsdatum im Wachbuch wird fail-closed mit 422 WACHBUCH_TAG abgewiesen
-    const wbZukunft = await httpAnfrage(daten, "/api/wachbuch", {
-      methode: "POST",
-      token: TOK.bp7Ma1,
-      rumpf: { objektId: "obj-werk1", datum: TAG_MO, uhrzeit: "08:00", art: "kontrollgang", text: "Zukunft" },
-    });
-    expect(wbZukunft.status).toBe(422);
-    expect(wbZukunft.json.code).toBe("WACHBUCH_TAG");
+      // Zukunftsdatum im Wachbuch wird fail-closed mit 422 WACHBUCH_TAG abgewiesen
+      const wbZukunft = await httpAnfrage(daten, "/api/wachbuch", {
+        methode: "POST",
+        token: TOK.bp7Ma1,
+        rumpf: { objektId: "obj-werk1", datum: TAG_MO, uhrzeit: "08:00", art: "kontrollgang", text: "Zukunft" },
+      });
+      expect(wbZukunft.status).toBe(422);
+      expect(wbZukunft.json.code).toBe("WACHBUCH_TAG");
 
-    // Nicht auf Posten eingeteilter Mitarbeiter bp7-ma2 darf NICHT ins Wachbuch schreiben (403)
-    const wbFremd = await httpAnfrage(daten, "/api/wachbuch", {
-      methode: "POST",
-      token: TOK.bp7Ma2,
-      rumpf: { objektId: "obj-werk1", datum: tagHeute, uhrzeit: "08:15", art: "hinweis", text: "Unbefugt" },
-    });
-    expect(wbFremd.status).toBe(403);
+      // Nicht auf Posten eingeteilter Mitarbeiter bp7-ma2 darf NICHT ins Wachbuch schreiben (403)
+      const wbFremd = await httpAnfrage(daten, "/api/wachbuch", {
+        methode: "POST",
+        token: TOK.bp7Ma2,
+        rumpf: { objektId: "obj-werk1", datum: tagHeute, uhrzeit: "08:15", art: "hinweis", text: "Unbefugt" },
+      });
+      expect(wbFremd.status).toBe(403);
 
-    // Objektbericht (JSON + CSV) enthält Soll/Ist und Kontrollgang-Ereignis, aber KEINE Personennamen und KEINEN Wachbuch-Freitext
-    const obRes = await httpAnfrage(
-      daten,
-      `/api/objektbericht?objekt=obj-werk1&von=${tagHeute}&bis=${tagHeute}&format=csv`,
-      { token: TOK.bp7Lt },
-    );
-    expect(obRes.status, obRes.text).toBe(200);
-    expect(obRes.json.csv.inhalt).toContain("Chemiepark Werk 1");
-    expect(obRes.json.csv.inhalt).toContain("kontrollgang");
-    expect(obRes.json.csv.inhalt).not.toContain("Tanklager Ost ohne Befund");
-    expect(obRes.json.csv.inhalt).not.toContain("Nach-bp7");
+      // Objektbericht (JSON + CSV) enthält Soll/Ist und Kontrollgang-Ereignis, aber KEINE Personennamen und KEINEN Wachbuch-Freitext
+      const obRes = await httpAnfrage(
+        daten,
+        `/api/objektbericht?objekt=obj-werk1&von=${tagHeute}&bis=${tagHeute}&format=csv`,
+        { token: TOK.bp7Lt },
+      );
+      expect(obRes.status, obRes.text).toBe(200);
+      expect(obRes.json.csv.inhalt).toContain("Chemiepark Werk 1");
+      expect(obRes.json.csv.inhalt).toContain("kontrollgang");
+      expect(obRes.json.csv.inhalt).not.toContain("Tanklager Ost ohne Befund");
+      expect(obRes.json.csv.inhalt).not.toContain("Nach-bp7");
+    } finally {
+      vi.useRealTimers();
+    }
 
     // 5. § 34a GewO Tätigkeitsprüfung (harte Rechtsprüfung in einteilungsBefunde) + Posten-Besetzungsbefund
     const m7 = (await B.bestandLesen(laden(), "raum-w10")).bestand.mandanten[2];

@@ -134,7 +134,7 @@ export function SwUpdateBanner({ onNeuLaden } = {}) {
       }}
     >
       <span aria-hidden="true" style={{ color: "var(--v4-accent)", display: "flex", flexShrink: 0 }}>
-        <Icon n="refresh" size={18} />
+        <Icon n="laden" size={18} />
       </span>
       <div style={{ flex: 1, minWidth: "min(200px, 100%)" }}>
         <div style={{ fontSize: 14, fontWeight: 650, lineHeight: 1.35 }}>Neue Version verfügbar</div>
