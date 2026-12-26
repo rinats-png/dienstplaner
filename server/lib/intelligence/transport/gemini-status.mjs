@@ -7,7 +7,6 @@
    ========================================================================== */
 
 import {
-  GEMINI_MODELLKATALOG,
   geminiKatalogFuerProfil,
   GEMINI_PREISFAKTOREN,
   GEMINI_TARIF_DECKEL_BE02,
@@ -15,6 +14,7 @@ import {
 } from "./gemini-konstanten.mjs";
 import { basisUrlPruefen } from "./url-pruefung.mjs";
 import { MIKRO_JE_EURO, WARNSTUFEN_2027 } from "../credits-vorgaben.mjs";
+import { KOSTENFENSTER_STANDARD } from "../limits/kostenfenster.mjs";
 
 export const GEMINI_ENV_NAMEN = Object.freeze({
   liveSchalter: "CENTRIC" + "_KI_ANBIETER_LIVE",
@@ -31,6 +31,8 @@ export const GEMINI_ENV_NAMEN = Object.freeze({
   verfuegbaresGuthabenEuro: "CENTRIC_KI_VERFUEGBARES_GUTHABEN_EURO",
   entwicklungsReserveEuro: "CENTRIC_KI_ENTWICKLUNG_RESERVE_EURO",
   tagesbudgetGesamtEuro: "CENTRIC_KI_TAGESBUDGET_GESAMT",
+  projektObergrenzeEuro: "CENTRIC_KI_PROJEKT_OBERGRENZE_EURO",
+  fensterBudgetEuro: "CENTRIC_KI_FENSTER_BUDGET_EURO",
 });
 
 const STANDARD_VERTEX_BASIS = "https://europe-west3-aiplatform.googleapis.com/v1";
@@ -138,12 +140,16 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
   const verfuegbarOpt = optionalZahlAusEnv(env, GEMINI_ENV_NAMEN.verfuegbaresGuthabenEuro);
   const reserveOpt = optionalZahlAusEnv(env, GEMINI_ENV_NAMEN.entwicklungsReserveEuro);
   const tagOpt = optionalZahlAusEnv(env, GEMINI_ENV_NAMEN.tagesbudgetGesamtEuro);
+  const obergrenzeOpt = optionalZahlAusEnv(env, GEMINI_ENV_NAMEN.projektObergrenzeEuro);
+  const fensterOpt = optionalZahlAusEnv(env, GEMINI_ENV_NAMEN.fensterBudgetEuro);
 
   const ungueltig =
     (monatOpt.gesetzt && (!monatOpt.ok || (monatOpt.wert ?? 0) < 0))
     || (verfuegbarOpt.gesetzt && (!verfuegbarOpt.ok || (verfuegbarOpt.wert ?? -1) < 0))
     || (reserveOpt.gesetzt && (!reserveOpt.ok || (reserveOpt.wert ?? -1) < 0))
-    || (tagOpt.gesetzt && (!tagOpt.ok || (tagOpt.wert ?? 0) <= 0));
+    || (tagOpt.gesetzt && (!tagOpt.ok || (tagOpt.wert ?? 0) <= 0))
+    || (obergrenzeOpt.gesetzt && (!obergrenzeOpt.ok || (obergrenzeOpt.wert ?? 0) <= 0))
+    || (fensterOpt.gesetzt && (!fensterOpt.ok || (fensterOpt.wert ?? 0) <= 0));
 
   if (ungueltig) {
     return Object.freeze({
@@ -151,6 +157,8 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
       verfuegbaresGuthabenEuro: verfuegbarOpt.ok ? verfuegbarOpt.wert : null,
       entwicklungsReserveEuro: reserveOpt.ok && reserveOpt.wert !== null ? reserveOpt.wert : 0,
       tagesbudgetGesamtEuro: tagOpt.ok ? tagOpt.wert : null,
+      projektObergrenzeEuro: obergrenzeOpt.ok ? obergrenzeOpt.wert : null,
+      fensterBudgetEuro: 0,
       effektivesMonatsBudgetEuro: 0,
       effektivesTagesBudgetEuro: 0,
       budgetFehler: true,
@@ -160,6 +168,9 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
   const verfuegbaresGuthabenEuro = verfuegbarOpt.wert;
   const entwicklungsReserveEuro = reserveOpt.wert ?? 0;
   const tagesbudgetGesamtEuro = tagOpt.wert;
+  const projektObergrenzeEuro = obergrenzeOpt.wert;
+  const fensterBasisEuro = fensterOpt.wert !== null ? fensterOpt.wert : KOSTENFENSTER_STANDARD.budgetEuro;
+
   let effektivesMonatsBudgetEuro;
   if (verfuegbaresGuthabenEuro !== null) {
     const restMikro = zuMikro(verfuegbaresGuthabenEuro) - zuMikro(entwicklungsReserveEuro);
@@ -170,15 +181,37 @@ export function geminiProduktivBudgetAusEnv(env = {}) {
   } else {
     effektivesMonatsBudgetEuro = monatsbudgetGesamtEuro;
   }
+
+  if (projektObergrenzeEuro !== null) {
+    const obergrenzeNettoMikro = zuMikro(projektObergrenzeEuro) - zuMikro(fensterBasisEuro);
+    if (obergrenzeNettoMikro <= 0) {
+      return Object.freeze({
+        monatsbudgetGesamtEuro,
+        verfuegbaresGuthabenEuro,
+        entwicklungsReserveEuro,
+        tagesbudgetGesamtEuro,
+        projektObergrenzeEuro,
+        fensterBudgetEuro: 0,
+        effektivesMonatsBudgetEuro: 0,
+        effektivesTagesBudgetEuro: 0,
+        budgetFehler: true,
+      });
+    }
+    effektivesMonatsBudgetEuro = Math.min(effektivesMonatsBudgetEuro, abrundenCentEuro(obergrenzeNettoMikro));
+  }
+
   const effektivesTagesBudgetEuro = tagesbudgetGesamtEuro !== null
     ? Math.min(effektivesMonatsBudgetEuro, tagesbudgetGesamtEuro)
     : effektivesMonatsBudgetEuro;
+  const fensterBudgetEuro = Math.min(fensterBasisEuro, effektivesTagesBudgetEuro);
 
   return Object.freeze({
     monatsbudgetGesamtEuro,
     verfuegbaresGuthabenEuro,
     entwicklungsReserveEuro,
     tagesbudgetGesamtEuro,
+    projektObergrenzeEuro,
+    fensterBudgetEuro,
     effektivesMonatsBudgetEuro,
     effektivesTagesBudgetEuro,
     budgetFehler: false,
@@ -224,6 +257,8 @@ export function endpunktAusEnv(env, jetzt = Date.now) {
     verfuegbaresGuthabenEuro: budget.verfuegbaresGuthabenEuro,
     entwicklungsReserveEuro: budget.entwicklungsReserveEuro,
     tagesbudgetGesamtEuro: budget.tagesbudgetGesamtEuro,
+    projektObergrenzeEuro: budget.projektObergrenzeEuro,
+    fensterBudgetEuro: budget.fensterBudgetEuro,
     effektivesMonatsBudgetEuro: budget.effektivesMonatsBudgetEuro,
     effektivesTagesBudgetEuro: budget.effektivesTagesBudgetEuro,
     budgetFehler: budget.budgetFehler,
@@ -252,7 +287,7 @@ export function geminiLaufzeitStatus(env = {}, jetzt = Date.now) {
   if (!e.schluesselOk) fehlend.push("SCHLUESSEL_FEHLT");
   if (!e.avvOk) fehlend.push("AVV_DATUM_FEHLT");
   if (e.monatsbudgetGesamtEuro <= 0) fehlend.push("MONATSBUDGET_FEHLT");
-  else if (e.budgetFehler || e.effektivesMonatsBudgetEuro <= 0 || e.effektivesTagesBudgetEuro <= 0) {
+  else if (e.budgetFehler || e.effektivesMonatsBudgetEuro <= 0 || e.effektivesTagesBudgetEuro <= 0 || e.fensterBudgetEuro <= 0) {
     fehlend.push("PRODUKTIV_BUDGET_ERSCHOEPFT");
   }
   if (!e.urlOk) fehlend.push("BASIS_URL_UNGUELTIG");
@@ -282,6 +317,8 @@ export function geminiLaufzeitStatus(env = {}, jetzt = Date.now) {
       monatsbudgetGesamtEuro: e.monatsbudgetGesamtEuro,
       verfuegbaresGuthabenEuro: e.verfuegbaresGuthabenEuro,
       entwicklungsReserveEuro: e.entwicklungsReserveEuro,
+      projektObergrenzeEuro: e.projektObergrenzeEuro,
+      fensterBudgetEuro: e.fensterBudgetEuro,
       effektivesMonatsBudgetEuro: e.effektivesMonatsBudgetEuro,
       effektivesTagesBudgetEuro: e.effektivesTagesBudgetEuro,
     }),

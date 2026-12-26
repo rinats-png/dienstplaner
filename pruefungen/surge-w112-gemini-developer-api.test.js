@@ -1,0 +1,422 @@
+/* ==========================================================================
+   SURGE-W112 — GEMINI DEVELOPER API (gemini_generate): ANWENDUNGSSEITIGE
+   KOSTENBREMSE, GUTHABENPLAN OHNE DOPPELVERPLANUNG, NUTZLAST-HÄRTUNG &
+   NETZFREIE BETREIBER-BEREITSCHAFT
+
+   Vollständig ohne echtes Netz, ohne echte Schlüssel, ohne personenbezogene
+   Daten und mit fester Uhr:
+     1. `limits/kostenfenster.mjs`: rollierendes 10-Minuten-Kostenfenster
+        (Worst-Case-Reservierung, Ist-Abrechnung, Uhr-Rücklauf fail-closed,
+        unbekannte Kosten fail-closed) und Transport-Hülle (429 ohne Netz).
+     2. `konfig/guthaben.mjs`: Guthabenplan GCP-Guthaben + Prepaid −
+        Entwicklungsreserve, gedeckelt durch Projekt-Ausgabenobergrenze minus
+        Verzögerungsmarge (Google-Sperre greift erst nach ca. 10 Minuten).
+     3. `geminiProduktivBudgetAusEnv`: neue Schalter
+        `CENTRIC_KI_PROJEKT_OBERGRENZE_EURO` / `CENTRIC_KI_FENSTER_BUDGET_EURO`
+        (strikte Dezimalsyntax, fail-closed), Bestandsverhalten unverändert.
+     4. Laufzeit: Kostenfenster sitzt vor jedem Gemini-Transport; Nutzlast
+        `gemini_generate` mit `store: false`, Systemanweisung und JSON-Antwort;
+        Schlüssel nur im Header.
+     5. `konfig/developer-api.mjs`: netzfreie Bereitschaftsprüfung mit
+        Statuswerten PASS/FAIL/WARNING/NOT_RUN, ehrliche Datenschutzfakten,
+        keine Geheimnisse in der Ausgabe, harte Gates bleiben geschlossen.
+     6. Alle 19 Katalogeinträge: Modul vorhanden, Qualitätsprofil routet
+        F3/F13/F18 auf Gemini Neon, Eskalation auf Gemini Carbon.
+   ========================================================================== */
+import { describe, it, expect, vi } from "vitest";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+
+import {
+  KOSTENFENSTER_STANDARD,
+  erzeugeKostenfenster,
+  kostenfensterTransport,
+} from "../server/lib/intelligence/limits/kostenfenster.mjs";
+import { geminiGuthabenPlan } from "../server/lib/intelligence/konfig/guthaben.mjs";
+import {
+  GEMINI_DEV_API_DATENSCHUTZ,
+  geminiDeveloperApiBereitschaft,
+} from "../server/lib/intelligence/konfig/developer-api.mjs";
+import {
+  GEMINI_ENV_NAMEN,
+  GEMINI_FUNKTIONS_KATALOG_19,
+  geminiLaufzeitStatus,
+  geminiProduktivBudgetAusEnv,
+} from "../server/lib/intelligence/transport/gemini-status.mjs";
+import { erzeugeProduktivesGeminiGateway } from "../server/lib/intelligence/transport/gemini-server.mjs";
+import { GEMINI_SYSTEM_ANWEISUNG, erzeugeHttpTransport } from "../server/lib/intelligence/transport/http-transport.mjs";
+import { geminiKatalogParitaetPruefen } from "../server/lib/intelligence/transport/gemini-dispatcher.mjs";
+import { GEMINI_MODELLKATALOG_QUALITAET } from "../server/lib/intelligence/transport/gemini-konstanten.mjs";
+import { geminiRegistryAusKatalog } from "../server/lib/intelligence/transport/gemini-katalog.mjs";
+import { startstufe, STARTSTUFE } from "../server/lib/intelligence/gateway/router.mjs";
+import { erzeugeSchluesselbund } from "../server/lib/intelligence/gateway/schluessel.mjs";
+import { erzeugeAudit } from "../server/lib/intelligence/gateway/audit.mjs";
+import { MIKRO_JE_EURO } from "../server/lib/intelligence/credits-vorgaben.mjs";
+
+const WURZEL = path.resolve(import.meta.dirname, "..");
+const FESTE_ZEIT_MS = Date.parse("2026-12-26T10:00:00.000Z");
+const TEST_KEY = ["synth", "w112", "nur", "lokal", "0123456789abcdef"].join("-");
+const TEST_ALIAS_HEX = Array.from({ length: 32 }, (_, i) => i.toString(16).padStart(2, "0")).join("");
+const TEST_MAC_HEX = Array.from({ length: 32 }, (_, i) => (255 - i).toString(16).padStart(2, "0")).join("");
+const ERLAUBTE_STATUS = new Set(["PASS", "FAIL", "WARNING", "NOT_RUN", "BLOCKED", "NOT_APPLICABLE"]);
+
+/** Zielkonfiguration W112 (Werte der Nutzervorgabe #4; Reserve rechnerisch so, dass 70 € übrig bleiben). */
+const w112Env = (extra = {}) => ({
+  [GEMINI_ENV_NAMEN.liveSchalter]: "ja",
+  [GEMINI_ENV_NAMEN.schluessel]: TEST_KEY,
+  [GEMINI_ENV_NAMEN.endpunkt]: "gemini_generate",
+  [GEMINI_ENV_NAMEN.avvDatum]: "2026-12-24",
+  [GEMINI_ENV_NAMEN.monatsbudgetGesamtEuro]: "70",
+  [GEMINI_ENV_NAMEN.profil]: "qualitaet",
+  [GEMINI_ENV_NAMEN.globalFreigabe]: "ja",
+  [GEMINI_ENV_NAMEN.verfuegbaresGuthabenEuro]: "111.06",
+  [GEMINI_ENV_NAMEN.entwicklungsReserveEuro]: "41.06",
+  [GEMINI_ENV_NAMEN.tagesbudgetGesamtEuro]: "5",
+  [GEMINI_ENV_NAMEN.projektObergrenzeEuro]: "70",
+  [GEMINI_ENV_NAMEN.fensterBudgetEuro]: "2.5",
+  CENTRIC_KI_ALIAS_SCHLUESSEL: TEST_ALIAS_HEX,
+  CENTRIC_KI_MAC_SCHLUESSEL: TEST_MAC_HEX,
+  ...extra,
+});
+
+const geminiAntwort = (text, usage) => ({
+  status: 200,
+  headers: new Headers({ "content-type": "application/json" }),
+  text: async () => JSON.stringify({
+    candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({ text }) }] } }],
+    usageMetadata: usage,
+  }),
+});
+
+function produktivBauen(env, fetchFn) {
+  return erzeugeProduktivesGeminiGateway({
+    env,
+    jetzt: () => FESTE_ZEIT_MS,
+    ladeBestand: () => ({ mandanten: [] }),
+    schluesselbund: erzeugeSchluesselbund({ env }),
+    audit: erzeugeAudit({ senke: () => {}, jetzt: () => FESTE_ZEIT_MS }),
+    versionen: { engine: "1.0", regelstand: "2026-12", tarifstand: "2026-12" },
+    tarifFuer: () => "max",
+    fetchFn,
+    senke: () => {},
+    startStand: { betriebe: {}, gesamt: { tag: "", credits: 0, kostenTag: 0 } },
+  });
+}
+
+describe("W112 · Kostenfenster (limits/kostenfenster.mjs)", () => {
+  it("reserviert Worst-Case, rechnet Ist ab und gibt nach Ablauf frei", () => {
+    let t = FESTE_ZEIT_MS;
+    const f = erzeugeKostenfenster({ budgetMikroEuro: 1_000_000, jetzt: () => t });
+    expect(KOSTENFENSTER_STANDARD.fensterMs).toBe(600_000);
+    const a = f.reservieren(600_000);
+    expect(a).not.toBeNull();
+    expect(f.reservieren(500_000)).toBeNull();
+    f.abschliessen(a, 100_000);
+    expect(f.stand().belegtMikroEuro).toBe(100_000);
+    const b = f.reservieren(900_000);
+    expect(b).not.toBeNull();
+    expect(f.reservieren(1)).toBeNull();
+    f.abschliessen(b, null);
+    expect(f.stand().belegtMikroEuro).toBe(1_000_000);
+    f.abschliessen(b, 1);
+    expect(f.stand().belegtMikroEuro, "abschliessen ist idempotent").toBe(1_000_000);
+    t += 600_001;
+    expect(f.stand().belegtMikroEuro).toBe(0);
+    expect(f.reservieren(1_000_000)).not.toBeNull();
+  });
+
+  it("sperrt fail-closed bei unbekannten Kosten, ungültigem Budget und Uhr-Rücklauf", () => {
+    let t = FESTE_ZEIT_MS;
+    const f = erzeugeKostenfenster({ budgetMikroEuro: 1_000_000, jetzt: () => t });
+    for (const schlecht of [Infinity, Number.NaN, 0, -5, 1.5, "100", null, undefined]) {
+      expect(f.reservieren(schlecht), String(schlecht)).toBeNull();
+    }
+    expect(f.reservieren(10)).not.toBeNull();
+    t -= 1;
+    expect(f.reservieren(10), "Uhr-Rücklauf").toBeNull();
+    expect(f.stand().uhrSperre).toBe(true);
+    for (const budget of [0, -1, 1.5, Infinity, "5"]) {
+      const g = erzeugeKostenfenster({ budgetMikroEuro: budget, jetzt: () => FESTE_ZEIT_MS });
+      expect(g.reservieren(1), `budget=${budget}`).toBeNull();
+    }
+  });
+
+  it("Transport-Hülle: 429 ohne Netz bei Erschöpfung, Ist-Kosten bei 2xx, 0 bei 4xx, Worst-Case bei Fehler", async () => {
+    const f = erzeugeKostenfenster({ budgetMikroEuro: 1_000, jetzt: () => FESTE_ZEIT_MS });
+    const innen = vi.fn(async (e) => {
+      if (e.fall === "ok") return { status: 200, daten: { ausgabe: { text: "x" }, nutzung: { eingabeToken: 1, ausgabeToken: 1 } } };
+      if (e.fall === "abgelehnt") return { status: 400 };
+      throw new Error("netz weg");
+    });
+    const tr = kostenfensterTransport(innen, {
+      fenster: f,
+      kostenMax: (e) => e.max,
+      kostenIst: () => 7,
+    });
+    expect(await tr({ fall: "ok", max: 2_000 })).toEqual({ status: 429 });
+    expect(innen).not.toHaveBeenCalled();
+    expect((await tr({ fall: "ok", max: 500 })).status).toBe(200);
+    expect(f.stand().belegtMikroEuro).toBe(7);
+    expect((await tr({ fall: "abgelehnt", max: 500 })).status).toBe(400);
+    expect(f.stand().belegtMikroEuro).toBe(7);
+    await expect(tr({ fall: "wurf", max: 500 })).rejects.toThrow("netz weg");
+    expect(f.stand().belegtMikroEuro).toBe(507);
+    expect(() => kostenfensterTransport(null, { fenster: f, kostenMax: () => 1, kostenIst: () => 1 })).toThrow();
+  });
+});
+
+describe("W112 · Guthabenplan ohne Doppelverplanung (konfig/guthaben.mjs)", () => {
+  it("rechnet 91,06 € GCP + 20 € Prepaid − Reserve, gedeckelt durch 70 € Obergrenze minus Marge", () => {
+    const p = geminiGuthabenPlan({
+      gcpGuthabenEuro: 91.06,
+      prepaidEuro: 20,
+      entwicklungsReserveEuro: 41.06,
+      projektObergrenzeEuro: 70,
+      fensterBudgetEuro: 2.5,
+      automatischeAufladungAktiv: false,
+    });
+    expect(p.fehler).toBe(false);
+    expect(p.verfuegbarEuro).toBe(111.06);
+    expect(p.nachReserveEuro).toBe(70);
+    expect(p.obergrenzeNettoEuro).toBe(67.5);
+    expect(p.produktivMonatsBudgetEuro).toBe(67.5);
+    expect(p.begrenztDurch).toBe("projekt_obergrenze");
+    expect(p.hinweise).toEqual([]);
+    expect(p.bereit).toBe(true);
+  });
+
+  it("warnt ohne Entwicklungsreserve, sperrt bei Auto-Aufladung/unklarer Aufladung und ungültigen Werten", () => {
+    const ohneReserve = geminiGuthabenPlan({ gcpGuthabenEuro: 91.06, prepaidEuro: 20, projektObergrenzeEuro: 70, automatischeAufladungAktiv: false });
+    expect(ohneReserve.hinweise).toContain("ENTWICKLUNGSRESERVE_FEHLT");
+    expect(ohneReserve.bereit).toBe(false);
+    expect(ohneReserve.fensterBudgetEuro).toBe(KOSTENFENSTER_STANDARD.budgetEuro);
+
+    const auto = geminiGuthabenPlan({ gcpGuthabenEuro: 10, prepaidEuro: 0, entwicklungsReserveEuro: 0, projektObergrenzeEuro: 70, automatischeAufladungAktiv: true });
+    expect(auto.hinweise).toContain("AUTOMATISCHE_AUFLADUNG_AKTIV");
+    expect(auto.bereit).toBe(false);
+    const unklar = geminiGuthabenPlan({ gcpGuthabenEuro: 10, prepaidEuro: 0, entwicklungsReserveEuro: 0, projektObergrenzeEuro: 70 });
+    expect(unklar.hinweise).toContain("AUTOMATISCHE_AUFLADUNG_UNGEKLAERT");
+
+    const ohneObergrenze = geminiGuthabenPlan({ gcpGuthabenEuro: 10, prepaidEuro: 0, entwicklungsReserveEuro: 0, automatischeAufladungAktiv: false });
+    expect(ohneObergrenze.hinweise).toContain("PROJEKT_OBERGRENZE_FEHLT");
+    expect(ohneObergrenze.produktivMonatsBudgetEuro).toBe(0);
+
+    for (const kaputt of [-1, Number.NaN, Infinity, "20"]) {
+      const p = geminiGuthabenPlan({ gcpGuthabenEuro: kaputt, prepaidEuro: 20, entwicklungsReserveEuro: 0, projektObergrenzeEuro: 70, automatischeAufladungAktiv: false });
+      expect(p.fehler, String(kaputt)).toBe(true);
+      expect(p.produktivMonatsBudgetEuro).toBe(0);
+      expect(p.bereit).toBe(false);
+    }
+    const erschoepft = geminiGuthabenPlan({ gcpGuthabenEuro: 1, prepaidEuro: 0, entwicklungsReserveEuro: 5, projektObergrenzeEuro: 70, automatischeAufladungAktiv: false });
+    expect(erschoepft.produktivMonatsBudgetEuro).toBe(0);
+    expect(erschoepft.begrenztDurch).toBe("guthaben_nach_reserve");
+    expect(geminiGuthabenPlan(null).fehler).toBe(true);
+  });
+});
+
+describe("W112 · Produktivbudget aus Umgebung (Obergrenze & Fenster)", () => {
+  it("deckelt auf Obergrenze minus Fensterbudget und meldet beide Werte im Status", () => {
+    const b = geminiProduktivBudgetAusEnv(w112Env());
+    expect(b.budgetFehler).toBe(false);
+    expect(b.projektObergrenzeEuro).toBe(70);
+    expect(b.effektivesMonatsBudgetEuro).toBe(67.5);
+    expect(b.effektivesTagesBudgetEuro).toBe(5);
+    expect(b.fensterBudgetEuro).toBe(2.5);
+    const st = geminiLaufzeitStatus(w112Env(), () => FESTE_ZEIT_MS);
+    expect(st.bereit).toBe(true);
+    expect(st.budgetSchutz.projektObergrenzeEuro).toBe(70);
+    expect(st.budgetSchutz.fensterBudgetEuro).toBe(2.5);
+  });
+
+  it("Standardfenster greift ohne Angabe, wird aufs Tagesbudget begrenzt; Bestand ohne Obergrenze bleibt unverändert", () => {
+    const std = geminiProduktivBudgetAusEnv(w112Env({ [GEMINI_ENV_NAMEN.fensterBudgetEuro]: "" }));
+    expect(std.fensterBudgetEuro).toBe(KOSTENFENSTER_STANDARD.budgetEuro);
+    expect(std.effektivesMonatsBudgetEuro).toBe(70 - KOSTENFENSTER_STANDARD.budgetEuro);
+    const klein = geminiProduktivBudgetAusEnv(w112Env({ [GEMINI_ENV_NAMEN.tagesbudgetGesamtEuro]: "1.2" }));
+    expect(klein.fensterBudgetEuro).toBe(1.2);
+    const bestand = geminiProduktivBudgetAusEnv(w112Env({
+      [GEMINI_ENV_NAMEN.projektObergrenzeEuro]: "",
+      [GEMINI_ENV_NAMEN.entwicklungsReserveEuro]: "91.06",
+    }));
+    expect(bestand.effektivesMonatsBudgetEuro).toBe(20);
+    expect(bestand.projektObergrenzeEuro).toBeNull();
+  });
+
+  it("ungültige Obergrenze/Fenster oder Obergrenze ≤ Fenster sperren fail-closed", () => {
+    for (const [name, wert] of [
+      [GEMINI_ENV_NAMEN.projektObergrenzeEuro, "0x46"],
+      [GEMINI_ENV_NAMEN.projektObergrenzeEuro, "-70"],
+      [GEMINI_ENV_NAMEN.projektObergrenzeEuro, "0"],
+      [GEMINI_ENV_NAMEN.fensterBudgetEuro, "1e1"],
+      [GEMINI_ENV_NAMEN.fensterBudgetEuro, "0"],
+      [GEMINI_ENV_NAMEN.projektObergrenzeEuro, "2.5"],
+    ]) {
+      const st = geminiLaufzeitStatus(w112Env({ [name]: wert }), () => FESTE_ZEIT_MS);
+      expect(st.bereit, `${name}=${wert}`).toBe(false);
+      expect(st.fehlend).toContain("PRODUKTIV_BUDGET_ERSCHOEPFT");
+      expect(st.budgetSchutz.effektivesMonatsBudgetEuro).toBe(0);
+    }
+  });
+});
+
+describe("W112 · Laufzeit: Kostenfenster vor dem Transport & gehärtete Nutzlast", () => {
+  it("sendet store:false, Systemanweisung, JSON-Antwortformat; Schlüssel nur im Header; bucht Ist-Kosten ins Fenster", async () => {
+    const aufrufe = [];
+    const fetchFn = async (url, init) => {
+      aufrufe.push({ url: String(url), headers: init.headers, body: String(init.body) });
+      return geminiAntwort("Synthetischer Entwurf.", { promptTokenCount: 1000, candidatesTokenCount: 200, thoughtsTokenCount: 300 });
+    };
+    const produkt = produktivBauen(w112Env(), fetchFn);
+    expect(produkt).not.toBeNull();
+    const { laufzeit } = produkt;
+    expect(laufzeit.kostenfenster.stand().budgetMikroEuro).toBe(2.5 * MIKRO_JE_EURO);
+    const erg = await laufzeit.anbieter.erzeuge({
+      modellKennung: laufzeit.registry.modellFuer(2),
+      maxAusgabeTokens: 500,
+      funktion: "F18",
+      stufe: 2,
+      schemaVersion: 1,
+      paket: { kennzahlen: { luecken: 2 } },
+    });
+    expect(erg.ausgabe).toEqual({ text: "Synthetischer Entwurf." });
+    expect(aufrufe).toHaveLength(1);
+    expect(aufrufe[0].url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent");
+    expect(aufrufe[0].url.includes(TEST_KEY)).toBe(false);
+    expect(aufrufe[0].body.includes(TEST_KEY)).toBe(false);
+    expect(aufrufe[0].headers["x-goog-api-key"]).toBe(TEST_KEY);
+    const body = JSON.parse(aufrufe[0].body);
+    expect(body.store).toBe(false);
+    expect(body.systemInstruction.parts[0].text).toBe(GEMINI_SYSTEM_ANWEISUNG);
+    expect(body.generationConfig).toEqual({ maxOutputTokens: 500, responseMimeType: "application/json" });
+    // Neon global: (1000 × 3 + 500 × 15) / 1e6 USD × 1,0 × 1,0 €/USD = 10.500 µ€
+    expect(laufzeit.kostenfenster.stand().belegtMikroEuro).toBe(10_500);
+  });
+
+  it("blockiert bei zu kleinem Fenster vor dem Netz (0 fetch-Aufrufe, Fehlerklasse begrenzt)", async () => {
+    const fetchSpy = vi.fn();
+    const produkt = produktivBauen(w112Env({ [GEMINI_ENV_NAMEN.fensterBudgetEuro]: "0.01" }), fetchSpy);
+    expect(produkt).not.toBeNull();
+    await expect(produkt.laufzeit.anbieter.erzeuge({
+      modellKennung: produkt.laufzeit.registry.modellFuer(3),
+      maxAusgabeTokens: 8000,
+      funktion: "F18",
+      stufe: 3,
+      schemaVersion: 1,
+      paket: {},
+    })).rejects.toMatchObject({ klasse: "begrenzt" });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("Vertex AI erhält Systemanweisung und JSON-Format, aber kein store-Feld", async () => {
+    const aufrufe = [];
+    const tr = erzeugeHttpTransport({
+      basisUrl: "https://europe-west3-aiplatform.googleapis.com/v1",
+      protokoll: "vertex_gemini",
+      projekt: "synth-projekt-w112",
+      region: "europe-west3",
+      fetchFn: async (url, init) => {
+        aufrufe.push(String(init.body));
+        return geminiAntwort("ok", { promptTokenCount: 1, candidatesTokenCount: 1 });
+      },
+    });
+    const r = await tr({ modell: "gemini-4-neon", maxAusgabeTokens: 100, funktion: "F1", stufe: 1, schemaVersion: 1, paket: {}, schluessel: TEST_KEY });
+    expect(r.status).toBe(200);
+    const body = JSON.parse(aufrufe[0]);
+    expect(Object.hasOwn(body, "store")).toBe(false);
+    expect(body.systemInstruction.parts[0].text).toBe(GEMINI_SYSTEM_ANWEISUNG);
+    expect(body.generationConfig.responseMimeType).toBe("application/json");
+  });
+
+  it("Systemanweisung verlangt Fakten-Treue, Alias-Schutz und das Ausgabeschema", () => {
+    for (const teil of ["paket", "fremdtext", "Alias", "\"text\"", "\"bausteine\"", "JSON"]) {
+      expect(GEMINI_SYSTEM_ANWEISUNG, teil).toContain(teil);
+    }
+  });
+});
+
+describe("W112 · Netzfreie Betreiber-Bereitschaft & ehrliche Datenschutzfakten", () => {
+  it("leere Umgebung: nicht bereit, Statuswerte nur aus der zulässigen Menge, Live-Test NOT_RUN", () => {
+    const b = geminiDeveloperApiBereitschaft({}, () => FESTE_ZEIT_MS);
+    expect(b.schema).toBe("centric-w112-gemini-developer-api/v1");
+    expect(b.bereit).toBe(false);
+    expect(b.gateOffen).toBe(false);
+    for (const p of b.pruefpunkte) expect(ERLAUBTE_STATUS.has(p.status), p.id).toBe(true);
+    const nach = Object.fromEntries(b.pruefpunkte.map((p) => [p.id, p.status]));
+    expect(nach.PROTOKOLL_GEMINI_GENERATE).toBe("FAIL");
+    expect(nach.SCHLUESSEL_HINTERLEGT).toBe("FAIL");
+    expect(nach.LIVE_TEST_SYNTHETISCH).toBe("NOT_RUN");
+    expect(nach.AI_STUDIO_LOGGING_AUS).toBe("NOT_RUN");
+    expect(nach.ANWENDUNG_STORE_FALSE).toBe("PASS");
+  });
+
+  it("hinterlegter Schlüssel bei Live-Schalter aus: Schlüssel PASS, Gate bleibt zu, kein Geheimnis in der Ausgabe", () => {
+    const env = w112Env({ [GEMINI_ENV_NAMEN.liveSchalter]: "aus" });
+    const b = geminiDeveloperApiBereitschaft(env, () => FESTE_ZEIT_MS);
+    const nach = Object.fromEntries(b.pruefpunkte.map((p) => [p.id, p.status]));
+    expect(nach.SCHLUESSEL_HINTERLEGT).toBe("PASS");
+    expect(nach.PROFIL_QUALITAET).toBe("PASS");
+    expect(nach.GLOBAL_PSEUDONYM_FREIGABE).toBe("PASS");
+    expect(nach.PROJEKT_OBERGRENZE).toBe("PASS");
+    expect(nach.ENTWICKLUNGSRESERVE).toBe("PASS");
+    expect(nach.LIVE_SCHALTER).toBe("BLOCKED");
+    expect(b.gateOffen).toBe(false);
+    expect(b.bereit).toBe(false);
+    expect(b.budget.effektivesMonatsBudgetEuro).toBe(67.5);
+    const json = JSON.stringify(b);
+    expect(json.includes(TEST_KEY)).toBe(false);
+    expect(json.includes(TEST_ALIAS_HEX)).toBe(false);
+    expect(json.includes(TEST_MAC_HEX)).toBe(false);
+  });
+
+  it("Standardprofil erzeugt WARNING; Funktionen tragen das Modell des aktiven Profils", () => {
+    const std = geminiDeveloperApiBereitschaft(w112Env({ [GEMINI_ENV_NAMEN.profil]: "standard" }), () => FESTE_ZEIT_MS);
+    expect(std.pruefpunkte.find((p) => p.id === "PROFIL_QUALITAET").status).toBe("WARNING");
+    const q = geminiDeveloperApiBereitschaft(w112Env(), () => FESTE_ZEIT_MS);
+    expect(q.funktionen19).toHaveLength(19);
+    for (const code of ["F3", "F13", "F18"]) {
+      expect(q.funktionen19.find((f) => f.code === code).modell).toBe("gemini-4-neon");
+    }
+    expect(q.eskalationsModell).toBe("gemini-4-carbon");
+  });
+
+  it("dokumentiert Verarbeitungsort und Aufbewahrung ehrlich (keine EU-Residenz, 55 Tage, kein Training)", () => {
+    const d = GEMINI_DEV_API_DATENSCHUTZ;
+    expect(d.euDatenresidenz).toBe(false);
+    expect(d.verarbeitungsort).toMatch(/global/i);
+    expect(d.missbrauchsUeberwachungTage).toBe(55);
+    expect(d.entwicklerLogsStandardTage).toBe(55);
+    expect(d.trainingMitDatenBeiPaidServices).toBe(false);
+    expect(d.kostenloseStufeFuerEwrZulaessig).toBe(false);
+    expect(d.anwendungSendetStoreFalse).toBe(true);
+    expect(Object.isFrozen(d)).toBe(true);
+    expect(d.voraussetzungen.length).toBeGreaterThanOrEqual(6);
+  });
+});
+
+describe("W112 · Alle 19 KI-Funktionen & Modulhygiene", () => {
+  it("jeder Katalogeintrag hat ein existierendes Modul; Parität 1 Gateway + 18 Funktionen", () => {
+    expect(GEMINI_FUNKTIONS_KATALOG_19).toHaveLength(19);
+    for (const e of GEMINI_FUNKTIONS_KATALOG_19) {
+      expect(existsSync(path.join(WURZEL, e.modul)), `${e.id} → ${e.modul}`).toBe(true);
+    }
+    expect(geminiKatalogParitaetPruefen().ok).toBe(true);
+    const reg = geminiRegistryAusKatalog({ katalog: GEMINI_MODELLKATALOG_QUALITAET });
+    for (const code of Object.keys(STARTSTUFE)) {
+      const modell = reg.modellFuer(startstufe(code));
+      expect(Object.hasOwn(GEMINI_MODELLKATALOG_QUALITAET, modell), code).toBe(true);
+    }
+    expect(reg.modellFuer(3)).toBe("gemini-4-carbon");
+  });
+
+  it("neue Module lesen kein process.env und ziehen keine gateway/-Dateien in Strang C", () => {
+    for (const datei of [
+      "server/lib/intelligence/limits/kostenfenster.mjs",
+      "server/lib/intelligence/konfig/guthaben.mjs",
+      "server/lib/intelligence/konfig/developer-api.mjs",
+    ]) {
+      const text = readFileSync(path.join(WURZEL, datei), "utf8");
+      expect(text.includes("process.env"), datei).toBe(false);
+      expect(/from\s+["']\.\.\/gateway\//.test(text), datei).toBe(false);
+    }
+  });
+});
