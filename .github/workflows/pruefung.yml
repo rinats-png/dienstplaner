@@ -8,7 +8,7 @@
 #   - 1 Container-Lane (pruefen-c-container, lädt dist/ aus gruppe-a-fastfail)
 #   - 8 Playwright-Shards (browser-shards, werkzeug/ci/playwright-shards.mjs, E2E_WORKERS=4, Chromium-Cache)
 #   - 1 WCAG-Matrix-Lane (wcag-matrix-lauf, Chromium-Cache)
-#   - 1 Einzel-Config-Matrix (einzelconfigs-e2e, 8 Specs mit eigener playwright.*.config.mjs, max-parallel: 4, --workers=1)
+#   - 1 Einzel-Config-Matrix (einzelconfigs-e2e, 8 Specs mit eigener playwright.*.config.mjs, max-parallel: 8, --workers=1)
 #   - 5 stabile Aggregatoren (pruefen-a/b/c, browser-abnahme, wcag-matrix) mit if: always() + Draft-Guard liefer/folge->main fail-closed
 #
 # Alle fremden Actions sind per 40-stelligem Commit-SHA gepinnt (SI-P8).
@@ -1448,7 +1448,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 8
       matrix:
         include:
           - id: s24-23

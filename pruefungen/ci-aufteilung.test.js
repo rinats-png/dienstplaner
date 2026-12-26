@@ -5,7 +5,7 @@
 //   - Container-Lane: `pruefen-c-container` (needs gruppe-a-fastfail, lädt dist/, Docker-Bild + 26× container-neu.sh + HTTP)
 //   - Browser-Shards: `browser-shards` (Matrix 1..8, werkzeug/ci/playwright-shards.mjs, Chromium-Cache)
 //   - WCAG-Matrix: `wcag-matrix-lauf` (Chromium-Cache, e2e:wcag-matrix)
-//   - Einzel-Config-E2E: `einzelconfigs-e2e` (Matrix über die 8 Einzel-Config-Specs, max-parallel: 4, verifiziertes dist-build, Chromium-Cache, --workers=1)
+//   - Einzel-Config-E2E: `einzelconfigs-e2e` (Matrix über die 8 Einzel-Config-Specs, max-parallel: 8, verifiziertes dist-build, Chromium-Cache, --workers=1)
 //   - 5 stabile Pflichtcheck-Aggregatoren: `pruefen-a`, `pruefen-b`, `pruefen-c`, `browser-abnahme`, `wcag-matrix`
 //     (`if: ${{ always() && <PR750-Draft-Guard> }}`, fail-closed auf `needs.*.result == "success"`, KEIN `continue-on-error`).
 //
@@ -250,7 +250,7 @@ export function einzelconfigsE2ePruefen(wf, skripte) {
   if (!job) return ["Job einzelconfigs-e2e fehlt"];
   if (!einstiegOk(job.steps || [])) b.push("einzelconfigs-e2e: Einstieg nicht checkout/setup-node/npm ci");
   if (job.strategy?.["fail-fast"] !== false) b.push("einzelconfigs-e2e: fail-fast muss false sein");
-  if (job.strategy?.["max-parallel"] !== 4) b.push("einzelconfigs-e2e: max-parallel muss 4 sein (2 Wellen statt 4 auf Free-Runnern)");
+  if (job.strategy?.["max-parallel"] !== 8) b.push("einzelconfigs-e2e: max-parallel muss 8 sein (1 Welle auf GitHub Pro 40 Runnern)");
   const matrix = job.strategy?.matrix?.include;
   const soll = EINZELCONFIG_EINTRAEGE.map((e) => `${e.id}:${e.skript}`).sort();
   const ist = Array.isArray(matrix) ? matrix.map((e) => `${e?.id}:${e?.skript}`).sort() : [];
@@ -366,13 +366,17 @@ describe("Einzel-Config-E2E (W15-CI-8SPECS / OPT-03 Single Build)", () => {
     ohneEintrag.jobs["einzelconfigs-e2e"].strategy.matrix.include.pop();
     expect(einzelconfigsE2ePruefen(ohneEintrag, skripte).join("\n")).toMatch(/Matrix abweichend/);
 
+    const falscheParallelitaet4 = structuredClone(WF);
+    falscheParallelitaet4.jobs["einzelconfigs-e2e"].strategy["max-parallel"] = 4;
+    expect(einzelconfigsE2ePruefen(falscheParallelitaet4, skripte).join("\n")).toMatch(/max-parallel muss 8 sein/);
+
     const falscheParallelitaet = structuredClone(WF);
     falscheParallelitaet.jobs["einzelconfigs-e2e"].strategy["max-parallel"] = 2;
-    expect(einzelconfigsE2ePruefen(falscheParallelitaet, skripte).join("\n")).toMatch(/max-parallel muss 4 sein/);
+    expect(einzelconfigsE2ePruefen(falscheParallelitaet, skripte).join("\n")).toMatch(/max-parallel muss 8 sein/);
 
     const ohneParallelitaet = structuredClone(WF);
     delete ohneParallelitaet.jobs["einzelconfigs-e2e"].strategy["max-parallel"];
-    expect(einzelconfigsE2ePruefen(ohneParallelitaet, skripte).join("\n")).toMatch(/max-parallel muss 4 sein/);
+    expect(einzelconfigsE2ePruefen(ohneParallelitaet, skripte).join("\n")).toMatch(/max-parallel muss 8 sein/);
 
     const ohneNeeds = structuredClone(WF);
     delete ohneNeeds.jobs["einzelconfigs-e2e"].needs;
