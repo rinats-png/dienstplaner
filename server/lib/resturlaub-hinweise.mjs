@@ -111,20 +111,38 @@ export function urlaubshinweiseSchuetzen(altM, neuM, heute, { voll = false, jetz
     });
   }
   /* Server-Feld: gespeicherter Wert, für angenommene Hinweise der Betriebstag. */
-  const personen = Array.isArray(neuM.personen) ? neuM.personen.map((p) => {
-    if (!istObjekt(p)) return p;
-    const r = { ...p };
-    const v = altPersonen.get(String(p.id));
-    /* Angenommen: der Stichtag des Clients nur, wenn er im laufenden Jahr und nicht nach heute liegt, sonst der Betriebstag. */
-    if (angenommen.has(String(p.id))) {
-      const c = typeof p.urlaubshinweis === "string" && kalendertagEcht(p.urlaubshinweis) ? p.urlaubshinweis : "";
-      r.urlaubshinweis = c && jahr(c) === j && c <= heuteEff ? c : heuteEff;
+  let personen = neuM.personen;
+  if (Array.isArray(personen)) {
+    let pGeaendert = angenommen.size > 0;
+    if (!pGeaendert) {
+      for (let i = 0; i < personen.length; i++) {
+        const p = personen[i];
+        if (!istObjekt(p)) continue;
+        const v = altPersonen.get(String(p.id));
+        const hatV = !!(v && "urlaubshinweis" in v);
+        if (hatV ? (!("urlaubshinweis" in p) || p.urlaubshinweis !== v.urlaubshinweis) : ("urlaubshinweis" in p)) {
+          pGeaendert = true;
+          break;
+        }
+      }
     }
-    else if (v && "urlaubshinweis" in v) r.urlaubshinweis = v.urlaubshinweis;
-    else delete r.urlaubshinweis;
-    return r;
-  }) : neuM.personen;
-  return { ...neuM, nachrichten, personen };
+    if (pGeaendert) {
+      personen = personen.map((p) => {
+        if (!istObjekt(p)) return p;
+        const r = { ...p };
+        const v = altPersonen.get(String(p.id));
+        /* Angenommen: der Stichtag des Clients nur, wenn er im laufenden Jahr und nicht nach heute liegt, sonst der Betriebstag. */
+        if (angenommen.has(String(p.id))) {
+          const c = typeof p.urlaubshinweis === "string" && kalendertagEcht(p.urlaubshinweis) ? p.urlaubshinweis : "";
+          r.urlaubshinweis = c && jahr(c) === j && c <= heuteEff ? c : heuteEff;
+        }
+        else if (v && "urlaubshinweis" in v) r.urlaubshinweis = v.urlaubshinweis;
+        else delete r.urlaubshinweis;
+        return r;
+      });
+    }
+  }
+  return nachrichten === neuM.nachrichten && personen === neuM.personen ? neuM : { ...neuM, nachrichten, personen };
 }
 
 /** Geht dieser Resturlaub-Hinweis nie hinaus? Aus Test- und Demobetrieben nie (Mail und Push), unabhängig von

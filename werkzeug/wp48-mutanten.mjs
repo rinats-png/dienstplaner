@@ -132,7 +132,10 @@ export const MUTANTEN = [
     ersetzungen: [["  if (!epocheGueltig(erwarteteEpoche))\n    return Promise.reject", "  if (false)\n    return Promise.reject"],
       ["  if (erwarteteEpoche !== epoche)\n", "  if (erwarteteEpoche && erwarteteEpoche !== epoche)\n"]], pruefungen: KERN },
   { id: "S4", was: "leeres spätes Feld (istEingefroren) im Abdrucktext", datei: "server/lib/scherben.mjs",
-    ersetzungen: [["if (!schluessel.length && SPAETE_FELDER.has(feld)) continue;", ""]], pruefungen: KERN },
+    ersetzungen: [
+      ["if (!schluessel.length && SPAETE_FELDER.has(feld)) continue;\n    puffer +=", "puffer +="],
+      ["if (!schluessel.length && SPAETE_FELDER.has(feld)) continue;\n    yield", "yield"],
+    ], pruefungen: KERN },
   { id: "S5", was: "Schlüssel im Abdrucktext ohne Maskierung (M4)", datei: "server/lib/scherben.mjs",
     ersetzungen: [["  if (k.length > 0 && k.charCodeAt(0) === 126) return `~${JSON.stringify(k)}`;", "  return k;\n  if (k.length > 0 && k.charCodeAt(0) === 126) return `~${JSON.stringify(k)}`;"]], pruefungen: KERN },
   { id: "S6", was: "Text zwischen WP-16 und WP-48 (leeres spätes Feld) nicht übersetzt", datei: "server/lib/scherben.mjs",
@@ -141,7 +144,7 @@ export const MUTANTEN = [
     ersetzungen: [["if (new Set(ids).size !== ids.length) throw", "if (false) throw"]], pruefungen: KERN },
   /* --- Rundweg-Invariante (48.1): das Netz fängt Rückfälle der Schreibkette --- */
   { id: "R1", was: "Planung/Leitung: verborgene Felder nicht aus dem Gespeicherten (vollRueckfuellen)", datei: "server/lib/rechte.mjs",
-    ersetzungen: [["      if (!sichtbar(k)) aus[k] = v;", "      if (!sichtbar(k)) continue;"]], pruefungen: RUNDWEG },
+    ersetzungen: [["        if (!sichtbar(k)) aus[k] = alt[k];", "        if (!sichtbar(k)) continue;"]], pruefungen: RUNDWEG },
   { id: "R2", was: "Schichtverantwortung: nicht mitgeschickte Felder nicht aus dem Gespeicherten", datei: "server/lib/rechte.mjs",
     ersetzungen: [["    if (!hat(neuM, feld)) { if (hat(altM, feld)) aus[feld] = a; continue; }", "    if (!hat(neuM, feld)) { continue; }"]], pruefungen: RUNDWEG },
   { id: "R3", was: "PUT gleicht den gespeicherten Stand vor dem Zusammenführen nicht an (WP-12)", datei: "server/funktionen/daten.mjs",

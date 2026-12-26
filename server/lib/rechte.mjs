@@ -1473,31 +1473,46 @@ export function fehlendeFelderAusGespeichert(altM, neuM) {
  * gespeicherten Stand — fehlend wie mitgeschickt (wirkungslos). Eine neue
  * Person bekommt verborgene Felder gar nicht erst.
  */
+const VOLL_BETRIEB_SET = new Set(VOLL_BETRIEB);
+const PERSONENFELDER_SET = new Set(PERSONENFELDER);
+const VOLL_PERSON_SET = new Set(VOLL_PERSON);
+const NUR_LEITUNG_FELDER_SET = new Set(NUR_LEITUNG_FELDER);
+
 export function vollRueckfuellen(altM, neuM, sitzung) {
   if (!altM || !neuM || typeof neuM !== "object") return neuM;
   /* In der gespeicherten Reihenfolge der Felder — die Monatsscherben
      vergleichen Abdrücke, eine bloß andere Reihenfolge wäre eine Änderung. */
   const zusammenlegen = (alt, neu, sichtbar) => {
     const aus = {};
-    for (const [k, v] of Object.entries(alt || {})) {
-      if (!sichtbar(k)) aus[k] = v;
-      else if (Object.prototype.hasOwnProperty.call(neu, k)) aus[k] = neu[k];
+    if (alt) {
+      const ksA = Object.keys(alt);
+      for (let i = 0; i < ksA.length; i++) {
+        const k = ksA[i];
+        if (!sichtbar(k)) aus[k] = alt[k];
+        else if (Object.prototype.hasOwnProperty.call(neu, k)) aus[k] = neu[k];
+      }
     }
-    for (const [k, v] of Object.entries(neu)) if (sichtbar(k) && !Object.prototype.hasOwnProperty.call(aus, k)) aus[k] = v;
+    const ksN = Object.keys(neu);
+    for (let i = 0; i < ksN.length; i++) {
+      const k = ksN[i];
+      if (sichtbar(k) && !Object.prototype.hasOwnProperty.call(aus, k)) aus[k] = neu[k];
+    }
     return aus;
   };
-  const aus = zusammenlegen(altM, neuM, (k) => VOLL_BETRIEB.includes(k));
+  const aus = zusammenlegen(altM, neuM, (k) => VOLL_BETRIEB_SET.has(k));
   if (Array.isArray(neuM.personen)) {
     const gespeichert = new Map((Array.isArray(altM.personen) ? altM.personen : [])
       .filter(Boolean).map((p) => [String(p.id), p]));
+    const leitung = siehtLeitungsfelder(sitzung.rolle);
+    const ichStr = String(sitzung.person);
+    const sichtbarEigen = (k) => (NUR_LEITUNG_FELDER_SET.has(k) ? leitung : PERSONENFELDER_SET.has(k) && (leitung || k !== JAHRESANSPRUCH_FELD));
+    const sichtbarFremd = (k) => (NUR_LEITUNG_FELDER_SET.has(k) ? leitung : VOLL_PERSON_SET.has(k) && (leitung || k !== JAHRESANSPRUCH_FELD));
     aus.personen = neuM.personen.map((n) => {
       if (!n || typeof n !== "object") return n;
-      const sichtbar = String(n.id) === String(sitzung.person) ? PERSONENFELDER : VOLL_PERSON;
-      /* Urlaubsangaben (urlaubsanspruch.mjs): SBV-Zeitraum und Vorarbeitgeber liest und schreibt nur die Leitung; den je
-         Jahr übernommenen Anspruch liest auch die Planung, schreiben kann ihn nur die Leitung. */
-      const leitung = siehtLeitungsfelder(sitzung.rolle);
-      return zusammenlegen(gespeichert.get(String(n.id)), n, (k) => (NUR_LEITUNG_FELDER.includes(k) ? leitung
-        : sichtbar.includes(k) && (leitung || k !== JAHRESANSPRUCH_FELD)));
+      const pidStr = String(n.id);
+      const altP = gespeichert.get(pidStr);
+      if (n === altP) return altP;
+      return zusammenlegen(altP, n, pidStr === ichStr ? sichtbarEigen : sichtbarFremd);
     });
   }
   return aus;

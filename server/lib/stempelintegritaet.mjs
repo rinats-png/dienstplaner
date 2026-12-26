@@ -66,7 +66,7 @@ import { ketteAn } from "./kette.mjs";
 import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
 import { PRUEFSTAND } from "./pruefstand.mjs";
 import { geteilterPlanDienst, konfliktUngeklaert } from "./modul-stempelabschnitt.mjs";
-import { synchron, TAKT } from "./nachgeben.mjs";
+import { synchron, TAKT, monatsTeileMap } from "./nachgeben.mjs";
 import { schreibwegPruefen } from "./zeitmodell.mjs";
 
 /** Ein Grund sagt, warum — „ok" oder „Test" ist keiner (WP-06, B4). */
@@ -127,6 +127,26 @@ export const tagVonFuerPruefung = tagVon;
 const LISTENFELDER = ["korrekturen", "antraege", "markierungen"];
 const stempelUnveraendert = (an, e, a) => an && e === a && objekt(a)
   && LISTENFELDER.every((f) => !Object.prototype.hasOwnProperty.call(a, f) || Array.isArray(a[f]));
+const ST_SAUBER = new WeakSet();
+const SA_OHNE = new WeakSet();
+const OBJ_SAUBER = new WeakSet();
+
+function* alleTeilePruefen(feldObj, cache, pruefeWert) {
+  const teile = monatsTeileMap(feldObj);
+  if (!teile) return false;
+  let z = 0;
+  for (const t of teile.values()) {
+    if (!Object.isFrozen(t)) return false;
+    if (cache.has(t)) continue;
+    const ks = Object.keys(t);
+    for (let i = 0; i < ks.length; i++) {
+      if ((++z & MASKE) === 0) yield;
+      if (!pruefeWert(t[ks[i]])) return false;
+    }
+    cache.add(t);
+  }
+  return true;
+}
 
 /** Tage vor diesem Stichtag sind abgelaufen und dürfen der Löschpflicht weichen.
     Dieselbe Rechnung wie der Datenschutzlauf (lib/aufbewahrung.mjs, stichtage):
@@ -301,7 +321,7 @@ export function* stempelWiderspruchSchritte(altM, neuM, o = {}) {
     const n = neuM.einstempeln;
     if (!objekt(n)) {
       if (Object.keys(altS).length) return nein("einstempeln: Stempel lassen sich nicht ersetzen oder löschen.");
-    } else {
+    } else if (!(kurz && n === altS && (yield* alleTeilePruefen(n, ST_SAUBER, (v) => stempelUnveraendert(true, v, v))))) {
       const ksN = Object.keys(n);
       for (let i = 0; i < ksN.length; i++) {
         if ((i & MASKE) === MASKE) yield;
@@ -385,23 +405,25 @@ export function* stempelWiderspruchSchritte(altM, neuM, o = {}) {
       wieGeplant: x.wieGeplant, abweichung: x.abweichung } : null);
     const SA_NEIN = "Selbstauskünfte (Anträge auf Ist-Zeit) entstehen nur über die Zeitbestätigung und werden nur über die Freigabe entschieden — nicht über das Speichern.";
     const nE = neuM.erfassung;
-    const ksE = Object.keys(nE);
-    for (let i = 0; i < ksE.length; i++) {
-      if ((i & MASKE) === MASKE) yield;
-      const k = ksE[i], e = nE[k];
-      const a = altE[k];
-      /* WP-48.6: derselbe Eintrag ohne Selbstauskunft — beide Teile fehlen, nichts zu prüfen (wie unten). */
-      if (kurz && e === a && !(objekt(e) && e.selbstauskunft !== undefined)) continue;
-      const asa = objekt(a) ? a.selbstauskunft : undefined, esa = objekt(e) ? e.selbstauskunft : undefined;
-      if (esa === undefined && asa === undefined) continue;
-      if (esa !== undefined) {
-        if (!objekt(esa) || !objekt(asa) || !gleich(saFest(esa), saFest(asa))) return nein(SA_NEIN, k);
-        if (esa.status !== asa.status && esa.status !== "offen") return nein(SA_NEIN, k);
-        if (esa.status !== "offen" && !gleich(esa.entschieden, asa.entschieden)) return nein(SA_NEIN, k);
-        if (esa.status === "offen" && esa.entschieden !== null && esa.entschieden !== undefined) return nein(SA_NEIN, k);
-        if (esa.status !== "genehmigt" && objekt(e) && e.bestaetigt === true) return nein(SA_NEIN, k);
-      } else if (objekt(asa) && !(objekt(e) ? false : (abgelaufen(k) || verfallen(k))) && o.vollSicht && weggelassenErkennbar(k)) {
-        return nein(SA_NEIN, k);
+    if (!(kurz && nE === altE && (yield* alleTeilePruefen(nE, SA_OHNE, (v) => !(objekt(v) && v.selbstauskunft !== undefined))))) {
+      const ksE = Object.keys(nE);
+      for (let i = 0; i < ksE.length; i++) {
+        if ((i & MASKE) === MASKE) yield;
+        const k = ksE[i], e = nE[k];
+        const a = altE[k];
+        /* WP-48.6: derselbe Eintrag ohne Selbstauskunft — beide Teile fehlen, nichts zu prüfen (wie unten). */
+        if (kurz && e === a && !(objekt(e) && e.selbstauskunft !== undefined)) continue;
+        const asa = objekt(a) ? a.selbstauskunft : undefined, esa = objekt(e) ? e.selbstauskunft : undefined;
+        if (esa === undefined && asa === undefined) continue;
+        if (esa !== undefined) {
+          if (!objekt(esa) || !objekt(asa) || !gleich(saFest(esa), saFest(asa))) return nein(SA_NEIN, k);
+          if (esa.status !== asa.status && esa.status !== "offen") return nein(SA_NEIN, k);
+          if (esa.status !== "offen" && !gleich(esa.entschieden, asa.entschieden)) return nein(SA_NEIN, k);
+          if (esa.status === "offen" && esa.entschieden !== null && esa.entschieden !== undefined) return nein(SA_NEIN, k);
+          if (esa.status !== "genehmigt" && objekt(e) && e.bestaetigt === true) return nein(SA_NEIN, k);
+        } else if (objekt(asa) && !(objekt(e) ? false : (abgelaufen(k) || verfallen(k))) && o.vollSicht && weggelassenErkennbar(k)) {
+          return nein(SA_NEIN, k);
+        }
       }
     }
   }
@@ -494,7 +516,8 @@ export function* stempelSichernSchritte(altM, gesendetM, zielM, o = {}) {
   };
   const altSObj = !!(altM && objekt(altM.einstempeln));
   const zielS = objekt(zielM.einstempeln) ? zielM.einstempeln : {};
-  const ksS = Object.keys(altS);
+  let ksSCache = null;
+  const getKsS = () => (ksSCache || (ksSCache = Object.keys(altS)));
   /* W16B-3: Solange alle Schlüssel aus altS unverändert bleiben (kein gelöschter oder fremder Stempel), wird weder
      einstempeln neu kopiert noch der sStich-Durchlauf benötigt (identische Referenzen bringen keine gelöschten
      Standort-Felder zurück). Bei eigenem „__proto__"-Schlüssel bleibt der bisherige Kopierweg aktiv. */
@@ -505,6 +528,7 @@ export function* stempelSichernSchritte(altM, gesendetM, zielM, o = {}) {
   let geloescht = 0;
   const einstempelnKopieren = function* (bis) {
     if (einstempelnKopiert) return;
+    const ksS = getKsS();
     const neu = {};
     for (let j = 0; j < bis; j++) {
       if ((j & MASKE) === MASKE) yield;
@@ -514,7 +538,10 @@ export function* stempelSichernSchritte(altM, gesendetM, zielM, o = {}) {
     einstempeln = neu;
     einstempelnKopiert = true;
   };
-  if (altSObj && (altS !== zielS || (stich && gs) || altSHatProto)) {
+  const altSIdentSchnell = altSObj && altS === zielS && !altSHatProto
+    && (!stich || !gs || (gs === altS && (yield* alleTeilePruefen(altS, OBJ_SAUBER, objekt))));
+  if (altSObj && !altSIdentSchnell && (altS !== zielS || (stich && gs) || altSHatProto)) {
+    const ksS = getKsS();
     const identS = altS === zielS;
     for (let i = 0; i < ksS.length; i++) {
       if ((i & MASKE) === MASKE) yield;
@@ -603,7 +630,10 @@ export function* stempelSichernSchritte(altM, gesendetM, zielM, o = {}) {
       }
     }
   }
-  if (altSObj && ((stich && ge) || zielE !== altE || altEHasProto)) {
+  const altEIdentSchnell = altSObj && zielE === altE && !altEHasProto
+    && (!stich || !ge || (ge === altE && (yield* alleTeilePruefen(altE, OBJ_SAUBER, objekt))));
+  if (altSObj && !altEIdentSchnell && ((stich && ge) || zielE !== altE || altEHasProto)) {
+    const ksS = getKsS();
     const identE = zielE === altE && !altEHasProto;
     for (let i = 0; i < ksS.length; i++) {
       if ((i & MASKE) === MASKE) yield;

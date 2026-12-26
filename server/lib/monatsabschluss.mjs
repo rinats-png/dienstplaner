@@ -156,9 +156,14 @@ const K256 = new Uint32Array([0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x
   0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f,
   0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2]);
 let _sha256Schnell = null;
+let _sha256Hasher = null;
 /** Nur serverseitig (z. B. bestand.mjs): registriert native node:crypto-SHA-256 (identische Ausgabe zu sha256HexJs). */
 export function sha256FunktionSetzen(fn) {
   _sha256Schnell = typeof fn === "function" ? fn : null;
+}
+/** Nur serverseitig (z. B. bestand.mjs): registriert inkrementellen node:crypto-SHA-256-Hasher (identische Ausgabe zu sha256Hex). */
+export function sha256HasherFunktionSetzen(fn) {
+  _sha256Hasher = typeof fn === "function" ? fn : null;
 }
 
 export function sha256HexJs(text) {
@@ -414,13 +419,100 @@ export function* istDesMonatsSchritte(m, monat) {
   }
   return aus;
 }
+function einfachJsonString(s) {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 32 || c === 34 || c === 92 || (c >= 0xD800 && c <= 0xDFFF)) return JSON.stringify(s);
+  }
+  return `"${s}"`;
+}
+function geordnetJson(x) {
+  if (x === null) return "null";
+  const t = typeof x;
+  if (t === "string") return einfachJsonString(x);
+  if (t === "number") return Number.isFinite(x) ? String(x) : "null";
+  if (t === "boolean") return x ? "true" : "false";
+  if (t !== "object") return undefined;
+  if (Array.isArray(x)) {
+    const len = x.length;
+    if (len === 0) return "[]";
+    let out = "[";
+    for (let i = 0; i < len; i++) {
+      if (i) out += ",";
+      const s = geordnetJson(x[i]);
+      out += s === undefined ? "null" : s;
+    }
+    return `${out}]`;
+  }
+  const ks = Object.keys(x);
+  const len = ks.length;
+  if (len === 0) return "{}";
+  let sortiert = true;
+  for (let i = 1; i < len; i++) {
+    if (ks[i - 1] > ks[i]) { sortiert = false; break; }
+  }
+  if (!sortiert) ks.sort();
+  let out = "{";
+  let erst = true;
+  for (let i = 0; i < len; i++) {
+    const k = ks[i];
+    const sv = geordnetJson(x[k]);
+    if (sv === undefined) continue;
+    out += erst ? `${einfachJsonString(k)}:${sv}` : `,${einfachJsonString(k)}:${sv}`;
+    erst = false;
+  }
+  return `${out}}`;
+}
 /** Prüfsumme der Ist-Daten eines Monats (32 Hex-Zeichen, SHA-256). */
 export function istAbdruck(m, monat) {
   return synchron(istAbdruckSchritte(m, monat));
 }
-/** Dasselbe als Schritte (W139). */
+/** Dasselbe als Schritte (W139): streamt sortiertes JSON stückweise in SHA-256 ohne 25k Objektklone und ohne Gesamtstring. */
 export function* istAbdruckSchritte(m, monat) {
-  return sha256Hex(JSON.stringify(yield* istDesMonatsSchritte(m, monat))).slice(0, 32);
+  const hasher = _sha256Hasher ? _sha256Hasher() : null;
+  const teile = hasher ? null : [];
+  let puffer = "{";
+  const schreiben = (s) => {
+    puffer += s;
+    if (puffer.length >= 65536) {
+      if (hasher) hasher.update(puffer);
+      else teile.push(puffer);
+      puffer = "";
+    }
+  };
+  let n = 0;
+  for (let fi = 0; fi < IST_FELDER.length; fi++) {
+    const feld = IST_FELDER[fi];
+    schreiben(`${fi ? "," : ""}${JSON.stringify(feld)}:{`);
+    const w = (m && monatsTeil(m[feld], monat)) || (m && objekt(m[feld]) ? m[feld] : {});
+    const ks = [];
+    const roh = Object.keys(w);
+    for (let i = 0; i < roh.length; i++) {
+      const k = roh[i];
+      if (imMonat(k, monat)) ks.push(k);
+      if ((++n & (TAKT - 1)) === 0) yield;
+    }
+    ks.sort();
+    let erst = true;
+    for (let i = 0; i < ks.length; i++) {
+      const k = ks[i];
+      const sv = geordnetJson(w[k]);
+      if (sv !== undefined) {
+        schreiben(erst ? `${JSON.stringify(k)}:${sv}` : `,${JSON.stringify(k)}:${sv}`);
+        erst = false;
+      }
+      if ((++n & (TAKT - 1)) === 0) yield;
+    }
+    schreiben("}");
+    yield;
+  }
+  schreiben("}");
+  if (hasher) {
+    if (puffer) hasher.update(puffer);
+    return hasher.digest("hex").slice(0, 32);
+  }
+  if (puffer) teile.push(puffer);
+  return sha256Hex(teile.join("")).slice(0, 32);
 }
 /**
  * Prüfsumme der Lohnausgabe-Zeilen (WP-16, Nachtrag dritter Review H-2): Personalnummer, Name, Lohnart, Bezeichnung,

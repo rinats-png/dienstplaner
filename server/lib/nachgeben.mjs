@@ -407,15 +407,18 @@ export function monatsTeileMap(feldObj) {
   return MONATSTEILE.get(feldObj) || null;
 }
 
+/** Wie oft `tiefEinfrierenSchritte` `yield` anbietet: alle 256 besuchten Objekte/Schlüssel (Zweierpotenz, passend zu JSON_TAKT). */
+export const FREEZE_TAKT = 256;
+const FREEZE_TAKT_MASKE = FREEZE_TAKT - 1;
+
 /**
  * Tief einfrieren (gelesenes JSON: keine Zyklen) als Schritte-Generator (P42): iterativ ohne Rekursion,
- * bietet alle TAKT besuchten Objekte/Schlüssel ein `yield` an. Schon eingefrorene Teilbäume werden in O(1) übersprungen.
+ * bietet alle 256 besuchten Objekte/Schlüssel ein `yield` an. Schon eingefrorene Teilbäume werden in O(1) übersprungen.
  * @param {any} wurzel @returns {Generator<void, any, void>}
  */
 export function* tiefEinfrierenSchritte(wurzel) {
   if (!wurzel || typeof wurzel !== "object" || Object.isFrozen(wurzel)) return wurzel;
   const stapel = [wurzel];
-  const maske = TAKT - 1;
   let n = 0;
   while (stapel.length) {
     const o = stapel.pop();
@@ -424,15 +427,21 @@ export function* tiefEinfrierenSchritte(wurzel) {
     if (Array.isArray(o)) {
       for (let i = 0; i < o.length; i++) {
         const v = o[i];
-        if (v && typeof v === "object" && !Object.isFrozen(v)) stapel.push(v);
-        if ((++n & maske) === 0) yield;
+        if (v && typeof v === "object" && !Object.isFrozen(v)) {
+          if (Array.isArray(v) && v.length === 0) Object.freeze(v);
+          else stapel.push(v);
+        }
+        if ((++n & FREEZE_TAKT_MASKE) === 0) yield;
       }
     } else {
       const ks = Object.keys(o);
       for (let i = 0; i < ks.length; i++) {
         const v = o[ks[i]];
-        if (v && typeof v === "object" && !Object.isFrozen(v)) stapel.push(v);
-        if ((++n & maske) === 0) yield;
+        if (v && typeof v === "object" && !Object.isFrozen(v)) {
+          if (Array.isArray(v) && v.length === 0) Object.freeze(v);
+          else stapel.push(v);
+        }
+        if ((++n & FREEZE_TAKT_MASKE) === 0) yield;
       }
     }
   }
