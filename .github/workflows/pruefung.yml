@@ -60,12 +60,50 @@ jobs:
         id: build
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run build
-      - name: Frontend-Artefakt (dist/) bereitstellen
+      - name: Frontend-Manifest (SHA-256) erzeugen
+        id: dist-manifest
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && steps.build.outcome == 'success' }}
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+          EXPECTED_RUN_ID: ${{ github.run_id }}
+        run: |-
+          set -euo pipefail
+          [ -n "$EXPECTED_SHA" ] && [ -n "$EXPECTED_RUN_ID" ]
+          [ -d dist ] && [ -s dist/index.html ] && [ -s dist/sw.js ]
+          [ ! -e dist/dist-manifest.sha256 ] && [ ! -e dist/dist-meta.json ]
+          [ -z "$(find dist -type l -print -quit)" ]
+          rm -rf "$RUNNER_TEMP/dist-build"
+          mkdir -p "$RUNNER_TEMP/dist-build"
+          cp -a dist/. "$RUNNER_TEMP/dist-build/"
+          (
+            cd "$RUNNER_TEMP/dist-build"
+            find . -type f -print0 | sed -z 's|^\./||' | LC_ALL=C sort -z | xargs -0 -r sha256sum
+          ) > "$RUNNER_TEMP/dist-manifest.sha256"
+          [ -s "$RUNNER_TEMP/dist-manifest.sha256" ]
+          (cd "$RUNNER_TEMP/dist-build" && sha256sum --strict -c "$RUNNER_TEMP/dist-manifest.sha256" >/dev/null)
+          MANIFEST_SHA256="$(sha256sum "$RUNNER_TEMP/dist-manifest.sha256" | awk '{print $1}')"
+          FILE_COUNT="$(wc -l < "$RUNNER_TEMP/dist-manifest.sha256" | tr -d ' ')"
+          MANIFEST_SHA256="$MANIFEST_SHA256" FILE_COUNT="$FILE_COUNT" node --input-type=module -e '
+            import fs from "node:fs";
+            const meta = {
+              sha: process.env.EXPECTED_SHA,
+              run_id: process.env.EXPECTED_RUN_ID,
+              manifest_sha256: process.env.MANIFEST_SHA256,
+              file_count: Number(process.env.FILE_COUNT),
+            };
+            if (!/^[0-9a-f]{40}$/i.test(meta.sha)) process.exit(1);
+            if (!/^[0-9]+$/.test(meta.run_id)) process.exit(1);
+            if (!/^[0-9a-f]{64}$/.test(meta.manifest_sha256)) process.exit(1);
+            if (!Number.isInteger(meta.file_count) || meta.file_count < 2) process.exit(1);
+            fs.writeFileSync(process.argv[1], JSON.stringify(meta) + "\n", "utf8");
+          ' "$RUNNER_TEMP/dist-build/dist-meta.json"
+          cp "$RUNNER_TEMP/dist-manifest.sha256" "$RUNNER_TEMP/dist-build/dist-manifest.sha256"
+      - name: Frontend-Artefakt (dist/) bereitstellen
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' && steps.build.outcome == 'success' && steps.dist-manifest.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-build
-          path: dist
+          path: ${{ runner.temp }}/dist-build
           retention-days: 1
           if-no-files-found: error
   vitest-1:
@@ -1338,6 +1376,8 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
   einzelconfigs-e2e:
+    needs:
+      - gruppe-a-fastfail
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -1380,8 +1420,75 @@ jobs:
             playwright-${{ runner.os }}-
       - name: Chromium für Playwright installieren (mit System-Deps bei Cache-Hit)
         run: if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then npx --no-install playwright install-deps chromium; else npx --no-install playwright install --with-deps chromium; fi
-      - name: Frontend für Einzel-Config-E2E übersetzen
-        run: npm run build
+      - name: Gebautes Frontend (dist/) aus gruppe-a-fastfail laden
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dist-build
+          path: ${{ runner.temp }}/dist-build
+      - name: Frontend-Artefakt (dist/) verifizieren (fail-closed)
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+          EXPECTED_RUN_ID: ${{ github.run_id }}
+        run: |-
+          set -euo pipefail
+          rm -rf dist
+          STAGE="$RUNNER_TEMP/dist-build"
+          [ -d "$STAGE" ]
+          [ -z "$(find "$STAGE" -type l -print -quit)" ]
+          [ ! -L "$STAGE/dist-meta.json" ] && [ -f "$STAGE/dist-meta.json" ] && [ -s "$STAGE/dist-meta.json" ]
+          [ ! -L "$STAGE/dist-manifest.sha256" ] && [ -f "$STAGE/dist-manifest.sha256" ] && [ -s "$STAGE/dist-manifest.sha256" ]
+          mv "$STAGE/dist-meta.json" "$RUNNER_TEMP/dist-meta.verified.json"
+          mv "$STAGE/dist-manifest.sha256" "$RUNNER_TEMP/dist-manifest.verified.sha256"
+          MANIFEST_SHA256="$(sha256sum "$RUNNER_TEMP/dist-manifest.verified.sha256" | awk '{print $1}')"
+          MANIFEST_SHA256="$MANIFEST_SHA256" node --input-type=module -e '
+            import fs from "node:fs";
+            import path from "node:path";
+            const meta = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            const manifestRaw = fs.readFileSync(process.argv[2], "utf8");
+            const stage = process.argv[3];
+            if (meta.sha !== process.env.EXPECTED_SHA) {
+              console.error(`Commit-SHA-Abweichung: Artefakt=${meta.sha}, erwartet=${process.env.EXPECTED_SHA}`);
+              process.exit(1);
+            }
+            if (String(meta.run_id) !== process.env.EXPECTED_RUN_ID) {
+              console.error(`Run-ID-Abweichung: Artefakt=${meta.run_id}, erwartet=${process.env.EXPECTED_RUN_ID}`);
+              process.exit(1);
+            }
+            if (meta.manifest_sha256 !== process.env.MANIFEST_SHA256) {
+              console.error("Manifest-SHA-256 stimmt nicht mit dist-meta.json überein");
+              process.exit(1);
+            }
+            const zeilen = manifestRaw.split("\n").filter(Boolean);
+            if (zeilen.length !== meta.file_count) {
+              console.error(`Dateianzahl im Manifest (${zeilen.length}) != dist-meta.json (${meta.file_count})`);
+              process.exit(1);
+            }
+            const manifestFiles = zeilen.map((z) => {
+              const m = /^[0-9a-f]{64} [ *](.+)$/.exec(z);
+              if (!m) { console.error(`Ungültige Manifest-Zeile: ${z}`); process.exit(1); }
+              return m[1];
+            }).sort();
+            const entries = fs.readdirSync(stage, { withFileTypes: true, recursive: true });
+            for (const e of entries) {
+              if (!e.isFile() && !e.isDirectory()) {
+                console.error(`Unerlaubter Dateityp in dist: ${e.name}`);
+                process.exit(1);
+              }
+            }
+            const actualFiles = entries
+              .filter((e) => e.isFile())
+              .map((e) => path.relative(stage, path.join(e.parentPath, e.name)).split(path.sep).join("/"))
+              .sort();
+            if (JSON.stringify(manifestFiles) !== JSON.stringify(actualFiles)) {
+              console.error("Dateimenge im Artefakt weicht vom SHA-256-Manifest ab");
+              process.exit(1);
+            }
+          ' "$RUNNER_TEMP/dist-meta.verified.json" "$RUNNER_TEMP/dist-manifest.verified.sha256" "$STAGE"
+          (cd "$STAGE" && sha256sum --strict -c "$RUNNER_TEMP/dist-manifest.verified.sha256" >/dev/null)
+          [ -s "$STAGE/index.html" ] && [ -s "$STAGE/sw.js" ]
+          mv "$STAGE" dist
+          [ -s dist/index.html ] && [ -s dist/sw.js ]
+          [ ! -e dist/dist-manifest.sha256 ] && [ ! -e dist/dist-meta.json ]
       - name: Einzel-Config E2E ${{ matrix.id }} (${{ matrix.skript }})
         env:
           SKRIPT: ${{ matrix.skript }}
