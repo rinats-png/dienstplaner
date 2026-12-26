@@ -401,9 +401,9 @@ describe("2. DATEV / Lohnexport Genauigkeit über 2026-12 → 2027-01", () => {
     expect(n2(-0)).toBe("0,00");
     expect(n2(-0.001)).toBe("0,00");
     expect(n2(floatRest)).toBe("0,00");
-    expect(eur(-0)).not.toContain("-");
-    expect(eur(-0.001)).not.toContain("-");
-    expect(eur(floatRest)).not.toContain("-");
+    expect(eur(-0)).not.toContain("-"); // kollision-ok: Minuszeichen vor Nullbetrag
+    expect(eur(-0.001)).not.toContain("-"); // kollision-ok: Minuszeichen vor Nullbetrag
+    expect(eur(floatRest)).not.toContain("-"); // kollision-ok: Minuszeichen vor Nullbetrag
     expect(dateiZahl(-0, 1)).toBe("0,0");
     expect(dateiZahl(-0.04, 1)).toBe("0,0");
     expect(dateiZahl(-0.001, 2)).toBe("0,00");
@@ -672,9 +672,9 @@ describe("3. Header- und Dateinamen-Härtung (Content-Disposition & Downloads)",
     expect(res.status).toBe(200);
     const cd = res.headers.get("content-disposition") || "";
     expect(cd).toMatch(/^attachment; filename="[A-Za-z0-9._-]+"$/);
-    expect(cd).not.toContain("..");
-    expect(cd).not.toContain("/");
-    expect(cd).not.toContain("\\");
+    expect(cd).not.toContain(".."); // kollision-ok: Pfadwechsel-Zeichen in Content-Disposition
+    expect(cd).not.toContain("/"); // kollision-ok: Pfadtrenner in Content-Disposition
+    expect(cd).not.toContain("\\"); // kollision-ok: Windows-Pfadtrenner in Content-Disposition
     expect(cd).not.toMatch(/[\r\n]/);
     expect(res.headers.get("x-injected")).toBeNull();
   });
@@ -728,8 +728,8 @@ describe("3. Header- und Dateinamen-Härtung (Content-Disposition & Downloads)",
     expect(okRes.status).toBe(200);
     const cd = okRes.headers.get("content-disposition") || "";
     expect(cd).toMatch(/^attachment; filename="[A-Za-z0-9._-]+\.html"$/);
-    expect(cd).not.toContain("..");
-    expect(cd).not.toContain("/");
+    expect(cd).not.toContain(".."); // kollision-ok: Pfadwechsel-Zeichen in Content-Disposition
+    expect(cd).not.toContain("/"); // kollision-ok: Pfadtrenner in Content-Disposition
 
     /* grosskunden angebote/pdf bereinigt bösartige Angebotsnummern („../..\r\n"“) sauber auf „Angebot-angebot.pdf“ */
     await store.setJSON("grosskunden:angebote", {

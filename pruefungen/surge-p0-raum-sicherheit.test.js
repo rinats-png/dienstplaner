@@ -12,6 +12,7 @@
    - W34: nachrichtenwerkstatt creditsGesperrt fail-closed bei ungültigem Stand
    - W10: modul-wege erlaubt Art. 17 Löschung und Art. 16 Berichtigung für abgeschaltetes tourenplan
    ========================================================================== */
+// zeit-ok: TOTP-Schritt und Sitzungszeitstempel gegen echte Handler-Uhr
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";

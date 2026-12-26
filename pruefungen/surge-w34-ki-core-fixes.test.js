@@ -11,6 +11,7 @@
 
    Strikt CENTRIC_KI_ANBIETER_LIVE=aus und 0 echte HTTP-/Netzaufrufe.
    ========================================================================== */
+// zeit-ok: gleicht aktuelles Tagesdatum mit der echten Handler-Route ab
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

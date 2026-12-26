@@ -610,7 +610,7 @@ describe("SURGE W04 — Payment / Invoice / SEPA / Laufzeit Hardening (IDs 65/66
       expect(vorschau.xml).toContain("MREF&apos;W04-03");
       expect(vorschau.xml).toContain("Klinik &quot;Nord&quot; &amp; &lt;Süd&gt;");
       expect(vorschau.xml).not.toContain("<evil");
-      expect(vorschau.xml).not.toContain("]]>");
+      expect(vorschau.xml).not.toContain("]]>"); // kollision-ok: CDATA-Schlusssequenz im XML
 
       // Auch HTML- und Word-XML-Rechnungsausgaben entfernen XML-1.0-Steuerzeichen/Surrogate
       expect(htmlEscape("A\u0000B\uFFFE<C>&'\"")).toBe("AB&lt;C&gt;&amp;&#39;&quot;");

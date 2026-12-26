@@ -1,5 +1,6 @@
 /* ==========================================================================
    SURGE-W27 — Migration, Backup/Restore & Aufbewahrung 2026→2027 Hardening
+   // zeit-ok: Lock-Datei-Zeitstempel für frische Sperrerkennung
 
    Geprüft werden:
    1. Schema-Migrationen (src/migration.js): Stufen 5→9, Idempotenz,

@@ -1,5 +1,6 @@
 /* ==========================================================================
    P42 (SURGE W29) — WP-48.9 Server-Perf Parität, Sicherheit & Absturzfestigkeit
+   // zeit-ok: relativer Ablaufzeitpunkt (+2s) für Sperr-/Aktualitätsprüfung
 
    Prüft verlustfreie Byte-Gleichwertigkeit, kooperative Event-Loop-Freigabe,
    Fail-Closed-Sicherheit und Crash-Safety der P42-Optimierungen:
