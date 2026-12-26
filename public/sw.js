@@ -54,6 +54,8 @@
 const FASSUNG = "__CENTRIC_BUILD__";
 const SCHALE = `centric-schale-${FASSUNG}`;
 const DATEN = `centric-daten-${FASSUNG}`;
+/* ID 74: Nachgeladene Kernbauteile (App-*.js, App-*.css) und Schriften (*.woff2) aus dem Bau. */
+const BAU_BAUTEILE = /* __CENTRIC_BAUTEILE__ */ [];
 
 /* Was schon beim Einrichten geholt wird. Die Bauteile kommen beim ersten
    Aufruf dazu — ihre Namen kennt niemand vorher, sie entstehen beim Bauen. */
@@ -62,6 +64,7 @@ const GERUEST = [
   "/manifest.webmanifest",
   "/icon-c15-192.png",
   "/favicon-32.png",
+  "/apple-touch-icon.png",
 ];
 /* Crystal 1.5: Die fünf unveränderten Marken-SVGs werden für den Offlinebetrieb vorgehalten. */
 const WORTMARKEN = [
@@ -79,8 +82,8 @@ const IMMUTABLE_ICONS = [
   "/icon-c15-192-maskierbar.png",
   "/icon-c15-512-maskierbar.png",
 ];
-/* Veränderliche Gerüstdateien (Marken-SVGs, Manifest, Favicon): Netz zuerst + Cache aktualisieren (CR13-03). */
-const GERUEST_NETZ_ZUERST = [...new Set([...WORTMARKEN, "/manifest.webmanifest", "/favicon-32.png"])];
+/* Veränderliche Gerüstdateien (Marken-SVGs, Manifest, Favicon, Touch-Icon): Netz zuerst + Cache aktualisieren (CR13-03). */
+const GERUEST_NETZ_ZUERST = [...new Set([...WORTMARKEN, "/manifest.webmanifest", "/favicon-32.png", "/apple-touch-icon.png"])];
 GERUEST.push(...WORTMARKEN);
 
 /**
@@ -98,11 +101,16 @@ GERUEST.push(...WORTMARKEN);
  * liegen. Sonst stünde nach einer Auslieferung mit abgerissener Verbindung
  * eine neue Seite ohne ihre Skripte da — offline eine weiße Seite.
  */
-async function geruestSpeichern(c, antwort) {
+async function geruestSpeichern(c, antwort, zusatz = []) {
   const html = await antwort.clone().text();
   const bauteile = new Set();
   for (const m of html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) bauteile.add(m[1]);
-  await Promise.all([...bauteile].map(async (u) => { if (!(await c.match(u))) await c.add(u); }));
+  for (const u of zusatz) if (typeof u === "string" && u.startsWith("/assets/")) bauteile.add(u);
+  await Promise.all([...bauteile].map(async (u) => {
+    if (await c.match(u)) return;
+    if (u.endsWith(".woff2")) await c.add(u).catch(() => {});
+    else await c.add(u);
+  }));
   await c.put("/", antwort);
 }
 
@@ -118,14 +126,19 @@ self.addEventListener("install", (e) => {
     try {
       const a = await fetch("/", { cache: "reload" });
       if (!a.ok) throw new Error("Startseite nicht erreichbar");
-      await geruestSpeichern(c, a);
+      await geruestSpeichern(c, a, BAU_BAUTEILE);
     } catch (fehler) {
       /* Beim Update zählt Vollständigkeit: Die Einrichtung scheitert, der alte
          Dienstarbeiter samt Speicher bleibt, der Browser versucht es wieder.
          Beim ersten Mal gibt es nichts zu bewahren. */
       if (self.registration.active) { await caches.delete(SCHALE); throw fehler; }
     }
-    await self.skipWaiting();
+    /* Erstbesuch übernimmt sofort für den ersten Offline-Start. Beim Update
+       wartet die neue Fassung in „waiting“, bis das Update-Banner (ID 77)
+       die Aktivierung anfordert. */
+    if (!self.registration || !self.registration.active) {
+      await self.skipWaiting();
+    }
   })());
 });
 
@@ -164,10 +177,13 @@ async function datenCachesLoeschen() {
   if (typeof caches.delete === "function") await caches.delete(DATEN);
 }
 
-/** Die Oberfläche bittet ums Aufräumen — beim Abmelden. */
+/** Die Oberfläche bittet ums Aufräumen (beim Abmelden) oder ums Umschalten auf die neue Fassung (ID 77). */
 self.addEventListener("message", (e) => {
-  if (e.data && e.data.art === "daten-loeschen") {
+  if (!e.data) return;
+  if (e.data.art === "daten-loeschen") {
     e.waitUntil(datenCachesLoeschen());
+  } else if (e.data.art === "aktivieren" || e.data.type === "SKIP_WAITING") {
+    e.waitUntil(self.skipWaiting());
   }
 });
 

@@ -475,6 +475,31 @@ const ohneFb518 = (datei, t) => {
   }, t);
 };
 
+/** SURGE-W25 (ID 74/77): ErrorBoundary (AnwendungsFehlerSchutz) um das nachgeladene <App />-Bündel und Update-Banner (SwUpdateBanner)
+ *  aus src/komponenten/sw-update-banner.jsx in src/main.jsx eingebunden; keine Form-/Farbliterale, keine Inline-Stile, keine Attribute. */
+const SURGE_W25_MAIN = [
+  [
+    'import { sitzungsendeBeobachten, sitzungsendeHinweisAbholen, sitzungsendeKontoweg } from "./app/sitzungsende.js";\n'
+      + 'import { AnwendungsFehlerSchutz, SwUpdateBanner } from "./komponenten/sw-update-banner.jsx";',
+    'import { sitzungsendeBeobachten, sitzungsendeHinweisAbholen, sitzungsendeKontoweg } from "./app/sitzungsende.js";',
+  ],
+  [
+    "  if (an && !verifizieren) return <><AnwendungsFehlerSchutz><React.Suspense fallback={null}><App /></React.Suspense></AnwendungsFehlerSchutz>{EINLADUNG_BEIM_ANGEMELDETEN && <EinladungWaehrendAnmeldung F={C} />}</>;",
+    "  if (an && !verifizieren) return <><React.Suspense fallback={null}><App /></React.Suspense>{EINLADUNG_BEIM_ANGEMELDETEN && <EinladungWaehrendAnmeldung F={C} />}</>;",
+  ],
+  [
+    "        onFertig={() => setGestartet(true)} />)}\n    <SwUpdateBanner />\n  </>);",
+    "        onFertig={() => setGestartet(true)} />)}\n  </>);",
+  ],
+];
+const ohneSurgeW25 = (datei, t) => {
+  if (datei !== MAIN) return t;
+  return SURGE_W25_MAIN.reduce((x, [neu, alt]) => {
+    if (x.split(neu).length !== 2) throw new Error("SURGE-W25-Nachtrag in main.jsx nicht genau einmal: " + neu.slice(0, 60));
+    return x.replace(neu, () => alt);
+  }, t);
+};
+
 /** Heutiger Quelltext einer Datei mit den alten Werten der Tabellen zurückgesetzt. Der Hinweis der Rollenwahl
  *  (anmeldung.jsx, vorher "0 8px 8px 0") trägt die Stufe in den zwei Langformen der rechten Ecken: Die Kurzform
  *  "0 var(…) var(…) 0" begänne nicht mit var( und zählte im Inventar weiter als Literal (RE_FORM_LITERAL). */
@@ -483,7 +508,7 @@ function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORD
   const stellen = tabelle[datei] || [];
   let i = 0;
   if (datei === MARKE) return { text: lies(datei), ersetzt: 0 };
-  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, ohneFb518(datei, ohneS2423A11y(datei, ohneCr12LegacyCss(datei, ohneCr04Login(datei, ohneWCrystalB(datei, ohneVisFix1(datei, ohneW19PinFixes(datei, ohneW20bCrystalD1(datei, ohneWOp53Wp40A11y(datei, ohneP29W10Dialogfokus(datei, lies(datei))))))))))))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
+  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, ohneW29MainZ5(datei, ohneCrystalSchale(datei, ohneW70Nachtrag(datei, ohneP2027W1Start(datei, ohneW73Nachtrag(datei, ohneFb518(datei, ohneS2423A11y(datei, ohneCr12LegacyCss(datei, ohneCr04Login(datei, ohneWCrystalB(datei, ohneVisFix1(datei, ohneW19PinFixes(datei, ohneW20bCrystalD1(datei, ohneWOp53Wp40A11y(datei, ohneP29W10Dialogfokus(datei, ohneSurgeW25(datei, lies(datei)))))))))))))))))))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
       return a && b && a.stufe === oben && b.stufe === unten ? `borderRadius: "0 ${a.alt}px ${b.alt}px 0"` : m;

@@ -2627,10 +2627,17 @@ export const SW_UPDATE_EREIGNIS = "centric:sw-update";
 const SW_UPDATE_ABSTAND_MS = 60 * 60 * 1000;
 let swUpdateUeberwacht = false;
 let swLetztePruefung = 0;
+let swWartenderArbeiter = null;
+
+/** Liefert einen bereits wartenden Dienstarbeiter, falls das Ereignis vor dem Mount eintraf. */
+export function swUpdateWartend() {
+  return swWartenderArbeiter;
+}
 
 function swUpdateMelden(waiting) {
+  swWartenderArbeiter = waiting || null;
   if (typeof window === "undefined" || typeof CustomEvent === "undefined") return;
-  try { window.dispatchEvent(new CustomEvent(SW_UPDATE_EREIGNIS, { detail: { waiting: waiting || null } })); }
+  try { window.dispatchEvent(new CustomEvent(SW_UPDATE_EREIGNIS, { detail: { waiting: swWartenderArbeiter } })); }
   catch { /* ohne Event-Ziel ignorieren */ }
 }
 
