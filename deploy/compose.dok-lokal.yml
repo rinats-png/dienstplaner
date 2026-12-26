@@ -2,9 +2,10 @@
 #  CENTRIC Dienstplanung — Optionales isoliertes Dokument-Sidecar-Overlay
 #  FEHL-02-A (F7B / Funktion 58)
 #
-#  Verwendung nur ausdruecklich als Overlay zur Basis deploy/compose.yml:
-#    docker compose -f deploy/compose.yml -f deploy/compose.dok-lokal.yml config
-#    docker compose -f deploy/compose.yml -f deploy/compose.dok-lokal.yml up -d --pull never
+#  Verwendung nur ausdruecklich als Overlay zur Basis deploy/compose.yml
+#  mit Opt-in-Profil "dok-lokal":
+#    docker compose -f deploy/compose.yml -f deploy/compose.dok-lokal.yml --profile dok-lokal config
+#    docker compose -f deploy/compose.yml -f deploy/compose.dok-lokal.yml --profile dok-lokal up -d --pull never
 #
 #  Sicherheit & Isolation (0 Egress, kein Host-Port, kein GPL-Linking):
 #    - Internes Netz dok-isoliert mit internal: true (kein Internetzugang).
@@ -33,6 +34,8 @@ services:
     image: ghcr.io/rinats-png/clamav-lokal@${CLAMAV_DIGEST:?CLAMAV_DIGEST fehlt - nur freigegebener Digest}
     pull_policy: never
     container_name: centric-dok-clamav
+    profiles:
+      - dok-lokal
     restart: unless-stopped
     user: "100:101"
     read_only: true
@@ -53,6 +56,10 @@ services:
       CLAMD_CONF_MaxFileSize: "10M"
       CLAMD_CONF_MaxScanSize: "20M"
       CLAMD_CONF_StreamMaxLength: "10M"
+      CLAMD_CONF_MaxRecursion: "16"
+      CLAMD_CONF_MaxFiles: "512"
+      CLAMD_CONF_ReadTimeout: "30"
+      CLAMD_CONF_CommandReadTimeout: "5"
     volumes:
       - ./clamav-db:/var/lib/clamav:ro
     networks:
@@ -73,6 +80,8 @@ services:
     image: ghcr.io/rinats-png/ocr-lokal@${OCR_LOKAL_DIGEST:?OCR_LOKAL_DIGEST fehlt - nur freigegebener Digest}
     pull_policy: never
     container_name: centric-dok-ocr-lokal
+    profiles:
+      - dok-lokal
     restart: unless-stopped
     user: "1000:1000"
     read_only: true
@@ -92,14 +101,17 @@ services:
       TESSERACT_LANG: "deu"
       PDF_SEITEN_MAX: "20"
       OCR_TIMEOUT_MS: "30000"
+      OCR_MAX_BYTES: "10485760"
+      OCR_MAX_ANTWORT_BYTES: "2097152"
+      OCR_ERLAUBTE_MIMES: "application/pdf,image/png,image/jpeg"
     networks:
       - dok-isoliert
     healthcheck:
-      test: ["CMD", "tesseract", "--version"]
+      test: ["CMD-SHELL", "tesseract --list-langs 2>/dev/null | grep -qx deu && pdftotext -v >/dev/null 2>&1 && (wget -qO- http://127.0.0.1:8080/health >/dev/null 2>&1 || curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1)"]
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 10s
+      start_period: 15s
     logging:
       driver: json-file
       options:

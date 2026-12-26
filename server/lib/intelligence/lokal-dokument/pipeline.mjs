@@ -37,9 +37,12 @@ import {
 import {
   SIDECAR_KONFIG_ENV,
   SIDECAR_CODES,
+  SIDECAR_GRENZEN,
   SIDECAR_RUECKFALL_HINWEIS,
   leseSidecarKonfig,
+  pruefeSidecarGesundheit,
   erzeugeSidecarAdapterHook,
+  erzeugeFailClosedSidecarScannerAdapter,
 } from "./sidecar.mjs";
 
 export {
@@ -56,9 +59,12 @@ export {
   extrahiereLokalDokument,
   SIDECAR_KONFIG_ENV,
   SIDECAR_CODES,
+  SIDECAR_GRENZEN,
   SIDECAR_RUECKFALL_HINWEIS,
   leseSidecarKonfig,
+  pruefeSidecarGesundheit,
   erzeugeSidecarAdapterHook,
+  erzeugeFailClosedSidecarScannerAdapter,
 };
 
 const sha256Hex = (bytes) => createHash("sha256").update(bytes).digest("hex");
