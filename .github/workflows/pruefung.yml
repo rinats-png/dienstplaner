@@ -458,6 +458,12 @@ jobs:
       - name: Intelligence Sonstige (übrige intelligence-* + 6 Begleitdateien)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:intelligence-sonstige
+      - name: Surge W2b Regressionen (W66–W105)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:surge-w2b
+      - name: Surge W112 Gemini Developer API Kostenfenster & Härtung
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:surge-w112
   vitest-5:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -664,6 +670,9 @@ jobs:
       - name: P0-ABRECHNUNG-01/-02 Parität
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:p0-abrechnung-paritaet
+      - name: Surge W2a Regressionen (W35–W63)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:surge-w2a
   vitest-7:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -927,10 +936,6 @@ jobs:
       - name: Surge B2 P0/P42/DSGVO/Security/DATEV
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:surge-b2
-      - name: Surge W2a Regressionen (W35–W63)
-        run: npm run pruefung:surge-w2a
-      - name: Surge W2b Regressionen (W66–W105)
-        run: npm run pruefung:surge-w2b
   pruefen-c-container:
     needs:
       - gruppe-a-fastfail
