@@ -119,9 +119,12 @@ jobs:
           cache: npm
       - run: npm ci
         id: deps
-      - name: Sitzungen
+      - name: Sitzungen (Kern, Rückkehr und Leitungscode-Frist)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:sitzungen
+      - name: Sitzungen, Wiedererteilung (S1)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:sitzungen-wiedererteilung
       - name: Smoke-Tageswechsel
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:smoke-tageswechsel
@@ -206,6 +209,15 @@ jobs:
       - name: Skill centric-crystal (Designbestandsschutz & Guard)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:centric-crystal
+      - name: W6 Funktionale Abnahmenachweise (16 Master-Restlisten-IDs)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:fn-abnahme-belege
+      - name: P29 Härtungen (W01-W16)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:p29-gesamt
+      - name: P30 Härtungen (W01-W12)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:p30-gesamt
   vitest-2:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -225,9 +237,24 @@ jobs:
       - name: Teilspeicherung je Segment mit Versionen (WP-48.3)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:wp48-teilweg
-      - name: Mail und Push (WP-30)
+      - name: Teilspeicherung, Variante C Netz-Integration (W177)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:mail-push-produktion && npm run pruefung:mail-push-anbieter && npm run pruefung:mail-push-handler
+        run: npm run pruefung:wp48-varc-netz
+      - name: Teilspeicherung, Kette WP-48.6
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:wp48-6-kette
+      - name: Teilspeicherung, Löschlauf (WP-48)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:wp48-loeschlauf
+      - name: Mail und Push, Produktion (WP-30)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:mail-push-produktion
+      - name: Mail und Push, Anbieter (WP-30)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:mail-push-anbieter
+      - name: Mail und Push, Handler (WP-30)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:mail-push-handler
       - name: Mehrere Schichtmodelle je Person (IMP-6 Teil 2)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:imp6-mehrfachmodelle
@@ -270,9 +297,12 @@ jobs:
       - name: Rollenvergabe
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:rollen
-      - name: Stempel- und Ist-Daten unter Rollenschutz
+      - name: Stempeldaten unter Rollenschutz
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:stempeldaten && npm run pruefung:istdaten
+        run: npm run pruefung:stempeldaten
+      - name: Ist-Daten unter Rollenschutz
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:istdaten
       - name: Fehlerzustände der Oberfläche
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:fehlerzustaende-ui
@@ -297,6 +327,9 @@ jobs:
       - name: Schutzmerkmale Sicht
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:schutzmerkmale-sicht
+      - name: Querschnitt, Orakel und N14-Basis (W216/W218)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt-orakel
   vitest-3:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -310,9 +343,18 @@ jobs:
           cache: npm
       - run: npm ci
         id: deps
-      - name: Querschnittsprüfungen (bisher nicht verdrahtet)
+      - name: Querschnittsprüfungen (Kern, Engine, Inventur, EGM)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:querschnitt
+      - name: Querschnitt, V4-Design, Oberfläche und Übersichten
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt-v4-ui
+      - name: Querschnitt, Löschweg, BR-Geltung und Verträge (W171–W250)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt-recht
+      - name: Querschnitt, N14 Orakel Modulzugang
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt-orakel-zugang
       - name: Branchenmodule
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:branchenmodule
@@ -497,6 +539,9 @@ jobs:
       - name: Surge W112 Gemini Developer API Kostenfenster & Härtung
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:surge-w112
+      - name: Sitzungen, Widerrufstand und Widerrufprotokoll
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:sitzungen-widerruf
   vitest-5:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -594,6 +639,18 @@ jobs:
       - name: Betreiber-Passwortfelder (SI-P4)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:betreiber-passwortfelder
+      - name: Querschnitt, F34-Nachweis (W191)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:querschnitt-f34-nachweis
+      - name: WP-33 Rest, axe-Flächen der Browserabnahme
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:e2e-flaechen
+      - name: W70 Qualitäts-, Sicherheits- und Perf-Prüfungen
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:w70-gesamt
+      - name: P31/P32 Härtungen
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:p31-gesamt
   vitest-6:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -631,9 +688,12 @@ jobs:
       - name: Schalter des Selbststarts
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:selbststart-schalter
-      - name: QS-ZEIT, feste Zeitbasis und Grenzuhren
+      - name: QS-ZEIT, feste Zeitbasis
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:qs-zeitbasis && npm run pruefung:geo-uhren
+        run: npm run pruefung:qs-zeitbasis
+      - name: QS-ZEIT, Grenzuhren (UTC)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:geo-uhren
       - name: Sicherung, Alarm
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:sicherung-alarm
@@ -664,9 +724,12 @@ jobs:
       - name: Personalimport Organisationseinheiten nur mit org.edit (IMP-5)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:import-org
-      - name: Darstellung Telefon und Tablet (WP-35, WP-21)
+      - name: Darstellung Telefon und Tablet (WP-35)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:darstellung && npm run pruefung:geraete
+        run: npm run pruefung:darstellung
+      - name: Geräte Telefon und Tablet (WP-21)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:geraete
       - name: Session-Kanal
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:session-kanal
@@ -703,6 +766,9 @@ jobs:
       - name: Surge W2a Regressionen (W35–W63)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:surge-w2a
+      - name: Teilspeicherung, Variante C Rahmen, Kette und Orakel-Gegenproben
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:wp48-varc
   vitest-7:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -719,6 +785,9 @@ jobs:
       - name: Modulprüfung (zwölf Branchenmodule, synthetische Prüfbetriebe, lokal)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:modulpruefung
+      - name: Modulprüfung, Kandidat-Wächter (W236)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: npm run pruefung:modulpruefung-kandidat
       - name: Kontowiederherstellung Verlustfall (WR-3)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:kontowiederherstellung-verlust
@@ -803,9 +872,6 @@ jobs:
       - name: Personalimport, Parser
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:import-parser
-      - name: W6 Funktionale Abnahmenachweise (16 Master-Restlisten-IDs)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:fn-abnahme-belege
   vitest-8:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -843,18 +909,12 @@ jobs:
       - name: Hilfe-Assistent (WP-I23, Schalter aus, Rollen, Datenschutz)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:hilfe-assistent
-      - name: WP-33 Rest, axe-Flächen der Browserabnahme
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:e2e-flaechen
       - name: Kalender-Feed
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:kalender
       - name: Live-Prüfung Schichtfolge-Editor (WP-I2)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:schichtfolge-live
-      - name: W70 Qualitäts-, Sicherheits- und Perf-Prüfungen
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:w70-gesamt
       - name: Integrationsabnahme Kette A + B
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:abnahme-ab
@@ -924,15 +984,6 @@ jobs:
       - name: Fachliche Abnahmen 7-12 (synthetisch)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:fachabnahme-7-12
-      - name: P29 Härtungen (W01-W16)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:p29-gesamt
-      - name: P30 Härtungen (W01-W12)
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:p30-gesamt
-      - name: P31/P32 Härtungen
-        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: npm run pruefung:p31-gesamt
       - name: P34 Härtungen (F7B Sidecar/OCR, RO-3)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run pruefung:p34-gesamt
