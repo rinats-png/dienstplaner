@@ -128,6 +128,7 @@ describe("S10 Quelltext des Ordners", () => {
     expect(q).not.toMatch(/\bfetch\s*\(|node:https?|node:net|node:tls|node:dgram|node:child_process|node:fs|undici|XMLHttpRequest|WebSocket|\brequire\s*\(|console\./);
     expect(q).not.toMatch(/anthropic|openai|bedrock|api\.\w+\.com/i);
     const erlaubtGateway = [
+      "node:async_hooks",
       "../../ablage.mjs",
       "../../bestand.mjs",
       "../../raumsperre.mjs",
@@ -136,7 +137,16 @@ describe("S10 Quelltext des Ordners", () => {
       "../../ki-steuerung.mjs",
       "../../intelligence-buchung.mjs",
       "../../preise.mjs",
+      "../../betriebszeit.mjs",
+      "../../rechte.mjs",
+      "../../schichtmodell-analyse.mjs",
+      "../../engine/rechenkern.mjs",
       "../alias.mjs",
+      "../funktionen/aenderungs-kontext.mjs",
+      "../funktionen/leitstand-fakten.mjs",
+      "../funktionen/schichtmodell-fakten.mjs",
+      "../funktionen/personalansatz-fakten.mjs",
+      "../funktionen/rechenkern-gegenrechnung.mjs",
       "../gateway/audit.mjs",
       "../gateway/codes.mjs",
       "../gateway/schalter.mjs",

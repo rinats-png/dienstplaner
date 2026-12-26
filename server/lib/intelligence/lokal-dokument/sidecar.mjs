@@ -279,7 +279,8 @@ async function ocrHttpAusfuehren({ bytes, mime, url, fristMs, signal }) {
   }
   let daten;
   try {
-    daten = JSON.parse(rawBuf.toString("utf8"));
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(rawBuf);
+    daten = JSON.parse(text);
   } catch {
     throw { sidecarCode: SIDECAR_CODES.FEHLER };
   }

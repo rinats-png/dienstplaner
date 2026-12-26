@@ -34,12 +34,117 @@ export const TRANSPORT_STANDARD = Object.freeze({
   promptCaching: false,
 });
 
+export const VERTEX_OAUTH_TOKEN_URI = ["https://oauth2", "googleapis.com"].join(".") + "/token";
+export const VERTEX_OAUTH_SCOPE = "https://www.googleapis.com/auth/cloud-platform";
+
+const TOKEN_URI_ALLOWLIST = new Set([VERTEX_OAUTH_TOKEN_URI]);
+const SA_EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+const SA_KEY_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+const TOKEN_WERT_RE = /^[!-~]{10,8192}$/;
+const SA_JSON_MAX_BYTES = 32_768;
+const TOKEN_ANTWORT_MAX_BYTES = 16_384;
+const JWT_LAUFZEIT_SEK = 3600;
+const TOKEN_PUFFER_SEK = 120;
+const CACHE_MAX_EINTRAEGE = 16;
+
 const PROTOKOLL_SET = new Set(TRANSPORT_PROTOKOLLE);
 const HEADER_NAME_RE = /^[A-Za-z0-9-]+$/;
 
+import { createHash, createPrivateKey, createSign } from "node:crypto";
 import { basisUrlPruefen } from "./url-pruefung.mjs";
 
 export { basisUrlPruefen };
+
+function serviceAccountPruefen(roh) {
+  if (typeof roh !== "string") return null;
+  const trimmed = roh.trim();
+  if (!trimmed.startsWith("{") || Buffer.byteLength(trimmed, "utf8") > SA_JSON_MAX_BYTES) return null;
+  const obj = jsonParsenSicher(trimmed);
+  if (!obj) return null;
+  if (obj.type !== undefined && obj.type !== "service_account") return null;
+  if (typeof obj.client_email !== "string" || obj.client_email.length > 254 || !SA_EMAIL_RE.test(obj.client_email.trim())) {
+    return null;
+  }
+  if (typeof obj.token_uri !== "string") return null;
+  const tokenUri = obj.token_uri.trim();
+  if (!TOKEN_URI_ALLOWLIST.has(tokenUri) || !basisUrlPruefen(tokenUri).ok) return null;
+  if (typeof obj.private_key !== "string" || obj.private_key.length > 16_384 || !obj.private_key.trim()) return null;
+  let keyId = "";
+  if (obj.private_key_id !== undefined && obj.private_key_id !== null && obj.private_key_id !== "") {
+    if (typeof obj.private_key_id !== "string" || !SA_KEY_ID_RE.test(obj.private_key_id)) return null;
+    keyId = obj.private_key_id;
+  }
+  let privateKeyObj;
+  try {
+    privateKeyObj = createPrivateKey({ key: obj.private_key, format: "pem" });
+  } catch {
+    return null;
+  }
+  const modulus = privateKeyObj.asymmetricKeyDetails ? privateKeyObj.asymmetricKeyDetails.modulusLength : undefined;
+  if (privateKeyObj.asymmetricKeyType !== "rsa" || !Number.isInteger(modulus) || modulus < 2048) return null;
+  const clientEmail = obj.client_email.trim();
+  const keyHash = createHash("sha256").update(obj.private_key, "utf8").digest("hex");
+  const cacheKey = createHash("sha256")
+    .update(JSON.stringify([clientEmail, tokenUri, VERTEX_OAUTH_SCOPE, keyId, keyHash]), "utf8")
+    .digest("hex");
+  return { clientEmail, privateKeyObj, keyId, tokenUri, cacheKey };
+}
+
+function istFremderServiceAccountJson(roh) {
+  if (typeof roh !== "string") return false;
+  const trimmed = roh.trim();
+  if (!trimmed.startsWith("{")) return false;
+  const obj = jsonParsenSicher(trimmed);
+  return Boolean(obj && (obj.type === "service_account" || typeof obj.private_key === "string"));
+}
+
+function rs256JwtErzeugen(sa, jetztSek) {
+  const header = sa.keyId ? { alg: "RS256", typ: "JWT", kid: sa.keyId } : { alg: "RS256", typ: "JWT" };
+  const payload = {
+    iss: sa.clientEmail,
+    scope: VERTEX_OAUTH_SCOPE,
+    aud: sa.tokenUri,
+    iat: jetztSek,
+    exp: jetztSek + JWT_LAUFZEIT_SEK,
+  };
+  const headerB64 = Buffer.from(JSON.stringify(header), "utf8").toString("base64url");
+  const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const signierText = `${headerB64}.${payloadB64}`;
+  const signer = createSign("RSA-SHA256");
+  signer.update(signierText, "utf8");
+  signer.end();
+  return `${signierText}.${signer.sign(sa.privateKeyObj, "base64url")}`;
+}
+
+function tokenAntwortPruefen(daten) {
+  if (!daten || typeof daten !== "object" || Array.isArray(daten)) return null;
+  if (typeof daten.access_token !== "string" || !TOKEN_WERT_RE.test(daten.access_token)) return null;
+  if (daten.token_type !== undefined && (typeof daten.token_type !== "string" || daten.token_type.toLowerCase() !== "bearer")) {
+    return null;
+  }
+  const expiresRoh = Number(daten.expires_in);
+  if (!Number.isFinite(expiresRoh) || expiresRoh <= 0) return null;
+  const expiresSek = Math.min(JWT_LAUFZEIT_SEK, Math.floor(expiresRoh));
+  if (expiresSek <= 0) return null;
+  return { token: daten.access_token, expiresSek };
+}
+
+function mitAbbruchWarten(versprechen, signal) {
+  if (!signal) return versprechen;
+  if (signal.aborted) return Promise.resolve({ ok: false, status: 408 });
+  return new Promise((resolve) => {
+    let erledigt = false;
+    const beenden = (wert) => {
+      if (erledigt) return;
+      erledigt = true;
+      signal.removeEventListener("abort", aufAbbruch);
+      resolve(wert);
+    };
+    const aufAbbruch = () => beenden({ ok: false, status: 408 });
+    signal.addEventListener("abort", aufAbbruch, { once: true });
+    versprechen.then(beenden, () => beenden({ ok: false, status: 503 }));
+  });
+}
 
 function ganzeZahlOderNull(wert) {
   return typeof wert === "number" && Number.isInteger(wert) && wert >= 0 ? wert : null;
@@ -234,6 +339,8 @@ async function textBegrenztLesen(res, maxBytes) {
 
 /**
  * Erzeugt die anbieterneutrale Transportfunktion für `erzeugeLiveAnbieter`.
+ * Unterstützt bei `vertex_gemini` zusätzlich GCP-Service-Account-JSON per
+ * RS256-JWT → OAuth2-Tokenaustausch (strict `https://oauth2.googleapis.com/token`).
  * @param {{
  *   basisUrl: string,
  *   protokoll?: "anbieter_neutral" | "anthropic_messages" | "openai_kompatibel" | "gemini_generate" | "vertex_gemini",
@@ -245,6 +352,7 @@ async function textBegrenztLesen(res, maxBytes) {
  *   antwortBytesMax?: number,
  *   fetchFn?: typeof fetch,
  *   netzFreigabe?: boolean,
+ *   jetzt?: () => number,
  * }} o
  */
 export function erzeugeHttpTransport(o) {
@@ -263,6 +371,7 @@ export function erzeugeHttpTransport(o) {
   }
   const fetchImpl = hatInjiziertesFetch ? o.fetchFn : globalThis.fetch;
   if (typeof fetchImpl !== "function") throw new Error("TRANSPORT_GESPERRT");
+  const jetzt = o && typeof o.jetzt === "function" ? o.jetzt : () => Date.now();
   const fristMs = o && Number.isInteger(o.fristMs) && o.fristMs >= 50 && o.fristMs <= 120_000
     ? o.fristMs
     : TRANSPORT_STANDARD.fristMs;
@@ -273,16 +382,110 @@ export function erzeugeHttpTransport(o) {
     ? o.antwortBytesMax
     : TRANSPORT_STANDARD.antwortBytesMax;
   const customHeader = o && typeof o.authKopf === "string" ? o.authKopf.trim() : "";
+  /** @type {Map<string, { token: string, ablaufMs: number }>} */
+  const tokenCache = new Map();
+  /** @type {Map<string, Promise<{ ok: true, token: string } | { ok: false, status: number }>>} */
+  const laufendeTokens = new Map();
+
+  async function oauthTokenHolen(sa, signal) {
+    const jetztMs = Number(jetzt());
+    if (!Number.isFinite(jetztMs) || jetztMs <= 0) return { ok: false, status: 503 };
+    const eintrag = tokenCache.get(sa.cacheKey);
+    if (eintrag && jetztMs < eintrag.ablaufMs) {
+      return { ok: true, token: eintrag.token };
+    }
+    if (eintrag) tokenCache.delete(sa.cacheKey);
+
+    let abruf = laufendeTokens.get(sa.cacheKey);
+    if (!abruf) {
+      abruf = (async () => {
+        /* Erst nach laufendeTokens.set ausführen, damit ein synchroner Fehler im fetchImpl
+           niemals `finally { delete }` vor `set` ausführt (Stale-Promise-Sperre). */
+        await Promise.resolve();
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(new DOMException("Frist", "TimeoutError")), fristMs);
+        if (timer.unref) timer.unref();
+        try {
+          const assertion = rs256JwtErzeugen(sa, Math.floor(jetztMs / 1000));
+          const body = new URLSearchParams({
+            grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            assertion,
+          }).toString();
+          const res = await fetchImpl(sa.tokenUri, {
+            method: "POST",
+            headers: {
+              "content-type": "application/x-www-form-urlencoded",
+              accept: "application/json",
+            },
+            body,
+            redirect: "error",
+            signal: ctrl.signal,
+          });
+          if (!res || !Number.isInteger(res.status)) return { ok: false, status: 503 };
+          if (res.status === 408) return { ok: false, status: 408 };
+          if (res.status === 429) return { ok: false, status: 429 };
+          if (res.status === 400 || res.status === 401 || res.status === 403) return { ok: false, status: 401 };
+          if (res.status < 200 || res.status > 299) return { ok: false, status: 503 };
+          const gelesen = await textBegrenztLesen(res, TOKEN_ANTWORT_MAX_BYTES);
+          if (gelesen.zuGross) return { ok: false, status: 502 };
+          const daten = tokenAntwortPruefen(jsonParsenSicher(gelesen.text));
+          if (!daten) return { ok: false, status: 502 };
+          const effektivSek = daten.expiresSek - TOKEN_PUFFER_SEK;
+          if (effektivSek > 0) {
+            if (tokenCache.size >= CACHE_MAX_EINTRAEGE) {
+              const aeltester = tokenCache.keys().next().value;
+              if (aeltester !== undefined) tokenCache.delete(aeltester);
+            }
+            tokenCache.set(sa.cacheKey, { token: daten.token, ablaufMs: jetztMs + effektivSek * 1000 });
+          }
+          return { ok: true, token: daten.token };
+        } catch (err) {
+          if (ctrl.signal.aborted || (err && typeof err === "object" && (err.name === "AbortError" || err.name === "TimeoutError"))) {
+            return { ok: false, status: 408 };
+          }
+          return { ok: false, status: 503 };
+        } finally {
+          clearTimeout(timer);
+          if (laufendeTokens.get(sa.cacheKey) === abruf) {
+            laufendeTokens.delete(sa.cacheKey);
+          }
+        }
+      })();
+      laufendeTokens.set(sa.cacheKey, abruf);
+    }
+    return mitAbbruchWarten(abruf, signal);
+  }
 
   return async function transport(eingabe) {
     if (!eingabe || typeof eingabe !== "object") return { status: 400 };
     if (typeof eingabe.schluessel !== "string" || eingabe.schluessel.trim().length < 20) {
       return { status: 401 };
     }
+    const rohSchluessel = eingabe.schluessel;
+    const istSaKandidat = protokoll === "vertex_gemini" && rohSchluessel.trim().startsWith("{");
+    let sa = null;
+    if (istSaKandidat) {
+      sa = serviceAccountPruefen(rohSchluessel);
+      if (!sa) return { status: 401 };
+    } else if (protokoll !== "vertex_gemini" && istFremderServiceAccountJson(rohSchluessel)) {
+      return { status: 401 };
+    }
+
     const payloadText = JSON.stringify(nutzlastBauen(protokoll, eingabe));
     if (Buffer.byteLength(payloadText, "utf8") > eingabeBytesMax) {
       return { status: 413 };
     }
+    if (eingabe.signal && eingabe.signal.aborted) {
+      return { status: 408 };
+    }
+
+    let authWert = rohSchluessel;
+    if (sa) {
+      const tokenErg = await oauthTokenHolen(sa, eingabe.signal);
+      if (!tokenErg.ok) return { status: tokenErg.status };
+      authWert = tokenErg.token;
+    }
+
     const zielUrl = protokoll === "gemini_generate"
       ? `${urlPruef.url}/models/${encodeURIComponent(String(eingabe.modell || ""))}:generateContent`
       : protokoll === "vertex_gemini"
@@ -302,12 +505,15 @@ export function erzeugeHttpTransport(o) {
     try {
       const res = await fetchImpl(zielUrl, {
         method: "POST",
-        headers: authHeaderBauen(protokoll, eingabe.schluessel, customHeader),
+        headers: authHeaderBauen(protokoll, authWert, customHeader),
         body: payloadText,
         redirect: "error",
         signal: ctrl.signal,
       });
       if (!res || !Number.isInteger(res.status)) return { status: 503 };
+      if (sa && res.status === 401) {
+        tokenCache.delete(sa.cacheKey);
+      }
       if (res.status < 200 || res.status > 299) {
         return { status: res.status };
       }

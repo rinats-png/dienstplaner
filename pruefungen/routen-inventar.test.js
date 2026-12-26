@@ -288,6 +288,9 @@ export const INVENTAR = {
   "/api/support-einsicht": ["w13-supportzugriff.test.js"],
   // W12 PB-35 Branchenregelwerke BDSW & AVR Diakonie (server/funktionen/branchenregelwerke.mjs)
   "/api/branchenregelwerke": ["w12-pb35-branchenregelwerke.test.js"],
+  // P31-W17 PSP-Webhook (fail-closed, dunkel ohne CENTRIC_PSP_WEBHOOK_AN=1) & P32-W03 Personalansatz (F10/F14, dunkel ohne CENTRIC_PERSONALANSATZ_AN=true)
+  "/api/psp-webhook": ["p31-w17-anker-psp.test.js"],
+  "/api/personalansatz": ["p32-w03-ki-f10-f14-nachtlauf.test.js"],
 };
 
 /** Wege ohne eigene Zeile in RECHTEMATRIX.md — bewusst, mit Grund. */

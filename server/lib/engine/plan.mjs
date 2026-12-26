@@ -87,6 +87,8 @@ export function ptagLaufCacheLesen(stand) {
 }
 export function cache(m) { let c = _c.get(m); if (!c) { c = { map: new Map(), bes: new Map(), abs: null, posten: new Map(), ptag: new WeakMap(), postenQuelle: undefined, bdIndex: null, daById: null, einheitById: null, nachtIds: null, erfRef: undefined, erfZeuge: undefined, abwRef: undefined, abwZeuge: undefined }; _c.set(m, c); } return c; }
 export function besMapFuer(m) { return cache(m).bes; }
+/** Cache-Schlüssel für cache(m).bes: bindet Tag `d` an `heute()`, damit Mitternachts-Abläufe von Qualifikationen nicht veralten. */
+export const besSchluessel = (d) => `${d}|${heute()}`;
 export const daByIdFuer = (m) => {
   const c = cache(m);
   if (!c.daById) {
@@ -337,7 +339,8 @@ export function personTag(m, p, d) {
 }
 export function besetzung(m, d) {
   const bm = cache(m).bes;
-  const hit = bm.get(d);
+  const bk = besSchluessel(d);
+  const hit = bm.get(bk);
   if (hit !== undefined) return hit;
   const out = {};
   for (const da of (Array.isArray(m && m.dienstarten) ? m.dienstarten : [])) out[da.id] = { da, personen: [], soll: mindestFuer(m, da, d) };
@@ -369,7 +372,7 @@ export function besetzung(m, d) {
        damit keine Zahl erfunden wird; Zähler fragen bedarfOffen bzw. besetzungUrteil. */
     if (e.bedarfOffen) e.status = "offen";
   }
-  bm.set(d, out);
+  bm.set(bk, out);
   return out;
 }
 

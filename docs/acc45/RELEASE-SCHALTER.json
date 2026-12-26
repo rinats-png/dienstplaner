@@ -764,6 +764,28 @@
     "CENTRIC_TARIFDURCHSETZUNG": {
       "klasse": "konfiguration",
       "quelle": "server/lib/tarifzugriff.mjs (M22 W4+W5: Durchsetzungsmodus protokoll | strikt; Vorgabe protokoll = Shadow-Mode ohne Blockade, strikt = HTTP 403)"
+    },
+    "CENTRIC_KI_MODUS": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/intelligence/transport/batch-nachtlauf-takt.mjs (Wave-25H: optionaler Modus für KI-Gateway/Batch-Nachtlauf; nur exaktes an zusammen mit CENTRIC_KI_NACHTLAUF_AN=1 und offenem Gemini-Gate wirksam; Vorgabe aus)"
+    },
+    "CENTRIC_KI_NACHTLAUF_AN": {
+      "klasse": "schalter-aus",
+      "werteform": "nur genau 1 (ohne Leerraum; sonst aus)",
+      "quelle": "server/lib/intelligence/transport/batch-nachtlauf-takt.mjs (Wave-25H: optionaler KI-Batch-Nachtlauf-Takt; Vorgabe aus, erst ab offenem BE-02-Live-Gate)"
+    },
+    "CENTRIC_PERSONALANSATZ_AN": {
+      "klasse": "schalter-aus",
+      "quelle": "server/funktionen/personalansatz.mjs (Wave-25H: deterministische HTTP-Route POST /api/personalansatz für F10/F14; nur genau true; Vorgabe aus)"
+    },
+    "CENTRIC_PSP_WEBHOOK_AN": {
+      "klasse": "schalter-aus",
+      "werteform": "nur genau 1 (sonst aus)",
+      "quelle": "server/funktionen/psp-webhook.mjs (Wave-25H: fail-closed PSP-Webhook-Endpunkt POST /api/psp-webhook; Vorgabe aus)"
+    },
+    "CENTRIC_PSP_WEBHOOK_GEHEIMNIS": {
+      "klasse": "konfiguration",
+      "quelle": "server/funktionen/psp-webhook.mjs (Wave-25H: HMAC-SHA256-Geheimnis für POST /api/psp-webhook, mindestens 24 Zeichen; kein Standardwert, ohne Wert HTTP 503)"
     }
   }
 }

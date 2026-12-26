@@ -1458,6 +1458,6 @@ export async function oeffentlichenSnapshotLesen(store) {
   return {
     ok: true,
     quelle: "statisch_2027",
-    snapshot: { ...websitePreise(PREISVERSION_2027), buchungAktiv: false },
+    snapshot: { ...websitePreise(AKTUELLE_PREISVERSION), buchungAktiv: false },
   };
 }

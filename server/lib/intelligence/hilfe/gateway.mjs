@@ -17,15 +17,25 @@
      keine Protokollierung von Schlüsseln oder Frageinhalten.
    ========================================================================== */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { getStore } from "../../ablage.mjs";
 import { bestandLesen } from "../../bestand.mjs";
+import { betriebstag } from "../../betriebszeit.mjs";
 import { unterRaumsperre } from "../../raumsperre.mjs";
 import { protokoll } from "../../schutz.mjs";
 import { kiNotschalterGreift } from "../../schalter.mjs";
 import { intelligenceErlaubt } from "../../ki-steuerung.mjs";
 import { intelligenceImMonat } from "../../intelligence-buchung.mjs";
 import { aktivePreisversionId, preisversionBekannt } from "../../preise.mjs";
+import { bestandFuerRolle } from "../../rechte.mjs";
+import { f8ImTarif } from "../../schichtmodell-analyse.mjs";
+import { faktenquelleErzeugen } from "../../engine/rechenkern.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
+import { vergleichImLauf } from "../funktionen/aenderungs-kontext.mjs";
+import { leitstandFaktenquelle } from "../funktionen/leitstand-fakten.mjs";
+import { schichtmodellFaktenquelle } from "../funktionen/schichtmodell-fakten.mjs";
+import { personalansatzFaktenquelle } from "../funktionen/personalansatz-fakten.mjs";
+import { rechenkernGegenrechnungErzeugen } from "../funktionen/rechenkern-gegenrechnung.mjs";
 import { erzeugeAudit } from "../gateway/audit.mjs";
 import { GatewayFehler } from "../gateway/codes.mjs";
 import { modusAusUmgebung } from "../gateway/schalter.mjs";
@@ -96,6 +106,40 @@ let prozessCache = null;
 let prozessLaden = null;
 /** @type {WeakMap<object, { mandantId: string, istHilfe: boolean }>} */
 const aufrufKontext = new WeakMap();
+/** @type {AsyncLocalStorage<{ sicht: any, heute: string, imTarif: boolean, parameter: any }>} */
+const aufrufFaktenSpeicher = new AsyncLocalStorage();
+
+function erzeugeProzessFaktenUndGegenrechnung() {
+  const heuteAktiv = () => aufrufFaktenSpeicher.getStore()?.heute ?? betriebstag(new Date());
+  const kernQuelle = faktenquelleErzeugen({ heute: heuteAktiv, vergleich: vergleichImLauf });
+  const leitstandQuelle = leitstandFaktenquelle(heuteAktiv);
+  const schichtmodellQuelle = schichtmodellFaktenquelle(heuteAktiv);
+  const faktenquelle = (a) => {
+    if (a.funktion === "F4" || a.funktion === "F11" || a.funktion === "F12") return leitstandQuelle(a);
+    if (a.funktion === "F8") return schichtmodellQuelle(a);
+    if (a.funktion === "F10" || a.funktion === "F14") {
+      const ctx = aufrufFaktenSpeicher.getStore();
+      return personalansatzFaktenquelle(heuteAktiv, {
+        imTarif: ctx?.imTarif === true,
+        ...(ctx?.parameter !== undefined ? { parameter: ctx.parameter } : {}),
+      })(a);
+    }
+    return kernQuelle(a);
+  };
+  const gegenrechnung = rechenkernGegenrechnungErzeugen({
+    sichtFuer: () => aufrufFaktenSpeicher.getStore()?.sicht ?? null,
+    heute: heuteAktiv,
+    vergleich: vergleichImLauf,
+    personalansatz: () => {
+      const ctx = aufrufFaktenSpeicher.getStore();
+      return {
+        imTarif: ctx?.imTarif === true,
+        ...(ctx?.parameter !== undefined ? { parameter: ctx.parameter } : {}),
+      };
+    },
+  });
+  return { faktenquelle, gegenrechnung };
+}
 
 async function ladeProduktFuerProzess(env) {
   const sig = envSignatur(env);
@@ -118,11 +162,14 @@ async function ladeProduktFuerProzess(env) {
       },
     });
 
+    const { faktenquelle, gegenrechnung } = erzeugeProzessFaktenUndGegenrechnung();
     const produkt = erzeugeProduktivesGeminiGateway({
       env,
       schluesselbund: bund,
       audit,
       funktionenFreigegeben: BE02_FUNKTIONS_CODES,
+      faktenquelle,
+      gegenrechnung,
       ladeBestand: async (raum) => {
         const gelesen = await bestandLesen(getStore({ name: "centric", consistency: "strong" }), raum);
         return gelesen && gelesen.bestand ? gelesen.bestand : null;
@@ -208,7 +255,8 @@ async function mitMandantenKontext(sitzung, funktion, arbeit) {
   const aktiv = intelligenceErlaubt(mandant, funktion, sitzung.rolle, { prozess: modusAusUmgebung(process.env) });
   if (!aktiv) throw new GatewayFehler("KI_PAUSIERT", "Intelligence ist für diesen Betrieb nicht freigegeben.");
 
-  const monat = new Date().toISOString().slice(0, 7);
+  const heute = betriebstag(new Date());
+  const monat = heute.slice(0, 7);
   const versionId = typeof mandant.preisversion === "string" && preisversionBekannt(mandant.preisversion)
     ? mandant.preisversion
     : aktivePreisversionId();
@@ -220,6 +268,9 @@ async function mitMandantenKontext(sitzung, funktion, arbeit) {
   const eintrag = await ladeProduktFuerProzess(process.env);
   if (!eintrag) throw new GatewayFehler("KI_AUS", "Intelligence ist nicht verfügbar.");
 
+  const sichtBestand = bestandFuerRolle(bestand, { ...sitzung, betrieb: idx });
+  const sicht = sichtBestand && Array.isArray(sichtBestand.mandanten) ? sichtBestand.mandanten[0] : null;
+  const imTarif = f8ImTarif(mandant, heute);
   const mandantId = String(mandant.id || "");
   const betriebKey = `${sitzung.bestand}|${String(sitzung.betrieb ?? "")}`;
   const sitzungLokal = { ...sitzung };
@@ -233,7 +284,10 @@ async function mitMandantenKontext(sitzung, funktion, arbeit) {
     refs: vorher ? vorher.refs + 1 : 1,
   });
   try {
-    return await arbeit(eintrag, sitzungLokal);
+    return await aufrufFaktenSpeicher.run(
+      { sicht, heute, imTarif, parameter: undefined },
+      () => arbeit(eintrag, sitzungLokal),
+    );
   } finally {
     aufrufKontext.delete(sitzungLokal);
     const aktuell = eintrag.kontext.get(betriebKey);

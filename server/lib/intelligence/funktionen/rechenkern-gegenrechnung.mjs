@@ -10,6 +10,7 @@
 import { gegenrechnungErzeugen, KENNZAHLEN } from "../../engine/rechenkern.mjs";
 import { leitstandKennzahlenGeprueft } from "./leitstand-fakten.mjs";
 import { personalansatzKennzahlenGeprueft, personalansatzGegenrechnung, ausgabeZahlenInMenge } from "./personalansatz-fakten.mjs";
+import { schichtmodellKennzahlenGeprueft } from "./schichtmodell-fakten.mjs";
 
 const LEITSTAND_FUNKTIONEN = new Set(["F4", "F11", "F12"]);
 const PERSONALANSATZ_FUNKTIONEN = new Set(["F10", "F14"]);
@@ -146,6 +147,11 @@ export function rechenkernGegenrechnungErzeugen(o) {
         if (istThenable(paRoh) || (paRoh !== undefined && !istObj(paRoh))) return { ok: false };
         const paOpt = paRoh || {};
         const sollRoh = personalansatzKennzahlenGeprueft(funktion, sicht, zeitraum, tag, paOpt);
+        const soll = sollRoh ? kennzahlMap(sollRoh) : null;
+        const ist = kennzahlMap(domainFakten);
+        if (!soll || !ist || !mapsGleich(soll, ist)) return { ok: false };
+      } else if (funktion === "F8" && domainFakten.length > 0) {
+        const sollRoh = schichtmodellKennzahlenGeprueft(sicht, tag);
         const soll = sollRoh ? kennzahlMap(sollRoh) : null;
         const ist = kennzahlMap(domainFakten);
         if (!soll || !ist || !mapsGleich(soll, ist)) return { ok: false };

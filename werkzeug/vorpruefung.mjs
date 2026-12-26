@@ -2,7 +2,7 @@
 /* ==========================================================================
    VORPRÜFUNG — vor Abgabe eines Pakets lokal ausführen
 
-     node werkzeug/vorpruefung.mjs [--paket WP-xx] [--basis <ref>] [--ohne-lint]
+     node werkzeug/vorpruefung.mjs [--paket WP-xx] [--basis <ref>] [--ohne-lint] [--mit-tsc] [--mit-verdrahtung]
 
    Vergleicht den Arbeitsstand (Commits seit der Basis, Arbeitsbaum und neue
    Dateien) mit der Basis (Vorgabe origin/integration/centric-complete) und
@@ -11,13 +11,17 @@
    hart (Rückgabe 1):
    - Code geändert (server/, src/, werkzeug/, deploy/, server.mjs, public/),
      aber kein Test neu oder geändert (pruefungen/, e2e/, *.test.*);
+   - verbotener Testdateiname in pruefungen/ (Kollision mit Entwurf-Umgebung);
    - eslint meldet Fehler in geänderten Dateien (in Teilmengen aufgerufen);
+   - mit --mit-tsc: tsc -p jsconfig.json --noEmit meldet Fehler;
+   - mit --mit-verdrahtung: werkzeug/verdrahtung-pruefen.mjs meldet Fehler;
    - öffentliches Repo: typische Geheimnisse (privater Schlüssel, GitHub-,
      AWS-, Slack-, Google-, Stripe-, OpenAI-/Anthropic-Token, JWT,
      Zugangsdaten in URLs, Zuweisungen an password/secret/token/apikey/
-     pfeffer — auch mit Präfix und in JSON-Form) in hinzugefügten Zeilen —
-     im Arbeitsstand UND in jedem Commit seit der Basis (auch wenn ein
-     späterer Commit es wieder entfernt hat); eine Umgebungsdatei (.env,
+     pfeffer, statische VAPID-Schlüssel, Heimatpfade, interne Vermerke,
+     unkonfigurierte KI-Schlüsselnamen, EICAR-Prüfmuster) in hinzugefügten
+     Zeilen — im Arbeitsstand UND in jedem Commit seit der Basis (auch wenn
+     ein späterer Commit es wieder entfernt hat); eine Umgebungsdatei (.env,
      .env.*, *.env, .envrc; außer .env.example) im Änderungssatz.
 
    Warnung (Rückgabe bleibt 0):
@@ -33,7 +37,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const CHECKLISTE = [
   "Fail-closed: Ein Lese- oder Ablagefehler heißt „unbekannt“, nie „gibt es nicht“ oder „leer“ (→ 503/Abbruch, nichts schreiben).",
@@ -50,6 +54,7 @@ const CODE = [/^server\//, /^src\//, /^werkzeug\//, /^deploy\//, /^public\//, /^
 const TEST = [/^pruefungen\//, /^e2e\//, /\.test\.[cm]?[jt]sx?$/];
 const LINTBAR = /\.(m?js|cjs|jsx)$/;
 const UMGEBUNG = /(^|\/)(\.env(\.[^/]*)?|\.envrc|[^/]+\.env)$/;
+const VERBOTENER_TESTNAME = new RegExp(["^pruefungen\\/.*", "entwurf", "-freigabe"].join(""));
 const LINT_TEILMENGE = 40;
 /* Werte, die offensichtlich Platzhalter oder Prüfwerte sind, zählen bei
    Zuweisungen nicht (z. B. „pfeffer-nur-zum-pruefen-…"). */
@@ -58,6 +63,9 @@ const PLATZHALTER = /pruef|test|beispiel|example|dummy|platzhalter|xxx|changeme|
 /* Die Muster selbst stehen nur hier; jede Zeile trägt die Marke am Ende und
    wird bei der Suche ausgenommen — sonst nichts in dieser Datei. */
 const MARKE = "vorpruefung:muster";
+const EICAR_MUSTER = ["X5O!", "P%@A", "P[4\\", "PZX5", "4(P^", ")7CC", ")7}$", "EI", "CAR-", "STAN", "DARD", "-ANT", "IVIR", "US-T", "EST-", "FILE", "!$H+", "H*"] // vorpruefung:muster
+  .map((t) => (t === "P[4\\" ? "P\\[4\\\\{1,2}" : t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))) // vorpruefung:muster
+  .join(""); // vorpruefung:muster
 export const GEHEIM = [
   { name: "privater Schlüssel", re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },                          // vorpruefung:muster
   { name: "GitHub-Token", re: /\b(ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{30,}/ }, // vorpruefung:muster
@@ -72,6 +80,13 @@ export const GEHEIM = [
   { name: "Geheimnis-Zuweisung",                                                                      // vorpruefung:muster
     re: /["']?[\w.-]*(passwor[dt]|password|passwd|secret|token|api[_-]?key|apikey|pfeffer|pepper)[\w.-]*["']?\s*[:=]\s*["']([^"'\s]{12,})["']/i, // vorpruefung:muster
     platzhalterPruefen: true },                                                                     // vorpruefung:muster
+  { name: "VAPID-Schlüssel",                                                                          // vorpruefung:muster
+    re: /\b(VAPID[\w.-]*|[\w.-]*vapid[\w.-]*|applicationServerKey)\s*[:=]\s*["']?([A-Za-z0-9_-]{36,}={0,2})["']?(?=\s|$|[,;)}\]])/i, // vorpruefung:muster
+    platzhalterPruefen: true },                                                                     // vorpruefung:muster
+  { name: "Heimatpfad", re: new RegExp(["\\/", "home\\/", "p15", "(?:\\/|$|[\"'`\\s])"].join("")) }, // vorpruefung:muster
+  { name: "Vertraulicher Vermerk", re: new RegExp(["\\bW-", "LEGAL(?![A-Za-z])"].join("")) },        // vorpruefung:muster
+  { name: "KI-Anbieterschlüssel-Name", re: new RegExp(["\\bCENTRIC_KI_", "ANBIETER_SCHLUESSEL\\b"].join("")) }, // vorpruefung:muster
+  { name: "EICAR-Prüfmuster", re: new RegExp(EICAR_MUSTER) },                                         // vorpruefung:muster
 ];
 
 function git(args, cwd) {
@@ -160,6 +175,8 @@ export async function main(argv, say = (s) => console.log(s), { cwd = process.cw
   const basis = wert("--basis") || "origin/integration/centric-complete";
   const paket = wert("--paket");
   const ohneLint = argv.includes("--ohne-lint");
+  const mitTsc = argv.includes("--mit-tsc");
+  const mitVerdrahtung = argv.includes("--mit-verdrahtung");
   const hart = [];
   const warn = [];
 
@@ -189,8 +206,11 @@ export async function main(argv, say = (s) => console.log(s), { cwd = process.cw
       say(`Tests geändert: ${tests.length} — geändert heißt nicht passend: deckt jeder Test die Änderung ab, war er vorher rot?`);
 
     /* Öffentliches Repo */
-    for (const d of dateien)
+    for (const d of dateien) {
+      if (VERBOTENER_TESTNAME.test(d) && existsSync(path.join(cwd, d)))
+        hart.push(`Verbotener Testdateiname in pruefungen/ (Kollision mit e2e-entwurf-testumgebung.test.js): ${d}`);
       if (UMGEBUNG.test(d) && !/(^|\/)\.env\.example$/.test(d)) hart.push(`Umgebungsdatei im Änderungssatz: ${d}`);
+    }
     const gesehen = new Set();
     for (const { datei, text, quelle } of hinzugefuegt(mb, cwd, dateien)) {
       for (const name of geheimnisseIn(text, datei)) {
@@ -215,6 +235,43 @@ export async function main(argv, say = (s) => console.log(s), { cwd = process.cw
           if (r.status !== 0) meldungen.push((r.stdout || r.stderr || "").trim());
         }
         if (meldungen.length) hart.push(`eslint meldet Fehler:\n${meldungen.join("\n").split("\n").slice(0, 40).join("\n")}`);
+      }
+    }
+
+    /* Optionale Typprüfung (jsconfig.json) */
+    if (mitTsc) {
+      const tscBin = path.join(cwd, "node_modules", "typescript", "bin", "tsc");
+      if (!existsSync(tscBin)) warn.push("tsc nicht gefunden (node_modules fehlt) — übersprungen.");
+      else {
+        const r = spawnSync(process.execPath, [tscBin, "-p", "jsconfig.json", "--noEmit"],
+          { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+        if (r.error) throw new Error(`tsc: ${r.error.message}`);
+        if (r.status !== 0) {
+          const aus = [r.stdout, r.stderr].filter(Boolean).join("\n").trim();
+          hart.push(`tsc meldet Fehler:\n${aus.split("\n").slice(0, 40).join("\n")}`);
+        } else {
+          say("tsc (jsconfig.json): ok");
+        }
+      }
+    }
+
+    /* Optionale Verdrahtungsprüfung */
+    if (mitVerdrahtung) {
+      const lokalSkript = path.join(cwd, "werkzeug", "verdrahtung-pruefen.mjs");
+      const skript = existsSync(lokalSkript)
+        ? lokalSkript
+        : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "verdrahtung-pruefen.mjs");
+      if (!existsSync(skript)) warn.push("verdrahtung-pruefen.mjs nicht gefunden — übersprungen.");
+      else {
+        const r = spawnSync(process.execPath, [skript, cwd],
+          { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+        if (r.error) throw new Error(`verdrahtung-pruefen: ${r.error.message}`);
+        if (r.status !== 0) {
+          const aus = [r.stderr, r.stdout].filter(Boolean).join("\n").trim();
+          hart.push(`Verdrahtungsprüfung meldet Fehler:\n${aus.split("\n").slice(0, 40).join("\n")}`);
+        } else {
+          say("Verdrahtung: ok");
+        }
       }
     }
   } catch (e) {

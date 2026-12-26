@@ -557,26 +557,25 @@ describe("P29-W10 A11y-Dialoge: Fokusfalle, Escape, inert & ARIA", () => {
   });
 });
 
-describe("P29-W10 Nur-Lese-Abgleich: rechtliches/datenschutz.md vs. website/build.py § 3", () => {
-  it("erfasst den bestehenden Text-/Schlüssel-Drift unverändert ohne Eingriff in Rechtstexte oder Prüfsumme", async () => {
+describe("P29-W10 Abgleich: rechtliches/datenschutz.md vs. website/build.py § 3 (nach P31-W09 synchronisiert)", () => {
+  it("bestätigt Parität der Browserspeicher-Schlüssel und Google-Ads-Hinweise sowie die aktuelle Prüfsumme", async () => {
     const ds = await readFile(path.join(WURZEL, "rechtliches/datenschutz.md"), "utf8");
     const build = await readFile(path.join(WURZEL, "website/build.py"), "utf8");
 
     expect(RECHTSTEXT_STAND).toBe(`${RECHTSTEXT_REVISION}-${RECHTSTEXT_PRUEFSUMME}`);
-    expect(RECHTSTEXT_PRUEFSUMME).toBe("0841cbe6");
+    expect(RECHTSTEXT_PRUEFSUMME).toBe("6a1160d6");
 
-    // website/build.py § 3 nennt Google Ads (deaktiviert, opt-in) sowie 3 weitere Browserspeicher-Schlüssel.
+    // website/build.py § 3 nennt Google Ads (deaktiviert, opt-in) sowie die 4 Browserspeicher-Schlüssel.
     expect(build).toContain('<h2 id="cookies">3. Cookies, lokaler Speicher und optionale Erfolgsmessung</h2>');
     for (const schluessel of ["centric.thema", "centric_anfrage_quittung", "centric_ads_fired", "centric_consent_v1"]) {
       expect(build, schluessel).toContain(schluessel);
     }
     expect(build).toContain("googletagmanager.com/gtag/js");
 
-    // rechtliches/datenschutz.md § 5 erwähnt derzeit nur centric.thema und nicht Google Ads / die 3 Website-Schlüssel.
+    // P31-W09 hat rechtliches/datenschutz.md auf denselben Stand synchronisiert.
     expect(ds).toContain("## 3. Aufruf der Website und der Anwendung");
-    expect(ds).toContain("centric.thema");
-    for (const fehlend of ["centric_anfrage_quittung", "centric_ads_fired", "centric_consent_v1", "googletagmanager.com"]) {
-      expect(ds, fehlend).not.toContain(fehlend);
+    for (const schluessel of ["centric.thema", "centric_anfrage_quittung", "centric_ads_fired", "centric_consent_v1", "googletagmanager.com"]) {
+      expect(ds, schluessel).toContain(schluessel);
     }
   });
 });

@@ -16,7 +16,8 @@
    ========================================================================== */
 import { execFile } from "node:child_process";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { schwaerzeKlarnamenListe } from "../upload/schwaerzung.mjs";
+import { posix } from "node:path";
+import { schwaerzeKlarnamenListe, textSchwaerzen } from "../upload/schwaerzung.mjs";
 import {
   PRUEFART_LOKAL_STRUKTUR,
   LOKAL_DATEITYPEN,
@@ -141,7 +142,9 @@ function echterTag(s) {
 
 function binaerZulaessig(binaer, namenSet) {
   if (typeof binaer !== "string" || !binaer.trim()) return false;
-  return namenSet.has(binaer) || BINAER_PFAD_MUSTER.test(binaer);
+  if (namenSet.has(binaer)) return true;
+  if (!BINAER_PFAD_MUSTER.test(binaer) || binaer.includes("..")) return false;
+  return namenSet.has(posix.basename(binaer));
 }
 
 /**
@@ -537,7 +540,7 @@ export function erkenneTabellenStruktur(eingabe) {
       woerter.push({ left, top, conf, text });
     }
     if (woerter.length === 0) {
-      return { format: "tsv", kopfzeile: [], zeilen: [], spaltenAnzahl: 0, mittlereKonfidenz: 0, zellenKonfidenz: [] };
+      return { format: "tsv", kopfzeile: [], zeilen: [], spaltenAnzahl: 0, mittlereKonfidenz: 0, zellenKonfidenz: [], gekuerzt: false };
     }
     woerter.sort((a, b) => a.top - b.top || a.left - b.left);
     /** @type {{ top: number, items: typeof woerter }[]} */
@@ -554,8 +557,12 @@ export function erkenneTabellenStruktur(eingabe) {
     const xWerte = woerter.map((w) => w.left).sort((a, b) => a - b);
     /** @type {number[]} */
     const anker = [];
+    let spaltenGekuerzt = false;
     for (const x of xWerte) {
-      if (anker.length < 200 && (!anker.length || x - anker[anker.length - 1] > 28)) anker.push(x);
+      if (!anker.length || x - anker[anker.length - 1] > 28) {
+        if (anker.length < 200) anker.push(x);
+        else spaltenGekuerzt = true;
+      }
     }
     const spaltenAnzahl = anker.length;
     const konfSumme = woerter.reduce((s, w) => s + w.conf, 0);
@@ -587,13 +594,14 @@ export function erkenneTabellenStruktur(eingabe) {
       spaltenAnzahl,
       mittlereKonfidenz: Math.round(konfSumme / woerter.length),
       zellenKonfidenz: matrix.slice(1).map((x) => x.konf),
+      gekuerzt: spaltenGekuerzt,
     };
   }
 
   /* Text-/Layout-Format (Tab, Semikolon oder >= 2 Leerzeichen). */
   const nichtLeer = zeilenRoh.map((z) => z.trimEnd()).filter((z) => z.trim().length > 0);
   if (nichtLeer.length === 0) {
-    return { format: "text", kopfzeile: [], zeilen: [], spaltenAnzahl: 0, mittlereKonfidenz: 0, zellenKonfidenz: [] };
+    return { format: "text", kopfzeile: [], zeilen: [], spaltenAnzahl: 0, mittlereKonfidenz: 0, zellenKonfidenz: [], gekuerzt: false };
   }
   const nutzeTab = nichtLeer[0].includes("\t");
   const nutzeSemi = !nutzeTab && nichtLeer[0].includes(";");
@@ -610,6 +618,7 @@ export function erkenneTabellenStruktur(eingabe) {
     spaltenAnzahl,
     mittlereKonfidenz: 100,
     zellenKonfidenz: zeilen.map((r) => r.map(() => 100)),
+    gekuerzt: false,
   };
 }
 
@@ -955,11 +964,35 @@ export function schwaerzeTabellenVorschau(tabelle, mandant, opt = {}) {
     klarnamen: Array.isArray(o.klarnamen) ? o.klarnamen : undefined,
     einzelNachname: true,
   });
+  const kategorien = { ...schw.kategorien };
+  let ersatzAnzahl = schw.ersatzAnzahl;
+  const endZeilen = [];
+  if (schw.ok) {
+    for (const zeile of schw.texte) {
+      const ts = textSchwaerzen(zeile);
+      if (!ts.ok) {
+        ersatzAnzahl += 1;
+        endZeilen.push("[ENTFERNT]");
+        continue;
+      }
+      if (ts.geaendert) {
+        ersatzAnzahl += ts.anzahl;
+        kategorien.email += ts.treffer.email;
+        kategorien.iban += ts.treffer.iban;
+        kategorien.telefon += ts.treffer.telefon;
+        kategorien.personalnummer += ts.treffer.personalnummer;
+        if (ts.treffer.svnr > 0) kategorien.svnr = (kategorien.svnr || 0) + ts.treffer.svnr;
+        if (ts.treffer.steuerId > 0) kategorien.steuerId = (kategorien.steuerId || 0) + ts.treffer.steuerId;
+        if (ts.treffer.geburtsdatum > 0) kategorien.geburtsdatum = (kategorien.geburtsdatum || 0) + ts.treffer.geburtsdatum;
+      }
+      endZeilen.push(ts.text);
+    }
+  }
   return Object.freeze({
-    angewandt: schw.angewandt,
-    ersatzAnzahl: schw.ersatzAnzahl,
-    kategorien: schw.kategorien,
-    vorschauZeilen: schw.ok ? schw.texte : Object.freeze([]),
+    angewandt: ersatzAnzahl > 0,
+    ersatzAnzahl,
+    kategorien: Object.freeze(kategorien),
+    vorschauZeilen: Object.freeze(endZeilen),
     gekuerzt: schw.gekuerzt || (tabelle && Array.isArray(tabelle.zeilen) ? tabelle.zeilen.length > maxZeilen : false),
   });
 }
@@ -1053,6 +1086,8 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
       }),
       xlsxHinweise: null,
       neutralisierteFormeln: 0,
+      gekuerzt: false,
+      zuordnungenGekuerzt: false,
       hinweise: Object.freeze(["Dokumenteingabe konnte lokal nicht ausgewertet werden."]),
       uebernahmeModus: "nur_vorschau",
       ueberschreibtProduktivplan: false,
@@ -1103,8 +1138,24 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
     ...entwurf.mehrdeutigePersonen,
   ];
   const schwaerzung = schwaerzeTabellenVorschau(tabelle, mandant, { rohtext, klarnamen: alleKlarnamen });
-  const plausRoh = pruefeAltplanPlausibilitaet(entwurf, mandant);
+  const eingabeUngueltig = extr.art === "unbekannt" || erg.quelle === "pdf_ungueltig";
+  const plausRoh = eingabeUngueltig
+    ? null
+    : pruefeAltplanPlausibilitaet(entwurf, mandant);
   const plausibilitaet = sanitierePlausibilitaetFuerAntwort(plausRoh);
+  const zuordnungenGekuerzt = entwurf.zuordnungen.length > MAX_ZUORDNUNG_VORSCHAU;
+  const quelleGekuerzt = erg.gekuerzt === true;
+  const strukturGekuerzt = !!(tabelle && tabelle.gekuerzt === true);
+  if (zuordnungenGekuerzt) {
+    hinweise.push(`Zuordnungsvorschau zeigt die ersten ${MAX_ZUORDNUNG_VORSCHAU} von ${entwurf.zuordnungen.length} Einträgen.`);
+  }
+  if (schwaerzung.gekuerzt && !quelleGekuerzt) {
+    hinweise.push("Tabellenvorschau zeigt einen begrenzten Ausschnitt der Zeilen.");
+  }
+  if (strukturGekuerzt && !quelleGekuerzt) {
+    hinweise.push("Erkannte Tabellenstruktur wurde auf die lokale Spaltengrenze begrenzt.");
+  }
+  const gekuerzt = Boolean(quelleGekuerzt || strukturGekuerzt || schwaerzung.gekuerzt || zuordnungenGekuerzt);
 
   let xlsxHinweise = null;
   if (erg.xlsxHinweise && istObjekt(erg.xlsxHinweise)) {
@@ -1112,8 +1163,14 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
       Array.isArray(erg.xlsxHinweise.blaetter) ? erg.xlsxHinweise.blaetter : [],
       { personen, klarnamen: alleKlarnamen, einzelNachname: true },
     );
+    const blattTexte = blattSchw.ok
+      ? blattSchw.texte.map((name) => {
+        const ts = textSchwaerzen(name);
+        return ts.ok ? ts.text : "[ENTFERNT]";
+      })
+      : [];
     xlsxHinweise = Object.freeze({
-      blaetter: blattSchw.ok ? blattSchw.texte : Object.freeze([]),
+      blaetter: Object.freeze(blattTexte),
       blattAnzahl: Number.isInteger(erg.xlsxHinweise.blattAnzahl) ? erg.xlsxHinweise.blattAnzahl : 0,
       zeilenGesamt: Number.isInteger(erg.xlsxHinweise.zeilenGesamt) ? erg.xlsxHinweise.zeilenGesamt : 0,
       formelAnzahl: Number.isInteger(erg.xlsxHinweise.formelAnzahl) ? erg.xlsxHinweise.formelAnzahl : 0,
@@ -1157,6 +1214,8 @@ export function verarbeiteAltplanDokumentLokal(eingabe) {
     schwaerzung,
     xlsxHinweise,
     neutralisierteFormeln: Number.isInteger(erg.neutralisierteFormeln) ? erg.neutralisierteFormeln : 0,
+    gekuerzt,
+    zuordnungenGekuerzt,
     hinweise: Object.freeze(hinweise),
     uebernahmeModus: "nur_vorschau",
     ueberschreibtProduktivplan: false,

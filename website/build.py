@@ -2713,10 +2713,12 @@ nicht), Berliner Straße 49, 64839 Münster, Deutschland,
 
 <h2>2. Diese Website</h2>
 <p>Beim Aufruf dieser Website werden die technisch notwendigen Zugriffsdaten verarbeitet
-(IP-Adresse, Zeitpunkt, aufgerufene Seite, übermittelter Verweis, Browserkennung). Die
-Verarbeitung erfolgt zur Auslieferung der Seite und zur Abwehr von Angriffen auf Grundlage
-von Artikel 6 Absatz 1 Buchstabe f DSGVO. Die Caddy-Vorlage der Website führt kein eigenes
-Zugriffsprotokoll; etwaige Zugriffs- oder Fehlerprotokolle der Server- bzw.
+(IP-Adresse, Zeitpunkt, aufgerufene Adresse, Statuscode, Datenmenge, übermittelter Verweis,
+Browser- und Betriebssystemkennung). Die Verarbeitung erfolgt zur Auslieferung der Seite und
+zur Abwehr von Angriffen auf Grundlage von Artikel 6 Absatz 1 Buchstabe f DSGVO. Der
+Reverse-Proxy (Caddy) führt laut Vorlage kein eigenes Zugriffsprotokoll für die Website,
+sondern allenfalls ein Betriebsprotokoll (Fehlerprotokolle auf drei Dateien zu je 10 MB
+begrenzt, ohne feste Zeitfrist); etwaige Zugriffs- oder Fehlerprotokolle der Server- bzw.
 Hosting-Infrastruktur unterliegen der Konfiguration des Hosters (eine feste Löschdauer
 wird derzeit nicht zugesagt).</p>
 
@@ -2725,30 +2727,40 @@ wird derzeit nicht zugesagt).</p>
 Tracking-, Analyse- oder Werbeskripte und setzt keine Werbe-Cookies. Diese öffentliche
 Marketingwebsite (<code>centric-dienstplanung.de</code>) bindet keine externen Schriften,
 Karten oder Videos ein und verwendet keine allgemeine Reichweitenmessung. Derzeit ist kein
-optionales Tracking und kein Werbe-Cookie aktiv; daher wird beim Seitenaufruf kein
-Einwilligungsbanner angezeigt.</p>
+optionales Tracking und kein Werbe-Cookie aktiv (<code>GOOGLE_ADS_ENABLED=false</code>); daher
+wird beim Seitenaufruf kein Einwilligungsbanner angezeigt.</p>
 <p>Für eine optionale, derzeit deaktivierte Erfolgsmessung von Google-Ads-Anzeigen
-(Google Ads Conversion-Tracking im Basic Consent Mode V2) gilt: Erst wenn diese Funktion
-betreiberseitig aktiviert ist <em>und</em> Sie über das Einwilligungsbanner ausdrücklich
-einwilligen, wird das Google-Skript (<code>googletagmanager.com/gtag/js</code>) nachgeladen
-und eine anonyme Conversion-Meldung nach abgesendeter Anfrage auf der Bestätigungsseite
-ausgelöst (ohne Support-Anfragen, ohne Namen, E-Mail-Adressen oder Nachrichteninhalte;
-Cookie nur auf dem Host <code>centric-dienstplanung.de</code>, nicht auf
-<code>app.centric-dienstplanung.de</code>). Anbieter ist Google Ireland Limited (Irland)
-mit möglicher Übermittlung an Google LLC (USA; EU-US Data Privacy Framework /
-Standardvertragsklauseln). Vor Ihrer Einwilligung werden keinerlei Anfragen an Google
-gesendet und keine Werbe-Cookies gesetzt. Eine erteilte Einwilligung können Sie jederzeit
-mit Wirkung für die Zukunft über den Link „Datenschutzeinstellungen“ im Footer widerrufen
-(Rechtsgrundlage: Art. 6 Abs. 1 lit. a DSGVO, § 25 Abs. 1 TDDDG).</p>
+(Google Ads Conversion-Tracking im Basic Consent Mode V2) gilt: Alle vier Signale des
+Consent Mode V2 (<code>ad_storage</code>, <code>ad_user_data</code>,
+<code>analytics_storage</code> und <code>ad_personalization</code>) stehen standardmäßig auf
+<code>denied</code>; zusätzlich bleiben <code>allow_google_signals</code>,
+<code>allow_ad_personalization_signals</code> und <code>allow_enhanced_conversions</code>
+deaktiviert. Erst wenn diese Funktion betreiberseitig aktiviert ist <em>und</em> Sie über das
+Einwilligungsbanner ausdrücklich einwilligen, werden ausschließlich <code>ad_storage</code> und
+<code>ad_user_data</code> auf <code>granted</code> gesetzt (während
+<code>analytics_storage</code> und <code>ad_personalization</code> dauerhaft auf
+<code>denied</code> bleiben), das Google-Skript (<code>googletagmanager.com/gtag/js</code>)
+nachgeladen und eine anonyme Conversion-Meldung nach abgesendeter Anfrage auf der
+Bestätigungsseite ausgelöst (ohne Support-Anfragen, ohne Namen, E-Mail-Adressen oder
+Nachrichteninhalte; etwaige Werbe-Cookies wie <code>_gcl_*</code> nur auf dem Host
+<code>centric-dienstplanung.de</code>, nicht auf <code>app.centric-dienstplanung.de</code>).
+Anbieter ist Google Ireland Limited (Irland) mit möglicher Übermittlung an Google LLC (USA;
+EU-US Data Privacy Framework / Standardvertragsklauseln). Vor Ihrer Einwilligung werden keinerlei
+Anfragen an Google gesendet und keine Werbe-Cookies gesetzt. Eine erteilte Einwilligung können
+Sie jederzeit mit Wirkung für die Zukunft über den Link „Datenschutzeinstellungen“ im Footer
+widerrufen; bei Widerruf werden die Signale zurückgesetzt, <code>_gcl_*</code>-Cookies
+gelöscht und das Skript entfernt (Rechtsgrundlage: Art. 6 Abs. 1 lit. a DSGVO, § 25 Abs. 1 TDDDG).</p>
 <p>Wählen Sie über den Darstellungsschalter ausdrücklich eine helle oder dunkle
-Darstellung, legt der Browser diese Wahl im lokalen Speicher Ihres Geräts ab (Schlüssel
-„centric.thema“). Sie wird nicht an uns übertragen. Im Serverweg des Kontaktformulars
-speichert der Sitzungsspeicher nach einer serverseitig bestätigten Formularanfrage
-kurzzeitig eine personenfreie Quittung (Schlüssel „centric_anfrage_quittung“, Gültigkeit fünf Minuten) zur Anzeige der
-Bestätigungsseite sowie — nur bei aktiver und eingewilligter Erfolgsmessung — bereits
-gemeldete Quittungskennungen (Schlüssel „centric_ads_fired“). Eine Einwilligungsentscheidung
-wird datensparsam im lokalen Speicher unter „centric_consent_v1“ für 180 Tage gespeichert
-(ohne IP-Adresse oder Nutzerprofil).</p>
+Darstellung, legt der Browser diese Wahl im lokalen Speicher (<code>localStorage</code>) Ihres
+Geräts ab (Schlüssel „centric.thema“). Sie wird nicht an uns übertragen. Im Serverweg des
+Kontaktformulars speichert der Sitzungsspeicher (<code>sessionStorage</code>) nach einer
+serverseitig bestätigten Formularanfrage kurzzeitig eine personenfreie Quittung (Schlüssel
+„centric_anfrage_quittung“, Gültigkeit fünf Minuten) zur Anzeige der Bestätigungsseite sowie —
+nur bei aktiver und eingewilligter Erfolgsmessung — bereits gemeldete Quittungskennungen als
+Duplikatschutz (Schlüssel „centric_ads_fired“, höchstens 50 Einträge im
+<code>sessionStorage</code>). Eine Einwilligungsentscheidung wird datensparsam im lokalen
+Speicher (<code>localStorage</code>) unter „centric_consent_v1“ für 180 Tage gespeichert (ohne
+IP-Adresse oder Nutzerprofil).</p>
 
 <h2>4. Kontaktaufnahme</h2>
 <p>Das Kontaktformular überträgt keine Daten an uns. Es stellt aus Ihren Eingaben eine

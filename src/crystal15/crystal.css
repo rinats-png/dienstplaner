@@ -1332,3 +1332,151 @@ html[data-v4-aktiv] input[type="checkbox"],
   margin: 6px 0 0;
   padding-left: 20px;
 }
+
+/* === P32-W04-TOUCH-44PX-320PX === */
+/* PB-49 / W05 / UB-08 C-prep: Touch-Ziele >= 44x44 px auf Mobil, Tablet und grobem Zeiger
+   (<= 1199 px oder pointer: coarse) sowie 320-px-Feldmodus-Umbruch ohne Desktop-Aenderung (>= 1200 px, feiner Zeiger).
+   Nur Struktur und bestehende Tokens (--v4-ziel); 0 Farbliterale. */
+@media (pointer: coarse), (max-width: 1199px) {
+  :root[data-v4-app] .sprung {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--v4-ziel);
+    min-height: var(--v4-ziel);
+    box-sizing: border-box;
+  }
+
+  :root[data-v4-app] .kopfleiste :is(.kopf-menue, .ikn, .suchknopf, .avatarknopf),
+  :root[data-v4-app] .ikn,
+  :root[data-v4-app] .ikn.ikn-klein,
+  :root[data-v4-app] .st-pfeil,
+  :root[data-v4-app] button.c15f-pfeil {
+    min-width: var(--v4-ziel);
+    min-height: var(--v4-ziel);
+    box-sizing: border-box;
+  }
+
+  :root[data-v4-app] .ikn.ikn-klein {
+    width: var(--v4-ziel);
+    height: var(--v4-ziel);
+  }
+
+  :root[data-v4-app] .btn,
+  :root[data-v4-app] .btn-sm,
+  :root[data-v4-app] main.bereich > .karte .btn,
+  :root[data-v4-app] .menue-punkt,
+  :root[data-v4-app] .mehr,
+  :root[data-v4-app] .chip,
+  :root[data-v4-app] .sel,
+  :root[data-v4-app] .inp,
+  :root[data-v4-app] .seg button,
+  :root[data-v4-app] .zeitwahl button,
+  :root[data-v4-app] .mp-kompakt > div:first-child .zeitwahl button,
+  :root[data-v4-app] .plan-kompakt > div:first-child .zeitwahl button,
+  :root[data-v4-app] .mp-kompakt .c15-stufe-inhalt .filterleiste .sel,
+  :root[data-v4-app] .mp-kompakt .c15-stufe-inhalt .filterleiste .suchfeld .inp,
+  :root[data-v4-app] [data-vermerk="klaerung"] > div:has(> div > label) > .sel,
+  :root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] :is(input:not([type="checkbox"]), select),
+  :root[data-v4-app] section[aria-label^="Datenschutz-Ausnahmeweg "] button,
+  :root[data-v4-app] input[id^="grenze-"],
+  :root[data-v4-app] .c15f-hinweis-kompakt > .btn,
+  :root[data-v4-app] .c15f-hinweis-details > summary {
+    min-width: var(--v4-ziel);
+    min-height: var(--v4-ziel);
+    box-sizing: border-box;
+  }
+
+  :root[data-v4-app] .inp {
+    min-height: var(--v4-ziel) !important;
+  }
+
+  :root[data-v4-app] .zeitwahl button,
+  :root[data-v4-app] .mp-kompakt > div:first-child .zeitwahl button,
+  :root[data-v4-app] .plan-kompakt > div:first-child .zeitwahl button,
+  :root[data-v4-app] .mp-kompakt > div:first-child .seg button,
+  :root[data-v4-app] .plan-kompakt > div:first-child .seg button {
+    height: auto;
+  }
+
+  :root[data-v4-app] .c15-wtag-kopf {
+    min-width: var(--v4-ziel);
+    min-height: var(--v4-ziel);
+    box-sizing: border-box;
+    align-items: center;
+  }
+
+  :root[data-v4-app] .tourleiste button,
+  :root[data-v4-app] .tourleiste div[style*="flex-direction: column"] > button:not(.btn) {
+    min-width: var(--v4-ziel);
+    min-height: var(--v4-ziel);
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  :root[data-v4-app] main input[type="checkbox"],
+  :root[data-v4-app] main input[type="radio"],
+  :root[data-v4-app] [role="dialog"] input[type="checkbox"],
+  :root[data-v4-app] [role="dialog"] input[type="radio"],
+  :root[data-v4-app] .tourleiste input[type="checkbox"],
+  :root[data-v4-app] .ziel-haken {
+    min-width: var(--v4-ziel);
+    min-height: var(--v4-ziel);
+    box-sizing: border-box;
+    flex-shrink: 0;
+  }
+
+  :root[data-v4-app] button[aria-expanded][aria-label^="Farbe "] {
+    min-width: var(--v4-ziel);
+    min-height: var(--v4-ziel);
+    padding: 12px !important;
+    box-sizing: border-box;
+    background-clip: content-box !important;
+    border-color: transparent !important;
+  }
+}
+
+@media (max-width: 599px) {
+  :root[data-v4-app] .kopfleiste :is(.kopf-menue, .ikn, .suchknopf, .avatarknopf) {
+    width: var(--v4-ziel);
+    height: var(--v4-ziel);
+  }
+
+  :root[data-v4-app] .tourleiste > div:nth-child(2) {
+    flex-wrap: wrap;
+  }
+
+  :root[data-v4-app] .tourleiste > div:nth-child(2) > div {
+    min-width: 0 !important;
+    max-width: 100%;
+  }
+
+  :root[data-v4-app] .c15-betrieb-links .karte > div > div[style*="display: flex"] {
+    flex-wrap: wrap;
+  }
+
+  :root[data-v4-app] .c15-betrieb-links .karte > div > div[style*="display: flex"] > .inp:first-of-type {
+    flex: 1 1 140px !important;
+    min-width: 0;
+  }
+
+  :root[data-v4-app] .sw-root.feldmodus :is(.btn, .btn-sm, .chip, .st-bereich-knopf, .menue-punkt) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+  }
+
+  :root[data-v4-app] .sw-root.feldmodus :is(.st-bereich, .seg, .filterleiste, .skopf, .abschnittskopf, .zeilenkachel) {
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 420px) {
+  :root[data-v4-app] .tourleiste[aria-label$="eingeklappt"] > div:nth-child(2) > .tour-titel {
+    flex: 1 1 100%;
+  }
+}

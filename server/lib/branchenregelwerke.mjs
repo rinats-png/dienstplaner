@@ -25,11 +25,14 @@ import { sha256Hex } from "./monatsabschluss.mjs";
 import { ARBZG_UNTERGRENZE } from "./tarifvorlagen.mjs";
 import { S34A_ARTEN, S34A_SACHKUNDE_TAETIGKEITEN, S34A_MARKEN } from "./s34a.mjs";
 import { regelsatzPruefen } from "./regelbaukasten-erweitert.mjs";
+import { PEBEM_STANDARD_VERSIONEN, bewertePebemEinheit, pruefePebemFassung } from "./modul-pebem.mjs";
 
 export const BRANCHENREGELWERK_SCHEMA = "centric.branchenregelwerk";
 export const BRANCHENREGELWERK_SCHEMA_VERSION = 1;
 export const QUELLE_BETRIEBLICH = "betrieblich_zu_pflegen";
 export const QUELLE_GESETZ = "gesetzlich_arbzg";
+/** Spiegelt `REGELREGISTER_WIRKSAM` aus `server/lib/regelregister.mjs` (ohne node:*-Import, client-tauglich). */
+export const REGELREGISTER_WIRKSAM_STANDARD = false;
 export const MAX_IMPORT_BYTES = 128 * 1024;
 export const MAX_IMPORT_TIEFE = 12;
 export const MAX_IMPORT_KNOTEN = 2000;
@@ -153,7 +156,23 @@ const HEX64_RE = /^[0-9a-f]{64}$/;
 const ERLAUBTE_FELD_STATUS = new Set(["vorlaeufig", "geprueft", "abgelaufen", "zurueckgezogen"]);
 
 const ARBZG_URL = (n) => `https://www.gesetze-im-internet.de/arbzg/__${n}.html`;
-const HTTPS_URL_RE = /^https:\/\/[^\s]+$/;
+const PEBEM_PFLEGE_BRANCHEN = new Set(["pflege", "klinik", "ambulante_pflege"]);
+const ERLAUBTE_PEBEM_VERSORGUNG = new Set(["vollstationaer", "ambulant"]);
+
+function httpsUrlGueltig(url) {
+  if (typeof url !== "string" || !url.startsWith("https://") || url.length <= 8 || url[8] === "/") return false;
+  for (let i = 0; i < url.length; i++) {
+    const c = url.charCodeAt(i);
+    if (c <= 0x20 || c === 0x7F) return false;
+  }
+  if (/\s/.test(url)) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" && Boolean(parsed.hostname) && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
 
 /** Zwingende gesetzliche ArbZG-Grenzen (nie durch Vorlagen oder Import abschwächbar). */
 export const ARBZG_HARTE_GRENZEN = Object.freeze({
@@ -461,6 +480,7 @@ export const BRANCHENREGELWERK_VORLAGEN = tiefFrieren([
       marken: [...S34A_MARKEN],
       zusatzQualifikationen: [],
     },
+    pflegePersonalbemessungS113c: null,
     hinweise: [
       "Alle regionalen BDSW-Tarifwerte stehen bewusst auf null (betrieblich zu pflegen), weil keine verbindliche regionale Primärquelle im System eingebettet ist.",
       "Gesetzliche Unter- und Obergrenzen nach ArbZG §§ 3–5 und § 11 Abs. 3 bleiben unverrückbare harte Schranken.",
@@ -684,6 +704,23 @@ export const BRANCHENREGELWERK_VORLAGEN = tiefFrieren([
       ),
     },
     qualifikationS34a: null,
+    pflegePersonalbemessungS113c: {
+      pebemVersion: PEBEM_STANDARD_VERSIONEN[0].version,
+      versorgungsform: null,
+      anwendbar: null,
+      anhaltswerte: null,
+      fachkraftAnteilZiel: null,
+      quelle: QUELLE_BETRIEBLICH,
+      quellenUrl: PEBEM_STANDARD_VERSIONEN[0].quellenUrl,
+      fundstelle: PEBEM_STANDARD_VERSIONEN[0].fundstelle,
+      stand: null,
+      gueltigVon: null,
+      gueltigBis: null,
+      geprueftAm: null,
+      pruefstatus: "vorlaeufig",
+      sperrt: false,
+      hinweis: "§ 113c SGB XI (PeBeM) gilt ausschließlich für vollstationäre Pflegeeinrichtungen; Anhaltswerte und Fachkraft-Zielanteil bleiben strikt null (extern aus Landesrahmenvertrag zu prüfen, niemals eine Besetzungssperre).",
+    },
     hinweise: [
       "Alle AVR-Diakonie-Tarifwerte, Bereitschaftsstufen-Faktoren, Rufbereitschafts- und Überstunden-Faktoren stehen bewusst auf null (betrieblich zu pflegen).",
       "Regionale Arbeitsrechtliche Kommissionen, Träger und Anlagen unterscheiden sich — konkrete Werte erst nach Prüfung des geltenden Beschlusses eintragen.",
@@ -726,6 +763,11 @@ export function vorlageFuerBranchenpaket(paketId) {
     klon.branchen = [paketId];
     klon.pruefstatus = "vorlaeufig";
     klon.grundgeruest = true;
+    if (paketId === "ambulante_pflege" && klon.pflegePersonalbemessungS113c) {
+      klon.pflegePersonalbemessungS113c.versorgungsform = "ambulant";
+      klon.pflegePersonalbemessungS113c.anwendbar = false;
+      klon.pflegePersonalbemessungS113c.hinweis = "Ambulante Pflege ist strikt von § 113c SGB XI (vollstationäre PeBeM) getrennt — maßgeblich ist der jeweilige Landesrahmenvertrag (FN-12).";
+    }
     return klon;
   }
   const zusatzHinweise = paketId === "logistik"
@@ -795,14 +837,23 @@ export function vorlageFuerBranchenpaket(paketId) {
       ersatzruhetagSonntagTage: gesetzFeld(
         ARBZG_HARTE_GRENZEN.ersatzruhetagSonntagTage,
         "tage",
-        "ArbZG § 11 Abs. 3",
+        "ArbZG § 11 Abs. 3 Satz 1",
         "Ersatzruhetag für Sonntagsbeschäftigung innerhalb von zwei Wochen (14 Kalendertagen).",
+        ARBZG_URL(11),
       ),
       ersatzruhetagFeiertagWochen: gesetzFeld(
         ARBZG_HARTE_GRENZEN.ersatzruhetagFeiertagWochen,
         "wochen",
-        "ArbZG § 11 Abs. 3",
+        "ArbZG § 11 Abs. 3 Satz 2",
         "Ersatzruhetag für auf einen Werktag fallende Feiertagsarbeit innerhalb von acht Wochen.",
+        ARBZG_URL(11),
+      ),
+      mindestSonntageFreiImJahr: gesetzFeld(
+        ARBZG_HARTE_GRENZEN.mindestSonntageFreiImJahr,
+        "tage",
+        "ArbZG § 11 Abs. 1",
+        "Mindestens 15 Sonntage im Jahr müssen beschäftigungsfrei bleiben (gesetzliche Untergrenze, nicht abschwächbar).",
+        ARBZG_URL(11),
       ),
       feiertagsausgleichTage: offenesFeld(
         "tage",
@@ -822,6 +873,7 @@ export function vorlageFuerBranchenpaket(paketId) {
       ),
     },
     qualifikationS34a: null,
+    pflegePersonalbemessungS113c: null,
     hinweise: [
       `Für das Branchenpaket „${profil.label}“ ist kein spezifischer Tarifvertrag im System eingebettet; alle nicht-gesetzlichen Werte stehen bewusst auf null.`,
       "Gesetzliche Unter- und Obergrenzen nach ArbZG §§ 3–5 und § 11 Abs. 3 bleiben unverrückbare harte Schranken.",
@@ -854,6 +906,10 @@ export function istRegelwerkGrundgeruest(regelwerk) {
       if (z.wert === null || (z.quelle === QUELLE_BETRIEBLICH && !vollText(z.fundstelle))) return true;
     }
   }
+  const pb = regelwerk.pflegePersonalbemessungS113c;
+  if (istObjekt(pb) && pb.anwendbar !== false && pb.versorgungsform !== "ambulant") {
+    if (pb.anhaltswerte === null || pb.fachkraftAnteilZiel === null || pb.pruefstatus !== "geprueft") return true;
+  }
   return false;
 }
 
@@ -884,6 +940,15 @@ export function offenePflegefelderZaehlen(regelwerk) {
     const f = regelwerk.qualifikationS34a.pruefungAktivieren;
     if (f.wert === null && f.quelle === QUELLE_BETRIEBLICH) {
       offen.push({ pfad: "qualifikationS34a.pruefungAktivieren", schluessel: "pruefungAktivieren", einheit: f.einheit || "boolean", hinweis: f.hinweis || "" });
+    }
+  }
+  const pb = regelwerk.pflegePersonalbemessungS113c;
+  if (istObjekt(pb) && pb.anwendbar !== false && pb.versorgungsform !== "ambulant") {
+    if (pb.anhaltswerte === null) {
+      offen.push({ pfad: "pflegePersonalbemessungS113c.anhaltswerte", schluessel: "anhaltswerte", einheit: "faktor", hinweis: pb.hinweis || "" });
+    }
+    if (pb.fachkraftAnteilZiel === null) {
+      offen.push({ pfad: "pflegePersonalbemessungS113c.fachkraftAnteilZiel", schluessel: "fachkraftAnteilZiel", einheit: "faktor", hinweis: pb.hinweis || "" });
     }
   }
   return { anzahl: offen.length, felder: offen };
@@ -935,11 +1000,18 @@ function pruefeFeldMetadaten(feld, pfad, fehler, { maxZahl = 10000, minZahl = 0,
   }
   if (!vollText(feld.quelle)) fehler.push(`${pfad}.quelle fehlt.`);
   if (!vollText(feld.hinweis)) fehler.push(`${pfad}.hinweis fehlt (Ehrlichkeits- und Herkunftshinweis erforderlich).`);
-  if (feld.quellenUrl !== null && feld.quellenUrl !== undefined && (typeof feld.quellenUrl !== "string" || !HTTPS_URL_RE.test(feld.quellenUrl))) {
-    fehler.push(`${pfad}.quellenUrl muss eine https://-URL oder null sein.`);
+  if (feld.quellenUrl !== null && feld.quellenUrl !== undefined && !httpsUrlGueltig(feld.quellenUrl)) {
+    fehler.push(`${pfad}.quellenUrl muss eine gültige https://-URL (ohne Zugangsdaten/Leerzeichen) oder null sein.`);
   }
-  if (feld.einheit !== undefined && !ERLAUBTE_EINHEITEN.has(feld.einheit)) {
-    fehler.push(`${pfad}.einheit „${String(feld.einheit)}“ ist nicht erlaubt.`);
+  if (!ERLAUBTE_EINHEITEN.has(feld.einheit)) {
+    fehler.push(`${pfad}.einheit „${String(feld.einheit)}“ fehlt oder ist nicht erlaubt.`);
+  }
+  if (feld.bezeichnung !== undefined && feld.bezeichnung !== null) {
+    if (typeof feld.bezeichnung !== "string" || feld.bezeichnung.length > 120) {
+      fehler.push(`${pfad}.bezeichnung muss Text bis 120 Zeichen sein.`);
+    } else if (PERSONENMERKMAL_RE.test(feld.bezeichnung)) {
+      fehler.push(`${pfad}.bezeichnung nennt ein unzulässiges Personenmerkmal.`);
+    }
   }
   if (erwarteteEinheit && feld.einheit !== erwarteteEinheit) {
     fehler.push(`${pfad}.einheit muss „${erwarteteEinheit}“ sein.`);
@@ -1005,8 +1077,8 @@ function pruefeGesetzFeldUnveraendert(feld, pfad, arbzgVerstoesse) {
   if (feld.quelle !== QUELLE_GESETZ) {
     arbzgVerstoesse.push(`${pfad}: Gesetzliche ArbZG-Grenze muss quelle „${QUELLE_GESETZ}“ tragen.`);
   }
-  if (feld.hart === false || feld.abschwaechbar === true) {
-    arbzgVerstoesse.push(`${pfad}: Gesetzliche ArbZG-Grenze darf nicht als abschwächbar markiert werden.`);
+  if (feld.hart !== true || feld.abschwaechbar !== false) {
+    arbzgVerstoesse.push(`${pfad}: Gesetzliche ArbZG-Grenze muss hart: true und abschwaechbar: false tragen.`);
   }
 }
 
@@ -1095,6 +1167,16 @@ export function validiereBranchenregelwerk(regelwerk) {
         if (r.tarifgebiet === null && r.quelle !== undefined && r.quelle !== QUELLE_BETRIEBLICH) {
           fehler.push(`regionalStruktur[${i}]: offenes Tarifgebiet muss quelle „${QUELLE_BETRIEBLICH}“ tragen.`);
         }
+        if (r.tarifgebiet !== null && r.tarifgebiet !== undefined) {
+          if (typeof r.tarifgebiet !== "string" || r.tarifgebiet.trim().length > MAX_TEXT_KURZ) {
+            fehler.push(`regionalStruktur[${i}].tarifgebiet muss Text bis ${MAX_TEXT_KURZ} Zeichen oder null sein.`);
+          } else if (PERSONENMERKMAL_RE.test(r.tarifgebiet)) {
+            fehler.push(`regionalStruktur[${i}].tarifgebiet nennt ein unzulässiges Personenmerkmal.`);
+          }
+        }
+        if (r.hinweis !== undefined && typeof r.hinweis !== "string") {
+          fehler.push(`regionalStruktur[${i}].hinweis muss Text sein.`);
+        }
       }
     }
   }
@@ -1116,6 +1198,16 @@ export function validiereBranchenregelwerk(regelwerk) {
         gesehenAnlage.add(a.schluessel);
         if (PERSONENMERKMAL_RE.test(a.bezeichnung)) {
           fehler.push(`anlagenStruktur[${i}].bezeichnung nennt ein unzulässiges Personenmerkmal.`);
+        }
+        if (a.anlagenBezug !== null && a.anlagenBezug !== undefined) {
+          if (typeof a.anlagenBezug !== "string" || a.anlagenBezug.trim().length > MAX_TEXT_KURZ) {
+            fehler.push(`anlagenStruktur[${i}].anlagenBezug muss Text bis ${MAX_TEXT_KURZ} Zeichen oder null sein.`);
+          } else if (PERSONENMERKMAL_RE.test(a.anlagenBezug)) {
+            fehler.push(`anlagenStruktur[${i}].anlagenBezug nennt ein unzulässiges Personenmerkmal.`);
+          }
+        }
+        if (a.hinweis !== undefined && typeof a.hinweis !== "string") {
+          fehler.push(`anlagenStruktur[${i}].hinweis muss Text sein.`);
         }
         if (a.quelle !== undefined && !vollText(a.quelle)) {
           fehler.push(`anlagenStruktur[${i}].quelle fehlt.`);
@@ -1243,6 +1335,16 @@ export function validiereBranchenregelwerk(regelwerk) {
       }
       if (gesehen.has(s.stufe)) fehler.push(`bereitschaftsdienstStufen: doppelte Stufe „${s.stufe}“.`);
       gesehen.add(s.stufe);
+      if (s.bezeichnung !== undefined) {
+        if (typeof s.bezeichnung !== "string" || s.bezeichnung.length > 120) {
+          fehler.push(`bereitschaftsdienstStufen.${s.stufe}.bezeichnung muss Text bis 120 Zeichen sein.`);
+        } else if (PERSONENMERKMAL_RE.test(s.bezeichnung)) {
+          fehler.push(`bereitschaftsdienstStufen.${s.stufe}.bezeichnung nennt ein unzulässiges Personenmerkmal.`);
+        }
+      }
+      if (s.hinweis !== undefined && typeof s.hinweis !== "string") {
+        fehler.push(`bereitschaftsdienstStufen.${s.stufe}.hinweis muss Text sein.`);
+      }
       pruefeFeldMetadaten(s.einsatzanteilVonProzent, `bereitschaftsdienstStufen.${s.stufe}.einsatzanteilVonProzent`, fehler, { minZahl: 0, maxZahl: 100, erwarteteEinheit: "prozent" });
       pruefeFeldMetadaten(s.einsatzanteilBisProzent, `bereitschaftsdienstStufen.${s.stufe}.einsatzanteilBisProzent`, fehler, { minZahl: 0, maxZahl: 100, erwarteteEinheit: "prozent" });
       pruefeFeldMetadaten(s.bewertungsFaktor, `bereitschaftsdienstStufen.${s.stufe}.bewertungsFaktor`, fehler, { minZahl: 0, maxZahl: 1, erwarteteEinheit: "faktor" });
@@ -1272,8 +1374,12 @@ export function validiereBranchenregelwerk(regelwerk) {
   } else {
     for (const [k, f] of Object.entries(regelwerk.ausgleich)) {
       const maxZahl = istObjekt(f) && f.einheit === "faktor" ? 10 : 366;
-      const minZahl = k === "ersatzruhetagSonntagTage" || k === "ersatzruhetagFeiertagWochen" ? 1 : 0;
-      const erwarteteEinheit = k === "ersatzruhetagSonntagTage" ? "tage" : k === "ersatzruhetagFeiertagWochen" ? "wochen" : null;
+      const minZahl = k === "ersatzruhetagSonntagTage" || k === "ersatzruhetagFeiertagWochen" || k === "mindestSonntageFreiImJahr" ? 1 : 0;
+      const erwarteteEinheit = k === "ersatzruhetagSonntagTage" || k === "mindestSonntageFreiImJahr"
+        ? "tage"
+        : k === "ersatzruhetagFeiertagWochen"
+          ? "wochen"
+          : null;
       pruefeFeldMetadaten(f, `ausgleich.${k}`, fehler, { minZahl, maxZahl, erwarteteEinheit });
     }
     pruefeGesetzFeldUnveraendert(regelwerk.ausgleich.ersatzruhetagSonntagTage, "ausgleich.ersatzruhetagSonntagTage", arbzgVerstoesse);
@@ -1287,8 +1393,9 @@ export function validiereBranchenregelwerk(regelwerk) {
       arbzgVerstoesse.push(`Ersatzruhetag für Feiertagsarbeit muss zwischen 1 und ${ARBZG_HARTE_GRENZEN.ersatzruhetagFeiertagWochen} Wochen liegen (§ 11 Abs. 3 ArbZG).`);
     }
     if (Object.prototype.hasOwnProperty.call(regelwerk.ausgleich, "mindestSonntageFreiImJahr")) {
+      pruefeGesetzFeldUnveraendert(regelwerk.ausgleich.mindestSonntageFreiImJahr, "ausgleich.mindestSonntageFreiImJahr", arbzgVerstoesse);
       const soFrei = regelwerk.ausgleich.mindestSonntageFreiImJahr?.wert;
-      if (soFrei === null || (typeof soFrei === "number" && soFrei < ARBZG_HARTE_GRENZEN.mindestSonntageFreiImJahr)) {
+      if (typeof soFrei !== "number" || !Number.isFinite(soFrei) || soFrei < ARBZG_HARTE_GRENZEN.mindestSonntageFreiImJahr) {
         arbzgVerstoesse.push(`Mindestzahl beschäftigungsfreier Sonntage im Jahr darf ${ARBZG_HARTE_GRENZEN.mindestSonntageFreiImJahr} nicht unterschreiten (§ 11 Abs. 1 ArbZG).`);
       }
     }
@@ -1311,6 +1418,64 @@ export function validiereBranchenregelwerk(regelwerk) {
         fehler.push("qualifikationS34a.zusatzQualifikationen muss eine Liste von Texten sein.");
       }
     }
+  }
+
+  /* § 113c SGB XI (PeBeM) Personalbemessungs-Metadaten */
+  if (regelwerk.pflegePersonalbemessungS113c !== null && regelwerk.pflegePersonalbemessungS113c !== undefined) {
+    const pb = regelwerk.pflegePersonalbemessungS113c;
+    if (!istObjekt(pb)) {
+      fehler.push("pflegePersonalbemessungS113c muss ein Objekt oder null sein.");
+    } else {
+      if (pb.sperrt !== false) {
+        fehler.push("pflegePersonalbemessungS113c.sperrt muss false sein (§ 113c SGB XI erzeugt niemals eine harte Sperre).");
+      }
+      if (pb.versorgungsform !== null && pb.versorgungsform !== undefined && !ERLAUBTE_PEBEM_VERSORGUNG.has(pb.versorgungsform)) {
+        fehler.push("pflegePersonalbemessungS113c.versorgungsform muss „vollstationaer“, „ambulant“ oder null sein.");
+      }
+      if (pb.anwendbar !== null && pb.anwendbar !== undefined && typeof pb.anwendbar !== "boolean") {
+        fehler.push("pflegePersonalbemessungS113c.anwendbar muss boolean oder null sein.");
+      }
+      if (pb.versorgungsform === "ambulant" && pb.anwendbar === true) {
+        fehler.push("pflegePersonalbemessungS113c: Ambulante Versorgung ist von § 113c SGB XI getrennt (anwendbar darf nicht true sein).");
+      }
+      if (!vollText(pb.quelle)) {
+        fehler.push("pflegePersonalbemessungS113c.quelle fehlt.");
+      }
+      if (!vollText(pb.hinweis)) {
+        fehler.push("pflegePersonalbemessungS113c.hinweis fehlt.");
+      }
+      if (pb.quellenUrl !== null && pb.quellenUrl !== undefined && !httpsUrlGueltig(pb.quellenUrl)) {
+        fehler.push("pflegePersonalbemessungS113c.quellenUrl muss eine gültige https://-URL oder null sein.");
+      }
+      if (pb.pruefstatus === "geprueft" && (pb.anhaltswerte === null || pb.fachkraftAnteilZiel === null)) {
+        fehler.push("pflegePersonalbemessungS113c darf nicht „geprueft“ sein, solange anhaltswerte oder fachkraftAnteilZiel null sind.");
+      }
+      const fPr = pruefePebemFassung({
+        version: pb.pebemVersion,
+        gueltigVon: pb.gueltigVon ?? null,
+        gueltigBis: pb.gueltigBis ?? null,
+        bundesland: regelwerk.geltung?.bundesland ?? null,
+        quelle: pb.quelle ?? null,
+        fundstelle: pb.fundstelle ?? null,
+        quellenUrl: pb.quellenUrl ?? null,
+        stand: pb.stand ?? null,
+        pruefstatus: pb.pruefstatus ?? "vorlaeufig",
+        geprueftAm: pb.geprueftAm ?? null,
+        mappingNiveaus: {},
+        anhaltswerte: pb.anhaltswerte ?? null,
+        fachkraftAnteilZiel: pb.fachkraftAnteilZiel ?? null,
+      });
+      if (!fPr.ok) {
+        for (const f of fPr.fehler) fehler.push(`pflegePersonalbemessungS113c: ${f}`);
+      }
+    }
+  }
+
+  if (regelwerk.hinweise !== undefined && (!Array.isArray(regelwerk.hinweise) || regelwerk.hinweise.some((t) => typeof t !== "string"))) {
+    fehler.push("hinweise muss eine Liste von Texten sein.");
+  }
+  if (regelwerk.offeneFreigaben !== undefined && (!Array.isArray(regelwerk.offeneFreigaben) || regelwerk.offeneFreigaben.some((t) => typeof t !== "string"))) {
+    fehler.push("offeneFreigaben muss eine Liste von Texten sein.");
   }
 
   /* Konflikte ebenfalls als Warnungen/Fehler berücksichtigen */
@@ -1534,19 +1699,21 @@ export function erzeugeBaukastenRegeln(regelwerk) {
 
   const minRuhe = Math.max(
     ARBZG_HARTE_GRENZEN.ruhezeitMinStunden,
-    typeof pr.betrieblicheRuhezeitStunden?.wert === "number" ? pr.betrieblicheRuhezeitStunden.wert : 0,
+    typeof pr.betrieblicheRuhezeitStunden?.wert === "number" && Number.isFinite(pr.betrieblicheRuhezeitStunden.wert) ? pr.betrieblicheRuhezeitStunden.wert : 0,
   );
   const maxSchicht = Math.min(
     ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden,
-    typeof sk.betrieblichMaxSchichtStunden?.wert === "number" ? sk.betrieblichMaxSchichtStunden.wert : ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden,
+    typeof sk.betrieblichMaxSchichtStunden?.wert === "number" && Number.isFinite(sk.betrieblichMaxSchichtStunden.wert)
+      ? sk.betrieblichMaxSchichtStunden.wert
+      : ARBZG_HARTE_GRENZEN.maxWerktagMitAusgleichStunden,
   );
   const minPause6h = Math.max(
     ARBZG_HARTE_GRENZEN.pauseAb6hMinMinuten,
-    typeof pr.betrieblichePauseAb6hMinuten?.wert === "number" ? pr.betrieblichePauseAb6hMinuten.wert : 0,
+    typeof pr.betrieblichePauseAb6hMinuten?.wert === "number" && Number.isFinite(pr.betrieblichePauseAb6hMinuten.wert) ? pr.betrieblichePauseAb6hMinuten.wert : 0,
   );
   const minPause9h = Math.max(
     ARBZG_HARTE_GRENZEN.pauseAb9hMinMinuten,
-    typeof pr.betrieblichePauseAb9hMinuten?.wert === "number" ? pr.betrieblichePauseAb9hMinuten.wert : 0,
+    typeof pr.betrieblichePauseAb9hMinuten?.wert === "number" && Number.isFinite(pr.betrieblichePauseAb9hMinuten.wert) ? pr.betrieblichePauseAb9hMinuten.wert : 0,
   );
 
   /** @type {Array<Record<string, any>>} */
@@ -1647,7 +1814,111 @@ export function erzeugeBaukastenRegeln(regelwerk) {
 }
 
 /**
- * Prüft einen Plan-Ausschnitt über `regelsatzPruefen()` aus `regelbaukasten-erweitert.mjs`.
+ * Bewertet die ehrliche Wirksamkeit eines Branchenregelwerks unter Berücksichtigung
+ * des Regelregister-Schalters (`REGELREGISTER_WIRKSAM_STANDARD = false`),
+ * des Grundgerüst-Status und offener `wert: null`-Felder.
+ * @param {any} regelwerk
+ * @param {{ regelregisterWirksam?: boolean }} [opt]
+ */
+export function regelwerkWirkungStatus(regelwerk, { regelregisterWirksam = REGELREGISTER_WIRKSAM_STANDARD } = {}) {
+  const wirksam = regelregisterWirksam === true;
+  const grundgeruest = istRegelwerkGrundgeruest(regelwerk);
+  const offene = offenePflegefelderZaehlen(regelwerk).anzahl;
+  const val = validiereBranchenregelwerk(regelwerk);
+  const darfProduktivAktivieren = wirksam && !grundgeruest && offene === 0 && val.ok && regelwerk?.pruefstatus === "geprueft";
+  const tarifWirkung = darfProduktivAktivieren ? "hinweis" : "keine";
+  const grund = !wirksam
+    ? "Die Regelregister-Überlagerung ist derzeit nicht aktiv: Es gelten ausschließlich gesetzliche ArbZG-Unter- und Obergrenzen; alle Tarifwerte bleiben unwirksam."
+    : grundgeruest || offene > 0
+      ? `Das Regelwerk ist ein unvollständiges Grundgerüst (${offene} offene Pflegefelder) und bleibt nicht produktiv wirksam.`
+      : !val.ok
+        ? "Das Regelwerk enthält Validierungsfehler und bleibt nicht produktiv wirksam."
+        : "Das Regelwerk ist vollständig gepflegt; tarifliche Regeln wirken rein hinweisgebend.";
+  return {
+    regelregisterWirksam: wirksam,
+    grundgeruest,
+    offeneFelder: offene,
+    tarifWirkung,
+    darfProduktivAktivieren,
+    gesetzlicheWirkung: "hart_arbzg",
+    grund,
+  };
+}
+
+/**
+ * Verdrahtet die § 113c SGB XI (PeBeM) Personalbemessung aus `server/lib/modul-pebem.mjs`
+ * ohne erfundene Anhaltswerte/Zielquoten und immer mit `sperrt: false`.
+ * @param {any} regelwerk
+ * @param {{
+ *   einheit?: any,
+ *   pebemFassung?: any,
+ *   qualifikationen?: any[],
+ *   pflegeNiveaus?: any[],
+ *   mandant?: any,
+ *   heute?: string,
+ *   stichtag?: string,
+ * }} [kontext]
+ */
+export function pruefePflegePersonalquoteS113c(regelwerk, kontext = {}) {
+  const k = istObjekt(kontext) ? kontext : {};
+  const rw = istObjekt(regelwerk) ? regelwerk : {};
+  const pb = istObjekt(rw.pflegePersonalbemessungS113c) ? rw.pflegePersonalbemessungS113c : null;
+  const branchen = Array.isArray(rw.branchen) ? rw.branchen : [];
+  const istAmbulantPaket = branchen.includes("ambulante_pflege") || pb?.versorgungsform === "ambulant" || pb?.anwendbar === false;
+  const istPflegeKontext = rw.familie === "avr-diakonie" || pb !== null || branchen.some((b) => PEBEM_PFLEGE_BRANCHEN.has(b));
+
+  const einheitBasis = istObjekt(k.einheit) ? { ...k.einheit } : {};
+  if ((einheitBasis.versorgungsform === undefined || einheitBasis.versorgungsform === null) && istAmbulantPaket) {
+    einheitBasis.versorgungsform = "ambulant";
+  }
+
+  const fassung = istObjekt(k.pebemFassung)
+    ? k.pebemFassung
+    : pb
+      ? {
+        version: pb.pebemVersion || PEBEM_STANDARD_VERSIONEN[0].version,
+        gueltigVon: pb.gueltigVon ?? null,
+        gueltigBis: pb.gueltigBis ?? null,
+        bundesland: rw.geltung?.bundesland ?? null,
+        quelle: pb.quelle || PEBEM_STANDARD_VERSIONEN[0].quelle,
+        fundstelle: pb.fundstelle || PEBEM_STANDARD_VERSIONEN[0].fundstelle,
+        quellenUrl: pb.quellenUrl ?? PEBEM_STANDARD_VERSIONEN[0].quellenUrl,
+        stand: pb.stand ?? null,
+        pruefstatus: pb.pruefstatus || "vorlaeufig",
+        geprueftAm: pb.geprueftAm ?? null,
+        mappingNiveaus: {},
+        anhaltswerte: pb.anhaltswerte ?? null,
+        fachkraftAnteilZiel: pb.fachkraftAnteilZiel ?? null,
+      }
+      : PEBEM_STANDARD_VERSIONEN[0];
+
+  const mandant = istObjekt(k.mandant) ? k.mandant : {};
+  const qualifikationen = Array.isArray(k.qualifikationen)
+    ? k.qualifikationen
+    : (Array.isArray(mandant.qualifikationen) ? mandant.qualifikationen : []);
+  const pflegeNiveaus = Array.isArray(k.pflegeNiveaus)
+    ? k.pflegeNiveaus
+    : (Array.isArray(mandant.pflegeNiveaus) ? mandant.pflegeNiveaus : []);
+  const heute = typeof k.heute === "string" ? k.heute : (typeof k.stichtag === "string" ? k.stichtag : undefined);
+
+  const bewertung = bewertePebemEinheit(einheitBasis, {
+    fassung,
+    qualifikationen,
+    pflegeNiveaus,
+    heute,
+  });
+
+  return {
+    ...bewertung,
+    istPflegeKontext,
+    anwendbar: bewertung.zustand !== "nicht_anwendbar",
+    sperrt: false,
+  };
+}
+
+/**
+ * Prüft einen Plan-Ausschnitt über `regelsatzPruefen()` aus `regelbaukasten-erweitert.mjs`
+ * sowie optional die § 113c SGB XI Personalquote über `modul-pebem.mjs`.
  * Liefert Befunde kompatibel zu `regelbaukasten-erweitert.mjs` und `alsEinteilungsBefund`.
  * @param {any} regelwerk
  * @param {{
@@ -1661,7 +1932,14 @@ export function erzeugeBaukastenRegeln(regelwerk) {
  *   frei?: string,
  *   personen?: Array<{ id?: string, merkmale?: string[] }>,
  *   stichtag?: string,
+ *   heute?: string,
  *   mandant?: any,
+ *   pebem?: any,
+ *   pflegeEinheit?: any,
+ *   pebemFassung?: any,
+ *   qualifikationen?: any[],
+ *   pflegeNiveaus?: any[],
+ *   regelregisterWirksam?: boolean,
  * }} [kontext]
  */
 export function pruefePlanMitBranchenregelwerk(regelwerk, kontext = {}) {
@@ -1671,10 +1949,19 @@ export function pruefePlanMitBranchenregelwerk(regelwerk, kontext = {}) {
   const regeln = erzeugeBaukastenRegeln(regelwerk);
   const idPraefix = vollText(regelwerk?.id) ? regelwerk.id.toUpperCase() : "BRANCHE";
 
-  const ruhezeitStunden = typeof k.ruhezeitStunden === "number" && Number.isFinite(k.ruhezeitStunden) ? k.ruhezeitStunden : undefined;
-  const schichtStunden = typeof k.schichtStunden === "number" && Number.isFinite(k.schichtStunden) ? k.schichtStunden : undefined;
-  const pausenMin = typeof k.pausenMinuten === "number" && Number.isFinite(k.pausenMinuten) ? k.pausenMinuten : undefined;
-  const datum = typeof k.stichtag === "string" ? k.stichtag : undefined;
+  const eingabeFehler = [];
+  const leseZahl = (feldName, roh) => {
+    if (roh === undefined || roh === null) return undefined;
+    if (typeof roh !== "number" || !Number.isFinite(roh)) {
+      eingabeFehler.push(`${feldName} muss eine endliche Zahl sein (erhalten: ${String(roh)}).`);
+      return undefined;
+    }
+    return roh;
+  };
+  const ruhezeitStunden = leseZahl("ruhezeitStunden", k.ruhezeitStunden);
+  const schichtStunden = leseZahl("schichtStunden", k.schichtStunden);
+  const pausenMin = leseZahl("pausenMinuten", k.pausenMinuten);
+  const datum = typeof k.stichtag === "string" ? k.stichtag : (typeof k.heute === "string" ? k.heute : undefined);
   const minPause6h = regeln.find((r) => r.id === `${idPraefix}-ARBZG-PAUSE-6H`)?.parameter?.mindestens ?? ARBZG_HARTE_GRENZEN.pauseAb6hMinMinuten;
   const minPause9h = regeln.find((r) => r.id === `${idPraefix}-ARBZG-PAUSE-9H`)?.parameter?.mindestens ?? ARBZG_HARTE_GRENZEN.pauseAb9hMinMinuten;
 
@@ -1728,11 +2015,78 @@ export function pruefePlanMitBranchenregelwerk(regelwerk, kontext = {}) {
     };
   });
 
+  for (const ef of eingabeFehler) {
+    befunde.push({
+      regelId: `${idPraefix}-EINGABE`,
+      bezeichnung: "Ungültige Prüfeingabe",
+      stufe: "achtung",
+      text: ef,
+      regel: "branche",
+      art: "eingabe",
+      sperrt: false,
+      offen: false,
+    });
+  }
+
+  const pflegeEinheit = istObjekt(k.pebem) ? k.pebem : (istObjekt(k.pflegeEinheit) ? k.pflegeEinheit : null);
+  const pebemPruefung = pflegeEinheit
+    ? pruefePflegePersonalquoteS113c(regelwerk, {
+      einheit: pflegeEinheit,
+      pebemFassung: k.pebemFassung,
+      qualifikationen: k.qualifikationen,
+      pflegeNiveaus: k.pflegeNiveaus,
+      mandant: k.mandant,
+      heute: k.heute,
+      stichtag: k.stichtag,
+    })
+    : null;
+
+  if (pebemPruefung) {
+    if (!pebemPruefung.ok) {
+      befunde.push({
+        regelId: `${idPraefix}-PEBEM-113C`,
+        bezeichnung: "Pflege-Personalbemessung (§ 113c SGB XI)",
+        stufe: "achtung",
+        text: pebemPruefung.fehler.join(" ") || "Ungültige Angaben für § 113c SGB XI.",
+        regel: "branche",
+        art: "pebem_113c",
+        sperrt: false,
+        offen: false,
+      });
+    } else if (pebemPruefung.zustand === "nicht_anwendbar") {
+      befunde.push({
+        regelId: `${idPraefix}-PEBEM-113C`,
+        bezeichnung: "Pflege-Personalbemessung (§ 113c SGB XI)",
+        stufe: "hinweis",
+        text: ("grund" in pebemPruefung && pebemPruefung.grund) || "§ 113c SGB XI ist für diese Versorgungsform nicht anwendbar (Landesrahmenvertrag prüfen).",
+        regel: "branche",
+        art: "pebem_113c",
+        sperrt: false,
+        offen: false,
+      });
+    } else if (pebemPruefung.kennzahlen?.zielErreicht === false) {
+      befunde.push({
+        regelId: `${idPraefix}-PEBEM-113C`,
+        bezeichnung: "Pflege-Personalbemessung (§ 113c SGB XI)",
+        stufe: "achtung",
+        text: "Fachkraft-Istanteil liegt unter dem hinterlegten Zielanteil (nur Hinweis, keine Sperre).",
+        regel: "branche",
+        art: "pebem_113c",
+        sperrt: false,
+        offen: false,
+      });
+    }
+  }
+
+  const wirkung = regelwerkWirkungStatus(regelwerk, { regelregisterWirksam: k.regelregisterWirksam });
+  const pebemFehler = pebemPruefung !== null && !pebemPruefung.ok;
+  const hatFehler = !validierung.ok || eingabeFehler.length > 0 || pebemFehler;
+
   return {
-    ok: validierung.ok && lauf.status !== "verletzt",
+    ok: !hatFehler && lauf.status !== "verletzt",
     regelwerkId: regelwerk?.id || null,
     familie: regelwerk?.familie || null,
-    status: validierung.arbzgVerstoesse.length > 0 ? "verletzt" : lauf.status,
+    status: !validierung.ok || eingabeFehler.length > 0 ? "verletzt" : lauf.status,
     ergebnisse: lauf.ergebnisse,
     befunde,
     verletzte: lauf.verletzte,
@@ -1740,6 +2094,8 @@ export function pruefePlanMitBranchenregelwerk(regelwerk, kontext = {}) {
     validierung,
     konflikte,
     offenePflegefelder: validierung.offenePflegefelder,
+    pebemPruefung,
+    wirkung,
   };
 }
 
@@ -1883,14 +2239,21 @@ export function importiereBranchenregelwerk(eingabe, { maxBytes = MAX_IMPORT_BYT
 }
 
 /** Kompakte, personenfreie Zusammenfassung eines Branchenregelwerks. */
-export function regelwerkZusammenfassung(regelwerk) {
+export function regelwerkZusammenfassung(regelwerk, opt = {}) {
   const offene = offenePflegefelderZaehlen(regelwerk);
+  const grundgeruest = istRegelwerkGrundgeruest(regelwerk);
+  const wirkung = regelwerkWirkungStatus(regelwerk, opt);
+  const rawStatus = regelwerk?.pruefstatus;
+  const pruefstatus = ERLAUBTE_PRUEFSTATUS.has(rawStatus) && !grundgeruest ? rawStatus : "vorlaeufig";
   return {
     id: regelwerk?.id || null,
     familie: regelwerk?.familie || null,
     name: regelwerk?.name || null,
-    pruefstatus: regelwerk?.pruefstatus || "vorlaeufig",
-    grundgeruest: istRegelwerkGrundgeruest(regelwerk),
+    pruefstatus,
+    grundgeruest,
+    regelregisterWirksam: wirkung.regelregisterWirksam,
+    tarifWirkung: wirkung.tarifWirkung,
+    darfProduktivAktivieren: wirkung.darfProduktivAktivieren,
     bundesland: regelwerk?.geltung?.bundesland || null,
     regionalverband: regelwerk?.geltung?.regionalverband || null,
     offenePflegefelderAnzahl: offene.anzahl,

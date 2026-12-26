@@ -75,10 +75,11 @@ const bauprobe = MODUS === "lauf" ? it
    branchen.html (ambulante_pflege: Tourenplanung technisch im Pilotbetrieb; noch nicht regulär buchbar).
    Pin-Nachzug 2026-12-24 (Bundle-V): datenschutz.html (§ 2 Caddy-Vorlage/Hosting-Protokolle, § 6 reale Speicher-Schlüssel).
    Pin-Nachzug 2026-12-24 (Bundle-Y): preise.html, branchen.html, faq.html (4 neue aktive Pakete ambulante_pflege, logistik,
-   werk_objektschutz, komplexe_wechselschicht von Z3 auf Z5 „buchbar“; alle 4 Rechtstexte unverändert). */
+   werk_objektschutz, komplexe_wechselschicht von Z3 auf Z5 „buchbar“; alle 4 Rechtstexte unverändert).
+   Pin-Nachzug 2026-12-25 (P31-W09): datenschutz.html (§ 2 Caddy-/Zugriffsdaten-Abgleich, § 3 Consent Mode V2 Basic Signale & Speicher-Typen). */
 const Z5_TEXT_SHA = {
   "impressum.html": "c0d3e079dfe009fc7edcf60fd747f527df9a42baa9501e839ec4ef07d0b3f7cf",
-  "datenschutz.html": "81acf4e418abaf0edd183fdb3a35a1312c75a911a327761219509fa959a12f0f",
+  "datenschutz.html": "11498443a91058c938b1622d96ac0879223102dc080e6dc770247e9a760f32be",
   "agb.html": "32b54f5638d44448fe4117dacf2b379b64fdda24ac7e91b73cd6aaf7d880f9cb",
   "barrierefreiheit.html": "9f241ae7dfa673067ae4ba49b46ccbf04d579549136a26b9ad7c1c918c788ae6",
   "kontakt.html": "2be1e51c17d5f7c196cd87fe820b1396746ee2a2f74f9f987ca0683a507ef65d",
@@ -112,10 +113,11 @@ const RECHTSSEITEN = ["impressum.html", "datenschutz.html", "agb.html", "barrier
    Pin-Nachzug 2026-12-23 (W-OP-19): barrierefreiheit.html Crystal-1.5-Text (Soft Apricot / Midnight Amber).
    Pin-Neubasierung 2026-12-24 (W-WEB-03): Footer-Link „Datenschutzeinstellungen“ & datenschutz.html (§ 3, § 8).
    Pin-Nachzug 2026-12-24 (Bundle-T): datenschutz.html (§ 5 Testzugang an reale Laufzeitschalter angeglichen).
-   Pin-Nachzug 2026-12-24 (Bundle-V): datenschutz.html (§ 2 Caddy-Vorlage/Hosting-Protokolle, § 6 reale Speicher-Schlüssel). */
+   Pin-Nachzug 2026-12-24 (Bundle-V): datenschutz.html (§ 2 Caddy-Vorlage/Hosting-Protokolle, § 6 reale Speicher-Schlüssel).
+   Pin-Nachzug 2026-12-25 (P31-W09): datenschutz.html (§ 2 Caddy-/Zugriffsdaten-Abgleich, § 3 Consent Mode V2 Basic Signale & Speicher-Typen). */
 const RECHTS_TEXT_SHA_OHNE_BANNER = {
   "impressum.html": "e764f3450a6cdbca618acee29455ccc77462df89a5da0543139e9c4a03ff9294",
-  "datenschutz.html": "a8fa34a80cd2da4b0af97599620f118ccc04c9118536adb2be79ad1c68e719d4",
+  "datenschutz.html": "5238bea324677d5e099e442a4ef8bf761ecb8cb233e6c614d90f6259d0de3cbd",
   "agb.html": "e3f1bd45e842e130cb1f62e3f5cfe459c3f14a762ad9231c07b7b1854f9c96c3",
   "barrierefreiheit.html": "5184dd54bfd1f35ba5c00a1ffec8c9d9f1926d71d33ab038cdb6b1ed5f570043",
 };

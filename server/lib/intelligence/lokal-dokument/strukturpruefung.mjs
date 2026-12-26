@@ -45,6 +45,7 @@ const MAGIC_PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MAGIC_JPEG = Buffer.from([0xff, 0xd8, 0xff]);
 const MAGIC_ZIP = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
 
+const PDF_HEADER_MUSTER = /^%PDF-[12]\.\d/;
 const PDF_AKTIV_MUSTER = /\/(JavaScript|JS|Launch|EmbeddedFile|EmbeddedFiles|OpenAction|AA|RichMedia|XFA|SubmitForm|ImportData|GoToR|GoToE)(?![A-Za-z0-9])/;
 const PDF_TYPE_PAGES_Y = /\/Type\s*\/Pages(?![A-Za-z0-9])/y;
 const PDF_TYPE_PAGE_Y = /\/Type\s*\/Page(?![A-Za-z0-9])/y;
@@ -232,7 +233,13 @@ export function leseZipArchivBegrenzt(buf) {
     if (methode !== 0 && methode !== 8) {
       return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_METHODE_UNBEKANNT" };
     }
-    const name = buf.subarray(pos + 46, pos + 46 + nameLen).toString("utf8");
+    const nameBytes = buf.subarray(pos + 46, pos + 46 + nameLen);
+    let name;
+    try {
+      name = new TextDecoder("utf-8", { fatal: true }).decode(nameBytes);
+    } catch {
+      return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_PFAD_UNGUELTIG" };
+    }
     if (name.includes("..") || name.startsWith("/") || name.includes("\\") || name.includes("\0")) {
       return { ok: false, code: "UPLOAD_AKTIV", grund: "XLSX_PFAD_UNGUELTIG" };
     }
@@ -258,12 +265,21 @@ export function leseZipArchivBegrenzt(buf) {
     if (lokalOffset + 30 > buf.length || lokalOffset >= cdOffset || buf.readUInt32LE(lokalOffset) !== 0x04034b50) {
       return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_LOKAL_KOPF_UNGUELTIG" };
     }
+    const lFlags = buf.readUInt16LE(lokalOffset + 6);
+    const lMethode = buf.readUInt16LE(lokalOffset + 8);
+    if ((lFlags & 0x01) !== 0) {
+      return { ok: false, code: "UPLOAD_AKTIV", grund: "XLSX_VERSCHLUESSELT" };
+    }
     const lNameLen = buf.readUInt16LE(lokalOffset + 26);
     const lExtraLen = buf.readUInt16LE(lokalOffset + 28);
-    const datenStart = lokalOffset + 30 + lNameLen + lExtraLen;
+    const lNameStart = lokalOffset + 30;
+    const datenStart = lNameStart + lNameLen + lExtraLen;
     const datenEnde = datenStart + komprimiert;
-    if (datenEnde > cdOffset || datenEnde > buf.length) {
-      return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_DATEN_ABGESCHNITTEN" };
+    if (lMethode !== methode || lNameLen !== nameLen || datenEnde > cdOffset || datenEnde > buf.length) {
+      return { ok: false, code: "UPLOAD_TYP", grund: "XLSX_LOKAL_KOPF_UNGUELTIG" };
+    }
+    if (!buf.subarray(lNameStart, lNameStart + lNameLen).equals(nameBytes)) {
+      return { ok: false, code: "UPLOAD_AKTIV", grund: "XLSX_PFAD_UNGUELTIG" };
     }
     const roh = buf.subarray(datenStart, datenEnde);
     const erwarteteGroesse = unkomprimiert;
@@ -429,6 +445,9 @@ export function pruefeLokaleDokumentSicherheit(eingabe, grenzen = {}) {
       return Object.freeze({ ok: false, code: "UPLOAD_TYP", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["PDF_MAGIC_FEHLT"] });
     }
     const rohLatin = buf.toString("latin1");
+    if (!PDF_HEADER_MUSTER.test(rohLatin)) {
+      return Object.freeze({ ok: false, code: "UPLOAD_TYP", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["PDF_VERSION_UNGUELTIG"] });
+    }
     const aufgeloest = nameAufloesen(rohLatin);
     if (PDF_AKTIV_MUSTER.test(aufgeloest)) {
       return Object.freeze({ ok: false, code: "UPLOAD_AKTIV", pruefart: PRUEFART_LOKAL_STRUKTUR, clamavAktiv: false, befundCodes: ["PDF_AKTIVER_INHALT"] });

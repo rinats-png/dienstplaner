@@ -19,6 +19,8 @@ import {
   importiereBranchenregelwerk,
   istRegelwerkGrundgeruest,
   offenePflegefelderZaehlen,
+  pruefePflegePersonalquoteS113c,
+  regelwerkWirkungStatus,
   validiereBranchenregelwerk,
   vorlageFuerBranchenpaket,
   vorlageKlonen,
@@ -100,6 +102,28 @@ function feldEinheitLabel(einheit) {
 const UHRZEIT_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const PERSONENMERKMAL_RE = /krank|gesund|fehlzeit|leistung|zuverl|verhalten|diagnos|schwanger|behinder|disziplin/i;
 
+function httpsUrlGueltig(url) {
+  if (typeof url !== "string" || !url.startsWith("https:") || url[6] !== "/" || url[7] !== "/" || url.length <= 8 || url[8] === "/") return false;
+  for (let i = 0; i < url.length; i++) {
+    const c = url.charCodeAt(i);
+    if (c <= 0x20 || c === 0x7F) return false;
+  }
+  if (/\s/.test(url)) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" && Boolean(parsed.hostname) && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
+
+function pebemZahlAusEingabe(roh) {
+  const t = String(roh ?? "").trim();
+  if (t === "") return undefined;
+  const n = Number(t.replace(",", "."));
+  return Number.isFinite(n) ? n : Number.NaN;
+}
+
 function kloneRegelwerk(rw) {
   return JSON.parse(JSON.stringify(rw));
 }
@@ -144,6 +168,9 @@ function feldFehlerText(feld, gruppe, schluessel, rohWert = undefined) {
   const text = hatRoh ? String(rohWert).trim() : null;
   if (feld.wert === null) {
     if (feld.aktiv === true) return "Ein Zuschlag ohne eingetragenen Wert darf nicht aktiv sein.";
+    if (feld.quelle === QUELLE_BETRIEBLICH && feld.pruefstatus === "geprueft") {
+      return "Ein offenes Feld ohne Wert darf nicht als geprüft gelten.";
+    }
     return "";
   }
   if (feld.einheit === "uhrzeit") {
@@ -185,6 +212,7 @@ function RegelFeldZeile({
 }) {
   const offen = feld.wert === null && feld.quelle === QUELLE_BETRIEBLICH;
   const gesetzlich = feld.quelle === "gesetzlich_arbzg";
+  const ohneFundstelle = !gesetzlich && !offen && !fehlerText && !String(feld.fundstelle || "").trim();
   const einheit = feldEinheitLabel(feld.einheit);
   const inputId = `${pfadId}-wert`;
   const hintId = `${pfadId}-hinweis`;
@@ -194,17 +222,19 @@ function RegelFeldZeile({
   const anzeigeWert = rohWert !== undefined ? rohWert : wertZuEingabe(feld);
 
   return (
-    <li className="p0-reife-zeile" data-prio={fehlerText ? "kritisch" : gesetzlich ? undefined : offen ? "hoch" : undefined}>
+    <li className="p0-reife-zeile" data-prio={fehlerText ? "kritisch" : gesetzlich ? undefined : (offen || ohneFundstelle) ? "hoch" : undefined}>
       <div className="p0-reife-text">
         <div className="p0-auto-pills">
           <label htmlFor={inputId}><b>{label}{einheit ? ` (${einheit})` : ""}</b></label>
           {gesetzlich && <Pill size="sm" tone="accent">Gesetzlich (nicht abschwächbar)</Pill>}
           {offen && !fehlerText && <Pill size="sm" tone="warn">noch zu pflegen</Pill>}
+          {ohneFundstelle && <Pill size="sm" tone="warn">ohne Fundstelle</Pill>}
           {fehlerText && <Pill size="sm" tone="danger">ungültig</Pill>}
-          {!gesetzlich && !offen && !fehlerText && <Pill size="sm" tone="ok">eingetragen</Pill>}
+          {!gesetzlich && !offen && !ohneFundstelle && !fehlerText && <Pill size="sm" tone="ok">eingetragen</Pill>}
         </div>
         <small id={hintId}>{feld.hinweis}</small>
-        {feld.fundstelle && <small>Fundstelle: {feld.fundstelle}</small>}{typeof feld.quellenUrl === "string" && /^https:\/\/[^\s]+$/.test(feld.quellenUrl) && <small> <a href={feld.quellenUrl} target="_blank" rel="noopener noreferrer">Gesetzliche Quelle</a></small>}
+        {ohneFundstelle && <small>Primärquelle bzw. Fundstelle bitte ergänzen, bevor dieser Wert verwendet wird.</small>}
+        {feld.fundstelle && <small>Fundstelle: {feld.fundstelle}</small>}{httpsUrlGueltig(feld.quellenUrl) && <small> <a href={feld.quellenUrl} target="_blank" rel="noopener noreferrer">Gesetzliche Quelle</a></small>}
         {fehlerText && <small id={errId} role="alert" className="p0-regel-hinweis">{fehlerText}</small>}
       </div>
       <div className="p0-zeile-aktion">
@@ -290,6 +320,22 @@ export function BranchenregelwerkeEditor({
   const [importText, setImportText] = useState("");
   const [exportJson, setExportJson] = useState("");
   const [exportSumme, setExportSumme] = useState("");
+  const [pebemEingabe, setPebemEingabe] = useState(() => {
+    const start = startRegelwerk();
+    const istAmb = Array.isArray(start?.branchen) && start.branchen.includes("ambulante_pflege");
+    return {
+      versorgungsform: istAmb ? "ambulant" : (start?.pflegePersonalbemessungS113c?.versorgungsform || ""),
+      fachkraefte: "",
+      pflegekraefte: "",
+      assistenten: "",
+      betreuung: "",
+      pg1: "",
+      pg2: "",
+      pg3: "",
+      pg4: "",
+      pg5: "",
+    };
+  });
   const fileRef = useRef(null);
   const panelId = `${uid}-tabpanel`;
 
@@ -322,6 +368,7 @@ export function BranchenregelwerkeEditor({
   );
   const offene = useMemo(() => offenePflegefelderZaehlen(regelwerk), [regelwerk]);
   const istGrundgeruest = useMemo(() => istRegelwerkGrundgeruest(regelwerk), [regelwerk]);
+  const wirkung = useMemo(() => regelwerkWirkungStatus(regelwerk), [regelwerk]);
   const istGeaendert = useMemo(() => {
     if (Object.keys(roheingaben).length > 0) return true;
     try {
@@ -346,6 +393,11 @@ export function BranchenregelwerkeEditor({
     setExportJson("");
     setExportSumme("");
     setBestaetigung(null);
+    const istAmb = Array.isArray(klon?.branchen) && klon.branchen.includes("ambulante_pflege");
+    setPebemEingabe((prev) => ({
+      ...prev,
+      versorgungsform: istAmb ? "ambulant" : (klon?.pflegePersonalbemessungS113c?.versorgungsform || ""),
+    }));
     if (text) setMeldung({ ton, text });
   };
 
@@ -453,6 +505,7 @@ export function BranchenregelwerkeEditor({
       if (fundstelle !== undefined) {
         nextFeld.fundstelle = fundstelle.trim() === "" ? null : fundstelle;
       }
+      nextFeld.pruefstatus = "vorlaeufig";
       return {
         ...prev,
         pruefstatus: "vorlaeufig",
@@ -480,6 +533,7 @@ export function BranchenregelwerkeEditor({
         if (fundstelle !== undefined) {
           nextFeld.fundstelle = fundstelle.trim() === "" ? null : fundstelle;
         }
+        nextFeld.pruefstatus = "vorlaeufig";
         return { ...s, [schluessel]: nextFeld };
       });
       return { ...prev, pruefstatus: "vorlaeufig", grundgeruest: true, bereitschaftsdienstStufen: stufen };
@@ -492,6 +546,7 @@ export function BranchenregelwerkeEditor({
       const nextFeld = { ...altFeld };
       if (rohWert !== undefined) nextFeld.wert = eingabeZuWert(rohWert, "boolean");
       if (fundstelle !== undefined) nextFeld.fundstelle = fundstelle.trim() === "" ? null : fundstelle;
+      nextFeld.pruefstatus = "vorlaeufig";
       return {
         ...prev,
         pruefstatus: "vorlaeufig",
@@ -587,17 +642,20 @@ export function BranchenregelwerkeEditor({
       setMeldung({ ton: "danger", text: `Import abgewiesen: ${imp.fehler[0]}` });
       return;
     }
+    if (darfSchreiben && fetcher && sitz) {
+      let paketObj = null;
+      try { paketObj = JSON.parse(rohText); } catch { paketObj = null; }
+      if (paketObj) {
+        await serverAktion("importieren", { paket: paketObj });
+        return;
+      }
+    }
     setRegelwerk(imp.regelwerk);
     setRoheingaben({});
     setExportJson("");
     setExportSumme(imp.pruefsumme);
     setBestaetigung(null);
-    setMeldung({ ton: "ok", text: "Import geprüft und übernommen (Prüfstatus: vorläufig, Grundgerüst)." });
-    if (darfSchreiben && fetcher && sitz) {
-      let paketObj = null;
-      try { paketObj = JSON.parse(rohText); } catch { paketObj = null; }
-      if (paketObj) await serverAktion("importieren", { paket: paketObj });
-    }
+    setMeldung({ ton: "warn", text: "Import geprüft (lokale Vorschau — noch nicht gespeichert, Prüfstatus: vorläufig, Grundgerüst)." });
   };
 
   const dateiGewaehlt = (e) => {
@@ -627,6 +685,27 @@ export function BranchenregelwerkeEditor({
 
   const istBdsw = regelwerk.familie === "bdsw";
   const istGesetzlich = regelwerk.familie === "gesetzlich";
+  const zeigePebem = !istBdsw && !istGesetzlich && !!regelwerk.pflegePersonalbemessungS113c;
+  const pebemPruefung = useMemo(() => {
+    if (!zeigePebem) return null;
+    const pg = {};
+    for (const k of ["pg1", "pg2", "pg3", "pg4", "pg5"]) {
+      const w = pebemZahlAusEingabe(pebemEingabe[k]);
+      if (w !== undefined) pg[k] = w;
+    }
+    const einheit = {
+      versorgungsform: pebemEingabe.versorgungsform || null,
+      fachkraefte: pebemZahlAusEingabe(pebemEingabe.fachkraefte),
+      pflegekraefte: pebemZahlAusEingabe(pebemEingabe.pflegekraefte),
+      assistenten: pebemZahlAusEingabe(pebemEingabe.assistenten),
+      betreuung: pebemZahlAusEingabe(pebemEingabe.betreuung),
+      bewohnerNachPflegegrad: Object.keys(pg).length > 0 ? pg : undefined,
+    };
+    return pruefePflegePersonalquoteS113c(regelwerk, {
+      einheit,
+      mandant: sitz && sitz.mandant ? sitz.mandant : null,
+    });
+  }, [zeigePebem, pebemEingabe, regelwerk, sitz]);
   const zuschlagEintraege = Object.entries(regelwerk.zuschlaege || {});
   const pausenEintraege = Object.entries(regelwerk.pausenUndRuhezeit || {});
   const schichtEintraege = Object.entries(regelwerk.schichtKorridore || {});
@@ -671,10 +750,27 @@ export function BranchenregelwerkeEditor({
               {!validierung.ok ? `${validierung.fehler.length} Fehler` : offene.anzahl > 0 ? `${offene.anzahl} noch zu pflegen` : "vollständig"}
             </Pill>
             {istGrundgeruest && <Pill size="sm" tone="warn">Grundgerüst</Pill>}
-            <Pill size="sm" tone="warn">vorläufig</Pill>
+            <Pill size="sm" tone={wirkung.darfProduktivAktivieren ? "ok" : "warn"}>
+              {wirkung.regelregisterWirksam && !istGrundgeruest ? "eingeschränkt aktiv" : "nur ArbZG-Grenzen aktiv"}
+            </Pill>
+            <Pill size="sm" tone={regelwerk.pruefstatus === "geprueft" && !istGrundgeruest ? "ok" : "warn"}>
+              {regelwerk.pruefstatus === "geprueft" && !istGrundgeruest ? "geprüft" : "vorläufig"}
+            </Pill>
             {istGeaendert && <Pill size="sm" tone="accent">ungespeicherte Änderungen</Pill>}
           </div>
         </div>
+
+        {(istGrundgeruest || offene.anzahl > 0 || !wirkung.regelregisterWirksam) && (
+          <div role="note" className="p0-auto-bestaetigung">
+            <b>Hinweis: Ungeprüftes Grundgerüst — nicht produktiv wirksam</b>
+            <p className="p0-hinweis">
+              {offene.anzahl > 0
+                ? `${offene.anzahl} Feld(er) sind noch leer („noch zu pflegen“). `
+                : ""}
+              {wirkung.grund}
+            </p>
+          </div>
+        )}
 
         <div className="p0-aktionen" role="tablist" aria-label="Branchenvorlage wählen">
           {vorlagen.map((v, idx) => {
@@ -1083,6 +1179,125 @@ export function BranchenregelwerkeEditor({
               />
             ))}
           </ul>
+        </CrystalKarte>
+      )}
+
+      {zeigePebem && pebemPruefung && (
+        <CrystalKarte className="p0-karte">
+          <div className="p0-kopf">
+            <div className="p0-titelgruppe">
+              <h2 className="p0-titel">Personalbemessung (§ 113c SGB XI)</h2>
+              <p className="p0-unter">
+                Rein hinweisgebende Quote ohne vorgegebene Richtwerte. Betreuungskräfte nach § 43b SGB XI werden strikt getrennt geführt.
+              </p>
+            </div>
+            <div className="p0-auto-pills">
+              <Pill size="sm" tone="accent">nur Hinweis (keine Sperre)</Pill>
+              <Pill size="sm" tone="warn">vorläufig</Pill>
+              {pebemPruefung.zustand === "nicht_anwendbar" && <Pill size="sm" tone="warn">nicht anwendbar</Pill>}
+              {(regelwerk.pflegePersonalbemessungS113c.anhaltswerte === null || regelwerk.pflegePersonalbemessungS113c.fachkraftAnteilZiel === null) && (
+                <Pill size="sm" tone="warn">Richtwerte offen</Pill>
+              )}
+            </div>
+          </div>
+          <p className="p0-hinweis">
+            {regelwerk.pflegePersonalbemessungS113c.hinweis}{" "}
+            {httpsUrlGueltig(regelwerk.pflegePersonalbemessungS113c.quellenUrl) && (
+              <a href={regelwerk.pflegePersonalbemessungS113c.quellenUrl} target="_blank" rel="noopener noreferrer">
+                Gesetzliche Quelle (§ 113c SGB XI)
+              </a>
+            )}
+          </p>
+          <div className="p0-raster">
+            <Field label="Versorgungsform (Prüfkontext)" hint="Nur vollstationäre Pflege unterliegt § 113c SGB XI; ambulante Pflege richtet sich nach dem Landesrahmenvertrag.">
+              <Sel
+                value={pebemEingabe.versorgungsform}
+                disabled={laeuft}
+                onChange={(e) => setPebemEingabe((prev) => ({ ...prev, versorgungsform: e.target.value }))}
+              >
+                <option value="">bitte wählen</option>
+                <option value="vollstationaer">vollstationär</option>
+                <option value="ambulant">ambulant (getrennt / Landesrahmenvertrag)</option>
+                <option value="gemischt">gemischt (nicht vermischbar)</option>
+              </Sel>
+            </Field>
+            <Field label="Fachkräfte (Anzahl)">
+              <Inp
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="optional"
+                value={pebemEingabe.fachkraefte}
+                disabled={laeuft}
+                onChange={(e) => setPebemEingabe((prev) => ({ ...prev, fachkraefte: e.target.value }))}
+              />
+            </Field>
+            <Field label="Pflegekräfte gesamt (Anzahl)">
+              <Inp
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="optional"
+                value={pebemEingabe.pflegekraefte}
+                disabled={laeuft}
+                onChange={(e) => setPebemEingabe((prev) => ({ ...prev, pflegekraefte: e.target.value }))}
+              />
+            </Field>
+            <Field label="Assistenten (Anzahl)">
+              <Inp
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="optional"
+                value={pebemEingabe.assistenten}
+                disabled={laeuft}
+                onChange={(e) => setPebemEingabe((prev) => ({ ...prev, assistenten: e.target.value }))}
+              />
+            </Field>
+            <Field label="Betreuung § 43b SGB XI (getrennt)">
+              <Inp
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="getrennt gezählt"
+                value={pebemEingabe.betreuung}
+                disabled={laeuft}
+                onChange={(e) => setPebemEingabe((prev) => ({ ...prev, betreuung: e.target.value }))}
+              />
+            </Field>
+          </div>
+          <CrystalEinlass className="p0-einlass">
+            <div className="p0-kennzahlen">
+              <div className="p0-wert">
+                <small>Fachkraftanteil (Ist)</small>
+                <b>{pebemPruefung.kennzahlen && typeof pebemPruefung.kennzahlen.fachkraftAnteilIst === "number"
+                  ? `${(pebemPruefung.kennzahlen.fachkraftAnteilIst * 100).toFixed(1)} %`
+                  : "offen"}</b>
+              </div>
+              <div className="p0-wert">
+                <small>Zielanteil</small>
+                <b>{pebemPruefung.kennzahlen && typeof pebemPruefung.kennzahlen.fachkraftAnteilZiel === "number"
+                  ? `${(pebemPruefung.kennzahlen.fachkraftAnteilZiel * 100).toFixed(1)} %`
+                  : "noch zu pflegen"}</b>
+              </div>
+            </div>
+            {!pebemPruefung.ok && pebemPruefung.fehler.length > 0 && (
+              <div role="alert" className="p0-auto-bestaetigung">
+                <ul className="p0-liste">
+                  {pebemPruefung.fehler.map((f, i) => (
+                    <li key={i} className="p0-zeile" data-prio="kritisch">{f}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {pebemPruefung.warnungen.length > 0 && (
+              <ul className="p0-liste">
+                {pebemPruefung.warnungen.map((w, i) => (
+                  <li key={i} className="p0-zeile" data-prio="hoch">{w}</li>
+                ))}
+              </ul>
+            )}
+          </CrystalEinlass>
         </CrystalKarte>
       )}
 
