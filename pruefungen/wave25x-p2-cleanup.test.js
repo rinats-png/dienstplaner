@@ -23,6 +23,7 @@ import { csvText } from "../src/csvfeld.js";
 import { erzeugeKiLoeschkontrolle } from "../server/lib/ki-loeschkontrolle.mjs";
 import { objektberichtCsv } from "../server/lib/modul-objektbericht.mjs";
 import { testrechnungPositionenNormalisieren } from "../server/lib/testrechnung-html.mjs";
+import { lohnfreigabeAusGespeichert } from "../server/lib/lohnfreigabe-person.mjs";
 
 const WURZEL = process.cwd();
 const lies = (rel) => readFileSync(path.join(WURZEL, rel), "utf8");
@@ -352,5 +353,26 @@ describe("Wave-25X P1/P2 Cleanup", () => {
     expect(einzel).toContain("Status: ENTWURF");
     expect(einzel).toContain("[ZU_KLAEREN");
     expect(einzel).toContain("Enterprise-/Corporate-Inklusivplatz");
+  });
+
+  it("11. lohnfreigabeAusGespeichert wahrt identische Schlüsselreihenfolge bei bestehender lohnfreigabe und angelegtAm (N14-Regression)", () => {
+    const m = {
+      personen: [
+        {
+          id: "p1",
+          rolle: "planer",
+          status: "aktiv",
+          angelegtAm: "2020-01-01T00:00:00.000Z",
+          qualifikationen: [],
+          zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }],
+          lohnfreigabe: { am: "2026-11-05T09:00:31.000Z", von: "l1", rolle: "planer", kennung: "lf-1", buch: "g-1" },
+        },
+      ],
+    };
+    const aus = lohnfreigabeAusGespeichert(m, m, { altStempeln: true, am: "2026-11-05T09:01:00.000Z" });
+    expect(JSON.stringify(aus.personen)).toBe(JSON.stringify(m.personen));
+    const gefaelscht = { personen: [{ ...m.personen[0], lohnfreigabe: { ...m.personen[0].lohnfreigabe, kennung: "lf-gefaelscht" } }] };
+    const bereinigt = lohnfreigabeAusGespeichert(m, gefaelscht, { altStempeln: true, am: "2026-11-05T09:01:00.000Z" });
+    expect(bereinigt.personen[0].lohnfreigabe).toEqual(m.personen[0].lohnfreigabe);
   });
 });

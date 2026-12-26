@@ -189,8 +189,11 @@ export function lohnfreigabeAusGespeichert(altM, neuM, o = {}) {
       const a = altMap.get(String(p.id)) || null;
       const stempel = a ? (fristNeu(a, p) || (o.altStempeln === true && typeof a[STEMPEL] !== "string") ? am : a[STEMPEL])
         : o.neueBehalten === true && typeof p[STEMPEL] === "string" && Number.isFinite(Date.parse(p[STEMPEL])) ? p[STEMPEL] : am;
-      if ((!a || !istObjekt(a[FELD])) && !hat(p, FELD)
-        && (typeof stempel === "string" ? p[STEMPEL] === stempel : !hat(p, STEMPEL))) return p;
+      const hatAltFeld = !!(a && istObjekt(a[FELD]));
+      const stempelGleich = typeof stempel === "string" ? p[STEMPEL] === stempel : !hat(p, STEMPEL);
+      if (!hatAltFeld && !hat(p, FELD) && stempelGleich) return p;
+      if (hatAltFeld && a.rolle === p.rolle && !austrittWirksamGeleert(a, p, amTag)
+        && stempelGleich && p[FELD] === a[FELD]) return p;
       const { [FELD]: _weg, [STEMPEL]: _st, ...ohne0 } = p; // eslint-disable-line no-unused-vars
       const ohne = typeof stempel === "string" ? { ...ohne0, [STEMPEL]: stempel } : ohne0;
       if (!a || !istObjekt(a[FELD])) return ohne;
