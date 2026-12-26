@@ -74,16 +74,27 @@ export async function plandatenFristSichern(scherbeLesen, raum, altKern, neu, he
       for (const k of Object.keys(w)) {
         if ((++z & MASKE) === 0) await weiter();
         const t = tagVon(k);
-        if (t && t < stich) { const mon = t.slice(0, 7); jeMonat.set(mon, [...(jeMonat.get(mon) || []), k]); }
+        if (t && t < stich) {
+          const mon = t.slice(0, 7);
+          let liste = jeMonat.get(mon);
+          if (!liste) { liste = []; jeMonat.set(mon, liste); }
+          liste.push(k);
+        }
       }
       if (!jeMonat.size) continue;
-      const neuW = { ...w };
+      let neuW = null;
       for (const [mon, ks] of jeMonat) {
         const s = await scherbeLesen(scherbenSchluessel(raum, m.id, mon));
         const gespeichert = objekt(s) && objekt(s.felder) && objekt(s.felder[feld]) ? s.felder[feld] : {};
-        for (const k of ks) if (!Object.prototype.hasOwnProperty.call(gespeichert, k)) { delete neuW[k]; verworfen++; }
+        for (const k of ks) {
+          if (!Object.prototype.hasOwnProperty.call(gespeichert, k)) {
+            if (!neuW) neuW = { ...w };
+            delete neuW[k];
+            verworfen++;
+          }
+        }
       }
-      setze(feld, neuW);
+      if (neuW) setze(feld, neuW);
     }
     /* Kern: Tagesfelder. */
     for (const feld of FRIST_KERNFELDER) {

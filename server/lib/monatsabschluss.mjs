@@ -68,7 +68,7 @@
    ========================================================================== */
 
 import { loeschStichtag } from "./stempelintegritaet.mjs";
-import { synchron, TAKT, eigenSetzen, vereinigtSchritte } from "./nachgeben.mjs";
+import { synchron, TAKT, eigenSetzen, vereinigtSchritte, monatsTeil } from "./nachgeben.mjs";
 import { kontobasis } from "./stundenkonto-beginn.mjs";
 import { istPrueffall } from "./pruefstand.mjs";
 import { geraeumtVor } from "./stundenkonto-uebertrag.mjs";
@@ -155,7 +155,13 @@ const K256 = new Uint32Array([0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x
   0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
   0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f,
   0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2]);
-export function sha256Hex(text) {
+let _sha256Schnell = null;
+/** Nur serverseitig (z. B. bestand.mjs): registriert native node:crypto-SHA-256 (identische Ausgabe zu sha256HexJs). */
+export function sha256FunktionSetzen(fn) {
+  _sha256Schnell = typeof fn === "function" ? fn : null;
+}
+
+export function sha256HexJs(text) {
   const daten = new TextEncoder().encode(String(text));
   const laenge = daten.length;
   const bloecke = Math.ceil((laenge + 9) / 64);
@@ -185,6 +191,10 @@ export function sha256Hex(text) {
     h[0] += a; h[1] += bb; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
   }
   return [...h].map((x) => x.toString(16).padStart(8, "0")).join("");
+}
+
+export function sha256Hex(text) {
+  return _sha256Schnell ? _sha256Schnell(String(text)) : sha256HexJs(text);
 }
 
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
@@ -311,12 +321,21 @@ const MONATSNAMEN = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli
 export const monatText = (monat) => (MONAT.test(String(monat))
   ? `${MONATSNAMEN[Number(monat.slice(5, 7)) - 1]} ${monat.slice(0, 4)}` : String(monat));
 const monatDesSchluessels = (k) => monatVon(String(k).split("|")[1] || "");
-/** Gehört der Schlüssel zum Monat? Vorfilter ohne Regex (der Teil nach dem ersten „|" beginnt mit dem Monat), dann
-    dieselbe Regel wie monatDesSchluessels — Abschluss und Wiederöffnen laufen über alle Ist-Schlüssel aller Monate
-    (WP-16 Nachtrag). */
+/** Gehört der Schlüssel zum Monat? Ohne split/RegExp, exakt gleichwertig zu monatDesSchluessels(k) === monat. */
+const ziff = (c) => c >= 48 && c <= 57;
+const monatGueltig7 = (m) => typeof m === "string" && m.length === 7
+  && ziff(m.charCodeAt(0)) && ziff(m.charCodeAt(1)) && ziff(m.charCodeAt(2)) && ziff(m.charCodeAt(3))
+  && m.charCodeAt(4) === 45
+  && ((m.charCodeAt(5) === 48 && m.charCodeAt(6) >= 49 && m.charCodeAt(6) <= 57)
+    || (m.charCodeAt(5) === 49 && m.charCodeAt(6) >= 48 && m.charCodeAt(6) <= 50));
 const imMonat = (k, monat) => {
-  const s = String(k); const i = s.indexOf("|");
-  return i >= 0 && s.startsWith(monat, i + 1) && monatDesSchluessels(s) === monat;
+  if (!monatGueltig7(monat)) return false;
+  const s = String(k);
+  const i = s.indexOf("|");
+  if (i < 0 || !s.startsWith(monat, i + 1)) return false;
+  const j = s.indexOf("|", i + 1);
+  const len = (j < 0 ? s.length : j) - (i + 1);
+  return len === 7 || (len === 10 && s.charCodeAt(i + 8) === 45 && ziff(s.charCodeAt(i + 9)) && ziff(s.charCodeAt(i + 10)));
 };
 
 /** Gehört der Schlüssel zu einem Monat bis einschließlich `monat` (ohne Jahresgrenze)? Für die Mitwirkenden einer Korrektur. */
@@ -350,26 +369,47 @@ export function abschlussSperre(m, datum) {
    Prüfsumme der Ist-Daten eines Monats
    -------------------------------------------------------------------------- */
 function geordnet(x) {
-  if (Array.isArray(x)) return x.map(geordnet);
-  if (objekt(x)) return Object.fromEntries(Object.keys(x).sort().map((k) => [k, geordnet(x[k])]));
+  if (Array.isArray(x)) {
+    const out = new Array(x.length);
+    for (let i = 0; i < x.length; i++) out[i] = geordnet(x[i]);
+    return out;
+  }
+  if (objekt(x)) {
+    const ks = Object.keys(x).sort();
+    const out = {};
+    for (let i = 0; i < ks.length; i++) {
+      const k = ks[i];
+      eigenSetzen(out, k, geordnet(x[k]));
+    }
+    return out;
+  }
   return x;
 }
 /** Die Ist-Daten (Stempel, Erfassung, eingefrorenes Ist) eines Monats, Schlüssel geordnet. */
 export function istDesMonats(m, monat) {
   return synchron(istDesMonatsSchritte(m, monat));
 }
-/** Dasselbe als Schritte (W139): `yield` alle TAKT Schlüssel; die Einträge des Monats wie bisher über Object.fromEntries. */
+/** Dasselbe als Schritte (W139): `yield` alle TAKT Schlüssel; ein Durchlauf ohne doppeltes Sortieren oder Object.fromEntries. */
 export function* istDesMonatsSchritte(m, monat) {
   const aus = {};
   for (const feld of IST_FELDER) {
-    const w = m && objekt(m[feld]) ? m[feld] : {};
-    const paare = [];
+    const w = (m && monatsTeil(m[feld], monat)) || (m && objekt(m[feld]) ? m[feld] : {});
+    const ks = [];
+    const roh = Object.keys(w);
     let n = 0;
-    for (const k of Object.keys(w)) {
-      if (imMonat(k, monat)) paare.push([k, w[k]]);
+    for (let i = 0; i < roh.length; i++) {
+      const k = roh[i];
+      if (imMonat(k, monat)) ks.push(k);
       if ((++n & (TAKT - 1)) === 0) yield;
     }
-    aus[feld] = geordnet(Object.fromEntries(paare));
+    ks.sort();
+    const obj = {};
+    for (let i = 0; i < ks.length; i++) {
+      const k = ks[i];
+      eigenSetzen(obj, k, geordnet(w[k]));
+      if ((++n & (TAKT - 1)) === 0) yield;
+    }
+    aus[feld] = obj;
     yield;
   }
   return aus;
@@ -443,8 +483,8 @@ export function* offenePunkteSchritte(m, monat, opt) {
      Entscheidung 04.12.2026 Nr. 3 sinngemäß: Prüffall statt Kürzung). Die Modulregistry kennt diese Funktion nicht — der Aufrufer
      (Handler) übergibt `zweitesPaarFehlt(schluessel, eintrag)` nur bei wirkendem Modul; ohne sie unverändert wie bisher (die Vorschau der Korrekturrevision übergibt sie nicht; dort zählt nur differenz/abdruck). */
   const zweitesFehlt = opt && typeof opt.zweitesPaarFehlt === "function" ? opt.zweitesPaarFehlt : null;
-  const st = m && objekt(m.einstempeln) ? m.einstempeln : {};
-  const erf = m && objekt(m.erfassung) ? m.erfassung : {};
+  const st = (m && monatsTeil(m.einstempeln, monat)) || (m && objekt(m.einstempeln) ? m.einstempeln : {});
+  const erf = (m && monatsTeil(m.erfassung, monat)) || (m && objekt(m.erfassung) ? m.erfassung : {});
   let antraege = 0, offeneStempel = 0, zurPruefung = 0, selbstKlaerungen = 0;
   let n = 0;
   for (const k of Object.keys(st)) {
@@ -500,7 +540,7 @@ export function selbstfreigabenImMonat(m, monat) {
 }
 /** Dasselbe als Schritte (W139). */
 export function* selbstfreigabenSchritte(m, monat) {
-  const st = m && objekt(m.einstempeln) ? m.einstempeln : {};
+  const st = (m && monatsTeil(m.einstempeln, monat)) || (m && objekt(m.einstempeln) ? m.einstempeln : {});
   let n = 0, i = 0;
   for (const k of Object.keys(st)) {
     if ((++i & (TAKT - 1)) === 0) yield;

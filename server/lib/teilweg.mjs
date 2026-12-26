@@ -152,9 +152,26 @@ function anhaengenFormFehler(a, kern, sitzung) {
 export function stabil(x) {
   if (x === undefined) return "null";
   if (x === null || typeof x !== "object") return JSON.stringify(x);
-  if (Array.isArray(x)) return `[${x.map((e) => (e === undefined ? "null" : stabil(e))).join(",")}]`;
-  return `{${Object.keys(x).filter((k) => x[k] !== undefined).sort()
-    .map((k) => `${JSON.stringify(k)}:${stabil(x[k])}`).join(",")}}`;
+  if (Array.isArray(x)) {
+    let out = "[";
+    for (let i = 0; i < x.length; i++) {
+      if (i) out += ",";
+      const e = x[i];
+      out += e === undefined ? "null" : stabil(e);
+    }
+    return `${out}]`;
+  }
+  const ks = Object.keys(x).sort();
+  let out = "{";
+  let erst = true;
+  for (let i = 0; i < ks.length; i++) {
+    const k = ks[i];
+    const v = x[k];
+    if (v === undefined) continue;
+    out += erst ? `${JSON.stringify(k)}:${stabil(v)}` : `,${JSON.stringify(k)}:${stabil(v)}`;
+    erst = false;
+  }
+  return `${out}}`;
 }
 
 /** Version eines Segmentinhalts: sha256-Präfix (32 Hex) über stabiles JSON. */

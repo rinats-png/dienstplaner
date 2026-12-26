@@ -31,7 +31,7 @@
    Sicht wie die Erfassung: Beschäftigte die eigenen, Betriebsrat keine,
    Schichtverantwortung eigene und Bereich (sicht.mjs).
    ========================================================================== */
-import { synchron, vereinigtSchritte } from "./nachgeben.mjs";
+import { synchron, vereinigtSchritte, monatsTeil } from "./nachgeben.mjs";
 import { einheitAm, imDienst, einheitDienst, teilzeitDienst, landFuerEinheit, nachtAnteil, nachtschwelle, eintrittFehlt,
   planDienst, schichtmodellWirkungAm, imSchichtdienstAm } from "./fachpruefung.mjs";
 import { between, dow, addDays, toMin, fenster, uhrsprung, uhrversatz, dim_, pad, dauerAm } from "./regelwerk.mjs";
@@ -47,7 +47,7 @@ import { bereitschaftIndex, bereitschaftKontoTage, bereitschaftMonatsMinuten } f
 import { zuschlagsbasisRechnung, mitArbeitszeit, arbeitszeitAnteil } from "./zuschlagsbasis.mjs";
 import { azvEintraege } from "./arbeitszeitverteilung.mjs";
 import { sollMonat, sollZeitraum, gutschriftTag } from "./monatssoll.mjs";
-import { istZeitFuer, pruefZeitFuer, ungeplanterDienst, istVerfuegbar, UNGEPLANT_NAME, zeitraumMonat } from "./istdaten.mjs";
+import { istZeitFuer, istStundenFuer, pruefZeitFuer, ungeplanterDienst, istVerfuegbar, UNGEPLANT_NAME, zeitraumMonat } from "./istdaten.mjs";
 
 export const IST_EINGEFROREN = "istEingefroren";
 
@@ -130,15 +130,23 @@ const ABW_KEY_INDEX = Symbol("abweichungen je Person");
 function abweichungFuer(m, pid, d, merk) {
   const ab = m.abweichungen;
   if (!objekt(ab)) return undefined;
+  if (typeof d === "string" && d.length >= 7 && !String(pid).includes("|")) {
+    const teil = monatsTeil(ab, d.slice(0, 7));
+    if (teil !== null) return teil[`${pid}|${d}`];
+  }
   let entry = merk.get(ABW_KEY_INDEX);
   if (!entry || entry.quelle !== ab) {
-    const keys = Object.keys(ab);
-    if (keys.length === 0) {
+    let anzahl = 0;
+    for (const _k in ab) {
+      if (!Object.prototype.hasOwnProperty.call(ab, _k)) continue;
+      if (++anzahl > 20000) break;
+    }
+    if (anzahl === 0) {
       entry = { quelle: ab, leer: true, byPerson: null };
-    } else if (keys.length <= 20000) {
+    } else if (anzahl <= 20000) {
       const byPerson = new Map();
-      for (let i = 0; i < keys.length; i += 1) {
-        const k = keys[i];
+      for (const k in ab) {
+        if (!Object.prototype.hasOwnProperty.call(ab, k)) continue;
         const sep = k.lastIndexOf("|");
         if (sep < 1) continue;
         const pKey = k.slice(0, sep);
@@ -785,6 +793,8 @@ function einfrierKontext(m) {
 
 /** Die Tage und der Monatseintrag (Soll, Zuschläge, Zugehörigkeit) einer Person — null, wenn nie im Dienst. */
 function personMonat(m, p, monat, tage, merk, ctx, ref) {
+  const erfMon = !String(p.id).includes("|") ? monatsTeil(m.erfassung, monat) : null;
+  const voll = erfMon !== null ? { ...ctx.voll, erfassung: erfMon } : ctx.voll;
   const tageAus = {};
   let im = false, u, naechte = 0;
   const z = { nacht: 0, sonntag: 0, feiertag: 0, samstag: 0 };
@@ -805,12 +815,12 @@ function personMonat(m, p, monat, tage, merk, ctx, ref) {
         ...fest, ...(gr.offen ? { vo: 1 } : {}), ...uT };
       continue;
     }
-    const x = t.dienstId ? ctx.da.get(t.dienstId) : ungeplanterDienst(ctx.voll, p, d);
+    const x = t.dienstId ? ctx.da.get(t.dienstId) : ungeplanterDienst(voll, p, d);
     if (!x) continue;
-    const i = istZeitFuer(ctx.voll, p, d, x);
+    const i = istZeitFuer(voll, p, d, x);
     tageAus[k] = { d: ref(x), std: i.std, ...(i.erfasst ? { e: 1 } : {}), ...(i.zurPruefung ? { p: 1 } : {}), ...uT };
     /* 5B (Rechenstand 5): Nacht/Sonntag/Feiertag auf der bestätigten Ist-Zeit; Herkunft gekennzeichnet (zh). */
-    zuschlagTagNachGrundlage(ctx.voll, p, d, x, z, RECHEN_STAND, ctx.zb, herkunft);
+    zuschlagTagNachGrundlage(voll, p, d, x, z, RECHEN_STAND, ctx.zb, herkunft);
     if (nachtAnteilAm(d, x, ctx.einst) >= nachtschwelle(ctx.einst)) naechte++;
   }
   if (!im) return null;
@@ -863,6 +873,8 @@ function bereitschaftKontoStd(m, pid, von, bis, index = undefined) {
 }
 
 function istGesamtOffen(m, p, mon, merk, ctx, ab = null) {
+  const erfMon = !String(p.id).includes("|") ? monatsTeil(m.erfassung, mon) : null;
+  const voll = erfMon !== null ? { ...ctx.voll, erfassung: erfMon } : ctx.voll;
   let g = 0, gg = 0;
   const tage = tageDes(mon);
   for (let i = 0; i < tage.length; i += 1) {
@@ -878,9 +890,9 @@ function istGesamtOffen(m, p, mon, merk, ctx, ab = null) {
       }
       continue;
     }
-    const x = t.dienstId ? ctx.da.get(t.dienstId) : ungeplanterDienst(ctx.voll, p, d);
+    const x = t.dienstId ? ctx.da.get(t.dienstId) : ungeplanterDienst(voll, p, d);
     if (!x) continue;
-    g += gewertet(x, Number(istZeitFuer(ctx.voll, p, d, x).std));
+    g += gewertet(x, Number(istStundenFuer(voll, p, d, x)));
   }
   return r2(g + gg);
 }

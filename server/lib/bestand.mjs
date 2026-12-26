@@ -37,7 +37,7 @@ import { loeschwegKontrolliertAn } from "./schalter.mjs";
 import { zerlegen, kernAbdruck, abdruckNormal, monatVon, MONATSFELDER,
   kernSchluessel, scherbenSchluessel, gleicheEintraege,
   zerlegenSchritte, zusammensetzenSchritte, abdruckSchritte, scherbenKennungenSchritte } from "./scherben.mjs";
-import { inHaeppchen, haeppchenUhr, tiefKopieSchritte } from "./nachgeben.mjs";
+import { inHaeppchen, haeppchenUhr, tiefKopieSchritte, monatsTeileMerken, TAKT } from "./nachgeben.mjs";
 import { ketteAn } from "./kette.mjs";
 import { ereignis } from "./gesund-zaehler.mjs";
 import { protokoll } from "./schutz.mjs";
@@ -51,7 +51,8 @@ import v8 from "node:v8";
 import { schreibKontext } from "./schreibkontext.mjs";
 import { wirkungsbeginnFestschreiben } from "./schichtmodell-sperre.mjs";
 /* F36 (W188): Plandaten jenseits der Frist kommen auf keinem Schreibweg zurück. */
-import { plandatenFristSichern } from "./plandaten-frist.mjs";
+import { plandatenFristSichern, FRIST_SCHERBENFELDER } from "./plandaten-frist.mjs";
+import { loeschStichtag } from "./stempelintegritaet.mjs";
 import { betriebsfolgeFortschreiben } from "./betriebsfolge.mjs";
 import { berichtigungenAbgleichen } from "./modul-berichtigung.mjs";
 import { rueckkehrer, entfernteKennungen, neuRuhende, ruheFortschreiben, ruheSchluessel, ZUGANG_NICHT_BEENDET } from "./rueckkehr.mjs";
@@ -59,7 +60,9 @@ import { geltendePerson } from "./personengueltig.mjs";
 import { kennungenMerken, frueherVerwendet } from "./fruehere-kennungen.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { einschraenkungenFesthalten } from "./widerrufstand.mjs";
-import { korrekturFingerabdruck, korrekturMitwirkendeEintragen, hatLaufendeKorrektur, laufendeKorrekturMonate } from "./monatsabschluss.mjs";
+import { korrekturFingerabdruck, korrekturMitwirkendeEintragen, hatLaufendeKorrektur, laufendeKorrekturMonate, sha256FunktionSetzen } from "./monatsabschluss.mjs";
+
+sha256FunktionSetzen((text) => createHash("sha256").update(text).digest("hex"));
 
 /* Für Endpunkte, die Lesen, Prüfen und Schreiben gemeinsam schützen müssen
    (Stempeln, PUT, Wiederherstellen …): dieselbe Sperre, dieselbe Reihe. */
@@ -180,25 +183,42 @@ async function lesemarke(store, raum) {
 const GELESEN = new WeakMap();
 /** W16B-3: Ergebnis eines strengen Lesens ohne Journal-Überlagerung → { bestand, ids } für unveraenderteScherben. */
 const SCHERBEN_IDS = new WeakMap();
-/** Tief eingefrorene Scherbe → Set der darin vorkommenden „betriebId::JJJJ-MM"-Kennungen (WeakMap gibt bei Verdrängung frei). */
+/** Tief eingefrorene Scherbe → { ids: Set<string>, rein: boolean } (WeakMap gibt bei Verdrängung frei). */
 const SCHERBE_KENNUNGEN = new WeakMap();
 
-function scherbeKennungenVon(s) {
+function scherbeEintragVon(s) {
   if (!s || typeof s !== "object" || !s.felder || typeof s.felder !== "object") return null;
   const gemerkt = SCHERBE_KENNUNGEN.get(s);
   if (gemerkt) return gemerkt;
   const ids = new Set();
+  let rein = typeof s.monat === "string" && MONAT.test(s.monat);
   for (const feld of MONATSFELDER) {
     const inhalt = s.felder[feld];
     if (!inhalt || typeof inhalt !== "object") continue;
     const ks = Object.keys(inhalt);
     for (let i = 0; i < ks.length; i++) {
       const mon = monatVon(ks[i]);
-      if (mon) ids.add(`${s.mandantId}::${mon}`);
+      if (mon) {
+        ids.add(`${s.mandantId}::${mon}`);
+        if (mon !== s.monat) rein = false;
+      } else {
+        rein = false;
+      }
     }
   }
-  if (Object.isFrozen(s)) SCHERBE_KENNUNGEN.set(s, ids);
-  return ids;
+  const eintrag = { ids, rein };
+  if (Object.isFrozen(s)) SCHERBE_KENNUNGEN.set(s, eintrag);
+  return eintrag;
+}
+
+function scherbeKennungenVon(s) {
+  const e = scherbeEintragVon(s);
+  return e ? e.ids : null;
+}
+
+function scherbeIstRein(s) {
+  const e = scherbeEintragVon(s);
+  return !!(e && e.rein);
 }
 
 function kernHatMonatsdaten(kern) {
@@ -254,6 +274,11 @@ async function abdruckZumEtag(etag, s) {
   return h;
 }
 
+async function gelesenerAbdruck(g) {
+  if (g.h === null && g.etag) g.h = await abdruckZumEtag(g.etag, g.s);
+  return g.h;
+}
+
 /** Tief einfrieren (gelesenes JSON: keine Zyklen). Schon Eingefrorenes wird übersprungen. */
 function tiefEinfrieren(x) {
   if (!x || typeof x !== "object" || Object.isFrozen(x)) return;
@@ -269,7 +294,7 @@ async function abdrueckeVon(zerlegt, info) {
   for (const [id, s] of zerlegt.scherben) {
     await weiter();
     const g = info.get(id);
-    aus[id] = g && gleicheEintraege(s, g.s) ? g.h : await abdruckH(s);
+    aus[id] = g && gleicheEintraege(s, g.s) ? await gelesenerAbdruck(g) : await abdruckH(s);
   }
   return aus;
 }
@@ -822,7 +847,7 @@ async function zusammenbauen({ kern, alt, scherben, etags }, raum, streng, segme
     epoche: epocheGueltig(kern.metadata?.epoche) ? kern.metadata.epoche : null,
   };
   if (info) {
-    GELESEN.set(erg, info);
+    GELESEN.set(erg, { raum, info });
     if (ohneJournal && info.size === liste.length) scherbenIdsMerken(erg, kern.data, liste);
   }
   return erg;
@@ -1137,7 +1162,8 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
   const nachweisWer = typeof nachweisDurch === "string" && nachweisDurch ? nachweisDurch : durch;
   /* WP-48.6: Abdrücke unveränderter Scherben aus dem strengen Lesen des Aufrufers (bestandLesenStreng mit
      segmente: true, unter derselben Sperre) — siehe „Abdrücke aus dem Lesen“. Ohne: alles gerechnet wie bisher. */
-  const info = gelesen && typeof gelesen === "object" ? GELESEN.get(gelesen) || null : null;
+  const gelesenerEintrag = gelesen && typeof gelesen === "object" ? GELESEN.get(gelesen) || null : null;
+  const info = gelesenerEintrag && gelesenerEintrag.raum === raum ? gelesenerEintrag.info : null;
   /* session ist kein Bestandsfeld (Commit D1b): Die Sitzung lebt im Browser
      und auf dem Server getrennt vom Bestand. Ganz oben gespeichert war sie
      ein Kanal, über den eine Rolle in Betrieb A Daten ablegen konnte, die
@@ -1575,6 +1601,19 @@ function teileFehler(text) {
     scherbe:Raum:Betrieb:Monat bliebe sonst mehrdeutig). */
 const betriebIdGueltig = (id) => typeof id === "string" && id.length > 0 && !id.includes(":");
 
+function kernHatDatierteSchluessel(k) {
+  if (!istObjekt(k) || !Array.isArray(k.mandanten)) return false;
+  for (const m of k.mandanten) {
+    if (!istObjekt(m)) continue;
+    for (const feld of MONATSFELDER) {
+      const inhalt = m[feld];
+      if (!istObjekt(inhalt)) continue;
+      for (const key of Object.keys(inhalt)) if (monatVon(key)) return true;
+    }
+  }
+  return false;
+}
+
 /** Form der Teile prüfen und in die gespeicherte Gestalt bringen. */
 function teileGeprueft(teile, kernAlt) {
   if (!istObjekt(teile)) throw teileFehler("keine Teile");
@@ -1585,7 +1624,7 @@ function teileGeprueft(teile, kernAlt) {
     /* session ist kein Bestandsfeld (D1b/D1c): wie im vollen Weg entfernt, nicht gespeichert und nicht verglichen. */
     const k = ohneSitzung(teile.kern);
     if (!istObjekt(k) || !Array.isArray(k.mandanten)) throw teileFehler("Kern ohne Betriebsliste");
-    if (zerlegen(k).scherben.size) throw teileFehler("Kern mit Monatsdaten");
+    if (kernHatDatierteSchluessel(k)) throw teileFehler("Kern mit Monatsdaten");
     if (JSON.stringify(mandantenIds(k)) !== JSON.stringify(mandantenIds(kernAlt)))
       throw teileFehler("Kern mit anderen Betrieben");
     kern = k;
@@ -1604,11 +1643,23 @@ function teileGeprueft(teile, kernAlt) {
     if (typeof s.monat !== "string" || !MONAT.test(s.monat)) throw teileFehler("Monat ungültig");
     if (!istObjekt(s.felder) || Object.keys(s.felder).some((f) => !MONATSFELDER.includes(f)))
       throw teileFehler("unbekanntes Feld in einer Scherbe");
+    const m0 = s.monat.charCodeAt(0), m1 = s.monat.charCodeAt(1), m2 = s.monat.charCodeAt(2),
+      m3 = s.monat.charCodeAt(3), m5 = s.monat.charCodeAt(5), m6 = s.monat.charCodeAt(6);
     const felder = {};
     for (const f of MONATSFELDER) {
       const w = s.felder[f] === undefined ? {} : s.felder[f];
       if (!istObjekt(w)) throw teileFehler(`${f} ist kein Objekt`);
-      for (const k of Object.keys(w)) if (monatVon(k) !== s.monat) throw teileFehler("Schlüssel außerhalb des Monats");
+      const ks = Object.keys(w);
+      for (let j = 0; j < ks.length; j++) {
+        const k = ks[j];
+        const p = k.indexOf("|");
+        if (p < 0 || k.length < p + 8
+          || k.charCodeAt(p + 1) !== m0 || k.charCodeAt(p + 2) !== m1
+          || k.charCodeAt(p + 3) !== m2 || k.charCodeAt(p + 4) !== m3
+          || k.charCodeAt(p + 5) !== 45 || k.charCodeAt(p + 6) !== m5
+          || k.charCodeAt(p + 7) !== m6)
+          throw teileFehler("Schlüssel außerhalb des Monats");
+      }
       felder[f] = { ...w };
     }
     const id = `${s.mandantId}::${s.monat}`;
@@ -1661,11 +1712,79 @@ export function teileSchreiben(store, raum, teile, opt = /** @type {any} */ ({})
  * @param {(schluessel: string) => Promise<any>} scherbeLesen
  * @param {any} kernAlt gespeicherter Kern @param {any} kern neuer Kern oder null @param {Map<string, any>} scherben
  */
-async function paritaetHerstellen(scherbeLesen, raum, kernAlt, kern, scherben) {
-  let b = await inHaeppchen(zusammensetzenSchritte(kern || kernAlt, [...scherben.values()]));
-  if (b.mandanten.some((x) => istObjekt(x) && Array.isArray(x.modulBerichtigungen)
+async function paritaetHerstellen(scherbeLesen, raum, kernAlt, kern, scherben, info = null) {
+  const kernBasis = kern || kernAlt;
+  const ms = Array.isArray(kernBasis?.mandanten) ? kernBasis.mandanten : [];
+  if (ms.some((x) => istObjekt(x) && Array.isArray(x.modulBerichtigungen)
     && x.modulBerichtigungen.some((n) => istObjekt(n) && MONATSFELDER.includes(n.feld)))) return null;
-  if (b.mandanten.some((x) => istObjekt(x) && Array.isArray(x.modulBerichtigungen)))
+  const hatBerichtigungen = ms.some((x) => istObjekt(x) && Array.isArray(x.modulBerichtigungen));
+  if (!hatBerichtigungen && !kernHatMonatsdaten(kernBasis)) {
+    const heute = betriebstag();
+    const stichJeMandant = new Map();
+    if (Array.isArray(kernAlt?.mandanten)) {
+      for (const a of kernAlt.mandanten) {
+        if (istObjekt(a) && a.id !== undefined) stichJeMandant.set(String(a.id), loeschStichtag(a, heute));
+      }
+    }
+    const fKern = await plandatenFristSichern(scherbeLesen, raum, kernAlt, kernBasis, heute);
+    let verworfen = fKern.verworfen;
+    let ausScherben = null;
+    const weiter = haeppchenUhr();
+    let z = 0;
+    for (const [id, s] of scherben) {
+      const stich = stichJeMandant.get(String(s.mandantId));
+      if (!stich || s.monat > stich.slice(0, 7)) continue;
+      const g = info ? info.get(id) : null;
+      if (g && gleicheEintraege(s, g.s)) continue;
+      let kandidatenJeFeld = null;
+      for (const feld of FRIST_SCHERBENFELDER) {
+        const w = s.felder[feld];
+        if (!istObjekt(w)) continue;
+        const ks = Object.keys(w);
+        let liste = null;
+        for (let i = 0; i < ks.length; i++) {
+          if ((++z & (TAKT - 1)) === 0) await weiter();
+          const k = ks[i];
+          const p = k.indexOf("|");
+          const t = p >= 0 && monatVon(k) ? k.slice(p + 1, p + 11) : null;
+          if (t && t < stich) {
+            if (!liste) liste = [];
+            liste.push(k);
+          }
+        }
+        if (liste) {
+          if (!kandidatenJeFeld) kandidatenJeFeld = [];
+          kandidatenJeFeld.push([feld, w, liste]);
+        }
+      }
+      if (!kandidatenJeFeld) continue;
+      const altS = await scherbeLesen(scherbenSchluessel(raum, s.mandantId, s.monat));
+      let neueFelder = null;
+      for (const [feld, w, liste] of kandidatenJeFeld) {
+        const gespeichert = istObjekt(altS) && istObjekt(altS.felder) && istObjekt(altS.felder[feld]) ? altS.felder[feld] : {};
+        let neuW = null;
+        for (let i = 0; i < liste.length; i++) {
+          const k = liste[i];
+          if (!Object.prototype.hasOwnProperty.call(gespeichert, k)) {
+            if (!neuW) neuW = { ...w };
+            delete neuW[k];
+            verworfen++;
+          }
+        }
+        if (neuW) {
+          if (!neueFelder) neueFelder = { ...s.felder };
+          neueFelder[feld] = neuW;
+        }
+      }
+      if (neueFelder) {
+        if (!ausScherben) ausScherben = new Map(scherben);
+        ausScherben.set(id, { mandantId: s.mandantId, monat: s.monat, felder: neueFelder });
+      }
+    }
+    return { kern: fKern.bestand === kernBasis ? kern : fKern.bestand, scherben: ausScherben || scherben, verworfen };
+  }
+  let b = await inHaeppchen(zusammensetzenSchritte(kernBasis, [...scherben.values()]));
+  if (hatBerichtigungen)
     b = { ...b, mandanten: b.mandanten.map(berichtigungenAbgleichen) };
   const f = await plandatenFristSichern(scherbeLesen, raum, kernAlt, b);
   const z = await zerlegenH(f.bestand);
@@ -1724,10 +1843,17 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
     return { ok: false, grund: "epoche", epoche, stand: String(stand) };
   if (String(erwarteterStand) !== String(stand)) return { ok: false, grund: "konflikt", stand: String(stand), epoche };
 
+  const gelesenerEintrag = ketteAn() && gelesen && String(gelesen.stand) === String(stand) && gelesen.epoche === epoche
+    ? GELESEN.get(gelesen) || null : null;
+  const info = gelesenerEintrag && gelesenerEintrag.raum === raum ? gelesenerEintrag.info : null;
   let { kern, scherben } = teileGeprueft(teile, kernRoh.data);
   if (merk) {
-    /* Variante C (C5): Parität mit bestandSchreiben (paritaetHerstellen). */
-    const p = await paritaetHerstellen((k) => streng("Scherbe", () => store.get(k, { type: "json" })), raum, kernRoh.data, kern, scherben);
+    /* Variante C (C5): Parität mit bestandSchreiben (paritaetHerstellen); bereits gelesene Scherben aus info. */
+    const scherbeLesen = (k) => {
+      const g = info ? info.get(scherbenKennung(raum, k)) : null;
+      return g ? Promise.resolve(g.s) : streng("Scherbe", () => store.get(k, { type: "json" }));
+    };
+    const p = await paritaetHerstellen(scherbeLesen, raum, kernRoh.data, kern, scherben, info);
     if (!p) return unbestimmt;
     ({ kern, scherben } = p);
     merk.alt = kernRoh.data;
@@ -1745,8 +1871,6 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
   /** @type {Array<{art: "setzen"|"loeschen", schluessel: string, wert?: any, metadata?: object}>} */
   const schritte = [{ art: "setzen", schluessel: kernSchluessel(raum), wert: kernNeu,
     metadata: { zeit, durch, stand: neuerStand, epoche } }];
-  const info = ketteAn() && gelesen && String(gelesen.stand) === String(stand) && gelesen.epoche === epoche
-    ? GELESEN.get(gelesen) || null : null;
   const weiter = haeppchenUhr();
   for (const [id, s] of scherben) {
     await weiter();
@@ -1762,7 +1886,7 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
       continue;
     }
     const g = info ? info.get(id) : null;
-    const a = g && gleicheEintraege(s, g.s) ? g.h : await abdruckH(s);
+    const a = g && gleicheEintraege(s, g.s) ? await gelesenerAbdruck(g) : await abdruckH(s);
     if (abd[id] === a) continue;
     abdNeu[id] = a;
     schritte.push({ art: "setzen", schluessel, wert: s });
@@ -1833,29 +1957,30 @@ async function auswahlLesen(store, raum, waehle) {
      bleiben unverändert), Abdrücke in GELESEN für teileSchreiben({ gelesen }). */
   const mitEtag = !!(ketteAn() && store && typeof store.getWithMetadata === "function");
   const rohListe = await begrenztGleichzeitig(blobs.filter((b) => wahl.has(scherbenKennung(raum, b.key))), async (b) => {
+    const kennung = scherbenKennung(raum, b.key);
     if (mitEtag) {
       const r = await streng(`Scherbe ${b.key}`, () => store.getWithMetadata(b.key, GETEILT_LESEN));
       const s = r ? r.data : null;
       if (s === undefined || s === null) throw unlesbar(raum, `Scherbe ${b.key}`, "verschwunden oder leer");
-      return { s, etag: typeof r.etag === "string" && r.etag ? r.etag : null,
+      return { s, kennung, etag: typeof r.etag === "string" && r.etag ? r.etag : null,
         inhalt: typeof r.inhalt === "string" && r.inhalt ? r.inhalt : null };
     }
     const s = await streng(`Scherbe ${b.key}`, () => store.get(b.key, { type: "json" }));
     if (s === undefined || s === null) throw unlesbar(raum, `Scherbe ${b.key}`, "verschwunden oder leer");
-    return { s, etag: null, inhalt: null };
+    return { s, kennung, etag: null, inhalt: null };
   });
   const liste = [];
   let info = null;
   if (mitEtag) {
     info = new Map();
     const weiter = haeppchenUhr();
-    for (const { s, etag, inhalt } of rohListe) {
+    for (const { s, kennung, etag, inhalt } of rohListe) {
       await weiter();
       liste.push(s);
       if ((!inhalt && !etag) || !s || typeof s !== "object" || typeof s.monat !== "string") continue;
-      const h = await abdruckZumEtag(inhalt || etag, s);
+      if (`${s.mandantId}::${s.monat}` !== kennung) continue;
       tiefEinfrieren(s);
-      info.set(`${s.mandantId}::${s.monat}`, { s, h });
+      info.set(kennung, { s, etag: inhalt || etag, h: null });
     }
   } else {
     for (const { s } of rohListe) liste.push(s);
@@ -1864,8 +1989,38 @@ async function auswahlLesen(store, raum, waehle) {
   const erg = { bestand: await inHaeppchen(zusammensetzenSchritte(kernRoh.data, liste)), stand: String(stand), epoche,
     zeit: kernRoh.metadata?.zeit || null, durch: kernRoh.metadata?.durch || null };
   if (info) {
-    GELESEN.set(erg, info);
-    if (info.size === liste.length) scherbenIdsMerken(erg, kernRoh.data, liste);
+    GELESEN.set(erg, { raum, info });
+    if (info.size === liste.length) {
+      scherbenIdsMerken(erg, kernRoh.data, liste);
+      if (!kernHatMonatsdaten(kernRoh.data) && Array.isArray(erg.bestand?.mandanten)) {
+        const jeMandant = new Map();
+        const unrein = new Set();
+        for (const s of liste) {
+          if (!s || typeof s.mandantId !== "string" || typeof s.monat !== "string") continue;
+          if (!scherbeIstRein(s)) { unrein.add(s.mandantId); continue; }
+          let ms = jeMandant.get(s.mandantId);
+          if (!ms) { ms = new Map(); jeMandant.set(s.mandantId, ms); }
+          if (ms.has(s.monat)) { unrein.add(s.mandantId); continue; }
+          ms.set(s.monat, s);
+        }
+        for (const m of erg.bestand.mandanten) {
+          if (!m || typeof m !== "object" || typeof m.id !== "string" || unrein.has(m.id)) continue;
+          const ms = jeMandant.get(m.id);
+          if (!ms || !ms.size) continue;
+          for (const feld of MONATSFELDER) {
+            const feldObj = m[feld];
+            if (!feldObj || typeof feldObj !== "object" || Array.isArray(feldObj)) continue;
+            const nachMonat = new Map();
+            for (const [mon, s] of ms) {
+              const f = s.felder && s.felder[feld];
+              if (f && typeof f === "object" && !Array.isArray(f) && Object.keys(f).length > 0) nachMonat.set(mon, f);
+            }
+            Object.freeze(feldObj);
+            monatsTeileMerken(feldObj, nachMonat);
+          }
+        }
+      }
+    }
   }
   return erg;
 }
@@ -1890,7 +2045,9 @@ export async function unveraenderteScherben(store, raum, erwarteterStand, aktuel
     if (gemerkt && gemerkt.bestand === aktuell.bestand) return new Set(gemerkt.ids);
     return inHaeppchen(scherbenKennungenSchritte(ohneSitzung(aktuell.bestand)));
   }
-  const abd = await abdrueckeVon(await zerlegenH(ohneSitzung(aktuell.bestand)), GELESEN.get(aktuell) || null);
+  const gelesenerEintrag = GELESEN.get(aktuell) || null;
+  const abd = await abdrueckeVon(await zerlegenH(ohneSitzung(aktuell.bestand)),
+    gelesenerEintrag && gelesenerEintrag.raum === raum ? gelesenerEintrag.info : null);
   const ids = Object.keys(abd).filter((id) => id !== "kern");
   if (erwarteterStand === null || erwarteterStand === undefined
       || String(erwarteterStand) === String(aktuell.stand)) return new Set(ids);
