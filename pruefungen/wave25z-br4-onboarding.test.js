@@ -217,6 +217,16 @@ describe("Wave-25Z BR4: Onboarding-Parität der 8 aktiven Z5-Pakete", () => {
     expect(ambHyg?.grundlage).toContain("§ 23 Abs. 3 Satz 1 Nr. 11 IfSG");
     expect(ambHyg?.grundlage).toContain("MedHygVO");
 
+    // Regression: stationäre pflege darf nicht versehentlich durch MASERN_AMBULANT überschrieben werden.
+    const pflegeQuals = qualifikationenFuer("pflege");
+    const pflegeMsg = pflegeQuals.find((q) => q.kurz === "MSG");
+    expect(pflegeMsg?.nachweisPflicht).toBe(true);
+    expect(pflegeMsg?.bezug).toBe("einrichtung");
+    expect(pflegeMsg?.grundlage).toContain("§ 20 Abs. 8, 9 IfSG");
+    const pflegeHyg = pflegeQuals.find((q) => q.kurz === "HYG");
+    expect(pflegeHyg?.grundlage).toBe("§ 23 IfSG in Verbindung mit dem Hygieneplan der Einrichtung");
+    expect(pflegeHyg?.grundlage).not.toContain("Pflegedienstes");
+
     expect(s34aBranche("werk_objektschutz")).toBe(true);
     const wosQuals = qualifikationenFuer("werk_objektschutz");
     const sichQuals = qualifikationenFuer("sicherheit");

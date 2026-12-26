@@ -151,10 +151,8 @@ export const BRANCHEN = [
       { name: "Hygieneunterweisung", kurz: "HYG",
         ebene: "bund", bezug: "einrichtung", intervallBetrieblich: true, gueltigMonate: 12,
         nachweisPflicht: true, fachkraft: false,
-        grundlage: "§ 23 Abs. 3 Satz 1 Nr. 11 IfSG (nur bei ambulanter Intensivpflege in Einrichtungen, "
-          + "Wohngruppen oder sonstigen gemeinschaftlichen Wohnformen); im Übrigen nach Landesrecht "
-          + "(z. B. MedHygVO) und Hygieneplan des Pflegedienstes" },
-      MASERN_AMBULANT,
+        grundlage: "§ 23 IfSG in Verbindung mit dem Hygieneplan der Einrichtung" },
+      MASERN,
     ]),
   },
   {
